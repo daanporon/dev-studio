@@ -1,0 +1,168 @@
+// host-checks.ts — what would make work fail on this host, one `Check` per question (ds-doctor U1). `ds join`
+// calls `toolsCheck` and `githubCheck` before it installs anything; the doctor fulfillers (U2, U3) call
+// `runChecks` inside the loop's own process, so every check sees the loop's env and PATH, never a shell's.
+// Each check is a function over an injectable Run (a command with a timeout), so tests feed fixtures.
+// Nothing here changes a setting or starts work: a check only reads.
+import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Store } from "../loop/core/store.ts";
+import { disks as readDisks } from "../loop/observers/machine.ts";
+import { limitInt } from "../loop/settings/limits.ts";
+import { accountsRoot } from "./account-dirs.ts";
+import { findKind, KINDS } from "./account-kinds/index.ts";
+import { folderCheck } from "./account-folder.ts";
+import { herdrBin } from "../backend/herdr-bin.ts";
+
+export type Status = "pass" | "warn" | "fail";
+export type Check = { check: string; status: Status; detail: string; fix: string };
+
+export type RunOut = { rc: number | null; out: string; err: string };
+/** A command with a timeout; rc null = did not start or timed out. */
+export type Run = (cmd: string[], o?: { timeoutMs?: number; env?: Record<string, string | undefined>; cwd?: string }) => Promise<RunOut>;
+
+export const CMD_TIMEOUT_MS = 10_000;
+
+export const bunRun: Run = async (cmd, o = {}) => {
+  try {
+    const p = Bun.spawn(cmd, { stdout: "pipe", stderr: "pipe", stdin: "ignore", env: o.env ?? process.env, cwd: o.cwd });
+    const timer = setTimeout(() => p.kill(), o.timeoutMs ?? CMD_TIMEOUT_MS);
+    const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
+    const rc = await p.exited;
+    clearTimeout(timer);
+    return { rc: p.signalCode ? null : rc, out, err };
+  } catch { return { rc: null, out: "", err: "" }; }
+};
+
+export type Deps = {
+  run: Run;
+  which: (bin: string) => boolean;
+  env: Record<string, string | undefined>;
+  herdr: () => string | null;
+  disks: (paths: string[]) => { path: string; total_kb: number; free_kb: number }[];
+};
+
+export function defaultDeps(env: Record<string, string | undefined> = process.env): Deps {
+  return {
+    run: bunRun,
+    which: (b) => Bun.which(b, { PATH: env.PATH ?? "" }) !== null,
+    env,
+    herdr: () => herdrBin({ env }),
+    disks: readDisks,
+  };
+}
+
+const row = (check: string, status: Status, detail: string, fix = ""): Check => ({ check, status, detail, fix });
+
+/** One line per missing tool; join prints the same fix text. */
+export function toolsCheck(d: Deps, o: { side: boolean; agents?: string[]; bun?: boolean }): Check[] {
+  const need: [string, string][] = [["git", "install git"], ["jq", "install jq"]];
+  if (o.bun !== false) need.push(["bun", "install bun (https://bun.sh)"]);
+  for (const a of o.agents ?? []) {
+    if (a === "claude") need.push(["claude", "install Claude Code and run `claude login`"]);
+    else if (a === "codex") need.push(["codex", "install the Codex CLI and run `codex login`"]);
+    else if (a === "muse") need.push(["muse", "install Muse and log in"]);
+  }
+  if (o.side) need.push(["crontab", "install cron: its line keeps the side loop running"]);
+  const lacks = need.filter(([t]) => !d.which(t));
+  const out = lacks.map(([t, fix]) => row("tools", "fail", `${t} is not on the loop's PATH`, fix));
+  if (o.side && !d.which("tmux") && !d.herdr()) out.push(row("tools", "fail", "tmux (or herdr) is not on the loop's PATH", "install tmux (or herdr): a side host's agents run in it"));
+  return out.length ? out : [row("tools", "pass", `${need.map(([t]) => t).join(" ")} found`)];
+}
+
+export const KEYRING_FIX = "run `gh auth login --insecure-storage`";
+
+/** `gh` present and logged in; a github.com token in the keyring fails (the loop, run from cron or a service, cannot read it). */
+export async function githubCheck(d: Deps, loop = "loop"): Promise<Check> {
+  if (!d.which("gh")) return row("github login", "fail", "gh is not installed", "install it (https://cli.github.com/) and run `gh auth login`");
+  const st = await d.run(["gh", "auth", "status"], { env: d.env });
+  if (st.rc !== 0) return row("github login", "fail", "gh is not logged in", "run `gh auth login` (and `gh auth setup-git` for https remotes)");
+  if (/\(keyring\)/.test(`${st.out}\n${st.err}`)) return row("github login", "fail", `gh keeps its token in the system keyring, which the ${loop} (run from cron or a service) cannot read`, KEYRING_FIX);
+  return row("github login", "pass", "gh is logged in");
+}
+
+/** `git ls-remote <repo> HEAD` per repo: a read the loop must be able to do, never a prompt. */
+export async function repoChecks(d: Deps, repos: string[]): Promise<Check[]> {
+  if (!repos.length) return [row("repo access", "pass", "no project repo to read")];
+  if (!d.which("git")) return [row("repo access", "fail", "git is not on PATH", "install git")];
+  const env = { ...d.env, GIT_TERMINAL_PROMPT: "0", GIT_SSH_COMMAND: d.env.GIT_SSH_COMMAND || "ssh -oBatchMode=yes" };
+  const dir = mkdtempSync(join(tmpdir(), "ds-doctor-"));
+  try {
+    return await Promise.all(repos.map(async (repo) => {
+      const r = await d.run(["git", "ls-remote", repo, "HEAD"], { env, cwd: dir });
+      if (r.rc === 0) return row("repo access", "pass", `can read ${repo}`);
+      const why = r.rc === null ? "no answer in time" : r.err.trim().split("\n").filter(Boolean).slice(0, 2).join("; ") || `exit ${r.rc}`;
+      return row("repo access", "fail", `cannot read ${repo}: ${why}`, "give this host read access (an ssh key, or `gh auth login` and `gh auth setup-git`)");
+    }));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
+export type Login = { agent: string; account: string; dir: string };
+
+/** Each enabled account's login folder exists and holds credentials; the agent itself is never called. */
+export function loginChecks(logins: Login[], env: Record<string, string | undefined> = process.env): Check[] {
+  if (!logins.length) return [row("agent logins", "pass", "no account on this host")];
+  return logins.map((l) => {
+    const kind = findKind(l.agent), name = `${l.agent}/${l.account}`;
+    if (!kind) return row("agent logins", "warn", `${name}: unknown agent kind`, "");
+    const fix = `log in as ${name} (ds account login, or ${kind.login ? "the agent's own login command" : "copy the login folder here"})`;
+    let isDir = false;
+    try { isDir = statSync(l.dir).isDirectory(); } catch { /* absent */ }
+    if (!isDir) return row("agent logins", "fail", `${name}: login folder ${l.dir} does not exist`, fix);
+    return folderCheck(kind, l.dir, false, env).creds
+      ? row("agent logins", "pass", `${name} has credentials`)
+      : row("agent logins", "fail", `${name}: ${l.dir} holds no credentials (${kind.credentialsFile})`, fix);
+  });
+}
+
+/** Each backend a project here uses: Orca answers, or tmux/herdr is on PATH. */
+export async function backendChecks(d: Deps, backends: string[]): Promise<Check[]> {
+  const out: Check[] = [];
+  for (const b of backends) {
+    if (b === "orca") {
+      if (!d.which("orca")) { out.push(row("backend", "fail", "orca is not on the loop's PATH", "install Orca and start it")); continue; }
+      const r = await d.run(["orca", "status"], { env: d.env });
+      out.push(r.rc === 0 ? row("backend", "pass", "orca answers") : row("backend", "fail", r.rc === null ? "orca gave no answer in time" : `orca status failed (exit ${r.rc})`, "start Orca (the app or its server) on this host"));
+    } else if (b === "tmux") {
+      out.push(d.which("tmux") ? row("backend", "pass", "tmux found") : row("backend", "fail", "tmux is not on the loop's PATH", "install tmux"));
+    } else if (b === "herdr") {
+      out.push(d.herdr() ? row("backend", "pass", "herdr found") : row("backend", "fail", "herdr is not on the loop's PATH", "install herdr"));
+    }
+  }
+  return out.length ? out : [row("backend", "pass", "no backend to check")];
+}
+
+/** Free space on each given path against the limit (a share of the disk, default 20). */
+export function diskChecks(d: Deps, paths: string[], limitPct: number): Check[] {
+  const list = d.disks(paths.filter((p) => existsSync(p))).filter((x) => x.total_kb > 0);
+  if (!list.length) return [row("disk", "warn", "no disk could be read", "")];
+  return list.map((x) => {
+    const pct = (x.free_kb / x.total_kb) * 100, txt = `${pct.toFixed(0)}% free on ${x.path}`;
+    return limitPct > 0 && pct < limitPct
+      ? row("disk", "fail", `${txt}, below ${limitPct}%`, "free space: remove old worktrees and clones, or clear caches (a new Builder needs room)")
+      : row("disk", "pass", txt);
+  });
+}
+
+export type Opts = { side: boolean; deps?: Deps; repos?: string[]; roots?: string[] };
+
+/** Every check for this host, run in the caller's process (the loop's). The host's checks run in parallel. */
+export async function runChecks(store: Store, o: Opts): Promise<Check[]> {
+  const d = o.deps ?? defaultDeps();
+  const accts = store.db.query("SELECT f.agent, f.account, f.dir FROM account_folders f JOIN accounts a ON a.agent = f.agent AND a.account = f.account WHERE f.host = 'local' AND f.dir IS NOT NULL AND COALESCE(a.state, 'active') = 'active'").all() as { agent: string; account: string; dir: string }[];
+  const projects = store.db.query("SELECT label, owner FROM projects").all() as { label: string; owner: string | null }[];
+  const repos = o.repos ?? projects.filter((p) => p.owner).map((p) => `https://github.com/${p.owner}.git`);
+  const agents = [...new Set(accts.map((a) => a.agent))].filter((a) => KINDS.some((k) => k.agent === a));
+  const backends = o.side ? (d.which("tmux") || !d.herdr() ? ["tmux"] : ["herdr"]) : ["orca"];
+  const limit = projects.length ? Math.min(...projects.map((p) => limitInt(store, p.label, "disk_card_free_pct", 20))) : 20;
+  const roots = o.roots ?? [process.env.DS_STATE_ROOT ?? "/", accountsRoot(d.env)];
+  const parts = await Promise.all([
+    Promise.resolve(toolsCheck(d, { side: o.side, agents })),
+    githubCheck(d).then((c) => [c]),
+    repoChecks(d, repos),
+    Promise.resolve(loginChecks(accts, d.env)),
+    backendChecks(d, backends),
+    Promise.resolve(diskChecks(d, ["/", ...roots], limit)),
+  ]);
+  return parts.flat();
+}
