@@ -142,6 +142,7 @@ export function limitValueProblem(key: string, val: string): string {
   if (key === "briefing_days" && !briefingDaysOk(val)) return `briefing_days must be daily, or comma-separated mon..sun days and ranges like mon-fri, mon,wed,fri, mon-wed,fri (got '${val}')`;
   if (key === "compact_mode_studio") { if (!["compact", "off"].includes(val)) return `${key} must be compact or off (got '${val}')`; }
   else if (key === "studio_move") { if (!["auto", "ask", "off"].includes(val)) return `${key} must be auto, ask or off (got '${val}')`; }
+  else if (key === "link_listen") { if (!["auto", "on", "off"].includes(val)) return `${key} must be auto, on or off (got '${val}')`; }
   else if (key.startsWith("compact_mode_")) { if (!["compact", "clear", "off"].includes(val)) return `${key} must be compact, clear or off (got '${val}')`; }
   if (key === "auto_merge" && !["off", "squash", "merge", "rebase"].includes(val)) return `${key} must be off, squash, merge or rebase (got '${val}')`;
   if (key === "base_update" && !["merge", "rebase"].includes(val)) return `${key} must be merge or rebase (got '${val}')`;

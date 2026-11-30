@@ -26,9 +26,9 @@ const CREW = [
 const chatKey = (wt: string) => "api/chat?project=fixture&topic=sq&wt=" + encodeURIComponent(wt);
 const HEX = (n: number) => n.toString(16).padStart(16, "0");
 
-async function open(opts: { agent?: string; source?: string; turns?: any[]; sends?: any[] } = {}) {
+async function open(opts: { agent?: string; source?: string; turns?: any[]; sends?: any[]; file_bytes?: Record<string, number> } = {}) {
   const chat: Record<string, any> = {
-    "wt-b": { agent: opts.agent ?? "claude", source: opts.source ?? "transcript", working: false, updated_at: 1, turns: opts.turns ?? [], sends: opts.sends ?? [], crew: CREW },
+    "wt-b": { agent: opts.agent ?? "claude", source: opts.source ?? "transcript", working: false, updated_at: 1, turns: opts.turns ?? [], sends: opts.sends ?? [], ...(opts.file_bytes ? { file_bytes: opts.file_bytes } : {}), crew: CREW },
     "wt-lead": { agent: "claude", source: "transcript", working: false, updated_at: 1, turns: [], sends: [], crew: CREW },
   };
   const fixtures: Record<string, any> = { [chatKey("wt-b")]: chat["wt-b"], [chatKey("wt-lead")]: chat["wt-lead"] };
@@ -388,5 +388,21 @@ test("turns and pending sends show their files as chips next to the pictures", a
     expect(turn.querySelectorAll("img.chat-img").length).toBe(1);
     expect([...send.querySelectorAll(".chat-fname")].map((e: any) => e.textContent)).toEqual(["report.pdf"]);
     expect([...send.querySelectorAll("img.chat-img")].map((e: any) => e.getAttribute("src"))).toEqual([url(pic)]);
+  } finally { t.close(); }
+});
+
+test("a reloaded chat shows each sent file's size from the board data, and none for a file that is gone", async () => {
+  const doc1 = HEX(21) + "-notes.md", pdf = HEX(22) + "-report.pdf", gone = HEX(23) + "-old.md";
+  const url = (n: string) => "api/chat-file?project=fixture&topic=sq&name=" + n;
+  const t = await open({
+    turns: [{ role: "user", from: "operator", text: "read these", at: now - 60, files: [doc1, gone] }],
+    sends: [{ id: 3, text: "and this", state: "queued", at: now, files: [{ name: pdf, kind: "pdf", bytes: 70, url: url(pdf) }] }],
+    file_bytes: { [doc1]: 70 },
+  });
+  try {
+    const bubbles = await t.until(() => { const b = [...t.doc.querySelectorAll(".chat-turn.op .bubble")]; return b.length === 2 && b; }) as any[];
+    const [turn, send] = bubbles;
+    expect([...turn.querySelectorAll("a.chat-file")].map((a: any) => [a.querySelector(".chat-fname").textContent, a.querySelector(".chat-fsize")?.textContent ?? null])).toEqual([["notes.md", "70 B"], ["old.md", null]]);
+    expect([...send.querySelectorAll(".chat-fsize")].map((e: any) => e.textContent)).toEqual(["70 B"]);
   } finally { t.close(); }
 });

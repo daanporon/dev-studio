@@ -15,7 +15,7 @@
 import { resolveBackUp, returnOf } from "../loop/settings/roster.ts";
 import { menuOptions, menuText } from "../loop/chat/menu.ts";
 import { consumers, consumerLine, disksOf, titleOf } from "../loop/squad/disk-pressure.ts";
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { familyOf, familyRel, fileMtime, isFile, pageFiles, savedCopy, underRoot } from "./saved-pages.ts";
 import { ROOT } from "../lib/shared.ts";
@@ -60,7 +60,7 @@ import { retestDue, openPrUnits, type Retest } from "../loop/squad/retest.ts";
 import { settle, type Finish } from "../loop/squad/squad-finish.ts";
 import { LVL, levelOf, machineCadence, machineLevels, machineStale, sampleState, worst, worstHost, type CritHit } from "../loop/capacity/machine-level.ts";
 import { CAT_SQL, NOISE, catList, catWhere, sqlList as kindList } from "./event-cats.ts";
-import { CHAT_FILE_NAME, chatFileKind, chatFileUrl } from "../loop/chat/files.ts";
+import { CHAT_FILE_NAME, chatFileKind, chatFilePath, chatFileUrl } from "../loop/chat/files.ts";
 import { feedbackOn, feedbackRepo } from "../loop/feedback/post.ts";
 import { DEFAULT_BACKEND, PROVIDER_SETTINGS, defaultProvider, isBackend } from "../backend/registry.ts";
 import { studioBackend } from "../loop/squad/studio.ts";
@@ -2988,7 +2988,7 @@ export const LIMIT_GROUPS: { name: string; keys?: string[]; prefixes?: string[] 
   { name: "Agents & nudges", keys: ["quiet_nudge_min", "long_step_min", "max_builders", "max_light_builders", "light_lane_cpu_h", "focus_squad", "unblock_first", "seats", "builder_host_brake", "worktree_provider", "restart_rss_gb", "crash_window_min", "unit_token_x", "unit_token_max", "stale_min", "prompt_wait_min", "gone_min", "stale_lead_min", "stale_alert_min", "chat_quiet_s", "chat_queue_min", "chat_files_keep_d", "msg_chase_min", "msg_reply_alert_min", "debrief", "archive_debrief_min", "notes_cap"] },
   { name: "PRs & merging", keys: ["expected_checks", "auto_merge", "base_update", "github_budget_share", "pr_stale_min", "stale_repoke_min", "required_wait_min", "red_repoke_min"] },
   { name: "Review", prefixes: ["review_"] },
-  { name: "Board & machine", keys: ["host_grace_min", "ticket_url", "update_run_max_min", "board_stale_ticks", "flow_stuck_floor_min", "flow_quiet_min", "needs_grace_min", "refusal_needs_min", "loop_stall_banner_n", "loop_stall_banner_min", "tick_alarm_ms", "tick_alarm_windows", "expose_down_min", "expose_stop_s", "expose_warn_min"], prefixes: ["machine_", "link_"] },
+  { name: "Board & machine", keys: ["link_listen", "host_grace_min", "ticket_url", "update_run_max_min", "board_stale_ticks", "flow_stuck_floor_min", "flow_quiet_min", "needs_grace_min", "refusal_needs_min", "loop_stall_banner_n", "loop_stall_banner_min", "tick_alarm_ms", "tick_alarm_windows", "expose_down_min", "expose_stop_s", "expose_warn_min"], prefixes: ["machine_", "link_"] },
   { name: "Morning brief", prefixes: ["briefing_"] },
   { name: "Host tidy", keys: ["host_tidy"], prefixes: ["cleanup_", "disk_"] },
   { name: "Feedback", keys: ["feedback"], prefixes: ["feedback_"] },
@@ -3025,7 +3025,7 @@ function hostLastChange(db: Db, host: string, key: string) {
 // through `ds config import` (docs/settings.md), never from a web form. `reset` of an override stays allowed.
 export const FILE_ONLY_LIMITS = new Set(["cleanup_tmp_globs", "cleanup_trim_globs", "cleanup_on_close", "disk_watch_paths", "feedback_repo"]);
 // The values a key's picker offers; null = free text.
-const allowedValues = (key: string): string[] | null => key === "review_block_severity" || key === "review_block_severity_risky" ? ["P0", "P1", "P2", "P3"] : key === "compact_mode_studio" ? ["compact", "off"] : key === "studio_move" ? ["auto", "ask", "off"] : key.startsWith("compact_mode_") ? ["compact", "clear", "off"] : key === "host_tidy" ? ["report", "apply"] : key === "builder_host_brake" || key === "feedback" ? ["off", "on"] : key === "unblock_first" || key === "debrief" ? ["on", "off"] : key === "worktree_provider" ? [...PROVIDER_SETTINGS] : null;
+const allowedValues = (key: string): string[] | null => key === "review_block_severity" || key === "review_block_severity_risky" ? ["P0", "P1", "P2", "P3"] : key === "compact_mode_studio" ? ["compact", "off"] : key === "studio_move" ? ["auto", "ask", "off"] : key === "link_listen" ? ["auto", "on", "off"] : key.startsWith("compact_mode_") ? ["compact", "clear", "off"] : key === "host_tidy" ? ["report", "apply"] : key === "builder_host_brake" || key === "feedback" ? ["off", "on"] : key === "unblock_first" || key === "debrief" ? ["on", "off"] : key === "worktree_provider" ? [...PROVIDER_SETTINGS] : null;
 export function limitsJson(project: string, root = stateRoot()) {
   return withDb((db) => {
     const limits = db.all("SELECT key, value, comment FROM config WHERE project = '' AND file = 'limits.conf' ORDER BY rowid").map((d) => {
@@ -3559,10 +3559,18 @@ export function chatMember(store: Store | Db, project: string, topic: string, wt
 // U4: a queued send also carries `age_s` (from created_at), `failing`, `now` (Send now asked), `gives_up_at`
 // (the result's `since` + chat_queue_min, null while no clock runs: paused or behind an earlier chat) and `first`
 // (the member's oldest queued send, the only one Send now applies to; set by chatJson). A cancelled result is state `cancelled`.
-function chatSend(db: Db, r: Row, topic: string, now = Math.floor(Date.now() / 1000)) {
+// A text file or PDF entry also carries `bytes`, the stored file's size (left out when the file is gone; pictures get none).
+function chatFileBytes(root: string, project: string, topic: string, name: string): number | null {
+  if (chatFileKind(name) === "image") return null;
+  try { const p = chatFilePath(root, project, topic, name); return p ? statSync(p).size : null; } catch { return null; }
+}
+function chatSend(db: Db, r: Row, topic: string, root: string, now = Math.floor(Date.now() / 1000)) {
   const p = parse(String(r.payload ?? "")) ?? {}, res = parse(String(r.result ?? "")) ?? {};
   const files = (Array.isArray(p.files) ? p.files : []).filter((n: unknown): n is string => typeof n === "string" && CHAT_FILE_NAME.test(n))
-    .map((name: string) => ({ name, kind: chatFileKind(name), url: chatFileUrl(String(r.project ?? ""), topic, name) }));
+    .map((name: string) => {
+      const bytes = chatFileBytes(root, String(r.project ?? ""), topic, name);
+      return { name, kind: chatFileKind(name), url: chatFileUrl(String(r.project ?? ""), topic, name), ...(bytes != null ? { bytes } : {}) };
+    });
   const base = { id: Number(r.id), text: redact(String(p.text ?? "")), files, at: Number(r.created_at), done_at: r.done_at == null ? null : Number(r.done_at) };
   if (r.done_at == null) {
     const since = res.state === "queued" && res.since != null ? Number(res.since) : null;
@@ -3672,9 +3680,17 @@ export function chatJson(o: { project: string; topic: string; wt: string }, root
     catch { /* loop.db before migration 0044: no turns yet */ }
     // chat-multiline-send-fails U2: a dismissed send (`dismissed_at` in its result, set by fulfil/chat.ts) is left out, so it is gone on every device
     const sends = db.all("SELECT id, project, payload, result, created_at, done_at FROM requests WHERE kind = 'chat' AND project = ? AND member = ? AND COALESCE(json_extract(CASE WHEN json_valid(result) THEN result END, '$.dismissed_at'), 0) = 0 ORDER BY id DESC LIMIT 10",
-      o.project, o.wt).reverse().map((r) => chatSend(db, r, o.topic) as ReturnType<typeof chatSend> & { first?: boolean });
+      o.project, o.wt).reverse().map((r) => chatSend(db, r, o.topic, root) as ReturnType<typeof chatSend> & { first?: boolean });
     const firstQueued = sends.find((x) => x.state === "queued");
     if (firstQueued) firstQueued.first = true;
+    // The size of each text file or PDF the operator's turns name, by stored name, so a reloaded chip shows it.
+    const turns: any[] = c && c.gone_at == null ? (parse(String(c.turns ?? "[]")) ?? []) : [];
+    const file_bytes: Record<string, number> = {};
+    for (const t of turns) if (t?.role === "user" && t.from === "operator") for (const n of arr(t.files)) {
+      if (typeof n !== "string" || n in file_bytes) continue;
+      const b = chatFileBytes(root, o.project, o.topic, n);
+      if (b != null) file_bytes[n] = b;
+    }
     // Mid-turn, as the board's crew row reads it (observed_workers.state), for the panel's "Working…" line.
     const w = db.one("SELECT state, gone_at, tail, tail_at FROM observed_workers WHERE project = ? AND wt = ?", o.project, o.wt);
     const t = o.topic === "_studio" ? db.one(`SELECT t.tail, t.tail_at FROM observed_terminals t JOIN members m ON m.project = t.project AND m.handle = t.handle
@@ -3683,7 +3699,7 @@ export function chatJson(o: { project: string; topic: string; wt: string }, root
     return {
       crew: chatCrew(db, o.project, o.topic),
       agent: (c?.agent as string | null) ?? (m.agent as string | null) ?? null, source: (c?.source as string | null) ?? null,
-      turns: c && c.gone_at == null ? (parse(String(c.turns ?? "[]")) ?? []) : [], updated_at: c?.updated_at == null ? null : Number(c.updated_at),
+      turns, file_bytes, updated_at: c?.updated_at == null ? null : Number(c.updated_at),
       working: w?.gone_at == null && w?.state === "working", sends, questions: chatQuestions(db, o.project, o.topic, o.wt),
       screen: t && t.tail != null ? { tail: String(t.tail), ...((x) => ({ menu: x.count, prompt: x.prompt, options: x.options }))(menuText(String(t.tail))), at: tailAt, age_s: tailAt == null ? null : Math.max(0, now - tailAt) } : null,
     };

@@ -1013,14 +1013,46 @@ test("accounts: the strip's tags, warnings, default chip and hidden count; Manag
     expect(r.root.querySelector(".set-tab.on")!.textContent).toBe("Accounts");
     expect(panel.querySelector(".acct-shared")!.textContent).toBe("Shared by all projects on this host — not part of this project's Export/Import.");
     expect(r.root.querySelectorAll(".modal")).toHaveLength(1);
-    expect(texts(panel, ".mrow .al .t")).toEqual(["Own", "orca@example.com", "Gone", "Idle", "Busy", "/x/lone"]);
-    expect(texts(panel, ".mrow .bdg.where")).toEqual(["system", "Orca + ds", "ds only", "ds only", "ds only", "folder only"]);
-    expect([...panel.querySelectorAll(".mrow")].map((m: any) => m.querySelector(".abtn")?.textContent ?? null)).toEqual(["Disable", "Disable", "Disable", "Enable", "Enable", null]);
+    expect(texts(panel, ".trow .al .t")).toEqual(["Own", "orca@example.com", "Gone", "Idle", "Busy", "/x/lone"]);
+    expect(texts(panel, ".trow .bdg.where")).toEqual(["system", "Orca + ds", "ds only", "ds only", "ds only", "folder only"]);
+    expect([...panel.querySelectorAll(".trow:not(.thead)")].map((m: any) => m.querySelector(".abtn")?.textContent ?? null)).toEqual(["Disable", "Disable", "Disable", "Enable", "Enable", null]);
     expect(texts(panel, ".awarn")).toHaveLength(2);
     panel.querySelector(".abtn")!.dispatchEvent(new r.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     await new Promise((res) => setTimeout(res, 30));
     expect(r.root.querySelector(".acct-pane")).toBeNull();
     expect(r.window.location.hash).toBe("");
+    expect(r.errors).toEqual([]);
+  } finally { await r.window.happyDOM.close(); }
+});
+
+test("accounts: Settings shows a table with plan and usage, and a second table for login folders", async () => {
+  const r = await mount({
+    ...board,
+    accounts: [
+      account({ account: "max", label: "Maxer", plan: "Max", session_pct: 9, weekly_pct: 33, tag: "ds only" }),
+      account({ agent: "muse", account: "out", label: "Outer", plan: null, session_pct: null, weekly_pct: null, credits: { notice: "", link: null }, tag: "ds only", resets: { state: "not_reported" } }),
+      account({ agent: "codex", account: "off", label: "Offy", plan: null, disabled: true, session_pct: 50, weekly_pct: 100, tag: "ds only" }),
+    ],
+    account_folders: [{ agent: "claude", tag: "folder only", folder: "/x/lone", login_short: null, dup_folders: null }],
+    account_kinds: [{ agent: "claude" }],
+  });
+  try {
+    r.root.querySelector("#accounts")!.querySelector(".amanage")!.dispatchEvent(new r.window.MouseEvent("click", { bubbles: true }));
+    await new Promise((res) => setTimeout(res, 30));
+    const pane = r.root.querySelector(".acct-pane")!;
+    const [t1, t2] = [...pane.querySelectorAll(".acct-tbl")] as any[];
+    expect(texts(t1, ".thead [role=columnheader]")).toEqual(["Agent", "Account", "Plan", "5-hour", "7-day", "Free resets", "Where", "State"]);
+    const rows = [...t1.querySelectorAll(".trow:not(.thead)")] as any[];
+    expect(rows.map((x) => texts(x, ".tplan")[0])).toEqual(["Max", "—", "—"]);
+    expect(rows[0].textContent).toContain("91% left");
+    expect(rows[0].textContent).toContain("67% left");
+    expect(rows[1].querySelector(".usage-none")!.textContent).toBe("out of credits");
+    expect(rows[2].classList.contains("dis")).toBe(true);
+    expect(rows[2].textContent).toContain("0% left");
+    expect(rows.map((x) => x.querySelector(".abtn")?.textContent)).toEqual(["Disable", "Disable", "Enable"]);
+    expect(texts(t2, ".thead [role=columnheader]")).toEqual(["Agent", "Folder", "Where"]);
+    expect(pane.querySelector(".acct-h")!.textContent).toBe("Login folders no account uses");
+    expect(t2.querySelector(".acct-add-folder")!.textContent).toBe("Add");
     expect(r.errors).toEqual([]);
   } finally { await r.window.happyDOM.close(); }
 });
@@ -1103,7 +1135,7 @@ const pendingAdd = (over: any) => ({ id: 5, agent: "claude", name: "two", projec
 test("accounts: a paste add shows the link and a box that is emptied once sent and never echoes the code", async () => {
   const d = await accountsTab({ ...addBoard, account_adds: [pendingAdd({})] }, () => ({ status: 202, body: { ok: true } }));
   try {
-    const row = d.doc.querySelector(".acct-pending") as any;
+    const row = d.doc.querySelector(".acct-pane .acct-pending") as any;
     expect(row.textContent).toContain("waiting for login");
     expect(row.querySelector("a").getAttribute("href")).toBe("https://example.test/login");
     const box = row.querySelector(".acct-paste input");
@@ -1127,16 +1159,39 @@ test("accounts: a device add shows the link and its code with no paste box; ende
     pendingAdd({ id: 1, url: "javascript:alert(1)" }),
   ] });
   try {
-    const rows = [...d.doc.querySelectorAll(".acct-pending")] as any[];
+    const rows = [...d.doc.querySelectorAll(".acct-pane .acct-pending")] as any[];
     expect(rows[0].querySelector(".dcode").textContent).toBe("WXYZ-1234");
     expect(rows[0].querySelector(".acct-paste")).toBeNull();
-    expect(texts(d.doc, ".acct-pending .al .bdg")).toEqual(["waiting for login", "added", "failed", "queued", "waiting for login"]);
+    expect(texts(d.doc, ".acct-pane .acct-pending .al .bdg")).toEqual(["waiting for login", "added", "failed", "queued", "waiting for login"]);
     expect(rows[1].textContent).toContain("already there as system");
     expect(rows[2].textContent).toContain("no credentials file");
     expect(rows[3].textContent).toContain("runs when project fixture resumes");
     expect(rows[4].querySelector("a")).toBeNull();
     expect(d.r.errors).toEqual([]);
   } finally { await d.w.happyDOM.close(); }
+});
+
+// issue #125 U14: the main board's Accounts section lists the open adds too, above the table and with no account rows.
+test("accounts section: an open add shows there (paste, device, and with zero account rows)", async () => {
+  const adds = [pendingAdd({ id: 5 }), pendingAdd({ id: 6, agent: "codex", flow: "device", device_code: "WXYZ-1234" })];
+  const r = await mount({ ...addBoard, account_adds: adds }, false);
+  try {
+    const sec = r.root.querySelector("#accounts")! as any;
+    const rows = [...sec.querySelectorAll(".acct-pending")] as any[];
+    expect(rows.length).toBe(2);
+    expect(rows[0].textContent).toContain("waiting for login");
+    expect(rows[0].querySelector("a").getAttribute("href")).toBe("https://example.test/login");
+    expect(rows[0].querySelector(".acct-paste input")).not.toBeNull();
+    expect(rows[1].querySelector(".dcode").textContent).toBe("WXYZ-1234");
+    expect(rows[1].querySelector(".acct-paste")).toBeNull();
+    expect(sec.querySelector(".acct-pending").compareDocumentPosition(sec.querySelector(".acct-tbl")) & 4).toBe(4);
+    expect(r.errors).toEqual([]);
+  } finally { await r.window.happyDOM.close(); }
+  const z = await mount({ ...addBoard, accounts: [], account_adds: [pendingAdd({})] }, false);
+  try {
+    expect(z.root.querySelector("#accounts .acct-pending")).not.toBeNull();
+    expect(z.errors).toEqual([]);
+  } finally { await z.window.happyDOM.close(); }
 });
 
 test("accounts: Move's confirm carries the rotation warning and sends force only when confirmed", async () => {

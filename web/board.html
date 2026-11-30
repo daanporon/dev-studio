@@ -156,6 +156,8 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 .sk-table .nm{font-family:ui-monospace,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .sk-table .ds{color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sk-table .lock{color:var(--mut);font-size:11px} .sk-table .new{color:var(--amber,#b7791f);font-size:11px;margin-left:4px} .sk-table .ed{box-shadow:inset 3px 0 var(--amber,#b7791f)}
 .sk-top{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:2px 0 6px 18px;font-size:12px;color:var(--mut)}
+.acct-tbl .trow{grid-template-columns:minmax(56px,.6fr) minmax(150px,2fr) minmax(56px,.6fr) minmax(110px,1.2fr) minmax(110px,1.2fr) minmax(80px,.9fr) minmax(80px,.9fr) minmax(90px,1fr) auto;padding:8px 0}.acct-folders .trow{grid-template-columns:minmax(56px,.6fr) minmax(200px,3fr) minmax(80px,1fr) auto}
+.acct-tbl .thead{font:500 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--dim);border-top:0}.acct-tbl .unk{color:var(--dim)}.acct-tbl .trow>*{min-width:0}.acct-tbl .trow.dis>:not(.mbtns){opacity:.5}.acct-tbl .usage-none{grid-column:span 2}.acct-tbl .lr{display:flex;justify-content:space-between}.acct-tbl .track{height:6px;border-radius:3px;background:#23272f;margin:3px 0;overflow:hidden}.acct-tbl .track .fill{height:100%}.acct-tbl .rs,.acct-tbl .frs{font-size:11px;color:var(--dim)}.acct-tbl .bdg.limited{background:#3a2220;color:var(--red)}.acct-h{margin:16px 0 4px;font:500 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
 @media (max-width:600px){.sk-table{grid-template-columns:minmax(0,1fr) 120px} .sk-table .ds{display:none}}
 .rt-save{position:sticky;bottom:-16px;display:flex;align-items:center;gap:10px;padding:8px 0;margin-top:12px;background:var(--bg,Canvas);border-top:1px solid var(--line,#8883);z-index:2}
 @media (max-width:600px){.role-head{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"n a" "s s" "p p"} .role-head>.role-name{grid-area:n} .role-head>.role-act{grid-area:a} .role-head>.sp{grid-area:s} .role-head>.role-sum{grid-area:p;white-space:normal}
@@ -188,6 +190,7 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 .adetail .m .sq{color:var(--fg)} .adetail .m .st{font-size:11px} .adetail .m .tok{color:var(--dim);font-size:11px} .adetail .m .tok.amber{color:var(--amber,#e5a23c)} .adetail .m .tok.red{color:var(--red)}
 .adetail .m>.mdl{white-space:normal;overflow:visible;overflow-wrap:anywhere} .elsewhere{color:var(--dim);margin-left:6px}
 @media (max-width:600px){
+  .acct-tbl .trow,.acct-folders .trow{grid-template-columns:minmax(0,1fr)}.acct-tbl .thead{display:none}.acct-tbl .usage-none{grid-column:auto}.acct-tbl .trow>[data-l]:not([data-l="Account"]):not([data-l="Agent"]):not([data-l="Folder"])::before{content:attr(data-l) ": ";color:var(--dim);font-size:11px}.acct-tbl .mbtns{justify-content:flex-start}
   .arow{grid-template-columns:20px minmax(0,1fr);gap:8px 10px}.arow>:nth-child(n+2),.arow .unk.wide{grid-column:2}.arow.head{display:none}.adetail{padding-left:33px}
   .crew .m,.crew.pinned .m{grid-template-columns:14px minmax(0,1fr) 54px 72px;gap:6px}.crew .m>:nth-child(5),.crew .m>:nth-child(8){display:none}.crew .m>:nth-child(6),.crew .m>:nth-child(7){grid-column:2/4}.crew .m>.ovr{grid-column:4}.crew.pinned .m>.ovr{grid-column:2/-1}
   .adetail .m{grid-template-columns:14px minmax(0,1fr) minmax(0,1fr) 54px minmax(0,1.4fr);gap:6px}.adetail .m>:nth-child(5),.adetail .m>:nth-child(6){display:none}}
@@ -1578,12 +1581,31 @@ function AccountsPane({ accounts, folderOnly, adds, kinds, hosts, project, toast
     <div class="sqctl acct-ctl"><button class="btn sm acct-add" disabled=${!kinds.length} onClick=${() => setAdding({})}>Add account</button></div>
     ${adds.map((a) => html`<${AccountAdd} key=${a.id} a=${a} toast=${toast} />`)}
     ${accounts.length + folderOnly.length === 0 && html`<div class="mut">no accounts yet</div>`}
-    ${accounts.map((a) => html`<div class="mrow" key=${a.agent + "/" + a.account}><div><div class="al"><span class="mark">${a.agent}</span><span class="t" title=${a.account}>${a.label || a.account}</span>${a.tag && html`<span class="bdg where">${a.tag}</span>`}${a.default && html`<span class="bdg">default</span>`}${a.disabled && html`<span class="bdg">disabled</span>`}</div>
-      ${acctWarnings(a)}${a.merged_into && html`<div class="lu">same login as ${a.merged_into}: the Accounts section shows them as one row</div>`}</div>
-      <div class="mbtns">${a.move && html`<${MoveButton} a=${a} toast=${toast} />`}${accountSwitch(a, accounts, project, toast)}</div></div>`)}
-    ${folderOnly.map((f) => html`<div class="mrow" key=${f.agent + "/" + f.folder}><div><div class="al"><span class="mark">${f.agent}</span><span class="t" title=${f.folder}>${f.folder}</span><span class="bdg where">${f.tag}</span></div>
-      <div class="lu">a login folder no account uses${f.login_short ? " · login " + f.login_short : ""}</div>${acctWarnings(f)}</div>
-      <div class="mbtns">${addable(f.agent) && html`<button class="abtn acct-add-folder" onClick=${() => setAdding({ agent: f.agent, dir: f.folder })}>Add</button>`}</div></div>`)}
+    ${accounts.length > 0 && html`<div class="acct-tbl" role="table" aria-label="Accounts">
+      <div class="mrow trow thead" role="row">${["Agent", "Account", "Plan", "5-hour", "7-day", "Free resets", "Where", "State"].map((h) => html`<span key=${h} role="columnheader">${h}</span>`)}<span></span></div>
+      ${accounts.map((a) => {
+        const known = a.session_pct != null || a.weekly_pct != null;
+        const state = a.credits ? "out of credits" : a.login ? "login ended" : a.limited ? "limited" : null;
+        const none = a.login ? "login ended — no usage shown" : a.credits ? "out of credits" : "usage unknown";
+        return html`<div class=${"mrow trow" + (a.disabled ? " dis" : "")} key=${a.agent + "/" + a.account} role="row">
+          <span data-l="Agent"><span class="mark">${a.agent}</span></span>
+          <div data-l="Account"><div class="al"><span class="t" title=${a.account}>${a.label || a.account}</span></div>
+            ${acctWarnings(a)}${a.merged_into && html`<div class="lu">same login as ${a.merged_into}: the Accounts section shows them as one row</div>`}</div>
+          <span data-l="Plan" class="tplan">${a.plan || "—"}</span>
+          ${!a.login && (known || a.limited) ? html`<div data-l="5-hour"><${UsageCell} pct=${a.session_pct} reset=${a.session_reset} /></div><div data-l="7-day"><${UsageCell} pct=${a.weekly_pct} reset=${a.weekly_reset} /></div>`
+            : html`<div class="unk usage-none" data-l="Usage">${none}</div>`}
+          <div data-l="Free resets"><${ResetsCell} a=${a} /></div>
+          <span data-l="Where">${a.tag && html`<span class="bdg where">${a.tag}</span>`}</span>
+          <span data-l="State">${a.default && html`<span class="bdg">default</span>`}${a.disabled && html`<span class="bdg">disabled</span>`}${state && html`<span class="bdg limited">${state}</span>`}</span>
+          <div class="mbtns">${a.move && html`<${MoveButton} a=${a} toast=${toast} />`}${accountSwitch(a, accounts, project, toast)}</div></div>`;
+      })}</div>`}
+    ${folderOnly.length > 0 && html`<h4 class="acct-h">Login folders no account uses</h4><div class="acct-tbl acct-folders" role="table" aria-label="Login folders no account uses">
+      <div class="mrow trow thead" role="row">${["Agent", "Folder", "Where"].map((h) => html`<span key=${h} role="columnheader">${h}</span>`)}<span></span></div>
+      ${folderOnly.map((f) => html`<div class="mrow trow" key=${f.agent + "/" + f.folder} role="row"><span data-l="Agent"><span class="mark">${f.agent}</span></span>
+        <div data-l="Folder"><div class="al"><span class="t" title=${f.folder}>${f.folder}</span></div>
+          <div class="lu">a login folder no account uses${f.login_short ? " · login " + f.login_short : ""}</div>${acctWarnings(f)}</div>
+        <span data-l="Where"><span class="bdg where">${f.tag}</span></span>
+        <div class="mbtns">${addable(f.agent) && html`<button class="abtn acct-add-folder" onClick=${() => setAdding({ agent: f.agent, dir: f.folder })}>Add</button>`}</div></div>`)}</div>`}
     ${adding && html`<${AddAccountDialog} start=${adding} kinds=${kinds} hosts=${hosts || []} project=${project} toast=${toast} onClose=${() => setAdding(null)} />`}
   </div>`;
 }
@@ -2639,7 +2661,7 @@ async function uploadImage(blob, url, type = blob.type, kind = "image") {
 }
 // The name the operator sees for a stored name: its stem and extension, or all of it when it has no stem (files.ts chatFileShown).
 const fileShown = (name) => { const m = /^[0-9a-f]{16}-(.+)$/.exec(name); return m ? m[1] : name; };
-// The sizes of the files uploaded or restored in this tab, by url: the board data of a sent file has no size.
+// The sizes of the files uploaded or restored in this tab, by url: a fallback when the board data gives none (a send's `bytes`, a turn's `file_bytes`).
 const fileSizes = new Map();
 const fileSize = (n) => (n < 1024 ? n + " B" : n < 1024 * 1024 ? Math.round(n / 102.4) / 10 + " KB" : Math.round(n / 104857.6) / 10 + " MB");
 // Uploads one sorted file and resolves its attached entry {id, url, name}, plus `bytes` for a text file or a PDF.
@@ -2656,7 +2678,7 @@ function FileLink({ id, url, bytes }) {
 }
 // The files of a bubble. `items`: {name, url} for a stored file, null for a path that names no stored file.
 function ChatFiles({ items }) {
-  return html`<div class="chat-imgs">${items.map((x, i) => x && x.url ? html`<${FileLink} key=${x.url} id=${x.name} url=${x.url} />` : html`<span key=${"n" + i} class="chat-imgchip">file</span>`)}</div>`;
+  return html`<div class="chat-imgs">${items.map((x, i) => x && x.url ? html`<${FileLink} key=${x.url} id=${x.name} url=${x.url} bytes=${x.bytes} />` : html`<span key=${"n" + i} class="chat-imgchip">file</span>`)}</div>`;
 }
 // The attached files above a composer: a picture's thumbnail, or a file's chip (`pdfNote`: the member may not read a PDF).
 function AttachChip({ f, onRemove, pdfNote }) {
@@ -2730,7 +2752,7 @@ function chatRows(turns, sends) {
   for (const x of rest) rows.push({ send: x });
   return rows;
 }
-function chatTurn(r, source, i, imgUrl, ctl) {
+function chatTurn(r, source, i, imgUrl, ctl, fileBytes) {
   if (r.day) return html`<div key=${"d" + i} class="chat-day">${r.day}</div>`;
   if (r.send) {
     const x = r.send;
@@ -2746,7 +2768,7 @@ function chatTurn(r, source, i, imgUrl, ctl) {
   }
   if (t.role === "user" && t.from === "operator") {
     const own = r.files || [], urlOf = (n) => (own.find((f) => f.name === n) || {}).url || imgUrl(n);
-    const imgs = (t.images || []).map((n) => n == null ? null : { url: urlOf(n) }), docs = (t.files || []).map((n) => n == null ? null : { name: n, url: urlOf(n) });
+    const imgs = (t.images || []).map((n) => n == null ? null : { url: urlOf(n) }), docs = (t.files || []).map((n) => n == null ? null : { name: n, url: urlOf(n), bytes: (fileBytes || {})[n] });
     return html`<div key=${i} class="chat-turn op"><div class="bubble">${text}${imgs.length ? html`<${ChatImages} items=${imgs} />` : null}${docs.length ? html`<${ChatFiles} items=${docs} />` : null}</div><span class="chat-time">${time}${t.via === "terminal" && html`<span class="chat-via">${time ? " · " : ""}in Orca</span>`}${text && html`<${CopyBtn} key=${text} text=${text} />`}</span></div>`;
   }
   if (t.role === "user" && t.from === "interrupted") return html`<div key=${i} class="chat-turn in"><span>⏹ Interrupted${time ? " · " + time : ""}</span></div>`;
@@ -2936,7 +2958,7 @@ function ChatPanel({ project, topic, wt, label, qid, onClose, onSeen, onPlan, pl
     for (const f of x.files || []) {
       let ok = true;
       try { const r = await fetch(f.url, { cache: "no-store" }); ok = r.ok; } catch (e) { ok = true; }   // an unreachable store is not "gone"
-      const bytes = fileSizes.get(f.url);
+      const bytes = fileSizes.get(f.url) ?? f.bytes;
       if (ok) back.push({ id: f.name, url: f.url, name: fileShown(f.name), ...(bytes != null ? { bytes } : {}) }); else gone.push(f.name);
     }
     const draft = String(chatDraft(project, topic, to).text || (cur.current === to ? text : ""));
@@ -3043,7 +3065,7 @@ const qLine = !qItems.length ? "" : qItems[0].menu
         onClick=${() => switchTo(m)}><span class="chat-swlabel">${m.label.length > 14 ? m.label.slice(0, 13) + "…" : m.label}</span>${badge(mail(m), chatMailTip(m))}${ask(m)}${m.wt !== shown.wt && dot(m)}</button>`)}</div>`}
       <div class="chat-wrap"><div class="chat-log" ref=${log} onScroll=${onScroll} role=${multi && !phone ? "tabpanel" : undefined} aria-labelledby=${multi && !phone ? tabId(shownAt) : undefined}>${showScreen
         ? html`<pre class="chat-screen" aria-label="Live screen">${scr.tail || "(blank screen)"}</pre><span class="chat-time chat-screen-at">${scr.age_s == null ? "not read yet" : "read " + chatAge(scr.age_s) + " ago"}</span>`
-        : rows.length ? rows.map((r, i) => chatTurn(r, data.source, i, (n) => chatImgUrl(project, topic, n), { project, reload: load, edit: editSend }))
+        : rows.length ? rows.map((r, i) => chatTurn(r, data.source, i, (n) => chatImgUrl(project, topic, n), { project, reload: load, edit: editSend }, data.file_bytes))
         : html`<div class="empty">${data ? "Nothing read from this member yet." : "Loading…"}</div>`}
         ${data && data.working && html`<div class="chat-work">Working…</div>`}</div>
         ${!pinned && html`<button class="btn chat-down" title="Jump to the newest" onClick=${toEnd}>↓</button>`}</div>
@@ -4971,12 +4993,13 @@ function App() {
     ${flowUnit && (() => { const sq = squads.find((x) => x.label === flowUnit.label && x.topic === flowUnit.topic), un = sq && (sq.units || []).find((x) => x.slug === flowUnit.slug);
       return un ? html`<${UnitDetails} s=${sq} u=${un} toast=${setToast} ask=${flowUnit.ask} onAsk=${setAsk} onShow=${showMember} card=${flowUnit.card} onPlan=${setPlan} planOpen=${!!plan} onClose=${() => setFlowUnit(null)} />`
         : html`<${FlowCardDetails} card=${flowUnit.card} now=${Date.now() / 1000} onAsk=${setAsk} onClose=${() => setFlowUnit(null)} />`; })()}
-    ${data.accounts && (() => {
+    ${(data.accounts || (data.account_adds || []).length > 0) && (() => {
       // The strip: enabled logins, and a disabled account while a role still runs on it (`strip`); the rest is in Settings' Accounts tab.
-      const rows = data.accounts.filter((a) => a.strip !== false), hidden = data.accounts.filter((a) => a.strip === false && !a.merged_into).length + (data.account_folders || []).length;
+      const accts = data.accounts || [], adds = data.account_adds || [], rows = accts.filter((a) => a.strip !== false), hidden = accts.filter((a) => a.strip === false && !a.merged_into).length + (data.account_folders || []).length;
       return html`<details class="acc-sec" id="accounts" open=${accOpen} onToggle=${(e) => { const o = e.currentTarget.open; if (o !== accOpen) { setAccOpen(o); lstore.set("b:accts", o); } }}>
       <summary>Accounts<small>${rows.length} · 5-hour and 7-day usage left${hidden > 0 ? " · " + hidden + " hidden" : ""}</small><span class="asof">${asOf(data.as_of && data.as_of.accounts)}</span></summary>
       ${data.project && html`<div class="sqhead acc-head"><div class="sqctl"><button class="btn sm amanage" title="Add, move and switch accounts in Settings" onClick=${() => { location.hash = "#settings/accounts"; }}>Manage</button></div></div>`}
+      ${adds.map((a) => html`<${AccountAdd} key=${a.id} a=${a} toast=${setToast} />`)}
       ${rows.length > 0 && html`<div class="acct-tbl tbl"><div class="arow head"><span></span><span>Account</span><span>5-hour</span><span>7-day</span><span>Free resets</span><span>In use</span></div>
         ${rows.map((a) => { const k = a.agent + "/" + a.account; return html`<${AccountRow} key=${k} a=${a} all=${data.accounts} toast=${setToast} project=${data.project} isDefault=${!!a.default} open=${acctOpen.has(k)} onToggle=${() => toggleAcct(k)} />`; })}</div>`}</details>`; })()}
 

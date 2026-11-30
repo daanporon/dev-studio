@@ -142,3 +142,21 @@ cat state/link/status.json         # on the side host: is its link up, and why n
 The board shows each side host's load, memory and top processes in the Machine panel, and online state, seats
 and brake in Settings → Hosts. A host marked **behind** has another link version or database layout than main
 and takes no new work until it is updated.
+
+### A Mac as a side host: what its Machine section shows
+
+The machine sample on a Mac needs macOS 12 (Monterey) or newer, which has `vm_stat`, `sysctl vm.swapusage`,
+`kern.memorystatus_vm_pressure_level` and the `ps` and `lsof` options the process reader uses. It writes the same
+row as a Linux host every sample interval, so main shows the Mac in its own Machine section with numbers.
+
+- **Reported:** cores, busy CPU (empty on the first sample after a loop start), load, memory total and available,
+  swap, disks, and the top process groups. Available memory is free + inactive + speculative + purgeable pages,
+  with the page size read from `vm_stat` itself (16 KB on Apple Silicon).
+- **Not reported:** CPU and I/O pressure, and a measured memory-stall average. Per-worktree memory by cgroup and
+  container attribution are not available either; those cells stay empty rather than guessed.
+- **Memory pressure is the kernel's level, not an average.** macOS gives normal, warn or critical. The board
+  shows it as 0 for normal, the host's `machine_psi_warn` for warn and its `machine_psi_crit` for critical, so
+  the figure jumps between those values. Any other level, or a failed read, shows nothing.
+- **Swap alone never brakes a Mac.** macOS grows swap files on demand, so full swap with normal memory pressure is
+  at most warn; it reaches crit only while the kernel reports critical pressure.
+- If the process list cannot be read, the groups are left empty for that sample, not shown as an empty list.
