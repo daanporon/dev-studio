@@ -79,6 +79,8 @@ describe("mcp clients: the list and its tokens", () => {
     expect(clientByName(s, "phone")).toBeNull();
     expect(listClients(s)).toEqual([]);
     expect(removeClient(s, "phone", {}, T0 + 11).ok).toBe(false);
+    expect(rotateClient(s, "phone").ok).toBe(false);
+    expect(touch(s, "phone", T0 + 12)).toBe(false);
     const fresh = token(addClient(s, "phone", {}, T0 + 20));
     expect(verifyToken(s, fresh)).toEqual({ name: "phone", read_only: false });
     expect(verifyToken(s, old)).toBeNull();
