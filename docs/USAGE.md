@@ -721,6 +721,30 @@ The server runs on the host that holds `state/loop.db`. Point the client at it:
 - **From another machine**, over SSH: use `ssh` as the command, with the args
   `<host> ~/.dev-studio/bin/ds mcp --client hermes`.
 
+**Over HTTP** (a client on another machine of yours on the tailnet, with no SSH): the link listener
+also answers `POST /mcp` at `http://<tailnet name>:<link_port>/mcp` (`link_port` is 7790 unless you
+changed it). It runs by itself while a client is listed (`link_listen auto`); `link_listen off`
+turns it off. `ds mcp client add` printed the client's token once (`ds mcp client rotate <name>`
+prints a new one); the client sends it as `Authorization: Bearer <token>`:
+
+- **Hermes**:
+  ```yaml
+  mcp_servers:
+    dev-studio:
+      url: http://<tailnet name>:7790/mcp
+      headers:
+        Authorization: Bearer <token>
+  ```
+- **Claude Code**: `claude mcp add --transport http dev-studio http://<tailnet name>:7790/mcp --header "Authorization: Bearer <token>"`
+- **Cursor**:
+  ```json
+  { "mcpServers": { "dev-studio": { "url": "http://<tailnet name>:7790/mcp", "headers": { "Authorization": "Bearer <token>" } } } }
+  ```
+
+`/mcp` answers only on a loopback or tailnet address (never under `DS_LINK_BIND_ANY`) and refuses
+browser requests. Keep the token like a password: `ds mcp client remove <name>` stops it from the
+next call (401).
+
 Keep `answer` and `chat` behind your client's per-call confirmation, so nothing reaches a squad
 as you unless you saw it. A client that only reports (a phone, a daily summary) gets `--read-only`.
 
