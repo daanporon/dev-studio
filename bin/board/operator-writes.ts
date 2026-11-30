@@ -1,5 +1,5 @@
-// operator-writes.ts — the operator's answer, chat and Start squad rules, shared by every front that writes as the
-// operator (hermes-dev-studio-mcp U1, KTD1): the board (bin/board/board-server.ts, via "board") and the MCP server
+// operator-writes.ts — the operator's answer, chat and Start squad rules, shared by the board and the MCP server.
+// Every front that writes as the operator (hermes-dev-studio-mcp U1, KTD1): the board (bin/board/board-server.ts, via "board") and the MCP server
 // (via "mcp:<client>"). Each write has two halves:
 //   <x>Fields(b, via[, o])          the checks that need no loop.db (a refusal here is a 400/403/409 before the store opens)
 //   <x>Core(store, b, via[, o])     those checks again, then the loop.db checks and the `requests` row it files
