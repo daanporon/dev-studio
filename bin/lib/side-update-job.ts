@@ -4,11 +4,15 @@
 // <state root>/link/update.json: this module writes it `running` before the launch, the run itself writes its pid
 // and then its last state (bin/commands/update-host-ts.ts), and the run's output goes to link/update.log.
 // Asking again for the same run never starts a second one. DS_SIDE_UPDATE_HOST_SH names another script.
+// On a Mac (KTD17) the run's pid is read through the process reader (`ps`); when that does not answer, the
+// run reads as still running, never as failed with no result. A Mac has no /proc/self/cgroup and no systemd,
+// so the side loop there is never in its unit and the run starts with setsid (or plainly).
 import { closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ROOT } from "../loop/core/store.ts";
 import { hostUpdateRunning } from "../loop/core/code-watch.ts";
 import { redact } from "../loop/core/redact.ts";
+import { isUnknown, pidArgv } from "../loop/io/proc.ts";
 import { SIDE_UNIT } from "./loop-unit.ts";
 import { readRecord, sideUpdateFiles, writeRecord, type SideUpdateRecord, type SideUpdateState } from "./side-update-record.ts";
 import { chomp } from "./shared.ts";
@@ -60,9 +64,11 @@ function launchHere(job: { commit: string; unit: string | null; log: string; env
   } finally { closeSync(log); }
 }
 
-function runAlive(rec: SideUpdateRecord): boolean {
+// The run's pid still runs update-host (an unanswered read counts as running), or its systemd unit is active.
+export function runAlive(rec: SideUpdateRecord, proc = "/proc"): boolean {
   if (rec.pid && rec.pid > 0) {
-    try { if (readFileSync(`/proc/${rec.pid}/cmdline`, "utf8").includes("update-host")) return true; } catch { /* gone */ }
+    const argv = pidArgv(proc, rec.pid);
+    if (isUnknown(argv) || argv.some((a) => a.includes("update-host"))) return true;
   }
   if (!rec.unit) return false;
   const r = Bun.spawnSync(["systemctl", "--user", "is-active", rec.unit], { stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: 10_000 });

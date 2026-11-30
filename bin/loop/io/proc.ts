@@ -231,6 +231,27 @@ export function pidStat(root: string, pid: number): PidStat | null | Unknown {
     ticks: p.ticks, cticks: p.cticks, rss_kb: Number.isFinite(pages) ? pages * PAGE_KB : 0 };
 }
 
+// The macOS reader's whole scan as PidStat records (tidy's view, with group, state and uid): UNKNOWN when
+// ps did not answer; null for a root the reader does not answer (Linux: the caller reads /proc itself).
+export function darwinStats(root: string): PidStat[] | Unknown | null {
+  const d = darwinFor(root);
+  if (!d) return null;
+  const all = d.scan();
+  return isUnknown(all) ? all : all.map((p) => ({ pid: p.pid, ppid: p.ppid, pgrp: p.pgrp, state: p.state, uid: p.uid, comm: p.comm,
+    start: p.start, ticks: p.ticks, cticks: p.cticks, rss_kb: p.rss_kb }));
+}
+// The cwd and open paths of every process of `uid`, by pid, from one macOS `lsof -u` (tidy's inUse): UNKNOWN
+// when it did not answer; null for a root the reader does not answer.
+export function darwinHeld(root: string, uid: number): Map<number, string[]> | Unknown | null {
+  const d = darwinFor(root);
+  return d ? d.held(uid) : null;
+}
+// readCmdline that tells an unanswered read (UNKNOWN, a Mac's failed ps) from a gone process ([]).
+export function pidArgv(root: string, pid: number): string[] | Unknown {
+  const d = darwinFor(root);
+  return d ? d.argv(pid) : readCmdline(root, pid);
+}
+
 // One scan per (root, tick): a second observer in the same tick reuses it.
 const cache = new Map<string, { tick: number; scan: Scan }>();
 export function scanOnce(tick: number, root = "/proc"): Scan {

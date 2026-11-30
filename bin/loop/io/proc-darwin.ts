@@ -2,7 +2,7 @@
 // a darwin root from here: one `ps -axo` call per scan (pid, ppid, pgid, real uid, state, RSS, CPU time,
 // start, the executable's name and the command line), one batched `lsof` per scan for every readable
 // process's cwd and executable and every TCP listener, `lsof -p` per pid for open paths when tidy asks,
-// and `sysctl kern.boottime` for boot time. Records match Linux's: start is in 1/100 s since boot
+// one `lsof -u` for every path a uid holds when tidy builds its in-use set, and `sysctl kern.boottime` for boot time. Records match Linux's: start is in 1/100 s since boot
 // (CLK_TCK), ticks are CPU time in 1/100 s, RSS in kB, comm the executable's basename as the kernel keeps
 // it (`ucomm`, at most 16 characters, as Linux's comm keeps 15).
 //
@@ -51,6 +51,9 @@ export const psPid = (pid: number) => ["ps", ...PS_COLS, "-p", String(pid)];
 // selections, so the listeners come in whole; -w drops warnings, -n -P keep addresses and ports numeric.
 export const LSOF_ALL = ["lsof", "-nP", "-w", "-F", "pftn", "-d", "cwd,txt", "-iTCP", "-sTCP:LISTEN"];
 export const lsofPid = (pid: number) => ["lsof", "-nP", "-w", "-F", "pftn", "-p", String(pid)];
+// Every file one uid's processes hold (tidy's in-use set): one call, not one `lsof -p` per process.
+export const lsofUid = (uid: number) => ["lsof", "-nP", "-w", "-F", "pfn", "-u", String(uid)];
+export const HELD_TIMEOUT_MS = 30_000;   // lsof over every file of a uid takes longer than a scan's calls
 export const SYSCTL_BOOT = ["sysctl", "-n", "kern.boottime"];
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -149,6 +152,20 @@ export function parseOpenPaths(out: string): string[] {
   return paths;
 }
 
+// lsof -F pfn over many processes: each pid's cwd and open absolute paths (as parseOpenPaths), cwd first.
+export function parseHeld(out: string): Map<number, string[]> {
+  const held = new Map<number, string[]>();
+  let cur: string[] | null = null, fd = "";
+  for (const line of out.split("\n")) {
+    const tag = line[0], v = line.slice(1);
+    if (tag === "p") { const pid = Number(v); cur = held.get(pid) ?? []; held.set(pid, cur); fd = ""; }
+    else if (!cur) continue;
+    else if (tag === "f") fd = v;
+    else if (tag === "n" && v.startsWith("/") && (fd === "cwd" || /^\d/.test(fd))) { if (fd === "cwd") cur.unshift(v); else cur.push(v); }
+  }
+  return held;
+}
+
 export type DarwinOpts = { run?: Runner; timeoutMs?: number; maxAgeMs?: number; now?: () => number };
 export class DarwinProc {
   private run: Runner; private timeoutMs: number; private maxAgeMs: number; private now: () => number;
@@ -232,5 +249,11 @@ export class DarwinProc {
     if (/^p\d/m.test(r.out)) return parseOpenPaths(r.out);
     const p = this.pid(pid);
     return p === null ? [] : UNKNOWN;
+  }
+  // The paths every process of `uid` holds (cwd and open files), by pid. The caller runs as that uid, so
+  // its own process is always in a real answer: output with no process in it is UNKNOWN, as is a timeout.
+  held(uid: number): Map<number, string[]> | Unknown {
+    const r = this.run(lsofUid(uid), Math.max(this.timeoutMs, HELD_TIMEOUT_MS));
+    return r.code === null || !/^p\d/m.test(r.out) ? UNKNOWN : parseHeld(r.out);
   }
 }

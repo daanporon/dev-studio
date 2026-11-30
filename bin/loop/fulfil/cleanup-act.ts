@@ -13,6 +13,8 @@
 //   e  one capped pass over the glob (tidy.removeGlobBatch, KTD9); a capped pass asks for the next
 //   f  one capped pass inside each folder the trim glob matches (tidy.trimGlobBatch, investigate-disk-
 //      cleanup U2); the folders themselves stay; a capped pass asks for the next, as e
+// When the process reader does not answer (a Mac's ps or lsof, KTD17) nothing is removed or signalled: the
+// row is kept and the result says why.
 // Each outcome is one event (R13): cleanup_stopped, cleanup_removed or cleanup_failed. A failure
 // settles done with facts.act_error on the row, never a retry storm; the next scan tries again.
 import { lstat } from "node:fs/promises";
@@ -23,11 +25,11 @@ import { cleanupGlobs, limit, limitInt, trimGlobs } from "../settings/limits.ts"
 import { errOf, spawn } from "../io/orca.ts";
 import { mangle, shellAdapter, wtPath, type PsWorktree } from "../observers/orca.ts";
 import { actionBlock } from "../pause/pause.ts";
-import { readCwdRaw, readUid } from "../io/proc.ts";
+import { isUnknown, readUid } from "../io/proc.ts";
 import { judge, keepSet, lastScan, parseFacts, refusal, type CleanupRow, type Facts } from "../reconcilers/cleanup.ts";
 import type { Row, Store } from "../core/store.ts";
 import { contractCloseTerminals, contractRemoveTree, contractTree, contractWt } from "../squad/removal.ts";
-import { claudeTmpRoot, gitWorktrees, inUse, liveAgents, probeTree, procIndex, removeGlobBatch, removeGuarded, stopProcs, targetRef, trimGlobBatch,
+import { claudeTmpRoot, gitWorktrees, inUse, liveAgents, probeTree, procCwd, procIndex, removeGlobBatch, removeGuarded, stopProcs, targetRef, trimGlobBatch,
   type DirReader, type InUse, type TProc } from "../io/tidy.ts";
 
 export const CLEANUP_ACT = "cleanup.act";
@@ -84,8 +86,10 @@ async function refresh(store: Store, r: CleanupRow, f: Facts, o: ActOpts, use: I
     case "a": {
       const [pid, start] = r.key.split(":").map(Number);
       const idx = procIndex(proc, o.self ?? process.pid, liveAgents(store)), p = idx.byPid.get(pid);
+      if (idx.unknown) return { facts: f, kept: "the process list is unknown" };
       if (!p || p.start !== start || p.state === "Z") return { gone: "the process is gone" };
-      const cwd = readCwdRaw(proc, pid);
+      const cwd = procCwd(proc, pid);
+      if (isUnknown(cwd)) return { facts: f, kept: "the process's folder is unknown" };
       if (!cwd || !r.path || !(cwd.path === r.path || cwd.path.startsWith(`${r.path}/`))) return { gone: "the process left the worktree" };
       const facts = { ...f, cwd: cwd.path, deleted: cwd.deleted, uid: readUid(proc, pid) ?? -1 };
       return idx.family.has(pid) || idx.underAgent(pid) !== null ? { facts, kept: "live member" } : { facts, proc: p };
@@ -170,6 +174,7 @@ async function act(a: Action, x: Exec, o: ActOpts): Promise<Result> {
   if (limit(store, a.project, "host_tidy") !== "apply") return { done: true, result: "kept: host_tidy is not apply" };
   const uid = o.uid ?? process.getuid?.() ?? -1, proc = o.proc ?? "/proc";
   const keep = keepSet(store), use = (o.inUse ?? inUse)(proc);
+  if (use.unknown) { console.error(`cleanup.act: kept ${r.class} ${r.key}: ${use.unknown}`); return { done: true, result: `kept: ${use.unknown}` }; }
   // U11c: a contract squad's worktree is no Orca worktree, whatever Orca lists: no list is read for it.
   const own = r.class === "d" && typeof parseFacts(r.facts).entity !== "string" ? contractTree(store, r.path ?? r.key) : null;
   const ps = r.class === "d" && !own ? await psList(o) : { ps: [], error: null };
@@ -191,6 +196,7 @@ async function act(a: Action, x: Exec, o: ActOpts): Promise<Result> {
     case "a": {
       const p = fresh.proc!;
       const s = await stopProcs([p], { proc, kill: o.kill, waitMs: o.waitMs });
+      if (!s.stopped.length && s.unknown) return { done: true, result: `kept: ${s.unknown}` };
       if (!s.stopped.length) return failed(x, a, r, `pid ${p.pid} could not be signalled`);
       return removed(x, a, r, "cleanup_stopped", { pids: [p.pid], killed: s.killed, reason });
     }

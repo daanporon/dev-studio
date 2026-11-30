@@ -27,18 +27,21 @@ import { cleanupGlobs, limitInt, trimGlobs } from "../settings/limits.ts";
 import type { Observer, TickCtx } from "../core/plugins.ts";
 import { sideProjects } from "../core/side-plugins.ts";
 import { discoverProjects } from "../settings/projects.ts";
-import { CLK_TCK, readCwdRaw, readText, readUid } from "../io/proc.ts";
+import { CLK_TCK, isUnknown, readUid } from "../io/proc.ts";
 import { keepSet } from "../reconcilers/cleanup.ts";
 import type { Store } from "../core/store.ts";
 import { envInt } from "../core/tick.ts";
 import { du as duSk, type Du, type DuResult } from "../io/du.ts";
-import { claudeTmpRoot, gitWorktrees, globMatcher, inUse, liveAgents, procIndex, probeTree, streamDir, targetRef, treeSize, yielder,
-  type DirReader, type GitTree, type InUse } from "../io/tidy.ts";
+import { claudeTmpRoot, gitWorktrees, globMatcher, inUse, liveAgents, procComm, procCwd, procIndex, probeTree, PROCS_UNKNOWN, streamDir, targetRef,
+  treeSize, yielder, type DirReader, type GitTree, type InUse } from "../io/tidy.ts";
 import { mangle, prefix, shellAdapter, wtPath, type PsWorktree } from "./orca.ts";
 
 export type CleanupRow = { project: string; class: "a" | "b" | "c" | "d" | "e" | "f"; key: string; path?: string | null; pid?: number | null;
   size_kb?: number | null; mtime?: number | null; facts: Record<string, unknown> };
-export type CleanupScan = { at: number; ms: number; entries: number; psError: string | null; looseCount: number; looseKb: number; rows: CleanupRow[] };
+// procError: the process reader did not answer (a Mac's ps or lsof, KTD17), so class a is not known this scan:
+// its rows are kept as they were, and every path reads as in use.
+export type CleanupScan = { at: number; ms: number; entries: number; psError: string | null; looseCount: number; looseKb: number; rows: CleanupRow[];
+  procError?: string | null };
 export type CleanupOpts = {
   proc?: string;                          // the /proc root
   tmpRoot?: string;                       // the Claude temp root (claudeTmpRoot())
@@ -133,17 +136,24 @@ export async function scanCleanup(store: Store, at: number, o: CleanupOpts = {})
     }
     return null;
   };
+  let procError: string | null = idx.unknown || use.unknown ? PROCS_UNKNOWN : null;
   for (const p of idx.all) {
     await tick();
+    if (procError) break;
     if (idx.family.has(p.pid) || readUid(proc, p.pid) !== uid) continue;
-    const cwd = readCwdRaw(proc, p.pid);
-    const root = cwd ? wtRoot(cwd.path) : null;
+    const c = procCwd(proc, p.pid);
+    if (isUnknown(c)) { procError = "a process's folder is unknown"; break; }
+    const cwd = c, root = cwd ? wtRoot(cwd.path) : null;
     if (!cwd || !root || idx.underAgent(p.pid) !== null) continue;
     const w = byPath.get(root), project = w?.project ?? labelOf(basename(root)) ?? "";
     rows.push({ project, class: "a", key: `${p.pid}:${p.start}`, path: root, pid: p.pid, size_kb: p.rss_kb,
       mtime: idx.boot === null ? null : idx.boot + Math.floor(p.start / CLK_TCK),
       facts: { cwd: cwd.path, deleted: cwd.deleted, wt: root, wt_id: w?.wt ?? null, wt_gone_at: w?.gone_at ?? null,
-        comm: readText(join(proc, String(p.pid), "comm"))?.trim() ?? null, state: p.state, ppid: p.ppid } });
+        comm: procComm(proc, p.pid), state: p.state, ppid: p.ppid } });
+  }
+  if (procError) {
+    for (let i = rows.length - 1; i >= 0; i--) if (rows[i].class === "a") rows.splice(i, 1);
+    console.error(`cleanup: class a kept as it was: ${procError}`);
   }
 
   // c: helper checkouts.
@@ -288,7 +298,7 @@ export async function scanCleanup(store: Store, at: number, o: CleanupOpts = {})
     }
     if (f.folders || f.folders_not_ours) rows.push({ project: label, class: "f", key: glob, path: parent, size_kb: f.kb, mtime: f.newest, facts: f });
   }
-  return { at, ms: Math.round(performance.now() - t0), entries: entries + idx.all.length, psError, looseCount, looseKb, rows };
+  return { at, ms: Math.round(performance.now() - t0), entries: entries + idx.all.length, psError, looseCount, looseKb, rows, ...(procError ? { procError } : {}) };
 }
 
 // One transaction: upsert every row (first_seen kept while the row stays; a row back from gone starts
@@ -317,7 +327,7 @@ export function writeCleanup(store: Store, s: CleanupScan, host = hostname()): v
     for (const r of s.rows.map(carry)) up.run(r.project, r.class, r.key, r.path ?? null, r.pid ?? null, r.size_kb ?? null, r.mtime ?? null, s.at, JSON.stringify(r.facts), s.at);
     const live = store.db.query("SELECT project, class, key FROM observed_cleanup WHERE gone_at IS NULL").all() as { project: string; class: string; key: string }[];
     const gone = store.db.query("UPDATE observed_cleanup SET gone_at = ? WHERE project = ? AND class = ? AND key = ?");
-    for (const r of live) if (!seen.has(JSON.stringify([r.project, r.class, r.key])) && !(s.psError && r.class === "d")) gone.run(s.at, r.project, r.class, r.key);
+    for (const r of live) if (!seen.has(JSON.stringify([r.project, r.class, r.key])) && !(s.psError && r.class === "d") && !(s.procError && r.class === "a")) gone.run(s.at, r.project, r.class, r.key);
     store.db.query("DELETE FROM observed_cleanup WHERE gone_at IS NOT NULL AND gone_at < ?").run(s.at - PRUNE_S);
     store.db.query(`INSERT INTO observed_cleanup_scan (host, started_at, ms, entries, ps_error, loose_count, loose_kb, observed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT (host) DO UPDATE SET started_at = excluded.started_at, ms = excluded.ms, entries = excluded.entries, ps_error = excluded.ps_error,
