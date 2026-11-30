@@ -406,7 +406,7 @@ eq "web board: failed or stale check uses the amber style" "$(grep -cF 'cls = "e
 eq "web board: Show commits expands titles with class tags" "$(grep -cF 'Show commits' "$BH")$(grep -cF 'class="utag"' "$BH")$(grep -cF 'u.commits || []).map' "$BH")" "111"
 eq "web board: Update files the update action after a confirm naming cost and other projects" "$(grep -cF 'action: "update" }, toast, ask' "$BH")$(grep -cF 'and restarts the loop for every project. In "' "$BH")$(grep -cF 'their squads refresh when each project updates' "$BH")" "111"
 # U6: a refused/failed result has a Retry that files the same update action after a confirm naming the line; behind + failed says last try.
-eq "web board: Retry files the update action after a confirm naming the line" "$(grep -cF '>Retry</button>' "$BH")$(grep -cF 'again. Fix the reason first: ' "$BH")$(grep -cF 'last try ${badTry.outcome}' "$BH")" "111"
+eq "web board: Retry (update, and the Questions list) files the update action after a confirm naming the line" "$(grep -cF '>Retry</button>' "$BH")$(grep -cF 'again. Fix the reason first: ' "$BH")$(grep -cF 'last try ${badTry.outcome}' "$BH")" "211"
 eq "web board: Refresh squads button for this project's squads behind" "$(grep -cF '>Refresh squads</button>' "$BH")" "1"
 eq "web board: /reload-skills hint only when skills changed" "$(grep -cF 'includes("skills") ? " Afterwards type /reload-skills' "$BH")" "1"
 eq "web board: pending says waiting for the Studio, then names the manual command" "$(grep -cF 'waiting for the Studio.' "$BH")$(grep -cF 'is the Studio running?' "$BH")" "11"

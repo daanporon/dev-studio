@@ -271,6 +271,12 @@ html{scrollbar-gutter:stable} html:has(.modal){overflow:hidden;overscroll-behavi
 .link-chip{display:inline-block;margin-left:6px;font:600 11px var(--mono);opacity:.8}
 .studio-dot{display:inline-block;width:8px;height:8px;margin-left:6px;border-radius:50%;background:var(--amber)}
 .studio-btn .studio-work{font-size:11px}
+.q-chip{margin-left:6px} .qlist{padding:8px 14px} .askbox{border:1px solid var(--line);border-radius:8px;padding:8px;margin:0 0 10px;background:var(--panel2)} .askbox .ask-in{width:100%;box-sizing:border-box;resize:vertical;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:6px;font:inherit}
+.ask-bar{display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap} .ask-left{font:12px var(--mono);color:var(--mut)} .ask-left.over{color:var(--red)} .ask-bar .sp{flex:1}
+.q-box{width:min(820px,100%)} .q-filters{display:flex;gap:6px;align-items:center;padding:8px 14px;flex-wrap:wrap;border-bottom:1px solid var(--line)} .q-filters .qf.on{background:var(--blue);color:#111} .q-body{overflow:auto}
+.qa{border-top:1px solid var(--line);padding:10px 0} .qa:first-of-type{border-top:0} .qa-hd{display:flex;gap:10px;align-items:center;font-size:12px;flex-wrap:wrap} .qa-q{margin:6px 0;white-space:pre-wrap;font-weight:600}
+.qa-a{border-left:3px solid var(--line);padding-left:10px;margin:6px 0} .qa-a.later{opacity:.85} .qa-mark{font:11px var(--mono);padding:1px 7px;border-radius:9px;border:1px solid var(--line)} .qa-mark.new{background:var(--blue);color:#111;border-color:var(--blue)} .qa-mark.ended{color:var(--red)} .qa-mark.waiting{color:var(--amber)} .qempty{padding:12px 0}
+.ask-box{width:min(560px,100%)} .ask-box .askbox{margin:12px}
 .msg-badge{display:inline-block;min-width:16px;padding:0 5px;margin-left:6px;border-radius:9px;background:var(--amber);color:#111;font:600 11px var(--mono);text-align:center}
 .msg-list{flex:1;min-height:120px;overflow:auto;padding:10px 16px;display:flex;flex-direction:column;gap:10px}
 .msg{border:1px solid var(--line);border-radius:6px;padding:8px 10px} .msg.unread{border-color:var(--amber)} .msg.ended{opacity:.55} button.chip-btn{cursor:pointer;font:inherit;color:inherit;border:1px solid var(--line);background:transparent} .msg .mh{display:flex;gap:8px;flex-wrap:wrap;font:12px var(--mono);color:var(--mut)}
@@ -3636,7 +3642,7 @@ function MemberActions({ s, m, toast, onWait, onChat, onView, onEvents }) {
     <div ref=${menu} class="amenu" role="menu" aria-label=${"Actions for " + m.label} hidden=${!open}
       style=${pos ? { top: pos.top + "px", right: pos.right + "px", maxWidth: pos.maxWidth + "px" } : undefined}
       onClick=${(e) => { if (e.target.closest("button,a")) close(true); }}>
-      ${links.map(({ e, href }) => html`<a key=${"l" + e.id + ":" + e.name} class="btn sm mlink-item" role="menuitem" href=${href} target="_blank" rel="noopener" title=${"Open " + e.name + " in a new tab"}>open ${e.name}</a>`)}${m.wt && onChat && html`<button class="btn sm chat-btn" title=${"Read " + m.label + "'s recent turns and type it one line"} onClick=${onChat}>chat</button>`}${m.wt && onView && html`<button class="btn sm" title=${"Messages sent to " + m.label + ", newest first (view only: nothing is marked read)"} onClick=${onView}>Inbox${m.unread + m.reply_due > 0 ? " " + (m.unread + m.reply_due) : ""}</button>`}${m.wt && onEvents && html`<button class="btn sm" data-ev="member-events" title=${"The event log, filtered to " + m.label} onClick=${onEvents}>Events</button>`}${m.override && (m.override.scope || "member") === "member"
+      ${links.map(({ e, href }) => html`<a key=${"l" + e.id + ":" + e.name} class="btn sm mlink-item" role="menuitem" href=${href} target="_blank" rel="noopener" title=${"Open " + e.name + " in a new tab"}>open ${e.name}</a>`)}${m.wt && onChat && html`<button class="btn sm chat-btn" title=${"Read " + m.label + "'s recent turns and type it one line"} onClick=${onChat}>chat</button>`}${m.wt && html`<button class="btn sm ask-btn" data-q="member-ask" title=${"Ask " + m.label + " a question without opening the chat"} onClick=${() => openAsk({ project: s.label, squad: s.topic, role: askRole(m) })}>ask…</button>`}${m.wt && onView && html`<button class="btn sm" title=${"Messages sent to " + m.label + ", newest first (view only: nothing is marked read)"} onClick=${onView}>Inbox${m.unread + m.reply_due > 0 ? " " + (m.unread + m.reply_due) : ""}</button>`}${m.wt && onEvents && html`<button class="btn sm" data-ev="member-events" title=${"The event log, filtered to " + m.label} onClick=${onEvents}>Events</button>`}${m.override && (m.override.scope || "member") === "member"
         ? html`<button class="btn sm" disabled=${!m.wt} title="Change the pinned model, effort and account" onClick=${() => setPinning(true)}>change pin</button><button class="btn sm" title="Clear the override: the next pick is automatic again" onClick=${() => override(s, m, { clear: true }, toast)}>auto</button>`
         : html`<button class="btn sm" disabled=${!m.wt} title="Pin a model and/or account for this member until its work is done" onClick=${() => setPinning(true)}>pin</button>`}<${RestartMember} s=${s} m=${m} toast=${toast} /><${MoveToMain} s=${s} m=${m} toast=${toast} />${pausable && html`<${PauseControls} target=${{ scope: "member", project: s.label, topic: s.topic, ...(m.wt ? { wt: m.wt } : { role: m.role, suffix: m.suffix }) }} pause=${m.pause} label=${"role " + m.label + " in " + s.label + "/" + s.topic} toast=${toast} wait=${onWait} />`}
     </div>${pinning && html`<${PinForm} s=${s} m=${m} toast=${toast} onClose=${() => setPinning(false)} />`}</span>`;
@@ -3773,9 +3779,11 @@ function SquadMenu({ s, toast, onChat }) {
     <button ref=${trigger} class="btn sm acts-btn squad-menu" aria-haspopup="menu" aria-expanded=${open ? "true" : "false"} aria-label=${label} title="More squad actions" onClick=${() => (open ? close(false) : setOpen(true))}>⋯</button>
     <div ref=${menu} class="amenu" role="menu" aria-label=${label} hidden=${!open}
       style=${pos ? { top: pos.top + "px", right: pos.right + "px", maxWidth: pos.maxWidth + "px" } : undefined}
-      onClick=${(e) => { const b = e.target.closest("button"); if (b) close(!b.classList.contains("squad-chat")); }}>
+      onClick=${(e) => { const b = e.target.closest("button"); if (b) close(!b.classList.contains("squad-chat") && !b.classList.contains("squad-ask")); }}>
       ${!parked && html`<button class="btn sm squad-chat" disabled=${!mate} title=${mate ? "Chat with this squad's " + mateName + "; switch to anyone else in the panel" : "No Thinker or Lead of this squad is running"}
         onClick=${() => onChat({ project: s.label, topic: s.topic, wt: mate.wt, label: mate.label || mate.role })}>Chat with ${mateName}</button>`}
+      ${!parked && html`<button class="btn sm squad-ask" data-q="squad-ask" disabled=${!mate} title=${mate ? "Ask this squad's " + mateName + " a question without opening the chat; the answer lands on Questions" : "No Thinker or Lead of this squad is running"}
+        onClick=${() => openAsk({ project: s.label, squad: s.topic, role: askRole(mate) })}>Ask ${mateName}…</button>`}
       ${!parked && html`<${PauseControls} target=${{ scope: "squad", project: s.label, topic: s.topic }} pause=${s.pause} label=${"squad " + s.label + "/" + s.topic} toast=${toast} />`}
       ${parked && html`<button class="btn sm" title="Recreate its worktrees on the same branches and restart every role with its conversation" onClick=${() => studio({ project: s.label, action: "resume", topic: s.topic }, toast)}>Resume squad</button>`}
       <button class="btn sm" data-ev="squad-events" title="The event log, filtered to this squad" onClick=${() => openEvents({ project: s.label, squad: s.topic })}>Events</button>
@@ -3848,6 +3856,7 @@ function Detail({ s, onPlan, planOpen, toast, setAsk, askKeys, prerequisites, fl
           ${m.move && !m.stop_checkpoint && html`<span class="activity"><div class="pause-note">${m.move.error ? html`<b>Move to main failed</b> · ${m.move.error}` : html`<b>Move to main pending</b> · waiting for it to be idle`}</div></span>`}
         </div>`; })}
         ${s.role_tokens && Object.values(s.role_tokens).some((v) => v) && html`<div class="tier" title="price-weighted tokens per role, 7 days">spent 7d · ${["lead", "thinker", "builders (all units)", "review", "other"].map((r) => r + " ≈" + fmtTok(s.role_tokens[r.split(" ")[0]])).join(" · ")}</div>`}</div>`}
+      <${SquadQuestions} s=${s} />
       <${PastAnswers} s=${s} />
       <${Docs} s=${s} onPlan=${onPlan} toast=${toast} closed=${s.status === "done"} atArchive=${true} />
       ${s.mermaid && html`<${GraphBox} s=${s} />`}
@@ -3934,6 +3943,154 @@ function PinForm({ s, m, toast, onClose }) {
     </div></div>`;
 }
 // Past answers (GET api/questions): a squad's answered questions, newest first, 50 a page.
+// agent-question-inbox U2: the Questions page. A question is one `messages` row the operator asked a running squad
+// member (POST api/ask); the member answers with `ds msg reply`, and GET api/asked lists both, latest activity first.
+const ASK_MAX = 4000;
+const askRole = (m) => m.role + (m.suffix ? "-" + m.suffix : "");
+// The member a question goes to by default: the squad's Thinker (the unsuffixed one first), else its Lead; null when none runs.
+function askMate(s) {
+  const live = ((s && s.members) || []).filter((m) => m.wt), th = live.filter((m) => m.role === "thinker");
+  return th.find((m) => !m.suffix) || th[0] || live.find((m) => m.role === "lead") || null;
+}
+// The quick Ask dialog opens from a menu anywhere on the board: { project, squad, role? , text? }.
+const openAsk = (d) => bus.dispatchEvent(new CustomEvent("ask-open", { detail: d }));
+const askAgain = (q) => openAsk({ project: q.project, squad: q.squad, role: q.to, text: q.text });
+// The list tells the header chip how many answers are still unseen (the response of api/asked-seen).
+const qSeen = (n) => bus.dispatchEvent(new CustomEvent("asked-seen", { detail: n }));
+// POST api/ask without `post`: its 202 id is a message id, not a request id.
+async function askSend(body) {
+  const r = await fetch("api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const b = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(b.error || "HTTP " + r.status);
+  return b;
+}
+const QSTATE = { waiting: "waiting", new: "new", answered: "answered", ended: "agent ended" };
+function qwhen(at, now) { const m = Math.max(0, Math.floor(((now || Date.now() / 1000) - at) / 60)); return m < 1 ? "just now" : m < 180 ? m + " min ago" : Math.floor(m / 60) + " h ago"; }
+const qclock = (at) => new Date(at * 1000).toTimeString().slice(0, 5);
+// The ask box: a text field, a squad picker (fixed in a squad's section), a member picker (the Thinker, else the Lead),
+// and Ask. A refusal reads inline with the text kept; a sent question clears the box.
+function AskBox({ squads, squad, role, text: text0, dialog, onSent, onCancel }) {
+  const list = squads || [];
+  const [key, setKey] = useState(squad || (list[0] ? list[0].label + "/" + list[0].topic : ""));
+  const [pick, setPick] = useState(role || null);
+  const [text, setText] = useState(text0 || "");
+  const [busy, setBusy] = useState(false), [err, setErr] = useState("");
+  const inRef = useRef(null);
+  useEffect(() => { if (dialog && inRef.current && inRef.current.focus) inRef.current.focus(); }, []);
+  const sq = list.find((x) => x.label + "/" + x.topic === key) || list[0];
+  const members = ((sq && sq.members) || []).filter((m) => m.wt);
+  const mate = sq && askMate(sq), cur = pick && members.some((m) => askRole(m) === pick) ? pick : (mate ? askRole(mate) : "");
+  const n = chatCount(text), left = ASK_MAX - n;
+  const send = async () => {
+    if (!sq || !cur || busy || !text.trim()) return;
+    setBusy(true); setErr("");
+    try { const b = await askSend({ project: sq.label, squad: sq.topic, role: cur, text }); setText(""); if (onSent) onSent(b, sq, cur); }
+    catch (e) { setErr("not sent: " + (e.message || e)); }
+    setBusy(false);
+  };
+  if (!sq) return html`<div class="askbox mut" data-q="ask-none">No squad with a running member to ask.</div>`;
+  return html`<div class=${"askbox" + (dialog ? " dlg" : "")}>
+    <textarea ref=${inRef} class="ask-in" rows=${dialog ? 5 : 2} placeholder=${"Ask " + sq.topic + "/" + (cur || "…") + " a question — the answer lands on Questions"} value=${text}
+      onInput=${(e) => { setText(e.target.value); setErr(""); }}
+      onKeyDown=${(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } }}></textarea>
+    <div class="ask-bar">
+      ${squad ? html`<span class="mono mut ask-fixed">${sq.topic}</span>` : html`<select class="ask-squad" value=${key} onChange=${(e) => { setKey(e.target.value); setPick(null); }}>${list.map((x) => html`<option key=${x.label + "/" + x.topic} value=${x.label + "/" + x.topic}>${(list.some((y) => y.topic === x.topic && y.label !== x.label) ? x.label + "/" : "") + x.topic}</option>`)}</select>`}
+      <select class="ask-member" value=${cur} onChange=${(e) => setPick(e.target.value)}>${members.map((m) => html`<option key=${askRole(m)} value=${askRole(m)}>${askRole(m)}</option>`)}</select>
+      <span class=${"ask-left" + (left < 0 ? " over" : "")}>${left} left</span><span class="sp"></span>
+      ${onCancel && html`<button class="btn sm ask-cancel" onClick=${onCancel}>Cancel</button>`}
+      <button class="btn sm pri ask-send" disabled=${busy || !text.trim() || !cur} onClick=${send}>${busy ? "Asking…" : "Ask"}</button></div>
+    ${err && html`<div class="qline warn ask-err" data-q="ask-err">${err}</div>`}</div>`;
+}
+// One question with its answers under it as markdown. `mark` is the state the row shows (a row seen this session keeps `new`).
+function QuestionRow({ q, mark }) {
+  const age = q.state === "waiting" ? "waiting " + qwhen(q.asked_at).replace(" ago", "") : "asked " + qclock(q.asked_at);
+  return html`<div class=${"qa " + mark} data-q=${"qa-" + q.id}>
+    <div class="qa-hd"><span class="mono qa-who">${q.squad} / ${q.to}</span><span class="mut qa-when">${age}${q.answers.length ? " · answered " + qclock(q.answers[q.answers.length - 1].answered_at) : ""}</span>
+      <span class=${"qa-mark " + mark} data-q="mark">${QSTATE[mark] || mark}</span>
+      ${q.state === "ended" && html`<button class="btn sm qa-again" data-q="again" onClick=${() => askAgain(q)}>Ask again</button>`}</div>
+    <div class="qa-q">${q.text}</div>
+    ${q.answers.map((a, i) => html`<div key=${a.id} class=${"qa-a md" + (i ? " later" : "")} data-q="answer" dangerouslySetInnerHTML=${{ __html: mdToHtml(a.body, true) }}></div>`)}</div>`;
+}
+// The list for the overview (every squad, filters) and a squad's section (squad fixed): the ask box, the rows, `older ›`.
+// Once a page has loaded, the unseen answers on it are sent to api/asked-seen (the chip drops); those rows keep `new` until this unmounts.
+function QuestionList({ project, squad, state, squads }) {
+  const [rows, setRows] = useState(null), [older, setOlder] = useState(null), [busy, setBusy] = useState(false), [err, setErr] = useState("");
+  const gen = useRef(0), fresh = useRef(new Set());
+  const load = (before) => {
+    const g = before == null ? ++gen.current : gen.current;
+    const q = new URLSearchParams({ limit: "50" });
+    if (project) q.set("project", project);
+    if (squad) q.set("squad", squad);
+    if (state && state !== "all") q.set("state", state);
+    if (before != null) q.set("before", before);
+    setBusy(true); setErr("");
+    fetch("api/asked?" + q, { cache: "no-store" }).then((r) => r.json().then((b) => { if (!r.ok) throw new Error(b.error || "HTTP " + r.status); return b; })).then((b) => {
+      if (g !== gen.current) return;
+      const got = b.asked || [], unseen = got.filter((x) => x.state === "new");
+      unseen.forEach((x) => fresh.current.add(x.id));
+      setRows((r0) => (before != null && r0 ? r0.concat(got) : got)); setOlder(b.older);
+      if (unseen.length) fetch("api/asked-seen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...(project ? { project } : {}), ids: unseen.map((x) => x.id) }) })
+        .then((r) => r.json()).then((s) => { if (s && s.new_answers != null) qSeen(s.new_answers); }, () => {});
+    }).catch((e) => { if (g === gen.current) setErr(String(e.message || e)); }).finally(() => { if (g === gen.current) setBusy(false); });
+  };
+  useEffect(() => {
+    load();
+    const on = (e) => { const ev = e.detail; if (ev.kind === "message_sent" && (!project || ev.project === project)) load(); };
+    bus.addEventListener("ev", on);
+    return () => { gen.current++; bus.removeEventListener("ev", on); };
+  }, [project, squad, state]);
+  const fixed = squad && project ? project + "/" + squad : null;
+  const pool = fixed ? (squads || []).filter((x) => x.label === project && x.topic === squad) : (squads || []).filter((x) => x.members && x.members.some((m) => m.wt) && (!project || x.label === project));
+  const filtered = !!(squad || (state && state !== "all"));
+  return html`<div class="qlist">
+    <${AskBox} squads=${pool} squad=${fixed} onSent=${() => load()} />
+    ${err && html`<div class="qline warn" data-q="error">${err} <button class="btn sm" data-q="retry" onClick=${() => load()}>Retry</button></div>`}
+    ${!err && rows && !rows.length && html`<div class="mut qempty" data-q="empty">${filtered ? "No question matches these filters." : "No question yet. Ask one above: the answer lands here."}</div>`}
+    ${(rows || []).map((q) => html`<${QuestionRow} key=${q.id} q=${q} mark=${fresh.current.has(q.id) ? "new" : q.state} />`)}
+    ${older != null && !err && html`<button class="btn sm" data-q="older" disabled=${busy} onClick=${() => load(older)}>older ›</button>`}</div>`;
+}
+// A squad's detail: its questions, with the count of answers not seen yet (a read that marks nothing) and a link to
+// the overview on this squad. The list loads when the section is opened, and only then are its answers seen.
+function SquadQuestions({ s }) {
+  const [open, setOpen] = useState(false), [newN, setNewN] = useState(0);
+  useEffect(() => {
+    const count = () => fetch("api/asked?" + new URLSearchParams({ project: s.label, squad: s.topic, state: "new", limit: "50" }), { cache: "no-store" })
+      .then((r) => r.json()).then((b) => { if (b.asked) setNewN(b.asked.length); }, () => {});
+    count();
+    const on = (e) => { const ev = e.detail; if (ev.kind === "message_sent" && ev.project === s.label) count(); };
+    bus.addEventListener("ev", on); bus.addEventListener("asked-seen", count);
+    return () => { bus.removeEventListener("ev", on); bus.removeEventListener("asked-seen", count); };
+  }, [s.label, s.topic]);
+  return html`<details class="box past sqq" data-q="squad-questions" onToggle=${(e) => setOpen(e.target.open)}><summary><h3>Questions you asked${newN > 0 ? html` <span class="msg-badge" title="answers you have not seen">${newN}</span>` : ""}</h3></summary>
+    ${open && html`<a class="btn sm sqq-all" href=${"#questions?project=" + encodeURIComponent(s.label) + "&squad=" + encodeURIComponent(s.topic)}>All on Questions ›</a>
+    <${QuestionList} project=${s.label} squad=${s.topic} squads=${[s]} />`}</details>`;
+}
+const QFILTERS = [["all", "All"], ["waiting", "Waiting"], ["new", "New"], ["answered", "Answered"]];
+// The overview at `#questions[?state=&project=&squad=]`: every question across the board's squads.
+function QuestionsOverlay({ at, squads, projects, onClose, onFilter }) {
+  const state = at.state || "all", project = at.project || "", squad = at.squad || "";
+  const mine = (squads || []).filter((x) => !project || x.label === project);
+  const names = [...new Set(mine.map((x) => x.topic))].sort();
+  return html`<div class="modal" id="questions" onClick=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div class="mbox q-box" role="dialog" aria-label="Questions"><div class="mhd"><span>Questions you asked</span><span class="sp"></span>
+      <button class="btn sm mclose" title="Close (Esc)" onClick=${onClose}>✕</button></div>
+      <div class="q-filters">
+        ${QFILTERS.map(([k, l]) => html`<button key=${k} class=${"btn sm qf" + (state === k ? " on" : "")} data-q=${"state-" + k} onClick=${() => onFilter({ ...at, state: k === "all" ? "" : k })}>${l}</button>`)}
+        ${(projects || []).length > 1 && html`<select class="qf-project" value=${project} onChange=${(e) => onFilter({ ...at, project: e.target.value, squad: "" })}><option value="">all projects</option>${projects.map((p) => html`<option key=${p.label} value=${p.label}>${p.label}</option>`)}</select>`}
+        <select class="qf-squad" value=${squad} onChange=${(e) => onFilter({ ...at, squad: e.target.value })}><option value="">all squads</option>${names.map((n) => html`<option key=${n} value=${n}>${n}</option>`)}</select>
+        ${(squad || project || state !== "all") && html`<button class="btn sm" data-q="clear" onClick=${() => onFilter({})}>clear filters</button>`}</div>
+      <div class="q-body"><${QuestionList} key=${state + "|" + project + "|" + squad} project=${project} squad=${squad} state=${state} squads=${squads} /></div></div></div>`;
+}
+// The quick Ask dialog: who, a text box, Send; closes on success with a toast.
+function AskDialog({ at, squads, toast, onClose }) {
+  const sq = (squads || []).find((x) => x.label === at.project && x.topic === at.squad);
+  const pool = sq ? [sq] : (squads || []);
+  return html`<div class="modal" id="ask-dialog" onClick=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div class="mbox ask-box" role="dialog" aria-label="Ask a question"><div class="mhd"><span>Ask ${sq ? sq.topic : "a squad"}</span><span class="sp"></span><button class="btn sm mclose" title="Close (Esc)" onClick=${onClose}>✕</button></div>
+      <${AskBox} dialog=${true} squads=${pool} squad=${sq ? sq.label + "/" + sq.topic : null} role=${at.role} text=${at.text} onCancel=${onClose}
+        onSent=${(b, s2, r) => { toast("asked " + s2.topic + "/" + r + " — the answer lands on Questions"); onClose(); }} /></div></div>`;
+}
+
 function PastAnswers({ s }) {
   const [rows, setRows] = useState(null);
   const [older, setOlder] = useState(null);
@@ -4840,6 +4997,14 @@ function App() {
   const [squadChat, setSquadChat] = useState(null);   // the squad ⋯ menu's chat, rendered outside the rows
   // Opened from a menu item that is now hidden: the keyboard goes to the panel's input, not behind the modal.
   useEffect(() => { const el = squadChat && document.querySelector(".chat-modal .chat-in"); if (el) el.focus(); }, [squadChat]);
+  // agent-question-inbox U2: `#questions[?state=&project=&squad=]` is the overview; the chip counts answers not seen yet.
+  const questionsHash = () => { const m = /^#questions(?:\?(.*))?$/.exec(location.hash); if (!m) return null; const q = new URLSearchParams(m[1] || ""); return { state: q.get("state") || "", project: q.get("project") || "", squad: q.get("squad") || "" }; };
+  const [questionsAt, setQuestionsAt] = useState(questionsHash), [seenN, setSeenN] = useState(null), [askAt, setAskAt] = useState(null);
+  const setQuestions = (o) => { const q = o && new URLSearchParams(Object.entries(o).filter(([, v]) => v)).toString(); history.replaceState(null, "", o ? "#questions" + (q ? "?" + q : "") : location.pathname + location.search); setQuestionsAt(o || null); };
+  useEffect(() => { const h = () => setQuestionsAt(questionsHash()); addEventListener("hashchange", h); return () => removeEventListener("hashchange", h); }, []);
+  useEffect(() => { if (!questionsAt) return; const k = (e) => { if (e.key === "Escape" && !document.querySelector("#ask-dialog")) setQuestions(null); }; addEventListener("keydown", k); return () => removeEventListener("keydown", k); }, [!!questionsAt]);
+  useEffect(() => { const f = (e) => setAskAt(e.detail), g = (e) => setSeenN(e.detail); bus.addEventListener("ask-open", f); bus.addEventListener("asked-seen", g); return () => { bus.removeEventListener("ask-open", f); bus.removeEventListener("asked-seen", g); }; }, []);
+  useEffect(() => { setSeenN(null); }, [data && data.new_answers]);   // a fresh board.json is the truth again
   const [flowUnit, setFlowUnit] = useState(null);   // { label, topic, slug, ask }
   const openFlowUnit = (c) => setFlowUnit({ label: c.project, topic: c.squad, slug: c.slug, ask: c.needs_you && c.ask ? c.ask : null, card: c });
   const showMember = (sq, m) => { show(sq.label, sq.topic); markCrewRow(sq, m); };
@@ -4959,6 +5124,7 @@ function App() {
       ${studioBtns}
       ${(() => { const F = data.feedback || {}; return html`<button class="btn sm fb-btn" title=${F.on ? "Review the drafted GitHub issues for dev-studio (" + F.repo + ")" : "Feedback is off: turn it on in Settings → General; the notes are still kept"}
         onClick=${() => setFeedbackOpen(true)}>Feedback${F.on ? (F.review > 0 ? html`<span class="msg-badge" title=${F.review + " drafts to review"}>${F.review}</span>` : "") : " off"}</button>`; })()}
+      ${(() => { const n = seenN != null ? seenN : data.new_answers || 0; return html`<button class="btn sm q-btn" data-q="open" title="Every question you asked an agent, with its answer" onClick=${() => setQuestions(n > 0 ? { state: "new" } : {})}>Questions${n > 0 ? html`<span class="msg-badge q-chip" data-q="chip" title=${n + " new answer" + (n === 1 ? "" : "s")}>${n} new</span>` : ""}</button>`; })()}
       ${data.project && html`<button class="btn sm" title="Limits and roles for ${data.project}" onClick=${() => setSettings(true)}>⚙ Settings</button>`}
     </div>
 
@@ -5116,6 +5282,8 @@ function App() {
 
     ${squadChat && html`<${ChatPanel} ...${squadChat} onPlan=${setPlan} planOpen=${!!plan} onClose=${() => setSquadChat(null)} />`}
     ${studioChat && html`<${ChatPanel} ...${studioChat} onPlan=${setPlan} planOpen=${!!plan} onSeen=${() => bumpSeen((n) => n + 1)} onClose=${() => { setStudioChat(null); bumpSeen((n) => n + 1); }} />`}
+    ${questionsAt && html`<${QuestionsOverlay} at=${questionsAt} squads=${data.squads || []} projects=${data.projects || []} onClose=${() => setQuestions(null)} onFilter=${(o) => setQuestions(o)} />`}
+    ${askAt && html`<${AskDialog} at=${askAt} squads=${data.squads || []} toast=${setToast} onClose=${() => setAskAt(null)} />`}
     ${feedbackOpen && html`<${FeedbackPanel} summary=${data.feedback} project=${data.project} toast=${setToast} onClose=${() => setFeedbackOpen(false)} />`}
     ${settingsOpen && data.project && html`<${Settings} project=${data.project} projects=${data.projects} accounts=${data.accounts || []} folderOnly=${data.account_folders || []} adds=${data.account_adds || []} kinds=${data.account_kinds || []} hosts=${data.account_hosts || []} at=${settingsAt} toast=${setToast} onClose=${() => setSettings(false)} />`}
 

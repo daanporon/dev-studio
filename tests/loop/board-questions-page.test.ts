@@ -1,0 +1,207 @@
+// agent-question-inbox U2: the board's Questions page and quick Ask, mounted on the real page (happy-dom). The API behind the
+// page is the real one: GET api/asked is askedList over a fixture loop.db, api/ask is askCore, api/asked-seen is seenCore.
+import { afterEach, expect, test } from "bun:test";
+import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { mount } from "./board-mount";
+import { OperatorRefusal, askCore, seenCore } from "../../bin/board/operator-writes.ts";
+import { open, type Store } from "../../bin/loop/core/store.ts";
+import { importJson } from "../../bin/loop/db/import-json.ts";
+import { askedList, askQuestion, newAnswerCount } from "../../bin/loop/messages/asked.ts";
+import { reply } from "../../bin/loop/messages/messages.ts";
+
+const ROOT = join(import.meta.dir, "..", "..");
+const empty = JSON.parse(readFileSync(join(ROOT, "tests/fixtures/board-empty.json"), "utf8"));
+const T = Math.floor(Date.now() / 1000) - 100_000;   // seeded rows are older than a question asked now
+const WS = "0a1b2c3d-0000-4000-8000-00000000d3a0::/home/user/orca/workspaces/demo";
+const thinker = { project: "fx", squad: "demo", role: "thinker", suffix: "", member: `${WS}/ds-dev-studio-thinker-demo` };
+const temps: string[] = [], stores: Store[] = [];
+afterEach(() => { for (const s of stores.splice(0)) { try { s.close(); } catch { /* closed */ } } for (const t of temps.splice(0)) rmSync(t, { recursive: true, force: true }); });
+function store(): Store {
+  const d = mkdtempSync(join(tmpdir(), "zzquest-")); temps.push(d);
+  cpSync(join(ROOT, "tests/fixtures/loop/state"), d, { recursive: true });
+  const s = open(d); stores.push(s); importJson(s); return s;
+}
+const at = (s: Store, id: number, sentAt: number) => s.db.run("UPDATE messages SET sent_at = ? WHERE id = ?", [sentAt, id]);
+// fx/demo: 52 answered-and-seen questions, one new answer ("n1"), one waiting ("w1"); gx/other: one whose member ended ("e1").
+function seed(s: Store) {
+  const ask = (text: string, to: any, when: number) => { const m = askQuestion(s, { to, text, via: "board" }); at(s, Number(m.id), when); return Number(m.id); };
+  const ids: Record<string, number> = {};
+  for (let i = 0; i < 52; i++) { const id = ask("old " + i, thinker, T + i); reply(s, thinker, id, "answer " + i); s.db.run("UPDATE messages SET sent_at = ? WHERE reply_to = ?", [T + i + 1, id]); ids["o" + i] = id; }
+  s.db.run("UPDATE messages SET read_at = ? WHERE kind = 'reply' AND to_role = 'operator'", [T]);
+  ids.n1 = ask("what about **U3**?", thinker, T + 1000); reply(s, thinker, ids.n1, "Drop it: **yes**.\n\n- one\n- two"); s.db.run("UPDATE messages SET sent_at = ? WHERE reply_to = ?", [T + 1010, ids.n1]);
+  ids.w1 = ask("still waiting?", thinker, T + 2000);
+  ids.e1 = ask("anyone there?", { project: "gx", squad: "other", role: "thinker", suffix: "", member: "gone" }, T + 500);
+  return ids;
+}
+const crewT = [{ role: "lead", suffix: "", label: "lead", wt: "wt-lead", state: "working" }, { role: "thinker", suffix: "", label: "thinker", wt: "wt-t", state: "working" }];
+const squad = (label: string, topic: string, members: any[]) => ({ label, topic, status: "running", display_status: "running", topic_plan: null, plans: [], members, units: [] });
+
+async function page(s: Store, o: { squads?: any[]; asked?: (url: string) => any } = {}) {
+  const board = { ...empty, project: "", page_version: "v1", as_of: { accounts: Math.floor(Date.now() / 1000) }, new_answers: newAnswerCount(s),
+    projects: [{ label: "fx" }, { label: "gx" }],
+    squads: o.squads ?? [squad("fx", "demo", crewT), squad("gx", "other", [crewT[0]])] };
+  const r = await mount(board, false, {});
+  const w = r.window, doc = w.document, wait = (ms: number) => new Promise((x) => setTimeout(x, ms));
+  const posts: { url: string; body: any }[] = [], gets: string[] = [];
+  const base = w.fetch, json = (status: number, b: any) => ({ ok: status < 400, status, json: async () => b });
+  w.matchMedia = () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} });
+  w.fetch = async (url: string, init?: any) => {
+    url = String(url);
+    if (url.startsWith("api/asked?")) {
+      gets.push(url);
+      if (o.asked) return o.asked(url);
+      const q = new URL("http://x/" + url).searchParams;
+      return json(200, askedList(s, { project: q.get("project") ?? undefined, squad: q.get("squad") ?? undefined, state: (q.get("state") ?? undefined) as any, before: q.get("before") ?? undefined, limit: Number(q.get("limit")) }));
+    }
+    if (init?.method === "POST") {
+      const body = JSON.parse(init.body); posts.push({ url, body });
+      try {
+        if (url === "api/asked-seen") return json(200, seenCore(s, body, "board"));
+        if (url === "api/ask") return body.project === "fx" ? json(202, { ok: true, id: Number(askCore(s, body, "board").id) }) : json(202, { ok: true, id: 9999 });
+      } catch (e) { if (e instanceof OperatorRefusal) return json(e.status, { error: e.message }); throw e; }
+      return json(200, { ok: true });
+    }
+    return base(url, init);
+  };
+  const click = async (el: any) => { el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); await wait(60); };
+  const until = async (f: () => any) => { for (let i = 0; i < 200 && !f(); i++) await wait(25); if (!f()) throw new Error("page never showed it"); return f(); };
+  const type = async (el: any, v: string) => { el.value = v; el.dispatchEvent(new w.Event("input", { bubbles: true })); await wait(20); };
+  const pick = async (el: any, v: string) => { el.value = v; el.dispatchEvent(new w.Event("change", { bubbles: true })); await wait(60); };
+  const q = (sel: string) => doc.querySelector(sel), qa = (sel: string) => [...doc.querySelectorAll(sel)] as any[];
+  const rows = () => qa("#questions .qa").map((e: any) => e.getAttribute("data-q").slice(3));
+  return { r, w, doc, posts, gets, click, until, type, pick, q, qa, rows, wait, close: () => w.happyDOM.close() };
+}
+const chip = (t: any) => t.q('[data-q="chip"]');
+
+test("the chip counts the new answer; it opens the overlay on `new` with the answer as markdown; the chip drops, the row keeps its mark", async () => {
+  const s = store(), ids = seed(s), t = await page(s);
+  try {
+    expect(chip(t).textContent).toBe("1 new");
+    await t.click(chip(t));
+    await t.until(() => t.rows().length);
+    expect(t.gets.at(-1)).toContain("state=new");
+    expect(t.rows()).toEqual([String(ids.n1)]);
+    const row = t.q(`#questions [data-q="qa-${ids.n1}"]`);
+    expect(row.querySelector('[data-q="answer"] strong').textContent).toBe("yes");
+    expect(row.querySelector('[data-q="mark"]').textContent).toBe("new");
+    await t.until(() => !chip(t));
+    expect(t.posts.filter((p) => p.url === "api/asked-seen").map((p) => p.body.ids)).toEqual([[ids.n1]]);
+    expect(newAnswerCount(s)).toBe(0);
+    expect(t.q(`#questions [data-q="qa-${ids.n1}"] [data-q="mark"]`).textContent).toBe("new");
+    expect(t.r.errors).toEqual([]);
+  } finally { await t.close(); }
+});
+
+test("latest activity first, 50 a page, `older ›` loads the next; the squad filter shows only that squad", async () => {
+  const s = store(), ids = seed(s), t = await page(s);
+  try {
+    t.w.location.hash = "#questions"; await t.until(() => t.rows().length);
+    const want = (askedList(s, { limit: 200 }) as any).asked.map((x: any) => String(x.id));
+    expect(t.rows()).toHaveLength(50);
+    expect(t.rows().slice(0, 4)).toEqual([ids.w1, ids.n1, ids.e1, ids.o51].map(String));
+    expect(t.rows()).toEqual(want.slice(0, 50));
+    await t.click(t.q('#questions [data-q="older"]'));
+    await t.until(() => t.rows().length === want.length);
+    expect(t.rows()).toEqual(want);
+    expect(t.q('#questions [data-q="older"]')).toBeNull();
+    await t.pick(t.q("#questions .qf-squad"), "other");
+    await t.until(() => t.rows().length === 1);
+    expect(t.rows()).toEqual([String(ids.e1)]);
+    expect(t.q(`#questions [data-q="qa-${ids.e1}"] [data-q="mark"]`).textContent).toBe("agent ended");
+    expect(t.gets.at(-1)).toContain("squad=other");
+  } finally { await t.close(); }
+});
+
+test("a squad's detail lists only its questions and links to the overview on that squad; the ⋯ quick Ask posts api/ask and opens no chat", async () => {
+  const s = store(), ids = seed(s), t = await page(s);
+  try {
+    const sec = await t.until(() => t.doc.getElementById("squads"));
+    if (!sec.open) { sec.open = true; sec.dispatchEvent(new t.w.Event("toggle")); await t.wait(40); }
+    await t.click(await t.until(() => t.q("button.squad-menu")));
+    const ask = t.q("button.squad-ask");
+    expect(ask.textContent).toBe("Ask Thinker…");
+    await t.click(ask);
+    expect(t.q("#ask-dialog")).not.toBeNull();
+    expect(t.q(".chat-modal")).toBeNull();
+    expect(t.q("#ask-dialog .ask-fixed").textContent).toBe("demo");
+    expect(t.q("#ask-dialog .ask-send").disabled).toBe(true);
+    await t.type(t.q("#ask-dialog textarea"), "why not U3?");
+    expect(t.q("#ask-dialog .ask-left").textContent).toBe("3989 left");
+    await t.click(t.q("#ask-dialog .ask-send"));
+    expect(t.posts.filter((p) => p.url === "api/ask").map((p) => p.body)).toEqual([{ project: "fx", squad: "demo", role: "thinker", text: "why not U3?" }]);
+    await t.until(() => !t.q("#ask-dialog"));
+    expect(t.q(".chat-modal")).toBeNull();
+    expect(t.doc.body.textContent).toContain("the answer lands on Questions");
+    // The squad's section: opened, it lists fx/demo's questions (not gx/other's), newest first, and links to the overview on it.
+    await t.click(await t.until(() => t.q("div.row.squad")));
+    const sq = await t.until(() => t.q('[data-q="squad-questions"]'));
+    sq.open = true; sq.dispatchEvent(new t.w.Event("toggle"));
+    await t.until(() => sq.querySelectorAll(".qa").length);
+    const got = [...sq.querySelectorAll(".qa")].map((e: any) => e.getAttribute("data-q").slice(3));
+    expect(got).toHaveLength(50);
+    expect(got).not.toContain(String(ids.e1));
+    expect(sq.querySelector(".qa-q").textContent).toBe("why not U3?");
+    expect(sq.querySelector(".qa-mark").textContent).toBe("waiting");
+    expect(sq.querySelector("a.sqq-all").getAttribute("href")).toBe("#questions?project=fx&squad=demo");
+  } finally { await t.close(); }
+});
+
+test("the inline box asks the Thinker by default (the Lead in a squad with none) and the picked member; a refusal stays inline with the text", async () => {
+  const s = store(); seed(s); const t = await page(s);
+  try {
+    t.w.location.hash = "#questions"; await t.until(() => t.rows().length);
+    const box = () => t.q("#questions .askbox");
+    expect(box().querySelector(".ask-member").value).toBe("thinker");
+    await t.type(box().querySelector("textarea"), "fresh one");
+    await t.click(box().querySelector(".ask-send"));
+    await t.until(() => t.rows()[0] && t.q(`#questions [data-q="qa-${t.rows()[0]}"] .qa-q`).textContent === "fresh one");
+    expect(box().querySelector("textarea").value).toBe("");
+    expect(t.q('#questions .qa [data-q="mark"]').textContent).toBe("waiting");
+    await t.pick(box().querySelector(".ask-member"), "lead");
+    await t.type(box().querySelector("textarea"), "to the lead");
+    await t.click(box().querySelector(".ask-send"));
+    expect(t.posts.filter((p) => p.url === "api/ask").map((p) => [p.body.squad, p.body.role])).toEqual([["demo", "thinker"], ["demo", "lead"]]);
+    await t.pick(box().querySelector(".ask-squad"), "gx/other");
+    expect(box().querySelector(".ask-member").value).toBe("lead");   // no Thinker in gx/other
+    const long = "x".repeat(4001);
+    await t.pick(box().querySelector(".ask-squad"), "fx/demo");
+    await t.type(box().querySelector("textarea"), long);
+    await t.click(box().querySelector(".ask-send"));
+    expect(box().querySelector('[data-q="ask-err"]').textContent).toMatch(/^not sent: .*4000/);
+    expect(box().querySelector("textarea").value).toBe(long);
+  } finally { await t.close(); }
+});
+
+test("an ended question offers Ask again, prefilled for the same squad and member", async () => {
+  const s = store(), ids = seed(s), t = await page(s);
+  try {
+    t.w.location.hash = "#questions?squad=other"; await t.until(() => t.rows().length);
+    await t.click(t.q(`#questions [data-q="qa-${ids.e1}"] [data-q="again"]`));
+    const dlg = t.q("#ask-dialog");
+    expect(dlg.querySelector("textarea").value).toBe("anyone there?");
+    expect(dlg.querySelector(".ask-fixed").textContent).toBe("other");
+    expect(dlg.querySelector(".ask-member").value).toBe("lead");   // the Thinker is not running; the Lead is the one to ask
+  } finally { await t.close(); }
+});
+
+test("empty, filtered-empty and failed lists read inline; Retry loads again", async () => {
+  const s = store(), t = await page(s);
+  try {
+    t.w.location.hash = "#questions"; await t.until(() => t.q('#questions [data-q="empty"]'));
+    expect(t.q('#questions [data-q="empty"]').textContent).toContain("Ask one above");
+    await t.click(t.q('#questions [data-q="state-answered"]'));
+    await t.until(() => t.q('#questions [data-q="empty"]')?.textContent.includes("matches"));
+    expect(t.q('#questions [data-q="clear"]')).not.toBeNull();
+  } finally { await t.close(); }
+  let fail = true;
+  const s2 = store(), u = await page(s2, { asked: () => fail ? { ok: false, status: 500, json: async () => ({ error: "loop.db is busy" }) } : { ok: true, status: 200, json: async () => ({ asked: [], older: null, new_answers: 0 }) } });
+  try {
+    u.w.location.hash = "#questions"; await u.until(() => u.q('#questions [data-q="error"]'));
+    expect(u.q('#questions [data-q="error"]').textContent).toContain("loop.db is busy");
+    fail = false; await u.click(u.q('#questions [data-q="retry"]'));
+    await u.until(() => u.q('#questions [data-q="empty"]'));
+    expect(u.q('#questions [data-q="error"]')).toBeNull();
+  } finally { await u.close(); }
+});
