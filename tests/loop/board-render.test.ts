@@ -1264,3 +1264,42 @@ test("Documents: review pages link the session, the page view, the saved copy, o
     expect(r.errors).toEqual([]);
   } finally { await r.window.happyDOM.close(); }
 });
+
+// ---- dismiss-proposed-fixes U2: Dismiss beside Approve, in the squad's Proposed fixes box and on the Needs you card.
+test("a proposed fix: Approve and Dismiss in the squad box and the Needs you card; Dismiss with a reason posts api/proposal", async () => {
+  const prop = { id: "s1", proposal_id: "s1", topic: "fix-one", command: "~/.dev-studio/bin/commands/approve-fix.sh 'fixture' 'sq' 's1'" };
+  const card = { squad: "sq", label: "fixture", kind: "approval", from: "thinker", text: "Proposed fix squad: fix-one", id: null, proposal_id: "s1", title: "Approve fix squad fix-one?", titled: true,
+    choices: [], suggestion: null, why: null, options: [], age_min: null, command: prop.command };
+  const r = await mount({ ...udBoard, squads: [{ ...udBoard.squads[0], proposals: [prop] }], needs_you: [card] }, false);
+  const w = r.window, doc = w.document, posts: any[] = [];
+  w.fetch = async (url: string, init?: any) => {
+    if (String(url) === "api/proposal") { posts.push(JSON.parse(init.body)); return { ok: true, status: 202, json: async () => ({ id: 7 }), text: async () => '{"id":7}' }; }
+    return { ok: true, status: 200, json: async () => ({}), text: async () => "{}" };
+  };
+  const wait = (ms = 30) => new Promise((x) => setTimeout(x, ms));
+  const click = async (el: any) => { el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); await wait(40); };
+  const btns = (root: any) => [...root.querySelectorAll("button")].map((b: any) => b.textContent.trim());
+  try {
+    doc.getElementById("squads").open = true;
+    await wait(30);
+    await click(doc.querySelector(".row.squad"));
+    const box = doc.querySelector(".prop");
+    expect(btns(box)).toEqual(["Approve", "Dismiss"]);
+    await click(box.querySelector(".prop-dismiss"));
+    expect(doc.querySelector(".dismiss-why").getAttribute("placeholder")).toBe("not now");
+    expect((doc.querySelector(".dismiss-go") as any).disabled).toBe(false); // the reason is optional
+    await click(doc.querySelector(".mclose"));
+    // The Needs you card.
+    for (let k = 0; k < 80 && !doc.querySelector(".qnote"); k++) await wait(25);
+    await click(doc.querySelector(".qnote"));
+    const foot = doc.querySelector(".qfoot");
+    expect(btns(foot)).toEqual(expect.arrayContaining(["Approve", "Dismiss"]));
+    await click([...foot.querySelectorAll("button")].find((b: any) => b.textContent.trim() === "Dismiss"));
+    const why = doc.querySelector(".dismiss-why") as any;
+    why.value = "later"; why.dispatchEvent(new w.Event("input", { bubbles: true }));
+    await wait(40);
+    await click(doc.querySelector(".dismiss-go"));
+    expect(posts).toEqual([{ project: "fixture", topic: "sq", id: "s1", why: "later" }]);
+    expect(r.errors).toEqual([]);
+  } finally { await w.happyDOM.close(); }
+});
