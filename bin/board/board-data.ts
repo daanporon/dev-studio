@@ -1229,14 +1229,57 @@ function accountPlaces(db: Db, list: { c: any; t: any }[]) {
     const k = `${agent}\n${login ?? dir}`;
     if (!only.has(k)) only.set(k, { agent, login, folder: dir });
   }
+  // U35 (host-logins): every host holding a login for a row (`main` for host `local`), and a side host's logged-in
+  // folder whose login no account has. A side scan's dir is `<host>::<path>` (bin/link/replica.ts).
+  const held = db.all("SELECT agent, account, host FROM account_folders WHERE dir IS NOT NULL ORDER BY host") as { agent: string; account: string; host: string }[];
+  const hostsOf = (agent: string, account: string, tag: string | null) => {
+    const names = new Set(held.filter((h) => h.agent === agent && h.account === account).map((h) => h.host === "local" ? "main" : h.host));
+    if (tag) names.add("main");
+    return [...names].sort((a, b) => Number(b === "main") - Number(a === "main") || a.localeCompare(b));
+  };
+  const accountLogins = new Set(rows.filter((r) => r.login).map((r) => `${r.agent}\n${r.login}`));
+  const sideOnly = new Map<string, { agent: string; tag: string; folder: string; login_short: string | null; dup_folders: null; host: string }>();
+  for (const f of sideScan(db)) {
+    if (!f.logged_in || (f.login_id && accountLogins.has(`${f.agent}\n${f.login_id}`))) continue;
+    if (held.some((h) => h.host === f.host && h.agent === f.agent && !f.login_id)) continue;
+    const k = `${f.host}\n${f.agent}\n${f.login_id ?? f.path}`;
+    if (!sideOnly.has(k)) sideOnly.set(k, { agent: f.agent, tag: f.host, folder: f.path, login_short: f.login_id?.slice(0, 8) ?? null, dup_folders: null, host: f.host });
+  }
   const dups = (agent: string, login: string | null) => {
     const d = login ? [...folders.get(`${agent}\n${login}`) ?? []].sort() : [];
     return d.length > 1 ? d : null;
   };
   return {
-    rows: new Map(rows.map((r) => [`${r.agent}/${r.account}`, { ...r, dup_folders: dups(r.agent, r.login) }])),
-    folderOnly: [...only.values()].map((f) => ({ agent: f.agent, tag: "folder only", folder: f.folder, login_short: f.login?.slice(0, 8) ?? null, dup_folders: dups(f.agent, f.login) })),
+    rows: new Map(rows.map((r) => [`${r.agent}/${r.account}`, { ...r, dup_folders: dups(r.agent, r.login), hosts: hostsOf(r.agent, r.account, r.tag) }])),
+    folderOnly: [...only.values()].map((f) => ({ agent: f.agent, tag: "folder only", folder: f.folder, login_short: f.login?.slice(0, 8) ?? null, dup_folders: dups(f.agent, f.login) })).concat([...sideOnly.values()] as any),
   };
+}
+
+// A side host's scanned login folders (observed_account_folders, host != 'local'), the host's prefix off the dir.
+function sideScan(db: Db) {
+  return (db.all("SELECT dir, agent, login_id, logged_in, host, observed_at FROM observed_account_folders WHERE host != 'local' ORDER BY host, dir") as any[])
+    .map((f) => ({ host: String(f.host), agent: String(f.agent), login_id: (f.login_id ?? null) as string | null, logged_in: !!Number(f.logged_in),
+      path: String(f.dir).startsWith(`${f.host}::`) ? String(f.dir).slice(String(f.host).length + 2) : String(f.dir), observed_at: Number(f.observed_at) }));
+}
+
+// U35: each agent scanned on a side host, with the account its login is linked to, `login not on the list`, or `not logged in`.
+function hostLogins(db: Db, host: string, now: number) {
+  const scan = sideScan(db).filter((f) => f.host === host);
+  if (!scan.length) return null;
+  const accts = db.all("SELECT agent, account, label, login_id FROM accounts WHERE removed_at IS NULL") as any[];
+  const held = db.all("SELECT agent, account, dir FROM account_folders WHERE host = ? AND dir IS NOT NULL", host) as any[];
+  const name = (a: any) => String(a.label ?? a.account);
+  const entries = [...new Set(scan.map((f) => f.agent))].sort().map((agent) => {
+    const on = scan.filter((f) => f.agent === agent && f.logged_in);
+    if (!on.length) return { agent, state: "none", account: null as string | null };
+    for (const f of on) {
+      const a = accts.find((x) => x.agent === agent && ((f.login_id && x.login_id === f.login_id) || held.some((h) => h.agent === agent && h.account === x.account && h.dir === f.path)));
+      if (a) return { agent, state: "account", account: name(a) };
+    }
+    return { agent, state: "unlisted", account: null as string | null };
+  });
+  const at = Math.max(...scan.map((f) => f.observed_at));
+  return { entries, scan_age_s: Math.max(0, now - at) };
 }
 
 // Which rows the strip shows, set once accountUsers has run: enabled rows of one login are one row (the
@@ -1303,7 +1346,7 @@ function accounts(db: Db, now = NOW()) {
     const resets = resetsOf(c.resets);
     return { disabled: off.has(`${agent}/${account}`), plan, resets, reset_last: lastReset.get(`${agent}/${account}`) ?? null, reset_pending: pending.get(`${agent}/${account}`) ?? null, agent, account, session_pct: session, session_reset: reset, weekly_pct: weekly,
       weekly_reset: epochOf(c.weekly_reset), note: dash(c.note), label: dash(c.label) ?? account, limited_until: limited ? limitedUntil : null, limited, credits, login,
-      tag: place.tag, folder: place.folder, source: place.source, login_short: place.login?.slice(0, 8) ?? null, dup_folders: place.dup_folders,
+      tag: place.tag, hosts: place.hosts, folder: place.folder, source: place.source, login_short: place.login?.slice(0, 8) ?? null, dup_folders: place.dup_folders,
       folder_missing: place.missing, default: defaults.get(agent) === account,
       is_default: place.is_default, orca_listed: place.orca_listed, login_id: place.login, seq: place.seq,
       move: place.source === "orca" || moves.has(`${agent}/${account}`) ? moveOffer(db, agent, account, place.orca_listed, moves) : null,
@@ -3107,7 +3150,7 @@ export function hostsJson(project: string, root = stateRoot()) {
     const view = brakeView(db.s, now, project, [project]), on = !!view.projects[0]?.on;
     const main = { name: SELF, main: true, online: true, last_seen_s: null, fingerprint: null, drain: false, fenced: false, behind: null, commit: mine || null, main_commit: mine || null,
       seats: { used, total, free: total == null ? null : Math.max(0, total - used) }, load: loadOf(hostRow(db, "observed_machine", null)),
-      brake: { on, hit: on ? critLine(view.hit) : null }, keys: hostKeyRows(db, SELF, {}) };
+      brake: { on, hit: on ? critLine(view.hit) : null }, keys: hostKeyRows(db, SELF, {}), logins: null };
     const rows = hasHosts(db) ? db.all("SELECT * FROM hosts WHERE status = 'accepted' ORDER BY name") : [];
     const sides = rows.map((h) => {
       const name = String(h.name), link = hostLink(db.s, name), total = hostSeats(db.s, name), used = seatsUsed(db.s, name);
@@ -3121,7 +3164,7 @@ export function hostsJson(project: string, root = stateRoot()) {
       return { name, main: false, online: link.state === "online", last_seen_s: ago(h.last_seen_at), fingerprint: String(h.fingerprint ?? ""),
         drain: !!Number(h.drain ?? 0), fenced: h.fenced_at != null, behind, commit: rev || null, main_commit: mine || null,
         seats: { used, total, free: Math.max(0, total - used) }, load: loadOf(placeSample(db.s, name)),
-        brake: { on: sideValue(db.s, name, "builder_host_brake") === "on", hit: sideBrake(db.s, name, now) }, keys: hostKeyRows(db, name, reported) };
+        brake: { on: sideValue(db.s, name, "builder_host_brake") === "on", hit: sideBrake(db.s, name, now) }, keys: hostKeyRows(db, name, reported), logins: hostLogins(db, name, now) };
     });
     const pending = hasHosts(db) ? listHosts(db.s, {}, now).filter((h) => h.status === "pending").map((h) => String(h.name)) : [];
     return { project, join: joinInfo(db, now), hosts: [main, ...sides], pending };
