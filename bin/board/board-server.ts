@@ -87,6 +87,7 @@
 //                 one-login agent or a folder with no login, 409 with one open for it
 //   /api/account-move {agent, account, force?}  `account-move` (issue #125, U9): `ds account move`'s request, host-wide;
 //                 409 with moveProblem's reason or with one open for it
+//   /api/mcp-client-remove {name}   (U5: take an MCP client off the list)
 //   /api/host    {host, action: accept|reject, fingerprint} | {host, action: remove} | {host, action: set, key, value}
 //                 | {host, action: reset, key}  `host-member` and `host-key` (side-loop-host U17), host-wide; 400 for
 //                 a key that is not a host key or a bad shape, 409 for no such host, a file-only key set from the web
@@ -109,7 +110,8 @@ import { addHostProblem, hostUnreachable } from "../loop/squad/host-reach.ts";
 import { createHash } from "node:crypto";
 import { closeSync, constants as fsc, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
-import { briefingJson, buildBoard, chatJson, feedbackJson, chatMember, messagesJson, dsLabel, eventsAfter, eventsLists, eventsPage, lavishUrl, reviewTarget, FILE_ONLY_LIMITS, hostsJson, limitsJson, questionsPage, rolesJson } from "./board-data.ts";
+import { nameProblem as clientNameProblem, removeClient } from "../mcp/clients.ts";
+import { briefingJson, buildBoard, chatJson, feedbackJson, chatMember, messagesJson, dsLabel, eventsAfter, eventsLists, eventsPage, lavishUrl, reviewTarget, FILE_ONLY_LIMITS, hostsJson, mcpClientsJson, limitsJson, questionsPage, rolesJson } from "./board-data.ts";
 import { isHostKey } from "../lib/host-settings.ts";
 import { knownHost } from "../loop/settings/host-settings.ts";
 import { isTestProject } from "../loop/settings/projects.ts";
@@ -1242,6 +1244,24 @@ function hostsGet(url: URL) {
   return r ? json(200, r) : json(503, NO_DB);
 }
 
+function mcpClientsGet() {
+  const r = mcpClientsJson();
+  return r ? json(200, r) : json(503, NO_DB);
+}
+
+// POST /api/mcp-client-remove {name}: take a client off the list (hermes-dev-studio-mcp U5). Its token fails on its next
+// call. There is no add: a token is shown once, in a terminal (`ds mcp client add`).
+async function mcpClientRemovePost(req: Request) {
+  const pr = await readPost(req);
+  if ("r" in pr) return pr.r;
+  const name = pr.b?.name;
+  if (clientNameProblem(name)) return json(400, { error: "need a client name" });
+  return write((s) => {
+    const r = removeClient(s, name, { by: "board" });
+    return r.ok ? json(200, { ok: true, name }) : json(404, { error: r.why });
+  });
+}
+
 function briefingGet(url: URL) {
   const project = url.searchParams.get("project") ?? "", date = url.searchParams.get("date") ?? "";
   if (!NAME.test(project)) return json(400, { error: "need project" });
@@ -1546,6 +1566,7 @@ async function get(req: Request, url: URL) {
   const path = url.pathname;
   if (path === "/api/limits") return limitsGet(url);
   if (path === "/api/hosts") return hostsGet(url);
+  if (path === "/api/mcp-clients") return mcpClientsGet();
   if (path === "/api/roles") return rolesGet(url);
   if (path === "/api/skills") return skillsGet(url);
   if (path === "/api/settings-export") return settingsExportGet(url);
@@ -1576,7 +1597,7 @@ async function get(req: Request, url: URL) {
 
 const POSTS: Record<string, (req: Request) => Promise<Response>> = {
   "/api/pause": (r) => activity(r, false), "/api/resume": (r) => activity(r, true),
-  "/api/restart": restart, "/api/member-move": memberMove, "/api/answer": answer, "/api/poke": poke, "/api/request": request, "/api/override": overridePost, "/api/account-move": accountMovePost, "/api/host": hostPost, "/api/account": accountPost, "/api/account-reset": accountResetPost, "/api/account-add": accountAddPost, "/api/account-login-code": accountLoginCodePost, "/api/leftover-remove": leftoverRemovePost, "/api/unit": unitPost, "/api/plan": planPost, "/api/lavish-reopen": lavishReopen,
+  "/api/restart": restart, "/api/member-move": memberMove, "/api/answer": answer, "/api/poke": poke, "/api/request": request, "/api/override": overridePost, "/api/account-move": accountMovePost, "/api/host": hostPost, "/api/mcp-client-remove": mcpClientRemovePost, "/api/account": accountPost, "/api/account-reset": accountResetPost, "/api/account-add": accountAddPost, "/api/account-login-code": accountLoginCodePost, "/api/leftover-remove": leftoverRemovePost, "/api/unit": unitPost, "/api/plan": planPost, "/api/lavish-reopen": lavishReopen,
   "/api/settings-import/preview": settingsImportPreview,
 };
 
