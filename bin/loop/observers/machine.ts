@@ -1,4 +1,5 @@
 // machine.ts — the host machine observer (board machine panel U1): load, memory, swap, PSI, disks
+// (on macOS from os.*, sysctl and vm_stat instead of /proc: see the macOS section below)
 // and process-name groups from /proc and statfs into one observed_machine row (host 'local', like every observed
 // row of this host; main files a side host's row under its name, bin/link/replica.ts). Host scope, every
 // DS_LOOP_MACHINE_S (30 s). A missing /proc file leaves its columns NULL; no /proc/loadavg, no row.
