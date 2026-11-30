@@ -14,7 +14,7 @@ import type { Action } from "../../bin/loop/core/plugins.ts";
 import cleanupReconciler, { reconcile } from "../../bin/loop/reconcilers/cleanup.ts";
 import type { Store } from "../../bin/loop/core/store.ts";
 import { Loop } from "../../bin/loop/core/tick.ts";
-import { inUse } from "../../bin/loop/io/tidy.ts";
+import { HELD_UNKNOWN, inUse, PROCS_UNKNOWN } from "../../bin/loop/io/tidy.ts";
 import { clone, fakeProc, git, project, store, tmp, UID, worktree } from "./cleanup-fixture.ts";
 
 const NOW = Math.floor(Date.now() / 1000), H = 3600;
@@ -217,6 +217,14 @@ describe("processes (class a)", () => {
     expect(r).toEqual({ done: true, result: "stopped" });
     expect(sent).toEqual(["4243 SIGTERM", "4243 SIGKILL"]);
     expect(events(s, "cleanup_stopped")).toMatchObject([{ class: "a", pids: [4243], killed: [4243] }]);
+  });
+
+  test("the process list unknown (a Mac's ps or lsof did not answer): kept, nothing signalled, no event", async () => {
+    const s = fixture(), sent: string[] = [];
+    seed(s, { class: "a", key: "4243:500", path: "/w/ds-p-u5", facts });
+    const unknown = () => ({ holder: () => HELD_UNKNOWN, unknown: PROCS_UNKNOWN });
+    const r = await exec(s, act("a", "4243:500", "/w/ds-p-u5"), { proc: proc(500), inUse: unknown, kill: (pid, sig) => sent.push(`${pid} ${sig}`), waitMs: 0 });
+    expect([r, sent, events(s, "cleanup_stopped"), events(s, "cleanup_failed")]).toEqual([{ done: true, result: `kept: ${PROCS_UNKNOWN}` }, [], [], []]);
   });
 });
 

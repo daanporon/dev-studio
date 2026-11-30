@@ -7,16 +7,21 @@
 //
 // A host-wide `pkill -f <pattern>` matches every squad's Builders on the host;
 // this is the safe replacement (roles/builder.md). Exit 0 when it stopped (or,
-// with --dry-run, would stop) something, 1 when nothing matched, 2 on bad usage.
+// with --dry-run, would stop) something, 1 when nothing matched, 2 on bad usage,
+// 3 when the process list is unknown (on a Mac, KTD17: `ps` or `lsof` through the
+// process reader did not answer), so nothing was signalled.
 import { realpathSync } from "node:fs";
+import { isDarwin, isUnknown, pidArgv, pidCwd, scanProc, UNKNOWN, type Unknown } from "../loop/io/proc.ts";
 
 export const help = `<pattern> [--signal TERM|INT|KILL] [--dry-run] — TERM (or the signal) every process matching <pattern> under this worktree, plus descendants; else report`;
 
 const SIGNALS: Record<string, number> = { TERM: 15, INT: 2, KILL: 9 };
 
 type Proc = { pid: number; ppid: number; cmd: string; cwd: string | null };
+// Tests name a fixture process root (a Mac reader on it) and the worktree's top level.
+export type StopMineDeps = { proc?: string; top?: string };
 
-export async function run(args: string[]): Promise<number> {
+export async function run(args: string[], deps: StopMineDeps = {}): Promise<number> {
   let signal = "TERM", dry = false;
   const pos: string[] = [];
   for (let i = 0; i < args.length; i++) {
@@ -36,11 +41,15 @@ export async function run(args: string[]): Promise<number> {
   const signo = SIGNALS[signal] ?? (/^\d+$/.test(signal) ? Number(signal) : NaN);
   if (!Number.isInteger(signo)) { console.error(`ds stop-mine: bad signal '${signal}' (TERM|INT|KILL)`); return 2; }
 
-  const top = await gitTop().catch(() => null);
+  const top = deps.top ?? await gitTop().catch(() => null);
   if (!top) { console.error("ds stop-mine: not inside a git worktree — refusing (scope unknown)"); return 2; }
   const root = realpathSync(top);
 
-  const procs = await snapshot();
+  const procs = await snapshot(deps.proc ?? "/proc");
+  if (isUnknown(procs)) {
+    console.error("ds stop-mine: the process list is unknown (ps or lsof did not answer) — signalled nothing");
+    return 3;
+  }
   // Never match this process or any of its ancestors (the invoking shell's
   // command line contains the pattern when run as `ds stop-mine <pattern>`).
   const self = new Set<number>();
@@ -106,7 +115,10 @@ async function gitTop(): Promise<string> {
   return new TextDecoder().decode(p.stdout).trim();
 }
 
-async function snapshot(): Promise<Proc[]> {
+const canon = (p: string) => { try { return realpathSync(p); } catch { return p; } };
+
+async function snapshot(proc: string): Promise<Proc[] | Unknown> {
+  if (isDarwin(proc)) return snapshotDarwin(proc);
   // One `ps` gives pid/ppid/args portably; cwds come from /proc readlinks.
   const p = Bun.spawnSync(["ps", "-e", "-o", "pid=,ppid=,args="], { stdout: "pipe", stderr: "pipe" });
   if (p.exitCode !== 0) throw new Error("ps failed");
@@ -121,6 +133,19 @@ async function snapshot(): Promise<Proc[]> {
       cwd = realpathSync(`/proc/${pid}/cwd`);
     } catch { cwd = null; }
     out.push({ pid, ppid: Number(m[2]), cmd: m[3], cwd });
+  }
+  return out;
+}
+
+// A Mac: the reader's one ps scan and its lsof cwds; any unanswered read makes the whole list unknown.
+function snapshotDarwin(proc: string): Proc[] | Unknown {
+  const s = scanProc(proc);
+  if (s.unknown) return UNKNOWN;
+  const out: Proc[] = [];
+  for (const p of s.procs) {
+    const cwd = pidCwd(proc, p.pid), argv = pidArgv(proc, p.pid);
+    if (isUnknown(cwd) || isUnknown(argv)) return UNKNOWN;
+    out.push({ pid: p.pid, ppid: p.ppid, cmd: argv.join(" "), cwd: cwd ? canon(cwd.path) : null });
   }
   return out;
 }
