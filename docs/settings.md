@@ -526,7 +526,7 @@ The loop also reads the `DS_SWEEP_*` settings listed below under their compatibi
 | `BACKEND` | Backend adapter behind every `orca` call | `bin/backend/orca.sh` |
 | `DS_BIND` | IPs the web board listens on (space-separated) | `127.0.0.1` + the tailnet IP |
 | `DS_LINK_BIND` | IPs the side-host link server listens on (space-separated); an address that is neither loopback nor the tailnet IP is refused | `127.0.0.1` + the tailnet IP |
-| `DS_LINK_BIND_ANY` | `1` lets the link server bind any address (outside a tailnet, put TLS in front) | unset |
+| `DS_LINK_BIND_ANY` | `1` lets the link server bind any address (outside a tailnet, put TLS in front); `/mcp` still answers only on a loopback or tailnet listener (403 elsewhere) | unset |
 | `DS_LINK_PING_MS` / `DS_LINK_DEAD_MS` | How often each end of a side-host link pings, and the silence after which it calls the link down | `10000` / `30000` |
 | `DS_BOARD_HOSTS` | Extra allowed `Host` values for the web board | localhost, 127.0.0.1, ::1, hostname, tailnet names |
 | `DS_PREFIX` | Worktree-name namespace (`ds-…`) | `ds-` |

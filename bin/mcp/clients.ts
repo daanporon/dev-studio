@@ -7,6 +7,7 @@
 //   listClients    active rows (all rows with `all`), never the hash
 //   clientByName   the active row of a name (the stdio server checks it on every call)
 //   verifyToken    the active client a bearer token belongs to, else null (the /mcp route)
+//   anyActiveClient  whether any row is active (link_listen auto)
 //   touch          last_used_at, written at most once a minute per client
 import { createHash, randomBytes } from "node:crypto";
 import { now, type Store } from "../loop/core/store.ts";
@@ -89,6 +90,11 @@ export function verifyToken(s: Store, token: unknown): { name: string; read_only
   if (typeof token !== "string" || !TOKEN_RE.test(token)) return null;
   const c = client(s.db.query(`SELECT ${COLS} FROM mcp_clients WHERE token_hash = ? AND removed_at IS NULL`).get(hashToken(token)) as Record<string, unknown> | null);
   return c ? { name: c.name, read_only: c.read_only } : null;
+}
+
+/** True when any client is active (the link listener's `auto` runs for it, bin/loop/fulfil/link.ts). */
+export function anyActiveClient(s: Store): boolean {
+  return !!s.db.query("SELECT 1 FROM mcp_clients WHERE removed_at IS NULL LIMIT 1").get();
 }
 
 /** Records a call by the active client `name`, at most once every TOUCH_EVERY_S. True when it wrote. */

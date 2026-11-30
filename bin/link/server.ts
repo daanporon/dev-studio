@@ -20,8 +20,10 @@
 // ping pass records hosts.last_seen_at; the hello also records link_version, up_migration and code_rev (KTD15).
 // At its start the server sets every accepted host's unreachable_since to the later of its last pong and the start
 // (U13, KTD11): main's own downtime never uses up a host's grace (bin/loop/squad/host-reach.ts reads the row).
-// Run as a script: `bun bin/link/server.ts <binds> <port>`; it exits 75 when a file under bin/link/ changes, so
-// the loop restarts it on the new code (uncounted, like the board).
+// The listener also answers `POST /mcp`, the MCP server over HTTP (hermes-dev-studio-mcp U4, bin/mcp/http.ts): only
+// on a loopback or tailnet bind, whatever DS_LINK_BIND_ANY says.
+// Run as a script: `bun bin/link/server.ts <binds> <port>`; it exits 75 when a file under bin/link/ or the MCP code
+// (`CODE_PATHS`) changes, so the loop restarts it on the new code (uncounted, like the board).
 import { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { createPrivateKey } from "node:crypto";
 import { join } from "node:path";
@@ -33,6 +35,7 @@ import { CHALLENGE_BYTES, Challenges, ensureMainKey, nameProblem, parseJoinFrame
 import { b64Bytes, KX_BYTES, newKx, sealer, type Sealer } from "./seal.ts";
 import { deadMs, frameLog, JOIN_MAX_BYTES, LINK_VERSION, loadChannels, MAX_FRAME_BYTES, parseFrame, Peer, pingMs, REQUEST_TIMEOUT_MS, type Channel, type Frame } from "./protocol.ts";
 
+import { mcpRoute } from "../mcp/http.ts";
 import { socketPath } from "./request.ts";
 // The unix-socket client lives in request.ts (role-side code imports it without this server); re-exported here.
 export { linkRequest, socketPath } from "./request.ts";
@@ -53,16 +56,17 @@ export type LinkServer = {
   stop(): Promise<void>;
 };
 
-/** The bind addresses the link may listen on: loopback and this host's tailnet address (KTD2). */
-export function allowedBind(addr: string): boolean {
-  if (process.env.DS_LINK_BIND_ANY === "1") return true;
+/** The bind addresses the link may listen on: loopback and this host's tailnet address (KTD2). `strict` ignores
+ * DS_LINK_BIND_ANY: `/mcp` answers only on such a listener (hermes-dev-studio-mcp KTD3). */
+export function allowedBind(addr: string, strict = false): boolean {
+  if (!strict && process.env.DS_LINK_BIND_ANY === "1") return true;
   if (addr === "127.0.0.1" || addr === "::1" || addr === "localhost") return true;
   const t = tailnetIp();
   return !!t && addr === t;
 }
 
 /** Start the link server for state root `root`. Throws when a bind address is not allowed or nothing binds. */
-export async function startLinkServer(opts: { root?: string; binds: string; port: number; store?: Store; channels?: Map<string, Channel> }): Promise<LinkServer> {
+export async function startLinkServer(opts: { root?: string; binds: string; port: number; store?: Store; channels?: Map<string, Channel>; log?: (line: string) => void }): Promise<LinkServer> {
   const root = opts.root ?? stateRoot();
   const binds = opts.binds.split(/\s+/).filter(Boolean);
   const refused = binds.filter((b) => !allowedBind(b));
@@ -218,8 +222,10 @@ export async function startLinkServer(opts: { root?: string; binds: string; port
       c.phase = "closing";
     },
   };
-  const fetchTcp = (req: Request, srv: Server<Conn>): Response | undefined => {
+  const mcpLog = opts.log ?? ((line: string) => console.error(line));
+  const fetchTcp = (req: Request, srv: Server<Conn>, strict: boolean): Response | Promise<Response> | undefined => {
     const u = new URL(req.url);
+    if (u.pathname === "/mcp") return mcpRoute(req, { store, root, strict, log: mcpLog });
     if (u.pathname === "/healthz") return Response.json({ ok: true, pid: process.pid, link_version: LINK_VERSION });
     if (u.pathname === "/link") {
       const addr = srv.requestIP(req)?.address ?? "";
@@ -233,8 +239,9 @@ export async function startLinkServer(opts: { root?: string; binds: string; port
   let port = opts.port;
   const errors: string[] = [];
   for (const hostname of binds) {
+    const strict = allowedBind(hostname, true); // `/mcp` answers on this listener only when its address is strict
     try {
-      const s = Bun.serve<Conn, never>({ hostname, port, fetch: fetchTcp, websocket, idleTimeout: 30 });
+      const s = Bun.serve<Conn, never>({ hostname, port, fetch: (req, srv) => fetchTcp(req, srv, strict), websocket, idleTimeout: 30 });
       servers.push(s);
       port = s.port ?? port;      // port 0: the rest bind the one Bun chose
     } catch (e) { errors.push(`${hostname}: ${(e as Error).message}`); }
@@ -295,15 +302,20 @@ export async function startLinkServer(opts: { root?: string; binds: string; port
 }
 
 
-// The newest mtime of the files under bin/link/ (the code this process runs).
-function codeStamp(dir = import.meta.dir): number {
-  let m = 0;
-  for (const e of readdirSync(dir, { withFileTypes: true })) {
-    const p = join(dir, e.name);
-    if (e.isDirectory()) m = Math.max(m, codeStamp(p));
-    else if (e.name.endsWith(".ts")) { try { m = Math.max(m, statSync(p).mtimeMs); } catch { /* removed meanwhile */ } }
-  }
-  return m;
+// The code this process runs that a restart should pick up: bin/link/, and the MCP route's own code (bin/mcp/ and
+// the board files its tools call; hermes-dev-studio-mcp KTD3). Paths are relative to bin/.
+export const CODE_PATHS = ["link", "mcp", "board/operator-writes.ts", "board/board-data.ts"];
+
+/** The newest mtime of the .ts files under `CODE_PATHS` of `bin` (a missing path counts 0). */
+export function codeStamp(bin = join(import.meta.dir, "..")): number {
+  const stamp = (p: string): number => {
+    try {
+      const st = statSync(p);
+      if (!st.isDirectory()) return p.endsWith(".ts") ? st.mtimeMs : 0;
+      return readdirSync(p).reduce((m, e) => Math.max(m, stamp(join(p, e))), 0);
+    } catch { return 0; } // removed meanwhile
+  };
+  return Math.max(0, ...CODE_PATHS.map((p) => stamp(join(bin, p))));
 }
 
 if (import.meta.main) {
@@ -317,7 +329,7 @@ if (import.meta.main) {
   const stamp = codeStamp();
   setInterval(async () => {
     if (codeStamp() === stamp) return;
-    console.log("link: code under bin/link changed, exiting 75 for the loop to restart on it");
+    console.log("link: code under bin/link or the MCP code changed, exiting 75 for the loop to restart on it");
     await srv.stop();
     process.exit(75);
   }, 5000);
