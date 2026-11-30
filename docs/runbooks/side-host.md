@@ -10,7 +10,9 @@ on one machine; it does not run Drain, Remove or the side's own fence.
 ## Join
 
 **You need,** on the new host: `bun`, `git`, `jq`, `claude`, `crontab`, tmux or herdr, git push rights
-(`gh auth status` passes), and an agent login main also has. Orca is not needed. Both hosts must reach each
+(`gh auth status` passes; on a Mac the login must work from cron, and a `gh` token in the macOS Keychain does not:
+`gh auth token` there says "no oauth token found for github.com", so use `gh auth login --insecure-storage` or another
+file-based credential), and an agent login main also has. Orca is not needed. Both hosts must reach each
 other over the tailnet.
 
 1. On main, turn the link server on. By default (`link_listen auto`) it runs only while a host is pending or
@@ -45,7 +47,9 @@ other over the tailnet.
 (no `max_builders` slot, or main's host brake). A Tester or Researcher goes there when main's machine level is
 critical. A side host takes a start only while it is online, has main's link version and database layout, has a
 free seat and a fresh machine sample, is not over its own brake, and holds a usable login for the account the
-picker chose. A worker there runs on its squad's backend, or on tmux when the squad runs on Orca.
+picker chose. A worker there runs on its squad's backend, or on tmux when the squad runs on Orca. Its worktree is made by the
+squad's worktree provider, or by `git` when that provider is `orca` (no Orca runs there); `treehouse` and the rest
+go unchanged, and main's own worktrees keep the squad's provider.
 
 **Settings** for one host: `bin/ds host show <name>`, `bin/ds host set <name> <key> <value>`,
 `bin/ds host rm <name> <key>`, or the board's Settings → Hosts.

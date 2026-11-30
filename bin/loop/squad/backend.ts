@@ -32,6 +32,10 @@ export function sideBackend(store: Store, project: string, squad: string): strin
   return b === "orca" || b === "orca-lite" ? "tmux" : b;
 }
 
+/** The worktree provider a member on a side host uses: the squad's, but `git` for `orca` (no Orca runs there). Main's own
+ *  worktrees keep the squad's provider. The row's provider is this one, so the matching `worktree.remove` sends it too. */
+export function sideProvider(provider: string): string { return provider === "orca" ? "git" : provider; }
+
 // U12: what the Orca observer leaves alone in a project: each worktree id of a member of a squad off
 // Orca (a `local::<path>`) or on a side host (a `<host>::<path>`, side-loop-host U10), and each folder a live `worktrees` row of such a squad owns (a provider
 // worktree Orca may still list, e.g. one the `orca` provider made). The contract observer reads them.

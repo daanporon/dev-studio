@@ -20,7 +20,7 @@ import { Loop } from "../../bin/loop/core/tick.ts";
 import { contractObserver } from "../../bin/loop/observers/contract.ts";
 import { orcaObserver } from "../../bin/loop/observers/orca.ts";
 import { git } from "../../bin/loop/io/worktrees.ts";
-import { offOrca, wtHost } from "../../bin/loop/squad/backend.ts";
+import { offOrca, sideProvider, wtHost } from "../../bin/loop/squad/backend.ts";
 import { contractChannel, sideCreate } from "../../bin/link/channels/contract.ts";
 import { mainUrlFor } from "../../bin/link/relay.ts";
 import { runHere, type HostJob, type Send } from "../../bin/link/host-jobs.ts";
@@ -49,7 +49,7 @@ const picker: Picker = async () => ({ agent: "claude", model: "opus", effort: nu
 
 type Rig = Awaited<ReturnType<typeof rig>>;
 // `backend`: the squad's backend on main (tmux, or orca: the side runs tmux for it).
-async function rig(backend: "tmux" | "orca", o: { cloned?: boolean } = {}) {
+async function rig(backend: "tmux" | "orca", o: { cloned?: boolean; provider?: string } = {}) {
   const d = mkdtempSync(join(tmpdir(), "zzonhost-")); temps.push(d);
   const state = join(d, "state"), repo = join(d, "repo"), home = join(d, "home");
   cpSync(FIXTURE, state, { recursive: true });
@@ -103,7 +103,7 @@ async function rig(backend: "tmux" | "orca", o: { cloned?: boolean } = {}) {
   studioOn(s, "fx", "tmux", T);
   const sq = `on${backend}`;
   s.want("squad", `fx/${sq}`, "running", { payload: { repo: `path:${repo}`, type: "feature" },
-    fill: { repo: `path:${repo}`, type: "feature", backend, worktree_provider: "git" }, by: "test" });
+    fill: { repo: `path:${repo}`, type: "feature", backend, worktree_provider: o.provider ?? "git" }, by: "test" });
   return { s, orca, local, side, act, tick, now: () => at, d, repo, home, jobs, remotes, sq };
 }
 
@@ -322,4 +322,23 @@ describe("ds request --host (add-role --host)", () => {
     const rows = r.s.db.query("SELECT suffix, host FROM members WHERE squad = ? AND role = 'tester' ORDER BY id").all(r.sq) as Row[];
     expect(rows).toEqual([{ suffix: "t1", host: HOST }]);
   });
+});
+
+// side-loop-host U33: no Orca runs on a side host, so a squad whose worktree provider is `orca` gets `git` there;
+// any other provider goes unchanged. The row keeps the provider that made the tree, so its remove sends the same one.
+describe("the worktree provider on a side host", () => {
+  test("sideProvider turns orca into git and leaves the rest", () => {
+    expect(sideProvider("orca")).toBe("git");
+    expect(sideProvider("git")).toBe("git");
+    expect(sideProvider("treehouse")).toBe("treehouse");
+  });
+  for (const [squad, sent] of [["orca", "git"], ["treehouse", "treehouse"]] as const) {
+    test(`a squad on ${squad} sends ${sent} for a side member (the row keeps it for the remove)`, async () => {
+      const r = await rig("tmux", { provider: squad });
+      const m = await startOnSide(r);
+      const path = String(m.wt).slice(HOST.length + 2);
+      expect(r.jobs.find((j) => j.job === "worktree.add")).toMatchObject({ provider: sent });
+      expect(r.s.get("worktrees", { host: HOST, path })).toMatchObject({ provider: sent });
+    });
+  }
 });
