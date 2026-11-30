@@ -42,6 +42,13 @@ describe("the doctor host job", () => {
     expect(a.checks.find((c) => c.check === "link")?.status).toBe("pass");
   });
 
+  test("the real link's handler passes no store: the job opens this host's own", async () => {
+    const { root } = rig();   // the loop.db exists under root, as on a side host
+    status(root, "up");
+    const a = await runHere({ job: "doctor" }, { root, doctor: { deps: keyring, repos: [], roots: [] } }) as { checks: { check: string; status: string }[] };
+    expect(a.checks.find((c) => c.check === "link")?.status).toBe("pass");
+  });
+
   test("the answer's shape is checked on main", async () => {
     await expect(doctorOn("h", { send: async () => ({ checks: "no", commit: "x" }) })).rejects.toThrow(/malformed/);
     const ok = await doctorOn("h", { send: async () => ({ checks: [{ check: "disk", status: "pass", detail: "d", fix: "" }], commit: "abc" }) });
