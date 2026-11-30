@@ -145,7 +145,7 @@ describe("ds mcp client", () => {
     expect(ds(root, "client", "list", "--all").out).toContain("removed");
   });
 
-  test("--read-only, rotate, usage errors and the not-built stdio server", () => {
+  test("--read-only, rotate, usage errors and the stdio server without a client", () => {
     const root = temp();
     expect(ds(root, "client", "add", "hermes", "--read-only").out).toContain("read-only");
     const rot = ds(root, "client", "rotate", "hermes");
@@ -157,6 +157,6 @@ describe("ds mcp client", () => {
     expect(ds(root, "client", "add", "Bad_Name").code).toBe(1);
     const stdio = ds(root);
     expect(stdio.code).toBe(2);
-    expect(stdio.err).toContain("stdio server: not built yet");
+    expect(stdio.err).toContain("name the client: ds mcp --client <name>");
   });
 });
