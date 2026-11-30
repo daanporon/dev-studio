@@ -1,4 +1,4 @@
-// board-feedback-switch.test.ts — ds-feedback-github-issues U8: Settings → Limits shows `feedback` as an off|on
+// board-feedback-switch.test.ts — ds-feedback-github-issues U8: Settings → General shows `feedback` as an off|on
 // select (off by default) and `feedback_repo` as a read-only override that names the repo in use.
 import { afterAll, expect, test } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
@@ -39,7 +39,7 @@ test("limitsJson: feedback is an off|on select, feedback_repo is read-only and s
 });
 
 test("the header facts and text line say why Feedback is not posting", () => {
-  expect(feedbackLine({ ...feedbackSummary(null), notes: 2 })).toContain("off (turn Feedback on in Settings → Limits)");
+  expect(feedbackLine({ ...feedbackSummary(null), notes: 2 })).toContain("off (turn Feedback on in Settings → General)");
   expect(feedbackLine({ ...feedbackSummary(null), switch: true, notes: 2 })).toContain("origin is not a GitHub repo");
 });
 
