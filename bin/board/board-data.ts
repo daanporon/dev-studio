@@ -26,7 +26,7 @@ import { ticketLink, unitLinks } from "./unit-links.ts";
 import { archiveHint, otherBoards, removalRecordCmd } from "../loop/squad/project-removal.ts";
 import { isTestProject } from "../loop/settings/projects.ts";
 import { debriefTopic } from "./card-place.ts";
-import { placeAlert, questionsCount, shownStatus, doneWaits, shortTitle, prNumber } from "./needs-rules.ts";
+import { openProposal, placeAlert, questionsCount, shownStatus, doneWaits, shortTitle, prNumber } from "./needs-rules.ts";
 import { githubView, githubLine, budgetCard, dropLeadMergeCopies } from "./github-view.ts";
 import { squadDoc } from "../loop/db/export-json.ts";
 import { mangle } from "../loop/observers/orca.ts";
@@ -2177,7 +2177,7 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
     plans: plans(db, label, `${label}/squads/${topic}`, st, topic),
     try_it: tryIt(db, label, `${label}/squads/${topic}`),
     lavish: lavish(db, st, label, topic),
-    proposals: arr(st.proposed_squads).filter((p) => p?.status !== "spawned").map((p) => ({
+    proposals: arr(st.proposed_squads).filter(openProposal).map((p) => ({
       id: p.id ?? null, topic: p.topic ?? null,
       command: `~/.dev-studio/bin/commands/approve-fix.sh ${q(label)} ${q(topic)} ${shq(p.id ?? null)}`,
     })),

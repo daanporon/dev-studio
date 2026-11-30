@@ -41,9 +41,12 @@ export function questionItems(doc: any): QuestionItem[] {
   }));
 }
 
-// Fix squads a Thinker proposed and nobody has spawned.
+// A proposal still waiting on the operator: neither spawned nor dismissed.
+export const openProposal = (p: any): boolean => p?.status !== "spawned" && p?.status !== "dismissed";
+
+// Fix squads a Thinker proposed that are still open.
 export const proposalsOf = (doc: any): { id: string | null; topic: string | null }[] =>
-  arr(doc?.proposed_squads).filter((p) => p?.status !== "spawned").map((p) => ({ id: p.id ?? null, topic: p.topic ?? null }));
+  arr(doc?.proposed_squads).filter(openProposal).map((p) => ({ id: p.id ?? null, topic: p.topic ?? null }));
 
 // A Studio card's place (needs / note / later), with the project's two limits.
 export function placeAlert(card: CardLike, now: number, graceMin: number | null, refusalMin: number | null): Place {

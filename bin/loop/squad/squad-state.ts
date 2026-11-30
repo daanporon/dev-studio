@@ -73,7 +73,7 @@ const USAGE = `usage: squad-state.sh <file> <command> [args]
   revoke-plan      <file> <plan> --why <text> [--keep-started]   (take a plan approval back: out of approved_plans, its approved copy moved to <plan>.revoked-<stamp>.md, kept in revoked_plans; queued Builders of its units dropped, started ones paused until approve-plan again — --keep-started leaves them; one line per unit; not approved = a no-op)
   plan-approved    <file> <plan>    (prints yes/no; empty plan = ad-hoc = yes)
   propose-squad    <file> <id> <topic> <repo> <framing>   (testing squad: propose a fix squad)
-  set-proposal-status <file> <id> <proposed|approved|spawned>
+  set-proposal-status <file> <id> <proposed|approved|spawned|dismissed> [--why <text>]
   set-devenv       <file> <where-the-dev-env-is-reachable>
   add-cleanup      <file> <shell-command>    (run on close; e.g. stop a stack)
   add-assignment   <file> <builder> <unit> <thinker>    (legacy; derived from members)
@@ -1029,10 +1029,20 @@ function main(argv: string[]): void {
         d.proposed_squads = [...arr(d.proposed_squads).filter((p) => p?.id !== a[0]),
           { id: a[0], topic: a[1], repo: a[2], framing: a[3], status: "proposed", since: nowDate() }];
       });
-    case "set-proposal-status":
+    case "set-proposal-status": {
       need(2);
-      if (!["proposed", "approved", "spawned"].includes(a[1])) die(2, `squad-state: invalid proposal status '${a[1]}'`);
-      return set((d) => { d.proposed_squads = arr(d.proposed_squads).map((p) => (p?.id === a[0] ? { ...p, status: a[1] } : p)); });
+      if (!["proposed", "approved", "spawned", "dismissed"].includes(a[1])) die(2, `squad-state: invalid proposal status '${a[1]}'`);
+      const wi = a.indexOf("--why");
+      const why = wi >= 0 ? (a[wi + 1] ?? "") : "";
+      if (!arr(b.load().proposed_squads).some((p) => p?.id === a[0])) die(1, `squad-state: no proposal '${a[0]}'`);
+      return set((d) => {
+        d.proposed_squads = arr(d.proposed_squads).map((p) => {
+          if (p?.id !== a[0]) return p;
+          const { dismissed_at: _da, why: _w, ...rest } = p;
+          return a[1] === "dismissed" ? { ...rest, status: a[1], dismissed_at: nowDate(), why } : { ...rest, status: a[1] };
+        });
+      });
+    }
     case "set-devenv": need(1); return set((d) => { d.devenv = a[0]; });
     case "add-cleanup":
       // A teardown command close-squad runs (a dev server, a docker stack started detached). No dup.
