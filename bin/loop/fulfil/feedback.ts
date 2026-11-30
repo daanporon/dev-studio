@@ -84,7 +84,7 @@ export function feedback(opts: { gh?: Gh; leak?: LeakCheck } = {}): Fulfiller {
     if (target === null && d.kind === "issue" && !String(d.title ?? "").trim()) return refuse(x, a, `draft ${id} has no title`);
     const repo = feedbackRepo(s);
     if (!repo && feedbackProjects(s).length && testRootReason(s)) return refuse(x, a, testRootReason(s)!);
-    if (!repo) return refuse(x, a, "Feedback is off (or this checkout has no GitHub origin): turn it on in Settings → Limits first");
+    if (!repo) return refuse(x, a, "Feedback is off (or this checkout has no GitHub origin): turn it on in Settings → General first");
     const off = (s.db.query("SELECT DISTINCT COALESCE(project, '') AS project FROM feedback_notes WHERE draft_id = ?").all(id) as { project: string }[])
       .map((r) => String(r.project)).filter((q) => !feedbackOn(s, q)).sort()[0];
     if (off !== undefined) return refuse(x, a, `project ${off || "(none)"} has Feedback off`);

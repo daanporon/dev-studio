@@ -302,7 +302,7 @@ With no side host the panel and the tile show main alone, with no section headin
 - **Open a row** to see that host's machine keys, each with its source: `default`, `override` or `env on that host`.
   **Save** sets an override and **Reset** drops it, as `ds host set|rm` do. Main places work by its own override or
   default, so a key the side host sets in its environment shows both values. Keys that hold file paths or globs are
-  set only with `ds host set`. Main's seats are each project's `max_builders`, on the Limits tab.
+  set only with `ds host set`. Main's seats are each project's `max_builders`, on the General tab.
 - **Remove** on a side host's row asks first, then deletes the host's key, as `ds host remove` does.
 
 **Drain a side host:** `bin/ds host drain <name>` stops new starts there. The members it already runs carry on, finish

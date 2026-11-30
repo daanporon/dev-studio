@@ -8,7 +8,7 @@ Quick map:
 | What | Where it lives | Change it with |
 |---|---|---|
 | Role models (who runs on what) | `conventions/roles.conf` | `/ds-roles`, or board Settings → Roles |
-| Thresholds (context, compaction, picker) | `conventions/limits.conf` | `/ds-limits`, or board Settings → Limits |
+| Thresholds (context, compaction, picker) | `conventions/limits.conf` | `/ds-limits`, or board Settings → General |
 | Ship mode (how work reaches its target) | `conventions/projects.conf` | `/ds-mode` |
 | Autonomy (checkpoints vs fire-and-forget) | per squad, at spawn | `/ds-start-squad` options |
 | Accounts (whose quota a role spends) | loop.db's account list (usage cached in `state/accounts.tsv`) | `ds account …`, or board Settings → Accounts |
@@ -329,7 +329,7 @@ actionable findings and retains its existing format.
 - `/ds-limits` — `bin/commands/limits.sh show [<project>]` lists every key with its
   value and source; `set <project> <key> <value>` writes the project's row;
   `rm <project> <key>` drops back to the default.
-- Web board: ⚙ Settings → **Limits** tab (the same row, via `POST /api/limits`).
+- Web board: ⚙ Settings → **General** tab (the same row, via `POST /api/limits`).
   Applies on the next loop minute.
 
 ## Skills and MCP servers: what each role's session loads
@@ -420,10 +420,7 @@ After that the rows are the only copy:
 
 ### Copy settings with the board's Import and Export
 
-The Settings window has **Export** and **Import** (settings-export-import U3). Its search box filters the
-Limits tab by key, meaning, group, value or env var name and unfolds the groups that match. On the Skills tab it
-filters by skill, start hook or MCP server name and description (a matching role name shows the whole role), and
-on the Roles tab by role name, agent or model. A name with a dash or underscore matches as written. The word stays when you switch tabs; Pins and Accounts are not searched.
+The Settings window has **Export** and **Import** (settings-export-import U3). Its search box is on the General tab only and filters it by key, meaning, group, value or env var name, unfolding the groups that match. A name with a dash or underscore matches as written. The word clears when you switch tabs; the other tabs have no box.
 Esc or ✕ clears it; nothing is written or stored, and Save still saves edits the search hides.
 
 - **Export** downloads `<project>-settings.txt` (`GET /api/settings-export?project=`): the export text with a
@@ -436,9 +433,9 @@ Esc or ✕ clears it; nothing is written or stored, and Save still saves edits t
   (`cleanup_on_close`, `cleanup_tmp_globs`, `cleanup_trim_globs`, `disk_watch_paths`, shown `shell only`) are greyed and can't be ticked.
 - **Apply** (`POST /api/settings-import {project, text|from, picks: [{file, key, expect}]}`) files one
   `settings-import` request; the loop writes only the picked rows, each one `config_history` row by
-  `board` (so the Limits and Roles tabs can undo them one by one), and answers with what it `written`,
+  `board` (so the General and Roles tabs can undo them one by one), and answers with what it `written`,
   `skipped` and found `stale` (a row that changed after the preview). The dialog shows the three counts and
-  the Limits and Roles tabs read their rows again.
+  the General and Roles tabs read their rows again.
 
 ## Autonomy: checkpoints vs fire-and-forget
 
