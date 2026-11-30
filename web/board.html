@@ -220,6 +220,12 @@ html{scrollbar-gutter:stable} html:has(.modal){overflow:hidden;overscroll-behavi
 .md{padding:16px 20px;overflow:auto} .md h3,.md h4,.md h5,.md h6{margin:14px 0 6px} .md p{margin:6px 0}
 .md code{background:#0f1218;padding:1px 5px;border-radius:4px;font:12px var(--mono)} .md pre{background:#0f1218;border:1px solid var(--line);border-radius:6px;padding:10px 12px;overflow:auto}
 .md pre code{background:none;padding:0}
+.md-code{position:relative} .md-code>pre{margin-bottom:0}
+.md-code-copy{display:block;margin:2px 0 0 auto;width:22px;height:22px;padding:0;border:0;border-radius:4px;cursor:pointer;color:var(--dim);background:currentColor;-webkit-mask:var(--ci) center/14px 14px no-repeat;mask:var(--ci) center/14px 14px no-repeat;--ci:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='5.5' y='5.5' width='8' height='8' rx='1.5'/%3E%3Cpath d='M10.5 5.5V3.5a1.5 1.5 0 0 0-1.5-1.5H3.5A1.5 1.5 0 0 0 2 3.5V9a1.5 1.5 0 0 0 1.5 1.5h2'/%3E%3C/svg%3E")}
+.md-code-copy:hover{color:var(--text,inherit)} .md-code-copy:focus-visible{outline:2px solid var(--accent,#6aa3ff);outline-offset:1px}
+.md-code-copy.copied{--ci:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 8.5l3.2 3.2L13 4.5'/%3E%3C/svg%3E")}
+.md-code-copy.failed{--ci:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 4l8 8M12 4l-8 8'/%3E%3C/svg%3E")}
+@media (max-width:600px){.md-code-copy{width:44px;height:44px;-webkit-mask-size:18px 18px;mask-size:18px 18px}}
 .md-table{overflow-x:auto;max-width:100%;margin:6px 0} .md-table table{border-collapse:collapse;font-size:12px}
 .md-table th,.md-table td{border:1px solid var(--line);padding:4px 8px;text-align:left;vertical-align:top;overflow-wrap:normal;word-break:normal} .md-table th{font-weight:700;background:var(--panel2)}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#262c36;border:1px solid #3a4458;padding:8px 14px;border-radius:6px;font:12px var(--mono);z-index:60;max-width:90vw}
@@ -1729,6 +1735,15 @@ function fallbackCopy(text) {
   return ok ? Promise.resolve() : Promise.reject(new Error("copy failed"));
 }
 
+// One page-wide listener for every markdown code block's copy icon (capture phase: the card around it never sees the click).
+document.addEventListener("click", (e) => {
+  const b = e.target && e.target.closest && e.target.closest(".md-code-copy");
+  if (!b) return;
+  e.stopPropagation(); e.preventDefault();
+  const code = b.parentNode && b.parentNode.querySelector("code");
+  const show = (cls, label) => { b.classList.remove("copied", "failed"); if (cls) b.classList.add(cls); b.title = label; b.setAttribute("aria-label", label); clearTimeout(b._t); if (cls) b._t = setTimeout(() => show("", "Copy code"), 1500); };
+  copyText(code ? code.textContent : "").then(() => show("copied", "Copied"), () => show("failed", "Copy failed"));
+}, true);
 // Minimal markdown for plan files and the chat's member replies. The source is raw, so escape it first, then
 // format; links only for http(s), each opening in a new tab. Inline order is fixed (chat-polish U1): code spans,
 // then markdown links, then bare URLs each become a placeholder (\u0000n\u0000; the source's own \u0000 is
@@ -1745,6 +1760,9 @@ function urlTail(u) {
   }
 }
 // slug (a question card): a #NN of 2+ digits outside code and links is that repo's PR.
+function codeBlock(body) {
+  return '<div class="md-code"><pre><code>' + body + '</code></pre><button type="button" class="md-code-copy" title="Copy code" aria-label="Copy code"></button></div>';
+}
 function mdToHtml(src, soft, slug) {
   const lines = esc(String(src ?? "").replace(/\u0000/g, "")).split(/\r?\n/), out = []; let code = [], inCode = false, list = "", para = [];
   const bold = (s) => s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
@@ -1778,7 +1796,7 @@ function mdToHtml(src, soft, slug) {
   const fl = () => { if (list) { out.push("</" + list + ">"); list = ""; } };
   for (let i = 0; i < lines.length; i++) {
     const ln = lines[i];
-    if (/^\s*```/.test(ln)) { if (inCode) { out.push("<pre><code>" + code.join("\n") + "</code></pre>"); code = []; inCode = false; } else { fp(); fl(); inCode = true; } continue; }
+    if (/^\s*```/.test(ln)) { if (inCode) { out.push(codeBlock(code.join("\n"))); code = []; inCode = false; } else { fp(); fl(); inCode = true; } continue; }
     if (inCode) { code.push(ln); continue; }
     if (ln.includes("|") && sepRow(lines[i + 1])) {
       fp(); fl(); const sep = lines[i + 1], body = [];
@@ -1792,7 +1810,7 @@ function mdToHtml(src, soft, slug) {
     // soft (the plan view): a paragraph line keeps its leading indentation, so a unit's Done/Check lines sit under it
     para.push(soft ? ln.replace(/^[ \t]+/, (w) => "&nbsp;".repeat(w.replace(/\t/g, "    ").length)) : ln);
   }
-  fp(); fl(); if (inCode) out.push("<pre><code>" + code.join("\n") + "</code></pre>");
+  fp(); fl(); if (inCode) out.push(codeBlock(code.join("\n")));
   return out.join("\n");
 }
 
@@ -3177,7 +3195,7 @@ function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen
   useEffect(() => {
     const onKey = (e) => {
       if (planOpen || chat) return;
-      if (e.key === "Enter" && e.target.tagName === "A") return;   // Enter on a focused link opens it; it never sends
+      if (e.key === "Enter" && (e.target.tagName === "A" || (e.target.classList && e.target.classList.contains("md-code-copy")))) return;   // Enter on a focused link opens it; it never sends
       if (e.key === "Escape") return onClose();
       if (!n) return;
       // At phone width Enter sends (the key reads "send", enterkeyhint; a phone has no Ctrl+Enter).
