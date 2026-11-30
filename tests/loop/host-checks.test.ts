@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { backendChecks, bunRun, diskChecks, githubCheck, loginChecks, repoChecks, runChecks, toolsCheck, type Deps, type Run } from "../../bin/lib/host-checks.ts";
+import { backendChecks, bunRun, diskChecks, githubCheck, loginChecks, linkCheck, repoChecks, runChecks, toolsCheck, type Deps, type Run } from "../../bin/lib/host-checks.ts";
 import { open, type Store } from "../../bin/loop/core/store.ts";
 
 const temps: string[] = [], stores: Store[] = [];
@@ -135,4 +135,30 @@ describe("runChecks", () => {
     expect(r.find((c) => c.check === "github login")).toMatchObject({ status: "fail", detail: expect.stringContaining("no answer in") });
     expect(r.find((c) => c.check === "tools")?.status).toBe("pass");
   });
+});
+
+describe("m1: the disk limit with no project is this host's", () => {
+  test("ds host set local disk_card_free_pct 99 makes a 50% free disk fail", async () => {
+    const s = open(temp()); stores.push(s);
+    s.db.run("INSERT OR REPLACE INTO host_config (host, key, value, set_at) VALUES ('local', 'disk_card_free_pct', '99', 1)");
+    const d = deps({ disks: () => [{ path: "/", total_kb: 100, free_kb: 50 }] });
+    const r = await runChecks(s, { side: false, deps: d, repos: [], roots: [] });
+    expect(r.find((c) => c.check === "disk")).toMatchObject({ status: "fail", detail: expect.stringContaining("below 99%") });
+  });
+});
+
+describe("m3: the link fix follows the cause", () => {
+  const down = { state: "down", why: "link: main unreachable", at: 100, main: "http://main:9" };
+  test("main unreachable: check main, never start the side loop", () => {
+    const c = linkCheck(down, 200);
+    expect(c.fix).toContain("main at http://main:9 does not answer");
+    expect(c.fix).toContain("link_listen");
+    expect(c.fix).not.toContain("start the side loop");
+  });
+  test("a refusal gives main's reason and its fix", () => {
+    const c = linkCheck({ ...down, state: "refused", why: "this host is not accepted" }, 200);
+    expect(c.fix).toContain("this host is not accepted");
+    expect(c.fix).toContain("ds host accept");
+  });
+  test("no status yet is not told to start a running loop", () => expect(linkCheck(null).fix).not.toContain("start the side loop"));
 });
