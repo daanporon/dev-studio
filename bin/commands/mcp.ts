@@ -2,14 +2,20 @@
 // `client add <name> [--read-only]` puts a client on the list and prints its `dsm_…` token once (it is never
 // stored, only its SHA-256); `client rotate <name>` prints a new one, `client list [--all] [--json]` shows the
 // list without tokens, `client remove <name>` refuses its token from the next call and keeps the row.
-// Without `client`, `ds mcp` is the stdio server, which a later change adds; until then it exits 2.
-import { now, open } from "../loop/core/store.ts";
+// `ds mcp --client <name>` is the stdio server (U3, KTD5): newline-delimited JSON-RPC on stdin, one reply line per
+// request on stdout, logs on stderr only. The client's row is looked up on every message, so a removed client is
+// refused on its next call and its read_only applies at once; no token is needed, the process runs as the operator.
+import { createInterface } from "node:readline";
+import { existsSync } from "node:fs";
+import { dbPath, now, open, stateRoot } from "../loop/core/store.ts";
 import { parse, print } from "../loop/core/cli.ts";
-import { addClient, listClients, removeClient, rotateClient, type Client } from "../mcp/clients.ts";
+import { addClient, clientByName, listClients, nameProblem, removeClient, rotateClient, touch, type Client } from "../mcp/clients.ts";
+import { PARSE_ERROR, errorReply, handle, type Reply } from "../mcp/protocol.ts";
 
-export const help = "client add <name> [--read-only] | client rotate <name> | client list [--all] [--json] | client remove <name> — the MCP clients allowed to talk to dev-studio (mcp_clients); a token is printed once";
+export const help = "--client <name> (the stdio MCP server) | client add <name> [--read-only] | client rotate <name> | client list [--all] [--json] | client remove <name> — the MCP server and the clients allowed to talk to dev-studio (mcp_clients); a token is printed once";
 
-const USAGE = `usage: ds mcp client add <name> [--read-only]   (prints the client's token once; --read-only: the read tools only)
+const USAGE = `usage: ds mcp --client <name>                     (the stdio MCP server for a client on the list; docs/USAGE.md, "Connect an MCP client")
+       ds mcp client add <name> [--read-only]   (prints the client's token once; --read-only: the read tools only)
        ds mcp client rotate <name>                (a new token; the old one stops working)
        ds mcp client list [--all] [--json]        (--all: removed clients too; never a token)
        ds mcp client remove <name>                (its token is refused from the next call)`;
@@ -21,7 +27,7 @@ function line(c: Client, at = now()): string {
 
 export async function run(args: string[]): Promise<number> {
   if (args[0] === "--help" || args[0] === "-h") { console.log(USAGE); return 0; }
-  if (args[0] !== "client") { console.error("ds mcp: stdio server: not built yet"); return 2; }
+  if (args[0] !== "client") return serve(args);
   const usage = (why: string) => { console.error(`ds mcp: ${why}\n${USAGE}`); return 2; };
   let p: ReturnType<typeof parse>;
   try { p = parse(args.slice(1), [], ["read-only", "json", "all"]); } catch (e) { return usage((e as Error).message); }
@@ -60,4 +66,67 @@ export async function run(args: string[]): Promise<number> {
     console.log(r.token);
     return 0;
   } finally { s.close(); }
+}
+
+// --- the stdio server ---------------------------------------------------------------------------------------
+/** Not on the list (or removed): the JSON-RPC error a request gets. */
+export const NOT_LISTED = -32001;
+
+type Who = { name: string; read_only: boolean } | null;
+// The client's active row, read on every message; touch() records the call (at most once a minute).
+function lookUp(name: string, root: string): Who {
+  if (!existsSync(dbPath(root))) return null;
+  const s = open(root);
+  try {
+    const c = clientByName(s, name);
+    if (c) touch(s, name);
+    return c ? { name: c.name, read_only: c.read_only } : null;
+  } finally { s.close(); }
+}
+
+async function serve(args: string[]): Promise<number> {
+  let p: ReturnType<typeof parse>;
+  const usage = (why: string) => { console.error(`ds mcp: ${why}\n${USAGE}`); return 2; };
+  try { p = parse(args, ["client"], []); } catch (e) { return usage((e as Error).message); }
+  const name = p.opt.client;
+  if (p.pos.length || !name) return usage("name the client: ds mcp --client <name>");
+  const bad = nameProblem(name);
+  if (bad) return usage(bad);
+  const root = stateRoot();
+  const listed = (() => { try { return lookUp(name, root); } catch (e) { console.error(`ds mcp: loop.db: ${e}`); return null; } })();
+  if (!listed) {
+    console.error(`ds mcp: client ${name} is not on the list (ds mcp client add ${name})`);
+    return 1;
+  }
+  // stdout carries only JSON-RPC: anything an imported module prints goes to stderr.
+  const out = process.stdout;
+  console.log = console.info = console.debug = console.error;
+  const log = (line: string) => process.stderr.write(`ds mcp ${name}: ${line}\n`);
+  log(`serving${listed.read_only ? " (read-only)" : ""}`);
+  const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
+  for await (const raw of rl) {
+    const line = raw.trim();
+    if (!line) continue;
+    let msg: any, parsed = true;
+    try { msg = JSON.parse(line); } catch { parsed = false; }
+    let who: Who = null;
+    try { who = lookUp(name, root); } catch (e) { log(`loop.db: ${e}`); }
+    let reply: Reply | null;
+    if (!parsed) reply = errorReply(null, PARSE_ERROR, "parse error: not JSON");
+    else if (!who) {
+      // A removed client: its requests are refused, its notifications dropped.
+      const isRequest = !!msg && typeof msg === "object" && "id" in msg;
+      const id = typeof msg?.id === "string" || typeof msg?.id === "number" ? msg.id : null;
+      reply = isRequest ? errorReply(id, NOT_LISTED, `client ${name} is not on the list (removed?)`) : null;
+    } else {
+      const t0 = Date.now();
+      reply = handle(msg, { via: `mcp:${who.name}`, readOnly: who.read_only, onUnexpected: (e) => log(`internal error: ${(e as Error)?.stack ?? e}`) });
+      // The method and tool only: never the arguments (an answer or a message is the operator's text).
+      const what = `${String(msg?.method ?? "?")}${msg?.method === "tools/call" ? ` ${String(msg?.params?.name ?? "?")}` : ""}`;
+      const status = reply?.error ? `error ${reply.error.code}` : (reply?.result as any)?.isError ? "refused" : "ok";
+      if (reply) log(`${what} ${status} ${Date.now() - t0}ms`);
+    }
+    if (reply) out.write(JSON.stringify(reply) + "\n");
+  }
+  return 0;
 }

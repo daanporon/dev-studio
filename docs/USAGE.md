@@ -683,6 +683,47 @@ On the board, open the squad and use the ⋯ next to an approved plan in its **P
 pauses, asks a short why (the Lead is told it), and has a box to leave started Builders
 running (`--keep-started`). It files one request; the loop runs the command above.
 
+## Connect an MCP client
+
+An MCP client (Hermes, Claude Code, Cursor, …) can read the board and act for you through
+`ds mcp --client <name>`, a stdio MCP server. List the client first; the name is the record of
+who had access:
+
+```sh
+~/.dev-studio/bin/ds mcp client add hermes              # answer, chat and start squads too
+~/.dev-studio/bin/ds mcp client add phone --read-only   # overview, questions and squad only
+~/.dev-studio/bin/ds mcp client list
+~/.dev-studio/bin/ds mcp client remove hermes           # refused from its next call, even mid-session
+```
+
+The tools: `overview` (projects, squads, units left, open questions, squads still starting),
+`questions` (the open questions, with the recommendation and the options), `squad` (one squad's
+units, plans, questions and last messages), and for a full client `answer`, `chat` (the Studio, a
+Lead or a Thinker) and `start_squad`. A write lands as the board's own request, marked
+`mcp:<name>` (an answer shows *answered via mcp:hermes*). Some things stay on the board or in the
+terminal: a permission prompt (`answerable` false), an lfg squad, a squad on another backend and
+files. Agent text is redacted before it leaves.
+
+The server runs on the host that holds `state/loop.db`. Point the client at it:
+
+- **Hermes** (`~/.hermes/config.yaml`):
+  ```yaml
+  mcp_servers:
+    dev-studio:
+      command: ~/.dev-studio/bin/ds
+      args: [mcp, --client, hermes]
+  ```
+- **Claude Code**: `claude mcp add dev-studio -- ~/.dev-studio/bin/ds mcp --client claude-code`
+- **Cursor** (`~/.cursor/mcp.json`):
+  ```json
+  { "mcpServers": { "dev-studio": { "command": "~/.dev-studio/bin/ds", "args": ["mcp", "--client", "cursor"] } } }
+  ```
+- **From another machine**, over SSH: use `ssh` as the command, with the args
+  `<host> ~/.dev-studio/bin/ds mcp --client hermes`.
+
+Keep `answer` and `chat` behind your client's per-call confirmation, so nothing reaches a squad
+as you unless you saw it. A client that only reports (a phone, a daily summary) gets `--read-only`.
+
 ## Autonomy
 
 - `--autonomy checkpoints` (default): the Lead stops at gates (plan drafted, tests

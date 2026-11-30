@@ -1,0 +1,148 @@
+// mcp-tools.test.ts — hermes-dev-studio-mcp U3 (KTD5, KTD7): the six MCP tools and the JSON-RPC handler, in
+// process on a fixture state (tests/loop/mcp-fixture.ts). The reads come from the board's code, the writes file
+// the board's requests with via mcp:<client>, a read-only client gets only the reads, and agent text is redacted.
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Row, Store } from "../../bin/loop/core/store.ts";
+import { callTool, listTools, TOOLS } from "../../bin/mcp/tools.ts";
+import { handle, INTERNAL_ERROR, INVALID_PARAMS, INVALID_REQUEST, METHOD_NOT_FOUND, VERSIONS } from "../../bin/mcp/protocol.ts";
+import { BUILDER, LEAD, SECRET, SINCE, STUDIO, THINKER, cleanTemps, fixture } from "./mcp-fixture.ts";
+
+const stores: Store[] = [];
+afterEach(() => { for (const s of stores.splice(0)) { try { s.close(); } catch { /* closed */ } } cleanTemps(); });
+function fx() { const f = fixture(); stores.push(f.s); return f; }
+const VIA = "mcp:hermes";
+const call = (root: string, name: string, args: Record<string, unknown> = {}, readOnly = false) => callTool(name, args, { via: VIA, readOnly, root }) as any;
+const req = (s: Store, id: number) => s.db.query("SELECT * FROM requests WHERE id = ?").get(id) as Row;
+
+describe("mcp tools", () => {
+  test("tools/list: six tools for a full client, the three reads for a read-only one", () => {
+    expect(listTools(false).map((t) => t.name)).toEqual(["overview", "questions", "squad", "answer", "chat", "start_squad"]);
+    expect(listTools(true).map((t) => t.name)).toEqual(["overview", "questions", "squad"]);
+    for (const t of listTools(false)) expect(t.inputSchema.type).toBe("object");
+    // The write tools tell the client to relay only the operator's words.
+    for (const t of TOOLS.filter((x) => x.write)) expect(t.description).toContain("Relay only what the operator told you in their own words");
+  });
+
+  test("overview: projects, squads with units left and questions, questions open in total", () => {
+    const { root } = fx();
+    const r = call(root, "overview");
+    expect(r.isError).toBeUndefined();
+    expect(r.content[0].text).toBe(JSON.stringify(r.structuredContent));
+    const o = r.structuredContent;
+    expect(o.projects.map((p: any) => p.project)).toEqual(["demo", "other"]);
+    expect(o.projects[0].squads).toEqual([expect.objectContaining({ squad: "sq", units_left: 1, units_total: 2, questions: 2 })]);
+    expect(o.questions_open).toBe(2);
+    expect(call(root, "overview", { project: "other" }).structuredContent.projects).toEqual([expect.objectContaining({ project: "other", squads: [] })]);
+    expect(call(root, "overview", { project: "nope" })).toMatchObject({ isError: true });
+  });
+
+  test("questions: the open questions, redacted, and a safety-check prompt is not answerable", () => {
+    const { root } = fx();
+    const qs = call(root, "questions", { project: "demo" }).structuredContent.questions;
+    const plan = qs.find((q: any) => q.id === "plan-x"), perm = qs.find((q: any) => q.id === "perm-1");
+    expect(plan).toMatchObject({ project: "demo", squad: "sq", kind: "blocking", title: "Approve plan x?", recommendation: "approved", since: SINCE, answerable: true });
+    expect(plan.options).toEqual(["approved", "changes"]);
+    expect(plan.question).not.toContain(SECRET);
+    expect(perm).toMatchObject({ answerable: false });
+    expect(call(root, "questions", { squad: "sq" })).toMatchObject({ isError: true }); // squad needs project
+    expect(call(root, "questions", { project: "other" }).structuredContent.questions).toEqual([]);
+  });
+
+  test("squad: units, open questions and the last messages, bodies redacted", () => {
+    const { root } = fx();
+    const sq = call(root, "squad", { project: "demo", squad: "sq" }).structuredContent;
+    expect(sq.units.map((u: any) => [u.slug, u.tier])).toEqual([["u1-core", "hard"], ["u2-front", "std"]]);
+    expect(sq.questions.map((q: any) => q.id).sort()).toEqual(["perm-1", "plan-x"]);
+    expect(sq.messages).toHaveLength(1);
+    expect(sq.messages[0]).toMatchObject({ from: "builder-a", subject: "status" });
+    expect(sq.messages[0].body).toContain("pushed with");
+    expect(sq.messages[0].body).not.toContain(SECRET);
+    expect(call(root, "squad", { project: "demo", squad: "nope" })).toMatchObject({ isError: true, content: [{ text: "no squad demo/nope" }] });
+  });
+
+  test("answer: closes the question as mcp:hermes and files the board's answer request", () => {
+    const { root, s } = fx();
+    const r = call(root, "answer", { project: "demo", squad: "sq", id: "plan-x", answer: "approved", since: SINCE }).structuredContent;
+    expect(r).toMatchObject({ ok: true, via: VIA });
+    expect(req(s, r.request)).toMatchObject({ kind: "answer", squad: "sq", member: LEAD, requested_by: VIA });
+    expect(s.db.query("SELECT status, answered_via FROM questions WHERE id = 'plan-x' ORDER BY seq DESC LIMIT 1").get()).toEqual({ status: "answered", answered_via: VIA });
+    // Answered once: the second is a refusal, as on the board.
+    expect(call(root, "answer", { project: "demo", squad: "sq", id: "plan-x", answer: "again" })).toMatchObject({ isError: true });
+    // A safety-check prompt is answered on the board or in the terminal only.
+    expect(call(root, "answer", { project: "demo", squad: "sq", id: "perm-1", answer: "Yes" }))
+      .toMatchObject({ isError: true, content: [{ text: "a permission prompt is answered on the board or in the terminal" }] });
+  });
+
+  test("chat: to the Studio, a Lead and a Thinker, as the board's chat request", () => {
+    const { root, s } = fx();
+    const to = (squad: string, role: string) => req(s, call(root, "chat", { project: "demo", squad, role, text: "hello" }).structuredContent.request);
+    expect(to("_studio", "studio")).toMatchObject({ kind: "chat", squad: "_studio", member: STUDIO, requested_by: VIA });
+    expect(to("sq", "lead")).toMatchObject({ kind: "chat", member: LEAD });
+    const th = to("sq", "thinker");
+    expect(th).toMatchObject({ member: THINKER });
+    expect(JSON.parse(String(th.payload))).toEqual({ text: "hello", via: VIA });
+    expect(call(root, "chat", { project: "demo", squad: "sq", role: "builder", text: "x" })).toMatchObject({ isError: true });
+    expect(call(root, "chat", { project: "demo", squad: "_studio", role: "lead", text: "x" })).toMatchObject({ isError: true });
+    expect(call(root, "chat", { project: "other", squad: "_studio", role: "studio", text: "x" })).toMatchObject({ isError: true });
+    expect(BUILDER).toBeTruthy();
+  });
+
+  test("start_squad: a squad-start request by mcp:hermes that overview lists as starting; lfg refused", () => {
+    const { root, s } = fx();
+    const r = call(root, "start_squad", { project: "demo", text: "make the thing", slug: "thing" }).structuredContent;
+    expect(r).toMatchObject({ ok: true, status: "starting", by: VIA });
+    const row = req(s, r.request);
+    expect(row).toMatchObject({ kind: "squad-start", project: "demo", requested_by: VIA });
+    expect(JSON.parse(String(row.payload))).toMatchObject({ framing: "make the thing", slug: "thing", by: VIA });
+    expect(call(root, "overview", { project: "demo" }).structuredContent.projects[0].starting)
+      .toEqual([{ request: r.request, slug: "thing", by: VIA, since: expect.any(Number) }]);
+    // Same brief again, lfg and a backend are refused.
+    expect(call(root, "start_squad", { project: "demo", text: "make the thing" })).toMatchObject({ isError: true, content: [{ text: "already starting a squad with this brief" }] });
+    expect(call(root, "start_squad", { project: "demo", text: "other", autonomy: "lfg" }))
+      .toMatchObject({ isError: true, content: [{ text: "an lfg squad (no plan approval) can only be started on the board" }] });
+  });
+
+  test("a read-only client is refused every write tool", () => {
+    const { root, s } = fx();
+    for (const [name, args] of [["answer", { project: "demo", squad: "sq", id: "plan-x", answer: "ok" }], ["chat", { project: "demo", squad: "sq", role: "lead", text: "x" }],
+      ["start_squad", { project: "demo", text: "x" }]] as const)
+      expect(call(root, name, args, true)).toMatchObject({ isError: true, content: [{ text: "this client is read-only: it can't answer, chat or start a squad" }] });
+    expect(s.db.query("SELECT COUNT(*) AS n FROM requests").get()).toEqual({ n: 0 });
+    expect(call(root, "overview", {}, true).isError).toBeUndefined();
+  });
+});
+
+describe("mcp protocol", () => {
+  const ctx = (root: string, readOnly = false) => ({ via: VIA, readOnly, root });
+  test("initialize negotiates the version: both known ones, else the newest", () => {
+    const { root } = fx();
+    for (const v of VERSIONS)
+      expect(handle({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: v } }, ctx(root))?.result).toMatchObject({ protocolVersion: v, capabilities: { tools: {} } });
+    expect((handle({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "1999-01-01" } }, ctx(root))?.result as any).protocolVersion).toBe(VERSIONS[0]);
+  });
+  test("notifications get no reply; errors carry the JSON-RPC codes", () => {
+    const { root } = fx();
+    expect(handle({ jsonrpc: "2.0", method: "notifications/initialized" }, ctx(root))).toBeNull();
+    expect(handle({ jsonrpc: "2.0", id: 2, method: "ping" }, ctx(root))).toEqual({ jsonrpc: "2.0", id: 2, result: {} });
+    expect(handle({ jsonrpc: "2.0", id: 3, method: "resources/list" }, ctx(root))?.error?.code).toBe(METHOD_NOT_FOUND);
+    expect(handle([{ jsonrpc: "2.0", id: 4, method: "ping" }], ctx(root))?.error?.code).toBe(INVALID_REQUEST);
+    expect(handle({ id: 5, method: "ping" }, ctx(root))?.error?.code).toBe(INVALID_REQUEST);
+    for (const params of [{ name: "nope" }, { name: "squad", arguments: { project: "demo" } }, { name: "overview", arguments: { project: 3 } }, { name: "overview", arguments: { extra: "x" } }, { name: "overview", arguments: [] }])
+      expect(handle({ jsonrpc: "2.0", id: 6, method: "tools/call", params }, ctx(root))?.error?.code).toBe(INVALID_PARAMS);
+  });
+  test("an unexpected throw is -32603 and reaches onUnexpected", () => {
+    // loop.db is a directory: opening it throws something that is not a refusal.
+    const root = mkdtempSync(join(tmpdir(), "zzmcpbad-"));
+    mkdirSync(join(root, "loop.db"));
+    const seen: unknown[] = [];
+    try {
+      const r = handle({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "overview", arguments: {} } },
+        { via: VIA, readOnly: false, root, onUnexpected: (e) => seen.push(e) });
+      expect(r).toEqual({ jsonrpc: "2.0", id: 7, error: { code: INTERNAL_ERROR, message: "internal error" } });
+      expect(seen).toHaveLength(1);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+});
