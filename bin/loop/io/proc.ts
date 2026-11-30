@@ -30,6 +30,8 @@ const toProc = (p: DProc): Proc => ({ pid: p.pid, ppid: p.ppid, comm: p.comm, st
 const orNull = <T>(v: T | Unknown): T | null => (isUnknown(v) ? null : v);
 // Seconds a start-time match must allow on top of its own slack: ps's whole-second start on a Mac.
 export const startRoundS = (root = "/proc"): number => (darwinFor(root) ? START_ROUND_S : 0);
+// Is this root answered by the macOS reader (no cgroups, no /proc/self)?
+export const isDarwin = (root = "/proc"): boolean => darwinFor(root) !== null;
 
 export const CLK_TCK = 100;   // USER_HZ; fixed at 100 on Linux
 export const PAGE_KB = 4;

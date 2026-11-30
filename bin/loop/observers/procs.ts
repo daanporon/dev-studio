@@ -38,11 +38,17 @@
 // container's name). `addr` is loopback or any; IPv4 and IPv6 on one port are one item. `since` is carried
 // from the previous row while the port stays, else now. The socket scan stops after LISTEN_MS (300 ms):
 // a worktree it did not finish keeps its previous `listen` and goes first on the next scan.
+// macOS (side-loop-host U29, KTD17): the same rules through proc.ts's darwin reader (`ps`, one batched
+// `lsof`). An agent's start matches within ps's whole-second rounding too; cwds and listeners come from
+// lsof (a listener's key is its pid/fd). There are no cgroups: no container attribution, mem_kb, cpu_cg_pct
+// and psi are NULL, and the loop's load is its process tree from `process.pid`. Reaped children's CPU is
+// not known (cticks 0), so a unit's CPU leaves out children that ended between samples. A scan or lsof
+// that did not answer skips the tick: every row stays as it was.
 import { existsSync, readlinkSync, realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { Observer } from "../core/plugins.ts";
 import type { Store } from "../core/store.ts";
-import { bootTime, CLK_TCK, cpuCharges, cpuDeltas, cpuPct, cpuSample, parseStat, procKey, readCgroup, readCmdline, readCwdRaw, readExe, readListening, readSocketInodes, readText, scanOnce, type CpuSample, type Listening, type Proc } from "../io/proc.ts";
+import { bootTime, CLK_TCK, cpuCharges, cpuDeltas, cpuPct, cpuSample, isDarwin, isUnknown, pidCwd, pidStat, procKey, readCgroup, readCmdline, readExe, readListening, readSocketInodes, readText, scanOnce, startRoundS, type CpuSample, type Listening, type Proc } from "../io/proc.ts";
 import { envInt } from "../core/tick.ts";
 import { noteLaneMove } from "../capacity/slot.ts";
 import { psi } from "./machine.ts";
@@ -65,6 +71,7 @@ export type ProcsOpts = {
   inspect?: Inspect;      // docker inspect; null result = Docker unavailable
   cgroupRoot?: string;    // /sys/fs/cgroup: memory.stat and *.pressure of the leaf cgroups
   listenMs?: number;      // the socket scan's budget (LISTEN_MS)
+  selfPid?: number;       // the loop's pid on macOS (no <proc>/self); process.pid by default
 };
 
 // Memory charged to each owner (KTD6): `leaves` maps a leaf cgroup path to its owners' RSS in it.
@@ -146,16 +153,18 @@ function leafPressure(cgroupRoot: string, leaves: Iterable<string>, kind: "cpu" 
 // counts helpers that start and exit between scans; the first scan has none), own memory is
 // memory.stat anon + shmem and cache is its `file`. Otherwise, or when those files can't be read, it
 // is the loop's process tree from this scan: tick CPU and RSS, no cache. All NULL when the loop isn't
-// in the scan (a fixture /proc without `self`).
+// in the scan (a fixture /proc without `self`). `self` names the loop's pid where there is no `<proc>/self`
+// (macOS: process.pid); a pid outside the scan is read through the reader's per-pid accessor.
 export type LoopLoad = { loop_cpu_pct: number | null; loop_mem_kb: number | null; loop_cache_kb: number | null; loop_source: "cgroup" | "tree" | null };
 export type LoopUsage = { cg: string; usec: number; at: number };
-type LoopIn = { proc: string; cgroupRoot: string; byPid: Map<number, Proc>; ticks: (p: Proc) => number; secs: number | null; now: number; prev: LoopUsage | null };
+type LoopIn = { proc: string; cgroupRoot: string; byPid: Map<number, Proc>; ticks: (p: Proc) => number; secs: number | null; now: number; prev: LoopUsage | null; self?: number };
 export function loopLoad(o: LoopIn): { load: LoopLoad; usage: LoopUsage | null } {
   const none = { load: { loop_cpu_pct: null, loop_mem_kb: null, loop_cache_kb: null, loop_source: null }, usage: o.prev };
   let self: number;
-  try { self = Number(readlinkSync(join(o.proc, "self"))); } catch { return none; }
+  if (o.self !== undefined) self = o.self;
+  else try { self = Number(readlinkSync(join(o.proc, "self"))); } catch { return none; }
   if (!o.byPid.has(self)) return none;
-  const ppid = (pid: number) => o.byPid.get(pid)?.ppid ?? parseStat(readText(join(o.proc, String(pid), "stat")) ?? "")?.ppid ?? null;
+  const ppid = (pid: number) => { if (o.byPid.has(pid)) return o.byPid.get(pid)!.ppid; const s = pidStat(o.proc, pid); return s === null || isUnknown(s) ? null : s.ppid; };
   const ours = (pid: number) => {  // null: gone before we could look
     let cur: number | null = pid;
     for (let n = 0; cur !== null && n < 64; n++) {
@@ -339,7 +348,7 @@ function prevListen(db: Store["db"]): Map<string, string | null> {
 // a row it did not finish keeps its previous value. No listening socket on the host: no fd is read.
 function listenScan(o: { proc: string; procs: Proc[]; owner: Map<number, string | null>; skip: (p: Proc) => boolean; keys: string[];
     containers: Map<string, { c: Container | null }>; ctrOwner: Map<string, string | null>; prev: Map<string, string | null>;
-    done: Map<string, number>; now: number; ms: number }): Map<string, string | null> {
+    done: Map<string, number>; now: number; ms: number; mac?: boolean }): Map<string, string | null> {
   const found = new Map<string, Map<number, Omit<Listen, "since">>>();
   const add = (k: string, l: Omit<Listen, "since">) => {
     const m = found.get(k) ?? new Map<number, Omit<Listen, "since">>();
@@ -352,9 +361,10 @@ function listenScan(o: { proc: string; procs: Proc[]; owner: Map<number, string 
     if (k !== null && c) for (const p of c.ports ?? []) add(k, { ...p, pid: null, comm: c.name, src: "docker" });
   }
   const t0 = performance.now(), deadline = t0 + o.ms;
-  const sockets = readListening(o.proc) ?? new Map();
+  const read = readListening(o.proc), sockets = read ?? new Map<string, Listening>();
   const reached = new Set<string>();
-  if (!sockets.size) for (const k of o.keys) reached.add(k);
+  if (read === null && o.mac) { /* a Mac's lsof did not answer: every row keeps its previous listen */ }
+  else if (!sockets.size) for (const k of o.keys) reached.add(k);
   else {
     const by = new Map<string, Proc[]>();
     for (const p of o.procs) {
@@ -402,23 +412,31 @@ export function procsObserver(opts: ProcsOpts = {}): Observer {
     every: envInt("DS_LOOP_MACHINE_S", 30),
     async run({ store, tick, now }) {
       const scan = scanOnce(tick, proc);
-      if (!scan.procs.length) return;
+      if (scan.unknown || !scan.procs.length) return;
+      const mac = isDarwin(proc);
+      // A Mac's cwds and listeners are one lsof: unanswered, the tick is skipped (rows stay as they were).
+      if (mac && readListening(proc) === null) return;
       const t0 = performance.now();
       const byPid = new Map(scan.procs.map((p) => [p.pid, p]));
-      const btime = bootTime(proc);
+      const btime = bootTime(proc), slack = BTIME_SLACK_S + startRoundS(proc);
       const workers = store.db.query("SELECT project, wt, pid, started_at FROM observed_workers WHERE gone_at IS NULL AND pid IS NOT NULL").all() as Worker[];
       const roots = new Map<number, string>(), rootOf = new Map<string, number>();
       for (const w of workers) {
         const p = byPid.get(w.pid);
         if (!p || btime === null || w.started_at === null) continue;
-        if (Math.abs(btime + Math.floor(p.start / CLK_TCK) - w.started_at) > BTIME_SLACK_S) continue;
+        if (Math.abs(btime + Math.floor(p.start / CLK_TCK) - w.started_at) > slack) continue;
         roots.set(p.pid, key(w)); rootOf.set(key(w), p.pid);
       }
       const wts = (store.db.query("SELECT project, wt, path FROM observed_worktrees WHERE gone_at IS NULL AND path IS NOT NULL AND host = 'local'").all() as Wt[])
         .map((w) => ({ key: key(w), path: canon(w.path) })).filter((w) => w.path !== "/").sort((a, b) => b.path.length - a.path.length);
       const cwds = new Map<number, { path: string; deleted: boolean } | null>();
-      const cwdOf = (pid: number) => { if (!cwds.has(pid)) cwds.set(pid, readCwdRaw(proc, pid)); return cwds.get(pid)!; };
+      let blind = false;  // a cwd read went unanswered (a Mac's lsof snapshot was retaken and failed)
+      const cwdOf = (pid: number) => {
+        if (!cwds.has(pid)) { const c = pidCwd(proc, pid); if (isUnknown(c)) blind = true; cwds.set(pid, isUnknown(c) ? null : c); }
+        return cwds.get(pid)!;
+      };
       const owner = attribute(scan.procs, roots, wts, (pid) => cwdOf(pid)?.path ?? null);
+      if (blind) return;
 
       // Unowned processes: their leaf cgroup, and the containers among them.
       const cgs = new Map<number, string | null>();
@@ -511,22 +529,25 @@ export function procsObserver(opts: ProcsOpts = {}): Observer {
         lt.set(o, (lt.get(o) ?? 0) + t); leafTicks.set(cg, lt);
         if (k !== null) { const s = rowLeaves.get(k) ?? new Set<string>(); s.add(cg); rowLeaves.set(k, s); }
       }
-      const mem = chargedMemory(cgroupRoot, leaves);
+      if (blind) return;
+      // No cgroups on a Mac: mem_kb and cpu_cg_pct stay NULL (the all-or-nothing rule).
+      const mem = mac ? null : chargedMemory(cgroupRoot, leaves);
       const memOf = (o: string) => (mem ? Math.round(mem.get(o) ?? 0) : null);
-      const cgCpu = chargedCpu(cgroupRoot, leaves, leafTicks, prevCg, now);
+      const cgCpu = mac ? { cpu: null, usage: new Map() as CgUsage } : chargedCpu(cgroupRoot, leaves, leafTicks, prevCg, now);
       prevCg = cgCpu.usage;
       const cpuCgOf = (o: string) => (cgCpu.cpu ? Math.round((cgCpu.cpu.get(o) ?? 0) * 10) / 10 : null);
       const pressure = new Map([...per.keys()].map((k) => {
         const lv = rowLeaves.get(k) ?? [];
         return [k, { psi_cpu: leafPressure(cgroupRoot, lv, "cpu"), psi_mem: leafPressure(cgroupRoot, lv, "memory") }];
       }));
-      const lp = loopLoad({ proc, cgroupRoot, byPid, ticks: (p) => delta?.get(procKey(p)) ?? 0, secs: delta ? secs : null, now, prev: prevLoop });
+      const lp = loopLoad({ proc, cgroupRoot, byPid, ticks: (p) => delta?.get(procKey(p)) ?? 0, secs: delta ? secs : null, now, prev: prevLoop,
+        ...(mac ? { self: opts.selfPid ?? process.pid } : {}) });
       prevLoop = lp.usage;
       prev = { at: now, ticks: new Map(scan.procs.map((p) => [procKey(p), p.ticks])) };
       prevCpu = cpuSample(scan.procs);
       const units = unitsByWt(store.db);
       const listen = listenScan({ proc, procs: scan.procs, owner, skip: (p) => roots.has(p.pid) || dockerOf.has(p.pid), keys: [...per.keys()], containers, ctrOwner,
-        prev: prevListen(store.db), done: listenAt, now, ms: listenMs });
+        prev: prevListen(store.db), done: listenAt, now, ms: listenMs, mac });
       for (const k of listenAt.keys()) if (!per.has(k)) listenAt.delete(k);
       const ms = Math.round((scan.ms + performance.now() - t0) * 10) / 10;
 
