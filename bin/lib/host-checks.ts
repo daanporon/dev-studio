@@ -25,12 +25,23 @@ export const CMD_TIMEOUT_MS = 10_000;
 
 export const bunRun: Run = async (cmd, o = {}) => {
   try {
-    const p = Bun.spawn(cmd, { stdout: "pipe", stderr: "pipe", stdin: "ignore", env: o.env ?? process.env, cwd: o.cwd });
-    const timer = setTimeout(() => p.kill(), o.timeoutMs ?? CMD_TIMEOUT_MS);
-    const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
-    const rc = await p.exited;
+    // Its own process group, so a timeout can end the command and everything it started (git-remote-*, ssh).
+    const p = Bun.spawn(cmd, { stdout: "pipe", stderr: "pipe", stdin: "ignore", env: o.env ?? process.env, cwd: o.cwd, detached: true });
+    const killTree = () => {
+      try { process.kill(-p.pid, "SIGKILL"); } catch { /* group gone */ }
+      try { p.kill("SIGKILL"); } catch { /* gone */ }
+    };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<null>((res) => { timer = setTimeout(() => { killTree(); res(null); }, o.timeoutMs ?? CMD_TIMEOUT_MS); });
+    const done = (async () => {
+      const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
+      const rc = await p.exited;
+      return { rc: p.signalCode ? null : rc, out, err };
+    })();
+    const r = await Promise.race([done, late]);
     clearTimeout(timer);
-    return { rc: p.signalCode ? null : rc, out, err };
+    if (r === null) { done.catch(() => {}); return { rc: null, out: "", err: "" }; }
+    return r;
   } catch { return { rc: null, out: "", err: "" }; }
 };
 
@@ -91,7 +102,7 @@ export async function repoChecks(d: Deps, repos: string[]): Promise<Check[]> {
     return await Promise.all(repos.map(async (repo) => {
       const r = await d.run(["git", "ls-remote", repo, "HEAD"], { env, cwd: dir });
       if (r.rc === 0) return row("repo access", "pass", `can read ${repo}`);
-      const why = r.rc === null ? "no answer in time" : r.err.trim().split("\n").filter(Boolean).slice(0, 2).join("; ") || `exit ${r.rc}`;
+      const why = r.rc === null ? `no answer in ${Math.round(CMD_TIMEOUT_MS / 1000)}s` : r.err.trim().split("\n").filter(Boolean).slice(0, 2).join("; ") || `exit ${r.rc}`;
       return row("repo access", "fail", `cannot read ${repo}: ${why}`, "give this host read access (an ssh key, or `gh auth login` and `gh auth setup-git`)");
     }));
   } finally { rmSync(dir, { recursive: true, force: true }); }

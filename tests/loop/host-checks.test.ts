@@ -1,9 +1,9 @@
 // host-checks.test.ts — ds-doctor U1: each host check, run over a fake runner, gives its pass/warn/fail and fix text.
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { backendChecks, diskChecks, githubCheck, loginChecks, repoChecks, runChecks, toolsCheck, type Deps, type Run } from "../../bin/lib/host-checks.ts";
+import { backendChecks, bunRun, diskChecks, githubCheck, loginChecks, repoChecks, runChecks, toolsCheck, type Deps, type Run } from "../../bin/lib/host-checks.ts";
 import { open, type Store } from "../../bin/loop/core/store.ts";
 
 const temps: string[] = [], stores: Store[] = [];
@@ -63,6 +63,26 @@ describe("repo access", () => {
     const run: Run = async (_c, o) => { env = o?.env; return { rc: 0, out: "abc\tHEAD", err: "" }; };
     expect((await repoChecks(deps({ run }), ["r"]))[0].status).toBe("pass");
     expect(env?.GIT_TERMINAL_PROMPT).toBe("0");
+  });
+});
+
+describe("a hanging repo read", () => {
+  test("is cut at the timeout, names its repo, and leaves no child behind", async () => {
+    const root = temp(), pidFile = join(root, "child.pid");
+    writeFileSync(join(root, "git"), `#!/bin/sh\n(sleep 60 & echo $! > "${pidFile}"; wait) &\nsleep 60\n`);
+    chmodSync(join(root, "git"), 0o755);
+    const env = { ...process.env, PATH: `${root}:${process.env.PATH}` };
+    const t0 = Date.now();
+    const [c] = await repoChecks({ ...deps({ run: (cmd, o) => bunRun(cmd, { ...o, timeoutMs: 1500 }) }), env }, ["https://example.test/o/r.git"]);
+    expect(Date.now() - t0).toBeLessThan(12_000);
+    expect(c.status).toBe("fail");
+    expect(c.detail).toContain("cannot read https://example.test/o/r.git: no answer in 10s");
+    const pid = Number(readFileSync(pidFile, "utf8").trim());
+    await Bun.sleep(300);
+    let alive = true;
+    try { process.kill(pid, 0); } catch { alive = false; }
+    expect(alive).toBe(false);
+    expect(existsSync(pidFile)).toBe(true);
   });
 });
 
