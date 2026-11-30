@@ -75,6 +75,7 @@ import { tailnetIp } from "../loop/io/tailnet.ts";
 import { codeRev } from "../link/client.ts";
 import { linkListenHint, listHosts, mainFingerprint } from "../link/host-keys.ts";
 import { LINK_VERSION } from "../link/protocol.ts";
+import { listClients } from "../mcp/clients.ts";
 import { UP_MIGRATION } from "../link/replica.ts";
 
 const SQUAD_ROLE = /-(lead|thinker|builder|reviewer|tester|researcher)(-|$)/;
@@ -3081,6 +3082,15 @@ function joinInfo(db: Db, now: number) {
   };
 }
 
+// GET /api/mcp-clients: the active MCP clients (name, read-only, last used), never a token or its hash.
+// `add_command` is the terminal command that adds one: a token is only ever printed there.
+export function mcpClientsJson(root = stateRoot()) {
+  return withDb((db) => {
+    const clients = listClients(db.s).map((c) => ({ name: c.name, read_only: c.read_only, created_at: c.created_at, last_used_at: c.last_used_at }));
+    return { clients, add_command: "ds mcp client add <name> [--read-only]" };
+  }, root);
+}
+
 export function hostsJson(project: string, root = stateRoot()) {
   return withDb((db) => {
     const now = NOW(), ago = (at: unknown) => at == null ? null : Math.max(0, now - Number(at));
@@ -3571,7 +3581,9 @@ function chatSend(db: Db, r: Row, topic: string, root: string, now = Math.floor(
       const bytes = chatFileBytes(root, String(r.project ?? ""), topic, name);
       return { name, kind: chatFileKind(name), url: chatFileUrl(String(r.project ?? ""), topic, name), ...(bytes != null ? { bytes } : {}) };
     });
-  const base = { id: Number(r.id), text: redact(String(p.text ?? "")), files, at: Number(r.created_at), done_at: r.done_at == null ? null : Number(r.done_at) };
+  // `via` (hermes-dev-studio-mcp U5): who typed it when it was not the board, e.g. "mcp:hermes"; only that form shows, never free text.
+  const via = typeof p.via === "string" && /^mcp:[a-z0-9-]{1,40}$/.test(p.via) ? p.via : null;
+  const base = { id: Number(r.id), text: redact(String(p.text ?? "")), files, ...(via ? { via } : {}), at: Number(r.created_at), done_at: r.done_at == null ? null : Number(r.done_at) };
   if (r.done_at == null) {
     const since = res.state === "queued" && res.since != null ? Number(res.since) : null;
     return { ...base, state: "queued", why: res.state === "queued" ? String(res.why ?? "") : "waiting for the loop", age_s: Math.max(0, now - Number(r.created_at)),
