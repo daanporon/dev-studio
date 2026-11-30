@@ -12,8 +12,10 @@
 //   removeGlobBatch  one capped, guarded pass over a cleanup_tmp_globs entry (KTD9, host_tidy apply)
 //   trimGlobBatch    the same inside each folder a cleanup_trim_globs entry matches, the folder kept
 // Every root is a parameter so tests run on fixture trees; signalling needs the real /proc or an
-// injected `kill`.
-import { closeSync, mkdirSync, openSync, readdirSync, realpathSync } from "node:fs";
+// injected `kill`. On a Mac (KTD17) every process read goes through the reader (io/proc.ts); when it
+// answers UNKNOWN, on any host, inUse holds every path, procsUnder returns `unknown` and stopProcs
+// signals nothing, so a caller removes and signals nothing and says why.
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, realpathSync } from "node:fs";
 import { lstat, opendir, readdir, readFile, readlink, realpath, rm, unlink } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { basename, dirname, join } from "node:path";
@@ -21,7 +23,8 @@ import type { Action } from "../core/plugins.ts";
 import type { Exec } from "../core/actuator.ts";
 import { limitLine } from "../settings/limits.ts";
 import { mangle } from "../observers/orca.ts";
-import { bootTime, CLK_TCK, PAGE_KB, parseStat, readCwdRaw, readFdTargets, readText, readUid } from "./proc.ts";
+import { bootTime, CLK_TCK, darwinHeld, darwinStats, isDarwin, isUnknown, PAGE_KB, parseStat, pidCwd, pidStat, readFdTargets, readText, readUid,
+  startRoundS, type PidStat, type Unknown } from "./proc.ts";
 import type { Store } from "../core/store.ts";
 import { spawn } from "./orca.ts";
 import { OURS, wtProbe } from "./wt-probe.ts";
@@ -40,29 +43,57 @@ const canon = (p: string) => { try { return realpathSync(p); } catch { return p;
 export function claudeTmpRoot(): string { return process.env.DS_CLAUDE_TMP_ROOT || `/tmp/claude-${uidNow()}`; }
 export function claudeTmpDir(path: string, root = claudeTmpRoot()): string { return join(root, mangle(path)); }
 
-function readProc(root: string, pid: number): TProc | null {
+const toT = (p: PidStat): TProc => ({ pid: p.pid, ppid: p.ppid, pgrp: p.pgrp, start: p.start, state: p.state, rss_kb: p.rss_kb });
+export const PROCS_UNKNOWN = "the process list is unknown";
+
+function readProc(root: string, pid: number): TProc | null | Unknown {
+  if (isDarwin(root)) { const s = pidStat(root, pid); return s === null || isUnknown(s) ? s : toT(s); }
   const s = readText(join(root, String(pid), "stat"));
   const p = s === null ? null : parseStat(s);
   if (!p) return null;
   const pages = Number((readText(join(root, String(pid), "statm")) ?? "").split(" ")[1]);
   return { pid: p.pid, ppid: p.ppid, pgrp: p.pgrp, start: p.start, state: p.state, rss_kb: Number.isFinite(pages) ? pages * PAGE_KB : 0 };
 }
-function scan(root: string): TProc[] {
+function scan(root: string): TProc[] | Unknown {
+  const d = darwinStats(root);
+  if (d !== null) return isUnknown(d) ? d : d.map(toT);
   let names: string[] = [];
   try { names = readdirSync(root); } catch { return []; }
   const out: TProc[] = [];
-  for (const n of names) if (/^\d+$/.test(n)) { const p = readProc(root, Number(n)); if (p) out.push(p); }
+  for (const n of names) if (/^\d+$/.test(n)) { const p = readProc(root, Number(n)); if (p && !isUnknown(p)) out.push(p); }
   return out;
 }
 
+// A process's cwd for cleanup: its path and whether its folder was removed. Linux marks a removed cwd
+// " (deleted)"; a Mac has no mark, so there it counts as deleted only when the path no longer exists.
+// UNKNOWN when a Mac's lsof did not answer; null when unreadable or gone.
+export function procCwd(root: string, pid: number): { path: string; deleted: boolean } | null | Unknown {
+  const c = pidCwd(root, pid);
+  if (c === null || isUnknown(c) || !isDarwin(root)) return c;
+  return { path: c.path, deleted: !existsSync(c.path) };
+}
+// A process's comm (Linux: /proc/<pid>/comm; a Mac: ps's ucomm); null when unreadable or unanswered.
+export function procComm(root: string, pid: number): string | null {
+  if (!isDarwin(root)) return readText(join(root, String(pid), "comm"))?.trim() ?? null;
+  const s = pidStat(root, pid);
+  return s === null || isUnknown(s) ? null : s.comm;
+}
+
 // KTD6: built once per action. `holder(path)` is a pid whose cwd or an open file is the path or under it.
-// `exact` is the one-lookup form for a plain file, which only a link to itself can hold.
-export type InUse = { holder(path: string): number | null; exact?(path: string): number | null };
-export function inUse(procRoot = "/proc"): InUse {
+// `exact` is the one-lookup form for a plain file, which only a link to itself can hold. `unknown` (the
+// reader did not answer) holds every path: holder and exact give HELD_UNKNOWN, never null.
+export type InUse = { holder(path: string): number | null; exact?(path: string): number | null; unknown?: string };
+export const HELD_UNKNOWN = -1;
+// On a Mac the paths come from one `lsof -u` of this uid (another uid's files are unreadable there, as
+// its /proc links are on Linux).
+export function inUse(procRoot = "/proc", uid = uidNow()): InUse {
   const held: { pid: number; path: string }[] = [];
-  for (const p of scan(procRoot)) {
-    const cwd = readCwdRaw(procRoot, p.pid);
-    if (cwd) held.push({ pid: p.pid, path: cwd.path });
+  const mac = darwinHeld(procRoot, uid), all = mac === null ? scan(procRoot) : [];
+  if (isUnknown(mac) || isUnknown(all)) return { holder: () => HELD_UNKNOWN, exact: () => HELD_UNKNOWN, unknown: PROCS_UNKNOWN };
+  if (mac) for (const [pid, paths] of mac) for (const path of paths) held.push({ pid, path });
+  for (const p of all) {
+    const cwd = pidCwd(procRoot, p.pid);
+    if (cwd && !isUnknown(cwd)) held.push({ pid: p.pid, path: cwd.path });
     for (const f of readFdTargets(procRoot, p.pid)) held.push({ pid: p.pid, path: f });
   }
   const byPath = new Map<string, number>();
@@ -72,7 +103,8 @@ export function inUse(procRoot = "/proc"): InUse {
       const roots = [...new Set([path, canon(path)])];
       return held.find((h) => roots.some((r) => under(h.path, r)))?.pid ?? null;
     },
-    exact: (path: string) => byPath.get(path) ?? null,
+    // A Mac's lsof names the resolved path (/tmp/x as /private/tmp/x), so there the real path is looked up too.
+    exact: (path: string) => byPath.get(path) ?? (mac ? byPath.get(canon(path)) : undefined) ?? null,
   };
 }
 
@@ -85,40 +117,44 @@ export type UnderOpts = {
 };
 // One /proc scan with the relations KTD7 needs: the loop's own family (itself, its ancestors and its
 // descendants) and which processes run under a live agent (trusted only while its start time matches).
+// `unknown`: the reader did not answer, so `all` is empty and says nothing.
 export type ProcIndex = { all: TProc[]; byPid: Map<number, TProc>; kids: Map<number, number[]>; family: Set<number>;
-  boot: number | null; underAgent(pid: number): number | null };
+  boot: number | null; underAgent(pid: number): number | null; unknown?: true };
 export function procIndex(root = "/proc", self = process.pid, agentList: Agent[] = []): ProcIndex {
-  const all = scan(root), byPid = new Map(all.map((p) => [p.pid, p]));
+  const scanned = scan(root), all = isUnknown(scanned) ? [] : scanned, byPid = new Map(all.map((p) => [p.pid, p]));
   const kids = new Map<number, number[]>();
   for (const p of all) kids.set(p.ppid, [...(kids.get(p.ppid) ?? []), p.pid]);
   const family = new Set<number>();
   for (let cur: number | undefined = self; cur !== undefined && cur > 0 && !family.has(cur); cur = byPid.get(cur)?.ppid) family.add(cur);
   for (const q = [self]; q.length;) for (const k of kids.get(q.pop()!) ?? []) if (!family.has(k)) { family.add(k); q.push(k); }
-  const bt = bootTime(root), agents = new Set<number>();
+  const bt = bootTime(root), agents = new Set<number>(), slack = 1 + startRoundS(root);
   for (const a of agentList) {
     const p = byPid.get(a.pid);
-    if (p && bt !== null && a.started_at !== null && Math.abs(bt + Math.floor(p.start / CLK_TCK) - a.started_at) <= 1) agents.add(p.pid);
+    if (p && bt !== null && a.started_at !== null && Math.abs(bt + Math.floor(p.start / CLK_TCK) - a.started_at) <= slack) agents.add(p.pid);
   }
   const underAgent = (pid: number) => {
     const seen = new Set<number>();
     for (let cur: number | undefined = pid; cur !== undefined && !seen.has(cur); cur = byPid.get(cur)?.ppid) { if (agents.has(cur)) return cur; seen.add(cur); }
     return null;
   };
-  return { all, byPid, kids, family, boot: bt, underAgent };
+  return { all, byPid, kids, family, boot: bt, underAgent, ...(isUnknown(scanned) ? { unknown: true as const } : {}) };
 }
 
 // KTD7: this uid, cwd equal to or under the worktree, plus their descendants; `groups` members too.
 // `spared` lists the matches that run under a live agent (trusted only while its start time matches).
-export function procsUnder(path: string, o: UnderOpts = {}): { procs: TProc[]; spared: TProc[] } {
+// `unknown` (no process listed): the reader did not answer for the list or a cwd, so nothing may be stopped.
+export function procsUnder(path: string, o: UnderOpts = {}): { procs: TProc[]; spared: TProc[]; unknown?: string } {
   const root = o.proc ?? "/proc", uid = o.uid ?? uidNow(), self = o.self ?? process.pid;
-  const { all, byPid, kids, family, underAgent } = procIndex(root, self, o.agents ?? []);
+  const { all, byPid, kids, family, underAgent, unknown } = procIndex(root, self, o.agents ?? []);
+  if (unknown) return { procs: [], spared: [], unknown: PROCS_UNKNOWN };
   const groups = new Set(o.groups ?? []);
   const roots = [...new Set([path, canon(path)])];
   const hit = new Set<number>();
   for (const p of all) {
     const inGroup = groups.has(p.pgrp) && p.pid !== self;
     if (family.has(p.pid) && !inGroup) continue;
-    const cwd = readCwdRaw(root, p.pid);
+    const cwd = pidCwd(root, p.pid);
+    if (isUnknown(cwd)) return { procs: [], spared: [], unknown: "a process's folder is unknown" };
     if (inGroup || (cwd && roots.some((r) => under(cwd.path, r)))) hit.add(p.pid);
   }
   for (const q = [...hit]; q.length;) for (const k of kids.get(q.pop()!) ?? []) if (!hit.has(k) && !family.has(k)) { hit.add(k); q.push(k); }
@@ -133,17 +169,23 @@ export function procsUnder(path: string, o: UnderOpts = {}): { procs: TProc[]; s
 
 export type StopOpts = { proc?: string; waitMs?: number; kill?: Kill };
 // TERM, wait (default 10 s), KILL. Before each signal the pid must still carry the start time it was
-// matched with, so a reused pid is never signalled. A fixture /proc never reaches process.kill.
-export async function stopProcs(list: TProc[], o: StopOpts = {}): Promise<{ stopped: TProc[]; killed: number[] }> {
+// matched with, so a reused pid is never signalled. A fixture /proc never reaches process.kill. A read the
+// reader cannot answer counts as not the same process: no signal, and `unknown` says why.
+export async function stopProcs(list: TProc[], o: StopOpts = {}): Promise<{ stopped: TProc[]; killed: number[]; unknown?: string }> {
   const root = o.proc ?? "/proc", waitMs = o.waitMs ?? envNum("DS_TIDY_WAIT_MS", 10_000);
   if (!o.kill && root !== "/proc") throw new Error("stopProcs: a fixture /proc needs an injected kill");
   const kill: Kill = o.kill ?? ((pid, sig) => process.kill(pid, sig));
-  const same = (p: TProc) => { const now = readProc(root, p.pid); return !!now && now.start === p.start && now.state !== "Z"; };
+  let unknown = false;
+  const same = (p: TProc) => {
+    const now = readProc(root, p.pid);
+    if (isUnknown(now)) { unknown = true; return false; }
+    return !!now && now.start === p.start && now.state !== "Z";
+  };
   const send = (p: TProc, sig: NodeJS.Signals) => { if (!same(p)) return false; try { kill(p.pid, sig); return true; } catch { return false; } };
   const stopped = list.filter((p) => send(p, "SIGTERM"));
   for (const end = Date.now() + waitMs; stopped.some(same) && Date.now() < end;) await sleep(100);
   const killed = stopped.filter((p) => send(p, "SIGKILL")).map((p) => p.pid);
-  return { stopped, killed };
+  return { stopped, killed, ...(unknown ? { unknown: PROCS_UNKNOWN } : {}) };
 }
 
 export type Guard = { root: string; uid?: number; ageFloorS?: number | null; now?: number; inUse?: InUse; proc?: string };
@@ -157,7 +199,9 @@ export async function removeGuarded(path: string, g: Guard): Promise<Removal> {
   let parent: string, root: string;
   try { [parent, root] = await Promise.all([realpath(dirname(path)), realpath(g.root)]); } catch { return { removed: false, reason: "root unknown" }; }
   if (parent !== root) return { removed: false, reason: "outside its root" };
-  const pid = (g.inUse ?? inUse(g.proc)).holder(path);
+  const use = g.inUse ?? inUse(g.proc, g.uid);
+  if (use.unknown) return { removed: false, reason: use.unknown };
+  const pid = use.holder(path);
   if (pid !== null) return { removed: false, reason: `in use by pid ${pid}` };
   const floor = g.ageFloorS == null ? null : (g.now ?? Date.now() / 1000) - g.ageFloorS;
   let kb = 0, n = 0, tooNew = false;
@@ -210,6 +254,7 @@ async function removeEntry(p: string, root: string, o: BatchOpts, b: ReturnType<
 
 export async function removeGlobBatch(glob: string, o: BatchOpts): Promise<GlobBatch> {
   const { parent, match } = globMatcher(glob), b = batchPass(o);
+  if (o.inUse.unknown) return b.out;
   for await (const name of b.dirs(parent)) {
     await b.tick();
     if (b.full()) { b.out.capped = true; break; }
@@ -225,6 +270,7 @@ export async function removeGlobBatch(glob: string, o: BatchOpts): Promise<GlobB
 // goes only when nothing in it is newer). The same caps and yielding as removeGlobBatch.
 export async function trimGlobBatch(glob: string, o: BatchOpts): Promise<GlobBatch> {
   const { parent, match } = globMatcher(glob), b = batchPass(o);
+  if (o.inUse.unknown) return b.out;
   for await (const name of b.dirs(parent)) {
     await b.tick();
     if (b.out.capped) break;
@@ -292,11 +338,13 @@ export const closeTidy = {
       if (r.pgid !== null) groups.push(r.pgid);
       store.event("cleanup_on_close_ran", { ...ctx, payload: { path, code: r.code, ms: r.ms, timed_out: r.timedOut, log, ...(r.error ? { error: r.error } : {}) } });
     }
-    const { procs, spared } = procsUnder(path, { agents: liveAgents(store), groups });
-    const res = procs.length ? await stopProcs(procs, { waitMs }) : { stopped: [], killed: [] };
-    if (res.stopped.length || spared.length) {
+    const found = procsUnder(path, { agents: liveAgents(store), groups }), { procs, spared } = found;
+    const res: Awaited<ReturnType<typeof stopProcs>> = procs.length ? await stopProcs(procs, { waitMs }) : { stopped: [], killed: [] };
+    const unknown = found.unknown ?? res.unknown;
+    if (unknown) console.error(`tidy: ${path}: left its processes alone: ${unknown}`);
+    if (res.stopped.length || spared.length || unknown) {
       store.event("leftover_procs_stopped", { ...ctx, payload: { path, pids: res.stopped.map((p) => p.pid), count: res.stopped.length,
-        rss_kb: res.stopped.reduce((s, p) => s + p.rss_kb, 0), killed: res.killed, spared: spared.map((p) => p.pid) } });
+        rss_kb: res.stopped.reduce((s, p) => s + p.rss_kb, 0), killed: res.killed, spared: spared.map((p) => p.pid), ...(unknown ? { unknown } : {}) } });
     }
     return { spared: spared.map((p) => p.pid) };
   },
