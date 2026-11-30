@@ -41,7 +41,7 @@ export const STDIN_MAX = 256 * 1024;
 const PURE = ["msg", "send-role-ts", "journal-ts", "notes-ts", "finish", "expose", "unexpose", "exposed", "reload", "ds-feedback-ts",
   "ship-mode-ts", "orch-ts", "pause-checkpoint-ts"] as const;
 const WRAPPERS = ["journal", "notes", "send-role", "help"] as const;
-const ON_SIDE = ["stop-mine", "contract-backend", "hook-gate", "no-broad-kill-hook-ts", "rewake-hook-ts"] as const;
+const ON_SIDE = ["stop-mine", "contract-backend", "hook-gate", "no-broad-kill-hook-ts", "rewake-hook-ts", "doctor"] as const;
 const ROW: Record<string, Kind> = Object.fromEntries([...PURE.map((c) => [c, "forward"]), ...[...WRAPPERS, ...ON_SIDE].map((c) => [c, "local"]),
   ["watch-ts", "split"], ["picker-hook-ts", "split"]]);
 // Only a Builder ends a unit with a PR and reviews it (roles/builder.md); a Tester or Researcher finishes with `ds finish`.

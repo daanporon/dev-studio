@@ -25,6 +25,8 @@
 //                                                                          this host's update to main's commit, started once
 //                                                                          per `run` outside the side loop; asked again until
 //                                                                          `done` or `failed` (lib/side-update-job.ts, U24)
+//   doctor           {}                             → {checks, commit}   this host's `ds doctor` checks and its link to main, run in
+//                                                                          the side loop (lib/host-checks.ts sideChecks, ds-doctor U3)
 //   expose.stop      {project, squad, cmd, cwd?, low, timeout_s}
 //                                                   → {code, ms, timed_out, cwd, cwd_fallback, tail}
 //                                                                          the stop of an entry a member here owns, run here
@@ -53,6 +55,9 @@ import { badStop } from "../loop/squad/exposed.ts";
 import { accountsRoot } from "../lib/account-dirs.ts";
 import { folderCheck, makeAccountFolder, type FolderCheck } from "../lib/account-folder.ts";
 import { findKind, type AccountKind, type Env } from "../lib/account-kinds/index.ts";
+import { sideChecks, type Check, type Opts } from "../lib/host-checks.ts";
+import { codeRev } from "./client.ts";
+import { readSideStatus } from "./side.ts";
 import { LOCAL_HOST } from "./host-keys.ts";
 import { linkRequest } from "./server.ts";
 import { sideUpdate, type SideUpdateAnswer, type SideUpdateDeps } from "../lib/side-update-job.ts";
@@ -72,6 +77,7 @@ export type HostJob =
   | { job: "account.folder"; agent: string; name: string; request: number }
   | { job: "account.check"; agent: string; folder: string; after?: boolean }
   | { job: "update"; commit: string; run: string }
+  | { job: "doctor" }
   | { job: "expose.stop"; project: string; squad: string; cmd: string; cwd?: string; low: number; timeout_s: number };
 export type JobName = HostJob["job"];
 
@@ -214,6 +220,7 @@ export function checkJob(v: unknown): HostJob {
     case "update":
       if (typeof v.commit !== "string" || !SHA.test(v.commit)) bad(`the commit is a full sha, not ${JSON.stringify(v.commit)}`);
       return { job: "update", commit: v.commit as string, run: name(v.run, "the run") };
+    case "doctor": return { job: "doctor" };
     case "expose.stop": {
       // The command is the one `ds expose --stop` stored (squad/exposed.ts badStop): one line of at most STOP_MAX.
       const why = typeof v.cmd !== "string" || !v.cmd.trim() ? "--stop is empty" : badStop(v.cmd);
@@ -351,7 +358,7 @@ function checkHere(j: Extract<HostJob, { job: "account.check" }>, env: Env): Fol
   return folderCheck(kind, j.folder, !!j.after, env);
 }
 
-export async function runHere(job: unknown, ctx: { root: string; store?: Store; env?: Env; update?: SideUpdateDeps }): Promise<unknown> {
+export async function runHere(job: unknown, ctx: { root: string; store?: Store; env?: Env; update?: SideUpdateDeps; doctor?: Omit<Opts, "side"> }): Promise<unknown> {
   const j = checkJob(job);
   switch (j.job) {
     case "clone": return cloneHere(j);
@@ -366,6 +373,10 @@ export async function runHere(job: unknown, ctx: { root: string; store?: Store; 
     case "account.folder": return { folder: makeAccountFolder(loginKind(j.agent), j.name, j.request, ctx.env ?? process.env) };
     case "account.check": return checkHere(j, ctx.env ?? process.env);
     case "update": return sideUpdate(ctx.root, j, ctx.update);
+    case "doctor": {
+      if (!ctx.store) bad("doctor needs this host's store");
+      return { checks: await sideChecks(ctx.store!, readSideStatus(ctx.root), ctx.doctor), commit: codeRev() };
+    }
     case "expose.stop": return stopHere(ctx.root, j);
   }
 }
@@ -375,7 +386,7 @@ export async function runHere(job: unknown, ctx: { root: string; store?: Store; 
 const TIMEOUT: Record<JobName, number> = {
   "clone": 910_000, "worktree.add": 630_000, "worktree.remove": 180_000, "probe": 0, "rescue": 180_000,
   "ref.read": 45_000, "ref.set": 45_000, "push": 330_000, "launch.write": 45_000,
-  "account.folder": 45_000, "account.check": 45_000, "update": 45_000, "expose.stop": 0,
+  "account.folder": 45_000, "account.check": 45_000, "update": 45_000, "doctor": 50_000, "expose.stop": 0,
 };
 // A probe and a stop wait their own timeout plus a margin (a stop: runOnClose's TERM-to-KILL wait and the reply).
 const timeoutOf = (j: HostJob) => (j.job === "probe" ? j.timeout_ms + 15_000 : j.job === "expose.stop" ? j.timeout_s * 1000 + 30_000 : TIMEOUT[j.job]);
@@ -405,6 +416,19 @@ function updateOf(v: unknown, host: string): SideUpdateAnswer {
 /** Ask side host `host` to update itself to main's `commit` (U24); asked again with the same `run` until it ends. */
 export async function updateOn(host: string, job: { commit: string; run: string }, o: JobOpts = {}): Promise<SideUpdateAnswer> {
   return updateOf(await sendJob(host, { job: "update", ...job }, o), host);
+}
+
+export type DoctorAnswer = { checks: Check[]; commit: string };
+const STATUSES = ["pass", "warn", "fail"];
+
+/** Side host `host`'s doctor checks, run in its own loop (ds-doctor U3). An older host throws "unknown job". */
+export async function doctorOn(host: string, o: JobOpts = {}): Promise<DoctorAnswer> {
+  const a = await sendJob(host, { job: "doctor" }, o);
+  const ok = isObj(a) && Array.isArray(a.checks) && typeof a.commit === "string" && a.checks.length <= 100
+    && a.checks.every((c) => isObj(c) && typeof c.check === "string" && STATUSES.includes(String(c.status)) && typeof c.detail === "string" && typeof c.fix === "string");
+  if (!ok) return wrong(host, "doctor", "not {checks: [{check, status, detail, fix}], commit}");
+  const r = a as { checks: Check[]; commit: string };
+  return { checks: r.checks.map((c) => ({ check: c.check, status: c.status, detail: c.detail, fix: c.fix })), commit: r.commit };
 }
 
 /** Run one group of expose stop commands on side host `host` (side-loop-host u8b): the stop of an entry a member

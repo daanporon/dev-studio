@@ -176,3 +176,27 @@ export async function runChecks(store: Store, o: Opts): Promise<Check[]> {
   ]);
   return parts.flat();
 }
+
+// ---------------------------------------------------------------- side hosts (ds-doctor U3)
+
+export type LinkSeen = { state: string; why?: string; at?: number } | null;
+
+/** Run on the side host: its link to main (`<root>/link/status.json`, bin/link/side.ts). A fail names since when and why. */
+export function linkCheck(st: LinkSeen, now = Math.floor(Date.now() / 1000)): Check {
+  if (st?.state === "up") return row("link", "pass", "up to main");
+  const since = st?.at ? ` since ${new Date(st.at * 1000).toISOString().slice(0, 16).replace("T", " ")}Z (${Math.max(0, now - st.at)}s ago)` : "";
+  const why = st?.why ? `: ${st.why}` : "";
+  return row("link", "fail", st ? `${st.state}${since}${why}` : "no link status here: the side loop has not run", "start the side loop (ds join <main> on this host, or its cron line)");
+}
+
+/** Seen from main: the side host's commit against main's. A warn, never a fail. */
+export function versionCheck(hostRev: string, mainRev: string): Check {
+  if (!hostRev || !mainRev) return row("version", "pass", `commit ${hostRev || "unknown"}`);
+  return mainRev.startsWith(hostRev) || hostRev.startsWith(mainRev) ? row("version", "pass", `commit ${hostRev}`)
+    : row("version", "warn", `commit ${hostRev}, main is on ${mainRev}`, "ds update on main reaches it");
+}
+
+/** What a side host answers to the `doctor` job: its own checks plus its link, run in the side loop. */
+export async function sideChecks(store: Store, st: LinkSeen, o: Omit<Opts, "side"> = {}): Promise<Check[]> {
+  return [...await runChecks(store, { ...o, side: true }), linkCheck(st)];
+}
