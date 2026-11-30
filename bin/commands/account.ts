@@ -1,5 +1,5 @@
 // ds account — the operator's on/off switch per account (plan "disable", U2; bin/loop/capacity/accounts.ts).
-//   ds account [list]                                   every known account as JSON, with its state
+//   ds account [list] [--all]                           every known account as JSON, with its state; a removed one only with --all
 //   ds account disable|enable <agent>:<account|label>   switch one off or on (host-wide)
 //   ds account default <name> [--agent <agent>]         make one the agent's default (issue #125, KTD5)
 //   ds account remove <name> [--agent <agent>]          take one off the list (a tombstone; its folder stays, KTD6)
@@ -39,19 +39,19 @@ import { LOCAL_HOST } from "../backend/registry.ts";
 import { findKind } from "../lib/account-kinds/index.ts";
 import { nameProblem } from "../lib/account-folder.ts";
 
-export const help = "[list] | disable|enable <agent>:<account|label> [--by <who>] | default|remove <account|label> [--agent <agent>] [--by <who>] | add <name> [--agent <agent>] [--project <label>] [--dir <folder>] [--host <host>] [--no-wait] | move <account|label> [--force] [--no-wait] — list accounts, switch one off/on for every pick, set the default, remove one, add a login (a login terminal, on main or a --host side host, or a logged-in --dir folder), or move an Orca-folder account into dev-studio's folder";
+export const help = "[list] [--all] | disable|enable <agent>:<account|label> [--by <who>] | default|remove <account|label> [--agent <agent>] [--by <who>] | add <name> [--agent <agent>] [--project <label>] [--dir <folder>] [--host <host>] [--no-wait] | move <account|label> [--force] [--no-wait] — list accounts (--all adds the removed ones, each with its removed_at), switch one off/on for every pick, set the default, remove one, add a login (a login terminal, on main or a --host side host, or a logged-in --dir folder), or move an Orca-folder account into dev-studio's folder";
 export async function run(args: string[]): Promise<number> {
-  const { pos, opt, flag } = parse(args, ["by", "agent", "dir", "project", "host"], ["no-wait", "force"]);
+  const { pos, opt, flag } = parse(args, ["by", "agent", "dir", "project", "host"], ["no-wait", "force", "all"]);
   const [verb = "list", name] = pos;
   if (verb === "add" && name && pos.length === 2) return add(name, opt, !flag.has("no-wait"));
   if (verb === "move" && name && pos.length === 2) return move(name, opt, flag.has("force"), !flag.has("no-wait"));
-  if (!["list", "disable", "enable", "default", "remove"].includes(verb) || (verb === "list" ? pos.length > 1 : !name || pos.length > 2)) {
+  if (!["list", "disable", "enable", "default", "remove"].includes(verb) || (verb === "list" ? pos.length > 1 : !name || pos.length > 2 || flag.has("all"))) {
     console.error(`usage: ds account ${help}`);
     return 2;
   }
   const s = open();
   try {
-    if (verb === "list") { print(knownAccounts(s)); return 0; }
+    if (verb === "list") { print(knownAccounts(s).filter((a) => flag.has("all") || !a.removed_at)); return 0; }
     // default and remove take a bare name (claude by default) as well as <agent>:<name>.
     const full = (verb === "default" || verb === "remove") && !name!.includes(":") ? `${opt.agent ?? "claude"}:${name}` : name!;
     const r = resolveAccount(s, full);

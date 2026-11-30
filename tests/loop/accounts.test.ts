@@ -194,7 +194,8 @@ describe("ds account", () => {
     mkdirSync(folder, { recursive: true });
     s.upsert("accounts", { agent: "claude", account: "work" }, { source: "ds", config_dir: folder, login_id: "uuid-w", observed_at: T });
     s.upsert("accounts", { agent: "claude", account: "acct-a" }, { source: "orca", orca_listed: 1, is_default: 1 });
-    const row = (account: string) => (JSON.parse(ds(s.root, "account").out) as Row[]).find((r) => r.account === account);
+    const row = (account: string) => (JSON.parse(ds(s.root, "account", "list", "--all").out) as Row[]).find((r) => r.account === account);
+    const listed = (account: string) => (JSON.parse(ds(s.root, "account").out) as Row[]).some((r) => r.account === account);
     expect(row("work")).toMatchObject({ source: "ds", config_dir: folder, login_id: "uuid-w", is_default: false, removed_at: null });
     expect(row("acct-a")).toMatchObject({ source: "orca", orca_listed: true, is_default: true });
 
@@ -205,6 +206,9 @@ describe("ds account", () => {
     expect([row("work")?.is_default, row("acct-a")?.is_default]).toEqual([true, false]);
     expect(ds(s.root, "account", "remove", "acct-a")).toMatchObject({ code: 0, out: "claude:acct-a removed (its folder stays)" });
     expect(ds(s.root, "account", "remove", "claude:acct-a").out).toBe("claude:acct-a removed (its folder stays) (already)");
+    expect(listed("acct-a")).toBe(false);                                            // list omits it
+    expect(row("acct-a")?.removed_at).toBeTruthy();                                  // list --all shows it
+    expect(ds(s.root, "account", "list", "--all").code).toBe(0);
     expect(ds(s.root, "account", "default", "acct-a").code).toBe(2);              // removed
     expect(ds(s.root, "account", "remove", "work").code).toBe(2);                 // the default now
     expect(ds(s.root, "account", "default", "system")).toMatchObject({ code: 0, out: "claude:system is the default" });
