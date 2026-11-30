@@ -1,5 +1,5 @@
-// fulfil/answer.ts — kind `answer`: the operator's answer to a question, which the board filed
-// (bin/board/board-server.ts POST /api/answer). Payload {id, answer, seq?, card_wt?, choices?, transcript?, tool_use_id?, via?}.
+// fulfil/answer.ts — kind `answer`: the operator's answer to a question, which the board or an MCP client filed
+// (bin/board/operator-writes.ts answerCore; `via` "board" or "mcp:<client>"). Payload {id, answer, seq?, card_wt?, choices?, transcript?, tool_use_id?, via?}.
 // With `choices` the question is a live picker: the option's digit (no Enter), or for free text the
 // digit after the last option, then the text + Enter after DS_LOOP_PICKER_TYPE_MS (default 600) — a
 // picker with more than nine options can't be answered by keystroke. Keys typed after the picker
@@ -11,7 +11,7 @@ import { failRequest, finishRequest, memberAt, requestActions, type Fulfiller, t
 import { pickerClosed } from "../observers/state.ts";
 import type { Action } from "../core/plugins.ts";
 import { askState, expectedChecks, headOf, humanCheckNames, prQuestionKey } from "../squad/pr-ready.ts";
-import { reopen } from "../messages/questions.ts";
+import { operatorVia, reopen } from "../messages/questions.ts";
 import { permissionKey } from "../chat/permission.ts";
 import { toolUseInput } from "../../lib/permission-prompt.ts";
 import type { Seat } from "../drivers/types.ts";
@@ -47,7 +47,7 @@ async function permission(a: Action, x: Parameters<Fulfiller["exec"]>[1], p: P, 
   const refuse = (why: string): Result => {
     const error = `not pressed: ${why} — answer it in the terminal`;
     finishRequest(x.store, a, { ok: false, error, why, prompt_changed: true }, x.now);
-    if (p.via === "board" && a.squad) reopen(x.store, a.project, a.squad, p.id, p.seq);
+    if (operatorVia(p.via) && a.squad) reopen(x.store, a.project, a.squad, p.id, p.seq);
     return { done: true, result: error };
   };
   if (e.picker_answerable !== true || !p.tool_use_id || p.tool_use_id.startsWith("permission-")) return refuse("the board can't tie this prompt to its tool call");
@@ -152,12 +152,12 @@ const answer: Fulfiller = {
     finishRequest(x.store, a, { ok: true, picked: digit }, x.now);
     return { done: true, result: digit };
   },
-  // A board answer that never landed reopens its question, so the board asks again.
+  // An operator answer (board or MCP) that never landed reopens its question, so the board asks again.
   giveUp(a, x, why) {
     failRequest(a, x, why);
     const store = x.store;
     const p = payloadOf<"answer">(a);
-    if (p.via === "board" && p.id && a.project && a.squad) reopen(store, a.project, a.squad, p.id, p.seq);
+    if (operatorVia(p.via) && p.id && a.project && a.squad) reopen(store, a.project, a.squad, p.id, p.seq);
     return true;
   },
 };

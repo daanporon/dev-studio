@@ -8,7 +8,8 @@
 //      failure (no pick, no config dir, a non-zero exit, a timeout, an answer that is not a name) gives a plain
 //      name from the brief (squad/squad-name.ts). A model or fallback name already taken gets `-2`, `-3` …;
 //      a taken operator slug fails the request (the board refuses it first);
-//   3. writes the squad's running wish (squad/squad-wish.ts, the builder `ds spawn-squad` uses) by `board`;
+//   3. writes the squad's running wish (squad/squad-wish.ts, the builder `ds spawn-squad` uses) by the payload's `by`
+//      (`board`, or `mcp:<client>` from an MCP start; hermes-dev-studio-mcp U1);
 //   4. finishes the request with {ok, topic, named_by: operator|model|fallback, agent, framing_file}.
 // Only the model's name is used: nothing else it says is shown or run, so it cannot answer the brief. The wish
 // and the finish are one transaction, so a replay after a crash never makes two squads.
@@ -127,7 +128,7 @@ const squadStart: Fulfiller = {
       const w = squadWish({ label: project, topic, repo: project, type: p.type, autonomy: p.autonomy, backend: p.backend, framing, start: p.start,
         from, disp, roster, placed: placedBackend(x.store, project, topic), worktreeProvider: prov });
       if ("error" in w) { refused = w.error; return null; }
-      x.store.want("squad", `${w.label}/${w.topic}`, "running", { payload: w.payload, fill: w.fill, by: "board", why: "board start" });
+      x.store.want("squad", `${w.label}/${w.topic}`, "running", { payload: w.payload, fill: w.fill, by: p.by || "board", why: `${p.by || "board"} start` });
       const result = { ok: true, topic: w.topic, named_by: namedBy, agent, ...(nameWhy && nameWhy !== "ok" ? { name_why: nameWhy } : {}), framing_file: framingFile };
       finishRequest(x.store, a, result, x.now);
       return result;

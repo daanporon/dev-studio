@@ -113,12 +113,9 @@ import { briefingJson, buildBoard, chatJson, feedbackJson, chatMember, messagesJ
 import { isHostKey } from "../lib/host-settings.ts";
 import { knownHost } from "../loop/settings/host-settings.ts";
 import { isTestProject } from "../loop/settings/projects.ts";
-import { BACKEND_NAMES, LOCAL_HOST, squadBackendRule } from "../backend/registry.ts";
-import { studioBackend } from "../loop/squad/studio.ts";
-import { chatProblem } from "../loop/chat/limits.ts";
-import { isHidden } from "../loop/chat/permission.ts";
-import { CHAT_FILE_MAX_ANY, CHAT_FILE_NAME, CHAT_FILES_MAX, KIND_EXTS, KIND_MAX, START_FILES_MAX, START_TOPIC, chatFileDir, chatFileExt,
-  chatFileGone, chatFileKind, chatFileShown, storedChatName, type ChatFileKind } from "../loop/chat/files.ts";
+import { LOCAL_HOST } from "../backend/registry.ts";
+import { CHAT_FILE_MAX_ANY, CHAT_FILE_NAME, KIND_EXTS, KIND_MAX, START_TOPIC, chatFileDir, chatFileExt,
+  chatFileKind, chatFileShown, storedChatName, type ChatFileKind } from "../loop/chat/files.ts";
 import { isCat } from "./event-cats.ts";
 import { ticketUrlProblem } from "../loop/squad/plan-lines.ts";
 import { KEYS, KEYS_MAX, keyOk } from "../loop/chat/keys.ts";
@@ -131,7 +128,7 @@ import { nameProblem } from "../lib/account-folder.ts";
 import { dropLoginCode, loginCodeProblem } from "../lib/account-login-code.ts";
 import { lavishUp } from "../loop/io/lavish-up.ts";
 import { servePage, serveReview } from "./saved-pages.ts";
-import { answer as answerQuestion, pressRefused } from "../loop/messages/questions.ts";
+import { MAX_BODY, NAME, OperatorRefusal, answerCore, answerFields, chatCore, chatFields, chatTarget as coreChatTarget, noMember, oneLine, startCore, startFields, type ChatTarget } from "./operator-writes.ts";
 import { dbPath, open, openReadOnly, stateRoot, type Row, type Store } from "../loop/core/store.ts";
 import { checkExportText, exportTransfer, IMPORT_FILES, planImport, readGet, SettingsError, type ImportSource } from "../loop/settings/settings.ts";
 import { canRestartRole } from "../loop/pause/restart-roles.ts";
@@ -139,9 +136,6 @@ import { paused, type PauseTarget, type Prerequisite } from "../loop/pause/pause
 import { archiveHint, blockedText, invalidLabel, openRemoval, otherBoards, removalBlockers, removalRecordCmd, validLabel } from "../loop/squad/project-removal.ts";
 
 const CACHE_MS = 2000;
-const MAX_BODY = 128 * 1024; // a 32 KiB brief doubles at worst under JSON escaping
-const BRIEF_MAX = 32 * 1024;
-const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/; // a project label / squad topic: no path separators
 const SQUAD = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/; // a squad a read may name: NAME, or the loop's own `_studio` (any `_` name)
 
 const [bindArg, portArg, page, ...cmd] = process.argv.slice(2);
@@ -173,9 +167,6 @@ const NO_DB = { error: "no loop.db yet — start the loop: bin/loop/loop.sh --en
 // A whole-number query parameter, or undefined.
 const intParam = (q: URLSearchParams, k: string) => (/^\d+$/.test(q.get(k) ?? "") ? Number(q.get(k)) : undefined);
 
-// One line of operator text, safe to type into a terminal: no newlines, no control characters.
-const oneLine = (v: unknown) => typeof v === "string" ? v.replace(/\s*[\r\n]+\s*/g, " ").replace(/[\x00-\x1f\x7f-\x9f]/g, " ").trim() : "";
-
 // sameOrigin: the request's Origin names this board's own Host (a missing or bad Origin is not).
 function sameOrigin(req: Request): boolean {
   const origin = req.headers.get("Origin");
@@ -198,8 +189,7 @@ async function readPost(req: Request): Promise<{ b: any } | { r: Response }> {
 
 // write: run `fn` over one writable loop.db connection (never created here: no loop.db is 503). `fn`
 // returns the response, an error response, or the new requests row (-> 202 {ok, id}).
-class Refusal { constructor(readonly status: number, readonly error: string) {} }
-const no = (status: number, error: string) => { throw new Refusal(status, error); };
+const no = (status: number, error: string) => { throw new OperatorRefusal(status, error); };
 function write(fn: (s: Store) => Row | Response): Response {
   if (!existsSync(dbPath())) return json(503, NO_DB);
   let s: Store;
@@ -208,9 +198,15 @@ function write(fn: (s: Store) => Row | Response): Response {
     const r = s.tx(() => fn(s));
     return r instanceof Response ? r : json(202, { ok: true, id: Number(r.id) });
   } catch (e) {
-    return e instanceof Refusal ? json(e.status, { error: e.error }) : json(500, { error: String(e).slice(-500) });
+    return e instanceof OperatorRefusal ? json(e.status, { error: e.message }) : json(500, { error: String(e).slice(-500) });
   } finally { s.close(); }
 }
+// refused: an operator-writes check that needs no loop.db, as the error response it throws (null when it passed).
+function refused(check: () => unknown): Response | null {
+  try { check(); return null; } catch (e) { if (e instanceof OperatorRefusal) return json(e.status, { error: e.message }); throw e; }
+}
+// The board's own uploads (chat-files/<topic>/): files ride only on a board chat or start.
+const FILES = { fileAt: (project: string, topic: string, name: string) => !!chatFileAt(project, topic, name) };
 const one = (s: Store, sql: string, ...a: (string | number | null)[]) => (s.db.query(sql).get(...a) as Row | null) ?? null;
 const pendingReq = (s: Store, kind: string, project: string, squad: string | null, field: string, value: string) =>
   one(s, `SELECT id FROM requests WHERE kind = ? AND project = ? AND squad IS ? AND done_at IS NULL AND json_extract(payload, '$.' || ?) = ?`,
@@ -285,41 +281,6 @@ function wishAction(s: Store, project: string, action: string, topic: string, ro
   return ok(1);
 }
 
-// The start dialog's fields (contract of board-start-squad-box U1). An error string, or the clean fields.
-const START_ENUMS = { type: ["feature", "testing"], autonomy: ["checkpoints", "lfg"], start: ["plan", "brainstorm", "ask", "investigate", "fix", "auto"], backend: BACKEND_NAMES } as const;
-type StartFields = { framing: string; slug?: string; type?: string; autonomy?: string; start?: string; backend?: string; files?: string[] };
-function startFields(b: any): { error: string } | StartFields {
-  if (typeof b.text !== "string") return { error: "say what the squad should do: the text is empty" };
-  // CRLF and a lone CR become LF; nothing else changes.
-  const framing = b.text.replace(/\r\n?/g, "\n");
-  if (!framing.trim()) return { error: "say what the squad should do: the text is empty" };
-  const bytes = Buffer.byteLength(framing, "utf8");
-  if (bytes > BRIEF_MAX) return { error: `the text is ${(bytes / 1024).toFixed(1)} KiB; the limit is 32 KiB` };
-  const bad = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/.exec(framing);
-  if (bad) return { error: `the text has a control character on line ${framing.slice(0, bad.index).split("\n").length}` };
-  const out: StartFields = { framing };
-  if (b.slug != null && b.slug !== "") {
-    if (typeof b.slug !== "string" || b.slug.length > 64 || b.slug.startsWith(".") || /[^A-Za-z0-9._-]/.test(b.slug))
-      return { error: "topic slug may only use letters, digits, . _ - and must not start with ." };
-    out.slug = b.slug;
-  }
-  for (const k of ["type", "autonomy", "start", "backend"] as const) {
-    if (b[k] == null || b[k] === "") continue;
-    const ok = START_ENUMS[k] as readonly string[];
-    if (typeof b[k] !== "string" || !ok.includes(b[k])) return { error: `${k} must be one of ${ok.join(", ")}` };
-    out[k] = b[k];
-  }
-  if (out.start === "auto") delete out.start;
-  if (out.start && out.type === "testing") return { error: "a testing squad has no start" };
-  // chat-image-upload U4: names of files uploaded to `chat-files/_start/` (names only, never a path).
-  const files = b.files ?? [];
-  if (!Array.isArray(files) || files.length > START_FILES_MAX || new Set(files).size !== files.length
-    || files.some((f) => typeof f !== "string" || !CHAT_FILE_NAME.test(f)))
-    return { error: `files: at most ${START_FILES_MAX} distinct file names from /api/chat-file` };
-  if (files.length) out.files = files;
-  return out;
-}
-
 async function request(req: Request) {
   const pr = await readPost(req);
   if ("r" in pr) return pr.r;
@@ -331,31 +292,16 @@ async function request(req: Request) {
   if (!a) return json(400, { error: `unknown action ${action}` });
   if (a.topic ? !NAME.test(topic) : topic !== "") return json(400, { error: a.topic ? "need a topic" : "no topic for this action" });
   if (role !== "" && (action !== "restart" || !NAME.test(role))) return json(400, { error: "bad role" });
-  let sf: StartFields | null = null;
+  // hermes-dev-studio-mcp U1: a Start's rules live in operator-writes.ts (startFields, startCore), shared with MCP.
   if (isStart) {
-    const f = startFields(pr.b);
-    if ("error" in f) return json(400, { error: f.error });
-    for (const n of f.files ?? []) if (!chatFileAt(project, START_TOPIC, n)) return json(409, { error: chatFileGone(n) });
-    sf = f;
+    const pre = refused(() => startFields(pr.b, "board", FILES));
+    if (pre) return pre;
+    return write((s) => startCore(s, pr.b, "board", FILES));
   }
   const line = `board: the operator asks you to run: ${a.cmd(project, topic, role, brief)}`;
   if (Object.hasOwn(WISH_ACTIONS, action)) return write((s) => wishAction(s, project, action, topic, role));
   return write((s) => {
-    if (sf && !one(s, "SELECT 1 AS x FROM projects WHERE label = ?", project)) no(409, `no project ${project} on this board`);
-    // U33, U57: the Studio's backend is not a choice; another one is refused with the `ds up --backend` line.
-    if (sf?.backend) {
-      const refused = squadBackendRule({ backend: sf.backend, studioBackend: studioBackend(s.get("projects", { label: project })), project });
-      if (refused) no(409, refused);
-    }
     if (a.topic) squadRow(s, project, topic);
-    // board-actions-as-wishes U6: a Start is the loop's own request (bin/loop/fulfil/squad-start.ts), no Studio line.
-    if (sf) {
-      if (one(s, "SELECT id FROM requests WHERE kind = 'squad-start' AND project = ? AND done_at IS NULL AND json_extract(payload, '$.framing') = ?", project, sf.framing))
-        no(409, "already starting a squad with this brief");
-      if (sf.slug && (one(s, "SELECT 1 AS x FROM squads WHERE project = ? AND topic = ?", project, sf.slug) || pendingReq(s, "squad-start", project, null, "slug", sf.slug)))
-        no(409, `squad ${sf.slug} already exists in ${project}; pick another name, or leave it blank`);
-      return board(s, "squad-start", { ...sf, by: "board" }, { project });
-    }
     // board-actions-as-wishes U2: an update is the loop's own request (bin/loop/fulfil/update.ts), no Studio line.
     if (action === "update") {
       if (one(s, "SELECT id FROM requests WHERE kind = 'update' AND project = ? AND done_at IS NULL", project)
@@ -437,16 +383,13 @@ async function poke(req: Request) {
 // chat (crew-terminal-access U3): the member a chat names. topic is a squad, or `_studio` for the
 // project's Studio; wt is the member's worktree. A string error when the names are malformed or
 // outside this board's scope.
-function chatTarget(project: unknown, topic: unknown, wt: unknown): { project: string; topic: string; wt: string } | { status: number; error: string } {
-  if (typeof project !== "string" || !NAME.test(project) || typeof topic !== "string" || (topic !== "_studio" && !NAME.test(topic))
-    || typeof wt !== "string" || !wt || wt.length > 1000)
-    return { status: 400, error: "need project, topic (a squad or _studio) and the member's worktree" };
-  if ((scope.project && scope.project !== project) || (scope.topic && scope.topic !== topic))
+function chatTarget(project: unknown, topic: unknown, wt: unknown): ChatTarget | { status: number; error: string } {
+  let t: ChatTarget;
+  try { t = coreChatTarget(project, topic, wt); } catch (e) { if (e instanceof OperatorRefusal) return { status: e.status, error: e.message }; throw e; }
+  if ((scope.project && scope.project !== t.project) || (scope.topic && scope.topic !== t.topic))
     return { status: 403, error: "target is outside this board's scope" };
-  return { project, topic, wt };
+  return t;
 }
-
-const noMember = (t: { project: string; topic: string; wt: string }) => `no live member ${t.wt} in ${t.project}/${t.topic}`;
 
 // GET /api/chat?project=&topic=&wt=: the member's recent turns (observed_chat) and its last 10 chats.
 function chatGet(url: URL) {
@@ -466,21 +409,10 @@ async function chatPost(req: Request) {
   if ("r" in pr) return pr.r;
   const t = chatTarget(pr.b.project, pr.b.topic, pr.b.wt);
   if ("error" in t) return json(t.status, { error: t.error });
-  if (typeof pr.b.text !== "string") return json(400, { error: "text must be a string" });
-  const raw = pr.b.text.replace(/\r\n?/g, "\n"), why = chatProblem(raw);
-  if (why) return json(400, { error: why });
-  const files = pr.b.files ?? [];
-  if (!Array.isArray(files) || files.length > CHAT_FILES_PER_SEND || new Set(files).size !== files.length
-    || files.some((f) => typeof f !== "string" || !CHAT_FILE_NAME.test(f)))
-    return json(400, { error: `files: at most ${CHAT_FILES_PER_SEND} distinct file names from /api/chat-file` });
-  const text = raw.trim();
-  if (!text && !files.length) return json(400, { error: "say something" });
-  for (const f of files as string[]) if (!chatFileAt(t.project, t.topic, f)) return json(409, { error: chatFileGone(f) });
-  return write((s) => {
-    const m = chatMember(s, t.project, t.topic, t.wt) ?? no(404, noMember(t));
-    if (t.topic !== "_studio" && paused(s, m as { project: string })) no(409, "this member is paused or resuming; use Resume before chatting");
-    return board(s, "chat", { text, via: "board", ...(files.length ? { files } : {}) }, { project: t.project, squad: t.topic, member: t.wt });
-  });
+  // hermes-dev-studio-mcp U1: the chat rules live in operator-writes.ts (chatFields, chatCore), shared with MCP.
+  const pre = refused(() => chatFields(t, pr.b, "board", FILES));
+  if (pre) return pre;
+  return write((s) => chatCore(s, pr.b, "board", FILES));
 }
 
 // GET /api/feedback: the Feedback panel's drafts, notes and filed issues (board-data.ts feedbackJson).
@@ -580,7 +512,6 @@ async function chatControl(req: Request, kind: "chat-cancel" | "chat-now" | "cha
 // only, never a path. The folder, the name rule, the kinds and their caps are that module's, imported here.
 const chatFilesRoot = (project: string) => dirname(chatFileDir(stateRoot(), project, "x")); // `<state root>/<label>/chat-files`
 const CHAT_FILES_CAP = 500 * 1024 * 1024; // per project's chat-files/
-const CHAT_FILES_PER_SEND = CHAT_FILES_MAX;
 const CHAT_FILES_KEEP_D = 14; // chat_files_keep_d's default
 const CHAT_TMP = /^\..*\.tmp$/;
 const CHAT_TYPES: Record<string, "png" | "jpg" | "webp" | "gif"> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif" };
@@ -1262,60 +1193,14 @@ async function planPost(req: Request) {
   });
 }
 
+// POST /api/answer {project, topic, id, answer, since?}: the rules live in operator-writes.ts (answerFields,
+// answerCore; hermes-dev-studio-mcp U1), shared with MCP.
 async function answer(req: Request) {
   const pr = await readPost(req);
   if ("r" in pr) return pr.r;
-  const { project, topic, id } = pr.b;
-  const ans = oneLine(pr.b.answer);
-  if (!NAME.test(project ?? "") || (topic !== "_studio" && !NAME.test(topic ?? "")) || typeof id !== "string" || !id || id.length > 200)
-    return json(400, { error: "need project, topic and id" });
-  // A Studio alert asks nothing: it dismisses with one click, even with an empty answer.
-  // An agent question still needs an answer.
-  if (ans.length > 4000 || (topic !== "_studio" && !ans)) return json(400, { error: "answer is empty or longer than 4000 characters" });
-  return write((s) => {
-    // A Studio alert (topic _studio) belongs to the project: answering dismisses it, no agent is typed into.
-    if (topic === "_studio") {
-      if (!one(s, "SELECT 1 FROM observed_alerts WHERE project = ? AND id = ?", project, id) || pendingReq(s, "dismiss", project, null, "id", id))
-        no(409, `alert ${id} is not open (already dismissed?)`);
-      // U264: the answer goes along; only the card's own suggestion ("move it") approves a Studio move.
-      return board(s, "dismiss", { id, ...(ans ? { answer: ans } : {}) }, { project });
-    }
-    const st = squadRow(s, project, topic);
-    const q = one(s, "SELECT * FROM questions WHERE project = ? AND squad = ? AND id = ? AND status = 'open' ORDER BY seq DESC LIMIT 1", project, topic, id)
-      ?? no(409, `question ${id} is not open (already answered?)`);
-    // The asking the operator saw: its `since` (epoch seconds or the entry's ISO time) must be the open row's `asked_at`.
-    if (pr.b.since !== undefined && pr.b.since !== null) {
-      const want = typeof pr.b.since === "number" ? Math.floor(pr.b.since) : Math.floor(Date.parse(String(pr.b.since)) / 1000);
-      if (!Number.isFinite(want) || want !== (q.asked_at === null || q.asked_at === undefined ? null : Number(q.asked_at)))
-        no(409, `question ${id} was answered or asked again; the board has updated`);
-    }
-    let e: any = {};
-    try { e = JSON.parse(String(q.doc ?? "{}")) ?? {}; } catch { /* a bare row */ }
-    const picker = e.source === "picker";
-    // Only a one-question, single-select picker maps onto one keystroke answer.
-    if (picker && e.picker_answerable !== true) no(409, "answer it in the terminal");
-    // permission-prompt-needs-you U2: a safety-check prompt takes Yes or No only, and none once the loop
-    // refused to press for it (the screen no longer matched): the fulfiller reads the screen before each key.
-    if (picker && e.picker_kind === "permission") {
-      if (isHidden(String(e.shown ?? ""))) no(409, "the card hides a secret — answer it in the terminal");
-      if (ans !== "Yes" && ans !== "No") no(409, "a permission prompt takes Yes or No — answer it in the terminal");
-      if (pressRefused(s, project, topic, id, e.tool_use_id)) no(409, "the prompt changed — answer it in the terminal");
-    }
-    // Keys typed after the picker closed would land in the agent's prompt: the state observer's mirror
-    // must say it is open (the answer fulfiller checks the transcript again before each key).
-    if (picker) {
-      let closed: unknown = null;
-      try { closed = JSON.parse(String(one(s, "SELECT doc FROM observed_pickers WHERE project = ? AND squad = ? AND id = ?", project, topic, id)?.doc ?? "{}"))?.closed ?? null; } catch { /* unreadable */ }
-      if (closed !== false) no(409, closed ? "that picker is already closed" : "can't tell whether the picker is still open — answer it in the terminal");
-    }
-    // A picker lives only in its asker's terminal.
-    const wt = String((picker ? q.card_wt : q.card_wt || st.lead_wt) ?? "") || no(409, "no agent to send it to (no card or Lead worktree)");
-    // Answered here and now: the question leaves the board at once, and a second send finds it closed.
-    answerQuestion(s, project, topic, id, ans, "board", q.seq as number);
-    const choices = picker ? (() => { try { return JSON.parse(String(q.choices ?? "[]")); } catch { return []; } })() : undefined;
-    const pick = picker ? { choices, transcript: e.transcript_path, tool_use_id: e.tool_use_id } : {};
-    return board(s, "answer", { id, answer: ans, seq: q.seq, card_wt: q.card_wt ?? undefined, via: "board", ...pick }, { project, squad: topic, member: wt });
-  });
+  const pre = refused(() => answerFields(pr.b, "board"));
+  if (pre) return pre;
+  return write((s) => answerCore(s, pr.b, "board"));
 }
 
 // --- read routes (GET) ---------------------------------------------------------------------------
