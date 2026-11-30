@@ -377,6 +377,13 @@ check "upsert replaced the topic"    "escrow-bug-v2" "$("$SS" "$f" get | jq -r '
 check "proposal status updated"      "spawned" "$("$SS" "$f" get | jq -r '.proposed_squads[0].status')"
 rc=0; "$SS" "$f" set-proposal-status "fix-1" bogus >/dev/null 2>&1 || rc=$?
 check "invalid proposal status rejected" "2" "$rc"
+rc=0; err="$("$SS" "$f" set-proposal-status "no-such" proposed 2>&1 >/dev/null)" || rc=$?
+check "unknown proposal id exits non-zero" "1" "$rc"
+case "$err" in *no-such*) PASS=$((PASS+1));; *) FAIL=$((FAIL+1)); echo "  FAIL: unknown id error names it: $err" >&2;; esac
+"$SS" "$f" set-proposal-status "fix-1" dismissed --why "later" >/dev/null
+check "dismissed status stored"      "dismissed|later|true" "$("$SS" "$f" get | jq -r '.proposed_squads[0] | "\(.status)|\(.why)|\(.dismissed_at != null)"')"
+"$SS" "$f" set-proposal-status "fix-1" proposed >/dev/null
+check "restore clears dismissal"     "proposed|false|false" "$("$SS" "$f" get | jq -r '.proposed_squads[0] | "\(.status)|\(has("why"))|\(has("dismissed_at"))"')"
 
 # add-unit records deps (a DAG); ready-units returns planned units whose deps are all done.
 g="$(tmp)"

@@ -538,6 +538,14 @@ board "$LBL" > "$TMP/inj.json"
 jt "approve command quotes the id" "$TMP/inj.json" ".squads[] | select(.topic==\"inj\") | .proposals[0].command == \"~/.dev-studio/bin/commands/approve-fix.sh '$LBL' 'inj' 'p1;touch /tmp/pwned'\""
 rm -f "$SD/inj.json"
 
+# A dismissed proposal leaves the squad's proposals and the Needs you list; the proposed one stays.
+printf '{"run_id":"dis","status":"running","members":[],"units":[],"proposed_squads":[{"id":"d1","topic":"t1","status":"proposed"},{"id":"d2","topic":"t2","status":"dismissed","why":"later","dismissed_at":"2026-11-30T00:00:00Z"}],"waiting_on_you":[]}' > "$SD/dis.json"
+board "$LBL" > "$TMP/dis.json"
+jt "dismissed proposal is off the squad box" "$TMP/dis.json" '[.squads[] | select(.topic=="dis") | .proposals[].id] == ["d1"]'
+jt "dismissed proposal is off Needs you"     "$TMP/dis.json" '[.needs_you[] | select(.squad=="dis" and .kind=="approval")] | length <= 1'
+jt "dismissed proposal id not in Needs you"  "$TMP/dis.json" '[.needs_you[] | tostring | select(contains("t2"))] | length == 0'
+rm -f "$SD/dis.json"
+
 # Orca rows stale (the Orca observer failing): say so, and report worker states as unknown — not "gone".
 printf '{"run_id":"bd","status":"running","members":[{"role":"lead","wt":"wl"}],"units":[{"slug":"u1","status":"dispatched","builder_wt":"wb"}]}' > "$SD/bdown.json"
 jq '.orca_age = 3600' "$SEED" > "$TMP/seed-down.json"

@@ -1058,6 +1058,7 @@ removal closes the Studio. Use `bin/ds remove-project` or the board ([Remove a p
 - Orphaned worktree folders and Orca entities: the board's **Host tidy** card (shown only when something needs you; its first line says why) and `ds observed cleanup --project <label>`, which lists every row.
 - `/ds-team [--topic …] [--switch … | --reap]` — show a squad's roster, jump to a role's terminal, or clean up stale terminals.
 - `/ds-approve-fix …` — approve a testing squad's proposed fix and spawn it as an independent squad.
+- `/ds-dismiss-fix <project> <topic> <proposal-id> [--why "<text>"]` — dismiss a proposed fix (not now): it leaves the board and the squad's Lead is told; approving it later still spawns it.
 - `/ds-close-squad [<topic>]` — close a squad: remove its worktrees and archive it off the live board (omit the topic to pick from a list).
 
 They are thin wrappers over the `bin/*/*.sh` scripts — the scripts remain the real
