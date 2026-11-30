@@ -27,7 +27,7 @@ rm "$STUB/git"
 for t in git tmux sh setsid env; do ln -s "$(command -v "$t")" "$STUB/$t"; done
 cat > "$STUB/gh" <<'FAKE'
 #!/usr/bin/env bash
-[ "$1 $2" = "auth status" ] && exit "${FAKE_GH_DOWN:-0}"
+if [ "$1 $2" = "auth status" ]; then [ -n "${FAKE_GH_STATUS:-}" ] && echo "$FAKE_GH_STATUS"; exit "${FAKE_GH_DOWN:-0}"; fi
 exit 1
 FAKE
 chmod +x "$STUB/gh"
@@ -53,6 +53,11 @@ has "missing tmux" "missing tmux" "$out"
 has "gh logged out" "missing git push rights — gh is not logged in" "$out"
 has "refused push" "this host cannot push to $TMP/no-such-repo.git" "$out"
 untouched "a failed check"
+
+rc=0; out="$(FAKE_GH_STATUS='  ✓ Logged in to github.com account me (keyring)' JOIN_PATH="$STUB_NOTMUX" join_run 127.0.0.1:1 --name laptop)" || rc=$?
+has "gh token in keyring" "gh auth login --insecure-storage" "$out"
+rc=0; out="$(FAKE_GH_STATUS='  ✓ Logged in to github.com account me (/home/me/.config/gh/hosts.yml)' JOIN_PATH="$STUB_NOTMUX" join_run 127.0.0.1:1 --name laptop)" || rc=$?
+if grep -qF -- "--insecure-storage" <<<"$out"; then bad "a hosts.yml login must not warn: $out"; else good; fi
 
 rc=0; out="$(join_run)" || rc=$?
 eq "no url: exit" "$rc" 2

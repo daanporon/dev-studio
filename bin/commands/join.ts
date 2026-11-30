@@ -117,7 +117,11 @@ async function missing(repos: string[]): Promise<string[]> {
   const out = Object.entries(fixes).filter(([t]) => !has(t)).map(([t, fix]) => `${t} — ${fix}`);
   if (!has("tmux") && !herdrBin()) out.push("tmux — install tmux (or herdr): a side host's agents run in it");
   if (!has("gh")) out.push("git push rights — gh is not installed: install it (https://cli.github.com/) and run `gh auth login`");
-  else if ((await sh(["gh", "auth", "status"])).rc !== 0) out.push("git push rights — gh is not logged in: run `gh auth login` (and `gh auth setup-git` for https remotes)");
+  else {
+    const st = await sh(["gh", "auth", "status"]);
+    if (st.rc !== 0) out.push("git push rights — gh is not logged in: run `gh auth login` (and `gh auth setup-git` for https remotes)");
+    else if (/\(keyring\)/.test(`${st.out}\n${st.err}`)) out.push("git push rights — gh keeps its token in the system keyring, which the side loop (run from cron or a service) cannot read: run `gh auth login --insecure-storage`");
+  }
   if (has("git")) {
     for (const repo of repos) {
       const why = await pushProblem(repo);
