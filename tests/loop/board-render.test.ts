@@ -1047,7 +1047,7 @@ test("accounts: Settings shows a table with plan and usage, and a second table f
     expect(rows[0].textContent).toContain("91% left");
     expect(rows[0].textContent).toContain("67% left");
     expect(rows[1].querySelector(".usage-none")!.textContent).toBe("out of credits");
-    expect(rows[2].classList.contains("off")).toBe(true);
+    expect(rows[2].classList.contains("dis")).toBe(true);
     expect(rows[2].textContent).toContain("0% left");
     expect(rows.map((x) => x.querySelector(".abtn")?.textContent)).toEqual(["Disable", "Disable", "Enable"]);
     expect(texts(t2, ".thead [role=columnheader]")).toEqual(["Agent", "Folder", "Where"]);
