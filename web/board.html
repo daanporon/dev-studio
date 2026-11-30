@@ -2591,9 +2591,9 @@ function chatTone(state, failing) { return state === "turn started" || state ===
 // A waiting send's status line (U4): how long it has waited and why; a failing one is red, a Send now one says it was asked.
 function chatSendLine(x) {
   if (x.state === "cancelled") return "cancelled";
-  if (x.state !== "queued") return x.state + (x.why ? " · " + x.why : "");
+  if (x.state !== "queued") return x.state + (x.why ? " · " + x.why : "") + (x.via ? " · via " + x.via : "");
   const m = Math.floor((x.age_s || 0) / 60), age = m < 1 ? "<1 min" : m + " min";
-  return (x.failing ? "send failing " + age : x.now ? "send now asked" : "queued " + age) + (x.why ? " · " + x.why : "");
+  return (x.failing ? "send failing " + age : x.now ? "send now asked" : "queued " + age) + (x.why ? " · " + x.why : "") + (x.via ? " · via " + x.via : "");
 }
 // Cancel (every queued send) and Send now (the member's oldest queued send, once, never jumping the queue): one press
 // disables both until the next load, which it asks for at once; a 409 means the loop already typed it.
@@ -2756,7 +2756,7 @@ function chatRows(turns, sends) {
       const t = turns[k];
       if (!used.has(k) && t.from === "operator" && t.via !== "terminal" && norm(t.text) === norm(x.text) && (t.at == null || x.at == null || t.at >= x.at - 60)) { i = k; break; }
     }
-    if (i >= 0) { used.add(i); if (x.files && x.files.length) pair.set(i, x.files); } else left.add(x);
+    if (i >= 0) { used.add(i); if ((x.files && x.files.length) || x.via) pair.set(i, { files: x.files || [], via: x.via || null }); } else left.add(x);
   }
   const oldest = turns.find((t) => t.at != null)?.at;
   const pending = sends.filter((x) => left.has(x)).filter((x) => x.state === "queued" || oldest == null || x.at == null || x.at >= oldest);
@@ -2772,7 +2772,7 @@ function chatRows(turns, sends) {
       while (placed.length && placed[0].done_at < t.at) { const x = placed.shift(); dayLine(x.done_at); rows.push({ send: x }); }
       dayLine(t.at);
     }
-    rows.push(pair.has(k) ? { turn: t, files: pair.get(k) } : { turn: t });
+    rows.push(pair.has(k) ? { turn: t, files: pair.get(k).files, via: pair.get(k).via } : { turn: t });
   }
   for (const x of placed) rows.push({ send: x });
   for (const x of rest) rows.push({ send: x });
@@ -2795,7 +2795,7 @@ function chatTurn(r, source, i, imgUrl, ctl, fileBytes) {
   if (t.role === "user" && t.from === "operator") {
     const own = r.files || [], urlOf = (n) => (own.find((f) => f.name === n) || {}).url || imgUrl(n);
     const imgs = (t.images || []).map((n) => n == null ? null : { url: urlOf(n) }), docs = (t.files || []).map((n) => n == null ? null : { name: n, url: urlOf(n), bytes: (fileBytes || {})[n] });
-    return html`<div key=${i} class="chat-turn op"><div class="bubble">${text}${imgs.length ? html`<${ChatImages} items=${imgs} />` : null}${docs.length ? html`<${ChatFiles} items=${docs} />` : null}</div><span class="chat-time">${time}${t.via === "terminal" && html`<span class="chat-via">${time ? " · " : ""}in Orca</span>`}${text && html`<${CopyBtn} key=${text} text=${text} />`}</span></div>`;
+    return html`<div key=${i} class="chat-turn op"><div class="bubble">${text}${imgs.length ? html`<${ChatImages} items=${imgs} />` : null}${docs.length ? html`<${ChatFiles} items=${docs} />` : null}</div><span class="chat-time">${time}${t.via === "terminal" && html`<span class="chat-via">${time ? " · " : ""}in Orca</span>`}${r.via && html`<span class="chat-via">${time ? " · " : ""}via ${r.via}</span>`}${text && html`<${CopyBtn} key=${text} text=${text} />`}</span></div>`;
   }
   if (t.role === "user" && t.from === "interrupted") return html`<div key=${i} class="chat-turn in"><span>⏹ Interrupted${time ? " · " + time : ""}</span></div>`;
   if (t.role === "user") return html`<div key=${i} class="chat-turn in" title=${text}><span>in${time ? " · " + time : ""}</span><span class="txt">${text}</span></div>`;
@@ -4076,7 +4076,7 @@ function FeedbackPanel({ summary, project, toast, onClose }) {
 
 // Settings: the project's limits (GET/POST api/limits -> limits.sh). Changes apply on the next
 // sweep minute / board refresh; auto_compact_* apply when an agent is next (re)started.
-const SETTINGS_TABS = [["general", "General"], ["roles", "Roles"], ["skills", "Skills"], ["pins", "Pins"], ["accounts", "Accounts"], ["hosts", "Hosts"]];
+const SETTINGS_TABS = [["general", "General"], ["roles", "Roles"], ["skills", "Skills"], ["pins", "Pins"], ["accounts", "Accounts"], ["hosts", "Hosts"], ["mcp", "MCP"]];
 function Settings({ project, projects, accounts, folderOnly, adds, kinds, hosts, at, toast, onClose }) {
   const backend = ((projects || []).find((p) => p.label === project) || {}).studio_backend || "orca";
   const tabAt = (t) => (SETTINGS_TABS.some(([k]) => k === t) ? t : SETTINGS_TABS[0][0]);   // an old `#settings/limits` falls through to General
@@ -4105,7 +4105,7 @@ function Settings({ project, projects, accounts, folderOnly, adds, kinds, hosts,
       <button class="btn sm mclose" style=${{ marginLeft: 6 }} title="Close (Esc)" onClick=${onClose}>✕</button></div>
       <div class="set-note set-backend" style=${{ margin: "8px 16px 0" }}>Backend: <b class="mono">${backend}</b> — the Studio's; new squads start on it. To change it run <code>ds up ${project} --backend ${"<name>"}</code>; squads already running keep theirs.</div>
       ${importing ? html`<div class="set-body"><${ImportPane} project=${project} toast=${toast} onBack=${() => setImporting(false)} onApplied=${() => setRev((n) => n + 1)} /></div>` : html`<div class="set-tabs">${SETTINGS_TABS.map(([k, l]) => html`<button key=${k} class=${"set-tab" + (tab === k ? " on" : "")} onClick=${() => setTab(k)}>${l}</button>`)}</div>
-      <div class=${"set-body" + (searched ? " set-searched" : "")} key=${rev}>${searched && html`<div class="set-search"><input ref=${box} type="search" aria-label="Search settings" placeholder="Search settings" value=${query} onInput=${(e) => setQuery(e.target.value)} />${query && html`<button class="btn sm set-clear" aria-label="Clear search" title="Clear search" onClick=${clearSearch}>✕</button>`}</div>`}${tab === "general" && html`<${LimitsPane} project=${project} toast=${toast} query=${query} onShowAll=${clearSearch} />`}${tab === "roles" && html`<${RolesTab} project=${project} toast=${toast} />`}${tab === "pins" && html`<${PinsTab} project=${project} toast=${toast} />`}${tab === "hosts" && html`<${HostsPane} project=${project} toast=${toast} />`}${tab === "skills" && html`<${SkillsTab} project=${project} toast=${toast} />`}${tab === "accounts" && html`<${AccountsPane} accounts=${accounts} folderOnly=${folderOnly} adds=${adds} kinds=${kinds} hosts=${hosts} project=${project} toast=${toast} />`}</div>`}</div></div>`;
+      <div class=${"set-body" + (searched ? " set-searched" : "")} key=${rev}>${searched && html`<div class="set-search"><input ref=${box} type="search" aria-label="Search settings" placeholder="Search settings" value=${query} onInput=${(e) => setQuery(e.target.value)} />${query && html`<button class="btn sm set-clear" aria-label="Clear search" title="Clear search" onClick=${clearSearch}>✕</button>`}</div>`}${tab === "general" && html`<${LimitsPane} project=${project} toast=${toast} query=${query} onShowAll=${clearSearch} />`}${tab === "roles" && html`<${RolesTab} project=${project} toast=${toast} />`}${tab === "pins" && html`<${PinsTab} project=${project} toast=${toast} />`}${tab === "hosts" && html`<${HostsPane} project=${project} toast=${toast} />`}${tab === "mcp" && html`<${McpPane} toast=${toast} />`}${tab === "skills" && html`<${SkillsTab} project=${project} toast=${toast} />`}${tab === "accounts" && html`<${AccountsPane} accounts=${accounts} folderOnly=${folderOnly} adds=${adds} kinds=${kinds} hosts=${hosts} project=${project} toast=${toast} />`}</div>`}</div></div>`;
 }
 
 // side-loop-host U17: Settings → Hosts. A row per host with its state; the row opens that host's machine keys (U25),
@@ -4176,6 +4176,42 @@ function HostsPane({ project, toast }) {
     ${data.pending.length > 0 && html`<p class="set-note">Waiting to join: ${data.pending.join(", ")} — Accept or Reject on its Needs-you card.</p>`}
     <div class="host-join"><p class="set-note">To add a side host, run this on it:</p><code class="mono join-cmd">${data.join.command}</code>
       ${data.join.note && html`<p class="set-note">${data.join.note}</p>`}${data.join.hint && html`<p class="set-note awarn join-hint">${data.join.hint}</p>`}</div>
+  </div>`;
+}
+
+// Settings → MCP (hermes-dev-studio-mcp U5): the MCP clients the operator allows, one row each with read-only or full
+// and last used, and Remove (POST api/mcp-client-remove). No Add here: a token is only ever printed in a terminal.
+function McpPane({ toast }) {
+  const [data, setData] = useState(null), [error, setError] = useState(null);
+  const load = async () => {
+    try {
+      const r = await fetch("api/mcp-clients", { cache: "no-store" }), b = await r.json();
+      if (!r.ok) throw new Error(b.error || "HTTP " + r.status);
+      setData(b); setError(null);
+    } catch (e) { setError(String(e.message || e)); }
+  };
+  useEffect(() => { load(); const t = setInterval(load, 10000); return () => clearInterval(t); }, []);
+  const say = sayFor(toast);
+  const remove = async (name) => {
+    if (!confirm("Remove MCP client " + name + "? Its token stops working on its next call.")) return;
+    try {
+      const why = await refusal(await post("api/mcp-client-remove", { name }));
+      say(why ? "not removed: " + why : "client " + name + " removed");
+    } catch (e) { say("not removed: " + (e.message || e)); }
+    load();
+  };
+  if (!data) return html`<div class="mut">${error ? "MCP clients unavailable: " + error : "loading…"}</div>`;
+  const used = (c) => c.last_used_at == null ? "never used" : "last used " + new Date(c.last_used_at * 1000).toLocaleString();
+  return html`<div class="mcp-pane">
+    <p class="set-note">Clients that may call this board's MCP server. A full client acts as you: it answers questions and chats with agents.</p>
+    ${error && html`<p class="set-note awarn">not updated: ${error}</p>`}
+    ${data.clients.length === 0 && html`<p class="set-note">No client yet.</p>`}
+    ${data.clients.map((c) => html`<div key=${c.name} class="host mcp-client" data-client=${c.name}>
+      <div class="mrow"><div><div class="al"><span class="mono">${c.name}</span> <span class="bdg where">${c.read_only ? "read-only" : "full"}</span></div>
+          <div class="lu">${used(c)}</div></div>
+        <div class="mbtns"><button class="abtn mcp-remove" onClick=${() => remove(c.name)}>Remove</button></div></div>
+    </div>`)}
+    <div class="host-join"><p class="set-note">To add a client, run this in a terminal (the token is shown once, there only):</p><code class="mono join-cmd">${data.add_command}</code></div>
   </div>`;
 }
 
