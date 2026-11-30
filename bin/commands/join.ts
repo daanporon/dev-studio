@@ -29,6 +29,7 @@ import { ensureHostKey, fingerprint, linkListenHint, nameProblem, PENDING_TTL_S,
 import { readSideConfig, writeSideConfig } from "../lib/loop-unit.ts";
 import { readSideStatus } from "../link/side.ts";
 import { herdrBin } from "../backend/herdr-bin.ts";
+import { defaultDeps, githubCheck, toolsCheck } from "../lib/host-checks.ts";
 import { startHerdr } from "../backend/herdr.ts";
 import { tmuxBackend } from "../backend/tmux.ts";
 import { type ServerHandle, serverAlive, stopServer } from "../backend/server-unit.ts";
@@ -105,23 +106,17 @@ async function pushProblem(repo: string): Promise<string | null> {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
-/** Everything this host lacks, one line each with its fix. */
+/** Everything this host lacks, one line each with its fix: the shared host checks (tools, github login) plus the push dry-run. */
 async function missing(repos: string[]): Promise<string[]> {
-  const has = (t: string) => Bun.which(t, { PATH: process.env.PATH ?? "" }) !== null;
-  const fixes: Record<string, string> = {
-    git: "install git",
-    jq: "install jq",
-    claude: "install Claude Code and run `claude login`",
-    crontab: "install cron: its line keeps the side loop running",
-  };
-  const out = Object.entries(fixes).filter(([t]) => !has(t)).map(([t, fix]) => `${t} — ${fix}`);
-  if (!has("tmux") && !herdrBin()) out.push("tmux — install tmux (or herdr): a side host's agents run in it");
-  if (!has("gh")) out.push("git push rights — gh is not installed: install it (https://cli.github.com/) and run `gh auth login`");
-  else {
-    const st = await sh(["gh", "auth", "status"]);
-    if (st.rc !== 0) out.push("git push rights — gh is not logged in: run `gh auth login` (and `gh auth setup-git` for https remotes)");
-    else if (/\(keyring\)/.test(`${st.out}\n${st.err}`)) out.push("git push rights — gh keeps its token in the system keyring, which the side loop (run from cron or a service) cannot read: run `gh auth login --insecure-storage`");
+  const d = defaultDeps();
+  const out: string[] = [];
+  for (const c of toolsCheck(d, { side: true, agents: ["claude"], bun: false })) {
+    if (c.status !== "fail") continue;
+    out.push(`${c.detail.split(" ")[0]} — ${c.fix}`);
   }
+  const gh = await githubCheck(d, "side loop");
+  if (gh.status === "fail") out.push(`git push rights — ${gh.detail}: ${gh.fix}`);
+  const has = (t: string) => d.which(t);
   if (has("git")) {
     for (const repo of repos) {
       const why = await pushProblem(repo);

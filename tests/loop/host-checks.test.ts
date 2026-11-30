@@ -1,0 +1,110 @@
+// host-checks.test.ts — ds-doctor U1: each host check, run over a fake runner, gives its pass/warn/fail and fix text.
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { backendChecks, diskChecks, githubCheck, loginChecks, repoChecks, runChecks, toolsCheck, type Deps, type Run } from "../../bin/lib/host-checks.ts";
+import { open, type Store } from "../../bin/loop/core/store.ts";
+
+const temps: string[] = [], stores: Store[] = [];
+afterEach(() => {
+  for (const s of stores.splice(0)) { try { s.close(); } catch { /* closed */ } }
+  for (const t of temps.splice(0)) rmSync(t, { recursive: true, force: true });
+});
+const temp = () => { const d = mkdtempSync(join(tmpdir(), "zzhostchecks-")); temps.push(d); return d; };
+
+const deps = (o: { have?: string[]; run?: Run; disks?: Deps["disks"]; herdr?: string | null } = {}): Deps => ({
+  run: o.run ?? (async () => ({ rc: 0, out: "", err: "" })),
+  which: (b) => (o.have ?? ["git", "jq", "bun", "gh", "tmux", "crontab", "claude"]).includes(b),
+  env: { PATH: "/x" },
+  herdr: () => o.herdr ?? null,
+  disks: o.disks ?? (() => []),
+});
+
+describe("tools", () => {
+  test("a missing tool is one fail line with its fix", () => {
+    const r = toolsCheck(deps({ have: ["git", "bun"] }), { side: false });
+    expect(r).toEqual([{ check: "tools", status: "fail", detail: "jq is not on the loop's PATH", fix: "install jq" }]);
+  });
+  test("a side host also needs crontab and tmux or herdr", () => {
+    const r = toolsCheck(deps({ have: ["git", "jq", "bun"] }), { side: true });
+    expect(r.map((c) => c.detail.split(" ")[0])).toEqual(["crontab", "tmux"]);
+    expect(toolsCheck(deps({ have: ["git", "jq", "bun", "crontab"], herdr: "/h" }), { side: true })[0].status).toBe("pass");
+  });
+  test("an agent kind with an account needs its binary", () => {
+    expect(toolsCheck(deps({ have: ["git", "jq", "bun"] }), { side: false, agents: ["codex"] })[0].detail).toContain("codex");
+  });
+  test("all present passes", () => expect(toolsCheck(deps(), { side: true, agents: ["claude"] })[0].status).toBe("pass"));
+});
+
+describe("github login", () => {
+  const gh = (out: string, rc = 0) => deps({ run: async () => ({ rc, out, err: "" }) });
+  test("a token in the keyring fails with the insecure-storage fix", async () => {
+    const c = await githubCheck(gh("  ✓ Logged in to github.com account me (keyring)"));
+    expect(c.status).toBe("fail");
+    expect(c.fix).toContain("gh auth login --insecure-storage");
+  });
+  test("not logged in fails, logged in passes, no gh fails", async () => {
+    expect((await githubCheck(gh("", 1))).detail).toContain("not logged in");
+    expect((await githubCheck(gh("Logged in (GH_TOKEN)"))).status).toBe("pass");
+    expect((await githubCheck(deps({ have: [] }))).detail).toContain("not installed");
+  });
+});
+
+describe("repo access", () => {
+  test("a git ls-remote that cannot read a username fails", async () => {
+    const run: Run = async () => ({ rc: 128, out: "", err: "fatal: could not read Username for 'https://github.com': terminal prompts disabled" });
+    const [c] = await repoChecks(deps({ run }), ["https://github.com/o/r.git"]);
+    expect(c.status).toBe("fail");
+    expect(c.detail).toContain("could not read Username");
+  });
+  test("a readable repo passes, and the read never prompts", async () => {
+    let env: Record<string, string | undefined> | undefined;
+    const run: Run = async (_c, o) => { env = o?.env; return { rc: 0, out: "abc\tHEAD", err: "" }; };
+    expect((await repoChecks(deps({ run }), ["r"]))[0].status).toBe("pass");
+    expect(env?.GIT_TERMINAL_PROMPT).toBe("0");
+  });
+});
+
+describe("agent logins", () => {
+  test("a login folder without credentials fails, with them passes, absent fails", () => {
+    const root = temp(), bare = join(root, "bare"), ok = join(root, "ok");
+    mkdirSync(bare); mkdirSync(ok);
+    writeFileSync(join(ok, ".credentials.json"), "{}");
+    const r = loginChecks([
+      { agent: "claude", account: "bare", dir: bare },
+      { agent: "claude", account: "ok", dir: ok },
+      { agent: "claude", account: "gone", dir: join(root, "gone") },
+    ]);
+    expect(r.map((c) => c.status)).toEqual(["fail", "pass", "fail"]);
+    expect(r[0].detail).toContain("no credentials");
+  });
+});
+
+describe("backend", () => {
+  test("orca not answering fails; tmux on PATH passes", async () => {
+    expect((await backendChecks(deps({ run: async () => ({ rc: 1, out: "", err: "" }) }), ["orca"]))[0].status).toBe("fail");
+    expect((await backendChecks(deps({ have: ["orca", "tmux"] }), ["orca", "tmux"])).map((c) => c.status)).toEqual(["pass", "pass"]);
+    expect((await backendChecks(deps({ have: [] }), ["tmux"]))[0].status).toBe("fail");
+  });
+});
+
+describe("disk", () => {
+  const at = (pct: number): Deps["disks"] => (p) => p.map((path) => ({ path, total_kb: 1000, free_kb: pct * 10 }));
+  test("6% free fails against the 20% limit, 50% passes, limit 0 is off", () => {
+    expect(diskChecks(deps({ disks: at(6) }), [tmpdir()], 20)[0]).toMatchObject({ check: "disk", status: "fail" });
+    expect(diskChecks(deps({ disks: at(50) }), [tmpdir()], 20)[0].status).toBe("pass");
+    expect(diskChecks(deps({ disks: at(6) }), [tmpdir()], 0)[0].status).toBe("pass");
+  });
+});
+
+describe("runChecks", () => {
+  test("runs every check of a host through the deps", async () => {
+    const s = open(temp()); stores.push(s);
+    const r = await runChecks(s, { side: false, deps: deps({ have: ["git", "bun"], disks: () => [{ path: "/", total_kb: 100, free_kb: 6 }] }), repos: [], roots: [] });
+    const by = (n: string) => r.filter((c) => c.check === n).map((c) => c.status);
+    expect(by("tools")).toEqual(["fail"]);
+    expect(by("github login")).toEqual(["fail"]);
+    expect(by("disk")).toEqual(["fail"]);
+  });
+});
