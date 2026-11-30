@@ -1611,17 +1611,17 @@ function AccountsPane({ accounts, folderOnly, adds, kinds, hosts, project, toast
           ${!a.login && !a.credits && (known || a.limited) ? html`<div data-l="5-hour"><${UsageCell} pct=${a.session_pct} reset=${a.session_reset} /></div><div data-l="7-day"><${UsageCell} pct=${a.weekly_pct} reset=${a.weekly_reset} /></div>`
             : html`<div class="unk usage-none" data-l="Usage">${none}${a.credits && html`<${CreditsNote} c=${a.credits} />`}</div>`}
           <div data-l="Free resets"><${ResetsCell} a=${a} /></div>
-          <span data-l="Where">${a.tag && html`<span class="bdg where">${a.tag}</span>`}</span>
+          <span data-l="Where">${a.tag && html`<span class="bdg where" title=${(a.hosts || []).length > 1 ? "holds a login on: " + a.hosts.join(", ") : undefined}>${[a.tag, ...(a.hosts || [])].join(" · ")}</span>`}</span>
           <span data-l="State">${a.default && html`<span class="bdg">default</span>`}${a.disabled && html`<span class="bdg">disabled</span>`}${state && html`<span class="bdg limited">${state}</span>`}</span>
           <div class="mbtns">${a.move && html`<${MoveButton} a=${a} toast=${toast} />`}${accountSwitch(a, accounts, project, toast)}</div></div>`;
       })}</div>`}
     ${folderOnly.length > 0 && html`<h4 class="acct-h">Login folders no account uses</h4><div class="acct-tbl acct-folders" role="table" aria-label="Login folders no account uses">
       <div class="mrow trow thead" role="row">${["Agent", "Folder", "Where"].map((h) => html`<span key=${h} role="columnheader">${h}</span>`)}<span></span></div>
-      ${folderOnly.map((f) => html`<div class="mrow trow" key=${f.agent + "/" + f.folder} role="row"><span data-l="Agent"><span class="mark">${f.agent}</span></span>
+      ${folderOnly.map((f) => html`<div class="mrow trow" key=${(f.host || "") + f.agent + "/" + f.folder} role="row"><span data-l="Agent"><span class="mark">${f.agent}</span></span>
         <div data-l="Folder"><div class="al"><span class="t" title=${f.folder}>${f.folder}</span></div>
-          <div class="lu">a login folder no account uses${f.login_short ? " · login " + f.login_short : ""}</div>${acctWarnings(f)}</div>
+          <div class="lu">a login folder no account uses${f.login_short ? " · login " + f.login_short : ""}${f.host ? " · log in there with Add account → Host, or run `ds account add` on main" : ""}</div>${acctWarnings(f)}</div>
         <span data-l="Where"><span class="bdg where">${f.tag}</span></span>
-        <div class="mbtns">${addable(f.agent) && html`<button class="abtn acct-add-folder" onClick=${() => setAdding({ agent: f.agent, dir: f.folder })}>Add</button>`}</div></div>`)}</div>`}
+        <div class="mbtns">${!f.host && addable(f.agent) && html`<button class="abtn acct-add-folder" onClick=${() => setAdding({ agent: f.agent, dir: f.folder })}>Add</button>`}</div></div>`)}</div>`}
     ${adding && html`<${AddAccountDialog} start=${adding} kinds=${kinds} hosts=${hosts || []} project=${project} toast=${toast} onClose=${() => setAdding(null)} />`}
   </div>`;
 }
@@ -4290,6 +4290,13 @@ function Settings({ project, projects, accounts, folderOnly, adds, kinds, hosts,
 // side-loop-host U17: Settings → Hosts. A row per host with its state; the row opens that host's machine keys (U25),
 // each with where its value comes from. Writes go as `requests` rows (POST api/host).
 const hostAge = (s) => s == null ? "never" : (s < 60 ? s + "s" : fmtAge(Math.floor(s / 60))) + " ago";
+// U35: a host's Logins line: one entry per agent scanned there; a down link shows the last scan's age.
+const hostLogins = (h) => {
+  if (h.main) return "Logins: see Accounts";
+  if (!h.logins) return "Logins: not scanned yet";
+  const what = (e) => e.agent + " " + (e.state === "account" ? e.account : e.state === "unlisted" ? "login not on the list" : "not logged in");
+  return "Logins: " + h.logins.entries.map(what).join(" · ") + (h.online ? "" : " (last scan " + hostAge(h.logins.scan_age_s) + ")");
+};
 const hostFacts = (h) => [
   h.main ? "main" : h.online ? "online" : "offline",
   h.commit && ("commit " + h.commit + (h.main || !h.main_commit ? "" : " (main " + h.main_commit + ")")),
@@ -4347,7 +4354,7 @@ function HostsPane({ project, toast }) {
     ${data.hosts.map((h) => html`<div key=${h.name} class="host" data-host=${h.name}>
       <div class="mrow"><div><div class="al"><button class="abtn host-open" aria-expanded=${open === h.name} onClick=${() => setOpen(open === h.name ? null : h.name)}>${open === h.name ? "▾" : "▸"} ${h.name}</button>
           ${h.behind && html`<span class="bdg where" title=${h.behind}>behind</span>`}${h.drain && html`<span class="bdg where">draining</span>`}${h.fenced && html`<span class="bdg where">fenced</span>`}</div>
-          <div class="lu">${hostFacts(h)}</div>${h.behind && html`<div class="lu awarn">${h.behind}</div>`}</div>
+          <div class="lu">${hostFacts(h)}</div><div class="lu host-logins">${hostLogins(h)}</div>${h.behind && html`<div class="lu awarn">${h.behind}</div>`}</div>
         <div class="mbtns">${!h.main && html`<button class="abtn host-remove" onClick=${() => remove(h.name)}>Remove</button>`}</div></div>
       ${open === h.name && html`<div class="host-keys">${h.main && html`<p class="set-note">Main's seats are each project's max_builders, on the General tab.</p>`}
         ${h.keys.map((k) => html`<${HostKeyRow} key=${k.key} host=${h.name} main=${h.main} k=${k} toast=${toast} reload=${load} />`)}</div>`}
