@@ -48,7 +48,9 @@ export BACKEND="$stub" STUB_LOG="$ulog"
 # Not installed (the check fails), the install marks it installed; the loop "starts".
 installed="$tmp/installed"
 export DS_UP_INSTALL_CHECK="test -e '$installed'" DS_UP_INSTALL="echo installing >> '$tmp/install.log'; touch '$installed'" DS_UP_LOOP=true
-up() { "$ROOT/bin/ds" up-ts "$@" 2>&1; }
+up() { "$ROOT/bin/ds" up-ts --no-doctor "$@" 2>&1; }
+sql() { "$(command -v bun)" -e 'import { open } from "'"$ROOT"'/bin/loop/core/store.ts"; const s = open(); const r = s.db.query(process.argv[1]).all(); s.close(); for (const x of r) console.log(Object.values(x as object).join("|"));' "$1"; }
+up_doctor() { "$ROOT/bin/ds" up-ts "$@" 2>&1; }   # ds-doctor U4: the doctor step on
 start_loop() { "$(command -v bun)" "$ROOT/tests/lib/up-loop.ts" "$1" "$2" "$tmp/sum-$1" & loop_pid=$!; }
 summary() { cat "$tmp/sum-$1" 2>/dev/null; }
 
@@ -77,6 +79,13 @@ check "orca again: no second install" "1" "$(grep -c installing "$tmp/install.lo
 has "orca again: the Studio left alone" "already runs in wt_zzup ($handle): left alone" "$out"
 sleep 1
 has "orca again: still one Studio start" "starts=1 " "$(summary zzup)"
+
+# 2b. ds-doctor U4: without --no-doctor `ds up` ends by asking the loop for main's own block (--host local), exit 0 either way.
+out="$(STUB_TERMS="{\"result\":{\"terminals\":[{\"handle\":\"$handle\",\"worktreeId\":\"wt_zzup\",\"title\":\"claude\",\"agentIdentity\":\"claude\",\"connected\":true}]}}" DS_UP_DOCTOR_WAIT_S=40 up_doctor "$src" --label zzup)"; rc=$?
+check "doctor step: exit 0" "0" "$rc"
+has "doctor step: main's block" "up: local" "$out"
+has "doctor step: a check line" "up:   disk " "$out"
+check "doctor step: asked for this host only" "local" "$(sql "SELECT json_extract(payload, '$.host') FROM requests WHERE kind = 'doctor' ORDER BY id DESC LIMIT 1")"
 stop_loop
 
 # 3. --force-new, or another repo, on a label already up: refused.
@@ -128,7 +137,6 @@ check "tmux again: the same worktree" "$wt" "$(jq -r .studio_wt "$disp")"
 # nothing changes; with no open squad the Studio moves to herdr in its own worktree, keeping its member row
 # (account history). herdr is a stub binary: the loop's fake herdr runs the terminals.
 printf '#!/bin/sh\nexit 0\n' > "$tmp/herdr"; chmod +x "$tmp/herdr"; export DS_HERDR_BIN="$tmp/herdr"
-sql() { "$(command -v bun)" -e 'import { open } from "'"$ROOT"'/bin/loop/core/store.ts"; const s = open(); const r = s.db.query(process.argv[1]).all(); s.close(); for (const x of r) console.log(Object.values(x as object).join("|"));' "$1"; }
 sql "INSERT INTO squads (project, topic, status, observed_at, updated_at) VALUES ('zzup-tmux', 'zzparked', 'suspended', 1, 1)" >/dev/null
 member="$(sql "SELECT id FROM members WHERE project = 'zzup-tmux' AND squad = '_studio'")"
 out="$(up zzup-tmux --backend herdr)"; rc=$?
