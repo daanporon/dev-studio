@@ -1030,13 +1030,21 @@ test("accounts: Settings shows a table with plan and usage, and a second table f
     ...board,
     accounts: [
       account({ account: "max", label: "Maxer", plan: "Max", session_pct: 9, weekly_pct: 33, tag: "ds only" }),
-      account({ agent: "muse", account: "out", label: "Outer", plan: null, session_pct: null, weekly_pct: null, credits: { notice: "", link: null }, tag: "ds only", resets: { state: "not_reported" } }),
+      account({ agent: "muse", account: "out", label: "Outer", plan: null, session_pct: 50, weekly_pct: 40, credits: { notice: "balance too low", link: "https://example.test/billing" }, tag: "ds only", resets: { state: "not_reported" } }),
       account({ agent: "codex", account: "off", label: "Offy", plan: null, disabled: true, session_pct: 50, weekly_pct: 100, tag: "ds only" }),
     ],
     account_folders: [{ agent: "claude", tag: "folder only", folder: "/x/lone", login_short: null, dup_folders: null }],
     account_kinds: [{ agent: "claude" }],
   });
   try {
+    // the board's Accounts section: an out-of-credits account shows that, not its usage numbers (U16)
+    const arows = [...r.root.querySelector("#accounts")!.querySelectorAll(".arow:not(.head)")] as any[];
+    const outRow = arows.find((x) => x.textContent.includes("Outer"))!;
+    expect(outRow.querySelector(".unk.wide")!.textContent).toContain("out of credits");
+    expect(outRow.querySelector(".unk.wide")!.textContent).toContain("balance too low");
+    expect(outRow.textContent).not.toContain("50% left");
+    expect(outRow.textContent).not.toContain("usage unknown");
+    expect(arows.find((x) => x.textContent.includes("Maxer"))!.textContent).toContain("91% left");
     r.root.querySelector("#accounts")!.querySelector(".amanage")!.dispatchEvent(new r.window.MouseEvent("click", { bubbles: true }));
     await new Promise((res) => setTimeout(res, 30));
     const pane = r.root.querySelector(".acct-pane")!;
@@ -1046,7 +1054,9 @@ test("accounts: Settings shows a table with plan and usage, and a second table f
     expect(rows.map((x) => texts(x, ".tplan")[0])).toEqual(["Max", "—", "—"]);
     expect(rows[0].textContent).toContain("91% left");
     expect(rows[0].textContent).toContain("67% left");
-    expect(rows[1].querySelector(".usage-none")!.textContent).toBe("out of credits");
+    expect(rows[1].querySelector(".usage-none")!.textContent).toBe("out of credits · balance too low · fix the billing");
+    expect(rows[1].textContent).not.toContain("50% left");
+    expect(rows[1].textContent).not.toContain("usage unknown");
     expect(rows[2].classList.contains("dis")).toBe(true);
     expect(rows[2].textContent).toContain("0% left");
     expect(rows.map((x) => x.querySelector(".abtn")?.textContent)).toEqual(["Disable", "Disable", "Enable"]);
