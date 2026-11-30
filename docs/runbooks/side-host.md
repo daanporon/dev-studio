@@ -54,6 +54,10 @@ go unchanged, and main's own worktrees keep the squad's provider.
 **Settings** for one host: `bin/ds host show <name>`, `bin/ds host set <name> <key> <value>`,
 `bin/ds host rm <name> <key>`, or the board's Settings → Hosts.
 
+**Logins** on a host: Settings → Hosts shows a Logins line per side host (each agent scanned there: the account it is linked
+to, `login not on the list`, or `not logged in`). Settings → Accounts names a host beside an account's Where, and lists a
+side host's login no account has under "Login folders no account uses".
+
 ## Drain
 
 Draining stops new starts on a host. The members it already runs carry on, finish and may restart there.
