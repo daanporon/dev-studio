@@ -4993,12 +4993,13 @@ function App() {
     ${flowUnit && (() => { const sq = squads.find((x) => x.label === flowUnit.label && x.topic === flowUnit.topic), un = sq && (sq.units || []).find((x) => x.slug === flowUnit.slug);
       return un ? html`<${UnitDetails} s=${sq} u=${un} toast=${setToast} ask=${flowUnit.ask} onAsk=${setAsk} onShow=${showMember} card=${flowUnit.card} onPlan=${setPlan} planOpen=${!!plan} onClose=${() => setFlowUnit(null)} />`
         : html`<${FlowCardDetails} card=${flowUnit.card} now=${Date.now() / 1000} onAsk=${setAsk} onClose=${() => setFlowUnit(null)} />`; })()}
-    ${data.accounts && (() => {
+    ${(data.accounts || (data.account_adds || []).length > 0) && (() => {
       // The strip: enabled logins, and a disabled account while a role still runs on it (`strip`); the rest is in Settings' Accounts tab.
-      const rows = data.accounts.filter((a) => a.strip !== false), hidden = data.accounts.filter((a) => a.strip === false && !a.merged_into).length + (data.account_folders || []).length;
+      const accts = data.accounts || [], adds = data.account_adds || [], rows = accts.filter((a) => a.strip !== false), hidden = accts.filter((a) => a.strip === false && !a.merged_into).length + (data.account_folders || []).length;
       return html`<details class="acc-sec" id="accounts" open=${accOpen} onToggle=${(e) => { const o = e.currentTarget.open; if (o !== accOpen) { setAccOpen(o); lstore.set("b:accts", o); } }}>
       <summary>Accounts<small>${rows.length} · 5-hour and 7-day usage left${hidden > 0 ? " · " + hidden + " hidden" : ""}</small><span class="asof">${asOf(data.as_of && data.as_of.accounts)}</span></summary>
       ${data.project && html`<div class="sqhead acc-head"><div class="sqctl"><button class="btn sm amanage" title="Add, move and switch accounts in Settings" onClick=${() => { location.hash = "#settings/accounts"; }}>Manage</button></div></div>`}
+      ${adds.map((a) => html`<${AccountAdd} key=${a.id} a=${a} toast=${setToast} />`)}
       ${rows.length > 0 && html`<div class="acct-tbl tbl"><div class="arow head"><span></span><span>Account</span><span>5-hour</span><span>7-day</span><span>Free resets</span><span>In use</span></div>
         ${rows.map((a) => { const k = a.agent + "/" + a.account; return html`<${AccountRow} key=${k} a=${a} all=${data.accounts} toast=${setToast} project=${data.project} isDefault=${!!a.default} open=${acctOpen.has(k)} onToggle=${() => toggleAcct(k)} />`; })}</div>`}</details>`; })()}
 
