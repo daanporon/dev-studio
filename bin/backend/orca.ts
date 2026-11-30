@@ -15,6 +15,8 @@ import { bashQ, claudeLine, claudeSettings, markTrusted, orcaData, systemJsonDir
 import { defaultAccount, folderOf, knownFolders, listAccounts, type AccountRow } from "../lib/account-dirs.ts";
 import { jsonField } from "../lib/account-kinds/claude.ts";
 import { findKind, KINDS, kindEnv, kindOf } from "../lib/account-kinds/index.ts";
+import { darwinReader, isUnknown } from "../loop/io/proc.ts";
+import type { DarwinProc } from "../loop/io/proc-darwin.ts";
 
 type Env = Record<string, string | undefined>;
 type Sink = (b: string | Uint8Array) => void;
@@ -614,29 +616,22 @@ export async function orcaAccounts(ctx: Ctx): Promise<string[] | null> {
   } catch (e) { if (e instanceof JqError) return null; throw e; }
 }
 
-/** Muse's short-lived subcommands (U21e): a `muse usage` or `muse skills` beside a member's own muse is a
- *  helper, not a second main agent. A first argument that is not one of these (a prompt, a flag, `resume`,
- *  `attach`, `serve`) is a muse the member runs. */
-const MUSE_HELPERS = new Set(["exec", "config", "export", "trace", "model-profile", "skills", "voice", "plugins",
-  "sandbox", "schema", "sessions", "session-message", "mcp", "auth", "login", "logout", "usage", "init"]);
-/** agent_accounts: the `agent-accounts` verb, from $DS_PROC (default /proc). A top-level agent (no agent
- *  above it in its parent chain) is its member's own agent and prints a main line,
- *  "<cwd>\tmain\t<agent>\t<model>\t<account>\t<effort>\t<pid>\t<start>\t<rss>" (U149: its --model and
- *  --effort flags, pid, start in epoch seconds and RSS in kB, each "-" when unread). Any other agent
- *  process prints a sub line, "<cwd>\tsub\t<agent>\t<model>\t<account>[\t<effort>]" (U105: the effort only
- *  when it has one). A headless `claude -p` (U98) and a headless codex (`codex exec`, `codex app-server`,
- *  U152) and a `muse <subcommand>` (U21e, MUSE_HELPERS) are always sub lines; a claude without -p under another claude is skipped (the top claude is the
- *  member's own agent), and so is a process whose environ (a claude's account) or cwd can't be read.
- *  Muse's versioned binary (comm "muse-bin-<version>") is muse. Lines come in pid order (the shell's came
- *  in bash's hash order); everything is read and printed as bytes. */
-export function agentAccounts(env: Env): string {
-  const proc = env.DS_PROC || "/proc";
-  const dirBytes = (p: string): string => bytes(p).replace(/\/$/, "");
-  const data = bytes(orcaData(env));
-  const folders = new Map(KINDS.filter((k) => k.envVar).map((k) => [k.agent, {
-    sys: dirBytes(k.agent === "claude" ? claudeSys(env) : k.systemDir(env)),
-    table: knownFolders(stateRootOf(env), k.agent, env).map(([f, id]) => [dirBytes(f), id] as const),
-  }]));
+/** What the agent walk reads of the process table: every pid's comm (muse's versioned name already "muse") and
+ *  parent, and for one pid its argv lines, environment (null: unreadable), cwd (null: unreadable) and a main
+ *  line's start (epoch s) and RSS (kB), each "-" when unread. Strings are bytes (latin1), as /proc gives them. */
+type AgentTable = {
+  comm: Map<string, string>; parent: Map<string, string>;
+  argv(pid: string): string[] | null; environ(pid: string): string[] | null; cwd(pid: string): string | null;
+  startRss(pid: string): [string, string];
+};
+/** The walk could not read the process table (U31: a failed or timed-out `ps` or `lsof` on macOS): the verb
+ *  prints nothing and exits non-zero, never 0 with no lines. */
+export class AgentWalkUnknown extends Error {}
+const isAgentName = (c: string | undefined) => c === "claude" || c === "muse" || c === "codex";
+const agentName = (c: string): string => (c.startsWith("muse-") ? "muse" : c);
+
+/** The Linux table, from $DS_PROC (default /proc). No table (no such folder) reads as no processes. */
+function procTable(env: Env, proc: string): AgentTable {
   const read = (f: string): string | null => { try { return latin1(readFileSync(f)); } catch { return null; } };
   /** `read -r v < f`: the first line, ends trimmed; null when there is no full line. */
   const readLine = (f: string): string | null => {
@@ -654,10 +649,10 @@ export function agentAccounts(env: Env): string {
     if (c === null || line === null) continue;
     let rest = line.includes(") ") ? line.slice(line.lastIndexOf(") ") + 2) : line;   // after the comm: state ppid pgrp …
     if (rest.includes(" ")) rest = rest.slice(rest.indexOf(" ") + 1);
-    if (c.startsWith("muse-")) c = "muse";
+    c = agentName(c);
     comm.set(pid, c);
     parent.set(pid, rest.includes(" ") ? rest.slice(0, rest.indexOf(" ")) : rest);
-    if (c === "claude" || c === "muse" || c === "codex") stat.set(pid, rest);
+    if (isAgentName(c)) stat.set(pid, rest);
   }
   // A main's start time is the boot time plus stat field 22 (clock ticks since boot); its RSS is field 24
   // (pages). No btime in the process table's stat (a fake /proc): start reads "-".
@@ -668,13 +663,89 @@ export function agentAccounts(env: Env): string {
     const t = spawnSync(["getconf", "CLK_TCK"], env), p = spawnSync(["getconf", "PAGESIZE"], env);
     tck = Number(t.code === 0 ? chomp(t.out) : "100") || 100; page = Number(p.code === 0 ? chomp(p.out) : "4096") || 4096;
   };
-  const isAgent = (c: string | undefined) => c === "claude" || c === "muse" || c === "codex";
-  const argLines = (pid: string): string[] | null => {
-    const f = `${proc}/${pid}/cmdline`;
-    if (!readable(f)) return null;
-    const t = read(f);
-    return t === null ? null : t.replace(/\0/g, "\n").split("\n");
+  return {
+    comm, parent,
+    argv(pid) {
+      const f = `${proc}/${pid}/cmdline`;
+      if (!readable(f)) return null;
+      const t = read(f);
+      return t === null ? null : t.replace(/\0/g, "\n").split("\n");
+    },
+    environ(pid) {
+      const f = `${proc}/${pid}/environ`;
+      const e = readable(f) ? read(f) : null;
+      return e === null ? null : e.split("\0").slice(0, -1);
+    },
+    cwd(pid) {
+      try { return latin1(readlinkSync(`${proc}/${pid}/cwd`, { encoding: "buffer" })).replace(/\n+$/, ""); } catch { return null; }
+    },
+    startRss(pid) {
+      const st = (stat.get(pid) ?? "").trim().split(/[ \t\n]+/);
+      let start = "-", rss = "-";
+      if (/^[0-9]+$/.test(btime) && /^[0-9]+$/.test(st[18] ?? "")) { conf(); start = String(Number(btime) + Math.floor(Number(st[18]) / tck)); }
+      if (/^[0-9]+$/.test(st[20] ?? "")) { conf(); rss = String(Math.floor(Number(st[20]) * page / 1024)); }
+      return [start, rss];
+    },
   };
+}
+
+/** The macOS table (U31), from the U27 reader: one `ps -ax` scan (pid, ppid, comm, start, RSS, argv), its
+ *  batched `lsof` (cwd), and one batched `ps -E` for the environment of this uid's agent pids (another uid's
+ *  reads as unreadable). An agent is known by its comm, else by argv[0]'s basename (a native claude runs a
+ *  versioned binary, `~/.local/share/claude/versions/<v>`). Any read that fails throws AgentWalkUnknown. */
+function darwinTable(d: DarwinProc): AgentTable {
+  const snap = d.take(), boot = d.bootTime();
+  if (isUnknown(snap) || boot === null) throw new AgentWalkUnknown("ps did not answer");
+  const files = snap.files;
+  if (isUnknown(files)) throw new AgentWalkUnknown("lsof did not answer");
+  const comm = new Map<string, string>(), parent = new Map<string, string>();
+  const me = process.getuid?.() ?? -1, mine: number[] = [];
+  for (const p of snap.procs.values()) {
+    let c = agentName(p.comm);
+    if (!isAgentName(c)) { const a0 = agentName(basename(p.argv[0] ?? "")); if (isAgentName(a0)) c = a0; }
+    comm.set(String(p.pid), bytes(c));
+    parent.set(String(p.pid), String(p.ppid));
+    if (isAgentName(c) && p.uid === me) mine.push(p.pid);
+  }
+  const envs = d.environ(mine.sort((a, b) => a - b));
+  if (isUnknown(envs)) throw new AgentWalkUnknown("ps -E did not answer");
+  const proc = (pid: string) => snap.procs.get(Number(pid));
+  return {
+    comm, parent,
+    argv: (pid) => { const p = proc(pid); return p ? p.argv.map(bytes) : null; },
+    environ: (pid) => envs.get(Number(pid))?.map(bytes) ?? null,
+    cwd: (pid) => { const c = files.get(Number(pid))?.cwd; return c ? bytes(c) : null; },
+    startRss: (pid) => { const p = proc(pid); return p ? [String(boot + Math.floor(p.start / 100)), String(p.rss_kb)] : ["-", "-"]; },
+  };
+}
+
+/** Muse's short-lived subcommands (U21e): a `muse usage` or `muse skills` beside a member's own muse is a
+ *  helper, not a second main agent. A first argument that is not one of these (a prompt, a flag, `resume`,
+ *  `attach`, `serve`) is a muse the member runs. */
+const MUSE_HELPERS = new Set(["exec", "config", "export", "trace", "model-profile", "skills", "voice", "plugins",
+  "sandbox", "schema", "sessions", "session-message", "mcp", "auth", "login", "logout", "usage", "init"]);
+/** agent_accounts: the `agent-accounts` verb, from $DS_PROC (default /proc; on macOS the U27 reader, U31). A
+ *  top-level agent (no agent above it in its parent chain) is its member's own agent and prints a main line,
+ *  "<cwd>\tmain\t<agent>\t<model>\t<account>\t<effort>\t<pid>\t<start>\t<rss>" (U149: its --model and
+ *  --effort flags, pid, start in epoch seconds and RSS in kB, each "-" when unread). Any other agent
+ *  process prints a sub line, "<cwd>\tsub\t<agent>\t<model>\t<account>[\t<effort>]" (U105: the effort only
+ *  when it has one). A headless `claude -p` (U98) and a headless codex (`codex exec`, `codex app-server`,
+ *  U152) and a `muse <subcommand>` (U21e, MUSE_HELPERS) are always sub lines; a claude without -p under another claude is skipped (the top claude is the
+ *  member's own agent), and so is a process whose environ (a claude's account) or cwd can't be read.
+ *  Muse's versioned binary (comm "muse-bin-<version>") is muse. Lines come in pid order (the shell's came
+ *  in bash's hash order); everything is read and printed as bytes. Throws AgentWalkUnknown when the macOS
+ *  reader cannot read the table. */
+export function agentAccounts(env: Env): string {
+  const proc = env.DS_PROC || "/proc";
+  const dirBytes = (p: string): string => bytes(p).replace(/\/$/, "");
+  const data = bytes(orcaData(env));
+  const folders = new Map(KINDS.filter((k) => k.envVar).map((k) => [k.agent, {
+    sys: dirBytes(k.agent === "claude" ? claudeSys(env) : k.systemDir(env)),
+    table: knownFolders(stateRootOf(env), k.agent, env).map(([f, id]) => [dirBytes(f), id] as const),
+  }]));
+  const dar = darwinReader(proc);
+  const t = dar ? darwinTable(dar) : procTable(env, proc);
+  const { comm, parent } = t;
   const flag = (argv: string[], name: string): string => {
     for (let i = 0; i < argv.length; i++) {
       if (argv[i] === `--${name}`) return argv[i + 1] ?? "";
@@ -685,16 +756,16 @@ export function agentAccounts(env: Env): string {
   const out: string[] = [];
   for (const pid of [...comm.keys()].sort((a, b) => Number(a) - Number(b))) {
     const c = comm.get(pid)!;
-    if (!isAgent(c)) continue;
+    if (!isAgentName(c)) continue;
     // The agents above this one: the first decides main vs sub, while a claude with any claude above it
     // stays skipped.
     let p = parent.get(pid) || "0", first = "", anyclaude = false;
     while (/^-?[0-9]+$/.test(p) && Number(p) > 1 && comm.get(p)) {
       const pc = comm.get(p)!;
-      if (isAgent(pc)) { if (!first) first = pc; if (pc === "claude") anyclaude = true; }
+      if (isAgentName(pc)) { if (!first) first = pc; if (pc === "claude") anyclaude = true; }
       p = parent.get(p) || "0";
     }
-    const al = argLines(pid);
+    const al = t.argv(pid);
     let isp = false;
     if (c === "claude" && al && al.includes("-p")) isp = true;
     if (c === "codex" && al && al.length > 1 && (al[1] === "exec" || al[1] === "app-server")) isp = true;
@@ -703,10 +774,9 @@ export function agentAccounts(env: Env): string {
     const kind = kindOf(c), known = folders.get(c);
     let acct = kind.systemId;
     if (kind.envVar && known) {
-      const envf = `${proc}/${pid}/environ`;
-      const e = readable(envf) ? read(envf) : null;
+      const e = t.environ(pid);
       if (e === null && c === "claude") continue;
-      const vars = (e ?? "").split("\0").slice(0, -1);
+      const vars = e ?? [];
       const value = (name: string): string => (vars.findLast((kv) => kv.startsWith(`${name}=`))?.slice(name.length + 1) ?? "").replace(/\/$/, "");
       const cfg = value(kind.envVar);
       // Orca points a Codex it launches at a home of its own (ORCA_CODEX_HOME): still the default login.
@@ -719,15 +789,12 @@ export function agentAccounts(env: Env): string {
       }
       if (acct === "" || acct.includes("/")) continue;
     }
-    let cwd: string;
-    try { cwd = latin1(readlinkSync(`${proc}/${pid}/cwd`, { encoding: "buffer" })).replace(/\n+$/, ""); } catch { continue; }
+    const cwd = t.cwd(pid);
+    if (cwd === null) continue;
     const argv = (al ?? []).join("\n").replace(/\n+$/, "").split("\n");
     const model = flag(argv, "model"), effort = flag(argv, "effort");
     if (!first && !isp) {
-      const st = (stat.get(pid) ?? "").trim().split(/[ \t\n]+/);
-      let start = "-", rss = "-";
-      if (/^[0-9]+$/.test(btime) && /^[0-9]+$/.test(st[18] ?? "")) { conf(); start = String(Number(btime) + Math.floor(Number(st[18]) / tck)); }
-      if (/^[0-9]+$/.test(st[20] ?? "")) { conf(); rss = String(Math.floor(Number(st[20]) * page / 1024)); }
+      const [start, rss] = t.startRss(pid);
       out.push(`${cwd}\tmain\t${c}\t${model || "-"}\t${acct}\t${effort || "-"}\t${pid}\t${start}\t${rss}\n`);
     } else {
       out.push(`${cwd}\tsub\t${c}\t${model || "-"}\t${acct}${effort ? `\t${effort}` : ""}\n`);
@@ -1329,8 +1396,10 @@ export async function limited(ctx: Ctx): Promise<Uint8Array> {
   };
   const actRows = chomp(await sh("terminal-activity"));
   // Each worker's own agent: the main lines of agent-accounts, matched to the worker's worktree path (an
-  // agent may run in a directory under it). No line = unknown agent.
-  const agentRows = agentAccounts(env).split("\n").filter(Boolean).map((l) => l.split("\t")).filter((f) => f[1] === "main").map((f) => [f[0], f[2] ?? ""]);
+  // agent may run in a directory under it). No line, or a process table it cannot read, = unknown agent.
+  let walk = "";
+  try { walk = agentAccounts(env); } catch (e) { if (!(e instanceof AgentWalkUnknown)) throw e; }
+  const agentRows = walk.split("\n").filter(Boolean).map((l) => l.split("\t")).filter((f) => f[1] === "main").map((f) => [f[0], f[2] ?? ""]);
   const states = await sh("worker-states");
   const out: Buffer[] = [];
   const kept = screensOpen(env);
@@ -3760,8 +3829,14 @@ export const VERBS: Record<string, Verb> = {
     ctx.out(rows.map((l) => l + "\n").join(""));
     return 0;
   },
+  /** Exit 1, nothing printed, when the process table cannot be read (U31: macOS's ps or lsof failed). */
   async "agent-accounts"(ctx) {
-    ctx.out(Buffer.from(agentAccounts(ctx.env), "latin1"));
+    let lines: string;
+    try { lines = agentAccounts(ctx.env); } catch (e) {
+      if (!(e instanceof AgentWalkUnknown)) throw e;
+      ctx.err(`orca adapter: agent-accounts: ${e.message}\n`); return 1;
+    }
+    ctx.out(Buffer.from(lines, "latin1"));
     return 0;
   },
   /** <account> -> the CLAUDE_CONFIG_DIR a claude on that account runs with (its plugin registry lives under
