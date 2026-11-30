@@ -223,9 +223,9 @@ export async function startLinkServer(opts: { root?: string; binds: string; port
     },
   };
   const mcpLog = opts.log ?? ((line: string) => console.error(line));
-  const fetchTcp = (req: Request, srv: Server<Conn>, bind: string): Response | Promise<Response> | undefined => {
+  const fetchTcp = (req: Request, srv: Server<Conn>, strict: boolean): Response | Promise<Response> | undefined => {
     const u = new URL(req.url);
-    if (u.pathname === "/mcp") return mcpRoute(req, { store, root, strict: allowedBind(bind, true), log: mcpLog });
+    if (u.pathname === "/mcp") return mcpRoute(req, { store, root, strict, log: mcpLog });
     if (u.pathname === "/healthz") return Response.json({ ok: true, pid: process.pid, link_version: LINK_VERSION });
     if (u.pathname === "/link") {
       const addr = srv.requestIP(req)?.address ?? "";
@@ -239,8 +239,9 @@ export async function startLinkServer(opts: { root?: string; binds: string; port
   let port = opts.port;
   const errors: string[] = [];
   for (const hostname of binds) {
+    const strict = allowedBind(hostname, true); // `/mcp` answers on this listener only when its address is strict
     try {
-      const s = Bun.serve<Conn, never>({ hostname, port, fetch: (req, srv) => fetchTcp(req, srv, hostname), websocket, idleTimeout: 30 });
+      const s = Bun.serve<Conn, never>({ hostname, port, fetch: (req, srv) => fetchTcp(req, srv, strict), websocket, idleTimeout: 30 });
       servers.push(s);
       port = s.port ?? port;      // port 0: the rest bind the one Bun chose
     } catch (e) { errors.push(`${hostname}: ${(e as Error).message}`); }
