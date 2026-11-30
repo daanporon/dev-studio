@@ -5,7 +5,7 @@
 // nothing, a side update read as running, a reviewer keep its state and class a keep its rows.
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run as stopMine } from "../../bin/commands/stop-mine.ts";
@@ -84,6 +84,15 @@ describe("tidy.inUse and removeGuarded", () => {
     expect([use.holder(busy), use.holder(held), use.holder(free), use.unknown]).toEqual([10, 11, null, undefined]);
     expect(await removeGuarded(busy, { root, uid: UID, inUse: use })).toEqual({ removed: false, reason: "in use by pid 10" });
     expect(await removeGuarded(free, { root, uid: UID, proc })).toMatchObject({ removed: true });
+  });
+
+  test("lsof names the resolved path: a file reached through a symlinked folder is still held", () => {
+    const real = dir(), link = join(dir(), "tmp");
+    writeFileSync(join(real, "log"), "x");
+    symlinkSync(real, link);
+    const { root: proc } = mac([{ pid: 12, args: "node", cwd: "/", open: [join(realpathSync(real), "log")] }]);
+    const use = inUse(proc, UID);
+    expect([use.exact?.(join(link, "log")), use.holder(join(link, "log"))]).toEqual([12, 12]);
   });
 
   test("lsof not answering: every path is held and removeGuarded refuses, saying why", async () => {

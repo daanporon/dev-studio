@@ -103,7 +103,8 @@ export function inUse(procRoot = "/proc", uid = uidNow()): InUse {
       const roots = [...new Set([path, canon(path)])];
       return held.find((h) => roots.some((r) => under(h.path, r)))?.pid ?? null;
     },
-    exact: (path: string) => byPath.get(path) ?? null,
+    // A Mac's lsof names the resolved path (/tmp/x as /private/tmp/x), so there the real path is looked up too.
+    exact: (path: string) => byPath.get(path) ?? (mac ? byPath.get(canon(path)) : undefined) ?? null,
   };
 }
 
