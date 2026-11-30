@@ -2,7 +2,7 @@
 // plan's literal rule, and the board's chat sends listing each send's files with a serving url.
 // markdown-file-upload-support U1: one rule for images, text files and PDFs; a stem only on text and PDF names.
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHAT_FILE_NAME, FILES_MARK, IMAGES_MARK, TEXT_EXTS, chatFileDir, chatFileGone, chatFileKind, chatFilePath, chatFileShown, chatFileUrl, storedChatName } from "../../bin/loop/chat/files.ts";
@@ -72,4 +72,20 @@ test("chatJson lists each send's files with a serving url and drops a bad name",
   ]);
   expect(r.sends[0].files[0].url).toBe("api/chat-file?project=demo&topic=sq&name=0123456789abcdef.png");
   expect(r.sends[1].files).toEqual([]);
+});
+
+test("chatJson gives a send's text file and PDF their size, and a turn's files file_bytes; a removed file and a picture get none", () => {
+  const d = mkdtempSync(join(tmpdir(), "zzchatfiles-")); temps.push(d);
+  const s = open(d); stores.push(s);
+  const wt = "0a1b2c3d-0000-4000-8000-00000000d3a0::/w/ds-demo-builder-a";
+  s.db.run("INSERT INTO members (project, squad, wt, role, suffix, agent, status, observed_at, updated_at) VALUES ('demo', 'sq', ?, 'builder', '', 'claude', 'running', 1, 1)", [wt]);
+  const md = "0123456789abcdef-spec.md", pdf = "fedcba9876543210.pdf", png = "0123456789abcdef.png", gone = "aaaaaaaaaaaaaaaa-old.md";
+  mkdirSync(chatFileDir(d, "demo", "sq"), { recursive: true });
+  for (const n of [md, pdf, png]) writeFileSync(chatFilePath(d, "demo", "sq", n)!, "x".repeat(70));
+  s.request("chat", { text: "look", via: "board", files: [md, pdf, png, gone] }, { project: "demo", squad: "sq", member: wt });
+  const turns = [{ role: "user", from: "operator", text: "look", at: 5, files: [md, gone, null], images: [png] }, { role: "assistant", text: "ok", at: 6, files: [pdf] }];
+  s.db.run("INSERT INTO observed_chat (project, wt, agent, source, turns, updated_at) VALUES ('demo', ?, 'claude', 'transcript', ?, 1)", [wt, JSON.stringify(turns)]);
+  const r = chatJson({ project: "demo", topic: "sq", wt }, d) as any;
+  expect(r.sends[0].files.map((f: any) => [f.name, f.bytes])).toEqual([[md, 70], [pdf, 70], [png, undefined], [gone, undefined]]);
+  expect(r.file_bytes).toEqual({ [md]: 70 });
 });
