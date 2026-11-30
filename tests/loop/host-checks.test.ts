@@ -107,4 +107,12 @@ describe("runChecks", () => {
     expect(by("github login")).toEqual(["fail"]);
     expect(by("disk")).toEqual(["fail"]);
   });
+
+  test("a check that does not answer within the cap is one failed line, the rest still answer", async () => {
+    const s = open(temp()); stores.push(s);
+    const d = deps({ have: ["git", "bun", "jq", "gh"], run: () => new Promise(() => {}) });
+    const r = await runChecks(s, { side: false, deps: d, repos: [], roots: [], capMs: 50 });
+    expect(r.find((c) => c.check === "github login")).toMatchObject({ status: "fail", detail: expect.stringContaining("no answer in") });
+    expect(r.find((c) => c.check === "tools")?.status).toBe("pass");
+  });
 });

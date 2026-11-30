@@ -144,7 +144,16 @@ export function diskChecks(d: Deps, paths: string[], limitPct: number): Check[] 
   });
 }
 
-export type Opts = { side: boolean; deps?: Deps; repos?: string[]; roots?: string[] };
+/** One host's run is capped here, below the CLI's 60 s wait, so the answer is always written before the CLI gives up. */
+export const HOST_CAP_MS = 40_000;
+export type Opts = { side: boolean; deps?: Deps; repos?: string[]; roots?: string[]; capMs?: number };
+
+// A check that has not answered by the cap shows as one failed line, not as a hole in the answer.
+function capped(name: string, ms: number, p: Promise<Check[]>): Promise<Check[]> {
+  let t: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<Check[]>((res) => { t = setTimeout(() => res([row(name, "fail", `no answer in ${Math.round(ms / 1000)}s`, "run it again; a check that hangs points at a stuck command on this host")]), ms); });
+  return Promise.race([p, late]).finally(() => clearTimeout(t));
+}
 
 /** Every check for this host, run in the caller's process (the loop's). The host's checks run in parallel. */
 export async function runChecks(store: Store, o: Opts): Promise<Check[]> {
@@ -156,13 +165,14 @@ export async function runChecks(store: Store, o: Opts): Promise<Check[]> {
   const backends = o.side ? (d.which("tmux") || !d.herdr() ? ["tmux"] : ["herdr"]) : ["orca"];
   const limit = projects.length ? Math.min(...projects.map((p) => limitInt(store, p.label, "disk_card_free_pct", 20))) : 20;
   const roots = o.roots ?? [process.env.DS_STATE_ROOT ?? "/", accountsRoot(d.env)];
+  const cap = o.capMs ?? HOST_CAP_MS;
   const parts = await Promise.all([
-    Promise.resolve(toolsCheck(d, { side: o.side, agents })),
-    githubCheck(d).then((c) => [c]),
-    repoChecks(d, repos),
-    Promise.resolve(loginChecks(accts, d.env)),
-    backendChecks(d, backends),
-    Promise.resolve(diskChecks(d, ["/", ...roots], limit)),
+    capped("tools", cap, Promise.resolve().then(() => toolsCheck(d, { side: o.side, agents }))),
+    capped("github login", cap, githubCheck(d).then((c) => [c])),
+    capped("repo access", cap, repoChecks(d, repos)),
+    capped("agent logins", cap, Promise.resolve().then(() => loginChecks(accts, d.env))),
+    capped("backend", cap, backendChecks(d, backends)),
+    capped("disk", cap, Promise.resolve().then(() => diskChecks(d, ["/", ...roots], limit))),
   ]);
   return parts.flat();
 }
