@@ -706,17 +706,21 @@ An MCP client (Hermes, Claude Code, Cursor, …) can read the board and act for 
 who had access:
 
 ```sh
-~/.dev-studio/bin/ds mcp client add hermes              # answer, chat and start squads too
-~/.dev-studio/bin/ds mcp client add phone --read-only   # overview, questions and squad only
+~/.dev-studio/bin/ds mcp client add hermes              # answer, chat, ask and start squads too
+~/.dev-studio/bin/ds mcp client add phone --read-only   # overview, questions, squad and asked only
 ~/.dev-studio/bin/ds mcp client list
 ~/.dev-studio/bin/ds mcp client remove hermes           # refused from its next call, even mid-session
 ```
 
 The tools: `overview` (projects, squads, units left, open questions, squads still starting),
 `questions` (the open questions, with the recommendation and the options), `squad` (one squad's
-units, plans, questions and last messages), and for a full client `answer`, `chat` (the Studio, a
-Lead or a Thinker) and `start_squad`. A write lands as the board's own request, marked
-`mcp:<name>` (an answer shows *answered via mcp:hermes*). Some things stay on the board or in the
+units, plans, questions and last messages), `asked` (the questions you asked members and their
+answers, 50 a page, filtered by project, squad and state; a full client marks the answers it returns
+seen, a read-only client leaves them unseen), and for a full client `answer`, `chat` (the Studio, a
+Lead or a Thinker), `ask` (a question to a squad's Thinker, or another running member, that the agent
+answers with `ds msg reply`; it returns the question's id, and `asked` reads the answer later,
+"Ask an agent") and `start_squad`. A write lands as the board's own request, marked
+`mcp:<name>` (an answer shows *answered via mcp:hermes*; an `ask` is a message whose `message_sent` event carries the via). Some things stay on the board or in the
 terminal: a permission prompt (`answerable` false), an lfg squad, a squad on another backend and
 files. Agent text is redacted before it leaves.
 
