@@ -12,6 +12,7 @@ const SHAPES: RegExp[] = [
   /^[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/,
   /\bgithub_pat_[A-Za-z0-9_]{20,}/g,
   /\bgh[pousr]_[A-Za-z0-9]{20,}/g,
+  /\bdsm_[A-Za-z0-9_-]{43}/g,          // an MCP client token (bin/mcp/clients.ts)
   /\bsk-ant-[A-Za-z0-9_-]{10,}/g,
   /\bsk-[A-Za-z0-9_-]{20,}/g,
   /\bxox[abprs]-[A-Za-z0-9-]{10,}/g,
