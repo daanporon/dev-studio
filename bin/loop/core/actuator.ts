@@ -63,7 +63,7 @@ import { envInt } from "./tick.ts";
 import { loopStopping } from "./stopping.ts";
 import { carded, classify, clear, causeOf, fingerprint, lapse, launchRetryAt, LAUNCH_TRIES, refuse, REFUSAL_KIND, standing } from "../io/refusals.ts";
 import { keepStartFailed } from "../squad/start-failed.ts";
-import { onSide, sideBackend, studioContract, studioSeat, wtHost } from "../squad/backend.ts";
+import { onSide, sideBackend, sideProvider, studioContract, studioSeat, wtHost } from "../squad/backend.ts";
 import { addWorktreeOn, cloneOn, writeLaunchOn, type JobOpts, type Send } from "../../link/host-jobs.ts";
 import { STUDIO_SQUAD } from "../squad/studio.ts";
 import { removeLaunch } from "../squad/launch-file.ts";
@@ -752,7 +752,7 @@ export class LoopActuator implements Actuator {
     if (!url) return { ok: false, error: `worktree ${ws.name} on ${host}: ${repo} has no origin to clone` };
     try {
       const clone = await cloneOn(host, { project, url }, { root: store.root, ...this.hostJobs() });
-      const { row } = await addWorktreeOn(store, host, provider, { repo: clone.path, ...ws, parent: null, project, squad, role: m.role }, this.hostJobs(), at);
+      const { row } = await addWorktreeOn(store, host, sideProvider(provider), { repo: clone.path, ...ws, parent: null, project, squad, role: m.role }, this.hostJobs(), at);
       return { ok: true, path: String(row.path) };
     } catch (e) { return { ok: false, error: `worktree ${ws.name} on ${host}: ${(e as Error).message}` }; }
   }
