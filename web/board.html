@@ -4015,8 +4015,9 @@ function QuestionRow({ q, mark }) {
 // Once a page has loaded, the unseen answers on it are sent to api/asked-seen (the chip drops); those rows keep `new` until this unmounts.
 function QuestionList({ project, squad, state, squads }) {
   const [rows, setRows] = useState(null), [older, setOlder] = useState(null), [busy, setBusy] = useState(false), [err, setErr] = useState("");
-  const gen = useRef(0), fresh = useRef(new Set());
-  const load = (before) => {
+  const gen = useRef(0), fresh = useRef(new Set()), paged = useRef(false);
+  // `merge`: a refresh on an event puts the newest page on top of what is shown, so paging and just-seen rows stay.
+  const load = (before, merge) => {
     const g = before == null ? ++gen.current : gen.current;
     const q = new URLSearchParams({ limit: "50" });
     if (project) q.set("project", project);
@@ -4028,14 +4029,16 @@ function QuestionList({ project, squad, state, squads }) {
       if (g !== gen.current) return;
       const got = b.asked || [], unseen = got.filter((x) => x.state === "new");
       unseen.forEach((x) => fresh.current.add(x.id));
-      setRows((r0) => (before != null && r0 ? r0.concat(got) : got)); setOlder(b.older);
+      setRows((r0) => (before != null && r0 ? r0.concat(got) : merge && r0 ? got.concat(r0.filter((x) => !got.some((y) => y.id === x.id))) : got));
+      if (!(merge && paged.current)) setOlder(b.older);
+      paged.current = before != null || (merge && paged.current);
       if (unseen.length) fetch("api/asked-seen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...(project ? { project } : {}), ids: unseen.map((x) => x.id) }) })
         .then((r) => r.json()).then((s) => { if (s && s.new_answers != null) qSeen(s.new_answers); }, () => {});
     }).catch((e) => { if (g === gen.current) setErr(String(e.message || e)); }).finally(() => { if (g === gen.current) setBusy(false); });
   };
   useEffect(() => {
     load();
-    const on = (e) => { const ev = e.detail; if (ev.kind === "message_sent" && (!project || ev.project === project)) load(); };
+    const on = (e) => { const ev = e.detail; if (ev.kind === "message_sent" && (!project || ev.project === project)) load(undefined, true); };
     bus.addEventListener("ev", on);
     return () => { gen.current++; bus.removeEventListener("ev", on); };
   }, [project, squad, state]);
@@ -4047,7 +4050,7 @@ function QuestionList({ project, squad, state, squads }) {
     ${err && html`<div class="qline warn" data-q="error">${err} <button class="btn sm" data-q="retry" onClick=${() => load()}>Retry</button></div>`}
     ${!err && rows && !rows.length && html`<div class="mut qempty" data-q="empty">${filtered ? "No question matches these filters." : "No question yet. Ask one above: the answer lands here."}</div>`}
     ${(rows || []).map((q) => html`<${QuestionRow} key=${q.id} q=${q} mark=${fresh.current.has(q.id) ? "new" : q.state} />`)}
-    ${older != null && !err && html`<button class="btn sm" data-q="older" disabled=${busy} onClick=${() => load(older)}>older ›</button>`}</div>`;
+    ${older != null && !err && html`<button class="btn sm" data-q="q-older" disabled=${busy} onClick=${() => load(older)}>older ›</button>`}</div>`;
 }
 // A squad's detail: its questions, with the count of answers not seen yet (a read that marks nothing) and a link to
 // the overview on this squad. The list loads when the section is opened, and only then are its answers seen.
@@ -4083,6 +4086,7 @@ function QuestionsOverlay({ at, squads, projects, onClose, onFilter }) {
 }
 // The quick Ask dialog: who, a text box, Send; closes on success with a toast.
 function AskDialog({ at, squads, toast, onClose }) {
+  useEffect(() => { const k = (e) => { if (e.key === "Escape") onClose(); }; addEventListener("keydown", k); return () => removeEventListener("keydown", k); }, []);
   const sq = (squads || []).find((x) => x.label === at.project && x.topic === at.squad);
   const pool = sq ? [sq] : (squads || []);
   return html`<div class="modal" id="ask-dialog" onClick=${(e) => { if (e.target === e.currentTarget) onClose(); }}>

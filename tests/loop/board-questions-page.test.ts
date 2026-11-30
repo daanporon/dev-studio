@@ -102,10 +102,10 @@ test("latest activity first, 50 a page, `older ›` loads the next; the squad fi
     expect(t.rows()).toHaveLength(50);
     expect(t.rows().slice(0, 4)).toEqual([ids.w1, ids.n1, ids.e1, ids.o51].map(String));
     expect(t.rows()).toEqual(want.slice(0, 50));
-    await t.click(t.q('#questions [data-q="older"]'));
+    await t.click(t.q('#questions [data-q="q-older"]'));
     await t.until(() => t.rows().length === want.length);
     expect(t.rows()).toEqual(want);
-    expect(t.q('#questions [data-q="older"]')).toBeNull();
+    expect(t.q('#questions [data-q="q-older"]')).toBeNull();
     await t.pick(t.q("#questions .qf-squad"), "other");
     await t.until(() => t.rows().length === 1);
     expect(t.rows()).toEqual([String(ids.e1)]);
@@ -204,4 +204,16 @@ test("empty, filtered-empty and failed lists read inline; Retry loads again", as
     await u.until(() => u.q('#questions [data-q="empty"]'));
     expect(u.q('#questions [data-q="error"]')).toBeNull();
   } finally { await u.close(); }
+});
+
+test("Esc closes the Ask dialog and leaves the overlay behind it open", async () => {
+  const s = store(), ids = seed(s), t = await page(s);
+  try {
+    t.w.location.hash = "#questions?squad=other"; await t.until(() => t.rows().length);
+    await t.click(t.q(`#questions [data-q="qa-${ids.e1}"] [data-q="again"]`));
+    expect(t.q("#ask-dialog")).not.toBeNull();
+    t.w.dispatchEvent(new t.w.KeyboardEvent("keydown", { key: "Escape" })); await t.wait(60);
+    expect(t.q("#ask-dialog")).toBeNull();
+    expect(t.q("#questions")).not.toBeNull();
+  } finally { await t.close(); }
 });
