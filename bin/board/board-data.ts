@@ -2371,7 +2371,7 @@ function briefings(db: Db | null, label: string, labels: string[]) {
   });
 }
 // The project's brief schedule for the board: {time, days, on, next}. time and days are the effective
-// limits (env, project, default, as the Limits tab reads them); `on` is false for `off` or a bad value;
+// limits (env, project, default, as the General tab reads them); `on` is false for `off` or a bad value;
 // `next` is the epoch of the next slot (<= now means due now), null when off.
 export function briefingSchedule(db: Db, label: string, labels: string[]) {
   const l = label || (labels.length === 1 ? labels[0] : "");
@@ -2809,7 +2809,7 @@ export function feedbackSummary(db: Db | null, project = "") {
 export function feedbackLine(f: ReturnType<typeof feedbackSummary> | undefined): string | null {
   if (!f || (!f.on && f.notes === 0)) return null;
   const head = f.on ? `${f.review} draft${f.review === 1 ? "" : "s"} to review${f.blocked ? ` (${f.blocked} blocked by the leak check)` : ""}`
-    : f.switch ? "on, but this checkout's origin is not a GitHub repo (set feedback_repo with ds config)" : "off (turn Feedback on in Settings → Limits)";
+    : f.switch ? "on, but this checkout's origin is not a GitHub repo (set feedback_repo with ds config)" : "off (turn Feedback on in Settings → General)";
   return `FEEDBACK  ${head} · notes: ${f.notes} (${f.new} new, ${f.drafted} drafted, ${f.filed} filed, ${f.fixed} fixed, ${f.closed} closed, ${f.dismissed} dismissed)`;
 }
 
@@ -2980,7 +2980,7 @@ function withDb<T>(fn: (db: Db) => T, root = stateRoot()): T | null {
   try { return fn(new Db(s)); } finally { s.close(); }
 }
 
-// The Limits tab's categories, in display order: `keys` are listed by name (checked first, across every group),
+// The General tab's categories, in display order: `keys` are listed by name (checked first, across every group),
 // `prefixes` claim the rest. A key nobody placed is "Other" (tests/loop/board-limits-groups.test.ts fails on one).
 export const LIMIT_GROUPS: { name: string; keys?: string[]; prefixes?: string[] }[] = [
   { name: "Context & compaction", keys: ["studio_move"], prefixes: ["context_", "compact_", "auto_compact_"] },
@@ -3055,7 +3055,7 @@ export function limitsJson(project: string, root = stateRoot()) {
 // A side's env values are the ones its last hello reported (hosts.env); `main_reads` is what main uses instead.
 function hostKeyRows(db: Db, host: string, reported: Record<string, string>) {
   const comments = new Map(db.all("SELECT key, value, comment FROM config WHERE project = '' AND file = 'limits.conf'").map((r) => [String(r.key), String(r.comment ?? "")]));
-  // Main's seats are its projects' max_builders (the Limits tab), so main has no `seats` to edit here.
+  // Main's seats are its projects' max_builders (the General tab), so main has no `seats` to edit here.
   return hostKeys().filter((key) => !(host === SELF && key === "seats")).map((key) => {
     const env = limitEnv(key), fileOnly = FILE_ONLY_LIMITS.has(key), line = hostLine(db.s.db, host, key, env);
     const sideDefault = host !== SELF && line.source !== "host" ? SIDE_DEFAULTS[key] : undefined;

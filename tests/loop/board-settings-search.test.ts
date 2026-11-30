@@ -1,5 +1,5 @@
 // board-settings-search.test.ts — settings-search-filter U1: the search box in the board's Settings window
-// filters and opens the Limits groups without touching the folds the operator stored. The real page runs in
+// filters and opens the General groups without touching the folds the operator stored. The real page runs in
 // happy-dom on a three-group api/limits fixture.
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -139,41 +139,15 @@ test("Esc clears after a group line took focus; the next Esc closes the window",
   } finally { await p.w.happyDOM.close(); }
 });
 
-test("Esc clears after a role name took focus on Skills", async () => {
-  const p = await start();
-  try {
-    await p.tab("Skills");
-    const pick = p.doc.querySelector('#settings .role-block .role-name') as any;
-    await p.click(pick);
-    const level = () => p.doc.querySelector('#settings select[aria-label="commit level"]') as any;
-    level().value = "off"; level().dispatchEvent(new p.w.Event("change", { bubbles: true })); await tick();
-    const folds = () => p.roleView().map((v) => v.open);
-    const before = folds();
-    await p.type("ce-plan");
-    await p.toggleRole("lead");
-    await p.escOn(p.blocks()[0].querySelector(".role-name"));
-    expect(p.doc.getElementById("settings")).not.toBeNull();
-    expect(p.box().value).toBe("");
-    expect(p.doc.activeElement).toBe(p.box());
-    expect(folds()).toEqual(before);
-    expect(level().value).toBe("off");
-    await p.escOn(p.doc.body);
-    expect(p.doc.getElementById("settings")).toBeNull();
-    expect(p.r.errors).toEqual([]);
-  } finally { await p.w.happyDOM.close(); }
-});
-
-test("with the Add account dialog open, Esc closes it and keeps the search text", async () => {
+test("with the Add account dialog open, Esc closes it", async () => {
   const p = await start({ account_kinds: [{ agent: "claude", label: "Claude" }] });
   try {
-    await p.type("compact");
     await p.tab("Accounts");
     await p.click(p.doc.querySelector("#settings button.acct-add"));
     expect(p.doc.querySelector("#settings .acct-dlg")).not.toBeNull();
     await p.escOn(p.doc.body);
     expect(p.doc.querySelector("#settings .acct-dlg")).toBeNull();
     expect(p.doc.getElementById("settings")).not.toBeNull();
-    expect(p.box().value).toBe("compact");
   } finally { await p.w.happyDOM.close(); }
 });
 
@@ -211,31 +185,13 @@ test("an edit the search hides is announced and still saved", async () => {
   } finally { await p.w.happyDOM.close(); }
 });
 
-test("Show all clears the search; no match says so; the box is disabled with its text on Pins", async () => {
+test("Show all clears the search and no match says so", async () => {
   const p = await start();
   try {
     expect(p.doc.querySelector(".set-backend").textContent).toContain("--backend <name>");
     await p.type("zzz");
     expect(p.cats().length).toBe(0);
     expect(p.doc.querySelector('#settings [role="status"]').textContent).toBe('No setting matches "zzz"');
-    for (const name of ["Roles", "Skills"]) {
-      await p.tab(name);
-      expect(p.box().disabled).toBe(false);
-      expect(p.box().value).toBe("zzz");
-      expect(p.blocks()).toEqual([]);
-      expect(p.groups()).toEqual([]);
-      expect(p.status()).toBe('No setting matches "zzz"');
-    }
-    await p.tab("Accounts");
-    expect(p.box().disabled).toBe(true);
-    expect(p.box().value).toBe("zzz");
-    await p.tab("Pins");
-    expect(p.box().disabled).toBe(true);
-    expect(p.box().value).toBe("zzz");
-    expect(p.box().getAttribute("title")).toBe("This tab is not searched");
-    expect(p.doc.querySelector('[aria-label="Clear search"]')).toBeNull();
-    await p.tab("Limits");
-    expect(p.box().disabled).toBe(false);
     await p.type("");
     await p.fold(p.cats()[1], true);
     await p.setValue(p.cats()[1].querySelectorAll("input")[1], "5");
@@ -247,86 +203,34 @@ test("Show all clears the search; no match says so; the box is disabled with its
   } finally { await p.w.happyDOM.close(); }
 });
 
-test("Skills shows the matching roles and rows, unfolded, and clearing gives the folds back", async () => {
+test("the box is on General only, the word clears on a tab switch and Esc on Roles closes Settings", async () => {
   const p = await start();
   try {
-    await p.tab("Skills");
-    await p.toggleRole("builder");
-    const folds = () => p.roleView().map((v) => v.open);
-    expect(folds()).toEqual([false, false, true]);
-    await p.type("ce-plan");
-    expect(p.roleView()).toEqual([
-      { role: "lead", open: true, heads: ["Plan"], rows: ["ce-plan"] },
-      { role: "thinker", open: true, heads: ["Plan"], rows: ["ce-plan"] },
-    ]);
-    expect(p.groups()).toEqual(["Coordinate", "Think"]);
-    expect(p.doc.querySelector("#settings .sk-top")).toBeNull();
-    expect(p.status()).toBe("");
-    await p.toggleRole("lead");
-    expect(folds()).toEqual([false, true]);
-    await p.type("restores session"); // a start hook, by its description
-    expect(p.roleView()).toEqual([{ role: "thinker", open: true, heads: ["Start hooks"], rows: ["hook:resume"] }]);
-    await p.type("browser"); // an MCP server
-    expect(p.roleView()).toEqual([{ role: "builder", open: true, heads: ["MCP servers"], rows: ["mcp:browser"] }]);
-    await p.type("thinker"); // a role's name shows it whole
-    expect(p.roleView()).toEqual([{ role: "thinker", open: true, heads: ["Plan", "Start hooks"], rows: ["ce-plan", "hook:resume"] }]);
-    expect(p.doc.querySelector("#settings .sk-top")).not.toBeNull();
-    await p.esc();
-    expect(folds()).toEqual([false, false, true]);
-    expect(p.groups()).toEqual(["Coordinate", "Think", "Build"]);
-    expect(p.r.errors).toEqual([]);
-  } finally { await p.w.happyDOM.close(); }
-});
-
-test("Roles shows the roles on a model, keeps the word across tabs and gives the folds back", async () => {
-  const p = await start();
-  try {
-    await p.tab("Roles");
-    await p.toggleRole("tester");
-    const before = p.roleView().map((v) => v.open);
-    expect(before).toEqual([false, false, false, true]);
-    await p.type("opus"); // thinker's own model, builder's fallback step
-    expect(p.roleView().map((v) => [v.role, v.open])).toEqual([["thinker", true], ["builder", true]]);
-    expect(p.groups()).toEqual(["Think", "Build"]);
-    await p.toggleRole("thinker");
-    expect(p.roleView().map((v) => v.open)).toEqual([false, true]);
-    await p.type("");
-    expect(p.roleView().map((v) => v.open)).toEqual(before);
-    await p.type("opus");
-    for (const name of ["Skills", "Pins", "Limits", "Roles"]) {
+    expect([...p.doc.querySelectorAll(".set-tab")].map((b: any) => b.textContent)).toEqual(["General", "Roles", "Skills", "Pins", "Accounts", "Hosts"]);
+    expect(p.box()).not.toBeNull();
+    for (const name of ["Roles", "Skills", "Pins", "Accounts"]) {
       await p.tab(name);
-      expect(p.box().value).toBe("opus");
-      expect(p.box().disabled).toBe(name === "Pins");
+      expect(p.box()).toBeNull();
     }
-    expect(p.blocks().length).toBe(2);
+    await p.tab("General");
+    await p.type("compact");
+    await p.tab("Roles");
+    await p.tab("General");
+    expect(p.box().value).toBe("");
+    expect(p.cats().length).toBe(3);
+    await p.tab("Roles");
+    await p.escOn(p.doc.body);
+    expect(p.doc.getElementById("settings")).toBeNull();
+    expect(p.r.errors).toEqual([]);
   } finally { await p.w.happyDOM.close(); }
 });
 
-test("an edited role the search hides is announced and still saved; so is a hidden skill row", async () => {
+test("an old #settings/limits link opens General", async () => {
   const p = await start();
   try {
-    const pick = async (el: any, value: string) => { el.value = value; el.dispatchEvent(new p.w.Event("change", { bubbles: true })); await tick(); };
-    const save = () => p.click([...p.doc.querySelectorAll("#settings button")].find((b: any) => b.textContent === "Save 1 change"));
-    const note = () => p.doc.querySelector("#settings .set-hidden")?.textContent;
-    await p.tab("Roles");
-    await pick(p.blocks()[0].querySelector('select[title="spawn"]'), "ondemand");
-    await p.type("opus");
-    expect(p.blocks().length).toBe(2);
-    expect(note()).toBe("1 edited role is hidden by the search Show all");
-    await save();
-    expect(p.posts.map((x) => [x.url, x.body.role, x.body.spawn])).toEqual([["api/roles", "lead", "ondemand"]]);
-
-    p.posts.length = 0;
-    await p.type("");
-    await p.tab("Skills");
-    await p.toggleRole("lead");
-    await pick(p.doc.querySelector('#settings select[aria-label="commit level"]'), "off");
-    await p.type("ce-plan"); // lead stays shown, its edited row does not
-    expect(note()).toBe("1 edited setting is hidden by the search Show all");
-    await p.type("thinker");
-    expect(note()).toBe("1 edited setting is hidden by the search Show all");
-    await save();
-    expect(p.posts).toEqual([{ url: "api/skills", body: { project: "p", role: "lead", set: { commit: "off" } } }]);
-    expect(p.r.errors).toEqual([]);
+    p.w.location.hash = "#settings/accounts"; await tick(80);
+    p.w.location.hash = "#settings/limits"; await tick(80);
+    expect(p.doc.querySelector(".set-tab.on").textContent).toBe("General");
+    expect(p.box()).not.toBeNull();
   } finally { await p.w.happyDOM.close(); }
 });
