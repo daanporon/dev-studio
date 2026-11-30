@@ -374,8 +374,9 @@ export async function runHere(job: unknown, ctx: { root: string; store?: Store; 
     case "account.check": return checkHere(j, ctx.env ?? process.env);
     case "update": return sideUpdate(ctx.root, j, ctx.update);
     case "doctor": {
-      if (!ctx.store) bad("doctor needs this host's store");
-      return { checks: await sideChecks(ctx.store!, readSideStatus(ctx.root), ctx.doctor), commit: codeRev() };
+      const store = ctx.store ?? storeAt(ctx.root);
+      if (!store) bad("doctor needs this host's store");
+      return { checks: await sideChecks(store!, readSideStatus(ctx.root), ctx.doctor), commit: codeRev() };
     }
     case "expose.stop": return stopHere(ctx.root, j);
   }
