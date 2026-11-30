@@ -689,6 +689,35 @@ function procTable(env: Env, proc: string): AgentTable {
   };
 }
 
+/** Claude flags that take a value (the next word), so the walk does not read that value as the prompt. */
+const CLAUDE_VALUE_FLAGS = new Set(["--model", "--effort", "--settings", "--resume", "-r", "--session-id", "--permission-mode",
+  "--add-dir", "--mcp-config", "--output-format", "--input-format", "--allowedTools", "--allowed-tools", "--disallowedTools",
+  "--disallowed-tools", "--system-prompt", "--append-system-prompt", "--fallback-model", "--max-turns", "--agents",
+  "--plugin-dir", "--setting-sources", "--debug-file"]);
+/** A claude's argv on macOS, cut before its first positional word. `ps` gives the command line split at
+ *  spaces, so the brief (claude's one positional argument, last on a launch line) arrives as words, and a
+ *  word of it such as `-p` (`mkdir -p out`) would read as a flag. The flags before it stay whole enough for
+ *  the walk: a value flag keeps its next word, and a `--settings {…}` JSON split at its spaces is dropped
+ *  up to its closing brace (a hook command in it may hold a `-p` word too). */
+export function claudeFlags(argv: string[]): string[] {
+  const out = argv.slice(0, 1);
+  for (let i = 1; i < argv.length; i++) {
+    const w = argv[i];
+    if (!w.startsWith("-") || w === "-") break;
+    out.push(w);
+    if (w.includes("=") || !CLAUDE_VALUE_FLAGS.has(w) || i + 1 >= argv.length) continue;
+    // A JSON value (--settings {…}) is skipped up to its closing bracket: its words are not flags.
+    const json = /^[{[]/.test(argv[i + 1]);
+    let depth = 0;
+    do {
+      const v = argv[++i];
+      if (!json) out.push(v);
+      for (const ch of v) { if (ch === "{" || ch === "[") depth++; else if (ch === "}" || ch === "]") depth--; }
+    } while (json && depth > 0 && i + 1 < argv.length);
+  }
+  return out;
+}
+
 /** The macOS table (U31), from the U27 reader: one `ps -ax` scan (pid, ppid, comm, start, RSS, argv), its
  *  batched `lsof` (cwd), and one batched `ps -E` for the environment of this uid's agent pids (another uid's
  *  reads as unreadable). An agent is known by its comm, else by argv[0]'s basename (a native claude runs a
@@ -712,7 +741,7 @@ function darwinTable(d: DarwinProc): AgentTable {
   const proc = (pid: string) => snap.procs.get(Number(pid));
   return {
     comm, parent,
-    argv: (pid) => { const p = proc(pid); return p ? p.argv.map(bytes) : null; },
+    argv: (pid) => { const p = proc(pid); return p ? (comm.get(pid) === "claude" ? claudeFlags(p.argv) : p.argv).map(bytes) : null; },
     environ: (pid) => envs.get(Number(pid))?.map(bytes) ?? null,
     cwd: (pid) => { const c = files.get(Number(pid))?.cwd; return c ? bytes(c) : null; },
     startRss: (pid) => { const p = proc(pid); return p ? [String(boot + Math.floor(p.start / 100)), String(p.rss_kb)] : ["-", "-"]; },

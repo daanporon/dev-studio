@@ -5,7 +5,7 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { agentAccounts, AgentWalkUnknown, VERBS, type Ctx } from "../../bin/backend/orca.ts";
+import { agentAccounts, AgentWalkUnknown, claudeFlags, VERBS, type Ctx } from "../../bin/backend/orca.ts";
 import { open, type Store } from "../../bin/loop/core/store.ts";
 import { useDarwin } from "../../bin/loop/io/proc.ts";
 import { DarwinProc, type Runner } from "../../bin/loop/io/proc-darwin.ts";
@@ -28,7 +28,7 @@ const TABLE: P[] = [
   { pid: 1, ppid: 0, uid: 0, comm: "launchd", args: "/sbin/launchd" },
   // Builder b1 on the system login: a native claude runs its versioned binary, so ucomm is the version.
   { pid: 200, ppid: 1, comm: "zsh", args: "-zsh", cwd: "/Users/me/wt/b1" },
-  { pid: 201, ppid: 200, rss: 524288, at: "Mon Nov 30 09:17:05 2026", comm: "2.1.30", args: "claude --model opus --effort high", cwd: "/Users/me/wt/b1", env: ENV },
+  { pid: 201, ppid: 200, rss: 524288, at: "Mon Nov 30 09:17:05 2026", comm: "2.1.30", args: `claude --model opus --settings {"hooks": {"Stop": [{"command": "bash /x/gate.sh -p"}]}} --effort high read the brief, then mkdir -p out`, cwd: "/Users/me/wt/b1", env: ENV },
   { pid: 202, ppid: 201, comm: "claude", args: "claude -p --model haiku summarise", cwd: "/Users/me/wt/b1", env: ENV },
   { pid: 203, ppid: 201, comm: "claude", args: "claude --model sonnet", cwd: "/Users/me/wt/b1", env: ENV },
   // Builder b2 on the side login, with a codex exec under it (a sub line).
@@ -102,7 +102,8 @@ describe("agent-accounts on macOS (U31)", () => {
   test("main and sub lines from one ps scan, lsof's cwd and this uid's environment", () => {
     const r = rig();
     expect(agentAccounts(r.env).split("\n").filter(Boolean)).toEqual([
-      // A versioned claude (ucomm "2.1.30", argv[0] claude) on the system login.
+      // A versioned claude (ucomm "2.1.30", argv[0] claude) on the system login; the -p words in its --settings
+      // JSON and its brief are not its flags.
       `/Users/me/wt/b1\tmain\tclaude\topus\tsystem\thigh\t201\t${epoch("Mon Nov 30 09:17:05 2026")}\t524288`,
       "/Users/me/wt/b1\tsub\tclaude\thaiku\tsystem",            // claude -p under it; the plain claude (203) is skipped
       `/Users/me/wt/b2\tmain\tclaude\tsonnet\tside1\t-\t301\t${epoch("Mon Nov 30 09:30:00 2026")}\t2048`,
@@ -137,5 +138,14 @@ describe("agent-accounts on macOS (U31)", () => {
     const v = await verb(rig().env);
     expect(v.code).toBe(0);
     expect(v.out.split("\n").filter((l) => l.includes("\tmain\t"))).toHaveLength(4);
+  });
+});
+
+describe("claudeFlags: a macOS claude's word-split argv, cut before the brief (U31)", () => {
+  test("flags and their values stay; a --settings JSON and the positional brief go", () => {
+    expect(claudeFlags(["claude", "--model", "opus", "--settings", '{"a":', '"b', '-p"}', "--effort", "high", "mkdir", "-p", "x"]))
+      .toEqual(["claude", "--model", "opus", "--settings", "--effort", "high"]);
+    expect(claudeFlags(["claude", "-p", "--model", "haiku", "summarise", "this"])).toEqual(["claude", "-p", "--model", "haiku"]);
+    expect(claudeFlags(["claude", "--model=sonnet", "--dangerously-skip-permissions", "go", "-p"])).toEqual(["claude", "--model=sonnet", "--dangerously-skip-permissions"]);
   });
 });
