@@ -90,6 +90,12 @@ test("a good model answer names the squad, on the Studio's claude pick with its 
   expect(f.wish("banner-timeout-fix")).toMatchObject({ want: "running", by: "board" });
 });
 
+test("an MCP start (hermes-dev-studio-mcp U1) writes the squad's wish by the payload's by", async () => {
+  const f = fixture();
+  expect(await f.run({ framing: BRIEF, slug: "mcp-sq", by: "mcp:test" })).toMatchObject({ ok: true, topic: "mcp-sq", named_by: "operator" });
+  expect(f.wish("mcp-sq")).toMatchObject({ want: "running", by: "mcp:test" });
+});
+
 test("a bad answer, a non-zero exit, a timeout, no pick and no config dir each give the plain name from the brief", async () => {
   const cases: [string, (f: ReturnType<typeof fixture>) => void, string][] = [
     ["bad answer", () => { process.env.STUB_ANSWER = "Sure! Here is a name: banner fix"; }, "the answer is not a name"],
