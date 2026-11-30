@@ -75,7 +75,7 @@ import { createHash } from "node:crypto";
 import { expectedChecks, failedChecks, failedLanes, requiredOnly } from "../observers/github.ts";
 import { budgetOf, hasBudget, isRateLimit } from "../io/github-budget.ts";
 import { askState, checksOf, expectedChecks as prExpectedChecks, headOf, humanCheckNames, isHumanGate, latestReview, prQuestionKey, rowNotReady } from "../squad/pr-ready.ts";
-import { answer, blockingForUnit, entryOf, open as askOpen, pending, waiting } from "../messages/questions.ts";
+import { answer, blockingForUnit, entryOf, open as askOpen, operatorVia, pending, waiting } from "../messages/questions.ts";
 import type { Action, Reconciler, TickCtx } from "../core/plugins.ts";
 import type { Ctx, Row, Store } from "../core/store.ts";
 import { envInt } from "../core/tick.ts";
@@ -654,10 +654,10 @@ export function run(ctx: TickCtx): Action[] {
           store.upsert("episodes", qk, { state: "closed", next_at: null, observed_at: t });
           continue;
         }
-        // A board answer is the answer fulfiller's to route; one closed by reality (or with no
+        // An operator answer (board or MCP) is the answer fulfiller's to route; one closed by reality (or with no
         // stored row) just follows the quiet-day path. This path is only for a terminal answer.
         if (qrow && qrow.answered_via !== "terminal" && qrow.answered_via !== "picker") {
-          if (qrow.answered_via === "board") continue;
+          if (operatorVia(qrow.answered_via)) continue;
           store.upsert("episodes", qk, { state: "done-wait", next_at: t + 86400, observed_at: t });
           continue;
         }

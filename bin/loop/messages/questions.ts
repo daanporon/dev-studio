@@ -14,7 +14,12 @@ import type { Row, Store } from "../core/store.ts";
 import { json, now } from "../core/store.ts";
 
 export const VIAS = ["terminal", "picker", "board", "reality"] as const;
-export type Via = (typeof VIAS)[number];
+// hermes-dev-studio-mcp U1 (KTD2): an MCP client answers as `mcp:<client>`, the operator relaying their own words.
+export type Via = (typeof VIAS)[number] | `mcp:${string}`;
+// The operator answered it from a front (the board, or an MCP client): the loop delivers it, holds the unit
+// meanwhile and reopens it when delivery fails. OPERATOR_VIA_SQL is the same test on `q.answered_via`.
+export const operatorVia = (v: unknown): boolean => v === "board" || (typeof v === "string" && v.startsWith("mcp:"));
+const OPERATOR_VIA_SQL = "(q.answered_via = 'board' OR q.answered_via LIKE 'mcp:%')";
 
 export const isObj = (v: unknown): v is Row => typeof v === "object" && v !== null && !Array.isArray(v);
 // A Lead-raised question names its affected unit explicitly. A mirrored Builder ask
@@ -51,11 +56,11 @@ export function pending(store: Store, project: string, squad: string): Row[] {
   return store.db.query("SELECT * FROM questions WHERE project = ? AND squad = ? AND status = 'open' ORDER BY seq").all(project, squad) as Row[];
 }
 
-// A board answer closes its question before the loop delivers it. The unit still waits
+// An operator answer (board or MCP) closes its question before the loop delivers it. The unit still waits
 // while that exact answer request is unfinished, including delivery retries.
 export function waiting(store: Store, project: string, squad: string): Row[] {
   return store.db.query(`SELECT q.* FROM questions q WHERE q.project = ?1 AND q.squad = ?2
-    AND (q.status = 'open' OR (q.status = 'answered' AND q.answered_via = 'board' AND EXISTS (
+    AND (q.status = 'open' OR (q.status = 'answered' AND ${OPERATOR_VIA_SQL} AND EXISTS (
       SELECT 1 FROM requests r WHERE r.project = q.project AND r.squad = q.squad
         AND r.kind = 'answer' AND r.done_at IS NULL AND json_extract(r.payload, '$.id') = q.id
         AND (json_extract(r.payload, '$.seq') = q.seq OR json_extract(r.payload, '$.seq') IS NULL))))
@@ -68,7 +73,7 @@ export function waiting(store: Store, project: string, squad: string): Row[] {
 export function pressing(store: Store, project: string, squad: string): Row[] {
   return store.db.query(`SELECT q.* FROM requests r JOIN questions q ON q.seq = json_extract(r.payload, '$.seq')
     WHERE r.project = ?1 AND r.squad = ?2 AND r.kind = 'answer' AND r.done_at IS NULL
-      AND q.project = ?1 AND q.squad = ?2 AND q.id = json_extract(r.payload, '$.id') AND q.status = 'answered' AND q.answered_via = 'board'
+      AND q.project = ?1 AND q.squad = ?2 AND q.id = json_extract(r.payload, '$.id') AND q.status = 'answered' AND ${OPERATOR_VIA_SQL}
       AND json_extract(q.doc, '$.picker_kind') = 'permission'
     ORDER BY q.seq`).all(project, squad) as Row[];
 }
@@ -113,15 +118,15 @@ export function drop(store: Store, project: string, squad: string, reason: strin
   });
 }
 
-// A board answer that never reached the agent (its `answer` request gave up): the question goes back
-// to open so the operator can answer it again. Only a row the board answered is reopened: the row
+// An operator answer (board or MCP) that never reached the agent (its `answer` request gave up): the question goes
+// back to open so the operator can answer it again. Only a row the operator answered is reopened: the row
 // `seq` (the one the board answered), else the newest with this id — never an earlier asking of a
 // re-asked id, whose answer is history.
 export function reopen(store: Store, project: string, squad: string, id: string, seq?: number): boolean {
   return store.tx(() => {
     const row = seq ?? (store.db.query("SELECT MAX(seq) AS s FROM questions WHERE project = ? AND squad = ? AND id = ?").get(project, squad, id) as { s: number | null }).s;
     const n = row == null ? 0 : store.db.run("UPDATE questions SET status = 'open', answer = NULL, answered_via = NULL, answered_at = NULL "
-      + "WHERE seq = ? AND project = ? AND squad = ? AND id = ? AND status = 'answered' AND answered_via = 'board'", [row, project, squad, id]).changes;
+      + "WHERE seq = ? AND project = ? AND squad = ? AND id = ? AND status = 'answered' AND (answered_via = 'board' OR answered_via LIKE 'mcp:%')", [row, project, squad, id]).changes;
     if (n) store.event("question_reopened", { project, squad, payload: { id } });
     return n > 0;
   });

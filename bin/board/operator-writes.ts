@@ -1,0 +1,222 @@
+// operator-writes.ts — the operator's answer, chat and Start squad rules, shared by every front that writes as the
+// operator (hermes-dev-studio-mcp U1, KTD1): the board (bin/board/board-server.ts, via "board") and the MCP server
+// (via "mcp:<client>"). Each write has two halves:
+//   <x>Fields(b, via[, o])          the checks that need no loop.db (a refusal here is a 400/403/409 before the store opens)
+//   <x>Core(store, b, via[, o])     those checks again, then the loop.db checks and the `requests` row it files
+// A refusal is thrown as OperatorRefusal(status, message); the board maps it to `json(status, {error})`.
+// The front keeps its own transport rules: the board's same-origin POST (readPost) and its scope, the MCP server's
+// client list. An `mcp:*` via is refused what only the board may do: a safety-check (permission) prompt, an
+// `lfg` start, attached files and a backend choice.
+import type { Row, Store } from "../loop/core/store.ts";
+import { answer as answerQuestion, operatorVia, pressRefused, type Via } from "../loop/messages/questions.ts";
+import { isHidden } from "../loop/chat/permission.ts";
+import { chatProblem } from "../loop/chat/limits.ts";
+import { CHAT_FILE_NAME, CHAT_FILES_MAX, START_FILES_MAX, START_TOPIC, chatFileGone } from "../loop/chat/files.ts";
+import { chatMember } from "./board-data.ts";
+import { paused } from "../loop/pause/pause.ts";
+import { BACKEND_NAMES, squadBackendRule } from "../backend/registry.ts";
+import { studioBackend } from "../loop/squad/studio.ts";
+import { openRemoval } from "../loop/squad/project-removal.ts";
+
+export class OperatorRefusal extends Error {
+  constructor(readonly status: number, message: string) { super(message); }
+}
+const no = (status: number, error: string): never => { throw new OperatorRefusal(status, error); };
+
+export const MAX_BODY = 128 * 1024; // a 32 KiB brief doubles at worst under JSON escaping
+export const BRIEF_MAX = 32 * 1024;
+export const ANSWER_MAX = 4000;
+export const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/; // a project label / squad topic: no path separators
+
+export const isMcp = (via: string) => via.startsWith("mcp:");
+// A file the board uploaded to `chat-files/<topic>/` is still there (only the board passes one: files are board-only).
+export type FileAt = (project: string, topic: string, name: string) => boolean;
+export type WriteOpts = { fileAt?: FileAt };
+
+// One line of operator text, safe to type into a terminal: no newlines, no control characters.
+export const oneLine = (v: unknown) => typeof v === "string" ? v.replace(/\s*[\r\n]+\s*/g, " ").replace(/[\x00-\x1f\x7f-\x9f]/g, " ").trim() : "";
+
+const one = (s: Store, sql: string, ...a: (string | number | null)[]) => (s.db.query(sql).get(...a) as Row | null) ?? null;
+const pendingReq = (s: Store, kind: string, project: string, squad: string | null, field: string, value: string) =>
+  one(s, `SELECT id FROM requests WHERE kind = ? AND project = ? AND squad IS ? AND done_at IS NULL AND json_extract(payload, '$.' || ?) = ?`,
+    kind, project, squad, field, value);
+const file = (s: Store, kind: string, payload: unknown, via: string, o: { project: string; squad?: string | null; member?: string | null }) =>
+  s.requestAny(kind, payload, { ...o, by: via }).row;
+function checkVia(via: string) {
+  if (!operatorVia(via)) throw new Error(`operator-writes: via must be board or mcp:<client>, not ${via}`);
+}
+// Files ride only on a board write: the board checks each named upload is still there.
+function checkFiles(files: unknown, max: number, via: string, o: WriteOpts): string[] {
+  const fs = files ?? [];
+  if (isMcp(via) && !(Array.isArray(fs) && !fs.length)) no(403, "files can only be attached on the board");
+  if (!Array.isArray(fs) || fs.length > max || new Set(fs).size !== fs.length || fs.some((f) => typeof f !== "string" || !CHAT_FILE_NAME.test(f)))
+    no(400, `files: at most ${max} distinct file names from /api/chat-file`);
+  const names = fs as string[];
+  if (!names.length) return names;
+  if (isMcp(via) || !o.fileAt) no(403, "files can only be attached on the board");
+  return names;
+}
+function checkFilesThere(names: string[], project: string, topic: string, o: WriteOpts) {
+  for (const n of names) if (!o.fileAt!(project, topic, n)) no(409, chatFileGone(n));
+}
+
+// --- answer ------------------------------------------------------------------------------------------------
+// {project, topic, id, answer, since?}: `topic` is a squad, or `_studio` for a Studio alert (answering dismisses it).
+export type AnswerInput = { project: string; topic: string; id: string; answer: string; since?: unknown };
+export function answerFields(b: any, via: string): AnswerInput {
+  checkVia(via);
+  const { project, topic, id } = b ?? {};
+  const ans = oneLine(b?.answer);
+  if (!NAME.test(project ?? "") || (topic !== "_studio" && !NAME.test(topic ?? "")) || typeof id !== "string" || !id || id.length > 200)
+    no(400, "need project, topic and id");
+  // A Studio alert asks nothing: it dismisses with one click, even with an empty answer.
+  // An agent question still needs an answer.
+  if (ans.length > ANSWER_MAX || (topic !== "_studio" && !ans)) no(400, `answer is empty or longer than ${ANSWER_MAX} characters`);
+  return { project, topic, id, answer: ans, since: b.since };
+}
+
+export function answerCore(s: Store, b: any, via: string): Row {
+  const { project, topic, id, answer: ans, since } = answerFields(b, via);
+  // A Studio alert (topic _studio) belongs to the project: answering dismisses it, no agent is typed into.
+  if (topic === "_studio") {
+    if (!one(s, "SELECT 1 FROM observed_alerts WHERE project = ? AND id = ?", project, id) || pendingReq(s, "dismiss", project, null, "id", id))
+      no(409, `alert ${id} is not open (already dismissed?)`);
+    // U264: the answer goes along; only the card's own suggestion ("move it") approves a Studio move.
+    return file(s, "dismiss", { id, ...(ans ? { answer: ans } : {}) }, via, { project });
+  }
+  const st = one(s, "SELECT * FROM squads WHERE project = ? AND topic = ?", project, topic) ?? no(409, `no squad ${project}/${topic}`);
+  const q = one(s, "SELECT * FROM questions WHERE project = ? AND squad = ? AND id = ? AND status = 'open' ORDER BY seq DESC LIMIT 1", project, topic, id)
+    ?? no(409, `question ${id} is not open (already answered?)`);
+  // The asking the operator saw: its `since` (epoch seconds or the entry's ISO time) must be the open row's `asked_at`.
+  if (since !== undefined && since !== null) {
+    const want = typeof since === "number" ? Math.floor(since) : Math.floor(Date.parse(String(since)) / 1000);
+    if (!Number.isFinite(want) || want !== (q.asked_at === null || q.asked_at === undefined ? null : Number(q.asked_at)))
+      no(409, `question ${id} was answered or asked again; the board has updated`);
+  }
+  let e: any = {};
+  try { e = JSON.parse(String(q.doc ?? "{}")) ?? {}; } catch { /* a bare row */ }
+  const picker = e.source === "picker";
+  // KTD1: a command that already ran can't be revoked, so a safety-check prompt is answered only on the board or in the terminal.
+  if (picker && e.picker_kind === "permission" && isMcp(via)) no(409, "a permission prompt is answered on the board or in the terminal");
+  // Only a one-question, single-select picker maps onto one keystroke answer.
+  if (picker && e.picker_answerable !== true) no(409, "answer it in the terminal");
+  // permission-prompt-needs-you U2: a safety-check prompt takes Yes or No only, and none once the loop
+  // refused to press for it (the screen no longer matched): the fulfiller reads the screen before each key.
+  if (picker && e.picker_kind === "permission") {
+    if (isHidden(String(e.shown ?? ""))) no(409, "the card hides a secret — answer it in the terminal");
+    if (ans !== "Yes" && ans !== "No") no(409, "a permission prompt takes Yes or No — answer it in the terminal");
+    if (pressRefused(s, project, topic, id, e.tool_use_id)) no(409, "the prompt changed — answer it in the terminal");
+  }
+  // Keys typed after the picker closed would land in the agent's prompt: the state observer's mirror
+  // must say it is open (the answer fulfiller checks the transcript again before each key).
+  if (picker) {
+    let closed: unknown = null;
+    try { closed = JSON.parse(String(one(s, "SELECT doc FROM observed_pickers WHERE project = ? AND squad = ? AND id = ?", project, topic, id)?.doc ?? "{}"))?.closed ?? null; } catch { /* unreadable */ }
+    if (closed !== false) no(409, closed ? "that picker is already closed" : "can't tell whether the picker is still open — answer it in the terminal");
+  }
+  // A picker lives only in its asker's terminal.
+  const wt = String((picker ? q.card_wt : q.card_wt || st.lead_wt) ?? "") || no(409, "no agent to send it to (no card or Lead worktree)");
+  // Answered here and now: the question leaves the board at once, and a second send finds it closed.
+  answerQuestion(s, project, topic, id, ans, via as Via, q.seq as number);
+  const choices = picker ? (() => { try { return JSON.parse(String(q.choices ?? "[]")); } catch { return []; } })() : undefined;
+  const pick = picker ? { choices, transcript: e.transcript_path, tool_use_id: e.tool_use_id } : {};
+  return file(s, "answer", { id, answer: ans, seq: q.seq, card_wt: q.card_wt ?? undefined, via, ...pick }, via, { project, squad: topic, member: wt });
+}
+
+// --- chat --------------------------------------------------------------------------------------------------
+// {project, topic, wt, text, files?}: topic is a squad, or `_studio` for the project's Studio; wt is the member's
+// worktree. The loop types `dev-studio board, the operator says: <text>` into the member's own agent terminal
+// (fulfil/chat.ts). U19: the text may span lines (CR LF and CR become LF, tabs kept); any other control character
+// is refused, never flattened.
+export type ChatTarget = { project: string; topic: string; wt: string };
+export function chatTarget(project: unknown, topic: unknown, wt: unknown): ChatTarget {
+  if (typeof project !== "string" || !NAME.test(project) || typeof topic !== "string" || (topic !== "_studio" && !NAME.test(topic))
+    || typeof wt !== "string" || !wt || wt.length > 1000)
+    no(400, "need project, topic (a squad or _studio) and the member's worktree");
+  return { project, topic, wt } as ChatTarget;
+}
+export const noMember = (t: ChatTarget) => `no live member ${t.wt} in ${t.project}/${t.topic}`;
+
+export type ChatInput = ChatTarget & { text: string; files: string[] };
+// The target is checked by the caller first (the board adds its scope between the two).
+export function chatFields(t: ChatTarget, b: any, via: string, o: WriteOpts = {}): ChatInput {
+  checkVia(via);
+  if (typeof b?.text !== "string") no(400, "text must be a string");
+  const raw = b.text.replace(/\r\n?/g, "\n"), why = chatProblem(raw);
+  if (why) no(400, why);
+  const files = checkFiles(b.files, CHAT_FILES_MAX, via, o);
+  const text = raw.trim();
+  if (!text && !files.length) no(400, "say something");
+  checkFilesThere(files, t.project, t.topic, o);
+  return { ...t, text, files };
+}
+
+export function chatCore(s: Store, b: any, via: string, o: WriteOpts = {}): Row {
+  const t = chatTarget(b?.project, b?.topic, b?.wt);
+  const { text, files } = chatFields(t, b, via, o);
+  const m = chatMember(s, t.project, t.topic, t.wt) ?? no(404, noMember(t));
+  if (t.topic !== "_studio" && paused(s, m as { project: string })) no(409, "this member is paused or resuming; use Resume before chatting");
+  return file(s, "chat", { text, via, ...(files.length ? { files } : {}) }, via, { project: t.project, squad: t.topic, member: t.wt });
+}
+
+// --- Start squad -------------------------------------------------------------------------------------------
+// The start dialog's fields (contract of board-start-squad-box U1): {project, text, slug?, type?, autonomy?, start?,
+// backend?, files?}. Over `mcp:*` a squad runs `checkpoints` with the Studio's backend and no files: lfg (no plan
+// approval) is picked on the board only.
+export const START_ENUMS = { type: ["feature", "testing"], autonomy: ["checkpoints", "lfg"], start: ["plan", "brainstorm", "ask", "investigate", "fix", "auto"], backend: BACKEND_NAMES } as const;
+export type StartFields = { framing: string; slug?: string; type?: string; autonomy?: string; start?: string; backend?: string; files?: string[] };
+
+export function startFields(b: any, via: string, o: WriteOpts = {}): StartFields & { project: string } {
+  checkVia(via);
+  const project = b?.project;
+  if (!NAME.test(project ?? "")) no(400, "need project");
+  if (typeof b.text !== "string") no(400, "say what the squad should do: the text is empty");
+  // CRLF and a lone CR become LF; nothing else changes.
+  const framing = b.text.replace(/\r\n?/g, "\n");
+  if (!framing.trim()) no(400, "say what the squad should do: the text is empty");
+  const bytes = Buffer.byteLength(framing, "utf8");
+  if (bytes > BRIEF_MAX) no(400, `the text is ${(bytes / 1024).toFixed(1)} KiB; the limit is 32 KiB`);
+  const bad = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/.exec(framing);
+  if (bad) no(400, `the text has a control character on line ${framing.slice(0, bad.index).split("\n").length}`);
+  const out: StartFields = { framing };
+  if (b.slug != null && b.slug !== "") {
+    if (typeof b.slug !== "string" || b.slug.length > 64 || b.slug.startsWith(".") || /[^A-Za-z0-9._-]/.test(b.slug))
+      no(400, "topic slug may only use letters, digits, . _ - and must not start with .");
+    out.slug = b.slug;
+  }
+  for (const k of ["type", "autonomy", "start", "backend"] as const) {
+    if (b[k] == null || b[k] === "") continue;
+    const ok = START_ENUMS[k] as readonly string[];
+    if (typeof b[k] !== "string" || !ok.includes(b[k])) no(400, `${k} must be one of ${ok.join(", ")}`);
+    out[k] = b[k];
+  }
+  if (out.start === "auto") delete out.start;
+  if (out.start && out.type === "testing") no(400, "a testing squad has no start");
+  if (isMcp(via)) {
+    if (out.autonomy === "lfg") no(403, "an lfg squad (no plan approval) can only be started on the board");
+    if (out.backend) no(403, "the backend is picked on the board; leave it out to use the Studio's");
+  }
+  // chat-image-upload U4: names of files uploaded to `chat-files/_start/` (names only, never a path).
+  const files = checkFiles(b.files, START_FILES_MAX, via, o);
+  checkFilesThere(files, project, START_TOPIC, o);
+  if (files.length) out.files = files;
+  return { project, ...out };
+}
+
+export function startCore(s: Store, b: any, via: string, o: WriteOpts = {}): Row {
+  const { project, ...sf } = startFields(b, via, o);
+  if (!one(s, "SELECT 1 AS x FROM projects WHERE label = ?", project)) no(409, `no project ${project} on this board`);
+  const removing = openRemoval(s, project);
+  if (removing !== null) no(409, `'${project}' is being removed (request ${removing})`);
+  // U33, U57: the Studio's backend is not a choice; another one is refused with the `ds up --backend` line.
+  if (sf.backend) {
+    const refused = squadBackendRule({ backend: sf.backend, studioBackend: studioBackend(s.get("projects", { label: project })), project });
+    if (refused) no(409, refused);
+  }
+  // board-actions-as-wishes U6: a Start is the loop's own request (bin/loop/fulfil/squad-start.ts), no Studio line.
+  if (one(s, "SELECT id FROM requests WHERE kind = 'squad-start' AND project = ? AND done_at IS NULL AND json_extract(payload, '$.framing') = ?", project, sf.framing))
+    no(409, "already starting a squad with this brief");
+  if (sf.slug && (one(s, "SELECT 1 AS x FROM squads WHERE project = ? AND topic = ?", project, sf.slug) || pendingReq(s, "squad-start", project, null, "slug", sf.slug)))
+    no(409, `squad ${sf.slug} already exists in ${project}; pick another name, or leave it blank`);
+  return file(s, "squad-start", { ...sf, by: via }, via, { project });
+}
