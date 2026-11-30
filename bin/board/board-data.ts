@@ -1645,6 +1645,27 @@ export function pausedFacts(db: { s: any }, label: string, topic: string, bm: an
 const activeSquads = (squads: any[]) => squads.filter((s) => s.status !== "done" && s.status !== "failed"
   && s.status !== "suspended" && s.status !== "on-hold" && (!s.pause || (s.pause.state !== "pausing" && s.pause.state !== "paused")));
 
+// side-loop-host U36: each accepted side host's seats for the Builders tile: used over `seats`, its state
+// (draining, offline, braked, fenced) and its holders. A host that takes no new start (offline, draining, fenced) adds
+// its used seats but not its free ones to the total. No side host (or an older loop.db): [].
+function sideSeats(db: Db | null) {
+  if (!db || !hasHosts(db)) return [];
+  const now = NOW();
+  try {
+    return db.all("SELECT * FROM hosts WHERE status = 'accepted' ORDER BY name").map((h) => {
+      const name = String(h.name), used = seatsUsed(db.s, name), seats = hostSeats(db.s, name);
+      const state = hostLink(db.s, name).state !== "online" ? "offline" : Number(h.drain ?? 0) ? "draining" : h.fenced_at != null ? "fenced"
+        : sideBrake(db.s, name, now) ? "braked" : null;
+      const closed = state === "offline" || state === "draining" || state === "fenced";
+      const holders = db.all(`SELECT squad, suffix FROM members WHERE host = ?1 AND role IN ('builder', 'tester', 'researcher')
+          AND id IN (SELECT MAX(id) FROM members WHERE host = ?1 GROUP BY project, squad, role, suffix)
+          AND COALESCE(status, '') != 'gone' AND COALESCE(want, '') != 'gone' AND (want = 'running' OR status = 'running') ORDER BY squad, suffix`, name)
+        .map((m) => `${m.squad}/${m.suffix}`);
+      return { name, used, seats, total: closed ? used : Math.max(seats, used), state, holders };
+    });
+  } catch { return []; }
+}
+
 // The header tiles' numbers (plan U3, KTD8), from the squads the board renders: the page only lays
 // them out. "Active" squads are the page's (not done/failed/parked, pause active).
 export function headerSummary(db: Db | null, label: string, squads: any[], needs: any[], loop: any) {
@@ -1703,8 +1724,12 @@ export function headerSummary(db: Db | null, label: string, squads: any[], needs
   })();
   const laneNums = seat ? { builders_normal: seat.used.normal, builders_light: seat.used.light, ...(lightOf ? { builders_light_of: lightOf } : {}) }
     : lightOf ? { builders_normal: working - lightWorking, builders_light: lightWorking, builders_light_of: lightOf } : {};
+  const sides = sideSeats(db);
+  const sideTiles = sides.length ? { builders_hosts: sides,
+    builders_all: { used: (seat ? seat.used.normal + seat.used.light : working) + sides.reduce((n, h) => n + h.used, 0),
+      total: (lane.builders_total ?? 0) + sides.reduce((n, h) => n + h.total, 0) } } : {};
   return {
-    ...laneNums, ...lane,
+    ...laneNums, ...lane, ...sideTiles,
     needs: needs.length, blocking: needs.filter((n) => n.kind === "blocking").length,
     quiet: squads.filter((s) => s.lead && s.lead.silent).length,
     builders_working: working, builders_of: maxB ?? ready, builders_of_kind: maxB != null ? "max" : "ready",
