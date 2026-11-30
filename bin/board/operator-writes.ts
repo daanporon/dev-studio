@@ -53,7 +53,7 @@ function checkFiles(files: unknown, max: number, via: string, o: WriteOpts): str
     no(400, `files: at most ${max} distinct file names from /api/chat-file`);
   const names = fs as string[];
   if (!names.length) return names;
-  if (isMcp(via) || !o.fileAt) no(403, "files can only be attached on the board");
+  if (!o.fileAt) no(403, "files can only be attached on the board");
   return names;
 }
 function checkFilesThere(names: string[], project: string, topic: string, o: WriteOpts) {
