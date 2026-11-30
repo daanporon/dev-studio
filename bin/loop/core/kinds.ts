@@ -189,6 +189,10 @@ export const FACTS = {
   host_accepted: obj({ name: str, fingerprint: str, seats: num, by: str }),
   host_rejected: obj({ name: str, fingerprint: str, was: str, by: str }),
   host_removed: obj({ name: str, fingerprint: str, was: str, by: str }),
+  // hermes-dev-studio-mcp U2 (bin/mcp/clients.ts): an MCP client put on the list, its token rotated, removed.
+  mcp_client_added: obj({ name: str, read_only: num, by: str }),
+  mcp_client_rotated: obj({ name: str, by: str }),
+  mcp_client_removed: obj({ name: str, by: str }),
   // side-loop-host U2 (bin/link/server.ts): a side host's link came up, went silent, was closed (host removed)
   // or was refused (a second live link for the same host).
   host_link_up: obj({ name: str, addr: opt(str), link_version: opt(str), code_rev: opt(str) }),
