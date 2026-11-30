@@ -32,6 +32,8 @@ const orNull = <T>(v: T | Unknown): T | null => (isUnknown(v) ? null : v);
 export const startRoundS = (root = "/proc"): number => (darwinFor(root) ? START_ROUND_S : 0);
 // Is this root answered by the macOS reader (no cgroups, no /proc/self)?
 export const isDarwin = (root = "/proc"): boolean => darwinFor(root) !== null;
+// The macOS reader that answers this root, or null (Linux, a fixture tree): the agent walk's table (U31).
+export const darwinReader = (root = "/proc"): DarwinProc | null => darwinFor(root);
 
 export const CLK_TCK = 100;   // USER_HZ; fixed at 100 on Linux
 export const PAGE_KB = 4;

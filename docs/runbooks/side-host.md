@@ -160,3 +160,19 @@ row as a Linux host every sample interval, so main shows the Mac in its own Mach
 - **Swap alone never brakes a Mac.** macOS grows swap files on demand, so full swap with normal memory pressure is
   at most warn; it reaches crit only while the kernel reports critical pressure.
 - If the process list cannot be read, the groups are left empty for that sample, not shown as an empty list.
+
+### A Mac as a side host: what the agent walk reads
+
+The walk that finds each member's agent (`agent-accounts`, the contract observer's walk) has no `/proc` on a Mac,
+so it reads the process reader's `ps -ax` scan (pid, parent, name, start, RSS, command line), its batched `lsof`
+(cwd), and one batched `ps -E` over this user's agent processes for their environment (the account:
+`CLAUDE_CONFIG_DIR`, `CODEX_HOME`). It prints the same lines as on Linux, so the member reads running with its pid,
+start and RSS, and `restart_rss_gb` restarts an idle member over its limit.
+
+- **An agent is known by its process name, else by the first word of its command line.** A native Claude install
+  runs a versioned binary (`~/.local/share/claude/versions/<v>`), whose name is the version; its command line
+  still starts with `claude`. The u23b trial must check this against a real `ps -axo comm,command` line on the Mac.
+- **Another user's agent has no environment to read:** a claude of that user is skipped, a codex or muse is shown
+  on its default login.
+- **A failed or timed-out `ps` or `lsof` reads unknown.** The verb prints nothing and exits 1, so the loop never
+  takes a live member for gone and never starts a second agent in its worktree.

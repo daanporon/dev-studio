@@ -54,6 +54,10 @@ export const lsofPid = (pid: number) => ["lsof", "-nP", "-w", "-F", "pftn", "-p"
 // Every file one uid's processes hold (tidy's in-use set): one call, not one `lsof -p` per process.
 export const lsofUid = (uid: number) => ["lsof", "-nP", "-w", "-F", "pfn", "-u", String(uid)];
 export const HELD_TIMEOUT_MS = 30_000;   // lsof over every file of a uid takes longer than a scan's calls
+// The environment of some pids (U31, the agent walk's account): `ps -E` prints it after the command line,
+// so the same call without -E gives the argv prefix to cut off. -ww keeps both lines whole.
+export const psCmd = (pids: number[]) => ["ps", "-ww", "-o", "pid=", "-o", "command=", "-p", pids.join(",")];
+export const psEnv = (pids: number[]) => ["ps", "-E", "-ww", "-o", "pid=", "-o", "command=", "-p", pids.join(",")];
 export const SYSCTL_BOOT = ["sysctl", "-n", "kern.boottime"];
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -166,7 +170,28 @@ export function parseHeld(out: string): Map<number, string[]> {
   return held;
 }
 
-export type DarwinOpts = { run?: Runner; timeoutMs?: number; maxAgeMs?: number; now?: () => number };
+// `ps -o pid= -o command=` lines by pid: "  123 /path/to/cmd args…".
+export function parsePidCommand(out: string): Map<number, string> {
+  const m = new Map<number, string>();
+  for (const line of out.split("\n")) {
+    const r = /^\s*(\d+) (.*)$/.exec(line);
+    if (r) m.set(Number(r[1]), r[2]);
+  }
+  return m;
+}
+// The environment `ps -E` appended to a command line: NAME=value words, where a word that does not start a
+// NAME= belongs to the value before it (a value with a space in it). [] when nothing follows the argv.
+export function envVars(full: string, argv: string): string[] | null {
+  if (!full.startsWith(argv)) return null;
+  const vars: string[] = [];
+  for (const w of full.slice(argv.length).split(" ")) {
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w)) vars.push(w);
+    else if (vars.length) vars[vars.length - 1] += ` ${w}`;
+  }
+  return vars;
+}
+
+export type DarwinOpts ={ run?: Runner; timeoutMs?: number; maxAgeMs?: number; now?: () => number };
 export class DarwinProc {
   private run: Runner; private timeoutMs: number; private maxAgeMs: number; private now: () => number;
   private snap: Snapshot | Unknown | null = null;
@@ -240,6 +265,28 @@ export class DarwinProc {
     return new Map([...s.files.values()].flatMap((f) => f.listen.map((l) => [l.key, l] as const)));
   }
   listenKeys(pid: number): string[] | Unknown { const f = this.files(pid); return isUnknown(f) ? f : (f?.listen ?? []).map((l) => l.key); }
+
+  // The environment of each pid (U31), from one `ps -E` and one argv-only `ps` over all of them: null for a pid
+  // whose environment is not there (gone, another user's, or empty), UNKNOWN when a call timed out or gave
+  // no line at all. ps exits 1 when one pid is gone, so lines count as an answer whatever the code.
+  environ(pids: number[]): Map<number, string[] | null> | Unknown {
+    const m = new Map<number, string[] | null>();
+    if (!pids.length) return m;
+    const answer = (cmd: string[]): Map<number, string> | Unknown => {
+      const r = this.call(cmd);
+      const rows = r.code === null ? new Map<number, string>() : parsePidCommand(r.out);
+      return rows.size ? rows : UNKNOWN;
+    };
+    const full = answer(psEnv(pids));
+    const argv = isUnknown(full) ? UNKNOWN : answer(psCmd(pids));
+    if (isUnknown(full) || isUnknown(argv)) return UNKNOWN;
+    for (const pid of pids) {
+      const f = full.get(pid), a = argv.get(pid);
+      const vars = f === undefined || a === undefined ? null : envVars(f, a);
+      m.set(pid, vars?.length ? vars : null);
+    }
+    return m;
+  }
 
   // A process's open paths, asked when tidy needs them. lsof exits 1 with nothing for a gone pid, so an
   // empty answer is checked with ps: gone gives [], alive (or ps silent) is UNKNOWN.

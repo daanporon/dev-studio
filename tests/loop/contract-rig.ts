@@ -76,8 +76,10 @@ export async function rig(caps: Partial<Capabilities> = {}, o: { extra?: Reconci
     const f = /^(?:\$ )?exec bash '(.*)'$/.exec(l)?.[1];
     return l.includes("claude --") || (!!f && existsSync(f) && readFileSync(f, "utf8").includes("claude --"));
   };
+  let walkFails = false;   // U31: the walk's verb exits non-zero (a Mac's ps did not answer)
   const walk = async (): Promise<LiveAccount[]> => {
     walks++;
+    if (walkFails) throw new Error("agent-accounts: exit 1: orca adapter: agent-accounts: ps did not answer");
     return [...fake.terms.values()].filter((x) => !killed.has(x.t.id) && x.lines.some(ranClaude))
       .map((x) => {
         if (!pids.has(x.t.id)) pids.set(x.t.id, 4000 + pids.size);
@@ -98,7 +100,8 @@ export async function rig(caps: Partial<Capabilities> = {}, o: { extra?: Reconci
   studioOn(s, "fx", "tmux", T);   // U54: one backend per project
   s.want("squad", `fx/${SQ}`, "running", { payload: { repo: `path:${repo}`, type: "feature" },
     fill: { repo: `path:${repo}`, type: "feature", backend: "tmux", worktree_provider: "git" }, by: "test" });
-  return { s, orca, fake, act, loop, tick, now: () => at, d, repo, killed, acted, walks: () => walks, orcaReads: () => reads };
+  return { s, orca, fake, act, loop, tick, now: () => at, d, repo, killed, acted, walks: () => walks, orcaReads: () => reads,
+    failWalk: (on: boolean) => { walkFails = on; } };
 }
 
 export const members = (s: Store) => s.db.query("SELECT * FROM members WHERE project = 'fx' AND squad = ? AND COALESCE(status, '') != 'gone' ORDER BY id").all(SQ) as Row[];
