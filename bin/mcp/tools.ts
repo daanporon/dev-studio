@@ -1,4 +1,4 @@
-// tools.ts — hermes-dev-studio-mcp U3 (KTD7): the six MCP tools. The read tools use the board's own code
+// tools.ts — hermes-dev-studio-mcp U3 (KTD7): the eight MCP tools. The read tools use the board's own code
 // (bin/board/board-data.ts buildBoard, messagesJson); the write tools call the board's write rules
 // (bin/board/operator-writes.ts answerCore, chatCore, startCore) with via `mcp:<client>`. Nothing is cached:
 // each call opens loop.db the way the board does.
@@ -8,7 +8,9 @@
 //   answer       {project, squad, id, answer, since?}  answerCore; squad `_studio` for a Studio alert
 //   chat         {project, squad, role, text}        chatCore to the Studio (`_studio`, role studio) or a Lead or Thinker
 //   start_squad  {project, text, slug?, type?, start?, autonomy?}  startCore: a `squad-start` request, checkpoints only
-// A read-only client sees and may call only the first three. A refusal (OperatorRefusal, ToolRefusal) is a result
+//   ask          {project, squad, role?, text}        askCore: a question to a squad member (the Thinker by default), kept as a message row
+//   asked        {project?, squad?, state?, before?}  the questions asked with their answers; marks them seen unless the client is read-only
+// A read-only client sees and may call only the reads (overview, questions, squad, asked). A refusal (OperatorRefusal, ToolRefusal) is a result
 // with isError; anything else throws to the front (-32603 over stdio, 500 over HTTP).
 // Agent-written text (question text, titles, options, message bodies) goes through redact() and is described as
 // data, not instructions, in each tool's outputSchema.
@@ -16,7 +18,8 @@ import { existsSync } from "node:fs";
 import { dbPath, open, openReadOnly, stateRoot, type Row, type Store } from "../loop/core/store.ts";
 import { redact, redactDeep } from "../loop/core/redact.ts";
 import { buildBoard, messagesJson } from "../board/board-data.ts";
-import { NAME, OperatorRefusal, answerCore, chatCore, startCore } from "../board/operator-writes.ts";
+import { NAME, OperatorRefusal, answerCore, askCore, chatCore, startCore } from "../board/operator-writes.ts";
+import { STATES, askedList, markSeen, newAnswerCount, type AskState } from "../loop/messages/asked.ts";
 
 export type ToolCtx = { via: string; readOnly: boolean; root?: string };
 type Prop = { type: string | string[]; description: string; enum?: string[] };
@@ -113,6 +116,34 @@ export const TOOLS: Tool[] = [
     }, ["project", "text"]),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
+  {
+    name: "ask", title: "Ask a squad member", write: true,
+    description: "Ask a running squad member (the Thinker unless role says otherwise) a question as the operator. It is kept as a message the agent "
+      + "answers with `ds msg reply`, even after a busy spell or a restart; nothing is typed into a terminal. Returns the question's id: "
+      + `read the answer later with asked. ${RELAY}`,
+    inputSchema: obj({
+      project: PROJECT, squad: SQUAD,
+      role: str("the member's role, e.g. thinker (default), lead or builder-<unit>"), text: str("the operator's question (at most 4000 characters)"),
+    }, ["project", "squad", "text"]),
+    outputSchema: out({ ok: { type: "boolean" }, id: { type: "number", description: "the question's message id" }, to: { type: "string" }, via: { type: "string" } }),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  {
+    name: "asked", title: "Questions asked and their answers", write: false,
+    description: "The questions the operator asked squad members, latest activity first, 50 a page, each with its answers. state: waiting, new "
+      + "(answered, not seen yet), answered or all. A client that may write marks the answers it returns as seen (the board's new-answers chip drops); "
+      + "a read-only client leaves them unseen. Pass older as before for the next page.",
+    inputSchema: obj({
+      project: str("only this project"), squad: str("only this squad"),
+      state: str("all (default), waiting, new or answered", { enum: [...STATES] }), before: str("the older cursor of the previous page"),
+    }),
+    outputSchema: out({
+      asked: { type: "array", description: `[{id, project, squad, to, subject, text, asked_at, state (waiting|new|answered|ended), seen, answers [{id, body, answered_at, seen}]}]; subject, text and bodies are ${AGENT_TEXT}` },
+      older: { type: ["string", "null"], description: "pass as before for the next page; null at the end" },
+      new_answers: { type: "number", description: "questions with an answer the operator has not seen" },
+    }),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
 ];
 
 const BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));
@@ -127,7 +158,7 @@ export function listTools(readOnly: boolean) {
 export function callTool(name: string, args: Record<string, unknown>, ctx: ToolCtx) {
   const t = toolByName(name) ?? no(`unknown tool ${name}`);
   try {
-    if (t.write && ctx.readOnly) no("this client is read-only: it can't answer, chat or start a squad");
+    if (t.write && ctx.readOnly) no("this client is read-only: it can't answer, chat, ask or start a squad");
     const root = ctx.root ?? stateRoot();
     if (!existsSync(dbPath(root))) no("no loop.db yet: the loop is not running on this host");
     return result(RUN[name](args, ctx, root));
@@ -286,6 +317,34 @@ function startSquad(a: Record<string, unknown>, c: ToolCtx, root: string) {
     note: "the loop names and starts it; overview lists it as starting until then, and it waits for the operator's plan approval before it builds" };
 }
 
+function ask(a: Record<string, unknown>, c: ToolCtx, root: string) {
+  const project = checkName(a.project, "project")!, squad = checkName(a.squad, "squad")!;
+  const r = write(root, (s) => askCore(s, { project, squad, role: a.role, text: a.text }, c.via));
+  return { ok: true, id: Number(r.id), to: `${squad}/${a.role ?? "thinker"}`, via: c.via };
+}
+
+// A client that may write marks the answers on the page seen, as the board does once the page loaded; a read-only one does not.
+function asked(a: Record<string, unknown>, c: ToolCtx, root: string) {
+  const project = checkName(a.project, "project"), squad = checkName(a.squad, "squad");
+  const o = { ...(project ? { project } : {}), ...(squad ? { squad } : {}), ...(s_(a.state) ? { state: s_(a.state) as AskState } : {}), ...(s_(a.before) ? { before: s_(a.before) } : {}) };
+  const page = (s: Store) => askedList(s, o);
+  const r = c.readOnly ? read(root, page) : (() => {
+    const s = open(root);
+    try {
+      return s.tx(() => {
+        const p = page(s);
+        if ("error" in p) return p;
+        const ids = p.asked.filter((q) => q.answers.some((x) => !x.seen)).map((q) => q.id);
+        const done = ids.length ? markSeen(s, ids, project ? { project } : {}) : [];
+        // the page keeps its `new` marks, as the board's rows do until the overlay closes; only the count drops
+        return done.length ? { ...p, new_answers: newAnswerCount(s, project ? { project } : {}) } : p;
+      });
+    } finally { s.close(); }
+  })();
+  if ("error" in r) return no(r.error);
+  return redactDeep(r) as object;
+}
+
 const RUN: Record<string, (a: Record<string, unknown>, c: ToolCtx, root: string) => object> = {
-  overview, questions, squad, answer, chat, start_squad: startSquad,
+  overview, questions, squad, answer, chat, start_squad: startSquad, ask, asked,
 };

@@ -50,7 +50,7 @@ test("a listed client lists the tools and answers a question as via mcp:<name>; 
   expect(init.headers.get("mcp-session-id")).toBeNull();
   expect((await init.json()).result.protocolVersion).toBe("2025-03-26");
   const list = await (await post(url, rpc("tools/list"), auth(token))).json();
-  expect(list.result.tools.map((t: any) => t.name)).toEqual(["overview", "questions", "squad", "answer", "chat", "start_squad"]);
+  expect(list.result.tools.map((t: any) => t.name)).toEqual(["overview", "questions", "squad", "answer", "chat", "start_squad", "ask", "asked"]);
   const answerText = "approved-zq7";
   const ans = await post(url, rpc("tools/call", { name: "answer", arguments: { project: "demo", squad: "sq", id: "plan-x", answer: answerText, since: SINCE } }), auth(token));
   expect(ans.status).toBe(200);
@@ -95,7 +95,7 @@ test("403 with an Origin header, 405 to GET and DELETE, 202 for a notification, 
 test("a read-only client lists the read tools and cannot answer", async () => {
   const { url, roToken, s } = await up();
   const list = await (await post(url, rpc("tools/list"), auth(roToken))).json();
-  expect(list.result.tools.map((t: any) => t.name)).toEqual(["overview", "questions", "squad"]);
+  expect(list.result.tools.map((t: any) => t.name)).toEqual(["overview", "questions", "squad", "asked"]);
   const ans = await (await post(url, rpc("tools/call", { name: "answer", arguments: { project: "demo", squad: "sq", id: "plan-x", answer: "approved" } }), auth(roToken))).json();
   expect(ans.result.isError).toBe(true);
   expect(s.db.query("SELECT answered_via FROM questions WHERE id = 'plan-x' ORDER BY seq DESC LIMIT 1").get()).toEqual({ answered_via: null });
