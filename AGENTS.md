@@ -207,7 +207,7 @@ A unit documents its scripts, tables and events in `docs/scripts.md`. AGENTS.md 
 Slash-commands in `.claude/commands/` wrap the scripts (all `ds-` prefixed):
 `/ds-update`, `/ds-board`, `/ds-start-squad`, `/ds-q`, `/ds-roles`,
 `/ds-limits`, `/ds-accounts`, `/ds-mode`, `/ds-reload`, `/ds-restart`, `/ds-suspend`,
-`/ds-resume`, `/ds-pause`, `/ds-reclaim`, `/ds-team`, `/ds-approve-fix`, `/ds-close-squad`
+`/ds-resume`, `/ds-pause`, `/ds-reclaim`, `/ds-team`, `/ds-approve-fix`, `/ds-dismiss-fix`, `/ds-close-squad`
 (see `docs/USAGE.md`).
 
 ## Verify

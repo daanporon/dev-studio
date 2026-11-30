@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# dismiss-fix.sh — the operator's "not now" on a proposed fix squad: status dismissed (with why and
+# dismissed_at), its question resolved, one message to the proposing Lead; idempotent; refuses spawned/unknown.
+# approve-fix still works afterwards, and reads the proposal from loop.db rather than the JSON file.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+. "$ROOT/tests/lib/state-root.sh"
+LBL="zzdf_$$"; SD="$DS_STATE_ROOT/$LBL/squads"
+TMP="$(mktemp -d)"
+state_root_on_exit 'rm -rf "$DS_STATE_ROOT/$LBL" "$TMP"'
+mkdir -p "$SD"
+SF="$SD/manual-testing.json"
+SS="$ROOT/bin/role/squad-state.sh"
+touch "$DS_STATE_ROOT/.loop-migrated"   # squad docs live in loop.db, the JSON file is a stale copy
+
+printf '{"run_id":"r1","type":"testing","status":"running","host":"saved:env1","members":[],"units":[],"proposed_squads":[],"waiting_on_you":[]}' > "$SF"
+"$SS" "$SF" propose-squad s1 first-bug "path:/repo/acme" "fix the first" >/dev/null
+"$SS" "$SF" propose-squad s2 second-bug "path:/repo/acme" "fix the second" >/dev/null
+"$SS" "$SF" enqueue-question s1 thinker true "Approve fix squad first-bug?" >/dev/null
+
+# Stub sender: log each call, succeed.
+cat > "$TMP/fakesend" <<FAKE
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >> "$TMP/send.log"
+FAKE
+chmod +x "$TMP/fakesend"
+cat > "$TMP/fakespawn" <<FAKE
+#!/usr/bin/env bash
+printf '%s\n' "\$*" > "$TMP/spawn.args"
+FAKE
+chmod +x "$TMP/fakespawn"
+
+pass=0; fail=0
+has(){ if grep -qF -- "$3" <<<"$2"; then pass=$((pass+1)); else fail=$((fail+1)); echo "  FAIL: $1 — [$2] missing [$3]" >&2; fi; }
+eq(){ if [ "$2" = "$3" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "  FAIL: $1 — want [$3] got [$2]" >&2; fi; }
+dismiss(){ DS_SEND_ROLE="$TMP/fakesend" "$ROOT/bin/commands/dismiss-fix.sh" "$LBL" manual-testing "$@"; }
+
+dismiss s1 --why "later" >/dev/null 2>&1
+st="$("$SS" "$SF" get)"
+eq "s1 dismissed"           "$(jq -r '.proposed_squads[0].status' <<<"$st")" "dismissed"
+eq "s1 keeps the why"       "$(jq -r '.proposed_squads[0].why' <<<"$st")" "later"
+eq "s1 has dismissed_at"    "$(jq -r '.proposed_squads[0].dismissed_at != null' <<<"$st")" "true"
+eq "s2 untouched"           "$(jq -r '.proposed_squads[1].status' <<<"$st")" "proposed"
+eq "s1 question resolved"   "$(jq '.waiting_on_you | length' <<<"$st")" "0"
+eq "one Lead message sent"  "$(wc -l < "$TMP/send.log")" "1"
+has "message goes to the squad's lead" "$(cat "$TMP/send.log")" "manual-testing lead"
+has "message says dismissed and why"   "$(cat "$TMP/send.log")" "operator dismissed proposal s1 (first-bug): later."
+
+out="$(dismiss s1 2>&1)"; rc=$?
+eq "second dismiss exits 0" "$rc" "0"
+has "second dismiss says already dismissed" "$out" "already dismissed"
+eq "second dismiss sends nothing" "$(wc -l < "$TMP/send.log")" "1"
+
+rc=0; dismiss nope >/dev/null 2>&1 || rc=$?
+eq "unknown id exits 1" "$rc" "1"
+
+"$SS" "$SF" set-proposal-status s2 spawned >/dev/null
+rc=0; out="$(dismiss s2 2>&1)" || rc=$?
+eq "spawned proposal exits 1" "$rc" "1"
+has "spawned proposal refusal" "$out" "already spawned"
+
+# Default reason, and no live Lead (sender fails): still dismissed, still exit 0.
+"$SS" "$SF" propose-squad s3 third-bug "path:/repo/acme" "fix the third" >/dev/null
+printf '#!/usr/bin/env bash\nexit 1\n' > "$TMP/nosend"; chmod +x "$TMP/nosend"
+rc=0; DS_SEND_ROLE="$TMP/nosend" "$ROOT/bin/commands/dismiss-fix.sh" "$LBL" manual-testing s3 >/dev/null 2>&1 || rc=$?
+eq "no live Lead still exits 0" "$rc" "0"
+eq "default why" "$("$SS" "$SF" get | jq -r '.proposed_squads[] | select(.id=="s3") | .why')" "not now"
+
+# Approving a dismissed proposal still spawns it, and reads loop.db when the JSON file has drifted.
+"$SS" "$SF" set-proposal-status s1 proposed >/dev/null
+eq "restore to proposed" "$("$SS" "$SF" get | jq -r '.proposed_squads[0].status')" "proposed"
+"$SS" "$SF" propose-squad s4 fourth-bug "path:/repo/acme" "fix the fourth" >/dev/null
+dismiss s4 >/dev/null 2>&1
+printf '{"run_id":"r1","type":"testing","status":"running","members":[],"units":[],"proposed_squads":[],"waiting_on_you":[]}' > "$SF"
+DS_SPAWN="$TMP/fakespawn" "$ROOT/bin/commands/approve-fix.sh" "$LBL" manual-testing s4  >/dev/null 2>&1 || true
+has "approve of a dismissed proposal spawns it (JSON file drifted)" "$(cat "$TMP/spawn.args" 2>/dev/null || true)" "--topic fourth-bug"
+
+echo "dismiss-fix: $pass passed, $fail failed"
+[ "$fail" -eq 0 ]

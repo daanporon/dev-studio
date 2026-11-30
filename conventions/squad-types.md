@@ -34,7 +34,7 @@ instead of growing Builders and plans per bug. Two issue streams feed it:
 The **Lead** routes each incoming issue (from either stream) to the **Thinker**, who
 triages and root-causes it. For a confirmed bug the Thinker **proposes a fix squad**
 (`squad-state propose-squad` + an approval gate), which shows on the board under this
-squad; you approve it with **`/ds-approve-fix`** and the Studio spawns it independently
+squad; you approve it with **`/ds-approve-fix`** and the Studio spawns it independently (status `proposed` → `spawned`), or dismiss it with **`/ds-dismiss-fix`** (`dismissed`: off the board, the Lead told)
 (`roles/thinker.md`). So a testing squad has **no Builders** — its output is triaged
 proposals, and it keeps watching. It stays on the board like any other, tagged `testing`.
 

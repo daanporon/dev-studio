@@ -525,7 +525,7 @@ describe("the brief's Needs-you matches the board's", () => {
     const q = (id: string, blocking = false, extra: Record<string, unknown> = {}) => ({ id, title: `Q ${id}`, question: "?", blocking, since: iso(T - 2 * H), ...extra });
     const ask = (squad: string, e: Record<string, unknown>) => insert(s, "questions", { id: e.id, project: P, squad, title: e.title, asked_at: T - 2 * H, status: "open", blocking: e.blocking ? 1 : 0, doc: e });
     s.tx(() => {
-      insert(s, "squads", { project: P, topic: "live", status: "waiting-on-you", doc: { topic: "live", proposed_squads: [{ id: "fx1", topic: "fix-it" }, { id: "fx2", topic: "old", status: "spawned" }] }, ...at });
+      insert(s, "squads", { project: P, topic: "live", status: "waiting-on-you", doc: { topic: "live", proposed_squads: [{ id: "fx1", topic: "fix-it" }, { id: "fx2", topic: "old", status: "spawned" }, { id: "fx3", topic: "later", status: "dismissed" }] }, ...at });
       // Open on closed / suspended / held squads, and a stale waiting-on-you with an empty queue: not on the board.
       insert(s, "squads", { project: P, topic: "gone-sq", status: "closed", doc: { topic: "gone-sq" }, ...at });
       ask("gone-sq", q("q-closed"));

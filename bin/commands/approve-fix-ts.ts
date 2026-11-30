@@ -24,7 +24,11 @@ export async function run(argv: string[]): Promise<number> {
   const state = join(stateRoot(), label, "squads", `${topic}.json`);
   if (!existsSync(state)) { writeErr(`approve-fix: no squad '${topic}' for '${label}' (${state})\n`); return 1; }
 
-  const d = readJson(state);
+  // The squad doc lives in loop.db: read it through squad-state.sh, so a drifted JSON file does not hide a proposal.
+  const ss = join(ROOT, "bin", "role", "squad-state.sh");
+  const got = await runCmd([ss, state, "get"]);
+  let d: any = null;
+  try { d = got.rc === 0 ? JSON.parse(got.out) : readJson(state); } catch { d = readJson(state); }
   const matches: any[] = Array.isArray(d?.proposed_squads) ? d.proposed_squads.filter((p: any) => p !== null && typeof p === "object" && p.id === pid) : [];
   const first = matches[0];
   const [pTopic, pRepo, pStatus] = first ? readFields([first.topic, first.repo, first.status].map(tsvCell).join("\t"), 3) : ["", "", ""];
@@ -39,7 +43,6 @@ export async function run(argv: string[]): Promise<number> {
   const rc = await inherit([process.env.DS_SPAWN || join(ROOT, "bin", "commands", "spawn-squad.sh"), ...sp]);
   if (rc !== 0) { writeErr(`approve-fix: spawn-squad failed for '${pTopic}' (see above) — proposal left as-is for retry\n`); return 1; }
 
-  const ss = join(ROOT, "bin", "role", "squad-state.sh");
   await runCmd([ss, state, "set-proposal-status", pid, "spawned"]);
   await runCmd([ss, state, "resolve-question", pid, "--answer", "approved"]);
   writeOut(`approve-fix: fix squad '${pTopic}' spawned; proposal '${pid}' marked spawned in '${topic}'.\n`);
