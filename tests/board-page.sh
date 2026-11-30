@@ -27,7 +27,7 @@ eq "web board: spinner stays on working rows" "$(grep -cF '(u.busy ? " spin" : "
 # account-free-resets U3: the Accounts table's Free resets cell (header, grid column, one text per state, tooltip per grant).
 W="$ROOT/web/board.html"
 eq "web board: Accounts header has the Free resets column" "$(grep -cF '<span>7-day</span><span>Free resets</span><span>In use</span></div>' "$W")" "1"
-eq "web board: the row renders the cell after the two usage cells" "$(grep -cF '<${ResetsCell} a=${a} />' "$W")" "1"
+eq "web board: the row renders the cell after the two usage cells" "$(grep -cF '<${ResetsCell} a=${a} />' "$W")" "2"
 eq "web board: the cell's text for each state" "$(grep -cF '>not reported${mark}</div>' "$W")$(grep -cF '>?${mark}</div>' "$W")$(grep -cF 'title="the provider reports no free resets">0${mark}</div>' "$W")$(grep -cF '" · first by " + dayMonthOf(r.first_use_by)' "$W")" "1111"
 eq "web board: the tooltip names label, refills, use by and left/total" "$(grep -cF '(r.grants || []).map((g) => g.label + " · refills "' "$W")$(grep -cF '" · use by " + (g.use_by != null' "$W")$(grep -cF '" left"' "$W")" "111"
 # The cell's code run as written (extracted from the page) on fixture grants: `2 · first by 10 Dec`, the grant
