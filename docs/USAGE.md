@@ -327,6 +327,16 @@ older than this feature cannot take the job: run `bin/host/update-host.sh` on it
 Running `ds join` again is safe: an accepted host goes straight on to the connection. `ds up` is refused on a side
 host, and a host that already runs a main loop's project cannot join.
 
+## Is this host ready? `ds doctor`
+
+`ds doctor [--json] [--wait <s>]` asks the running loop to check its own host and prints what it found: tools
+(`git jq bun`, the agents' binaries), the `gh` login (a token kept in the system keyring fails, with the
+`--insecure-storage` fix), read access to each project's repo, each agent login folder, the backend (Orca answers),
+and free disk. Each line is `<check> pass|warn|fail <detail>`, and a warn or fail adds a `fix:` line. The checks run
+inside the loop, so a tool that is on your shell's PATH but not the loop's shows as a fail. It exits 1 on any fail,
+and also when no loop runs (start it with `ds loop start`); it never checks from your shell. A second `ds doctor`
+while one runs shares its answer. Side hosts come in a later step.
+
 ## Start a feature squad
 
 From the Studio terminal, describe the topic in plain words — `/ds-start-squad`
