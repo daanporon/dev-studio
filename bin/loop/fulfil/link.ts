@@ -1,7 +1,8 @@
 // fulfil/link.ts — side-loop-host U2 (issue #127, KTD2): main's link server (bin/link/server.ts) as a service the
 // loop runs, patterned on fulfil/board.ts. The services reconciler keeps one `services` row named `link` (project
 // and topic empty) whose wish follows the settings (`linkWish`):
-//   link_listen   auto (default) = run while a pending or accepted host row exists; on = always (so a first
+//   link_listen   auto (default) = run while a pending or accepted host row or an active MCP client
+//                 (`ds mcp client add`, its `/mcp` route) exists; on = always (so a first
 //                 `ds join` can reach main); off = never
 //   link_port     the port side hosts dial (default 7790); fixed, never hunted, since side hosts are told it
 // Both are host-level: the env var (DS_LIMIT_LINK_LISTEN, DS_LIMIT_LINK_PORT), else any project's own row (`on`
@@ -28,6 +29,7 @@ import { envInt } from "../core/tick.ts";
 import { tailnetIp } from "../io/tailnet.ts";
 import { boardUp, isProc, markStarting, restartsOf, set, startUnit, stopProc, systemdUp, type Handle } from "./board.ts";
 import { listHosts } from "../../link/host-keys.ts";
+import { anyActiveClient } from "../../mcp/clients.ts";
 
 export const DEFAULT_LINK_PORT = 7790;
 const waitMs = () => envInt("DS_LOOP_BOARD_WAIT_MS", 10_000);
@@ -73,7 +75,8 @@ function linkPort(store: Store): number {
 export function linkWish(store: Store, at: number): { want: "running" | "stopped"; port: number; listen: LinkListen } {
   const listen = linkListen(store);
   const port = linkPort(store);
-  const want = listen === "on" || (listen === "auto" && listHosts(store, {}, at).some((h) => h.status === "pending" || h.status === "accepted")) ? "running" : "stopped";
+  const needed = () => listHosts(store, {}, at).some((h) => h.status === "pending" || h.status === "accepted") || anyActiveClient(store);
+  const want = listen === "on" || (listen === "auto" && needed()) ? "running" : "stopped";
   return { want, port, listen };
 }
 
