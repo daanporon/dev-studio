@@ -2178,7 +2178,7 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
     try_it: tryIt(db, label, `${label}/squads/${topic}`),
     lavish: lavish(db, st, label, topic),
     proposals: arr(st.proposed_squads).filter(openProposal).map((p) => ({
-      id: p.id ?? null, topic: p.topic ?? null,
+      id: p.id ?? null, proposal_id: p.id ?? null, topic: p.topic ?? null,
       command: `~/.dev-studio/bin/commands/approve-fix.sh ${q(label)} ${q(topic)} ${shq(p.id ?? null)}`,
     })),
     // Kept worktrees (close-role couldn't remove one without losing work): path, branch, dirty
@@ -2591,7 +2591,7 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
       })),
       ...s.proposals.map((p: any) => ({
         squad: s.topic, label: s.label, kind: "approval", from: "thinker", text: `Proposed fix squad: ${p.topic}`,
-        id: null, title: `Approve fix squad ${p.topic}?`, titled: true, choices: [],
+        id: null, proposal_id: p.proposal_id ?? p.id ?? null, title: `Approve fix squad ${p.topic}?`, titled: true, choices: [],
         suggestion: null, why: null, options: [], age_min: null, command: p.command,
       })),
     ]).sort((a, b) => kind[a.kind] - kind[b.kind] || (b.age_min ?? 0) - (a.age_min ?? 0)), ...doneRows],

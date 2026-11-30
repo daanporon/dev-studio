@@ -210,12 +210,13 @@ cp "$TMP/plan-base.json" "$SD/manual-testing.json"
 jt "PRs from units; free-text owns PR dropped without a repo PR list" "$J" "$S | [.prs[].num] | (index(\"16349\") != null) and (index(\"16293\") == null)"
 jt "plan shipped with its markdown"       "$J" "$S | .plans[0].name==\"manual-testing-alpha-plan.md\" and (.plans[0].markdown | contains(\"PLAN-MARKER-123\"))"
 jt "plans carry mtime (newer first once sorted)" "$J" "$S | ([.plans[].mtime] | all(. > 0)) and ((.plans | map(select(.name==\"manual-testing-alpha-plan.md\"))[0].mtime) > (.plans | map(select(.name==\"manual-testing-beta-plan.md\"))[0].mtime))"
-jt "proposed fix with approve command"    "$J" "$S | .proposals[0] == {\"id\":\"fix-7\",\"topic\":\"escrow-vault-bug\",\"command\":\"~/.dev-studio/bin/commands/approve-fix.sh '$LBL' 'manual-testing' 'fix-7'\"}"
+jt "proposed fix with approve command"    "$J" "$S | .proposals[0] == {\"id\":\"fix-7\",\"proposal_id\":\"fix-7\",\"topic\":\"escrow-vault-bug\",\"command\":\"~/.dev-studio/bin/commands/approve-fix.sh '$LBL' 'manual-testing' 'fix-7'\"}"
 # No jumps: the operator's Orca runs on another machine than the host, so a switch can't reach it.
 jt "no jump command on a squad"           "$J" "$S | has(\"jump_command\") | not"
 # The inbox: blocking first, then oldest; proposals are approvals; every item carries a command to copy.
 jt "inbox: blocking question first"       "$J" '.needs_you[0].kind=="blocking" and .needs_you[0].squad=="manual-testing" and .needs_you[0].from=="lead"'
 jt "inbox: proposal is an approval"       "$J" '[.needs_you[] | select(.kind=="approval")] | length==1 and .[0].command != null'
+jt "inbox: the proposal card carries proposal_id and a null id" "$J" '[.needs_you[] | select(.kind=="approval")] | .[0] | .proposal_id == "fix-7" and .id == null'
 jt "inbox: soft question present"         "$J" '[.needs_you[] | select(.kind=="question")] | length==1'
 jt "inbox: only approvals carry a command" "$J" '[.needs_you[] | select(.command != null) | .kind] == ["approval"]'
 # The page answers from the inbox: each question names its project, squad and id, plus its choices.

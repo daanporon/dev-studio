@@ -1954,6 +1954,28 @@ function RevokePlan({ s, p, toast, onClose }) {
     </div></div>`;
 }
 
+// Dismiss a proposed fix (dismiss-proposed-fixes U2): a small confirm with an optional reason; posts api/proposal.
+function DismissFix({ project, topic, id, name, toast, onClose }) {
+  const [why, setWhy] = useState(""), [sending, setSending] = useState(false);
+  const go = async () => {
+    setSending(true);
+    const say = (t) => { toast(t); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast(null), 4000); };
+    try { const b = await post("api/proposal", { project, topic, id, ...(why.trim() ? { why: why.trim() } : {}) }); say("dismiss " + topic + " requested (#" + b.id + ")"); onClose(); }
+    catch (e) { say("not sent: " + (e.message || e)); setSending(false); }
+  };
+  return html`<div class="modal" onClick=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div class="mbox" style=${{ width: "min(520px,100%)" }} role="dialog" aria-label=${"Dismiss proposed fix " + name}>
+      <div class="mhd">Dismiss proposed fix<span class="sp"></span><button class="btn sm mclose" onClick=${onClose}>✕</button></div>
+      <div class="md revokeform">
+        <p class="revoke-what"><b>${name}</b> leaves the board. The squad that proposed it is told not to propose it again. You can still approve it later.</p>
+        <div><label><b>Why</b> <span class="mut">(optional, the Lead is told this)</span></label><br/>
+          <input class="dismiss-why" type="text" placeholder="not now" style=${{ width: "100%" }} value=${why} maxlength="500" autofocus onInput=${(e) => setWhy(e.target.value)} /></div>
+      </div>
+      <div class="mhd" style=${{ borderTop: "1px solid var(--line)", borderBottom: 0 }}><span class="sp"></span>
+        <button class="btn sm" onClick=${onClose}>Keep it</button> <button class="btn sm dismiss-go" disabled=${sending} onClick=${go}>Dismiss</button></div>
+    </div></div>`;
+}
+
 function Graph({ text, id }) {
   const ref = useRef(null);
   useEffect(() => {
@@ -3121,6 +3143,7 @@ function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen
   const [st, setSt] = useState({});
   const [, bump] = useState(0);
   const [chat, setChat] = useState(null);         // the asker's chat panel, open over this card
+  const [dismissing, setDismissing] = useState(false); // the Dismiss confirm of a proposed-fix card
   const isPicker = !!n && n.source === "picker"; // a terminal-picker mirror: no recommendation, nothing pre-selected
   const termOnly = isPicker && n.picker_answerable !== true; // multi-question / multiSelect: the board can't answer it
   // U5: a safety-check prompt answered here (or in another tab: `pending`) while the loop still checks the screen.
@@ -3220,9 +3243,10 @@ function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen
               ? html`<button class="btn" disabled=${st.busy || !!sent} onClick=${() => send("")}>Dismiss</button>
                 <button class="btn pri" disabled=${(one === null && !val.trim()) || st.busy || !!sent} onClick=${() => send()}>${st.busy ? "Sending…" : one !== null ? one : "Send"}</button>`
               : html`<button class="btn pri" disabled=${(!studioCard && !val.trim()) || st.busy || !!sent || checking} onClick=${() => send(markAct ? markAct.answer : studioCard ? "" : val)}>${st.busy ? "Sending…" : markAct ? "Mark read" : studioCard ? "Dismiss" : "Send"}</button>`)
-          : html`<button class="btn pri" title=${n.command} onClick=${() => copy(n.command, toast)}>Approve</button>`}
+          : html`${n.proposal_id && html`<button class="btn prop-dismiss" onClick=${() => setDismissing(true)}>Dismiss</button>`}<button class="btn pri" title=${n.command} onClick=${() => copy(n.command, toast)}>Approve</button>`}
       </div>
     </div>
+    ${dismissing && n && n.proposal_id && html`<${DismissFix} project=${n.label} topic=${n.squad} id=${n.proposal_id} name=${n.text.replace(/^Proposed fix squad: /, "")} toast=${toast} onClose=${() => setDismissing(false)} />`}
     ${chat && html`<${ChatPanel} ...${chat} onPlan=${onPlan} planOpen=${planOpen} onClose=${() => setChat(null)} />`}</div>`;
 }
 
@@ -3766,6 +3790,7 @@ function SquadMenu({ s, toast, onChat }) {
     </div></span>`;
 }
 function Detail({ s, onPlan, planOpen, toast, setAsk, askKeys, prerequisites, flow }) {
+  const [dismissing, setDismissing] = useState(null);
   const [waitMember, setWaitMember] = useState(null);
   const [chatWith, setChatWith] = useState(null);
   const [msgWith, setMsgWith] = useState(null);
@@ -3829,7 +3854,9 @@ function Detail({ s, onPlan, planOpen, toast, setAsk, askKeys, prerequisites, fl
       ${(s.units || []).length > 0 && html`<${UnitsBox} s=${s} flow=${flow} toast=${toast} onPlan=${onPlan} planOpen=${planOpen} />`}
       ${(s.leftovers || []).length > 0 && html`<${LeftoversBox} s=${s} toast=${toast} />`}
       ${(s.proposals || []).length > 0 && html`<div class="box"><h3>Proposed fixes</h3>${s.proposals.map((p) => html`<div key=${p.id} class="prop">
-          <span>${p.id}: ${p.topic}</span><button class="btn pri sm" title=${p.command} onClick=${() => copy(p.command, toast)}>Approve</button></div>`)}</div>`}
+          <span>${p.id}: ${p.topic}</span><button class="btn pri sm" title=${p.command} onClick=${() => copy(p.command, toast)}>Approve</button>
+          <button class="btn sm prop-dismiss" onClick=${() => setDismissing(p)}>Dismiss</button></div>`)}</div>`}
+      ${dismissing && html`<${DismissFix} project=${s.label} topic=${s.topic} id=${dismissing.id} name=${dismissing.id + ": " + dismissing.topic} toast=${toast} onClose=${() => setDismissing(null)} />`}
       ${otherPrs.length > 0 && html`<div class="box"><h3>Other pull requests <span>not on a work unit</span></h3>${otherPrs.map((p) => html`<${PrChip} key=${p.num} pr=${p} />`)}</div>`}
     </div>
   </div>`;
