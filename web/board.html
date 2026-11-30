@@ -1241,12 +1241,19 @@ function buildersDetail(H) {
 }
 // The tile's big value: seats in use (normal + light) over the shared total, as the loop counts them (slot.ts seats()).
 const buildersSeats = (H) => H.builders_normal + H.builders_light;
+// side-loop-host U36: with accepted side hosts the big value counts every host's seats; the detail adds one part per host.
+const buildersValue = (H) => H.builders_all ? H.builders_all.used + "/" + H.builders_all.total : buildersSeats(H) + "/" + H.builders_total;
+const sideParts = (H) => {
+  const hs = H.builders_hosts || [], part = (h) => h.name + " " + h.used + "/" + h.seats + (h.state ? " " + h.state : "");
+  return hs.length > 2 ? hs.slice(0, 2).map(part).concat("+" + (hs.length - 2) + " hosts") : hs.map(part);
+};
 function buildersTip(H, building) {
   const o = H.builders_over, why = { urgent: "urgent (goes over the limit)", moved: "a light unit past its CPU limit, now normal", other: "over the limit" };
   const seats = buildersSeats(H), bs = H.builders_seats;
   return "Seats as the loop counts them: " + seats + " of " + H.builders_total + " taken, " + H.builders_left + " left."
     + (building != null && building < seats ? " " + building + " building, " + (seats - building) + " holding a seat at a later stage." : "")
     + (o ? " Over the normal limit: " + (o.list.length ? o.list.map((x) => x.squad + "/" + x.unit + " (" + why[x.why] + ")").join(", ") : o.other + " " + why.other) + "." : "")
+    + (H.builders_hosts ? " Side hosts: " + H.builders_hosts.map((h) => h.name + " " + h.used + "/" + h.seats + (h.state ? " " + h.state : "") + (h.holders.length ? " (" + h.holders.join(", ") + ")" : "")).join("; ") + "." : "")
     + (bs && bs.list.length ? " Holders: " + bs.list.map((x) => x.squad + "/" + x.unit + " — " + x.why).join("; ") + (bs.by_why.hold ? "; " + bs.by_why.hold + " held by a pick" : "") + "." : "");
 }
 // The host brake's line (the text board's BRAKE line): `load 153% ≥ crit 150% (machine_load_crit_pct)`.
@@ -5171,8 +5178,8 @@ function App() {
     <div class="tiles">
       <${Tile} label="Needs you" value=${H.needs || 0} level=${(H.needs || 0) === 0 ? "" : H.blocking > 0 ? "crit" : "warn"} on=${() => setFilter("needs")} pressed=${filter === "needs"} title="Filter the squads: needs you"
         detail=${H.quiet > 0 ? html`<button class="lnk red" onClick=${(e) => { e.stopPropagation(); setFilter("quiet"); }} title="Filter the squads: Lead stuck">${H.quiet} Leads stuck</button>` : (H.blocking > 0 ? H.blocking + " blocking" : "")} />
-      <${Tile} label="Builders" value=${H.builders_total != null ? buildersSeats(H) + "/" + H.builders_total : FT ? FT.builders : H.builders_working || 0} level=${H.brake && H.brake.holding ? "crit" : H.brake && H.brake.on ? "warn" : FT && FT.stuckBuilding > 0 ? "warn" : ""} on=${FT ? () => openFlow("building") : undefined} title=${(FT ? "Open the Flow at Building" : "Builders working") + (H.builders_total != null ? ". " + buildersTip(H, FT ? FT.builders : null) : "")}
-        detail=${H.builders_total != null ? (H.brake && H.brake.holding ? "⛔ host brake · " : "") + buildersDetail(H) + (FT ? " · " + FT.stuckBuilding + " stuck" : "") : H.builders_light_of > 0 ? "normal " + H.builders_normal + "/" + H.builders_of + " · light " + H.builders_light + "/" + H.builders_light_of + (FT ? " · " + FT.stuckBuilding + " stuck" : "") : FT ? FT.stuckBuilding + " stuck" : H.builders_of_kind === "max" ? "of " + H.builders_of + " max" : "of " + H.builders_of + " ready units"} />
+      <${Tile} label="Builders" value=${H.builders_total != null ? buildersValue(H) : FT ? FT.builders : H.builders_working || 0} level=${H.brake && H.brake.holding ? "crit" : H.brake && H.brake.on ? "warn" : FT && FT.stuckBuilding > 0 ? "warn" : ""} on=${FT ? () => openFlow("building") : undefined} title=${(FT ? "Open the Flow at Building" : "Builders working") + (H.builders_total != null ? ". " + buildersTip(H, FT ? FT.builders : null) : "")}
+        detail=${H.builders_total != null ? (H.brake && H.brake.holding ? "⛔ host brake · " : "") + [buildersDetail(H)].concat(sideParts(H)).join(" · ") + (FT ? " · " + FT.stuckBuilding + " stuck" : "") : H.builders_light_of > 0 ? "normal " + H.builders_normal + "/" + H.builders_of + " · light " + H.builders_light + "/" + H.builders_light_of + (FT ? " · " + FT.stuckBuilding + " stuck" : "") : FT ? FT.stuckBuilding + " stuck" : H.builders_of_kind === "max" ? "of " + H.builders_of + " max" : "of " + H.builders_of + " ready units"} />
       <${Tile} label="Units left" value=${FT ? FT.left : H.units_left || 0} on=${FT ? () => openFlow("queued") : undefined} title=${FT ? "Open the Flow at Queued: every unit not yet merged" : "Units not done or cancelled in active squads"}
         detail=${unitsLeftDetail(H.squads_active || 0, FT ? FT.groups : { working: H.units_working, parked: H.units_parked, stopped: H.units_stopped, queued: H.units_queued })} />
       <${Tile} label="PRs" value=${FT ? FT.prs : H.prs_open || 0} level=${H.ci_failing > 0 || GHT.level === "crit" ? "crit" : GHT.level} on=${FT ? () => openFlow(FT.prsStage) : undefined} title=${(FT ? "Open the Flow at the first column with an open PR: unit PRs open now" : "Open PRs") + GHT.tip}
@@ -5180,7 +5187,7 @@ function App() {
       <${Tile} label="Accounts" value=${AS.free + "/" + AS.total} level=${AS.level} on=${openAccounts} title="Open the Accounts section"
         detail=${(AS.credits || []).length ? AS.credits.map((a) => a.label + " out of credits").join(" · ") : (AS.login || []).length ? AS.login.map((a) => a.label + " login ended").join(" · ") : AS.limited.length ? AS.limited.map((a) => a.label + " → " + a.reset).join(" · ") : AS.near.length ? AS.near.map((a) => a.label + " near limit").join(" · ") : "all free"} />
       ${MT && html`<${Tile} label="Machine" value=${MT.load.x != null ? MT.load.x + "×" : "—"} level=${MT.level === "ok" ? "" : MT.level} on=${openMachine} title=${"Open the Machine section: load ÷ cores, memory, swap, disk" + (M.worst ? ". Shows the worst level across hosts: " + MT.host : "")}
-        detail=${html`${M.worst && html`<b class="mhost-name">${MT.host}</b> · `}<span class=${MT.worse === "mem" && MT.mem.level !== "ok" ? MT.mem.level : ""}>mem ${MT.mem.pct ?? "?"}%</span> · <span class=${MT.worse === "swap" && MT.swap.level !== "ok" ? MT.swap.level : ""}>${MT.swap.total_kb ? "swap " + MT.swap.pct + "%" : "no swap"}</span>${M.worst && MT.disk && MT.disk.level !== "ok" && html` · <span class=${MT.disk.level}>disk ${MT.disk.free_pct}% free</span>`}`} />`}
+        detail=${html`${M.worst && html`${M.sides && M.sides.length ? "worst of " + (M.sides.length + 1) + " · " : ""}<b class="mhost-name">${MT.host}</b> · `}<span class=${MT.worse === "mem" && MT.mem.level !== "ok" ? MT.mem.level : ""}>mem ${MT.mem.pct ?? "?"}%</span> · <span class=${MT.worse === "swap" && MT.swap.level !== "ok" ? MT.swap.level : ""}>${MT.swap.total_kb ? "swap " + MT.swap.pct + "%" : "no swap"}</span>${M.worst && MT.disk && MT.disk.level !== "ok" && html` · <span class=${MT.disk.level}>disk ${MT.disk.free_pct}% free</span>`}`} />`}
       <${Tile} label="Updated" value=${lastOk ? hhmmss(lastOk) : "—"} level=${err ? "crit" : data.header && H.tick_slow ? "warn" : ""} title=${"Last successful board refresh" + (data.header && H.tick_slow && H.tick_slowest ? "; the loop's slowest steps: " + H.tick_slowest : "")}
         detail=${html`<span class=${err ? "stale-dot" : "live-dot"}>${err ? "stale" : "live"}</span>${data.header && H.tick_age_s != null ? " · tick " + H.tick_age_s + "s ago" : ""}${data.header && H.tick_ms != null ? " · ticks take " + Math.round(H.tick_ms / 1000) + "s" : ""}`} />
       ${accFlags.map((a) => html`<span key=${a.agent + "/" + a.account} class="aflag" title="Missing role skills; run bin/host/install-skills.sh">⚠ ${a.label || a.account}: skills broken</span>`)}
