@@ -61,6 +61,18 @@ describe("the loop decides for a squad off Orca (U12)", () => {
     expect(t[0].t.id).not.toBe(first);
   }, LONG);
 
+  test("a walk that fails reads unknown, never none: the live member is not started again (U31)", async () => {
+    const r = await rig();
+    const l = await startLead(r), lp = pathOf(l);
+    r.failWalk(true);                             // e.g. a Mac whose ps timed out: agent-accounts exits 1
+    await r.tick(4);
+    expect(worker(r.s, l)).toMatchObject({ walk: "unknown" });
+    expect(worker(r.s, l)?.presence).not.toBe("none");
+    expect(walkReality(r.s, member(r.s, Number(l.id)), r.now())).not.toBe("none");
+    expect(creates(r.fake, lp)).toHaveLength(1);
+    expect(live(r.fake, lp)).toHaveLength(1);
+  }, LONG);
+
   test("a Builder that crashes after its finish row while its unit is open is restarted", async () => {
     const r = await rig();
     await startLead(r);
