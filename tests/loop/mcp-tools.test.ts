@@ -1,4 +1,4 @@
-// mcp-tools.test.ts — hermes-dev-studio-mcp U3 (KTD5, KTD7): the six MCP tools and the JSON-RPC handler, in
+// mcp-tools.test.ts — hermes-dev-studio-mcp U3 (KTD5, KTD7): the eight MCP tools and the JSON-RPC handler, in
 // process on a fixture state (tests/loop/mcp-fixture.ts). The reads come from the board's code, the writes file
 // the board's requests with via mcp:<client>, a read-only client gets only the reads, and agent text is redacted.
 import { afterEach, describe, expect, test } from "bun:test";
@@ -6,6 +6,8 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Row, Store } from "../../bin/loop/core/store.ts";
+import { askTarget, askText } from "../../bin/loop/messages/asked.ts";
+import { reply } from "../../bin/loop/messages/messages.ts";
 import { callTool, listTools, TOOLS } from "../../bin/mcp/tools.ts";
 import { handle, INTERNAL_ERROR, INVALID_PARAMS, INVALID_REQUEST, METHOD_NOT_FOUND, VERSIONS } from "../../bin/mcp/protocol.ts";
 import { BUILDER, LEAD, SECRET, SINCE, STUDIO, THINKER, cleanTemps, fixture } from "./mcp-fixture.ts";
@@ -18,9 +20,9 @@ const call = (root: string, name: string, args: Record<string, unknown> = {}, re
 const req = (s: Store, id: number) => s.db.query("SELECT * FROM requests WHERE id = ?").get(id) as Row;
 
 describe("mcp tools", () => {
-  test("tools/list: six tools for a full client, the three reads for a read-only one", () => {
-    expect(listTools(false).map((t) => t.name)).toEqual(["overview", "questions", "squad", "answer", "chat", "start_squad"]);
-    expect(listTools(true).map((t) => t.name)).toEqual(["overview", "questions", "squad"]);
+  test("tools/list: eight tools for a full client, the four reads for a read-only one", () => {
+    expect(listTools(false).map((t) => t.name)).toEqual(["overview", "questions", "squad", "answer", "chat", "start_squad", "ask", "asked"]);
+    expect(listTools(true).map((t) => t.name)).toEqual(["overview", "questions", "squad", "asked"]);
     for (const t of listTools(false)) expect(t.inputSchema.type).toBe("object");
     // The write tools tell the client to relay only the operator's words.
     for (const t of TOOLS.filter((x) => x.write)) expect(t.description).toContain("Relay only what the operator told you in their own words");
@@ -108,10 +110,46 @@ describe("mcp tools", () => {
   test("a read-only client is refused every write tool", () => {
     const { root, s } = fx();
     for (const [name, args] of [["answer", { project: "demo", squad: "sq", id: "plan-x", answer: "ok" }], ["chat", { project: "demo", squad: "sq", role: "lead", text: "x" }],
-      ["start_squad", { project: "demo", text: "x" }]] as const)
-      expect(call(root, name, args, true)).toMatchObject({ isError: true, content: [{ text: "this client is read-only: it can't answer, chat or start a squad" }] });
+      ["start_squad", { project: "demo", text: "x" }], ["ask", { project: "demo", squad: "sq", text: "x" }]] as const)
+      expect(call(root, name, args, true)).toMatchObject({ isError: true, content: [{ text: "this client is read-only: it can't answer, chat, ask or start a squad" }] });
     expect(s.db.query("SELECT COUNT(*) AS n FROM requests").get()).toEqual({ n: 0 });
+    expect(s.db.query("SELECT COUNT(*) AS n FROM messages WHERE kind = 'question'").get()).toEqual({ n: 0 });
     expect(call(root, "overview", {}, true).isError).toBeUndefined();
+  });
+
+  test("ask and asked: a question to the Thinker by mcp:hermes, its answer read later and marked seen", () => {
+    const { root, s } = fx();
+    const th = { project: "demo", squad: "sq", role: "thinker", suffix: "", member: THINKER };
+    const a = call(root, "ask", { project: "demo", squad: "sq", text: "why X?" }).structuredContent;
+    expect(a).toMatchObject({ ok: true, to: "sq/thinker", via: VIA });
+    expect(Number.isInteger(a.id)).toBe(true);
+    expect(s.get("messages", { id: a.id })).toMatchObject({ kind: "question", from_role: "operator", to_role: "thinker", body: "why X?" });
+    expect((s.db.query("SELECT payload FROM events WHERE kind = 'message_sent' ORDER BY id DESC LIMIT 1").get() as Row).payload).toContain(`"via":"${VIA}"`);
+    expect(call(root, "asked", { project: "demo" }).structuredContent).toMatchObject({ asked: [{ id: a.id, state: "waiting", answers: [] }], older: null, new_answers: 0 });
+    reply(s, th, a.id, `because Z ${SECRET}`);
+    // A read-only client reads the answer and leaves it unseen.
+    const ro = call(root, "asked", { state: "new" }, true).structuredContent;
+    expect(ro).toMatchObject({ new_answers: 1, asked: [{ id: a.id, state: "new", seen: false }] });
+    expect(ro.asked[0].answers[0].body).toContain("because Z");
+    expect(ro.asked[0].answers[0].body).not.toContain(SECRET);
+    expect(call(root, "asked", {}, true).structuredContent.new_answers).toBe(1);
+    // A client that may write marks it seen: the page keeps its new mark, the count drops.
+    expect(call(root, "asked", { state: "new" }).structuredContent).toMatchObject({ new_answers: 0, asked: [{ id: a.id, state: "new" }] });
+    expect(call(root, "asked", {}).structuredContent).toMatchObject({ new_answers: 0, asked: [{ id: a.id, state: "answered", seen: true }] });
+    expect(call(root, "asked", { state: "bogus" })).toMatchObject({ isError: true });
+    expect(call(root, "asked", { before: "x" })).toMatchObject({ isError: true });
+  });
+
+  test("ask: a long text and an unknown member are refused as the board refuses them", () => {
+    const { root, s } = fx();
+    const long = call(root, "ask", { project: "demo", squad: "sq", text: "x".repeat(4001) });
+    expect(long.isError).toBe(true);
+    expect(long.content[0].text).toBe(askText("x".repeat(4001)).error);
+    const gone = call(root, "ask", { project: "demo", squad: "sq", role: "reviewer", text: "hi" });
+    expect(gone.isError).toBe(true);
+    expect(gone.content[0].text).toBe((askTarget(s, "demo", "sq", "reviewer") as { error: string }).error);
+    expect(call(root, "ask", { project: "demo", squad: "sq", text: "" })).toMatchObject({ isError: true });
+    expect(s.db.query("SELECT COUNT(*) AS n FROM messages WHERE kind = 'question'").get()).toEqual({ n: 0 });
   });
 });
 

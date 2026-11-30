@@ -63,7 +63,7 @@ const rpc = (method: string, params?: object) => ({ jsonrpc: "2.0", id: ++n, met
 const tool = (name: string, args: object = {}) => rpc("tools/call", { name, arguments: args });
 const req = (s: Store, id: number) => s.db.query("SELECT * FROM requests WHERE id = ?").get(id) as Row;
 
-test("a full client: initialize, list six tools, read, answer, chat and start a squad", async () => {
+test("a full client: initialize, list eight tools, read, answer, chat and start a squad", async () => {
   const { root, s } = fx();
   const r = await run(root, "hermes", [
     rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "hermes", version: "0" } }),
@@ -85,7 +85,7 @@ test("a full client: initialize, list six tools, read, answer, chat and start a 
   const [init, list, ov, qs, sq, ans, chat, start, ov2, lfg, perm] = r.replies;
   expect(r.replies).toHaveLength(11);
   expect(init.result).toMatchObject({ protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "dev-studio" } });
-  expect(list.result.tools.map((t: any) => t.name)).toEqual(["overview", "questions", "squad", "answer", "chat", "start_squad"]);
+  expect(list.result.tools.map((t: any) => t.name)).toEqual(["overview", "questions", "squad", "answer", "chat", "start_squad", "ask", "asked"]);
   expect(ov.result.structuredContent.questions_open).toBe(2);
   const q = qs.result.structuredContent.questions;
   expect(q.find((x: any) => x.id === "perm-1").answerable).toBe(false);
@@ -131,12 +131,12 @@ test("an unexpected error is -32603 and the server keeps serving", async () => {
   expect(r.err).toContain("internal error");
 });
 
-test("a read-only client lists three tools and is refused answer and start_squad", async () => {
+test("a read-only client lists four tools and is refused answer and start_squad", async () => {
   const { root, s } = fx([["phone", true]]);
   const r = await run(root, "phone", [rpc("tools/list"), tool("answer", { project: "demo", squad: "sq", id: "plan-x", answer: "approved" }),
     tool("start_squad", { project: "demo", text: "x" }), tool("questions")]);
-  expect(r.replies[0].result.tools.map((t: any) => t.name)).toEqual(["overview", "questions", "squad"]);
-  expect(r.replies[1].result).toMatchObject({ isError: true, content: [{ text: "this client is read-only: it can't answer, chat or start a squad" }] });
+  expect(r.replies[0].result.tools.map((t: any) => t.name)).toEqual(["overview", "questions", "squad", "asked"]);
+  expect(r.replies[1].result).toMatchObject({ isError: true, content: [{ text: "this client is read-only: it can't answer, chat, ask or start a squad" }] });
   expect(r.replies[2].result).toMatchObject({ isError: true });
   expect(r.replies[3].result.isError).toBeUndefined();
   expect(s.db.query("SELECT COUNT(*) AS n FROM requests").get()).toEqual({ n: 0 });
@@ -157,7 +157,7 @@ test("an unknown or removed client is refused at start", async () => {
 test("a client removed mid-session is refused on its next call", async () => {
   const { root, s } = fx();
   const c = session(root, "hermes");
-  expect((await c.ask(rpc("tools/list"))).result.tools).toHaveLength(6);
+  expect((await c.ask(rpc("tools/list"))).result.tools).toHaveLength(8);
   removeClient(s, "hermes");
   const r = await c.ask(rpc("tools/list"));
   expect(r.error).toMatchObject({ code: -32001, message: "client hermes is not on the list (removed?)" });
