@@ -1363,7 +1363,7 @@ HOSTST="$TMP/stcr" board "$LBL" > "$TMP/cr2.json"
 jt "U4: after a clear the card is gone"               "$TMP/cr2.json" '[.needs_you[] | select(.id=="loop-credits.card_muse_default-x")] | length == 0'
 jt "U4: after a clear the account row is plain"       "$TMP/cr2.json" '.accounts[] | select(.agent=="muse") | .credits == null and (.text | test("out of credits") | not)'
 jt "U4: after a clear the account is free again"      "$TMP/cr2.json" '.accounts_summary | .free == 2 and .credits == []'
-eq "U4 page: the account row links the billing page" "$(grep -cF 'href=${a.credits.link} target="_blank"' "$ROOT/web/board.html")" "1"
+eq "U4 page: the account row links the billing page" "$(grep -cF 'href=${c.link} target="_blank"' "$ROOT/web/board.html")" "1"
 
 # claude-login-ended U3: a login-ended card (login-card.ts files it) is Needs-you at once, with its two
 # answers; resolving it takes it away.

@@ -156,8 +156,8 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 .sk-table .nm{font-family:ui-monospace,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .sk-table .ds{color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sk-table .lock{color:var(--mut);font-size:11px} .sk-table .new{color:var(--amber,#b7791f);font-size:11px;margin-left:4px} .sk-table .ed{box-shadow:inset 3px 0 var(--amber,#b7791f)}
 .sk-top{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:2px 0 6px 18px;font-size:12px;color:var(--mut)}
-.acct-tbl .trow{grid-template-columns:minmax(56px,.6fr) minmax(150px,2fr) minmax(56px,.6fr) minmax(110px,1.2fr) minmax(110px,1.2fr) minmax(80px,.9fr) minmax(80px,.9fr) minmax(90px,1fr) auto;padding:8px 0}.acct-folders .trow{grid-template-columns:minmax(56px,.6fr) minmax(200px,3fr) minmax(80px,1fr) auto}
-.acct-tbl .thead{font:500 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--dim);border-top:0}.acct-tbl .unk{color:var(--dim)}.acct-tbl .trow>*{min-width:0}.acct-tbl .trow.dis>:not(.mbtns){opacity:.5}.acct-tbl .usage-none{grid-column:span 2}.acct-tbl .lr{display:flex;justify-content:space-between}.acct-tbl .track{height:6px;border-radius:3px;background:#23272f;margin:3px 0;overflow:hidden}.acct-tbl .track .fill{height:100%}.acct-tbl .rs,.acct-tbl .frs{font-size:11px;color:var(--dim)}.acct-tbl .bdg.limited{background:#3a2220;color:var(--red)}.acct-h{margin:16px 0 4px;font:500 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
+.acct-tbl .trow{grid-template-columns:minmax(52px,.6fr) minmax(100px,2fr) minmax(52px,.6fr) minmax(104px,1.2fr) minmax(104px,1.2fr) minmax(64px,.9fr) minmax(64px,.9fr) minmax(104px,1.4fr) 132px;gap:8px;padding:8px 0}.acct-folders .trow{grid-template-columns:minmax(56px,.6fr) minmax(200px,3fr) minmax(80px,1fr) auto}
+.acct-tbl .thead{font:500 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--dim);border-top:0}.acct-tbl .unk{color:var(--dim)}.acct-tbl .trow>*{min-width:0}.acct-tbl .trow.dis>:not(.mbtns){opacity:.5}.acct-tbl .usage-none{grid-column:span 2}.acct-tbl:not(.acct-folders){overflow-x:auto}.acct-tbl:not(.acct-folders) .trow{min-width:830px}.acct-tbl [data-l=State]{display:flex;flex-wrap:wrap;gap:4px;align-items:flex-start}.acct-tbl .lr{display:flex;justify-content:space-between}.acct-tbl .track{height:6px;border-radius:3px;background:#23272f;margin:3px 0;overflow:hidden}.acct-tbl .track .fill{height:100%}.acct-tbl .rs,.acct-tbl .frs{font-size:11px;color:var(--dim)}.acct-tbl .bdg.limited{background:#3a2220;color:var(--red)}.acct-h{margin:16px 0 4px;font:500 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
 @media (max-width:600px){.sk-table{grid-template-columns:minmax(0,1fr) 120px} .sk-table .ds{display:none}}
 .rt-save{position:sticky;bottom:-16px;display:flex;align-items:center;gap:10px;padding:8px 0;margin-top:12px;background:var(--bg,Canvas);border-top:1px solid var(--line,#8883);z-index:2}
 @media (max-width:600px){.role-head{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"n a" "s s" "p p"} .role-head>.role-name{grid-area:n} .role-head>.role-act{grid-area:a} .role-head>.sp{grid-area:s} .role-head>.role-sum{grid-area:p;white-space:normal}
@@ -190,7 +190,7 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 .adetail .m .sq{color:var(--fg)} .adetail .m .st{font-size:11px} .adetail .m .tok{color:var(--dim);font-size:11px} .adetail .m .tok.amber{color:var(--amber,#e5a23c)} .adetail .m .tok.red{color:var(--red)}
 .adetail .m>.mdl{white-space:normal;overflow:visible;overflow-wrap:anywhere} .elsewhere{color:var(--dim);margin-left:6px}
 @media (max-width:600px){
-  .acct-tbl .trow,.acct-folders .trow{grid-template-columns:minmax(0,1fr)}.acct-tbl .thead{display:none}.acct-tbl .usage-none{grid-column:auto}.acct-tbl .trow>[data-l]:not([data-l="Account"]):not([data-l="Agent"]):not([data-l="Folder"])::before{content:attr(data-l) ": ";color:var(--dim);font-size:11px}.acct-tbl .mbtns{justify-content:flex-start}
+  .acct-tbl .trow,.acct-folders .trow{grid-template-columns:minmax(0,1fr);min-width:0!important}.acct-tbl .thead{display:none}.acct-tbl .usage-none{grid-column:auto}.acct-tbl .trow>[data-l]:not([data-l="Account"]):not([data-l="Agent"]):not([data-l="Folder"])::before{content:attr(data-l) ": ";color:var(--dim);font-size:11px}.acct-tbl .mbtns{justify-content:flex-start}
   .arow{grid-template-columns:20px minmax(0,1fr);gap:8px 10px}.arow>:nth-child(n+2),.arow .unk.wide{grid-column:2}.arow.head{display:none}.adetail{padding-left:33px}
   .crew .m,.crew.pinned .m{grid-template-columns:14px minmax(0,1fr) 54px 72px;gap:6px}.crew .m>:nth-child(5),.crew .m>:nth-child(8){display:none}.crew .m>:nth-child(6),.crew .m>:nth-child(7){grid-column:2/4}.crew .m>.ovr{grid-column:4}.crew.pinned .m>.ovr{grid-column:2/-1}
   .adetail .m{grid-template-columns:14px minmax(0,1fr) minmax(0,1fr) 54px minmax(0,1.4fr);gap:6px}.adetail .m>:nth-child(5),.adetail .m>:nth-child(6){display:none}}
@@ -1526,6 +1526,10 @@ function AccountDetail({ a, all, project, toast, isDefault }) {
         <span class="mdl">${it.model}${it.effort_label && html`<span class=${it.effort_mismatch ? "mm" : ""} title=${it.effort_mismatch ? "running at " + it.effort_real + ", configured " + it.effort : it.effort_real ? "effort it runs at" : "configured effort"}> · ${it.effort_label}</span>`}${it.sub && html`<span class="badge" title="a sub-agent this worker runs beside its own agent">sub</span>`}${it.mismatch && html`<span class="mm"> ⚠${it.configured || it.account ? " (configured " + [it.configured, it.account && "@" + it.account].filter(Boolean).join(" ") + ")" : ""}</span>`}</span></div>`))}</div>`}
   </div>`;
 }
+// the out-of-credits notice and billing link, after the words "out of credits" (strip row, Settings row, usage area)
+function CreditsNote({ c }) {
+  return html`${c.notice ? html` · <span title=${c.notice}>${c.notice.slice(0, 80)}</span>` : ""}${c.link ? html` · <a href=${c.link} target="_blank" rel="noopener noreferrer" onClick=${(e) => e.stopPropagation()}>fix the billing</a>` : ""}`;
+}
 function UsageCell({ pct, reset }) {
   if (pct == null) return html`<div class="unk">usage unknown</div>`;
   const left = Math.max(0, Math.min(100, 100 - pct));
@@ -1559,10 +1563,10 @@ function AccountRow({ a, all, isDefault, project, open, onToggle, toast }) {
         ${a.disabled && html`<span class="bdg off" title="no pick uses this account; running roles keep going until their next restart">disabled</span>`}${a.credits ? html`<span class="bdg limited">out of credits</span>` : a.login ? html`<span class="bdg limited">login ended</span>` : a.limited ? html`<span class="bdg limited">limited</span>` : isDefault && html`<span class="bdg">default</span>`}${a.skills && html`<span class=${"bdg sk" + (/^broken/.test(a.skills) ? " broken" : "")} title=${"skills " + a.skills + " — bin/host/install-skills.sh --check names the path and the repair"} aria-label=${"skills " + a.skills}>${/^broken/.test(a.skills) ? "skills broken" : "skills warn"}</span>`}</div>
         ${acctWarnings(a)}
         ${staleNote && html`<div class="lu stale" title=${staleNote}>${staleNote}</div>`}
-        ${a.credits ? html`<div class="lu">out of credits${a.credits.notice ? html` · <span title=${a.credits.notice}>${a.credits.notice.slice(0, 80)}</span>` : ""}${a.credits.link ? html` · <a href=${a.credits.link} target="_blank" rel="noopener noreferrer" onClick=${(e) => e.stopPropagation()}>fix the billing</a>` : ""}</div>`
+        ${a.credits ? html`<div class="lu">out of credits<${CreditsNote} c=${a.credits} /></div>`
           : a.login ? html`<div class="lu">login ended · run /login in a terminal on this account</div>`
           : a.limited && html`<div class="lu">limited until ${clockOf(a.limited_until)} · ${inWords(a.limited_until)}</div>`}</div>
-      ${a.login ? html`<div class="unk wide">login ended — no usage shown</div>` : known || a.limited ? html`<${UsageCell} pct=${a.session_pct} reset=${a.session_reset} /><${UsageCell} pct=${a.weekly_pct} reset=${a.weekly_reset} />`
+      ${a.login ? html`<div class="unk wide">login ended — no usage shown</div>` : a.credits ? html`<div class="unk wide">out of credits<${CreditsNote} c=${a.credits} /></div>` : known || a.limited ? html`<${UsageCell} pct=${a.session_pct} reset=${a.session_reset} /><${UsageCell} pct=${a.weekly_pct} reset=${a.weekly_reset} />`
         : html`<div class="unk wide">${unk}</div>`}
       <${ResetsCell} a=${a} />
       <div>${can && a.disabled ? html`${g.roles} role${g.roles > 1 ? "s" : ""}, switch on restart` : can ? html`${g.roles} role${g.roles > 1 ? "s" : ""} · ${g.squads} squad${g.squads > 1 ? "s" : ""}${g.mismatches > 0 && html`<span class="mm" title=${g.mismatches + " running on a different model or account than configured"} aria-label=${g.mismatches + " running on a different model or account than configured"}>⚠${g.mismatches}</span>`}` : "—"}${oth > 0 && html`<span class="elsewhere" title=${othTip}>+${oth} elsewhere</span>`}</div>
@@ -1592,8 +1596,8 @@ function AccountsPane({ accounts, folderOnly, adds, kinds, hosts, project, toast
           <div data-l="Account"><div class="al"><span class="t" title=${a.account}>${a.label || a.account}</span></div>
             ${acctWarnings(a)}${a.merged_into && html`<div class="lu">same login as ${a.merged_into}: the Accounts section shows them as one row</div>`}</div>
           <span data-l="Plan" class="tplan">${a.plan || "—"}</span>
-          ${!a.login && (known || a.limited) ? html`<div data-l="5-hour"><${UsageCell} pct=${a.session_pct} reset=${a.session_reset} /></div><div data-l="7-day"><${UsageCell} pct=${a.weekly_pct} reset=${a.weekly_reset} /></div>`
-            : html`<div class="unk usage-none" data-l="Usage">${none}</div>`}
+          ${!a.login && !a.credits && (known || a.limited) ? html`<div data-l="5-hour"><${UsageCell} pct=${a.session_pct} reset=${a.session_reset} /></div><div data-l="7-day"><${UsageCell} pct=${a.weekly_pct} reset=${a.weekly_reset} /></div>`
+            : html`<div class="unk usage-none" data-l="Usage">${none}${a.credits && html`<${CreditsNote} c=${a.credits} />`}</div>`}
           <div data-l="Free resets"><${ResetsCell} a=${a} /></div>
           <span data-l="Where">${a.tag && html`<span class="bdg where">${a.tag}</span>`}</span>
           <span data-l="State">${a.default && html`<span class="bdg">default</span>`}${a.disabled && html`<span class="bdg">disabled</span>`}${state && html`<span class="bdg limited">${state}</span>`}</span>
