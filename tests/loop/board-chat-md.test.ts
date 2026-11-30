@@ -12,7 +12,7 @@ import { mount } from "./board-mount";
 const root = join(import.meta.dir, "../..");
 const page = readFileSync(join(root, "web/board.html"), "utf8");
 const cut = (name: string) => { const i = page.indexOf(`function ${name}(`); return page.slice(i, page.indexOf("\n}\n", i) + 2); };
-const mdToHtml: (src: string, soft?: boolean) => string = new Function(`${cut("esc")} ${cut("urlTail")} ${cut("mdToHtml")} return mdToHtml;`)();
+const mdToHtml: (src: string, soft?: boolean) => string = new Function(`${cut("esc")} ${cut("urlTail")} ${cut("codeBlock")} ${cut("mdToHtml")} return mdToHtml;`)();
 
 const A = (href: string, text: string) => `<a href="${href}" target="_blank" rel="noopener noreferrer">${text}</a>`;
 const p = (s: string) => `<p>${s}</p>`;
@@ -51,7 +51,7 @@ const cases: [string, string, string, boolean?][] = [
     '<p>intro</p>\n<div class="md-table"><table><thead><tr><th>h</th><th>i</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table></div>\n<p>next line</p>'],
   ["a pipe line with no separator stays a paragraph", "a | b\n| c | d |", p("a | b | c | d |")],
   ["a separator of two dashes is no separator", "| a | b |\n|--|--|", p("| a | b | |--|--|")],
-  ["a table inside a fence stays code", "```\n| a | b |\n|---|---|\n| 1 | 2 |\n```", "<pre><code>| a | b |\n|---|---|\n| 1 | 2 |</code></pre>"],
+  ["a table inside a fence stays code", "```\n| a | b |\n|---|---|\n| 1 | 2 |\n```", "<div class=\"md-code\"><pre><code>| a | b |\n|---|---|\n| 1 | 2 |</code></pre><button type=\"button\" class=\"md-code-copy\" title=\"Copy code\" aria-label=\"Copy code\"></button></div>"],
   ["a bare URL with a trailing . and an unmatched )", "see https://example.test/a. and (https://example.test/b) ok",
     p(`see ${A("https://example.test/a", "https://example.test/a")}. and (${A("https://example.test/b", "https://example.test/b")}) ok`)],
   ["a bare URL keeps its matched parens and drops trailing ,;:!?", "https://example.test/w_(x), https://example.test/q?!",
