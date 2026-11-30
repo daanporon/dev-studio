@@ -24,6 +24,10 @@ export function splitRole(want: string): { role: string; suffix: string } | null
   const i = want.indexOf("-"), role = i < 0 ? want : want.slice(0, i);
   return (ROLES as readonly string[]).includes(role) ? { role, suffix: i < 0 ? "" : want.slice(i + 1) } : null;
 }
+/** The operator as a receiver: the answer rows to a question the operator asked (asked.ts). Never woken, never counted. */
+export const OPERATOR = "operator";
+/** A question the operator asked through the board, MCP or `ds ask` (asked.ts): kind question, from the operator. */
+export const isOperatorQuestion = (m: Row) => m.kind === "question" && m.from_role === OPERATOR;
 export const roleName = (role: string, suffix: string) => (suffix ? `${role}-${suffix}` : role);
 
 /** Who is sending (U285). The session decides, not the folder the command runs in; the first that finds a member wins:
@@ -76,7 +80,7 @@ function keyOf(to: Addr, from: Sender, subject: string, body: string, at: number
 }
 
 /** Write one message; the same key again returns the existing row with created false. */
-export function sendMessage(s: Store, m: { to: Addr; from: Sender; subject: string; body: string; kind?: string; needsReply?: boolean; replyTo?: number | null; key?: string },
+export function sendMessage(s: Store, m: { to: Addr; from: Sender; subject: string; body: string; kind?: string; needsReply?: boolean; replyTo?: number | null; key?: string; via?: string },
   at = now()): { created: boolean; message: Message } {
   const key = m.key ?? keyOf(m.to, m.from, m.subject, m.body, at);
   // Redacted after the key, so a retried send of the same raw text still dedupes (KTD3: no secret shape reaches loop.db).
@@ -87,7 +91,7 @@ export function sendMessage(s: Store, m: { to: Addr; from: Sender; subject: stri
     project: m.to.project, squad: m.to.squad, to_role: m.to.role, to_suffix: m.to.suffix,
     from_project: m.from.project, from_squad: m.from.squad, from_role: m.from.role, from_suffix: m.from.suffix || null, from_member: m.from.member,
     kind: m.kind ?? "message", subject, body, needs_reply: m.needsReply ? 1 : 0, reply_to: m.replyTo ?? null, sent_at: at,
-  } }], { project: m.to.project, squad: m.to.squad, member: m.from.role === "unknown" ? null : m.from.member, payload: { key, to: roleName(m.to.role, m.to.suffix), from: roleName(m.from.role, m.from.suffix), kind: m.kind ?? "message", subject } });
+  } }], { project: m.to.project, squad: m.to.squad, member: m.from.role === "unknown" ? null : m.from.member, payload: { key, to: roleName(m.to.role, m.to.suffix), from: roleName(m.from.role, m.from.suffix), kind: m.kind ?? "message", subject, ...(m.via ? { via: m.via } : {}) } });
   return { created: true, message: s.get("messages", { key }) as Message };
 }
 
@@ -140,11 +144,17 @@ export function reply(s: Store, me: Addr & { member: string | null }, id: number
   }
   const msgId = relayedId(orig), relayed = msgId ? s.get("relayed", { msg_id: msgId }) : null;
   const member = !!(orig.from_squad && orig.from_project && orig.from_role && splitRole(String(orig.from_role)));
-  if (!member && !relayed)
+  const asked = isOperatorQuestion(orig);
+  if (!member && !relayed && !asked)
     return { error: `message ${id} came from ${orig.from_role ?? "nobody"}, not a squad member: it takes no reply through ds msg` };
   const hash = createHash("sha1").update(body).digest("hex").slice(0, 12);
   let out: { created: boolean; message: Message } | null = null;
-  if (member) {
+  if (asked) {
+    // agent-question-inbox U1: the answer to an operator's question is a row to the operator of the question's own
+    // squad (never its `from_squad`, which is NULL); its `read_at` is the operator's "seen" (asked.ts).
+    const to: Addr = { project: String(orig.project), squad: String(orig.squad), role: OPERATOR, suffix: "" };
+    out = sendMessage(s, { to, from: { project: me.project, squad: me.squad, role: me.role, suffix: me.suffix, member: me.member }, subject: /^re: /i.test(orig.subject) ? orig.subject : `re: ${orig.subject}`, body, kind: "reply", replyTo: id, key: `reply:${id}:${hash}` }, at);
+  } else if (member) {
     const to: Addr = { project: String(orig.from_project), squad: String(orig.from_squad), role: String(orig.from_role), suffix: String(orig.from_suffix ?? "") };
     const subject = /^re: /i.test(orig.subject) ? orig.subject : `re: ${orig.subject}`;
     out = sendMessage(s, { to, from: { project: me.project, squad: me.squad, role: me.role, suffix: me.suffix, member: me.member }, subject, body, kind: "reply", replyTo: id, key: `reply:${id}:${hash}` }, at);
@@ -249,7 +259,7 @@ export const ANSWERED = `(m.replied_at IS NOT NULL OR ${ANSWERED_BY} IS NOT NULL
 /** Waiting for a reply: a question nobody answered, to a running receiver, from an asker still waiting. */
 export const WAITING = `(m.needs_reply = 1 AND NOT ${ANSWERED} AND ${RECEIVER_RUNNING} AND ${ASKER_WAITING})`;
 /** Ended: still open as a row (unacked, or a question with no answer) but not countable. An answered question is history. */
-export const ENDED = `(NOT (${UNREAD}) AND NOT (${WAITING}) AND (m.read_at IS NULL OR (m.needs_reply = 1 AND NOT ${ANSWERED})))`;
+export const ENDED = `(m.to_role != 'operator' AND NOT (${UNREAD}) AND NOT (${WAITING}) AND (m.read_at IS NULL OR (m.needs_reply = 1 AND NOT ${ANSWERED})))`;
 
 /** One line per message, as watch.sh and `ds msg inbox` print them. */
 export function line(m: Message): string {
