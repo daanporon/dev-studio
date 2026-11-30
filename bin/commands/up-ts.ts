@@ -33,7 +33,7 @@ import { readGet, readRoster } from "../loop/settings/settings";
 import { dbPath, openReadOnly } from "../loop/core/store.ts";
 import { openRemoval } from "../loop/squad/project-removal.ts";
 
-export const help = `[<git-url> | <label> | --home <selector>] [--label <name>] [--backend <orca|orca-lite|tmux|herdr>] [--worktree <auto|git|treehouse>] [--account <id>] [--skills] — install if needed, start the loop, add or reconcile a project, have the loop start its Studio, start the board (up.sh)`;
+export const help = `[<git-url> | <label> | --home <selector>] [--label <name>] [--backend <orca|orca-lite|tmux|herdr>] [--worktree <auto|git|treehouse>] [--account <id>] [--skills] [--no-doctor] — install if needed, start the loop, add or reconcile a project, have the loop start its Studio, start the board (up.sh)`;
 
 const isDir = (p: string) => { try { return statSync(p).isDirectory(); } catch { return false; } };
 const DS = () => join(ROOT, "bin", "ds");
@@ -82,10 +82,10 @@ export function reachLine(b: BackendName, label: string, root: string, wtName: s
   return `Open the ${wtName} worktree in the Orca UI and work there.`;
 }
 
-type Opts = { homeArg: string; label: string; backendFlag: string; worktree: string; account: string; skills: boolean; forceNew: boolean };
+type Opts = { homeArg: string; label: string; backendFlag: string; worktree: string; account: string; skills: boolean; forceNew: boolean; doctor: boolean };
 
 function parseArgs(argv: string[]): Opts | number {
-  const o: Opts = { homeArg: "", label: "", backendFlag: "", worktree: "", account: "", skills: false, forceNew: false };
+  const o: Opts = { homeArg: "", label: "", backendFlag: "", worktree: "", account: "", skills: false, forceNew: false, doctor: true };
   const val = (i: number, flag: string, what: string): string | number => {
     if (i + 1 >= argv.length || argv[i + 1] === "") { writeErr(`up: ${flag} needs ${what}\n`); return 2; }
     return argv[i + 1]!;
@@ -106,6 +106,7 @@ function parseArgs(argv: string[]): Opts | number {
     else if (a === "--account") bad = take("account", "an account id (ds account list)");
     else if (a === "--force-new") { o.forceNew = true; i++; }
     else if (a === "--skills") { o.skills = true; i++; }
+    else if (a === "--no-doctor") { o.doctor = false; i++; }
     else if (a.startsWith("--")) { writeErr(`up: unknown flag ${a}\n`); return 2; }
     else { o.homeArg = a; i++; }
     if (bad !== null) return bad;
@@ -117,7 +118,7 @@ function parseArgs(argv: string[]): Opts | number {
 export async function run(argv: string[]): Promise<number> {
   const parsed = parseArgs(argv);
   if (typeof parsed === "number") return parsed;
-  const { homeArg, backendFlag, worktree, account, skills, forceNew } = parsed;
+  const { homeArg, backendFlag, worktree, account, skills, forceNew, doctor } = parsed;
   const prefix = dsPrefix();
   // A project is named, never guessed from where this runs (a bare `ds up` in a worktree once made a project of it).
   if (!homeArg && !process.env.HOME_REPO) { writeErr(`usage: ds up ${help}\n`); return 2; }
@@ -326,6 +327,11 @@ export async function run(argv: string[]): Promise<number> {
     if (rc !== 0) writeErr("up: WARNING — the board's wish was not taken (see above); `ds board " + label + " --serve` retries it\n");
   } else writeErr(`up: the board needs the loop: once it runs, \`${DS()} board-ts ${label} --serve\`\n`);
   writeOut(`${reachLine(b, label, root, wtName)} Re-run to reconcile.\n`);
+  // ds-doctor U4: main's loop checks this host (only this one: side hosts have their own join); never changes the exit code.
+  if (doctor && loopUp) {
+    const { doctorStep } = await import("./doctor.ts");
+    await doctorStep((l) => writeOut(`up: ${l}\n`), { wait: Number(process.env.DS_UP_DOCTOR_WAIT_S) || 45, host: "local", closing: "up is done, but work will fail here until this is fixed" });
+  }
   return 0;
 }
 

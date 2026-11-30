@@ -1,12 +1,12 @@
 // ds doctor — ask the loop whether this host is ready for work. The checks run inside the loop's process
 // (bin/loop/fulfil/doctor.ts), so they see the loop's env and PATH, never this shell's: the CLI only files the
 // request and prints the answer (ds-doctor U2). A second `ds doctor` while one is open joins it.
-//   ds doctor [--json] [--wait <s>]      exit 1 when any check fails, or the loop is not running
+//   ds doctor [--json] [--wait <s>] [--host local]      exit 1 (--host local: only this host's block; ds up uses it) when any check fails, or the loop is not running
 import { open, type Row, type Store } from "../loop/core/store.ts";
 import { readSideConfig } from "../lib/loop-unit.ts";
 import { parse, print, seconds, waitFor } from "../loop/core/cli.ts";
 
-export const help = "[--json] [--wait <s>] — the loop's own checks of this host (tools, logins, repo access, backend, disk); exit 1 on a fail";
+export const help = "[--json] [--wait <s>] [--host local] — the loop's own checks of this host (tools, logins, repo access, backend, disk); exit 1 on a fail";
 
 type Check = { check: string; status: string; detail: string; fix: string };
 type Host = { host: string; checks: Check[] };
@@ -32,28 +32,54 @@ export function render(hosts: Host[]): string {
   return out.join("\n");
 }
 
+type Asked = { hosts: Host[] } | { error: string; id?: number };
+
+/** File a `doctor` request (or join an open one asking the same) and wait for the loop's answer. Never checks here. */
+export async function askDoctor(s: Store, wait: number, host?: string): Promise<Asked> {
+  // Check and file in one write transaction, so two commands at once share one request.
+  const by = process.env.DS_WHO ?? "ds";
+  const id = s.tx(() => {
+    const open = s.db.query("SELECT id, payload FROM requests WHERE kind = 'doctor' AND done_at IS NULL ORDER BY id").all() as { id: number; payload: string | null }[];
+    const same = open.find((r) => (r.payload ? (JSON.parse(r.payload) as { host?: string }).host : undefined) === host);
+    return same ? Number(same.id) : Number(s.request("doctor", host ? { by, host } : { by }, { by }).row.id);
+  });
+  let last: Row | null = null;
+  const met = await waitFor(wait, () => {
+    last = s.db.query("SELECT * FROM requests WHERE id = ?").get(id) as Row | null;
+    return !last || last.done_at != null;
+  });
+  if (!met || !last) return { error: `no answer in ${wait}s (request ${id}); the loop is busy or stuck`, id };
+  const res = JSON.parse(String((last as Row).result ?? "null")) as { ok?: boolean; error?: string; hosts?: Host[] } | null;
+  if (!res || res.ok === false || !res.hosts) return { error: `failed: ${res?.error ?? "no result"}`, id };
+  return { hosts: res.hosts };
+}
+
+/** The last step of `ds join` and `ds up` (ds-doctor U4): ask the running loop for the doctor and print the block(s) through
+ *  `say`. A fail adds `closing`; no answer says so. It never throws and the caller's exit code stays as it was. */
+export async function doctorStep(say: (line: string) => void, o: { wait: number; host?: string; closing: string }): Promise<void> {
+  let s: Store | null = null;
+  try {
+    s = open();
+    const down = loopDown(s);
+    if (down) { say("doctor: no answer yet, run ds doctor"); return; }
+    const r = await askDoctor(s, o.wait, o.host);
+    if ("error" in r) { say("doctor: no answer yet, run ds doctor"); return; }
+    for (const l of render(r.hosts).split("\n")) say(l);
+    if (r.hosts.some((h) => h.checks.some((c) => c.status === "fail"))) say(o.closing);
+  } catch { say("doctor: no answer yet, run ds doctor"); } finally { try { s?.close(); } catch { /* closed */ } }
+}
+
 export async function run(args: string[]): Promise<number> {
-  const { opt, flag } = parse(args, ["wait"], ["json"]);
+  const { opt, flag } = parse(args, ["wait", "host"], ["json"]);
   const wait = seconds(opt.wait) ?? 60;
+  if (opt.host !== undefined && opt.host !== "local") { console.error("ds doctor: --host takes `local` (this host's own checks, no side host asked)"); return 2; }
   const s = open();
   try {
     const down = loopDown(s);
     if (down) { console.error(`ds doctor: ${down}. The checks run in the loop, so there is nothing to ask (start it: ${readSideConfig(s.root) ? "ds join <main> on this host, or its cron line" : "ds loop start"}).`); return 1; }
-    // Check and file in one write transaction, so two commands at once share one request.
-    const by = process.env.DS_WHO ?? "ds";
-    const id = s.tx(() => {
-      const openRow = s.db.query("SELECT id FROM requests WHERE kind = 'doctor' AND done_at IS NULL ORDER BY id LIMIT 1").get() as { id: number } | null;
-      return openRow ? Number(openRow.id) : Number(s.request("doctor", { by }, { by }).row.id);
-    });
-    let last: Row | null = null;
-    const met = await waitFor(wait, () => {
-      last = s.db.query("SELECT * FROM requests WHERE id = ?").get(id) as Row | null;
-      return !last || last.done_at != null;
-    });
-    if (!met || !last) { console.error(`ds doctor: no answer in ${wait}s (request ${id}); the loop is busy or stuck`); return 1; }
-    const res = JSON.parse(String((last as Row).result ?? "null")) as { ok?: boolean; error?: string; hosts?: Host[] } | null;
-    if (!res || res.ok === false || !res.hosts) { console.error(`ds doctor: failed: ${res?.error ?? "no result"}`); return 1; }
-    if (flag.has("json")) print({ hosts: res.hosts }); else console.log(render(res.hosts));
-    return res.hosts.some((h) => h.checks.some((c) => c.status === "fail")) ? 1 : 0;
+    const r = await askDoctor(s, wait, opt.host);
+    if ("error" in r) { console.error(`ds doctor: ${r.error}`); return 1; }
+    if (flag.has("json")) print({ hosts: r.hosts }); else console.log(render(r.hosts));
+    return r.hosts.some((h) => h.checks.some((c) => c.status === "fail")) ? 1 : 0;
   } finally { s.close(); }
 }

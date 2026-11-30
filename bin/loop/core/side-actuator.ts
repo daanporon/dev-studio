@@ -8,11 +8,17 @@
 //   side.skills {dirs}                        run bin/host/install-skills.sh in the background (a tick never waits
 //               for it; one run at a time, capped at DS_SIDE_SKILLS_TIMEOUT_MS, default 15 min):
 //               `side_skills_installed`, or `side_skills_failed` and tried again after SIDE_SKILLS_RETRY_S
+//   doctor      {request}                     `ds doctor` on this host (ds-doctor U4): this host's own checks plus its link, answered in
+//               the background into the request row (the side loop has no fulfiller runner; fulfil/doctor.ts raises the action)
 // Any other kind is an error: the unit that adds a side reconciler brings what acts on it.
 import { join } from "node:path";
 import { ROOT } from "../../lib/shared.ts";
 import type { Backend } from "../../backend/contract.ts";
 import { noteFenced } from "../../link/side-state.ts";
+import { sideChecks } from "../../lib/host-checks.ts";
+import { readSideConfig } from "../../lib/loop-unit.ts";
+import { readSideStatus } from "../../link/side.ts";
+import { finishRequest } from "./actuator.ts";
 import type { Action, Actuator, TickCtx } from "./plugins.ts";
 import type { Store } from "./store.ts";
 import { closeMember, pushAhead, sideBackendOf, sideMembers, type Pushed, type SideMember } from "../squad/side-work.ts";
@@ -99,8 +105,26 @@ export function makeSideActuator(deps: SideDeps = {}): Actuator {
     ctx.store.fact("side_fenced", [], { payload: out });
   }
 
+  const answering = new Set<number>();
+  /** Answer a `doctor` request without holding the tick: the checks are capped, so an answer is always written. */
+  function sideDoctor(a: Action, ctx: TickCtx): void {
+    const id = Number((a.payload as { request?: number } | null)?.request);
+    if (!Number.isFinite(id) || answering.has(id)) return;
+    answering.add(id);
+    void (async () => {
+      try {
+        const host = readSideConfig(ctx.store.root)?.name ?? "side";
+        const checks = await sideChecks(ctx.store, readSideStatus(ctx.store.root));
+        finishRequest(ctx.store, a, { ok: true, hosts: [{ host, checks }] }, Math.floor(Date.now() / 1000));
+      } catch (e) {
+        try { finishRequest(ctx.store, a, { ok: false, error: (e as Error).message.slice(0, 300) }, Math.floor(Date.now() / 1000)); } catch { /* store closed */ }
+      } finally { answering.delete(id); }
+    })();
+  }
+
   return {
     async act(a, ctx) {
+      if (a.kind === "doctor") return sideDoctor(a, ctx);
       if (a.kind === "side.push") return sidePush(a, ctx);
       if (a.kind === "side.fence") return sideFence(a, ctx);
       if (a.kind === "side.skills") return sideSkills(a, ctx);

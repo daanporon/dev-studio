@@ -99,6 +99,16 @@ has "side down: link down" "$(cat "$S/out5")" "link fail link down since"
 has "side down: the fix" "$(cat "$S/out5")" "fix: start its side loop"
 has "side down: main's block is still there" "$(cat "$S/out5")" "tools pass"
 
+# U4 — `--host local`: main's own block only, the side host is not asked (so its down link does not fail the run).
+( doctor_cli --host local --wait 30; echo "$rc" > "$S/rc6"; echo "$out" > "$S/out6" ) &
+cli=$!
+answer "$LP"
+wait "$cli"
+ck "--host local: exit 0" "$(cat "$S/rc6")" "0"
+has "--host local: main's block" "$(cat "$S/out6")" "tools pass"
+if grep -qF "mac" "$S/out6"; then fail=$((fail + 1)); echo "  FAIL: --host local must not show the side host" >&2; else pass=$((pass + 1)); fi
+doctor_cli --host mac --wait 2; ck "--host other: usage error" "$rc" "2"
+
 # U3 — `ds doctor` on a side host: a root `ds join` made. Its own loop answers with its checks and its link; a gh login
 # in the keyring fails there. The link is up, then main stops.
 S2="$S/side"; mkdir -p "$S2/link"

@@ -43,7 +43,7 @@ export const REQUESTS = {
   "account-add": obj({ agent: str, name: str, project: opt(str), dir: opt(str), host: opt(str), by: opt(str), ...THROUGH }),
   // `ds account move` (issue #125, U8): copy an Orca-folder account into the accounts root and repoint its row.
   // `ds doctor` (ds-doctor U2): the host checks, run in this loop's own process (fulfil/doctor.ts).
-  doctor: obj({ by: opt(str), ...THROUGH }),
+  doctor: obj({ by: opt(str), host: opt(str), ...THROUGH }),
   "account-move": obj({ agent: str, account: str, force: opt(bool), by: opt(str), ...THROUGH }),
   "leftover-remove": obj({ wt: str, fingerprint: opt(str), ...THROUGH }),   // archive-leftovers U4: the board's Remove
   "remove-project": obj({ label: str, by: opt(str), ...THROUGH }),   // remove-project U3: fulfil/remove-project.ts (project NULL)

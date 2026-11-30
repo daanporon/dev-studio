@@ -341,6 +341,12 @@ no live link is one `link down since <t>` line, an older dev-studio is one `runs
 silent host is `no answer in 40s`; none hangs the command. On a side host, `ds doctor` asks that host's own loop and
 prints its checks and a `link` check (up to main, or down since when and why).
 
+`ds doctor --host local` asks main for its own block only (no side host is asked). `ds join` and `ds up` run the doctor
+themselves as their last step, once the loop runs: `ds join` prints the side host's block, `ds up` main's (`--host local`).
+A fail prints its fix and a closing line (`joined, but work will fail here until this is fixed`, `up is done, but …`); no
+answer in 45 s (`DS_JOIN_DOCTOR_WAIT_S`, `DS_UP_DOCTOR_WAIT_S`) prints `doctor: no answer yet, run ds doctor`. The exit code
+does not change. `--no-doctor` skips the step.
+
 ## Start a feature squad
 
 From the Studio terminal, describe the topic in plain words — `/ds-start-squad`

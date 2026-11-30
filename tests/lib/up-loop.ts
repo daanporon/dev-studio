@@ -14,6 +14,7 @@ import { fakeContract, type FakeContract } from "../../bin/loop/fakes/contract.t
 import { contractObserver } from "../../bin/loop/observers/contract.ts";
 import { orcaObserver, type LiveAccount } from "../../bin/loop/observers/orca.ts";
 import { stateObserver } from "../../bin/loop/observers/state.ts";
+import doctorRec from "../../bin/loop/fulfil/doctor.ts";
 import studioRec from "../../bin/loop/reconcilers/studio.ts";
 import { STUDIO_SQUAD } from "../../bin/loop/squad/studio.ts";
 
@@ -45,7 +46,7 @@ const studioWts = () => {
 };
 const act = new LoopActuator({ orca, backends });
 const loop = new Loop(s, { observers: [stateObserver(), orcaObserver(orca.observer(studioWts, () => [])), contractObserver({ backends, walk })],
-  reconcilers: [studioRec] }, act, { projects: () => [project] });
+  reconcilers: [studioRec, doctorRec] }, act, { projects: () => [project] });
 loop.boot(now());
 
 let stop = false;

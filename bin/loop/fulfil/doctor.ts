@@ -60,7 +60,9 @@ export function doctor(opts: Pick<Opts, "deps" | "repos" | "roots" | "capMs"> = 
           } else {
             const jobs = { root: x.store.root, ...x.act.hostJobs() };
             const cap = opts.capMs ?? HOST_CAP_MS, rev = codeRev();
-            const names = (x.store.db.query("SELECT name FROM hosts WHERE status = 'accepted' ORDER BY name").all() as { name: string }[]).map((h) => h.name);
+            // `ds doctor --host local` (ds up): this host only, no side host asked.
+            const only = (a.payload as { host?: string }).host === "local";
+            const names = only ? [] : (x.store.db.query("SELECT name FROM hosts WHERE status = 'accepted' ORDER BY name").all() as { name: string }[]).map((h) => h.name);
             const [local, ...sides] = await Promise.all([
               runChecks(x.store, { side: false, ...opts }).then((checks): Block => ({ host: "local", checks })),
               ...names.map((n) => hostBlock(x.store, n, rev, jobs, cap)),

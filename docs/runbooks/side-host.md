@@ -148,7 +148,7 @@ cat state/link/status.json         # on the side host: is its link up, and why n
 bin/ds doctor                      # on main: every host's block; on the side host: that host's checks and its link
 ```
 
-Run `ds doctor` after `ds join`: the side loop runs its own checks (tools, `gh` login, repo access, agent logins,
+`ds join` runs the doctor itself as its last step (`--no-doctor` skips it); run `ds doctor` again any time: the side loop runs its own checks (tools, `gh` login, repo access, agent logins,
 backend, disk), so a `gh` token it cannot read from cron shows as `github login fail` even when your shell's
 `gh auth status` passes. A host with no live link shows `link down since <t>`, an older dev-studio shows
 `runs an older dev-studio` (`ds update` on main reaches it).

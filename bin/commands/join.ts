@@ -36,14 +36,15 @@ import { type ServerHandle, serverAlive, stopServer } from "../backend/server-un
 import { DEFAULT_LINK_PORT } from "../loop/fulfil/link.ts";
 import { dbPath, openReadOnly } from "../loop/core/store.ts";
 import { whoAmI } from "../loop/core/whoami.ts";
+import { doctorStep } from "./doctor.ts";
 
-export const help = "<main-url> [--name <host-name>] [--repo <git-url>]... [--new-main-key] — make this host a side host of a main loop: check, install, ask main to accept it, start the side loop";
+export const help = "<main-url> [--name <host-name>] [--repo <git-url>]... [--new-main-key] [--no-doctor] — make this host a side host of a main loop: check, install, ask main to accept it, start the side loop";
 
 const say = (line: string) => writeOut(`join: ${line}\n`);
 const complain = (line: string) => writeErr(`join: ${line}\n`);
 const num = (name: string, dflt: number) => Number(process.env[name]) || dflt;
 
-type Args = { main: string; name: string; repos: string[]; newMainKey: boolean };
+type Args = { main: string; name: string; repos: string[]; newMainKey: boolean; doctor: boolean };
 
 /** This machine's short name as a host name (nameProblem's rule). */
 function defaultName(): string {
@@ -53,12 +54,13 @@ function defaultName(): string {
 
 function parseArgs(argv: string[]): Args | number {
   const usage = (why: string) => { complain(why); writeErr(`usage: ds join ${help}\n`); return 2; };
-  let main = "", name = "", newMainKey = false;
+  let main = "", name = "", newMainKey = false, doctor = true;
   const repos: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--help" || a === "-h") { writeOut(`usage: ds join ${help}\n`); return 0; }
     if (a === "--new-main-key") { newMainKey = true; continue; }
+    if (a === "--no-doctor") { doctor = false; continue; }
     if (a === "--name" || a === "--repo") {
       const v = argv[++i];
       if (!v) return usage(`${a} needs a value`);
@@ -73,7 +75,7 @@ function parseArgs(argv: string[]): Args | number {
   try { linkUrl(main); } catch { return usage(`'${main}' is not a url`); }
   const chosen = name || readSideConfig(stateRoot())?.name || defaultName(), bad = nameProblem(chosen);
   if (bad) return usage(`${bad}${name ? "" : ` (this machine is '${hostname()}': give --name)`}`);
-  return { main, name: chosen, repos, newMainKey };
+  return { main, name: chosen, repos, newMainKey, doctor };
 }
 
 /** Why this state root cannot become a side root: it holds a main's projects or side hosts. */
@@ -277,5 +279,7 @@ export async function run(argv: string[]): Promise<number> {
   const linked = await waitLinked(root, a);
   if (linked !== true) { complain(`the side loop runs but is not connected to ${a.main}: ${linked}. It keeps trying; see \`ds loop-ts --status\` and its log`); return 1; }
   say(`connected: '${a.name}' is a side host of ${a.main}`);
+  // ds-doctor U4: the side loop checks its own host, with its own env; a fail changes nothing about the exit code.
+  if (a.doctor) await doctorStep((l) => say(l), { wait: num("DS_JOIN_DOCTOR_WAIT_S", 45), closing: "joined, but work will fail here until this is fixed" });
   return 0;
 }

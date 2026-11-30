@@ -27,6 +27,12 @@ rm "$STUB/git"
 for t in git tmux sh setsid env; do ln -s "$(command -v "$t")" "$STUB/$t"; done
 cat > "$STUB/gh" <<'FAKE'
 #!/usr/bin/env bash
+# ds-doctor U4: with FAKE_GH_LOOP_KEYRING the join's own pre-install check (the first call) sees a plain login and every later
+# call, the side loop's, sees the keyring: a Mac whose shell reads the Keychain and whose cron-run loop cannot.
+if [ "$1 $2" = "auth status" ] && [ -n "${FAKE_GH_LOOP_KEYRING:-}" ] && [ -e "$FAKE_GH_LOOP_KEYRING" ]; then
+  echo "  ✓ Logged in to github.com account me (keyring)"; exit 0
+fi
+[ -n "${FAKE_GH_LOOP_KEYRING:-}" ] && : > "$FAKE_GH_LOOP_KEYRING"
 if [ "$1 $2" = "auth status" ]; then [ -n "${FAKE_GH_STATUS:-}" ] && echo "$FAKE_GH_STATUS"; exit "${FAKE_GH_DOWN:-0}"; fi
 exit 1
 FAKE
@@ -35,7 +41,8 @@ rm "$STUB/orca"   # a side host has no Orca
 STUB_NOTMUX="$TMP/stub-notmux"; cp -a "$STUB" "$STUB_NOTMUX"; rm "$STUB_NOTMUX/tmux"
 rm "$STUB_NOBUN/orca"
 
-join_run() { ( cd "$REPO" && PATH="${JOIN_PATH:-$STUB}" ./bin/ds join "$@" 2>&1 ); }
+join_run() { ( cd "$REPO" && PATH="${JOIN_PATH:-$STUB}" ./bin/ds join --no-doctor "$@" 2>&1 ); }
+join_doc() { ( cd "$REPO" && PATH="${JOIN_PATH:-$STUB}" ./bin/ds join "$@" 2>&1 ); }   # the doctor step on
 has() { if grep -qF -- "$2" <<<"$3"; then good; else bad "$1: want [$2] in: $3"; fi; }
 free_port() { "$BUN_REAL" -e 'const s = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("") }); console.log(s.port); s.stop(true);'; }
 loop_pid() { cat "$SIDE_STATE/loop.pid" 2>/dev/null || true; }
@@ -131,6 +138,15 @@ LOOP="$(loop_pid)"; OWN_PIDS="$OWN_PIDS $LOOP"
 eq "rejoin: exit" "$rc" 0
 has "rejoin" "already accepted a host named 'laptop'" "$out"
 has "rejoin connected" "join: connected" "$out"
+
+# ds-doctor U4: the join ends by running the doctor in the side loop. Its gh token is in the keyring there (not in the
+# join's own shell, so the pre-install check passes): the output ends with `github login fail`, the fix and the closing line, exit 0.
+rc=0; out="$(FAKE_GH_LOOP_KEYRING="$TMP/gh-seen" DS_JOIN_DOCTOR_WAIT_S=60 join_doc "127.0.0.1:$PORT")" || rc=$?
+LOOP="$(loop_pid)"; OWN_PIDS="$OWN_PIDS $LOOP"
+eq "doctor step: exit 0" "$rc" 0
+has "doctor step: github login fail" "github login fail" "$out"
+has "doctor step: the fix" "fix: " "$out"
+eq "doctor step: ends with the closing line" "$(tail -n 1 <<<"$out")" "join: joined, but work will fail here until this is fixed"
 
 # U12b: join pinned main's own key; ds host accept and ds host key print the same fingerprint.
 MFP="$(sed -n "s/^join: main's key fingerprint \([0-9a-f:]*\), pinned in .*/\1/p" "$TMP/join.log")"
