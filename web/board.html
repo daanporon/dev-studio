@@ -4080,7 +4080,7 @@ function QuestionsOverlay({ at, squads, projects, onClose, onFilter }) {
       <div class="q-filters">
         ${QFILTERS.map(([k, l]) => html`<button key=${k} class=${"btn sm qf" + (state === k ? " on" : "")} data-q=${"state-" + k} onClick=${() => onFilter({ ...at, state: k === "all" ? "" : k })}>${l}</button>`)}
         ${(projects || []).length > 1 && html`<select class="qf-project" value=${project} onChange=${(e) => onFilter({ ...at, project: e.target.value, squad: "" })}><option value="">all projects</option>${projects.map((p) => html`<option key=${p.label} value=${p.label}>${p.label}</option>`)}</select>`}
-        <select class="qf-squad" value=${squad} onChange=${(e) => onFilter({ ...at, squad: e.target.value })}><option value="">all squads</option>${names.map((n) => html`<option key=${n} value=${n}>${n}</option>`)}</select>
+        <select class="qf-squad" value=${squad} onChange=${(e) => onFilter({ ...at, squad: e.target.value })}><option value="">every squad</option>${names.map((n) => html`<option key=${n} value=${n}>${n}</option>`)}</select>
         ${(squad || project || state !== "all") && html`<button class="btn sm" data-q="clear" onClick=${() => onFilter({})}>clear filters</button>`}</div>
       <div class="q-body"><${QuestionList} key=${state + "|" + project + "|" + squad} project=${project} squad=${squad} state=${state} squads=${squads} /></div></div></div>`;
 }
