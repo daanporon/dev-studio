@@ -145,7 +145,13 @@ job: run `bin/host/update-host.sh` on it once. `/ds-update` in a Studio does not
 ```sh
 bin/ds host list                   # on main: status, seats, when it was last seen
 cat state/link/status.json         # on the side host: is its link up, and why not
+bin/ds doctor                      # on main: every host's block; on the side host: that host's checks and its link
 ```
+
+Run `ds doctor` after `ds join`: the side loop runs its own checks (tools, `gh` login, repo access, agent logins,
+backend, disk), so a `gh` token it cannot read from cron shows as `github login fail` even when your shell's
+`gh auth status` passes. A host with no live link shows `link down since <t>`, an older dev-studio shows
+`runs an older dev-studio` (`ds update` on main reaches it).
 
 The board shows each side host's load, memory and top processes in the Machine panel, and online state, seats
 and brake in Settings → Hosts. A host marked **behind** has another link version or database layout than main

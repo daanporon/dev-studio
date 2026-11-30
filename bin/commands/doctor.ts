@@ -3,6 +3,7 @@
 // request and prints the answer (ds-doctor U2). A second `ds doctor` while one is open joins it.
 //   ds doctor [--json] [--wait <s>]      exit 1 when any check fails, or the loop is not running
 import { open, type Row, type Store } from "../loop/core/store.ts";
+import { readSideConfig } from "../lib/loop-unit.ts";
 import { parse, print, seconds, waitFor } from "../loop/core/cli.ts";
 
 export const help = "[--json] [--wait <s>] — the loop's own checks of this host (tools, logins, repo access, backend, disk); exit 1 on a fail";
@@ -37,7 +38,7 @@ export async function run(args: string[]): Promise<number> {
   const s = open();
   try {
     const down = loopDown(s);
-    if (down) { console.error(`ds doctor: ${down}. The checks run in the loop, so there is nothing to ask (start it: ds loop start).`); return 1; }
+    if (down) { console.error(`ds doctor: ${down}. The checks run in the loop, so there is nothing to ask (start it: ${readSideConfig(s.root) ? "ds join <main> on this host, or its cron line" : "ds loop start"}).`); return 1; }
     // Check and file in one write transaction, so two commands at once share one request.
     const by = process.env.DS_WHO ?? "ds";
     const id = s.tx(() => {

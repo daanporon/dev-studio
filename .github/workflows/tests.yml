@@ -36,4 +36,4 @@ jobs:
         run: sudo apt-get install -y --no-install-recommends shellcheck
       # One test script per core: tests/ci.sh still prints its lines in name order.
       - name: Run tests/ci.sh
-        run: CI_JOBS="$(nproc)" tests/ci.sh
+        run: CI_TEST_TIMEOUT=240 CI_JOBS="$(nproc)" tests/ci.sh

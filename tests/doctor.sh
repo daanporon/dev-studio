@@ -17,7 +17,7 @@ has() { if grep -qF -- "$3" <<<"$2"; then pass=$((pass + 1)); else fail=$((fail 
 bun="$(command -v bun 2>/dev/null || true)"; [ -n "$bun" ] || bun="$HOME/.bun/bin/bun"
 [ -x "$bun" ] || bun="$(dirname "$ROOT")/.bun/bin/bun"
 sql() { "$bun" -e 'const { Database } = require("bun:sqlite"); const d = new Database(process.argv[1]);
-  const r = d.query(process.argv[2]).all(); if (r.length) console.log(r.map((x) => Object.values(x).join("|")).join("\n"))' "$S/loop.db" "$1"; }
+  const r = d.query(process.argv[2]).all(); if (r.length) console.log(r.map((x) => Object.values(x).join("|")).join("\n"))' "${SQLDB:-$S/loop.db}" "$1"; }
 
 # The loop's PATH: git, bun and fake gh/orca, with or without jq. The shell's PATH (the CLI's) always has jq.
 LP="$S/looppath"; mkdir -p "$LP"
@@ -38,7 +38,7 @@ answer() {
     const { doctor } = await import(root + "/bin/loop/fulfil/doctor.ts");
     const { defaultDeps } = await import(root + "/bin/lib/host-checks.ts");
     const s = open(process.env.DS_STATE_ROOT);
-    const deps = { ...defaultDeps(), run: async () => ({ rc: 0, out: "Logged in", err: "" }), disks: () => [{ path: "/", total_kb: 100, free_kb: 60 }] };
+    const deps = { ...defaultDeps(), run: async () => ({ rc: 0, out: process.env.GH_OUT ?? "Logged in", err: "" }), disks: () => [{ path: "/", total_kb: 100, free_kb: 60 }] };
     const f = doctor({ deps, roots: [] });
     const act = new LoopActuator({ orca: new FakeBackend(), fulfillers: [f] });
     const loop = new Loop(s, { observers: [], reconcilers: [f] }, act, { projects: () => [] });
@@ -86,6 +86,44 @@ wait "$c1" "$c2"
 ck "json: exit 0" "$(cat "$S/rc3")" "0"
 ck "json: host local" "$(jq -r '.hosts[0].host' "$S/out3")" "local"
 ck "joined: one request for both" "$(sql "SELECT COUNT(*) FROM requests WHERE kind = 'doctor'")" "3"
+
+# U3 — main with an accepted side host whose link is down: one block for it, `link down`, and the command still answers.
+sql "INSERT INTO hosts (name, status, requested_at, public_key, fingerprint, last_seen_at, unreachable_since) VALUES ('mac', 'accepted', $now, 'k', 'f', $now, $now)"
+( doctor_cli --wait 30; echo "$rc" > "$S/rc5"; echo "$out" > "$S/out5" ) &
+cli=$!
+answer "$LP"
+wait "$cli"
+ck "side down: exit 1" "$(cat "$S/rc5")" "1"
+has "side down: its block" "$(cat "$S/out5")" "mac"
+has "side down: link down" "$(cat "$S/out5")" "link fail link down since"
+has "side down: the fix" "$(cat "$S/out5")" "fix: start its side loop"
+has "side down: main's block is still there" "$(cat "$S/out5")" "tools pass"
+
+# U3 — `ds doctor` on a side host: a root `ds join` made. Its own loop answers with its checks and its link; a gh login
+# in the keyring fails there. The link is up, then main stops.
+S2="$S/side"; mkdir -p "$S2/link"
+export DS_STATE_ROOT="$S2" SQLDB="$S2/loop.db"
+printf '{"main":"ws://127.0.0.1:1","name":"mac"}\n' > "$S2/link/host.json"
+printf '{"state":"up","why":"","main":"ws://127.0.0.1:1","at":%s,"pid":1}\n' "$now" > "$S2/link/status.json"
+"$ROOT/bin/ds" health >/dev/null
+sql "INSERT INTO health (id, pid, started_at, tick_at, progress_at) VALUES (1, 1, $now, $now, $now)"
+ln -sf "$(command -v crontab 2>/dev/null || echo /bin/true)" "$LP/crontab"; ln -sf "$(command -v tmux 2>/dev/null || echo /bin/true)" "$LP/tmux"
+( GH_OUT="Logged in to github.com account me (keyring)" doctor_cli --wait 30; echo "$rc" > "$S/rc6"; echo "$out" > "$S/out6" ) &
+cli=$!
+GH_OUT="Logged in to github.com account me (keyring)" answer "$LP"
+wait "$cli"
+has "side root: its own block" "$(cat "$S/out6")" "mac"
+has "side root: github login fail" "$(cat "$S/out6")" "github login fail"
+has "side root: the keyring fix" "$(cat "$S/out6")" "--insecure-storage"
+has "side root: link pass" "$(cat "$S/out6")" "link pass"
+printf '{"state":"down","why":"main is gone","main":"ws://127.0.0.1:1","at":%s,"pid":1}\n' "$now" > "$S2/link/status.json"
+( doctor_cli --wait 30; echo "$rc" > "$S/rc7"; echo "$out" > "$S/out7" ) &
+cli=$!
+answer "$LP"
+wait "$cli"
+has "main stopped: link fail" "$(cat "$S/out7")" "link fail down since"
+has "main stopped: why" "$(cat "$S/out7")" "main is gone"
+ck "main stopped: exit 1" "$(cat "$S/rc7")" "1"
 
 echo "doctor: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

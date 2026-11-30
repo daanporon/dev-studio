@@ -35,8 +35,8 @@ describe("the plugins each role loads", () => {
     const want: string[] = [];
     for (const f of [...SIDE_PLUGINS.observers].sort()) want.push((await import(join(DIRS.observers, `${f}.ts`))).default.name);
     expect(got.observers.map((o) => o.name)).toEqual(want);
-    expect(got.reconcilers.map((r) => r.name)).toEqual([...SIDE_PLUGINS.reconcilers].sort());
-    expect(SIDE_PLUGINS.fulfil).toEqual([]);
+    expect(got.reconcilers.map((r) => r.name)).toEqual([...[...SIDE_PLUGINS.reconcilers].sort(), ...SIDE_PLUGINS.fulfil]);
+    expect(SIDE_PLUGINS.fulfil).toEqual(["doctor"]);   // ds-doctor U3: `ds doctor` answered on the side host itself
     expect(got.reconcilers.map((r) => r.name)).not.toContain("decide");
     for (const mainOnly of ["config", "documents", "github", "orca", "update"]) {
       expect(stems(DIRS.observers)).toContain(mainOnly);

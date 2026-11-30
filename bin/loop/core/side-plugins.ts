@@ -12,7 +12,7 @@ export const SIDE_PLUGINS: Record<"observers" | "reconcilers" | "fulfil", readon
     "worktrees",
   ],
   reconcilers: ["side-fence", "side-push", "side-skills"],   // U14: push ahead, fence itself; U21: role skills
-  fulfil: [],
+  fulfil: ["doctor"],   // ds-doctor U3: `ds doctor` on a side host files in its own loop.db
 };
 
 /** Plugins that only a side host runs: a main loop leaves these files out (core/plugins.ts loadAll). */
