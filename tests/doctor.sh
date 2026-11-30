@@ -16,7 +16,7 @@ ck() { if [ "$2" = "$3" ]; then pass=$((pass + 1)); else fail=$((fail + 1)); ech
 has() { if grep -qF -- "$3" <<<"$2"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "  FAIL: $1 — [$2] missing [$3]" >&2; fi; }
 bun="$(command -v bun 2>/dev/null || true)"; [ -n "$bun" ] || bun="$HOME/.bun/bin/bun"
 [ -x "$bun" ] || bun="$(dirname "$ROOT")/.bun/bin/bun"
-sql() { "$bun" -e 'const { Database } = require("bun:sqlite"); const d = new Database(process.argv[1]);
+sql() { "$bun" -e 'const { Database } = require("bun:sqlite"); const d = new Database(process.argv[1]); d.run("PRAGMA busy_timeout = 5000");
   const r = d.query(process.argv[2]).all(); if (r.length) console.log(r.map((x) => Object.values(x).join("|")).join("\n"))' "${SQLDB:-$S/loop.db}" "$1"; }
 
 # The loop's PATH: git, bun and fake gh/orca, with or without jq. The shell's PATH (the CLI's) always has jq.
