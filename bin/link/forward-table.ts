@@ -69,7 +69,7 @@ export function kindFor(role: string, argv: string[]): Kind | null {
 
 // The options each forwarded command takes a value for, so a value (a message body) is never read as a flag.
 const VALUED: Record<string, string[]> = {
-  msg: ["project", "as", "key"],
+  msg: ["project", "as", "key", "body-file"],
   finish: ["outcome", "body", "key", "as", "project", "squad", "member", "limit"],
   "send-role-ts": ["project", "from", "wait"],
   "journal-ts": [],

@@ -29,6 +29,9 @@
 //   GET /api/limits?project=<label>, /api/roles?project=<label>, /api/skills?project=<label>   from the config rows
 //   GET /api/chat?project=<label>&topic=<slug|_studio>&wt=<worktree>   one live member's turns from
 //                              observed_chat and its last 10 chats with their state (404: no such member)
+//   GET /api/asked?project=&squad=&state=&before=<activity>:<id>&limit=50   the operator's questions with their answers, latest activity first; a read
+//   /api/ask      {project, squad, role?, text}  one question to a running member, kept as a message row; 202 {ok, id}
+//   /api/asked-seen {project?, ids}  the answers to these questions are seen; 200 {seen, new_answers}
 //   GET /api/messages?project=<label>&topic=<slug>[&wt=<worktree>]   that member's (or the squad's) message rows, newest first; a read, never an ack
 //   GET /api/chat-file?project=<label>&topic=<slug|_studio|_start>&name=<sha16>.<ext>   one stored chat image (and HEAD),
 //                              nosniff, a no-script CSP, cached a day (the name is a content hash); no member check
@@ -112,7 +115,7 @@ import { createHash } from "node:crypto";
 import { closeSync, constants as fsc, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { nameProblem as clientNameProblem, removeClient } from "../mcp/clients.ts";
-import { briefingJson, buildBoard, chatJson, feedbackJson, chatMember, messagesJson, dsLabel, eventsAfter, eventsLists, eventsPage, lavishUrl, reviewTarget, FILE_ONLY_LIMITS, hostsJson, mcpClientsJson, limitsJson, questionsPage, rolesJson } from "./board-data.ts";
+import { briefingJson, buildBoard, chatJson, feedbackJson, chatMember, messagesJson, askedJson, dsLabel, eventsAfter, eventsLists, eventsPage, lavishUrl, reviewTarget, FILE_ONLY_LIMITS, hostsJson, mcpClientsJson, limitsJson, questionsPage, rolesJson } from "./board-data.ts";
 import { isHostKey } from "../lib/host-settings.ts";
 import { knownHost } from "../loop/settings/host-settings.ts";
 import { isTestProject } from "../loop/settings/projects.ts";
@@ -132,7 +135,7 @@ import { nameProblem } from "../lib/account-folder.ts";
 import { dropLoginCode, loginCodeProblem } from "../lib/account-login-code.ts";
 import { lavishUp } from "../loop/io/lavish-up.ts";
 import { servePage, serveReview } from "./saved-pages.ts";
-import { MAX_BODY, NAME, OperatorRefusal, answerCore, answerFields, chatCore, chatFields, chatTarget as coreChatTarget, noMember, oneLine, startCore, startFields, type ChatTarget } from "./operator-writes.ts";
+import { MAX_BODY, NAME, OperatorRefusal, answerCore, answerFields, askCore, askFields, seenCore, seenFields, chatCore, chatFields, chatTarget as coreChatTarget, noMember, oneLine, startCore, startFields, type ChatTarget } from "./operator-writes.ts";
 import { dbPath, open, openReadOnly, stateRoot, type Row, type Store } from "../loop/core/store.ts";
 import { checkExportText, exportTransfer, IMPORT_FILES, planImport, readGet, SettingsError, type ImportSource } from "../loop/settings/settings.ts";
 import { canRestartRole } from "../loop/pause/restart-roles.ts";
@@ -1374,6 +1377,36 @@ function questionsGet(url: URL) {
   return r ? json(200, r) : json(503, NO_DB);
 }
 
+// GET /api/asked?project=&squad=&state=all|waiting|new|answered&before=<activity>:<id>&limit=<n>: the operator's
+// questions with their answers (agent-question-inbox U1); a read, it never marks anything seen.
+function askedGet(url: URL) {
+  const q = url.searchParams, project = q.get("project") || scope.project, squad = q.get("squad") ?? "";
+  if ((project && !NAME.test(project)) || (squad && !NAME.test(squad))) return json(400, { error: "bad project or squad" });
+  if (scope.project && scope.project !== project) return json(403, { error: "project is outside this board's scope" });
+  if (q.get("limit") != null && intParam(q, "limit") == null) return json(400, { error: "bad limit" });
+  const r = askedJson({ ...(project ? { project } : {}), ...(squad ? { squad } : {}), state: q.get("state") || undefined, before: q.get("before") || undefined, limit: intParam(q, "limit") ?? 50 });
+  if (!r) return json(503, NO_DB);
+  return "error" in r ? json(400, { error: r.error }) : json(200, r);
+}
+// POST /api/ask {project, squad, role?, text}: one question to a running member (operator-writes.ts askCore), 202 {ok, id: message id}.
+async function askPost(req: Request) {
+  const pr = await readPost(req);
+  if ("r" in pr) return pr.r;
+  if ((scope.project && scope.project !== pr.b.project) || (scope.topic && scope.topic !== (pr.b.squad ?? pr.b.topic))) return json(403, { error: "target is outside this board's scope" });
+  const pre = refused(() => askFields(pr.b, "board"));
+  if (pre) return pre;
+  return write((s) => askCore(s, pr.b, "board"));
+}
+// POST /api/asked-seen {project?, ids}: the operator saw the answers to these questions; 200 {seen, new_answers}.
+async function askedSeenPost(req: Request) {
+  const pr = await readPost(req);
+  if ("r" in pr) return pr.r;
+  if (scope.project && pr.b.project != null && scope.project !== pr.b.project) return json(403, { error: "project is outside this board's scope" });
+  const pre = refused(() => seenFields(pr.b, "board"));
+  if (pre) return pre;
+  return write((s) => json(200, seenCore(s, scope.project ? { ...pr.b, project: scope.project } : pr.b, "board")));
+}
+
 // GET /api/stream?after=<id>: the event log as server-sent events (one `data:` per events row, its id
 // the event id, so a reconnecting EventSource resumes after Last-Event-ID). Polls loop.db each second;
 // a comment line every 5 s keeps the connection (and Bun's idle timer) alive.
@@ -1606,6 +1639,7 @@ async function get(req: Request, url: URL) {
   if (path === "/api/chat-file") return chatFileGet(url);
   if (path === "/api/messages") return messagesGet(url);
   if (path === "/api/questions") return questionsGet(url);
+  if (path === "/api/asked") return askedGet(url);
   if (path === "/") {
     // Read per request: a `git pull` that changes the page applies on the next reload.
     try { return new Response(withPageVersion(readPage()), { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } }); }
@@ -1623,7 +1657,7 @@ async function get(req: Request, url: URL) {
 
 const POSTS: Record<string, (req: Request) => Promise<Response>> = {
   "/api/pause": (r) => activity(r, false), "/api/resume": (r) => activity(r, true),
-  "/api/restart": restart, "/api/member-move": memberMove, "/api/proposal": proposalPost, "/api/answer": answer, "/api/poke": poke, "/api/request": request, "/api/override": overridePost, "/api/account-move": accountMovePost, "/api/host": hostPost, "/api/mcp-client-remove": mcpClientRemovePost, "/api/account": accountPost, "/api/account-reset": accountResetPost, "/api/account-add": accountAddPost, "/api/account-login-code": accountLoginCodePost, "/api/leftover-remove": leftoverRemovePost, "/api/unit": unitPost, "/api/plan": planPost, "/api/lavish-reopen": lavishReopen,
+  "/api/restart": restart, "/api/member-move": memberMove, "/api/proposal": proposalPost, "/api/answer": answer, "/api/ask": askPost, "/api/asked-seen": askedSeenPost, "/api/poke": poke, "/api/request": request, "/api/override": overridePost, "/api/account-move": accountMovePost, "/api/host": hostPost, "/api/mcp-client-remove": mcpClientRemovePost, "/api/account": accountPost, "/api/account-reset": accountResetPost, "/api/account-add": accountAddPost, "/api/account-login-code": accountLoginCodePost, "/api/leftover-remove": leftoverRemovePost, "/api/unit": unitPost, "/api/plan": planPost, "/api/lavish-reopen": lavishReopen,
   "/api/settings-import/preview": settingsImportPreview,
 };
 
