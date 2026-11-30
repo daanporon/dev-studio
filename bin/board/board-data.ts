@@ -45,6 +45,7 @@ import { promptTitle } from "../lib/permission-prompt.ts";
 import { DEFAULTS as BRIEFING_DEFAULTS, gaveUp as briefingGaveUp, localDate, nextSlot, parseDays, parseTime, scheduleSince } from "../loop/reconcilers/briefing.ts";
 import { limit, limitEnv } from "../loop/settings/limits.ts";
 import { ANSWERED, ANSWERED_BY, ENDED, RECEIVER_RUNNING, UNREAD, WAITING } from "../loop/messages/messages.ts";
+import { askedList, newAnswerCount, type AskState } from "../loop/messages/asked.ts";
 import { creditsNotice, liveHolds } from "../loop/capacity/credits.ts";
 import { LOGIN_ENDED, liveLoginHolds } from "../loop/capacity/login.ts";
 import { approvedPlans, readyLine } from "../loop/reconcilers/ready.ts";
@@ -2570,6 +2571,8 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
     github: ghView ? { ...ghView, waiting: waitingPrs.map((p) => ({ project: p.project, num: p.num })) } : null,
     accounts: accts,
     spent_total: spentTotal,
+    // agent-question-inbox U1: questions the operator asked whose answer they have not seen (the Questions chip).
+    new_answers: db ? safeCount(() => newAnswerCount(db.s, label ? { project: label } : {})) : 0,
     needs_count: active.reduce((n, s) => n + s.questions.length, 0) + studioAlerts.length + doneRows.length,
     studio_alerts: studioAlerts,
     studio: db ? labels.flatMap((l) => studioOf(db, l, accts) ?? []) : [],
@@ -3524,7 +3527,7 @@ const msgName = (role: unknown, suffix: unknown) => String(role) + (suffix ? "-"
 function msgView(r: Row) {
   return {
     id: Number(r.id), subject: String(r.subject ?? ""), kind: String(r.kind ?? "message"),
-    from: r.from_role ? msgName(r.from_role, r.from_suffix) : "unknown", to: msgName(r.to_role, r.to_suffix),
+    from: r.from_role ? msgName(r.from_role, r.from_suffix) : "unknown", to: r.to_role === "operator" ? "the operator" : msgName(r.to_role, r.to_suffix),
     sent_at: Number(r.sent_at), delivered_at: msgTime(r.delivered_at), read_at: msgTime(r.read_at), replied_at: msgTime(r.replied_at),
     needs_reply: r.needs_reply === 1, reply_due: r.needs_reply === 1 && r.replied_at == null && r.state !== "answered",
   };
@@ -3553,6 +3556,17 @@ export function messagesJson(o: { project: string; topic: string; wt?: string; o
     };
   }, root);
 }
+
+// GET /api/asked: the operator's questions with their answers, latest activity first, 50 a page (asked.ts askedList);
+// `older` is the cursor to pass as `before`; `new_answers` counts questions with an answer not yet seen.
+// {error} for a bad state or cursor; null when there is no loop.db.
+export function askedJson(o: { project?: string; squad?: string; state?: string; before?: string; limit?: number }, root = stateRoot()) {
+  return withDb((db) => {
+    try { return askedList(db.s, { ...o, state: o.state as AskState | undefined }); }
+    catch { return { asked: [], older: null, new_answers: 0 }; } // a loop.db before the messages table
+  }, root);
+}
+function safeCount(fn: () => number): number { try { return fn(); } catch { return 0; } }
 
 // The chat panel's member (crew-terminal-access U3): a live member of the squad, or for squad `_studio`
 // the project's Studio worktree. null when there is none (the routes answer 404).

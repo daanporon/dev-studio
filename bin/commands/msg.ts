@@ -8,7 +8,7 @@ import { dsLabel } from "../lib/shared";
 import { toplevel } from "../loop/squad/exposed.ts";
 import { ack, inbox, line, receiverWt, reply, roleName, senderAt, sendMessage, splitRole, waitingFor, waitingLines, type Addr, type Message, type Sender } from "../loop/messages/messages.ts";
 
-export const help = "send <squad> <role[-suffix]> <subject> <body> [--needs-reply] | inbox [--all] | ack <id>…|--all | reply <id> <body> | show <id> [--json] [--project <label>] [--as <squad>/<role>] — role-to-role messages kept in loop.db";
+export const help = "send <squad> <role[-suffix]> <subject> <body> [--needs-reply] | inbox [--all] | ack <id>…|--all | reply <id> <body|--body-file <path|->> | show <id> [--json] [--project <label>] [--as <squad>/<role>] — role-to-role messages kept in loop.db";
 
 const USAGE = `usage: ds msg ${help}`;
 
@@ -48,7 +48,7 @@ export async function run(args: string[]): Promise<number> {
   const usage = (why: string) => { console.error(`ds msg: ${why}\n${USAGE}`); return 2; };
   const [sub, ...rest] = args;
   let p: ReturnType<typeof parse>;
-  try { p = parse(rest, ["project", "as", "key"], ["all", "json", "needs-reply"]); } catch (e) { return usage((e as Error).message); }
+  try { p = parse(rest, ["project", "as", "key", "body-file"], ["all", "json", "needs-reply"]); } catch (e) { return usage((e as Error).message); }
   const { pos, opt, flag } = p;
   const s = open();
   try {
@@ -91,9 +91,15 @@ export async function run(args: string[]): Promise<number> {
       return 0;
     }
     if (sub === "reply") {
-      const id = Number(pos[0]);
-      if (pos.length !== 2 || !Number.isInteger(id) || id <= 0) return usage("reply <id> <body>");
-      const out = reply(s, who, id, pos[1]);
+      const id = Number(pos[0]), file = opt["body-file"];
+      if (!Number.isInteger(id) || id <= 0 || pos.length !== (file === undefined ? 2 : 1) || file === "") return usage("reply <id> <body>, or reply <id> --body-file <path|->");
+      let body = pos[1];
+      if (file !== undefined) {
+        try { body = file === "-" ? await Bun.stdin.text() : await Bun.file(file).text(); } catch (e) { return usage(`--body-file: ${(e as Error).message}`); }
+        body = body.replace(/\n+$/, "");
+        if (!body.trim()) return usage("--body-file: the body is empty");
+      }
+      const out = reply(s, who, id, body);
       if ("error" in out) { console.error(`ds msg: ${out.error}`); return 2; }
       print({ created: out.created, id: out.message?.id ?? null, reply_to: id, ...(out.request ? { orca_reply_request: out.request } : {}) });
       return 0;

@@ -117,7 +117,8 @@ Messages do **not** interrupt a terminal — they sit in your inbox until you lo
   ("N new messages for you"). `~/.dev-studio/bin/ds msg inbox` lists them too, `ds msg ack <id>` acks
   one, and `ds msg reply <id> "<answer>"` answers one: the reply row links to the message it answers,
   and when that message is a worker's parked `ask` the loop also answers the ask in Orca. A blocking
-  `orch.sh ask` returns when the reply row lands.
+  `orch.sh ask` returns when the reply row lands. A `question` **from the operator** (a message row, not a terminal line)
+  is answered the same way, `ds msg reply <id> "<answer>"` (a long answer: `--body-file -` from stdin): the operator reads only that reply on the board's Questions page, not your terminal.
 - **A line typed into your terminal as `dev-studio board, the operator says: <text>` is the
   operator**, sent from the board once you sat idle at your prompt. Treat it as an operator
   instruction and answer it in your terminal (a Builder, Tester or Researcher: your Lead sees a
