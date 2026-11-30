@@ -709,7 +709,8 @@ from it. It holds:
   Orca's folder for each one until you move it.
 
 ```bash
-bin/ds account                                    # JSON: every account and its state
+bin/ds account                                    # JSON: every account and its state (not a removed one)
+bin/ds account list --all                         # the removed ones too, each with its removed_at
 bin/ds account add acct-b                         # a new Claude login
 bin/ds account add acct-c --agent codex           # a new Codex login
 bin/ds account add acct-d --dir /srv/logins/acct-d   # a folder that is already logged in
