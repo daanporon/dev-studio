@@ -11,6 +11,7 @@ import type { Row, Store } from "../loop/core/store.ts";
 import { answer as answerQuestion, operatorVia, pressRefused, type Via } from "../loop/messages/questions.ts";
 import { isHidden } from "../loop/chat/permission.ts";
 import { chatProblem } from "../loop/chat/limits.ts";
+import { askQuestion, askTarget, askText, markSeen, newAnswerCount } from "../loop/messages/asked.ts";
 import { CHAT_FILE_NAME, CHAT_FILES_MAX, START_FILES_MAX, START_TOPIC, chatFileGone } from "../loop/chat/files.ts";
 import { chatMember } from "./board-data.ts";
 import { paused } from "../loop/pause/pause.ts";
@@ -157,6 +158,44 @@ export function chatCore(s: Store, b: any, via: string, o: WriteOpts = {}): Row 
   const m = chatMember(s, t.project, t.topic, t.wt) ?? no(404, noMember(t));
   if (t.topic !== "_studio" && paused(s, m as { project: string })) no(409, "this member is paused or resuming; use Resume before chatting");
   return file(s, "chat", { text, via, ...(files.length ? { files } : {}) }, via, { project: t.project, squad: t.topic, member: t.wt });
+}
+
+// --- ask --------------------------------------------------------------------------------------------------
+// {project, squad, role?, text}: one question to a running squad member (`role` is `thinker` by default, or
+// `<role>[-<suffix>]`), kept as a `messages` row (asked.ts). It writes loop.db at once, not a request: nothing is typed
+// into a terminal here, and waking the member is the messages reconciler's job, with its own pause rules. The via (`board`
+// or `mcp:<client>`) goes on the row's `message_sent` event. The answer is the member's `ds msg reply`; the 202 carries
+// the question's message id.
+export type AskInput = { project: string; squad: string; role: string; text: string };
+export function askFields(b: any, via: string): AskInput {
+  checkVia(via);
+  const project = b?.project, squad = b?.squad ?? b?.topic, role = b?.role ?? "thinker";
+  if (!NAME.test(project ?? "") || !NAME.test(squad ?? "")) no(400, "need project and squad");
+  if (typeof role !== "string" || !/^[a-z]+(-[A-Za-z0-9._-]+)?$/.test(role) || role.length > 80) no(400, "role is a squad member's role, e.g. thinker or builder-<unit>");
+  const t = askText(b?.text);
+  if ("error" in t) no(400, t.error);
+  return { project, squad, role, text: (t as { text: string }).text };
+}
+export function askCore(s: Store, b: any, via: string): Row {
+  const f = askFields(b, via);
+  const to = askTarget(s, f.project, f.squad, f.role);
+  if ("error" in to) no(to.status, to.error);
+  return askQuestion(s, { to: (to as { to: any }).to, text: f.text, via });
+}
+
+// {project?, ids}: the operator has seen the answers to these questions (their message ids); the chip drops by the
+// count. Only the board's page of the list sends it; an MCP read tool marks seen itself (asked.ts markSeen).
+export function seenFields(b: any, via: string): { project?: string; ids: number[] } {
+  checkVia(via);
+  const ids = b?.ids;
+  if (!Array.isArray(ids) || !ids.length || ids.length > 200 || ids.some((n: unknown) => !Number.isInteger(n) || (n as number) <= 0)) no(400, "ids: 1 to 200 question ids");
+  if (b.project != null && !NAME.test(b.project)) no(400, "bad project");
+  return { ids, ...(b.project ? { project: b.project } : {}) };
+}
+export function seenCore(s: Store, b: any, via: string): { seen: number[]; new_answers: number } {
+  const f = seenFields(b, via);
+  const seen = markSeen(s, f.ids, f.project ? { project: f.project } : {});
+  return { seen, new_answers: newAnswerCount(s, f.project ? { project: f.project } : {}) };
 }
 
 // --- Start squad -------------------------------------------------------------------------------------------

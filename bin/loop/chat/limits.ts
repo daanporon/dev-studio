@@ -25,3 +25,12 @@ export function chatProblem(s: string): string | null {
   const n = chatCount(s);
   return n > CHAT_MAX ? `a chat is at most ${CHAT_MAX} characters; this one has ${n}` : null;
 }
+
+// agent-question-inbox U1: a question to an agent follows the chat's count and control rules with a higher limit.
+export const ASK_MAX = 4000;
+export function askProblem(s: string): string | null {
+  const line = chatControlLine(s);
+  if (line != null) return `a question may hold line breaks and tabs, but no other control character (line ${line})`;
+  const n = chatCount(s);
+  return n > ASK_MAX ? `a question is at most ${ASK_MAX} characters; this one has ${n}` : null;
+}

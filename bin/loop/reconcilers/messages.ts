@@ -9,7 +9,7 @@
 // crash left sending past DOUBT_S (the poke waits 10 s for its turn) is settled delivered here,
 // never poked again, so a restart types nothing twice; the receiver's watch.sh still lists it.
 import type { Action, Reconciler, TickCtx } from "../core/plugins.ts";
-import { line, markDelivered, receiverWt, roleName, WAITING, type Message } from "../messages/messages.ts";
+import { isOperatorQuestion, line, markDelivered, receiverWt, roleName, WAITING, type Message } from "../messages/messages.ts";
 import { wake } from "../pause/wake.ts";
 import { alertId } from "../core/actuator.ts";
 import { limitInt } from "../settings/limits.ts";
@@ -17,10 +17,15 @@ import { limitInt } from "../settings/limits.ts";
 const SHOWN = 3;
 export const DOUBT_S = 120;
 
+// agent-question-inbox U1: the operator reads only the reply row, never the terminal.
+export function answerHint(ms: Message[]): string {
+  const ids = ms.filter(isOperatorQuestion).map((m) => m.id);
+  return ids.length ? ` For the operator's question${ids.length === 1 ? "" : "s"} (${ids.map((i) => `#${i}`).join(", ")}) answer with ~/.dev-studio/bin/ds msg reply <id> "<answer>" (a long one: --body-file - from stdin) — the operator reads only that, not your terminal.` : "";
+}
 export function wakeText(ms: Message[]): string {
   const more = ms.length > SHOWN ? `; and ${ms.length - SHOWN} more` : "";
   return `dev-studio: ${ms.length} new message${ms.length === 1 ? "" : "s"} for you (${ms.slice(0, SHOWN).map(line).join("; ")}${more}). ` +
-    "Read them with ~/.dev-studio/bin/ds msg inbox and ack each with ~/.dev-studio/bin/ds msg ack <id> once handled.";
+    "Read them with ~/.dev-studio/bin/ds msg inbox and ack each with ~/.dev-studio/bin/ds msg ack <id> once handled." + answerHint(ms);
 }
 
 // U277: a message the receiver has not read (`msg_chase_min`, default 15; 0 = off) gets one more poke while the
@@ -35,7 +40,7 @@ function chase(ctx: TickCtx): Action[] {
   const { store, project, now: at } = ctx, out: Action[] = [];
   const min = limitInt(store, project, "msg_chase_min", 15);
   if (min <= 0) return out;
-  const aged = store.db.query("SELECT * FROM messages WHERE project = ? AND read_at IS NULL AND delivered_at IS NOT NULL AND delivered_at <= ? ORDER BY id").all(project, at - min * 60) as Message[];
+  const aged = store.db.query("SELECT * FROM messages WHERE project = ? AND to_role != 'operator' AND read_at IS NULL AND delivered_at IS NOT NULL AND delivered_at <= ? ORDER BY id").all(project, at - min * 60) as Message[];
   const by = new Map<string, Message[]>();
   for (const m of aged) {
     const k = `${m.squad}\0${m.to_role}\0${m.to_suffix}`;
@@ -50,7 +55,7 @@ function chase(ctx: TickCtx): Action[] {
     const ep = store.get("episodes", { project, subject: wt, kind: `wake:${CHASE_REASON}` });
     if (ep && ep.episode_key === episode) continue;
     const text = `dev-studio: ${ms.length} message${ms.length === 1 ? "" : "s"} for you ${ms.length === 1 ? "is" : "are"} still unread (${ms.slice(0, SHOWN).map(line).join("; ")}${ms.length > SHOWN ? `; and ${ms.length - SHOWN} more` : ""}). ` +
-      "Read them with ~/.dev-studio/bin/ds msg inbox and ack each with ~/.dev-studio/bin/ds msg ack <id> once handled.";
+      "Read them with ~/.dev-studio/bin/ds msg inbox and ack each with ~/.dev-studio/bin/ds msg ack <id> once handled." + answerHint(ms);
     out.push(...wake(ctx, wt, text, CHASE_REASON, episode, { cap: 1, gapS: 0 }).actions);
   }
   return out;
@@ -60,7 +65,7 @@ function unanswered(ctx: TickCtx): Action[] {
   const { store, project, now: at } = ctx, out: Action[] = [];
   const min = limitInt(store, project, "msg_reply_alert_min", 60);
   const claim = (subject: string, kind: string) => store.get("episodes", { project, subject, kind: `action:${kind}` })?.episode_key;
-  const due = min <= 0 ? [] : store.db.query(`SELECT * FROM messages m WHERE m.project = ? AND ${WAITING} AND m.sent_at <= ? ORDER BY m.id`).all(project, at - min * 60) as Message[];
+  const due = min <= 0 ? [] : store.db.query(`SELECT * FROM messages m WHERE m.project = ? AND ${WAITING} AND NOT (m.kind = 'question' AND m.from_role = 'operator') AND m.sent_at <= ? ORDER BY m.id`).all(project, at - min * 60) as Message[];
   const open = new Set<string>();
   for (const m of due) {
     const subject = replyAlertSubject(m.id), ep = `reply#${m.id}`;
@@ -92,7 +97,7 @@ function deliver(ctx: TickCtx): Action[] {
   const doubt = store.db.query(`SELECT id, to_member FROM messages m WHERE project = ? AND delivered_at IS NULL AND sending_at <= ?
     AND NOT EXISTS (SELECT 1 FROM requests r WHERE r.done_at IS NULL AND r.kind = 'reply' AND json_extract(r.payload, '$.message') = m.id) ORDER BY id`).all(project, at - DOUBT_S) as Message[];
   for (const m of doubt) markDelivered(store, project, [m.id], String(m.to_member), at);
-  const open = store.db.query("SELECT * FROM messages WHERE project = ? AND read_at IS NULL AND delivered_at IS NULL AND sending_at IS NULL ORDER BY id").all(project) as Message[];
+  const open = store.db.query("SELECT * FROM messages WHERE project = ? AND to_role != 'operator' AND read_at IS NULL AND delivered_at IS NULL AND sending_at IS NULL ORDER BY id").all(project) as Message[];
   const by = new Map<string, Message[]>();
   for (const m of open) {
     const k = `${m.squad}\0${m.to_role}\0${m.to_suffix}`;

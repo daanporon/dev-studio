@@ -1,0 +1,240 @@
+// agent-question-inbox U1: the operator's questions are message rows and their answers reply rows (asked.ts).
+// Against the fixture state (as messages.test.ts): ask, the member's inbox and wake line, the answer through
+// `ds msg reply`, the board API (askedJson, GET/POST in operator-writes), seen, ended, and what the question and its
+// answer must not do (no wake of the operator, no count on a chip or badge, no msg-reply alert).
+import { afterEach, describe, expect, test } from "bun:test";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { LoopActuator, type Fulfiller, type Picker } from "../../bin/loop/core/actuator.ts";
+import { FakeBackend as FakeOrca } from "../../bin/loop/fakes/orca.ts";
+import { DIRS, load, type Reconciler } from "../../bin/loop/core/plugins.ts";
+import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
+import { importJson } from "../../bin/loop/db/import-json.ts";
+import { Loop } from "../../bin/loop/core/tick.ts";
+import messages, { wakeText } from "../../bin/loop/reconcilers/messages.ts";
+import { run as msgCli } from "../../bin/commands/msg.ts";
+import { run as askCli } from "../../bin/commands/ask.ts";
+import { run as askedCli } from "../../bin/commands/asked.ts";
+import { OperatorRefusal, askCore, seenCore } from "../../bin/board/operator-writes.ts";
+import { askedJson, messagesJson } from "../../bin/board/board-data.ts";
+import { askedList, newAnswerCount } from "../../bin/loop/messages/asked.ts";
+import { inbox, reply, sendMessage, waitingFor, type Message } from "../../bin/loop/messages/messages.ts";
+
+const ROOT = join(import.meta.dir, "..", "..");
+const FIXTURE = join(ROOT, "tests", "fixtures", "loop", "state");
+const T = 1_800_000_000;
+const WS = "0a1b2c3d-0000-4000-8000-00000000d3a0::/home/user/orca/workspaces/demo";
+const THINKER = `${WS}/ds-dev-studio-thinker-demo`;
+const thinker = { project: "fx", squad: "demo", role: "thinker", suffix: "", member: THINKER };
+
+const temps: string[] = [], stores: Store[] = [];
+afterEach(() => {
+  for (const s of stores.splice(0)) { try { s.close(); } catch { /* closed */ } }
+  for (const t of temps.splice(0)) rmSync(t, { recursive: true, force: true });
+});
+function imported(): Store {
+  const d = mkdtempSync(join(tmpdir(), "zzasked-"));
+  temps.push(d);
+  cpSync(FIXTURE, d, { recursive: true });
+  const s = open(d);
+  stores.push(s);
+  importJson(s);
+  return s;
+}
+const fulfillers = await load<Fulfiller & Reconciler>(DIRS.fulfil);
+const picked: Picker = async () => ({ agent: "claude", model: "opus", effort: null, account: "acct-b" });
+function rig(s: Store, orca = new FakeOrca()) {
+  const act = new LoopActuator({ orca, pick: picked, fulfillers: fulfillers.filter((f) => f.kinds) });
+  const loop = new Loop(s, { observers: [], reconcilers: [...fulfillers, messages] }, act, { projects: () => ["fx"] });
+  loop.boot(T);
+  return { orca, tick: async (at: number) => { const r = await loop.tick(at); await act.drain(); return r; } };
+}
+const asleep = (s: Store, wt: string, at = T) => s.upsert("observed_workers", { project: "fx", wt }, { state: "idle", since: at - 600, observed_at: at });
+const row = (s: Store, id: number) => s.get("messages", { id }) as Row;
+const ask = (s: Store, text = "why X?", role = "thinker") => Number(askCore(s, { project: "fx", squad: "demo", role, text }, "board").id);
+const refusal = (fn: () => unknown): { status: number; message: string } => {
+  try { fn(); } catch (e) { if (e instanceof OperatorRefusal) return { status: e.status, message: e.message }; throw e; }
+  throw new Error("not refused");
+};
+
+describe("ask and answer (U1)", () => {
+  test("a question is one row; the member's inbox and waiting list show it; its answer is accepted", () => {
+    const s = imported();
+    const id = ask(s, "why X?\nand Y?");
+    expect(row(s, id)).toMatchObject({ kind: "question", from_role: "operator", from_member: null, from_squad: null, from_project: "fx", needs_reply: 1,
+      project: "fx", squad: "demo", to_role: "thinker", subject: "why X?", body: "why X?\nand Y?" });
+    expect((s.db.query("SELECT payload FROM events WHERE kind = 'message_sent' ORDER BY id DESC LIMIT 1").get() as Row).payload).toContain('"via":"board"');
+    expect(inbox(s, thinker).map((m) => m.id)).toEqual([id]);
+    expect(waitingFor(s, thinker).map((m) => m.id)).toEqual([id]);
+    const r = reply(s, thinker, id, "because **Z**");
+    expect("error" in r).toBe(false);
+    expect(row(s, (r as { message: Message }).message.id)).toMatchObject({ kind: "reply", reply_to: id, to_role: "operator", squad: "demo", project: "fx", read_at: null, from_role: "thinker" });
+    expect(waitingFor(s, thinker)).toEqual([]);
+    const q = (askedJson({}, s.root) as { asked: any[]; new_answers: number });
+    expect(q.new_answers).toBe(1);
+    expect(q.asked).toHaveLength(1);
+    expect(q.asked[0]).toMatchObject({ id, state: "new", seen: false, text: "why X?\nand Y?", to: "thinker", answers: [{ body: "because **Z**", seen: false }] });
+  });
+
+  test("seen marks the answers; the chip drops; a later reply makes the question new again", () => {
+    const s = imported();
+    const id = ask(s);
+    reply(s, thinker, id, "first");
+    expect(newAnswerCount(s)).toBe(1);
+    expect(seenCore(s, { ids: [id] }, "board")).toEqual({ seen: [id], new_answers: 0 });
+    expect(seenCore(s, { ids: [id] }, "board")).toEqual({ seen: [], new_answers: 0 });
+    expect(askedList(s)).toMatchObject({ asked: [{ id, state: "answered", seen: true }] });
+    reply(s, thinker, id, "second");
+    const l = askedList(s) as { asked: any[] };
+    expect(l.asked[0].answers.map((a: any) => [a.body, a.seen])).toEqual([["first", true], ["second", false]]);
+    expect(l.asked[0].state).toBe("new");
+    expect(newAnswerCount(s)).toBe(1);
+    expect(seenCore(s, { project: "other", ids: [id] }, "board").seen).toEqual([]);
+  });
+
+  test("a question to a member that then ends reads ended; waiting leaves it out", () => {
+    const s = imported();
+    const id = ask(s);
+    expect((askedList(s, { state: "waiting" }) as any).asked.map((q: any) => q.id)).toEqual([id]);
+    s.db.run("UPDATE members SET status = 'gone' WHERE wt = ?", [THINKER]);
+    expect((askedList(s, { state: "waiting" }) as any).asked).toEqual([]);
+    expect(askedList(s)).toMatchObject({ asked: [{ id, state: "ended" }] });
+    // An ended member cannot be asked at all.
+    expect(refusal(() => ask(s))).toMatchObject({ status: 404 });
+  });
+
+  test("two questions to one Thinker, answered one at a time, stay one answered and one waiting", () => {
+    const s = imported();
+    const a = ask(s, "first?"), b = ask(s, "second?");
+    reply(s, thinker, a, "one");
+    const st = Object.fromEntries((askedList(s) as any).asked.map((q: any) => [q.id, q.state]));
+    expect(st).toEqual({ [a]: "new", [b]: "waiting" });
+    expect(waitingFor(s, thinker).map((m) => m.id)).toEqual([b]);
+  });
+
+  test("no chip, badge or alert counts the answer row; the Messages view says to the operator", async () => {
+    const s = imported();
+    asleep(s, THINKER);
+    const id = ask(s);
+    reply(s, thinker, id, "done");
+    const m = messagesJson({ project: "fx", topic: "demo" }, s.root) as any;
+    const ans = m.messages.find((x: any) => x.kind === "reply");
+    expect(ans).toMatchObject({ to: "the operator", state: null });
+    expect(m.ended).toBe(0);
+    // A second, unanswered question never raises a msg-reply alert, however long it waits.
+    const w = ask(s, "still open?");
+    const { orca, tick } = rig(s);
+    await tick(T);
+    await tick(T + 7200);
+    const f = join(s.root, "fx", "alerts.json");
+    const alerts = existsSync(f) ? (JSON.parse(readFileSync(f, "utf8")).alerts as Row[]).filter((a) => String(a.id).startsWith("loop-msg-reply")) : [];
+    expect(alerts).toEqual([]);
+    // The operator is never woken: only the Thinker got a poke, naming how to answer.
+    const pokes = orca.of("poke");
+    expect(pokes.map((p) => p.args[0])).not.toContain("operator");
+    expect(wakeText([row(s, w) as Message])).toContain(`answer with ~/.dev-studio/bin/ds msg reply <id>`);
+    expect(wakeText([row(s, w) as Message])).toContain("the operator reads only that, not your terminal");
+    expect(wakeText([row(s, id) as Message])).toContain("the operator reads only that");
+    expect(row(s, (s.db.query("SELECT id FROM messages WHERE kind = 'reply'").get() as Row).id as number).delivered_at).toBeNull();
+  });
+
+  test("a question asked while the squad is paused is stored and listed at once", () => {
+    const s = imported();
+    s.db.run("INSERT INTO pause_intents (scope, project, squad, role, suffix, source, generation, requested_at) VALUES ('squad', 'fx', 'demo', '', '', 'manual', 'g1', 1)");
+    const id = ask(s);
+    expect((askedList(s) as any).asked.map((q: any) => q.id)).toEqual([id]);
+  });
+
+  test("order is latest activity first and the cursor never skips or repeats a question that got a newer answer", () => {
+    const s = imported();
+    const ids: number[] = [];
+    for (let i = 0; i < 5; i++) ids.push(Number(sendMessage(s, { to: { project: "fx", squad: "demo", role: "thinker", suffix: "" }, from: { project: "fx", squad: null, role: "operator", suffix: "", member: null }, subject: `q${i}`, body: `q${i}`, kind: "question", needsReply: true, key: `k${i}` }, T + i * 10).message.id));
+    expect((askedList(s) as any).asked.map((q: any) => q.id)).toEqual([...ids].reverse());
+    const p1 = askedList(s, { limit: 2 }) as { asked: any[]; older: string };
+    expect(p1.asked.map((q) => q.id)).toEqual([ids[4], ids[3]]);
+    // The oldest question is answered after page one was read: it moves to the top, page two neither skips nor repeats.
+    reply(s, thinker, ids[0], "late", T + 100);
+    const p2 = askedList(s, { limit: 2, before: p1.older }) as { asked: any[]; older: string };
+    expect(p2.asked.map((q) => q.id)).toEqual([ids[2], ids[1]]);
+    // It is above the cursor now, so page two is the end and the question is never repeated below.
+    expect(p2.older).toBeNull();
+    expect((askedList(s) as any).asked[0].id).toBe(ids[0]);
+    // Equal activity: the higher id first.
+    const a = sendMessage(s, { to: { project: "fx", squad: "demo", role: "thinker", suffix: "" }, from: { project: "fx", squad: null, role: "operator", suffix: "", member: null }, subject: "tie", body: "tie", kind: "question", key: "tie" }, T + 100).message.id;
+    expect((askedList(s) as any).asked.slice(0, 2).map((q: any) => q.id)).toEqual([a, ids[0]].sort((x, y) => y - x));
+    expect(askedList(s, { before: "nope" })).toEqual({ error: expect.stringContaining("before") });
+    expect(askedList(s, { state: "bogus" as any })).toEqual({ error: expect.stringContaining("state") });
+  });
+
+  test("filters: squad, project, state", () => {
+    const s = imported();
+    const id = ask(s);
+    reply(s, thinker, id, "x");
+    ask(s, "open");
+    expect((askedList(s, { state: "new" }) as any).asked.map((q: any) => q.id)).toEqual([id]);
+    expect((askedList(s, { state: "answered" }) as any).asked).toEqual([]);
+    expect((askedList(s, { project: "nope" }) as any).asked).toEqual([]);
+    expect((askedList(s, { squad: "nope" }) as any).asked).toEqual([]);
+    expect((askedList(s, { project: "fx", squad: "demo" }) as any).asked).toHaveLength(2);
+  });
+
+  test("refusals: 4001 characters, empty, control character, unknown member, unknown squad, studio", () => {
+    const s = imported();
+    expect(refusal(() => ask(s, "x".repeat(4001)))).toEqual({ status: 400, message: "a question is at most 4000 characters; this one has 4001" });
+    expect(ask(s, "x".repeat(4000))).toBeGreaterThan(0);
+    expect(refusal(() => ask(s, "   "))).toMatchObject({ status: 400 });
+    expect(refusal(() => ask(s, "bad\x07"))).toMatchObject({ status: 400 });
+    expect(refusal(() => ask(s, "q", "reviewer"))).toMatchObject({ status: 404, message: "no running member 'reviewer' in squad 'demo'" });
+    expect(refusal(() => ask(s, "q", "studio"))).toMatchObject({ status: 400 });
+    expect(refusal(() => askCore(s, { project: "fx", squad: "nope", text: "q" }, "board"))).toMatchObject({ status: 404 });
+    expect(() => askCore(s, { project: "fx", squad: "demo", text: "q" }, "carrier-pigeon")).toThrow();
+  });
+
+  test("an mcp via is recorded on the event", () => {
+    const s = imported();
+    askCore(s, { project: "fx", squad: "demo", text: "from mcp" }, "mcp:phone");
+    expect((s.db.query("SELECT payload FROM events WHERE kind = 'message_sent' ORDER BY id DESC LIMIT 1").get() as Row).payload).toContain('"via":"mcp:phone"');
+  });
+});
+
+describe("the commands", () => {
+  async function cli(fn: (a: string[]) => Promise<number>, s: Store, args: string[], stdin?: string) {
+    const was = process.env.DS_STATE_ROOT, log = console.log, err = console.error, out: string[] = [];
+    process.env.DS_STATE_ROOT = s.root;
+    console.log = (...a: unknown[]) => { out.push(a.join(" ")); };
+    console.error = (...a: unknown[]) => { out.push(a.join(" ")); };
+    const real = Bun.stdin.text;
+    if (stdin !== undefined) (Bun.stdin as any).text = async () => stdin;
+    try { return { rc: await fn(args), text: out.join("\n") }; }
+    finally {
+      console.log = log; console.error = err; (Bun.stdin as any).text = real;
+      if (was === undefined) delete process.env.DS_STATE_ROOT; else process.env.DS_STATE_ROOT = was;
+    }
+  }
+
+  test("ds ask stores one question; ds asked lists it; ds msg reply --body-file - answers it", async () => {
+    const s = imported();
+    const a = await cli(askCli, s, ["demo", "thinker", "why X?", "--project", "fx"]);
+    expect(a.rc).toBe(0);
+    const id = JSON.parse(a.text).id as number;
+    expect(row(s, id).kind).toBe("question");
+    expect((await cli(askCli, s, ["demo", "thinker", "x".repeat(4001), "--project", "fx"])).rc).toBe(2);
+    const as = ["--as", "demo/thinker", "--project", "fx"];
+    const inb = await cli(msgCli, s, ["inbox", ...as]);
+    expect(inb.text).toContain(`waiting for your reply (1)`);
+    expect(inb.text).toContain(`#${id} [question, needs reply] from operator — why X?`);
+    const r = await cli(msgCli, s, ["reply", String(id), "--body-file", "-", ...as], "line one\nline two\n\n");
+    expect(r.rc).toBe(0);
+    expect((s.db.query("SELECT body FROM messages WHERE kind = 'reply'").get() as Row).body).toBe("line one\nline two");
+    const f = join(s.root, "body.txt");
+    writeFileSync(f, "from a file\n");
+    const id2 = Number(JSON.parse((await cli(askCli, s, ["demo", "thinker", "again?", "--project", "fx"])).text).id);
+    expect((await cli(msgCli, s, ["reply", String(id2), "--body-file", f, ...as])).rc).toBe(0);
+    expect((await cli(msgCli, s, ["reply", String(id2), "x", "--body-file", f, ...as])).rc).toBe(2);
+    const j = JSON.parse((await cli(askedCli, s, ["--json", "--squad", "demo"])).text);
+    expect(j.new_answers).toBe(2);
+    expect(j.asked.map((q: any) => q.state)).toEqual(["new", "new"]);
+    expect((await cli(askedCli, s, ["--state", "answered"])).text).toBe("no questions asked");
+  });
+});
