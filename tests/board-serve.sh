@@ -446,6 +446,9 @@ LFR="$(rid)"
 eq "limits: feedback row"       "$(reqrow "$LFR" | jq -c '[.kind, .payload]')" '["limits",{"key":"feedback","value":"on"}]'
 eq "limits: feedback_repo is read-only (400)"  "$(post -H "$O" -H "$CT" -d "{\"project\":\"$LBL\",\"key\":\"feedback_repo\",\"value\":\"acme/tools\"}" "$LU")" "400"
 eq "limits: feedback bad is 400" "$(post -H "$O" -H "$CT" -d "{\"project\":\"$LBL\",\"key\":\"feedback\",\"value\":\"maybe\"}" "$LU")" "400"
+jt "limits: link_listen is an auto|on|off select" "$TMP/lim.json" '.limits[] | select(.key=="link_listen") | .allowed == ["auto","on","off"] and .group != "Other"'
+eq "limits: link_listen on is 202" "$(post -H "$O" -H "$CT" -d "{\"project\":\"$LBL\",\"key\":\"link_listen\",\"value\":\"on\"}" "$LU")" "202"
+eq "limits: link_listen 1 is 400" "$(post -H "$O" -H "$CT" -d "{\"project\":\"$LBL\",\"key\":\"link_listen\",\"value\":\"1\"}" "$LU")" "400"
 eq "limits: enum set is 202"         "$(post -H "$O" -H "$CT" -d "{\"project\":\"$LBL\",\"key\":\"compact_mode_lead\",\"value\":\"off\"}" "$LU")" "202"
 ff
 eq "limits: the loop set it"         "$(lim context_compact)" "120000 override"
