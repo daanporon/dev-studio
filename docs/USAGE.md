@@ -683,6 +683,22 @@ On the board, open the squad and use the ⋯ next to an approved plan in its **P
 pauses, asks a short why (the Lead is told it), and has a box to leave started Builders
 running (`--keep-started`). It files one request; the loop runs the command above.
 
+## Ask an agent
+
+Ask a running squad member a question without opening its chat, and read the answer later. A question is a row in
+loop.db, so the agent gets it after a busy spell, a reload or a restart, and it answers with `ds msg reply <id>`
+into a record, not into the chat. Ask from the board, `ds ask <squad> <role> "<question>"` or an MCP client.
+
+- **Quick Ask:** a squad's ⋯ menu has "Ask Thinker…" (the Lead when it has no Thinker), a crew member's ⋯ menu has
+  "ask…". A small box opens; type, send, and walk away. The question is at most 4000 characters.
+- **Questions:** the Questions button in the top bar (`#questions`) lists every question you asked, across squads,
+  latest activity first, 50 a page (`older ›` loads more), with its answer under it as markdown. Filter by state
+  (waiting, new, answered), project and squad. Its top box asks too: pick the squad and member (the Thinker by default).
+- **New answers:** the "N new" chip counts answers you have not seen. It opens Questions on `new`; once the list has
+  loaded the chip drops, and those rows keep their "new" mark until you close it.
+- **Per squad:** a squad's detail has "Questions you asked", the same list for that squad, with "All on Questions ›".
+- **Agent ended:** a question whose member ended before it answered says so; "Ask again" opens the box prefilled.
+
 ## Connect an MCP client
 
 An MCP client (Hermes, Claude Code, Cursor, …) can read the board and act for you through
