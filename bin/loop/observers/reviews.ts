@@ -16,11 +16,13 @@
 // round = the logged runs that reviewed (full, delta or delta-wide, with an engine, not a re-check
 // of a saved run), plus 1 while one runs. A unit no longer dispatched, or whose worktree or git dir
 // is missing, has no row. A marker left by a kill -9 is ignored through its pid, never removed.
+// The pid is read through the process reader (io/proc.ts; a Mac's ps, KTD17): when it does not answer,
+// the unit's row keeps its previous state.
 import { existsSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import type { Observer } from "../core/plugins.ts";
 import type { Row, Store } from "../core/store.ts";
-import { bootTime, CLK_TCK, parseStat, readText } from "../io/proc.ts";
+import { bootTime, CLK_TCK, isUnknown, pidStat, readText, startRoundS, UNKNOWN, type Unknown } from "../io/proc.ts";
 import { gitDir } from "../io/git-dir.ts";
 import { wtPath } from "./orca.ts";
 import { envInt } from "../core/tick.ts";
@@ -39,15 +41,19 @@ const fields = (text: string | null) => (text ?? "").split("\n")[0].split("\t");
 const int = (s: string | undefined): number | null => (s !== undefined && /^\d+$/.test(s) ? Number(s) : null);
 
 // The pid is a live process that started no later than the marker was written (a reused pid started after).
-export function reviewerAlive(pid: number, epoch: number, proc = "/proc"): boolean {
-  const st = parseStat(readText(join(proc, String(pid), "stat")) ?? "");
+// UNKNOWN when the reader did not answer (a Mac's ps, or its boot time); a Mac's whole-second start widens the slack.
+export function reviewerAlive(pid: number, epoch: number, proc = "/proc"): boolean | Unknown {
+  const st = pidStat(proc, pid);
+  if (isUnknown(st)) return UNKNOWN;
   const btime = bootTime(proc);
-  if (!st || btime === null) return false;
-  return btime + Math.floor(st.start / CLK_TCK) <= epoch + START_SLACK_S;
+  if (!st) return false;
+  if (btime === null) return startRoundS(proc) ? UNKNOWN : false;
+  return btime + Math.floor(st.start / CLK_TCK) <= epoch + START_SLACK_S + startRoundS(proc);
 }
 
-// One worktree's review state from its git dir; `stoppedAlert` is whether an open alert names it.
-export function reviewOf(gdir: string, now: number, stoppedAlert: boolean, proc = "/proc"): Review {
+// One worktree's review state from its git dir; `stoppedAlert` is whether an open alert names it. null: a
+// live marker whose pid the reader could not check, so the state is not known (the caller keeps the last).
+export function reviewOf(gdir: string, now: number, stoppedAlert: boolean, proc = "/proc"): Review | null {
   const log = (readText(join(gdir, "ds-review-log")) ?? "").split("\n").map((l) => l.split("\t"));
   const rounds = log.filter((f) => REVIEW_KINDS.has(f[2]) && !/^reused /.test(f[3] ?? "") && (f[5] ?? "-") !== "-").length;
   const stop = fields(readText(join(gdir, "ds-review-stop")));
@@ -55,8 +61,9 @@ export function reviewOf(gdir: string, now: number, stoppedAlert: boolean, proc 
   if (stoppedAlert || stopN >= (STOP_AT[stop[4]?.trim() ?? ""] ?? STOP_AT.tooling)) return { state: "stopped", since: int(stop[1]), kind: null, round: rounds, findings: null, head: null };
   const [mAt, mSha, mKind, mPid] = fields(readText(join(gdir, "ds-review-start")));
   const at = int(mAt), pid = int(mPid);
-  if (at !== null && pid !== null && pid > 0 && now - at < MARKER_MAX_AGE_S && reviewerAlive(pid, at, proc))
-    return { state: "reviewing", since: at, kind: REVIEW_KINDS.has(mKind) ? mKind : null, round: rounds + 1, findings: null, head: mSha || null };
+  const alive = at !== null && pid !== null && pid > 0 && now - at < MARKER_MAX_AGE_S ? reviewerAlive(pid, at, proc) : false;
+  if (isUnknown(alive)) return null;
+  if (alive) return { state: "reviewing", since: at, kind: REVIEW_KINDS.has(mKind) ? mKind : null, round: rounds + 1, findings: null, head: mSha || null };
   const [rSha, rAt, , rCount] = fields(readText(join(gdir, "ds-review")));
   const n = int(rCount);
   if (n !== null && n > 0) return { state: "fixing", since: int(rAt), kind: null, round: rounds, findings: n, head: rSha || null };
@@ -87,14 +94,15 @@ export function reviewsObserver(proc = "/proc"): Observer {
       const units = store.db.query(`SELECT project, squad, slug, builder_wt FROM units WHERE status = 'dispatched' AND COALESCE(builder_wt, '') != ''
         AND builder_wt NOT IN (SELECT wt FROM members WHERE wt IS NOT NULL AND host IN (SELECT name FROM hosts))`).all() as Unit[];
       const alerts = stoppedAlerts(store);
-      const seen = new Map<string, Review & { wt: string }>();
+      const seen = new Map<string, Review & { wt: string }>(), kept = new Set<string>();
       for (const u of units) {
         const path = wtPath(u.builder_wt) ?? (u.builder_wt.startsWith("/") ? u.builder_wt : null);
         if (!path || !existsSync(path)) continue;
         const gdir = gitDir(path);
         if (gdir === null) continue;
         const stopped = alerts.wts.has(`${u.project}\0${canon(path)}`) || alerts.units.has(`${u.project}\0${u.squad}\0${u.slug}`);
-        seen.set(`${u.project}\0${u.squad}\0${u.slug}`, { ...reviewOf(gdir, now, stopped, proc), wt: path });
+        const key = `${u.project}\0${u.squad}\0${u.slug}`, r = reviewOf(gdir, now, stopped, proc);
+        if (r) seen.set(key, { ...r, wt: path }); else kept.add(key);
       }
       store.tx(() => {
         for (const [k, r] of seen) {
@@ -103,7 +111,8 @@ export function reviewsObserver(proc = "/proc"): Observer {
             findings: r.findings, head: r.head, observed_at: now });
         }
         for (const r of store.db.query("SELECT project, squad, slug FROM observed_reviews WHERE host = 'local'").all() as Row[]) {
-          if (!seen.has(`${r.project}\0${r.squad}\0${r.slug}`))
+          const key = `${r.project}\0${r.squad}\0${r.slug}`;
+          if (!seen.has(key) && !kept.has(key))
             store.db.run("DELETE FROM observed_reviews WHERE project = ? AND squad = ? AND slug = ? AND host = 'local'", [r.project, r.squad, r.slug]);
         }
       });
