@@ -16,7 +16,7 @@ ck() { if [ "$2" = "$3" ]; then pass=$((pass + 1)); else fail=$((fail + 1)); ech
 has() { if grep -qF -- "$3" <<<"$2"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "  FAIL: $1 — [$2] missing [$3]" >&2; fi; }
 bun="$(command -v bun 2>/dev/null || true)"; [ -n "$bun" ] || bun="$HOME/.bun/bin/bun"
 [ -x "$bun" ] || bun="$(dirname "$ROOT")/.bun/bin/bun"
-sql() { "$bun" -e 'const { Database } = require("bun:sqlite"); const d = new Database(process.argv[1]);
+sql() { "$bun" -e 'const { Database } = require("bun:sqlite"); const d = new Database(process.argv[1]); d.run("PRAGMA busy_timeout = 5000");
   const r = d.query(process.argv[2]).all(); if (r.length) console.log(r.map((x) => Object.values(x).join("|")).join("\n"))' "${SQLDB:-$S/loop.db}" "$1"; }
 
 # The loop's PATH: git, bun and fake gh/orca, with or without jq. The shell's PATH (the CLI's) always has jq.
@@ -44,6 +44,7 @@ answer() {
     const loop = new Loop(s, { observers: [], reconcilers: [f] }, act, { projects: () => [] });
     const at = Math.floor(Date.now() / 1000);
     loop.boot(at); await loop.tick(at + 1); await act.drain(); s.close();' "$ROOT"
+  sql "UPDATE health SET pid = $$" >/dev/null   # the loop above was one tick of a process that has exited; this shell stands in for the running loop
 }
 doctor_cli() { rc=0; out="$("$ROOT/bin/ds" doctor "$@" 2>&1)" || rc=$?; }
 
@@ -53,7 +54,7 @@ doctor_cli --wait 2;                 ck "no loop: exit 1" "$rc" "1"; has "no loo
 ck "no loop: nothing filed" "$(sql "SELECT COUNT(*) FROM requests WHERE kind = 'doctor'")" "0"
 
 now="$(date +%s)"
-sql "INSERT INTO health (id, pid, started_at, tick_at, progress_at) VALUES (1, 1, $now, $now, $now)"
+sql "INSERT INTO health (id, pid, started_at, tick_at, progress_at) VALUES (1, $$, $now, $now, $now)"
 
 # jq is in the shell but not on the loop's PATH.
 ( doctor_cli --wait 30; echo "$rc" > "$S/rc1"; echo "$out" > "$S/out1" ) &
@@ -86,6 +87,15 @@ wait "$c1" "$c2"
 ck "json: exit 0" "$(cat "$S/rc3")" "0"
 ck "json: host local" "$(jq -r '.hosts[0].host' "$S/out3")" "local"
 ck "joined: one request for both" "$(sql "SELECT COUNT(*) FROM requests WHERE kind = 'doctor'")" "3"
+
+# m2 — a loop that was stopped just now (its health row is fresh, its pid gone) is reported at once, not after 12 ticks.
+sleep 0 & dead=$!; wait "$dead"
+sql "UPDATE health SET pid = $dead" >/dev/null
+t0=$SECONDS; doctor_cli --wait 30; took=$((SECONDS - t0))
+ck "stopped loop: exit 1" "$rc" "1"; has "stopped loop: says so" "$out" "the loop is not running"
+if [ "$took" -lt 5 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "  FAIL: stopped loop answered in ${took}s" >&2; fi
+ck "stopped loop: nothing filed" "$(sql "SELECT COUNT(*) FROM requests WHERE kind = 'doctor' AND done_at IS NULL")" "0"
+sql "UPDATE health SET pid = $$" >/dev/null
 
 # U3 — main with an accepted side host whose link is down: one block for it, `link down`, and the command still answers.
 sql "INSERT INTO hosts (name, status, requested_at, public_key, fingerprint, last_seen_at, unreachable_since) VALUES ('mac', 'accepted', $now, 'k', 'f', $now, $now)"

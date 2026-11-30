@@ -174,7 +174,8 @@ export async function runChecks(store: Store, o: Opts): Promise<Check[]> {
   const repos = o.repos ?? projects.filter((p) => p.owner).map((p) => `https://github.com/${p.owner}.git`);
   const agents = [...new Set(accts.map((a) => a.agent))].filter((a) => KINDS.some((k) => k.agent === a));
   const backends = o.side ? (d.which("tmux") || !d.herdr() ? ["tmux"] : ["herdr"]) : ["orca"];
-  const limit = projects.length ? Math.min(...projects.map((p) => limitInt(store, p.label, "disk_card_free_pct", 20))) : 20;
+  // disk_card_free_pct is a [host] key: this host's value (env, `ds host set`, default) holds with no project, and the strictest wins with some.
+  const limit = Math.min(limitInt(store, "", "disk_card_free_pct", 20), ...projects.map((p) => limitInt(store, p.label, "disk_card_free_pct", 20)));
   const roots = o.roots ?? [process.env.DS_STATE_ROOT ?? "/", accountsRoot(d.env)];
   const cap = o.capMs ?? HOST_CAP_MS;
   const parts = await Promise.all([
@@ -190,14 +191,19 @@ export async function runChecks(store: Store, o: Opts): Promise<Check[]> {
 
 // ---------------------------------------------------------------- side hosts (ds-doctor U3)
 
-export type LinkSeen = { state: string; why?: string; at?: number } | null;
+export type LinkSeen = { state: string; why?: string; at?: number; main?: string } | null;
 
 /** Run on the side host: its link to main (`<root>/link/status.json`, bin/link/side.ts). A fail names since when and why. */
 export function linkCheck(st: LinkSeen, now = Math.floor(Date.now() / 1000)): Check {
   if (st?.state === "up") return row("link", "pass", "up to main");
   const since = st?.at ? ` since ${new Date(st.at * 1000).toISOString().slice(0, 16).replace("T", " ")}Z (${Math.max(0, now - st.at)}s ago)` : "";
   const why = st?.why ? `: ${st.why}` : "";
-  return row("link", "fail", st ? `${st.state}${since}${why}` : "no link status here: the side loop has not run", "start the side loop (ds join <main> on this host, or its cron line)");
+  if (!st) return row("link", "fail", "no link status here: the side loop has not run", "the side loop writes it when it dials main: run ds doctor again in a minute; if it stays, ds join <main> on this host again");
+  // This check runs inside the side loop, so the loop is running: the cause is main or the way to it.
+  const fix = st.state === "refused"
+    ? `main refused this host${st.why ? ` (${st.why})` : ""}: fix it on main (for example ds host accept <name> there)`
+    : `main${st.main ? ` at ${st.main}` : ""} does not answer: check main's loop and that link_listen is on, and the network between them`;
+  return row("link", "fail", `${st.state}${since}${why}`, fix);
 }
 
 /** Seen from main: the side host's commit against main's. A warn, never a fail. */

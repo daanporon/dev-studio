@@ -11,12 +11,18 @@ export const help = "[--json] [--wait <s>] [--host local] — the loop's own che
 type Check = { check: string; status: string; detail: string; fix: string };
 type Host = { host: string; checks: Check[] };
 
-// The loop runs when its health row moved within 12 ticks (account.ts, remove-project.ts).
+// A pid that no process answers to (signal 0); EPERM means it exists.
+function alive(pid: number): boolean {
+  try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; }
+}
+
+// The loop runs when its health row moved within 12 ticks and its pid is alive on this host (account.ts, remove-project.ts).
 function loopDown(s: Store): string | null {
-  const h = s.db.query("SELECT tick_at, started_at, progress_at FROM health WHERE id = 1").get() as Row | null;
+  const h = s.db.query("SELECT pid, tick_at, started_at, progress_at FROM health WHERE id = 1").get() as Row | null;
   if (!h) return "the loop has never run here";
   const tickS = Number(process.env.DS_LOOP_TICK_S) > 0 ? Number(process.env.DS_LOOP_TICK_S) : 5;
   const age = Math.floor(Date.now() / 1000) - Math.max(Number(h.tick_at ?? 0), Number(h.started_at ?? 0), Number(h.progress_at ?? 0));
+  if (h.pid != null && !alive(Number(h.pid))) return `the loop is not running (pid ${h.pid} is gone)`;
   return age > 12 * tickS ? `the loop has not ticked for ${age}s` : null;
 }
 
