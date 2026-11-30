@@ -70,6 +70,8 @@ printf '{"run_id":"r-uact","status":"running","members":[{"role":"lead","wt":"wL
 # hold-cancels-queue-undo-approval U3: uact has two plans, one approved (by its path under the served root), for /api/plan.
 printf '# plan x\n' > "$SD/uact-x-plan.md"; printf '# plan y\n' > "$SD/uact-y-plan.md"
 jq --arg p "$DBR/$LBL/squads/uact-x-plan.md" '.approved_plans = [$p]' "$SD/uact.json" > "$TMP/uact.tmp" && mv "$TMP/uact.tmp" "$SD/uact.json"
+# dismiss-proposed-fixes U2: uact also holds an open proposal s1 and a spawned one s2, for /api/proposal.
+jq '.proposed_squads = [{"id":"s1","topic":"fix-one","status":"proposed"},{"id":"s2","topic":"fix-two","status":"spawned"}]' "$SD/uact.json" > "$TMP/uact.tmp" && mv "$TMP/uact.tmp" "$SD/uact.json"
 # --serve: the page, the JSON and the api routes. Nothing else (no state files) is reachable.
 # The test serves on PORT..PORT+6: a block below Linux's ephemeral range (32768+), so no outgoing connection
 # holds one of them, that nothing listens on yet (another worktree's suite on the same host).
@@ -740,6 +742,18 @@ sleep 2.5   # board.json is cached ~2s
 curl -s "http://127.0.0.1:$PORT/board.json" > "$TMP/pact.json"
 jt "plan: board.json says which plan is approved" "$TMP/pact.json" '.squads[] | select(.topic=="uact") | (.plans | map({(.name): .approved}) | add) == {"uact-x-plan.md": true, "uact-y-plan.md": false}'
 jt "plan: and what taking it back would touch" "$TMP/pact.json" '.squads[] | select(.topic=="uact") | .plans[] | select(.name=="uact-x-plan.md") | .queued == 0 and .started == 0'
+
+# POST /api/proposal (dismiss-proposed-fixes U2): Dismiss on a proposed fix. One `proposal-dismiss` request per open proposal.
+PD="http://127.0.0.1:$PORT/api/proposal"
+pdp(){ post -H "$O" -H "$CT" -d "$1" "$PD"; }
+pd_rows(){ dbq "SELECT payload FROM requests WHERE kind = 'proposal-dismiss' ORDER BY id" | jq -c '[.[] | .payload | fromjson | [.id, .why]]'; }
+eq "proposal: no id is 400"                "$(pdp "{\"project\":\"$LBL\",\"topic\":\"uact\"}")" "400"
+eq "proposal: an unknown id is 400"        "$(pdp "{\"project\":\"$LBL\",\"topic\":\"uact\",\"id\":\"nope\"}")" "400"
+eq "proposal: a spawned one is 409"        "$(pdp "{\"project\":\"$LBL\",\"topic\":\"uact\",\"id\":\"s2\"}")" "409"
+eq "proposal: the refused calls wrote no request" "$(pd_rows)" "[]"
+eq "proposal: an open one is 202"          "$(pdp "{\"project\":\"$LBL\",\"topic\":\"uact\",\"id\":\"s1\",\"why\":\"later\"}")" "202"
+eq "proposal: a second one for it is 409"  "$(pdp "{\"project\":\"$LBL\",\"topic\":\"uact\",\"id\":\"s1\"}")" "409"
+eq "proposal: one request row"             "$(pd_rows)" '[["s1","later"]]'
 
 
 # U24: scopes. A squad pin needs no member; an unknown scope is 400; a clear with nothing open is 409; the loop writes the target.
