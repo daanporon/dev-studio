@@ -143,13 +143,20 @@ describe("pick", () => {
       acct(s, "acct-b", { session_pct: "96" });
       acct(s, "acct-c", { weekly_pct: "99" });
     };
+    // U29: muse and codex have a launch line off Orca, so a tmux squad falls back to muse as an Orca one does.
+    const m = fixture();
+    limitedAll(m);
+    m.upsert("squads", { project: "fx", topic: "demo" }, { backend: "tmux", observed_at: T, updated_at: T });
+    expect(ok(builder(m, { squad: "demo" })).agent).toBe("muse");
+    // An agent with no launch line is never a rung there.
     const s = fixture();
     limitedAll(s);
+    s.upsert("config", { project: "fx", file: "roles.conf", key: "builder" }, { value: "claude opus ondemand - gemini:pro", observed_at: T });
     s.upsert("squads", { project: "fx", topic: "demo" }, { backend: "tmux", observed_at: T, updated_at: T });
     const w = builder(s, { squad: "demo" }) as Waiting;
     expect(w.why).toBe("wait");
     expect(w.reason).toContain("host busy: no account for claude on tmux");
-    expect(w.reason).toContain("muse cannot start on tmux");
+    expect(w.reason).toContain("gemini cannot start on tmux");
     // A Claude account frees up: it starts on Claude, not a fallback.
     acct(s, "acct-b", { session_pct: "40" });
     expect(tuple(ok(builder(s, { squad: "demo" })))).toBe("claude\topus\t-\tacct-b\t0");
@@ -158,6 +165,16 @@ describe("pick", () => {
     limitedAll(o);
     o.upsert("squads", { project: "fx", topic: "demo" }, { backend: "orca", observed_at: T, updated_at: T });
     expect(ok(builder(o, { squad: "demo" })).agent).toBe("muse");
+  });
+
+  test("U29: canLaunch reads the agents with a launch line: claude and every account kind with a command", async () => {
+    const { canLaunch, LAUNCH_LINES } = await import("../../bin/backend/launch-lines.ts");
+    expect([...LAUNCH_LINES].sort()).toEqual(["claude", "codex", "muse"]);
+    for (const backend of ["tmux", "herdr", "orca-lite"]) {
+      for (const agent of ["claude", "codex", "muse"]) expect(canLaunch(backend, agent)).toBe(true);
+      expect(canLaunch(backend, "gemini")).toBe(false);
+    }
+    for (const backend of ["orca", null, undefined, ""]) expect(canLaunch(backend, "gemini")).toBe(true);   // Orca starts any agent
   });
 
   test("U267: a project roster that lacks a role runs the default row for it (studio: claude sonnet)", () => {

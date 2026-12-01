@@ -194,8 +194,9 @@ cp "$ROOT/bin/host/install-skills.sh" "$REPO/bin/host/install-skills.sh"; chmod 
 # orca.sh runs its ported verbs (status, account-list, claude-config-dir) through `ds backend` (U223).
 mkdir -p "$REPO/bin/backend" "$REPO/bin/commands"; cp "$ROOT/bin/backend/orca.sh" "$ROOT/bin/backend/orca.ts" "$ROOT/bin/backend/orca-cache.ts" "$ROOT/bin/backend/orca-client.ts" "$REPO/bin/backend/"
 cp "$ROOT/bin/ds" "$ROOT/bin/ds.ts" "$REPO/bin/"; cp "$ROOT/bin/commands/backend.ts" "$REPO/bin/commands/"
-# orca.ts builds its Claude launch lines from drivers/claude-launch.ts (U11), which imports nothing local.
-mkdir -p "$REPO/bin/loop/drivers"; cp "$ROOT/bin/loop/drivers/claude-launch.ts" "$REPO/bin/loop/drivers/"
+# orca.ts builds its launch lines from drivers/claude-launch.ts (U11) and agent-launch.ts (U29), which import
+# only each other and the account kinds.
+mkdir -p "$REPO/bin/loop/drivers"; cp "$ROOT/bin/loop/drivers/claude-launch.ts" "$ROOT/bin/loop/drivers/agent-launch.ts" "$REPO/bin/loop/drivers/"
 # …and walks the macOS process table through the U27 reader (U31).
 mkdir -p "$REPO/bin/loop/io"; cp "$ROOT/bin/loop/io/proc.ts" "$ROOT/bin/loop/io/proc-darwin.ts" "$REPO/bin/loop/io/"
 # …and reads its account list and login folders through account-dirs.ts and the account kinds (issue #125).

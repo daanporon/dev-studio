@@ -38,8 +38,9 @@ export type AccountKind = {
   loginId(folder: string, system: boolean, env: Env): string | null;
   /** The login command, null until its unit lands it (Claude U5, Codex U11, Muse U12). */
   login: KindLogin | null;
-  /** The agent's own launch line, as Orca types it for a worker: an Orca tab on a non-system account runs it
-   *  with the kind's env (KTD17). Absent for Claude, whose line is bin/loop/drivers/claude-launch.ts. */
+  /** The agent's command and its start flags (an empty model or effort leaves its flag out). Its launch line,
+   *  bin/loop/drivers/agent-launch.ts, puts the kind's env in front: Orca's tab on a non-system account (KTD17)
+   *  and every contract backend type that one line (U29). Absent for Claude, whose line is claude-launch.ts. */
   command?(model: string, effort: string): string[];
   /** What a freshly logged-in folder still needs before the agent starts in it without questions (Claude: the
    *  onboarding keys of the system login's `.claude.json`). Never touches the credentials. */
