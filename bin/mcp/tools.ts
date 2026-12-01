@@ -124,7 +124,8 @@ export const TOOLS: Tool[] = [
     inputSchema: obj({
       project: PROJECT, squad: SQUAD,
       role: str("the member's role, e.g. thinker (default), lead or builder-<unit>"), text: str("the operator's question (at most 4000 characters)"),
-    }, ["project", "squad", "text"]),
+      follow_up: { type: "number", description: "the id of an answer (from asked) to follow up on: the question goes to the same member, quoting the thread; then project, squad and role are optional" },
+    }, ["text"]),
     outputSchema: out({ ok: { type: "boolean" }, id: { type: "number", description: "the question's message id" }, to: { type: "string" }, via: { type: "string" } }),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
@@ -318,9 +319,10 @@ function startSquad(a: Record<string, unknown>, c: ToolCtx, root: string) {
 }
 
 function ask(a: Record<string, unknown>, c: ToolCtx, root: string) {
-  const project = checkName(a.project, "project")!, squad = checkName(a.squad, "squad")!;
-  const r = write(root, (s) => askCore(s, { project, squad, role: a.role, text: a.text }, c.via));
-  return { ok: true, id: Number(r.id), to: `${squad}/${a.role ?? "thinker"}`, via: c.via };
+  const fu = a.follow_up ?? undefined;
+  const project = fu === undefined ? checkName(a.project, "project")! : checkName(a.project, "project"), squad = fu === undefined ? checkName(a.squad, "squad")! : checkName(a.squad, "squad");
+  const r = write(root, (s) => askCore(s, { project, squad, role: a.role, text: a.text, ...(fu !== undefined ? { follow_up: fu } : {}) }, c.via));
+  return { ok: true, id: Number(r.id), to: fu !== undefined ? `${r.squad}/${r.to_role}${r.to_suffix ? `-${r.to_suffix}` : ""}` : `${squad}/${a.role ?? "thinker"}`, via: c.via };
 }
 
 // A client that may write marks the answers on the page seen, as the board does once the page loaded; a read-only one does not.
