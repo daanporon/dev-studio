@@ -1,0 +1,17 @@
+Muse Code updated 1.4.23-R8977.1 -> 1.4.25-R9361.1
+
+  Muse Code 1.4.25
+
+  Skills: 71 loaded · 1 warning · 9 details hidden (ctrl+o to expand)
+
+❯ say hi in 3 words
+
+◆ model failed: API error 402 [request_id=00000000-0000-0000-0000-000000000000]: Billing verification failed. Billing
+  Issue. To use this API key, your team needs to resolve a billing issue first. To resolve this issue, go here:
+  https://dev.meta.ai/billing/?team_id=1000 (billing_error)
+
+Start building with a monthly plan · /upgrade (https://accountscenter.meta.com/muse_code/?ep=no_payg)
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  muse-spark-1.3 · medium · /tmp · Auto-review
