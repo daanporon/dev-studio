@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# side-host-trial.sh — the live trial of a real second host (side-loop-host U23), run BY HAND on main, never in
+# side-host-trial.sh — the live trial of a real second host (side-loop-host U23), run BY HAND on main (it refuses on a side host), never in
 # CI. It does nothing to either host: it says what the operator does next, then waits until main's loop.db
 # (read only) shows it happened. It exits non-zero at the first failed step and writes what it saw to
 # <state root>/link/trial-<host>.md. How to run it and where the result goes: docs/backends/trial-side-host.md.
@@ -60,6 +60,9 @@ const iso = (t) => new Date(Number(t) * 1000).toISOString().replace(/\.\d+Z$/, "
 
 const probes = {
   async preflight() {
+    // A joined side host keeps a side_link row in its own loop.db (bin/link/side-state.ts); main never has one.
+    if (one("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'side_link'") && one("SELECT 1 FROM side_link LIMIT 1"))
+      fail("this is a side host (it has a link to main in its own loop.db): run the trial on main");
     if (!one("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'host_config'"))
       fail("main's loop.db has no side-host tables: update main first (ds update <project>)");
     seen("ok");
