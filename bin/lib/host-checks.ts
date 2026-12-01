@@ -155,9 +155,49 @@ export function diskChecks(d: Deps, paths: string[], limitPct: number): Check[] 
   });
 }
 
+const gitGlobal = async (d: Deps, key: string): Promise<string> => {
+  const r = await d.run(["git", "config", "--global", "--get", key], { env: d.env });
+  return r.rc === 0 ? r.out.trim() : "";
+};
+
+/** Main's own global `user.email`, for the doctor host job (a side host compares its own with it); "" when unset. */
+export const mainGitEmail = (d: Deps = defaultDeps()): Promise<string> => gitGlobal(d, "user.email");
+
+export const IDENTITY_FIX = "git config --global user.name \"<name>\" and git config --global user.email \"<email>\"";
+
+/** The host's global git `user.name` and `user.email` are set (fail when not); on a side host a differing email warns (`mainEmail` is main's). */
+export async function gitIdentityCheck(d: Deps, mainEmail = ""): Promise<Check> {
+  const [name, email] = await Promise.all([gitGlobal(d, "user.name"), gitGlobal(d, "user.email")]);
+  const unset = [!name && "user.name", !email && "user.email"].filter(Boolean).join(" and ");
+  if (unset) return row("git identity", "fail", `git ${unset} not set for this host`, IDENTITY_FIX);
+  if (mainEmail && email.toLowerCase() !== mainEmail.toLowerCase()) {
+    return row("git identity", "warn", `user.email is ${email} here, main commits as ${mainEmail}`, `git config --global user.email "${mainEmail}"`);
+  }
+  return row("git identity", "pass", `${name} <${email}>`);
+}
+
+export const SIGNING_FIX = "unlock the signing agent and lengthen its auto-lock while agents run, or set `commit.gpgsign false` on this host";
+
+/** With `commit.gpgsign` on, sign a throwaway commit in a temp repo with no terminal; a failure (a locked signing agent) warns with git's last line. */
+export async function gitSigningCheck(d: Deps): Promise<Check> {
+  if ((await gitGlobal(d, "commit.gpgsign")).toLowerCase() !== "true") return row("git signing", "pass", "commit signing is off here");
+  const dir = mkdtempSync(join(tmpdir(), "ds-doctor-sign-"));
+  try {
+    const env = { ...d.env, GIT_TERMINAL_PROMPT: "0" };
+    const git = (...a: string[]) => d.run(["git", "-C", dir, ...a], { env });
+    const init = await git("init", "-q");
+    const tree = init.rc === 0 ? await git("write-tree") : init;
+    const t = tree.out.trim();
+    const c = tree.rc === 0 ? await git("-c", "user.name=ds-doctor", "-c", "user.email=ds-doctor@localhost", "-c", "commit.gpgsign=true", "commit-tree", "-S", "-m", "ds doctor", t) : tree;
+    if (c.rc === 0) return row("git signing", "pass", "a signed commit works without a terminal");
+    const last = `${c.err}\n${c.out}`.split("\n").map((l) => l.trim()).filter(Boolean).pop();
+    return row("git signing", "warn", `signing a commit failed: ${last ?? (c.rc === null ? "no answer in time" : `git exited ${c.rc}`)}`, SIGNING_FIX);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
 /** One host's run is capped here, below the CLI's 60 s wait, so the answer is always written before the CLI gives up. */
 export const HOST_CAP_MS = 40_000;
-export type Opts = { side: boolean; deps?: Deps; repos?: string[]; roots?: string[]; capMs?: number };
+export type Opts = { side: boolean; deps?: Deps; repos?: string[]; roots?: string[]; capMs?: number; mainEmail?: string };
 
 // A check that has not answered by the cap shows as one failed line, not as a hole in the answer.
 function capped(name: string, ms: number, p: Promise<Check[]>): Promise<Check[]> {
@@ -185,6 +225,8 @@ export async function runChecks(store: Store, o: Opts): Promise<Check[]> {
     capped("repo access", cap, repoChecks(d, repos)),
     capped("agent logins", cap, Promise.resolve().then(() => loginChecks(accts, d.env))),
     capped("backend", cap, backendChecks(d, backends)),
+    capped("git identity", cap, gitIdentityCheck(d, o.side ? o.mainEmail : "").then((c) => [c])),
+    capped("git signing", cap, gitSigningCheck(d).then((c) => [c])),
     capped("disk", cap, Promise.resolve().then(() => diskChecks(d, ["/", ...roots], limit))),
   ]);
   return parts.flat();

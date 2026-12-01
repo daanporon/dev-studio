@@ -49,6 +49,20 @@ describe("the doctor host job", () => {
     expect(a.checks.find((c) => c.check === "link")?.status).toBe("pass");
   });
 
+  test("main's email travels in the job and the side compares with it", async () => {
+    let sent: unknown;
+    await doctorOn("h", { send: async (_h, body) => { sent = body; return { checks: [], commit: "abc" }; } }, "m@x.io");
+    expect(sent).toEqual({ job: "doctor", main_email: "m@x.io" });
+    expect(checkJob({ job: "doctor", main_email: "m@x.io", junk: 1 })).toEqual({ job: "doctor", main_email: "m@x.io" });
+    expect(() => checkJob({ job: "doctor", main_email: "a\nb" })).toThrow();
+    const { root, store } = rig();
+    status(root, "up");
+    const run = async (cmd: string[]) => cmd[4] === "user.email" ? { rc: 0, out: "me@x.io\n", err: "" } : cmd[4] === "user.name" ? { rc: 0, out: "A\n", err: "" } : { rc: 1, out: "", err: "" };
+    const deps = { ...keyring, run };
+    const a = await runHere({ job: "doctor", main_email: "n@x.io" }, { root, store, doctor: { deps, repos: [], roots: [] } }) as { checks: { check: string; status: string }[] };
+    expect(a.checks.find((c) => c.check === "git identity")?.status).toBe("warn");
+  });
+
   test("the answer's shape is checked on main", async () => {
     await expect(doctorOn("h", { send: async () => ({ checks: "no", commit: "x" }) })).rejects.toThrow(/malformed/);
     const ok = await doctorOn("h", { send: async () => ({ checks: [{ check: "disk", status: "pass", detail: "d", fix: "" }], commit: "abc" }) });

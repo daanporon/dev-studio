@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { backendChecks, bunRun, diskChecks, githubCheck, loginChecks, linkCheck, repoChecks, runChecks, toolsCheck, type Deps, type Run } from "../../bin/lib/host-checks.ts";
+import { backendChecks, bunRun, diskChecks, gitIdentityCheck, gitSigningCheck, githubCheck, loginChecks, linkCheck, repoChecks, runChecks, toolsCheck, type Deps, type Run } from "../../bin/lib/host-checks.ts";
 import { open, type Store } from "../../bin/loop/core/store.ts";
 
 const temps: string[] = [], stores: Store[] = [];
@@ -171,4 +171,50 @@ describe("m3: the link fix follows the cause", () => {
     expect(c.fix).toContain("ds host accept");
   });
   test("no status yet is not told to start a running loop", () => expect(linkCheck(null).fix).not.toContain("start the side loop"));
+});
+
+describe("git identity and signing (U47)", () => {
+  const cfg = (m: Record<string, string>): Run => async (cmd) => {
+    const k = cmd[cmd.length - 1];
+    return cmd[1] === "config" && k in m ? { rc: 0, out: m[k] + "\n", err: "" } : { rc: 1, out: "", err: "" };
+  };
+  test("an unset email fails with the fix", async () => {
+    const c = await gitIdentityCheck(deps({ run: cfg({ "user.name": "A" }) }));
+    expect(c.status).toBe("fail");
+    expect(c.detail).toContain("user.email");
+    expect(c.fix).toContain("git config --global");
+  });
+  test("an email that differs from main's warns with both; the same passes; no main email skips", async () => {
+    const d = deps({ run: cfg({ "user.name": "A", "user.email": "me@x.io" }) });
+    const w = await gitIdentityCheck(d, "123+u@users.noreply.github.com");
+    expect(w.status).toBe("warn");
+    expect(w.detail).toContain("me@x.io");
+    expect(w.detail).toContain("123+u@users.noreply.github.com");
+    expect(w.fix).toBe('git config --global user.email "123+u@users.noreply.github.com"');
+    expect((await gitIdentityCheck(d, "ME@x.io")).status).toBe("pass");
+    expect((await gitIdentityCheck(d)).status).toBe("pass");
+  });
+  test("signing off passes and says so", async () => {
+    const c = await gitSigningCheck(deps({ run: cfg({ "commit.gpgsign": "false" }) }));
+    expect(c.status).toBe("pass");
+    expect(c.detail).toContain("off");
+  });
+  test("signing on: a failing throwaway commit warns with git's last line; success passes", async () => {
+    const seen: string[][] = [];
+    const run = (fail: boolean): Run => async (cmd, o) => {
+      seen.push(cmd);
+      if (cmd[1] === "config") return { rc: 0, out: "true\n", err: "" };
+      if (cmd.includes("commit-tree")) {
+        expect(o?.env?.GIT_TERMINAL_PROMPT).toBe("0");
+        return fail ? { rc: 128, out: "", err: "error: 1Password: failed to fill whole buffer\nfatal: failed to write commit object\n" } : { rc: 0, out: "abc\n", err: "" };
+      }
+      return { rc: 0, out: "4b825dc\n", err: "" };
+    };
+    const w = await gitSigningCheck(deps({ run: run(true) }));
+    expect(w.status).toBe("warn");
+    expect(w.detail).toContain("fatal: failed to write commit object");
+    expect(w.fix).toContain("commit.gpgsign false");
+    expect((await gitSigningCheck(deps({ run: run(false) }))).status).toBe("pass");
+    expect(seen.some((c) => c.includes("-S"))).toBe(true);
+  });
 });

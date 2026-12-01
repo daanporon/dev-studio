@@ -9,7 +9,7 @@
 // own checks plus its `link` check, and nothing is asked of main or of other hosts.
 import { finishRequest, requestActions, type Exec, type Fulfiller, type Result } from "../core/actuator.ts";
 import type { Row, Store } from "../core/store.ts";
-import { runChecks, sideChecks, versionCheck, HOST_CAP_MS, type Check, type Opts } from "../../lib/host-checks.ts";
+import { mainGitEmail, defaultDeps, runChecks, sideChecks, versionCheck, HOST_CAP_MS, type Check, type Opts } from "../../lib/host-checks.ts";
 import { readSideConfig } from "../../lib/loop-unit.ts";
 import { codeRev } from "../../link/client.ts";
 import { doctorOn, type DoctorAnswer, type JobOpts } from "../../link/host-jobs.ts";
@@ -32,7 +32,7 @@ function reason(host: string, m: string): string {
 
 /** One accepted side host's block, asked through its link; never throws, never waits past `capMs`. A dropped link (the side's
  *  loop restarting after an update) is asked once more after `retryMs`; the one `late` timer still bounds both asks. */
-export async function hostBlock(store: Store, host: string, mainRev: string, jobs: JobOpts, capMs: number, ask = doctorOn, retryMs = 3000): Promise<Block> {
+export async function hostBlock(store: Store, host: string, mainRev: string, jobs: JobOpts, capMs: number, ask = doctorOn, retryMs = 3000, mainEmail = ""): Promise<Block> {
   const link = hostLink(store, host);
   if (link.state !== "online") {
     return { host, checks: [line("link", "fail", `link down since ${when(link.since)}`, "start its side loop (ds join <main> on it)")] };
@@ -40,10 +40,10 @@ export async function hostBlock(store: Store, host: string, mainRev: string, job
   let t: ReturnType<typeof setTimeout> | undefined, w: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<"late">((res) => { t = setTimeout(() => res("late"), capMs); });
   const asked = async (): Promise<DoctorAnswer> => {
-    try { return await ask(host, jobs); } catch (e) {
+    try { return await ask(host, jobs, mainEmail); } catch (e) {
       if (/unknown job/.test((e as Error).message)) throw e;
       await new Promise((r) => { w = setTimeout(r, retryMs); });
-      return await ask(host, jobs);
+      return await ask(host, jobs, mainEmail);
     }
   };
   try {
@@ -78,12 +78,13 @@ export function doctor(opts: Pick<Opts, "deps" | "repos" | "roots" | "capMs"> = 
           } else {
             const jobs = { root: x.store.root, ...x.act.hostJobs() };
             const cap = opts.capMs ?? HOST_CAP_MS, rev = codeRev();
+            const email = await mainGitEmail(opts.deps ?? defaultDeps());
             // `ds doctor --host local` (ds up): this host only, no side host asked.
             const only = (a.payload as { host?: string }).host === "local";
             const names = only ? [] : (x.store.db.query("SELECT name FROM hosts WHERE status = 'accepted' ORDER BY name").all() as { name: string }[]).map((h) => h.name);
             const [local, ...sides] = await Promise.all([
               runChecks(x.store, { side: false, ...opts }).then((checks): Block => ({ host: "local", checks })),
-              ...names.map((n) => hostBlock(x.store, n, rev, jobs, cap)),
+              ...names.map((n) => hostBlock(x.store, n, rev, jobs, cap, doctorOn, 3000, email)),
             ]);
             hosts.push(local, ...sides);
           }
