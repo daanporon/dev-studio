@@ -270,7 +270,8 @@ export async function run(argv: string[]): Promise<number> {
 
   // The watchdog line. A pre-U185 line ran bin/loop.sh: read it as the new path so its data path and CLI
   // pin carry over and the write replaces it. It carries a custom data path by the unit's rules.
-  let cur = dropSweep(await crontabL());
+  const raw = await crontabL();
+  let cur = dropSweep(raw);
   cur = replaceAll(cur, `${ROOT}/bin/loop.sh`, `${ROOT}/bin/loop/loop.sh`);
   const ensure = `${ROOT}/bin/loop/loop.sh --ensure`;
   const lineWas = lines(cur).find((l) => l.includes(` ${ensure} `) && !l.startsWith("#")) ?? "";
@@ -293,15 +294,28 @@ export async function run(argv: string[]): Promise<number> {
     return 1;
   }
   const others = cur === "" ? "" : lines(cur).filter((l) => !l.includes(`${ROOT}/bin/loop/loop.sh`)).map((l) => l + "\n").join("");
-  const wrote = await capture(["crontab", "-"], { stdin: `${others}${line}\n` });
-  writeOut(wrote.out); writeErr(wrote.err);
-  if (wrote.rc !== 0) return wrote.rc;
-  out(`loop: crontab runs ${ROOT}/bin/loop/loop.sh --ensure every minute (log: ${ROOT}/state/loop-cron.log)`);
+  const next = `${others}${line}\n`;
+  let cronKept = false;
+  // U37: a crontab write needs Full Disk Access on macOS, which the side loop's own update lacks. Write only
+  // when the text changes, and keep an existing watchdog line for this checkout when the write is refused.
+  if (stripNl(next) === stripNl(raw)) {
+    out("loop: crontab line unchanged");
+  } else {
+    const wrote = await capture(["crontab", "-"], { stdin: next });
+    writeOut(wrote.out); writeErr(wrote.err);
+    if (wrote.rc !== 0) {
+      if (lineWas === "") return wrote.rc;
+      cronKept = true;
+      out(`⚠ WARNING loop: could not write the crontab (${stripNl(wrote.err).trim() || `exit ${wrote.rc}`}); keeping the existing watchdog line for ${ROOT}. Run bin/host/install.sh once from Terminal on this Mac, or give /usr/sbin/cron Full Disk Access.`);
+    } else {
+      out(`loop: crontab runs ${ROOT}/bin/loop/loop.sh --ensure every minute (log: ${ROOT}/state/loop-cron.log)`);
+    }
+  }
   // --ensure leaves a running loop alone, and it would keep the old data path or PATH (its orca): stop it
   // right after the write, since a rerun reads the new line as unchanged.
   const linePathWas = beforeFirst(afterFirst(lineWas, " PATH='"), "' ");
   let loopStopped = false;
-  if (!unitWorks && (lineEnv !== lineEnvWas || lineCli !== lineCliWas || (lineWas !== "" && linePathWas !== loopPath))) {
+  if (!unitWorks && !cronKept && (lineEnv !== lineEnvWas || lineCli !== lineCliWas || (lineWas !== "" && linePathWas !== loopPath))) {
     loopStopped = true;
     if ((await inherit([join(ROOT, "bin", "loop", "loop.sh"), "--stop"], { env: { DS_STATE_ROOT: join(ROOT, "state") }, out: "ignore" })) !== 0) {
       out(`⚠ loop: the data path or PATH changed but stopping the loop failed; run ${ROOT}/bin/loop/loop.sh --stop.`);
