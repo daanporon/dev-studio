@@ -3,7 +3,7 @@
 // Start (bin/loop/fulfil/squad-start.ts, through `store.want`). It reads nothing: each caller hands it what it
 // read (dispatcher.json, the effective roster, the limits, the squad's placed backend).
 import { chooseSquadBackend } from "../../backend/registry.ts";
-import { noLaunchLine } from "../../backend/launch-lines.ts";
+import { launchable, noLaunchLine } from "../../backend/launch-lines.ts";
 
 export const SQUAD_TYPES = ["feature", "testing"] as const;
 export const SQUAD_AUTONOMY = ["checkpoints", "lfg"] as const;
@@ -44,9 +44,9 @@ export function squadWish(i: SquadWishIn): SquadWish | { error: string } {
     const c = chooseSquadBackend({ flag: backend, providerSetting: i.worktreeProvider ?? "", studioBackend, project: i.label });
     if (!c.ok) return { error: c.error };
     on = { backend: c.backend, backend_host: c.host, worktree_provider: c.provider };
-    // U11: on a contract backend only an agent with a driver launch line can start (bin/loop/drivers/contract.ts).
+    // U11, U29: on a contract backend only an agent with a launch line can start (bin/backend/launch-lines.ts).
     const missing = c.backend === "orca" ? [] : noLaunchLine(i.roster);
-    if (missing.length) return { error: `backend ${c.backend} can start only claude; the roster names ${missing.join(", ")} (conventions/roles.conf)` };
+    if (missing.length) return { error: `backend ${c.backend} can start only ${launchable()}; the roster names ${missing.join(", ")} (conventions/roles.conf)` };
   }
   const keep = (o: Record<string, string | undefined>): Record<string, string> =>
     Object.fromEntries(Object.entries(o).filter((e): e is [string, string] => typeof e[1] === "string" && e[1] !== ""));

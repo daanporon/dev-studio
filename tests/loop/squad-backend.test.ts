@@ -30,6 +30,8 @@ function rig() {
   const row = (topic: string) => store.db.query("SELECT * FROM squads WHERE project = 'p' AND topic = ?").get(topic) as Row | null;
   // A row written straight: these tests are about what spawn refuses; the check at set time (U32) has its own tests.
   const limit = (key: string, value: string) => store.upsert("config", { project: "p", file: "limits.conf", key }, { value, observed_at: 1 });
+  // A roster row written straight, so an agent outside the model catalog (one with no launch line) can be named.
+  const role = (key: string, value: string) => store.upsert("config", { project: "p", file: "roles.conf", key }, { value, observed_at: 1 });
   // The project's Studio runs on `backend` (U57: its squads start there): dispatcher.json and the projects row, as `ds up` leaves them.
   const studio = (backend: string) => {
     mkdirSync(join(root, "p"), { recursive: true });
@@ -39,7 +41,7 @@ function rig() {
   };
   // The loop has started the squad: its doc is written and it runs.
   const started = (topic: string) => store.db.run("UPDATE squads SET doc = '{}', status = 'running' WHERE project = 'p' AND topic = ?", [topic]);
-  return { store, spawn, spawnWith, row, limit, studio, started, root };
+  return { store, spawn, spawnWith, row, limit, role, studio, started, root };
 }
 
 // U57: the refusal for a squad on `backend` in a project whose Studio runs on `studio`.
@@ -84,19 +86,19 @@ test("U30: tmux starts squads only in a project whose Studio runs on tmux", asyn
   expect(squadBackendRule({ backend: "tmux", studioBackend: "tmux" })).toBeNull();
   expect(squadBackendRule({ backend: "orca" })).toBeNull();
   expect(squadBackendRule({ backend: "orca", host: "far" })).toContain("host 'far' is not supported yet");
-  const { store, spawn, row, studio } = rig();
+  const { spawn, row, role, studio } = rig();
   const a = await spawn("--topic", "flagonly", "--backend", "tmux");
   expect(a.code).toBe(1);
   expect(a.err).toContain(refusal("tmux", "orca", "p"));
   expect(row("flagonly")).toBeNull();
   if (!Bun.which("tmux")) { console.log("skip: no tmux on PATH, the tmux project's spawn is not run"); return; }
   studio("tmux");
-  // The shipped builder row falls back to muse, which has no launch line off Orca: the tmux project's
-  // roster drops it (docs/backends/trial-tmux.md, "Before the run").
+  // U29: an agent with no launch line is refused; the shipped builder row's muse fallback, and codex, have one.
+  role("builder", "claude opus ondemand - claude:sonnet,gemini:pro");
   const b0 = await spawn("--topic", "ontmux");
   expect(b0.code).toBe(1);
-  expect(b0.err).toContain("backend tmux can start only claude; the roster names builder: muse");
-  set(store, "p", "roles.conf", "builder", "claude opus ondemand - claude:sonnet", "test");
+  expect(b0.err).toContain("backend tmux can start only claude, muse, codex; the roster names builder: gemini");
+  role("builder", "codex gpt-6-sol ondemand - claude:sonnet,muse:muse-spark-1.3");
   const b = await spawn("--topic", "ontmux");
   expect(b.err).toBe("");
   expect(b.code).toBe(0);
@@ -133,12 +135,9 @@ test("herdr: refused outside its project; found by DS_HERDR_BIN or the pinned in
   expect(chooseSquadBackend({ studioBackend: "herdr", registry: { herdr: { ...herdr, find: () => null } } })).toEqual({ ok: false,
     error: "backend herdr (the Studio's backend) needs 'herdr', which is not on PATH on this host; install it with: bun bin/backend/herdr.ts install" });
   expect(chooseSquadBackend({ studioBackend: "herdr", registry: { herdr: { ...herdr, find: () => "/opt/herdr" } } })).toMatchObject({ ok: true, backend: "herdr", provider: "git" });
-  // spawn-squad end to end: the project's Studio runs on herdr, the binary named by DS_HERDR_BIN,
-  // and a roster with Claude alone (off Orca only Claude starts).
-  const { store } = rigged;
+  // spawn-squad end to end: the project's Studio runs on herdr, the binary named by DS_HERDR_BIN, and the
+  // shipped roster, whose muse fallbacks have a launch line there (U29).
   studio("herdr");
-  for (const role of ["builder", "builder-review", "builder-review-standard"])
-    set(store, "p", "roles.conf", role, "claude opus ondemand - claude:sonnet", "test");
   const fake = join(tempRoot("squad-backend-herdr-"), "herdr");
   writeFileSync(fake, "#!/bin/sh\n", { mode: 0o755 });
   const r = await spawnWith({ DS_HERDR_BIN: fake }, "--topic", "onherdr");
@@ -160,7 +159,7 @@ test("U30: orca-lite starts squads only on a project whose Studio runs on it", a
   expect(chooseSquadBackend({ flag: "orca", studioBackend: "orca-lite", which }).ok).toBe(false);
   // Through spawn-squad, with a stub `orca` first on PATH (the host's own is never reached): the project's
   // A Studio on orca-lite writes the wish; --backend orca-lite on another project writes none.
-  const { store, spawn, spawnWith, row, studio, root } = rig();
+  const { spawn, spawnWith, row, role, studio, root } = rig();
   const bin = join(root, "stub-bin");
   mkdirSync(bin);
   writeFileSync(join(bin, "orca"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
@@ -170,10 +169,10 @@ test("U30: orca-lite starts squads only on a project whose Studio runs on it", a
   expect(no.err).toContain(refusal("orca-lite", "orca", "p"));
   expect(row("elsewhere")).toBeNull();
   studio("orca-lite");
-  // The default builder row falls back to muse, which has no launch line off Orca: refused until the
-  // trial project's own row drops it (docs/backends/trial-orca-lite.md, step 1).
-  expect((await spawnWith({ PATH }, "--topic", "trial")).err).toContain("backend orca-lite can start only claude; the roster names builder: muse");
-  set(store, "p", "roles.conf", "builder", "claude opus ondemand - claude:sonnet", "test");
+  // U29: the shipped roster (the builder falls back to muse) passes; an agent with no launch line does not.
+  role("tester", "gemini pro ondemand");
+  expect((await spawnWith({ PATH }, "--topic", "trial")).err).toContain("backend orca-lite can start only claude, muse, codex; the roster names tester: gemini");
+  role("tester", "muse muse-spark-1.3 ondemand - codex:gpt-6-sol");
   const a = await spawnWith({ PATH }, "--topic", "trial");
   expect(a.err).toBe("");
   expect(a.code).toBe(0);
@@ -262,15 +261,17 @@ test("the board: each squad's backend and tool, the text line only off orca, and
   expect(lim.find((l: any) => l.key === "worktree_provider")).toMatchObject({ value: "auto", allowed: ["auto", "git", "treehouse"] });
 });
 
-test("U11: off Orca only claude has a launch line: a roster role or fallback on codex or muse is named; elevate roles are not", async () => {
+test("U29: off Orca claude, codex and muse have a launch line: a roster role or fallback on another agent is named; elevate roles are not", async () => {
   const { noLaunchLine } = await import("../../bin/commands/spawn-squad-ts.ts");
   const roster = new Map([
     ["lead", "claude  sonnet always"],
-    ["thinker-deep", "codex gpt elevate"],
-    ["builder", "claude  opus   ondemand -  claude:sonnet,muse:muse-spark-1.3"],
-    ["tester", "codex gpt-5 ondemand"],
+    ["thinker-deep", "gemini pro elevate"],
+    ["builder", "claude  opus   ondemand -  claude:sonnet,muse:muse-spark-1.3,gemini:flash"],
+    ["tester", "codex gpt-5 ondemand - muse:muse-spark-1.3"],
+    ["researcher", "gemini pro ondemand"],
   ]);
-  expect(noLaunchLine(roster)).toEqual(["builder: muse", "tester: codex"]);
+  expect(noLaunchLine(roster)).toEqual(["builder: gemini", "researcher: gemini"]);
+  expect(noLaunchLine(new Map([["builder", "muse muse-spark-1.3 ondemand - codex:gpt-5"], ["tester", "codex gpt-5 ondemand"]]))).toEqual([]);
   expect(noLaunchLine(new Map([["lead", "claude sonnet always"], ["builder", "claude opus ondemand - claude:sonnet"]]))).toEqual([]);
 });
 
