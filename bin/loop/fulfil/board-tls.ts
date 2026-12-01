@@ -79,14 +79,14 @@ function record(root: string, f: Fetch): void {
 export function syncBoardTls(store: Store, at: number): Action[] {
   const mode = boardHttps(store), out: Action[] = [];
   const last = lastFetch(store.root);
-  const act = (op: "fetch" | "clear", episode: string) => out.push({ project: "", squad: null, subject: SUBJECT, kind: "board_cert", episode, payload: { op } });
+  const cert = (op: "fetch" | "clear", episode: string) => out.push({ project: "", squad: null, subject: SUBJECT, kind: "board_cert", episode, payload: { op } });
   if (mode === "tailscale") {
     const c = certInfo(store.root, tailnetDns(), at);
     // A missing or unusable certificate is asked for again after the retry wait; one still valid but ending soon
     // once a day after a fetch that worked (tailscale hands back the same one until it renews it).
     const wait = !last ? 0 : c && last.ok ? DAY : retryS();
-    if ((!c || c.validTo - at < RENEW_S) && at - Number(last?.at ?? 0) >= wait) act("fetch", `fetch:${last?.at ?? 0}`);
-  } else if (last?.alerted) act("clear", `clear:${last.at}`);
+    if ((!c || c.validTo - at < RENEW_S) && at - Number(last?.at ?? 0) >= wait) cert("fetch", `fetch:${last?.at ?? 0}`);
+  } else if (last?.alerted) cert("clear", `clear:${last.at}`);
   const want = wantedTls(store, at), was = applied(store.root);
   if (want.key !== was.key) {
     // Past each running board's start, so the reconciler reads the wish as newer than the start it got.
