@@ -102,9 +102,8 @@ export function followUpThread(s: Store, id: number): Thread | { error: string; 
   const t = s.db.query(`${THREAD(" AND m.id = ?")} SELECT (SELECT MAX(qid) FROM th) AS q,
       (SELECT MAX(a.id) FROM th JOIN messages a ON ${ANSWER_OF("th.qid")} WHERE th.qid = (SELECT MAX(qid) FROM th)) AS last_a,
       (SELECT MAX(a.id) FROM th JOIN messages a ON ${ANSWER_OF("th.qid")}) AS a`).get(Number(root.id)) as Row;
-  const newest = { a: t.a };
   if (t.last_a == null) return { status: 409, error: `the thread still waits for an answer to #${t.q}: follow up once it is answered` };
-  if (Number(newest.a) !== id) return { status: 409, error: `#${id} is not the newest answer in its thread: follow up on #${newest.a}` };
+  if (Number(t.a) !== id) return { status: 409, error: `#${id} is not the newest answer in its thread: follow up on #${t.a}` };
   const to = askTarget(s, String(root.project), String(root.squad), roleName(String(root.to_role), String(root.to_suffix ?? "")));
   if ("error" in to) return to;
   return { root, to: to.to, question: { id: Number(q.id), text: askedText(String(q.body ?? "")) },
@@ -143,7 +142,7 @@ export function parseCursor(v: unknown): { activity: number; id: number } | null
   return m ? { activity: Number(m[1]), id: Number(m[2]) } : null;
 }
 
-/** The operator's questions, latest activity first (the newest answer's time, else the question's), a page at a time.
+/** The operator's cards (a root question and its follow-ups), latest activity first (the thread's newest question or answer), a page at a time.
  *  `before` is the previous page's `older` cursor. `state` leaves out the rest: `waiting`, `new` (an answer not seen),
  *  `answered` (every answer seen); `all` also holds `ended`. `older` is the cursor of the next page, null at the end. */
 export function askedList(s: Store, o: { project?: string; squad?: string; state?: AskState; before?: string; limit?: number } = {}):

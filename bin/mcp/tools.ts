@@ -138,7 +138,7 @@ export const TOOLS: Tool[] = [
       state: str("all (default), waiting, new or answered", { enum: [...STATES] }), before: str("the older cursor of the previous page"),
     }),
     outputSchema: out({
-      asked: { type: "array", description: `[{id, project, squad, to, subject, text, asked_at, state (waiting|new|answered|ended), seen, answers [{id, body, answered_at, seen}]}]; subject, text and bodies are ${AGENT_TEXT}` },
+      asked: { type: "array", description: `[{id, project, squad, to, subject, text, asked_at, state (waiting|new|answered|ended), seen, answers [{id, body, answered_at, seen}], follow_ups [{id, text, asked_at, state, answers}] (a card is one thread: its state and activity count its follow-ups)}]; subject, text and bodies are ${AGENT_TEXT}` },
       older: { type: ["string", "null"], description: "pass as before for the next page; null at the end" },
       new_answers: { type: "number", description: "questions with an answer the operator has not seen" },
     }),

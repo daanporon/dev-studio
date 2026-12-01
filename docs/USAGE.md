@@ -720,6 +720,14 @@ into a record, not into the chat. Ask from the board, `ds ask <squad> <role> "<q
   stays. A `new` answer starts open and one you have already seen starts closed; a row that was `new` stays open when
   it turns answered. "Open all" and "Close all" sit above the list, here and in a squad's section. The board keeps your
   choices in the browser (the newest 200 questions), so a reload does not undo them.
+- **Follow up:** under a question's newest answer, a Follow up box sends your next question to the same member. The
+  member's message quotes the earlier question and answer after a `--- earlier in this thread: #<question> / #<answer> ---`
+  line, so it knows what "yes, do that" means even after a restart; its inbox line reads `re #<answer id>`. The whole
+  exchange is one card: the question, each answer, each follow-up and its answers, oldest first. The header shows
+  `last activity` and `+N follow-ups`, visible when folded. A card is `new` while any answer in it is unseen,
+  `waiting` while its newest follow-up has no answer, and it sorts by its newest question or answer. You can follow up
+  only on the newest answer of a thread whose newest question is answered, and only while the member still runs; a
+  refusal reads in the box with your text kept.
 - **Per squad:** a squad's detail has "Questions you asked", the same list for that squad, with "All on Questions ›".
 - **Agent ended:** a question whose member ended before it answered says so; "Ask again" opens the box prefilled.
 

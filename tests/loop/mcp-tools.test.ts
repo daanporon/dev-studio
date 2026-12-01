@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Row, Store } from "../../bin/loop/core/store.ts";
 import { askTarget, askText } from "../../bin/loop/messages/asked.ts";
+import { askCore } from "../../bin/board/operator-writes.ts";
 import { reply } from "../../bin/loop/messages/messages.ts";
 import { callTool, listTools, TOOLS } from "../../bin/mcp/tools.ts";
 import { handle, INTERNAL_ERROR, INVALID_PARAMS, INVALID_REQUEST, METHOD_NOT_FOUND, VERSIONS } from "../../bin/mcp/protocol.ts";
@@ -138,6 +139,21 @@ describe("mcp tools", () => {
     expect(call(root, "asked", {}).structuredContent).toMatchObject({ new_answers: 0, asked: [{ id: a.id, state: "answered", seen: true }] });
     expect(call(root, "asked", { state: "bogus" })).toMatchObject({ isError: true });
     expect(call(root, "asked", { before: "x" })).toMatchObject({ isError: true });
+  });
+
+  test("asked: a follow-up's answer makes its card new, and a client that may write marks it seen (U5)", () => {
+    const { root, s } = fx();
+    const th = { project: "demo", squad: "sq", role: "thinker", suffix: "", member: THINKER };
+    const q = call(root, "ask", { project: "demo", squad: "sq", text: "why X?" }).structuredContent.id;
+    const a = (reply(s, th, q, "because Z") as any).message.id;
+    call(root, "asked", {});   // seen
+    const f = Number(askCore(s, { follow_up: a, text: "and then?" }, VIA).id);
+    const b = (reply(s, th, f, "then Y") as any).message.id;
+    const ro = call(root, "asked", {}, true).structuredContent;
+    expect(ro).toMatchObject({ new_answers: 1, asked: [{ id: q, state: "new", answers: [{ id: a, seen: true }], follow_ups: [{ id: f, text: "and then?", answers: [{ id: b, seen: false }] }] }] });
+    expect(call(root, "asked", {}).structuredContent.new_answers).toBe(0);
+    expect(s.get("messages", { id: b })?.read_at).not.toBeNull();
+    expect(call(root, "asked", {}).structuredContent.asked[0]).toMatchObject({ state: "answered", follow_ups: [{ state: "answered" }] });
   });
 
   test("ask: a long text and an unknown member are refused as the board refuses them", () => {

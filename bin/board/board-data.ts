@@ -3625,7 +3625,7 @@ export function messagesJson(o: { project: string; topic: string; wt?: string; o
   }, root);
 }
 
-// GET /api/asked: the operator's questions with their answers, latest activity first, 50 a page (asked.ts askedList);
+// GET /api/asked: the operator's questions (one card per thread, follow_ups under the root) with their answers, latest activity first, 50 a page (asked.ts askedList);
 // `older` is the cursor to pass as `before`; `new_answers` counts questions with an answer not yet seen.
 // {error} for a bad state or cursor; null when there is no loop.db.
 export function askedJson(o: { project?: string; squad?: string; state?: string; before?: string; limit?: number }, root = stateRoot()) {
