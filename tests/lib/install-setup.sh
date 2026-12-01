@@ -100,7 +100,7 @@ chmod +x "$BACKEND"
 cat > "$STUB/crontab" <<'FAKE'
 #!/usr/bin/env bash
 if [ "$1" = "-l" ]; then cat "$CRONTAB" 2>/dev/null || { echo "no crontab for you" >&2; exit 1; }
-else cat > "$CRONTAB"; [ -z "${CRONTAB_WRITE_HOOK:-}" ] || "$CRONTAB_WRITE_HOOK"; fi
+else echo w >> "$CRONTAB.writes"; if [ -n "${CRONTAB_FAIL:-}" ]; then echo "crontab: tmp/tmp.26702: Operation not permitted" >&2; exit 1; fi; cat > "$CRONTAB"; [ -z "${CRONTAB_WRITE_HOOK:-}" ] || "$CRONTAB_WRITE_HOOK"; fi
 FAKE
 chmod +x "$STUB/crontab"
 export CRONTAB="$TMP/crontab"

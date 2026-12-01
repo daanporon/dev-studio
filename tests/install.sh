@@ -80,6 +80,22 @@ if grep -v '^#' "$UNIT" | grep -qF '@'; then bad "unit file keeps a template fie
 if grep -qxF -- '--user daemon-reload' "$SYSTEMCTL_LOG" && grep -qxF -- '--user enable ds-loop.service' "$SYSTEMCTL_LOG" && grep -qxF -- '--user start ds-loop.service' "$SYSTEMCTL_LOG"; then good; else bad "install should reload, enable and start the unit: $(cat "$SYSTEMCTL_LOG")"; fi
 ( cd "$REPO" && PATH="$STUB" ./bin/host/install.sh "$DEST" >/dev/null 2>&1 )
 if [ "$(grep -c 'bin/loop/loop.sh' "$CRONTAB")" = 1 ]; then good; else bad "install twice should keep exactly one loop line"; fi
+# U37: an install whose crontab text is unchanged makes no `crontab -` call; a refused write keeps an
+# existing watchdog line (warning, exit 0) and fails the install when there is no line.
+rm -f "$CRONTAB.writes"
+( cd "$REPO" && PATH="$STUB" ./bin/host/install.sh "$DEST" >/dev/null 2>&1 )
+if [ ! -e "$CRONTAB.writes" ]; then good; else bad "an unchanged crontab must not be written: $(cat "$CRONTAB.writes")"; fi
+out="$(cd "$REPO" && PATH="$STUB" ./bin/host/install.sh "$DEST" 2>&1)"
+if grep -qF 'loop: crontab line unchanged' <<<"$out"; then good; else bad "an unchanged crontab should say so: $out"; fi
+cp "$CRONTAB" "$TMP/crontab.u37"
+{ cat "$TMP/crontab.u37"; echo '0 4 * * * /usr/bin/true'; } > "$TMP/crontab.u37b"
+sed -i "s#PATH='[^']*'#PATH='/changed/path:/usr/bin'#" "$CRONTAB"
+rc=0; out="$(cd "$REPO" && CRONTAB_FAIL=1 PATH="$STUB" ./bin/host/install.sh "$DEST" 2>&1)" || rc=$?
+if [ "$rc" -eq 0 ] && grep -qF 'WARNING' <<<"$out" && grep -qF 'Operation not permitted' <<<"$out" && grep -qF 'Full Disk Access' <<<"$out"; then good; else bad "a refused write with a watchdog line should warn and exit 0: rc=$rc $out"; fi
+grep -v 'bin/loop/loop.sh' "$CRONTAB" > "$CRONTAB.tmp"; mv "$CRONTAB.tmp" "$CRONTAB"
+rc=0; out="$(cd "$REPO" && CRONTAB_FAIL=1 PATH="$STUB" ./bin/host/install.sh "$DEST" 2>&1)" || rc=$?
+if [ "$rc" -ne 0 ] && grep -qF 'Operation not permitted' <<<"$out"; then good; else bad "a refused write without a watchdog line must fail: rc=$rc $out"; fi
+cp "$TMP/crontab.u37" "$CRONTAB"; rm -f "$CRONTAB.writes" "$TMP/crontab.u37b"
 # U185: a pre-move watchdog line (bin/loop.sh, now a shim) is replaced, not doubled, and its CLI pin carries.
 # The crontab and unit are put back after, so the pin does not leak into the cases below.
 cp "$CRONTAB" "$TMP/crontab.u185"; cp "$UNIT" "$TMP/unit.u185"; rm -f "$UNIT"

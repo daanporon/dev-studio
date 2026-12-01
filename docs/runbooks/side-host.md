@@ -15,6 +15,13 @@ on one machine; it does not run Drain, Remove or the side's own fence.
 file-based credential), and an agent login main also has. Orca is not needed. Both hosts must reach each
 other over the tailnet.
 
+**Mac: the crontab is written once, from Terminal.** On macOS a crontab write needs Full Disk Access for the process
+that is responsible for it, so `ds join` writes the watchdog line while it runs from your Terminal. A later update runs
+under the side loop (started by cron) and only rewrites the crontab when the line changes; an unchanged line prints
+`loop: crontab line unchanged`. If a write is still needed and macOS refuses it (`Operation not permitted`) while a
+watchdog line for this checkout exists, the update keeps the old line, prints one WARNING and goes on. To apply the
+change, run `bin/host/install.sh` once from Terminal on the Mac, or give `/usr/sbin/cron` Full Disk Access.
+
 1. On main, turn the link server on. By default (`link_listen auto`) it runs only while a host is pending or
    accepted, so the first host needs it turned on:
 
