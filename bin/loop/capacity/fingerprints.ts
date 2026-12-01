@@ -81,6 +81,8 @@ function ymd(tz: string | undefined, t: number): [number, number, number] {
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const RE_ISO = /[Rr]esets? at ([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?(Z|[+-][0-9]{2}:?[0-9]{2})?)/;
 const RE_TIME = /[Rr]esets? (at )?(([Jj]an|[Ff]eb|[Mm]ar|[Aa]pr|[Mm]ay|[Jj]un|[Jj]ul|[Aa]ug|[Ss]ep|[Oo]ct|[Nn]ov|[Dd]ec)[A-Za-z]* ([0-9]{1,2}),? )?([0-9]{1,2})(:([0-9]{2}))? ?([AaPp][Mm])?/;
+// Codex's notice has no "resets": "...to continue using Codex (https://...),\nat Dec 6th, 2026 2:39 PM." (host zone).
+const RE_CODEX_AT = /(?:^|\s)at (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* ([0-9]{1,2})(?:st|nd|rd|th)?,? ([0-9]{4}) ([0-9]{1,2}):([0-9]{2}) ?([AaPp][Mm])\b/;
 const RE_TZ = /\(([A-Za-z0-9_+-]+(\/[A-Za-z0-9_+-]+)+|UTC|GMT)\)/;
 
 // The next reset after `anchor` (when the agent went quiet). ISO: the instant itself, never rolled.
@@ -93,6 +95,12 @@ export function limitReset(text: string, anchor: number, noroll = false): number
   if (iso) {
     const t = Date.parse(iso[1].replace(/([+-][0-9]{2})([0-9]{2})$/, "$1:$2"));
     return Number.isNaN(t) ? null : Math.floor(t / 1000);
+  }
+  const cx = RE_CODEX_AT.exec(text);
+  if (cx && !RE_TIME.test(text)) {
+    const h = Number(cx[4]);
+    if (h < 1 || h > 12 || Number(cx[5]) > 59) return null;
+    return wall(undefined, Number(cx[3]), MONTHS.indexOf(cx[1].toLowerCase()) + 1, Number(cx[2]), (h % 12) + (cx[6].toLowerCase() === "pm" ? 12 : 0), Number(cx[5]));
   }
   const tz = RE_TZ.exec(text)?.[1];
   // Muse: "reset at Nov 9 at 1:00 AM"; normalize the second "at" for the date parser.
@@ -176,6 +184,8 @@ export function scan(tail: string, g: Gate): LimitRow | null {
   }
   let text = full;
   for (let i = at + 1; i < lines.length && /[^ \t]/.test(lines[i]) && indent(lines[i]) > indent(lines[at]); i++) text += ` ${lines[i].trim()}`;
+  // Codex wraps its notice at the pane's width with no indent: the reset date is on the next row.
+  if (g.agent === "codex" && !credits && /^at [A-Z]/.test(lines[at + 1] ?? "")) text += ` ${lines[at + 1].trim()}`;
   if (credits) {
     // provider-billing-fallback U4: a narrow pane cuts the billing lines into rows of the pane's width,
     // anywhere (inside the link too). A row as long as the widest row in view may be such a cut: the next

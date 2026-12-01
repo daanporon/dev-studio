@@ -23,7 +23,7 @@ import { join } from "node:path";
 import { alert, type Exec, type Fulfiller, type Result } from "../core/actuator.ts";
 import { childEnv } from "../io/orca.ts";
 import { discoverProjects } from "../settings/projects.ts";
-import { limit, limitEnv, limitInt } from "../settings/limits.ts";
+import { limit, limitEnv, limitInt, projectLimitValues } from "../settings/limits.ts";
 import { ROOT, type Row, type Store } from "../core/store.ts";
 import { envInt } from "../core/tick.ts";
 import { tailnetIp } from "../io/tailnet.ts";
@@ -47,9 +47,7 @@ export function linkBinds(): string {
 // Host-level keys until U25 gives them per-host rows (the builder_host_brake rule, KTD16): the env var wins;
 // else any project's own row (`ds config set <project> limits.conf link_listen on`), `on` over `off`; else the
 // default row.
-const projectValues = (store: Store, key: string): string[] =>
-  (store.db.query("SELECT value FROM config WHERE project != '' AND file = 'limits.conf' AND key = ? ORDER BY project").all(key) as { value: string | null }[])
-    .map((r) => String(r.value ?? "").trim().split(/\s+/)[0]).filter(Boolean);
+const projectValues = projectLimitValues;
 
 export type LinkListen = "auto" | "on" | "off";
 export function linkListen(store: Store): LinkListen {

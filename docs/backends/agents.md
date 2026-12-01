@@ -58,6 +58,12 @@ For a new agent, add:
 - Its limit notice (`bin/loop/capacity/fingerprints.ts`, as `CODEX_CREDITS_RE`), so a limit marks the
   account limited.
 - Where its turns come from for chat: a transcript or rollout file (`bin/loop/chat/codex.ts`), or the screen.
+  Codex's come from its rollout files; Muse has no reader, so its chat is read from the screen (`bin/loop/chat/screen.ts`).
+- What is read today (captures in `tests/fixtures/screens`, test `tests/loop/agent-screens.test.ts`): Codex working
+  (`esc to interrupt`, as Claude), idle (`›` with the greyed hint "Ask Codex to do anything", which `promptDraft` treats
+  as empty), its update notice (answered `2`, skip) and trust prompt (`1`), its limit notice with the reset date on the
+  next row; Muse idle (`❯`), its billing 402, and no menu. Muse's working screen is not captured yet (the login used
+  gave a 402 before any work), so Muse reads working from moved output alone. A crash is the process walk reading no agent.
 
 ## 5. Models
 

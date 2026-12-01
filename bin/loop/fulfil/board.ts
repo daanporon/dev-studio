@@ -24,7 +24,7 @@
 //   board_stop     stop the pid; status=stopped
 //   board_giveup   the restart cap: stop the pid, status=failed, one Studio alert
 // The server listens where board.sh --serve-fg listens: DS_BIND, else 127.0.0.1 and the tailnet
-// IP; DS_BOARD_HOSTS adds Host names — the asker's, carried in the wish, else the loop's own. Its log is state/<label>/board-serve[-<topic>].log (the one
+// IP (with board_https on, TLS on the tailnet IP: fulfil/board-tls.ts); DS_BOARD_HOSTS adds Host names — the asker's, carried in the wish, else the loop's own. Its log is state/<label>/board-serve[-<topic>].log (the one
 // before it kept as .log.1); DS_BOARD_SERVER replaces the server file (tests run a copy).
 import { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { hostname } from "node:os";
@@ -36,6 +36,7 @@ import { discoverProjects } from "../settings/projects.ts";
 import { ROOT, type Row, type Store } from "../core/store.ts";
 import { envInt } from "../core/tick.ts";
 import { tailscale } from "../io/tailnet.ts";
+import { tlsEnv } from "./board-tls.ts";
 import { freePort, held, lastPort } from "../../board/free-port.ts";
 
 const waitMs = () => envInt("DS_LOOP_BOARD_WAIT_MS", 10_000);
@@ -237,7 +238,8 @@ async function start(x: Exec, r: Row, restarted = false): Promise<Result> {
   closeSync(openSync(log, "w"));
   const data = [process.execPath, join(ROOT, "bin", "board", "board-data.ts"), ...(r.project ? [String(r.project)] : []), ...(r.topic ? ["--topic", String(r.topic)] : []), "--json"];
   const argv = [process.execPath, process.env.DS_BOARD_SERVER || join(ROOT, "bin", "board", "board-server.ts"), b, String(port), join(ROOT, "web", "board.html"), ...data];
-  const env = childEnv({ DS_STATE_ROOT: store.root, DS_BOARD_HOSTS: hosts(r, b), DS_READY_FILE: null });
+  // board_https (fulfil/board-tls.ts): the certificate's paths and the tailnet address that serves TLS; none when off.
+  const env = childEnv({ DS_STATE_ROOT: store.root, DS_BOARD_HOSTS: hosts(r, b), DS_READY_FILE: null, ...tlsEnv(store, b, at) });
   let h: Handle | null = null;
   if (systemdUp()) { h = await startUnit(`ds-board-${id}`, argv, env, log); }
   if (!h) {
