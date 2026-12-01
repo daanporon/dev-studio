@@ -32,6 +32,64 @@ describe("readState: what the loop reads for a terminal on a backend with no nat
   });
 });
 
+describe("readState: a finished turn (U43)", () => {
+  const base = { native: null, out: 99, transcript: 40, tail: "❯ ", walk: "running", now: 100, quiet: 10, ended: true };
+  test("a transcript that ends on an assistant message with the agent alive reads done, even with fresh window output", () => {
+    expect(readState(base)).toBe("done");
+    expect(readState({ ...base, ended: false })).toBe("working");
+  });
+  test("esc to interrupt still reads working; no agent reads idle; an unwalked agent is not done", () => {
+    expect(readState({ ...base, tail: "✻ Thinking… (esc to interrupt)\n❯ " })).toBe("working");
+    expect(readState({ ...base, walk: "none" })).toBe("idle");
+    expect(readState({ ...base, walk: "unknown" })).not.toBe("done");
+  });
+});
+
+describe("the contract observer reads the transcript (U43)", () => {
+  const turns = (...t: object[]) => JSON.stringify(t);
+  const seed = (r: Rig, m: Row, o: { mtime: number; size?: number; chatSize?: number; turns: string }) => {
+    const wt = String(m.wt), path = `/t/${pathOf(m).replace(/\W/g, "-")}.jsonl`;
+    r.s.upsert("observed_transcripts", { path }, { project: "fx", wt, mtime: o.mtime, size: o.size ?? 10, observed_at: r.now() });
+    r.s.upsert("observed_chat", { project: "fx", wt }, { agent: "claude", source: "transcript", path, read_to: 10, size: o.chatSize ?? o.size ?? 10, turns: o.turns, updated_at: r.now() });
+    r.s.upsert("observed_tokens", { worker: pathOf(m).replace(/[^A-Za-z0-9]/g, "-"), model: "m" }, { output: 1234, observed_at: r.now() });
+  };
+  test("a Builder that ended its turn reads done with its last words and the transcript's time, not the window's", async () => {
+    const r = await rig({ state: "none" });
+    await startLead(r);
+    const b = await startMember(r, "builder", "u43");
+    const at = r.now() - 600;
+    seed(r, b, { mtime: at, turns: turns({ role: "user", text: "go", at }, { role: "assistant", text: "NEEDED FROM YOU\nanswer me. Default: blocked", at }) });
+    term(r, b).last = r.now() + 5;                // the window's status line keeps moving
+    await r.tick();
+    expect(worker(r.s, b)).toMatchObject({ state: "done", said: "NEEDED FROM YOU answer me. Default: blocked", tokens: 1234, last_output_at: at });
+  }, LONG);
+  test("a transcript the chat row has not read whole, or ending on a tool call or a user line, is not done", async () => {
+    const r = await rig({ state: "none" });
+    await startLead(r);
+    const b = await startMember(r, "builder", "u44");
+    const at = r.now() - 600, done = { role: "assistant", text: "finished", at };
+    seed(r, b, { mtime: at, size: 20, chatSize: 10, turns: turns(done) });
+    await r.tick();
+    expect(worker(r.s, b)?.state).not.toBe("done");
+    seed(r, b, { mtime: at, turns: turns(done, { role: "assistant", text: "3 tools", tool: "3 tools", at }) });
+    await r.tick();
+    expect(worker(r.s, b)?.state).not.toBe("done");
+    seed(r, b, { mtime: at, turns: turns(done, { role: "user", text: "more", at }) });
+    await r.tick();
+    expect(worker(r.s, b)?.state).not.toBe("done");
+  }, LONG);
+  test("with no transcript the row keeps the window's activity", async () => {
+    const r = await rig({ state: "none" });
+    await startLead(r);
+    const b = await startMember(r, "builder", "u45");
+    const quiet = r.now() - 300;
+    term(r, b).last = quiet;
+    await r.tick();
+    expect(worker(r.s, b)).toMatchObject({ last_output_at: quiet, said: null });
+    expect(worker(r.s, b)?.state).not.toBe("done");
+  }, LONG);
+});
+
 describe("the loop decides for a squad off Orca (U12)", () => {
   test("a crashed member with no finish row is restarted", async () => {
     const r = await rig();
