@@ -441,6 +441,21 @@ button.fchip,button.gtog{display:inline-flex;align-items:center;justify-content:
   .box .qrow{grid-template-columns:72px minmax(0,1fr) 48px}.box .qrow .fr{display:none}
   .dgrid{grid-template-columns:1fr}
   .row{grid-template-columns:20px minmax(0,1fr) 110px 36px;}.row>.c-units,.row>.c-prs,.row>.c-open,.row>.c-spent,.unitkey{display:none}.detail{padding-left:16px}.wrap{padding:16px}}
+@media (max-width:600px){
+  /* mobile-layout-fixes U2: a squad row is two lines: chevron, name, menu; then the phase pill and the framing line. */
+  .row.squad{grid-template-columns:20px auto minmax(0,1fr) 44px;gap:4px 8px;align-items:center}
+  .row.squad>.caret{grid-column:1;grid-row:1}
+  .row.squad>div:nth-child(2){display:contents}
+  .row.squad .topic{grid-column:2/4;grid-row:1;min-width:0;overflow-wrap:break-word;word-break:normal}
+  .row.squad .sub{grid-column:3;grid-row:2;min-width:0}
+  .row.squad>span:nth-child(3){grid-column:2;grid-row:2;white-space:nowrap}
+  .row.squad>.c-menu{grid-column:4;grid-row:1}
+  /* the opened squad */
+  .detail{padding:12px 8px 16px 8px}
+  .crew .m.head{display:none}
+  .detail .badge,.detail .flag,.detail .pill,.detail .chip,.detail .ust{white-space:nowrap}
+  .docs .plan{flex-wrap:wrap;gap:2px 8px} .docs .plan>.pl{flex:1 0 100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+}
 /* Flow section: the project-wide stage kanban (U2). Tokens are the page's own. */
 .flow-sec{margin:22px 0 0} .flow-sec>summary{cursor:pointer;font-size:15px;font-weight:600;margin-bottom:10px} .flow-sec>summary small{font:12px var(--mono);color:var(--mut);margin-left:8px;font-weight:400}
 .flow-sec .fhead{display:flex;gap:10px;flex-wrap:wrap;align-items:baseline;font:12px var(--mono);color:var(--mut);margin:0 0 6px}
@@ -2014,7 +2029,7 @@ function Docs({ s, onPlan, closed, toast, atArchive }) {
           const age = html`<span class="mut dage">${docAge(i.mtime)}</span>`;
           const tip = (i.kind === "plan" ? i.name : i.l.url || i.name) + (i.mtime ? " · " + docWhen(i.mtime) : "");
           return i.kind === "plan"
-            ? html`<div key=${"p" + n} class="plan" title=${tip} onClick=${() => onPlan(i.p)}>📄 ${label} ${age}${i.p.approved === true && html` <span class="chip plan-approved" title="You approved this plan">approved</span>`}${i.p.approved === false && i.p.revoked_at && html` <span class="mut plan-revoked" title=${"approval taken back " + i.p.revoked_at}>approval taken back</span>`}
+            ? html`<div key=${"p" + n} class="plan" title=${tip} onClick=${() => onPlan(i.p)}><span class="pl">📄 ${label}</span> ${age}${i.p.approved === true && html` <span class="chip plan-approved" title="You approved this plan">approved</span>`}${i.p.approved === false && i.p.revoked_at && html` <span class="mut plan-revoked" title=${"approval taken back " + i.p.revoked_at}>approval taken back</span>`}
               ${i.p.approved === true && toast && html`<span class="acts plan-acts" onClick=${(e) => e.stopPropagation()}>
                 <button class="btn sm acts-btn plan-menu-btn" aria-haspopup="menu" aria-expanded=${menu === i.p.name ? "true" : "false"} aria-label=${"Actions for " + i.p.name} title="Actions" onClick=${() => setMenu(menu === i.p.name ? null : i.p.name)}>⋯</button>
                 ${menu === i.p.name && html`<div class="amenu plan-amenu" role="menu" style=${{ position: "absolute", marginTop: "24px" }}><button class="btn sm plan-revoke" role="menuitem" title="Undo the approval: queued Builders are dropped, started ones paused" onClick=${() => { setMenu(null); setRevoking(i.p); }}>Take back approval…</button></div>`}</span>`}</div>`
