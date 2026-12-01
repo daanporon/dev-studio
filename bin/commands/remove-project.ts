@@ -13,7 +13,7 @@
 import { existsSync } from "node:fs";
 import { parse } from "../loop/core/cli.ts";
 import { dbPath, open, openReadOnly, stateRoot, type Row, type Store } from "../loop/core/store.ts";
-import { blockedText, invalidLabel, labelProblem, openRemoval, removalBlockers, removalSummary, validLabel, type RemovalSummary } from "../loop/squad/project-removal.ts";
+import { blockedText, invalidLabel, labelProblem, openRemoval, poolCleanup, removalBlockers, removalSummary, validLabel, type RemovalSummary } from "../loop/squad/project-removal.ts";
 
 export const help = "<label> [--dry-run] [--no-wait] — remove a project: its Studio, board and services stopped, state/<label>/ and its rows archived under state/.removed/; --dry-run shows what blocks it or what it would do";
 
@@ -25,6 +25,10 @@ function goesWith(s: RemovalSummary): string[] {
     `  the rows of ${s.closedSquads} closed squad(s), and ${s.memberRows} member row(s) of squads that do not block`,
   ];
 }
+
+// The optional step after a removal when the project leased Treehouse slots; named, never run.
+const poolSteps = (s: RemovalSummary): string[] => s.treehousePools.length
+  ? ["Optional, after the removal (not run here):", ...s.treehousePools.map((p) => `  ${poolCleanup(p)}`)] : [];
 
 function plan(s: RemovalSummary): string[] {
   return [
@@ -38,6 +42,7 @@ function plan(s: RemovalSummary): string[] {
     ...goesWith(s),
     "It would keep:",
     ...s.keeps.map((k) => `  ${k}`),
+    ...poolSteps(s),
   ];
 }
 
@@ -84,6 +89,7 @@ async function remove(ro: Store, label: string, by: string, wait: boolean): Prom
     const down = loopDown(ro);
     if (down) return stop(`${down}; a removal is carried out by the loop`);
   }
+  const pools = poolSteps(removalSummary(ro, label));
   const s = open();
   try {
     // Joined or filed in one transaction, so two commands at once file one removal.
@@ -109,7 +115,7 @@ async function remove(ro: Store, label: string, by: string, wait: boolean): Prom
         await Bun.sleep(1000);
         continue;
       }
-      if (res.ok === true) { process.stdout.write(`Removed '${label}'. Archive: ${String(res.archive)}\n`); return 0; }
+      if (res.ok === true) { process.stdout.write(`Removed '${label}'. Archive: ${String(res.archive)}\n${pools.map((l) => `${l}\n`).join("")}`); return 0; }
       process.stderr.write(`ds remove-project: the removal stopped at "${text || res.step}": ${String(res.error ?? r?.result ?? "unknown")}\n`);
       return 1;
     }
