@@ -170,8 +170,9 @@ function capped(name: string, ms: number, p: Promise<Check[]>): Promise<Check[]>
 export async function runChecks(store: Store, o: Opts): Promise<Check[]> {
   const d = o.deps ?? defaultDeps();
   const accts = store.db.query("SELECT f.agent, f.account, f.dir FROM account_folders f JOIN accounts a ON a.agent = f.agent AND a.account = f.account WHERE f.host = 'local' AND f.dir IS NOT NULL AND COALESCE(a.state, 'active') = 'active'").all() as { agent: string; account: string; dir: string }[];
-  const projects = store.db.query("SELECT label, owner FROM projects").all() as { label: string; owner: string | null }[];
-  const repos = o.repos ?? projects.filter((p) => p.owner).map((p) => `https://github.com/${p.owner}.git`);
+  const projects = store.db.query("SELECT label, owner, name FROM projects").all() as { label: string; owner: string | null; name: string | null }[];
+  // One check per repo: two projects on the same owner/name share a URL.
+  const repos = o.repos ?? [...new Set(projects.filter((p) => p.owner && p.name).map((p) => `https://github.com/${p.owner}/${p.name}.git`))];
   const agents = [...new Set(accts.map((a) => a.agent))].filter((a) => KINDS.some((k) => k.agent === a));
   const backends = o.side ? (d.which("tmux") || !d.herdr() ? ["tmux"] : ["herdr"]) : ["orca"];
   // disk_card_free_pct is a [host] key: this host's value (env, `ds host set`, default) holds with no project, and the strictest wins with some (a higher free percentage is stricter).

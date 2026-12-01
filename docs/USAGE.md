@@ -332,7 +332,7 @@ host, and a host that already runs a main loop's project cannot join.
 `ds doctor [--json] [--wait <s>]` asks the running loop to check its own host and prints what it found: tools
 (`git jq bun`, the agents' binaries), the `gh` login (a token kept in the system keyring fails, with the
 `--insecure-storage` fix), read access to each project's repo, each agent login folder, the backend (Orca answers),
-and free disk. Each line is `<check> pass|warn|fail <detail>`, and a warn or fail adds a `fix:` line. The checks run
+and free disk. Each line is `pass|WARN|FAIL  <check>  <detail>` in aligned columns (coloured on a terminal, plain when piped or `NO_COLOR` is set), under a host header with its counts, and a warn or fail adds a `fix:` line; with more than one host a summary line closes the output. The checks run
 inside the loop, so a tool that is on your shell's PATH but not the loop's shows as a fail. It exits 1 on any fail,
 and also when no loop runs (start it with `ds loop start`); it never checks from your shell. A second `ds doctor`
 while one runs shares its answer. On main it prints one block per accepted side host after main's own, each run by
@@ -716,6 +716,18 @@ into a record, not into the chat. Ask from the board, `ds ask <squad> <role> "<q
   (waiting, new, answered), project and squad. Its top box asks too: pick the squad and member (the Thinker by default).
 - **New answers:** the "N new" chip counts answers you have not seen. It opens Questions on `new`; once the list has
   loaded the chip drops, and those rows keep their "new" mark until you close it.
+- **Fold:** each question's header is a button (Enter or Space too) that shows or hides its answers; the question text
+  stays. A `new` answer starts open and one you have already seen starts closed; a row that was `new` stays open when
+  it turns answered. "Open all" and "Close all" sit above the list, here and in a squad's section. The board keeps your
+  choices in the browser (the newest 200 questions), so a reload does not undo them.
+- **Follow up:** under a question's newest answer, a Follow up box sends your next question to the same member. The
+  member's message quotes the earlier question and answer after a `--- earlier in this thread: #<question> / #<answer> ---`
+  line, so it knows what "yes, do that" means even after a restart; its inbox line reads `re #<answer id>`. The whole
+  exchange is one card: the question, each answer, each follow-up and its answers, oldest first. The header shows
+  `last activity` and `+N follow-ups`, visible when folded. A card is `new` while any answer in it is unseen,
+  `waiting` while its newest follow-up has no answer, and it sorts by its newest question or answer. You can follow up
+  only on the newest answer of a thread whose newest question is answered, and only while the member still runs; a
+  refusal reads in the box with your text kept.
 - **Per squad:** a squad's detail has "Questions you asked", the same list for that squad, with "All on Questions ›".
 - **Agent ended:** a question whose member ended before it answered says so; "Ask again" opens the box prefilled.
 

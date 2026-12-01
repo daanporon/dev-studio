@@ -217,3 +217,171 @@ test("Esc closes the Ask dialog and leaves the overlay behind it open", async ()
     expect(t.q("#questions")).not.toBeNull();
   } finally { await t.close(); }
 });
+
+const expd = (t: any, id: any) => t.q(`#questions [data-q="qa-${id}"] [data-q="fold"]`).getAttribute("aria-expanded");
+const body = (t: any, id: any) => t.q(`#questions [data-q="qa-${id}"] .qa-body`);
+
+test("fold: a new answer starts open, a seen one folded; click and Enter toggle aria-expanded; the question stays visible", async () => {
+  const s = store(), ids = seed(s), t = await page(s);
+  try {
+    t.w.location.hash = "#questions"; await t.until(() => t.rows().length);
+    expect(expd(t, ids.n1)).toBe("true");
+    expect(body(t, ids.n1).hidden).toBe(false);
+    expect(expd(t, ids.o51)).toBe("false");
+    expect(body(t, ids.o51).hidden).toBe(true);
+    expect(t.q(`#questions [data-q="qa-${ids.o51}"] .qa-q`).textContent).toBe("old 51");
+    expect(t.q(`#questions [data-q="qa-${ids.o51}"] [data-q="fold"]`).getAttribute("aria-controls")).toBe(body(t, ids.o51).id);
+    await t.click(t.q(`#questions [data-q="qa-${ids.o51}"] [data-q="fold"]`));
+    expect(expd(t, ids.o51)).toBe("true");
+    expect(body(t, ids.o51).hidden).toBe(false);
+    // Enter on a button is a click in a browser; happy-dom does the same for a keydown Enter on a button.
+    const btn = t.q(`#questions [data-q="qa-${ids.o51}"] [data-q="fold"]`);
+    btn.dispatchEvent(new t.w.KeyboardEvent("keydown", { key: "Enter", bubbles: true })); btn.click(); await t.wait(60);
+    expect(expd(t, ids.o51)).toBe("false");
+    // waiting and ended rows have no answer and still show their question
+    expect(t.q(`#questions [data-q="qa-${ids.w1}"] .qa-q`).textContent).toBe("still waiting?");
+    expect(t.q(`#questions [data-q="qa-${ids.e1}"] [data-q="mark"]`).textContent).toBe("agent ended");
+    expect(t.r.errors).toEqual([]);
+  } finally { await t.close(); }
+});
+
+test("fold: Close all and Open all; a row opened as new stays open after it turns answered; the choice survives a re-render", async () => {
+  const s = store(), ids = seed(s), t = await page(s);
+  try {
+    t.w.location.hash = "#questions"; await t.until(() => t.rows().length);
+    expect(expd(t, ids.n1)).toBe("true");
+    await t.until(() => newAnswerCount(s) === 0);   // marked seen: the row's state is now answered
+    await t.click(t.q('#questions [data-q="close-all"]'));
+    expect(t.qa('#questions [data-q="fold"]').every((b: any) => b.getAttribute("aria-expanded") === "false")).toBe(true);
+    await t.click(t.q('#questions [data-q="open-all"]'));
+    expect(t.qa('#questions [data-q="fold"]').every((b: any) => b.getAttribute("aria-expanded") === "true")).toBe(true);
+    await t.click(t.q(`#questions [data-q="qa-${ids.o40}"] [data-q="fold"]`));
+    expect(expd(t, ids.o40)).toBe("false");
+    const kept = t.w.localStorage.getItem("ds.qfold");
+    expect(JSON.parse(kept).find((x: any) => x[0] === ids.o40)).toEqual([ids.o40, false]);
+    // a reload: a new page session with the same localStorage
+    const t2 = await page(s);
+    try {
+      t2.w.localStorage.setItem("ds.qfold", kept);
+      t2.w.location.hash = "#questions"; await t2.until(() => t2.rows().length);
+      expect(expd(t2, ids.o40)).toBe("false");
+      expect(expd(t2, ids.o41)).toBe("true");
+    } finally { await t2.close(); }
+  } finally { await t.close(); }
+});
+
+test("fold: the choice is kept for a re-render with the same localStorage; a squad's section folds the same", async () => {
+  const s = store(), ids = seed(s), t = await page(s);
+  const seen = JSON.stringify([[ids.o45, true]]);
+  try {
+    t.w.localStorage.setItem("ds.qfold", seen);
+    t.w.location.hash = "#questions"; await t.until(() => t.rows().length);
+    expect(expd(t, ids.o45)).toBe("true");      // the stored choice wins over the folded default
+    expect(expd(t, ids.o44)).toBe("false");
+    t.w.location.hash = ""; await t.wait(60);
+    const sec = await t.until(() => t.doc.getElementById("squads"));
+    if (!sec.open) { sec.open = true; sec.dispatchEvent(new t.w.Event("toggle")); await t.wait(40); }
+    await t.click(await t.until(() => t.q("div.row.squad")));
+    const sq = await t.until(() => t.q('[data-q="squad-questions"]'));
+    sq.open = true; sq.dispatchEvent(new t.w.Event("toggle"));
+    await t.until(() => sq.querySelectorAll(".qa").length);
+    const fold = (id: any) => sq.querySelector(`[data-q="qa-${id}"] [data-q="fold"]`).getAttribute("aria-expanded");
+    expect(fold(ids.n1)).toBe("false");   // the overview marked it seen: a fresh page session folds it
+    expect(fold(ids.o51)).toBe("false");
+    await t.click(sq.querySelector('[data-q="open-all"]'));
+    expect(fold(ids.o51)).toBe("true");
+    await t.click(sq.querySelector('[data-q="close-all"]'));
+    expect(fold(ids.n1)).toBe("false");
+    await t.click(sq.querySelector(`[data-q="qa-${ids.n1}"] [data-q="fold"]`));
+    expect(fold(ids.n1)).toBe("true");
+  } finally { await t.close(); }
+});
+
+// agent-question-inbox U5: a thread (a question and two follow-ups, each answered) is one card; the Follow up box sits
+// only under its newest answer and posts api/ask with `follow_up`.
+function thread(s: Store) {
+  const ids = seed(s);
+  const ans = (q: number, body: string, when: number) => { const r = reply(s, thinker, q, body) as any; at(s, r.message.id, when); return Number(r.message.id); };
+  const fu = (a: number, text: string, when: number) => { const id = Number(askCore(s, { follow_up: a, text }, "board").id); at(s, id, when); return id; };
+  ids.r = Number(askQuestion(s, { to: thinker, text: "ship U4?", via: "board" }).id); at(s, ids.r, T + 3000);
+  ids.a1 = ans(ids.r, "Yes. Want me to ask the Lead?", T + 3010);
+  ids.f1 = fu(ids.a1, "yes, do that", T + 3020);
+  ids.a2 = ans(ids.f1, "the Lead says go", T + 3030);
+  ids.f2 = fu(ids.a2, "and U5?", T + 3040);
+  ids.a3 = ans(ids.f2, "after U4", T + 3050);
+  s.db.run("UPDATE messages SET read_at = ? WHERE id IN (?, ?)", [T, ids.a1, ids.a2]);
+  return ids;
+}
+const card = (t: any, id: number) => t.q(`#questions [data-q="qa-${id}"]`);
+
+test("follow-ups: one card in order, +N follow-ups when folded, the box only under the newest answer", async () => {
+  const s = store(), ids = thread(s), t = await page(s);
+  try {
+    t.w.location.hash = "#questions"; await t.until(() => t.rows().length);
+    expect(t.rows()[0]).toBe(String(ids.r));
+    expect(t.rows()).not.toContain(String(ids.f1));
+    expect(t.rows()).not.toContain(String(ids.f2));
+    const c = card(t, ids.r);
+    expect(c.querySelector('[data-q="mark"]').textContent).toBe("new");
+    const order = [...c.querySelectorAll('[data-q="answer"] .md, [data-q="follow-up"] .qa-fuq')].map((e: any) => e.textContent.trim());
+    expect(order).toEqual(["Yes. Want me to ask the Lead?", "yes, do that", "the Lead says go", "and U5?", "after U4"]);
+    expect(c.textContent).not.toContain("earlier in this thread");
+    expect(c.querySelectorAll('[data-q="answer-new"]').length).toBe(1);
+    expect(c.querySelectorAll('[data-q="fu-box"]').length).toBe(1);
+    const last = c.querySelector(".qa-body").lastElementChild;
+    expect(last.getAttribute("data-q")).toBe("fu-box");
+    expect(c.querySelector('[data-q="fu-count"]').textContent).toBe("+2 follow-ups");
+    expect(c.querySelector(".qa-when").textContent).toContain("last activity");
+    await t.click(c.querySelector('[data-q="fold"]'));
+    expect(c.querySelector(".qa-body").hidden).toBe(true);
+    expect(c.querySelector('[data-q="fu-count"]').closest("[hidden]")).toBeNull();
+    // a card with no answer has no box
+    expect(card(t, ids.w1).querySelector('[data-q="fu-box"]')).toBeNull();
+    // seen marks the root: the follow-up's answer is seen too
+    await t.until(() => newAnswerCount(s) === 0);
+    expect(t.posts.filter((p) => p.url === "api/asked-seen").flatMap((p) => p.body.ids)).toContain(ids.r);
+    expect(t.r.errors).toEqual([]);
+  } finally { await t.close(); }
+});
+
+test("follow-ups: the box counts, sends (Sending…), and hands back to a waiting follow-up; a refusal keeps the text", async () => {
+  const s = store(), ids = thread(s), t = await page(s);
+  try {
+    t.w.location.hash = "#questions"; await t.until(() => t.rows().length);
+    const c = () => card(t, ids.r), box = () => c().querySelector('[data-q="fu-box"]');
+    expect(box().querySelector('[data-q="fu-send"]').disabled).toBe(true);
+    await t.type(box().querySelector('[data-q="fu-in"]'), "x".repeat(4001));
+    expect(box().querySelector('[data-q="fu-left"]').textContent).toBe("-1 left");
+    expect(box().querySelector('[data-q="fu-send"]').disabled).toBe(true);
+    // a refusal (the member ended) reads in the box with the text kept
+    s.db.run("UPDATE members SET status = 'gone' WHERE role = 'thinker'");
+    await t.type(box().querySelector('[data-q="fu-in"]'), "go on");
+    expect(box().querySelector('[data-q="fu-left"]').textContent).toBe("3995 left");
+    await t.click(box().querySelector('[data-q="fu-send"]'));
+    await t.until(() => box().querySelector('[data-q="fu-err"]'));
+    expect(box().querySelector('[data-q="fu-err"]').textContent).toContain("no running member 'thinker'");
+    expect(box().querySelector('[data-q="fu-in"]').value).toBe("go on");
+    expect(t.posts.at(-1)).toEqual({ url: "api/ask", body: { follow_up: ids.a3, text: "go on", project: "fx", squad: "demo", role: "thinker" } });
+    s.db.run("UPDATE members SET status = 'running' WHERE role = 'thinker'");
+    // sending: the button reads Sending… until the post answers
+    const real = t.w.fetch; let release: () => void = () => {};
+    t.w.fetch = async (url: string, init?: any) => { if (url === "api/ask") await new Promise<void>((r) => { release = r; }); return real(url, init); };
+    box().querySelector('[data-q="fu-send"]').dispatchEvent(new t.w.MouseEvent("click", { bubbles: true })); await t.wait(30);
+    expect(box().querySelector('[data-q="fu-send"]').textContent).toBe("Sending…");
+    expect(box().querySelector('[data-q="fu-send"]').disabled).toBe(true);
+    release();
+    await t.until(() => !box());
+    const w = c().querySelector('[data-q="fu-waiting"]');
+    expect(w.textContent).toBe("waiting for thinker");
+    const f3 = Number((s.db.query("SELECT MAX(id) AS id FROM messages WHERE kind = 'question'").get() as any).id);
+    expect(s.db.query("SELECT reply_to, to_role FROM messages WHERE id = ?").get(f3)).toEqual({ reply_to: ids.a3, to_role: "thinker" });
+    await t.until(() => c().querySelectorAll('[data-q="follow-up"]').length === 3 && c().querySelector('[data-q="mark"]').textContent === "new");
+    expect(c().querySelector('[data-q="fu-count"]').textContent).toBe("+3 follow-ups");
+    // the box comes back under the new answer
+    reply(s, thinker, f3, "done");
+    t.w.location.hash = "#questions?state=new";
+    await t.until(() => c() && c().querySelector('[data-q="fu-box"]'));
+    expect(c().querySelector('[data-q="fu-waiting"]')).toBeNull();
+    expect(t.r.errors).toEqual([]);
+  } finally { await t.close(); }
+});

@@ -144,7 +144,7 @@ has "rejoin connected" "join: connected" "$out"
 rc=0; out="$(FAKE_GH_LOOP_KEYRING="$TMP/gh-seen" DS_JOIN_DOCTOR_WAIT_S=60 join_doc "127.0.0.1:$PORT")" || rc=$?
 LOOP="$(loop_pid)"; OWN_PIDS="$OWN_PIDS $LOOP"
 eq "doctor step: exit 0" "$rc" 0
-has "doctor step: github login fail" "github login fail" "$out"
+has "doctor step: github login fail" "FAIL  github login" "$out"
 has "doctor step: the fix" "fix: " "$out"
 eq "doctor step: ends with the closing line" "$(tail -n 1 <<<"$out")" "join: joined, but work will fail here until this is fixed"
 

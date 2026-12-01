@@ -18,8 +18,8 @@ import { run as askCli } from "../../bin/commands/ask.ts";
 import { run as askedCli } from "../../bin/commands/asked.ts";
 import { OperatorRefusal, askCore, seenCore } from "../../bin/board/operator-writes.ts";
 import { askedJson, messagesJson } from "../../bin/board/board-data.ts";
-import { askedList, newAnswerCount } from "../../bin/loop/messages/asked.ts";
-import { inbox, reply, sendMessage, waitingFor, type Message } from "../../bin/loop/messages/messages.ts";
+import { QUOTE_MAX, askedList, askedText, newAnswerCount } from "../../bin/loop/messages/asked.ts";
+import { ANSWERED_BY, inbox, line, reply, sendMessage, waitingFor, type Message } from "../../bin/loop/messages/messages.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const FIXTURE = join(ROOT, "tests", "fixtures", "loop", "state");
@@ -195,6 +195,116 @@ describe("ask and answer (U1)", () => {
     const s = imported();
     askCore(s, { project: "fx", squad: "demo", text: "from mcp" }, "mcp:phone");
     expect((s.db.query("SELECT payload FROM events WHERE kind = 'message_sent' ORDER BY id DESC LIMIT 1").get() as Row).payload).toContain('"via":"mcp:phone"');
+  });
+});
+
+describe("follow-ups (U5)", () => {
+  const follow = (s: Store, answer: number, text = "yes, do that", b: Record<string, unknown> = {}) =>
+    Number(askCore(s, { follow_up: answer, text, ...b }, "board").id);
+  const answerOf = (s: Store, q: number, body: string, who = thinker, at?: number) =>
+    ((at ? reply(s, who, q, body, at) : reply(s, who, q, body)) as { message: Message }).message.id;
+  const list = (s: Store, o = {}) => askedList(s, o) as { asked: any[]; older: string | null; new_answers: number };
+
+  test("a follow-up links to the answer, quotes it after the marker, reaches the same member and shows on one card", () => {
+    const s = imported();
+    const q = ask(s, "why X?\nsecond line");
+    const a = answerOf(s, q, "because Z. Want me to ask the Lead?");
+    expect(seenCore(s, { ids: [q] }, "board").new_answers).toBe(0);
+    const f = follow(s, a);
+    const m = row(s, f);
+    expect(m).toMatchObject({ kind: "question", from_role: "operator", needs_reply: 1, reply_to: a, to_role: "thinker", project: "fx", squad: "demo", subject: "Follow-up: yes, do that" });
+    expect(m.body).toBe(`yes, do that\n\n--- earlier in this thread: #${q} / #${a} ---\nThe operator asked (#${q}):\n> why X?\n> second line\n\n`
+      + `thinker answered (#${a}):\n> because Z. Want me to ask the Lead?`);
+    const ib = inbox(s, thinker);
+    expect(ib.map((x) => x.id)).toEqual([f]);
+    expect(line(ib[0])).toBe(`#${f} [question, needs reply, re #${a}] from operator — Follow-up: yes, do that`);
+    // The root stays answered by its own answer; the card waits on the follow-up.
+    expect(row(s, q).replied_at).not.toBeNull();
+    expect(s.db.query(`SELECT ${ANSWERED_BY} AS by FROM messages m WHERE m.id = ?`).get(q)).toEqual({ by: a });
+    let l = list(s);
+    expect(l.asked).toHaveLength(1);
+    expect(l.asked[0]).toMatchObject({ id: q, state: "waiting", answers: [{ id: a, seen: true }], follow_ups: [{ id: f, text: "yes, do that", state: "waiting", answers: [] }] });
+    const b = answerOf(s, f, "asked the Lead: it says go");
+    l = list(s);
+    expect(l.asked.map((x) => x.id)).toEqual([q]);
+    expect(l.asked[0]).toMatchObject({ state: "new", seen: false, follow_ups: [{ id: f, state: "new", answers: [{ id: b, body: "asked the Lead: it says go", seen: false }] }] });
+    expect(l.new_answers).toBe(1);
+    expect(newAnswerCount(s)).toBe(1);
+    expect((askedList(s, { state: "new" }) as any).asked.map((x: any) => x.id)).toEqual([q]);
+    // Seeing the card (its root id) clears the follow-up's answer; a follow-up id is no card.
+    expect(seenCore(s, { ids: [f] }, "board")).toEqual({ seen: [], new_answers: 1 });
+    expect(seenCore(s, { ids: [q] }, "board")).toEqual({ seen: [q], new_answers: 0 });
+    expect(row(s, b).read_at).not.toBeNull();
+    expect(list(s).asked[0]).toMatchObject({ state: "answered", seen: true, follow_ups: [{ state: "answered" }] });
+  });
+
+  test("a second follow-up quotes only the first follow-up's own text; a long answer is cut with where to read the rest", () => {
+    const s = imported();
+    const q = ask(s, "first?");
+    const f1 = follow(s, answerOf(s, q, "one"), "second?");
+    const long = "y".repeat(QUOTE_MAX + 200);
+    const a1 = answerOf(s, f1, long);
+    const f2 = follow(s, a1, "third?");
+    const body = String(row(s, f2).body);
+    expect(body.match(/--- earlier in this thread/g)).toHaveLength(1);
+    expect(body).toContain(`--- earlier in this thread: #${f1} / #${a1} ---\nThe operator asked (#${f1}):\n> second?\n\n`);
+    expect(body).not.toContain("first?");
+    expect(body).toContain(`> ${"y".repeat(QUOTE_MAX)}\n> … (the rest: ds msg show ${a1})`);
+    expect(body).not.toContain("y".repeat(QUOTE_MAX + 1));
+    expect(askedText(body)).toBe("third?");
+    expect(list(s).asked[0].follow_ups.map((x: any) => [x.id, x.text])).toEqual([[f1, "second?"], [f2, "third?"]]);
+  });
+
+  test("the card sorts by its newest question or answer; older › pages by cards, never by follow-ups", () => {
+    const s = imported();
+    const q1 = ask(s, "old"), q2 = ask(s, "middle"), q3 = ask(s, "new");
+    s.db.run("UPDATE messages SET sent_at = ? WHERE id = ?", [T, q1]);
+    s.db.run("UPDATE messages SET sent_at = ? WHERE id = ?", [T + 10, q2]);
+    s.db.run("UPDATE messages SET sent_at = ? WHERE id = ?", [T + 20, q3]);
+    const a = answerOf(s, q1, "answer", thinker, T + 30);
+    const f = follow(s, a, "more?");
+    s.db.run("UPDATE messages SET sent_at = ? WHERE id = ?", [T + 40, f]);
+    expect(list(s).asked.map((x) => [x.id, x.activity])).toEqual([[q1, T + 40], [q3, T + 20], [q2, T + 10]]);
+    answerOf(s, f, "more", thinker, T + 50);
+    const p1 = list(s, { limit: 2 });
+    expect(p1.asked.map((x) => x.id)).toEqual([q1, q3]);
+    expect(p1.asked[0].activity).toBe(T + 50);
+    const p2 = list(s, { limit: 2, before: p1.older });
+    expect(p2.asked.map((x) => x.id)).toEqual([q2]);
+    expect(p2.older).toBeNull();
+  });
+
+  test("refused: an older answer, a non-answer id, a thread still waiting, an ended member, another member; the limit counts only the text", () => {
+    const s = imported();
+    const q = ask(s, "why?");
+    const a1 = answerOf(s, q, "one"), a2 = answerOf(s, q, "two");
+    expect(refusal(() => follow(s, a1))).toEqual({ status: 409, message: `#${a1} is not the newest answer in its thread: follow up on #${a2}` });
+    expect(refusal(() => follow(s, q))).toMatchObject({ status: 404 });
+    expect(refusal(() => follow(s, 999999))).toMatchObject({ status: 404 });
+    const other = sendMessage(s, { to: { project: "fx", squad: "demo", role: "lead", suffix: "" }, from: { project: "fx", squad: "demo", role: "thinker", suffix: "", member: THINKER }, subject: "s", body: "b" }).message.id;
+    expect(refusal(() => follow(s, other))).toMatchObject({ status: 404 });
+    expect(refusal(() => askCore(s, { follow_up: "x", text: "hi" }, "board"))).toMatchObject({ status: 400 });
+    expect(refusal(() => follow(s, a2, "x", { role: "lead" }))).toMatchObject({ status: 409 });
+    expect(refusal(() => follow(s, a2, "x", { squad: "other" }))).toMatchObject({ status: 409 });
+    expect(refusal(() => follow(s, a2, "x".repeat(4001)))).toMatchObject({ status: 400 });
+    const f = follow(s, a2, "y".repeat(4000), { project: "fx", squad: "demo", role: "thinker" });
+    expect(String(row(s, f).body).length).toBeGreaterThan(4000);
+    expect(refusal(() => follow(s, a2))).toMatchObject({ status: 409 });
+    const b = answerOf(s, f, "three");
+    s.db.run("UPDATE members SET status = 'gone' WHERE wt = ?", [THINKER]);
+    expect(refusal(() => follow(s, b))).toMatchObject({ status: 404, message: "no running member 'thinker' in squad 'demo'" });
+  });
+
+  test("a follow-up on a builder's answer with no role given goes to that builder", () => {
+    const s = imported();
+    const bwt = (s.db.query("SELECT wt FROM members WHERE role = 'builder'").get() as Row).wt as string;
+    const builder = { project: "fx", squad: "demo", role: "builder", suffix: "u1-spike-loop-as-coordinator", member: bwt };
+    const q = ask(s, "status?", "builder-u1-spike-loop-as-coordinator");
+    const a = answerOf(s, q, "half done", builder);
+    const f = follow(s, a, "and now?");
+    expect(row(s, f)).toMatchObject({ to_role: "builder", to_suffix: "u1-spike-loop-as-coordinator", reply_to: a });
+    expect(String(row(s, f).body)).toContain(`builder-u1-spike-loop-as-coordinator answered (#${a}):`);
+    expect(inbox(s, builder).map((x) => x.id)).toEqual([f]);
   });
 });
 
