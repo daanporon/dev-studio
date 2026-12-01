@@ -1,14 +1,9 @@
 # Trial: treehouse worktrees (orca-backend-alternatives U16e)
 
-**Status: not run.** This page is the runbook and the empty record for the live trial. The live run waits for
-four things:
-
-- the shadow exit (`docs/backends/shadow.md`, earliest 2026-11-30);
-- the operator's go for the trial project and the loop restart (the board question `trial-live-go`);
-- a host update;
-- treehouse installed on the host. This unit installed nothing on the host.
-
-Nothing under "Record" is filled in yet.
+**Status: run on 2026-12-01.** Both squads reached merged PRs, no lease was left after close, and the test
+project is down. Two steps were not run or not finished as written: the loop restart (step 6, skipped on the
+operator's say-so because the host runs other live squads) and the take-down, which needed a manual pool release
+first (see "Failures"). Every Treehouse Builder got a fresh slot, so no warm-slot start was measured.
 
 The trial runs a squad on the `tmux` backend with `worktree_provider treehouse`. Each member then sits in a
 leased slot of treehouse's warm pool instead of a fresh `git worktree add`. A returned slot keeps its
@@ -133,18 +128,50 @@ measure against.
      trial repo, which must show no slot leased to `ds:<trial>:…`.
    - The next host tidy pass (`ds observed cleanup`) lists no pool slot.
 
-## Record (fill in when run)
+## Record
 
-- Trial project and the two squads (git, treehouse): _
-- Merged PR(s): _
-- Lease ids per member (from `ds treehouse-drill leases <trial> --json`): _
-- Drill on the trial repo (`drill.json`): pooled and fresh medians: _
-- Live start to first test, at least 3 Builders each (member, start, first test, seconds, cold or warm slot):
-  - git: _
-  - treehouse: _
-- Forced crash: time, member, restart event id (`member_started`), lease id before and after: _
-- Leases before and after the loop restart: _
-- `treehouse status` after close: _
-- `ds treehouse-drill leases <trial>` after close (problems: 0?): _
-- Host tidy pass after close: any pool slot listed? _
-- Failures (contract calls, cards, leases left over) and the fix or follow-up unit for each: _
+- Trial project and the two squads (git, treehouse): project `treehouse-trial` (this repo's GitHub URL, backend `tmux`,
+  Claude-only roster, treehouse v3.1.8 in `~/.local/bin`, host at `255e0e6`). Git squad `bin-helper-unit-tests`
+  (squad 188, provider `git`); Treehouse squad `unit-tests-for-helpers` (squad 189, provider `treehouse`).
+- Merged PRs: git squad #350 (`canRestartRole`), #351 (derive), #352 (update-job helpers); Treehouse squad #353
+  (`attachLine`), #354 (`free-port`). #355 (Treehouse unit u3, start-failed) was dropped, not merged: its CI was
+  red on a shard-order test that was already fragile, and the operator closed it and cancelled the unit.
+- Lease ids per member (Treehouse squad, slot, from `ds treehouse-drill leases treehouse-trial --json`): Lead
+  `a0a260c096ee805b77408103609f77ad` (slot 1), Thinker `4e128b1e597c06de8081870c6d6cb82e` (2), u3 Builder
+  `8682729ffff1c1bb6f1d9a93466c9865` (3), u2 Builder `bacb992184213ee1cff3ff0cb64271b2` (4), u1 Builder
+  `33e0e6a2df73d0c7c6985bfa558dfba6` (5).
+- Drill on the trial repo (`bun install --frozen-lockfile && bun test tests/loop/kinds.test.ts`, n=3): pooled
+  median 1758 ms (create 499, test 1415), fresh git median 1500 ms (create 123, test 1361). Fresh won: a repo
+  this small has little to keep warm.
+- Live start to first test (member started to the first Bash turn that runs `bun test`; a unit's own
+  `member_started` event; all Treehouse slots were cold):
+  - git (started 13:43:20Z): u3 update-job 14.6 s, u2 restart-roles 23.9 s, u1 derive 28.5 s.
+  - treehouse (started 13:50:47-48Z, cold slots 3, 4, 5): u2 free-port 31.6 s, u3 start-failed 36.4 s,
+    u1 attach-line 37.1 s. Each Builder leased a new slot, so the pool gave no head start: Treehouse was slower
+    here, and the run does not show the warm-slot gain the page was written to test.
+- Forced crash: 13:51:32Z, u3 Builder (slot 3), `bin/host/shadow-drill.sh crash` killed 5 processes. The loop
+  started it again at 13:51:37Z (`member_started` event 939300). Lease before and after:
+  `8682729ffff1c1bb6f1d9a93466c9865`, same slot; `ds events --kind worktree_created` has one event for the path;
+  `leases` reported 0 problems.
+- Leases before and after the loop restart: not run (step 6 skipped; the host runs other live squads).
+- `treehouse status` after close: slots 1-5 `available`, none leased to `ds:treehouse-trial:…`.
+- `ds treehouse-drill leases treehouse-trial` after close (problems: 0?): yes, 0 problems; all 5 rows `gone`,
+  each slot available with no lease, including the cancelled u3 Builder's.
+- Host tidy pass after close: no pool slot listed. Class `d` listed only the git squad's
+  `ds-treehouse-trial-*` worktrees under `~/dev-studio-worktrees`; class `b` rows were Claude session folders.
+- Take-down (`docs/backends/side-by-side.md`, step 4): the first `ds remove-project treehouse-trial` refused and
+  changed nothing, listing the five pool folders. After `treehouse destroy
+  ~/.treehouse/treehouse-trial-144c14 --all --yes` (dry run first: all 5 `disposable`, 72.7 MiB, slots
+  clean on merged commits), `git worktree list` showed the repo and the Studio only. The second run succeeded (request 13795; "Removed treehouse-trial", archive `state/.removed/treehouse-trial-2026-12-01`):
+  `state/treehouse-trial` is archived at `state/.removed/treehouse-trial-2026-12-01`, the `ds-treehouse-trial` tmux
+  server and the Studio worktree are gone (its branch is kept as `ds-treehouse-trial-studio-removed-2026-12-01`),
+  the repo clone stays. An empty pool folder with treehouse's state files remains at
+  `~/.treehouse/treehouse-trial-144c14`.
+- Failures (contract calls, cards, leases left over) and the fix or follow-up unit for each:
+  - `ds up` refused to run from a squad role (by design): the operator ran it. No fix needed.
+  - `ds remove-project` does not release a Treehouse pool: it refused on the 5 slot folders and suggested
+    `git worktree remove`, which would leave treehouse's metadata wrong. Follow-up unit: have it call the
+    provider's release (`treehouse destroy <pool> --all`, dry run first) or name that command in the refusal.
+  - #355 (red CI, shard-order test fragility): dropped; its lease came back on cancel. A separate test fix is not
+    part of this trial.
+  - No lease was left over, no contract call failed and no card was raised by the loop.
