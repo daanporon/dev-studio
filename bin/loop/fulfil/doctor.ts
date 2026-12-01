@@ -20,24 +20,42 @@ type Block = { host: string; checks: Check[] };
 const line = (check: string, status: Check["status"], detail: string, fix: string): Check => ({ check, status, detail, fix });
 const when = (t: number | null) => (t ? new Date(t * 1000).toISOString().slice(0, 16).replace("T", " ") + "Z" : "an unknown time");
 
-/** One accepted side host's block, asked through its link; never throws, never waits past `capMs`. */
-export async function hostBlock(store: Store, host: string, mainRev: string, jobs: JobOpts, capMs: number, ask = doctorOn): Promise<Block> {
+const LINK_CLOSED = /ECONNRESET|socket connection was closed|socket (?:was )?(?:closed|reset)|closed the link|link (?:was )?(?:closed|reset)/i;
+/** The first line of an error, its `host <h>: doctor: ` prefix gone, cut at a word boundary under 200 characters. */
+function reason(host: string, m: string): string {
+  let r = (m.split("\n")[0] ?? "").trim();
+  const pre = `host ${host}: doctor: `;
+  if (r.startsWith(pre)) r = r.slice(pre.length);
+  if (r.length > 200) { const cut = r.lastIndexOf(" ", 200); r = r.slice(0, cut > 0 ? cut : 200).trimEnd() + "…"; }
+  return r;
+}
+
+/** One accepted side host's block, asked through its link; never throws, never waits past `capMs`. A dropped link (the side's
+ *  loop restarting after an update) is asked once more after `retryMs`; the one `late` timer still bounds both asks. */
+export async function hostBlock(store: Store, host: string, mainRev: string, jobs: JobOpts, capMs: number, ask = doctorOn, retryMs = 3000): Promise<Block> {
   const link = hostLink(store, host);
   if (link.state !== "online") {
     return { host, checks: [line("link", "fail", `link down since ${when(link.since)}`, "start its side loop (ds join <main> on it)")] };
   }
-  let t: ReturnType<typeof setTimeout> | undefined;
+  let t: ReturnType<typeof setTimeout> | undefined, w: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<"late">((res) => { t = setTimeout(() => res("late"), capMs); });
+  const asked = async (): Promise<DoctorAnswer> => {
+    try { return await ask(host, jobs); } catch (e) {
+      if (/unknown job/.test((e as Error).message)) throw e;
+      await new Promise((r) => { w = setTimeout(r, retryMs); });
+      return await ask(host, jobs);
+    }
+  };
   try {
-    const a = await Promise.race([ask(host, jobs), late]);
+    const a = await Promise.race([asked(), late]);
     if (a === "late") return { host, checks: [line("doctor", "fail", `no answer in ${Math.round(capMs / 1000)}s`, "run ds doctor again; a host that never answers has a stuck side loop")] };
-    const ans = a as DoctorAnswer;
-    return { host, checks: [...ans.checks, versionCheck(ans.commit, mainRev)] };
+    return { host, checks: [...a.checks, versionCheck(a.commit, mainRev)] };
   } catch (e) {
-    const m = (e as Error).message;
+    const m = (e as Error).message ?? String(e);
     if (/unknown job/.test(m)) return { host, checks: [line("doctor", "warn", "runs an older dev-studio: it does not know the doctor job", "ds update on main reaches it")] };
-    return { host, checks: [line("doctor", "fail", `no answer: ${m.slice(0, 160)}`, "check the link (ds board, hosts), then run ds doctor again")] };
-  } finally { clearTimeout(t); }
+    if (LINK_CLOSED.test(m)) return { host, checks: [line("doctor", "fail", "no answer: the link closed while asking (its loop may be restarting)", "run ds doctor again in a minute; if it keeps failing, check the link (ds board, hosts)")] };
+    return { host, checks: [line("doctor", "fail", `no answer: ${reason(host, m)}`, "check the link (ds board, hosts), then run ds doctor again")] };
+  } finally { clearTimeout(t); clearTimeout(w); }
 }
 
 export function doctor(opts: Pick<Opts, "deps" | "repos" | "roots" | "capMs"> = {}): Fulfiller {
