@@ -254,6 +254,20 @@ html{scrollbar-gutter:stable} html:has(.modal){overflow:hidden;overscroll-behavi
 .lnrow{display:flex;align-items:center;gap:10px;padding:8px 14px;border-top:1px solid var(--line);cursor:pointer;font-size:12.5px;color:var(--mut)}
 .lnrow:hover{background:var(--panel2)} .lnrow .sp{flex:1}
 .lnrow .hint{color:var(--mut);opacity:.8;font-size:12px}
+/* Phone, main page: a Needs-you row is the kind pill and meta on one line (only the squad name is cut), the title and text, then the PR chip and buttons; the tiles are three per row. */
+@media (max-width:600px){
+.tiles{grid-template-columns:repeat(3,minmax(0,1fr))} .tiles .tile:last-child:nth-child(3n+1),.tiles .aflag{grid-column:1/-1}
+.tile .tv{font-size:17px} .tile .td{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qnote{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
+.qnote .l1{display:contents} .qnote .sp{display:none}
+.qnote>*{order:2;flex:1 1 100%;margin-top:0}
+.qnote .l1>.kind,.qnote .l1>.sq{order:1}
+.qnote .l1>.kind{flex:none}
+.qnote .l1>.sq{flex:1 1 0;min-width:0;display:flex;white-space:nowrap}
+.qnote .sqn{min-width:0;overflow:hidden;text-overflow:ellipsis} .qnote .sqx{flex:none}
+.qnote .l1>.qpr,.qnote .l1>button{order:3;flex:0 0 auto} .qnote .qpr .prchip{margin-left:0}
+.lnrow{flex-wrap:wrap;gap:4px 10px} .lnrow>span:first-child{order:1;white-space:nowrap} .lnrow>.sp{order:1} .lnrow>select,.lnrow>button{order:2} .lnrow>.hint{order:3;flex:1 1 100%}
+}
 .lnnote{padding:8px 14px 8px 34px;border-top:1px solid var(--line);font-size:12.5px;color:var(--mut)}
 .lnnote .l1{display:flex;align-items:center;gap:8px;flex-wrap:wrap} .lnnote .sp{flex:1}
 .lnnote .sq{font:12px var(--mono)} .lnnote .l2{color:var(--text,inherit);margin-top:3px}
@@ -1167,10 +1181,12 @@ function githubTile(g) {
   if (g.level === "low") return { level: "warn", tip, detail: "GitHub API " + g.pct + "% \u00b7 resets " + at(g.reset_at) };
   return { level: "", detail: "", tip };
 }
+// On a phone a tile's detail is cut to one line, so its full text is the detail's own tooltip.
+const tdTitle = (el) => { if (el && typeof matchMedia === "function" && matchMedia("(max-width:600px)").matches) el.title = el.textContent.trim(); };
 function Tile({ label, value, detail, level, on, pressed, title, bar }) {
   const c = "tile" + (level === "warn" || level === "crit" ? " " + level : "");
   const tb = typeof bar === "number" && isFinite(bar) ? html`<div class="tbar"><i style=${{ width: Math.max(0, Math.min(100, bar)) + "%" }}></i></div>` : null;
-  const body = html`<div class="tl">${label}</div><div class="tv">${value}</div>${tb}<div class="td">${detail || "\u00a0"}</div>`;
+  const body = html`<div class="tl">${label}</div><div class="tv">${value}</div>${tb}<div class="td" ref=${tdTitle}>${detail || "\u00a0"}</div>`;
   return on ? html`<button class=${c} aria-pressed=${pressed} title=${title} onClick=${on}>${body}</button>` : html`<div class=${c} title=${title}>${body}</div>`;
 }
 // ---- Flow section (U2): the project-wide stage kanban from board.json's `flow` ----
@@ -2221,7 +2237,7 @@ function PrChip({ pr }) {
 // stops the click so the question row's answer overlay does not open.
 function QPr({ pr }) {
   if (!pr) return null;
-  return html`<span onClick=${(e) => e.stopPropagation()}><${PrChip} pr=${{ num: pr.num, status: pr.state, url: pr.url }} /></span>`;
+  return html`<span class="qpr" onClick=${(e) => e.stopPropagation()}><${PrChip} pr=${{ num: pr.num, status: pr.state, url: pr.url }} /></span>`;
 }
 
 // A question's one-line text: a bare http(s) URL is a link, and #<n> is one when the squad has a repo slug (U87).
@@ -5384,7 +5400,7 @@ function App() {
       const who = debrief ? "Debrief · " + dTopic : brief ? "Brief" : sqName(n) + (n.about ? " · " + n.about : "");
       const asker = !brief && n.from && !who.includes(n.from) ? " · from " + n.from : "";
       return html`<div key=${nkey(n)} class="qnote" onClick=${() => openNeed(n)}>
-        <div class="l1">${!brief && !debrief && html`<span class=${"kind " + n.kind}>${n.kind}</span>`}<span class="sq">${who}${asker} · <span class=${"ag" + ((n.age_min || 0) > 24 * 60 ? " old" : "")}>${fmtAge(n.age_min)}</span></span><span class="sp"></span>
+        <div class="l1">${!brief && !debrief && html`<span class=${"kind " + n.kind}>${n.kind}</span>`}<span class="sq"><span class="sqn" title=${who}>${who}</span>${asker && html`<span class="sqx"> · from ${n.from}</span>`}${fmtAge(n.age_min) && html`<span class="sqx"> · <span class=${"ag" + ((n.age_min || 0) > 24 * 60 ? " old" : "")}>${fmtAge(n.age_min)}</span></span>`}</span><span class="sp"></span>
           ${n.pr && html`<${QPr} pr=${n.pr} />`}
           ${cardActions(n, data).filter((a) => a.card !== false).map((a) => html`<button key=${a.key} class=${a.cls} data-ev=${a.key === "mark-read" || a.key === "open-debrief" || a.key === "open-doc" ? a.key : null} onClick=${(e) => { e.stopPropagation(); runCardAction(n, a); }}>${a.label}</button>`)}</div>
         <div class="l2">${linkedQ(n.title, n.repo_slug)}</div>
