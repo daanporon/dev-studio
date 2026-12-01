@@ -308,6 +308,12 @@ With no side host the panel and the tile show main alone, with no section headin
 **Drain a side host:** `bin/ds host drain <name>` stops new starts there. The members it already runs carry on, finish
 and may restart there. `bin/ds host undrain <name>` lets it take new starts again. `ds host list` shows `draining`.
 
+**Drain from the board:** Settings → Hosts has **Drain** (then **Undrain**) on each side host's row, the same write as
+`ds host drain` (event `host_drain_set`, `by: board`); main's row has none. While it drains the row shows how many members
+still run there ("0 running: safe to switch off"). **Move all to main** (shown while draining with members running) files one
+move per member, as **Move to main** on each does; the row lists each one: waiting for idle, moved, or refused with the reason.
+A side Builder's unit window has **Move to main** next to `on <host>`, and says `moving to main` while a move is open.
+
 **Move one member to main:** open the member's ⋯ menu in the squad's crew list and press **Move to main**. Once the
 member is idle, it writes a journal checkpoint; a Builder commits its work first. The loop then pushes the Builder's
 branch from the side host, closes the member there and starts it again on main when main has room (a Builder's unit
