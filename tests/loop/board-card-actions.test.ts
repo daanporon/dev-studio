@@ -87,3 +87,18 @@ test("a question card's doc window has Answer, which opens the question's card",
     expect(r.errors).toEqual([]);
   } finally { await w.happyDOM.close(); }
 });
+
+test("mobile-layout-fixes U1: a Needs-you row's meta prints the age separator only with an age, and keeps the squad name apart", async () => {
+  const noAge = { ...done, age_min: null }, aged = { ...done, id: "d2", age_min: 7, from: "lead" };
+  const { w, doc, wait } = await rig({ ...board, needs_you: [noAge, aged], loop_notes: [] });
+  try {
+    await wait();
+    const metas = [...doc.querySelectorAll(".qnote .sq")].map((e: any) => e.textContent.trim());
+    expect(metas.length).toBe(2);
+    for (const m of metas) expect(m.endsWith("·")).toBe(false);
+    const bare = doc.querySelectorAll(".qnote .sq")[0];
+    expect(bare.querySelector(".ag")).toBeNull();
+    expect(bare.querySelector(".sqn").getAttribute("title")).toBe(bare.querySelector(".sqn").textContent);
+    expect(metas[1]).toMatch(/· from lead · 7m$/);
+  } finally { await w.happyDOM.close(); }
+});
