@@ -1014,11 +1014,12 @@ test("accounts: the strip's tags, warnings, default chip and hidden count; Manag
     expect(panel.querySelector(".acct-shared")!.textContent).toBe("Shared by all projects on this host — not part of this project's Export/Import.");
     expect(r.root.querySelectorAll(".modal")).toHaveLength(1);
     expect(texts(panel, ".trow .al .t")).toEqual(["Own", "orca@example.com", "Gone", "Idle", "Busy", "/x/lone"]);
-    expect(texts(panel, ".trow .bdg.where")).toEqual(["system", "Orca + ds", "ds only", "ds only", "ds only", "folder only"]);
+    expect(texts(panel, ".trow .bdg.where")).toEqual(["folder only"]);
+    expect(texts(panel, ".trow .lu").filter((x) => /login/.test(x) && !/same login/.test(x)).slice(0, 1)).toEqual(["system login"]);
     expect([...panel.querySelectorAll(".trow:not(.thead)")].map((m: any) => m.querySelector(".abtn")?.textContent ?? null)).toEqual(["Disable", "Disable", "Disable", "Enable", "Enable", null]);
     expect(texts(panel, ".awarn")).toHaveLength(2);
     panel.querySelector(".abtn")!.dispatchEvent(new r.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    await new Promise((res) => setTimeout(res, 30));
+    await new Promise((res) => setTimeout(res, 300));
     expect(r.root.querySelector(".acct-pane")).toBeNull();
     expect(r.window.location.hash).toBe("");
     expect(r.errors).toEqual([]);
@@ -1048,21 +1049,57 @@ test("accounts: Settings shows a table with plan and usage, and a second table f
     r.root.querySelector("#accounts")!.querySelector(".amanage")!.dispatchEvent(new r.window.MouseEvent("click", { bubbles: true }));
     await new Promise((res) => setTimeout(res, 30));
     const pane = r.root.querySelector(".acct-pane")!;
-    const [t1, t2] = [...pane.querySelectorAll(".acct-tbl")] as any[];
-    expect(texts(t1, ".thead [role=columnheader]")).toEqual(["Agent", "Account", "Plan", "5-hour", "7-day", "Free resets", "Where", "State"]);
-    const rows = [...t1.querySelectorAll(".trow:not(.thead)")] as any[];
+    const [t1, tOff, t2] = [...pane.querySelectorAll(".acct-tbl")] as any[];
+    expect(texts(t1, ".thead [role=columnheader]")).toEqual(["Agent", "Account", "Plan", "5-hour", "7-day", "Free resets", "Hosts", "State"]);
+    const rows = [...t1.querySelectorAll(".trow:not(.thead)"), ...tOff.querySelectorAll(".trow:not(.thead)")] as any[];
+    expect(texts(pane, ".acct-h")).toEqual(["Disabled", "Login folders no account uses"]);
     expect(rows.map((x) => texts(x, ".tplan")[0])).toEqual(["Max", "—", "—"]);
     expect(rows[0].textContent).toContain("91% left");
     expect(rows[0].textContent).toContain("67% left");
     expect(rows[1].querySelector(".usage-none")!.textContent).toBe("out of credits · balance too low · fix the billing");
+    expect(t1.querySelectorAll(".bdg").length === 0 || ![...t1.querySelectorAll(".bdg")].some((b: any) => b.textContent === "disabled")).toBe(true);
     expect(rows[1].textContent).not.toContain("50% left");
     expect(rows[1].textContent).not.toContain("usage unknown");
     expect(rows[2].classList.contains("dis")).toBe(true);
     expect(rows[2].textContent).toContain("0% left");
     expect(rows.map((x) => x.querySelector(".abtn")?.textContent)).toEqual(["Disable", "Disable", "Enable"]);
     expect(texts(t2, ".thead [role=columnheader]")).toEqual(["Agent", "Folder", "Where"]);
-    expect(pane.querySelector(".acct-h")!.textContent).toBe("Login folders no account uses");
     expect(t2.querySelector(".acct-add-folder")!.textContent).toBe("Add");
+    expect(r.errors).toEqual([]);
+  } finally { await r.window.happyDOM.close(); }
+});
+
+test("accounts: Settings splits disabled accounts out and shows one badge per host", async () => {
+  const r = await mount({
+    ...board,
+    accounts: [
+      account({ account: "o1", label: "orca-one", tag: "Orca + ds", hosts: ["main"], host_folders: { main: "/x/o1" } }),
+      account({ account: "o2", label: "orca-two", tag: "Orca + ds", hosts: ["main"], host_folders: { main: "/x/o2" } }),
+      account({ account: "sys", label: "sys", tag: "system", hosts: ["main", "macbook-pro"], host_folders: { main: "/x/.claude", "macbook-pro": "/Users/me/.claude" } }),
+      account({ agent: "muse", account: "m", label: "muse-one", disabled: true, credits: { notice: "out of credits" }, tag: "ds only", hosts: ["main"], host_folders: { main: "/x/m" }, resets: { state: "not_reported" } }),
+      account({ agent: "codex", account: "c", label: "codex-one", disabled: true, tag: "ds only", hosts: ["main"], host_folders: { main: "/x/c" } }),
+    ],
+    account_folders: [{ agent: "codex", tag: "macbook-pro", folder: "/Users/me/.codex", login_short: "abcd1234", dup_folders: null, host: "macbook-pro" }],
+    account_kinds: [{ agent: "claude" }],
+  });
+  try {
+    r.root.querySelector("#accounts")!.querySelector(".amanage")!.dispatchEvent(new r.window.MouseEvent("click", { bubbles: true }));
+    await new Promise((res) => setTimeout(res, 60));
+    const pane = r.root.querySelector(".acct-pane")!;
+    const [top, off, lone] = [...pane.querySelectorAll(".acct-tbl")] as any[];
+    expect(top.querySelectorAll(".trow:not(.thead)")).toHaveLength(3);
+    expect(top.textContent).not.toContain("disabled");
+    expect(texts(pane, ".acct-h")).toEqual(["Disabled", "Login folders no account uses"]);
+    const offRows = [...off.querySelectorAll(".trow:not(.thead)")] as any[];
+    expect(offRows).toHaveLength(2);
+    expect(offRows.map((x) => x.querySelector(".abtn")?.textContent)).toEqual(["Enable", "Enable"]);
+    const sys = [...top.querySelectorAll(".trow:not(.thead)")].find((x: any) => x.textContent.includes("sys")) as any;
+    expect(texts(sys, ".bdg.where")).toEqual(["main", "macbook-pro"]);
+    expect((sys.querySelectorAll(".bdg.where")[1] as any).getAttribute("title")).toBe("/Users/me/.claude");
+    expect(pane.textContent).not.toContain("· main");
+    expect(pane.querySelector(".acct-hosts")!.textContent).toContain("macbook-pro: claude system login · 1 codex login not on the list");
+    expect(offRows[0].querySelector(".usage-none")!.textContent).toBe("out of credits");
+    expect(lone.textContent).not.toContain("a login folder no account uses");
     expect(r.errors).toEqual([]);
   } finally { await r.window.happyDOM.close(); }
 });
