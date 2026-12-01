@@ -52,6 +52,8 @@ d="$TMP/agents/\${DS_MEMBER##*/}"; mkdir -p "\$d"
 export -p | grep -E ' (DS_MEMBER|DS_GEN|DS_WT|DS_MAIN_URL)=' > "\$d/env.sh"
 pwd -P > "\$d/cwd"; echo \$\$ > "\$d/pid"; printf '%s\\n' "\$@" > "\$d/args"; echo "\$PATH" > "\$d/path"
 cat < /dev/tty >> "\$d/stdin" 2> "\$d/cat.err" &   # what a poke types into the terminal
+cat > "\$d/loop.sh" <<'LOOP'
+d="\$(dirname "\$0")"
 while :; do
   if [ -f "\$d/cmd" ]; then
     rc=0; bash "\$d/cmd" > "\$d/out" 2>&1 || rc=\$?
@@ -59,8 +61,12 @@ while :; do
   fi
   sleep 0.2
 done
+LOOP
+# U43: the process walk knows an agent by its process name (comm), so the loop runs under a bash copy named claude.
+exec "$TMP/claude-bin/claude" "\$d/loop.sh"
 FAKE
 chmod +x "$STUB/claude"
+mkdir -p "$TMP/claude-bin" && cp "$(command -v bash)" "$TMP/claude-bin/claude"
 
 # --- both hosts' logins: the same Claude login id, each in its own folder --------------------------
 mk_skills_home "$HOME"
@@ -102,6 +108,8 @@ dump() {
   echo "--- side loop events" >&2
   side_q "SELECT kind, member, substr(payload, 1, 300) FROM events ORDER BY id DESC LIMIT 25" >&2 || true
   echo "--- main events" >&2; q "SELECT kind, member, substr(payload, 1, 300) FROM events ORDER BY id DESC LIMIT 30" >&2 || true
+  echo "--- side worker rows" >&2; side_q "SELECT wt, state, walk, presence, substr(said, 1, 40), last_output_at FROM observed_workers" >&2 || true
+  echo "--- side transcripts and chat" >&2; side_q "SELECT path, mtime, size, wt FROM observed_transcripts" >&2 || true; side_q "SELECT path, size, source, substr(turns, 1, 120) FROM observed_chat" >&2 || true
   echo "--- main members" >&2; q "SELECT id, role, suffix, host, status, want, wt FROM members" >&2 || true
 }
 # wait_for <seconds> <what> <command…>: until the command succeeds; a timeout ends the test with both logs.
@@ -188,6 +196,20 @@ has "a side worker's PATH starts with its own tree's path gates" "$HOME/.dev-stu
 wait_for 60 "u1's terminal row came up the link" nonempty "SELECT 1 FROM observed_terminals WHERE host = 'laptop'"
 wait_for 60 "u1's worker row came up the link" nonempty "SELECT 1 FROM observed_workers WHERE host = 'laptop' AND wt = 'laptop::$(cat "$TMP/agents/builder-u1/cwd")'"
 nonempty "SELECT 1 FROM events WHERE kind = 'host_link_up'" && good || bad "main never saw the link come up"
+
+# U43: a side Builder whose transcript ends on an assistant message (a turn that ended with a question, no
+# worker_done) reads `done` on main with its last words, and its last output is the transcript's time, not the
+# tmux window's. The side's own observers read the transcript; main only gets the rows.
+U1_CWD="$(cat "$TMP/agents/builder-u1/cwd")"
+U1_TDIR="$TMP/side-tokens/${U1_CWD//[^A-Za-z0-9]/-}"
+mkdir -p "$U1_TDIR"
+printf '%s\n' '{"type":"user","entrypoint":"cli","timestamp":"2026-12-01T10:00:00.000Z","message":{"role":"user","content":"go"}}' \
+  '{"type":"assistant","entrypoint":"cli","timestamp":"2026-12-01T10:00:05.000Z","message":{"role":"assistant","content":[{"type":"text","text":"NEEDED FROM YOU: which port? Default: blocked until you answer"}]}}' > "$U1_TDIR/s.jsonl"
+touch -d '2026-12-01 10:00:05 UTC' "$U1_TDIR/s.jsonl"
+u1_done() { [ "$(q "SELECT state FROM observed_workers WHERE host = 'laptop' AND wt = 'laptop::$U1_CWD'")" = 'done' ]; }
+wait_for 90 "a side Builder's finished turn reads done on main" u1_done
+has "main shows the side Builder's last words" "NEEDED FROM YOU: which port?" "$(q "SELECT said FROM observed_workers WHERE host = 'laptop' AND wt = 'laptop::$U1_CWD'")"
+eq "main's last output is the transcript's time" "$(q "SELECT last_output_at FROM observed_workers WHERE host = 'laptop' AND wt = 'laptop::$U1_CWD'")" "$(date -u -d '2026-12-01 10:00:05' +%s)"
 
 agent builder-u1 "'$REPO/bin/ds' msg send ontmux lead 'u1 from the side' 'the work is ready'"
 eq "msg from the side: exit ($AGENT_OUT)" "$AGENT_RC" 0

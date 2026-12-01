@@ -13,7 +13,11 @@
 // busy); else `agent.state` on a backend with `state: native`; on one with `state: none` (tmux), or when
 // the backend answers unknown, the loop reads it: working while the agent's transcript or the terminal's output
 // moved within `chat_quiet_s`, or the screen says `esc to interrupt`; idle once the screen shows an empty
-// prompt and the agent process is alive; otherwise unknown. A shell left open after
+// prompt and the agent process is alive; otherwise unknown. U43: `done` once the agent's transcript ends on an
+// assistant message (no tool call after it) and the walk sees the agent alive, unless the screen says it is
+// working; `said` is that last message and `tokens` the member's output tokens, as on Orca, and
+// `last_output_at` is the transcript's newest entry (window activity only when no transcript is found:
+// Claude's status line keeps the window fresh long after the last word). A shell left open after
 // its agent died is never the agent: presence and the decider read the walk alone (decide.ts walkReality).
 // A member whose terminal is not listed is gone (a stamp, not a delete); a failed list stamps nothing.
 // Only rows of members of these squads are written or marked gone here. A member wanted gone is still read
@@ -27,7 +31,7 @@ import { contracts, sharedContracts, type MakeContract, type Contracted } from "
 import { localPath } from "../drivers/contract.ts";
 import { promptDraft, workingOnScreen } from "../squad/member-ready.ts";
 import { limitInt } from "../settings/limits.ts";
-import { mainAgents, subAgents, liveModel, shellAdapter, type LiveAccount, type SubAgent, type Walk } from "./orca.ts";
+import { mainAgents, subAgents, liveModel, mangle, shellAdapter, type LiveAccount, type SubAgent, type Walk } from "./orca.ts";
 import { sideBackend, studioContract } from "../squad/backend.ts";
 import { adoptStudio, contractCandidates, STUDIO_SQUAD, studioAgent, studioMember } from "../squad/studio.ts";
 
@@ -67,11 +71,13 @@ export function studioTerminal(ts: Terminal[], path: string, m: Row): Terminal |
 }
 
 // The state the loop reads for a terminal (see the header).
-export function readState(o: { native: string | null; out: number | null; transcript: number | null; tail: string; walk: string; now: number; quiet: number }): string {
+export function readState(o: { native: string | null; out: number | null; transcript: number | null; tail: string; walk: string; now: number; quiet: number; ended?: boolean }): string {
   if (o.walk === "none") return "idle";
   if (o.native && o.native !== "unknown") return o.native;
+  if (workingOnScreen(o.tail)) return "working";
+  if (o.ended && o.walk === "running") return "done";
   const moved = Math.max(o.out ?? 0, o.transcript ?? 0);
-  if ((moved > 0 && o.now - moved < o.quiet) || workingOnScreen(o.tail)) return "working";
+  if (moved > 0 && o.now - moved < o.quiet) return "working";
   if (o.walk === "running" && promptDraft(o.tail) === "") return "idle";
   return "unknown";
 }
@@ -157,6 +163,21 @@ export function contractObserver(opts: ContractObserverOpts = {}): Observer {
   };
 }
 
+// U43: what the member's transcript says, from the rows the chat and state observers already wrote on this host:
+// its newest entry time, whether it ends on an assistant message, and that message cut as the Orca observer cuts `said`.
+// `ended` needs the chat row to have read the whole newest transcript (same path and size), else the turn may go on.
+export function transcriptRead(store: Store, project: string, wt: string): { at: number | null; ended: boolean; said: string | null } {
+  const t = store.db.query("SELECT path, mtime, size FROM observed_transcripts WHERE project = ? AND wt = ? ORDER BY mtime DESC LIMIT 1").get(project, wt) as Row | null;
+  if (!t) return { at: null, ended: false, said: null };
+  const chat = store.get("observed_chat", { project, wt });
+  let last: { role?: string; text?: string; tool?: string } | undefined;
+  try { const a = JSON.parse(String(chat?.turns ?? "[]")); last = Array.isArray(a) ? a[a.length - 1] : undefined; } catch { last = undefined; }
+  const whole = chat != null && chat.gone_at == null && chat.source === "transcript" && chat.path === t.path && chat.size === t.size;
+  const text = last?.role === "assistant" && !last.tool ? String(last.text ?? "") : "";
+  const said = redact(text).replace(/[\t\r\n]+/g, " ").slice(-200) || null;
+  return { at: Number(t.mtime) || null, ended: whole && !!said, said };
+}
+
 function write(store: Store, project: string, topic: string, s: Seen, r: { out: number | null; tail: string | null; native: string | null; others: (number | null)[] } | null,
   walks: Walk2 | null, failed: boolean, now: number, quiet: number, shown?: string | null): void {
   const wt = String(s.m.wt), prev = store.get("observed_workers", { project, wt });
@@ -183,10 +204,12 @@ function write(store: Store, project: string, topic: string, s: Seen, r: { out: 
   }
   const walk = String(ran.walk ?? prev?.walk ?? "unknown");
   const tail = r.tail ?? String(prev?.tail ?? "");
-  const tr = store.db.query("SELECT MAX(mtime) AS t FROM observed_transcripts WHERE project = ? AND wt = ?").get(project, wt) as { t: number | null };
-  const state = readState({ native: r.native, out: r.out, transcript: tr.t, tail, walk, now, quiet });
+  const tr = transcriptRead(store, project, wt);
+  const lastOut = tr.at ?? r.out;   // U43: the transcript's newest entry; the window's activity only when none is found
+  const state = readState({ native: r.native, out: lastOut, transcript: tr.at, tail, walk, now, quiet, ended: tr.ended });
+  const tokens = (store.db.query("SELECT SUM(output) AS n FROM observed_tokens WHERE worker = ?").get(mangle(s.path)) as { n: number | null }).n ?? null;
   store.upsert("observed_terminals", { project, handle: s.t.id }, { wt, title: `${topic}/${s.t.label}`,
-    doc: { agent: walk === "running", squad: topic, role: s.m.role, suffix: s.m.suffix ?? "", newest: true, gen: s.t.gen, last_output_at: r.out, unread: 0 },
+    doc: { agent: walk === "running", squad: topic, role: s.m.role, suffix: s.m.suffix ?? "", newest: true, gen: s.t.gen, last_output_at: lastOut, unread: 0 },
     ...(r.tail != null ? { tail: r.tail, tail_at: now } : {}), observed_at: now, gone_at: null });
   // Every other terminal in the folder, as Orca lists them: one the loop started (a generation) counts
   // as an agent, one with none is a plain shell. `extra` marks it as not the member's own.
@@ -195,7 +218,7 @@ function write(store: Store, project: string, topic: string, s: Seen, r: { out: 
     observed_at: now, gone_at: null }));
   store.db.run("UPDATE observed_terminals SET gone_at = ? WHERE project = ? AND wt = ? AND gone_at IS NULL AND handle NOT IN (SELECT value FROM json_each(?))",
     [now, project, wt, JSON.stringify([s.t.id, ...s.others.map((o) => o.id)])]);
-  store.upsert("observed_workers", { project, wt }, { state, unread: 0, last_output_at: r.out, name: s.t.label,
+  store.upsert("observed_workers", { project, wt }, { state, unread: 0, last_output_at: lastOut, said: tr.said, tokens, name: s.t.label,
     since: prev?.state === state && prev?.gone_at == null ? prev.since ?? now : now,
     doc: { squad: topic, role: s.m.role, suffix: s.m.suffix ?? "", backend: "contract", terminal: s.t.id, agent_states: [state], terminals_seen_at: now },
     ...(r.tail != null ? { tail: r.tail, tail_at: now, suspect: 0 } : { suspect: 1 }),
