@@ -92,7 +92,7 @@
 //   /api/account-move {agent, account, force?}  `account-move` (issue #125, U9): `ds account move`'s request, host-wide;
 //                 409 with moveProblem's reason or with one open for it
 //   /api/mcp-client-remove {name}   (U5: take an MCP client off the list)
-//   /api/host    {host, action: accept|reject, fingerprint} | {host, action: remove} | {host, action: set, key, value}
+//   /api/host    {action: doctor} (Check now) | {host, action: accept|reject, fingerprint} | {host, action: remove} | {host, action: set, key, value}
 //                 | {host, action: reset, key}  `host-member` and `host-key` (side-loop-host U17), host-wide; 400 for
 //                 a key that is not a host key or a bad shape, 409 for no such host, a file-only key set from the web
 //                 or the same action already open
@@ -115,7 +115,7 @@ import { createHash } from "node:crypto";
 import { closeSync, constants as fsc, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { nameProblem as clientNameProblem, removeClient } from "../mcp/clients.ts";
-import { briefingJson, buildBoard, chatJson, feedbackJson, chatMember, messagesJson, askedJson, dsLabel, eventsAfter, eventsLists, eventsPage, lavishUrl, reviewTarget, FILE_ONLY_LIMITS, hostsJson, mcpClientsJson, limitsJson, questionsPage, rolesJson } from "./board-data.ts";
+import { briefingJson, buildBoard, chatJson, feedbackJson, chatMember, messagesJson, askedJson, dsLabel, eventsAfter, eventsLists, eventsPage, lavishUrl, reviewTarget, doctorCutoff, FILE_ONLY_LIMITS, hostsJson, mcpClientsJson, limitsJson, questionsPage, rolesJson } from "./board-data.ts";
 import { isHostKey } from "../lib/host-settings.ts";
 import { knownHost } from "../loop/settings/host-settings.ts";
 import { isTestProject } from "../loop/settings/projects.ts";
@@ -1078,6 +1078,7 @@ async function hostPost(req: Request) {
   const pr = await readPost(req);
   if ("r" in pr) return pr.r;
   const { host, action, key, value, fingerprint } = pr.b;
+  if (action === "doctor") return doctorPost();
   if (!NAME.test(host ?? "")) return json(400, { error: "need host" });
   let kind: string, payload: Record<string, string>;
   if (action === "update") {
@@ -1097,6 +1098,18 @@ async function hostPost(req: Request) {
     const open = one(s, "SELECT id FROM requests WHERE kind = ? AND done_at IS NULL AND json_extract(payload, '$.host') = ? AND json_extract(payload, '$.' || ?) = ?", kind, host, field, payload[field]);
     if (open) no(409, `that change of ${host} is already in progress (request #${open.id})`);
     const row = s.requestAny(kind, { ...payload, by: "board" }, { by: "board", project: null }).row;
+    cache.at = 0;
+    return row;
+  });
+}
+
+// Check now (ds-doctor U13): file one all-hosts `doctor` request, or join an unanswered one filed within the last 120 s, the
+// way `askDoctor` joins. The board never runs a check; the loop's fulfiller does and writes the result the Doctor section reads.
+function doctorPost() {
+  return write((s) => {
+    const open = one(s, "SELECT id FROM requests WHERE project IS NULL AND squad IS NULL AND kind = 'doctor' AND done_at IS NULL AND created_at > ? AND json_extract(payload, '$.host') IS NULL ORDER BY id DESC LIMIT 1", doctorCutoff());
+    if (open) return open;
+    const row = s.requestAny("doctor", { by: "board" }, { by: "board", project: null }).row;
     cache.at = 0;
     return row;
   });

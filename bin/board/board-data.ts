@@ -1395,6 +1395,39 @@ const hasHosts = (db: Db) => db.memo("tbl_hosts", () => !!db.one("SELECT 1 AS x 
 const hostRow = (db: Db, table: "observed_machine" | "observed_host_procs", side: string | null) =>
   side != null ? db.one(`SELECT * FROM ${table} WHERE host = ?`, side)
     : db.one(`SELECT * FROM ${table}${hasHosts(db) ? ` WHERE ${NOT_SIDE}` : ""} ORDER BY observed_at DESC LIMIT 1`);
+// The doctor result on the board (ds-doctor U13): each host's newest answered `doctor` block, read only, never run here.
+// An unanswered all-hosts request is `open` for DOCTOR_OPEN_S, then `stuck` (the fulfiller caps a side host at 40 s, `ds doctor` waits 60 s).
+const DOCTOR_OPEN_S = 120;
+export const doctorCutoff = () => NOW() - DOCTOR_OPEN_S;
+function doctorSummary(db: Db | null, now = NOW()) {
+  if (!db || !db.memo("tbl_requests", () => !!db.one("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'requests'"))) return null;
+  try {
+    const names = ["local", ...(hasHosts(db) ? db.all("SELECT name FROM hosts WHERE status = 'accepted' ORDER BY name").map((h) => String(h.name)) : [])];
+    const found = new Map<string, { checks: any[]; at: number; request: number }>();
+    let failed: { error: string; at: number } | null = null, first = true, before = Number.MAX_SAFE_INTEGER;
+    // Newest first, 20 at a time, until every listed host has a block or the rows run out (a `--host local` run covers only main).
+    for (;;) {
+      const page = db.all("SELECT id, payload, result, done_at FROM requests WHERE project IS NULL AND squad IS NULL AND kind = 'doctor' AND done_at IS NOT NULL AND id < ? ORDER BY id DESC LIMIT 20", before);
+      for (const r of page) {
+        const res = parse(r.result), hosts = res && res.ok !== false && Array.isArray(res.hosts) ? res.hosts : null;
+        const all = parse(r.payload)?.host == null;
+        if (first && all) { first = false; if (!hosts) failed = { error: String(res?.error ?? "no result"), at: Number(r.done_at) }; }
+        for (const h of hosts ?? []) if (names.includes(String(h.host)) && !found.has(String(h.host)))
+          found.set(String(h.host), { checks: arr(h.checks).map((c) => ({ check: String(c.check), status: String(c.status), detail: String(c.detail ?? ""), fix: c.fix ? String(c.fix) : "" })), at: Number(r.done_at), request: Number(r.id) });
+        before = Number(r.id);
+      }
+      if (page.length < 20 || names.every((n) => found.has(n))) break;
+    }
+    const open = db.one("SELECT id, created_at FROM requests WHERE project IS NULL AND squad IS NULL AND kind = 'doctor' AND done_at IS NULL AND json_extract(payload, '$.host') IS NULL ORDER BY id DESC LIMIT 1");
+    const age = open ? Math.max(0, now - Number(open.created_at)) : null;
+    return {
+      hosts: names.map((n) => { const f = found.get(n); return { host: n === "local" ? "main" : n, checks: f?.checks ?? [], age_s: f ? Math.max(0, now - f.at) : null, request: f?.request ?? null, failed: failed ? failed.error : null }; }),
+      open: open && age! <= DOCTOR_OPEN_S ? { id: Number(open.id), age_s: age } : null,
+      stuck: open && age! > DOCTOR_OPEN_S ? age : null,
+    };
+  } catch { return null; } // a loop.db the migrations have not reached yet
+}
+
 function machineSummary(db: Db | null, label: string, worktrees: number | null, terminals: number | null, squads: any[] = [], now = NOW()) {
   if (!db || !db.memo("machine_table", () => !!db.one("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'observed_machine'"))) return null;
   const r = hostRow(db, "observed_machine", null);
@@ -2697,9 +2730,10 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
   decorateResources(db, label, squads);
   const machine = machineSummary(db, label, out.live_worktrees, db && seen ? terminals : null, squads);
   const update = updateSummary(db, label);
+  const doctor = doctorSummary(db);
   const disk = diskSummary(db, label);
   const header = headerSummary(db, label, squads, out.needs_you, loop);
-  return { ...out, ...(update ? { update } : {}), ...(disk.length ? { disk } : {}), feedback: feedbackSummary(db, label), accounts_summary: accountsSummary(db, label, accts), header, flow: { ...flowFor(db, labels, squads), brake: header.brake ?? null }, ...(machine ? { machine, as_of: { ...out.as_of, machine: machine.observed_at } } : {}) };
+  return { ...out, doctor, ...(update ? { update } : {}), ...(disk.length ? { disk } : {}), feedback: feedbackSummary(db, label), accounts_summary: accountsSummary(db, label, accts), header, flow: { ...flowFor(db, labels, squads), brake: header.brake ?? null }, ...(machine ? { machine, as_of: { ...out.as_of, machine: machine.observed_at } } : {}) };
 }
 
 // The open disk-pressure spells of this project (disk-pressure U3): the episodes, the machine row's disk and the

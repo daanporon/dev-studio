@@ -33,6 +33,10 @@ const HOT: { from: string; sql: string; args: unknown[]; probe?: string }[] = [
   { from: "bin/loop/reconcilers/lifecycle.ts", sql: "SELECT 1 FROM observed_prs WHERE project = ? AND repo = ? AND head = ? AND state = 'MERGED'", args: ["p", "r", "h"] },
   { from: "bin/loop/reconcilers/lifecycle.ts", sql: "SELECT MAX(pr) AS n FROM observed_prs WHERE project = ? AND repo = ? AND head = ? AND state = 'OPEN' AND gone_at IS NULL AND pr IS NOT ?", args: ["p", "r", "h", 1] },
   { from: "bin/loop/reconcilers/lifecycle.ts", sql: "SELECT 1 FROM requests WHERE project = ? AND squad = ? AND kind = 'finish-unit' AND done_at IS NOT NULL AND key LIKE ?", args: ["p", "s", "%x%"] },
+  // ds-doctor U13: the board reads these every 5 s on a table that never loses a row.
+  { from: "bin/board/board-data.ts", sql: "SELECT id, payload, result, done_at FROM requests WHERE project IS NULL AND squad IS NULL AND kind = 'doctor' AND done_at IS NOT NULL AND id < ? ORDER BY id DESC LIMIT 20", args: [1000] },
+  { from: "bin/board/board-data.ts", sql: "SELECT id, created_at FROM requests WHERE project IS NULL AND squad IS NULL AND kind = 'doctor' AND done_at IS NULL AND json_extract(payload, '$.host') IS NULL ORDER BY id DESC LIMIT 1", args: [] },
+  { from: "bin/board/board-server.ts", sql: "SELECT id FROM requests WHERE project IS NULL AND squad IS NULL AND kind = 'doctor' AND done_at IS NULL AND created_at > ? AND json_extract(payload, '$.host') IS NULL ORDER BY id DESC LIMIT 1", args: [1] },
 ];
 
 function plan(s: Store, sql: string, args: unknown[]): string[] {
