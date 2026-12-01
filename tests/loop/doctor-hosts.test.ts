@@ -87,6 +87,57 @@ describe("main's block for one side host", () => {
     expect(b.checks[0].detail).toMatch(/^no answer in /);
   });
 
+  test("an ask that throws once and then answers shows no doctor fail", async () => {
+    const { store } = rig(); accept(store);
+    let n = 0;
+    const b = await hostBlock(store, "mac", "aaa", {}, 1000, async () => {
+      if (n++ === 0) throw new Error("The socket connection was closed unexpectedly");
+      return { checks: [{ check: "disk", status: "pass", detail: "ok", fix: "" }], commit: "aaa" };
+    }, 5);
+    expect(n).toBe(2);
+    expect(b.checks.some((c) => c.check === "doctor")).toBe(false);
+    expect(b.checks[0].check).toBe("disk");
+  });
+
+  test("a reset twice is one plain line without fetch( or the host prefix", async () => {
+    const { store } = rig(); accept(store);
+    let n = 0;
+    const b = await hostBlock(store, "mac", "aaa", {}, 1000, async () => { n++; throw new Error("host mac: doctor: ECONNRESET fetch(http://x)"); }, 5);
+    expect(n).toBe(2);
+    expect(b.checks).toHaveLength(1);
+    expect(b.checks[0]).toMatchObject({ check: "doctor", status: "fail", detail: "no answer: the link closed while asking (its loop may be restarting)" });
+    expect(b.checks[0].detail).not.toContain("fetch(");
+    expect(b.checks[0].detail).not.toContain("host mac: doctor:");
+    expect(b.checks[0].fix).toContain("run ds doctor again in a minute");
+  });
+
+  test("a long error is cut at a word boundary with an ellipsis, first line only", async () => {
+    const { store } = rig(); accept(store);
+    const long = "host mac: doctor: " + "word ".repeat(60) + "\nsecond line";
+    const b = await hostBlock(store, "mac", "aaa", {}, 1000, async () => { throw new Error(long); }, 1);
+    const d = b.checks[0].detail;
+    expect(d.startsWith("no answer: word word")).toBe(true);
+    expect(d.endsWith("word…")).toBe(true);
+    expect(d.length - "no answer: ".length).toBeLessThanOrEqual(201);
+    expect(d).not.toContain("second line");
+  });
+
+  test("unknown job is asked once", async () => {
+    const { store } = rig(); accept(store);
+    let n = 0;
+    const b = await hostBlock(store, "mac", "aaa", {}, 1000, async () => { n++; throw new Error("unknown job 'doctor'"); }, 5);
+    expect(n).toBe(1);
+    expect(b.checks[0]).toMatchObject({ check: "doctor", status: "warn" });
+  });
+
+  test("the retry wait counts against the cap", async () => {
+    const { store } = rig(); accept(store);
+    const t = Date.now();
+    const b = await hostBlock(store, "mac", "aaa", {}, 50, async () => { throw new Error("ECONNRESET"); }, 5000);
+    expect(Date.now() - t).toBeLessThan(2000);
+    expect(b.checks[0].detail).toMatch(/^no answer in /);
+  });
+
   test("an answer is the host's checks plus a version line", async () => {
     const { store } = rig(); accept(store);
     const b = await hostBlock(store, "mac", "bbbbbbbbbbbb", {}, 1000, async () => ({ checks: [{ check: "disk", status: "pass", detail: "ok", fix: "" }], commit: "aaaaaaaaaaaa" }));
