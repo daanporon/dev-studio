@@ -47,8 +47,11 @@ function jrole(m: Member): string { return `${m.role}${m.suffix ? `-${m.suffix}`
 // tests/loop/actuator.test.ts fails if they drift.
 export const PR_NOTE = "Orca's \"don't post to GitHub\" line doesn't cover this unit's PR; committing, pushing, opening and recording the PR (set-unit-pr) per the ship mode in roles/builder.md is the job; send worker_done only after that, with the PR number in the body (local-only mode: after the commit).";
 export const NO_HEARTBEAT_NOTE = "Do not send heartbeats: the loop tracks liveness — message the Run only on transitions that need the Lead.";
-export function notesNote(m: Pick<Member, "project" | "role">): string {
-  const notes = `${ROOT}/bin/role/notes.sh ${m.project} ${m.role}`;
+/** U42: a side host's own dev-studio tree, which its `bin/role` commands reach main from. */
+export const SIDE_ROOT = "~/.dev-studio";
+export const SIDE_NOTE = `This machine is a side host: your dev-studio tree is \`${SIDE_ROOT}\`; its \`bin/role\` commands reach main for you.`;
+export function notesNote(m: Pick<Member, "project" | "role">, root: string = ROOT): string {
+  const notes = `${root}/bin/role/notes.sh ${m.project} ${m.role}`;
   return `Before you start work, read the notes earlier ${m.role} roles left on this project (tips, not orders): \`${notes} print\`. If you lose time on project know-how that is not in the repo's docs, add a note before you finish: \`${notes} add "<note>" "<why>"\`.`;
 }
 
@@ -56,13 +59,13 @@ export function notesNote(m: Pick<Member, "project" | "role">): string {
 export const HOSTING_ROLES = ["builder", "tester", "researcher"];
 export const HOSTING_NOTE = "Hosting anything (a dev server, a stack, a database)? As soon as it answers: `ds expose <name> <url> --stop \"<cmd>\"` (`--squad` when the squad needs it after you leave, as a Tester's stack does; `--ports` for ports that are not web pages; `--self` for a tool only you use).";
 export const RESTART_HOSTING_NOTE = "You were restarted: run `ds exposed` and expose anything you host that is not listed.";
-export function roleFileNote(role: string): string {
-  return existsSync(`${ROOT}/roles/${role}.md`) ? `Read ${ROOT}/AGENTS.md and ${ROOT}/roles/${role}.md before you start.` : `Read ${ROOT}/AGENTS.md before you start.`;
+export function roleFileNote(role: string, root: string = ROOT): string {
+  return root !== ROOT || existsSync(`${ROOT}/roles/${role}.md`) ? `Read ${root}/AGENTS.md and ${root}/roles/${role}.md before you start.` : `Read ${ROOT}/AGENTS.md before you start.`;
 }
 /** Adds what a brief lacks: the role file line, and for a hosting role the hosting line (the restart line on a restart). Twice changes nothing. */
-export function withRoleNotes(role: string, text: string, o: { restart?: boolean } = {}): string {
+export function withRoleNotes(role: string, text: string, o: { restart?: boolean; root?: string } = {}): string {
   let s = text;
-  if (!s.includes(`roles/${role}.md`)) s += ` ${roleFileNote(role)}`;
+  if (!s.includes(`roles/${role}.md`)) s += ` ${roleFileNote(role, o.root)}`;
   if (HOSTING_ROLES.includes(role) && !s.includes(HOSTING_NOTE) && !s.includes(RESTART_HOSTING_NOTE)) s += ` ${o.restart ? RESTART_HOSTING_NOTE : HOSTING_NOTE}`;
   return s;
 }

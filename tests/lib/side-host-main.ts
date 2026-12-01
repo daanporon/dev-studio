@@ -56,7 +56,7 @@ function builder(s: Store, unit: string): void {
   const at = sec();
   s.db.run("INSERT INTO units (project, squad, slug, status, tier, observed_at, updated_at) VALUES (?, ?, ?, 'dispatched', 'standard', ?, ?)", [PROJECT, SQUAD, unit, at, at]);
   s.db.run("INSERT INTO members (project, squad, role, suffix, agent, observed_at, updated_at) VALUES (?, ?, 'builder', ?, 'claude', ?, ?)", [PROJECT, SQUAD, unit, at, at]);
-  s.want("member", String(memberOf(s, unit)!.id), "running", { payload: { prompt: `build ${unit}`, unit }, by: "test" });
+  s.want("member", String(memberOf(s, unit)!.id), "running", { payload: { request: true, unit }, by: "test" });
 }
 
 async function serve(s: Store, linkPort: number, proxyPort: number): Promise<void> {
