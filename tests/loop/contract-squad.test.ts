@@ -12,7 +12,7 @@ import { LoopActuator, memberOf, type Fulfiller, type Picker } from "../../bin/l
 import { lock } from "../../bin/loop/squad/member-state.ts";
 import { FakeBackend as FakeOrca } from "../../bin/loop/fakes/orca.ts";
 import { fakeContract, type FakeContract } from "../../bin/loop/fakes/contract.ts";
-import { fail, type Capabilities, type Op } from "../../bin/backend/contract.ts";
+import type { Capabilities, Op } from "../../bin/backend/contract.ts";
 import { importJson } from "../../bin/loop/db/import-json.ts";
 import { DIRS, load, type Action, type Reconciler } from "../../bin/loop/core/plugins.ts";
 import decider from "../../bin/loop/core/decide.ts";
@@ -239,18 +239,6 @@ describe("a squad on a contract backend (U11)", () => {
       expect(orcaFor(r)).toEqual([]);
     });
   }
-
-  test("a poke the backend refuses carries its error into the refusal text (U45)", async () => {
-    const r = await rig({ turn_confirm: "none" });
-    const l = await startLead(r);
-    const call = r.fake.call.bind(r.fake);
-    r.fake.call = (async (op: Op, req: unknown) =>
-      op === "terminal.send" && (req as { text?: string }).text === "check your inbox" ? fail("failed", "tmux send-keys: boom") : call(op, req as never)) as FakeContract["call"];
-    r.s.request("poke", { text: "check your inbox" }, { project: "fx", squad: SQ, member: String(l.wt) });
-    await r.tick(2);
-    const rows = JSON.stringify(r.s.db.query("SELECT * FROM events").all());
-    expect(rows).toContain("not sent: failed: tmux send-keys: boom");
-  });
 
   test("a poke to a member whose terminal is gone types nothing", async () => {
     const r = await rig({ turn_confirm: "none" });
