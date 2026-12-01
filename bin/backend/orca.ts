@@ -2667,7 +2667,7 @@ const wtPath = (wt: string): string => wt.replace(/^.*::/s, "");
 // --- printf %q -------------------------------------------------------------------------------------
 /** The shell's locale (LC_ALL, LC_CTYPE, LANG): a UTF-8 one prints a printable non-ASCII character as is. */
 export { bashQ };
-/** shim_path: `PATH=<bin/hooks/path-gates>:$PATH` for the front of a role's claude command (U235). The hook
+/** shim_path: `PATH=<bin/hooks/path-gates>:"$PATH"` for the front of a role's claude command (U235). The hook
  *  shims gate the lavish-axi / gh-axi / chrome-devtools-axi SessionStart hooks by role on every account
  *  without touching any settings.json (Orca rewrites a profile's). `$PATH` stays literal: the terminal's
  *  shell expands it. */
