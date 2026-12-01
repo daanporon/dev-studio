@@ -334,7 +334,8 @@ function asked(a: Record<string, unknown>, c: ToolCtx, root: string) {
       return s.tx(() => {
         const p = page(s);
         if ("error" in p) return p;
-        const ids = p.asked.filter((q) => q.answers.some((x) => !x.seen)).map((q) => q.id);
+        // a card is `new` when any answer in its thread is unseen, a follow-up's too (asked.ts markSeen takes the root)
+        const ids = p.asked.filter((q) => q.state === "new").map((q) => q.id);
         const done = ids.length ? markSeen(s, ids, project ? { project } : {}) : [];
         // the page keeps its `new` marks, as the board's rows do until the overlay closes; only the count drops
         return done.length ? { ...p, new_answers: newAnswerCount(s, project ? { project } : {}) } : p;
