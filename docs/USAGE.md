@@ -1139,7 +1139,7 @@ alternatives a project can start on, and each has a runbook with what its trial 
 - **Worktree tool.** `worktree_provider` is `auto` (the default: Orca's own for `orca` and
   `orca-lite`, `git` for `tmux` and `herdr`), `git`, or `treehouse` (a warm pool of leased worktrees,
   only on `tmux` and `herdr`; the binary comes from `DS_TREEHOUSE_BIN` or `PATH`). A tool the backend
-  cannot use is refused at spawn. Treehouse's gain on a real repo is not measured yet; see
+  cannot use is refused at spawn. On a real repo only cold slots were measured and pooled was slower (2026-12-01 run); see
   [backends/trial-treehouse.md](backends/trial-treehouse.md).
 - **Which to try next.** The current recommendation is in [backends/trial.md](backends/trial.md)
   ("Recommendation"). At the time of writing it is `tmux`, with `worktree_provider` left at `git`.
