@@ -51,6 +51,7 @@ export interface Driver {
   start(m: Member, model: string, account: string | null, prompt: string): Promise<Started>;
   resume(m: Member): Promise<Started>;
   poke(m: Member, text: string): Promise<Poked>;
+  pokeError?: string;   // U45: why the last poke answered failed, when the backend said
   keys(m: Member, keys: string[]): Promise<Keyed>;
   stop(makeSeat: (op: string) => Seat, m: Member, run: string, keep: string): Promise<{ ok: boolean; error?: string }>;
   answerMenu(screen: string): string | null;

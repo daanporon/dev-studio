@@ -11,7 +11,7 @@
 //   busy <unit>                      the one observation main's missing observers would make of a Builder on main
 //   reality <member-id>              what main takes that member's state to be
 //   q <sql>                          one query's rows, tab-separated
-import { cpSync, existsSync } from "node:fs";
+import { cpSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { syncAccountFolders } from "../../bin/loop/capacity/accounts.ts";
 import { LoopActuator, type Fulfiller } from "../../bin/loop/core/actuator.ts";
@@ -105,7 +105,9 @@ else {
   if (verb === "setup") setup(s, args[0]);
   else if (verb === "builder") builder(s, args[0]);
   else if (verb === "gone") s.want("member", String(memberOf(s, args[0])!.id), "gone", { by: "test", why: "frees main's seat" });
-  else if (verb === "busy") {
+  else if (verb === "poke") {   // U45: a poke to a member's terminal: poke <wt> <text file>; prints the request's id
+    console.log(s.request("poke", { text: readFileSync(args[1]!, "utf8") }, { project: PROJECT, squad: SQUAD, member: args[0]! }).row.id);
+  } else if (verb === "busy") {
     const m = memberOf(s, args[0])!;
     s.upsert("observed_workers", { project: PROJECT, wt: String(m.wt) }, { state: "busy", walk: "running", presence: "running", observed_at: sec() });
   } else if (verb === "reality") {

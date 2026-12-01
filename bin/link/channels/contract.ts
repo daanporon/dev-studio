@@ -56,6 +56,14 @@ export async function sideArm(envelope: Record<string, unknown>, root: string): 
   } catch (e) { console.log(`contract: could not arm picker hooks for ${ident} in ${cwd}: ${(e as Error).message}`); }
 }
 
+/** U45: a failed `terminal.*` op is logged to the side's loop.log with the op, the terminal and the backend's error (text and keys are never logged). */
+function logFailedTerminalOp(envelope: Record<string, unknown>, out: unknown): void {
+  const op = envelope.op;
+  if (typeof op !== "string" || !op.startsWith("terminal.") || !isObj(out) || out.ok !== false) return;
+  const req = isObj(envelope.req) ? envelope.req : {}, err = isObj(out.error) ? out.error : {};
+  console.log(`contract: ${op} on ${String(req.id ?? "-")} failed: ${String(err.code ?? "?")}: ${String(err.message ?? "")}`);
+}
+
 /** The `contract` channel over `make` (a test's fake), else the side's real adapters, each made once. */
 export function contractChannel(make?: MakeHere): Channel {
   const kept = new Map<string, Backend>();
@@ -77,7 +85,9 @@ export function contractChannel(make?: MakeHere): Channel {
         kept.set(k, b);
       }
       await sideArm(envelope, ctx.root);
-      return handle(b, sideCreate(envelope, ctx.root));
+      const out = await handle(b, sideCreate(envelope, ctx.root));
+      logFailedTerminalOp(envelope, out);
+      return out;
     },
   };
 }
