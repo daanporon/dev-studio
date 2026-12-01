@@ -103,13 +103,8 @@ check "orca, loop down: studio-start directly" "1" "$(grep -c '^studio-start wt_
 has "orca, loop down: the note" "the loop is not running, so the Studio is started directly" "$out"
 check "orca, loop down: studio_handle recorded" "term_direct" "$(jq -r .studio_handle "$DS_STATE_ROOT/zzup/dispatcher.json")"
 
-# 5. tmux on a roster with a role tmux cannot start (the shipped Muse builder): refused before anything is made.
-out="$(up "$src" --backend tmux --label zzup-tmux)"; rc=$?
-check "tmux, a Muse builder: refused" "2" "$rc"
-has "tmux, a Muse builder: settings' reason" "backend tmux can start only claude" "$out"
-check "tmux, a Muse builder: nothing cloned" "no" "$([ -e "$ROOT/repos/zzup-tmux" ] && echo yes || echo no)"
-check "tmux, a Muse builder: no dispatcher.json" "no" "$([ -e "$DS_STATE_ROOT/zzup-tmux/dispatcher.json" ] && echo yes || echo no)"
-"$ROOT/bin/ds" config set zzup-tmux roles.conf builder claude opus ondemand high claude:sonnet >/dev/null 2>&1
+# 5. (U29) The shipped roster, whose builder falls back to Muse, starts on tmux as it is: Codex and Muse have a
+# launch line on every backend. spawn-squad's refusal of an agent with none is tests/loop/squad-backend.test.ts.
 
 # 6. tmux: a second project from the same URL, with its own clone, state, worktree and Studio on tmux.
 : > "$ulog"; start_loop zzup-tmux tmux
@@ -174,7 +169,6 @@ has "tmux, stored treehouse: the provider's reason" "worktree_provider treehouse
 check "tmux, stored treehouse: the same worktree" "$wt" "$(jq -r .studio_wt "$disp")"
 
 # 8. Off Orca with the loop down: stops with the loop's error.
-"$ROOT/bin/ds" config set zzup-down roles.conf builder claude opus ondemand high claude:sonnet >/dev/null 2>&1
 out="$(DS_UP_LOOP='exit 1' up "$src" --backend tmux --label zzup-down)"; rc=$?
 check "tmux, loop down: exit 1" "1" "$rc"
 has "tmux, loop down: says only the loop starts it" "only the loop can start a Studio on tmux" "$out"
