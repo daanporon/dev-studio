@@ -134,7 +134,7 @@ export const contract: DriverModule = {
         ...(c.caps.parents === "groups" ? { group: m.squad } : {}), ...(c.caps.parents === "native" && parent ? { parent } : {}) }, { ...meta, line });
       return r.ok ? { ok: true, wt: side ? hostWt(c.host!, path) : `${LOCAL}${path}` } : { ok: false, error: r.error, ...(r.busy ? { busy: true } : {}) };
     };
-    return {
+    const drv: Driver = {
       // U52a: a Studio's pick may name no model or effort (`-`), as studio-start takes them on Orca: the line leaves the flag out.
       start: (m, model, acct, prompt) => launch(m, acct, { launch: "fresh", prompt, agent: m.agent || "claude", model, effort: m.effort, account: acct }, prompt),
       resume: (m) => {
@@ -146,9 +146,11 @@ export const contract: DriverModule = {
       },
       async poke(m, text): Promise<Poked> {
         const path = pathOn(c, m.wt), id = path ? await terminalOf(c, path) : null;
-        if (!id) return "failed";
+        delete drv.pokeError;
+        if (!id) { drv.pokeError = "no terminal"; return "failed"; }
         const s = await c.ask("terminal.send", { id, text, submit: true });
-        return !s.ok ? "failed" : s.delivery === "turn_started" ? "started" : "accepted";
+        if (!s.ok) { drv.pokeError = `${s.error.code}: ${s.error.message}`; return "failed"; }
+        return s.delivery === "turn_started" ? "started" : "accepted";
       },
       async keys(m, keys): Promise<Keyed> {
         if (c.caps.keys === "none") return { ok: false, error: `backend ${c.backend} cannot press keys` };
@@ -165,6 +167,7 @@ export const contract: DriverModule = {
       },
       answerMenu,
     };
+    return drv;
   },
 };
 export default contract;
