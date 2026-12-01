@@ -8,6 +8,10 @@
 # githooks/gh-text-check, a PreToolUse hook in .claude/settings.json).
 # It warns when the worktree it is run from (else its own) has no githooks/pre-commit: a branch from before the
 # leak hooks, whose commits and pushes no hook checks.
+# It makes sure the private leak word list is there (side-loop-host U44): the same lookup as tests/leak-guard.sh
+# (DS_LEAK_WORDS, else the XDG path, else the old ~/.dev-studio/state/leak-words.txt). Present with a word: silent. Missing
+# on a side host (DS_MAIN_URL set): it fetches main's list through `bin/ds leak-words` into the XDG path, mode 0600, and
+# says so, never printing a word. Missing otherwise, or the fetch fails: one line saying where it must come from; exit 0.
 # Two things run it: `bun install` (package.json "prepare") and every Claude session in a worktree of this repo
 # (the SessionStart hook in .claude/settings.json). It prints nothing when nothing changes, and does nothing
 # when this folder is not the top of a git work tree (a copy, or a folder inside another repo).
@@ -42,5 +46,27 @@ if git -C "$top" config --local --get ds.leakGuard > /dev/null 2>&1; then
 fi
 if [ ! -f "$wt/githooks/pre-commit" ]; then
   echo "githooks/setup.sh: warning — this branch predates the leak hooks; take in main before committing ($wt has no githooks/pre-commit, so no hook checks its commits or pushes)"
+fi
+# The leak word list.
+words_file="${DS_LEAK_WORDS:-}"
+if [ -z "$words_file" ]; then
+  words_file="${XDG_CONFIG_HOME:-$HOME/.config}/dev-studio/leak-words.txt"
+  [ -f "$words_file" ] || [ ! -f "$HOME/.dev-studio/state/leak-words.txt" ] || words_file="$HOME/.dev-studio/state/leak-words.txt"
+fi
+has_word() { [ -f "$1" ] && grep -q '^[[:space:]]*[^#[:space:]]' "$1" 2> /dev/null; }
+if ! has_word "$words_file"; then
+  if [ -z "${DS_LEAK_WORDS:-}" ] && [ -n "${DS_MAIN_URL:-}" ] && [ -x "$top/bin/ds" ]; then
+    dir="$(dirname "$words_file")"
+    tmp="$dir/.leak-words.$$"
+    if (umask 077 && mkdir -p "$dir" && "$top/bin/ds" leak-words > "$tmp" 2> /dev/null) && has_word "$tmp" \
+      && chmod 600 "$tmp" && mv -f "$tmp" "$words_file"; then
+      echo "githooks/setup.sh: leak word list fetched from main"
+    else
+      rm -f "$tmp"
+    fi
+  fi
+  if ! has_word "$words_file"; then
+    echo "githooks/setup.sh: no leak word list at $words_file — every commit and push in this repo will be refused; copy it from your main host"
+  fi
 fi
 exit 0
