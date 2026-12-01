@@ -166,17 +166,26 @@ export function retirePair(store: Store, m: Row, workers: RunWorker[] | null): P
 // not live with that task and is left alone: a member.
 const reported = (m: Row, w: RunWorker) => (w.status === "completed" || w.reported === true) && !STANDING.has(String(m.role));
 
-// A phase switch since its start (U21a pattern E): the stop and fresh start are in flight, Orca has
-// already dropped the old dispatch, and member_stopped is logged only once the stop completes.
-const phaseStop = (store: Store, m: Row) => !!store.db.query("SELECT 1 FROM events WHERE kind = 'member_phase' AND project = ? AND member = ? AND at >= ? LIMIT 1")
-  .get(String(m.project), String(m.wt), lastStart(m));
+// A stop the loop placed for the member since its start (U21a pattern E, U21g pattern H): the stop and
+// fresh start are in flight, Orca has already dropped the old dispatch, and member_stopped is logged only
+// once the stop completes. The loop's own record, not a time window: a phase switch (`member_phase`), a
+// planned restart or account move (the member's `stop:<why>:...` action episode still in flight, its
+// `stop_checkpoint` event, or its `member_stopped` event once done). A member Orca drops with none of
+// these still pairs, so a real crash stays visible.
+const loopPlacedStop = (store: Store, m: Row) => !!store.db.query(`SELECT 1 FROM events WHERE project = ? AND at >= ? AND (
+    (kind = 'member_phase' AND member = ?)
+    OR (kind = 'stop_checkpoint' AND member = ?)
+    OR (kind = 'member_stopped' AND json_extract(payload, '$.id') = ?)) LIMIT 1`)
+  .get(String(m.project), lastStart(m), String(m.wt), String(m.wt), Number(m.id))
+  || !!store.db.query(`SELECT 1 FROM episodes WHERE project = ? AND subject = ? AND kind = 'action:member'
+    AND state IN ('pending', 'acted', 'running') AND episode_key LIKE 'stop:%' LIMIT 1`).get(String(m.project), `member:${Number(m.id)}`);
 
 /** Is it a member: "member" or "absent", per worktree. Members leaving, paused or not running are left out. */
 export function memberPairs(store: Store, project: string, squad: string, workers: RunWorker[], members: Row[], now: number): Pair[] {
   const out: Pair[] = [];
   for (const m of members) {
     const wt = String(m.wt);
-    if (m.squad !== squad || m.want === "gone" || effective(store, m).state !== "running" || phaseStop(store, m)
+    if (m.squad !== squad || m.want === "gone" || effective(store, m).state !== "running" || loopPlacedStop(store, m)
       || newReality(store, m, now) !== "running" || stopping(store, project, wt) || paused(store, { project, squad, member: wt })) continue;
     const w = workers.find((x) => x.wt === wt);
     const bound = !!w?.task && STANDING.has(String(m.role)) && settledTask(store, project, squad, wt, w.task);

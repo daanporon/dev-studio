@@ -304,6 +304,31 @@ describe("U21a patterns agree", () => {
     expect(disagreements()).toEqual([]);
   });
 
+  test("H (U21g): a stop the loop placed (planned restart, account move) makes no member pair; a kill with no stop still does", () => {
+    const dropped = (x: Row): RunWorker => ({ wt: String(x.wt), live: false, dispatch: null, task: `task_${x.id}`, status: "failed" });
+    const memberPairs = () => pairs(s, P, tick, now).filter((p) => p.point === "member");
+    // a planned restart: the restart_at wish, its stop_checkpoint, the stop in flight, then member_stopped before the new start
+    const r = member("builder", "ph-r");
+    step([dropped(r)]);
+    expect(memberPairs().map((p) => p.old + ">" + p.new)).toEqual(["absent>member"]);   // no stop of the loop: a real crash shows
+    s.upsert("members", { id: r.id }, { restart_at: now, updated_at: now });
+    s.event("stop_checkpoint", { project: P, squad: SQ, member: String(r.wt), payload: { id: Number(r.id), why: "restart", generation: "stop-x", result: "verified" } });
+    expect(memberPairs()).toEqual([]);
+    // an account move: the stop episode is in flight, no event yet
+    const a = member("builder", "ph-a");
+    step([dropped(a)]);
+    s.upsert("episodes", { project: P, subject: `member:${a.id}`, kind: "action:member" }, { source: "decider", observed_at: now, episode_key: "stop:account:claude/b@1", state: "acted", started_at: now });
+    expect(memberPairs().filter((p) => p.wt === a.wt)).toEqual([]);
+    s.upsert("episodes", { project: P, subject: `member:${a.id}`, kind: "action:member" }, { state: "done" });
+    s.event("member_stopped", { project: P, squad: SQ, member: String(a.wt), payload: { id: Number(a.id), why: "account", sent_at: now } });
+    expect(memberPairs().filter((p) => p.wt === a.wt)).toEqual([]);
+    // a stop from before the member's last start does not hide a later crash
+    restart(a, "ga-2");
+    s.upsert("members", { id: a.id }, { placed_at: Math.floor(Date.now() / 1000) + 100 });   // events carry the wall clock
+    step([dropped(a)]);
+    expect(memberPairs().filter((p) => p.wt === a.wt).map((p) => p.old + ">" + p.new)).toEqual(["absent>member"]);
+  });
+
   test("G (U21d): a Builder's worker_done younger than DONE_GRACE_S, with no finish row, makes no pair; an old one still compares", () => {
     const b = member("builder", "pg");
     step(live(b));
