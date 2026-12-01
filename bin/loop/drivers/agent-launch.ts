@@ -5,7 +5,7 @@
 //   agentLine(o)          `[exec ]env [<VAR>=<folder> ][DS_MEMBER=… ][PATH=<gates>:"$PATH" ]<command> … [<brief>]`
 //   trustFolder(a, d, p)  the step agent `a` needs in login folder `d` before it starts in `p` without a question
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
-import { bashQ, identityEnv, markTrusted, type LaunchLine } from "./claude-launch.ts";
+import { bashQ, gatesWord, identityEnv, markTrusted, type LaunchLine } from "./claude-launch.ts";
 import type { AccountKind } from "../../lib/account-kinds/index.ts";
 
 export type AgentLine = {
@@ -32,7 +32,7 @@ export function agentLine(o: AgentLine): string {
     ...(o.exec ? ["exec"] : []), "env",
     ...(o.folder !== null ? [`${k.envVar}=${q(o.folder)}`] : []),
     ...(id ? [id] : []),
-    ...(o.gates ? [`PATH=${q(o.gates)}:"$PATH"`] : []),
+    ...(o.gates ? [`PATH=${gatesWord(o.gates, q)}:"$PATH"`] : []),
     ...k.command(val(o.model), val(o.effort)).map(q),
     ...(o.args ?? []).map(q),
   ].join(" ");

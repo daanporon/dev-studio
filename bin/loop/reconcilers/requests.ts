@@ -17,7 +17,7 @@
 //            limited is removed and its row closed with a short result; of several open for one member
 //            only the newest stays. Obsolete early-switch requests are always settled.
 import { paused } from "../pause/pause.ts";
-import { NO_HEARTBEAT_NOTE, PR_NOTE, notesNote, withRoleNotes } from "../squad/handoff.ts";
+import { NO_HEARTBEAT_NOTE, PR_NOTE, SIDE_NOTE, SIDE_ROOT, notesNote, withRoleNotes } from "../squad/handoff.ts";
 import { standingNote } from "../drivers/types.ts";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
@@ -35,19 +35,23 @@ export function unknownRole(role: string): string | null {
     : `unknown role '${role}' (one of ${ROLES.join(", ")})`;
 }
 
-export function rolePrompt(store: Store, m: { project: string; squad: string; role: string }, spec?: string | null, extra?: string | null): string {
+export function rolePrompt(store: Store, m: { project: string; squad: string; role: string; host?: string | null }, spec?: string | null, extra?: string | null): string {
   const run = String(store.get("squads", { project: m.project, topic: m.squad })?.run_id ?? "");
-  const state = join(store.root, m.project, "squads", `${m.squad}.json`);
-  return roleSpec(m.project, m.role, m.squad, run, state, spec ?? "", extra ?? "");
+  const side = !!m.host && m.host !== "local";
+  // U42: a side host has no squad file and none of main's paths: the brief names the squad and the side's own tree.
+  const state = side ? `${m.project}/${m.squad}` : join(store.root, m.project, "squads", `${m.squad}.json`);
+  return roleSpec(m.project, m.role, m.squad, run, state, spec ?? "", extra ?? "", side);
 }
 
 /** ds_role_spec: a role worker's start brief — the spec (default: work the assigned unit), the extra, the
  *  no-heartbeat and notes notes, a standing role's note and a Builder's PR note. */
-export function roleSpec(project: string, role: string, topic: string, run: string, state: string, spec = "", extra = ""): string {
-  let s = spec || `Work the assigned unit of squad ${topic} as the ${role}. Read ${ROOT}/AGENTS.md and ${ROOT}/roles/${role}.md. Squad run=${run} state=${state}.`;
-  s = withRoleNotes(role, s);
+export function roleSpec(project: string, role: string, topic: string, run: string, state: string, spec = "", extra = "", side = false): string {
+  const root = side ? SIDE_ROOT : ROOT;
+  let s = spec || `Work the assigned unit of squad ${topic} as the ${role}. Read ${root}/AGENTS.md and ${root}/roles/${role}.md. Squad run=${run} ${side ? "squad" : "state"}=${state}.`;
+  s = withRoleNotes(role, s, { root });
+  if (side) s += ` ${SIDE_NOTE}`;
   if (extra) s += ` ${extra}`;
-  s += ` ${NO_HEARTBEAT_NOTE} ${notesNote({ project, role })}${standingNote(role)}`;
+  s += ` ${NO_HEARTBEAT_NOTE} ${notesNote({ project, role }, root)}${standingNote(role)}`;
   if (role === "builder") s += ` ${PR_NOTE}`;
   return s;
 }
