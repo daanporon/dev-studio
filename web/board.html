@@ -5166,7 +5166,7 @@ function App() {
       }
       busy = false;
       if (!alive) return;
-      if (again) { again = false; tick(); } else timer = setTimeout(() => tick(true), document.hidden ? HIDDEN_POLL_MS : POLL_MS);
+      if (again) { again = false; tick(true); } else timer = setTimeout(() => tick(true), document.hidden ? HIDDEN_POLL_MS : POLL_MS);
     };
     tick(true);
     const vis = () => { if (!document.hidden) tick(true); };
