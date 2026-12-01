@@ -347,6 +347,12 @@ A fail prints its fix and a closing line (`joined, but work will fail here until
 answer in 45 s (`DS_JOIN_DOCTOR_WAIT_S`, `DS_UP_DOCTOR_WAIT_S`) prints `doctor: no answer yet, run ds doctor`. The exit code
 does not change. `--no-doctor` skips the step.
 
+The board shows the result: a **Doctor** tile in the top row (`2 fail`, `3 warn` or `all pass`, with the failing checks and the
+age) and a **Doctor** section with each host's `FAIL` and `WARN` lines, their fixes, and `▸ all N checks` for the passes. It
+shows the newest stored result per host, with its own age (`just now`, `12 min ago`, `(old)` after a day); the board never runs a
+check when it loads or polls. **Check now** in the section header files the same request as `ds doctor` and shows `checking…`
+until the loop answers (about a minute); with no answer after two minutes it says so and the button works again.
+
 ## Start a feature squad
 
 From the Studio terminal, describe the topic in plain words — `/ds-start-squad`

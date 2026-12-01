@@ -52,6 +52,30 @@ test("the board page renders and every openable row and details opens without an
   } finally { await r.window.happyDOM.close(); }
 });
 
+// ---- ds-doctor U13: the Doctor tile and section, from the stored result.
+test("the Doctor tile counts fails and warns, the section lists the fail with its fix, and pass lines wait behind all N checks", async () => {
+  const ck = (check: string, status: string, fix = "") => ({ check, status, detail: check + " " + status, fix });
+  const db = { ...board, doctor: { open: null, stuck: null, hosts: [
+    { host: "main", age_s: 5, request: 1, failed: null, checks: [ck("git", "pass"), ck("tmux", "warn", "install tmux")] },
+    { host: "mac", age_s: 720, request: 1, failed: null, checks: [ck("disk", "fail", "free space: remove old worktrees"), ck("git", "pass")] },
+  ] } };
+  const r = await mount(db);
+  try {
+    expect(r.errors).toEqual([]);
+    const tile = [...r.root.querySelectorAll(".tile")].find((x: any) => /Doctor/.test(x.textContent))!;
+    expect(tile.textContent).toContain("1 fail");
+    expect(tile.textContent).toContain("1 warn");
+    expect(tile.textContent).toContain("mac disk");
+    const sec = r.root.querySelector("#doctor")!;
+    expect(sec.textContent).toContain("2 hosts: 1 fail, 1 warn");
+    expect(sec.textContent).toContain("FAIL");
+    expect(sec.textContent).toContain("fix: free space: remove old worktrees");
+    expect(sec.textContent).not.toContain("git pass");
+    expect(sec.textContent).toContain("all 2 checks");
+    expect(sec.textContent).toContain("12 min ago");
+  } finally { await r.window.happyDOM.close(); }
+});
+
 // ---- U6: every Flow card opens a details window. Squads: one on the board (with the unit "live"), the rest gone.
 const flowCard = (over: any) => ({ key: "fixture/gone/x", project: "fixture", squad: "gone", slug: "x", stage: "building", pr: null, needs_you: false, ask: null, stuck: false, slow: false, group: null, in_stage_s: 60, ...over });
 const flowBoard = {
