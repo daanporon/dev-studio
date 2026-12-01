@@ -35,31 +35,104 @@ export function askTarget(s: Store, project: string, squad: string, want: string
 
 const subjectOf = (text: string) => Array.from(text.split("\n")[0].trim()).slice(0, 80).join("");
 
-/** Store one question from the operator; returns the message row. `via` is `board`, `mcp:<client>` or `ds`. */
-export function askQuestion(s: Store, o: { to: Addr; text: string; via: string }): Message {
+/** Store one question from the operator; returns the message row. `via` is `board`, `mcp:<client>` or `ds`.
+ *  With `followUp` (followUpThread) it is a follow-up: linked to the answer it follows, its body the operator's text,
+ *  the marker line and a quote of the previous question and that answer, its subject `Follow-up: <first line>`. */
+export function askQuestion(s: Store, o: { to: Addr; text: string; via: string; followUp?: Thread }): Message {
+  const f = o.followUp;
   const { message } = sendMessage(s, {
     to: o.to, from: { project: o.to.project, squad: null, role: OPERATOR, suffix: "", member: null },
-    subject: subjectOf(o.text), body: o.text, kind: "question", needsReply: true, key: `ask:${randomUUID()}`, via: o.via,
+    subject: subjectOf(f ? `Follow-up: ${o.text}` : o.text), body: f ? followUpBody(o.text, f) : o.text, kind: "question", needsReply: true,
+    replyTo: f ? f.answer.id : null, key: `ask:${randomUUID()}`, via: o.via,
   });
   return message;
 }
 
+// --- follow-ups (agent-question-inbox U5) ------------------------------------------------------------------------
+// A follow-up is a question whose `reply_to` is the answer row it follows (never the question: `reply_to = question`
+// is what makes a row an answer, here and in messages.ts ANSWERED_BY). A thread is a root question (`reply_to` NULL)
+// and every follow-up reached by walking question → answer → follow-up. Its body carries the earlier question and
+// answer after a fixed marker line, so a cleared member still knows what "yes, do that" means; readers show only the
+// part before the marker (askedText), and a quote is always cut text, so quotes never nest.
+export const MARKER = /\n*^--- earlier in this thread: #\d+ \/ #\d+ ---$/m;
+export const QUOTE_MAX = 1500;
+/** The operator's own text of a question body: the part before the follow-up marker. */
+export const askedText = (body: string) => { const m = MARKER.exec(body); return m ? body.slice(0, m.index) : body; };
+
+export type Thread = {
+  root: Row; to: Addr; question: { id: number; text: string }; answer: { id: number; body: string; by: string };
+};
+const quote = (t: string) => t.split("\n").map((l) => (l ? `> ${l}` : ">")).join("\n");
+function followUpBody(text: string, t: Thread): string {
+  const cut = Array.from(t.answer.body), long = cut.length > QUOTE_MAX;
+  const ans = long ? `${cut.slice(0, QUOTE_MAX).join("").trimEnd()}\n… (the rest: ds msg show ${t.answer.id})` : t.answer.body;
+  return `${text}\n\n--- earlier in this thread: #${t.question.id} / #${t.answer.id} ---\nThe operator asked (#${t.question.id}):\n${quote(t.question.text)}\n\n`
+    + `${t.answer.by} answered (#${t.answer.id}):\n${quote(ans)}`;
+}
+
+// The thread of every root the `roots` condition selects, as (qid, root) pairs: the root and its follow-ups.
+const ANSWER_OF = (q: string) => `a.reply_to = ${q} AND a.kind = 'reply' AND a.to_role = 'operator'`;
+const THREAD = (roots: string) => `WITH RECURSIVE th(qid, root) AS (
+    SELECT m.id, m.id FROM messages m WHERE ${ASKED} AND m.reply_to IS NULL${roots}
+    UNION
+    SELECT f.id, th.root FROM th JOIN messages a ON ${ANSWER_OF("th.qid")}
+      JOIN messages f ON f.reply_to = a.id AND f.kind = 'question' AND f.from_role = 'operator')`;
+
+/** The root question of question `q` (itself when it is a root); null when a link on the way is no thread link. */
+function rootOf(s: Store, q: Row): Row | null {
+  for (let i = 0; i < 1000 && q; i++) {
+    if (!isAsked(q)) return null;
+    if (q.reply_to == null) return q;
+    const a = s.get("messages", { id: Number(q.reply_to) }) as Row | null;
+    if (!a || a.kind !== "reply" || a.to_role !== OPERATOR) return null;
+    q = s.get("messages", { id: Number(a.reply_to) }) as Row;
+  }
+  return null;
+}
+
+/** Answer `id` → the thread a follow-up on it joins: its root, the member it goes to (the root's: same role and
+ *  suffix), and the question and answer it quotes. Refused: an id that is no answer to a question the operator asked
+ *  (404), a thread whose newest question still waits (409), an answer that is not the thread's newest (409), and a
+ *  member that no longer runs (askTarget). Every front (board, `ds ask --follow-up`, MCP) calls this one. */
+export function followUpThread(s: Store, id: number): Thread | { error: string; status: number } {
+  const a = Number.isInteger(id) && id > 0 ? s.get("messages", { id }) as Row | null : null;
+  const q = a && a.kind === "reply" && a.to_role === OPERATOR && a.reply_to != null ? s.get("messages", { id: Number(a.reply_to) }) as Row | null : null;
+  const root = q ? rootOf(s, q) : null;
+  if (!a || !q || !root) return { status: 404, error: `#${id} is no answer to a question you asked` };
+  const t = s.db.query(`${THREAD(" AND m.id = ?")} SELECT (SELECT MAX(qid) FROM th) AS q,
+      (SELECT MAX(a.id) FROM th JOIN messages a ON ${ANSWER_OF("th.qid")} WHERE th.qid = (SELECT MAX(qid) FROM th)) AS last_a,
+      (SELECT MAX(a.id) FROM th JOIN messages a ON ${ANSWER_OF("th.qid")}) AS a`).get(Number(root.id)) as Row;
+  if (t.last_a == null) return { status: 409, error: `the thread still waits for an answer to #${t.q}: follow up once it is answered` };
+  if (Number(t.a) !== id) return { status: 409, error: `#${id} is not the newest answer in its thread: follow up on #${t.a}` };
+  const to = askTarget(s, String(root.project), String(root.squad), roleName(String(root.to_role), String(root.to_suffix ?? "")));
+  if ("error" in to) return to;
+  return { root, to: to.to, question: { id: Number(q.id), text: askedText(String(q.body ?? "")) },
+    answer: { id, body: String(a.body ?? ""), by: roleName(String(a.from_role ?? q.to_role), String(a.from_suffix ?? "")) } };
+}
+
 // One question row with its answers' counts and the state the board marks it with: `new` (an answer not seen),
 // `answered` (all answers seen), `waiting` (no answer, the member runs), `ended` (no answer, the member ended).
-const ANS = "a.reply_to = m.id AND a.kind = 'reply' AND a.to_role = 'operator'";
+// A card is a thread: its state is `new` when any answer in it is unseen, else its newest question's; its activity
+// is its newest question or answer.
 const ASKED = "m.kind = 'question' AND m.from_role = 'operator'";
-const BASE = `SELECT m.*,
-    (SELECT COUNT(*) FROM messages a WHERE ${ANS}) AS n_answers,
-    (SELECT COUNT(*) FROM messages a WHERE ${ANS} AND a.read_at IS NULL) AS n_unseen,
-    COALESCE((SELECT MAX(a.sent_at) FROM messages a WHERE ${ANS}), m.sent_at) AS activity,
+const TA = `th JOIN messages a ON ${ANSWER_OF("th.qid")} WHERE th.root = m.id`;
+const BASE = `${THREAD("")}, card AS (SELECT m.*,
+    (SELECT COUNT(*) FROM ${TA}) AS n_answers,
+    (SELECT COUNT(*) FROM ${TA} AND a.read_at IS NULL) AS n_unseen,
+    (SELECT MAX(qid) FROM th WHERE th.root = m.id) AS last_q,
+    MAX(COALESCE((SELECT MAX(a.sent_at) FROM ${TA}), 0), (SELECT MAX(q.sent_at) FROM th JOIN messages q ON q.id = th.qid WHERE th.root = m.id)) AS activity,
     ${RECEIVER_RUNNING} AS running
-  FROM messages m WHERE ${ASKED}`;
-const STATE = "CASE WHEN n_answers > 0 THEN CASE WHEN n_unseen > 0 THEN 'new' ELSE 'answered' END WHEN running THEN 'waiting' ELSE 'ended' END";
+  FROM messages m WHERE ${ASKED} AND m.reply_to IS NULL)`;
+const STATE = `CASE WHEN n_unseen > 0 THEN 'new' WHEN EXISTS (SELECT 1 FROM messages a WHERE ${ANSWER_OF("card.last_q")}) THEN 'answered'
+  WHEN running THEN 'waiting' ELSE 'ended' END`;
+const stateOf = (answers: Answer[], running: boolean): Asked["state"] =>
+  answers.length ? (answers.some((a) => !a.seen) ? "new" : "answered") : running ? "waiting" : "ended";
 
 export type Answer = { id: number; body: string; answered_at: number; seen: boolean };
+export type FollowUp = { id: number; text: string; asked_at: number; state: Asked["state"]; answers: Answer[] };
 export type Asked = {
   id: number; project: string; squad: string; to: string; subject: string; text: string; asked_at: number; activity: number;
-  state: "waiting" | "new" | "answered" | "ended"; seen: boolean; answers: Answer[];
+  state: "waiting" | "new" | "answered" | "ended"; seen: boolean; answers: Answer[]; follow_ups: FollowUp[];
 };
 
 /** The `<activity>:<id>` cursor of a row, and its parse (null: malformed). */
@@ -69,7 +142,7 @@ export function parseCursor(v: unknown): { activity: number; id: number } | null
   return m ? { activity: Number(m[1]), id: Number(m[2]) } : null;
 }
 
-/** The operator's questions, latest activity first (the newest answer's time, else the question's), a page at a time.
+/** The operator's cards (a root question and its follow-ups), latest activity first (the thread's newest question or answer), a page at a time.
  *  `before` is the previous page's `older` cursor. `state` leaves out the rest: `waiting`, `new` (an answer not seen),
  *  `answered` (every answer seen); `all` also holds `ended`. `older` is the cursor of the next page, null at the end. */
 export function askedList(s: Store, o: { project?: string; squad?: string; state?: AskState; before?: string; limit?: number } = {}):
@@ -87,41 +160,53 @@ export function askedList(s: Store, o: { project?: string; squad?: string; state
     if (!c) return { error: "before is <activity>:<id>, the older cursor of the previous page" };
     where.push("(activity < ? OR (activity = ? AND id < ?))"); args.push(c.activity, c.activity, c.id);
   }
-  const rows = s.db.query(`SELECT * FROM (SELECT *, ${STATE} AS state FROM (${BASE})) ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
+  const rows = s.db.query(`${BASE} SELECT * FROM (SELECT *, ${STATE} AS state FROM card) ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
     ORDER BY activity DESC, id DESC LIMIT ${limit + 1}`).all(...args) as Row[];
   const page = rows.slice(0, limit), ids = page.map((r) => Number(r.id));
-  const answers = new Map<number, Answer[]>();
+  // The page's threads: every question (root or follow-up) with its answers, oldest first.
+  const answers = new Map<number, Answer[]>(), ups = new Map<number, Row[]>();
   if (ids.length) {
-    for (const a of s.db.query(`SELECT * FROM messages a WHERE a.kind = 'reply' AND a.to_role = 'operator' AND a.reply_to IN (${ids.map(() => "?").join(",")}) ORDER BY a.id`).all(...ids) as Row[]) {
+    const marks = ids.map(() => "?").join(",");
+    for (const q of s.db.query(`${THREAD(` AND m.id IN (${marks})`)} SELECT th.root, q.* FROM th JOIN messages q ON q.id = th.qid WHERE th.qid != th.root ORDER BY q.id`).all(...ids) as Row[])
+      ups.set(Number(q.root), [...(ups.get(Number(q.root)) ?? []), q]);
+    for (const a of s.db.query(`${THREAD(` AND m.id IN (${marks})`)} SELECT a.* FROM th JOIN messages a ON ${ANSWER_OF("th.qid")} ORDER BY a.id`).all(...ids) as Row[]) {
       const k = Number(a.reply_to);
       answers.set(k, [...(answers.get(k) ?? []), { id: Number(a.id), body: String(a.body ?? ""), answered_at: Number(a.sent_at), seen: a.read_at != null }]);
     }
   }
   const asked = page.map((r): Asked => ({
     id: Number(r.id), project: String(r.project), squad: String(r.squad), to: roleName(String(r.to_role), String(r.to_suffix ?? "")),
-    subject: String(r.subject ?? ""), text: String(r.body ?? ""), asked_at: Number(r.sent_at), activity: Number(r.activity),
+    subject: String(r.subject ?? ""), text: askedText(String(r.body ?? "")), asked_at: Number(r.sent_at), activity: Number(r.activity),
     state: String(r.state) as Asked["state"], seen: Number(r.n_answers) > 0 && Number(r.n_unseen) === 0, answers: answers.get(Number(r.id)) ?? [],
+    follow_ups: (ups.get(Number(r.id)) ?? []).map((f) => {
+      const as = answers.get(Number(f.id)) ?? [];
+      return { id: Number(f.id), text: askedText(String(f.body ?? "")), asked_at: Number(f.sent_at), state: stateOf(as, !!Number(r.running)), answers: as };
+    }),
   }));
   return { asked, older: rows.length > limit ? cursorOf(asked[asked.length - 1]) : null, new_answers: newAnswerCount(s, { project: o.project }) };
 }
 
-/** The questions with an answer the operator has not seen: the board's chip. */
+/** The cards (thread roots) with an answer anywhere in the thread the operator has not seen: the board's chip, which
+ *  so equals the number of `new` cards. */
 export function newAnswerCount(s: Store, o: { project?: string } = {}): number {
-  const r = s.db.query(`SELECT COUNT(*) AS n FROM messages m WHERE ${ASKED}${o.project ? " AND m.project = ?" : ""}
-    AND EXISTS (SELECT 1 FROM messages a WHERE ${ANS} AND a.read_at IS NULL)`).get(...(o.project ? [o.project] : [])) as Row | null;
+  const r = s.db.query(`${THREAD(o.project ? " AND m.project = ?" : "")} SELECT COUNT(DISTINCT th.root) AS n FROM th JOIN messages a ON ${ANSWER_OF("th.qid")}
+    WHERE a.read_at IS NULL`).get(...(o.project ? [o.project] : [])) as Row | null;
   return Number(r?.n ?? 0);
 }
 
-/** The operator has seen the answers to these questions: their reply rows get `read_at`. Returns the questions
- *  that had unseen answers (the chip drops by that many); others, or questions of another project, are left alone. */
+/** The operator has seen the answers of these cards (root question ids): every unseen answer in each root's thread
+ *  gets `read_at`. Returns the roots that had unseen answers (the chip drops by that many); a follow-up's id, or a
+ *  question of another project, is left alone. */
 export function markSeen(s: Store, ids: number[], o: { project?: string } = {}, at = Math.floor(Date.now() / 1000)): number[] {
-  const hit = [...new Set(ids)].filter((id) => Number.isInteger(id) && id > 0).filter((id) => {
+  const roots = [...new Set(ids)].filter((id) => Number.isInteger(id) && id > 0).filter((id) => {
     const m = s.get("messages", { id }) as Row | null;
-    return m && isAsked(m) && (!o.project || m.project === o.project)
-      && !!s.db.query("SELECT 1 FROM messages a WHERE a.reply_to = ? AND a.kind = 'reply' AND a.to_role = 'operator' AND a.read_at IS NULL").get(id);
+    return m && isAsked(m) && m.reply_to == null && (!o.project || m.project === o.project);
   });
+  if (!roots.length) return [];
+  const rows = s.db.query(`${THREAD(` AND m.id IN (${roots.map(() => "?").join(",")})`)} SELECT a.id, a.project, a.squad, th.root FROM th
+    JOIN messages a ON ${ANSWER_OF("th.qid")} WHERE a.read_at IS NULL ORDER BY a.id`).all(...roots) as Row[];
+  const hit = roots.filter((id) => rows.some((r) => Number(r.root) === id));
   if (!hit.length) return [];
-  const rows = s.db.query(`SELECT id, project, squad FROM messages WHERE reply_to IN (${hit.map(() => "?").join(",")}) AND kind = 'reply' AND to_role = 'operator' AND read_at IS NULL`).all(...hit) as Row[];
   s.fact("answers_seen", rows.map((r) => ({ table: "messages", key: { id: Number(r.id) }, set: { read_at: at } })),
     { project: String(rows[0].project), squad: String(rows[0].squad), payload: { questions: hit, answers: rows.map((r) => Number(r.id)) } });
   return hit;

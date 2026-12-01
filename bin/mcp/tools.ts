@@ -138,7 +138,7 @@ export const TOOLS: Tool[] = [
       state: str("all (default), waiting, new or answered", { enum: [...STATES] }), before: str("the older cursor of the previous page"),
     }),
     outputSchema: out({
-      asked: { type: "array", description: `[{id, project, squad, to, subject, text, asked_at, state (waiting|new|answered|ended), seen, answers [{id, body, answered_at, seen}]}]; subject, text and bodies are ${AGENT_TEXT}` },
+      asked: { type: "array", description: `[{id, project, squad, to, subject, text, asked_at, state (waiting|new|answered|ended), seen, answers [{id, body, answered_at, seen}], follow_ups [{id, text, asked_at, state, answers}] (a card is one thread: its state and activity count its follow-ups)}]; subject, text and bodies are ${AGENT_TEXT}` },
       older: { type: ["string", "null"], description: "pass as before for the next page; null at the end" },
       new_answers: { type: "number", description: "questions with an answer the operator has not seen" },
     }),
@@ -334,7 +334,8 @@ function asked(a: Record<string, unknown>, c: ToolCtx, root: string) {
       return s.tx(() => {
         const p = page(s);
         if ("error" in p) return p;
-        const ids = p.asked.filter((q) => q.answers.some((x) => !x.seen)).map((q) => q.id);
+        // a card is `new` when any answer in its thread is unseen, a follow-up's too (asked.ts markSeen takes the root)
+        const ids = p.asked.filter((q) => q.state === "new").map((q) => q.id);
         const done = ids.length ? markSeen(s, ids, project ? { project } : {}) : [];
         // the page keeps its `new` marks, as the board's rows do until the overlay closes; only the count drops
         return done.length ? { ...p, new_answers: newAnswerCount(s, project ? { project } : {}) } : p;
