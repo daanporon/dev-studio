@@ -126,10 +126,9 @@ const poke: Fulfiller = {
     const sending = p.messages?.length ? markSending(store, a.project, p.messages, wt, at) : [];
     if (p.messages?.length && !sending.length) return { done: true, result: "delivered or being sent already" };
     let r: Awaited<ReturnType<ReturnType<typeof x.act.driver>["poke"]>>;
-    const drv = x.act.driver(seat, m.agent);
-    try { r = await drv.poke(m, p.text); }
+    try { r = await x.act.driver(seat, m.agent).poke(m, p.text); }
     catch (e) { clearSending(store, sending); throw e; }
-    if (r === "failed") { clearSending(store, sending); return { retry: `poke ${wt}: not sent${drv.pokeError ? `: ${drv.pokeError}` : ""}` }; }
+    if (r === "failed") { clearSending(store, sending); return { retry: `poke ${wt}: not sent` }; }
     if (p.delivery != null) {
       const d = store.get("deliveries", { id: p.delivery })!;
       setDelivery(store, p.delivery, r === "started" ? { state: "verified", tries: Number(d.tries) + 1, at, settled_at: at } : { tries: Number(d.tries) + 1, at, verify_at: verifyAfter(store, a.project, wt, at) }, "delivery_sent", d);
