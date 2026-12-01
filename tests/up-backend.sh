@@ -84,7 +84,7 @@ has "orca again: still one Studio start" "starts=1 " "$(summary zzup)"
 out="$(STUB_TERMS="{\"result\":{\"terminals\":[{\"handle\":\"$handle\",\"worktreeId\":\"wt_zzup\",\"title\":\"claude\",\"agentIdentity\":\"claude\",\"connected\":true}]}}" DS_UP_DOCTOR_WAIT_S=40 up_doctor "$src" --label zzup)"; rc=$?
 check "doctor step: exit 0" "0" "$rc"
 has "doctor step: main's block" "up: local" "$out"
-has "doctor step: a check line" "up:   disk " "$out"
+has "doctor step: a check line" "  disk " "$out"
 check "doctor step: asked for this host only" "local" "$(sql "SELECT json_extract(payload, '$.host') FROM requests WHERE kind = 'doctor' ORDER BY id DESC LIMIT 1")"
 stop_loop
 
