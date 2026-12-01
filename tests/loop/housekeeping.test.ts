@@ -1051,7 +1051,7 @@ describe("U232: cards say whose they are and clear themselves", () => {
   });
 });
 describe("U1: the default token scan never reads the real session logs from a test", () => {
-  const unset = () => { envs.set("DS_TOKEN_DIR", process.env.DS_TOKEN_DIR); delete process.env.DS_TOKEN_DIR; };
+  const unset = () => { if (!envs.has("DS_TOKEN_DIR")) envs.set("DS_TOKEN_DIR", process.env.DS_TOKEN_DIR); delete process.env.DS_TOKEN_DIR; };
   const run = (s: Store) => tokensReconciler().run({ store: s, project: "", tick: 1, now: Math.floor(Date.now() / 1000), fired: [], poked: new Set() });
   test("DS_TOKEN_DIR unset and a temp root: no scan starts and no lock is left", async () => {
     const { s } = root();
