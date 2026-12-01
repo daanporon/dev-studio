@@ -492,7 +492,7 @@ button.fchip,button.gtog{display:inline-flex;align-items:center;justify-content:
 // so expanded rows, scroll and an open plan survive a refresh. Read-only: actions copy a command.
 const { useState, useEffect, useLayoutEffect, useRef, useMemo } = React;
 const html = htm.bind(React.createElement);
-const POLL_MS = 5000;
+const POLL_MS = 5000, HIDDEN_POLL_MS = 30000;
 
 const store = {
   get(k, d) { try { const v = sessionStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
@@ -1063,6 +1063,26 @@ const lstore = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
+// ---- Tab badge and desktop notifications (browser-action-notifications U1) ----
+const tabTitle = (project, n) => (n > 0 ? "(" + n + ") " : "") + (project ? project + " — dev-studio" : "dev-studio board");
+const tabIcon = (n) => "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#151920"/><path d="M8 11l6 5-6 5M17 22h7" stroke="#6ea8fe" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>' + (n > 0 ? '<circle cx="25" cy="7" r="6" fill="#f0675b"/>' : "") + "</svg>");
+// The page's notification state: unsupported | insecure | blocked | default (not asked) | off (switch) | on.
+const notifyState = (secure, perm, off) => perm == null ? "unsupported" : !secure ? "insecure" : perm === "denied" ? "blocked" : perm !== "granted" ? "default" : off ? "off" : "on";
+// The rows whose key the page has not seen; every row's key joins `seen` for the page's life.
+const freshRows = (rows, seen, keyOf) => rows.filter((r) => { const k = keyOf(r); if (seen.has(k)) return false; seen.add(k); return true; });
+// One desktop notification for a row; `tag` is its key so two tabs of one project show it once.
+function notifyRow(Ctor, r, key, body, onOpen) {
+  try {
+    const n = new Ctor(mdPlain(r.title), { body, tag: key });
+    n.onclick = () => { try { window.focus(); } catch (e) {} onOpen(key); try { n.close(); } catch (e) {} };
+  } catch (e) {}
+}
+const NOTIFY_WORDS = { unsupported: "Not supported by this browser.", insecure: "Needs HTTPS: turn on the host setting board_https (or open the board on 127.0.0.1).", blocked: "Blocked by the browser: allow notifications for this page in the site settings.", default: "Off: not asked yet.", off: "Off.", on: "On: you get one when something new needs you." };
+function NotifyRow({ notify }) {
+  const { state, turnOn, turnOff } = notify;
+  return html`<div class="set-note" id="set-notify" style=${{ margin: "0 0 12px", display: "flex", gap: 12, alignItems: "center" }}><span><b>Desktop notifications</b> — ${NOTIFY_WORDS[state]}</span><span class="sp"></span>
+    ${(state === "default" || state === "off") && html`<button class="btn sm" onClick=${turnOn}>Turn on</button>`}${state === "on" && html`<button class="btn sm" onClick=${turnOff}>Turn off</button>`}</div>`;
+}
 function Fig({ n, label, cls, on, pressed }) {
   const c = "f " + (n === 0 ? "z" : cls || "");
   const txt = html`<b>${n}</b> ${label}`;
@@ -4346,7 +4366,7 @@ function FeedbackPanel({ summary, project, toast, onClose }) {
 // Settings: the project's limits (GET/POST api/limits -> limits.sh). Changes apply on the next
 // sweep minute / board refresh; auto_compact_* apply when an agent is next (re)started.
 const SETTINGS_TABS = [["general", "General"], ["roles", "Roles"], ["skills", "Skills"], ["pins", "Pins"], ["accounts", "Accounts"], ["hosts", "Hosts"], ["mcp", "MCP"]];
-function Settings({ project, projects, accounts, folderOnly, adds, kinds, hosts, at, toast, onClose }) {
+function Settings({ notify, project, projects, accounts, folderOnly, adds, kinds, hosts, at, toast, onClose }) {
   const backend = ((projects || []).find((p) => p.label === project) || {}).studio_backend || "orca";
   const tabAt = (t) => (SETTINGS_TABS.some(([k]) => k === t) ? t : SETTINGS_TABS[0][0]);   // an old `#settings/limits` falls through to General
   const [tab, setTab] = useState(() => tabAt(at));
@@ -4374,7 +4394,7 @@ function Settings({ project, projects, accounts, folderOnly, adds, kinds, hosts,
       <button class="btn sm mclose" style=${{ marginLeft: 6 }} title="Close (Esc)" onClick=${onClose}>✕</button></div>
       <div class="set-note set-backend" style=${{ margin: "8px 16px 0" }}>Backend: <b class="mono">${backend}</b> — the Studio's; new squads start on it. To change it run <code>ds up ${project} --backend ${"<name>"}</code>; squads already running keep theirs.</div>
       ${importing ? html`<div class="set-body"><${ImportPane} project=${project} toast=${toast} onBack=${() => setImporting(false)} onApplied=${() => setRev((n) => n + 1)} /></div>` : html`<div class="set-tabs">${SETTINGS_TABS.map(([k, l]) => html`<button key=${k} class=${"set-tab" + (tab === k ? " on" : "")} onClick=${() => setTab(k)}>${l}</button>`)}</div>
-      <div class=${"set-body" + (searched ? " set-searched" : "")} key=${rev}>${searched && html`<div class="set-search"><input ref=${box} type="search" aria-label="Search settings" placeholder="Search settings" value=${query} onInput=${(e) => setQuery(e.target.value)} />${query && html`<button class="btn sm set-clear" aria-label="Clear search" title="Clear search" onClick=${clearSearch}>✕</button>`}</div>`}${tab === "general" && html`<${LimitsPane} project=${project} toast=${toast} query=${query} onShowAll=${clearSearch} />`}${tab === "roles" && html`<${RolesTab} project=${project} toast=${toast} />`}${tab === "pins" && html`<${PinsTab} project=${project} toast=${toast} />`}${tab === "hosts" && html`<${HostsPane} project=${project} toast=${toast} />`}${tab === "mcp" && html`<${McpPane} toast=${toast} />`}${tab === "skills" && html`<${SkillsTab} project=${project} toast=${toast} />`}${tab === "accounts" && html`<${AccountsPane} accounts=${accounts} folderOnly=${folderOnly} adds=${adds} kinds=${kinds} hosts=${hosts} project=${project} toast=${toast} />`}</div>`}</div></div>`;
+      <div class=${"set-body" + (searched ? " set-searched" : "")} key=${rev}>${searched && html`<div class="set-search"><input ref=${box} type="search" aria-label="Search settings" placeholder="Search settings" value=${query} onInput=${(e) => setQuery(e.target.value)} />${query && html`<button class="btn sm set-clear" aria-label="Clear search" title="Clear search" onClick=${clearSearch}>✕</button>`}</div>`}${tab === "general" && !query && html`<${NotifyRow} notify=${notify} />`}${tab === "general" && html`<${LimitsPane} project=${project} toast=${toast} query=${query} onShowAll=${clearSearch} />`}${tab === "roles" && html`<${RolesTab} project=${project} toast=${toast} />`}${tab === "pins" && html`<${PinsTab} project=${project} toast=${toast} />`}${tab === "hosts" && html`<${HostsPane} project=${project} toast=${toast} />`}${tab === "mcp" && html`<${McpPane} toast=${toast} />`}${tab === "skills" && html`<${SkillsTab} project=${project} toast=${toast} />`}${tab === "accounts" && html`<${AccountsPane} accounts=${accounts} folderOnly=${folderOnly} adds=${adds} kinds=${kinds} hosts=${hosts} project=${project} toast=${toast} />`}</div>`}</div></div>`;
 }
 
 // side-loop-host U17: Settings → Hosts. A row per host with its state; the row opens that host's machine keys (U25),
@@ -5074,15 +5094,50 @@ function App() {
   const settingsOpen = settingsAt != null;
   const setSettings = (o) => { setSettingsAt(o ? "" : null); history.replaceState(null, "", o ? "#settings" : location.pathname + location.search); };
   useEffect(() => { const h = () => setSettingsAt(settingsHash()); addEventListener("hashchange", h); return () => removeEventListener("hashchange", h); }, []);
+  // Desktop notifications: the permission is read from the browser; "Not now" and the off switch live in localStorage.
+  const [perm, setPerm] = useState(() => typeof Notification === "undefined" ? null : Notification.permission);
+  const [notifyOff, setNotifyOff] = useState(() => lstore.get("b:notify-off", false) === true);
+  const [notifyLater, setNotifyLater] = useState(() => lstore.get("b:notify-later", false) === true);
+  const nstate = notifyState(window.isSecureContext, perm, notifyOff);
+  const notify = {
+    state: nstate,
+    turnOn: () => {
+      setNotifyOff(false); lstore.set("b:notify-off", false);
+      if (typeof Notification === "undefined" || Notification.permission === "granted") return setPerm(typeof Notification === "undefined" ? null : Notification.permission);
+      // Run inside the click: a browser refuses a prompt without a user gesture.
+      const done = (p) => setPerm(typeof p === "string" ? p : Notification.permission);
+      try { const r = Notification.requestPermission(done); if (r && r.then) r.then(done); } catch (e) {}
+    },
+    turnOff: () => { setNotifyOff(true); lstore.set("b:notify-off", true); },
+    later: () => { setNotifyLater(true); lstore.set("b:notify-later", true); },
+  };
+  const seenNeeds = useRef(null);   // nkeys the page has seen: the first load seeds it, never notifies
+  const nstateRef = useRef(nstate); nstateRef.current = nstate;
+  useEffect(() => {
+    if (!data) return;
+    const rows = data.needs_you || [];
+    const n = rows.length;
+    document.title = tabTitle(data.project, n);
+    let ic = document.querySelector('link[rel="icon"]');
+    if (!ic) { ic = document.createElement("link"); ic.rel = "icon"; ic.type = "image/svg+xml"; document.head.appendChild(ic); }
+    ic.href = tabIcon(n);
+    const first = !seenNeeds.current;
+    if (first) seenNeeds.current = new Set();
+    const fresh = freshRows(rows, seenNeeds.current, nkey);
+    const away = document.hidden || (document.hasFocus ? !document.hasFocus() : false);
+    if (first || !away || nstateRef.current !== "on") return;
+    for (const r of fresh) notifyRow(Notification, r, nkey(r), (r.label || data.project || "") + " · " + sqName(r), setAsk);
+  }, [data]);
   useEffect(() => { if (!settingsOpen) return; const k = (e) => { if (e.key === "Escape") setSettings(false); }; addEventListener("keydown", k); return () => removeEventListener("keydown", k); }, [settingsOpen]);
 
   useEffect(() => {
     // One poll chain: a tick asked for while one is in flight (the stream's refetch) runs right after it.
     let alive = true, timer, busy = false, again = false;
-    const tick = async () => {
+    // A hidden tab polls only on its own slow timer (so a new Needs-you row can notify), never on the stream's nudge.
+    const tick = async (own) => {
       if (busy) { again = true; return; }
       busy = true; clearTimeout(timer);
-      if (!document.hidden) {
+      if (!document.hidden || own === true) {
         let answered = false;
         try {
           const r = await fetch("board.json", { cache: "no-store" });
@@ -5103,9 +5158,11 @@ function App() {
       }
       busy = false;
       if (!alive) return;
-      if (again) { again = false; tick(); } else timer = setTimeout(tick, POLL_MS);
+      if (again) { again = false; tick(); } else timer = setTimeout(() => tick(true), document.hidden ? HIDDEN_POLL_MS : POLL_MS);
     };
-    tick();
+    tick(true);
+    const vis = () => { if (!document.hidden) tick(true); };
+    document.addEventListener("visibilitychange", vis);
     let soon;
     const es = new EventSource("api/stream");
     es.onmessage = (m) => {
@@ -5115,7 +5172,7 @@ function App() {
       if (t) { setToast(t); clearTimeout(toastTimer); toastTimer = setTimeout(() => setToast(null), 6000); }
       clearTimeout(soon); soon = setTimeout(tick, 300);
     };
-    return () => { alive = false; clearTimeout(timer); clearTimeout(soon); es.close(); };
+    return () => { alive = false; clearTimeout(timer); clearTimeout(soon); es.close(); document.removeEventListener("visibilitychange", vis); };
   }, []);
   useEffect(() => { store.set("b:open", [...open]); }, [open]);
   useEffect(() => { store.set("b:filter", filter); }, [filter]);
@@ -5282,6 +5339,7 @@ function App() {
     ${html`<${UpdateBanner} data=${data} toast=${setToast} />`}
     <${RemovalBanner} removal=${removal} />
     ${err && html`<div class="banner err"><span>⚠</span><div class="t"><b>Board data stale since ${hhmmss(err.since)}.</b> ${err.lost ? "Lost contact with the board" : "The last render failed"}: <span class="mono">${err.msg.slice(0, 400)}</span>${err.lost && data.removal_record_cmd && html`<div id="removal-lost">If ${data.project} was being removed, this prints the result once it is done: <code>${data.removal_record_cmd}</code></div>`}</div></div>`}
+    ${nstate === "default" && !notifyLater && html`<div class="banner info notifybar" role="status"><div class="t">Get a desktop notification when something needs you.</div><button class="btn sm" onClick=${notify.turnOn}>Turn on</button><button class="btn sm" onClick=${notify.later}>Not now</button></div>`}
     ${stale && html`<div class="banner err reloadbar" role="status"><span>⚠</span><div class="t"><b>The board page was updated.</b> Reload to get the new version.</div><button class="btn sm" onClick=${() => location.reload()}>Reload</button></div>`}
 
 
@@ -5431,7 +5489,7 @@ function App() {
     ${questionsAt && html`<${QuestionsOverlay} at=${questionsAt} squads=${data.squads || []} projects=${data.projects || []} onClose=${() => setQuestions(null)} onFilter=${(o) => setQuestions(o)} />`}
     ${askAt && html`<${AskDialog} at=${askAt} squads=${data.squads || []} toast=${setToast} onClose=${() => setAskAt(null)} />`}
     ${feedbackOpen && html`<${FeedbackPanel} summary=${data.feedback} project=${data.project} toast=${setToast} onClose=${() => setFeedbackOpen(false)} />`}
-    ${settingsOpen && data.project && html`<${Settings} project=${data.project} projects=${data.projects} accounts=${data.accounts || []} folderOnly=${data.account_folders || []} adds=${data.account_adds || []} kinds=${data.account_kinds || []} hosts=${data.account_hosts || []} at=${settingsAt} toast=${setToast} onClose=${() => setSettings(false)} />`}
+    ${settingsOpen && data.project && html`<${Settings} notify=${notify} project=${data.project} projects=${data.projects} accounts=${data.accounts || []} folderOnly=${data.account_folders || []} adds=${data.account_adds || []} kinds=${data.account_kinds || []} hosts=${data.account_hosts || []} at=${settingsAt} toast=${setToast} onClose=${() => setSettings(false)} />`}
 
     ${ask && html`<${AskOverlay} cardActions=${cardActions} onAction=${runCardAction} data=${data} onDebrief=${openDebriefOf} items=${data.needs_you.filter((n) => n.kind !== "done")} at=${ask} setAt=${setAsk} onClose=${() => setAsk(null)} onShow=${show} toast=${setToast} onPlan=${setPlan} planOpen=${!!plan} />`}
     ${plan && html`<div class="modal doc-modal" onClick=${(e) => { if (e.target === e.currentTarget) setPlan(null); }}>
