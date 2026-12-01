@@ -250,6 +250,7 @@ export const FACTS = {
   member_start_failed: anyOf,
   member_started: anyOf,
   member_suspended: obj({ id: opt(num), result: opt(str), rescued: opt(str) }),
+  member_wt_released: obj({ old_member: opt(num), new_member: opt(num), wt: opt(str) }),
   member_told: anyOf,
   member_waiting: obj({}),
   orca_call_settled: obj({ dispatch: opt(str), retry: opt(any), state: opt(str) }),

@@ -340,6 +340,12 @@ const member: Fulfiller = {
             // agent yet) reads as before this start, so the decider waits out the spawn grace.
             const seen = Number(store.get("observed_workers", { project: m.project, wt: r.wt })?.account_at ?? 0);
             settleReservation(store, m, { agent, model: h.model, account: h.account }, at);   // before placed_at moves
+            // U39: a gone or closed row of this squad that still holds the worktree path (a side host's git
+            // provider hands the same path again) gives it up, else members' UNIQUE (project, squad, wt) fails.
+            // A live holder is still a clash and fails as before.
+            for (const o of store.db.query("SELECT id FROM members WHERE project = ? AND squad = ? AND wt = ? AND id != ? AND status IN ('gone', 'closed')").all(m.project, m.squad, r.wt, m.id) as Row[])
+              store.fact("member_wt_released", [{ table: "members", key: { id: Number(o.id) }, set: { wt: null, updated_at: at } }],
+                { project: m.project, squad: m.squad, member: r.wt, payload: { old_member: Number(o.id), new_member: m.id, wt: r.wt } });
             // U4: the generation this start's terminal carries as DS_GEN (none for a start Orca types itself).
             setMember(store, m, { status: "running", wt: r.wt, agent, model: h.model, effort, account: h.account, gen: used.gen?.() ?? null,
               ...(sameWish ? { want_result: h.launch } : {}), placed_at: Math.max(at, seen), ...(w.request ? { since: isoAt(at), doc: requestDoc(row, w) } : {}) }, "member_started", at);
