@@ -1231,11 +1231,18 @@ function accountPlaces(db: Db, list: { c: any; t: any }[]) {
   }
   // U35 (host-logins): every host holding a login for a row (`main` for host `local`), and a side host's logged-in
   // folder whose login no account has. A side scan's dir is `<host>::<path>` (bin/link/replica.ts).
-  const held = db.all("SELECT agent, account, host FROM account_folders WHERE dir IS NOT NULL ORDER BY host") as { agent: string; account: string; host: string }[];
+  const held = db.all("SELECT agent, account, host, dir FROM account_folders WHERE dir IS NOT NULL ORDER BY host") as { agent: string; account: string; host: string; dir: string }[];
   const hostsOf = (agent: string, account: string, tag: string | null) => {
     const names = new Set(held.filter((h) => h.agent === agent && h.account === account).map((h) => h.host === "local" ? "main" : h.host));
     if (tag) names.add("main");
     return [...names].sort((a, b) => Number(b === "main") - Number(a === "main") || a.localeCompare(b));
+  };
+  // The login folder each host holds for a row, keyed by host name; main's is the row's resolved folder.
+  const folderOn = (r: { agent: string; account: string; folder: string | null }) => {
+    const m: Record<string, string> = {};
+    for (const h of held) if (h.agent === r.agent && h.account === r.account) m[h.host === "local" ? "main" : h.host] = h.dir.startsWith(`${h.host}::`) ? h.dir.slice(h.host.length + 2) : h.dir;
+    if (r.folder) m.main = r.folder;
+    return m;
   };
   const accountLogins = new Set(rows.filter((r) => r.login).map((r) => `${r.agent}\n${r.login}`));
   const sideOnly = new Map<string, { agent: string; tag: string; folder: string; login_short: string | null; dup_folders: null; host: string }>();
@@ -1250,7 +1257,7 @@ function accountPlaces(db: Db, list: { c: any; t: any }[]) {
     return d.length > 1 ? d : null;
   };
   return {
-    rows: new Map(rows.map((r) => [`${r.agent}/${r.account}`, { ...r, dup_folders: dups(r.agent, r.login), hosts: hostsOf(r.agent, r.account, r.tag) }])),
+    rows: new Map(rows.map((r) => [`${r.agent}/${r.account}`, { ...r, dup_folders: dups(r.agent, r.login), hosts: hostsOf(r.agent, r.account, r.tag), host_folders: folderOn(r) }])),
     folderOnly: [...only.values()].map((f) => ({ agent: f.agent, tag: "folder only", folder: f.folder, login_short: f.login?.slice(0, 8) ?? null, dup_folders: dups(f.agent, f.login) })).concat([...sideOnly.values()] as any),
   };
 }
@@ -1346,7 +1353,7 @@ function accounts(db: Db, now = NOW()) {
     const resets = resetsOf(c.resets);
     return { disabled: off.has(`${agent}/${account}`), plan, resets, reset_last: lastReset.get(`${agent}/${account}`) ?? null, reset_pending: pending.get(`${agent}/${account}`) ?? null, agent, account, session_pct: session, session_reset: reset, weekly_pct: weekly,
       weekly_reset: epochOf(c.weekly_reset), note: dash(c.note), label: dash(c.label) ?? account, limited_until: limited ? limitedUntil : null, limited, credits, login,
-      tag: place.tag, hosts: place.hosts, folder: place.folder, source: place.source, login_short: place.login?.slice(0, 8) ?? null, dup_folders: place.dup_folders,
+      tag: place.tag, hosts: place.hosts, host_folders: place.host_folders, folder: place.folder, source: place.source, login_short: place.login?.slice(0, 8) ?? null, dup_folders: place.dup_folders,
       folder_missing: place.missing, default: defaults.get(agent) === account,
       is_default: place.is_default, orca_listed: place.orca_listed, login_id: place.login, seq: place.seq,
       move: place.source === "orca" || moves.has(`${agent}/${account}`) ? moveOffer(db, agent, account, place.orca_listed, moves) : null,
