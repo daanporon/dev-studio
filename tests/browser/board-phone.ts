@@ -68,7 +68,15 @@ const MEASURE = `(() => {
   const evs = bv(".ev").slice(0, 8).map((e) => { const s = e.querySelector(".s"); return { timeY: Math.round(e.children[0].getBoundingClientRect().top), textY: s ? Math.round(s.getBoundingClientRect().top) : null, textW: s ? Math.round(s.getBoundingClientRect().width) : null }; });
   const menu = r(bv(".amenu")[0]), menuTiny = bv(".amenu .btn").filter((e) => e.getBoundingClientRect().height < 44).length;
   const tinyList = btns.filter((e) => !hit(e)).slice(0, 12).map((e) => e.className.slice(0, 22) + "|" + e.textContent.trim().slice(0, 14) + "|" + Math.round(e.getBoundingClientRect().width) + "x" + Math.round(e.getBoundingClientRect().height));
-  return { tinyList, flowLefts, units, evs, menu, menuTiny, vw, vh, popup: r(box), docW: document.documentElement.scrollWidth, boxScrollW: box ? box.scrollWidth : null, inputs: inputs.length, small, fonts, btns: btns.length, tiny,
+  // mobile-layout-fixes U1: the main page's summary tiles, Needs-you rows and loop-notes row.
+  const tiles = bv(".tiles .tile").map(r);
+  const hd = [...document.querySelectorAll("h2")].find((h) => /^Needs you/.test(h.textContent));
+  const needs = bv(".qnote").map((e) => { const l1 = e.querySelector(".l1"), sq = e.querySelector(".sq"), kids = [...e.querySelectorAll(".l1 > *")], text = [...e.querySelectorAll(".l2, .lndet")].filter(vis), bs = [...e.querySelectorAll("button")].filter(vis), b = (x) => x.getBoundingClientRect(), bt = (x) => Math.round(b(x).top);
+    const first = kids.find(vis) || l1;
+    return { h: Math.round(b(e).height), l1: r(l1), lineTop: Math.round(b(first).top), metaH: sq ? Math.round(b(sq).height) : 0, metaCut: !!sq && sq.scrollWidth > sq.clientWidth + 1, metaTail: sq ? sq.textContent.trim().slice(-1) : "", metaText: sq ? sq.textContent.trim() : "",
+      textBottom: text.length ? Math.round(Math.max(...text.map((x) => b(x).bottom))) : null, btnTops: bs.map(bt), btnHs: bs.map((x) => Math.round(b(x).height)), btnGaps: bs.slice(1).map((x, i) => Math.round(b(x).left - b(bs[i]).right)), btnLeft: bs.length ? Math.round(b(bs[0]).left) : null }; });
+  const lnrow = r(bv(".lnrow")[0]);
+  return { needs, tiles, lnrow, headY: hd ? Math.round(hd.getBoundingClientRect().top) : null, tinyList, flowLefts, units, evs, menu, menuTiny, vw, vh, popup: r(box), docW: document.documentElement.scrollWidth, boxScrollW: box ? box.scrollWidth : null, inputs: inputs.length, small, fonts, btns: btns.length, tiny,
     close: r(close), primary: r(prim), foot: r(foot), out };
 })()`;
 
@@ -329,6 +337,19 @@ for (const { size, v } of RUNS) {
     need(m.out.length === 0, `sticks out past the right edge: ${m.out}`);
     need(m.tiny === 0, `${m.tiny} of ${m.btns} buttons under 44 px: ${m.tinyList.join(" ; ")}`);
     need(m.small === 0, `${m.small} input(s) under 16 px (${m.fonts})`);
+    if (v.name === "page") {
+      need(m.headY !== null && m.headY < m.vh, `the Needs you heading is at y=${m.headY}, not inside the first ${m.vh} px`);
+      need(m.needs.length > 0, "no Needs-you rows");
+      need(new Set(m.tiles.map((t: any) => t.y)).size <= Math.ceil(m.tiles.length / 3), `tiles are not three per row: tops ${m.tiles.map((t: any) => t.y)}`);
+      for (const q of m.needs) {
+        const bad = JSON.stringify(q);
+        need(q.metaH < 24 && !q.metaCut, `the meta is not one whole line ${bad}`);
+        need(q.metaTail !== "·", `the meta ends in a "·" with nothing after it ${bad}`);
+        need(q.btnTops.length === 0 || (new Set(q.btnTops).size === 1 && q.btnTops[0] >= (q.textBottom ?? 0) - 1), `buttons do not share one top below the text ${bad}`);
+        need(q.btnHs.every((h: number) => h >= 44), `a button is under 44 px tall ${bad}`);
+        need(q.btnGaps.every((g: number) => g >= 8), `buttons are less than 8 px apart ${bad}`);
+      }
+    }
     if (v.name === "flow") need(m.flowLefts.length > 1 && new Set(m.flowLefts).size === 1, `Flow stages not stacked: left edges ${m.flowLefts}`);
     if (v.name === "squad") { need(m.units.length > 0, "no unit rows"); for (const u of m.units) { need(u.nameW >= 44 && !u.clipped, `unit name clipped/narrow ${JSON.stringify(u)}`); need(u.tierY === null || u.tierY > u.dotY, `unit row not two lines ${JSON.stringify(u)}`); } }
     if (v.name === "evlog") for (const e of m.evs) need(e.textY === null || e.textY > e.timeY, `event text not under time ${JSON.stringify(e)}`);
@@ -351,7 +372,7 @@ for (const { size, v } of RUNS) {
   // The chat views changed on purpose at every width (chat-key-buttons U1); long-name-chat too: its header lost the Screen button (chat-view-switcher U1).
   if (!size.phone && !/^chat/.test(v.name) && v.name !== "long-name-chat") {
     const b = await shoot(size, v.name, true); report[`${key}@base`] = b;
-    const pick = (x: any) => x.m && { popup: x.m.popup, fonts: x.m.fonts, btns: x.m.btns, flowLefts: x.m.flowLefts, units: x.m.units, evs: x.m.evs, menu: x.m.menu, close: x.m.close && { w: x.m.close.w, h: x.m.close.h }, foot: x.m.foot && { h: x.m.foot.h }, docW: x.m.docW };
+    const pick = (x: any) => x.m && { popup: x.m.popup, fonts: x.m.fonts, btns: x.m.btns, flowLefts: x.m.flowLefts, units: x.m.units, evs: x.m.evs, menu: x.m.menu, close: x.m.close && { w: x.m.close.w, h: x.m.close.h }, foot: x.m.foot && { h: x.m.foot.h }, docW: x.m.docW, tiles: x.m.tiles, lnrow: x.m.lnrow, needs: x.m.needs && x.m.needs.map((q: any) => ({ h: q.h, l1: q.l1, lineTop: q.lineTop, textBottom: q.textBottom, btnTops: q.btnTops, btnHs: q.btnHs })) };
     const a = JSON.stringify(pick({ m })), c = JSON.stringify(pick(b));
     if (a !== c) breaks.push(`${key}: desktop differs from ${BASE}\n    now  ${a}\n    base ${c}`);
   }

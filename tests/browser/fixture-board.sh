@@ -30,6 +30,14 @@ d["worktrees"].append("wtLong")
 d["members"].append({"role": "builder", "suffix": "u51-compliance-manager-scope", "wt": "wtLong", "owns": [], "for": ""})
 json.dump(d, open(sys.argv[1], "w"))
 PY
+# mobile-layout-fixes U1: a finished squad and one with a long topic, both sorting after manual-testing, so the first squad row keeps its units, crew and plans.
+python3 - "$SD" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1] + "/manual-testing.json"))
+base = {k: d[k] for k in ("run_id", "task_id", "type", "autonomy", "repo")}
+for topic, status, q in (("zz-finished-squad", "done", []), ("zz-orca-accounts-display-and-a-long-topic", "running", [{"id": "q9", "asker": "lead", "blocking": False, "question": "a question for the long-named squad", "since": "2026-10-08T07:00:00Z"}])):
+    json.dump({**base, "status": status, "worktrees": [], "members": [], "units": [], "waiting_on_you": q}, open(f"{sys.argv[1]}/{topic}.json", "w"))
+PY
 mkdb "$LBL"
 DS_STATE_ROOT="$DBR" DS_BIND=127.0.0.1 BACKEND="$TMP/fakeb" "$ROOT/bin/board/board.sh" "$LBL" --serve-fg "$1" &
 pid=$!
