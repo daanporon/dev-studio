@@ -51,11 +51,13 @@ const parse = (s: unknown): Row => { try { const o = JSON.parse(String(s ?? ""))
 
 // The prompt row's text: the last screen row that is a prompt (`>`, `❯` or `›`, inside a box or
 // not). "" for an empty prompt, null when no prompt row shows.
+// A prompt's greyed hint is not a draft: Codex shows "Ask Codex to do anything" on an empty prompt.
+const PLACEHOLDER_RE = /^Ask Codex to do anything$/;
 export function promptDraft(tail: string): string | null {
   const lines = tail.split("\n");
   for (let i = lines.length - 1; i >= 0; i--) {
     const m = /^\s*[│┃|]?\s*[>❯›](?:\s(.*?))?\s*[│┃|]?\s*$/.exec(lines[i]!);
-    if (m) return (m[1] ?? "").trim();
+    if (m) { const t = (m[1] ?? "").trim(); return PLACEHOLDER_RE.test(t) ? "" : t; }
   }
   return null;
 }
