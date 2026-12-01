@@ -50,8 +50,9 @@ run on a throwaway project on tmux with one git squad and one Treehouse squad (t
   shows the warm-slot gain the page was written to test. A reused slot was not timed.
 - **Measured, leases:** a forced crash restart kept the same lease and the same slot, with one
   `worktree_created` event for the path. After close all five slots were `available`, `ds treehouse-drill leases`
-  reported 0 problems, and the host tidy pass listed no pool slot. The by-design checks in
-  `tests/loop/contract-treehouse.test.ts` hold on a live squad.
+  reported 0 problems, and the host tidy pass listed no pool slot. So the close, the forced
+  crash restart and the host tidy checks of `tests/loop/contract-treehouse.test.ts` hold on a live squad; the
+  leftover pass was not exercised live.
 - **Not run:** a loop restart with leases (the host ran other live squads).
 - **Found:** `ds remove-project` does not release a Treehouse pool; it refused on the five slot folders and
   suggested `git worktree remove`, which would leave treehouse's metadata wrong. A follow-up unit is needed.
