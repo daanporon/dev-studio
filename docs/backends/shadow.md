@@ -1,7 +1,7 @@
 # Shadow drill and exit (orca-backend-alternatives U10b)
 
-**Status: drill run 2026-11-24 (U21), rerun the same day (U21b): 5 of 5 crashes met.** Steps 2 to 5 ran on a throwaway squad. The first drill's forced
-crashes did not register; after the U21a and U21c fixes the rerun met 5 of 5 (see the Record). The earliest exit is 2026-11-30 and still needs 20 finishes, 7 days and 0 unexplained disagreements.
+**Status: exit met 2026-12-01 (U22). Drill run 2026-11-24 (U21), rerun the same day (U21b): 5 of 5 crashes met.** Steps 2 to 5 ran on a throwaway squad. The first drill's forced
+crashes did not register; after the U21a and U21c fixes the rerun met 5 of 5 (see the Record). The exit was met on 2026-12-01 (see the Record, "Exit (U22)").
 
 ## Exit numbers
 
@@ -74,6 +74,29 @@ exit: not met — 2 unexplained, 11 of 20 finishes, 0.1 of 7 days
 ```
 
 The 5 forced crashes are met; the exit still waits for 20 finishes and 7 days.
+
+### Exit (U22, 2026-12-01, after U21g went live on the host)
+
+U21g (#340) was live from the host update of 2026-12-01 (host checkout past 08f6a5b). No pattern-H event came after it: the newest `member` disagreement is 920450 (08:39Z), before the update. Every disagreement is explained with `ds shadow explain`:
+
+- 55 `member` events (pattern H): each is followed within 2 minutes by a `member_started` the loop placed for the same member (planned restarts, 662248 an account move). Before U21g the shadow did not know those stops.
+- 636975 `member`: Orca's re-link failed after a phase switch (Plan Rev 16).
+- 5 `finished` events (641204, 837184, 845484, 865423, 886159): Testers that sent `worker_done` with no result row (pattern C).
+- 637023 `start`: pattern D timing.
+
+`ds shadow report --since 2026-11-24T09:05:32Z`:
+
+```
+shadow since 2026-11-24T09:05:32.000Z (7.0 days)
+  start     0 unexplained, 20 explained, 39 transient
+  finished  0 unexplained, 30 explained, 11 transient
+  retire    0 unexplained, 3 explained, 35 transient
+  member    0 unexplained, 64 explained, 119 transient
+  finishes 240 (15 no-PR or failed), crashes 326
+exit: met
+```
+
+The exit is met.
 
 ## Patterns (U21a)
 
