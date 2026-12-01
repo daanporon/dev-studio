@@ -4,7 +4,7 @@
 // `ds config set`, `ds limits set` and the board's Settings page all write through bin/loop/settings/settings.ts,
 // which calls this. Pure: it reads PATH (through the registry) and nothing else.
 import { chooseSquadBackend } from "./registry.ts";
-import { noLaunchLine } from "./launch-lines.ts";
+import { launchable, noLaunchLine } from "./launch-lines.ts";
 
 /** Why `backend` with the worktree tool setting `provider` cannot start squads on this host, or null when it fits.
  *  Each refusal names its reason and the fix. `roster` is the project's effective roster (role -> row). */
@@ -17,7 +17,7 @@ export function backendChangeProblem(o: { project: string; backend: string; prov
   }
   const missing = c.backend === "orca" ? [] : noLaunchLine(o.roster);
   if (missing.length)
-    return `backend ${c.backend} can start only claude, and the roster names ${missing.join(", ")}; `
+    return `backend ${c.backend} can start only ${launchable()}, and the roster names ${missing.join(", ")}; `
       + `change those roles (ds config set ${o.project} roles.conf <role> claude <model>) or keep the backend that launches them`;
   return null;
 }

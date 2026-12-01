@@ -366,15 +366,19 @@ contract backend (U11, "Started" below).
   - **Start.** The member's worktree comes from the squad's recorded `worktree_provider` through
     `io/worktrees.ts`, its parent the Lead's (the Lead's own is none while the Studio is on Orca); its `wt`
     is `local::<path>`. The folder is marked trusted in the account's `.claude.json` first
-    (`drivers/claude-launch.ts` `markTrusted`), then one `terminal.create` (cwd, label `<role>[-suffix]`,
+    (`drivers/claude-launch.ts` `markTrusted`; Codex: `drivers/agent-launch.ts` `trustFolder`), then one `terminal.create` (cwd, label `<role>[-suffix]`,
     `group` = the squad on `parents: groups`, `parent` = the Lead's path on `parents: native`) with env
     `DS_GEN` (the call's retry id), `DS_BACKEND`, `DS_MEMBER` and `DS_WT`, and the Claude launch line
     (`claudeLine`, the one Orca's adapter types, here as `exec env …` so claude replaces the shell and the
     terminal ends with it: a poke never types into a bare shell) sent once with `submit`. The line is about 9,500 bytes, and a shell
     with no prompt yet keeps at most 4,095 bytes of one line, so (U20a) the loop writes it to
     `<state>/<project>/loop/launch/<folder>/<generation>.sh` (`squad/launch-file.ts`, mode 0600, the next generation's start or the
-    terminal's close removes it) and types only `exec bash '<file>'`, under 512 bytes. Only Claude has a launch
-    line: `spawn-squad` refuses a non-Orca squad whose roster names Codex or Muse (primary or fallback).
+    terminal's close removes it) and types only `exec bash '<file>'`, under 512 bytes. A Codex or Muse member
+    (U29) gets its own line from `drivers/agent-launch.ts` (`agentLine`, the one Orca's `agentTab` types: the
+    account kind's folder variable and `command`, plus identity, path gates and the brief), after its trust
+    step (Codex: the worktree in that `CODEX_HOME`'s `config.toml`); it starts fresh on a restart. On a side
+    host only Muse's own login there starts (Codex's trust step runs on main's files). `spawn-squad` refuses
+    a roster naming an agent with no launch line (`bin/backend/launch-lines.ts`; `docs/backends/agents.md`).
   - **Ledger.** Starts and closes are `orca_calls` rows with the contract verb as `op` (`terminal.create`,
     `terminal.close`), in `LOCK_OPS`, `stopOpen()` and `startInFlight()`. A start lists the terminals
     first: one carrying this row's `DS_GEN` is this start's own (its answer was lost; no second create),

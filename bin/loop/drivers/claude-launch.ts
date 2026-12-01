@@ -1,4 +1,4 @@
-// drivers/claude-launch.ts — the Claude launch line (orca-backend-alternatives U11): the one place that says
+// drivers/claude-launch.ts — the Claude launch line (orca-backend-alternatives U11; Codex and Muse: agent-launch.ts): the one place that says
 // how a role's `claude` is typed into a terminal, for the Orca adapter (bin/backend/orca.ts claudeTab,
 // resumeTab, compactSettings, claudeTrust) and for the contract driver (drivers/contract.ts). No store, no
 // spawn: callers pass what they read, so the adapter stays a light import.
@@ -62,13 +62,26 @@ export type LaunchLine = {
   exec?: boolean;
 };
 
+/** `DS_MEMBER=… DS_WT=… [DS_GEN=… ]` for a line's identity (U4), each word followed by a space; "" for none. */
+export function identityEnv(identity: LaunchLine["identity"], utf8: boolean): string {
+  const q = (v: string) => bashQ(v, utf8);
+  return identity?.member ? `DS_MEMBER=${q(identity.member)} DS_WT=${q(identity.wt)} ${identity.gen ? `DS_GEN=${q(identity.gen)} ` : ""}` : "";
+}
+
+/** Claude's model and effort flags; an empty or `-` value (a pick that names none) leaves its flag out. */
+export const claudeModelArgs = (model: string | null | undefined, effort: string | null | undefined): string[] => [
+  ...(model && model !== "-" ? ["--model", model] : []), ...(effort && effort !== "-" ? ["--effort", effort] : [])];
+
+/** Claude's resume on a managed account (Orca's worker-resume through claudeTab): `--continue` on that model. */
+export const claudeResumeArgs = (model: string): string[] => ["--continue", "--model", model];
+
 /** The command line that starts `claude` for a role. `system` keeps its onboarded config at ~/.claude.json, so it
  *  runs with NO CLAUDE_CONFIG_DIR, through `env -u`: with a managed account selected Orca's `claude` function
  *  re-selects that profile whenever the variable is unset, and `env` is a binary, so it skips the function.
  *  `"$PATH"` stays literal and quoted, so a PATH entry with a space stays one word: the terminal's shell expands it. */
 export function claudeLine(o: LaunchLine): string {
   const q = (v: string) => bashQ(v, o.utf8);
-  const id = o.identity?.member ? `DS_MEMBER=${q(o.identity.member)} DS_WT=${q(o.identity.wt)} ${o.identity.gen ? `DS_GEN=${q(o.identity.gen)} ` : ""}` : "";
+  const id = identityEnv(o.identity, o.utf8);
   const env = o.config === null ? "" : "system" in o.config ? "env -u CLAUDE_CONFIG_DIR " : `CLAUDE_CONFIG_DIR=${q(o.config.home)} `;
   const claude = o.resume ? `claude --continue --dangerously-skip-permissions --model ${o.resume}` : "claude --dangerously-skip-permissions";
   const head = !o.exec ? env : env.startsWith("env ") ? `exec ${env}` : `exec env ${env}`;

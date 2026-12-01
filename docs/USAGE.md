@@ -1130,9 +1130,9 @@ alternatives a project can start on, and each has a runbook with what its trial 
 - **Set or change it.** The first `bin/ds up <url> --backend <name>` sets it; `bin/ds up <project> --backend <name>`
   on a project already up moves the Studio and the project's squads together. It is checked and refused, with the
   reason and the fix, when it does not fit: a `worktree_provider` the backend cannot use, a missing
-  binary, or a roster row naming an agent the backend cannot launch (only Claude has a launch line off
-  Orca, so a project on `tmux`, `herdr` or `orca-lite` needs a roster that names Claude only, fallbacks
-  included: `bin/commands/roles.sh <project> set builder claude opus ondemand - claude:sonnet`).
+  binary, or a roster row naming an agent the backend cannot launch (Claude, Codex and Muse have a launch
+  line on every backend, so the shipped roster runs anywhere; an agent with none is refused, fallbacks
+  included; `docs/backends/agents.md` is what a new agent needs).
   `default_backend` is no setting any more: setting it is refused with that `ds up` line, and a row an old
   project still holds is ignored. A settings import never copies `worktree_provider` to another project.
 - **Running squads.** A move touches new squads only, and is refused while any squad is open. Each running

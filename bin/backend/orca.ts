@@ -11,7 +11,8 @@ import { accessSync, appendFileSync, chmodSync, constants, copyFileSync, existsS
 import { basename, dirname, join, resolve } from "node:path";
 import { cachedRead, canonRead, countDrop, countSpawn, dropCached, runsOfWrite, type SpawnKind } from "./orca-cache.ts";
 import { clientRead, orcaClientOn, streams } from "./orca-client.ts";
-import { bashQ, claudeLine, claudeSettings, markTrusted, orcaData, systemJsonDir, utf8Locale, type ClaudeConfig, type LaunchLine } from "../loop/drivers/claude-launch.ts";
+import { agentLine, trustFolder } from "../loop/drivers/agent-launch.ts";
+import { bashQ, claudeLine, claudeModelArgs, claudeResumeArgs, claudeSettings, markTrusted, orcaData, systemJsonDir, utf8Locale, type ClaudeConfig, type LaunchLine } from "../loop/drivers/claude-launch.ts";
 import { defaultAccount, folderOf, knownFolders, listAccounts, type AccountRow } from "../lib/account-dirs.ts";
 import { jsonField } from "../lib/account-kinds/claude.ts";
 import { findKind, KINDS, kindEnv, kindOf } from "../lib/account-kinds/index.ts";
@@ -3017,24 +3018,15 @@ async function claudeTab(ctx: Ctx, wt: string, acct: string, args: string[]): Pr
   if (!h) return noTab(ctx, `could not open a terminal in ${wt} for account ${acct}`, where, created);
   return launched(ctx, h, `claude on account ${acct} never came up in ${wt}`, where);
 }
-/** codex_trust: what Orca does before it types a Codex worker's line: mark the worktree trusted in that
- *  CODEX_HOME's config.toml, so the TUI comes up without the question. Best effort, never rewriting a line. */
-function codexTrust(ctx: Ctx, dir: string, wt: string): void {
-  const f = `${dir}/config.toml`, head = `[projects.${JSON.stringify(wtPath(wt))}]`;
-  try {
-    const had = existsSync(f) ? readFileSync(f, "utf8") : "";
-    if (!had.split("\n").includes(head)) appendFileSync(f, `${had && !had.endsWith("\n") ? "\n" : ""}\n${head}\ntrust_level = "trusted"\n`);
-  } catch { say(ctx, `orca adapter: not pre-trusting ${wtPath(wt)}: cannot write ${f}`); }
-}
-/** agent_tab: a new tab running a Codex or Muse on <account>: its kind's folder env on its own launch line
- *  (KTD17). Like the line Orca types for it, it has no path gates. */
+/** agent_tab: a new tab running a Codex or Muse on <account>: its kind's folder env on its launch line
+ *  (KTD17, bin/loop/drivers/agent-launch.ts), after the trust step Orca runs before it types a worker's line
+ *  (Codex: the worktree trusted in that CODEX_HOME's config.toml). Like the line Orca types, no path gates. */
 async function agentTab(ctx: Ctx, wt: string, agent: string, acct: string, model: string, effort: string): Promise<string | null> {
   const kind = kindOf(agent), dir = accountDir(ctx.env, agent, acct);
   if (!kind.envVar || !kind.command) return null;
   if (!isDir(dir)) { say(ctx, `orca adapter: no ${agent} home for account ${acct} (${dir})`); return null; }
-  if (agent === "codex") codexTrust(ctx, dir, wt);
-  const utf8 = utf8Locale(ctx.env);
-  const cmd = ["env", `${kind.envVar}=${bashQ(dir, utf8)}`, ...kind.command(model, effort).map((a) => bashQ(a, utf8))].join(" ");
+  if (!trustFolder(agent, dir, wtPath(wt))) say(ctx, `orca adapter: not pre-trusting ${wtPath(wt)}: cannot write in ${dir}`);
+  const cmd = agentLine({ kind, folder: dir, model, effort, utf8: utf8Locale(ctx.env) });
   const { h, created } = await openTab(ctx, wt, `${agent}@${[...acct].slice(0, 8).join("")}`, cmd);
   const where = { wt, account: acct };
   if (!h) return noTab(ctx, `could not open a terminal in ${wt} for account ${acct}`, where, created);
@@ -3292,7 +3284,7 @@ async function startWorker(ctx: Ctx, what: string, wt: string, agent: string, mo
   }
   // The default login: plain claude, unless the table names a default.
   const tabAcct = other ? acct : claudeDefault(ctx.env);
-  const ca = ["--model", model, ...(effort ? ["--effort", effort] : [])];
+  const ca = claudeModelArgs(model, effort);
   const h = await retryTab(sub(ctx), (c) => agent === "claude" ? claudeTab(c, wt, tabAcct, [...ca, ...cs])
     : agentTab(c, wt, agent, tabAcct, model, effort), { wt, account: tabAcct });
   if (h === null) return false;
@@ -3379,7 +3371,7 @@ const WORKERS: Record<string, Verb> = {
     const on = (await onOtherAccount(ctx, "claude", acct)) ? acct : claudeDefault(ctx.env);
     if (!need(ctx, a, 4)) return 1;
     const h = await retryTab(sub(ctx), on
-      ? (c) => claudeTab(c, a[1], on, ["--continue", "--model", a[3], ...cs])
+      ? (c) => claudeTab(c, a[1], on, [...claudeResumeArgs(a[3]), ...cs])
       : (c) => resumeTab(c, a[1], a[3], cs), { wt: a[1], ...(on ? { account: on } : {}) });
     if (h === null) return 1;
     delete ctx.env.DS_LOOP_ACTIVITY;   // launched: see launched
@@ -4074,7 +4066,7 @@ export const VERBS: Record<string, Verb> = {
     const acct = blank(a[1]) || claudeDefault(ctx.env);
     const cs = await compactSettings(ctx, blank(a[4]), wt);
     const h = await claudeTab(ctx, wt, acct,
-      [...(model ? ["--model", model] : []), ...(effort ? ["--effort", effort] : []), ...cs, ...(a[5] ? [a[5]] : [])]);
+      [...claudeModelArgs(model, effort), ...cs, ...(a[5] ? [a[5]] : [])]);
     if (h === null) return 1;
     ctx.out(`${h}\n`);
     return 0;
