@@ -11,7 +11,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ADAPTER="$ROOT/bin/backend/orca.sh"
-SHIMP="PATH=$ROOT/bin/hooks/path-gates:\$PATH"   # U235: every role claude starts with the hook shims first on PATH
+SHIMP="PATH=$ROOT/bin/hooks/path-gates:\"\$PATH\""   # U235: every role claude starts with the hook shims first on PATH
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT

@@ -2,7 +2,7 @@
 // how a role's `claude` is typed into a terminal, for the Orca adapter (bin/backend/orca.ts claudeTab,
 // resumeTab, compactSettings, claudeTrust) and for the contract driver (drivers/contract.ts). No store, no
 // spawn: callers pass what they read, so the adapter stays a light import.
-//   claudeLine(o)       `[env -u CLAUDE_CONFIG_DIR | CLAUDE_CONFIG_DIR=<home>] [DS_MEMBER=… ]PATH=<gates>:$PATH claude …`
+//   claudeLine(o)       `[env -u CLAUDE_CONFIG_DIR | CLAUDE_CONFIG_DIR=<home>] [DS_MEMBER=… ]PATH=<gates>:"$PATH" claude …`
 //   claudeSettings(o)   the one `--settings` JSON (compaction window, skillOverrides, denied MCP servers, plugins off)
 //   markTrusted(dir, p) pre-accept the folder-trust prompt for p in <dir>/.claude.json
 import { chmodSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -52,7 +52,7 @@ export function bashQ(s: string, utf8: boolean): string {
 export type ClaudeConfig = { system: true } | { home: string } | null;   // null: the default login, as a plain `claude`
 export type LaunchLine = {
   config: ClaudeConfig;
-  gates: string;              // bin/hooks/path-gates, "" when missing: `PATH=<gates>:$PATH` goes in front (U235)
+  gates: string;              // bin/hooks/path-gates, "" when missing: `PATH=<gates>:"$PATH"` goes in front (U235)
   identity?: { member: string; wt: string; gen?: string | null } | null;   // U4: DS_MEMBER/DS_WT/DS_GEN on the line
   resume?: string | null;     // `--continue … --model <model>` on the default login (Orca's resumeTab)
   args: string[];             // each quoted after the command
@@ -65,14 +65,14 @@ export type LaunchLine = {
 /** The command line that starts `claude` for a role. `system` keeps its onboarded config at ~/.claude.json, so it
  *  runs with NO CLAUDE_CONFIG_DIR, through `env -u`: with a managed account selected Orca's `claude` function
  *  re-selects that profile whenever the variable is unset, and `env` is a binary, so it skips the function.
- *  `$PATH` stays literal: the terminal's shell expands it. */
+ *  `"$PATH"` stays literal and quoted, so a PATH entry with a space stays one word: the terminal's shell expands it. */
 export function claudeLine(o: LaunchLine): string {
   const q = (v: string) => bashQ(v, o.utf8);
   const id = o.identity?.member ? `DS_MEMBER=${q(o.identity.member)} DS_WT=${q(o.identity.wt)} ${o.identity.gen ? `DS_GEN=${q(o.identity.gen)} ` : ""}` : "";
   const env = o.config === null ? "" : "system" in o.config ? "env -u CLAUDE_CONFIG_DIR " : `CLAUDE_CONFIG_DIR=${q(o.config.home)} `;
   const claude = o.resume ? `claude --continue --dangerously-skip-permissions --model ${o.resume}` : "claude --dangerously-skip-permissions";
   const head = !o.exec ? env : env.startsWith("env ") ? `exec ${env}` : `exec env ${env}`;
-  return `${head}${id}PATH=${q(o.gates)}:$PATH ${claude}${o.args.map((a) => ` ${q(a)}`).join("")}`;
+  return `${head}${id}PATH=${q(o.gates)}:"$PATH" ${claude}${o.args.map((a) => ` ${q(a)}`).join("")}`;
 }
 
 /** The claude args for one --settings JSON that holds the auto-compact window (env), the role's skillOverrides, its

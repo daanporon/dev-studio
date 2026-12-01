@@ -9,3 +9,24 @@ test("the contract's launch line execs claude for every account form; Orca's lin
   expect(claudeLine({ ...base, config: null })).toStartWith("exec env PATH=");
   expect(claudeLine({ ...base, config: null, exec: false })).toStartWith("PATH=");
 });
+
+test("a PATH entry with a space stays one word under bash (the Mac's Sublime Text entry)", async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync, chmodSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { spawnSync } = await import("node:child_process");
+  const { claudeLine } = await import("../../bin/loop/drivers/claude-launch.ts");
+  const root = mkdtempSync(join(tmpdir(), "claude-launch-"));
+  try {
+    const gates = join(root, "gates dir");
+    const spaced = join(root, "x y", "bin");
+    const fake = join(root, "fakebin");
+    for (const d of [gates, spaced, fake]) mkdirSync(d, { recursive: true });
+    writeFileSync(join(fake, "claude"), '#!/bin/sh\nfor a in "$@"; do echo "arg:$a"; done\n');
+    chmodSync(join(fake, "claude"), 0o755);
+    const line = claudeLine({ config: null, gates, identity: null, exec: true, args: ["one arg", "two"], utf8: true } as never);
+    const r = spawnSync("bash", ["-c", line], { env: { PATH: `${spaced}:${fake}:/usr/bin:/bin` }, encoding: "utf8" });
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe("arg:--dangerously-skip-permissions\narg:one arg\narg:two\n");
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
