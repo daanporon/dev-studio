@@ -5,7 +5,7 @@
 // Answers only requests whose Host names this machine (DS_BOARD_HOSTS, space-separated names/IPs,
 // set by board.sh); any other Host gets 403, so a web page can't read the board via DNS rebinding.
 // The server only talks to loop.db: it never runs a command and never reads a state or conf file
-// (the page file is the one file read; the one folder it writes and serves is a project's chat images,
+// (the page file is the one file read, besides the TLS certificate and key the loop names when board_https is on; the one folder it writes and serves is a project's chat images,
 // `<state root>/<label>/chat-files/<topic>/`; review pages are read through saved-pages.ts). Reads open loop.db read-only per request; a write is one
 // wish or `requests` row the loop fulfils on its next tick, answered 202 with the row's id — the
 // page then learns the outcome from the event log (GET /api/stream).
@@ -1688,12 +1688,22 @@ async function handle(req: Request) {
   return get(req, url);
 }
 
+// board_https (browser-action-notifications U2): the loop passes the certificate's and key's paths
+// (DS_BOARD_TLS_CERT, DS_BOARD_TLS_KEY, fulfil/board-tls.ts) and the addresses that serve TLS (DS_BOARD_TLS_BINDS, the
+// tailnet IP); every other address stays plain HTTP (127.0.0.1, where the loop pings /healthz). Bun reads the files.
+function tlsFiles(): { cert: ReturnType<typeof Bun.file>; key: ReturnType<typeof Bun.file> } | null {
+  const cert = process.env.DS_BOARD_TLS_CERT, key = process.env.DS_BOARD_TLS_KEY;
+  return cert && key ? { cert: Bun.file(cert), key: Bun.file(key) } : null;
+}
+const tls = tlsFiles();
+const tlsBinds = new Set(tls ? (process.env.DS_BOARD_TLS_BINDS ?? "").split(/\s+/).filter(Boolean) : []);
+
 // One listener per address (e.g. 127.0.0.1 and the tailnet IP). Retry a few seconds (30 tries,
 // DS_BOARD_BIND_TRIES): a just-replaced server may still be releasing the port.
 const bindTries = Math.max(1, Number(process.env.DS_BOARD_BIND_TRIES) || 30);
 for (const hostname of bindArg.split(/\s+/).filter(Boolean)) {
   for (let i = 0; ; i++) {
-    try { Bun.serve({ hostname, port, fetch: handle, maxRequestBodySize: CHAT_FILE_MAX_ANY + 64 * 1024, idleTimeout: 30 }); break; }
+    try { Bun.serve({ hostname, port, fetch: handle, maxRequestBodySize: CHAT_FILE_MAX_ANY + 64 * 1024, idleTimeout: 30, ...(tls && tlsBinds.has(hostname) ? { tls } : {}) }); break; }
     catch (e) {
       if (i >= bindTries - 1) { console.error(`board (serve): could not bind ${hostname}:${port} — ${e}`); process.exit(1); }
       await Bun.sleep(200);

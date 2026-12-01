@@ -41,6 +41,13 @@ export function limit(store: Store, project: string, key: string): string | null
   return null;
 }
 
+// Every project's own value of a key (its first word), by project: a host-level key that any project can turn on
+// (link_listen, board_https) reads them all.
+export function projectLimitValues(store: Store, key: string): string[] {
+  return (store.db.query("SELECT value FROM config WHERE project != '' AND file = 'limits.conf' AND key = ? ORDER BY project").all(key) as { value: string | null }[])
+    .map((r) => String(r.value ?? "").trim().split(/\s+/)[0]).filter(Boolean);
+}
+
 // A whole-number limit; `dflt` when it is unset or not a number (the sweep's `case … *[!0-9]*`).
 export function limitInt(store: Store, project: string, key: string, dflt: number): number {
   const v = limit(store, project, key);

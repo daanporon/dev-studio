@@ -4,6 +4,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, write
 import { dirname, join } from "node:path";
 import { ROOT, dsLabel, chomp, run as runCmd, writeOut, writeErr } from "../lib/shared";
 import { freePort, lastPort } from "../board/free-port.ts";
+import { httpsUrl } from "../loop/io/tls-files.ts";
 
 export const help = `[<project>] [--topic <slug>] [--watch [s]] [--json] [--serve [port]] [--stop] [--serve-fg [port]] — the overview board: text, JSON, or the live web board (board.sh)`;
 
@@ -104,7 +105,10 @@ async function main(argv: string[]): Promise<number> {
     const moved = row?.status === "running" && asked !== wport ? ` (${asked} was taken)` : "";
     let tnet = "";
     if (!process.env.DS_BIND) tnet = chomp((await runCmd(["tailscale", "ip", "-4"])).out).split("\n")[0] ?? "";
-    out(`board (${scope}): the loop runs it on :${wport}${moved} — open http://127.0.0.1:${wport}/ on this host${tnet ? ` or http://${tnet}:${wport}/ over the tailnet` : ""} (status: ${has(row?.status) ? row.status : "starting on the next tick"})\n`);
+    // board_https on (browser-action-notifications U2): the tailnet listener is TLS on the MagicDNS name, and
+    // the plain http one there no longer answers.
+    const turl = tnet ? (httpsUrl(SROOT, wport) ?? `http://${tnet}:${wport}/`) : "";
+    out(`board (${scope}): the loop runs it on :${wport}${moved} — open http://127.0.0.1:${wport}/ on this host${turl ? ` or ${turl} over the tailnet` : ""} (status: ${has(row?.status) ? row.status : "starting on the next tick"})\n`);
     return 0;
   }
 

@@ -488,6 +488,19 @@ address stays the same between runs, and `--serve` prints it with `(8787 was tak
 
 **Tab badge and desktop notifications.** The tab title reads `(<n>) <project> — dev-studio` while `n` items need you, and the icon carries a red dot. On a secure page (`http://127.0.0.1:<port>/`, or HTTPS) a slim bar offers desktop notifications; with the browser's permission and the switch on (Settings → General, "Desktop notifications"), each Needs-you row that appears while the tab is hidden or unfocused shows one notification, and a click opens that item. Rows already there when the page loads never notify. A hidden tab polls every 30 s so it keeps learning. Over plain HTTP on another address Settings says HTTPS is needed (setting `board_https`).
 
+**HTTPS and notifications.** Browsers only offer notifications on a secure page, so to get them on your laptop turn on
+`bin/ds config set <project> limits.conf board_https tailscale` (off by default; any project's `tailscale` turns it on
+for every board on the host). The loop then fetches this machine's certificate with `tailscale cert` into
+`state/loop/tls/` (the key mode 600), renews it when under 30 days are left, and restarts each board so it serves
+`https://<MagicDNS name>:<port>/` on the tailnet; `http://127.0.0.1:<port>/` on the host stays as it is, and the old
+`http://<tailscale-ip>:<port>/` address stops answering (`--serve` prints the https one). Two one-time steps in
+Tailscale first: turn on **HTTPS Certificates** on the DNS page of the admin console, and run
+`sudo tailscale set --operator=$USER` on the host so the loop may fetch the certificate. The certificate puts the
+machine's Tailscale name in the public certificate logs (the name only; that can't be undone). HTTPS encrypts the
+connection but adds no login: anyone on your tailnet can still open the board. When the certificate can't be fetched,
+the boards keep running on plain HTTP and one Studio card names both fixes; it clears once a certificate is fetched or
+the setting is `off` again.
+
 The project name in the header is a menu (`project <name> ▾`): it lists every project on this host, each a link to that project's own board on the host name you used; a project whose board is not running is greyed and names the `bin/board/board.sh <project> --serve` that starts it. Only the ↗ after the name opens GitHub.
 
 ```sh
