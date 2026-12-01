@@ -109,7 +109,7 @@ async function fetchCert(store: Store, at: number): Promise<Result> {
   else if (!name) error = "tailscale gives this host no MagicDNS name (is it up and logged in?)";
   else {
     // New files first, then renamed over the old ones, so a board starting meanwhile never reads half a certificate.
-    const crt = join(dir, `board.crt.${process.pid}.new`), key = join(dir, `board.key.${process.pid}.new`);
+    const crt = join(dir, `board.crt.${process.pid}.${at}.new`), key = join(dir, `board.key.${process.pid}.${at}.new`);
     try {
       const p = Bun.spawn([ts, "cert", "--cert-file", crt, "--key-file", key, name], { stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: certWaitMs() });
       const [code, o, e] = await Promise.all([p.exited, new Response(p.stdout).text(), new Response(p.stderr).text()]);
@@ -130,9 +130,13 @@ async function fetchCert(store: Store, at: number): Promise<Result> {
     return { done: true, result: { name } };
   }
   const project = alertProject(store);
+  // A renewal that failed while the old certificate still holds: the boards keep HTTPS until it ends.
+  const still = name ? certInfo(root, name, at) : null;
+  const now = still
+    ? `the web board's HTTPS certificate could not be renewed: ${error}. The boards keep serving HTTPS until it ends on ${new Date(still.validTo * 1000).toISOString().slice(0, 10)}, then fall back to plain HTTP.`
+    : `the web board can't serve HTTPS on the tailnet: ${error}. The boards keep running on plain HTTP.`;
   if (project) {
-    await alert(store, project, SUBJECT, CARD,
-      `the web board can't serve HTTPS on the tailnet: ${error}. The boards keep running on plain HTTP. Fix it once: ${fixes}. ` +
+    await alert(store, project, SUBJECT, CARD, `${now} Fix it once: ${fixes}. ` +
       `The loop tries again every ${Math.round(retryS() / 60)} minutes; \`ds config set ${project} limits.conf board_https off\` turns HTTPS off.`,
       { title: "Board HTTPS: no certificate" });
   }

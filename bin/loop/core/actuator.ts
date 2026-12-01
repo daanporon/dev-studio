@@ -116,7 +116,8 @@ const bgSlots = () => envInt("DS_LOOP_BG_SLOTS", 6);
 // A kind whose call runs longer than the default gets its own limit (the drafter's headless call ends
 // itself at DS_FEEDBACK_DRAFT_S; this is that plus a minute, so the loop never frees its subject first).
 const BG_TIMEOUT_S: Record<string, () => number> = { "feedback.draft": () => envInt("DS_FEEDBACK_DRAFT_S", 900) + 60,
-  "squad-start": () => envInt("DS_SQUAD_NAME_S", 30) + 60 };
+  "squad-start": () => envInt("DS_SQUAD_NAME_S", 30) + 60,
+  board_cert: () => Math.ceil(envInt("DS_LOOP_BOARD_CERT_WAIT_MS", 120_000) / 1000) + 60 };
 const bgTimeoutMs = (kind: string) => (BG_TIMEOUT_S[kind]?.() ?? envInt("DS_LOOP_BG_TIMEOUT_S", 120)) * 1000;
 
 const claimKey = (a: Action) => ({ project: a.project, subject: a.subject, kind: `action:${a.kind}` });
