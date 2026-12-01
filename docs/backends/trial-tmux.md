@@ -105,6 +105,11 @@ The same trial as orca-lite (U16a), on plain git worktrees.
    - Take a snapshot.
    - Run `ds observed worktrees --project <trial>`, then compare the snapshots' `worktrees` rows: the loop
      must still find every worktree by path.
+   - **A Builder that stops with a question (U43).** While a Builder works, type into its window a line telling
+     it to end its turn with a question and to run no `worker_done`. Within one tick
+     `ds observed workers --project <trial>` reads its row `state done`, with `said` holding its last words and
+     `last_output_at` the transcript's last entry (not the window's, which Claude's status line keeps fresh).
+     The board card shows those words. After `flow_quiet_min` the card reads stuck · Builder idle.
 7. **Finish.**
    - The PR merges.
    - The Builder is retired only after the merge: the loop's `want` event that sets its member `gone`
