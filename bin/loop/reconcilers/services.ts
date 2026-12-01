@@ -13,7 +13,10 @@
 // A server that exited 75 (its code changed on disk, a pull) is restarted without counting. A
 // healthy pid the row already holds is adopted at loop boot: nothing to do. A wish the loop gave up
 // on (want_result `failed: …`) waits for the next `ds want board`.
+// Before the rows are read, fulfil/board-tls.ts syncBoardTls (board_https): its certificate fetch or card clear,
+// and a renewed wish on every running board when the TLS they should run changed (restarted uncounted, as above).
 import { bindsOf, boardUp, exitCodeOf, isBoard, isStarting, restartsOf, set } from "../fulfil/board.ts";
+import { syncBoardTls } from "../fulfil/board-tls.ts";
 import { isLink, linkExitCode, linkUp, syncLinkWish } from "../fulfil/link.ts";
 import type { Action, Reconciler } from "../core/plugins.ts";
 import type { Row } from "../core/store.ts";
@@ -28,6 +31,7 @@ const services: Reconciler = {
   async run(ctx) {
     const { store, now: at } = ctx, out: Action[] = [];
     syncLinkWish(store, at);
+    out.push(...syncBoardTls(store, at));
     const rows = store.db.query("SELECT * FROM services WHERE name IN ('board', 'link') ORDER BY id").all() as Row[];
     const isLinkRow = (r: Row) => r.name === "link";
     // The pings of every running row at once: one hung board must not hold up the others.
