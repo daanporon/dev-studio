@@ -1056,6 +1056,10 @@ const sideChip = (db: Db, project: string, squad: string, m: any) => {
   const move = moveState(moveRows(db).get(Number(row!.id)));
   return { host: String(host), ...(move ? { move } : {}) };
 };
+const sideHostOf = (db: Db, project: string, squad: string, m: any) => {
+  const h = (sideChip(db, project, squad, m) as { host?: string }).host;
+  return h ? { host: h } : {};
+};
 function wishOf(db: Db, project: string, squad: string, m: any): { state: string | null; own: string | null; pending: Pending[] } | null {
   const r = memberRow(db, project, squad, m);
   if (!r) return null;
@@ -2009,6 +2013,9 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
   // (unknown), or the squad is suspended (its worktrees were removed on purpose).
   const wst = (w: unknown) => status === "suspended" ? "suspended"
     : live.ws[String(w ?? "")] || ((contractWt(live, String(w ?? "")) ? live.contractOk?.has(label) : live.backendOk) ? "gone" : "unknown");
+  // A live Builder whose activity state was not read (seen on a side host's tmux) is not a missing one: its
+  // observed_workers row says presence or walk `running`.
+  const readRunning = (w: unknown) => !!w && !!db.one("SELECT 1 FROM observed_workers WHERE project = ? AND wt = ? AND gone_at IS NULL AND (presence = 'running' OR walk = 'running')", label, String(w));
   const wts = arr(st.worktrees).map(String);
   const activeWts = wts.filter((w) => !paused(db.s, { project: label, squad: topic, member: w }));
   const working = activeWts.filter((w) => live.ws[w] === "working").length;
@@ -2169,7 +2176,7 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
       override: overrides(db).get(String(m.wt)) ?? broaderFor(db, label, topic, (m.role as string | null) ?? null),
       wish: wishOf(db, label, topic, m),
       ...sideChip(db, label, topic, m),
-      state: inactive ? wst(m.wt) : memberState(db, label, topic, m, wst(m.wt)), owns: arr(m.owns).map(String).join(", "), for: m.for ?? "",
+      state: inactive ? wst(m.wt) : memberState(db, label, topic, m, wst(m.wt) === "unknown" && m.role === "builder" && readRunning(m.wt) ? "running · state not read" : wst(m.wt)), owns: arr(m.owns).map(String).join(", "), for: m.for ?? "",
       limited: ((l) => (l ? { line: l.line ?? null, since: l.since ?? null, switching: l.switching === true,
         wait_until: null, wait_label: null } : null))(limited.find((l) => l?.wt === m.wt)),
       terminals: terms[m.wt] ?? 0,
@@ -2207,7 +2214,7 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
         : waitTitle ? "waiting"
         : heldPlanned ? "held"
         : us === "planned" ? (depReady ? "ready" : "blocked")
-        : us === "dispatched" ? unitPhase(wst(x.builder_wt), pr?.status, pr != null, h)
+        : us === "dispatched" ? unitPhase(wst(x.builder_wt) === "unknown" && readRunning(x.builder_wt) ? "working" : wst(x.builder_wt), pr?.status, pr != null, h)
         : us;
       if (us === "planned" && !STOPPED_STATES.includes(state)) {
         notStarted.add(String(slug));
@@ -2236,7 +2243,8 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
           ...unitLane(db, label, x, unitCpuFor(db, label).get(`${topic}/${slug}`)),
           verdict: h?.verdict ?? null, reasons,
           pr_red: h?.verdict === "blocked", red_since: h?.verdict === "blocked" ? h.since ?? null : null,
-          no_builder: (h?.verdict === "blocked" && !x?.builder_wt) || (us === "dispatched" && (b === "gone" || b === "unknown")),
+          no_builder: (h?.verdict === "blocked" && !x?.builder_wt) || (us === "dispatched" && (b === "gone" || (b === "unknown" && !readRunning(x?.builder_wt)))),
+          ...(bm ? sideHostOf(db, label, topic, bm) : {}),
         });
       }
       return {
@@ -2260,6 +2268,7 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
         done_at: us === "done" ? ((db.s.get("units", { project: label, squad: topic, slug }) as any)?.done_at ?? null) : null,
         hold_reason: x?.hold_reason ?? null,
         hold_kind: !x?.hold || us === "done" || us === "cancelled" ? null : x?.hold_reason ? "frozen with a reason (an operator or Lead freeze)" : x?.hold_by === "plan" || (!x?.hold_by && x?.plan_unit) ? "plan HELD line" : "parked follow-up",
+        ...(bm ? sideHostOf(db, label, topic, bm) : {}),
         busy: wst(x.builder_wt) === "working" && (!bm?.pause || bm.pause.state === "active"),
         // Keyed on builder_wt, so a closed Builder (no crew row) still counts.
         tokens: x?.builder_wt ? toks.get(wtKey(x.builder_wt)) ?? null : null,
