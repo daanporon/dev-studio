@@ -59,6 +59,10 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 .chip.on{border-color:var(--amber);color:var(--amber)} .ans .in{display:flex;gap:6px}
 .ans input{flex:1;min-width:0;background:#0f1218;border:1px solid var(--line);border-radius:6px;color:var(--fg);padding:5px 8px;font:13px inherit}
 .ans .err{font-size:12px;color:var(--red)} .ans .ok{font-size:12px;color:var(--green)}
+.doc-sec{margin:22px 0 0} .doc-sec summary{cursor:pointer;font-size:15px;font-weight:600;margin-bottom:10px} .doc-sec summary small{font-weight:400;font-size:12px;color:var(--mut);margin-left:10px}
+.doc-now{margin-left:12px} .doc-stuck{margin-left:10px;font-size:12px;font-weight:400;color:var(--amber)}
+.doc-host{margin:6px 0 10px} .doc-h .crit,.doc-grid .fail{color:var(--red);font-weight:700} .doc-h .warn,.doc-grid .warn{color:var(--amber)} .doc-grid .pass{color:var(--green)}
+.doc-grid{display:grid;grid-template-columns:4em 9em minmax(0,1fr);gap:2px 10px;margin:4px 0 0 12px;font-size:12.5px} .doc-dt{min-width:0;overflow-wrap:anywhere} .doc-fix{color:var(--mut);padding-left:1.2em}
 .mach-sec{margin:22px 0 0} .mach-sec summary{cursor:pointer;font-size:15px;font-weight:600;margin-bottom:10px} .mach-sec summary small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px}
 .mach-sec .warn{color:var(--amber)} .mach-sec .crit{color:var(--red)} .tile .td .warn{color:var(--amber)} .tile .td .crit{color:var(--red)}
 .mach-tiles{margin:0 0 10px} .mhost{margin-top:16px;padding-top:10px;border-top:1px solid var(--line)} .mhost-line{margin:0 0 8px;overflow-wrap:anywhere} .mhost-stale{color:var(--amber)} .reloadbar{position:sticky;top:0;z-index:20;margin-bottom:14px;box-shadow:0 2px 10px rgba(0,0,0,.4)}
@@ -581,6 +585,7 @@ function toastOf(e) {
   if (e.kind === "request_done") {
     const r = p.result || {};
     if (p.kind === "account-reset" && r.outcome && mine.has(p.id)) return "free reset: " + resetOutcome(r.outcome) + (r.detail ? " (" + r.detail + ")" : "");
+    if (p.kind === "doctor" && mine.has(p.id)) return r.ok === false ? "check failed: " + (r.error || "no reason given") : "checked";
     if (r.ok === false) return "request #" + p.id + " (" + p.kind + ") failed: " + (r.error || "no reason given");
     if ((p.kind === "account-add" || p.kind === "account-move") && r.text && mine.has(p.id)) return r.text;   // "already there as …", a move's plugin paths
     if (p.kind === "run-switch" && mine.has(p.id)) return r.result || "Restarted";
@@ -1429,6 +1434,50 @@ function ResourceCard({ M, project }) {
 const cpuText = (v) => (v == null ? "—" : Math.round(v) + "%");
 // The Machine panel's load line, ranked table (RAM | CPU switch), memory breakdown and outside block (plan U2).
 // RAM figures are `ram_kb`: charged memory counted once, or RSS for every item when M.ram_basis is "rss" (U4).
+// The Doctor tile and section (ds-doctor U13): each host's newest stored `ds doctor` result. The board never runs a check;
+// Check now files the request and the loop answers it. Counts follow `ds doctor`: all pass, N fail, K warn.
+const DOC_OLD_S = 86400;
+const dxAge = (s) => s == null ? "not checked yet" : s < 60 ? "just now" : s < 3600 ? Math.floor(s / 60) + " min ago" : s < 86400 ? Math.floor(s / 3600) + " h ago" : Math.floor(s / 86400) + " d ago";
+const dxCount = (checks) => ({ fail: checks.filter((c) => c.status === "fail").length, warn: checks.filter((c) => c.status === "warn").length });
+const dxTally = (n) => n.fail || n.warn ? [n.fail && n.fail + " fail", n.warn && n.warn + " warn"].filter(Boolean).join(", ") : "all pass";
+function doctorTile(D) {
+  if (!D) return null;
+  const done = D.hosts.filter((h) => h.age_s != null);
+  if (!done.length) return { value: "—", level: "", detail: D.hosts[0] && D.hosts[0].failed ? "last check failed" : "not checked yet" };
+  const all = done.flatMap((h) => h.checks.map((c) => ({ ...c, host: h.host })));
+  const n = dxCount(all), old = Math.max(...done.map((h) => h.age_s)) > DOC_OLD_S;
+  const names = all.filter((c) => c.status === (n.fail ? "fail" : "warn")), shown = names.slice(0, 3).map((c) => c.host + " " + c.check).join(", ");
+  const level = n.fail ? "crit" : n.warn || old ? "warn" : "";
+  return { level, value: n.fail ? n.fail + " fail" : n.warn ? n.warn + " warn" : "all pass",
+    detail: [n.fail && n.warn ? n.warn + " warn" : "", names.length ? shown + (names.length > 3 ? " …" : "") : "", dxAge(Math.max(...done.map((h) => h.age_s))) + (old ? " (old)" : "")].filter(Boolean).join(" · ") };
+}
+function DoctorSection({ D, open, setOpen, toast }) {
+  const [busy, setBusy] = useState(false);
+  const [more, setMore] = useState(() => lstore.get("b:doctor-all", {}));
+  const toggle = (h) => { const m = { ...more, [h]: !more[h] }; setMore(m); lstore.set("b:doctor-all", m); };
+  const run = async (e) => {
+    e.preventDefault(); e.stopPropagation(); setBusy(true);
+    try { await post("api/host", { action: "doctor" }); } catch (x) { toast("check failed: " + x.message); } finally { setBusy(false); }
+  };
+  const done = D.hosts.filter((h) => h.age_s != null), n = dxCount(done.flatMap((h) => h.checks));
+  const oldest = done.length ? Math.max(...done.map((h) => h.age_s)) : null;
+  const head = done.length ? D.hosts.length + " host" + (D.hosts.length === 1 ? "" : "s") + ": " + dxTally(n) + " · " + dxAge(oldest) + (oldest > DOC_OLD_S ? " (old)" : "") : "not checked yet";
+  return html`<details class="doc-sec" id="doctor" open=${open} onToggle=${(e) => { const o = e.currentTarget.open; if (o !== open) { setOpen(o); lstore.set("b:doctor", o); } }}>
+    <summary>Doctor<small>${head}</small>
+      <button class="btn sm doc-now" disabled=${!!D.open || busy} onClick=${run} title="Ask the loop to run the doctor on every host now">${D.open || busy ? "checking…" : "Check now"}</button>
+      ${D.stuck != null && html`<span class="doc-stuck">no answer after ${Math.max(1, Math.floor(D.stuck / 60))} min: is the loop running?</span>`}</summary>
+    ${D.hosts.map((h) => {
+      const hn = dxCount(h.checks), shown = h.checks.filter((c) => more[h.host] || c.status !== "pass"), nPass = h.checks.length - hn.fail - hn.warn;
+      return html`<div class="doc-host" key=${h.host}>
+        <div class="doc-h"><b>${h.host}</b> <span class=${hn.fail ? "crit" : hn.warn ? "warn" : ""}>${h.failed ? "last check failed: " + h.failed : h.age_s == null ? "not checked yet" : dxTally(hn)}</span>${h.age_s != null && html` · <span class="mut">${dxAge(h.age_s)}${h.age_s > DOC_OLD_S ? " (old)" : ""}</span>`}
+          ${nPass > 0 && html` <button class="lnk" onClick=${() => toggle(h.host)}>${more[h.host] ? "▾" : "▸"} all ${h.checks.length} checks</button>`}</div>
+        ${shown.length > 0 && html`<div class="doc-grid">${shown.map((c) => html`<${React.Fragment} key=${c.check}>
+          <span class=${"doc-st " + c.status}>${c.status === "pass" ? "pass" : c.status === "warn" ? "WARN" : c.status === "fail" ? "FAIL" : c.status}</span><span class="doc-nm">${c.check}</span>
+          <span class=${"doc-dt" + (c.status === "pass" ? " mut" : "")}>${c.detail}${c.status !== "pass" && c.fix && html`<div class="doc-fix">fix: ${c.fix}</div>`}</span></${React.Fragment}>`)}</div>`}
+      </div>`;
+    })}
+  </details>`;
+}
 function MachineTop({ M, lstore, showProject, sortKey = "b:machine-sort" }) {
   const [sort, setSort] = useState(() => (lstore.get(sortKey, "ram") === "cpu" ? "cpu" : "ram"));
   const pick = (s) => { setSort(s); lstore.set(sortKey, s); };
@@ -5114,6 +5163,7 @@ function App() {
   const toggleAcct = (k) => setAcctOpen((o) => { const n = new Set(o); n.has(k) ? n.delete(k) : n.add(k); store.set("b:acctOpen", [...n]); return n; });
   const [accOpen, setAccOpen] = useState(() => lstore.get("b:accts", true));
   const [machOpen, setMachOpen] = useState(() => lstore.get("b:machine", true));
+  const [docOpen, setDocOpen] = useState(() => lstore.get("b:doctor", true));
   const [sqOpen, setSqOpen] = useState(() => lstore.get("b:squads", true));
   const [flowFocus, setFlowFocus] = useState(null);   // { stage, n }: a tile asks the Flow to open at that column
   const [plan, setPlan] = useState(null);
@@ -5336,6 +5386,8 @@ function App() {
       onClick=${() => setStudioChat({ project: st.label, topic: "_studio", wt: st.wt, label: "Studio" })}>💬 ${name}${mail > 0 && html`<span class="msg-badge" title=${st.unread + " unread · " + st.reply_due + " waiting for a reply"}>${mail}</span>`}${dot && html`<span class="studio-dot" title="new reply" aria-label="new reply"></span>`}${st.working && html`<span class="mut studio-work"> working</span>`}</button>`;
   });
   const openMachine = () => { setMachOpen(true); lstore.set("b:machine", true); setTimeout(() => { const el = document.getElementById("machine"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 50); };
+  const openDoctor = () => { setDocOpen(true); lstore.set("b:doctor", true); setTimeout(() => { const el = document.getElementById("doctor"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 50); };
+  const DT = doctorTile(data.doctor);
   const openAccounts = () => { setAccOpen(true); lstore.set("b:accts", true); setTimeout(() => { const el = document.getElementById("accounts"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 50); };
   const GHT = githubTile(data.github);
   const FT = flowTiles(data.flow), openFlow = (stage) => setFlowFocus({ stage, n: Date.now() });
@@ -5395,6 +5447,7 @@ function App() {
         detail=${(AS.credits || []).length ? AS.credits.map((a) => a.label + " out of credits").join(" · ") : (AS.login || []).length ? AS.login.map((a) => a.label + " login ended").join(" · ") : AS.limited.length ? AS.limited.map((a) => a.label + " → " + a.reset).join(" · ") : AS.near.length ? AS.near.map((a) => a.label + " near limit").join(" · ") : "all free"} />
       ${MT && html`<${Tile} label="Machine" value=${MT.load.x != null ? MT.load.x + "×" : "—"} level=${MT.level === "ok" ? "" : MT.level} on=${openMachine} title=${"Open the Machine section: load ÷ cores, memory, swap, disk" + (M.worst ? ". Shows the worst level across hosts: " + MT.host : "")}
         detail=${html`${M.worst && html`${M.sides && M.sides.length ? "worst of " + (M.sides.length + 1) + " · " : ""}<b class="mhost-name">${MT.host}</b> · `}<span class=${MT.worse === "mem" && MT.mem.level !== "ok" ? MT.mem.level : ""}>mem ${MT.mem.pct ?? "?"}%</span> · <span class=${MT.worse === "swap" && MT.swap.level !== "ok" ? MT.swap.level : ""}>${MT.swap.total_kb ? "swap " + MT.swap.pct + "%" : "no swap"}</span>${M.worst && MT.disk && MT.disk.level !== "ok" && html` · <span class=${MT.disk.level}>disk ${MT.disk.free_pct}% free</span>`}`} />`}
+      ${DT && html`<${Tile} label="Doctor" value=${DT.value} level=${DT.level} on=${openDoctor} title="Open the Doctor section: each host's newest doctor result" detail=${DT.detail} />`}
       <${Tile} label="Updated" value=${lastOk ? hhmmss(lastOk) : "—"} level=${err ? "crit" : data.header && H.tick_slow ? "warn" : ""} title=${"Last successful board refresh" + (data.header && H.tick_slow && H.tick_slowest ? "; the loop's slowest steps: " + H.tick_slowest : "")}
         detail=${html`<span class=${err ? "stale-dot" : "live-dot"}>${err ? "stale" : "live"}</span>${data.header && H.tick_age_s != null ? " · tick " + H.tick_age_s + "s ago" : ""}${data.header && H.tick_ms != null ? " · ticks take " + Math.round(H.tick_ms / 1000) + "s" : ""}`} />
       ${accFlags.map((a) => html`<span key=${a.agent + "/" + a.account} class="aflag" title="Missing role skills; run bin/host/install-skills.sh">⚠ ${a.label || a.account}: skills broken</span>`)}
@@ -5497,6 +5550,7 @@ function App() {
         ${(S.total || S.breakdown) && html`<${MachineTop} M=${S} lstore=${lstore} showProject=${!data.project} sortKey=${"b:machine-sort:" + S.host} />`}
       </div>`)}
     </details>`}
+    ${data.doctor && html`<${DoctorSection} D=${data.doctor} open=${docOpen} setOpen=${setDocOpen} toast=${(m) => { setToast(m); clearTimeout(toastTimer); toastTimer = setTimeout(() => setToast(null), 4000); }} />`}
 
     <${Briefs} list=${data.briefings || []} schedule=${data.briefing_schedule} project=${data.project || (data.squads[0] && data.squads[0].label) || ""} />
     <${EventLog} tick=${data.generated_at} toast=${setToast} />

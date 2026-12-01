@@ -1,0 +1,137 @@
+// board-doctor.test.ts — ds-doctor U13: the board's `doctor` data (each host's newest stored doctor block, read only)
+// and POST api/host {action: "doctor"} (Check now: one all-hosts request, joined while it is unanswered and recent).
+import { afterEach, expect, test } from "bun:test";
+import { cpSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { generateKeyPairSync } from "node:crypto";
+import { importConfig } from "../../bin/loop/db/import-config.ts";
+import { open } from "../../bin/loop/core/store.ts";
+import { buildBoard } from "../../bin/board/board-data.ts";
+import { accept, requestJoin } from "../../bin/link/host-keys.ts";
+
+const REPO = join(import.meta.dir, "..", "..");
+const NOW = Math.floor(Date.now() / 1000);
+const roots: string[] = [];
+const saved = { ...process.env };
+afterEach(() => {
+  for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+  Object.assign(process.env, saved);
+  for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true });
+});
+const newKey = () => generateKeyPairSync("ed25519").publicKey.export({ format: "der", type: "spki" }).toString("base64");
+
+function setup() {
+  for (const k of Object.keys(process.env)) if (/^(DS_|ORCA_)/.test(k)) delete process.env[k];
+  const root = mkdtempSync(join(process.env.XDG_RUNTIME_DIR || tmpdir(), "boarddoc-")); roots.push(root);
+  const conv = mkdtempSync(join(tmpdir(), "boarddoc-conv-")); roots.push(conv);
+  cpSync(join(REPO, "conventions"), conv, { recursive: true });
+  mkdirSync(join(root, "p", "squads"), { recursive: true });
+  const s = open(root);
+  importConfig(s, root, conv);
+  s.upsert("projects", { label: "p" }, { observed_at: NOW });
+  const side = (name: string) => { requestJoin(s, { name, public_key: newKey() }, NOW - 600); accept(s, name, { seats: 2 }, NOW - 500); };
+  const check = (status: string, name = "disk") => ({ check: name, status, detail: `${name} ${status}`, fix: status === "pass" ? "" : `fix ${name}` });
+  // An answered doctor request: filed and done `ago` seconds back; `host` makes it a one-host run.
+  const answer = (hosts: any[] | null, o: { ago?: number; host?: string; result?: unknown } = {}) => {
+    const at = NOW - (o.ago ?? 0);
+    s.db.run("INSERT INTO requests (kind, payload, requested_by, created_at, done_at, result) VALUES ('doctor', ?, 'ds', ?, ?, ?)",
+      [JSON.stringify(o.host ? { by: "ds", host: o.host } : { by: "ds" }), at - 2, at, JSON.stringify(o.result ?? { ok: true, hosts })]);
+  };
+  const ask = (ago: number) => s.db.run("INSERT INTO requests (kind, payload, requested_by, created_at) VALUES ('doctor', '{\"by\":\"ds\"}', 'ds', ?)", [NOW - ago]);
+  const doc = () => (buildBoard("p", "", root) as any).doctor;
+  return { root, s, side, check, answer, ask, doc };
+}
+const hostOf = (d: any, n: string) => d.hosts.find((h: any) => h.host === n);
+
+test("with no doctor run the board lists main as not checked", () => {
+  const f = setup();
+  const d = f.doc();
+  expect(d.hosts).toEqual([{ host: "main", checks: [], age_s: null, request: null, failed: null }]);
+  expect(d.open).toBeNull();
+  expect(d.stuck).toBeNull();
+});
+
+test("the newest block per host wins; a --host local run updates only local", () => {
+  const f = setup();
+  f.side("mac");
+  f.answer([{ host: "local", checks: [f.check("pass")] }, { host: "mac", checks: [f.check("fail")] }], { ago: 600 });
+  f.answer([{ host: "local", checks: [f.check("warn")] }], { ago: 30, host: "local" });
+  const d = f.doc();
+  expect(hostOf(d, "main").checks.map((c: any) => c.status)).toEqual(["warn"]);
+  expect(hostOf(d, "main").age_s).toBeGreaterThanOrEqual(30);
+  expect(hostOf(d, "main").age_s).toBeLessThan(40);
+  expect(hostOf(d, "mac").checks.map((c: any) => c.status)).toEqual(["fail"]);
+  expect(hostOf(d, "mac").age_s).toBeGreaterThanOrEqual(600);
+  expect(hostOf(d, "mac").failed).toBeNull();
+});
+
+test("a host whose newest block is older than 20 --host local rows is still found", () => {
+  const f = setup();
+  f.side("mac");
+  f.answer([{ host: "local", checks: [f.check("pass")] }, { host: "mac", checks: [f.check("fail")] }], { ago: 5000 });
+  for (let i = 0; i < 25; i++) f.answer([{ host: "local", checks: [f.check("pass")] }], { ago: 100 - i, host: "local" });
+  expect(hostOf(f.doc(), "mac").checks[0].status).toBe("fail");
+});
+
+test("an accepted host with no block reads not checked; one accepted after the newest run is not failed", () => {
+  const f = setup();
+  f.answer([{ host: "local", checks: [f.check("pass")] }], { ago: 60 });
+  f.side("late");
+  const h = hostOf(f.doc(), "late");
+  expect(h).toEqual({ host: "late", checks: [], age_s: null, request: null, failed: null });
+});
+
+test("failed carries the error of the newest all-hosts row when it has ok false or no hosts", () => {
+  const f = setup();
+  f.answer([{ host: "local", checks: [f.check("pass")] }], { ago: 600 });
+  f.answer(null, { ago: 10, result: { ok: false, error: "doctor broke" } });
+  let h = hostOf(f.doc(), "main");
+  expect(h.failed).toBe("doctor broke");
+  expect(h.checks[0].status).toBe("pass");          // the older check stays below it
+  f.answer(null, { ago: 5, result: { ok: true } }); // no hosts
+  h = hostOf(f.doc(), "main");
+  expect(h.failed).toBe("no result");
+});
+
+test("a removed host's block is ignored", () => {
+  const f = setup();
+  f.side("gone");
+  f.answer([{ host: "local", checks: [f.check("pass")] }, { host: "gone", checks: [f.check("fail")] }]);
+  f.s.upsert("hosts", { name: "gone" }, { status: "removed", removed_at: NOW });
+  expect(f.doc().hosts.map((h: any) => h.host)).toEqual(["main"]);
+});
+
+test("open and stuck around 120 s", () => {
+  const f = setup();
+  f.ask(30);
+  expect(f.doc().open.age_s).toBeGreaterThanOrEqual(30);
+  expect(f.doc().stuck).toBeNull();
+  f.s.db.run("DELETE FROM requests");
+  f.ask(200);
+  const d = f.doc();
+  expect(d.open).toBeNull();
+  expect(d.stuck).toBeGreaterThanOrEqual(200);
+});
+
+test("POST api/host {action: doctor}: files one request, a second press joins it, one after 120 s files a new one", async () => {
+  const f = setup();
+  const probe = Bun.serve({ port: 0, fetch: () => new Response() });
+  const port = probe.port; probe.stop(true);
+  const url = `http://127.0.0.1:${port}`;
+  const server = Bun.spawn([process.execPath, join(REPO, "bin/board/board-server.ts"), "127.0.0.1", String(port),
+    join(REPO, "web/board.html"), join(REPO, "bin/board/board-data.ts"), "p"], { env: { ...process.env, DS_STATE_ROOT: f.root }, stdout: "ignore", stderr: "pipe" });
+  try {
+    for (let i = 0; i < 200; i++) { try { if ((await fetch(url + "/healthz")).ok) break; } catch {} await Bun.sleep(20); }
+    const post = async () => (await (await fetch(url + "/api/host", { method: "POST", headers: { Origin: url, "Content-Type": "application/json" }, body: JSON.stringify({ action: "doctor" }) })).json()) as any;
+    const a = await post(), b = await post();
+    expect(a.ok).toBe(true);
+    expect(b.id).toBe(a.id);
+    const rows = () => f.s.db.query("SELECT id, kind, project, squad, requested_by AS by_ FROM requests WHERE kind = 'doctor'").all();
+    expect(rows()).toEqual([{ id: a.id, kind: "doctor", project: null, squad: null, by_: "board" }]);
+    f.s.db.run("UPDATE requests SET created_at = ? WHERE id = ?", [NOW - 200, a.id]);
+    const c = await post();
+    expect(c.id).not.toBe(a.id);
+    expect(rows().length).toBe(2);
+  } finally { server.kill(); await server.exited; }
+});
