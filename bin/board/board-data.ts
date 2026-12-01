@@ -2637,6 +2637,8 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
         label: String(p.ref), state: p.state, url: p.repo && p.pr ? `https://github.com/${p.repo}/pull/${p.pr}` : null })),
     ]) : [],
     project_url: label && projSlug ? "https://github.com/" + projSlug : null,
+    // The project picker: the host's project boards (a running all-projects board first), each a link on the page's own host name.
+    boards: db ? hostBoards(db, label) : [],
     removal: removalView(db, label),
     // What a project's page names when it loses its server without having seen a removal.
     removal_record_cmd: db && label ? removalRecordCmd(db.s.root, label) : null,
@@ -2763,6 +2765,23 @@ function removalView(db: any, label: string) {
     record_cmd: removalRecordCmd(db.s.root, label), boards: otherBoards(db.s, label),
   };
 }
+// The boards of this host for the header's project picker: one row per project (test projects left out, as the
+// all-projects view does) from its `services` row (name 'board', topic ''), a running all-projects board
+// (label null) first. A project with no row, or one not running, is listed with running false.
+export function hostBoards(db: Db, label: string): { label: string | null; port: number | null; running: boolean; current: boolean }[] {
+  let rows: any[] = [];
+  try { rows = db.all("SELECT project, port, status FROM services WHERE name = 'board' AND topic = ''"); } catch { return []; }
+  const by = new Map(rows.map((r) => [String(r.project ?? ""), r]));
+  const row = (project: string, key: string | null) => {
+    const r = by.get(project);
+    const running = !!r && r.status === "running" && r.port != null;
+    return { label: key, port: r?.port != null ? Number(r.port) : null, running, current: project === label };
+  };
+  const all = by.get("");
+  const labels = (db.all("SELECT label FROM projects ORDER BY label") as any[]).map((r) => String(r.label)).filter((l) => l && !isTestProject(l));
+  return [...(all && all.status === "running" && all.port != null ? [row("", null)] : []), ...labels.map((l) => row(l, l))];
+}
+
 function updateSummary(db: any, label: string) {
   if (!db || !label) return null;
   let r: any = null;
