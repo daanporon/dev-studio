@@ -385,3 +385,17 @@ test("follow-ups: the box counts, sends (Sending…), and hands back to a waitin
     expect(t.r.errors).toEqual([]);
   } finally { await t.close(); }
 });
+
+test("an open answer's markdown is not a scroll container; a pre inside it still scrolls sideways", async () => {
+  const s = store(), ids = seed(s), t = await page(s);
+  try {
+    t.w.location.hash = "#questions"; await t.until(() => t.rows().length);
+    const md = t.q(`#questions [data-q="qa-${ids.n1}"] .qa-body .md`);
+    expect(md).not.toBeNull();
+    const css = readFileSync(join(import.meta.dir, "../../web/board.html"), "utf8");
+    // happy-dom may not resolve the page's stylesheet, so the rule is also asserted from the CSS text.
+    expect(css).toMatch(/\.qa-body \.md\{overflow:visible\}/);
+    expect(css).toMatch(/\.md pre\{[^}]*overflow:auto/);
+    expect(t.r.errors).toEqual([]);
+  } finally { await t.close(); }
+});
