@@ -74,4 +74,18 @@ if (!TMUX || !PY) {
       if (!r.ok) expect(r.error.message).toContain("typed but not submitted");
     }, 30_000);
   });
+
+  describe("a launch line to a shell pane", () => {
+    test("adds no settle and no check (U45b): only the old submit delay", async () => {
+      const t = await b.call("terminal.create", { cwd: dir, label: "sh" });
+      if (!t.ok) throw new Error("create failed");
+      await b.call("terminal.send", { id: t.terminal.id, text: ":", submit: true }); // warm the pane
+      const long = `echo ${"x".repeat(3000)} >/dev/null`;
+      const t0 = Date.now();
+      const r = await b.call("terminal.send", { id: t.terminal.id, text: long, submit: true });
+      const took = Date.now() - t0;
+      expect(r.ok).toBe(true);
+      expect(took).toBeLessThan(100 + 400); // the 100 ms delay plus tmux calls, far under one 150 ms settle x several
+    }, 30_000);
+  });
 }

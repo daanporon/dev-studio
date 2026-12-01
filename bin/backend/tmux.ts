@@ -85,9 +85,11 @@ export function plainScreen(raw: string): string {
 }
 
 const RULE = /^\s*[─━═-]{8,}\s*$/;
+const ruleRows = (lines: string[]): number[] => lines.flatMap((l, i) => (RULE.test(l) ? [i] : []));
+// U45b: whether the screen shows a program's input box (two rule lines); a shell does not.
+export const hasInputBox = (screen: string): boolean => ruleRows(screen.split("\n")).length >= 2;
 export function inputBoxHolds(screen: string, text: string): boolean {
-  const lines = screen.split("\n"), rules: number[] = [];
-  lines.forEach((l, i) => { if (RULE.test(l)) rules.push(i); });
+  const lines = screen.split("\n"), rules = ruleRows(lines);
   if (rules.length < 2) return false;
   const box = lines.slice(rules[rules.length - 2]! + 1, rules[rules.length - 1]!).join("\n");
   if (/\[Pasted text #?\d*/.test(box)) return true;
@@ -213,10 +215,12 @@ export function tmuxBackend(o: TmuxOptions): TmuxBackend {
       return okAnswer("terminal.send", { delivery: "accepted" });
     }
     const text = req.text ?? "";
-    const check = req.submit && !!text && settleMs > 0;
+    // U45b: the settle and the checks run only when a program's input box shows before the text is typed; a shell
+    // (the start's launch line) gets none, so it is as fast as before U45.
+    const before = req.submit && !!text && settleMs > 0 ? await screenOf(id) : null;
+    const check = before !== null && hasInputBox(before);
     // U45: a retry whose text already sits in the input box presses Enter only, so it is never typed twice.
-    let pasted = false;
-    if (check && await boxHolds(id, text)) pasted = true;
+    const pasted = check && inputBoxHolds(before!, text);
     if (text && !pasted) {
       const buf = `ds-${process.pid}-${++seq}`;
       // -p: bracketed paste when the program asked for it; -r: the text's newlines as they are.
