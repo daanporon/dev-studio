@@ -1331,6 +1331,7 @@ const runsOn = (u) => {
   if (u.lane === "light") out.push("light (rule: " + (u.lane_rule || "?") + ")");
   else if (u.lane === "moved") out.push("moved to normal: " + u.lane_cpu_h + " of " + u.lane_limit_h + " CPU-h");
   else out.push("normal");
+  if (u.host) out.push("on " + u.host);
   const done = u.status === "done" || u.state === "done", marks = [u.focus ? (done ? "★ focus squad" : "★ focus squad: goes first inside the limit") : null, u.urgent ? "⚡ urgent: starts next, even over the limit" : null, u.unlocks > 0 && !done ? "⬆ unlocks " + u.unlocks + (u.unlock === "on" ? ": goes first inside the limit" : ": waiting units, but not ranked first now") : null].filter(Boolean);
   return html`${out.join(" · ")}${marks.map((m) => html`<br key=${m} /><span class="ud-marks">${m}</span>`)}`;
 };
@@ -1341,7 +1342,7 @@ function FlowCard({ card, typicalS, moved, onOpen, showProject, pos, now }) {
   const act = () => onOpen(card);
   return html`<div class=${cls} data-key=${card.key} role="button" tabIndex=${0} aria-haspopup="dialog" onClick=${act}
     onKeyDown=${(e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); act(); } }} title=${card.key}>
-    <div class="t">${pos != null && html`<b class="fpos">${ordinal(pos)}</b> `}<${UnitMarks} u=${card} /><span class="tn">${card.slug}</span></div>
+    <div class="t">${pos != null && html`<b class="fpos">${ordinal(pos)}</b> `}<${UnitMarks} u=${card} /><span class="tn">${card.slug}</span>${card.host && html`<span class="bdg where host-chip" title=${"its Builder runs on side host " + card.host}>on ${card.host}</span>`}</div>
     <div class="m"><span>${(showProject ? card.project + "/" : "") + card.squad}</span>${pr && (pr.url ? html`<a href=${pr.url} target="_blank" rel="noopener" onClick=${(e) => e.stopPropagation()}>#${pr.num}</a>` : html`<span>#${pr.num}</span>`)}
       ${meta.map((m, i) => html`<span key=${i} class=${!card.merged && (card.stuck || card.slow) && i === meta.length - 1 ? "why" : ""}>${m}</span>`)}</div></div>`;
 }
