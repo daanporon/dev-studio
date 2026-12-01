@@ -76,7 +76,13 @@ const MEASURE = `(() => {
     return { h: Math.round(b(e).height), l1: r(l1), lineTop: Math.round(b(first).top), metaH: sq ? Math.round(b(sq).height) : 0, metaCut: !!sq && sq.scrollWidth > sq.clientWidth + 1, metaTail: sq ? sq.textContent.trim().slice(-1) : "", metaText: sq ? sq.textContent.trim() : "",
       textBottom: text.length ? Math.round(Math.max(...text.map((x) => b(x).bottom))) : null, btnTops: bs.map(bt), btnHs: bs.map((x) => Math.round(b(x).height)), btnGaps: bs.slice(1).map((x, i) => Math.round(b(x).left - b(bs[i]).right)), btnLeft: bs.length ? Math.round(b(bs[0]).left) : null }; });
   const lnrow = r(bv(".lnrow")[0]);
-  return { needs, tiles, lnrow, headY: hd ? Math.round(hd.getBoundingClientRect().top) : null, tinyList, flowLefts, units, evs, menu, menuTiny, vw, vh, popup: r(box), docW: document.documentElement.scrollWidth, boxScrollW: box ? box.scrollWidth : null, inputs: inputs.length, small, fonts, btns: btns.length, tiny,
+  // mobile-layout-fixes U2: the squad rows' name cells, and in an opened squad its .detail padding, crew rows, badges and Documents rows.
+  const sqrows = bv(".row.squad").map((e) => { const t = e.querySelector(".topic"), sub = e.querySelector(".sub"), ph = e.children[2], mn = e.querySelector(".c-menu"), lh = parseFloat(getComputedStyle(t).lineHeight) || 20; return { name: r(t), lines: Math.round(t.getBoundingClientRect().height / lh), chars: t.textContent.trim().length, phase: r(ph), sub: r(sub), menu: r(mn), caret: r(e.querySelector(".caret")) }; });
+  const dt = bv(".detail")[0], detail = dt && (() => { const c = getComputedStyle(dt); return { pad: [c.paddingTop, c.paddingRight, c.paddingBottom, c.paddingLeft], box: r(dt) }; })();
+  const crew = bv(".crew .m").map((e) => ({ head: e.classList.contains("head"), box: r(e) }));
+  const docrows = bv(".docs .plan").map((e) => { const pl = e.querySelector(".pl"); return { box: r(e), lblH: pl ? Math.round(pl.getBoundingClientRect().height) : null, lblY: pl ? Math.round(pl.getBoundingClientRect().top) : null, restY: [...e.children].filter((c) => c !== pl && vis(c)).map((c) => Math.round(c.getBoundingClientRect().top)) }; });
+  const badgeWraps = bv(".detail .badge, .detail .flag, .detail .pill, .detail .chip, .detail .ust").filter((e) => { const g = document.createRange(); g.selectNodeContents(e); return new Set([...g.getClientRects()].filter((q) => q.width > 0).map((q) => Math.round(q.top))).size > 1; }).map((e) => String(e.className).slice(0, 24) + "|" + e.textContent.trim().slice(0, 20));
+  return { needs, tiles, lnrow, sqrows, detail, crew, docrows, badgeWraps, headY: hd ? Math.round(hd.getBoundingClientRect().top) : null, tinyList, flowLefts, units, evs, menu, menuTiny, vw, vh, popup: r(box), docW: document.documentElement.scrollWidth, boxScrollW: box ? box.scrollWidth : null, inputs: inputs.length, small, fonts, btns: btns.length, tiny,
     close: r(close), primary: r(prim), foot: r(foot), out };
 })()`;
 
@@ -351,6 +357,14 @@ for (const { size, v } of RUNS) {
       }
     }
     if (v.name === "flow") need(m.flowLefts.length > 1 && new Set(m.flowLefts).size === 1, `Flow stages not stacked: left edges ${m.flowLefts}`);
+    if (v.name === "page" || v.name === "squad") for (const q of m.sqrows) { const bad = JSON.stringify(q); need(q.lines <= 2, `squad name over two lines ${bad}`); need(q.phase.y > q.name.y && q.menu.y <= q.name.y + 4 && q.menu.x + q.menu.w <= m.vw, `squad row is not name+menu over phase+framing ${bad}`); }
+    if (v.name === "squad") {
+      need(m.detail && parseFloat(m.detail.pad[3]) <= 10, `.detail left padding ${m.detail && m.detail.pad}`);
+      need(m.crew.every((c: any) => !c.head), "the crew column header is shown");
+      need(m.badgeWraps.length === 0, `badges wrap: ${m.badgeWraps}`);
+      need(m.docrows.length > 0, "no plan links in Documents");
+      for (const d of m.docrows) need(d.lblH !== null && d.lblH < 26 && d.restY.every((y: number) => y > d.lblY), `plan link over two lines or its age/pill/menu not under it ${JSON.stringify(d)}`);
+    }
     if (v.name === "squad") { need(m.units.length > 0, "no unit rows"); for (const u of m.units) { need(u.nameW >= 44 && !u.clipped, `unit name clipped/narrow ${JSON.stringify(u)}`); need(u.tierY === null || u.tierY > u.dotY, `unit row not two lines ${JSON.stringify(u)}`); } }
     if (v.name === "evlog") for (const e of m.evs) need(e.textY === null || e.textY > e.timeY, `event text not under time ${JSON.stringify(e)}`);
     if (v.name === "menu") { need(!!m.menu && m.menu.x >= 0 && m.menu.x + m.menu.w <= m.vw && m.menu.y >= 0 && m.menu.y + m.menu.h <= m.vh, `menu ${JSON.stringify(m.menu)} not inside the screen`); need(m.menuTiny === 0, `${m.menuTiny} menu items under 44 px`); }
@@ -372,7 +386,7 @@ for (const { size, v } of RUNS) {
   // The chat views changed on purpose at every width (chat-key-buttons U1); long-name-chat too: its header lost the Screen button (chat-view-switcher U1).
   if (!size.phone && !/^chat/.test(v.name) && v.name !== "long-name-chat") {
     const b = await shoot(size, v.name, true); report[`${key}@base`] = b;
-    const pick = (x: any) => x.m && { popup: x.m.popup, fonts: x.m.fonts, btns: x.m.btns, flowLefts: x.m.flowLefts, units: x.m.units, evs: x.m.evs, menu: x.m.menu, close: x.m.close && { w: x.m.close.w, h: x.m.close.h }, foot: x.m.foot && { h: x.m.foot.h }, docW: x.m.docW, tiles: x.m.tiles, lnrow: x.m.lnrow, needs: x.m.needs && x.m.needs.map((q: any) => ({ h: q.h, l1: q.l1, lineTop: q.lineTop, textBottom: q.textBottom, btnTops: q.btnTops, btnHs: q.btnHs })) };
+    const pick = (x: any) => x.m && { popup: x.m.popup, fonts: x.m.fonts, btns: x.m.btns, flowLefts: x.m.flowLefts, units: x.m.units, evs: x.m.evs, menu: x.m.menu, close: x.m.close && { w: x.m.close.w, h: x.m.close.h }, foot: x.m.foot && { h: x.m.foot.h }, docW: x.m.docW, tiles: x.m.tiles, lnrow: x.m.lnrow, sqrows: x.m.sqrows, detail: x.m.detail, crew: x.m.crew, docrows: x.m.docrows && x.m.docrows.map((d: any) => d.box), needs: x.m.needs && x.m.needs.map((q: any) => ({ h: q.h, l1: q.l1, lineTop: q.lineTop, textBottom: q.textBottom, btnTops: q.btnTops, btnHs: q.btnHs })) };
     const a = JSON.stringify(pick({ m })), c = JSON.stringify(pick(b));
     if (a !== c) breaks.push(`${key}: desktop differs from ${BASE}\n    now  ${a}\n    base ${c}`);
   }
