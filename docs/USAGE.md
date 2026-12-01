@@ -332,7 +332,7 @@ host, and a host that already runs a main loop's project cannot join.
 `ds doctor [--json] [--wait <s>]` asks the running loop to check its own host and prints what it found: tools
 (`git jq bun`, the agents' binaries), the `gh` login (a token kept in the system keyring fails, with the
 `--insecure-storage` fix), read access to each project's repo, each agent login folder, the backend (Orca answers),
-and free disk. Each line is `<check> pass|warn|fail <detail>`, and a warn or fail adds a `fix:` line. The checks run
+and free disk. Each line is `pass|WARN|FAIL  <check>  <detail>` in aligned columns (coloured on a terminal, plain when piped or `NO_COLOR` is set), under a host header with its counts, and a warn or fail adds a `fix:` line; with more than one host a summary line closes the output. The checks run
 inside the loop, so a tool that is on your shell's PATH but not the loop's shows as a fail. It exits 1 on any fail,
 and also when no loop runs (start it with `ds loop start`); it never checks from your shell. A second `ds doctor`
 while one runs shares its answer. On main it prints one block per accepted side host after main's own, each run by
