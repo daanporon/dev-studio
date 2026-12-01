@@ -135,7 +135,7 @@ describe("runChecks", () => {
     const asked: string[] = [];
     const run: Run = async (cmd) => { if (cmd[1] === "ls-remote") asked.push(cmd[2]!); return { rc: 0, out: "", err: "" }; };
     await runChecks(s, { side: false, deps: deps({ run }), roots: [] });
-    expect(asked.sort()).toEqual(["https://github.com/example/gadgets.git", "https://github.com/acme/widgets.git"]);
+    expect(asked.sort()).toEqual(["https://github.com/acme/widgets.git", "https://github.com/example/gadgets.git"]);
   });
 
   test("a check that does not answer within the cap is one failed line, the rest still answer", async () => {
