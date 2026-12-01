@@ -26,15 +26,41 @@ function loopDown(s: Store): string | null {
   return age > 12 * tickS ? `the loop has not ticked for ${age}s` : null;
 }
 
-export function render(hosts: Host[]): string {
+/** Colour only on a terminal and with NO_COLOR unset or empty (https://no-color.org). */
+export function useColor(): boolean { return Boolean(process.stdout.isTTY) && !process.env.NO_COLOR; }
+
+const WORD: Record<string, string> = { pass: "pass", warn: "WARN", fail: "FAIL" };
+
+/** The doctor's answer as aligned columns: status word, check name (padded to the longest across all hosts), detail.
+ *  A host header and a closing summary carry the counts; escapes only when `color` is true. */
+export function render(hosts: Host[], o: { color?: boolean } = {}): string {
+  const on = o.color === true;
+  const paint = (code: string, t: string) => (on ? `\x1b[${code}m${t}\x1b[0m` : t);
+  const green = (t: string) => paint("32", t);
+  const yellow = (t: string) => paint("33", t);
+  const red = (t: string) => paint("1;31", t);
+  const count = (cs: Check[]) => ({ fail: cs.filter((c) => c.status === "fail").length, warn: cs.filter((c) => c.status === "warn").length });
+  const tally = (n: { fail: number; warn: number }) => {
+    const parts: string[] = [];
+    if (n.fail) parts.push(red(`${n.fail} fail`));
+    if (n.warn) parts.push(yellow(`${n.warn} warn`));
+    return parts.length ? parts.join(", ") : green("all pass");
+  };
+  const width = Math.max(0, ...hosts.flatMap((h) => h.checks.map((c) => c.check.length)));
+  const pad = " ".repeat(2 + 4 + 2 + width + 2);
   const out: string[] = [];
+  const all = { fail: 0, warn: 0 };
   for (const h of hosts) {
-    out.push(`${h.host}`);
+    const n = count(h.checks);
+    all.fail += n.fail; all.warn += n.warn;
+    out.push(`${paint("1", h.host)}  ${tally(n)}`);
     for (const c of h.checks) {
-      out.push(`  ${c.check} ${c.status} ${c.detail}`);
-      if (c.status !== "pass" && c.fix) out.push(`    fix: ${c.fix}`);
+      const word = c.status === "pass" ? green("pass") : c.status === "warn" ? yellow(WORD.warn) : c.status === "fail" ? red(WORD.fail) : c.status.padEnd(4);
+      out.push(`  ${word}  ${c.check.padEnd(width)}  ${c.status === "pass" ? paint("2", c.detail) : c.detail}`);
+      if (c.status !== "pass" && c.fix) out.push(`${pad}${yellow("fix:")} ${c.fix}`);
     }
   }
+  if (hosts.length > 1) out.push("", `${hosts.length} hosts: ${tally(all)}`);
   return out.join("\n");
 }
 
@@ -70,7 +96,7 @@ export async function doctorStep(say: (line: string) => void, o: { wait: number;
     if (down) { say("doctor: no answer yet, run ds doctor"); return; }
     const r = await askDoctor(s, o.wait, o.host);
     if ("error" in r) { say("doctor: no answer yet, run ds doctor"); return; }
-    for (const l of render(r.hosts).split("\n")) say(l);
+    for (const l of render(r.hosts, { color: useColor() }).split("\n")) say(l);
     if (r.hosts.some((h) => h.checks.some((c) => c.status === "fail"))) say(o.closing);
   } catch { say("doctor: no answer yet, run ds doctor"); } finally { try { s?.close(); } catch { /* closed */ } }
 }
@@ -85,7 +111,7 @@ export async function run(args: string[]): Promise<number> {
     if (down) { console.error(`ds doctor: ${down}. The checks run in the loop, so there is nothing to ask (start it: ${readSideConfig(s.root) ? "ds join <main> on this host, or its cron line" : "ds loop start"}).`); return 1; }
     const r = await askDoctor(s, wait, opt.host);
     if ("error" in r) { console.error(`ds doctor: ${r.error}`); return 1; }
-    if (flag.has("json")) print({ hosts: r.hosts }); else console.log(render(r.hosts));
+    if (flag.has("json")) print({ hosts: r.hosts }); else console.log(render(r.hosts, { color: useColor() }));
     return r.hosts.some((h) => h.checks.some((c) => c.status === "fail")) ? 1 : 0;
   } finally { s.close(); }
 }

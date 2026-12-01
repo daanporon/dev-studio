@@ -62,7 +62,7 @@ cli=$!
 answer "$LP"
 wait "$cli"
 ck "jq off the loop's PATH: exit 1" "$(cat "$S/rc1")" "1"
-has "jq off the loop's PATH" "$(cat "$S/out1")" "tools fail jq"
+has "jq off the loop's PATH" "$(cat "$S/out1")" "FAIL  tools"
 has "the fix is printed" "$(cat "$S/out1")" "fix: install jq"
 has "one block, host local" "$(cat "$S/out1")" "local"
 ck "the shell still has jq" "$(PATH="$(dirname "$JQ"):$PATH" command -v jq >/dev/null && echo yes)" "yes"
@@ -74,7 +74,7 @@ cli=$!
 answer "$LP"
 wait "$cli"
 ck "all pass: exit 0" "$(cat "$S/rc2")" "0"
-has "tools pass" "$(cat "$S/out2")" "tools pass"
+has "tools pass" "$(cat "$S/out2")" "pass  tools"
 ck "two requests, both done" "$(sql "SELECT COUNT(*) FROM requests WHERE kind = 'doctor' AND done_at IS NOT NULL")" "2"
 
 # --json prints the result's hosts; a second ds doctor while one is open joins it.
@@ -105,9 +105,9 @@ answer "$LP"
 wait "$cli"
 ck "side down: exit 1" "$(cat "$S/rc5")" "1"
 has "side down: its block" "$(cat "$S/out5")" "mac"
-has "side down: link down" "$(cat "$S/out5")" "link fail link down since"
+has "side down: link down" "$(cat "$S/out5")" "FAIL  link"
 has "side down: the fix" "$(cat "$S/out5")" "fix: start its side loop"
-has "side down: main's block is still there" "$(cat "$S/out5")" "tools pass"
+has "side down: main's block is still there" "$(cat "$S/out5")" "pass  tools"
 
 # U4 — `--host local`: main's own block only, the side host is not asked (so its down link does not fail the run).
 ( doctor_cli --host local --wait 30; echo "$rc" > "$S/rc6"; echo "$out" > "$S/out6" ) &
@@ -115,7 +115,7 @@ cli=$!
 answer "$LP"
 wait "$cli"
 ck "--host local: exit 0" "$(cat "$S/rc6")" "0"
-has "--host local: main's block" "$(cat "$S/out6")" "tools pass"
+has "--host local: main's block" "$(cat "$S/out6")" "pass  tools"
 if grep -qF "mac" "$S/out6"; then fail=$((fail + 1)); echo "  FAIL: --host local must not show the side host" >&2; else pass=$((pass + 1)); fi
 doctor_cli --host mac --wait 2; ck "--host other: usage error" "$rc" "2"
 
@@ -133,15 +133,15 @@ cli=$!
 GH_OUT="Logged in to github.com account me (keyring)" answer "$LP"
 wait "$cli"
 has "side root: its own block" "$(cat "$S/out6")" "mac"
-has "side root: github login fail" "$(cat "$S/out6")" "github login fail"
+has "side root: github login fail" "$(cat "$S/out6")" "FAIL  github login"
 has "side root: the keyring fix" "$(cat "$S/out6")" "--insecure-storage"
-has "side root: link pass" "$(cat "$S/out6")" "link pass"
+has "side root: link pass" "$(cat "$S/out6")" "pass  link"
 printf '{"state":"down","why":"main is gone","main":"ws://127.0.0.1:1","at":%s,"pid":1}\n' "$now" > "$S2/link/status.json"
 ( doctor_cli --wait 30; echo "$rc" > "$S/rc7"; echo "$out" > "$S/out7" ) &
 cli=$!
 answer "$LP"
 wait "$cli"
-has "main stopped: link fail" "$(cat "$S/out7")" "link fail down since"
+has "main stopped: link fail" "$(cat "$S/out7")" "FAIL  link"
 has "main stopped: why" "$(cat "$S/out7")" "main is gone"
 ck "main stopped: exit 1" "$(cat "$S/rc7")" "1"
 
