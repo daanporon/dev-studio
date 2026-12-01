@@ -1346,7 +1346,7 @@ const runsOn = (u) => {
   if (u.lane === "light") out.push("light (rule: " + (u.lane_rule || "?") + ")");
   else if (u.lane === "moved") out.push("moved to normal: " + u.lane_cpu_h + " of " + u.lane_limit_h + " CPU-h");
   else out.push("normal");
-  if (u.host) out.push("on " + u.host);
+  if (u.host) out.push("on " + u.host + (u.host_move ? (u.host_move.pending ? " · moving to main" : " · move to main failed: " + u.host_move.error) : ""));
   const done = u.status === "done" || u.state === "done", marks = [u.focus ? (done ? "★ focus squad" : "★ focus squad: goes first inside the limit") : null, u.urgent ? "⚡ urgent: starts next, even over the limit" : null, u.unlocks > 0 && !done ? "⬆ unlocks " + u.unlocks + (u.unlock === "on" ? ": goes first inside the limit" : ": waiting units, but not ranked first now") : null].filter(Boolean);
   return html`${out.join(" · ")}${marks.map((m) => html`<br key=${m} /><span class="ud-marks">${m}</span>`)}`;
 };
@@ -3573,7 +3573,7 @@ function UnitDetails({ s, u, toast, onClose, ask, onAsk, onShow, onPlan, planOpe
     open && (bm || u.builder_wt) && ["ud-builder", "Builder", bm
       ? html`<b>${bm.label}</b> <span class="mut">· ${bm.state || "?"}${tierName ? " · " + tierName : ""}${model ? " · " : ""}</span>${model && (b.model_mismatch && b.model ? html`${model} <span class="mut">(set: ${b.model})</span>` : model)}${memberLinks(s, bm).length > 0 && html` <span class="mut">· 🔗</span> <${MemberLinks} items=${memberLinks(s, bm)} />`}`
       : html`<span class="none">gone — its worktree is no longer on the squad</span>`],
-    open && ["ud-runs", "Runs on", runsOn(u)],
+    open && ["ud-runs", "Runs on", html`${runsOn(u)}${bm && bm.host && bm.wt && html` ${bm.move && bm.move.pending ? html`<span class="mut move-state">moving to main</span>` : html`${bm.move && bm.move.error && html`<span class="mut move-state">move to main failed: ${bm.move.error}</span> `}<${MoveToMain} s=${s} m=${bm} toast=${toast} />`}`}`],
     machine && ["ud-res", "Machine", machine],
     card && card.paused && ["ud-paused", "Paused", pausedText(card)],
     u.plan && ["ud-plan", "Plan", html`${planDoc && onPlan ? html`<a href="#" class="ud-planlink" title="Open the plan" onClick=${(e) => { e.preventDefault(); onClose(); onPlan(planDoc); }}>${planFile}</a>` : planFile}${u.plan_unit ? " · " + u.plan_unit : ""}`],
@@ -4538,6 +4538,19 @@ function HostsPane({ project, toast }) {
     await hostWrite({ host: name, action: "remove" }, "host " + name + " removed", say);
     load();
   };
+  // side-loop-host U46: Drain/Undrain is one board write (setDrain); Move all to main files one member-move per seat held there.
+  const drain = async (h) => {
+    await hostWrite({ host: h.name, action: h.drain ? "undrain" : "drain" }, "host " + h.name + (h.drain ? " takes new work again" : " is draining: no new work starts there"), say);
+    load();
+  };
+  const moveAll = async (h) => {
+    if (!confirm("Move all " + h.movable + " running member" + (h.movable === 1 ? "" : "s") + " of " + h.name + " to main? Each one, once idle, writes a journal checkpoint, has its commits pushed, closes there and starts again on main.")) return;
+    try {
+      const b = await post("api/host-move-all", { host: h.name });
+      say("move requested for " + b.filed.length + (b.refused.length ? "; not moved: " + b.refused.map((r) => r.member + " (" + r.why + ")").join(", ") : ""));
+    } catch (e) { say("not sent: " + (e.message || e)); }
+    load();
+  };
   if (!data) return html`<div class="mut">${error ? "hosts unavailable: " + error : "loading…"}</div>`;
   return html`<div class="hosts-pane">
     <p class="set-note">Hosts are main's, one list for all its projects; Export/Import leaves them out. A [host] key reads that host's env, then its override, then the default.</p>
@@ -4545,8 +4558,10 @@ function HostsPane({ project, toast }) {
     ${data.hosts.map((h) => html`<div key=${h.name} class="host" data-host=${h.name}>
       <div class="mrow"><div><div class="al"><button class="abtn host-open" aria-expanded=${open === h.name} onClick=${() => setOpen(open === h.name ? null : h.name)}>${open === h.name ? "▾" : "▸"} ${h.name}</button>
           ${h.behind && html`<span class="bdg where" title=${h.behind}>behind</span>`}${h.drain && html`<span class="bdg where">draining</span>`}${h.fenced && html`<span class="bdg where">fenced</span>`}</div>
-          <div class="lu">${hostFacts(h)}</div><div class="lu host-logins">${hostLogins(h)}</div>${h.behind && html`<div class="lu awarn">${h.behind}</div>`}</div>
-        <div class="mbtns">${!h.main && html`<button class="abtn host-remove" onClick=${() => remove(h.name)}>Remove</button>`}</div></div>
+          <div class="lu">${hostFacts(h)}</div><div class="lu host-logins">${hostLogins(h)}</div>
+          ${!h.main && html`<div class="lu host-drain-note">Drain: no new work starts here; what runs here carries on.${h.drain && html` <b class="host-running">${h.seats.used === 0 ? "0 running: safe to switch off" : h.seats.used + " running"}</b>`}</div>`}
+          ${!h.main && h.moves.length > 0 && html`<ul class="lu host-moves">${h.moves.map((m) => html`<li key=${m.member}>${m.member}: ${m.state === "waiting" ? "waiting for idle" : m.state === "moved" ? "moved" : "refused: " + m.why}</li>`)}</ul>`}${h.behind && html`<div class="lu awarn">${h.behind}</div>`}</div>
+        <div class="mbtns">${!h.main && html`<button class="abtn host-drain" onClick=${() => drain(h)}>${h.drain ? "Undrain" : "Drain"}</button>`}${!h.main && h.drain && h.movable > 0 && html`<button class="abtn host-move-all" onClick=${() => moveAll(h)}>Move all to main</button>`}${!h.main && html`<button class="abtn host-remove" onClick=${() => remove(h.name)}>Remove</button>`}</div></div>
       ${open === h.name && html`<div class="host-keys">${h.main && html`<p class="set-note">Main's seats are each project's max_builders, on the General tab.</p>`}
         ${h.keys.map((k) => html`<${HostKeyRow} key=${k.key} host=${h.name} main=${h.main} k=${k} toast=${toast} reload=${load} />`)}</div>`}
     </div>`)}

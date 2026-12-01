@@ -92,7 +92,8 @@
 //   /api/account-move {agent, account, force?}  `account-move` (issue #125, U9): `ds account move`'s request, host-wide;
 //                 409 with moveProblem's reason or with one open for it
 //   /api/mcp-client-remove {name}   (U5: take an MCP client off the list)
-//   /api/host    {action: doctor} (Check now) | {host, action: accept|reject, fingerprint} | {host, action: remove} | {host, action: set, key, value}
+//   /api/host-move-all {host}                files one `member-move` per member holding a seat on that side host (U46)
+//   /api/host    {action: doctor} (Check now) | {host, action: drain|undrain} (setDrain, by "board": no request) | {host, action: accept|reject, fingerprint} | {host, action: remove} | {host, action: set, key, value}
 //                 | {host, action: reset, key}  `host-member` and `host-key` (side-loop-host U17), host-wide; 400 for
 //                 a key that is not a host key or a bad shape, 409 for no such host, a file-only key set from the web
 //                 or the same action already open
@@ -110,6 +111,8 @@
 //                 open, or something blocks it). A board of one project takes only its own, a topic board none (403)
 // Everything else is 404, so no state file is ever reachable.
 import { openMove, unmovable } from "../loop/squad/move.ts";
+import { seatMemberIds } from "../loop/capacity/place.ts";
+import { setDrain } from "../link/host-keys.ts";
 import { addHostProblem, hostUnreachable } from "../loop/squad/host-reach.ts";
 import { createHash } from "node:crypto";
 import { closeSync, constants as fsc, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
@@ -364,12 +367,40 @@ async function memberMove(req: Request) {
     const st = String(squadRow(s, project, topic).status ?? "running");
     if (["suspended", "on-hold", "closed", "gone"].includes(st)) no(409, `this squad is ${st}`);
     const m = one(s, "SELECT * FROM members WHERE project = ? AND squad = ? AND wt = ? ORDER BY id DESC", project, topic, wt) ?? no(409, "no such member");
-    const why = unmovable(s, m);
+    const why = moveRefusal(s, m);
     if (why) no(409, why);
-    if (paused(s, m as { project: string })) no(409, "this member is paused or resuming; use Resume before moving it");
-    if (hostUnreachable(s, m.host)) no(409, `host ${m.host} is unreachable: its fence moves its members`);
-    if (openMove(s, Number(m.id)) != null) no(409, "already requested — waiting for the loop");
     return board(s, "member-move", { id: Number(m.id) }, { project, squad: topic, member: wt });
+  });
+}
+// Why member row `m` cannot be moved now; null = a `member-move` can be filed (shared by Move to main and Move all).
+function moveRefusal(s: Store, m: Row): string | null {
+  return unmovable(s, m)
+    ?? (paused(s, m as { project: string }) ? "this member is paused or resuming; use Resume before moving it" : null)
+    ?? (hostUnreachable(s, m.host) ? `host ${m.host} is unreachable: its fence moves its members` : null)
+    ?? (openMove(s, Number(m.id)) != null ? "already requested — waiting for the loop" : null);
+}
+
+// side-loop-host U46: "Move all to main" on a draining side host: one `member-move` per member holding a seat there,
+// the same request Move to main files. A member that cannot move now is named with its reason; the rest are filed.
+async function hostMoveAll(req: Request) {
+  const pr = await readPost(req);
+  if ("r" in pr) return pr.r;
+  const { host } = pr.b;
+  if (!NAME.test(host ?? "")) return json(400, { error: "need host" });
+  return write((s) => {
+    const h = one(s, "SELECT status FROM hosts WHERE name = ?", host);
+    if (!h || h.status !== "accepted") no(409, `no accepted host '${host}'`);
+    const filed: string[] = [], refused: { member: string; why: string }[] = [];
+    for (const id of [...seatMemberIds(s, host)].sort((a, b) => a - b)) {
+      const m = one(s, "SELECT * FROM members WHERE id = ?", id);
+      if (!m) continue;
+      const label = `${m.squad}/${m.role}${m.suffix ? "-" + m.suffix : ""}`, why = m.wt ? moveRefusal(s, m) : "no worktree yet";
+      if (why) { refused.push({ member: label, why }); continue; }
+      board(s, "member-move", { id }, { project: String(m.project), squad: String(m.squad), member: String(m.wt) });
+      filed.push(label);
+    }
+    cache.at = 0;
+    return json(202, { ok: true, filed, refused });
   });
 }
 
@@ -1080,6 +1111,15 @@ async function hostPost(req: Request) {
   const { host, action, key, value, fingerprint } = pr.b;
   if (action === "doctor") return doctorPost();
   if (!NAME.test(host ?? "")) return json(400, { error: "need host" });
+  if (action === "drain" || action === "undrain") {
+    // U46: no request: setDrain is what `ds host drain` calls, written here with by "board" (an accepted side host only).
+    return write((s) => {
+      const r = setDrain(s, host, action === "drain", { by: "board" });
+      if (!r.ok) return no(409, r.why);
+      cache.at = 0;
+      return json(200, { ok: true, host, drain: !!Number(r.host.drain ?? 0) });
+    });
+  }
   let kind: string, payload: Record<string, string>;
   if (action === "update") {
     kind = "host-update"; payload = { host, action };
@@ -1091,7 +1131,7 @@ async function hostPost(req: Request) {
     if (action === "set" && FILE_ONLY_LIMITS.has(key)) return json(409, { error: `${key} is set with: ds host set ${host} ${key} <value>` });
     if (action === "set" && (typeof value !== "string" || !value.trim() || value.length > 500)) return json(400, { error: "need value" });
     kind = "host-key"; payload = { host, key, ...(action === "set" ? { value: value.trim() } : {}) };
-  } else return json(400, { error: "action is accept, reject, remove, set, reset or update" });
+  } else return json(400, { error: "action is accept, reject, remove, set, reset, update, drain or undrain" });
   return write((s) => {
     if (!knownHost(s, host)) no(409, `no host ${host}`);
     const field = kind === "host-key" ? "key" : "action";
@@ -1673,7 +1713,7 @@ async function get(req: Request, url: URL) {
 
 const POSTS: Record<string, (req: Request) => Promise<Response>> = {
   "/api/pause": (r) => activity(r, false), "/api/resume": (r) => activity(r, true),
-  "/api/restart": restart, "/api/member-move": memberMove, "/api/proposal": proposalPost, "/api/answer": answer, "/api/ask": askPost, "/api/asked-seen": askedSeenPost, "/api/poke": poke, "/api/request": request, "/api/override": overridePost, "/api/account-move": accountMovePost, "/api/host": hostPost, "/api/mcp-client-remove": mcpClientRemovePost, "/api/account": accountPost, "/api/account-reset": accountResetPost, "/api/account-add": accountAddPost, "/api/account-login-code": accountLoginCodePost, "/api/leftover-remove": leftoverRemovePost, "/api/unit": unitPost, "/api/plan": planPost, "/api/lavish-reopen": lavishReopen,
+  "/api/restart": restart, "/api/member-move": memberMove, "/api/host-move-all": hostMoveAll, "/api/proposal": proposalPost, "/api/answer": answer, "/api/ask": askPost, "/api/asked-seen": askedSeenPost, "/api/poke": poke, "/api/request": request, "/api/override": overridePost, "/api/account-move": accountMovePost, "/api/host": hostPost, "/api/mcp-client-remove": mcpClientRemovePost, "/api/account": accountPost, "/api/account-reset": accountResetPost, "/api/account-add": accountAddPost, "/api/account-login-code": accountLoginCodePost, "/api/leftover-remove": leftoverRemovePost, "/api/unit": unitPost, "/api/plan": planPost, "/api/lavish-reopen": lavishReopen,
   "/api/settings-import/preview": settingsImportPreview,
 };
 

@@ -66,7 +66,7 @@ import { feedbackOn, feedbackRepo } from "../loop/feedback/post.ts";
 import { DEFAULT_BACKEND, PROVIDER_SETTINGS, defaultProvider, isBackend } from "../backend/registry.ts";
 import { studioBackend } from "../loop/squad/studio.ts";
 import { hostKeys, hostLine, hostOverride, isHostKey, SELF } from "../lib/host-settings.ts";
-import { hostSample as placeSample, hostSeats, seatsUsed, sideBrake, sideValue } from "../loop/capacity/place.ts";
+import { hostSample as placeSample, hostSeats, seatMemberIds, seatsUsed, sideBrake, sideValue } from "../loop/capacity/place.ts";
 import { SIDE_DEFAULTS } from "../loop/settings/host-settings.ts";
 import { hostLink } from "../loop/squad/host-reach.ts";
 import { stuckHosts } from "../loop/squad/side-update.ts";
@@ -1037,6 +1037,19 @@ const memberRows = (db: Db) => db.memo("member_rows", () => {
   }
   return by;
 });
+// side-loop-host U46: the newest "Move to main" request of each member that ran on `host`, for Settings → Hosts' Move all
+// list: waiting for the loop (the member's idle checkpoint), moved, or refused with the loop's reason. At most 12, newest first.
+function hostMoves(db: Db, host: string): { member: string; state: "waiting" | "moved" | "refused"; why?: string }[] {
+  const rows = db.all(`SELECT m.squad, m.role, m.suffix, r.done_at, r.result FROM requests r JOIN members m ON m.id = json_extract(r.payload, '$.id')
+    WHERE r.kind = 'member-move' AND m.host = ? AND r.id = (SELECT MAX(x.id) FROM requests x WHERE x.kind = 'member-move' AND json_extract(x.payload, '$.id') = m.id)
+    ORDER BY r.id DESC LIMIT 12`, host);
+  return rows.map((r) => {
+    const member = `${r.squad}/${r.role}${r.suffix ? "-" + r.suffix : ""}`;
+    if (r.done_at == null) return { member, state: "waiting" as const };
+    const res = parse(r.result);
+    return res?.ok === false ? { member, state: "refused" as const, why: String(res.error ?? "it failed") } : { member, state: "moved" as const };
+  });
+}
 const memberRow = (db: Db, project: string, squad: string, m: any): Row | undefined =>
   (m.wt && memberRows(db).get(String(m.wt))) || memberRows(db).get(`${project}/${squad}/${m.role ?? ""}/${m.suffix ?? ""}`);
 // U17: `{host}` for a member that runs on a side host, nothing for one on main.
@@ -1057,8 +1070,8 @@ const sideChip = (db: Db, project: string, squad: string, m: any) => {
   return { host: String(host), ...(move ? { move } : {}) };
 };
 const sideHostOf = (db: Db, project: string, squad: string, m: any) => {
-  const h = (sideChip(db, project, squad, m) as { host?: string }).host;
-  return h ? { host: h } : {};
+  const c = sideChip(db, project, squad, m) as { host?: string; move?: object };
+  return c.host ? { host: c.host, ...(c.move ? { host_move: c.move } : {}) } : {};
 };
 function wishOf(db: Db, project: string, squad: string, m: any): { state: string | null; own: string | null; pending: Pending[] } | null {
   const r = memberRow(db, project, squad, m);
@@ -3244,7 +3257,7 @@ export function hostsJson(project: string, root = stateRoot()) {
     const view = brakeView(db.s, now, project, [project]), on = !!view.projects[0]?.on;
     const main = { name: SELF, main: true, online: true, last_seen_s: null, fingerprint: null, drain: false, fenced: false, behind: null, commit: mine || null, main_commit: mine || null,
       seats: { used, total, free: total == null ? null : Math.max(0, total - used) }, load: loadOf(hostRow(db, "observed_machine", null)),
-      brake: { on, hit: on ? critLine(view.hit) : null }, keys: hostKeyRows(db, SELF, {}), logins: null };
+      brake: { on, hit: on ? critLine(view.hit) : null }, keys: hostKeyRows(db, SELF, {}), logins: null, moves: [], movable: 0 };
     const rows = hasHosts(db) ? db.all("SELECT * FROM hosts WHERE status = 'accepted' ORDER BY name") : [];
     const sides = rows.map((h) => {
       const name = String(h.name), link = hostLink(db.s, name), total = hostSeats(db.s, name), used = seatsUsed(db.s, name);
@@ -3258,7 +3271,8 @@ export function hostsJson(project: string, root = stateRoot()) {
       return { name, main: false, online: link.state === "online", last_seen_s: ago(h.last_seen_at), fingerprint: String(h.fingerprint ?? ""),
         drain: !!Number(h.drain ?? 0), fenced: h.fenced_at != null, behind, commit: rev || null, main_commit: mine || null,
         seats: { used, total, free: Math.max(0, total - used) }, load: loadOf(placeSample(db.s, name)),
-        brake: { on: sideValue(db.s, name, "builder_host_brake") === "on", hit: sideBrake(db.s, name, now) }, keys: hostKeyRows(db, name, reported), logins: hostLogins(db, name, now) };
+        brake: { on: sideValue(db.s, name, "builder_host_brake") === "on", hit: sideBrake(db.s, name, now) }, keys: hostKeyRows(db, name, reported), logins: hostLogins(db, name, now),
+        moves: hostMoves(db, name), movable: seatMemberIds(db.s, name).size };
     });
     const pending = hasHosts(db) ? listHosts(db.s, {}, now).filter((h) => h.status === "pending").map((h) => String(h.name)) : [];
     return { project, join: joinInfo(db, now), hosts: [main, ...sides], pending };

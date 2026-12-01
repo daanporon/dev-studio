@@ -68,6 +68,13 @@ export function sideBrake(store: Store, host: string, now: number): string | nul
 
 /** The seats in use on `host`: its workers wished running or running, plus this walk's placements there. */
 export function seatsUsed(store: Store, host: string, exclude: number | null = null): number {
+  const ids = seatMemberIds(store, host);
+  if (exclude !== null) ids.delete(exclude);
+  return ids.size;
+}
+
+/** The member rows holding a seat on `host`: what seatsUsed counts (side-loop-host U46: Move all to main walks them). */
+export function seatMemberIds(store: Store, host: string): Set<number> {
   const members = store.db.query(`SELECT id FROM members WHERE host = ?1 AND role IN ('builder', 'tester', 'researcher')
       AND id IN (SELECT MAX(id) FROM members WHERE host = ?1 GROUP BY project, squad, role, suffix)
       AND COALESCE(status, '') != 'gone' AND COALESCE(want, '') != 'gone' AND (want = 'running' OR status = 'running')
@@ -78,8 +85,7 @@ export function seatsUsed(store: Store, host: string, exclude: number | null = n
   // Starts this walk placed there whose member row does not name the host yet (picks.ts writes it after the walk).
   for (const r of store.db.query(`SELECT p.member FROM picks p JOIN members m ON m.id = p.member
       WHERE p.slot = 1 AND p.host = ? AND COALESCE(m.host, 'local') != p.host`).all(host) as { member: number }[]) ids.add(Number(r.member));
-  if (exclude !== null) ids.delete(exclude);
-  return ids.size;
+  return ids;
 }
 
 /** Why side host `host` takes no new start of `role` now; null = it is a candidate. */
