@@ -58,4 +58,5 @@ test("a notification carries the title, body and the row key as tag; a click ope
 test("the hidden tab keeps polling on its own slow timer", () => {
   expect(page).toContain("HIDDEN_POLL_MS = 30000");
   expect(page).toContain("document.hidden ? HIDDEN_POLL_MS : POLL_MS");
+  expect(page).toContain("if (document.hidden && own !== true) return;"); // the stream nudge must not reset the slow timer
 });

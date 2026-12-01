@@ -5111,6 +5111,13 @@ function App() {
     turnOff: () => { setNotifyOff(true); lstore.set("b:notify-off", true); },
     later: () => { setNotifyLater(true); lstore.set("b:notify-later", true); },
   };
+  // What a click on a Needs-you row does, from the list and from a notification alike.
+  const openNeed = (n) => {
+    const first = n.kind === "done" ? cardActions(n, data).find((a) => a.opens) : null;
+    if (/^brief-/.test(n.id || "") || n.debrief) runCardAction(n, cardActions(n, data)[0]);
+    else if (n.kind === "done") runCardAction(n, first);
+    else setAsk(nkey(n));
+  };
   const seenNeeds = useRef(null);   // nkeys the page has seen: the first load seeds it, never notifies
   const nstateRef = useRef(nstate); nstateRef.current = nstate;
   useEffect(() => {
@@ -5126,7 +5133,7 @@ function App() {
     const fresh = freshRows(rows, seenNeeds.current, nkey);
     const away = document.hidden || (document.hasFocus ? !document.hasFocus() : false);
     if (first || !away || nstateRef.current !== "on") return;
-    for (const r of fresh) notifyRow(Notification, r, nkey(r), (r.label || data.project || "") + " · " + sqName(r), setAsk);
+    for (const r of fresh) notifyRow(Notification, r, nkey(r), (r.label || data.project || "") + " · " + sqName(r), () => openNeed(r));
   }, [data]);
   useEffect(() => { if (!settingsOpen) return; const k = (e) => { if (e.key === "Escape") setSettings(false); }; addEventListener("keydown", k); return () => removeEventListener("keydown", k); }, [settingsOpen]);
 
@@ -5136,8 +5143,9 @@ function App() {
     // A hidden tab polls only on its own slow timer (so a new Needs-you row can notify), never on the stream's nudge.
     const tick = async (own) => {
       if (busy) { again = true; return; }
+      if (document.hidden && own !== true) return;   // not clearing the timer: the stream's nudges must not push the slow poll back
       busy = true; clearTimeout(timer);
-      if (!document.hidden || own === true) {
+      {
         let answered = false;
         try {
           const r = await fetch("board.json", { cache: "no-store" });
@@ -5375,8 +5383,7 @@ function App() {
       const dTopic = debrief ? n.debrief : "";
       const who = debrief ? "Debrief · " + dTopic : brief ? "Brief" : sqName(n) + (n.about ? " · " + n.about : "");
       const asker = !brief && n.from && !who.includes(n.from) ? " · from " + n.from : "";
-      const first = doneRow ? cardActions(n, data).find((a) => a.opens) : null;
-      return html`<div key=${nkey(n)} class="qnote" onClick=${() => brief ? runCardAction(n, cardActions(n, data)[0]) : debrief ? runCardAction(n, cardActions(n, data)[0]) : doneRow ? runCardAction(n, first) : setAsk(nkey(n))}>
+      return html`<div key=${nkey(n)} class="qnote" onClick=${() => openNeed(n)}>
         <div class="l1">${!brief && !debrief && html`<span class=${"kind " + n.kind}>${n.kind}</span>`}<span class="sq">${who}${asker} · <span class=${"ag" + ((n.age_min || 0) > 24 * 60 ? " old" : "")}>${fmtAge(n.age_min)}</span></span><span class="sp"></span>
           ${n.pr && html`<${QPr} pr=${n.pr} />`}
           ${cardActions(n, data).filter((a) => a.card !== false).map((a) => html`<button key=${a.key} class=${a.cls} data-ev=${a.key === "mark-read" || a.key === "open-debrief" || a.key === "open-doc" ? a.key : null} onClick=${(e) => { e.stopPropagation(); runCardAction(n, a); }}>${a.label}</button>`)}</div>
