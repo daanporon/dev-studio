@@ -152,6 +152,34 @@ describe("a pure loop.db command runs on main", () => {
   }, 60_000);
 });
 
+describe("leak-words (side-loop-host U44)", () => {
+  test("an accepted host's current member gets main's list bytes; an old generation and another host's member get none", async () => {
+    const m = await mainUp(), side = await sideUp(m);
+    const dir = mkdtempSync(join(tmpdir(), "zz-lw-"));
+    const list = join(dir, "leak-words.txt"), found = process.env.DS_LEAK_WORDS;
+    writeFileSync(list, "# planted\nquuxlistword\n");
+    process.env.DS_LEAK_WORDS = list;
+    try {
+      expect(kindOf("builder", "leak-words")).toBe("forward");
+      const ok = await fwd(side, ["leak-words"]);
+      expect(ok).toEqual({ code: 0, stdout: "# planted\nquuxlistword\n", stderr: "" });
+      const old = await fwd(side, ["leak-words"], B1, "g0-old");
+      expect(old.code).toBe(EXIT.replaced);
+      expect(old.stdout).toBe("");
+      const other = await fwd(side, ["leak-words"], B3, "g3");
+      expect(other.code).toBe(EXIT.refused);
+      expect(other.stdout).toBe("");
+      writeFileSync(list, "# only a comment\n");
+      const empty = await fwd(side, ["leak-words"]);
+      expect(empty.code).toBe(1);
+      expect(empty.stdout + empty.stderr).not.toContain("quuxlistword");
+    } finally {
+      if (found === undefined) delete process.env.DS_LEAK_WORDS; else process.env.DS_LEAK_WORDS = found;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+});
+
 describe("refusals", () => {
   test("another host's member, an unlisted command and an old DS_GEN are refused; the last writes no row", async () => {
     const m = await mainUp(), side = await sideUp(m);

@@ -35,6 +35,9 @@ To turn them on by hand, run `sh githooks/setup.sh`.
 The guard also checks each word of your own private list, one per line, in
 `~/.config/dev-studio/leak-words.txt` (or `$XDG_CONFIG_HOME/dev-studio/leak-words.txt`, or the file
 `DS_LEAK_WORDS` names). The list is never committed. With no list, every commit and push is refused.
+`githooks/setup.sh` checks for the list at session start. On a side host (`DS_MAIN_URL` set) it fetches main's list
+through `ds leak-words` (mode 0600, the words never printed) and says so; anywhere else, or when the fetch fails, it
+prints one line naming the path the list must come from, so copy it from your main host before you write code.
 
 When a hook refuses a commit or push, fix it: take the file or the line out, or amend or rebase the commit or
 message. **Never retry with `--no-verify` or a `core.hooksPath` override.** On a false positive, change the

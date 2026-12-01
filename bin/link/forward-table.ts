@@ -38,7 +38,7 @@ export const STDIN_MAX = 256 * 1024;
 // kill guard and rewake hooks (the rewake hook's watch.sh call is itself split), the start-hook gate, stop-mine
 // (processes under this worktree), the contract adapter (`current` is `local::<worktree>`, KTD9) and the review
 // (a headless session on this worktree; its receipt stays in the worktree and its row goes up as observed_reviews).
-const PURE = ["msg", "send-role-ts", "journal-ts", "notes-ts", "finish", "expose", "unexpose", "exposed", "reload", "ds-feedback-ts",
+const PURE = ["msg", "send-role-ts", "journal-ts", "notes-ts", "finish", "expose", "unexpose", "exposed", "leak-words", "reload", "ds-feedback-ts",
   "ship-mode-ts", "orch-ts", "pause-checkpoint-ts"] as const;
 const WRAPPERS = ["journal", "notes", "send-role", "help"] as const;
 const ON_SIDE = ["stop-mine", "contract-backend", "hook-gate", "no-broad-kill-hook-ts", "rewake-hook-ts", "doctor"] as const;
