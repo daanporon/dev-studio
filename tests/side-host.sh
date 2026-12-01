@@ -155,6 +155,19 @@ eq "join: exit ($(cat "$TMP/join.log"))" "$rc" 0
 has "join connected" "join: connected" "$(cat "$TMP/join.log")"
 if [ "$MAIN_STATE" != "$SIDE_STATE" ] && [ -f "$SIDE_STATE/link/host.key" ] && [ ! -e "$MAIN_STATE/link/host.key" ]; then good
 else bad "the side must keep its own key under its own state root"; fi
+# u9: on a side host, ds host set/rm refuse and name main's command; show still reads; main's set works.
+side_ds() { env HOME="$HOME" PATH="$STUB:/usr/bin:/bin" DS_STATE_ROOT="$SIDE_STATE" "$ROOT/bin/ds" "$@"; }
+rc=0; out="$(side_ds host set local disk_card_free_pct 99 2>&1)" || rc=$?
+eq "side host set: exit" "$rc" 1
+has "side host set names main's command" "ds host set laptop disk_card_free_pct 99" "$out"
+has "side host set names main" "side host of" "$out"
+rc=0; out="$(side_ds host rm local disk_card_free_pct 2>&1)" || rc=$?
+eq "side host rm: exit" "$rc" 1
+has "side host rm names main's command" "ds host rm laptop disk_card_free_pct" "$out"
+eq "side host_config unchanged" "$(side_q "SELECT COUNT(*) FROM host_config WHERE key = 'disk_card_free_pct'")" 0
+has "side host show still works" "disk_card_free_pct" "$(side_ds host show local 2>&1)"
+main_ds host set laptop disk_card_free_pct 15 >/dev/null
+eq "main host set still sets" "$(q "SELECT value FROM host_config WHERE host = 'laptop' AND key = 'disk_card_free_pct'")" 15
 wait_for 60 "the side's machine sample came up the link" nonempty "SELECT 1 FROM observed_machine WHERE host = 'laptop'"
 wait_for 60 "the side's login came up the link" nonempty "SELECT 1 FROM account_folders WHERE host = 'laptop' AND account = 'acct-a'"
 

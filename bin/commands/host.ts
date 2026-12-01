@@ -10,6 +10,7 @@
 import { now, open, stateRoot } from "../loop/core/store.ts";
 import { linkListen, linkWish } from "../loop/fulfil/link.ts";
 import { parse, print } from "../loop/core/cli.ts";
+import { readSideConfig } from "../lib/loop-unit.ts";
 import { liveOn } from "../loop/squad/host-requeue.ts";
 import { accept, ensureMainKey, hostLine, listHosts, reject, remove, setDrain, linkListenHint } from "../link/host-keys.ts";
 import { HostSettingsError, hostShow, knownHost, rmHostKey, setHostKey } from "../loop/settings/host-settings.ts";
@@ -89,6 +90,15 @@ function hostKeysVerb(verb: "set" | "rm" | "show", pos: string[], seats: boolean
   const [, host, key] = pos;
   if (verb === "show" ? pos.length !== 2 : verb === "rm" ? pos.length !== 3 : pos.length < 4)
     return usage(verb === "show" ? "show takes one host" : verb === "rm" ? "rm takes a host and a key" : "set takes a host, a key and a value");
+  if (verb !== "show") {
+    // A side host's settings live on main; a write here would sit in a store nothing reads.
+    const side = readSideConfig(stateRoot());
+    if (side) {
+      const cmd = verb === "set" ? `ds host set ${side.name} ${key} ${pos.slice(3).join(" ")}` : `ds host rm ${side.name} ${key}`;
+      console.error(`ds host: this is a side host of ${side.main}; host settings live on main: run \`${cmd}\` there`);
+      return 1;
+    }
+  }
   const s = open();
   try {
     if (verb === "show") {
