@@ -138,3 +138,40 @@ describe("walkOne", () => {
     expect(await walkOne(s, orca, "no-path-id")).toBe("failed");
   });
 });
+
+// U39: a start that lands on a worktree path a gone row of its squad still holds.
+describe("U39: a re-added member on a gone member's worktree path", () => {
+  const add = (s: Store, suffix: string, wt: string | null, status: string | null) => {
+    s.db.run("INSERT INTO members (project, squad, role, suffix, wt, status, observed_at, updated_at) VALUES ('fx', 'demo', 'builder', ?, ?, ?, ?, ?)", [suffix, wt, status, T, T]);
+    return Number((s.db.query("SELECT id FROM members WHERE suffix = ?").get(suffix) as Row).id);
+  };
+  const landing = async (status: string) => {
+    const s = imported(), orca = new FakeBackend();
+    // Learn the path the fake gives a start of suffix "new" in a clean store.
+    const probe = imported(), po = new FakeBackend();
+    const pid = add(probe, "new", null, null);
+    probe.want("member", String(pid), "running", { payload: { why: "phase", prompt: "build" } });
+    await rig(probe, po)(T);
+    const W = member(probe, pid).wt;
+    const oldId = add(s, "old", W, status);
+    const newId = add(s, "new", null, null);
+    s.want("member", String(newId), "running", { payload: { why: "phase", prompt: "build" } });
+    await rig(s, orca)(T);
+    return { s, W, oldId, newId };
+  };
+  test("a gone holder gives the path up: the start runs, the old wt is NULL, the event records it", async () => {
+    const { s, W, oldId, newId } = await landing("gone");
+    expect(member(s, newId).status).toBe("running");
+    expect(member(s, newId).wt).toBe(W);
+    expect(member(s, oldId).wt).toBeNull();
+    const ev = s.db.query("SELECT payload FROM events WHERE kind = 'member_wt_released'").all() as Row[];
+    expect(ev).toHaveLength(1);
+    expect(JSON.parse(String(ev[0].payload))).toEqual({ old_member: oldId, new_member: newId, wt: W });
+  });
+  test("a live holder is still a clash: no release, the start does not end running", async () => {
+    const s0 = await landing("running");
+    expect(s0.s.db.query("SELECT 1 FROM events WHERE kind = 'member_wt_released'").all()).toHaveLength(0);
+    expect(member(s0.s, s0.oldId).wt).toBe(s0.W);
+    expect(member(s0.s, s0.newId).status).not.toBe("running");
+  });
+});
