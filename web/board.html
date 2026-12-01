@@ -157,7 +157,7 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 .sk-table .lock{color:var(--mut);font-size:11px} .sk-table .new{color:var(--amber,#b7791f);font-size:11px;margin-left:4px} .sk-table .ed{box-shadow:inset 3px 0 var(--amber,#b7791f)}
 .sk-top{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:2px 0 6px 18px;font-size:12px;color:var(--mut)}
 .acct-tbl .trow{grid-template-columns:minmax(52px,.6fr) minmax(100px,2fr) minmax(52px,.6fr) minmax(104px,1.2fr) minmax(104px,1.2fr) minmax(64px,.9fr) minmax(64px,.9fr) minmax(104px,1.4fr) 132px;gap:8px;padding:8px 0}.acct-folders .trow{grid-template-columns:minmax(56px,.6fr) minmax(200px,3fr) minmax(80px,1fr) auto}
-.acct-tbl .thead{font:500 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--dim);border-top:0}.acct-tbl .unk{color:var(--dim)}.acct-tbl .trow>*{min-width:0}.acct-tbl .trow.dis>:not(.mbtns){opacity:.5}.acct-tbl .usage-none{grid-column:span 2}.acct-tbl:not(.acct-folders){overflow-x:auto}.acct-tbl:not(.acct-folders) .trow{min-width:830px}.acct-tbl [data-l=State]{display:flex;flex-wrap:wrap;gap:4px;align-items:flex-start}.acct-tbl .lr{display:flex;justify-content:space-between}.acct-tbl .track{height:6px;border-radius:3px;background:#23272f;margin:3px 0;overflow:hidden}.acct-tbl .track .fill{height:100%}.acct-tbl .rs,.acct-tbl .frs{font-size:11px;color:var(--dim)}.acct-tbl .bdg.limited{background:#3a2220;color:var(--red)}.acct-h{margin:16px 0 4px;font:500 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
+.acct-tbl .thead{font:500 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--dim);border-top:0}.acct-tbl .unk{color:var(--dim)}.acct-tbl .trow>*{min-width:0}.acct-tbl .trow.dis>:not(.mbtns){opacity:.5}.acct-tbl .usage-none{grid-column:span 2}.acct-tbl:not(.acct-folders){overflow-x:auto}.acct-tbl:not(.acct-folders) .trow{min-width:830px}.acct-tbl [data-l=State]{display:flex;flex-wrap:wrap;gap:4px;align-items:flex-start}.acct-tbl .lr{display:flex;justify-content:space-between}.acct-tbl .track{height:6px;border-radius:3px;background:#23272f;margin:3px 0;overflow:hidden}.acct-tbl .track .fill{height:100%}.acct-tbl .rs,.acct-tbl .frs{font-size:11px;color:var(--dim)}.acct-tbl .bdg.limited{background:#3a2220;color:var(--red)}.bdg.where.side{background:var(--amber-bg);color:var(--amber)}.bdg.where+.bdg.where{margin-left:4px}.acct-h{margin:16px 0 4px;font:500 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
 @media (max-width:600px){.sk-table{grid-template-columns:minmax(0,1fr) 120px} .sk-table .ds{display:none}}
 .rt-save{position:sticky;bottom:-16px;display:flex;align-items:center;gap:10px;padding:8px 0;margin-top:12px;background:var(--bg,Canvas);border-top:1px solid var(--line,#8883);z-index:2}
 @media (max-width:600px){.role-head{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"n a" "s s" "p p"} .role-head>.role-name{grid-area:n} .role-head>.role-act{grid-area:a} .role-head>.sp{grid-area:s} .role-head>.role-sum{grid-area:p;white-space:normal}
@@ -1548,7 +1548,7 @@ function AccountDetail({ a, all, project, toast, isDefault }) {
 }
 // the out-of-credits notice and billing link, after the words "out of credits" (strip row, Settings row, usage area)
 function CreditsNote({ c }) {
-  return html`${c.notice ? html` · <span title=${c.notice}>${c.notice.slice(0, 80)}</span>` : ""}${c.link ? html` · <a href=${c.link} target="_blank" rel="noopener noreferrer" onClick=${(e) => e.stopPropagation()}>fix the billing</a>` : ""}`;
+  return html`${c.notice && c.notice.trim().toLowerCase() !== "out of credits" ? html` · <span title=${c.notice}>${c.notice.slice(0, 80)}</span>` : ""}${c.link ? html` · <a href=${c.link} target="_blank" rel="noopener noreferrer" onClick=${(e) => e.stopPropagation()}>fix the billing</a>` : ""}`;
 }
 function UsageCell({ pct, reset }) {
   if (pct == null) return html`<div class="unk">usage unknown</div>`;
@@ -1597,6 +1597,43 @@ function AccountRow({ a, all, isDefault, project, open, onToggle, toast }) {
 // issue #125 U9: Settings' Accounts tab. The list is the host's, not the project's: every account (the disabled
 // and folder-only ones the strip hides included), the adds in progress, and Add. A folder-only login is not an
 // account, so it has no switch; its Add opens the dialog on its folder.
+// Settings › Accounts: the kind of login in plain words, and one line naming what each host holds.
+const kindWords = (a) => ({ "Orca + ds": "Orca profile, used by dev-studio", "ds only": "dev-studio login folder", system: "system login" })[a.tag] || null;
+function hostSummary(accounts, folderOnly) {
+  const names = new Set();
+  accounts.forEach((a) => (a.hosts || []).forEach((h) => names.add(h)));
+  folderOnly.forEach((f) => names.add(f.host || "main"));
+  if (names.size < 2) return null;
+  const parts = [...names].sort((x, y) => Number(y === "main") - Number(x === "main") || x.localeCompare(y)).map((h) => {
+    const held = accounts.filter((a) => (a.hosts || []).includes(h)).map((a) => a.tag === "system" ? a.agent + " system login" : a.agent + " " + (a.label || a.account));
+    const lone = folderOnly.filter((f) => (f.host || "main") === h);
+    const loneText = lone.length ? lone.length + " " + (new Set(lone.map((f) => f.agent)).size === 1 ? lone[0].agent + " " : "") + "login" + (lone.length > 1 ? "s" : "") + " not on the list" : "";
+    return h + ": " + [held.join(", "), loneText].filter(Boolean).join(" · ");
+  });
+  return html`<p class="set-note acct-hosts">${parts.join(" — ")}</p>`;
+}
+function AccountsTable({ rows, accounts, project, toast, label }) {
+  return html`<div class="acct-tbl" role="table" aria-label=${label}>
+      <div class="mrow trow thead" role="row">${["Agent", "Account", "Plan", "5-hour", "7-day", "Free resets", "Hosts", "State"].map((h) => html`<span key=${h} role="columnheader">${h}</span>`)}<span></span></div>
+      ${rows.map((a) => {
+        const known = a.session_pct != null || a.weekly_pct != null;
+        const state = a.credits ? "out of credits" : a.login ? "login ended" : a.limited ? "limited" : null;
+        const none = a.login ? "login ended — no usage shown" : a.credits ? "out of credits" : "usage unknown";
+        const hs = a.hosts || [], hf = a.host_folders || {};
+        const lu = [kindWords(a), hs.length && !hs.includes("main") ? "on " + hs.join(", ") : ""].filter(Boolean).join(" · ");
+        return html`<div class=${"mrow trow" + (a.disabled ? " dis" : "")} key=${a.agent + "/" + a.account} role="row">
+          <span data-l="Agent"><span class="mark">${a.agent}</span></span>
+          <div data-l="Account"><div class="al"><span class="t" title=${a.account}>${a.label || a.account}</span></div>
+            ${lu && html`<div class="lu">${lu}</div>`}${acctWarnings(a)}${a.merged_into && html`<div class="lu">same login as ${a.merged_into}: the Accounts section shows them as one row</div>`}</div>
+          <span data-l="Plan" class="tplan">${a.plan || "—"}</span>
+          ${!a.login && !a.credits && (known || a.limited) ? html`<div data-l="5-hour"><${UsageCell} pct=${a.session_pct} reset=${a.session_reset} /></div><div data-l="7-day"><${UsageCell} pct=${a.weekly_pct} reset=${a.weekly_reset} /></div>`
+            : html`<div class="unk usage-none" data-l="Usage">${none}${a.credits && html`<${CreditsNote} c=${a.credits} />`}</div>`}
+          <div data-l="Free resets"><${ResetsCell} a=${a} /></div>
+          <span data-l="Hosts">${hs.map((h) => html`<span key=${h} class=${"bdg where" + (h === "main" ? "" : " side")} title=${hf[h] || undefined}>${h}</span>`)}</span>
+          <span data-l="State">${a.default && html`<span class="bdg">default</span>`}${state && html`<span class="bdg limited">${state}</span>`}</span>
+          <div class="mbtns">${a.move && html`<${MoveButton} a=${a} toast=${toast} />`}${accountSwitch(a, accounts, project, toast)}</div></div>`;
+      })}</div>`;
+}
 function AccountsPane({ accounts, folderOnly, adds, kinds, hosts, project, toast }) {
   const [adding, setAdding] = useState(null);   // the Add dialog's start values {agent, dir}
   const addable = (agent) => kinds.some((k) => k.agent === agent);
@@ -1605,29 +1642,14 @@ function AccountsPane({ accounts, folderOnly, adds, kinds, hosts, project, toast
     <div class="sqctl acct-ctl"><button class="btn sm acct-add" disabled=${!kinds.length} onClick=${() => setAdding({})}>Add account</button></div>
     ${adds.map((a) => html`<${AccountAdd} key=${a.id} a=${a} toast=${toast} />`)}
     ${accounts.length + folderOnly.length === 0 && html`<div class="mut">no accounts yet</div>`}
-    ${accounts.length > 0 && html`<div class="acct-tbl" role="table" aria-label="Accounts">
-      <div class="mrow trow thead" role="row">${["Agent", "Account", "Plan", "5-hour", "7-day", "Free resets", "Where", "State"].map((h) => html`<span key=${h} role="columnheader">${h}</span>`)}<span></span></div>
-      ${accounts.map((a) => {
-        const known = a.session_pct != null || a.weekly_pct != null;
-        const state = a.credits ? "out of credits" : a.login ? "login ended" : a.limited ? "limited" : null;
-        const none = a.login ? "login ended — no usage shown" : a.credits ? "out of credits" : "usage unknown";
-        return html`<div class=${"mrow trow" + (a.disabled ? " dis" : "")} key=${a.agent + "/" + a.account} role="row">
-          <span data-l="Agent"><span class="mark">${a.agent}</span></span>
-          <div data-l="Account"><div class="al"><span class="t" title=${a.account}>${a.label || a.account}</span></div>
-            ${acctWarnings(a)}${a.merged_into && html`<div class="lu">same login as ${a.merged_into}: the Accounts section shows them as one row</div>`}</div>
-          <span data-l="Plan" class="tplan">${a.plan || "—"}</span>
-          ${!a.login && !a.credits && (known || a.limited) ? html`<div data-l="5-hour"><${UsageCell} pct=${a.session_pct} reset=${a.session_reset} /></div><div data-l="7-day"><${UsageCell} pct=${a.weekly_pct} reset=${a.weekly_reset} /></div>`
-            : html`<div class="unk usage-none" data-l="Usage">${none}${a.credits && html`<${CreditsNote} c=${a.credits} />`}</div>`}
-          <div data-l="Free resets"><${ResetsCell} a=${a} /></div>
-          <span data-l="Where">${a.tag && html`<span class="bdg where" title=${(a.hosts || []).length > 1 ? "holds a login on: " + a.hosts.join(", ") : undefined}>${[a.tag, ...(a.hosts || [])].join(" · ")}</span>`}</span>
-          <span data-l="State">${a.default && html`<span class="bdg">default</span>`}${a.disabled && html`<span class="bdg">disabled</span>`}${state && html`<span class="bdg limited">${state}</span>`}</span>
-          <div class="mbtns">${a.move && html`<${MoveButton} a=${a} toast=${toast} />`}${accountSwitch(a, accounts, project, toast)}</div></div>`;
-      })}</div>`}
+    ${hostSummary(accounts, folderOnly)}
+    ${accounts.some((a) => !a.disabled) && html`<${AccountsTable} rows=${accounts.filter((a) => !a.disabled)} accounts=${accounts} project=${project} toast=${toast} label="Accounts" />`}
+    ${accounts.some((a) => a.disabled) && html`<h4 class="acct-h">Disabled</h4><${AccountsTable} rows=${accounts.filter((a) => a.disabled)} accounts=${accounts} project=${project} toast=${toast} label="Disabled accounts" />`}
     ${folderOnly.length > 0 && html`<h4 class="acct-h">Login folders no account uses</h4><div class="acct-tbl acct-folders" role="table" aria-label="Login folders no account uses">
       <div class="mrow trow thead" role="row">${["Agent", "Folder", "Where"].map((h) => html`<span key=${h} role="columnheader">${h}</span>`)}<span></span></div>
       ${folderOnly.map((f) => html`<div class="mrow trow" key=${(f.host || "") + f.agent + "/" + f.folder} role="row"><span data-l="Agent"><span class="mark">${f.agent}</span></span>
         <div data-l="Folder"><div class="al"><span class="t" title=${f.folder}>${f.folder}</span></div>
-          <div class="lu">a login folder no account uses${f.login_short ? " · login " + f.login_short : ""}${f.host ? " · log in there with Add account → Host, or run `ds account add` on main" : ""}</div>${acctWarnings(f)}</div>
+          <div class="lu">${[f.login_short ? "login " + f.login_short : "", f.host ? "log in there with Add account → Host, or run `ds account add` on main" : ""].filter(Boolean).join(" · ")}</div>${acctWarnings(f)}</div>
         <span data-l="Where"><span class="bdg where">${f.tag}</span></span>
         <div class="mbtns">${!f.host && addable(f.agent) && html`<button class="abtn acct-add-folder" onClick=${() => setAdding({ agent: f.agent, dir: f.folder })}>Add</button>`}</div></div>`)}</div>`}
     ${adding && html`<${AddAccountDialog} start=${adding} kinds=${kinds} hosts=${hosts || []} project=${project} toast=${toast} onClose=${() => setAdding(null)} />`}
