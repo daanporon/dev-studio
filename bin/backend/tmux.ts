@@ -33,6 +33,8 @@ export type TmuxOptions = {
   size?: { cols: number; rows: number }; // a detached window's size (default 200x50)
   history?: number;                     // scrollback lines per pane (default 10000)
   submitDelayMs?: number;               // pause between the text and its Enter, for TUIs (default 100)
+  settleMs?: number;                    // U45: the pane counts as settled once it is unchanged this long (default 200; 0 turns the submit checks off)
+  settleCapMs?: number;                 // U45: the longest wait for a pane to settle (default 4000, scaled up for long text)
   timeoutMs?: number;                   // per tmux client call (default 10000)
 };
 
@@ -82,10 +84,24 @@ export function plainScreen(raw: string): string {
   return out;
 }
 
+const RULE = /^\s*[─━═-]{8,}\s*$/;
+const ruleRows = (lines: string[]): number[] => lines.flatMap((l, i) => (RULE.test(l) ? [i] : []));
+// U45b: whether the screen shows a program's input box (two rule lines); a shell does not.
+export const hasInputBox = (screen: string): boolean => ruleRows(screen.split("\n")).length >= 2;
+export function inputBoxHolds(screen: string, text: string): boolean {
+  const lines = screen.split("\n"), rules = ruleRows(lines);
+  if (rules.length < 2) return false;
+  const box = lines.slice(rules[rules.length - 2]! + 1, rules[rules.length - 1]!).join("\n");
+  if (/\[Pasted text #?\d*/.test(box)) return true;
+  const last = text.split("\n").map((l) => l.trim()).filter(Boolean).pop() ?? "";
+  return last !== "" && box.replace(/\s+/g, " ").includes(last.replace(/\s+/g, " ").slice(0, 60));
+}
+
 export function tmuxBackend(o: TmuxOptions): TmuxBackend {
   const bin = o.tmux ?? Bun.which("tmux") ?? "tmux";
   const sock = o.socket.includes("/") ? ["-S", o.socket] : ["-L", o.socket];
   const timeoutMs = o.timeoutMs ?? 10_000, submitDelay = o.submitDelayMs ?? 100;
+  const settleMs = o.settleMs ?? 200, settleCap = o.settleCapMs ?? 4000;
   const size = o.size ?? { cols: 200, rows: 50 };
   const clientEnv = { ...process.env };
   for (const k of ["TMUX", "TMUX_PANE"]) delete clientEnv[k];
@@ -199,7 +215,13 @@ export function tmuxBackend(o: TmuxOptions): TmuxBackend {
       return okAnswer("terminal.send", { delivery: "accepted" });
     }
     const text = req.text ?? "";
-    if (text) {
+    // U45b: the settle and the checks run only when a program's input box shows before the text is typed; a shell
+    // (the start's launch line) gets none, so it is as fast as before U45.
+    const before = req.submit && !!text && settleMs > 0 ? await screenOf(id) : null;
+    const check = before !== null && hasInputBox(before);
+    // U45: a retry whose text already sits in the input box presses Enter only, so it is never typed twice.
+    const pasted = check && inputBoxHolds(before!, text);
+    if (text && !pasted) {
       const buf = `ds-${process.pid}-${++seq}`;
       // -p: bracketed paste when the program asked for it; -r: the text's newlines as they are.
       const r = await run([["load-buffer", "-b", buf, "-"], ["paste-buffer", "-d", "-p", "-r", "-b", buf, "-t", id]], text);
@@ -210,13 +232,49 @@ export function tmuxBackend(o: TmuxOptions): TmuxBackend {
     }
     if (req.submit) {
       if (text && submitDelay > 0) await Bun.sleep(submitDelay);
+      if (check) await settle(id, Math.min(settleCap + text.length, 30_000), text.length); // a long paste is still being taken in
       const r = await run([["send-keys", "-t", id, "Enter"]]);
       if (r.code !== 0) return failed(id, "send-keys", r);
+      if (check) {
+        // The Enter may have come while the program was busy with the paste: look once, press again once.
+        await settle(id, settleCap, text.length);
+        if (await boxHolds(id, text)) {
+          const r2 = await run([["send-keys", "-t", id, "Enter"]]);
+          if (r2.code !== 0) return failed(id, "send-keys", r2);
+          await settle(id, settleCap, text.length);
+          if (await boxHolds(id, text)) return fail("failed", `tmux ${id}: typed but not submitted`);
+        }
+      }
     } else if (!text) {
       const a = await lastOutput(id); // an empty send still answers not_found for a gone terminal
       if (!a.ok) return a;
     }
     return okAnswer("terminal.send", { delivery: "accepted" });
+  }
+
+  const screenOf = async (id: string): Promise<string | null> => {
+    const r = await run([["capture-pane", "-p", "-t", id]]);
+    return r.code === 0 ? r.out : null;
+  };
+
+  // The pane has not changed for one settle interval, or `cap` ms went by.
+  async function settle(id: string, cap: number, n = 0): Promise<void> {
+    const end = Date.now() + cap, every = Math.min(settleMs + Math.floor(n / 3), Math.max(settleMs, cap / 2)); // long text: a longer quiet
+
+    let last = await screenOf(id);
+    while (Date.now() < end) {
+      await Bun.sleep(every);
+      const now = await screenOf(id);
+      if (now === null || now === last) return;
+      last = now;
+    }
+  }
+
+  // Whether the text is in the program's input box: between the last two rules of the screen (the box of a
+  // TUI such as Claude's), as its last line or as a "[Pasted text …]" stand-in. A screen with no box says no.
+  async function boxHolds(id: string, text: string): Promise<boolean> {
+    const screen = await screenOf(id);
+    return screen !== null && inputBoxHolds(screen, text);
   }
 
   async function read(req: Request<"terminal.read">): Promise<Answer<"terminal.read">> {

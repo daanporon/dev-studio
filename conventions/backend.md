@@ -151,7 +151,10 @@ and as a server that outlives its caller. It also shows the checks catch an answ
   the create time. It is set in the same tmux command list as the window, so a listed terminal always
   has its gen.
 - Text is loaded into a paste buffer from stdin and pasted, so tmux never parses it. `submit` then
-  presses Enter. Keys go through `send-keys`.
+  presses Enter after the pane settles (unchanged for a short interval, longer for long text). It then
+  reads the input box (the lines between the screen's last two rules): text still there gets one more Enter,
+  and still there after that fails with `typed but not submitted`. A send whose text already sits in the box
+  presses Enter only. Keys go through `send-keys`.
 - `read` is `capture-pane`. `last_output` is the window's `window_activity`, because tmux 3.4 has no
   `pane_activity` and each window holds one pane.
 - No server, or a server with no session left, lists no terminals and answers `not_found` for an id.
