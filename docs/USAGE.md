@@ -716,6 +716,10 @@ into a record, not into the chat. Ask from the board, `ds ask <squad> <role> "<q
   (waiting, new, answered), project and squad. Its top box asks too: pick the squad and member (the Thinker by default).
 - **New answers:** the "N new" chip counts answers you have not seen. It opens Questions on `new`; once the list has
   loaded the chip drops, and those rows keep their "new" mark until you close it.
+- **Fold:** each question's header is a button (Enter or Space too) that shows or hides its answers; the question text
+  stays. A `new` answer starts open and one you have already seen starts closed; a row that was `new` stays open when
+  it turns answered. "Open all" and "Close all" sit above the list, here and in a squad's section. The board keeps your
+  choices in the browser (the newest 200 questions), so a reload does not undo them.
 - **Per squad:** a squad's detail has "Questions you asked", the same list for that squad, with "All on Questions ›".
 - **Agent ended:** a question whose member ended before it answered says so; "Ask again" opens the box prefilled.
 

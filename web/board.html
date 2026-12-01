@@ -280,7 +280,8 @@ html{scrollbar-gutter:stable} html:has(.modal){overflow:hidden;overscroll-behavi
 .q-chip{margin-left:6px} .qlist{padding:8px 14px} .askbox{border:1px solid var(--line);border-radius:8px;padding:8px;margin:0 0 10px;background:var(--panel2)} .askbox .ask-in{width:100%;box-sizing:border-box;resize:vertical;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:6px;font:inherit}
 .ask-bar{display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap} .ask-left{font:12px var(--mono);color:var(--mut)} .ask-left.over{color:var(--red)} .ask-bar .sp{flex:1}
 .q-box{width:min(820px,100%)} .q-filters{display:flex;gap:6px;align-items:center;padding:8px 14px;flex-wrap:wrap;border-bottom:1px solid var(--line)} .q-filters .qf.on{background:var(--blue);color:#111} .q-body{overflow:auto}
-.qa{border-top:1px solid var(--line);padding:10px 0} .qa:first-of-type{border-top:0} .qa-hd{display:flex;gap:10px;align-items:center;font-size:12px;flex-wrap:wrap} .qa-q{margin:6px 0;white-space:pre-wrap;font-weight:600}
+.qa{border-top:1px solid var(--line);padding:10px 0} .qa:first-of-type{border-top:0} .qa-hd{display:flex;gap:10px;align-items:center;font-size:12px;flex-wrap:wrap} .qa-tog{all:unset;box-sizing:border-box;cursor:pointer;display:flex;gap:10px;align-items:center;flex-wrap:wrap;flex:1;min-width:0} .qa-tog:focus-visible{outline:2px solid var(--accent,#58f);outline-offset:2px} .qa-chev{width:1em;color:var(--mut,#888)} .qa-body[hidden]{display:none} .qfold-all{display:flex;gap:6px;justify-content:flex-end;margin:4px 0}
+.qa-q{margin:6px 0;white-space:pre-wrap;font-weight:600}
 .qa-a{border-left:3px solid var(--line);padding-left:10px;margin:6px 0} .qa-a.later{opacity:.85} .qa-mark{font:11px var(--mono);padding:1px 7px;border-radius:9px;border:1px solid var(--line)} .qa-mark.new{background:var(--blue);color:#111;border-color:var(--blue)} .qa-mark.ended{color:var(--red)} .qa-mark.waiting{color:var(--amber)} .qempty{padding:12px 0}
 .ask-box{width:min(560px,100%)} .ask-box .askbox{margin:12px}
 .msg-badge{display:inline-block;min-width:16px;padding:0 5px;margin-left:6px;border-radius:9px;background:var(--amber);color:#111;font:600 11px var(--mono);text-align:center}
@@ -4027,20 +4028,35 @@ function AskBox({ squads, squad, role, text: text0, dialog, onSent, onCancel }) 
     ${err && html`<div class="qline warn ask-err" data-q="ask-err">${err}</div>`}</div>`;
 }
 // One question with its answers under it as markdown. `mark` is the state the row shows (a row seen this session keeps `new`).
-function QuestionRow({ q, mark }) {
+function QuestionRow({ q, mark, open, onToggle }) {
   const age = q.state === "waiting" ? "waiting " + qwhen(q.asked_at).replace(" ago", "") : "asked " + qclock(q.asked_at);
-  return html`<div class=${"qa " + mark} data-q=${"qa-" + q.id}>
-    <div class="qa-hd"><span class="mono qa-who">${q.squad} / ${q.to}</span><span class="mut qa-when">${age}${q.answers.length ? " · answered " + qclock(q.answers[q.answers.length - 1].answered_at) : ""}</span>
-      <span class=${"qa-mark " + mark} data-q="mark">${QSTATE[mark] || mark}</span>
+  return html`<div class=${"qa " + mark + (open ? " open" : " folded")} data-q=${"qa-" + q.id}>
+    <div class="qa-hd"><button class="qa-tog" data-q="fold" aria-expanded=${open ? "true" : "false"} aria-controls=${"qa-body-" + q.id} onClick=${onToggle}>
+      <span class="qa-chev" aria-hidden="true">${open ? "▾" : "▸"}</span><span class="mono qa-who">${q.squad} / ${q.to}</span><span class="mut qa-when">${age}${q.answers.length ? " · answered " + qclock(q.answers[q.answers.length - 1].answered_at) : ""}</span>
+      <span class=${"qa-mark " + mark} data-q="mark">${QSTATE[mark] || mark}</span></button>
       ${q.state === "ended" && html`<button class="btn sm qa-again" data-q="again" onClick=${() => askAgain(q)}>Ask again</button>`}</div>
     <div class="qa-q">${q.text}</div>
-    ${q.answers.map((a, i) => html`<div key=${a.id} class=${"qa-a md" + (i ? " later" : "")} data-q="answer" dangerouslySetInnerHTML=${{ __html: mdToHtml(a.body, true) }}></div>`)}</div>`;
+    <div class="qa-body" id=${"qa-body-" + q.id} hidden=${!open}>
+    ${q.answers.map((a, i) => html`<div key=${a.id} class=${"qa-a md" + (i ? " later" : "")} data-q="answer" dangerouslySetInnerHTML=${{ __html: mdToHtml(a.body, true) }}></div>`)}</div></div>`;
+}
+// The operator's fold choices, kept in localStorage: the newest 200 question ids, [id, open] in the order they were set.
+const QFOLD_KEY = "ds.qfold";
+const qfoldLoad = () => { const v = lstore.get(QFOLD_KEY, []); return Array.isArray(v) ? v.filter((x) => Array.isArray(x) && x.length === 2) : []; };
+function qfoldSet(pairs) {
+  const m = new Map(qfoldLoad());
+  pairs.forEach(([id, o]) => { m.delete(id); m.set(id, !!o); });
+  lstore.set(QFOLD_KEY, [...m].slice(-200));
 }
 // The list for the overview (every squad, filters) and a squad's section (squad fixed): the ask box, the rows, `older ›`.
 // Once a page has loaded, the unseen answers on it are sent to api/asked-seen (the chip drops); those rows keep `new` until this unmounts.
 function QuestionList({ project, squad, state, squads }) {
   const [rows, setRows] = useState(null), [older, setOlder] = useState(null), [busy, setBusy] = useState(false), [err, setErr] = useState("");
   const gen = useRef(0), fresh = useRef(new Set()), paged = useRef(false);
+  // Fold: a row's default is set once, when it first renders in this page session (open when `new`); a later change
+  // of state never folds it. A choice the operator made (click, Open all, Close all) is kept and wins over the default.
+  const dflt = useRef(new Map()), [chosen, setChosen] = useState(() => new Map(qfoldLoad()));
+  const openOf = (q, mark) => { if (!dflt.current.has(q.id)) dflt.current.set(q.id, mark === "new"); return chosen.has(q.id) ? chosen.get(q.id) : dflt.current.get(q.id); };
+  const choose = (pairs) => { qfoldSet(pairs); setChosen((m) => { const n = new Map(m); pairs.forEach(([id, o]) => n.set(id, o)); return n; }); };
   // `merge`: a refresh on an event puts the newest page on top of what is shown, so paging and just-seen rows stay.
   const load = (before, merge) => {
     const g = before == null ? ++gen.current : gen.current;
@@ -4074,7 +4090,8 @@ function QuestionList({ project, squad, state, squads }) {
     <${AskBox} squads=${pool} squad=${fixed} onSent=${() => load()} />
     ${err && html`<div class="qline warn" data-q="error">${err} <button class="btn sm" data-q="retry" onClick=${() => load()}>Retry</button></div>`}
     ${!err && rows && !rows.length && html`<div class="mut qempty" data-q="empty">${filtered ? "No question matches these filters." : "No question yet. Ask one above: the answer lands here."}</div>`}
-    ${(rows || []).map((q) => html`<${QuestionRow} key=${q.id} q=${q} mark=${fresh.current.has(q.id) ? "new" : q.state} />`)}
+    ${rows && rows.length > 0 && html`<div class="qfold-all"><button class="btn sm" data-q="open-all" onClick=${() => choose(rows.map((q) => [q.id, true]))}>Open all</button> <button class="btn sm" data-q="close-all" onClick=${() => choose(rows.map((q) => [q.id, false]))}>Close all</button></div>`}
+    ${(rows || []).map((q) => { const mark = fresh.current.has(q.id) ? "new" : q.state, o = openOf(q, mark); return html`<${QuestionRow} key=${q.id} q=${q} mark=${mark} open=${o} onToggle=${() => choose([[q.id, !o]])} />`; })}
     ${older != null && !err && html`<button class="btn sm" data-q="q-older" disabled=${busy} onClick=${() => load(older)}>older ›</button>`}</div>`;
 }
 // A squad's detail: its questions, with the count of answers not seen yet (a read that marks nothing) and a link to

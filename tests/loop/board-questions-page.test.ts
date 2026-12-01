@@ -217,3 +217,82 @@ test("Esc closes the Ask dialog and leaves the overlay behind it open", async ()
     expect(t.q("#questions")).not.toBeNull();
   } finally { await t.close(); }
 });
+
+const expd = (t: any, id: any) => t.q(`#questions [data-q="qa-${id}"] [data-q="fold"]`).getAttribute("aria-expanded");
+const body = (t: any, id: any) => t.q(`#questions [data-q="qa-${id}"] .qa-body`);
+
+test("fold: a new answer starts open, a seen one folded; click and Enter toggle aria-expanded; the question stays visible", async () => {
+  const s = store(), ids = seed(s), t = await page(s);
+  try {
+    t.w.location.hash = "#questions"; await t.until(() => t.rows().length);
+    expect(expd(t, ids.n1)).toBe("true");
+    expect(body(t, ids.n1).hidden).toBe(false);
+    expect(expd(t, ids.o51)).toBe("false");
+    expect(body(t, ids.o51).hidden).toBe(true);
+    expect(t.q(`#questions [data-q="qa-${ids.o51}"] .qa-q`).textContent).toBe("old 51");
+    expect(t.q(`#questions [data-q="qa-${ids.o51}"] [data-q="fold"]`).getAttribute("aria-controls")).toBe(body(t, ids.o51).id);
+    await t.click(t.q(`#questions [data-q="qa-${ids.o51}"] [data-q="fold"]`));
+    expect(expd(t, ids.o51)).toBe("true");
+    expect(body(t, ids.o51).hidden).toBe(false);
+    // Enter on a button is a click in a browser; happy-dom does the same for a keydown Enter on a button.
+    const btn = t.q(`#questions [data-q="qa-${ids.o51}"] [data-q="fold"]`);
+    btn.dispatchEvent(new t.w.KeyboardEvent("keydown", { key: "Enter", bubbles: true })); btn.click(); await t.wait(60);
+    expect(expd(t, ids.o51)).toBe("false");
+    // waiting and ended rows have no answer and still show their question
+    expect(t.q(`#questions [data-q="qa-${ids.w1}"] .qa-q`).textContent).toBe("still waiting?");
+    expect(t.q(`#questions [data-q="qa-${ids.e1}"] [data-q="mark"]`).textContent).toBe("agent ended");
+    expect(t.r.errors).toEqual([]);
+  } finally { await t.close(); }
+});
+
+test("fold: Close all and Open all; a row opened as new stays open after it turns answered; the choice survives a re-render", async () => {
+  const s = store(), ids = seed(s), t = await page(s);
+  try {
+    t.w.location.hash = "#questions"; await t.until(() => t.rows().length);
+    expect(expd(t, ids.n1)).toBe("true");
+    await t.until(() => newAnswerCount(s) === 0);   // marked seen: the row's state is now answered
+    await t.click(t.q('#questions [data-q="close-all"]'));
+    expect(t.qa('#questions [data-q="fold"]').every((b: any) => b.getAttribute("aria-expanded") === "false")).toBe(true);
+    await t.click(t.q('#questions [data-q="open-all"]'));
+    expect(t.qa('#questions [data-q="fold"]').every((b: any) => b.getAttribute("aria-expanded") === "true")).toBe(true);
+    await t.click(t.q(`#questions [data-q="qa-${ids.o40}"] [data-q="fold"]`));
+    expect(expd(t, ids.o40)).toBe("false");
+    const kept = t.w.localStorage.getItem("ds.qfold");
+    expect(JSON.parse(kept).find((x: any) => x[0] === ids.o40)).toEqual([ids.o40, false]);
+    // a reload: a new page session with the same localStorage
+    const t2 = await page(s);
+    try {
+      t2.w.localStorage.setItem("ds.qfold", kept);
+      t2.w.location.hash = "#questions"; await t2.until(() => t2.rows().length);
+      expect(expd(t2, ids.o40)).toBe("false");
+      expect(expd(t2, ids.o41)).toBe("true");
+    } finally { await t2.close(); }
+  } finally { await t.close(); }
+});
+
+test("fold: the choice is kept for a re-render with the same localStorage; a squad's section folds the same", async () => {
+  const s = store(), ids = seed(s), t = await page(s);
+  const seen = JSON.stringify([[ids.o45, true]]);
+  try {
+    t.w.localStorage.setItem("ds.qfold", seen);
+    t.w.location.hash = "#questions"; await t.until(() => t.rows().length);
+    expect(expd(t, ids.o45)).toBe("true");      // the stored choice wins over the folded default
+    expect(expd(t, ids.o44)).toBe("false");
+    t.w.location.hash = ""; await t.wait(60);
+    const sec = await t.until(() => t.doc.getElementById("squads"));
+    if (!sec.open) { sec.open = true; sec.dispatchEvent(new t.w.Event("toggle")); await t.wait(40); }
+    await t.click(await t.until(() => t.q("div.row.squad")));
+    const sq = await t.until(() => t.q('[data-q="squad-questions"]'));
+    sq.open = true; sq.dispatchEvent(new t.w.Event("toggle"));
+    await t.until(() => sq.querySelectorAll(".qa").length);
+    const fold = (id: any) => sq.querySelector(`[data-q="qa-${id}"] [data-q="fold"]`).getAttribute("aria-expanded");
+    expect(fold(ids.n1)).toBe("false");   // the overview marked it seen: a fresh page session folds it
+    expect(fold(ids.o51)).toBe("false");
+    await t.click(sq.querySelector('[data-q="open-all"]'));
+    expect(fold(ids.o51)).toBe("true");
+    await t.click(sq.querySelector('[data-q="close-all"]'));
+    expect(fold(ids.n1)).toBe("false");
+    await t.click(sq.querySelector(`[data-q="qa-${ids.n1}"] [data-q="fold"]`));
+    expect(fold(ids.n1)).toBe("true");
+  } finally { await t.close(); }
+});
