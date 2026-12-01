@@ -97,6 +97,9 @@ async function terminalOf(c: ContractSeat, path: string): Promise<string | null>
   return l.terminals.filter((t) => t.cwd === path).sort((a, b) => b.created_at - a.created_at)[0]?.id ?? null;
 }
 
+/** U42: a side host runs the path gates of its own dev-studio tree (`~/.dev-studio` links to its checkout), not main's. */
+export const SIDE_GATES = "~/.dev-studio/bin/hooks/path-gates";
+
 // One module for every agent on a contract seat (core/actuator.ts driver): `agent` and `resumes` are Claude's, the
 // roster's default; a member's own agent picks its line and, through its driver module, whether it resumes.
 export const contract: DriverModule = {
@@ -124,7 +127,7 @@ export const contract: DriverModule = {
       }
       if (!side && !existsSync(path)) return { ok: false, error: `worktree ${path} is gone` };
       if ("dir" in a && a.dir) trustFolder(meta.agent, a.dir, path);   // the agent stops at its folder-trust question otherwise
-      const g = isDir(gates) ? gates : "", utf8 = utf8Locale(process.env), brief = text ? [text] : [];
+      const g = side ? SIDE_GATES : isDir(gates) ? gates : "", utf8 = utf8Locale(process.env), brief = text ? [text] : [];
       const line = "config" in a
         ? claudeLine({ config: a.config, gates: g, utf8, exec: true,
           args: [...(meta.launch === "continue" ? claudeResumeArgs(meta.model) : claudeModelArgs(meta.model, meta.effort)), ...c.settings(m.role, path), ...brief] })

@@ -54,3 +54,23 @@ describe("briefs", () => {
     expect(handoff(m("thinker"), { why: "start", run: "r" }).context).not.toContain("ds expose");
   });
 });
+
+// side-loop-host U42: a worker on a side host gets the side's own tree, not main's paths.
+describe("a side host's brief", () => {
+  const side = roleSpec("fx", "builder", "demo", "run_1", "fx/demo", "", "", true);
+  const main = roleSpec("fx", "builder", "demo", "run_1", `${ROOT}/state/fx/squads/demo.json`);
+  test("names ~/.dev-studio and no path of main's host", () => {
+    expect(side).toContain("~/.dev-studio/AGENTS.md");
+    expect(side).toContain("~/.dev-studio/roles/builder.md");
+    expect(side).toContain("~/.dev-studio/bin/role/notes.sh fx builder print");
+    expect(side).toContain("squad=fx/demo");
+    expect(side).toContain("This machine is a side host: your dev-studio tree is `~/.dev-studio`; its `bin/role` commands reach main for you.");
+    expect(side).not.toContain(ROOT);
+    expect(side).not.toContain("/home/");
+  });
+  test("a main member's brief is as before", () => {
+    expect(main).toContain(`${ROOT}/AGENTS.md`);
+    expect(main).toContain(`state=${ROOT}/state/fx/squads/demo.json`);
+    expect(main).not.toContain("side host");
+  });
+});

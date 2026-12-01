@@ -50,7 +50,7 @@ cat > "$STUB/claude" <<FAKE
 [ -n "\${DS_MEMBER:-}" ] || exit 0
 d="$TMP/agents/\${DS_MEMBER##*/}"; mkdir -p "\$d"
 export -p | grep -E ' (DS_MEMBER|DS_GEN|DS_WT|DS_MAIN_URL)=' > "\$d/env.sh"
-pwd -P > "\$d/cwd"; echo \$\$ > "\$d/pid"
+pwd -P > "\$d/cwd"; echo \$\$ > "\$d/pid"; printf '%s\\n' "\$@" > "\$d/args"; echo "\$PATH" > "\$d/path"
 cat < /dev/tty >> "\$d/stdin" 2> "\$d/cat.err" &   # what a poke types into the terminal
 while :; do
   if [ -f "\$d/cmd" ]; then
@@ -179,6 +179,11 @@ has "u1 was placed on the side" "laptop::$TMP/side-wts/" "$(member_col u1 wt)"
 eq "u1's host" "$(member_col u1 host)" laptop
 wait_for 60 "u1's agent runs in the side's tmux" test -f "$TMP/agents/builder-u1/pid"
 has "its calls go to the side relay" "unix:$SIDE_STATE/loop/link.sock" "$(cat "$TMP/agents/builder-u1/env.sh")"
+# U42: the brief names the side's own tree, and no path of main's host.
+# shellcheck disable=SC2088  # the brief names the tilde itself
+has "a side worker's brief names ~/.dev-studio" '~/.dev-studio/AGENTS.md' "$(cat "$TMP/agents/builder-u1/args")"
+if grep -qF -- "$ROOT/AGENTS.md" "$TMP/agents/builder-u1/args"; then bad "a side worker's brief names main's tree"; else good; fi
+has "a side worker's PATH starts with its own tree's path gates" "$HOME/.dev-studio/bin/hooks/path-gates:" "$(cat "$TMP/agents/builder-u1/path")"
 # Nothing on main reads the side's tmux or processes: these rows came up the link.
 wait_for 60 "u1's terminal row came up the link" nonempty "SELECT 1 FROM observed_terminals WHERE host = 'laptop'"
 wait_for 60 "u1's worker row came up the link" nonempty "SELECT 1 FROM observed_workers WHERE host = 'laptop' AND wt = 'laptop::$(cat "$TMP/agents/builder-u1/cwd")'"

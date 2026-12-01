@@ -75,6 +75,11 @@ export const claudeModelArgs = (model: string | null | undefined, effort: string
 /** Claude's resume on a managed account (Orca's worker-resume through claudeTab): `--continue` on that model. */
 export const claudeResumeArgs = (model: string): string[] => ["--continue", "--model", model];
 
+/** A PATH-gates folder as one shell word: `~/x` (a side host's own tree, U42) becomes `"$HOME"/x`, which the
+ *  terminal's shell expands, since the quoted form would keep the tilde literal; any other path is quoted whole. */
+export const gatesWord = (gates: string, q: (v: string) => string): string =>
+  gates.startsWith("~/") ? `"$HOME"/${q(gates.slice(2))}` : q(gates);
+
 /** The command line that starts `claude` for a role. `system` keeps its onboarded config at ~/.claude.json, so it
  *  runs with NO CLAUDE_CONFIG_DIR, through `env -u`: with a managed account selected Orca's `claude` function
  *  re-selects that profile whenever the variable is unset, and `env` is a binary, so it skips the function.
@@ -85,7 +90,7 @@ export function claudeLine(o: LaunchLine): string {
   const env = o.config === null ? "" : "system" in o.config ? "env -u CLAUDE_CONFIG_DIR " : `CLAUDE_CONFIG_DIR=${q(o.config.home)} `;
   const claude = o.resume ? `claude --continue --dangerously-skip-permissions --model ${o.resume}` : "claude --dangerously-skip-permissions";
   const head = !o.exec ? env : env.startsWith("env ") ? `exec ${env}` : `exec env ${env}`;
-  return `${head}${id}PATH=${q(o.gates)}:"$PATH" ${claude}${o.args.map((a) => ` ${q(a)}`).join("")}`;
+  return `${head}${id}PATH=${gatesWord(o.gates, q)}:"$PATH" ${claude}${o.args.map((a) => ` ${q(a)}`).join("")}`;
 }
 
 /** The claude args for one --settings JSON that holds the auto-compact window (env), the role's skillOverrides, its
