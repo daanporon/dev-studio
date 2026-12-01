@@ -8,7 +8,7 @@
 // on disk; a member outside the Studio with a live worker; a paused project. A member row with none of
 // these is history, whatever its status or wish says: it goes with the project.
 import { existsSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import type { Row, Store } from "../core/store.ts";
 import { wtPath } from "../observers/orca.ts";
 import { intents } from "../pause/pause.ts";
@@ -58,7 +58,7 @@ function leftovers(squad: Row): { wt?: string; path?: string }[] {
   return Array.isArray(l) ? l.filter((r) => r && typeof r === "object") : [];
 }
 
-type Named = { squads: Set<string>; leftoverOf: string | null; recorded: boolean };
+type Named = { squads: Set<string>; leftoverOf: string | null; recorded: boolean; pooled: boolean }; // pooled: a Treehouse slot
 
 // Every worktree folder the project's rows name that is on disk, the Studio's left out: the sources of
 // cleanup.ts keepSet (every member row, not only the live ones) plus the live worktrees rows.
@@ -72,13 +72,19 @@ function onDisk(store: Store, label: string): Map<string, Named> {
   for (const r of rows(store, `SELECT wt, wt_path FROM members WHERE project = ? AND (squad = '${STUDIO}' OR role = 'studio')`, label)) addStudio(r.wt, r.wt_path);
   for (const r of rows(store, `SELECT path FROM worktrees WHERE project = ? AND (squad = '${STUDIO}' OR role = 'studio')`, label)) addStudio(r.path);
 
+  // A Treehouse slot the project returned: its folder is the pool's, not the project's, while no live row names it.
+  const live = new Set(rows(store, "SELECT path FROM worktrees WHERE project = ? AND gone_at IS NULL", label).map((r) => String(r.path)));
+  const slots = rows(store, "SELECT path, gone_at FROM worktrees WHERE project = ? AND provider = 'treehouse'", label);
+  const pooled = new Set(slots.map((r) => String(r.path)));
+  const returned = new Set(slots.filter((r) => r.gone_at != null && !live.has(String(r.path))).map((r) => String(r.path)));
+
   const found = new Map<string, Named>();
   const add = (squad: unknown, ...xs: unknown[]): Named | null => {
     let last: Named | null = null;
     for (const x of xs) {
       const p = folder(x);
-      if (!p || studio.has(p) || !existsSync(p)) continue;
-      last = found.get(p) ?? { squads: new Set<string>(), leftoverOf: null, recorded: false };
+      if (!p || studio.has(p) || returned.has(p) || !existsSync(p)) continue;
+      last = found.get(p) ?? { squads: new Set<string>(), leftoverOf: null, recorded: false, pooled: pooled.has(p) };
       if (typeof squad === "string" && squad && squad !== STUDIO) last.squads.add(squad);
       found.set(p, last);
     }
@@ -135,7 +141,8 @@ function squadsByState(store: Store, label: string, disk: Map<string, Named>): {
   return { open, never, closed };
 }
 
-const byHand = (path: string, n: Named) => n.recorded ? `ds worktree rm ${path}`
+// A pool slot goes back with `ds worktree rm` (the provider's `treehouse return`), never `git worktree remove`.
+const byHand = (path: string, n: Named) => n.recorded || n.pooled ? `ds worktree rm ${path}`
   : `git worktree remove ${path}   (\`ds worktree rm\` cannot: the loop has no record of its repo; check it for unsaved work first)`;
 
 // The member rows the decider still acts on (decide.ts members): the newest of its slot, on the roster.
@@ -208,7 +215,17 @@ export type RemovalSummary = {
   memberRows: number; // member rows outside the Studio of squads that do not block
   moves: string[];
   keeps: string[];
+  treehousePools: string[]; // the pool folders of the project's Treehouse slots (the removal names their clean-up)
 };
+
+/** The pool folders of the project's Treehouse slots (`<pool>/<slot>/<repo>`), read from its worktrees rows. */
+export function treehousePools(store: Store, label: string): string[] {
+  const paths = rows(store, "SELECT DISTINCT path FROM worktrees WHERE project = ? AND provider = 'treehouse' ORDER BY path", label);
+  return [...new Set(paths.map((r) => dirname(dirname(String(r.path)))))];
+}
+
+/** The optional pool clean-up a removal names, never runs: a dry run, `--yes` removes. */
+export const poolCleanup = (pool: string): string => `treehouse destroy ${pool} --all   (a dry run; add --yes to remove the pool's slots; the repo clone stays)`;
 
 /** What a removal of a known `label` would stop, move and keep. Writes nothing. */
 export function removalSummary(store: Store, label: string): RemovalSummary {
@@ -231,6 +248,7 @@ export function removalSummary(store: Store, label: string): RemovalSummary {
       "the Studio's branch, under an archived name",
       "feedback notes and drafts, and the tables with no project column (except the health rows of its exposed services; open model or account pins on it are closed)",
     ],
+    treehousePools: treehousePools(store, label),
   };
 }
 

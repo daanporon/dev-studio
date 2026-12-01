@@ -138,6 +138,25 @@ describe("removalBlockers", () => {
     expect(r.blockers()).toEqual([]);
   });
 
+  test("a returned Treehouse slot is the pool's folder, a leased one blocks with `ds worktree rm`", () => {
+    const r = rig();
+    const slotA = r.folder("pool/1/acme"), slotB = r.folder("pool/2/acme"), plain = r.folder("plain");
+    r.squad("old", { status: "closed" });
+    r.put("worktrees", { host: "local", path: slotA, provider: "treehouse", created_at: T, gone_at: T, project: P, squad: "old", repo: r.dir });
+    r.member("old", "builder", { wt: r.wt(slotA), status: "gone", want: "gone" });
+    expect(r.blockers()).toEqual([]);
+    r.put("worktrees", { host: "local", path: slotB, provider: "treehouse", created_at: T, project: P, squad: "old", repo: r.dir });
+    expect(r.blockers().map((b) => [b.kind, b.path, b.clear])).toEqual([["worktree", slotB, `ds worktree rm ${slotB}`]]);
+    // No row of a pool slot ever suggests git.
+    r.put("worktrees", { host: "local", path: plain, provider: "git", created_at: T, project: P, squad: "old", repo: r.dir });
+    expect(r.blockers().map((b) => b.clear).join("\n")).not.toContain("git worktree remove");
+    expect(removalSummary(r.s, P).treehousePools).toEqual([join(r.dir, "pool")]);
+  });
+
+  test("a project without Treehouse rows names no pool clean-up", () => {
+    expect(removalSummary(rig().s, P).treehousePools).toEqual([]);
+  });
+
   test("a gone worker's folder is not the project's", () => {
     const r = rig();
     const other = r.folder("another-projects");

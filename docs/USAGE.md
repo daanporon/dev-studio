@@ -996,6 +996,8 @@ bin/ds remove-project your-app              # remove it: prints each step, then 
 bin/ds remove-project your-app --no-wait    # file the request and return
 ```
 
+A Treehouse slot the project already returned is the pool's folder, not a blocker; a slot it still leases blocks with `ds worktree rm <path>` (never `git worktree remove`). When the project leased any slot, the dry run and the finished removal name an optional `treehouse destroy <pool> --all` (a dry run; `--yes` removes) for the pool. It is never run for you, and the repo clone stays.
+
 The command takes the project's label and asks for no second confirmation, so run `--dry-run` first. On the
 project's board, **Remove project** sits beside the pause controls. It lists what blocks the removal; with
 nothing in the way, **Remove** is enabled once you type the label exactly.
