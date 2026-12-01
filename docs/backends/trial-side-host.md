@@ -19,7 +19,8 @@ What each action does and costs: [`docs/runbooks/side-host.md`](../runbooks/side
 
 ## Run it
 
-By hand, on main, from the checkout main's loop runs, in a plain shell:
+By hand, on main, from the checkout main's loop runs, in a plain shell. The script runs on main and refuses on a
+side host: its first check fails when that host's own `loop.db` holds a link to main (a `side_link` row):
 
 ```sh
 bin/host/side-host-trial.sh <host-name>

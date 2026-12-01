@@ -486,6 +486,8 @@ board's row has registered; the port it bound becomes that board's port from the
 address stays the same between runs, and `--serve` prints it with `(8787 was taken)`. Its log is
 `state/<label>/board-serve.log`.
 
+**Tab badge and desktop notifications.** The tab title reads `(<n>) <project> — dev-studio` while `n` items need you, and the icon carries a red dot. On a secure page (`http://127.0.0.1:<port>/`, or HTTPS) a slim bar offers desktop notifications; with the browser's permission and the switch on (Settings → General, "Desktop notifications"), each Needs-you row that appears while the tab is hidden or unfocused shows one notification, and a click opens that item. Rows already there when the page loads never notify. A hidden tab polls every 30 s so it keeps learning. Over plain HTTP on another address Settings says HTTPS is needed (setting `board_https`).
+
 The project name in the header is a menu (`project <name> ▾`): it lists every project on this host, each a link to that project's own board on the host name you used; a project whose board is not running is greyed and names the `bin/board/board.sh <project> --serve` that starts it. Only the ↗ after the name opens GitHub.
 
 ```sh
