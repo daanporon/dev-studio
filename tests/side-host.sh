@@ -51,6 +51,7 @@ cat > "$STUB/claude" <<FAKE
 d="$TMP/agents/\${DS_MEMBER##*/}"; mkdir -p "\$d"
 export -p | grep -E ' (DS_MEMBER|DS_GEN|DS_WT|DS_MAIN_URL)=' > "\$d/env.sh"
 pwd -P > "\$d/cwd"; echo \$\$ > "\$d/pid"
+cat < /dev/tty >> "\$d/stdin" 2> "\$d/cat.err" &   # what a poke types into the terminal
 while :; do
   if [ -f "\$d/cmd" ]; then
     rc=0; bash "\$d/cmd" > "\$d/out" 2>&1 || rc=\$?
@@ -190,6 +191,17 @@ agent builder-u1 "'$REPO/bin/ds' finish u1 --outcome ok --body 'done on the side
 eq "finish from the side: exit ($AGENT_OUT)" "$AGENT_RC" 0
 eq "u1's finish is main's row" "$(q "SELECT unit, outcome, body FROM finishes WHERE unit = 'u1'")" "$(printf 'u1\tok\tdone on the side')"
 eq "the side keeps no finish of its own" "$(side_q "SELECT COUNT(*) FROM finishes")" 0
+
+# U45: a long, multi-line poke to the side's tmux Builder is typed and its Enter taken, with no failure on either loop.
+for i in $(seq 1 40); do echo "line $i of a long multi-line poke to a side Builder"; done > "$TMP/long-poke.txt"
+POKE_ID="$(driver poke "$(member_col u1 wt)" "$TMP/long-poke.txt")"
+poke_done() { [ -n "$(q "SELECT json_extract(result, '\$.delivered') FROM requests WHERE id = $POKE_ID")" ]; }
+wait_for 60 "the long poke was delivered" poke_done
+side_pane() { cat "$TMP/agents/builder-u1/stdin"; }
+typed() { grep -qF "line 40 of a long multi-line poke" "$TMP/agents/builder-u1/stdin"; }
+wait_for 30 "the side Builder was typed the poke" typed
+has "the side's terminal was typed the poke's last line" "line 40 of a long multi-line poke" "$(side_pane)"
+if nonempty "SELECT 1 FROM events WHERE kind = 'refusal' AND payload LIKE '%not sent%'"; then bad "the long poke was refused"; else good; fi
 
 # --- 2. a second side Builder pushes work, then the link is cut --------------------------------------
 # u1 is finished: its Builder is closed, as after a merge, so the cut below finds one live side member.
