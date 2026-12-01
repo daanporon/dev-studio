@@ -174,8 +174,8 @@ export async function runChecks(store: Store, o: Opts): Promise<Check[]> {
   const repos = o.repos ?? projects.filter((p) => p.owner).map((p) => `https://github.com/${p.owner}.git`);
   const agents = [...new Set(accts.map((a) => a.agent))].filter((a) => KINDS.some((k) => k.agent === a));
   const backends = o.side ? (d.which("tmux") || !d.herdr() ? ["tmux"] : ["herdr"]) : ["orca"];
-  // disk_card_free_pct is a [host] key: this host's value (env, `ds host set`, default) holds with no project, and the strictest wins with some.
-  const limit = Math.min(limitInt(store, "", "disk_card_free_pct", 20), ...projects.map((p) => limitInt(store, p.label, "disk_card_free_pct", 20)));
+  // disk_card_free_pct is a [host] key: this host's value (env, `ds host set`, default) holds with no project, and the strictest wins with some (a higher free percentage is stricter).
+  const limit = Math.max(limitInt(store, "", "disk_card_free_pct", 20), ...projects.map((p) => limitInt(store, p.label, "disk_card_free_pct", 20)));
   const roots = o.roots ?? [process.env.DS_STATE_ROOT ?? "/", accountsRoot(d.env)];
   const cap = o.capMs ?? HOST_CAP_MS;
   const parts = await Promise.all([
