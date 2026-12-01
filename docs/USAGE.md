@@ -708,6 +708,10 @@ running (`--keep-started`). It files one request; the loop runs the command abov
 Ask a running squad member a question without opening its chat, and read the answer later. A question is a row in
 loop.db, so the agent gets it after a busy spell, a reload or a restart, and it answers with `ds msg reply <id>`
 into a record, not into the chat. Ask from the board, `ds ask <squad> <role> "<question>"` or an MCP client.
+`ds asked` prints each answer as `answer #<id>`, with a thread's follow-ups and their answers under the question, oldest first;
+`ds ask --follow-up <answer id> "<text>"` (or the MCP `ask` tool's `follow_up`) follows up on the newest answer of a
+thread as the board's Follow up box does, to the same member, and refuses the same cases (a thread still waiting, an older
+answer, a member that ended).
 
 - **Quick Ask:** a squad's ⋯ menu has "Ask Thinker…" (the Lead when it has no Thinker), a crew member's ⋯ menu has
   "ask…". A small box opens; type, send, and walk away. The question is at most 4000 characters.
@@ -751,7 +755,7 @@ answers, 50 a page, filtered by project, squad and state; a full client marks th
 seen, a read-only client leaves them unseen), and for a full client `answer`, `chat` (the Studio, a
 Lead or a Thinker), `ask` (a question to a squad's Thinker, or another running member, that the agent
 answers with `ds msg reply`; it returns the question's id, and `asked` reads the answer later,
-"Ask an agent") and `start_squad`. A write lands as the board's own request, marked
+"Ask an agent"; `ask` also takes `follow_up`, an answer id from `asked`, in place of project and squad) and `start_squad`. A write lands as the board's own request, marked
 `mcp:<name>` (an answer shows *answered via mcp:hermes*; an `ask` is a message whose `message_sent` event carries the via). Some things stay on the board or in the
 terminal: a permission prompt (`answerable` false), an lfg squad, a squad on another backend and
 files. Agent text is redacted before it leaves.

@@ -347,4 +347,37 @@ describe("the commands", () => {
     expect(j.asked.map((q: any) => q.state)).toEqual(["new", "new"]);
     expect((await cli(askedCli, s, ["--state", "answered"])).text).toBe("no questions asked");
   });
+
+  test("ds asked prints each answer's id and the follow-ups under their root; ds ask --follow-up stores the board's row (U6)", async () => {
+    const s = imported();
+    const q = Number(JSON.parse((await cli(askCli, s, ["demo", "thinker", "why X?", "--project", "fx"])).text).id);
+    // a follow-up on an id that is no answer, or on a thread that still waits, is refused as on the board
+    const early = await cli(askCli, s, ["--follow-up", String(q), "and then?"]);
+    expect(early.rc).toBe(2);
+    expect(early.text).toContain("ds ask: ");
+    const a = ((reply(s, thinker, q, "because Z") as { message: Message }).message.id);
+    expect((await cli(askedCli, s, [])).text).toBe(`#${q} [new] fx/demo/thinker — why X?\n  answer #${a}\n    because Z`);
+    const r = await cli(askCli, s, ["--follow-up", String(a), "yes, do that"]);
+    expect(r.rc).toBe(0);
+    const f = JSON.parse(r.text);
+    expect(f).toEqual({ id: expect.any(Number), to: "fx/demo/thinker", follow_up: a });
+    expect((s.db.query("SELECT payload FROM events WHERE kind = 'message_sent' ORDER BY id DESC LIMIT 1").get() as Row).payload).toContain('"via":"ds"');
+    // the row the board's follow-up makes on an identical thread
+    const q2 = Number(JSON.parse((await cli(askCli, s, ["demo", "thinker", "why X?", "--project", "fx"])).text).id);
+    const a2 = ((reply(s, thinker, q2, "because Z") as { message: Message }).message.id);
+    const board = Number(askCore(s, { follow_up: a2, text: "yes, do that" }, "board").id);
+    for (const k of ["kind", "from_role", "needs_reply", "to_role", "to_suffix", "project", "squad", "subject"]) expect(row(s, f.id)[k]).toEqual(row(s, board)[k]);
+    expect(row(s, f.id)).toMatchObject({ reply_to: a, kind: "question", needs_reply: 1, from_role: "operator" });
+    expect(String(row(s, f.id).body)).toBe(String(row(s, board).body).replace(`#${q2} / #${a2}`, `#${q} / #${a}`).replace(`(#${q2})`, `(#${q})`).replace(`(#${a2})`, `(#${a})`));
+    // not the newest answer any more once a second answer exists; the root's text shows the follow-up under it, oldest first
+    const b = ((reply(s, thinker, f.id, "then Y") as { message: Message }).message.id);
+    expect((await cli(askedCli, s, ["--squad", "demo"])).text).toContain(
+      `#${q} [new] fx/demo/thinker — why X?\n  answer #${a}\n    because Z\n  follow-up #${f.id} [new] — yes, do that\n  answer #${b}\n    then Y`);
+    const stale = await cli(askCli, s, ["--follow-up", String(a), "again"]);
+    expect(stale.rc).toBe(2);
+    expect(stale.text).toContain("not the newest answer");
+    expect((await cli(askCli, s, ["--follow-up", "x", "again"])).rc).toBe(2);
+    expect((await cli(askCli, s, ["--follow-up", String(b), "again", "extra"])).rc).toBe(2);
+    expect((await cli(askCli, s, ["--follow-up", String(b), "x".repeat(4001)])).rc).toBe(2);
+  });
 });

@@ -141,6 +141,29 @@ describe("mcp tools", () => {
     expect(call(root, "asked", { before: "x" })).toMatchObject({ isError: true });
   });
 
+  test("ask with follow_up goes to the thread's member through the board's resolver, and its refusals read as on the board (U6)", () => {
+    const { root, s } = fx();
+    const th = { project: "demo", squad: "sq", role: "thinker", suffix: "", member: THINKER };
+    const q = call(root, "ask", { project: "demo", squad: "sq", text: "why X?" }).structuredContent.id;
+    const early = call(root, "ask", { follow_up: q, text: "and then?" });
+    expect(early).toMatchObject({ isError: true });
+    expect(early.content[0].text).toContain(`#${q}`);
+    const a = (reply(s, th, q, "because Z") as any).message.id;
+    const r = call(root, "ask", { follow_up: a, text: "yes, do that" });
+    expect(r.isError).toBeUndefined();
+    expect(r.structuredContent).toEqual({ ok: true, id: expect.any(Number), to: "sq/thinker", via: VIA });
+    const f = r.structuredContent.id;
+    expect(s.db.query("SELECT reply_to, to_role, body FROM messages WHERE id = ?").get(f)).toMatchObject({ reply_to: a, to_role: "thinker" });
+    expect((s.db.query("SELECT body FROM messages WHERE id = ?").get(f) as Row).body).toContain(`--- earlier in this thread: #${q} / #${a} ---`);
+    expect((s.db.query("SELECT payload FROM events WHERE kind = 'message_sent' ORDER BY id DESC LIMIT 1").get() as Row).payload).toContain('"via":"mcp:hermes"');
+    // a project or squad that differs from the thread's is refused; one that matches is fine
+    expect(call(root, "ask", { follow_up: a, project: "demo", squad: "other", text: "x" })).toMatchObject({ isError: true });
+    expect(call(root, "ask", { follow_up: a, project: "demo", squad: "sq", text: "again" }).isError).toBe(true); // a is no longer the newest... it waits on f
+    expect(call(root, "ask", { follow_up: 0, text: "x" })).toMatchObject({ isError: true });
+    expect(call(root, "ask", { text: "x" })).toMatchObject({ isError: true });
+    expect(listTools(false).find((t) => t.name === "ask")!.inputSchema.required).toEqual(["text"]);
+  });
+
   test("asked: a follow-up's answer makes its card new, and a client that may write marks it seen (U5)", () => {
     const { root, s } = fx();
     const th = { project: "demo", squad: "sq", role: "thinker", suffix: "", member: THINKER };
