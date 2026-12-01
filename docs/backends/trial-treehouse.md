@@ -162,7 +162,7 @@ measure against.
 - Take-down (`docs/backends/side-by-side.md`, step 4): the first `ds remove-project treehouse-trial` refused and
   changed nothing, listing the five pool folders. After `treehouse destroy
   ~/.treehouse/treehouse-trial-144c14 --all --yes` (dry run first: all 5 `disposable`, 72.7 MiB, slots
-  clean on merged commits), `git worktree list` showed the repo and the Studio only. The second run succeeded (request 13795; "Removed treehouse-trial", archive `state/.removed/treehouse-trial-2026-12-01`):
+  clean on merged commits), `git worktree list` showed the repo and the Studio only. The second run succeeded (request 13795):
   `state/treehouse-trial` is archived at `state/.removed/treehouse-trial-2026-12-01`, the `ds-treehouse-trial` tmux
   server and the Studio worktree are gone (its branch is kept as `ds-treehouse-trial-studio-removed-2026-12-01`),
   the repo clone stays. An empty pool folder with treehouse's state files remains at
