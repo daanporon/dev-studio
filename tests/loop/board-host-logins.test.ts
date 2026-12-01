@@ -14,7 +14,14 @@ import { generateKeyPairSync } from "node:crypto";
 const REPO = join(import.meta.dir, "..", "..");
 const NOW = Math.floor(Date.now() / 1000);
 const roots: string[] = [];
-afterEach(() => { for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true }); });
+// setup() clears every DS_/ORCA_ variable; put them back so later files in the same bun process keep
+// the preload's (DS_LOOP_DB_TEMPLATE, DS_TOKEN_DIR, ...).
+const ENV0 = { ...process.env };
+afterEach(() => {
+  for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true });
+  for (const k of Object.keys(process.env)) if (!(k in ENV0)) delete process.env[k];
+  Object.assign(process.env, ENV0);
+});
 
 function setup() {
   for (const k of Object.keys(process.env)) if (/^(DS_|ORCA_)/.test(k)) delete process.env[k];

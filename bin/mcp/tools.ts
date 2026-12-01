@@ -124,7 +124,8 @@ export const TOOLS: Tool[] = [
     inputSchema: obj({
       project: PROJECT, squad: SQUAD,
       role: str("the member's role, e.g. thinker (default), lead or builder-<unit>"), text: str("the operator's question (at most 4000 characters)"),
-    }, ["project", "squad", "text"]),
+      follow_up: { type: "number", description: "the id of an answer (from asked) to follow up on: the question goes to the same member, quoting the thread; then project, squad and role are optional" },
+    }, ["text"]),
     outputSchema: out({ ok: { type: "boolean" }, id: { type: "number", description: "the question's message id" }, to: { type: "string" }, via: { type: "string" } }),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
@@ -138,7 +139,7 @@ export const TOOLS: Tool[] = [
       state: str("all (default), waiting, new or answered", { enum: [...STATES] }), before: str("the older cursor of the previous page"),
     }),
     outputSchema: out({
-      asked: { type: "array", description: `[{id, project, squad, to, subject, text, asked_at, state (waiting|new|answered|ended), seen, answers [{id, body, answered_at, seen}]}]; subject, text and bodies are ${AGENT_TEXT}` },
+      asked: { type: "array", description: `[{id, project, squad, to, subject, text, asked_at, state (waiting|new|answered|ended), seen, answers [{id, body, answered_at, seen}], follow_ups [{id, text, asked_at, state, answers}] (a card is one thread: its state and activity count its follow-ups)}]; subject, text and bodies are ${AGENT_TEXT}` },
       older: { type: ["string", "null"], description: "pass as before for the next page; null at the end" },
       new_answers: { type: "number", description: "questions with an answer the operator has not seen" },
     }),
@@ -318,9 +319,10 @@ function startSquad(a: Record<string, unknown>, c: ToolCtx, root: string) {
 }
 
 function ask(a: Record<string, unknown>, c: ToolCtx, root: string) {
-  const project = checkName(a.project, "project")!, squad = checkName(a.squad, "squad")!;
-  const r = write(root, (s) => askCore(s, { project, squad, role: a.role, text: a.text }, c.via));
-  return { ok: true, id: Number(r.id), to: `${squad}/${a.role ?? "thinker"}`, via: c.via };
+  const fu = a.follow_up ?? undefined;
+  const project = fu === undefined ? checkName(a.project, "project")! : checkName(a.project, "project"), squad = fu === undefined ? checkName(a.squad, "squad")! : checkName(a.squad, "squad");
+  const r = write(root, (s) => askCore(s, { project, squad, role: a.role, text: a.text, ...(fu !== undefined ? { follow_up: fu } : {}) }, c.via));
+  return { ok: true, id: Number(r.id), to: fu !== undefined ? `${r.squad}/${r.to_role}${r.to_suffix ? `-${r.to_suffix}` : ""}` : `${squad}/${a.role ?? "thinker"}`, via: c.via };
 }
 
 // A client that may write marks the answers on the page seen, as the board does once the page loaded; a read-only one does not.
@@ -334,7 +336,8 @@ function asked(a: Record<string, unknown>, c: ToolCtx, root: string) {
       return s.tx(() => {
         const p = page(s);
         if ("error" in p) return p;
-        const ids = p.asked.filter((q) => q.answers.some((x) => !x.seen)).map((q) => q.id);
+        // a card is `new` when any answer in its thread is unseen, a follow-up's too (asked.ts markSeen takes the root)
+        const ids = p.asked.filter((q) => q.state === "new").map((q) => q.id);
         const done = ids.length ? markSeen(s, ids, project ? { project } : {}) : [];
         // the page keeps its `new` marks, as the board's rows do until the overlay closes; only the count drops
         return done.length ? { ...p, new_answers: newAnswerCount(s, project ? { project } : {}) } : p;

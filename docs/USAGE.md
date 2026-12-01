@@ -486,6 +486,8 @@ board's row has registered; the port it bound becomes that board's port from the
 address stays the same between runs, and `--serve` prints it with `(8787 was taken)`. Its log is
 `state/<label>/board-serve.log`.
 
+The project name in the header is a menu (`project <name> ▾`): it lists every project on this host, each a link to that project's own board on the host name you used; a project whose board is not running is greyed and names the `bin/board/board.sh <project> --serve` that starts it. Only the ↗ after the name opens GitHub.
+
 ```sh
 bin/board/board.sh name:your-app --serve           # the wish; prints the 127.0.0.1 and tailnet URLs
 bin/board/board.sh name:your-app --stop            # the loop stops it on its next tick
@@ -708,6 +710,10 @@ running (`--keep-started`). It files one request; the loop runs the command abov
 Ask a running squad member a question without opening its chat, and read the answer later. A question is a row in
 loop.db, so the agent gets it after a busy spell, a reload or a restart, and it answers with `ds msg reply <id>`
 into a record, not into the chat. Ask from the board, `ds ask <squad> <role> "<question>"` or an MCP client.
+`ds asked` prints each answer as `answer #<id>`, with a thread's follow-ups and their answers under the question, oldest first;
+`ds ask --follow-up <answer id> "<text>"` (or the MCP `ask` tool's `follow_up`) follows up on the newest answer of a
+thread as the board's Follow up box does, to the same member, and refuses the same cases (a thread still waiting, an older
+answer, a member that ended).
 
 - **Quick Ask:** a squad's ⋯ menu has "Ask Thinker…" (the Lead when it has no Thinker), a crew member's ⋯ menu has
   "ask…". A small box opens; type, send, and walk away. The question is at most 4000 characters.
@@ -720,6 +726,14 @@ into a record, not into the chat. Ask from the board, `ds ask <squad> <role> "<q
   stays. A `new` answer starts open and one you have already seen starts closed; a row that was `new` stays open when
   it turns answered. "Open all" and "Close all" sit above the list, here and in a squad's section. The board keeps your
   choices in the browser (the newest 200 questions), so a reload does not undo them.
+- **Follow up:** under a question's newest answer, a Follow up box sends your next question to the same member. The
+  member's message quotes the earlier question and answer after a `--- earlier in this thread: #<question> / #<answer> ---`
+  line, so it knows what "yes, do that" means even after a restart; its inbox line reads `re #<answer id>`. The whole
+  exchange is one card: the question, each answer, each follow-up and its answers, oldest first. The header shows
+  `last activity` and `+N follow-ups`, visible when folded. A card is `new` while any answer in it is unseen,
+  `waiting` while its newest follow-up has no answer, and it sorts by its newest question or answer. You can follow up
+  only on the newest answer of a thread whose newest question is answered, and only while the member still runs; a
+  refusal reads in the box with your text kept.
 - **Per squad:** a squad's detail has "Questions you asked", the same list for that squad, with "All on Questions ›".
 - **Agent ended:** a question whose member ended before it answered says so; "Ask again" opens the box prefilled.
 
@@ -743,7 +757,7 @@ answers, 50 a page, filtered by project, squad and state; a full client marks th
 seen, a read-only client leaves them unseen), and for a full client `answer`, `chat` (the Studio, a
 Lead or a Thinker), `ask` (a question to a squad's Thinker, or another running member, that the agent
 answers with `ds msg reply`; it returns the question's id, and `asked` reads the answer later,
-"Ask an agent") and `start_squad`. A write lands as the board's own request, marked
+"Ask an agent"; `ask` also takes `follow_up`, an answer id from `asked`, in place of project and squad) and `start_squad`. A write lands as the board's own request, marked
 `mcp:<name>` (an answer shows *answered via mcp:hermes*; an `ask` is a message whose `message_sent` event carries the via). Some things stay on the board or in the
 terminal: a permission prompt (`answerable` false), an lfg squad, a squad on another backend and
 files. Agent text is redacted before it leaves.
@@ -1127,7 +1141,7 @@ alternatives a project can start on, and each has a runbook with what its trial 
 - **Worktree tool.** `worktree_provider` is `auto` (the default: Orca's own for `orca` and
   `orca-lite`, `git` for `tmux` and `herdr`), `git`, or `treehouse` (a warm pool of leased worktrees,
   only on `tmux` and `herdr`; the binary comes from `DS_TREEHOUSE_BIN` or `PATH`). A tool the backend
-  cannot use is refused at spawn. Treehouse's gain on a real repo is not measured yet; see
+  cannot use is refused at spawn. On a real repo only cold slots were measured and pooled was slower (2026-12-01 run); see
   [backends/trial-treehouse.md](backends/trial-treehouse.md).
 - **Which to try next.** The current recommendation is in [backends/trial.md](backends/trial.md)
   ("Recommendation"). At the time of writing it is `tmux`, with `worktree_provider` left at `git`.

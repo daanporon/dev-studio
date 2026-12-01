@@ -17,6 +17,10 @@ a{color:var(--blue)} button{font:inherit;color:inherit}
 .mono{font-family:var(--mono)} .mut{color:var(--mut)} .dim{color:var(--dim)}
 .hdr{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:18px}
 .hdr h1{font:600 20px var(--mono);margin:0} .hdr .meta{font:12px var(--mono);color:var(--mut)} .hdr .sp{flex:1}
+.hdr .pick{position:relative;display:inline-block} .hdr .pick-btn{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer} .hdr .pick-btn:hover{text-decoration:underline;color:var(--blue)}
+.hdr .pick-menu{position:absolute;left:0;top:100%;z-index:30;min-width:200px;margin-top:4px;padding:4px;background:var(--bg,#fff);border:1px solid var(--line,#8884);border-radius:6px;box-shadow:0 4px 14px #0004;display:flex;flex-direction:column}
+.hdr .pick-menu .row{padding:4px 8px;color:inherit;text-decoration:none;white-space:nowrap;border-radius:4px} .hdr .pick-menu a.row:hover{background:#8882;color:var(--blue)}
+.hdr .pick-menu .row.cur{font-weight:600} .hdr .pick-menu .row.off{color:var(--dim);cursor:default}
 .hdr .plink{color:inherit;text-decoration:none} .hdr .plink:hover{text-decoration:underline;color:var(--blue)} .hdr .plink .ext{color:var(--dim);font-size:10px}
 .sq-sec{margin:22px 0 0} .sq-sec>summary{cursor:pointer;font-size:15px;font-weight:600;margin-bottom:10px} .sq-sec>summary small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px}
 .sqhead{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 14px;margin:22px 0 10px} .sqhead h2{margin:0}
@@ -157,7 +161,7 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 .sk-table .lock{color:var(--mut);font-size:11px} .sk-table .new{color:var(--amber,#b7791f);font-size:11px;margin-left:4px} .sk-table .ed{box-shadow:inset 3px 0 var(--amber,#b7791f)}
 .sk-top{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:2px 0 6px 18px;font-size:12px;color:var(--mut)}
 .acct-tbl .trow{grid-template-columns:minmax(52px,.6fr) minmax(100px,2fr) minmax(52px,.6fr) minmax(104px,1.2fr) minmax(104px,1.2fr) minmax(64px,.9fr) minmax(64px,.9fr) minmax(104px,1.4fr) 132px;gap:8px;padding:8px 0}.acct-folders .trow{grid-template-columns:minmax(56px,.6fr) minmax(200px,3fr) minmax(80px,1fr) auto}
-.acct-tbl .thead{font:500 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--dim);border-top:0}.acct-tbl .unk{color:var(--dim)}.acct-tbl .trow>*{min-width:0}.acct-tbl .trow.dis>:not(.mbtns){opacity:.5}.acct-tbl .usage-none{grid-column:span 2}.acct-tbl:not(.acct-folders){overflow-x:auto}.acct-tbl:not(.acct-folders) .trow{min-width:830px}.acct-tbl [data-l=State]{display:flex;flex-wrap:wrap;gap:4px;align-items:flex-start}.acct-tbl .lr{display:flex;justify-content:space-between}.acct-tbl .track{height:6px;border-radius:3px;background:#23272f;margin:3px 0;overflow:hidden}.acct-tbl .track .fill{height:100%}.acct-tbl .rs,.acct-tbl .frs{font-size:11px;color:var(--dim)}.acct-tbl .bdg.limited{background:#3a2220;color:var(--red)}.acct-h{margin:16px 0 4px;font:500 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
+.acct-tbl .thead{font:500 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--dim);border-top:0}.acct-tbl .unk{color:var(--dim)}.acct-tbl .trow>*{min-width:0}.acct-tbl .trow.dis>:not(.mbtns){opacity:.5}.acct-tbl .usage-none{grid-column:span 2}.acct-tbl:not(.acct-folders){overflow-x:auto}.acct-tbl:not(.acct-folders) .trow{min-width:830px}.acct-tbl [data-l=State]{display:flex;flex-wrap:wrap;gap:4px;align-items:flex-start}.acct-tbl .lr{display:flex;justify-content:space-between}.acct-tbl .track{height:6px;border-radius:3px;background:#23272f;margin:3px 0;overflow:hidden}.acct-tbl .track .fill{height:100%}.acct-tbl .rs,.acct-tbl .frs{font-size:11px;color:var(--dim)}.acct-tbl .bdg.limited{background:#3a2220;color:var(--red)}.bdg.where.side{background:var(--amber-bg);color:var(--amber)}.bdg.where+.bdg.where{margin-left:4px}.acct-h{margin:16px 0 4px;font:500 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
 @media (max-width:600px){.sk-table{grid-template-columns:minmax(0,1fr) 120px} .sk-table .ds{display:none}}
 .rt-save{position:sticky;bottom:-16px;display:flex;align-items:center;gap:10px;padding:8px 0;margin-top:12px;background:var(--bg,Canvas);border-top:1px solid var(--line,#8883);z-index:2}
 @media (max-width:600px){.role-head{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"n a" "s s" "p p"} .role-head>.role-name{grid-area:n} .role-head>.role-act{grid-area:a} .role-head>.sp{grid-area:s} .role-head>.role-sum{grid-area:p;white-space:normal}
@@ -280,9 +284,9 @@ html{scrollbar-gutter:stable} html:has(.modal){overflow:hidden;overscroll-behavi
 .q-chip{margin-left:6px} .qlist{padding:8px 14px} .askbox{border:1px solid var(--line);border-radius:8px;padding:8px;margin:0 0 10px;background:var(--panel2)} .askbox .ask-in{width:100%;box-sizing:border-box;resize:vertical;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:6px;font:inherit}
 .ask-bar{display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap} .ask-left{font:12px var(--mono);color:var(--mut)} .ask-left.over{color:var(--red)} .ask-bar .sp{flex:1}
 .q-box{width:min(820px,100%)} .q-filters{display:flex;gap:6px;align-items:center;padding:8px 14px;flex-wrap:wrap;border-bottom:1px solid var(--line)} .q-filters .qf.on{background:var(--blue);color:#111} .q-body{overflow:auto}
-.qa{border-top:1px solid var(--line);padding:10px 0} .qa:first-of-type{border-top:0} .qa-hd{display:flex;gap:10px;align-items:center;font-size:12px;flex-wrap:wrap} .qa-tog{all:unset;box-sizing:border-box;cursor:pointer;display:flex;gap:10px;align-items:center;flex-wrap:wrap;flex:1;min-width:0} .qa-tog:focus-visible{outline:2px solid var(--accent,#58f);outline-offset:2px} .qa-chev{width:1em;color:var(--mut,#888)} .qa-body[hidden]{display:none} .qfold-all{display:flex;gap:6px;justify-content:flex-end;margin:4px 0}
+.qa{border-top:1px solid var(--line);padding:10px 0} .qa:first-of-type{border-top:0} .qa-hd{display:flex;gap:10px;align-items:center;font-size:12px;flex-wrap:wrap} .qa-tog{all:unset;box-sizing:border-box;cursor:pointer;display:flex;gap:10px;align-items:center;flex-wrap:wrap;flex:1;min-width:0} .qa-tog:focus-visible{outline:2px solid var(--accent,#58f);outline-offset:2px} .qa-chev{width:1em;color:var(--mut,#888)} .qa-body[hidden]{display:none} .qa-body .md{overflow:visible} .qfold-all{display:flex;gap:6px;justify-content:flex-end;margin:4px 0}
 .qa-q{margin:6px 0;white-space:pre-wrap;font-weight:600}
-.qa-a{border-left:3px solid var(--line);padding-left:10px;margin:6px 0} .qa-a.later{opacity:.85} .qa-mark{font:11px var(--mono);padding:1px 7px;border-radius:9px;border:1px solid var(--line)} .qa-mark.new{background:var(--blue);color:#111;border-color:var(--blue)} .qa-mark.ended{color:var(--red)} .qa-mark.waiting{color:var(--amber)} .qempty{padding:12px 0}
+.qa-a{border-left:3px solid var(--line);padding-left:10px;margin:6px 0} .qa-a.later{opacity:.85} .qa-at{font-size:11px} .qa-fu{margin:10px 0 6px;padding:6px 10px;background:var(--bg2,rgba(127,127,127,.08));border-radius:6px} .qa-fuq{margin:2px 0 4px} .qa-wait{font-size:12px} .qa-wait.waiting{color:var(--amber)} .qa-wait.ended{color:var(--red)} .qa-fun{font-size:11px} .qa-fubox{margin-top:8px} .qa-mark{font:11px var(--mono);padding:1px 7px;border-radius:9px;border:1px solid var(--line)} .qa-mark.new{background:var(--blue);color:#111;border-color:var(--blue)} .qa-mark.ended{color:var(--red)} .qa-mark.waiting{color:var(--amber)} .qempty{padding:12px 0}
 .ask-box{width:min(560px,100%)} .ask-box .askbox{margin:12px}
 .msg-badge{display:inline-block;min-width:16px;padding:0 5px;margin-left:6px;border-radius:9px;background:var(--amber);color:#111;font:600 11px var(--mono);text-align:center}
 .msg-list{flex:1;min-height:120px;overflow:auto;padding:10px 16px;display:flex;flex-direction:column;gap:10px}
@@ -1548,7 +1552,7 @@ function AccountDetail({ a, all, project, toast, isDefault }) {
 }
 // the out-of-credits notice and billing link, after the words "out of credits" (strip row, Settings row, usage area)
 function CreditsNote({ c }) {
-  return html`${c.notice ? html` · <span title=${c.notice}>${c.notice.slice(0, 80)}</span>` : ""}${c.link ? html` · <a href=${c.link} target="_blank" rel="noopener noreferrer" onClick=${(e) => e.stopPropagation()}>fix the billing</a>` : ""}`;
+  return html`${c.notice && c.notice.trim().toLowerCase() !== "out of credits" ? html` · <span title=${c.notice}>${c.notice.slice(0, 80)}</span>` : ""}${c.link ? html` · <a href=${c.link} target="_blank" rel="noopener noreferrer" onClick=${(e) => e.stopPropagation()}>fix the billing</a>` : ""}`;
 }
 function UsageCell({ pct, reset }) {
   if (pct == null) return html`<div class="unk">usage unknown</div>`;
@@ -1597,6 +1601,43 @@ function AccountRow({ a, all, isDefault, project, open, onToggle, toast }) {
 // issue #125 U9: Settings' Accounts tab. The list is the host's, not the project's: every account (the disabled
 // and folder-only ones the strip hides included), the adds in progress, and Add. A folder-only login is not an
 // account, so it has no switch; its Add opens the dialog on its folder.
+// Settings › Accounts: the kind of login in plain words, and one line naming what each host holds.
+const kindWords = (a) => ({ "Orca + ds": "Orca profile, used by dev-studio", "ds only": "dev-studio login folder", system: "system login" })[a.tag] || null;
+function hostSummary(accounts, folderOnly) {
+  const names = new Set();
+  accounts.forEach((a) => (a.hosts || []).forEach((h) => names.add(h)));
+  folderOnly.forEach((f) => names.add(f.host || "main"));
+  if (names.size < 2) return null;
+  const parts = [...names].sort((x, y) => Number(y === "main") - Number(x === "main") || x.localeCompare(y)).map((h) => {
+    const held = accounts.filter((a) => (a.hosts || []).includes(h)).map((a) => a.tag === "system" ? a.agent + " system login" : a.agent + " " + (a.label || a.account));
+    const lone = folderOnly.filter((f) => (f.host || "main") === h);
+    const loneText = lone.length ? lone.length + " " + (new Set(lone.map((f) => f.agent)).size === 1 ? lone[0].agent + " " : "") + "login" + (lone.length > 1 ? "s" : "") + " not on the list" : "";
+    return h + ": " + [held.join(", "), loneText].filter(Boolean).join(" · ");
+  });
+  return html`<p class="set-note acct-hosts">${parts.join(" — ")}</p>`;
+}
+function AccountsTable({ rows, accounts, project, toast, label }) {
+  return html`<div class="acct-tbl" role="table" aria-label=${label}>
+      <div class="mrow trow thead" role="row">${["Agent", "Account", "Plan", "5-hour", "7-day", "Free resets", "Hosts", "State"].map((h) => html`<span key=${h} role="columnheader">${h}</span>`)}<span></span></div>
+      ${rows.map((a) => {
+        const known = a.session_pct != null || a.weekly_pct != null;
+        const state = a.credits ? "out of credits" : a.login ? "login ended" : a.limited ? "limited" : null;
+        const none = a.login ? "login ended — no usage shown" : a.credits ? "out of credits" : "usage unknown";
+        const hs = a.hosts || [], hf = a.host_folders || {};
+        const lu = [kindWords(a), hs.length && !hs.includes("main") ? "on " + hs.join(", ") : ""].filter(Boolean).join(" · ");
+        return html`<div class=${"mrow trow" + (a.disabled ? " dis" : "")} key=${a.agent + "/" + a.account} role="row">
+          <span data-l="Agent"><span class="mark">${a.agent}</span></span>
+          <div data-l="Account"><div class="al"><span class="t" title=${a.account}>${a.label || a.account}</span></div>
+            ${lu && html`<div class="lu">${lu}</div>`}${acctWarnings(a)}${a.merged_into && html`<div class="lu">same login as ${a.merged_into}: the Accounts section shows them as one row</div>`}</div>
+          <span data-l="Plan" class="tplan">${a.plan || "—"}</span>
+          ${!a.login && !a.credits && (known || a.limited) ? html`<div data-l="5-hour"><${UsageCell} pct=${a.session_pct} reset=${a.session_reset} /></div><div data-l="7-day"><${UsageCell} pct=${a.weekly_pct} reset=${a.weekly_reset} /></div>`
+            : html`<div class="unk usage-none" data-l="Usage">${none}${a.credits && html`<${CreditsNote} c=${a.credits} />`}</div>`}
+          <div data-l="Free resets"><${ResetsCell} a=${a} /></div>
+          <span data-l="Hosts">${hs.map((h) => html`<span key=${h} class=${"bdg where" + (h === "main" ? "" : " side")} title=${hf[h] || undefined}>${h}</span>`)}</span>
+          <span data-l="State">${a.default && html`<span class="bdg">default</span>`}${state && html`<span class="bdg limited">${state}</span>`}</span>
+          <div class="mbtns">${a.move && html`<${MoveButton} a=${a} toast=${toast} />`}${accountSwitch(a, accounts, project, toast)}</div></div>`;
+      })}</div>`;
+}
 function AccountsPane({ accounts, folderOnly, adds, kinds, hosts, project, toast }) {
   const [adding, setAdding] = useState(null);   // the Add dialog's start values {agent, dir}
   const addable = (agent) => kinds.some((k) => k.agent === agent);
@@ -1605,29 +1646,14 @@ function AccountsPane({ accounts, folderOnly, adds, kinds, hosts, project, toast
     <div class="sqctl acct-ctl"><button class="btn sm acct-add" disabled=${!kinds.length} onClick=${() => setAdding({})}>Add account</button></div>
     ${adds.map((a) => html`<${AccountAdd} key=${a.id} a=${a} toast=${toast} />`)}
     ${accounts.length + folderOnly.length === 0 && html`<div class="mut">no accounts yet</div>`}
-    ${accounts.length > 0 && html`<div class="acct-tbl" role="table" aria-label="Accounts">
-      <div class="mrow trow thead" role="row">${["Agent", "Account", "Plan", "5-hour", "7-day", "Free resets", "Where", "State"].map((h) => html`<span key=${h} role="columnheader">${h}</span>`)}<span></span></div>
-      ${accounts.map((a) => {
-        const known = a.session_pct != null || a.weekly_pct != null;
-        const state = a.credits ? "out of credits" : a.login ? "login ended" : a.limited ? "limited" : null;
-        const none = a.login ? "login ended — no usage shown" : a.credits ? "out of credits" : "usage unknown";
-        return html`<div class=${"mrow trow" + (a.disabled ? " dis" : "")} key=${a.agent + "/" + a.account} role="row">
-          <span data-l="Agent"><span class="mark">${a.agent}</span></span>
-          <div data-l="Account"><div class="al"><span class="t" title=${a.account}>${a.label || a.account}</span></div>
-            ${acctWarnings(a)}${a.merged_into && html`<div class="lu">same login as ${a.merged_into}: the Accounts section shows them as one row</div>`}</div>
-          <span data-l="Plan" class="tplan">${a.plan || "—"}</span>
-          ${!a.login && !a.credits && (known || a.limited) ? html`<div data-l="5-hour"><${UsageCell} pct=${a.session_pct} reset=${a.session_reset} /></div><div data-l="7-day"><${UsageCell} pct=${a.weekly_pct} reset=${a.weekly_reset} /></div>`
-            : html`<div class="unk usage-none" data-l="Usage">${none}${a.credits && html`<${CreditsNote} c=${a.credits} />`}</div>`}
-          <div data-l="Free resets"><${ResetsCell} a=${a} /></div>
-          <span data-l="Where">${a.tag && html`<span class="bdg where" title=${(a.hosts || []).length > 1 ? "holds a login on: " + a.hosts.join(", ") : undefined}>${[a.tag, ...(a.hosts || [])].join(" · ")}</span>`}</span>
-          <span data-l="State">${a.default && html`<span class="bdg">default</span>`}${a.disabled && html`<span class="bdg">disabled</span>`}${state && html`<span class="bdg limited">${state}</span>`}</span>
-          <div class="mbtns">${a.move && html`<${MoveButton} a=${a} toast=${toast} />`}${accountSwitch(a, accounts, project, toast)}</div></div>`;
-      })}</div>`}
+    ${hostSummary(accounts, folderOnly)}
+    ${accounts.some((a) => !a.disabled) && html`<${AccountsTable} rows=${accounts.filter((a) => !a.disabled)} accounts=${accounts} project=${project} toast=${toast} label="Accounts" />`}
+    ${accounts.some((a) => a.disabled) && html`<h4 class="acct-h">Disabled</h4><${AccountsTable} rows=${accounts.filter((a) => a.disabled)} accounts=${accounts} project=${project} toast=${toast} label="Disabled accounts" />`}
     ${folderOnly.length > 0 && html`<h4 class="acct-h">Login folders no account uses</h4><div class="acct-tbl acct-folders" role="table" aria-label="Login folders no account uses">
       <div class="mrow trow thead" role="row">${["Agent", "Folder", "Where"].map((h) => html`<span key=${h} role="columnheader">${h}</span>`)}<span></span></div>
       ${folderOnly.map((f) => html`<div class="mrow trow" key=${(f.host || "") + f.agent + "/" + f.folder} role="row"><span data-l="Agent"><span class="mark">${f.agent}</span></span>
         <div data-l="Folder"><div class="al"><span class="t" title=${f.folder}>${f.folder}</span></div>
-          <div class="lu">a login folder no account uses${f.login_short ? " · login " + f.login_short : ""}${f.host ? " · log in there with Add account → Host, or run `ds account add` on main" : ""}</div>${acctWarnings(f)}</div>
+          <div class="lu">${[f.login_short ? "login " + f.login_short : "", f.host ? "log in there with Add account → Host, or run `ds account add` on main" : ""].filter(Boolean).join(" · ")}</div>${acctWarnings(f)}</div>
         <span data-l="Where"><span class="bdg where">${f.tag}</span></span>
         <div class="mbtns">${!f.host && addable(f.agent) && html`<button class="abtn acct-add-folder" onClick=${() => setAdding({ agent: f.agent, dir: f.folder })}>Add</button>`}</div></div>`)}</div>`}
     ${adding && html`<${AddAccountDialog} start=${adding} kinds=${kinds} hosts=${hosts || []} project=${project} toast=${toast} onClose=${() => setAdding(null)} />`}
@@ -4027,17 +4053,57 @@ function AskBox({ squads, squad, role, text: text0, dialog, onSent, onCancel }) 
       <button class="btn sm pri ask-send" disabled=${busy || !text.trim() || !cur} onClick=${send}>${busy ? "Asking…" : "Ask"}</button></div>
     ${err && html`<div class="qline warn ask-err" data-q="ask-err">${err}</div>`}</div>`;
 }
-// One question with its answers under it as markdown. `mark` is the state the row shows (a row seen this session keeps `new`).
-function QuestionRow({ q, mark, open, onToggle }) {
-  const age = q.state === "waiting" ? "waiting " + qwhen(q.asked_at).replace(" ago", "") : "asked " + qclock(q.asked_at);
+// One answer: today's markdown with the left border, its time, and `new` while unseen.
+const QAnswer = ({ a, later }) => html`<div class=${"qa-a" + (later ? " later" : "")} data-q="answer">
+  <div class="mut qa-at">answered ${qclock(a.answered_at)}${!a.seen ? html` <span class="qa-mark new" data-q="answer-new">new</span>` : ""}</div>
+  <div class="md" dangerouslySetInnerHTML=${{ __html: mdToHtml(a.body, true) }}></div></div>`;
+// agent-question-inbox U5: a follow-up under a thread's newest answer, to the same member (POST api/ask with
+// `follow_up`: the answer's id). A refusal or network error reads in the box with the text kept; a sent one hands back.
+function FollowUpBox({ q, answer, onSent }) {
+  const [text, setText] = useState(""), [busy, setBusy] = useState(false), [err, setErr] = useState("");
+  const left = ASK_MAX - chatCount(text);
+  const send = async () => {
+    if (busy || !text.trim() || left < 0) return;
+    setBusy(true); setErr("");
+    try { const b = await askSend({ follow_up: answer, text, project: q.project, squad: q.squad, role: q.to }); setBusy(false); onSent(b, text.trim()); }
+    catch (e) { setErr("not sent: " + (e.message || e)); setBusy(false); }
+  };
+  return html`<div class="askbox qa-fubox" data-q="fu-box">
+    <textarea class="ask-in" data-q="fu-in" rows="2" placeholder=${"Follow up with " + q.to + " — it gets this question and answer too"} value=${text}
+      onInput=${(e) => { setText(e.target.value); setErr(""); }}
+      onKeyDown=${(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } }}></textarea>
+    <div class="ask-bar"><span class=${"ask-left" + (left < 0 ? " over" : "")} data-q="fu-left">${left} left</span><span class="sp"></span>
+      <button class="btn sm pri" data-q="fu-send" disabled=${busy || !text.trim() || left < 0} onClick=${send}>${busy ? "Sending…" : "Follow up"}</button></div>
+    ${err && html`<div class="qline warn ask-err" data-q="fu-err">${err}</div>`}</div>`;
+}
+// One card: a question with its answers under it as markdown, then each follow-up (the operator's text, its time) with
+// its answers, oldest first, and the Follow up box under the newest answer once the newest question is answered.
+// `mark` is the state the card shows (a card seen this session keeps `new`).
+function QuestionRow({ q, mark, open, onToggle, onAsked }) {
+  const [sent, setSent] = useState(null);
+  const ups = q.follow_ups || [], all = [q.answers].concat(ups.map((f) => f.answers)).flat();
+  const pending = sent && !ups.some((f) => f.id === sent.id) ? sent : null;
+  const lastQ = ups.length ? ups[ups.length - 1] : q, newest = all.reduce((m, a) => (!m || a.id > m.id ? a : m), null);
+  const canFollow = !pending && lastQ.answers.length > 0 && newest;
+  const age = q.state === "waiting" && !ups.length ? "waiting " + qwhen(q.asked_at).replace(" ago", "") : "asked " + qclock(q.asked_at);
+  const tail = ups.length ? " · last activity " + qclock(q.activity) : q.answers.length ? " · answered " + qclock(q.answers[q.answers.length - 1].answered_at) : "";
+  const waitLine = (st) => html`<div class=${"mut qa-wait " + st} data-q="fu-waiting">${st === "ended" ? "agent ended — no answer" : "waiting for " + q.to}</div>`;
   return html`<div class=${"qa " + mark + (open ? " open" : " folded")} data-q=${"qa-" + q.id}>
     <div class="qa-hd"><button class="qa-tog" data-q="fold" aria-expanded=${open ? "true" : "false"} aria-controls=${"qa-body-" + q.id} onClick=${onToggle}>
-      <span class="qa-chev" aria-hidden="true">${open ? "▾" : "▸"}</span><span class="mono qa-who">${q.squad} / ${q.to}</span><span class="mut qa-when">${age}${q.answers.length ? " · answered " + qclock(q.answers[q.answers.length - 1].answered_at) : ""}</span>
+      <span class="qa-chev" aria-hidden="true">${open ? "▾" : "▸"}</span><span class="mono qa-who">${q.squad} / ${q.to}</span><span class="mut qa-when">${age}${tail}</span>
+      ${ups.length > 0 && html`<span class="mut qa-fun" data-q="fu-count">+${ups.length} follow-up${ups.length > 1 ? "s" : ""}</span>`}
       <span class=${"qa-mark " + mark} data-q="mark">${QSTATE[mark] || mark}</span></button>
       ${q.state === "ended" && html`<button class="btn sm qa-again" data-q="again" onClick=${() => askAgain(q)}>Ask again</button>`}</div>
     <div class="qa-q">${q.text}</div>
     <div class="qa-body" id=${"qa-body-" + q.id} hidden=${!open}>
-    ${q.answers.map((a, i) => html`<div key=${a.id} class=${"qa-a md" + (i ? " later" : "")} data-q="answer" dangerouslySetInnerHTML=${{ __html: mdToHtml(a.body, true) }}></div>`)}</div></div>`;
+    ${q.answers.map((a, i) => html`<${QAnswer} key=${a.id} a=${a} later=${i > 0} />`)}
+    ${ups.map((f) => html`<div key=${f.id} class="qa-fu" data-q="follow-up">
+      <div class="mut qa-at">you followed up · ${qclock(f.asked_at)}</div><div class="qa-q qa-fuq">${f.text}</div>
+      ${f.answers.map((a, i) => html`<${QAnswer} key=${a.id} a=${a} later=${i > 0} />`)}
+      ${!f.answers.length && waitLine(f.state)}</div>`)}
+    ${pending && html`<div class="qa-fu" data-q="follow-up"><div class="mut qa-at">you followed up · just now</div><div class="qa-q qa-fuq">${pending.text}</div>${waitLine("waiting")}</div>`}
+    ${canFollow && html`<${FollowUpBox} key=${newest.id} q=${q} answer=${newest.id} onSent=${(b, text) => { setSent({ id: Number(b.id), text }); if (onAsked) onAsked(); }} />`}
+    </div></div>`;
 }
 // The operator's fold choices, kept in localStorage: the newest 200 question ids, [id, open] in the order they were set.
 const QFOLD_KEY = "ds.qfold";
@@ -4091,7 +4157,7 @@ function QuestionList({ project, squad, state, squads }) {
     ${err && html`<div class="qline warn" data-q="error">${err} <button class="btn sm" data-q="retry" onClick=${() => load()}>Retry</button></div>`}
     ${!err && rows && !rows.length && html`<div class="mut qempty" data-q="empty">${filtered ? "No question matches these filters." : "No question yet. Ask one above: the answer lands here."}</div>`}
     ${rows && rows.length > 0 && html`<div class="qfold-all"><button class="btn sm" data-q="open-all" onClick=${() => choose(rows.map((q) => [q.id, true]))}>Open all</button> <button class="btn sm" data-q="close-all" onClick=${() => choose(rows.map((q) => [q.id, false]))}>Close all</button></div>`}
-    ${(rows || []).map((q) => { const mark = fresh.current.has(q.id) ? "new" : q.state, o = openOf(q, mark); return html`<${QuestionRow} key=${q.id} q=${q} mark=${mark} open=${o} onToggle=${() => choose([[q.id, !o]])} />`; })}
+    ${(rows || []).map((q) => { const mark = fresh.current.has(q.id) ? "new" : q.state, o = openOf(q, mark); return html`<${QuestionRow} key=${q.id} q=${q} mark=${mark} open=${o} onToggle=${() => choose([[q.id, !o]])} onAsked=${() => load(undefined, true)} />`; })}
     ${older != null && !err && html`<button class="btn sm" data-q="q-older" disabled=${busy} onClick=${() => load(older)}>older ›</button>`}</div>`;
 }
 // A squad's detail: its questions, with the count of answers not seen yet (a read that marks nothing) and a link to
@@ -4956,6 +5022,33 @@ function SkillsTab({ project, toast }) {
     <div class="rt-save"><button class="btn pri" disabled=${dirtyRoles.length === 0 || saving} onClick=${saveAll}>${saving ? "Saving…" : dirtyRoles.length ? "Save " + dirtyRoles.length + " change" + (dirtyRoles.length > 1 ? "s" : "") : "Save"}</button></div></div>`}</div>`;
 }
 
+// The header's project picker: the project name with a ▾ opens the host's project boards, each a link to that
+// board on the page's own host name (a stopped board is greyed and names the command that starts it).
+function ProjectPicker({ data }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    const off = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    const esc = (e) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", off); document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", off); document.removeEventListener("keydown", esc); };
+  }, [open]);
+  const boards = data.boards || [];
+  const name = data.project || "";
+  const others = boards.filter((b) => !b.current);
+  const ext = data.project_url ? html` <a class="plink" href=${data.project_url} target="_blank" rel="noopener" title=${data.project_url}><span class="ext">↗</span></a>` : "";
+  if (!others.length) return html`${name}${ext}`;
+  const rowOf = (b) => {
+    const text = b.label == null ? "All projects" : b.label;
+    if (b.current) return html`<span class="row cur" key=${text} title="this board">${text} ✓</span>`;
+    if (!b.running) return html`<span class="row off" key=${text} title=${"not running: bin/board/board.sh " + (b.label || "") + " --serve"}>${text}</span>`;
+    return html`<a class="row" key=${text} href=${location.protocol + "//" + location.hostname + ":" + b.port + "/"}>${text}</a>`;
+  };
+  return html`<span class="pick" ref=${ref}><button type="button" class="pick-btn" aria-haspopup="menu" aria-expanded=${open} title="Switch to another project's board"
+    onClick=${() => setOpen(!open)}>${name || "All projects"} ▾</button>${open && html`<span class="pick-menu" role="menu">${boards.map(rowOf)}</span>`}</span>${ext}`;
+}
+
 function App() {
   const [data, setData] = useState(null);
   const [err, setErr] = useState(null);         // {msg, since, lost} while /board.json fails; lost: no answer at all
@@ -5168,7 +5261,7 @@ function App() {
   return html`<div class="wrap">
     <div class="hdr">
       <h1>dev-studio</h1>
-      <span class="meta">${[data.project && html`project ${data.project_url ? html`<a class="plink" href=${data.project_url} target="_blank" rel="noopener" title=${data.project_url}>${data.project}<span class="ext"> ↗</span></a>` : data.project}`,
+      <span class="meta">${[data.project ? html`project <${ProjectPicker} data=${data} />` : (data.boards || []).some((b) => !b.current) && html`<${ProjectPicker} data=${data} />`,
         !M && data.live_worktrees != null && data.live_worktrees + " worktrees",
         !M && data.capacity && data.capacity.count + " " + data.capacity.label,
         data.spent_total && html`<span title="price-weighted tokens, all squads of the project, archived included">spent ≈${fmtTok(data.spent_total.spent)} since ${dayOf(data.spent_total.since)}</span>`,

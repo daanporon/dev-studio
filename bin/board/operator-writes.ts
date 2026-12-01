@@ -11,7 +11,8 @@ import type { Row, Store } from "../loop/core/store.ts";
 import { answer as answerQuestion, operatorVia, pressRefused, type Via } from "../loop/messages/questions.ts";
 import { isHidden } from "../loop/chat/permission.ts";
 import { chatProblem } from "../loop/chat/limits.ts";
-import { askQuestion, askTarget, askText, markSeen, newAnswerCount } from "../loop/messages/asked.ts";
+import { askQuestion, askTarget, askText, followUpThread, markSeen, newAnswerCount } from "../loop/messages/asked.ts";
+import { roleName } from "../loop/messages/messages.ts";
 import { CHAT_FILE_NAME, CHAT_FILES_MAX, START_FILES_MAX, START_TOPIC, chatFileGone } from "../loop/chat/files.ts";
 import { chatMember } from "./board-data.ts";
 import { paused } from "../loop/pause/pause.ts";
@@ -166,18 +167,33 @@ export function chatCore(s: Store, b: any, via: string, o: WriteOpts = {}): Row 
 // into a terminal here, and waking the member is the messages reconciler's job, with its own pause rules. The via (`board`
 // or `mcp:<client>`) goes on the row's `message_sent` event. The answer is the member's `ds msg reply`; the 202 carries
 // the question's message id.
-export type AskInput = { project: string; squad: string; role: string; text: string };
+// {follow_up: <answer id>, text, project?, squad?, role?} (agent-question-inbox U5): a follow-up under that answer, to
+// the thread's member (asked.ts followUpThread); project, squad and role come from the thread, and one given that
+// differs is refused.
+export type AskInput = { project: string; squad: string; role: string; text: string; follow_up?: number };
 export function askFields(b: any, via: string): AskInput {
   checkVia(via);
-  const project = b?.project, squad = b?.squad ?? b?.topic, role = b?.role ?? "thinker";
-  if (!NAME.test(project ?? "") || !NAME.test(squad ?? "")) no(400, "need project and squad");
-  if (typeof role !== "string" || !/^[a-z]+(-[A-Za-z0-9._-]+)?$/.test(role) || role.length > 80) no(400, "role is a squad member's role, e.g. thinker or builder-<unit>");
+  const fu = b?.follow_up ?? null;
+  if (fu !== null && !(Number.isInteger(fu) && fu > 0)) no(400, "follow_up is the id of the answer you follow up on");
+  // A follow-up takes its member from the thread: nothing defaults, and only what is given is checked.
+  const project = b?.project ?? null, squad = b?.squad ?? b?.topic ?? null, role = b?.role ?? (fu ? null : "thinker");
+  const bad = (v: unknown) => !NAME.test(typeof v === "string" ? v : "");
+  if (fu ? (project !== null && bad(project)) || (squad !== null && bad(squad)) : bad(project) || bad(squad)) no(400, "need project and squad");
+  if (role !== null && (typeof role !== "string" || !/^[a-z]+(-[A-Za-z0-9._-]+)?$/.test(role) || role.length > 80)) no(400, "role is a squad member's role, e.g. thinker or builder-<unit>");
   const t = askText(b?.text);
   if ("error" in t) no(400, t.error);
-  return { project, squad, role, text: (t as { text: string }).text };
+  return { project: project ?? "", squad: squad ?? "", role: role ?? "", text: (t as { text: string }).text, ...(fu ? { follow_up: fu } : {}) };
 }
 export function askCore(s: Store, b: any, via: string): Row {
   const f = askFields(b, via);
+  if (f.follow_up) {
+    const t = followUpThread(s, f.follow_up);
+    if ("error" in t) return no(t.status, t.error);
+    const th = { project: t.to.project, squad: t.to.squad, role: roleName(t.to.role, t.to.suffix) };
+    for (const k of ["project", "squad", "role"] as const)
+      if (f[k] && f[k] !== th[k]) no(409, `#${f.follow_up} is in ${th.project}/${th.squad}/${th.role}: a follow-up goes to the same member (ask ${f[k]} a new question instead)`);
+    return askQuestion(s, { to: t.to, text: f.text, via, followUp: t });
+  }
   const to = askTarget(s, f.project, f.squad, f.role);
   if ("error" in to) no(to.status, to.error);
   return askQuestion(s, { to: (to as { to: any }).to, text: f.text, via });

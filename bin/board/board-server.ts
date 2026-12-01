@@ -1389,13 +1389,16 @@ function askedGet(url: URL) {
   return "error" in r ? json(400, { error: r.error }) : json(200, r);
 }
 // POST /api/ask {project, squad, role?, text}: one question to a running member (operator-writes.ts askCore), 202 {ok, id: message id}.
+// {follow_up: <answer id>, text, project?, squad?, role?}: a follow-up to that answer's member; a scoped board fills in
+// its own project and squad, so a thread outside the scope is refused by askCore's thread check.
 async function askPost(req: Request) {
   const pr = await readPost(req);
   if ("r" in pr) return pr.r;
-  if ((scope.project && scope.project !== pr.b.project) || (scope.topic && scope.topic !== (pr.b.squad ?? pr.b.topic))) return json(403, { error: "target is outside this board's scope" });
-  const pre = refused(() => askFields(pr.b, "board"));
+  const b = pr.b && pr.b.follow_up != null ? { ...pr.b, project: pr.b.project ?? (scope.project || null), squad: pr.b.squad ?? pr.b.topic ?? (scope.topic || null) } : pr.b;
+  if ((scope.project && scope.project !== b.project) || (scope.topic && scope.topic !== (b.squad ?? b.topic))) return json(403, { error: "target is outside this board's scope" });
+  const pre = refused(() => askFields(b, "board"));
   if (pre) return pre;
-  return write((s) => askCore(s, pr.b, "board"));
+  return write((s) => askCore(s, b, "board"));
 }
 // POST /api/asked-seen {project?, ids}: the operator saw the answers to these questions; 200 {seen, new_answers}.
 async function askedSeenPost(req: Request) {
