@@ -57,6 +57,10 @@ run on a throwaway project on tmux with one git squad and one Treehouse squad (t
 - **Found:** `ds remove-project` does not release a Treehouse pool; it refused on the five slot folders and
   suggested `git worktree remove`, which would leave treehouse's metadata wrong. A follow-up unit is needed.
 
+## Codex and Muse on tmux
+
+The agents trial ([trial-agents.md](trial-agents.md)) is written and waits for a Codex and a Muse account; its start time, crash and restart numbers are not measured yet.
+
 ## Recommendation
 
 **Run tmux next, with `worktree_provider` left at `git`.** The live numbers kept the backend choice and
