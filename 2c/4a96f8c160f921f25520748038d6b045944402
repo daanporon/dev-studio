@@ -1,0 +1,19 @@
+bin/README.md
+  s_466a4ec0424fc6::t_6ee521981b4a0d 184
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2c4a96f8c160f921f25520748038d6b045944402",
+  "prompts": {},
+  "sessions": {
+    "s_466a4ec0424fc6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "eb1df812-5aca-4e2a-9217-711f4f327bc5",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Daan Poron <daan@poron.be>"
+    }
+  }
+}
