@@ -128,6 +128,16 @@ describe("runChecks", () => {
     expect(by("disk")).toEqual(["fail"]);
   });
 
+  test("the repo check reads owner/name.git once per repo and skips a project without a name", async () => {
+    const s = open(temp()); stores.push(s);
+    const ins = (l: string, o: string | null, n: string | null) => s.db.run("INSERT INTO projects (label, owner, name, observed_at) VALUES (?, ?, ?, 1)", [l, o, n]);
+    ins("a", "acme", "widgets"); ins("b", "example", "gadgets"); ins("c", "acme", "widgets"); ins("d", "someone", null);
+    const asked: string[] = [];
+    const run: Run = async (cmd) => { if (cmd[1] === "ls-remote") asked.push(cmd[2]!); return { rc: 0, out: "", err: "" }; };
+    await runChecks(s, { side: false, deps: deps({ run }), roots: [] });
+    expect(asked.sort()).toEqual(["https://github.com/acme/widgets.git", "https://github.com/example/gadgets.git"]);
+  });
+
   test("a check that does not answer within the cap is one failed line, the rest still answer", async () => {
     const s = open(temp()); stores.push(s);
     const d = deps({ have: ["git", "bun", "jq", "gh"], run: () => new Promise(() => {}) });
