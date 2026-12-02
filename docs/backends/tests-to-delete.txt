@@ -1,0 +1,15 @@
+tests/board-run.sh
+tests/board-serve-run.sh
+tests/directory-run.sh
+tests/loop/coordinator.test.ts
+tests/loop/inproc.test.ts
+tests/loop/link-split-commands-run.test.ts
+tests/loop/liveness-run.test.ts
+tests/loop/own-sender.test.ts
+tests/loop/pause-run.test.ts
+tests/loop/rebind.test.ts
+tests/loop/relay.test.ts
+tests/loop/run-keep.test.ts
+tests/loop/shadow.test.ts
+tests/send-role-run.sh
+tests/watch-run.sh

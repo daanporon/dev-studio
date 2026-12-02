@@ -50,7 +50,6 @@ read_inbox() { # <wait:0|1> <ms> <ack>
 case "$1" in
   current) printf '%s\n' "${FAKE_CURRENT-wtB}" ;;
   ping) exit "${FAKE_PING_RC:-0}" ;;
-  run-coordinator) [ ! -f "$W/holder" ] || cat "$W/holder" ;;
   worker-states) [ ! -f "$W/states" ] || cat "$W/states"; exit "${FAKE_STATES_RC:-0}" ;;
   inbox-wait-self) read_inbox 1 "$2" "${3:-}" ;;
   inbox-wait) read_inbox 1 "$3" "${4:-}" ;;
@@ -188,10 +187,9 @@ EOS
 c_lead_poll() { lead_world; W_ proj topicA --poll; FAKE_READ_RC=5 W_ proj topicA --poll; }
 c_lead_fail() { lead_world; FAKE_READ_RC=6 FAKE_STATES_RC=1 W_ proj topicA 1; : > "$W/states"; FAKE_READ_RC=6 W_ proj topicA 1; }
 c_lead_quiet() {
-  lead_world; printf 'term_loop\n' > "$W/holder"
+  lead_world
   W_ proj topicA 1; W_ proj topicA 1; W_ proj topicA 1 --full
   sed -i 's/^wtLead\tworking/wtLead\tidle/' "$W/states"; W_ proj topicA 1 --ack dlv_0; W_ proj topicA 1
-  ORCA_TERMINAL_HANDLE=term_loop W_ proj topicA 1
 }
 c_finished() {
   # squad-done-definition U1 changed the ★ finished rule (a held unit is open work) and its text (wrapping
@@ -261,7 +259,7 @@ same "watch: Lead tick (team, units, PRs, questions)"       c_lead
 same "watch: Lead sees the squad as it is after the wait" c_lead_wake
 same "watch: Lead --poll"                                   c_lead_poll
 same "watch: Lead with the inbox and states unreadable"     c_lead_fail
-same "watch: Lead in a loop-run squad (quiet, --full)"      c_lead_quiet
+same "watch: Lead quiet ticks, --full"                     c_lead_quiet
 same "watch: finished and legacy squads"                    c_finished
 same "ask-operator: refusals"                               c_ao_bad
 same "ask-operator: no run_id"                              c_ao_norun

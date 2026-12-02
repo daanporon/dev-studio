@@ -271,19 +271,15 @@ describe("main's checks of a split or newly forwarded call", () => {
     expect(call(s, ["ship-mode-ts", "realp", "direct-PR"])).toMatchObject({ ok: false });
     expect(call(s, ["ship-mode-ts", "otherp"])).toMatchObject({ ok: false });
     for (const op of ["send", "send-worker", "reply", "ask"]) expect(call(s, ["orch-ts", op, "x"])).toMatchObject({ ok: true });
-    for (const op of ["worker-done", "gate-create", "run-coordinator"]) expect(call(s, ["orch-ts", op])).toMatchObject({ ok: false });
+    for (const op of ["worker-done", "gate-create"]) expect(call(s, ["orch-ts", op])).toMatchObject({ ok: false });
     expect(call(s, ["ds-feedback-ts", "the board was slow"])).toMatchObject({ ok: true });
   });
 
-  test("orch.sh send, send-worker and ask reach only the member's own project", () => {
+  test("orch.sh send-worker reaches only the member's own project", () => {
     const s = store();
-    put(s, "squads", { id: 2, project: "otherp", topic: "oq", status: "active", run_id: "run_other" });
+    put(s, "squads", { id: 2, project: "otherp", topic: "oq", status: "active" });
     put(s, "members", { id: 4, project: "otherp", squad: "oq", role: "builder", suffix: "x", wt: "local::/w/other", host: "local", status: "running", gen: "g4" });
-    s.db.run("UPDATE squads SET run_id = 'run_own' WHERE id = 1");
-    expect(call(s, ["orch-ts", "send", "run_own", "subj", "body"])).toMatchObject({ ok: true });
     expect(call(s, ["orch-ts", "send-worker", "/w/lead", "subj", "body"])).toMatchObject({ ok: true });
-    expect(call(s, ["orch-ts", "send", "run_other", "subj", "body"])).toMatchObject({ ok: false, code: EXIT.refused });
-    expect(call(s, ["orch-ts", "ask", "run_other", "q"])).toMatchObject({ ok: false, code: EXIT.refused });
     expect(call(s, ["orch-ts", "send-worker", "/w/other", "subj", "body"])).toMatchObject({ ok: false, code: EXIT.refused });
   });
 
@@ -443,8 +439,8 @@ describe("on a side host", () => {
     const w = await worktree(false);
     const m = await mainUp(`s1::${w.dir}`), side = await sideUp(m);
     const st = join(side.root, "realp", "squads", "sq.json"), mainSt = join(m.root, "realp", "squads", "sq.json");
-    // ask-operator only queues on a live squad's state file (one with a Run).
-    writeFileSync(mainSt, JSON.stringify({ ...JSON.parse(readFileSync(mainSt, "utf8")), run_id: "run_1" }));
+    // ask-operator only queues on a live squad's state file: this one's loop.db row is off Orca.
+    m.store.db.run("UPDATE squads SET backend = 'tmux' WHERE id = 1");
     const hook = join(side.root, "hook.json");
     writeFileSync(hook, JSON.stringify({ tool_name: "AskUserQuestion", tool_use_id: "toolu_abcdefgh12345678", transcript_path: join(w.dir, "t.jsonl"),
       tool_input: { questions: [{ header: "Pick", question: "Which way?", multiSelect: false, options: [{ label: "Left", description: "go left" }, { label: "Right", description: "go right" }] }] } }));
@@ -465,7 +461,7 @@ describe("on a side host", () => {
     const w = await worktree(false);
     const m = await mainUp(`s1::${w.dir}`), side = await sideUp(m);
     const st = join(side.root, "realp", "squads", "sq.json"), mainSt = join(m.root, "realp", "squads", "sq.json");
-    writeFileSync(mainSt, JSON.stringify({ ...JSON.parse(readFileSync(mainSt, "utf8")), run_id: "run_1" }));
+    m.store.db.run("UPDATE squads SET backend = 'tmux' WHERE id = 1");
     const transcript = join(side.root, "t.jsonl"), hook = join(side.root, "hook.json"), input = { command: "rm -r build" };
     writeFileSync(transcript, JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id: "toolu_abcdefghperm0001", name: "Bash", input }] } }) + "\n");
     writeFileSync(hook, JSON.stringify({ tool_name: "Bash", tool_input: input, transcript_path: transcript, cwd: w.dir }));
