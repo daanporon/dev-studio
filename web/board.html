@@ -87,7 +87,7 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 .evctl label{display:inline-flex;gap:4px;align-items:center;font-size:12px;color:var(--mut)} .evdata{margin:0;padding:12px 16px;overflow:auto;font:12px var(--mono);white-space:pre-wrap;word-break:break-all}
 .live-list{border-left:3px solid var(--amber);background:var(--amber-bg);padding:8px 12px;border-radius:4px;font:12px var(--mono);margin:0 0 12px}
 .tbl{background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden}
-.row{display:grid;grid-template-columns:28px minmax(160px,2.4fr) minmax(100px,130px) minmax(220px,3.2fr) minmax(90px,150px) minmax(70px,110px) minmax(60px,84px) 40px;align-items:center;gap:12px;padding:10px 16px;border-top:1px solid var(--line);border-left:3px solid transparent}
+.row{display:grid;grid-template-columns:28px minmax(160px,2.4fr) minmax(100px,130px) minmax(220px,3.2fr) minmax(90px,150px) minmax(70px,110px) minmax(60px,84px) 72px;align-items:center;gap:12px;padding:10px 16px;border-top:1px solid var(--line);border-left:3px solid transparent}
 .row.head{border-top:0;font:500 11px var(--mono);letter-spacing:.06em;color:var(--mut);text-transform:uppercase}
 .row.squad{cursor:pointer} .row.squad:hover{background:#181d25}
 .row.need{border-left-color:var(--amber)} .row.open{border-left-color:var(--blue);background:#171c25} .row.held{opacity:.55}
@@ -127,7 +127,7 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 .acts{display:inline-flex;flex:none} .acts-btn{padding:1px 8px;line-height:1.3}
 .amenu{position:fixed;z-index:60;display:flex;flex-direction:column;align-items:stretch;gap:2px;min-width:170px;padding:4px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.45);white-space:normal;text-align:left}
 .amenu[hidden]{display:none} .amenu .pause-ctl{display:contents} .amenu .btn{text-align:left;border-color:transparent;background:transparent;white-space:normal}
-.amenu .btn.red{color:var(--red);background:transparent;border-color:transparent;font-weight:400} .amenu .sep{height:1px;margin:3px 4px;background:var(--line)} .c-menu{text-align:right;justify-self:end}
+.amenu .btn.red{color:var(--red);background:transparent;border-color:transparent;font-weight:400} .amenu .sep{height:1px;margin:3px 4px;background:var(--line)} .c-menu{display:flex;justify-content:flex-end;gap:4px;text-align:right;justify-self:end}
 .amenu .btn:hover:not([disabled]),.amenu .btn:focus-visible{border-color:var(--line);background:var(--panel)} .amenu .btn[disabled]{opacity:.5;cursor:default}
 .amenu .flag,.amenu .pause-note{align-self:flex-start;margin:2px 9px;font-size:11px}
 .crew .m .ovr{display:flex;flex-wrap:nowrap;gap:4px;align-items:center;justify-content:flex-end;overflow:visible;white-space:normal}
@@ -448,10 +448,10 @@ button.fchip,button.gtog{display:inline-flex;align-items:center;justify-content:
 @media (max-width:1000px){.qrow{grid-template-columns:80px minmax(0,1fr) 48px}.qrow .sq,.qrow .fr{display:none}
   .box .qrow{grid-template-columns:72px minmax(0,1fr) 48px}.box .qrow .fr{display:none}
   .dgrid{grid-template-columns:1fr}
-  .row{grid-template-columns:20px minmax(0,1fr) 110px 36px;}.row>.c-units,.row>.c-prs,.row>.c-open,.row>.c-spent,.unitkey{display:none}.detail{padding-left:16px}.wrap{padding:16px}}
+  .row{grid-template-columns:20px minmax(0,1fr) 110px 72px;}.row>.c-units,.row>.c-prs,.row>.c-open,.row>.c-spent,.unitkey{display:none}.detail{padding-left:16px}.wrap{padding:16px}}
 @media (max-width:600px){
   /* mobile-layout-fixes U2: a squad row is two lines: chevron, name, menu; then the phase pill and the framing line. */
-  .row.squad{grid-template-columns:20px auto minmax(0,1fr) 44px;gap:4px 8px;align-items:center}
+  .row.squad{grid-template-columns:20px auto minmax(0,1fr) 92px;gap:4px 8px;align-items:center}
   .row.squad>.caret{grid-column:1;grid-row:1}
   .row.squad>div:nth-child(2){display:contents}
   .row.squad .topic{grid-column:2/4;grid-row:1;min-width:0;overflow-wrap:break-word;word-break:normal}
@@ -3012,7 +3012,7 @@ const chatNewReply = (project, m) => m.reply_at != null && lstore.get(chatSeenKe
 const chatMailTip = (m) => m.unread + " unread · " + m.reply_due + " waiting for a reply";
 const chatMemberAria = (m, mail, fresh) => m.label + (mail > 0 ? ", " + mail + " mail" : "") + (fresh ? ", new reply" : "");
 // The member a chat lands on in a squad (chat-mode-squad-switching U3): the live member with `role` when there is one, else
-// its Thinker, else its Lead, each unsuffixed first. A squad switch passes the shown member's role; SquadMenu passes none.
+// its Thinker, else its Lead, each unsuffixed first. A squad switch passes the shown member's role; SquadChat passes none.
 const squadLanding = (s, role) => {
   const live = ((s && s.members) || []).filter((m) => m.wt);
   const of = (r) => { const l = live.filter((m) => m.role === r); return l.find((m) => !m.suffix) || l[0] || null; };
@@ -3954,9 +3954,17 @@ function DependencyWait({ s, m, prerequisites, toast, close }) {
     <div class="qfoot"><span class="err">${error}</span><span class="sp"></span><button class="btn pri" disabled=${busy || !selected.size} onClick=${send}>${busy ? "Recording…" : "Checkpoint and wait"}</button></div>
   </div></div>`;
 }
-// The squad row's ⋯ menu (squad-priority U2, U4): chat (squad-menu-chat U1), pause/resume, events, focus, the restarts, suspend, then archive in red after a divider. Built like the unit menu
+// The squad row's 💬 (chat-mode-squad-switching U5): the chat on the squad's Thinker (the unsuffixed one first), else its Lead;
+// the panel's switchers reach the others. It sits inside the squad's box, so a click never toggles the squad.
+function SquadChat({ s, onChat }) {
+  if (suspendedLike(s)) return null;
+  const mate = squadLanding(s), name = "Chat with " + (mate && mate.role === "lead" ? "Lead" : "Thinker");
+  return html`<span class="acts" onClick=${(e) => e.stopPropagation()}><button class="btn sm acts-btn squad-chat" aria-label=${name} disabled=${!mate} title=${mate ? name : "No Thinker or Lead of this squad is running"}
+    onClick=${() => onChat({ project: s.label, topic: s.topic, wt: mate.wt, label: mate.label || mate.role })}>💬</button></span>`;
+}
+// The squad row's ⋯ menu (squad-priority U2, U4): ask, pause/resume, events, focus, the restarts, suspend, then archive in red after a divider. Built like the unit menu
 // above (position:fixed, closes after a choice, on a click outside and on Escape); it sits inside the squad's box, so a click never toggles the squad.
-function SquadMenu({ s, toast, onChat }) {
+function SquadMenu({ s, toast }) {
   const [open, setOpen] = useState(false), [pos, setPos] = useState(null);
   const wrap = useRef(null), trigger = useRef(null), menu = useRef(null);
   const close = (refocus) => { setOpen(false); setPos(null); if (refocus && trigger.current) trigger.current.focus(); };
@@ -3991,16 +3999,14 @@ function SquadMenu({ s, toast, onChat }) {
   };
   const parked = suspendedLike(s), label = "Actions for squad " + s.topic;
   const others = s.focus_squad && s.focus_squad !== s.topic ? s.focus_squad : null;
-  // Chat opens on the Thinker (the unsuffixed one first), else the Lead; the panel's switcher reaches the others.
+  // Ask goes to the member the row's 💬 opens.
   const mate = squadLanding(s);
   const mateName = mate && mate.role === "lead" ? "Lead" : "Thinker";
   return html`<span class="acts" ref=${wrap} onClick=${(e) => e.stopPropagation()} onBlur=${(e) => { if (open && e.relatedTarget && !wrap.current.contains(e.relatedTarget)) close(false); }}>
     <button ref=${trigger} class="btn sm acts-btn squad-menu" aria-haspopup="menu" aria-expanded=${open ? "true" : "false"} aria-label=${label} title="More squad actions" onClick=${() => (open ? close(false) : setOpen(true))}>⋯</button>
     <div ref=${menu} class="amenu" role="menu" aria-label=${label} hidden=${!open}
       style=${pos ? { top: pos.top + "px", right: pos.right + "px", maxWidth: pos.maxWidth + "px" } : undefined}
-      onClick=${(e) => { const b = e.target.closest("button"); if (b) close(!b.classList.contains("squad-chat") && !b.classList.contains("squad-ask")); }}>
-      ${!parked && html`<button class="btn sm squad-chat" disabled=${!mate} title=${mate ? "Chat with this squad's " + mateName + "; switch to anyone else in the panel" : "No Thinker or Lead of this squad is running"}
-        onClick=${() => onChat({ project: s.label, topic: s.topic, wt: mate.wt, label: mate.label || mate.role })}>Chat with ${mateName}</button>`}
+      onClick=${(e) => { const b = e.target.closest("button"); if (b) close(!b.classList.contains("squad-ask")); }}>
       ${!parked && html`<button class="btn sm squad-ask" data-q="squad-ask" disabled=${!mate} title=${mate ? "Ask this squad's " + mateName + " a question without opening the chat; the answer lands on Questions" : "No Thinker or Lead of this squad is running"}
         onClick=${() => openAsk({ project: s.label, squad: s.topic, role: askRole(mate) })}>Ask ${mateName}…</button>`}
       ${!parked && html`<${PauseControls} target=${{ scope: "squad", project: s.label, topic: s.topic }} pause=${s.pause} label=${"squad " + s.label + "/" + s.topic} toast=${toast} />`}
@@ -5583,7 +5589,7 @@ function App() {
             <span class="c-prs"><${PrsCell} s=${s} st=${x} /></span>
             <${OpenCell} s=${s} onGo=${() => { if (!isOpen) toggle(k); setTimeout(() => { const el = document.getElementById("sqx-" + k); if (el && el.scrollIntoView) el.scrollIntoView({ block: "nearest" }); }, 60); }} />
             <${SpentCell} r=${s.spent_since} />
-            <span class="c-menu"><${SquadMenu} s=${s} toast=${setToast} onChat=${(c) => openChat({ ...c, focus: true })} /></span>
+            <span class="c-menu"><${SquadChat} s=${s} onChat=${(c) => openChat({ ...c, focus: true })} /><${SquadMenu} s=${s} toast=${setToast} /></span>
           </div>
           ${isOpen && html`<${Detail} s=${s} onPlan=${setPlan} planOpen=${!!plan} toast=${setToast} setAsk=${setAsk} askKeys=${askKeys} prerequisites=${data.prerequisites} flow=${data.flow} openChat=${openChat} chatOpen=${!!chat} />`}
         </${React.Fragment}>`; })}

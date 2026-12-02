@@ -671,7 +671,7 @@ in its terminal — your reply is a normal turn, no wake needed — and the Lead
 answer down to the asker (`orchestration reply`). Only a genuinely cross-squad question
 lands in the Studio's own inbox. See `conventions/escalation.md`.
 
-**Chat with a member from the board.** A crew member's **⋯ → chat** and a question card's
+**Chat with a member from the board.** A squad row's **💬** button (next to its ⋯; it opens the squad's Thinker, the Lead when no Thinker runs), a crew member's **⋯ → chat** and a question card's
 **Chat with <asker>** open a Chat panel: that member's recent turns as the loop last read
 them (the newest 20, secrets redacted, tool calls as one muted line; a Muse member shows
 its screen tail) and your recent chats with where each one is: `queued` (with why, e.g.
