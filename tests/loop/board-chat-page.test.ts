@@ -383,6 +383,8 @@ const stopBtn = (root: any) => nodes(root).find((n) => n.strings.includes("chat-
 const cardOf = (root: any) => nodes(root).find((n) => n.strings.startsWith("<div class=\u0000>") && n.values[0] && String(n.values[0]).startsWith("chat-dock "));
 const dockOf = (root: any): string | null => cardOf(root) ? String(cardOf(root).values[0]).slice("chat-dock ".length) : null;
 const lineBtn = (root: any) => nodes(root).find((n) => n.strings.includes("chat-dline"));
+// The card starts folded: the operator's click on the folded line opens it.
+const openCard = (p: any) => { fnIn(lineBtn(p.render()))(); return p.render(); };
 const questionView = (root: any) => nodes(root).find((n) => n.strings.includes("data-chat-question"));
 const dockBtn = (root: any, cls: string) => nodes(root).find((n) => n.strings.includes(cls) && n.strings.startsWith("<div class=\"chat-dhd\""));
 const hasKeyRow = (root: any) => nodes(root).some((n) => n.strings.includes('class="chat-keys"'));
@@ -419,7 +421,7 @@ test("chat-view-switcher U1: the header has no view switch; on a phone the scree
     p.setData(idle);
     expect(scrToggle(p.render())).toBeUndefined();
     p.setData({ ...idle, questions: [bq("q1")], screen: { tail: "x", menu: 0, at: T, age_s: 1 } });
-    let root = p.render();
+    let root = openCard(p);
     expect(headerText(root)).not.toMatch(/chat-seg|chat-scr|Question|Screen/);
     const row = nodes(root).find((n) => n.strings.includes('class="chat-row"'));
     expect(row.values).toContain(scrToggle(root));
@@ -463,11 +465,15 @@ test("U19: Chat never shows a key row; idle has no Stop; working has a round ■
   expect(line.strings).not.toContain("err");
 });
 
-test("U19: a menu on the member's screen opens the docked card; folded it is one line with no key row; tapping the line opens it", () => {
+test("U19: a menu on the member's screen starts folded as one line with no key row; tapping the line opens it, ▾ folds it", () => {
   const p = panel();
   p.render();
   p.setData({ ...idle, screen: { tail: menuTail, menu: 3, prompt: ["Do you want to proceed?"], options: ["Yes", "No", "Other"], at: T, age_s: 1 } });
   let root = p.render();
+  expect(dockOf(root)).toBe("folded");
+  expect(questionView(root)).toBeUndefined();
+  expect(flat(lineBtn(root))).toContain("Do you want to proceed?");
+  root = openCard(p);
   expect(dockOf(root)).toBe("open");
   expect(questionView(root)).toBeDefined();
   expect(hasKeyRow(root)).toBe(false);
@@ -782,28 +788,32 @@ const qoptions = (p: any, root: any) => component(p.mod.QOptions, root);
 const optBtns = (root: any) => nodes(root).filter((n) => n.strings.startsWith("<button key=") && n.strings.includes("<span class=\"n\">"));
 const qopts = (root: any) => nodes(root).filter((n) => n.strings.includes("chat-qopt") || n.values.some((v: any) => typeof v === "string" && v.includes("chat-qopt")));
 
-test("U2: a blocking board question opens the card once; the fold holds until a new since; a non-blocking one starts folded", () => {
+test("U2: a blocking board question starts folded; opened, it stays open when a new since arrives; a non-blocking one starts folded", () => {
   const p = panel();
   p.render();
   p.setData({ ...idle, questions: [bq("q1")] });
   let root = p.render();
+  expect(dockOf(root)).toBe("folded");
+  expect(questionView(root)).toBeUndefined();
+  expect(flat(lineBtn(root))).toContain("builder-x asks: Title q1");
+  root = openCard(p);
   expect(dockOf(root)).toBe("open");
   expect(flat(questionView(root))).toContain("Title q1");
   expect(flat(questionView(root))).toContain("Question q1?");
   expect(flat(cardOf(root))).toContain("builder-x asks");
   expect(flat(cardOf(root))).not.toContain("1 of 1");
   expect(hasKeyRow(root)).toBe(false);
-  // The operator folds it: it stays folded while the same asking is open (opened once).
+  // A new asking (another since) leaves the opened card open.
+  p.setData({ ...idle, questions: [bq("q1", { since: "2026-11-25T11:00:00Z" })] });
+  expect(dockOf(p.render())).toBe("open");
+  // The operator folds it: a new asking updates the line and does not unfold it.
   pressFold(p);
-  p.setData({ ...idle, questions: [bq("q1")] });
+  p.setData({ ...idle, questions: [bq("q1", { since: "2026-11-25T12:00:00Z", title: "Title again" })] });
   root = p.render();
   expect(dockOf(root)).toBe("folded");
   expect(questionView(root)).toBeUndefined();
-  expect(flat(lineBtn(root))).toContain("builder-x asks: Title q1");
-  // A new asking (another since) opens it again.
-  p.setData({ ...idle, questions: [bq("q1", { since: "2026-11-25T11:00:00Z" })] });
-  expect(dockOf(p.render())).toBe("open");
-  // Non-blocking: no auto-open, the folded line.
+  expect(flat(lineBtn(root))).toContain("builder-x asks: Title again");
+  // Non-blocking: the folded line too.
   const n = panel();
   n.render();
   n.setData({ ...idle, questions: [bq("q2", { blocking: false })] });
@@ -814,12 +824,13 @@ test("U2: a blocking board question opens the card once; the fold holds until a 
   expect(dockOf(n.render())).toBe("open");
 });
 
-test("chat-view-switcher U1: ⤢ fills the panel and ⤡ returns; ⤢ holds until a new blocking item; answering folds the card", async () => {
+test("chat-view-switcher U1: ⤢ fills the panel and ⤡ returns; ⤢ holds over a new blocking item; answering folds the card", async () => {
   const p = panel();
   p.render();
   p.setData({ ...idle, questions: [bq("q1")] });
   const box = (root: any) => root.values[1];
   expect(box(p.render())).toBe("mbox chat");
+  openCard(p);
   pressFull(p);
   p.setData({ ...idle, questions: [bq("q1")] });
   let root = p.render();
@@ -833,7 +844,7 @@ test("chat-view-switcher U1: ⤢ fills the panel and ⤡ returns; ⤢ holds unti
   pressFull(p);
   p.setData({ ...idle, questions: [bq("q1", { since: "2026-11-25T11:00:00Z" })] });
   root = p.render();
-  expect(dockOf(root)).toBe("open");   // a new asking opens at the card size
+  expect(dockOf(root)).toBe("full");   // the operator's pick holds over a new blocking asking
   const choices = nodes(qoptions(p, questionView(root))).filter((n) => n.strings.startsWith("<button key="));
   await fnIn(choices[0])();
   expect(cardOf(p.render())).toBeUndefined();   // the only question is answered: no card
@@ -841,17 +852,43 @@ test("chat-view-switcher U1: ⤢ fills the panel and ⤡ returns; ⤢ holds unti
   const q = panel();
   q.render();
   q.setData({ ...idle, questions: [bq("q3"), bq("q4", { blocking: false })] });
+  openCard(q);
   await fnIn(nodes(qoptions(q, questionView(q.render()))).filter((n) => n.strings.startsWith("<button key="))[0])();
   root = q.render();
   expect(dockOf(root)).toBe("folded");
   expect(flat(lineBtn(root))).toContain("asks: Title q4");
 });
 
+test("an opened or full-size card is forgotten once nothing is asked: the next question starts folded", () => {
+  for (const full of [false, true]) {
+    const p = panel();
+    p.render();
+    p.setData({ ...idle, questions: [bq("q1")] });
+    openCard(p);
+    if (full) pressFull(p);
+    p.setData(idle);   // answered somewhere else
+    p.render();
+    p.h.effects.at(-1)!();
+    p.setData({ ...idle, questions: [bq("q2")] });
+    expect(dockOf(p.render())).toBe("folded");
+  }
+});
+
+test("after paging, ▾ puts the folded line back on the first item, so a new screen menu is named", () => {
+  const p = panel();
+  p.render();
+  p.setData({ ...idle, questions: [bq("q1"), bq("q2")] });
+  navFns(openCard(p))[1]();
+  pressFold(p);
+  p.setData({ ...idle, questions: [bq("q1"), bq("q2")], screen: { tail: menuTail, menu: 2, prompt: ["Proceed now?"], options: ["Yes", "No"], at: T, age_s: 1 } });
+  expect(flat(lineBtn(p.render()))).toContain("builder-x's screen shows a menu");
+});
+
 test("U2: two open questions page '1 of 2', the screen menu first; a choice posts the answer with its since and the card's key leaves", async () => {
   const p = panel();
   p.render();
   p.setData({ ...idle, questions: [bq("q1")], screen: { tail: menuTail, menu: 2, prompt: ["Do you want to proceed?"], options: ["Yes", "No"], at: T, age_s: 1 } });
-  let root = p.render();
+  let root = openCard(p);
   expect(flat(cardOf(root))).toContain("1 of 2");
   expect(flat(questionView(root))).toContain("Do you want to proceed?");
   // Next: the board question; its choice answers it.
@@ -868,7 +905,7 @@ test("U2: two open questions page '1 of 2', the screen menu first; a choice post
   expect(flat(questionView(root) ?? "")).not.toContain("Title q1");
 });
 
-test("U3: opened for a question id, the Question view starts there, blocking or not; an unknown id starts at the first", () => {
+test("U3: opened for a question id, the folded line names it and the opened card starts there, blocking or not; an unknown id starts at the first", () => {
   const open = (qid: string, blocking = true) => {
     const p = panel();
     p.props.qid = qid;
@@ -877,31 +914,38 @@ test("U3: opened for a question id, the Question view starts there, blocking or 
     return { p, root: p.render() };
   };
   for (const blocking of [true, false]) {
-    const { root } = open("q2", blocking);
-    expect(flat(cardOf(root))).toContain("2 of 2");
-    expect(flat(questionView(root))).toContain("Question q2?");
+    const { p, root } = open("q2", blocking);
+    expect(dockOf(root)).toBe("folded");
+    expect(flat(lineBtn(root))).toContain("asks: Title q2");
+    const opened = openCard(p);
+    expect(flat(cardOf(opened))).toContain("2 of 2");
+    expect(flat(questionView(opened))).toContain("Question q2?");
   }
   const unknown = open("gone");
-  expect(flat(cardOf(unknown.root))).toContain("1 of 2");
-  expect(flat(questionView(unknown.root))).toContain("Question q1?");
-  // Paging still works from the named question, and keeps the view open when nothing blocks.
+  expect(flat(lineBtn(unknown.root))).toContain("asks: Title q1");
+  const first = openCard(unknown.p);
+  expect(flat(cardOf(first))).toContain("1 of 2");
+  expect(flat(questionView(first))).toContain("Question q1?");
+  // Paging still works from the named question, and keeps the card open.
   for (const blocking of [true, false]) {
-    const { p, root } = open("q2", blocking);
-    navFns(root)[0]();
+    const { p } = open("q2", blocking);
+    navFns(openCard(p))[0]();
+    expect(dockOf(p.render())).toBe("open");
     expect(flat(cardOf(p.render()))).toContain("1 of 2");
   }
-  // A menu that comes up later shows first, over the named question.
-  const { p, root } = open("q2", false);
-  pressFold(p);
+  // A menu that comes up later shows first, over the named question, and does not unfold the card.
+  const { p } = open("q2", false);
   p.setData({ ...idle, questions: [bq("q1", { blocking: false }), bq("q2", { blocking: false })], screen: { tail: menuTail, menu: 2, prompt: ["Proceed now?"], options: ["Yes", "No"], at: T, age_s: 1 } });
-  expect(flat(questionView(p.render()))).toContain("Proceed now?");
+  expect(dockOf(p.render())).toBe("folded");
+  expect(flat(lineBtn(p.render()))).toContain("builder-x's screen shows a menu");
+  expect(flat(questionView(openCard(p)))).toContain("Proceed now?");
 });
 
 test("U2: a terminal-only picker shows its text and Open Screen to answer, no answer buttons", () => {
   const p = panel();
   p.render();
   p.setData({ ...idle, questions: [bq("q9", { source: "picker", answerable: false })], screen: { tail: "x", menu: 0, at: T, age_s: 1 } });
-  const root = p.render();
+  const root = openCard(p);
   expect(flat(questionView(root))).toContain("Title q9");
   const list = nodes(qoptions(p, questionView(root)));
   expect(list.some((n) => n.strings.startsWith("<button"))).toBe(false);   // read-only rows only
@@ -917,7 +961,7 @@ describe("U5: a safety-check prompt the board can't press doesn't look pressable
     const p = panel();
     p.render();
     p.setData({ ...idle, questions: [q], screen: { tail: "x", menu: 0, at: T, age_s: 1 } });
-    return { p, root: questionView(p.render()) };
+    return { p, root: questionView(openCard(p)) };
   };
   test("a refused card says why, where to answer it and the screen's options as text; Open Screen is its only button", () => {
     const { p, root } = view(perm({ answerable: false, picker_refused: "the screen shows a different command" }));
@@ -948,7 +992,7 @@ test("U2: a screen menu with no board question has one button per option that po
   const p = panel();
   p.render();
   p.setData({ ...idle, screen: { tail: menuTail, menu: 3, prompt: ["Do you want to proceed?"], options: ["Yes", "No", "Other"], at: T, age_s: 1 } });
-  const root = p.render();
+  const root = openCard(p);
   const btns = nodes(questionView(root)).filter((n) => n.strings.startsWith("<button key=") && n.strings.includes("chat-qopt"));
   expect(btns).toHaveLength(3);
   expect(hasKeyRow(root)).toBe(false);
@@ -967,7 +1011,7 @@ describe("an answered permission question leaves the chat card", () => {
     const p = panel(undefined, gate);
     p.render();
     p.setData({ ...idle, questions, screen: menu });
-    return { p, view: questionView(p.render()) };
+    return { p, view: questionView(openCard(p)) };
   };
   const option = (view: any) => fnIn(nodes(view).find((n) => n.strings.startsWith("<button key=") && n.strings.includes("chat-qopt")))();
   const esc = (view: any) => fnIn(btnWith(view, "Esc · leave the menu"))();
@@ -986,7 +1030,7 @@ describe("an answered permission question leaves the chat card", () => {
     const { p, view } = await open([perm()], gate);
     await option(view);
     expect(p.pressedQ.size).toBe(0);
-    expect(flat(questionView(reload(p, [perm()])))).toContain("Title picker-p1");
+    expect(flat(lineBtn(reload(p, [perm()])))).toContain("asks: Title picker-p1");
   });
 
   // api/keys answers once the press is filed; the loop can still fail it, or not get to it.
@@ -999,7 +1043,7 @@ describe("an answered permission question leaves the chat card", () => {
       await Bun.sleep(5);
       expect(p.pressedQ.size).toBe(0);
       const root = reload(p, [perm()]);
-      expect(flat(questionView(root))).toContain("Title picker-p1");
+      expect(flat(lineBtn(root))).toContain("asks: Title picker-p1");
       expect(flat(root)).toContain(why);
       expect(flat(root)).not.toContain("pressed 1");
     });
@@ -1012,7 +1056,7 @@ describe("an answered permission question leaves the chat card", () => {
     reload(p, [perm(), ...other]);
     expect(flat(p.render())).not.toContain("Title picker-p1");
     expect(flat(p.render())).toContain("Title q1");
-    expect(flat(questionView(reload(p, [perm({ since: "2026-11-26T10:05:00Z" })])))).toContain("Title picker-p1");
+    expect(flat(lineBtn(reload(p, [perm({ since: "2026-11-26T10:05:00Z" })])))).toContain("asks: Title picker-p1");
   });
 });
 
@@ -1030,7 +1074,7 @@ test("U4: the free-text answer box is keyed by question id + since, so paging re
   const p = panel();
   p.render();
   p.setData({ ...idle, questions: [bq("q1", { choices: [] }), bq("q2", { choices: [], since: "2026-11-25T11:00:00Z" })] });
-  let root = p.render();
+  let root = openCard(p);
   const boxKey = () => nodes(questionView(root)).find((n) => n.strings.includes("chat-qtext")).values[0];
   const first = boxKey();
   expect(first).toContain("q1");
