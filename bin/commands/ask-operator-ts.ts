@@ -135,7 +135,8 @@ async function main(argv: string[]): Promise<number> {
     let msg = "";
     if (pr && unit && existsSync(STATE)) {
       const r = await runCmd([process.execPath, join(ROOT, "bin", "loop", "squad", "pr-ready.ts"), STATE, pr]);
-      if (r.rc === 0) msg = `${base}; #${pr} has only human gates left, so the loop posts it once its Builder has finished — nothing to post`;
+      // review-comment-escalation-gap U2: review threads the Builder answered (tagged replies) are such a gate.
+      if (r.rc === 0) msg = `${base}; #${pr} has only human gates left (review threads its Builder answered included), so the loop posts it once its Builder has finished — nothing to post`;
       else if (r.rc === 1) msg = fix(`is not ready (${chomp(r.out)}), so nobody asks yet`);
       else msg = fix("is in a state the loop has not read yet, so nobody asks yet");
     } else msg = fix("is not one of this squad's unit PRs; the loop posts only those");

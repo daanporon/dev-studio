@@ -1,7 +1,7 @@
 // pr-ready.test.ts — human gates and the ask verdict over observed PR rows.
 import { describe, expect, test } from "bun:test";
 import type { Row } from "../../bin/loop/core/store.ts";
-import { askState, checksOf, humanGates } from "../../bin/loop/squad/pr-ready.ts";
+import { answeredThreads, askState, checksOf, DONE_GATES, DONE_THREADS, humanGates, isDoneAnswer, notReady, prQuestionKey, rowNotReady } from "../../bin/loop/squad/pr-ready.ts";
 
 const cr = (name: string, status: string, conclusion: string | null = null, extra: Row = {}) =>
   ({ __typename: "CheckRun", name, databaseId: 1, status, conclusion, isRequired: false, ...extra });
@@ -34,5 +34,45 @@ describe("pr-ready", () => {
   test("a running review-bot CheckRun blocks even though its name matches a gate", () => {
     const r = row([cr("capy/review", "IN_PROGRESS"), cr("Proof hold", "COMPLETED", "FAILURE")]);
     expect(askState(r)?.blockers).toEqual(["checks-running"]);
+  });
+
+  // review-comment-escalation-gap U2: the `threads` column counts every unresolved thread, as the observer writes it.
+  test("answered threads are a human gate, not a blocker; the unanswered rest still blocks", () => {
+    const green = [cr("build", "COMPLETED", "SUCCESS")];
+    const only = row(green, "answered:2", { threads: 2 });
+    expect(askState(only)).toEqual({ gates: ["review threads answered (2)"], blockers: [] });
+    expect(prQuestionKey(7, only)).toBe("7|aaa|review threads answered (2)");
+    const mixed = row(green, "threads:1,answered:2", { threads: 3 });
+    expect(askState(mixed)).toEqual({ gates: ["review threads answered (2)"], blockers: ["threads:1"] });
+    // No reasons detail: the column minus the answered count.
+    expect(askState(row(green, "answered:1", { threads: 2 }))?.blockers).toEqual(["threads:1"]);
+    const gate = row([sc("signoff", "PENDING", { isRequired: true })], "required:signoff,answered:1", { threads: 1 });
+    expect(humanGates(gate)).toEqual(["signoff", "review threads answered (1)"]);
+  });
+
+  test("notReady and rowNotReady let answered threads through, as ask-operator and the withdraw check read them", () => {
+    expect(notReady(["answered:2"])).toEqual([]);
+    expect(notReady(["threads:1", "answered:2"])).toEqual(["threads:1"]);
+    expect(rowNotReady(row([], "answered:2", { threads: 2 }), false)).toEqual([]);
+  });
+
+  test("both Done options and a bare done are Done; anything else is a send-back", () => {
+    for (const a of [DONE_GATES, DONE_THREADS, "done", " Done. "]) expect(isDoneAnswer(a)).toBe(true);
+    for (const a of ["Send back to the Builder", "Done — but fix the dispute", ""]) expect(isDoneAnswer(a)).toBe(false);
+  });
+
+  test("answeredThreads reads the stored doc's answers, disputed first, skipping resolved and unanswered threads", () => {
+    const th = (path: string, answer: Row | null, isResolved = false) => ({ isResolved, path, line: 3,
+      comments: { nodes: [{ url: `u/${path}`, author: { login: "codex" } }] }, ...(answer ? { answer } : {}) });
+    const r: Row = { doc: JSON.stringify({ reviewThreads: { nodes: [
+      th("a.ts", { tag: "fixed", url: "r/a", excerpt: "done  in\nthe push" }),
+      th("b.ts", null),
+      th("c.ts", { tag: "disputed", url: null, excerpt: "out of scope" }),
+      th("d.ts", { tag: "fixed", url: "r/d", excerpt: "x" }, true),
+    ] } }) };
+    expect(answeredThreads(r)).toEqual([
+      { tag: "disputed", who: "codex", at: "c.ts:3", url: "u/c.ts", excerpt: "out of scope" },
+      { tag: "fixed", who: "codex", at: "a.ts:3", url: "r/a", excerpt: "done in the push" },
+    ]);
   });
 });

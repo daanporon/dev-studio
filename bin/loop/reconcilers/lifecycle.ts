@@ -31,6 +31,11 @@
 //           those. Once the Builder-owned contexts are posted and only human gates remain, the
 //           pr-question path asks the operator (askState has no blocker then). A wait of only
 //           human gates still gets no required-wait poke.
+//   review-comment-escalation-gap U2: an open review thread the Builder answered (a tagged reply,
+//           `answered:<m>`) is a human gate the pr-question path asks about (`review threads answered
+//           (<m>)`), listed under "Builder disputes" and "Builder says fixed"; the Done option then reads
+//           "Done — I resolved the threads / cleared the gates". Pokes name only unanswered threads, and a
+//           PR whose only Builder-side reason was answered threads gets no pr-stale poke, Lead request or alert.
 //   KTD17   a dispatched unit's PR into its repo's default branch that is ready and mergeable: a "merge it" poke to the
 //           Lead, a second after merge_ready_nudge_min (15) if still open, then one Studio alert
 //   U249    the auto-merge episode follows the actuator's claim (action:merge row of the PR, subject = the PR ref), not this
@@ -74,7 +79,7 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { expectedChecks, failedChecks, failedLanes, requiredOnly } from "../observers/github.ts";
 import { budgetOf, hasBudget, isRateLimit } from "../io/github-budget.ts";
-import { askState, checksOf, expectedChecks as prExpectedChecks, headOf, humanCheckNames, isHumanGate, latestReview, prQuestionKey, rowNotReady } from "../squad/pr-ready.ts";
+import { answeredGate, answeredOf, answeredText, askState, checksOf, DONE_GATES, DONE_THREADS, expectedChecks as prExpectedChecks, headOf, humanCheckNames, isDoneAnswer, isHumanGate, latestReview, prQuestionKey, rowNotReady, threadOrigin } from "../squad/pr-ready.ts";
 import { answer, blockingForUnit, entryOf, open as askOpen, operatorVia, pending, waiting } from "../messages/questions.ts";
 import type { Action, Reconciler, TickCtx } from "../core/plugins.ts";
 import type { Ctx, Row, Store } from "../core/store.ts";
@@ -182,15 +187,19 @@ const repeatDue = (told: Told, now: Heard, waitS: number, t: number): boolean =>
   waitS > 0 && t - told.at >= waitS && (told.repeats ?? 0) < 2 && now.runs.some((r) => !(told.runs ?? []).includes(r));
 // U275: the open review threads of a PR read, as `<author> on <path>:<line> <url>` (never a comment body),
 // at most 10 and `+N more`; "" when none. A nudge naming them lets a Builder answer the right thread.
+// review-comment-escalation-gap U2: only the unanswered ones (a thread the Builder answered waits for the
+// operator), with the reply tag to end each answer with, and one line on the answered ones.
+const REPLY_TAGS = "End each reply with `<!-- ds:reply fixed -->` (you pushed a fix) or `<!-- ds:reply disputed -->` (you argue it is wrong or out of scope) on its own last line.";
 function threadList(pr: Row): string {
   const nodes = ((docOf(pr).reviewThreads as Row | undefined)?.nodes ?? []) as Row[];
-  const open = nodes.filter((n) => n && n.isResolved !== true).map((n) => {
-    const c = ((n.comments as Row | undefined)?.nodes as Row[] | undefined)?.[0];
-    const who = String((c?.author as Row | undefined)?.login ?? "someone"), at = n.path ? `${n.path}${n.line != null ? `:${n.line}` : ""}` : "the PR";
-    return `${who} on ${at}${c?.url ? ` ${c.url}` : ""}`;
+  const m = answeredOf(blockingOf(pr));
+  const waiting = m > 0 ? ` ${m} review thread(s) you answered wait for the operator: the loop asks the operator about them once nothing else on the PR is left for you.` : "";
+  const open = nodes.filter((n) => n && n.isResolved !== true && !n.answer).map((n) => {
+    const { who, at, url } = threadOrigin(n);
+    return `${who} on ${at}${url ? ` ${url}` : ""}`;
   });
-  if (!open.length) return "";
-  return ` Open review threads (GitHub blocks the merge until each is resolved): ${open.slice(0, 10).join("; ")}${open.length > 10 ? `; +${open.length - 10} more` : ""}.`;
+  if (!open.length) return waiting;
+  return ` Open review threads (GitHub blocks the merge until each is resolved): ${open.slice(0, 10).join("; ")}${open.length > 10 ? `; +${open.length - 10} more` : ""}. ${REPLY_TAGS}${waiting}`;
 }
 function tell(store: Store, project: string, topic: string, slug: string, pr: Row, key: string | null, t: number, repeat = false): void {
   const k = { project, subject: `${topic}/${slug}`, kind: "lifecycle:news" }, old = toldOf(store.get("episodes", k), pr.since), now = heard(store, project, pr);
@@ -218,7 +227,7 @@ function prNews(store: Store, project: string, pr: Row, u: Row, applies: boolean
     const f = failed, lanes = failedLanes(doc, expectedChecks(store, project));
     to.push(`checks failed: ${f.map((c) => c.name).join(", ") || "see gh pr checks"}${lanes.length ? ` (lanes failed: ${lanes.map((c) => c.name).join(", ")})` : ""}. Read why: ${[...f, ...lanes].filter((c) => c.id !== null).map((c) => `gh run view --job ${c.id} --log-failed`).join("; ") || `gh pr checks ${pr.pr}`}; fix, push.`);
   }
-  if (list.some((r) => r.startsWith("threads:"))) to.push(`${list.find((r) => r.startsWith("threads:"))!.slice(8)} open review thread(s): read them, fix or reply, push.${threadList(pr)}`);
+  if (list.some((r) => r.startsWith("threads:"))) to.push(`${list.find((r) => r.startsWith("threads:"))!.slice(8)} unanswered review thread(s): read them, fix or reply, push.${threadList(pr)}`);
   if (list.includes("changes-requested")) to.push("changes were requested: address the review, push.");
   if (list.includes("conflicting") || list.includes("behind")) {
     if (baseUpdate(store, project) === "rebase") {
@@ -414,9 +423,10 @@ export function run(ctx: TickCtx): Action[] {
       else if (blocked && babysits && m && tree(bwt) && !gateFailOnly && !updating) {
         const key = `${pr.pr}|${pr.since ?? ""}`, same = row?.episode_key === key, n = same ? Number(row!.count ?? 0) : 0;
         // U182: merge the base in, never rebase; only a `base_update rebase` project keeps the rebase wording.
-        const sf = stateFile(store, project, topic), fix = baseUpdate(store, project) === "rebase"
-          ? `Fix it — rebase/resolve conflicts, fix the red check, address the open review threads — push, and stop at your prompt: the loop pokes you again when the PR changes (merge-ready included). If a blocker needs a reviewer or the Lead (changes requested, a thread you disputed), orch.sh ask your Lead instead of changing code. Don't send worker_done again.`
-          : `Fix it — merge the base in and resolve conflicts, fix the red check, address the open review threads — push, and stop at your prompt: the loop pokes you again when the PR changes (merge-ready included). If a blocker needs a reviewer or the Lead (changes requested, a thread you disputed), orch.sh ask your Lead instead of changing code. Don't send worker_done again.`;
+        const sf = stateFile(store, project, topic), fix = (baseUpdate(store, project) === "rebase"
+          ? "Fix it — rebase/resolve conflicts, fix the red check, answer the unanswered review threads — "
+          : "Fix it — merge the base in and resolve conflicts, fix the red check, answer the unanswered review threads — ")
+          + "push, and stop at your prompt: the loop pokes you again when the PR changes (merge-ready included). If a blocker needs a reviewer or the Lead (changes requested), orch.sh ask your Lead instead of changing code; a thread you dispute gets your reply ending in `<!-- ds:reply disputed -->` and then waits for the operator. Don't send worker_done again.";
         // U160: a sent pr-stale poke told the Builder about the PR as it is now; the pr-news poke below fires only for a later change.
         // Quiet: no check running, the Builder idle at its prompt (idle/done, or Orca's `working` that
         // atPrompt reads as at its prompt: a still transcript with only a background task open), its
@@ -668,7 +678,7 @@ export function run(ctx: TickCtx): Action[] {
           out.push({ project, squad: topic, member: lead ?? bwt, subject: `${topic}/${slug}`, kind: "alert", episode: `pr-question-answer:${pr.pr}`,
             payload: { title: "PR answer without text", text: `The PR #${pr.pr} question (${topic}/${slug}) was answered in a terminal with no answer text, so the loop cannot tell Done from Send back; it follows the quiet-day path.` } });
         }
-        if (!(/^done\W*$/i.test(ans.trim()) || ans.trim() === "Done — I cleared the gates") && ans) {
+        if (!isDoneAnswer(ans) && ans) {
           const target = bwt && member(bwt) ? bwt : lead;
           if (target) {
             const w = wake(ctx, target, `dev-studio loop: the operator answered the PR #${pr.pr} question (${topic}/${slug}): ${ans} — act on it and stop at your prompt; the loop pokes you when the PR changes.`, "pr-question", `${pr.pr}|${head}|sent-back`);
@@ -705,13 +715,16 @@ export function run(ctx: TickCtx): Action[] {
       if (qe && qe.episode_key === key && (qe.state === "asked" || qe.state === "reminded" || qe.state === "alerted")) continue;
       if (reminder && qe.next_at != null && t < Number(qe.next_at)) continue;
       const note = latestReview(pr), gates = ask.gates.join(", ");
+      // review-comment-escalation-gap U2: answered threads among the gates are listed, disputed first.
+      const threadGate = ask.gates.includes(answeredGate(answeredOf(blockingOf(pr))));
+      const done = threadGate ? DONE_THREADS : DONE_GATES;
       const entry: Row = {
         id: `pr-${pr.pr}`, asker: "loop", blocking: true, pr: Number(pr.pr), unit: slug,
         title: `PR #${pr.pr} waits on: ${gates}`,
-        question: `PR #${pr.pr} (${topic}/${slug}) waits on: ${gates}${pr.url ? `\n${pr.url}` : ""}${note ? `\nLatest review: "${note}"` : ""}`,
-        options: ["Done — I cleared the gates", "Send back to the Builder"],
-        choices: [{ label: "Done — I cleared the gates", does: "the loop reads the PR again and acts on it" }, { label: "Send back to the Builder", does: "your words are poked to the unit's Builder" }],
-        suggestion: "Done — I cleared the gates", why: "only human gates remain on this PR",
+        question: `PR #${pr.pr} (${topic}/${slug}) waits on: ${gates}${pr.url ? `\n${pr.url}` : ""}${threadGate ? answeredText(pr) : ""}${note ? `\nLatest review: "${note}"` : ""}`,
+        options: [done, "Send back to the Builder"],
+        choices: [{ label: done, does: "the loop reads the PR again and acts on it" }, { label: "Send back to the Builder", does: "your words are poked to the unit's Builder" }],
+        suggestion: done, why: threadGate ? "only human gates remain on this PR: the Builder answered its open review threads, and only you may resolve them" : "only human gates remain on this PR",
         since: new Date(t * 1000).toISOString(),
         ...(lead ? { card_wt: lead } : {}),
       };

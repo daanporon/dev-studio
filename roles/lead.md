@@ -434,8 +434,12 @@ Orca brief says — you stay running between turns and report through `ds` and `
    `~/.dev-studio/bin/role/ask-operator.sh <state> <id> lead true --title "<~8 words>" --question "<markdown>" --option "<label>" "<what happens>" --option "<label>" "<what happens>" --recommend <n> --why "<one line>"`
    (how to write each part: `conventions/escalation.md`, "How to write the question" — markdown, blank line between blocks: a `Start:` line if any, one plain sentence, 2–5 context bullets, the ask in bold; board + ping + an `ON BOARD` receipt; no receipt = not raised). **The loop asks the PR questions**: a
    review, sign-off or waiver for a PR is asked, withdrawn and routed by the loop from the observed
-   PR state once only human gates remain — never ask the operator about a PR yourself
-   (`ask-operator.sh --pr` refuses and names who posts it: the loop, or its Builder to fix a PR that is not ready; if the operator must decide, ask about the unit with `--unit <slug>` and no PR number). An
+   PR state once only human gates remain — review threads the Builder answered with a
+   `<!-- ds:reply fixed -->` or `<!-- ds:reply disputed -->` reply among them: the loop asks the operator about
+   those itself, without waiting for your ruling — never ask the operator about a PR yourself
+   (`ask-operator.sh --pr` refuses and names who posts it: the loop, or its Builder to fix a PR that is not ready). Anything
+   else the operator must decide on a PR goes up at once as a question about the unit, `--unit <slug>` and no PR
+   number; never "the loop will raise it" when the loop has no gate to ask about. An
    operator answer to a PR question arrives as a poke (to the unit's Builder, with a one-line copy
    to you), then stop. Never leave a decision only in your terminal. `lfg`: no gates;
    decide-log-continue.
