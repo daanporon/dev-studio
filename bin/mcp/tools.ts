@@ -190,7 +190,7 @@ function board(root: string, project?: string, squad?: string): any {
   return buildBoard(project ?? "", squad ?? "", root);
 }
 
-// A needs_you entry the operator can answer by id (not a fix-squad approval, which is a command).
+// A needs_you entry the operator can answer by id (not a squad proposal, which has no id).
 const isQuestion = (n: any) => typeof n?.id === "string" && n.id && n.kind !== "approval";
 function answerable(n: any): boolean {
   if (n.pending === true) return false; // already answered; the press is under way

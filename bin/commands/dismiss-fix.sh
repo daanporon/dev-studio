@@ -2,7 +2,7 @@
 # dismiss-fix.sh <project> <topic> <proposal-id> [--why "<text>"]
 #
 # The operator's "not now" on a fix squad a testing squad's Thinker proposed: the proposal is marked
-# dismissed (it leaves the board's Proposed fixes box and the Needs you list), its approval question is
+# dismissed (it leaves the board's Proposed squads box and the Needs you list), its approval question is
 # resolved, and the proposing squad's Lead is told not to propose it again. Approving it later still spawns it
 # (approve-fix.sh), and `squad-state.sh <state> set-proposal-status <id> proposed` restores it.
 set -euo pipefail

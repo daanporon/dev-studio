@@ -26,7 +26,8 @@ import { ticketLink, unitLinks } from "./unit-links.ts";
 import { archiveHint, otherBoards, removalRecordCmd } from "../loop/squad/project-removal.ts";
 import { isTestProject } from "../loop/settings/projects.ts";
 import { debriefTopic } from "./card-place.ts";
-import { openProposal, placeAlert, questionsCount, shownStatus, doneWaits, shortTitle, prNumber } from "./needs-rules.ts";
+import { openProposal, sameRepo, placeAlert, questionsCount, shownStatus, doneWaits, shortTitle, prNumber } from "./needs-rules.ts";
+import { startingProposal } from "../loop/squad/proposals.ts";
 import { githubView, githubLine, budgetCard, dropLeadMergeCopies } from "./github-view.ts";
 import { squadDoc } from "../loop/db/export-json.ts";
 import { mangle } from "../loop/observers/orca.ts";
@@ -2014,6 +2015,22 @@ function squadBackend(db: Db, label: string, topic: string): { backend: string; 
   return { backend, worktree_provider: provider, provider_default: !isBackend(backend) || provider === defaultProvider(backend) };
 }
 
+// A squad's open proposals (squad-proposal-handoff U3): the briefing and start fields as filed (null when a proposal
+// carries none), `repo_ok` when this board can start it, `starting` while its squad-start request is pending.
+function proposalRows(db: Db, label: string, topic: string, st: any) {
+  const open = arr(st.proposed_squads).filter(openProposal);
+  if (!open.length) return [];
+  const home = db.one("SELECT home_repo FROM projects WHERE label = ?", label)?.home_repo;
+  return open.map((p) => ({
+    id: p.id ?? null, proposal_id: p.id ?? null, topic: p.topic ?? null,
+    framing: p.framing ?? "", from: p.from ?? null, type: p.type ?? null, start: p.start ?? null,
+    autonomy: p.autonomy ?? null, answers: p.answers ?? null,
+    repo_ok: sameRepo(p.repo, { home, label, squadRepo: st.repo }),
+    starting: startingProposal(db.s, label, { topic, id: String(p.id) }),
+    command: `~/.dev-studio/bin/commands/approve-fix.sh ${shq(label)} ${shq(topic)} ${shq(p.id ?? null)}`,
+  }));
+}
+
 // One squad. Units are listed in NATURAL ORDER (first u-number in the slug; none -> last); a
 // planned unit is READY when every dep is done, else BLOCKED; a dispatched unit carries its
 // Builder's live state, or "gone" when that worktree vanished. The mermaid text draws the DAG.
@@ -2310,10 +2327,7 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
     plans: plans(db, label, `${label}/squads/${topic}`, st, topic),
     try_it: tryIt(db, label, `${label}/squads/${topic}`),
     lavish: lavish(db, st, label, topic),
-    proposals: arr(st.proposed_squads).filter(openProposal).map((p) => ({
-      id: p.id ?? null, proposal_id: p.id ?? null, topic: p.topic ?? null,
-      command: `~/.dev-studio/bin/commands/approve-fix.sh ${q(label)} ${q(topic)} ${shq(p.id ?? null)}`,
-    })),
+    proposals: proposalRows(db, label, topic, st),
     // Kept worktrees (close-role couldn't remove one without losing work): path, branch, dirty
     // files, why it was kept, what it waits on. The sweep removes them when provably safe.
     leftovers: leftoverRows(db, label, st.leftovers, st.units),
@@ -2727,9 +2741,9 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
         doc: q.doc ?? null, plain: q.plain ?? null, plain_from: q.plain_from ?? null, facts: q.facts ?? null, revision: q.revision ?? null, changes: q.changes ?? null,
       })),
       ...s.proposals.map((p: any) => ({
-        squad: s.topic, label: s.label, kind: "approval", from: "thinker", text: `Proposed fix squad: ${p.topic}`,
-        id: null, proposal_id: p.proposal_id ?? p.id ?? null, title: `Approve fix squad ${p.topic}?`, titled: true, choices: [],
-        suggestion: null, why: null, options: [], age_min: null, command: p.command,
+        squad: s.topic, label: s.label, kind: "approval", from: p.from ?? "thinker", text: `Proposed squad: ${p.topic}`,
+        id: null, proposal_id: p.proposal_id ?? p.id ?? null, title: `Start squad ${p.topic}?`, titled: true, choices: [],
+        suggestion: null, why: null, options: [], age_min: null, command: p.command, proposal: p, repo_slug: s.repo_slug ?? null,
       })),
     ]).sort((a, b) => kind[a.kind] - kind[b.kind] || (b.age_min ?? 0) - (a.age_min ?? 0)), ...doneRows],
     // Live backstop: squad workers Orca reports waiting for input that the Lead hasn't enqueued
