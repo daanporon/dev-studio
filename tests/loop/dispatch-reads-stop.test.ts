@@ -1,3 +1,5 @@
+// U17b: every case reads a Run's dispatches (dispatchRuns), so the file goes with that code in U18
+// (docs/backends/tests-to-delete.txt).
 // account-move-slow U1: a member whose stop went out gets its Run's dispatches read every tick,
 // not once per DISPATCH_READ_MIN, so the stop sees the old dispatch settle on the next tick.
 import { afterEach, describe, expect, test } from "bun:test";

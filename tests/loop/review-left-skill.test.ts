@@ -37,7 +37,7 @@ describe("leftSkill", () => {
   test("a hand-made …-delta folder is named over a stalled one", () => {
     const before = runSnap(runs);
     folder("20261118-120000-0a1b2c3d", { "stages.jsonl": ev(["scope", "start"], ["scope", "end"], ["review", "start"]) });
-    const d = folder("20261118-120100-delta", { "metadata.json": JSON.stringify({ run_id: "x", head_sha: HEAD, verdict: "Ready" }), "review.json": "{}" });
+    const d = folder("20261118-120100-delta", { "metadata.json": JSON.stringify({ head_sha: HEAD, verdict: "Ready" }), "review.json": "{}" });
     expect(leftSkill(runs, before, HEAD)).toEqual({ stage: "review", folder: d });
   });
 

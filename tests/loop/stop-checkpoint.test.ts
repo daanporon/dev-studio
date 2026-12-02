@@ -23,7 +23,7 @@ function fixture(): Store {
   const root = mkdtempSync(join(tmpdir(), "zzstopcp-")); roots.push(root);
   const s = open(root); stores.push(s);
   s.upsert("projects", { label: "p" }, { observed_at: 1 });
-  s.upsert("squads", { project: "p", topic: "one" }, { run_id: "run_one", repo: "path:/fake", status: "running", observed_at: 1, updated_at: 1 });
+  s.upsert("squads", { project: "p", topic: "one" }, { repo: "path:/fake", status: "running", observed_at: 1, updated_at: 1 });
   return s;
 }
 // An idle Builder on unit u1 with its live agent; `set` adds member columns (a restart wish).

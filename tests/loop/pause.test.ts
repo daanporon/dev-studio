@@ -34,7 +34,7 @@ function fixture() {
   const s = open(root); stores.push(s);
   s.upsert("projects", { label: "p" }, { observed_at: T });
   for (const squad of ["one", "two"]) {
-    s.upsert("squads", { project: "p", topic: squad }, { status: "running", run_id: `run_${squad}`, lead_wt: `wt-${squad}-lead`, repo: "path:/fake",
+    s.upsert("squads", { project: "p", topic: squad }, { status: "running", lead_wt: `wt-${squad}-lead`, repo: "path:/fake",
       doc: JSON.stringify({ topic: squad, members: [], units: [], worktrees: [] }), observed_at: T, updated_at: T });
     for (const [role, suffix] of [["lead", ""], ["builder", "task"]]) {
       s.upsert("members", { project: "p", squad, role, suffix }, { wt: `wt-${squad}-${role}`, status: "running", agent: "claude", model: "opus", account: "a", observed_at: T, updated_at: T });
@@ -169,21 +169,6 @@ describe("pause fences across loop turns", () => {
     expect(s.get("members", { id: m.id })?.want_result).toBeNull();
   });
 
-  test.each(["wt-one-builder", null])("an in-flight start retains its returned worktree (%s) without sending the brief again", async (wt) => {
-    const { s } = fixture(), orca = new FakeBackend();
-    const m = s.get("members", role)!;
-    s.upsert("members", { id: m.id }, { wt });
-    if (wt) s.upsert("observed_workers", { project: "p", wt }, { presence: "none" });   // the walk reads no agent: the decider starts it
-    s.want("member", String(m.id), "running", { payload: { prompt: "build" } });
-    orca.onCall = (c) => { if (c.op === "worker-start" || c.op === "role-start") s.pause({ scope: "member", ...role }); };
-    const act = new LoopActuator({ orca, pick: async () => ({ agent: "claude", model: "opus", effort: null, account: "a" }), fulfillers: [member] });
-    const loop = new Loop(s, { observers: [], reconcilers: [decider, member] }, act, { projects: () => ["p"] }); loop.boot(T);
-    await loop.tick(T); await act.drain(); await loop.tick(T + 1);
-    expect(orca.started).toHaveLength(1);
-    expect(s.get("members", { id: m.id })?.wt).toBe(orca.started[0].wt);
-    expect(s.db.query("SELECT COUNT(*) AS n FROM deliveries").get()).toEqual({ n: 0 });
-    expect(s.db.query("SELECT state FROM pause_members WHERE role = 'builder'").get()).toEqual({ state: "pausing" });
-  });
 
   test("all existing mutation kinds respect a paused role before executing", async () => {
     const { s, ctx } = fixture(), orca = new FakeBackend();

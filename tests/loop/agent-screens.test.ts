@@ -15,7 +15,7 @@ import { scan } from "../../bin/loop/capacity/fingerprints.ts";
 import type { Seat } from "../../bin/loop/drivers/types.ts";
 
 const screen = (n: string) => readFileSync(join(import.meta.dir, "../fixtures/screens", `${n}.txt`), "utf8").trimEnd();
-const SEAT = { squad: { project: "", topic: "", run_id: null, repo: null, lead_wt: null }, call: () => Promise.reject(new Error("no")), send: () => Promise.reject(new Error("no")) } as unknown as Seat;
+const SEAT = { squad: { project: "", topic: "", repo: null, lead_wt: null }, call: () => Promise.reject(new Error("no")), send: () => Promise.reject(new Error("no")) } as unknown as Seat;
 const menu = (d: { make(s: Seat): { answerMenu(t: string): string | null } }, n: string) => d.make(SEAT).answerMenu(screen(n));
 const NOW = 1_800_000_000;
 const read = (tail: string, walk: string, extra: { native?: string | null; out?: number | null } = {}) =>

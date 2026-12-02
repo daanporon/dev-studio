@@ -37,7 +37,7 @@ function fixture(squad: Row = { status: "suspended", want: "suspended" }): Store
   const root = mkdtempSync(join(tmpdir(), "u231-")); roots.push(root);
   const s = open(root); stores.push(s);
   s.upsert("projects", { label: "p" }, { observed_at: 1 });
-  s.upsert("squads", { project: "p", topic: "one" }, { run_id: "run_one", repo: "path:/fake", observed_at: 1, updated_at: 1, ...squad });
+  s.upsert("squads", { project: "p", topic: "one" }, { repo: "path:/fake", observed_at: 1, updated_at: 1, ...squad });
   s.upsert("episodes", { project: "p", subject: "seed", kind: "wish_seed" }, { state: "done", started_at: T, observed_at: T, source: "loop" });
   return s;
 }
@@ -115,14 +115,6 @@ describe("presence: a stale dispatch is no evidence", () => {
     expect(presence("running", "completed", false)).toBe("running");
     expect(presence("unknown", "dispatched", false)).toBe("unknown");
   });
-  test("a squad wished gone with a member wt keeps getting dispatch reads; one without does not", () => {
-    const s = fixture({ status: "running", want: "gone" });
-    s.upsert("observed_workers", { project: "p", wt: "r::/x/lead" }, { observed_at: T });
-    member(s, "lead", "r::/x/lead", { want: "gone", started: new Date((T - 7200) * 1000).toISOString() });
-    expect(dispatchRuns(s, "p", T)).toEqual([{ run: "run_one", wts: ["r::/x/lead"] }]);
-    s.db.run("UPDATE members SET wt = NULL, status = 'gone'");
-    expect(dispatchRuns(s, "p", T)).toEqual([]);
-  });
 });
 
 describe("a stop is checked, not assumed", () => {
@@ -168,7 +160,7 @@ function tidyRig(cmd: ((at: { t: string; log: string }) => string) | null) {
   writeFileSync(join(wt, ".gitignore"), "CLAUDE.local.md\n"); gitIn(wt, "add", "."); gitIn(wt, "commit", "-qm", "one");
   gitIn(wt, "remote", "add", "origin", bare); gitIn(wt, "push", "-q", "origin", "work");
   writeFileSync(join(S, "fx", "dispatcher.json"), '{"home_repo":"fx"}');
-  writeFileSync(join(S, "fx", "squads", "t1.json"), JSON.stringify({ topic: "t1", repo: "fx", type: "feature", status: "running", run_id: "run1", lead_wt: "wtl",
+  writeFileSync(join(S, "fx", "squads", "t1.json"), JSON.stringify({ topic: "t1", repo: "fx", type: "feature", status: "running", lead_wt: "wtl",
     worktrees: ["wtl", "wtb"], members: [{ role: "lead", wt: "wtl" }, { role: "builder", suffix: "u1", wt: "wtb" }], units: [{ slug: "u1", status: "done", tier: "hard", builder_wt: "wtb", pr: "7" }] }));
   const s = open(S); stores.push(s); importJson(s); writeFileSync(join(S, ".loop-migrated"), "");
   const fake = join(t, "fakeb");

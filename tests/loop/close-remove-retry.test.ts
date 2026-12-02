@@ -75,7 +75,7 @@ function rig() {
   writeFileSync(join(wt, ".gitignore"), "CLAUDE.local.md\n"); gitIn(wt, "add", "."); gitIn(wt, "commit", "-qm", "one");
   gitIn(wt, "remote", "add", "origin", bare); gitIn(wt, "push", "-q", "origin", "work");
   writeFileSync(join(S, "fx", "dispatcher.json"), '{"home_repo":"fx"}');
-  writeFileSync(join(S, "fx", "squads", "t1.json"), JSON.stringify({ topic: "t1", repo: "fx", type: "feature", status: "done", run_id: "run1", lead_wt: "wtl",
+  writeFileSync(join(S, "fx", "squads", "t1.json"), JSON.stringify({ topic: "t1", repo: "fx", type: "feature", status: "done", lead_wt: "wtl",
     worktrees: ["wtl"], members: [{ role: "lead", wt: "wtl" }], units: [] }));
   const s = open(S); stores.push(s); importJson(s); writeFileSync(join(S, ".loop-migrated"), "");
   const fake = join(t, "fakeb");

@@ -29,7 +29,7 @@ function setup(max: number | null, light = 0, off = false) {
   const store = open(root); stores.push(store);
   store.upsert("projects", { label: "p" }, { observed_at: 1 });
   const squad = (topic: string, status = "running") =>
-    store.upsert("squads", { project: "p", topic }, { status, run_id: `run_${topic}`, repo: "path:/fake", lead_wt: `wt_lead_${topic}`, observed_at: 1, updated_at: 1 });
+    store.upsert("squads", { project: "p", topic }, { status, repo: "path:/fake", lead_wt: `wt_lead_${topic}`, observed_at: 1, updated_at: 1 });
   squad("one"); squad("two");
   const conf = (key: string, value: string) => store.upsert("config", { project: "p", file: "limits.conf", key }, { value, observed_at: T });
   if (max != null) conf("max_builders", String(max));
@@ -284,7 +284,7 @@ describe("(9) one line for slot(), readyLine(), slotted(), seatable() and the Fl
     };
     for (const [topic, units] of Object.entries(sq)) {
       const members = [{ role: "lead", wt: `lead-${topic}` }, ...units.filter((u: any) => u.builder_wt).map((u: any) => ({ role: "builder", suffix: u.slug, wt: u.builder_wt }))];
-      writeFileSync(join(root, "p", "squads", `${topic}.json`), JSON.stringify({ task_id: topic, run_id: `run_${topic}`, repo: "path:/r/p", status: "running", members, units, worktrees: [] }));
+      writeFileSync(join(root, "p", "squads", `${topic}.json`), JSON.stringify({ task_id: topic, repo: "path:/r/p", status: "running", members, units, worktrees: [] }));
     }
     writeFileSync(join(root, "seed.json"), JSON.stringify({ workers: [["lead-a", "working"], ["lead-b", "working"], ["wt-x1", "working"], ["wt-x2", "working"]] }));
     const env = { ...process.env, DS_STATE_ROOT: root };

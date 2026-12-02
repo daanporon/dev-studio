@@ -17,7 +17,7 @@ afterAll(() => { for (const r of roots) rmSync(r, { recursive: true, force: true
 function fixture() {
   const root = mkdtempSync(join(process.env.XDG_RUNTIME_DIR || tmpdir(), "zzboardmsg-")); roots.push(root);
   mkdirSync(join(root, "p", "squads"), { recursive: true });
-  writeFileSync(join(root, "p", "squads", "a.json"), JSON.stringify({ task_id: "a", run_id: "run_a", repo: "path:/r/p", status: "running", worktrees: [],
+  writeFileSync(join(root, "p", "squads", "a.json"), JSON.stringify({ task_id: "a", repo: "path:/r/p", status: "running", worktrees: [],
     members: [{ role: "lead", wt: "lead-a" }, { role: "builder", suffix: "u1", wt: "wt-u1" }],
     units: [{ slug: "u1", status: "dispatched", deps: [], builder_wt: "wt-u1" }] }));
   writeFileSync(join(root, "seed.json"), JSON.stringify({ workers: [["lead-a", "working"], ["wt-u1", "working"]] }));

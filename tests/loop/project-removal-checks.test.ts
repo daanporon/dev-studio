@@ -167,8 +167,6 @@ describe("removalBlockers", () => {
   test("the Studio's worktree and the repo clone never block", () => {
     const r = rig();
     r.put("worktrees", { host: "local", path: r.studio, provider: "orca", created_at: T, project: P, squad: "_studio", role: "studio" });
-    r.put("coordinators", { project: P, squad: "old", run_id: "r1", handle: "h", created_at: T, wt: r.wt(r.studio) });
-    r.put("coordinators", { project: P, squad: "older", run_id: "r2", handle: "h", created_at: T, wt: r.wt(join(r.dir, "repo")) });
     r.squad("old", { status: "closed" });
     r.member("old", "lead", { wt: r.wt(r.studio) });
     expect(r.blockers()).toEqual([]);

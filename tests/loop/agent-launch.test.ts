@@ -91,7 +91,7 @@ describe("the contract driver starts a Codex and a Muse (tmux, herdr, orca-lite)
       worktree: async () => ({ ok: true, path: wtPath }),
       settings: () => ["--settings", "{}"],
     } as unknown as ContractSeat;
-    const s: Seat = { squad: { project: "p", topic: "t", run_id: null, repo: null, lead_wt: null }, call: async () => ({ code: 1, out: "", err: "" }),
+    const s: Seat = { squad: { project: "p", topic: "t", repo: null, lead_wt: null } as Seat["squad"], call: async () => ({ code: 1, out: "", err: "" }),
       send: async () => ({ code: 1, out: "", err: "" }), contract: c };
     return { driver: contract.make(s), starts };
   }

@@ -45,7 +45,7 @@ function fixture() {
   importConfig(store, root, join(import.meta.dir, "../../conventions"));
   for (const r of accountRows(root)) store.upsert(r.table, r.key, r.set);
   store.upsert("projects", { label: "p" }, { observed_at: 1 });
-  store.upsert("squads", { project: "p", topic: "one" }, { status: "running", run_id: "run_one", repo: "path:/fake", lead_wt: "wt_lead", observed_at: 1, updated_at: 1 });
+  store.upsert("squads", { project: "p", topic: "one" }, { status: "running", repo: "path:/fake", lead_wt: "wt_lead", observed_at: 1, updated_at: 1 });
   const orca = new FakeBackend();
   // Units inserted newest first, so the oldest work (lowest units.id) is the highest slug: the
   // order the line follows is the unit's, not the member row's or the name's.
@@ -133,57 +133,6 @@ test("configurable-role-elevation U1: a Builder stopped to move back up keeps it
   expect(slot(s, "p", { member: b(3) }, T).ok).toBe(true);
 });
 
-test(`resume of ${N} paused Builders under max_builders ${MAX} starts ${MAX}, the oldest, and the rest wait quietly`, async () => {
-  process.env.DS_LOOP_START_SLOTS = "30";   // the host start budget is not what holds them back
-  const f = fixture();
-  f.loop.boot(T);
-  f.store.pause({ scope: "squad", project: "p", squad: "one" });
-  await f.tick(); f.checkpointAll(); await f.tick(); await f.tick();
-  for (let i = 1; i <= N; i++) expect(f.store.get("pause_members", f.target(i))?.state).toBe("paused");
-  expect(f.orca.agents).toHaveLength(0);
-  // No wish written by anyone: the first walk seeded each running, its agent seen (U152).
-  expect(f.store.db.query("SELECT COUNT(*) AS n FROM members WHERE want = 'running' AND want_by = 'seed'").get()).toEqual({ n: N });
-
-  f.store.upsert("config", { project: "p", file: "limits.conf", key: "max_builders" }, { value: String(MAX), observed_at: T });
-  f.store.resume({ scope: "squad", project: "p", squad: "one" });
-  for (let n = 0; n < 4; n++) await f.tick();
-
-  // Six started: the oldest units, u21 … u16 (lowest units.id).
-  const oldest = Array.from({ length: MAX }, (_, k) => wtOf(N - k)).sort();
-  expect(f.orca.started.map((s) => s.wt).sort()).toEqual(oldest);
-  const waiting = Array.from({ length: N - MAX }, (_, k) => k + 1);   // u01 … u15
-  for (const i of waiting) {
-    const m = f.store.get("members", f.target(i))!;
-    expect(f.store.get("picks", { member: m.id })).toMatchObject({ slot: 0, wait_until: null, reason: `WAIT slot: p at max_builders ${MAX}` });
-    expect(f.store.get("pause_members", f.target(i))?.state).toBe("resuming");
-    expect(f.store.get("units", { project: "p", squad: "one", slug: slug(i) })?.wait_until ?? null).toBeNull();
-  }
-
-  // Repeat ticks: no orca call, no action row for a refused start.
-  const calls = startOps(f).length;
-  for (let n = 0; n < 5; n++) await f.tick();
-  expect(startOps(f)).toHaveLength(calls);
-  for (const i of waiting) {
-    const m = f.store.get("members", f.target(i))!;
-    expect(f.store.db.query("SELECT 1 FROM episodes WHERE project = 'p' AND kind = 'action:member' AND subject = ?").get(`member:${m.id}`)).toBeNull();
-    expect(f.store.db.query("SELECT 1 FROM orca_calls WHERE member = ? AND op IN ('worker-start', 'worker-resume', 'role-start')").get(wtOf(i))).toBeNull();
-  }
-
-  // The sweep raises nothing for a dispatched unit waiting its turn: no GONE mark, poke, restart,
-  // crash request or alert names a waiting Builder.
-  const c = f.ctx(), out: Action[] = [];
-  for (const r of [liveness, alerts, lifecycle]) out.push(...((await r.run(c)) ?? []));
-  const names = (a: Action) => JSON.stringify(a);
-  for (const i of waiting) expect(out.filter((a) => names(a).includes(wtOf(i)) || names(a).includes(`/${slug(i)}`))).toEqual([]);
-  for (const i of waiting) expect(f.store.get("members", f.target(i))?.status).not.toBe("gone");
-
-  // A slot frees (one Builder finishes and goes): the next oldest starts, and only it.
-  f.store.upsert("members", f.target(N), { status: "gone", want: "gone" });
-  f.orca.agents = f.orca.agents.filter((a) => a.wt !== wtOf(N));
-  await f.tick(); await f.tick();
-  expect(f.orca.started.map((s) => s.wt)).toContain(wtOf(N - MAX));
-  expect(f.orca.started).toHaveLength(MAX + 1);
-});
 
 // U168: an urgent unit gets the next Builder place, even at the limit. Direct slot() checks on a
 // small store: live members hold agents, waiting ones hold open start wishes, planned units ask
@@ -192,7 +141,7 @@ function urgentSetup(max: number) {
   const root = mkdtempSync(join(tmpdir(), "urgent-slot-")); roots.push(root);
   const store = open(root); stores.push(store);
   store.upsert("projects", { label: "p" }, { observed_at: 1 });
-  store.upsert("squads", { project: "p", topic: "one" }, { status: "running", run_id: "run_one", repo: "path:/fake", lead_wt: "wt_lead", observed_at: 1, updated_at: 1 });
+  store.upsert("squads", { project: "p", topic: "one" }, { status: "running", repo: "path:/fake", lead_wt: "wt_lead", observed_at: 1, updated_at: 1 });
   store.upsert("config", { project: "p", file: "limits.conf", key: "max_builders" }, { value: String(max), observed_at: T });
   const unit = (slug: string, status: string, urgent = false) =>
     store.upsert("units", { project: "p", squad: "one", slug },

@@ -23,7 +23,7 @@ function fixture(maxLight: number) {
     { slug: "u3-normal", status: "dispatched", deps: [], builder_wt: "wtB3" },
   ];
   const members = [{ role: "lead", wt: "wtLead" }, ...units.map((u) => ({ role: "builder", suffix: u.slug, wt: u.builder_wt }))];
-  writeFileSync(join(root, "p", "squads", "t.json"), JSON.stringify({ task_id: "t", run_id: "run_t", repo: "path:/r/p", status: "running", members, units, worktrees: [] }));
+  writeFileSync(join(root, "p", "squads", "t.json"), JSON.stringify({ task_id: "t", repo: "path:/r/p", status: "running", members, units, worktrees: [] }));
   writeFileSync(join(root, "seed.json"), JSON.stringify({ workers: [["wtLead", "working"], ["wtB1", "working"], ["wtB2", "working"], ["wtB3", "working"]] }));
   const env = { ...process.env, DS_STATE_ROOT: root };
   for (const cmd of [[join(REPO, "bin/ds"), "import"], [process.execPath, join(REPO, "tests/board-db.ts"), join(root, "seed.json"), "p"]]) {

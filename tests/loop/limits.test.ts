@@ -1071,22 +1071,6 @@ describe("U40: stuck members move on their own", () => {
     expect(a.every((x) => x.kind === "member")).toBe(true);
   });
 
-  test("a Lead's limit stop is a plain member stop: no wish, no seat, no request file", async () => {
-    const s = imported();
-    on(s, LEAD, "acct-gone");
-    worker(s, LEAD, "idle");
-    live(s, LEAD, "idle");
-    room(s);
-    const run = String(s.get("squads", { project: "fx", topic: "demo" })!.run_id);
-    s.upsert("coordinators", { project: "fx", squad: "demo" }, { handle: "term_s", pane_key: "p:s", wt: LEAD, run_id: run, created_at: T, bound_at: T });
-    expect(await reconcile(s, picker(OTHER))).toEqual([]);
-    const d = lstop(s);
-    expect(d).toHaveLength(1);
-    expect(d[0]).toMatchObject({ kind: "member", subject: `member:${member(s, LEAD).id}`, payload: { stop: true, why: "limit" } });
-    // U153: detection and the decider write no wish and never touch the seat.
-    expect(s.db.query("SELECT 1 FROM members WHERE restart_at IS NOT NULL").all()).toEqual([]);
-    expect(s.get("coordinators", { project: "fx", squad: "demo" })).toMatchObject({ handle: "term_s" });
-  });
 
   test("a stop already acted keeps its episode: the decider re-emits the same stop, never a second one", async () => {
     const s = imported();
@@ -2108,30 +2092,6 @@ describe("U5: a member on an account the operator switched off moves when idle",
     expect(second[0].episode).not.toBe(first[0].episode);
   });
 
-  test("through the fulfillers: stopped once idle (a mid-turn stop drops), then started on claude:opus", async () => {
-    const s = museBuilder();
-    off(s, T - 60);
-    s.db.run("CREATE TRIGGER proved AFTER INSERT ON stop_checkpoints BEGIN UPDATE stop_checkpoints SET state = 'verified' WHERE id = NEW.id; END");
-    s.upsert("coordinators", { project: "fx", squad: "demo" }, { handle: "term_loop", run_id: "run1", created_at: T - 3600, bound_at: T - 3600 });
-    const [a] = stops(mine(decided(s), BUILDER));
-    const memberFulfiller = (await import("../../bin/loop/fulfil/member.ts")).default;
-    expect(memberFulfiller.stale!(a, { store: s, now: T } as never)).toBe(false);
-    s.upsert("observed_workers", { project: "fx", wt: BUILDER }, { state: "working" });
-    expect(memberFulfiller.stale!(a, { store: s, now: T } as never)).toBe(true);
-    s.upsert("observed_workers", { project: "fx", wt: BUILDER }, { state: "idle" });
-    const orca = new FakeBackend(), act = new LoopActuator({ orca });
-    const fulfillers = await load<Reconciler>(DIRS.fulfil), decider = (await import("../../bin/loop/core/decide.ts")).default;
-    const loop = new Loop(s, { observers: [], reconcilers: [decider, ...fulfillers] }, act, { projects: () => ["fx"] });
-    const tick = async (at: number) => { await loop.tick(at); await act.drain(); };
-    await tick(T);
-    expect(orca.of("worker-stop").filter((c) => c.args[1] === BUILDER)).toHaveLength(1);
-    s.upsert("observed_workers", { project: "fx", wt: BUILDER }, { presence: "none", account_at: T + 1, observed_at: T + 1 });
-    await tick(T + 1);
-    const started = orca.of("worker-start").filter((c) => c.args[1] === BUILDER);
-    expect(started).toHaveLength(1);
-    expect(member(s, BUILDER)).toMatchObject({ agent: "claude", model: "opus" });
-    expect(String(started[0].args[2])).toContain("journal.sh fx demo builder-u1-spike-loop-as-coordinator briefing");
-  });
 
   test("a member pinned to the account is not moved", () => {
     const s = museBuilder();

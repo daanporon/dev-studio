@@ -236,20 +236,6 @@ describe("leadVerdict: the board's read of a Lead agrees with the reconciler", (
     expect(verdict(t, T)).toEqual({ verdict: "hung", since: T - 35 * MIN });
     expect(verdict(t, T - 10 * MIN)).toBeNull();
   });
-  test("no run, usage-limited, inside the spawn grace: none", async () => {
-    const t = setup();
-    t.world.set(LEAD, { state: "idle", unread: 1 });
-    await t.tick(T);
-    expect(verdict(t, T + 15 * MIN)?.verdict).toBe("not responding");
-    t.s.db.run("UPDATE squads SET lead_wt = ?, run_id = NULL WHERE project = 'fx' AND topic = 'demo'", [LEAD]);
-    expect(verdict(t, T + 15 * MIN)).toBeNull();
-    t.s.db.run("UPDATE squads SET run_id = 'run_x' WHERE project = 'fx' AND topic = 'demo'");
-    expect(verdict(t, T + 15 * MIN)?.verdict).toBe("not responding");
-    t.s.db.run("UPDATE observed_workers SET limited = 'limit' WHERE project = 'fx' AND wt = ?", [LEAD]);
-    expect(verdict(t, T + 15 * MIN)).toBeNull();
-    t.s.db.run("UPDATE observed_workers SET limited = NULL, started_at = ? WHERE project = 'fx' AND wt = ?", [T + 14 * MIN, LEAD]);
-    expect(verdict(t, T + 15 * MIN)).toBeNull();
-  });
 });
 
 describe("U82: no quiet poke during a long step", () => {

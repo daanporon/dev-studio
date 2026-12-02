@@ -364,7 +364,7 @@ describe("the account list", () => {
 
 describe("a note in squads/ is not a squad", () => {
   const note = { kind: "pause-experiment", result: "ok", at: "2026-11-07" };
-  const squad = { task_id: "t1", run_id: "r1", type: "feature", autonomy: "checkpoint", status: "running", waiting_on_you: [], lfg_assumptions: [], members: [], units: [] };
+  const squad = { task_id: "t1", type: "feature", autonomy: "checkpoint", status: "running", waiting_on_you: [], lfg_assumptions: [], members: [], units: [] };
   function root(files: Record<string, unknown>): { d: string; s: Store } {
     const d = tmp(), dir = join(d, "p", "squads");
     mkdirSync(dir, { recursive: true });

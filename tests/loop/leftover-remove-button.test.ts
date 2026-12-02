@@ -58,7 +58,7 @@ function rig(path: string) {
   mkdirSync(join(S, "fx", "squads"), { recursive: true });
   writeFileSync(join(S, "fx", "dispatcher.json"), '{"home_repo":"fx"}');
   writeFileSync(join(S, "fx", "squads", "t1.json"), JSON.stringify({
-    topic: "t1", repo: "fx", type: "feature", status: "running", run_id: "run1", lead_wt: "wtl", worktrees: ["wtl"],
+    topic: "t1", repo: "fx", type: "feature", status: "running", lead_wt: "wtl", worktrees: ["wtl"],
     members: [{ role: "lead", wt: "wtl" }],
     units: [{ slug: "u1", status: "done", tier: "hard", pr: "7" }], leftovers: [{ wt: "wtx", path, branch: "work", unit: "u1" }],
   }));

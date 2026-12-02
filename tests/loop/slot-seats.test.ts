@@ -22,7 +22,7 @@ function setup(max: number, light = 0) {
   const store = open(root); stores.push(store);
   store.upsert("projects", { label: "p" }, { observed_at: 1 });
   for (const topic of ["one", "two"])
-    store.upsert("squads", { project: "p", topic }, { status: "running", run_id: `run_${topic}`, repo: "path:/fake", lead_wt: `wt_lead_${topic}`, observed_at: 1, updated_at: 1 });
+    store.upsert("squads", { project: "p", topic }, { status: "running", repo: "path:/fake", lead_wt: `wt_lead_${topic}`, observed_at: 1, updated_at: 1 });
   const conf = (key: string, value: string) => store.upsert("config", { project: "p", file: "limits.conf", key }, { value, observed_at: T });
   conf("max_builders", String(max));
   conf("max_light_builders", String(light));
