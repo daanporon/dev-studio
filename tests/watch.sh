@@ -72,7 +72,7 @@ printf 'v2' > "$IR/AGENTS.md"
 eq "AGENTS.md change: Thinker changed"         "$(isc "$(rtick proj/a/thinker "$TMP/wt")")" "changed"
 
 # Lead mode, on a squad off Orca: its own loop root, so the tick reads loop.db rows and the squad needs no Run.
-# What only an Orca squad shows (worker states, a failed Run inbox read) is in watch-team-run.sh.
+# The worker-state, changed-only and failed Run inbox cases are in watch-team-run.sh.
 LBL="zzwa_$$"; LR="$TMP/lead-root"; SD="$LR/$LBL/squads"
 state_root_on_exit 'rm -rf "$TMP" "$DS_STATE_ROOT/$LBL"'
 mkdir -p "$SD"; touch "$LR/.loop-migrated"
