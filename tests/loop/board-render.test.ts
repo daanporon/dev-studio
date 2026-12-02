@@ -686,7 +686,7 @@ test("chat-with-studio U1: an adopted Studio's button opens the chat on _studio;
     expect(btns(r)[0].querySelector(".studio-dot")).toBeNull();
     btns(r)[0].click(); await wait();
     expect(r.urls).toContain("api/chat?project=fixture&topic=_studio&wt=%2Fw%2Fst");
-    expect(r.root.querySelector(".chat .mhd")!.textContent).toContain("Chat · Studio · fixture");
+    expect(r.root.querySelector(".chat .mhd")!.textContent).toContain("Chat · Studio ▾");
     expect(r.errors).toEqual([]);
   } finally { await r.window.happyDOM.close(); }
 });
@@ -706,7 +706,9 @@ test("chat-with-studio U1: the badge shows unread + reply_due, a reply newer tha
   try {
     r2.window.localStorage.setItem("b:chat-seen:fixture//w/st", JSON.stringify(at));
     btns(r2)[0].click(); await wait();   // opening re-renders; the panel loads and marks the newer reply seen
-    expect(r2.window.localStorage.getItem("b:chat-seen:fixture//w/st")).toBe(JSON.stringify(at + 100));
+    const seen = () => r2.window.localStorage.getItem("b:chat-seen:fixture//w/st");
+    for (let k = 0; k < 80 && seen() !== JSON.stringify(at + 100); k++) await wait(25);   // a loaded host can take past one wait
+    expect(seen()).toBe(JSON.stringify(at + 100));
     (r2.root.querySelector(".chat .mhd .mclose") as any).click(); await wait();
     expect(r2.root.querySelector(".chat")).toBeNull();
     expect(btns(r2)[0].querySelector(".studio-dot")).toBeNull();

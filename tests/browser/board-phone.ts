@@ -89,15 +89,14 @@ const MEASURE = `(() => {
 type Open = (p: any) => Promise<boolean>;
 const click = async (p: any, sel: string, text?: RegExp) => { const l = text ? p.locator(sel).filter({ hasText: text }).first() : p.locator(sel).first(); if (!(await l.count())) return false; await l.click(); await p.waitForTimeout(500); return true; };
 const openSettings: Open = async (p) => { await p.evaluate(() => { location.hash = "#settings"; }); await p.waitForTimeout(800); return (await p.locator("#settings").count()) > 0; };
-// The chat of another squad member: open the Lead's chat from the question card, then switch (the tab at 1280, the member list on a phone).
+// The chat of another squad member: open the Lead's chat from the question card, then its tab (a phone has the tab row too).
 const openChat: Open = async (p) => (await click(p, ".qrow, .qnote")) && (await click(p, ".modal .chat-btn"));
 const openChatOf = (label: string): Open => async (p) => {
   if (!(await openChat(p))) return false;
-  if (await p.locator(".chat-swbtn").count()) { await click(p, ".chat-swbtn"); return click(p, ".chat-mi", new RegExp("^" + label)); }
-  return click(p, ".chat-tab", new RegExp("^" + label.slice(0, 12)))   // a long tab label is cut at 14;
+  return click(p, `.chat-tab[title="${label}"]`);   // the title carries the full label; the shown one is cut at 14
 };
 // mobile-chat-close-hidden U1: a long unit name, with mail and a new reply on another member (set on the api/chat reply), so
-// the switcher carries its badge and dot.
+// the tester's tab carries its badge and dot.
 const LONG = "builder-u51-compliance-manager-scope";
 const openLongName: Open = async (p) => {
   await p.route("**/api/chat?*", async (r: any) => {
@@ -113,10 +112,10 @@ const openLongName: Open = async (p) => {
   }
   return true;
 };
-// mobile-chat-close-hidden U2: the member menu, opened with the long-label member shown and in the list.
+// mobile-chat-close-hidden U2, now the squad menu (chat-mode-squad-switching-fullscreen U3), opened with the long-label member shown.
 // One row's label is then made wider than the panel, so the ellipsis is measured at every phone width.
 const openLongMenu: Open = async (p) => {
-  if (!((await openLongName(p)) && (await click(p, ".chat-swbtn")) && (await p.locator(".chat-menu .chat-mi").filter({ hasText: LONG }).count()))) return false;
+  if (!((await openLongName(p)) && (await click(p, ".chat-sqbtn")) && (await p.locator(".chat-sqmenu .chat-mi").count()))) return false;
   await p.locator(".chat-menu .chat-swlabel").first().evaluate((e: any, t: string) => { e.textContent = t; }, LONG + "-and-a-tail-wider-than-any-phone");
   return true;
 };
@@ -193,14 +192,14 @@ const CHAT_CHECK = (want: string) => `((want) => { const q = (s) => document.que
   if (scr) { const a = q(".chat-row .chat-attach").getBoundingClientRect(), t = scr.getBoundingClientRect(); if (Math.abs((a.top + a.bottom) - (t.top + t.bottom)) > 4) bad.push("Screen toggle is on a row of its own"); }
   // mobile-chat-close-hidden U1: on a phone the header is one row with ✕ on screen and never overflows.
   if (want === "long" && innerWidth <= 600) {
-    const hd = q(".mhd"), x = q(".mhd .mclose").getBoundingClientRect(), dot = q(".chat-swbtn .chat-new"), mailBadge = q(".chat-swbtn .msg-badge");
-    if (!vis(dot) || !vis(mailBadge)) bad.push("the switcher shows no mail badge and new-reply dot");
+    const hd = q(".mhd"), x = q(".mhd .mclose").getBoundingClientRect(), dot = q('.chat-tab[title="tester"] .chat-new'), mailBadge = q('.chat-tab[title="tester"] .msg-badge');
+    if (!vis(dot) || !vis(mailBadge)) bad.push("the tester's tab shows no mail badge and new-reply dot");
     else if (mailBadge.scrollWidth > mailBadge.clientWidth) bad.push("the mail badge is squeezed");
     if (x.right > innerWidth) bad.push("✕ right edge " + Math.round(x.right) + " past " + innerWidth);
     if (hd.scrollWidth !== innerWidth) bad.push("header scrollWidth " + hd.scrollWidth + " is not " + innerWidth);
     if (hd.getBoundingClientRect().height > 80) bad.push("the header is " + Math.round(hd.getBoundingClientRect().height) + " px tall, not one row");
   }
-  const lab = q(".chat-swbtn .chat-swlabel"); if (lab && lab.textContent === "tester" && lab.scrollWidth > lab.clientWidth) bad.push("the short label tester is cut");
+  const lab = q('.chat-tab[title="tester"] .chat-swlabel'); if (lab && lab.textContent === "tester" && lab.scrollWidth > lab.clientWidth) bad.push("the short label tester is cut");
   return bad; })(${JSON.stringify(want)})`;
 const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; chat?: string; open: Open }[] = [
   { name: "question", strict: true, open: (p) => click(p, ".qrow, .qnote") },
