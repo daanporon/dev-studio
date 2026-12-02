@@ -156,6 +156,8 @@ function heard(store: Store, project: string, pr: Row): Heard {
   let threads = 0;
   for (const r of blockingOf(pr)) {
     if (r.startsWith("threads:")) threads = Number(r.slice(8)) || 0;
+    // review-comment-escalation-gap U1: a thread the Builder answered is its own reply, never news to it.
+    else if (r.startsWith("answered:")) continue;
     else if (r === "checks-failing") {
       const f = failedChecks(doc, expectedChecks(store, project));
       sent.push(...(f.length ? f.map((c) => `checks-failing:${c.name}`) : [r]));

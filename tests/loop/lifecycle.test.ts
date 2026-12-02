@@ -939,6 +939,26 @@ describe("U77: a Builder hears its PR instead of polling", () => {
   });
 });
 
+// review-comment-escalation-gap U1: the Builder answering a thread (threads:2 → threads:1,answered:1 on
+// the same head) is its own doing, so it is no pr-news; a fresh thread after that still is.
+describe("answered threads are no pr-news", () => {
+  test("a tagged reply pokes nothing; one more unanswered thread does", async () => {
+    const { s } = squad([{ slug: "u1", pr: "7" }]);
+    const l = loop(s);
+    s.upsert("episodes", { project: "fx", subject: "lc/u1", kind: "lifecycle:stale" }, { squad: "lc", episode_key: `7|${T}`, count: 2, state: "poked", source: "loop", started_at: T, observed_at: T });
+    const blocked = (reasons: string) => pr(s, 7, { detail: "full", base: "main", mergeable: "MERGEABLE", verdict: "blocked", reasons: JSON.stringify(reasons), problem: null, since: T, doc: JSON.stringify({ headRefOid: "aaa" }) });
+    const news = async (at: number) => [...await l.tick(at), ...await l.tick(at + 1)].filter((x) => String(x.episode).startsWith("pr-news")).map((x) => x.episode);
+    blocked("threads:2");
+    expect(await news(T)).toEqual(["pr-news:pr-news|aaa|blocked|threads:2#1"]);
+    blocked("threads:1,answered:1");
+    expect(await news(T + 60)).toEqual([]);
+    blocked("answered:2");
+    expect(await news(T + 120)).toEqual([]);
+    blocked("threads:3,answered:2");
+    expect(await news(T + 180)).toEqual(["pr-news:pr-news|aaa|blocked|threads:3,answered:2#1"]);
+  });
+});
+
 // U182: a conflicting or behind PR is told to merge the base in, never rebase — unless the
 // project sets `base_update rebase`.
 describe("U182: merge the base in, not rebase", () => {
