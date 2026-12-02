@@ -569,7 +569,7 @@ test("crew-terminal-access U5: the log follows the newest row, stays put once sc
   expect(nodes(p.render()).some((n) => n.strings.includes("chat-down"))).toBe(false);
 });
 
-test("a squad question card opens the chat panel of the member its answer goes to; a Studio alert has none", () => {
+test("a squad question card opens the board's chat on the member its answer goes to; a Studio alert has none", () => {
   const h = hooks();
   const ChatPanel = () => null;
   const make = new Function("useState", "useEffect", "html", "sendAnswer", "sentQ", "nkey", "sqName", "fmtAge", "QPr", "linkedQ", "ActBtn", "copy", "docLabel", "ChatPanel", "useRef", "akey", "hhmmss", "QOptions", "mdPlain", "QMd", "PermWhy", "CheckingLine",
@@ -578,12 +578,13 @@ test("a squad question card opens the chat panel of the member its answer goes t
     (n: any) => n.squad, () => "1m", () => null, (t: any) => t, () => null, () => {}, () => "", ChatPanel, (v: any) => ({ current: v }), (n: any) => n.label + "/" + n.squad + "/" + n.id, () => "00:00:00", () => null, (t: any) => t, () => null, () => null, () => null);
   const q = { label: "p", squad: "one", id: "q1", kind: "blocking", from: "builder-x", chat_wt: "/w/bx", chat_label: "builder-x", title: "T", text: "T", choices: [], suggestion: null, source: "lead" };
   const cardActions = new Function("docLabel", cut("cardActions") + " return cardActions;")(() => "doc");
-  const render = (n: any) => { h.reset(); return nodes(AskOverlay({ cardActions, data: { squads: [] }, items: [n], at: "p/one/q1", setAt: () => {}, onClose: () => {}, onShow: () => {}, toast: () => {} })); };
+  let opened: any = null;   // the App's openChat: the card keeps no chat of its own (chat-mode-squad-switching-fullscreen U1)
+  const render = (n: any) => { h.reset(); return nodes(AskOverlay({ cardActions, data: { squads: [] }, items: [n], at: "p/one/q1", setAt: () => {}, onClose: () => {}, onShow: () => {}, toast: () => {}, openChat: (c: any) => { opened = c; } })); };
   const btn = render(q).find((n) => n.strings.includes('class="btn chat-btn"'))!;
   expect(btn.values).toContain("builder-x");
   fnIn(btn)();
-  const open = render(q).find((n) => n.values[0] === ChatPanel)!;
-  expect(open.values[1]).toEqual({ project: "p", topic: "one", wt: "/w/bx", label: "builder-x", qid: "q1" });
+  expect(opened).toEqual({ project: "p", topic: "one", wt: "/w/bx", label: "builder-x", qid: "q1" });
+  expect(render(q).some((n) => n.values[0] === ChatPanel)).toBe(false);
   // A card with no worktree of its own (a loop PR gate) is answered at the Lead, so it chats with the Lead.
   expect(render({ ...q, from: "loop", chat_wt: "/w/lead", chat_label: "the Lead" }).find((n) => n.strings.includes('class="btn chat-btn"'))!.values).toContain("the Lead");
   expect(render({ ...q, squad: "_studio", chat_wt: null }).some((n) => n.strings.includes("chat-btn"))).toBe(false);
