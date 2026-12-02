@@ -243,6 +243,48 @@ describe("the loop decides for a squad off Orca (U12)", () => {
   }, LONG);
 });
 
+describe("a window back at its shell is an agent gone (U32)", () => {
+  test("past the launch grace it reads gone though an agent runs in its folder, a poke types nothing, and it is restarted", async () => {
+    let ask = "", got: Wake | null = null;
+    const waker: Reconciler = { name: "waker", run: (ctx) => {
+      if (!ask) return [];
+      got = wake(ctx, ask, "check your inbox, from the test", "test", "w1");
+      ask = "";
+      return got.actions;
+    } };
+    const r = await rig({ state: "none" }, { extra: [waker] });
+    const l = await startLead(r), lp = pathOf(l), first = term(r, l).t.id;
+    const t0 = term(r, l);
+    t0.lines.push("╭────╮", "│ ❯  │", "╰────╯");    // an idle prompt, so wake() pokes it
+    t0.last = r.now();
+    r.fake.toShell(first);                        // the agent exited to bash; the walk still sees one in the folder
+    await r.tick(3);
+    expect(worker(r.s, l)).toMatchObject({ walk: "running" });   // a fresh terminal is a shell until its launch runs
+    ask = String(l.wt);
+    await r.tick();
+    expect(got!.status).toBe("sent");
+    const old = r.fake.terms.get(first)!;
+    expect([...old.lines, old.input].join("\n")).not.toContain("check your inbox, from the test");
+    expect(r.fake.calls.filter((c) => c.op === "terminal.send" && (c.req as { text?: string }).text === "check your inbox, from the test")
+      .map((c) => (c.req as { agent_only?: boolean }).agent_only)).toEqual([true]);
+    await r.tick();                               // past SHELL_GRACE_S
+    expect(worker(r.s, l)).toMatchObject({ walk: "none", presence: "none" });
+    for (let i = 0; i < 6 && creates(r.fake, lp).length < 2; i++) await r.tick();
+    expect(creates(r.fake, lp)).toHaveLength(2);
+    const t = live(r.fake, lp);
+    expect(t).toHaveLength(1);                    // the shell's window was closed first
+    expect(t[0].t.id).not.toBe(first);
+  }, LONG);
+
+  test("a live agent's window is unchanged: read running, and a poke is typed", async () => {
+    const r = await rig({ state: "none" });
+    const l = await startLead(r), lp = pathOf(l);
+    await r.tick(8);
+    expect(worker(r.s, l)).toMatchObject({ walk: "running", presence: "running" });
+    expect(creates(r.fake, lp)).toHaveLength(1);
+  }, LONG);
+});
+
 describe("the tree a native backend shows (U21f)", () => {
   test("parents native: observed_worktrees.parent is the parent the backend shows; groups: the loop's own record", async () => {
     for (const parents of ["native", "groups"] as const) {

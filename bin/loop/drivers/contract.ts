@@ -151,7 +151,8 @@ export const contract: DriverModule = {
         const path = pathOn(c, m.wt), id = path ? await terminalOf(c, path) : null;
         delete drv.pokeError;
         if (!id) { drv.pokeError = "no terminal"; return "failed"; }
-        const s = await c.ask("terminal.send", { id, text, submit: true });
+        // U32: agent_only, so a pane back at its shell gets nothing typed and the poke fails with why.
+        const s = await c.ask("terminal.send", { id, text, submit: true, agent_only: true });
         if (!s.ok) { drv.pokeError = `${s.error.code}: ${s.error.message}`; return "failed"; }
         return s.delivery === "turn_started" ? "started" : "accepted";
       },
@@ -159,7 +160,7 @@ export const contract: DriverModule = {
         if (c.caps.keys === "none") return { ok: false, error: `backend ${c.backend} cannot press keys` };
         const path = pathOn(c, m.wt), id = path ? await terminalOf(c, path) : null;
         if (!id) return { ok: false, error: "no terminal" };
-        const s = await c.ask("terminal.send", { id, keys });
+        const s = await c.ask("terminal.send", { id, keys, agent_only: true });
         return s.ok ? { ok: true } : { ok: false, error: s.error.message };
       },
       async stop(makeSeat, m) {

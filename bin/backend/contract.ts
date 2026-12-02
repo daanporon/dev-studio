@@ -82,7 +82,9 @@ const nonEmpty: Shape<string> = { name: "a non-empty string", check: (v, path) =
 // A terminal as the backend lists it. `id` is the backend's own handle, opaque to the loop. `gen` is
 // the `DS_GEN` the terminal was created with (null without one): the loop matches a retried start on
 // it. `group` echoes the request's group when parents is `groups`, else null; `parent` echoes the
-// request's parent when parents is `native`, else null. `created_at` is epoch seconds.
+// request's parent when parents is `native`, else null. `created_at` is epoch seconds. `at_shell` (U32):
+// true when the backend sees a shell in the terminal's foreground (its program exited, or never started);
+// absent when it runs a program or the backend cannot tell (only tmux tells).
 const terminal = obj({
   id: nonEmpty,
   cwd: str,
@@ -91,6 +93,7 @@ const terminal = obj({
   parent: nullable(str),
   gen: nullable(str),
   created_at: num,
+  at_shell: opt(bool),
 });
 export type Terminal = Val<typeof terminal>;
 
@@ -116,9 +119,11 @@ const OPS = {
     req: obj({ id: nonEmpty }),
     ans: obj({ closed: bool }),
   },
-  // Exactly one of text and keys. submit (text only) presses Enter after the text.
+  // Exactly one of text and keys. submit (text only) presses Enter after the text. agent_only (U32): the
+  // text or keys are for the agent (a poke, a chat, a menu answer), so a backend that tells `at_shell`
+  // answers `failed` and types nothing when the terminal's foreground is a shell. A launch line leaves it out.
   "terminal.send": {
-    req: obj({ id: nonEmpty, text: opt(str), keys: opt(arr(key)), submit: opt(bool) }),
+    req: obj({ id: nonEmpty, text: opt(str), keys: opt(arr(key)), submit: opt(bool), agent_only: opt(bool) }),
     ans: obj({ delivery: lit("turn_started", "accepted") }),
   },
   // screen true: the visible screen only; false or absent: the scrollback too, at most `lines` lines.

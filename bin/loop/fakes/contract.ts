@@ -7,7 +7,8 @@
 //   await b.call("terminal.create", { cwd, env: { DS_GEN: "g1" }, label: "lead", group: "squad" });
 //
 // Knobs: `caps` (read on every call), `setState(id, s)` (what `agent.state` answers with state native),
-// `exit(id)` (the terminal is gone, as after a crash), `lie` (answer that op outside its type, so a test
+// `exit(id)` (the terminal is gone, as after a crash), `toShell(id)` (U32: its agent exited and the pane is
+// back at its shell: listed `at_shell`, an `agent_only` send fails), `lie` (answer that op outside its type, so a test
 // can see the checker catch it), `calls` (every request, in order), `now` (seconds; default the clock).
 //
 // It also runs as a server on a unix socket, so the conformance suite can kill the process that started
@@ -27,7 +28,7 @@ import { startServer } from "../../backend/server-unit.ts";
 const DEFAULT_CAPS: Capabilities = { parents: "groups", state: "native", turn_confirm: "native", keys: "native" };
 const ROWS = 24;
 
-type Term = { t: Terminal; env: Record<string, string>; lines: string[]; input: string; state: AgentState; last: number | null };
+type Term = { t: Terminal; env: Record<string, string>; lines: string[]; input: string; state: AgentState; last: number | null; shell?: boolean };
 
 export type FakeContract = Backend & {
   caps: Capabilities;
@@ -38,6 +39,7 @@ export type FakeContract = Backend & {
   now: () => number;
   setState(id: string, s: AgentState): void;
   exit(id: string): void;
+  toShell(id: string): void;
 };
 
 export function fakeContract(caps: Partial<Capabilities> = {}, opts: { name?: string; now?: () => number } = {}): FakeContract {
@@ -51,6 +53,7 @@ export function fakeContract(caps: Partial<Capabilities> = {}, opts: { name?: st
     now: opts.now ?? (() => Math.floor(Date.now() / 1000)),
     setState(id, s) { const x = b.terms.get(id); if (x) x.state = s; },
     exit(id) { b.terms.delete(id); },
+    toShell(id) { const x = b.terms.get(id); if (x) x.shell = true; },
     async call<O extends Op>(op: O, req: Request<O>): Promise<Answer<O>> {
       b.calls.push({ op, req });
       if (b.lie === op) return { ok: true, nonsense: 1 } as unknown as Answer<O>;
@@ -84,7 +87,7 @@ export function fakeContract(caps: Partial<Capabilities> = {}, opts: { name?: st
       b.terms.set(id, { t, env, lines: [], input: "", state: "idle", last: null });
       return okAnswer("terminal.create", { terminal: { ...t } });
     }
-    if (op === "terminal.list") return okAnswer("terminal.list", { terminals: [...b.terms.values()].map((x) => ({ ...x.t })) });
+    if (op === "terminal.list") return okAnswer("terminal.list", { terminals: [...b.terms.values()].map((x) => ({ ...x.t, ...(x.shell ? { at_shell: true } : {}) })) });
     if (op === "terminal.close") return okAnswer("terminal.close", { closed: b.terms.delete(r.id) });
     if (op === "worktree.parent" || op === "worktree.set_parent") {
       if (b.caps.parents !== "native") return fail("unsupported", "this backend nests no worktrees");
@@ -95,6 +98,7 @@ export function fakeContract(caps: Partial<Capabilities> = {}, opts: { name?: st
     const x = b.terms.get(r.id);
     if (!x) return fail("not_found", `no terminal ${r.id}`);
     if (op === "terminal.send") {
+      if (r.agent_only && x.shell) return fail("failed", `fake ${r.id}: the pane is back at its shell, its agent is gone: nothing typed`);
       if (r.keys) {
         if (b.caps.keys !== "native") return fail("unsupported", "this backend types no named keys");
         for (const k of r.keys as string[]) {
