@@ -2170,6 +2170,7 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
       // picker_answerable (one single-select question); otherwise "answer it in the terminal".
       source: x.source ?? null, ...pickerFields(db, label, topic, x), ...shownFields(x), pending: x.pending === true,
       pr: qpr(x?.pr),
+      ...threadFields(x),
       ...questionDoc(db, label, topic, x, u),
     })).sort((a, b) => (a.blocking ? 0 : 1) - (b.blocking ? 0 : 1) || (b.age_min ?? 0) - (a.age_min ?? 0)),
     override: squadOverride(db, label, topic),
@@ -2722,7 +2723,7 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
         text: q.question, title: q.title, titled: q.titled, choices: q.choices,
         suggestion: q.suggestion, why: q.why, options: q.options, age_min: q.age_min, command: null,
         source: q.source ?? null, picker_answerable: q.picker_answerable ?? null, picker_refused: q.picker_refused ?? null, ...shownFields(q), pending: q.pending === true,
-        pr: q.pr ?? null, repo_slug: s.repo_slug ?? null,
+        pr: q.pr ?? null, repo_slug: s.repo_slug ?? null, follows: q.follows, thread: q.thread,
         doc: q.doc ?? null, plain: q.plain ?? null, plain_from: q.plain_from ?? null, facts: q.facts ?? null, revision: q.revision ?? null, changes: q.changes ?? null,
       })),
       ...s.proposals.map((p: any) => ({
@@ -3798,6 +3799,12 @@ export { menuOptions, menuText };
 // text a card draws as a code block, where it runs and which helper agent asks. Absent fields are left out.
 function shownFields(x: any): Record<string, string> {
   return Object.fromEntries(["picker_kind", "shown", "agent", "cwd"].filter((k) => typeof x?.[k] === "string" && x[k]).map((k) => [k, x[k]]));
+}
+
+// question-threads U2: the question a follow-up continues and the earlier steps, oldest first (ask-operator --follows).
+function threadFields(x: any): { follows: string | null; thread: Record<"id" | "title" | "since" | "answer" | "because", string | null>[] } {
+  const str = (v: unknown) => (typeof v === "string" && v ? v : null);
+  return { follows: str(x?.follows), thread: arr(x?.thread).map((t: any) => ({ id: str(t?.id), title: str(t?.title), since: str(t?.since), answer: str(t?.answer), because: str(t?.because) })) };
 }
 
 // A picker's answerability as the board offers it: permission-prompt-needs-you U2 turns a safety-check prompt

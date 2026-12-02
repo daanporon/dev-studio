@@ -27,17 +27,17 @@ a{color:var(--blue)} button{font:inherit;color:inherit}
 .sqctl{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .live-dot{color:var(--green)} .stale-dot{color:var(--red)}
 .chip{border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:5px 12px;cursor:pointer;font-size:13px}
-.chip b{font-weight:400;color:var(--mut);margin-left:4px} .chip.on{background:#283040;border-color:#3a4458}
+.chip.on{background:#283040;border-color:#3a4458}
 .sum{display:flex;flex-wrap:wrap;align-items:center;gap:4px 0;font:13px var(--mono);color:var(--mut);margin:-6px 0 14px}
 .sum .f{border:0;background:none;padding:2px 0;font:inherit;color:var(--fg)} button.f{cursor:pointer} button.f:hover{text-decoration:underline}
 .sum .f.z{color:var(--dim)} .sum .f.amber{color:var(--amber)} .sum .f.red{color:var(--red)} .sum .f.blue{color:var(--blue)} .sum .sep{color:var(--dim);margin:0 8px}
 .sum .aflag{margin-left:10px;font-size:11px;padding:1px 7px;border-radius:4px;background:var(--red-bg);color:var(--red)}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:-6px 0 14px}
 .tile{display:block;text-align:left;font:inherit;color:var(--fg);background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--line);border-radius:6px;padding:8px 10px;min-width:0}
-button.tile{cursor:pointer} button.tile:hover{border-color:var(--dim)} .tile[aria-pressed=true]{background:#283040}
+button.tile{cursor:pointer} button.tile:hover{border-color:var(--dim)}
 .tile .tl{font:11px var(--mono);color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
 .tile .tv{font:600 22px var(--mono);margin:2px 0} .tile .td{font:11px var(--mono);color:var(--mut);overflow-wrap:anywhere}
-.tile .td .lnk{border:0;background:none;padding:0;font:inherit;color:inherit;cursor:pointer;text-decoration:underline dotted} .tile .td .red{color:var(--red)} .tile .td .amber{color:var(--amber)}
+.tile .td .red{color:var(--red)} .tile .td .amber{color:var(--amber)}
 .tile.warn{border-color:var(--amber);border-left-color:var(--amber)} .tile.crit{border-color:var(--red);border-left-color:var(--red)}
 .tile.warn .tv{color:var(--amber)} .tile.crit .tv{color:var(--red)}
 .tile .tbar{height:4px;border-radius:2px;background:var(--line);overflow:hidden;margin:2px 0 4px} .tile .tbar i{display:block;height:100%;background:var(--green)} .tile.warn .tbar i{background:var(--amber)} .tile.crit .tbar i{background:var(--red)}
@@ -255,6 +255,8 @@ html{scrollbar-gutter:stable} html:has(.modal){overflow:hidden;overscroll-behavi
 .qplain{margin:8px 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:5px} .qplain li{font-size:13px} .qplain b{color:var(--mut);font-weight:600;margin-right:6px}
 .qfacts{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0} .qfact{font-size:12px;padding:2px 10px;border-radius:999px;border:1px solid var(--line);background:#1b2029;color:var(--fg)}
 .qdetails{margin:8px 0;font-size:12.5px} .qdetails summary{cursor:pointer;color:var(--mut)}
+.qcont{font-size:12px;color:var(--mut);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0} .qrow>span{min-width:0}
+.qthread ul{margin:6px 0 0;padding-left:18px} .qthread li{margin:4px 0} .qthread li b{color:var(--mut);font-weight:600} .qthread .qmd{display:inline;font-size:inherit} .qthread .qmd>p:first-child{display:inline;margin:0}
 .qnote .lndet{font-size:12px;color:var(--mut);white-space:normal;overflow-wrap:anywhere;margin-top:2px} .qnote .lndet.dbr{white-space:pre-line}
 .qnote.sent .l2{color:var(--mut)} .qnote .ok{color:var(--green);font:12px var(--mono)}
 .lnrow{display:flex;align-items:center;gap:10px;padding:8px 14px;border-top:1px solid var(--line);cursor:pointer;font-size:12.5px;color:var(--mut)}
@@ -1206,11 +1208,11 @@ function githubTile(g) {
 }
 // On a phone a tile's detail is cut to one line, so its full text is the detail's own tooltip.
 const tdTitle = (el) => { if (el && typeof matchMedia === "function" && matchMedia("(max-width:600px)").matches) el.title = el.textContent.trim(); };
-function Tile({ label, value, detail, level, on, pressed, title, bar }) {
+function Tile({ label, value, detail, level, on, title, bar }) {
   const c = "tile" + (level === "warn" || level === "crit" ? " " + level : "");
   const tb = typeof bar === "number" && isFinite(bar) ? html`<div class="tbar"><i style=${{ width: Math.max(0, Math.min(100, bar)) + "%" }}></i></div>` : null;
   const body = html`<div class="tl">${label}</div><div class="tv">${value}</div>${tb}<div class="td" ref=${tdTitle}>${detail || "\u00a0"}</div>`;
-  return on ? html`<button class=${c} aria-pressed=${pressed} title=${title} onClick=${on}>${body}</button>` : html`<div class=${c} title=${title}>${body}</div>`;
+  return on ? html`<button class=${c} title=${title} onClick=${on}>${body}</button>` : html`<div class=${c} title=${title}>${body}</div>`;
 }
 // ---- Flow section (U2): the project-wide stage kanban from board.json's `flow` ----
 const FLOW_STAGES = [["queued", "Queued"], ["building", "Building"], ["pr_open", "PR open"], ["needs_you", "Needs you"], ["merging", "Merging"], ["merged", "Merged"]];
@@ -2363,6 +2365,19 @@ function QMd({ cls, text, slug }) {
   return html`<div class=${"md qmd " + cls} dangerouslySetInnerHTML=${{ __html: mdToHtml(text, true, slug) }}></div>`;
 }
 
+// question-threads U2: a follow-up question's list line, and its earlier steps (oldest first in the data, drawn newest first).
+function QContinues({ q, slug }) {
+  const last = q.thread && q.thread[q.thread.length - 1];
+  return last ? html`<div class="qcont" title=${mdPlain(last.title || last.id)}>Continues: ${linkedQ(mdPlain(last.title || last.id), slug)}</div>` : null;
+}
+function QThread({ q, slug }) {
+  const steps = [...(q.thread || [])].reverse();
+  if (!steps.length) return null;
+  return html`<details class="qdetails qthread"><summary>Earlier in this thread (${steps.length})</summary><ul>${steps.map((t, j) => {
+    const said = t.answer ? ["You said:", t.answer] : t.because ? ["Moved on:", t.because] : null;
+    return html`<li key=${j}><${QMd} cls="qstep" text=${t.title || t.id || ""} slug=${slug} />${said && html` — <b>${said[0]}</b> <${QMd} cls="qsaid" text=${said[1]} slug=${slug} />`}</li>`; })}</ul></details>`;
+}
+
 // studio(): close and start file a request the Studio runs (POST /api/request: a requests row the loop
 // writes out as the Studio's request file, shown under "Waiting for the Studio" until it is deleted).
 // restart, suspend, resume and reload write the loop's wishes themselves and answer {action, wishes}.
@@ -3423,6 +3438,7 @@ function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen
         ${n.plain && !n.revision && html`<ul class="qplain">${n.plain.map((l) => html`<li key=${l.label}><b>${l.label}</b>${l.text}</li>`)}</ul>`}
         ${n.shown ? html`<${ShownText} n=${n} />` : null}
         ${!n.plain && n.text !== n.title && !n.shown && html`<${QMd} cls="qtxt" text=${n.text} slug=${n.repo_slug} />`}
+        ${n.thread && n.thread.length > 0 && html`<${QThread} key=${nkey(n)} q=${n} slug=${n.repo_slug} />`}
         ${n.id && isPicker && !termOnly && html`<div class="pnote">${n.picker_kind === "permission" ? html`Yes or No is pressed in ${n.from}'s terminal only while its screen still shows this command; otherwise nothing is typed and you answer it there.` : html`This mirrors the live picker in ${n.from}'s terminal: your pick is pressed there as its option, and the entry clears once the picker records it.`}</div>`}
         ${n.id && (termOnly
           ? (n.picker_kind === "permission" ? html`<${PermWhy} n=${n} who=${n.from} cls="pnote" /><div class="lndet">It clears once it is answered.</div>`
@@ -4033,9 +4049,10 @@ function Detail({ s, onPlan, planOpen, toast, setAsk, askKeys, prerequisites, fl
         const k = q.id ? s.label + "/" + s.topic + "/" + q.id : null;
         const openable = k && askKeys.has(k);
         const ak = askingKey(k, q.since);
+        const title = html`<span class="t" style=${{ display: "block" }} title=${mdPlain(q.question)}>${linkedQ(q.title, s.repo_slug)}<${QPr} pr=${q.pr} /></span>`;
         return html`<div key=${q.id || q.question} class=${"qrow" + (ak && sentQ.has(ak) ? " sent" : "")} onClick=${openable ? () => setAsk(k) : undefined}>
           <span><span class=${"kind " + (q.blocking ? "blocking" : "question")}>${q.blocking ? "blocking" : "question"}</span></span>
-          <span class="t" title=${mdPlain(q.question)}>${linkedQ(q.title, s.repo_slug)}<${QPr} pr=${q.pr} /></span>
+          ${q.thread && q.thread.length > 0 ? html`<span>${title}<${QContinues} q=${q} slug=${s.repo_slug} /></span>` : title}
           <span class="fr">${ak && sentQ.has(ak) ? html`<span class="ok">✓ sent</span>` : "from " + q.asker}</span>
           <span class=${"ag" + ((q.age_min || 0) > 24 * 60 ? " old" : "")}>${fmtAge(q.age_min)}</span></div>`; })}</div>`}
       ${s.override && html`<div class="box sqpin"><h3>Pinned for the squad <span>until cleared or the squad closes</span></h3><div><span class="badge pin">⚑ ${[[s.override.model, s.override.effort].filter(Boolean).join(" "), s.override.account ? "@" + acctEmail(s.override.account) : s.override.plan].filter(Boolean).join(" · ")}</span> <button class="btn sm ovr-clear" title="Clear the squad's pin: its next picks are automatic again" onClick=${() => override(s, { wt: null }, { scope: "squad", clear: true }, toast)}>Clear</button></div></div>`}
@@ -5220,7 +5237,6 @@ function App() {
   const [stale, setStale] = useState(false);        // the server's page code changed since this tab loaded
   const [lastOk, setLastOk] = useState(null);
   const [open, setOpen] = useState(() => new Set(store.get("b:open", [])));
-  const [filter, setFilter] = useState(() => store.get("b:filter", "all"));
   const [archOpen, setArchOpen] = useState(false);
   const [acctOpen, setAcctOpen] = useState(() => new Set(store.get("b:acctOpen", [])));
   const toggleAcct = (k) => setAcctOpen((o) => { const n = new Set(o); n.has(k) ? n.delete(k) : n.add(k); store.set("b:acctOpen", [...n]); return n; });
@@ -5326,7 +5342,6 @@ function App() {
     return () => { alive = false; clearTimeout(timer); clearTimeout(soon); es.close(); document.removeEventListener("visibilitychange", vis); };
   }, []);
   useEffect(() => { store.set("b:open", [...open]); }, [open]);
-  useEffect(() => { store.set("b:filter", filter); }, [filter]);
   useEffect(() => { const k = (e) => { if (e.key === "Escape") setPlan(null); }; addEventListener("keydown", k); return () => removeEventListener("keydown", k); }, []);
 
   const [, qbump] = useState(0); // re-render after a Needs-you row's own button answers it
@@ -5339,7 +5354,7 @@ function App() {
   useMemo(() => { if (data) pruneSent(data); }, [data]); // a mark goes once its asking left the board
   const toggle = (k) => setOpen((o) => { const n = new Set(o); n.has(k) ? n.delete(k) : n.add(k); return n; });
   const show = (label, topic) => {
-    const k = label + "/" + topic; setFilter("all");
+    const k = label + "/" + topic;
     setOpen((o) => new Set(o).add(k));
     setSqOpen(true); lstore.set("b:squads", true);
     setTimeout(() => { const el = document.getElementById("sq-" + k); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 50);
@@ -5382,6 +5397,7 @@ function App() {
 
   // The Needs-you items still to show: one acted on (answered, marked read, close accepted) is gone at once.
   const needsShown = data.needs_you.filter((n) => !cardGone(n));
+  const newAnswers = seenN != null ? seenN : data.new_answers || 0;
   const say = (t) => { setToast(t); clearTimeout(toastTimer); toastTimer = setTimeout(() => setToast(null), 4000); };
   // Open an item's debrief window: the archived squad's debrief (a debrief card) or the done squad's own; `card` is
   // the item, so the window's footer has the card's actions.
@@ -5456,13 +5472,6 @@ function App() {
   const openAccounts = () => { setAccOpen(true); lstore.set("b:accts", true); setTimeout(() => { const el = document.getElementById("accounts"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 50); };
   const GHT = githubTile(data.github);
   const FT = flowTiles(data.flow), openFlow = (stage) => setFlowFocus({ stage, n: Date.now() });
-  const filters = {
-    all: ["All", () => true],
-    needs: ["Needs you", (s) => st.get(key(s)).needs],
-    ci: ["CI running", (s) => st.get(key(s)).ciRunning > 0],
-    quiet: ["Lead stuck", (s) => s.lead && s.lead.verdict],
-  };
-  const shown = squads.filter(filters[filter] ? filters[filter][1] : () => true);
   // Ping = type a wake-up line into each stuck Lead (an inbox message would sit unread).
   const pingAll = async () => {
     const res = await Promise.all(quiet.map((s) => post("api/poke", { project: s.label, topic: s.topic }).then(() => true, () => false)));
@@ -5483,7 +5492,6 @@ function App() {
       ${studioBtns}
       ${(() => { const F = data.feedback || {}; return html`<button class="btn sm fb-btn" title=${F.on ? "Review the drafted GitHub issues for dev-studio (" + F.repo + ")" : "Feedback is off: turn it on in Settings → General; the notes are still kept"}
         onClick=${() => setFeedbackOpen(true)}>Feedback${F.on ? (F.review > 0 ? html`<span class="msg-badge" title=${F.review + " drafts to review"}>${F.review}</span>` : "") : " off"}</button>`; })()}
-      ${(() => { const n = seenN != null ? seenN : data.new_answers || 0; return html`<button class="btn sm q-btn" data-q="open" title="Every question you asked an agent, with its answer" onClick=${() => setQuestions(n > 0 ? { state: "new" } : {})}>Questions${n > 0 ? html`<span class="msg-badge q-chip" data-q="chip" title=${n + " new answer" + (n === 1 ? "" : "s")}>${n} new</span>` : ""}</button>`; })()}
       ${data.project && html`<button class="btn sm set-open" title=${"Limits and roles for " + data.project + (DD ? " · " + DD.title : "")} onClick=${() => { if (DD) location.hash = "#settings/doctor"; else setSettings(true); }}>⚙ Settings${DD && html`<span class=${"set-dot " + DD.level}></span>`}</button>`}
     </div>
 
@@ -5500,14 +5508,14 @@ function App() {
 
 
     <div class="tiles">
-      <${Tile} label="Needs you" value=${H.needs || 0} level=${(H.needs || 0) === 0 ? "" : H.blocking > 0 ? "crit" : "warn"} on=${() => setFilter("needs")} pressed=${filter === "needs"} title="Filter the squads: needs you"
-        detail=${H.quiet > 0 ? html`<button class="lnk red" onClick=${(e) => { e.stopPropagation(); setFilter("quiet"); }} title="Filter the squads: Lead stuck">${H.quiet} Leads stuck</button>` : (H.blocking > 0 ? H.blocking + " blocking" : "")} />
+      <${Tile} label="Needs you" value=${H.needs || 0} level=${(H.needs || 0) === 0 ? "" : H.blocking > 0 ? "crit" : "warn"} on=${needsShown.length > 0 ? () => document.getElementById("needs").scrollIntoView({ behavior: "smooth", block: "start" }) : undefined} title="Jump to the questions that need you"
+        detail=${H.quiet > 0 ? html`<span class="red">${H.quiet} Leads stuck</span>` : (H.blocking > 0 ? H.blocking + " blocking" : "")} />
       <${Tile} label="Builders" value=${H.builders_total != null ? buildersValue(H) : FT ? FT.builders : H.builders_working || 0} level=${H.brake && H.brake.holding ? "crit" : H.brake && H.brake.on ? "warn" : FT && FT.stuckBuilding > 0 ? "warn" : ""} on=${FT ? () => openFlow("building") : undefined} title=${(FT ? "Open the Flow at Building" : "Builders working") + (H.builders_total != null ? ". " + buildersTip(H, FT ? FT.builders : null) : "")}
         detail=${H.builders_total != null ? (H.brake && H.brake.holding ? "⛔ host brake · " : "") + [buildersDetail(H)].concat(sideParts(H)).join(" · ") + (FT ? " · " + FT.stuckBuilding + " stuck" : "") : H.builders_light_of > 0 ? "normal " + H.builders_normal + "/" + H.builders_of + " · light " + H.builders_light + "/" + H.builders_light_of + (FT ? " · " + FT.stuckBuilding + " stuck" : "") : FT ? FT.stuckBuilding + " stuck" : H.builders_of_kind === "max" ? "of " + H.builders_of + " max" : "of " + H.builders_of + " ready units"} />
       <${Tile} label="Units left" value=${FT ? FT.left : H.units_left || 0} on=${FT ? () => openFlow("queued") : undefined} title=${FT ? "Open the Flow at Queued: every unit not yet merged" : "Units not done or cancelled in active squads"}
         detail=${unitsLeftDetail(H.squads_active || 0, FT ? FT.groups : { working: H.units_working, parked: H.units_parked, stopped: H.units_stopped, queued: H.units_queued })} />
       <${Tile} label="PRs" value=${FT ? FT.prs : H.prs_open || 0} level=${H.ci_failing > 0 || GHT.level === "crit" ? "crit" : GHT.level} on=${FT ? () => openFlow(FT.prsStage) : undefined} title=${(FT ? "Open the Flow at the first column with an open PR: unit PRs open now" : "Open PRs") + GHT.tip}
-        detail=${GHT.detail ? GHT.detail : FT ? FT.prsDetail : html`<button class="lnk" onClick=${() => setFilter("ci")} title="Filter the squads: CI running">${H.ci_running || 0} CI running</button> · <span class=${H.ci_failing > 0 ? "red" : ""}>${H.ci_failing || 0} failing</span> · ${H.drafts || 0} drafts`} />
+        detail=${GHT.detail ? GHT.detail : FT ? FT.prsDetail : html`${H.ci_running || 0} CI running · <span class=${H.ci_failing > 0 ? "red" : ""}>${H.ci_failing || 0} failing</span> · ${H.drafts || 0} drafts`} />
       <${Tile} label="Accounts" value=${AS.free + "/" + AS.total} level=${AS.level} on=${openAccounts} title="Open the Accounts section"
         detail=${(AS.credits || []).length ? AS.credits.map((a) => a.label + " out of credits").join(" · ") : (AS.login || []).length ? AS.login.map((a) => a.label + " login ended").join(" · ") : AS.limited.length ? AS.limited.map((a) => a.label + " → " + a.reset).join(" · ") : AS.near.length ? AS.near.map((a) => a.label + " near limit").join(" · ") : "all free"} />
       ${MT && html`<${Tile} label="Machine" value=${MT.load.x != null ? MT.load.x + "×" : "—"} level=${MT.level === "ok" ? "" : MT.level} on=${openMachine} title=${"Open the Machine section: load ÷ cores, memory, swap, disk" + (M.worst ? ". Shows the worst level across hosts: " + MT.host : "")}
@@ -5522,7 +5530,7 @@ function App() {
 
     ${data.live_waiting.length > 0 && html`<div class="live-list">Waiting for input, not yet enqueued (poke the Lead): ${data.live_waiting.join(", ")}</div>`}
 
-    ${(needsShown.length > 0 || (data.loop_notes || []).length > 0) && html`<h2 style=${{ marginTop: 0 }}>Needs you<small>${needsShown.length > 0 ? "blocking first, then oldest — click one to answer" : "nothing needs you"}</small></h2>`}
+    ${(needsShown.length > 0 || (data.loop_notes || []).length > 0) && html`<h2 id="needs" style=${{ marginTop: 0 }}>Needs you<small>${needsShown.length > 0 ? "blocking first, then oldest — click one to answer" : "nothing needs you"}</small></h2>`}
     ${needsShown.length > 0 && html`<div class="qlist">${needsShown.map((n) => {
       // U10: every Needs-you item is one block shape: who · age and the buttons, the title, the text.
       const brief = /^brief-/.test(n.id || "");
@@ -5536,6 +5544,7 @@ function App() {
           ${n.pr && html`<${QPr} pr=${n.pr} />`}
           ${cardActions(n, data).filter((a) => a.card !== false).map((a) => html`<button key=${a.key} class=${a.cls} data-ev=${a.key === "mark-read" || a.key === "open-debrief" || a.key === "open-doc" ? a.key : null} onClick=${(e) => { e.stopPropagation(); runCardAction(n, a); }}>${a.label}</button>`)}</div>
         <div class="l2">${linkedQ(n.title, n.repo_slug)}</div>
+        ${n.thread && n.thread.length > 0 && html`<${QContinues} q=${n} slug=${n.repo_slug} />`}
         ${debrief ? (n.text && n.text !== n.title && html`<div class="lndet dbr">${linkedQ(n.text, n.repo_slug)}</div>`)
           : n.plain_from === "section" && (n.plain || []).find((l) => l.label === "What you get") ? html`<div class="lndet">${n.plain.find((l) => l.label === "What you get").text}</div>`
           : n.shown ? html`<${ShownText} n=${n} />${permOnly(n) ? html`<${PermWhy} n=${n} who=${n.from} cls="lndet" />` : permChecking(n) && html`<${CheckingLine} who=${n.from} />`}`
@@ -5550,19 +5559,19 @@ function App() {
       <div class="live-list">${data.requests.map((r) => html`<div key=${r.label + "/" + r.file}>${r.text.replace(/^board: the operator asks you to run: /, "")} <span class="mut">· ${fmtAge(r.age_min)} ago${data.project ? "" : " · " + r.label}</span></div>`)}</div>`}
 
     <details class="sq-sec" id="squads" open=${sqOpen} onToggle=${(e) => { const o = e.currentTarget.open; if (o !== sqOpen) { setSqOpen(o); lstore.set("b:squads", o); } }}>
-      <summary>Squads<small>${sqOpen ? "click a squad to expand its pipeline, units and plans" : [squads.length + " squad" + (squads.length === 1 ? "" : "s"), squads.filter((s) => st.get(key(s)).needs).length + " need you", squads.filter(suspendedLike).length + " paused"].join(" · ")}</small></summary>
+      <summary>Squads<small>${sqOpen ? "click a squad to expand its pipeline, units and plans" : [squads.length + " squad" + (squads.length === 1 ? "" : "s"), squads.filter((s) => st.get(key(s)).needs).length + " need you", squads.filter(suspendedLike).length + " paused", newAnswers > 0 && newAnswers + " new answer" + (newAnswers === 1 ? "" : "s")].filter(Boolean).join(" · ")}</small></summary>
     <div class="sqhead"><span class="asof" title="squads · workers · PRs · tokens">${[asOf(data.as_of && data.as_of.squads), data.as_of && data.as_of.workers && "workers " + hhmmss(new Date(data.as_of.workers * 1000)), data.as_of && data.as_of.prs && "PRs " + hhmmss(new Date(data.as_of.prs * 1000))].filter(Boolean).join(" · ")}</span>
       <div class="sqctl">
         ${data.project && html`<button class="btn sm" onClick=${() => setStartOpen(true)}>Start squad</button>
           <button class="btn sm" title="Reload dev-studio instructions in every squad (the Studio when it is idle)" onClick=${() => studio({ project: data.project, action: "reload" }, setToast, "Reload instructions in every squad of " + data.project + "?")}>Reload all</button>
           ${data.project_controls && html`<${PauseControls} target=${{ scope: "project", project: data.project }} pause=${(data.projects || []).find((p) => p.label === data.project)?.pause} label=${"project " + data.project} toast=${setToast} all=${true} />`}
           ${data.project_controls && html`<button class="btn sm rm-project" title=${"Stop " + data.project + " and archive it"} disabled=${removing} onClick=${() => setRemoveOpen(true)}>Remove project</button>`}`}
-        ${Object.entries(filters).map(([k, [lbl, f]]) => html`<button key=${k} class=${"chip" + (filter === k ? " on" : "")} onClick=${() => setFilter(k)}>${lbl}<b>${squads.filter(f).length}</b></button>`)}
+        <button class="btn sm q-btn" data-q="open" title="Every question you asked an agent, with its answer" onClick=${() => setQuestions(newAnswers > 0 ? { state: "new" } : {})}>Questions${newAnswers > 0 ? html`<span class="msg-badge q-chip" data-q="chip" title=${newAnswers + " new answer" + (newAnswers === 1 ? "" : "s")}>${newAnswers} new</span>` : ""}</button>
       </div></div>
     <div class="tbl">
       <div class="row head"><span></span><span>Squad</span><span>Phase</span><span class="c-units">Units</span><span class="c-prs">Open PRs</span><span class="c-open" title="pages this squad runs for you (ds expose)">Exposed</span><span class="c-spent num" title="spent since the squad started (price-weighted tokens)">Spent</span><span class="c-menu"></span></div>
-      ${shown.length === 0 && (filter !== "all" ? html`<div class="empty">no squads match this filter</div>` : html`<div class="empty">no squads yet${data.project && html` <button class="btn sm" onClick=${() => setStartOpen(true)}>Start squad</button>`}</div>`)}
-      ${shown.map((s) => { const k = key(s), x = st.get(k), isOpen = open.has(k);
+      ${squads.length === 0 && html`<div class="empty">no squads yet${data.project && html` <button class="btn sm" onClick=${() => setStartOpen(true)}>Start squad</button>`}</div>`}
+      ${squads.map((s) => { const k = key(s), x = st.get(k), isOpen = open.has(k);
         const sub = (s.questions && s.questions[0] && (s.questions[0].title || s.questions[0].question)) || s.framing || "";
         return html`<${React.Fragment} key=${k}>
           <div id=${"sq-" + k} class=${"row squad" + (x.needs ? " need" : "") + (isOpen ? " open" : "") + (suspendedLike(s) ? " held" : "")} onClick=${() => toggle(k)}>
@@ -5577,7 +5586,7 @@ function App() {
           </div>
           ${isOpen && html`<${Detail} s=${s} onPlan=${setPlan} planOpen=${!!plan} toast=${setToast} setAsk=${setAsk} askKeys=${askKeys} prerequisites=${data.prerequisites} flow=${data.flow} openChat=${openChat} chatOpen=${!!chat} />`}
         </${React.Fragment}>`; })}
-      ${shown.some((s) => st.get(key(s)).total > 0) && html`<${UnitKey} />`}
+      ${squads.some((s) => st.get(key(s)).total > 0) && html`<${UnitKey} />`}
     </div>
     </details>
 
