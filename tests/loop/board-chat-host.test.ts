@@ -126,7 +126,7 @@ test("a second open while a chat is open replaces it with the new member", async
     await t.click(t.d.querySelector(".studio-btn"));
     await t.until(() => t.said().includes("studio says hi"), "the Studio's turn");
     expect(t.d.querySelectorAll(".chat-modal").length).toBe(1);
-    expect(t.title()).toContain("Chat · Studio · fixture");
+    expect(t.title()).toContain("Chat · Studio ▾");
     expect(t.said()).not.toContain("builder says hi");
     expect(t.r.urls).toContain(chatUrl("_studio", "wt-s"));
     expect(t.r.errors).toEqual([]);
