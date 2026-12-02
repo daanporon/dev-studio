@@ -14,7 +14,7 @@ const squad = (topic: string, members: any[], over: any = {}) => ({ label: "fixt
   topic_plan: null, plans: [], units: [], prs: [], members, ...over });
 const pr = (num: number, status = "green") => ({ num, status, url: "https://example.com/pr/" + num });
 const ALPHA = squad("alpha", [member("lead", "wt-al"), member("thinker", "wt-at"), member("builder", "wt-ab", { label: "builder-u1", unread: 2 })], {
-  units: [{ slug: "u1-first", title: "U1: the first unit", state: "dispatched", deps: [], pr: pr(11) }, { slug: "u2-second", title: "U2: the second unit", state: "planned", deps: [] }],
+  units: [{ slug: "u1-first", title: "U1: the first unit", state: "dispatched", deps: [], pr: pr(11), builder_wt: "wt-ab" }, { slug: "u2-second", title: "U2: the second unit", state: "planned", deps: [] }],
   prs: [pr(11), pr(12), pr(9, "merged")],
   plans: [{ name: "alpha-plan.md", markdown: "# The alpha plan", mtime: now - 60 }] });
 const BETA = squad("beta", [member("lead", "wt-bl"), member("thinker", "wt-bt")]);
@@ -97,6 +97,12 @@ test("a unit opens its view over the chat; Esc and ✕ return to the chat; its C
     await t.click(t.$(".chat-over .mclose"));
     expect(t.$(".chat-over")).toBeNull();
     expect(t.$(".chat-modal")).not.toBeNull();
+    await t.click(t.$(".chat-panel .chat-ubtn"));
+    await t.click(t.$(".chat-over .ud-chat"));
+    await t.shows("alpha builder-u1 says hi");
+    expect(t.$(".chat-over")).toBeNull();
+    expect(t.shownTab()).toContain("builder-u1");
+    expect(t.all(".chat-modal").length).toBe(1);
   } finally { await t.close(); }
 });
 
@@ -167,6 +173,11 @@ test("a tab's mail count and a Mail row open that member's inbox over the chat; 
     await t.key("Escape");
     expect(t.$(".chat-over")).toBeNull();
     expect(t.$(".chat-modal")).not.toBeNull();
+    await t.click(t.$(".chat-sqbtn"));
+    await t.click(t.$(".chat-tab .chat-mail"));
+    expect(t.$(".chat-sqbtn").getAttribute("aria-expanded")).toBe("false");   // no switcher menu left over the inbox
+    await t.key("Escape");
+    expect(t.$(".chat-over")).toBeNull();
     const rows = t.all(".chat-panel .chat-mailrow");
     expect(rows.map((x) => x.querySelector(".chat-swlabel").textContent)).toEqual(["builder-u1"]);
     expect(rows[0].querySelector(".msg-badge").textContent).toBe("2");

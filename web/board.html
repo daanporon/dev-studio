@@ -3353,8 +3353,9 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   const panel = view && panelOn && !!squad;
   const unit = unitAt && squad ? (squad.units || []).find((u) => u.slug === unitAt) : null;
   unitOn.current = !!unit; inboxOn.current = !!inbox;
+  const openInbox = (m) => { setMenu(false); setInbox({ wt: m.wt, label: m.label }); };   // the switcher's menu would stay drawn over it
   const mailBadge = (m) => mail(m) > 0 && html`<span class="msg-badge chat-mail" role="button" tabindex="0" title=${chatMailTip(m)} aria-label=${"Open " + m.label + "'s inbox, " + mail(m) + " open"}
-    onClick=${(e) => { e.stopPropagation(); setInbox({ wt: m.wt, label: m.label }); }} onKeyDown=${(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); setInbox({ wt: m.wt, label: m.label }); } }}>${mail(m)}</span>`;
+    onClick=${(e) => { e.stopPropagation(); openInbox(m); }} onKeyDown=${(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); openInbox(m); } }}>${mail(m)}</span>`;
 const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click opens
     ? (qItems.length > 1 || !(qCur.prompt || []).length ? shown.label + "'s screen shows a menu" : qCur.prompt[qCur.prompt.length - 1])
     : shown.label + " asks: " + qCur.title;
