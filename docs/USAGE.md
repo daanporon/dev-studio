@@ -700,6 +700,14 @@ window (not the browser's own full screen); ⤡ brings back the box. The board r
 this browser, so the next chat and a reload open the same way. On a phone the panel already fills the
 screen, so there is no button.
 
+**Full screen is the squad view.** On a window at least 900 px wide, a left column lists the same entries
+as the squad switcher, one click to switch. For a squad (not the Studio) a right panel shows its units
+(a click opens the unit over the chat), its other open PRs, the members with open mail and its
+documents, and ends with **Open on board ↗**; **Squad ▸** in the title folds it, and the board remembers
+that. The squad's ⋯ menu sits in the title too (full screen above 600 px). A member's mail count on a
+tab, in the box, full screen or on a phone, opens that member's inbox over the chat. Escape closes only
+the topmost layer.
+
 **Attach files in the Chat panel.** The 📎 button (or a paste into the box, or a drop anywhere on the
 panel) attaches up to 4 files, each uploaded at once. Three kinds are taken:
 
