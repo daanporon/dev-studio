@@ -134,10 +134,16 @@ can't continue without the answer (e.g. a scope cut that removes the thing you'r
 ## Asking for a review or sign-off on a PR
 
 **The loop asks the PR questions.** Once a unit PR's only remaining blockers are human gates (a
-required review, `signoff`, a proof hold that waits for a review) and its Builder has finished, the
+required review, `signoff`, a proof hold that waits for a review, review threads the Builder answered)
+and its Builder has finished, the
 loop files one question per PR naming the gates, withdraws it when the PR goes back to not ready,
 and routes the operator's answer: "Done" hands the PR back to the loop, "Send back" and free text
-are poked to the unit's Builder (a copy to the Lead). A Builder or Lead never asks the operator
+are poked to the unit's Builder (a copy to the Lead). An open review thread whose newest comment is the
+Builder's reply ending in `<!-- ds:reply fixed -->` or `<!-- ds:reply disputed -->` is **answered**: only a
+human may close it, so it is a gate, not the Builder's work. The question lists those threads under "Builder
+disputes" and then "Builder says fixed" (reviewer, `path:line`, link, the reply's start), and its Done
+option reads "Done — I resolved the threads / cleared the gates". No Lead ruling is needed first; a fresh
+unanswered thread withdraws the question until the Builder answers it. A Builder or Lead never asks the operator
 about a PR: `ask-operator.sh --pr <n>`, and a question naming one of the squad's unit PRs, is
 refused for them with "the loop asks PR questions" and a line naming who posts it: (a) the loop, its
 question is already on the board as `<id>`; (b) the loop, once the Builder has finished, because only human
@@ -149,8 +155,8 @@ not a unit slug exits 2 with one line listing the squad's slugs. If the PR goes 
 to not ready, the loop closes the question (answered via `reality`); its Builder gets the pr-stale
 poke. A Builder that goes quiet after the first pr-stale poke without pushing gets the second
 after `stale_repoke_min` minutes (default 30; 0 = only after a push) of quiet: idle at its prompt, no push,
-its worktree under 5% CPU, no check running. Pokes about open review threads name each one (author,
-file:line, link). If the PR is still not ready `stale_lead_min` minutes (default 30; 0 = off) after the
+its worktree under 5% CPU, no check running. Pokes about open review threads name each unanswered one
+(author, file:line, link) and the reply tag; a PR held only by answered threads gets no pr-stale poke. If the PR is still not ready `stale_lead_min` minutes (default 30; 0 = off) after the
 Builder's second poke, the Lead gets one request naming the PR, its reasons and the Builder's
 state, and decides: look, re-dispatch or ask.
 

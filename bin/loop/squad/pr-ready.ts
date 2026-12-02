@@ -11,6 +11,11 @@
 // finished, no review thread is open, no changes are requested, it is not a draft or conflicting,
 // and at least one human gate is left.
 //
+// review-comment-escalation-gap U2: an open review thread the Builder answered (the observer's
+// `answered:<m>`, a tagged reply as its newest comment) waits for whoever may close it, never for the
+// Builder: it is a human gate, `review threads answered (<m>)`. Only an unanswered thread (`threads:<n>`)
+// is the Builder's.
+//
 //   bun pr-ready.ts <state-file> <pr>   exit 0 ready (prints "ready"), 1 not ready (prints the reasons),
 //                                       4 no observed row (prints "fetch <owner/name>"), 2 bad arguments
 //   bun pr-ready.ts --judge "<reasons csv>" [--closed]   the same verdict over a reasons list
@@ -41,11 +46,27 @@ export function humanCheckNames(store: Store, project: string): string[] {
   return [];
 }
 
+// The answered review threads a reasons list counts (`answered:<m>`), and the human gate they make.
+export const answeredOf = (reasons: string[]): number => {
+  const x = reasons.find((r) => r.startsWith("answered:"));
+  return x ? Number(x.slice(9)) || 0 : 0;
+};
+export const answeredGate = (m: number): string => `review threads answered (${m})`;
+
+// The Done options of the loop's PR question; a bare "done" counts too.
+export const DONE_GATES = "Done — I cleared the gates";
+export const DONE_THREADS = "Done — I resolved the threads / cleared the gates";
+export const isDoneAnswer = (ans: string): boolean => {
+  const a = ans.trim();
+  return /^done\W*$/i.test(a) || a === DONE_GATES || a === DONE_THREADS;
+};
+
 // The reasons a PR is not ready for a human; empty = ready. `strict` (the ask-time check) also counts a
 // `required:<check>` that is not a human gate; the loop's close path is not strict, because a check that
 // has not reported yet right after a push also reads required:<check> (it is waiting, not wrong).
+// Answered threads (`answered:<m>`) are a human gate, let through as a human-gate required:<check> is.
 export function notReady(reasons: string[], closed = false, strict = true, extra: string[] = []): string[] {
-  const out = reasons.filter((r) => r && !OK.has(r) && !(r.startsWith("required:") && (!strict || isHumanGate(r.slice(9), extra))));
+  const out = reasons.filter((r) => r && !OK.has(r) && !r.startsWith("answered:") && !(r.startsWith("required:") && (!strict || isHumanGate(r.slice(9), extra))));
   return closed ? ["closed", ...out] : out;
 }
 
@@ -88,12 +109,16 @@ export function checksOf(r: Row, expected: string[] = []): Check[] {
 const reasonsOf = (r: Row): string[] => (r.reasons ? String(JSON.parse(String(r.reasons))) : "").split(",").filter(Boolean);
 
 // The human gates still standing on a PR: required contexts and failing or pending checks whose
-// name is a human gate, in the order they were read.
+// name is a human gate, in the order they were read, then the answered review threads (their count is
+// in the gate, so the ask key changes when one more is answered).
 export function humanGates(r: Row, extra: string[] = [], expected: string[] = []): string[] {
   const out: string[] = [];
   const add = (n: string) => { if (n && !out.includes(n)) out.push(n); };
-  for (const x of reasonsOf(r)) if (x.startsWith("required:") && isHumanGate(x.slice(9), extra)) add(x.slice(9));
+  const reasons = reasonsOf(r);
+  for (const x of reasons) if (x.startsWith("required:") && isHumanGate(x.slice(9), extra)) add(x.slice(9));
   for (const c of checksOf(r, expected)) if ((c.failed || c.pending) && isHumanGate(c.name, extra)) add(c.name);
+  const m = answeredOf(reasons);
+  if (m > 0) add(answeredGate(m));
   return out;
 }
 
@@ -109,7 +134,9 @@ export function askState(r: Row, extra: string[] = [], expected: string[] = []):
     else if (x.startsWith("required:") && !isHumanGate(x.slice(9), extra)) add(x);
   }
   if (String(r.review ?? "") === "changes") add("changes-requested");
-  if (Number(r.threads ?? 0) > 0 && !blockers.some((b) => b.startsWith("threads:"))) add(`threads:${r.threads}`);
+  // The `threads` column counts every unresolved thread; the answered ones are a gate, not a blocker.
+  const unanswered = Number(r.threads ?? 0) - answeredOf(reasons);
+  if (unanswered > 0 && !blockers.some((b) => b.startsWith("threads:"))) add(`threads:${unanswered}`);
   for (const c of checks) {
     if (c.failed && !isHumanGate(c.name, extra)) add("checks-failing");
     // A running check holds the ask (a review bot can still add threads), unless it is itself a
@@ -122,6 +149,38 @@ export function askState(r: Row, extra: string[] = [], expected: string[] = []):
     if (reasons.includes("checks-running")) add("checks-running");
   }
   return { gates, blockers };
+}
+
+// review-comment-escalation-gap U2: the open threads the Builder answered, as the observer's stored doc
+// keeps them (`answer`: tag, reply url, excerpt), with who opened each and where: disputed ones first.
+export type AnsweredThread = { tag: "fixed" | "disputed"; who: string; at: string; url: string; excerpt: string };
+// Who opened a review thread and where (`<path>:<line>`, else "the PR"), with its first comment's url.
+export function threadOrigin(n: Row): { who: string; at: string; url: string } {
+  const c = ((n.comments as Row | undefined)?.nodes as Row[] | undefined)?.[0];
+  return { who: String((c?.author as Row | undefined)?.login ?? "someone"), at: n.path ? `${n.path}${n.line != null ? `:${n.line}` : ""}` : "the PR", url: String(c?.url ?? "") };
+}
+export function answeredThreads(r: Row): AnsweredThread[] {
+  let doc: Row = {};
+  try { doc = JSON.parse(String(r.doc ?? "{}")) as Row; } catch { return []; }
+  const nodes = ((doc.reviewThreads as Row | undefined)?.nodes ?? []) as Row[];
+  const out: AnsweredThread[] = [];
+  for (const n of Array.isArray(nodes) ? nodes : []) {
+    const a = n?.answer as Row | undefined;
+    if (!n || n.isResolved === true || !a || (a.tag !== "fixed" && a.tag !== "disputed")) continue;
+    const o = threadOrigin(n);
+    out.push({ tag: a.tag, who: o.who, at: o.at, url: a.url ? String(a.url) : o.url, excerpt: String(a.excerpt ?? "").replace(/\s+/g, " ").trim() });
+  }
+  return [...out.filter((x) => x.tag === "disputed"), ...out.filter((x) => x.tag === "fixed")];
+}
+
+// The answered threads as the loop's PR question lists them, under "Builder disputes" and then
+// "Builder says fixed"; "" when none.
+export function answeredText(r: Row): string {
+  const all = answeredThreads(r), part = (tag: string, head: string): string => {
+    const xs = all.filter((x) => x.tag === tag);
+    return xs.length ? `\n${head}:${xs.map((x) => `\n- ${x.who} on ${x.at}${x.url ? ` ${x.url}` : ""}${x.excerpt ? `\n  "${x.excerpt}"` : ""}`).join("")}` : "";
+  };
+  return part("disputed", "Builder disputes") + part("fixed", "Builder says fixed");
 }
 
 // The PR's head commit, when its observed doc carries one.

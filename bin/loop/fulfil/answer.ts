@@ -10,7 +10,7 @@
 import { failRequest, finishRequest, memberAt, requestActions, type Fulfiller, type Result } from "../core/actuator.ts";
 import { pickerClosed } from "../observers/state.ts";
 import type { Action } from "../core/plugins.ts";
-import { askState, expectedChecks, headOf, humanCheckNames, prQuestionKey } from "../squad/pr-ready.ts";
+import { askState, expectedChecks, headOf, humanCheckNames, isDoneAnswer, prQuestionKey } from "../squad/pr-ready.ts";
 import { operatorVia, reopen } from "../messages/questions.ts";
 import { permissionKey } from "../chat/permission.ts";
 import { toolUseInput } from "../../lib/permission-prompt.ts";
@@ -91,7 +91,9 @@ const answer: Fulfiller = {
         const leadWt = (squadRow?.lead_wt as string) || (x.store.db.query("SELECT wt FROM members WHERE project = ? AND squad = ? AND role = 'lead' AND COALESCE(status, '') != 'gone' ORDER BY id DESC").get(a.project, a.squad) as Row | null)?.wt as string | undefined;
         const bwt = unit?.builder_wt ? String(unit.builder_wt) : "";
         const bMember = bwt ? x.store.db.query("SELECT * FROM members WHERE project = ? AND squad = ? AND wt = ? AND COALESCE(status, '') != 'gone' ORDER BY id DESC").get(a.project, a.squad, bwt) as Row | null : null;
-        if (/^done\W*$/i.test(ans.trim()) || ans.trim() === "Done — I cleared the gates") {
+        // Either Done option ("Done — I cleared the gates", or "Done — I resolved the threads / cleared the
+        // gates" when answered review threads are among the gates) or a bare "done".
+        if (isDoneAnswer(ans)) {
           const nwo = squadRow?.repo ? (x.store.get("config", { project: a.project, file: "github", key: `repo:${squadRow.repo}` })?.value as string) || "" : "";
           const row = (nwo ? x.store.get("observed_prs", { project: a.project, ref: `${nwo}#${prN}` }) : null)
             ?? (slug ? x.store.db.query("SELECT * FROM observed_prs WHERE project = ? AND ref = ? AND pr = ?").get(a.project, `${a.squad}/${slug}`, prN) as Row | null : null)
