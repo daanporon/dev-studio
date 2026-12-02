@@ -1104,6 +1104,8 @@ const lstore = {
 };
 // ---- Tab badge and desktop notifications (browser-action-notifications U1) ----
 const tabTitle = (project, n) => (n > 0 ? "(" + n + ") " : "") + (project ? project + " — dev-studio" : "dev-studio board");
+// The tab's count and red dot: only rows that block a squad, as the header's "blocking" count.
+const tabCount = (rows) => rows.filter((r) => r.kind === "blocking").length;
 const tabIcon = (n) => "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#151920"/><path d="M8 11l6 5-6 5M17 22h7" stroke="#6ea8fe" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>' + (n > 0 ? '<circle cx="25" cy="7" r="6" fill="#f0675b"/>' : "") + "</svg>");
 // The page's notification state: unsupported | insecure | blocked | default (not asked) | off (switch) | on.
 const notifyState = (secure, perm, off) => perm == null ? "unsupported" : !secure ? "insecure" : perm === "denied" ? "blocked" : perm !== "granted" ? "default" : off ? "off" : "on";
@@ -5316,7 +5318,7 @@ function App() {
   useEffect(() => {
     if (!data) return;
     const rows = data.needs_you || [];
-    const n = rows.length;
+    const n = tabCount(rows);
     document.title = tabTitle(data.project, n);
     let ic = document.querySelector('link[rel="icon"]');
     if (!ic) { ic = document.createElement("link"); ic.rel = "icon"; ic.type = "image/svg+xml"; document.head.appendChild(ic); }
