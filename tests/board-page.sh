@@ -717,7 +717,7 @@ eq "web page: worktrees stay in the meta line only without a machine row" "$(gre
 eq "U8: Squads section is a details with id squads, state under b:squads" "$(grep -cF '<details class="sq-sec" id="squads" open=${sqOpen}' "$P")$(grep -cF 'lstore.get("b:squads", true)' "$P")$(grep -cF 'lstore.set("b:squads", o)' "$P")" "111"
 eq "U8: jump to a squad row opens the section before scrolling" "$(grep -cF 'setSqOpen(true); lstore.set("b:squads", true);' "$P")" "1"
 sa="$(grep -n 'id="squads"' "$P" | head -1 | cut -d: -f1)"; sb="$(grep -n '<div class="sqctl">' "$P" | head -1 | cut -d: -f1)"; sc="$(grep -n '</summary>' "$P" | awk -F: -v s="$sa" '$1>s{print $1; exit}')"
-eq "U8: Start squad, Reload all and chips sit in the body, not the summary" "$([ "$sc" -lt "$sb" ] && echo yes)" "yes"
+eq "U8: Start squad, Reload all and Questions sit in the body, not the summary" "$([ "$sc" -lt "$sb" ] && echo yes)" "yes"
 
 # U1: the Flow — a card per stage and per Queued/PR-open group on the fixture board
 # (tests/fixtures/flow/, at its pinned clock), and one FLOW line on the text board with flow.counts.

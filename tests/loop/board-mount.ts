@@ -14,7 +14,7 @@ export type Run = { errors: string[]; root: HTMLElement; window: any; opened: nu
 
 type Run = { errors: string[]; root: HTMLElement; window: any; opened: number };
 
-export async function mount(b: any, open = true, fixtures: Record<string, any> = {}): Promise<Run> {
+export async function mount(b: any, open = true, fixtures: Record<string, any> = {}, before?: (window: any) => void): Promise<Run> {
   const window: any = new Window({ url: "http://localhost/", settings: { disableErrorCapturing: true } });
   const errors: string[] = [], urls: string[] = [];
   const log = (...a: any[]) => errors.push(a.map((x) => (x instanceof Error ? x.stack || x.message : String(x))).join(" "));
@@ -37,6 +37,7 @@ export async function mount(b: any, open = true, fixtures: Record<string, any> =
   window.eval(nm("react-dom/umd/react-dom.production.min.js"));
   window.eval(nm("htm/dist/htm.umd.js"));
   window.eval(nm("markdown-it/dist/browser/markdown-it.umd.min.js"));
+  before?.(window); // e.g. a stored value the page reads as it starts
   window.eval(pageScript);
   const settle = () => new Promise((r) => setTimeout(r, 30));
   const doc = window.document;
