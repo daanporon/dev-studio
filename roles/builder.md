@@ -144,9 +144,11 @@ Builders don't collide.
    4. Stay at your prompt until the merge. If the loop pokes you about a PR change or a stale PR, fix
       it, push, and stop at your prompt. Any new commit on the PR (including a base merge)
       means re-running each repo step whose result is bound to the commit (and `review-unit.sh` after bringing in a moved base). Don't send worker_done again.
-   5. If a blocker isn't yours to fix (changes requested, a thread you disputed, a check
-      broken on main), `orch.sh ask` the Lead instead of changing code, and stay at your
-      prompt.
+   5. If a blocker isn't yours to fix (changes requested, a check broken on main), `orch.sh ask`
+      the Lead instead of changing code, and stay at your prompt. A review thread you answered with
+      a tagged reply (`<!-- ds:reply fixed -->` or `<!-- ds:reply disputed -->`) is not yours any more:
+      once nothing else on the PR is left for you, the loop asks the operator about it, and its pokes
+      stop naming it.
    (`--no-pr` in `local-only` mode or for a no-code unit skips the PR and the gate.)
 4. **Open your PR** per the mode; the loop records it on the board (with live status) by itself.
    Your unit slug is the one the Lead dispatched you for.

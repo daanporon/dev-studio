@@ -11,6 +11,9 @@ import { Loop } from "../../bin/loop/core/tick.ts";
 import lifecycle from "../../bin/loop/reconcilers/lifecycle.ts";
 import answerFulfiller from "../../bin/loop/fulfil/answer.ts";
 import { open as askOpen, answer } from "../../bin/loop/messages/questions.ts";
+import { problemKey, prHealth, storedDoc } from "../../bin/loop/observers/github.ts";
+import { DONE_THREADS } from "../../bin/loop/squad/pr-ready.ts";
+import { buildBoard } from "../../bin/board/board-data.ts";
 
 const FIXTURE = join(import.meta.dir, "..", "fixtures", "loop", "state");
 const T = 1_800_000_000;
@@ -265,5 +268,156 @@ describe("the loop asks the PR questions", () => {
     expect(await answerFulfiller.exec(a, x as never)).toMatchObject({ done: true });
     expect(poked.map((p) => p.wt)).toEqual([LEAD]);
     expect(poked[0].text).toContain("fix the typo");
+  });
+});
+
+// review-comment-escalation-gap U2: the incident behind this squad, replayed. A unit PR with green checks, no human gate,
+// its Builder idle, and open Codex threads whose newest comment is the Builder's tagged reply, posted from
+// the operator's own login. The row is written the way the GitHub observer writes it.
+describe("answered review threads (review-comment-escalation-gap U2)", () => {
+  const CODEX = { login: "chatgpt-codex-connector", __typename: "Bot" };
+  const OP = { login: "op-login", __typename: "User" };
+  type Th = { path: string; line: number; tag?: "fixed" | "disputed"; resolved?: boolean };
+  const thread = (t: Th, i: number) => ({
+    isResolved: t.resolved === true, isOutdated: false, path: t.path, line: t.line,
+    comments: { nodes: [{ url: `https://github.com/o/r/pull/7#discussion_r${100 + i}`, author: { login: CODEX.login } }] },
+    lastComments: { nodes: [
+      { author: CODEX, url: `https://github.com/o/r/pull/7#discussion_r${100 + i}`, createdAt: "2026-11-29T10:00:00Z", body: `P1 finding ${i}` },
+      ...(t.tag ? [{ author: OP, url: `https://github.com/o/r/pull/7#discussion_r${200 + i}`, createdAt: "2026-11-29T11:00:00Z",
+        body: `${t.tag === "disputed" ? "Out of scope: the plan keeps this" : "Fixed in the last push"} (${t.path})\n\n<!-- ds:reply ${t.tag} -->` }] : []),
+    ] },
+  });
+  const nodeOf = (threads: Th[], head = "aaa") => ({
+    number: 7, state: "OPEN", isDraft: false, mergeable: "MERGEABLE", headRefOid: head, url: "https://github.com/o/r/pull/7", reviewDecision: null,
+    commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes: [cr("tests", "COMPLETED", "SUCCESS")] } } } }] },
+    reviews: { nodes: [] }, reviewThreads: { pageInfo: { hasNextPage: false }, nodes: threads.map(thread) },
+  });
+  // As prRow (observers/github.ts) writes it: verdict, reasons, the `threads` column (every unresolved one), the doc.
+  function observe(s: Store, threads: Th[], head = "aaa") {
+    const n = nodeOf(threads, head), h = prHealth(n)!;
+    pr(s, { verdict: h.verdict, reasons: JSON.stringify(h.reasons.join(",")), problem: problemKey(h.reasons), since: T, detail: "full",
+      threads: threads.filter((t) => !t.resolved).length, doc: JSON.stringify(storedDoc(n)) });
+  }
+  const INCIDENT: Th[] = [{ path: "src/fix.ts", line: 12, tag: "fixed" }, { path: "src/scope.ts", line: 40, tag: "disputed" }];
+
+  test("the incident: one question naming both threads, disputed first, and no Builder, Lead or alert nag", async () => {
+    const { s, root } = squad();
+    observe(s, INCIDENT);
+    const l = loop(s);
+    const acted = await l.tick(T);
+    expect(openQs(s).map((q) => q.id)).toEqual(["pr-7"]);
+    // The board shows the unit as needing the operator, on the loop's question.
+    const card = (buildBoard("fx", "", root, false) as Row).flow.cards.find((c: Row) => c.slug === "u1");
+    expect(card).toMatchObject({ stage: "needs_you", needs_you: true, ask: "fx/lc/pr-7" });
+    const e = entry(openQs(s)[0]), q = String(e.question);
+    expect(e.title).toBe("PR #7 waits on: review threads answered (2)");
+    expect(e.unit).toBe("u1");
+    expect(e.options).toEqual([DONE_THREADS, "Send back to the Builder"]);
+    expect(e.suggestion).toBe(DONE_THREADS);
+    expect(q.indexOf("Builder disputes:")).toBeGreaterThan(-1);
+    expect(q.indexOf("Builder disputes:")).toBeLessThan(q.indexOf("Builder says fixed:"));
+    expect(q).toContain("- chatgpt-codex-connector on src/scope.ts:40 https://github.com/o/r/pull/7#discussion_r201\n  \"Out of scope: the plan keeps this (src/scope.ts)\"");
+    expect(q).toContain("- chatgpt-codex-connector on src/fix.ts:12 https://github.com/o/r/pull/7#discussion_r200");
+    expect(q).not.toContain("ds:reply");
+    expect(String((s.get("squads", { project: "fx", topic: "lc" }) as Row).status)).toBe("waiting-on-you");
+    expect(pokesTo(acted, B)).toEqual([]);
+    // Hours on: the Builder hears nothing about the answered threads, and neither the Lead nor the Studio is told it is stale.
+    for (const at of [T + 3600, T + 2 * 3600, T + 4 * 3600]) {
+      const later = await l.tick(at);
+      expect(pokesTo(later, B)).toEqual([]);
+      expect(pokesTo(later, LEAD)).toEqual([]);
+      expect(later.filter((a) => a.kind === "alert")).toEqual([]);
+    }
+    expect(openQs(s).length).toBe(1);
+  });
+
+  test("a fresh thread withdraws the question and pokes the Builder about that thread only; answering it asks again", async () => {
+    const { s } = squad();
+    observe(s, INCIDENT);
+    const l = loop(s);
+    await l.tick(T);
+    expect(openQs(s).length).toBe(1);
+    observe(s, [...INCIDENT, { path: "src/new.ts", line: 7 }]);
+    const acted = await l.tick(T + 5);
+    expect(openQs(s)).toEqual([]);
+    expect(String((s.db.query("SELECT answer FROM questions WHERE id = 'pr-7' ORDER BY seq DESC LIMIT 1").get() as Row).answer)).toContain("not ready (threads:1)");
+    // The withdrawal pokes this tick; the pr-stale poke (naming the threads) the next, once no question is open.
+    const texts = [...pokesTo(acted, B), ...pokesTo(await l.tick(T + 6), B)].map((p) => String((p.payload as Row).text ?? ""));
+    expect(texts.length).toBe(2);
+    expect(texts.some((t) => t.includes("src/new.ts:7"))).toBe(true);
+    expect(texts.some((t) => t.includes("<!-- ds:reply disputed -->"))).toBe(true);
+    for (const t of texts) { expect(t).not.toContain("src/fix.ts"); expect(t).not.toContain("src/scope.ts"); }
+    observe(s, [...INCIDENT, { path: "src/new.ts", line: 7, tag: "fixed" }]);
+    await l.tick(T + 10);
+    expect(openQs(s).map((q) => entry(q).title)).toEqual(["PR #7 waits on: review threads answered (3)"]);
+  });
+
+  test("a push withdraws the question", async () => {
+    const { s } = squad();
+    observe(s, INCIDENT);
+    const l = loop(s);
+    await l.tick(T);
+    expect(openQs(s).length).toBe(1);
+    observe(s, INCIDENT, "bbb");
+    await l.tick(T + 5);
+    expect(openQs(s)).toEqual([]);
+    expect(String((s.db.query("SELECT answer FROM questions WHERE id = 'pr-7' ORDER BY seq DESC LIMIT 1").get() as Row).answer)).toContain("new push");
+  });
+
+  test("a human gate next to answered threads: both named, the threads' Done option", async () => {
+    const { s } = squad();
+    const n = nodeOf([INCIDENT[1]]);
+    n.commits.nodes[0].commit.statusCheckRollup.contexts.nodes.push(cr("Proof hold", "COMPLETED", "FAILURE"));
+    const h = prHealth(n)!;
+    pr(s, { verdict: h.verdict, reasons: JSON.stringify(h.reasons.join(",")), since: T, detail: "full", threads: 1, doc: JSON.stringify(storedDoc(n)) });
+    await loop(s).tick(T);
+    const e = entry(openQs(s)[0]);
+    expect(e.title).toBe("PR #7 waits on: Proof hold, review threads answered (1)");
+    expect(e.options).toEqual([DONE_THREADS, "Send back to the Builder"]);
+    expect(String(e.question)).not.toContain("Builder says fixed:");
+  });
+
+  function exec(s: Store, ans: string, poked: { wt: string; text: string }[]) {
+    const { row } = s.request("answer", { id: "pr-7", answer: ans, via: "board" }, { project: "fx", squad: "lc", member: LEAD });
+    s.db.run("UPDATE questions SET status = 'answered', answer = ?, answered_via = 'board' WHERE id = 'pr-7' AND status = 'open'", [ans]);
+    const a: Action = { project: "fx", squad: "lc", member: LEAD, subject: `req:${row.id}`, kind: "answer", episode: `req:${row.id}`, payload: { id: "pr-7", answer: ans, via: "board", request: Number(row.id) } };
+    const x = { store: s, project: "fx", now: T + 100, poked: new Set<string>(),
+      act: { seat: () => ({ send: async () => ({ code: 0, out: "", err: "" }) }),
+        driver: () => ({ poke: async (m: Row, text: string) => { poked.push({ wt: String(m.wt), text }); return "sent"; } }) } };
+    return answerFulfiller.exec(a, x as never);
+  }
+
+  test("the relabelled Done pokes no Builder and waits a quiet day on the same gates", async () => {
+    const { s } = squad();
+    observe(s, INCIDENT);
+    const l = loop(s);
+    await l.tick(T);
+    const poked: { wt: string; text: string }[] = [];
+    expect(await exec(s, DONE_THREADS, poked)).toMatchObject({ done: true, result: "loop" });
+    expect(poked).toEqual([]);
+    expect(s.get("episodes", { project: "fx", subject: "lc/u1", kind: "lifecycle:pr-question" }))
+      .toMatchObject({ state: "done-wait", episode_key: "7|aaa|review threads answered (2)" });
+    expect(pokesTo(await l.tick(T + 200), B)).toEqual([]);
+    expect(openQs(s)).toEqual([]);
+  });
+
+  test("Send back pokes the Builder with the operator's words", async () => {
+    const { s } = squad();
+    observe(s, INCIDENT);
+    await loop(s).tick(T);
+    const poked: { wt: string; text: string }[] = [];
+    expect(await exec(s, "Send back to the Builder: the dispute is right, but fix src/fix.ts again", poked)).toMatchObject({ done: true });
+    expect(poked.some((p) => p.wt === B && p.text.includes("fix src/fix.ts again"))).toBe(true);
+  });
+
+  test("the relabelled Done answered in a terminal follows the Done path", async () => {
+    const { s } = squad();
+    observe(s, INCIDENT);
+    const l = loop(s);
+    await l.tick(T);
+    s.db.run("UPDATE questions SET status = 'answered', answer = ?, answered_via = 'terminal' WHERE id = 'pr-7'", [DONE_THREADS]);
+    const acted = await l.tick(T + 5);
+    expect(pokesTo(acted, B)).toEqual([]);
+    expect(s.get("episodes", { project: "fx", subject: "lc/u1", kind: "lifecycle:pr-question" })).toMatchObject({ state: "done-wait", next_at: T + 5 + 86400 });
   });
 });

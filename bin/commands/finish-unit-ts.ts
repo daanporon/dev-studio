@@ -126,7 +126,7 @@ export async function run(raw: string[]): Promise<number> {
       case "ready": if (rRefuse) { writeErr(`finish-unit: ${rRefuse}\n`); return 1; } break;
       case "merged": break;
       default:
-        writeErr(`finish-unit: PR #${PR} is not merge-ready: ${detail} — keep babysitting (ce-babysit-pr), then re-run; finish-unit.sh ${STATE} ${UNIT} --check shows the verdict. If a blocker isn't yours to fix (changes requested, a thread you disputed), orch.sh ask your Lead.\n`);
+        writeErr(`finish-unit: PR #${PR} is not merge-ready: ${detail} — keep babysitting (ce-babysit-pr), then re-run; finish-unit.sh ${STATE} ${UNIT} --check shows the verdict. If a blocker isn't yours to fix (changes requested), orch.sh ask your Lead; a review thread you answered with a \`<!-- ds:reply fixed -->\` or \`<!-- ds:reply disputed -->\` reply waits for the operator, and the loop asks them once nothing else is left for you.\n`);
         return 1;
     }
   }
