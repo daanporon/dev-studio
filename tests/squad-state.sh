@@ -1560,5 +1560,18 @@ check "..names them, with no dry-run hint" "1 0" "$(grep -c 'extra argument.*ext
 "$SS" "$x" register-plan "$xp" >/dev/null 2>&1; rc=$?
 check "register-plan with only <plan> still registers" "0 u1-extra-args" "$rc $("$SS" "$x" get | jq -r '.units[].slug')"
 
+# add-unit refuses what is not a unit slug (#49: the state path passed as the slug); usage has no <file> after a command
+g="$(tmp)"; "$SS" "$g" add-unit "u1-ok" >/dev/null 2>&1; cp "$g" "$g.before"
+for bad in "$g" "--help" "u1-x.json" "plan.md" "-lead" "a/b" "a b"; do
+  "$SS" "$g" add-unit "$bad" >/dev/null 2>"$g.err"; rc=$?
+  check "add-unit '$bad' exits 2" "2" "$rc"
+  check "..writes nothing" "same" "$(cmp -s "$g" "$g.before" && echo same)"
+done
+check "..names the bad slug and what a slug is" "1" "$(grep -c "is not a unit slug (letters, digits" "$g.err")"
+"$SS" "$g" add-unit "u3-good-slug" >/dev/null 2>&1; rc1=$?
+"$SS" "$g" add-unit --hold "fix-flake" >/dev/null 2>&1; rc2=$?
+check "good u<n> and ad-hoc slugs still add" "0 0 u1-ok,u3-good-slug,fix-flake" "$rc1 $rc2 $("$SS" "$g" get | jq -r '[.units[].slug]|join(",")')"
+check "usage has no <file> after a command" "0" "$("$SS" 2>&1 | grep -cE '^  [a-z-]+ +<file>')"
+
 echo "squad-state: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
