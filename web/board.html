@@ -1978,7 +1978,7 @@ function markCrewRow(s, m) {
   }, 120);
 }
 function showCrewRow(s, m) { bus.dispatchEvent(new CustomEvent("show-crew", { detail: { s, m } })); }
-function UnitsBox({ s, flow, toast, onPlan, planOpen }) {
+function UnitsBox({ s, flow, toast, onPlan, planOpen, openChat, chatOpen }) {
   const cards = new Map(((flow && flow.cards) || []).map((c) => [c.key, c]));
   const key = "units-done:" + s.label + "/" + s.topic;
   const [showDone, setShowDone] = useState(() => lstore.get(key, false));
@@ -1994,7 +1994,7 @@ function UnitsBox({ s, flow, toast, onPlan, planOpen }) {
       <span class="num tok" title=${u.tokens ? tokTip(u.tokens) : ""}>${u.tokens ? "≈" + fmtTok(u.tokens.spent) : ""}${u.review_tokens ? html`<span class="muted" title="its headless review session and sub-agents"> +review ≈${fmtTok(u.review_tokens.spent)}</span>` : ""}</span>
       <span class="num cpuh" title=${u.cpu ? "CPU-hours its Builders used (reaped child processes included) · peak " + (u.cpu.peak_cpu_pct == null ? "?" : Math.round(u.cpu.peak_cpu_pct) + "%") + " CPU · peak " + kbText(u.cpu.peak_rss_kb) + " RAM" : ""}>${cpuH(u.cpu)}</span>
       <span class=${"ust " + u.state.replace(" ", "")} title=${u.state === "blocked" ? "waiting on: " + [...u.deps, ...(u.ext_deps || []).filter((d) => d.status !== "done" && d.status !== "closed-done").map((d) => d.ref + " (" + d.status + ")")].join(", ") : ""}>${flowLabel(cards.get(s.label + "/" + s.topic + "/" + u.slug)) || u.wait_label || (u.state === "blocked" && (u.deps.length || (u.ext_deps || []).length) ? ((u.ext_deps || []).find((d) => d.status === "missing") ? "blocked · missing " + u.ext_deps.find((d) => d.status === "missing").ref : "blocked · " + (u.deps.length + (u.ext_deps || []).length) + " dep" + (u.deps.length + (u.ext_deps || []).length > 1 ? "s" : "")) : (u.state === "red PR" && u.reasons ? u.state + ": " + u.reasons : u.state))}</span><span><${PrChip} pr=${u.pr} /></span><${UnitActions} s=${s} u=${u} toast=${toast} onDetails=${() => setDet(u.slug)} /></div>`)}
-    ${det && s.units.find((x) => x.slug === det) && html`<${UnitDetails} s=${s} u=${s.units.find((x) => x.slug === det)} toast=${toast} onClose=${() => setDet(null)} onShow=${showCrewRow} onPlan=${onPlan} planOpen=${planOpen} />`}
+    ${det && s.units.find((x) => x.slug === det) && html`<${UnitDetails} s=${s} u=${s.units.find((x) => x.slug === det)} toast=${toast} onClose=${() => setDet(null)} onShow=${showCrewRow} onPlan=${onPlan} planOpen=${planOpen} openChat=${openChat} chatOpen=${chatOpen} />`}
         ${s.unit_tokens && s.unit_tokens.spent > 0 && html`<div class="tier" title="price-weighted tokens (cache write ×2 on 1h, ×1.25 on 5m; cache read ×0.05 Opus, ×0.1 other; output ×5; input ×1), review included: the sum of the unit rows above">spent ≈${fmtTok(s.unit_tokens.spent)} over ${s.unit_tokens.units} units (7 days)</div>`}</div>`;
 }
 
@@ -2985,7 +2985,7 @@ const chatNewReply = (project, m) => m.reply_at != null && lstore.get(chatSeenKe
 const chatMailTip = (m) => m.unread + " unread · " + m.reply_due + " waiting for a reply";
 const chatMemberAria = (m, mail, fresh) => m.label + (mail > 0 ? ", " + mail + " mail" : "") + (fresh ? ", new reply" : "");
 // planOpen: the doc modal (onPlan) is stacked over this panel, so Esc closes the doc only.
-function ChatPanel({ project, topic, wt, label, qid, onClose, onSeen, onPlan, planOpen }) {
+function ChatPanel({ project, topic, wt, label, qid, onClose, onSeen, onPlan, planOpen, board }) {   // board: the board's data, from the App's chat host
   const [data, setData] = useState(null);
   const [err, setErr] = useState("");
   const [text, setText] = useState(String(chatDraft(project, topic, wt).text || ""));
@@ -3299,13 +3299,12 @@ const qLine = !qItems.length ? "" : qItems[0].menu
       </div>
     </div></div>`;
 }
-function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen, cardActions, data, onDebrief, onAction }) {
+function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen, cardActions, data, onDebrief, onAction, openChat, chatOpen }) {
   const i = Math.max(0, items.findIndex((n) => nkey(n) === at));
   const n = items[i];
   const [pick, setPick] = useState({});          // nkey -> chosen label or free text
   const [st, setSt] = useState({});
   const [, bump] = useState(0);
-  const [chat, setChat] = useState(null);         // the asker's chat panel, open over this card
   const [dismissing, setDismissing] = useState(false); // the Dismiss confirm of a proposed-fix card
   const isPicker = !!n && n.source === "picker"; // a terminal-picker mirror: no recommendation, nothing pre-selected
   const termOnly = isPicker && n.picker_answerable !== true; // multi-question / multiSelect: the board can't answer it
@@ -3333,7 +3332,7 @@ function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen
   };
   useEffect(() => {
     const onKey = (e) => {
-      if (planOpen || chat) return;
+      if (planOpen || chatOpen) return;   // the App's chat is open over this card: its keys are the chat's
       if (e.key === "Enter" && (e.target.tagName === "A" || (e.target.classList && e.target.classList.contains("md-code-copy")))) return;   // Enter on a focused link opens it; it never sends
       if (e.key === "Escape") return onClose();
       if (!n) return;
@@ -3395,7 +3394,7 @@ function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen
         ${openAct && html`<button class="btn qsec" data-ev="open-debrief" onClick=${() => onDebrief(n)}>Open debrief</button>`}
         ${acts.some((a) => a.key === "act") && html`<${ActBtn} n=${n} toast=${toast} />`}
         ${(n.squad !== "_studio" && n.chat_wt || n.card_squad && n.chat_wt) && html`<button class="btn chat-btn" title="Read this member's recent turns and type it one line"
-          onClick=${() => setChat({ project: n.label, topic: n.card_squad || n.squad, wt: n.chat_wt, label: n.chat_label || "the Lead", qid: n.id })}>Chat with ${n.chat_label || "the Lead"}</button>`}
+          onClick=${() => openChat({ project: n.label, topic: n.card_squad || n.squad, wt: n.chat_wt, label: n.chat_label || "the Lead", qid: n.id })}>Chat with ${n.chat_label || "the Lead"}</button>`}
         <span class="sp"></span>
         ${st.err && html`<span class="err">not sent: ${st.err}</span>`}
         ${sent && !checking && html`<span class="ok">${markAct ? "✓ marked read " + sent : /^host-/.test(n.card || "") ? "✓ answer sent " + sent : n.squad === "_studio" ? "✓ dismissed " + sent : isPicker ? "✓ pressed " + sent + " — waiting for the picker to record it" : "✓ sent " + sent + " — waiting for the agent to apply it"}</span>`}
@@ -3409,8 +3408,7 @@ function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen
           : html`${n.proposal_id && html`<button class="btn prop-dismiss" onClick=${() => setDismissing(true)}>Dismiss</button>`}<button class="btn pri" title=${n.command} onClick=${() => copy(n.command, toast)}>Approve</button>`}
       </div>
     </div>
-    ${dismissing && n && n.proposal_id && html`<${DismissFix} project=${n.label} topic=${n.squad} id=${n.proposal_id} name=${n.text.replace(/^Proposed fix squad: /, "")} toast=${toast} onClose=${() => setDismissing(false)} />`}
-    ${chat && html`<${ChatPanel} ...${chat} onPlan=${onPlan} planOpen=${planOpen} onClose=${() => setChat(null)} />`}</div>`;
+    ${dismissing && n && n.proposal_id && html`<${DismissFix} project=${n.label} topic=${n.squad} id=${n.proposal_id} name=${n.text.replace(/^Proposed fix squad: /, "")} toast=${toast} onClose=${() => setDismissing(false)} />`}</div>`;
 }
 
 // The crew row's status dot: red = stuck until someone acts, amber = held or in transition, otherwise the
@@ -3550,9 +3548,8 @@ const unitTitle = (u) => {
 };
 // `ask` (the nkey of the unit's open question) and `onAsk` come from a Flow card; `onShow(member)` opens the squad and
 // marks the member's crew row; `onPlan(plan)` opens the plan viewer. All optional, so the Work units row opens the same window.
-function UnitDetails({ s, u, toast, onClose, ask, onAsk, onShow, onPlan, planOpen, card }) {
+function UnitDetails({ s, u, toast, onClose, ask, onAsk, onShow, onPlan, planOpen, card, openChat, chatOpen }) {
   const [asking, setAsking] = useState(false);
-  const [chat, setChat] = useState(null);
   const bm = builderMember(s, u);
   const done = u.state === "done";
   const open = u.state !== "done" && u.state !== "cancelled";
@@ -3582,10 +3579,9 @@ function UnitDetails({ s, u, toast, onClose, ask, onAsk, onShow, onPlan, planOpe
     card && card.paused && ["ud-paused", "Paused", pausedText(card)],
     u.plan && ["ud-plan", "Plan", html`${planDoc && onPlan ? html`<a href="#" class="ud-planlink" title="Open the plan" onClick=${(e) => { e.preventDefault(); onClose(); onPlan(planDoc); }}>${planFile}</a>` : planFile}${u.plan_unit ? " · " + u.plan_unit : ""}`],
   ].filter(Boolean);
-  const canChat = open && bm && bm.wt, canShow = open && bm && onShow, canAnswer = ask && onAsk;
-  useEffect(() => { const k = (e) => { if (e.key === "Escape" && !asking && !chat) onClose(); }; document.addEventListener("keydown", k); return () => document.removeEventListener("keydown", k); }, [asking, chat]);
+  const canChat = open && bm && bm.wt && openChat, canShow = open && bm && onShow, canAnswer = ask && onAsk;
+  useEffect(() => { const k = (e) => { if (e.key === "Escape" && !asking && !chatOpen) onClose(); }; document.addEventListener("keydown", k); return () => document.removeEventListener("keydown", k); }, [asking, chatOpen]);
   return html`<div class="modal" onClick=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
-    ${chat && html`<${ChatPanel} project=${s.label} topic=${s.topic} wt=${chat.wt} label=${chat.label} onPlan=${onPlan} planOpen=${planOpen} onClose=${() => setChat(null)} />`}
     <div class="mbox ud" style=${{ width: "min(680px,100%)" }} role="dialog" aria-modal="true" aria-label=${"Details of " + u.slug}>
       <div class="mhd"><span class="ud-head"><span class="ud-title">${unitTitle(u)}</span><span class="ud-slug mono mut">${u.slug}${u.plan_unit ? " · plan " + u.plan_unit : ""}</span></span><span class="sp"></span><button class="btn sm mclose ud-close" autofocus onClick=${onClose}>✕</button></div>
       <div class="md">
@@ -3593,7 +3589,7 @@ function UnitDetails({ s, u, toast, onClose, ask, onAsk, onShow, onPlan, planOpe
         <dl>${rows.map(([c, k, v]) => html`<${React.Fragment} key=${c}><dt>${k}</dt><dd class=${c}>${v}</dd></${React.Fragment}>`)}</dl>
       </div>
       ${(canChat || canShow || canAnswer || (open && u.held) || open) && html`<div class="mhd ud-bar" style=${{ borderTop: "1px solid var(--line)", borderBottom: 0 }}>
-        ${canChat && html`<button class="btn sm ud-chat" title=${"Read " + bm.label + "'s recent turns and type it one line"} onClick=${() => setChat({ wt: bm.wt, label: bm.label })}>Chat with Builder</button>`}
+        ${canChat && html`<button class="btn sm ud-chat" title=${"Read " + bm.label + "'s recent turns and type it one line"} onClick=${() => openChat({ project: s.label, topic: s.topic, wt: bm.wt, label: bm.label })}>Chat with Builder</button>`}
         ${canShow && html`<button class="btn sm ud-show" title="Open the squad and mark this Builder's crew row" onClick=${() => { onClose(); onShow(s, bm); }}>Show in squad</button>`}
         <span class="sp"></span>
         ${canAnswer && html`<button class="btn sm pri ud-answer" title="Open the question this unit is waiting on" onClick=${() => { onClose(); onAsk(ask); }}>Answer</button> `}
@@ -3954,10 +3950,9 @@ function SquadMenu({ s, toast, onChat }) {
       <button class="btn sm red" title="Finished for good: removes its worktrees and moves it to Archived (it can't be resumed; unmerged branches are kept)" onClick=${() => studio({ project: s.label, action: "close", topic: s.topic }, toast, closeConfirm(s))}>Archive squad</button>
     </div></span>`;
 }
-function Detail({ s, onPlan, planOpen, toast, setAsk, askKeys, prerequisites, flow }) {
+function Detail({ s, onPlan, planOpen, toast, setAsk, askKeys, prerequisites, flow, openChat, chatOpen }) {
   const [dismissing, setDismissing] = useState(null);
   const [waitMember, setWaitMember] = useState(null);
-  const [chatWith, setChatWith] = useState(null);
   const [msgWith, setMsgWith] = useState(null);
   const flags = [];
   (s.members || []).filter((m) => m.limited).forEach((m) => flags.push(html`<span class="flag">⏸ ${m.label}: ${m.limited.line}${m.limited.wait_label ? " · " + m.limited.wait_label : m.limited.switching ? " · restart on the next account requested" : ""}</span>`));
@@ -3970,7 +3965,6 @@ function Detail({ s, onPlan, planOpen, toast, setAsk, askKeys, prerequisites, fl
   if (s.gates) flags.push(html`<span class="flag soft">⛳ ${s.gates} gates</span>`);
   if (s.lfg_assumptions) flags.push(html`<span class="flag soft">lfg ${s.lfg_assumptions} assumptions</span>`);
   return html`<div class="detail">
-    ${chatWith && html`<${ChatPanel} project=${s.label} topic=${s.topic} wt=${chatWith.wt} label=${chatWith.label} onPlan=${onPlan} planOpen=${planOpen} onClose=${() => setChatWith(null)} />`}
     ${msgWith && html`<${MessagesPanel} project=${s.label} topic=${s.topic} wt=${msgWith.wt} label=${msgWith.label} onClose=${() => setMsgWith(null)} />`}
     ${waitMember && html`<${DependencyWait} s=${s} m=${waitMember} prerequisites=${prerequisites} toast=${toast} close=${() => setWaitMember(null)} />`}
     ${(s.type === "testing" || s.autonomy === "lfg" || (s.ship_mode && s.ship_mode !== "ce-pipeline" && s.ship_mode !== "?") || flags.length > 0 || backendChip(s)) && html`<div class="dbar">
@@ -4007,7 +4001,7 @@ function Detail({ s, onPlan, planOpen, toast, setAsk, askKeys, prerequisites, fl
           <span class=${"acct" + (m.model_real == null && !m.account_real ? " cfgd" : "")} title=${m.model_mismatch || m.account_mismatch ? cfgText(m) : acct ? (m.account || m.account_real ? acct : "no account recorded: the agent's default login: " + acct) : ""}>${m.model_label ? html`<span>${m.model_label} </span>` : ""}${m.effort_label ? html`<span class=${m.effort_mismatch ? "warn" : ""} title=${m.effort_mismatch ? "running at " + m.effort_real + ", configured " + m.effort : m.effort_real ? "effort it runs at" : "configured effort"}>· ${m.effort_label} </span>` : ""}${acct ? html`<span class=${m.account || m.account_real ? "" : "dflt"}>@${acctEmail(acct)}</span>` : ""}${(m.account_real ? m.account_real_plan : m.account_plan) && html`<span class="badge acct-plan" title="the account's plan">${m.account_real ? m.account_real_plan : m.account_plan}</span>`}<${Mism} m=${m} />${(m.subs || []).map((s) => html`<span class="badge" title=${"a sub-agent this worker runs beside its own agent: " + s.agent + " on " + (s.account_label || s.account)}>+ sub: ${s.model_label || s.agent}${s.effort ? " · " + s.effort : ""} @${acctEmail(s.account_label || s.account)}${s.account_plan ? " (" + s.account_plan + ")" : ""}</span>`)}${!m.account && m.account_label && !m.account_real && html`<span class="badge" title="no account recorded: the agent's default login">default</span>`}${m.fallback && html`<span class="badge" title="running on a fallback model or account">fallback</span>`}${m.limited && html`<span class="warn" title=${m.limited.line}>usage limit</span>`}${m.at_prompt && html`<span class="badge at-prompt" title=${"Its turn ended at " + clockOf(m.at_prompt.since) + "; only a background command is running."}>at prompt ${Math.max(0, Math.round((Date.now() / 1000 - m.at_prompt.since) / 60))} min · background only · no PR</span>`}</span>
           <span class="mach">${m.terminals > 1 && html`<span class="warn" title=${m.terminals + " live agent sessions in one worktree; the loop keeps the newest"}>⚠ ${m.terminals} sessions</span>`}${m.resources && html`<span class="badge" title=${"this member's process tree: " + m.resources.procs + " processes"}>RAM ${kbText(m.resources.rss_kb)} · CPU ${m.resources.cpu_pct == null ? "—" : Math.round(m.resources.cpu_pct) + "%"}</span>`}</span>
           <span class="num tok" title=${m.tokens ? tokTip(m.tokens) : ""}>${m.tokens && m.tokens.spent ? "≈" + fmtTok(m.tokens.spent) : ""}</span>
-          <span class="ovr">${m.override && html`<span class="badge pin" title=${(m.override.scope && m.override.scope !== "member" ? "pinned for " + ovWhat(m.override) + " until cleared" : "until done") + ", set by " + (m.override.set_by || "?")}>⚑ ${[[m.override.model, m.override.effort].filter(Boolean).join(" "), m.override.account ? "@" + acctEmail(m.override.account) : m.override.plan].filter(Boolean).join(" · ")}${m.override.scope && m.override.scope !== "member" ? " · from " + m.override.scope : ""}</span>`}<${MemberActions} s=${s} m=${m} toast=${toast} onWait=${() => setWaitMember(m)} onChat=${() => setChatWith(m)} onView=${() => setMsgWith(m)} onEvents=${() => openEvents({ project: s.label, squad: s.topic, member: m.wt })} /></span>
+          <span class="ovr">${m.override && html`<span class="badge pin" title=${(m.override.scope && m.override.scope !== "member" ? "pinned for " + ovWhat(m.override) + " until cleared" : "until done") + ", set by " + (m.override.set_by || "?")}>⚑ ${[[m.override.model, m.override.effort].filter(Boolean).join(" "), m.override.account ? "@" + acctEmail(m.override.account) : m.override.plan].filter(Boolean).join(" · ")}${m.override.scope && m.override.scope !== "member" ? " · from " + m.override.scope : ""}</span>`}<${MemberActions} s=${s} m=${m} toast=${toast} onWait=${() => setWaitMember(m)} onChat=${() => openChat({ project: s.label, topic: s.topic, wt: m.wt, label: m.label })} onView=${() => setMsgWith(m)} onEvents=${() => openEvents({ project: s.label, squad: s.topic, member: m.wt })} /></span>
           ${(m.pause && (m.pause.state !== "active" || m.pause.checkpoint)) && html`<span class="activity"><${PauseInfo} pause=${m.pause} prerequisites=${prerequisites} /></span>`}
           ${m.stop_checkpoint && html`<span class="activity"><${StopCheckpointInfo} sc=${m.stop_checkpoint} /></span>`}
           ${m.move && !m.stop_checkpoint && html`<span class="activity"><div class="pause-note">${m.move.error ? html`<b>Move to main failed</b> · ${m.move.error}` : html`<b>Move to main pending</b> · waiting for it to be idle`}</div></span>`}
@@ -4017,7 +4011,7 @@ function Detail({ s, onPlan, planOpen, toast, setAsk, askKeys, prerequisites, fl
       <${PastAnswers} s=${s} />
       <${Docs} s=${s} onPlan=${onPlan} toast=${toast} closed=${s.status === "done"} atArchive=${true} />
       ${s.mermaid && html`<${GraphBox} s=${s} />`}
-      ${(s.units || []).length > 0 && html`<${UnitsBox} s=${s} flow=${flow} toast=${toast} onPlan=${onPlan} planOpen=${planOpen} />`}
+      ${(s.units || []).length > 0 && html`<${UnitsBox} s=${s} flow=${flow} toast=${toast} onPlan=${onPlan} planOpen=${planOpen} openChat=${openChat} chatOpen=${chatOpen} />`}
       ${(s.leftovers || []).length > 0 && html`<${LeftoversBox} s=${s} toast=${toast} />`}
       ${(s.proposals || []).length > 0 && html`<div class="box"><h3>Proposed fixes</h3>${s.proposals.map((p) => html`<div key=${p.id} class="prop">
           <span>${p.id}: ${p.topic}</span><button class="btn pri sm" title=${p.command} onClick=${() => copy(p.command, toast)}>Approve</button>
@@ -5304,10 +5298,14 @@ function App() {
 
   // The Flow card's unit details window: the squad and unit are looked up in the live board on every render.
   const [feedbackOpen, setFeedbackOpen] = useState(false);   // the header Feedback panel
-  const [studioChat, setStudioChat] = useState(null), [, bumpSeen] = useState(0);   // the header Studio chat; bumpSeen re-renders its dot
-  const [squadChat, setSquadChat] = useState(null);   // the squad ⋯ menu's chat, rendered outside the rows
-  // Opened from a menu item that is now hidden: the keyboard goes to the panel's input, not behind the modal.
-  useEffect(() => { const el = squadChat && document.querySelector(".chat-modal .chat-in"); if (el) el.focus(); }, [squadChat]);
+  // The board's one chat ({project, topic, wt, label, qid?}): every "Chat with…" opens it through openChat, so it outlives
+  // the card, unit view or squad row that opened it; opening another replaces it. `n` goes up on every open, so the
+  // panel's key always changes and it remounts on the new member. bumpSeen re-renders the header Studio button's dot.
+  const [chat, setChat] = useState(null), [, bumpSeen] = useState(0), chatN = useRef(0);
+  const openChat = (c) => { chatN.current += 1; setChat({ ...c, n: chatN.current }); };
+  const closeChat = () => { setChat(null); bumpSeen((n) => n + 1); };
+  // Opened from a menu item that is now hidden (`focus`): the keyboard goes to the panel's input, not behind the modal.
+  useEffect(() => { const el = chat && chat.focus && document.querySelector(".chat-modal .chat-in"); if (el) el.focus(); }, [chat]);
   // agent-question-inbox U2: `#questions[?state=&project=&squad=]` is the overview; the chip counts answers not seen yet.
   const questionsHash = () => { const m = /^#questions(?:\?(.*))?$/.exec(location.hash); if (!m) return null; const q = new URLSearchParams(m[1] || ""); return { state: q.get("state") || "", project: q.get("project") || "", squad: q.get("squad") || "" }; };
   const [questionsAt, setQuestionsAt] = useState(questionsHash), [seenN, setSeenN] = useState(null), [askAt, setAskAt] = useState(null);
@@ -5402,7 +5400,7 @@ function App() {
     const name = data.project ? "Studio" : "Studio · " + st.label;
     return html`<button key=${"studio-" + st.label} class="btn sm studio-btn" disabled=${!st.adopted}
       title=${st.adopted ? "Chat with this project's Studio" : "the loop has not adopted this project's Studio terminal yet — see the studio.adopt card"}
-      onClick=${() => setStudioChat({ project: st.label, topic: "_studio", wt: st.wt, label: "Studio" })}>💬 ${name}${mail > 0 && html`<span class="msg-badge" title=${st.unread + " unread · " + st.reply_due + " waiting for a reply"}>${mail}</span>`}${dot && html`<span class="studio-dot" title="new reply" aria-label="new reply"></span>`}${st.working && html`<span class="mut studio-work"> working</span>`}</button>`;
+      onClick=${() => openChat({ project: st.label, topic: "_studio", wt: st.wt, label: "Studio" })}>💬 ${name}${mail > 0 && html`<span class="msg-badge" title=${st.unread + " unread · " + st.reply_due + " waiting for a reply"}>${mail}</span>`}${dot && html`<span class="studio-dot" title="new reply" aria-label="new reply"></span>`}${st.working && html`<span class="mut studio-work"> working</span>`}</button>`;
   });
   const openMachine = () => { setMachOpen(true); lstore.set("b:machine", true); setTimeout(() => { const el = document.getElementById("machine"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 50); };
   const DD = doctorDot(data.doctor);
@@ -5526,9 +5524,9 @@ function App() {
             <span class="c-prs"><${PrsCell} s=${s} st=${x} /></span>
             <${OpenCell} s=${s} onGo=${() => { if (!isOpen) toggle(k); setTimeout(() => { const el = document.getElementById("sqx-" + k); if (el && el.scrollIntoView) el.scrollIntoView({ block: "nearest" }); }, 60); }} />
             <${SpentCell} r=${s.spent_since} />
-            <span class="c-menu"><${SquadMenu} s=${s} toast=${setToast} onChat=${setSquadChat} /></span>
+            <span class="c-menu"><${SquadMenu} s=${s} toast=${setToast} onChat=${(c) => openChat({ ...c, focus: true })} /></span>
           </div>
-          ${isOpen && html`<${Detail} s=${s} onPlan=${setPlan} planOpen=${!!plan} toast=${setToast} setAsk=${setAsk} askKeys=${askKeys} prerequisites=${data.prerequisites} flow=${data.flow} />`}
+          ${isOpen && html`<${Detail} s=${s} onPlan=${setPlan} planOpen=${!!plan} toast=${setToast} setAsk=${setAsk} askKeys=${askKeys} prerequisites=${data.prerequisites} flow=${data.flow} openChat=${openChat} chatOpen=${!!chat} />`}
         </${React.Fragment}>`; })}
       ${shown.some((s) => st.get(key(s)).total > 0) && html`<${UnitKey} />`}
     </div>
@@ -5536,7 +5534,7 @@ function App() {
 
     ${data.flow && html`<${FlowSection} flow=${data.flow} lstore=${lstore} focus=${flowFocus} onOpen=${openFlowUnit} now=${Date.now() / 1000} showProject=${!data.project} />`}
     ${flowUnit && (() => { const sq = squads.find((x) => x.label === flowUnit.label && x.topic === flowUnit.topic), un = sq && (sq.units || []).find((x) => x.slug === flowUnit.slug);
-      return un ? html`<${UnitDetails} s=${sq} u=${un} toast=${setToast} ask=${flowUnit.ask} onAsk=${setAsk} onShow=${showMember} card=${flowUnit.card} onPlan=${setPlan} planOpen=${!!plan} onClose=${() => setFlowUnit(null)} />`
+      return un ? html`<${UnitDetails} s=${sq} u=${un} toast=${setToast} ask=${flowUnit.ask} onAsk=${setAsk} onShow=${showMember} card=${flowUnit.card} onPlan=${setPlan} planOpen=${!!plan} onClose=${() => setFlowUnit(null)} openChat=${openChat} chatOpen=${!!chat} />`
         : html`<${FlowCardDetails} card=${flowUnit.card} now=${Date.now() / 1000} onAsk=${setAsk} onClose=${() => setFlowUnit(null)} />`; })()}
     ${(data.accounts || (data.account_adds || []).length > 0) && (() => {
       // The strip: enabled logins, and a disabled account while a role still runs on it (`strip`); the rest is in Settings' Accounts tab.
@@ -5592,14 +5590,14 @@ function App() {
           </${React.Fragment}>`; })}
       </div></details>`}
 
-    ${squadChat && html`<${ChatPanel} ...${squadChat} onPlan=${setPlan} planOpen=${!!plan} onClose=${() => setSquadChat(null)} />`}
-    ${studioChat && html`<${ChatPanel} ...${studioChat} onPlan=${setPlan} planOpen=${!!plan} onSeen=${() => bumpSeen((n) => n + 1)} onClose=${() => { setStudioChat(null); bumpSeen((n) => n + 1); }} />`}
+    ${chat && html`<${ChatPanel} key=${chat.project + "/" + chat.topic + "/" + chat.wt + "#" + chat.n} project=${chat.project} topic=${chat.topic} wt=${chat.wt} label=${chat.label} qid=${chat.qid} board=${data}
+      onPlan=${setPlan} planOpen=${!!plan} onSeen=${() => bumpSeen((n) => n + 1)} onClose=${closeChat} />`}
     ${questionsAt && html`<${QuestionsOverlay} at=${questionsAt} squads=${data.squads || []} projects=${data.projects || []} onClose=${() => setQuestions(null)} onFilter=${(o) => setQuestions(o)} />`}
     ${askAt && html`<${AskDialog} at=${askAt} squads=${data.squads || []} toast=${setToast} onClose=${() => setAskAt(null)} />`}
     ${feedbackOpen && html`<${FeedbackPanel} summary=${data.feedback} project=${data.project} toast=${setToast} onClose=${() => setFeedbackOpen(false)} />`}
     ${settingsOpen && data.project && html`<${Settings} notify=${notify} project=${data.project} projects=${data.projects} accounts=${data.accounts || []} folderOnly=${data.account_folders || []} adds=${data.account_adds || []} kinds=${data.account_kinds || []} hosts=${data.account_hosts || []} doctor=${data.doctor} at=${settingsAt} toast=${setToast} onClose=${() => setSettings(false)} />`}
 
-    ${ask && html`<${AskOverlay} cardActions=${cardActions} onAction=${runCardAction} data=${data} onDebrief=${openDebriefOf} items=${data.needs_you.filter((n) => n.kind !== "done")} at=${ask} setAt=${setAsk} onClose=${() => setAsk(null)} onShow=${show} toast=${setToast} onPlan=${setPlan} planOpen=${!!plan} />`}
+    ${ask && html`<${AskOverlay} cardActions=${cardActions} onAction=${runCardAction} data=${data} onDebrief=${openDebriefOf} items=${data.needs_you.filter((n) => n.kind !== "done")} at=${ask} setAt=${setAsk} onClose=${() => setAsk(null)} onShow=${show} toast=${setToast} onPlan=${setPlan} planOpen=${!!plan} openChat=${openChat} chatOpen=${!!chat} />`}
     ${plan && html`<div class="modal doc-modal" onClick=${(e) => { if (e.target === e.currentTarget) setPlan(null); }}>
       <div class="mbox"><div class="mhd"><span>${plan.name}</span><span class="sp"></span>${plan.changes && html`<button class="btn sm" data-ev="plan-switch" onClick=${() => setPlan({ ...plan, view: plan.view === "changes" ? "full" : "changes" })}>${plan.view === "changes" ? "Show full plan" : "What changed"}</button> `}<button class="btn sm mclose" onClick=${() => setPlan(null)}>✕</button></div>
         ${plan.changes && plan.view === "changes"
