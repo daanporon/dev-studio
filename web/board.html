@@ -229,6 +229,7 @@ html{scrollbar-gutter:stable} html:has(.modal){overflow:hidden;overscroll-behavi
 .md{padding:16px 20px;overflow:auto} .md h3,.md h4,.md h5,.md h6{margin:14px 0 6px} .md p{margin:6px 0}
 .md code{background:#0f1218;padding:1px 5px;border-radius:4px;font:12px var(--mono)} .md pre{background:#0f1218;border:1px solid var(--line);border-radius:6px;padding:10px 12px;overflow:auto}
 .md pre code{background:none;padding:0}
+.md blockquote{margin:6px 0;padding-left:10px;border-left:3px solid var(--line);color:var(--dim)}
 .md-code{position:relative} .md-code>pre{margin-bottom:0}
 .md-code-copy{display:block;margin:2px 0 0 auto;width:22px;height:22px;padding:0;border:0;border-radius:4px;cursor:pointer;color:var(--dim);background:currentColor;-webkit-mask:var(--ci) center/14px 14px no-repeat;mask:var(--ci) center/14px 14px no-repeat;--ci:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='5.5' y='5.5' width='8' height='8' rx='1.5'/%3E%3Cpath d='M10.5 5.5V3.5a1.5 1.5 0 0 0-1.5-1.5H3.5A1.5 1.5 0 0 0 2 3.5V9a1.5 1.5 0 0 0 1.5 1.5h2'/%3E%3C/svg%3E")}
 .md-code-copy:hover{color:var(--text,inherit)} .md-code-copy:focus-visible{outline:2px solid var(--accent,#6aa3ff);outline-offset:1px}
@@ -521,6 +522,7 @@ button.fchip,button.gtog{display:inline-flex;align-items:center;justify-content:
 <script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js" crossorigin></script>
 <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js" crossorigin></script>
 <script src="https://unpkg.com/htm@3.1.1/dist/htm.umd.js" crossorigin></script>
+<script src="https://unpkg.com/markdown-it@15.0.3/dist/browser/markdown-it.umd.min.js" crossorigin></script>
 <script>
 // The dev-studio board: renders /board.json (board.sh --json) and re-polls it every 5s in place,
 // so expanded rows, scroll and an open plan survive a refresh. Read-only: actions copy a command.
@@ -1881,11 +1883,8 @@ document.addEventListener("click", (e) => {
   const show = (cls, label) => { b.classList.remove("copied", "failed"); if (cls) b.classList.add(cls); b.title = label; b.setAttribute("aria-label", label); clearTimeout(b._t); if (cls) b._t = setTimeout(() => show("", "Copy code"), 1500); };
   copyText(code ? code.textContent : "").then(() => show("copied", "Copied"), () => show("failed", "Copy failed"));
 }, true);
-// Minimal markdown for plan files and the chat's member replies. The source is raw, so escape it first, then
-// format; links only for http(s), each opening in a new tab. Inline order is fixed (chat-polish U1): code spans,
-// then markdown links, then bare URLs each become a placeholder (\u0000n\u0000; the source's own \u0000 is
-// stripped so none can be forged), bold runs on what is left, and the placeholders come back newest first.
-// So a URL in backticks stays code, a link's URL is never linked twice and no anchor lands inside another's href.
+// Markdown for plans, questions and the chat's member replies: markdown-it (mdEngine). The source is raw and may
+// come from any agent, so raw HTML stays text, there are no images and only http(s) addresses become links.
 function esc(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
 // A bare URL's trailing punctuation, unbalanced ")" and escaped entity belong to the sentence: [url, tail].
 function urlTail(u) {
@@ -1896,59 +1895,67 @@ function urlTail(u) {
     if (/[.,;:!?]/.test(c) || (c === ")" && u.split("(").length < u.split(")").length)) { tail = c + tail; u = u.slice(0, -1); } else return [u, tail];
   }
 }
-// slug (a question card): a #NN of 2+ digits outside code and links is that repo's PR.
 function codeBlock(body) {
   return '<div class="md-code"><pre><code>' + body + '</code></pre><button type="button" class="md-code-copy" title="Copy code" aria-label="Copy code"></button></div>';
 }
-function mdToHtml(src, soft, slug) {
-  const lines = esc(String(src ?? "").replace(/\u0000/g, "")).split(/\r?\n/), out = []; let code = [], inCode = false, list = "", para = [];
-  const bold = (s) => s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-  const a = (href, text) => '<a href="' + href + '" target="_blank" rel="noopener noreferrer">' + text + "</a>";
-  const inl = (s) => {
-    const ph = [], put = (h) => "\u0000" + (ph.push(h) - 1) + "\u0000";
-    s = s.replace(/`([^`]+)`/g, (m, c) => put("<code>" + c + "</code>"))
-      .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s\u0000]+)\)/gi, (m, t, u) => put(a(u, bold(t))))
-      // A bare URL: no space, < > " ` * or placeholder, and it stops at the escaped &lt; &gt; &quot;
-      // (an <https://…> autolink drops its brackets).
-      .replace(/&lt;(https?:\/\/(?:(?!&lt;|&gt;|&quot;)[^\s<>"`*\u0000])+)&gt;/gi, (m, u) => put(a(u, u)))
-      .replace(/https?:\/\/(?:(?!&lt;|&gt;|&quot;)[^\s<>"`*\u0000])+/gi, (found) => {
-        const [u, tail] = urlTail(found);
-        return (/^https?:\/\/./i.test(u) ? put(a(u, u)) : u) + tail;
+// markdown-it with the board's extras. soft (questions, the plan view): a single newline is a line break and a
+// paragraph line keeps its leading indentation. Reference definitions are off: such a line would vanish from view.
+function mdEngine(soft) {
+  const md = markdownit({ html: false, linkify: true, breaks: soft });
+  md.linkify.set({ fuzzyLink: false, fuzzyEmail: false });
+  md.disable(["image", "reference"]);
+  md.validateLink = (url) => /^https?:\/\//i.test(url);
+  md.normalizeLinkText = (url) => url;   // a bare URL reads as written, never decoded into look-alike letters
+  const rules = md.renderer.rules;
+  rules.link_open = (tokens, i, opts, env, self) => { tokens[i].attrSet("target", "_blank"); tokens[i].attrSet("rel", "noopener noreferrer"); return self.renderToken(tokens, i, opts); };
+  rules.fence = rules.code_block = (tokens, i) => codeBlock(esc(tokens[i].content.replace(/\n$/, ""))) + "\n";
+  rules.table_open = () => '<div class="md-table"><table>\n';
+  rules.table_close = () => "</table></div>\n";
+  rules.text = (tokens, i) => esc(tokens[i].content).replace(/\u00a0/g, "&nbsp;");
+  // The board's own headings sit above the text's: # is an h3.
+  md.core.ruler.push("board_headings", (state) => {
+    for (const t of state.tokens) if (t.type === "heading_open" || t.type === "heading_close") t.tag = "h" + Math.min(Number(t.tag.slice(1)) + 2, 6);
+  });
+  // markdown-it drops a paragraph line's indent, so read it back from the source and put it in front as no-break
+  // spaces: a plan's Done/Check lines sit under their unit line. Top level only: a list or quote indents its own.
+  if (soft) md.core.ruler.before("inline", "board_indent", (state) => {
+    const src = state.src.split("\n");
+    state.tokens.forEach((t, i) => {
+      const open = state.tokens[i - 1];
+      if (t.type !== "inline" || !open || open.type !== "paragraph_open" || open.level !== 0) return;
+      t.content = t.content.split("\n").map((ln, k) => "\u00a0".repeat(src[t.map[0] + k].match(/^[ \t]*/)[0].replace(/\t/g, "    ").length) + ln.replace(/^[ \t]+/, "")).join("\n");
+    });
+  });
+  // With a repo slug (env.slug), a #NN of 2+ digits outside code and links is that repo's PR.
+  md.core.ruler.push("board_pr_links", (state) => {
+    const slug = state.env.slug;
+    if (!slug) return;
+    const token = (type, nesting, content) => Object.assign(new state.Token(type, type === "text" ? "" : "a", nesting), { content });
+    for (const block of state.tokens) {
+      if (block.type !== "inline") continue;
+      let inLink = 0;
+      block.children = block.children.flatMap((t) => {
+        if (t.type === "link_open") inLink++; else if (t.type === "link_close") inLink--;
+        if (t.type !== "text" || inLink) return [t];
+        const parts = t.content.split(/(?<![A-Za-z0-9_.])#(\d{2,})\b/);
+        return parts.flatMap((part, k) => {
+          if (k % 2 === 0) return part ? [token("text", 0, part)] : [];
+          const open = token("link_open", 1, "");
+          open.attrSet("href", "https://github.com/" + slug + "/pull/" + part);
+          return [open, token("text", 0, "#" + part), token("link_close", -1, "")];
+        });
       });
-    if (slug) s = s.replace(/(?<![A-Za-z0-9_.])#(\d{2,})\b/g, (m, n) => put(a("https://github.com/" + esc(String(slug)) + "/pull/" + n, m)));
-    s = bold(s);
-    for (let k = ph.length - 1; k >= 0; k--) s = s.replace("\u0000" + k + "\u0000", () => ph[k]);
-    return s;
-  };
-  // A GFM pipe table: cells split on a | not after a backslash (\| shows as |), the outer pipes optional.
-  const cells = (ln) => ln.trim().replace(/^\|/, "").replace(/(?<!\\)\|$/, "").split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, "|"));
-  const sepRow = (ln) => ln != null && ln.includes("|") && cells(ln).every((c) => /^:?-{3,}:?$/.test(c));
-  const table = (head, sep, body) => {
-    const al = cells(sep).map((c) => c.endsWith(":") ? (c.startsWith(":") ? "center" : "right") : c.startsWith(":") ? "left" : "");
-    // An HTML string for innerHTML, not a React prop (tests/board.sh greps React templates for a string style attr).
-    const row = (cs, tag) => "<tr>" + head.map((_, k) => "<" + tag + (al[k] ? " style=\"text-align:" + al[k] + "\"" : "") + ">" + inl(cs[k] ?? "") + "</" + tag + ">").join("") + "</tr>";
-    return '<div class="md-table"><table><thead>' + row(head, "th") + "</thead>" + (body.length ? "<tbody>" + body.map((r) => row(cells(r), "td")).join("") + "</tbody>" : "") + "</table></div>";
-  };
-  const fp = () => { if (para.length) { out.push("<p>" + inl(para.join(soft ? "<br>" : " ")) + "</p>"); para = []; } };
-  const fl = () => { if (list) { out.push("</" + list + ">"); list = ""; } };
-  for (let i = 0; i < lines.length; i++) {
-    const ln = lines[i];
-    if (/^\s*```/.test(ln)) { if (inCode) { out.push(codeBlock(code.join("\n"))); code = []; inCode = false; } else { fp(); fl(); inCode = true; } continue; }
-    if (inCode) { code.push(ln); continue; }
-    if (ln.includes("|") && sepRow(lines[i + 1])) {
-      fp(); fl(); const sep = lines[i + 1], body = [];
-      for (i += 2; i < lines.length && lines[i].trim() !== "" && lines[i].includes("|"); i++) body.push(lines[i]);
-      i--; out.push(table(cells(ln), sep, body)); continue;
     }
-    const h = ln.match(/^(#{1,6})\s+(.*)$/); if (h) { fp(); fl(); const lv = Math.min(h[1].length + 2, 6); out.push(`<h${lv}>${inl(h[2])}</h${lv}>`); continue; }
-    const li = ln.match(/^\s*([-*+]|\d+\.)\s+(.*)$/);
-    if (li) { fp(); const t = /\d/.test(li[1]) ? "ol" : "ul"; if (list !== t) { fl(); out.push("<" + t + ">"); list = t; } out.push("<li>" + inl(li[2]) + "</li>"); continue; }
-    if (ln.trim() === "") { fp(); fl(); continue; }
-    // soft (the plan view): a paragraph line keeps its leading indentation, so a unit's Done/Check lines sit under it
-    para.push(soft ? ln.replace(/^[ \t]+/, (w) => "&nbsp;".repeat(w.replace(/\t/g, "    ").length)) : ln);
-  }
-  fp(); fl(); if (inCode) out.push(codeBlock(code.join("\n")));
-  return out.join("\n");
+  });
+  return md;
+}
+// slug (a question card) links #NN to that repo's PR. Without the library the text still shows, unformatted.
+function mdToHtml(src, soft, slug) {
+  const text = String(src ?? "").replace(/\u0000/g, "");
+  if (typeof markdownit !== "function") return text.split(/\r?\n/).map((ln) => "<p>" + esc(ln) + "</p>").join("\n");
+  const made = mdToHtml.made || (mdToHtml.made = {});
+  const md = made[!!soft] || (made[!!soft] = mdEngine(!!soft));
+  return md.render(text, { slug: slug && String(slug) }).replace(/\n+$/, "");
 }
 
 let mermaidP;
@@ -2342,8 +2349,13 @@ function mdPlain(text) {
     for (i += 2; i < lines.length && lines[i].trim() !== "" && lines[i].includes("|"); i++) out.push(row(lines[i]));
     i--;
   }
-  return out.join("\n").replace(/\[([^\]]+)\]\(https?:\/\/[^)\s]+\)/gi, "$1").replace(/^[ \t]*(?:#{1,6}|[-*+])[ \t]+/gm, "")
-    .replace(/\*\*|`/g, "").replace(/\s*\n\s*/g, " ").trim();
+  const code = [];   // a code span's own * _ ~ stay; only its backticks go
+  return out.join("\n").replace(/\u0000/g, "").replace(/\[([^\]]+)\]\(https?:\/\/[^)\s]+\)/gi, "$1").replace(/^[ \t]*(?:#{1,6}|[-*+])[ \t]+/gm, "")
+    .replace(/`([^`\n]+)`/g, (m, c) => "\u0000" + (code.push(c) - 1) + "\u0000")
+    .replace(/\*\*|`/g, "").replace(/~~(?=\S)([^\n]*?\S)~~/g, "$1")
+    // an emphasis marker opens and closes at a word edge: snake_case_name and 2 * 3 * 4 stay as written
+    .replace(/(?<![\p{L}\p{N}_*])([*_])(?=[^\s*_])([^\n]*?[^\s*_])\1(?![\p{L}\p{N}_*])/gu, "$2")
+    .replace(/\u0000(\d+)\u0000/g, (m, i) => code[i]).replace(/\s*\n\s*/g, " ").trim();
 }
 
 // A question's text, drawn like a chat reply. Soft mode keeps a single newline as a line break; mdToHtml escapes first.
