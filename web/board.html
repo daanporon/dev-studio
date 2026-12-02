@@ -4049,10 +4049,10 @@ function Detail({ s, onPlan, planOpen, toast, setAsk, askKeys, prerequisites, fl
         const k = q.id ? s.label + "/" + s.topic + "/" + q.id : null;
         const openable = k && askKeys.has(k);
         const ak = askingKey(k, q.since);
+        const title = html`<span class="t" style=${{ display: "block" }} title=${mdPlain(q.question)}>${linkedQ(q.title, s.repo_slug)}<${QPr} pr=${q.pr} /></span>`;
         return html`<div key=${q.id || q.question} class=${"qrow" + (ak && sentQ.has(ak) ? " sent" : "")} onClick=${openable ? () => setAsk(k) : undefined}>
           <span><span class=${"kind " + (q.blocking ? "blocking" : "question")}>${q.blocking ? "blocking" : "question"}</span></span>
-          ${((title) => q.thread && q.thread.length > 0 ? html`<span>${title}<${QContinues} q=${q} slug=${s.repo_slug} /></span>` : title)(
-            html`<span class="t" style=${{ display: "block" }} title=${mdPlain(q.question)}>${linkedQ(q.title, s.repo_slug)}<${QPr} pr=${q.pr} /></span>`)}
+          ${q.thread && q.thread.length > 0 ? html`<span>${title}<${QContinues} q=${q} slug=${s.repo_slug} /></span>` : title}
           <span class="fr">${ak && sentQ.has(ak) ? html`<span class="ok">✓ sent</span>` : "from " + q.asker}</span>
           <span class=${"ag" + ((q.age_min || 0) > 24 * 60 ? " old" : "")}>${fmtAge(q.age_min)}</span></div>`; })}</div>`}
       ${s.override && html`<div class="box sqpin"><h3>Pinned for the squad <span>until cleared or the squad closes</span></h3><div><span class="badge pin">⚑ ${[[s.override.model, s.override.effort].filter(Boolean).join(" "), s.override.account ? "@" + acctEmail(s.override.account) : s.override.plan].filter(Boolean).join(" · ")}</span> <button class="btn sm ovr-clear" title="Clear the squad's pin: its next picks are automatic again" onClick=${() => override(s, { wt: null }, { scope: "squad", clear: true }, toast)}>Clear</button></div></div>`}
