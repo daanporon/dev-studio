@@ -20,7 +20,7 @@ import { paused } from "../loop/pause/pause.ts";
 import { BACKEND_NAMES, squadBackendRule } from "../backend/registry.ts";
 import { studioBackend } from "../loop/squad/studio.ts";
 import { openRemoval } from "../loop/squad/project-removal.ts";
-import { proposalOf, type ProposalRef } from "../loop/squad/proposals.ts";
+import { proposalOf, startingProposal, type ProposalRef } from "../loop/squad/proposals.ts";
 import { openProposal, sameRepo } from "./needs-rules.ts";
 
 export class OperatorRefusal extends Error {
@@ -285,12 +285,6 @@ export function startCore(s: Store, b: any, via: string, o: WriteOpts = {}): Row
     no(409, `squad ${sf.slug} already exists in ${project}; pick another name, or leave it blank`);
   return file(s, "squad-start", { ...sf, by: via }, via, { project });
 }
-
-// A squad-start filed for this proposal and not yet done. The board's Dismiss refuses it too, so a start and a dismiss
-// of one proposal are never both pending.
-export const startingProposal = (s: Store, project: string, ref: ProposalRef): boolean =>
-  !!one(s, `SELECT id FROM requests WHERE kind = 'squad-start' AND project = ? AND done_at IS NULL
-    AND json_extract(payload, '$.proposal.topic') = ? AND json_extract(payload, '$.proposal.id') = ?`, project, ref.topic, ref.id);
 
 // squad-proposal-handoff U2: a Start that answers a proposal is refused, before anything is filed, unless the proposal is
 // open in a live squad of this project, for this project's repo, and no start or dismiss of it is still pending.

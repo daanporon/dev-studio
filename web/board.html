@@ -217,7 +217,7 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 .prchip.merged{background:#211a33;color:var(--purple)} .prchip.ready{background:var(--green-bg);color:var(--green)}
 .plan{display:flex;gap:8px;align-items:center;cursor:pointer;color:var(--blue);font:13px var(--mono);padding:6px 8px;border:1px solid var(--line);border-radius:6px;margin-bottom:6px;word-break:break-all}
 .crew .m .acct{color:var(--mut);font-size:11px} .crew .m .acct.dflt{color:var(--dim)} .crew .m .st{font-size:11px;color:var(--mut)} .crew .m .st{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .crew .m .st .wish{color:var(--amber,#e5a23c)} .crew .m .warn{color:var(--red);font-size:11px;margin-left:6px} .crew .m .tok{color:var(--dim);font-size:11px} .crew .m .tok.amber{color:var(--amber)} .crew .m .tok.red{color:var(--red)}
-.prop{display:flex;align-items:center;gap:8px;font:13px var(--mono);margin-bottom:6px} .prop span{flex:1}
+.prop{margin-bottom:12px} .prop-head{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font:13px var(--mono);margin-bottom:4px} .prop-head .sp{flex:1} .prop-from{font-size:12px} .prop-brief{margin:4px 0;overflow-wrap:anywhere} .prop .prop-brief{max-height:20em;overflow:auto} .qnote .prop-brief{max-height:7.5em;overflow:hidden} .prop-starting,.prop-other{font-size:12px;margin-top:4px}
 .detail .item{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;padding:6px 0;font:12px var(--mono)}
 .fb-draft{border:1px solid var(--line);border-radius:6px;padding:10px;margin-bottom:10px}.fb-body{white-space:pre-wrap;margin:6px 0}.fb-note,.fb-note-row{margin:4px 0}.fb-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px}.fb-edit input,.fb-edit textarea{width:100%;box-sizing:border-box}.fb-leak.bad{color:var(--bad,#e5534b)}.fb-filters{display:flex;gap:6px;margin-bottom:8px}
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:24px;z-index:50}
@@ -2124,7 +2124,28 @@ function RevokePlan({ s, p, toast, onClose }) {
     </div></div>`;
 }
 
-// Dismiss a proposed fix (dismiss-proposed-fixes U2): a small confirm with an optional reason; posts api/proposal.
+// A proposed squad (squad-proposal-handoff U3), in the Needs-you card, the question window and the squad's box: who
+// proposed it, how it would start, the briefing, and why Start… is off. A link in the briefing does not open the card.
+function ProposalBody({ p, squad, slug }) {
+  const type = p.type || "feature";
+  const how = [type + " squad", type !== "testing" && "start: " + (p.start || "auto"), "autonomy: " + (p.autonomy || "checkpoints")].filter(Boolean).join(" · ");
+  return html`<div class="prop-body" onClick=${(e) => { if (e.target.closest && e.target.closest("a")) e.stopPropagation(); }}>
+    <div class="mut prop-from">proposed by ${squad}${p.from ? "'s " + p.from : ""} · ${how}</div>
+    <${QMd} cls="prop-brief" text=${p.framing || ""} slug=${slug} />
+    ${!p.repo_ok && html`<div class="prop-other warn">another repo — start it from a terminal</div>`}
+    ${p.starting && html`<div class="prop-starting">starting ${p.topic}…</div>`}</div>`;
+}
+// A proposal's way to start: Start… (off while its start is pending), or the terminal command for another repo's.
+const proposalAction = (p) => p.repo_ok ? { key: "start-proposal", label: "Start…", cls: "btn sm pri prop-start", disabled: !!p.starting }
+  : { key: "copy-command", label: "Copy command", cls: "btn sm prop-copy" };
+// StartSquad's `initial` for a proposal of squad `squad`, plus the ref its Start posts.
+function proposalStart(label, squad, p) {
+  const type = p.type || "feature";
+  return { project: label, proposal: { topic: squad, id: p.id }, text: p.framing || "", slug: p.topic || "", type,
+    start: type === "testing" ? "auto" : p.start || "auto", autonomy: p.autonomy || "checkpoints", from: { squad, role: p.from } };
+}
+
+// Dismiss a proposal (dismiss-proposed-fixes U2): a small confirm with an optional reason; posts api/proposal.
 function DismissFix({ project, topic, id, name, toast, onClose }) {
   const [why, setWhy] = useState(""), [sending, setSending] = useState(false);
   const go = async () => {
@@ -2134,8 +2155,8 @@ function DismissFix({ project, topic, id, name, toast, onClose }) {
     catch (e) { say("not sent: " + (e.message || e)); setSending(false); }
   };
   return html`<div class="modal" onClick=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
-    <div class="mbox" style=${{ width: "min(520px,100%)" }} role="dialog" aria-label=${"Dismiss proposed fix " + name}>
-      <div class="mhd">Dismiss proposed fix<span class="sp"></span><button class="btn sm mclose" onClick=${onClose}>✕</button></div>
+    <div class="mbox" style=${{ width: "min(520px,100%)" }} role="dialog" aria-label=${"Dismiss proposed squad " + name}>
+      <div class="mhd">Dismiss proposed squad<span class="sp"></span><button class="btn sm mclose" onClick=${onClose}>✕</button></div>
       <div class="md revokeform">
         <p class="revoke-what"><b>${name}</b> leaves the board. The squad that proposed it is told not to propose it again. You can still approve it later.</p>
         <div><label><b>Why</b> <span class="mut">(optional, the Lead is told this)</span></label><br/>
@@ -2580,6 +2601,7 @@ function cardActions(n, data) {
     if (n.act) out.push({ key: "act", label: n.act.label, cls: "btn" + (n.act.action === "close" ? " red" : ""), act: n.act });
     return out;
   }
+  if (n.proposal) return [proposalAction(n.proposal), { key: "show", label: "Show squad", cls: "btn qsec", card: false }];
   if (n.card === "host-join") return [{ key: "host-accept", label: "Accept", cls: "btn sm pri" }, { key: "host-reject", label: "Reject", cls: "btn sm" }];
   if (n.card === "host-update") return [{ key: "host-update", label: "Update", cls: "btn sm pri" }];   // side-loop-host U24
   if (n.squad === "_studio") {
@@ -3366,7 +3388,7 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
       </div>
     </div></div>`;
 }
-function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen, cardActions, data, onDebrief, onAction, openChat, chatOpen }) {
+function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen, cardActions, data, onDebrief, onAction, openChat, chatOpen, startOpen }) {
   const i = Math.max(0, items.findIndex((n) => nkey(n) === at));
   const n = items[i];
   const [pick, setPick] = useState({});          // nkey -> chosen label or free text
@@ -3400,6 +3422,7 @@ function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen
   useEffect(() => {
     const onKey = (e) => {
       if (planOpen || chatOpen) return;   // the App's chat is open over this card: its keys are the chat's
+      if (startOpen) return;   // and a Start squad dialog's are the dialog's
       if (e.key === "Enter" && (e.target.tagName === "A" || (e.target.classList && e.target.classList.contains("md-code-copy")))) return;   // Enter on a focused link opens it; it never sends
       if (e.key === "Escape") return onClose();
       if (!n) return;
@@ -3439,7 +3462,8 @@ function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen
         ${n.plain && !n.revision && n.facts && html`<div class="qfacts">${[n.facts.steps + " steps", n.facts.hard + " hard", n.facts.start_now + " start now"].map((t) => html`<span key=${t} class="qfact">${t}</span>`)}</div>`}
         ${n.plain && !n.revision && html`<ul class="qplain">${n.plain.map((l) => html`<li key=${l.label}><b>${l.label}</b>${l.text}</li>`)}</ul>`}
         ${n.shown ? html`<${ShownText} n=${n} />` : null}
-        ${!n.plain && n.text !== n.title && !n.shown && html`<${QMd} cls="qtxt" text=${n.text} slug=${n.repo_slug} />`}
+        ${n.proposal && html`<${ProposalBody} p=${n.proposal} squad=${n.squad} slug=${n.repo_slug} />`}
+          ${!n.plain && n.text !== n.title && !n.shown && !n.proposal && html`<${QMd} cls="qtxt" text=${n.text} slug=${n.repo_slug} />`}
         ${n.thread && n.thread.length > 0 && html`<${QThread} key=${nkey(n)} q=${n} slug=${n.repo_slug} />`}
         ${n.id && isPicker && !termOnly && html`<div class="pnote">${n.picker_kind === "permission" ? html`Yes or No is pressed in ${n.from}'s terminal only while its screen still shows this command; otherwise nothing is typed and you answer it there.` : html`This mirrors the live picker in ${n.from}'s terminal: your pick is pressed there as its option, and the entry clears once the picker records it.`}</div>`}
         ${n.id && (termOnly
@@ -3473,10 +3497,11 @@ function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen
               ? html`<button class="btn" disabled=${st.busy || !!sent} onClick=${() => send("")}>Dismiss</button>
                 <button class="btn pri" disabled=${(one === null && !val.trim()) || st.busy || !!sent} onClick=${() => send()}>${st.busy ? "Sending…" : one !== null ? one : "Send"}</button>`
               : html`<button class="btn pri" disabled=${(!studioCard && !val.trim()) || st.busy || !!sent || checking} onClick=${() => send(markAct ? markAct.answer : studioCard ? "" : val)}>${st.busy ? "Sending…" : markAct ? "Mark read" : studioCard ? "Dismiss" : "Send"}</button>`)
-          : html`${n.proposal_id && html`<button class="btn prop-dismiss" onClick=${() => setDismissing(true)}>Dismiss</button>`}<button class="btn pri" title=${n.command} onClick=${() => copy(n.command, toast)}>Approve</button>`}
+          : n.proposal && html`<button class="btn prop-dismiss" onClick=${() => setDismissing(true)}>Dismiss</button>
+              ${acts.filter((a) => a.card !== false).map((a) => html`<button key=${a.key} class=${a.cls.replace(" sm", "")} disabled=${a.disabled} title=${a.key === "copy-command" ? n.command : null} onClick=${() => onAction(n, a)}>${a.label}</button>`)}`}
       </div>
     </div>
-    ${dismissing && n && n.proposal_id && html`<${DismissFix} project=${n.label} topic=${n.squad} id=${n.proposal_id} name=${n.text.replace(/^Proposed fix squad: /, "")} toast=${toast} onClose=${() => setDismissing(false)} />`}</div>`;
+    ${dismissing && n && n.proposal_id && html`<${DismissFix} project=${n.label} topic=${n.squad} id=${n.proposal_id} name=${n.proposal ? n.proposal.topic : n.text} toast=${toast} onClose=${() => setDismissing(false)} />`}</div>`;
 }
 
 // The crew row's status dot: red = stuck until someone acts, amber = held or in transition, otherwise the
@@ -3687,9 +3712,11 @@ function startProblem(f) {
   if (slug && (slug.length > 64 || slug.startsWith(".") || /[^A-Za-z0-9._-]/.test(slug))) return { field: "slug", msg: "topic slug may only use letters, digits, . _ - and must not start with ." };
   return null;
 }
-function StartSquad({ project, projects, toast, onClose }) {
-  const [text, setText] = useState(""), [slug, setSlug] = useState(""), [proj, setProj] = useState(project);
-  const [type, setType] = useState("feature"), [autonomy, setAutonomy] = useState("checkpoints"), [start, setStart] = useState("auto");
+// `initial` (squad-proposal-handoff U3): opened from a proposal, {text, slug, type, start, autonomy, from, proposal}
+// fills the fields, the project is fixed, and the posted start carries the proposal ref.
+function StartSquad({ project, projects, initial, toast, onClose }) {
+  const [text, setText] = useState(initial ? initial.text : ""), [slug, setSlug] = useState(initial ? initial.slug : ""), [proj, setProj] = useState(project);
+  const [type, setType] = useState(initial ? initial.type : "feature"), [autonomy, setAutonomy] = useState(initial ? initial.autonomy : "checkpoints"), [start, setStart] = useState(initial ? initial.start : "auto");
   const [err, setErr] = useState(null), [sending, setSending] = useState(false), [discard, setDiscard] = useState(false);
   const busy = useRef(false), refs = { text: useRef(null), slug: useRef(null) };
   // Attachments (chat-image-upload U5): uploaded at once to topic _start of the dialog's project (a picture shrunk first); only the names ride with Start.
@@ -3737,13 +3764,15 @@ function StartSquad({ project, projects, toast, onClose }) {
   if (!labels.includes(project)) labels.unshift(project);
   const lines = text ? text.replace(/\r\n?/g, "\n").split("\n").length : 0, bytes = new TextEncoder().encode(text).length;
   const say = (m) => { toast(m); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast(null), 4000); };
-  const tryClose = () => { if (text.trim() && !discard) setDiscard(true); else onClose(); };
+  // Asked only when something would be lost: any text typed, or from a proposal a text that differs from the filled-in one.
+  const edited = initial ? text.replace(/\r\n?/g, "\n") !== initial.text.replace(/\r\n?/g, "\n") : !!text.trim();
+  const tryClose = () => { if (edited && !discard) setDiscard(true); else onClose(); };
   const send = async () => {
     if (busy.current || uploading) return;
     const bad = startProblem({ text, slug });
     if (bad) { setErr(bad); const r = refs[bad.field].current; if (r) r.focus(); return; }
     setErr(null);
-    const body = { project: proj, action: "start", text, ...(slug.trim() ? { slug: slug.trim() } : {}), type, autonomy, ...(type !== "testing" && start !== "auto" ? { start } : {}), backend, ...(files.length ? { files: files.map((f) => f.id) } : {}) };
+    const body = { project: proj, action: "start", text, ...(slug.trim() ? { slug: slug.trim() } : {}), type, autonomy, ...(type !== "testing" && start !== "auto" ? { start } : {}), backend, ...(files.length ? { files: files.map((f) => f.id) } : {}), ...(initial ? { proposal: initial.proposal } : {}) };
     busy.current = true; setSending(true);
     try {
       const b = await post("api/request", body);
@@ -3768,6 +3797,7 @@ function StartSquad({ project, projects, toast, onClose }) {
       onDrop=${(e) => { if (dragHas(e)) { e.preventDefault(); setDrag(false); attach(e.dataTransfer.files); } }}>
       <div class="mhd">Start squad<span class="sp"></span><button class="btn sm mclose" onClick=${tryClose}>✕</button></div>
       <div class="md cancelform" style=${{ overflowY: "auto" }}>
+        ${initial && html`<div class="mut start-from">From the proposal by ${initial.from.squad}${initial.from.role ? "'s " + initial.from.role : ""} — edit anything before you start</div>`}
         <label><b>What should the squad do?</b> <span class="mut">(paste the whole brief; Ctrl/Cmd+Enter sends)</span></label>
         <textarea class="start-text" ref=${refs.text} rows="16" style=${{ width: "100%", resize: "vertical", fontFamily: "inherit" }} value=${text} onInput=${(e) => { setText(e.target.value); setErr(null); setDiscard(false); }} onPaste=${onPaste}></textarea>
         <div class="start-imgs">
@@ -3784,7 +3814,7 @@ function StartSquad({ project, projects, toast, onClose }) {
         <div style=${{ display: "flex", flexWrap: "wrap", gap: "10px", marginTop: "10px" }}>
           <label>Topic slug<br/><input class="start-slug" ref=${refs.slug} type="text" value=${slug} placeholder="blank: a name is picked from the brief" onInput=${(e) => { setSlug(e.target.value); setErr(null); }} />
             ${err && err.field === "slug" && html`<div class="start-err bad">${err.msg}</div>`}</label>
-          <label>Project<br/>${labels.length > 1 ? html`<select class="start-project" value=${proj} onChange=${(e) => changeProject(e.target.value)}>${labels.map((l) => html`<option key=${l} value=${l}>${l}</option>`)}</select>` : html`<span class="mono">${proj}</span>`}</label>
+          <label>Project<br/>${!initial && labels.length > 1 ? html`<select class="start-project" value=${proj} onChange=${(e) => changeProject(e.target.value)}>${labels.map((l) => html`<option key=${l} value=${l}>${l}</option>`)}</select>` : html`<span class="mono start-proj">${proj}</span>`}</label>
           <label>Type<br/><select class="start-type" value=${type} onChange=${(e) => { setType(e.target.value); if (e.target.value === "testing") setStart("auto"); }}><option value="feature">feature</option><option value="testing">testing</option></select></label>
           <label>Autonomy<br/><select class="start-autonomy" value=${autonomy} onChange=${(e) => setAutonomy(e.target.value)}><option value="checkpoints">checkpoints</option><option value="lfg">lfg</option></select></label>
           <label>Start<br/><select class="start-start" value=${start} disabled=${type === "testing"} onChange=${(e) => setStart(e.target.value)}>${["auto", "plan", "brainstorm", "ask", "investigate", "fix"].map((v) => html`<option key=${v} value=${v}>${v}</option>`)}</select></label>
@@ -4022,7 +4052,7 @@ function SquadMenu({ s, toast }) {
       <button class="btn sm red" title="Finished for good: removes its worktrees and moves it to Archived (it can't be resumed; unmerged branches are kept)" onClick=${() => studio({ project: s.label, action: "close", topic: s.topic }, toast, closeConfirm(s))}>Archive squad</button>
     </div></span>`;
 }
-function Detail({ s, onPlan, planOpen, toast, setAsk, askKeys, prerequisites, flow, openChat, chatOpen }) {
+function Detail({ s, onStartProposal, onPlan, planOpen, toast, setAsk, askKeys, prerequisites, flow, openChat, chatOpen }) {
   const [dismissing, setDismissing] = useState(null);
   const [waitMember, setWaitMember] = useState(null);
   const [msgWith, setMsgWith] = useState(null);
@@ -4086,9 +4116,11 @@ function Detail({ s, onPlan, planOpen, toast, setAsk, askKeys, prerequisites, fl
       ${s.mermaid && html`<${GraphBox} s=${s} />`}
       ${(s.units || []).length > 0 && html`<${UnitsBox} s=${s} flow=${flow} toast=${toast} onPlan=${onPlan} planOpen=${planOpen} openChat=${openChat} chatOpen=${chatOpen} />`}
       ${(s.leftovers || []).length > 0 && html`<${LeftoversBox} s=${s} toast=${toast} />`}
-      ${(s.proposals || []).length > 0 && html`<div class="box"><h3>Proposed fixes</h3>${s.proposals.map((p) => html`<div key=${p.id} class="prop">
-          <span>${p.id}: ${p.topic}</span><button class="btn pri sm" title=${p.command} onClick=${() => copy(p.command, toast)}>Approve</button>
-          <button class="btn sm prop-dismiss" onClick=${() => setDismissing(p)}>Dismiss</button></div>`)}</div>`}
+      ${(s.proposals || []).length > 0 && html`<div class="box"><h3>Proposed squads</h3>${s.proposals.map((p) => { const a = proposalAction(p); return html`<div key=${p.id} class="prop">
+          <div class="prop-head"><b>${p.topic}</b><span class="mut">${p.id}</span><span class="sp"></span>
+            <button class=${a.cls} disabled=${a.disabled} title=${a.key === "copy-command" ? p.command : null} onClick=${() => (a.key === "copy-command" ? copy(p.command, toast) : onStartProposal(p))}>${a.label}</button>
+            <button class="btn sm prop-dismiss" onClick=${() => setDismissing(p)}>Dismiss</button></div>
+          <${ProposalBody} p=${p} squad=${s.topic} slug=${s.repo_slug} /></div>`; })}</div>`}
       ${dismissing && html`<${DismissFix} project=${s.label} topic=${s.topic} id=${dismissing.id} name=${dismissing.id + ": " + dismissing.topic} toast=${toast} onClose=${() => setDismissing(null)} />`}
       ${otherPrs.length > 0 && html`<div class="box"><h3>Other pull requests <span>not on a work unit</span></h3>${otherPrs.map((p) => html`<${PrChip} key=${p.num} pr=${p} />`)}</div>`}
     </div>
@@ -5254,6 +5286,7 @@ function App() {
   const [plan, setPlan] = useState(null);
   const [ask, setAsk] = useState(null);          // nkey of the inbox item open in the overlay
   const [toastMsg, setToast] = useState(null), [startOpen, setStartOpen] = useState(false);
+  const [proposed, setProposed] = useState(null);   // Start squad opened from a proposal: its `proposalStart`
   // `#settings` or `#settings/<tab>`: the tab ("" for the first), null while Settings is closed.
   const settingsHash = () => { const m = /^#settings(?:\/([a-z]+))?$/.exec(location.hash); return m ? m[1] || "" : null; };
   const [settingsAt, setSettingsAt] = useState(settingsHash);
@@ -5424,6 +5457,9 @@ function App() {
     const k = a.key;
     if (k === "open-debrief") return openDebriefOf(n);
     if (k === "open-doc") return setPlan({ ...n.doc, card: n });
+    // The dialog opens over the proposal's card, which stays open under it.
+    if (k === "start-proposal") { setAsk(nkey(n)); return setProposed(proposalStart(n.label, n.squad, n.proposal)); }
+    if (k === "copy-command") return copy(n.command, setToast);
     if (k === "show") { setPlan(null); return show(n.label, n.card_squad || n.squad); }
     if (k === "answer") { setPlan(null); return setAsk(nkey(n)); }
     if (k === "act") {
@@ -5549,13 +5585,14 @@ function App() {
       return html`<div key=${nkey(n)} class="qnote" onClick=${() => openNeed(n)}>
         <div class="l1">${!brief && !debrief && html`<span class=${"kind " + n.kind}>${n.kind}</span>`}<span class="sq"><span class="sqn" title=${who}>${who}</span>${asker && html`<span class="sqx"> · from ${n.from}</span>`}${fmtAge(n.age_min) && html`<span class="sqx"> · <span class=${"ag" + ((n.age_min || 0) > 24 * 60 ? " old" : "")}>${fmtAge(n.age_min)}</span></span>`}</span><span class="sp"></span>
           ${n.pr && html`<${QPr} pr=${n.pr} />`}
-          ${cardActions(n, data).filter((a) => a.card !== false).map((a) => html`<button key=${a.key} class=${a.cls} data-ev=${a.key === "mark-read" || a.key === "open-debrief" || a.key === "open-doc" ? a.key : null} onClick=${(e) => { e.stopPropagation(); runCardAction(n, a); }}>${a.label}</button>`)}</div>
+          ${cardActions(n, data).filter((a) => a.card !== false).map((a) => html`<button key=${a.key} class=${a.cls} data-ev=${a.key === "mark-read" || a.key === "open-debrief" || a.key === "open-doc" ? a.key : null} disabled=${a.disabled} title=${a.key === "copy-command" ? n.command : null} onClick=${(e) => { e.stopPropagation(); runCardAction(n, a); }}>${a.label}</button>`)}</div>
         <div class="l2">${linkedQ(n.title, n.repo_slug)}</div>
+        ${n.proposal && html`<${ProposalBody} p=${n.proposal} squad=${n.squad} slug=${n.repo_slug} />`}
         ${n.thread && n.thread.length > 0 && html`<${QContinues} q=${n} slug=${n.repo_slug} />`}
         ${debrief ? (n.text && n.text !== n.title && html`<div class="lndet dbr">${linkedQ(n.text, n.repo_slug)}</div>`)
           : n.plain_from === "section" && (n.plain || []).find((l) => l.label === "What you get") ? html`<div class="lndet">${n.plain.find((l) => l.label === "What you get").text}</div>`
           : n.shown ? html`<${ShownText} n=${n} />${permOnly(n) ? html`<${PermWhy} n=${n} who=${n.from} cls="lndet" />` : permChecking(n) && html`<${CheckingLine} who=${n.from} />`}`
-          : n.text && !textInTitle(n) && html`<div class="lndet">${linkedQ(mdPlain(n.text), n.repo_slug)}</div>`}
+          : !n.proposal && n.text && !textInTitle(n) && html`<div class="lndet">${linkedQ(mdPlain(n.text), n.repo_slug)}</div>`}
         ${n.why && html`<div class="lndet">Why: ${linkedQ(mdPlain(n.why), n.repo_slug)}</div>`}</div>`;
     })}</div>`}
     <${LoopNotes} notes=${data.loop_notes || []} open=${notesOpen} setOpen=${(o) => { setNotesOpen(o); lstore.set("b:notes", o); }} sq=${notesSq} setSq=${(v) => { setNotesSq(v); lstore.set("b:notes-sq", v); }} toast=${setToast} onShow=${show} />
@@ -5591,7 +5628,7 @@ function App() {
             <${SpentCell} r=${s.spent_since} />
             <span class="c-menu"><${SquadChat} s=${s} onChat=${(c) => openChat({ ...c, focus: true })} /><${SquadMenu} s=${s} toast=${setToast} /></span>
           </div>
-          ${isOpen && html`<${Detail} s=${s} onPlan=${setPlan} planOpen=${!!plan} toast=${setToast} setAsk=${setAsk} askKeys=${askKeys} prerequisites=${data.prerequisites} flow=${data.flow} openChat=${openChat} chatOpen=${!!chat} />`}
+          ${isOpen && html`<${Detail} s=${s} onStartProposal=${(p) => setProposed(proposalStart(s.label, s.topic, p))} onPlan=${setPlan} planOpen=${!!plan} toast=${setToast} setAsk=${setAsk} askKeys=${askKeys} prerequisites=${data.prerequisites} flow=${data.flow} openChat=${openChat} chatOpen=${!!chat} />`}
         </${React.Fragment}>`; })}
       ${squads.some((s) => st.get(key(s)).total > 0) && html`<${UnitKey} />`}
     </div>
@@ -5662,7 +5699,7 @@ function App() {
     ${feedbackOpen && html`<${FeedbackPanel} summary=${data.feedback} project=${data.project} toast=${setToast} onClose=${() => setFeedbackOpen(false)} />`}
     ${settingsOpen && data.project && html`<${Settings} notify=${notify} project=${data.project} projects=${data.projects} accounts=${data.accounts || []} folderOnly=${data.account_folders || []} adds=${data.account_adds || []} kinds=${data.account_kinds || []} hosts=${data.account_hosts || []} doctor=${data.doctor} at=${settingsAt} toast=${setToast} onClose=${() => setSettings(false)} />`}
 
-    ${ask && html`<${AskOverlay} cardActions=${cardActions} onAction=${runCardAction} data=${data} onDebrief=${openDebriefOf} items=${data.needs_you.filter((n) => n.kind !== "done")} at=${ask} setAt=${setAsk} onClose=${() => setAsk(null)} onShow=${show} toast=${setToast} onPlan=${setPlan} planOpen=${!!plan} openChat=${openChat} chatOpen=${!!chat} />`}
+    ${ask && html`<${AskOverlay} cardActions=${cardActions} onAction=${runCardAction} data=${data} onDebrief=${openDebriefOf} items=${data.needs_you.filter((n) => n.kind !== "done")} at=${ask} setAt=${setAsk} onClose=${() => setAsk(null)} startOpen=${!!proposed} onShow=${show} toast=${setToast} onPlan=${setPlan} planOpen=${!!plan} openChat=${openChat} chatOpen=${!!chat} />`}
     ${plan && html`<div class="modal doc-modal" onClick=${(e) => { if (e.target === e.currentTarget) setPlan(null); }}>
       <div class="mbox"><div class="mhd"><span>${plan.name}</span><span class="sp"></span>${plan.changes && html`<button class="btn sm" data-ev="plan-switch" onClick=${() => setPlan({ ...plan, view: plan.view === "changes" ? "full" : "changes" })}>${plan.view === "changes" ? "Show full plan" : "What changed"}</button> `}<button class="btn sm mclose" onClick=${() => setPlan(null)}>✕</button></div>
         ${plan.changes && plan.view === "changes"
@@ -5670,6 +5707,7 @@ function App() {
             ${plan.changes.truncated && html`<p class="mut">Showing the first ${plan.changes.diff.reduce((a, d) => a + d.lines.length, 0)} of ${plan.changes.changed_lines} changed lines.</p>`}</div>`
           : html`<div class="md" dangerouslySetInnerHTML=${{ __html: mdToHtml(plan.markdown, true) }}></div>`}
         ${planCard && windowActions(planCard, data).length > 0 && html`<div class="qfoot" data-ev="plan-foot"><span class="sp"></span>${windowActions(planCard, data).map((a) => html`<button key=${a.key} class=${a.cls.replace(" sm", "") + (a.key === "mark-read" ? " pri" : "")} data-ev=${a.key} onClick=${() => runCardAction(planCard, a)}>${a.label}</button>`)}</div>`}</div></div>`}
+    ${proposed && html`<${StartSquad} key=${proposed.proposal.topic + "/" + proposed.proposal.id} project=${proposed.project} projects=${data.projects} initial=${proposed} toast=${setToast} onClose=${() => setProposed(null)} />`}
     ${toastMsg && html`<div class="toast">${toastMsg}</div>`}
   </div>`;
 }
