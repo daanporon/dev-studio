@@ -154,7 +154,7 @@ eq "non-blocking is still queued"            "$(jq -r '.waiting_on_you[0].blocki
 eq "re-asking an id replaces it (no duplicate)" "$(jq '.waiting_on_you | length' "$S")" "1"
 eq "re-ask keeps the newest text"            "$(jq -r '.waiting_on_you[0].question' "$S")" "Approve plan X v2?"
 
-out="$(STUB_PING_FAIL=1 "$A" "$S" q2 thinker false "Test it?" "skip" "docs only" 2>&1)"; rc=$?
+out="$(STUB_PING_FAIL=1 "$A" "$S" q2 thinker false "Test it?" "skip" "docs only" --separate 2>&1)"; rc=$?
 eq "a failed ping exits non-zero"            "$([ "$rc" -ne 0 ] && echo yes || echo no)" "yes"
 eq "a failed ping still leaves it on the board" "$(jq '[.waiting_on_you[] | select(.id=="q2")] | length' "$S")" "1"
 eq "a failed ping says you were NOT pinged"  "$(printf '%s' "$out" | grep -c 'NOT pinged')" "1"
@@ -178,15 +178,73 @@ S4="$TMP/sq4.json"; printf '%s' "$EMPTY" > "$S4"
 eq "stores the options"                      "$(jq -c '.waiting_on_you[0].options' "$S4")" '["Postgres","SQLite"]'
 "$A" "$S4" db2 lead true "Q?" "a" "b" "x|y" "extra" >/dev/null 2>&1; eq "nine args -> exit 2" "$?" "2"
 
-# Raising a new id while others are open lists them, so a Lead that re-raises the same decision
-# under a new id (blocking AND non-blocking copies on the board) is told to resolve the old one.
+# A role with a question open says whether a new one continues it or is separate.
 S5="$TMP/sq5.json"; printf '%s' "$EMPTY" > "$S5"
-out="$("$A" "$S5" first lead false "Redeploy staging?" "yes" "gate" 2>&1)"
-eq "no other open questions -> no list"      "$(printf '%s' "$out" | grep -c 'ALSO OPEN')" "0"
-out="$("$A" "$S5" second lead true "Merge on local run?" "yes" "same gate" 2>&1)"
-eq "lists the other open question"           "$(printf '%s' "$out" | grep -c 'first (non-blocking): Redeploy staging?')" "1"
-eq "names the resolve command"               "$(printf '%s' "$out" | grep -c 'resolve-question <id>')" "1"
-eq "does not list the new one"               "$(printf '%s' "$out" | grep -c '  second ')" "0"
+ask() { # <state> <id> <asker> <title> [flags…]
+  local st="$1" id="$2" who="$3" t="$4"; shift 4
+  "$A" "$st" "$id" "$who" false --title "$t" --question "$t?" --option Alpha a --option Beta b --recommend 1 --why w "$@" 2>&1
+}
+ids() { jq -r '[.waiting_on_you[].id] | join(" ")' "$1"; }
+out="$(ask "$S5" first thinker "Redeploy staging")"; eq "an asker with nothing open passes" "$?" "0"
+eq "..with no CONTINUES or SEPARATE line"    "$(printf '%s' "$out" | grep -c -E '^(CONTINUES|SEPARATE)')" "0"
+before="$(jq -c . "$S5")"; : > "$STUB_LOG"
+out="$(ask "$S5" second thinker "Merge on local run")"; eq "a second question without a flag is refused" "$?" "1"
+eq "..listing the open one"                  "$(printf '%s' "$out" | grep -c '^  first: Redeploy staging$')" "1"
+eq "..naming the three ways on"              "$(printf '%s' "$out" | grep -F -- '--follows <id> --because' | grep -F 'same <id>' | grep -c -F -- '--separate')" "1"
+eq "..with no usage text"                    "$(printf '%s' "$out" | grep -c 'usage:')" "0"
+eq "..writing nothing"                       "$(jq -c . "$S5")" "$before"
+eq "..and pinging nothing"                   "$(grep -c '^ping' "$STUB_LOG")" "0"
+"$A" "$S5" second thinker true "Merge?" "yes" "gate" >/dev/null 2>&1; eq "the old form is refused too" "$?" "1"
+ask "$S5" first thinker "Redeploy staging now" >/dev/null; eq "re-asking the open id passes" "$?:$(ids "$S5")" "0:first"
+ask "$S5" other lead "Pick a name" >/dev/null; eq "another asker with nothing open passes" "$?" "0"
+ask "$S5" pick thinker "Which db" --picker toolu_p /tmp/p.jsonl true >/dev/null; eq "a --picker mirror passes" "$?" "0"
+S5b="$TMP/sq5b.json"; printf '%s' "$EMPTY" > "$S5b"
+ask "$S5b" pick thinker "Which db" --picker toolu_p /tmp/p.jsonl true >/dev/null
+ask "$S5b" next thinker "Next step" >/dev/null; eq "an open picker mirror doesn't count" "$?" "0"
+
+# Bad combinations: exit 2, nothing written.
+before="$(jq -c . "$S5")"
+bad() { out="$(ask "$S5" second thinker "Merge" "$@")"; echo "$?:$([ "$(jq -c . "$S5")" = "$before" ] && echo same || echo changed)"; }
+eq "--follows with --separate -> 2"          "$(bad --follows first --because b --separate)" "2:same"
+eq "--follows without --because -> 2"        "$(bad --follows first)" "2:same"
+eq "--because without --follows -> 2"        "$(bad --because b)" "2:same"
+eq "--follows of its own id -> 2"            "$(bad --follows second --because b)" "2:same"
+eq "--follows of an unknown id -> 2"         "$(bad --follows nosuch --because b)" "2:same"
+out="$(ask "$S5" second thinker "Merge" --follows nosuch --because b)"
+eq "..naming the id"                         "$(printf '%s' "$out" | grep -c -- '--follows nosuch: no open or answered question')" "1"
+
+# --follows closes the open predecessor and carries the thread.
+out="$(ask "$S5" second thinker "Merge on local run" --follows first --because "ok, fix the releases")"; eq "--follows exits 0" "$?" "0"
+eq "..the old card is gone"                  "$(ids "$S5")" "other pick second"
+eq "..prints CONTINUES"                      "$(printf '%s' "$out" | grep -c '^CONTINUES: first (closed)$')" "1"
+eq "..stores follows"                        "$(jq -r '.waiting_on_you[-1].follows' "$S5")" "first"
+eq "..and a one-step thread"                 "$(jq -c '.waiting_on_you[-1].thread | map([.id,.title,.answer,.because])' "$S5")" '[["first","Redeploy staging now",null,"ok, fix the releases"]]'
+eq "..with the old since"                    "$(jq -r '.waiting_on_you[-1].thread[0].since | test("^20")' "$S5")" "true"
+ask "$S5" second thinker "Merge on local run, again" >/dev/null
+eq "a re-ask keeps the thread"               "$(jq -c '[.waiting_on_you[-1].follows, (.waiting_on_you[-1].thread | length)]' "$S5")" '["first",1]'
+"$A" "$S5" third thinker false "Tag it?" "yes" "why" --follows second --because "now tag" >/dev/null 2>&1; eq "the old form takes the flags" "$?" "0"
+eq "..a two-step thread, oldest first"       "$(jq -c '.waiting_on_you[-1].thread | map(.id)' "$S5")" '["first","second"]'
+out="$(ask "$S5" fourth thinker "Unrelated" --separate)"; eq "--separate exits 0" "$?" "0"
+eq "..keeps both"                            "$(ids "$S5")" "other pick third fourth"
+eq "..prints SEPARATE from"                  "$(printf '%s' "$out" | grep -c '^SEPARATE from: third$')" "1"
+eq "..with no thread"                        "$(jq -c '.waiting_on_you[-1] | has("thread")' "$S5")" "false"
+# The thread holds ten steps at most.
+S5c="$TMP/sq5c.json"; printf '%s' "$EMPTY" > "$S5c"; ask "$S5c" s0 thinker S0 >/dev/null
+for i in $(seq 1 11); do ask "$S5c" "s$i" thinker "S$i" --follows "s$((i-1))" --because next >/dev/null; done
+eq "a long thread drops its oldest steps"    "$(jq -c '.waiting_on_you[0].thread | [length, .[0].id, .[-1].id]' "$S5c")" '[10,"s1","s10"]'
+
+# An answered predecessor (loop.db) keeps its answer in the step.
+SRT="$TMP/st"; mkdir -p "$SRT/proj/squads"; : > "$SRT/.loop-migrated"
+ST="$SRT/proj/squads/t.json"; printf '%s' "$EMPTY" > "$ST"
+DS_STATE_ROOT="$SRT" ask "$ST" one thinker "Which release" >/dev/null
+DS_STATE_ROOT="$SRT" "$ROOT/bin/role/squad-state.sh" "$ST" resolve-question one --answer "the March one" --via terminal >/dev/null 2>&1
+eq "question prints an answered asking"      "$(DS_STATE_ROOT="$SRT" "$ROOT/bin/role/squad-state.sh" "$ST" question one | jq -c '[.id,.status,.answer]')" '["one","answered","the March one"]'
+out="$(DS_STATE_ROOT="$SRT" ask "$ST" two thinker "Cut it now" --follows one --because "said cut it")"; eq "--follows an answered question passes" "$?" "0"
+eq "..keeps its answer in the step"          "$(jq -c '.waiting_on_you[0].thread[0] | [.id,.answer,.because]' "$ST")" '["one","the March one","said cut it"]'
+DS_STATE_ROOT="$SRT" ask "$ST" three thinker "Announce it" --follows two --because "then announce" >/dev/null
+eq "..the open predecessor reads continued in" "$(DS_STATE_ROOT="$SRT" "$ROOT/bin/role/squad-state.sh" "$ST" question two | jq -r .answer)" "continued in three: then announce"
+eq "..and the chain has both steps"          "$(jq -c '.waiting_on_you[0].thread | map(.answer)' "$ST")" '["the March one",null]'
+DS_STATE_ROOT="$SRT" "$ROOT/bin/role/squad-state.sh" "$ST" question nosuch >/dev/null 2>&1; eq "question of an unknown id exits 1" "$?" "1"
 
 # The structured form: a short title (the board's one-line row), the question, 2+ options each with
 # what happens, and which option is recommended + why. Old positional calls keep working (above).
@@ -286,7 +344,7 @@ printf '{"run_id":"run_1","status":"running","waiting_on_you":[]}' > "$SP"
   s.upsert("squads", { project: "proj", topic: "sq" }, { repo: "path:/x", observed_at: 1, updated_at: 1 });
   s.upsert("config", { project: "proj", file: "github", key: "repo:path:/x" }, { value: "o/r", observed_at: 1 });
   s.close();') || echo "  FAIL: seeding loop.db" >&2
-PA() { "$A" "$SP" "$@" --title T --question Q --option Alpha a --option Beta b --recommend 1 --why w; }
+PA() { "$A" "$SP" "$@" --title T --question Q --option Alpha a --option Beta b --recommend 1 --why w --separate; }
 out="$(PA pq1 lead true --pr 1 2>&1)"; rc=$?
 eq "--pr from a Lead is refused (the loop asks)" "$rc" "1"
 eq "... with the loop message"                "$(printf '%s' "$out" | grep -c 'the loop asks PR questions; #')" "1"
@@ -327,7 +385,7 @@ eq "... with its reasons"                     "$(printf '%s' "$out" | grep -c 'P
   pr(21196, { verdict: "waiting", reasons: JSON.stringify("required:signoff") });
   pr(21197, { verdict: "waiting", reasons: JSON.stringify("required:signoff") });
   s.close();') || echo "  FAIL: seeding loop.db (U86)" >&2
-Q86() { "$A" "$SP" "${@/lead/thinker}" --option Alpha a --option Beta b --recommend 1 --why w; }
+Q86() { "$A" "$SP" "${@/lead/thinker}" --option Alpha a --option Beta b --recommend 1 --why w --separate; }
 out="$(Q86 draft-q lead true --title "Approve #21223" --question "Please approve #21223." 2>&1)"; rc=$?
 eq "a title naming a draft PR is refused with no --pr" "$rc" "1"
 eq "... naming the PR and reason"          "$(printf '%s' "$out" | grep -c 'PR #21223 is not ready (draft): send its Builder to fix it first')" "1"
@@ -401,7 +459,7 @@ eq "an explicit --pr that is no unit's: exit 1 with the general rule" "$rc" "1"
 eq "... starts with the loop rule" "$(cnt '^ask-operator: the loop asks PR questions; #77 is not one of this squad')" "1"
 eq "every refusal writes nothing" "$(nw)" "1"
 eq "... nor changes the status" "$(jq -r .status "$SPR")" "running"
-out="$("$A" "$SP" two-mention lead true --title "T" --question "Close #12 and #13?" --option Alpha a --option Beta b --recommend 1 --why w 2>&1)"; rc=$?
+out="$("$A" "$SP" two-mention lead true --title "T" --question "Close #12 and #13?" --option Alpha a --option Beta b --recommend 1 --why w --separate 2>&1)"; rc=$?
 eq "a Lead mentioning two non-unit numbers enqueues" "$rc" "0"
 Q86 issu-q lead true --title "T" --question "PRD-18424 for U6?" >/dev/null 2>&1
 eq "an issue key and a unit enqueue without a PR check" "$?" "0"
@@ -461,7 +519,7 @@ err="$("$A" "$SW" w-long thinker true --title T --question "$LONG" "${NAMED[@]}"
 eq "a long one-line question is queued"      "$rc:$(jq '[.waiting_on_you[] | select(.id=="w-long")] | length' "$SW")" "0:1"
 eq "..with the markdown warning"             "$(printf '%s' "$err" | grep -c 'write it as markdown: a plain lead, bullets, the ask last (conventions/escalation.md)')" "1"
 MD="$(printf 'Start: fix — cause: x\n\nThe export fails.\n\n- it times out\n- %s\n\n**Raise the limit?**' "$LONG")"
-err="$("$A" "$SW" w-md thinker true --title T --question "$MD" "${NAMED[@]}" --recommend 1 --why w 2>&1 >/dev/null)"; rc=$?
+err="$("$A" "$SW" w-md thinker true --title T --question "$MD" "${NAMED[@]}" --recommend 1 --why w --separate 2>&1 >/dev/null)"; rc=$?
 eq "named labels are accepted"               "$rc" "0"
 eq "a long multi-line question does not warn" "$(printf '%s' "$err" | grep -c 'write it as markdown')" "0"
 eq "newlines reach the state file intact"    "$(jq -r '.waiting_on_you[] | select(.id=="w-md") | .question' "$SW")" "$MD"

@@ -183,7 +183,9 @@ starts again from the default. Pass the answer when resolving — `resolve-quest
 "<answer>" [--via terminal|picker|board|reality]` (default via terminal) — and the store keeps
 it: `answered-questions <file> [--limit N] [--before <seq>]` lists them, newest first. A
 question that leaves `waiting_on_you` any other way (cancel-unit) is kept as
-answered via `reality`.
+answered via `reality`. `question <file> <id>` prints the latest asking of one id, open or
+answered, as its entry JSON plus `status` and `answer`. A follow-up entry (`ask-operator.sh
+--follows`) also carries `follows` and `thread`, the earlier steps oldest first.
 
 ## Pause overlay
 
