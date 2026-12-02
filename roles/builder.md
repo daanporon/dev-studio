@@ -110,8 +110,14 @@ Builders don't collide.
    **Review threads (Codex, CI bots, humans):** resolve a thread only after you pushed a
    change that addresses it. If you think a finding is wrong or out of scope, reply with your
    reasoning but leave the thread **open** and raise it with your Lead (`orch.sh ask`) — a
-   Builder doesn't dismiss a reviewer's finding alone. A PR with an open real finding is not
-   merge-ready.
+   Builder doesn't dismiss a reviewer's finding alone, and never resolves a disputed thread. A PR
+   with an open real finding is not merge-ready.
+   **End every reply you post on a review thread with a tag on its own last line:**
+   `<!-- ds:reply fixed -->` when you pushed a change for it, `<!-- ds:reply disputed -->` when you
+   argue the finding is wrong or out of scope. You post from the operator's GitHub login, so the
+   tag is how the loop tells your reply from theirs: a thread whose newest comment is your tagged
+   reply is answered and waits for whoever may close it. A reply posted for you by a skill
+   (`ce-resolve-pr-feedback`) gets the tag too: pass it in, or edit the reply to add it.
    End the unit with this sequence — `~/.dev-studio/bin/role/finish-unit.sh`, run in your
    worktree:
    1. Open the PR (step 4).

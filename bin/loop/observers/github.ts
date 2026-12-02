@@ -90,7 +90,39 @@ export function ghCli(timeoutMs = 60_000): Gh {
 export type Health = { verdict: "ready" | "waiting" | "blocked" | "merged" | "closed"; reasons: string[]; ci: "green" | "red" | "pending" };
 const FAILED_RUN = ["FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"];
 const truthy = (v: unknown) => v !== false && v !== null && v !== undefined; // jq's truthiness
-const unresolved = (t: any) => (Array.isArray(t?.nodes) ? t.nodes : []).filter((x: any) => x?.isResolved !== true).length;
+const openThreads = (t: any): any[] => (Array.isArray(t?.nodes) ? t.nodes : []).filter((x: any) => x?.isResolved !== true);
+const unresolved = (t: any) => openThreads(t).length;
+// review-comment-escalation-gap U1: a Builder ends every reply on a review thread with
+// `<!-- ds:reply fixed -->` or `<!-- ds:reply disputed -->` (roles/builder.md). A thread is answered when
+// its newest comment carries the tag, or its newest is a bot's and the one before carries it. Builders
+// post from the operator's own login, so the tag, not the author, marks a Builder reply. `answer` is
+// what the stored doc keeps of it (the thread's last comments, bodies included, are dropped).
+const REPLY_TAG = /<!--\s*ds:reply\s+(fixed|disputed)\s*-->/g;
+export type Answer = { tag: "fixed" | "disputed"; url: string | null; excerpt: string };
+const tagOf = (body: unknown): "fixed" | "disputed" | null => {
+  const m = [...(typeof body === "string" ? body : "").matchAll(REPLY_TAG)];
+  return m.length ? (m[m.length - 1][1] as "fixed" | "disputed") : null;
+};
+export function answerOf(t: any): Answer | null {
+  if (t?.answer) return t.answer as Answer;
+  const cs: any[] = Array.isArray(t?.lastComments?.nodes) ? t.lastComments.nodes : [];
+  let c = cs[cs.length - 1];
+  if (c && !tagOf(c.body) && c.author?.__typename === "Bot") c = cs[cs.length - 2];
+  const tag = c ? tagOf(c.body) : null;
+  if (!tag) return null;
+  return { tag, url: c.url ?? null, excerpt: String(c.body).replace(REPLY_TAG, "").trim().slice(0, 200) };
+}
+const answered = (t: any) => openThreads(t).filter((x) => answerOf(x)).length;
+// The node as the row's doc keeps it: each thread's last comments become its `answer`, when it has one.
+export function storedDoc(node: any): any {
+  const nodes = node?.reviewThreads?.nodes;
+  if (!Array.isArray(nodes)) return node;
+  return { ...node, reviewThreads: { ...node.reviewThreads, nodes: nodes.map((t: any) => {
+    if (!t || typeof t !== "object") return t;
+    const { lastComments: _l, ...rest } = t, a = answerOf(t);
+    return a ? { ...rest, answer: a } : rest;
+  }) } };
+}
 const blocking = (r: string) => r !== "checks-running" && r !== "mergeable-unknown" && !r.startsWith("required:");
 // Every reason is required:<context>: nothing but a status nobody has posted stands between the PR
 // and ready, and that can last forever (the sweep's required_only).
@@ -127,7 +159,7 @@ export function prHealth(pr: any, expected: string[] = []): Health | null {
   if (!pr || typeof pr !== "object") return null;
   if (pr.state === "MERGED") return { verdict: "merged", reasons: [], ci: "green" };
   if (pr.state === "CLOSED") return { verdict: "closed", reasons: [], ci: "green" };
-  const threads = unresolved(pr.reviewThreads);
+  const done = answered(pr.reviewThreads), threads = unresolved(pr.reviewThreads) - done;
   let failing: boolean, running: boolean, noResult = false, missing: string[] = [];
   if (pr.commits !== undefined) {
     const ctx: any[] = (pr.commits?.nodes ?? [])[0]?.commit?.statusCheckRollup?.contexts?.nodes ?? [];
@@ -150,6 +182,7 @@ export function prHealth(pr: any, expected: string[] = []): Health | null {
     ...missing,
     pr.mergeable === "UNKNOWN" && "mergeable-unknown",
     threads > 0 && `threads:${threads}`,
+    done > 0 && `answered:${done}`,
     pr.reviewDecision === "CHANGES_REQUESTED" && "changes-requested",
   ].filter((r): r is string => typeof r === "string");
   const blocked = reasons.some(blocking);
@@ -181,9 +214,9 @@ export function failedLanes(node: any, expected: string[] = []): { name: string;
   return latestRuns(ctx, expected).filter((c) => !judged.includes(c) && isFailed(c)).map(asFailed);
 }
 
-// The sweep's problem_key: the blocking reasons, `threads:<n>` as `threads`.
+// The sweep's problem_key: the blocking reasons, `threads:<n>` as `threads`, `answered:<m>` as `answered`.
 export function problemKey(reasons: string[]): string {
-  return reasons.filter(blocking).map((r) => (r.startsWith("threads:") ? "threads" : r)).join(",");
+  return reasons.filter(blocking).map((r) => (r.startsWith("threads:") ? "threads" : r.startsWith("answered:") ? "answered" : r)).join(",");
 }
 
 // `since`, the start of a PR's red stretch (U178): ready and a wait on required:* alone start over;
@@ -206,8 +239,12 @@ const epoch = (iso: unknown) => (typeof iso === "string" && iso ? Math.floor(Dat
 
 const LIGHT = "number url title headRefName baseRefName isDraft state reviewDecision mergedAt updatedAt "
   + "statusCheckRollup { state } reviews(last: 20) { nodes { state author { login } submittedAt body } }";
-// U275: each thread also names where it is (path, line) and who opened it (first comment: author, url), never a body.
-const THREAD_NODE = "isResolved isOutdated path line comments(first: 1) { nodes { url author { login } } }";
+// U275: each thread also names where it is (path, line) and who opened it (first comment: author, url).
+// review-comment-escalation-gap U1: and its last two comments, aliased (two unaliased `comments` with
+// different arguments do not validate), to tell an answered thread; of their bodies the stored doc keeps
+// only an answered thread's reply excerpt (`storedDoc`), nothing else.
+const THREAD_NODE = "isResolved isOutdated path line comments(first: 1) { nodes { url author { login } } } "
+  + "lastComments: comments(last: 2) { nodes { author { login __typename } url createdAt body } }";
 // U286: the open page's threads only count (nothing reads who opened them): the first comment of 50
 // threads on 100 PRs was 50 of the ~52 points a repo's page cost.
 const THREAD_LIGHT = "isResolved isOutdated path line";
@@ -282,7 +319,7 @@ const errorText = (e: any) => String(e.message ?? e.type ?? "an error on its pat
 // Mergeability is slow to compute: 100 of them run past GitHub's 10 s timeout (a 504).
 export const FULL_PER_POST = 20;
 
-// Every page of every repo, then the threads of any PR whose first page showed none unresolved
+// Every page of every repo, then the threads of any PR whose first page showed none unresolved and unanswered
 // but has more. A thread page that cannot be read fails that PR's read, as an error on its node does.
 // Throws RateLimited, or Error for any answer without data: nothing is applied then.
 export async function poll(gh: Gh, repos: Nwo[], tracked: Map<Nwo, number[]>, merges: Map<Nwo, MergeAsk> = new Map(), issues: Map<Nwo, number[]> = new Map()): Promise<Poll> {
@@ -320,7 +357,7 @@ export async function poll(gh: Gh, repos: Nwo[], tracked: Map<Nwo, number[]>, me
     // A merged or closed PR's verdict does not depend on its threads, so a bad page must not hide it.
     if (node?.state === "MERGED" || node?.state === "CLOSED") return;
     const t = node?.reviewThreads;
-    if (t?.pageInfo?.hasNextPage && unresolved(t) === 0) more.set(`${nwo}#${n}`, { nwo, n, after: t.pageInfo.endCursor, node });
+    if (t?.pageInfo?.hasNextPage && unresolved(t) - answered(t) === 0) more.set(`${nwo}#${n}`, { nwo, n, after: t.pageInfo.endCursor, node });
   };
   // The merge reads in flight: each walks its range's pages, shrinking the range when it is over the cap.
   type Reading = { from: number; to: number; now: number; span: number; after: string | null; nodes: any[] };
@@ -633,7 +670,7 @@ function prRow(store: Store, project: string, nwo: Nwo, node: any, detail: "full
     verdict: h.verdict, reasons: JSON.stringify(h.reasons.join(",")), ci: h.ci, review: review(node.reviewDecision), threads,
     problem, since, stale: h.verdict === "blocked" && at - since >= staleMin(store, project) * 60 ? 1 : 0,
     merge_blocked: h.verdict === "blocked" ? 1 : 0, merged_at: epoch(node.mergedAt), updated_at: epoch(node.updatedAt),
-    gone_at: null, doc: JSON.stringify(node), observed_at: at,
+    gone_at: null, doc: JSON.stringify(storedDoc(node)), observed_at: at,
   };
 }
 
