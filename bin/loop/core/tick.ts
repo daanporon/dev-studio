@@ -114,7 +114,7 @@ export class Loop {
         this.due.set(o.name, at + (o.every ?? 0));
         await pmap(each(o.scope), readSlots(), (c) => this.guard(o.name, c.project, () => o.run(c)));
       }
-      if (!this.side) retireCapacityFacts(store);
+      if (!this.side) await this.guard("retire", "", () => retireCapacityFacts(store));
       for (const r of this.plugins.reconcilers) {
         // Projects run side by side, but their actions join in project order, as when they ran in a row.
         const got = await pmap(each(r.scope), readSlots(), async (c) => {
