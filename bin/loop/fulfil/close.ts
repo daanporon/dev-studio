@@ -24,7 +24,7 @@ import { effective } from "../pause/pause.ts";
 import { isCancel } from "../core/decide.ts";
 import { view } from "../squad/member-state.ts";
 import { closeBusy } from "../squad/close-busy.ts";
-import { actionBlock } from "../pause/pause.ts";
+import { actionBlock, removalStep } from "../pause/pause.ts";
 import { closeTidy } from "../io/tidy.ts";
 import { removalHold } from "../squad/exposed.ts";
 import { probeOn, rescueOn } from "../../link/host-jobs.ts";
@@ -157,7 +157,8 @@ async function remove(a: Action, x: Exec, r: Row): Promise<Result> {
   if (contract) {
     // No backend drops a contract terminal with its tree (Orca's worktree-rm does): one left open keeps it.
     const c = await contractCloseTerminals(a, x, w);
-    if (c.code !== 0) return { retry: errOf(c, "terminal.close") };
+    // The seat's pause/generation fence, as for the removal below: not a refusal.
+    if (c.code !== 0) return c.err.startsWith("activity:") ? { wait: "activity changed before the terminal close" } : { retry: errOf(c, "terminal.close") };
   } else await x.act.orca.run("terminal-close-worktree", [`id:${wt}`], { env: x.act.childActivity(x.store, a) });
   // U1 (KTD10): the project's cleanup_on_close, then stop what is still running in the tree, then probe again.
   const tidy = side ? null : await closeTidy.before(a, x, path);
@@ -185,6 +186,10 @@ const close: Fulfiller = {
   name: "close",
   kinds: ["member.close"],
   run: () => [],
+
+  // A remove refused before the fences let it past its own pause stands under the plain episode and payload
+  // for good (the board's Dismiss leaves the row): this fact lapses it once, so the loop tries it again.
+  fingerprint: (a) => ({ episode: a.episode, payload: a.payload ?? null, ...(removalStep(a) ? { fence: "removal" } : {}) }),
 
   stale(a, x) {
     const r = rowOf(x, a);
