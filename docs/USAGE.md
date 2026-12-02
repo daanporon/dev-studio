@@ -1128,7 +1128,8 @@ then propagate differently:
   `watch.sh` tick prints `INSTRUCTIONS: changed` (a fingerprint of `AGENTS.md` and their own role file), so they
   catch up on their own; to apply an update **immediately**, run
   **`/ds-reload`** in the Studio (or `bin/commands/notify-squads.sh <project>`), which
-  writes a reload wish on every roster member; the loop delivers each one to its
+  writes a reload wish on every live member of every open squad, whatever its backend
+  (a suspended squad and one not started yet are skipped); the loop delivers each one to its
   owner's inbox. (The board's **Reload instructions** button writes the same wishes itself, and one
   for the Studio, which reloads when it is idle. You do this from the Studio, your
   cockpit.)

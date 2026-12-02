@@ -22,8 +22,8 @@ prompt says who you are — act on that:
   ```
 - **If you are the Studio**: **reload all squads, then yourself** — run
   `~/.dev-studio/bin/commands/notify-squads.sh <project>` (use your own project label; or
-  `$ARGUMENTS`) and show its output. It writes a reload wish on every roster member;
-  the loop delivers each one to its owner's inbox. Then re-read `~/.dev-studio/AGENTS.md`
+  `$ARGUMENTS`) and show its output. It writes a reload wish on every live member of
+  every open squad; the loop delivers each one to its owner's inbox. Then re-read `~/.dev-studio/AGENTS.md`
   and `~/.dev-studio/studio/studio.md` yourself, so your own rules are current too.
 
 So you can run `/ds-reload` in any one terminal to refresh just that agent, or in

@@ -131,6 +131,7 @@ import { KEYS, KEYS_MAX, keyOk } from "../loop/chat/keys.ts";
 import { openProposal } from "./needs-rules.ts";
 import { startingProposal } from "../loop/squad/proposals.ts";
 import { approvedPlans } from "../loop/squad/plan-approved.ts";
+import { newestPerRole, reloadTargets } from "../loop/squad/reload-targets.ts";
 import { squadDoc } from "../loop/db/export-json.ts";
 import { skillsJson } from "./skills-data.ts";
 import { findKind } from "../lib/account-kinds/index.ts";
@@ -242,22 +243,14 @@ const pendingMember = (m: Row, kind: "restart" | "reload") => kind === "restart"
   ? Number(m.restart_at ?? 0) > Number(m.placed_at ?? 0)
   : m.reload_at != null && Number(m.reload_at) > Number(m.reloaded_at ?? 0);
 // Newest row per (squad, role, suffix), as a Restart / Reload of the squad picks it.
-const newestPerRole = (rows: Row[]) => {
-  const seen = new Map<string, Row>();
-  for (const m of rows) { const k = `${m.squad}/${m.role}/${m.suffix ?? ""}`; if (!seen.has(k) || Number(m.id) > Number(seen.get(k)!.id)) seen.set(k, m); }
-  return [...seen.values()];
-};
 function wishAction(s: Store, project: string, action: string, topic: string, role: string): Response {
   const why = `board ${action}`;
   if (pendingReq(s, "studio", project, topic || null, "action", action)) no(409, "already requested — waiting for the Studio");
   const ok = (wishes: number) => json(202, { ok: true, action, wishes });
   const live = "COALESCE(want,'') != 'gone' AND COALESCE(status,'') != 'gone'";
   if (action === "reload") {
-    const rows = s.db.query(`SELECT m.* FROM members m JOIN squads q ON q.project = m.project AND q.topic = m.squad
-      WHERE m.project = ? AND m.squad != '_studio' AND COALESCE(m.want,'') != 'gone' AND COALESCE(m.status,'') != 'gone'
-        AND COALESCE(q.status,'') != 'suspended' AND COALESCE(q.run_id,'') != ''`).all(project) as Row[];
     const studio = one(s, `SELECT * FROM members WHERE project = ? AND squad = '_studio' AND role = 'studio' AND suffix = '' AND ${live} ORDER BY id DESC LIMIT 1`, project);
-    const targets = [...newestPerRole(rows), ...(studio ? [studio] : [])];
+    const targets = [...reloadTargets(s, project).flatMap((q) => q.members), ...(studio ? [studio] : [])];
     if (!targets.length) no(409, "nothing to reload");
     const todo = targets.filter((m) => !pendingMember(m, "reload"));
     if (!todo.length) no(409, LOOP_WAIT);
