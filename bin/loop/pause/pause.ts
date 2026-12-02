@@ -235,7 +235,8 @@ export function pauseControlBlock(store: Store, a: Action): string | null {
 export function startSent(store: Store, id: unknown, episode: unknown): boolean {
   const last = store.db.query("SELECT op, state FROM orca_calls WHERE key = ? ORDER BY id DESC LIMIT 1").get(`start:${id}:${episode}`) as Row | null;
   // A contract start is one `terminal.create` row (actuator.ts contractStart): sent, it replays under its retry id (U17d).
-  return !!last && last.state !== "failed" && ["worker-start", "worker-resume", "role-start", "terminal.create"].includes(String(last.op));
+  // U35: one its own fence refused before the launch (`fenced`) launched nothing, so it is not sent.
+  return !!last && !["failed", "fenced"].includes(String(last.state)) && ["worker-start", "worker-resume", "role-start", "terminal.create"].includes(String(last.op));
 }
 export function actionStartSent(store: Store, a: Action): boolean { return a.kind === "member" && startSent(store, (a.payload as Row | undefined)?.id, a.episode); }
 export function startBlock(store: Store, a: Action): ReturnType<typeof actionBlock> { return actionStartSent(store, a) ? null : actionBlock(store, a); }

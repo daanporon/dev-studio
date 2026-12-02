@@ -810,14 +810,18 @@ test("a squad that has fully paused stops saying it awaits a checkpoint", async 
 
 // A start whose call went out but never answered (the loop killed mid-call), then a pause, then a
 // loop restart: the restarted actuator's boot settles the row as absent, and pending.ts replays it
-// under the same retry id.
-async function crashed(f: F) {
+// under the same retry id. `died`: where the loop died: as `terminal.create` went out (nothing made, the
+// launch not yet happened), once it answered (the terminal of the start's generation made), or once the
+// launch line was typed (the row notes `typed`).
+async function crashed(f: F, died: "create" | "made" | "typed" = "create") {
   const first = new Loop(f.store, { observers: [f.observer], reconcilers: [picker] }, f.act, { projects: () => ["p"] });
+  const op = died === "typed" ? "terminal.send" : "terminal.create";
   await new Promise<void>((sent) => {
-    f.hooks.before = (op) => { if (op !== "terminal.create") return; sent(); return new Promise<never>(() => {}); };
+    const die = (o: string) => { if (o !== op) return; sent(); return new Promise<never>(() => {}); };
+    if (died === "create") f.hooks.before = die; else f.hooks.after = die;
     void first.tick(f.ctx().now);
   });
-  f.hooks.before = undefined;
+  f.hooks.before = undefined; f.hooks.after = undefined;
   f.store.pause({ scope: "member", ...f.target });
   const act = f.actuator({ pick }), at = f.ctx().now;
   await act.boot(f.store, at);
@@ -826,41 +830,76 @@ async function crashed(f: F) {
   return async () => { await loop.tick(f.ctx().now); await act.drain(); };
 }
 
-test("a crash between launch and bind replays under its retry id during a pause: no second agent", async () => {
-  const f = fixture(), id = await unplaced(f), tick = await crashed(f);
+// U35: past the launch the replay finishes whatever the pause says (the fence is off, as on Orca), in the
+// terminal its first run made: one agent, typed once, which the pause then winds down.
+test.each(["made", "typed"] as const)("a crash after the launch (%s) replays under its retry id during a pause: no second agent", async (died) => {
+  const f = fixture(), id = await unplaced(f), tick = await crashed(f, died);
   await tick();
   expect(startCalls(f)).toHaveLength(1);
   expect(startCalls(f)[0].state).toBe("completed");
+  expect(f.of("terminal.create")).toHaveLength(1);
   expect(f.starts).toHaveLength(1);
   expect(f.store.get("members", { id })?.wt).toBe(startedWt(f));
   expect(deliveries(f)).toEqual({ n: 0 });
   expect(f.store.get("pause_members", f.target)?.state).toBe("pausing");
+  // Wound down as `winds` does, on the restarted loop (the dead run's actuator never drains).
+  await tick();
+  expect(f.delivered().at(-1)?.id).toBe(f.starts[0].id);
+  f.checkpoint(); await tick();
+  expect(f.closed().at(-1)).toBe(f.starts[0].id);
+  expect(f.store.get("pause_members", f.target)?.state).toBe("paused");
+  expect(f.starts).toHaveLength(1);
 });
 
 test("a pausing role waits for a crashed start before it reaches Paused", async () => {
-  const f = fixture(); await unplaced(f); const tick = await crashed(f);
+  const f = fixture(); await unplaced(f); const tick = await crashed(f, "made");
   const c = f.ctx(); await f.observer.run(c); await pauseLifecycle.run(c);
   expect(f.store.get("pause_members", f.target)).toMatchObject({ state: "pausing", reason: "resolving in-flight start before checkpoint" });
   await tick();
   expect(f.starts).toHaveLength(1);
 });
 
-// Off Orca no adapter fence knows the pause: the replay's `terminal.create` is refused here as the fence
-// refuses Orca's, and the role then reaches Paused (a replay that is not refused starts its agent, which the
-// pause winds down as in the case above).
+// U35: before the launch the contract start's own fence refuses the replay, as Orca's adapter refuses its
+// create: nothing is made, the row stays unsettled under its retry id, and the role reaches Paused. The
+// start after the resume is that row's replay: one session, its terminal's DS_GEN the first retry id.
 test("a crash before the launch: the fence refuses the replay, the role reaches Paused, Resume gives one session", async () => {
   const f = fixture(), id = await unplaced(f), tick = await crashed(f);
-  f.fail("terminal.create", "activity: paused");
+  const [first] = startCalls(f);
   await tick();
+  expect(f.of("terminal.create")).toHaveLength(0);                 // the first run died as its create went out
   expect(f.starts).toHaveLength(0);
-  expect(startCalls(f)[0].state).toBe("failed");
+  expect(startCalls(f)).toEqual([{ retry_id: first.retry_id, state: "fenced" }]);
+  expect(f.store.get("orca_calls", { retry_id: first.retry_id })?.settled_at).toBeNull();
   await tick(); await tick();
   expect(f.store.get("pause_members", f.target)?.state).toBe("paused");
-  expect(startCalls(f)).toHaveLength(1);
+  expect(f.of("terminal.create")).toHaveLength(0);
   f.store.resume({ scope: "member", ...f.target });
   await tick(); await tick();
   expect(f.starts).toHaveLength(1);
+  expect(startCalls(f)).toEqual([{ retry_id: first.retry_id, state: "completed" }]);
+  expect(f.fake.terms.get(f.starts[0].id)?.t.gen).toBe(String(first.retry_id));
   expect(f.store.get("members", { id })?.wt).toBe(startedWt(f));
+});
+
+// U35: a restart sweeps the old terminals out of the member's folder before its create, and each close
+// passes the fence first, as each `terminal close` passes Orca's: a pause that lands after the first close
+// keeps the other terminal, and nothing is made until the resume.
+test("a pause mid-sweep keeps the other old terminals and makes nothing until the resume", async () => {
+  const f = fixture(), extra = f.shell(f.path);
+  f.stopAgent();                                                     // the agent's process is gone: a restart
+  f.hooks.after = (op) => { if (op === "terminal.close") f.store.pause({ scope: "member", ...f.target }); };
+  await f.tick();
+  f.hooks.after = undefined;
+  expect(f.closed()).toHaveLength(1);
+  expect(f.live().filter((x) => [f.term, extra].includes(x))).toHaveLength(1);
+  expect(f.of("terminal.create")).toHaveLength(0);
+  expect(startCalls(f).map((c) => c.state)).toEqual(["fenced"]);
+  f.store.resume({ scope: "member", ...f.target });
+  for (let i = 0; i < 4 && !f.starts.length; i++) await f.tick();
+  expect(f.closed()).toHaveLength(2);
+  expect(f.of("terminal.create")).toHaveLength(1);
+  expect(f.starts).toHaveLength(1);
+  expect(startCalls(f).map((c) => c.state)).toEqual(["completed"]);
 });
 
 // A second agent in the member's folder (the newest), and the duplicate guard asked to close the first.

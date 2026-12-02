@@ -404,6 +404,14 @@ contract backend (U11, "Started" below).
     restart). The line's send is noted (`typed`) before it goes, so a replay never types it twice. A
     second start under the same key while one runs is answered busy. Pokes are not ledgered:
     `terminal.send` with `submit`, `turn_started` read as started, `accepted` as accepted.
+  - **Pause fence (U35).** Until a start has launched (no terminal of its generation listed), each of its
+    writes, every sweep close and the `terminal.create`, first checks the fence Orca's adapter checks before
+    each write (`pause.ts` `gateBlock` on the gate `callEnv` builds as `DS_LOOP_ACTIVITY`). A refused start
+    writes nothing more: its row goes to state `fenced`, unsettled under the same retry id, the start is
+    answered busy, and `startSent` does not count it, so the pause reaches Paused; the resume replays that
+    row, so the agent's `DS_GEN` is still the first retry id. A start past its launch (its terminal made,
+    or the line `typed`) finishes unchecked, as Orca's `finishLaunched` does, and the pause winds it down.
+    Old terminals a refused sweep had not closed yet stay until the replay. `tests/loop/pause-lifecycle.test.ts`.
   - **Finish.** `finish-unit` and `ds finish` know the squad's backend (`DS_BACKEND`, else its loop.db
     row): off Orca there is no Run, so the finish row is the whole finish and no `worker_done` is sent.
   - **Removal (U11c).** Every removal path closes the member's terminals with `terminal.close` (by the
