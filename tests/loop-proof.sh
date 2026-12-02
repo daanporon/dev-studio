@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # loop-proof.sh — U17: the loop on a real throwaway squad, under a hermetic state root (KTD11, R30).
 # What the fake-Orca tests cannot show: real Orca calls, crash settle, the board service, rollback.
+# Deleted in U18: it proves the loop on a real Orca Run (docs/backends/tests-to-delete.txt).
 #
 #   tests/loop-proof.sh --run            (in an Orca terminal, from the main checkout)
 #   tests/loop-proof.sh --run --crash [N] (only the kill -9 mid-start, N times, default 20: U38)

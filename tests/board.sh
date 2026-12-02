@@ -231,7 +231,7 @@ jt "gh status reported"                   "$J" '.gh | has("ok")'
 
 # Big plans: Linux caps ONE argument at 128 KB, macOS all of them at ~1 MB. A 1.5 MB plan must not
 # reach jq as an argument ("Argument list too long" blanked the whole board on a real host).
-printf '{"run_id":"rb","status":"running","members":[],"units":[]}' > "$SD/big.json"
+printf '{"status":"running","members":[],"units":[]}' > "$SD/big.json"
 { printf '# Big plan\n\n'; head -c 1500000 /dev/zero | tr '\0' 'x'; printf '\n'; } > "$SD/big-alpha-plan.md"
 mkdir -p "$DS_STATE_ROOT/$LBL/archive"; printf '{"topic":"big","closed_at":"2026-10-01T00:00:00Z","units":[]}' > "$DS_STATE_ROOT/$LBL/archive/big-1.json"
 cp "$SD/big-alpha-plan.md" "$DS_STATE_ROOT/$LBL/archive/big-alpha-plan.md"
@@ -257,7 +257,7 @@ eq "archived leftovers: text board line"              "$(printf '%s' "$BIGT" | g
 rm -rf "$SD/big.json" "$SD/big-alpha-plan.md" "$SD/big-try-it.md" "$DS_STATE_ROOT/$LBL/archive"
 
 # A suspended squad: its question is NOT counted and NOT in the inbox; it sorts after running.
-printf '{"run_id":"r2","status":"suspended","type":"feature","autonomy":"checkpoints","members":[{"role":"lead","wt":"wl2","owns":[],"for":""}],"units":[],"waiting_on_you":[{"id":"q2","asker":"lead","blocking":true,"question":"parked","since":"2026-10-08T09:00:00Z"}]}' > "$SD/parked.json"
+printf '{"status":"suspended","type":"feature","autonomy":"checkpoints","members":[{"role":"lead","wt":"wl2","owns":[],"for":""}],"units":[],"waiting_on_you":[{"id":"q2","asker":"lead","blocking":true,"question":"parked","since":"2026-10-08T09:00:00Z"}]}' > "$SD/parked.json"
 board "$LBL" > "$TMP/b.json"
 jt "suspended question not counted"         "$TMP/b.json" '.needs_count == 2'
 jt "suspended question not in the inbox"    "$TMP/b.json" '[.needs_you[] | select(.squad=="parked")] | length == 0'
@@ -266,10 +266,10 @@ jt "suspended crew is not gone"            "$TMP/b.json" '.squads[] | select(.to
 # PR links once the GitHub observer resolved the repo selector to a slug (its config row).
 GR="$TMP/grepo"
 jq --arg a "$GR" --arg b "path:$GR" '.repos = {($a): "acme-org/acme", ($b): "acme-org/acme"}' "$SEED" > "$TMP/seed-gr.json"
-printf '{"run_id":"r3","status":"running","repo":"%s","worktrees":[],"members":[],"units":[{"slug":"u","status":"done","pr":"16293"}]}' "$GR" > "$SD/linked.json"
+printf '{"status":"running","repo":"%s","worktrees":[],"members":[],"units":[{"slug":"u","status":"done","pr":"16293"}]}' "$GR" > "$SD/linked.json"
 # .repo as an Orca selector ('path:<abs>') must resolve too (no worktree fallback here).
-printf '{"run_id":"r4","status":"running","repo":"path:%s","worktrees":[],"members":[],"units":[{"slug":"u","status":"done","pr":"16293"}]}' "$GR" > "$SD/selector.json"
-printf '{"run_id":"r5","status":"running","repo":"path:%s","worktrees":[],"members":[],"units":[{"slug":"u","status":"done","pr":"https://github.com/acme-org/acme/pull/16294"}]}' "$GR" > "$SD/urlpr.json"
+printf '{"status":"running","repo":"path:%s","worktrees":[],"members":[],"units":[{"slug":"u","status":"done","pr":"16293"}]}' "$GR" > "$SD/selector.json"
+printf '{"status":"running","repo":"path:%s","worktrees":[],"members":[],"units":[{"slug":"u","status":"done","pr":"https://github.com/acme-org/acme/pull/16294"}]}' "$GR" > "$SD/urlpr.json"
 SEED="$TMP/seed-gr.json" board "$LBL" > "$TMP/c.json"
 jt "a unit whose pr is a full URL renders its number and link" "$TMP/c.json" '.squads[] | select(.topic=="urlpr") | .units[0].pr.num=="16294" and .units[0].pr.url=="https://github.com/acme-org/acme/pull/16294"'
 jt "PR url from the repo's slug row"      "$TMP/c.json" '.squads[] | select(.topic=="linked") | .prs[0].url=="https://github.com/acme-org/acme/pull/16293"'
@@ -279,22 +279,22 @@ rm -f "$SD/parked.json" "$SD/linked.json" "$SD/selector.json" "$SD/urlpr.json" "
 
 # No slug row for any squad repo -> no project_url.
 NR="$DS_STATE_ROOT/zznorepo_$$/squads"; mkdir -p "$NR"
-printf '{"run_id":"r","status":"running","repo":"/no/repo","worktrees":[],"members":[],"units":[]}' > "$NR/x.json"
+printf '{"status":"running","repo":"/no/repo","worktrees":[],"members":[],"units":[]}' > "$NR/x.json"
 board "zznorepo_$$" > "$TMP/nr.json"; rm -rf "$DS_STATE_ROOT/zznorepo_$$"
 jt "no project_url without a GitHub remote" "$TMP/nr.json" '.project_url == null'
 
 # Sort: needs-you above plain running; suspended stays last despite its question.
 OD="$DS_STATE_ROOT/zzord_$$/squads"; mkdir -p "$OD"
-printf '{"run_id":"a","status":"running","members":[],"units":[]}' > "$OD/zzz-plain.json"
-printf '{"run_id":"b","status":"running","members":[],"units":[],"waiting_on_you":[{"id":"q","asker":"lead","blocking":true,"question":"x","since":"2026-10-08T09:00:00Z"}]}' > "$OD/aaa-attention.json"
-printf '{"run_id":"c","status":"suspended","members":[],"units":[],"waiting_on_you":[{"id":"q","asker":"lead","blocking":true,"question":"y","since":"2026-10-08T09:00:00Z"}]}' > "$OD/mmm-held.json"
+printf '{"status":"running","members":[],"units":[]}' > "$OD/zzz-plain.json"
+printf '{"status":"running","members":[],"units":[],"waiting_on_you":[{"id":"q","asker":"lead","blocking":true,"question":"x","since":"2026-10-08T09:00:00Z"}]}' > "$OD/aaa-attention.json"
+printf '{"status":"suspended","members":[],"units":[],"waiting_on_you":[{"id":"q","asker":"lead","blocking":true,"question":"y","since":"2026-10-08T09:00:00Z"}]}' > "$OD/mmm-held.json"
 board "zzord_$$" > "$TMP/ord.json"
 eq "squad order: attention, plain, held" "$(jq -r '[.squads[].topic] | join(" ")' "$TMP/ord.json")" "aaa-attention zzz-plain mmm-held"
 
 # Derived display status: planning / fixing / testing.
-printf '{"run_id":"p1","status":"running","type":"feature","members":[],"units":[{"slug":"x","status":"planned"}]}' > "$SD/planning-sq.json"
-printf '{"run_id":"ft1","status":"running","type":"feature","members":[{"role":"lead","wt":"wl"},{"role":"tester","wt":"wt"}],"units":[{"slug":"x","status":"dispatched","builder_wt":"wb"}]}' > "$SD/fix-sq.json"
-printf '{"run_id":"ft2","status":"running","type":"feature","members":[{"role":"lead","wt":"wl"},{"role":"tester","wt":"wt"}],"units":[{"slug":"x","status":"done"}]}' > "$SD/test-sq.json"
+printf '{"status":"running","type":"feature","members":[],"units":[{"slug":"x","status":"planned"}]}' > "$SD/planning-sq.json"
+printf '{"status":"running","type":"feature","members":[{"role":"lead","wt":"wl"},{"role":"tester","wt":"wt"}],"units":[{"slug":"x","status":"dispatched","builder_wt":"wb"}]}' > "$SD/fix-sq.json"
+printf '{"status":"running","type":"feature","members":[{"role":"lead","wt":"wl"},{"role":"tester","wt":"wt"}],"units":[{"slug":"x","status":"done"}]}' > "$SD/test-sq.json"
 board "$LBL" > "$TMP/d.json"
 jt "running+only-planned shows planning"     "$TMP/d.json" '.squads[] | select(.topic=="planning-sq") | .display_status=="planning"'
 jt "feature+tester+dispatched shows fixing"  "$TMP/d.json" '.squads[] | select(.topic=="fix-sq") | .display_status=="fixing"'
@@ -305,9 +305,9 @@ rm -f "$SD/planning-sq.json" "$SD/fix-sq.json" "$SD/test-sq.json"
 # Retest due (U238): a Tester pass ended (tester_pass_done), units reached done after it, nothing
 # dispatched, no Tester up -> `retest due`, hover naming the units; a Tester up stays testing;
 # a pass with no unit done after it reads as any other squad (wrapping up).
-printf '{"run_id":"rt1","status":"running","type":"feature","members":[{"role":"lead","wt":"wl"}],"units":[{"slug":"u1","status":"done","pr":5},{"slug":"u2","status":"done","pr":6}]}' > "$SD/retest-sq.json"
-printf '{"run_id":"rt2","status":"running","type":"feature","members":[{"role":"lead","wt":"wl"},{"role":"tester","wt":"wt"}],"units":[{"slug":"u1","status":"done"}]}' > "$SD/retest-up-sq.json"
-printf '{"run_id":"rt3","status":"running","type":"feature","members":[{"role":"lead","wt":"wl"}],"units":[{"slug":"u1","status":"done"}]}' > "$SD/retest-none-sq.json"
+printf '{"status":"running","type":"feature","members":[{"role":"lead","wt":"wl"}],"units":[{"slug":"u1","status":"done","pr":5},{"slug":"u2","status":"done","pr":6}]}' > "$SD/retest-sq.json"
+printf '{"status":"running","type":"feature","members":[{"role":"lead","wt":"wl"},{"role":"tester","wt":"wt"}],"units":[{"slug":"u1","status":"done"}]}' > "$SD/retest-up-sq.json"
+printf '{"status":"running","type":"feature","members":[{"role":"lead","wt":"wl"}],"units":[{"slug":"u1","status":"done"}]}' > "$SD/retest-none-sq.json"
 SEED0="$SEED"; SEED="$TMP/seed-rt.json"
 cat > "$SEED" <<'JSON'
 {"events":[
@@ -326,7 +326,7 @@ rm -f "$SD/retest-sq.json" "$SD/retest-up-sq.json" "$SD/retest-none-sq.json"
 
 # U237: queued / archiving / suspending / resuming, and a close that is stuck.
 dbw(){ bun -e 'const {Database}=require("bun:sqlite");const d=new Database(process.argv[1]);d.run(process.argv[2])' "$DBR/loop.db" "$1"; }
-mq(){ printf '{"run_id":"%s","status":"%s","type":"feature","members":[{"role":"lead","wt":"wl"}%s],"units":%s}' "$1" "$2" "$3" "$4" > "$SD/$1.json"; }
+mq(){ printf '{"status":"%s","type":"feature","members":[{"role":"lead","wt":"wl"}%s],"units":%s}' "$2" "$3" "$4" > "$SD/$1.json"; }
 BW=',{"role":"builder","suffix":"u1"}'
 mq q-sq running "$BW" '[{"slug":"u1","status":"planned"},{"slug":"u2","status":"planned"}]'
 mq qd-sq running "$BW" '[{"slug":"u1","status":"done"},{"slug":"u2","status":"dispatched"},{"slug":"u3","status":"planned"}]'
@@ -394,22 +394,22 @@ rm -f "$SD"/{q,qd,qb,qh,qn,ar,su,st,rs,ok,ul,db,dw}-sq.json
 # planned, held, testing and empty squads do not — a held unit is open work, whatever its hold
 # kind. A feature+tester squad shows testing even when every unit is done; retiring the Tester
 # (removing the member) is what makes it wrapping up.
-printf '{"run_id":"rc1","status":"running","type":"feature","members":[],"units":[{"slug":"u1","status":"done"},{"slug":"u2","status":"done"}]}' > "$SD/ready-sq.json"
-printf '{"run_id":"rc2","status":"running","type":"feature","members":[],"units":[{"slug":"u1","status":"done"},{"slug":"u2","status":"planned","hold":true}]}' > "$SD/ready-held-sq.json"
-printf '{"run_id":"rc3","status":"running","type":"feature","members":[],"units":[{"slug":"u1","status":"done"},{"slug":"u2","status":"planned","hold":true},{"slug":"u3","status":"planned","deps":["u2"]}]}' > "$SD/held-dep-sq.json"
-printf '{"run_id":"rc2p","status":"running","type":"feature","members":[],"units":[{"slug":"u1","status":"done"},{"slug":"u2","status":"planned","hold":true,"hold_by":"plan"}]}' > "$SD/held-plan-sq.json"
-printf '{"run_id":"rc2r","status":"running","type":"feature","members":[],"units":[{"slug":"u1","status":"done"},{"slug":"u2","status":"planned","hold":true,"hold_reason":"operator freeze"}]}' > "$SD/held-reason-sq.json"
-printf '{"run_id":"rc2c","status":"running","type":"feature","members":[],"units":[{"slug":"u1","status":"done"},{"slug":"u2","status":"cancelled"}]}' > "$SD/ready-cancel-sq.json"
-printf '{"run_id":"rc2o","status":"running","type":"feature","repo":"path:/rc/openpr","members":[],"units":[{"slug":"u1","status":"done","pr":"31001"}]}' > "$SD/openpr-sq.json"
-printf '{"run_id":"rc2m","status":"running","type":"feature","repo":"path:/rc/openpr","members":[],"units":[{"slug":"u1","status":"done","pr":"31002"}]}' > "$SD/mergedpr-sq.json"
+printf '{"status":"running","type":"feature","members":[],"units":[{"slug":"u1","status":"done"},{"slug":"u2","status":"done"}]}' > "$SD/ready-sq.json"
+printf '{"status":"running","type":"feature","members":[],"units":[{"slug":"u1","status":"done"},{"slug":"u2","status":"planned","hold":true}]}' > "$SD/ready-held-sq.json"
+printf '{"status":"running","type":"feature","members":[],"units":[{"slug":"u1","status":"done"},{"slug":"u2","status":"planned","hold":true},{"slug":"u3","status":"planned","deps":["u2"]}]}' > "$SD/held-dep-sq.json"
+printf '{"status":"running","type":"feature","members":[],"units":[{"slug":"u1","status":"done"},{"slug":"u2","status":"planned","hold":true,"hold_by":"plan"}]}' > "$SD/held-plan-sq.json"
+printf '{"status":"running","type":"feature","members":[],"units":[{"slug":"u1","status":"done"},{"slug":"u2","status":"planned","hold":true,"hold_reason":"operator freeze"}]}' > "$SD/held-reason-sq.json"
+printf '{"status":"running","type":"feature","members":[],"units":[{"slug":"u1","status":"done"},{"slug":"u2","status":"cancelled"}]}' > "$SD/ready-cancel-sq.json"
+printf '{"status":"running","type":"feature","repo":"path:/rc/openpr","members":[],"units":[{"slug":"u1","status":"done","pr":"31001"}]}' > "$SD/openpr-sq.json"
+printf '{"status":"running","type":"feature","repo":"path:/rc/openpr","members":[],"units":[{"slug":"u1","status":"done","pr":"31002"}]}' > "$SD/mergedpr-sq.json"
 jq '.repos = {"path:/rc/openpr": "acme/rc"} | .prs = [{"repo":"acme/rc","pr":31001,"state":"OPEN","head":"rc-a"},{"repo":"acme/rc","pr":31002,"state":"MERGED","head":"rc-b"}]' "$SEED" > "$TMP/seed-rc.json"
-printf '{"run_id":"rc3","status":"running","type":"feature","members":[],"units":[{"slug":"u1","status":"done"},{"slug":"u2","status":"dispatched"}]}' > "$SD/notready-disp-sq.json"
-printf '{"run_id":"rc4","status":"running","type":"feature","members":[],"units":[{"slug":"u1","status":"done"},{"slug":"u2","status":"planned"}]}' > "$SD/notready-plan-sq.json"
-printf '{"run_id":"rc5","status":"running","type":"testing","members":[],"units":[{"slug":"u1","status":"done"}]}' > "$SD/notready-testing-sq.json"
-printf '{"run_id":"rc6","status":"running","type":"feature","members":[],"units":[]}' > "$SD/notready-empty-sq.json"
-printf '{"run_id":"rc7","status":"done","type":"feature","members":[],"units":[{"slug":"u1","status":"done"}]}' > "$SD/already-done-sq.json"
-printf '{"run_id":"rc9","status":"running","type":"feature","members":[{"role":"lead","wt":"wl"}],"units":[{"slug":"x","status":"done"}]}' > "$SD/tester-gone-sq.json"
-printf '{"run_id":"rc8","status":"running","type":"feature","members":[{"role":"lead","wt":"wl"},{"role":"tester","wt":"wt"}],"units":[{"slug":"x","status":"planned"}]}' > "$SD/still-testing-sq.json"
+printf '{"status":"running","type":"feature","members":[],"units":[{"slug":"u1","status":"done"},{"slug":"u2","status":"dispatched"}]}' > "$SD/notready-disp-sq.json"
+printf '{"status":"running","type":"feature","members":[],"units":[{"slug":"u1","status":"done"},{"slug":"u2","status":"planned"}]}' > "$SD/notready-plan-sq.json"
+printf '{"status":"running","type":"testing","members":[],"units":[{"slug":"u1","status":"done"}]}' > "$SD/notready-testing-sq.json"
+printf '{"status":"running","type":"feature","members":[],"units":[]}' > "$SD/notready-empty-sq.json"
+printf '{"status":"done","type":"feature","members":[],"units":[{"slug":"u1","status":"done"}]}' > "$SD/already-done-sq.json"
+printf '{"status":"running","type":"feature","members":[{"role":"lead","wt":"wl"}],"units":[{"slug":"x","status":"done"}]}' > "$SD/tester-gone-sq.json"
+printf '{"status":"running","type":"feature","members":[{"role":"lead","wt":"wl"},{"role":"tester","wt":"wt"}],"units":[{"slug":"x","status":"planned"}]}' > "$SD/still-testing-sq.json"
 SEED="$TMP/seed-rc.json" board "$LBL" > "$TMP/rc.json"
 jt "all-units-done running squad shows wrapping up" "$TMP/rc.json" '.squads[] | select(.topic=="ready-sq") | .display_status=="wrapping up" and .status=="running"'
 jt "wrapping up: a held planned unit blocks it" "$TMP/rc.json" '.squads[] | select(.topic=="ready-held-sq") | .display_status!="wrapping up"'
@@ -440,17 +440,17 @@ rm -f "$SD"/{held-plan,held-reason,ready-cancel,openpr,mergedpr}-sq.json "$SD/re
 # order here), wrapping up, parked, paused, done; the same list in the JSON and the text board (it walks the
 # same sorted squad array), and a paused running squad (a squad-scope pause row) sorts below parked.
 RD="$DS_STATE_ROOT/zzrdy_$$/squads"; mkdir -p "$RD"
-printf '{"run_id":"a","status":"running","type":"feature","members":[],"units":[],"waiting_on_you":[{"id":"q","asker":"lead","blocking":true,"question":"x","since":"2026-10-08T09:00:00Z"}]}' > "$RD/aaa-needy.json"
-printf '{"run_id":"b","status":"running","type":"feature","members":[],"units":[{"slug":"u1","status":"done"},{"slug":"u2","status":"dispatched"}]}' > "$RD/mmm-active.json"
-printf '{"run_id":"c","status":"running","type":"feature","members":[],"units":[{"slug":"u1","status":"done"},{"slug":"u2","status":"done"}]}' > "$RD/bbb-ready.json"
-printf '{"run_id":"d","status":"done","type":"feature","members":[],"units":[{"slug":"u1","status":"done"}]}' > "$RD/zzz-done.json"
-printf '{"run_id":"e","status":"running","type":"feature","members":[],"units":[{"slug":"u1","status":"done"},{"slug":"u2","status":"planned","hold":true}]}' > "$RD/ccc-parked.json"
-printf '{"run_id":"f","status":"running","type":"feature","members":[],"units":[{"slug":"u1","status":"dispatched"},{"slug":"u2","status":"planned","hold":true},{"slug":"u3","status":"planned","hold":true}]}' > "$RD/ddd-running-held.json"
-printf '{"run_id":"g","status":"done","type":"feature","members":[],"units":[{"slug":"u1","status":"done"},{"slug":"u2","status":"planned","hold":true}]}' > "$RD/zzy-done-held.json"
-printf '{"run_id":"h","status":"running","type":"feature","members":[],"units":[{"slug":"u1","status":"done"},{"slug":"u2","status":"planned","hold":true}],"waiting_on_you":[{"id":"q","asker":"lead","blocking":false,"question":"x","since":"2026-10-08T09:00:00Z"}]}' > "$RD/eee-parked-asking.json"
-printf '{"run_id":"i","status":"running","type":"feature","members":[],"units":[{"slug":"u1","status":"done"},{"slug":"u2","status":"done"},{"slug":"u3","status":"done"},{"slug":"u4","status":"dispatched"}]}' > "$RD/yyy-threeq.json"
-printf '{"run_id":"j","status":"running","type":"feature","members":[],"units":[{"slug":"u1","status":"done"},{"slug":"u2","status":"dispatched"},{"slug":"u3","status":"dispatched"},{"slug":"u4","status":"dispatched"}]}' > "$RD/qqq-quarter.json"
-printf '{"run_id":"k","status":"running","type":"feature","members":[],"units":[{"slug":"u1","status":"done"},{"slug":"u2","status":"dispatched"}]}' > "$RD/kkk-paused.json"
+printf '{"status":"running","type":"feature","members":[],"units":[],"waiting_on_you":[{"id":"q","asker":"lead","blocking":true,"question":"x","since":"2026-10-08T09:00:00Z"}]}' > "$RD/aaa-needy.json"
+printf '{"status":"running","type":"feature","members":[],"units":[{"slug":"u1","status":"done"},{"slug":"u2","status":"dispatched"}]}' > "$RD/mmm-active.json"
+printf '{"status":"running","type":"feature","members":[],"units":[{"slug":"u1","status":"done"},{"slug":"u2","status":"done"}]}' > "$RD/bbb-ready.json"
+printf '{"status":"done","type":"feature","members":[],"units":[{"slug":"u1","status":"done"}]}' > "$RD/zzz-done.json"
+printf '{"status":"running","type":"feature","members":[],"units":[{"slug":"u1","status":"done"},{"slug":"u2","status":"planned","hold":true}]}' > "$RD/ccc-parked.json"
+printf '{"status":"running","type":"feature","members":[],"units":[{"slug":"u1","status":"dispatched"},{"slug":"u2","status":"planned","hold":true},{"slug":"u3","status":"planned","hold":true}]}' > "$RD/ddd-running-held.json"
+printf '{"status":"done","type":"feature","members":[],"units":[{"slug":"u1","status":"done"},{"slug":"u2","status":"planned","hold":true}]}' > "$RD/zzy-done-held.json"
+printf '{"status":"running","type":"feature","members":[],"units":[{"slug":"u1","status":"done"},{"slug":"u2","status":"planned","hold":true}],"waiting_on_you":[{"id":"q","asker":"lead","blocking":false,"question":"x","since":"2026-10-08T09:00:00Z"}]}' > "$RD/eee-parked-asking.json"
+printf '{"status":"running","type":"feature","members":[],"units":[{"slug":"u1","status":"done"},{"slug":"u2","status":"done"},{"slug":"u3","status":"done"},{"slug":"u4","status":"dispatched"}]}' > "$RD/yyy-threeq.json"
+printf '{"status":"running","type":"feature","members":[],"units":[{"slug":"u1","status":"done"},{"slug":"u2","status":"dispatched"},{"slug":"u3","status":"dispatched"},{"slug":"u4","status":"dispatched"}]}' > "$RD/qqq-quarter.json"
+printf '{"status":"running","type":"feature","members":[],"units":[{"slug":"u1","status":"done"},{"slug":"u2","status":"dispatched"}]}' > "$RD/kkk-paused.json"
 mkdb "zzrdy_$$"
 dbw "INSERT INTO pause_intents (scope, project, squad, role, suffix, source, generation, requested_by, requested_at) VALUES ('squad', 'zzrdy_$$', 'kkk-paused', '', '', 'manual', 'g1', 'you', $(date +%s))"
 render "zzrdy_$$" --json > "$TMP/rdy.json"
@@ -478,7 +478,7 @@ rm -rf "$DS_STATE_ROOT/zzrdy_$$"
 
 # Lavish review pages (lavish-axi's state.json) show on the squad whose worktree holds the artifact.
 mkdir -p "$TMP/lv" "$TMP/wtL/.lavish"
-printf '{"run_id":"l1","status":"running","members":[],"units":[],"worktrees":["u1::%s/wtL"]}' "$TMP" > "$SD/lav-sq.json"
+printf '{"status":"running","members":[],"units":[],"worktrees":["u1::%s/wtL"]}' "$TMP" > "$SD/lav-sq.json"
 printf '{"sessions":{"k1":{"key":"k1","file":"%s/wtL/.lavish/brainstorm.html","url":"http://h:4387/session/k1","status":"open"},"k2":{"key":"k2","file":"%s/wtLx/.lavish/other.html","url":"http://h:4387/session/k2","status":"open"}}}' "$TMP" "$TMP" > "$TMP/lv/state.json"
 LAVISH_AXI_STATE_DIR="$TMP/lv" board "$LBL" > "$TMP/lv.json"
 jt "lavish session on its squad"  "$TMP/lv.json" '.squads[] | select(.topic=="lav-sq") | .lavish == [{"key":"k1","name":"brainstorm.html","dir":".lavish","mtime":0,"url":"http://h:4387/session/k1","status":"open","gone":true}]' '.squads[] | select(.topic=="lav-sq") | .lavish'
@@ -488,8 +488,8 @@ rm -f "$SD/lav-sq.json"
 # A squad's pages folder (pages/<topic>/, legacy squads/<topic>-board/) and its worktree: three pages on A, one on B, one on archived C.
 PG="$DS_STATE_ROOT/$LBL"; mkdir -p "$PG/pages/pa" "$PG/pages/pb" "$PG/pages/pc" "$PG/squads/pa-board" "$TMP/wtPA" "$PG/archive"
 PR="$DBR/$LBL"  # the board reads the db under $DBR: that is the root its pages folders are named from
-printf '{"run_id":"p1","status":"running","members":[],"units":[],"worktrees":["u1::%s/wtPA"]}' "$TMP" > "$SD/pa.json"
-printf '{"run_id":"p2","status":"running","members":[],"units":[]}' > "$SD/pb.json"
+printf '{"status":"running","members":[],"units":[],"worktrees":["u1::%s/wtPA"]}' "$TMP" > "$SD/pa.json"
+printf '{"status":"running","members":[],"units":[]}' > "$SD/pb.json"
 printf '{"topic":"pc","closed_at":"2026-10-01T00:00:00Z","units":[]}' > "$PG/archive/pc-1.json"
 printf '{"sessions":{"a1":{"key":"a1","file":"%s/pages/pa/one.html","url":"http://h/session/a1","status":"open"},"a2":{"key":"a2","file":"%s/squads/pa-board/two.html","url":"http://h/session/a2","status":"open"},"a3":{"key":"a3","file":"%s/wtPA/three.html","url":"http://h/session/a3","status":"open"},"b1":{"key":"b1","file":"%s/pages/pb/b.html","url":"http://h/session/b1","status":"open"},"c1":{"key":"c1","file":"%s/pages/pc/c.html","url":"http://h/session/c1","status":"open"},"n1":{"key":"n1","file":"%s/notes/n.html","url":"http://h/session/n1","status":"open"}}}' "$PR" "$PR" "$TMP" "$PR" "$PR" "$PR" > "$TMP/lv/state.json"
 LAVISH_AXI_STATE_DIR="$TMP/lv" board "$LBL" > "$TMP/pg.json"
@@ -499,7 +499,7 @@ jt "pages: archived C lists its 1" "$TMP/pg.json" '[.archived[] | select(.topic=
 rm -rf "$PG/pages" "$PG/squads/pa-board" "$PG/archive" "$SD/pa.json" "$SD/pb.json"
 
 # Dependency DAG: u2 no deps -> ready; u3 waits on u1(done)+u4 -> blocked. Natural order u1..u10.
-printf '{"run_id":"w1","status":"running","type":"feature","members":[],"units":[{"slug":"u10-last","status":"planned","deps":["u3"]},{"slug":"u1","status":"done"},{"slug":"u3","status":"planned","deps":["u1","u4"]},{"slug":"u2","status":"planned","deps":[]},{"slug":"u4","status":"planned","deps":[]}]}' > "$SD/deps-sq.json"
+printf '{"status":"running","type":"feature","members":[],"units":[{"slug":"u10-last","status":"planned","deps":["u3"]},{"slug":"u1","status":"done"},{"slug":"u3","status":"planned","deps":["u1","u4"]},{"slug":"u2","status":"planned","deps":[]},{"slug":"u4","status":"planned","deps":[]}]}' > "$SD/deps-sq.json"
 board "$LBL" > "$TMP/e.json"
 D='.squads[] | select(.topic=="deps-sq")'
 jt "no-dep planned unit is ready"      "$TMP/e.json" "$D | .units[] | select(.slug==\"u2\") | .state==\"ready\""
@@ -510,8 +510,8 @@ eq "two edges into u3" "$(jq -r "$D | .mermaid" "$TMP/e.json" | grep -c -- '--> 
 rm -f "$SD/deps-sq.json"
 
 # One malformed squad must not blank the board: it shows as broken, the others still render.
-printf '{"run_id":"ok","status":"running","members":[],"units":[{"slug":"u1","status":"done"}]}' > "$SD/aaa-fine.json"
-printf '{"run_id":"bad","status":"running","members":[],"units":[{"slug":"u3","status":"planned","deps":[3]},{"slug":"u2","deps":"u1"}]}' > "$SD/zzz-broken.json"
+printf '{"status":"running","members":[],"units":[{"slug":"u1","status":"done"}]}' > "$SD/aaa-fine.json"
+printf '{"status":"running","members":[],"units":[{"slug":"u3","status":"planned","deps":[3]},{"slug":"u2","deps":"u1"}]}' > "$SD/zzz-broken.json"
 # A file that isn't JSON never becomes a row; a squads row whose doc won't parse is the broken case.
 jq '.docs = {"zzz-unparseable": "{not json"}' "$SEED" > "$TMP/seed-bad.json"
 SEED="$TMP/seed-bad.json" board "$LBL" > "$TMP/bad.json" || true
@@ -523,7 +523,7 @@ rm -f "$SD/aaa-fine.json" "$SD/zzz-broken.json"
 # A dispatched unit whose Builder reports done is BUILT (in flight), never counted as merged;
 # a worker row with gone_at means the worker is gone. A done Builder with no
 # recorded PR shows "no PR" instead of built, so a Builder that stopped short is visible.
-printf '{"run_id":"bt","status":"running","members":[{"role":"builder","wt":"wtBlank"}],"units":[{"slug":"u1","status":"dispatched","builder_wt":"wtDone","pr":"77"},{"slug":"u2","status":"dispatched","builder_wt":"wtBlank"},{"slug":"u3","status":"dispatched","builder_wt":"wtDone"}]}' > "$SD/built.json"
+printf '{"status":"running","members":[{"role":"builder","wt":"wtBlank"}],"units":[{"slug":"u1","status":"dispatched","builder_wt":"wtDone","pr":"77"},{"slug":"u2","status":"dispatched","builder_wt":"wtBlank"},{"slug":"u3","status":"dispatched","builder_wt":"wtDone"}]}' > "$SD/built.json"
 echo '{"workers":[["wtDone","done","b"],["wtBlank",null]]}' > "$TMP/seed-built.json"
 SEED="$TMP/seed-built.json" board "$LBL" > "$TMP/built.json"
 jt "dispatched + builder done + PR = built" "$TMP/built.json" '.squads[] | select(.topic=="built") | .units[0].state=="built" and (.units[0].busy|not) and .progress.done==0'
@@ -534,13 +534,13 @@ jt "no beat-stale threshold is shipped"   "$TMP/built.json" 'has("stale_s") | no
 rm -f "$SD/built.json"
 
 # Copied commands are shell-quoted: a hostile proposal id can't smuggle in a second command.
-printf '{"run_id":"inj","status":"running","members":[],"units":[],"proposed_squads":[{"id":"p1;touch /tmp/pwned","topic":"t","status":"proposed"}]}' > "$SD/inj.json"
+printf '{"status":"running","members":[],"units":[],"proposed_squads":[{"id":"p1;touch /tmp/pwned","topic":"t","status":"proposed"}]}' > "$SD/inj.json"
 board "$LBL" > "$TMP/inj.json"
 jt "approve command quotes the id" "$TMP/inj.json" ".squads[] | select(.topic==\"inj\") | .proposals[0].command == \"~/.dev-studio/bin/commands/approve-fix.sh '$LBL' 'inj' 'p1;touch /tmp/pwned'\""
 rm -f "$SD/inj.json"
 
 # A dismissed proposal leaves the squad's proposals and the Needs you list; the proposed one stays.
-printf '{"run_id":"dis","status":"running","members":[],"units":[],"proposed_squads":[{"id":"d1","topic":"t1","status":"proposed"},{"id":"d2","topic":"t2","status":"dismissed","why":"later","dismissed_at":"2026-11-30T00:00:00Z"}],"waiting_on_you":[]}' > "$SD/dis.json"
+printf '{"status":"running","members":[],"units":[],"proposed_squads":[{"id":"d1","topic":"t1","status":"proposed"},{"id":"d2","topic":"t2","status":"dismissed","why":"later","dismissed_at":"2026-11-30T00:00:00Z"}],"waiting_on_you":[]}' > "$SD/dis.json"
 board "$LBL" > "$TMP/dis.json"
 jt "dismissed proposal is off the squad box" "$TMP/dis.json" '[.squads[] | select(.topic=="dis") | .proposals[].id] == ["d1"]'
 jt "dismissed proposal is off Needs you"     "$TMP/dis.json" '[.needs_you[] | select(.squad=="dis" and .kind=="approval")] | length <= 1'
@@ -548,7 +548,7 @@ jt "dismissed proposal id not in Needs you"  "$TMP/dis.json" '[.needs_you[] | to
 rm -f "$SD/dis.json"
 
 # Orca rows stale (the Orca observer failing): say so, and report worker states as unknown — not "gone".
-printf '{"run_id":"bd","status":"running","members":[{"role":"lead","wt":"wl"}],"units":[{"slug":"u1","status":"dispatched","builder_wt":"wb"}]}' > "$SD/bdown.json"
+printf '{"status":"running","members":[{"role":"lead","wt":"wl"}],"units":[{"slug":"u1","status":"dispatched","builder_wt":"wb"}]}' > "$SD/bdown.json"
 jq '.orca_age = 3600' "$SEED" > "$TMP/seed-down.json"
 SEED="$TMP/seed-down.json" board "$LBL" > "$TMP/bdown.json"
 jt "backend down is reported"         "$TMP/bdown.json" '.backend_ok == false'
@@ -559,8 +559,8 @@ rm -f "$SD/bdown.json"
 # U2 (builder-idle-no-pr-card): a Builder at its prompt with only a background command left. The loop keeps one
 # open `at-prompt` episode (started_at = the end of its turn); the board marks the crew row, the text board and
 # the unit's Flow card (active_at is that moment, not now). A cleared episode or none marks nothing.
-printf '{"run_id":"apt","status":"running","members":[{"role":"lead","wt":"wl"},{"role":"builder","wt":"wtAp"}],"units":[{"slug":"u1","status":"dispatched","builder_wt":"wtAp"}]}' > "$SD/apt.json"
-jq '.workers += [["wtAp","working","ds-apt",null,60,null,"completed",null,"ctx_ap"]]' "$SEED" > "$TMP/seed-ap.json"
+printf '{"status":"running","members":[{"role":"lead","wt":"wl"},{"role":"builder","wt":"wtAp"}],"units":[{"slug":"u1","status":"dispatched","builder_wt":"wtAp"}]}' > "$SD/apt.json"
+jq '.workers += [["wtAp","working","ds-apt",null,60,null,"completed",null]]' "$SEED" > "$TMP/seed-ap.json"
 apt(){ SEED="$TMP/seed-ap.json" mkdb "$LBL"
   dbw "INSERT INTO episodes (project, subject, kind, squad, started_at, ended_at, episode_key, state, source, observed_at) VALUES ('$LBL', 'apt.builder.prompt', 'at-prompt', 'apt', $(( $(date +%s) - 45*60 )), NULL, 'prompt|u1|wtAp', 'open', 'loop', 1)"
   dbw "INSERT INTO events (at, project, squad, unit, kind, payload) VALUES ($(( $(date +%s) - 3*3600 )), '$LBL', 'apt', 'u1', 'unit_dispatched', '{}')"
@@ -581,8 +581,8 @@ rm -f "$SD/apt.json"
 
 # paused-in-swimlanes U1: a dispatched unit whose Builder the operator paused leaves Building for the lane's paused
 # group: `1 building` stays the working one, `1 paused` counts the other, and the FLOW line says so.
-printf '{"run_id":"pzd","status":"running","members":[{"role":"lead","wt":"wl"},{"role":"builder","wt":"wtPa"},{"role":"builder","wt":"wtPb","suffix":"u2"}],"units":[{"slug":"u1","status":"dispatched","builder_wt":"wtPa"},{"slug":"u2","status":"dispatched","builder_wt":"wtPb"}]}' > "$SD/pzd.json"
-jq '.workers += [["wtPa","working","ds-pzd",null,60,null,"completed",null,"ctx_pa"],["wtPb","working","ds-pzd",null,60,null,"completed",null,"ctx_pb"]]' "$SEED" > "$TMP/seed-pz.json"
+printf '{"status":"running","members":[{"role":"lead","wt":"wl"},{"role":"builder","wt":"wtPa"},{"role":"builder","wt":"wtPb","suffix":"u2"}],"units":[{"slug":"u1","status":"dispatched","builder_wt":"wtPa"},{"slug":"u2","status":"dispatched","builder_wt":"wtPb"}]}' > "$SD/pzd.json"
+jq '.workers += [["wtPa","working","ds-pzd",null,60,null,"completed",null],["wtPb","working","ds-pzd",null,60,null,"completed",null]]' "$SEED" > "$TMP/seed-pz.json"
 pzd(){ SEED="$TMP/seed-pz.json" mkdb "$LBL"
   dbw "INSERT INTO pause_intents (scope, project, squad, role, suffix, source, generation, requested_by, requested_at) VALUES ('member', '$LBL', 'pzd', 'builder', '', 'manual', 'g1', 'you', $(( $(date +%s) - 25*3600 )))"
   dbw "INSERT INTO pause_members (project, squad, role, suffix, generation, state, reason, requested_at) VALUES ('$LBL', 'pzd', 'builder', '', 'g1', 'paused', 'paused', $(( $(date +%s) - 25*3600 )))"
@@ -595,7 +595,7 @@ grep -qE -- "^FLOW .* · 1 needs you · 1 paused|^FLOW .* · [0-9]+ needs you ·
 rm -f "$SD/pzd.json"
 
 # A DONE squad with no live workers gets a close nudge.
-printf '{"run_id":"d1","status":"done","type":"feature","members":[],"units":[{"slug":"u1","status":"done"}]}' > "$SD/done-sq.json"
+printf '{"status":"done","type":"feature","members":[],"units":[{"slug":"u1","status":"done"}]}' > "$SD/done-sq.json"
 board "$LBL" > "$TMP/f.json"
 jt "done squad is nudged to close" "$TMP/f.json" '.squads[] | select(.topic=="done-sq") | .close_nudge == true'
 rm -f "$SD/done-sq.json"
@@ -608,7 +608,7 @@ jt "archived squad listed" "$TMP/g.json" '.archived[0].topic=="old-feature" and 
 jt "archived not among live squads" "$TMP/g.json" '[.squads[].topic] | index("old-feature") == null'
 # U5: the archive carries a squad's debrief (null without one); a done live squad shows its own.
 printf '{"topic":"with-debrief","closed_at":"2026-10-10T10:00:00Z","type":"feature","status":"closed","debrief":"Set out to X Shipped #1","units":[]}' > "$AD/with-debrief-20261010-100000.json"
-printf '{"run_id":"dd","status":"done","type":"feature","debrief":"live debrief","members":[],"units":[{"slug":"u1","status":"done"}]}' > "$SD/dd-sq.json"
+printf '{"status":"done","type":"feature","debrief":"live debrief","members":[],"units":[{"slug":"u1","status":"done"}]}' > "$SD/dd-sq.json"
 board "$LBL" > "$TMP/g2.json"
 jt "U5: archived squad with a debrief" "$TMP/g2.json" '.archived[] | select(.topic=="with-debrief") | .debrief=="Set out to X Shipped #1"'
 jt "U5: archived squad without one: null" "$TMP/g2.json" '.archived[] | select(.topic=="old-feature") | .debrief==null'
@@ -647,9 +647,11 @@ eq "U2: page renders no Briefs section when off, and the next send when on" "$(g
 # Shared stall: 3+ running squads whose Lead stopped reading its mail within ~2 minutes of each
 # other -> one banner (the wake hook/session host stopped), not N separate alarms. A Lead that
 # is merely idle (nothing unread) is not a stall however long it has been idle.
+# Their squads are on tmux: a Lead's verdict needs a squad off Orca (or a Run).
+export CONTRACT="s1 s2 s3"
 XD="$DS_STATE_ROOT/zzstall_$$/squads"; mkdir -p "$XD"
 for t in s1 s2 s3; do
-  printf '{"run_id":"%s","status":"running","members":[{"role":"lead","wt":"wt%s"}],"units":[]}' "$t" "$t" > "$XD/$t.json"
+  printf '{"status":"running","members":[{"role":"lead","wt":"wt%s"}],"units":[]}' "$t" > "$XD/$t.json"
   touch -t "$(date -v-60M +%Y%m%d%H%M 2>/dev/null || date -d '-60 min' +%Y%m%d%H%M)" "$XD/$t.beat"
 done
 cat > "$TMP/seed-st.json" <<JSON
@@ -673,12 +675,12 @@ jt "three merely idle Leads: no banner, no verdict" "$TMP/j.json" '.stall == nul
 eq "text board: idle Leads carry no marker" "$(SEED="$TMP/seed-st3.json" tb "zzstall_$$" 2>/dev/null | grep -c 'LEAD-')" "0"
 eq "text board: not-responding markers" "$(SEED="$TMP/seed-st.json" tb "zzstall_$$" 2>/dev/null | grep -c 'LEAD-NOT-RESPONDING(1[3-5]m)')" "3"
 
-# U88: a quiet Lead is told from its last output, not the .beat marker (watch.sh's beat
-# stopped moving once Run mail is typed into the Lead's terminal). The age is the newest of
-# .beat, the Lead worktree's last_output_at and the last relayed Run mail; .beat counts only
-# when it is newer. A Lead whose relay keeps failing after its last output shows unreachable.
+# U88: a quiet Lead is told from its last output, not the .beat marker. The age is the newest of
+# .beat and the Lead worktree's last_output_at; .beat counts only when it is newer. (A Lead whose
+# Run mail relay keeps failing is board-run.sh.)
+export CONTRACT="q1 q2 q3 q4 q5 q6 q7 q8 q9 q10 q11 q12"
 QD="$DS_STATE_ROOT/zzquiet_$$/squads"; mkdir -p "$QD"
-for t in q1 q2 q3 q4 q5 q6 q7 q8 q9 q10 q11 q12; do printf '{"run_id":"%s","status":"running","members":[{"role":"lead","wt":"wtQ%s"}],"units":[]}' "$t" "${t#q}" > "$QD/$t.json"; done
+for t in q1 q2 q3 q4 q5 q6 q7 q8 q9 q10 q11 q12; do printf '{"status":"running","members":[{"role":"lead","wt":"wtQ%s"}],"units":[]}' "${t#q}" > "$QD/$t.json"; done
 touch -t "$(date -v-12H +%Y%m%d%H%M 2>/dev/null || date -d '-12 hours' +%Y%m%d%H%M)" "$QD/q1.beat"
 touch -t "$(date -v-61M +%Y%m%d%H%M 2>/dev/null || date -d '-61 min' +%Y%m%d%H%M)" "$QD/q5.beat"
 touch -t "$(date -v-60M +%Y%m%d%H%M 2>/dev/null || date -d '-60 min' +%Y%m%d%H%M)" "$QD/q6.beat"
@@ -692,19 +694,9 @@ cat > "$TMP/seed-q.json" <<JSON
  "worktrees":[["wtQ12",null],["wtQ1",null],["wtQ2",null],["wtQ3",null],["wtQ4",null],["wtQ5",null],["wtQ6",null],["wtQ7",null],["wtQ8",null],["wtQ9",null],["wtQ10",null],["wtQ11",null]],
  "events":[]}
 JSON
-QN="$NOW"
-jq --argjson now "$QN" '.events=[] |
- .relayed=[{squad:"q1",seenAge:60,forwardedAge:60},
-  {squad:"q3",seenAge:7200,error:"send-run-worker NOT delivered — no live terminal: wtQ3 has no live agent terminal"},
-  {squad:"q4",seenAge:10800,forwardedAge:60, error:"send-run-worker NOT delivered — no live terminal"},
-  {squad:"q5",seenAge:3700,error:"misdelivered to term_x9, not the Lead'"'"'s agent terminal term_a1"}]' \
- "$TMP/seed-q.json" > "$TMP/seed-q1.json"
-SEED="$TMP/seed-q1.json" board "zzquiet_$$" > "$TMP/q.json"
+SEED="$TMP/seed-q.json" board "zzquiet_$$" > "$TMP/q.json"
 jt "fresh output beats a 12h .beat: not silent"       "$TMP/q.json" '.squads[] | select(.topic=="q1") | .lead | .silent==false and .active_age_s != null and .active_age_s < 1500 and .unreachable==false'
 jt "no output, no relay, no beat: nothing to show"     "$TMP/q.json" '.squads[] | select(.topic=="q2") | .lead | .silent==false and .active_age_s==null and .verdict==null'
-jt "relay still failing after later output: unreachable" "$TMP/q.json" '.squads[] | select(.topic=="q3") | .lead | .silent==true and .unreachable==true and .verdict=="unreachable" and .since_s==null and .active_age_s > 1500'
-jt "a forwarded mark is not stuck even with an error note" "$TMP/q.json" '.squads[] | select(.topic=="q4") | .lead | .silent==false and .unreachable==false'
-jt "a misdelivered relay also reads unreachable"     "$TMP/q.json" '.squads[] | select(.topic=="q5") | .lead | .silent==true and .unreachable==true'
 jt "no lead carries the old beat field"                "$TMP/q.json" '[.squads[] | .lead | has("beat_age_s")] | any | not'
 jt "idle Lead, 80 min, nothing unread: no verdict (the screenshot case)" "$TMP/q.json" '.squads[] | select(.topic=="q7") | .lead | .silent==false and .verdict==null and .since_s==null'
 jt "idle Lead, unread 15 min: not responding"        "$TMP/q.json" '.squads[] | select(.topic=="q8") | .lead | .silent==true and .verdict=="not responding" and (.since_s|floor) >= 899 and .since_s < 960'
@@ -712,18 +704,17 @@ jt "idle Lead, unread 5 min: no verdict yet"          "$TMP/q.json" '.squads[] |
 jt "working Lead, no output 35 min: hung"             "$TMP/q.json" '.squads[] | select(.topic=="q10") | .lead | .verdict=="hung" and (.since_s|floor) >= 2099'
 jt "working Lead, no output 35 min, last turn stopped with Esc: not hung" "$TMP/q.json" '.squads[] | select(.topic=="q12") | .lead | .verdict != "hung"'
 jt "old unread episode but the count is 0: no verdict" "$TMP/q.json" '.squads[] | select(.topic=="q11") | .lead | .verdict==null'
-jt "an unreachable relay wins over another verdict"   "$TMP/q.json" '.squads[] | select(.topic=="q3") | .lead | .verdict=="unreachable"'
 jt "one not-responding Lead is no stall"              "$TMP/q.json" '.stall == null'
-eq "text board: two unreachable leads" "$(SEED="$TMP/seed-q1.json" tb "zzquiet_$$" 2>/dev/null | grep -c LEAD-UNREACHABLE)" "2"
 # Fresh output everywhere: no stall, no quiet Lead, even with the stale .beats above.
 jq '.workers |= map([.[0], .[1], .[2], .[3], 60]) | .unread = [] | .events = []' "$TMP/seed-q.json" > "$TMP/seed-q2.json"
 SEED="$TMP/seed-q2.json" board "zzquiet_$$" > "$TMP/qf.json"
-jt "fresh output: no stall, no quiet lead" "$TMP/qf.json" '.stall == null and ([.squads[].lead | .verdict] | map(select(. != null and . != "unreachable")) | length) == 0'
+jt "fresh output: no stall, no quiet lead" "$TMP/qf.json" '.stall == null and ([.squads[].lead | .verdict] | map(select(. != null)) | length) == 0'
+unset CONTRACT
 
 # PR status from the GitHub observer's rows: an open green PR awaiting review, a merged one.
 GR="$TMP/ghrepo"
 jq --arg r "path:$GR" '.repos = {($r): "acme/app"} | .prs = [{"repo":"acme/app","pr":501,"state":"OPEN","ci":"green","review":"none","head":"x"},{"repo":"acme/app","pr":402,"state":"MERGED"}]' "$SEED" > "$TMP/seed-pr.json"
-printf '{"run_id":"r","status":"running","repo":"path:%s","members":[{"role":"builder","wt":"wtBp"}],"units":[{"slug":"u1","status":"dispatched","builder_wt":"wtBp","pr":"501"},{"slug":"u2","status":"done","pr":"402"}]}' "$GR" > "$SD/prs.json"
+printf '{"status":"running","repo":"path:%s","members":[{"role":"builder","wt":"wtBp"}],"units":[{"slug":"u1","status":"dispatched","builder_wt":"wtBp","pr":"501"},{"slug":"u2","status":"done","pr":"402"}]}' "$GR" > "$SD/prs.json"
 SEED="$TMP/seed-pr.json" board "$LBL" > "$TMP/pr1.json"
 jt "a merged PR shows its status" "$TMP/pr1.json" '.squads[] | select(.topic=="prs") | .units[] | select(.slug=="u2") | .pr.status=="merged"'
 jt "a green PR awaiting review = babysitting" "$TMP/pr1.json" '.squads[] | select(.topic=="prs") | .units[] | select(.slug=="u1") | .state=="babysitting" and .busy'
@@ -741,7 +732,7 @@ rm -f "$SD/prs.json"
 # Merged units count as finished (U58): the page's finished, lifted out, over the board's units. A done
 # unit whose recorded PR has no observed row (403) or a merged one (402) is hidden by "hide finished";
 # a done unit with an open PR (501) stays, and so does a dispatched one.
-printf '{"run_id":"f","status":"running","repo":"path:%s","members":[],"units":[{"slug":"f1","status":"done","pr":"402"},{"slug":"f2","status":"done","pr":"403"},{"slug":"f3","status":"done","pr":"501"},{"slug":"f4","status":"dispatched","pr":"403"}]}' "$GR" > "$SD/fin.json"
+printf '{"status":"running","repo":"path:%s","members":[],"units":[{"slug":"f1","status":"done","pr":"402"},{"slug":"f2","status":"done","pr":"403"},{"slug":"f3","status":"done","pr":"501"},{"slug":"f4","status":"dispatched","pr":"403"}]}' "$GR" > "$SD/fin.json"
 SEED="$TMP/seed-pr.json" board "$LBL" > "$TMP/fin.json"
 rm -f "$SD/fin.json"
 jt "U58: an unseen recorded PR has no status, a merged one merged, an open one open" "$TMP/fin.json" '[.squads[] | select(.topic=="fin") | .units[] | .pr.status] == [ "merged", null, "open", null ]'
@@ -754,7 +745,7 @@ eq "U58: hide finished hides the unseen and merged done units, keeps the open on
 # Phantom free-text PRs (U2): a #NN in framing/owns renders only when the repo has that PR (#501
 # has a row, #123/#999 have none — #123 must not become a phantom open row). A unit-recorded PR
 # with no row (402 here) still renders.
-printf '{"run_id":"ph","status":"running","type":"feature","repo":"path:%s","framing":"see #123 and #501","members":[{"role":"builder","wt":"wtBp","owns":["notes #999","work #501"]}],"units":[{"slug":"u1","status":"done","pr":"402"}]}' "$GR" > "$SD/phantom-sq.json"
+printf '{"status":"running","type":"feature","repo":"path:%s","framing":"see #123 and #501","members":[{"role":"builder","wt":"wtBp","owns":["notes #999","work #501"]}],"units":[{"slug":"u1","status":"done","pr":"402"}]}' "$GR" > "$SD/phantom-sq.json"
 jq '.prs |= map(select(.pr == 501))' "$TMP/seed-pr.json" > "$TMP/seed-ph.json"
 SEED="$TMP/seed-ph.json" board "$LBL" > "$TMP/phantom.json"
 jt "phantom: framing #123 with no such PR yields no 123 row" "$TMP/phantom.json" '.squads[] | select(.topic=="phantom-sq") | [.prs[].num] | index("123") == null'
@@ -768,7 +759,7 @@ rm -f "$SD/phantom-sq.json"
 # observed_prs; a question without pr has none.
 QR="$TMP/qrrepo"
 jq --arg a "$QR" --arg b "path:$QR" '.repos = {($a): "acme/app", ($b): "acme/app"} | .prs = [{"repo":"acme/app","pr":21196,"state":"OPEN","ci":"green","review":"none","head":"x"},{"repo":"acme/app","pr":21197,"state":"OPEN","draft":true,"head":"y"}]' "$SEED" > "$TMP/seed-qpr.json"
-printf '{"run_id":"qp","status":"running","repo":"path:%s","members":[],"units":[],"waiting_on_you":[{"id":"qpr","asker":"lead","blocking":true,"title":"Approve #21196?","question":"Is PR #21196 good to merge? Also see PRD-18424 and U7.","since":"2026-10-08T09:00:00Z","pr":21196},{"id":"qdraft","asker":"lead","blocking":false,"question":"Draft #21197 needs eyes","since":"2026-10-08T09:00:00Z","pr":21197},{"id":"qplain","asker":"lead","blocking":false,"question":"plain one","since":"2026-10-08T09:00:00Z"}]}' "$QR" > "$SD/qpr-sq.json"
+printf '{"status":"running","repo":"path:%s","members":[],"units":[],"waiting_on_you":[{"id":"qpr","asker":"lead","blocking":true,"title":"Approve #21196?","question":"Is PR #21196 good to merge? Also see PRD-18424 and U7.","since":"2026-10-08T09:00:00Z","pr":21196},{"id":"qdraft","asker":"lead","blocking":false,"question":"Draft #21197 needs eyes","since":"2026-10-08T09:00:00Z","pr":21197},{"id":"qplain","asker":"lead","blocking":false,"question":"plain one","since":"2026-10-08T09:00:00Z"}]}' "$QR" > "$SD/qpr-sq.json"
 SEED="$TMP/seed-qpr.json" board "$LBL" > "$TMP/qpr.json"
 jt "U87: a PR question carries its url and state" "$TMP/qpr.json" '.squads[] | select(.topic=="qpr-sq") | .questions[] | select(.id=="qpr") | .pr == {"num":"21196","url":"https://github.com/acme/app/pull/21196","state":"open"}'
 jt "U87: a draft PR question reads draft" "$TMP/qpr.json" '.squads[] | select(.topic=="qpr-sq") | .questions[] | select(.id=="qdraft") | .pr == {"num":"21197","url":"https://github.com/acme/app/pull/21197","state":"draft"}'
@@ -787,7 +778,7 @@ printf '# Plan\n\n**PROBLEM:** old problem.\n\n## In plain words\n\n- **What you
 printf '# Plan\n\n**PROBLEM:** a dense paragraph.\n\n**DONE:** it works.\n\nU1 — only — deps: none — Tier: standard\n' > "$SD/plq-sq-old-plan.md"
 printf '# Plan\n\nU1 — no tier — deps: none\n' > "$SD/plq-sq-bad-plan.md"
 printf '# Findings\n\nFINDINGS-MARKER\n' > "$SD/plq-sq-notes.md"
-printf '{"run_id":"pq","status":"running","type":"feature","members":[],"units":[],"waiting_on_you":[{"id":"plan-full","asker":"thinker","blocking":true,"question":"Approve plan: full?","since":"2026-10-08T09:00:00Z"},{"id":"plan-old","asker":"thinker","blocking":true,"question":"Approve plan: old?","since":"2026-10-08T09:00:00Z"},{"id":"plan-bad","asker":"thinker","blocking":true,"question":"Approve plan: bad?","since":"2026-10-08T09:00:00Z"},{"id":"plan-gone","asker":"thinker","blocking":true,"question":"Approve plan: gone?","since":"2026-10-08T09:00:00Z"},{"id":"qdoc","asker":"lead","blocking":false,"question":"Read the findings","doc_path":"%s/squads/plq-sq-notes.md","since":"2026-10-08T09:00:00Z"},{"id":"qnodoc","asker":"lead","blocking":false,"question":"plain","doc_path":"%s/squads/none.md","since":"2026-10-08T09:00:00Z"}]}' "$LBL" "$LBL" > "$SD/plq-sq.json"
+printf '{"status":"running","type":"feature","members":[],"units":[],"waiting_on_you":[{"id":"plan-full","asker":"thinker","blocking":true,"question":"Approve plan: full?","since":"2026-10-08T09:00:00Z"},{"id":"plan-old","asker":"thinker","blocking":true,"question":"Approve plan: old?","since":"2026-10-08T09:00:00Z"},{"id":"plan-bad","asker":"thinker","blocking":true,"question":"Approve plan: bad?","since":"2026-10-08T09:00:00Z"},{"id":"plan-gone","asker":"thinker","blocking":true,"question":"Approve plan: gone?","since":"2026-10-08T09:00:00Z"},{"id":"qdoc","asker":"lead","blocking":false,"question":"Read the findings","doc_path":"%s/squads/plq-sq-notes.md","since":"2026-10-08T09:00:00Z"},{"id":"qnodoc","asker":"lead","blocking":false,"question":"plain","doc_path":"%s/squads/none.md","since":"2026-10-08T09:00:00Z"}]}' "$LBL" "$LBL" > "$SD/plq-sq.json"
 board "$LBL" > "$TMP/plq.json"
 PQ='.squads[] | select(.topic=="plq-sq") | .questions[]'
 jt "plan U1: the id rule links the plan; section lines in order" "$TMP/plq.json" "$PQ | select(.id==\"plan-full\") | .doc.name==\"plq-sq-full-plan.md\" and (.doc.markdown | contains(\"In plain words\")) and .plain_from==\"section\" and ([.plain[].label] == [\"What you get\",\"Steps\",\"Risky or can't be undone\",\"Cost and time\",\"You are approving\"])"
@@ -805,7 +796,7 @@ jt "plan U1: needs_you item without a document has nulls" "$TMP/plq.json" ".need
 printf '# Plan\n\n## In plain words\n\n- **What you get:** x.\n\n## Revisions\n\n### Rev 1 — 2026-11-01 — first\n- **What changed:** nothing.\n- **Why:** none.\n- **Steps touched:** none.\n- **Stays as approved:** all.\n\n## Units\n\nU1 — alpha builder — deps: none — Tier: standard\n  Done: old done\nU2 — beta checker — deps: U1 — Tier: standard\n\n## Risks\n\nold risk line\n' > "$SD/rvq-sq-x-plan.approved.md"
 printf '# Plan\n\n## In plain words\n\n- **What you get:** x changed.\n\n## Revisions\n\n### Rev 2 — 2026-11-17 — a fix\n- **What changed:** The alpha builder now does more.\n- **Why:** a bug.\n- **Steps touched:** alpha builder, new gamma tester.\n- **Stays as approved:** the rest.\n\n### Rev 1 — 2026-11-01 — first\n- **What changed:** nothing.\n- **Why:** none.\n- **Steps touched:** none.\n- **Stays as approved:** all.\n\n## Units\n\nU1 — alpha builder — deps: none — Tier: standard\n  Done: new done\nU2 — beta checker — deps: U1 — Tier: standard\nU3 — gamma tester — deps: U2 — Tier: standard\n\n## Risks\n\nnew risk line\n' > "$SD/rvq-sq-x-plan.md"
 printf '# Plan\n\n## Revisions\n\n### Rev 2 — 2026-11-17 — fix\n- **What changed:** a.\n- **Why:** b.\n- **Steps touched:** c.\n- **Stays as approved:** d.\n\nU1 — only — deps: none — Tier: standard\n' > "$SD/rvq-sq-y-plan.md"
-printf '{"run_id":"rv","status":"running","type":"feature","members":[],"units":[{"slug":"u1-alpha","status":"dispatched","plan":"%s/squads/rvq-sq-x-plan.md","plan_unit":"U1","pr":""}],"waiting_on_you":[{"id":"plan-x","asker":"thinker","blocking":true,"question":"Approve plan: x?","since":"2026-10-08T09:00:00Z"},{"id":"plan-y","asker":"thinker","blocking":true,"question":"Approve plan: y?","since":"2026-10-08T09:00:00Z"}]}' "$LBL" > "$SD/rvq-sq.json"
+printf '{"status":"running","type":"feature","members":[],"units":[{"slug":"u1-alpha","status":"dispatched","plan":"%s/squads/rvq-sq-x-plan.md","plan_unit":"U1","pr":""}],"waiting_on_you":[{"id":"plan-x","asker":"thinker","blocking":true,"question":"Approve plan: x?","since":"2026-10-08T09:00:00Z"},{"id":"plan-y","asker":"thinker","blocking":true,"question":"Approve plan: y?","since":"2026-10-08T09:00:00Z"}]}' "$LBL" > "$SD/rvq-sq.json"
 board "$LBL" > "$TMP/rvq.json"
 RQ='.squads[] | select(.topic=="rvq-sq") | .questions[]'
 jt "plan rev U2: the revision is the newest note" "$TMP/rvq.json" "$RQ | select(.id==\"plan-x\") | .revision.rev==2 and .revision.date==\"2026-11-17\" and .revision.reason==\"a fix\" and ([.revision.lines[].label]==[\"What changed\",\"Why\",\"Steps touched\",\"Stays as approved\"])"
@@ -847,7 +838,7 @@ lines(){ if printf '%s\n' "$2" | grep -xF -- "$3" >/dev/null; then pass=$((pass+
 
 # A stored waiting-on-you with an EMPTY queue (state written before resolve-question reset it)
 # is not waiting on anyone: show the derived running status instead.
-printf '{"run_id":"s1","status":"waiting-on-you","type":"feature","members":[],"waiting_on_you":[],"units":[{"slug":"x","status":"dispatched","builder_wt":"wb"}]}' > "$SD/stale-wait.json"
+printf '{"status":"waiting-on-you","type":"feature","members":[],"waiting_on_you":[],"units":[{"slug":"x","status":"dispatched","builder_wt":"wb"}]}' > "$SD/stale-wait.json"
 board "$LBL" > "$TMP/stale.json"
 jt "waiting-on-you with no question shows implementing" "$TMP/stale.json" '.squads[] | select(.topic=="stale-wait") | .display_status == "implementing"'
 rm -f "$SD/stale-wait.json"
@@ -855,7 +846,7 @@ rm -f "$SD/stale-wait.json"
 # Builder tier: a tagged unit shows std / hard / hard↑ plus ·<model> from its Builder member
 # (role builder, suffix == unit slug); an untagged unit shows hard? plus ·<model> when a
 # Builder exists, so a unit that silently fell to hard can be seen.
-printf '{"run_id":"t1","status":"running","type":"feature","members":[{"role":"builder","suffix":"u1","wt":"wtLead","model":"sonnet"},{"role":"builder","suffix":"u2","wt":"wtBp","model":"opus"},{"role":"builder","suffix":"u4","wt":"wtU4","model":"opus"}],"units":[{"slug":"u1","status":"dispatched","builder_wt":"wtLead","tier":"standard"},{"slug":"u2","status":"dispatched","builder_wt":"wtBp","tier":"hard","escalated":true},{"slug":"u3","status":"done","tier":"hard"},{"slug":"u4","status":"done"},{"slug":"u5","status":"planned"}]}' > "$SD/tier-sq.json"
+printf '{"status":"running","type":"feature","members":[{"role":"builder","suffix":"u1","wt":"wtLead","model":"sonnet"},{"role":"builder","suffix":"u2","wt":"wtBp","model":"opus"},{"role":"builder","suffix":"u4","wt":"wtU4","model":"opus"}],"units":[{"slug":"u1","status":"dispatched","builder_wt":"wtLead","tier":"standard"},{"slug":"u2","status":"dispatched","builder_wt":"wtBp","tier":"hard","escalated":true},{"slug":"u3","status":"done","tier":"hard"},{"slug":"u4","status":"done"},{"slug":"u5","status":"planned"}]}' > "$SD/tier-sq.json"
 board "$LBL" > "$TMP/tier.json"
 T='.squads[] | select(.topic=="tier-sq") | .units'
 jt "json: standard unit tier std·sonnet"   "$TMP/tier.json" "$T"' | .[0].tier == "std·sonnet"'
@@ -881,7 +872,7 @@ rm -f "$SD/tier-sq.json"
 # account + the newest transcript's model (only while the account is known; <synthetic> is skipped).
 mkdir -p "$TMP/st-real"
 printf 'agent\taccount\tsession_pct\tsession_reset\tweekly_pct\tweekly_reset\tlimited_until\tupdated\tlabel\nclaude\ta\t-\t-\t-\t-\t-\t%s\ta@example.com\nclaude\tb\t-\t-\t-\t-\t-\t%s\tb@example.com\nmuse\tdefault\t-\t-\t-\t-\t-\t%s\tMuse\n' "$NOW" "$NOW" "$NOW" > "$TMP/st-real/accounts.tsv"
-printf '{"run_id":"r1","status":"running","type":"feature","members":[{"role":"lead","suffix":"","wt":"wR1","agent":"claude","model":"opus","account":"a"},{"role":"builder","suffix":"u1","wt":"wR2","agent":"muse","model":"muse-wonder-1.0","account":"default"},{"role":"thinker","suffix":"","wt":"wR3","agent":"claude","model":"sonnet","account":"a"},{"role":"tester","suffix":"","wt":"wR4","agent":"muse","model":"muse-wonder-1.0","account":"default"},{"role":"researcher","suffix":"","wt":"wR5","agent":"claude","model":"opus","account":"a"},{"role":"reviewer","suffix":"","wt":"wR6","agent":"claude","model":"opus","account":"a","status":"gone"}],"units":[{"slug":"u1","status":"dispatched","builder_wt":"wR2","tier":"standard"}]}' > "$SD/real-sq.json"
+printf '{"status":"running","type":"feature","members":[{"role":"lead","suffix":"","wt":"wR1","agent":"claude","model":"opus","account":"a"},{"role":"builder","suffix":"u1","wt":"wR2","agent":"muse","model":"muse-wonder-1.0","account":"default"},{"role":"thinker","suffix":"","wt":"wR3","agent":"claude","model":"sonnet","account":"a"},{"role":"tester","suffix":"","wt":"wR4","agent":"muse","model":"muse-wonder-1.0","account":"default"},{"role":"researcher","suffix":"","wt":"wR5","agent":"claude","model":"opus","account":"a"},{"role":"reviewer","suffix":"","wt":"wR6","agent":"claude","model":"opus","account":"a","status":"gone"}],"units":[{"slug":"u1","status":"dispatched","builder_wt":"wR2","tier":"standard"}]}' > "$SD/real-sq.json"
 cat > "$TMP/seed-real.json" <<'JSON'
 {"workers":[["wR1","working","l","a"],["wR2","working","b","b"],["wR3","idle","t",null],["wR4","idle","te",null],["wR5","idle","r","a"],["wR6","idle","rv","a"]],
  "worktrees":[["wR1",null],["wR2",null]], "gone_members":["wR6"],
@@ -904,7 +895,7 @@ has "text real: accounts strip counts roles"   "$TR" '· 1 roles'
 # U3: the single-project board counts only its own project's roles (users_other = the rest); the
 # all-projects board keeps both. A user carries its Crew row's state + ctx_level.
 LBL2="zzboard2_$$"; mkdir -p "$DS_STATE_ROOT/$LBL2/squads"
-printf '{"run_id":"r2","status":"running","type":"feature","members":[{"role":"builder","suffix":"x1","wt":"wO1","agent":"claude","model":"sonnet","account":"b"}],"units":[]}' > "$DS_STATE_ROOT/$LBL2/squads/other-sq.json"
+printf '{"status":"running","type":"feature","members":[{"role":"builder","suffix":"x1","wt":"wO1","agent":"claude","model":"sonnet","account":"b"}],"units":[]}' > "$DS_STATE_ROOT/$LBL2/squads/other-sq.json"
 jq '.workers += [["wO1","working","o","b"]] | .transcripts += [["wO1","claude-sonnet-5-5"]]' "$TMP/seed-real.json" > "$TMP/seed-real2.json"
 HOSTST="$TMP/st-real" SEED="$TMP/seed-real2.json" mkdb "$LBL" "$LBL2"; render "$LBL" --json > "$TMP/real1.json"; render --json > "$TMP/realall.json"
 jt "U3: one project: b counts only its roles, users_other 1" "$TMP/real1.json" ".accounts[] | select(.account==\"b\") | .users_count==1 and (.users|length)==1 and .users_other==1" ".accounts"
@@ -933,7 +924,7 @@ eq "web: mismatch badge has title and aria-label" "$(grep -c 'title=${t} aria-la
 # neither shows no effort; a Builder reads its members.phase (NULL = build), a Lead shows none.
 mkdir -p "$TMP/st-eff"
 printf 'agent\taccount\tsession_pct\tsession_reset\tweekly_pct\tweekly_reset\tlimited_until\tupdated\tlabel\nclaude\ta\t-\t-\t-\t-\t-\t%s\ta@example.com\nmuse\tdefault\t-\t-\t-\t-\t-\t%s\tMuse\n' "$NOW" "$NOW" > "$TMP/st-eff/accounts.tsv"
-printf '{"run_id":"re","status":"running","type":"feature","members":[{"role":"lead","suffix":"","wt":"wF1","agent":"claude","model":"opus","effort":"high","account":"a"},{"role":"thinker","suffix":"","wt":"wF2","agent":"claude","model":"sonnet","effort":"low","account":"a"},{"role":"researcher","suffix":"","wt":"wF3","agent":"muse","model":"muse-wonder-1.0","effort":"medium","account":"default"},{"role":"tester","suffix":"","wt":"wF4","agent":"claude","model":"sonnet","account":"a"},{"role":"builder","suffix":"u1","wt":"wF5","agent":"claude","model":"sonnet","effort":"medium","account":"a"},{"role":"builder","suffix":"u2","wt":"wF6","agent":"muse","model":"muse-wonder-1.0","account":"default"}],"units":[]}' > "$SD/eff-sq.json"
+printf '{"status":"running","type":"feature","members":[{"role":"lead","suffix":"","wt":"wF1","agent":"claude","model":"opus","effort":"high","account":"a"},{"role":"thinker","suffix":"","wt":"wF2","agent":"claude","model":"sonnet","effort":"low","account":"a"},{"role":"researcher","suffix":"","wt":"wF3","agent":"muse","model":"muse-wonder-1.0","effort":"medium","account":"default"},{"role":"tester","suffix":"","wt":"wF4","agent":"claude","model":"sonnet","account":"a"},{"role":"builder","suffix":"u1","wt":"wF5","agent":"claude","model":"sonnet","effort":"medium","account":"a"},{"role":"builder","suffix":"u2","wt":"wF6","agent":"muse","model":"muse-wonder-1.0","account":"default"}],"units":[]}' > "$SD/eff-sq.json"
 cat > "$TMP/seed-eff.json" <<'JSON'
 {"workers":[["wF1","working","l","a"],["wF2","idle","t","a"],["wF3","idle","r","default"],["wF4","idle","te","a"],["wF5","working","b5","a",null,null],["wF6","working","b6","default",null,[["claude","opus","a","xhigh"]]]],
  "worktrees":[["wF1",null]], "phases":{"wF5":"babysit","wF6":null},
@@ -965,7 +956,7 @@ rm -f "$SD/eff-sq.json"
 # accounts (the sub marked sub). The sub's opus transcript is not read as the member's model.
 mkdir -p "$TMP/st-sub"
 printf 'agent\taccount\tsession_pct\tsession_reset\tweekly_pct\tweekly_reset\tlimited_until\tupdated\tlabel\nmuse\tdefault\t-\t-\t-\t-\t-\t%s\tMuse\nclaude\tc\t10\t-\t5\t-\t-\t%s\tc@example.com\n' "$NOW" "$NOW" > "$TMP/st-sub/accounts.tsv"
-printf '{"run_id":"rsub","status":"running","type":"feature","members":[{"role":"builder","suffix":"u9","wt":"wS9","agent":"muse","model":"muse-spark-1.3","account":"default"},{"role":"builder","suffix":"u9b","wt":"wS9b","agent":"muse","model":"muse-spark-1.3","account":"default"}],"units":[]}' > "$SD/sub-sq.json"
+printf '{"status":"running","type":"feature","members":[{"role":"builder","suffix":"u9","wt":"wS9","agent":"muse","model":"muse-spark-1.3","account":"default"},{"role":"builder","suffix":"u9b","wt":"wS9b","agent":"muse","model":"muse-spark-1.3","account":"default"}],"units":[]}' > "$SD/sub-sq.json"
 cat > "$TMP/seed-sub.json" <<'JSON'
 {"workers":[["wS9","working","b9","default",null,[["claude","opus","c"]]],["wS9b","working","b9b","default"]],
  "worktrees":[["wS9",null],["wS9b",null]],
@@ -986,7 +977,7 @@ rm -f "$SD/sub-sq.json" "$SD/real-sq.json"
 # `claude -p` reviewer runs, the observer keeps the member's own cli transcript row (never the
 # reviewer's sdk-cli one), so the row keeps its own model with a sub chip and no mismatch. A
 # member whose only transcript is headless keeps the configured label, never the reviewer's.
-printf '{"run_id":"r98","status":"running","type":"feature","members":[{"role":"builder","suffix":"u98","wt":"wS98","agent":"claude","model":"sonnet","account":"c"},{"role":"builder","suffix":"u98b","wt":"wS98b","agent":"claude","model":"sonnet","account":"c"}],"units":[]}' > "$SD/u98-sq.json"
+printf '{"status":"running","type":"feature","members":[{"role":"builder","suffix":"u98","wt":"wS98","agent":"claude","model":"sonnet","account":"c"},{"role":"builder","suffix":"u98b","wt":"wS98b","agent":"claude","model":"sonnet","account":"c"}],"units":[]}' > "$SD/u98-sq.json"
 cat > "$TMP/seed-u98.json" <<'JSON'
 {"workers":[["wS98","working","b98","c",null,[["claude","opus","c"]]],["wS98b","working","b98b","c"]],
  "worktrees":[["wS98",null],["wS98b",null]],
@@ -1007,7 +998,7 @@ rm -f "$SD/u98-sq.json"
 # system, so the member keeps its Muse account with a sub chip and no account mismatch.
 mkdir -p "$TMP/st-u98m"
 printf 'agent\taccount\tsession_pct\tsession_reset\tweekly_pct\tweekly_reset\tlimited_until\tupdated\tlabel\nmuse\tdefault\t-\t-\t-\t-\t-\t%s\tMuse\nclaude\tsystem\t-\t-\t-\t-\t-\t%s\tsystem\n' "$NOW" "$NOW" > "$TMP/st-u98m/accounts.tsv"
-printf '{"run_id":"r98m","status":"running","type":"feature","members":[{"role":"builder","suffix":"u9d","wt":"wS9d","agent":"muse","model":"muse-spark-1.3","account":"default"}],"units":[]}' > "$SD/u98m-sq.json"
+printf '{"status":"running","type":"feature","members":[{"role":"builder","suffix":"u9d","wt":"wS9d","agent":"muse","model":"muse-spark-1.3","account":"default"}],"units":[]}' > "$SD/u98m-sq.json"
 cat > "$TMP/seed-u98m.json" <<'JSON'
 {"workers":[["wS9d","working","b9d","default",null,[["claude","opus","system"]]]],
  "worktrees":[["wS9d",null]],
@@ -1024,7 +1015,7 @@ rm -f "$SD/u98m-sq.json"
 
 # A question with a suggested answer carries it (text + JSON + inbox); q8 has neither field
 # (old state) and must still render beside it.
-printf '{"run_id":"sg","status":"running","type":"feature","members":[],"units":[],"waiting_on_you":[{"id":"q9","asker":"lead","blocking":true,"question":"Use v2 API?","suggestion":"yes","why":"v1 is deprecated","since":"2026-10-08T09:00:00Z"},{"id":"q8","asker":"lead","blocking":false,"question":"a blocking decision","since":"2026-10-08T09:00:00Z"}]}' > "$SD/sugg-sq.json"
+printf '{"status":"running","type":"feature","members":[],"units":[],"waiting_on_you":[{"id":"q9","asker":"lead","blocking":true,"question":"Use v2 API?","suggestion":"yes","why":"v1 is deprecated","since":"2026-10-08T09:00:00Z"},{"id":"q8","asker":"lead","blocking":false,"question":"a blocking decision","since":"2026-10-08T09:00:00Z"}]}' > "$SD/sugg-sq.json"
 board "$LBL" > "$TMP/sugg.json"
 jt "json: question carries suggestion + why" "$TMP/sugg.json" '.squads[] | select(.topic=="sugg-sq") | .questions[0] | .suggestion == "yes" and .why == "v1 is deprecated"'
 jt "json: old question has null suggestion"  "$TMP/sugg.json" '.squads[] | select(.topic=="sugg-sq") | .questions[1] | .suggestion == null and .question == "a blocking decision"'
@@ -1036,7 +1027,7 @@ rm -f "$SD/sugg-sq.json"
 
 # A structured question (title + choices) next to an old one: the old one gets a title from its
 # first sentence and choices from its options (or its suggestion), so the overlay renders both.
-printf '%s' '{"run_id":"st","status":"running","type":"feature","members":[],"units":[],"waiting_on_you":[
+printf '%s' '{"status":"running","type":"feature","members":[],"units":[],"waiting_on_you":[
  {"id":"n1","asker":"thinker","blocking":true,"title":"Let readers see multisig wallets?","question":"Issuer gets 404.","suggestion":"Fix now","why":"wrong 404","options":["Fix now","Drop"],"choices":[{"label":"Fix now","does":"widen reads"},{"label":"Drop","does":"file a ticket"}],"since":"2026-10-08T09:00:00Z"},
  {"id":"o1","asker":"lead","blocking":false,"question":"PR3 is blocked on a decision. Brief is written: x.md; more text","options":["A","B"],"since":"2026-10-08T09:00:00Z"},
  {"id":"o2","asker":"lead","blocking":false,"question":"go?","suggestion":"go","since":"2026-10-08T09:00:00Z"},
@@ -1056,7 +1047,7 @@ rm -f "$SD/struct-sq.json"
 # Usage limit: the loop lists stuck-on-limit agents in sweep/limited.json; the board flags the
 # member and the squad. A file older than 10 min (loop not refreshing) is ignored, not trusted.
 mkdir -p "$DS_STATE_ROOT/$LBL/loop"; LS='.squads[] | select(.topic=="lim-sq")'
-printf '{"run_id":"l1","status":"running","type":"feature","members":[{"role":"lead","wt":"wtLead"},{"role":"builder","suffix":"platform","wt":"wtBp"}],"units":[]}' > "$SD/lim-sq.json"
+printf '{"status":"running","type":"feature","members":[{"role":"lead","wt":"wtLead"},{"role":"builder","suffix":"platform","wt":"wtBp"}],"units":[]}' > "$SD/lim-sq.json"
 printf '[{"wt":"wtBp","who":"builder-platform","topic":"lim-sq","line":"5-hour limit reached ∙ resets 3pm","since":1792144800}]' > "$DS_STATE_ROOT/$LBL/loop/limited.json"
 board "$LBL" > "$TMP/lim.json"
 jt "limit: member flagged"     "$TMP/lim.json" "$LS"' | .members[] | select(.wt=="wtBp") | .limited.line == "5-hour limit reached ∙ resets 3pm"'
@@ -1068,7 +1059,7 @@ board "$LBL" > "$TMP/lim2.json"
 jt "limit: stale file ignored" "$TMP/lim2.json" "$LS"' | .limited == [] and ([.members[].limited] | all(. == null))'
 # Old capacity waits never become labels; the existing at-limit indication remains.
 WU=$(( $(date +%s) + 3600 ))
-printf '{"run_id":"l1","status":"running","type":"feature","members":[{"role":"lead","wt":"wtLead"},{"role":"builder","suffix":"platform","wt":"wtBp"}],"units":[{"slug":"platform","status":"dispatched","builder_wt":"wtBp","wait_until":%s}]}' "$WU" > "$SD/lim-sq.json"
+printf '{"status":"running","type":"feature","members":[{"role":"lead","wt":"wtLead"},{"role":"builder","suffix":"platform","wt":"wtBp"}],"units":[{"slug":"platform","status":"dispatched","builder_wt":"wtBp","wait_until":%s}]}' "$WU" > "$SD/lim-sq.json"
 printf '[{"wt":"wtBp","who":"builder-platform","topic":"lim-sq","line":"5-hour limit reached","since":1792144800,"wait_until":%s}]' "$WU" > "$DS_STATE_ROOT/$LBL/loop/limited.json"
 board "$LBL" > "$TMP/lim3.json"
 jt "limit: old wait keeps the at-limit indication without a capacity label" "$TMP/lim3.json" "$LS"' | .members[] | select(.wt=="wtBp") | .limited.line == "5-hour limit reached" and .limited.wait_label == null and .limited.wait_until == null'
@@ -1085,7 +1076,7 @@ mkdir -p "$TK/$WF"
 NOWU="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 printf '%s\n' "{\"type\":\"user\",\"message\":{\"content\":\"You are the lead of squad \\\"toksq\\\".\"},\"timestamp\":\"$NOWU\"}" > "$TK/$WF/s.jsonl"
 jq -cn --arg ts "$NOWU" '{type:"assistant",timestamp:$ts,message:{id:"t1",model:"claude-opus-5-5",usage:{input_tokens:10,cache_creation_input_tokens:2000,cache_read_input_tokens:5000,output_tokens:3}}}' >> "$TK/$WF/s.jsonl"
-printf '{"run_id":"tok1","status":"running","members":[{"role":"lead","wt":"u9::%s"},{"role":"builder","wt":"wtGone"}],"units":[]}' "$WP" > "$SD/tok-sq.json"
+printf '{"status":"running","members":[{"role":"lead","wt":"u9::%s"},{"role":"builder","wt":"wtGone"}],"units":[]}' "$WP" > "$SD/tok-sq.json"
 "$ROOT/bin/lib/token-usage.sh" --by-worker --dir "$TK" > "$TMP/tokens.tsv"   # what the loop writes
 tokboard(){ DS_TOKENS_FILE="$TMP/tokens.tsv" tb "$LBL" "$@"; }
 tokboard --json > "$TMP/tok.json"
@@ -1112,7 +1103,7 @@ BP="$TMP/wtpath/ds-tok-builder-U1"
 BK="$(printf '%s' "$BP" | tr -c 'A-Za-z0-9' '-')"
 head -1 "$TMP/tokens.tsv" > "$TMP/tokens-unit.tsv"
 printf '%s\ttoksq\tlead\topus\t5\t0\t1000\t100\t0\n%s\ttoksq\tbuilder\tsonnet\t7\t0\t4000\t100\t0\n' "$WK" "$BK" >> "$TMP/tokens-unit.tsv"
-printf '{"run_id":"tok2","status":"running","members":[{"role":"lead","wt":"u9::%s"}],"units":[{"slug":"U1","status":"done","builder_wt":"b1::%s"}]}' "$WP" "$BP" > "$SD/tok-sq.json"
+printf '{"status":"running","members":[{"role":"lead","wt":"u9::%s"}],"units":[{"slug":"U1","status":"done","builder_wt":"b1::%s"}]}' "$WP" "$BP" > "$SD/tok-sq.json"
 DS_TOKENS_FILE="$TMP/tokens-unit.tsv" tb "$LBL" --json > "$TMP/toku.json"
 jt "tokens: done unit w/o member row has tokens" "$TMP/toku.json" "$T"' | .units[] | select(.slug=="U1") | .tokens.cache_write == 4000 and .tokens.turns == 7'
 jt "tokens: role split sums its rows" "$TMP/toku.json" "$T"' | .role_tokens == {"lead":1255,"thinker":0,"builders":5010,"review":0,"other":0}'
@@ -1229,7 +1220,7 @@ if BACKEND="$TMP/fakeb" "$ROOT/bin/board/board.sh" "$LBL" --html >/dev/null 2>&1
 # expose-hosted-services U3: the open exposed rows (newest first, with the probe's status/reach), the
 # legacy dev env as one entry, a gone row hidden, `running` across squads, and the text board's lines.
 mq plain running '' '[{"slug":"a","status":"dispatched"}]'
-printf '{"run_id":"run_x","status":"running","type":"testing","devenv":"http://localhost:21300 up","members":[{"role":"lead","wt":"wl"}],"units":[]}' > "$SD/manual-testing.json"
+printf '{"status":"running","type":"testing","devenv":"http://localhost:21300 up","members":[{"role":"lead","wt":"wl"}],"units":[]}' > "$SD/manual-testing.json"
 SEED_X="$TMP/seed-exposed.json"
 jq -n '{workers:[["wl","working","ds-lead"]], exposed:[
   {squad:"manual-testing",name:"app",url:"http://localhost:3000",note:"slot 2",role:"tester",ago:600,status:"up",reach:"remote"},
@@ -1618,7 +1609,7 @@ dbw "UPDATE config SET value = 'off' WHERE key = 'feedback'; UPDATE config SET v
 
 # archive-leftovers U3: a kept worktree shows the loop's check of it: look first, two commits, one differing file.
 cat > "$SD/lo-sq.json" <<'JSON'
-{"run_id":"lo","status":"running","type":"feature","members":[],"units":[{"slug":"u1","status":"dispatched","pr":"12"}],
+{"status":"running","type":"feature","members":[],"units":[{"slug":"u1","status":"dispatched","pr":"12"}],
  "leftovers":[{"wt":"w1::/tmp/wt-look","path":"/tmp/wt-look","branch":"br-look","reason":"kept: 1 uncommitted, 2 unpushed","waits_on":null,"unit":"u1","files":["a.ts"],"n_files":1,"unpushed":2,"recorded_at":"2026-10-08T09:00:00Z"}]}
 JSON
 mkdb "$LBL"
@@ -1630,7 +1621,7 @@ hasre "leftover U3: the text line says look first" "$(render "$LBL" 2>/dev/null)
 # permission-prompt-needs-you U1: a safety-check prompt's entry carries the command as its own field, so
 # the board draws it as a code block (line breaks kept) and says where it is answered.
 cat > "$SD/perm-sq.json" <<'JSON'
-{"run_id":"pm","status":"waiting-on-you","type":"feature","members":[],"units":[],"waiting_on_you":[{"id":"picker-00002222","asker":"builder-u1","blocking":true,"source":"picker","picker_kind":"permission","tool":"Bash","agent":"general-purpose","cwd":"/tmp/wt-builder","picker_answerable":false,"tool_use_id":"toolu_new00002222","title":"builder-u1 asks: run this command?","shown":"echo start\nrm -- \"$HOME/.ds-none\"","question":"```\necho start\nrm -- \"$HOME/.ds-none\"\n```\n\nin /tmp/wt-builder","choices":[{"label":"Yes","does":"let it run this once"},{"label":"No","does":"refuse it"}],"since":"2026-01-01T00:00:00Z"}]}
+{"status":"waiting-on-you","type":"feature","members":[],"units":[],"waiting_on_you":[{"id":"picker-00002222","asker":"builder-u1","blocking":true,"source":"picker","picker_kind":"permission","tool":"Bash","agent":"general-purpose","cwd":"/tmp/wt-builder","picker_answerable":false,"tool_use_id":"toolu_new00002222","title":"builder-u1 asks: run this command?","shown":"echo start\nrm -- \"$HOME/.ds-none\"","question":"```\necho start\nrm -- \"$HOME/.ds-none\"\n```\n\nin /tmp/wt-builder","choices":[{"label":"Yes","does":"let it run this once"},{"label":"No","does":"refuse it"}],"since":"2026-01-01T00:00:00Z"}]}
 JSON
 mkdb "$LBL"
 render "$LBL" --json > "$TMP/perm.json"
@@ -1644,7 +1635,7 @@ has "permission U1: the text board draws the command, a line each" "$perm_text" 
 # permission-prompt-needs-you U4: a password never shows on a permission card, even on an entry queued with it
 # still in the command, and such a card is answered in the terminal.
 cat > "$SD/pw-sq.json" <<'JSON'
-{"run_id":"pw","status":"waiting-on-you","type":"feature","members":[],"units":[],"waiting_on_you":[{"id":"picker-00004444","asker":"builder-u4","blocking":true,"source":"picker","picker_kind":"permission","tool":"Bash","picker_answerable":true,"tool_use_id":"toolu_new00004444","title":"builder-u4 asks: run this command?","shown":"PGPASSWORD=zzhunter2 psql -h db\ncurl -u admin:zzhunter2 https://bob:zzhunter2@example.com","question":"```\nPGPASSWORD=zzhunter2 psql -h db\ncurl -u admin:zzhunter2 https://bob:zzhunter2@example.com\n```","choices":[{"label":"Yes","does":"let it run this once"},{"label":"No","does":"refuse it"}],"since":"2026-01-01T00:00:00Z"}]}
+{"status":"waiting-on-you","type":"feature","members":[],"units":[],"waiting_on_you":[{"id":"picker-00004444","asker":"builder-u4","blocking":true,"source":"picker","picker_kind":"permission","tool":"Bash","picker_answerable":true,"tool_use_id":"toolu_new00004444","title":"builder-u4 asks: run this command?","shown":"PGPASSWORD=zzhunter2 psql -h db\ncurl -u admin:zzhunter2 https://bob:zzhunter2@example.com","question":"```\nPGPASSWORD=zzhunter2 psql -h db\ncurl -u admin:zzhunter2 https://bob:zzhunter2@example.com\n```","choices":[{"label":"Yes","does":"let it run this once"},{"label":"No","does":"refuse it"}],"since":"2026-01-01T00:00:00Z"}]}
 JSON
 mkdb "$LBL"
 render "$LBL" --json > "$TMP/pw.json"
@@ -1658,7 +1649,7 @@ rm -f "$SD/pw-sq.json"
 # permission-prompt-needs-you U3: the card for a prompt the screen shows, as the loop files it on a squad: in
 # Needs-you at once, naming the role, with the prompt lines, and the member whose chat it opens.
 cat > "$SD/perm-sq.json" <<'JSON'
-{"run_id":"perm","status":"running","type":"feature","members":[{"role":"builder","suffix":"u1","wt":"wperm"}],"units":[{"slug":"u1","status":"dispatched"}]}
+{"status":"running","type":"feature","members":[{"role":"builder","suffix":"u1","wt":"wperm"}],"units":[{"slug":"u1","status":"dispatched"}]}
 JSON
 "$ROOT/bin/lib/alerts.sh" "$DS_STATE_ROOT/$LBL/alerts.json" add sweep-perm-sq.builder-u1-1 "perm-sq · builder-u1 is waiting on a permission prompt" \
   $'builder-u1 is waiting on a permission prompt. Its screen shows:\nDo you want to proceed?\n1. Yes\n2. No' "pressed the key in its chat" "the role stays stuck" \
@@ -1677,7 +1668,7 @@ U7="$TMP/u7"; mkdir -p "$U7/st" "$U7/orca" "$U7/orca2" "$U7/dsd" "$U7/idle" "$U7
 { printf 'agent\taccount\tsession_pct\tsession_reset\tweekly_pct\tweekly_reset\tlimited_until\tupdated\tlabel\n'
   for a in system:Own o1:orca@example.com d1:ds@example.com gone:Gone idle:Idle busy:Busy old:Removed; do
     printf 'claude\t%s\t-\t-\t-\t-\t-\t%s\t%s\n' "${a%%:*}" "$NOW" "${a#*:}"; done; } > "$U7/st/accounts.tsv"
-printf '{"run_id":"r7","status":"running","type":"feature","members":[{"role":"builder","suffix":"u1","wt":"wU7","agent":"claude","model":"opus","account":"busy"},{"role":"lead","suffix":"","wt":"wU7L","agent":"claude","model":"opus"}],"units":[]}' > "$SD/u7-sq.json"
+printf '{"status":"running","type":"feature","members":[{"role":"builder","suffix":"u1","wt":"wU7","agent":"claude","model":"opus","account":"busy"},{"role":"lead","suffix":"","wt":"wU7L","agent":"claude","model":"opus"}],"units":[]}' > "$SD/u7-sq.json"
 printf '{"workers":[["wU7","working","b","busy"],["wU7L","working","l",null]],"worktrees":[["wU7",null]]}\n' > "$U7/seed.json"
 SEED="$U7/seed.json" HOSTST="$U7/st" mkdb "$LBL"
 acct(){ # <account> <label> <source> <config_dir|-> <login|-> <orca_listed> <is_default> <state> [removed_at]

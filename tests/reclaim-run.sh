@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# reclaim.sh — sweep each squad's run and sum the freed (settled) dispatches. --topic scopes it.
+# reclaim-run.sh — Run only (split by U17, goes with the Run code in U18: docs/backends/tests-to-delete.txt).
+# reclaim.sh sweeps each squad's run and sums the freed (settled) dispatches. --topic scopes it.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -43,5 +44,5 @@ has "--all also closes orphaned terminal tabs"   "$out" "closed 9 orphaned termi
 has "--all clears release_unknown dispatches"    "$out" "cleared 4 release_unknown"
 has "--all notes it covers closed/orphaned runs" "$out" "incl. closed/orphaned"
 
-echo "reclaim: $pass passed, $fail failed"
+echo "reclaim-run: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

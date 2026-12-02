@@ -1,5 +1,4 @@
-{
-  "run_id": "run_flow", "status": "running", "type": "feature", "repo": "path:/r/flow",
+{ "status": "running", "type": "feature", "repo": "path:/r/flow",
   "approved_plans": [],
   "worktrees": ["wtLead", "wtB2", "wtB8", "wtB9", "wtB10", "wtB11", "wtB12", "wtB13", "wtB14", "wtB15", "wtB16", "wtB17", "wtB18", "wtB19"],
   "members": [

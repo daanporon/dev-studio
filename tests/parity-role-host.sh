@@ -77,7 +77,7 @@ check() { # <name> <script> <args…>
 
 # ---- orch.sh ----
 mkdir -p "$S/fx/squads"
-printf '%s' '{"topic":"t1","run_id":"run_t1","lead_wt":"wtl","units":[]}' > "$S/fx/squads/t1.json"
+printf '%s' '{"topic":"t1","lead_wt":"wtl","units":[]}' > "$S/fx/squads/t1.json"
 O=bin/role/orch.sh
 check "orch: no args"                  $O
 check "orch: --help"                   $O --help

@@ -61,12 +61,12 @@ jq --arg t "$T" --argjson a "$(pk qp2 toolu_1 "$T" true)" --argjson b "$(pk qp3 
     {"id":"qa1","asker":"lead","blocking":false,"title":"Pick a name","question":"name?","since":"2026-10-08T09:00:00Z"},
     {"id":"qa2","asker":"lead","blocking":false,"title":"Ship it","question":"ship?","since":"2026-10-08T09:01:00Z"}]' "$SD/ans.json" > "$TMP/ans2" && mv "$TMP/ans2" "$SD/ans.json"
 jq '.waiting_on_you = []' "$SD/ans.json" > "$SD/ans-2.json"
-printf '{"run_id":"r-board-builders","status":"running","members":[{"role":"lead","wt":"wLRestart"},{"role":"builder","suffix":"platform","wt":"wtBp"}],"units":[]}' > "$SD/board-builders.json"
+printf '{"status":"running","members":[{"role":"lead","wt":"wLRestart"},{"role":"builder","suffix":"platform","wt":"wtBp"}],"units":[]}' > "$SD/board-builders.json"
 jq '.status="suspended"' "$SD/board-builders.json" > "$SD/board-builders-suspended.json"
 jq '.status="done"' "$SD/board-builders.json" > "$SD/board-builders-done.json"
 jq '.status="closed"' "$SD/board-builders.json" > "$SD/board-builders-closed.json"
 # U5: a squad with a held unit, a dependent chain and a finished unit for the /api/unit and board.json checks.
-printf '{"run_id":"r-uact","status":"running","members":[{"role":"lead","wt":"wLU"}],"units":[{"slug":"ua-held","status":"planned","hold":true,"deps":[]},{"slug":"ub-dep","status":"planned","deps":["ua-held"]},{"slug":"uc-dep","status":"planned","deps":["ub-dep"]},{"slug":"ud-open","status":"planned","deps":[]},{"slug":"ue-done","status":"done","deps":[]},{"slug":"uf-after-done","status":"planned","deps":["ue-done"]}]}' > "$SD/uact.json"
+printf '{"status":"running","members":[{"role":"lead","wt":"wLU"}],"units":[{"slug":"ua-held","status":"planned","hold":true,"deps":[]},{"slug":"ub-dep","status":"planned","deps":["ua-held"]},{"slug":"uc-dep","status":"planned","deps":["ub-dep"]},{"slug":"ud-open","status":"planned","deps":[]},{"slug":"ue-done","status":"done","deps":[]},{"slug":"uf-after-done","status":"planned","deps":["ue-done"]}]}' > "$SD/uact.json"
 # hold-cancels-queue-undo-approval U3: uact has two plans, one approved (by its path under the served root), for /api/plan.
 printf '# plan x\n' > "$SD/uact-x-plan.md"; printf '# plan y\n' > "$SD/uact-y-plan.md"
 jq --arg p "$DBR/$LBL/squads/uact-x-plan.md" '.approved_plans = [$p]' "$SD/uact.json" > "$TMP/uact.tmp" && mv "$TMP/uact.tmp" "$SD/uact.json"
@@ -1013,7 +1013,7 @@ sleep 2.1
 jt "board: the filed request is listed" <(curl -s "http://127.0.0.1:$PORT/board.json") "[.requests[] | select(.file==\"board-close-ans-$C1.txt\") | .text] == [\"board: the operator asks you to run: /ds-close-squad ans\"]"
 # U4 board-actions-as-wishes: restart, suspend, resume and reload write the loop's wishes inside the request
 # (by "board"); no `studio` request row and no board-*.txt for the Studio.
-dbw "INSERT INTO squads (project, topic, status, want, run_id, observed_at, updated_at) VALUES ('$LBL', 'wish-susp', 'suspended', 'suspended', 'r1', 1, 1)"
+dbw "INSERT INTO squads (project, topic, status, want, observed_at, updated_at) VALUES ('$LBL', 'wish-susp', 'suspended', 'suspended', 1, 1)"
 dbw "INSERT INTO members (project, squad, role, suffix, wt, status, observed_at, updated_at) VALUES ('$LBL', '_studio', 'studio', '', 'wStudioW', 'running', 1, 1)"
 wishq(){ dbq "$1" | jq -r '.[0].v'; }
 eq "request: restart a role"         "$(req "{\"project\":\"$LBL\",\"action\":\"restart\",\"topic\":\"ans\",\"role\":\"lead\"}")" "202"

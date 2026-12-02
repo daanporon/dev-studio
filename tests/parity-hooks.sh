@@ -58,7 +58,7 @@ world() {
   rm -rf "$1"; mkdir -p "$1/state/proj/squads" "$1/wtLead/.claude" "$1/wtB" "$1/wtStudio" "$1/pids"
   git init -q "$1/wtLead"; git init -q "$1/wtB"
   printf '{"studio_wt":"wtStudio"}\n' > "$1/state/proj/dispatcher.json"
-  printf '{"run_id":"run_1","status":"running","units":[{"slug":"u1","builder_wt":"wtB","status":"done"}],"members":[{"role":"lead","wt":"wtLead"},{"role":"builder","wt":"wtB","suffix":"u1"},{"role":"thinker","wt":"wtGone"}],"waiting_on_you":[]}\n' > "$1/state/proj/squads/topicA.json"
+  printf '{"status":"running","units":[{"slug":"u1","builder_wt":"wtB","status":"done"}],"members":[{"role":"lead","wt":"wtLead"},{"role":"builder","wt":"wtB","suffix":"u1"},{"role":"thinker","wt":"wtGone"}],"waiting_on_you":[]}\n' > "$1/state/proj/squads/topicA.json"
   printf '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"/x/bin/rewake-hook.sh proj topicA"}]}],"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"/mine/guard.sh"}]}]},"model":"m"}\n' > "$1/wtLead/.claude/settings.local.json"
   : > "$1/calls"
 }
@@ -116,18 +116,6 @@ same "rewake: unbound terminal, peek fails"                            FAKE_WATC
 STDIN="$TMP/stop-bad" same "rewake: unreadable hook input"             FAKE_INBOX="$TMP/in-quiet" -- $H --worktree
 STDIN="$TMP/stop" same "rewake: Builder's unit done goes dark"         FAKE_INBOX="$TMP/in-quiet" -- $H --worktree --done-check @W/state/proj/squads/topicA.json wtB
 same "rewake: --done-check without its args"                           -- $H --worktree --done-check x
-# withdb <script> <args…>: the world is rebuilt per side, so the loop db is made first, then the hook runs.
-cat > "$TMP/withdb" <<'EOS'
-#!/usr/bin/env bash
-bun -e 'import { Database } from "bun:sqlite"; const d = new Database(process.env.DS_STATE_ROOT + "/loop.db");
-  d.run("CREATE TABLE coordinators(project TEXT, squad TEXT, run_id TEXT)");
-  d.run("INSERT INTO coordinators VALUES (?,?,?),(?,?,?)", ["proj", "topicA", "run_1", "proj", "loop", ""]);' 
-exec "$(dirname "$0")/$1" "${@:2}"
-EOS
-chmod +x "$TMP/withdb"; for t in old new; do cp "$TMP/withdb" "$TMP/$t/bin/withdb"; done
-STDIN="$TMP/stop" same "rewake: a loop-owned Lead stays off"  FAKE_INBOX="$TMP/in-mail" -- withdb $H proj topicA
-STDIN="$TMP/stop" same "rewake: a loop-owned Builder stays off" FAKE_INBOX="$TMP/in-mail" CLAUDE_PROJECT_DIR=/x/ds-proj-builder-u1-topicA -- withdb $H --worktree
-STDIN="$TMP/stop" same "rewake: an unbound squad is not loop-owned" FAKE_INBOX="$TMP/in-quiet" -- withdb $H proj loop
 
 # --- picker-hook ----------------------------------------------------------------------------------
 P=hooks/picker-hook.sh
