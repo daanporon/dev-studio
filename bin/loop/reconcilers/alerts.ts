@@ -1,10 +1,12 @@
 // alerts.ts — sweep steps 5 and 8 as one reconciler (U10, R17). Ported from the removed sweep on main
 // at 0fbb8be654cda578a94410017c6a1d8c63f2e3e8 (runaway_units, reap_pickers, alert).
 //
-//   5. runaway unit: a dispatched unit whose Builder's cache_write (observed_tokens, the board's
-//      mangled worktree path, never <synthetic>) is over unit_token_x x the median of the project's
-//      done units of its tier (untagged = hard; needs 3 with spend), else over unit_token_max, gets
-//      ONE alert on its squad (key unit-tokens.<topic>.<unit>, episode unit-tokens).
+//   5. runaway unit: a dispatched unit whose Builder's weighted spend (tokens.ts `spentOf` over its
+//      observed_tokens rows, the board's mangled worktree path, never <synthetic>) is over
+//      unit_token_x x the median of the project's done units of its tier (untagged = hard; needs 3
+//      with spend), else over unit_spend_max, gets ONE alert on its squad (key
+//      unit-tokens.<topic>.<unit>, episode unit-spent). The `episodes` kinds unit-spend and runaway
+//      and the episode unit-tokens held cache_write figures (the retired unit_token_max): not read.
 //   8. picker entries: a source:"picker" entry (observed_pickers) whose picker is gone gets ONE
 //      `picker` request {op: resolve, id, squad, reason}, which the actuator (U11) carries out as
 //      `squad-state.sh resolve-question`. Gone: its picker closed (a tool_result in the transcript,
@@ -60,6 +62,7 @@ import type { Row, Store } from "../core/store.ts";
 import { limitInt } from "../settings/limits.ts";
 import { accountList } from "../capacity/pick.ts";
 import { mangle, wtPath } from "../observers/orca.ts";
+import { spentOf, type TokenRow } from "./tokens.ts";
 import { answer } from "../messages/questions.ts";
 import { liveCtx } from "./compaction.ts";
 import { skillsOf } from "./account-skills.ts";
@@ -108,12 +111,14 @@ export function sweepAlerted(store: Store, project: string, key: string, episode
   try { return (JSON.parse(String(r.state)) as string[]).includes(episode); } catch { return r.episode_key === episode; }
 }
 
-// unit_tokens: each worker's cache_write over its tokens.tsv rows; a Builder worktree is its mangled path.
-// The Builder's `<path>:review` row (its headless review session and sub-agents, U102) counts with it.
-function cacheWrites(store: Store): (wt: string) => number {
-  const by = new Map((store.db.query("SELECT worker, SUM(cache_write) AS n FROM observed_tokens WHERE model != '<synthetic>' GROUP BY worker").all() as { worker: string; n: number | null }[])
-    .map((r) => [r.worker, r.n ?? 0]));
-  return (wt) => { const k = mangle(wtPath(wt) ?? wt); return (by.get(k) ?? 0) + (by.get(`${k}:review`) ?? 0); };
+// Each worker's weighted spend over its observed_tokens rows (one per model, weighed by `spentOf`, the
+// board's squad spend); a Builder worktree is its mangled path. The Builder's `<path>:review` row (its
+// headless review session and sub-agents, U102) counts with it.
+function weightedSpend(store: Store): (wt: string) => number {
+  const by = new Map<string, number>();
+  for (const r of store.db.query("SELECT worker, model, input, cache_write, cache_read, output, cw_1h, cw_5m FROM observed_tokens WHERE model != '<synthetic>'").all() as ({ worker: string } & TokenRow)[])
+    by.set(r.worker, (by.get(r.worker) ?? 0) + spentOf(r));
+  return (wt) => { const k = mangle(wtPath(wt) ?? wt); return Math.trunc((by.get(k) ?? 0) + (by.get(`${k}:review`) ?? 0)); };
 }
 
 const mega = (n: number) => `${Math.floor(n / 1_000_000)}.${Math.floor(n / 100_000) % 10}M`;
@@ -123,14 +128,14 @@ const hours = (s: number) => (s >= 3600 ? `${(s / 3600).toFixed(1)}h` : `${Math.
 
 // U232: a unit's whole spend, or null when no full figure exists. observed_tokens only holds the
 // DS_TOKEN_DAYS window of session logs, so a figure counts as full only for a unit whose Builder started
-// inside that window. A dispatched unit's figure is written to an `episodes` row (kind unit-spend, the
+// inside that window. A dispatched unit's figure is written to an `episodes` row (kind unit-spent, the
 // highest seen, count 1 while full) so it outlives the session rows and the removed worktree; a done unit
 // reads that row, or the live rows when it never had one.
-export function unitSpend(store: Store, project: string, u: Row, now: number, record: boolean, writes = cacheWrites(store)): number | null {
+export function unitSpend(store: Store, project: string, u: Row, now: number, record: boolean, spends = weightedSpend(store)): number | null {
   const wt = String(u.builder_wt ?? "");
   if (!wt) return null;
-  const live = writes(wt);
-  const key = { project, subject: `unit-spend:${u.squad}/${u.slug}`, kind: "unit-spend" };
+  const live = spends(wt);
+  const key = { project, subject: `unit-spent:${u.squad}/${u.slug}`, kind: "unit-spent" };
   const row = store.get("episodes", key);
   const first = (store.db.query("SELECT MIN(since) AS s FROM members WHERE project = ? AND wt = ? AND since IS NOT NULL").get(project, wt) as { s: string | null } | null)?.s;
   const started = first ? Math.floor(Date.parse(first) / 1000) : NaN;
@@ -138,8 +143,15 @@ export function unitSpend(store: Store, project: string, u: Row, now: number, re
   const full = row ? Number(row.count ?? 0) === 1 && (u.status !== "dispatched" || fullNow) : fullNow;
   const figure = Math.max(live, Number(row?.state ?? 0) || 0);
   if (record && u.status === "dispatched" && (live > 0 || row))
-    store.upsert("episodes", key, { squad: String(u.squad), episode_key: "unit-spend", count: full ? 1 : 0, state: String(figure), source: "loop", started_at: Number(row?.started_at ?? now), observed_at: now });
+    store.upsert("episodes", key, { squad: String(u.squad), episode_key: "unit-spent", count: full ? 1 : 0, state: String(figure), source: "loop", started_at: Number(row?.started_at ?? now), observed_at: now });
   return full && figure > 0 ? figure : null;
+}
+
+// The `runaway-w` mark of a unit's card: the spend it was raised at, and the spend last seen while up.
+type RunawayMark = { raised: number; now: number };
+function runawayMark(r: Row | null): RunawayMark | null {
+  if (!r) return null;
+  try { return JSON.parse(String(r.state)) as RunawayMark; } catch { return null; }
 }
 
 // Is a runaway card for this unit on the board now? (the card keeps squad and unit as fields.)
@@ -150,7 +162,7 @@ function runawayCard(store: Store, project: string, squad: string, slug: string)
 
 export function runawayUnits(ctx: TickCtx): Action[] {
   const { store, project, now } = ctx, out: Action[] = [];
-  const x = limitInt(store, project, "unit_token_x", 3), max = limitInt(store, project, "unit_token_max", 20_000_000);
+  const x = limitInt(store, project, "unit_token_x", 3), max = limitInt(store, project, "unit_spend_max", 60_000_000);
   // Live squads only, as the sweep reads squads/*.json and never the archive.
   const units = store.db.query(`SELECT u.squad, u.slug, COALESCE(u.tier, 'hard') AS tier, u.builder_wt, u.status, u.pr FROM units u
     JOIN squads s ON s.project = u.project AND s.topic = u.squad
@@ -158,40 +170,40 @@ export function runawayUnits(ctx: TickCtx): Action[] {
     ORDER BY u.squad, u.ord, u.slug`).all(project) as Row[];
   const running = units.filter((u) => u.status === "dispatched");
   if (!running.length) return out;
-  const writes = cacheWrites(store); // one read of observed_tokens for the whole sweep (U242)
+  const spends = weightedSpend(store); // one read of observed_tokens for the whole sweep (U242)
   for (const u of running) {
     if (paused(store, { project, squad: String(u.squad), member: String(u.builder_wt) })) continue;
-    const cw = unitSpend(store, project, u, now, true, writes) ?? writes(String(u.builder_wt));
-    if (cw <= 0) continue;
+    const spent = unitSpend(store, project, u, now, true, spends) ?? spends(String(u.builder_wt));
+    if (spent <= 0) continue;
     // Only a done unit with a full figure counts toward the basis.
-    const done = units.filter((d) => d.status === "done" && d.tier === u.tier).map((d) => unitSpend(store, project, d, now, false, writes) ?? 0).filter((n) => n > 0).sort((a, b) => a - b);
+    const done = units.filter((d) => d.status === "done" && d.tier === u.tier).map((d) => unitSpend(store, project, d, now, false, spends) ?? 0).filter((n) => n > 0).sort((a, b) => a - b);
     let lim = max, basis = `the ${Math.floor(max / 1_000_000)}M cap`;
     if (done.length >= 3) {
       const n = done.length, med = n % 2 ? done[(n - 1) / 2] : Math.floor((done[n / 2 - 1] + done[n / 2]) / 2);
       lim = med * x;
       basis = `${x}x the median ${mega(med)} of ${n} done ${u.tier} units`;
     }
-    const key = `unit-tokens.${u.squad}.${u.slug}`, mark = { project, subject: key, kind: "runaway" };
-    const mk = store.get("episodes", mark);
+    const key = `unit-tokens.${u.squad}.${u.slug}`, mark = { project, subject: key, kind: "runaway-w" };
+    const mk = store.get("episodes", mark), seen = runawayMark(mk);
     const open = runawayCard(store, project, String(u.squad), String(u.slug));
     if (open) {                                     // the card is up: remember the spend it was last seen at
-      store.upsert("episodes", mark, { squad: String(u.squad), episode_key: String(mk?.episode_key ?? "unit-tokens"), count: Number(mk?.count ?? 1), state: String(cw), source: "loop", observed_at: now });
+      store.upsert("episodes", mark, { squad: String(u.squad), episode_key: String(mk?.episode_key ?? "unit-spent"), count: Number(mk?.count ?? 1), state: JSON.stringify({ raised: seen?.raised ?? spent, now: spent }), source: "loop", observed_at: now });
       continue;
     }
     // "looked at it" holds until the spend doubles from where it was answered; then once more.
-    let episode = "unit-tokens";
+    let episode = "unit-spent";
     if (mk) {
-      if (Number(mk.count ?? 1) >= 2 || cw < 2 * (Number(mk.state) || cw)) continue;
-      episode = "unit-tokens@2x";
-    } else if (cw <= lim) continue;
+      if (Number(mk.count ?? 1) >= 2 || spent < 2 * (seen?.now || spent)) continue;
+      episode = "unit-spent@2x";
+    } else if (spent <= lim) continue;
     const m = store.db.query("SELECT MIN(since) AS s FROM members WHERE project = ? AND wt = ? AND since IS NOT NULL").get(project, String(u.builder_wt)) as { s: string | null } | null;
     const ran = m?.s && Number.isFinite(Date.parse(m.s)) ? hours(now - Math.floor(Date.parse(m.s) / 1000)) : "an unknown time";
-    const text = `${u.slug} in ${u.squad} has spent ${mega(cw)} cache_write tokens, over ${basis}; its Builder has run ${ran}${u.pr ? `, PR ${u.pr}` : ", no PR yet"}. ` +
+    const text = `${u.slug} in ${u.squad} has spent ${mega(spent)} weighted tokens, over ${basis}; its Builder has run ${ran}${u.pr ? `, PR ${u.pr}` : ", no PR yet"}. ` +
       `What you can do: open the Builder's terminal and check it is not looping.`;
     const acts = alertAction(store, { project, squad: String(u.squad), key, episode, title: "Unit spending a lot", unit: String(u.slug), card: RUNAWAY_KIND, text,
-      option: "looked at it", why: "a Builder may be looping; check its terminal", fields: { spend: cw } });
+      option: "looked at it", why: "a Builder may be looping; check its terminal", fields: { spend: spent } });
     if (!acts.length) continue;
-    store.upsert("episodes", mark, { squad: String(u.squad), episode_key: episode, count: mk ? 2 : 1, state: String(cw), source: "loop", started_at: now, observed_at: now });
+    store.upsert("episodes", mark, { squad: String(u.squad), episode_key: episode, count: mk ? 2 : 1, state: JSON.stringify({ raised: spent, now: spent }), source: "loop", started_at: now, observed_at: now });
     out.push(...acts);
   }
   return out;
