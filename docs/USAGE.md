@@ -756,7 +756,7 @@ answer, a member that ended).
 
 - **Quick Ask:** a squad's ⋯ menu has "Ask Thinker…" (the Lead when it has no Thinker), a crew member's ⋯ menu has
   "ask…". A small box opens; type, send, and walk away. The question is at most 4000 characters.
-- **Questions:** the Questions button in the top bar (`#questions`) lists every question you asked, across squads,
+- **Questions:** the Questions button in the Squads row (`#questions`) lists every question you asked, across squads,
   latest activity first, 50 a page (`older ›` loads more), with its answer under it as markdown. Filter by state
   (waiting, new, answered), project and squad. Its top box asks too: pick the squad and member (the Thinker by default).
 - **New answers:** the "N new" chip counts answers you have not seen. It opens Questions on `new`; once the list has
