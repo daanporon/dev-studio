@@ -27,7 +27,7 @@ commit(){ mkdir -p "$(dirname "$FX/$1")"; echo "$RANDOM" >> "$FX/$1"; git -C "$F
 
 export DS_STATE_ROOT="$TMP/state"
 mkdir -p "$DS_STATE_ROOT/proj/squads"
-echo '{"run_id":"r","members":[{"role":"lead"},{"role":"builder","suffix":"x"}]}' > "$DS_STATE_ROOT/proj/squads/a.json"
+echo '{"members":[{"role":"lead"},{"role":"builder","suffix":"x"}]}' > "$DS_STATE_ROOT/proj/squads/a.json"
 MARK="$DS_STATE_ROOT/proj/squads-rev.json"
 upd(){ : > "$CALLS"; RC=0; OUT="$(DS_ROOT="$FX" bun "$FX/bin/ds.ts" update-squads-ts "$@" 2>&1)" || RC=$?; }
 wishes(){ grep -c '^ds want member' "$CALLS" || true; }
@@ -134,7 +134,7 @@ upd proj --auto
 check "a gone Studio gets no wish" 2 "$(wishes)"
 
 echo "7e. a Lead, a Thinker and a Builder: roles/builder.md alone wakes the Builder; conventions alone wake nobody; studio.md the Studio"
-echo '{"run_id":"r","members":[{"role":"thinker"}]}' > "$DS_STATE_ROOT/proj/squads/b.json"
+echo '{"members":[{"role":"thinker"}]}' > "$DS_STATE_ROOT/proj/squads/b.json"
 DS_STATE_ROOT="$DS_STATE_ROOT" bun -e "
   const { open } = await import('$ROOT/bin/loop/core/store.ts');
   const s = open(process.env.DS_STATE_ROOT); s.db.run(\"UPDATE members SET status = 'running' WHERE squad = '_studio'\"); s.close();"

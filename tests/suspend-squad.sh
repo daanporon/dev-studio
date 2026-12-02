@@ -11,7 +11,7 @@ for f in bin conventions roles AGENTS.md; do ln -s "$ROOT/$f" "$TMP/$f"; done
 S="$TMP/state"; mkdir -p "$S/fx/squads"
 echo '{"home_repo":"fx"}' > "$S/fx/dispatcher.json"
 cat > "$S/fx/squads/t1.json" <<'EOF'
-{"topic":"t1","repo":"fx","type":"feature","status":"running","run_id":"run1","lead_wt":"wtl","worktrees":["wtl"],
+{"topic":"t1","repo":"fx","type":"feature","status":"running","lead_wt":"wtl","worktrees":["wtl"],
  "members":[{"role":"lead","wt":"wtl"}],"units":[]}
 EOF
 cat > "$TMP/fakeb" <<'FAKE'

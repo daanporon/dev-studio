@@ -5,15 +5,14 @@
 //
 // It runs the state-file observer once over <root> (Lavish sessions from LAVISH_AXI_STATE_DIR, the
 // Leads' beats, usage limits, accounts, tokens), then writes the seed's rows for each label:
-//   workers    [[wt, state|null, displayName?, account?, outputAge?, subs?, dispatch?, seenAge?, dispId?, tail?]]  observed_workers (null state = gone_at set;
+//   workers    [[wt, state|null, displayName?, account?, outputAge?, subs?, dispatch?, seenAge?, tail?]]  observed_workers (null state = gone_at set;
 //              tail = the member's screen tail, read just now (the chat panel's Screen view and menu banner);
 //              outputAge = seconds since the worktree's last output, null = unknown;
 //              subs = [[agent, model, account]] live sub-agents beside its own agent (U90);
 //              dispatch = the worktree's newest dispatch status (U96, read through the U100 verdict);
 //              seenAge = seconds since that Run's dispatches were last read (default 0: just read,
-//              null = never: the verdict reads unknown and the display keeps the agent state);
-//              dispId = the worktree's newest dispatch id (a rebound check needs it))
-//   unread     [[wt, count, episodeAge?]]          the worktree's unread Run mail count; with episodeAge, the loop's open `unread`
+//              null = never: the verdict reads unknown and the display keeps the agent state))
+//   unread     [[wt, count, episodeAge?]]          the worktree's unread mail count (off Orca: that many unread `messages` rows); with episodeAge, the loop's open `unread`
 //              episode first saw it that many seconds ago (liveness.leadVerdict's "not responding" clock)
 //   gone_members [wt]                              members.status = gone (a retired member)
 //   phases     {wt: phase|null}                   members.phase (U105)
@@ -28,8 +27,6 @@
 //   events     n | [{at?, ago?, squad?, unit?, member?, kind?, payload?}]  n fixture events, or these (ago: seconds before now)
 //   picks      [{squad, suffix, reason?, wait_in?, wait_known?, slot?, account?}]  the picks row of that squad's Builder
 //              member (suffix = its unit slug); wait_in: wait_until is that many seconds from now
-//   relayed    [{squad, error?, seenAge?, forwardedAge?}]  relayed Run mail rows (an unforwarded
-//              one with an error reads as a stuck relay; ages are seconds ago)
 //   orca_age   s   the Orca rows' observed_at is that old (default 0: just seen)
 //   machine    {cores?, load1?, mem_total_kb?, mem_avail_kb?, swap_total_kb?, swap_free_kb?, psi_*?, disks?, groups?, age?}  one observed_machine row (U4); machine: false drops the table
 //   procs      [[wt, rss_kb, cpu_pct|null, procs?, project?, mem_kb?, psi_cpu?, psi_mem?, cpu_cg_pct?]]  observed_procs rows (U5, U9; project defaults to the first label; the last three null when omitted); procs: false drops the table
@@ -61,15 +58,20 @@ await stateObserver({ tokenDir: empty, lavishDir: process.env.LAVISH_AXI_STATE_D
 const orcaAt = at - (seed.orca_age ?? 0);
 s.tx(() => {
   for (const project of labels) {
-    for (const [wt, state, name, account, outputAge, subs, dispatch, seenAge, dispId, tail] of seed.workers ?? []) {
+    for (const [wt, state, name, account, outputAge, subs, dispatch, seenAge, tail] of seed.workers ?? []) {
       s.upsert("observed_workers", { project, wt }, { state: state ?? "idle", name: name ?? null, account: account ?? null, unread: 0, observed_at: orcaAt, gone_at: state == null ? orcaAt : null,
-        dispatch: dispatch ?? null, dispatch_id: dispId ?? null,
+        dispatch: dispatch ?? null,
         dispatch_seen_at: seenAge === undefined ? (dispatch != null ? orcaAt : null) : (seenAge == null ? null : at - seenAge),
         last_output_at: outputAge == null ? null : at - outputAge, tail: tail ?? null, tail_at: tail == null ? null : at,
         sub_agents: subs ? JSON.stringify(subs.map(([agent, model, subAccount, effort]: [string, string, string, string?]) => ({ agent, model, account: subAccount, ...(effort ? { effort } : {}) }))) : null });
     }
     for (const [wt, count, epAge] of seed.unread ?? []) {
       s.db.run("UPDATE observed_workers SET unread = ? WHERE project = ? AND wt = ?", [count, project, wt]);
+      // Off Orca a member's mail is its unread `messages` rows.
+      const m = s.db.query("SELECT m.squad, m.role, m.suffix FROM members m JOIN squads q ON q.project = m.project AND q.topic = m.squad WHERE m.project = ? AND m.wt = ? AND q.backend != 'orca'")
+        .get(project, wt) as { squad: string; role: string; suffix: string | null } | null;
+      for (let n = 0; m && n < count; n++) s.db.run("INSERT INTO messages (key, project, squad, to_role, to_suffix, from_role, subject, body, sent_at) VALUES (?, ?, ?, ?, ?, 'thinker', 'fx', 'fx', ?)",
+        [`fx-${wt}-${n}`, project, m.squad, m.role, m.suffix ?? "", at - (epAge ?? 0)]);
       if (epAge != null) s.upsert("episodes", { project, subject: wt, kind: "unread" }, { started_at: at - epAge, ended_at: null, count, state: "unread", source: "loop", observed_at: at });
     }
     for (const wt of seed.gone_members ?? []) s.db.run("UPDATE members SET status = 'gone' WHERE project = ? AND wt = ?", [project, wt]);
@@ -95,9 +97,6 @@ s.tx(() => {
       s.upsert("picks", { member: m.id }, { project, squad: p.squad, role: "builder", phase: "build", account: p.account ?? null, reason: p.reason ?? null,
         wait_until: p.wait_in == null ? null : at + p.wait_in, wait_known: p.wait_known ?? null, slot: p.slot ?? 0, picked_at: at });
     }
-    (seed.relayed ?? []).forEach((r: { squad?: string; error?: string; seenAge?: number; forwardedAge?: number }, i: number) =>
-      s.db.run("INSERT INTO relayed (msg_id, project, squad, run_id, seen_at, forwarded_at, error) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        [`fx-${r.squad ?? "?"}-${i}`, project, r.squad ?? null, "run_fx", at - (r.seenAge ?? 3600), r.forwardedAge == null ? null : at - r.forwardedAge, r.error ?? null]));
   }
   if (seed.machine === false) s.db.run("DROP TABLE IF EXISTS observed_machine");
   else if (seed.machine) {

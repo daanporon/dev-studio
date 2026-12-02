@@ -14,10 +14,10 @@ import json, sys
 d = json.load(open(sys.argv[1]))
 # Screen tails (chat-key-buttons U1): the tester is idle with an ordinary screen, the platform builder works with a numbered menu on its screen.
 w = {x[0]: x for x in d["workers"]}
-w["wtTe"] = ["wtTe", "waiting", "ds-tester", None, None, None, None, None, None, "● Done.\n\n> "]
-w["wtBp"] = ["wtBp", "working", "ds-bp", None, None, None, None, None, None, " Do you want to proceed?\n ❯ 1. Yes\n   2. Yes, and don't ask again\n   3. No, and tell Claude what to do differently (esc)\n"]
+w["wtTe"] = ["wtTe", "waiting", "ds-tester", None, None, None, None, None, "● Done.\n\n> "]
+w["wtBp"] = ["wtBp", "working", "ds-bp", None, None, None, None, None, " Do you want to proceed?\n ❯ 1. Yes\n   2. Yes, and don't ask again\n   3. No, and tell Claude what to do differently (esc)\n"]
 # A long unit-named builder (mobile-chat-close-hidden U1) with a live screen: its name must never push the chat's ✕ off a phone.
-w["wtLong"] = ["wtLong", "working", "ds-long", None, None, None, None, None, None, " compiling\n"]
+w["wtLong"] = ["wtLong", "working", "ds-long", None, None, None, None, None, " compiling\n"]
 d["workers"] = list(w.values())
 d["worktrees"].append(["wtLong", None])
 d["events"] = [{"ago": 60 * i, "squad": "manual-testing", "kind": k} for i, k in enumerate(["unit_dispatched", "pr_opened", "merge_waiting_on_a_long_named_reconciler_check", "member_started"])]
@@ -34,7 +34,7 @@ PY
 python3 - "$SD" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1] + "/manual-testing.json"))
-base = {k: d[k] for k in ("run_id", "task_id", "type", "autonomy", "repo")}
+base = {k: d[k] for k in ("task_id", "type", "autonomy", "repo")}
 for topic, status, q in (("zz-finished-squad", "done", []), ("zz-orca-accounts-display-and-a-long-topic", "running", [{"id": "q9", "asker": "lead", "blocking": False, "question": "a question for the long-named squad", "since": "2026-10-08T07:00:00Z"}])):
     json.dump({**base, "status": status, "worktrees": [], "members": [], "units": [], "waiting_on_you": q}, open(f"{sys.argv[1]}/{topic}.json", "w"))
 PY

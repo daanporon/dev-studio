@@ -1,4 +1,5 @@
 // Explicit opt-in: real Orca Builder and disposable PR; never runs in the fake suite.
+// Deleted in U18: it cancels a real Orca Run Builder (docs/backends/tests-to-delete.txt).
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir, homedir } from "node:os";
 import { join, dirname } from "node:path";

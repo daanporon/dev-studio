@@ -265,12 +265,10 @@ check "type defaults to feature" "feature" "$("$SS" "$f" get | jq -r '.type')"
 "$SS" "$f" set-type "testing" >/dev/null
 check "set-type round-trips" "testing" "$("$SS" "$f" get | jq -r '.type')"
 
-# 5c. run_id and autonomy round-trip; autonomy defaults to checkpoints.
+# 5c. autonomy round-trips and defaults to checkpoints.
 f="$(tmp)"; rm -f "$f"
 check "autonomy defaults to checkpoints" "checkpoints" "$("$SS" "$f" get | jq -r '.autonomy')"
-"$SS" "$f" set-run "run_abc" >/dev/null
 "$SS" "$f" set-autonomy "lfg" >/dev/null
-check "set-run round-trips" "run_abc" "$("$SS" "$f" get | jq -r '.run_id')"
 check "set-autonomy round-trips" "lfg" "$("$SS" "$f" get | jq -r '.autonomy')"
 
 # 5d. units: add-unit is an idempotent upsert; set-unit-status transitions + records builder.
@@ -1491,7 +1489,7 @@ if [ -z "${SQUAD_STATE_MARKED:-}" ]; then
   check "marked: a bad --via exits 2"            "2" "$("$SS" "$S" resolve-question q2 --via nope >/dev/null 2>&1; echo $?)"
   # U146: ready-units hands out only the unit a free Builder slot goes to (max_builders). s's Builder u1
   # is live (running, not observed yet), so limit 2 leaves one slot: only the older of t's two units.
-  T2="$MK/p/squads/t.json"; "$SS" "$T2" set-run r-t >/dev/null 2>&1
+  T2="$MK/p/squads/t.json"; "$SS" "$T2" set-type feature >/dev/null 2>&1
   "$SS" "$T2" add-unit ta "" /p.md >/dev/null 2>&1; "$SS" "$T2" add-unit tb "" /p.md >/dev/null 2>&1
   check "max_builders unset: every unblocked unit is ready" "ta tb" "$("$SS" "$T2" ready-units | paste -sd' ' -)"
   sqlw() { "${bun:-bun}" -e 'const { Database } = require("bun:sqlite"); new Database(process.argv[1]).run(process.argv[2]);' "$MK/loop.db" "$1"; }
@@ -1500,8 +1498,8 @@ if [ -z "${SQUAD_STATE_MARKED:-}" ]; then
   sqlw "UPDATE config SET value = '1' WHERE key = 'max_builders'"
   check "at the limit no unit is ready" "" "$("$SS" "$T2" ready-units | paste -sd' ' -)"
   sqlw "DELETE FROM config WHERE key = 'max_builders'"
-  rm -f "$S"; "$SS" "$S" set-run r-new >/dev/null 2>&1   # close-squad.sh removes the file; a re-spawn reuses the topic
-  check "marked: a removed file starts from the default" "r-new null 0 0" "$(jq -r '"\(.run_id) \(.task_id) \(.units | length) \(.waiting_on_you | length)"' "$S")"
+  rm -f "$S"; "$SS" "$S" set-type testing >/dev/null 2>&1   # close-squad.sh removes the file; a re-spawn reuses the topic
+  check "marked: a removed file starts from the default" "testing null 0 0" "$(jq -r '"\(.type) \(.task_id) \(.units | length) \(.waiting_on_you | length)"' "$S")"
   check "marked: its open question is answered via reality" "reality" "$(sql "SELECT answered_via FROM questions WHERE id = 'q2'")"
   unset DS_STATE_ROOT
   check "unmarked: resolve-question --answer exits 0" "0" "$("$SS" "$U" resolve-question q1 --answer x >/dev/null 2>&1; echo $?)"
