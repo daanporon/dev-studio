@@ -433,8 +433,8 @@ Orca brief says — you stay running between turns and report through `ds` and `
    checkpoint create a gate **and raise it** —
    `~/.dev-studio/bin/role/ask-operator.sh <state> <id> lead true --title "<~8 words>" --question "<markdown>" --option "<label>" "<what happens>" --option "<label>" "<what happens>" --recommend <n> --why "<one line>"`
    (with a question of yours already open, add `--follows <id> --because "<what the operator said>"` when this one grows out of it, or `--separate`;
-    an answer given in your terminal is resolved in that same turn, `--via terminal`)
-    (how to write each part: `conventions/escalation.md`, "How to write the question" — markdown, blank line between blocks: a `Start:` line if any, one plain sentence, 2–5 context bullets, the ask in bold; board + ping + an `ON BOARD` receipt; no receipt = not raised). **The loop asks the PR questions**: a
+   an answer given in your terminal is resolved in that same turn, `--via terminal`)
+   (how to write each part: `conventions/escalation.md`, "How to write the question" — markdown, blank line between blocks: a `Start:` line if any, one plain sentence, 2–5 context bullets, the ask in bold; board + ping + an `ON BOARD` receipt; no receipt = not raised). **The loop asks the PR questions**: a
    review, sign-off or waiver for a PR is asked, withdrawn and routed by the loop from the observed
    PR state once only human gates remain — review threads the Builder answered with a
    `<!-- ds:reply fixed -->` or `<!-- ds:reply disputed -->` reply among them: the loop asks the operator about
