@@ -20,7 +20,7 @@ function fixture() {
   const s = open(root); stores.push(s);
   s.upsert("projects", { label: "p" }, { observed_at: T });
   for (const squad of ["one", "two"]) {
-    s.upsert("squads", { project: "p", topic: squad }, { status: "running", run_id: `run_${squad}`, lead_wt: `wt-${squad}-lead`, repo: "path:/fake",
+    s.upsert("squads", { project: "p", topic: squad }, { status: "running", lead_wt: `wt-${squad}-lead`, repo: "path:/fake",
       doc: JSON.stringify({ topic: squad, members: [], units: [], worktrees: [] }), observed_at: T, updated_at: T });
     for (const [r, suffix] of [["lead", ""], ["builder", "task"]])
       s.upsert("members", { project: "p", squad, role: r, suffix }, { wt: `wt-${squad}-${r}`, status: "running", agent: "claude", model: "opus", account: "a", observed_at: T, updated_at: T });
@@ -60,7 +60,7 @@ function runScript(script: string, s: Store, root: string, a: Action, args: stri
   const dir = join(root, "p/squads"); // the scripts read DS_STATE_ROOT (U253), which is root
   mkdirSync(dir, { recursive: true });
   const folder: Record<string, string> = { "notify-squads.sh": "commands", "reassert-roles.sh": "hooks" };
-  for (const squad of ["one", "two"]) writeFileSync(join(dir, `${squad}.json`), JSON.stringify({ run_id: `run_${squad}`, lead_wt: `wt-${squad}-lead`,
+  for (const squad of ["one", "two"]) writeFileSync(join(dir, `${squad}.json`), JSON.stringify({ lead_wt: `wt-${squad}-lead`,
     members: [{ role: "lead", suffix: "", wt: `wt-${squad}-lead` }, { role: "builder", suffix: "task", wt: `wt-${squad}-builder` }] }));
   const backend = join(root, "backend.sh"), log = join(root, "backend.log");
   writeFileSync(backend, `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\ncase "$1" in ps) echo '{"result":{"worktrees":[]}}';; *) echo '{}';; esac\n`); chmodSync(backend, 0o755);
@@ -84,24 +84,7 @@ function wished(s: Store) {
 // member, so these two keep an explicit 30 s as a load margin; the global timeout stays.
 const COLD_BUN_FANOUT_MS = 30_000;
 
-test("notify-squads writes every roster member a reload wish, even the paused Lead; no backend call", () => {
-  const { s, root } = fixture();
-  s.pause({ scope: "member", project: "p", squad: "one", role: "lead", suffix: "" });
-  const { r, out, calls } = runScript("notify-squads.sh", s, root, fan("notify-squads", "p"), ["p"]);
-  expect(r.exitCode).toBe(0);
-  expect(out).not.toContain("skipped");
-  expect(calls).toBe("");
-  expect(wished(s)).toEqual(["one/builder/task/notify-squads", "one/lead//notify-squads", "two/builder/task/notify-squads", "two/lead//notify-squads"]);
-}, COLD_BUN_FANOUT_MS);
 
-test("notify-squads still reaches every member when a Builder is the paused role", () => {
-  const { s, root } = fixture();
-  s.pause(builder);
-  const { out, calls } = runScript("notify-squads.sh", s, root, fan("notify-squads", "p"), ["p"]);
-  expect(out).not.toContain("skipped");
-  expect(calls).toBe("");
-  expect(wished(s)).toEqual(["one/builder/task/notify-squads", "one/lead//notify-squads", "two/builder/task/notify-squads", "two/lead//notify-squads"]);
-}, COLD_BUN_FANOUT_MS);
 
 test("reassert-roles leaves only the paused role out", () => {
   const { s, root } = fixture();

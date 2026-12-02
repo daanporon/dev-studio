@@ -25,7 +25,7 @@ function setup(limits: Record<string, string>) {
   importConfig(s, root, conv);   // the shipped crit lines
   for (const p of ["p", "other"]) s.upsert("projects", { label: p }, { observed_at: NOW });
   const squad = (topic: string, set: Row = {}) =>
-    s.upsert("squads", { project: "p", topic }, { status: "running", run_id: `run_${topic}`, repo: "path:/r/p", lead_wt: `wt_lead_${topic}`, observed_at: NOW, updated_at: NOW, doc: JSON.stringify({ task_id: topic, run_id: `run_${topic}`, repo: "path:/r/p", status: "running", approved_plans: [] }), ...set });
+    s.upsert("squads", { project: "p", topic }, { status: "running", repo: "path:/r/p", lead_wt: `wt_lead_${topic}`, observed_at: NOW, updated_at: NOW, doc: JSON.stringify({ task_id: topic, repo: "path:/r/p", status: "running", approved_plans: [] }), ...set });
   for (const [k, v] of Object.entries(limits)) s.upsert("config", { project: "p", file: "limits.conf", key: k }, { value: v, observed_at: NOW });
   const unit = (squad: string, slug: string, status: string, set: Row = {}) =>
     s.upsert("units", { project: "p", squad, slug }, { status, builder_wt: "", tier: "standard", deps: "[]", observed_at: NOW, updated_at: NOW, doc: JSON.stringify({ slug, status }), ...set });

@@ -29,8 +29,9 @@ function setup() {
   cpSync(FIXTURE, state, { recursive: true });
   writeFileSync(join(state, ".loop-migrated"), "");
   const file = join(state, "fx", "squads", "demo.json");
-  const doc = JSON.parse(readFileSync(file, "utf8").replaceAll(OLD, `local::${wts}/`));
-  doc.run_id = ""; doc.task_id = "";
+  // A squad off Orca keeps no Orca ids: the fixture's Run and task fields are left out of the copy.
+  const doc = Object.fromEntries(Object.entries(JSON.parse(readFileSync(file, "utf8").replaceAll(OLD, `local::${wts}/`)))
+    .filter(([k]) => !k.endsWith("_id")));
   writeFileSync(file, JSON.stringify(doc, null, 2));
   const wt = (name: string) => `${wts}/${name}`;
   for (const m of doc.members) mkdirSync(String(m.wt).slice("local::".length), { recursive: true });
@@ -163,7 +164,6 @@ const TMUX = Bun.which("tmux");
     expect(t.ok).toBe(true);
     const me = { ...env, DS_BACKEND: "tmux", DS_MEMBER: "fx/demo/lead", DS_WT: cwd };
     const tick = run([join(ROOT, "bin", "lib", "watch.sh"), "fx", "demo", "500"], me, cwd);
-    expect(tick.err).not.toContain("no run_id");
     expect(tick.rc).toBe(0);
     expect(tick.out).toContain("no Run: the squad runs on tmux");
     expect(tick.out).toContain("TEAM:");

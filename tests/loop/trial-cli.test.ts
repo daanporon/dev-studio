@@ -62,7 +62,7 @@ test("snapshot: members with gen and agent pids, worktree rows, Orca's nesting, 
   expect(r.err).toBe("");
   expect(r.code).toBe(0);
   const j = JSON.parse(r.out);
-  expect(j.squad).toMatchObject({ backend: "orca-lite", worktree_provider: "orca", run_id: null });
+  expect(j.squad).toMatchObject({ backend: "orca-lite", worktree_provider: "orca" });
   expect(j.loop.pid).toBe(process.pid);
   expect(j.loop.rss_mb).toBeGreaterThan(0);
   expect(j.spawns.total).toBe(3);

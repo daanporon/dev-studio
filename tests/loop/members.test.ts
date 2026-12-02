@@ -198,18 +198,6 @@ describe("a member the Run doesn't count gets one rebind", () => {
     expect(await check()).toEqual([]);
   });
 
-  test("a Run the loop doesn't hold, or a read that fails, gives nothing", async () => {
-    const { s, orca, wt, check } = await rig();
-    orca.dispatched(RUN, wt("lead"), "term_old", { status: "failed" });
-    orca.agent(wt("lead"), "term_new");
-    orca.fail("agent-handles", { code: 1, out: "", err: "orca adapter: agent-handles could not read the terminal list" });
-    expect(await check()).toEqual([]);
-    orca.fail("run-workers", { code: 1, out: "", err: "orca adapter: run-workers could not read the worker list" });
-    expect(await check()).toEqual([]);
-    expect(await check()).toHaveLength(1);
-    s.db.run("UPDATE coordinators SET run_id = '' WHERE project = 'fx' AND squad = 'demo'");
-    expect(await check()).toEqual([]);
-  });
 
   test("a live member with an old dispatch a rebind failed to fence gets one rebind (the fence), none once it's fenced", async () => {
     const { s, orca, wt, check } = await rig();

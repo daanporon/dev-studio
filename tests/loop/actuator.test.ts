@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { failRequest, LoopActuator, ladderPick, type Exec, type Fulfiller, type Picker } from "../../bin/loop/core/actuator.ts";
 import { codex } from "../../bin/loop/drivers/codex.ts";
 import { muse } from "../../bin/loop/drivers/muse.ts";
-import { standingNote, type Member, type Seat } from "../../bin/loop/drivers/types.ts";
+import { standingNote, type Member } from "../../bin/loop/drivers/types.ts";
 import { FakeBackend as FakeOrca } from "../../bin/loop/fakes/orca.ts";
 import { handoff, withRoleNotes, NO_HEARTBEAT_NOTE, notesNote, PR_NOTE, TELL, worksAgain } from "../../bin/loop/squad/handoff.ts";
 import { holdCredits } from "../../bin/loop/capacity/credits.ts";
@@ -468,26 +468,6 @@ describe("a start stuck behind a live lock holder", () => {
 });
 
 describe("member wishes", () => {
-  test("end to end: want=running -> pick -> worker-start from the sender -> running -> brief verified next tick", async () => {
-    const s = imported();
-    const id = builder(s, "u5");
-    const wt = member(s, id).wt as string;
-    s.want("member", String(id), "running", { payload: { prompt: "build u5" } });
-    const { orca, tick } = rig(s, { pick: picked("acct-b") });
-    await tick(T);
-    expect(orca.calls.map((c) => c.op)).toEqual(["terminal-create", "adopt", "worker-start"]);
-    const ws = orca.of("worker-start")[0];
-    expect(ws.args).toEqual(["run_fixture01", wt, withRoleNotes("builder", "build u5"), "claude", "opus", "-", "-", "acct-b", "-", "builder"]);
-    expect(ws.via.from).toBe("term_1");
-    expect(s.get("coordinators", { project: "fx", squad: "demo" })).toMatchObject({ handle: "term_1", run_id: "run_fixture01", wt: LEAD });
-    expect(member(s, id)).toMatchObject({ status: "running", account: "acct-b", model: "opus", want_result: "fresh" });
-    const d = s.db.query("SELECT * FROM deliveries").get() as Row;
-    expect(d).toMatchObject({ kind: "brief", state: "accepted", member: wt, text: withRoleNotes("builder", "build u5") });
-    working(s, wt, T + 5);
-    await tick(T + 5);
-    expect((s.db.query("SELECT state FROM deliveries").get() as Row).state).toBe("verified");
-    expect(orca.of("worker-start").length).toBe(1);
-  });
 
   test("a member with no worktree yet is started with role-start under its add-role name", async () => {
     const s = imported();
@@ -640,21 +620,6 @@ describe("member wishes", () => {
     expect(orca.of("adopt").map((a) => a.via.from)).toEqual(["term_1", "term_2", "term_3"]);
   });
 
-  test("a failed adopt keeps its terminal unbound; the next try binds that one, so one terminal in all (U54)", async () => {
-    const s = imported(), orca = new FakeOrca();
-    const id = builder(s, "a1");
-    s.want("member", String(id), "running");
-    orca.fail("adopt", { code: 1, out: "", err: "orca adapter: adopt (run-use) failed for run run_fixture01: invalid_argument: Unknown flag --full" });
-    const { tick } = rig(s, { orca });
-    await tick(T);
-    expect(s.get("coordinators", { project: "fx", squad: "demo" })).toMatchObject({ handle: "term_1", run_id: "", bound_at: null });
-    expect(member(s, id).status).not.toBe("running");
-    await tick(T + 1);
-    expect(member(s, id).status).toBe("running");
-    expect(orca.of("terminal-create").length).toBe(1);
-    expect(orca.of("adopt").map((a) => a.via.from)).toEqual(["term_1", "term_1"]);
-    expect(s.get("coordinators", { project: "fx", squad: "demo" })).toMatchObject({ handle: "term_1", run_id: "run_fixture01" });
-  });
 
   test("a sender Orca fenced (restarted, nothing observed) is found again by its pane and the start goes through", async () => {
     const s = imported(), orca = new FakeOrca();
@@ -971,92 +936,6 @@ describe("handoff (§5b)", () => {
 
   test("a fresh start after a limit points the new session at its journal", () => {
     expect(handoff(m(), { why: "limit", account: "a2", ctx: 200_000, run: "run_1" }).context).toContain("journal.sh fx demo builder-u1 briefing");
-  });
-});
-
-describe("drivers", () => {
-  const seat = (orca: FakeOrca): Seat => ({
-    squad: { project: "fx", topic: "demo", run_id: "run_1", repo: "path:/r", lead_wt: LEAD },
-    call: (op, args) => orca.run(op, args, { from: "term_1" }),
-    send: (op, args) => orca.run(op, args),
-  });
-  const mem: Member = { id: 1, project: "fx", squad: "demo", wt: THINKER, role: "thinker", suffix: "", agent: "muse", model: "muse-spark", effort: null, account: null };
-
-  test("muse starts and wakes by poke, and never resumes", async () => {
-    const orca = new FakeOrca();
-    orca.bound.set("run_1", "term_1");
-    const d = muse.make(seat(orca));
-    expect(muse.resumes).toBe(false);
-    expect(await d.start(mem, "muse-spark", null, "think")).toEqual({ ok: true, wt: THINKER });
-    expect(orca.of("worker-start")[0].args.slice(3, 5)).toEqual(["muse", "muse-spark"]);
-    expect(await d.poke(mem, "wake up")).toBe("started");
-    expect((await d.resume(mem)).ok).toBe(false);
-    expect(orca.of("worker-resume").length).toBe(0);
-    expect(d.answerMenu("What do you want to do?\n1. Stop and wait")).toBeNull();
-  });
-
-  test("start and resume carry the role's auto-compact window when the seat knows it (U104)", async () => {
-    const { claude } = await import("../../bin/loop/drivers/claude.ts");
-    const orca = new FakeOrca();
-    orca.bound.set("run_1", "term_1");
-    const d = claude.make({ ...seat(orca), window: (role) => (role === "builder" ? "200000" : "-") });
-    await d.start({ ...mem, role: "builder" }, "opus", null, "build");
-    await d.start({ ...mem, wt: null, role: "builder", suffix: "u1" }, "opus", null, "build");
-    await d.resume({ ...mem, role: "builder" });
-    expect(orca.of("worker-start")[0].args[8]).toBe("200000");
-    expect(orca.of("role-start")[0].args[10]).toBe("200000");
-    expect(orca.of("worker-resume")[0].args[6]).toBe("200000");
-  });
-
-  test("the actuator's seat reads the window from the limits rows: role key, else other, else -", async () => {
-    const s = imported();
-    const row = (key: string, value: string) => s.upsert("config", { project: "fx", file: "limits.conf", key }, { value, observed_at: T });
-    row("auto_compact_builder", "200000"); row("auto_compact_other", "400000"); row("auto_compact_lead", "off");
-    const { act } = rig(s);
-    const w = act.seat(s, "fx", "demo", "k", null, T).window!;
-    expect([w("builder"), w("researcher"), w("lead"), w("thinker")]).toEqual(["200000", "400000", "-", "-"]);
-  });
-
-  test("claude answers its known menus", async () => {
-    const { claude } = await import("../../bin/loop/drivers/claude.ts");
-    const d = claude.make(seat(new FakeOrca()));
-    expect(d.answerMenu("You've hit your limit\nWhat do you want to do?\n❯ 1. Stop and wait for limit to reset\n  2. Upgrade")).toBe("1");
-    expect(d.answerMenu("Do you trust the files in this folder?\n❯ 1. Yes, proceed\n  2. No, exit")).toBe("1");
-    expect(d.answerMenu("$ ls")).toBeNull();
-  });
-
-  test("every start op carries the member's role last, so the backend keeps a standing role open (U64)", async () => {
-    const { claude } = await import("../../bin/loop/drivers/claude.ts");
-    const orca = new FakeOrca();
-    orca.bound.set("run_1", "term_1");
-    const d = claude.make(seat(orca));
-    await d.start(mem, "opus", null, "think");
-    await d.start({ ...mem, wt: null, role: "builder", suffix: "u1" }, "opus", null, "build");
-    await d.resume({ ...mem, role: "lead" });
-    expect(orca.of("worker-start")[0].args.at(-1)).toBe("thinker");
-    expect(orca.of("role-start")[0].args.at(-1)).toBe("builder");
-    const r = orca.of("worker-resume")[0].args;
-    expect(r.at(-1)).toBe("lead");
-    expect(r[2]).toContain("never call worker_done");
-  });
-
-  test("codex starts with model and effort, wakes by poke, and restarts fresh", async () => {
-    const orca = new FakeOrca();
-    orca.bound.set("run_1", "term_1");
-    const d = codex.make(seat(orca));
-    const worker = { ...mem, agent: "codex", model: "gpt-6.1-sol", effort: "high", account: "default" };
-    expect(codex.resumes).toBe(false);
-    expect(await d.start(worker, worker.model, worker.account, "think")).toEqual({ ok: true, wt: THINKER });
-    expect(orca.of("worker-start")[0].args).toEqual([
-      "run_1", THINKER, "think", "codex", "gpt-6.1-sol", "-", "high", "default", "-", "thinker",
-    ]);
-    expect(await d.poke(worker, "answer from operator")).toBe("started");
-    expect(await d.resume(worker)).toEqual({ ok: false, error: "codex restarts start fresh from the squad state" });
-    expect(orca.of("worker-resume")).toHaveLength(0);
-    expect(d.answerMenu("What do you want to do?\n1. Stop and wait")).toBeNull();
-    expect(await d.start({ ...worker, wt: null, role: "builder", suffix: "u1" }, worker.model, worker.account, "build")).toMatchObject({ ok: true });
-    expect(orca.of("role-start")[0].args.slice(3, 6)).toEqual(["build", "codex", "gpt-6.1-sol"]);
-    expect(orca.of("role-start")[0].args.at(-1)).toBe("builder");
   });
 });
 

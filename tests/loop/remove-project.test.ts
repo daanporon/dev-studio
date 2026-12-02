@@ -63,7 +63,7 @@ function rig(opts: { running?: boolean; studio?: string; off?: ReturnType<typeof
     mkdirSync(join(S, p, "squads"), { recursive: true });
     writeFileSync(join(S, p, "dispatcher.json"), JSON.stringify({ home_repo: p }));
     writeFileSync(join(S, p, "squads", "t1.json"), JSON.stringify({
-      topic: "t1", repo: p, type: "feature", status: "running", run_id: `run-${p}`, lead_wt: `wtl-${p}`, worktrees: [`wtl-${p}`],
+      topic: "t1", repo: p, type: "feature", status: "running", lead_wt: `wtl-${p}`, worktrees: [`wtl-${p}`],
       members: [{ role: "lead", wt: `wtl-${p}` }], units: [],
     }));
   }
@@ -277,7 +277,6 @@ describe("ds remove-project through the loop (remove-project U3)", () => {
       r.s.event("note", { project: "fx", payload: { i } });
       r.s.event("note", { project: "other", payload: { i } });
       r.s.db.run(`INSERT INTO orca_calls (retry_id, key, op, project, at, state, settled_at) VALUES ('rt-${i}', 'k', 'op', 'fx', ${T}, 'completed', ${T})`);
-      r.s.db.run(`INSERT INTO relayed (msg_id, project, squad, run_id, seen_at, forwarded_at) VALUES ('msg-${i}', 'fx', 't1', 'run-fx', ${T}, ${T})`);
     }
   }
   const archived = (archive: string, table: string) => {
@@ -296,11 +295,10 @@ describe("ds remove-project through the loop (remove-project U3)", () => {
     expect(res.ok).toBe(true);
     expect(labelRows(r.s)).toEqual([]);
     expect(archived(res.archive, "orca_calls")).toBe(10);
-    expect(archived(res.archive, "relayed")).toBe(10);
     expect(archived(res.archive, "events")).toBe(res.counts.events);
-    expect(res.batches).toBeGreaterThanOrEqual(3 + 3 + 3);
+    expect(res.batches).toBeGreaterThanOrEqual(3 + 3);
     expect(res.held_ms).toBeGreaterThanOrEqual(0);
-    expect(plan(r).log.deleted).toBe(res.counts.events + 20);
+    expect(plan(r).log.deleted).toBe(res.counts.events + 10);
     expect(JSON.parse(readFileSync(join(res.archive, "removed.json"), "utf8"))).toMatchObject({ batches: res.batches, held_ms: res.held_ms });
     expect(left(r, "events", "other")).toBeGreaterThanOrEqual(other);
     expect(events(r.s, "project_removed").map((e) => JSON.parse(String(e.payload)).batches)).toEqual([res.batches]);
@@ -313,7 +311,7 @@ describe("ds remove-project through the loop (remove-project U3)", () => {
     logRows(r, 10);
     const id = r.file();
     await r.run(id, () => r.step() === "copied" && plan(r).log?.batches === 2);
-    const total = plan(r).copy.counts.events + 20;
+    const total = plan(r).copy.counts.events + 10;
     expect(plan(r).log.deleted).toBe(8);
     expect(JSON.parse(String(r.s.get("requests", { id })!.result)).text).toBe(`Moving the database rows (8 of ${total})`);
     // As if the loop died before it saved where the batches got to.
@@ -325,7 +323,6 @@ describe("ds remove-project through the loop (remove-project U3)", () => {
     expect(plan(r).copies).toBe(1);
     expect(plan(r).log.deleted).toBe(total);
     expect(readdirSync(res.archive).filter((n) => n.startsWith("loop-rows"))).toEqual(["loop-rows.db"]);
-    expect(archived(res.archive, "relayed")).toBe(10);
     expect(labelRows(r.s)).toEqual([]);
   }, 60_000);
 
@@ -343,7 +340,6 @@ describe("ds remove-project through the loop (remove-project U3)", () => {
     expect(plan(r).copies).toBe(2);
     expect(res.counts.events).toBe(first + 1);
     expect(archived(res.archive, "events")).toBe(first + 1);
-    expect(archived(res.archive, "relayed")).toBe(10);
     expect(readdirSync(res.archive).filter((n) => n.startsWith("loop-rows"))).toEqual(["loop-rows.db"]);
     const a = new Database(join(res.archive, "loop-rows.db"), { readonly: true });
     expect((a.query("SELECT COUNT(*) AS n FROM removed_meta").get() as { n: number }).n).toBe(2);

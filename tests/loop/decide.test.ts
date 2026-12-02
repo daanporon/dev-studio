@@ -24,7 +24,7 @@ function fixture(squad: Row = { status: "running" }): Store {
   const root = mkdtempSync(join(tmpdir(), "decide-")); roots.push(root);
   const s = open(root); stores.push(s);
   s.upsert("projects", { label: "p" }, { observed_at: 1 });
-  s.upsert("squads", { project: "p", topic: "one" }, { run_id: "run_one", repo: "path:/fake", observed_at: 1, updated_at: 1, ...squad });
+  s.upsert("squads", { project: "p", topic: "one" }, { repo: "path:/fake", observed_at: 1, updated_at: 1, ...squad });
   return s;
 }
 // A member; `unit`: a Builder's unit status (suffix = slug). `presence`: its observed worker.

@@ -64,7 +64,7 @@ test("the board: a project's ticket_url links its [ID] titles; a project without
     for (const p of ["p", "q"]) {
       mkdirSync(join(root, p, "squads"), { recursive: true });
       const units = [{ slug: "u1", status: "planned", deps: [], title: "[ABC-12] Do the thing" }, { slug: "u2", status: "planned", deps: [], title: "Do the thing [ABC-12]" }];
-      writeFileSync(join(root, p, "squads", "a.json"), JSON.stringify({ task_id: "a", run_id: `run_${p}`, repo: `path:/r/${p}`, status: "running", members: [], units, worktrees: [] }));
+      writeFileSync(join(root, p, "squads", "a.json"), JSON.stringify({ task_id: "a", repo: `path:/r/${p}`, status: "running", members: [], units, worktrees: [] }));
     }
     const r = spawnSync(join(import.meta.dir, "../../bin/ds"), ["import"], { env: { ...process.env, DS_STATE_ROOT: root }, encoding: "utf8" });
     expect(r.status).toBe(0);

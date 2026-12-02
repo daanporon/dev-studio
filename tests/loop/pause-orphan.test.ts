@@ -14,7 +14,7 @@ function acme() {
   const root = mkdtempSync(join(tmpdir(), "pause-orphan-")); roots.push(root);
   const s = open(root); stores.push(s);
   s.upsert("projects", { label: "p" }, { observed_at: 1 });
-  for (const q of ["one", "two"]) s.upsert("squads", { project: "p", topic: q }, { status: "running", run_id: `run_${q}`, observed_at: 1, updated_at: 1 });
+  for (const q of ["one", "two"]) s.upsert("squads", { project: "p", topic: q }, { status: "running", observed_at: 1, updated_at: 1 });
   for (const [slug, want, status, ust] of [["u2", "gone", "gone", "cancelled"], ["u3", "running", "running", "dispatched"]]) {
     s.upsert("members", { project: "p", squad: "one", role: "builder", suffix: slug }, { wt: `wt_${slug}`, status, want, observed_at: 1, updated_at: 1 });
     s.upsert("units", { project: "p", squad: "one", slug }, { status: ust, builder_wt: `wt_${slug}`, observed_at: 1, updated_at: 1 });

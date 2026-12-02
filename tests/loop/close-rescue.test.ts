@@ -60,7 +60,7 @@ function rig(o: { lavish?: boolean; suspend?: boolean; files?: Record<string, st
     mkdirSync(join(wt, rel, ".."), { recursive: true }); writeFileSync(join(wt, rel), body);
   }
   writeFileSync(join(S, "fx", "dispatcher.json"), '{"home_repo":"fx"}');
-  writeFileSync(join(S, "fx", "squads", "t1.json"), JSON.stringify({ topic: "t1", repo: "fx", type: "feature", status: "running", run_id: "run1", lead_wt: "wtl",
+  writeFileSync(join(S, "fx", "squads", "t1.json"), JSON.stringify({ topic: "t1", repo: "fx", type: "feature", status: "running", lead_wt: "wtl",
     worktrees: ["wtl", "wtb"], members: [{ role: "lead", wt: "wtl" }, { role: "builder", suffix: "u1", wt: "wtb" }], units: [{ slug: "u1", status: "done", tier: "hard", builder_wt: "wtb", pr: "7" }] }));
   const s = open(S); stores.push(s); importJson(s); writeFileSync(join(S, ".loop-migrated"), "");
   const fake = join(t, "fakeb");

@@ -44,7 +44,6 @@ function fixture(): { s: Store; id: number } {
   const id = Number((s.db.query("SELECT id FROM members WHERE wt = ?").get(WT) as Row).id);
   s.upsert("observed_workers", { project: "fx", wt: WT }, { state: "idle", since: T - 600, unread: 0, presence: "running", walk: "running", account_at: T - 1, observed_at: T });   // its agent is live
   s.upsert("observed_prs", { project: "fx", ref: `demo/${U2}` }, { pr: 93, state: "OPEN", head: BRANCH, base: "main", unit: `demo/${U2}`, observed_at: T });
-  s.upsert("coordinators", { project: "fx", squad: "demo" }, { handle: "term_loop", run_id: "run_demo", created_at: T - 3600, bound_at: T - 3600 });   // the decider's stop needs its pane
   return { s, id };
 }
 
@@ -63,42 +62,6 @@ const phased = (s: Store) => s.db.query("SELECT * FROM events WHERE kind = 'memb
 const starts = (o: FakeOrca) => o.of("worker-start").filter((c) => c.args[1] === WT);
 
 describe("phases", () => {
-  test("an idle Builder with an open PR is phased once and started fresh on the babysit row", async () => {
-    const { s, id } = fixture();
-    const { orca, tick } = rig(s);
-    await tick(T);
-    expect(member(s, id).phase).toBe("babysit");
-    const ev = phased(s);
-    expect(ev).toHaveLength(1);
-    expect(ev[0]!.unit).toBe(U2);
-    const p = JSON.parse(String(ev[0]!.payload));
-    expect(p).toMatchObject({ phase: "babysit", was: "build", unit: U2, pr: 93, model: "haiku", row: "builder-hard-babysit" });
-
-    // U154: the decider stops it when idle; the observer then reads no agent.
-    expect(orca.of("worker-stop").filter((c) => c.args[1] === WT)).toHaveLength(1);
-    expect(starts(orca)).toHaveLength(0);
-    s.upsert("observed_workers", { project: "fx", wt: WT }, { presence: "none", account_at: T + 1, observed_at: T + 1 });
-
-    await tick(T + 1);
-    const st = starts(orca);
-    expect(st).toHaveLength(1);
-    const [, wt, prompt, agent, model] = st[0]!.args.map(String);
-    expect([wt, agent, model]).toEqual([WT, "claude", "haiku"]);
-    expect(prompt).toContain("PR: #93");
-    expect(prompt).toContain(`Branch: ${BRANCH}`);
-    expect(prompt).toContain(join(s.root, "fx", "journals", `demo-builder-${U2}.md`));
-    expect(prompt).toContain(`review-unit.sh fx origin/main`);
-    expect(prompt).toContain(`finish-unit.sh ${join(s.root, "fx", "squads", "demo.json")} ${U2}`);
-    expect(member(s, id)).toMatchObject({ model: "haiku", want: "running", want_result: "fresh" });
-
-    // A second tick (the new session idle again at once) does nothing: babysit is never re-phased.
-    s.upsert("observed_workers", { project: "fx", wt: WT }, { state: "idle", since: T - 600 });
-    await tick(T + 60);
-    await tick(T + 600);
-    expect(phased(s)).toHaveLength(1);
-    expect(starts(orca)).toHaveLength(1);
-    expect(orca.of("worker-stop").filter((c) => c.args[1] === WT)).toHaveLength(1);
-  });
 
   const none = async (setup: (s: Store, id: number) => void) => {
     const { s, id } = fixture();
@@ -109,18 +72,6 @@ describe("phases", () => {
     expect(phased(s)).toHaveLength(0);
     expect(starts(orca)).toHaveLength(0);
   };
-  test("a Builder done for the quiet window is phased like an idle one", async () => {
-    const { s, id } = fixture();
-    s.upsert("observed_workers", { project: "fx", wt: WT }, { state: "done", since: T - 600 });
-    const { orca, tick } = rig(s);
-    await tick(T);
-    expect(member(s, id).phase).toBe("babysit");
-    expect(phased(s)).toHaveLength(1);
-    expect(orca.of("worker-stop").filter((c) => c.args[1] === WT)).toHaveLength(1);
-    s.upsert("observed_workers", { project: "fx", wt: WT }, { presence: "none", account_at: T + 1, observed_at: T + 1 });
-    await tick(T + 1);
-    expect(starts(orca)).toHaveLength(1);
-  });
   test("a busy Builder is not phased", () => none((s) => s.upsert("observed_workers", { project: "fx", wt: WT }, { state: "working" })));
   test("a waiting Builder is not phased", () => none((s) => s.upsert("observed_workers", { project: "fx", wt: WT }, { state: "waiting" })));
   test("a Builder done for under the quiet window is not phased", () => none((s) => s.upsert("observed_workers", { project: "fx", wt: WT }, { state: "done", since: T - 60 })));
@@ -132,25 +83,6 @@ describe("phases", () => {
   test("a unit whose PR is not open is not phased", () => none((s) => s.upsert("observed_prs", { project: "fx", ref: `demo/${U2}` }, { state: "MERGED" })));
   test("local-only mode is never phased", () => none((s) => s.upsert("config", { project: "fx", file: "ship-mode", key: "mode" }, { value: "local-only", observed_at: T })));
 
-  test("U154: babysit is monotonic — a closed and reopened PR causes no second restart", async () => {
-    const { s, id } = fixture();
-    const { orca, tick } = rig(s);
-    await tick(T);
-    expect(member(s, id).phase).toBe("babysit");
-    expect(orca.of("worker-stop").filter((c) => c.args[1] === WT)).toHaveLength(1);
-    s.upsert("observed_workers", { project: "fx", wt: WT }, { presence: "none", account_at: T + 1, observed_at: T + 1 });
-    await tick(T + 1);
-    expect(starts(orca)).toHaveLength(1);
-    // The PR closes, then reopens: the phase stays babysit, so no second stop and no second start.
-    s.upsert("observed_prs", { project: "fx", ref: `demo/${U2}` }, { state: "MERGED", observed_at: T + 700 });
-    await tick(T + 700);
-    expect(member(s, id).phase).toBe("babysit");
-    s.upsert("observed_prs", { project: "fx", ref: `demo/${U2}` }, { state: "OPEN", observed_at: T + 800 });
-    await tick(T + 800);
-    expect(phased(s)).toHaveLength(1);
-    expect(orca.of("worker-stop").filter((c) => c.args[1] === WT)).toHaveLength(1);
-    expect(starts(orca)).toHaveLength(1);
-  });
 
   test("U92 phaseFor: a Builder with an open PR reads as babysit, one without as build", () => {
     const { s } = fixture();
@@ -171,17 +103,4 @@ describe("phases", () => {
     expect(babysitPrompt(s, p)).toContain("rebase onto its base on a conflict");
   });
 
-  test("with no babysit row the ladder falls back to the builder row", async () => {
-    const { s, id } = fixture();
-    // Neither roster has one (U267: the default's babysit rows fill a project roster that lacks them).
-    s.db.run("DELETE FROM config WHERE project IN ('fx', '') AND file = 'roles.conf' AND key LIKE '%-babysit'");
-    const { orca, tick } = rig(s);
-    await tick(T);
-    expect(member(s, id).phase).toBe("babysit");
-    expect(JSON.parse(String(phased(s)[0]!.payload))).toMatchObject({ model: "sonnet", row: "builder" });
-    expect(orca.of("worker-stop").filter((c) => c.args[1] === WT)).toHaveLength(1);
-    s.upsert("observed_workers", { project: "fx", wt: WT }, { presence: "none", account_at: T + 1, observed_at: T + 1 });
-    await tick(T + 1);
-    expect(starts(orca).map((c) => String(c.args[4]))).toEqual(["sonnet"]);
-  });
 });

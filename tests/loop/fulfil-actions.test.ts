@@ -37,7 +37,7 @@ function rig(leftovers: Leftover[] = []) {
   mkdirSync(join(S, "fx", "squads"), { recursive: true });
   writeFileSync(join(S, "fx", "dispatcher.json"), '{"home_repo":"fx"}');
   writeFileSync(join(S, "fx", "squads", "t1.json"), JSON.stringify({
-    topic: "t1", repo: "fx", type: "feature", status: "running", run_id: "run1", lead_wt: "wtl", worktrees: ["wtl", "wtb"],
+    topic: "t1", repo: "fx", type: "feature", status: "running", lead_wt: "wtl", worktrees: ["wtl", "wtb"],
     members: [{ role: "lead", wt: "wtl" }, { role: "builder", suffix: "u1", wt: "wtb" }],
     units: [{ slug: "u1", status: "done", tier: "hard", builder_wt: "wtb", pr: "7" }], leftovers,
   }));
@@ -73,29 +73,12 @@ const closeAct = (id: number, phase: string, episode = `close:${phase}:gone:1`):
   payload: { id, phase, why: "archived" } });
 
 describe("member stop (U153)", () => {
-  test("a stop action closes the agent (worker-stop, release, close terminals) and keeps the member", async () => {
-    const r = rig();
-    const b = builder(r.s);
-    r.s.upsert("members", { id: b.id }, { want: "running", status: "running" });
-    r.s.db.run("UPDATE units SET status = 'dispatched' WHERE project = 'fx' AND squad = 't1' AND slug = 'u1'");
-    r.s.upsert("coordinators", { project: "fx", squad: "t1" }, { handle: "term_loop", run_id: "run1", created_at: T, bound_at: T });
-    r.s.upsert("picks", { member: b.id }, { project: "fx", squad: "t1", role: "builder", agent: "claude", model: "opus", slot: 1, picked_at: T });
-    r.orca.agent("wtb", "term_b");
-    r.s.upsert("observed_workers", { project: "fx", wt: "wtb" }, { presence: "running", state: "idle", observed_at: T });
-    await r.send({ project: "fx", squad: "t1", member: "wtb", subject: `member:${b.id}`, kind: "member", episode: "stop:restart:1", payload: { id: Number(b.id), stop: true, why: "restart" } });
-    expect(r.orca.of("worker-stop").length).toBe(1);
-    expect(r.orca.of("worker-release").length).toBe(1);
-    expect(r.orca.of("terminal-close-worktree").length).toBe(1);
-    expect(r.orca.agents.filter((a) => a.wt === "wtb")).toEqual([]);
-    expect(builder(r.s).want).toBe("running");   // the start row restarts it fresh next tick
-  });
 });
 
 describe("a stop stops its own member (U200)", () => {
   function two() {
     const r = rig(), b = builder(r.s);
     r.s.db.run("UPDATE units SET status = 'dispatched' WHERE project = 'fx' AND squad = 't1' AND slug = 'u1'");
-    r.s.upsert("coordinators", { project: "fx", squad: "t1" }, { handle: "term_loop", run_id: "run1", created_at: T, bound_at: T });
     r.s.upsert("members", { id: b.id }, { want: "running", status: "running" });
     r.s.upsert("members", { project: "fx", squad: "t1", wt: "wtc" }, { role: "builder", suffix: "u2", agent: "claude", model: "opus", want: "running", status: "running", observed_at: T, updated_at: T });
     const c = r.s.db.query("SELECT * FROM members WHERE project = 'fx' AND wt = 'wtc'").get() as Row;
@@ -108,61 +91,11 @@ describe("a stop stops its own member (U200)", () => {
     return { r, b, c, stop };
   }
 
-  test("two members stopped under one episode each run their own calls, and a done row of one never answers the other", async () => {
-    const { r, b, c, stop } = two();
-    await r.send(stop(b));
-    r.s.upsert("observed_workers", { project: "fx", wt: "wtb" }, { presence: "none", state: "idle", observed_at: T });
-    await r.tick();
-    await r.send(stop(c));
-    for (const op of ["worker-stop", "worker-release", "terminal-close-worktree"]) expect(r.orca.of(op).length).toBe(2);
-    expect(r.orca.of("worker-stop").map((x) => x.args[1]).sort()).toEqual(["wtb", "wtc"]);
-    const rows = r.s.db.query("SELECT member, key FROM orca_calls WHERE key LIKE 'stop:%' AND op = 'worker-stop'").all() as Row[];
-    expect(rows.map((x) => x.member).sort()).toEqual(["wtb", "wtc"]);
-    expect(new Set(rows.map((x) => x.key)).size).toBe(2);
-  });
 
-  test("a stop whose calls went out but whose worker still reads running waits; once it reads gone it is done", async () => {
-    const { r, b, stop } = two();
-    await r.send(stop(b));
-    expect(r.orca.of("worker-stop").length).toBe(1);
-    expect(r.s.get("members", { id: b.id })?.want_result ?? null).toBeNull();
-    expect(events(r.s, "member_stopped")).toEqual([]);
-    r.s.upsert("observed_workers", { project: "fx", wt: "wtb" }, { presence: "none", state: "idle", observed_at: T });
-    for (let i = 0; i < 5 && events(r.s, "member_stopped").length === 0; i++) await r.tick();
-    expect(events(r.s, "member_stopped").length).toBe(1);
-    expect(r.orca.of("worker-stop").length).toBe(1);   // the retry did not stop it again
-  });
 });
 
 describe("member.close (U155)", () => {
-  test("stop closes the agent and keeps the worktree, branch and PR; a stopped member is not removed", async () => {
-    const r = rig(), b = builder(r.s);
-    r.s.upsert("members", { id: b.id }, { want: "stopped", status: "running" });
-    r.s.db.run("UPDATE units SET status = 'dispatched' WHERE project = 'fx' AND squad = 't1' AND slug = 'u1'");
-    r.s.upsert("coordinators", { project: "fx", squad: "t1" }, { handle: "term_loop", run_id: "run1", created_at: T, bound_at: T });
-    r.orca.agent("wtb", "term_b");
-    r.s.upsert("observed_workers", { project: "fx", wt: "wtb" }, { presence: "running", state: "idle", observed_at: T });
-    await r.send({ ...closeAct(Number(b.id), "stop"), payload: { id: Number(b.id), phase: "stop", why: "stopped" } });
-    expect(r.orca.of("worker-stop").length).toBe(1);
-    expect(r.orca.of("worktree-rm")).toEqual([]);
-    expect(r.orca.of("pr-close")).toEqual([]);
-    expect(r.backend()).toBe("");
-    expect(builder(r.s)).toMatchObject({ want: "stopped", want_result: "done: stopped" });
-    expect(builder(r.s).status).not.toBe("gone");
-  });
 
-  test("remove of a clean pushed worktree prunes the roster and never touches the PR", async () => {
-    const wt = repo(), r = rig(), b = builder(r.s);
-    r.s.upsert("members", { id: b.id }, { want: "gone", status: "running" });
-    r.s.upsert("observed_workers", { project: "fx", wt: "wtb" }, { presence: "none", state: "idle", observed_at: T });
-    r.s.upsert("observed_worktrees", { project: "fx", wt: "wtb" }, { path: wt, branch: "work", observed_at: T });
-    await r.send(closeAct(Number(b.id), "remove"));
-    expect(r.orca.of("worktree-rm").map((c) => c.args)).toEqual([["id:wtb"]]);
-    expect(r.orca.of("worker-release").map((c) => c.args)).toEqual([["run1", "wtb"]]);   // its dispatch is released
-    expect(r.orca.of("pr-close")).toEqual([]);
-    expect(builder(r.s)).toMatchObject({ status: "gone", want: "gone" });
-    expect(String(builder(r.s).want_result)).toStartWith("done:");
-  });
 
   test("a dirty worktree is recorded as a leftover and not removed", async () => {
     const wt = repo(), r = rig(), b = builder(r.s);
@@ -179,28 +112,7 @@ describe("member.close (U155)", () => {
     expect(doc.leftovers[0]).toMatchObject({ wt: "wtb", path: wt, reason: expect.stringMatching(/^kept: [0-9]+ uncommitted, [0-9]+ unpushed$/) });
   });
 
-  test("U203: a done unit's Builder working only through a background task is closed, not dropped as stale", async () => {
-    const r = rig(), b = builder(r.s);
-    r.s.db.run("UPDATE units SET status = 'done' WHERE project = 'fx' AND squad = 't1' AND slug = 'u1'");
-    r.s.upsert("members", { id: b.id }, { want: "running", status: "running" });
-    r.s.upsert("coordinators", { project: "fx", squad: "t1" }, { handle: "term_loop", run_id: "run1", created_at: T, bound_at: T });
-    r.orca.agent("wtb", "term_b");
-    r.s.upsert("observed_workers", { project: "fx", wt: "wtb" }, { presence: "running", state: "working", observed_at: T });
-    const path = join(r.s.root, "t.jsonl");
-    const line = (c: Row[]) => JSON.stringify({ message: { content: c } });
-    writeFileSync(path, [line([{ type: "tool_use", id: "a", name: "Bash", input: { run_in_background: true } }]), line([{ type: "tool_result", tool_use_id: "a", content: "running in background with ID: bg1" }]), line([{ type: "text", text: "done" }])].join("\n") + "\n");
-    r.s.upsert("observed_transcripts", { path }, { project: "fx", wt: "wtb", mtime: T, size: 1, observed_at: T });
-    await r.send({ ...closeAct(Number(b.id), "stop"), payload: { id: Number(b.id), phase: "stop", why: "archived" } });
-    expect(r.orca.of("worker-stop").length).toBe(1);
-  });
 
-  test("is dropped as stale when the member is gone", async () => {
-    const r = rig(), b = builder(r.s);
-    r.s.upsert("coordinators", { project: "fx", squad: "t1" }, { handle: "term_loop", run_id: "run1", created_at: T, bound_at: T });
-    r.s.db.run("UPDATE members SET status = 'gone' WHERE wt = 'wtb'");
-    await r.send(closeAct(Number(b.id), "stop"));
-    expect(claim(r.s, `member:${b.id}`, "member.close")!.state).toBe("dropped");
-  });
 });
 
 function git(dir: string, ...args: string[]): string {

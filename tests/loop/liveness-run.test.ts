@@ -10,7 +10,7 @@ import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
 import { importJson } from "../../bin/loop/db/import-json.ts";
 import type { Action, Actuator, TickCtx } from "../../bin/loop/core/plugins.ts";
 import { Loop } from "../../bin/loop/core/tick.ts";
-import liveness, { builderHead, dispatchVerdict } from "../../bin/loop/reconcilers/liveness.ts";
+import liveness, { builderHead, dispatchVerdict, leadVerdict } from "../../bin/loop/reconcilers/liveness.ts";
 import { pick } from "../../bin/loop/capacity/pick.ts";
 import ready from "../../bin/loop/reconcilers/ready.ts";
 import { FakeOrca } from "../../bin/loop/fakes/orca.ts";
@@ -799,3 +799,22 @@ describe("U267: a stalled Builder escalates on progress, not output", () => {
 // builder-idle-no-pr-card U1: public-readiness-audit's U4 Builder read `working` for 3 h after its turn
 // ended, its only open work a background `until ! pgrep -f …` loop that matched itself. Replayed here
 // with T as 14:24, the minute its transcript last moved.
+
+// U17b: a Lead with no Run reads no verdict; this case flips run_id, so it goes with the Run.
+describe("leadVerdict on a squad without a Run", () => {
+  const verdict = (t: ReturnType<typeof setup>, at: number) => leadVerdict(t.s, "fx", LEAD, at);
+  test("no run, usage-limited, inside the spawn grace: none", async () => {
+    const t = setup();
+    t.world.set(LEAD, { state: "idle", unread: 1 });
+    await t.tick(T);
+    expect(verdict(t, T + 15 * MIN)?.verdict).toBe("not responding");
+    t.s.db.run("UPDATE squads SET lead_wt = ?, run_id = NULL WHERE project = 'fx' AND topic = 'demo'", [LEAD]);
+    expect(verdict(t, T + 15 * MIN)).toBeNull();
+    t.s.db.run("UPDATE squads SET run_id = 'run_x' WHERE project = 'fx' AND topic = 'demo'");
+    expect(verdict(t, T + 15 * MIN)?.verdict).toBe("not responding");
+    t.s.db.run("UPDATE observed_workers SET limited = 'limit' WHERE project = 'fx' AND wt = ?", [LEAD]);
+    expect(verdict(t, T + 15 * MIN)).toBeNull();
+    t.s.db.run("UPDATE observed_workers SET limited = NULL, started_at = ? WHERE project = 'fx' AND wt = ?", [T + 14 * MIN, LEAD]);
+    expect(verdict(t, T + 15 * MIN)).toBeNull();
+  });
+});
