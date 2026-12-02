@@ -7,12 +7,13 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Window } from "happy-dom";
+import markdownit from "markdown-it";
 import { mount } from "./board-mount";
 
 const root = join(import.meta.dir, "../..");
 const page = readFileSync(join(root, "web/board.html"), "utf8");
 const cut = (name: string) => { const i = page.indexOf(`function ${name}(`); return page.slice(i, page.indexOf("\n}\n", i) + 2); };
-const mdToHtml: (src: string, soft?: boolean) => string = new Function(`${cut("esc")} ${cut("urlTail")} ${cut("codeBlock")} ${cut("mdToHtml")} return mdToHtml;`)();
+const mdToHtml: (src: string, soft?: boolean) => string = new Function("markdownit", `${cut("esc")} ${cut("codeBlock")} ${cut("mdEngine")} ${cut("mdToHtml")} return mdToHtml;`)(markdownit);
 
 const A = (href: string, text: string) => `<a href="${href}" target="_blank" rel="noopener noreferrer">${text}</a>`;
 const p = (s: string) => `<p>${s}</p>`;
@@ -47,17 +48,17 @@ const cases: [string, string, string, boolean?][] = [
     "a | b\n--- | ---\n[d](https://example.test/d) | 2\n\nafter",
     `<div class="md-table"><table><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>${A("https://example.test/d", "d")}</td><td>2</td></tr></tbody></table></div>\n<p>after</p>`],
   ["a table with only a header", "| h |\n| --- |", '<div class="md-table"><table><thead><tr><th>h</th></tr></thead></table></div>'],
-  ["a table ends at a line with no pipe; a paragraph before it closes", "intro\n| h | i |\n|---|---|\n| 1 | 2 |\nnext line",
-    '<p>intro</p>\n<div class="md-table"><table><thead><tr><th>h</th><th>i</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table></div>\n<p>next line</p>'],
-  ["a pipe line with no separator stays a paragraph", "a | b\n| c | d |", p("a | b | c | d |")],
-  ["a separator of two dashes is no separator", "| a | b |\n|--|--|", p("| a | b | |--|--|")],
+  ["a table takes a following line with no pipe as a row (GFM); a paragraph before it closes", "intro\n| h | i |\n|---|---|\n| 1 | 2 |\nnext line",
+    '<p>intro</p>\n<div class="md-table"><table><thead><tr><th>h</th><th>i</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr><tr><td>next line</td><td></td></tr></tbody></table></div>'],
+  ["a pipe line with no separator stays a paragraph", "a | b\n| c | d |", p("a | b\n| c | d |")],
+  ["a separator of two dashes makes a table (GFM)", "| a | b |\n|--|--|", '<div class="md-table"><table><thead><tr><th>a</th><th>b</th></tr></thead></table></div>'],
   ["a table inside a fence stays code", "```\n| a | b |\n|---|---|\n| 1 | 2 |\n```", "<div class=\"md-code\"><pre><code>| a | b |\n|---|---|\n| 1 | 2 |</code></pre><button type=\"button\" class=\"md-code-copy\" title=\"Copy code\" aria-label=\"Copy code\"></button></div>"],
   ["a bare URL with a trailing . and an unmatched )", "see https://example.test/a. and (https://example.test/b) ok",
     p(`see ${A("https://example.test/a", "https://example.test/a")}. and (${A("https://example.test/b", "https://example.test/b")}) ok`)],
-  ["a bare URL keeps its matched parens and drops trailing ,;:!?", "https://example.test/w_(x), https://example.test/q?!",
-    p(`${A("https://example.test/w_(x)", "https://example.test/w_(x)")}, ${A("https://example.test/q", "https://example.test/q")}?!`)],
-  ["a bare URL ending in & leaves the escaped & outside, whole", "see https://x.test/?a=1& now",
-    p(`see ${A("https://x.test/?a=1", "https://x.test/?a=1")}&amp; now`)],
+  ["a bare URL keeps its matched parens and drops a trailing , and !", "https://example.test/w_(x), https://example.test/q!",
+    p(`${A("https://example.test/w_(x)", "https://example.test/w_(x)")}, ${A("https://example.test/q", "https://example.test/q")}!`)],
+  ["a bare URL ending in & keeps it, escaped", "see https://x.test/?a=1& now",
+    p(`see ${A("https://x.test/?a=1&amp;", "https://x.test/?a=1&amp;")} now`)],
   ["a bare URL with & in it", "https://example.test/a?b=1&c=2", p(A("https://example.test/a?b=1&amp;c=2", "https://example.test/a?b=1&amp;c=2"))],
   ["an <url> autolink drops its brackets", "<https://example.test>", p(A("https://example.test", "https://example.test"))],
   ["the scheme is matched case-insensitively", "HTTPS://example.test/U and [up](HTTP://example.test/v)",
@@ -70,7 +71,7 @@ const cases: [string, string, string, boolean?][] = [
   ["a link around a code span", "[`cmd`](https://example.test)", p(A("https://example.test", "<code>cmd</code>"))],
   ["a bare URL right before a markdown link never lands in its href",
     "https://a.test[x](https://b.test/q/onmouseover=alert(1)//)",
-    p(`${A("https://a.test", "https://a.test")}${A("https://b.test/q/onmouseover=alert(1", "x")}//)`)],
+    p(`${A("https://a.test", "https://a.test")}${A("https://b.test/q/onmouseover=alert(1)//", "x")}`)],
   ["a source holding the placeholder character cannot forge one", "`c` x\u00000\u0000y https://a.test \u00001\u0000",
     p(`<code>c</code> x0y ${A("https://a.test", "https://a.test")} 1`)],
   ["a $ pattern in a URL is kept as text", "https://example.test/$&$1", p(A("https://example.test/$&amp;$1", "https://example.test/$&amp;$1"))],
@@ -79,22 +80,51 @@ const cases: [string, string, string, boolean?][] = [
     p("[x](javascript:alert(1)) [y](data:text/html,hi) [v](vbscript:x) [f](file:///etc/passwd) [z](//evil.test) javascript://x")],
   ["markup stays text", '<script>alert(1)</script> <img src=x onerror=alert(1)>',
     p("&lt;script&gt;alert(1)&lt;/script&gt; &lt;img src=x onerror=alert(1)&gt;")],
-  ["a quote and on…= inside a URL end the URL", 'https://example.test/"onmouseover="alert(1) https://example.test/<b>',
-    p(`${A("https://example.test/", "https://example.test/")}&quot;onmouseover=&quot;alert(1) ${A("https://example.test/", "https://example.test/")}&lt;b&gt;`)],
+  ["a quote and on…= in a URL stay inside its encoded href; < ends the URL", 'https://example.test/"onmouseover="alert(1) https://example.test/<b>',
+    p(`${A("https://example.test/%22onmouseover=%22alert(1)", "https://example.test/&quot;onmouseover=&quot;alert(1)")} ${A("https://example.test/", "https://example.test/")}&lt;b&gt;`)],
   ["markup and on…= in a table cell stay text", '| a | b |\n|---|---|\n| <img src=x onerror=alert(1)> | x" onclick="alert(1) |',
     '<div class="md-table"><table><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>&lt;img src=x onerror=alert(1)&gt;</td><td>x&quot; onclick=&quot;alert(1)</td></tr></tbody></table></div>'],
   ["soft mode (the plan view): a table and a bare URL", "U1 — x\n  see https://example.test/p\n\n| h | i |\n| --- | :---: |\n| 1 | 2 |",
     `<p>U1 — x<br>&nbsp;&nbsp;see ${A("https://example.test/p", "https://example.test/p")}</p>\n`
     + '<div class="md-table"><table><thead><tr><th>h</th><th style="text-align:center">i</th></tr></thead><tbody><tr><td>1</td><td style="text-align:center">2</td></tr></tbody></table></div>', true],
+  ["the screenshot's list: one list, the bullets under 3, then 4", "1. Payer\n2. Sponsor\n3. Mint as you go:\n   - a cap\n   - a limit\n\n4. Hybrid: both",
+    "<ol><li><p>Payer</p></li><li><p>Sponsor</p></li><li><p>Mint as you go:</p><ul><li>a cap</li><li>a limit</li></ul></li><li><p>Hybrid: both</p></li></ol>"],
+  ["a list starting at 4 keeps its number", "4. Hybrid\n5. None", '<ol start="4"><li>Hybrid</li><li>None</li></ol>'],
+  ["a loose list is one list", "1. a\n\n2. b\n\n3. c", "<ol><li><p>a</p></li><li><p>b</p></li><li><p>c</p></li></ol>"],
+  ["italics, and an underscore inside a word stays", "*x* _y_ snake_case_name ~~z~~", p("<em>x</em> <em>y</em> snake_case_name <s>z</s>")],
+  ["an image is never drawn", "![x](https://e.io/a.png)", p(`!${A("https://e.io/a.png", "x")}`)],
+  ["a name with no scheme is no link", "www.x.io a@b.io <a@b.io> ftp://a.test //evil.test", p("www.x.io a@b.io &lt;a@b.io&gt; ftp://a.test //evil.test")],
+  ["only a full http(s) address links", "[j](javascript:alert(1)) [r](/rel) [h](http:rel)", p("[j](javascript:alert(1)) [r](/rel) [h](http:rel)")],
+  ["a reference definition stays on screen", "[a]: https://x.test", p(`[a]: ${A("https://x.test", "https://x.test")}`)],
+  ["headings sit two levels down, capped at h6", "# a\n##### b", "<h3>a</h3>\n<h6>b</h6>"],
+  ["soft mode: an indented Done line stays under its unit line", "U1 — x\n  Done: y\n\tCheck: z", p("U1 — x<br>&nbsp;&nbsp;Done: y<br>&nbsp;&nbsp;&nbsp;&nbsp;Check: z"), true],
+  ["soft mode: an indented - line becomes a list", "U1 — x\n  - y", `${p("U1 — x")}\n<ul><li>y</li></ul>`, true],
 ];
+
+// markdown-it ends a line after most tags; the cases read without those newlines.
+const flat = (s: string) => s.replace(/>\n(?=<|&nbsp;)/g, ">");
 
 for (const [name, src, want, soft] of cases) {
   test("mdToHtml: " + name, () => {
     const out = mdToHtml(src, soft);
-    expect(out).toBe(want);
+    expect(flat(out)).toBe(flat(want));
     expect(unsafe(out)).toEqual([]);
   });
 }
+
+test("mdToHtml: with a slug a #NN links that repo's PR, never inside code or a link", () => {
+  const link = mdToHtml as (src: string, soft?: boolean, slug?: string) => string;
+  const out = link("fix #12, `#34`, [see #56](https://e.test)\n\n```\n#78\n```", false, "acme/app");
+  expect(out).toContain(A("https://github.com/acme/app/pull/12", "#12"));
+  expect(out.match(/pull\/\d+/g)).toEqual(["pull/12"]);
+  expect(unsafe(out)).toEqual([]);
+  expect(unsafe(link("#12", false, 'a"onmouseover="x/y'))).toEqual([]);
+});
+
+test("mdToHtml: without the library the text shows escaped, one line each", () => {
+  const bare = new Function("markdownit", `${cut("esc")} ${cut("mdToHtml")} return mdToHtml;`)(undefined);
+  expect(bare("**a** <b>\n1. c")).toBe("<p>**a** &lt;b&gt;</p>\n<p>1. c</p>");
+});
 
 test("mdToHtml: no XSS string turns into markup", () => {
   const attacks = [

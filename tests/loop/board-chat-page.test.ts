@@ -1,5 +1,6 @@
 // crew-terminal-access U3: the board's chat panel (web/board.html ChatPanel) and its entry on a question card,
 // rendered with stub hooks in the board-pause-page.test.ts style: htm's tagged template becomes {strings, values}.
+import markdownit from "markdown-it";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -32,7 +33,7 @@ function hooks() {
   };
 }
 // The page's own markdown renderer (it escapes before it formats).
-const mdToHtml = new Function(`${cut("esc")} ${cut("urlTail")} ${cut("mdToHtml")} return mdToHtml;`)();
+const mdToHtml = new Function("markdownit", `${cut("esc")} ${cut("codeBlock")} ${cut("mdEngine")} ${cut("mdToHtml")} return mdToHtml;`)(markdownit);
 
 const goneUrls = new Set<string>();   // stored chat images the fetch stub answers 404 for
 function panel(reply: any = { agent: "claude", source: "transcript", turns: [], updated_at: 1, sends: [] }, postGate?: Promise<void>) {
@@ -641,7 +642,8 @@ test("chat-with-studio U1: the Studio chat titles itself, marks the newest reply
   p.props.topic = "_studio"; p.props.wt = "/w/studio"; p.props.label = "Studio";
   const title = (root: any) => nodes(root).find((n) => n.strings.includes('class="mhd"'))!;
   const root = p.render();
-  expect(JSON.stringify(title(root))).toContain("Chat · Studio · p");
+  expect(JSON.stringify(title(root))).toContain("Chat · ");
+  expect(JSON.stringify(title(root))).toContain('"Studio · p"');   // no board here: the squad name, not its switcher
   p.setData({ agent: "claude", source: "transcript", sends: [], turns: [
     { role: "assistant", text: "old", at: T }, { role: "assistant", text: "new", at: T + 50 },
     { role: "assistant", tool: "2 tools", text: "x", at: T + 90 }, { role: "user", text: "q", at: T + 99 }] });
