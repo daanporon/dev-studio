@@ -120,7 +120,7 @@ for what the first run left open: the states at the hard moments, and reaching t
 
       on this host:  <pinned herdr> --session ds-herdr-<p>
       from another machine (herdr 0.9.5 there too):  HERDR_REMOTE_BINARY=<pinned herdr> herdr --remote <you>@<host> --session ds-herdr-<p>
-      (if herdr offers to restart the server: answer No, it would stop every agent)
+      (leave with ctrl+b q, not Ctrl+C: keys go to the agent; if herdr offers to restart the server, answer No: it would stop every agent)
 
 - **Live check (step c, 2026-12-02), passed.** On the host, `<pinned herdr> --session ds-herdr-herdr-check` reached
   the loop's server once the session folder was linked (by hand: the live loop ran main). From the operator's other
@@ -134,6 +134,11 @@ for what the first run left open: the states at the hard moments, and reaching t
     and offered to restart it, which "stops active remote pane processes". **Answer No.** The loop's server runs
     under its own systemd user unit (`ds-herdr-<p>`), not under an ssh session, so it does not need the restart.
     A yes would kill every agent of the project.
+  - **Ctrl+C reaches a live pane.** To leave the remote view the operator typed Ctrl+C. herdr passed it to the
+    focused pane, Builder u2's Claude, which quit (`pane.exit` code 0 at 10:35:44Z, 11 s after it read a Lead message;
+    its PR #384 was open). Its tab left the list. The loop wanted to restart it in its babysit phase (`pick` #1010580),
+    held by the host-load gate (load 250%). No other member was touched. Leave herdr with its detach key, `ctrl+b q`, not
+    Ctrl+C: anything typed in the view goes to an agent. The printed line now says so.
   - **Host name:** the printed line fills `<host>` with the machine's own hostname. The operator's ssh name for it
     was different, so use the name your ssh knows the host by.
 
