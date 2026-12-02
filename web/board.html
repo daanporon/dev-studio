@@ -3053,7 +3053,7 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   const [drag, setDrag] = useState(false);
   const [screenOn, setScreenOn] = useState(null);   // null: the live screen when the member has no transcript, else the conversation
   const [pressing, setPressing] = useState("");    // the worktree a key press is in flight for
-  const [qOn, setQOn] = useState(null);             // the operator's pick for the docked question card: {wt, key, dock: folded|open|full}; a new blocking question resets it to open
+  const [qOn, setQOn] = useState(null);             // the operator's pick for the docked question card: {wt, dock: folded|open|full}; null is folded. It holds for the shown member until they change it, answer or switch
   const [qAt, setQAt] = useState(qid || 0);         // which open question the card shows: an index, or the id it was opened for
   const [, bump] = useState(0);
   const log = useRef(null), input = useRef(null), cur = useRef(wt), tabs = useRef(null), menuOn = useRef(false), swBtn = useRef(null);
@@ -3252,17 +3252,18 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
       options: scr.options && scr.options.length ? scr.options : chatDigits(scr.menu).map(([d]) => "Option " + d) }] : []),
     ...((data && data.questions) || []).filter((q) => q.id && !sentQ.has(askOf(q)) && !pressedQ.has(askOf(q))).map((q) => ({ ...q, key: "q:" + q.id + "@" + q.since }))];
   const blockKey = (qItems.find((x) => x.menu || x.blocking) || {}).key || "";
-  // It opens by itself once per new blocking item; a pick of the operator's holds until the next one.
-  // Opened for a question: it shows, blocking or not, until a blocking item that was not there at the opening arrives.
+  // The card never unfolds by itself: not for a blocking question, a screen menu or the question the chat was opened for.
+  // Opened for a question: that one shows, until a blocking item that was not there at the opening arrives.
   const openKey = useRef(null);
   if (data && openKey.current === null) openKey.current = blockKey;
   const qNamed = typeof qAt === "string" && (!blockKey || blockKey === openKey.current) ? qItems.findIndex((x) => x.id === qAt) : -1;
-  const dock = !qItems.length ? null : qOn && qOn.wt === shown.wt && qOn.key === blockKey ? qOn.dock : blockKey !== "" || qNamed >= 0 ? "open" : "folded";
-  const setDock = (d) => setQOn({ wt: shown.wt, key: blockKey, dock: d });
+  const dock = !qItems.length ? null : qOn && qOn.wt === shown.wt ? qOn.dock : "folded";
+  const setDock = (d) => setQOn({ wt: shown.wt, dock: d });
+  useEffect(() => { if (data && !qItems.length) setQOn(null); }, [!!data, qItems.length]);   // nothing left to ask, however it was answered: the next one starts folded
   const showScreen = !!scr && (screenOn == null ? data.source === "screen" : screenOn);
   const qIdx = typeof qAt === "string" ? Math.max(qNamed, 0) : Math.min(qAt, qItems.length - 1);
   const qCur = qItems[qIdx] || null;
-  const pageQ = (i) => { setDock(dock === "full" ? "full" : "open"); setQAt(i); };   // paging keeps the card open when nothing blocks
+  const pageQ = (i) => { setDock(dock === "full" ? "full" : "open"); setQAt(i); };   // paging keeps the card open
   const foldQ = () => { setDock("folded"); setQAt(0); };
   const qRec = qCur && qCur.source !== "picker" ? qCur.suggestion : null;   // a picker's option 1 is only first, not recommended
   // A tap on a choice is the card's own answer: sendAnswer posts api/answer with the question's `since`.
@@ -3300,9 +3301,9 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   const sqOthers = sqs.filter((e) => e !== sqHere), sqMail = sqOthers.reduce((n, e) => n + e.mail, 0), sqAsk = sqOthers.some((e) => e.ask);
   const sqName = sqHere ? sqHere.name : topic === "_studio" ? "Studio · " + project : topic;
   const sqAria = (e) => e.name + (e.mail > 0 ? ", " + e.mail + " mail" : "") + (e.ask ? ", open question" : "") + (e.fresh ? ", new reply" : "");
-const qLine = !qItems.length ? "" : qItems[0].menu
-    ? (qItems.length > 1 || !(qItems[0].prompt || []).length ? shown.label + "'s screen shows a menu" : qItems[0].prompt[qItems[0].prompt.length - 1])
-    : shown.label + " asks: " + qItems[0].title;
+const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click opens
+    ? (qItems.length > 1 || !(qCur.prompt || []).length ? shown.label + "'s screen shows a menu" : qCur.prompt[qCur.prompt.length - 1])
+    : shown.label + " asks: " + qCur.title;
   return html`<div class="modal chat-modal" onClick=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
     <div class=${"mbox chat" + (full ? " full" : "") + (drag ? " drop" : "") + (dock === "full" ? " dock-full" : "")} onDragOver=${(e) => { if (dragHas(e)) { e.preventDefault(); if (!drag) setDrag(true); } }}
       onDragLeave=${(e) => { if (!(e.relatedTarget && e.currentTarget.contains(e.relatedTarget))) setDrag(false); }}
@@ -3327,7 +3328,7 @@ const qLine = !qItems.length ? "" : qItems[0].menu
         ? html`<button type="button" class="btn sm chat-dline" aria-expanded="false" onClick=${() => setDock("open")}><span class="chat-dtext">${qLine}</span><span aria-hidden="true">▴</span></button>`
         : html`<div class="chat-dhd"><span class="chat-dtext">${shown.label} asks</span>${qItems.length > 1 && html`<span class="chat-qnav">· ${qIdx + 1} of ${qItems.length} <button type="button" class="btn sm" aria-label="Previous question" disabled=${qIdx <= 0} onClick=${() => pageQ(Math.max(0, qIdx - 1))}>‹</button><button type="button" class="btn sm" aria-label="Next question" disabled=${qIdx >= qItems.length - 1} onClick=${() => pageQ(Math.min(qItems.length - 1, qIdx + 1))}>›</button></span>`}<span class="sp"></span>
             <button type="button" class="btn sm chat-dfull" aria-label=${dock === "full" ? "Back to card size" : "Full size"} aria-pressed=${dock === "full" ? "true" : "false"} onClick=${() => setDock(dock === "full" ? "open" : "full")}>${dock === "full" ? "⤡" : "⤢"}</button>
-            <button type="button" class="btn sm chat-dfold" aria-label="Fold" aria-expanded="true" onClick=${() => setDock("folded")}>▾</button></div>
+            <button type="button" class="btn sm chat-dfold" aria-label="Fold" aria-expanded="true" onClick=${() => { setDock("folded"); if (typeof qAt === "number") setQAt(0); }}>▾</button></div>
           <div class="chat-q chat-dbody" key=${qCur.key} data-chat-question>
           ${qCur.menu ? html`<div class="chat-qprompt">${qCur.prompt.join("\n") || shown.label + "'s screen shows a menu"}</div>
             ${qCur.options.map((o, i) => html`<button key=${i} type="button" class="btn chat-qopt" disabled=${pressing === shown.wt} onClick=${() => pressOpt(i)}>${i + 1}. ${o}</button>`)}

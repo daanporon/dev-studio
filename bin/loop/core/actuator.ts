@@ -36,7 +36,7 @@
 import { cardTitle, type Whose } from "../messages/cards.ts";
 import { join } from "node:path";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { actionBlock, actionTargets, actionVersion, deferredMail, paused, version, resumeAction, startBlock, actionStartSent } from "../pause/pause.ts";
+import { actionBlock, actionTargets, actionVersion, deferredMail, paused, version, resumeAction, startBlock, actionStartSent, gateBlock, type ActivityGate } from "../pause/pause.ts";
 import { outside, sender } from "../messages/coordinator.ts";
 import { driverModule } from "../drivers/index.ts";
 import { startIdentity } from "./whoami.ts";
@@ -628,6 +628,13 @@ export class LoopActuator implements Actuator {
     return { DS_STATE_ROOT: store.root, DS_LOOP_ACTIVITY: JSON.stringify({ targets, version: JSON.stringify(targets.map((t) => version(store, t))) }) };
   }
 
+  // U35: the fence Orca's adapter runs before each write (bin/loop/pause/check-activity.ts on the gate
+  // callEnv hands it), run in process for a contract write: the action's pause eligibility, never lifted
+  // by a sent start. The reason it refuses, or null.
+  private fence(store: Store, target: { project: string; squad?: string | null; member?: string | null }): string | null {
+    return gateBlock(store, JSON.parse(this.callEnv(store, target).DS_LOOP_ACTIVITY) as ActivityGate);
+  }
+
   // One lookup per squad at a time, so concurrent starts share one sender terminal.
   private sender(store: Store, project: string, squad: string, at: number, fresh = false): Promise<string> {
     const k = `${project}/${squad}`;
@@ -836,6 +843,11 @@ export class LoopActuator implements Actuator {
   // in the Studio's folder stays. The launch line is typed once:
   // the row notes `typed` before the send, and a replay that finds it set never types again. A thrown
   // call leaves the row unsettled and out of the member lock (`absent`), so the replay keeps the id.
+  // U35: until the launch (a terminal of this generation, found or made) each write first passes the pause
+  // fence, as Orca's adapter fences each call until `launched`. A refused one writes nothing more: the row
+  // stays unsettled as `fenced` (not a sent start, so the pause can close and the loop's own block holds
+  // the action), and the start after the resume replays it under the same retry id. Past the launch the
+  // start finishes whatever a pause says, and the pause winds the agent down as usual.
   private async contractStart(store: Store, b: Backend, req: Parameters<ContractSeat["start"]>[0], meta: StartMeta, o: CallAt, setGen: (g: string) => void, who: string, sweep = true, host = "local"): ReturnType<ContractSeat["start"]> {
     const last = this.lastCall(store, o);
     if (last?.op === "terminal.create" && last.state === "completed") {
@@ -849,6 +861,12 @@ export class LoopActuator implements Actuator {
     const r0 = rq as typeof req, m0 = mt as StartMeta;
     const was = last?.retry_id === retry && last.result ? JSON.parse(String(last.result)) as Progress : {};
     let progress: Progress = was.terminal ? was : {};
+    const fenced = (): { ok: false; error: string; busy: true } | null => {
+      const f = this.fence(store, o);
+      if (!f) return null;
+      store.db.run("UPDATE orca_calls SET state = 'fenced', result = ? WHERE retry_id = ?", [JSON.stringify({ fenced: f }), retry]);
+      return { ok: false, error: `activity: ${f}`, busy: true };
+    };
     this.inFlight.add(retry);
     try {
       let t = progress.terminal ?? null;
@@ -857,11 +875,15 @@ export class LoopActuator implements Actuator {
         if (!l.ok) { this.settleCall(store, retry, "absent", JSON.stringify({ error: l.error.message }), o.at); return { ok: false, error: `terminal.list: ${l.error.message}` }; }
         t = l.terminals.find((x) => x.gen === retry) ?? null;
         for (const old of sweep ? l.terminals.filter((x) => x.cwd === r0.cwd && x.gen !== retry) : []) {
+          const f = t ? null : fenced();
+          if (f) return f;
           const c = await b.call("terminal.close", { id: old.id });
           if (!c.ok && c.error.code !== "not_found") { this.settleCall(store, retry, "absent", JSON.stringify({ error: c.error.message }), o.at); return { ok: false, error: `terminal.close ${old.id}: ${c.error.message}` }; }
         }
       }
       if (!t) {
+        const f = fenced();
+        if (f) return f;
         const c = await b.call("terminal.create", { ...r0, env: { ...r0.env, DS_GEN: retry } });
         if (!c.ok) { this.settleCall(store, retry, "failed", JSON.stringify({ error: c.error.message }), o.at); return { ok: false, error: `terminal.create: ${c.error.message}` }; }
         t = c.terminal;
