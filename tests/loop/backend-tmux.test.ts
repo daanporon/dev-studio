@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stopServer, unitName } from "../../bin/backend/server-unit.ts";
-import { isShell, sessionName, tmuxArg, tmuxBackend } from "../../bin/backend/tmux.ts";
+import { isShell, noAgent, sessionName, tmuxArg, tmuxBackend } from "../../bin/backend/tmux.ts";
 import { conformance } from "./backend-conformance.ts";
 
 const TMUX = Bun.which("tmux");
@@ -125,9 +125,10 @@ if (!TMUX) {
       if (!t.ok) throw new Error("create failed");
       const id = t.terminal.id;
       const listed = async () => { const l = await main.call("terminal.list", {}); return l.ok ? l.terminals.find((x) => x.id === id) : undefined; };
-      // A fresh pane's foreground is its shell only once tmux's child has exec'd it: on a loaded CI runner the
-      // first list can come before that, so wait for it as the reverse check below does.
-      for (let i = 0; i < 50 && !(await listed())?.at_shell; i++) await Bun.sleep(100);
+      // A fresh pane's shell may not have started yet (U32b): wait for it, as the reverse check below does.
+      // (at_shell is already true while the pane still reads "tmux", so wait on the command itself: the refusal names it.)
+      const fg = () => Bun.spawnSync([TMUX, "-N", "-S", sock, "list-panes", "-t", id, "-F", "#{pane_current_command}"]).stdout.toString().trim();
+      for (let i = 0; i < 50 && fg() !== "sh"; i++) await Bun.sleep(100);
       expect(await listed()).toMatchObject({ id, at_shell: true });
       const refused = await main.call("terminal.send", { id, text: "echo typed-into-shell", submit: true, agent_only: true });
       expect(refused.ok ? "ok" : refused.error.message).toMatch(/back at its shell \(sh\), its agent is gone: nothing typed/);
@@ -143,6 +144,22 @@ if (!TMUX) {
       await main.call("terminal.close", { id });
     });
 
+    test("a pane whose foreground reads tmux, as a fresh one does before its shell starts, counts as a shell (U32b)", async () => {
+      const t = await main.call("terminal.create", { cwd: dir, label: "not-started" });
+      if (!t.ok) throw new Error("create failed");
+      const id = t.terminal.id;
+      const cmd = () => Bun.spawnSync([TMUX, "-N", "-S", sock, "list-panes", "-t", id, "-F", "#{pane_current_command}"]).stdout.toString().trim();
+      // The instant itself is too short to hit on purpose: hold the pane there with a program named tmux.
+      await main.call("terminal.send", { id, text: "exec bash -c 'exec -a tmux sleep 300'", submit: true });
+      for (let i = 0; i < 50 && cmd() !== "tmux"; i++) await Bun.sleep(100);
+      expect(cmd()).toBe("tmux");
+      const l = await main.call("terminal.list", {});
+      expect(l.ok && l.terminals.find((x) => x.id === id)).toMatchObject({ at_shell: true });
+      const refused = await main.call("terminal.send", { id, text: "x", submit: true, agent_only: true });
+      expect(refused.ok ? "ok" : refused.error.message).toMatch(/nothing typed/);
+      await main.call("terminal.close", { id });
+    });
+
     test("a missing cwd fails the create", async () => {
       const c = await main.call("terminal.create", { cwd: join(dir, "nope"), label: "x" });
       expect(c.ok ? "ok" : c.error.code).toBe("failed");
@@ -155,6 +172,7 @@ if (!TMUX) {
       expect(sessionName("")).toBe("_ds");
       for (const c of ["bash", "-bash", "zsh", "sh", "/bin/dash", "fish"]) expect(isShell(c)).toBe(true);
       for (const c of ["claude", "node", "codex", "sleep", "", "2.1.50"]) expect(isShell(c)).toBe(false);
+      expect([noAgent("tmux"), noAgent("sh"), noAgent("claude"), noAgent("")]).toEqual([true, true, false, false]);
     });
   });
 }
