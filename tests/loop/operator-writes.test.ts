@@ -5,7 +5,8 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { OperatorRefusal, answerCore, chatCore, startCore } from "../../bin/board/operator-writes.ts";
+import { OperatorRefusal, answerCore, chatCore, startCore, startFields } from "../../bin/board/operator-writes.ts";
+import { sameRepo } from "../../bin/board/needs-rules.ts";
 import answerFulfiller from "../../bin/loop/fulfil/answer.ts";
 import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
 import { open as ask, operatorVia, pressing, waiting } from "../../bin/loop/messages/questions.ts";
@@ -151,4 +152,56 @@ test("startCore refuses a taken slug, a brief already starting, an unknown proje
   expect(st({ text: "bad \x07 bell" }).status).toBe(400);
   s.requestAny("remove-project", { label: "demo" }, { project: "demo", by: "operator" });
   expect(st({}).message).toContain("'demo' is being removed");
+});
+
+// squad-proposal-handoff U2: a Start that answers a proposal, refused before anything is filed unless it can start.
+function proposals(s: Store) {
+  const p = (id: string, status: string, repo = "path:/fake/") => ({ id, topic: `fix-${id}`, repo, framing: "Fix it", status, since: "2026-12-02T10:00:00Z" });
+  const doc = { status: "running", lead_wt: LEAD, repo: "demo",
+    proposed_squads: [p("p1", "proposed"), p("p2", "spawned"), p("p3", "dismissed"), p("p4", "proposed", "other/repo"), p("p5", "approved", "demo"), p("p6", "proposed", "-")] };
+  s.db.run("UPDATE squads SET repo = 'demo', doc = ? WHERE project = 'demo' AND topic = 'sq'", [JSON.stringify(doc)]);
+}
+
+test("startCore with a proposal ref files it on the request, by the board or mcp:*; each refusal names why, nothing is filed", () => {
+  const s = seed();
+  proposals(s);
+  const count = () => (s.db.query("SELECT COUNT(*) AS n FROM requests WHERE kind = 'squad-start'").get() as Row).n;
+  const start = (proposal: unknown, text = "Fix it", via = "board") => s.tx(() => startCore(s, { project: "demo", text, proposal }, via));
+  const st = (proposal: unknown, via = "board") => refusal(() => startCore(s, { project: "demo", text: `brief ${count()}`, proposal }, via));
+  const r = start({ topic: "sq", id: "p1" });
+  expect(JSON.parse(String(req(s, Number(r.id)).payload))).toMatchObject({ framing: "Fix it", proposal: { topic: "sq", id: "p1" }, by: "board" });
+  const m = start({ topic: "sq", id: "p5" }, "via mcp", VIA);   // `approved` is still open; a bare `demo` repo is this project's
+  expect(JSON.parse(String(req(s, Number(m.id)).payload))).toMatchObject({ proposal: { topic: "sq", id: "p5" }, by: VIA });
+  const before = count();
+  expect(st({ topic: "sq", id: "p1" })).toEqual({ status: 409, message: "already starting proposal p1" });
+  expect(st({ topic: "sq", id: "p1" }, VIA)).toEqual({ status: 409, message: "already starting proposal p1" });
+  expect(st({ topic: "sq", id: "nope" })).toEqual({ status: 409, message: "squad sq has no proposal nope in demo" });
+  expect(st({ topic: "other", id: "p1" })).toEqual({ status: 409, message: "squad other has no proposal p1 in demo" });
+  expect(st({ topic: "sq", id: "p2" })).toEqual({ status: 409, message: "proposal p2 is already spawned" });
+  expect(st({ topic: "sq", id: "p3" })).toEqual({ status: 409, message: "proposal p3 is already dismissed" });
+  expect(st({ topic: "sq", id: "p4" })).toEqual({ status: 409, message: "proposal p4 is for another repo (other/repo): start it from a terminal" });
+  s.requestAny("proposal-dismiss", { id: "p6", why: "no" }, { project: "demo", squad: "sq", by: "board" });
+  expect(st({ topic: "sq", id: "p6" })).toEqual({ status: 409, message: "proposal p6 is being dismissed" });
+  // A closed squad has no proposals the board can start.
+  s.db.run("UPDATE squads SET status = 'closed' WHERE project = 'demo' AND topic = 'sq'");
+  expect(st({ topic: "sq", id: "p6" })).toEqual({ status: 409, message: "squad sq has no proposal p6 in demo" });
+  expect(count()).toBe(before);
+});
+
+test("startFields: a proposal ref is {topic, id}; any other shape is a 400 on the board and over MCP", () => {
+  for (const via of ["board", VIA]) {
+    for (const bad of ["p1", [], {}, { topic: "sq" }, { id: "p1" }, { topic: "../x", id: "p1" }, { topic: "sq", id: "" }, { topic: "sq", id: 3 }, { topic: "sq", id: "x".repeat(201) }]) {
+      expect(refusal(() => startFields({ project: "demo", text: "x", proposal: bad }, via)))
+        .toEqual({ status: 400, message: "proposal needs the proposing squad's topic and the proposal's id" });
+    }
+    expect(startFields({ project: "demo", text: "x", proposal: { topic: "sq", id: "p1", extra: 1 } }, via).proposal).toEqual({ topic: "sq", id: "p1" });
+    expect(startFields({ project: "demo", text: "x", proposal: null }, via)).not.toHaveProperty("proposal");
+  }
+});
+
+test("sameRepo: home_repo, the label or the squad's repo, without path: or a trailing /; - is the squad's; empty is none", () => {
+  const o = { home: "path:/src/demo", label: "demo", squadRepo: "path:/src/sq/" };
+  expect(["/src/demo", "path:/src/demo/", "demo", "/src/sq", "-"].map((r) => sameRepo(r, o))).toEqual([true, true, true, true, true]);
+  expect(["other/repo", "", null, undefined, 3, "/src"].map((r) => sameRepo(r, o))).toEqual([false, false, false, false, false, false]);
+  expect(sameRepo("-", { label: "demo" })).toBe(false);
 });
