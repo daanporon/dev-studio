@@ -3655,8 +3655,8 @@ function UnitDetails({ s, u, toast, onClose, ask, onAsk, onShow, onPlan, planOpe
         <dl>${rows.map(([c, k, v]) => html`<${React.Fragment} key=${c}><dt>${k}</dt><dd class=${c}>${v}</dd></${React.Fragment}>`)}</dl>
       </div>
       ${(canChat || canShow || canAnswer || (open && u.held) || open) && html`<div class="mhd ud-bar" style=${{ borderTop: "1px solid var(--line)", borderBottom: 0 }}>
-        ${canChat && html`<button class="btn sm ud-chat" title=${"Read " + bm.label + "'s recent turns and type it one line"} onClick=${() => openChat({ project: s.label, topic: s.topic, wt: bm.wt, label: bm.label })}>Chat with Builder</button>`}
         ${canShow && html`<button class="btn sm ud-show" title="Open the squad and mark this Builder's crew row" onClick=${() => { onClose(); onShow(s, bm); }}>Show in squad</button>`}
+        ${canChat && html`<button class="btn sm ud-chat" title=${"Read " + bm.label + "'s recent turns and type it one line"} onClick=${() => openChat({ project: s.label, topic: s.topic, wt: bm.wt, label: bm.label })}>Chat with Builder</button>`}
         <span class="sp"></span>
         ${canAnswer && html`<button class="btn sm pri ud-answer" title="Open the question this unit is waiting on" onClick=${() => { onClose(); onAsk(ask); }}>Answer</button> `}
         ${open && u.held && html`<button class="btn sm ud-release" onClick=${() => { onClose(); unitAction(s, u, "release", null, toast); }}>Release</button> `}
