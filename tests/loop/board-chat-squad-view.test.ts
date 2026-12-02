@@ -1,0 +1,206 @@
+// chat-mode-squad-switching-fullscreen U4: the full-screen chat as a squad view, mounted on the real page: the squad
+// column, the shown squad's panel (units, PRs, mail, documents), the unit view and inboxes over the chat, and Esc
+// closing only the topmost layer.
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { mount } from "./board-mount";
+
+const root = join(import.meta.dir, "../..");
+const now = Math.floor(Date.now() / 1000);
+const empty = JSON.parse(readFileSync(join(root, "tests/fixtures/board-empty.json"), "utf8"));
+const member = (role: string, wt: string, over: any = {}) => ({ role, suffix: "", label: role, wt, state: "idle", unread: 0, reply_due: 0, ...over });
+const squad = (topic: string, members: any[], over: any = {}) => ({ label: "fixture", topic, status: "running", display_status: "running",
+  topic_plan: null, plans: [], units: [], prs: [], members, ...over });
+const pr = (num: number, status = "green") => ({ num, status, url: "https://example.com/pr/" + num });
+const ALPHA = squad("alpha", [member("lead", "wt-al"), member("thinker", "wt-at"), member("builder", "wt-ab", { label: "builder-u1", unread: 2 })], {
+  units: [{ slug: "u1-first", title: "U1: the first unit", state: "dispatched", deps: [], pr: pr(11), builder_wt: "wt-ab" }, { slug: "u2-second", title: "U2: the second unit", state: "planned", deps: [] }],
+  prs: [pr(11), pr(12), pr(9, "merged")],
+  plans: [{ name: "alpha-plan.md", markdown: "# The alpha plan", mtime: now - 60 }] });
+const BETA = squad("beta", [member("lead", "wt-bl"), member("thinker", "wt-bt")]);
+const board = () => ({ ...empty, project: "fixture", page_version: "v1", as_of: { accounts: now }, squads: [ALPHA, BETA],
+  studio: [{ label: "fixture", wt: "wt-s", adopted: true, unread: 0, reply_due: 0, reply_at: null }] });
+const crewOf = (s: any) => s.members.map((m: any) => ({ wt: m.wt, label: m.label, role: m.role, unread: m.unread, reply_due: m.reply_due, reply_at: null }));
+const chatOf = (said: string, crew: any[]) => ({ agent: "claude", source: "transcript", working: false, updated_at: 1, sends: [], questions: [], crew,
+  turns: [{ role: "assistant", text: said, at: now - 5 }] });
+const url = (topic: string, wt: string) => "api/chat?project=fixture&topic=" + topic + "&wt=" + wt;
+const fixtures = () => ({ ...Object.fromEntries([ALPHA, BETA].flatMap((s) => s.members.map((m: any) => [url(s.topic, m.wt), chatOf(s.topic + " " + m.label + " says hi", crewOf(s))]))),
+  [url("_studio", "wt-s")]: chatOf("studio says hi", []) });
+
+async function open(media: { phone?: boolean; wide?: boolean } = {}, stored: Record<string, any> = {}) {
+  const b = board();
+  const r = await mount(b, false, { "board.json": b, ...fixtures() }, (w) => { for (const [k, v] of Object.entries(stored)) w.localStorage.setItem(k, JSON.stringify(v)); });
+  const w = r.window, d = w.document, wait = (ms = 40) => new Promise((x) => setTimeout(x, ms));
+  const { phone = false, wide = true } = media;
+  w.matchMedia = (q: string) => ({ matches: /max-width:600px/.test(q) ? phone : /min-width:900px/.test(q) ? wide : false, addEventListener: () => {}, removeEventListener: () => {} });
+  const until = async <T>(get: () => T, what: string): Promise<T> => {
+    for (let k = 0; k < 200; k++) { const v = get(); if (v) return v; await wait(25); }
+    throw new Error("timed out waiting for " + what);
+  };
+  const $ = (sel: string) => d.querySelector(sel) as any;
+  const all = (sel: string) => [...d.querySelectorAll(sel)] as any[];
+  const click = async (el: any) => { el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); await wait(); };
+  const key = async (k: string, el: any = d.body) => { el.dispatchEvent(new w.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); await wait(); };
+  const shows = (text: string) => until(() => $(".chat-modal .chat-log")?.textContent.includes(text), text);
+  const tabs = () => all('.chat-modal .chat-tabs [role="tab"]');
+  const shownTab = () => tabs().find((x) => x.getAttribute("aria-selected") === "true").getAttribute("title");
+  const column = () => all(".chat-modal .chat-side .chat-mi");
+  const toColumn = async (name: string) => { await click(column().find((x) => x.querySelector(".chat-swlabel").textContent === name)); };
+  const squadChat = async (topic: string) => {
+    const sec = await until(() => d.getElementById("squads") as any, "the Squads section");
+    if (!sec.open) { sec.open = true; sec.dispatchEvent(new w.Event("toggle")); await wait(); }
+    const trigger = await until(() => $(`button.squad-menu[aria-label="Actions for squad ${topic}"]`), "the ⋯ menu of " + topic);
+    await click(trigger);
+    await click(await until(() => trigger.parentElement.querySelector(".squad-chat"), "Chat with…"));
+    await shows(topic + " thinker says hi");
+  };
+  return { r, w, d, $, all, wait, until, click, key, shows, tabs, shownTab, column, toColumn, squadChat, close: () => w.happyDOM.close() };
+}
+
+test("full screen shows the squad column and the panel: units with PR links, other open PRs, documents; ⋯ sits in the title", async () => {
+  const t = await open();
+  try {
+    await t.squadChat("alpha");
+    expect(t.$(".chat-side")).toBeNull();   // the box has neither column
+    expect(t.$(".chat-panel")).toBeNull();
+    expect(t.$(".chat-modal .mhd .squad-menu")).toBeNull();
+    await t.click(t.$(".chat-fullbtn"));
+    expect(t.column().map((x) => x.querySelector(".chat-swlabel").textContent)).toEqual(["Studio", "alpha", "beta"]);
+    expect(t.column().map((x) => x.getAttribute("aria-current"))).toEqual([null, "true", null]);
+    expect(t.column()[1].querySelector(".msg-badge").textContent).toBe("2");
+    expect(t.all(".chat-panel .chat-utitle").map((x) => x.textContent)).toEqual(["U1: the first unit", "U2: the second unit"]);
+    expect(t.all(".chat-panel .chat-unit .ust").map((x) => x.textContent)).toEqual(["dispatched", "planned"]);
+    const tied = t.$(".chat-panel .chat-unit a.prchip");
+    expect(tied.getAttribute("href")).toBe("https://example.com/pr/11");
+    expect(tied.getAttribute("target")).toBe("_blank");
+    expect(t.all(".chat-panel .chat-otherprs a.prchip").map((x) => x.getAttribute("href"))).toEqual(["https://example.com/pr/12"]);
+    expect(t.$(".chat-panel .docbox").textContent).toContain("alpha-plan.md");
+    expect(t.$('.chat-modal .mhd .squad-menu').getAttribute("aria-label")).toBe("Actions for squad alpha");
+    await t.click(t.$(".chat-panel .docbox .plan"));
+    expect(t.$(".doc-modal").textContent).toContain("The alpha plan");
+    await t.key("Escape");
+    expect(t.$(".doc-modal")).toBeNull();
+    expect(t.$(".chat-modal")).not.toBeNull();
+  } finally { await t.close(); }
+});
+
+test("a unit opens its view over the chat; Esc and ✕ return to the chat; its Chat with Builder moves the chat", async () => {
+  const t = await open({}, { "chat:full": true });
+  try {
+    await t.squadChat("alpha");
+    await t.click(t.$(".chat-panel .chat-ubtn"));
+    expect(t.$(".chat-over .modal").textContent).toContain("U1: the first unit");
+    await t.key("Escape");
+    expect(t.$(".chat-over")).toBeNull();
+    expect(t.$(".chat-modal")).not.toBeNull();
+    await t.click(t.$(".chat-panel .chat-ubtn"));
+    await t.click(t.$(".chat-over .mclose"));
+    expect(t.$(".chat-over")).toBeNull();
+    expect(t.$(".chat-modal")).not.toBeNull();
+    await t.click(t.$(".chat-panel .chat-ubtn"));
+    await t.click(t.$(".chat-over .ud-chat"));
+    await t.shows("alpha builder-u1 says hi");
+    expect(t.$(".chat-over")).toBeNull();
+    expect(t.shownTab()).toContain("builder-u1");
+    expect(t.all(".chat-modal").length).toBe(1);
+  } finally { await t.close(); }
+});
+
+test("Esc with the title's ⋯ menu open closes only the menu; the column swaps chat and panel; the Studio has no panel", async () => {
+  const t = await open({}, { "chat:full": true });
+  try {
+    await t.squadChat("alpha");
+    const trigger = t.$(".chat-modal .mhd .squad-menu");
+    await t.click(trigger);
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    await t.key("Escape");
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(t.$(".chat-modal")).not.toBeNull();
+    await t.toColumn("beta");
+    await t.shows("beta thinker says hi");
+    expect(t.$(".chat-panel").getAttribute("aria-label")).toBe("Squad beta");
+    expect(t.$(".chat-panel").textContent).toContain("No units yet");
+    expect(t.$(".chat-modal .mhd .squad-menu").getAttribute("aria-label")).toBe("Actions for squad beta");
+    await t.toColumn("Studio");
+    await t.shows("studio says hi");
+    expect(t.column().length).toBe(3);
+    expect(t.$(".chat-panel")).toBeNull();
+    expect(t.$(".chat-panelbtn")).toBeNull();
+    expect(t.$(".chat-modal .mhd .squad-menu")).toBeNull();
+    await t.key("Escape");
+    expect(t.$(".chat-modal")).toBeNull();
+  } finally { await t.close(); }
+});
+
+test("the panel's fold is kept in chat:panel; Open on board closes the chat; below 900 px there is neither column", async () => {
+  const t = await open({}, { "chat:full": true });
+  try {
+    await t.squadChat("alpha");
+    const fold = t.$(".chat-panelbtn");
+    expect(fold.getAttribute("aria-expanded")).toBe("true");
+    await t.click(fold);
+    expect(t.$(".chat-panel")).toBeNull();
+    expect(t.$(".chat-side")).not.toBeNull();
+    expect(t.w.localStorage.getItem("chat:panel")).toBe("false");
+    await t.click(t.$(".chat-modal .mclose"));
+    await t.squadChat("alpha");
+    expect(t.$(".chat-panel")).toBeNull();
+    await t.click(t.$(".chat-panelbtn"));
+    await t.click(t.$(".chat-panel .chat-onboard"));
+    expect(t.$(".chat-modal")).toBeNull();
+    expect(t.$('[id="sq-fixture/alpha"]')).not.toBeNull();
+  } finally { await t.close(); }
+  const n = await open({ wide: false }, { "chat:full": true });
+  try {
+    await n.squadChat("alpha");
+    expect(n.$(".chat-side")).toBeNull();
+    expect(n.$(".chat-panel")).toBeNull();
+    expect(n.$(".chat-panelbtn")).toBeNull();
+    expect(n.$(".chat-modal .mhd .squad-menu")).not.toBeNull();   // the ⋯ menu stays above 600 px
+  } finally { await n.close(); }
+});
+
+test("a tab's mail count and a Mail row open that member's inbox over the chat; Esc closes only the inbox", async () => {
+  const t = await open({}, { "chat:full": true });
+  try {
+    await t.squadChat("alpha");
+    const inbox = "api/messages?project=fixture&topic=alpha&wt=wt-ab";
+    await t.click(await t.until(() => t.$(".chat-tab .chat-mail"), "the tab badge"));
+    await t.until(() => t.r.urls.some((u) => u.startsWith(inbox)), "the inbox request");
+    expect(t.$(".chat-over .mhd").textContent).toContain("builder-u1");
+    expect(t.shownTab()).toBe("thinker");
+    await t.key("Enter", t.$(".chat-in"));
+    await t.key("Escape");
+    expect(t.$(".chat-over")).toBeNull();
+    expect(t.$(".chat-modal")).not.toBeNull();
+    await t.click(t.$(".chat-sqbtn"));
+    await t.click(t.$(".chat-tab .chat-mail"));
+    expect(t.$(".chat-sqbtn").getAttribute("aria-expanded")).toBe("false");   // no switcher menu left over the inbox
+    await t.key("Escape");
+    expect(t.$(".chat-over")).toBeNull();
+    const rows = t.all(".chat-panel .chat-mailrow");
+    expect(rows.map((x) => x.querySelector(".chat-swlabel").textContent)).toEqual(["builder-u1"]);
+    expect(rows[0].querySelector(".msg-badge").textContent).toBe("2");
+    await t.click(rows[0]);
+    expect(t.$(".chat-over .mhd").textContent).toContain("builder-u1");
+    await t.click(t.$(".chat-over .modal"));   // a click outside
+    expect(t.$(".chat-over")).toBeNull();
+    expect(t.$(".chat-modal")).not.toBeNull();
+    await t.toColumn("beta");
+    await t.shows("beta thinker says hi");
+    expect(t.$(".chat-mailbox").textContent).toContain("No open mail");
+  } finally { await t.close(); }
+});
+
+test("on a phone the tab's mail count opens the inbox too", async () => {
+  const t = await open({ phone: true, wide: false });
+  try {
+    await t.squadChat("alpha");
+    await t.click(await t.until(() => t.$(".chat-tab .chat-mail"), "the tab badge"));
+    await t.until(() => t.r.urls.some((u) => u.startsWith("api/messages?project=fixture&topic=alpha&wt=wt-ab")), "the inbox request");
+    expect(t.$(".chat-over .modal")).not.toBeNull();
+    expect(t.shownTab()).toBe("thinker");
+    expect(t.$(".chat-side")).toBeNull();
+    expect(t.$(".chat-modal .mhd .squad-menu")).toBeNull();
+  } finally { await t.close(); }
+});
