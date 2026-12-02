@@ -1453,8 +1453,8 @@ function doctorDot(D) {
   const names = all.filter((c) => c.status === (n.fail ? "fail" : "warn")), shown = names.slice(0, 3).map((c) => c.host + " " + c.check).join(", ") + (names.length > 3 ? " …" : "");
   return { level: n.fail ? "crit" : "warn", title: "Doctor: " + (n.fail ? shown + " failing" : n.warn ? shown + " warning" : "result older than a day") };
 }
-function DoctorPane({ D, toast }) {
-  if (!D) return html`<div class="set-note">No doctor result here: run <code>ds doctor</code>.</div>`;
+const DoctorPane = ({ D, toast }) => D ? html`<${DoctorResult} D=${D} toast=${toast} />` : html`<div class="set-note">No doctor result here: run <code>ds doctor</code>.</div>`;
+function DoctorResult({ D, toast }) {
   const [busy, setBusy] = useState(false);
   const [more, setMore] = useState(() => lstore.get("b:doctor-all", {}));
   const toggle = (h) => { const m = { ...more, [h]: !more[h] }; setMore(m); lstore.set("b:doctor-all", m); };
