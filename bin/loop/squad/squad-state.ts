@@ -33,62 +33,62 @@ import { PlanLineError, UNIT_LINE, linksProblem, parsePlanLine, type PlanUnit, t
 const DEFAULT = '{"task_id":null,"run_id":null,"lead_wt":null,"members":[],"worktrees":[],"units":[],"leftovers":[],"devenv":null,"cleanup":[],"assignments":[],"repo":null,"host":null,"framing":null,"start":null,"type":"feature","autonomy":"checkpoints","status":"running","waiting_on_you":[],"lfg_assumptions":[],"approved_plans":[],"proposed_squads":[]}';
 
 const USAGE = `usage: squad-state.sh <file> <command> [args]
-  get              <file>
-  set-task         <file> <task_id>
-  set-run          <file> <run_id>
-  set-lead         <file> <lead_worktree_id>
-  add-member       <file> <role> <suffix> <wt> [--owns <item>]... [--for <thinker>] [--agent <a>] [--model <m>] [--effort <e>] [--host <h>] [--account <id>] [--fallback]
-  remove-member    <file> <wt>
-  rekey-member     <file> <old-wt> <new-wt>   (Orca rotated a worktree id; repoint in place)
-  add-member-owns  <file> <wt> <item>
-  set-member-for   <file> <wt> <thinker-scope>   (fix a Builder's routing in place)
-  set-member-model <file> <wt> <model> [effort] [--agent <a>] [--account <id>] [--fallback 0|1]  (record what a member was restarted on; --account "" = the default login)
-  mark-member-restarting <file> <wt>   (restart-role.sh, before it stops the member: its stop is no crash)
-  set-member-wait <file> <wt> <epoch>   (a stopped member waiting for a restart pick)
-  add-worktree     <file> <worktree_id>    (legacy; prefer add-member)
-  add-unit         <file> <slug> [builder_worktree_id] [plan] [deps] [--hold] [--tier standard|hard] [--about <text>] [--link <url>]... [--ext-dep <squad>/<slug>]...   (--link = an http(s) page with more on the unit; --about = what the unit does, shown in the board overlay; deps = comma-separated unit slugs it waits on; --hold = minor follow-up, never auto-dispatched; --tier = the Thinker's Builder tier; --ext-dep = another squad's unit it waits on)
-  register-plan    <file> <plan>    (takes exactly these two arguments; a relative <plan> that exists from the current directory is read there; register every unit line of an approved plan — \`U<n> — <title> — deps: U<m>… | none — Tier: standard|hard [— ext-deps: <squad>/<slug>[, …]] [— Lane: light|normal [(rule: <id>)]] [— HELD]\` —
+  get
+  set-task         <task_id>
+  set-run          <run_id>
+  set-lead         <lead_worktree_id>
+  add-member       <role> <suffix> <wt> [--owns <item>]... [--for <thinker>] [--agent <a>] [--model <m>] [--effort <e>] [--host <h>] [--account <id>] [--fallback]
+  remove-member    <wt>
+  rekey-member     <old-wt> <new-wt>   (Orca rotated a worktree id; repoint in place)
+  add-member-owns  <wt> <item>
+  set-member-for   <wt> <thinker-scope>   (fix a Builder's routing in place)
+  set-member-model <wt> <model> [effort] [--agent <a>] [--account <id>] [--fallback 0|1]  (record what a member was restarted on; --account "" = the default login)
+  mark-member-restarting <wt>   (restart-role.sh, before it stops the member: its stop is no crash)
+  set-member-wait <wt> <epoch>   (a stopped member waiting for a restart pick)
+  add-worktree     <worktree_id>    (legacy; prefer add-member)
+  add-unit         <slug> [builder_worktree_id] [plan] [deps] [--hold] [--tier standard|hard] [--about <text>] [--link <url>]... [--ext-dep <squad>/<slug>]...   (--link = an http(s) page with more on the unit; --about = what the unit does, shown in the board overlay; deps = comma-separated unit slugs it waits on; --hold = minor follow-up, never auto-dispatched; --tier = the Thinker's Builder tier; --ext-dep = another squad's unit it waits on)
+  register-plan    <plan>    (takes exactly these two arguments; a relative <plan> that exists from the current directory is read there; register every unit line of an approved plan — \`U<n> — <title> — deps: U<m>… | none — Tier: standard|hard [— ext-deps: <squad>/<slug>[, …]] [— Lane: light|normal [(rule: <id>)]] [— HELD]\` —
                    with plan, deps as slugs, tier; all-or-nothing (exit 1 names the bad line, writes nothing); idempotent.
                    A unit keeps its slug across re-runs (matched by plan + U<n>); a new one's slug is a backticked \`u<n>-…\` in the
                    title, else u<n>- + the title in kebab case, first 4 words, max 32 chars (-2, -3 on a clash).
                    Prints <slug>\\t<added|updated|unchanged|adopted>\\t<tier>\\t<deps>)
-  wait-on          <file> <slug> [<dep-slug>] [--ext-dep <squad>/<slug>]... --why <text>   (a started unit now waits on another unit: adds the dep and the reason; the loop pauses its Builder until the dep merges; refused for a done/cancelled/unknown unit, itself or a cycle; idempotent)
-  wait-off         <file> <slug> [<dep-slug>] [--ext-dep <squad>/<slug>]...   (remove the wait; the loop clears the pause it made)
-  drop-ext-dep     <file> <slug> <squad>/<slug>    (stop waiting on it, e.g. a missing peer unit)
-  ext-deps-status  <file> <slug>    (per ext dep: <squad>/<slug>\\t<done|dispatched|planned|closed-done|missing>)
-  unit-tier        <file> <slug>    (prints the unit's Builder tier; untagged or unknown = hard)
-  set-unit-tier    <file> <slug> <standard|hard>    (standard -> hard also marks it escalated)
-  ready-units      <file>    (planned, non-held units whose deps and ext deps are all satisfied and not waiting — dispatchable now; a dep on a cancelled unit counts when its work landed elsewhere, see cancel-unit)
-  set-unit-hold    <file> <slug> on|off [--why <text>]    (on requires a reason and a planned unit; off releases only a reasoned hold)
-  set-unit-urgent  <file> <slug> on|off [--why <text>]    (on marks a planned or dispatched unit urgent — its Builder starts next, even at max_builders; refused on done or cancelled; off releases it)
-  set-unit-wait    <file> <slug> <epoch>    (no account/model free: hold the unit until then; "" clears)
-  set-unit-status  <file> <slug> <planned|dispatched|done> [builder_worktree_id] [--no-pr]   (refuses done/dispatched on a cancelled unit — set it planned to revive it, which clears the cancel fields; refuses done without a recorded PR unless --no-pr, and on the loop's store refuses done while the recorded PR is not observed MERGED — the loop marks it done on the merge)
-  set-unit-pr      <file> <slug> <pr-number>    (record the unit's PR; "" clears it)
-  cancel-unit      <file> <slug> [--into <unit-slug|U<n>|#N|PR#N>] [--why <text>] [--check]   (writes a cancellation wish; the loop closes the Builder, removes its dirty worktree and closes its open PR while preserving branches)
-  add-leftover     <file> <wt> <path> <branch> <reason> <waits_on> [--unit <slug>] [--file <f>]... [--n-files <n>] [--unpushed <n>]   (record a worktree that couldn't be removed without losing work; upsert by wt)
-  drop-leftover    <file> <wt>
-  leftovers        <file>    (one line per leftover: wt\\tpath\\tbranch\\tn_files\\tunpushed\\twaits_on)
-  set-into-merged  <file> <slug>    (the cancelled unit's into-PR merged — its dependents unblock)
-  approve-plan     <file> <plan>    (record operator approval of a plan; durable)
-  revoke-plan      <file> <plan> --why <text> [--keep-started]   (take a plan approval back: out of approved_plans, its approved copy moved to <plan>.revoked-<stamp>.md, kept in revoked_plans; queued Builders of its units dropped, started ones paused until approve-plan again — --keep-started leaves them; one line per unit; not approved = a no-op)
-  plan-approved    <file> <plan>    (prints yes/no; empty plan = ad-hoc = yes)
-  propose-squad    <file> <id> <topic> <repo> <framing>   (testing squad: propose a fix squad)
-  set-proposal-status <file> <id> <proposed|approved|spawned|dismissed> [--why <text>]
-  set-devenv       <file> <where-the-dev-env-is-reachable>
-  add-cleanup      <file> <shell-command>    (run on close; e.g. stop a stack)
-  add-assignment   <file> <builder> <unit> <thinker>    (legacy; derived from members)
-  set-repo         <file> <repo-selector>
-  set-host         <file> <saved-env-or-empty>
-  set-framing      <file> <framing-text>
-  set-debrief      <file> <text> | --file <path>   (the squad's debrief — six parts, the sixth "Try it" from the approved plan — the Lead writes it when the loop asks at archive; empty is refused; also records debrief_at and debrief_units)
-  set-spawn        <file> <repo> <host> <framing>   (all three at once)
-  set-type         <file> <feature|testing>
-  set-autonomy     <file> <checkpoints|lfg>
-  set-status       <file> <running|blocked|waiting-on-you|suspended|done|failed>   (done refuses while a feature squad has a unit dispatched, planned or held — a unit is done when its PR merges)
-  enqueue-question <file> <id> <asker> <blocking:true|false> <question> [card_wt] [suggestion] [why] [options A|B|C] [title] [choices JSON [{label,does}]] [picker JSON {source,tool_use_id,transcript_path,picker_answerable}] [pr number] [doc_path]
-  resolve-question <file> <id> [--answer <text>] [--via terminal|picker|board|reality]   (clears card_wt's NEEDS YOU note once no open question uses it; the loop's store keeps the answer)
-  answered-questions <file> [--limit N] [--before <seq>]   (answered questions, newest first: seq\\tid\\tanswered_at\\tvia\\ttitle\\tanswer; none before the loop's switch)
-  log-assumption   <file> <decision> <rationale>`;
+  wait-on          <slug> [<dep-slug>] [--ext-dep <squad>/<slug>]... --why <text>   (a started unit now waits on another unit: adds the dep and the reason; the loop pauses its Builder until the dep merges; refused for a done/cancelled/unknown unit, itself or a cycle; idempotent)
+  wait-off         <slug> [<dep-slug>] [--ext-dep <squad>/<slug>]...   (remove the wait; the loop clears the pause it made)
+  drop-ext-dep     <slug> <squad>/<slug>    (stop waiting on it, e.g. a missing peer unit)
+  ext-deps-status  <slug>    (per ext dep: <squad>/<slug>\\t<done|dispatched|planned|closed-done|missing>)
+  unit-tier        <slug>    (prints the unit's Builder tier; untagged or unknown = hard)
+  set-unit-tier    <slug> <standard|hard>    (standard -> hard also marks it escalated)
+  ready-units         (planned, non-held units whose deps and ext deps are all satisfied and not waiting — dispatchable now; a dep on a cancelled unit counts when its work landed elsewhere, see cancel-unit)
+  set-unit-hold    <slug> on|off [--why <text>]    (on requires a reason and a planned unit; off releases only a reasoned hold)
+  set-unit-urgent  <slug> on|off [--why <text>]    (on marks a planned or dispatched unit urgent — its Builder starts next, even at max_builders; refused on done or cancelled; off releases it)
+  set-unit-wait    <slug> <epoch>    (no account/model free: hold the unit until then; "" clears)
+  set-unit-status  <slug> <planned|dispatched|done> [builder_worktree_id] [--no-pr]   (refuses done/dispatched on a cancelled unit — set it planned to revive it, which clears the cancel fields; refuses done without a recorded PR unless --no-pr, and on the loop's store refuses done while the recorded PR is not observed MERGED — the loop marks it done on the merge)
+  set-unit-pr      <slug> <pr-number>    (record the unit's PR; "" clears it)
+  cancel-unit      <slug> [--into <unit-slug|U<n>|#N|PR#N>] [--why <text>] [--check]   (writes a cancellation wish; the loop closes the Builder, removes its dirty worktree and closes its open PR while preserving branches)
+  add-leftover     <wt> <path> <branch> <reason> <waits_on> [--unit <slug>] [--file <f>]... [--n-files <n>] [--unpushed <n>]   (record a worktree that couldn't be removed without losing work; upsert by wt)
+  drop-leftover    <wt>
+  leftovers           (one line per leftover: wt\\tpath\\tbranch\\tn_files\\tunpushed\\twaits_on)
+  set-into-merged  <slug>    (the cancelled unit's into-PR merged — its dependents unblock)
+  approve-plan     <plan>    (record operator approval of a plan; durable)
+  revoke-plan      <plan> --why <text> [--keep-started]   (take a plan approval back: out of approved_plans, its approved copy moved to <plan>.revoked-<stamp>.md, kept in revoked_plans; queued Builders of its units dropped, started ones paused until approve-plan again — --keep-started leaves them; one line per unit; not approved = a no-op)
+  plan-approved    <plan>    (prints yes/no; empty plan = ad-hoc = yes)
+  propose-squad    <id> <topic> <repo> <framing>   (testing squad: propose a fix squad)
+  set-proposal-status <id> <proposed|approved|spawned|dismissed> [--why <text>]
+  set-devenv       <where-the-dev-env-is-reachable>
+  add-cleanup      <shell-command>    (run on close; e.g. stop a stack)
+  add-assignment   <builder> <unit> <thinker>    (legacy; derived from members)
+  set-repo         <repo-selector>
+  set-host         <saved-env-or-empty>
+  set-framing      <framing-text>
+  set-debrief      <text> | --file <path>   (the squad's debrief — six parts, the sixth "Try it" from the approved plan — the Lead writes it when the loop asks at archive; empty is refused; also records debrief_at and debrief_units)
+  set-spawn        <repo> <host> <framing>   (all three at once)
+  set-type         <feature|testing>
+  set-autonomy     <checkpoints|lfg>
+  set-status       <running|blocked|waiting-on-you|suspended|done|failed>   (done refuses while a feature squad has a unit dispatched, planned or held — a unit is done when its PR merges)
+  enqueue-question <id> <asker> <blocking:true|false> <question> [card_wt] [suggestion] [why] [options A|B|C] [title] [choices JSON [{label,does}]] [picker JSON {source,tool_use_id,transcript_path,picker_answerable}] [pr number] [doc_path]
+  resolve-question <id> [--answer <text>] [--via terminal|picker|board|reality]   (clears card_wt's NEEDS YOU note once no open question uses it; the loop's store keeps the answer)
+  answered-questions [--limit N] [--before <seq>]   (answered questions, newest first: seq\\tid\\tanswered_at\\tvia\\ttitle\\tanswer; none before the loop's switch)
+  log-assumption   <decision> <rationale>`;
 
 // --- exits and output ------------------------------------------------------------------------------
 class Exit extends Error { constructor(readonly code: number, msg = "") { super(msg); } }
@@ -734,6 +734,8 @@ function main(argv: string[]): void {
         else pos.push(a[i]);
       }
       if (slug === "") usage();
+      if (/[\/]/.test(slug) || slug.startsWith("-") || /\.(json|md)$/.test(slug) || !/^[A-Za-z0-9._-]+$/.test(slug))
+        die(2, `squad-state: add-unit: '${slug}' is not a unit slug (letters, digits, . _ -; no path) — usage: squad-state.sh <state> add-unit <slug> …`);
       if (!["", "standard", "hard"].includes(tier)) die(2, `squad-state: invalid tier '${tier}' (standard|hard)`);
       const badLink = linksProblem(links);
       if (badLink) die(2, `squad-state: add-unit: ${badLink}`);
