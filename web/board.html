@@ -5408,7 +5408,7 @@ function App() {
   const [chat, setChat] = useState(null), [, bumpSeen] = useState(0), chatN = useRef(0);
   const openChat = (c) => { chatN.current += 1; setChat({ ...c, n: chatN.current }); };
   const closeChat = () => { setChat(null); bumpSeen((n) => n + 1); };
-  // Opened from a menu item that is now hidden (`focus`): the keyboard goes to the panel's input, not behind the modal.
+  // Opened from a squad row's 💬 (`focus`): the keyboard goes to the panel's input, not behind the modal.
   useEffect(() => { const el = chat && chat.focus && document.querySelector(".chat-modal .chat-in"); if (el) el.focus(); }, [chat]);
   // agent-question-inbox U2: `#questions[?state=&project=&squad=]` is the overview; the chip counts answers not seen yet.
   const questionsHash = () => { const m = /^#questions(?:\?(.*))?$/.exec(location.hash); if (!m) return null; const q = new URLSearchParams(m[1] || ""); return { state: q.get("state") || "", project: q.get("project") || "", squad: q.get("squad") || "" }; };
