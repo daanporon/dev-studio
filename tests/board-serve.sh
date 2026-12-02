@@ -141,21 +141,20 @@ jt "events: hide leaves those kinds out" "$TMP/ev5.json" '(.events | length) == 
 eq "events: bad hide is 400"          "$(curl -s -o /dev/null -w '%{http_code}' "$EV?hide=x;drop")" "400"
 eq "events: bad squad is 400"         "$(curl -s -o /dev/null -w '%{http_code}' "$EV?squad=../x")" "400"
 # Colours, the type filter and names (U1, event-log-polish), on rows of squad sq newer than the fx ones:
-# three bad rows (a failed request, a failed action, an error toast), a dispatch the loop still places
-# (observed_workers) and one it does not.
+# three bad rows (a failed request, a failed action, an error toast). Naming a dispatch id is
+# board-serve-run.sh's.
 WTX="0a1b2c3d-0000-4000-8000-00000000d3a0::/x/ds-$LBL-builder-u8-x-sq"
 printf '%s\n' 'import { Database } from "bun:sqlite";' \
   'const [, , path, project, wt] = process.argv, d = new Database(path), at = Math.floor(Date.now() / 1000);' \
   'const ev = (kind, payload, member = null) => d.run("INSERT INTO events (at, project, squad, member, kind, payload) VALUES (?, ?, ?, ?, ?, ?)", [at, project, "sq", member, kind, JSON.stringify(payload)]);' \
   'ev("squad_state", { cmd: "add-member", args: ["builder", "u8-x", wt, "--owns", "U8"] });' \
-  'ev("request_done", { id: 90, kind: "send-role", result: { ok: false, error: "send-worker: no answer from dispatch:ctx_aaaaaaaaaaaa" } });' \
-  'ev("request_done", { id: 91, kind: "send-role", result: { ok: true, out: "send-worker: delivered to dispatch:ctx_bbbbbbbbbbbb (msg_1)" } });' \
+  'ev("request_done", { id: 90, kind: "send-role", result: { ok: false, error: "send-worker: no answer" } });' \
+  'ev("request_done", { id: 91, kind: "send-role", result: { ok: true, out: "send-worker: delivered (msg_1)" } });' \
   'ev("unit_done", { pr: 7 });' \
   'ev("unit_dispatched", { builder_wt: "5cd14104-6de3-4233-8cdf-928e9af9cdcb::/x/ds-" + project + "-builder-u110-only-a-thinker-moves-sq" });' \
   'ev("action_failed", { kind: "member", subject: "member:" + wt, error: "boom" }, wt);' \
   'ev("unit_pr_blocked", { pr: 7, reasons: "conflicting" });' \
-  'ev("toast", { level: "error", text: "add-role.sh exit 1" });' \
-  'd.run("INSERT INTO observed_workers (project, wt, dispatch_id, observed_at) VALUES (?, ?, ?, ?)", [project, wt, "ctx_aaaaaaaaaaaa", at]);' > "$TMP/evseed.ts"
+  'ev("toast", { level: "error", text: "add-role.sh exit 1" });' > "$TMP/evseed.ts"
 bun "$TMP/evseed.ts" "$DBR/loop.db" "$LBL" "$WTX"
 curl -s "$EV?limit=2&sev=bad" > "$TMP/evb1.json"
 jt "events: sev=bad keeps the failed rows" "$TMP/evb1.json" '[.events[].kind] == ["toast", "action_failed"] and ([.events[].sev] | unique) == ["bad"] and .older != null'
@@ -167,8 +166,7 @@ jt "events: kind= keeps that kind, kinds lists the picker" "$TMP/evk.json" '([.e
 eq "events: bad sev is 400"           "$(curl -s -o /dev/null -w '%{http_code}' "$EV?sev=nope")" "400"
 eq "events: bad kind is 400"          "$(curl -s -o /dev/null -w '%{http_code}' "$EV?kind=x;drop")" "400"
 curl -s "$EV?limit=8&squad=sq" > "$TMP/evn.json"
-jt "events: names name the worktree and the dispatch the loop places, not the other" "$TMP/evn.json" \
-  '.names["'"$WTX"'"] == "builder-u8-x" and .names.ctx_aaaaaaaaaaaa == "builder-u8-x" and (.names | has("ctx_bbbbbbbbbbbb") | not)'
+jt "events: names name the worktree" "$TMP/evn.json" '.names["'"$WTX"'"] == "builder-u8-x"'
 jt "events: the raw payload keeps its ids" "$TMP/evn.json" '(.events[] | select(.kind == "squad_state") | .payload.args[2]) == "'"$WTX"'" and .events[0].payload.text == "add-role.sh exit 1"'
 named="$(bun -e 'const fs = require("fs"), h = fs.readFileSync(process.argv[1], "utf8"), cut = (n, end) => { const i = h.indexOf(n); return h.slice(i, h.indexOf(end, i) + end.length); };
   const [evSentence, named, evNamed] = new Function("hhmmss", cut("function evSentence(", "\n}\n") + cut("function named(", "\n}\n") + cut("const evNamed =", "\n};\n") + "return [evSentence, named, evNamed];")(() => "");
@@ -177,31 +175,7 @@ named="$(bun -e 'const fs = require("fs"), h = fs.readFileSync(process.argv[1], 
 # A name that already starts with its role is kept whole (review): the slug's own "thinker" is not a cut point.
 eq "web board: a dispatched builder whose slug holds a role word keeps its name" "$(printf '%s\n' "$named" | grep '^unit_dispatched' | cut -f2)" "dispatched unit ? to builder-u110-only-a-thinker-moves"
 eq "web board: a squad_state add-member names the member, not its worktree id" "$(printf '%s\n' "$named" | grep '^squad_state' | cut -f2)" "sq: add-member builder u8-x builder-u8-x --owns U8"
-eq "web board: a dispatch the loop places reads as its member" "$(printf '%s\n' "$named" | grep -m1 'request #90' | cut -f2)" "request #90 (send-role) failed: send-worker: no answer from builder-u8-x"
-eq "web board: a dispatch it cannot place reads as an earlier dispatch" "$(printf '%s\n' "$named" | grep -m1 'request #91' | cut -f2)" "request #91 (send-role) done: send-worker: delivered to an earlier dispatch (msg_1)"
 eq "web board: no row shows a worktree or dispatch id" "$(printf '%s\n' "$named" | grep -cE '::|ctx_' || true)" "0"
-# U2: a dispatch the worktree no longer holds still names its member, from the dispatches history.
-printf '%s\n' 'import { Database } from "bun:sqlite";' \
-  'const [, , path, project, wt] = process.argv, d = new Database(path), at = Math.floor(Date.now() / 1000);' \
-  'd.run("INSERT INTO dispatches (dispatch_id, project, wt, first_seen) VALUES (?, ?, ?, ?)", ["ctx_bbbbbbbbbbbb", project, wt, at]);' > "$TMP/evseed2.ts"
-bun "$TMP/evseed2.ts" "$DBR/loop.db" "$LBL" "$WTX"
-curl -s "$EV?limit=8&squad=sq" > "$TMP/evn2.json"
-jt "events: a dispatch in the history names its member after a re-dispatch (U2)" "$TMP/evn2.json" \
-  '.names.ctx_bbbbbbbbbbbb == "builder-u8-x" and .names.ctx_aaaaaaaaaaaa == "builder-u8-x"'
-# U2: the history is read before the current holder, and a db without the table reads as before.
-printf '%s\n' 'import { Database } from "bun:sqlite";' \
-  'const [, , path, project] = process.argv, d = new Database(path), at = Math.floor(Date.now() / 1000);' \
-  'd.run("INSERT OR REPLACE INTO dispatches (dispatch_id, project, wt, first_seen) VALUES (?, ?, ?, ?)", ["ctx_aaaaaaaaaaaa", project, "0a1b2c3d-0000-4000-8000-00000000d3a0::/x/ds-" + project + "-thinker-u9-y-sq", at]);' > "$TMP/evseed3.ts"
-bun "$TMP/evseed3.ts" "$DBR/loop.db" "$LBL"
-curl -s "$EV?limit=8&squad=sq" > "$TMP/evn3.json"
-jt "events: the dispatches history wins over the current holder (U2)" "$TMP/evn3.json" '.names.ctx_aaaaaaaaaaaa == "thinker-u9-y-sq"'
-printf '%s\n' 'import { Database } from "bun:sqlite";' \
-  'const [, , path] = process.argv, d = new Database(path);' \
-  'd.run("DROP TABLE dispatches");' > "$TMP/evseed4.ts"
-bun "$TMP/evseed4.ts" "$DBR/loop.db"
-curl -s "$EV?limit=8&squad=sq" > "$TMP/evn4.json"
-jt "events: a db without the dispatches table names as before U2" "$TMP/evn4.json" \
-  '.names.ctx_aaaaaaaaaaaa == "builder-u8-x" and (.names | has("ctx_bbbbbbbbbbbb") | not)'
 eq "web board: rows painted by sev, a type picker, the modal keeps the raw data" "$(grep -cF 'cls = "ev" + (e.sev ? " " + e.sev : "")' "$ROOT/web/board.html")$(grep -cF '<option value="">all types</option>' "$ROOT/web/board.html")$(grep -cF 'q.set("sev", type.slice(4))' "$ROOT/web/board.html")$(grep -cF 'const full = open && JSON.stringify(open.msg ? { message: open.msg, events: open.evs } : open.fold ? { acting: open.fold.acting, done: open.fold.done } : open, null, 2)' "$ROOT/web/board.html")" "1111"
 eq "web board: event log at the bottom, older/newer + squad filter" "$(grep -cF 'fetch("api/events?"' "$ROOT/web/board.html")$(grep -cF 'data-ev="older"' "$ROOT/web/board.html")$(grep -cF 'data-ev="newer"' "$ROOT/web/board.html")$(grep -cF '<option value="">all squads</option>' "$ROOT/web/board.html")" "1111"
 # event-log-filters U1: the Studio's rows (squad _studio), rows with no squad, one member, a category,

@@ -1,5 +1,6 @@
-// U248: the loop's backend reads run in its own process and a Run's reads are kept across ticks. A fake `orca`
-// CLI (no live Orca) logs every call it gets; the loop's own Loop.tick, shell() and run-keep.ts do the rest.
+// U248: a Run's reads are kept across ticks (run-keep.ts). A fake `orca` CLI (no live Orca) logs every call it
+// gets; the loop's own Loop.tick, shell() and run-keep.ts do the rest. Goes with the Run code in U18
+// (docs/backends/tests-to-delete.txt); the adapter's read-verb parity is orca-inproc-reads.test.ts.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -63,28 +64,6 @@ beforeAll(() => {
 afterAll(() => {
   for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
   rmSync(tmp, { recursive: true, force: true });
-});
-
-describe("in-process read verbs", () => {
-  test("print and exit exactly what the spawned orca.sh does, errors included", async () => {
-    writeRun("run_1", 3); writeRun("run_big", 250);
-    writeFileSync(join(data, "check-run_1.json"), JSON.stringify({ ok: true, result: { messages: [{ id: "m9", from_handle: "term_w", type: "worker_done", subject: "s", body: "b", payload: null }] } }));
-    terminals([term("run_1", 0), term("run_1", 1)]);
-    writeFileSync(join(data, "inbox.json"), JSON.stringify({ ok: true, result: { messages: [
-      { id: "m1", to_handle: "term_lead", run_id: "run_1", read: 0, type: "worker_done", created_at: "2026-11-12T10:00:00Z" },
-      { id: "m2", to_handle: "term_lead", run_id: "run_1", read: 1, type: "ask", created_at: "2026-11-12T10:00:00Z" }] } }));
-    const cases: [string, string[]][] = [["run-workers", ["run_1"]], ["run-workers", ["run_big"]], ["run-workers", ["run_none"]], ["worker-detail", ["run_1"]],
-      ["run-dispatches", ["run_big"]], ["run-dispatches", ["run_none"]], ["loop-terminals", []], ["wt-terminals", []], ["inbox-unread-all", []], ["run-inbox-peek", ["run_1"]]];
-    const orca = shell();
-    const spawnedOp = async (op: string, args: string[]) => { const p = Bun.spawnSync([join(ENV.DS_ROOT, "bin/backend/orca.sh"), op, ...args], { env: { ...process.env, DS_ORCA_FROM: "term_loop", DS_WORKER_START_RETRIES: "1" }, stdout: "pipe", stderr: "pipe" }); return { code: p.exitCode, out: p.stdout.toString(), err: p.stderr.toString() }; };
-    for (const [op, args] of cases) {
-      const spawned = await spawnedOp(op, args);
-      const inproc = await orca.run(op, args, { from: "term_loop" });
-      expect({ op, ...inproc }).toEqual({ op, ...spawned });
-    }
-    expect((await orca.run("run-workers", ["run_none"])).code).toBe(1);
-    expect((await orca.run("inbox-unread-all", [])).out).toBe("term_lead\trun_1\t2026-11-12T10:00:00Z\tm1\n".replace("2026-11-12T10:00:00Z", String(Date.parse("2026-11-12T10:00:00Z") / 1000)));
-  });
 });
 
 // A loop whose one observer reads every Run the way the loop's steps do: run-workers, worker-detail and

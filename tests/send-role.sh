@@ -83,31 +83,5 @@ rm "$S/.loop-migrated"; : > "$FAKE_LOG"
 rc=0; run bin/role/send-role.sh nosuch lead hi there --project fx >/dev/null 2>&1 || rc=$?
 ck "send-role: unmarked root still exits 2 from the lookup" "$rc" "2"
 
-# U210: the Run inbox send is refused -> the same message goes to the Lead's worktree through the Run.
-mkdir "$TMP/bare"
-cat > "$TMP/fakedir" <<'FAKE'
-#!/usr/bin/env bash
-printf 'run\tlead\trun1\twtl\n'
-FAKE
-cat > "$TMP/fakeb2" <<'FAKE'
-#!/usr/bin/env bash
-printf '%s\n' "$*" >> "$FAKE_LOG2"
-case "$1" in
-  run-coordinator) echo term_loop ;;
-  send) echo "orca adapter: send failed for run run1: run_inbox_refused: no" >&2; exit 1 ;;
-  send-run-worker) [ -z "${FAKE_BOTH_FAIL:-}" ] || { echo "orca adapter: send-run-worker failed: worker_gone: x" >&2; exit 1; }; echo ok ;;
-esac
-FAKE
-chmod +x "$TMP/fakedir" "$TMP/fakeb2"
-export FAKE_LOG2="$TMP/log2"
-runb() { DS_STATE_ROOT="$TMP/bare" BACKEND="$TMP/fakeb2" DIRECTORY="$TMP/fakedir" "$TMP/bin/role/send-role.sh" "$@"; }
-rc=0; runb t1 lead hi there --project fx >"$TMP/out" 2>"$TMP/err" || rc=$?
-ck "send-role: a refused run send falls back, exit 0" "$rc" "0"
-ck "send-role: the output says so" "$(grep -c 'worktree-run, run inbox refused' "$TMP/out")" "1"
-ck "send-role: sent to the Lead's worktree" "$(grep -c '^send-run-worker run1 wtl' "$TMP/log2")" "1"
-rc=0; FAKE_BOTH_FAIL=1 runb t1 lead hi there --project fx >"$TMP/out" 2>"$TMP/err" || rc=$?
-ck "send-role: both sends failing exits 1" "$rc" "1"
-ck "send-role: Orca's error text reaches stderr" "$(grep -c 'worker_gone' "$TMP/err")" "1"
-
 echo "send-role: $pass passed, $fail failed"
 [ "$fail" = 0 ]
