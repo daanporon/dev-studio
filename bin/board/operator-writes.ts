@@ -20,6 +20,8 @@ import { paused } from "../loop/pause/pause.ts";
 import { BACKEND_NAMES, squadBackendRule } from "../backend/registry.ts";
 import { studioBackend } from "../loop/squad/studio.ts";
 import { openRemoval } from "../loop/squad/project-removal.ts";
+import { proposalOf, type ProposalRef } from "../loop/squad/proposals.ts";
+import { openProposal, sameRepo } from "./needs-rules.ts";
 
 export class OperatorRefusal extends Error {
   constructor(readonly status: number, message: string) { super(message); }
@@ -217,10 +219,11 @@ export function seenCore(s: Store, b: any, via: string): { seen: number[]; new_a
 
 // --- Start squad -------------------------------------------------------------------------------------------
 // The start dialog's fields (contract of board-start-squad-box U1): {project, text, slug?, type?, autonomy?, start?,
-// backend?, files?}. Over `mcp:*` a squad runs `checkpoints` with the Studio's backend and no files: lfg (no plan
-// approval) is picked on the board only.
+// backend?, files?, proposal?}. Over `mcp:*` a squad runs `checkpoints` with the Studio's backend and no files: lfg (no plan
+// approval) is picked on the board only. `proposal` {topic, id} (squad-proposal-handoff U2): the open proposal of squad
+// `topic` in the same project this start answers; the fulfiller marks it spawned and answers its questions.
 export const START_ENUMS = { type: SQUAD_TYPES, autonomy: AUTONOMIES, start: [...STARTS, "auto"], backend: BACKEND_NAMES } as const;
-export type StartFields = { framing: string; slug?: string; type?: string; autonomy?: string; start?: string; backend?: string; files?: string[] };
+export type StartFields = { framing: string; slug?: string; type?: string; autonomy?: string; start?: string; backend?: string; files?: string[]; proposal?: ProposalRef };
 
 export function startFields(b: any, via: string, o: WriteOpts = {}): StartFields & { project: string } {
   checkVia(via);
@@ -255,6 +258,12 @@ export function startFields(b: any, via: string, o: WriteOpts = {}): StartFields
   const files = checkFiles(b.files, START_FILES_MAX, via, o);
   checkFilesThere(files, project, START_TOPIC, o);
   if (files.length) out.files = files;
+  if (b.proposal != null) {
+    const { topic, id } = typeof b.proposal === "object" ? b.proposal : ({} as Record<string, unknown>);
+    if (typeof topic !== "string" || !NAME.test(topic) || typeof id !== "string" || !id || id.length > 200)
+      no(400, "proposal needs the proposing squad's topic and the proposal's id");
+    out.proposal = { topic, id };
+  }
   return { project, ...out };
 }
 
@@ -268,10 +277,30 @@ export function startCore(s: Store, b: any, via: string, o: WriteOpts = {}): Row
     const refused = squadBackendRule({ backend: sf.backend, studioBackend: studioBackend(s.get("projects", { label: project })), project });
     if (refused) no(409, refused);
   }
+  if (sf.proposal) checkProposal(s, project, sf.proposal);
   // board-actions-as-wishes U6: a Start is the loop's own request (bin/loop/fulfil/squad-start.ts), no Studio line.
   if (one(s, "SELECT id FROM requests WHERE kind = 'squad-start' AND project = ? AND done_at IS NULL AND json_extract(payload, '$.framing') = ?", project, sf.framing))
     no(409, "already starting a squad with this brief");
   if (sf.slug && (one(s, "SELECT 1 AS x FROM squads WHERE project = ? AND topic = ?", project, sf.slug) || pendingReq(s, "squad-start", project, null, "slug", sf.slug)))
     no(409, `squad ${sf.slug} already exists in ${project}; pick another name, or leave it blank`);
   return file(s, "squad-start", { ...sf, by: via }, via, { project });
+}
+
+// A squad-start filed for this proposal and not yet done. The board's Dismiss refuses it too, so a start and a dismiss
+// of one proposal are never both pending.
+export const startingProposal = (s: Store, project: string, ref: ProposalRef): boolean =>
+  !!one(s, `SELECT id FROM requests WHERE kind = 'squad-start' AND project = ? AND done_at IS NULL
+    AND json_extract(payload, '$.proposal.topic') = ? AND json_extract(payload, '$.proposal.id') = ?`, project, ref.topic, ref.id);
+
+// squad-proposal-handoff U2: a Start that answers a proposal is refused, before anything is filed, unless the proposal is
+// open in a live squad of this project, for this project's repo, and no start or dismiss of it is still pending.
+function checkProposal(s: Store, project: string, ref: ProposalRef) {
+  const found = proposalOf(s, project, ref.topic, ref.id);
+  const p = found?.proposal ?? no(409, `squad ${ref.topic} has no proposal ${ref.id} in ${project}`);
+  if (!openProposal(p)) no(409, `proposal ${ref.id} is already ${p.status}`);
+  const home = (s.get("projects", { label: project }) as Row | null)?.home_repo;
+  if (!sameRepo(p.repo, { home, label: project, squadRepo: found!.squad.repo }))
+    no(409, `proposal ${ref.id} is for another repo (${String(p.repo ?? "none")}): start it from a terminal`);
+  if (startingProposal(s, project, ref)) no(409, `already starting proposal ${ref.id}`);
+  if (pendingReq(s, "proposal-dismiss", project, ref.topic, "id", ref.id)) no(409, `proposal ${ref.id} is being dismissed`);
 }

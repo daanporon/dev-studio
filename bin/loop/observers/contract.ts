@@ -120,6 +120,7 @@ export function contractObserver(opts: ContractObserverOpts = {}): Observer {
       // A side host runs no Studio: its copy of the projects row names main's.
       const studio = side ? null : studioGroup(store, project);
       if (studio) groups.push(studio);
+      if (!side) await leftBehind(store, project, now, new Set(groups.flatMap((g) => g.members.map((m) => String(m.wt)))), resolve);
       if (!groups.some((g) => g.members.length)) return;
       const procs = await host(ctx.tick, now);
       const quiet = limitInt(store, project, "chat_quiet_s", 10);
@@ -152,7 +153,12 @@ export function contractObserver(opts: ContractObserverOpts = {}): Observer {
             c.caps.state === "native" ? c.backend.call("agent.state", { id }) : Promise.resolve(null),
           ]);
           // U12b: the other terminals in its folder, for the stray and duplicate checks (reconcilers/members.ts).
-          const others = await Promise.all(s.others.map(async (o) => { const r = await c.backend.call("terminal.last_output", { id: o.id }); return r.ok ? r.at : null; }));
+          // U17e: and each one's native state, so a stray that goes idle is a new episode (busy is carded, idle closed).
+          const others = await Promise.all(s.others.map(async (o) => {
+            const [r, os] = await Promise.all([c.backend.call("terminal.last_output", { id: o.id }),
+              c.caps.state === "native" ? c.backend.call("agent.state", { id: o.id }) : Promise.resolve(null)]);
+            return { out: r.ok ? r.at : null, state: os?.ok ? os.state : null };
+          }));
           return { out: out.ok ? out.at : null, tail: screen.ok ? redact(screen.text).trimEnd() : null, native: st?.ok ? st.state : null, others };
         }));
         // U21f: a backend whose worktrees are Orca's (`parents native`) keeps the tree in Orca: read the parent it shows.
@@ -186,7 +192,25 @@ export function transcriptRead(store: Store, project: string, wt: string): { at:
   return { at: Number(t.mtime) || null, ended: whole && !!said, said };
 }
 
-function write(store: Store, project: string, topic: string, s: Seen, r: { out: number | null; tail: string | null; native: string | null; others: (number | null)[] } | null,
+// U17e: the terminals of folders no longer read (a squad closed, a member gone) are marked gone once their backend
+// stops listing them, as Orca's live list does, so a stray card on one clears (reconcilers/members.ts). A list that
+// fails marks nothing.
+async function leftBehind(store: Store, project: string, now: number, read: Set<string>, resolve: (store: Store, backend: string, project: string) => Contracted) {
+  const rows = (store.db.query(`SELECT DISTINCT t.handle, t.wt, s.backend FROM observed_terminals t
+      JOIN members m ON m.project = t.project AND m.wt = t.wt JOIN squads s ON s.project = m.project AND s.topic = m.squad
+      WHERE t.project = ? AND t.gone_at IS NULL AND t.wt LIKE 'local::%' AND COALESCE(s.backend, 'orca') != 'orca'`).all(project) as Row[])
+    .filter((r) => !read.has(String(r.wt)));
+  for (const backend of new Set(rows.map((r) => String(r.backend)))) {
+    let l: Awaited<ReturnType<Contracted["backend"]["call"]>>;
+    try { l = await resolve(store, backend, project).backend.call("terminal.list", {}); } catch { continue; }
+    if (!l.ok || !("terminals" in l)) continue;
+    const live = new Set(l.terminals.map((t) => t.id));
+    for (const r of rows) if (r.backend === backend && !live.has(String(r.handle)))
+      store.db.run("UPDATE observed_terminals SET gone_at = ? WHERE project = ? AND handle = ?", [now, project, String(r.handle)]);
+  }
+}
+
+function write(store: Store, project: string, topic: string, s: Seen, r: { out: number | null; tail: string | null; native: string | null; others: { out: number | null; state: string | null }[] } | null,
   walks: Walk2 | null, failed: boolean, now: number, quiet: number, shown?: string | null): void {
   const wt = String(s.m.wt), prev = store.get("observed_workers", { project, wt });
   const wtRow = store.db.query("SELECT branch, parent_path FROM worktrees WHERE host = 'local' AND path = ?").get(s.path) as Row | null;
@@ -226,7 +250,7 @@ function write(store: Store, project: string, topic: string, s: Seen, r: { out: 
   // Every other terminal in the folder, as Orca lists them: one the loop started (a generation) counts
   // as an agent, one with none is a plain shell. `extra` marks it as not the member's own.
   s.others.forEach((o, i) => store.upsert("observed_terminals", { project, handle: o.id }, { wt, title: `${topic}/${o.label}`,
-    doc: { agent: o.gen != null, squad: topic, role: s.m.role, suffix: s.m.suffix ?? "", newest: false, gen: o.gen, last_output_at: r.others[i], unread: 0, extra: true },
+    doc: { agent: o.gen != null, squad: topic, role: s.m.role, suffix: s.m.suffix ?? "", newest: false, gen: o.gen, last_output_at: r.others[i].out, state: r.others[i].state, unread: 0, extra: true },
     observed_at: now, gone_at: null }));
   store.db.run("UPDATE observed_terminals SET gone_at = ? WHERE project = ? AND wt = ? AND gone_at IS NULL AND handle NOT IN (SELECT value FROM json_each(?))",
     [now, project, wt, JSON.stringify([s.t.id, ...s.others.map((o) => o.id)])]);
