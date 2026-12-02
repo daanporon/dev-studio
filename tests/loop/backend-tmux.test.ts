@@ -125,6 +125,9 @@ if (!TMUX) {
       if (!t.ok) throw new Error("create failed");
       const id = t.terminal.id;
       const listed = async () => { const l = await main.call("terminal.list", {}); return l.ok ? l.terminals.find((x) => x.id === id) : undefined; };
+      // A fresh pane's foreground is its shell only once tmux's child has exec'd it: on a loaded CI runner the
+      // first list can come before that, so wait for it as the reverse check below does.
+      for (let i = 0; i < 50 && !(await listed())?.at_shell; i++) await Bun.sleep(100);
       expect(await listed()).toMatchObject({ id, at_shell: true });
       const refused = await main.call("terminal.send", { id, text: "echo typed-into-shell", submit: true, agent_only: true });
       expect(refused.ok ? "ok" : refused.error.message).toMatch(/back at its shell \(sh\), its agent is gone: nothing typed/);
