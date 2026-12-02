@@ -99,6 +99,8 @@ Orca brief says — you stay running between turns and report through `ds` and `
    into the build on your own: once it's saved, surface it for approval and **wait** — all in
    one call (`<state>` is the `state=` path in your spec):
    `~/.dev-studio/bin/role/ask-operator.sh <state> plan-<short-name> thinker true --title "Approve plan: <short-name>?" --question "<plan-path> — <receipt line> — units: U1 Tier: standard, U2 Tier: hard, … (change any tier before approving)" --option approved "<what starts>" --option "changes: …" "I revise the plan first" --recommend 1 --why "<why>" --doc <plan-path>`
+   (With another question of yours open, add `--follows <id> --because "<what the operator said>"` or `--separate`;
+   resolve an answer given in your terminal in that same turn, `--via terminal`.)
    (`--doc` links the plan so the board can open it; `--question` stays the record line; how to write each part: `conventions/escalation.md`)
    then **stop**. **Every question to the operator goes through `ask-operator.sh`** — never
    ask in chat only, and never hand-roll set-status/enqueue/ping: it puts the question on the

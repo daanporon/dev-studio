@@ -2,7 +2,8 @@
 # ask-operator.sh — the ONE way a squad role raises a question to the operator.
 #
 #   ask-operator.sh <state-file> <id> <asker> <blocking:true|false> --title "<~8 words>" --question "<markdown>" \
-#     --option "<label>" "<what happens>" --option … --recommend <n|label> --why "<one line>"
+#     --option "<label>" "<what happens>" --option … --recommend <n|label> --why "<one line>" \
+#     [--follows <id> --because "<one line: what the operator said that moved it on>" | --separate]
 #
 # The title is the board's one-line row; the board's overlay shows the question, each option with
 # what happens, and the recommended one pre-selected (plus a free-text answer).
@@ -27,6 +28,11 @@
 # With no --pr, PR references in --title and --question (`#<n>` or `.../pull/<n>`) count the same:
 # one distinct PR acts as --pr <n>; two or more are refused like a second --pr (U86). A plan path,
 # an issue key such as PRD-18424 or a U<n> is not a PR reference.
+# --follows / --separate: an asker with a question open on this squad under another id (open --picker
+# mirrors don't count) is refused (exit 1) until it says which this is: --follows <id> --because "…"
+# continues that one (open or answered; the new entry carries `follows` and `thread`, an open
+# predecessor closes with "continued in <new id>: …"), re-asking an id replaces it, --separate keeps
+# both. --follows with --separate or without --because, or an unknown --follows id, exits 2.
 # --doc <path>: link one .md directly in state/<label>/squads/ or archive/ (stored as doc_path, relative to the state root);
 # a plan-* question links its plan by the id rule (plan-<short> -> <topic>-<short>-plan.md) and is refused unless the plan
 # carries `## In plain words` with its five labels (bin/lib/plan-plain.ts); a passing plan ask prints the five lines.

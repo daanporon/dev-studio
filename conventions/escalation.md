@@ -95,6 +95,11 @@ for the answer:
   answer, so no `|`. The second part is one line saying what you will do if it's picked.
   `--recommend` names one of them (its number or label) and `--why` says why in one line. The
   old form `"<q>" "<suggestion>" "<why>"` still works but prints a nudge; use the flags.
+  **With a question of yours already open, say what the new one is** (`ask-operator.sh` refuses
+  it otherwise, listing the open ones): `--follows <id> --because "<one line: what the operator
+  said that moved it on>"` when it is the next step of that one (the old card closes, the new one
+  carries the thread; it also works on an answered question), the same `<id>` when it is the same
+  decision rewritten, `--separate` when it is another decision and both should stay open.
 - **Storing something for later, or anywhere outside this squad** — a held unit, a Linear
   ticket, a GitHub issue, a PR outside the squad: `~/.dev-studio/bin/role/ask-operator.sh <state>
   <id> <asker> false --title "[follow-up] <what>" --question "<markdown: what + why>" --option "file it" "<…>"
@@ -112,7 +117,9 @@ can't continue without the answer (e.g. a scope cut that removes the thing you'r
    needs the operator (a policy, a cross-topic call). First check what is already open:
    `jq -r '.waiting_on_you[]? | "\(.id): \(.question)"' <state>`. If the same decision is
    there, re-ask under **that id** — it replaces the old entry (new text, new blocking), so
-   the board shows it once; a new id would show both. Then run
+   the board shows it once. If the new question grows out of an open or answered one, ask it with
+   `--follows <id> --because "…"`; if it is a separate decision and you already have one open,
+   add `--separate` ("How to write the question"). Then run
    `~/.dev-studio/bin/role/ask-operator.sh <state> <id> <asker> true --title "<~8 words>" --question "<markdown>" --option "<label>" "<what happens>" --option "<label>" "<what happens>" --recommend <n> --why "<one line>"` (status + queue + card-note ping +
    an `ON BOARD` receipt; add `--doc <path>` to link one `.md` in `state/<label>/squads/` or `archive/` so the board
    offers Open doc — a `plan-*` question links its plan by the id rule or `--doc`, and the plan must carry
@@ -121,7 +128,9 @@ can't continue without the answer (e.g. a scope cut that removes the thing you'r
    terminal** (a user turn needs no wake), or from the web board, which types
    `dev-studio board: the operator answered question <id>: …` into your terminal; either way
    you then `reply <id> <squad-run> "<answer>"` and `resolve-question <id> --answer "<answer>"` (a Thinker acts
-   on it, then resolves). The squad resumes (R15).
+   on it, then resolves). The squad resumes (R15). **An answer the operator gives in your
+   terminal is resolved in that same turn**, with `--via terminal`: never leave an answered
+   card open.
    If you do open a terminal picker anyway (`/ds-q`, or the Lead's engage flow), the
    picker-mirror hook (`conventions/wake.md`) puts it on the board automatically as a
    `picker-…` entry — answering in the terminal clears it. That is a backstop, not the way
