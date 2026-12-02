@@ -455,7 +455,7 @@ button.fchip,button.gtog{display:inline-flex;align-items:center;justify-content:
   .row.squad>.caret{grid-column:1;grid-row:1}
   .row.squad>div:nth-child(2){display:contents}
   .row.squad .topic{grid-column:2/4;grid-row:1;min-width:0;overflow-wrap:break-word;word-break:normal}
-  .row.squad .sub{grid-column:3;grid-row:2;min-width:0}
+  .row.squad .sub{grid-column:3/5;grid-row:2;min-width:0}
   .row.squad>span:nth-child(3){grid-column:2;grid-row:2;white-space:nowrap}
   .row.squad>.c-menu{grid-column:4;grid-row:1}
   /* the opened squad */
@@ -3018,6 +3018,7 @@ const squadLanding = (s, role) => {
   const of = (r) => { const l = live.filter((m) => m.role === r); return l.find((m) => !m.suffix) || l[0] || null; };
   return (role && of(role)) || of("thinker") || of("lead");
 };
+const landingName = (m) => (m && m.role === "lead" ? "Lead" : "Thinker");
 // The chat's squad switcher entries, {key, project, topic, wt?, name, mail, ask, fresh, s?}: every adopted Studio first ("Studio · <label>"
 // on the all-projects board), then each squad of the board, in its order, that is not suspended or on hold and has a live Thinker
 // or Lead. The shown squad is always listed. mail = its members' unread + reply_due; ask = an open question; fresh (the Studio
@@ -3958,7 +3959,7 @@ function DependencyWait({ s, m, prerequisites, toast, close }) {
 // the panel's switchers reach the others. It sits inside the squad's box, so a click never toggles the squad.
 function SquadChat({ s, onChat }) {
   if (suspendedLike(s)) return null;
-  const mate = squadLanding(s), name = "Chat with " + (mate && mate.role === "lead" ? "Lead" : "Thinker");
+  const mate = squadLanding(s), name = "Chat with " + landingName(mate);
   return html`<span class="acts" onClick=${(e) => e.stopPropagation()}><button class="btn sm acts-btn squad-chat" aria-label=${name} disabled=${!mate} title=${mate ? name : "No Thinker or Lead of this squad is running"}
     onClick=${() => onChat({ project: s.label, topic: s.topic, wt: mate.wt, label: mate.label || mate.role })}>💬</button></span>`;
 }
@@ -4000,8 +4001,7 @@ function SquadMenu({ s, toast }) {
   const parked = suspendedLike(s), label = "Actions for squad " + s.topic;
   const others = s.focus_squad && s.focus_squad !== s.topic ? s.focus_squad : null;
   // Ask goes to the member the row's 💬 opens.
-  const mate = squadLanding(s);
-  const mateName = mate && mate.role === "lead" ? "Lead" : "Thinker";
+  const mate = squadLanding(s), mateName = landingName(mate);
   return html`<span class="acts" ref=${wrap} onClick=${(e) => e.stopPropagation()} onBlur=${(e) => { if (open && e.relatedTarget && !wrap.current.contains(e.relatedTarget)) close(false); }}>
     <button ref=${trigger} class="btn sm acts-btn squad-menu" aria-haspopup="menu" aria-expanded=${open ? "true" : "false"} aria-label=${label} title="More squad actions" onClick=${() => (open ? close(false) : setOpen(true))}>⋯</button>
     <div ref=${menu} class="amenu" role="menu" aria-label=${label} hidden=${!open}
