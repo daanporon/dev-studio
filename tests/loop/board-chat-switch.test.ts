@@ -1,4 +1,4 @@
-// chat-role-switcher U1: the Chat panel's member switcher (tabs on a computer, the title's dropdown on a phone), mounted on the real page.
+// chat-role-switcher U1: the Chat panel's member switcher (tabs under the title, on a computer and, since chat-mode-squad-switching U3, a phone), mounted on the real page.
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -119,28 +119,20 @@ test("a one-member crew and the Studio show no strip", async () => {
   try { expect(t.doc.querySelector(".chat-tabs")).toBeNull(); } finally { await t.close(); }
 });
 
-test("a phone has no tabs: the title button sums the others' mail, a tap lists members, a row switches and closes, Escape closes only the list, a change to wide shows the tabs", async () => {
+test("a phone shows the role tabs under the title, not a member dropdown: a tab switches, the title holds the squad switcher, a change to wide keeps the tabs", async () => {
   const t = await open({ phone: true });
   try {
-    expect(t.doc.querySelector(".chat-tabs")).toBeNull();
-    const btn = t.doc.querySelector(".chat-swbtn");
-    expect(btn.getAttribute("aria-label")).toBe("Switch member, shown builder-u6, 3 mail elsewhere");
-    expect(btn.querySelector(".msg-badge").textContent).toBe("3");
-    await t.click(btn);
-    let rows = [...t.doc.querySelectorAll('.chat-menu [role="menuitemradio"]')];
-    expect(rows.map((x: any) => x.getAttribute("aria-checked"))).toEqual(["false", "false", "true"]);
-    t.doc.dispatchEvent(new t.w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    await t.wait(30);
-    expect(t.doc.querySelector(".chat-menu")).toBeNull();
-    expect(t.doc.querySelector(".chat-modal")).not.toBeNull();
-    await t.click(t.doc.querySelector(".chat-swbtn"));
-    await t.click(t.doc.querySelectorAll('.chat-menu [role="menuitemradio"]')[1]);
+    expect(t.doc.querySelector(".chat-swbtn")).toBeNull();
+    expect(tabsOf(t.doc).map((x: any) => x.getAttribute("title"))).toEqual(["lead", "thinker", "builder-u6"]);
+    expect(t.doc.querySelector(".chat-modal .mhd .chat-sqbtn")).not.toBeNull();
+    expect(t.doc.querySelector(".chat-modal .mhd .chat-who")).toBeNull();   // the shown member is the selected tab
+    await t.click(tabsOf(t.doc)[1]);
     await t.until(() => t.doc.querySelector(".chat-turn.agent")?.textContent.includes("thinker says hi"));
     expect(t.urls).toContain(key("wt-t"));
-    expect(t.doc.querySelector(".chat-menu")).toBeNull();
-    expect(title(t.doc)).toContain("thinker");
+    expect(tabsOf(t.doc).map((x: any) => x.getAttribute("aria-selected"))).toEqual(["false", "true", "false"]);
     t.setWide(true);
     await t.wait(40);
     expect(tabsOf(t.doc).length).toBe(3);
+    expect(title(t.doc)).toContain("Chat · thinker");
   } finally { await t.close(); }
 });

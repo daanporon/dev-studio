@@ -642,7 +642,8 @@ test("chat-with-studio U1: the Studio chat titles itself, marks the newest reply
   p.props.topic = "_studio"; p.props.wt = "/w/studio"; p.props.label = "Studio";
   const title = (root: any) => nodes(root).find((n) => n.strings.includes('class="mhd"'))!;
   const root = p.render();
-  expect(JSON.stringify(title(root))).toContain("Chat · Studio · p");
+  expect(JSON.stringify(title(root))).toContain("Chat · ");
+  expect(JSON.stringify(title(root))).toContain('"Studio · p"');   // no board here: the squad name, not its switcher
   p.setData({ agent: "claude", source: "transcript", sends: [], turns: [
     { role: "assistant", text: "old", at: T }, { role: "assistant", text: "new", at: T + 50 },
     { role: "assistant", tool: "2 tools", text: "x", at: T + 90 }, { role: "user", text: "q", at: T + 99 }] });

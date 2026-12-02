@@ -685,9 +685,15 @@ squad's `crew-chat.md`, so its Lead sees it on its next tick. The panel reads
 **Switch members inside the Chat panel.** With two or more live members in the squad, the panel
 shows a tab per member under its title (lead, thinker, each builder, …) in the Crew box's order, each
 with the box's mail count and a dot when that member wrote a reply you have not seen in this browser;
-one click shows that member's chat without closing the panel. On a phone the title's name is a button
-(`<member> ▾`, with the other members' mail and a dot) that opens the same list. What you typed for
-each member stays with it (per browser tab, kept across a switch, a close and a reload) until you send it.
+one click shows that member's chat without closing the panel; a phone shows the same tab row. What you
+typed for each member stays with it (per browser tab, kept across a switch, a close and a reload) until you send it.
+
+**Switch squads inside the Chat panel.** The title reads `Chat · <member> · <squad> ▾`: the squad is a
+button that lists the project's Studio (each project's on a host-wide board) and every squad with a
+running Thinker or Lead (a suspended squad is left out), each with its members' mail count and a `?`
+for an open question; the button itself carries the other squads' total. Picking a squad shows the same
+role there (from a Thinker you land on its Thinker, from a Lead on its Lead), else its Thinker, else its
+Lead, with that squad's own member tabs. Escape or a click elsewhere closes the list, not the panel.
 
 **Full-screen chat.** On a computer, the ⛶ button next to ✕ makes the Chat panel fill the board's
 window (not the browser's own full screen); ⤡ brings back the box. The board remembers the choice in
@@ -718,7 +724,7 @@ in each member's draft across a switch.
 
 **Chat with the Studio from the board.** The board's top bar has a **💬 Studio** button (one per
 project on a host-wide board) that opens the same Chat panel on the project's Studio, titled
-`Chat · Studio · <project>`. The loop types your line in once the Studio has been quiet for two
+`Chat · Studio ▾` (`Studio · <project>` on a host-wide board), the squad switcher above. The loop types your line in once the Studio has been quiet for two
 minutes. The button shows the mail waiting for the Studio (the Crew box's unread + waiting-for-reply
 count), a dot when the Studio wrote a reply you have not seen in this browser, and `working` while it
 is mid-turn. Until the loop has adopted the Studio's terminal the button is greyed out and says so.

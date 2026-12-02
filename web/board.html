@@ -359,9 +359,9 @@ html{scrollbar-gutter:stable} html:has(.modal){overflow:hidden;overscroll-behavi
 .chat-file{display:inline-flex;align-items:center;gap:5px;min-width:0;max-width:100%;min-height:32px;padding:4px 8px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);color:var(--fg);font:11px var(--mono);text-decoration:none} .chat-fname{min-width:0;overflow-wrap:anywhere} .chat-fsize{flex:none;color:var(--dim)}
 .chat-th.chat-doc{display:grid;grid-template-columns:minmax(0,auto) auto;column-gap:4px;width:auto;height:auto;min-width:0;max-width:100%;padding-right:4px} .chat-doc .chat-file{border:0;background:transparent} .chat-doc .chat-rm{position:static;background:transparent;color:var(--mut)} .chat-pdfnote{grid-column:1/-1;padding:0 8px 4px;font:11px var(--mono);color:var(--amber)}
 .chat-tabs{flex:none;display:flex;gap:4px;padding:6px 12px 0;overflow-x:auto;white-space:nowrap;border-bottom:1px solid var(--line)} .chat-tab{flex:none;display:inline-flex;align-items:center;gap:2px;max-width:200px;padding:5px 10px;border:1px solid transparent;border-bottom:0;border-radius:6px 6px 0 0;background:transparent;color:var(--mut);font:600 12px var(--mono);cursor:pointer} .chat-tab.on{background:var(--panel2);color:var(--fg);border-color:var(--line)} .chat-tab:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
-.chat-swlabel{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .chat-new{display:inline-block;flex:none;width:8px;height:8px;margin-left:6px;border-radius:50%;background:var(--blue)} .chat-lead{flex:none;white-space:nowrap} .chat-sub{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .mhd .chat-sub{flex:0 1000 auto} .mhd .chat-sw{position:relative;display:inline-block;vertical-align:middle;flex:0 1 auto;min-width:0;max-width:60%} .mbox .chat-swbtn{min-width:0} .chat-swbtn>.msg-badge,.chat-swbtn>.chat-ask{flex:none}
-.chat-swbtn{display:inline-flex;align-items:center;max-width:100%;min-height:44px;padding:0 8px;font:600 13px var(--mono)} .chat-menu{position:absolute;z-index:60;top:100%;left:0;display:flex;flex-direction:column;gap:2px;min-width:220px;max-width:calc(100vw - 24px);padding:4px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.4)} .chat-mi{display:flex;align-items:center;min-height:44px;text-align:left;border-color:transparent;background:transparent} .chat-mi[aria-checked="true"]{border-color:var(--line);background:var(--panel)}
-@media (max-width:600px){.chat-modal{padding:0} .mbox.chat{width:100%;height:100%;max-height:none;border:0;border-radius:0} .chat-copy{padding:8px 10px;min-height:32px} .chat-cbtn{padding:8px 12px;min-height:32px} .chat-dock.open{max-height:50%} .chat-dhd .btn{min-height:44px} .chat-qnav .btn{min-height:44px;min-width:44px} .mbox.chat>.mhd{position:relative} .mbox.chat>.mhd .chat-sw{position:static} .mbox.chat .chat-menu{left:12px;right:12px;min-width:0;max-width:none}}
+.chat-swlabel{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .chat-new{display:inline-block;flex:none;width:8px;height:8px;margin-left:6px;border-radius:50%;background:var(--blue)} .chat-lead{flex:none;white-space:pre} .chat-sub{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:pre} .mhd .chat-sub{flex:0 1000 auto} .mhd .chat-sw{position:relative;display:inline-block;vertical-align:middle;flex:0 1 auto;min-width:0;max-width:60%} .mbox .chat-sqbtn{min-width:0} .chat-sqbtn>.msg-badge,.chat-sqbtn>.chat-ask{flex:none} .chat-who{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .chat-sep{flex:none;white-space:pre}
+.chat-sqbtn{display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:2px 6px;font:600 13px var(--mono);border-color:var(--amber)} .chat-menu{position:absolute;z-index:60;top:100%;left:0;display:flex;flex-direction:column;gap:2px;min-width:220px;max-width:calc(100vw - 24px);padding:4px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.4)} .chat-mi{display:flex;align-items:center;min-height:44px;text-align:left;border-color:transparent;background:transparent} .chat-mi[aria-checked="true"]{border-color:var(--line);background:var(--panel)}
+@media (max-width:600px){.chat-modal{padding:0} .mbox.chat{width:100%;height:100%;max-height:none;border:0;border-radius:0} .chat-copy{padding:8px 10px;min-height:32px} .chat-cbtn{padding:8px 12px;min-height:32px} .chat-dock.open{max-height:50%} .chat-dhd .btn{min-height:44px} .chat-qnav .btn{min-height:44px;min-width:44px} .mbox.chat>.mhd{position:relative} .mbox.chat>.mhd .chat-sw{position:static;max-width:none} .mbox.chat .chat-menu{left:12px;right:12px;min-width:0;max-width:none} .chat-sqbtn{min-height:44px;padding:0 8px} .chat-tab{min-height:40px}}
 .qfoot .err{font-size:12px;color:var(--red)} .qfoot .ok{font-size:12px;color:var(--green)} .qfoot .info{font-size:12px;color:var(--mut)}
 /* Phone: every popup is a full-screen sheet (the box fills the viewport; only its body scrolls; header, tabs and footer stay put) and no input is under 16px, so a tap never zooms the page. */
 @media (max-width:600px){
@@ -2996,20 +2996,43 @@ const chatDraftFiles = (project, topic, wt) => (Array.isArray(chatDraft(project,
 const chatNewReply = (project, m) => m.reply_at != null && lstore.get(chatSeenKey(project, m.wt), m.reply_at) < m.reply_at;
 const chatMailTip = (m) => m.unread + " unread · " + m.reply_due + " waiting for a reply";
 const chatMemberAria = (m, mail, fresh) => m.label + (mail > 0 ? ", " + mail + " mail" : "") + (fresh ? ", new reply" : "");
+// The member a chat lands on in a squad (chat-mode-squad-switching U3): the live member with `role` when there is one, else
+// its Thinker, else its Lead, each unsuffixed first. A squad switch passes the shown member's role; SquadMenu passes none.
+const squadLanding = (s, role) => {
+  const live = ((s && s.members) || []).filter((m) => m.wt);
+  const of = (r) => { const l = live.filter((m) => m.role === r); return l.find((m) => !m.suffix) || l[0] || null; };
+  return (role && of(role)) || of("thinker") || of("lead");
+};
+// The chat's squad switcher entries, {key, project, topic, wt?, name, mail, ask, fresh, s?}: every adopted Studio first ("Studio · <label>"
+// on the all-projects board), then each squad of the board, in its order, that is not suspended or on hold and has a live Thinker
+// or Lead. The shown squad is always listed. mail = its members' unread + reply_due; ask = an open question; fresh (the Studio
+// only) = a reply newer than this browser's seen mark.
+const chatSquads = (board, project, topic) => {
+  const multi = !board.project, here = (p, t) => p === project && t === topic;
+  const out = (board.studio || []).filter((st) => st.wt && (st.adopted || here(st.label, "_studio"))).map((st) => ({ key: st.label + "/_studio", project: st.label, topic: "_studio",
+    wt: st.wt, name: multi ? "Studio · " + st.label : "Studio", mail: (st.unread || 0) + (st.reply_due || 0), ask: false, fresh: chatNewReply(st.label, st) }));
+  for (const s of board.squads || []) {
+    if (!here(s.label, s.topic) && (suspendedLike(s) || !squadLanding(s))) continue;
+    out.push({ key: s.label + "/" + s.topic, project: s.label, topic: s.topic, name: s.topic + (multi ? " · " + s.label : ""), s,
+      mail: (s.members || []).reduce((n, m) => n + (m.unread || 0) + (m.reply_due || 0), 0), ask: (s.questions || []).length > 0, fresh: false });
+  }
+  if (!out.some((e) => here(e.project, e.topic))) out.push({ key: project + "/" + topic, project, topic, name: topic === "_studio" ? (multi ? "Studio · " + project : "Studio") : topic, mail: 0, ask: false, fresh: false });
+  return out;
+};
 // planOpen: the doc modal (onPlan) is stacked over this panel, so Esc closes the doc only.
-function ChatPanel({ project, topic, wt, label, qid, onClose, onSeen, onPlan, planOpen, board }) {   // board: the board's data, from the App's chat host
+function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onClose, onSeen, onPlan, planOpen, board }) {   // board: the board's data, from the App's chat host
   const [data, setData] = useState(null);
   const [err, setErr] = useState("");
-  const [text, setText] = useState(String(chatDraft(project, topic, wt).text || ""));
+  const [text, setText] = useState(String(chatDraft(openProject, openTopic, wt).text || ""));
   const [busy, setBusy] = useState("");          // the worktree a send is in flight for
   const [pinned, setPinned] = useState(true);   // the log follows the newest row until the operator scrolls up
-  const [shown, setShown] = useState({ wt, label });   // the member this panel shows; the props are the one it opened on
+  const [shown, setShown] = useState({ project: openProject, topic: openTopic, wt, label });   // the member this panel shows (a squad switch moves project and topic too); the props are the one it opened on
   const [crew, setCrew] = useState([]);
   const [phone, setPhone] = useState(typeof matchMedia === "function" && matchMedia("(max-width:600px)").matches);
   const [menu, setMenu] = useState(false);
   const [full, setFull] = useState(lstore.get("chat:full", false) === true);   // the chat fills the board window; kept for the next chat and a reload
   const toggleFull = () => { lstore.set("chat:full", !full); setFull(!full); if (input.current && input.current.style) setTimeout(() => grow(input.current), 0); };
-  const [files, setFiles] = useState(chatDraftFiles(project, topic, wt));   // the shown member's attachments {id, url, name, bytes?}
+  const [files, setFiles] = useState(chatDraftFiles(openProject, openTopic, wt));   // the shown member's attachments {id, url, name, bytes?}
   const [ups, setUps] = useState([]);              // uploads under way or refused: {k, wt, state: "up"|"bad", msg}
   const [note, setNote] = useState("");
   const [drag, setDrag] = useState(false);
@@ -3022,17 +3045,18 @@ function ChatPanel({ project, topic, wt, label, qid, onClose, onSeen, onPlan, pl
   const pick = useRef(null), held = useRef({}), slots = useRef({}), seq = useRef(0), planOn = useRef(false);
   const qText = useRef(null);   // held: wt -> its attachments; slots: wt -> uploads in flight
   cur.current = shown.wt; menuOn.current = menu; planOn.current = !!planOpen;
+  const { project, topic } = shown;   // everything below reads the shown squad, never the opening props
   const url = "api/chat?project=" + encodeURIComponent(project) + "&topic=" + encodeURIComponent(topic) + "&wt=" + encodeURIComponent(shown.wt);
   const load = async () => {
     const at = shown.wt;
     try {
       const r = await fetch(url, { cache: "no-store" });
       const b = await r.json().catch(() => ({}));
+      if (cur.current !== at) return;   // a slow answer for a member no longer shown (its crew too: after a squad switch it is the old squad's)
       if (r.ok && Array.isArray(b.crew)) {
         for (const m of b.crew) if (lstore.get(chatSeenKey(project, m.wt), null) == null) lstore.set(chatSeenKey(project, m.wt), m.reply_at == null ? 0 : m.reply_at);
         setCrew(b.crew);
       }
-      if (cur.current !== at) return;   // a slow answer for a member no longer shown
       if (!r.ok) return setErr(b.error || "HTTP " + r.status);
       setErr(""); setData(b);
       const seenAt = topic === "_studio" ? null : chatReplyAt(b.turns);
@@ -3056,7 +3080,7 @@ function ChatPanel({ project, topic, wt, label, qid, onClose, onSeen, onPlan, pl
   useEffect(() => {
     if (topic !== "_studio" || !data) return;
     const at = chatReplyAt(data.turns);
-    if (at != null) { lstore.set(chatSeenKey(project, wt), at); if (onSeen) onSeen(); }
+    if (at != null) { lstore.set(chatSeenKey(project, shown.wt), at); if (onSeen) onSeen(); }
   }, [data]);
   // The phone layout follows the screen width live (a rotate redraws).
   useEffect(() => {
@@ -3081,16 +3105,27 @@ function ChatPanel({ project, topic, wt, label, qid, onClose, onSeen, onPlan, pl
   const toEnd = () => { const el = log.current; if (el) el.scrollTop = el.scrollHeight; setPinned(true); };
   // The input grows with its text to about six lines (CSS max-height), then scrolls.
   const grow = (el) => { if (el && el.style) { el.style.height = "auto"; el.style.height = el.scrollHeight + 2 + "px"; } };
-  const switchTo = (m) => {
-    setMenu(false);
-    if (m.wt === shown.wt) return;
-    if (m.reply_at != null) lstore.set(chatSeenKey(project, m.wt), m.reply_at);
-    cur.current = m.wt; setShown({ wt: m.wt, label: m.label }); setData(null); setErr(""); setPinned(true); setScreenOn(null); setQOn(null); setQAt(0);
-    setText(String(chatDraft(project, topic, m.wt).text || "")); setFiles(heldOf(m.wt)); setNote("");
+  // Show another member, of this squad or (a squad switch) another one: its own draft, attachments and question card.
+  const moveTo = (to) => {
+    if (to.reply_at != null) lstore.set(chatSeenKey(to.project, to.wt), to.reply_at);
+    cur.current = to.wt; setShown({ project: to.project, topic: to.topic, wt: to.wt, label: to.label }); setData(null); setErr(""); setPinned(true); setScreenOn(null); setQOn(null); setQAt(0);
+    setText(String(chatDraft(to.project, to.topic, to.wt).text || "")); setFiles(heldOf(to.wt, to.project, to.topic)); setNote("");
     if (input.current && input.current.style) setTimeout(() => grow(input.current), 0);
   };
+  const switchTo = (m) => { setMenu(false); if (m.wt !== shown.wt) moveTo({ project, topic, wt: m.wt, label: m.label, reply_at: m.reply_at }); };
+  // The squad switcher: the other squad's member with the shown member's role, else its Thinker, else its Lead (squadLanding);
+  // the Studio shows the Studio chat. The tabs then load from that squad's crew, never the old one's (crew is cleared, load checks cur).
+  const switchSquad = (e) => {
+    setMenu(false);
+    if (e.project === project && e.topic === topic) return;
+    const mine = crew.find((m) => m.wt === shown.wt) || (((sqHere && sqHere.s && sqHere.s.members) || []).find((m) => m.wt === shown.wt)) || {};
+    const m = e.topic === "_studio" ? { wt: e.wt, label: "Studio" } : squadLanding(e.s, mine.role);
+    if (!m || !m.wt) return;
+    setCrew([]);
+    moveTo({ project: e.project, topic: e.topic, wt: m.wt, label: m.label || m.role });
+  };
   // The files attached to a member, kept in `held` (and in its draft); a put shows them when that member is the one shown.
-  const heldOf = (at) => held.current[at] || (held.current[at] = chatDraftFiles(project, topic, at));
+  const heldOf = (at, p = project, t = topic) => held.current[at] || (held.current[at] = chatDraftFiles(p, t, at));
   const putHeld = (at, arr) => { held.current[at] = arr; chatDraftPatch(project, topic, at, { files: arr }); if (cur.current === at) setFiles(arr); };
   const uploading = ups.some((u) => u.wt === shown.wt && u.state === "up");
   // Attach files for the member shown now: each is uploaded at once (a picture shrunk if needed); a fifth is refused, and
@@ -3233,8 +3268,6 @@ function ChatPanel({ project, topic, wt, label, qid, onClose, onSeen, onPlan, pl
   const members = topic === "_studio" ? [] : crew.some((m) => m.wt === shown.wt) ? crew : [{ wt: shown.wt, label: shown.label, role: null, unread: 0, reply_due: 0, reply_at: null }, ...crew];
   const multi = members.length >= 2;
   const mail = (m) => m.unread + m.reply_due;
-  const others = members.filter((m) => m.wt !== shown.wt);
-  const othersMail = others.reduce((n, m) => n + mail(m), 0), othersNew = others.some((m) => chatNewReply(project, m));
   const tabId = (i) => "chat-tab-" + i;
   const shownAt = Math.max(0, members.findIndex((m) => m.wt === shown.wt));
   const tabKey = (e) => {
@@ -3247,6 +3280,11 @@ function ChatPanel({ project, topic, wt, label, qid, onClose, onSeen, onPlan, pl
   const dot = (m) => chatNewReply(project, m) && html`<span class="chat-new" title="New reply" aria-hidden="true"></span>`;
   const badge = (n, tip) => n > 0 && html`<span class="msg-badge" title=${tip}>${n}</span>`;
   const ask = (m) => m.asks > 0 && html`<span class="chat-ask" title="Has an open question" aria-label="open question">?</span>`;
+  // The squad switcher (U3): the shown squad's name in the title, its menu the Studio and the running squads with their markers.
+  const sqs = board ? chatSquads(board, project, topic) : [], sqHere = sqs.find((e) => e.project === project && e.topic === topic);
+  const sqOthers = sqs.filter((e) => e !== sqHere), sqMail = sqOthers.reduce((n, e) => n + e.mail, 0), sqAsk = sqOthers.some((e) => e.ask);
+  const sqName = sqHere ? sqHere.name : topic === "_studio" ? "Studio · " + project : topic;
+  const sqAria = (e) => e.name + (e.mail > 0 ? ", " + e.mail + " mail" : "") + (e.ask ? ", open question" : "") + (e.fresh ? ", new reply" : "");
 const qLine = !qItems.length ? "" : qItems[0].menu
     ? (qItems.length > 1 || !(qItems[0].prompt || []).length ? shown.label + "'s screen shows a menu" : qItems[0].prompt[qItems[0].prompt.length - 1])
     : shown.label + " asks: " + qItems[0].title;
@@ -3254,17 +3292,17 @@ const qLine = !qItems.length ? "" : qItems[0].menu
     <div class=${"mbox chat" + (full ? " full" : "") + (drag ? " drop" : "") + (dock === "full" ? " dock-full" : "")} onDragOver=${(e) => { if (dragHas(e)) { e.preventDefault(); if (!drag) setDrag(true); } }}
       onDragLeave=${(e) => { if (!(e.relatedTarget && e.currentTarget.contains(e.relatedTarget))) setDrag(false); }}
       onDrop=${(e) => { if (dragHas(e)) { e.preventDefault(); setDrag(false); attach(e.dataTransfer.files); } }}>
-      <div class="mhd"><span class="chat-lead">${topic === "_studio" ? "Chat · Studio · " + project : "Chat · "}</span>${topic === "_studio" ? null : html`${phone && multi
-        ? html`<span class="chat-sw"><button class="btn chat-swbtn" ref=${swBtn} aria-haspopup="menu" aria-expanded=${menu ? "true" : "false"}
-            aria-label=${"Switch member, shown " + shown.label + (othersMail > 0 ? ", " + othersMail + " mail elsewhere" : "") + (othersNew ? ", new reply elsewhere" : "")}
-            onClick=${() => setMenu(!menu)}><span class="chat-swlabel">${shown.label}</span> ▾${badge(othersMail, "mail for the other members")}${others.some((m) => m.asks > 0) && html`<span class="chat-ask" title="Another member has an open question" aria-label="open question elsewhere">?</span>`}${othersNew && html`<span class="chat-new" title="New reply elsewhere" aria-hidden="true"></span>`}</button>
-          ${menu && html`<div class="chat-menu" role="menu">${members.map((m) => html`<button key=${m.wt} class="btn chat-mi" role="menuitemradio" aria-checked=${m.wt === shown.wt ? "true" : "false"}
-            aria-label=${chatMemberAria(m, mail(m), m.wt !== shown.wt && chatNewReply(project, m))} onClick=${() => switchTo(m)}><span class="chat-swlabel">${m.label}</span>${badge(mail(m), chatMailTip(m))}${ask(m)}${m.wt !== shown.wt && dot(m)}</button>`)}</div>`}</span>`
-        : shown.label}`}<span class="mut chat-sub">${topic === "_studio" ? "" : " · " + topic}${data && data.agent ? " · " + data.agent : ""}${data && data.source === "screen" ? " · screen tail" : ""}</span><span class="sp"></span>${!phone && html`<button type="button" class="btn sm chat-fullbtn" aria-pressed=${full ? "true" : "false"} title=${full ? "Leave full screen" : "Full screen"} aria-label=${full ? "Leave full screen" : "Full screen"} onClick=${toggleFull}>${full ? "⤡" : "⛶"}</button>`}<button class="btn sm mclose" onClick=${onClose}>✕</button></div>
-      ${multi && !phone && html`<div class="chat-tabs" role="tablist" aria-label="Members of this squad" ref=${tabs} onKeyDown=${tabKey}>${members.map((m, i) => html`<button key=${m.wt} id=${tabId(i)} class=${"chat-tab" + (m.wt === shown.wt ? " on" : "")} role="tab"
+      <div class="mhd"><span class="chat-lead">Chat · </span>${topic !== "_studio" && !(phone && multi) && html`<span class="chat-who">${shown.label}</span><span class="chat-sep"> · </span>`}${board
+        ? html`<span class="chat-sw"><button class="btn chat-sqbtn" ref=${swBtn} aria-haspopup="menu" aria-expanded=${menu ? "true" : "false"} title="Switch squad"
+            aria-label=${"Switch squad, shown " + sqName + (sqMail > 0 ? ", " + sqMail + " mail elsewhere" : "") + (sqAsk ? ", open question elsewhere" : "")}
+            onClick=${() => setMenu(!menu)}><span class="chat-swlabel">${sqName}</span> ▾${badge(sqMail, "mail in the other squads")}${sqAsk && html`<span class="chat-ask" title="Another squad has an open question" aria-label="open question elsewhere">?</span>`}</button>
+          ${menu && html`<div class="chat-menu chat-sqmenu" role="menu" aria-label="Squads">${sqs.map((e) => html`<button key=${e.key} class="btn chat-mi" role="menuitemradio" aria-checked=${e === sqHere ? "true" : "false"}
+            aria-label=${sqAria(e)} onClick=${() => switchSquad(e)}><span class="chat-swlabel">${e.name}</span>${badge(e.mail, "mail for this squad's members")}${e.ask && html`<span class="chat-ask" title="Has an open question" aria-label="open question">?</span>`}${e !== sqHere && e.fresh && html`<span class="chat-new" title="New reply" aria-hidden="true"></span>`}</button>`)}</div>`}</span>`
+        : html`<span class="chat-swlabel">${sqName}</span>`}<span class="mut chat-sub">${data && data.agent ? " · " + data.agent : ""}${data && data.source === "screen" ? " · screen tail" : ""}</span><span class="sp"></span>${!phone && html`<button type="button" class="btn sm chat-fullbtn" aria-pressed=${full ? "true" : "false"} title=${full ? "Leave full screen" : "Full screen"} aria-label=${full ? "Leave full screen" : "Full screen"} onClick=${toggleFull}>${full ? "⤡" : "⛶"}</button>`}<button class="btn sm mclose" onClick=${onClose}>✕</button></div>
+      ${multi && html`<div class="chat-tabs" role="tablist" aria-label="Members of this squad" ref=${tabs} onKeyDown=${tabKey}>${members.map((m, i) => html`<button key=${m.wt} id=${tabId(i)} class=${"chat-tab" + (m.wt === shown.wt ? " on" : "")} role="tab"
         aria-selected=${m.wt === shown.wt ? "true" : "false"} tabindex=${m.wt === shown.wt ? 0 : -1} title=${m.label} aria-label=${chatMemberAria(m, mail(m), m.wt !== shown.wt && chatNewReply(project, m))}
         onClick=${() => switchTo(m)}><span class="chat-swlabel">${m.label.length > 14 ? m.label.slice(0, 13) + "…" : m.label}</span>${badge(mail(m), chatMailTip(m))}${ask(m)}${m.wt !== shown.wt && dot(m)}</button>`)}</div>`}
-      <div class="chat-wrap"><div class="chat-log" ref=${log} onScroll=${onScroll} role=${multi && !phone ? "tabpanel" : undefined} aria-labelledby=${multi && !phone ? tabId(shownAt) : undefined}>${showScreen
+      <div class="chat-wrap"><div class="chat-log" ref=${log} onScroll=${onScroll} role=${multi ? "tabpanel" : undefined} aria-labelledby=${multi ? tabId(shownAt) : undefined}>${showScreen
         ? html`<pre class="chat-screen" aria-label="Live screen">${scr.tail || "(blank screen)"}</pre><span class="chat-time chat-screen-at">${scr.age_s == null ? "not read yet" : "read " + chatAge(scr.age_s) + " ago"}</span>`
         : rows.length ? rows.map((r, i) => chatTurn(r, data.source, i, (n) => chatImgUrl(project, topic, n), { project, reload: load, edit: editSend }, data.file_bytes))
         : html`<div class="empty">${data ? "Nothing read from this member yet." : "Loading…"}</div>`}
@@ -3937,8 +3975,7 @@ function SquadMenu({ s, toast, onChat }) {
   const parked = suspendedLike(s), label = "Actions for squad " + s.topic;
   const others = s.focus_squad && s.focus_squad !== s.topic ? s.focus_squad : null;
   // Chat opens on the Thinker (the unsuffixed one first), else the Lead; the panel's switcher reaches the others.
-  const live = (s.members || []).filter((m) => m.wt), thinkers = live.filter((m) => m.role === "thinker");
-  const mate = thinkers.find((m) => !m.suffix) || thinkers[0] || live.find((m) => m.role === "lead");
+  const mate = squadLanding(s);
   const mateName = mate && mate.role === "lead" ? "Lead" : "Thinker";
   return html`<span class="acts" ref=${wrap} onClick=${(e) => e.stopPropagation()} onBlur=${(e) => { if (open && e.relatedTarget && !wrap.current.contains(e.relatedTarget)) close(false); }}>
     <button ref=${trigger} class="btn sm acts-btn squad-menu" aria-haspopup="menu" aria-expanded=${open ? "true" : "false"} aria-label=${label} title="More squad actions" onClick=${() => (open ? close(false) : setOpen(true))}>⋯</button>
