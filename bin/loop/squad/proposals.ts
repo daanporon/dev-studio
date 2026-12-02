@@ -1,0 +1,86 @@
+// proposals.ts — a squad doc's proposals and queued questions, changed and written in one place (squad-proposal-handoff U2).
+//   setProposal(doc, id, status, o)     a proposal's status (`dismissed` stamps dismissed_at and why; `spawned` may name spawned_as)
+//   dropEntry(doc, id)                  a waiting_on_you entry out (the last one ends waiting-on-you); its card and who else is on it
+//   writeSquadDoc(store, …)             load the doc, change it, write it with the store's squad_state fact, answer and sync questions
+//   startProposal(store, …)             the squad-start fulfiller's part: the proposal spawned, its questions answered
+// `squad-state.sh set-proposal-status` and `resolve-question` write through these, and so does the `squad-start` fulfiller
+// (fulfil/squad-start.ts) inside its own transaction, with the wish and the finish. The fulfiller never shells out to
+// squad-state.sh: a child would wait on the loop's write lock.
+import { now, type Row, type Store } from "../core/store.ts";
+import { docRows, pruneSquad } from "../db/import-json.ts";
+import { squadDoc } from "../db/export-json.ts";
+import * as questions from "../messages/questions.ts";
+import { openProposal } from "../../board/needs-rules.ts";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Doc = Record<string, any>;
+export type Answer = { id: string; text: string; via: questions.Via };
+export type ProposalRef = { topic: string; id: string };
+export const PROPOSAL_STATUSES = ["proposed", "approved", "spawned", "dismissed"] as const;
+
+const arr = (v: unknown): Doc[] => (Array.isArray(v) ? v : []);
+// Doc timestamps read the wall clock, as squad-state.sh's always did (DS_NOW pins only db times).
+const nowDate = () => new Date(Math.floor(Date.now() / 1000) * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
+
+export function setProposal(doc: Doc, id: string, status: string, o: { why?: string; spawned_as?: string } = {}): void {
+  doc.proposed_squads = arr(doc.proposed_squads).map((p) => {
+    if (p?.id !== id) return p;
+    const { dismissed_at: _da, why: _w, ...rest } = p;
+    if (status === "dismissed") return { ...rest, status, dismissed_at: nowDate(), why: o.why ?? "" };
+    return { ...rest, status, ...(o.spawned_as ? { spawned_as: o.spawned_as } : {}) };
+  });
+}
+
+// `wt` is the entry's card (ask-operator.sh's NEEDS YOU note), "" when it has none; `left` counts the entries still on it.
+export function dropEntry(doc: Doc, id: string): { wt: string; left: number } {
+  const wy = arr(doc.waiting_on_you);
+  const card = wy.find((e) => e?.id === id)?.card_wt;
+  const wt = card === undefined || card === null || card === false ? "" : typeof card === "string" ? card : JSON.stringify(card, null, 2);
+  doc.waiting_on_you = wy.filter((e) => e?.id !== id);
+  if (doc.status === "waiting-on-you" && doc.waiting_on_you.length === 0) doc.status = "running";
+  return { wt, left: arr(doc.waiting_on_you).filter((e) => e?.card_wt === card).length };
+}
+
+// One write of a squad doc through the store, in one transaction (nested in the caller's when it has one).
+export function writeSquadDoc<T>(store: Store, project: string, topic: string, change: (doc: Doc) => T,
+  o: { cmd: string; args: string[]; answers?: Answer[]; load?: () => Doc }): T {
+  return store.tx(() => {
+    const doc = o.load ? o.load() : (squadDoc(store, project, topic) ?? {});
+    const out = change(doc);
+    store.fact("squad_state", docRows(project, topic, doc, now()), { project, squad: topic, payload: { cmd: o.cmd, args: o.args } });
+    store.db.run("UPDATE members SET status = 'running' WHERE project = ? AND squad = ? AND doc IS NOT NULL AND (status IS NULL OR status = 'gone')", [project, topic]);
+    pruneSquad(store, project, topic, doc);
+    for (const a of o.answers ?? []) questions.answer(store, project, topic, a.id, a.text, a.via);
+    questions.sync(store, project, topic, arr(doc.waiting_on_you));
+    return out;
+  });
+}
+
+// A live squad's proposal by id: the squad not closed, its doc still in the store.
+export function proposalOf(store: Store, project: string, topic: string, id: string): { squad: Row; proposal: Doc | null } | null {
+  const squad = store.db.query("SELECT * FROM squads WHERE project = ? AND topic = ? AND doc IS NOT NULL AND COALESCE(status, '') != 'closed'").get(project, topic) as Row | null;
+  if (!squad) return null;
+  let doc: Doc = {};
+  try { doc = JSON.parse(String(squad.doc)) ?? {}; } catch { /* no proposals */ }
+  return { squad, proposal: arr(doc.proposed_squads).find((p) => p?.id === id) ?? null };
+}
+
+// The squad-start fulfiller's write, inside its transaction: refused (nothing written) when the proposal is gone or no
+// longer open; otherwise the proposal is `spawned` as `started`, and the question under its id (a testing ask, as
+// approve-fix answers it) and its `answers` question are answered `started squad <started>`. Returns the cards those
+// questions sat on, for the caller to clear after the commit.
+export function startProposal(store: Store, project: string, ref: ProposalRef, started: string, via: questions.Via): { error: string } | { cards: string[] } {
+  return store.tx(() => {
+    const found = proposalOf(store, project, ref.topic, ref.id);
+    if (!found?.proposal) return { error: `squad ${ref.topic} has no proposal ${ref.id}` };
+    if (!openProposal(found.proposal)) return { error: `proposal ${ref.id} is already ${found.proposal.status}` };
+    const answers = found.proposal.answers;
+    const ids = [...new Set([ref.id, ...(typeof answers === "string" && answers ? [answers] : [])])];
+    const text = `started squad ${started}`, cards: string[] = [];
+    writeSquadDoc(store, project, ref.topic, (d) => {
+      setProposal(d, ref.id, "spawned", { spawned_as: started });
+      for (const q of ids) { const { wt } = dropEntry(d, q); if (wt && !cards.includes(wt)) cards.push(wt); }
+    }, { cmd: "squad-start", args: [ref.id, started], answers: ids.map((id) => ({ id, text, via })) });
+    return { cards };
+  });
+}

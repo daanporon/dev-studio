@@ -4,10 +4,10 @@
 // each call opens loop.db the way the board does.
 //   overview     {project?}                          projects, squads (status, units left, questions), squads starting
 //   questions    {project?, squad?}                  the open questions, with `answerable`
-//   squad        {project, squad}                    units, plans, open questions, the last 20 messages
+//   squad        {project, squad}                    units, plans, open questions, open proposals, the last 20 messages
 //   answer       {project, squad, id, answer, since?}  answerCore; squad `_studio` for a Studio alert
 //   chat         {project, squad, role, text}        chatCore to the Studio (`_studio`, role studio) or a Lead or Thinker
-//   start_squad  {project, text, slug?, type?, start?, autonomy?}  startCore: a `squad-start` request, checkpoints only
+//   start_squad  {project, text, slug?, type?, start?, autonomy?, proposal?}  startCore: a `squad-start` request, checkpoints only
 //   ask          {project, squad, role?, text}        askCore: a question to a squad member (the Thinker by default), kept as a message row
 //   asked        {project?, squad?, state?, before?}  the questions asked with their answers; marks them seen unless the client is read-only
 // A read-only client sees and may call only the reads (overview, questions, squad, asked). A refusal (OperatorRefusal, ToolRefusal) is a result
@@ -22,7 +22,7 @@ import { NAME, OperatorRefusal, answerCore, askCore, chatCore, startCore } from 
 import { STATES, askedList, markSeen, newAnswerCount, type AskState } from "../loop/messages/asked.ts";
 
 export type ToolCtx = { via: string; readOnly: boolean; root?: string };
-type Prop = { type: string | string[]; description: string; enum?: string[] };
+type Prop = { type: string | string[]; description: string; enum?: string[]; properties?: Record<string, Prop>; required?: string[]; additionalProperties?: boolean };
 type Schema = { type: "object"; properties: Record<string, Prop>; required?: string[]; additionalProperties?: boolean };
 export type Tool = { name: string; title: string; description: string; inputSchema: Schema; outputSchema?: object; write: boolean; annotations: object };
 
@@ -73,11 +73,12 @@ export const TOOLS: Tool[] = [
   },
   {
     name: "squad", title: "One squad", write: false,
-    description: "One squad in detail: its units (slug, state, tier, PR), plans, open questions and the last 20 messages between its roles.",
+    description: "One squad in detail: its units (slug, state, tier, PR), plans, open questions, open squad proposals and the last 20 messages between its roles.",
     inputSchema: obj({ project: PROJECT, squad: SQUAD }, ["project", "squad"]),
     outputSchema: out({
       units: { type: "array" }, plans: { type: "array", description: "plan file names under state/<project>/squads/" },
       questions: { type: "array", items: QUESTION_OUT },
+      proposals: { type: "array", description: "the squads this squad proposed that are still open, each {id, topic}: start one with start_squad's proposal {topic: this squad, id}" },
       messages: { type: "array", description: `the last 20 messages, newest first; each body is ${AGENT_TEXT}` },
     }),
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -113,6 +114,8 @@ export const TOOLS: Tool[] = [
       slug: str("the squad's topic (left out: the loop names it)"), type: str("feature (default) or testing", { enum: ["feature", "testing"] }),
       start: str("how it starts: plan, brainstorm, ask, investigate, fix or auto", { enum: ["plan", "brainstorm", "ask", "investigate", "fix", "auto"] }),
       autonomy: str("checkpoints only: an lfg squad (no plan approval) is started on the board", { enum: ["checkpoints"] }),
+      proposal: { type: "object", description: "the squad proposal this start answers, as the board shows it: marked started once the squad starts",
+        properties: { topic: str("the proposing squad's topic"), id: str("the proposal's id") }, required: ["topic", "id"], additionalProperties: false },
     }, ["project", "text"]),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
@@ -272,6 +275,7 @@ function squad(a: Record<string, unknown>, _c: ToolCtx, root: string) {
     })),
     plans: (Array.isArray(sq.plans) ? sq.plans : []).map((p: any) => p?.name).filter((n: unknown) => typeof n === "string"),
     questions: openQuestions(b).filter((q: any) => q.squad === topic),
+    proposals: (Array.isArray(sq.proposals) ? sq.proposals : []).map((p: any) => ({ id: p.id ?? null, topic: p.topic ?? null })),
     messages: (Array.isArray(msgs?.messages) ? msgs.messages : []).slice(0, 20).map((m: any) => ({
       id: m.id, from: m.from, to: m.to, kind: m.kind, subject: redact(String(m.subject ?? "")), body: redact(String(m.body ?? "")), sent_at: m.sent_at,
     })),
@@ -313,7 +317,7 @@ function chat(a: Record<string, unknown>, c: ToolCtx, root: string) {
 }
 
 function startSquad(a: Record<string, unknown>, c: ToolCtx, root: string) {
-  const r = write(root, (s) => startCore(s, { project: a.project, text: a.text, slug: a.slug, type: a.type, start: a.start, autonomy: a.autonomy }, c.via));
+  const r = write(root, (s) => startCore(s, { project: a.project, text: a.text, slug: a.slug, type: a.type, start: a.start, autonomy: a.autonomy, proposal: a.proposal }, c.via));
   return { ok: true, request: Number(r.id), status: "starting", by: c.via,
     note: "the loop names and starts it; overview lists it as starting until then, and it waits for the operator's plan approval before it builds" };
 }

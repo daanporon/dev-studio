@@ -18,7 +18,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { derive } from "./derive.ts";
 import { settle } from "./squad-finish.ts";
 import { exportJson, reimportSquad, render, squadDoc, writtenElsewhere } from "../db/export-json.ts";
-import { docRows, pruneSquad } from "../db/import-json.ts";
+import { PROPOSAL_STATUSES, dropEntry, setProposal, writeSquadDoc, type Answer } from "./proposals.ts";
 import * as questions from "../messages/questions.ts";
 import { clearCancellationWish, sharedBuilder } from "./cancel.ts";
 import { now, open, stateRoot, type Row, type Store } from "../core/store.ts";
@@ -217,7 +217,6 @@ function needExtRef(r: string): void {
 }
 
 // --- backends --------------------------------------------------------------------------------------
-type Answer = { id: string; text: string; via: questions.Via };
 interface Backend {
   raw(): string;                                        // `get`
   load(): Doc;
@@ -288,19 +287,14 @@ class StoreBackend implements Backend {
   raw() { const d = this.row(); return d ? render(d) : fileText(this.file) ?? DEFAULT; }
   load() { return this.row() ?? fileDoc(this.file); }
   update<T>(fn: (doc: Doc) => T, answer?: Answer): T {
-    const { store, project, topic } = this, db = store.db;
+    const { store, project, topic } = this;
     const r = store.tx(() => {
       // The mark survives a rollback, so after the checkout back and before the install, this write
       // would overwrite what the sweep wrote with the rows from before the rollback (U18). Once the
       // host is on the loop the rows are the truth, and a hand edit of the file changes nothing.
       if (this.row() && writtenElsewhere(store, project, topic, this.file) && rowsMayBeBehind(store.root)) reimportSquad(store, store.root, project, topic, warn);
-      const doc = this.load(), out = fn(doc);
-      store.fact("squad_state", docRows(project, topic, doc, now()), { project, squad: topic, payload: { cmd: this.cmd, args: this.args } });
-      db.run("UPDATE members SET status = 'running' WHERE project = ? AND squad = ? AND doc IS NOT NULL AND (status IS NULL OR status = 'gone')", [project, topic]);
-      pruneSquad(store, project, topic, doc);
-      if (answer) questions.answer(store, project, topic, answer.id, answer.text, answer.via);
-      questions.sync(store, project, topic, arr(doc.waiting_on_you));
-      return out;
+      // squad-proposal-handoff U2: the write itself is proposals.ts's, shared with the squad-start fulfiller.
+      return writeSquadDoc(store, project, topic, fn, { cmd: this.cmd, args: this.args, answers: answer ? [answer] : [], load: () => this.load() });
     });
     try { exportJson(store, store.root, { project, topic }); } catch (e) { warn(`squad-state: warning: could not export ${this.file}: ${(e as Error).message}`); }
     return r;
@@ -1083,17 +1077,11 @@ function main(argv: string[]): void {
     }
     case "set-proposal-status": {
       need(2);
-      if (!["proposed", "approved", "spawned", "dismissed"].includes(a[1])) die(2, `squad-state: invalid proposal status '${a[1]}'`);
+      if (!(PROPOSAL_STATUSES as readonly string[]).includes(a[1])) die(2, `squad-state: invalid proposal status '${a[1]}'`);
       const wi = a.indexOf("--why");
       const why = wi >= 0 ? (a[wi + 1] ?? "") : "";
       if (!arr(b.load().proposed_squads).some((p) => p?.id === a[0])) die(1, `squad-state: no proposal '${a[0]}'`);
-      return set((d) => {
-        d.proposed_squads = arr(d.proposed_squads).map((p) => {
-          if (p?.id !== a[0]) return p;
-          const { dismissed_at: _da, why: _w, ...rest } = p;
-          return a[1] === "dismissed" ? { ...rest, status: a[1], dismissed_at: nowDate(), why } : { ...rest, status: a[1] };
-        });
-      });
+      return set((d) => setProposal(d, a[0], a[1], { why }));
     }
     case "set-devenv": need(1); return set((d) => { d.devenv = a[0]; });
     case "add-cleanup":
@@ -1194,14 +1182,8 @@ function main(argv: string[]): void {
           via = v as questions.Via;
         }
       }
-      const { wt, left } = b.update((d) => {
-        const wy = arr(d.waiting_on_you);
-        const wt = alt(wy.filter((e) => e?.id === id).map((e) => e.card_wt)[0], "");
-        d.waiting_on_you = wy.filter((e) => e?.id !== id);
-        // The last answer also ends waiting-on-you (set by ask-operator.sh).
-        if (d.status === "waiting-on-you" && d.waiting_on_you.length === 0) d.status = "running";
-        return { wt: raw(wt), left: d.waiting_on_you.filter((e: J) => e?.card_wt === wt).length };
-      }, { id, text, via });
+      // The last answer also ends waiting-on-you (set by ask-operator.sh).
+      const { wt, left } = b.update((d) => dropEntry(d, id), { id, text, via });
       // Answered: clear the asker's "NEEDS YOU" card note (set by ask-operator.sh) unless another open
       // question still sits on that card. Best-effort — the board is already right.
       // A worktree off Orca (`local::`, U11b) has no card note: the question was the card, and it is gone.

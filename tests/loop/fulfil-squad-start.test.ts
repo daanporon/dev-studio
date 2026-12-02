@@ -14,10 +14,12 @@ import { importConfig } from "../../bin/loop/db/import-config.ts";
 import { accountRows } from "../../bin/loop/db/import-json.ts";
 import { oneShotArgv } from "../../bin/lib/one-shot.ts";
 import { fallbackName, freeName, parseName } from "../../bin/loop/squad/squad-name.ts";
+import { open as ask } from "../../bin/loop/messages/questions.ts";
+import { setProposal, writeSquadDoc } from "../../bin/loop/squad/proposals.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const T = 1_800_000_000;
-const ENV = ["DS_SQUAD_NAME_CMD", "DS_SQUAD_NAME_S", "STUB_MODE", "STUB_ANSWER", "STUB_ARGS"] as const;
+const ENV = ["DS_SQUAD_NAME_CMD", "DS_SQUAD_NAME_S", "STUB_MODE", "STUB_ANSWER", "STUB_ARGS", "DS_SEND_ROLE", "SEND_LOG", "SEND_RC"] as const;
 const saved: Record<string, string | undefined> = {};
 const temps: string[] = [], stores: Store[] = [];
 beforeEach(() => { for (const k of ENV) saved[k] = process.env[k]; });
@@ -51,8 +53,10 @@ if [ -n "$out" ]; then printf '%s\\n' "$STUB_ANSWER" > "$out"; else printf '%s\\
   process.env.STUB_ANSWER = "banner-timeout-fix";
   delete process.env.STUB_MODE;
   const configDir = { code: 0, out: "/fake/claude-config\n" };
+  const pings: string[][] = [];
+  const seat = () => ({ send: async (op: string, a: string[]) => { pings.push([op, ...a]); return { code: 0, out: "", err: "" }; } });
   const x = () => ({ store: s, project: "realp", tick: 1, now: T, fired: [], poked: new Set(),
-    act: { orca: { run: async (op: string) => op === "claude-config-dir" ? { ...configDir, err: "" } : { code: 1, out: "", err: "" } } } } as unknown as Exec);
+    act: { seat, orca: { run: async (op: string) => op === "claude-config-dir" ? { ...configDir, err: "" } : { code: 1, out: "", err: "" } } } } as unknown as Exec);
   const file = (payload: Record<string, unknown>) => Number(s.requestAny("squad-start", { by: "board", ...payload }, { project: "realp", by: "board" }).row.id);
   const action = (id: number): any => {
     const r = s.db.query("SELECT * FROM requests WHERE id = ?").get(id) as Row;
@@ -70,7 +74,7 @@ if [ -n "$out" ]; then printf '%s\\n' "$STUB_ANSWER" > "$out"; else printf '%s\\
   };
   const argv = () => existsSync(args) ? readFileSync(args, "utf8").split("\n") : null;
   const roster = (value: string) => s.upsert("config", { project: "realp", file: "roles.conf", key: "studio" }, { value, observed_at: T });
-  return { d, s, x, file, action, run, wish, argv, roster, configDir };
+  return { d, s, x, file, action, run, wish, argv, roster, configDir, pings };
 }
 
 const BRIEF = "Why does the banner stay an hour after an update?";
@@ -209,4 +213,83 @@ test("names: the answer's one line only, the fallback skips stop words, -2 -3 pa
   expect(fallbackName("Why does the banner stay an hour?")).toBe("banner-hour");
   expect(fallbackName("the of and")).toBe("squad");
   expect(freeName("x-y", new Set(["x-y", "x-y-2"]))).toBe("x-y-3");
+});
+
+// --- squad-proposal-handoff U2: a start that answers a proposal ------------------------------------------------------
+const LEAD_WT = "0a1b2c3d-0000-4000-8000-00000000e1a0::/w/ds-realp-lead", THINKER_WT = "0a1b2c3d-0000-4000-8000-00000000e1a0::/w/ds-realp-thinker";
+// A testing squad `sq` whose Thinker proposed `fix-banner` (p1, also answering the Lead's open q-next), each question on its card.
+function proposing() {
+  const f = fixture();
+  const log = join(f.d, "send.log"), stub = join(f.d, "send-role");
+  writeFileSync(stub, `#!/usr/bin/env bash\nprintf '%s\\n' "$@" >> "$SEND_LOG"; echo --- >> "$SEND_LOG"; exit "\${SEND_RC:-0}"\n`);
+  chmodSync(stub, 0o755);
+  process.env.DS_SEND_ROLE = stub; process.env.SEND_LOG = log; delete process.env.SEND_RC;
+  const entry = (id: string, wt: string) => ({ id, asker: "thinker", blocking: false, question: `${id}?`, since: "2026-12-02T10:00:00Z", card_wt: wt });
+  const doc = { status: "waiting-on-you", type: "testing", repo: "realp",
+    proposed_squads: [{ id: "p1", topic: "fix-banner", repo: "path:/fake", framing: "Fix the banner", status: "proposed", since: "2026-12-02T10:00:00Z", answers: "q-next" }],
+    waiting_on_you: [entry("p1", THINKER_WT), entry("q-next", LEAD_WT)] };
+  f.s.db.run("INSERT INTO squads (project, topic, status, repo, lead_wt, observed_at, updated_at, doc) VALUES ('realp', 'sq', 'waiting-on-you', 'realp', ?, 1, 1, ?)",
+    [LEAD_WT, JSON.stringify(doc)]);
+  for (const e of doc.waiting_on_you) ask(f.s, "realp", "sq", e);
+  writeFileSync(join(f.s.root, "realp", "squads", "sq.json"), JSON.stringify(doc));
+  const proposal = () => (JSON.parse(String((f.s.db.query("SELECT doc FROM squads WHERE project = 'realp' AND topic = 'sq'").get() as Row).doc)).proposed_squads as Row[])[0];
+  const q = (id: string) => f.s.db.query("SELECT status, answer, answered_via FROM questions WHERE project = 'realp' AND squad = 'sq' AND id = ? ORDER BY seq DESC LIMIT 1").get(id) as Row;
+  const sent = () => existsSync(log) ? readFileSync(log, "utf8").split("---\n").filter(Boolean).map((b) => b.trim().split("\n")) : [];
+  return { ...f, proposal, q, sent, ref: { topic: "sq", id: "p1" } };
+}
+
+test("a start with a proposal ref: the squad starts, the proposal is spawned as its topic, both questions answered, one Lead message", async () => {
+  const f = proposing();
+  expect(await f.run({ framing: "Fix the banner", slug: "fix-banner", proposal: f.ref }))
+    .toMatchObject({ ok: true, topic: "fix-banner", proposal: f.ref });
+  expect(f.wish("fix-banner")).toMatchObject({ want: "running", by: "board" });
+  expect(f.proposal()).toMatchObject({ id: "p1", status: "spawned", spawned_as: "fix-banner" });
+  for (const id of ["p1", "q-next"]) expect(f.q(id)).toEqual({ status: "answered", answer: "started squad fix-banner", answered_via: "board" });
+  const doc = JSON.parse(String((f.s.db.query("SELECT doc FROM squads WHERE project = 'realp' AND topic = 'sq'").get() as Row).doc));
+  expect({ status: doc.status, waiting: doc.waiting_on_you }).toEqual({ status: "running", waiting: [] });
+  // After the commit: the JSON export, both cards' NEEDS YOU notes, one message to the Lead.
+  expect(JSON.parse(readFileSync(join(f.s.root, "realp", "squads", "sq.json"), "utf8")).proposed_squads[0].status).toBe("spawned");
+  expect(f.pings.sort()).toEqual([["ping", LEAD_WT, ""], ["ping", THINKER_WT, ""]].sort());
+  expect(f.sent()).toEqual([["sq", "lead", "proposal p1 started", "proposal p1 started as fix-banner", "--project", "realp"]]);
+  const ev = f.s.db.query("SELECT payload FROM events WHERE kind = 'squad_start' ORDER BY id DESC LIMIT 1").get() as Row;
+  expect(JSON.parse(String(ev.payload))).toMatchObject({ ok: true, topic: "fix-banner", lead_told: true });
+});
+
+test("a model-named start with a ref marks the proposal with the name it got; an MCP start answers as mcp:<client>", async () => {
+  const f = proposing();
+  expect(await f.run({ framing: "Fix the banner", proposal: f.ref, by: "mcp:test" })).toMatchObject({ ok: true, topic: "banner-timeout-fix" });
+  expect(f.proposal()).toMatchObject({ status: "spawned", spawned_as: "banner-timeout-fix" });
+  expect(f.q("p1")).toMatchObject({ answered_via: "mcp:test" });
+});
+
+test("a proposal dismissed between filing and fulfilling fails the request: no squad, nothing marked, no message", async () => {
+  const f = proposing();
+  const id = f.file({ framing: "Fix the banner", slug: "fix-banner", proposal: f.ref });
+  writeSquadDoc(f.s, "realp", "sq", (d) => setProposal(d, "p1", "dismissed", { why: "not now" }), { cmd: "test", args: [] });
+  const o: any = await squadStart.exec(f.action(id), f.x());
+  expect(o).toEqual({ done: true, result: "failed: proposal p1 is already dismissed" });
+  expect(JSON.parse(String((f.s.db.query("SELECT result FROM requests WHERE id = ?").get(id) as Row).result))).toEqual({ ok: false, error: "proposal p1 is already dismissed" });
+  expect(f.wish("fix-banner")).toBeNull();
+  expect(f.q("p1").status).toBe("open");
+  expect(f.sent()).toEqual([]);
+  // A proposal that is gone altogether fails the same way.
+  expect(await f.run({ framing: "other", slug: "other", proposal: { topic: "sq", id: "nope" } })).toEqual({ ok: false, error: "squad sq has no proposal nope" });
+});
+
+test("a replay after the commit marks nothing twice and sends no second message; no live Lead still starts the squad", async () => {
+  const f = proposing();
+  const id = f.file({ framing: "Fix the banner", slug: "fix-banner", proposal: f.ref });
+  await squadStart.exec(f.action(id), f.x());
+  expect(await squadStart.exec(f.action(id), f.x())).toEqual({ done: true, result: "already done" });
+  expect(f.sent().length).toBe(1);
+  expect((f.s.db.query("SELECT COUNT(*) AS n FROM events WHERE kind = 'question_answered' AND squad = 'sq' AND json_extract(payload, '$.id') = 'p1'").get() as Row).n).toBe(1);
+  // A second start of the same proposal (the board refuses it first) fails in the fulfiller too.
+  expect(await f.run({ framing: "again", slug: "again", proposal: f.ref })).toEqual({ ok: false, error: "proposal p1 is already spawned" });
+
+  const g = proposing();
+  process.env.SEND_RC = "2";
+  expect(await g.run({ framing: "Fix the banner", slug: "fix-banner", proposal: g.ref })).toMatchObject({ ok: true, topic: "fix-banner" });
+  expect(g.proposal().status).toBe("spawned");
+  const ev = g.s.db.query("SELECT payload FROM events WHERE kind = 'squad_start' ORDER BY id DESC LIMIT 1").get() as Row;
+  expect(JSON.parse(String(ev.payload))).toMatchObject({ ok: true, lead_told: false });
 });
