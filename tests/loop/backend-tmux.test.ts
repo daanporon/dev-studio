@@ -126,7 +126,9 @@ if (!TMUX) {
       const id = t.terminal.id;
       const listed = async () => { const l = await main.call("terminal.list", {}); return l.ok ? l.terminals.find((x) => x.id === id) : undefined; };
       // A fresh pane's shell may not have started yet (U32b): wait for it, as the reverse check below does.
-      for (let i = 0; i < 50 && !(await listed())?.at_shell; i++) await Bun.sleep(100);
+      // (at_shell is already true while the pane still reads "tmux", so wait on the command itself: the refusal names it.)
+      const fg = () => Bun.spawnSync([TMUX, "-N", "-S", sock, "list-panes", "-t", id, "-F", "#{pane_current_command}"]).stdout.toString().trim();
+      for (let i = 0; i < 50 && fg() !== "sh"; i++) await Bun.sleep(100);
       expect(await listed()).toMatchObject({ id, at_shell: true });
       const refused = await main.call("terminal.send", { id, text: "echo typed-into-shell", submit: true, agent_only: true });
       expect(refused.ok ? "ok" : refused.error.message).toMatch(/back at its shell \(sh\), its agent is gone: nothing typed/);
