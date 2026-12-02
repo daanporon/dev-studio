@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { attachLine } from "../../bin/lib/attach-line.ts";
+import { attachLine, herdrAttach } from "../../bin/lib/attach-line.ts";
+import { HERDR_VERSION } from "../../bin/backend/herdr-bin.ts";
 import { herdrPlace } from "../../bin/backend/herdr.ts";
 
 let dir = "";
@@ -37,21 +38,29 @@ describe("attachLine", () => {
     writeFileSync(bin, "");
     process.env.DS_HERDR_BIN = bin;
     const h = herdrPlace("/r", "proj");
-    expect(attachLine("herdr", "proj", "/r", "t1", "/p")).toBe(
-      `HERDR_SOCKET_PATH=${h.socket} HERDR_SESSION=${h.session} ${bin}   (terminal t1)`,
-    );
+    expect(attachLine("herdr", "proj", "/r", "t1", "/p")).toBe(`${herdrAttach("proj", "/r")}\n  (terminal t1)`);
   });
   test("herdr without an id has no suffix", () => {
     const bin = join(dir, "herdr");
     writeFileSync(bin, "");
     process.env.DS_HERDR_BIN = bin;
     const h = herdrPlace("/r", "proj");
-    expect(attachLine("herdr", "proj", "/r", "", "/p")).toBe(`HERDR_SOCKET_PATH=${h.socket} HERDR_SESSION=${h.session} ${bin}`);
+    expect(attachLine("herdr", "proj", "/r", "", "/p")).toBe(herdrAttach("proj", "/r"));
+  });
+  test("herdr names the session on this host and over ssh, with the pinned binary on both ends (U33)", () => {
+    const bin = join(dir, "herdr");
+    writeFileSync(bin, "");
+    process.env.DS_HERDR_BIN = bin;
+    const h = herdrPlace("/r", "proj");
+    expect(herdrAttach("proj", "/r", "box")).toBe(
+      `on this host:  ${bin} --session ${h.session}\n  from another machine (herdr ${HERDR_VERSION} there too):  HERDR_REMOTE_BINARY=${bin} herdr --remote <you>@box --session ${h.session}`,
+    );
   });
   test("herdr falls back to the bare name when DS_HERDR_BIN names a missing file", () => {
     process.env.DS_HERDR_BIN = join(dir, "missing");
     const h = herdrPlace("/r", "proj");
-    expect(attachLine("herdr", "proj", "/r", "", "/p")).toBe(`HERDR_SOCKET_PATH=${h.socket} HERDR_SESSION=${h.session} herdr`);
+    expect(attachLine("herdr", "proj", "/r", "", "/p")).toBe(herdrAttach("proj", "/r"));
+    expect(attachLine("herdr", "proj", "/r", "", "/p")).toContain(`  herdr --session ${h.session}`);
   });
   test("orca-lite points at the folder in the Orca UI", () => {
     expect(attachLine("orca-lite", "proj", "/r", "", "/work/p")).toBe("open /work/p in the Orca UI");

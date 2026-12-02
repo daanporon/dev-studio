@@ -7,14 +7,14 @@
 // U16c: the loop's per-project backend (projectHerdr: the server started on the first create only, the
 // binary from herdrBin) and the resolvers that make it (contracts.ts, contract-roles.ts).
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { KEYS, checked } from "../../bin/backend/contract.ts";
 import {
   HERDR_CAPS, HERDR_PROTOCOL, agentState, fetchHerdr, groupKey, herdrBackend, herdrConfig, herdrKey, metaTokens,
-  herdrBin, herdrPinnedDir, projectHerdr, rpc, startHerdr, tail, tokensMeta,
+  herdrBin, herdrPinnedDir, herdrSessionDir, linkHerdrSession, projectHerdr, rpc, startHerdr, tail, tokensMeta,
 } from "../../bin/backend/herdr.ts";
 import { contracts } from "../../bin/loop/squad/contracts.ts";
 import { makeBackend } from "../../bin/lib/contract-roles.ts";
@@ -109,6 +109,32 @@ describe("herdr protocol pin", () => {
   test("no server answers failed, not a throw", async () => {
     const a = await herdrBackend(join(dir, "none.sock")).call("terminal.list", {});
     expect(a.ok ? "ok" : a.error.code).toBe("failed");
+  });
+});
+
+describe("herdr's session folder (U33)", () => {
+  test("is under XDG_CONFIG_HOME, else HOME/.config", () => {
+    expect(herdrSessionDir("ds-herdr-p", { HOME: "/h" })).toBe("/h/.config/herdr/sessions/ds-herdr-p");
+    expect(herdrSessionDir("ds-herdr-p", { HOME: "/h", XDG_CONFIG_HOME: "/x" })).toBe("/x/herdr/sessions/ds-herdr-p");
+  });
+  test("links the server's sockets, replacing a wrong link and a dead file, and is idempotent", async () => {
+    const home = join(dir, "linkhome"), srvDir = join(dir, "linksrv");
+    mkdirSync(srvDir, { recursive: true });
+    for (const f of ["herdr.sock", "herdr-client.sock"]) writeFileSync(join(srvDir, f), "");
+    const sdir = herdrSessionDir("ds-herdr-l", { HOME: home });
+    mkdirSync(sdir, { recursive: true });
+    symlinkSync(join(dir, "elsewhere.sock"), join(sdir, "herdr.sock"));
+    writeFileSync(join(sdir, "herdr-client.sock"), "");   // a dead socket file: nothing answers on it
+    await linkHerdrSession(srvDir, "ds-herdr-l", { HOME: home });
+    await linkHerdrSession(srvDir, "ds-herdr-l", { HOME: home });
+    expect(readlinkSync(join(sdir, "herdr.sock"))).toBe(join(srvDir, "herdr.sock"));
+    expect(readlinkSync(join(sdir, "herdr-client.sock"))).toBe(join(srvDir, "herdr-client.sock"));
+  });
+  test("links nothing for a socket the server does not have", async () => {
+    const home = join(dir, "linkhome2"), srvDir = join(dir, "linksrv2");
+    mkdirSync(srvDir, { recursive: true });
+    await linkHerdrSession(srvDir, "ds-herdr-m", { HOME: home });
+    expect(existsSync(join(herdrSessionDir("ds-herdr-m", { HOME: home }), "herdr.sock"))).toBe(false);
   });
 });
 
@@ -288,6 +314,16 @@ if ("skip" in got) {
         await stopServer(again.server()!.handle);
       } finally { await stop().catch(() => {}); }
     }, 60_000);
+
+    test("herdr --session <the server's session> reaches the server, not a new one (U33)", () => {
+      const sdir = herdrSessionDir(srv.session, { HOME: home });
+      expect(readlinkSync(join(sdir, "herdr.sock"))).toBe(srv.socket);
+      expect(readlinkSync(join(sdir, "herdr-client.sock"))).toBe(join(dirname(srv.socket), "herdr-client.sock"));
+      const env: Record<string, string> = { PATH: process.env.PATH ?? "", HOME: home };
+      const r = Bun.spawnSync([bin, "--session", srv.session, "session", "list", "--json"], { env });
+      const listed = (JSON.parse(r.stdout.toString()).sessions as { name: string; running: boolean }[]).find((x) => x.name === srv.session);
+      expect(listed?.running).toBe(true);
+    });
 
     test("the server runs on the loop's config, in its own session", () => {
       expect(readFileSync(srv.config, "utf8")).toContain("resume_agents_on_restore = false");
