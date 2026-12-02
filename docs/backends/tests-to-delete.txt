@@ -17,6 +17,7 @@ tests/loop/message-run.test.ts
 tests/loop/nesting-run.test.ts
 tests/loop/own-sender.test.ts
 tests/loop/pause-fanout-run.test.ts
+tests/loop/pause-lifecycle-run.test.ts
 tests/loop/pause-run.test.ts
 tests/loop/phases-run.test.ts
 tests/loop/project-removal-checks-run.test.ts

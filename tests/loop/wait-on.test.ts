@@ -29,13 +29,13 @@ test("a dispatched unit with an unmet dep gets a dependency pause by wait-on, fr
   for (let n = 0; n < 5; n++) { dependencyWaits.run(f.ctx()); await f.tick(); }
   expect(open(f)).toHaveLength(1);
   // The agent is gone, so the slot is free for another Builder.
-  expect(f.orca.agents).toHaveLength(0);
+  expect(f.agents()).toHaveLength(0);
   expect(slot(f.store, "p", { squad: "one", suffix: "other" }, 100).ok).toBe(true);
   f.store.upsert("units", { project: "p", squad: "one", slug: "fix" }, { status: "done" });
   dependencyWaits.run(f.ctx());
   for (let n = 0; n < 4; n++) await f.tick();
   expect(open(f)).toHaveLength(0);
-  expect(f.orca.started).toHaveLength(1);
+  expect(f.starts).toHaveLength(1);
   expect(projection(f.store, f.target).state).toBe("active");
   const m = f.store.db.query("SELECT * FROM members WHERE suffix = 'task'").get() as Record<string, unknown>;
   expect(resumePrompt(f.store, m, f.store.get("pause_members", f.target)!)).toContain("waited on fix, which has merged");
@@ -70,7 +70,7 @@ test("wait-off (the dep leaves deps) clears the pause wait-on placed; a dep list
 test("a dependency-paused Builder gets no PR poke", async () => {
   const f = waiting();
   dependencyWaits.run(f.ctx());
-  const w = wake(f.ctx(), "wt_one", "checks failed", "pr-news", "head1#red", { allowWorking: true });
+  const w = wake(f.ctx(), f.wt, "checks failed", "pr-news", "head1#red", { allowWorking: true });
   expect(w.status).toBe("skipped:paused");
   expect(w.actions).toEqual([]);
 });
