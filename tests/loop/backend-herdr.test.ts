@@ -323,10 +323,11 @@ if ("skip" in got) {
       } finally { await stop().catch(() => {}); }
     }, 60_000);
 
-    test("herdr --session <the server's session> reaches the server, not a new one (U33)", () => {
+    test("herdr --session <the server's session> reaches the server, not a new one (U33)", async () => {
       const sdir = herdrSessionDir(srv.session, { HOME: home });
       expect(readlinkSync(join(sdir, "herdr.sock"))).toBe(srv.socket);
-      // The client socket appears when herdr makes it (not always by the time the server answers): linked when it exists.
+      // The client socket appears after the server answers: a later link pass (every backend made) picks it up.
+      await linkHerdrSession(dirname(srv.socket), srv.session, { HOME: home });
       const clientSock = join(dirname(srv.socket), "herdr-client.sock");
       if (existsSync(clientSock)) expect(readlinkSync(join(sdir, "herdr-client.sock"))).toBe(clientSock);
       const env: Record<string, string> = { PATH: process.env.PATH ?? "", HOME: home };
