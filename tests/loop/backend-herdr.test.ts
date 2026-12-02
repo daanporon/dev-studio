@@ -218,12 +218,12 @@ if ("skip" in got) {
   console.log(`backend-herdr: the herdr server cases are skipped: ${got.skip}`);
   describe("herdr server", () => { test.skip(`conformance and layout B (skipped: ${got.skip})`, () => {}); });
 } else {
-  const bin = got.bin, home = join(dir, "home");
+  const bin = got.bin, home = join(dir, "h"); // short: a unix socket path holds about 108 bytes
   // A killed or timed-out run skips afterAll: an exit guard stops the units synchronously, and
   // RuntimeMaxSec ends them even when the guard never ran (SIGKILL of the test process).
   const MAX_RUNTIME_S = 1800;
   process.env.DS_HERDR_MAX_RUNTIME_S = String(MAX_RUNTIME_S);
-  const srv = await startHerdr({ bin, dir: join(dir, "srv"), name: `test-herdr-${process.pid}-${Date.now()}`, home, shell: "/bin/bash", maxRuntimeS: MAX_RUNTIME_S, link: true });
+  const srv = await startHerdr({ bin, dir: join(dir, "srv"), name: `test-herdr-${process.pid}`, home, shell: "/bin/bash", maxRuntimeS: MAX_RUNTIME_S, link: true });
   afterAll(() => stopServer(srv.handle));
   const svDir = join(dir, "sv"), svName = `test-herdr-sv-${process.pid}-${Date.now()}`, svLog = join(svDir, "server.log");
   const guard = () => {
@@ -330,7 +330,7 @@ if ("skip" in got) {
       const env: Record<string, string> = { PATH: process.env.PATH ?? "", HOME: home };
       const r = Bun.spawnSync([bin, "--session", srv.session, "session", "list", "--json"], { env });
       const listed = (JSON.parse(r.stdout.toString()).sessions as { name: string; running: boolean }[]).find((x) => x.name === srv.session);
-      expect(JSON.stringify({ listed, out: r.stdout.toString(), err: r.stderr.toString() })).toContain('"running":true');
+      expect(listed?.running).toBe(true);
     });
 
     test("the server runs on the loop's config, in its own session", () => {
