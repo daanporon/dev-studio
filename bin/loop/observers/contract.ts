@@ -24,7 +24,9 @@
 // launch never reached it) reads as the walk finding no agent, whatever runs elsewhere in its folder, once it is
 // SHELL_GRACE_S old (a fresh terminal is a shell until its launch line runs): the decider restarts it as after a crash.
 // Only rows of members of these squads are written or marked gone here. A member wanted gone is still read
-// until its status is gone: its close needs the closed terminal seen gone (decide.ts walkReality none).
+// until its status is gone: its close needs the closed terminal seen gone (decide.ts walkReality none). One
+// gone but still wanted running is read too, and a worker row is written for a member whose terminal was never
+// seen, as on Orca: a pause (fulfil/pause.ts) needs this tick's worker row to finish (U17d).
 import type { Observer, TickCtx } from "../core/plugins.ts";
 import type { Row, Store } from "../core/store.ts";
 import { envInt } from "../core/tick.ts";
@@ -113,7 +115,7 @@ export function contractObserver(opts: ContractObserverOpts = {}): Observer {
       const squads = store.db.query(`SELECT topic, backend FROM squads WHERE project = ? AND ${side ? "1" : "COALESCE(backend, 'orca') != 'orca'"}
           AND COALESCE(status, '') NOT IN ('closed', 'gone') ORDER BY topic`).all(project) as Row[];
       const groups: Group[] = squads.map((sq) => ({ topic: String(sq.topic), backend: side ? sideBackend(store, project, String(sq.topic)) : String(sq.backend), members: (store.db.query(`SELECT * FROM members WHERE project = ? AND squad = ? AND wt LIKE 'local::%' AND COALESCE(host, '') NOT IN (SELECT name FROM hosts)
-            AND COALESCE(status, '') != 'gone' ORDER BY id`).all(project, String(sq.topic)) as Row[]).filter((m) => localPath(String(m.wt))) }));
+            AND (COALESCE(status, '') != 'gone' OR want = 'running') ORDER BY id`).all(project, String(sq.topic)) as Row[]).filter((m) => localPath(String(m.wt))) }));
       // U51: a Studio off Orca, read whether or not the project has a squad off Orca.
       // A side host runs no Studio: its copy of the projects row names main's.
       const studio = side ? null : studioGroup(store, project);
@@ -192,8 +194,9 @@ function write(store: Store, project: string, topic: string, s: Seen, r: { out: 
     parent: shown !== undefined ? (shown ? `local::${shown}` : null) : wtRow?.parent_path ? `local::${wtRow.parent_path}` : null, doc: { agents, backend: "contract" }, observed_at: now, gone_at: null });
   if (!s.t || !r) {
     // Its terminal is gone: the worker with it. The walk's last verdict stays for the decider. Stamped each
-    // tick, as on Orca, with no terminal seen this tick, so a pause (fulfil/pause.ts) can finish after its close.
-    if (prev) store.upsert("observed_workers", { project, wt }, { gone_at: prev.gone_at ?? now, observed_at: now, presence: "none",
+    // tick, as on Orca, with no terminal seen this tick, so a pause (fulfil/pause.ts) can finish after its close,
+    // or for a member whose terminal was never seen (U17d: its pause found no worker row and waited forever).
+    store.upsert("observed_workers", { project, wt }, { gone_at: prev?.gone_at ?? now, observed_at: now, presence: "none",
       doc: { squad: topic, role: s.m.role, suffix: s.m.suffix ?? "", backend: "contract", terminal: null, agent_states: [], terminals_seen_at: now } });
     store.db.run("UPDATE observed_terminals SET gone_at = ? WHERE project = ? AND wt = ? AND gone_at IS NULL", [now, project, wt]);
     tree(0);
@@ -216,7 +219,9 @@ function write(store: Store, project: string, topic: string, s: Seen, r: { out: 
   const state = readState({ native: r.native, out: lastOut, transcript: tr.at, tail, walk, now, quiet, ended: tr.ended });
   const tokens = (store.db.query("SELECT SUM(output) AS n FROM observed_tokens WHERE worker = ?").get(mangle(s.path)) as { n: number | null }).n ?? null;
   store.upsert("observed_terminals", { project, handle: s.t.id }, { wt, title: `${topic}/${s.t.label}`,
-    doc: { agent: walk === "running", squad: topic, role: s.m.role, suffix: s.m.suffix ?? "", newest: true, gen: s.t.gen, last_output_at: lastOut, unread: 0 },
+    // A walk with no verdict leaves the flag unknown, not false: a pause (fulfil/pause.ts) then waits instead of
+    // finding the agent absent and leaving it running (U17d).
+    doc: { agent: walk === "unknown" ? null : walk === "running", squad: topic, role: s.m.role, suffix: s.m.suffix ?? "", newest: true, gen: s.t.gen, last_output_at: lastOut, unread: 0 },
     ...(r.tail != null ? { tail: r.tail, tail_at: now } : {}), observed_at: now, gone_at: null });
   // Every other terminal in the folder, as Orca lists them: one the loop started (a generation) counts
   // as an agent, one with none is a plain shell. `extra` marks it as not the member's own.

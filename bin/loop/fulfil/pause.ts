@@ -19,6 +19,8 @@ import { startInFlight } from "../squad/member-state.ts";
 import { onContract } from "../squad/backend.ts";
 import { finishOf } from "../squad/finish-read.ts";
 import { localPath } from "../drivers/contract.ts";
+import { folderNow, type TerminalNow } from "../squad/contract-terminal.ts";
+import { limitInt } from "../settings/limits.ts";
 
 type Snapshot = { terminals: string[]; idle: boolean; helpers: boolean; spell: string; dispatch: string | null; completed: boolean };
 type Step = { op: "deliver" | "close" | "release"; snap: Snapshot; resend?: number };
@@ -132,9 +134,17 @@ async function contractSend(c: ContractSeat, id: string, text: string): Promise<
   const r = await c.ask("terminal.send", { id, text, submit: true, agent_only: true });   // U32: never into a shell
   return r.ok ? said({ ok: true }) : said({ ok: false, error: `terminal.send: ${r.error.message}` });
 }
-async function contractClose(c: ContractSeat, wt: string, id: string): Promise<Out> {
-  const path = localPath(wt);
-  return path ? said(await c.close(path.replace(/\/+$/, ""), id)) : said({ ok: false, error: `${wt} is no local worktree` });
+// The close re-reads the folder first, as Orca's pause-close does (bin/backend/orca.ts closeSafe): an agent the
+// pause recorded that has turned busy since the tick observed it (working, waiting, or without a native state
+// output within chat_quiet_s) keeps its terminal, and the pause stays Pausing until a later tick.
+async function contractClose(c: ContractSeat, wt: string, id: string, recorded: string[], quiet: number, now: number): Promise<Out> {
+  const path = localPath(wt)?.replace(/\/+$/, "");
+  if (!path) return said({ ok: false, error: `${wt} is no local worktree` });
+  const here = await folderNow(c, path);
+  if ("error" in here) return said({ ok: false, error: here.error });
+  // Stricter than the duplicate guard's busy (fulfil/duplicate.ts): any state but idle or done, as closeSafe.
+  const busy = (t: TerminalNow) => t.state ? t.state !== "idle" && t.state !== "done" : t.out != null && now - t.out < quiet;
+  return here.some((t) => recorded.includes(t.id) && busy(t)) ? said({ ok: false, error: "pause: agent busy, changed or unverifiable; terminal retained" }) : said(await c.close(path, id));
 }
 
 const pauseLifecycle: Fulfiller = {
@@ -196,7 +206,7 @@ const pauseLifecycle: Fulfiller = {
       for (const terminal of step.snap.terminals) {
         if (!current()) return { dropped: "pause cancelled before closure" };
         const seat = x.act.seat(store, a.project, a.squad ?? null, `pause-close:${a.episode}:${terminal}`, String(m.wt), now);
-        const closed = seat.contract ? await contractClose(seat.contract, String(m.wt), terminal)
+        const closed = seat.contract ? await contractClose(seat.contract, String(m.wt), terminal, step.snap.terminals, limitInt(store, a.project, "chat_quiet_s", 10), now)
           : await seat.call("pause-close", [String(m.wt), terminal, run, String(row.terminals)]);
         if (!current()) {
           store.tx(() => {

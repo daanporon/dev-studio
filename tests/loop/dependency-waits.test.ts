@@ -7,9 +7,7 @@ import { open } from "../../bin/loop/core/store.ts";
 import { projection, type Prerequisite } from "../../bin/loop/pause/pause.ts";
 import dependencyWaits from "../../bin/loop/reconcilers/dependency-waits.ts";
 import pauseLifecycle from "../../bin/loop/fulfil/pause.ts";
-import member from "../../bin/loop/fulfil/member.ts";
 import decider from "../../bin/loop/core/decide.ts";
-import { LoopActuator } from "../../bin/loop/core/actuator.ts";
 import { open as question, answer } from "../../bin/loop/messages/questions.ts";
 
 const refs: Prerequisite[] = [{ kind: "unit", project: "p", squad: "one", slug: "before" }, { kind: "pr", project: "p", ref: "repo/name#7" }];
@@ -24,17 +22,17 @@ test("dependency waits take no role turns across 100 ticks and a loop/store rest
   f.store.upsert("units", { project: "p", squad: "one", slug: "task" }, { hold: true });
   f.store.pause({ scope: "member", ...f.target }, { source: "dependency", prerequisites: refs });
   await f.tick(); f.checkpoint(); await f.tick();
-  const calls = f.orca.calls.length;
+  const calls = f.changes().length;
   for (let n = 0; n < 100; n++) { dependencyWaits.run(f.ctx()); await f.tick(); }
-  expect(f.orca.calls).toHaveLength(calls);
-  expect(f.orca.of("pause-deliver")).toHaveLength(1);
+  expect(f.changes()).toHaveLength(calls);
+  expect(f.delivered()).toHaveLength(1);
   f.store.close(); const store = open(f.root);
   try {
     store.upsert("units", { project: "p", squad: "one", slug: "before" }, { status: "done" });
     store.upsert("observed_prs", { project: "p", ref: "repo/name#7" }, { state: "MERGED" });
-    const act = new LoopActuator({ orca: f.orca, fulfillers: [pauseLifecycle, member], pick: async () => ({ agent: "claude", model: "opus", account: "a", effort: null }) });
+    const act = f.actuator();
     const tick = async () => {
-      const c = { ...f.ctx(), store }; f.world.run(c); dependencyWaits.run(c); pauseResume.run(c);
+      const c = { ...f.ctx(), store }; await f.observer.run(c); dependencyWaits.run(c); pauseResume.run(c);
       for (const a of pauseLifecycle.run(c) ?? []) await act.act(a, c);
       for (const a of decider.run(c) ?? []) await act.act(a, c); await act.drain();
     };
@@ -42,7 +40,7 @@ test("dependency waits take no role turns across 100 ticks and a loop/store rest
     expect(projection(store, f.target).sources).toMatchObject([{ remaining: ["unit hold: task"] }]);
     store.upsert("units", { project: "p", squad: "one", slug: "task" }, { hold: false });
     for (let n = 0; n < 3; n++) await tick();
-    expect(f.orca.started).toHaveLength(1);
+    expect(f.starts).toHaveLength(1);
     expect(projection(store, f.target).state).toBe("active");
   } finally { store.close(); }
 });
@@ -53,9 +51,9 @@ test("a prerequisite satisfied before checkpoint closure cancels the old close a
   f.store.upsert("units", { project: "p", squad: "one", slug: "before" }, { status: "done" });
   f.store.upsert("observed_prs", { project: "p", ref: "repo/name#7" }, { state: "MERGED" });
   dependencyWaits.run(f.ctx()); await f.tick();
-  expect(f.orca.of("pause-close")).toHaveLength(0);
-  expect(f.orca.started).toHaveLength(0);
-  expect(f.orca.agents).toHaveLength(1);
+  expect(f.closed()).toHaveLength(0);
+  expect(f.starts).toHaveLength(0);
+  expect(f.agents()).toHaveLength(1);
 });
 
 test.each(["member", "squad", "project"] as const)("dependency release preserves a manual %s pause", async (scope) => {
@@ -66,7 +64,7 @@ test.each(["member", "squad", "project"] as const)("dependency release preserves
   dependencyWaits.run(f.ctx()); await f.tick();
   expect(projection(f.store, f.target).state).toBe("paused");
   expect(projection(f.store, f.target).sources).toMatchObject([{ source: "manual", scope }]);
-  expect(f.orca.started).toHaveLength(0);
+  expect(f.starts).toHaveLength(0);
 });
 
 test("all prerequisites and the explicit blocking ruling must clear; already satisfied waits are unnecessary", () => {
