@@ -27,8 +27,7 @@ import { BACKEND_WANTED, MOVE, openSquads, START_WANTED, STUDIO_SQUAD, studioCan
 import type { LiveTerminal } from "../loop/observers/orca.ts";
 import { parseMember, whoAmI } from "../loop/core/whoami.ts";
 import { chooseSquadBackend, type BackendName } from "../backend/registry.ts";
-import { herdrBin } from "../backend/herdr-bin.ts";
-import { herdrPlace } from "../backend/herdr.ts";
+import { herdrAttach } from "../lib/attach-line.ts";
 import { readGet, readRoster } from "../loop/settings/settings";
 import { dbPath, openReadOnly } from "../loop/core/store.ts";
 import { openRemoval } from "../loop/squad/project-removal.ts";
@@ -78,7 +77,7 @@ async function sameRepo(home: string, arg: string): Promise<boolean> {
 /** How to reach the Studio once it runs, by its backend. */
 export function reachLine(b: BackendName, label: string, root: string, wtName: string): string {
   if (b === "tmux") return `Attach to the Studio: tmux -L ds-${label.replace(/[^A-Za-z0-9_.-]/g, "-")} attach -t _studio`;
-  if (b === "herdr") { const h = herdrPlace(root, label); return `Attach to the Studio: HERDR_SOCKET_PATH=${h.socket} HERDR_SESSION=${h.session} ${herdrBin() ?? "herdr"}`; }
+  if (b === "herdr") return `Attach to the Studio:\n  ${herdrAttach(label, root)}\n`;
   return `Open the ${wtName} worktree in the Orca UI and work there.`;
 }
 
