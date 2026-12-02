@@ -313,7 +313,7 @@ html{scrollbar-gutter:stable} html:has(.modal){overflow:hidden;overscroll-behavi
 .msg .sj{font-weight:600;color:var(--fg)} .msg .bd{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;margin-top:4px} .msg .due{color:var(--red)} .msg .un{color:var(--amber)}
 .start-err{font-size:12px} .start-count{font-size:12px;margin-top:2px} .bad{color:var(--red)}
 @media (max-width:600px){.startsq{padding:0} .startsq .mbox{width:100%!important;height:100%;max-height:none;border:0;border-radius:0}}
-.chat-modal{z-index:55} .doc-modal{z-index:57} .mbox.chat{width:min(760px,100%);height:85vh} .chat-wrap{flex:1;min-height:120px;position:relative;display:flex;flex-direction:column}
+.chat-modal{z-index:55} .chat-modal:has(>.mbox.chat.full){padding:0} .mbox.chat.full{width:100%;max-width:none;height:100%;max-height:none;border:0;border-radius:0} .doc-modal{z-index:57} .mbox.chat{width:min(760px,100%);height:85vh} .chat-wrap{flex:1;min-height:120px;position:relative;display:flex;flex-direction:column}
 .chat-log{flex:1;min-height:0;overflow:auto;padding:12px 16px;display:flex;flex-direction:column;gap:10px}
 .chat-turn{display:flex;flex-direction:column;font-size:13px;line-height:1.5;min-width:0} .chat-time{font:11px var(--mono);color:var(--dim);margin-top:3px}
 .chat-turn.op{align-items:flex-end} .chat-turn.op .bubble{max-width:80%;background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:8px 12px;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -2995,6 +2995,8 @@ function ChatPanel({ project, topic, wt, label, qid, onClose, onSeen, onPlan, pl
   const [crew, setCrew] = useState([]);
   const [phone, setPhone] = useState(typeof matchMedia === "function" && matchMedia("(max-width:600px)").matches);
   const [menu, setMenu] = useState(false);
+  const [full, setFull] = useState(lstore.get("chat:full", false) === true);   // the chat fills the board window; kept for the next chat and a reload
+  const toggleFull = () => { lstore.set("chat:full", !full); setFull(!full); if (input.current && input.current.style) setTimeout(() => grow(input.current), 0); };
   const [files, setFiles] = useState(chatDraftFiles(project, topic, wt));   // the shown member's attachments {id, url, name, bytes?}
   const [ups, setUps] = useState([]);              // uploads under way or refused: {k, wt, state: "up"|"bad", msg}
   const [note, setNote] = useState("");
@@ -3237,7 +3239,7 @@ const qLine = !qItems.length ? "" : qItems[0].menu
     ? (qItems.length > 1 || !(qItems[0].prompt || []).length ? shown.label + "'s screen shows a menu" : qItems[0].prompt[qItems[0].prompt.length - 1])
     : shown.label + " asks: " + qItems[0].title;
   return html`<div class="modal chat-modal" onClick=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
-    <div class=${"mbox chat" + (drag ? " drop" : "") + (dock === "full" ? " dock-full" : "")} onDragOver=${(e) => { if (dragHas(e)) { e.preventDefault(); if (!drag) setDrag(true); } }}
+    <div class=${"mbox chat" + (full ? " full" : "") + (drag ? " drop" : "") + (dock === "full" ? " dock-full" : "")} onDragOver=${(e) => { if (dragHas(e)) { e.preventDefault(); if (!drag) setDrag(true); } }}
       onDragLeave=${(e) => { if (!(e.relatedTarget && e.currentTarget.contains(e.relatedTarget))) setDrag(false); }}
       onDrop=${(e) => { if (dragHas(e)) { e.preventDefault(); setDrag(false); attach(e.dataTransfer.files); } }}>
       <div class="mhd"><span class="chat-lead">${topic === "_studio" ? "Chat · Studio · " + project : "Chat · "}</span>${topic === "_studio" ? null : html`${phone && multi
@@ -3246,7 +3248,7 @@ const qLine = !qItems.length ? "" : qItems[0].menu
             onClick=${() => setMenu(!menu)}><span class="chat-swlabel">${shown.label}</span> ▾${badge(othersMail, "mail for the other members")}${others.some((m) => m.asks > 0) && html`<span class="chat-ask" title="Another member has an open question" aria-label="open question elsewhere">?</span>`}${othersNew && html`<span class="chat-new" title="New reply elsewhere" aria-hidden="true"></span>`}</button>
           ${menu && html`<div class="chat-menu" role="menu">${members.map((m) => html`<button key=${m.wt} class="btn chat-mi" role="menuitemradio" aria-checked=${m.wt === shown.wt ? "true" : "false"}
             aria-label=${chatMemberAria(m, mail(m), m.wt !== shown.wt && chatNewReply(project, m))} onClick=${() => switchTo(m)}><span class="chat-swlabel">${m.label}</span>${badge(mail(m), chatMailTip(m))}${ask(m)}${m.wt !== shown.wt && dot(m)}</button>`)}</div>`}</span>`
-        : shown.label}`}<span class="mut chat-sub">${topic === "_studio" ? "" : " · " + topic}${data && data.agent ? " · " + data.agent : ""}${data && data.source === "screen" ? " · screen tail" : ""}</span><span class="sp"></span><button class="btn sm mclose" onClick=${onClose}>✕</button></div>
+        : shown.label}`}<span class="mut chat-sub">${topic === "_studio" ? "" : " · " + topic}${data && data.agent ? " · " + data.agent : ""}${data && data.source === "screen" ? " · screen tail" : ""}</span><span class="sp"></span>${!phone && html`<button type="button" class="btn sm chat-fullbtn" aria-pressed=${full ? "true" : "false"} title=${full ? "Leave full screen" : "Full screen"} aria-label=${full ? "Leave full screen" : "Full screen"} onClick=${toggleFull}>${full ? "⤡" : "⛶"}</button>`}<button class="btn sm mclose" onClick=${onClose}>✕</button></div>
       ${multi && !phone && html`<div class="chat-tabs" role="tablist" aria-label="Members of this squad" ref=${tabs} onKeyDown=${tabKey}>${members.map((m, i) => html`<button key=${m.wt} id=${tabId(i)} class=${"chat-tab" + (m.wt === shown.wt ? " on" : "")} role="tab"
         aria-selected=${m.wt === shown.wt ? "true" : "false"} tabindex=${m.wt === shown.wt ? 0 : -1} title=${m.label} aria-label=${chatMemberAria(m, mail(m), m.wt !== shown.wt && chatNewReply(project, m))}
         onClick=${() => switchTo(m)}><span class="chat-swlabel">${m.label.length > 14 ? m.label.slice(0, 13) + "…" : m.label}</span>${badge(mail(m), chatMailTip(m))}${ask(m)}${m.wt !== shown.wt && dot(m)}</button>`)}</div>`}
