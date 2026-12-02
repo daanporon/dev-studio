@@ -23,11 +23,16 @@ eq() { if [ "$2" = "$3" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo " 
 "$A" "$TMP/nope.json" q1 thinker true "Q?" "yes" "why" >/dev/null 2>&1; eq "refuses a missing state file" "$?" "1"
 eq "never creates a state file at a wrong path" "$([ -e "$TMP/nope.json" ] && echo yes || echo no)" "no"
 printf '{"status":"running"}' > "$TMP/norun.json"
-"$A" "$TMP/norun.json" q1 thinker true "Q?" "yes" "why" >/dev/null 2>&1; eq "refuses a state file with no run" "$?" "1"
+"$A" "$TMP/norun.json" q1 thinker true "Q?" "yes" "why" >/dev/null 2>&1; eq "refuses a state file that is no live squad's" "$?" "1"
 
-printf '{"run_id":"run_1","status":"running","waiting_on_you":[]}' > "$TMP/bad.json"
+printf '{"status":"running","waiting_on_you":[]}' > "$TMP/bad.json"
 "$A" "$TMP/bad.json" q1 thinker yes "Q?" "yes" "why" >/dev/null 2>&1; eq "rejects a blocking value other than true/false" "$?" "2"
 eq "a rejected call leaves the squad status alone" "$(jq -r .status "$TMP/bad.json")" "running"
+
+# Live squads: state files under <root>/<project>/squads, their squads on tmux in that root's loop.db.
+. "$ROOT/tests/lib/contract-squad.sh"
+LQ="$TMP/live/proj/squads"; mkdir -p "$LQ"
+contract_squad "$TMP/live" proj sq10 sq11 sq2 sq3 sq4 sq5 sq5b sq5c sq6 sq7 sq8 sq9 squ sqw unit unit0 unit2
 
 # The state root: <tmp>/state/<label>/squads/<topic>.json with plans beside it.
 SR="$TMP/state"; SQD="$SR/proj/squads"; mkdir -p "$SQD" "$SR/proj/archive"
@@ -39,8 +44,9 @@ PLAIN='## In plain words
 - **Cost and time:** a few runs.
 - **You are approving:** the thing.
 '
+contract_squad "$SR" proj topic b c r
 printf '# X plan\n\n%s\n## Rest\n' "$PLAIN" > "$SQD/topic-x-plan.md"
-S="$SQD/topic.json"; printf '{"run_id":"run_1","status":"running","waiting_on_you":[]}' > "$S"; : > "$STUB_LOG"
+S="$SQD/topic.json"; printf '{"status":"running","waiting_on_you":[]}' > "$S"; : > "$STUB_LOG"
 out="$("$A" "$S" plan-x thinker true "Approve plan X?" "approve" "tests green" 2>&1)"; rc=$?
 eq "happy path exits 0"                      "$rc" "0"
 eq "sets the squad waiting-on-you"           "$(jq -r .status "$S")" "waiting-on-you"
@@ -59,7 +65,7 @@ eq "--doc through a symlinked root is stored the same" "$(jq -r '.waiting_on_you
 "$A" "$TMP/link/proj/squads/topic.json" plan-x thinker true --title "t" --question q --option alpha b --option gamma d --recommend 1 --why w >/dev/null 2>&1
 eq "a symlinked state path resolves the same" "$(jq -r '.waiting_on_you[0].doc_path' "$S")" "proj/squads/topic-x-plan.md"
 printf 'x' > "$TMP/outside.md"; printf 'x' > "$SR/proj/archive/old.md"; printf 'x' > "$SQD/notes.txt"
-SB="$SQD/b.json"; printf '{"run_id":"run_1","status":"running","waiting_on_you":[]}' > "$SB"
+SB="$SQD/b.json"; printf '{"status":"running","waiting_on_you":[]}' > "$SB"
 bad_doc() { "$A" "$SB" q9 thinker true --title t --question q --option alpha b --option gamma d --recommend 1 --why w --doc "$1" >/dev/null 2>&1; echo "$?:$(jq -r '.waiting_on_you | length' "$SB"):$(jq -r .status "$SB")"; }
 eq "a doc outside squads/ is refused, nothing written" "$(bad_doc "$TMP/outside.md")" "1:0:running"
 eq "a missing doc is refused"                "$(bad_doc "$SQD/none.md")" "1:0:running"
@@ -68,7 +74,7 @@ eq "a doc in archive/ is accepted"           "$(bad_doc "$SR/proj/archive/old.md
 eq "..and stored as archive path"            "$(jq -r '.waiting_on_you[0].doc_path' "$SB")" "proj/archive/old.md"
 
 # A plan ask must find its plan and the section; nothing is written otherwise.
-SC="$SQD/c.json"; printf '{"run_id":"run_1","status":"running","waiting_on_you":[]}' > "$SC"
+SC="$SQD/c.json"; printf '{"status":"running","waiting_on_you":[]}' > "$SC"
 out="$("$A" "$SC" plan-nope thinker true "Approve?" "approve" "why" 2>&1)"; rc=$?
 eq "plan with no plan file is refused"       "$rc" "1"
 eq "..naming the expected path"              "$(printf '%s' "$out" | grep -c 'c-nope-plan.md')" "1"
@@ -88,7 +94,7 @@ eq "a non-plan question with --doc and no section passes" "$(jq -r '.waiting_on_
 
 # R5/R6: a plan already approved needs a complete revision note, newer than the saved approved copy's.
 export DS_STATE_ROOT="$SR"
-SR5="$SQD/r.json"; printf '{"run_id":"run_1","status":"running","waiting_on_you":[],"approved_plans":[]}' > "$SR5"
+SR5="$SQD/r.json"; printf '{"status":"running","waiting_on_you":[],"approved_plans":[]}' > "$SR5"
 rev() { # <rev number> <body lines...>: the plan with a revisions section
   printf '# R plan\n\n%s\n## Revisions\n\n%s\n## Rest\n' "$PLAIN" "$1" > "$SQD/r-x-plan.md"
 }
@@ -96,7 +102,7 @@ FULL=$'### Rev 2 — 2026-11-17 — fix\n- **What changed:** a.\n- **Why:** b.\n
 printf '# R plan\n\n%s\n## Rest\n' "$PLAIN" > "$SQD/r-x-plan.md"
 out="$("$A" "$SR5" plan-x thinker true "Approve?" "approve" "why" 2>&1)"; rc=$?
 eq "a first approval is unchanged"           "$rc" "0"
-: > /dev/null; printf '{"run_id":"run_1","status":"running","waiting_on_you":[],"approved_plans":[]}' > "$SR5"
+: > /dev/null; printf '{"status":"running","waiting_on_you":[],"approved_plans":[]}' > "$SR5"
 "$ROOT/bin/role/squad-state.sh" "$SR5" approve-plan "$SQD/r-x-plan.md" >/dev/null 2>&1
 eq "approve-plan wrote the copy"             "$(cmp -s "$SQD/r-x-plan.md" "$SQD/r-x-plan.approved.md" && echo same)" "same"
 out="$("$A" "$SR5" plan-x thinker true "Approve?" "approve" "why" 2>&1)"; rc=$?
@@ -145,7 +151,7 @@ unset DS_STATE_ROOT
 
 # A NON-blocking question (e.g. "file this follow-up?") queues + pings but must not turn the
 # whole squad red — the squad keeps working while it waits on the board.
-S2="$TMP/sq2.json"; printf '{"run_id":"run_1","status":"running","waiting_on_you":[]}' > "$S2"
+S2="$LQ/sq2.json"; printf '{"status":"running","waiting_on_you":[]}' > "$S2"
 "$A" "$S2" fu-1 builder-u3 false "[follow-up] file X?" "yes" "small" >/dev/null 2>&1
 eq "non-blocking leaves the squad running"   "$(jq -r .status "$S2")" "running"
 eq "non-blocking is still queued"            "$(jq -r '.waiting_on_you[0].blocking' "$S2")" "false"
@@ -160,7 +166,7 @@ eq "a failed ping still leaves it on the board" "$(jq '[.waiting_on_you[] | sele
 eq "a failed ping says you were NOT pinged"  "$(printf '%s' "$out" | grep -c 'NOT pinged')" "1"
 
 # Every question carries a suggested answer and a reason (KD4): without them, refuse and write nothing.
-S3="$TMP/sq3.json"; EMPTY='{"run_id":"run_1","status":"running","waiting_on_you":[]}'; printf '%s' "$EMPTY" > "$S3"
+S3="$LQ/sq3.json"; EMPTY='{"status":"running","waiting_on_you":[]}'; printf '%s' "$EMPTY" > "$S3"
 "$A" "$S3" u3 lead true "Use v2 API for u3?" >/dev/null 2>&1; eq "five args (no suggestion) -> exit 2" "$?" "2"
 eq "five args writes nothing"                "$(jq -c . "$S3")" "$EMPTY"
 "$A" "$S3" u3 lead true "Use v2 API for u3?" "" "why" >/dev/null 2>&1; eq "empty suggestion -> exit 2" "$?" "2"
@@ -173,13 +179,13 @@ eq "stores the why"                          "$(jq -r '.waiting_on_you[0].why' "
 eq "receipt printed"                         "$(printf '%s' "$out" | grep -c 'ON BOARD: u3')" "1"
 
 # An optional 8th arg lists the choices ('A|B|C'); the board shows them as buttons.
-S4="$TMP/sq4.json"; printf '%s' "$EMPTY" > "$S4"
+S4="$LQ/sq4.json"; printf '%s' "$EMPTY" > "$S4"
 "$A" "$S4" db lead true "Which db?" "Postgres" "we run it" "Postgres|SQLite" >/dev/null 2>&1; eq "eight args exits 0" "$?" "0"
 eq "stores the options"                      "$(jq -c '.waiting_on_you[0].options' "$S4")" '["Postgres","SQLite"]'
 "$A" "$S4" db2 lead true "Q?" "a" "b" "x|y" "extra" >/dev/null 2>&1; eq "nine args -> exit 2" "$?" "2"
 
 # A role with a question open says whether a new one continues it or is separate.
-S5="$TMP/sq5.json"; printf '%s' "$EMPTY" > "$S5"
+S5="$LQ/sq5.json"; printf '%s' "$EMPTY" > "$S5"
 ask() { # <state> <id> <asker> <title> [flags…]
   local st="$1" id="$2" who="$3" t="$4"; shift 4
   "$A" "$st" "$id" "$who" false --title "$t" --question "$t?" --option Alpha a --option Beta b --recommend 1 --why w "$@" 2>&1
@@ -198,7 +204,7 @@ eq "..and pinging nothing"                   "$(grep -c '^ping' "$STUB_LOG")" "0
 ask "$S5" first thinker "Redeploy staging now" >/dev/null; eq "re-asking the open id passes" "$?:$(ids "$S5")" "0:first"
 ask "$S5" other lead "Pick a name" >/dev/null; eq "another asker with nothing open passes" "$?" "0"
 ask "$S5" pick thinker "Which db" --picker toolu_p /tmp/p.jsonl true >/dev/null; eq "a --picker mirror passes" "$?" "0"
-S5b="$TMP/sq5b.json"; printf '%s' "$EMPTY" > "$S5b"
+S5b="$LQ/sq5b.json"; printf '%s' "$EMPTY" > "$S5b"
 ask "$S5b" pick thinker "Which db" --picker toolu_p /tmp/p.jsonl true >/dev/null
 ask "$S5b" next thinker "Next step" >/dev/null; eq "an open picker mirror doesn't count" "$?" "0"
 
@@ -231,12 +237,13 @@ eq "..keeps both"                            "$(ids "$S5")" "other pick third fo
 eq "..prints SEPARATE from"                  "$(printf '%s' "$out" | grep -c '^SEPARATE from: third$')" "1"
 eq "..with no thread"                        "$(jq -c '.waiting_on_you[-1] | has("thread")' "$S5")" "false"
 # The thread holds ten steps at most.
-S5c="$TMP/sq5c.json"; printf '%s' "$EMPTY" > "$S5c"; ask "$S5c" s0 thinker S0 >/dev/null
+S5c="$LQ/sq5c.json"; printf '%s' "$EMPTY" > "$S5c"; ask "$S5c" s0 thinker S0 >/dev/null
 for i in $(seq 1 11); do ask "$S5c" "s$i" thinker "S$i" --follows "s$((i-1))" --because next >/dev/null; done
 eq "a long thread drops its oldest steps"    "$(jq -c '.waiting_on_you[0].thread | [length, .[0].id, .[-1].id]' "$S5c")" '[10,"s1","s10"]'
 
 # An answered predecessor (loop.db) keeps its answer in the step.
 SRT="$TMP/st"; mkdir -p "$SRT/proj/squads"; : > "$SRT/.loop-migrated"
+contract_squad "$SRT" proj t
 ST="$SRT/proj/squads/t.json"; printf '%s' "$EMPTY" > "$ST"
 DS_STATE_ROOT="$SRT" ask "$ST" one thinker "Which release" >/dev/null
 DS_STATE_ROOT="$SRT" "$ROOT/bin/role/squad-state.sh" "$ST" resolve-question one --answer "the March one" --via terminal >/dev/null 2>&1
@@ -250,7 +257,7 @@ DS_STATE_ROOT="$SRT" "$ROOT/bin/role/squad-state.sh" "$ST" question nosuch >/dev
 
 # The structured form: a short title (the board's one-line row), the question, 2+ options each with
 # what happens, and which option is recommended + why. Old positional calls keep working (above).
-S6="$TMP/sq6.json"; printf '%s' "$EMPTY" > "$S6"; : > "$STUB_LOG"
+S6="$LQ/sq6.json"; printf '%s' "$EMPTY" > "$S6"; : > "$STUB_LOG"
 out="$("$A" "$S6" wal thinker true --title "Let readers see multisig wallets?" --question "Issuer gets 404 on the Wallets tab." \
   --option "Fix now as U32" "readers already see member wallets" --option "Drop + Low ticket" "close the squad on the seat half" \
   --recommend 1 --why "a 404 for a wallet that exists is wrong" 2>&1)"; rc=$?
@@ -267,7 +274,7 @@ eq "a structured call gets no old-form nudge" "$(printf '%s' "$out" | grep -c 'o
 
 # Unit links are routing metadata, not a PR gate: an upstream question can block a Builder
 # while its own PR is conflicting. A typo must never silently leave that Builder unblocked.
-SU="$TMP/unit.json"; printf '{"run_id":"run_1","status":"running","units":[{"slug":"u29"}],"waiting_on_you":[]}' > "$SU"
+SU="$LQ/unit.json"; printf '{"status":"running","units":[{"slug":"u29"}],"waiting_on_you":[]}' > "$SU"
 "$A" "$SU" routing lead true --unit u29 --title "Who owns the upstream fix?" --question "Route the source fix." \
   --option Assign "assign an owner" --option Defer "defer the work" --recommend 1 --why "outside this unit" >/dev/null 2>&1
 eq "a Lead question can name its blocked unit" "$?" "0"
@@ -279,20 +286,20 @@ eq "an unknown unit changes nothing" "$(jq -c . "$SU")" "$before"
 out="$("$A" "$SU" typo lead true --unit U2 --title T --question Q --option Alpha a --option Beta b --recommend 1 --why w 2>&1)"
 eq "an unknown unit names itself and lists the slugs" "$(printf '%s' "$out" | grep -c "^ask-operator: unknown unit 'U2' in $SU — this squad's units: u29$")" "1"
 eq "... with no usage line" "$(printf '%s' "$out" | grep -c 'usage:')" "0"
-SU2="$TMP/unit2.json"; printf '{"run_id":"run_1","status":"running","units":[{"slug":"u1-a","plan_unit":"U1","status":"dispatched","pr":"31"},{"slug":"u2-b","plan_unit":"U2","status":"planned"}],"waiting_on_you":[]}' > "$SU2"
+SU2="$LQ/unit2.json"; printf '{"status":"running","units":[{"slug":"u1-a","plan_unit":"U1","status":"dispatched","pr":"31"},{"slug":"u2-b","plan_unit":"U2","status":"planned"}],"waiting_on_you":[]}' > "$SU2"
 out="$("$A" "$SU2" typo lead true --unit nosuch --title "About #31" --question Q --option Alpha a --option Beta b --recommend 1 --why w 2>&1)"; rc=$?
 eq "an unknown unit plus a PR mention reports the unit" "$rc" "2"
 eq "... listing both units with their plan ids" "$(printf '%s' "$out" | grep -c "this squad's units: u1-a (U1), u2-b (U2)$")" "1"
 eq "... and no PR refusal" "$(printf '%s' "$out" | grep -c 'loop asks')" "0"
 eq "... nothing written" "$(jq '.waiting_on_you | length' "$SU2")" "0"
-SU0="$TMP/unit0.json"; printf '{"run_id":"run_1","status":"running","waiting_on_you":[]}' > "$SU0"
+SU0="$LQ/unit0.json"; printf '{"status":"running","waiting_on_you":[]}' > "$SU0"
 out="$("$A" "$SU0" typo lead true --unit u1 --title T --question Q --option Alpha a --option Beta b --recommend 1 --why w 2>&1)"; rc=$?
 eq "a squad with no units says so" "$rc" "2"
 eq "... and what to do" "$(printf '%s' "$out" | grep -c 'has no units yet — register the plan first, or leave out --unit$')" "1"
 out="$("$A" "$S6" old lead false "Q?" "a" "b" 2>&1)"
 eq "an old positional call is nudged"        "$(printf '%s' "$out" | grep -c 'old form')" "1"
 
-S7="$TMP/sq7.json"; printf '%s' "$EMPTY" > "$S7"
+S7="$LQ/sq7.json"; printf '%s' "$EMPTY" > "$S7"
 ok() { "$A" "$S7" x lead true "$@" >/dev/null 2>&1; echo $?; }
 O2=(--option Alpha "a" --option Beta "b")
 eq "no title -> 2"          "$(ok --question Q "${O2[@]}" --recommend 1 --why w)" "2"
@@ -310,7 +317,7 @@ eq "rejected calls wrote only the valid one" "$(jq '.waiting_on_you | length' "$
 
 # The picker's --picker flag (bin/hooks/picker-hook.sh): stores source + tool_use_id +
 # transcript_path + picker_answerable on the entry. Only the structured form takes it.
-S8="$TMP/sq8.json"; printf '%s' "$EMPTY" > "$S8"
+S8="$LQ/sq8.json"; printf '%s' "$EMPTY" > "$S8"
 out="$("$A" "$S8" picker-34567890 thinker true --title "Style: Which color?" --question "Which color for the banner?" \
   --option "Red (warm)" "bold look" --option "Blue" "calm look" \
   --recommend 1 --why "raised from thinker's terminal picker" \
@@ -324,7 +331,7 @@ eq "--picker keeps the receipt"             "$(printf '%s' "$out" | grep -c 'ON 
 "$A" "$S8" m2 thinker true --title "T?" --question "Q" --option Alpha a --option Beta b --recommend 1 --why w \
   --picker toolu_x /tmp/x.jsonl false >/dev/null 2>&1
 eq "--picker false stays boolean false"     "$(jq -r '.waiting_on_you[1].picker_answerable' "$S8")" "false"
-S9="$TMP/sq9.json"; printf '%s' "$EMPTY" > "$S9"
+S9="$LQ/sq9.json"; printf '%s' "$EMPTY" > "$S9"
 "$A" "$S9" x lead true --title T --question Q --option Alpha a --option Beta b --recommend 1 --why w \
   --picker toolu_x /tmp/x.jsonl maybe >/dev/null 2>&1; eq "--picker bad answerable -> 2" "$?" "2"
 "$A" "$S9" x lead true --title T --question Q --option Alpha a --option Beta b --recommend 1 --why w \
@@ -334,7 +341,8 @@ eq "no --picker means no source field"      "$(jq -r '.waiting_on_you[0] | has("
 
 # U70: --pr <n> — one PR per question, and the PR must be ready for a human (only human gates left).
 R="$TMP/root"; mkdir -p "$R/proj/squads"; SP="$R/proj/squads/sq.json"
-printf '{"run_id":"run_1","status":"running","waiting_on_you":[]}' > "$SP"
+contract_squad "$R" proj sq sq-refusals
+printf '{"status":"running","waiting_on_you":[]}' > "$SP"
 (cd "$ROOT" && DS_STATE_ROOT="$R" bun -e '
   import { open } from "./bin/loop/core/store.ts";
   const s = open(process.env.DS_STATE_ROOT!);
@@ -410,7 +418,7 @@ eq "... naming both PRs"                  "$(printf '%s' "$out" | grep -c '#2035
 eq "... and write nothing"                 "$(jq '[.waiting_on_you[] | select(.id=="two-q")] | length' "$SP")" "0"
 out="$(Q86 split-q lead true --title "About #20350" --question "And what of #20473?" 2>&1)"; rc=$?
 eq "one PR in the title and one in the question are refused too" "$rc" "2"
-SPU="$TMP/squ.json"; printf '{"run_id":"run_1","status":"running","waiting_on_you":[],"units":[{"slug":"u1","status":"dispatched","pr":"21223"}]}' > "$SPU"
+SPU="$LQ/squ.json"; printf '{"status":"running","waiting_on_you":[],"units":[{"slug":"u1","status":"dispatched","pr":"21223"}]}' > "$SPU"
 out="$("$A" "$SPU" unit-q lead true --title "Approve #21223" --question "Please approve #21223." --option Alpha a --option Beta b --recommend 1 --why w 2>&1)"; rc=$?
 eq "a Lead naming its unit PR is refused (the loop asks)" "$rc" "1"
 eq "... with the loop message"             "$(printf '%s' "$out" | grep -c 'the loop asks PR questions; #')" "1"
@@ -429,7 +437,7 @@ eq "... with the loop message"             "$(printf '%s' "$out" | grep -c 'the 
   pr(56, { verdict: "blocked", reasons: JSON.stringify("threads:1,answered:1"), threads: 2 });
   s.close();') || echo "  FAIL: seeding loop.db (refusals)" >&2
 SPR="$R/proj/squads/sq-refusals.json"
-printf '%s' '{"run_id":"run_1","status":"running","units":[{"slug":"u1-a","status":"dispatched","pr":"51"},{"slug":"u2-b","status":"dispatched","pr":"52"},{"slug":"u3-c","status":"dispatched","pr":"53"},{"slug":"u4-d","status":"dispatched","pr":"54"},{"slug":"u5-e","status":"dispatched","pr":"55"},{"slug":"u6-f","status":"dispatched","pr":"56"}],"waiting_on_you":[{"id":"loop-pr-53","asker":"loop","pr":"53","blocking":false,"question":"q"}]}' > "$SPR"
+printf '%s' '{"status":"running","units":[{"slug":"u1-a","status":"dispatched","pr":"51"},{"slug":"u2-b","status":"dispatched","pr":"52"},{"slug":"u3-c","status":"dispatched","pr":"53"},{"slug":"u4-d","status":"dispatched","pr":"54"},{"slug":"u5-e","status":"dispatched","pr":"55"},{"slug":"u6-f","status":"dispatched","pr":"56"}],"waiting_on_you":[{"id":"loop-pr-53","asker":"loop","pr":"53","blocking":false,"question":"q"}]}' > "$SPR"
 rf() { out="$("$A" "$SPR" "$1" "$2" true --title "About #$3" --question Q --option Alpha a --option Beta b --recommend 1 --why w 2>&1)"; rc=$?; }
 cnt() { printf '%s' "$out" | grep -c -- "$1"; }
 nw() { jq '.waiting_on_you | length' "$SPR"; }
@@ -485,7 +493,7 @@ eq "... closing the first open one"        "$(jq '[.waiting_on_you[] | select(.i
 eq "... while unrelated entries stay"      "$(jq '[.waiting_on_you[] | select(.id=="ship-q" or .id=="issu-q")] | length' "$SP")" "2"
 
 # A mirrored picker question naming a PR is not refused (the picker is already open).
-S10="$TMP/sq10.json"; printf '%s' "$EMPTY" > "$S10"
+S10="$LQ/sq10.json"; printf '%s' "$EMPTY" > "$S10"
 "$A" "$S10" picker-1 builder-u1 true --title "Approve #21223" --question "Approve #21223?" --option Alpha a --option Beta b --recommend 1 --why w --picker toolu_x /tmp/x.jsonl true >/dev/null 2>&1
 eq "a mirrored picker question naming a PR enqueues" "$?" "0"
 eq "... with no pr stored"                 "$(jq -r '.waiting_on_you[0] | has("pr")' "$S10")" "false"
@@ -495,7 +503,7 @@ eq "... with no pr stored"                 "$(jq -r '.waiting_on_you[0] | has("p
 # stub on PATH and as the Orca CLI dir logs every call). tests/loop/role-scripts-contract.test.ts covers the rest.
 mkdir -p "$TMP/obin" "$TMP/owt"; : > "$TMP/olog"
 printf '#!/usr/bin/env bash\necho "$*" >> "%s/olog"; exit 1\n' "$TMP" > "$TMP/obin/orca"; chmod +x "$TMP/obin/orca"
-S11="$TMP/sq11.json"; printf '%s' "$EMPTY" > "$S11"
+S11="$LQ/sq11.json"; printf '%s' "$EMPTY" > "$S11"
 out="$(cd "$TMP/owt" && env -u BACKEND PATH="$TMP/obin:$PATH" DS_ORCA_CLI_BIN_DIR="$TMP/obin" DS_BACKEND=tmux DS_WT="$TMP/owt" \
   "$A" "$S11" off-1 thinker true --title "Ship it" --question "Ship u1?" --option Alpha a --option Beta b --recommend 1 --why w 2>&1)"
 eq "off Orca: asks through the contract adapter"  "$?" "0"
@@ -506,7 +514,7 @@ eq "... and no Orca call"                  "$(wc -c < "$TMP/olog" | tr -d ' ')" 
 
 # Markdown questions: an option named with one letter or digit is refused, except a picker mirror
 # (its labels are the terminal picker's); a long one-line question warns; newlines are stored.
-SW="$TMP/sqw.json"; printf '%s' "$EMPTY" > "$SW"
+SW="$LQ/sqw.json"; printf '%s' "$EMPTY" > "$SW"
 NAMED=(--option "Keep it" "no change" --option "Raise limit" "one line")
 for bad in A b 2 " C " É; do
   out="$("$A" "$SW" w1 thinker true --title T --question Q --option "$bad" x --option "Raise limit" y --recommend 2 --why w 2>&1)"; rc=$?

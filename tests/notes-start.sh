@@ -14,7 +14,7 @@ TMP="$(mktemp -d)"
 state_root_on_exit 'rm -rf "$SD" "$DS_STATE_ROOT/$OTHER" "$TMP"'
 mkdir -p "$SD/squads" "$DS_STATE_ROOT/$OTHER"
 printf '{"home_repo":"path:/x"}' > "$SD/dispatcher.json"
-printf '{"run_id":"run_x","lead_wt":"wt_lead","status":"running"}' > "$SD/squads/nt.json"
+printf '{"lead_wt":"wt_lead","status":"running"}' > "$SD/squads/nt.json"
 
 pass=0; fail=0
 eq(){ if [ "$2" = "$3" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "  FAIL: $1 — want [$3] got [$2]" >&2; fi; }

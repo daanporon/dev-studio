@@ -2066,7 +2066,7 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
   // hung one); a healthy idle Lead shows nothing however long it has been idle. Same guards as
   // before: squad running, Lead not paused, loop up.
   const leadCheck = status === "running" && !paused(db.s, { project: label, squad: topic, role: "lead" }) && !live.loopDown;
-  const lv = leadCheck && leadWt != null && st.run_id ? leadVerdict(db.s, label, String(leadWt), NOW()) : null;
+  const lv = leadCheck && leadWt != null ? leadVerdict(db.s, label, String(leadWt), NOW()) : null;
   const limited = limitedFor(db, label);
   const health = prHealthFor(db, label);
   const ticketUrl = limit(db.s, label, "ticket_url");

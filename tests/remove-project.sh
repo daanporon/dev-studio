@@ -12,7 +12,7 @@ unset ORCA_TERMINAL_HANDLE DS_LOOP_CHILD DS_WHO
 mkdir -p "$S/fx/squads"
 echo '{"home_repo":"fx"}' > "$S/fx/dispatcher.json"
 cat > "$S/fx/squads/t1.json" <<'EOF'
-{"topic":"t1","repo":"fx","type":"feature","status":"running","run_id":"run1","lead_wt":"wtl","worktrees":["wtl"],
+{"topic":"t1","repo":"fx","type":"feature","status":"running","lead_wt":"wtl","worktrees":["wtl"],
  "members":[{"role":"lead","wt":"wtl"}],"units":[]}
 EOF
 "$ROOT/bin/ds" import >/dev/null

@@ -82,7 +82,7 @@ world() {
   rm -rf "$W"; mkdir -p "$W/state/proj/squads" "$W/wt" "$W/inbox" "$W/instr" "$W/gh"
   printf 'agents\n' > "$W/instr/a.md"; printf 'roles\n' > "$W/instr/b.md"
   git init -q "$W/repo"; git -C "$W/repo" remote add origin git@github.com:o/r.git
-  printf '{"run_id":"run_1","status":"running","repo":"path:%s/repo","units":[{"slug":"u1","status":"planned"}],"members":[{"role":"lead","wt":"wtLead"},{"role":"thinker","wt":"wtT","owns":["plan.md"]}],"waiting_on_you":[]}\n' "$W" > "$W/state/proj/squads/topicA.json"
+  printf '{"status":"running","repo":"path:%s/repo","units":[{"slug":"u1","status":"planned"}],"members":[{"role":"lead","wt":"wtLead"},{"role":"thinker","wt":"wtT","owns":["plan.md"]}],"waiting_on_you":[]}\n' "$W" > "$W/state/proj/squads/topicA.json"
   printf 'wtLead\tworking\t-\t1\t\n' > "$W/states"
   : > "$W/calls"
 }
@@ -156,7 +156,7 @@ c_requests() {
 # ---- watch: the Lead's tick ----
 lead_world() {
   cat > "$S" <<EOF
-{"run_id":"run_1","status":"running","type":"feature","repo":"path:$W/repo",
+{"status":"running","type":"feature","repo":"path:$W/repo",
  "members":[{"role":"lead","wt":"wtLead"},{"role":"thinker","wt":"wtT","owns":["plan.md","b.md"]},{"role":"researcher","wt":"wtR","suffix":"x"},
             {"role":"builder","wt":"wtB1","suffix":"u2"},{"role":"tester","wt":"wtGone"},{"role":"reviewer","wt":""}],
  "units":[{"slug":"u1","status":"planned"},{"slug":"u2","status":"dispatched","builder_wt":"wtB1","pr":41},
@@ -195,10 +195,10 @@ c_finished() {
   # squad-done-definition U1 changed the ★ finished rule (a held unit is open work) and its text (wrapping
   # up), so the first world keeps no held unit and a Tester holds the line back in both trees;
   # tests/watch.sh covers the line itself.
-  printf '{"run_id":"run_1","status":"running","units":[{"slug":"b","status":"done"},{"slug":"a","status":"cancelled"}],"members":[{"role":"lead","wt":"wtLead"},{"role":"thinker","wt":"wtT"},{"role":"tester","wt":"wtTs"}]}\n' > "$S"
+  printf '{"status":"running","units":[{"slug":"b","status":"done"},{"slug":"a","status":"cancelled"}],"members":[{"role":"lead","wt":"wtLead"},{"role":"thinker","wt":"wtT"},{"role":"tester","wt":"wtTs"}]}\n' > "$S"
   W_ proj topicA 1
-  printf '{"run_id":"run_1","status":"running","units":[{"slug":"b","status":"done"},{"slug":"c","status":"planned"}],"members":[]}\n' > "$S"; W_ proj topicA 1
-  printf '{"run_id":"run_1","type":"testing","units":[{"slug":"b","status":"done"}],"worktrees":["wtLead","path:x::wtGone",null]}\n' > "$S"; W_ proj topicA 1
+  printf '{"status":"running","units":[{"slug":"b","status":"done"},{"slug":"c","status":"planned"}],"members":[]}\n' > "$S"; W_ proj topicA 1
+  printf '{"type":"testing","units":[{"slug":"b","status":"done"}],"worktrees":["wtLead","path:x::wtGone",null]}\n' > "$S"; W_ proj topicA 1
 }
 
 # ---- ask-operator ----
@@ -219,7 +219,7 @@ c_ao_bad() {
 }
 c_ao_norun()  { printf '{"units":[]}\n' > "$S"; AO "$S" q1 thinker true "${NEW[@]}"; }
 c_ao_builder() {
-  printf '{"run_id":"run_1","units":[{"slug":"u1","status":"dispatched","pr":12},{"slug":"u2","status":"done","pr":13}]}\n' > "$S"
+  printf '{"units":[{"slug":"u1","status":"dispatched","pr":12},{"slug":"u2","status":"done","pr":13}]}\n' > "$S"
   AO "$S" q1 builder-u1 true --title "Review #12 please" --question q --option alpha b --option gamma d --recommend 1 --why w
   AO "$S" q1 lead true --title "about #12 and #13" --question q --option alpha b --option gamma d --recommend 1 --why w
   AO "$S" q1 builder true "${NEW[@]}" --pr 99
@@ -262,7 +262,7 @@ same "watch: Lead with the inbox and states unreadable"     c_lead_fail
 same "watch: Lead repeated ticks, --full, --ack"           c_lead_ticks
 same "watch: finished and legacy squads"                    c_finished
 same "ask-operator: refusals"                               c_ao_bad
-same "ask-operator: no run_id"                              c_ao_norun
+same "ask-operator: a state file with no units"                              c_ao_norun
 same "ask-operator: PR questions from a Builder or Lead"    c_ao_builder
 same "ask-operator: question rows and receipts"             c_ao_ok
 same "ask-operator: on the board but not pinged"            c_ao_noping

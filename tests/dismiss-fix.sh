@@ -14,7 +14,7 @@ SF="$SD/manual-testing.json"
 SS="$ROOT/bin/role/squad-state.sh"
 touch "$DS_STATE_ROOT/.loop-migrated"   # squad docs live in loop.db, the JSON file is a stale copy
 
-printf '{"run_id":"r1","type":"testing","status":"running","host":"saved:env1","members":[],"units":[],"proposed_squads":[],"waiting_on_you":[]}' > "$SF"
+printf '{"type":"testing","status":"running","host":"saved:env1","members":[],"units":[],"proposed_squads":[],"waiting_on_you":[]}' > "$SF"
 "$SS" "$SF" propose-squad s1 first-bug "path:/repo/acme" "fix the first" >/dev/null
 "$SS" "$SF" propose-squad s2 second-bug "path:/repo/acme" "fix the second" >/dev/null
 "$SS" "$SF" enqueue-question s1 thinker true "Approve fix squad first-bug?" >/dev/null
@@ -72,7 +72,7 @@ eq "default why" "$("$SS" "$SF" get | jq -r '.proposed_squads[] | select(.id=="s
 eq "restore to proposed" "$("$SS" "$SF" get | jq -r '.proposed_squads[0].status')" "proposed"
 "$SS" "$SF" propose-squad s4 fourth-bug "path:/repo/acme" "fix the fourth" >/dev/null
 dismiss s4 >/dev/null 2>&1
-printf '{"run_id":"r1","type":"testing","status":"running","members":[],"units":[],"proposed_squads":[],"waiting_on_you":[]}' > "$SF"
+printf '{"type":"testing","status":"running","members":[],"units":[],"proposed_squads":[],"waiting_on_you":[]}' > "$SF"
 DS_SPAWN="$TMP/fakespawn" "$ROOT/bin/commands/approve-fix.sh" "$LBL" manual-testing s4  >/dev/null 2>&1 || true
 has "approve of a dismissed proposal spawns it (JSON file drifted)" "$(cat "$TMP/spawn.args" 2>/dev/null || true)" "--topic fourth-bug"
 

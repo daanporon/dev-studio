@@ -42,8 +42,8 @@ done
 
 fresh_state() {
   rm -rf "$TMP/state"; mkdir -p "$TMP/state/proj/squads" "$TMP/state/proj/x"
-  echo '{"run_id":"run_a","status":"running","type":"feature","members":[{"role":"lead","wt":"wt-l"},{"role":"builder","suffix":"x","wt":"wt-b"},{"role":"builder","suffix":"y","wt":"wt-y"},{"role":"thinker","wt":"wt-t"}],"units":[{"slug":"x","builder_wt":"wt-b","status":"done"},{"slug":"y","builder_wt":"wt-y","status":"dispatched"}],"proposed_squads":[{"id":"p1","topic":"fix1","repo":"r","status":"proposed","framing":"do it"},{"id":"p2","topic":"failspawn","repo":"r","status":"proposed","framing":"f"},{"id":"p3","topic":"t3","repo":"r","status":"spawned","framing":"f"}]}' > "$TMP/state/proj/squads/a.json"
-  echo '{"run_id":"run_b","status":"suspended","type":"testing","members":[{"role":"lead","wt":"w"}]}' > "$TMP/state/proj/squads/b.json"
+  echo '{"status":"running","type":"feature","members":[{"role":"lead","wt":"wt-l"},{"role":"builder","suffix":"x","wt":"wt-b"},{"role":"builder","suffix":"y","wt":"wt-y"},{"role":"thinker","wt":"wt-t"}],"units":[{"slug":"x","builder_wt":"wt-b","status":"done"},{"slug":"y","builder_wt":"wt-y","status":"dispatched"}],"proposed_squads":[{"id":"p1","topic":"fix1","repo":"r","status":"proposed","framing":"do it"},{"id":"p2","topic":"failspawn","repo":"r","status":"proposed","framing":"f"},{"id":"p3","topic":"t3","repo":"r","status":"spawned","framing":"f"}]}' > "$TMP/state/proj/squads/a.json"
+  echo '{"status":"suspended","type":"testing","members":[{"role":"lead","wt":"w"}]}' > "$TMP/state/proj/squads/b.json"
   echo '{"status":"running","members":[{"role":"lead","wt":"w"}]}' > "$TMP/state/proj/squads/norun.json"
   printf 'lead claude opus always\nbuilder claude sonnet always high codex:gpt-5:low\n' > "$TMP/state/proj/roles.conf"
   printf 'max_builders 3\nauto_merge off\n' > "$TMP/state/proj/limits.conf"

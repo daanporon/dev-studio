@@ -9,7 +9,7 @@ trap 'rm -rf "$DS_STATE_ROOT/$LBL" "$DS_STATE_ROOT/zzord_$$" "$DS_STATE_ROOT/zzs
 export MUSE_MODEL_CATALOG_DIR="$TMP/emptycat"; mkdir -p "$TMP/emptycat"   # hermetic: no host muse rows
 mkdir -p "$SD"
 cat > "$SD/manual-testing.json" <<JSON
-{"run_id":"run_9","task_id":"task_abc","type":"testing","autonomy":"checkpoints","status":"running","repo":"/no/repo",
+{"task_id":"task_abc","type":"testing","autonomy":"checkpoints","status":"running","repo":"/no/repo",
  "devenv":"http://localhost:21300 up","worktrees":["wtLead","wtTe","wtBp"],
  "members":[
   {"role":"lead","wt":"wtLead","owns":[],"for":""},
@@ -51,6 +51,8 @@ cat > "$SEED" <<'JSON'
  "terminals":[["term_a","wtLead","manual-testing"],["term_b","wtBp","manual-testing"],["term_c","wtBp","manual-testing"]],
  "worktrees":[["wtLead",null],["wtTe",null],["wtBp",null]]}
 JSON
+# shellcheck source=tests/lib/contract-squad.sh
+. "$ROOT/tests/lib/contract-squad.sh"
 mkdb(){ # <label>...
   local st="$TMP/stage" l
   rm -rf "$st"; mkdir -p "$st"
@@ -59,6 +61,9 @@ mkdb(){ # <label>...
   for l in "$@"; do for cf in limits.conf roles.conf; do [ ! -f "$DBR/$l/$cf" ] || { mkdir -p "$st/$l"; cp "$DBR/$l/$cf" "$st/$l/"; }; done; done
   [ -z "${HOSTST:-}" ] || cp -a "$HOSTST"/. "$st"/
   [ -z "${DS_TOKENS_FILE:-}" ] || cp "$DS_TOKENS_FILE" "$st/tokens.tsv"
+  # CONTRACT="<topic> ..." : the first label's squads on tmux, written before their files import (as the spawn writes it).
+  # shellcheck disable=SC2086 # the topics are words on purpose
+  [ -z "${CONTRACT:-}" ] || contract_squad "$st" "$1" $CONTRACT
   DS_STATE_ROOT="$st" "$ROOT/bin/ds" import >/dev/null
   DS_STATE_ROOT="$st" bun "$ROOT/tests/board-db.ts" "$SEED" "$@"
   # ACCT_OFF="claude:b ..." : those accounts are switched off, as `ds account disable` does.
@@ -95,7 +100,7 @@ export DS_LIMIT_COMPACT_IDLE_MIN=7  # an env-set limit for the /api/limits tests
 board(){ mkdb "$1"; render "$@" --json; }
 # helpers the parts share (defined mid-file in the one-file board test)
 dbw(){ bun -e 'const {Database}=require("bun:sqlite");const d=new Database(process.argv[1]);d.run(process.argv[2])' "$DBR/loop.db" "$1"; }
-mq(){ printf '{"run_id":"%s","status":"%s","type":"feature","members":[{"role":"lead","wt":"wl"}%s],"units":%s}' "$1" "$2" "$3" "$4" > "$SD/$1.json"; }
+mq(){ printf '{"status":"%s","type":"feature","members":[{"role":"lead","wt":"wl"}%s],"units":%s}' "$2" "$3" "$4" > "$SD/$1.json"; }
 ds_of(){ echo ".squads[] | select(.topic==\"$1\") | $2"; }
 has(){ if printf '%s' "$2" | grep -F -- "$3" >/dev/null; then pass=$((pass+1)); else fail=$((fail+1)); echo "  FAIL: $1 — missing [$3]" >&2; fi; }
 lines(){ if printf '%s\n' "$2" | grep -xF -- "$3" >/dev/null; then pass=$((pass+1)); else fail=$((fail+1)); echo "  FAIL: $1 — no exact line [$3]" >&2; fi; }

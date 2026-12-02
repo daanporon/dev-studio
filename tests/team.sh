@@ -11,7 +11,7 @@ LBL="zzteam_$$"; SD="$DS_STATE_ROOT/$LBL"
 TMP="$(mktemp -d)"
 state_root_on_exit 'rm -rf "$SD" "$TMP"'
 mkdir -p "$SD/squads"
-printf '{"run_id":"run_9","members":[
+printf '{"members":[
   {"role":"lead","wt":"wtLead","owns":[],"for":""},
   {"role":"thinker","wt":"wtTbase","owns":["issue-1-onboarding"],"for":""},
   {"role":"thinker","suffix":"structures","wt":"wtTstr","owns":["plans/structures.md"],"for":""},
@@ -19,7 +19,7 @@ printf '{"run_id":"run_9","members":[
   {"role":"tester","suffix":"env","wt":"wtDead","owns":["b"],"for":""}]}' > "$SD/squads/mt.json"
 
 # A second squad, so the all-squads vs auto-scoped-to-my-squad distinction is observable.
-printf '{"run_id":"run_other","members":[{"role":"lead","wt":"wtOther","owns":[],"for":""}]}' > "$SD/squads/other.json"
+printf '{"members":[{"role":"lead","wt":"wtOther","owns":[],"for":""}]}' > "$SD/squads/other.json"
 
 cat > "$TMP/fakeb" <<'FAKE'
 #!/usr/bin/env bash
@@ -67,7 +67,7 @@ has(){ if grep -qE -- "$3" <<<"$2"; then pass=$((pass+1)); else fail=$((fail+1))
 no(){ if grep -qE -- "$3" <<<"$2"; then fail=$((fail+1)); echo "  FAIL: $1 — unexpected /$3/" >&2; else pass=$((pass+1)); fi; }
 
 out="$(BACKEND="$TMP/fakeb" "$ROOT/bin/commands/team.sh" "$LBL" --topic mt 2>&1)"
-has "names the squad + run"              "$out" "TEAM — mt   \(run run_9\)"
+has "names the squad"                    "$out" "TEAM — mt "
 has "scoped thinker distinguished"       "$out" "thinker-structures +working +ds-x-thinker-structures-mt"
 has "base thinker owns issue-1"          "$out" "thinker .*owns: issue-1-onboarding"
 has "builder shows who it reports to"    "$out" "builder-console .*for:structures"
@@ -101,23 +101,6 @@ no  "switch with no terminal never calls switch"  "$(cat "$TMP/log")" "terminal-
 has "switch falls back to focus by worktree"   "$(cat "$TMP/log")" "focus wtTbase"
 has "fallback switch exits 0"                  "$rc" "^0$"
 has "fallback switch says it switched"         "$out" "switched to thinker"
-
-# --reap keeps each owner and closes the rest, via terminal-reap, reporting the count.
-: > "$TMP/log"; reap="$(TEAM_LOG="$TMP/log" BACKEND="$TMP/fakeb" "$ROOT/bin/commands/team.sh" "$LBL" --topic mt --reap 2>&1)"
-has "reap calls terminal-reap for the run"  "$(cat "$TMP/log")" "terminal-reap run_9"
-has "reap reports the closed count"         "$reap" "closed 3 stale terminal"
-has "reap says it kept the owners"          "$reap" "kept the owners"
-
-# Run from INSIDE squad mt (current worktree wtTstr) with NO --topic -> auto-scope to mt only,
-# never the sibling squad 'other'. (A Lead must not reap siblings.)
-: > "$TMP/log"; FAKE_CURRENT=wtTstr TEAM_LOG="$TMP/log" BACKEND="$TMP/fakeb" "$ROOT/bin/commands/team.sh" "$LBL" --reap >/dev/null 2>&1
-has "bare --reap inside a squad scopes to it"  "$(cat "$TMP/log")" "terminal-reap run_9"
-no  "bare --reap inside a squad skips siblings" "$(cat "$TMP/log")" "terminal-reap run_other"
-
-# Run from OUTSIDE any squad (Studio: current matches no roster) with no --topic -> all squads.
-: > "$TMP/log"; FAKE_CURRENT=wtStudio TEAM_LOG="$TMP/log" BACKEND="$TMP/fakeb" "$ROOT/bin/commands/team.sh" "$LBL" --reap >/dev/null 2>&1
-has "bare --reap from the Studio sweeps mt"     "$(cat "$TMP/log")" "terminal-reap run_9"
-has "bare --reap from the Studio sweeps other"  "$(cat "$TMP/log")" "terminal-reap run_other"
 
 echo "team: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
