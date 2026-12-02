@@ -186,7 +186,7 @@ EOS
 }
 c_lead_poll() { lead_world; W_ proj topicA --poll; FAKE_READ_RC=5 W_ proj topicA --poll; }
 c_lead_fail() { lead_world; FAKE_READ_RC=6 FAKE_STATES_RC=1 W_ proj topicA 1; : > "$W/states"; FAKE_READ_RC=6 W_ proj topicA 1; }
-c_lead_quiet() {
+c_lead_ticks() { # quiet mode needs a loop-held Run, which U17 took out: repeated full ticks
   lead_world
   W_ proj topicA 1; W_ proj topicA 1; W_ proj topicA 1 --full
   sed -i 's/^wtLead\tworking/wtLead\tidle/' "$W/states"; W_ proj topicA 1 --ack dlv_0; W_ proj topicA 1
@@ -259,7 +259,7 @@ same "watch: Lead tick (team, units, PRs, questions)"       c_lead
 same "watch: Lead sees the squad as it is after the wait" c_lead_wake
 same "watch: Lead --poll"                                   c_lead_poll
 same "watch: Lead with the inbox and states unreadable"     c_lead_fail
-same "watch: Lead quiet ticks, --full"                     c_lead_quiet
+same "watch: Lead repeated ticks, --full, --ack"           c_lead_ticks
 same "watch: finished and legacy squads"                    c_finished
 same "ask-operator: refusals"                               c_ao_bad
 same "ask-operator: no run_id"                              c_ao_norun
