@@ -707,7 +707,7 @@ test("chat-with-studio U1: the badge shows unread + reply_due, a reply newer tha
     r2.window.localStorage.setItem("b:chat-seen:fixture//w/st", JSON.stringify(at));
     btns(r2)[0].click(); await wait();   // opening re-renders; the panel loads and marks the newer reply seen
     expect(r2.window.localStorage.getItem("b:chat-seen:fixture//w/st")).toBe(JSON.stringify(at + 100));
-    (r2.root.querySelector(".chat .mhd button") as any).click(); await wait();
+    (r2.root.querySelector(".chat .mhd .mclose") as any).click(); await wait();
     expect(r2.root.querySelector(".chat")).toBeNull();
     expect(btns(r2)[0].querySelector(".studio-dot")).toBeNull();
   } finally { await r2.window.happyDOM.close(); }

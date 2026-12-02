@@ -44,7 +44,9 @@ A tick runs every `DS_LOOP_TICK_S` seconds (5 by default). The code is
 9. **Actuator.** For each new action: skip it if the same episode is already
    claimed, ask `ready()` whether it may go now, claim it in `episodes`, write one
    `action` event, then `act()`. Only this step changes Orca or the files
-   (`bin/loop/core/actuator.ts`).
+   (`bin/loop/core/actuator.ts`). A pending episode that `fulfil/pending.ts`
+   replays is skipped when another step emits a different episode for the same
+   project, subject and kind in this tick: the new episode replaces it.
 10. **Export.** Every squad whose rows changed gets its JSON snapshot rewritten in
     `state/<project>/squads/<topic>.json` (`bin/loop/db/export-json.ts`).
 11. **Health.** The `health` row gets `tick_at`, `tick_no`, `tick_ms` and

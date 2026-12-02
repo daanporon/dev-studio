@@ -20,7 +20,7 @@ import type { Action, Actuator, Plugins, Role, Scope, TickCtx, TickFacts } from 
 import { sideProjects } from "./side-plugins.ts";
 import { loopProjects } from "../settings/projects.ts";
 import { now, type Row, type Store } from "./store.ts";
-import { retireCapacityFacts } from "../fulfil/pending.ts";
+import { isReplay, retireCapacityFacts } from "../fulfil/pending.ts";
 import { fire } from "./timers.ts";
 import { actionBlock, actionVersion } from "../pause/pause.ts";
 import { clearKept, harvest, seedKept, type Seeded, type Signals } from "../io/run-keep.ts";
@@ -128,8 +128,20 @@ export class Loop {
         for (const actions of got) report.actions.push(...actions);
       }
       if (this.actuator.seats) for (const c of each()) await this.guard("actuator", c.project, () => this.actuator.seats!(c));
+      // The episodes reconcilers emit fresh this tick, by (project, subject, kind). A replay of a pending episode
+      // whose key has a fresh action on another episode is stale: acting both moved the row back and forth
+      // every tick, each move writing `action` and `action_pending` events (loop-tick-slowdown U2).
+      const slot = (a: Action) => JSON.stringify([a.project, a.subject, a.kind]);
+      const fresh = new Map<string, Set<string>>();
+      for (const a of report.actions) {
+        if (isReplay(a)) continue;
+        const eps = fresh.get(slot(a)) ?? new Set<string>();
+        fresh.set(slot(a), eps.add(a.episode));
+      }
       const attempted = new Set<string>();
       for (const a of report.actions) {
+        const eps = isReplay(a) ? fresh.get(slot(a)) : undefined;
+        if (eps && !eps.has(a.episode)) continue;
         const key = JSON.stringify([a.project, a.subject, a.kind, a.episode]);
         if (attempted.has(key)) continue;
         attempted.add(key);
