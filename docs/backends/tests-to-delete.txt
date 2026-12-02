@@ -19,7 +19,9 @@ tests/loop/own-sender.test.ts
 tests/loop/pause-fanout-run.test.ts
 tests/loop/pause-run.test.ts
 tests/loop/phases-run.test.ts
+tests/loop/project-removal-checks-run.test.ts
 tests/loop/rebind.test.ts
+tests/loop/reconcilers-cleanup-run.test.ts
 tests/loop/relay.test.ts
 tests/loop/run-keep.test.ts
 tests/loop/shadow.test.ts
