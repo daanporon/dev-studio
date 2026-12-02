@@ -188,6 +188,15 @@ function saveApprovedCopy(plan: string): void {
     renameSync(tmp, to);
   } catch { /* not a file or not writable: the approval stands */ }
 }
+// #52: a plan's approved copy (approvedCopyPath) or revoked copy (revoke-plan) is not the plan. Registered,
+// its units carry a path approved_plans never holds and sit ready_unapproved; approved, it records the
+// wrong path and copies a copy. Refuse it (exit 1, before anything is read or written) and name the plan.
+function refusePlanCopy(cmd: string, p: string): void {
+  const m = /^(.*)\.(approved|revoked-[^/]*)\.md$/.exec(p);
+  if (!m) return;
+  const kind = m[2] === "approved" ? "approved" : "revoked";
+  die(1, `squad-state: ${cmd}: ${basename(p)} is the ${kind} copy of a plan — pass the plan: ${m[1]}.md`);
+}
 const canon = (v: J) => (alt(v, "") === "" ? "" : canonPath(String(v)));
 // A plan path typed on the command line: a relative path that exists from the current directory is
 // that file; otherwise today's dev-studio-root rule (canonPath) applies. Stored paths use canon().
@@ -761,6 +770,7 @@ function main(argv: string[]): void {
       }
       let planText: string;
       const planPath = cliPlanPath(a[0]);
+      refusePlanCopy("register-plan", planPath);
       try { if (!statSync(planPath).isFile()) throw new Error(); planText = readFileSync(planPath, "utf8"); } catch { return die(1, `squad-state: register-plan: cannot read plan '${a[0]}'`); }
       let reopened: Reopen = { kind: "none" };
       const res = set((d) => { const r = registerPlan(d, planText, planPath); reopened = reopenDone(d); return r; });
@@ -1006,6 +1016,7 @@ function main(argv: string[]): void {
       // The operator's approval of a plan (the `plan drafted` checkpoint): durable, so a restarted Lead
       // never re-builds an unapproved plan or re-asks for a nod already given.
       need(1);
+      refusePlanCopy("approve-plan", cliPlanPath(a[0]));
       return set((d) => {
         const p = cliPlanPath(a[0]);
         d.approved_plans = unique([...arr(d.approved_plans), p]);

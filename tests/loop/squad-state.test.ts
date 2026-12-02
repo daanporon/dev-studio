@@ -325,3 +325,58 @@ describe("plan paths canonicalize to the absolute form (U181)", () => {
     expect(ss(r, file, "plan-approved", join(realpathSync(base), "state/p/squads/other.md")).out).toBe("no\n");
   });
 });
+
+describe("a plan's approved or revoked copy is refused (#52)", () => {
+  // A plan in a temp dir, approved (so its .approved.md copy exists beside it).
+  const approved = () => {
+    const x = root(true);
+    const dir = realpathSync(tmp());
+    const plan = join(dir, "x-plan.md");
+    writeFileSync(plan, "# Plan\n\nU1 — First thing — deps: none — Tier: standard\n");
+    expect(ss(x.root, x.file, "approve-plan", plan).code).toBe(0);
+    const copy = join(dir, "x-plan.approved.md");
+    expect(existsSync(copy)).toBe(true);
+    return { ...x, plan, copy, dir };
+  };
+
+  test("register-plan with the .approved.md path is refused, names the plan, changes nothing", () => {
+    const { root: r, file, plan, copy } = approved();
+    const before = readFileSync(file, "utf8");
+    const res = ss(r, file, "register-plan", copy);
+    expect(res.code).toBe(1);
+    expect(res.err).toContain("x-plan.approved.md is the approved copy of a plan");
+    expect(res.err).toContain(`pass the plan: ${plan}`);
+    expect(readFileSync(file, "utf8")).toBe(before);
+    expect(doc(file).units ?? []).toEqual([]);
+  });
+
+  test("approve-plan with the .approved.md path is refused the same way", () => {
+    const { root: r, file, plan, copy } = approved();
+    const before = readFileSync(file, "utf8");
+    const res = ss(r, file, "approve-plan", copy);
+    expect(res.code).toBe(1);
+    expect(res.err).toContain(`pass the plan: ${plan}`);
+    expect(readFileSync(file, "utf8")).toBe(before);
+    expect(doc(file).approved_plans).toEqual([plan]);
+  });
+
+  test("a revoked copy is refused too", () => {
+    const { root: r, file, plan, dir } = approved();
+    const revoked = join(dir, "x-plan.revoked-20261202-102458.md");
+    writeFileSync(revoked, readFileSync(plan));
+    for (const cmd of ["register-plan", "approve-plan"]) {
+      const res = ss(r, file, cmd, revoked);
+      expect(res.code).toBe(1);
+      expect(res.err).toContain(`${cmd}: x-plan.revoked-20261202-102458.md is the revoked copy of a plan — pass the plan: ${plan}`);
+    }
+  });
+
+  test("register-plan with the plan path after approve-plan gives an approved unit", () => {
+    const { root: r, file, plan } = approved();
+    const res = ss(r, file, "register-plan", plan);
+    expect(res.code, res.err).toBe(0);
+    const u = doc(file).units[0];
+    expect(u.plan).toBe(plan);
+    expect(ss(r, file, "plan-approved", u.plan).out).toBe("yes\n");
+  });
+});

@@ -172,6 +172,8 @@ When you change a plan the operator already approved and ask again, the plan car
 - One entry per approval round. While a revision is not yet approved (the operator answered "changes: …"),
   update the newest entry instead of adding another one. Never edit an older entry after its approval.
 - `squad-state.sh approve-plan` saves a copy of the approved plan beside it as `<plan>.approved.md`.
+  Register and approve the plan, never its copy: `register-plan` and `approve-plan` refuse an `.approved.md` or
+  `.revoked-<stamp>.md` path and name the plan to pass.
   `ask-operator.sh` refuses a `plan-*` ask for an already approved plan unless its newest entry has all four lines and
   its number is greater than the newest one in that copy (no copy: `Rev 2` or higher), and prints the note on a pass.
   `bin/lib/plan-plain.ts` (`planRevisions`, `approvedCopyPath`) is the parser; the board reads the same entry.
