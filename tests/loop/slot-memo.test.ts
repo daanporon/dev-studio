@@ -34,7 +34,7 @@ function fixture(): Store {
   importConfig(store, root, join(import.meta.dir, "../../conventions"));
   for (const r of accountRows(root)) store.upsert(r.table, r.key, r.set);
   store.upsert("projects", { label: "p" }, { observed_at: 1 });
-  store.upsert("squads", { project: "p", topic: "one" }, { status: "running", run_id: "run_one", repo: "path:/fake", lead_wt: "wt_lead", observed_at: 1, updated_at: 1 });
+  store.upsert("squads", { project: "p", topic: "one" }, { status: "running", repo: "path:/fake", lead_wt: "wt_lead", observed_at: 1, updated_at: 1 });
   for (const s of SLUGS) store.upsert("units", { project: "p", squad: "one", slug: s }, { status: "dispatched", builder_wt: `wt_${s}`, tier: "hard", observed_at: 1, updated_at: 1 });
   for (const s of SLUGS) {
     const live = s === "u1";

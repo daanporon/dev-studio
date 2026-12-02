@@ -34,7 +34,7 @@ async function rig() {
   loop.boot(T);
   let at = T;
   const tick = async (n = 1) => { for (let i = 0; i < n; i++) { at += 5; await loop.tick(at); await act.drain(); } };
-  s.upsert("squads", { project: "fx", topic: "h" }, { run_id: "run_h", repo: "r", lead_wt: "L", status: "running", observed_at: T, updated_at: T });
+  s.upsert("squads", { project: "fx", topic: "h" }, { repo: "r", lead_wt: "L", status: "running", observed_at: T, updated_at: T });
   return { s, tick };
 }
 const member = (s: Store, role: string, suffix: string, wt: string | null, status = "running") =>

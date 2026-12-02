@@ -127,29 +127,7 @@ describe("a failed message goes back to its sender", () => {
     expect(cards(s, "fx")).toHaveLength(1);
   });
 
-  test("a send-peer refused for the cross-run pin is sent again from the target squad's pane and ends done", async () => {
-    const s = imported(), a = rig(s);
-    mode(s, "crossrun");
-    s.upsert("coordinators", { project: "fx", squad: "demo" }, { run_id: "run_demo", handle: "term_pane", bound_at: T, created_at: T });
-    const id = req(s, "send-peer", "send-peer:fx:k", ["demo", "thinker", "subj", "body", "--project", "fx"], {}, { project: "fx", squad: "demo" });
-    await a.tick(T);
-    expect(get(s, id).done_at).toBe(T);
-    expect(JSON.parse(String(get(s, id).result)).ok).toBe(true);
-    const pane = String(s.get("coordinators", { project: "fx", squad: "demo" })?.handle);
-    expect(pane).not.toBe("");
-    expect(runs(s).map((l) => l.replace(/ args=.*/, ""))).toEqual(["from=term_asker orcafrom=", `from=term_asker orcafrom=${pane}`]);
-    expect(pokes(a.orca)).toEqual([]);
-  });
 
-  test("a send-peer queued without --project is still re-sent from the target pane (the sender's project)", async () => {
-    const s = imported(), a = rig(s);
-    mode(s, "crossrun");
-    s.upsert("coordinators", { project: "fx", squad: "demo" }, { run_id: "run_demo", handle: "term_pane", bound_at: T, created_at: T });
-    const id = req(s, "send-peer", "send-peer::k", ["demo", "thinker", "subj", "body"], { cwd: "/w/ds-fx-thinker-demo" }, { squad: "demo" });
-    await a.tick(T);
-    expect(JSON.parse(String(get(s, id).result)).ok).toBe(true);
-    expect(runs(s)).toHaveLength(2);
-  });
 
   test("with no bound pane on the target squad a cross-run refusal pokes the sender", async () => {
     const s = imported(), a = rig(s);

@@ -72,32 +72,6 @@ function cleanRepo(s: Store): string {
 }
 
 describe("squad create (U158)", () => {
-  test("a running wish creates one Run, one task, and the Lead + always-role wishes; their starts follow", async () => {
-    const { s, orca, tick } = await rig();
-    s.want("squad", "fx/new1", "running", { payload: { repo: "path:/nonexistent/fixture-repo", type: "feature" }, fill: { repo: "path:/nonexistent/fixture-repo", type: "feature" }, by: "spawn-squad" });
-    await tick();
-    const r = squad(s, "new1");
-    expect(String(r.run_id)).toMatch(/^run_/);
-    expect(String(r.task_id)).toMatch(/^task_/);
-    expect(r.status).toBe("running");
-    expect(orca.of("run-create")).toHaveLength(1);
-    expect(orca.of("task-create")).toHaveLength(1);
-    // U159: the Lead prompt never tells it to adopt — the loop holds the Run seat, and orch.sh
-    // refuses adopt. The task spec says so up front.
-    expect(orca.of("task-create")[0].args[1]).toContain("never adopt it");
-    expect(orca.of("task-create")[0].args[1]).not.toContain("orch.sh adopt");
-    const ms = members(s, "new1");
-    expect(ms.map((m) => m.role)).toEqual(["lead", "thinker"]);
-    expect(ms.every((m) => m.want === "running")).toBe(true);
-    // The decider starts them (picks seeded as the pick reconciler writes them), Lead first.
-    seedPicks(s, "new1");
-    await tick(2);
-    expect(orca.started.filter((x) => x.wt.includes("new1")).map((x) => x.op)).toEqual(["role-start", "role-start"]);
-    expect(members(s, "new1").every((m) => m.wt != null)).toBe(true);
-    expect(squad(s, "new1").lead_wt).toBe(members(s, "new1")[0].wt);
-    await tick(2);
-    expect(orca.of("run-create")).toHaveLength(1);   // no second Run on later ticks
-  });
 
   test("U2: --start rides the wish into the doc and the feature Thinker's first prompt only", async () => {
     const { s, tick } = await rig();
@@ -121,15 +95,6 @@ describe("squad create (U158)", () => {
     expect(prompt("st1", "lead")).not.toContain("Studio start");
   });
 
-  test("a crash mid-create (task-create fails once) still gives one Run", async () => {
-    const { s, orca, tick } = await rig();
-    orca.fail("task-create", { code: 1, out: "", err: "boom" });
-    s.want("squad", "fx/new2", "running", { payload: { repo: "path:/nonexistent/fixture-repo", type: "feature" }, fill: { repo: "path:/nonexistent/fixture-repo", type: "feature" }, by: "spawn-squad" });
-    await tick(3);
-    expect(orca.of("run-create")).toHaveLength(1);
-    expect(String(squad(s, "new2").run_id)).toMatch(/^run_/);
-    expect(String(squad(s, "new2").task_id ?? "")).toMatch(/^task_/);
-  });
 
   test("U11: a squad on another backend gets no Run, task or coordinator; its roles are wished", async () => {
     const { s, orca, tick } = await rig();
@@ -141,7 +106,6 @@ describe("squad create (U158)", () => {
     expect(orca.of("run-create")).toHaveLength(0);
     expect(orca.of("task-create")).toHaveLength(0);
     expect(orca.calls.filter((c) => JSON.stringify(c.args).includes("ontmux"))).toEqual([]);
-    expect(squad(s, "ontmux").run_id ?? null).toBeNull();
     expect(squad(s, "ontmux").status).toBe("running");
     expect(s.get("coordinators", { project: "fx", squad: "ontmux" })).toBeNull();
     expect((members(s, "ontmux") as { role: string }[]).map((m) => m.role)).toContain("lead");
@@ -287,46 +251,6 @@ describe("squad suspend and resume (U158)", () => {
 });
 
 describe("squad archive (U158)", () => {
-  test("archive closes a live agent, removes worktrees, leaves PRs alone and takes the squad off the live board", async () => {
-    const { s, orca, tick } = await rig();
-    const lead = members(s, "demo").find((m) => m.role === "lead")!;
-    s.upsert("coordinators", { project: "fx", squad: "demo" }, { handle: "term_loop", run_id: "run_fixture01", created_at: T, bound_at: T });
-    orca.agent(String(lead.wt), "term_lead");
-    seedWorkers(s, "demo", "none");
-    s.upsert("observed_workers", { project: "fx", wt: lead.wt }, { presence: "running", state: "idle", observed_at: T, account_at: T });
-    const prBefore = (s.db.query("SELECT pr FROM units WHERE project = 'fx' AND squad = 'demo' ORDER BY id").all() as Row[]).map((u) => u.pr);
-    const { readdirSync: readDir } = await import("node:fs");
-    const archBefore = existsSync(join(s.root, "fx", "archive")) ? readDir(join(s.root, "fx", "archive")) : [];
-    // A registered cleanup command runs on archive, as close-squad.sh ran it.
-    const marker = join(s.root, "cleanup-ran");
-    const sq = squad(s, "demo"), doc0 = JSON.parse(String(sq.doc)) as Row;
-    s.upsert("squads", { id: sq.id }, { doc: JSON.stringify({ ...doc0, cleanup: [`touch ${marker}`] }) });
-    s.want("squad", "fx/demo", "gone", { by: "close-squad" });
-    await tick(2);
-    // The observer would now read the stopped Lead as gone; the remove and archive follow.
-    seedWorkers(s, "demo", "none");
-    await tick(3);
-    expect(orca.of("worker-stop").length).toBeGreaterThanOrEqual(1);   // the live Lead was closed
-    const r = squad(s, "demo");
-    expect(r.status).toBe("closed");
-    expect(String(r.want_result)).toContain("archived");
-    expect(existsSync(join(s.root, "fx", "squads", "demo.json"))).toBe(false);
-    const arch = join(s.root, "fx", "archive");
-    const { readdirSync } = await import("node:fs");
-    const archived = readdirSync(arch).filter((f) => f.startsWith("demo-") && f.endsWith(".json") && !archBefore.includes(f));
-    expect(archived.length).toBe(1);
-    const doc = JSON.parse(readFileSync(join(arch, archived[0]), "utf8")) as Row;
-    expect(doc.status).toBe("closed");
-    expect((s.db.query("SELECT pr FROM units WHERE project = 'fx' AND squad = 'demo' ORDER BY id").all() as Row[]).map((u) => u.pr)).toEqual(prBefore);
-    expect(existsSync(marker)).toBe(true);
-    // Re-spawning the archived topic makes a new Run instead of a silent no-op.
-    const runsBefore = orca.of("run-create").length;
-    s.want("squad", "fx/demo", "running", { payload: { repo: "path:/nonexistent/fixture-repo", type: "feature" }, by: "spawn-squad" });
-    await tick(2);
-    expect(orca.of("run-create").length).toBe(runsBefore + 1);
-    expect(String(squad(s, "demo").run_id)).toMatch(/^run_/);
-    expect(squad(s, "demo").status).toBe("running");
-  });
 
   test("closing a pre-U158 suspended squad whose worktrees are already gone archives it (stale wt)", async () => {
     const { s, tick } = await rig();

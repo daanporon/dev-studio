@@ -1,7 +1,7 @@
-// pause-run.test.ts — the pause fence on Orca Run mail: relayed Run questions and a reply to a parked
-// dispatch. Split from pause.test.ts (orca-backend-alternatives U17): these cases exercise the Run relay
-// (bin/loop/messages/relay.ts) and dispatch-bound replies, so they go with that code in U18
-// (docs/backends/tests-to-delete.txt). The pause fence itself stays covered in pause.test.ts.
+// pause-run.test.ts — the pause fence on Orca Run mail (relayed Run questions, a reply to a parked
+// dispatch) and on an Orca start in flight on the Run (U17b). Split from pause.test.ts
+// (orca-backend-alternatives U17): these cases exercise the Run relay (bin/loop/messages/relay.ts),
+// dispatch-bound replies and Run starts, so they go with that code in U18 (docs/backends/tests-to-delete.txt). The pause fence itself stays covered in pause.test.ts.
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -12,6 +12,9 @@ import type { Action, TickCtx } from "../../bin/loop/core/plugins.ts";
 import { resume } from "../../bin/loop/pause/pause.ts";
 import { relay } from "../../bin/loop/messages/relay.ts";
 import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
+import member from "../../bin/loop/fulfil/member.ts";
+import decider from "../../bin/loop/core/decide.ts";
+import { Loop } from "../../bin/loop/core/tick.ts";
 
 const roots: string[] = [], stores: Store[] = [];
 const T = 1_800_000_000;
@@ -88,5 +91,24 @@ describe("pause fences on Run mail", () => {
     expect(s.get("relayed", { msg_id: message })).toMatchObject({ forwarded_at: T + 10_101, seen_at: T + 10_100, paused_at: null });
     expect(rows()).toEqual([expect.objectContaining({ key: `relay:${message}`, needs_reply: 1 })]);
     expect(orca.of("send-run-worker")).toHaveLength(0);
+  });
+});
+
+// U17b: a start on Orca goes through worker-start or role-start on the squad's Run.
+describe("pause fences an Orca start in flight", () => {
+  test.each(["wt-one-builder", null])("an in-flight start retains its returned worktree (%s) without sending the brief again", async (wt) => {
+    const { s } = fixture(), orca = new FakeBackend();
+    const m = s.get("members", role)!;
+    s.upsert("members", { id: m.id }, { wt });
+    if (wt) s.upsert("observed_workers", { project: "p", wt }, { presence: "none" });   // the walk reads no agent: the decider starts it
+    s.want("member", String(m.id), "running", { payload: { prompt: "build" } });
+    orca.onCall = (c) => { if (c.op === "worker-start" || c.op === "role-start") s.pause({ scope: "member", ...role }); };
+    const act = new LoopActuator({ orca, pick: async () => ({ agent: "claude", model: "opus", effort: null, account: "a" }), fulfillers: [member] });
+    const loop = new Loop(s, { observers: [], reconcilers: [decider, member] }, act, { projects: () => ["p"] }); loop.boot(T);
+    await loop.tick(T); await act.drain(); await loop.tick(T + 1);
+    expect(orca.started).toHaveLength(1);
+    expect(s.get("members", { id: m.id })?.wt).toBe(orca.started[0].wt);
+    expect(s.db.query("SELECT COUNT(*) AS n FROM deliveries").get()).toEqual({ n: 0 });
+    expect(s.db.query("SELECT state FROM pause_members WHERE role = 'builder'").get()).toEqual({ state: "pausing" });
   });
 });

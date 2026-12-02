@@ -20,7 +20,7 @@ function setup(max: number) {
   const root = mkdtempSync(join(tmpdir(), "blocker-slot-")); roots.push(root);
   const store = open(root); stores.push(store);
   store.upsert("projects", { label: "p" }, { observed_at: 1 });
-  store.upsert("squads", { project: "p", topic: "one" }, { status: "running", run_id: "run_one", repo: "path:/fake", lead_wt: "wt_lead", observed_at: 1, updated_at: 1 });
+  store.upsert("squads", { project: "p", topic: "one" }, { status: "running", repo: "path:/fake", lead_wt: "wt_lead", observed_at: 1, updated_at: 1 });
   store.upsert("config", { project: "p", file: "limits.conf", key: "max_builders" }, { value: String(max), observed_at: T });
   const unit = (slug: string, status: string, o: { deps?: string[]; urgent?: boolean } = {}) =>
     store.upsert("units", { project: "p", squad: "one", slug },

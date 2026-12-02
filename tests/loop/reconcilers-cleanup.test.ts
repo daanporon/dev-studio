@@ -38,7 +38,6 @@ describe("keep-set (KTD8)", () => {
     ["squads.lead_wt", (s) => s.upsert("squads", { project: "p", topic: "q" }, { lead_wt: WT, observed_at: 1, updated_at: 1 })],
     ["a leftover in squads.doc", (s) => s.upsert("squads", { project: "p", topic: "q" }, { doc: JSON.stringify({ leftovers: [{ path: PATH }] }), observed_at: 1, updated_at: 1 })],
     ["projects.studio_wt", (s) => s.upsert("projects", { label: "p" }, { studio_wt: WT, observed_at: 1 })],
-    ["a coordinator", (s) => s.upsert("coordinators", { project: "p", squad: "q" }, { wt: WT, run_id: "run_x", handle: "h", created_at: 1 })],
     ["a cancelled unit's builder_wt", (s) => s.upsert("units", { project: "p", squad: "q", slug: "u1" }, { builder_wt: WT, status: "cancelled", observed_at: 1, updated_at: 1 })],
     ["an observed_workers row running", (s) => s.upsert("observed_workers", { project: "p", wt: WT }, { presence: "running", observed_at: 1 })],
     ["a pending action", (s) => s.upsert("episodes", { project: "p", subject: "x", kind: "action:close" }, { state: "pending", episode_key: "e", source: "loop",

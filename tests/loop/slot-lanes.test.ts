@@ -23,7 +23,7 @@ function setup(max: number, light: number, cpuH?: number) {
   const root = mkdtempSync(join(process.env.XDG_RUNTIME_DIR || tmpdir(), "slot-lanes-")); roots.push(root);
   const store = open(root); stores.push(store);
   store.upsert("projects", { label: "p" }, { observed_at: 1 });
-  store.upsert("squads", { project: "p", topic: "one" }, { status: "running", run_id: "run_one", repo: "path:/fake", lead_wt: "wt_lead", observed_at: 1, updated_at: 1 });
+  store.upsert("squads", { project: "p", topic: "one" }, { status: "running", repo: "path:/fake", lead_wt: "wt_lead", observed_at: 1, updated_at: 1 });
   const conf = (key: string, value: string) => store.upsert("config", { project: "p", file: "limits.conf", key }, { value, observed_at: T });
   conf("max_builders", String(max));
   conf("max_light_builders", String(light));

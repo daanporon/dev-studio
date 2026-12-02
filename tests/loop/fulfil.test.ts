@@ -114,7 +114,6 @@ describe("squad wishes (U158)", () => {
       await wishOn(s, a, `t-${b}`, b);
       expect(refusedFor(s, `t-${b}`)).toContain(`failed: backend ${b} is refused: this project's Studio runs on tmux, and a project keeps one backend for its Studio and squads; to move the whole project: ds up fx --backend ${b}`);
       expect(squad(s, `t-${b}`).doc).toBeNull();
-      expect(squad(s, `t-${b}`).run_id).toBeNull();
     }
     expect(events(s, "wish_given_up").map((e) => e.error).filter((e) => String(e).includes("ds up fx --backend")).length).toBe(2);
     expect(alerts(s).length).toBe(2);

@@ -168,36 +168,6 @@ describe("fallback through the decider (U66, U154)", () => {
     expect(memberFulfiller.stale!(a, x(s) as never)).toBe(true);
   });
 
-  test("a rung-3 Thinker stops, starts on top, and stays quiet for a window", async () => {
-    const s = setup("claude opus spawn - muse:m", "muse:m", ["claude:a1=20", "muse:mu=10"]);
-    const orca = new FakeBackend(), act = new LoopActuator({ orca });
-    const fulfillers = await load<Reconciler>(DIRS.fulfil);
-    const decider = (await import("../../bin/loop/core/decide.ts")).default;
-    s.upsert("coordinators", { project: "fx", squad: "demo" }, { handle: "term_loop", run_id: "run1", created_at: T - 3600, bound_at: T - 3600 });
-    const loop = new Loop(s, { observers: [], reconcilers: [decider, ...fulfillers] }, act, { projects: () => ["fx"] });
-    const tick = async (at: number) => { await loop.tick(at); await act.drain(); };
-    await tick(T);
-    expect(orca.of("worker-stop").filter((c) => c.args[1] === WT)).toHaveLength(1);
-    expect(orca.of("worker-start")).toHaveLength(0);
-    // The observer reads no agent: the start lands on the top rung.
-    s.upsert("observed_workers", { project: "fx", wt: WT }, { presence: "none", account_at: T + 1, observed_at: T + 1 });
-    await tick(T + 1);
-    const started = orca.of("worker-start").filter((c) => c.args[1] === WT);
-    expect(started).toHaveLength(1);
-    expect(String(started[0].args[4])).toContain("opus");
-    // The new agent works the brief (its delivery verifies), then the operator moves it back down.
-    s.upsert("observed_workers", { project: "fx", wt: WT }, { state: "working", presence: "running", walk: "running", agent: "claude", account: "a1",
-      live_model: "opus", account_at: T + 2, observed_at: T + 2 });
-    await tick(T + 2);
-    s.db.run("UPDATE members SET agent = 'muse', model = 'm', account = '-' WHERE wt = ?", [WT]);
-    s.upsert("observed_workers", { project: "fx", wt: WT }, { state: "idle", presence: "running", walk: null, agent: null, account: null, live_model: null, account_at: T + 3, observed_at: T + 3 });
-    // Inside the window: no second stop; past it, the same episode again.
-    await tick(T + 60);
-    expect(orca.of("worker-stop").filter((c) => c.args[1] === WT)).toHaveLength(1);
-    await tick(T + 16 * 60);
-    const again = orca.of("worker-stop").filter((c) => c.args[1] === WT);
-    expect(again).toHaveLength(2);
-  });
 });
 
 describe("off its tier+phase ladder, a Thinker moves to the best rung with room", () => {
@@ -267,55 +237,16 @@ describe("U180: a fallback move up stops only the Thinkers that fit", () => {
   const looped = async (s: Store) => {
     const orca = new FakeBackend(), act = new LoopActuator({ orca });
     const fulfillers = await load<Reconciler>(DIRS.fulfil);
-    s.upsert("coordinators", { project: "fx", squad: "demo" }, { handle: "term_loop", run_id: "run1", created_at: T - 3600, bound_at: T - 3600 });
     const loop = new Loop(s, { observers: [], reconcilers: [{ name: "decide", run: async (c) => decide(c) }, ...fulfillers] }, act, { projects: () => ["fx"] });
     return { orca, tick: async (at: number) => { await loop.tick(at); await act.drain(); } };
   };
 
-  test("room for one: one stop, its start lands on top, and no stop while the estimate stays full", async () => {
-    const { s, wts } = three("88");   // 88 + 4 fits; 88 + 4 + 4 does not
-    expect(stops(s)).toHaveLength(1);
-    const { tick, orca } = await looped(s);
-    await tick(T);
-    const stopped = orca.of("worker-stop");
-    expect(stopped).toHaveLength(1);
-    const wt = String(stopped[0].args[1]);
-    expect(wts).toContain(wt);
-    const held = s.db.query("SELECT state, episode_key FROM episodes WHERE kind = 'fallback-reserve'").all() as Row[];
-    expect(held).toEqual([{ state: "reserved", episode_key: JSON.stringify({ agent: "claude", model: "opus", account: "a1" }) }]);
-    // The stopped one starts on the reserved place; the other two get no stop.
-    s.upsert("observed_workers", { project: "fx", wt }, { presence: "none", account_at: T + 1, observed_at: T + 1 });
-    await tick(T + 1);
-    expect(orca.of("worker-start").map((c) => [c.args[1], String(c.args[4]).includes("opus")])).toEqual([[wt, true]]);
-    expect(orca.of("worker-stop")).toHaveLength(1);
-    expect((s.db.query("SELECT state FROM episodes WHERE kind = 'fallback-reserve'").get() as Row).state).toBe("placed");
-    s.upsert("observed_workers", { project: "fx", wt }, { state: "working", presence: "running", walk: "running", agent: "claude", account: "a1",
-      live_model: "opus", account_at: T + 2, observed_at: T + 2 });
-    await tick(T + 2);
-    expect(stops(s, T + 3)).toEqual([]);   // a1: 88% + the placed Thinker 4% + 4% >= 95%
-    expect(orca.of("worker-stop")).toHaveLength(1);
-  });
 
   test("room for all three: three stops", () => {
     const { s } = three("10");
     expect(stops(s)).toHaveLength(3);
   });
 
-  test("a start that lands lower anyway says why, and the window holds", async () => {
-    const { s } = three("88");
-    const { tick, orca } = await looped(s);
-    await tick(T);
-    const wt = String(orca.of("worker-stop")[0].args[1]);
-    s.db.run("UPDATE observed_accounts SET session_pct = '99' WHERE account = 'a1'");   // full before the start
-    s.upsert("observed_workers", { project: "fx", wt }, { presence: "none", account_at: T + 1, observed_at: T + 1 });
-    await tick(T + 1);
-    expect(String(orca.of("worker-start")[0].args[4])).not.toContain("opus");
-    expect((s.db.query("SELECT state FROM episodes WHERE kind = 'fallback-reserve'").get() as Row).state).toBe("missed");
-    const missed = s.db.query("SELECT payload FROM events WHERE kind = 'fallback_missed'").all() as Row[];
-    expect(missed).toHaveLength(1);
-    expect(JSON.parse(String(missed[0].payload))).toMatchObject({ aimed: "claude:opus@a1", landed: expect.stringContaining("codex:gpt") });
-    expect(JSON.parse(String(missed[0].payload)).why).toContain("fallback_return_min");
-  });
 });
 
 // configurable-role-elevation U1: roles.conf column 8 (`return`) says which rows move back up; the
@@ -363,28 +294,4 @@ describe("move back up per roster row (configurable-role-elevation U1)", () => {
     expect(stops(s)).toEqual([]);
   });
 
-  test("at max_builders with a unit queued, a Builder stopped to move up keeps its seat and restarts on its stronger model", async () => {
-    const s = builder("claude opus ondemand - muse:m - up");
-    s.upsert("config", { project: "fx", file: "limits.conf", key: "max_builders" }, { value: "1", observed_at: T });
-    // A queued Builder on another dispatched unit, never started: it waits for the one seat.
-    s.db.run("UPDATE units SET status = 'dispatched' WHERE slug = 'u3-loop-daemon-skeleton-health'");
-    s.upsert("members", { project: "fx", squad: "demo", role: "builder", suffix: "u3-loop-daemon-skeleton-health" }, { want: "running", want_at: T - 30, status: "waiting", observed_at: T, updated_at: T });
-    const queued = s.db.query("SELECT * FROM members WHERE suffix = 'u3-loop-daemon-skeleton-health'").get() as Row;
-    const { slot } = await import("../../bin/loop/capacity/slot.ts");
-    expect(slot(s, "fx", { member: queued }, T).ok).toBe(false);
-    const orca = new FakeBackend(), act = new LoopActuator({ orca });
-    const fulfillers = await load<Reconciler>(DIRS.fulfil);
-    s.upsert("coordinators", { project: "fx", squad: "demo" }, { handle: "term_loop", run_id: "run1", created_at: T - 3600, bound_at: T - 3600 });
-    const loop = new Loop(s, { observers: [], reconcilers: [(await import("../../bin/loop/core/decide.ts")).default, ...fulfillers] }, act, { projects: () => ["fx"] });
-    const tick = async (at: number) => { await loop.tick(at); await act.drain(); };
-    await tick(T);
-    expect(orca.of("worker-stop").filter((c) => c.args[1] === WT)).toHaveLength(1);
-    // Its agent is gone: the seat is still its own while the move's reservation is open.
-    s.upsert("observed_workers", { project: "fx", wt: WT }, { presence: "none", account_at: T + 1, observed_at: T + 1 });
-    expect(slot(s, "fx", { member: queued }, T + 1).ok).toBe(false);
-    await tick(T + 1);
-    const started = orca.of("worker-start").filter((c) => c.args[1] === WT);
-    expect(started).toHaveLength(1);
-    expect(String(started[0].args[4])).toContain("opus");
-  });
 });

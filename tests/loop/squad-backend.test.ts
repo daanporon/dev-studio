@@ -232,7 +232,7 @@ test("the board: each squad's backend and tool, the text line only off orca, and
   const root = tempRoot("squad-backend-board-");
   mkdirSync(join(root, "p", "squads"), { recursive: true });
   for (const t of ["plain", "ontmux", "ontree"])
-    writeFileSync(join(root, "p", "squads", `${t}.json`), JSON.stringify({ task_id: t, run_id: `run_${t}`, repo: "path:/r/p", status: "running", members: [], units: [], worktrees: [] }));
+    writeFileSync(join(root, "p", "squads", `${t}.json`), JSON.stringify({ task_id: t, repo: "path:/r/p", status: "running", members: [], units: [], worktrees: [] }));
   const r = spawnSync(join(ROOT, "bin/ds"), ["import"], { env: { ...process.env, DS_STATE_ROOT: root }, encoding: "utf8" });
   expect(r.status).toBe(0);
   const store = open(root); onTestEnd(() => store.close());
@@ -292,7 +292,7 @@ describe("the Studio's seat", () => {
     for (const s of [act.seat(store, "p", null, "studio.move:e1", WT, T), act.seat(store, "p", "_studio", "chat:e1", null, T)]) {
       expect(s.contract?.backend).toBe("tmux");
       expect(s.contract?.provider).toBe("git");
-      expect(s.squad).toEqual({ project: "p", topic: "_studio", run_id: null, repo: null, lead_wt: null, studio_wt: WT });
+      expect(s.squad).toMatchObject({ project: "p", topic: "_studio", repo: null, lead_wt: null, studio_wt: WT });
       expect((await s.call("studio-start", [])).err).toContain("the Studio is on backend tmux: no Orca op (studio-start)");
     }
     limit("worktree_provider", "treehouse");
@@ -320,7 +320,7 @@ describe("the Studio's seat", () => {
       const { store, act, made } = studioRig(doc, "repo1::/work/p-studio");
       const s = act.seat(store, "p", null, "k", "repo1::/work/p-studio", T);
       expect(s.contract).toBeUndefined();
-      expect(s.squad).toEqual({ project: "p", topic: "", run_id: null, repo: null, lead_wt: null, studio_wt: "repo1::/work/p-studio" });
+      expect(s.squad).toMatchObject({ project: "p", topic: "", repo: null, lead_wt: null, studio_wt: "repo1::/work/p-studio" });
       expect(made).toEqual([]);
     }
   });

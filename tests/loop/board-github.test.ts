@@ -25,7 +25,7 @@ function fixture(sched: Sched | null, opts: { ready?: boolean; alerts?: any[]; q
   mkdirSync(join(root, "p", "squads"), { recursive: true });
   const members = [{ role: "lead", wt: "wtLead" }];
   const waiting_on_you = opts.question ? [opts.question] : [];
-  writeFileSync(join(root, "p", "squads", "t.json"), JSON.stringify({ task_id: "t", run_id: "run_t", repo: "path:/r/p", status: "running", members, units: [], worktrees: [], waiting_on_you }));
+  writeFileSync(join(root, "p", "squads", "t.json"), JSON.stringify({ task_id: "t", repo: "path:/r/p", status: "running", members, units: [], worktrees: [], waiting_on_you }));
   writeFileSync(join(root, "seed.json"), JSON.stringify({ workers: [["wtLead", "working"]] }));
   const env = { ...process.env, DS_STATE_ROOT: root };
   for (const cmd of [[join(REPO, "bin/ds"), "import"], [process.execPath, join(REPO, "tests/board-db.ts"), join(root, "seed.json"), "p"]]) {

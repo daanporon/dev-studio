@@ -26,7 +26,7 @@ function fixture(o: { a: { live?: U[]; queued?: U[]; extra?: U }; b: { live?: U[
     const units = [...live, ...queued];
     const members = [{ role: "lead", wt: `lead-${topic}` }, ...live.map((u: any) => ({ role: "builder", suffix: u.slug, wt: u.builder_wt }))];
     workers.push([`lead-${topic}`, "working"], ...live.map((u: any): [string, string] => [u.builder_wt, "working"]));
-    writeFileSync(join(root, "p", "squads", `${topic}.json`), JSON.stringify({ task_id: topic, run_id: `run_${topic}`, repo: "path:/r/p", status: "running", members, units, worktrees: [] }));
+    writeFileSync(join(root, "p", "squads", `${topic}.json`), JSON.stringify({ task_id: topic, repo: "path:/r/p", status: "running", members, units, worktrees: [] }));
   }
   writeFileSync(join(root, "seed.json"), JSON.stringify({ workers }));
   const env = { ...process.env, DS_STATE_ROOT: root };

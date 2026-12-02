@@ -34,7 +34,7 @@ function setup(max: number | null, light = 0) {
   const store = open(root); stores.push(store);
   store.upsert("projects", { label: "p" }, { observed_at: 1 });
   for (const topic of ["one", "two"])
-    store.upsert("squads", { project: "p", topic }, { status: "running", run_id: `run_${topic}`, repo: "path:/fake", lead_wt: `wt_lead_${topic}`, observed_at: 1, updated_at: 1 });
+    store.upsert("squads", { project: "p", topic }, { status: "running", repo: "path:/fake", lead_wt: `wt_lead_${topic}`, observed_at: 1, updated_at: 1 });
   const conf = (key: string, value: string) => store.upsert("config", { project: "p", file: "limits.conf", key }, { value, observed_at: T });
   if (max != null) conf("max_builders", String(max));
   conf("max_light_builders", String(light));
@@ -241,7 +241,7 @@ describe("one line for slot(), slotted() and the board", () => {
 describe("every change logs one focus_set", () => {
   test("set refuses a squad that is not a live feature squad, and changes nothing", () => {
     const f = setup(3);
-    f.store.upsert("squads", { project: "p", topic: "t" }, { status: "running", type: "testing", run_id: "run_t", repo: "path:/fake", lead_wt: "wt_t", observed_at: 1, updated_at: 1 });
+    f.store.upsert("squads", { project: "p", topic: "t" }, { status: "running", type: "testing", repo: "path:/fake", lead_wt: "wt_t", observed_at: 1, updated_at: 1 });
     f.store.upsert("squads", { project: "p", topic: "two" }, { status: "suspended", updated_at: 2 });
     expect(() => set(f.store, "p", "limits.conf", "focus_squad", "t", "ds")).toThrow(/only a feature squad/);
     expect(() => set(f.store, "p", "limits.conf", "focus_squad", "two", "ds")).toThrow(/two is suspended/);
