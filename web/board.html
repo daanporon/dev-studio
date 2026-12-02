@@ -3259,6 +3259,7 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   const qNamed = typeof qAt === "string" && (!blockKey || blockKey === openKey.current) ? qItems.findIndex((x) => x.id === qAt) : -1;
   const dock = !qItems.length ? null : qOn && qOn.wt === shown.wt ? qOn.dock : "folded";
   const setDock = (d) => setQOn({ wt: shown.wt, dock: d });
+  useEffect(() => { if (data && !qItems.length) setQOn(null); }, [!!data, qItems.length]);   // nothing left to ask, however it was answered: the next one starts folded
   const showScreen = !!scr && (screenOn == null ? data.source === "screen" : screenOn);
   const qIdx = typeof qAt === "string" ? Math.max(qNamed, 0) : Math.min(qAt, qItems.length - 1);
   const qCur = qItems[qIdx] || null;
@@ -3327,7 +3328,7 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
         ? html`<button type="button" class="btn sm chat-dline" aria-expanded="false" onClick=${() => setDock("open")}><span class="chat-dtext">${qLine}</span><span aria-hidden="true">▴</span></button>`
         : html`<div class="chat-dhd"><span class="chat-dtext">${shown.label} asks</span>${qItems.length > 1 && html`<span class="chat-qnav">· ${qIdx + 1} of ${qItems.length} <button type="button" class="btn sm" aria-label="Previous question" disabled=${qIdx <= 0} onClick=${() => pageQ(Math.max(0, qIdx - 1))}>‹</button><button type="button" class="btn sm" aria-label="Next question" disabled=${qIdx >= qItems.length - 1} onClick=${() => pageQ(Math.min(qItems.length - 1, qIdx + 1))}>›</button></span>`}<span class="sp"></span>
             <button type="button" class="btn sm chat-dfull" aria-label=${dock === "full" ? "Back to card size" : "Full size"} aria-pressed=${dock === "full" ? "true" : "false"} onClick=${() => setDock(dock === "full" ? "open" : "full")}>${dock === "full" ? "⤡" : "⤢"}</button>
-            <button type="button" class="btn sm chat-dfold" aria-label="Fold" aria-expanded="true" onClick=${() => setDock("folded")}>▾</button></div>
+            <button type="button" class="btn sm chat-dfold" aria-label="Fold" aria-expanded="true" onClick=${() => { setDock("folded"); if (typeof qAt === "number") setQAt(0); }}>▾</button></div>
           <div class="chat-q chat-dbody" key=${qCur.key} data-chat-question>
           ${qCur.menu ? html`<div class="chat-qprompt">${qCur.prompt.join("\n") || shown.label + "'s screen shows a menu"}</div>
             ${qCur.options.map((o, i) => html`<button key=${i} type="button" class="btn chat-qopt" disabled=${pressing === shown.wt} onClick=${() => pressOpt(i)}>${i + 1}. ${o}</button>`)}

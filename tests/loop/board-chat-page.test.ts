@@ -859,6 +859,31 @@ test("chat-view-switcher U1: ⤢ fills the panel and ⤡ returns; ⤢ holds over
   expect(flat(lineBtn(root))).toContain("asks: Title q4");
 });
 
+test("an opened or full-size card is forgotten once nothing is asked: the next question starts folded", () => {
+  for (const full of [false, true]) {
+    const p = panel();
+    p.render();
+    p.setData({ ...idle, questions: [bq("q1")] });
+    openCard(p);
+    if (full) pressFull(p);
+    p.setData(idle);   // answered somewhere else
+    p.render();
+    p.h.effects.at(-1)!();
+    p.setData({ ...idle, questions: [bq("q2")] });
+    expect(dockOf(p.render())).toBe("folded");
+  }
+});
+
+test("after paging, ▾ puts the folded line back on the first item, so a new screen menu is named", () => {
+  const p = panel();
+  p.render();
+  p.setData({ ...idle, questions: [bq("q1"), bq("q2")] });
+  navFns(openCard(p))[1]();
+  pressFold(p);
+  p.setData({ ...idle, questions: [bq("q1"), bq("q2")], screen: { tail: menuTail, menu: 2, prompt: ["Proceed now?"], options: ["Yes", "No"], at: T, age_s: 1 } });
+  expect(flat(lineBtn(p.render()))).toContain("builder-x's screen shows a menu");
+});
+
 test("U2: two open questions page '1 of 2', the screen menu first; a choice posts the answer with its since and the card's key leaves", async () => {
   const p = panel();
   p.render();
