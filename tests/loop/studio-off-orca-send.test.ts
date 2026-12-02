@@ -60,7 +60,7 @@ describe("U52b: a Studio on tmux is typed into", () => {
     const id = Number(r.s.request("chat", { text: "morning", via: "board" }, { project: "fx", squad: "_studio", member: r.wt }).row.id);
     r.s.db.run("UPDATE requests SET created_at = ? WHERE id = ?", [T, id]);
     await r.tick(T);
-    expect(r.sent()).toEqual([{ id: r.handle, text: `${SAYS}morning`, submit: true }]);
+    expect(r.sent()).toEqual([{ id: r.handle, text: `${SAYS}morning`, submit: true, agent_only: true }]);
     expect(r.orca.of("poke-terminal").length).toBe(0);
     expect(result(r.s, id)).toMatchObject({ ok: true, state: "sent" });
   });
@@ -81,7 +81,7 @@ describe("U52b: a Studio on tmux is typed into", () => {
     const id = Number(r.s.request("keys", { keys: ["Down", "2"], via: "board" }, { project: "fx", squad: "_studio", member: r.wt }).row.id);
     r.s.db.run("UPDATE requests SET created_at = ? WHERE id = ?", [T, id]);
     await r.tick(T);
-    expect(r.sent()).toEqual([{ id: r.handle, keys: ["Down", "2"] }]);
+    expect(r.sent()).toEqual([{ id: r.handle, keys: ["Down", "2"], agent_only: true }]);
     expect(r.orca.of("keys").length).toBe(0);
     expect(result(r.s, id)).toMatchObject({ ok: true, state: "sent" });
   });
@@ -102,7 +102,7 @@ describe("U52b: a Studio on tmux is typed into", () => {
     const a = { project: "fx", squad: "_studio", member: r.wt, subject: r.wt, kind: "poke", episode: "reload:1", payload: { handle: r.handle, text: "re-read AGENTS.md", reason: "reload" } };
     const out = await poke.exec(a as never, { store: r.s, now: T + 1000, act: new LoopActuator({ orca: r.orca, fulfillers, backends: () => ({ backend: r.fake, caps: r.fake.caps }) }) } as never);
     expect(out).toMatchObject({ done: true, result: "sent" });
-    expect(r.sent()).toEqual([{ id: r.handle, text: "re-read AGENTS.md", submit: true }]);
+    expect(r.sent()).toEqual([{ id: r.handle, text: "re-read AGENTS.md", submit: true, agent_only: true }]);
     expect(r.orca.of("poke-terminal").length).toBe(0);
   });
 
