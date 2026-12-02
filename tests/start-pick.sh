@@ -61,7 +61,7 @@ SF="$SD/squads/t.json"; mkdir -p "$SD/squads"
 
 # --- add-role: a wish writer; the loop picks and starts (U157) -----------------------
 printf '{"home_repo":"path:/r"}' > "$SD/dispatcher.json"
-newsquad() { printf '{"run_id":"run_x","lead_wt":"wtLead","status":"running","units":[{"slug":"u2","status":"planned","deps":["u1"],"tier":"hard"}]}' > "$SF"; mkdir -p "$TMP/state/$LABEL/squads"; : > "$TMP/calls"; }
+newsquad() { printf '{"lead_wt":"wtLead","status":"running","units":[{"slug":"u2","status":"planned","deps":["u1"],"tier":"hard"}]}' > "$SF"; mkdir -p "$TMP/state/$LABEL/squads"; : > "$TMP/calls"; }
 dbq() { bun -e 'const { Database } = require("bun:sqlite"); const d = new Database(process.argv[1], { readonly: true });
   for (const r of d.query(process.argv[2]).values()) console.log(r.map((v) => v ?? "").join("\t"))' "$TMP/state/loop.db" "$1"; }
 addrole() { sync; "$ROOT/bin/commands/add-role.sh" "$LABEL" t "$@"; }

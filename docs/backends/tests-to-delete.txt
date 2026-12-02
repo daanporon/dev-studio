@@ -1,6 +1,9 @@
 tests/board-run.sh
 tests/board-serve-run.sh
 tests/directory-run.sh
+tests/loop-cancel-proof.ts
+tests/loop-proof-teardown.sh
+tests/loop-proof.sh
 tests/loop/actuator-run.test.ts
 tests/loop/close-against-reality-run.test.ts
 tests/loop/coordinator.test.ts
@@ -28,5 +31,13 @@ tests/loop/run-keep.test.ts
 tests/loop/shadow.test.ts
 tests/loop/squad-lifecycle-run.test.ts
 tests/loop/stop-wait-walk-run.test.ts
+tests/orch-ask-fallback-run.sh
+tests/reassert-roles-run.sh
+tests/reclaim-run.sh
+tests/rewake-hook-run.sh
+tests/send-peer-run.sh
 tests/send-role-run.sh
+tests/squad-state-run.sh
+tests/team-run.sh
 tests/watch-run.sh
+tests/watch-team-run.sh

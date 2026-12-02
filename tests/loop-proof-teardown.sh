@@ -3,6 +3,7 @@
 # branch once, and reports a branch still there after that. Runs the real proof script with a fake
 # git and a fake orca under a temp HOME: the fake orca refuses the proof's terminal, so the run stops
 # just after the base branch is pushed and goes through the real teardown. Nothing real is touched.
+# Deleted in U18 with tests/loop-proof.sh, the script it runs (docs/backends/tests-to-delete.txt).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

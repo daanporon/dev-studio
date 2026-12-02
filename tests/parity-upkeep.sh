@@ -57,10 +57,10 @@ fresh_state() {
   rm -rf "$TMP/state" "$TMP/wt" "$TMP/codex"; mkdir -p "$TMP/state/proj/squads" "$TMP/wt" "$TMP/home/ce/ce-code-review" "$TMP/home/ce/ce-work" "$TMP/home/ce/notaskill"
   : > "$TMP/home/ce/ce-code-review/SKILL.md"; : > "$TMP/home/ce/ce-work/SKILL.md"
   git init -q "$TMP/wt"
-  echo '{"run_id":"run_a","status":"running","members":[{"role":"lead"},{"role":"builder","suffix":"x"},{"role":"thinker"}]}' > "$TMP/state/proj/squads/a.json"
-  echo '{"run_id":"run_b","status":"suspended","members":[{"role":"lead"}]}' > "$TMP/state/proj/squads/b.json"
+  echo '{"status":"running","members":[{"role":"lead"},{"role":"builder","suffix":"x"},{"role":"thinker"}]}' > "$TMP/state/proj/squads/a.json"
+  echo '{"status":"suspended","members":[{"role":"lead"}]}' > "$TMP/state/proj/squads/b.json"
   echo 'not json' > "$TMP/state/proj/squads/c.json"
-  echo '{"run_id":"run_d","members":[{"role":"tester","suffix":""}]}' > "$TMP/state/proj/squads/d.json"
+  echo '{"members":[{"role":"tester","suffix":""}]}' > "$TMP/state/proj/squads/d.json"
   : > "$CALLS"
 }
 export DS_STATE_ROOT="$TMP/state"

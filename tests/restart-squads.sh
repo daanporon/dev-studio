@@ -9,11 +9,11 @@ for f in bin conventions roles AGENTS.md; do ln -s "$ROOT/$f" "$TMP/$f"; done
 S="$TMP/state"; mkdir -p "$S/fx/squads"
 echo '{"home_repo":"fx"}' > "$S/fx/dispatcher.json"
 cat > "$S/fx/squads/t1.json" <<'EOF'
-{"topic":"t1","repo":"fx","type":"feature","status":"running","run_id":"run1","lead_wt":"wtl","worktrees":["wtl","wtb"],
+{"topic":"t1","repo":"fx","type":"feature","status":"running","lead_wt":"wtl","worktrees":["wtl","wtb"],
  "members":[{"role":"lead","wt":"wtl"},{"role":"builder","suffix":"u1","wt":"wtb"}],"units":[{"slug":"u1","status":"dispatched","tier":"hard"}]}
 EOF
 cat > "$S/fx/squads/t2.json" <<'EOF'
-{"topic":"t2","repo":"fx","type":"feature","status":"suspended","run_id":"run2","lead_wt":"wtl2","worktrees":["wtl2"],
+{"topic":"t2","repo":"fx","type":"feature","status":"suspended","lead_wt":"wtl2","worktrees":["wtl2"],
  "members":[{"role":"lead","wt":"wtl2"}],"units":[]}
 EOF
 cat > "$TMP/fakeb" <<'FAKE'

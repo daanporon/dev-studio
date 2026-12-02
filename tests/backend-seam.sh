@@ -67,7 +67,6 @@ case "$op" in
   attention)      if [ -n "${STUB_ATTENTION:-}" ]; then printf '%s\n' "$STUB_ATTENTION"; fi ;;
   activity)       if [ -n "${STUB_ACTIVITY:-}" ]; then printf '%b' "$STUB_ACTIVITY"; fi ;;
   inbox-wait)     if [ -n "${STUB_MSG:-}" ]; then printf '%s\n' "$STUB_MSG"; fi ;;
-  worker-states)  if [ -n "${STUB_WSTATES:-}" ]; then printf '%b' "$STUB_WSTATES"; fi ;;
   worktree-rm)    : ;;
   worker-stop)    : ;;
   worker-start)   : ;;
@@ -99,7 +98,7 @@ chmod +x "$stub"
 # without a backend call; only worker roles are allowed — never a second lead.
 mkdir -p "$DS_STATE_ROOT/dummy/squads"
 printf '{"home_repo":"path:/snap/here"}' > "$DS_STATE_ROOT/dummy/dispatcher.json"
-printf '{"run_id":"run_x","lead_wt":"wt_lead","status":"running","units":[{"slug":"u2","status":"planned","tier":"hard"}]}' > "$DS_STATE_ROOT/dummy/squads/_arttopic.json"
+printf '{"lead_wt":"wt_lead","status":"running","units":[{"slug":"u2","status":"planned","tier":"hard"}]}' > "$DS_STATE_ROOT/dummy/squads/_arttopic.json"
 bun="$(command -v bun 2>/dev/null || true)"
 [ -n "$bun" ] || [ ! -x "$HOME/.bun/bin/bun" ] || bun="$HOME/.bun/bin/bun"
 adb() { "$bun" -e 'const { Database } = require("bun:sqlite"); const d = new Database(process.argv[1], { readonly: true });
@@ -318,7 +317,7 @@ brd(){ DS_STATE_ROOT="$tmp/bdb" "$ROOT/bin/board/board.sh" "$@" 2>/dev/null; }
 
 # board shows live worker states, so a stale `done` with a working worker is flagged.
 mkdir -p "$DS_STATE_ROOT/dummy/squads"
-printf '{"status":"done","type":"feature","autonomy":"checkpoints","task_id":"t","run_id":"","lfg_assumptions":[],"waiting_on_you":[],"worktrees":["wtA","wtB"]}' > "$DS_STATE_ROOT/dummy/squads/stale.json"
+printf '{"status":"done","type":"feature","autonomy":"checkpoints","task_id":"t","lfg_assumptions":[],"waiting_on_you":[],"worktrees":["wtA","wtB"]}' > "$DS_STATE_ROOT/dummy/squads/stale.json"
 bdb dummy '{"workers":[["wtA","working","a"],["wtB","idle","b"]]}'
 check "board flags a done squad with an active worker" "1" "$(brd dummy | grep -c 'still-active')"
 bdb dummy '{"workers":[["wtA","idle","a"],["wtB","idle","b"]]}'
@@ -328,7 +327,7 @@ rm -f "$DS_STATE_ROOT/dummy/squads/stale.json"
 # board surfaces a live "waiting for input" worker (backstop) even with no enqueued
 # question, and excludes the studio/dispatcher (no role segment).
 mkdir -p "$DS_STATE_ROOT/dummy/squads"
-printf '{"status":"running","type":"feature","autonomy":"checkpoints","task_id":"t","run_id":"","lfg_assumptions":[],"waiting_on_you":[]}' > "$DS_STATE_ROOT/dummy/squads/wt.json"
+printf '{"status":"running","type":"feature","autonomy":"checkpoints","task_id":"t","lfg_assumptions":[],"waiting_on_you":[]}' > "$DS_STATE_ROOT/dummy/squads/wt.json"
 bdb dummy '{"workers":[["wtT","waiting","ds-dummy-thinker-wt"],["wtS","waiting","ds-dummy-studio"]]}'
 check "board shows a live waiting worker" "1" "$(brd dummy | grep -c 'ds-dummy-thinker-wt')"
 check "board live backstop excludes the studio" "0" "$(brd dummy | grep -c 'ds-dummy-studio')"
@@ -337,7 +336,7 @@ rm -f "$DS_STATE_ROOT/dummy/squads/wt.json"
 # the Tester's dev env location is recorded in state (Lead writes it) and shown on
 # the board, so other roles/the operator use that env instead of starting their own.
 mkdir -p "$DS_STATE_ROOT/_envseam/squads"
-printf '{"status":"running","type":"testing","autonomy":"lfg","task_id":"t","run_id":"","lfg_assumptions":[],"waiting_on_you":[]}' > "$DS_STATE_ROOT/_envseam/squads/smoke.json"
+printf '{"status":"running","type":"testing","autonomy":"lfg","task_id":"t","lfg_assumptions":[],"waiting_on_you":[]}' > "$DS_STATE_ROOT/_envseam/squads/smoke.json"
 "$ROOT/bin/role/squad-state.sh" "$DS_STATE_ROOT/_envseam/squads/smoke.json" set-devenv "http://10.0.0.5:3000 (slot 2)" >/dev/null
 check "set-devenv records the env location" "http://10.0.0.5:3000 (slot 2)" "$(jq -r '.devenv' "$DS_STATE_ROOT/_envseam/squads/smoke.json")"
 bdb _envseam '{}'
@@ -347,7 +346,7 @@ rm -rf "$DS_STATE_ROOT/_envseam"
 
 # board --topic scopes to a single squad (used when run inside a squad).
 mkdir -p "$DS_STATE_ROOT/_scopeseam/squads"
-for t in alpha beta; do printf '{"status":"running","type":"feature","autonomy":"checkpoints","task_id":"t","run_id":"","lfg_assumptions":[],"waiting_on_you":[]}' > "$DS_STATE_ROOT/_scopeseam/squads/$t.json"; done
+for t in alpha beta; do printf '{"status":"running","type":"feature","autonomy":"checkpoints","task_id":"t","lfg_assumptions":[],"waiting_on_you":[]}' > "$DS_STATE_ROOT/_scopeseam/squads/$t.json"; done
 bdb _scopeseam '{}'
 check "board shows all squads by default" "2" "$(brd _scopeseam | grep -cE '^▣ (alpha|beta) ')"
 check "board --topic scopes to one squad" "1" "$(brd _scopeseam --topic alpha | grep -cE '^▣ (alpha|beta) ')"
@@ -356,7 +355,7 @@ rm -rf "$DS_STATE_ROOT/_scopeseam"
 # board --json carries question text verbatim (the page escapes it when rendering) and a malformed
 # `since` doesn't break the render — its age is just unknown.
 mkdir -p "$DS_STATE_ROOT/_htmlseam/squads"
-printf '{"status":"waiting-on-you","type":"feature","autonomy":"checkpoints","task_id":"task_h","run_id":"","lfg_assumptions":[],"waiting_on_you":[{"id":"g","asker":"lead","blocking":true,"question":"ship <b>x</b>?","since":"n"}]}' > "$DS_STATE_ROOT/_htmlseam/squads/t.json"
+printf '{"status":"waiting-on-you","type":"feature","autonomy":"checkpoints","task_id":"task_h","lfg_assumptions":[],"waiting_on_you":[{"id":"g","asker":"lead","blocking":true,"question":"ship <b>x</b>?","since":"n"}]}' > "$DS_STATE_ROOT/_htmlseam/squads/t.json"
 bdb _htmlseam '{}'
 hj="$(brd _htmlseam --json)"
 check "board --json keeps question text raw" "ship <b>x</b>?" "$(printf '%s' "$hj" | jq -r '.needs_you[0].text')"
@@ -382,52 +381,16 @@ orlog="$tmp/orch.log"; : > "$orlog"
 STUB_LOG="$orlog" BACKEND="$stub" "$ROOT/bin/role/orch.sh" send run_o "subj" "body" >/dev/null 2>&1
 check "orch.sh routes an op through the backend" "1" "$(grep -c '^send run_o subj body' "$orlog")"
 
-# watch.sh: a Lead/Thinker's coordination tick — all backend, no raw orca. It must
-# report a recorded worker that is GONE from worker-states (dead/removed).
-printf '{"run_id":"run_w","status":"running","worktrees":["wtOK","wtGONE"]}' > "$DS_STATE_ROOT/dummy/squads/_watch.json"
-mkdir -p "$DS_STATE_ROOT/dummy/squads"
-wout="$(STUB_LOG=/dev/null STUB_WSTATES='wtOK\tworking\tds-dummy-builder-a-_watch\n' BACKEND="$stub" "$ROOT/bin/lib/watch.sh" dummy _watch 10 2>/dev/null)"
-check "watch reports a present worker's state" "1" "$(printf '%s' "$wout" | grep -c 'working')"
-check "watch flags a recorded worker that is gone" "1" "$(printf '%s' "$wout" | grep -cE 'GONE[[:space:]]+wtGONE')"
-# A Builder that sits (unit dispatched, agent not working) is flagged by how long it has
-# sat, from the backend's state-start time (ms) — not from commits. 15m nudge, 45m look/restart.
-now_ms=$(( $(date +%s) * 1000 ))
-printf '{"run_id":"run_s","status":"running","units":[{"slug":"u1","builder_wt":"wtSit","status":"dispatched"},{"slug":"u2","builder_wt":"wtOld","status":"dispatched"},{"slug":"u3","builder_wt":"wtBusy","status":"dispatched"},{"slug":"u4","builder_wt":"wtFresh","status":"dispatched"},{"slug":"u5","builder_wt":"wtDone","status":"done"}]}' > "$DS_STATE_ROOT/dummy/squads/_sit.json"
-sws="wtSit\tidle\tb1\t$((now_ms - 20*60000))\tShould I open the PR now?\nwtOld\twaiting\tb2\t$((now_ms - 50*60000))\t\nwtBusy\tworking\tb3\t$((now_ms - 90*60000))\t\nwtFresh\tidle\tb4\t$((now_ms - 5*60000))\t\nwtDone\tidle\tb5\t$((now_ms - 90*60000))\t\n"
-sout="$(STUB_LOG=/dev/null STUB_WSTATES="$sws" BACKEND="$stub" "$ROOT/bin/lib/watch.sh" dummy _sit 10 2>/dev/null)"
-check "watch flags a Builder sitting 15m+ for a nudge" "1" "$(printf '%s\n' "$sout" | grep '⏸ sitting' | grep -c 'wtSit.*nudge it')"
-check "watch shows what a sitting Builder last said" "1" "$(printf '%s\n' "$sout" | grep -c 'Should I open the PR now?')"
-check "watch escalates a Builder sitting 45m+ to look/restart" "1" "$(printf '%s\n' "$sout" | grep '⏸ sitting' | grep -c 'wtOld.*restart')"
-check "watch never flags a working, fresh, or done Builder" "0" "$(printf '%s\n' "$sout" | grep '⏸ sitting' | grep -cE 'wtBusy|wtFresh|wtDone')"
-rm -f "$DS_STATE_ROOT/dummy/squads/_sit.json"
-# A Thinker that asked something in chat and stopped (idle, last said a question) with nothing
-# on the board is flagged ❓ unasked — the silent-skip failure. A queued question clears it.
-printf '{"run_id":"run_q","status":"running","members":[{"role":"thinker","suffix":"","wt":"wtTh"},{"role":"builder","suffix":"b","wt":"wtBu"},{"role":"builder","suffix":"c","wt":"wtBi"}],"waiting_on_you":[]}' > "$DS_STATE_ROOT/dummy/squads/_unasked.json"
-uws="wtTh\tidle\tth\t$now_ms\tShould we drop U14 or defer it?\nwtBu\tworking\tbu\t$now_ms\tShall I go?\nwtBi\tidle\tbi\t$now_ms\tWant me to open a PR too?\n"
-uout="$(STUB_LOG=/dev/null STUB_WSTATES="$uws" BACKEND="$stub" "$ROOT/bin/lib/watch.sh" dummy _unasked 10 2>/dev/null)"
-check "watch flags an idle Thinker whose question never reached the board" "1" "$(printf '%s\n' "$uout" | grep '❓ unasked' | grep -c 'wtTh')"
-check "watch ignores a Builder's question (it routes to its Thinker, and Builders end turns on '?')" "0" "$(printf '%s\n' "$uout" | grep '❓ unasked' | grep -c 'wtBi')"
-check "watch ignores a WORKING member's question" "0" "$(printf '%s\n' "$uout" | grep '❓ unasked' | grep -c 'wtBu')"
-jq '.waiting_on_you=[{"id":"qb","asker":"builder-b","blocking":true,"question":"x","since":"2026-01-01T00:00:00Z"}]' "$DS_STATE_ROOT/dummy/squads/_unasked.json" > "$tmp/u.json" && mv "$tmp/u.json" "$DS_STATE_ROOT/dummy/squads/_unasked.json"
-uout="$(STUB_LOG=/dev/null STUB_WSTATES="$uws" BACKEND="$stub" "$ROOT/bin/lib/watch.sh" dummy _unasked 10 2>/dev/null)"
-check "another role's queued question does not hide the Thinker's unasked one" "1" "$(printf '%s\n' "$uout" | grep '❓ unasked' | grep -c 'wtTh')"
-jq '.waiting_on_you=[{"id":"q","asker":"thinker","blocking":true,"question":"x","since":"2026-01-01T00:00:00Z"}]' "$DS_STATE_ROOT/dummy/squads/_unasked.json" > "$tmp/u.json" && mv "$tmp/u.json" "$DS_STATE_ROOT/dummy/squads/_unasked.json"
-uout="$(STUB_LOG=/dev/null STUB_WSTATES="$uws" BACKEND="$stub" "$ROOT/bin/lib/watch.sh" dummy _unasked 10 2>/dev/null)"
-check "a question already on the board clears the ❓ unasked flag" "0" "$(printf '%s\n' "$uout" | grep -c '❓ unasked')"
-rm -f "$DS_STATE_ROOT/dummy/squads/_unasked.json"
-# No top-level bin script (incl. watch.sh) calls orca directly — covered by check #1 above.
-rm -f "$DS_STATE_ROOT/dummy/squads/_watch.json"
-
 # restart-role's self-guard reads the stub backend's `current`; its restart is a wish.
 export ORCA_TERMINAL_HANDLE="term_test"
 # restart-role self-guard: a worker can't restart its own worktree (would kill it).
-printf '{"run_id":"run_r","status":"running","worktrees":["wtMe"]}' > "$DS_STATE_ROOT/dummy/squads/_rr.json"
+printf '{"status":"running","worktrees":["wtMe"]}' > "$DS_STATE_ROOT/dummy/squads/_rr.json"
 printf 'lead claude fable always\n' > "$DS_STATE_ROOT/dummy/roles.conf"
 STUB_LOG="$tmp/rr.log" STUB_CURRENT=wtMe BACKEND="$stub" "$ROOT/bin/commands/restart-role.sh" dummy _rr lead --wt wtMe >/dev/null 2>&1
 check "restart-role refuses to restart itself" "1" "$?"
 # The restart's real picker reads a private store, with the member and roster in it.
 rr_state="$tmp/restart-state"; mkdir -p "$rr_state/dummy/squads"
-printf '{"run_id":"run_r","status":"running","worktrees":["wtMe"],"members":[{"role":"lead","suffix":"","wt":"wtMe"}]}' > "$rr_state/dummy/squads/_rr.json"
+printf '{"status":"running","worktrees":["wtMe"],"members":[{"role":"lead","suffix":"","wt":"wtMe"}]}' > "$rr_state/dummy/squads/_rr.json"
 RR_SOURCE="$ROOT" DS_STATE_ROOT="$rr_state" bun -e '
   const {open}=await import(process.env.RR_SOURCE+"/bin/loop/core/store.ts"); const s=open();
   s.upsert("members",{project:"dummy",squad:"_rr",wt:"wtMe"},{role:"lead",suffix:"",status:"running",observed_at:1,updated_at:1});

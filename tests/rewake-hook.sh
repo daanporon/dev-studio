@@ -161,14 +161,8 @@ b="$(printf '{}' | FAKE_MSG=1 "$H" acme topic 2>&1 >/dev/null || true)"
 case "$b" in *"READ: "*"watch.sh acme topic 4000"*) r=ok ;; *) r=no ;; esac
 eq "Lead banner READ line names project topic" "$r" "ok"
 
-# U74: when the loop runs the squad (a coordinators row with a run_id) the hook is off:
-# exit 0 at once, no watch call, one `off` log line. No row, empty run_id, no db, the Studio: as today.
+# off: how the hook ends where the loop does not hold it off (the held-off cases are rewake-hook-run.sh).
 mkdir -p "$TMP/ds/state"
-mkdb() { rm -f "$TMP/ds/state/loop.db"; bun -e '
-  import { Database } from "bun:sqlite";
-  const db = new Database(process.argv[1], { create: true });
-  db.run("CREATE TABLE coordinators (project TEXT, squad TEXT, run_id TEXT, handle TEXT, PRIMARY KEY (project, squad))");
-  db.run("INSERT INTO coordinators VALUES (?,?,?,?)", ["acme", "topic", process.argv[2], "h"]);' "$TMP/ds/state/loop.db" "$1"; }
 off() {  # off <cwd-worktree-name> <args...> -> "<rc> <watch-calls> <off-lines>"
   local wt="$1"; shift
   export WATCH_ARGS="$TMP/wargs2" DS_REWAKE_LOG="$TMP/hook.log"; : > "$WATCH_ARGS"; : > "$DS_REWAKE_LOG"
@@ -176,19 +170,6 @@ off() {  # off <cwd-worktree-name> <args...> -> "<rc> <watch-calls> <off-lines>"
   echo "$r $(wc -l < "$WATCH_ARGS" | tr -d ' ') $(grep -c 'loop runs acme/topic: off' "$DS_REWAKE_LOG" || true)"
   export DS_REWAKE_LOG=none; unset WATCH_ARGS
 }
-mkdb run1
-eq "bound squad: Lead hook is off"        "$(off ds-acme-lead-topic acme topic)"        "0 0 1"
-eq "bound squad: Thinker hook is off"     "$(off ds-acme-thinker-topic --worktree)"     "0 0 1"
-eq "bound squad: Builder hook is off"     "$(off ds-acme-builder-u1-topic --worktree --done-check "$ST" wtWork)" "0 0 1"
-eq "bound squad: legacy suffix-last name is off" "$(off ds-acme-builder-topic-u1 --worktree)" "0 0 1"
-eq "bound squad: DS_PREFIX is honoured"   "$(DS_PREFIX=x- off x-acme-thinker-topic --worktree)" "0 0 1"
-bun -e 'import { Database } from "bun:sqlite"; new Database(process.argv[1]).run("INSERT INTO coordinators VALUES (?,?,?,?)", ["acme", "sweep-topic", "", "h"]);' "$TMP/ds/state/loop.db"
-eq "longer unbound squad ending the same way wins: as today" "$(off ds-acme-builder-u1-sweep-topic --worktree)" "2 1 0"
-eq "other squad in same project: as today" "$(off ds-acme-thinker-other --worktree)"    "2 1 0"
-eq "Studio worktree: as today"            "$(off ds-acme-studio --worktree)"            "2 1 0"
-eq "Lead of an unbound squad: as today"   "$(off ds-acme-lead-other acme other)"        "2 1 0"
-mkdb ""
-eq "empty run_id: as today"               "$(off ds-acme-lead-topic acme topic)"        "2 1 0"
 rm -f "$TMP/ds/state/loop.db"
 eq "no db: as today"                      "$(off ds-acme-lead-topic acme topic)"        "2 1 0"
 printf 'garbage' > "$TMP/ds/state/loop.db"

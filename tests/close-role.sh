@@ -12,7 +12,7 @@ S="$TMP/state"; mkdir -p "$S/fx/squads"
 echo '{"home_repo":"fx"}' > "$S/fx/dispatcher.json"
 SF="$S/fx/squads/t1.json"
 cat > "$SF" <<'EOF'
-{"topic":"t1","repo":"fx","type":"feature","status":"running","run_id":"run1","lead_wt":"wtl",
+{"topic":"t1","repo":"fx","type":"feature","status":"running","lead_wt":"wtl",
  "members":[{"role":"lead","wt":"wtl"},{"role":"builder","suffix":"u1","wt":"wtb1"},{"role":"builder","suffix":"u2","wt":"wtb2"},{"role":"thinker","suffix":"u2","wt":"wtt"}],
  "units":[{"slug":"u1","status":"done","builder_wt":"wtb1","pr":"7"},{"slug":"u2","status":"dispatched","builder_wt":"wtb2","pr":"41"}]}
 EOF
