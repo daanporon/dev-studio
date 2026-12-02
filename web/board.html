@@ -2996,7 +2996,7 @@ function ChatPanel({ project, topic, wt, label, qid, onClose, onSeen, onPlan, pl
   const [phone, setPhone] = useState(typeof matchMedia === "function" && matchMedia("(max-width:600px)").matches);
   const [menu, setMenu] = useState(false);
   const [full, setFull] = useState(lstore.get("chat:full", false) === true);   // the chat fills the board window; kept for the next chat and a reload
-  const toggleFull = () => { lstore.set("chat:full", !full); setFull(!full); };
+  const toggleFull = () => { lstore.set("chat:full", !full); setFull(!full); if (input.current && input.current.style) setTimeout(() => grow(input.current), 0); };
   const [files, setFiles] = useState(chatDraftFiles(project, topic, wt));   // the shown member's attachments {id, url, name, bytes?}
   const [ups, setUps] = useState([]);              // uploads under way or refused: {k, wt, state: "up"|"bad", msg}
   const [note, setNote] = useState("");
