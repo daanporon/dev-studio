@@ -832,10 +832,66 @@ test("runs as a discovered plugin in the loop's tick; a prs:refresh timer forces
 test("the thread selections ask for path, line, first comment author and url, no body; the open page skips the comment (U286)", async () => {
   const { buildQuery } = await import("../../bin/loop/observers/github.ts");
   const q = buildQuery([{ nwo: "o/r", page: null, tracked: [7], threads: new Map([[7, "cur"]]) }]);
-  expect(q.split("isResolved isOutdated path line comments(first: 1) { nodes { url author { login } } }")).toHaveLength(3);
+  expect(q.split("isResolved isOutdated path line comments(first: 1) { nodes { url author { login } } } "
+    + "lastComments: comments(last: 2) { nodes { author { login __typename } url createdAt body } }")).toHaveLength(3);
   expect(q).toContain("reviewThreads(first: 50) { totalCount pageInfo { hasNextPage endCursor } nodes { isResolved isOutdated path line } }");
   expect(q).not.toMatch(/isOutdated \}/);
   expect(q).not.toMatch(/reviewThreads[^]*bodyText/);
+  // The open page stays light (U286): no comment, no body.
+  expect(q).not.toMatch(/totalCount pageInfo \{ hasNextPage endCursor \} nodes \{ isResolved isOutdated path line [^}]*body/);
+});
+
+// review-comment-escalation-gap U1: a thread whose newest comment carries the Builder's reply tag (or a
+// bot's comment right after one) is answered; prHealth counts it as `answered:<m>`, not `threads:<n>`.
+describe("answered review threads", () => {
+  const OP = { login: "daan", __typename: "User" }, CODEX = { login: "chatgpt-codex-connector", __typename: "Bot" };
+  const RV = { login: "reviewer", __typename: "User" }, CI = { login: "github-actions", __typename: "Bot" };
+  let seq = 0;
+  const c = (author: any, body: string) => ({ author, url: `https://github.com/acme/app/pull/93#discussion_r${++seq}`, createdAt: "2026-11-29T10:00:00Z", body });
+  const thread = (...cs: any[]) => ({ isResolved: false, isOutdated: false, path: "src/a.ts", line: 4, comments: { nodes: [{ url: cs[0].url, author: { login: cs[0].author.login } }] }, lastComments: { nodes: cs.slice(-2) } });
+  const fixed = "Fixed in abc123: the guard now checks for null.\n\n<!-- ds:reply fixed -->";
+  const disputed = "Out of scope: this path is never reached from the CLI.\n<!-- ds:reply disputed -->";
+  const health = (...threads: any[]) => prHealth({ state: "OPEN", isDraft: false, mergeable: "MERGEABLE", reviewThreads: { nodes: threads }, commits: { nodes: [] } })!;
+
+  test("fresh, tagged fixed and disputed, untagged, operator comment, operator-opened, bot and reviewer after the tag", () => {
+    const fresh = thread(c(CODEX, "P1: null deref")), tFixed = thread(c(CODEX, "P1"), c(OP, fixed)), tDisputed = thread(c(CODEX, "P2"), c(OP, disputed));
+    expect(health(fresh).reasons).toEqual(["threads:1"]);
+    expect(health(tFixed)).toMatchObject({ verdict: "blocked", reasons: ["answered:1"] });
+    expect(health(tDisputed).reasons).toEqual(["answered:1"]);
+    expect(health(thread(c(CODEX, "P1"), c(OP, "Fixed in abc123.")))).toMatchObject({ reasons: ["threads:1"] });
+    expect(health(thread(c(CODEX, "P1"), c(OP, "why is this a P1?"))).reasons).toEqual(["threads:1"]);
+    expect(health(thread(c(OP, "please rename this"), c(OP, fixed))).reasons).toEqual(["answered:1"]);
+    expect(health(thread(c(CODEX, "P1"), c(OP, fixed), c(CI, "deploy preview ready"))).reasons).toEqual(["answered:1"]);
+    expect(health(thread(c(CODEX, "P1"), c(OP, fixed), c(RV, "still broken on line 9"))).reasons).toEqual(["threads:1"]);
+    expect(health(thread(c(CODEX, "P1"), c(OP, fixed), c(CODEX, "re-checked: still an issue"))).reasons).toEqual(["answered:1"]);
+    expect(health(fresh, tFixed, tDisputed, { ...tFixed, isResolved: true }).reasons).toEqual(["threads:1", "answered:2"]);
+    expect(problemKey(health(fresh, tFixed).reasons)).toBe("threads,answered");
+  });
+
+  test("the observed row: reasons threads:1,answered:1; the doc keeps the answered thread's tag, reply url and excerpt, no body", async () => {
+    const s = imported(), gh = fake();
+    const reply = c(OP, `${"x".repeat(250)}\n<!-- ds:reply disputed -->`);
+    gh.repos.get("acme/app")!.prs.get(93)!.reviewThreads = { nodes: [thread(c(CODEX, "P1: fresh")), thread(c(CODEX, "P2: secret body"), reply)] };
+    await observer(gh.run).run(ctx(s, T));
+    const r = pr(s, "acme/app#93");
+    expect(r).toMatchObject({ verdict: "blocked", threads: 2, problem: "threads,answered" });
+    expect(reasons(r)).toBe("threads:1,answered:1");
+    const nodes = JSON.parse(String(r.doc)).reviewThreads.nodes;
+    expect(nodes[0].answer).toBeUndefined();
+    expect(nodes[1].answer).toEqual({ tag: "disputed", url: reply.url, excerpt: "x".repeat(200) });
+    expect(String(r.doc)).not.toContain("lastComments");
+    expect(String(r.doc)).not.toContain("secret body");
+    // The stored doc judges as the node did.
+    expect(prHealth(JSON.parse(String(r.doc)))!.reasons).toContain("answered:1");
+  });
+
+  test("an unanswered thread on a later reviewThreads page behind a page of answered ones is read", async () => {
+    const s = imported(), gh = fake();
+    gh.repos.get("acme/app")!.prs.get(93)!.reviewThreads = { nodes: [...Array.from({ length: 100 }, () => thread(c(CODEX, "P2"), c(OP, fixed))), thread(c(CODEX, "P1"))] };
+    await observer(gh.run).run(ctx(s, T));
+    expect(gh.calls.some((q) => q.includes('t93: pullRequest(number: 93) { reviewThreads(first: 100, after: "100")'))).toBe(true);
+    expect(reasons(pr(s, "acme/app#93"))).toBe("threads:1,answered:100");
+  });
 });
 
 // brief-other-prs U1: the merge read into observed_merges, riding on the poll's POST.
