@@ -259,12 +259,14 @@ function contractTesters(ctx: TickCtx): void {
 // generation (no DS_GEN: no terminal the loop started) is a plain shell, a stray once it is quiet; one with
 // another generation is a second agent the loop started (a close that failed, a start the guard missed),
 // so it gets the same `duplicate` action as on Orca. A stray card whose terminal is gone is cleared.
-const CONTRACT_SHELL = "unknown";
+// The episode is the shell's state, as on Orca (U17e): a busy shell carded once is closed after it goes idle.
+// A backend with no native state says nothing: `unknown`, one card.
+const shellState = (s: unknown): string => s === "idle" ? "idle" : s === "working" || s === "waiting" ? "busy" : "unknown";
 function contractGuards(ctx: TickCtx): Action[] {
   const { store, project, now } = ctx, out: Action[] = [];
   const dups = dupAt.get(store) ?? new Map<string, number>();
   dupAt.set(store, dups);
-  const busyS = limitInt(store, project, "chat_quiet_s", 10);
+  const busyS = limitInt(store, project, "chat_quiet_s", 10), logins = loginTerminals(store);
   const members = store.db.query(`SELECT m.* FROM members m JOIN squads s ON s.project = m.project AND s.topic = m.squad
       WHERE m.project = ? AND COALESCE(s.backend, 'orca') != 'orca' AND COALESCE(s.status, '') NOT IN ('suspended', 'closed', 'gone')
       AND m.wt LIKE 'local::%' AND COALESCE(m.status, '') != 'gone' AND COALESCE(m.want, '') != 'gone' ORDER BY m.id`).all(project) as Row[];
@@ -280,11 +282,13 @@ function contractGuards(ctx: TickCtx): Action[] {
       if (!d.extra || handle === own) continue;
       const last = typeof d.last_output_at === "number" ? d.last_output_at : null;
       if (d.gen == null) {
-        if (quiet({ out: last }, now)) out.push({ project, squad, member: wt, subject: `stray:${handle}`, kind: "stray", episode: CONTRACT_SHELL,
-          payload: { wt, handle, state: CONTRACT_SHELL, title: String(r.title ?? "") } });
+        const state = shellState(d.state);
+        if (quiet({ out: last }, now) && !logins.has(handle)) out.push({ project, squad, member: wt, subject: `stray:${handle}`, kind: "stray", episode: state,
+          payload: { wt, handle, state, title: String(r.title ?? "") } });
         continue;
       }
-      const busy = last != null && now - last < busyS;
+      // As the close decides it (fulfil/duplicate.ts): the native state when the backend says one, else recent output.
+      const busy = d.state ? shellState(d.state) === "busy" : last != null && now - last < busyS;
       if (busy && !dups.has(handle)) dups.set(handle, now);
       if (!busy) dups.delete(handle);
       out.push({ project, squad, member: wt, subject: `duplicate:${handle}`, kind: "duplicate", episode: handle,
