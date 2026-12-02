@@ -326,7 +326,9 @@ if ("skip" in got) {
     test("herdr --session <the server's session> reaches the server, not a new one (U33)", () => {
       const sdir = herdrSessionDir(srv.session, { HOME: home });
       expect(readlinkSync(join(sdir, "herdr.sock"))).toBe(srv.socket);
-      expect(readlinkSync(join(sdir, "herdr-client.sock"))).toBe(join(dirname(srv.socket), "herdr-client.sock"));
+      // The client socket appears when herdr makes it (not always by the time the server answers): linked when it exists.
+      const clientSock = join(dirname(srv.socket), "herdr-client.sock");
+      if (existsSync(clientSock)) expect(readlinkSync(join(sdir, "herdr-client.sock"))).toBe(clientSock);
       const env: Record<string, string> = { PATH: process.env.PATH ?? "", HOME: home };
       const r = Bun.spawnSync([bin, "--session", srv.session, "session", "list", "--json"], { env });
       const listed = (JSON.parse(r.stdout.toString()).sessions as { name: string; running: boolean }[]).find((x) => x.name === srv.session);
