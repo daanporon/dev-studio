@@ -10,7 +10,7 @@ The counterpart of `/ds-approve-fix`: a **proposed fix squad** you don't want no
 ```
 
 - `<topic>` — the squad that proposed it; `<proposal-id>` — from the board's proposal line.
-- It marks the proposal `dismissed` (with your reason, default "not now"), so it leaves the Proposed fixes
+- It marks the proposal `dismissed` (with your reason, default "not now"), so it leaves the Proposed squads
   box and Needs you, resolves its approval question, and tells that squad's Lead not to propose it again.
 - Already dismissed: a no-op. Already spawned: refused (dismiss the squad itself). Unknown id: refused.
 - Undo: `approve-fix.sh` still spawns a dismissed proposal, and

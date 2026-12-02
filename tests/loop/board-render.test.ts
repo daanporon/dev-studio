@@ -1351,41 +1351,132 @@ test("Documents: review pages link the session, the page view, the saved copy, o
   } finally { await r.window.happyDOM.close(); }
 });
 
-// ---- dismiss-proposed-fixes U2: Dismiss beside Approve, in the squad's Proposed fixes box and on the Needs you card.
-test("a proposed fix: Approve and Dismiss in the squad box and the Needs you card; Dismiss with a reason posts api/proposal", async () => {
-  const prop = { id: "s1", proposal_id: "s1", topic: "fix-one", command: "~/.dev-studio/bin/commands/approve-fix.sh 'fixture' 'sq' 's1'" };
-  const card = { squad: "sq", label: "fixture", kind: "approval", from: "thinker", text: "Proposed fix squad: fix-one", id: null, proposal_id: "s1", title: "Approve fix squad fix-one?", titled: true,
-    choices: [], suggestion: null, why: null, options: [], age_min: null, command: prop.command };
+// ---- dismiss-proposed-fixes U2 + squad-proposal-handoff U3: a proposal in the squad box and on its Needs you card.
+const BRIEFING = "Review **parity** of the port.\n\n- first point";
+const proposal = (over: any = {}) => ({ id: "s1", proposal_id: "s1", topic: "fix-one", framing: BRIEFING, from: "thinker", type: "feature", start: "brainstorm", autonomy: "lfg", answers: null, repo_ok: true, starting: false,
+  command: "~/.dev-studio/bin/commands/approve-fix.sh 'fixture' 'sq' 's1'", ...over });
+async function proposalPage(prop: any) {
+  const card = { squad: "sq", label: "fixture", kind: "approval", from: prop.from ?? "thinker", text: "Proposed squad: " + prop.topic, id: null, proposal_id: prop.id, title: `Start squad ${prop.topic}?`, titled: true,
+    choices: [], suggestion: null, why: null, options: [], age_min: null, command: prop.command, proposal: prop };
   const r = await mount({ ...udBoard, squads: [{ ...udBoard.squads[0], proposals: [prop] }], needs_you: [card] }, false);
   const w = r.window, doc = w.document, posts: any[] = [];
+  let refusal: string | null = null;
   w.fetch = async (url: string, init?: any) => {
-    if (String(url) === "api/proposal") { posts.push(JSON.parse(init.body)); return { ok: true, status: 202, json: async () => ({ id: 7 }), text: async () => '{"id":7}' }; }
+    if (String(url) === "api/proposal" || String(url) === "api/request") {
+      posts.push({ url: String(url), ...JSON.parse(init.body) });
+      const x = refusal ? { status: 409, body: { error: refusal } } : { status: 202, body: { ok: true, id: 7 } };
+      return { ok: x.status < 400, status: x.status, json: async () => x.body, text: async () => JSON.stringify(x.body) };
+    }
     return { ok: true, status: 200, json: async () => ({}), text: async () => "{}" };
   };
-  const wait = (ms = 30) => new Promise((x) => setTimeout(x, ms));
-  const click = async (el: any) => { el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); await wait(40); };
-  const btns = (root: any) => [...root.querySelectorAll("button")].map((b: any) => b.textContent.trim());
+  const wait = (ms = 40) => new Promise((x) => setTimeout(x, ms));
+  const click = async (el: any) => { el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); await wait(); };
+  const btns = (el: any) => [...el.querySelectorAll("button")].map((b: any) => b.textContent.trim());
+  const btn = (el: any, label: string) => [...el.querySelectorAll("button")].find((b: any) => b.textContent.trim() === label) as any;
+  const dialog = () => doc.querySelector('[role="dialog"][aria-label="Start squad"]') as any;
+  for (let k = 0; k < 80 && !doc.querySelector(".qnote"); k++) await wait(25); // a loaded host renders late
+  const openBox = async () => { (doc.getElementById("squads") as any).open = true; await wait(); await click(doc.querySelector(".row.squad")); return doc.querySelector(".prop") as any; };
+  return { r, w, doc, posts, wait, click, btns, btn, dialog, openBox, refuse: (m: string | null) => { refusal = m; } };
+}
+
+test("a proposal: the squad box and the Needs you card show its briefing, with Start… and Dismiss; Dismiss with a reason posts api/proposal", async () => {
+  const d = await proposalPage(proposal());
   try {
-    doc.getElementById("squads").open = true;
-    await wait(30);
-    await click(doc.querySelector(".row.squad"));
-    const box = doc.querySelector(".prop");
-    expect(btns(box)).toEqual(["Approve", "Dismiss"]);
-    await click(box.querySelector(".prop-dismiss"));
-    expect(doc.querySelector(".dismiss-why").getAttribute("placeholder")).toBe("not now");
-    expect((doc.querySelector(".dismiss-go") as any).disabled).toBe(false); // the reason is optional
-    await click(doc.querySelector(".mclose"));
-    // The Needs you card.
-    for (let k = 0; k < 80 && !doc.querySelector(".qnote"); k++) await wait(25);
-    await click(doc.querySelector(".qnote"));
-    const foot = doc.querySelector(".qfoot");
-    expect(btns(foot)).toEqual(expect.arrayContaining(["Approve", "Dismiss"]));
-    await click([...foot.querySelectorAll("button")].find((b: any) => b.textContent.trim() === "Dismiss"));
-    const why = doc.querySelector(".dismiss-why") as any;
-    why.value = "later"; why.dispatchEvent(new w.Event("input", { bubbles: true }));
-    await wait(40);
-    await click(doc.querySelector(".dismiss-go"));
-    expect(posts).toEqual([{ project: "fixture", topic: "sq", id: "s1", why: "later" }]);
-    expect(r.errors).toEqual([]);
-  } finally { await w.happyDOM.close(); }
+    const box = await d.openBox();
+    expect(box.closest(".box").querySelector("h3").textContent).toBe("Proposed squads");
+    expect(d.btns(box)).toEqual(expect.arrayContaining(["Start…", "Dismiss"]));
+    const note = d.doc.querySelector(".qnote") as any;
+    for (const el of [box, note]) {
+      expect(el.querySelector(".prop-brief strong").textContent).toBe("parity");
+      expect(el.querySelector(".prop-from").textContent).toBe("proposed by sq's thinker · feature squad · start: brainstorm · autonomy: lfg");
+    }
+    expect(note.querySelector(".l2").textContent).toBe("Start squad fix-one?");
+    expect(d.btns(note)).toContain("Start…");
+    await d.click(box.querySelector(".prop-dismiss"));
+    expect((d.doc.querySelector(".dismiss-why") as any).getAttribute("placeholder")).toBe("not now");
+    expect((d.doc.querySelector(".dismiss-go") as any).disabled).toBe(false); // the reason is optional
+    await d.click(d.doc.querySelector(".mclose"));
+    await d.click(note);
+    const foot = d.doc.querySelector(".qfoot");
+    expect(d.btns(foot)).toEqual(expect.arrayContaining(["Start…", "Dismiss"]));
+    expect(d.btns(foot)).not.toContain("Approve");
+    await d.click(d.btn(foot, "Dismiss"));
+    const why = d.doc.querySelector(".dismiss-why") as any;
+    why.value = "later"; why.dispatchEvent(new d.w.Event("input", { bubbles: true }));
+    await d.wait();
+    await d.click(d.doc.querySelector(".dismiss-go"));
+    expect(d.posts).toEqual([{ url: "api/proposal", project: "fixture", topic: "sq", id: "s1", why: "later" }]);
+    expect(d.r.errors).toEqual([]);
+  } finally { await d.w.happyDOM.close(); }
+});
+
+test("Start… opens the Start squad dialog filled from the proposal, over its card; an unedited close asks nothing; Send posts the proposal ref", async () => {
+  const d = await proposalPage(proposal());
+  try {
+    await d.click(d.btn(d.doc.querySelector(".qnote"), "Start…"));
+    const dlg = d.dialog();
+    expect(d.doc.querySelector(".qfoot")).not.toBeNull(); // the card stays open underneath
+    const val = (sel: string) => (dlg.querySelector(sel) as any).value;
+    expect([val(".start-text"), val(".start-slug"), val(".start-type"), val(".start-start"), val(".start-autonomy")]).toEqual([BRIEFING, "fix-one", "feature", "brainstorm", "lfg"]);
+    expect(dlg.querySelector(".start-project")).toBeNull();
+    expect(dlg.querySelector(".start-proj").textContent).toBe("fixture");
+    expect(dlg.querySelector(".start-from").textContent).toBe("From the proposal by sq's thinker — edit anything before you start");
+    // Escape in the dialog closes only the dialog, and asks nothing for the filled-in text.
+    dlg.querySelector(".start-text").dispatchEvent(new d.w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await d.wait();
+    expect(d.dialog()).toBeNull();
+    expect(d.doc.querySelector(".qfoot")).not.toBeNull();
+    // An edited text asks first.
+    await d.click(d.btn(d.doc.querySelector(".qfoot"), "Start…"));
+    const text = d.dialog().querySelector(".start-text") as any;
+    text.value = BRIEFING + "\nmore"; text.dispatchEvent(new d.w.Event("input", { bubbles: true }));
+    await d.wait();
+    await d.click(d.dialog().querySelector(".mclose"));
+    expect(d.doc.querySelector(".start-discard")).not.toBeNull();
+    await d.click(d.doc.querySelector(".start-discard-yes"));
+    expect(d.dialog()).toBeNull();
+    // A refusal keeps the dialog and shows the server's words; the accepted start closes it.
+    await d.click(d.btn(d.doc.querySelector(".qfoot"), "Start…"));
+    d.refuse("already starting proposal s1");
+    await d.click(d.dialog().querySelector(".start-go"));
+    expect(d.dialog()).not.toBeNull();
+    expect((d.doc.querySelector(".toast") as any).textContent).toContain("already starting proposal s1");
+    d.refuse(null);
+    await d.click(d.dialog().querySelector(".start-go"));
+    expect(d.dialog()).toBeNull();
+    expect(d.posts[1]).toEqual({ url: "api/request", project: "fixture", action: "start", text: BRIEFING, slug: "fix-one", type: "feature", autonomy: "lfg", start: "brainstorm", backend: "orca", proposal: { topic: "sq", id: "s1" } });
+    expect(d.r.errors).toEqual([]);
+  } finally { await d.w.happyDOM.close(); }
+});
+
+test("a proposal from the squad box without from or start fields: the dialog takes the defaults; a testing one has no start", async () => {
+  const d = await proposalPage(proposal({ from: null, type: "testing", start: null, autonomy: null }));
+  try {
+    const box = await d.openBox();
+    expect(box.querySelector(".prop-from").textContent).toBe("proposed by sq · testing squad · autonomy: checkpoints");
+    await d.click(d.btn(box, "Start…"));
+    const dlg = d.dialog();
+    expect([".start-type", ".start-autonomy"].map((s) => dlg.querySelector(s).value)).toEqual(["testing", "checkpoints"]);
+    expect(dlg.querySelector(".start-from").textContent).toBe("From the proposal by sq — edit anything before you start");
+    await d.click(dlg.querySelector(".start-go"));
+    expect(d.posts[0]).toEqual({ url: "api/request", project: "fixture", action: "start", text: BRIEFING, slug: "fix-one", type: "testing", autonomy: "checkpoints", backend: "orca", proposal: { topic: "sq", id: "s1" } });
+    expect(d.r.errors).toEqual([]);
+  } finally { await d.w.happyDOM.close(); }
+});
+
+test("a starting proposal has Start… disabled; another repo's has a copy button instead", async () => {
+  for (const prop of [proposal({ starting: true }), proposal({ repo_ok: false })]) {
+    const d = await proposalPage(prop);
+    try {
+      const box = await d.openBox();
+      const note = d.doc.querySelector(".qnote") as any;
+      await d.click(note);
+      for (const el of [box, note, d.doc.querySelector(".qfoot") as any]) {
+        if (prop.starting) expect(d.btn(el, "Start…").disabled).toBe(true);
+        else { expect(d.btns(el)).toContain("Copy command"); expect(d.btns(el)).not.toContain("Start…"); }
+      }
+      for (const el of [box, note]) expect(el.textContent).toContain(prop.starting ? "starting fix-one…" : "another repo — start it from a terminal");
+      expect(d.r.errors).toEqual([]);
+    } finally { await d.w.happyDOM.close(); }
+  }
 });

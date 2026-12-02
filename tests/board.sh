@@ -210,7 +210,7 @@ cp "$TMP/plan-base.json" "$SD/manual-testing.json"
 jt "PRs from units; free-text owns PR dropped without a repo PR list" "$J" "$S | [.prs[].num] | (index(\"16349\") != null) and (index(\"16293\") == null)"
 jt "plan shipped with its markdown"       "$J" "$S | .plans[0].name==\"manual-testing-alpha-plan.md\" and (.plans[0].markdown | contains(\"PLAN-MARKER-123\"))"
 jt "plans carry mtime (newer first once sorted)" "$J" "$S | ([.plans[].mtime] | all(. > 0)) and ((.plans | map(select(.name==\"manual-testing-alpha-plan.md\"))[0].mtime) > (.plans | map(select(.name==\"manual-testing-beta-plan.md\"))[0].mtime))"
-jt "proposed fix with approve command"    "$J" "$S | .proposals[0] == {\"id\":\"fix-7\",\"proposal_id\":\"fix-7\",\"topic\":\"escrow-vault-bug\",\"command\":\"~/.dev-studio/bin/commands/approve-fix.sh '$LBL' 'manual-testing' 'fix-7'\"}"
+jt "proposed fix with approve command"    "$J" "$S | .proposals[0] | {id,proposal_id,topic,command} == {\"id\":\"fix-7\",\"proposal_id\":\"fix-7\",\"topic\":\"escrow-vault-bug\",\"command\":\"~/.dev-studio/bin/commands/approve-fix.sh '$LBL' 'manual-testing' 'fix-7'\"}"
 # No jumps: the operator's Orca runs on another machine than the host, so a switch can't reach it.
 jt "no jump command on a squad"           "$J" "$S | has(\"jump_command\") | not"
 # The inbox: blocking first, then oldest; proposals are approvals; every item carries a command to copy.
@@ -546,6 +546,20 @@ jt "dismissed proposal is off the squad box" "$TMP/dis.json" '[.squads[] | selec
 jt "dismissed proposal is off Needs you"     "$TMP/dis.json" '[.needs_you[] | select(.squad=="dis" and .kind=="approval")] | length <= 1'
 jt "dismissed proposal id not in Needs you"  "$TMP/dis.json" '[.needs_you[] | tostring | select(contains("t2"))] | length == 0'
 rm -f "$SD/dis.json"
+
+# squad-proposal-handoff U3: an open proposal carries its briefing and start fields; a pending squad-start naming it
+# reads `starting`; another repo's proposal is not `repo_ok`.
+printf '%s' '{"status":"running","repo":"path:/src/demo","members":[],"units":[],"proposed_squads":[{"id":"q1","topic":"parity","repo":"/src/demo/","status":"proposed","framing":"Review **parity**\n\n- BRIEF-MARKER","from":"thinker","type":"feature","start":"brainstorm","autonomy":"lfg","answers":"ask-1"},{"id":"q2","topic":"elsewhere","repo":"/src/other","status":"proposed","framing":"x"}]}' > "$SD/prop.json"
+board "$LBL" > "$TMP/prop.json"
+P='.squads[] | select(.topic=="prop") | .proposals'
+jt "proposal carries briefing and start fields" "$TMP/prop.json" "${P}[0] | .framing==\"Review **parity**\\n\\n- BRIEF-MARKER\" and .from==\"thinker\" and .type==\"feature\" and .start==\"brainstorm\" and .autonomy==\"lfg\" and .answers==\"ask-1\" and .repo_ok and (.starting|not)"
+jt "proposal for another repo, no start fields" "$TMP/prop.json" "${P}[1] | (.repo_ok|not) and .from==null and .type==null and .start==null and .autonomy==null"
+jt "Needs you card: title, asker and the proposal" "$TMP/prop.json" '[.needs_you[] | select(.squad=="prop" and .proposal_id=="q1")][0] | .title=="Start squad parity?" and .from=="thinker" and (.proposal.framing | contains("BRIEF-MARKER"))'
+DS_STATE_ROOT="$DBR" bun -e 'import {open} from "'"$ROOT"'/bin/loop/core/store.ts"; const s=open(); s.requestAny("squad-start", {framing:"x",proposal:{topic:"prop",id:"q1"}}, {project:process.argv[1], by:"board"}); s.close();' "$LBL"
+render "$LBL" --json > "$TMP/prop.json"
+jt "a pending squad-start reads starting, for its proposal only" "$TMP/prop.json" "[${P}[].starting] == [true,false]"
+jt "the starting Needs you card says so" "$TMP/prop.json" '[.needs_you[] | select(.proposal_id=="q1")][0].proposal.starting'
+rm -f "$SD/prop.json"
 
 # Orca rows stale (the Orca observer failing): say so, and report worker states as unknown — not "gone".
 printf '{"status":"running","members":[{"role":"lead","wt":"wl"}],"units":[{"slug":"u1","status":"dispatched","builder_wt":"wb"}]}' > "$SD/bdown.json"

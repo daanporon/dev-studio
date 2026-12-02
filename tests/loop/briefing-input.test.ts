@@ -557,7 +557,7 @@ describe("the brief's Needs-you matches the board's", () => {
       const boardKeys = board.needs_you.map((n: any) => key(n.kind === "blocking" || n.kind === "question" ? "question" : n.kind === "approval" ? "proposal" : n.kind === "studio" ? "card" : "done", n.id ?? (n.kind === "approval" ? n.title : n.kind === "done" ? n.squad : "")));
       const briefKeys = [
         ...f.needs.questions.map((x) => key("question", x.id)), ...f.needs.alerts.map((x) => key("card", x.id)),
-        ...f.needs.proposals.map((x) => key("proposal", `Approve fix squad ${x.topic}?`)), ...f.needs.done.map((x) => key("done", x)),
+        ...f.needs.proposals.map((x) => key("proposal", `Start squad ${x.topic}?`)), ...f.needs.done.map((x) => key("done", x)),
       ];
       expect(briefKeys.sort()).toEqual(boardKeys.sort());
       expect(f.needs.count).toBe(board.needs_count);
