@@ -129,7 +129,7 @@ function next(ctx: TickCtx, m: Row, row: Row): Step | null {
 type Out = { code: number; out: string; err: string };
 const said = (r: { ok: boolean; error?: string }): Out => ({ code: r.ok ? 0 : 1, out: "", err: r.error ?? "" });
 async function contractSend(c: ContractSeat, id: string, text: string): Promise<Out> {
-  const r = await c.ask("terminal.send", { id, text, submit: true });
+  const r = await c.ask("terminal.send", { id, text, submit: true, agent_only: true });   // U32: never into a shell
   return r.ok ? said({ ok: true }) : said({ ok: false, error: `terminal.send: ${r.error.message}` });
 }
 async function contractClose(c: ContractSeat, wt: string, id: string): Promise<Out> {

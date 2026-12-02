@@ -9,7 +9,7 @@ import { keyBytes } from "../../backend/contract.ts";
 /** `text` typed into the terminal and submitted. Out as the Orca op's: code 0 sent, else err says why. */
 export async function studioType(seat: Seat, handle: string, text: string): Promise<Out> {
   if (!seat.contract) return seat.send("poke-terminal", [handle, text]);
-  const r = await seat.contract.ask("terminal.send", { id: handle, text, submit: true });
+  const r = await seat.contract.ask("terminal.send", { id: handle, text, submit: true, agent_only: true });
   return r.ok ? { code: 0, out: "", err: "" } : { code: 1, out: "", err: r.error.message };
 }
 
@@ -17,6 +17,6 @@ export async function studioType(seat: Seat, handle: string, text: string): Prom
 export async function studioKeys(seat: Seat, handle: string, keys: string[]): Promise<Out> {
   if (!seat.contract) return seat.send("keys", [handle, keys.map(keyBytes).join("")]);
   if (seat.contract.caps.keys === "none") return { code: 1, out: "", err: `backend ${seat.contract.backend} cannot press keys` };
-  const r = await seat.contract.ask("terminal.send", { id: handle, keys });
+  const r = await seat.contract.ask("terminal.send", { id: handle, keys, agent_only: true });
   return r.ok ? { code: 0, out: "", err: "" } : { code: 1, out: "", err: r.error.message };
 }

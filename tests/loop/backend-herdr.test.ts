@@ -244,6 +244,21 @@ if ("skip" in got) {
       for (const id of [again, other]) await b.call("terminal.close", { id });
     }, 30_000);
 
+    // U32: the launch line execs the agent, so an agent that exits by itself (`/exit`) ends the pane's
+    // process: herdr closes the pane and its terminal leaves the list, read gone as after a kill. No shell
+    // is left behind to type into, so herdr needs no at_shell.
+    test("a launch line that execs a program which exits by itself takes the terminal off the list (U32)", async () => {
+      const b = checked(herdrBackend(srv.socket));
+      const a = await b.call("terminal.create", { cwd: dir, label: "exits", group: `sq-${process.pid}-exit` });
+      if (!a.ok) throw new Error(a.error.message);
+      const id = a.terminal.id;
+      expect(await b.call("terminal.send", { id, text: "exec sleep 1", submit: true })).toMatchObject({ ok: true });
+      const listed = async () => { const l = await b.call("terminal.list", {}); return l.ok && l.terminals.some((t) => t.id === id); };
+      const end = Date.now() + 15_000;
+      while (await listed() && Date.now() < end) await Bun.sleep(250);
+      expect(await listed()).toBe(false);
+    }, 30_000);
+
     test("a project's backend starts its server on the first create; a new client finds it; a gone server reads empty and starts again", async () => {
       const project = `realp-${process.pid}`, stateRoot = join(dir, "pstate");
       const opts = { stateRoot, bin, home, shell: "/bin/bash", maxRuntimeS: MAX_RUNTIME_S };

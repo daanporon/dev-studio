@@ -20,6 +20,9 @@
 // Claude's status line keeps the window fresh long after the last word). A shell left open after
 // its agent died is never the agent: presence and the decider read the walk alone (decide.ts walkReality).
 // A member whose terminal is not listed is gone (a stamp, not a delete); a failed list stamps nothing.
+// U32: a terminal the backend lists `at_shell` (its foreground is a shell: the exec'd agent exited, or the
+// launch never reached it) reads as the walk finding no agent, whatever runs elsewhere in its folder, once it is
+// SHELL_GRACE_S old (a fresh terminal is a shell until its launch line runs): the decider restarts it as after a crash.
 // Only rows of members of these squads are written or marked gone here. A member wanted gone is still read
 // until its status is gone: its close needs the closed terminal seen gone (decide.ts walkReality none).
 import type { Observer, TickCtx } from "../core/plugins.ts";
@@ -41,6 +44,9 @@ export type ContractObserverOpts = {
 };
 
 type Seen = { m: Row; path: string; t: Terminal | null; others: Terminal[] };
+export const SHELL_GRACE_S = 30;
+// U32: the member's terminal is back at its shell, and has been past its launch.
+export const backAtShell = (t: Terminal, now: number): boolean => t.at_shell === true && now - t.created_at >= SHELL_GRACE_S;
 type Group = { topic: string; backend: string; members: Row[]; studio?: boolean };
 type Walk2 = { main: Map<string, Walk>; subs: Map<string, SubAgent[]> };
 
@@ -202,6 +208,7 @@ function write(store: Store, project: string, topic: string, s: Seen, r: { out: 
     ran = { walk, agent: main?.agent ?? null, account: main?.account ?? null, account_at: now, pid: main?.pid ?? null,
       started_at: main?.start ?? null, rss_kb: main?.rss ?? null, live_model: live.model, live_effort: live.effort, sub_agents: sub !== "[]" ? sub : null };
   }
+  if (backAtShell(s.t, now)) ran = { ...ran, walk: "none", agent: null, pid: null, started_at: null, rss_kb: null, account_at: now };
   const walk = String(ran.walk ?? prev?.walk ?? "unknown");
   const tail = r.tail ?? String(prev?.tail ?? "");
   const tr = transcriptRead(store, project, wt);

@@ -230,6 +230,25 @@ wait_for 30 "the side Builder was typed the poke" typed
 has "the side's terminal was typed the poke's last line" "line 40 of a long multi-line poke" "$(side_pane)"
 if nonempty "SELECT 1 FROM events WHERE kind = 'refusal' AND payload LIKE '%not sent%'"; then bad "the long poke was refused"; else good; fi
 
+# U32: u1's window drops back to a shell while a process named claude still runs in its folder. The side reads
+# its pane as the agent gone: a poke types nothing into the shell, and main starts u1 again on the side.
+U1_PID="$(cat "$TMP/agents/builder-u1/pid")"; U1_CWD="$(cat "$TMP/agents/builder-u1/cwd")"
+U1_PANE="$(q "SELECT handle FROM observed_terminals WHERE host = 'laptop' AND wt = '$(member_col u1 wt)' AND gone_at IS NULL ORDER BY observed_at DESC LIMIT 1")"
+U1_PANE="${U1_PANE#laptop:}"
+has "u1's terminal is a tmux pane" "%" "$U1_PANE"
+BASH_BIN="$(command -v bash)"
+TMUX_TMPDIR="$TMP/tmux" tmux -L ds-fx respawn-pane -k -c "$U1_CWD" -t "$U1_PANE" \
+  "'$TMP/claude-bin/claude' -c 'sleep 90; :' & exec '$BASH_BIN' --norc --noprofile -i"
+echo "a poke into a shell" > "$TMP/shell-poke.txt"
+driver poke "$(member_col u1 wt)" "$TMP/shell-poke.txt" >/dev/null
+shell_refused() { nonempty "SELECT 1 FROM refusals WHERE text LIKE '%back at its shell%'"; }
+wait_for 60 "the poke into u1's shell was refused" shell_refused
+u1_restarted() { [ -f "$TMP/agents/builder-u1/pid" ] && [ "$(cat "$TMP/agents/builder-u1/pid")" != "$U1_PID" ]; }
+wait_for 120 "u1 back at its shell was started again on the side" u1_restarted
+if TMUX_TMPDIR="$TMP/tmux" tmux -L ds-fx capture-pane -p -t "$U1_PANE" 2>/dev/null | grep -qF "a poke into a shell"; then
+  bad "the poke was typed into u1's shell"
+else good; fi
+
 # --- 2. a second side Builder pushes work, then the link is cut --------------------------------------
 # u1 is finished: its Builder is closed, as after a merge, so the cut below finds one live side member.
 driver gone u1
