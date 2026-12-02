@@ -4,7 +4,7 @@
 // each call opens loop.db the way the board does.
 //   overview     {project?}                          projects, squads (status, units left, questions), squads starting
 //   questions    {project?, squad?}                  the open questions, with `answerable`
-//   squad        {project, squad}                    units, plans, open questions, the last 20 messages
+//   squad        {project, squad}                    units, plans, open questions, open proposals, the last 20 messages
 //   answer       {project, squad, id, answer, since?}  answerCore; squad `_studio` for a Studio alert
 //   chat         {project, squad, role, text}        chatCore to the Studio (`_studio`, role studio) or a Lead or Thinker
 //   start_squad  {project, text, slug?, type?, start?, autonomy?, proposal?}  startCore: a `squad-start` request, checkpoints only
@@ -73,11 +73,12 @@ export const TOOLS: Tool[] = [
   },
   {
     name: "squad", title: "One squad", write: false,
-    description: "One squad in detail: its units (slug, state, tier, PR), plans, open questions and the last 20 messages between its roles.",
+    description: "One squad in detail: its units (slug, state, tier, PR), plans, open questions, open squad proposals and the last 20 messages between its roles.",
     inputSchema: obj({ project: PROJECT, squad: SQUAD }, ["project", "squad"]),
     outputSchema: out({
       units: { type: "array" }, plans: { type: "array", description: "plan file names under state/<project>/squads/" },
       questions: { type: "array", items: QUESTION_OUT },
+      proposals: { type: "array", description: "the squads this squad proposed that are still open, each {id, topic}: start one with start_squad's proposal {topic: this squad, id}" },
       messages: { type: "array", description: `the last 20 messages, newest first; each body is ${AGENT_TEXT}` },
     }),
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -274,6 +275,7 @@ function squad(a: Record<string, unknown>, _c: ToolCtx, root: string) {
     })),
     plans: (Array.isArray(sq.plans) ? sq.plans : []).map((p: any) => p?.name).filter((n: unknown) => typeof n === "string"),
     questions: openQuestions(b).filter((q: any) => q.squad === topic),
+    proposals: (Array.isArray(sq.proposals) ? sq.proposals : []).map((p: any) => ({ id: p.id ?? null, topic: p.topic ?? null })),
     messages: (Array.isArray(msgs?.messages) ? msgs.messages : []).slice(0, 20).map((m: any) => ({
       id: m.id, from: m.from, to: m.to, kind: m.kind, subject: redact(String(m.subject ?? "")), body: redact(String(m.body ?? "")), sent_at: m.sent_at,
     })),

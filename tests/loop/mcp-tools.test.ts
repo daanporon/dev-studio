@@ -108,12 +108,13 @@ describe("mcp tools", () => {
       .toMatchObject({ isError: true, content: [{ text: "an lfg squad (no plan approval) can only be started on the board" }] });
   });
 
-  test("start_squad with a proposal files the ref; one the squad does not hold is refused, naming it", () => {
+  test("squad lists open proposals; start_squad with one files the ref; one the squad does not hold is refused, naming it", () => {
     const { root, s } = fx();
     expect(call(root, "start_squad", { project: "demo", text: "fix it", proposal: { topic: "sq", id: "p1" } }))
       .toMatchObject({ isError: true, content: [{ text: "squad sq has no proposal p1 in demo" }] });
     const doc = { status: "running", proposed_squads: [{ id: "p1", topic: "fix-it", repo: "demo", framing: "fix it", status: "proposed" }] };
     s.db.run("UPDATE squads SET doc = ?, status = 'running' WHERE project = 'demo' AND topic = 'sq'", [JSON.stringify(doc)]);
+    expect(call(root, "squad", { project: "demo", squad: "sq" }).structuredContent.proposals).toEqual([{ id: "p1", topic: "fix-it" }]);
     const r = call(root, "start_squad", { project: "demo", text: "fix it", proposal: { topic: "sq", id: "p1" } }).structuredContent;
     expect(JSON.parse(String(req(s, r.request).payload))).toMatchObject({ proposal: { topic: "sq", id: "p1" }, by: VIA });
   });

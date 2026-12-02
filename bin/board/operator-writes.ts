@@ -286,6 +286,12 @@ export function startCore(s: Store, b: any, via: string, o: WriteOpts = {}): Row
   return file(s, "squad-start", { ...sf, by: via }, via, { project });
 }
 
+// A squad-start filed for this proposal and not yet done. The board's Dismiss refuses it too, so a start and a dismiss
+// of one proposal are never both pending.
+export const startingProposal = (s: Store, project: string, ref: ProposalRef): boolean =>
+  !!one(s, `SELECT id FROM requests WHERE kind = 'squad-start' AND project = ? AND done_at IS NULL
+    AND json_extract(payload, '$.proposal.topic') = ? AND json_extract(payload, '$.proposal.id') = ?`, project, ref.topic, ref.id);
+
 // squad-proposal-handoff U2: a Start that answers a proposal is refused, before anything is filed, unless the proposal is
 // open in a live squad of this project, for this project's repo, and no start or dismiss of it is still pending.
 function checkProposal(s: Store, project: string, ref: ProposalRef) {
@@ -295,8 +301,6 @@ function checkProposal(s: Store, project: string, ref: ProposalRef) {
   const home = (s.get("projects", { label: project }) as Row | null)?.home_repo;
   if (!sameRepo(p.repo, { home, label: project, squadRepo: found!.squad.repo }))
     no(409, `proposal ${ref.id} is for another repo (${String(p.repo ?? "none")}): start it from a terminal`);
-  if (one(s, `SELECT id FROM requests WHERE kind = 'squad-start' AND project = ? AND done_at IS NULL
-      AND json_extract(payload, '$.proposal.topic') = ? AND json_extract(payload, '$.proposal.id') = ?`, project, ref.topic, ref.id))
-    no(409, `already starting proposal ${ref.id}`);
+  if (startingProposal(s, project, ref)) no(409, `already starting proposal ${ref.id}`);
   if (pendingReq(s, "proposal-dismiss", project, ref.topic, "id", ref.id)) no(409, `proposal ${ref.id} is being dismissed`);
 }

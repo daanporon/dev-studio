@@ -1075,13 +1075,14 @@ eq "request: a slug an open start holds is 409" "$(req "{\"project\":\"$LBL\",\"
 ff
 eq "request: start passes backend"  "$(dbq "SELECT json_extract(want_payload, '\$.backend') AS b FROM squads WHERE project = '$LBL' AND topic = 'on-orca'")" '[{"b":"orca"}]'
 # squad-proposal-handoff U2: a Start that answers an open proposal is 202 and the loop marks it spawned as the squad it
-# started; a dismissed proposal, or one a start already holds, is 409.
+# started; a dismissed proposal, or one a start already holds, is 409, and so is a Dismiss of the one a start holds.
 PROPS='[{"id":"p1","topic":"fix-x","repo":"'"$LBL"'","framing":"fix x","status":"proposed"},{"id":"p2","topic":"fix-y","repo":"'"$LBL"'","framing":"fix y","status":"dismissed"}]'
 dbw "INSERT INTO squads (project, topic, status, repo, observed_at, updated_at, doc) VALUES ('$LBL', 'prop-sq', 'running', '$LBL', 1, 1, '{\"status\":\"running\",\"proposed_squads\":$PROPS}')"
 pstart(){ req "{\"project\":\"$LBL\",\"action\":\"start\",\"text\":\"fix $1\",\"slug\":\"fix-$1\",\"proposal\":{\"topic\":\"prop-sq\",\"id\":\"$2\"}}"; }
 eq "request: start answering an open proposal is 202" "$(pstart x p1)" "202"
 eq "request: start answering a dismissed proposal is 409" "$(pstart y p2)" "409"
 eq "request: a second start of the same proposal is 409" "$(pstart z p1)" "409"
+eq "proposal: Dismiss of a proposal a pending start holds is 409" "$(pdp "{\"project\":\"$LBL\",\"topic\":\"prop-sq\",\"id\":\"p1\"}")" "409"
 DS_SEND_ROLE=true ff
 eq "request: the proposal is spawned as the squad it started" "$(dbq "SELECT json_extract(doc, '\$.proposed_squads[0].status') || '/' || json_extract(doc, '\$.proposed_squads[0].spawned_as') AS v FROM squads WHERE project = '$LBL' AND topic = 'prop-sq'" | jq -r '.[0].v')" "spawned/fix-x"
 DS_STATE_ROOT="$DBR" bun -e 'import { open } from "'"$ROOT"'/bin/loop/core/store.ts"; import { doneRequests } from "'"$ROOT"'/bin/loop/db/import-json.ts"; const s = open(); doneRequests(s, s.root, process.argv[1]); s.close();' "$LBL"
