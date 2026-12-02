@@ -86,6 +86,7 @@ const USAGE = `usage: squad-state.sh <file> <command> [args]
   set-autonomy     <checkpoints|lfg>
   set-status       <running|blocked|waiting-on-you|suspended|done|failed>   (done refuses while a feature squad has a unit dispatched, planned or held — a unit is done when its PR merges)
   enqueue-question <id> <asker> <blocking:true|false> <question> [card_wt] [suggestion] [why] [options A|B|C] [title] [choices JSON [{label,does}]] [picker JSON {source,tool_use_id,transcript_path,picker_answerable}] [pr number] [doc_path]
+  question         <id>    (prints the latest asking of <id> as JSON: its entry plus status open|answered and answer; exit 1 if there is none)
   resolve-question <id> [--answer <text>] [--via terminal|picker|board|reality]   (clears card_wt's NEEDS YOU note once no open question uses it; the loop's store keeps the answer)
   answered-questions [--limit N] [--before <seq>]   (answered questions, newest first: seq\\tid\\tanswered_at\\tvia\\ttitle\\tanswer; none before the loop's switch)
   log-assumption   <decision> <rationale>`;
@@ -220,6 +221,7 @@ interface Backend {
   update<T>(fn: (doc: Doc) => T, answer?: Answer): T;   // load, change, save — all or nothing
   sibling(squad: string): Doc | null;                   // another squad of the same label dir
   answered(opts: { limit?: number; before?: number }): Doc[];
+  asking(id: string): Doc | null;                       // the latest asking of an id: entry + status + answer
 }
 
 function fileText(file: string): string | null {   // null: missing or empty -> a first write
@@ -235,6 +237,12 @@ function fileText(file: string): string | null {   // null: missing or empty -> 
 const fileDoc = (file: string): Doc => JSON.parse(fileText(file) ?? DEFAULT);
 function siblingDoc(file: string, squad: string): Doc | null {
   try { const d = JSON.parse(readFileSync(join(dirname(file), `${squad}.json`), "utf8")); return truthy(d) ? d : null; } catch { return null; }
+}
+
+// An id still in waiting_on_you, for a squad with no question rows.
+function openAsking(doc: Doc, id: string): Doc | null {
+  const e = arr(doc.waiting_on_you).filter((q) => q?.id === id).pop();
+  return e ? { ...e, status: "open", answer: null } : null;
 }
 
 class JsonBackend implements Backend {
@@ -259,6 +267,7 @@ class JsonBackend implements Backend {
   }
   sibling(squad: string) { return siblingDoc(this.file, squad); }
   answered() { return []; }
+  asking(id: string) { return openAsking(this.load(), id); }
 }
 
 class StoreBackend implements Backend {
@@ -297,6 +306,10 @@ class StoreBackend implements Backend {
     return this.row(squad) ?? siblingDoc(this.file, squad);
   }
   answered(opts: { limit?: number; before?: number }) { return questions.list(this.store, this.project, this.topic, opts); }
+  asking(id: string) {
+    const r = questions.latest(this.store, this.project, this.topic, id);
+    return r ? { ...(questions.entryOf(r) as Doc), status: r.status, answer: r.answer } : openAsking(this.load(), id);
+  }
 }
 
 // The store serves <state root>/<project>/squads/<topic>.json once the root carries the migrated mark.
@@ -1173,6 +1186,12 @@ function main(argv: string[]): void {
         if (r.status !== 0) warn(`squad-state: answered, but could not clear the NEEDS YOU note on ${wt}`);
       }
       return;
+    }
+    case "question": {
+      need(1);
+      const q = b.asking(a[0]);
+      if (!q) die(1, `squad-state: question: no open or answered question '${a[0]}' in this squad`);
+      return say(JSON.stringify(q));
     }
     case "answered-questions": {
       const opts: { limit?: number; before?: number } = {};

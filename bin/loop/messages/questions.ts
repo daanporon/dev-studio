@@ -78,6 +78,12 @@ export function pressing(store: Store, project: string, squad: string): Row[] {
     ORDER BY q.seq`).all(project, squad) as Row[];
 }
 
+// The newest asking of an id that is still open or was answered (a dropped one is neither).
+export function latest(store: Store, project: string, squad: string, id: string): Row | null {
+  return store.db.query("SELECT * FROM questions WHERE project = ? AND squad = ? AND id = ? AND status IN ('open', 'answered') ORDER BY seq DESC LIMIT 1")
+    .get(project, squad, id) as Row | null;
+}
+
 // An open row as its waiting_on_you entry: every row keeps the entry it was written from.
 export const entryOf = (r: Row): unknown => JSON.parse(String(r.doc));
 

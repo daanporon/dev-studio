@@ -411,7 +411,7 @@ cat > "$H/proof/ask.sh" <<EOF
 # ask.sh <question id>: raise one operator question on the hermetic root.
 export DS_STATE_ROOT="$S"
 rc=0
-"$H/bin/role/ask-operator.sh" "$SF" "\$1" builder false --title "proof question \$1" --question "A throwaway proof question." \\
+"$H/bin/role/ask-operator.sh" "$SF" "\$1" builder false --title "proof question \$1" --question "A throwaway proof question." --separate \\
   --option yes "the proof goes on" --option no "the proof goes on too" --recommend 1 --why "automated proof" || rc=\$?
 # 3: on the board, only the card note failed.
 [ "\$rc" = 3 ] && exit 0
