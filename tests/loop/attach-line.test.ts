@@ -53,7 +53,7 @@ describe("attachLine", () => {
     process.env.DS_HERDR_BIN = bin;
     const h = herdrPlace("/r", "proj");
     expect(herdrAttach("proj", "/r", "box")).toBe(
-      `on this host:  ${bin} --session ${h.session}\n  from another machine (herdr ${HERDR_VERSION} there too):  HERDR_REMOTE_BINARY=${bin} herdr --remote <you>@box --session ${h.session}\n  (leave with ctrl+b q, not Ctrl+C: keys go to the agent; if herdr offers to restart the server, answer No: it would stop every agent)`,
+      `on this host:  ${bin} --session ${h.session}\n  from another machine (herdr ${HERDR_VERSION} there too):  HERDR_REMOTE_BINARY=${bin} herdr --remote <you>@box --session ${h.session}\n  (leave with Ctrl+Q, not Ctrl+C: keys go to the agent; if herdr offers to restart the server, answer No: it would stop every agent)`,
     );
   });
   test("herdr falls back to the bare name when DS_HERDR_BIN names a missing file", () => {

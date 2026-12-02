@@ -22,5 +22,5 @@ export function attachLine(backend: string, project: string, root: string, id: s
  *  local herdr must speak the same protocol (the pinned release). */
 export function herdrAttach(project: string, root: string, host = hostname()): string {
   const { session } = herdrPlace(root, project), bin = herdrBin() ?? "herdr";
-  return `on this host:  ${bin} --session ${session}\n  from another machine (herdr ${HERDR_VERSION} there too):  HERDR_REMOTE_BINARY=${bin} herdr --remote <you>@${host} --session ${session}\n  (leave with ctrl+b q, not Ctrl+C: keys go to the agent; if herdr offers to restart the server, answer No: it would stop every agent)`;
+  return `on this host:  ${bin} --session ${session}\n  from another machine (herdr ${HERDR_VERSION} there too):  HERDR_REMOTE_BINARY=${bin} herdr --remote <you>@${host} --session ${session}\n  (leave with Ctrl+Q, not Ctrl+C: keys go to the agent; if herdr offers to restart the server, answer No: it would stop every agent)`;
 }

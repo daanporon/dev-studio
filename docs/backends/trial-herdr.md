@@ -25,7 +25,8 @@ Record is thin. The run is in the "Record" section below.
    project's server: the user unit `ds-herdr-<trial>` (`systemctl --user status ds-herdr-<trial>`), files in
    `state/<trial>/loop/herdr/`.
 2. Check the layout: one herdr workspace for the squad, one tab per member. Attach to look at it with
-   `HERDR_SOCKET_PATH=state/<trial>/loop/herdr/herdr.sock HERDR_SESSION=ds-herdr-<trial> <herdr bin>`.
+   the line `ds team --switch` prints (`<herdr bin> --session ds-herdr-<trial>`, or `herdr --remote` from another
+   machine). Leave with Ctrl+Q, never Ctrl+C: keys typed in the view go to the focused agent.
 2b. **Idle reads idle.** With a member at its prompt showing Claude's grey suggestion (it appears after a turn),
    check `ds observed workers --project <trial>` reads it `idle` (not `unknown`) and a board chat to it is sent, not held
    at "text at the prompt". Type a few real characters in its prompt: it must read as a draft and hold the chat.
@@ -120,7 +121,7 @@ for what the first run left open: the states at the hard moments, and reaching t
 
       on this host:  <pinned herdr> --session ds-herdr-<p>
       from another machine (herdr 0.9.5 there too):  HERDR_REMOTE_BINARY=<pinned herdr> herdr --remote <you>@<host> --session ds-herdr-<p>
-      (leave with ctrl+b q, not Ctrl+C: keys go to the agent; if herdr offers to restart the server, answer No: it would stop every agent)
+      (leave with Ctrl+Q, not Ctrl+C: keys go to the agent; if herdr offers to restart the server, answer No: it would stop every agent)
 
 - **Live check (step c, 2026-12-02), passed.** On the host, `<pinned herdr> --session ds-herdr-herdr-check` reached
   the loop's server once the session folder was linked (by hand: the live loop ran main). From the operator's other
@@ -137,7 +138,7 @@ for what the first run left open: the states at the hard moments, and reaching t
   - **Ctrl+C reaches a live pane.** To leave the remote view the operator typed Ctrl+C. herdr passed it to the
     focused pane, Builder u2's Claude, which quit (`pane.exit` code 0 at 10:35:44Z, 11 s after it read a Lead message;
     its PR #384 was open). Its tab left the list. The loop wanted to restart it in its babysit phase (`pick` #1010580),
-    held by the host-load gate (load 250%). No other member was touched. Leave herdr with its detach key, `ctrl+b q`, not
+    held by the host-load gate (load 250%). No other member was touched. Leave herdr with its detach key, Ctrl+Q (confirmed by the operator), not
     Ctrl+C: anything typed in the view goes to an agent. The printed line now says so.
   - **Host name:** the printed line fills `<host>` with the machine's own hostname. The operator's ssh name for it
     was different, so use the name your ssh knows the host by.
