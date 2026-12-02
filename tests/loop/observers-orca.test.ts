@@ -99,6 +99,11 @@ describe("orca observer", () => {
   });
 
   test("U55: each worker's live account, from the agent processes in its worktree; read every 30 s, kept when a read fails", async () => {
+    // The 30 s cadence is the default: a DS_LOOP_LIVE_ACCOUNT_S another file in this bun process left set
+    // (the pause fixtures walk every tick) made the T + 45 read due on CI.
+    const keep = process.env.DS_LOOP_LIVE_ACCOUNT_S;
+    delete process.env.DS_LOOP_LIVE_ACCOUNT_S;
+    try {
     const s = imported(), o = FakeOrca.recorded(RECORDED), l = loopOf(s, o), P = "/home/user/orca/workspaces/demo";
     const acct = () => Object.fromEntries(Object.entries(workers(s)).map(([wt, r]) => [wt, [r.account, r.account_at]]));
     await l.tick(T);   // the read fails: nothing known
@@ -119,6 +124,7 @@ describe("orca observer", () => {
     await l.tick(T + 60);   // due, the read fails: kept, and account_at says how old
     expect(acct()[LEAD]).toEqual(["acct-b", T + 30]);
     expect(errors(s)).toEqual([]);
+    } finally { if (keep === undefined) delete process.env.DS_LOOP_LIVE_ACCOUNT_S; else process.env.DS_LOOP_LIVE_ACCOUNT_S = keep; }
   });
 
   test("U90: a worker shows every agent it runs: sub lines fill sub_agents, never the main account", async () => {

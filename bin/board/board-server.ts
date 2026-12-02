@@ -138,7 +138,7 @@ import { nameProblem } from "../lib/account-folder.ts";
 import { dropLoginCode, loginCodeProblem } from "../lib/account-login-code.ts";
 import { lavishUp } from "../loop/io/lavish-up.ts";
 import { servePage, serveReview } from "./saved-pages.ts";
-import { MAX_BODY, NAME, OperatorRefusal, answerCore, answerFields, askCore, askFields, seenCore, seenFields, chatCore, chatFields, chatTarget as coreChatTarget, noMember, oneLine, startCore, startFields, type ChatTarget } from "./operator-writes.ts";
+import { MAX_BODY, NAME, OperatorRefusal, answerCore, answerFields, askCore, askFields, seenCore, seenFields, chatCore, chatFields, chatTarget as coreChatTarget, noMember, oneLine, startCore, startFields, startingProposal, type ChatTarget } from "./operator-writes.ts";
 import { dbPath, open, openReadOnly, stateRoot, type Row, type Store } from "../loop/core/store.ts";
 import { checkExportText, exportTransfer, IMPORT_FILES, planImport, readGet, SettingsError, type ImportSource } from "../loop/settings/settings.ts";
 import { canRestartRole } from "../loop/pause/restart-roles.ts";
@@ -1273,6 +1273,7 @@ async function proposalPost(req: Request) {
     if (!openProposal(p)) no(409, `proposal ${id} is already ${p.status}`);
     if (one(s, "SELECT id FROM requests WHERE kind = 'proposal-dismiss' AND project = ? AND squad IS ? AND done_at IS NULL AND json_extract(payload, '$.id') = ?", project, topic, id))
       no(409, "already requested — waiting for the loop");
+    if (startingProposal(s, project, { topic, id })) no(409, `already starting proposal ${id}`);
     return board(s, "proposal-dismiss", { id, why }, { project, squad: topic });
   });
 }
