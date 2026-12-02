@@ -7,14 +7,14 @@
 // U16c: the loop's per-project backend (projectHerdr: the server started on the first create only, the
 // binary from herdrBin) and the resolvers that make it (contracts.ts, contract-roles.ts).
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { KEYS, checked } from "../../bin/backend/contract.ts";
 import {
   HERDR_CAPS, HERDR_PROTOCOL, agentState, fetchHerdr, groupKey, herdrBackend, herdrConfig, herdrKey, metaTokens,
-  herdrBin, herdrPinnedDir, projectHerdr, rpc, startHerdr, tail, tokensMeta,
+  herdrBin, herdrPinnedDir, herdrSessionDir, linkHerdrSession, projectHerdr, rpc, startHerdr, tail, tokensMeta,
 } from "../../bin/backend/herdr.ts";
 import { contracts } from "../../bin/loop/squad/contracts.ts";
 import { makeBackend } from "../../bin/lib/contract-roles.ts";
@@ -112,6 +112,40 @@ describe("herdr protocol pin", () => {
   });
 });
 
+describe("herdr's session folder (U33)", () => {
+  test("is under XDG_CONFIG_HOME, else HOME/.config", () => {
+    expect(herdrSessionDir("ds-herdr-p", { HOME: "/h" })).toBe("/h/.config/herdr/sessions/ds-herdr-p");
+    expect(herdrSessionDir("ds-herdr-p", { HOME: "/h", XDG_CONFIG_HOME: "/x" })).toBe("/x/herdr/sessions/ds-herdr-p");
+  });
+  test("links the server's sockets, replacing a wrong link and a dead file, and is idempotent", async () => {
+    const home = join(dir, "linkhome"), srvDir = join(dir, "linksrv");
+    mkdirSync(srvDir, { recursive: true });
+    for (const f of ["herdr.sock", "herdr-client.sock"]) writeFileSync(join(srvDir, f), "");
+    const sdir = herdrSessionDir("ds-herdr-l", { HOME: home });
+    mkdirSync(sdir, { recursive: true });
+    symlinkSync(join(dir, "elsewhere.sock"), join(sdir, "herdr.sock"));
+    writeFileSync(join(sdir, "herdr-client.sock"), "");   // a dead socket file: nothing answers on it
+    await linkHerdrSession(srvDir, "ds-herdr-l", { HOME: home });
+    await linkHerdrSession(srvDir, "ds-herdr-l", { HOME: home });
+    expect(readlinkSync(join(sdir, "herdr.sock"))).toBe(join(srvDir, "herdr.sock"));
+    expect(readlinkSync(join(sdir, "herdr-client.sock"))).toBe(join(srvDir, "herdr-client.sock"));
+  });
+  test("links nothing for a socket the server does not have", async () => {
+    const home = join(dir, "linkhome2"), srvDir = join(dir, "linksrv2");
+    mkdirSync(srvDir, { recursive: true });
+    await linkHerdrSession(srvDir, "ds-herdr-m", { HOME: home });
+    expect(existsSync(herdrSessionDir("ds-herdr-m", { HOME: home }))).toBe(false);   // not even the folder
+  });
+  test("a project's backend made on a server an older loop started links it at once, before any create", () => {
+    const home = join(dir, "linkhome3"), stateRoot = join(dir, "linkstate3");
+    const srvDir = join(stateRoot, "olderp", "loop", "herdr");
+    mkdirSync(srvDir, { recursive: true });
+    writeFileSync(join(srvDir, "herdr.sock"), "");
+    const b = projectHerdr("olderp", { stateRoot, bin: join(dir, "never-run"), home });
+    expect(readlinkSync(join(herdrSessionDir("ds-herdr-olderp", { HOME: home }), "herdr.sock"))).toBe(b.socket);
+  });
+});
+
 describe("herdr for a project, no server", () => {
   test("herdrBin: DS_HERDR_BIN, else the pinned install, else PATH", () => {
     const data = join(dir, "data"), pinned = join(herdrPinnedDir(undefined, { XDG_DATA_HOME: data }), "herdr");
@@ -146,7 +180,7 @@ describe("herdr for a project, no server", () => {
     const srv = createServer((c) => { held.push(c); });   // takes the connection, never answers
     await new Promise<void>((r) => srv.listen(join(sockDir, "herdr.sock"), r));
     try {
-      const b = projectHerdr(project, { stateRoot, bin: join(dir, "never-run"), timeoutMs: 300 });
+      const b = projectHerdr(project, { stateRoot, bin: join(dir, "never-run"), home: join(dir, "slow-home"), timeoutMs: 300 });
       const l = await b.call("terminal.list", {});
       expect(l.ok ? "ok" : l.error.code).toBe("failed");
       expect(await b.ensureServer()).toBeNull();
@@ -184,12 +218,12 @@ if ("skip" in got) {
   console.log(`backend-herdr: the herdr server cases are skipped: ${got.skip}`);
   describe("herdr server", () => { test.skip(`conformance and layout B (skipped: ${got.skip})`, () => {}); });
 } else {
-  const bin = got.bin, home = join(dir, "home");
+  const bin = got.bin, home = join(dir, "h"); // short: a unix socket path holds about 108 bytes
   // A killed or timed-out run skips afterAll: an exit guard stops the units synchronously, and
   // RuntimeMaxSec ends them even when the guard never ran (SIGKILL of the test process).
   const MAX_RUNTIME_S = 1800;
   process.env.DS_HERDR_MAX_RUNTIME_S = String(MAX_RUNTIME_S);
-  const srv = await startHerdr({ bin, dir: join(dir, "srv"), name: `test-herdr-${process.pid}-${Date.now()}`, home, shell: "/bin/bash", maxRuntimeS: MAX_RUNTIME_S });
+  const srv = await startHerdr({ bin, dir: join(dir, "srv"), name: `test-herdr-${process.pid}`, home, shell: "/bin/bash", maxRuntimeS: MAX_RUNTIME_S, link: true });
   afterAll(() => stopServer(srv.handle));
   const svDir = join(dir, "sv"), svName = `test-herdr-sv-${process.pid}-${Date.now()}`, svLog = join(svDir, "server.log");
   const guard = () => {
@@ -276,7 +310,7 @@ if ("skip" in got) {
         expect((await again.call("terminal.list", {})).ok && (await again.call("terminal.list", {}) as { terminals: { id: string; gen: string | null }[] }).terminals.map((t) => [t.id, t.gen])).toEqual([[a.terminal.id, "g1"]]);
         expect(await again.ensureServer()).toBeNull();
         // The trial's sampler reads the same server and prints one line per terminal.
-        const sampled = Bun.spawnSync(["bun", join(import.meta.dir, "../../bin/backend/herdr.ts"), "states", stateRoot, project]);
+        const sampled = Bun.spawnSync(["bun", join(import.meta.dir, "../../bin/backend/herdr.ts"), "states", stateRoot, project], { env: { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, ".config") } });
         expect(sampled.exitCode).toBe(0);
         expect(sampled.stdout.toString().trim().split("\t").slice(1, 4)).toEqual([a.terminal.id, "sq/lead", "g1"]);
         // The server gone (a crash, an upgrade): reads are empty, the next create starts a new one.
@@ -288,6 +322,19 @@ if ("skip" in got) {
         await stopServer(again.server()!.handle);
       } finally { await stop().catch(() => {}); }
     }, 60_000);
+
+    test("herdr --session <the server's session> reaches the server, not a new one (U33)", async () => {
+      const sdir = herdrSessionDir(srv.session, { HOME: home });
+      expect(readlinkSync(join(sdir, "herdr.sock"))).toBe(srv.socket);
+      // The client socket appears after the server answers: a later link pass (every backend made) picks it up.
+      await linkHerdrSession(dirname(srv.socket), srv.session, { HOME: home });
+      const clientSock = join(dirname(srv.socket), "herdr-client.sock");
+      if (existsSync(clientSock)) expect(readlinkSync(join(sdir, "herdr-client.sock"))).toBe(clientSock);
+      const env: Record<string, string> = { PATH: process.env.PATH ?? "", HOME: home };
+      const r = Bun.spawnSync([bin, "--session", srv.session, "session", "list", "--json"], { env });
+      const listed = (JSON.parse(r.stdout.toString()).sessions as { name: string; running: boolean }[]).find((x) => x.name === srv.session);
+      expect(listed?.running).toBe(true);
+    });
 
     test("the server runs on the loop's config, in its own session", () => {
       expect(readFileSync(srv.config, "utf8")).toContain("resume_agents_on_restore = false");
