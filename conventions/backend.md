@@ -42,7 +42,7 @@ throws a `ContractError`; the conformance suite runs every backend through it.
 | `terminal.create` | `{cwd, env?, label, group?, parent?}` | `{terminal}` |
 | `terminal.list` | `{}` | `{terminals: [terminal]}` |
 | `terminal.close` | `{id}` | `{closed: boolean}` |
-| `terminal.send` | `{id, text?, keys?, submit?}` | `{delivery: "turn_started" \| "accepted"}` |
+| `terminal.send` | `{id, text?, keys?, submit?, agent_only?}` | `{delivery: "turn_started" \| "accepted"}` |
 | `terminal.read` | `{id, screen?, lines?}` | `{text}` |
 | `terminal.last_output` | `{id}` | `{at: epoch seconds \| null}` |
 | `agent.state` | `{id}` | `{state: "working" \| "waiting" \| "idle" \| "unknown"}` |
@@ -57,6 +57,10 @@ A **terminal** is `{id, cwd, label, group, parent, gen, created_at}`:
 - `group` echoes the request's `group` when `parents` is `groups`, else it is null. `parent` echoes the
   request's `parent` when `parents` is `native`, else it is null.
 - `created_at` is in epoch seconds.
+- `at_shell` (optional, U32) is `true` when the backend sees a shell in the terminal's foreground, so its
+  agent is gone. Only a backend that knows the foreground command (tmux) sets it; absent means not known.
+  The contract observer reads a terminal at its shell 30 s after its create as the agent gone (walk
+  `none`), and the loop restarts it as after a crash.
 
 The rules per op:
 
@@ -68,7 +72,9 @@ The rules per op:
 - `terminal.send` carries exactly one of `text` and `keys`. `submit` (text only) presses Enter after the
   text. `keys` are named keys (`Enter Escape Tab Backspace Up Down Left Right C-c C-d`) or one digit or
   lowercase letter (a menu pick), and there is at least one. The answer is `turn_started` only when the
-  backend saw the agent start a turn; otherwise it is `accepted`.
+  backend saw the agent start a turn; otherwise it is `accepted`. `agent_only` (U32) marks text for the
+  agent (a brief, a poke, a board chat): a backend that tells `at_shell` answers `failed` for a terminal at
+  its shell and types nothing. The launch line leaves it out.
 - `terminal.read` with `screen` gives the visible screen. Without it, it gives the scrollback too, at most
   `lines` lines.
 - `terminal.last_output` is the last time the terminal printed anything. It is null when it never did,
@@ -155,6 +161,10 @@ and as a server that outlives its caller. It also shows the checks catch an answ
   reads the input box (the lines between the screen's last two rules): text still there gets one more Enter,
   and still there after that fails with `typed but not submitted`. A send whose text already sits in the box
   presses Enter only. Keys go through `send-keys`.
+- `at_shell` (U32) is the pane's `pane_current_command` being a shell (bash, zsh, sh, fish and the like).
+  The launch line `exec`s the agent, so an agent that exits closes the window; a pane at its shell is a
+  launch that never reached the agent, or a window dropped back to one. An `agent_only` send checks the
+  pane first and fails with `the pane is back at its shell (<shell>), its agent is gone: nothing typed`.
 - `read` is `capture-pane`. `last_output` is the window's `window_activity`, because tmux 3.4 has no
   `pane_activity` and each window holds one pane.
 - No server, or a server with no session left, lists no terminals and answers `not_found` for an id.
@@ -265,6 +275,9 @@ runs a squad on it through `projectHerdr` (U16c, below), on a trial project only
   started with its own cwd and env. The group's first terminal makes the workspace and takes its first
   tab. A later one adds a tab. Closing the last tab closes the workspace. A terminal made without a
   group goes to one shared workspace.
+- **No `at_shell` (U32).** herdr exposes no foreground command, and needs none: the launch line `exec`s
+  the agent, so an agent that exits by itself (`/exit`) ends the pane's process, herdr closes the pane and
+  the terminal leaves the list, read gone as after a kill (`tests/loop/backend-herdr.test.ts`).
 - **Facts live in herdr.** Any client reads the same answers, so a new loop process, or a client after
   its caller is killed, sees the same terminals. The terminal id is the adapter's own (`h-<random>`),
   kept as the pane token `ds_id`, because herdr's pane ids (`w1:p2`) are positions that are not stable

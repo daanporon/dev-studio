@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stopServer, unitName } from "../../bin/backend/server-unit.ts";
-import { sessionName, tmuxArg, tmuxBackend } from "../../bin/backend/tmux.ts";
+import { isShell, sessionName, tmuxArg, tmuxBackend } from "../../bin/backend/tmux.ts";
 import { conformance } from "./backend-conformance.ts";
 
 const TMUX = Bun.which("tmux");
@@ -120,6 +120,26 @@ if (!TMUX) {
       await main.call("terminal.close", { id: t.terminal.id });
     });
 
+    test("a pane back at its shell lists at_shell and refuses an agent_only send; a pane running a program does neither (U32)", async () => {
+      const t = await main.call("terminal.create", { cwd: dir, label: "back-at-shell" });
+      if (!t.ok) throw new Error("create failed");
+      const id = t.terminal.id;
+      const listed = async () => { const l = await main.call("terminal.list", {}); return l.ok ? l.terminals.find((x) => x.id === id) : undefined; };
+      expect(await listed()).toMatchObject({ id, at_shell: true });
+      const refused = await main.call("terminal.send", { id, text: "echo typed-into-shell", submit: true, agent_only: true });
+      expect(refused.ok ? "ok" : refused.error.message).toMatch(/back at its shell \(sh\), its agent is gone: nothing typed/);
+      const keys = await main.call("terminal.send", { id, keys: ["x"], agent_only: true });
+      expect(keys.ok).toBe(false);
+      const screen = await main.call("terminal.read", { id });
+      expect(screen.ok && screen.text).not.toContain("typed-into-shell");
+      // The launch line is typed unmarked; once it execs a program the pane is no longer a shell.
+      expect((await main.call("terminal.send", { id, text: "exec sleep 300", submit: true })).ok).toBe(true);
+      for (let i = 0; i < 50 && (await listed())?.at_shell; i++) await Bun.sleep(100);
+      expect((await listed())?.at_shell).toBeUndefined();
+      expect((await main.call("terminal.send", { id, text: "x", agent_only: true })).ok).toBe(true);
+      await main.call("terminal.close", { id });
+    });
+
     test("a missing cwd fails the create", async () => {
       const c = await main.call("terminal.create", { cwd: join(dir, "nope"), label: "x" });
       expect(c.ok ? "ok" : c.error.code).toBe("failed");
@@ -130,6 +150,8 @@ if (!TMUX) {
       expect(tmuxArg("a;b")).toBe("a;b");
       expect(sessionName("sq.one:x")).toBe("sq_one_x");
       expect(sessionName("")).toBe("_ds");
+      for (const c of ["bash", "-bash", "zsh", "sh", "/bin/dash", "fish"]) expect(isShell(c)).toBe(true);
+      for (const c of ["claude", "node", "codex", "sleep", "", "2.1.50"]) expect(isShell(c)).toBe(false);
     });
   });
 }

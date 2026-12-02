@@ -17,6 +17,10 @@
 //
 // Capabilities: parents groups, state none (the loop-side reader gives state), turn_confirm none,
 // keys native.
+//
+// U32: a pane whose foreground is a shell (`pane_current_command` bash, zsh, sh, …) lists `at_shell: true`:
+// the agent the launch line exec'd is not there. A send marked `agent_only` (a poke, a chat) into such a pane
+// fails and types nothing; the launch line itself, typed into the fresh shell, is not marked.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { type Answer, type Backend, type Capabilities, type Failure, type Op, type Request, type Terminal, fail, okAnswer } from "./contract.ts";
@@ -52,6 +56,9 @@ const PANE_ID = /^%\d+$/;
 const NO_SERVER = /no server running|error connecting|server exited unexpectedly|lost server|no current target/i;
 const NOT_FOUND = /can't find (pane|window|session)/i;
 const DEFAULT_GROUP = "_ds";
+// U32: the commands that are a shell when they are a pane's foreground (a login shell shows as "-bash").
+const SHELLS = new Set(["bash", "zsh", "sh", "dash", "ash", "fish", "ksh", "mksh", "tcsh", "csh", "nu", "elvish", "xonsh"]);
+export const isShell = (cmd: string): boolean => SHELLS.has(cmd.trim().replace(/^-/, "").replace(/^.*\//, ""));
 // The contract's key names that tmux spells differently; any other key (a named one or a single
 // digit or letter) is the same word for tmux.
 const KEY_NAMES: Record<string, string> = { Backspace: "BSpace" };
@@ -156,8 +163,8 @@ export function tmuxBackend(o: TmuxOptions): TmuxBackend {
     if (!raw) return null;
     try { return JSON.parse(decodeURIComponent(raw)) as Meta; } catch { return null; }
   };
-  const asTerminal = (id: string, m: Meta): Terminal => ({
-    id, cwd: m.cwd, label: m.label, group: m.group, parent: null, gen: m.gen, created_at: m.created_at,
+  const asTerminal = (id: string, m: Meta, atShell = false): Terminal => ({
+    id, cwd: m.cwd, label: m.label, group: m.group, parent: null, gen: m.gen, created_at: m.created_at, ...(atShell ? { at_shell: true } : {}),
   });
   // Why a call on a terminal failed: gone (no such pane, or no server at all) or anything else.
   const missing = (r: Ran) => NOT_FOUND.test(r.err) || NO_SERVER.test(r.err);
@@ -188,13 +195,13 @@ export function tmuxBackend(o: TmuxOptions): TmuxBackend {
   }
 
   async function list(): Promise<Answer<"terminal.list">> {
-    const r = await run([["list-panes", "-a", "-F", "#{pane_id}\t#{@ds_meta}"]]);
+    const r = await run([["list-panes", "-a", "-F", "#{pane_id}\t#{@ds_meta}\t#{pane_current_command}"]]);
     if (r.code !== 0) return NO_SERVER.test(r.err) ? okAnswer("terminal.list", { terminals: [] }) : broke("list-panes", r);
     const terminals: Terminal[] = [];
     for (const line of r.out.split("\n")) {
-      const [id = "", raw = ""] = line.split("\t");
+      const [id = "", raw = "", cmd = ""] = line.split("\t");
       const m = PANE_ID.test(id) ? decode(raw) : null;
-      if (m) terminals.push(asTerminal(id, m));
+      if (m) terminals.push(asTerminal(id, m, isShell(cmd)));
     }
     return okAnswer("terminal.list", { terminals });
   }
@@ -207,8 +214,21 @@ export function tmuxBackend(o: TmuxOptions): TmuxBackend {
     return okAnswer("terminal.last_output", { at: Number.isFinite(at) && at > 0 ? at : null });
   }
 
+  // U32: the pane's foreground command when it is a shell, else null (a program runs, or tmux could not say).
+  async function shellIn(id: string): Promise<{ shell: string | null } | Failure> {
+    const r = await run([["list-panes", "-t", id, "-F", "#{pane_current_command}"]]);
+    if (r.code !== 0) return failed(id, "list-panes", r);
+    const cmd = r.out.trim().split("\n")[0] ?? "";
+    return { shell: isShell(cmd) ? cmd : null };
+  }
+
   async function send(req: Request<"terminal.send">): Promise<Answer<"terminal.send">> {
     const id = req.id;
+    if (req.agent_only) {
+      const f = await shellIn(id);
+      if ("ok" in f) return f;
+      if (f.shell) return fail("failed", `tmux ${id}: the pane is back at its shell (${f.shell}), its agent is gone: nothing typed`);
+    }
     if (req.keys) {
       const r = await run([["send-keys", "-t", id, ...req.keys.map((k) => KEY_NAMES[k] ?? k)]]);
       if (r.code !== 0) return failed(id, "send-keys", r);
