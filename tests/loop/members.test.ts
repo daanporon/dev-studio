@@ -22,7 +22,7 @@ function rig(o: Parameters<typeof seed>[0] = {}) {
   const r = seed(o);
   const between: (() => void)[] = [];
   const hook: Reconciler = { name: "between", run: () => { for (const f of between.splice(0)) f(); } };
-  const { tick } = r.loop([...fulfillers, members(r.orca), hook], fulfillers, [stateObserver()]);   // alerts.json back into rows
+  const { tick } = r.loop([...fulfillers, members(r.orca), hook], fulfillers, [stateObserver({ refreshAccounts: () => {}, tokenDir: join(r.d, ".tokens"), lavishDir: join(r.d, ".lavish"), lavishLog: join(r.d, "lavish.log") })]);   // alerts.json back into rows; nothing read or run on the host
   const check = async (at = r.now()) => { await r.look(at); return reconcile(r.ctx(), r.orca); };
   const cards = (kind: string) => {
     const f = join(r.s.root, "fx", "alerts.json");

@@ -33,12 +33,18 @@ const ENV = ["DS_STATE_ROOT", "DS_LOOP_RETRY_S", "DS_LOOP_LIVE_ACCOUNT_S", "DS_C
 // A launch line ran the agent: typed whole, or (U20a) as `exec bash '<file>'`.
 const launched = (l: string) => l.includes("claude --") || /^(?:\$ )?exec bash '/.test(l);
 
+let found: Record<string, string | undefined> | null = null;
+
 export type Seed = ReturnType<typeof seed>;
 export function seed(o: { caps?: Partial<Capabilities>; backend?: string } = {}) {
   const backend = o.backend ?? "tmux";
   const d = tempRoot("zzcontract-seed-");
-  const found = Object.fromEntries(ENV.map((k) => [k, process.env[k]]));
-  onTestEnd(() => { for (const k of ENV) { if (found[k] === undefined) delete process.env[k]; else process.env[k] = found[k]; } });
+  // The env as the test found it, saved by its first seed only: a case may seed twice (a later save would
+  // hold the first seed's values and put them back).
+  if (!found) {
+    const was = found = Object.fromEntries(ENV.map((k) => [k, process.env[k]]));
+    onTestEnd(() => { found = null; for (const k of ENV) { if (was[k] === undefined) delete process.env[k]; else process.env[k] = was[k]; } });
+  }
   cpSync(FIXTURE, d, { recursive: true });
   copyFileSync(VARIANT, join(d, "fx", "squads", "demo.json"));
   const home = join(d, ".home"); mkdirSync(home);
