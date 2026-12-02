@@ -268,8 +268,9 @@ describe("step 0: token spend", () => {
 });
 
 describe("step 5: runaway unit", () => {
-  // runaway <running unit's cache_write>: three done standard units at 2M, a hard one at 90M.
-  function runaway(cw: number, withDone = true) {
+  // runaway <running unit's weighted spend>: three done standard units at 2M, a hard one at 90M. The
+  // rows hold plain input, which weighs 1.
+  function runaway(spent: number, withDone = true) {
     const { s } = root();
     squad(s, "auth");
     const units: [string, string, string][] = [["d1", "done", "standard"], ["d2", "done", "standard"], ["d3", "done", "standard"], ["h1", "done", "hard"], ["u2", "dispatched", "standard"]];
@@ -278,7 +279,7 @@ describe("step 5: runaway unit", () => {
       unit(s, "auth", slug, st, tier, `id::/w/${slug}`);
       // U232: a figure counts as full when its Builder started inside the token window.
       s.upsert("members", { project: L, squad: "auth", wt: `id::/w/${slug}` }, { role: "builder", suffix: slug, status: "running", since: new Date((T - 3600) * 1000).toISOString(), observed_at: T, updated_at: T });
-      s.upsert("observed_tokens", { worker: `-w-${slug}`, model: "m" }, { topic: "auth", role: "builder", cache_write: slug === "u2" ? cw : slug === "h1" ? 90_000_000 : 2_000_000, observed_at: T });
+      s.upsert("observed_tokens", { worker: `-w-${slug}`, model: "m" }, { topic: "auth", role: "builder", input: slug === "u2" ? spent : slug === "h1" ? 90_000_000 : 2_000_000, observed_at: T });
     }
     return s;
   }
@@ -288,16 +289,16 @@ describe("step 5: runaway unit", () => {
     const a = alertsOf(await tick(T));
     expect(a.length, "runaway unit (7M vs median 2M): one alert").toBe(1);
     const p = a[0].payload as Row;
-    expect(p.text, "  names the unit, tokens and the median").toContain("u2 in auth has spent 7.0M");
+    expect(p.text, "  names the unit, tokens and the median").toContain("u2 in auth has spent 7.0M weighted tokens");
     expect(p.text, "  and the median").toContain("median 2.0M of 3 done standard units");
-    expect(a[0]).toMatchObject({ squad: "auth", subject: "unit-tokens.auth.u2", episode: "unit-tokens" });
-    expect(p, "unit-tokens alert: its own option").toMatchObject({ target: "squad", option: "looked at it", title: "Unit spending a lot", unit: "u2", id: `sweep-unit-tokens.auth.u2-${cksum("unit-tokens")}` });
+    expect(a[0]).toMatchObject({ squad: "auth", subject: "unit-tokens.auth.u2", episode: "unit-spent" });
+    expect(p, "unit-tokens alert: its own option").toMatchObject({ target: "squad", option: "looked at it", title: "Unit spending a lot", unit: "u2", id: `sweep-unit-tokens.auth.u2-${cksum("unit-spent")}` });
     expect(alertsOf(await tick(T + 60)).length, "  rerun: no second alert").toBe(0);
   });
 
   test("U102: a unit whose cost is mostly review alerts: the Builder row and its :review row add up", async () => {
     const s = runaway(1_000_000);
-    s.upsert("observed_tokens", { worker: "-w-u2:review", model: "m" }, { topic: "auth", role: "review", cache_write: 6_000_000, observed_at: T });
+    s.upsert("observed_tokens", { worker: "-w-u2:review", model: "m" }, { topic: "auth", role: "review", input: 6_000_000, observed_at: T });
     const { tick } = loopOf(s, alerts);
     const a = alertsOf(await tick(T));
     expect(a.length, "1M own + 6M review > 3x the 2M median").toBe(1);
@@ -310,15 +311,73 @@ describe("step 5: runaway unit", () => {
   });
 
   test("fewer than 3 done units: the absolute cap", async () => {
-    const { tick } = loopOf(runaway(25_000_000, false), alerts);
-    expect((alertsOf(await tick(T))[0]?.payload as Row)?.text).toContain("over the 20M cap");
+    const { tick } = loopOf(runaway(65_000_000, false), alerts);
+    expect((alertsOf(await tick(T))[0]?.payload as Row)?.text).toContain("over the 60M cap");
   });
 
   test("an episode the sweep already alerted (its .alerted marker) is not alerted again", async () => {
     const s = runaway(7_000_000);
-    s.upsert("episodes", { project: L, subject: "unit-tokens.auth.u2", kind: "alerted" }, { state: JSON.stringify(["unit-tokens"]), episode_key: "unit-tokens", source: "sweep", observed_at: T });
+    s.upsert("episodes", { project: L, subject: "unit-tokens.auth.u2", kind: "alerted" }, { state: JSON.stringify(["unit-spent"]), episode_key: "unit-spent", source: "sweep", observed_at: T });
     const { tick } = loopOf(s, alerts);
     expect(alertsOf(await tick(T)).length).toBe(0);
+  });
+
+  // One dispatched Sonnet unit and no done ones: the cap decides.
+  function lone(row: Row) {
+    const s = runaway(0, false);
+    s.upsert("observed_tokens", { worker: "-w-u2", model: "m" }, { input: 0, ...row, observed_at: T });
+    return s;
+  }
+  const sonnet = (cache_write: number, cache_read: number) => {
+    const s = lone({});
+    s.upsert("observed_tokens", { worker: "-w-u2", model: "claude-sonnet" }, { topic: "auth", role: "builder", cache_write, cache_read, observed_at: T });
+    return s;
+  };
+
+  test("cache reads count: 5M cache write and 900M cache read on Sonnet (about 96M weighted) is over the 60M cap", async () => {
+    const a = alertsOf(await loopOf(sonnet(5_000_000, 900_000_000), alerts).tick(T));
+    expect(a.length).toBe(1);
+    expect((a[0].payload as Row).text).toContain("has spent 96.2M weighted tokens, over the 60M cap");
+    expect((a[0].payload as Row).fields).toMatchObject({ spend: 96_250_000 });
+  });
+
+  test("25M cache write and 100M cache read (about 41M weighted) is under the cap: no alert", async () => {
+    expect(alertsOf(await loopOf(sonnet(25_000_000, 100_000_000), alerts).tick(T)).length).toBe(0);
+  });
+
+  test("a <synthetic> row counts for nothing", async () => {
+    const s = runaway(1_000_000);
+    s.upsert("observed_tokens", { worker: "-w-u2", model: "<synthetic>" }, { topic: "auth", role: "builder", input: 90_000_000, observed_at: T });
+    expect(alertsOf(await loopOf(s, alerts).tick(T)).length).toBe(0);
+  });
+
+  test("old unit-spend rows (cache_write figures) touch neither the basis nor the live figure", async () => {
+    const s = runaway(5_000_000);
+    for (const [slug, n] of [["d1", 100_000], ["d2", 100_000], ["d3", 100_000], ["u2", 80_000_000]] as const)
+      s.upsert("episodes", { project: L, subject: `unit-spend:auth/${slug}`, kind: "unit-spend" }, { squad: "auth", episode_key: "unit-spend", count: 1, state: String(n), source: "loop", observed_at: T });
+    expect(alertsOf(await loopOf(s, alerts).tick(T)).length).toBe(0);
+  });
+
+  test("an old runaway mark fires no @2x; a unit already alerted on cache writes gets one weighted card", async () => {
+    const old = (spent: number) => {
+      const s = runaway(spent);
+      s.upsert("episodes", { project: L, subject: "unit-tokens.auth.u2", kind: "runaway" }, { squad: "auth", episode_key: "unit-tokens", count: 1, state: "1000", source: "loop", observed_at: T });
+      s.upsert("episodes", { project: L, subject: "unit-tokens.auth.u2", kind: "action:alert" }, { squad: "auth", episode_key: "unit-tokens", count: 1, state: "acted", source: "loop", observed_at: T });
+      return s;
+    };
+    expect(alertsOf(await loopOf(old(5_000_000), alerts).tick(T)).length, "under the basis: no @2x off the old mark").toBe(0);
+    const a = alertsOf(await loopOf(old(7_000_000), alerts).tick(T));
+    expect(a.map((x) => x.episode)).toEqual(["unit-spent"]);
+  });
+
+  test("while the card is up the mark keeps the figure it was raised at and the one last seen", async () => {
+    const s = runaway(7_000_000), { tick } = loopOf(s, alerts);
+    await tick(T);
+    s.upsert("observed_alerts", { project: L, id: "c1" }, { doc: JSON.stringify({ kind: "runaway_unit", squad: "auth", unit: "u2" }), observed_at: T });
+    s.upsert("observed_tokens", { worker: "-w-u2", model: "m" }, { input: 9_000_000, observed_at: T });
+    await tick(T + 60);
+    const mk = s.get("episodes", { project: L, subject: "unit-tokens.auth.u2", kind: "runaway-w" });
+    expect(JSON.parse(String(mk?.state))).toEqual({ raised: 7_000_000, now: 9_000_000 });
   });
 
   test("cksum is POSIX cksum (the sweep's alert ids)", () => {
@@ -795,7 +854,7 @@ describe("review follow-ups", () => {
     unit(s, "old", "z9", "dispatched", "standard", "id::/w/z9");
     unit(s, "auth", "u2", "dispatched", "standard", "id::/w/u2");
     for (const w of ["z9", "u2"]) s.upsert("observed_tokens", { worker: `-w-${w}`, model: "m" }, { topic: "x", role: "builder", cache_write: 7_000_000, observed_at: T });
-    expect(alertsOf(await loopOf(s, alerts).tick(T)).length, "7M is under the 20M cap once the closed squad's 1M units are left out").toBe(0);
+    expect(alertsOf(await loopOf(s, alerts).tick(T)).length, "7M is under the 60M cap once the closed squad's 1M units are left out").toBe(0);
   });
 
   test("a Studio rise after a clear keeps the sweep's alert id; one the sweep filed after the clear is not filed again", async () => {
@@ -990,13 +1049,13 @@ describe("U232: cards say whose they are and clear themselves", () => {
     const s = team();
     unit(s, "sweep-run-loop", "d1", "done", "standard", "id::/w/d1");
     s.upsert("members", { project: L, squad: "sweep-run-loop", wt: "id::/w/d1" }, { role: "builder", suffix: "d1", status: "gone", since: fresh, observed_at: T, updated_at: T });
-    s.upsert("observed_tokens", { worker: "-w-d1", model: "a" }, { cache_write: 1_000_000, observed_at: T });
-    s.upsert("observed_tokens", { worker: "-w-d1", model: "b" }, { cache_write: 500_000, observed_at: T });
-    s.upsert("observed_tokens", { worker: "-w-d1:review", model: "a" }, { cache_write: 700_000, observed_at: T });
+    s.upsert("observed_tokens", { worker: "-w-d1", model: "a" }, { input: 1_000_000, observed_at: T });
+    s.upsert("observed_tokens", { worker: "-w-d1", model: "b" }, { input: 500_000, observed_at: T });
+    s.upsert("observed_tokens", { worker: "-w-d1:review", model: "a" }, { input: 700_000, observed_at: T });
     expect(unitSpend(s, L, { squad: "sweep-run-loop", slug: "d1", status: "done", builder_wt: "id::/w/d1" }, T, false)).toBe(2_200_000);
     unit(s, "sweep-run-loop", "d2", "done", "standard", "id::/w/d2");
     s.upsert("members", { project: L, squad: "sweep-run-loop", wt: "id::/w/d2" }, { role: "builder", suffix: "d2", status: "gone", since: new Date((T - 30 * 86400) * 1000).toISOString(), observed_at: T, updated_at: T });
-    s.upsert("observed_tokens", { worker: "-w-d2", model: "a" }, { cache_write: 50_000, observed_at: T });
+    s.upsert("observed_tokens", { worker: "-w-d2", model: "a" }, { input: 50_000, observed_at: T });
     expect(unitSpend(s, L, { squad: "sweep-run-loop", slug: "d2", status: "done", builder_wt: "id::/w/d2" }, T, false)).toBeNull();
   });
 
@@ -1004,7 +1063,7 @@ describe("U232: cards say whose they are and clear themselves", () => {
     const s = team();
     const u = { squad: "sweep-run-loop", slug: "d1", status: "dispatched", builder_wt: "id::/w/d1" };
     s.upsert("members", { project: L, squad: "sweep-run-loop", wt: "id::/w/d1" }, { role: "builder", suffix: "d1", status: "running", since: fresh, observed_at: T, updated_at: T });
-    s.upsert("observed_tokens", { worker: "-w-d1", model: "a" }, { cache_write: 3_000_000, observed_at: T });
+    s.upsert("observed_tokens", { worker: "-w-d1", model: "a" }, { input: 3_000_000, observed_at: T });
     expect(unitSpend(s, L, u, T, true)).toBe(3_000_000);
     s.db.run("DELETE FROM observed_tokens"); s.db.run("DELETE FROM members WHERE wt = 'id::/w/d1'");
     expect(unitSpend(s, L, { ...u, status: "done" }, T, false)).toBe(3_000_000);
@@ -1015,11 +1074,11 @@ describe("U232: cards say whose they are and clear themselves", () => {
     for (const [slug, n] of [["d1", 1_000_000], ["d2", 1_200_000], ["d3", 900_000]] as const) {
       unit(s, "sweep-run-loop", slug, "done", "standard", `id::/w/${slug}`);
       s.upsert("members", { project: L, squad: "sweep-run-loop", wt: `id::/w/${slug}` }, { role: "builder", suffix: slug, status: "gone", since: fresh, observed_at: T, updated_at: T });
-      s.upsert("observed_tokens", { worker: `-w-${slug}`, model: "a" }, { cache_write: n, observed_at: T });
+      s.upsert("observed_tokens", { worker: `-w-${slug}`, model: "a" }, { input: n, observed_at: T });
     }
     unit(s, "sweep-run-loop", "live", "dispatched", "standard", "id::/w/live");
     s.upsert("members", { project: L, squad: "sweep-run-loop", wt: "id::/w/live" }, { role: "builder", suffix: "live", status: "running", since: fresh, observed_at: T, updated_at: T });
-    s.upsert("observed_tokens", { worker: "-w-live", model: "a" }, { cache_write: 1_100_000, observed_at: T });
+    s.upsert("observed_tokens", { worker: "-w-live", model: "a" }, { input: 1_100_000, observed_at: T });
     const { tick } = loopOf(s, alerts);
     expect(alertsOf(await tick(T)).length).toBe(0);
   });
@@ -1029,11 +1088,11 @@ describe("U232: cards say whose they are and clear themselves", () => {
     for (const slug of ["d1", "d2", "d3"]) {
       unit(s, "sweep-run-loop", slug, "done", "standard", `id::/w/${slug}`);
       s.upsert("members", { project: L, squad: "sweep-run-loop", wt: `id::/w/${slug}` }, { role: "builder", suffix: slug, status: "gone", since: fresh, observed_at: T, updated_at: T });
-      s.upsert("observed_tokens", { worker: `-w-${slug}`, model: "a" }, { cache_write: 2_000_000, observed_at: T });
+      s.upsert("observed_tokens", { worker: `-w-${slug}`, model: "a" }, { input: 2_000_000, observed_at: T });
     }
     unit(s, "sweep-run-loop", "live", "dispatched", "standard", "id::/w/live");
     s.upsert("members", { project: L, squad: "sweep-run-loop", wt: "id::/w/live" }, { role: "builder", suffix: "live", status: "running", since: fresh, observed_at: T, updated_at: T });
-    const spend = (n: number) => s.upsert("observed_tokens", { worker: "-w-live", model: "a" }, { cache_write: n, observed_at: T });
+    const spend = (n: number) => s.upsert("observed_tokens", { worker: "-w-live", model: "a" }, { input: n, observed_at: T });
     const { tick } = loopOf(s, alerts);
     spend(7_000_000);
     const first = alertsOf(await tick(T));
@@ -1045,7 +1104,7 @@ describe("U232: cards say whose they are and clear themselves", () => {
     spend(14_000_000);
     const again = alertsOf(await tick(T + 120));
     expect(again.length, "2x: back once").toBe(1);
-    expect(again[0].episode).toBe("unit-tokens@2x");
+    expect(again[0].episode).toBe("unit-spent@2x");
     spend(40_000_000);
     expect(alertsOf(await tick(T + 180)).length, "and only once").toBe(0);
   });

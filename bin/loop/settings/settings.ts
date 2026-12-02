@@ -157,7 +157,7 @@ function modelValue(key: string, value: string): string {
   return `${label} | ${efforts || "-"}`;
 }
 
-const knownLimit = (key: string, o: Opts): boolean => shipped("limits.conf", o).has(key) || key === "review_delta_full_lines";
+const knownLimit = (key: string, o: Opts): boolean => shipped("limits.conf", o).has(key) || key === "review_delta_full_lines" || key === "unit_token_max"; // legacy keys a stored row may still hold
 
 // The row value a set stores for one key, after the file's checks; "default" / "-" for ship-mode is
 // handled by set() as an rm.

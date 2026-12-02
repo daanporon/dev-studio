@@ -10,7 +10,7 @@ import { hostLine, isHostKey, SELF } from "../../lib/host-settings.ts";
 
 // the old shell lib ds_limit_env: the env var that overrides a limits.conf key.
 const ENV_NAMES: Record<string, string> = { context_warn: "DS_RESUME_MAX_CTX", limit_pct: "DS_SWEEP_LIMIT_PCT",
-  pick_session_max: "DS_PICK_SESSION_MAX", pick_weekly_max: "DS_PICK_WEEKLY_MAX", unit_token_x: "DS_UNIT_TOKEN_X", unit_token_max: "DS_UNIT_TOKEN_MAX",
+  pick_session_max: "DS_PICK_SESSION_MAX", pick_weekly_max: "DS_PICK_WEEKLY_MAX", unit_token_x: "DS_UNIT_TOKEN_X",
   auto_merge: "DS_LOOP_AUTO_MERGE" };
 export function limitEnv(key: string): string { return ENV_NAMES[key] ?? `DS_LIMIT_${key.toUpperCase()}`; }
 
