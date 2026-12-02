@@ -19,7 +19,7 @@ import { paused } from "../loop/pause/pause.ts";
 import { BACKEND_NAMES, squadBackendRule } from "../backend/registry.ts";
 import { studioBackend } from "../loop/squad/studio.ts";
 import { openRemoval } from "../loop/squad/project-removal.ts";
-import { proposalOf } from "../loop/squad/proposals.ts";
+import { proposalOf, type ProposalRef } from "../loop/squad/proposals.ts";
 import { openProposal, sameRepo } from "./needs-rules.ts";
 
 export class OperatorRefusal extends Error {
@@ -222,7 +222,7 @@ export function seenCore(s: Store, b: any, via: string): { seen: number[]; new_a
 // approval) is picked on the board only. `proposal` {topic, id} (squad-proposal-handoff U2): the open proposal of squad
 // `topic` in the same project this start answers; the fulfiller marks it spawned and answers its questions.
 export const START_ENUMS = { type: ["feature", "testing"], autonomy: ["checkpoints", "lfg"], start: ["plan", "brainstorm", "ask", "investigate", "fix", "auto"], backend: BACKEND_NAMES } as const;
-export type StartFields = { framing: string; slug?: string; type?: string; autonomy?: string; start?: string; backend?: string; files?: string[]; proposal?: { topic: string; id: string } };
+export type StartFields = { framing: string; slug?: string; type?: string; autonomy?: string; start?: string; backend?: string; files?: string[]; proposal?: ProposalRef };
 
 export function startFields(b: any, via: string, o: WriteOpts = {}): StartFields & { project: string } {
   checkVia(via);
@@ -288,7 +288,7 @@ export function startCore(s: Store, b: any, via: string, o: WriteOpts = {}): Row
 
 // squad-proposal-handoff U2: a Start that answers a proposal is refused, before anything is filed, unless the proposal is
 // open in a live squad of this project, for this project's repo, and no start or dismiss of it is still pending.
-function checkProposal(s: Store, project: string, ref: { topic: string; id: string }) {
+function checkProposal(s: Store, project: string, ref: ProposalRef) {
   const found = proposalOf(s, project, ref.topic, ref.id);
   const p = found?.proposal ?? no(409, `squad ${ref.topic} has no proposal ${ref.id} in ${project}`);
   if (!openProposal(p)) no(409, `proposal ${ref.id} is already ${p.status}`);

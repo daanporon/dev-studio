@@ -24,7 +24,8 @@ import { join } from "node:path";
 import { spawn } from "../io/orca.ts";
 import { exportJson } from "../db/export-json.ts";
 import { operatorVia, type Via } from "../messages/questions.ts";
-import { startProposal } from "../squad/proposals.ts";
+import { startProposal, type ProposalRef } from "../squad/proposals.ts";
+import { cardFree } from "./answer.ts";
 import { failRequest, finishRequest, requestActions, type Exec, type Fulfiller } from "../core/actuator.ts";
 import type { Action } from "../core/plugins.ts";
 import { ROOT, type Row, type Store } from "../core/store.ts";
@@ -40,7 +41,7 @@ import { fallbackName, freeName, namePrompt, parseName, takenNames } from "../sq
 import { oneShotArgv } from "../../lib/one-shot.ts";
 
 type P = { framing?: string; files?: string[]; slug?: string; type?: string; autonomy?: string; start?: string; backend?: string; by?: string; request?: number;
-  proposal?: { topic: string; id: string } };
+  proposal?: ProposalRef };
 type Named = { name: string | null; agent: string | null; why: string };
 
 export const nameS = () => envInt("DS_SQUAD_NAME_S", 30);
@@ -99,13 +100,11 @@ function logStart(x: Exec, a: Action, result: Record<string, unknown>): void {
 }
 
 // After the commit, best-effort: the start already stands, so nothing here fails the request.
-async function proposalStarted(x: Exec, a: Action, project: string, ref: { topic: string; id: string }, topic: string, cards: string[]): Promise<boolean> {
+async function proposalStarted(x: Exec, a: Action, project: string, ref: ProposalRef, topic: string, cards: string[]): Promise<boolean> {
   try { exportJson(x.store, x.store.root, { project, topic: ref.topic }); } catch { /* the rows are right; the next write exports */ }
-  for (const wt of cards) {
-    // A card another open question still sits on keeps its note; a `local::` worktree (off Orca) has none.
-    if (wt.startsWith("local::") || x.store.db.query("SELECT 1 FROM questions WHERE project = ? AND card_wt = ? AND status = 'open'").get(project, wt)) continue;
+  // A card another open question still sits on keeps its note; a `local::` worktree (off Orca) has none.
+  for (const wt of cards.filter((wt) => cardFree(x.store, a, wt)))
     await x.act.seat(x.store, project, ref.topic, `${a.subject}:${a.episode}`, wt, x.now).send("ping", [wt, ""]);
-  }
   const send = process.env.DS_SEND_ROLE || join(ROOT, "bin", "role", "send-role.sh");
   const r = await spawn([send, ref.topic, "lead", `proposal ${ref.id} started`, `proposal ${ref.id} started as ${topic}`, "--project", project],
     { DS_STATE_ROOT: x.store.root }, 60_000);
