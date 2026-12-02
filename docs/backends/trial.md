@@ -4,9 +4,9 @@ This page compares the three backends that can run a squad besides `orca` itself
 new squads should try next. Each backend has a trial doc with a runbook and a record. The page
 reads what those records say.
 
-**State of the evidence (2026-12-01).** Each backend has had one live trial squad, and a fourth trial ran the
-worktree provider on tmux. The records are in [orca-lite](trial-orca-lite.md#record-run-2026-11-24),
-[tmux](trial-tmux.md) ("Record"), [herdr](trial-herdr.md#record-run-2026-11-24) and
+**State of the evidence (2026-12-02).** Each backend has had one live trial squad, and a fourth trial ran the
+worktree provider on tmux. A second, short herdr trial (U33) sampled the hard moments and the remote view. The records are in [orca-lite](trial-orca-lite.md#record-run-2026-11-24),
+[tmux](trial-tmux.md) ("Record"), [herdr](trial-herdr.md#record-run-2026-11-24) (and [U33](trial-herdr.md#record-the-hard-moments-and-the-remote-view-u33-run-2026-12-02)) and
 [treehouse](trial-treehouse.md) ("Record"). Every cell below is one of:
 
 - **measured**: a number or result a live trial or drill produced, with the doc that holds it;
@@ -19,16 +19,16 @@ A "not run" cell is a gap in the evidence, not an open question about what to do
 
 | | [orca-lite](trial-orca-lite.md) | [tmux](trial-tmux.md) | [herdr](trial-herdr.md) |
 |---|---|---|---|
-| What it is | Orca's terminals and worktrees with no Run, task or dispatch | One tmux server per project, one session per squad, one window per member | herdr 0.9.5 (pinned): one workspace per squad, one tab per member (the trial saw one workspace per member) |
+| What it is | Orca's terminals and worktrees with no Run, task or dispatch | One tmux server per project, one session per squad, one window per member | herdr 0.9.5 (pinned): one workspace per squad, one tab per member (the first trial saw one workspace per member; U33 saw one per squad) |
 | Worktree tool | the `orca` provider (Orca makes them); not `treehouse` | `git` or `treehouse` | `git` or `treehouse` |
 | Capabilities (`parents` / `state` / `turn_confirm` / `keys`) | native / native / native / native | groups / none / none / native | groups / native / none / native |
 | Memory | measured: loop 181.9 MB with the squad up, 199.8 MB before the restart, 160.5 MB after, 144.9 MB at the end. Agents: Lead 312 to 327 MB, Thinker 358 to 363 MB, Builder 393 to 409 MB | measured: tmux server about 7.9 MB (8.3 MB earlier) with three windows; loop and agent RSS were not recorded | measured: herdr server 17.8 to 19.2 MB over the run; loop and agent RSS were not recorded |
 | Calls per tick | measured: 7 to 14 Orca CLI spawns per tick (`terminal read`, `worker-list`, `terminal list`, `worktree ps`, inbox). The Orca cost stays | not run: not counted in the trial. By design one tmux call per member read, no Orca call. No `tick_slow` event came from the squad | not run: not counted in the trial. By design one socket call per read, no Orca call |
-| Failures | measured: no `action_failed`; no call failed in the ledger (5 `terminal.create`, 3 `terminal.close`). The Thinker is not nested under the Lead (it sits beside it), no fix made | measured: three. A Builder window fell back to a bare `bash` and the brief was typed into it (follow-up: report a shell pane as agent-gone). 10 of 14 briefs raised a false "Poke not taken" card, and an idle member never read `idle`; U20b fixed both | measured: no `action_failed`. The layout was one workspace per member, not one per squad; the loop is not affected, it finds members by token |
+| Failures | measured: no `action_failed`; no call failed in the ledger (5 `terminal.create`, 3 `terminal.close`). The Thinker is not nested under the Lead (it sits beside it), no fix made | measured: three. A Builder window fell back to a bare `bash` and the brief was typed into it (follow-up: report a shell pane as agent-gone). 10 of 14 briefs raised a false "Poke not taken" card, and an idle member never read `idle`; U20b fixed both | measured: no `action_failed`. The first trial's layout was one workspace per member; U33's was one per squad. U33 found `herdr --session` (and so `--remote`) started a second server instead of reaching the loop's; fixed by linking herdr's session folder to the server's sockets |
 | Crash restart | measured: Builder killed 17:55:46Z, started again 17:56:09Z (23 s), `member_started` #616868 | measured: Thinker killed 10:42:33Z, restarted (`member_started` #610666, `shadow_crash` #610668); the restart time was not recorded | measured: Builder killed 19:29:14Z, restarted 19:31:20Z (about 125 s, held by the host-load gate, not herdr), `member_started` #617787 |
 | Loop restart | measured: `systemctl --user restart ds-loop`; Lead, Thinker and Builder pids were the same before and after, no `member_started` followed | measured: same; tmux server and all agent pids identical before and after | measured: same; Builder, Lead, Thinker pids and the herdr server (pid 721367) unchanged |
 | Upgrade | not run: the Orca upgrade was moved to U24a | measured (drill): a tmux 3.8 client was not refused by a 3.4 server, the agent survived, the old client still answered. A release that changes the protocol version would refuse every call; the drill reports `refused`. The live upgrade was not run | not run: no newer stable release (0.9.5 is the latest). Whether an upgrade restarts agents stays unmeasured until the first newer pin |
-| State detection | native, from Orca's pane state | none from the backend; the loop's own reader gives state (output, transcript, `esc to interrupt`). After U20b it reads an idle prompt as idle (faint suggestion text dropped) | native. 113 samples (Lead 34 `idle`; Thinker 29 `idle`, 5 `working`; Builder 9 `working`, 2 `idle`): no wrong read among those checked, but most were not checked against the truth, and a permission question, an exit to shell and a typed draft were not sampled |
+| State detection | native, from Orca's pane state | none from the backend; the loop's own reader gives state (output, transcript, `esc to interrupt`). After U20b it reads an idle prompt as idle (faint suggestion text dropped) | native. 113 samples in the first trial, no wrong read among those checked. U33 checked the hard moments against the screen: a typed draft reads `idle` and the chat gate holds; `/exit` drops the tab and the loop restarts the member in about 12 s; a turn ended with no `worker_done` reads `idle` (tmux: `done`), handled alike. One wrong read: an open `/model` picker reads `idle`, and the chat gate holds only because it takes the picker row for a draft |
 | Retirement after the merge | measured: `unit_done` #617060 then `member_closed` #617064 | measured: `unit_done` #615640 (32 s after the merge) then `member_closed` #615644 | measured: `unit_done` #618042 then `member_closed` #618046 |
 | Set on a project with | `ds up <p> --backend orca-lite` | `ds up <p> --backend tmux` | `ds up <p> --backend herdr` |
 
@@ -63,32 +63,38 @@ The agents trial ([trial-agents.md](trial-agents.md)) is written and waits for a
 
 ## Recommendation
 
-**Run tmux next, with `worktree_provider` left at `git`.** The live numbers kept the backend choice and
-reversed the plan's order for Treehouse: it does not follow on a tmux squad until a reused slot is shown faster,
-because the only live comparison put it about 12 s behind git.
+**Run herdr next, beside tmux, with `worktree_provider` left at `git`.** The first comparison put tmux first
+because herdr's hard moments were unsampled. U33 sampled them and herdr read them right, with one miss that is
+not herdr's: no backend without hooks tells Claude's `/model` picker from a prompt. Treehouse still does not
+follow until a reused slot is shown faster, because the only live comparison put it about 12 s behind git.
 
-Why tmux:
+Why herdr now:
+
+- It gives native state and groups, which tmux does not. At the hard moments, the state was right (a draft, an exit, a
+  turn ended) or as wrong as on any backend without hooks (an open menu).
+- Its server costs 18 to 19 MB and needs no Orca call per member, like tmux.
+- An agent that exits leaves no shell behind (U32's exec launch): the tab leaves herdr's list and the loop restarted the
+  member in about 12 s.
+- An operator can attach from another machine with one printed line (`herdr --remote … --session ds-herdr-<p>`),
+  once this PR links herdr's session folder to the loop's server (checked live from another machine, U33 step c;
+  answer No when herdr offers to restart the server).
+
+Why tmux stays beside it:
 
 - It is the only backend with a measured result on a risk the plan named: an upgrade does not stop agents
-  (drill; the live upgrade was not run). Its live loop restart and crash restart also lost no agent.
-- Its server costs 8 MB, against a loop at 145 to 200 MB with the squad up on orca-lite. By design it needs no Orca
-  call per member, so it is the backend that most lowers the loop's cost on Orca; the calls per tick were not
-  counted, so that rests on the design and not on a number.
-- It carries the least new surface: one server and plain panes. herdr adds a pinned third-party server, a
-  layout that differed from the runbook, and state detection whose hard cases were not sampled. orca-lite keeps
-  Orca's 7 to 14 CLI spawns per tick, so the trial tells least.
-- Its two live failures were found and fixed by U20b (false cards, idle read). A third stays: a Builder window
-  that fell back to a shell still looks alive, so the backend should report a shell pane as agent-gone. Run the next
-  tmux squad with that in mind.
+  (drill; the live upgrade was not run). herdr's upgrade is still unmeasured (no newer stable release than 0.9.5).
+- Its live failures were fixed (U20b: false cards, idle read; #382: a window back at its shell is an agent gone).
+- herdr adds a pinned third-party server; tmux carries the least new surface.
 
 What would change the recommendation:
 
-- A tmux squad that loses an agent on a loop restart or a crash restart goes back to orca-lite, the least
+- A herdr upgrade that stops agents or refuses the old server's calls sends new squads back to tmux.
+- A tmux or herdr squad that loses an agent on a loop restart or a crash restart goes back to orca-lite, the least
   change from today. None did in the trials.
-- herdr's trial is cheap to run beside tmux. If its state detection proves right at the moments the trial did
-  not sample, it is the better long-term backend, because it gives native state and groups.
+- The `/model` miss is a follow-up for the Claude driver (`answerMenu` knowing Claude's selection menus), on every
+  backend; it does not decide between them.
 - A timed warm-slot Treehouse start that beats git by a clear margin on a real repo would bring Treehouse back.
 - Whether any of these replaces `orca` as the default is decided at the clean-up's go (U18), not here.
 
-Order of the next trials: tmux (a second squad, with the shell-pane report fixed), herdr and orca-lite in
-parallel on their own trial projects, and Treehouse only after a warm-slot timing.
+Order of the next trials: herdr and tmux in parallel on their own trial projects, orca-lite beside them, and
+Treehouse only after a warm-slot timing.
