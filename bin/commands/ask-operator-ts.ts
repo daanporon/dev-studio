@@ -10,13 +10,20 @@ import { linkWt } from "../link/split.ts";
 import { alt, interp, truthy } from "./watch-ts";
 import { LABEL_FORM, PLAIN_HEADING, PLAIN_LABELS, REVISION_LABELS, approvedCopyPath, planRevisions, plainSection } from "../lib/plan-plain";
 
-export const help = `<state-file> <id> <asker> <true|false> --title "<~8 words>" --question "<markdown>" --option "<label>" "<what happens>" … --recommend <n|label> --why "<why>" [--unit <slug>] [--pr <n>] [--doc <path>] — raise a question to the operator (ask-operator.sh)`;
+export const help = `<state-file> <id> <asker> <true|false> --title "<~8 words>" --question "<markdown>" --option "<label>" "<what happens>" … --recommend <n|label> --why "<why>" [--unit <slug>] [--pr <n>] [--doc <path>] [--follows <id> --because "<one line>" | --separate] — raise a question to the operator (ask-operator.sh)`;
 
-const USAGE = 'usage: ask-operator.sh <state-file> <id> <asker> <true|false> --title "<~8 words>" --question "<markdown>" --option "<label>" "<what happens>" --option … --recommend <n|label> --why "<why>" [--unit <slug>] [--pr <n>] [--doc <path>] [--picker <tool_use_id> <transcript_path> <true|false> [--permission <tool> <helper-agent|""> <shown-text> <cwd>]]';
+const USAGE = 'usage: ask-operator.sh <state-file> <id> <asker> <true|false> --title "<~8 words>" --question "<markdown>" --option "<label>" "<what happens>" --option … --recommend <n|label> --why "<why>" [--unit <slug>] [--pr <n>] [--doc <path>] [--follows <id> --because "<one line>" | --separate] [--picker <tool_use_id> <transcript_path> <true|false> [--permission <tool> <helper-agent|""> <shown-text> <cwd>]]';
 
 const arr = (v: any): any[] => (Array.isArray(v) ? v : []);
 const isLeadOrBuilder = (a: string): boolean => a === "lead" || a === "builder" || a.startsWith("builder-");
 const codepoints = (s: string): number => Array.from(s).length;
+const THREAD_FLAGS = ["--follows", "--because", "--separate"];
+const THREAD_MAX = 10;
+// A thread step's name for a question with no title (the old form): its first line, kept short.
+const shortQuestion = (q: string): string => {
+  const line = q.trim().split("\n")[0];
+  return codepoints(line) > 80 ? `${Array.from(line).slice(0, 79).join("")}…` : line;
+};
 
 class Exit { constructor(public code: number) {} }
 
@@ -44,6 +51,17 @@ async function main(argv: string[]): Promise<number> {
   let PERMISSION: Record<string, string> | null = null;
   const CHOICES: { label: string; does: string }[] = [];
   let Q = "", SUG = "", WHY = "", OPTS = "";
+  let FOLLOWS = "", BECAUSE = "", SEPARATE = false;
+  // --follows/--because/--separate, in either form: consumes the flag at the head of `rest`.
+  const threadFlag = (): void => {
+    const a = rest[0];
+    if (a === "--separate") { SEPARATE = true; rest = rest.slice(1); return; }
+    const v = (rest[1] ?? "").replace(/\s+/g, " ").trim();
+    if (!v) bad(`${a} needs a value`);
+    if (a === "--follows") { if (FOLLOWS) bad("a question follows one question: a second --follows is refused"); FOLLOWS = v; }
+    else BECAUSE = v;
+    rest = rest.slice(2);
+  };
 
   if (rest[0].startsWith("--")) {
     let REC = "";
@@ -83,6 +101,7 @@ async function main(argv: string[]): Promise<number> {
         if (!(rest.length >= 5 && rest[1] !== "" && rest[3] !== "")) bad("--permission needs <tool> <helper-agent> <shown-text> <cwd>");
         PERMISSION = { picker_kind: "permission", tool: rest[1], agent: rest[2], shown: rest[3], cwd: rest[4] }; rest = rest.slice(5);
       }
+      else if (THREAD_FLAGS.includes(a)) threadFlag();
       else bad(`unknown argument '${a}'`);
     }
     if (!(TITLE !== "" && codepoints(TITLE) <= 80)) bad("--title is required, 80 characters at most (it is the board's one-line row)");
@@ -101,10 +120,21 @@ async function main(argv: string[]): Promise<number> {
     OPTS = labels.join("|");
     if (codepoints(Q) > 300 && !Q.includes("\n")) writeErr("ask-operator: write it as markdown: a plain lead, bullets, the ask last (conventions/escalation.md)\n");
   } else {
+    const at = rest.findIndex((a, i) => i >= 3 && THREAD_FLAGS.includes(a));
+    if (at >= 0) {
+      const positional = rest.slice(0, at);
+      rest = rest.slice(at);
+      while (rest.length > 0) { if (!THREAD_FLAGS.includes(rest[0])) bad(`unknown argument '${rest[0]}'`); threadFlag(); }
+      rest = positional;
+    }
     if (!((rest.length === 3 || rest.length === 4) && rest[1] !== "" && rest[2] !== "")) bad("suggestion and why are required");
     [Q, SUG, WHY] = rest; OPTS = rest[3] ?? "";
   }
   const HEAD = TITLE || Q; // what the card note, receipt and reply show
+  if (FOLLOWS && SEPARATE) bad("--follows and --separate together: a question continues one or is separate");
+  if (FOLLOWS && !BECAUSE) bad('--follows needs --because "<one line: what the operator said that moved it on>"');
+  if (BECAUSE && !FOLLOWS) bad("--because goes with --follows");
+  if (FOLLOWS === ID) bad(`--follows ${FOLLOWS} is this question's own id: re-ask under it without --follows`);
 
   // A bad --unit is checked first (before any PR check or gh read): its own line, exit 2, no usage, and the
   // squad's real unit slugs so the agent can retry.
@@ -210,6 +240,34 @@ async function main(argv: string[]): Promise<number> {
     && squadContract(dirname(dirname(sqDir)), basename(dirname(sqDir)), basename(STATE, ".json")) !== null;
   if ((!truthy(runId) || runId === "") && !offOrca)
     refuse(`NOT on the board — ${STATE} has no run_id (not a live squad's state file)`);
+  // A role with a question open says whether a new one continues it or is a separate decision. A re-ask of
+  // an open id and a mirrored picker pass; open mirrors don't count.
+  const waiting = arr(st?.waiting_on_you);
+  const reasked = waiting.find((q) => q?.id === ID);
+  const mine = waiting.filter((q) => q?.id !== ID && q?.asker === ASKER && q?.source !== "picker");
+  const nameOf = (q: any): string => truthy(q?.title) && interp(q.title) ? interp(q.title) : shortQuestion(interp(q?.question));
+  if (!FOLLOWS && !SEPARATE && !PICKER_TID && !reasked && mine.length)
+    refuse(`NOT on the board — you already have ${mine.length === 1 ? "an open question" : `${mine.length} open questions`} on this squad:\n${mine.map((q) => `  ${interp(q.id)}: ${nameOf(q)}`).join("\n")}\nAsk again with one of: --follows <id> --because "<what the operator said that moved it on>" (continues it; that card closes), the same <id> as above (replaces it), or --separate (a separate decision; both stay open).`);
+  // The thread: the followed question's own steps plus one for it. A re-ask of an open id keeps its thread.
+  let threaded: Record<string, any> = {}, closes = "";
+  if (FOLLOWS && reasked?.follows === FOLLOWS) {
+    // The same follow-up asked again: its steps stand (the predecessor's answer is now our own closing note).
+    const kept = arr(reasked.thread);
+    threaded = { follows: FOLLOWS, thread: kept.map((s, i) => (i === kept.length - 1 ? { ...s, because: BECAUSE } : s)) };
+  } else if (FOLLOWS) {
+    const r = await runCmd([SS, STATE, "question", FOLLOWS]);
+    if (r.rc !== 0) {
+      if (r.rc !== 1) { writeErr(r.err); throw new Exit(r.rc); }
+      writeErr(`ask-operator: --follows ${FOLLOWS}: no open or answered question with that id in this squad\n`);
+      throw new Exit(2);
+    }
+    const old = JSON.parse(r.out);
+    const isOpen = old.status === "open";
+    if (isOpen) closes = FOLLOWS;
+    const step = { id: FOLLOWS, title: nameOf(old), since: old.since ?? null, answer: isOpen || !old.answer ? null : old.answer, because: BECAUSE };
+    threaded = { follows: FOLLOWS, thread: [...arr(old.thread), step].slice(-THREAD_MAX) };
+  } else if (reasked?.follows) threaded = { follows: reasked.follows, thread: arr(reasked.thread) };
+
   // U3: a linked document (--doc), or for a plan-* question the plan found by the id rule; a plan ask needs the plain section.
   let DOC_PATH = "", plainLines: { label: string; text: string }[] = [], revLines: { label: string; text: string }[] = [], revNum = 0;
   {
@@ -268,6 +326,7 @@ async function main(argv: string[]): Promise<number> {
   let picker: Record<string, any> = {};
   if (PICKER_TID) picker = { source: "picker", tool_use_id: PICKER_TID, transcript_path: PICKER_TPATH, picker_answerable: PICKER_ANS === "true", ...PERMISSION };
   if (UNIT) picker = { ...picker, unit: UNIT };
+  picker = { ...picker, ...threaded };
   {
     const rc = await ss([STATE, "enqueue-question", ID, ASKER, BLOCKING, Q, wt, SUG, WHY, OPTS, TITLE, JSON.stringify(CHOICES), JSON.stringify(picker), PR, DOC_PATH]);
     if (rc !== 0) return rc; // wt: resolve clears its note
@@ -277,9 +336,16 @@ async function main(argv: string[]): Promise<number> {
   const after = readJson(STATE);
   if (!arr(after?.waiting_on_you).some((q) => q?.id === ID)) refuse(`NOT on the board — '${ID}' is missing from ${STATE} after enqueue`);
 
+  // The predecessor, still open, closes now that its follow-up is on the board.
+  let continued = FOLLOWS !== "";
+  if (closes && (await ss([STATE, "resolve-question", closes, "--answer", `continued in ${ID}: ${BECAUSE}`, "--via", "reality"])) !== 0) {
+    continued = false;
+    writeErr(`ask-operator: ${ID} is on the board, but ${closes} could not be closed — close it: ${SS} ${STATE} resolve-question ${closes} --answer "continued in ${ID}" --via reality\n`);
+  }
+
   // U86: one PR has one open question — close the open one with a note naming the new id.
   if (PR) {
-    for (const q of arr(after?.waiting_on_you)) {
+    for (const q of arr(readJson(STATE)?.waiting_on_you)) {
       if (interp(q?.pr) !== PR || q?.id === ID) continue;
       const old = interp(q?.id);
       if (!old) continue;
@@ -288,11 +354,11 @@ async function main(argv: string[]): Promise<number> {
   }
   writeOut(`ON BOARD: ${ID} (${BLOCKING === "true" ? "blocking" : "non-blocking"}) — ${HEAD}\n`);
   if (!TITLE) writeErr('ask-operator: you used the old form — next time give --title, --option "<label>" "<what happens>" (2+), --recommend, --why (see conventions/escalation.md)\n');
-  // A decision re-raised under a new id shows twice on the board; make the asker look at the others.
-  const others = arr(readJson(STATE)?.waiting_on_you).filter((q) => q?.id !== ID)
-    .map((q) => `  ${interp(q?.id)} (${truthy(q?.blocking) ? "blocking" : "non-blocking"}): ${interp(q?.question)}`);
-  if (others.length) writeOut(`ALSO OPEN on this squad — if this question replaces one, resolve that one now (${SS} ${STATE} resolve-question <id>); next time re-ask under its id instead:\n${others.join("\n")}\n`);
-
+  if (continued) writeOut(`CONTINUES: ${FOLLOWS} (closed)\n`);
+  // Only the cards still open: a same-PR one was just closed above, whatever the flag said.
+  const left = new Set(arr(readJson(STATE)?.waiting_on_you).map((q) => q?.id));
+  const apart = mine.filter((q) => left.has(q?.id)).map((q) => interp(q.id));
+  if (SEPARATE && apart.length) writeOut(`SEPARATE from: ${apart.join(", ")}\n`);
   let rc = 0;
   // A side member's terminal has no card on main to note: the board entry is the whole signal.
   if (!linked && (!wt || (await runCmd([BACKEND, "ping", wt, `NEEDS YOU: ${HEAD}`])).rc !== 0)) {
