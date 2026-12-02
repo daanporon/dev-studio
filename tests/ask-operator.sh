@@ -365,9 +365,11 @@ eq "... with the loop message"             "$(printf '%s' "$out" | grep -c 'the 
   pr(51, { verdict: "waiting", reasons: JSON.stringify("required:signoff") });
   pr(52, { verdict: "blocked", reasons: JSON.stringify("conflicting,checks-failing") });
   pr(53, { verdict: "waiting", reasons: JSON.stringify("required:signoff") });
+  pr(55, { verdict: "blocked", reasons: JSON.stringify("answered:2"), threads: 2 });
+  pr(56, { verdict: "blocked", reasons: JSON.stringify("threads:1,answered:1"), threads: 2 });
   s.close();') || echo "  FAIL: seeding loop.db (refusals)" >&2
 SPR="$R/proj/squads/sq-refusals.json"
-printf '%s' '{"run_id":"run_1","status":"running","units":[{"slug":"u1-a","status":"dispatched","pr":"51"},{"slug":"u2-b","status":"dispatched","pr":"52"},{"slug":"u3-c","status":"dispatched","pr":"53"},{"slug":"u4-d","status":"dispatched","pr":"54"}],"waiting_on_you":[{"id":"loop-pr-53","asker":"loop","pr":"53","blocking":false,"question":"q"}]}' > "$SPR"
+printf '%s' '{"run_id":"run_1","status":"running","units":[{"slug":"u1-a","status":"dispatched","pr":"51"},{"slug":"u2-b","status":"dispatched","pr":"52"},{"slug":"u3-c","status":"dispatched","pr":"53"},{"slug":"u4-d","status":"dispatched","pr":"54"},{"slug":"u5-e","status":"dispatched","pr":"55"},{"slug":"u6-f","status":"dispatched","pr":"56"}],"waiting_on_you":[{"id":"loop-pr-53","asker":"loop","pr":"53","blocking":false,"question":"q"}]}' > "$SPR"
 rf() { out="$("$A" "$SPR" "$1" "$2" true --title "About #$3" --question Q --option Alpha a --option Beta b --recommend 1 --why w 2>&1)"; rc=$?; }
 cnt() { printf '%s' "$out" | grep -c -- "$1"; }
 nw() { jq '.waiting_on_you | length' "$SPR"; }
@@ -376,7 +378,13 @@ eq "(a) open loop question: exit 1" "$rc" "1"
 eq "(a) ... names the question id and that nothing is to post" "$(cnt "#53 already has its question on the board as loop-pr-53 — nothing to post")" "1"
 rf r2 lead 51
 eq "(b) human gates only: exit 1" "$rc" "1"
-eq "(b) ... the loop posts it once the Builder finished" "$(cnt "#51 has only human gates left, so the loop posts it once its Builder has finished — nothing to post")" "1"
+eq "(b) ... the loop posts it once the Builder finished" "$(cnt "#51 has only human gates left (review threads its Builder answered included), so the loop posts it once its Builder has finished — nothing to post")" "1"
+# review-comment-escalation-gap U2: threads the Builder answered are a human gate: the loop posts it.
+rf r2a lead 55
+eq "(b) answered threads only: exit 1" "$rc" "1"
+eq "(b) ... the loop posts it" "$(cnt "#55 has only human gates left (review threads its Builder answered included), so the loop posts it")" "1"
+rf r2b lead 56
+eq "(c) an unanswered thread next to an answered one: not ready" "$(cnt "#56 is not ready (threads:1), so nobody asks yet")" "1"
 rf r3 lead 52
 eq "(c) not ready, Lead: exit 1" "$rc" "1"
 eq "(c) ... gives the reasons" "$(cnt "#52 is not ready (conflicting,checks-failing), so nobody asks yet")" "1"

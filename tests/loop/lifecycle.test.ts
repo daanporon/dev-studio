@@ -893,7 +893,7 @@ describe("U77: a Builder hears its PR instead of polling", () => {
     const l = loop(s); spent(s);
     blocked(s, "aaa", "threads:1");
     const a = await go(l, T);
-    expect(text(a)).toContain("1 open review thread");
+    expect(text(a)).toContain("1 unanswered review thread");
     expect(only(await go(l, T + 5))).toEqual([]);
     blocked(s, "aaa", "threads:2");
     expect(only(await go(l, T + 60)).length).toBe(1);
@@ -940,9 +940,10 @@ describe("U77: a Builder hears its PR instead of polling", () => {
 });
 
 // review-comment-escalation-gap U1: the Builder answering a thread (threads:2 → threads:1,answered:1 on
-// the same head) is its own doing, so it is no pr-news; a fresh thread after that still is.
+// the same head) is its own doing, so it is no pr-news; a fresh thread after that still reaches it (U2: as
+// the withdrawal of the operator question the answered threads opened, and a pr-stale poke).
 describe("answered threads are no pr-news", () => {
-  test("a tagged reply pokes nothing; one more unanswered thread does", async () => {
+  test("a tagged reply pokes nothing; one more unanswered thread reaches the Builder", async () => {
     const { s } = squad([{ slug: "u1", pr: "7" }]);
     const l = loop(s);
     s.upsert("episodes", { project: "fx", subject: "lc/u1", kind: "lifecycle:stale" }, { squad: "lc", episode_key: `7|${T}`, count: 2, state: "poked", source: "loop", started_at: T, observed_at: T });
@@ -956,7 +957,14 @@ describe("answered threads are no pr-news", () => {
     expect(await news(T + 120)).toEqual([]);
     // A fresh thread after both were answered: 3 open, more than the 2 told.
     blocked("threads:1,answered:2");
-    expect(await news(T + 180)).toEqual(["pr-news:pr-news|aaa|blocked|threads:1,answered:2#1"]);
+    // U2: only answered threads left is a question to the operator, no pr-news.
+    expect(s.db.query("SELECT id FROM questions WHERE project = 'fx' AND status = 'open'").all()).toEqual([{ id: "pr-7" }]);
+    // A fresh thread after both were answered withdraws the question; the Builder hears it through the
+    // withdrawal and the pr-stale poke (both naming threads:1), so pr-news has nothing left to tell.
+    const ticks = [...await l.tick(T + 180), ...await l.tick(T + 181)];
+    expect(ticks.filter((x) => String(x.episode).startsWith("pr-news"))).toEqual([]);
+    expect(ticks.map((x) => String(x.episode).split(":")[0])).toEqual(["pr-question", "pr-stale"]);
+    for (const x of ticks) expect(String((x.payload as Row).text)).toContain("threads:1");
   });
 });
 
