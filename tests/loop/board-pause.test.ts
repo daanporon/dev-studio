@@ -8,9 +8,9 @@ const servers: ReturnType<typeof Bun.spawn>[] = [];
 afterEach(async () => { for (const p of servers.splice(0)) { p.kill(); await p.exited; } });
 async function rig() {
   const f = fixture();
-  f.store.upsert("squads", { project: "p", topic: "one" }, { doc: { topic: "one", members: [], worktrees: ["wt_one"], units: [], waiting_on_you: [] } });
-  f.store.upsert("members", f.target, { doc: { role: "builder", suffix: "task", wt: "wt_one" } });
-  f.store.upsert("observed_workers", { project: "p", wt: "wt_one" }, { state: "working", observed_at: Math.floor(Date.now() / 1000) });
+  f.store.upsert("squads", { project: "p", topic: "one" }, { doc: { topic: "one", members: [], worktrees: [f.wt], units: [], waiting_on_you: [] } });
+  f.store.upsert("members", f.target, { doc: { role: "builder", suffix: "task", wt: f.wt } });
+  f.store.upsert("observed_workers", { project: "p", wt: f.wt }, { state: "working", observed_at: Math.floor(Date.now() / 1000) });
   const listener = Bun.serve({ port: 0, fetch: () => new Response() });
   const port = listener.port; listener.stop(true);
   const url = `http://127.0.0.1:${port}`;
@@ -28,7 +28,7 @@ async function rig() {
     let result; try { result = JSON.parse(text); } catch { result = { error: text }; }
     return { status: r.status, body: result };
   };
-  const target = { scope: "member", project: "p", topic: "one", wt: "wt_one" };
+  const target = { scope: "member", project: "p", topic: "one", wt: f.wt };
   const board = () => buildBoard("p", "", f.root) as any;
   return { ...f, post, targetBody: target, board };
 }
@@ -45,16 +45,16 @@ test("board Pause checkpoints a dirty Builder; Resume only clears state until th
   await f.tick(); f.checkpoint(); await f.tick();
   expect(f.board().squads[0].members[0].pause).toMatchObject({ state: "paused", checkpoint: expect.any(String) });
   expect(readFileSync(join(f.path, "unfinished"), "utf8")).toBe("local changes");
-  const calls = f.orca.calls.length;
+  const calls = f.changes().length;
   const resumed = await f.post("resume", f.targetBody);
   expect(resumed.status).toBe(200);
   expect(resumed.body.pause.state).toBe("resuming");
-  expect(f.orca.calls.length).toBe(calls);
+  expect(f.changes().length).toBe(calls);
   expect(f.store.db.query("SELECT COUNT(*) AS n FROM requests").get()).toEqual({ n: 0 });
   expect(f.board().squads[0].members[0].state).toBe("resuming");
   await f.tick(); await f.tick();
-  expect(f.orca.started).toHaveLength(1);
-  expect(f.orca.started[0].args.join(" ")).toContain("retained journal checkpoint first");
+  expect(f.starts).toHaveLength(1);
+  expect(f.starts[0].line).toContain("retained journal checkpoint first");
 });
 
 test("parent controls cascade, role resume explains its parent, suspended squads stay suspended", async () => {
