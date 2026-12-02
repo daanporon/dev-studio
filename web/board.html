@@ -59,8 +59,9 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 .chip.on{border-color:var(--amber);color:var(--amber)} .ans .in{display:flex;gap:6px}
 .ans input{flex:1;min-width:0;background:#0f1218;border:1px solid var(--line);border-radius:6px;color:var(--fg);padding:5px 8px;font:13px inherit}
 .ans .err{font-size:12px;color:var(--red)} .ans .ok{font-size:12px;color:var(--green)}
-.doc-sec{margin:22px 0 0} .doc-sec summary{cursor:pointer;font-size:15px;font-weight:600;margin-bottom:10px} .doc-sec summary small{font-weight:400;font-size:12px;color:var(--mut);margin-left:10px}
-.doc-now{margin-left:12px} .doc-stuck{margin-left:10px;font-size:12px;font-weight:400;color:var(--amber)}
+.doc-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-bottom:10px;font-size:13px} .doc-head .mut{color:var(--mut)}
+.doc-stuck{font-size:12px;color:var(--amber)} .set-dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-left:6px;vertical-align:middle} .set-dot.crit{background:var(--red)} .set-dot.warn{background:var(--amber)}
+@media (max-width:600px){.set-body .doc-grid{grid-template-columns:3.6em minmax(0,7em) minmax(0,1fr);margin-left:0}}
 .doc-host{margin:6px 0 10px} .doc-h .crit,.doc-grid .fail{color:var(--red);font-weight:700} .doc-h .warn,.doc-grid .warn{color:var(--amber)} .doc-grid .pass{color:var(--green)}
 .doc-grid{display:grid;grid-template-columns:4em 9em minmax(0,1fr);gap:2px 10px;margin:4px 0 0 12px;font-size:12.5px} .doc-dt{min-width:0;overflow-wrap:anywhere} .doc-fix{color:var(--mut);padding-left:1.2em}
 .mach-sec{margin:22px 0 0} .mach-sec summary{cursor:pointer;font-size:15px;font-weight:600;margin-bottom:10px} .mach-sec summary small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px}
@@ -1435,38 +1436,39 @@ function ResourceCard({ M, project }) {
 const cpuText = (v) => (v == null ? "—" : Math.round(v) + "%");
 // The Machine panel's load line, ranked table (RAM | CPU switch), memory breakdown and outside block (plan U2).
 // RAM figures are `ram_kb`: charged memory counted once, or RSS for every item when M.ram_basis is "rss" (U4).
-// The Doctor tile and section (ds-doctor U13): each host's newest stored `ds doctor` result. The board never runs a check;
-// Check now files the request and the loop answers it. Counts follow `ds doctor`: all pass, N fail, K warn.
+// Settings › Doctor (ds-doctor U13, doctor-settings-page U1): each host's newest stored `ds doctor` result. The board never
+// runs a check; Check now files the request and the loop answers it. Counts follow `ds doctor`: all pass, N fail, K warn.
 const DOC_OLD_S = 86400;
 const dxAge = (s) => s == null ? "not checked yet" : s < 60 ? "just now" : s < 3600 ? Math.floor(s / 60) + " min ago" : s < 86400 ? Math.floor(s / 3600) + " h ago" : Math.floor(s / 86400) + " d ago";
 const dxCount = (checks) => ({ fail: checks.filter((c) => c.status === "fail").length, warn: checks.filter((c) => c.status === "warn").length });
 const dxTally = (n) => n.fail || n.warn ? [n.fail && n.fail + " fail", n.warn && n.warn + " warn"].filter(Boolean).join(", ") : "all pass";
-function doctorTile(D) {
-  if (!D) return null;
-  const done = D.hosts.filter((h) => h.age_s != null);
-  if (!done.length) return { value: "—", level: "", detail: D.hosts[0] && D.hosts[0].failed ? "last check failed" : "not checked yet" };
+// The dot on the header's Settings button: red with any FAIL, amber with WARN only or a result older than a day; null
+// when every check passes or nothing was checked yet. `title` names the checks behind it.
+function doctorDot(D) {
+  const done = D ? D.hosts.filter((h) => h.age_s != null) : [];
+  if (!done.length) return null;
   const all = done.flatMap((h) => h.checks.map((c) => ({ ...c, host: h.host })));
   const n = dxCount(all), old = Math.max(...done.map((h) => h.age_s)) > DOC_OLD_S;
-  const names = all.filter((c) => c.status === (n.fail ? "fail" : "warn")), shown = names.slice(0, 3).map((c) => c.host + " " + c.check).join(", ");
-  const level = n.fail ? "crit" : n.warn || old ? "warn" : "";
-  return { level, value: n.fail ? n.fail + " fail" : n.warn ? n.warn + " warn" : "all pass",
-    detail: [n.fail && n.warn ? n.warn + " warn" : "", names.length ? shown + (names.length > 3 ? " …" : "") : "", dxAge(Math.max(...done.map((h) => h.age_s))) + (old ? " (old)" : "")].filter(Boolean).join(" · ") };
+  if (!n.fail && !n.warn && !old) return null;
+  const names = all.filter((c) => c.status === (n.fail ? "fail" : "warn")), shown = names.slice(0, 3).map((c) => c.host + " " + c.check).join(", ") + (names.length > 3 ? " …" : "");
+  return { level: n.fail ? "crit" : "warn", title: "Doctor: " + (n.fail ? shown + " failing" : n.warn ? shown + " warning" : "result older than a day") };
 }
-function DoctorSection({ D, open, setOpen, toast }) {
+const DoctorPane = ({ D, toast }) => D ? html`<${DoctorResult} D=${D} toast=${toast} />` : html`<div class="set-note">No doctor result here: run <code>ds doctor</code>.</div>`;
+function DoctorResult({ D, toast }) {
   const [busy, setBusy] = useState(false);
   const [more, setMore] = useState(() => lstore.get("b:doctor-all", {}));
   const toggle = (h) => { const m = { ...more, [h]: !more[h] }; setMore(m); lstore.set("b:doctor-all", m); };
   const run = async (e) => {
     e.preventDefault(); e.stopPropagation(); setBusy(true);
-    try { await post("api/host", { action: "doctor" }); } catch (x) { toast("check failed: " + x.message); } finally { setBusy(false); }
+    try { await post("api/host", { action: "doctor" }); } catch (x) { sayFor(toast)("check failed: " + x.message); } finally { setBusy(false); }
   };
   const done = D.hosts.filter((h) => h.age_s != null), n = dxCount(done.flatMap((h) => h.checks));
   const oldest = done.length ? Math.max(...done.map((h) => h.age_s)) : null;
   const head = done.length ? D.hosts.length + " host" + (D.hosts.length === 1 ? "" : "s") + ": " + dxTally(n) + " · " + dxAge(oldest) + (oldest > DOC_OLD_S ? " (old)" : "") : "not checked yet";
-  return html`<details class="doc-sec" id="doctor" open=${open} onToggle=${(e) => { const o = e.currentTarget.open; if (o !== open) { setOpen(o); lstore.set("b:doctor", o); } }}>
-    <summary>Doctor<small>${head}</small>
+  return html`<div class="doc-pane">
+    <div class="doc-head"><span class="mut">${head}</span>
       <button class="btn sm doc-now" disabled=${!!D.open || busy} onClick=${run} title="Ask the loop to run the doctor on every host now">${D.open || busy ? "checking…" : "Check now"}</button>
-      ${D.stuck != null && html`<span class="doc-stuck">no answer after ${Math.max(1, Math.floor(D.stuck / 60))} min: is the loop running?</span>`}</summary>
+      ${D.stuck != null && html`<span class="doc-stuck">no answer after ${Math.max(1, Math.floor(D.stuck / 60))} min: is the loop running?</span>`}</div>
     ${D.hosts.map((h) => {
       const hn = dxCount(h.checks), shown = h.checks.filter((c) => more[h.host] || c.status !== "pass"), nPass = h.checks.length - hn.fail - hn.warn;
       return html`<div class="doc-host" key=${h.host}>
@@ -1477,7 +1479,7 @@ function DoctorSection({ D, open, setOpen, toast }) {
           <span class=${"doc-dt" + (c.status === "pass" ? " mut" : "")}>${c.detail}${c.status !== "pass" && c.fix && html`<div class="doc-fix">fix: ${c.fix}</div>`}</span></${React.Fragment}>`)}</div>`}
       </div>`;
     })}
-  </details>`;
+  </div>`;
 }
 function MachineTop({ M, lstore, showProject, sortKey = "b:machine-sort" }) {
   const [sort, setSort] = useState(() => (lstore.get(sortKey, "ram") === "cpu" ? "cpu" : "ram"));
@@ -4446,8 +4448,8 @@ function FeedbackPanel({ summary, project, toast, onClose }) {
 
 // Settings: the project's limits (GET/POST api/limits -> limits.sh). Changes apply on the next
 // sweep minute / board refresh; auto_compact_* apply when an agent is next (re)started.
-const SETTINGS_TABS = [["general", "General"], ["roles", "Roles"], ["skills", "Skills"], ["pins", "Pins"], ["accounts", "Accounts"], ["hosts", "Hosts"], ["mcp", "MCP"]];
-function Settings({ notify, project, projects, accounts, folderOnly, adds, kinds, hosts, at, toast, onClose }) {
+const SETTINGS_TABS = [["general", "General"], ["roles", "Roles"], ["skills", "Skills"], ["pins", "Pins"], ["accounts", "Accounts"], ["hosts", "Hosts"], ["doctor", "Doctor"], ["mcp", "MCP"]];
+function Settings({ notify, project, projects, accounts, folderOnly, adds, kinds, hosts, doctor, at, toast, onClose }) {
   const backend = ((projects || []).find((p) => p.label === project) || {}).studio_backend || "orca";
   const tabAt = (t) => (SETTINGS_TABS.some(([k]) => k === t) ? t : SETTINGS_TABS[0][0]);   // an old `#settings/limits` falls through to General
   const [tab, setTab] = useState(() => tabAt(at));
@@ -4475,7 +4477,7 @@ function Settings({ notify, project, projects, accounts, folderOnly, adds, kinds
       <button class="btn sm mclose" style=${{ marginLeft: 6 }} title="Close (Esc)" onClick=${onClose}>✕</button></div>
       <div class="set-note set-backend" style=${{ margin: "8px 16px 0" }}>Backend: <b class="mono">${backend}</b> — the Studio's; new squads start on it. To change it run <code>ds up ${project} --backend ${"<name>"}</code>; squads already running keep theirs.</div>
       ${importing ? html`<div class="set-body"><${ImportPane} project=${project} toast=${toast} onBack=${() => setImporting(false)} onApplied=${() => setRev((n) => n + 1)} /></div>` : html`<div class="set-tabs">${SETTINGS_TABS.map(([k, l]) => html`<button key=${k} class=${"set-tab" + (tab === k ? " on" : "")} onClick=${() => setTab(k)}>${l}</button>`)}</div>
-      <div class=${"set-body" + (searched ? " set-searched" : "")} key=${rev}>${searched && html`<div class="set-search"><input ref=${box} type="search" aria-label="Search settings" placeholder="Search settings" value=${query} onInput=${(e) => setQuery(e.target.value)} />${query && html`<button class="btn sm set-clear" aria-label="Clear search" title="Clear search" onClick=${clearSearch}>✕</button>`}</div>`}${tab === "general" && !query && html`<${NotifyRow} notify=${notify} />`}${tab === "general" && html`<${LimitsPane} project=${project} toast=${toast} query=${query} onShowAll=${clearSearch} />`}${tab === "roles" && html`<${RolesTab} project=${project} toast=${toast} />`}${tab === "pins" && html`<${PinsTab} project=${project} toast=${toast} />`}${tab === "hosts" && html`<${HostsPane} project=${project} toast=${toast} />`}${tab === "mcp" && html`<${McpPane} toast=${toast} />`}${tab === "skills" && html`<${SkillsTab} project=${project} toast=${toast} />`}${tab === "accounts" && html`<${AccountsPane} accounts=${accounts} folderOnly=${folderOnly} adds=${adds} kinds=${kinds} hosts=${hosts} project=${project} toast=${toast} />`}</div>`}</div></div>`;
+      <div class=${"set-body" + (searched ? " set-searched" : "")} key=${rev}>${searched && html`<div class="set-search"><input ref=${box} type="search" aria-label="Search settings" placeholder="Search settings" value=${query} onInput=${(e) => setQuery(e.target.value)} />${query && html`<button class="btn sm set-clear" aria-label="Clear search" title="Clear search" onClick=${clearSearch}>✕</button>`}</div>`}${tab === "general" && !query && html`<${NotifyRow} notify=${notify} />`}${tab === "general" && html`<${LimitsPane} project=${project} toast=${toast} query=${query} onShowAll=${clearSearch} />`}${tab === "roles" && html`<${RolesTab} project=${project} toast=${toast} />`}${tab === "pins" && html`<${PinsTab} project=${project} toast=${toast} />`}${tab === "hosts" && html`<${HostsPane} project=${project} toast=${toast} />`}${tab === "doctor" && html`<${DoctorPane} D=${doctor} toast=${toast} />`}${tab === "mcp" && html`<${McpPane} toast=${toast} />`}${tab === "skills" && html`<${SkillsTab} project=${project} toast=${toast} />`}${tab === "accounts" && html`<${AccountsPane} accounts=${accounts} folderOnly=${folderOnly} adds=${adds} kinds=${kinds} hosts=${hosts} project=${project} toast=${toast} />`}</div>`}</div></div>`;
 }
 
 // side-loop-host U17: Settings → Hosts. A row per host with its state; the row opens that host's machine keys (U25),
@@ -5179,7 +5181,6 @@ function App() {
   const toggleAcct = (k) => setAcctOpen((o) => { const n = new Set(o); n.has(k) ? n.delete(k) : n.add(k); store.set("b:acctOpen", [...n]); return n; });
   const [accOpen, setAccOpen] = useState(() => lstore.get("b:accts", true));
   const [machOpen, setMachOpen] = useState(() => lstore.get("b:machine", true));
-  const [docOpen, setDocOpen] = useState(() => lstore.get("b:doctor", true));
   const [sqOpen, setSqOpen] = useState(() => lstore.get("b:squads", true));
   const [flowFocus, setFlowFocus] = useState(null);   // { stage, n }: a tile asks the Flow to open at that column
   const [plan, setPlan] = useState(null);
@@ -5402,8 +5403,7 @@ function App() {
       onClick=${() => setStudioChat({ project: st.label, topic: "_studio", wt: st.wt, label: "Studio" })}>💬 ${name}${mail > 0 && html`<span class="msg-badge" title=${st.unread + " unread · " + st.reply_due + " waiting for a reply"}>${mail}</span>`}${dot && html`<span class="studio-dot" title="new reply" aria-label="new reply"></span>`}${st.working && html`<span class="mut studio-work"> working</span>`}</button>`;
   });
   const openMachine = () => { setMachOpen(true); lstore.set("b:machine", true); setTimeout(() => { const el = document.getElementById("machine"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 50); };
-  const openDoctor = () => { setDocOpen(true); lstore.set("b:doctor", true); setTimeout(() => { const el = document.getElementById("doctor"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 50); };
-  const DT = doctorTile(data.doctor);
+  const DD = doctorDot(data.doctor);
   const openAccounts = () => { setAccOpen(true); lstore.set("b:accts", true); setTimeout(() => { const el = document.getElementById("accounts"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 50); };
   const GHT = githubTile(data.github);
   const FT = flowTiles(data.flow), openFlow = (stage) => setFlowFocus({ stage, n: Date.now() });
@@ -5435,7 +5435,7 @@ function App() {
       ${(() => { const F = data.feedback || {}; return html`<button class="btn sm fb-btn" title=${F.on ? "Review the drafted GitHub issues for dev-studio (" + F.repo + ")" : "Feedback is off: turn it on in Settings → General; the notes are still kept"}
         onClick=${() => setFeedbackOpen(true)}>Feedback${F.on ? (F.review > 0 ? html`<span class="msg-badge" title=${F.review + " drafts to review"}>${F.review}</span>` : "") : " off"}</button>`; })()}
       ${(() => { const n = seenN != null ? seenN : data.new_answers || 0; return html`<button class="btn sm q-btn" data-q="open" title="Every question you asked an agent, with its answer" onClick=${() => setQuestions(n > 0 ? { state: "new" } : {})}>Questions${n > 0 ? html`<span class="msg-badge q-chip" data-q="chip" title=${n + " new answer" + (n === 1 ? "" : "s")}>${n} new</span>` : ""}</button>`; })()}
-      ${data.project && html`<button class="btn sm" title="Limits and roles for ${data.project}" onClick=${() => setSettings(true)}>⚙ Settings</button>`}
+      ${data.project && html`<button class="btn sm set-open" title=${"Limits and roles for " + data.project + (DD ? " · " + DD.title : "")} onClick=${() => { if (DD) location.hash = "#settings/doctor"; else setSettings(true); }}>⚙ Settings${DD && html`<span class=${"set-dot " + DD.level}></span>`}</button>`}
     </div>
 
     ${(data.project_controls ? (data.projects || []).filter((p) => !data.project || (p.pause && (p.pause.state !== "active" || p.pause.checkpoint))) : []).map((p) => html`<div class="dbar"><b>Project ${p.label}</b>${!data.project && html`<${PauseControls} target=${{ scope: "project", project: p.label }} pause=${p.pause} label=${"project " + p.label} toast=${setToast} />`}<${PauseInfo} pause=${p.pause} prerequisites=${data.prerequisites} /></div>`)}
@@ -5463,7 +5463,6 @@ function App() {
         detail=${(AS.credits || []).length ? AS.credits.map((a) => a.label + " out of credits").join(" · ") : (AS.login || []).length ? AS.login.map((a) => a.label + " login ended").join(" · ") : AS.limited.length ? AS.limited.map((a) => a.label + " → " + a.reset).join(" · ") : AS.near.length ? AS.near.map((a) => a.label + " near limit").join(" · ") : "all free"} />
       ${MT && html`<${Tile} label="Machine" value=${MT.load.x != null ? MT.load.x + "×" : "—"} level=${MT.level === "ok" ? "" : MT.level} on=${openMachine} title=${"Open the Machine section: load ÷ cores, memory, swap, disk" + (M.worst ? ". Shows the worst level across hosts: " + MT.host : "")}
         detail=${html`${M.worst && html`${M.sides && M.sides.length ? "worst of " + (M.sides.length + 1) + " · " : ""}<b class="mhost-name">${MT.host}</b> · `}<span class=${MT.worse === "mem" && MT.mem.level !== "ok" ? MT.mem.level : ""}>mem ${MT.mem.pct ?? "?"}%</span> · <span class=${MT.worse === "swap" && MT.swap.level !== "ok" ? MT.swap.level : ""}>${MT.swap.total_kb ? "swap " + MT.swap.pct + "%" : "no swap"}</span>${M.worst && MT.disk && MT.disk.level !== "ok" && html` · <span class=${MT.disk.level}>disk ${MT.disk.free_pct}% free</span>`}`} />`}
-      ${DT && html`<${Tile} label="Doctor" value=${DT.value} level=${DT.level} on=${openDoctor} title="Open the Doctor section: each host's newest doctor result" detail=${DT.detail} />`}
       <${Tile} label="Updated" value=${lastOk ? hhmmss(lastOk) : "—"} level=${err ? "crit" : data.header && H.tick_slow ? "warn" : ""} title=${"Last successful board refresh" + (data.header && H.tick_slow && H.tick_slowest ? "; the loop's slowest steps: " + H.tick_slowest : "")}
         detail=${html`<span class=${err ? "stale-dot" : "live-dot"}>${err ? "stale" : "live"}</span>${data.header && H.tick_age_s != null ? " · tick " + H.tick_age_s + "s ago" : ""}${data.header && H.tick_ms != null ? " · ticks take " + Math.round(H.tick_ms / 1000) + "s" : ""}`} />
       ${accFlags.map((a) => html`<span key=${a.agent + "/" + a.account} class="aflag" title="Missing role skills; run bin/host/install-skills.sh">⚠ ${a.label || a.account}: skills broken</span>`)}
@@ -5566,7 +5565,6 @@ function App() {
         ${(S.total || S.breakdown) && html`<${MachineTop} M=${S} lstore=${lstore} showProject=${!data.project} sortKey=${"b:machine-sort:" + S.host} />`}
       </div>`)}
     </details>`}
-    ${data.doctor && html`<${DoctorSection} D=${data.doctor} open=${docOpen} setOpen=${setDocOpen} toast=${(m) => { setToast(m); clearTimeout(toastTimer); toastTimer = setTimeout(() => setToast(null), 4000); }} />`}
 
     <${Briefs} list=${data.briefings || []} schedule=${data.briefing_schedule} project=${data.project || (data.squads[0] && data.squads[0].label) || ""} />
     <${EventLog} tick=${data.generated_at} toast=${setToast} />
@@ -5597,7 +5595,7 @@ function App() {
     ${questionsAt && html`<${QuestionsOverlay} at=${questionsAt} squads=${data.squads || []} projects=${data.projects || []} onClose=${() => setQuestions(null)} onFilter=${(o) => setQuestions(o)} />`}
     ${askAt && html`<${AskDialog} at=${askAt} squads=${data.squads || []} toast=${setToast} onClose=${() => setAskAt(null)} />`}
     ${feedbackOpen && html`<${FeedbackPanel} summary=${data.feedback} project=${data.project} toast=${setToast} onClose=${() => setFeedbackOpen(false)} />`}
-    ${settingsOpen && data.project && html`<${Settings} notify=${notify} project=${data.project} projects=${data.projects} accounts=${data.accounts || []} folderOnly=${data.account_folders || []} adds=${data.account_adds || []} kinds=${data.account_kinds || []} hosts=${data.account_hosts || []} at=${settingsAt} toast=${setToast} onClose=${() => setSettings(false)} />`}
+    ${settingsOpen && data.project && html`<${Settings} notify=${notify} project=${data.project} projects=${data.projects} accounts=${data.accounts || []} folderOnly=${data.account_folders || []} adds=${data.account_adds || []} kinds=${data.account_kinds || []} hosts=${data.account_hosts || []} doctor=${data.doctor} at=${settingsAt} toast=${setToast} onClose=${() => setSettings(false)} />`}
 
     ${ask && html`<${AskOverlay} cardActions=${cardActions} onAction=${runCardAction} data=${data} onDebrief=${openDebriefOf} items=${data.needs_you.filter((n) => n.kind !== "done")} at=${ask} setAt=${setAsk} onClose=${() => setAsk(null)} onShow=${show} toast=${setToast} onPlan=${setPlan} planOpen=${!!plan} />`}
     ${plan && html`<div class="modal doc-modal" onClick=${(e) => { if (e.target === e.currentTarget) setPlan(null); }}>

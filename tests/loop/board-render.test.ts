@@ -52,27 +52,49 @@ test("the board page renders and every openable row and details opens without an
   } finally { await r.window.happyDOM.close(); }
 });
 
-// ---- ds-doctor U13: the Doctor tile and section, from the stored result.
-test("the Doctor tile counts fails and warns, the section lists the fail with its fix, and pass lines wait behind all N checks", async () => {
-  const ck = (check: string, status: string, fix = "") => ({ check, status, detail: check + " " + status, fix });
+// ---- ds-doctor U13, doctor-settings-page U1: Doctor lives in Settings; a failing host puts a dot on the Settings button.
+const ck = (check: string, status: string, fix = "") => ({ check, status, detail: check + " " + status, fix });
+const settingsBtn = (r: Run) => [...r.root.querySelectorAll("button")].find((x: any) => /Settings/.test(x.textContent) && x.classList.contains("set-open"))! as any;
+test("Doctor is a Settings tab: no section or tile on the main page, a red dot opens Settings at Doctor with fails, fixes and all N checks", async () => {
   const db = { ...board, doctor: { open: null, stuck: null, hosts: [
     { host: "main", age_s: 5, request: 1, failed: null, checks: [ck("git", "pass"), ck("tmux", "warn", "install tmux")] },
     { host: "mac", age_s: 720, request: 1, failed: null, checks: [ck("disk", "fail", "free space: remove old worktrees"), ck("git", "pass")] },
   ] } };
-  const r = await mount(db);
+  const r = await mount(db, false);
   try {
     expect(r.errors).toEqual([]);
-    const tile = [...r.root.querySelectorAll(".tile")].find((x: any) => /Doctor/.test(x.textContent))!;
-    expect(tile.textContent).toContain("1 fail");
-    expect(tile.textContent).toContain("1 warn");
-    expect(tile.textContent).toContain("mac disk");
-    const sec = r.root.querySelector("#doctor")!;
-    expect(sec.textContent).toContain("2 hosts: 1 fail, 1 warn");
-    expect(sec.textContent).toContain("FAIL");
-    expect(sec.textContent).toContain("fix: free space: remove old worktrees");
-    expect(sec.textContent).not.toContain("git pass");
-    expect(sec.textContent).toContain("all 2 checks");
-    expect(sec.textContent).toContain("12 min ago");
+    expect(r.root.querySelector("#doctor")).toBeNull();
+    expect([...r.root.querySelectorAll(".tile")].some((x: any) => /Doctor/.test(x.textContent))).toBe(false);
+    const btn = settingsBtn(r);
+    expect(btn.querySelector(".set-dot.crit")).not.toBeNull();
+    expect(btn.getAttribute("title")).toContain("Doctor: mac disk failing");
+    btn.click();
+    expect(r.window.location.hash).toBe("#settings/doctor");
+    for (let k = 0; k < 40 && !r.window.document.querySelector("#settings .doc-pane"); k++) await new Promise((res) => setTimeout(res, 25));
+    const tab = r.window.document.querySelector("#settings .set-tab.on");
+    expect(tab.textContent).toBe("Doctor");
+    const t = r.window.document.querySelector("#settings .doc-pane").textContent;
+    expect(t).toContain("2 hosts: 1 fail, 1 warn");
+    expect(t).toContain("FAIL");
+    expect(t).toContain("fix: free space: remove old worktrees");
+    expect(t).not.toContain("git pass");
+    expect(t).toContain("all 2 checks");
+    expect(t).toContain("12 min ago");
+    expect(t).toContain("Check now");
+    expect(r.errors).toEqual([]);
+  } finally { await r.window.happyDOM.close(); }
+});
+
+test("with every doctor check passing the Settings button has no dot and opens Settings at General", async () => {
+  const db = { ...board, doctor: { open: null, stuck: null, hosts: [{ host: "main", age_s: 5, request: 1, failed: null, checks: [ck("git", "pass")] }] } };
+  const r = await mount(db, false, { "api/limits": { limits: [], groups: [] } });
+  try {
+    const btn = settingsBtn(r);
+    expect(btn.querySelector(".set-dot")).toBeNull();
+    btn.click();
+    expect(r.window.location.hash).toBe("#settings");
+    for (let k = 0; k < 40 && !r.window.document.querySelector("#settings .set-tab.on"); k++) await new Promise((res) => setTimeout(res, 25));
+    expect(r.window.document.querySelector("#settings .set-tab.on").textContent).toBe("General");
   } finally { await r.window.happyDOM.close(); }
 });
 
