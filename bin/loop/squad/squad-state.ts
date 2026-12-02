@@ -28,6 +28,8 @@ import { intents, pause, type Prerequisite } from "../pause/pause.ts";
 import { senderAt, sendMessage } from "../messages/messages.ts";
 import { rowsMayBeBehind } from "../db/reconcile-mark.ts";
 import { approvedCopyPath } from "../../lib/plan-plain.ts";
+import { openProposal } from "../../board/needs-rules.ts";
+import { AUTONOMIES, SQUAD_TYPES, STARTS, TOPIC_RULE, topicOk } from "./start-rules.ts";
 import { PlanLineError, UNIT_LINE, linksProblem, parsePlanLine, type PlanUnit, type UnitText } from "./plan-lines.ts";
 
 const DEFAULT = '{"task_id":null,"run_id":null,"lead_wt":null,"members":[],"worktrees":[],"units":[],"leftovers":[],"devenv":null,"cleanup":[],"assignments":[],"repo":null,"host":null,"framing":null,"start":null,"type":"feature","autonomy":"checkpoints","status":"running","waiting_on_you":[],"lfg_assumptions":[],"approved_plans":[],"proposed_squads":[]}';
@@ -72,7 +74,8 @@ const USAGE = `usage: squad-state.sh <file> <command> [args]
   approve-plan     <plan>    (record operator approval of a plan; durable)
   revoke-plan      <plan> --why <text> [--keep-started]   (take a plan approval back: out of approved_plans, its approved copy moved to <plan>.revoked-<stamp>.md, kept in revoked_plans; queued Builders of its units dropped, started ones paused until approve-plan again — --keep-started leaves them; one line per unit; not approved = a no-op)
   plan-approved    <plan>    (prints yes/no; empty plan = ad-hoc = yes)
-  propose-squad    <id> <topic> <repo> <framing>   (testing squad: propose a fix squad)
+  propose-squad    <id> <topic> <repo|-> <framing> [--type feature|testing] [--start plan|brainstorm|ask|investigate|fix] [--autonomy checkpoints|lfg] [--from lead|thinker[-<suffix>]] [--answers <question-id>]
+                   (propose a new squad; the operator starts or dismisses it on the board. '-' = this squad's repo; --answers: the open question that starting it answers; same id replaces an open proposal)
   set-proposal-status <id> <proposed|approved|spawned|dismissed> [--why <text>]
   set-devenv       <where-the-dev-env-is-reachable>
   add-cleanup      <shell-command>    (run on close; e.g. stop a stack)
@@ -1043,14 +1046,35 @@ function main(argv: string[]): void {
       const p = cliPlanPath(a[0]);
       return say(arr(b.load().approved_plans).some((x) => canon(x) === p) ? "yes" : "no");
     }
-    case "propose-squad":
-      // A testing squad's Thinker triages a confirmed bug into a proposed FIX squad for operator
-      // approval (/ds-approve-fix spawns it). Upsert by id.
+    case "propose-squad": {
+      // A role files a new squad for the operator to start or dismiss. Upsert by id while it is open.
       need(4);
-      return set((d) => {
-        d.proposed_squads = [...arr(d.proposed_squads).filter((p) => p?.id !== a[0]),
-          { id: a[0], topic: a[1], repo: a[2], framing: a[3], status: "proposed", since: nowDate() }];
+      const [id, topic, repo, framing] = a;
+      const refuse = (msg: string, code = 2) => die(code, `squad-state: propose-squad: ${msg}`);
+      const flags: Record<string, string> = {};
+      for (let i = 4; i < a.length; i += 2) {
+        const name = a[i].slice(2);
+        if (!a[i].startsWith("--") || !["type", "start", "autonomy", "from", "answers"].includes(name)) refuse(`unknown argument '${a[i]}'`);
+        flags[name] = value(i, `squad-state: propose-squad: ${a[i]} needs a value`);
+      }
+      if (!topicOk(topic)) refuse(`${TOPIC_RULE} (got '${topic}')`);
+      for (const [name, ok] of [["type", SQUAD_TYPES], ["start", STARTS], ["autonomy", AUTONOMIES]] as const) {
+        const v = flags[name];
+        if (v !== undefined && !(ok as readonly string[]).includes(v)) refuse(`--${name} must be one of ${ok.join(", ")} (got '${v}')`);
+      }
+      if (flags.start !== undefined && flags.type === "testing") refuse("--start: a testing squad has no start");
+      if (flags.from !== undefined && !/^(lead|thinker(-[A-Za-z0-9._-]+)?)$/.test(flags.from)) refuse(`--from must be lead, thinker or thinker-<suffix> (got '${flags.from}')`);
+      set((d) => {
+        const own = repo === "-" ? String(alt(d.repo, "")) : repo;
+        if (!own) refuse(repo === "-" ? "repo '-' means this squad's repo, and the squad has none: name the repo" : "repo is empty", 1);
+        const old = arr(d.proposed_squads).find((p) => p?.id === id);
+        if (old && !openProposal(old)) refuse(`id '${id}' is already used by a ${old.status} proposal: pick another id`, 1);
+        if (flags.answers !== undefined && b.asking(flags.answers)?.status !== "open") refuse(`--answers: '${flags.answers}' is not an open question of this squad`, 1);
+        d.proposed_squads = [...arr(d.proposed_squads).filter((p) => p?.id !== id),
+          { id, topic, repo: own, framing, status: "proposed", since: nowDate(), ...flags }];
       });
+      return say(`squad-state: proposal '${id}' (squad ${topic}) is on the board`);
+    }
     case "set-proposal-status": {
       need(2);
       if (!(PROPOSAL_STATUSES as readonly string[]).includes(a[1])) die(2, `squad-state: invalid proposal status '${a[1]}'`);
