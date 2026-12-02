@@ -362,18 +362,27 @@ check "board --json keeps question text raw" "ship <b>x</b>?" "$(printf '%s' "$h
 check "board --json: unparseable since -> null age" "null" "$(printf '%s' "$hj" | jq -r '.needs_you[0].age_min')"
 rm -rf "$DS_STATE_ROOT/_htmlseam"
 
-# notify-squads writes a reload wish on each started squad's roster (no backend send) and
-# skips a not-yet-started squad (no run_id).
+# notify-squads writes a reload wish on every live member of each open squad, on a contract
+# backend as on orca (no backend send); a closed squad, a gone member, a suspended squad and one
+# not started yet get none.
 mkdir -p "$DS_STATE_ROOT/dummy/squads"
-printf '{"run_id":"run_a","status":"running","members":[{"role":"lead","suffix":"","wt":"wt_a"}]}' > "$DS_STATE_ROOT/dummy/squads/_n1.json"
-printf '{"status":"running","members":[{"role":"lead","suffix":"","wt":"wt_b"}]}'                  > "$DS_STATE_ROOT/dummy/squads/_n2.json"
+printf '{"status":"running","members":[{"role":"lead","suffix":"","wt":"wt_a"},{"role":"builder","suffix":"u1","wt":"wt_g"}]}' > "$DS_STATE_ROOT/dummy/squads/_n1.json"
+printf '{"members":[]}'                                                      > "$DS_STATE_ROOT/dummy/squads/_n2.json"
+printf '{"status":"closed","members":[{"role":"lead","suffix":"","wt":"wt_c"}]}'    > "$DS_STATE_ROOT/dummy/squads/_n4.json"
+printf '{"status":"suspended","members":[{"role":"lead","suffix":"","wt":"wt_d"}]}' > "$DS_STATE_ROOT/dummy/squads/_n5.json"
 imp >/dev/null 2>&1
+# _n3 is a tmux squad with no state file at all: the selection reads loop.db.
+"$bun" -e 'const { Database } = require("bun:sqlite"); const d = new Database(process.argv[1]); d.run("PRAGMA busy_timeout = 5000");
+  d.run("INSERT INTO squads (project, topic, status, backend, observed_at, updated_at) VALUES (?, ?, ?, ?, 0, 0)", ["dummy", "_n3", "running", "tmux"]);
+  d.run("INSERT INTO members (project, squad, role, suffix, status, observed_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, 0)", ["dummy", "_n3", "lead", "", "running"]);
+  d.run("UPDATE members SET status = ? WHERE squad = ? AND role = ?", ["gone", "_n1", "builder"])' "$DS_STATE_ROOT/loop.db"
 nlog="$tmp/notify.log"; : > "$nlog"
-STUB_LOG="$nlog" BACKEND="$stub" "$ROOT/bin/commands/notify-squads.sh" dummy >/dev/null 2>&1
+nout="$(STUB_LOG="$nlog" BACKEND="$stub" "$ROOT/bin/commands/notify-squads.sh" dummy 2>/dev/null)"
 check "notify-squads makes no backend call" "" "$(cat "$nlog")"
-check "notify-squads writes a reload wish on the started squad's roster" "notify-squads" "$(adb "SELECT reload_by FROM members WHERE squad = '_n1'")"
-check "notify-squads skips the squad with no run yet" "" "$(adb "SELECT reload_by FROM members WHERE squad = '_n2'")"
-rm -f "$DS_STATE_ROOT/dummy/squads/_n1.json" "$DS_STATE_ROOT/dummy/squads/_n2.json"
+check "notify-squads wishes the live members of the open squads, on any backend" "_n1/lead _n3/lead" "$(adb "SELECT group_concat(squad || '/' || role, ' ') FROM (SELECT squad, role FROM members WHERE squad LIKE '\_n%' ESCAPE '\' AND reload_by = 'notify-squads' ORDER BY squad, role)")"
+check "notify-squads names the squad not started yet" "1" "$(printf '%s\n' "$nout" | grep -c '^skipped _n2 (not started yet)$')"
+check "notify-squads names the suspended squad" "1" "$(printf '%s\n' "$nout" | grep -c '^skipped _n5 (suspended)$')"
+rm -f "$DS_STATE_ROOT"/dummy/squads/_n[1-5].json
 
 # orch.sh is the agents' entry point — a thin passthrough to $BACKEND, so the roles
 # never name orca. A `send` routes straight through to the backend op.

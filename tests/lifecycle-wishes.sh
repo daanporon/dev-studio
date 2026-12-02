@@ -20,7 +20,7 @@ for f in bin conventions roles AGENTS.md; do ln -s "$ROOT/$f" "$TMP/$f"; done
 S="$TMP/state"; mkdir -p "$S/fx/squads"
 echo '{"home_repo":"fx"}' > "$S/fx/dispatcher.json"
 cat > "$S/fx/squads/t1.json" <<'EOF'
-{"topic":"t1","repo":"fx","type":"feature","status":"running","run_id":"run1","lead_wt":"wtl","worktrees":["wtl","wtb"],
+{"topic":"t1","repo":"fx","type":"feature","status":"running","lead_wt":"wtl","worktrees":["wtl","wtb"],
  "members":[{"role":"lead","wt":"wtl"},{"role":"builder","suffix":"u1","wt":"wtb"}],"units":[{"slug":"u1","status":"done","tier":"hard"},{"slug":"u2","status":"planned","tier":"hard"}]}
 EOF
 cat > "$TMP/fakeb" <<'FAKE'
@@ -120,8 +120,8 @@ k="$(bun "$ROOT/tests/lib/twins.ts" ds_loop_key fx)"
 run bin/commands/notify-squads.sh fx >"$TMP/out" 2>"$TMP/err" || ck "notify-squads: exits 0" "$? ($(cat "$TMP/err"))" "0"
 ck "notify-squads: no backend call" "$(cat "$FAKE_LOG")" ""
 ck "notify-squads: no request row" "$(sql "SELECT COUNT(*) FROM requests WHERE kind = 'notify-squads'")" "0"
-ck "notify-squads: reload wishes on every roster member" "$(sql "SELECT role, suffix, reload_by, reload_at IS NOT NULL FROM members WHERE squad = 't1' AND ((role = 'lead' AND suffix = '') OR (role = 'builder' AND suffix = 'u1')) ORDER BY role")" "$(printf 'builder\tu1\tnotify-squads\t1\nlead\t\tnotify-squads\t1')"
-ck "notify-squads: says what it wrote" "$(cat "$TMP/out")" "$(printf 'reload t1/lead (run=run1)\nreload t1/builder-u1 (run=run1)\nnotify-squads: wrote reload wishes for 2 member(s) in '"'"'fx'"'"'')"
+ck "notify-squads: reload wishes on every live member, not the closed builder-u1" "$(sql "SELECT role, suffix, reload_by, reload_at IS NOT NULL FROM members WHERE squad = 't1' AND ((role = 'lead' AND suffix = '') OR (role = 'builder' AND suffix IN ('u1','u2'))) ORDER BY role, suffix")" "$(printf 'builder\tu1\t\t0\nbuilder\tu2\tnotify-squads\t1\nlead\t\tnotify-squads\t1')"
+ck "notify-squads: says what it wrote" "$(cat "$TMP/out")" "$(printf 'reload t1/lead\nreload t1/builder-u2\nreload t1/reviewer-r1\nskipped t2 (not started yet)\nnotify-squads: wrote reload wishes for 3 member(s) in '"'"'fx'"'"'')"
 before_notify_ev="$(sql "SELECT COUNT(*) FROM events WHERE kind = 'wish'")"
 run bin/commands/notify-squads.sh fx >/dev/null 2>&1
 ck "notify-squads again: adds no event" "$(sql "SELECT COUNT(*) FROM events WHERE kind = 'wish'")" "$before_notify_ev"
