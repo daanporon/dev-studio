@@ -1,22 +1,22 @@
-// actuator.test.ts — U11: the actuator, its fulfillers, the drivers and handoff, against the fake
-// Orca (bin/loop/fakes/orca.ts). Every test works on a copy of tests/fixtures/loop/state in a temp
-// dir (a hermetic state root); nothing here talks to a real Orca.
+// actuator.test.ts — U11: the actuator, its fulfillers, the drivers and handoff, on the contract seed
+// (tests/loop/contract-seed.ts; orca-backend-alternatives U17g): the fixture squad `demo` off Orca, with no Run, a
+// member started by the contract start (contractStart: `terminal.create` under one orca_calls row, its retry
+// id the terminal's DS_GEN) and poked or pressed through `terminal.send` on the contract fake. Every test works
+// on its own temp state root; nothing here talks to a real backend. The cases that test only the Orca start
+// (request-show, role-start, the sender pane, the lock holder), Orca's keys op, its fresh-start guard, its call
+// ledger and poke-terminal are in actuator-run.test.ts, each with its reason.
 import { beforeAll, afterAll, afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { failRequest, LoopActuator, ladderPick, type Exec, type Fulfiller, type Picker } from "../../bin/loop/core/actuator.ts";
-import { codex } from "../../bin/loop/drivers/codex.ts";
-import { muse } from "../../bin/loop/drivers/muse.ts";
-import { standingNote, type Member } from "../../bin/loop/drivers/types.ts";
-import { FakeBackend as FakeOrca } from "../../bin/loop/fakes/orca.ts";
+import type { Capabilities, Terminal } from "../../bin/backend/contract.ts";
+import { standingNote, type Member, type StartMeta } from "../../bin/loop/drivers/types.ts";
 import { handoff, withRoleNotes, NO_HEARTBEAT_NOTE, notesNote, PR_NOTE, TELL, worksAgain } from "../../bin/loop/squad/handoff.ts";
 import { holdCredits } from "../../bin/loop/capacity/credits.ts";
-import { importJson } from "../../bin/loop/db/import-json.ts";
 import { childEnv, shell } from "../../bin/loop/io/orca.ts";
 import { DIRS, load, type Action, type Reconciler, type TickCtx } from "../../bin/loop/core/plugins.ts";
-import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
-import requestsReconciler, { roleSpec } from "../../bin/loop/reconcilers/requests.ts";
+import type { Row, Store } from "../../bin/loop/core/store.ts";
+import { roleSpec } from "../../bin/loop/reconcilers/requests.ts";
 import liveness from "../../bin/loop/reconcilers/liveness.ts";
 import { pick } from "../../bin/loop/capacity/pick.ts";
 import { Loop } from "../../bin/loop/core/tick.ts";
@@ -27,276 +27,191 @@ import decider from "../../bin/loop/core/decide.ts";
 import { alertGone, dropAlerts } from "../../bin/loop/reconcilers/alerts.ts";
 import { wake } from "../../bin/loop/pause/wake.ts";
 import { markStopping, resetStopping } from "../../bin/loop/core/stopping.ts";
-import { pause as pauseScope } from "../../bin/loop/pause/pause.ts";
+import { seed, T, type Seed } from "./contract-seed.ts";
+import { tempRoot } from "./temp-roots.ts";
 
 // U150: a transient refusal is tried again every 15 minutes (DS_LOOP_RETRY_S); these tests step
 // a retry one tick at a time. The spacing itself is tested in actuator.test.ts ("refusals").
 beforeAll(() => { process.env.DS_LOOP_RETRY_S = "1"; });
 afterAll(() => { delete process.env.DS_LOOP_RETRY_S; });
 
-const ROOT = join(import.meta.dir, "..", "..");
-const FIXTURE = join(ROOT, "tests", "fixtures", "loop", "state");
-const T = 1_800_000_000;
-const WS = "0a1b2c3d-0000-4000-8000-00000000d3a0::/home/user/orca/workspaces/demo";
+const WS = "local::/home/user/orca/workspaces/demo";
 const LEAD = `${WS}/ds-dev-studio-lead-demo`;
 const THINKER = `${WS}/ds-dev-studio-thinker-demo`;
 const ACCT = "6b9a19e7-e78f-4a78-ba77-b573b3c9f95d";
 
-const temps: string[] = [], stores: Store[] = [];
+// The logins a start reads, in the test's own root and never the host's: the Orca profile folder of each Claude
+// account a case picks (DS_ORCA_DATA) and Codex's own folder (CODEX_HOME). Put back as found after each test.
+const LOGINS = ["DS_ORCA_DATA", "CODEX_HOME"] as const;
+const found = Object.fromEntries(LOGINS.map((k) => [k, process.env[k]]));
+type Rigged = Seed & {
+  made: Terminal[];          // every terminal a start made, closed or not
+  lose: boolean;             // a create lands, and its answer is lost (thrown) on the way back
+  hold: () => () => void;    // creates wait until the returned release; `inflight` and `most` count them
+  inflight: number; most: number;
+};
+const seeds = new Map<Store, Rigged>();
 afterEach(() => {
-  for (const s of stores.splice(0)) { try { s.close(); } catch { /* closed */ } }
-  for (const t of temps.splice(0)) rmSync(t, { recursive: true, force: true });
+  seeds.clear();
+  for (const k of LOGINS) if (found[k] === undefined) delete process.env[k]; else process.env[k] = found[k];
 });
-function tmp(): string { const d = mkdtempSync(join(tmpdir(), "zzloop-")); temps.push(d); return d; }
-function imported(): Store {
-  const d = tmp();
-  cpSync(FIXTURE, d, { recursive: true });
-  const s = open(d);
-  stores.push(s);
-  importJson(s);
-  return s;
+// The seeded squad, its Lead and Thinker up in their own terminals (a poke's target). A submitted send starts a
+// turn (`turn_confirm` native: delivered "started"), as the Orca fake answered; `caps` changes that.
+function imported(caps: Partial<Capabilities> = {}): Store {
+  const r = seed({ caps: { turn_confirm: "native", ...caps } }) as Rigged;
+  process.env.DS_ORCA_DATA = join(r.d, ".orca");
+  for (const a of ["acct-a", "acct-b", "acct-c", ACCT]) mkdirSync(join(r.d, ".orca", "claude-profiles", a, "home"), { recursive: true });
+  process.env.CODEX_HOME = join(r.d, ".codex");
+  mkdirSync(join(r.d, ".codex"));
+  r.made = []; r.lose = false; r.inflight = 0; r.most = 0;
+  let gate: Promise<void> | null = null;
+  r.hold = () => { let release!: () => void; gate = new Promise((ok) => { release = () => { gate = null; ok(); }; }); return release; };
+  const call = r.fake.call.bind(r.fake);
+  r.fake.call = (async (op, req) => {
+    if (op !== "terminal.create") return call(op, req);
+    r.most = Math.max(r.most, ++r.inflight);
+    try {
+      if (gate) await gate;
+      const a = await call(op, req);
+      if (a.ok) r.made.push(a.terminal);
+      if (a.ok && r.lose) throw new Error("terminal.create: timed out");
+      return a;
+    } finally { r.inflight--; }
+  }) as typeof r.fake.call;
+  r.up("lead"); r.up("thinker");
+  seeds.set(r.s, r);
+  return r.s;
 }
+const seedOf = (s: Store): Rigged => seeds.get(s)!;
 
 const fulfillers = await load<Fulfiller & Reconciler>(DIRS.fulfil);
 const picked = (account = "acct-b", agent = "claude", model = "opus"): Picker => async () => ({ agent, model, effort: null, account });
 
 // A loop over the decider (U152: it files the starts) and the real fulfillers (plus `extra`
-// reconcilers after them), with the fake Orca.
-function rig(s: Store, o: { orca?: FakeOrca; pick?: Picker; extra?: Reconciler[] } = {}) {
-  const orca = o.orca ?? new FakeOrca();
-  const act = new LoopActuator({ orca, pick: o.pick ?? picked(), fulfillers: fulfillers.filter((f) => f.kinds) });
+// reconcilers after them), on the seed's contract fake. No observer: a case seeds what it observes.
+function rig(s: Store, o: { pick?: Picker; extra?: Reconciler[] } = {}) {
+  const r = seedOf(s);
+  const act = new LoopActuator({ orca: r.orca, backends: r.backends, pick: o.pick ?? picked(), fulfillers: fulfillers.filter((f) => f.kinds) });
   const loop = new Loop(s, { observers: [], reconcilers: [decider, ...fulfillers, ...(o.extra ?? [])] }, act, { projects: () => ["fx"] });
   loop.boot(T);
-  const tick = async (at: number) => { const r = await loop.tick(at); await act.drain(); return r; };
-  return { orca, act, loop, tick };
+  const tick = async (at: number) => { r.at(at); const x = await loop.tick(at); await act.drain(); return x; };
+  return { r, act, loop, tick };
 }
+// What a start asked: the StartMeta of a `terminal.create`, from its orca_calls row (the retry id is its DS_GEN).
+const metaOf = (s: Store, create: Record<string, unknown>): StartMeta => {
+  const gen = (create.env as Record<string, string>).DS_GEN;
+  const row = s.db.query("SELECT payload FROM orca_calls WHERE retry_id = ?").get(gen) as Row;
+  return JSON.parse((JSON.parse(String(row.payload)) as string[])[1]) as StartMeta;
+};
+// The text typed into a terminal (a poke or a typed answer), not a start's launch line.
+const typed = (s: Store) => seedOf(s).of("terminal.send").filter((c) => typeof c.text === "string" && !/^exec bash '/.test(String(c.text)));
+const pressed = (s: Store) => seedOf(s).of("terminal.send").filter((c) => Array.isArray(c.keys));
+const termOf = (s: Store, role: string) => [...seedOf(s).fake.terms.values()].find((x) => x.t.cwd === seedOf(s).path(role))!.t.id;
 const once = (actions: Action[]): Reconciler => { let done = false; return { name: "once", run: () => (done ? [] : ((done = true), actions)) }; };
 const claim = (s: Store, a: { subject: string; kind: string }) => s.get("episodes", { project: "fx", subject: a.subject, kind: `action:${a.kind}` });
 const member = (s: Store, id: number) => s.db.query("SELECT * FROM members WHERE id = ?").get(id) as Row & { wt: string };
 const req = (s: Store, id: number) => s.db.query("SELECT * FROM requests WHERE id = ?").get(id) as Row;
 const working = (s: Store, wt: string, at: number) => s.upsert("observed_workers", { project: "fx", wt }, { state: "working", observed_at: at });
-const builder = (s: Store, suffix: string, wt: string | null = `${WS}/ds-dev-studio-builder-${suffix}-demo`) => {
-  s.db.run("INSERT INTO members (project, squad, role, suffix, wt, agent, model, account, observed_at, updated_at) VALUES ('fx', 'demo', 'builder', ?, ?, 'claude', 'opus', ?, ?, ?)", [suffix, wt, ACCT, T, T]);
+// A Builder in its own folder under the test's root (a contract start refuses a folder that is gone).
+const builder = (s: Store, suffix: string) => {
+  const path = join(seedOf(s).d, "wts", `ds-dev-studio-builder-${suffix}-demo`);
+  mkdirSync(path, { recursive: true });
+  s.db.run("INSERT INTO members (project, squad, role, suffix, wt, agent, model, account, observed_at, updated_at) VALUES ('fx', 'demo', 'builder', ?, ?, 'claude', 'opus', ?, ?, ?)", [suffix, `local::${path}`, ACCT, T, T]);
   return Number((s.db.query("SELECT id FROM members WHERE suffix = ?").get(suffix) as Row).id);
 };
 const pokeReq = (s: Store, text: string, key: string | null = null) =>
   Number(s.request("poke", { text }, { project: "fx", squad: "demo", member: LEAD, key }).row.id);
 
-describe("Orca calls", () => {
-  test("the retry id is stored before the call; a crash mid-call is settled with request-show and not started twice", async () => {
-    const s = imported(), orca = new FakeOrca();
-    const id = builder(s, "u9");
-    s.want("member", String(id), "running", { payload: { prompt: "build u9" } });
-    let before: Row | null = null;
-    orca.onCall = (c) => { if (c.op === "worker-start") before = s.db.query("SELECT * FROM orca_calls WHERE retry_id = ?").get(c.via.retry ?? "") as Row | null; };
-    orca.hang = true;
-    const a = rig(s, { orca });
-    await a.loop.tick(T);                      // the start lands in Orca, the loop "dies" before the answer
-    while (!orca.started.length) await Bun.sleep(1);
-    expect(before).not.toBeNull();
-    expect(before!.state).toBe("sent");
-    expect(before!.sender).toBe("term_1");
-    const sent = s.db.query("SELECT * FROM orca_calls WHERE op = 'worker-start'").get() as Row;
-    expect(sent.settled_at).toBeNull();
-    expect(orca.started.length).toBe(1);
-
-    orca.hang = false;                         // a new loop process, the same Orca
-    const b = rig(s, { orca });
-    await b.act.boot(s, T + 10);
-    const settled = s.db.query("SELECT * FROM orca_calls WHERE id = ?").get(sent.id as number) as Row;
-    expect(settled.state).toBe("completed");
-    expect(String(settled.dispatch)).toMatch(/^ctx_/);
-    expect(settled.result).toBeNull();          // request-show gives no output: the replay gets it
-    expect(claim(s, { subject: `member:${id}`, kind: "member" })!.state).toBe("pending");
-    await b.tick(T + 10);
-    expect(orca.started.length).toBe(1);       // no second worker
-    const ws = orca.of("worker-start");
-    expect(ws.length).toBe(2);                 // the replay, answered from Orca's receipt
-    expect(ws[1].via.retry).toBe(ws[0].via.retry ?? "");
-    expect(member(s, id).status).toBe("running");
-  });
-
-  test("a role-start a crash cut short gets its worktree from the replay, not the dispatch id", async () => {
-    const s = imported(), orca = new FakeOrca();
-    const id = builder(s, "u8", null);
-    s.want("member", String(id), "running");
-    orca.hang = true;
-    const a = rig(s, { orca });
-    await a.loop.tick(T);
-    while (!orca.started.length) await Bun.sleep(1);
-    orca.hang = false;
-    const b = rig(s, { orca });
-    await b.act.boot(s, T + 10);
-    await b.tick(T + 10);
-    expect(orca.started.length).toBe(1);
-    expect(member(s, id)).toMatchObject({ status: "running", wt: "fakerepo::/wt/ds-fx-builder-u8-demo" });
-  });
-
-  test("a start that landed but answered an error is replayed under its retry id, never started twice", async () => {
-    const s = imported(), orca = new FakeOrca();
-    const id = builder(s, "u4");
-    s.want("member", String(id), "running");
-    orca.lose = true;                          // Orca started it; the backend timed out on the answer
-    const { tick } = rig(s, { orca });
-    await tick(T);
-    expect(member(s, id).status).not.toBe("running");
-    orca.lose = false;
-    await tick(T + 5);
-    const ws = orca.of("worker-start");
-    expect(ws.length).toBe(2);
-    expect(ws[1].via.retry).toBe(ws[0].via.retry ?? "");
-    expect(orca.started.length).toBe(1);
-    expect(member(s, id).status).toBe("running");
-  });
-
-  test("a call request-show calls pending waits, and is asked again on the next call", async () => {
-    const s = imported(), orca = new FakeOrca();
-    const act = new LoopActuator({ orca, fulfillers: [] });
-    s.db.run("INSERT INTO orca_calls (retry_id, key, op, sender, at, state) VALUES ('rid-2', 'k', 'keys', 'term_9', ?, 'sent')", [T]);
-    orca.pending.add("rid-2");
-    await act.boot(s, T);
-    const k = { key: "k", project: "fx", squad: "demo", member: null, sender: "term_9", at: T + 5 };
-    expect((await act.call(s, "keys", ["x", "y"], k)).code).toBe(75);
-    expect(orca.of("keys").length).toBe(0);
-    orca.pending.delete("rid-2");              // Orca never got to it after all
-    expect((await act.call(s, "keys", ["x", "y"], k)).code).toBe(0);
-    expect(orca.of("keys")[0].via.retry).toBe("rid-2");
-    expect(orca.of("request-show").length).toBe(3);   // at boot, then once per call
-  });
-
+describe("calls and replays", () => {
   test("a claim a crash left 'acted' is put back to pending on boot and acted again", async () => {
     const s = imported();
     const id = pokeReq(s, "ping");
     const hung: Fulfiller = { name: "hung", kinds: ["poke"], run: () => [], exec: () => new Promise(() => {}) };
-    const dead = new Loop(s, { observers: [], reconcilers: fulfillers }, new LoopActuator({ orca: new FakeOrca(), fulfillers: [hung] }), { projects: () => ["fx"] });
+    const dead = new Loop(s, { observers: [], reconcilers: fulfillers }, new LoopActuator({ orca: seedOf(s).orca, backends: seedOf(s).backends, fulfillers: [hung] }), { projects: () => ["fx"] });
     void dead.tick(T);                         // the loop dies inside exec
     await Bun.sleep(5);
     expect(claim(s, { subject: `req:${id}`, kind: "poke" })!.state).toBe("running");
-    const { orca, act, tick } = rig(s);
+    const { act, tick } = rig(s);
     await act.boot(s, T + 10);
     expect(claim(s, { subject: `req:${id}`, kind: "poke" })!.state).toBe("pending");
     await tick(T + 10);
-    expect(orca.of("poke").length).toBe(1);
+    expect(typed(s)).toHaveLength(1);
     expect(req(s, id).done_at).toBe(T + 10);
   });
 
-  test("an adapter that says the start is still pending keeps its retry id, waits, and uses no try", async () => {
-    process.env.DS_LOOP_SEND_TRIES = "2";
-    const s = imported(), orca = new FakeOrca();
-    const id = builder(s, "u5");
-    s.want("member", String(id), "running");
-    for (let i = 0; i < 3; i++) orca.fail("worker-start", { code: 1, out: "", err: "orca adapter: cannot list worktrees to look for nm: the create is still pending" });
-    const { tick } = rig(s, { orca });
-    for (let t = T; t <= T + 15; t += 5) await tick(t);
-    const ws = orca.of("worker-start");
-    expect(ws.length).toBe(4);
-    expect(new Set(ws.map((w) => w.via.retry)).size).toBe(1);
-    expect(orca.of("request-show").length).toBe(0);
-    expect(member(s, id).status).toBe("running");
-    expect(orca.started.length).toBe(1);
-  });
-
   test("a replay asks what the first try asked, and the member records that, whatever a new pick says", async () => {
-    const s = imported(), orca = new FakeOrca();
+    const s = imported(), r = seedOf(s);
     const id = builder(s, "u6");
     s.want("member", String(id), "running");
-    orca.lose = true;
+    r.lose = true;
     let n = 0;
-    const { tick } = rig(s, { orca, pick: async () => ({ agent: "claude", model: n++ ? "sonnet" : "opus", effort: null, account: n > 1 ? "acct-c" : "acct-b" }) });
+    const { tick } = rig(s, { pick: async () => ({ agent: "claude", model: n++ ? "sonnet" : "opus", effort: null, account: n > 1 ? "acct-c" : "acct-b" }) });
     await tick(T);
-    orca.lose = false;
+    expect(member(s, id).status).not.toBe("running");
+    r.lose = false;
     await tick(T + 5);
-    const ws = orca.of("worker-start");
-    expect(ws.length).toBe(2);
-    expect(ws[1].via.retry).toBe(ws[0].via.retry ?? "");
-    expect(ws[1].args).toEqual(ws[0].args);
+    expect(r.made).toHaveLength(1);                    // the replay found the first try's terminal by its DS_GEN
+    expect(s.db.query("SELECT COUNT(*) AS n FROM orca_calls WHERE op = 'terminal.create'").get()).toEqual({ n: 1 });
+    expect(metaOf(s, r.of("terminal.create")[0])).toMatchObject({ model: "opus", account: "acct-b" });
     expect(member(s, id).account).toBe("acct-b");
     expect(member(s, id).model).toBe("opus");
+    expect(member(s, id).status).toBe("running");
   });
 
   test("a limit replay stays a fresh start on its first account, though the context crossed the line and the pick moved (U95)", async () => {
-    const s = imported(), orca = new FakeOrca();
+    const s = imported(), r = seedOf(s);
     const id = builder(s, "u8");
     const wt = member(s, id).wt;
     s.upsert("observed_tokens", { worker: wt, model: "opus" }, { ctx: 40_000, observed_at: T });
     s.want("member", String(id), "running", { payload: { why: "limit" } });
-    orca.lose = true;
+    r.lose = true;
     let n = 0;
-    const { tick } = rig(s, { orca, pick: async () => ({ agent: "claude", model: "opus", effort: null, account: n++ ? "acct-c" : "acct-b" }) });
+    const { tick } = rig(s, { pick: async () => ({ agent: "claude", model: "opus", effort: null, account: n++ ? "acct-c" : "acct-b" }) });
     await tick(T);
-    orca.lose = false;
+    r.lose = false;
     s.upsert("observed_tokens", { worker: wt, model: "opus" }, { ctx: 150_000, observed_at: T + 1 });
     await tick(T + 5);
-    expect(orca.of("worker-resume").length).toBe(0);
-    const ws = orca.of("worker-start");
-    expect(ws.length).toBe(2);
-    expect(ws[1].via.retry).toBe(ws[0].via.retry ?? "");
-    expect(ws[1].args).toEqual(ws[0].args);
+    expect(r.made).toHaveLength(1);
+    expect(s.db.query("SELECT COUNT(*) AS n FROM orca_calls WHERE op = 'terminal.create'").get()).toEqual({ n: 1 });
+    expect(metaOf(s, r.of("terminal.create")[0])).toMatchObject({ launch: "fresh", account: "acct-b" });
     expect(member(s, id)).toMatchObject({ status: "running", want_result: "fresh", account: "acct-b" });
     expect(n).toBe(1);
   });
 
   test("a fresh replay stays fresh and keeps its brief, though the context fell under the line", async () => {
-    const s = imported(), orca = new FakeOrca();
+    const s = imported(), r = seedOf(s);
     const id = builder(s, "u9");
     const wt = member(s, id).wt;
     s.upsert("observed_tokens", { worker: wt, model: "opus" }, { ctx: 150_000, observed_at: T });
     s.want("member", String(id), "running", { payload: { why: "limit" } });
-    orca.lose = true;
-    const { tick } = rig(s, { orca, pick: picked("acct-b") });
+    r.lose = true;
+    const { tick } = rig(s, { pick: picked("acct-b") });
     await tick(T);
-    orca.lose = false;
+    r.lose = false;
     s.upsert("observed_tokens", { worker: wt, model: "opus" }, { ctx: 40_000, observed_at: T + 1 });
     await tick(T + 5);
-    expect(orca.of("worker-resume").length).toBe(0);
-    const ws = orca.of("worker-start");
-    expect(ws.length).toBe(2);
-    expect(ws[1].args).toEqual(ws[0].args);
-    expect(member(s, id)).toMatchObject({ want_result: "fresh", account: "acct-b" });
+    expect(r.made).toHaveLength(1);
+    const meta = metaOf(s, r.of("terminal.create")[0]);
+    expect(meta.launch).toBe("fresh");
+    expect(member(s, id)).toMatchObject({ status: "running", want_result: "fresh", account: "acct-b" });
     const brief = s.db.query("SELECT text FROM deliveries WHERE member = ? AND kind = 'brief'").get(wt) as Row | null;
-    expect(String(brief?.text)).toBe(ws[0].args[2]);
-  });
-
-  test("a fresh start Orca still works on waits past the tries, on one retry id, and is not given up (U95)", async () => {
-    process.env.DS_LOOP_SEND_TRIES = "2";
-    const s = imported(), orca = new FakeOrca();
-    const id = builder(s, "u10");
-    s.upsert("observed_tokens", { worker: member(s, id).wt, model: "opus" }, { ctx: 40_000, observed_at: T });
-    s.want("member", String(id), "running", { payload: { why: "limit" } });
-    for (let i = 0; i < 4; i++) orca.fail("worker-start", { code: 1, out: "", err: "orca adapter: cannot list worktrees to look for nm: the create is still pending" });
-    const { tick } = rig(s, { orca });
-    for (let t = T; t <= T + 25; t += 5) await tick(t);
-    const ws = orca.of("worker-start");
-    expect(ws.length).toBe(5);
-    expect(new Set(ws.map((c) => c.via.retry)).size).toBe(1);
-    expect(member(s, id)).toMatchObject({ status: "running", want_result: "fresh" });
+    expect(String(brief?.text)).toBe(meta.prompt);
   });
 
   test("after a refused start a new try picks again", async () => {
-    const s = imported(), orca = new FakeOrca();
+    const s = imported();
     const id = builder(s, "u7");
     s.want("member", String(id), "running");
-    orca.fail("worker-start", { code: 1, out: "", err: "boom" });
+    seedOf(s).fail("terminal.create", "boom");
     let n = 0;
-    const { tick } = rig(s, { orca, pick: async () => ({ agent: "claude", model: "opus", effort: null, account: n++ ? "acct-c" : "acct-b" }) });
+    const { tick } = rig(s, { pick: async () => ({ agent: "claude", model: "opus", effort: null, account: n++ ? "acct-c" : "acct-b" }) });
     await tick(T);
     await tick(T + 5);
     expect(member(s, id).account).toBe("acct-c");
   });
 
-  test("an unsettled call Orca never saw is replayed under the same retry id from the same sender", async () => {
-    const s = imported(), orca = new FakeOrca();
-    const act = new LoopActuator({ orca, fulfillers: [] });
-    s.db.run("INSERT INTO orca_calls (retry_id, key, op, sender, at, state) VALUES ('rid-1', 'k', 'worker-start', 'term_9', ?, 'sent')", [T]);
-    await act.boot(s, T);
-    expect((s.db.query("SELECT state FROM orca_calls").get() as Row).state).toBe("absent");
-    await act.call(s, "keys", ["x", "y"], { key: "k", project: "fx", squad: "demo", member: null, sender: "term_9", at: T });
-    expect(orca.of("keys")[0].via).toMatchObject({ from: "term_9", retry: "rid-1" });
-    expect((s.db.query("SELECT COUNT(*) AS n FROM orca_calls").get() as Row).n).toBe(1);
-  });
-
   test("a spawned child sees DS_LOOP_CHILD=1, the sender and the retry id, and no ORCA_* of the loop", async () => {
-    const d = tmp(), stub = join(d, "backend.sh");
+    const d = tempRoot("zzloop-"), stub = join(d, "backend.sh");
     writeFileSync(stub, '#!/bin/sh\necho "op=$1 child=$DS_LOOP_CHILD from=$DS_ORCA_FROM retry=$DS_ORCA_RETRY_REQUEST orca=${ORCA_TERMINAL_HANDLE:-none}"\n');
     chmodSync(stub, 0o755);
     process.env.ORCA_TERMINAL_HANDLE = "term_agent";
@@ -307,199 +222,28 @@ describe("Orca calls", () => {
   });
 });
 
-describe("a start stuck behind a live lock holder", () => {
-  const alerts = (s: Store) => { const f = join(s.root, "fx", "alerts.json"); return existsSync(f) ? (JSON.parse(readFileSync(f, "utf8")).alerts as Row[]).filter((x) => x.title === "Start stuck") : []; };
-  const stuckRow = (s: Store, id: number) => s.get("episodes", { project: "fx", subject: `member:${id}`, kind: "start-stuck" });
-  const heldFor = (wts: Set<string>) => (c: { op: string; args: string[] }) => (c.op === "worker-start" && wts.has(c.args[1]) ? { code: 1, out: "", err: "orca adapter: nm is still pending: pid 4242 holds its lock after 120s" } : undefined);
-
-  test("one alert after 10 minutes, a try every 5 minutes on one retry id, and the start finishes when the holder ends", async () => {
-    const s = imported(), orca = new FakeOrca(), id = builder(s, "u42"), wt = member(s, id).wt;
-    s.want("member", String(id), "running");
-    orca.answer = heldFor(new Set([wt]));
-    const { tick } = rig(s, { orca });
-    await tick(T);
-    expect(claim(s, { subject: `member:${id}`, kind: "member" })).toMatchObject({ state: "pending", next_at: T + 300 });
-    for (let t = T + 60; t < T + 300; t += 60) await tick(t);
-    expect(orca.of("worker-start").length).toBe(1);
-    for (let t = T + 300; t < T + 600; t += 60) await tick(t);
-    expect(orca.of("worker-start").length).toBe(2);
-    expect(alerts(s).length).toBe(0);
-    await tick(T + 600);
-    expect(orca.of("worker-start").length).toBe(3);
-    expect(alerts(s).length).toBe(1);
-    expect(String(alerts(s)[0].question)).toContain("builder u42 of demo");
-    expect(String(alerts(s)[0].question)).toContain("pid 4242");
-    expect(stuckRow(s, id)).toMatchObject({ started_at: T, state: "alerted", ended_at: null });
-    for (let t = T + 660; t <= T + 3600; t += 60) await tick(t);
-    expect(alerts(s).length).toBe(1);
-    const held = orca.of("worker-start");
-    expect(held.length).toBe(13);
-    expect(new Set(held.map((c) => c.via.retry)).size).toBe(1);
-    expect(orca.of("request-show").length).toBe(0);
-    expect(orca.started.length).toBe(0);
-    expect(member(s, id).want_result).toBeNull();
-
-    orca.answer = undefined;
-    await tick(T + 3900);
-    expect(new Set(orca.of("worker-start").map((c) => c.via.retry)).size).toBe(1);
-    expect(orca.started.length).toBe(1);
-    expect(member(s, id)).toMatchObject({ status: "running", want_result: "fresh" });
-    expect(alerts(s).length).toBe(0);
-    expect(stuckRow(s, id)).toMatchObject({ state: "closed", ended_at: T + 3900 });
-  });
-
-  test.each([false, true])("a free placement does not shorten a backend name-lock retry deadline (diagnostic WAIT %s)", async diagnostic => {
-    const s = imported(), orca = new FakeOrca(), id = builder(s, "held");
-    s.want("member", String(id), "running");
-    const held = heldFor(new Set([member(s, id).wt]));
-    orca.answer = c => { const out = held(c); return out && diagnostic ? { ...out, err: `${out.err}\nWAIT ${T + 7200}` } : out; };
-    const r = rig(s, { orca, extra: [requestsReconciler] });
-    await r.tick(T);
-    s.upsert("picks", { member: id }, { project: "fx", squad: "demo", role: "builder", agent: "claude", model: "opus", account: "acct-b", slot: 1, picked_at: T });
-    await r.tick(T + 1); await r.tick(T + 299);
-    expect(orca.of("worker-start")).toHaveLength(1);
-    expect(claim(s, { subject: `member:${id}`, kind: "member" })?.next_at).toBe(T + 300);
-    orca.answer = undefined; await r.tick(T + 300);
-    expect(orca.started).toHaveLength(1);
-    const calls = orca.of("worker-start");
-    expect(calls[1].via.retry).toBe(calls[0].via.retry);
-    expect(calls[1].args).toEqual(calls[0].args);
-  });
-
-  test("stuck members leave the start slots to the others", async () => {
-    const s = imported(), orca = new FakeOrca(), stuck = ["a", "b", "c", "d"].map((x) => builder(s, `u42${x}`));
-    const other = builder(s, "u42z");
-    for (const id of [...stuck, other]) s.want("member", String(id), "running");
-    // Each wait answers late, as the adapter does after its 120 s, so it holds its slot meanwhile.
-    const held = heldFor(new Set(stuck.map((id) => member(s, id).wt)));
-    orca.answer = async (c) => { const a = held(c); if (a) await Bun.sleep(5); return a; };
-    const { tick } = rig(s, { orca });
-    await tick(T);
-    expect(orca.of("worker-start").length).toBe(4);
-    expect(member(s, other).status).not.toBe("running");
-    await tick(T + 1);
-    expect(orca.of("worker-start").length).toBe(5);
-    expect(member(s, other).status).toBe("running");
-    for (const id of stuck) expect(member(s, id).status).not.toBe("running");
-  });
-
-  test("the first wait survives a loop restart, so the alert still comes once and on time", async () => {
-    const s = imported(), orca = new FakeOrca(), id = builder(s, "u42r");
-    s.want("member", String(id), "running");
-    orca.answer = heldFor(new Set([member(s, id).wt]));
-    await rig(s, { orca }).tick(T);
-    const { tick } = rig(s, { orca });
-    for (let t = T + 300; t <= T + 900; t += 300) await tick(t);
-    expect(stuckRow(s, id)!.started_at).toBe(T);
-    expect(alerts(s).length).toBe(1);
-    expect(new Set(orca.of("worker-start").map((c) => c.via.retry)).size).toBe(1);
-  });
-
-  test("a holder gone within 10 minutes raises nothing, and a later wait counts from its own start", async () => {
-    const s = imported(), orca = new FakeOrca(), id = builder(s, "u42q");
-    s.want("member", String(id), "running");
-    orca.answer = heldFor(new Set([member(s, id).wt]));
-    const { tick } = rig(s, { orca });
-    await tick(T);
-    orca.answer = undefined;
-    await tick(T + 300);
-    expect(member(s, id).status).toBe("running");
-    expect(alerts(s).length).toBe(0);
-    expect(stuckRow(s, id)).toMatchObject({ state: "closed", ended_at: T + 300 });
-
-    // U152: its agent gone (the walk reads it), the decider starts it again.
-    s.upsert("observed_workers", { project: "fx", wt: member(s, id).wt }, { presence: "none", account_at: T + 1999, observed_at: T + 1999 });
-    orca.answer = heldFor(new Set([member(s, id).wt]));
-    await tick(T + 2000);
-    expect(stuckRow(s, id)).toMatchObject({ state: "waiting", started_at: T + 2000, ended_at: null });
-    await tick(T + 2300);
-    expect(alerts(s).length).toBe(0);
-  });
-
-  test("a wish withdrawn while stuck closes the alert and starts nothing", async () => {
-    const s = imported(), orca = new FakeOrca(), id = builder(s, "u42w");
-    s.want("member", String(id), "running");
-    orca.answer = heldFor(new Set([member(s, id).wt]));
-    const { tick } = rig(s, { orca });
-    for (let t = T; t <= T + 600; t += 300) await tick(t);
-    expect(alerts(s).length).toBe(1);
-    s.want("member", String(id), "gone");
-    orca.answer = undefined;
-    await tick(T + 900);
-    expect(alerts(s).length).toBe(0);
-    expect(stuckRow(s, id)!.ended_at).toBe(T + 900);
-    expect(orca.started.length).toBe(0);
-  });
-
-  test("a failed try between two waits does not end the episode or raise a second alert", async () => {
-    const s = imported(), orca = new FakeOrca(), id = builder(s, "u42b");
-    s.want("member", String(id), "running");
-    orca.answer = heldFor(new Set([member(s, id).wt]));
-    const { tick } = rig(s, { orca });
-    for (let t = T; t <= T + 600; t += 300) await tick(t);
-    expect(alerts(s).length).toBe(1);
-    const since = String(alerts(s)[0].since);
-    const held = orca.answer;
-    orca.answer = (c) => (c.op === "worker-start" ? { code: 1, out: "", err: "boom" } : undefined);
-    await tick(T + 900);
-    orca.answer = held;
-    await tick(T + 901);
-    await tick(T + 1201);
-    expect(stuckRow(s, id)).toMatchObject({ started_at: T, state: "alerted", ended_at: null });
-    expect(alerts(s).length).toBe(1);
-    expect(String(alerts(s)[0].since)).toBe(since);
-  });
-
-  test("an alert that could not be written is tried again at the next wait", async () => {
-    const s = imported(), orca = new FakeOrca(), id = builder(s, "u42e");
-    s.want("member", String(id), "running");
-    orca.answer = heldFor(new Set([member(s, id).wt]));
-    const { tick } = rig(s, { orca });
-    const f = join(s.root, "fx", "alerts.json"), good = existsSync(f) ? readFileSync(f, "utf8") : "";
-    writeFileSync(f, "not json");
-    for (let t = T; t <= T + 600; t += 300) await tick(t);
-    expect(stuckRow(s, id)!.state).toBe("waiting");
-    expect(s.db.query("SELECT COUNT(*) AS n FROM events WHERE kind = 'plugin_error'").get()).toMatchObject({ n: 1 });
-    writeFileSync(f, good);
-    await tick(T + 900);
-    expect(alerts(s).length).toBe(1);
-    expect(stuckRow(s, id)!.state).toBe("alerted");
-  });
-});
-
 describe("member wishes", () => {
-
-  test("a member with no worktree yet is started with role-start under its add-role name", async () => {
-    const s = imported();
-    const id = builder(s, "u7", null);
-    s.want("member", String(id), "running");
-    const { orca, tick } = rig(s);
-    await tick(T);
-    expect(orca.of("role-start")[0].args[6]).toBe("ds-fx-builder-u7-demo");
-    expect(member(s, id)).toMatchObject({ status: "running", wt: "fakerepo::/wt/ds-fx-builder-u7-demo" });
-  });
-
   test("four start slots: ten queued starts never run more than four at once, and all start", async () => {
-    const s = imported(), orca = new FakeOrca();
+    const s = imported(), r = seedOf(s);
     const ids = Array.from({ length: 10 }, (_, i) => builder(s, `q${i}`));
     for (const id of ids) s.want("member", String(id), "running");
-    const { loop, act, tick } = rig(s, { orca });
-    const release = orca.hold();
+    const { loop, act, tick } = rig(s);
+    const release = r.hold();
     await loop.tick(T);
     await Bun.sleep(5);
-    expect(orca.inflight).toBe(4);
+    expect(r.inflight).toBe(4);
     expect(ids.filter((id) => claim(s, { subject: `member:${id}`, kind: "member" })!.state === "pending").length).toBe(6);
     release();
     await act.drain();
     for (let t = T + 5; t < T + 30; t += 5) await tick(t);
-    expect(orca.most).toBe(4);
-    expect(orca.started.length).toBe(10);
+    expect(r.most).toBe(4);
+    expect(r.made).toHaveLength(10);
     expect(ids.every((id) => member(s, id).status === "running")).toBe(true);
-    expect(orca.of("terminal-create").length).toBe(1);   // one sender for the squad
+    expect(r.refused).toEqual([]);                        // nothing went to Orca
   });
 
   test("an unfinished member stays idle and starts on the next tick with room before reset", async () => {
-    const s = imported(), id = builder(s, "u6", null);
+    const s = imported(), id = builder(s, "u6");
     s.want("member", String(id), "running");
     let free = false, checked = 0;
     const r = rig(s, { pick: async () => { checked++; return free
@@ -509,10 +253,10 @@ describe("member wishes", () => {
     expect(member(s, id).status).not.toBe("waiting");
     expect(member(s, id).want_result).toBeNull();
     expect(claim(s, { subject: `member:${id}`, kind: "member" })).toBeNull();
-    expect(r.orca.of("worker-start")).toHaveLength(0);
+    expect(r.r.of("terminal.create")).toHaveLength(0);
     free = true;
     await r.tick(T + 100); await r.tick(T + 101);
-    expect(r.orca.started).toHaveLength(1);
+    expect(r.r.made).toHaveLength(1);
     expect(member(s, id)).toMatchObject({ status: "running", account: "acct-c" });
   });
 
@@ -527,7 +271,7 @@ describe("member wishes", () => {
     s.upsert("members", { id }, { status: "waiting" });
     const after = rig(s); await after.act.boot(s, T + 1);
     await after.tick(T + 1); await after.tick(T + 2);
-    expect(after.orca.started).toHaveLength(1);
+    expect(after.r.made).toHaveLength(1);
     expect(member(s, id)).toMatchObject({ status: "running", account: "acct-b" });
     expect(claim(s, a)).toMatchObject({ state: "done", next_at: null });
   });
@@ -537,18 +281,19 @@ describe("member wishes", () => {
     s.upsert("config", { project: "fx", file: "roles.conf", key: "builder" }, { value: "claude opus ondemand - codex:gpt-6.1-sol:low", observed_at: T });
     s.db.run("UPDATE observed_accounts SET limited_until = ? WHERE agent = 'claude'", [String(T + 7200)]);
     if (account) {
-      s.upsert("accounts", { agent: "codex", account }, { observed_at: T });
+      mkdirSync(join(seedOf(s).d, "accounts", "codex", account), { recursive: true });   // its login folder (`ds account add`)
+      s.upsert("accounts", { agent: "codex", account }, { source: "ds", observed_at: T });
       s.upsert("observed_accounts", { agent: "codex", account }, { session_pct: "10", session_reset: String(T + 7200), weekly_pct: "10", updated: String(T), observed_at: T });
     }
     s.want("member", String(id), "running", { payload: { why: "limit" } });
     const r = rig(s, { pick: ladderPick });
     await r.tick(T); await r.tick(T + 1);
-    expect(r.orca.started).toHaveLength(1);
+    expect(r.r.made).toHaveLength(1);
     expect(member(s, id)).toMatchObject({ status: "running", agent: "codex", model: "gpt-6.1-sol", account });
   });
 
   test("limited Builders under and over the ctx line both start fresh on the new account (U95)", async () => {
-    const s = imported();
+    const s = imported(), r = seedOf(s);
     const small = builder(s, "c1"), big = builder(s, "c2");
     s.upsert("observed_tokens", { worker: member(s, small).wt, model: "opus" }, { ctx: 40_000, observed_at: T });
     s.upsert("observed_tokens", { worker: member(s, big).wt, model: "opus" }, { ctx: 150_000, observed_at: T });
@@ -557,18 +302,18 @@ describe("member wishes", () => {
     for (const id of [small, big]) s.upsert("episodes", { project: "fx", subject: member(s, id).wt, kind: "limited" },
       { episode_key: `claude/${ACCT}|test limit`, state: "usage", started_at: T - 60, ended_at: T + 3600, source: "loop", observed_at: T });
     const seen: string[] = [];
-    const { orca, tick } = rig(s, { pick: async (_s, m, o) => { seen.push(`${m.suffix}:${o.limited}`); return { agent: "claude", model: "opus", effort: null, account: "acct-b" }; } });
+    const { tick } = rig(s, { pick: async (_s, m, o) => { seen.push(`${m.suffix}:${o.limited}`); return { agent: "claude", model: "opus", effort: null, account: "acct-b" }; } });
     await tick(T);
     expect(seen).toEqual([`c1:claude:${ACCT}=${T + 3600}`, `c2:claude:${ACCT}=${T + 3600}`]);
-    expect(orca.of("worker-resume").length).toBe(0);
-    expect(orca.of("worker-start").map((c) => c.args[1])).toEqual([member(s, small).wt, member(s, big).wt]);
-    expect(orca.of("worker-start")[0].args[7]).toBe("acct-b");
+    const ws = r.of("terminal.create");
+    expect(ws.map((c) => `local::${c.cwd}`)).toEqual([member(s, small).wt, member(s, big).wt]);
+    expect(ws.map((c) => metaOf(s, c))).toEqual([expect.objectContaining({ launch: "fresh", account: "acct-b" }), expect.objectContaining({ launch: "fresh", account: "acct-b" })]);
     expect(member(s, small)).toMatchObject({ want_result: "fresh", account: "acct-b" });
     expect(member(s, big)).toMatchObject({ want_result: "fresh", account: "acct-b" });
   });
 
   test("U3: a Muse Builder out of credits starts on the next rung, briefed from its journal", async () => {
-    const s = imported(), id = builder(s, "cr1");
+    const s = imported(), r = seedOf(s), id = builder(s, "cr1");
     s.upsert("config", { project: "fx", file: "roles.conf", key: "builder" }, { value: "muse muse-spark-1.3 ondemand max claude:opus:high", observed_at: T });
     s.db.run("UPDATE members SET agent = 'muse', model = 'muse-spark-1.3', account = 'default' WHERE id = ?", [id]);
     s.upsert("observed_accounts", { agent: "muse", account: "default" }, { session_pct: "-", weekly_pct: "-", note: "out of credits", observed_at: T });
@@ -576,63 +321,25 @@ describe("member wishes", () => {
       { episode_key: "muse/default|◆ model failed: API error 402", state: "credits", started_at: T - 60, ended_at: T + 86400, source: "loop", observed_at: T });
     holdCredits(s, { agent: "muse", account: "default", until: T + 86400, from: "screen" }, T - 60);
     s.want("member", String(id), "running", { payload: { why: "limit" } });
-    const { orca, tick } = rig(s, { pick: ladderPick });
+    const { tick } = rig(s, { pick: ladderPick });
     await tick(T); await tick(T + 1);
-    const ws = orca.of("worker-start");
+    const ws = r.of("terminal.create");
     expect(ws).toHaveLength(1);
     expect(member(s, id)).toMatchObject({ want_result: "fresh", agent: "claude", model: "opus" });
-    expect(ws[0].args[2]).toContain("You were restarted on opus");   // a new model: the restart handoff
-    expect(ws[0].args[2]).toContain("journal.sh fx demo builder-cr1 briefing");
+    const brief = metaOf(s, ws[0]).prompt;
+    expect(brief).toContain("You were restarted on opus");   // a new model: the restart handoff
+    expect(brief).toContain("journal.sh fx demo builder-cr1 briefing");
   });
 
   test("a limited member with nowhere to move stays idle with its wish unfinished", async () => {
     const s = imported();
     const id = builder(s, "t1");
     s.want("member", String(id), "running", { payload: { why: "limit" } });
-    const { orca, tick } = rig(s, { pick: async () => ({ wait: T + 600 }) });
+    const { tick } = rig(s, { pick: async () => ({ wait: T + 600 }) });
     await tick(T);
-    expect(orca.of("poke")).toEqual([]);
-    expect(orca.of("worker-start").length + orca.of("worker-resume").length).toBe(0);
+    expect(typed(s)).toEqual([]);
+    expect(seedOf(s).of("terminal.create")).toHaveLength(0);
     expect(member(s, id).want_result).toBeNull();
-  });
-
-  test("the sender terminal is found again by pane after an Orca restart, and re-created when it is gone", async () => {
-    const s = imported(), orca = new FakeOrca();
-    const { tick } = rig(s, { orca });
-    const start = async (suffix: string, at: number) => { const id = builder(s, suffix); s.want("member", String(id), "running"); await tick(at); return member(s, id); };
-    await start("s1", T);
-    const seen = (handles: string[], at: number) => { for (const h of handles) s.upsert("observed_terminals", { project: "fx", handle: h }, { observed_at: at }); };
-    seen(["term_1"], T);
-
-    orca.restart();                                       // same pane, new handle term_2
-    seen(["term_2"], T + 5);
-    expect((await start("s2", T + 5)).status).toBe("running");
-    expect(orca.of("terminal-find").length).toBe(1);
-    expect(s.get("coordinators", { project: "fx", squad: "demo" })!.handle).toBe("term_2");
-
-    orca.gone("term_2");                                  // the tab is closed; the observer marks it gone
-    seen(["term_x"], T + 10);
-    s.db.run("UPDATE observed_terminals SET gone_at = ? WHERE project = 'fx' AND handle = 'term_2'", [T + 10]);
-    expect((await start("s3", T + 10)).status).toBe("running");
-    expect(orca.of("terminal-create").length).toBe(2);
-    const c = s.get("coordinators", { project: "fx", squad: "demo" })!;
-    expect(c.handle).toBe("term_3");
-    expect(orca.of("adopt").map((a) => a.via.from)).toEqual(["term_1", "term_2", "term_3"]);
-  });
-
-
-  test("a sender Orca fenced (restarted, nothing observed) is found again by its pane and the start goes through", async () => {
-    const s = imported(), orca = new FakeOrca();
-    const a = builder(s, "f1"), b = builder(s, "f2");
-    s.want("member", String(a), "running");
-    const { tick } = rig(s, { orca });
-    await tick(T);
-    orca.restart();                            // new handles, nothing bound; no observer saw it
-    s.want("member", String(b), "running");
-    await tick(T + 5);
-    expect(member(s, b).status).toBe("running");
-    expect(orca.of("terminal-find").length).toBe(1);
-    expect(s.get("coordinators", { project: "fx", squad: "demo" })!.handle).toBe("term_2");
   });
 });
 
@@ -655,7 +362,7 @@ describe("lifecycle capacity and recovery", () => {
     expect(s.db.query("SELECT * FROM episodes ORDER BY id").all()).toEqual(episodes);
     expect(s.db.query("SELECT * FROM events WHERE kind = 'action'").all()).toEqual(events);
     free = true; await r.tick(T + 100); await r.tick(T + 101);
-    expect(r.orca.started).toHaveLength(1);
+    expect(r.r.made).toHaveLength(1);
   });
 
 
@@ -680,18 +387,18 @@ describe("lifecycle capacity and recovery", () => {
     expect(claim(s, { subject: `member:${id}`, kind: "member" })).toBeNull();
     expect(s.db.query("SELECT * FROM episodes WHERE kind IN ('req', 'action:run-switch', 'action:request.file')").all()).toEqual([]);
     expect(s.db.query("SELECT * FROM events WHERE kind = 'action'").all()).toEqual(events);
-    expect(r.orca.of("worker-start")).toHaveLength(0);
+    expect(r.r.of("terminal.create")).toHaveLength(0);
 
     const start = T + 7200;
     free = true; await r.tick(start);
-    expect(r.orca.started).toHaveLength(1);
-    expect(r.orca.started[0].args).toContain(wt);
+    expect(r.r.made).toHaveLength(1);
+    expect(`local::${r.r.made[0].cwd}`).toBe(wt);
     expect(s.db.query("SELECT * FROM episodes WHERE kind = 'action:run-switch'").all()).toEqual([]);
     alive = true; await r.tick(start + 60);
     alive = false;
     const later = [];
     for (let t = start + 120; t <= start + 600; t += 60) later.push(...(await r.tick(t)).acted);
-    expect(r.orca.started).toHaveLength(1);
+    expect(r.r.made).toHaveLength(1);
     expect(later.filter((a) => a.kind === "alert").map((a) => (a.payload as Row).title)).toEqual(["Agent broke again"]);
   });
 });
@@ -701,12 +408,12 @@ describe("pokes", () => {
     const s = imported();
     let id = 0;
     const inserter: Reconciler = { name: "zz-insert", run: () => { if (!id) id = pokeReq(s, "ping"); } };
-    const { orca, tick } = rig(s, { extra: [inserter] });
+    const { tick } = rig(s, { extra: [inserter] });
     await tick(T);
-    expect(orca.of("poke").length).toBe(0);
+    expect(typed(s)).toHaveLength(0);
     expect(req(s, id).done_at).toBeNull();
     await tick(T + 5);
-    expect(orca.of("poke").map((c) => c.args)).toEqual([[LEAD, "ping"]]);
+    expect(typed(s).map((c) => [c.id, c.text])).toEqual([[termOf(s, "lead"), "ping"]]);
     expect(req(s, id).done_at).toBe(T + 5);
     expect(JSON.parse(String(req(s, id).result))).toEqual({ ok: true, delivered: "started", delivery: null });
   });
@@ -715,48 +422,46 @@ describe("pokes", () => {
     const s = imported();
     const a = pokeReq(s, "once", "k1"), b = pokeReq(s, "once", "k1");
     expect(b).toBe(a);
-    const { orca, tick } = rig(s);
+    const { tick } = rig(s);
     await tick(T);
     await tick(T + 5);
-    expect(orca.of("poke").length).toBe(1);
+    expect(typed(s)).toHaveLength(1);
   });
 
   test("a failed send leaves the episode pending, and the next tick sends it", async () => {
-    const s = imported(), orca = new FakeOrca();
-    orca.pokes.set(LEAD, [1, 0]);
+    const s = imported();
+    seedOf(s).fail("terminal.send", "boom");
     const id = pokeReq(s, "ping");
-    const { tick } = rig(s, { orca });
+    const { tick } = rig(s);
     await tick(T);
     const c = claim(s, { subject: `req:${id}`, kind: "poke" })!;
     expect(c.state).toBe("pending");
     expect(JSON.parse(String(c.action)).tries).toBe(1);
     expect(req(s, id).done_at).toBeNull();
     await tick(T + 5);
-    expect(orca.of("poke").length).toBe(2);
+    expect(typed(s)).toHaveLength(2);
     expect(claim(s, { subject: `req:${id}`, kind: "poke" })!.state).toBe("done");
     expect(req(s, id).done_at).toBe(T + 5);
   });
 
   test("--wait-submit: accepted, verified on the next tick once the member is working", async () => {
-    const s = imported(), orca = new FakeOrca();
-    orca.pokes.set(LEAD, [3]);
+    const s = imported({ turn_confirm: "none" });   // the backend confirms no turn: delivered "accepted"
     pokeReq(s, "ping");
-    const { tick } = rig(s, { orca });
+    const { tick } = rig(s);
     await tick(T);
     expect(s.db.query("SELECT state, tries FROM deliveries").get()).toEqual({ state: "accepted", tries: 1 });
-    working(s, LEAD, T + 5);
-    await tick(T + 5);
+    working(s, LEAD, T + 30);                              // off Orca a send gets DS_LOOP_DELIVERY_TAKE_S (30 s) to be taken
+    await tick(T + 30);
     expect((s.db.query("SELECT state FROM deliveries").get() as Row).state).toBe("verified");
-    expect(orca.of("poke").length).toBe(1);
+    expect(typed(s)).toHaveLength(1);
   });
 
   test("--wait-submit: not taken, sent again, then one Studio alert", async () => {
-    const s = imported(), orca = new FakeOrca();
-    orca.pokes.set(LEAD, [3, 3, 3]);
+    const s = imported({ turn_confirm: "none" });
     pokeReq(s, "ping");
-    const { tick } = rig(s, { orca });
-    for (let t = T; t <= T + 20; t += 5) await tick(t);
-    expect(orca.of("poke").length).toBe(2);
+    const { tick } = rig(s);
+    for (let t = T; t <= T + 90; t += 15) await tick(t);    // each send gets the 30 s take window
+    expect(typed(s)).toHaveLength(2);
     expect(s.db.query("SELECT state, tries FROM deliveries").get()).toEqual({ state: "escalated", tries: 2 });
     const alerts = JSON.parse(readFileSync(join(s.root, "fx", "alerts.json"), "utf8")).alerts.filter((x: Row) => String(x.id).startsWith("loop-deliver"));
     expect(alerts.length).toBe(1);
@@ -771,28 +476,19 @@ describe("pokes", () => {
     const w = wake(ctx, THINKER, "you have mail", "mail", "m1");
     expect(w.status).toBe("sent");
     s.db.run("UPDATE episodes SET ended_at = ? WHERE kind = 'wake:mail'", [T]);   // it answered meanwhile
-    const { orca, tick } = rig(s, { extra: [once(w.actions)] });
+    const { tick } = rig(s, { extra: [once(w.actions)] });
     await tick(T);
-    expect(orca.of("poke").length).toBe(0);
+    expect(typed(s)).toHaveLength(0);
     expect(claim(s, w.actions[0])!.state).toBe("dropped");
   });
 
-  test("keys and a picker answer by keystroke; a plain answer is the board's message", async () => {
+  test("a plain answer is the board's message, typed into the member's terminal", async () => {
     const s = imported();
-    const k = Number(s.request("keys", { text: "2", enter: false }, { project: "fx", squad: "demo", member: LEAD }).row.id);
-    // The picker is still open: its transcript has the tool_use and no tool_result.
-    const t = join(s.root, "t.jsonl");
-    writeFileSync(t, `${JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id: "toolu_1", name: "AskUserQuestion" }] } })}\n`);
-    s.request("answer", { id: "q1", answer: "free text", choices: [{ label: "yes" }, { label: "no" }], transcript: t, tool_use_id: "toolu_1" }, { project: "fx", squad: "demo", member: LEAD });
     s.request("answer", { id: "q2", answer: "ship it" }, { project: "fx", squad: "demo", member: THINKER });
-    process.env.DS_LOOP_PICKER_TYPE_MS = "1";
-    try {
-      const { orca, tick } = rig(s);
-      await tick(T);
-      expect(orca.of("keys").map((c) => c.args)).toEqual([[LEAD, "3"], [LEAD, "free text", "enter"], [LEAD, "2"]]);
-      expect(orca.of("poke")[0].args[1]).toStartWith("dev-studio board: the operator answered question q2: ship it");
-      expect(req(s, k).done_at).toBe(T);
-    } finally { delete process.env.DS_LOOP_PICKER_TYPE_MS; }
+    const { tick } = rig(s);
+    await tick(T);
+    expect(typed(s).map((c) => c.id)).toEqual([termOf(s, "thinker")]);
+    expect(String(typed(s)[0].text)).toStartWith("dev-studio board: the operator answered question q2: ship it");
   });
 });
 
@@ -801,12 +497,12 @@ describe("giving up", () => {
 
   test("a poke that never sends is given up after DS_LOOP_SEND_TRIES, its request done with the error", async () => {
     process.env.DS_LOOP_SEND_TRIES = "2";
-    const s = imported(), orca = new FakeOrca();
-    orca.pokes.set(LEAD, [1, 1, 1]);
+    const s = imported();
+    for (let i = 0; i < 3; i++) seedOf(s).fail("terminal.send", "boom");
     const id = pokeReq(s, "ping");
-    const { tick } = rig(s, { orca });
+    const { tick } = rig(s);
     for (let t = T; t <= T + 10; t += 5) await tick(t);
-    expect(orca.of("poke").length).toBe(2);
+    expect(typed(s)).toHaveLength(2);
     expect(claim(s, { subject: `req:${id}`, kind: "poke" })!.state).toBe("failed");
     expect(req(s, id).done_at).toBe(T + 5);
     expect(JSON.parse(String(req(s, id).result))).toMatchObject({ ok: false });
@@ -814,27 +510,16 @@ describe("giving up", () => {
 
   test("a start that keeps failing is given up: want_result failed and one Start failed alert", async () => {
     process.env.DS_LOOP_SEND_TRIES = "2";
-    const s = imported(), orca = new FakeOrca();
+    const s = imported();
     const id = builder(s, "u3");
     s.want("member", String(id), "running");
-    for (let i = 0; i < 3; i++) orca.fail("worker-start", { code: 1, out: "", err: "boom" });
-    const { tick } = rig(s, { orca });
+    for (let i = 0; i < 3; i++) seedOf(s).fail("terminal.create", "boom");
+    const { tick } = rig(s);
     for (let t = T; t <= T + 10; t += 5) await tick(t);
-    expect(orca.of("worker-start").length).toBe(2);
-    expect(member(s, id).want_result).toBe("failed: boom");
+    expect(seedOf(s).of("terminal.create")).toHaveLength(2);
+    expect(member(s, id).want_result).toBe("failed: terminal.create: boom");   // the contract names the refused op
     const alerts = JSON.parse(readFileSync(join(s.root, "fx", "alerts.json"), "utf8")).alerts.filter((x: Row) => x.title === "Start failed");
     expect(alerts.length).toBe(1);
-  });
-
-  test("keys whose Enter failed after the text landed are not typed again", async () => {
-    const s = imported(), orca = new FakeOrca();
-    orca.fail("keys", { code: 1, out: "", err: `orca adapter: keys: Enter failed for ${LEAD}` });
-    const k = Number(s.request("keys", { text: "hello", enter: true }, { project: "fx", squad: "demo", member: LEAD }).row.id);
-    const { tick } = rig(s, { orca });
-    await tick(T);
-    await tick(T + 5);
-    expect(orca.of("keys").length).toBe(1);
-    expect(JSON.parse(String(req(s, k).result))).toMatchObject({ ok: false });
   });
 });
 
@@ -939,60 +624,21 @@ describe("handoff (§5b)", () => {
   });
 });
 
-// U97: the backend's fresh-start guard (bin/backend/orca.sh) refuses a start into a worktree whose
-// old agent is mid-turn with `agent_busy`. The loop reads that as a wait: the wish stays open and
-// retries next tick. A close that fails is a plain refusal: the wish fails, no second session made.
-describe("a babysit phase start the backend guard refuses", () => {
-  test("agent_busy keeps the wish open and retries; once idle the start closes the old agent and starts", async () => {
-    const s = imported(), orca = new FakeOrca();
-    const id = builder(s, "u97busy");
-    const wt = member(s, id).wt;
-    orca.agent(wt, "term_old", "claude", true);
-    s.want("member", String(id), "running", { payload: { why: "phase", prompt: "babysit" } });
-    const a = rig(s, { orca });
-    await a.tick(T);
-    expect(orca.of("worker-start")).toHaveLength(1);
-    expect(orca.started).toEqual([]);
-    expect(member(s, id).want_result).toBeNull();
-    expect(member(s, id).status).not.toBe("running");
-    orca.agents.find((x) => x.handle === "term_old")!.busy = false;
-    await a.tick(T + 70);
-    expect(orca.of("worker-start")).toHaveLength(2);
-    expect(orca.started).toHaveLength(1);
-    expect(orca.agents.map((x) => x.handle)).toEqual([]);
-    expect(member(s, id).status).toBe("running");
-  });
-
-  test("still busy after 30 min gets one agent_busy card; a later start resolves it", async () => {
-    const s = imported(), orca = new FakeOrca();
-    const id = builder(s, "u97card");
-    const wt = member(s, id).wt;
-    orca.agent(wt, "term_old", "claude", true);
-    s.want("member", String(id), "running", { payload: { why: "phase", prompt: "babysit" } });
-    const a = rig(s, { orca });
-    const cards = () => { const f = join(s.root, "fx", "alerts.json"); return existsSync(f) ? (JSON.parse(readFileSync(f, "utf8")).alerts as Row[]).filter((x) => x.kind === "agent_busy") : []; };
-    await a.tick(T);
-    await a.tick(T + 1801);
-    expect(cards()).toHaveLength(1);
-    orca.agents.find((x) => x.handle === "term_old")!.busy = false;
-    await a.tick(T + 1862);
-    expect(member(s, id).status).toBe("running");
-    expect(cards()).toEqual([]);
-    expect(s.get("episodes", { project: "fx", subject: `member:${id}`, kind: "agent_busy" })?.ended_at).not.toBeNull();
-  });
-
-  test("a failed close fails the wish and makes no worker-start", async () => {
-    const s = imported(), orca = new FakeOrca();
+// U97: a start into a worktree closes its old agent first; a close that fails is a plain refusal: the wish
+// fails, no second session made. The guard's agent_busy wait (an old agent mid-turn) is Orca's
+// (bin/backend/orca.ts guardFreshStart): its cases are in actuator-run.test.ts.
+describe("a babysit phase start into a worktree with an old agent", () => {
+  test("a failed close fails the wish and starts nothing", async () => {
+    const s = imported(), r = seedOf(s);
     const id = builder(s, "u97fail");
-    const wt = member(s, id).wt;
-    orca.agent(wt, "term_old", "claude");
-    orca.closeFails.add("term_old");
+    const old = r.terminal(member(s, id).wt.replace(/^local::/, ""), "g-old", "builder-u97fail");
+    r.closeFails.add(old);
     s.want("member", String(id), "running", { payload: { why: "phase", prompt: "babysit" } });
-    const a = rig(s, { orca });
+    const a = rig(s);
     for (let i = 0; i < 8; i++) await a.tick(T + i * 10);
-    expect(orca.started).toEqual([]);
+    expect(r.made).toEqual([]);
     expect(String(member(s, id).want_result)).toStartWith("failed:");
-    expect(String(member(s, id).want_result)).toContain("could not close the old agent");
+    expect(String(member(s, id).want_result)).toContain(`terminal.close ${old}`);
   });
 });
 
@@ -1041,29 +687,31 @@ describe("refusals", () => {
   afterEach(() => {
     for (const [k, v] of [["DS_LOOP_RETRY_S", saved.gap], ["DS_LOOP_SEND_TRIES", saved.tries]] as const) if (v === undefined) delete process.env[k]; else process.env[k] = v;
   });
-  function probe(o: { gap?: string; answers: () => { code: number; out?: string; err?: string } | undefined; facts?: () => unknown; episode?: () => string; room?: () => boolean; show?: () => { code: number; out: string } | undefined;
+  // The probe's exec answers from `answers` itself (no backend call) and records each try's time.
+  function probe(o: { gap?: string; answers: () => { code: number; out?: string; err?: string } | undefined; facts?: () => unknown; episode?: () => string; room?: () => boolean;
     giveUp?: (a: Action, x: Exec, why: string) => unknown; payload?: () => unknown; subject?: string; squad?: string }) {
+    const s = imported();
     if (o.gap === undefined) delete process.env.DS_LOOP_RETRY_S; else process.env.DS_LOOP_RETRY_S = o.gap;
     process.env.DS_LOOP_SEND_TRIES = "5";
-    const s = imported(), orca = new FakeOrca();
-    orca.answer = (c) => c.op === "probe" ? (() => { const a = o.answers(); return a && { code: a.code, out: a.out ?? "", err: a.err ?? "" }; })()
-      : c.op === "request-show" ? o.show?.() && { ...o.show()!, err: "" } : undefined;
+    const tries: { at: number }[] = [];
     const f: Fulfiller & Reconciler = {
       name: "probe", kinds: ["probe"],
       run: () => [{ project: "fx", subject: o.subject ?? "probe:1", kind: "probe", ...(o.squad ? { squad: o.squad } : {}), episode: o.episode?.() ?? "wish-1", ...(o.payload ? { payload: o.payload() } : {}) }],
       ready: () => o.room?.() ?? true,
       ...(o.facts ? { fingerprint: () => o.facts!() } : {}),
       ...(o.giveUp ? { giveUp: async (a: Action, x: Exec, why: string) => o.giveUp!(a, x, why) } : {}),
-      exec: async (a, x) => {
-        const out = await x.act.call(x.store, "probe", [a.episode], { key: `probe:${a.episode}`, project: "fx", squad: null, member: null, sender: "term_probe", at: x.now });
-        return out.code === 0 ? { done: true } : { retry: out.err };
+      exec: async (_a, x) => {
+        const r = o.answers();
+        tries.push({ at: x.now });
+        return !r || r.code === 0 ? { done: true } : { retry: r.err ?? "" };
       },
     };
-    const act = new LoopActuator({ orca, pick: picked(), fulfillers: [f] });
+    const r = seedOf(s);
+    const act = new LoopActuator({ orca: r.orca, backends: r.backends, pick: picked(), fulfillers: [f] });
     const loop = new Loop(s, { observers: [], reconcilers: [f] }, act, { projects: () => ["fx"] });
     loop.boot(T);
-    const tick = async (at: number) => { await loop.tick(at); await act.drain(); };
-    return { s, orca, tick, calls: () => orca.of("probe") };
+    const tick = async (at: number) => { r.at(at); await loop.tick(at); await act.drain(); };
+    return { s, tick, calls: () => tries };
   }
 
   test("a permanent refusal is one event, one card and no further call until its fingerprint changes; done clears it", async () => {
@@ -1117,19 +765,18 @@ describe("refusals", () => {
   });
 
   test("U9: a permanent refusal of a squad's request types one line to its Lead and its card says so; no live Lead terminal: the card alone", async () => {
-    const x = probe({ answers: () => ({ code: 1, err: "no managed account for claude" }), subject: "req:7", squad: "sq" });
-    x.s.db.run("INSERT INTO members (project, squad, role, wt, status, observed_at, updated_at) VALUES ('fx', 'sq', 'lead', 'id::/wt/lead', 'running', ?, ?)", [T, T]);
-    x.s.db.run("INSERT INTO observed_terminals (project, handle, wt, observed_at) VALUES ('fx', 'term_lead', 'id::/wt/lead', ?)", [T]);
+    const x = probe({ answers: () => ({ code: 1, err: "no managed account for claude" }), subject: "req:7", squad: "demo" });
+    const lead = termOf(x.s, "lead");
+    x.s.db.run("INSERT INTO observed_terminals (project, handle, wt, observed_at) VALUES ('fx', ?, ?, ?)", [lead, LEAD, T]);
     for (let t = T; t < T + 5; t++) await x.tick(t);
-    const pokes = x.orca.of("poke-terminal");
-    expect(pokes).toHaveLength(1);
-    expect(JSON.stringify(pokes[0])).toContain("term_lead");
-    expect(cards(x.s)).toEqual([expect.objectContaining({ kind: "loop_refusal", subject: "req:7", squad: "sq" })]);
+    expect(typed(x.s).map((c) => c.id)).toEqual([lead]);
+    expect(String(typed(x.s)[0].text)).toContain("your probe request (req:7) was refused");
+    expect(cards(x.s)).toEqual([expect.objectContaining({ kind: "loop_refusal", subject: "req:7", squad: "demo" })]);
     expect(String(cards(x.s)[0].question)).toContain("Lead was told");
     expect(String(cards(x.s)[0].question)).not.toContain("tries again");
-    const y = probe({ answers: () => ({ code: 1, err: "no managed account for claude" }), subject: "req:8", squad: "sq" });
+    const y = probe({ answers: () => ({ code: 1, err: "no managed account for claude" }), subject: "req:8", squad: "demo" });
     await y.tick(T);
-    expect(y.orca.of("poke-terminal")).toHaveLength(0);
+    expect(typed(y.s)).toHaveLength(0);
     expect(cards(y.s)).toHaveLength(1);
     expect(String(cards(y.s)[0].question)).not.toContain("Lead was told");
   });
@@ -1182,10 +829,7 @@ describe("refusals", () => {
   test("a transient failure is tried once every 15 minutes; after 5 tries it is one card and no more calls", async () => {
     const { s, tick, calls } = probe({ answers: () => ({ code: 1, err: "orca: dispatch store busy, try later" }) });
     for (let t = T; t <= T + 5 * 900 + 3600; t += 60) await tick(t);
-    expect(calls().map((c) => c.via.retry)).toHaveLength(5);
-    expect(new Set(calls().map((c) => c.via.retry)).size).toBe(5);   // request-show absent: refused, a new id each try
-    const at = (s.db.query("SELECT at FROM orca_calls WHERE op = 'probe' ORDER BY id").all() as { at: number }[]).map((r) => r.at - T);
-    expect(at).toEqual([0, 900, 1800, 2700, 3600]);
+    expect(calls().map((c) => c.at - T)).toEqual([0, 900, 1800, 2700, 3600]);
     expect(evs(s, "refusal").map((e) => [e.class, e.was, e.count])).toEqual([["transient", null, 1], ["permanent", "transient", 5]]);
     expect(cards(s)).toHaveLength(1);
     expect(String(cards(s)[0].question)).toContain("after 5 tries");
@@ -1194,7 +838,6 @@ describe("refusals", () => {
 
   // U270: a Claude launch that failed (the adapter's "never came up" / "could not open a terminal").
   const NEVER = "orca adapter: claude on account acctA never came up in wt_1";
-  const callsAt = (s: Store) => (s.db.query("SELECT at FROM orca_calls WHERE op = 'probe' ORDER BY id").all() as { at: number }[]).map((r) => r.at - T);
   // Tick at the probe's next try until it has none.
   async function untilDone(s: Store, tick: (at: number) => Promise<void>) {
     await tick(T);
@@ -1215,9 +858,9 @@ describe("refusals", () => {
   });
 
   test("U270: a launch failure is tried again after 60–90 s, three times uncounted, then every 15 minutes, counted", async () => {
-    const { s, tick } = probe({ answers: () => ({ code: 1, err: NEVER }) });
+    const { s, tick, calls } = probe({ answers: () => ({ code: 1, err: NEVER }) });
     await untilDone(s, tick);
-    const at = callsAt(s), gaps = at.slice(1).map((x, i) => x - at[i]);
+    const at = calls().map((c) => c.at - T), gaps = at.slice(1).map((x, i) => x - at[i]);
     expect(at).toHaveLength(LAUNCH_TRIES + 5);
     expect(gaps.slice(0, LAUNCH_TRIES)).toEqual([1, 2, 3].map((n) => launchRetryAt("probe:1", n, 0)));
     for (const g of gaps.slice(0, LAUNCH_TRIES)) { expect(g).toBeGreaterThanOrEqual(60); expect(g).toBeLessThanOrEqual(90); }
@@ -1231,35 +874,6 @@ describe("refusals", () => {
     expect(new Set(next).size).toBe(4);
     for (const n of next) { expect(n - T).toBeGreaterThanOrEqual(60); expect(n - T).toBeLessThanOrEqual(90); }
     expect(launchRetryAt("member:1", 1, T)).not.toBe(launchRetryAt("member:1", 2, T));   // and each try of one subject moves
-  });
-
-  test("U270: a start_failed line is one event with the screen and load1; the answer keeps only a pointer", async () => {
-    const doc = { failure: NEVER.slice("orca adapter: ".length), worktree: "wt_1", account: "acctA", screen: "Error: ~/.claude.json is locked", orca: "orca: wait timed out\nexit 1" };
-    const { s, tick } = probe({ answers: () => ({ code: 1, err: `${NEVER}\norca adapter: start_failed ${JSON.stringify(doc)}\n` }) });
-    s.db.run("INSERT INTO observed_machine (host, cores, load1, observed_at) VALUES ('local', 8, 12.25, ?), ('sidebox', 8, 3.5, ?)", [T - 60, T - 5]);   // the side's newer sample is not main's
-    await tick(T);
-    const ev = s.db.query("SELECT id, project, payload FROM events WHERE kind = 'start_failed'").all() as { id: number; project: string; payload: string }[];
-    expect(ev).toHaveLength(1);
-    expect(ev[0].project).toBe("fx");
-    expect(JSON.parse(ev[0].payload)).toEqual({ worktree: "wt_1", account: "acctA", failure: doc.failure, screen: doc.screen, orca: doc.orca, load1: 12.25 });
-    const result = (s.db.query("SELECT result FROM orca_calls WHERE op = 'probe'").get() as { result: string }).result;
-    expect(result).toBe(`${NEVER} (screen in event start_failed ${ev[0].id})`);
-    expect(classify(result)).toBe("launch");
-  });
-
-  test("a fixable cause gets one more try, uncounted; seen again it is a transient refusal", async () => {
-    let n = 0;
-    const answers = [{ code: 1, err: "orca: run_not_bound: the sender is not bound to Run run_x" }, { code: 0 }];
-    const once = probe({ gap: "1", answers: () => answers[n++] });
-    await once.tick(T); await once.tick(T + 1);
-    expect(once.calls()).toHaveLength(2);
-    expect(rows(once.s)).toEqual([]);
-    expect(evs(once.s, "refusal")).toEqual([]);
-    const again = probe({ answers: () => ({ code: 1, err: "orca: run_not_bound: the sender is not bound to Run run_x" }) });
-    for (let t = T; t < T + 60; t++) await again.tick(t);
-    expect(again.calls()).toHaveLength(2);                  // the fix, then a refusal like any other
-    expect(rows(again.s)).toEqual([expect.objectContaining({ class: "transient", count: 1, next_at: T + 1 + 900 })]);
-    expect(cards(again.s)).toEqual([]);
   });
 
   test("a retry recorded while the loop is stopping is tried on the next tick, uncounted, with no refusal row", async () => {
@@ -1304,18 +918,6 @@ describe("refusals", () => {
     expect(claim(b.s, { subject: "probe:1", kind: "probe" })!.state).toBe("done");
   });
 
-  test("a refusal marks the call failed so the next try gets a new id; an unknown outcome replays the same id", async () => {
-    let lost = false;
-    const { tick, calls } = probe({ gap: "1", answers: () => ({ code: 1, err: "orca: something odd" }), show: () => lost ? { code: 1, out: "" } : undefined });
-    await tick(T); await tick(T + 1);
-    const [a, b] = calls().map((c) => c.via.retry);
-    expect(a).not.toBe(b);
-    lost = true;                                            // request-show cannot say: the outcome is unknown
-    await tick(T + 2); await tick(T + 3); await tick(T + 4);
-    const ids = calls().slice(2).map((c) => c.via.retry);
-    expect(ids).toHaveLength(3);
-    expect(new Set(ids).size).toBe(1);
-  });
 });
 
 describe("one event per wait (account-move-slow U3)", () => {
@@ -1324,7 +926,7 @@ describe("one event per wait (account-move-slow U3)", () => {
     let text = "agent still running after stop";
     const a: Action = { project: "fx", squad: "demo", member: LEAD, subject: "demo.waiter", kind: "poke", episode: "wait|1", payload: {} };
     const waiter: Fulfiller = { name: "waiter", kinds: ["poke"], run: () => [a], exec: async () => ({ wait: text }) };
-    const act = new LoopActuator({ orca: new FakeOrca(), fulfillers: [waiter] });
+    const act = new LoopActuator({ orca: seedOf(s).orca, backends: seedOf(s).backends, fulfillers: [waiter] });
     const loop = new Loop(s, { observers: [], reconcilers: [waiter] }, act, { projects: () => ["fx"] });
     loop.boot(T);
     const n = (kind: string) => (s.db.query("SELECT COUNT(*) AS n FROM events WHERE kind = ? AND json_extract(payload, '$.subject') = 'demo.waiter'").get(kind) as { n: number }).n;
@@ -1336,42 +938,5 @@ describe("one event per wait (account-move-slow U3)", () => {
     await loop.tick(T + 30); await act.drain();
     expect(na()).toBe(2);
     expect(n("action_pending")).toBe(2);
-  });
-});
-
-// studio-chat-queued-busy U1: a handle with rows under two projects (one a worktree the other once
-// claimed by name) is checked against the sending action's own project, not whichever row came first.
-describe("poke-terminal under the action's project", () => {
-  const PUB = `${WS}/ds-fx-public-studio`;
-  function two(): { s: Store; orca: FakeOrca; act: LoopActuator } {
-    const s = imported(), orca = new FakeOrca();
-    s.upsert("projects", { label: "fx-public" }, { observed_at: T });
-    s.upsert("observed_terminals", { project: "fx", handle: "term_pub" }, { wt: PUB, observed_at: T - 60, gone_at: T });   // the stray row, first
-    s.upsert("observed_terminals", { project: "fx-public", handle: "term_pub" }, { wt: PUB, observed_at: T, gone_at: null });
-    return { s, orca, act: new LoopActuator({ orca, pick: picked(), fulfillers: [] }) };
-  }
-
-  test("a pause on the other project does not block it", async () => {
-    const { s, orca, act } = two();
-    pauseScope(s, { scope: "project", project: "fx" }, {}, T);
-    const out = await act.seat(s, "fx-public", null, "k1", null, T).send("poke-terminal", ["term_pub", "hello"]);
-    expect([out.code, out.err]).toEqual([0, ""]);
-    expect(orca.of("poke-terminal")).toHaveLength(1);
-  });
-
-  test("a pause on its own project still blocks it", async () => {
-    const { s, orca, act } = two();
-    pauseScope(s, { scope: "project", project: "fx-public" }, {}, T);
-    const out = await act.seat(s, "fx-public", null, "k2", null, T).send("poke-terminal", ["term_pub", "hello"]);
-    expect([out.code, out.err]).toEqual([75, "activity: paused"]);
-    expect(orca.of("poke-terminal")).toHaveLength(0);
-  });
-
-  test("no row under its own project: a live row of another project is used", async () => {
-    const { s, orca, act } = two();
-    pauseScope(s, { scope: "project", project: "fx-public" }, {}, T);
-    const out = await act.seat(s, "other", null, "k3", null, T).send("poke-terminal", ["term_pub", "hello"]);
-    expect(out.code).toBe(75);                                          // fx-public's live row, not fx's gone one
-    expect(orca.of("poke-terminal")).toHaveLength(0);
   });
 });

@@ -66,6 +66,7 @@ import { keepStartFailed } from "../squad/start-failed.ts";
 import { onSide, sideBackend, sideProvider, studioContract, studioSeat, wtHost } from "../squad/backend.ts";
 import { addWorktreeOn, cloneOn, writeLaunchOn, type JobOpts, type Send } from "../../link/host-jobs.ts";
 import { STUDIO_SQUAD } from "../squad/studio.ts";
+import { studioType } from "../squad/studio-send.ts";
 import { removeLaunch } from "../squad/launch-file.ts";
 import { startSpec } from "../squad/host-requeue.ts";
 import { redact, redactPayload } from "./redact.ts";
@@ -447,7 +448,8 @@ export class LoopActuator implements Actuator {
     if (!t) return false;
     const text = `dev-studio loop: your ${a.kind} request (${a.subject}) was refused and will not be tried again: ${String(r.text).replace(/\s+/g, " ").trim().slice(0, 300)}. Fix it and ask again.`;
     try {
-      const ok = (await this.seat(store, a.project, a.squad ?? null, key, null, x.now).send("poke-terminal", [t.handle, text])).code === 0;
+      // studioType: Orca's poke-terminal, or terminal.send on a contract squad (its handle is the backend's terminal id).
+      const ok = (await studioType(this.seat(store, a.project, a.squad ?? null, key, null, x.now), t.handle, text)).code === 0;
       if (ok) this.told.add(`${a.project}|${key}|${r.fingerprint}`);
       return ok;
     } catch { return false; }
