@@ -3468,7 +3468,7 @@ function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen
         ${n.proposal && html`<${ProposalBody} p=${n.proposal} squad=${n.squad} slug=${n.repo_slug} />`}
           ${!n.plain && n.text !== n.title && !n.shown && !n.proposal && html`<${QMd} cls="qtxt" text=${n.text} slug=${n.repo_slug} />`}
         ${n.thread && n.thread.length > 0 && html`<${QThread} key=${nkey(n)} q=${n} slug=${n.repo_slug} />`}
-        ${n.discussed_at && html`<${QDiscussed} q=${n} />`}
+        <${QDiscussed} q=${n} />
         ${n.id && isPicker && !termOnly && html`<div class="pnote">${n.picker_kind === "permission" ? html`Yes or No is pressed in ${n.from}'s terminal only while its screen still shows this command; otherwise nothing is typed and you answer it there.` : html`This mirrors the live picker in ${n.from}'s terminal: your pick is pressed there as its option, and the entry clears once the picker records it.`}</div>`}
         ${n.id && (termOnly
           ? (n.picker_kind === "permission" ? html`<${PermWhy} n=${n} who=${n.from} cls="pnote" /><div class="lndet">It clears once it is answered.</div>`
@@ -5588,7 +5588,7 @@ function App() {
         <div class="l2">${linkedQ(n.title, n.repo_slug)}</div>
         ${n.proposal && html`<${ProposalBody} p=${n.proposal} squad=${n.squad} slug=${n.repo_slug} />`}
         ${n.thread && n.thread.length > 0 && html`<${QContinues} q=${n} slug=${n.repo_slug} />`}
-        ${n.discussed_at && html`<${QDiscussed} q=${n} />`}
+        <${QDiscussed} q=${n} />
         ${debrief ? (n.text && n.text !== n.title && html`<div class="lndet dbr">${linkedQ(n.text, n.repo_slug)}</div>`)
           : n.plain_from === "section" && (n.plain || []).find((l) => l.label === "What you get") ? html`<div class="lndet">${n.plain.find((l) => l.label === "What you get").text}</div>`
           : n.shown ? html`<${ShownText} n=${n} />${permOnly(n) ? html`<${PermWhy} n=${n} who=${n.from} cls="lndet" />` : permChecking(n) && html`<${CheckingLine} who=${n.from} />`}`
