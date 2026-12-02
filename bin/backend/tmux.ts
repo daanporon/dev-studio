@@ -20,7 +20,8 @@
 //
 // U32: a pane whose foreground is a shell (`pane_current_command` bash, zsh, sh, …) lists `at_shell: true`:
 // the agent the launch line exec'd is not there. A send marked `agent_only` (a poke, a chat) into such a pane
-// fails and types nothing; the launch line itself, typed into the fresh shell, is not marked.
+// fails and types nothing; the launch line itself, typed into the fresh shell, is not marked. U32b: a fresh
+// pane whose shell has not started yet reads `tmux` and counts as a shell too.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { type Answer, type Backend, type Capabilities, type Failure, type Op, type Request, type Terminal, fail, okAnswer } from "./contract.ts";
@@ -59,6 +60,9 @@ const DEFAULT_GROUP = "_ds";
 // U32: the commands that are a shell when they are a pane's foreground (a login shell shows as "-bash").
 const SHELLS = new Set(["bash", "zsh", "sh", "dash", "ash", "fish", "ksh", "mksh", "tcsh", "csh", "nu", "elvish", "xonsh"]);
 export const isShell = (cmd: string): boolean => SHELLS.has(cmd.trim().replace(/^-/, "").replace(/^.*\//, ""));
+// U32b: for an instant after new-window the pane's foreground is tmux's own child, not yet exec'd into the
+// shell (it reads "tmux"). No agent is there either: what is typed then reaches the shell that starts next.
+export const noAgent = (cmd: string): boolean => isShell(cmd) || cmd.trim() === "tmux";
 // The contract's key names that tmux spells differently; any other key (a named one or a single
 // digit or letter) is the same word for tmux.
 const KEY_NAMES: Record<string, string> = { Backspace: "BSpace" };
@@ -201,7 +205,7 @@ export function tmuxBackend(o: TmuxOptions): TmuxBackend {
     for (const line of r.out.split("\n")) {
       const [id = "", raw = "", cmd = ""] = line.split("\t");
       const m = PANE_ID.test(id) ? decode(raw) : null;
-      if (m) terminals.push(asTerminal(id, m, isShell(cmd)));
+      if (m) terminals.push(asTerminal(id, m, noAgent(cmd)));
     }
     return okAnswer("terminal.list", { terminals });
   }
@@ -214,12 +218,13 @@ export function tmuxBackend(o: TmuxOptions): TmuxBackend {
     return okAnswer("terminal.last_output", { at: Number.isFinite(at) && at > 0 ? at : null });
   }
 
-  // U32: the pane's foreground command when it is a shell, else null (a program runs, or tmux could not say).
+  // U32: the pane's foreground command when no agent is there (noAgent), else null (a program runs, or tmux
+  // could not say).
   async function shellIn(id: string): Promise<{ shell: string | null } | Failure> {
     const r = await run([["list-panes", "-t", id, "-F", "#{pane_current_command}"]]);
     if (r.code !== 0) return failed(id, "list-panes", r);
     const cmd = r.out.trim().split("\n")[0] ?? "";
-    return { shell: isShell(cmd) ? cmd : null };
+    return { shell: noAgent(cmd) ? cmd : null };
   }
 
   async function send(req: Request<"terminal.send">): Promise<Answer<"terminal.send">> {
