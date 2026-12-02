@@ -250,7 +250,11 @@ async function main(argv: string[]): Promise<number> {
     refuse(`NOT on the board — you already have ${mine.length === 1 ? "an open question" : `${mine.length} open questions`} on this squad:\n${mine.map((q) => `  ${interp(q.id)}: ${nameOf(q)}`).join("\n")}\nAsk again with one of: --follows <id> --because "<what the operator said that moved it on>" (continues it; that card closes), the same <id> as above (replaces it), or --separate (a separate decision; both stay open).`);
   // The thread: the followed question's own steps plus one for it. A re-ask of an open id keeps its thread.
   let threaded: Record<string, any> = {}, closes = "";
-  if (FOLLOWS) {
+  if (FOLLOWS && reasked?.follows === FOLLOWS) {
+    // The same follow-up asked again: its steps stand (the predecessor's answer is now our own closing note).
+    const kept = arr(reasked.thread);
+    threaded = { follows: FOLLOWS, thread: kept.map((s, i) => (i === kept.length - 1 ? { ...s, because: BECAUSE } : s)) };
+  } else if (FOLLOWS) {
     const r = await runCmd([SS, STATE, "question", FOLLOWS]);
     if (r.rc !== 0) {
       if (r.rc !== 1) { writeErr(r.err); throw new Exit(r.rc); }
@@ -351,7 +355,10 @@ async function main(argv: string[]): Promise<number> {
   writeOut(`ON BOARD: ${ID} (${BLOCKING === "true" ? "blocking" : "non-blocking"}) — ${HEAD}\n`);
   if (!TITLE) writeErr('ask-operator: you used the old form — next time give --title, --option "<label>" "<what happens>" (2+), --recommend, --why (see conventions/escalation.md)\n');
   if (continued) writeOut(`CONTINUES: ${FOLLOWS} (closed)\n`);
-  if (SEPARATE && mine.length) writeOut(`SEPARATE from: ${mine.map((q) => interp(q.id)).join(", ")}\n`);
+  // Only the cards still open: a same-PR one was just closed above, whatever the flag said.
+  const left = new Set(arr(readJson(STATE)?.waiting_on_you).map((q) => q?.id));
+  const apart = mine.filter((q) => left.has(q?.id)).map((q) => interp(q.id));
+  if (SEPARATE && apart.length) writeOut(`SEPARATE from: ${apart.join(", ")}\n`);
   let rc = 0;
   // A side member's terminal has no card on main to note: the board entry is the whole signal.
   if (!linked && (!wt || (await runCmd([BACKEND, "ping", wt, `NEEDS YOU: ${HEAD}`])).rc !== 0)) {

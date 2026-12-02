@@ -222,6 +222,8 @@ eq "..and a one-step thread"                 "$(jq -c '.waiting_on_you[-1].threa
 eq "..with the old since"                    "$(jq -r '.waiting_on_you[-1].thread[0].since | test("^20")' "$S5")" "true"
 ask "$S5" second thinker "Merge on local run, again" >/dev/null
 eq "a re-ask keeps the thread"               "$(jq -c '[.waiting_on_you[-1].follows, (.waiting_on_you[-1].thread | length)]' "$S5")" '["first",1]'
+ask "$S5" second thinker "Merge, once more" --follows first --because "still the releases" >/dev/null
+eq "the same --follows again keeps its steps" "$?:$(jq -c '.waiting_on_you[-1].thread | map([.id,.answer,.because])' "$S5")" '0:[["first",null,"still the releases"]]'
 "$A" "$S5" third thinker false "Tag it?" "yes" "why" --follows second --because "now tag" >/dev/null 2>&1; eq "the old form takes the flags" "$?" "0"
 eq "..a two-step thread, oldest first"       "$(jq -c '.waiting_on_you[-1].thread | map(.id)' "$S5")" '["first","second"]'
 out="$(ask "$S5" fourth thinker "Unrelated" --separate)"; eq "--separate exits 0" "$?" "0"
@@ -475,9 +477,10 @@ eq "'#1/#2' still reads as two PRs"        "$rc" "2"
 eq "... saying one question per PR"        "$(printf '%s' "$out" | grep -c 'one question per PR: this question names #1 #2')" "1"
 Q86 first-21196 lead true --title "Review #21196" --question "Please review #21196." >/dev/null 2>&1
 eq "a first question on #21196 enqueues"   "$?" "0"
-Q86 second-21196 lead true --title "Sign off #21196" --question "Sign off https://github.com/o/r/pull/21196?" >/dev/null 2>&1
+out="$(Q86 second-21196 lead true --title "Sign off #21196" --question "Sign off https://github.com/o/r/pull/21196?" 2>&1)"
 eq "a second question on #21196 enqueues"  "$?" "0"
 eq "... with pr stored"                    "$(jq -r '.waiting_on_you[] | select(.id=="second-21196") | .pr' "$SP")" "21196"
+eq "... not calling the closed one separate" "$(printf '%s' "$out" | grep '^SEPARATE from:' | grep -c 'first-21196')" "0"
 eq "... closing the first open one"        "$(jq '[.waiting_on_you[] | select(.id=="first-21196")] | length' "$SP")" "0"
 eq "... while unrelated entries stay"      "$(jq '[.waiting_on_you[] | select(.id=="ship-q" or .id=="issu-q")] | length' "$SP")" "2"
 
