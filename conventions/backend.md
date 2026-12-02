@@ -165,6 +165,8 @@ and as a server that outlives its caller. It also shows the checks catch an answ
   The launch line `exec`s the agent, so an agent that exits closes the window; a pane at its shell is a
   launch that never reached the agent, or a window dropped back to one. An `agent_only` send checks the
   pane first and fails with `the pane is back at its shell (<shell>), its agent is gone: nothing typed`.
+  For an instant after `new-window` the foreground is tmux's own child, not yet exec'd into the shell, and
+  reads `tmux` (U32b): it counts as a shell, or an `agent_only` send would reach the shell that starts next.
 - `read` is `capture-pane`. `last_output` is the window's `window_activity`, because tmux 3.4 has no
   `pane_activity` and each window holds one pane.
 - No server, or a server with no session left, lists no terminals and answers `not_found` for an id.

@@ -445,6 +445,7 @@ test("the unit window: title, status line, only filled rows, Builder model, Plan
     const bar = doc.querySelector(".ud-bar");
     expect(bar?.querySelector(".ud-chat")).not.toBeNull();
     expect(bar?.querySelector(".ud-cancel")).not.toBeNull();
+    expect([...bar!.querySelectorAll("button")].map((x: any) => [...x.classList].find((c: any) => c.startsWith("ud-")))).toEqual(["ud-show", "ud-chat", "ud-cancel"]);
     expect(doc.querySelector(".ud-planlink")?.textContent).toBe("sq-plan.md");
     await click(doc.querySelector(".ud-planlink"));
     expect(doc.querySelector(".ud")).toBeNull();
