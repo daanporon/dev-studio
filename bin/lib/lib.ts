@@ -14,7 +14,7 @@ import { isHostKey } from "./host-settings.ts";
 // the old shell lib ds_limit_env (the historical names); bin/loop/settings/limits.ts ENV_NAMES is the same list.
 const LIMIT_ENV: Record<string, string> = { context_warn: "DS_RESUME_MAX_CTX", limit_pct: "DS_SWEEP_LIMIT_PCT",
   pick_session_max: "DS_PICK_SESSION_MAX", pick_weekly_max: "DS_PICK_WEEKLY_MAX", unit_token_x: "DS_UNIT_TOKEN_X",
-  unit_token_max: "DS_UNIT_TOKEN_MAX", auto_merge: "DS_LOOP_AUTO_MERGE" };
+  auto_merge: "DS_LOOP_AUTO_MERGE" };
 
 /** The first word after `key` on the first line whose first word is `key` (awk `$1==k{print $2; exit}`); null when no line is. */
 export function confWord(file: string, key: string): string | null {

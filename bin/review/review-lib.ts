@@ -337,7 +337,7 @@ export const flat = (s: string): string => s.replace(/[\t\n\r]/g, " ");
 
 const LIMIT_ENV: Record<string, string> = {
   context_warn: "DS_RESUME_MAX_CTX", limit_pct: "DS_SWEEP_LIMIT_PCT", pick_session_max: "DS_PICK_SESSION_MAX",
-  pick_weekly_max: "DS_PICK_WEEKLY_MAX", unit_token_x: "DS_UNIT_TOKEN_X", unit_token_max: "DS_UNIT_TOKEN_MAX",
+  pick_weekly_max: "DS_PICK_WEEKLY_MAX", unit_token_x: "DS_UNIT_TOKEN_X",
   auto_merge: "DS_LOOP_AUTO_MERGE",
 };
 /** [value, source]: the env var, the project's `config` row (U257: settings.ts readGet), the shipped

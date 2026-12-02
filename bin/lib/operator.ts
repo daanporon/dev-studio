@@ -65,7 +65,7 @@ export function rosterLines(own: string, dflt: string): string[] {
 /** The ds_limit env var name (the old shell lib ds_limit_env). */
 const ENV_NAMES: Record<string, string> = { context_warn: "DS_RESUME_MAX_CTX", limit_pct: "DS_SWEEP_LIMIT_PCT",
   pick_session_max: "DS_PICK_SESSION_MAX", pick_weekly_max: "DS_PICK_WEEKLY_MAX", unit_token_x: "DS_UNIT_TOKEN_X",
-  unit_token_max: "DS_UNIT_TOKEN_MAX", auto_merge: "DS_LOOP_AUTO_MERGE" };
+  auto_merge: "DS_LOOP_AUTO_MERGE" };
 export const limitEnvName = (key: string): string => ENV_NAMES[key] ?? `DS_LIMIT_${key.toUpperCase()}`;
 
 /** ds_limit_src <label> <key>: [value, env|override|default|unset]; the override is the project's limits.conf rows. */
@@ -162,7 +162,7 @@ export function limitValueProblem(key: string, val: string): string {
     case "review_skip_lenses":
       return skipLensesProblem(val);
     case "review_delta_wide_lines": case "review_delta_full_lines": case "flow_stuck_floor_min": case "flow_quiet_min": case "needs_grace_min": case "refusal_needs_min":
-    case "loop_stall_banner_n": case "loop_stall_banner_min": case "expose_down_min": case "expose_warn_min": case "chat_quiet_s": case "chat_queue_min": case "msg_chase_min": case "msg_reply_alert_min": case "archive_debrief_min": case "prompt_wait_min": case "gone_min":
+    case "loop_stall_banner_n": case "loop_stall_banner_min": case "expose_down_min": case "expose_warn_min": case "chat_quiet_s": case "chat_queue_min": case "msg_chase_min": case "msg_reply_alert_min": case "archive_debrief_min": case "prompt_wait_min": case "gone_min": case "unit_spend_max":
       if (/[^0-9]/.test(val)) return `${key} must be a non-negative integer (got '${val}')`;
       break;
     case "feedback_draft_batch":
