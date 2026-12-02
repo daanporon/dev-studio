@@ -11,14 +11,23 @@
 //   3. writes the squad's running wish (squad/squad-wish.ts, the builder `ds spawn-squad` uses) by the payload's `by`
 //      (`board`, or `mcp:<client>` from an MCP start; hermes-dev-studio-mcp U1);
 //   4. finishes the request with {ok, topic, named_by: operator|model|fallback, agent, framing_file}.
+// A start that answers a proposal (payload `proposal` {topic, id}, squad-proposal-handoff U2) also, in that write, reads
+// the proposal again and fails the request (`proposal <id> is already <status>`, no squad) when it is no longer open;
+// otherwise marks it spawned as the started topic and answers its questions (squad/proposals.ts startProposal). After
+// the commit: the proposing squad's JSON export, its NEEDS YOU note cleared, and one message to its Lead (send-role.sh,
+// as dismiss-fix does; no live Lead, no message, the start stands).
 // Only the model's name is used: nothing else it says is shown or run, so it cannot answer the brief. The wish
 // and the finish are one transaction, so a replay after a crash never makes two squads.
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { spawn } from "../io/orca.ts";
+import { exportJson } from "../db/export-json.ts";
+import { operatorVia, type Via } from "../messages/questions.ts";
+import { startProposal } from "../squad/proposals.ts";
 import { failRequest, finishRequest, requestActions, type Exec, type Fulfiller } from "../core/actuator.ts";
 import type { Action } from "../core/plugins.ts";
-import type { Row, Store } from "../core/store.ts";
+import { ROOT, type Row, type Store } from "../core/store.ts";
 import { openRemoval } from "../squad/project-removal.ts";
 import { envInt } from "../core/tick.ts";
 import { pick } from "../capacity/pick.ts";
@@ -30,7 +39,8 @@ import { squadWish } from "../squad/squad-wish.ts";
 import { fallbackName, freeName, namePrompt, parseName, takenNames } from "../squad/squad-name.ts";
 import { oneShotArgv } from "../../lib/one-shot.ts";
 
-type P = { framing?: string; files?: string[]; slug?: string; type?: string; autonomy?: string; start?: string; backend?: string; by?: string; request?: number };
+type P = { framing?: string; files?: string[]; slug?: string; type?: string; autonomy?: string; start?: string; backend?: string; by?: string; request?: number;
+  proposal?: { topic: string; id: string } };
 type Named = { name: string | null; agent: string | null; why: string };
 
 export const nameS = () => envInt("DS_SQUAD_NAME_S", 30);
@@ -88,6 +98,20 @@ function logStart(x: Exec, a: Action, result: Record<string, unknown>): void {
   x.store.event("squad_start", { project: a.project || null, squad: (result.topic as string | undefined) ?? null, payload: { id: (a.payload as P).request ?? null, ...result } });
 }
 
+// After the commit, best-effort: the start already stands, so nothing here fails the request.
+async function proposalStarted(x: Exec, a: Action, project: string, ref: { topic: string; id: string }, topic: string, cards: string[]): Promise<boolean> {
+  try { exportJson(x.store, x.store.root, { project, topic: ref.topic }); } catch { /* the rows are right; the next write exports */ }
+  for (const wt of cards) {
+    // A card another open question still sits on keeps its note; a `local::` worktree (off Orca) has none.
+    if (wt.startsWith("local::") || x.store.db.query("SELECT 1 FROM questions WHERE project = ? AND card_wt = ? AND status = 'open'").get(project, wt)) continue;
+    await x.act.seat(x.store, project, ref.topic, `${a.subject}:${a.episode}`, wt, x.now).send("ping", [wt, ""]);
+  }
+  const send = process.env.DS_SEND_ROLE || join(ROOT, "bin", "role", "send-role.sh");
+  const r = await spawn([send, ref.topic, "lead", `proposal ${ref.id} started`, `proposal ${ref.id} started as ${topic}`, "--project", project],
+    { DS_STATE_ROOT: x.store.root }, 60_000);
+  return r.code === 0;
+}
+
 const squadStart: Fulfiller = {
   name: "squad-start",
   scope: "host",
@@ -119,7 +143,9 @@ const squadStart: Fulfiller = {
     const framing = readFileSync(framingFile, "utf8");
     const roster = effectiveRoster(x.store, project), disp = readDisp(x.store.root, project), from = studioHandle(x.store, project);
     const prov = word(x.store, project, "worktree_provider");
-    let refused: string | null = null;
+    let refused: string | null = null, cards: string[] = [];
+    const ref = p.proposal && typeof p.proposal.topic === "string" && typeof p.proposal.id === "string" ? p.proposal : null;
+    const by = p.by || "board";
     const out = x.store.tx(() => {
       // Checked again inside the write: a squad or another start may have taken the name during the model call.
       const taken = takenNames(x.store, project, id);
@@ -128,12 +154,20 @@ const squadStart: Fulfiller = {
       const w = squadWish({ label: project, topic, repo: project, type: p.type, autonomy: p.autonomy, backend: p.backend, framing, start: p.start,
         from, disp, roster, placed: placedBackend(x.store, project, topic), worktreeProvider: prov });
       if ("error" in w) { refused = w.error; return null; }
-      x.store.want("squad", `${w.label}/${w.topic}`, "running", { payload: w.payload, fill: w.fill, by: p.by || "board", why: `${p.by || "board"} start` });
-      const result = { ok: true, topic: w.topic, named_by: namedBy, agent, ...(nameWhy && nameWhy !== "ok" ? { name_why: nameWhy } : {}), framing_file: framingFile };
+      // The proposal is read again here: a dismiss or another start may have landed since the board filed this one.
+      if (ref) {
+        const st = startProposal(x.store, project, ref, w.topic, (operatorVia(by) ? by : "board") as Via);
+        if ("error" in st) { refused = st.error; return null; }
+        cards = st.cards;
+      }
+      x.store.want("squad", `${w.label}/${w.topic}`, "running", { payload: w.payload, fill: w.fill, by, why: `${by} start` });
+      const result = { ok: true, topic: w.topic, named_by: namedBy, agent, ...(nameWhy && nameWhy !== "ok" ? { name_why: nameWhy } : {}), framing_file: framingFile,
+        ...(ref ? { proposal: ref } : {}) };
       finishRequest(x.store, a, result, x.now);
       return result;
     });
     if (!out) return fail(refused ?? "the squad was not started");
+    if (ref) Object.assign(out, { lead_told: await proposalStarted(x, a, project, ref, out.topic, cards) });
     logStart(x, a, out);
     return { done: true, result: `${out.topic} (${namedBy})` };
   },
