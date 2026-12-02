@@ -371,6 +371,15 @@ describe("a plan's approved or revoked copy is refused (#52)", () => {
     }
   });
 
+  test("add-unit with the .approved.md plan is refused, names the plan, changes nothing", () => {
+    const { root: r, file, plan, copy } = approved();
+    const before = readFileSync(file, "utf8");
+    const res = ss(r, file, "add-unit", "u1-x", "", copy, "--tier", "standard");
+    expect(res.code).toBe(2);
+    expect(res.err).toContain(`add-unit: x-plan.approved.md is the approved copy of a plan — pass the plan: ${plan}`);
+    expect(readFileSync(file, "utf8")).toBe(before);
+  });
+
   test("register-plan with the plan path after approve-plan gives an approved unit", () => {
     const { root: r, file, plan } = approved();
     const res = ss(r, file, "register-plan", plan);

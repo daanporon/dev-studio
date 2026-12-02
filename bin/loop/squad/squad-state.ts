@@ -190,12 +190,13 @@ function saveApprovedCopy(plan: string): void {
 }
 // #52: a plan's approved copy (approvedCopyPath) or revoked copy (revoke-plan) is not the plan. Registered,
 // its units carry a path approved_plans never holds and sit ready_unapproved; approved, it records the
-// wrong path and copies a copy. Refuse it (exit 1, before anything is read or written) and name the plan.
-function refusePlanCopy(cmd: string, p: string): void {
+// wrong path and copies a copy. Refuse it (before anything is read or written) and name the plan;
+// register-plan and approve-plan exit 1, add-unit's bad argument exits 2 like its other checks.
+function refusePlanCopy(cmd: string, p: string, code = 1): void {
   const m = /^(.*)\.(approved|revoked-[^/]*)\.md$/.exec(p);
   if (!m) return;
   const kind = m[2] === "approved" ? "approved" : "revoked";
-  die(1, `squad-state: ${cmd}: ${basename(p)} is the ${kind} copy of a plan — pass the plan: ${m[1]}.md`);
+  die(code, `squad-state: ${cmd}: ${basename(p)} is the ${kind} copy of a plan — pass the plan: ${m[1]}.md`);
 }
 const canon = (v: J) => (alt(v, "") === "" ? "" : canonPath(String(v)));
 // A plan path typed on the command line: a relative path that exists from the current directory is
@@ -752,6 +753,7 @@ function main(argv: string[]): void {
       // A unit's plan is stored canonical absolute (like register-plan and approve-plan), so a
       // relative plan still matches the approval whatever the caller typed.
       const planArg = pos[1] ?? "";
+      if (planArg !== "") refusePlanCopy("add-unit", cliPlanPath(planArg), 2);
       const reopened = set((d) => {
         const us = unitsOf(d);
         d.units = us.some((u) => u?.slug === slug) ? us : [...us, { slug, status: "planned", builder_wt: pos[0] ?? "", plan: planArg === "" ? "" : cliPlanPath(planArg),
