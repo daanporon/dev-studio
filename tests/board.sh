@@ -556,22 +556,6 @@ jt "states unknown when backend down" "$TMP/bdown.json" '.squads[] | select(.top
 jt "backend up is reported"           "$J" '.backend_ok == true'
 rm -f "$SD/bdown.json"
 
-# U267: a failed report (the Builder's own worker_done, no PR) shows the unit waiting on its Lead while the
-# Builder's dispatch is still the one it named; a new dispatch or a PR ends it.
-printf '{"run_id":"fr","status":"running","members":[{"role":"lead","wt":"wl"},{"role":"builder","wt":"wtFr"}],"units":[{"slug":"u1","status":"dispatched","builder_wt":"wtFr"}]}' > "$SD/frep.json"
-jq '.workers += [["wtFr","idle","ds-fr",null,60,null,"completed",null,"ctx_fr"]]' "$SEED" > "$TMP/seed-fr.json"
-frep(){ SEED="$TMP/seed-fr.json" mkdb "$LBL"
-  dbw "INSERT INTO episodes (project, subject, kind, squad, started_at, episode_key, state, source, observed_at) VALUES ('$LBL', 'frep.builder.idle', 'idle', 'frep', 1, 'failed|u1|ctx_fr', 'failed_report', 'loop', 1)"
-  [ -z "${1:-}" ] || dbw "$1"
-  render "$LBL" --json; }
-frep > "$TMP/frep.json"
-jt "a failed report: the unit waits on the Lead" "$TMP/frep.json" '.squads[] | select(.topic=="frep") | .units[0] | .state=="waiting" and .wait_label=="waiting · Lead · ended with no PR"'
-frep "UPDATE observed_workers SET dispatch_id = 'ctx_fr2' WHERE wt = 'wtFr'" > "$TMP/frep2.json"
-jt "a failed report for an older dispatch: not waiting" "$TMP/frep2.json" '.squads[] | select(.topic=="frep") | .units[0] | .state!="waiting" and .wait_label==null'
-frep "UPDATE episodes SET state = 'cleared', ended_at = 2 WHERE subject = 'frep.builder.idle'" > "$TMP/frep3.json"
-jt "a cleared failed report: not waiting" "$TMP/frep3.json" '.squads[] | select(.topic=="frep") | .units[0] | .state!="waiting"'
-rm -f "$SD/frep.json"
-
 # U2 (builder-idle-no-pr-card): a Builder at its prompt with only a background command left. The loop keeps one
 # open `at-prompt` episode (started_at = the end of its turn); the board marks the crew row, the text board and
 # the unit's Flow card (active_at is that moment, not now). A cleared episode or none marks nothing.

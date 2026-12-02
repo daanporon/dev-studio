@@ -52,7 +52,6 @@ case "$1" in
       run_b) printf 'wtBT\tterm_b\n' ;;
       *) exit 2 ;;
     esac ;;
-  run-coordinator) [ "${FAKE_HOLDER-term_lead}" = "?" ] && exit 1; echo "${FAKE_HOLDER-term_lead}" ;;
   send) echo "send: delivered to run:$2" ;;
   agent-handles) [ -n "${FAKE_AGENTS:-}" ] || exit 1; printf '%b' "$FAKE_AGENTS" ;;
   send-worker) echo "send-worker: delivered to $2 (msg_1)" ;;
@@ -159,20 +158,6 @@ check "send-role other squad's lead -> send run" "1" "$(grep -c '^send run_b sub
 out="$(SR b thinker subj body --project "$LBL" --from a)"
 check "send-role other squad's thinker -> send-run-worker" "1" "$(grep -c '^send-run-worker run_b wtBT subj body$' "$DIR_LOG")"
 check "send-role receipt names the worktree-run kind" "1" "$(printf '%s' "$out" | grep -c 'send-role: delivered to b/thinker (worktree-run)')"
-# U61: no pane holds the Lead's Run (nobody reads its Run inbox) -> the Lead's worktree in its Run,
-# once; unknown holder -> the Run inbox, as before.
-: > "$DIR_LOG"
-out="$(FAKE_HOLDER="" SR b lead subj body --project "$LBL" --from a)"
-check "send-role lead, no Run holder -> its worktree" "1" "$(grep -c '^send-run-worker run_b wtBL subj body$' "$DIR_LOG")"
-check "send-role lead, no Run holder: no Run send" "0" "$(grep -c '^send run_b' "$DIR_LOG")"
-check "send-role lead, no Run holder: receipt says worktree-run" "1" "$(printf '%s' "$out" | grep -c 'delivered to b/lead (worktree-run)')"
-: > "$DIR_LOG"
-FAKE_HOLDER="" SR b lead subj body --project "$LBL" >/dev/null   # the Studio: no --from
-check "Studio send-role lead, no Run holder -> once to its worktree" "1" "$(grep -cE '^(send|send-worker|send-run-worker) ' "$DIR_LOG")"
-check "Studio send-role lead, no Run holder: the Lead's worktree" "1" "$(grep -c '^send-run-worker run_b wtBL subj body$' "$DIR_LOG")"
-: > "$DIR_LOG"
-FAKE_HOLDER="?" SR b lead subj body --project "$LBL" --from a >/dev/null
-check "send-role lead, holder unknown -> send run" "1" "$(grep -c '^send run_b subj body$' "$DIR_LOG")"
 SR b tester-env subj body --project "$LBL" --from a >/dev/null 2>&1; check "send-role not running -> exit 3" "3" "$?"
 : > "$DIR_LOG"
 FAKE_BLIND=1 SR b thinker subj body --project "$LBL" --from a >/dev/null 2>&1; check "send-role blind -> exit 4 passes through" "4" "$?"

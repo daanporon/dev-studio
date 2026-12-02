@@ -1,0 +1,92 @@
+// pause-run.test.ts — the pause fence on Orca Run mail: relayed Run questions and a reply to a parked
+// dispatch. Split from pause.test.ts (orca-backend-alternatives U17): these cases exercise the Run relay
+// (bin/loop/messages/relay.ts) and dispatch-bound replies, so they go with that code in U18
+// (docs/backends/tests-to-delete.txt). The pause fence itself stays covered in pause.test.ts.
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { LoopActuator, type Fulfiller } from "../../bin/loop/core/actuator.ts";
+import { FakeBackend } from "../../bin/loop/fakes/orca.ts";
+import type { Action, TickCtx } from "../../bin/loop/core/plugins.ts";
+import { resume } from "../../bin/loop/pause/pause.ts";
+import { relay } from "../../bin/loop/messages/relay.ts";
+import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
+
+const roots: string[] = [], stores: Store[] = [];
+const T = 1_800_000_000;
+const savedNow = process.env.DS_NOW;
+afterEach(() => {
+  for (const s of stores.splice(0)) { try { s.close(); } catch {} }
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  if (savedNow === undefined) delete process.env.DS_NOW; else process.env.DS_NOW = savedNow;
+});
+function fixture() {
+  process.env.DS_NOW = String(T);
+  const root = mkdtempSync(join(tmpdir(), "loop-pause-")); roots.push(root);
+  const s = open(root); stores.push(s);
+  s.upsert("projects", { label: "p" }, { observed_at: T });
+  for (const squad of ["one", "two"]) {
+    s.upsert("squads", { project: "p", topic: squad }, { status: "running", run_id: `run_${squad}`, lead_wt: `wt-${squad}-lead`, repo: "path:/fake",
+      doc: JSON.stringify({ topic: squad, members: [], units: [], worktrees: [] }), observed_at: T, updated_at: T });
+    for (const [role, suffix] of [["lead", ""], ["builder", "task"]]) {
+      s.upsert("members", { project: "p", squad, role, suffix }, { wt: `wt-${squad}-${role}`, status: "running", agent: "claude", model: "opus", account: "a", observed_at: T, updated_at: T });
+      s.upsert("observed_workers", { project: "p", wt: `wt-${squad}-${role}` }, { state: "idle", since: T - 5000, observed_at: T });
+    }
+  }
+  s.upsert("members", { project: "p", squad: "studio", role: "studio", suffix: "" }, { wt: "wt-studio", status: "running", observed_at: T, updated_at: T });
+  const ctx = (at = T): TickCtx => ({ store: s, project: "p", tick: 1, now: at, fired: [], poked: new Set() });
+  return { s, root, ctx };
+}
+const role = { project: "p", squad: "one", role: "builder", suffix: "task" };
+
+describe("pause fences on Run mail", () => {
+  test("paused Lead mail stays durable with unchanged delivery retry budget", async () => {
+    const { s } = fixture(), orca = new FakeBackend();
+    const message = orca.ask("run_one", "term_builder", "Which approach?");
+    orca.bound.set("run_one", "term_control");
+    s.pause({ scope: "member", project: "p", squad: "one", role: "lead" });
+    const act = new LoopActuator({ orca, fulfillers: [] });
+    for (let i = 0; i < 100; i++) await relay(act, s, { project: "p", squad: "one", run: "run_one", handle: "term_control", lead: "wt-one-lead", at: T + i * 600 });
+    expect(s.get("relayed", { msg_id: message })).toMatchObject({ forwarded_at: null, tries: 0, error: null });
+    expect(orca.of("send-run-worker")).toHaveLength(0);
+    expect(orca.of("dispatch")).toHaveLength(0);
+    expect(s.db.query("SELECT COUNT(*) AS n FROM episodes WHERE kind = 'relay-stuck'").get()).toEqual({ n: 0 });
+  });
+
+  test("a reply to a parked dispatch waits for its exact recipient", async () => {
+    const { s, ctx } = fixture();
+    s.upsert("observed_workers", { project: "p", wt: "wt-one-builder" }, { dispatch_id: "ctx_builder" });
+    s.upsert("relayed", { msg_id: "question" }, { project: "p", squad: "one", run_id: "run_one", from_handle: "dispatch:ctx_builder", seen_at: T });
+    let sent = 0;
+    const reply: Fulfiller = { name: "reply-proof", kinds: ["reply"], run: () => [], exec: () => { sent++; return { done: true }; } };
+    const act = new LoopActuator({ fulfillers: [reply] });
+    const a: Action = { project: "p", squad: "one", subject: "question", kind: "reply", episode: "1", payload: { id: "question" } };
+    s.pause({ scope: "member", ...role });
+    expect(await act.act(a, ctx())).toMatchObject({ wait: "paused" });
+    expect(sent).toBe(0);
+    s.resume({ scope: "member", ...role });
+    expect(await act.act(a, ctx())).toMatchObject({ done: true });
+    expect(sent).toBe(1);
+  });
+
+  test("a paused Lead's Run mail waits; on resume it is written as the Lead's row with its stuck clock moved by the pause", async () => {
+    const { s } = fixture(), orca = new FakeBackend();
+    orca.bound.set("run_one", "term_control");
+    orca.agent("wt-one-lead", "term_lead", "claude");
+    const message = orca.ask("run_one", "term_builder", "Which approach?");
+    s.upsert("relayed", { msg_id: message }, { project: "p", squad: "one", run_id: "run_one", type: "question", from_handle: "term_builder", body: "Which approach?", seen_at: T });
+    s.pause({ scope: "member", project: "p", squad: "one", role: "lead" });
+    const act = new LoopActuator({ orca, fulfillers: [] });
+    const pass = (at: number) => relay(act, s, { project: "p", squad: "one", run: "run_one", handle: "term_control", lead: "wt-one-lead", at });
+    const rows = () => s.db.query("SELECT * FROM messages WHERE project = 'p' AND squad = 'one' AND to_role = 'lead'").all() as Row[];
+    await pass(T + 100);
+    expect(s.get("relayed", { msg_id: message })).toMatchObject({ forwarded_at: null, paused_at: T });   // frozen when the pause began
+    expect(rows()).toEqual([]);
+    resume(s, { scope: "member", project: "p", squad: "one", role: "lead" }, T + 10_100);
+    await pass(T + 10_101);
+    expect(s.get("relayed", { msg_id: message })).toMatchObject({ forwarded_at: T + 10_101, seen_at: T + 10_100, paused_at: null });
+    expect(rows()).toEqual([expect.objectContaining({ key: `relay:${message}`, needs_reply: 1 })]);
+    expect(orca.of("send-run-worker")).toHaveLength(0);
+  });
+});
