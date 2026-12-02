@@ -689,6 +689,11 @@ one click shows that member's chat without closing the panel. On a phone the tit
 (`<member> ▾`, with the other members' mail and a dot) that opens the same list. What you typed for
 each member stays with it (per browser tab, kept across a switch, a close and a reload) until you send it.
 
+**Full-screen chat.** On a computer, the ⛶ button next to ✕ makes the Chat panel fill the board's
+window (not the browser's own full screen); ⤡ brings back the box. The board remembers the choice in
+this browser, so the next chat and a reload open the same way. On a phone the panel already fills the
+screen, so there is no button.
+
 **Attach files in the Chat panel.** The 📎 button (or a paste into the box, or a drop anywhere on the
 panel) attaches up to 4 files, each uploaded at once. Three kinds are taken:
 
