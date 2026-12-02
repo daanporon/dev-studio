@@ -954,8 +954,9 @@ describe("answered threads are no pr-news", () => {
     expect(await news(T + 60)).toEqual([]);
     blocked("answered:2");
     expect(await news(T + 120)).toEqual([]);
-    blocked("threads:3,answered:2");
-    expect(await news(T + 180)).toEqual(["pr-news:pr-news|aaa|blocked|threads:3,answered:2#1"]);
+    // A fresh thread after both were answered: 3 open, more than the 2 told.
+    blocked("threads:1,answered:2");
+    expect(await news(T + 180)).toEqual(["pr-news:pr-news|aaa|blocked|threads:1,answered:2#1"]);
   });
 });
 

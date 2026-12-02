@@ -155,9 +155,9 @@ function heard(store: Store, project: string, pr: Row): Heard {
   const doc = docOf(pr), sent: string[] = [], runs: string[] = [];
   let threads = 0;
   for (const r of blockingOf(pr)) {
-    if (r.startsWith("threads:")) threads = Number(r.slice(8)) || 0;
-    // review-comment-escalation-gap U1: a thread the Builder answered is its own reply, never news to it.
-    else if (r.startsWith("answered:")) continue;
+    // review-comment-escalation-gap U1: open threads are the unanswered plus the answered ones, so one
+    // more thread is news however many the Builder answered; an answer alone is its own reply, never news.
+    if (r.startsWith("threads:") || r.startsWith("answered:")) threads += Number(r.slice(r.indexOf(":") + 1)) || 0;
     else if (r === "checks-failing") {
       const f = failedChecks(doc, expectedChecks(store, project));
       sent.push(...(f.length ? f.map((c) => `checks-failing:${c.name}`) : [r]));
