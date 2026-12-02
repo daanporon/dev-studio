@@ -86,11 +86,13 @@ const MEASURE = `(() => {
     close: r(close), primary: r(prim), foot: r(foot), out };
 })()`;
 
-type Open = (p: any) => Promise<boolean>;
+type Open = (p: any, base?: boolean) => Promise<boolean>;
 const click = async (p: any, sel: string, text?: RegExp) => { const l = text ? p.locator(sel).filter({ hasText: text }).first() : p.locator(sel).first(); if (!(await l.count())) return false; await l.click(); await p.waitForTimeout(500); return true; };
 const openSettings: Open = async (p) => { await p.evaluate(() => { location.hash = "#settings"; }); await p.waitForTimeout(800); return (await p.locator("#settings").count()) > 0; };
 // The chat of another squad member: open the Lead's chat from the question card, then its tab (a phone has the tab row too).
 const openChat: Open = async (p) => (await click(p, ".qrow, .qnote")) && (await click(p, ".modal .chat-btn"));
+// The question card starts folded: a click on its line opens it (the base page may have opened it already).
+const openCard: Open = async (p) => { await click(p, ".chat-dline"); return (await p.locator(".chat-dock.open").count()) > 0; };
 const openChatOf = (label: string): Open => async (p) => {
   if (!(await openChat(p))) return false;
   return click(p, `.chat-tab[title="${label}"]`);   // the title carries the full label; the shown one is cut at 14
@@ -129,7 +131,7 @@ const longQuestion = (choices: boolean, turns = 0): Open => async (p) => {
       choices: choices ? [{ label: "Yes", does: "do it" }, { label: "No", does: null }] : [], since: "2026-11-25T10:00:00Z", blocking: true, source: "lead", answerable: true }];
     await r.fulfill({ response: res, json: j });
   });
-  return openChatOf("builder-platform")(p);
+  return (await openChatOf("builder-platform")(p)) && (await openCard(p));
 };
 // The long card at its open size, then ⤢: the body scrolls on its own, ✕ and Send stay on screen, and ⤢ fills the panel.
 const LONG_CARD = `(() => { const q = (s) => document.querySelector(".chat " + s) || document.querySelector(".mbox.chat" + s), bad = [];
@@ -206,9 +208,10 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   { name: "chat", strict: true, open: async (p) => (await click(p, ".qrow, .qnote")) && (await click(p, ".modal .chat-btn")) },
   { name: "chat-working", strict: true, chat: "working", open: openChat },
   { name: "chat-idle", strict: true, chat: "idle", open: openChatOf("tester") },
-  { name: "chat-menu", strict: true, chat: "menu", open: async (p) => (await openChatOf("builder-platform")(p)) && (await click(p, ".chat-dfold")) },
-  { name: "chat-question", strict: true, chat: "question", open: openChatOf("builder-platform") },
-  { name: "chat-screen", strict: true, chat: "screen", open: async (p) => (await openChatOf("builder-platform")(p)) && (await click(p, ".chat-scrtog")) },
+  // On this page the card must already be folded; a base page that opened it is folded for the 1280 comparison.
+  { name: "chat-menu", strict: true, chat: "menu", open: async (p, base) => { if (!(await openChatOf("builder-platform")(p))) return false; if (base) await click(p, ".chat-dfold"); return true; } },
+  { name: "chat-question", strict: true, chat: "question", open: async (p) => (await openChatOf("builder-platform")(p)) && (await openCard(p)) },
+  { name: "chat-screen", strict: true, chat: "screen", open: async (p) => (await openChatOf("builder-platform")(p)) && (await openCard(p)) && (await click(p, ".chat-scrtog")) },
   { name: "chat-long-question", strict: true, chat: "long-card", open: longQuestion(true) },
   { name: "chat-long-log-question", strict: true, chat: "squeeze", open: longQuestion(false, 90) },
   { name: "long-name-chat", strict: true, chat: "long", open: openLongName },
@@ -264,7 +267,7 @@ const shoot = async (size: any, view: string, base: boolean) => {
   // A spinning status dot's box changes with its angle: stop animations so a measure never depends on the moment.
   await p.addStyleTag({ content: "*,*::before,*::after{animation:none!important;transition:none!important}" });
   const y0: number = await p.evaluate(() => scrollY);
-  const opened = await v.open(p);
+  const opened = await v.open(p, base);
   if (v.kind === "keyboard") {
     if (!opened || !(await p.locator(v.field!).count())) { await ctx.close(); return { opened: false, m: null }; }
     await p.locator(v.field!).first().focus();

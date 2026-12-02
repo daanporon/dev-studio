@@ -34,7 +34,12 @@ async function open(needs: any[], questions: any[]) {
   const click = async (el: any) => { el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); await new Promise((x) => setTimeout(x, 30)); };
   const esc = async () => { d.body.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await new Promise((x) => setTimeout(x, 50)); };
   const row = await until(() => d.querySelector(".qnote") as any, "the Needs-you row");
-  return { r, d, until, click, esc, row };
+  // The chat's question card starts folded: its line opens it.
+  const dock = async () => {
+    await click(await until(() => d.querySelector(".chat-dock.folded .chat-dline") as any, "the folded question line"));
+    return until(() => d.querySelector(".chat-dock.open [data-chat-question]") as any, "the docked question card");
+  };
+  return { r, d, until, click, esc, row, dock };
 }
 const hrefs = (el: any) => [...el.querySelectorAll("a")].map((a: any) => a.getAttribute("href"));
 function drawn(box: any) {
@@ -72,7 +77,7 @@ test("Needs-you and the chat's docked question card draw the question's markdown
     expect(card.textContent).toContain("Why: shown in");
 
     await click(d.querySelector(".chat-btn"));
-    const view = await until(() => d.querySelector(".chat-dock.open [data-chat-question]") as any, "the docked question card");
+    const view = await t.dock();
     drawn(view.querySelector(".md.chat-qprompt"));
     linkedParts(view);
     expect(view.querySelector(".opt .rec")?.textContent).toBe("recommended");
@@ -100,7 +105,7 @@ test("a picker question has no recommendation on the docked card, and no Open do
   try {
     await t.click(t.row);
     await t.click(await t.until(() => t.d.querySelector(".chat-btn") as any, "the Chat button"));
-    const view = await t.until(() => t.d.querySelector(".chat-dock.open [data-chat-question]") as any, "the docked question card");
+    const view = await t.dock();
     expect(view.querySelectorAll(".opts .opt").length).toBe(2);
     expect(view.querySelector(".rec")).toBeNull();
     expect(view.textContent).not.toContain("Why:");
@@ -148,7 +153,7 @@ test("the docked question card numbers a list 1, 2, 3, bullets under 3, then 4",
   try {
     await t.click(t.row);
     await t.click(await t.until(() => t.d.querySelector(".chat-btn") as any, "the Chat button"));
-    const view = await t.until(() => t.d.querySelector(".chat-dock.open [data-chat-question]") as any, "the docked question card");
+    const view = await t.dock();
     const lists = [...view.querySelectorAll(".qmd ol")] as any[];
     expect(lists.length).toBe(1);
     const items = [...lists[0].children] as any[];
