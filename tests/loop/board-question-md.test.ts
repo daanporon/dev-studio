@@ -1,5 +1,6 @@
 // question-card-structure U1: a question's markdown in both views (web/board.html AskOverlay and the chat's
 // docked question card), the real page mounted in happy-dom: formatting, links, the recommendation, Open doc and Esc.
+import markdownit from "markdown-it";
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -132,9 +133,29 @@ test("a table reads as `a · b` in its list row, and an untitled question's row 
 
 test("mdPlain strips the markers a one-line row would show; a #NN stays out of code and links", () => {
   const cut = (name: string) => { const i = page.indexOf(`function ${name}(`); return page.slice(i, page.indexOf("\n}\n", i) + 2); };
-  const { mdPlain, mdToHtml } = new Function(`${cut("esc")} ${cut("urlTail")} ${cut("mdToHtml")} ${cut("mdPlain")} return { mdPlain, mdToHtml };`)();
+  const { mdPlain, mdToHtml } = new Function("markdownit", `${cut("esc")} ${cut("codeBlock")} ${cut("mdEngine")} ${cut("mdToHtml")} ${cut("mdPlain")} return { mdPlain, mdToHtml };`)(markdownit);
   expect(mdPlain("# Head\n\n- **one** `two`\n[the doc](https://example.test/x) #12")).toBe("Head one two the doc #12");
   const out = mdToHtml("`#111` [see #222](https://example.test/a#333) https://example.test/b#444 PRD-555 #7 **#666**", true, "acme/app");
   expect(out.match(/pull\/\d+/g)).toEqual(["pull/666"]);
   expect(mdToHtml("#666")).toBe("<p>#666</p>");
+  expect(mdPlain("*is* and _is_, ~~gone~~, snake_case_name, 2 * 3 * 4, `_a_` **b**")).toBe("is and is, gone, snake_case_name, 2 * 3 * 4, _a_ b");
 });
+
+// The operator's screenshot (markdown-list-numbering-bug): bullets under 3 restarted the numbering at 4.
+test("the docked question card numbers a list 1, 2, 3, bullets under 3, then 4", async () => {
+  const list = "1. **Payer:** a\n2. **Sponsor:** b\n3. **Mint as you go:** c\n   - a cap;\n   - a limit.\n\n4. **Hybrid:** d, which *is* both";
+  const t = await open([need("l1", { text: list })], [chatQ("l1", { question: list })]);
+  try {
+    await t.click(t.row);
+    await t.click(await t.until(() => t.d.querySelector(".chat-btn") as any, "the Chat button"));
+    const view = await t.until(() => t.d.querySelector(".chat-dock.open [data-chat-question]") as any, "the docked question card");
+    const lists = [...view.querySelectorAll(".qmd ol")] as any[];
+    expect(lists.length).toBe(1);
+    const items = [...lists[0].children] as any[];
+    expect(items.length).toBe(4);
+    expect(items[2].querySelectorAll("ul > li").length).toBe(2);
+    expect(items[3].textContent.trim()).toStartWith("Hybrid:");
+    expect(items[3].querySelector("em")?.textContent).toBe("is");
+    expect(t.r.errors).toEqual([]);
+  } finally { await t.r.window.happyDOM.close(); }
+}, 30000);

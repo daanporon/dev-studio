@@ -32,10 +32,11 @@ export async function mount(b: any, open = true, fixtures: Record<string, any> =
   window.EventSource = class { onmessage: any; constructor() { streams.push(this); } close() {} };
   window.confirm = () => false;
   window.document.write('<!doctype html><html><head></head><body><div id="root"></div></body></html>');
-  // The page's three <script src> builds, from the pinned packages instead of unpkg.
+  // The page's four <script src> builds, from the pinned packages instead of unpkg.
   window.eval(nm("react/umd/react.production.min.js"));
   window.eval(nm("react-dom/umd/react-dom.production.min.js"));
   window.eval(nm("htm/dist/htm.umd.js"));
+  window.eval(nm("markdown-it/dist/browser/markdown-it.umd.min.js"));
   window.eval(pageScript);
   const settle = () => new Promise((r) => setTimeout(r, 30));
   const doc = window.document;
