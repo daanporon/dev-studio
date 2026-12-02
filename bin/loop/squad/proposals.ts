@@ -16,6 +16,12 @@ import { openProposal } from "../../board/needs-rules.ts";
 type Doc = Record<string, any>;
 export type Answer = { id: string; text: string; via: questions.Via };
 export type ProposalRef = { topic: string; id: string };
+
+// A squad-start filed for this proposal and not yet done. The Start rules and the board's Dismiss refuse it, so a start
+// and a dismiss of one proposal are never both pending; the board's card reads it as "starting".
+export const startingProposal = (s: Store, project: string, ref: ProposalRef): boolean =>
+  !!s.db.query(`SELECT id FROM requests WHERE kind = 'squad-start' AND project = ? AND done_at IS NULL
+    AND json_extract(payload, '$.proposal.topic') = ? AND json_extract(payload, '$.proposal.id') = ?`).get(project, ref.topic, ref.id);
 export const PROPOSAL_STATUSES = ["proposed", "approved", "spawned", "dismissed"] as const;
 
 const arr = (v: unknown): Doc[] => (Array.isArray(v) ? v : []);

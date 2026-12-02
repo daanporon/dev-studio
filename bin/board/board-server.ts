@@ -81,7 +81,7 @@
 //   /api/roles    {project, role, agent, model, effort, spawn, fallbacks | reset:true}  `roles`
 //   /api/unit    {project, topic, slug, action: release|cancel, why?}  `unit-action`: a Work units ⋯ menu choice
 //   /api/plan    {project, topic, plan, why, keep_started?}  `plan-revoke`: take back an approved plan (Plans list ⋯ menu)
-//   /api/proposal {project, topic, id, why?}  `proposal-dismiss`: dismiss a squad's proposed fix (Proposed fixes box, Needs you card)
+//   /api/proposal {project, topic, id, why?}  `proposal-dismiss`: dismiss a squad's proposal (Proposed squads box, Needs you card)
 //   /api/account {project, agent, account, enabled}  `account`: switch one account off/on for every pick
 //   /api/account-reset {project, agent, account, grant}  `account-reset`: use one free reset grant (usable now, none
 //                 open for that account: else 400/409); the server adds the idempotency key every try reuses
@@ -129,6 +129,7 @@ import { isCat } from "./event-cats.ts";
 import { ticketUrlProblem } from "../loop/squad/plan-lines.ts";
 import { KEYS, KEYS_MAX, keyOk } from "../loop/chat/keys.ts";
 import { openProposal } from "./needs-rules.ts";
+import { startingProposal } from "../loop/squad/proposals.ts";
 import { approvedPlans } from "../loop/squad/plan-approved.ts";
 import { squadDoc } from "../loop/db/export-json.ts";
 import { skillsJson } from "./skills-data.ts";
@@ -138,7 +139,7 @@ import { nameProblem } from "../lib/account-folder.ts";
 import { dropLoginCode, loginCodeProblem } from "../lib/account-login-code.ts";
 import { lavishUp } from "../loop/io/lavish-up.ts";
 import { servePage, serveReview } from "./saved-pages.ts";
-import { MAX_BODY, NAME, OperatorRefusal, answerCore, answerFields, askCore, askFields, seenCore, seenFields, chatCore, chatFields, chatTarget as coreChatTarget, noMember, oneLine, startCore, startFields, startingProposal, type ChatTarget } from "./operator-writes.ts";
+import { MAX_BODY, NAME, OperatorRefusal, answerCore, answerFields, askCore, askFields, seenCore, seenFields, chatCore, chatFields, chatTarget as coreChatTarget, noMember, oneLine, startCore, startFields, type ChatTarget } from "./operator-writes.ts";
 import { dbPath, open, openReadOnly, stateRoot, type Row, type Store } from "../loop/core/store.ts";
 import { checkExportText, exportTransfer, IMPORT_FILES, planImport, readGet, SettingsError, type ImportSource } from "../loop/settings/settings.ts";
 import { canRestartRole } from "../loop/pause/restart-roles.ts";
