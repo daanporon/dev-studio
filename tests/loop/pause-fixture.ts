@@ -18,7 +18,7 @@ export function fixture(role = "builder", suffix = "task") {
   const target = { project: "p", squad: "one", role, suffix };
   const path = join(root, "retained"); mkdirSync(path); writeFileSync(join(path, "unfinished"), "local changes");
   store.upsert("projects", { label: "p" }, { observed_at: 1 });
-  store.upsert("squads", { project: "p", topic: "one" }, { status: "running", repo: "path:/fake", lead_wt: "wt_lead", observed_at: 1, updated_at: 1 });
+  store.upsert("squads", { project: "p", topic: "one" }, { status: "running", run_id: "run_one", repo: "path:/fake", lead_wt: "wt_lead", observed_at: 1, updated_at: 1 });
   store.upsert("members", target, { wt: "wt_one", status: "running", want: "running", agent: "claude", model: "opus", account: "a", observed_at: 1, updated_at: 1 });
   store.upsert("observed_worktrees", { project: "p", wt: "wt_one" }, { path, observed_at: 1 });
   store.upsert("units", { project: "p", squad: "one", slug: "task" }, { status: "dispatched", builder_wt: "wt_one", tier: "hard", observed_at: 1, updated_at: 1 });
