@@ -20,6 +20,7 @@ import { roleSpec } from "../../bin/loop/reconcilers/requests.ts";
 import liveness from "../../bin/loop/reconcilers/liveness.ts";
 import { pick } from "../../bin/loop/capacity/pick.ts";
 import { Loop } from "../../bin/loop/core/tick.ts";
+import { pause as pauseScope } from "../../bin/loop/pause/pause.ts";
 
 import { classify, clear, fingerprint, lapse, launchRetryAt, LAUNCH_TRIES, refuse } from "../../bin/loop/io/refusals.ts";
 import phases from "../../bin/loop/reconcilers/phases.ts";
@@ -779,6 +780,16 @@ describe("refusals", () => {
     expect(typed(y.s)).toHaveLength(0);
     expect(cards(y.s)).toHaveLength(1);
     expect(String(cards(y.s)[0].question)).not.toContain("Lead was told");
+  });
+
+  test("U9: a paused Lead is not typed to; the card alone", async () => {
+    const x = probe({ answers: () => ({ code: 1, err: "no managed account for claude" }), subject: "req:9", squad: "demo" });
+    x.s.db.run("INSERT INTO observed_terminals (project, handle, wt, observed_at) VALUES ('fx', ?, ?, ?)", [termOf(x.s, "lead"), LEAD, T]);
+    pauseScope(x.s, { scope: "member", project: "fx", squad: "demo", role: "lead" }, {}, T);
+    for (let t = T; t < T + 5; t++) await x.tick(t);
+    expect(typed(x.s)).toHaveLength(0);
+    expect(cards(x.s)).toEqual([expect.objectContaining({ kind: "loop_refusal", subject: "req:9" })]);
+    expect(String(cards(x.s)[0].question)).not.toContain("Lead was told");
   });
 
   test("a fulfiller that wrote its own card gets no refusal card beside it; one whose card failed gets the actuator's", async () => {

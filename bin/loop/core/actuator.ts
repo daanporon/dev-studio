@@ -445,7 +445,8 @@ export class LoopActuator implements Actuator {
     if (this.told.has(`${a.project}|${key}|${r.fingerprint}`)) return true;
     const lead = store.db.query("SELECT wt FROM members WHERE project = ? AND squad = ? AND role = 'lead' AND COALESCE(status, '') NOT IN ('gone', 'closed') ORDER BY id DESC").get(a.project, a.squad ?? null) as { wt: string | null } | null;
     const t = lead?.wt ? store.db.query("SELECT handle FROM observed_terminals WHERE project = ? AND wt = ? AND gone_at IS NULL ORDER BY observed_at DESC").get(a.project, lead.wt) as { handle: string } | null : null;
-    if (!t) return false;
+    // A paused Lead is not typed to: Orca's send refuses it, and a contract seat's terminal.send has no such guard.
+    if (!t || this.block(store, { project: a.project, member: lead!.wt })) return false;
     const text = `dev-studio loop: your ${a.kind} request (${a.subject}) was refused and will not be tried again: ${String(r.text).replace(/\s+/g, " ").trim().slice(0, 300)}. Fix it and ask again.`;
     try {
       // studioType: Orca's poke-terminal, or terminal.send on a contract squad (its handle is the backend's terminal id).
