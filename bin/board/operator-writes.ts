@@ -8,6 +8,7 @@
 // client list. An `mcp:*` via is refused what only the board may do: a safety-check (permission) prompt, an
 // `lfg` start, attached files and a backend choice.
 import type { Row, Store } from "../loop/core/store.ts";
+import { AUTONOMIES, SQUAD_TYPES, STARTS, TOPIC_RULE, topicOk } from "../loop/squad/start-rules.ts";
 import { answer as answerQuestion, operatorVia, pressRefused, type Via } from "../loop/messages/questions.ts";
 import { isHidden } from "../loop/chat/permission.ts";
 import { chatProblem } from "../loop/chat/limits.ts";
@@ -218,7 +219,7 @@ export function seenCore(s: Store, b: any, via: string): { seen: number[]; new_a
 // The start dialog's fields (contract of board-start-squad-box U1): {project, text, slug?, type?, autonomy?, start?,
 // backend?, files?}. Over `mcp:*` a squad runs `checkpoints` with the Studio's backend and no files: lfg (no plan
 // approval) is picked on the board only.
-export const START_ENUMS = { type: ["feature", "testing"], autonomy: ["checkpoints", "lfg"], start: ["plan", "brainstorm", "ask", "investigate", "fix", "auto"], backend: BACKEND_NAMES } as const;
+export const START_ENUMS = { type: SQUAD_TYPES, autonomy: AUTONOMIES, start: [...STARTS, "auto"], backend: BACKEND_NAMES } as const;
 export type StartFields = { framing: string; slug?: string; type?: string; autonomy?: string; start?: string; backend?: string; files?: string[] };
 
 export function startFields(b: any, via: string, o: WriteOpts = {}): StartFields & { project: string } {
@@ -235,8 +236,7 @@ export function startFields(b: any, via: string, o: WriteOpts = {}): StartFields
   if (bad) no(400, `the text has a control character on line ${framing.slice(0, bad.index).split("\n").length}`);
   const out: StartFields = { framing };
   if (b.slug != null && b.slug !== "") {
-    if (typeof b.slug !== "string" || b.slug.length > 64 || b.slug.startsWith(".") || /[^A-Za-z0-9._-]/.test(b.slug))
-      no(400, "topic slug may only use letters, digits, . _ - and must not start with .");
+    if (!topicOk(b.slug)) no(400, TOPIC_RULE);
     out.slug = b.slug;
   }
   for (const k of ["type", "autonomy", "start", "backend"] as const) {
