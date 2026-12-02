@@ -16,7 +16,7 @@ A="$ROOT/bin/role/approve-handoff.sh"
 pass=0; fail=0
 eq() { if [ "$2" = "$3" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "  FAIL: $1 (want $3, got $2)" >&2; fi; }
 
-mkstate() { printf '{"run_id":"run_1","status":"waiting-on-you","waiting_on_you":[{"id":"plan-x","asker":"thinker","blocking":true,"question":"Approve?"}],"approved_plans":[],"units":[]}' > "$1"; }
+mkstate() { printf '{"status":"waiting-on-you","waiting_on_you":[{"id":"plan-x","asker":"thinker","blocking":true,"question":"Approve?"}],"approved_plans":[],"units":[]}' > "$1"; }
 goodplan() { printf '# T\n\n- U1 -- alpha work -- deps: none -- Tier: standard\n- U2 -- beta work -- deps: U1 -- Tier: hard\n' > "$1"; }
 
 # Usage errors refuse without touching anything.
@@ -66,7 +66,7 @@ eq "re-run claims no resolve" "$(printf '%s' "$out" | grep -c "no open 'plan-x' 
 
 # A question asked under a different id stays open, loudly: approval still records and the
 # handoff still goes, but nothing claims the question was resolved.
-printf '{"run_id":"run_1","status":"waiting-on-you","waiting_on_you":[{"id":"plan-other","asker":"thinker","blocking":true,"question":"Approve?"}],"approved_plans":[],"units":[]}' > "$TMP/m.json"
+printf '{"status":"waiting-on-you","waiting_on_you":[{"id":"plan-other","asker":"thinker","blocking":true,"question":"Approve?"}],"approved_plans":[],"units":[]}' > "$TMP/m.json"
 goodplan "$TMP/m-x-plan.md"; : > "$STUB_LOG"
 out="$("$A" "$TMP/m.json" "$TMP/m-x-plan.md" 'leadwt::/tmp/x' 2>&1)"; eq "mismatched id still exits 0" "$?" "0"
 eq "plan approved despite mismatch" "$(jq -r '.approved_plans | length' "$TMP/m.json")" "1"
@@ -77,14 +77,14 @@ eq "handoff sent despite mismatch" "$(grep -c '^send-worker' "$STUB_LOG")" "1"
 eq "handoff claims no resolve" "$(grep -c "no open 'plan-x' question to resolve" "$STUB_LOG")" "1"
 
 # lfg never asked, so a missing question is silent.
-printf '{"run_id":"run_1","status":"running","autonomy":"lfg","waiting_on_you":[],"approved_plans":[],"units":[]}' > "$TMP/l.json"
+printf '{"status":"running","autonomy":"lfg","waiting_on_you":[],"approved_plans":[],"units":[]}' > "$TMP/l.json"
 goodplan "$TMP/l-x-plan.md"
 out="$("$A" "$TMP/l.json" "$TMP/l-x-plan.md" 'leadwt::/tmp/x' 2>&1)"; eq "lfg exits 0" "$?" "0"
 eq "lfg warns nothing" "$(printf '%s' "$out" | grep -c 'warning:')" "0"
 eq "lfg records approval" "$(jq -r '.approved_plans | length' "$TMP/l.json")" "1"
 
 # Another open question survives with the squad still waiting.
-printf '{"run_id":"run_1","status":"waiting-on-you","waiting_on_you":[{"id":"plan-x","asker":"thinker","blocking":true,"question":"Approve?"},{"id":"q-builder","asker":"builder-u1","blocking":true,"question":"Which API?"}],"approved_plans":[],"units":[]}' > "$TMP/w.json"
+printf '{"status":"waiting-on-you","waiting_on_you":[{"id":"plan-x","asker":"thinker","blocking":true,"question":"Approve?"},{"id":"q-builder","asker":"builder-u1","blocking":true,"question":"Which API?"}],"approved_plans":[],"units":[]}' > "$TMP/w.json"
 goodplan "$TMP/w-x-plan.md"
 "$A" "$TMP/w.json" "$TMP/w-x-plan.md" 'leadwt::/tmp/x' >/dev/null 2>&1; eq "second question exits 0" "$?" "0"
 eq "approval question cleared" "$(jq -r '[.waiting_on_you[] | select(.id == "plan-x")] | length' "$TMP/w.json")" "0"
@@ -94,7 +94,7 @@ eq "squad still waiting on the other question" "$(jq -r .status "$TMP/w.json")" 
 # U3 (thinker-start-triage): re-approving a plan after a resume leaves its "revalidate after resume"
 # holds for the Lead's register-plan (squad-state.sh 7o(h)), so nothing goes on the old deps.
 goodplan "$TMP/v-x-plan.md"
-jq -n --arg p "$TMP/v-x-plan.md" '{run_id:"run_1",status:"running",waiting_on_you:[],approved_plans:[$p],units:[
+jq -n --arg p "$TMP/v-x-plan.md" '{status:"running",waiting_on_you:[],approved_plans:[$p],units:[
   {slug:"u1-alpha",status:"planned",plan:$p,plan_unit:"U1",deps:[],hold:true,hold_reason:"revalidate after resume"}]}' > "$TMP/v.json"
 "$A" "$TMP/v.json" "$TMP/v-x-plan.md" 'leadwt::/tmp/x' >/dev/null 2>&1; eq "revalidated plan exits 0" "$?" "0"
 eq "the hold waits for register-plan" "$(jq -r '.units[0] | "\(.hold) \(.hold_reason)"' "$TMP/v.json")" "true revalidate after resume"

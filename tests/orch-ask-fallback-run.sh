@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# orch-ask-fallback.sh — U267 (3): `orch.sh ask` when the backend refuses it because the caller's
+# orch-ask-fallback-run.sh — Run only (split by U17, goes with the Run code in U18:
+# docs/backends/tests-to-delete.txt). U267 (3): `orch.sh ask` when the backend refuses it because the caller's
 # dispatch is closed or missing sends the question to the squad's Lead (send-role.sh <squad> lead,
 # the squad found by its Run id in the state files), prints one line naming watch.sh --worktree and
 # exits 5. With an open dispatch it blocks and prints the answer as before; any other refusal fails
@@ -74,5 +75,5 @@ out="$("$ROOT/bin/role/orch.sh" --help)"
 ck "--help: fallback" "$(grep -c 'watch.sh --worktree' <<<"$out")" 2
 ck "--help: exit code 5" "$(grep -c '5 = ask fell back' <<<"$out")" 1
 
-echo "orch-ask-fallback: $pass passed, $fail failed"
+echo "orch-ask-fallback-run: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

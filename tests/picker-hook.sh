@@ -27,7 +27,8 @@ export HOOK_LOG="$TMP/log" BACKEND="$TMP/fakeb" FAKE_WT=wtB
 
 pass=0; fail=0
 eq() { if [ "$2" = "$3" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "  FAIL: $1 (want [$3], got [$2])" >&2; fi; }
-mkstate() { rm -rf "$TMP/st/picker-done"; printf '{"run_id":"run_1","status":"running","waiting_on_you":[%s]}' "${2:-}" > "$TMP/st/squads/$1.json"; printf '%s' "$TMP/st/squads/$1.json"; }
+. "$ROOT/tests/lib/contract-squad.sh"
+mkstate() { contract_squad "$TMP" st "$1"; rm -rf "$TMP/st/picker-done"; printf '{"status":"running","waiting_on_you":[%s]}' "${2:-}" > "$TMP/st/squads/$1.json"; printf '%s' "$TMP/st/squads/$1.json"; }
 # wait_q <state> <jq-cond> <timeout-s>: the pre hook queues detached — poll for it.
 wait_q() { local end=$(( $(date +%s) + $3 )); while [ "$(date +%s)" -lt "$end" ]; do
   jq -e "$2" "$1" >/dev/null 2>&1 && return 0; sleep 0.2; done; return 1; }
@@ -250,7 +251,7 @@ eq "queued beside a blocking question; old picker cleared" "$(jq -r '[.waiting_o
 # ask-operator.sh failing never reaches the prompt.
 out="$(hookin | BACKEND=/bin/false "$HOOK" permission "$TMP/st/squads/missing.json" builder-u1 wtB 2>/dev/null)"; rc=$?
 eq "failing queue: exit 0, nothing printed" "$rc $out" "0 "
-P8="$(mkstate p8)"; jq 'del(.run_id)' "$P8" > "$P8.new" && mv "$P8.new" "$P8"
+P8="$TMP/st/squads/p8.json"; printf '{"status":"running","waiting_on_you":[]}' > "$P8"   # no live squad: ask-operator refuses it
 out="$(hookin | "$HOOK" permission "$P8" builder-u1 wtB 2>/dev/null)"; rc=$?
 eq "refused ask-operator: exit 0, nothing printed" "$rc $out" "0 "
 end=$(( $(date +%s) + 10 )); while [ "$(date +%s)" -lt "$end" ] && ! grep -q 'NOT queued' "$TMP/st/picker-hook.log"; do sleep 0.2; done

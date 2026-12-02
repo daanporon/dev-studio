@@ -12,7 +12,7 @@ mkdir -p "$SD"
 SF="$SD/manual-testing.json"
 
 # A testing squad with one proposed fix squad + its approval question queued.
-printf '{"run_id":"r1","type":"testing","status":"running","host":"saved:env1","members":[],"units":[],"proposed_squads":[],"waiting_on_you":[]}' > "$SF"
+printf '{"type":"testing","status":"running","host":"saved:env1","members":[],"units":[],"proposed_squads":[],"waiting_on_you":[]}' > "$SF"
 "$ROOT/bin/role/squad-state.sh" "$SF" propose-squad "fix-1" "escrow-vault-bug" "path:/repo/acme" "U2 _msgSender frozen in registry — fix it" >/dev/null
 "$ROOT/bin/role/squad-state.sh" "$SF" enqueue-question "fix-1" thinker true "Approve fix squad escrow-vault-bug?" >/dev/null
 

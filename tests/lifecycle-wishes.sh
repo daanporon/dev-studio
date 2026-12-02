@@ -131,7 +131,7 @@ wish "reassert-roles" requests "kind = 'reassert-roles'" - "reassert-roles:fx:$k
 # child and on an unmarked root too (it never did backend calls anywhere else either).
 child() { (cd "$TMP" && DS_LOOP_CHILD=1 "$@"); }
 for t in t9 t10; do cat > "$S/fx/squads/$t.json" <<EOF
-{"topic":"$t","repo":"fx","type":"testing","status":"running","run_id":"run1","lead_wt":"wtl","worktrees":["wtl"],"members":[],"units":[]}
+{"topic":"$t","repo":"fx","type":"testing","status":"running","lead_wt":"wtl","worktrees":["wtl"],"members":[],"units":[]}
 EOF
 done
 : > "$FAKE_LOG"; child bin/commands/spawn-squad.sh --repo fx --topic t9 --type testing >/dev/null 2>"$TMP/err" || ck "child spawn-squad: exits 0" "$?: $(cat "$TMP/err")" "0"

@@ -23,7 +23,7 @@ mkdir -p "$S/zzleak_1/squads"
 live_state_snapshot "$S" > "$TMP/a.txt"
 eq "a new project dir is a leak" "$(live_state_leaks "$TMP/b.txt" "$TMP/a.txt")" "entry zzleak_1"
 
-printf '{"run_id":"r","status":"running","members":[],"units":[]}' > "$S/zzleak_1/squads/t.json"
+printf '{"status":"running","members":[],"units":[]}' > "$S/zzleak_1/squads/t.json"
 DS_STATE_ROOT="$S" "$ROOT/bin/ds" import > /dev/null 2>&1
 live_state_snapshot "$S" > "$TMP/a.txt"
 eq "the db project is a leak too" "$(live_state_leaks "$TMP/b.txt" "$TMP/a.txt" | grep -c '^project zzleak_1$')" "1"
