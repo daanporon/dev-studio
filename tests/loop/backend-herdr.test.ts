@@ -330,7 +330,7 @@ if ("skip" in got) {
       const env: Record<string, string> = { PATH: process.env.PATH ?? "", HOME: home };
       const r = Bun.spawnSync([bin, "--session", srv.session, "session", "list", "--json"], { env });
       const listed = (JSON.parse(r.stdout.toString()).sessions as { name: string; running: boolean }[]).find((x) => x.name === srv.session);
-      expect(listed?.running).toBe(true);
+      expect(JSON.stringify({ listed, out: r.stdout.toString(), err: r.stderr.toString() })).toContain('"running":true');
     });
 
     test("the server runs on the loop's config, in its own session", () => {
