@@ -204,7 +204,7 @@
     },
     "proposed_squads": {
       "type": "array",
-      "description": "A testing squad's proposed fix squads (propose-squad), for operator approval.",
+      "description": "New squads a squad's Lead or Thinker proposed (propose-squad), for the operator to start or dismiss.",
       "items": {
         "type": "object",
         "required": ["id", "topic", "repo", "framing", "status"],
@@ -214,8 +214,16 @@
           "topic": { "type": "string" },
           "repo": { "type": "string" },
           "framing": { "type": "string" },
-          "status": { "type": "string", "enum": ["proposed", "approved", "spawned"] },
-          "since": { "type": "string", "format": "date-time" }
+          "status": { "type": "string", "enum": ["proposed", "approved", "spawned", "dismissed"] },
+          "since": { "type": "string", "format": "date-time" },
+          "type": { "type": "string", "enum": ["feature", "testing"], "description": "Absent = feature." },
+          "start": { "type": "string", "enum": ["plan", "brainstorm", "ask", "investigate", "fix"] },
+          "autonomy": { "type": "string", "enum": ["checkpoints", "lfg"] },
+          "from": { "type": "string", "description": "The proposing role: lead, thinker or thinker-<suffix>." },
+          "answers": { "type": "string", "description": "An open question of this squad that starting the proposed squad answers." },
+          "spawned_as": { "type": "string", "description": "The topic the squad actually started under." },
+          "why": { "type": "string", "description": "Why it was dismissed." },
+          "dismissed_at": { "type": "string", "format": "date-time" }
         }
       }
     },

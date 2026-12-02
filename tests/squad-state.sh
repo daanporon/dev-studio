@@ -373,6 +373,8 @@ check "re-proposing same id upserts" "1" "$("$SS" "$f" get | jq '.proposed_squad
 check "upsert replaced the topic"    "escrow-bug-v2" "$("$SS" "$f" get | jq -r '.proposed_squads[0].topic')"
 "$SS" "$f" set-proposal-status "fix-1" spawned >/dev/null
 check "proposal status updated"      "spawned" "$("$SS" "$f" get | jq -r '.proposed_squads[0].status')"
+rc=0; "$SS" "$f" propose-squad "fix-1" "again" "path:/r" "x" >/dev/null 2>&1 || rc=$?
+check "a spawned proposal's id is refused" "1" "$rc"
 rc=0; "$SS" "$f" set-proposal-status "fix-1" bogus >/dev/null 2>&1 || rc=$?
 check "invalid proposal status rejected" "2" "$rc"
 rc=0; err="$("$SS" "$f" set-proposal-status "no-such" proposed 2>&1 >/dev/null)" || rc=$?
@@ -380,6 +382,8 @@ check "unknown proposal id exits non-zero" "1" "$rc"
 case "$err" in *no-such*) PASS=$((PASS+1));; *) FAIL=$((FAIL+1)); echo "  FAIL: unknown id error names it: $err" >&2;; esac
 "$SS" "$f" set-proposal-status "fix-1" dismissed --why "later" >/dev/null
 check "dismissed status stored"      "dismissed|later|true" "$("$SS" "$f" get | jq -r '.proposed_squads[0] | "\(.status)|\(.why)|\(.dismissed_at != null)"')"
+rc=0; err="$("$SS" "$f" propose-squad "fix-1" "again" "path:/r" "x" 2>&1 >/dev/null)" || rc=$?
+check "a dismissed proposal's id is refused" "1|1" "$rc|$(grep -c "id 'fix-1' is already used by a dismissed proposal" <<<"$err")"
 "$SS" "$f" set-proposal-status "fix-1" proposed >/dev/null
 check "restore clears dismissal"     "proposed|false|false" "$("$SS" "$f" get | jq -r '.proposed_squads[0] | "\(.status)|\(has("why"))|\(has("dismissed_at"))"')"
 
@@ -874,6 +878,47 @@ jq '.units[0].lane = "light" | .units[0].lane_rule = "contracts-only"' "$A" > "$
 check "a unit with lane and lane_rule validates against SCHEMA.json" "" "$(schema_errors "$L/lane.json")"
 jq '.units[0].lane = "fast"' "$A" > "$L/lane-bad.json"
 check "schema check catches an unknown lane" "1" "$(schema_errors "$L/lane-bad.json" | wc -l | tr -d ' ')"
+
+# squad-proposal-handoff U1: any squad files a proposal, with the Start dialog's fields.
+P="$(fixdir squad-state-propose)/p.json"
+"$SS" "$P" set-type feature >/dev/null; "$SS" "$P" set-repo "path:/own" >/dev/null
+"$SS" "$P" enqueue-question q-next thinker false "start it?" >/dev/null
+out="$("$SS" "$P" propose-squad p1 parity-fix "path:/other" "## Brief
+- fix it" --type feature --start investigate --autonomy lfg --from thinker-2 --answers q-next)"
+check "propose prints one line naming it" "squad-state: proposal 'p1' (squad parity-fix) is on the board" "$out"
+check "a feature squad's proposal carries every field" "parity-fix|path:/other|## Brief
+- fix it|proposed|feature|investigate|lfg|thinker-2|q-next|true" "$("$SS" "$P" get | jq -r '.proposed_squads[0] | [.topic,.repo,.framing,.status,.type,.start,.autonomy,.from,.answers,(.since != null)] | join("|")')"
+check "proposal with all fields validates against SCHEMA.json" "" "$(schema_errors "$P")"
+"$SS" "$P" propose-squad p2 own-repo - "mine" >/dev/null
+check "'-' is the squad's own repo, no flag adds no field" "path:/own|framing,id,repo,since,status,topic" "$("$SS" "$P" get | jq -r '.proposed_squads[1] | .repo + "|" + (keys | join(","))')"
+"$SS" "$P" set-proposal-status p1 approved >/dev/null; "$SS" "$P" propose-squad p1 parity-fix-2 - "again" >/dev/null
+check "an approved proposal is still open: replaced" "2|parity-fix-2|proposed" "$("$SS" "$P" get | jq -r '(.proposed_squads | length | tostring) + "|" + (.proposed_squads[] | select(.id == "p1") | .topic + "|" + .status)')"
+"$SS" "$P" set-proposal-status p2 spawned >/dev/null
+jq -c . <<<"$("$SS" "$P" get)" > "$P.before"
+refused() { # refused <label> <exit> <words in the line> <propose-squad args...>
+  local label="$1" want="$2" words="$3" rc=0 err; shift 3
+  err="$("$SS" "$P" propose-squad "$@" 2>&1 >/dev/null)" || rc=$?
+  check "propose refuses $label" "$want|1" "$rc|$(grep -cF -- "$words" <<<"$err")"
+}
+refused "a topic with a slash"      2 "topic slug"    p3 a/b - f
+refused "a topic with a leading dot" 2 "topic slug"   p3 .a - f
+refused "a topic over 64 characters" 2 "topic slug"   p3 "$(printf 'a%.0s' {1..65})" - f
+refused "an unknown type"           2 "--type must"     p3 t - f --type bug
+refused "an unknown start"          2 "--start must"    p3 t - f --start auto
+refused "an unknown autonomy"       2 "--autonomy must" p3 t - f --autonomy full
+refused "an unknown role"           2 "--from must"     p3 t - f --from builder
+refused "a start on a testing squad" 2 "--start: a testing squad" p3 t - f --start plan --type testing
+refused "an unknown flag"           2 "unknown argument '--repo'" p3 t - f --repo x
+refused "a flag without a value"    2 "--from needs a value" p3 t - f --from
+refused "a question that is not open" 1 "--answers: 'q-none'" p3 t - f --answers q-none
+refused "a spawned proposal's id"   1 "id 'p2'"         p2 t - f
+"$SS" "$P" resolve-question q-next >/dev/null
+jq -c . <<<"$("$SS" "$P" get)" > "$P.before"
+refused "an answered question"      1 "--answers: 'q-next'" p3 t - f --answers q-next
+check "a refused proposal writes nothing" "same" "$(cmp -s "$P.before" <(jq -c . <<<"$("$SS" "$P" get)") && echo same)"
+NR="$(fixdir squad-state-norepo)/n.json"
+rc=0; err="$("$SS" "$NR" propose-squad p1 t - f 2>&1 >/dev/null)" || rc=$?
+check "'-' without a squad repo is refused" "1|1" "$rc|$(grep -c "the squad has none" <<<"$err")"
 jq '.units[0].ext_deps = ["bad"] | .units[0].bogus = 1' "$A" > "$L/bad.json"
 check "schema check catches a bad ext dep and an unknown key" "2" "$(schema_errors "$L/bad.json" | wc -l | tr -d ' ')"
 rm -rf "$L"
