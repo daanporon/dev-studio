@@ -320,7 +320,8 @@ export function herdrAbsent(sock: string, ms = 2000): Promise<boolean> {
 // answers is stopped). Its own session (`ds-<name>`) and socket keep it apart
 // from any herdr the operator runs. `home` replaces HOME (and drops XDG_*) for the server and every
 // pane in it: tests only. `shell` sets the panes' shell.
-export async function startHerdr(o: { bin: string; dir: string; name: string; home?: string; shell?: string; waitMs?: number; maxRuntimeS?: number }): Promise<HerdrServer> {
+// `link`: link herdr's session folder to the new server (linkHerdrSession): a project's server only, not a probe.
+export async function startHerdr(o: { bin: string; dir: string; name: string; home?: string; shell?: string; waitMs?: number; maxRuntimeS?: number; link?: boolean }): Promise<HerdrServer> {
   mkdirSync(o.dir, { recursive: true });
   const socket = join(o.dir, "herdr.sock"), config = join(o.dir, "config.toml"), log = join(o.dir, "server.log");
   if (Buffer.byteLength(socket) > 100) throw new Error(`herdr: socket path too long for a unix socket: ${socket}`);
@@ -338,7 +339,7 @@ export async function startHerdr(o: { bin: string; dir: string; name: string; ho
   const handle = await startServer({ name: o.name, argv: [o.bin, "server"], log, cwd: o.dir, env, maxRuntimeS: o.maxRuntimeS });
   const wait = o.waitMs ?? 15_000;
   for (let t = 0; t < wait; t += 100) {
-    if (await herdrUp(socket)) { await linkHerdrSession(o.dir, session, env); return { handle, socket, session, config }; }
+    if (await herdrUp(socket)) { if (o.link) await linkHerdrSession(o.dir, session, env); return { handle, socket, session, config }; }
     await Bun.sleep(100);
   }
   await stopServer(handle);
@@ -359,10 +360,10 @@ export function herdrSessionDir(session: string, env: Record<string, string | un
 export async function linkHerdrSession(dir: string, session: string, env: Record<string, string | undefined> = process.env): Promise<void> {
   try {
     const sdir = herdrSessionDir(session, env);
-    mkdirSync(sdir, { recursive: true });
     for (const name of ["herdr.sock", "herdr-client.sock"]) {
       const target = join(dir, name), link = join(sdir, name);
-      if (!existsSync(target)) continue;
+      if (!existsSync(target)) continue;   // no socket: nothing is made, not even the folder
+      mkdirSync(sdir, { recursive: true });
       let st: ReturnType<typeof lstatSync> | null = null;
       try { st = lstatSync(link); } catch { /* none yet */ }
       if (st?.isSymbolicLink() && readlinkSync(link) === target) continue;
@@ -400,15 +401,18 @@ export function projectHerdr(project: string, o: { stateRoot: string; bin?: stri
   const fresh = () => herdrBackend(socket, { timeoutMs: o.timeoutMs });   // checks the server's protocol again
   let inner = fresh();
   let starting: Promise<HerdrServer | null> | null = null, last: HerdrServer | null = null;
+  const linkEnv = o.home ? { HOME: o.home } : process.env;
+  // A server a previous loop started (before an update) gets its session links now, not only on the next create.
+  if (existsSync(socket)) void linkHerdrSession(dir, session, linkEnv);
 
   async function startIt(): Promise<HerdrServer | null> {
     if (!(await herdrAbsent(socket))) {   // one listens (a slow one too): the create goes to it
-      await linkHerdrSession(dir, session, o.home ? { HOME: o.home } : process.env);   // one an older loop started has none
+      await linkHerdrSession(dir, session, linkEnv);
       return null;
     }
     const bin = o.bin ?? herdrBin();
     if (!bin) throw new Error(`herdr: no herdr binary (DS_HERDR_BIN, the pinned ${HERDR_VERSION} install in ${herdrPinnedDir()} or herdr on PATH); install it with: bun bin/backend/herdr.ts install`);
-    const s = await startHerdr({ bin, dir, name: `herdr-${safe}`, home: o.home, shell: o.shell, maxRuntimeS: o.maxRuntimeS });
+    const s = await startHerdr({ bin, dir, name: `herdr-${safe}`, home: o.home, shell: o.shell, maxRuntimeS: o.maxRuntimeS, link: true });
     inner = fresh();
     return (last = s);
   }

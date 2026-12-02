@@ -134,7 +134,15 @@ describe("herdr's session folder (U33)", () => {
     const home = join(dir, "linkhome2"), srvDir = join(dir, "linksrv2");
     mkdirSync(srvDir, { recursive: true });
     await linkHerdrSession(srvDir, "ds-herdr-m", { HOME: home });
-    expect(existsSync(join(herdrSessionDir("ds-herdr-m", { HOME: home }), "herdr.sock"))).toBe(false);
+    expect(existsSync(herdrSessionDir("ds-herdr-m", { HOME: home }))).toBe(false);   // not even the folder
+  });
+  test("a project's backend made on a server an older loop started links it at once, before any create", () => {
+    const home = join(dir, "linkhome3"), stateRoot = join(dir, "linkstate3");
+    const srvDir = join(stateRoot, "olderp", "loop", "herdr");
+    mkdirSync(srvDir, { recursive: true });
+    writeFileSync(join(srvDir, "herdr.sock"), "");
+    const b = projectHerdr("olderp", { stateRoot, bin: join(dir, "never-run"), home });
+    expect(readlinkSync(join(herdrSessionDir("ds-herdr-olderp", { HOME: home }), "herdr.sock"))).toBe(b.socket);
   });
 });
 
@@ -172,7 +180,7 @@ describe("herdr for a project, no server", () => {
     const srv = createServer((c) => { held.push(c); });   // takes the connection, never answers
     await new Promise<void>((r) => srv.listen(join(sockDir, "herdr.sock"), r));
     try {
-      const b = projectHerdr(project, { stateRoot, bin: join(dir, "never-run"), timeoutMs: 300 });
+      const b = projectHerdr(project, { stateRoot, bin: join(dir, "never-run"), home: join(dir, "slow-home"), timeoutMs: 300 });
       const l = await b.call("terminal.list", {});
       expect(l.ok ? "ok" : l.error.code).toBe("failed");
       expect(await b.ensureServer()).toBeNull();
@@ -215,7 +223,7 @@ if ("skip" in got) {
   // RuntimeMaxSec ends them even when the guard never ran (SIGKILL of the test process).
   const MAX_RUNTIME_S = 1800;
   process.env.DS_HERDR_MAX_RUNTIME_S = String(MAX_RUNTIME_S);
-  const srv = await startHerdr({ bin, dir: join(dir, "srv"), name: `test-herdr-${process.pid}-${Date.now()}`, home, shell: "/bin/bash", maxRuntimeS: MAX_RUNTIME_S });
+  const srv = await startHerdr({ bin, dir: join(dir, "srv"), name: `test-herdr-${process.pid}-${Date.now()}`, home, shell: "/bin/bash", maxRuntimeS: MAX_RUNTIME_S, link: true });
   afterAll(() => stopServer(srv.handle));
   const svDir = join(dir, "sv"), svName = `test-herdr-sv-${process.pid}-${Date.now()}`, svLog = join(svDir, "server.log");
   const guard = () => {
@@ -302,7 +310,7 @@ if ("skip" in got) {
         expect((await again.call("terminal.list", {})).ok && (await again.call("terminal.list", {}) as { terminals: { id: string; gen: string | null }[] }).terminals.map((t) => [t.id, t.gen])).toEqual([[a.terminal.id, "g1"]]);
         expect(await again.ensureServer()).toBeNull();
         // The trial's sampler reads the same server and prints one line per terminal.
-        const sampled = Bun.spawnSync(["bun", join(import.meta.dir, "../../bin/backend/herdr.ts"), "states", stateRoot, project]);
+        const sampled = Bun.spawnSync(["bun", join(import.meta.dir, "../../bin/backend/herdr.ts"), "states", stateRoot, project], { env: { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, ".config") } });
         expect(sampled.exitCode).toBe(0);
         expect(sampled.stdout.toString().trim().split("\t").slice(1, 4)).toEqual([a.terminal.id, "sq/lead", "g1"]);
         // The server gone (a crash, an upgrade): reads are empty, the next create starts a new one.
