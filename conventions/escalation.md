@@ -104,12 +104,16 @@ for the answer:
   ticket, a GitHub issue, a PR outside the squad: `~/.dev-studio/bin/role/ask-operator.sh <state>
   <id> <asker> false --title "[follow-up] <what>" --question "<markdown: what + why>" --option "file it" "<…>"
   --option "fix it now" "<…>" --option "drop it" "<…>" --recommend <n> --why "<why>"`. Nothing gets recorded or filed before the answer.
+  file it / fix it now / drop it is the default. When the repo has its own finding rules
+  (`conventions/project-rules.md`), the options are the outcomes those rules allow, and one they
+  forbid is not offered. A "separate fix PR now" is a unit added now, not a held one.
 - **A scope change** — growing or cutting what the squad (or a unit) delivers versus the
   approved plan: `ask-operator.sh … --title "[scope] <change>" --question "<markdown: change + why>" --option yes "<…>" --option no "<…>" --recommend <n> --why "<why>"`.
 
 Both are usually **non-blocking** (`false`): ask, then **carry on** with your current work —
 the squad stays `running` and the question waits on the board. When the operator answers, the
-**Lead** carries it out (records the held unit, files the ticket, or has the Thinker re-plan),
+**Lead** carries it out (records the held unit, files the ticket, or has the Thinker re-plan;
+under a repo's own ticket rules the Thinker writes the ticket),
 so the asker never waits for it. Use `true` only when the work you are doing right now
 can't continue without the answer (e.g. a scope cut that removes the thing you're building).
 

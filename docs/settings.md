@@ -329,7 +329,8 @@ and still writes its receipt. Every run appends
 A completed review writes `blocking-findings.json` and `noted-findings.json`
 beside its report and prints their counts and paths. Builders fix the blocking
 findings and put noted titles and file:line under **Review notes (not fixed)** in
-the PR description, without another fix round. At the defaults, an ordinary P2
+the PR description, without another fix round (a repo whose rules forbid deferring
+a finding has them settled its way, `conventions/project-rules.md`). At the defaults, an ordinary P2
 bug can remain unfixed; its note keeps it visible. The receipt still counts all
 actionable findings and retains its existing format.
 
