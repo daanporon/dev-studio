@@ -2011,11 +2011,21 @@ function markCrewRow(s, m) {
   }, 120);
 }
 function showCrewRow(s, m) { bus.dispatchEvent(new CustomEvent("show-crew", { detail: { s, m } })); }
-function UnitsBox({ s, flow, toast, onPlan, planOpen, openChat, chatOpen }) {
-  const cards = new Map(((flow && flow.cards) || []).map((c) => [c.key, c]));
+// Whether a squad's finished units show: one remembered choice, shared live by every mounted box of that squad.
+function useUnitsDone(s) {
   const key = "units-done:" + s.label + "/" + s.topic;
   const [showDone, setShowDone] = useState(() => lstore.get(key, false));
-  const toggle = () => { const n = !showDone; setShowDone(n); lstore.set(key, n); };
+  useEffect(() => {
+    const on = (e) => { if (e.detail.key === key) setShowDone(e.detail.on); };
+    bus.addEventListener("units-done", on);
+    return () => bus.removeEventListener("units-done", on);
+  }, [key]);
+  const toggle = () => { const n = !showDone; lstore.set(key, n); bus.dispatchEvent(new CustomEvent("units-done", { detail: { key, on: n } })); setShowDone(n); };
+  return [showDone, toggle];
+}
+function UnitsBox({ s, flow, toast, onPlan, planOpen, openChat, chatOpen }) {
+  const cards = new Map(((flow && flow.cards) || []).map((c) => [c.key, c]));
+  const [showDone, toggle] = useUnitsDone(s);
   const [det, setDet] = useState(null);
   const nDone = s.units.filter(finished).length;
   const shown = showDone ? s.units : s.units.filter((u) => !finished(u));
@@ -3103,20 +3113,22 @@ const byUnitNum = (units) => {
   return [...units].sort((a, b) => { const x = key(a), y = key(b); if (!x || !y) return !x - !y;
     return (x[0] !== "U") - (y[0] !== "U") || x[0].localeCompare(y[0]) || x[1] - y[1] || x[2].localeCompare(y[2]); });
 };
+// Leading ticket tags of a unit title, in the forms of bin/loop/squad/plan-lines.ts TICKET_ID.
+const LEAD_TAGS = /^(\[(?:[A-Za-z][A-Za-z0-9_]*-[0-9]+|#?[0-9]+)\]\s*)+/;
 // The full-screen squad view's right panel (U4): the shown squad's other open PRs, the members with open mail, its
 // documents and its units (open ones, as the board's Work units box, with the same remembered toggle). `members` are
 // the chat's tabs (the crew); the Mail box names those with open mail, with no number.
 function ChatSquadPanel({ s, members, loaded, onUnit, onInbox, onBoard, onPlan, toast }) {
-  const key = "units-done:" + s.label + "/" + s.topic;
-  const [showDone, setShowDone] = useState(() => lstore.get(key, false));
-  const toggle = () => { const n = !showDone; setShowDone(n); lstore.set(key, n); };
+  const [showDone, toggle] = useUnitsDone(s);
   const units = s.units || [];
   const nDone = units.filter(finished).length;
   const shown = byUnitNum(showDone ? units : units.filter((u) => !finished(u)));
   const row = (u) => {
     const num = unitNum(u), title = unitTitle(u);
+    // The narrow row drops the repeated number, then leading ticket tags; the tooltip keeps the whole title.
+    const bare = num && title.toLowerCase().startsWith(num.toLowerCase() + " ") ? title.slice(num.length + 1) : title;
     return html`<div key=${u.slug} class=${"chat-unit" + (finished(u) ? " fin" : "")}>
-    <button type="button" class="btn chat-ubtn" title=${title + " · " + u.slug} onClick=${() => onUnit(u.slug)}><span class="chat-unum">${num}</span><span class="chat-utitle">${num && title.toLowerCase().startsWith(num.toLowerCase() + " ") ? title.slice(num.length + 1) : title}</span></button>
+    <button type="button" class="btn chat-ubtn" title=${title + " · " + u.slug} onClick=${() => onUnit(u.slug)}><span class="chat-unum">${num}</span><span class="chat-utitle">${bare.replace(LEAD_TAGS, "") || bare}</span></button>
     ${u.pr && html`<${PrChip} pr=${u.pr} short=${true} />`}<span class=${"ust " + String(u.state).replace(" ", "")}>${u.state}</span></div>`;
   };
   const unitPrs = new Set(units.filter((u) => u.pr).map((u) => u.pr.num));
