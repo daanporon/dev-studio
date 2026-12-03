@@ -10,7 +10,8 @@ prompt says who you are — act on that:
 - **If you are a role agent** (Lead, Thinker, Builder, Reviewer, Tester, Researcher):
   **reload yourself** — re-read `~/.dev-studio/AGENTS.md` and your own
   `~/.dev-studio/roles/<your-role>.md` (and any convention files they point to that
-  bear on your current work), then continue. If you are the **Lead**, also write a
+  bear on your current work, and your project's rules files under
+  `~/.dev-studio/state/<project>/rules/` if they exist: `AGENTS.md` and `<your-role>.md`), then continue. If you are the **Lead**, also write a
   reload wish for each running child — the loop delivers it to their own inbox, and
   each child confirms with `ds reload ack`:
   ```sh
@@ -24,7 +25,8 @@ prompt says who you are — act on that:
   `~/.dev-studio/bin/commands/notify-squads.sh <project>` (use your own project label; or
   `$ARGUMENTS`) and show its output. It writes a reload wish on every live member of
   every open squad; the loop delivers each one to its owner's inbox. Then re-read `~/.dev-studio/AGENTS.md`
-  and `~/.dev-studio/studio/studio.md` yourself, so your own rules are current too.
+  and `~/.dev-studio/studio/studio.md` yourself (and `AGENTS.md` and `studio.md` under
+  `~/.dev-studio/state/<project>/rules/` if they exist), so your own rules are current too.
 
 So you can run `/ds-reload` in any one terminal to refresh just that agent, or in
 the Studio to push a reload to the whole project. Squads also self-refresh each

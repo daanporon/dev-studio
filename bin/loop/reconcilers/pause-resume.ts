@@ -91,7 +91,7 @@ export function resumePrompt(store: Store, m: Row, row: Row): string {
   try { waited = Object.keys((JSON.parse(String(unit?.doc ?? "{}")) as Row).wait_on ?? {}); } catch { /* no doc */ }
   if (waited.length) prompt += ` You were paused because this unit waited on ${waited.join(", ")}, which has merged: merge the default branch into your branch and continue.`;
   if (!row.checkpoint_hash) prompt += " The agent was already absent when paused; no fresh pause checkpoint was obtained, so use the existing journal.";
-  return withRoleNotes(String(m.role), prompt, { restart: true });
+  return withRoleNotes(String(m.role), prompt, { restart: true, project: String(m.project), host: m.host as string | null, state: store.root });
 }
 
 const pauseResume: Reconciler = {

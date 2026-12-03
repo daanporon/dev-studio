@@ -14,6 +14,8 @@
 // studioReady() is the guard every typing path into the Studio must pass first.
 import { memberReady, type Ready } from "./member-ready.ts";
 import type { Row, Store } from "../core/store.ts";
+import { dirname } from "node:path";
+import { projectRulesNote } from "../../lib/project-rules.ts";
 
 export const STUDIO_SQUAD = "_studio";
 // U264: the subject of a Studio move's episodes and cards (reconcilers/limits.ts, fulfil/studio.ts).
@@ -161,7 +163,8 @@ export function adoptStudio(store: Store, project: string, now: number): string 
 // The Studio's first message, the same from /ds-up (U262) and a move (U264). A move (`moved`: why) adds
 // the journal briefing, so the fresh tab picks up what the old one wrote down before it went idle.
 export function studioPrompt(root: string, label: string, repo: string, stateDir: string, moved?: string): string {
-  const base = `You are the Studio for project '${label}'. Read ${root}/studio/studio.md and follow it. Your project repo is '${repo}' and your state is ${stateDir}.`;
+  const rules = projectRulesNote(label, "studio", dirname(stateDir));
+  const base = `You are the Studio for project '${label}'. Read ${root}/studio/studio.md and follow it. Your project repo is '${repo}' and your state is ${stateDir}.${rules ? ` ${rules}` : ""}`;
   return moved ? `${base} The loop moved you to a fresh terminal (${moved}): first read your journal with ${root}/bin/role/journal.sh ${label} studio studio briefing and carry on from it.` : base;
 }
 

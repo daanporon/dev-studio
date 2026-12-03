@@ -747,7 +747,7 @@ eq "U4 page: the close confirm names open units" "$(grep -cF 'are still held or 
 eq "U4 page: the wrapping-up pill colour, no squad-status legend line" "$(grep -cF '.pill.wrapping-up{' "$ROOT/web/board.html")$(grep -ciF 'statelegend' "$ROOT/web/board.html" || true)$(grep -cF 'STATE_LEGEND' "$ROOT/web/board.html" || true)" "100"
 eq "U10 page: Studio card has Show squad" "$(grep -cF 'if (n.card_squad) out.push({ key: "show", label: "Show squad"' "$ROOT/web/board.html")" "1"
 eq "U10 page: from shown only for an asker not already in the who line" "$(grep -cF 'n.from && !who.includes(n.from)' "$ROOT/web/board.html")" "1"
-eq "U10 page: the overlay shows from only when set" "$(grep -cF '${n.from && html`<span>· from ${n.from}</span>`}' "$ROOT/web/board.html")" "1"
+eq "U10 page: the overlay shows from only when set (not for a project proposal: its who line names it)" "$(grep -cF '${n.from && n.squad !== "" && html`<span>· from ${n.from}</span>`}' "$ROOT/web/board.html")" "1"
 eq "U10 page: no from-sweep text on the page" "$(grep -ci 'from sweep' "$ROOT/web/board.html")" "0"
 eq "U7 data: needs_you carries the card kind and reason" "$(grep -cF 'card: a.card, reason: a.reason' "$ROOT/bin/board/board-data.ts")" "1"
 # U7: an alert doc stores the card as `kind` (fulfil/alert.ts); the board hands it to the page as `card`.
