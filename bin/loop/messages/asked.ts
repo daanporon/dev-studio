@@ -243,11 +243,13 @@ export function restoreAsked(s: Store, ids: number[], o: Scope = {}): number[] {
   return writeCleared(s, "asked_restored", rootsOf(s, ids, o).filter((m) => m.cleared_at != null), null);
 }
 
-/** Clear every shown card whose state is `answered` (of `project` and `squad` when given), not just one page of them. */
-export function clearAnswered(s: Store, o: Scope = {}, at = now()): number[] {
+/** Clear every shown card whose state is `answered` (of `project` and `squad` when given), not just one page of them.
+ *  `keep` are root ids left alone: the cards the board still shows as new, whose answers its page load marked seen. */
+export function clearAnswered(s: Store, o: Scope = {}, at = now(), keep: number[] = []): number[] {
+  const kept = new Set(keep);
   const where = [`NOT ${HIDDEN}`, `(${STATE}) = 'answered'`], args: string[] = [];
   if (o.project) { where.push("project = ?"); args.push(o.project); }
   if (o.squad) { where.push("squad = ?"); args.push(o.squad); }
-  const ids = (s.db.query(`${BASE()} SELECT id FROM card WHERE ${where.join(" AND ")} ORDER BY id`).all(...args) as Row[]).map((r) => Number(r.id));
+  const ids = (s.db.query(`${BASE()} SELECT id FROM card WHERE ${where.join(" AND ")} ORDER BY id`).all(...args) as Row[]).map((r) => Number(r.id)).filter((id) => !kept.has(id));
   return ids.length ? clearAsked(s, ids, o, at) : [];
 }

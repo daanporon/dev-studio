@@ -32,7 +32,7 @@
 //   GET /api/asked?project=&squad=&state=&before=<activity>:<id>&limit=50   the operator's questions with their answers, latest activity first; a read
 //   /api/ask      {project, squad, role?, text}  one question to a running member, kept as a message row; 202 {ok, id}
 //   /api/asked-seen {project?, ids}  the answers to these questions are seen; 200 {seen, new_answers}
-//   /api/asked-clear {project?, squad?, ids?|answered?, restore?}  clear (or restore) question cards; 200 {cleared|restored, new_answers}
+//   /api/asked-clear {project?, squad?, ids?|answered?, keep?, restore?}  clear (or restore) question cards; 200 {cleared|restored, new_answers}
 //   GET /api/messages?project=<label>&topic=<slug>[&wt=<worktree>]   that member's (or the squad's) message rows, newest first; a read, never an ack
 //   GET /api/chat-file?project=<label>&topic=<slug|_studio|_start>&name=<sha16>.<ext>   one stored chat image (and HEAD),
 //                              nosniff, a no-script CSP, cached a day (the name is a content hash); no member check
@@ -1460,7 +1460,7 @@ async function askedSeenPost(req: Request) {
   if (pre) return pre;
   return write((s) => json(200, seenCore(s, scope.project ? { ...pr.b, project: scope.project } : pr.b, "board")));
 }
-// POST /api/asked-clear {project?, squad?, ids?, restore?, answered?}: the operator clears question cards (or brings
+// POST /api/asked-clear {project?, squad?, ids?, restore?, answered?, keep?}: the operator clears question cards (or brings
 // them back); 200 {cleared|restored, new_answers}. A squad board clears only its own squad's cards.
 async function askedClearPost(req: Request) {
   const pr = await readPost(req);
