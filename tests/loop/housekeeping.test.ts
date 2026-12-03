@@ -18,6 +18,7 @@ import compaction from "../../bin/loop/reconcilers/compaction.ts";
 import alerts, { alertGone, cksum, unitSpend } from "../../bin/loop/reconcilers/alerts.ts";
 import { cardTitle } from "../../bin/loop/messages/cards.ts";
 import { wake } from "../../bin/loop/pause/wake.ts";
+import { pause, resume } from "../../bin/loop/pause/pause.ts";
 import { LoopActuator } from "../../bin/loop/core/actuator.ts";
 import { FakeBackend as FakeOrca } from "../../bin/loop/fakes/orca.ts";
 import pokeFulfiller from "../../bin/loop/fulfil/poke.ts";
@@ -378,6 +379,86 @@ describe("step 5: runaway unit", () => {
     await tick(T + 60);
     const mk = s.get("episodes", { project: L, subject: "unit-tokens.auth.u2", kind: "runaway-w" });
     expect(JSON.parse(String(mk?.state))).toEqual({ raised: 7_000_000, now: 9_000_000 });
+  });
+
+  describe("U2: an unanswered card on a unit that keeps spending pauses its Builder", () => {
+    // The card is raised at 30M (over the 6M basis) and left up, as the observer would show it.
+    async function carded() {
+      const s = runaway(30_000_000), { tick } = loopOf(s, alerts);
+      await tick(T);
+      s.upsert("observed_alerts", { project: L, id: "c1" }, { doc: JSON.stringify({ kind: "runaway_unit", squad: "auth", unit: "u2" }), observed_at: T });
+      const spend = (n: number) => s.upsert("observed_tokens", { worker: "-w-u2", model: "m" }, { input: n, observed_at: T });
+      const stops = () => s.db.query("SELECT scope, squad, role, suffix, source, requested_by FROM pause_intents WHERE cleared_at IS NULL").all() as Row[];
+      const mail = () => s.db.query("SELECT to_role, subject, body FROM messages").all() as Row[];
+      return { s, tick, spend, stops, mail };
+    }
+
+    test("59M: nothing; 60M: one member pause by runaway, one card, one Lead message; 70M: nothing new", async () => {
+      const { tick, spend, stops, mail } = await carded();
+      spend(59_000_000);
+      expect(alertsOf(await tick(T + 60))).toEqual([]);
+      expect(stops()).toEqual([]);
+      spend(60_000_000);
+      const a = alertsOf(await tick(T + 120));
+      expect(stops()).toEqual([{ scope: "member", squad: "auth", role: "builder", suffix: "u2", source: "manual", requested_by: "runaway" }]);
+      expect(a.length).toBe(1);
+      expect(a[0].payload as Row).toMatchObject({ title: "Builder paused for spend", unit: "u2", card: "runaway_pause", fields: { suffix: "u2" } });
+      expect((a[0].payload as Row).text).toContain("60.0M weighted tokens, 2x or more of the 30.0M");
+      expect((a[0].payload as Row).text).toContain("press Resume");
+      expect(mail().length).toBe(1);
+      expect(mail()[0]).toMatchObject({ to_role: "lead", subject: "Builder paused for spend: u2" });
+      expect(mail()[0].body).toContain("Do not restart");
+      spend(70_000_000);
+      expect(alertsOf(await tick(T + 180))).toEqual([]);
+      expect(stops().length).toBe(1);
+      expect(mail().length).toBe(1);
+    });
+
+    test("a card answered before 2x never pauses; the @2x card still comes", async () => {
+      const { s, tick, spend, stops } = await carded();
+      s.db.run("DELETE FROM observed_alerts");
+      spend(60_000_000);
+      expect(alertsOf(await tick(T + 60)).map((a) => a.episode)).toEqual(["unit-spent@2x"]);
+      expect(stops()).toEqual([]);
+    });
+
+    test("unit_spend_stop_x 0 never pauses", async () => {
+      const { s, tick, spend, stops } = await carded();
+      limitRow(s, "unit_spend_stop_x", "0");
+      spend(300_000_000);
+      await tick(T + 60);
+      expect(stops()).toEqual([]);
+    });
+
+    test("a paused squad gets no member pause", async () => {
+      const { s, tick, spend, stops, mail } = await carded();
+      pause(s, { scope: "squad", project: L, squad: "auth" }, {}, T + 1);
+      spend(90_000_000);
+      await tick(T + 60);
+      expect(stops().filter((r) => r.scope === "member")).toEqual([]);
+      expect(mail()).toEqual([]);
+    });
+
+    test("after a resume the next pause needs 2x the spend at resume", async () => {
+      const { s, tick, spend, stops, mail } = await carded();
+      spend(60_000_000);
+      await tick(T + 60);
+      const target = { scope: "member" as const, project: L, squad: "auth", role: "builder", suffix: "u2" };
+      const card = { kind: "runaway_pause", squad: "auth", unit: "u2", suffix: "u2" } as Row;
+      expect(alertGone(s, L, card, T + 61)).toBe(false);
+      resume(s, target, T + 90);
+      expect(alertGone(s, L, card, T + 91)).toBe("the Builder was resumed");
+      spend(65_000_000);
+      await tick(T + 120);
+      expect(stops()).toEqual([]);
+      spend(129_000_000);
+      await tick(T + 180);
+      expect(stops()).toEqual([]);
+      spend(130_000_000);
+      expect(alertsOf(await tick(T + 240)).length).toBe(1);
+      expect(stops().length).toBe(1);
+      expect(mail().length).toBe(2);
+    });
   });
 
   test("cksum is POSIX cksum (the sweep's alert ids)", () => {
