@@ -125,7 +125,8 @@ const posNum = (v: string): boolean => /^[0-9]+(\.[0-9]+)?$/.test(v) && Number(v
  *  the key is known); "" when it is valid. Shared by limits-ts.ts and bin/loop/settings/settings.ts. */
 export function limitValueProblem(key: string, val: string): string {
   const WS = /[ \t\n\v\f\r]/;
-  if (key === "briefing_time" || key === "briefing_days") { /* validated by the shape checks below */ }
+  const isTime = key === "briefing_time" || key === "review_time", isDays = key === "briefing_days" || key === "review_days";
+  if (isTime || isDays) { /* validated by the shape checks below */ }
   else if (key === "review_risk_paths") {
     if (val === "" || WS.test(val)) return "review_risk_paths must be comma-separated shell globs, or -";
   } else if (key === "feedback_repo") {
@@ -140,8 +141,8 @@ export function limitValueProblem(key: string, val: string): string {
     const wide = key === "expected_checks" || key === "review_skip_lenses";
     if (val === "" || (wide ? /[^A-Za-z0-9._,-]/ : /[^A-Za-z0-9._-]/).test(val)) return `bad value '${val}'`;
   }
-  if (key === "briefing_time" && !/^(off|([01][0-9]|2[0-3]):[0-5][0-9])$/.test(val)) return `briefing_time must be off or HH:MM, 24h (00:00-23:59) (got '${val}')`;
-  if (key === "briefing_days" && !briefingDaysOk(val)) return `briefing_days must be daily, or comma-separated mon..sun days and ranges like mon-fri, mon,wed,fri, mon-wed,fri (got '${val}')`;
+  if (isTime && !/^(off|([01][0-9]|2[0-3]):[0-5][0-9])$/.test(val)) return `${key} must be off or HH:MM, 24h (00:00-23:59) (got '${val}')`;
+  if (isDays && !briefingDaysOk(val)) return `${key} must be daily, or comma-separated mon..sun days and ranges like mon-fri, mon,wed,fri, mon-wed,fri (got '${val}')`;
   if (key === "compact_mode_studio") { if (!["compact", "off"].includes(val)) return `${key} must be compact or off (got '${val}')`; }
   else if (key === "studio_move") { if (!["auto", "ask", "off"].includes(val)) return `${key} must be auto, ask or off (got '${val}')`; }
   else if (key === "board_https") { if (!["off", "tailscale"].includes(val)) return `${key} must be off or tailscale (got '${val}')`; }
