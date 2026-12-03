@@ -15,7 +15,9 @@
 // the proposal again and fails the request (`proposal <id> is already <status>`, no squad) when it is no longer open;
 // otherwise marks it spawned as the started topic, answers its questions (squad/proposals.ts startProposal) and writes
 // one loop.db message to its Lead (the result says `told`, or `told: false` with `told_why`; the start stands). After
-// the commit: the proposing squad's JSON export and its NEEDS YOU note cleared.
+// the commit: the proposing squad's JSON export and its NEEDS YOU note cleared. A project-level proposal (topic "", U10:
+// an MCP client's) is marked spawned in the same write, with no Lead to tell and nothing to clear after; an `mcp:*`
+// start may not answer one (the board's Start box only).
 // Only the model's name is used: nothing else it says is shown or run, so it cannot answer the brief. The wish
 // and the finish are one transaction, so a replay after a crash never makes two squads.
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -122,6 +124,9 @@ const squadStart: Fulfiller = {
     const removing = openRemoval(x.store, project);
     if (removing !== null) return fail(`'${project}' is being removed (request ${removing})`);
     if (typeof p.framing !== "string" || !p.framing.trim()) return fail("say what the squad should do: the text is empty");
+    const ref = p.proposal && typeof p.proposal.topic === "string" && typeof p.proposal.id === "string" ? p.proposal : null;
+    const by = p.by || "board";
+    if (ref?.topic === "" && by.startsWith("mcp:")) return fail(`proposal ${ref.id} is the project's own proposal: only the board's Start box starts it`);
 
     let framingFile: string;
     try { framingFile = writeStartFraming(x.store.root, project, id, p.framing, p.files, { strict: true }); }
@@ -138,8 +143,6 @@ const squadStart: Fulfiller = {
     const roster = effectiveRoster(x.store, project), disp = readDisp(x.store.root, project), from = studioHandle(x.store, project);
     const prov = word(x.store, project, "worktree_provider");
     let refused: string | null = null, cards: string[] = [];
-    const ref = p.proposal && typeof p.proposal.topic === "string" && typeof p.proposal.id === "string" ? p.proposal : null;
-    const by = p.by || "board";
     const out = x.store.tx(() => {
       // Checked again inside the write: a squad or another start may have taken the name during the model call.
       const taken = takenNames(x.store, project, id);
@@ -156,15 +159,15 @@ const squadStart: Fulfiller = {
       }
       x.store.want("squad", `${w.label}/${w.topic}`, "running", { payload: w.payload, fill: w.fill, by, why: `${by} start` });
       // In this write, so a crash after the commit cannot lose the message and a replay (done) cannot repeat it.
-      const told = ref ? tellLead(x.store, project, ref.topic, { subject: `proposal ${ref.id} started`, body: `proposal ${ref.id} started as ${w.topic}`,
+      const told = ref && ref.topic !== "" ? tellLead(x.store, project, ref.topic, { subject: `proposal ${ref.id} started`, body: `proposal ${ref.id} started as ${w.topic}`,
         key: `proposal-started:${project}/${ref.topic}:${ref.id}:${id}` }, x.now) : null;
       const result = { ok: true, topic: w.topic, named_by: namedBy, agent, ...(nameWhy && nameWhy !== "ok" ? { name_why: nameWhy } : {}), framing_file: framingFile,
-        ...(ref ? { proposal: ref, ...told } : {}) };
+        ...(ref ? { proposal: ref, ...(told ?? {}) } : {}) };
       finishRequest(x.store, a, result, x.now);
       return result;
     });
     if (!out) return fail(refused ?? "the squad was not started");
-    if (ref) await proposalStarted(x, a, project, ref, cards);
+    if (ref && ref.topic !== "") await proposalStarted(x, a, project, ref, cards);
     logStart(x, a, out);
     return { done: true, result: `${out.topic} (${namedBy})` };
   },

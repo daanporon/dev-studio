@@ -5,6 +5,8 @@
 //   startProposal(store, …)             the squad-start fulfiller's part: the proposal spawned, its questions answered
 //   dismissedTell(id, topic, why)       what the proposing Lead reads about a dismissal (dismiss-fix and the board's Dismiss)
 //   tellLead(store, …)                  the fulfillers' message to the proposing Lead: one loop.db row per key, no Orca terminal
+// A ref with topic "" is a project-level proposal (U10, squad/project-proposals.ts): proposalOf and startProposal read
+// and write its `project_proposals` row instead of a squad doc.
 // `squad-state.sh set-proposal-status` and `resolve-question` write through these, and so does the `squad-start` fulfiller
 // (fulfil/squad-start.ts) inside its own transaction, with the wish and the finish. The fulfiller never shells out to
 // squad-state.sh: a child would wait on the loop's write lock.
@@ -14,11 +16,12 @@ import { squadDoc } from "../db/export-json.ts";
 import * as questions from "../messages/questions.ts";
 import { OPERATOR, sendMessage } from "../messages/messages.ts";
 import { openProposal } from "../../board/needs-rules.ts";
+import { projectProposal, startProjectProposal } from "./project-proposals.ts";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Doc = Record<string, any>;
 export type Answer = { id: string; text: string; via: questions.Via };
-export type ProposalRef = { topic: string; id: string };
+export type ProposalRef = { topic: string; id: string };   // topic "": a project-level proposal (U10)
 
 // A squad-start filed for this proposal and not yet done. The Start rules and the board's Dismiss refuse it, so a start
 // and a dismiss of one proposal are never both pending; the board's card reads it as "starting".
@@ -78,8 +81,15 @@ export function writeSquadDoc<T>(store: Store, project: string, topic: string, c
   });
 }
 
-// A live squad's proposal by id: the squad not closed, its doc still in the store.
-export function proposalOf(store: Store, project: string, topic: string, id: string): { squad: Row; proposal: Doc | null } | null {
+// A live squad's proposal by id: the squad not closed, its doc still in the store. Topic "": the project's own
+// proposal (squad null), in a squad proposal's shape (`topic` its slug); null when the project is unknown.
+export function proposalOf(store: Store, project: string, topic: string, id: string): { squad: Row | null; proposal: Doc | null } | null {
+  if (topic === "") {
+    if (!store.db.query("SELECT 1 FROM projects WHERE label = ?").get(project)) return null;
+    const p = projectProposal(store.db, project, id);
+    return { squad: null, proposal: p && { id: p.id, topic: p.slug, framing: p.framing, status: p.status, type: p.type, start: p.start,
+      autonomy: p.autonomy, from: p.from, spawned_as: p.spawned_as, why: p.why } };
+  }
   const squad = store.db.query("SELECT * FROM squads WHERE project = ? AND topic = ? AND doc IS NOT NULL AND COALESCE(status, '') != 'closed'").get(project, topic) as Row | null;
   if (!squad) return null;
   let doc: Doc = {};
@@ -92,6 +102,7 @@ export function proposalOf(store: Store, project: string, topic: string, id: str
 // approve-fix answers it) and its `answers` question are answered `started squad <started>`. Returns the cards those
 // questions sat on, for the caller to clear after the commit.
 export function startProposal(store: Store, project: string, ref: ProposalRef, started: string, via: questions.Via): { error: string } | { cards: string[] } {
+  if (ref.topic === "") return startProjectProposal(store, project, ref.id, started);
   return store.tx(() => {
     const found = proposalOf(store, project, ref.topic, ref.id);
     if (!found?.proposal) return { error: `squad ${ref.topic} has no proposal ${ref.id}` };
