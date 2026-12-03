@@ -207,7 +207,7 @@ export function askCore(s: Store, b: any, via: string): Row {
 export function seenFields(b: any, via: string): { project?: string; ids: number[] } {
   checkVia(via);
   const ids = b?.ids;
-  if (!Array.isArray(ids) || !ids.length || ids.length > 200 || ids.some((n: unknown) => !Number.isInteger(n) || (n as number) <= 0)) no(400, "ids: 1 to 200 question ids");
+  if (!Array.isArray(ids) || !ids.length || ids.length > 200 || !ids.every(isId)) no(400, "ids: 1 to 200 question ids");
   if (b.project != null && !NAME.test(b.project)) no(400, "bad project");
   return { ids, ...(b.project ? { project: b.project } : {}) };
 }
@@ -221,17 +221,18 @@ export function seenCore(s: Store, b: any, via: string): { seen: number[]; new_a
 // Questions page (`ids`, their root question ids), brings them back (`ids` with `restore: true`), or clears every
 // answered card (`answered: true`, of `squad` when given). Exactly one of `ids` and `answered`; nothing is deleted.
 // `keep` (U5, only with `answered`) names cards that stay: the ones the page shows as new.
+const isId = (n: unknown) => Number.isInteger(n) && (n as number) > 0;
 export type ClearFields = { project?: string; squad?: string; ids?: number[]; restore?: boolean; answered?: boolean; keep?: number[] };
 export function clearFields(b: any, via: string): ClearFields {
   checkVia(via);
   const ids = b?.ids, answered = b?.answered === true, restore = b?.restore === true;
   if ((ids != null) === answered) no(400, "send ids (question ids) or answered: true, not both");
-  if (ids != null && (!Array.isArray(ids) || !ids.length || ids.length > 200 || ids.some((n: unknown) => !Number.isInteger(n) || (n as number) <= 0))) no(400, "ids: 1 to 200 question ids");
+  if (ids != null && (!Array.isArray(ids) || !ids.length || ids.length > 200 || !ids.every(isId))) no(400, "ids: 1 to 200 question ids");
   if (b.restore != null && typeof b.restore !== "boolean") no(400, "restore is true or false");
   if (restore && answered) no(400, "restore takes ids, not answered");
   const keep = b?.keep;
   if (keep != null && !answered) no(400, "keep goes with answered: true");
-  if (keep != null && (!Array.isArray(keep) || keep.some((n: unknown) => !Number.isInteger(n) || (n as number) <= 0))) no(400, "keep: question ids");
+  if (keep != null && (!Array.isArray(keep) || !keep.every(isId))) no(400, "keep: question ids");
   if (b.project != null && !NAME.test(b.project)) no(400, "bad project");
   if (b.squad != null && !NAME.test(b.squad)) no(400, "bad squad");
   return { ...(ids != null ? { ids } : { answered: true }), ...(restore ? { restore } : {}), ...(keep != null ? { keep } : {}),
