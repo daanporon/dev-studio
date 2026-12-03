@@ -4,7 +4,8 @@ argument-hint: <project> <topic> <proposal-id> [--why "<text>"]
 allowed-tools: Read, Bash(~/.dev-studio/bin/commands/dismiss-fix.sh:*)
 ---
 The counterpart of `/ds-approve-fix`: a **proposed squad** (any squad's proposal, not only a testing squad's fix)
-you don't want now. Run it from the **Studio**:
+you don't want now. A project-level proposal (`c<N>`, `by <project>/<topic> <role>` or an MCP client's) is started or dismissed from the web board; this command takes a squad doc proposal.
+Run it from the **Studio**:
 
 ```
 ~/.dev-studio/bin/commands/dismiss-fix.sh <project> <topic> <proposal-id> [--why "<text>"]
