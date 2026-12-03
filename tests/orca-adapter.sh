@@ -963,6 +963,46 @@ eq  "account-resets: a sidecar with an unknown state -> unknown" "$(resets | cut
 has "account-resets: DS_CLAUDE_CLI_UA replaces the pinned User-Agent" "$(head -n1 "$CURL_LOG")" "User-Agent: claude-cli/9.9.9 (external, cli)"
 rm -rf "$DS_USAGE_CACHE"
 
+# account-limits (show-account-usage-limits U1): each fetched answer writes claude-<id>.limits.json from
+# its `limits` list (or the named windows), and account-limits prints one JSON per account.
+rm -rf "$DS_USAGE_CACHE"
+lim() { "$ADAPTER" account-limits 2>/dev/null | awk -F'\t' '$1=="claude" && $2=="system"'; }
+ljq() { lim | cut -f3 | jq -c "$1"; }
+LROWS='[.limits[] | [.label, .used_pct]]'
+# Two answers in the provider's shape: no 5-hour window with the scoped weekly limit used up, and one with a session.
+ULTRA='{"five_hour":null,"seven_day":{"utilization":55.0,"resets_at":"2030-01-05T19:59:59.905524+00:00"},"seven_day_opus":null,"seven_day_sonnet":null,"limits":[{"kind":"weekly_all","group":"weekly","percent":55,"severity":"normal","resets_at":"2030-01-05T19:59:59.905524+00:00","scope":null,"is_active":false,"percent_precise":54.5},{"kind":"weekly_scoped","group":"weekly","percent":100,"severity":"critical","resets_at":"2030-01-05T19:59:59.905685+00:00","scope":{"model":{"id":null,"display_name":"Fable"},"surface":null},"is_active":true,"percent_precise":100.0}]}'
+MAX='{"five_hour":{"utilization":100.0,"resets_at":"2030-01-02T18:00:00.176833+00:00"},"seven_day":{"utilization":42.0,"resets_at":"2030-01-07T22:00:00.176866+00:00"},"seven_day_opus":null,"seven_day_sonnet":null,"limits":[{"kind":"session","group":"session","percent":100,"severity":"critical","resets_at":"2030-01-02T18:00:00.176833+00:00","scope":null,"is_active":true,"percent_precise":100.0},{"kind":"weekly_all","group":"weekly","percent":42,"severity":"normal","resets_at":"2030-01-07T22:00:00.176866+00:00","scope":null,"is_active":false,"percent_precise":42.0},{"kind":"weekly_scoped","group":"weekly","percent":1,"severity":"normal","resets_at":"2030-01-07T22:00:00.177057+00:00","scope":{"model":{"id":null,"display_name":"Fable"},"surface":null},"is_active":false,"percent_precise":0.5}]}'
+FAKE_USAGE_BODY="$ULTRA" usage >/dev/null
+eq  "account-limits: no session window -> all models and the scoped limit, no 5-hour" "$(ljq "$LROWS")" '[["7-day · all models",55],["7-day · Fable",100]]'
+eq  "account-limits: a scoped entry's id, window and reset epoch" "$(ljq '[.state, (.limits[1] | .id, .window, .resets_at)]')" '["reported","weekly_scoped:fable","weekly",1893873599]'
+eq  "account-limits: three tab columns, the third one JSON" "$(lim | awk -F'\t' '{print NF}')" "3"
+FAKE_USAGE_BODY="$MAX" "$ADAPTER" account-usage >/dev/null 2>&1
+eq  "account-limits: a cached usage row leaves the sidecar as it is" "$(ljq '.limits | length')" "2"
+rm -rf "$DS_USAGE_CACHE"; FAKE_USAGE_BODY="$MAX" usage >/dev/null
+eq  "account-limits: session, all models and the scoped limit" "$(ljq "$LROWS")" '[["5-hour",100],["7-day · all models",42],["7-day · Fable",1]]'
+eq  "account-limits: Muse reads not_reported" "$("$ADAPTER" account-limits 2>/dev/null | awk -F'\t' '$1=="muse"{print $3}')" '{"state":"not_reported"}'
+eq  "account-limits: one line per account-list account" "$("$ADAPTER" account-limits 2>/dev/null | cut -f1,2)" "$("$ADAPTER" account-list 2>/dev/null | cut -f1,2)"
+: > "$CURL_LOG"; "$ADAPTER" account-limits >/dev/null 2>&1
+eq  "account-limits: calls no provider" "$(wc -c < "$CURL_LOG" | tr -d ' ')" "0"
+touch -d '10 minutes ago' "$DS_USAGE_CACHE"/claude-system.tsv; FAKE_USAGE_CODE=429 "$ADAPTER" account-usage >/dev/null 2>&1
+eq  "account-limits: a failed fetch keeps the last sidecar" "$(ljq '.limits | length')" "3"
+lbody() { rm -rf "$DS_USAGE_CACHE"; FAKE_USAGE_BODY="$1" usage >/dev/null; }
+lbody '{"five_hour":{"utilization":72.4,"resets_at":1900000000},"seven_day":{"utilization":41,"resets_at":null},"seven_day_opus":null,"seven_day_sonnet":{"utilization":3},"seven_day_overage_included":{"utilization":140}}'
+eq  "account-limits: no limits list -> the named windows that are there" "$(ljq '[.limits[] | [.id, .label, .window, .used_pct, .resets_at]]')" '[["session","5-hour","session",72,1900000000],["weekly_all","7-day · all models","weekly",41,null],["weekly_scoped:sonnet","7-day · Sonnet","weekly",3,null],["weekly_scoped:fable","7-day · Fable","weekly",100,null]]'
+lbody '{"limits":[{"kind":"monthly","group":"monthly","percent":null,"scope":null},{"kind":"daily_scoped","percent":-4,"scope":{"model":{"display_name":"Opus"}}}]}'
+eq  "account-limits: an unknown kind keeps the provider's words" "$(ljq '[.limits[] | [.id, .label, .window, .used_pct]]')" '[["monthly","monthly","monthly",null],["daily_scoped:opus","daily_scoped · Opus","daily_scoped",0]]'
+for bad in '"x"' '{"group":"weekly","percent":1}' '{"kind":"weekly_all","percent":"1"}' '{"kind":"weekly_scoped","percent":1,"scope":{"model":null}}'; do
+  lbody "{\"limits\":[$bad]}"
+  eq  "account-limits: a bad entry $bad -> unknown, malformed" "$(ljq '[.state, .reason, .limits]')" '["unknown","malformed",null]'
+done
+lbody '{}'
+eq  "account-limits: neither a list nor a window -> unknown" "$(ljq '.state')" '"unknown"'
+rm -rf "$DS_USAGE_CACHE"
+eq  "account-limits: no sidecar yet -> unknown" "$(lim | cut -f3)" '{"state":"unknown"}'
+mkdir -p "$DS_USAGE_CACHE"; printf 'nope' > "$DS_USAGE_CACHE/claude-system.limits.json"
+eq  "account-limits: an unreadable sidecar -> unknown" "$(lim | cut -f3)" '{"state":"unknown"}'
+rm -rf "$DS_USAGE_CACHE"
+
 # account-usage, Codex row (account-free-resets U2): one `codex app-server` JSON-RPC read, cached like the
 # Claude rows; a window of up to 300 minutes is the session column, a longer one the weekly column. The
 # same answer writes codex-default.resets.json for account-resets. Any failure: no row, resets unknown.
@@ -996,6 +1036,19 @@ FAKE_CODEX_OUT="{$CX_W,\"rateLimitResetCredits\":null}" codexdo >/dev/null
 eq  "account-resets codex: no rateLimitResetCredits -> unknown" "$(cxjq '.state')" '"unknown"'
 FAKE_CODEX_OUT="{$CX_W,\"rateLimitResetCredits\":{\"availableCount\":1,\"credits\":[{\"title\":\"no id\"}]}}" codexdo >/dev/null
 eq  "account-resets codex: a credit with no id -> unknown, malformed" "$(cxjq '[.state, .reason]')" '["unknown","malformed"]'
+cxlim() { "$ADAPTER" account-limits 2>/dev/null | awk -F'\t' '$1=="codex"{print $3}' | jq -c "$1"; }
+CX_BY='"rateLimitsByLimitId":{"codex":{"limitId":"codex","limitName":null,"primary":{"usedPercent":12,"windowDurationMins":300,"resetsAt":1900000000},"secondary":{"usedPercent":40,"windowDurationMins":10080,"resetsAt":1900500000}},"other":{"limitId":"other","limitName":"Spark","primary":{"usedPercent":7.6,"windowDurationMins":60,"resetsAt":null},"secondary":{"usedPercent":100,"windowDurationMins":43200,"resetsAt":1900500000}}}'
+FAKE_CODEX_OUT="{$CX_W,$CX_BY}" codexdo >/dev/null
+eq  "account-limits codex: two buckets -> four entries" "$(cxlim '[.limits[] | [.id, .label, .window, .used_pct]]')" '[["codex:primary","codex · 5-hour","session",12],["codex:secondary","codex · 7-day","weekly",40],["other:primary","Spark · 1-hour","session",8],["other:secondary","Spark · 30-day","weekly",100]]'
+FAKE_CODEX_OUT="{$CX_W,\"rateLimitsByLimitId\":null}" codexdo >/dev/null
+eq  "account-limits codex: no bucket map -> the rateLimits windows" "$(cxlim '[.state, [.limits[].id]]')" '["reported",["codex:primary","codex:secondary"]]'
+FAKE_CODEX_MODE=error "$ADAPTER" account-usage >/dev/null 2>&1
+eq  "account-limits codex: a read inside the TTL keeps the sidecar" "$(cxlim '.limits | length')" "2"
+FAKE_CODEX_OUT="{$CX_W,\"rateLimitsByLimitId\":{\"codex\":{\"primary\":\"x\"}}}" codexdo >/dev/null
+eq  "account-limits codex: a bad window -> unknown, malformed" "$(cxlim '[.state, .reason]')" '["unknown","malformed"]'
+FAKE_CODEX_MODE=error codexdo >/dev/null
+eq  "account-limits codex: a failed read with no earlier one -> unknown" "$(cxlim '.state')" '"unknown"'
+codexdo >/dev/null
 # Failures: no row (`-` in accounts.tsv), resets unknown, and the call returns.
 for m in exit error; do
   eq  "account-usage codex: $m -> no codex row" "$(FAKE_CODEX_MODE=$m codexdo)" ""
@@ -1032,7 +1085,7 @@ got="$(DS_ORCA_CLI_BIN_DIR="$TMP/nocli" "$ADAPTER" account-usage 2>/dev/null || 
 eq  "account-usage: a ds Claude account's own credentials file" "$(printf '%s\n' "$got" | awk -F'\t' '$2=="dsA"{print $3}')" "72"
 eq  "account-usage: one row per Codex account" "$(printf '%s\n' "$got" | awk -F'\t' '$1=="codex"{printf "%s ", $2}')" "default work "
 has "account-usage codex: the second account's app-server runs under its folder" "$(cat "$CODEX_LOG")" "home $TMP/ds-codex"
-eq  "account-usage codex: each account has its own cache files" "$(cd "$DS_USAGE_CACHE" && printf '%s ' codex-*)" "codex-default.resets.json codex-default.tsv codex-work.resets.json codex-work.tsv "
+eq  "account-usage codex: each account has its own cache files" "$(cd "$DS_USAGE_CACHE" && printf '%s ' codex-*)" "codex-default.limits.json codex-default.resets.json codex-default.tsv codex-work.limits.json codex-work.resets.json codex-work.tsv "
 eq  "account-usage: Orca is not asked" "$(cat "$ORCA_LOG")" ""
 eq  "account-resets: a row for each Codex account" "$(DS_ORCA_CLI_BIN_DIR="$TMP/nocli" "$ADAPTER" account-resets 2>/dev/null | awk -F'\t' '$1=="codex"{printf "%s ", $2}')" "default work "
 cp "$TMP/ds-claude/.credentials.json" "$DS_CLAUDE_HOME/"
@@ -1044,8 +1097,8 @@ rm -rf "$DS_USAGE_CACHE"
 # and the fake codex app-server; no test reaches a real provider. HOME is the temp dir, so the host's own
 # ~/.claude.json is never read. "<outcome>\t<detail>" exit 0 on an answer, exit 1 and no line on none.
 ruse() { HOME="$TMP" "$ADAPTER" account-reset-use "$@" 2>"$TMP/ruse.err"; }
-seedcache() { mkdir -p "$DS_USAGE_CACHE"; printf '1\t2\t3\t4' > "$DS_USAGE_CACHE/$1.tsv"; printf '{"state":"reported"}' > "$DS_USAGE_CACHE/$1.resets.json"; }
-cached() { [ -f "$DS_USAGE_CACHE/$1.tsv" ] && [ -f "$DS_USAGE_CACHE/$1.resets.json" ] && echo kept || echo dropped; }
+seedcache() { mkdir -p "$DS_USAGE_CACHE"; printf '1\t2\t3\t4' > "$DS_USAGE_CACHE/$1.tsv"; printf '{"state":"reported"}' > "$DS_USAGE_CACHE/$1.resets.json"; printf '{"state":"reported"}' > "$DS_USAGE_CACHE/$1.limits.json"; }
+cached() { if [ -f "$DS_USAGE_CACHE/$1.tsv" ] && [ -f "$DS_USAGE_CACHE/$1.resets.json" ] && [ -f "$DS_USAGE_CACHE/$1.limits.json" ]; then echo kept; elif [ -f "$DS_USAGE_CACHE/$1.tsv" ] || [ -f "$DS_USAGE_CACHE/$1.resets.json" ] || [ -f "$DS_USAGE_CACHE/$1.limits.json" ]; then echo partly; else echo dropped; fi; }
 creds $(( ($(date +%s) + 3600) * 1000 ))
 printf '{"oauthAccount":{"organizationUuid":"org-1234"}}' > "$DS_CLAUDE_HOME/.claude.json"
 : > "$CURL_LOG"; seedcache claude-system
