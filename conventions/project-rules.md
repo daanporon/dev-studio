@@ -13,6 +13,28 @@ guidance (`AGENTS.md`, `CLAUDE.md` and the files and skills they name) and dev-s
 This order covers the subjects the repo owns (below). What dev-studio keeps is not up for
 override by the repo or the rules file. Read the repo's rules for a subject before you act on it.
 
+## The project rules files
+
+Both are optional, and the operator writes them. They live on main under dev-studio's state, not
+in the repo:
+
+| File | Read by |
+|---|---|
+| `state/<project>/rules/AGENTS.md` | every role |
+| `state/<project>/rules/<role>.md` (`lead`, `thinker`, `builder`, `reviewer`, `tester`, `researcher`, `studio`) | that role |
+
+How they reach a role:
+
+- Every start spec the loop writes names the files that exist for its role, and so does the
+  Studio's first message (`ds up`, a move).
+- They are part of the instruction fingerprint, so an edit makes a running role's next watch tick
+  say `INSTRUCTIONS: changed` and name them.
+- A reload typed into a role's terminal names them.
+- A worker on a side host cannot read main's files, so it is not given them.
+
+A rules file can point at the repo's own rules, for example: "read `<path>` fresh from origin/main
+before you start, grow, pause or hand off a ticket". A project without the folder sees no change.
+
 ## What the repo owns
 
 - **Tracker and tickets:** when a ticket exists, its fields, state, assignee, links and closing.

@@ -29,6 +29,7 @@ import { quote } from "../pause/pause.ts";
 import { wake } from "../pause/wake.ts";
 import { BACKEND_WANTED, MOVE, RESTART_APPROVED, START_WANTED, STUDIO_SQUAD, studioReady, studioView, type BackendTarget, type StartPick } from "../squad/studio.ts";
 import { alertAction } from "./alerts.ts";
+import { projectRulesFiles, rulesList } from "../../lib/project-rules.ts";
 
 const KEY = "studio.adopt";
 
@@ -60,7 +61,8 @@ export function adoptCard(ctx: TickCtx): Action[] {
 // children), ending with the ack command that names the Studio member, as reloadText (decide.ts) does.
 export function studioReloadText(store: Store, project: string): string {
   const cmd = `DS_STATE_ROOT=${quote(store.root)} ${[`${ROOT}/bin/ds`, "reload", "ack", project, STUDIO_SQUAD, "studio", "-"].map(quote).join(" ")}`;
-  return `dev-studio reload: re-read ${ROOT}/AGENTS.md and ${ROOT}/studio/studio.md, then continue. This is not worker_done. ` +
+  const rules = projectRulesFiles(project, "studio", store.root);
+  return `dev-studio reload: re-read ${ROOT}/AGENTS.md and ${ROOT}/studio/studio.md${rules.length ? ` and your project's rules (${rulesList(rules)})` : ""}, then continue. This is not worker_done. ` +
     `Confirm ONLY from this terminal with: ${cmd}`;
 }
 

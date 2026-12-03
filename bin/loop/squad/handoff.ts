@@ -19,6 +19,7 @@
 // asked for) until U27 extracts a transcript.
 import { standingNote, type Member } from "../drivers/types.ts";
 import { ROOT } from "../core/store.ts";
+import { projectRulesNote } from "../../lib/project-rules.ts";
 import { existsSync } from "node:fs";
 
 export type Why = "start" | "phase" | "model" | "limit";
@@ -62,11 +63,16 @@ export const RESTART_HOSTING_NOTE = "You were restarted: run `ds exposed` and ex
 export function roleFileNote(role: string, root: string = ROOT): string {
   return root !== ROOT || existsSync(`${ROOT}/roles/${role}.md`) ? `Read ${root}/AGENTS.md and ${root}/roles/${role}.md before you start.` : `Read ${ROOT}/AGENTS.md before you start.`;
 }
-/** Adds what a brief lacks: the role file line, and for a hosting role the hosting line (the restart line on a restart). Twice changes nothing. */
-export function withRoleNotes(role: string, text: string, o: { restart?: boolean; root?: string } = {}): string {
+/** Whose rules files a brief names. A side host's worker cannot read main's files, so it gets none. */
+export type RulesFor = { project?: string | null; host?: string | null; state?: string };
+/** Adds what a brief lacks: the role file line, for a hosting role the hosting line (the restart line on a restart),
+ *  and the project's rules line when it has rules files. Twice changes nothing. */
+export function withRoleNotes(role: string, text: string, o: { restart?: boolean; root?: string } & RulesFor = {}): string {
   let s = text;
   if (!s.includes(`roles/${role}.md`)) s += ` ${roleFileNote(role, o.root)}`;
   if (HOSTING_ROLES.includes(role) && !s.includes(HOSTING_NOTE) && !s.includes(RESTART_HOSTING_NOTE)) s += ` ${o.restart ? RESTART_HOSTING_NOTE : HOSTING_NOTE}`;
+  const rules = !o.host || o.host === "local" ? projectRulesNote(o.project, role, o.state) : "";
+  if (rules && !s.includes(rules)) s += ` ${rules}`;
   return s;
 }
 
@@ -77,7 +83,7 @@ export const CHECKPOINT_NOTE = "If the briefing ends with a newest checkpoint, c
 // (restart-role.sh's spec). Without that note a restarted Builder obeys Orca's "don't post to GitHub".
 function brief(m: Member, run?: string | null, why = ""): string {
   const body = `You are the ${m.role}${m.suffix ? ` (${m.suffix})` : ""} of squad "${m.squad}".${why ? ` ${why}` : ""} Re-read ${ROOT}/AGENTS.md and ${ROOT}/roles/${m.role}.md, then resume from the squad state and your inbox — work ONLY your own scope. Read your journal first: \`${ROOT}/bin/role/journal.sh ${m.project} ${m.squad} ${jrole(m)} briefing\`. ${CHECKPOINT_NOTE}${m.role === "builder" ? ` ${PR_NOTE}` : ""} ${NO_HEARTBEAT_NOTE} ${notesNote(m)}${standingNote(m.role)}`;
-  return `${withRoleNotes(m.role, body, { restart: !!why })}${run ? ` Squad run=${run}.` : ""}`;
+  return `${withRoleNotes(m.role, body, { restart: !!why, project: m.project, host: m.host })}${run ? ` Squad run=${run}.` : ""}`;
 }
 
 export function handoff(m: Member, r: Reason): Handoff {
@@ -85,13 +91,13 @@ export function handoff(m: Member, r: Reason): Handoff {
   switch (r.why) {
     case "start":
     case "phase":
-      return { launch: "fresh", model, account: r.account ?? m.account, context: withRoleNotes(m.role, r.prompt || brief(m, r.run)) };
+      return { launch: "fresh", model, account: r.account ?? m.account, context: withRoleNotes(m.role, r.prompt || brief(m, r.run), { project: m.project, host: m.host }) };
     case "model":
-      return { launch: "fresh", model, account: r.account ?? m.account, context: withRoleNotes(m.role, brief(m, r.run, `You were restarted on ${model}; your conversation did not come along.`), { restart: true }) };
+      return { launch: "fresh", model, account: r.account ?? m.account, context: withRoleNotes(m.role, brief(m, r.run, `You were restarted on ${model}; your conversation did not come along.`), { restart: true, project: m.project, host: m.host }) };
     case "limit": {
       const same = m.model || model;
       if (!r.account || r.account === m.account) return { launch: "tell", model: same, account: m.account, context: TELL };
-      return { launch: "fresh", model: same, account: r.account, context: withRoleNotes(m.role, brief(m, r.run, "You hit a usage limit and were moved to another account; your conversation did not come along."), { restart: true }) };
+      return { launch: "fresh", model: same, account: r.account, context: withRoleNotes(m.role, brief(m, r.run, "You hit a usage limit and were moved to another account; your conversation did not come along."), { restart: true, project: m.project, host: m.host }) };
     }
   }
 }
