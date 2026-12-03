@@ -188,15 +188,28 @@ export const headOf = (r: Row): string => {
   try { return String((JSON.parse(String(r.doc ?? "{}")) as Row).headRefOid ?? ""); } catch { return ""; }
 };
 
-// The latest review body on the PR, when its observed doc carries one: quoted under the loop's
-// question so the operator sees the newest review without leaving the board.
+// A review body as plain text on one line, at most REVIEW_MAX characters plus "…": comments,
+// `<details>` blocks, images (a bot's badge) and tags dropped, so a bot's markup never reaches the question.
+const REVIEW_MAX = 300;
+function plainReview(body: string): string {
+  const text = body
+    .replace(/<!--[\s\S]*?(-->|$)/g, " ")
+    .replace(/<details\b[\s\S]*?(<\/details>|$)/gi, " ")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+    .replace(/<\/?[a-z][^<>]*>/gi, " ")
+    .replace(/\s+/g, " ").trim();
+  return text.length > REVIEW_MAX ? `${text.slice(0, REVIEW_MAX).trimEnd()}…` : text;
+}
+
+// The latest review body on the PR, when its observed doc carries one: quoted (cleaned) under the
+// loop's question so the operator sees the newest review without leaving the board.
 export function latestReview(r: Row): string {
   let doc: Row = {};
   try { doc = JSON.parse(String(r.doc ?? "{}")) as Row; } catch { return ""; }
   const reviews = ((doc.reviews as Row)?.nodes ?? []) as Row[];
   for (let i = reviews.length - 1; i >= 0; i--) {
     const b = reviews[i].body ?? reviews[i].text;
-    if (typeof b === "string" && b.trim()) return b.trim();
+    if (typeof b === "string" && b.trim()) return plainReview(b);
   }
   return "";
 }
