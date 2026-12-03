@@ -2858,11 +2858,12 @@ function chatSendLine(x) {
   const m = Math.floor((x.age_s || 0) / 60), age = m < 1 ? "<1 min" : m + " min";
   return (x.failing ? "send failing " + age : x.now ? "send now asked" : "queued " + age) + (x.why ? " · " + x.why : "") + (x.via ? " · via " + x.via : "");
 }
-// Cancel (every queued send) and Send now (the member's oldest queued send, once, never jumping the queue): one press
-// disables both until the next load, which it asks for at once; a 409 means the loop already typed it.
+// Cancel (every queued send) and Send now (the member's oldest queued send, once, never jumping the queue). Cancel asks
+// first. A press that posts disables both until the next load, which it asks for at once; a 409 means the loop already typed it.
 function ChatCtl({ x, project, reload }) {
   const [off, setOff] = useState(false), [msg, setMsg] = useState("");
   const go = async (kind) => {
+    if (kind === "cancel" && !confirm("Cancel this message? It will not be sent. You can get its text back with Edit.")) return;
     setOff(true); setMsg("");
     try { await post("api/chat-" + kind, { project, id: x.id }); }
     catch (e) { if (e.status === 409) setMsg("already typed"); else { setMsg(String(e.message || e)); setOff(false); } }
