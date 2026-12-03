@@ -8,7 +8,7 @@ import { mount } from "./board-mount";
 import { OperatorRefusal, askCore, clearCore, seenCore } from "../../bin/board/operator-writes.ts";
 import { open, type Store } from "../../bin/loop/core/store.ts";
 import { importJson } from "../../bin/loop/db/import-json.ts";
-import { askedList, askQuestion, newAnswerCount } from "../../bin/loop/messages/asked.ts";
+import { askedList, askQuestion, clearAsked, newAnswerCount, restoreAsked } from "../../bin/loop/messages/asked.ts";
 import { reply } from "../../bin/loop/messages/messages.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
@@ -443,6 +443,22 @@ test("Clear all answered asks first, then posts answered: true for the squad fil
     expect(t.rows()).toEqual([String(ids.w1)]);
     expect((askedList(s, { state: "cleared", limit: 200 }) as any).asked).toHaveLength(53);
     expect((askedList(s, { squad: "other" }) as any).asked.map((x: any) => x.id)).toEqual([ids.e1]);
+    expect(t.r.errors).toEqual([]);
+  } finally { await t.close(); }
+});
+
+test("a clear or restore elsewhere (another tab) drops the row by id with no reload, and a restore merges it back (U2)", async () => {
+  const s = store(), ids = seed(s), t = await page(s);
+  try {
+    t.w.location.hash = "#questions"; await t.until(() => t.rows().includes(String(ids.n1)));
+    const push = (kind: string, q: number[]) => { for (const es of t.w.__streams) es.onmessage?.({ data: JSON.stringify({ kind, project: "fx", squad: "demo", payload: { questions: q } }) }); };
+    const gets = t.gets.length;
+    clearAsked(s, [ids.n1]); push("asked_cleared", [ids.n1]);
+    await t.until(() => !t.rows().includes(String(ids.n1)));
+    expect(t.gets.length).toBe(gets);   // dropped by id: no GET that would reset paging or just-seen rows
+    restoreAsked(s, [ids.n1]); push("asked_restored", [ids.n1]);
+    await t.until(() => t.rows().includes(String(ids.n1)));
+    expect(t.gets.at(-1)).not.toContain("before=");
     expect(t.r.errors).toEqual([]);
   } finally { await t.close(); }
 });

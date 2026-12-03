@@ -4457,9 +4457,14 @@ function QuestionList({ project, squad, state, squads }) {
   };
   useEffect(() => {
     load();
-    // A card cleared or restored anywhere (this list, another list, another tab) leaves or joins this one: a plain reload.
+    // A card cleared or restored anywhere (this list, another list, another tab) leaves or joins this one. One that
+    // leaves is dropped by id and one that joins comes in by a merge refresh, so paging and just-seen rows stay.
     const on = (e) => { const ev = e.detail; if (project && ev.project !== project) return;
-      if (ev.kind === "message_sent") load(undefined, true); else if (ev.kind === "asked_cleared" || ev.kind === "asked_restored") load(); };
+      if (ev.kind === "message_sent") return load(undefined, true);
+      if (ev.kind !== "asked_cleared" && ev.kind !== "asked_restored") return;
+      if ((ev.kind === "asked_cleared") === (state === "cleared")) return load(undefined, true);
+      const gone = new Set(((ev.payload && ev.payload.questions) || []).map(Number));
+      setRows((r0) => r0 && r0.filter((x) => !gone.has(Number(x.id)))); };
     bus.addEventListener("ev", on);
     return () => { gen.current++; bus.removeEventListener("ev", on); };
   }, [project, squad, state]);
