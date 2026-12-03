@@ -23,7 +23,7 @@ Run it from the **Studio**:
   autonomy (`--autonomy` wins over the proposal's; otherwise `checkpoints`).
 - It then marks the proposal `spawned` (`spawned_as` = the started topic), answers the question under its id
   and the one it names as `answers` with `started squad <topic>`, and tells the proposing squad's Lead once
-  (no live Lead: it says so, the start stands). Re-approving an already-spawned proposal is a no-op; a
-  dismissed one can still be started.
+  (a suspended squad's Lead reads it on resume; a message that cannot be written is said, the start stands).
+  Re-approving an already-spawned proposal is a no-op; a dismissed one can still be started.
 
 The new squad then runs its type's normal flow. The proposing squad carries on and can propose more.
