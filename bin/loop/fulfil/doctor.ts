@@ -35,7 +35,7 @@ function reason(host: string, m: string): string {
 export async function hostBlock(store: Store, host: string, mainRev: string, jobs: JobOpts, capMs: number, ask = doctorOn, retryMs = 3000, mainEmail = ""): Promise<Block> {
   const link = hostLink(store, host);
   if (link.state !== "online") {
-    return { host, checks: [line("link", "fail", `link down since ${when(link.since)}`, "start its side loop (ds join <main> on it)")] };
+    return { host, checks: [line("link", "warn", `link down since ${when(link.since)}`, "if it should be online, start its side loop (ds join <main> on it)")] };
   }
   let t: ReturnType<typeof setTimeout> | undefined, w: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<"late">((res) => { t = setTimeout(() => res("late"), capMs); });
