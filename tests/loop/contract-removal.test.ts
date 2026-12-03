@@ -19,7 +19,7 @@ import { Loop } from "../../bin/loop/core/tick.ts";
 import { git } from "../../bin/loop/io/worktrees.ts";
 import { cleanupAct, CLEANUP_ACT } from "../../bin/loop/fulfil/cleanup-act.ts";
 import { fakeProc, UID } from "./cleanup-fixture.ts";
-import { actionBlock, intents, pause } from "../../bin/loop/pause/pause.ts";
+import { actionBlock, actionTargets, actionVersion, gateBlock, intents, pause } from "../../bin/loop/pause/pause.ts";
 import { contractRemoveTree } from "../../bin/loop/squad/removal.ts";
 import { studioOn } from "./studio-on.ts";
 
@@ -237,6 +237,7 @@ describe("a squad on a contract backend removes through its provider (U11c)", ()
     const a: Action = { project: "fx", squad: SQ, member: String(b.wt), subject: `member:${b.id}`, kind: "member.close",
       episode: "close:remove:suspended:1", payload: { id: Number(b.id), phase: "remove", why: "suspended" } };
     expect(actionBlock(r.s, a)).toBe("paused");
+    expect(gateBlock(r.s, { targets: actionTargets(r.s, a), version: actionVersion(r.s, a), removal: true })).toBe("paused");   // the lower fences
     r.s.upsert("episodes", { project: "fx", subject: a.subject, kind: "action:member.close" }, { squad: SQ, episode_key: a.episode, state: "acted", action: JSON.stringify({ action: a, tries: 0 }), started_at: r.now(), observed_at: r.now(), source: "loop" });
     await r.act.act(a, r.x());
     await r.act.drain();
