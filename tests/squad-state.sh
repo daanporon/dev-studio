@@ -967,12 +967,12 @@ cp "$FX/register-plan.md" "$R/plan.md"; P="$(realpath "$R/plan.md")"
 s="$R/s.json"
 out="$("$SS" "$s" register-plan "$R/plan.md" 2>"$R/err")"; rc=$?
 check "register-plan exits 0" "0" "$rc"
-check "register-plan: one unit per U<n> line" "u1-work-units-hide-finished u2-board-shows-untagged-tier u3-dep-less-docs-work u24b-parser-edge-case" \
+check "register-plan: one unit per U<n> line" "u1-work-units-hide-finished u2-abc-12-board-shows-untagged-tier u3-dep-less-docs-work u24b-parser-edge-case" \
   "$("$SS" "$s" get | jq -r '[.units[].slug] | join(" ")')"
 check "register-plan prints slug/status/tier/deps" "$(printf 'u1-work-units-hide-finished\tadded\tstandard\t-')" "$(head -n1 <<< "$out")"
 check "register-plan records plan (canonical) + plan_unit" "$P U24b" "$("$SS" "$s" get | jq -r '.units[3] | "\(.plan) \(.plan_unit)"')"
 check "register-plan: deps resolve to slugs" "u1-work-units-hide-finished" "$("$SS" "$s" get | jq -r '.units[1].deps | join(",")')"
-check "register-plan: deps on two units" "u2-board-shows-untagged-tier,u3-dep-less-docs-work" "$("$SS" "$s" get | jq -r '.units[3].deps | join(",")')"
+check "register-plan: deps on two units" "u2-abc-12-board-shows-untagged-tier,u3-dep-less-docs-work" "$("$SS" "$s" get | jq -r '.units[3].deps | join(",")')"
 check "register-plan: tiers (Hard because … reads hard)" "standard hard standard hard" "$("$SS" "$s" get | jq -r '[.units[].tier] | join(" ")')"
 check "register-plan: (HELD) after the tier sets hold" "false false true false" "$("$SS" "$s" get | jq -r '[.units[].hold] | join(" ")')"
 check "register-plan: a held unit is skipped by ready-units" "u1-work-units-hide-finished" "$("$SS" "$s" ready-units | tr '\n' ' ' | sed 's/ $//')"
@@ -992,14 +992,14 @@ check "re-run leaves the units as they were" "$(jq -c '.units' <<< "$before")" "
 "$SS" "$s" set-unit-tier u1-work-units-hide-finished hard >/dev/null
 cp "$FX/register-plan-revised.md" "$R/plan.md"
 out="$("$SS" "$s" register-plan "$R/plan.md" 2>"$R/err")"
-check "revised plan keeps the slugs" "u1-work-units-hide-finished u2-board-shows-untagged-tier u3-dep-less-docs-work u24b-parser-edge-case" \
+check "revised plan keeps the slugs" "u1-work-units-hide-finished u2-abc-12-board-shows-untagged-tier u3-dep-less-docs-work u24b-parser-edge-case" \
   "$("$SS" "$s" get | jq -r '[.units[].slug] | join(" ")')"
 # U6: the title is stored on the unit now, so a renamed title is an update (the slug and the escalated tier stay).
 check "renamed title + escalated -> updated, slug and tier kept" "$(printf 'u1-work-units-hide-finished\tupdated\thard\t-')" "$(head -n1 <<< "$out")"
 check "dispatched unit keeps status/builder_wt/pr" "dispatched wtU1 42" "$("$SS" "$s" get | jq -r '.units[0] | "\(.status) \(.builder_wt) \(.pr)"')"
 check "escalated unit stays hard" "hard true" "$("$SS" "$s" get | jq -r '.units[0] | "\(.tier) \(.escalated)"')"
-check "changed deps -> updated" "$(printf 'u2-board-shows-untagged-tier\tupdated\thard\t-')" "$(sed -n 2p <<< "$out")"
-check "changed tier + deps -> updated" "$(printf 'u24b-parser-edge-case\tupdated\tstandard\tu2-board-shows-untagged-tier')" "$(sed -n 3p <<< "$out")"
+check "changed deps -> updated" "$(printf 'u2-abc-12-board-shows-untagged-tier\tupdated\thard\t-')" "$(sed -n 2p <<< "$out")"
+check "changed tier + deps -> updated" "$(printf 'u24b-parser-edge-case\tupdated\tstandard\tu2-abc-12-board-shows-untagged-tier')" "$(sed -n 3p <<< "$out")"
 check "a unit with no line in the plan is left as is" "planned true" "$("$SS" "$s" get | jq -r '.units[2] | "\(.status) \(.hold)"')"
 check "... and stderr says so" "1" "$(grep -c "'u3-dep-less-docs-work' has no unit line in .* — left as is" "$R/err")"
 check "re-run does not clear a hold" "true" "$("$SS" "$s" get | jq -r '.units[2].hold')"
