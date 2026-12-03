@@ -174,8 +174,8 @@ state, and decides: look, re-dispatch or ask.
 Some calls are the operator's, in every mode — `lfg` included. Ask with
 `ask-operator.sh` (with your suggestion and why) before you:
 
-- **close a squad** — the Lead marks it done and hands the operator `/ds-close-squad <topic>`
-  for the Studio; never run `close-squad.sh` yourself;
+- **close a squad** — the Lead marks it done and tells the operator to press Close squad on the
+  board (or `/ds-close-squad <topic>` in the Studio); never run `close-squad.sh` yourself;
 - **merge or close a PR**, or **force-push**;
 - **delete a branch or worktree** outside the normal retire flow;
 - **park work for later or outside the squad**, or **change scope** (above);

@@ -1,16 +1,16 @@
-// ds approve-fix-ts — spawn the fix squad a testing squad's Thinker proposed (U263): what bin/commands/approve-fix.sh runs.
+// ds approve-fix-ts — start the squad a proposal asks for, from a terminal (U263): what bin/commands/approve-fix.sh runs.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT, dsLabel, readJson, run as runCmd, stateRoot, writeErr, writeOut } from "../lib/shared";
 import { inherit } from "../lib/upkeep";
 import { jqOr, jqRaw, readFields, tsvCell } from "../lib/operator";
 
-export const help = `<project> <testing-topic> <proposal-id> [--autonomy checkpoints|lfg] — spawn the fix squad a proposal asks for (approve-fix.sh)`;
+export const help = `<project> <topic> <proposal-id> [--autonomy checkpoints|lfg] — start the squad a proposal asks for (approve-fix.sh)`;
 
-const USAGE = "usage: approve-fix.sh <project> <testing-topic> <proposal-id> [--autonomy checkpoints|lfg]\n";
+const USAGE = "usage: approve-fix.sh <project> <topic> <proposal-id> [--autonomy checkpoints|lfg]\n";
 
 export async function run(argv: string[]): Promise<number> {
-  let autonomy = "checkpoints", project = "", topic = "", pid = "";
+  let autonomy: string | undefined, project = "", topic = "", pid = "";
   for (let i = 0; i < argv.length;) {
     const a = argv[i];
     if (a === "--autonomy") { if (i + 1 >= argv.length) { writeErr("approve-fix.sh: $2: unbound variable\n"); return 1; } autonomy = argv[i + 1]; i += 2; continue; }
@@ -36,15 +36,29 @@ export async function run(argv: string[]): Promise<number> {
   if (pStatus === "spawned") { writeErr(`approve-fix: proposal '${pid}' already spawned — nothing to do\n`); return 0; }
   const pFraming = matches.map((p) => jqRaw(jqOr(p.framing))).join("\n");
   const pHost = jqRaw(jqOr(d?.host));
+  // Optional since squad-proposal-handoff U1: an older proposal names none of these.
+  const str = (v: unknown): string => (typeof v === "string" ? v : "");
+  const type = str(first.type) || "feature", start = str(first.start), answers = str(first.answers);
 
-  writeErr(`approve-fix: spawning fix squad '${pTopic}' (repo=${pRepo}) from proposal '${pid}'…\n`);
-  const sp = ["--repo", pRepo, "--topic", pTopic, "--type", "feature", "--autonomy", autonomy, "--framing", pFraming];
+  writeErr(`approve-fix: spawning ${type} squad '${pTopic}' (repo=${pRepo}) from proposal '${pid}'…\n`);
+  const sp = ["--repo", pRepo, "--topic", pTopic, "--type", type, "--autonomy", autonomy ?? (str(first.autonomy) || "checkpoints"), "--framing", pFraming];
+  if (start !== "") sp.push("--start", start);
   if (pHost !== "") sp.push("--host", pHost);
   const rc = await inherit([process.env.DS_SPAWN || join(ROOT, "bin", "commands", "spawn-squad.sh"), ...sp]);
   if (rc !== 0) { writeErr(`approve-fix: spawn-squad failed for '${pTopic}' (see above) — proposal left as-is for retry\n`); return 1; }
 
-  await runCmd([ss, state, "set-proposal-status", pid, "spawned"]);
-  await runCmd([ss, state, "resolve-question", pid, "--answer", "approved"]);
-  writeOut(`approve-fix: fix squad '${pTopic}' spawned; proposal '${pid}' marked spawned in '${topic}'.\n`);
+  // The squad is started: nothing below fails the command, but a write that did not land is said.
+  const write = async (args: string[]) => {
+    const r = await runCmd([ss, state, ...args]);
+    if (r.rc !== 0) writeErr(`approve-fix: squad '${pTopic}' started, but '${args.slice(0, 2).join(" ")}' failed: ${r.err.trim()}\n`);
+  };
+  await write(["set-proposal-status", pid, "spawned", "--spawned-as", pTopic]);
+  for (const q of new Set([pid, ...(answers ? [answers] : [])])) await write(["resolve-question", q, "--answer", `started squad ${pTopic}`]);
+
+  // The proposing squad's Lead hears it once; no live Lead means no message (the start still stands).
+  const send = process.env.DS_SEND_ROLE || join(ROOT, "bin", "role", "send-role.sh");
+  const sent = await runCmd([send, topic, "lead", `proposal ${pid} started`, `proposal ${pid} started as ${pTopic}`, "--project", label]);
+  if (sent.rc !== 0) writeErr(`approve-fix: no live Lead for '${topic}' to tell (the start stands)\n`);
+  writeOut(`approve-fix: ${type} squad '${pTopic}' spawned; proposal '${pid}' marked spawned in '${topic}'.\n`);
   return 0;
 }
