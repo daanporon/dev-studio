@@ -485,7 +485,7 @@ Orca brief says — you stay running between turns and report through `ds` and `
 env, intake the operator's manual-testing observations, triage into proposed fix squads —
 for as long as the operator is testing. "No issues open right now" is **not** done; more observations come
 later. So in a testing squad you do **not** mark `done` or close on your own judgment,
-ever. It stays `running` until the **operator** explicitly closes it (Close squad on the board, or
+ever. It stays `running` until the **operator** explicitly closes it (Archive squad in its ⋯ menu on the board, or
 `/ds-close-squad <topic>` in the Studio).
 Finishing a batch of fixes means you're idle-waiting, not done.
 

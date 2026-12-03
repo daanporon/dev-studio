@@ -259,7 +259,7 @@ function wishAction(s: Store, project: string, action: string, topic: string, ro
   const st = String(q.status ?? "running");
   if (action === "close") {
     if (["closed", "gone"].includes(st)) no(409, `this squad is ${st}`);
-    if (q.want === "gone") no(409, "already closing");
+    if (q.want === "gone" && !/^(failed|dropped)/.test(String(q.want_result ?? ""))) no(409, "already closing"); // a given-up close may be pressed again
     s.want("squad", `${project}/${topic}`, "gone", { by: "board", why });
     return ok(1);
   }

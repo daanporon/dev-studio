@@ -1049,6 +1049,9 @@ jt "request: close answers the wish count" "$TMP/post.out" '.ok == true and .act
 eq "request: close wishes that squad only, by the board" "$(wishq "SELECT group_concat(topic || ':' || want || '/' || want_by) AS v FROM squads WHERE project='$LBL' AND want = 'gone'")" "ans:gone/board"
 eq "request: a second close is 409"  "$(req "{\"project\":\"$LBL\",\"action\":\"close\",\"topic\":\"ans\"}")" "409"
 has "request: a second close says why" "$(cat "$TMP/post.out")" "already closing"
+dbw "UPDATE squads SET want_result = 'failed: x' WHERE project='$LBL' AND topic='ans'"
+eq "request: a close the loop gave up on can be pressed again" "$(req "{\"project\":\"$LBL\",\"action\":\"close\",\"topic\":\"ans\"}")" "202"
+eq "request: pressing it again re-arms the wish" "$(wishq "SELECT want || '/' || COALESCE(want_result, '') AS v FROM squads WHERE project='$LBL' AND topic='ans'")" "gone/"
 eq "request: close of a closed squad is 409" "$(req "{\"project\":\"$LBL\",\"action\":\"close\",\"topic\":\"wish-closed\"}")" "409"
 has "request: close of a closed squad says why" "$(cat "$TMP/post.out")" "this squad is closed"
 sleep 2.1

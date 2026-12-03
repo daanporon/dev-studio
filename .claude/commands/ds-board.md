@@ -37,10 +37,9 @@ The page polls every 5s and updates in place. It can **answer a question**: pick
 (the suggestion is pre-selected) or type your own, and Send files it for the loop, which types it
 into the asking agent's terminal on its next tick — that agent replies and resolves it as `/ds-q`
 does; an answer that never lands puts the question back on the board. **Restart Lead / Restart squad /
-Suspend / Resume / Archive squad** (in a squad's detail) and **Start squad / Reload all** (header, on a
-project board) file a request the loop writes out for the Studio (`state/<label>/requests/_studio/`); the
-Studio's watch tick shows it as `↻ request` and runs the `/ds-…` command, then deletes the file.
-The board lists them under "Waiting for the Studio" until then. Chat, pokes, settings, overrides and
-account switches are requests the loop does itself; the rest only **copy** a command. The board has no login: anyone who can reach it (localhost, your tailnet) can do this.
+Suspend / Resume / Archive squad / Close squad** (on a squad) and **Reload all** (header, on a
+project board) write the loop's wishes themselves; **Update** and **Start squad** file the loop's
+own requests. None of them goes through the Studio. Chat, pokes, settings, overrides and
+account switches are requests the loop does itself too; the rest only **copy** a command. The board has no login: anyone who can reach it (localhost, your tailnet) can do this.
 Needs `bun` on the host (every board view does) and a running loop (`bin/loop/loop.sh`). Re-running
 `--serve` is safe: one board per scope, never a second.
