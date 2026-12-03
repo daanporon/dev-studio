@@ -85,32 +85,54 @@ test("full screen shows the squad column and the panel: units with PR links, oth
   } finally { await t.close(); }
 });
 
-test("the panel lists one numbered row per unit in plan order, cancelled ones folded", async () => {
-  const unit = (slug: string, plan_unit: string | null, state: string, num: number) => ({ slug, plan_unit, plan: plan_unit && "a-plan.md", title: "title of " + slug, state, deps: [], pr: pr(num, "merged") });
+test("the panel lists open units as the board does; show N finished lists all by number, the box last", async () => {
+  const unit = (slug: string, plan_unit: string | null, state: string, num: number, status = "merged", title = "title of " + slug) =>
+    ({ slug, plan_unit, plan: plan_unit && "a-plan.md", title, state, deps: [], pr: pr(num, status) });
   const kept = ALPHA.units;
-  ALPHA.units = [unit("ten", "U10", "done", 20), unit("loose", null, "dispatched", 21), unit("dropped", "U1", "cancelled", 22), unit("two", "U2", "done", 23)] as any;
+  ALPHA.units = [unit("e1-escrow-contracts", null, "done", 25), unit("loose", null, "done", 26), unit("ten", "U10", "done", 20),
+    unit("u12b-api-admin-settings", null, "dispatched", 21, "green", "u12b api admin settings"), unit("dropped", "U1", "cancelled", 22, "closed"),
+    unit("two", "U2", "done", 23, "green"), unit("u13-next", "U13", "done", 24), unit("twelve", "U12", "done", 27)] as any;
   const t = await open({}, { "chat:full": true });
+  const done = "units-done:fixture/alpha";
+  const rows = () => t.all(".chat-panel .chat-unit");
+  const nums = () => rows().map((x) => x.querySelector(".chat-unum").textContent);
   try {
     await t.squadChat("alpha");
-    const rows = () => t.all(".chat-panel .chat-unit");
-    const nums = () => rows().map((x) => x.querySelector(".chat-unum").textContent);
-    expect(t.$(".chat-units h3").textContent).toBe("Units · 2/3 done");
-    expect(nums()).toEqual(["U2", "U10", ""]);
-    expect(rows()[0].querySelector(".chat-ubtn").getAttribute("title")).toBe("title of two · two");
-    expect(rows().map((x) => x.querySelector(":scope > a.prchip").getAttribute("href"))).toEqual([23, 20, 21].map((n) => "https://example.com/pr/" + n));
-    expect(rows().map((x) => x.querySelector(":scope > a.prchip").getAttribute("target"))).toEqual(["_blank", "_blank", "_blank"]);
+    expect(t.$(".chat-units h3").textContent).toBe("Units · 6 of 7 merged show 6 finished");
+    expect(nums()).toEqual(["U2", "U12b"]);
+    expect(rows()[1].querySelector(".chat-utitle").textContent).toBe("api admin settings");
+    expect(rows()[1].querySelector(".chat-ubtn").getAttribute("title")).toBe("u12b api admin settings · u12b-api-admin-settings");
+    expect(rows().map((x) => x.querySelector(":scope > a.prchip").getAttribute("href"))).toEqual([23, 21].map((n) => "https://example.com/pr/" + n));
+    expect(rows().map((x) => x.querySelector(":scope > a.prchip").getAttribute("target"))).toEqual(["_blank", "_blank"]);
     expect(t.$(".chat-ubtn a")).toBeNull();
-    const fold = t.$(".chat-cancelled");
-    expect(fold.textContent).toBe("1 cancelled ▸");
-    await t.click(fold);
-    expect(nums()).toEqual(["U2", "U10", "", "U1"]);
-    await t.click(fold);
-    expect(nums()).toEqual(["U2", "U10", ""]);
+    expect(t.$(".chat-cancelled")).toBeNull();
+    const boxes = t.all(".chat-panel > *").map((x) => x.className);
+    const at = (c: string) => boxes.findIndex((x) => x.split(" ").includes(c));
+    expect(at("chat-units")).toBeGreaterThan(at("chat-mailbox"));
+    expect(at("chat-units")).toBeGreaterThan(at("docbox"));
+    expect(at("chat-onboard")).toBe(at("chat-units") + 1);
+    await t.click(t.$(".chat-units .gtog"));
+    expect(t.$(".chat-units .gtog").textContent).toBe("hide 6 finished");
+    expect(nums()).toEqual(["U1", "U2", "U10", "U12", "U12b", "U13", "E1", ""]);
+    expect(rows().map((x) => x.classList.contains("fin"))).toEqual([true, false, true, true, false, true, true, true]);
+    expect(t.w.localStorage.getItem(done)).toBe("true");
     await t.click(t.$(".chat-panel .chat-unit > a.prchip"));
     expect(t.$(".chat-over")).toBeNull();
-    await t.click(t.$(".chat-panel .chat-ubtn"));
-    expect(t.$(".chat-over .modal").textContent).toContain("title of two");
-  } finally { ALPHA.units = kept; await t.close(); }
+    await t.click(rows()[4].querySelector(".chat-ubtn"));
+    expect(t.$(".chat-over .modal").textContent).toContain("u12b api admin settings");
+  } finally { await t.close(); }
+  const again = await open({}, { "chat:full": true, [done]: true });
+  try {
+    await again.squadChat("alpha");
+    expect(again.$(".chat-units .gtog").textContent).toBe("hide 6 finished");
+    expect(again.all(".chat-panel .chat-unit").length).toBe(8);
+  } finally { await again.close(); }
+  ALPHA.units = [unit("u1-gone", "U1", "done", 30)] as any;
+  const none = await open({}, { "chat:full": true });
+  try {
+    await none.squadChat("alpha");
+    expect(none.$(".chat-units .mut").textContent).toBe("all 1 units finished");
+  } finally { ALPHA.units = kept; await none.close(); }
 });
 
 test("a unit opens its view over the chat; Esc and ✕ return to the chat; its Chat with Builder moves the chat", async () => {
