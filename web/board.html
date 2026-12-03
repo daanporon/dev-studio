@@ -539,6 +539,14 @@ const { useState, useEffect, useLayoutEffect, useRef, useMemo } = React;
 const html = htm.bind(React.createElement);
 const POLL_MS = 5000, HIDDEN_POLL_MS = 30000;
 
+// Whether a click on a box's backdrop (.modal) may close it. A drag across the box's edge, like a text selection released
+// outside it, fires `click` on the .modal itself, so the press and the release must both have been on that backdrop.
+// A click with no press at all (el.click()) counts.
+const press = { down: null, up: null };
+addEventListener("pointerdown", (e) => { press.down = e.target; press.up = null; }, true);
+addEventListener("pointerup", (e) => { press.up = e.target; }, true);
+const backdropHit = (e) => e.target === e.currentTarget && [press.down, press.up].every((el) => !el || el === e.currentTarget);
+
 const store = {
   get(k, d) { try { const v = sessionStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { sessionStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
@@ -994,7 +1002,7 @@ function EvRows({ page, evs, toast, empty, exact }) {
       const d = e.at ? evDay(e.at, now) : null, sep = d && d !== day;
       if (d) day = d;
       return html`${sep && html`<div key=${"d" + (e.key || e.id)} class="evday">${d}</div>`}${row(e, false)}`; })}</div>
-    ${open && html`<div class="modal" data-ev="data" onClick=${(e) => { if (e.target === e.currentTarget) setOpen(null); }}>
+    ${open && html`<div class="modal" data-ev="data" onClick=${(e) => { if (backdropHit(e)) setOpen(null); }}>
       <div class="mbox" role="dialog" aria-label="Event data"><div class="mhd"><span>${open.msg ? "message #" + open.msg.id : open.kind} · ${when(open)}</span><span class="sp"></span>
         <button class="btn sm" onClick=${() => copy(full, (m) => toast(m && "copied the data of event #" + open.id))}>Copy</button> <button class="btn sm mclose" title="Close" onClick=${() => setOpen(null)}>✕</button></div>
         <p class="mut" style=${{ margin: "10px 16px 0" }}>${say(open)}</p><pre class="evdata">${full}</pre></div></div>`}
@@ -1381,7 +1389,7 @@ function FlowCardDetails({ card, now, onAsk, onClose }) {
   const ask = card.needs_you && card.ask;
   const pr = card.merged ? (card.pr != null ? { num: card.pr, url: card.pr_url } : null) : card.pr;
   useEffect(() => { const k = (e) => { if (e.key === "Escape") onClose(); }; document.addEventListener("keydown", k); return () => document.removeEventListener("keydown", k); }, []);
-  return html`<div class="modal" onClick=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
+  return html`<div class="modal" onClick=${(e) => { if (backdropHit(e)) onClose(); }}>
     <div class="mbox ud fcd" style=${{ width: "min(560px,100%)" }} role="dialog" aria-modal="true" aria-label=${"Details of " + card.slug}>
       <div class="mhd">${card.slug}<span class="sp"></span><button class="btn sm mclose ud-close" autofocus onClick=${onClose}>✕</button></div>
       <div class="md"><dl>
@@ -1818,7 +1826,7 @@ function AddAccountDialog({ start, kinds, hosts, project, toast, onClose }) {
       onClose();
     } catch (x) { setErr(String(x.message || x)); setBusy(false); }
   };
-  return html`<div class="modal acct-dlg" onClick=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
+  return html`<div class="modal acct-dlg" onClick=${(e) => { if (backdropHit(e)) onClose(); }}>
     <form class="mbox" style=${{ width: "min(480px,100%)" }} role="dialog" aria-modal="true" aria-label="Add account" onSubmit=${send}>
       <div class="mhd">Add account<span class="sp"></span><button type="button" class="btn sm mclose" onClick=${onClose}>✕</button></div>
       <div class="md acct-form">
@@ -2126,7 +2134,7 @@ function RevokePlan({ s, p, toast, onClose }) {
     try { const b = await post("api/plan", { project: s.label, topic: s.topic, plan: p.name, why: why.trim(), ...(keep ? { keep_started: true } : {}) }); say("take back " + p.name + " requested (#" + b.id + ")"); onClose(); }
     catch (e) { say("not sent: " + (e.message || e)); setSending(false); }
   };
-  return html`<div class="modal" onClick=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
+  return html`<div class="modal" onClick=${(e) => { if (backdropHit(e)) onClose(); }}>
     <div class="mbox" style=${{ width: "min(520px,100%)" }} role="dialog" aria-label=${"Take back approval of " + p.name}>
       <div class="mhd">Take back approval<span class="sp"></span><button class="btn sm mclose" onClick=${onClose}>✕</button></div>
       <div class="md revokeform">
@@ -2170,7 +2178,7 @@ function DismissFix({ project, topic, id, name, toast, onClose }) {
     try { const b = await post("api/proposal", { project, topic, id, ...(why.trim() ? { why: why.trim() } : {}) }); say("dismiss " + topic + " requested (#" + b.id + ")"); onClose(); }
     catch (e) { say("not sent: " + (e.message || e)); setSending(false); }
   };
-  return html`<div class="modal" onClick=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
+  return html`<div class="modal" onClick=${(e) => { if (backdropHit(e)) onClose(); }}>
     <div class="mbox" style=${{ width: "min(520px,100%)" }} role="dialog" aria-label=${"Dismiss proposed squad " + name}>
       <div class="mhd">Dismiss proposed squad<span class="sp"></span><button class="btn sm mclose" onClick=${onClose}>✕</button></div>
       <div class="md revokeform">
@@ -2443,7 +2451,7 @@ const classText = (cs) => { const w = (cs || []).map((c) => CLASS_WORD[c] || c);
 // The commits button: the new commits with their class tags in a dialog (board-actions-as-wishes U2), so the banner does not grow.
 function UpdateCommits({ u, onClose }) {
   useEffect(() => { const k = (e) => { if (e.key === "Escape") onClose(); }; document.addEventListener("keydown", k); return () => document.removeEventListener("keydown", k); }, []);
-  return html`<div class="modal" onClick=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
+  return html`<div class="modal" onClick=${(e) => { if (backdropHit(e)) onClose(); }}>
     <div class="mbox" style=${{ width: "min(560px,100%)" }} role="dialog" aria-label="New dev-studio commits">
       <div class="mhd">${u.behind} new commit${u.behind === 1 ? "" : "s"}<span class="sp"></span><button class="btn sm mclose" onClick=${onClose}>✕</button></div>
       <div class="md"><ul class="ucommits">${(u.commits || []).map((c) => html`<li key=${c.sha}>${c.title}${(c.classes || []).map((k) => html`<span class="utag">${k}</span>`)}</li>`)}${u.behind > (u.commits || []).length && html`<li class="muted">and ${u.behind - u.commits.length} more</li>`}</ul></div>
@@ -2477,7 +2485,7 @@ function RemoveProject({ label, onClose, onFiled }) {
     try { const b = await post("api/remove-project", { project: label, confirm: typed }); onFiled(b.id, info); }
     catch (x) { setErr(x.message || String(x)); setSending(false); }
   };
-  return html`<div class="modal" onClick=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
+  return html`<div class="modal" onClick=${(e) => { if (backdropHit(e)) onClose(); }}>
     <form class="mbox rmproj" style=${{ width: "min(560px,100%)" }} role="dialog" aria-modal="true" aria-label=${"Remove project " + label} onSubmit=${go}>
       <div class="mhd">Remove project ${label}<span class="sp"></span><button type="button" class="btn sm mclose" onClick=${onClose}>✕</button></div>
       <div class="qbody">
@@ -2774,7 +2782,7 @@ function MessagesPanel({ project, topic, wt, label, onClose }) {
   useEffect(() => { load(); const t = setInterval(load, 5000); return () => clearInterval(t); }, [url]);
   const list = data ? data.messages : [];
   const mode = show === null ? "open" : show;
-  return html`<div class="modal chat-modal" onClick=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
+  return html`<div class="modal chat-modal" onClick=${(e) => { if (backdropHit(e)) onClose(); }}>
     <div class="mbox chat">
       <div class="mhd">${wt ? "Inbox" : "Messages"} · ${label}<span class="mut" data-msg-counts> · ${data ? data.unread + " unread · " + data.reply_due + " waiting for a reply" + (data.held ? " · " + data.held + " held for paused members" : "") + (data.ended ? " · " + data.ended + " to or from ended members (not counted)" : "") : ""} · view only</span><span class="sp"></span>
         <button class=${"btn sm" + (mode === "open" ? " on" : "")} data-msg-show="open" onClick=${() => { setData(null); setShow("open"); }}>Open</button>
@@ -3394,7 +3402,7 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
 const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click opens
     ? (qItems.length > 1 || !(qCur.prompt || []).length ? shown.label + "'s screen shows a menu" : qCur.prompt[qCur.prompt.length - 1])
     : shown.label + " asks: " + qCur.title;
-  return html`<div class="modal chat-modal" onClick=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
+  return html`<div class="modal chat-modal" onClick=${(e) => { if (backdropHit(e)) onClose(); }}>
     <div class=${"mbox chat" + (full ? " full" : "") + (view ? " view" + (panel ? " with-panel" : "") : "") + (drag ? " drop" : "") + (dock === "full" ? " dock-full" : "")} onDragOver=${(e) => { if (dragHas(e)) { e.preventDefault(); if (!drag) setDrag(true); } }}
       onDragLeave=${(e) => { if (!(e.relatedTarget && e.currentTarget.contains(e.relatedTarget))) setDrag(false); }}
       onDrop=${(e) => { if (dragHas(e)) { e.preventDefault(); setDrag(false); attach(e.dataTransfer.files); } }}>
@@ -3515,7 +3523,7 @@ function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen
   const sent = n.id && sentQ.get(akey(n));
   const isChoice = n.choices.some((c) => c.label === val);
   const rec = isPicker ? null : n.suggestion; // a picker's option 1 is only first, not recommended
-  return html`<div class="modal" onClick=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
+  return html`<div class="modal" onClick=${(e) => { if (backdropHit(e)) onClose(); }}>
     <div class="mbox">
       <div class="tabs">${items.map((m, j) => html`<button key=${nkey(m)} title=${mdPlain(m.title)}
         class=${"tab" + (j === i ? " on" : "") + (m.id && sentQ.has(akey(m)) ? " done" : m.kind === "blocking" ? " blk" : "")}
@@ -3748,7 +3756,7 @@ function UnitDetails({ s, u, toast, onClose, ask, onAsk, onShow, onPlan, planOpe
   ].filter(Boolean);
   const canChat = open && bm && bm.wt && openChat, canShow = open && bm && onShow, canAnswer = ask && onAsk;
   useEffect(() => { const k = (e) => { if (e.key === "Escape" && !asking && !chatOpen) onClose(); }; document.addEventListener("keydown", k); return () => document.removeEventListener("keydown", k); }, [asking, chatOpen]);
-  return html`<div class="modal" onClick=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
+  return html`<div class="modal" onClick=${(e) => { if (backdropHit(e)) onClose(); }}>
     <div class="mbox ud" style=${{ width: "min(680px,100%)" }} role="dialog" aria-modal="true" aria-label=${"Details of " + u.slug}>
       <div class="mhd"><span class="ud-head"><span class="ud-title">${unitTitle(u)}</span><span class="ud-slug mono mut">${u.slug}${u.plan_unit ? " · plan " + u.plan_unit : ""}</span></span><span class="sp"></span><button class="btn sm mclose ud-close" autofocus onClick=${onClose}>✕</button></div>
       <div class="md">
@@ -3864,7 +3872,7 @@ function StartSquad({ project, projects, initial, toast, onClose }) {
     if (e.key === "Escape") { e.stopPropagation(); tryClose(); }
     else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); }
   };
-  return html`<div class="modal startsq" onClick=${(e) => { if (e.target === e.currentTarget) tryClose(); }} onKeyDown=${onKey}>
+  return html`<div class="modal startsq" onClick=${(e) => { if (backdropHit(e)) tryClose(); }} onKeyDown=${onKey}>
     <div class=${"mbox" + (drag ? " drop" : "")} style=${{ width: "min(720px,100%)" }} role="dialog" aria-label="Start squad"
       onDragOver=${(e) => { if (dragHas(e)) { e.preventDefault(); if (!drag) setDrag(true); } }}
       onDragLeave=${(e) => { if (!(e.relatedTarget && e.currentTarget.contains(e.relatedTarget))) setDrag(false); }}
@@ -3904,7 +3912,7 @@ function CancelUnit({ s, u, toast, onClose }) {
   const [why, setWhy] = useState("");
   const deps = u.dependents || [];
   const go = () => { onClose(); unitAction(s, u, "cancel", why.trim(), toast); };
-  return html`<div class="modal" onClick=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
+  return html`<div class="modal" onClick=${(e) => { if (backdropHit(e)) onClose(); }}>
     <div class="mbox" style=${{ width: "min(520px,100%)" }} role="dialog" aria-label=${"Cancel " + u.slug}>
       <div class="mhd">Cancel ${u.slug}<span class="sp"></span><button class="btn sm mclose" onClick=${onClose}>✕</button></div>
       <div class="md cancelform">
@@ -4052,7 +4060,7 @@ function DependencyWait({ s, m, prerequisites, toast, close }) {
       clearTimeout(toastTimer); toastTimer = setTimeout(() => toast(null), 6000);
     } catch (e) { setError(e.message || String(e)); } finally { setBusy(false); }
   };
-  return html`<div class="modal" onClick=${(e) => { if (e.target === e.currentTarget && !busy) close(); }}><div class="mbox" role="dialog" aria-modal="true" aria-label=${"Dependency wait for " + m.label}>
+  return html`<div class="modal" onClick=${(e) => { if (backdropHit(e) && !busy) close(); }}><div class="mbox" role="dialog" aria-modal="true" aria-label=${"Dependency wait for " + m.label}>
     <div class="mhead"><b>Pause role ${m.label} in ${s.label}/${s.topic}</b><button class="btn sm" disabled=${busy} onClick=${close}>Close</button></div>
     <div class="qbody"><p>Choose tracked prerequisites. Every prerequisite must finish and this role's unit holds and blocking rulings must be released before automatic resume. The role journals before its terminal closes.</p>
       ${refs.length ? refs.map((p, i) => html`<label key=${prerequisiteKey(p)} class="wait-option"><input type="checkbox" autoFocus=${i === 0} checked=${selected.has(prerequisiteKey(p))} disabled=${busy} onChange=${() => setSelected((old) => { const next = new Map(old), key = prerequisiteKey(p); next.has(key) ? next.delete(key) : next.set(key, p); return next; })}/><span>${p.label} · ${availableKeys.has(prerequisiteKey(p)) ? p.state || "unknown" : "no longer listed; still selected"}${p.hold ? " · held" : ""}</span></label>`) : html`<p>No tracked prerequisites yet.</p>`}</div>
@@ -4246,7 +4254,7 @@ function PinForm({ s, m, toast, onClose }) {
     if (acct.startsWith("plan:")) body.plan = acct.slice(5); else if (acct.startsWith("acct:")) body.account = acct.slice(5);
     onClose(); override(s, m, body, toast);
   };
-  return html`<div class="modal" onClick=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
+  return html`<div class="modal" onClick=${(e) => { if (backdropHit(e)) onClose(); }}>
     <div class="mbox" style=${{ width: "min(520px,100%)" }} role="dialog" aria-label=${"Pin " + m.label}>
       <div class="mhd">Pin ${m.label} until its work is done<span class="sp"></span><button class="btn sm mclose" onClick=${onClose}>✕</button></div>
       <div class="md pinform">
@@ -4460,7 +4468,7 @@ function QuestionsOverlay({ at, squads, projects, onClose, onFilter }) {
   const state = at.state || "all", project = at.project || "", squad = at.squad || "";
   const mine = (squads || []).filter((x) => !project || x.label === project);
   const names = [...new Set(mine.map((x) => x.topic))].sort();
-  return html`<div class="modal" id="questions" onClick=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
+  return html`<div class="modal" id="questions" onClick=${(e) => { if (backdropHit(e)) onClose(); }}>
     <div class="mbox q-box" role="dialog" aria-label="Questions"><div class="mhd"><span>Questions you asked</span><span class="sp"></span>
       <button class="btn sm mclose" title="Close (Esc)" onClick=${onClose}>✕</button></div>
       <div class="q-filters">
@@ -4475,7 +4483,7 @@ function AskDialog({ at, squads, toast, onClose }) {
   useEffect(() => { const k = (e) => { if (e.key === "Escape") onClose(); }; addEventListener("keydown", k); return () => removeEventListener("keydown", k); }, []);
   const sq = (squads || []).find((x) => x.label === at.project && x.topic === at.squad);
   const pool = sq ? [sq] : (squads || []);
-  return html`<div class="modal" id="ask-dialog" onClick=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
+  return html`<div class="modal" id="ask-dialog" onClick=${(e) => { if (backdropHit(e)) onClose(); }}>
     <div class="mbox ask-box" role="dialog" aria-label="Ask a question"><div class="mhd"><span>Ask ${sq ? sq.topic : "a squad"}</span><span class="sp"></span><button class="btn sm mclose" title="Close (Esc)" onClick=${onClose}>✕</button></div>
       <${AskBox} dialog=${true} squads=${pool} squad=${sq ? sq.label + "/" + sq.topic : null} role=${at.role} text=${at.text} onCancel=${onClose}
         onSent=${(b, s2, r) => { toast("asked " + s2.topic + "/" + r + " — the answer lands on Questions"); onClose(); }} /></div></div>`;
@@ -4606,7 +4614,7 @@ function FeedbackPanel({ summary, project, toast, onClose }) {
   // the switch went off, a filed issue); a hidden chosen tab falls back to Notes.
   const shown = FB_TABS.filter(([k]) => on || k === "notes" || counts[k] > 0);
   const tab = shown.some(([k]) => k === tab0) ? tab0 : "notes";
-  return html`<div class="modal" id="feedback" onClick=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
+  return html`<div class="modal" id="feedback" onClick=${(e) => { if (backdropHit(e)) onClose(); }}>
     <div class="mbox set-box" role="dialog" aria-label="Feedback"><div class="mhd"><span>Feedback${on ? " · " + summary.repo : " · off"}</span><span class="sp"></span>
       <button class="btn sm mclose" title="Close (Esc)" onClick=${onClose}>✕</button></div>
       <div class="set-tabs">${shown.map(([k, l]) => html`<button key=${k} class=${"set-tab fb-tab" + (tab === k ? " on" : "")} onClick=${() => setTab(k)}>${l} ${counts[k] > 0 ? "(" + counts[k] + ")" : ""}</button>`)}</div>
@@ -4645,7 +4653,7 @@ function Settings({ notify, project, projects, accounts, folderOnly, adds, kinds
     const k = (e) => { if (e.key === "Escape" && !document.querySelector("#settings .acct-dlg")) { e.preventDefault(); e.stopPropagation(); clearSearch(); } };
     document.addEventListener("keydown", k); return () => document.removeEventListener("keydown", k);
   }, [query, importing, searched]);
-  return html`<div class="modal" id="settings" onClick=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
+  return html`<div class="modal" id="settings" onClick=${(e) => { if (backdropHit(e)) onClose(); }}>
     <div class="mbox set-box" role="dialog" aria-label="Settings"><div class="mhd"><span>Settings · ${project}</span><span class="sp"></span>
       <a class="btn sm" id="settings-export" href=${"api/settings-export?project=" + encodeURIComponent(project)} download=${project + "-settings.txt"} title="Download this project's settings as a text file another project (or host) can import">Export</a>
       <button class="btn sm" id="settings-import" style=${{ marginLeft: 6 }} title="Copy settings in from a file or another project, choosing row by row" onClick=${() => setImporting(!importing)}>Import</button>
@@ -5782,7 +5790,7 @@ function App() {
     ${settingsOpen && data.project && html`<${Settings} notify=${notify} project=${data.project} projects=${data.projects} accounts=${data.accounts || []} folderOnly=${data.account_folders || []} adds=${data.account_adds || []} kinds=${data.account_kinds || []} hosts=${data.account_hosts || []} doctor=${data.doctor} canRemove=${data.project_controls} removing=${removing} onRemove=${() => { setSettings(false); setRemoveOpen(true); }} at=${settingsAt} toast=${setToast} onClose=${() => setSettings(false)} />`}
 
     ${ask && html`<${AskOverlay} cardActions=${cardActions} onAction=${runCardAction} data=${data} onDebrief=${openDebriefOf} items=${data.needs_you.filter((n) => n.kind !== "done")} at=${ask} setAt=${setAsk} onClose=${() => setAsk(null)} startOpen=${!!proposed} onShow=${show} toast=${setToast} onPlan=${setPlan} planOpen=${!!plan} openChat=${openChat} chatOpen=${!!chat} />`}
-    ${plan && html`<div class="modal doc-modal" onClick=${(e) => { if (e.target === e.currentTarget) setPlan(null); }}>
+    ${plan && html`<div class="modal doc-modal" onClick=${(e) => { if (backdropHit(e)) setPlan(null); }}>
       <div class="mbox"><div class="mhd"><span>${plan.name}</span><span class="sp"></span>${plan.changes && html`<button class="btn sm" data-ev="plan-switch" onClick=${() => setPlan({ ...plan, view: plan.view === "changes" ? "full" : "changes" })}>${plan.view === "changes" ? "Show full plan" : "What changed"}</button> `}<button class="btn sm mclose" onClick=${() => setPlan(null)}>✕</button></div>
         ${plan.changes && plan.view === "changes"
           ? html`<div class="md pdiff" data-ev="plan-diff">${plan.changes.diff.length ? plan.changes.diff.map((d, di, all) => html`<div key=${di}>${(di === 0 || all[di - 1].heading !== d.heading) && html`<h4>${d.heading}</h4>`}${d.unit && html`<h5 class="pdiff-unit" data-ev="plan-diff-unit">${d.unit}</h5>`}${d.lines.map((l, k) => html`<div key=${k} class=${"dl " + (l.t === "+" ? "add" : "del")}>${(l.t === "+" ? "+ " : "- ") + l.text}</div>`)}</div>`) : html`<p class="mut">No lines differ from the approved copy.</p>`}
