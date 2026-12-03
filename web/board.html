@@ -4572,8 +4572,9 @@ function QuestionList({ project, squad, state, squads }) {
   };
   const clearAnswered = () => {
     const where = squad ? " of " + (project ? project + "/" : "") + squad : project ? " of " + project : "";
-    if (!confirm("Clear every answered card" + where + "? That is every one, not only those shown here. Nothing is deleted: the Cleared filter brings a card back, and a new answer shows it again.")) return;
-    clearCards({ answered: true }, (gone) => setNote("Cleared " + gone.length + " answered card" + (gone.length === 1 ? "" : "s") + "."));
+    if (!confirm("Clear every answered card" + where + "? That is every one, not only those shown here; cards marked new stay. Nothing is deleted: the Cleared filter brings a card back, and a new answer shows it again.")) return;
+    const keep = [...fresh.current];
+    clearCards({ answered: true, ...(keep.length ? { keep } : {}) }, (gone) => setNote("Cleared " + gone.length + " answered card" + (gone.length === 1 ? "" : "s") + "."));
   };
   const fixed = squad && project ? project + "/" + squad : null;
   const pool = fixed ? (squads || []).filter((x) => x.label === project && x.topic === squad) : (squads || []).filter((x) => x.members && x.members.some((m) => m.wt) && (!project || x.label === project));
