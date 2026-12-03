@@ -834,6 +834,7 @@ test("the thread selections ask for id, path, line, first comment author and url
   const q = buildQuery([{ nwo: "o/r", page: null, tracked: [7], threads: new Map([[7, "cur"]]) }]);
   expect(q.split("id isResolved isOutdated path line comments(first: 1) { nodes { url author { login __typename } } } "
     + "lastComments: comments(last: 3) { nodes { author { login __typename } url createdAt body } }")).toHaveLength(3);
+  expect(q).toContain(" viewer { login }"); // whose ds: tags are the loop's and the Builders'
   expect(q).toContain("reviewThreads(first: 50) { totalCount pageInfo { hasNextPage endCursor } nodes { isResolved isOutdated path line } }");
   expect(q).not.toMatch(/isOutdated \}/);
   expect(q).not.toMatch(/reviewThreads[^]*bodyText/);
