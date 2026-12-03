@@ -18,7 +18,7 @@ import { consumers, consumerLine, disksOf, titleOf } from "../loop/squad/disk-pr
 import { existsSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { familyOf, familyRel, fileMtime, isFile, pageFiles, savedCopy, underRoot } from "./saved-pages.ts";
-import { ROOT } from "../lib/shared.ts";
+import { ROOT, writeOut } from "../lib/shared.ts";
 import { accountFolder } from "../lib/account-dirs.ts";
 import { findKind, KINDS } from "../lib/account-kinds/index.ts";
 import { moveProblem, ROTATION } from "../loop/capacity/accounts.ts";
@@ -4006,5 +4006,6 @@ if (import.meta.main) {
     else project = args[i];
   }
   const b = buildBoard(project, topic);
-  process.stdout.write(asJson ? JSON.stringify(b) + "\n" : renderText(b));
+  // writeOut, not process.stdout.write: a reader that closed the pipe (`| head -1`) ends the board quietly.
+  writeOut(asJson ? JSON.stringify(b) + "\n" : renderText(b));
 }
