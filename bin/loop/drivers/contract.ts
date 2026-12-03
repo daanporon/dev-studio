@@ -15,10 +15,9 @@ import { agentLine, needsTrust, trustFolder } from "./agent-launch.ts";
 import { findKind } from "../../lib/account-kinds/index.ts";
 import { driverModule } from "./index.ts";
 import type { ContractSeat, Driver, DriverModule, Keyed, Member, Poked, Seat, StartMeta, Started } from "./types.ts";
+import { LOCAL, localPath, onSideHost, pathOn, terminalOf, wtDown } from "../squad/member-send.ts";
 
-export const LOCAL = "local::";
-export const localPath = (wt: string | null | undefined): string | null => (wt?.startsWith(LOCAL) ? wt.slice(LOCAL.length) : null);
-// The folder of a worktree id in either form: `local::<path>` or Orca's `<id>::<path>` (a Studio that runs on Orca).
+export { LOCAL, localPath, wtDown };
 export const wtFolder = (wt: string | null | undefined): string | null => {
   const i = wt ? wt.indexOf("::") : -1;
   return wt && i >= 0 && wt.charAt(i + 2) === "/" ? wt.slice(i + 2) : null;
@@ -32,9 +31,6 @@ export const wtUp = (host: string, wt: string | null | undefined): string | null
   const p = localPath(wt);
   return p === null ? null : hostWt(host, p);
 };
-/** `<host>::<path>` (main's view) → `local::<path>` (the side's view). */
-export const wtDown = (host: string, wt: string | null | undefined): string | null =>
-  wt?.startsWith(`${host}::`) ? `${LOCAL}${wt.slice(host.length + 2)}` : null;
 export const handleUp = (host: string, handle: string): string => `${host}:${handle}`;
 export const handleDown = (host: string, handle: string | null | undefined): string | null =>
   handle?.startsWith(`${host}:`) ? handle.slice(host.length + 1) : null;
@@ -82,19 +78,6 @@ export function agentLogin(agent: string, acct: string | null, host: string | nu
   if (!kind.envVar) return { error: `${agent} has no folder variable, so only its own login can be launched, not account ${acct}` };
   const home = folderOf(stateRoot(), agent, acct, env);
   return isDir(home) ? { folder: home, dir: home } : { error: `no ${agent} home for account ${acct} (${home})` };
-}
-
-// side-loop-host U10: whether the seat's terminals are on a side host, and the folder of member id `wt` on the
-// seat's host: `local::<path>` here, `<host>::<path>` on a side host.
-const onSideHost = (c: ContractSeat): boolean => !!c.host && c.host !== "local";
-const pathOn = (c: ContractSeat, wt: string | null | undefined): string | null =>
-  onSideHost(c) ? localPath(wtDown(c.host!, wt)) : localPath(wt);
-
-// The terminal the member's agent runs in: the newest one in its folder.
-async function terminalOf(c: ContractSeat, path: string): Promise<string | null> {
-  const l = await c.ask("terminal.list", {});
-  if (!l.ok) return null;
-  return l.terminals.filter((t) => t.cwd === path).sort((a, b) => b.created_at - a.created_at)[0]?.id ?? null;
 }
 
 /** U42: a side host runs the path gates of its own dev-studio tree (`~/.dev-studio` links to its checkout), not main's. */

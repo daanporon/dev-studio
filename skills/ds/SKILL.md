@@ -26,10 +26,10 @@ follow that file verbatim.
 The commands:
 
 - `ds-accounts` — List the accounts agents run on, or disable/enable one so no pick uses it
-- `ds-approve-fix` — Approve a testing squad's proposed fix and spawn it as an independent squad
+- `ds-approve-fix` — Start a squad's proposed squad from a terminal, as an independent squad
 - `ds-board` — Render the squad overview board (text, live --watch, or a live web page via --serve)
 - `ds-close-squad` — Close a squad — remove its worktrees and archive it off the live board
-- `ds-dismiss-fix` — Dismiss a testing squad's proposed fix (not now) — it leaves the board and the squad's Lead is told
+- `ds-dismiss-fix` — Dismiss a proposed squad (not now) — it leaves the board and the proposing squad's Lead is told
 - `ds-limits` — View or change the limits (context thresholds, usage %, token caps) for a project
 - `ds-mode` — View or change a project's ship mode (how a squad's finished work reaches the target)
 - `ds-pause` — Checkpoint and pause a project, squad or registered role while retaining its worktree

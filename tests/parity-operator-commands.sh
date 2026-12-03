@@ -51,7 +51,7 @@ fresh_state() {
 }
 export DS_STATE_ROOT="$TMP/state" DS_SPAWN="$TMP/DS_SPAWN"
 pass=0; fail=0
-norm() { sed -E "s# \[--start plan\|brainstorm\|ask\|investigate\|fix\]##; s#$TMP/(old|new)#<tree>#g; s#$TMP/realds#<tree>/bin/ds#g; s#$TMP/state#<state>#g; s#[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z#<ts>#g"; }
+norm() { sed -E "s# \[--start plan\|brainstorm\|ask\|investigate\|fix\]##; s#<testing-topic>#<topic>#g; s#spawning (fix|feature) squad#spawning squad#; s#$TMP/(old|new)#<tree>#g; s#$TMP/realds#<tree>/bin/ds#g; s#$TMP/state#<state>#g; s#[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z#<ts>#g"; }
 same() { # <name> <script path relative to a tree> [args…]
   local name="$1" rel="$2"; shift 2
   local res=() t
@@ -91,7 +91,8 @@ same "spawn-squad minimal"            $C/spawn-squad.sh --repo proj --topic new2
 same "spawn-squad bad topic"          $C/spawn-squad.sh --repo proj --topic .bad
 same "spawn-squad bad type"           $C/spawn-squad.sh --repo proj --topic t --type x
 same "spawn-squad usage"              $C/spawn-squad.sh --repo proj
-same "approve-fix"                    $C/approve-fix.sh proj a p1 --autonomy lfg
+# A successful approve-fix is no parity case since squad-proposal-handoff U5 (it marks spawned_as, answers the
+# questions and tells the Lead): tests/approve-fix.sh covers it.
 same "approve-fix spawned"            $C/approve-fix.sh proj a p3
 same "approve-fix failing spawn"      $C/approve-fix.sh proj a p2
 same "approve-fix no proposal"        $C/approve-fix.sh proj a p9

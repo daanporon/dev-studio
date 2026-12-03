@@ -8,7 +8,8 @@
 // loop's sender terminal, and a plain backend op. The shared mechanics live here; claude.ts,
 // muse.ts and codex.ts say what differs.
 import { busy, errOf, type Out } from "../io/orca.ts";
-import { keyBytes, type Answer, type Capabilities, type Op, type Request, type Terminal } from "../../backend/contract.ts";
+import type { Answer, Capabilities, Op, Request, Terminal } from "../../backend/contract.ts";
+import { memberKeys } from "../squad/member-send.ts";
 
 export type Member = {
   id: number; project: string; squad: string; wt: string | null; role: string; suffix: string;
@@ -134,10 +135,10 @@ export async function pokeVia(seat: Seat, m: Member, text: string): Promise<Poke
   return o.code === 0 ? "started" : o.code === 3 ? "accepted" : "failed";
 }
 
-// The backend's keys: the keys' bytes (contract.ts keyBytes) typed as one send with no Enter added
-// (`orca terminal send --text`, which hands control bytes to the terminal as they are).
+// The backend's keys, pressed with no Enter added. On Orca the keys' bytes (contract.ts keyBytes) are typed as
+// one send (`orca terminal send --text`, which hands control bytes to the terminal as they are).
 export async function keysVia(seat: Seat, m: Member, keys: string[]): Promise<Keyed> {
   if (!m.wt) return { ok: false, error: "no worktree" };
-  const o = await seat.send("keys", [m.wt, keys.map(keyBytes).join("")]);
+  const o = await memberKeys(seat, m.wt, keys);
   return o.code === 0 ? { ok: true } : { ok: false, error: errOf(o, "keys") };
 }
