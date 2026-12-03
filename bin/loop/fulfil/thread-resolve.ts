@@ -59,11 +59,12 @@ const isOut = (v: unknown): v is Out => !!v && typeof v === "object" && "code" i
 const MENTION = /\S*@[A-Za-z0-9]\S*/g;
 
 /** The reply's visible text: `dev-studio: settled by the squad Thinker — <why>`, the why redacted and on one line. The why
- *  cannot open an HTML comment (every `<` is `&lt;`: only the loop writes tags) nor a code span (every backtick is a plain
+ *  cannot open an HTML comment (every `<` is `&lt;`: only the loop writes tags), spell an `@` as an entity (every `&`
+ *  is `&amp;`), nor open a code span (every backtick is a plain
  *  quote, so each backtick left is the loop's), and each word holding an `@name` is in backticks (it notifies no one and
  *  wakes no bot); cut to VISIBLE_MAX characters without leaving a code span open. */
 export function replyText(why: string): string {
-  const one = redact(why).replace(/</g, "&lt;").replace(/`/g, "'").replace(/\s+/g, " ").trim();
+  const one = redact(why).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/`/g, "'").replace(/\s+/g, " ").trim();
   let t = `dev-studio: settled by the squad Thinker — ${one.replace(MENTION, "`$&`")}`;
   if (t.length > VISIBLE_MAX) {
     t = t.slice(0, VISIBLE_MAX - 1);

@@ -225,6 +225,8 @@ describe("thread-resolve", () => {
     const live = (t: string) => t.split("`").filter((_, i) => i % 2 === 0).join(" ").match(/@[A-Za-z0-9]/g) ?? [];
     for (const why of ["\\@octocat", "\\@a and @b", "@octocat@admin", "@org/t.@admin", "_@octocat_", "__@octocat__", "(@octocat),", "`@x` @y`"])
       expect(live(replyText(why)), why).toEqual([]);
+    // Nor an @ spelled as an HTML entity, which GitHub would decode into a mention.
+    for (const why of ["&#64;octocat", "&#x40;octocat", "&commat;octocat"]) expect(replyText(why)).toBe(`${prefix}${why.replace("&", "&amp;")}`);
     // Nor can it rebuild a comment marker, a ds-key tag or an open comment.
     for (const why of ["ok <<!--!-- ds-key:abcdef0123456789 --<!---->> done", "<<!--!-- hidden"]) expect(replyText(why)).not.toContain("<!--");
     expect(replyText("token ghp_0123456789abcdefghijklmnopqrstuvwxyzAB")).not.toContain("ghp_0123456789");
