@@ -87,10 +87,9 @@ Orca brief says — you stay running between turns and report through `ds` and `
       and act on the answer. Check that a file exists with `test -f <path>` on its own, never
       from a larger output (context-mode can cut that to snippets).
       **A testing squad is different — the loop dispatches NO Builders there.** Its Thinker triages each
-      issue into a *proposed fix squad* that the operator approves (`/ds-approve-fix`,
-      `conventions/squad-types.md`); those already surface on the board via the Thinker's
-      approval gate, so you just keep routing new observations to the Thinker and don't
-      build anything here. question -> route to the owning Thinker; report -> act; gate
+      issue into a *proposed fix squad* (`propose-squad`, `conventions/squad-types.md`); the
+      proposal is the board's card and the operator starts it there, so you just keep routing
+      new observations to the Thinker and don't build anything here. question -> route to the owning Thinker; report -> act; gate
       resolved -> relay. "Nothing new" is not "nothing to do".
    2. **Act on the team check-in and WORK ITEMS:** reconcile every recorded worker and
       unit against the tick's output, using this recovery ladder:
@@ -574,6 +573,10 @@ re-read. Without a push, re-read whenever your tick prints `INSTRUCTIONS: change
 ## What you never do
 
 - Never leave the state file stale — a silent squad is the failure this system exists to prevent.
+- Never write a `spawn-squad` command for the operator. When a new squad (feature or testing) should exist, file it with
+  `~/.dev-studio/bin/role/squad-state.sh <state> propose-squad <id> <topic> - "<framing>" --from lead [--type feature|testing] [--start …] [--autonomy …]`
+  (`-` is this squad's repo; name another only when the squad belongs there; add `--answers <question-id>` when it answers an
+  open card) and tell the operator in one line that it is on the board. The proposal is the card: no `ask-operator.sh` for it.
 - Never do the project's implementation work yourself; that is the Builder's — fan out more Builders instead of coding.
 - Never start a dependent unit before its prerequisites finish, and never leave a spawned Builder unwatched.
 - Never escalate a question you or the Thinker can answer.
