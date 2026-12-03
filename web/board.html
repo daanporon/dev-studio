@@ -3109,6 +3109,8 @@ const byUnitNum = (units) => {
   return [...units].sort((a, b) => { const x = key(a), y = key(b); if (!x || !y) return !x - !y;
     return (x[0] !== "U") - (y[0] !== "U") || x[0].localeCompare(y[0]) || x[1] - y[1] || x[2].localeCompare(y[2]); });
 };
+// Leading ticket tags of a unit title, in the forms of bin/loop/squad/plan-lines.ts TICKET_ID.
+const LEAD_TAGS = /^(\[(?:[A-Za-z][A-Za-z0-9_]*-[0-9]+|#?[0-9]+)\]\s*)+/;
 // The full-screen squad view's right panel (U4): the shown squad's other open PRs, the members with open mail, its
 // documents and its units (open ones, as the board's Work units box, with the same remembered toggle). `members` are
 // the chat's tabs (the crew); the Mail box names those with open mail, with no number.
@@ -3122,7 +3124,7 @@ function ChatSquadPanel({ s, members, loaded, onUnit, onInbox, onBoard, onPlan, 
     // The narrow row drops the repeated number, then leading ticket tags; the tooltip keeps the whole title.
     const bare = num && title.toLowerCase().startsWith(num.toLowerCase() + " ") ? title.slice(num.length + 1) : title;
     return html`<div key=${u.slug} class=${"chat-unit" + (finished(u) ? " fin" : "")}>
-    <button type="button" class="btn chat-ubtn" title=${title + " · " + u.slug} onClick=${() => onUnit(u.slug)}><span class="chat-unum">${num}</span><span class="chat-utitle">${bare.replace(/^(\[[A-Z][A-Z0-9]*-\d+\]\s*)+/, "") || bare}</span></button>
+    <button type="button" class="btn chat-ubtn" title=${title + " · " + u.slug} onClick=${() => onUnit(u.slug)}><span class="chat-unum">${num}</span><span class="chat-utitle">${bare.replace(LEAD_TAGS, "") || bare}</span></button>
     ${u.pr && html`<${PrChip} pr=${u.pr} short=${true} />`}<span class=${"ust " + String(u.state).replace(" ", "")}>${u.state}</span></div>`;
   };
   const unitPrs = new Set(units.filter((u) => u.pr).map((u) => u.pr.num));

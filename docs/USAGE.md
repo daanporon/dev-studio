@@ -802,7 +802,7 @@ screen, so there is no button.
 as the squad switcher, one click to switch. For a squad (not the Studio) a right panel shows its other
 open PRs, the members with open mail, its documents and its units, and ends with **Open on board ↗**;
 **Squad ▸** in the title folds it, and the board remembers that. The units are the open ones, in number
-order (a click opens the unit over the chat; a leading ticket tag such as `[ABC-123]` is left to the
+order (a click opens the unit over the chat; a leading ticket tag such as `[ABC-123]` or `[#12]` is left to the
 tooltip); **show N finished** adds the rest, and the board's Work units box shares that choice at once. The squad's ⋯ menu sits in the title too (full screen above 600 px). A member's mail count on a
 tab, in the box, full screen or on a phone, opens that member's inbox over the chat. Escape closes only
 the topmost layer.

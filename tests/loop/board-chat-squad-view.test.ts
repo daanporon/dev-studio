@@ -138,11 +138,13 @@ test("the panel lists open units as the board does; show N finished lists all by
 test("a panel row drops leading ticket tags; the tooltip keeps them, and a title that is only a tag stays", async () => {
   const unit = (n: number, title: string) => ({ slug: "u" + n + "-x", title, state: "planned", deps: [] });
   const kept = ALPHA.units;
-  ALPHA.units = [unit(1, "[PRD-26617] Demo seed XvP step"), unit(2, "[PRD-1]"), unit(3, "U3 [PRD-2] [AB2-3] two tags"), unit(4, "keep [PRD-4] inside")] as any;
+  ALPHA.units = [unit(1, "[PRD-26617] Demo seed XvP step"), unit(2, "[PRD-1]"), unit(3, "U3 [PRD-2] [AB2-3] two tags"), unit(4, "keep [PRD-4] inside"),
+    unit(5, "[prd-12] lower"), unit(6, "[12] bare number"), unit(7, "[#12] hash number"), unit(8, "[A_B-3][#4] both"), unit(9, "[12] [#12]"), unit(10, "[wip] a word")] as any;
   const t = await open({}, { "chat:full": true });
   try {
     await t.squadChat("alpha");
-    expect(t.all(".chat-panel .chat-utitle").map((x) => x.textContent)).toEqual(["Demo seed XvP step", "[PRD-1]", "two tags", "keep [PRD-4] inside"]);
+    expect(t.all(".chat-panel .chat-utitle").map((x) => x.textContent)).toEqual(["Demo seed XvP step", "[PRD-1]", "two tags", "keep [PRD-4] inside",
+      "lower", "bare number", "hash number", "both", "[12] [#12]", "[wip] a word"]);
     expect(t.all(".chat-panel .chat-ubtn")[0].getAttribute("title")).toBe("[PRD-26617] Demo seed XvP step · u1-x");
   } finally { ALPHA.units = kept; await t.close(); }
 });
