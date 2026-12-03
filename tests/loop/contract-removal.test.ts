@@ -19,7 +19,7 @@ import { Loop } from "../../bin/loop/core/tick.ts";
 import { git } from "../../bin/loop/io/worktrees.ts";
 import { cleanupAct, CLEANUP_ACT } from "../../bin/loop/fulfil/cleanup-act.ts";
 import { fakeProc, UID } from "./cleanup-fixture.ts";
-import { intents, pause } from "../../bin/loop/pause/pause.ts";
+import { actionBlock, actionTargets, actionVersion, gateBlock, intents, pause } from "../../bin/loop/pause/pause.ts";
 import { contractRemoveTree } from "../../bin/loop/squad/removal.ts";
 import { studioOn } from "./studio-on.ts";
 
@@ -228,6 +228,26 @@ describe("a squad on a contract backend removes through its provider (U11c)", ()
     const ev = r.s.db.query("SELECT payload FROM events WHERE kind = 'member_suspended' AND member = ? ORDER BY id DESC").get(String(b.wt)) as Row;
     expect(String(ev.payload)).toContain("archived: worktree removed");
     expect(refusals()).toEqual([]);
+  });
+
+  test("a project pause holds a suspend's removal; clearing it lets the same removal run", async () => {
+    const { r, b, path, branch, refusals } = await suspended();
+    r.s.pause({ scope: "project", project: "fx" }, { source: "manual", by: "test" });
+    for (let i = 0; i < 6; i++) await r.tick();
+    const a: Action = { project: "fx", squad: SQ, member: String(b.wt), subject: `member:${b.id}`, kind: "member.close",
+      episode: "close:remove:suspended:1", payload: { id: Number(b.id), phase: "remove", why: "suspended" } };
+    expect(actionBlock(r.s, a)).toBe("paused");
+    expect(gateBlock(r.s, { targets: actionTargets(r.s, a), version: actionVersion(r.s, a), removal: true })).toBe("paused");   // the lower fences
+    r.s.upsert("episodes", { project: "fx", subject: a.subject, kind: "action:member.close" }, { squad: SQ, episode_key: a.episode, state: "acted", action: JSON.stringify({ action: a, tries: 0 }), started_at: r.now(), observed_at: r.now(), source: "loop" });
+    await r.act.act(a, r.x());
+    await r.act.drain();
+    expect(r.s.get("episodes", { project: "fx", subject: a.subject, kind: "action:member.close" })!.state).toBe("pending");
+    expect(live(r.contract, path)).toHaveLength(1);
+    expect(existsSync(path)).toBe(true);
+    expect(refusals()).toEqual([]);
+    r.s.resume({ scope: "project", project: "fx" });
+    for (let i = 0; i < 10 && tree(r.s, path)?.gone_at == null; i++) await r.tick();
+    await removedByProvider(r, path, branch);
   });
 
   test("a suspend's removal made before the pause version moved waits: nothing is closed, removed or refused", async () => {
