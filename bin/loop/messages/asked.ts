@@ -202,10 +202,7 @@ export function newAnswerCount(s: Store, o: { project?: string } = {}): number {
  *  gets `read_at`. Returns the roots that had unseen answers (the chip drops by that many); a follow-up's id, or a
  *  question of another project, is left alone. */
 export function markSeen(s: Store, ids: number[], o: { project?: string } = {}, at = Math.floor(Date.now() / 1000)): number[] {
-  const roots = [...new Set(ids)].filter((id) => Number.isInteger(id) && id > 0).filter((id) => {
-    const m = s.get("messages", { id }) as Row | null;
-    return m && isAsked(m) && m.reply_to == null && (!o.project || m.project === o.project);
-  });
+  const roots = rootsOf(s, ids, o).map((m) => Number(m.id));
   if (!roots.length) return [];
   const rows = s.db.query(`${THREAD(` AND m.id IN (${roots.map(() => "?").join(",")})`)} SELECT a.id, a.project, a.squad, th.root FROM th
     JOIN messages a ON ${ANSWER_OF("th.qid")} WHERE a.read_at IS NULL ORDER BY a.id`).all(...roots) as Row[];
@@ -238,14 +235,12 @@ function writeCleared(s: Store, kind: "asked_cleared" | "asked_restored", roots:
  *  answer or follow-up (HIDDEN). Returns the roots it cleared; a follow-up's id, or a question of another project (or
  *  squad, when given), is left alone (as markSeen does). Nothing is deleted. */
 export function clearAsked(s: Store, ids: number[], o: Scope = {}, at = now()): number[] {
-  const roots = rootsOf(s, ids, o);
-  return roots.length ? writeCleared(s, "asked_cleared", roots, at) : [];
+  return writeCleared(s, "asked_cleared", rootsOf(s, ids, o), at);
 }
 
 /** The operator brings these cleared cards back: `cleared_at` is NULL again. Returns the roots that were cleared. */
 export function restoreAsked(s: Store, ids: number[], o: Scope = {}): number[] {
-  const roots = rootsOf(s, ids, o).filter((m) => m.cleared_at != null);
-  return roots.length ? writeCleared(s, "asked_restored", roots, null) : [];
+  return writeCleared(s, "asked_restored", rootsOf(s, ids, o).filter((m) => m.cleared_at != null), null);
 }
 
 /** Clear every shown card whose state is `answered` (of `project` and `squad` when given), not just one page of them. */
