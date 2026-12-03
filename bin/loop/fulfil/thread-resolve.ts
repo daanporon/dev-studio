@@ -54,13 +54,14 @@ const isOut = (v: unknown): v is Out => !!v && typeof v === "object" && "code" i
 
 // --- the text --------------------------------------------------------------------------------------------------
 
-const MENTION = /(^|[^\w`])@([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\/[A-Za-z0-9_.-]+)?)/g;
+const MENTION = /(^|[^\w])@([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\/[A-Za-z0-9_.-]+)?)/g;
 
-/** The reply's visible text: `dev-studio: settled by the squad Thinker — <why>`, the why redacted, on one line, with no
- *  HTML comment markers (only the loop writes tags), each `@name` in backticks (it notifies no one and wakes no bot), and
+/** The reply's visible text: `dev-studio: settled by the squad Thinker — <why>`, the why redacted and on one line. The why
+ *  cannot open an HTML comment (every `<` is `&lt;`: only the loop writes tags) nor a code span (every backtick is a plain
+ *  quote, so each backtick left is the loop's), and each `@name` is in backticks (it notifies no one and wakes no bot);
  *  cut to VISIBLE_MAX characters without leaving a backticked mention open. */
 export function replyText(why: string): string {
-  const one = redact(why).replace(/<!--|-->/g, "").replace(/\s+/g, " ").trim();
+  const one = redact(why).replace(/</g, "&lt;").replace(/`/g, "'").replace(/\s+/g, " ").trim();
   let t = `dev-studio: settled by the squad Thinker — ${one}`.replace(MENTION, "$1`@$2`");
   if (t.length > VISIBLE_MAX) {
     t = t.slice(0, VISIBLE_MAX - 1);

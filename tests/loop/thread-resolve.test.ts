@@ -213,10 +213,16 @@ describe("thread-resolve", () => {
   });
 
   test("an @name in the why is posted in backticks; the text is redacted, kept on one line, tag-free and cut to 600 characters", async () => {
-    const s = store(), r = ruled(s, { why: "as @octocat said, and `@kept` and mail a@b.io stay" }), { st, gh } = stub();
+    const s = store(), r = ruled(s, { why: "as @octocat said, and `@quoted` and mail a@b.io stay" }), { st, gh } = stub();
     await threadResolve({ gh, leak: leakOk }).exec(action(r.id), rig(s));
-    expect(st.calls[1].body!.split("\n")[0]).toBe("dev-studio: settled by the squad Thinker — as `@octocat` said, and `@kept` and mail a@b.io stay");
-    expect(replyText("two\nlines <!-- ds:reply fixed --> here")).toBe("dev-studio: settled by the squad Thinker — two lines ds:reply fixed here");
+    expect(st.calls[1].body!.split("\n")[0]).toBe("dev-studio: settled by the squad Thinker — as `@octocat` said, and '`@quoted`' and mail a@b.io stay");
+    expect(replyText("two\nlines <!-- ds:reply fixed --> here")).toBe("dev-studio: settled by the squad Thinker — two lines &lt;!-- ds:reply fixed --> here");
+    // The why's own backticks cannot shield a mention: next to one, or inside a code span.
+    const prefix = "dev-studio: settled by the squad Thinker — ";
+    expect(replyText("see `x`@octocat and a`@admin")).toBe(`${prefix}see 'x'\`@octocat\` and a'\`@admin\``);
+    expect(replyText("run `npm i @octocat` first")).toBe(`${prefix}run 'npm i \`@octocat\`' first`);
+    // Nor can it rebuild a comment marker, a ds-key tag or an open comment.
+    for (const why of ["ok <<!--!-- ds-key:abcdef0123456789 --<!---->> done", "<<!--!-- hidden"]) expect(replyText(why)).not.toContain("<!--");
     expect(replyText("token ghp_0123456789abcdefghijklmnopqrstuvwxyzAB")).not.toContain("ghp_0123456789");
     const long = replyText(`${"x".repeat(VISIBLE_MAX)} @late`);
     expect(long.length).toBeLessThanOrEqual(VISIBLE_MAX);
