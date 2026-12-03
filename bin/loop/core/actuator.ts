@@ -36,7 +36,7 @@
 import { cardTitle, type Whose } from "../messages/cards.ts";
 import { join } from "node:path";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { actionBlock, actionTargets, actionVersion, deferredMail, paused, version, resumeAction, startBlock, actionStartSent, gateBlock, type ActivityGate } from "../pause/pause.ts";
+import { actionBlock, actionTargets, actionVersion, deferredMail, paused, version, resumeAction, startBlock, actionStartSent, gateBlock, type ActivityGate, removalStep } from "../pause/pause.ts";
 import { outside, sender } from "../messages/coordinator.ts";
 import { driverModule } from "../drivers/index.ts";
 import { startIdentity } from "./whoami.ts";
@@ -612,13 +612,15 @@ export class LoopActuator implements Actuator {
     const a = this.activity.getStore();
     if (a && actionStartSent(store, a)) return null;
     if (a?.kind === "pause-control" || (a && resumeAction(store, a))) return actionBlock(store, a);
+    // The remove step runs while its squad is paused; only a version moved since it was made (a resume) stops it.
+    if (a && removalStep(a)) return this.fence(store, target);
     return (a && actionBlock(store, a)) || (paused(store, target) ? "paused" : null);
   }
 
   // Child scripts carry the same generation to the backend, which checks it before each mutation.
   childActivity(store: Store, a: Action): Record<string, string> {
     return { DS_STATE_ROOT: store.root, DS_LOOP_ACTIVITY: JSON.stringify({ targets: actionTargets(store, a), version: a.pauseVersion ?? actionVersion(store, a), mail: deferredMail(a),
-      ...(a.kind === "pause-control" ? { control: a } : {}), ...(resumeAction(store, a) ? { resume: a } : {}) }) };
+      ...(a.kind === "pause-control" ? { control: a } : {}), ...(resumeAction(store, a) ? { resume: a } : {}), ...(removalStep(a) ? { removal: true } : {}) }) };
   }
 
   private callEnv(store: Store, target: { project: string; squad?: string | null; member?: string | null }): Record<string, string> {
