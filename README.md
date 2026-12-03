@@ -78,8 +78,8 @@ what each squad did.\
 
 **Safe by default**\
 A scope change, parking work, closing a squad, or anything about cost, secrets or
-access is never a squad's call alone, even on `lfg`. A guard hook in role worktrees
-blocks broad process kills, and `ds doctor` checks that a host is ready.\
+access is never a squad's call alone, even on `lfg`. In Claude role worktrees that
+`/ds-update` has armed, a guard hook blocks broad process kills. `ds doctor` checks a host.\
 → [Autonomy](docs/settings.md#autonomy-checkpoints-vs-fire-and-forget) ·
 [`ds doctor`](docs/USAGE.md#is-this-host-ready-ds-doctor)
 
@@ -127,7 +127,7 @@ Slash commands you type in the Studio:
 |---|---|
 | `/ds-start-squad <topic>` | Start a squad on a topic |
 | `/ds-board` | Show the board |
-| `/ds-q` | Answer a squad's open questions |
+| `/ds-q` | Answer a squad's open questions (typed in its Lead or Thinker, not the Studio) |
 | `/ds-pause`, `/ds-resume` | Stop work and keep its worktrees, then carry on |
 | `/ds-suspend <topic>` | Remove a squad's worktrees, keep its state and branches |
 | `/ds-restart` | Start roles fresh: a project, a squad or one role |
