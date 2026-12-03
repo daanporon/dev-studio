@@ -154,8 +154,10 @@ test("a paused member's mail is held, not counted; a pausing member's mail still
   expect(squad.messages.map((m: any) => m.state).sort()).toEqual(["held", "waiting", "waiting", "waiting"]);
   // An unread question is both unread and waiting: one held row.
   s.db.run("INSERT INTO messages (project, squad, to_role, to_suffix, from_role, subject, body, needs_reply, sent_at, key) VALUES ('p', 'a', 'builder', 'u1', 'operator', 'q', 'b', 1, 1800000900, 'held-q')");
+  // A question read before the pause and never answered is waiting only: held too.
+  s.db.run("INSERT INTO messages (project, squad, to_role, to_suffix, from_role, subject, body, needs_reply, sent_at, read_at, key) VALUES ('p', 'a', 'builder', 'u1', 'operator', 'q2', 'b', 1, 1800000901, 1800000902, 'held-q2')");
   s.close();
   r = read();
-  expect([r.inbox.unread, r.inbox.reply_due, r.inbox.held]).toEqual([0, 0, 2]);
+  expect([r.inbox.unread, r.inbox.reply_due, r.inbox.held]).toEqual([0, 0, 3]);
   expect([r.bm.unread, r.bm.reply_due]).toEqual([0, 0]);
 });

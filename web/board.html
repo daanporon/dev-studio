@@ -3445,7 +3445,7 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
         </div>
         ${err && html`<span class="err">${err}</span>`}${note && html`<span class="info">${note}</span>`}
       </div>
-      ${panel && html`<${ChatSquadPanel} key=${project + "/" + topic} s=${squad} members=${members} loaded=${!!data} onUnit=${setUnitAt} onInbox=${(m) => setInbox({ wt: m.wt, label: m.label })} onBoard=${() => onBoard(project, topic)} onPlan=${onPlan} toast=${toast} />`}
+      ${panel && html`<${ChatSquadPanel} key=${project + "/" + topic} s=${squad} members=${members} loaded=${!!data} onUnit=${setUnitAt} onInbox=${openInbox} onBoard=${() => onBoard(project, topic)} onPlan=${onPlan} toast=${toast} />`}
     </div>
     ${(unit || inbox) && html`<div class="chat-over" ref=${over}>${unit
       ? html`<${UnitDetails} key=${unit.slug} s=${squad} u=${unit} toast=${toast} onClose=${() => setUnitAt("")} onShow=${onShowMember} onPlan=${onPlan} planOpen=${planOpen} openChat=${openChat} />`
