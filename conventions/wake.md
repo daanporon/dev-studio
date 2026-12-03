@@ -4,7 +4,8 @@ A standing agent (a Lead, a Thinker, the Studio) has to act on things that arriv
 isn't looking: a message in its inbox, a worker that died silently. An LLM can't hold a
 foreground loop open forever, so "just watch in a loop" is not enough — the loop stops when
 the turn ends. So something outside the turn wakes it: on a squad the dev-studio loop runs, the
-loop's poke; otherwise, and for the Studio, Orca's push plus the rewake Stop hook.
+loop's poke; on a squad it does not run, Orca's push plus the rewake Stop hook. The Studio has the
+rewake hook, and the loop also types a few lines into it (such as a reload).
 
 ## Two wakes: Orca's push-on-idle (primary) + a poll-with-gaps Stop hook (fallback)
 
