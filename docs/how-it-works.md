@@ -1,31 +1,33 @@
 # How it works
 
 The longer version of the [README](../README.md): one topic end to end, then
-what is inside a squad. It is built as instruction-sets, conventions, and thin
-bash helpers over the native `orca` CLI — not new infrastructure.
+what is inside a squad. It is built as instruction sets, conventions, a loop (one
+Bun daemon) and the scripts the roles call. It runs terminals through one of four
+backends: Orca (the default), `orca-lite`, tmux or herdr
+([Which backend to pick](USAGE.md#which-backend-to-pick)).
 
 ## A full run of one topic
 
 | # | Step | Who | Board shows |
 |---|---|---|---|
-| 1 | **Start** — `/ds-start-squad <topic>` in the Studio creates the squad's Run, a Lead and a Thinker, each in its own worktree. | **you** | running |
-| 2 | **Brainstorm and plan** — you talk the topic through with the Thinker; it turns it into a plan of units (one PR each) with their build order, and scores the topic and each unit (which decides the models). | **you** + Thinker | running |
-| 3 | **Approve the plan** — on the board and in the Thinker's terminal, or visually in Lavish. Approve, or ask for changes and go back to 2. Nothing is built before this. | **you** | waiting on you |
-| 4 | **Build** — the Lead starts Builders, in parallel where the order allows, each on the freest account that has its model. Each Builder implements with tests, simplifies, gets an independent code review, opens the PR. The loop then reads the PR and pokes the Builder about anything not merge-ready, until every required check is green. | Lead + Builders | running |
-| 5 | **Test and fix** — the Thinker decides whether the change is worth testing (borderline: it asks you — auto / by hand / skip). A Tester runs its scenarios. Blocking bugs become fix units (at most two fix → retest rounds, then it comes to you); minor bugs become held follow-up units. | Thinker + Tester | running |
-| 6 | **Done and close** — the Lead pings you. You triage the held follow-ups (file / fix now / drop), then `/ds-close-squad`: worktrees removed, squad archived off the board, unmerged branches kept. | **you** | done |
+| 1 | **Start** — `/ds-start-squad <topic>` in the Studio, or **Start squad** on the board, starts a Lead and a Thinker, each in its own worktree. | **you** | running |
+| 2 | **Brainstorm and plan** — the Thinker first picks how to start: plan, brainstorm, ask, investigate or fix. You talk the topic through with it; it turns it into a plan of units (one PR each) with their build order, and scores the topic and each unit (which decides the models). | **you** + Thinker | running |
+| 3 | **Approve the plan** — on the board, or visually in Lavish. Approve, or ask for changes and go back to 2. Nothing is built before this. | **you** | waiting on you |
+| 4 | **Build** — the Lead orders the units, and Builders start in parallel where the order and the seats allow, each on an account with room for its model. Each Builder implements with tests, simplifies, gets an independent code review and opens the PR. The loop then reads the PR and pokes the Builder about anything not merge-ready. At merge-ready the Lead merges the PR, or the loop does with `auto_merge` set; a review or sign-off the repo requires from a person reaches you as a question. | Lead + Builders | running |
+| 5 | **Test and fix** — the Thinker decides whether the change is worth testing (borderline: it asks you — auto / by hand / skip). A Tester runs its scenarios. Blocking bugs become fix units (at most two fix → retest rounds, then it comes to you); minor bugs are fixed in the squad too, and parking one asks you first. The Thinker keeps a **Try it** page with the steps you can check yourself. | Thinker + Tester | running |
+| 6 | **Done and close** — the Lead marks the squad done and pings you. A feature squad needs a current Try it page for that. You press **Close squad** (or `/ds-close-squad`): worktrees removed, squad archived off the board, branches and PRs kept. | **you** | done |
 
-At any point you can suspend a squad (frees its terminal slots, keeps state, branches and
-conversations) and resume it later, or restart a role that went wrong. An `lfg` squad skips
-step 3: it decides, logs the assumption and carries on.
+At any point you can pause a squad (stops its agents), suspend it (removes its worktrees, keeps
+state, branches and conversations) and resume it later, or restart a role that went wrong. An `lfg`
+squad skips step 3: it decides, logs the assumption and carries on.
 
 Details in `../roles/thinker.md`, `../roles/tester.md`, and `../conventions/squad-types.md`.
 
 ## Inside a squad
 
-- **Lead** — the hub. It owns the squad's Orca Run, so every blocking question lands with
-  it, and it is the only role that writes the squad's state file the board reads. You never
-  touch its Builders; the roles never message each other directly.
+- **Lead** — the hub. Every blocking question from its team lands with it (on the `orca` backend
+  it owns the squad's Orca Run), and it keeps the squad's state file the board reads. You never
+  touch its Builders.
 - **Thinker** — plans the topic, answers forwarded questions on its own inbox, decides what
   to test and which bugs block.
 - **Builder** — one per unit; builds *and* ships it end to end. One unit = one PR.
@@ -46,7 +48,7 @@ flowchart LR
     Lead -->|starts when needed| OnDemand
     Lead -->|status, questions| State
     State -.->|read| Board
-    Builders -->|PR, local full run| GitHub
+    Builders -->|PR| GitHub
 ```
 
 Each role runs on its own configurable model — see [Models and accounts](#models-and-accounts).
@@ -71,7 +73,8 @@ flowchart LR
 Every answer goes back through the Lead. Messages don't interrupt anyone: a message is a row
 in `loop.db`, and the loop pokes the receiver once per batch when it is idle (for a squad the
 loop does not run, Orca's push-on-idle and a rewake hook that peeks every 20 s do the same). The
-Lead also checks on a Builder that sits idle for 15 minutes without finishing its unit.
+loop also nudges a Builder that sits idle with an open unit and no PR (after 20 minutes,
+`stale_min`), and then tells its Lead.
 
 | The squad decides | Always goes to you |
 |---|---|
@@ -80,12 +83,12 @@ Lead also checks on a Builder that sits idle for 15 minutes without finishing it
 | Fixing bugs inside the squad's own work | Anything stored for later: held units, tickets, issues |
 | Unit order and which units run in parallel | Whether a borderline change is worth testing |
 | Up to two fix and retest rounds on blocking bugs | A blocking bug still open after two rounds |
-| Nudging or restarting a stuck Builder | Closing the squad and triaging minor follow-ups |
+| Nudging or restarting a stuck Builder | Closing the squad |
 
 ## Models and accounts
 
 Models are configuration, not code: `../conventions/roles.conf` holds the shared default (one
-`name agent model spawn [effort] [fallbacks]` line per role, rationale in
+`name agent model spawn [effort] [fallbacks] [plan] [return]` line per role, rationale in
 `../conventions/models.md`), and `/ds-roles` writes a per-project override.
 
 - **Per role.** Every role has its own model and an optional ordered list of fallback
@@ -105,11 +108,12 @@ Models are configuration, not code: `../conventions/roles.conf` holds the shared
   `builder-<tier>-babysit` row (sonnet), with a prompt naming the unit, branch, PR and journal.
   The babysitter makes checks green, answers review threads, rebases, re-runs the review after
   each fix and runs `finish-unit.sh` at merge-ready. A Builder is babysat once per unit.
-- **Accounts.** Every start (`spawn-squad`, `add-role`, via `../bin/ds pick`, the loop's picker) tries the
-  role's own model on each account of its agent, the one resetting soonest with room first, then each fallback in
-  order. An account is skipped when its session window or (for the top models) weekly cap is
-  ≥95% used, or a limit is still running; unknown usage counts as free. Nothing free: a
-  Builder's unit waits for the earliest reset, and `spawn-squad` refuses with the time.
+- **Accounts.** For every start the loop's picker (`bin/ds pick` prints its answer) tries the
+  role's own model on each account of its agent, the one resetting soonest with room first, then
+  each fallback in order. An account is skipped when it is switched off, a limit is still running,
+  its weekly usage is at 95% (Claude and Muse), or the new member's expected load would not fit
+  under 95% of its session window; unknown usage counts as free. Nothing free: the start waits
+  for the earliest reset, and the board shows what it waits for.
 - **Limits mid-run.** The loop notices a worker stuck at a cap, picks again with its account
   counted as full, and either **switches** it to another account or model (keeping its
   conversation) or **parks** it until the reset. It alerts you if the Studio itself runs out
@@ -119,8 +123,9 @@ Models are configuration, not code: `../conventions/roles.conf` holds the shared
   the provider's notice and billing link: **Fixed** ends the hold, **Switch it off** turns the
   account off. The card clears itself when the hold ends or nobody is stuck; when everyone moved
   off, a note says where. The Accounts row reads `out of credits` with the link.
-- **On the board.** One card per account with session and weekly usage bars and reset times;
-  each crew row names its account and whether it runs on a fallback; per-worker token spend.
+- **On the board.** The Accounts section shows each login's 5-hour and 7-day usage and reset times;
+  each crew row names its account and whether it runs on a fallback; units and squads show their
+  token spend.
 
 ```mermaid
 flowchart LR
@@ -171,9 +176,9 @@ How one tick works, what `loop.db` holds and how to find out why something is st
 - **Notes** (`../conventions/learnings.md`) — every role start spec carries the command that prints that role's per-project notes (`../bin/role/notes.sh`) and the trigger to add one.
 - **Shipping** (`../conventions/ship-modes.md`) — per project: `ce-pipeline` (default; the Builder ships via `ce-work` → `ce-simplify-code` → `review-unit.sh` (`ce-code-review`) → PR; the loop then pokes it until the PR is merge-ready), `no-mistakes`, `direct-PR`, or `local-only`. No mode skips the repo's own CI, branch protection or required checks.
 - **Sequencing** (`../conventions/sequencing.md`) — the Lead orders its units from the Thinker's plan.
-- **Backend** (`../conventions/backend.md`) — all `orca` access is behind one adapter; swappable via `BACKEND=`.
-- **Orca notes** (`orca-notes.md`) — durable facts about the Orca backend (the long-poll cap, nested-worker-depth, sender-terminal requirement) + the Orca-source improvement ideas we considered. Read before debugging a runtime stall. Recovery runbook in `ds-revive-notes.md`; the 2026-10-09 recovery retrospective + follow-up fixes (path-based id resolution, etc.) in `incident-2026-10-09-orca-recovery.md`.
-- **Learnings** (`../conventions/learnings.md`) — compound via `ce-compound` into each project's `docs/solutions/` *and* this system's own, so both the projects and the orchestrator get smarter.
+- **Backend** (`../conventions/backend.md`) — terminals sit behind one adapter per backend. A project picks one with `ds up <project> --backend <name>`, and its Studio and squads all use it.
+- **Orca notes** (`orca-notes.md`) — durable facts about the Orca backend (the long-poll cap, nested-worker-depth, sender-terminal requirement) and the Orca-source improvement ideas we considered. Read before debugging a runtime stall.
+- **Learnings** (`../conventions/learnings.md`) — `ce-compound` writes a project's lessons into that project's `docs/solutions/`, and lessons about dev-studio into this repo's, so both the projects and the orchestrator get smarter.
 
 ## Demo board
 
