@@ -710,10 +710,11 @@ this browser, so the next chat and a reload open the same way. On a phone the pa
 screen, so there is no button.
 
 **Full screen is the squad view.** On a window at least 900 px wide, a left column lists the same entries
-as the squad switcher, one click to switch. For a squad (not the Studio) a right panel shows its units
-(a click opens the unit over the chat), its other open PRs, the members with open mail and its
-documents, and ends with **Open on board ↗**; **Squad ▸** in the title folds it, and the board remembers
-that. The squad's ⋯ menu sits in the title too (full screen above 600 px). A member's mail count on a
+as the squad switcher, one click to switch. For a squad (not the Studio) a right panel shows its other
+open PRs, the members with open mail, its documents and its units, and ends with **Open on board ↗**;
+**Squad ▸** in the title folds it, and the board remembers that. The units are the open ones, in number
+order (a click opens the unit over the chat); **show N finished** adds the rest, and the board's Work units
+box shares that choice. The squad's ⋯ menu sits in the title too (full screen above 600 px). A member's mail count on a
 tab, in the box, full screen or on a phone, opens that member's inbox over the chat. Escape closes only
 the topmost layer.
 
@@ -766,6 +767,7 @@ running (`--keep-started`). It files one request; the loop runs the command abov
 Ask a running squad member a question without opening its chat, and read the answer later. A question is a row in
 loop.db, so the agent gets it after a busy spell, a reload or a restart, and it answers with `ds msg reply <id>`
 into a record, not into the chat. Ask from the board, `ds ask <squad> <role> "<question>"` or an MCP client.
+`ds ask` is yours (or the Studio's): a squad role is refused and told to ask its Lead with `orch.sh ask`.
 `ds asked` prints each answer as `answer #<id>`, with a thread's follow-ups and their answers under the question, oldest first;
 `ds ask --follow-up <answer id> "<text>"` (or the MCP `ask` tool's `follow_up`) follows up on the newest answer of a
 thread as the board's Follow up box does, to the same member, and refuses the same cases (a thread still waiting, an older
