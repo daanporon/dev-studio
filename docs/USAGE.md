@@ -2,8 +2,9 @@
 
 A personal way to run many topics of work in parallel while staying in control: a
 **Studio** is your thinking home with a glanceable board, and from it you spawn
-per-topic **Squads** of role worktrees. It runs on Orca today — the only backend
-implemented — behind a swappable backend interface.
+per-topic **Squads** of role worktrees. Their terminals run on one of four backends:
+Orca (the default), `orca-lite`, tmux or herdr. Claude, Codex and Muse have a launch
+line on all four ([Which backend to pick](#which-backend-to-pick)).
 
 This page is the step-by-step reference behind the README: install once, bring
 up a project, spawn squads, read the board. For the concepts (how one topic
@@ -245,8 +246,9 @@ Studio on `<x>` in a new worktree, closes the old one and switches the project. 
 is open (a paused one too), so close them first. The squads you start afterwards run on `<x>`; the Studio always follows
 the project's backend (`conventions/backend.md`).
 
-**What still needs Orca.** Codex and Muse run only on `orca`: a project on another backend
-launches Claude only, and a roster row naming another agent is refused when you pick the backend. Accounts do not
+**What still needs Orca.** The main host: `bin/host/install.sh` checks for a reachable Orca runtime there, whatever
+the backend. The agents do not: Claude, Codex and Muse have a launch line on all four backends. A
+[side host](#join-a-side-host) needs no Orca; it starts Claude and Muse, but no Codex. Accounts do not
 need Orca: the list, `ds account add` and the skills install (`bin/host/install-skills.sh`) work from loop.db
 ([Accounts](#accounts)). To try two backends
 on one repo, follow [backends/side-by-side.md](backends/side-by-side.md).
@@ -629,6 +631,74 @@ list, with `+N` when there are more (the badge's tooltip names them). The chip o
 else on the row opens the unit's details window, whose **More info** row lists every link. A link's label is its Linear or Jira
 ticket id, `owner/repo#n` for a GitHub issue or pull request, else the host name. Only `http://` and `https://` links are shown.
 
+### Try it page and the Documents box
+
+A squad's detail has a **Documents** box, and so does the right panel of the full-screen chat. It groups
+the squad's **Debrief**, its **Try it** page, its **Plans** and its **Review pages**. A click opens one.
+Long groups show ten, then **show all**.
+
+The **Try it** page holds the steps to check a squad's work yourself: where to go, what to do and what you
+should see. The Thinker keeps it current in `state/<project>/squads/<topic>-try-it.md`, newest update first.
+When there is nothing to try by hand, it says so and why. A feature squad cannot be marked done without a
+current page. The page stays with the archived squad.
+
+### Ticket links
+
+A unit can link to your tracker in two ways:
+
+- **`ticket_url`**: set the tracker's address once, with `{id}` where the ticket goes. A unit whose title
+  starts with `[ID]`, or ends with a single `[ID]`, then gets a link chip.
+
+  ```sh
+  bin/ds config set your-app limits.conf ticket_url 'https://tracker.example/issue/{id}'
+  ```
+
+- **`Link:`**: a line under a unit in the plan, with up to five `http://` or `https://` addresses
+  (`conventions/plan-shape.md`). Only these lines reach the Builder.
+
+Neither the loop nor a Builder changes the ticket itself. Settings: [`settings.md`](settings.md#limits-thresholds-the-board-and-loop-use).
+
+### Board settings tabs
+
+**⚙ Settings** in the board's header opens the settings window (`#settings/<tab>` links to one tab):
+
+| Tab | What you do there |
+|---|---|
+| General | The project's limits, with a search box, and the desktop notifications switch |
+| Roles | Each role's agent, model, effort and fallbacks ([Configure roles and models](#configure-roles-and-models)) |
+| Skills | The skills and MCP servers each role loads; a change applies at that role's next start |
+| Pins | The role and project pins in force, each with **Clear** |
+| Accounts | Add, switch off or move a login ([Accounts](#accounts)) |
+| Hosts | Side hosts and their machine keys ([Join a side host](#join-a-side-host)) |
+| Doctor | The last stored result of each host's checks |
+| MCP | The MCP clients allowed in, read-only or full, when each was last used, and **Remove**. Add one from a terminal ([Connect an MCP client](#connect-an-mcp-client)) |
+| Danger zone | Remove the project ([Remove a project](#remove-a-project)) |
+
+**Export** and **Import** in the same window copy settings between projects. Every setting is described in
+[`settings.md`](settings.md): [skills](settings.md#skills-and-mcp-servers-what-each-roles-session-loads),
+[pins](settings.md#pins-an-override-for-a-member-a-squad-a-role-or-the-project) and
+[import](settings.md#copy-settings-with-the-boards-import-and-export).
+
+## Squad priority: focus and lanes
+
+**Focus** puts one squad first. While every Builder seat is taken, the focus squad's queued units get the
+next free seat, after urgent units and units that block started work. It never gets all the seats: the last
+one still goes to the oldest unit. A project has one focus squad at most, and it must be a live feature
+squad. Set it from the squad's ⋯ menu, or:
+
+```sh
+bin/ds focus your-app add-login     # --clear removes it; with no squad it prints the focus
+```
+
+**Lanes** let small units run beside the big ones. With `max_light_builders` above 0, units marked
+`Lane: light` on their plan line get that many extra Builder seats on top of `max_builders`. A light unit
+that uses more than `light_lane_cpu_h` CPU-hours counts as a normal one from then on. The Thinker marks
+the lane from the project's shared rules (`bin/role/lane-rules.sh <project> print`), and
+`bin/ds lanes your-app` shows how units under each rule turned out.
+
+Settings (`focus_squad`, `max_builders`, `max_light_builders`, `light_lane_cpu_h`):
+[`settings.md`](settings.md#limits-thresholds-the-board-and-loop-use).
+
 ## Recover a wedged or dead role
 
 A worker can get stuck (looping, parked on a prompt) and still read `working`, or the
@@ -771,6 +841,11 @@ into a record, not into the chat. Ask from the board, `ds ask <squad> <role> "<q
 thread as the board's Follow up box does, to the same member, and refuses the same cases (a thread still waiting, an older
 answer, a member that ended).
 
+### Questions page
+
+The Questions page lists the questions **you** asked agents. Questions that squads ask you are under
+[Answer questions](#answer-questions).
+
 - **Quick Ask:** a squad's ⋯ menu has "Ask Thinker…" (the Lead when it has no Thinker), a crew member's ⋯ menu has
   "ask…". A small box opens; type, send, and walk away. The question is at most 4000 characters.
 - **Questions:** the Questions button in the Squads row (`#questions`) lists every question you asked, across squads,
@@ -792,6 +867,21 @@ answer, a member that ended).
   refusal reads in the box with your text kept.
 - **Per squad:** a squad's detail has "Questions you asked", the same list for that squad, with "All on Questions ›".
 - **Agent ended:** a question whose member ended before it answered says so; "Ask again" opens the box prefilled.
+
+## Morning brief
+
+The Studio can write you a short brief on set days: what needs you, what each squad did since the last
+brief, spend when it changed a lot, and suggestions. It only reports: it never wakes a squad or acts on a
+suggestion. It is off until you set a time:
+
+```sh
+bin/ds config set your-app limits.conf briefing_time 08:30
+```
+
+A **New morning brief** alert appears under Needs you (**Mark read** dismisses it). Read the brief in the
+board's **Briefs** section, above the Event log. There is one per date, kept in
+`state/<project>/briefings/`. The Studio must be running to write it. Settings (`briefing_time`,
+`briefing_days`, `briefing_merges_lag_min`): [`settings.md`](settings.md#limits-thresholds-the-board-and-loop-use).
 
 ## Connect an MCP client
 
@@ -942,7 +1032,8 @@ other out at that copy's next refresh.
 > `--agent opencode|devin`). This applies while dev-studio uses Orca's folder. After `ds account move`,
 > removing the account in Orca is safe and ends the board's duplicate-login warning, unless the move's result names a plugin path that still runs through Orca's folder (reinstall that plugin first).
 
-A Codex account other than `default` starts only on the `orca` backend.
+A Codex account other than `default` starts on every backend on the main host: the loop sets `CODEX_HOME` to
+its folder.
 
 ## Configure roles and models
 
@@ -1161,6 +1252,22 @@ squad** (a fresh spawn arms everything) or arm it by hand:
 `~/.dev-studio/bin/hooks/arm-rewake.sh <wt> -- <project> <topic>` for a Lead, `-- --worktree` for a
 Thinker/Studio. New squads started after an update are fine.
 
+## ds-feedback notes: snags in dev-studio itself
+
+When dev-studio itself gets in a role's way (not the project's code), the role jots a note with
+`bin/role/ds-feedback.sh "<what>"`. It reaches nobody at once; you read the notes later:
+
+```sh
+bin/ds feedback list                 # --status, --project, --limit, --json
+bin/ds feedback dismiss <id>         # bin/ds feedback restore <id> brings it back
+```
+
+The board's **Feedback** panel in the header has the same notes, under **Notes**, **To review** and
+**Filed**. With `feedback on`, the Studio drafts GitHub issues from the notes. Nothing reaches GitHub until
+you press **Post** on a draft; you can also **Edit** or **Dismiss** it. A leak check can block a post, and
+it needs the host's leak word list. Settings (`feedback`, `feedback_repo`, `feedback_draft_batch`):
+[`settings.md`](settings.md#limits-thresholds-the-board-and-loop-use).
+
 ## Learnings
 
 Squads compound learnings into each **worked project's** `docs/solutions/` using
@@ -1195,8 +1302,9 @@ alternatives a project can start on, and each has a runbook with what its trial 
   project still holds is ignored. A settings import never copies `worktree_provider` to another project.
 - **Running squads.** A move touches new squads only, and is refused while any squad is open. Each running
   squad keeps its backend and worktree tool for life. To move a topic, close its squad and start it again.
-- **What still needs Orca.** `bin/host/install.sh` still checks for a reachable Orca runtime, and Codex
-  and Muse run only on `orca`. The account list is dev-studio's own ([Accounts](#accounts)), so a project
+- **What still needs Orca.** On the main host `bin/host/install.sh` checks for a reachable Orca runtime,
+  whatever the backend. A side host needs no Orca; it starts Claude and Muse, but no Codex (Codex's
+  folder-trust step runs on the main host only). The account list is dev-studio's own ([Accounts](#accounts)), so a project
   on another backend needs no Orca account.
 - **Worktree tool.** `worktree_provider` is `auto` (the default: Orca's own for `orca` and
   `orca-lite`, `git` for `tmux` and `herdr`), `git`, or `treehouse` (a warm pool of leased worktrees,
