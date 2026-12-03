@@ -399,7 +399,9 @@ warn about it. Attachments are not checked for secrets.
 
 A squad that finds work for a new squad (feature or testing) proposes it instead of handing you a command.
 The proposal is a **Needs you** card, "Start squad <topic>?", and a row in the squad page's **Proposed squads**
-box, with who proposed it, the briefing and the type, start and autonomy it asks for. **Start…** opens the Start
+box, with who proposed it, the briefing and the type, start and autonomy it asks for. A suspended or on-hold
+squad's proposal keeps its card (and its line in the morning brief), though its questions stay out; the squad's
+Lead reads that you started it from the board when the squad resumes. **Start…** opens the Start
 squad dialog filled with those: the project is fixed, you can edit the rest before you start, and the proposal
 leaves the board once the loop starts the squad. A proposal for another repo offers **Copy command** to start it
 from a terminal. **Dismiss** drops it and tells the proposing squad's Lead.
