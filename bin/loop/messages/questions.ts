@@ -10,6 +10,7 @@
 // `seq` moves under unrelated questions (sync re-inserts rows), so it never names an asking across reads.
 //   list(store, project, squad, {limit, before})    answered rows, newest first
 //   drop(store, project, squad, reason)             every open row dropped (archive) + question_dropped events
+import type { Turn } from "../chat/turns.ts";
 import type { Row, Store } from "../core/store.ts";
 import { json, now } from "../core/store.ts";
 
@@ -76,6 +77,20 @@ export function pressing(store: Store, project: string, squad: string): Row[] {
       AND q.project = ?1 AND q.squad = ?2 AND q.id = json_extract(r.payload, '$.id') AND q.status = 'answered' AND ${OPERATOR_VIA_SQL}
       AND json_extract(q.doc, '$.picker_kind') = 'permission'
     ORDER BY q.seq`).all(project, squad) as Row[];
+}
+
+// question-threads U3: when the operator talked with the asker after this asking (a waiting_on_you entry), in epoch
+// seconds: the first operator turn on its card_wt's conversation later than `since` that an assistant turn follows
+// (the role has seen it). Null for a picker mirror, a loop or sweep question, or one with no card_wt.
+export function discussedAt(store: Store, project: string, q: unknown): number | null {
+  if (!isObj(q) || q.source === "picker" || q.asker === "loop" || q.asker === "sweep" || typeof q.card_wt !== "string" || !q.card_wt) return null;
+  const asked = Math.floor(Date.parse(String(q.since ?? "")) / 1000);
+  if (Number.isNaN(asked)) return null;
+  const chat = store.get("observed_chat", { project, wt: q.card_wt });
+  let turns: Turn[];
+  try { turns = JSON.parse(String(chat?.turns ?? "[]")) as Turn[]; } catch { return null; }
+  const i = turns.findIndex((t) => t.from === "operator" && typeof t.at === "number" && t.at > asked);
+  return i >= 0 && turns.slice(i + 1).some((t) => t.role === "assistant") ? turns[i]!.at : null;
 }
 
 // The newest asking of an id that is still open or was answered (a dropped one is neither).

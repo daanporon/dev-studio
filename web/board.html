@@ -2400,6 +2400,10 @@ function QContinues({ q, slug }) {
   const last = q.thread && q.thread[q.thread.length - 1];
   return last ? html`<div class="qcont" title=${mdPlain(last.title || last.id)}>Continues: ${linkedQ(mdPlain(last.title || last.id), slug)}</div>` : null;
 }
+// question-threads U3: the operator talked with the asker in its terminal after this asking, and the card is still open.
+function QDiscussed({ q }) {
+  return q.discussed_at ? html`<div class="qcont qdisc">Discussed in the terminal since ${nextAt(Date.parse(q.discussed_at) / 1000)}</div>` : null;
+}
 function QThread({ q, slug }) {
   const steps = [...(q.thread || [])].reverse();
   if (!steps.length) return null;
@@ -3527,6 +3531,7 @@ function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen
         ${n.proposal && html`<${ProposalBody} p=${n.proposal} squad=${n.squad} slug=${n.repo_slug} />`}
           ${!n.plain && n.text !== n.title && !n.shown && !n.proposal && html`<${QMd} cls="qtxt" text=${n.text} slug=${n.repo_slug} />`}
         ${n.thread && n.thread.length > 0 && html`<${QThread} key=${nkey(n)} q=${n} slug=${n.repo_slug} />`}
+        ${n.discussed_at && html`<${QDiscussed} q=${n} />`}
         ${n.id && isPicker && !termOnly && html`<div class="pnote">${n.picker_kind === "permission" ? html`Yes or No is pressed in ${n.from}'s terminal only while its screen still shows this command; otherwise nothing is typed and you answer it there.` : html`This mirrors the live picker in ${n.from}'s terminal: your pick is pressed there as its option, and the entry clears once the picker records it.`}</div>`}
         ${n.id && (termOnly
           ? (n.picker_kind === "permission" ? html`<${PermWhy} n=${n} who=${n.from} cls="pnote" /><div class="lndet">It clears once it is answered.</div>`
@@ -4146,7 +4151,7 @@ function Detail({ s, onStartProposal, onPlan, planOpen, toast, setAsk, askKeys, 
         const title = html`<span class="t" style=${{ display: "block" }} title=${mdPlain(q.question)}>${linkedQ(q.title, s.repo_slug)}<${QPr} pr=${q.pr} /></span>`;
         return html`<div key=${q.id || q.question} class=${"qrow" + (ak && sentQ.has(ak) ? " sent" : "")} onClick=${openable ? () => setAsk(k) : undefined}>
           <span><span class=${"kind " + (q.blocking ? "blocking" : "question")}>${q.blocking ? "blocking" : "question"}</span></span>
-          ${q.thread && q.thread.length > 0 ? html`<span>${title}<${QContinues} q=${q} slug=${s.repo_slug} /></span>` : title}
+          ${(q.thread && q.thread.length > 0) || q.discussed_at ? html`<span>${title}<${QContinues} q=${q} slug=${s.repo_slug} /><${QDiscussed} q=${q} /></span>` : title}
           <span class="fr">${ak && sentQ.has(ak) ? html`<span class="ok">✓ sent</span>` : "from " + q.asker}</span>
           <span class=${"ag" + ((q.age_min || 0) > 24 * 60 ? " old" : "")}>${fmtAge(q.age_min)}</span></div>`; })}</div>`}
       ${s.override && html`<div class="box sqpin"><h3>Pinned for the squad <span>until cleared or the squad closes</span></h3><div><span class="badge pin">⚑ ${[[s.override.model, s.override.effort].filter(Boolean).join(" "), s.override.account ? "@" + acctEmail(s.override.account) : s.override.plan].filter(Boolean).join(" · ")}</span> <button class="btn sm ovr-clear" title="Clear the squad's pin: its next picks are automatic again" onClick=${() => override(s, { wt: null }, { scope: "squad", clear: true }, toast)}>Clear</button></div></div>`}
@@ -5646,6 +5651,7 @@ function App() {
         <div class="l2">${linkedQ(n.title, n.repo_slug)}</div>
         ${n.proposal && html`<${ProposalBody} p=${n.proposal} squad=${n.squad} slug=${n.repo_slug} />`}
         ${n.thread && n.thread.length > 0 && html`<${QContinues} q=${n} slug=${n.repo_slug} />`}
+        ${n.discussed_at && html`<${QDiscussed} q=${n} />`}
         ${debrief ? (n.text && n.text !== n.title && html`<div class="lndet dbr">${linkedQ(n.text, n.repo_slug)}</div>`)
           : n.plain_from === "section" && (n.plain || []).find((l) => l.label === "What you get") ? html`<div class="lndet">${n.plain.find((l) => l.label === "What you get").text}</div>`
           : n.shown ? html`<${ShownText} n=${n} />${permOnly(n) ? html`<${PermWhy} n=${n} who=${n.from} cls="lndet" />` : permChecking(n) && html`<${CheckingLine} who=${n.from} />`}`
