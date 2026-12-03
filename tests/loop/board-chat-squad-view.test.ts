@@ -49,9 +49,8 @@ async function open(media: { phone?: boolean; wide?: boolean } = {}, stored: Rec
   const squadChat = async (topic: string) => {
     const sec = await until(() => d.getElementById("squads") as any, "the Squads section");
     if (!sec.open) { sec.open = true; sec.dispatchEvent(new w.Event("toggle")); await wait(); }
-    const trigger = await until(() => $(`button.squad-menu[aria-label="Actions for squad ${topic}"]`), "the ⋯ menu of " + topic);
-    await click(trigger);
-    await click(await until(() => trigger.parentElement.querySelector(".squad-chat"), "Chat with…"));
+    const trigger = await until(() => $(`button.squad-menu[aria-label="Actions for squad ${topic}"]`), "the row of " + topic);
+    await click(await until(() => trigger.closest(".c-menu")!.querySelector("button.squad-chat") as any, "the 💬"));
     await shows(topic + " thinker says hi");
   };
   return { r, w, d, $, all, wait, until, click, key, shows, tabs, shownTab, column, toColumn, squadChat, close: () => w.happyDOM.close() };
