@@ -697,7 +697,7 @@ function prRow(store: Store, project: string, nwo: Nwo, node: any, detail: "full
 export function mergeRow(node: any, at: number): Row | null {
   if (node?.number == null) return null;
   const a = node.author ?? null, login = a?.login ? String(a.login) : "ghost";
-  if (a && (a.__typename === "Bot" || login.endsWith("[bot]"))) return null;
+  if (isBot(a)) return null;
   const name = typeof a?.name === "string" ? a.name.trim() : "";
   return { title: node.title ?? null, author_login: login, author_name: name || login, base: node.baseRefName ?? null, merged_at: epoch(node.mergedAt), observed_at: at };
 }
