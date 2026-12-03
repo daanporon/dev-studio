@@ -23,8 +23,9 @@ export type ProposalInput = { framing: string; slug?: string; type?: string; sta
 
 export const PROJECT_PROPOSALS_OPEN_MAX = 10;
 const FROM = /^mcp:[a-z0-9-]{1,40}$/;
-// Characters the operator could not see on the card: Unicode tags, zero-width and word-joiner marks, the BOM, bidi controls.
-const INVISIBLE = /[\u{E0000}-\u{E007F}​-‏⁠-⁤﻿‪-‮⁦-⁩]/gu;
+// Characters the operator could not see on the card: everything Unicode draws as nothing (tags, variation selectors,
+// zero-width marks, the soft hyphen, Hangul fillers, the BOM) and the bidi controls. An emoji loses its U+FE0F.
+const INVISIBLE = /[\p{Default_Ignorable_Code_Point}\p{Bidi_Control}]/gu;
 const COLS = `project, id, "from", slug, framing, type, start, autonomy, status, spawned_as, why, created_at, updated_at`;
 const ORDER = `ORDER BY CAST(substr(id, 2) AS INTEGER)`;
 
