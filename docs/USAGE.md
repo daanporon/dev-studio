@@ -345,8 +345,9 @@ inside the loop, so a tool that is on your shell's PATH but not the loop's shows
 and also when no loop runs (start it with `ds loop start`); it never checks from your shell. A second `ds doctor`
 while one runs shares its answer. On main it prints one block per accepted side host after main's own, each run by
 that host's own loop (the `doctor` host job), plus a `version` line (warn when its commit is not main's). A host with
-no live link is one `link down since <t>` line, an older dev-studio is one `runs an older dev-studio` line, and a
-silent host is `no answer in 40s`; none hangs the command. On a side host, `ds doctor` asks that host's own loop and
+no live link is one `WARN  link  link down since <t>` line (an offline laptop is normal; nothing new goes to it),
+an older dev-studio is one `runs an older dev-studio` line, and a silent host is `no answer in 40s`; none hangs the
+command. On a side host, `ds doctor` asks that host's own loop and
 prints its checks and a `link` check (up to main, or down since when and why).
 
 `ds doctor --host local` asks main for its own block only (no side host is asked). `ds join` and `ds up` run the doctor
