@@ -34,6 +34,10 @@
 # (dirty tree, moved HEAD). A failed proof never advances it.
 # `ds-review` keeps its meaning (a clean, reported HEAD) for finish-unit.sh.
 # A delta still turns full when it touches review_risk_paths.
+# Review budget: once ds-review-log holds review_unit_max runs that reviewed (full, delta, delta-wide;
+# not carried, retry, budget or a re-check of a saved run; 0 = no budget), a narrow delta without --full
+# or --retry is not reviewed: the receipt is re-stamped as a carried one is, stderr says so and the log
+# kind is `budget`. Full, delta-wide and risk-path reviews still run.
 # When the base moved since the last review, a delta after any number of main merges —
 # clean or hand-resolved — reviews only the unit's own change and its conflict
 # resolutions (the diff from the expected merge of the reviewed commit with the new
@@ -45,7 +49,7 @@
 # `--full "<reason>"` forces a depth:full review. `--retry "<reason>"` allows one more run
 # after reviews stopped (below) and logs the reason. review_skip_lenses drops lenses (never
 # correctness). Every run whose kind was decided appends one line to `ds-review-log`:
-# `<epoch>\t<head sha>\t<full|delta|delta-wide|carried>\t<reason>\t<lenses or ->\t<engine:model>`.
+# `<epoch>\t<head sha>\t<full|delta|delta-wide|carried|budget|retry>\t<reason>\t<lenses or ->\t<engine:model>`.
 # Every exit-4 run (reviewed but no receipt) appends one line to
 # `state/<project>/review-proof-errors.log`: `<epoch>\t<project>\t<engine>\t<proof error>`.
 # An exit-4 run with a finished review (a complete report in its run folder) also

@@ -20,6 +20,8 @@ import { type Rev, metaOk, proofMatches, reviewJson, shaMatches } from "./review
 /** The shell's `exit <code>`. */
 export class Exit extends Error { constructor(public code: number) { super(`exit ${code}`); } }
 
+/** The ds-review-log kinds that count toward review_unit_max; carried, retry and budget do not. */
+const REVIEWED_KINDS = new Set(["full", "delta", "delta-wide"]);
 export const USAGE = 'usage: review-unit.sh <project> [<base-ref>] [--full "<reason>"] [--retry "<reason>"]';
 const ABOUT = "review-unit.sh — run a Builder's code review on the review model, not the Builder's own.";
 const TEST_RE = /(^|\/)(tests?|spec|__tests__)\/|(^|\/)[^/]+[._-](test|spec)\.[^/]+$|(^|\/)(test_[^/]+|conftest)\.[^/]+$/;
@@ -279,8 +281,12 @@ export async function main(argv: string[]): Promise<number> {
     if (legacy) { wideThreshold = legacy; wideFrom = "review_delta_full_lines"; }
   }
   const skipLenses = limit(LABEL, "review_skip_lenses");
+  const unitMax = limit(LABEL, "review_unit_max") || "0";
   if (!/^[0-9]+$/.test(wideThreshold)) {
     writeErrLine(`review-unit: ${wideFrom} must be a non-negative integer (got '${wideThreshold}')`); return 2;
+  }
+  if (!/^[0-9]+$/.test(unitMax)) {
+    writeErrLine(`review-unit: review_unit_max must be a non-negative integer (got '${unitMax}')`); return 2;
   }
   const skipProblem = skipLensesProblem(skipLenses);
   if (skipProblem) { writeErrLine(`review-unit: ${skipProblem}`); return 2; }
@@ -1001,17 +1007,36 @@ export async function main(argv: string[]): Promise<number> {
     };
     const lensSkipped = (l: string): boolean => skip.some((s) => reviewLens(s) === reviewLens(l));
 
+    /** No engine runs: re-validate HEAD and the tree at stamp time and re-stamp the earlier review. */
+    const restamp = (): boolean => {
+      if (gitOut("rev-parse", "HEAD") !== rev.sha || !treeClean()
+        || !writeVia(`${gdir}/ds-review`, `${rev.sha}\t${now()}\t${BASE || "-"}\t${prevCount || "0"}\t${prevEngine}\tproof=1\n`)) return false;
+      writeVia(`${gdir}/ds-review-base`, `${rev.sha}\t${now()}\t${BASE || "-"}\t${prevCount || "0"}\t${prevEngine}\t1\tproof=1\n`);
+      return true;
+    };
     if (rev.kind === "carried") {
-      // No engine runs: re-validate HEAD and the tree at stamp time and re-stamp the earlier review.
-      if (gitOut("rev-parse", "HEAD") === rev.sha && treeClean()
-        && writeVia(`${gdir}/ds-review`, `${rev.sha}\t${now()}\t${BASE || "-"}\t${prevCount || "0"}\t${prevEngine}\tproof=1\n`)) {
-        writeVia(`${gdir}/ds-review-base`, `${rev.sha}\t${now()}\t${BASE || "-"}\t${prevCount || "0"}\t${prevEngine}\t1\tproof=1\n`);
+      if (restamp()) {
         writeErrLine(`review-unit: carried review from ${s12(prev)} to ${s12(rev.sha)} (from ${srcName})`);
         logKind = "carried"; rev.logReason = `the unit's patch is unchanged since ${s12(prev)} (from ${srcName})`; logLenses = "-"; logEngine = prevEngine || "-";
         stamped = true;
         throw new Exit(0);
       }
       rev.kind = "full"; why = "the tree changed during a carried review";
+    }
+    // The unit's review budget: past it a narrow delta is not reviewed. A risk path made the kind full
+    // above; --full and --retry ask for a run. A dirty tree or moved HEAD falls through to the delta.
+    if (rev.kind === "delta" && !wide && !forced && !retry && Number(unitMax) > 0) {
+      const reviewed = (readText(`${gdir}/ds-review-log`) ?? "").split("\n").filter((l) => {
+        const f = l.split("\t");
+        // A re-check of a saved run, or a line with no engine, reviewed nothing (observers/reviews.ts).
+        return REVIEWED_KINDS.has(f[2]) && !/^reused /.test(f[3] ?? "") && (f[5] ?? "-") !== "-";
+      }).length;
+      if (reviewed >= Number(unitMax) && restamp()) {
+        writeErrLine(`review-unit: review budget spent (${reviewed} reviews, review_unit_max ${unitMax}): the delta from ${s12(prev)} to ${s12(rev.sha)} was NOT reviewed; receipt re-stamped`);
+        logKind = "budget"; rev.logReason = `${reviewed} reviews, review_unit_max ${unitMax}; not reviewed since ${s12(prev)} (from ${srcName})`; logLenses = "-"; logEngine = prevEngine || "-";
+        stamped = true;
+        throw new Exit(0);
+      }
     }
     // U177: a delta review never stays on `builder-review`.
     if (rev.kind === "delta" && rowName === "builder-review" && rows.has("builder-review-standard")) {

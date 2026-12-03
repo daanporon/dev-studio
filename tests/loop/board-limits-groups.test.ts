@@ -14,7 +14,7 @@ const summary = new Function(`${cut("limitGroupSummary")} return limitGroupSumma
 const match = new Function(`${cut("settingWords")}\n${cut("settingMatch")} return settingMatch;`)();
 
 test("every limits.conf key has a named category, none Other", () => {
-  expect(keys.length).toBe(116);
+  expect(keys.length).toBe(117);
   expect(keys.filter((k) => limitGroup(k) === "Other")).toEqual([]);
 });
 test("the nine categories hold the planned counts", () => {
