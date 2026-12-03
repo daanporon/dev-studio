@@ -1,7 +1,7 @@
 // pr-ready.test.ts — human gates and the ask verdict over observed PR rows.
 import { describe, expect, test } from "bun:test";
 import type { Row } from "../../bin/loop/core/store.ts";
-import { answeredThreads, askState, checksOf, DONE_GATES, DONE_THREADS, humanGates, isDoneAnswer, notReady, prQuestionKey, rowNotReady } from "../../bin/loop/squad/pr-ready.ts";
+import { answeredThreads, askState, checksOf, DONE_GATES, DONE_THREADS, humanGates, isDoneAnswer, latestReview, notReady, prQuestionKey, rowNotReady } from "../../bin/loop/squad/pr-ready.ts";
 
 const cr = (name: string, status: string, conclusion: string | null = null, extra: Row = {}) =>
   ({ __typename: "CheckRun", name, databaseId: 1, status, conclusion, isRequired: false, ...extra });
@@ -59,6 +59,22 @@ describe("pr-ready", () => {
   test("both Done options and a bare done are Done; anything else is a send-back", () => {
     for (const a of [DONE_GATES, DONE_THREADS, "done", " Done. "]) expect(isDoneAnswer(a)).toBe(true);
     for (const a of ["Send back to the Builder", "Done — but fix the dispute", ""]) expect(isDoneAnswer(a)).toBe(false);
+  });
+
+  const reviewed = (...bodies: string[]) => row([], "", { doc: JSON.stringify({ reviews: { nodes: bodies.map((body) => ({ body })) } }) });
+
+  test("latestReview quotes a bot review as short plain text", () => {
+    const body = `<!-- codex-review -->\n**<sub><sub>![P2 Badge](https://example.com/p2)</sub></sub>  Keep the clip**\n\n${"The card overflows. ".repeat(100)}\n<details> <summary>About Codex in GitHub</summary>\n<br/>\nReviews are triggered.\n</details>`;
+    const note = latestReview(reviewed("older", body));
+    expect(note).toContain("Keep the clip** The card overflows.");
+    expect(note).not.toMatch(/<|About Codex|codex-review|Badge|\n/);
+    expect(note.endsWith("…")).toBe(true);
+    expect(note.length).toBeLessThanOrEqual(301);
+  });
+
+  test("latestReview keeps a short body and a bare `<`, and returns nothing for markup only", () => {
+    expect(latestReview(reviewed("Fails when n < 3."))).toBe("Fails when n < 3.");
+    expect(latestReview(reviewed("<!-- marker -->\n<details><summary>About</summary>text</details>\n<br/>"))).toBe("");
   });
 
   test("answeredThreads reads the stored doc's answers, disputed first, skipping resolved and unanswered threads", () => {
