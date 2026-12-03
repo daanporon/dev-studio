@@ -1072,6 +1072,7 @@ codexdo >/dev/null; touch -d '10 minutes ago' "$DS_USAGE_CACHE/codex-default.tsv
 got="$(FAKE_CODEX_MODE=error "$ADAPTER" account-usage 2>/dev/null | awk -F'\t' '$1=="codex"')"
 eq  "account-usage codex: a failure after a good read keeps the figures, noted stale@<time>" "$got" "$(printf 'codex\tdefault\t12\t1900000000\t40\t1900500000\tstale@%s' "$good_at")"
 eq  "account-resets codex: a failure after a good read keeps the last resets" "$(cxjq '[.state, .count]')" '["reported",2]'
+eq  "account-limits codex: a failure after a good read keeps the last limits" "$(cxlim '[.state, (.limits | length)]')" '["reported",2]'
 touch -d '2 minutes ago' "$DS_USAGE_CACHE/codex-default.tsv"; : > "$CODEX_LOG"; "$ADAPTER" account-usage >/dev/null 2>&1
 has "account-usage codex: a stale row is retried after DS_USAGE_FAIL_TTL_S" "$(cat "$CODEX_LOG")" "argv app-server"
 # Each account is read from its own folder (issue #125 U2): a dev-studio Claude account's token, and a second
