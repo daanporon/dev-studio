@@ -44,21 +44,41 @@ async function rig(board: any = base) {
   // A stream event makes the page poll again.
   const poll = async (ok: () => unknown) => { for (const s of w.__streams) s.onmessage?.({ data: "{\"kind\":\"zz\"}" }); await until(ok); };
   const text = () => doc.getElementById("root").textContent as string;
-  return { r, w, doc, net, wait, until, $, click, type, submit, poll, text };
+  // Settings → Danger zone, where the Remove project button lives.
+  const danger = async () => { w.location.hash = "#settings/danger"; w.dispatchEvent(new w.Event("hashchange")); await until(() => $("#settings .danger-act")); };
+  const remove = async () => { await danger(); await click($(".rm-project")); };
+  return { r, w, doc, net, wait, until, $, click, type, submit, poll, text, danger, remove };
 }
 
 describe("the page", () => {
-  test("the button is there with the project controls, and absent without them", async () => {
-    expect((await rig()).$(".rm-project").textContent).toBe("Remove project");
-    expect((await rig({ ...base, project_controls: false })).$(".rm-project")).toBeNull();
-    expect((await rig({ ...base, project: null })).$(".rm-project")).toBeNull();
+  test("the button is alone in Settings → Danger zone, the last tab, and no longer in the Squads row", async () => {
+    const t = await rig();
+    expect(t.$(".sqctl .rm-project")).toBeNull();
+    await t.danger();
+    const tabs = [...t.doc.querySelectorAll("#settings .set-tab")] as any[];
+    expect(tabs.at(-1).textContent).toBe("Danger zone");
+    expect(t.$("#settings .set-tab.on").textContent).toBe("Danger zone");
+    expect(t.$(".rm-project").textContent).toBe("Remove project…");
+    expect(t.$(".rm-project").parentElement.children.length).toBe(1);
+    await t.click(t.$(".rm-project"));
+    expect(t.$("#settings")).toBeNull();
+    expect(t.$("form.rmproj")).not.toBeNull();
+    expect(t.r.errors).toEqual([]);
+  });
+
+  test("without the project controls the tab has a note and no button", async () => {
+    const t = await rig({ ...base, project_controls: false });
+    await t.danger();
+    expect(t.$("#settings .danger-act").textContent).toContain("Remove project is not available on this board.");
+    expect(t.$(".rm-project")).toBeNull();
+    expect(t.r.errors).toEqual([]);
   });
 
   test("Remove stays disabled while the blockers load and until the typed name is the label exactly", async () => {
     const t = await rig();
     let release = () => {};
     t.net.hold = new Promise<void>((x) => { release = x; });
-    await t.click(t.$(".rm-project"));
+    await t.remove();
     expect(t.$(".rm-go").disabled).toBe(true);
     expect(t.$(".rm-confirm")).toBeNull();
     release(); await t.until(() => t.$(".rm-confirm"));
@@ -80,7 +100,7 @@ describe("the page", () => {
   test("a blocked project lists each blocker with its command and offers no field", async () => {
     const t = await rig();
     t.net.info = { ...info, blockers: [{ kind: "open-squad", text: "squad 'one' is not closed (status: running)", clear: "ds close-squad acme one" }, { kind: "live-member", text: "a member is live", clear: null }] };
-    await t.click(t.$(".rm-project")); await t.until(() => t.$(".rm-blockers"));
+    await t.remove(); await t.until(() => t.$(".rm-blockers"));
     expect([...t.doc.querySelectorAll(".rm-blockers li")].map((li: any) => li.textContent)).toEqual(["squad 'one' is not closed (status: running)clear: ds close-squad acme one", "a member is live"]);
     expect(t.$(".rm-go").disabled).toBe(true);
     expect(t.$(".rm-confirm")).toBeNull();
@@ -90,7 +110,7 @@ describe("the page", () => {
   test("a refusal at the POST (a blocker that came up meanwhile) shows in the dialog", async () => {
     const t = await rig();
     t.net.post = { status: 409, body: { error: "'acme' cannot be removed: the project is paused: resume it first" } };
-    await t.click(t.$(".rm-project")); await t.until(() => t.$(".rm-confirm"));
+    await t.remove(); await t.until(() => t.$(".rm-confirm"));
     await t.type("acme"); await t.submit();
     expect(t.$("form.rmproj .qfoot .err").textContent).toBe("'acme' cannot be removed: the project is paused: resume it first");
     expect(t.$("#removal")).toBeNull();
@@ -98,11 +118,12 @@ describe("the page", () => {
 
   test("an accepted request closes the dialog; losing the server then shows the stopped view, with the other boards", async () => {
     const t = await rig();
-    await t.click(t.$(".rm-project")); await t.until(() => t.$(".rm-confirm"));
+    await t.remove(); await t.until(() => t.$(".rm-confirm"));
     await t.type("acme"); await t.submit();
     expect(t.net.posts).toEqual([{ url: "api/remove-project", project: "acme", confirm: "acme" }]);
     expect(t.$("form.rmproj")).toBeNull();
     expect(t.$("#removal").textContent).toContain("Removing acme.");
+    await t.danger();
     expect(t.$(".rm-project").disabled).toBe(true);
     t.net.down = true; await t.poll(() => t.$("#board-stopped"));
     const gone = t.$("#board-stopped");
@@ -148,10 +169,11 @@ describe("the page", () => {
     await t.poll(() => t.text().includes("failed."));
     expect(t.$("#removal").textContent).toContain("the Studio's changes could not be saved");
     expect(t.$("#removal code").textContent).toBe("ds remove-project acme");
+    await t.danger();
     expect(t.$(".rm-project").disabled).toBe(false);
     // A confirmed retry files a new request; the older failure neither hides it nor ends it.
     t.net.post = { status: 202, body: { ok: true, id: 9 } };
-    await t.click(t.$(".rm-project")); await t.until(() => t.$(".rm-confirm"));
+    await t.remove(); await t.until(() => t.$(".rm-confirm"));
     await t.type("acme"); await t.submit();
     await t.poll(() => false);
     expect(t.$("#removal").textContent).toContain("Waiting for the loop");
