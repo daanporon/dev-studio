@@ -29,7 +29,11 @@ PR, then deltas after fix commits (a delta over `review_delta_wide_lines` runs `
 review's reviewers, and one that touches `review_risk_paths` turns full); a Lead or
 Thinker asks for `--full "<reason>"` only for a named risk, and the reason lands in `ds-review-log`.
 
-dev-studio's rules still win where they conflict: Builders never merge or arm auto-merge, route
+**Repo matters are the repo's, in every mode** (`conventions/project-rules.md`): on tracker and
+tickets, findings, PR text and template, and lessons, the operator and the plan come first, then the
+project rules file, then the repo's own rules, and dev-studio's defaults only where none speaks.
+
+On coordination dev-studio's rules still win where they conflict: Builders never merge or arm auto-merge, route
 questions through the Lead (`orch.sh ask`; the Lead escalates with `ask-operator`), and keep the review receipt `ce-pipeline` requires.
 With the project's `auto_merge` limit set (`squash`/`merge`/`rebase`), the loop arms GitHub
 auto-merge on a merge-ready unit PR itself instead of asking the Lead to merge (U166).
