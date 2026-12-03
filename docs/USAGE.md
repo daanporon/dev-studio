@@ -1244,7 +1244,8 @@ then propagate differently:
   restarts nothing.
 - **Instructions** (`roles/*.md`, `conventions/*.md`, `AGENTS.md`) — a running agent
   only picks them up when it **re-reads** the file. Agents self-refresh when their
-  `watch.sh` tick prints `INSTRUCTIONS: changed` (a fingerprint of `AGENTS.md` and their own role file), so they
+  `watch.sh` tick prints `INSTRUCTIONS: changed` (a fingerprint of `AGENTS.md`, their own role file and the
+  project's rules files, below), so they
   catch up on their own; to apply an update **immediately**, run
   **`/ds-reload`** in the Studio (or `bin/commands/notify-squads.sh <project>`), which
   writes a reload wish on every live member of every open squad, whatever its backend
@@ -1252,6 +1253,14 @@ then propagate differently:
   owner's inbox. (The board's **Reload instructions** button writes the same wishes itself, and one
   for the Studio, which reloads when it is idle. You do this from the Studio, your
   cockpit.)
+
+**Your own rules for a project.** Put them in `state/<label>/rules/AGENTS.md` (every role) or
+`state/<label>/rules/<role>.md` (one role, e.g. `builder.md`) in the dev-studio checkout; both are
+optional. They win over the repo's own rules and dev-studio's defaults on the subjects the repo owns
+(tickets, findings, PR text, lessons); you and the approved plan still come first
+(`conventions/project-rules.md`). New role sessions are told to read them, an edit reaches running
+roles on their next watch tick, and a reload names them. Workers on a side host do not get them.
+A file can name repo files to read fresh from origin/main, so you need not paste that into each squad.
 
 **A reload is a message, so the agent must be reachable to see it.** Each standing agent
 (Lead, Thinker, Studio) has its **rewake Stop hook** (armed at spawn), so a reload message

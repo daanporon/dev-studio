@@ -71,6 +71,23 @@ eq "roles/lead.md change: Thinker unchanged"   "$(isc "$(rtick proj/a/thinker "$
 printf 'v2' > "$IR/AGENTS.md"
 eq "AGENTS.md change: Thinker changed"         "$(isc "$(rtick proj/a/thinker "$TMP/wt")")" "changed"
 
+# The project's rules files (state/<project>/rules/) are in the fingerprint: the shared one and the role's own.
+RR="$TMP/rules-root"; mkdir -p "$RR/proj/rules"
+ptick(){ DS_STATE_ROOT="$RR" rtick "$@"; }
+ptick proj/a/lead "$TMP/wl" >/dev/null; ptick proj/a/thinker "$TMP/wt" >/dev/null
+eq "no rules files: Lead unchanged"            "$(isc "$(ptick proj/a/lead "$TMP/wl")")" "unchanged"
+printf 'v1' > "$RR/proj/rules/lead.md"
+out="$(ptick proj/a/lead "$TMP/wl")"
+eq "a new rules/lead.md: Lead changed"         "$(isc "$out")" "changed"
+case "$out" in *"project's rules (\`$RR/proj/rules/lead.md\`)"*) r=ok ;; *) r="no: $out" ;; esac
+eq "and the line names it"                     "$r" "ok"
+eq "rules/lead.md: Thinker unchanged"          "$(isc "$(ptick proj/a/thinker "$TMP/wt")")" "unchanged"
+printf 'v1' > "$RR/proj/rules/AGENTS.md"
+eq "rules/AGENTS.md: Thinker changed"          "$(isc "$(ptick proj/a/thinker "$TMP/wt")")" "changed"
+ptick proj/a/lead "$TMP/wl" >/dev/null
+printf 'v2' > "$RR/proj/rules/lead.md"
+eq "an edited rules file: Lead changed"        "$(isc "$(ptick proj/a/lead "$TMP/wl")")" "changed"
+
 # Lead mode, on a squad off Orca: its own loop root, so the tick reads loop.db rows and the squad needs no Run.
 # The worker-state, changed-only and failed Run inbox cases are in watch-team-run.sh.
 LBL="zzwa_$$"; LR="$TMP/lead-root"; SD="$LR/$LBL/squads"
