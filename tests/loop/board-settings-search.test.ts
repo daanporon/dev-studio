@@ -206,7 +206,7 @@ test("Show all clears the search and no match says so", async () => {
 test("the box is on General only, the word clears on a tab switch and Esc on Roles closes Settings", async () => {
   const p = await start();
   try {
-    expect([...p.doc.querySelectorAll(".set-tab")].map((b: any) => b.textContent)).toEqual(["General", "Roles", "Skills", "Pins", "Accounts", "Hosts", "Doctor", "MCP"]);
+    expect([...p.doc.querySelectorAll(".set-tab")].map((b: any) => b.textContent)).toEqual(["General", "Roles", "Skills", "Pins", "Accounts", "Hosts", "Doctor", "MCP", "Danger zone"]);
     expect(p.box()).not.toBeNull();
     for (const name of ["Roles", "Skills", "Pins", "Accounts"]) {
       await p.tab(name);

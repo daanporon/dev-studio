@@ -4,6 +4,8 @@
 # fixture HOME and repo, and the check helpers. The caller sets nothing: ROOT comes from the part's own path.
 
 RU="$ROOT/bin/review/review-unit.sh"
+# The parts run far more reviews in one repo than a unit's budget; tests/review-unit-budget.sh sets its own.
+export DS_LIMIT_REVIEW_UNIT_MAX=0
 LBL="zzru_$$"; SD="$ROOT/state/$LBL"
 # Bun reads every parent directory of its cwd when it starts, so on a host whose /tmp holds a million
 # entries each Bun start in a /tmp repo costs a second; the per-user runtime dir is small.
