@@ -103,13 +103,13 @@ sql "INSERT INTO hosts (name, status, requested_at, public_key, fingerprint, las
 cli=$!
 answer "$LP"
 wait "$cli"
-ck "side down: exit 1" "$(cat "$S/rc5")" "1"
+ck "side down: exit 0" "$(cat "$S/rc5")" "0"
 has "side down: its block" "$(cat "$S/out5")" "mac"
-has "side down: link down" "$(cat "$S/out5")" "FAIL  link"
-has "side down: the fix" "$(cat "$S/out5")" "fix: start its side loop"
+has "side down: link down" "$(cat "$S/out5")" "WARN  link"
+has "side down: the fix" "$(cat "$S/out5")" "fix: if it should be online"
 has "side down: main's block is still there" "$(cat "$S/out5")" "pass  tools"
 
-# U4 — `--host local`: main's own block only, the side host is not asked (so its down link does not fail the run).
+# U4 — `--host local`: main's own block only, the side host is not asked.
 ( doctor_cli --host local --wait 30; echo "$rc" > "$S/rc6"; echo "$out" > "$S/out6" ) &
 cli=$!
 answer "$LP"
