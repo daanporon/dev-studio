@@ -75,14 +75,15 @@ export function reviewDue(store: Store, project: string, now: number): Action[] 
   const drops: Action[] = older.map((id) => ({ project, squad: null, subject: `drop:${id}`, kind: "alert-clear", episode: `drop@${id}`, payload: { id } }));
 
   // One decision a date: a card already claimed, or a quiet week already recorded, stays.
-  if (store.get("episodes", { project, subject: key, kind: "action:alert" }) || skipped(store, project, date) === "quiet") return drops;
+  const before = skipped(store, project, date);
+  if (before === "quiet" || store.get("episodes", { project, subject: key, kind: "action:alert" })) return drops;
   const kind = roundKind(store, project);
   if (kind === "project" && !active(store, project, windowStart(store, project, kind, now))) {
     store.event("review_skipped", { project, payload: { date, reason: "quiet" } });
     return drops;
   }
   const refused = reviewBlock(store, project);
-  if (refused && skipped(store, project, date) === null) store.event("review_skipped", { project, payload: { date, reason: refused } });
+  if (refused && before === null) store.event("review_skipped", { project, payload: { date, reason: refused } });
   const card = reviewCard(store, project, date, now, refused);
   return [...drops, ...alertAction(store, { project, squad: null, key, episode: key, title: CARD_TITLE, text: card.text, option: "", why: CARD_WHY,
     card: CARD_KIND, fields: card.fields })];
