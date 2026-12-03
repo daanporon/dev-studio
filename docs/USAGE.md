@@ -837,7 +837,9 @@ this browser, so the next chat and a reload open the same way. On a phone the pa
 screen, so there is no button.
 
 **Full screen is the squad view.** On a window at least 900 px wide, a left column lists the same entries
-as the squad switcher, one click to switch. For a squad (not the Studio) a right panel shows its other
+as the squad switcher, one click to switch. A long squad name wraps to two lines (hover for the full
+name). Drag the column's right edge to make it wider or narrower (160–400 px; ← and → move a focused edge
+by 16 px), double-click it to go back to 240 px; this browser remembers the width. For a squad (not the Studio) a right panel shows its other
 open PRs, the members with open mail, its documents and its units, and ends with **Open on board ↗**;
 **Squad ▸** in the title folds it, and the board remembers that. The units are the open ones, in number
 order (a click opens the unit over the chat; a leading ticket tag such as `[ABC-123]` or `[#12]` is left to the
