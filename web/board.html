@@ -504,7 +504,8 @@ button.fchip,button.gtog{display:inline-flex;align-items:center;justify-content:
 .fgrp{font:500 10px var(--mono);letter-spacing:.05em;text-transform:uppercase;color:var(--dim);margin:8px 0 4px;display:flex;justify-content:space-between;text-align:left;border-top:1px dashed var(--line);padding-top:4px;cursor:pointer;width:100%;background:none;border-left:0;border-right:0;border-bottom:0}
 .fgrp>.fgl{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
 .fgrp>span{flex:none;margin-left:6px}
-.fbrake{display:flex;gap:8px;align-items:center;justify-content:space-between;font:500 11px var(--mono);margin:0 0 8px;padding:6px 8px;border:1px solid var(--line);border-radius:4px;color:var(--dim)}
+.fbrake{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;font:500 11px var(--mono);margin:0 0 8px;padding:6px 8px;border:1px solid var(--line);border-radius:4px;color:var(--dim)}
+.fbrake>span{min-width:0;overflow-wrap:anywhere}.fbrake>button{flex:none}
 .fbrake.holding{color:var(--red);border-color:var(--red)}
 .fbrake.armed{color:var(--amber,var(--dim));border-color:var(--amber,var(--line))}
 [data-group]:first-child>.fgrp{border-top:0;margin-top:0;padding-top:0}
@@ -3154,11 +3155,15 @@ function ChatSquadPanel({ s, members, loaded, onUnit, onInbox, onBoard, onPlan, 
 // unit view over the chat. What the page opens at the App is lifted over the chat (onLift: the Questions page), or
 // the chat closes for it (onLeave: Settings, the event log).
 function ChatOverview({ s, flow, toast, onUnit, onLift, onLeave, detail }) {
+  // Added once per mount: a listener re-added by a render during the hashchange misses it.
+  const at = useRef(null); at.current = { onLift, onLeave };
   useEffect(() => {
-    const hash = () => { if (location.hash.startsWith("#questions")) onLift(); else if (location.hash.startsWith("#settings")) onLeave(); };
-    window.addEventListener("hashchange", hash); window.addEventListener("ds-evlog", onLeave);
-    return () => { window.removeEventListener("hashchange", hash); window.removeEventListener("ds-evlog", onLeave); };
-  });
+    const hash = () => { if (location.hash.startsWith("#questions")) at.current.onLift(); else if (location.hash.startsWith("#settings")) at.current.onLeave(); };
+    const leave = () => at.current.onLeave();
+    window.addEventListener("hashchange", hash); window.addEventListener("ds-evlog", leave);
+    hash();   // a hash set just before the Overview mounted
+    return () => { window.removeEventListener("hashchange", hash); window.removeEventListener("ds-evlog", leave); };
+  }, []);
   return html`<div class="chat-ov" role="tabpanel" aria-labelledby="chat-tab-ov">
     ${flow && html`<${FlowSection} flow=${flow} lstore=${lstore} only=${s.label + "/" + s.topic} onOpen=${(c) => onUnit(c.slug, c)} now=${Date.now() / 1000} />`}
     <${Detail} ...${detail} s=${s} flow=${flow} toast=${toast} onUnit=${onUnit} />
