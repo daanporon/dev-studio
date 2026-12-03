@@ -40,7 +40,7 @@ export function threadSteps(ctx: TickCtx, x: ThreadStep): Action[] {
   if (!repo) return out;
   for (const r of threads.stale) {
     store.fact("thread_void", [{ table: "thread_rulings", key: { id: r.id }, set: { state: "void", error: "changed", done_at: t } }],
-      x.ev(u, { id: Number(r.id), repo, pr: n, thread: String(r.thread), round: Number(r.round), why: "the thread changed since it was routed" }));
+      x.ev(u, { id: Number(r.id), repo, pr: n, thread: String(r.thread), round: Number(r.round), error: "changed" }));
   }
   const member = (wt: string) => wt && store.db.query("SELECT 1 FROM members WHERE project = ? AND squad = ? AND wt = ? AND COALESCE(status, '') != 'gone'").get(project, topic, wt);
   for (const th of threads.returned) {
