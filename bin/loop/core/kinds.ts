@@ -242,6 +242,11 @@ export const FACTS = {
   permission_asked: obj({ role: str, tool: opt(str), via: str, agent: opt(bool), text: str }),
   // review-thread-gate-routing U2 (squad/thread-rulings.ts): a Thinker's ruling on an answered review thread.
   thread_ruled: obj({ id: num, repo: str, pr: num, thread: str, round: num, ruling: str, recommend: opt(str), why: str, head: str, replaced: opt(str) }),
+  // review-thread-gate-routing U3 (squad/thread-route.ts): the loop routed a batch of answered threads to the Thinker, voided a
+  // round whose thread changed, and sent a rejected answer back to the Builder (`to`: the member poked).
+  thread_routed: obj({ repo: str, pr: num, threads: arr(str), rounds: arr(num), key: str }),
+  thread_void: obj({ id: num, repo: str, pr: num, thread: str, round: num, why: str }),
+  thread_returned: obj({ id: num, repo: str, pr: num, thread: str, round: num, to: str }),
   message_replied: obj({ id: num, reply: opt(num), request: opt(num) }),
   message_sent: obj({ key: str, to: str, from: str, kind: str, subject: str, via: opt(str) }),
   // agent-question-inbox U1: the operator saw the answers to these questions (asked.ts markSeen).

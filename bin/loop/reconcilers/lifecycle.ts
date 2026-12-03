@@ -36,6 +36,9 @@
 //           (<m>)`), listed under "Builder disputes" and "Builder says fixed"; the Done option then reads
 //           "Done — I resolved the threads / cleared the gates". Pokes name only unanswered threads, and a
 //           PR whose only Builder-side reason was answered threads gets no pr-stale poke, Lead request or alert.
+//   review-thread-gate-routing U3: answered bot threads go to the squad Thinker first (threadGatesFor, squad/thread-route.ts;
+//           thinker_threads, thinker_rule_min): the gate counts only the operator's threads, and the question waits
+//           while any is pending, routed, settling or returned; it closes once the Thinker settled every one.
 //   KTD17   a dispatched unit's PR into its repo's default branch that is ready and mergeable: a "merge it" poke to the
 //           Lead, a second after merge_ready_nudge_min (15) if still open, then one Studio alert
 //   U249    the auto-merge episode follows the actuator's claim (action:merge row of the PR, subject = the PR ref), not this
@@ -79,7 +82,8 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { expectedChecks, failedChecks, failedLanes, requiredOnly } from "../observers/github.ts";
 import { budgetOf, hasBudget, isRateLimit } from "../io/github-budget.ts";
-import { answeredGate, answeredOf, answeredText, askState, checksOf, DONE_GATES, DONE_THREADS, expectedChecks as prExpectedChecks, headOf, humanCheckNames, isDoneAnswer, isHumanGate, latestReview, prQuestionKey, rowNotReady, threadOrigin } from "../squad/pr-ready.ts";
+import { answeredGate, answeredOf, answeredText, askState, checksOf, DONE_GATES, DONE_THREADS, expectedChecks as prExpectedChecks, headOf, humanCheckNames, isDoneAnswer, isHumanGate, latestReview, prQuestionKey, rowNotReady, threadGatesFor, threadOrigin } from "../squad/pr-ready.ts";
+import { threadSteps } from "../squad/thread-route.ts";
 import { answer, blockingForUnit, entryOf, open as askOpen, operatorVia, pending, waiting } from "../messages/questions.ts";
 import type { Action, Reconciler, TickCtx } from "../core/plugins.ts";
 import type { Ctx, Row, Store } from "../core/store.ts";
@@ -640,7 +644,9 @@ export function run(ctx: TickCtx): Action[] {
       const qk = { project, subject: `${topic}/${slug}`, kind: "lifecycle:pr-question" }, qe = store.get("episodes", qk);
       const openQs = questions.filter((q) => { try { return Number((JSON.parse(String(q.doc)) as Row).pr) === Number(pr.pr); } catch { return false; } });
       const loopQ = openQs.find((q) => { try { return String((JSON.parse(String(q.doc)) as Row).asker) === "loop"; } catch { return false; } });
-      const ask = askState(pr, extraGates, expected), head = headOf(pr);
+      // review-thread-gate-routing U3: the answered threads by where each waits (KTD3), computed once.
+      const threads = threadGatesFor(store, project, topic, pr, t);
+      const ask = askState(pr, extraGates, expected, threads), head = headOf(pr);
       // A new push withdraws the open question (the not-ready withdraw is in the U70 loop below).
       if (loopQ && qe?.episode_key && head) {
         const askedHead = String(qe.episode_key).split("|")[1] ?? "";
@@ -655,6 +661,16 @@ export function run(ctx: TickCtx): Action[] {
         }
       }
       if (held) continue;
+      if (ask) out.push(...threadSteps(ctx, { topic, slug, u, pr, bwt, lead, threads, route: !ask.blockers.length && builderFinished(u, bwt), ev }));
+      // Every answered thread the Thinker settled and nothing else left: the open question has nothing to ask.
+      if (loopQ && ask && !ask.blockers.length && !ask.gates.length && !ask.waits.length && pr.repo
+        && store.db.query("SELECT 1 FROM thread_rulings WHERE project = ? AND repo = ? AND pr = ? AND state = 'resolved'").get(project, String(pr.repo), Number(pr.pr))) {
+        if (answer(store, project, topic, String(loopQ.id), `PR #${pr.pr}: review threads settled by the Thinker; question closed`, "reality")) {
+          store.upsert("episodes", qk, { squad: topic, state: "closed", observed_at: t });
+          if (s.status === "waiting-on-you" && !pending(store, project, topic).length) store.setIf("squads", Number(s.id), "status", "running", "waiting-on-you");
+        }
+        continue;
+      }
       // Answered in a terminal (not through the board's answer fulfiller): route it as the board
       // answer is routed — Done follows the Done path, anything else goes to the Builder.
       if (!loopQ && qe && (qe.state === "asked" || qe.state === "reminded" || qe.state === "alerted")) {
@@ -702,7 +718,7 @@ export function run(ctx: TickCtx): Action[] {
         store.upsert("episodes", qk, { state: "alerted", next_at: null, observed_at: t });
         continue;
       }
-      if (loopQ || openQs.length || !ask || ask.blockers.length || !ask.gates.length) continue;
+      if (loopQ || openQs.length || !ask || ask.blockers.length || ask.waits.length || !ask.gates.length) continue;
       if (!builderFinished(u, bwt)) continue;
       const key = `${pr.pr}|${head}|${ask.gates.join(",")}`;
       const reminder = !!qe && qe.state === "done-wait" && qe.episode_key === key;
@@ -716,15 +732,17 @@ export function run(ctx: TickCtx): Action[] {
       if (reminder && qe.next_at != null && t < Number(qe.next_at)) continue;
       const note = latestReview(pr), gates = ask.gates.join(", ");
       // review-comment-escalation-gap U2: answered threads among the gates are listed, disputed first.
-      const threadGate = ask.gates.includes(answeredGate(answeredOf(blockingOf(pr))));
+      const threadGate = ask.gates.includes(answeredGate(threads.operator.length + threads.unread));
+      const thinkerAsks = threads.operator.some((x) => x.why === "operator");
       const done = threadGate ? DONE_THREADS : DONE_GATES;
       const entry: Row = {
         id: `pr-${pr.pr}`, asker: "loop", blocking: true, pr: Number(pr.pr), unit: slug,
         title: `PR #${pr.pr} waits on: ${gates}`,
-        question: `PR #${pr.pr} (${topic}/${slug}) waits on: ${gates}${pr.url ? `\n${pr.url}` : ""}${threadGate ? answeredText(pr) : ""}${note ? `\nLatest review: "${note}"` : ""}`,
+        question: `PR #${pr.pr} (${topic}/${slug}) waits on: ${gates}${pr.url ? `\n${pr.url}` : ""}${threadGate ? answeredText(pr, threads) : ""}${note ? `\nLatest review: "${note}"` : ""}`,
         options: [done, "Send back to the Builder"],
         choices: [{ label: done, does: "the loop reads the PR again and acts on it" }, { label: "Send back to the Builder", does: "your words are poked to the unit's Builder" }],
-        suggestion: done, why: threadGate ? "only human gates remain on this PR: the Builder answered its open review threads, and only you may resolve them" : "only human gates remain on this PR",
+        suggestion: done, why: thinkerAsks ? "only human gates remain on this PR: the squad Thinker asks you to settle review threads it would not rule on"
+          : threadGate ? "only human gates remain on this PR: the Builder answered its open review threads, and only you may resolve them" : "only human gates remain on this PR",
         since: new Date(t * 1000).toISOString(),
         ...(lead ? { card_wt: lead } : {}),
       };

@@ -12,7 +12,7 @@ import lifecycle from "../../bin/loop/reconcilers/lifecycle.ts";
 import answerFulfiller from "../../bin/loop/fulfil/answer.ts";
 import { open as askOpen, answer } from "../../bin/loop/messages/questions.ts";
 import { problemKey, prHealth, storedDoc } from "../../bin/loop/observers/github.ts";
-import { DONE_THREADS } from "../../bin/loop/squad/pr-ready.ts";
+import { DONE_THREADS, prQuestionKey, threadGatesFor } from "../../bin/loop/squad/pr-ready.ts";
 import { buildBoard } from "../../bin/board/board-data.ts";
 
 const FIXTURE = join(import.meta.dir, "..", "fixtures", "loop", "state");
@@ -26,14 +26,14 @@ afterEach(() => {
   for (const t of temps.splice(0)) rmSync(t, { recursive: true, force: true });
 });
 
-function squad(): { s: Store; root: string } {
+function squad(extra: Row[] = []): { s: Store; root: string } {
   const root = mkdtempSync(join(tmpdir(), "zzpq-")); temps.push(root);
   cpSync(FIXTURE, root, { recursive: true });
   rmSync(join(root, "fx", "squads", "demo.json"));
   rmSync(join(root, "fx", "sweep", "pr-health.json"));
   const doc = {
     type: "feature", status: "running", repo: "path:/x/repo", lead_wt: LEAD,
-    members: [{ role: "lead", suffix: "", wt: LEAD }, { role: "builder", suffix: "u1", wt: B }],
+    members: [{ role: "lead", suffix: "", wt: LEAD }, { role: "builder", suffix: "u1", wt: B }, ...extra],
     units: [{ slug: "u1", status: "dispatched", builder_wt: B, deps: [], hold: false, pr: "7" }],
     leftovers: [],
   };
@@ -420,4 +420,170 @@ describe("answered review threads (review-comment-escalation-gap U2)", () => {
     expect(pokesTo(acted, B)).toEqual([]);
     expect(s.get("episodes", { project: "fx", subject: "lc/u1", kind: "lifecycle:pr-question" })).toMatchObject({ state: "done-wait", next_at: T + 5 + 86400 });
   });
+});
+
+// review-thread-gate-routing U3: answered threads from review bots go to the squad's Thinker first; the operator's
+// PR question waits for its rulings and lists only what the Thinker sends on, or what it never got.
+describe("the Thinker rules on answered bot threads (review-thread-gate-routing U3)", () => {
+  const BOT = { login: "chatgpt-codex-connector", __typename: "Bot" };
+  const OP = { login: "op-login", __typename: "User" };
+  const TH = "wt-t::/ws/ds-thinker-lc";
+  const THINKER = { role: "thinker", suffix: "", wt: TH };
+  // A bot thread the Builder answered from the operator's login; `human` opens it as a person, `reply` names the
+  // reply (a new reply is a new url), `rebuttal` adds a bot comment after the reply.
+  type Th = { id: string; line: number; human?: boolean; reply?: number; rebuttal?: boolean };
+  const thread = (t: Th, i: number) => {
+    const url = (n: number) => `https://github.com/o/r/pull/7#discussion_r${n}`;
+    const opener = t.human ? OP : BOT;
+    return {
+      id: t.id, isResolved: false, isOutdated: false, path: `src/f${i}.ts`, line: t.line,
+      comments: { nodes: [{ url: url(100 + i), author: opener }] },
+      lastComments: { nodes: [
+        { author: opener, url: url(100 + i), createdAt: "2026-11-29T10:00:00Z", body: `P1 finding ${i}` },
+        { author: OP, url: url(t.reply ?? 200 + i), createdAt: "2026-11-29T11:00:00Z", body: `Out of scope: the plan keeps this (${i})\n\n<!-- ds:reply disputed -->` },
+        ...(t.rebuttal ? [{ author: BOT, url: url(400 + i), createdAt: "2026-11-29T12:00:00Z", body: "Still wrong." }] : []),
+      ] },
+    };
+  };
+  function observe(s: Store, threads: Th[], head = "aaa") {
+    const n = {
+      number: 7, state: "OPEN", isDraft: false, mergeable: "MERGEABLE", headRefOid: head, url: "https://github.com/o/r/pull/7", reviewDecision: null,
+      commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes: [cr("tests", "COMPLETED", "SUCCESS")] } } } }] },
+      reviews: { nodes: [] }, reviewThreads: { pageInfo: { hasNextPage: false }, nodes: threads.map(thread) },
+    };
+    const h = prHealth(n, [], OP.login)!;
+    pr(s, { verdict: h.verdict, reasons: JSON.stringify(h.reasons.join(",")), problem: problemKey(h.reasons), since: T, detail: "full",
+      threads: threads.length, doc: JSON.stringify(storedDoc(n, OP.login)) });
+  }
+  const BOTS: Th[] = ["T1", "T2", "T3", "T4", "T5"].map((id, i) => ({ id, line: 10 + i }));
+  const HUMAN: Th = { id: "T6", line: 60, human: true };
+  const batches = (s: Store) => s.db.query("SELECT * FROM messages WHERE kind = 'threads' ORDER BY id").all() as Row[];
+  const roundsOf = (s: Store, id: string) => s.db.query("SELECT * FROM thread_rulings WHERE thread = ? ORDER BY round").all(id) as Row[];
+  // What `ds thread rule` writes (thread-rulings.ts rule()), on the thread's newest round.
+  function rule(s: Store, id: string, ruling: string, why: string, at: number, recommend: string | null = null) {
+    s.db.run("UPDATE thread_rulings SET state = 'ruled', ruling = ?, why = ?, recommend = ?, ruled_at = ?, head = 'aaa' WHERE thread = ? AND round = (SELECT MAX(round) FROM thread_rulings WHERE thread = ?)",
+      [ruling, why, recommend, at, id, id]);
+  }
+  const prRowOf = (s: Store) => s.get("observed_prs", { project: "fx", ref: `${NWO}#7` }) as Row;
+
+  test("five bot threads go to the Thinker in one message; the question waits for the rulings, then names the Thinker's ask and the human thread", async () => {
+    const { s } = squad([THINKER]);
+    observe(s, [...BOTS, HUMAN]);
+    const l = loop(s);
+    expect(pokesTo(await l.tick(T), B)).toEqual([]);
+    const [m] = batches(s);
+    expect(batches(s).length).toBe(1);
+    expect(m).toMatchObject({ to_role: "thinker", needs_reply: 0, key: "threads:o/r#7:T1@1,T2@1,T3@1,T4@1,T5@1" });
+    for (const id of ["T1", "T2", "T3", "T4", "T5"]) expect(String(m.body)).toContain(`ds thread rule 7 ${id} agree|reject|operator`);
+    expect(String(m.body)).not.toContain("T6");
+    expect(String(m.body)).toContain("Rule of thumb: agree when the dispute is sound");
+    expect(roundsOf(s, "T1")).toMatchObject([{ round: 1, state: "routed", squad: "lc", unit: "u1", answer_url: "https://github.com/o/r/pull/7#discussion_r200" }]);
+    expect(openQs(s)).toEqual([]);
+    await l.tick(T + 10);
+    expect(batches(s).length).toBe(1);
+    expect(openQs(s)).toEqual([]);
+    // Rulings: one for the operator, four agreed (the resolver's, U4): the question still waits while they settle.
+    rule(s, "T1", "operator", "a product call the plan does not settle", T + 20, "reject");
+    for (const id of ["T2", "T3", "T4", "T5"]) rule(s, id, "agree", "the dispute is sound", T + 20);
+    await l.tick(T + 30);
+    expect(openQs(s)).toEqual([]);
+    s.db.run("UPDATE thread_rulings SET state = 'resolved', done_at = ? WHERE ruling = 'agree'", [T + 35]);
+    await l.tick(T + 40);
+    expect(openQs(s).map((q) => entry(q).title)).toEqual(["PR #7 waits on: review threads answered (2)"]);
+    const q = String(entry(openQs(s)[0]).question);
+    expect(q).toContain("The Thinker asks you:");
+    expect(q).toContain("The Thinker recommends reject: a product call the plan does not settle");
+    expect(q).toContain("src/f5.ts:60");
+    expect(q.indexOf("The Thinker asks you:")).toBeLessThan(q.indexOf("src/f5.ts:60"));
+    for (const f of ["src/f1.ts", "src/f2.ts", "src/f3.ts", "src/f4.ts"]) expect(q).not.toContain(f);
+    expect(String(entry(openQs(s)[0]).why)).toContain("the squad Thinker asks you");
+    // The board's Done path computes the same key from the same groups.
+    const qe = s.get("episodes", { project: "fx", subject: "lc/u1", kind: "lifecycle:pr-question" }) as Row;
+    expect(qe.episode_key).toBe(prQuestionKey(7, prRowOf(s), [], [], threadGatesFor(s, "fx", "lc", prRowOf(s), T + 100)));
+    expect(await exec(s, DONE_THREADS)).toMatchObject({ done: true });
+    expect(s.get("episodes", { project: "fx", subject: "lc/u1", kind: "lifecycle:pr-question" })).toMatchObject({ state: "done-wait", episode_key: qe.episode_key });
+  });
+
+  test("a Thinker that does not rule within thinker_rule_min: every thread is the operator's", async () => {
+    const { s } = squad([THINKER]);
+    observe(s, [...BOTS, HUMAN]);
+    const l = loop(s);
+    await l.tick(T);
+    await l.tick(T + 3599);
+    expect(openQs(s)).toEqual([]);
+    await l.tick(T + 3600);
+    expect(openQs(s).map((q) => entry(q).title)).toEqual(["PR #7 waits on: review threads answered (6)"]);
+    expect(String(entry(openQs(s)[0]).question)).toContain("(the Thinker did not rule in time)");
+  });
+
+  test("a reject goes back to the Builder once with a copy to the Lead; a new reply routes again; a second reject is the operator's, no poke", async () => {
+    const { s } = squad([THINKER]);
+    observe(s, [BOTS[0]]);
+    const l = loop(s);
+    await l.tick(T);
+    rule(s, "T1", "reject", "the fix is not in the head", T + 5);
+    const acted = await l.tick(T + 10);
+    const pokes = pokesTo(acted, B).map((p) => String((p.payload as Row).text));
+    expect(pokes.length).toBe(1);
+    expect(pokes[0]).toContain("the Thinker rejected your answer on https://github.com/o/r/pull/7#discussion_r200");
+    expect(pokes[0]).toContain("the fix is not in the head");
+    expect(roundsOf(s, "T1")).toMatchObject([{ round: 1, state: "returned", done_at: T + 10 }]);
+    expect(s.db.query("SELECT to_role, body FROM messages WHERE key = ?").get(`thread-reject:${roundsOf(s, "T1")[0].id}`)).toMatchObject({ to_role: "lead" });
+    expect(pokesTo(await l.tick(T + 20), B)).toEqual([]);
+    expect(openQs(s)).toEqual([]);
+    // The Builder answers again: round 1 voids, round 2 goes out in a second message with the earlier ruling.
+    observe(s, [{ ...BOTS[0], reply: 300 }]);
+    await l.tick(T + 30);
+    expect(roundsOf(s, "T1").map((r) => [r.round, r.state])).toEqual([[1, "void"], [2, "routed"]]);
+    expect(batches(s).length).toBe(2);
+    expect(String(batches(s)[1].body)).toContain("your previous ruling (round 1): reject — the fix is not in the head");
+    rule(s, "T1", "reject", "still not fixed", T + 35);
+    expect(pokesTo(await l.tick(T + 40), B)).toEqual([]);
+    expect(roundsOf(s, "T1")[1].state).toBe("ruled");
+    expect(openQs(s).map((q) => entry(q).title)).toEqual(["PR #7 waits on: review threads answered (1)"]);
+    expect(String(entry(openQs(s)[0]).question)).toContain("the Thinker rejected the Builder's answer twice: still not fixed");
+  });
+
+  test("a Builder that does not answer a reject within thinker_rule_min: the thread is the operator's", async () => {
+    const { s } = squad([THINKER]);
+    observe(s, [BOTS[0]]);
+    const l = loop(s);
+    await l.tick(T);
+    rule(s, "T1", "reject", "the fix is not in the head", T + 5);
+    await l.tick(T + 10);
+    await l.tick(T + 3609);
+    expect(openQs(s)).toEqual([]);
+    await l.tick(T + 3610);
+    expect(String(entry(openQs(s)[0]).question)).toContain("(the Builder did not answer the Thinker's reject)");
+  });
+
+  test("a bot comment after the reply voids the round and routes the thread again", async () => {
+    const { s } = squad([THINKER]);
+    observe(s, [BOTS[0]]);
+    const l = loop(s);
+    await l.tick(T);
+    observe(s, [{ ...BOTS[0], rebuttal: true }]);
+    await l.tick(T + 10);
+    expect(roundsOf(s, "T1").map((r) => [r.round, r.state, r.last_url])).toEqual([
+      [1, "void", "https://github.com/o/r/pull/7#discussion_r200"], [2, "routed", "https://github.com/o/r/pull/7#discussion_r400"]]);
+    expect(batches(s).map((m) => m.key)).toEqual(["threads:o/r#7:T1@1", "threads:o/r#7:T1@2"]);
+  });
+
+  test.each([["thinker_threads off", true], ["no Thinker in the squad", false]])("%s: the loop asks the operator at once", async (_, withThinker) => {
+    const { s } = squad(withThinker ? [THINKER] : []);
+    if (withThinker) s.upsert("config", { project: "fx", file: "limits.conf", key: "thinker_threads" }, { value: "off", observed_at: T });
+    observe(s, BOTS);
+    await loop(s).tick(T);
+    expect(batches(s)).toEqual([]);
+    expect(openQs(s).map((q) => entry(q).title)).toEqual(["PR #7 waits on: review threads answered (5)"]);
+  });
+
+  function exec(s: Store, ans: string) {
+    const { row } = s.request("answer", { id: "pr-7", answer: ans, via: "board" }, { project: "fx", squad: "lc", member: LEAD });
+    s.db.run("UPDATE questions SET status = 'answered', answer = ?, answered_via = 'board' WHERE id = 'pr-7' AND status = 'open'", [ans]);
+    const a: Action = { project: "fx", squad: "lc", member: LEAD, subject: `req:${row.id}`, kind: "answer", episode: `req:${row.id}`, payload: { id: "pr-7", answer: ans, via: "board", request: Number(row.id) } };
+    const x = { store: s, project: "fx", now: T + 100, poked: new Set<string>(),
+      act: { seat: () => ({ send: async () => ({ code: 0, out: "", err: "" }) }), driver: () => ({ poke: async () => "sent" }) } };
+    return answerFulfiller.exec(a, x as never);
+  }
 });

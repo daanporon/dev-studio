@@ -40,10 +40,10 @@ describe("pr-ready", () => {
   test("answered threads are a human gate, not a blocker; the unanswered rest still blocks", () => {
     const green = [cr("build", "COMPLETED", "SUCCESS")];
     const only = row(green, "answered:2", { threads: 2 });
-    expect(askState(only)).toEqual({ gates: ["review threads answered (2)"], blockers: [] });
+    expect(askState(only)).toEqual({ gates: ["review threads answered (2)"], blockers: [], waits: [] });
     expect(prQuestionKey(7, only)).toBe("7|aaa|review threads answered (2)");
     const mixed = row(green, "threads:1,answered:2", { threads: 3 });
-    expect(askState(mixed)).toEqual({ gates: ["review threads answered (2)"], blockers: ["threads:1"] });
+    expect(askState(mixed)).toEqual({ gates: ["review threads answered (2)"], blockers: ["threads:1"], waits: [] });
     // No reasons detail: the column minus the answered count.
     expect(askState(row(green, "answered:1", { threads: 2 }))?.blockers).toEqual(["threads:1"]);
     const gate = row([sc("signoff", "PENDING", { isRequired: true })], "required:signoff,answered:1", { threads: 1 });

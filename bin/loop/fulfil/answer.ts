@@ -10,7 +10,7 @@
 import { failRequest, finishRequest, memberAt, requestActions, type Fulfiller, type Result } from "../core/actuator.ts";
 import { pickerClosed } from "../observers/state.ts";
 import type { Action } from "../core/plugins.ts";
-import { askState, expectedChecks, headOf, humanCheckNames, isDoneAnswer, prQuestionKey } from "../squad/pr-ready.ts";
+import { askState, expectedChecks, headOf, humanCheckNames, isDoneAnswer, prQuestionKey, threadGatesFor } from "../squad/pr-ready.ts";
 import { operatorVia, reopen } from "../messages/questions.ts";
 import { permissionKey } from "../chat/permission.ts";
 import { toolUseInput } from "../../lib/permission-prompt.ts";
@@ -100,7 +100,8 @@ const answer: Fulfiller = {
           const row = (nwo ? x.store.get("observed_prs", { project: a.project, ref: `${nwo}#${prN}` }) : null)
             ?? (slug ? x.store.db.query("SELECT * FROM observed_prs WHERE project = ? AND ref = ? AND pr = ?").get(a.project, `${a.squad}/${slug}`, prN) as Row | null : null)
             ?? x.store.db.query("SELECT * FROM observed_prs WHERE project = ? AND pr = ? AND gone_at IS NULL ORDER BY observed_at DESC").get(a.project, prN) as Row | null;
-          const key = row ? prQuestionKey(prN, row, humanCheckNames(x.store, a.project), expectedChecks(x.store, a.project)) : `${prN}||`;
+          // The same thread gates the lifecycle passes (U3), so its question key and this one cannot drift.
+          const key = row ? prQuestionKey(prN, row, humanCheckNames(x.store, a.project), expectedChecks(x.store, a.project), threadGatesFor(x.store, a.project, a.squad, row, x.now)) : `${prN}||`;
           x.store.upsert("episodes", { project: a.project, subject: `${a.squad}/${slug}`, kind: "lifecycle:pr-question" },
             { squad: a.squad, episode_key: key, state: "done-wait", next_at: x.now + 86400, source: "loop", observed_at: x.now });
           finishRequest(x.store, a, { ok: true, delivered: "loop" }, x.now);
@@ -112,7 +113,7 @@ const answer: Fulfiller = {
           ?? (slug ? x.store.db.query("SELECT * FROM observed_prs WHERE project = ? AND ref = ? AND pr = ?").get(a.project, `${a.squad}/${slug}`, prN) as Row | null : null)
           ?? x.store.db.query("SELECT * FROM observed_prs WHERE project = ? AND pr = ? AND gone_at IS NULL ORDER BY observed_at DESC").get(a.project, prN) as Row | null;
         x.store.upsert("episodes", { project: a.project, subject: `${a.squad}/${slug}`, kind: "lifecycle:pr-question" },
-          { squad: a.squad, episode_key: `${prN}|${row2 ? headOf(row2) : ""}|${row2 ? (askState(row2, humanCheckNames(x.store, a.project), expectedChecks(x.store, a.project))?.gates ?? []).join(",") : ""}`, state: "done-wait", next_at: x.now + 86400, source: "loop", observed_at: x.now });
+          { squad: a.squad, episode_key: `${prN}|${row2 ? headOf(row2) : ""}|${row2 ? (askState(row2, humanCheckNames(x.store, a.project), expectedChecks(x.store, a.project), threadGatesFor(x.store, a.project, a.squad, row2, x.now))?.gates ?? []).join(",") : ""}`, state: "done-wait", next_at: x.now + 86400, source: "loop", observed_at: x.now });
         const target = bMember ? bwt : (leadWt ?? "");
         if (!target) return { failed: `answer ${p.id}: no Builder or Lead to send it to` };
         const text = `dev-studio loop: the operator answered the PR #${prN} question (${a.squad}/${slug}): ${ans} — act on it and stop at your prompt; the loop pokes you when the PR changes.`;
