@@ -124,8 +124,8 @@ async function main(argv: string[]): Promise<number> {
       const o = Bun.spawnSync(["sh", "-c", 'exec "$@" 2>&1', "sh", ...data], { stdout: "pipe", stdin: "ignore" }).stdout.toString();
       const c = Bun.spawnSync(["clear"], { stdout: "inherit", stderr: "ignore" });
       if (c.exitCode !== 0) out("\x1b[2J\x1b[H");
-      out(chomp(o) + "\n");
-      out(`\n(watching every ${INTERVAL}s — Ctrl-C to stop)\n`);
+      // A false write: the reader closed the pipe, so there is nobody left to watch for.
+      if (!out(chomp(o) + "\n") || !out(`\n(watching every ${INTERVAL}s — Ctrl-C to stop)\n`)) return 0;
       await Bun.sleep(INTERVAL * 1000);
     }
   }
