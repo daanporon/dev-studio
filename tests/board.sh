@@ -559,7 +559,31 @@ DS_STATE_ROOT="$DBR" bun -e 'import {open} from "'"$ROOT"'/bin/loop/core/store.t
 render "$LBL" --json > "$TMP/prop.json"
 jt "a pending squad-start reads starting, for its proposal only" "$TMP/prop.json" "[${P}[].starting] == [true,false]"
 jt "the starting Needs you card says so" "$TMP/prop.json" '[.needs_you[] | select(.proposal_id=="q1")][0].proposal.starting'
+# squad-proposal-handoff U6: the text board prints open proposals under their squad and counts them in the header.
+txt_has(){ grep -qF -- "$2" "$3" && pass=$((pass+1)) || { fail=$((fail+1)); echo "  FAIL: $1" >&2; }; }
+txt_lacks(){ ! grep -qF -- "$2" "$3" && pass=$((pass+1)) || { fail=$((fail+1)); echo "  FAIL: $1" >&2; }; }
+render "$LBL" > "$TMP/prop.txt"
+txt_has "text board: a starting proposal" "◇ starting parity…" "$TMP/prop.txt"
+txt_lacks "text board: a starting proposal offers no command" "/ds-approve-fix $LBL prop q1" "$TMP/prop.txt"
+txt_has "text board: another repo's proposal" "◇ proposed squad elsewhere — another repo — /ds-approve-fix $LBL prop q2" "$TMP/prop.txt"
+txt_has "text board: the header counts a starting one too" " · 2 proposed squad(s)" "$TMP/prop.txt"
 rm -f "$SD/prop.json"
+
+printf '%s' '{"status":"running","repo":"path:/src/demo","members":[],"units":[],"waiting_on_you":[],"proposed_squads":[{"id":"o1","topic":"parity","repo":"/src/demo","status":"proposed","from":"thinker","type":"feature","start":"brainstorm","autonomy":"lfg"},{"id":"o2","topic":"gone-spawned","status":"spawned"},{"id":"o3","topic":"gone-dismissed","status":"dismissed"}]}' > "$SD/ptx.json"
+board "$LBL" > "$TMP/ptx.json"
+render "$LBL" > "$TMP/ptx.txt"
+txt_has "text board: an open proposal's line" "◇ proposed squad parity by thinker (feature, brainstorm, lfg) — start it on the web board, or /ds-approve-fix $LBL ptx o1" "$TMP/ptx.txt"
+txt_has "text board: the header counts the open proposal" " · 1 proposed squad(s)" "$TMP/ptx.txt"
+txt_lacks "text board: spawned and dismissed proposals show nothing" "gone-" "$TMP/ptx.txt"
+awk '/^▣ /{sq=$0} /◇ proposed squad parity/{exit !(sq ~ / ptx /)}' "$TMP/ptx.txt" && pass=$((pass+1)) || { fail=$((fail+1)); echo "  FAIL: text board: the line sits under its squad" >&2; }
+jt "a proposal is not counted in needs_count" "$TMP/ptx.json" '.needs_count == ([.needs_you[] | select(.kind != "approval")] | length)'
+# the same squad without its proposal has the same needs_count, and no proposal count in the header.
+printf '{"status":"running","repo":"path:/src/demo","members":[],"units":[],"waiting_on_you":[],"proposed_squads":[{"id":"o2","topic":"gone-spawned","status":"spawned"}]}' > "$SD/ptx.json"
+board "$LBL" > "$TMP/ptx0.json"
+render "$LBL" > "$TMP/ptx0.txt"
+eq "needs_count unchanged by an open proposal" "$(jq .needs_count "$TMP/ptx.json")" "$(jq .needs_count "$TMP/ptx0.json")"
+txt_lacks "text board: no open proposal, no header count" "proposed squad(s)" "$TMP/ptx0.txt"
+rm -f "$SD/ptx.json"
 
 # Orca rows stale (the Orca observer failing): say so, and report worker states as unknown — not "gone".
 printf '{"status":"running","members":[{"role":"lead","wt":"wl"}],"units":[{"slug":"u1","status":"dispatched","builder_wt":"wb"}]}' > "$SD/bdown.json"

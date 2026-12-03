@@ -3024,11 +3024,22 @@ export function feedbackJson(root = stateRoot(), project = "") {
   }, root);
 }
 
+// squad-proposal-handoff U6: one text line per open proposal. It files no ask of its own, so this is where the text board shows it.
+function proposalLine(label: string, squad: string, p: ReturnType<typeof proposalRows>[number]): string {
+  const topic = p.topic ?? "?";
+  if (p.starting) return `   ◇ starting ${topic}…`.replace(/[\t\n]/g, " ");
+  const how = [p.type, p.start, p.autonomy].filter(Boolean).join(", ");
+  const approve = `/ds-approve-fix ${label} ${squad} ${p.id ?? "?"}`;
+  return `   ◇ proposed squad ${topic}${p.from ? ` by ${p.from}` : ""}${how ? ` (${how})` : ""} — ${p.repo_ok ? "start it on the web board, or" : "another repo —"} ${approve}`.replace(/[\t\n]/g, " ");
+}
+
 export function renderText(b: Board): string {
   const o: string[] = [];
+  const proposed = b.squads.reduce((n, s) => n + s.proposals.length, 0);
   const cap = b.capacity ? ` · ${b.capacity.label} ${b.capacity.count}` : "";
   o.push(`STUDIO — overview (${new Date().toTimeString().slice(0, 8)})   live worktrees: ${b.live_worktrees ?? "?"}${cap}   `
-    + (b.needs_count > 0 ? `● ${b.needs_count} answer(s) needed` : "● nothing needs you"), flowLine(b.flow), RULE);
+    + (b.needs_count > 0 ? `● ${b.needs_count} answer(s) needed` : "● nothing needs you")
+    + (proposed ? ` · ${proposed} proposed squad(s)` : ""), flowLine(b.flow), RULE);
   if (b.spent_total) o.push(`SPENT  ≈${compact(b.spent_total.spent)} since ${dayOf(b.spent_total.since)} (all squads, archived included)`, RULE);
   if (b.accounts.length) o.push(`ACCOUNTS  ${b.accounts.map((a) => a.text + (a.disabled ? " · disabled" : "") + (a.users_count ? ` · ${a.users_count} roles` : "")).join(" | ")}`, RULE);
   if (b.machine) o.push(machineLine(b.machine), RULE);
@@ -3085,6 +3096,7 @@ export function renderText(b: Board): string {
       if (q.shown) o.push(...String(q.shown).split("\n").map((l) => `      │ ${l}`));
       if (q.suggestion && q.source !== "picker") o.push(`      suggested: ${q.suggestion}${q.why ? " — " + q.why : ""}`.replace(/[\t\n]/g, " "));
     }
+    for (const p of s.proposals) o.push(proposalLine(s.label, s.topic, p));
     for (const m of s.members) if (m.limited) o.push(`   ⏸ usage limit: ${m.label} — ${m.limited.line}${m.limited.wait_label ? ` (${m.limited.wait_label})` : m.limited.switching ? " (restart on the next account requested)" : ""}`);
     if (s.devenv) o.push(`   dev env: ${s.devenv.url}${s.devenv.note ? " " + s.devenv.note : ""}`);
     for (const e of arr(s.exposed)) {
