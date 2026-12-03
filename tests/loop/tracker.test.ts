@@ -23,11 +23,12 @@ beforeAll(() => { process.env.DS_LOOP_RETRY_S = "1"; });
 afterAll(() => { if (found === undefined) delete process.env.DS_LOOP_RETRY_S; else process.env.DS_LOOP_RETRY_S = found; });
 
 type Log = { calls: string[]; bodies: string[] };
-function fakeTracker(log: Log, o: { failStart?: boolean } = {}): Tracker {
+type Fails = { failStart?: boolean; failComment?: boolean };
+function fakeTracker(log: Log, o: Fails = {}): Tracker {
   return {
     name: "fake",
     start: async (ticket, who) => { log.calls.push(`start ${ticket} ${who ?? "-"}`); return o.failStart ? { ok: false, error: "Linear answered HTTP 500" } : { ok: true }; },
-    comment: async (ticket, body) => { log.calls.push(`comment ${ticket}`); log.bodies.push(body); return { ok: true }; },
+    comment: async (ticket, body) => { log.calls.push(`comment ${ticket}`); log.bodies.push(body); return o.failComment ? { ok: false, error: "Linear answered HTTP 502" } : { ok: true }; },
   };
 }
 
@@ -37,7 +38,7 @@ const cards = (s: Store): Row[] => { try { return JSON.parse(readFileSync(join(s
 const START_CARD = alertId("tracker:one/task", "tracker-start");
 
 // The fixture's Builder `task` of squad `one`, its unit titled with [PRD-7]; its agent crashed, so the next ticks restart it.
-function rig(o: { tracker?: "linear" | "none"; failStart?: boolean } = {}) {
+function rig(o: Fails & { tracker?: "linear" | "none" } = {}) {
   const log: Log = { calls: [], bodies: [] };
   const fake = fakeTracker(log, o);
   const f = fixture("builder", "task", { tracker: () => fake });
@@ -52,7 +53,7 @@ function rig(o: { tracker?: "linear" | "none"; failStart?: boolean } = {}) {
   const stops = async (n = 3) => {
     for (let i = 0; i < n; i++) { await loop.tick(f.ctx().now); await comments.drain(); }
   };
-  return { f, log, started, stops };
+  return { f, log, started, stops, o };
 }
 
 describe("start", () => {
@@ -86,7 +87,7 @@ describe("start", () => {
   });
 
   test("a failing start call: the Builder still starts and one card is raised, resolved by a later success", async () => {
-    const { f, log, started } = rig({ failStart: true });
+    const { f, log, started, o } = rig({ failStart: true });
     await started();
     expect(f.starts).toHaveLength(1);
     expect(log.calls).toEqual(["start PRD-7 -", "spawn"]);
@@ -94,6 +95,15 @@ describe("start", () => {
     expect(card).toHaveLength(1);
     expect(JSON.stringify(card[0])).toContain("Linear answered HTTP 500");
     expect(f.store.get("episodes", { project: "p", subject: "tracker:one/task", kind: "tracker-start" })?.state).toBe("failed");
+
+    // The next start's call succeeds: the card is resolved.
+    o.failStart = false;
+    f.stopAgent(f.starts[0].id);
+    for (let i = 0; i < 6 && f.starts.length < 2; i++) await f.tick();
+    expect(f.starts).toHaveLength(2);
+    expect(log.calls).toEqual(["start PRD-7 -", "spawn", "start PRD-7 -", "spawn"]);
+    expect(f.store.get("episodes", { project: "p", subject: "tracker:one/task", kind: "tracker-start" })?.state).toBe("done");
+    expect(cards(f.store).filter((c) => c.id === START_CARD)).toHaveLength(0);
   });
 });
 
@@ -141,9 +151,39 @@ describe("stop comments", () => {
 
   test("stops before the loop first started the ticket get no comment", async () => {
     const { f, log, stops } = rig();
+    const before = f.now();
     f.store.upsert("units", { project: "p", squad: "one", slug: "task" }, { status: "cancelled" });
     await stops();
+    expect(log.calls).toEqual([]);   // never started: no tracker-start episode
+
+    // Started later than a pause, a failed finish and the cancel: none of them is commented on.
+    f.store.upsert("episodes", { project: "p", subject: "tracker:one/task", kind: "tracker-start" }, { squad: "one", started_at: before + 100, source: "loop", observed_at: before });
+    f.store.upsert("pause_members", f.target, { generation: "gen-0", state: "paused", requested_at: before, acknowledged_at: before });
+    f.store.db.run("INSERT INTO finishes (key, project, squad, member, wt, unit, gen, outcome, body, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      ["k0", "p", "one", "p/one/builder-task", f.wt, "task", "g0", "failed", "an old failure", before]);
+    f.store.upsert("units", { project: "p", squad: "one", slug: "task" }, { doc: JSON.stringify({ title: "[PRD-7] do the task", cancelled_at: new Date(before * 1000).toISOString() }) });
+    await stops();
     expect(log.calls).toEqual([]);
+  });
+
+  test("a squad pause does not hold a stop's comment", async () => {
+    const { f, log, started, stops } = rig();
+    await started();
+    f.store.pause({ scope: "squad", project: "p", squad: "one" });
+    f.store.upsert("units", { project: "p", squad: "one", slug: "task" }, { status: "cancelled" });
+    await stops();
+    expect(log.calls.filter((c) => c.startsWith("comment"))).toEqual(["comment PRD-7"]);
+  });
+
+  test("a comment Linear keeps refusing is retried, then raises one card", async () => {
+    const { f, log, started, stops } = rig({ failComment: true });
+    await started();
+    f.store.upsert("units", { project: "p", squad: "one", slug: "task" }, { status: "cancelled" });
+    await stops(12);
+    expect(log.calls.filter((c) => c.startsWith("comment")).length).toBe(5);
+    const card = cards(f.store).filter((c) => c.id === alertId("tracker:one/task", "tracker-comment"));
+    expect(card).toHaveLength(1);
+    expect(JSON.stringify(card[0])).toContain("Linear answered HTTP 502");
   });
 });
 
