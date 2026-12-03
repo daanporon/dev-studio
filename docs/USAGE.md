@@ -394,6 +394,13 @@ the text files and PDFs, each listing absolute paths, so every role that reads t
 A file is never pasted into the brief. Some roles (Codex, Muse) may not read PDFs; the dialog does not
 warn about it. Attachments are not checked for secrets.
 
+A squad that finds work for a new squad (feature or testing) proposes it instead of handing you a command.
+The proposal is a **Needs you** card, "Start squad <topic>?", and a row in the squad page's **Proposed squads**
+box, with who proposed it, the briefing and the type, start and autonomy it asks for. **Start…** opens the Start
+squad dialog filled with those: the project is fixed, you can edit the rest before you start, and the proposal
+leaves the board once the loop starts the squad. A proposal for another repo offers **Copy command** to start it
+from a terminal. **Dismiss** drops it and tells the proposing squad's Lead.
+
 This creates the squad's Run + task and starts **the Lead + the Thinker** (the
 Lead `run-use`s the Run to become its coordinator). **Builders are on-demand** —
 the Lead spawns one per unit from the Thinker's plan, never before there's a plan
@@ -414,8 +421,8 @@ everything you see** — send each observation to the squad's Run:
 orca orchestration send --to run:<squad-run> --subject "<what you saw>" --type question
 ```
 
-The Lead routes both streams to the Thinker, which triages each into a fix the
-Builder ships through the project's mode.
+The Lead routes both streams to the Thinker, which triages each and proposes a fix
+squad for a confirmed bug (the card above); the testing squad builds nothing itself.
 
 When the Tester brings the env up it reports where it's reachable, and the Lead
 records it in the squad state (`set-devenv`) — so the board shows **dev env:
@@ -688,7 +695,8 @@ with the box's mail count and a dot when that member wrote a reply you have not 
 one click shows that member's chat without closing the panel; a phone shows the same tab row. What you
 typed for each member stays with it (per browser tab, kept across a switch, a close and a reload) until you send it.
 
-**Switch squads inside the Chat panel.** The title reads `Chat · <member> · <squad> ▾`: the squad is a
+**Switch squads inside the Chat panel.** The title reads `Chat · <squad> ▾`, followed by `· <member>`
+only when the squad has one member and so no tab row: the squad is a
 button that lists the project's Studio (each project's on a host-wide board) and every squad with a
 running Thinker or Lead (a suspended squad is left out), each with its members' mail count and a `?`
 for an open question; the button itself carries the other squads' total. Picking a squad shows the same
@@ -1230,8 +1238,8 @@ removal closes the Studio. Use `bin/ds remove-project` or the board ([Remove a p
 - `/ds-reclaim <project> [--topic …]` — free leaked Orca long-poll slots (settled dispatches) that pile up across restarts.
 - Orphaned worktree folders and Orca entities: the board's **Host tidy** card (shown only when something needs you; its first line says why) and `ds observed cleanup --project <label>`, which lists every row.
 - `/ds-team [--topic …] [--switch … | --reap]` — show a squad's roster, jump to a role's terminal, or clean up stale terminals.
-- `/ds-approve-fix …` — approve a testing squad's proposed fix and spawn it as an independent squad.
-- `/ds-dismiss-fix <project> <topic> <proposal-id> [--why "<text>"]` — dismiss a proposed fix (not now): it leaves the board and the squad's Lead is told; approving it later still spawns it.
+- `/ds-approve-fix …` — start a squad's proposal from a terminal, as an independent squad (the board's **Start…** does it too).
+- `/ds-dismiss-fix <project> <topic> <proposal-id> [--why "<text>"]` — dismiss a proposed squad (not now): it leaves the board and the squad's Lead is told; approving it later still spawns it.
 - `/ds-close-squad [<topic>]` — close a squad: remove its worktrees and archive it off the live board (omit the topic to pick from a list).
 
 They are thin wrappers over the `bin/*/*.sh` scripts — the scripts remain the real

@@ -60,6 +60,10 @@ Builders don't collide.
      still goes `full` by itself. Force one only for a named risk:
      `review-unit.sh <project> <base> --full "<reason>"` (a reason is required) — stderr says which
      ran and `.git/ds-review-log` keeps one line per run with the reason.
+     Past the unit's review budget (`review_unit_max` reviews) a narrow delta off the risk paths is
+     **not reviewed**: stderr says so and the log kind is `budget`. The receipt still lets you finish.
+     List each such commit in the PR body under **Not reviewed (review budget)**, and tell your Lead
+     once (`send-role.sh <topic> lead`). Don't pass `--full` just to get around the budget.
      Fix only the blocking findings: the project sets `review_block_severity` (default P1,
      so P0/P1 block); files matching `review_risk_paths` use `review_block_severity_risky`
      (default P2). Missing or unknown severities block. The script prints counts and paths
