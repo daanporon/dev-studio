@@ -1,4 +1,4 @@
--- 0071-feedback-planned.sql — dev-studio-self-improvement-loop U2: a review round marks the notes it handled
+-- 0072-feedback-planned.sql — dev-studio-self-improvement-loop U2: a review round marks the notes it handled
 -- (`ds feedback triage`, bin/loop/feedback/notes.ts triage). feedback_notes gains the state `planned` (a squad
 -- will build it) and the column `planned_in`, the squad topic it was planned in; the note keeps that topic when
 -- it moves on to fixed or dismissed. SQLite cannot widen a CHECK in place, so the table is rebuilt: every row is

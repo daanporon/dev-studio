@@ -2,7 +2,7 @@
 // (migration 0057) with the writer's member from DS_MEMBER, else its worktree, else project `-`;
 // `ds feedback import` reads the old file once (idempotent) and renames it; with loop.db unopenable the
 // note goes to the old file as before. dev-studio-self-improvement-loop U2: `ds feedback triage` marks notes
-// handled (state `planned` + `planned_in` from migration 0071, which keeps every row).
+// handled (state `planned` + `planned_in` from migration 0072, which keeps every row).
 import { afterEach, describe, expect, test } from "bun:test";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { Database } from "bun:sqlite";
@@ -256,11 +256,11 @@ describe("triage (U2)", () => {
   });
 });
 
-describe("migration 0071 (U2)", () => {
+describe("migration 0072 (U2)", () => {
   test("rebuilding feedback_notes keeps every row, its id, draft link and columns; planned is then allowed", () => {
     const t = temp(), old = join(t, "old");
     mkdirSync(old);
-    for (const f of readdirSync(MIGRATIONS)) if (f.endsWith(".sql") && f < "0071") copyFileSync(join(MIGRATIONS, f), join(old, f));
+    for (const f of readdirSync(MIGRATIONS)) if (f.endsWith(".sql") && f < "0072") copyFileSync(join(MIGRATIONS, f), join(old, f));
     const db = new Database(join(t, "loop.db"));
     db.run("PRAGMA foreign_keys = ON");
     migrate(db, old);
@@ -270,7 +270,7 @@ describe("migration 0071 (U2)", () => {
       "INSERT INTO feedback_notes (id, key, project, squad, role, member, wt, text, source, state, draft_id, evidence, reason, at, updated_at) VALUES (?, ?, 'fx', 'sq', 'builder', 'fx/sq/builder', '/w', ?, ?, ?, ?, ?, ?, ?, ?)",
       [10 + i * 3, `fb:m${i}`, `text ${i}\nline 2`, i % 2 ? "import" : "cli", st, st === "drafted" ? 5 : null, st === "already-fixed" ? "abc123" : null, i ? `why ${i}` : null, 1000 + i, 2000 + i]));
     const before = db.query("SELECT * FROM feedback_notes ORDER BY id").all() as Row[];
-    expect(migrate(db).applied).toContain("0071-feedback-planned.sql");
+    expect(migrate(db).applied).toContain("0072-feedback-planned.sql");
     const after = db.query("SELECT * FROM feedback_notes ORDER BY id").all() as Row[];
     expect(after).toEqual(before.map((r) => ({ ...r, planned_in: null })));
     expect((db.query("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'feedback_notes' AND name LIKE 'feedback_notes_%' ORDER BY name").all() as Row[]).map((r) => r.name))
