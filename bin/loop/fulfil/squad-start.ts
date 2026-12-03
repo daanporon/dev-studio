@@ -25,7 +25,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { exportJson } from "../db/export-json.ts";
 import { operatorVia, type Via } from "../messages/questions.ts";
-import { startProposal, tellLead, type ProposalRef } from "../squad/proposals.ts";
+import { startProposal, startedTell, tellLead, type ProposalRef } from "../squad/proposals.ts";
 import { projectProposal, squadSource } from "../squad/project-proposals.ts";
 import { cardFree } from "./answer.ts";
 import { failRequest, finishRequest, requestActions, type Exec, type Fulfiller } from "../core/actuator.ts";
@@ -163,8 +163,7 @@ const squadStart: Fulfiller = {
       // A project-level proposal's Lead is the squad source's, in its own project (proposal-home U2); an MCP client has none.
       const src = ref && ref.topic === "" ? squadSource(projectProposal(x.store.db, project, ref.id)?.from ?? "") : null;
       const lead = src ?? (ref && ref.topic !== "" ? { project, topic: ref.topic } : null);
-      const told = ref && lead ? tellLead(x.store, lead.project, lead.topic, { subject: `proposal ${ref.id} started`,
-        body: `proposal ${ref.id}${src ? ` on ${project}'s board` : ""} started as ${w.topic}`,
+      const told = ref && lead ? tellLead(x.store, lead.project, lead.topic, { ...startedTell(ref.id, w.topic, src ? project : undefined),
         key: `proposal-started:${project}/${ref.topic}:${ref.id}:${id}` }, x.now) : null;
       const result = { ok: true, topic: w.topic, named_by: namedBy, agent, ...(nameWhy && nameWhy !== "ok" ? { name_why: nameWhy } : {}), framing_file: framingFile,
         ...(ref ? { proposal: ref, ...(told ?? {}) } : {}) };
