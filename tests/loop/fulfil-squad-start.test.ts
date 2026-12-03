@@ -16,6 +16,7 @@ import { oneShotArgv } from "../../bin/lib/one-shot.ts";
 import { fallbackName, freeName, parseName } from "../../bin/loop/squad/squad-name.ts";
 import { open as ask } from "../../bin/loop/messages/questions.ts";
 import { setProposal, writeSquadDoc } from "../../bin/loop/squad/proposals.ts";
+import { dismissProjectProposal, fileProjectProposal, projectProposal } from "../../bin/loop/squad/project-proposals.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const T = 1_800_000_000;
@@ -289,4 +290,35 @@ test("a replay after the commit marks nothing twice and sends no second message;
   expect(g.proposal().status).toBe("spawned");
   const ev = g.s.db.query("SELECT payload FROM events WHERE kind = 'squad_start' ORDER BY id DESC LIMIT 1").get() as Row;
   expect(JSON.parse(String(ev.payload))).toMatchObject({ ok: true, told: false });
+});
+
+// squad-proposal-handoff U10: a project-level proposal (an MCP client's), ref {topic: "", id}.
+test("a start with a project-level ref marks the row spawned as the topic, tells no Lead and pings no card; a second start fails", async () => {
+  const f = fixture();
+  expect(fileProjectProposal(f.s, "realp", { framing: "Fix the banner", slug: "fix-banner" }, "mcp:hermes")).toMatchObject({ id: "c1" });
+  const ref = { topic: "", id: "c1" };
+  const r = await f.run({ framing: "Fix the banner", slug: "fix-banner", proposal: ref });
+  expect(r).toMatchObject({ ok: true, topic: "fix-banner", proposal: ref });
+  expect(r).not.toHaveProperty("told");
+  expect(f.wish("fix-banner")).toMatchObject({ want: "running", by: "board" });
+  expect(projectProposal(f.s.db, "realp", "c1")).toMatchObject({ status: "spawned", spawned_as: "fix-banner" });
+  expect(f.s.db.query("SELECT COUNT(*) AS n FROM messages").get()).toEqual({ n: 0 });
+  expect(f.pings).toEqual([]);
+  expect(await f.run({ framing: "again", slug: "again", proposal: ref })).toEqual({ ok: false, error: "proposal c1 is already spawned" });
+  expect(f.wish("again")).toBeNull();
+});
+
+test("a project-level ref: dismissed or gone fails the start with no squad; an mcp start with it is refused", async () => {
+  const f = fixture();
+  fileProjectProposal(f.s, "realp", { framing: "Fix the banner" }, "mcp:hermes");
+  const id = f.file({ framing: "Fix the banner", slug: "fix-banner", proposal: { topic: "", id: "c1" } });
+  dismissProjectProposal(f.s, "realp", "c1", "not now");
+  expect(await squadStart.exec(f.action(id), f.x())).toEqual({ done: true, result: "failed: proposal c1 is already dismissed" });
+  expect(f.wish("fix-banner")).toBeNull();
+  expect(await f.run({ framing: "other", slug: "other", proposal: { topic: "", id: "c7" } })).toEqual({ ok: false, error: "project realp has no proposal c7" });
+  fileProjectProposal(f.s, "realp", { framing: "Second" }, "mcp:hermes");
+  expect(await f.run({ framing: "Second", slug: "second", proposal: { topic: "", id: "c2" }, by: "mcp:hermes" }))
+    .toEqual({ ok: false, error: "proposal c2 is the project's own proposal: only the board's Start box starts it" });
+  expect(projectProposal(f.s.db, "realp", "c2")!.status).toBe("proposed");
+  expect(f.wish("second")).toBeNull();
 });
