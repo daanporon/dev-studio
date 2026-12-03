@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { open, type Store } from "../../bin/loop/core/store.ts";
 import {
   PROJECT_PROPOSALS_OPEN_MAX, cleanFraming, clientProposals, dismissProjectProposal, fileProjectProposal, openProjectProposals, projectProposal,
-  startProjectProposal,
+  proposalTarget, proposerName, squadSource, startProjectProposal,
 } from "../../bin/loop/squad/project-proposals.ts";
 import { proposalOf, startProposal } from "../../bin/loop/squad/proposals.ts";
 
@@ -75,7 +75,7 @@ test("each field refusal, as propose-squad gives it", () => {
   expect(err({ framing: "  \n " })).toBe("say what the squad should do: the text is empty");
   expect(err({ framing: "x".repeat(32 * 1024 + 1) })).toBe("the text is 32769 bytes; the limit is 32 KiB (32768 bytes)");
   expect(err({ framing: "ok\nbad\x07" })).toBe("the text has a control character on line 2");
-  expect(err({}, "board")).toBe("a project-level proposal is filed by an MCP client (mcp:<client>), not 'board'");
+  expect(err({}, "board")).toBe("a project-level proposal is filed by an MCP client (mcp:<client>) or a squad role (squad:<project>/<topic>:<role>), not 'board'");
   expect((fileProjectProposal(s, "nope", { framing: "x" }, HERMES) as { error: string }).error).toBe("no project nope");
   s.requestAny("remove-project", { label: "realp" }, { by: "operator" });
   expect(err({})).toStartWith("'realp' is being removed (request ");
@@ -165,4 +165,32 @@ test("the readers: open ones for the board; a client's own open ones and those c
   expect(clientProposals(s.db, "realp", HERMES, 1500).map((p) => [p.id, p.status])).toEqual([["c2", "spawned"], ["c3", "dismissed"], ["c4", "proposed"]]);
   expect(clientProposals(s.db, "realp", HERMES, 0).map((p) => p.id)).toEqual(["c1", "c2", "c3", "c4"]);
   expect(clientProposals(s.db, "other", HERMES, 0)).toEqual([]);
+});
+
+// proposal-home U2: a squad role of another project is a source too.
+test("a squad source is accepted and named `<project>/<topic> <role>`; a bad shape is refused", () => {
+  const s = store(), from = "squad:other/sq-1:thinker-2";
+  expect(ok(fileProjectProposal(s, "realp", { framing: "Look", slug: "fix" }, from)).id).toBe("c1");
+  expect(projectProposal(s.db, "realp", "c1")!.from).toBe(from);
+  expect(ok(fileProjectProposal(s, "realp", { framing: "Look again", slug: "fix" }, from))).toMatchObject({ id: "c1", replaced: true });
+  expect(ok(fileProjectProposal(s, "realp", { framing: "Look", slug: "fix" }, "squad:other/sq-1:lead")).id).toBe("c2");
+  expect(squadSource(from)).toEqual({ project: "other", topic: "sq-1", role: "thinker-2" });
+  expect([proposerName(from), proposerName(HERMES), squadSource(HERMES)]).toEqual(["other/sq-1 thinker-2", "hermes", null]);
+  for (const bad of ["squad:other/sq-1", "squad:other:lead", "squad:other/sq-1:builder", "squad:other/a/b:lead", "squad:/sq:lead", "squad:other/sq:lead "])
+    expect(fileProjectProposal(s, "realp", { framing: "x" }, bad)).toHaveProperty("error");
+});
+
+test("proposalTarget: the project whose home repo it is, unless the filing one's; --project takes only '-' or that home repo", () => {
+  const s = store();
+  for (const [label, home] of [["here", "path:/here"], ["twin-a", "path:/twin"], ["twin-b", "/twin/"], ["bare", null]])
+    s.upsert("projects", { label: label! }, { home_repo: home, observed_at: 1 });
+  const to = (repo: string, own = "here") => proposalTarget(s.db, own, repo);
+  expect(to("/fake/")).toEqual({ project: "realp" });
+  expect([to("path:/here"), to("path:/nobody"), to(""), to("path:/twin", "twin-a")]).toEqual([null, null, null, null]);
+  expect(to("/twin")).toEqual({ error: "/twin is the home repo of twin-a and twin-b: say which with --project <label>" });
+  const named = (project: string, given: string) => proposalTarget(s.db, "here", given, { project, given });
+  expect([named("realp", "-"), named("realp", "/fake"), named("bare", "-")]).toEqual([{ project: "realp" }, { project: "realp" }, { project: "bare" }]);
+  expect((named("realp", "path:/other") as { error: string }).error).toContain("realp's home repo (path:/fake), not 'path:/other'");
+  expect((named("bare", "path:/other") as { error: string }).error).toContain("none recorded");
+  expect(named("nope", "-")).toEqual({ error: "--project: no project nope" });
 });

@@ -919,6 +919,42 @@ check "a refused proposal writes nothing" "same" "$(cmp -s "$P.before" <(jq -c .
 NR="$(fixdir squad-state-norepo)/n.json"
 rc=0; err="$("$SS" "$NR" propose-squad p1 t - f 2>&1 >/dev/null)" || rc=$?
 check "'-' without a squad repo is refused" "1|1" "$rc|$(grep -c "the squad has none" <<<"$err")"
+rc=0; err="$("$SS" "$NR" propose-squad p1 t path:/x f --project far 2>&1 >/dev/null)" || rc=$?
+if [ -z "${SQUAD_STATE_MARKED:-}" ]; then
+  check "json backend: --project is refused" "1|1" "$rc|$(grep -c "needs the loop's store" <<<"$err")"
+else
+  # proposal-home U2: a proposal for another project's home repo (or --project) is a card on that project's board.
+  far() { "${bun:-$(command -v bun || echo "$HOME/.bun/bin/bun")}" -e 'const [root, sql] = process.argv.slice(1);
+    const { open } = require(root + "/bin/loop/core/store.ts"); const s = open();
+    if (sql.startsWith("SELECT")) for (const r of s.db.query(sql).values()) console.log(r.map((v) => v ?? "").join("|")); else s.db.run(sql); s.close();' "$ROOT" "$1"; }
+  FD="$(fixdir squad-state-far)"; F="$FD/src.json"; FP="$(basename "$(dirname "$FD")")"
+  far "INSERT INTO projects (label, home_repo, observed_at) VALUES ('far', 'path:/far-home', 1), ('$FP', 'path:/own-home', 1)"
+  "$SS" "$F" set-repo "path:/own-home" >/dev/null
+  rows() { far "SELECT id, \"from\", slug, framing, status FROM project_proposals WHERE project = 'far' ORDER BY id"; }
+  check "another project's home repo routes there" "squad-state: proposal c1 (squad far-fix) is on far's board" "$("$SS" "$F" propose-squad p1 far-fix /far-home/ "first" --from thinker)"
+  check "..stored with the squad as its source" "c1|squad:$FP/src:thinker|far-fix|first|proposed" "$(rows)"
+  check "..and nothing in the filing squad" "0" "$("$SS" "$F" get | jq '.proposed_squads | length')"
+  check "re-filing the same topic replaces the card" "squad-state: proposal c1 (squad far-fix) is on far's board" "$("$SS" "$F" propose-squad other-id far-fix path:/far-home "second" --from thinker)"
+  check "..one card, new text" "c1|squad:$FP/src:thinker|far-fix|second|proposed" "$(rows)"
+  check "--project with '-' routes; no --from is the Lead" "squad-state: proposal c2 (squad named) is on far's board" "$("$SS" "$F" propose-squad p2 named - "third" --project far)"
+  check "..its source" "squad:$FP/src:lead" "$(far "SELECT \"from\" FROM project_proposals WHERE project = 'far' AND id = 'c2'")"
+  before="$(rows)"
+  refused_far() { # refused_far <label> <exit> <words in the line> <propose-squad args...>
+    local label="$1" want="$2" words="$3" rc=0 err; shift 3
+    err="$("$SS" "$F" propose-squad "$@" 2>&1 >/dev/null)" || rc=$?
+    check "propose refuses $label" "$want|1" "$rc|$(grep -cF -- "$words" <<<"$err")"
+  }
+  refused_far "a repo that is not --project's home" 1 "far's home repo (path:/far-home)" p3 t path:/else f --project far
+  refused_far "an unknown --project" 1 "no project nowhere" p3 t - f --project nowhere
+  "$SS" "$F" enqueue-question q-far lead false "go?" >/dev/null
+  refused_far "--answers on another project's board" 2 "--answers" p3 t path:/far-home f --answers q-far
+  refused_far "--autonomy lfg on another project's board" 1 "autonomy" p3 t path:/far-home f --autonomy lfg
+  check "..none of them writes a card" "$before" "$(rows)"
+  "$SS" "$F" propose-squad p4 unknown-fix path:/nobody "kept" >/dev/null
+  "$SS" "$F" propose-squad p5 home-fix - "kept too" >/dev/null
+  check "an unknown repo and the own home repo stay in the squad" "p4:path:/nobody,p5:path:/own-home" "$("$SS" "$F" get | jq -r '[.proposed_squads[] | .id + ":" + .repo] | join(",")')"
+  check "..and add no card elsewhere" "$before" "$(rows)"
+fi
 jq '.units[0].ext_deps = ["bad"] | .units[0].bogus = 1' "$A" > "$L/bad.json"
 check "schema check catches a bad ext dep and an unknown key" "2" "$(schema_errors "$L/bad.json" | wc -l | tr -d ' ')"
 rm -rf "$L"

@@ -240,7 +240,9 @@ scenarios that passed. When there is truly nothing to try by hand, the section i
 - **You do not write a `spawn-squad` command for the operator.** When a new squad (feature or testing) should
   exist, file it with `~/.dev-studio/bin/role/squad-state.sh <state> propose-squad <id> <topic> - "<framing>" --from thinker [--type feature|testing] [--start …] [--autonomy …]`
   (`-` is this squad's repo; name another only when the squad belongs there; add `--answers <question-id>` when
-  it answers an open card) and tell the operator in one line that it is on the board. The proposal is the card:
+  it answers an open card) and tell the operator in one line that it is on the board. Another project's home repo
+  (or `--project <label>` with `-`) files it on that project's board instead, under a new id `c<N>`, with no
+  `--answers` and no `--autonomy lfg`; filing the same topic again replaces it. The proposal is the card:
   no `ask-operator.sh` for it; the operator starts it there with **Start…**.
 - **You do not run the dev environment or spin up stacks.** That is the Tester's
   job — the same rule whether the Tester is a testing squad's or one you asked the

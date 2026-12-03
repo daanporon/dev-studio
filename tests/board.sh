@@ -627,6 +627,15 @@ render "$PPL" > "$TMP/pp.txt"
 txt_has "text board: a slug-less project proposal without a start" "◇ $PPL: proposed squad (no name) by hermes (MCP) (feature) — start it on the web board" "$TMP/pp.txt"
 txt_has "text board: the header counts what is left" " · 1 proposed squad(s)" "$TMP/pp.txt"
 
+# proposal-home U2: another project's squad files a proposal here; this project has no squads.
+PSQ="zzpsq_$$"
+dbw "INSERT INTO projects (label, observed_at) VALUES ('$PSQ', 1)"
+dbw "INSERT INTO project_proposals (project, id, \"from\", slug, framing, type, status, created_at, updated_at) VALUES ('$PSQ', 'c1', 'squad:$LBL/ptx:thinker', 'far-fix', 'x', 'feature', 'proposed', 1, 1)"
+render "$PSQ" --json > "$TMP/psq.json"
+jt "a squad source's project proposal: a card naming the source squad, no squads needed" "$TMP/psq.json" '(.squads | length) == 0 and ([.needs_you[] | select(.kind=="approval")] | map([.squad,.proposal_id,.from])) == [["","c1","'"$LBL"'/ptx thinker"]]' '.needs_you'
+render "$PSQ" > "$TMP/psq.txt"
+txt_has "text board: a squad source's project proposal" "◇ $PSQ: proposed squad far-fix by $LBL/ptx thinker (feature) — start it on the web board" "$TMP/psq.txt"
+
 # Orca rows stale (the Orca observer failing): say so, and report worker states as unknown — not "gone".
 printf '{"status":"running","members":[{"role":"lead","wt":"wl"}],"units":[{"slug":"u1","status":"dispatched","builder_wt":"wb"}]}' > "$SD/bdown.json"
 jq '.orca_age = 3600' "$SEED" > "$TMP/seed-down.json"

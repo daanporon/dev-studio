@@ -28,7 +28,7 @@ import { isTestProject } from "../loop/settings/projects.ts";
 import { debriefTopic } from "./card-place.ts";
 import { openProposal, sameRepo, placeAlert, questionsCount, shownStatus, doneWaits, shortTitle, prNumber } from "./needs-rules.ts";
 import { startingProposal } from "../loop/squad/proposals.ts";
-import { openProjectProposals } from "../loop/squad/project-proposals.ts";
+import { listedProjectProposals, proposerName } from "../loop/squad/project-proposals.ts";
 import { githubView, githubLine, budgetCard, dropLeadMergeCopies } from "./github-view.ts";
 import { squadDoc } from "../loop/db/export-json.ts";
 import { mangle } from "../loop/observers/orca.ts";
@@ -2051,16 +2051,15 @@ function proposalRows(db: Db, label: string, topic: string, st: any) {
   }));
 }
 
-// The projects' own open proposals (squad-proposal-handoff U12: filed by an MCP client, no squad), shaped as
-// proposalRows shapes a squad's, plus the project's `label`. `from` is the bare client name and `topic` the slug
-// (null without one). There is no terminal command: only this board starts one. One with a pending dismiss is left out.
+// The projects' own open proposals (squad-proposal-handoff U12: filed by an MCP client, or by a squad of another
+// project), shaped as proposalRows shapes a squad's, plus the project's `label`. `from` is proposerName's (the bare
+// client name, or `<project>/<topic> <role>`) and `topic` the slug (null without one). There is no terminal command: only this board starts one. One with a pending dismiss is left out.
 function projectProposalRows(db: Db, labels: string[]) {
   return labels.flatMap((label) => {
-    let open: ReturnType<typeof openProjectProposals>;
-    try { open = openProjectProposals(db.s.db, label); } catch { return []; } // a loop.db before migration 0071
-    return open.filter((p) => !db.one(`SELECT id FROM requests WHERE kind = 'proposal-dismiss' AND project = ? AND squad = '' AND done_at IS NULL
-        AND json_extract(payload, '$.id') = ?`, label, p.id)).map((p) => ({
-      label, id: p.id, proposal_id: p.id, topic: p.slug, framing: p.framing, from: p.from.replace(/^mcp:/, ""),
+    let open: ReturnType<typeof listedProjectProposals>;
+    try { open = listedProjectProposals(db.s.db, label); } catch { return []; } // a loop.db before migration 0071
+    return open.map((p) => ({
+      label, id: p.id, proposal_id: p.id, topic: p.slug, framing: p.framing, from: proposerName(p.from),
       type: p.type, start: p.start, autonomy: p.autonomy, answers: null, repo_ok: true,
       starting: startingProposal(db.s, label, { topic: "", id: p.id }), command: null,
     }));
@@ -3073,7 +3072,7 @@ function proposalLine(label: string, squad: string, p: ReturnType<typeof proposa
 function projectProposalLine(p: Board["project_proposals"][number]): string {
   const name = p.topic ?? "(no name)";
   const line = p.starting ? `◇ ${p.label}: starting ${name}…`
-    : `◇ ${p.label}: proposed squad ${name} by ${p.from} (MCP) (${[p.type, p.start].filter(Boolean).join(", ")}) — start it on the web board`;
+    : `◇ ${p.label}: proposed squad ${name} by ${p.from}${p.from.includes("/") ? "" : " (MCP)"} (${[p.type, p.start].filter(Boolean).join(", ")}) — start it on the web board`;
   return line.replace(/[\t\n]/g, " ");
 }
 

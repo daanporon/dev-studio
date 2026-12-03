@@ -47,7 +47,7 @@ export const openProposal = (p: any): boolean => p?.status !== "spawned" && p?.s
 // squad-proposal-handoff U2: a proposal starts from this board only in this project's repo: the projects row's
 // home_repo, the project label, or the proposing squad's own repo. A leading `path:` and a trailing `/` do not count;
 // `-` is the proposing squad's repo; an empty repo matches nothing.
-const repoKey = (v: unknown): string => (typeof v === "string" ? v.trim().replace(/^path:/, "").replace(/\/+$/, "") : "");
+export const repoKey = (v: unknown): string => (typeof v === "string" ? v.trim().replace(/^path:/, "").replace(/\/+$/, "") : "");
 export function sameRepo(repo: unknown, o: { home?: unknown; label: string; squadRepo?: unknown }): boolean {
   const r = repoKey(repo === "-" ? o.squadRepo : repo);
   return r !== "" && [o.home, o.label, o.squadRepo].some((x) => repoKey(x) === r);

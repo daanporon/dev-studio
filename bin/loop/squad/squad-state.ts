@@ -30,6 +30,7 @@ import { rowsMayBeBehind } from "../db/reconcile-mark.ts";
 import { approvedCopyPath } from "../../lib/plan-plain.ts";
 import { openProposal } from "../../board/needs-rules.ts";
 import { proposalFieldError, topicOk } from "./start-rules.ts";
+import { fileProjectProposal, proposalTarget } from "./project-proposals.ts";
 import { PlanLineError, UNIT_LINE, leadingTicket, linksProblem, parsePlanLine, slugHasTicket, type PlanUnit, type UnitText } from "./plan-lines.ts";
 import { limit } from "../settings/limits.ts";
 
@@ -75,8 +76,9 @@ const USAGE = `usage: squad-state.sh <file> <command> [args]
   approve-plan     <plan>    (record operator approval of a plan; durable)
   revoke-plan      <plan> --why <text> [--keep-started]   (take a plan approval back: out of approved_plans, its approved copy moved to <plan>.revoked-<stamp>.md, kept in revoked_plans; queued Builders of its units dropped, started ones paused until approve-plan again — --keep-started leaves them; one line per unit; not approved = a no-op)
   plan-approved    <plan>    (prints yes/no; empty plan = ad-hoc = yes)
-  propose-squad    <id> <topic> <repo|-> <framing> [--type feature|testing] [--start plan|brainstorm|ask|investigate|fix] [--autonomy checkpoints|lfg] [--from lead|thinker[-<suffix>]] [--answers <question-id>]
-                   (propose a new squad; the operator starts or dismisses it on the board. '-' = this squad's repo; --answers: the open question that starting it answers; same id replaces an open proposal)
+  propose-squad    <id> <topic> <repo|-> <framing> [--type feature|testing] [--start plan|brainstorm|ask|investigate|fix] [--autonomy checkpoints|lfg] [--from lead|thinker[-<suffix>]] [--answers <question-id>] [--project <label>]
+                   (propose a new squad; the operator starts or dismisses it on the board. '-' = this squad's repo; --answers: the open question that starting it answers; same id replaces an open proposal.
+                   Another project's home repo, or --project: the card goes on that project's board; same topic replaces it; no --answers or lfg)
   set-proposal-status <id> <proposed|approved|spawned|dismissed> [--why <text>] [--spawned-as <topic>]
   set-devenv       <where-the-dev-env-is-reachable>
   add-cleanup      <shell-command>    (run on close; e.g. stop a stack)
@@ -1078,12 +1080,28 @@ function main(argv: string[]): void {
       const flags: Record<string, string> = {};
       for (let i = 4; i < a.length; i += 2) {
         const name = a[i].slice(2);
-        if (!a[i].startsWith("--") || !["type", "start", "autonomy", "from", "answers"].includes(name)) refuse(`unknown argument '${a[i]}'`);
+        if (!a[i].startsWith("--") || !["type", "start", "autonomy", "from", "answers", "project"].includes(name)) refuse(`unknown argument '${a[i]}'`);
         flags[name] = value(i, `squad-state: propose-squad: ${a[i]} needs a value`);
       }
       const bad = proposalFieldError({ slug: topic, type: flags.type, start: flags.start, autonomy: flags.autonomy }, { flag: "--" });
       if (bad) refuse(bad);
       if (flags.from !== undefined && !/^(lead|thinker(-[A-Za-z0-9._-]+)?)$/.test(flags.from)) refuse(`--from must be lead, thinker or thinker-<suffix> (got '${flags.from}')`);
+      // proposal-home U2: another project's proposal is a row on its board, not an entry in this squad's doc.
+      const { project: named, ...kept } = flags;
+      if (!(b instanceof StoreBackend)) {
+        if (named !== undefined) refuse("--project needs the loop's store", 1);
+      } else {
+        const own = repo === "-" ? String(alt(b.load().repo, "")) : repo;
+        const to = proposalTarget(b.store.db, b.project, own, named === undefined ? undefined : { project: named, given: repo });
+        if (to && "error" in to) refuse(to.error, 1);
+        else if (to) {
+          if (flags.answers !== undefined) refuse(`--answers: this proposal goes on ${to.project}'s board, and the question belongs to ${b.project}`);
+          const r = fileProjectProposal(b.store, to.project, { framing, slug: topic, type: flags.type, start: flags.start, autonomy: flags.autonomy },
+            `squad:${b.project}/${b.topic}:${flags.from ?? "lead"}`);
+          if ("error" in r) return refuse(r.error, 1);
+          return say(`squad-state: proposal ${r.id} (squad ${topic}) is on ${to.project}'s board`);
+        }
+      }
       set((d) => {
         const own = repo === "-" ? String(alt(d.repo, "")) : repo;
         if (!own) refuse(repo === "-" ? "repo '-' means this squad's repo, and the squad has none: name the repo" : "repo is empty", 1);
@@ -1091,7 +1109,7 @@ function main(argv: string[]): void {
         if (old && !openProposal(old)) refuse(`id '${id}' is already used by a ${old.status} proposal: pick another id`, 1);
         if (flags.answers !== undefined && b.asking(flags.answers)?.status !== "open") refuse(`--answers: '${flags.answers}' is not an open question of this squad`, 1);
         d.proposed_squads = [...arr(d.proposed_squads).filter((p) => p?.id !== id),
-          { id, topic, repo: own, framing, status: "proposed", since: nowDate(), ...flags }];
+          { id, topic, repo: own, framing, status: "proposed", since: nowDate(), ...kept }];
       });
       return say(`squad-state: proposal '${id}' (squad ${topic}) is on the board`);
     }
