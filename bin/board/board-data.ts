@@ -65,6 +65,7 @@ import { LVL, levelOf, machineCadence, machineLevels, machineStale, sampleState,
 import { CAT_SQL, NOISE, catList, catWhere, sqlList as kindList } from "./event-cats.ts";
 import { CHAT_FILE_NAME, chatFileKind, chatFilePath, chatFileUrl } from "../loop/chat/files.ts";
 import { feedbackOn, feedbackRepo } from "../loop/feedback/post.ts";
+import { reviewState } from "../loop/squad/self-review.ts";
 import { DEFAULT_BACKEND, PROVIDER_SETTINGS, defaultProvider, isBackend } from "../backend/registry.ts";
 import { studioBackend } from "../loop/squad/studio.ts";
 import { hostKeys, hostLine, hostOverride, isHostKey, SELF } from "../lib/host-settings.ts";
@@ -3223,6 +3224,7 @@ export const LIMIT_GROUPS: { name: string; keys?: string[]; prefixes?: string[] 
   { name: "Morning brief", prefixes: ["briefing_"] },
   { name: "Host tidy", keys: ["host_tidy"], prefixes: ["cleanup_", "disk_"] },
   { name: "Feedback", keys: ["feedback"], prefixes: ["feedback_"] },
+  { name: "Self-review", keys: ["self_review"] },
 ];
 export function limitGroup(key: string): string {
   return (LIMIT_GROUPS.find((g) => g.keys?.includes(key)) ?? LIMIT_GROUPS.find((g) => g.prefixes?.some((p) => key.startsWith(p))))?.name ?? "Other";
@@ -3256,7 +3258,7 @@ function hostLastChange(db: Db, host: string, key: string) {
 // through `ds config import` (docs/settings.md), never from a web form. `reset` of an override stays allowed.
 export const FILE_ONLY_LIMITS = new Set(["cleanup_tmp_globs", "cleanup_trim_globs", "cleanup_on_close", "disk_watch_paths", "feedback_repo"]);
 // The values a key's picker offers; null = free text.
-const allowedValues = (key: string): string[] | null => key === "review_block_severity" || key === "review_block_severity_risky" ? ["P0", "P1", "P2", "P3"] : key === "compact_mode_studio" ? ["compact", "off"] : key === "studio_move" ? ["auto", "ask", "off"] : key === "link_listen" ? ["auto", "on", "off"] : key === "board_https" ? ["off", "tailscale"] : key.startsWith("compact_mode_") ? ["compact", "clear", "off"] : key === "host_tidy" ? ["report", "apply"] : key === "builder_host_brake" || key === "feedback" || key === "ticket_required" ? ["off", "on"] : key === "unblock_first" || key === "debrief" ? ["on", "off"] : key === "worktree_provider" ? [...PROVIDER_SETTINGS] : key === "tracker" ? ["none", "linear"] : null;
+const allowedValues = (key: string): string[] | null => key === "review_block_severity" || key === "review_block_severity_risky" ? ["P0", "P1", "P2", "P3"] : key === "compact_mode_studio" ? ["compact", "off"] : key === "studio_move" ? ["auto", "ask", "off"] : key === "link_listen" ? ["auto", "on", "off"] : key === "board_https" ? ["off", "tailscale"] : key.startsWith("compact_mode_") ? ["compact", "clear", "off"] : key === "host_tidy" ? ["report", "apply"] : key === "builder_host_brake" || key === "feedback" || key === "self_review" || key === "ticket_required" ? ["off", "on"] : key === "unblock_first" || key === "debrief" ? ["on", "off"] : key === "worktree_provider" ? [...PROVIDER_SETTINGS] : key === "tracker" ? ["none", "linear"] : null;
 export function limitsJson(project: string, root = stateRoot()) {
   return withDb((db) => {
     const limits = db.all("SELECT key, value, comment FROM config WHERE project = '' AND file = 'limits.conf' ORDER BY rowid").map((d) => {
@@ -3276,7 +3278,8 @@ export function limitsJson(project: string, root = stateRoot()) {
       return { key, value, source, env, changed, hint, comment: String(d.comment ?? ""), allowed: allowedValues(key), fileOnly, host, nowPerHost, list: key === "expected_checks" || key === "review_risk_paths" || key === "review_skip_lenses", group: limitGroup(key) };
     });
     const used = new Set(limits.map((l) => l.group));
-    return { project, groups: [...LIMIT_GROUPS.map((g) => g.name).filter((n) => used.has(n)), ...(used.has("Other") ? ["Other"] : [])], limits };
+    return { project, groups: [...LIMIT_GROUPS.map((g) => g.name).filter((n) => used.has(n)), ...(used.has("Other") ? ["Other"] : [])], limits,
+      self_review: reviewState(db.s, project) };
   }, root);
 }
 
