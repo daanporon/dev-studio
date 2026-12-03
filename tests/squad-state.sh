@@ -954,6 +954,10 @@ else
   "$SS" "$F" propose-squad p5 home-fix - "kept too" >/dev/null
   check "an unknown repo and the own home repo stay in the squad" "p4:path:/nobody,p5:path:/own-home" "$("$SS" "$F" get | jq -r '[.proposed_squads[] | .id + ":" + .repo] | join(",")')"
   check "..and add no card elsewhere" "$before" "$(rows)"
+  far "INSERT INTO projects (label, home_repo, observed_at) VALUES ('moved', 'path:/nobody', 1)"
+  check "an open doc proposal re-filed to another project moves" "squad-state: proposal c1 (squad unknown-fix) is on moved's board (moved from this squad)" "$("$SS" "$F" propose-squad p4 unknown-fix path:/nobody "kept")"
+  check "..one card there" "c1|unknown-fix|proposed" "$(far "SELECT id, slug, status FROM project_proposals WHERE project = 'moved'")"
+  check "..none in the doc" "p5" "$("$SS" "$F" get | jq -r '[.proposed_squads[] | .id] | join(",")')"
 fi
 jq '.units[0].ext_deps = ["bad"] | .units[0].bogus = 1' "$A" > "$L/bad.json"
 check "schema check catches a bad ext dep and an unknown key" "2" "$(schema_errors "$L/bad.json" | wc -l | tr -d ' ')"

@@ -78,7 +78,7 @@ const USAGE = `usage: squad-state.sh <file> <command> [args]
   plan-approved    <plan>    (prints yes/no; empty plan = ad-hoc = yes)
   propose-squad    <id> <topic> <repo|-> <framing> [--type feature|testing] [--start plan|brainstorm|ask|investigate|fix] [--autonomy checkpoints|lfg] [--from lead|thinker[-<suffix>]] [--answers <question-id>] [--project <label>]
                    (propose a new squad; the operator starts or dismisses it on the board. '-' = this squad's repo; --answers: the open question that starting it answers; same id replaces an open proposal.
-                   Another project's home repo, or --project: the card goes on that project's board; same topic replaces it; no --answers or lfg)
+                   Another project's home repo, or --project: the card goes on that project's board; same topic replaces it, an open one of this squad under <id> moves; no --answers or lfg)
   set-proposal-status <id> <proposed|approved|spawned|dismissed> [--why <text>] [--spawned-as <topic>]
   set-devenv       <where-the-dev-env-is-reachable>
   add-cleanup      <shell-command>    (run on close; e.g. stop a stack)
@@ -1096,10 +1096,20 @@ function main(argv: string[]): void {
         if (to && "error" in to) refuse(to.error, 1);
         else if (to) {
           if (flags.answers !== undefined) refuse(`--answers: this proposal goes on ${to.project}'s board, and the question belongs to ${b.project}`);
-          const r = fileProjectProposal(b.store, to.project, { framing, slug: topic, type: flags.type, start: flags.start, autonomy: flags.autonomy },
-            `squad:${b.project}/${b.topic}:${flags.from ?? "lead"}`);
-          if ("error" in r) return refuse(r.error, 1);
-          return say(`squad-state: proposal ${r.id} (squad ${topic}) is on ${to.project}'s board`);
+          const file = () => {
+            const r = fileProjectProposal(b.store, to.project, { framing, slug: topic, type: flags.type, start: flags.start, autonomy: flags.autonomy },
+              `squad:${b.project}/${b.topic}:${flags.from ?? "lead"}`);
+            return "error" in r ? refuse(r.error, 1) : r.id;
+          };
+          // An open proposal of this squad under the same id moves: both cards would otherwise stay.
+          const here = (p: Doc) => p?.id === id && openProposal(p);
+          const moves = arr(b.load().proposed_squads).some(here);
+          const filed = moves ? set((d) => {
+            const n = file();
+            d.proposed_squads = arr(d.proposed_squads).filter((p) => !here(p));
+            return n;
+          }) : file();
+          return say(`squad-state: proposal ${filed} (squad ${topic}) is on ${to.project}'s board${moves ? " (moved from this squad)" : ""}`);
         }
       }
       set((d) => {
