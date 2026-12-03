@@ -418,6 +418,29 @@ describe("the commands", () => {
     }
   }
 
+  test("ds ask refuses a squad member, plain and follow-up, and writes no row", async () => {
+    const s = imported();
+    const q = Number(JSON.parse((await cli(askCli, s, ["demo", "thinker", "why X?", "--project", "fx"])).text).id);
+    await cli(msgCli, s, ["reply", String(q), "because", "--as", "demo/thinker", "--project", "fx"]);
+    const answer = Number((s.db.query("SELECT id FROM messages WHERE kind = 'reply'").get() as Row).id);
+    const count = () => (s.db.query("SELECT COUNT(*) AS n FROM messages").get() as Row).n;
+    const before = count();
+    const was = ["DS_MEMBER", "DS_WT", "ORCA_TERMINAL_HANDLE", "CLAUDE_PROJECT_DIR"].map((k) => [k, process.env[k]] as const);
+    try {
+      for (const [k] of was) delete process.env[k];
+      process.env.CLAUDE_PROJECT_DIR = THINKER.split("::")[1];
+      for (const args of [["demo", "lead", "parked", "--project", "fx"], ["--follow-up", String(answer), "and now?"]]) {
+        const r = await cli(askCli, s, args);
+        expect(r.rc).toBe(2);
+        expect(r.text).toContain("you are fx/demo/thinker");
+        expect(r.text).toContain("~/.dev-studio/bin/role/orch.sh ask");
+      }
+      expect(count()).toBe(before);
+    } finally {
+      for (const [k, v] of was) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    }
+  });
+
   test("ds ask stores one question; ds asked lists it; ds msg reply --body-file - answers it", async () => {
     const s = imported();
     const a = await cli(askCli, s, ["demo", "thinker", "why X?", "--project", "fx"]);

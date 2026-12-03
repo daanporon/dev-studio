@@ -842,7 +842,7 @@ describe("U1: a Builder at its prompt with only a background command", () => {
     const stalls = () => t.s.db.query("SELECT payload FROM events WHERE kind = 'builder_stall' ORDER BY id").all().map((r) => JSON.parse(String((r as Row).payload)));
     return { ...t, path, at, nudges, episode, stalls };
   }
-  const NUDGE = `dev-studio loop: your turn ended at ${hm(T)} and only a background command is still running: \`${CMD}\`. If it is stuck, stop it. If the unit is done, open the PR. If you are waiting on something, say what with \`ask\`.`;
+  const NUDGE = `dev-studio loop: your turn ended at ${hm(T)} and only a background command is still running: \`${CMD}\`. If it is stuck, stop it. If the unit is done, open the PR. If you are waiting on something, say what with \`~/.dev-studio/bin/role/orch.sh ask <squad-run> "<question>"\` (your Lead answers).`;
 
   test("the U4 replay: nudge at 14:44, nudge at 15:04, the Lead's report at 15:24, then nothing", async () => {
     const t = prompt();

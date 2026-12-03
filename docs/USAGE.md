@@ -767,6 +767,7 @@ running (`--keep-started`). It files one request; the loop runs the command abov
 Ask a running squad member a question without opening its chat, and read the answer later. A question is a row in
 loop.db, so the agent gets it after a busy spell, a reload or a restart, and it answers with `ds msg reply <id>`
 into a record, not into the chat. Ask from the board, `ds ask <squad> <role> "<question>"` or an MCP client.
+`ds ask` is yours (or the Studio's): a squad role is refused and told to ask its Lead with `orch.sh ask`.
 `ds asked` prints each answer as `answer #<id>`, with a thread's follow-ups and their answers under the question, oldest first;
 `ds ask --follow-up <answer id> "<text>"` (or the MCP `ask` tool's `follow_up`) follows up on the newest answer of a
 thread as the board's Follow up box does, to the same member, and refuses the same cases (a thread still waiting, an older

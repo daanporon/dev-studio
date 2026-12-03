@@ -9,7 +9,7 @@ high-risk PR only (`roles/reviewer.md`).
 
 | Mode | What the Builder does (end to end, for its unit) |
 |---|---|
-| `ce-pipeline` (default) | dev-studio's own, self-contained delivery — no external gate, every question routed to the Lead/Thinker. `ce-work mode:return-to-caller` (implement + TDD, no review/PR of its own) → `ce-simplify-code` → `bin/review/review-unit.sh` (`ce-code-review` in a separate headless claude on the `builder-review` model (Opus by default) for a hard or untiered unit, and on the cheaper `builder-review-standard` row (Sonnet, medium) for a `standard` unit; if Claude is limited and the row has a `muse:` fallback, it runs on that Muse model instead, and the receipt records the engine and model, which `finish-unit.sh` prints) → open the PR; the loop then reads the PR and pokes the Builder about anything not merge-ready, and the babysit phase takes it to merge-ready. `ce-code-review` dispatches **independent reviewer agents + a cross-model pass**, so the review is independent even though the Builder runs it. The Tester supplies the **project's own e2e / browser proof** when it has one. The gate is `ce-code-review` + the repo's CI + the e2e proof; the loop won't call the PR merge-ready until every **required** check is green. |
+| `ce-pipeline` (default) | dev-studio's own, self-contained delivery — no external gate, every question routed to the Lead/Thinker. `ce-work mode:return-to-caller` (implement + TDD, no review/PR of its own) → `ce-simplify-code` → `bin/review/review-unit.sh` (`ce-code-review` in a separate headless Claude or Codex session: a `hard` unit's full review runs on the `builder-review` row (Opus by default), every delta review and every other unit, untiered ones included, on the cheaper `builder-review-standard` row (Sonnet, medium); if Claude is limited and the row has a `muse:` fallback, it runs on that Muse model instead, and the receipt records the engine and model, which `finish-unit.sh` prints) → open the PR; the loop then reads the PR and pokes the Builder about anything not merge-ready, and the babysit phase takes it to merge-ready. `ce-code-review` dispatches **independent reviewer agents + a cross-model pass**, so the review is independent even though the Builder runs it. The Tester supplies the **project's own e2e / browser proof** when it has one. The gate is `ce-code-review` + the repo's CI + the e2e proof; the loop won't call the PR merge-ready until every **required** check is green. |
 | `no-mistakes` | Run the environment-provided `no-mistakes` skill as the pre-target gate: review, tests, lint, docs, push, PR, CI-to-green. Nothing reaches the target until it passes. |
 | `direct-PR` | Push the branch and open a PR directly, **skipping** the review/simplify/e2e steps (fast path); the loop then reads the PR and the babysit phase takes it to merge-ready. |
 | `local-only` | Commit locally; no push, no PR. |
@@ -25,7 +25,8 @@ the repo needs those steps to merge; `local-only` opens no PR, so they don't app
 files name no merge-gating step gets the mode's steps only.
 
 **The normal review receipt is one full review plus deltas.** `review-unit.sh` runs full once per
-PR, then deltas after fix commits (a delta turns full by itself on size or a risk path); a Lead or
+PR, then deltas after fix commits (a delta over `review_delta_wide_lines` runs `delta-wide`, with a full
+review's reviewers, and one that touches `review_risk_paths` turns full); a Lead or
 Thinker asks for `--full "<reason>"` only for a named risk, and the reason lands in `ds-review-log`.
 
 dev-studio's rules still win where they conflict: Builders never merge or arm auto-merge, route
