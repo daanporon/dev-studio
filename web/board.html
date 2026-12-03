@@ -2782,7 +2782,7 @@ function MessagesPanel({ project, topic, wt, label, onClose }) {
         <button class="btn sm mclose" onClick=${onClose}>✕</button></div>
       <div class="msg-list">${err ? html`<div class="mut">${err}</div>` : list.length ? list.map((m) => html`<div key=${m.id} class=${"msg" + (m.state === "unread" || m.state === "waiting" ? " unread" : m.state === "ended" || m.state === "answered" ? " ended" : "")}>
         <div class="mh"><span class="sj">${m.subject}</span><span>${m.from} → ${m.to}</span><span>sent ${msgTime(m.sent_at)}</span>
-          <span class=${m.read_at ? "" : "un"}>${m.read_at ? "read " + msgTime(m.read_at) : "unread"}</span>
+          <span class=${m.read_at ? "" : m.state === "held" ? "mut" : "un"}>${m.read_at ? "read " + msgTime(m.read_at) : m.state === "held" ? "not read yet" : "unread"}</span>
           ${m.needs_reply && html`<span class=${m.reply_due && m.state !== "held" ? "due" : ""}>${m.reply_due ? "reply due" : m.state === "answered" ? "answered" : "replied " + msgTime(m.replied_at)}</span>`}
           ${m.state === "unread" && html`<span class="due" data-msg-state="unread">unread ${msgAge(m.waited_s)}</span>`}
           ${m.state === "waiting" && html`<span class="due" data-msg-state="waiting">waiting for a reply ${msgAge(m.waited_s)}</span>`}
