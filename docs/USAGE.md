@@ -1373,6 +1373,17 @@ undecided (its direction question is not answered): the refusal names that squad
 `review open: <squad>`. All dev-studio rounds on the host count as one; a project round counts only in its
 own project.
 
+Switch Self-review on in every project you work on, and on one dev-studio project. Run the project
+rounds a day before the dev-studio round (for example Monday for the projects, Tuesday for
+dev-studio): the dev-studio snags a project round notes with ds-feedback then reach the dev-studio
+round the same week.
+
+The squad's Thinker follows [`conventions/self-review.md`](../conventions/self-review.md): it reads the
+facts, writes a ranked list to `state/<label>/squads/<topic>-findings.md` and asks one
+`direction-review` question: plan the top items in this squad, propose them as separate squads, or
+nothing this week. A dev-studio round also marks the feedback notes it read (`ds feedback triage`) and
+fixes dev-studio. A project round fixes only its own project and never triages notes.
+
 ## Learnings
 
 Squads compound learnings into each **worked project's** `docs/solutions/` using
