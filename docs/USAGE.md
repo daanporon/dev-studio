@@ -891,8 +891,10 @@ The Questions page lists the questions **you** asked agents. Questions that squa
 - **Clear:** a card's **Clear** button hides it from the list (and from the "N new" chip) at once; **Clear all answered**,
   next to Open all, hides every answered card of the list's squad (or of every squad), not only the 50 shown, after you
   confirm. Nothing is deleted. The **Cleared** filter lists the hidden cards with **Restore**, which shows one again. A
-  cleared card that gets a new answer or a follow-up comes back by itself (as `new` for an answer). `ds asked --state
-  cleared` and the MCP `asked` tool's `cleared` state list them too; clearing is only on the board.
+  cleared card that gets a new answer or a follow-up comes back by itself (as `new` for an answer). When every card
+  shown is cleared and older ones remain, the list loads those; a card restored after you loaded older pages reloads
+  the list from the top.
+  `ds asked --state cleared` and the MCP `asked` tool's `cleared` state list them too; clearing is only on the board.
 - **Agent ended:** a question whose member ended before it answered says so; "Ask again" opens the box prefilled.
 
 ## Morning brief

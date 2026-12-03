@@ -4440,7 +4440,8 @@ function QuestionList({ project, squad, state, squads }) {
   const dflt = useRef(new Map()), [chosen, setChosen] = useState(() => new Map(qfoldLoad()));
   const openOf = (q, mark) => { if (!dflt.current.has(q.id)) dflt.current.set(q.id, mark === "new"); return chosen.has(q.id) ? chosen.get(q.id) : dflt.current.get(q.id); };
   const choose = (pairs) => { qfoldSet(pairs); setChosen((m) => { const n = new Map(m); pairs.forEach(([id, o]) => n.set(id, o)); return n; }); };
-  // `merge`: a refresh on an event puts the newest page on top of what is shown, so paging and just-seen rows stay.
+  // `merge`: a refresh on an event puts the newest page on top of what is shown, so just-seen rows stay.
+  // An `older` page adds only cards not shown yet: a merge can push a card past the first page, which that page repeats.
   const load = (before, merge) => {
     const g = before == null ? ++gen.current : gen.current;
     const q = new URLSearchParams({ limit: "50" });
@@ -4453,7 +4454,7 @@ function QuestionList({ project, squad, state, squads }) {
       if (g !== gen.current) return;
       const got = b.asked || [], unseen = got.filter((x) => x.state === "new");
       unseen.forEach((x) => fresh.current.add(x.id));
-      setRows((r0) => (before != null && r0 ? r0.concat(got) : merge && r0 ? got.concat(r0.filter((x) => !got.some((y) => y.id === x.id))) : got));
+      setRows((r0) => (before != null && r0 ? r0.concat(got.filter((x) => !r0.some((y) => y.id === x.id))) : merge && r0 ? got.concat(r0.filter((x) => !got.some((y) => y.id === x.id))) : got));
       if (!(merge && paged.current)) setOlder(b.older);
       paged.current = before != null || (merge && paged.current);
       if (unseen.length) fetch("api/asked-seen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...(project ? { project } : {}), ids: unseen.map((x) => x.id) }) })
@@ -4463,16 +4464,19 @@ function QuestionList({ project, squad, state, squads }) {
   useEffect(() => {
     load();
     // A card cleared or restored anywhere (this list, another list, another tab) leaves or joins this one. One that
-    // leaves is dropped by id and one that joins comes in by a merge refresh, so paging and just-seen rows stay.
+    // leaves is dropped by id, so paging and just-seen rows stay. One that joins comes in by a merge refresh, or, once
+    // the list has paged, by a reload from the top: its place may be on a page already loaded.
     const on = (e) => { const ev = e.detail; if (project && ev.project !== project) return;
       if (ev.kind === "message_sent") return load(undefined, true);
       if (ev.kind !== "asked_cleared" && ev.kind !== "asked_restored") return;
-      if ((ev.kind === "asked_cleared") === (state === "cleared")) return load(undefined, true);
+      if ((ev.kind === "asked_cleared") === (state === "cleared")) return load(undefined, !paged.current);
       const gone = new Set(((ev.payload && ev.payload.questions) || []).map(Number));
       setRows((r0) => r0 && r0.filter((x) => !gone.has(Number(x.id)))); };
     bus.addEventListener("ev", on);
     return () => { gen.current++; bus.removeEventListener("ev", on); };
   }, [project, squad, state]);
+  // Every shown card has left while older ones remain: load from the top, never the empty line.
+  useEffect(() => { if (rows && !rows.length && older != null) load(); }, [rows, older]);
   // Clear (or in the Cleared view Restore) these cards, or every answered card of this list's squad: the rows the
   // response names leave the list at once, and the header chip takes its count.
   const clearCards = (body, after) => {
@@ -4496,7 +4500,7 @@ function QuestionList({ project, squad, state, squads }) {
   return html`<div class="qlist">
     <${AskBox} squads=${pool} squad=${fixed} onSent=${() => load()} />
     ${err && html`<div class="qline warn" data-q="error">${err} <button class="btn sm" data-q="retry" onClick=${() => load()}>Retry</button></div>`}
-    ${!err && rows && !rows.length && html`<div class="mut qempty" data-q="empty">${clearedView ? "No cleared question." : filtered ? "No question matches these filters." : "No question yet. Ask one above: the answer lands here."}</div>`}
+    ${!err && rows && !rows.length && older == null && html`<div class="mut qempty" data-q="empty">${clearedView ? "No cleared question." : filtered ? "No question matches these filters." : "No question yet. Ask one above: the answer lands here."}</div>`}
     ${rows && rows.length > 0 && html`<div class="qfold-all"><button class="btn sm" data-q="open-all" onClick=${() => choose(rows.map((q) => [q.id, true]))}>Open all</button> <button class="btn sm" data-q="close-all" onClick=${() => choose(rows.map((q) => [q.id, false]))}>Close all</button>${(!state || state === "all" || state === "answered") && html` <button class="btn sm" data-q="clear-answered" onClick=${clearAnswered}>Clear all answered</button>`}</div>`}
     ${note && html`<div class="mut qline" data-q="clear-note">${note}</div>`}
     ${(rows || []).map((q) => { const mark = fresh.current.has(q.id) ? "new" : q.state, o = openOf(q, mark); return html`<${QuestionRow} key=${q.id} q=${q} mark=${mark} open=${o} onToggle=${() => choose([[q.id, !o]])} onAsked=${() => load(undefined, true)}
