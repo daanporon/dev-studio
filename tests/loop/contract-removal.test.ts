@@ -19,7 +19,7 @@ import { Loop } from "../../bin/loop/core/tick.ts";
 import { git } from "../../bin/loop/io/worktrees.ts";
 import { cleanupAct, CLEANUP_ACT } from "../../bin/loop/fulfil/cleanup-act.ts";
 import { fakeProc, UID } from "./cleanup-fixture.ts";
-import { pause } from "../../bin/loop/pause/pause.ts";
+import { intents, pause } from "../../bin/loop/pause/pause.ts";
 import { contractRemoveTree } from "../../bin/loop/squad/removal.ts";
 import { studioOn } from "./studio-on.ts";
 
@@ -204,6 +204,45 @@ describe("a squad on a contract backend removes through its provider (U11c)", ()
     expect(rm).toMatchObject({ code: 75, err: "activity: paused" });
     expect(existsSync(path)).toBe(true);
     expect(tree(r.s, path)?.gone_at ?? null).toBeNull();
+  });
+
+  // The suspend's own last step runs under the squad pause the suspend wrote.
+  async function suspended() {
+    const r = await rig();
+    const { b, path, branch } = await startBuilder(r);
+    r.s.want("squad", `fx/${SQ}`, "suspended", { by: "test" });
+    for (let i = 0; i < 5 && r.s.get("squads", { project: "fx", topic: SQ })!.status !== "suspended"; i++) await r.tick();
+    expect(intents(r.s, { project: "fx", squad: SQ })).toHaveLength(1);
+    expect(live(r.contract, path)).toHaveLength(1);
+    ended(r, b);
+    const refusals = () => r.s.db.query("SELECT text FROM refusals WHERE subject = ?").all(`member:${b.id}`);
+    return { r, b, path, branch, refusals };
+  }
+
+  test("a suspend closes its members' terminals and removes their worktrees under its own pause", async () => {
+    const { r, b, path, branch, refusals } = await suspended();
+    for (let i = 0; i < 10 && tree(r.s, path)?.gone_at == null; i++) await r.tick();
+    await removedByProvider(r, path, branch);
+    expect(intents(r.s, { project: "fx", squad: SQ })).toHaveLength(1);
+    expect(member(r.s, Number(b.id))).toMatchObject({ status: "suspended", wt: null });
+    const ev = r.s.db.query("SELECT payload FROM events WHERE kind = 'member_suspended' AND member = ? ORDER BY id DESC").get(String(b.wt)) as Row;
+    expect(String(ev.payload)).toContain("archived: worktree removed");
+    expect(refusals()).toEqual([]);
+  });
+
+  test("a suspend's removal made before the pause version moved waits: nothing is closed, removed or refused", async () => {
+    const { r, b, path, refusals } = await suspended();
+    const a: Action = { project: "fx", squad: SQ, member: String(b.wt), subject: `member:${b.id}`, kind: "member.close", pauseVersion: "stale",
+      episode: "close:remove:suspended:1", payload: { id: Number(b.id), phase: "remove", why: "suspended" } };
+    r.s.upsert("episodes", { project: "fx", subject: a.subject, kind: "action:member.close" }, { squad: SQ, episode_key: a.episode, state: "acted", action: JSON.stringify({ action: a, tries: 0 }), started_at: r.now(), observed_at: r.now(), source: "loop" });
+    await r.act.act(a, r.x());
+    await r.act.drain();
+    const ep = r.s.get("episodes", { project: "fx", subject: a.subject, kind: "action:member.close" })!;
+    expect(ep.state).toBe("pending");
+    expect(String(ep.action)).toContain("activity changed before the terminal close");
+    expect(live(r.contract, path)).toHaveLength(1);
+    expect(existsSync(path)).toBe(true);
+    expect(refusals()).toEqual([]);
   });
 
   test("a leftover pass whose terminal.close fails keeps the worktree", async () => {
