@@ -23,6 +23,7 @@ afterEach(() => {
   for (const t of temps.splice(0)) rmSync(t, { recursive: true, force: true });
 });
 
+// `person` is also the login `gh` runs as: a Builder's tagged reply posts from it.
 const bot = { login: "codex", __typename: "Bot" }, person = { login: "sam", __typename: "User" };
 const thread = (id: string, o: { first?: object; reply?: string | null; resolved?: boolean } = {}) => ({
   id, isResolved: !!o.resolved, path: "a.ts", line: 3, comments: { nodes: [{ author: o.first ?? bot, url: `u/${id}/0`, body: "finding" }] },
@@ -33,7 +34,7 @@ const THREADS = [thread("T_bot"), thread("T_two"), thread("T_human", { first: pe
 
 function putPr(s: Store, pr: number, threads: object[], head = "abc123") {
   s.upsert("observed_prs", { project: "fx", ref: `o/r#${pr}` }, { repo: "o/r", pr, state: "OPEN", observed_at: T,
-    doc: JSON.stringify(storedDoc({ headRefOid: head, reviewThreads: { nodes: threads } })) });
+    doc: JSON.stringify(storedDoc({ headRefOid: head, reviewThreads: { nodes: threads } }, person.login)) });
 }
 function route(s: Store, id: string, o: Row = {}) {
   s.upsert("thread_rulings", { project: "fx", repo: "o/r", pr: 7, thread: id, round: (o.round as number) ?? 1 },
