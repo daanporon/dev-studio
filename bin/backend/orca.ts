@@ -888,11 +888,14 @@ function epochOf(v: unknown): number | null {
   const t = Date.parse(v);
   return Number.isNaN(t) ? null : Math.floor(t / 1000);
 }
+/** A free-resets or usage-limits answer that could not be read. */
+const unknownReport = (now: number, reason?: string): Record<string, unknown> =>
+  reason ? { state: "unknown", reason, at: now } : { state: "unknown", at: now };
 /** The generic free-resets shape (conventions/backend.md `account-resets`) from a Claude usage answer's
  *  `cedar_ember`. No `cedar_ember`, `eligible:false` or a malformed one is `unknown` (with a reason when
  *  there is one), never `reported` with 0. Throws nothing. */
 export function claudeResets(d: unknown, now: number): Record<string, unknown> {
-  const unknown = (reason?: string) => reason ? { state: "unknown", reason, at: now } : { state: "unknown", at: now };
+  const unknown = (reason?: string) => unknownReport(now, reason);
   const c = isObj(d) ? d.cedar_ember : undefined;
   if (!isObj(c)) return unknown();
   if (c.eligible !== true) return unknown(typeof c.ineligible_reason === "string" && c.ineligible_reason ? c.ineligible_reason : "ineligible");
@@ -915,7 +918,7 @@ export function claudeResets(d: unknown, now: number): Record<string, unknown> {
  *  its `limits` list, or, without one, the named windows that are there. An entry of another shape makes
  *  the whole answer `unknown`/`malformed`; an answer with neither is `unknown`. Throws nothing. */
 export function claudeLimits(d: unknown, now: number): Record<string, unknown> {
-  const unknown = (reason?: string) => reason ? { state: "unknown", reason, at: now } : { state: "unknown", at: now };
+  const unknown = (reason?: string) => unknownReport(now, reason);
   if (!isObj(d)) return unknown();
   const limits: Limit[] = [];
   if (Array.isArray(d.limits)) {
@@ -1086,7 +1089,7 @@ async function museUsage(ctx: Ctx, dir: string, ttl: number, now: number, id: st
  *  `rateLimitResetCredits`. `credits: null` is a count with no detail rows (an empty list); the count is
  *  `availableCount` (the backend may cap the list). Absent or malformed is `unknown`. Throws nothing. */
 export function codexResets(s: unknown, now: number): Record<string, unknown> {
-  const unknown = (reason?: string) => reason ? { state: "unknown", reason, at: now } : { state: "unknown", at: now };
+  const unknown = (reason?: string) => unknownReport(now, reason);
   if (!isObj(s)) return unknown();
   if (typeof s.availableCount !== "number" || !Number.isFinite(s.availableCount)) return unknown("malformed");
   if (s.credits !== null && s.credits !== undefined && !Array.isArray(s.credits)) return unknown("malformed");
@@ -1107,7 +1110,7 @@ export function codexResets(s: unknown, now: number): Record<string, unknown> {
  *  read: each window of each `rateLimitsByLimitId` bucket, or of `rateLimits` when there is no such map.
  *  A window's length picks session or weekly as codexUsage's columns do. Throws nothing. */
 export function codexLimits(res: unknown, now: number): Record<string, unknown> {
-  const unknown = (reason?: string) => reason ? { state: "unknown", reason, at: now } : { state: "unknown", at: now };
+  const unknown = (reason?: string) => unknownReport(now, reason);
   if (!isObj(res)) return unknown();
   const map = res.rateLimitsByLimitId ?? (res.rateLimits == null ? null : { codex: res.rateLimits });
   if (map === null) return unknown();
