@@ -4,12 +4,14 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LoopActuator, type Fulfiller } from "../../bin/loop/core/actuator.ts";
+import { LoopActuator, type Exec, type Fulfiller } from "../../bin/loop/core/actuator.ts";
 import { FakeBackend as FakeOrca } from "../../bin/loop/fakes/orca.ts";
 import { importJson } from "../../bin/loop/db/import-json.ts";
 import { DIRS, load, type Reconciler } from "../../bin/loop/core/plugins.ts";
 import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
 import { Loop } from "../../bin/loop/core/tick.ts";
+
+import dismiss from "../../bin/loop/fulfil/proposal-dismiss.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const FIXTURE = join(ROOT, "tests", "fixtures", "loop", "state");
@@ -54,6 +56,37 @@ describe("proposal-dismiss", () => {
     const p = doc(s).proposed_squads[0];
     expect(p.status).toBe("dismissed");
     expect(p.why).toBe("later (board)");
+  });
+
+  const mail = (s: Store) => s.db.query("SELECT project, squad, to_role, from_role, subject, body FROM messages ORDER BY id").all() as Row[];
+
+  test("one loop.db message to the proposing Lead, with no Orca terminal; a second run of the request adds none", async () => {
+    delete process.env.DS_SEND_ROLE;
+    const s = imported();
+    const r = await run(s, { id: "s1", why: "later" });
+    expect(r).toMatchObject({ done: true, told: true });
+    const want = [{ project: "fx", squad: "demo", to_role: "lead", from_role: "operator", subject: "proposal s1 dismissed",
+      body: "operator dismissed proposal s1 (fix-one): later (board). Don't propose it again unless asked; journal it." }];
+    expect(mail(s)).toEqual(want);
+    const id = Number((s.db.query("SELECT id FROM requests WHERE kind = 'proposal-dismiss'").get() as Row).id);
+    const a = { project: "fx", squad: "demo", member: null, subject: `req:${id}`, kind: "proposal-dismiss", episode: `req:${id}`, payload: { id: "s1", why: "later", request: id } };
+    const x = { store: s, now: T + 600, act: new LoopActuator({ orca: new FakeOrca(), fulfillers }) } as unknown as Exec;
+    expect(await dismiss.exec(a, x)).toMatchObject({ done: true });
+    expect(mail(s)).toEqual(want);
+  });
+
+  test("a message that cannot be written is said in the result; the dismissal stands", async () => {
+    const s = imported();
+    s.db.run("CREATE TRIGGER no_mail BEFORE INSERT ON messages BEGIN SELECT RAISE(ABORT, 'no mail today'); END");
+    expect(await run(s, { id: "s1", why: "later" })).toMatchObject({ done: true, ok: true, told: false, told_why: "no mail today" });
+    expect(doc(s).proposed_squads[0].status).toBe("dismissed");
+  });
+
+  test("a proposal already dismissed elsewhere gets no second message", async () => {
+    const s = imported();
+    await run(s, { id: "s1", why: "later" });
+    expect(await run(s, { id: "s1", why: "another" })).toMatchObject({ done: true, told: false });
+    expect(mail(s).length).toBe(1);
   });
 
   test("an empty reason becomes not now", async () => {

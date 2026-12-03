@@ -13,22 +13,21 @@
 //   4. finishes the request with {ok, topic, named_by: operator|model|fallback, agent, framing_file}.
 // A start that answers a proposal (payload `proposal` {topic, id}, squad-proposal-handoff U2) also, in that write, reads
 // the proposal again and fails the request (`proposal <id> is already <status>`, no squad) when it is no longer open;
-// otherwise marks it spawned as the started topic and answers its questions (squad/proposals.ts startProposal). After
-// the commit: the proposing squad's JSON export, its NEEDS YOU note cleared, and one message to its Lead (send-role.sh,
-// as dismiss-fix does; no live Lead, no message, the start stands).
+// otherwise marks it spawned as the started topic, answers its questions (squad/proposals.ts startProposal) and writes
+// one loop.db message to its Lead (the result says `told`, or `told: false` with `told_why`; the start stands). After
+// the commit: the proposing squad's JSON export and its NEEDS YOU note cleared.
 // Only the model's name is used: nothing else it says is shown or run, so it cannot answer the brief. The wish
 // and the finish are one transaction, so a replay after a crash never makes two squads.
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { spawn } from "../io/orca.ts";
 import { exportJson } from "../db/export-json.ts";
 import { operatorVia, type Via } from "../messages/questions.ts";
-import { startProposal, type ProposalRef } from "../squad/proposals.ts";
+import { startProposal, tellLead, type ProposalRef } from "../squad/proposals.ts";
 import { cardFree } from "./answer.ts";
 import { failRequest, finishRequest, requestActions, type Exec, type Fulfiller } from "../core/actuator.ts";
 import type { Action } from "../core/plugins.ts";
-import { ROOT, type Row, type Store } from "../core/store.ts";
+import type { Row, Store } from "../core/store.ts";
 import { openRemoval } from "../squad/project-removal.ts";
 import { envInt } from "../core/tick.ts";
 import { pick } from "../capacity/pick.ts";
@@ -100,15 +99,11 @@ function logStart(x: Exec, a: Action, result: Record<string, unknown>): void {
 }
 
 // After the commit, best-effort: the start already stands, so nothing here fails the request.
-async function proposalStarted(x: Exec, a: Action, project: string, ref: ProposalRef, topic: string, cards: string[]): Promise<boolean> {
+async function proposalStarted(x: Exec, a: Action, project: string, ref: ProposalRef, cards: string[]): Promise<void> {
   try { exportJson(x.store, x.store.root, { project, topic: ref.topic }); } catch { /* the rows are right; the next write exports */ }
   // A card another open question still sits on keeps its note; a `local::` worktree (off Orca) has none.
   for (const wt of cards.filter((wt) => cardFree(x.store, a, wt)))
     await x.act.seat(x.store, project, ref.topic, `${a.subject}:${a.episode}`, wt, x.now).send("ping", [wt, ""]);
-  const send = process.env.DS_SEND_ROLE || join(ROOT, "bin", "role", "send-role.sh");
-  const r = await spawn([send, ref.topic, "lead", `proposal ${ref.id} started`, `proposal ${ref.id} started as ${topic}`, "--project", project],
-    { DS_STATE_ROOT: x.store.root }, 60_000);
-  return r.code === 0;
 }
 
 const squadStart: Fulfiller = {
@@ -160,13 +155,16 @@ const squadStart: Fulfiller = {
         cards = st.cards;
       }
       x.store.want("squad", `${w.label}/${w.topic}`, "running", { payload: w.payload, fill: w.fill, by, why: `${by} start` });
+      // In this write, so a crash after the commit cannot lose the message and a replay (done) cannot repeat it.
+      const told = ref ? tellLead(x.store, project, ref.topic, { subject: `proposal ${ref.id} started`, body: `proposal ${ref.id} started as ${w.topic}`,
+        key: `proposal-started:${project}/${ref.topic}:${ref.id}:${id}` }, x.now) : null;
       const result = { ok: true, topic: w.topic, named_by: namedBy, agent, ...(nameWhy && nameWhy !== "ok" ? { name_why: nameWhy } : {}), framing_file: framingFile,
-        ...(ref ? { proposal: ref } : {}) };
+        ...(ref ? { proposal: ref, ...told } : {}) };
       finishRequest(x.store, a, result, x.now);
       return result;
     });
     if (!out) return fail(refused ?? "the squad was not started");
-    if (ref) Object.assign(out, { lead_told: await proposalStarted(x, a, project, ref, out.topic, cards) });
+    if (ref) await proposalStarted(x, a, project, ref, cards);
     logStart(x, a, out);
     return { done: true, result: `${out.topic} (${namedBy})` };
   },
