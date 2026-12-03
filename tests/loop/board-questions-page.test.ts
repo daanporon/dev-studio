@@ -462,3 +462,62 @@ test("a clear or restore elsewhere (another tab) drops the row by id with no rel
     expect(t.r.errors).toEqual([]);
   } finally { await t.close(); }
 });
+
+const pushTo = (t: any) => (kind: string, q: number[]) => { for (const es of t.w.__streams) es.onmessage?.({ data: JSON.stringify({ kind, project: "fx", squad: "demo", payload: { questions: q } }) }); };
+const listed = (s: Store) => (askedList(s, { limit: 200 }) as any).asked.map((x: any) => String(x.id)) as string[];
+
+for (const how of ["each card's Clear button", "a clear in another tab"]) {
+  test(`past 50 cards, ${how} emptying the shown page loads the next cards, not the empty line (U4)`, async () => {
+    const s = store(); seed(s);
+    const t = await page(s);
+    try {
+      t.w.location.hash = "#questions"; await t.until(() => t.rows().length === 50);
+      await t.until(() => t.posts.some((p) => p.url === "api/asked-seen"));
+      const shown = t.rows().map(Number), rest = listed(s).slice(50);
+      expect(rest.length).toBeGreaterThan(0);
+      if (how === "a clear in another tab") { clearAsked(s, shown); pushTo(t)("asked_cleared", shown); }
+      else for (const b of t.qa('#questions [data-q="clear-card"]')) await t.click(b);
+      await t.until(() => t.rows().join() === rest.join());
+      expect(t.q('#questions [data-q="empty"]')).toBeNull();
+      expect(t.r.errors).toEqual([]);
+    } finally { await t.close(); }
+  }, 30_000);
+}
+
+test("with two pages shown, a restore of a card from page 2 reloads from the top and the card shows once on its page (U4)", async () => {
+  const s = store(), ids = seed(s), t = await page(s);
+  try {
+    t.w.location.hash = "#questions"; await t.until(() => t.rows().length === 50);
+    await t.click(t.q('#questions [data-q="q-older"]'));
+    await t.until(() => t.rows().length > 50);
+    const old = String(ids.o0), push = pushTo(t);
+    await t.click(t.q(`#questions [data-q="qa-${old}"] [data-q="fold"]`));
+    clearAsked(s, [ids.o0]); push("asked_cleared", [ids.o0]);
+    await t.until(() => !t.rows().includes(old));
+    const gets = t.gets.length;
+    restoreAsked(s, [ids.o0]); push("asked_restored", [ids.o0]);
+    await t.until(() => t.gets.length > gets && t.rows().length === 50);
+    expect(t.gets.at(-1)).not.toContain("before=");
+    await t.click(t.q('#questions [data-q="q-older"]'));
+    await t.until(() => t.rows().includes(old));
+    expect(t.rows()).toEqual(listed(s));
+    expect(expd(t, old)).toBe("true");   // the fold choice is kept
+    expect(t.r.errors).toEqual([]);
+  } finally { await t.close(); }
+});
+
+test("a restore that pushes a card off the first page does not repeat it on the `older` page (U4)", async () => {
+  const s = store(), ids = seed(s);
+  clearAsked(s, [ids.n1]);
+  const t = await page(s);
+  try {
+    t.w.location.hash = "#questions"; await t.until(() => t.rows().length === 50);
+    restoreAsked(s, [ids.n1]); pushTo(t)("asked_restored", [ids.n1]);
+    await t.until(() => t.rows().includes(String(ids.n1)));
+    expect(t.rows()).toHaveLength(51);
+    await t.click(t.q('#questions [data-q="q-older"]'));
+    await t.until(() => !t.q('#questions [data-q="q-older"]'));
+    expect(t.rows()).toEqual(listed(s));
+    expect(t.r.errors).toEqual([]);
+  } finally { await t.close(); }
+});

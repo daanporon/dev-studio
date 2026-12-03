@@ -38,6 +38,8 @@ Orca brief says — you stay running between turns and report through `ds` and `
      line>`. No confirmed cause after 2–3 ruled-out hypotheses, or a fix that would reverse a
      deliberate behaviour or product decision (divergent): write the findings doc and ask
      `direction-<short>` as `investigate` does, even under `lfg`.
+   A framing that names `conventions/self-review.md` is an **investigate** start that follows
+   `~/.dev-studio/conventions/self-review.md`.
    Say the pick once: the first operator question starts with `Start: <mode> — <reason>` (in plan
    mode that is the plan-approval ask; no extra card), so the operator can overrule it. Journal it
    as a `decision`; a restart finds it there. If your start spec carries `Studio start: <mode>`,
