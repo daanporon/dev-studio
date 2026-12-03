@@ -210,7 +210,7 @@ export async function run(argv: string[]): Promise<number> {
       if (fresh.length) {
         log("-> WAKE (exit 2): Builder sitting / merged PR / unasked question / squad finished");
         recordShown(out);
-        writeErr(`dev-studio rewake — a Builder is sitting, a PR has merged, a role has an unasked question, or the squad finished (no message): act on its ⏸ sitting line (nudge, or look then restart) / ‼ merged line (mark the unit done and retire the Builder) / ❓ unasked line (raise it with ask-operator.sh if it is for the operator) / ★ finished line (all units merged: testability handoff, set-debrief, set-status done, tell the operator /ds-close-squad), then stop:\n${out}\n`);
+        writeErr(`dev-studio rewake — a Builder is sitting, a PR has merged, a role has an unasked question, or the squad finished (no message): act on its ⏸ sitting line (nudge, or look then restart) / ‼ merged line (mark the unit done and retire the Builder) / ❓ unasked line (raise it with ask-operator.sh if it is for the operator) / ★ finished line (all units merged: testability handoff, set-debrief, set-status done, tell the operator to press Close squad on the board or /ds-close-squad in the Studio), then stop:\n${out}\n`);
         return 2;
       }
     }

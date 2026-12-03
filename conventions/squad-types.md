@@ -41,8 +41,8 @@ proposals, and it keeps watching. It stays on the board like any other, tagged `
 **A testing squad is long-lived and operator-closed.** It exists to keep running while
 you test — so it **never self-closes**. The Lead does not mark it `done` or delegate a
 close on its own judgment; "no open issues right now" just means it's idle-waiting for
-your next observation. It stays `running` until **you** close it from the Studio
-(`/ds-close-squad`). This is the key difference from a feature squad, which closes when
+your next observation. It stays `running` until **you** close it: press Archive squad in its ⋯ menu on the board
+(or `/ds-close-squad <topic>` in the Studio). This is the key difference from a feature squad, which closes when
 its topic is finished (`roles/lead.md`).
 
 Spawn one with `bin/commands/spawn-squad.sh --repo <project> --topic <slug> --type testing`.

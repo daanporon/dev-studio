@@ -558,7 +558,7 @@ describe("10: all-done nudge (finish nudge, sweep-required U9)", () => {
     const acted = await l.tick(T);
     expect(sq(s).all_done_at).toBe(T);
     expect(eps(acted)).toEqual([`poke ${EP}#1`]);
-    expect(String((acted[0].payload as Row).text)).toContain("tell the operator to run /ds-close-squad lc");
+    expect(String((acted[0].payload as Row).text)).toContain("press Close squad on the board (or run /ds-close-squad lc in the Studio)");
     expect(await l.tick(T + 5)).toEqual([]);
     expect(events(s, "squad_all_done").length).toBe(1);
   });
