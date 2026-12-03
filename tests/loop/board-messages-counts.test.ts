@@ -132,3 +132,32 @@ test("answered: a later receiver → asker message ends the wait; other messages
   expect(sq.messages.reply_due).toBe(all.reply_due);
   expect(all.ended).toBe(2); // an answered question is history, not "ended"
 });
+
+// inbox-badge-options U1: mail to a paused member is read on resume, so it is held, not counted; a pausing one still counts.
+test("a paused member's mail is held, not counted; a pausing member's mail still counts", () => {
+  const f = fixture();
+  const s = open(f.root);
+  const pause = (role: string, suffix: string, state: string) => s.db.run("INSERT INTO pause_members (project, squad, role, suffix, generation, state, requested_at) VALUES ('p', 'a', ?, ?, ?, ?, 1)", [role, suffix, `g-${role}`, state]);
+  pause("builder", "u1", "paused");
+  pause("lead", "", "pausing");
+  const read = () => {
+    const b = buildBoard("p", "", f.root) as any, sq = b.squads.find((x: any) => x.topic === "a");
+    return { b, sq, bm: sq.members.find((m: any) => m.wt === "wt-u1"), inbox: messagesJson({ project: "p", topic: "a", wt: "wt-u1", open: true }, f.root) as any };
+  };
+  let r = read();
+  expect(r.sq.messages).toEqual({ unread: 0, reply_due: 3, ended: 2 });
+  expect([r.bm.unread, r.bm.reply_due]).toEqual([0, 0]);
+  expect([r.inbox.unread, r.inbox.reply_due, r.inbox.held]).toEqual([0, 0, 1]);
+  expect(r.inbox.messages.map((m: any) => [m.subject, m.state])).toEqual([["unread to live", "held"]]);
+  const squad = messagesJson({ project: "p", topic: "a", open: true }, f.root) as any;
+  expect([squad.unread, squad.reply_due, squad.held]).toEqual([0, 3, 1]);
+  expect(squad.messages.map((m: any) => m.state).sort()).toEqual(["held", "waiting", "waiting", "waiting"]);
+  // An unread question is both unread and waiting: one held row.
+  s.db.run("INSERT INTO messages (project, squad, to_role, to_suffix, from_role, subject, body, needs_reply, sent_at, key) VALUES ('p', 'a', 'builder', 'u1', 'operator', 'q', 'b', 1, 1800000900, 'held-q')");
+  // A question read before the pause and never answered is waiting only: held too.
+  s.db.run("INSERT INTO messages (project, squad, to_role, to_suffix, from_role, subject, body, needs_reply, sent_at, read_at, key) VALUES ('p', 'a', 'builder', 'u1', 'operator', 'q2', 'b', 1, 1800000901, 1800000902, 'held-q2')");
+  s.close();
+  r = read();
+  expect([r.inbox.unread, r.inbox.reply_due, r.inbox.held]).toEqual([0, 0, 3]);
+  expect([r.bm.unread, r.bm.reply_due]).toEqual([0, 0]);
+});

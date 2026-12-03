@@ -66,3 +66,16 @@ test("an answered question shows `answered in #<id>`, muted, and no reply due", 
   expect(all.some((n) => n.strings.includes('data-msg-state="answered"') && n.values.includes(9))).toBe(true);
   expect(text).not.toContain("reply due");
 });
+
+// inbox-badge-options U1: a held row says so, the header counts it and a squad with only held mail opens on Open.
+test("a held row reads held — member paused, and held mail alone opens the panel on Open", async () => {
+  const reply = { unread: 0, reply_due: 0, held: 1, ended: 0, messages: [
+    { id: 3, subject: "stop", body: "b", from: "lead", to: "builder-u1", sent_at: 100, read_at: null, needs_reply: false, reply_due: false, state: "held", waited_s: null }] };
+  const p = panel(reply);
+  p.render(); await p.effects[0](); await new Promise((r) => setTimeout(r, 0));
+  expect(p.states[2]).toBe("open");
+  p.states[0] = reply;
+  const all = nodes(p.render());
+  expect(all.some((n) => n.strings.includes('data-msg-state="held">held — member paused'))).toBe(true);
+  expect(all.some((n) => n.values.includes(" · 1 held for paused members") || n.values.some((v: any) => typeof v === "string" && v.includes("1 held for paused members")))).toBe(true);
+});
