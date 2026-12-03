@@ -2412,9 +2412,8 @@ function QThread({ q, slug }) {
     return html`<li key=${j}><${QMd} cls="qstep" text=${t.title || t.id || ""} slug=${slug} />${said && html` — <b>${said[0]}</b> <${QMd} cls="qsaid" text=${said[1]} slug=${slug} />`}</li>`; })}</ul></details>`;
 }
 
-// studio(): close and start file a request the Studio runs (POST /api/request: a requests row the loop
-// writes out as the Studio's request file, shown under "Waiting for the Studio" until it is deleted).
-// restart, suspend, resume and reload write the loop's wishes themselves and answer {action, wishes}.
+// studio(): a board action button (POST /api/request). close, restart, suspend, resume and reload write
+// the loop's wishes themselves and answer {action, wishes}; update and start file the loop's own requests.
 // The page runs nothing itself.
 async function studio(body, toast, ask) {
   if (ask && !confirm(ask)) return false;
@@ -2424,8 +2423,7 @@ async function studio(body, toast, ask) {
     const n = b.wishes, plural = (w, k) => k + " " + w + (k === 1 ? "" : "s");
     say(body.action === "restart" ? "asked the loop: restart " + plural("role", n) + (body.topic ? " of " + body.topic : "")
       : body.action === "reload" ? "asked the loop: " + plural("member", n) + " re-read their instructions (the Studio when it is idle)"
-      : b.wishes != null ? "asked the loop: " + body.action + " " + body.topic
-      : "asked the Studio (request #" + b.id + ")");
+      : "asked the loop: " + body.action + (body.topic ? " " + body.topic : ""));
     return true;
   } catch (e) { say("not sent: " + (e.message || e)); return false; }
 }

@@ -26,5 +26,5 @@ This is destructive, so
   force-deletes and always archives.
 - The loop reclaims the squad's Run workers as part of the close.
 - **A Lead doesn't close its own squad.** Closing removes the Lead's own worktree — so a Lead
-  that's done marks the squad `done` and **pings the operator**; the operator closes it from
-  the **Studio**.
+  that's done marks the squad `done` and **pings the operator**; the operator presses Close squad
+  on the board (or runs `/ds-close-squad <topic>` in the Studio).
