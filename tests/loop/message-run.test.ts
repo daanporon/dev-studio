@@ -2,7 +2,7 @@
 // (orca-backend-alternatives U17b): they need an Orca Run, so they go with that code in U18
 // (docs/backends/tests-to-delete.txt). The rest stays covered in message.test.ts.
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, chmodSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LoopActuator, type Fulfiller } from "../../bin/loop/core/actuator.ts";
@@ -25,6 +25,7 @@ function imported(): Store {
   const d = mkdtempSync(join(tmpdir(), "zzmsg-"));
   temps.push(d);
   cpSync(join(ROOT, "tests", "fixtures", "loop", "state"), d, { recursive: true });
+  copyFileSync(join(import.meta.dir, "..", "fixtures", "loop", "run", "demo-orca.json"), join(d, "fx", "squads", "demo.json"));   // the squad on its Run (U17f)
   const s = open(d);
   stores.push(s);
   importJson(s);

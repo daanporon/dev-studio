@@ -86,18 +86,26 @@ test("Settings groups unblock_first under Agents & nudges, with on/off as its va
 test("the mounted page: ⬆3 on the root's Flow card and row, none on the leaf, and the Runs on line", async () => {
   const f = chain();
   const run = await mount(f.board()), doc = run.window.document, W = run.window;
-  expect(run.errors).toEqual([]);
-  const card = (key: string) => doc.querySelector(`.fcard[data-key="${key}"]`) as any;
-  expect(card("p/b/root").querySelector(".umark.unlock:not(.held)").textContent).toBe("⬆3");
-  expect(card("p/b/leaf").querySelector(".umark.unlock")).toBeNull();
-  card("p/b/root").dispatchEvent(new W.MouseEvent("click", { bubbles: true })); await settle();
-  expect((doc.querySelector(".ud-runs") as any).textContent).toContain("⬆ unlocks 3: goes first inside the limit");
-  doc.querySelector(".ud-close")!.dispatchEvent(new W.MouseEvent("click", { bubbles: true })); await settle();
-  card("p/b/leaf").dispatchEvent(new W.MouseEvent("click", { bubbles: true })); await settle();
-  expect((doc.querySelector(".ud-runs") as any).textContent).not.toContain("⬆");
+  try {
+    expect(run.errors).toEqual([]);
+    const card = (key: string) => doc.querySelector(`.fcard[data-key="${key}"]`) as any;
+    expect(card("p/b/root").querySelector(".umark.unlock:not(.held)").textContent).toBe("⬆3");
+    expect(card("p/b/leaf").querySelector(".umark.unlock")).toBeNull();
+    card("p/b/root").dispatchEvent(new W.MouseEvent("click", { bubbles: true })); await settle();
+    expect((doc.querySelector(".ud-runs") as any).textContent).toContain("⬆ unlocks 3: goes first inside the limit");
+    doc.querySelector(".ud-close")!.dispatchEvent(new W.MouseEvent("click", { bubbles: true })); await settle();
+    card("p/b/leaf").dispatchEvent(new W.MouseEvent("click", { bubbles: true })); await settle();
+    expect((doc.querySelector(".ud-runs") as any).textContent).not.toContain("⬆");
+  } finally {
+    await run.window.happyDOM.close();
+  }
 });
 
 test("the mounted page with the key off: the mark is dim", async () => {
   const run = await mount(chain({ unblock_first: "off" }).board()), doc = run.window.document;
-  expect(doc.querySelector('.fcard[data-key="p/b/root"] .umark.unlock.held')!.textContent).toBe("⬆3");
+  try {
+    expect(doc.querySelector('.fcard[data-key="p/b/root"] .umark.unlock.held')!.textContent).toBe("⬆3");
+  } finally {
+    await run.window.happyDOM.close();
+  }
 });

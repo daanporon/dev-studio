@@ -17,6 +17,16 @@ function set(store: Store, m: Row, values: Row) {
 }
 const GATE = /^(resume waiting|retained worktree missing|resolving earlier start|failed)/;
 
+// The suspend removal itself cleared this standing member's worktree (U158): its last
+// `member_suspended` since its last start says the removal finished. A leftover it kept may hold
+// unpushed work, and a wt missing for any other reason is unexplained: both keep holding.
+function removedBySuspend(store: Store, m: Row): boolean {
+  if (m.wt || m.status !== "suspended" || !STANDING.has(String(m.role))) return false;
+  const e = store.db.query("SELECT json_extract(payload, '$.result') AS result FROM events WHERE project = ? AND kind = 'member_suspended' AND json_extract(payload, '$.id') = ? AND at >= ? ORDER BY id DESC LIMIT 1")
+    .get(String(m.project), Number(m.id), Number(m.placed_at ?? 0)) as Row | null;
+  return String(e?.result ?? "").startsWith("archived: ");
+}
+
 // May this `resuming` member start fresh now? Settles what needs no start (wanted stopped, unit or
 // task finished: back to active) and names what holds it (a dependency, the retained worktree, a
 // given-up start: it waits on `ds resume` again). True: the decider starts it.
@@ -40,7 +50,7 @@ export function resumeGate(store: Store, m: Row, row: Row): boolean {
   if (holds.length) { set(store, m, { reason: `resume waiting: ${holds.join("; ")}` }); return false; }
   if (String(m.want_result ?? "").startsWith("failed")) { set(store, m, { reason: String(m.want_result) }); return false; }
   const tree = store.get("observed_worktrees", { project: m.project, wt: m.wt });
-  if (!m.wt || !tree?.path || tree.gone_at != null || !existsSync(String(tree.path))) {
+  if (!removedBySuspend(store, m) && (!m.wt || !tree?.path || tree.gone_at != null || !existsSync(String(tree.path)))) {
     set(store, m, { reason: `retained worktree missing: ${tree?.path ?? m.wt ?? "unrecorded"}; restore it before resuming` }); return false;
   }
   if (lock(store, m)) { set(store, m, { reason: "resolving earlier start before fresh placement" }); return false; }

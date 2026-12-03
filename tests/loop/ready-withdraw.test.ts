@@ -1,15 +1,14 @@
 // ready-withdraw.test.ts — hold-cancels-queue-undo-approval U1: a Builder wish that has not started
 // follows its unit (bin/loop/squad/queued-builder.ts). A hold, a cancel or a lost plan approval
 // withdraws it, so a freed seat never starts it; releasing the unit wishes a fresh one.
-// Fixture squad `demo` (tests/fixtures/loop/state): u4 is ready once u2 is done; the rest are held.
-import { afterEach, afterAll, beforeAll, describe, expect, test } from "bun:test";
+// Fixture squad `demo` off Orca (tests/loop/contract-seed.ts): u4 is ready once u2 is done; the rest are held.
+import { afterEach, describe, expect, test } from "bun:test";
 import { copyFileSync, cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LoopActuator, type Fulfiller } from "../../bin/loop/core/actuator.ts";
-import { FakeBackend as FakeOrca } from "../../bin/loop/fakes/orca.ts";
 import { importConfig } from "../../bin/loop/db/import-config.ts";
-import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
+import type { Row, Store } from "../../bin/loop/core/store.ts";
 import { importJson } from "../../bin/loop/db/import-json.ts";
 import { exportJson } from "../../bin/loop/db/export-json.ts";
 import { DIRS, load } from "../../bin/loop/core/plugins.ts";
@@ -18,24 +17,21 @@ import picker from "../../bin/loop/core/decide.ts";
 import ready from "../../bin/loop/reconcilers/ready.ts";
 import { queuedWhy, withdrawRefused } from "../../bin/loop/squad/queued-builder.ts";
 import requests from "../../bin/loop/reconcilers/requests.ts";
+import { seed, startable, T, type Seed } from "./contract-seed.ts";
 
-const FIXTURE = join(import.meta.dir, "..", "fixtures", "loop", "state");
 const ROOT = join(import.meta.dir, "..", "..");
-const T = 1_800_000_000;
-const W = "0a1b2c3d-0000-4000-8000-00000000d3a0::/home/user/orca/workspaces/demo/";
-const LEAD = `${W}ds-dev-studio-lead-demo`;
+const W = "local::/home/user/orca/workspaces/demo/";
 const U2 = "u2-sqlite-store-migrations-and", U4 = "u4-orca-state-file-config", U3 = "u3-loop-daemon-skeleton-health";
 const DEMO_PLAN = "/state/fx/squads/demo-loop-plan.md";
 const TITLE = `ds-fx-builder-${U4}-demo`;
 
-const temps: string[] = [], stores: Store[] = [];
+const temps: string[] = [];
+const seeds = new Map<Store, { r: Seed; starts: () => string[] }>();
 afterEach(() => {
   delete process.env.DS_NOW;
-  for (const s of stores.splice(0)) { try { s.close(); } catch { /* closed */ } }
+  seeds.clear();
   for (const t of temps.splice(0)) rmSync(t, { recursive: true, force: true });
 });
-beforeAll(() => { process.env.DS_LOOP_RETRY_S = "1"; });
-afterAll(() => { delete process.env.DS_LOOP_RETRY_S; });
 
 function setApproved(s: Store, plans: string[]) {
   const row = s.get("squads", { project: "fx", topic: "demo" })!;
@@ -43,30 +39,29 @@ function setApproved(s: Store, plans: string[]) {
   s.upsert("squads", { project: "fx", topic: "demo" }, { doc: JSON.stringify({ ...doc, approved_plans: plans }) });
 }
 function fixture(): Store {
-  const root = mkdtempSync(join(tmpdir(), "zzloop-")); temps.push(root);
-  cpSync(FIXTURE, root, { recursive: true });
-  copyFileSync(join(ROOT, "tests", "fixtures", "loop", "accounts.tsv"), join(root, "accounts.tsv"));
+  const r = seed({ caps: { turn_confirm: "native" } }), s = r.s;
+  copyFileSync(join(ROOT, "tests", "fixtures", "loop", "accounts.tsv"), join(r.d, "accounts.tsv"));
   const conv = mkdtempSync(join(tmpdir(), "zzconv-")); temps.push(conv);
   cpSync(join(ROOT, "conventions"), conv, { recursive: true });
-  const s = open(root); stores.push(s);
-  importJson(s);
+  importJson(s);   // again, now with accounts.tsv: the accounts it observes
   const doc = JSON.parse(String(s.get("squads", { project: "fx", topic: "demo" })!.doc ?? "{}"));
   setApproved(s, [...(doc.approved_plans ?? []), DEMO_PLAN]);
-  importConfig(s, root, conv);
-  s.upsert("observed_workers", { project: "fx", wt: LEAD }, { state: "idle", observed_at: T });
+  importConfig(s, r.d, conv);
+  const on = startable(r);
+  s.upsert("observed_workers", { project: "fx", wt: r.wt("lead") }, { state: "idle", observed_at: T });
   for (const h of [U3, "u6-takes-u5", "u8-waits", "u9-ext-archived"]) s.db.run("UPDATE units SET hold = 1 WHERE slug = ?", [h]);
+  seeds.set(s, { r, starts: () => on.starts().map((x) => x.name) });
   return s;
 }
 const fulfillers = await load<Fulfiller>(DIRS.fulfil);
 // `withReady` false leaves out the ready reconciler, so only the start-time check can refuse.
 function rig(s: Store, withReady = true) {
-  const orca = new FakeOrca();
-  const act = new LoopActuator({ orca, fulfillers: fulfillers.filter((f) => f.kinds) });
+  const { r, starts } = seeds.get(s)!;
+  const act = new LoopActuator({ orca: r.orca, backends: r.backends, fulfillers: fulfillers.filter((f) => f.kinds) });
   const loop = new Loop(s, { observers: [], reconcilers: [picker, ...(withReady ? [ready] : []), requests, ...fulfillers] }, act, { projects: () => ["fx"] });
   loop.boot(T);
-  const tick = async (at: number) => { process.env.DS_NOW = String(at); const r = await loop.tick(at); await act.drain(); return r; };
-  const starts = () => orca.of("role-start").map((c) => String(c.args[6]));
-  return { orca, tick, starts };
+  const tick = async (at: number) => { process.env.DS_NOW = String(at); r.at(at); const x = await loop.tick(at); await act.drain(); return x; };
+  return { tick, starts };
 }
 const rows = (s: Store) => s.db.query("SELECT * FROM members WHERE project = 'fx' AND squad = 'demo' AND role = 'builder' AND suffix = ? ORDER BY id").all(U4) as Row[];
 const unit = (s: Store, col: string, v: unknown) => s.db.run(`UPDATE units SET ${col} = ? WHERE slug = ?`, [v as never, U4]);
@@ -202,7 +197,7 @@ describe("a queued Builder follows its unit", () => {
     };
     const running = add(U4, { wt: `${W}${TITLE}`, status: "running", started: T - 600 });
     const sent = add(U3, { status: "wanted" });
-    s.db.run("INSERT INTO orca_calls (key, retry_id, state, at, op) VALUES (?, ?, 'sent', ?, 'role-start')", [`start:${Number(sent.id)}:e1`, "r1", T - 2]);
+    s.db.run("INSERT INTO orca_calls (key, retry_id, state, at, op) VALUES (?, ?, 'sent', ?, 'terminal.create')", [`start:${Number(sent.id)}:e1`, "r1", T - 2]);
     const paused = add("u6-takes-u5", { status: "wanted" });
     s.upsert("pause_members", { project: "fx", squad: "demo", role: "builder", suffix: "u6-takes-u5" }, { state: "paused", generation: "g1", requested_at: T });
     expect(queuedWhy(s, sent, false, T)).toBeNull();   // the start fulfiller too sees another start out

@@ -3,7 +3,7 @@
 // Orca observer's dispatch reads. It goes with that code in U18 (docs/backends/tests-to-delete.txt). Each runs the
 // real tick on a copy of tests/fixtures/loop/state with a world observer standing in for Orca.
 import { afterEach, describe, expect, test } from "bun:test";
-import { cpSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
@@ -39,6 +39,7 @@ afterEach(() => {
 function setup() {
   const root = mkdtempSync(join(tmpdir(), "zzloop-")); temps.push(root);
   cpSync(FIXTURE, root, { recursive: true });
+  copyFileSync(join(import.meta.dir, "..", "fixtures", "loop", "run", "demo-orca.json"), join(root, "fx", "squads", "demo.json"));   // the squad on its Run (U17f)
   const s = open(root); stores.push(s); importJson(s);
   { // the fixture approves only demo-plan.md; u3/u4 run on demo-loop-plan.md (U157: unapproved plans get no Builder)
     const row = s.get("squads", { project: "fx", topic: "demo" })!;
