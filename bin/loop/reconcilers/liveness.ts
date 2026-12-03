@@ -780,9 +780,9 @@ class Pass {
     if (pokes && this.now - Number(row!.started_at ?? 0) < (stale || knob(this.store, this.project, "PROMPT_WAIT_MIN", 20)) * 60) return;
     if (pokes >= 2) { report(); return; }
     const r = prompt
-      ? wake(this.ctx, wt, `dev-studio loop: your turn ended at ${hhmm(due.since)} and only a background command is still running: \`${prompt.command}\`. If it is stuck, stop it. If the unit is done, open the PR. If you are waiting on something, say what with \`ask\`.`,
+      ? wake(this.ctx, wt, `dev-studio loop: your turn ended at ${hhmm(due.since)} and only a background command is still running: \`${prompt.command}\`. If it is stuck, stop it. If the unit is done, open the PR. If you are waiting on something, say what with \`~/.dev-studio/bin/role/orch.sh ask <squad-run> "<question>"\` (your Lead answers).`,
         "stale", `${ep}|${pokes + 1}`, { allowWorking: true })
-      : wake(this.ctx, wt, "dev-studio loop: your unit is still open: carry on, or say what you are waiting on with `ask`.", "stale", `${ep}|${pokes + 1}`);
+      : wake(this.ctx, wt, "dev-studio loop: your unit is still open: carry on, or say what you are waiting on with `~/.dev-studio/bin/role/orch.sh ask <squad-run> \"<question>\"` (your Lead answers).", "stale", `${ep}|${pokes + 1}`);
     this.actions.push(...r.actions);
     // A nudge that cannot land (no member row, a dialog on screen, capped) will not land twice: the report follows stale_min later.
     if (r.status !== "skipped:tick") { mark("nudged", r.status === "sent" ? pokes + 1 : 2); stall("poked", head); }
