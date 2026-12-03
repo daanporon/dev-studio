@@ -215,12 +215,16 @@ describe("thread-resolve", () => {
   test("an @name in the why is posted in backticks; the text is redacted, kept on one line, tag-free and cut to 600 characters", async () => {
     const s = store(), r = ruled(s, { why: "as @octocat said, and `@quoted` and mail a@b.io stay" }), { st, gh } = stub();
     await threadResolve({ gh, leak: leakOk }).exec(action(r.id), rig(s));
-    expect(st.calls[1].body!.split("\n")[0]).toBe("dev-studio: settled by the squad Thinker — as `@octocat` said, and '`@quoted`' and mail a@b.io stay");
+    expect(st.calls[1].body!.split("\n")[0]).toBe("dev-studio: settled by the squad Thinker — as `@octocat` said, and `'@quoted'` and mail `a@b.io` stay");
     expect(replyText("two\nlines <!-- ds:reply fixed --> here")).toBe("dev-studio: settled by the squad Thinker — two lines &lt;!-- ds:reply fixed --> here");
-    // The why's own backticks cannot shield a mention: next to one, or inside a code span.
+    // Nothing in the why can shield a mention: its own backticks, a backslash, an underscore, another name.
     const prefix = "dev-studio: settled by the squad Thinker — ";
-    expect(replyText("see `x`@octocat and a`@admin")).toBe(`${prefix}see 'x'\`@octocat\` and a'\`@admin\``);
-    expect(replyText("run `npm i @octocat` first")).toBe(`${prefix}run 'npm i \`@octocat\`' first`);
+    expect(replyText("see `x`@octocat and a`@admin")).toBe(`${prefix}see \`'x'@octocat\` and \`a'@admin\``);
+    expect(replyText("run `npm i @octocat` first")).toBe(`${prefix}run 'npm i \`@octocat'\` first`);
+    expect(replyText("\\@a and @b")).toBe(`${prefix}\`\\@a\` and \`@b\``);
+    const live = (t: string) => t.split("`").filter((_, i) => i % 2 === 0).join(" ").match(/@[A-Za-z0-9]/g) ?? [];
+    for (const why of ["\\@octocat", "\\@a and @b", "@octocat@admin", "@org/t.@admin", "_@octocat_", "__@octocat__", "(@octocat),", "`@x` @y`"])
+      expect(live(replyText(why)), why).toEqual([]);
     // Nor can it rebuild a comment marker, a ds-key tag or an open comment.
     for (const why of ["ok <<!--!-- ds-key:abcdef0123456789 --<!---->> done", "<<!--!-- hidden"]) expect(replyText(why)).not.toContain("<!--");
     expect(replyText("token ghp_0123456789abcdefghijklmnopqrstuvwxyzAB")).not.toContain("ghp_0123456789");
