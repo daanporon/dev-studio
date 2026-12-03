@@ -1,7 +1,7 @@
 // own-sender.test.ts — U210: a squad created `from` an asker's terminal is held by that terminal only
 // until its Lead has a worktree; then the loop opens its own `ds-loop <squad>` pane and takes the Run.
 import { afterEach, expect, test } from "bun:test";
-import { cpSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LoopActuator, type Fulfiller } from "../../bin/loop/core/actuator.ts";
@@ -27,6 +27,7 @@ const fulfillers = await load<Fulfiller & Reconciler>(DIRS.fulfil);
 async function rig(o: { lead?: boolean } = {}) {
   const d = mkdtempSync(join(tmpdir(), "zzown-")); temps.push(d);
   cpSync(FIXTURE, d, { recursive: true });
+  copyFileSync(join(import.meta.dir, "..", "fixtures", "loop", "run", "demo-orca.json"), join(d, "fx", "squads", "demo.json"));   // the squad on its Run (U17f)
   const s = open(d); stores.push(s);
   importJson(s);
   process.env.DS_STATE_ROOT = d;

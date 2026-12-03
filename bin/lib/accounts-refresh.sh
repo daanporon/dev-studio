@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # accounts-refresh.sh [--limited <file>] [--max-age <s>] — rewrite state/accounts.tsv (the picker's and the board's view
-# of every account), from the backend's `account-list` + `account-usage` + `limited`.
-#   agent  account  session_pct  session_reset  weekly_pct  weekly_reset  limited_until  updated  label  note  skills  plan  resets
+# of every account), from the backend's `account-list` + `account-usage` + `account-resets` + `account-limits` + `limited`.
+#   agent  account  session_pct  session_reset  weekly_pct  weekly_reset  limited_until  updated  label  note  skills  plan  resets  limits
 #   `note` = why usage is unknown (`expired` = the login's token ran out; it refreshes the next time Claude
 #   runs on that account; `refused` = the usage endpoint said 401 on a token that has not expired, and
 #   `refused@<epoch>` / `stale@<epoch>` = the same with the last good figures kept, good as of <epoch>).
@@ -15,6 +15,9 @@
 #   `resets` = the account's free limit resets (account-free-resets U3): the compact JSON the backend's
 #   `account-resets` prints (state reported|not_reported|unknown, count, grants); `-` when the call failed or the
 #   file is from before this column (the board then reads `unknown`).
+#   `limits` = every usage limit the provider reported (show-account-usage-limits U2): the compact JSON the
+#   backend's `account-limits` prints (state reported|not_reported|unknown, limits, reason, at); `-` when the
+#   call failed or the file is from before this column (the board then shows no Limits box).
 # tab-separated, `-` = unknown, times as epoch seconds. The sweep runs it in the background.
 # --limited <file>: the `limited` rows the caller already has (one backend screen read per sweep).
 # --max-age <s>: do nothing while accounts.tsv is younger than <s> seconds (the loop's staleness guard).

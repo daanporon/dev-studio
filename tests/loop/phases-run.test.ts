@@ -31,6 +31,7 @@ function fixture(): { s: Store; id: number } {
   const d = mkdtempSync(join(tmpdir(), "zzloop-")), conv = mkdtempSync(join(tmpdir(), "zzconv-"));
   temps.push(d, conv);
   cpSync(join(ROOT, "tests", "fixtures", "loop", "state"), d, { recursive: true });
+  copyFileSync(join(import.meta.dir, "..", "fixtures", "loop", "run", "demo-orca.json"), join(d, "fx", "squads", "demo.json"));   // the squad on its Run (U17f)
   cpSync(join(ROOT, "conventions"), conv, { recursive: true });
   copyFileSync(join(ROOT, "tests", "fixtures", "loop", "accounts.tsv"), join(d, "accounts.tsv"));
   const s = open(d);

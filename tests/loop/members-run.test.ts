@@ -11,7 +11,7 @@
 //     terminal is chosen by its DS_GEN) and a `claude -p` beside the agent (no terminal of its own off Orca).
 // tests/fixtures/loop/state and the fake Orca (bin/loop/fakes/orca.ts).
 import { beforeAll, afterAll, afterEach, describe, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LoopActuator, type Fulfiller } from "../../bin/loop/core/actuator.ts";
@@ -44,6 +44,7 @@ async function rig() {
   const d = mkdtempSync(join(tmpdir(), "zzmembers-"));
   temps.push(d);
   cpSync(FIXTURE, d, { recursive: true });
+  copyFileSync(join(import.meta.dir, "..", "fixtures", "loop", "run", "demo-orca.json"), join(d, "fx", "squads", "demo.json"));   // the squad on its Run (U17f)
   const s = open(d);
   stores.push(s);
   importJson(s);

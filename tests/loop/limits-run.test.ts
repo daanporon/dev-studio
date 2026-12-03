@@ -2,7 +2,7 @@
 // (orca-backend-alternatives U17b): they need an Orca Run, so they go with that code in U18
 // (docs/backends/tests-to-delete.txt). The rest stays covered in limits.test.ts.
 import { beforeAll, afterAll, afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { tempRoot } from "./temp-roots.ts";
@@ -66,6 +66,7 @@ function roster(s: Store) {
 function imported(): Store {
   const d = mkdtempSync(join(tmpdir(), "zzlimits-")); temps.push(d);
   cpSync(FIXTURE, d, { recursive: true });
+  copyFileSync(join(import.meta.dir, "..", "fixtures", "loop", "run", "demo-orca.json"), join(d, "fx", "squads", "demo.json"));   // the squad on its Run (U17f)
   rmSync(join(d, "fx", "loop", "limited.json"), { force: true });
   const s = open(d); stores.push(s); importJson(s, d, () => {});
   roster(s);
