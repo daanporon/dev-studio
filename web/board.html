@@ -347,10 +347,12 @@ html{scrollbar-gutter:stable} html:has(.modal){overflow:hidden;overscroll-behavi
 .chat-keys{flex:1 1 100%;display:flex;gap:4px;overflow-x:auto;min-width:0;scrollbar-width:none} .chat-key{flex:0 0 auto;min-width:34px;min-height:32px;font:12px var(--mono)}
 .mbox.chat>.mhd{flex-wrap:nowrap}
 /* The full-screen squad view (U4): a grid over the box's own children, so the chat's rows stay its direct children. */
-.mbox.chat.view{display:grid;grid-template-columns:180px minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto auto} .mbox.chat.view.with-panel{grid-template-columns:180px minmax(0,1fr) 280px} .mbox.chat.view.dock-full{grid-template-rows:auto auto 0 minmax(0,1fr) auto}
+.mbox.chat.view{--chat-side:240px;display:grid;grid-template-columns:var(--chat-side) minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto auto} .mbox.chat.view.with-panel{grid-template-columns:var(--chat-side) minmax(0,1fr) 280px} .mbox.chat.view.dock-full{grid-template-rows:auto auto 0 minmax(0,1fr) auto}
 .mbox.chat.view>*{grid-column:2;min-width:0} .mbox.chat.view>.mhd{grid-column:1/-1;grid-row:1} .mbox.chat.view>.chat-tabs{grid-row:2} .mbox.chat.view>.chat-wrap{grid-row:3} .mbox.chat.view>.chat-dock{grid-row:4;min-height:44px} .mbox.chat.view>.chat-dock.open{max-height:55vh} .mbox.chat.view>.qfoot{grid-row:5}
 .mbox.chat.view>.chat-side{grid-column:1;grid-row:2/-1;border-right:1px solid var(--line)} .mbox.chat.view>.chat-panel{grid-column:3;grid-row:2/-1;border-left:1px solid var(--line)} .chat-side,.chat-panel{min-height:0;overflow:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:6px;padding:8px} .chat-side>*,.chat-panel>*{flex:none}
 .chat-side .chat-mi{min-height:36px;font:600 12px var(--mono)} .chat-side .chat-mi[aria-current="true"]{border-color:var(--line);background:var(--panel2)} .chat-side .chat-mi>.chat-ask{flex:none}
+.chat-side .chat-mi>.chat-swlabel{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere;line-height:1.3}
+.mbox.chat.view>.chat-sizer{grid-column:2;grid-row:2/-1;justify-self:start;z-index:2;width:8px;margin-left:-4px;cursor:col-resize;touch-action:none;user-select:none} .chat-sizer:hover,.chat-sizer:focus-visible{background:var(--blue);opacity:.5;outline:0}
 .chat-panel .box{margin:0} .chat-unit{display:flex;align-items:center;gap:6px;min-width:0} .chat-ubtn{flex:1 1 0;display:flex;gap:6px;align-items:baseline;min-width:0;padding-left:0;padding-right:0;text-align:left;border-color:transparent;background:transparent} .chat-unum{flex:none;min-width:3.5ch;font:11px var(--mono);color:var(--dim)} .chat-utitle{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis} .chat-unit>.prchip,.chat-unit>.ust{flex:none;margin:0;white-space:nowrap} .chat-unit.fin .chat-utitle{color:var(--mut)} .chat-units h3{flex-wrap:wrap;align-items:center} .chat-otherprs .prchip{margin:0 6px 4px 0} .chat-mailrow{display:flex;align-items:center;justify-content:space-between;width:100%;border-color:transparent;background:transparent} .chat-onboard{align-self:flex-start}
 .chat-over .modal,.modal.lifted{z-index:56} .mbox.chat.view>.chat-ov{grid-row:3/-1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:12px 16px 20px} .chat-ov .flow-sec{margin:0 0 14px} .chat-ov .detail{border:0;padding:0;background:none} .chat-over .mbox.chat>.mhd{flex-wrap:wrap} #ask-dialog{z-index:58}
 .chat-q{display:flex;flex-direction:column;gap:8px;padding:4px 0} .chat-q h3{margin:0;font-size:15px} .chat-qnav{flex:none;display:flex;align-items:center;gap:4px;white-space:nowrap;font:12px var(--mono);color:var(--dim)}
@@ -3409,6 +3411,25 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   const [wide, setWide] = useState(typeof matchMedia === "function" && matchMedia("(min-width:900px)").matches);
   const [panelOn, setPanelOn] = useState(lstore.get("chat:panel", true) !== false);
   const togglePanel = () => { lstore.set("chat:panel", !panelOn); setPanelOn(!panelOn); regrow(); };
+  // The squad column's width (U15): dragged or arrowed on its right edge, kept for the next chat and a reload.
+  const sideClamp = (px) => (Number.isFinite(px) ? Math.min(400, Math.max(160, Math.round(px))) : 240);
+  const [sideW, setSideW] = useState(sideClamp(lstore.get("chat:side-w", 240)));
+  const sideDrag = useRef(null);   // {x, w}: where the pointer and the edge were when the drag began
+  const resizeSide = (px) => { const w = sideClamp(px); lstore.set("chat:side-w", w); setSideW(w); regrow(); };
+  const sideDown = (e) => {
+    if (e.button) return;
+    e.preventDefault();
+    const el = e.currentTarget;
+    if (el.focus) el.focus();
+    if (el.setPointerCapture) el.setPointerCapture(e.pointerId);
+    sideDrag.current = { x: e.clientX, w: sideW };
+  };
+  const sideMove = (e) => { const d = sideDrag.current; if (d) resizeSide(d.w + e.clientX - d.x); };
+  const sideUp = () => { sideDrag.current = null; };
+  const sideKey = (e) => {
+    const step = e.key === "ArrowRight" ? 16 : e.key === "ArrowLeft" ? -16 : 0;
+    if (step) { e.preventDefault(); resizeSide(sideW + step); }
+  };
   const [unitAt, setUnitAt] = useState("");        // the slug of the unit view open over the chat
   const [unitCard, setUnitCard] = useState(null);   // the Flow card it was opened from
   const [ovPick, setOv] = useState(false);       // the Overview tab is picked (full-screen squad view); not kept over a squad switch or a reload
@@ -3485,7 +3506,7 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
     ? (qItems.length > 1 || !(qCur.prompt || []).length ? shown.label + "'s screen shows a menu" : qCur.prompt[qCur.prompt.length - 1])
     : shown.label + " asks: " + qCur.title;
   return html`<div class="modal chat-modal" onClick=${(e) => { if (backdropHit(e)) onClose(); }}>
-    <div class=${"mbox chat" + (full ? " full" : "") + (view ? " view" + (panel ? " with-panel" : "") : "") + (drag ? " drop" : "") + (dock === "full" ? " dock-full" : "")} onDragOver=${(e) => { if (dragHas(e)) { e.preventDefault(); if (!drag && !ov) setDrag(true); } }}
+    <div class=${"mbox chat" + (full ? " full" : "") + (view ? " view" + (panel ? " with-panel" : "") : "") + (drag ? " drop" : "") + (dock === "full" ? " dock-full" : "")} style=${view ? { "--chat-side": sideW + "px" } : undefined} onDragOver=${(e) => { if (dragHas(e)) { e.preventDefault(); if (!drag && !ov) setDrag(true); } }}
       onDragLeave=${(e) => { if (!(e.relatedTarget && e.currentTarget.contains(e.relatedTarget))) setDrag(false); }}
       onDrop=${(e) => { if (dragHas(e)) { e.preventDefault(); setDrag(false); if (!ov) attach(e.dataTransfer.files); } }}>
       <div class="mhd"><span class="chat-lead">Chat · </span>${board
@@ -3496,6 +3517,8 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
             aria-label=${sqAria(e)} onClick=${() => switchSquad(e)}>${sqMarks(e)}</button>`)}</div>`}</span>`
         : html`<span class="chat-swlabel">${sqName}</span>`}${topic !== "_studio" && !tabbed && html`<span class="chat-sep"> · </span><span class="chat-who">${shown.label}</span>`}<span class="mut chat-sub">${!ov && data && data.agent ? " · " + data.agent : ""}${!ov && data && data.source === "screen" ? " · screen tail" : ""}</span><span class="sp"></span>${view && squad && !ov && html`<button type="button" class=${"btn sm chat-panelbtn" + (panelOn ? " on" : "")} aria-expanded=${panelOn ? "true" : "false"} title=${panelOn ? "Hide the squad panel" : "Show the squad panel"} onClick=${togglePanel}>Squad ▸</button>`}${full && !phone && squad && html`<${SquadMenu} key=${project + "/" + topic} s=${squad} toast=${toast} onChat=${(c) => openChat({ ...c, focus: true })} onLeave=${onClose} />`}${!phone && html`<button type="button" class="btn sm chat-fullbtn" aria-pressed=${full ? "true" : "false"} title=${full ? "Leave full screen" : "Full screen"} aria-label=${full ? "Leave full screen" : "Full screen"} onClick=${toggleFull}>${full ? "⤡" : "⛶"}</button>`}<button class="btn sm mclose" onClick=${onClose}>✕</button></div>
       ${view && html`<nav class="chat-side" aria-label="Squads">${sqs.map((e) => html`<button key=${e.key} type="button" class="btn chat-mi" aria-current=${e === sqHere ? "true" : undefined} aria-label=${sqAria(e)} title=${e.name} onClick=${() => switchSquad(e)}>${sqMarks(e)}</button>`)}</nav>`}
+      ${view && html`<div class="chat-sizer" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Squad list width" aria-valuenow=${sideW} aria-valuemin="160" aria-valuemax="400" title="Drag to resize; double-click to reset"
+        onPointerDown=${sideDown} onPointerMove=${sideMove} onPointerUp=${sideUp} onPointerCancel=${sideUp} onLostPointerCapture=${sideUp} onKeyDown=${sideKey} onDoubleClick=${() => resizeSide(240)}></div>`}
       ${tabbed && html`<div class="chat-tabs" role="tablist" aria-label="Members of this squad" ref=${tabs} onKeyDown=${tabKey}>${view && squad && html`<button key="ov" type="button" id="chat-tab-ov" class=${"chat-tab" + (ov ? " on" : "")} role="tab"
         aria-selected=${ov ? "true" : "false"} tabindex=${ov ? 0 : -1} title="Overview" onClick=${() => { setMenu(false); setOv(true); }}><span class="chat-swlabel">Overview</span></button>`}${members.map((m, i) => { const on = !ov && m.wt === shown.wt; return html`<button key=${m.wt} id=${tabId(i)} class=${"chat-tab" + (on ? " on" : "")} role="tab"
         aria-selected=${on ? "true" : "false"} tabindex=${on ? 0 : -1} title=${m.label} aria-label=${chatMemberAria(m, !on && chatNewReply(project, m))}
