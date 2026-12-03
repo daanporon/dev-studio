@@ -240,6 +240,8 @@ export const FACTS = {
   message_read: obj({ ids: arr(num), by: str }),
   // permission-prompt-needs-you: one per permission prompt a role waits on; via "hook" or "screen"; agent = a helper agent raised it.
   permission_asked: obj({ role: str, tool: opt(str), via: str, agent: opt(bool), text: str }),
+  // review-thread-gate-routing U2 (squad/thread-rulings.ts): a Thinker's ruling on an answered review thread.
+  thread_ruled: obj({ id: num, repo: str, pr: num, thread: str, round: num, ruling: str, recommend: opt(str), why: str, head: str, replaced: opt(str) }),
   message_replied: obj({ id: num, reply: opt(num), request: opt(num) }),
   message_sent: obj({ key: str, to: str, from: str, kind: str, subject: str, via: opt(str) }),
   // agent-question-inbox U1: the operator saw the answers to these questions (asked.ts markSeen).

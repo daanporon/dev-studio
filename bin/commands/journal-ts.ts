@@ -7,6 +7,17 @@ export const help = `<project> <topic|studio> <role[-suffix]> add <decision|keep
 
 const USAGE = `usage: journal.sh <project> <topic|studio> <role[-suffix]> add <decision|keep> "<text>" "<why>" | briefing | path`;
 
+export const journalFile = (stateRoot: string, label: string, topic: string, role: string): string =>
+  join(stateRoot, label, "journals", topic === "studio" ? "studio.md" : `${topic}-${role}.md`);
+
+/** One entry line, newlines folded, on the end of the journal. */
+export function appendJournal(file: string, kind: "decision" | "keep", text: string, why: string): void {
+  mkdirSync(dirname(file), { recursive: true });
+  const fold = (s: string) => s.replace(/[\n\r]/g, " ");
+  const ts = new Date().toISOString().replace(/\.\d+Z$/, "Z");
+  appendFileSync(file, `- ${ts} [${kind}] ${fold(text)} — ${fold(why)}\n`);
+}
+
 export async function run(argv: string[]): Promise<number> {
   const usage = (): number => { console.error(USAGE); return 2; };
   if (argv.length < 4) return usage();
@@ -15,7 +26,7 @@ export async function run(argv: string[]): Promise<number> {
   const tr = topic + role;
   if (tr === "" || tr.includes("/") || tr.includes("..")) return usage();
   const stateRoot = process.env.DS_STATE_ROOT || join(ROOT, "state");
-  const F = topic === "studio" ? join(stateRoot, label, "journals", "studio.md") : join(stateRoot, label, "journals", `${topic}-${role}.md`);
+  const F = journalFile(stateRoot, label, topic, role);
   switch (op) {
     case "path": writeOut(F + "\n"); return 0;
     case "add": {
@@ -23,10 +34,7 @@ export async function run(argv: string[]): Promise<number> {
       const kind = argv[4], text = argv[5], why = argv[6];
       if (kind !== "decision" && kind !== "keep") { console.error(`journal: kind must be decision or keep (got '${kind}')`); return 2; }
       if (text === "") { console.error("journal: empty text"); return 2; }
-      mkdirSync(dirname(F), { recursive: true });
-      const fold = (s: string) => s.replace(/[\n\r]/g, " ");
-      const ts = new Date().toISOString().replace(/\.\d+Z$/, "Z");
-      appendFileSync(F, `- ${ts} [${kind}] ${fold(text)} — ${fold(why)}\n`);
+      appendJournal(F, kind, text, why);
       writeOut(`journal: ${kind} added to ${F}\n`);
       return 0;
     }

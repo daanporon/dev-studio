@@ -30,6 +30,28 @@ export const OPERATOR = "operator";
 export const isOperatorQuestion = (m: Row) => m.kind === "question" && m.from_role === OPERATOR;
 export const roleName = (role: string, suffix: string) => (suffix ? `${role}-${suffix}` : role);
 
+/** Each identity source senderAt reads that is set, in its order, with the worktrees it points at (none: it finds
+ *  nobody). review-thread-gate-routing U2: `ds thread rule` asks every one of them, not just the first that wins. */
+export function identitySources(s: Store, top: string | null, env: Record<string, string | undefined> = process.env): { name: string; tries: string[] }[] {
+  const out: { name: string; tries: string[] }[] = [];
+  const me = whoAmI(env), id = parseMember(me.member);
+  if (env.DS_MEMBER?.trim()) {
+    const m = id ? s.db.query("SELECT wt FROM members WHERE project = ? AND squad = ? AND role = ? AND COALESCE(suffix, '') = ? AND wt IS NOT NULL AND COALESCE(status, '') != 'gone' ORDER BY id DESC")
+      .get(id.project, id.squad, id.role, id.suffix) as Row | null : null;
+    out.push({ name: "DS_MEMBER", tries: m?.wt ? [String(m.wt), wtDir(String(m.wt))] : [] });   // the exact id first: a side path can equal a main one
+  }
+  if (me.wt) out.push({ name: "DS_WT", tries: [me.wt.replace(/\/+$/, "")] });
+  if (me.handle) {
+    const t = s.db.query("SELECT wt FROM observed_terminals WHERE handle = ? AND wt IS NOT NULL ORDER BY (gone_at IS NULL) DESC, observed_at DESC").get(me.handle) as Row | null;
+    const m = t ? null : s.db.query("SELECT wt FROM members WHERE handle = ? AND wt IS NOT NULL AND COALESCE(status, '') != 'gone' ORDER BY id DESC").get(me.handle) as Row | null;
+    const wt = String((t ?? m)?.wt ?? "");
+    out.push({ name: "ORCA_TERMINAL_HANDLE", tries: wt ? [wtDir(wt)] : [] });
+  }
+  if (env.CLAUDE_PROJECT_DIR) out.push({ name: "CLAUDE_PROJECT_DIR", tries: [env.CLAUDE_PROJECT_DIR.replace(/\/+$/, "")] });
+  if (top) out.push({ name: "this folder", tries: [top] });
+  return out;
+}
+
 /** Who is sending (U285). The session decides, not the folder the command runs in; the first that finds a member wins:
  *  0. `DS_MEMBER` (whoami.ts, U4) → that member's worktree, else `DS_WT`, the identity the loop gave the terminal it started;
  *  1. `ORCA_TERMINAL_HANDLE` → the worktree of the terminal the loop observed under that handle (or the member holding it);
@@ -38,23 +60,7 @@ export const roleName = (role: string, suffix: string) => (suffix ? `${role}-${s
  *  Nobody found: the Studio's folder is `studio`, anything else `unknown` with the folder kept in `member`
  *  (never `operator`: that is only ever named, `ds msg send --as operator`). */
 export function senderAt(s: Store, top: string | null, env: Record<string, string | undefined> = process.env): Sender {
-  const tries: string[] = [];
-  const me = whoAmI(env), id = parseMember(me.member);
-  if (id) {
-    const m = s.db.query("SELECT wt FROM members WHERE project = ? AND squad = ? AND role = ? AND COALESCE(suffix, '') = ? AND wt IS NOT NULL AND COALESCE(status, '') != 'gone' ORDER BY id DESC")
-      .get(id.project, id.squad, id.role, id.suffix) as Row | null;
-    if (m?.wt) tries.push(String(m.wt), wtDir(String(m.wt)));   // the exact id first: a side path can equal a main one
-  }
-  if (me.wt) tries.push(me.wt.replace(/\/+$/, ""));
-  const handle = me.handle;
-  if (handle) {
-    const t = s.db.query("SELECT wt FROM observed_terminals WHERE handle = ? AND wt IS NOT NULL ORDER BY (gone_at IS NULL) DESC, observed_at DESC").get(handle) as Row | null;
-    const m = t ? null : s.db.query("SELECT wt FROM members WHERE handle = ? AND wt IS NOT NULL AND COALESCE(status, '') != 'gone' ORDER BY id DESC").get(handle) as Row | null;
-    const wt = String((t ?? m)?.wt ?? "");
-    if (wt) tries.push(wtDir(wt));
-  }
-  if (env.CLAUDE_PROJECT_DIR) tries.push(env.CLAUDE_PROJECT_DIR.replace(/\/+$/, ""));
-  if (top) tries.push(top);
+  const tries = identitySources(s, top, env).flatMap((x) => x.tries);
   for (const t of tries) {
     const c = caller(s, t, {});
     if (!("error" in c)) return fromCaller(c);
