@@ -117,8 +117,9 @@ board, "the orchestrator" or the ticket writer is your squad's Thinker, your "fi
    A `Link:` on your unit is context: read it with the tools you have; don't change the ticket
    yourself. Where the repo's rules owe a ticket change (state, comment, acceptance criteria, a new
    ticket), list the changes in your finish record right after `finish-unit.sh`
-   (`~/.dev-studio/bin/ds finish <unit> --outcome ok --body "Ticket changes owed: …"`, `failed` for a
-   failed unit) and send your Lead the same list (`send-role.sh <topic> lead`) for the Thinker.
+   (`~/.dev-studio/bin/ds finish <unit> --outcome ok --body "Ticket changes owed: …"`; after `--no-pr`
+   or `--failed` use outcome `no-pr` or `failed` and repeat its reason first, as the loop reports your
+   newest record) and send your Lead the same list (`send-role.sh <topic> lead`) for the Thinker.
    With no such rules, you owe the ticket nothing.
    **Update the docs before the PR.** When your change alters what a user sees or does (a command, a
    flag, a page, a setting, a default, a flow), update the project's docs that describe it in the same
