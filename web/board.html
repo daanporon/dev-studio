@@ -399,12 +399,12 @@ input,textarea,select{font-size:16px!important}
    the chat's Send sits beside its text box. On iOS 26 Safari the strip above the keyboard (the floating address bar and the
    keyboard toolbar are see-through) is a copy of the page's rendered content that no overlay can cover (1ar.io/updates/safari-26-liquid-glass-web/),
    so the board under an open sheet is not rendered: #root is hidden (visibility keeps its layout and scroll), the sheets and
-   toasts inside it stay visible, and the root paints the sheet's colour. .mbox::after stays: it covers the strip where a browser does composite the overlay. */
+   toasts inside it stay visible, and the root and the body both paint the sheet's colour. .mbox::after stays: it covers the strip where a browser does composite the overlay. */
 @media (max-width:600px){
 .modal{top:var(--vvtop,0px);bottom:auto;height:var(--vvh,100dvh)}
 .modal .mbox{position:relative}
 .modal .mbox::after{content:"";position:absolute;top:100%;left:0;right:0;height:100lvh;background:var(--panel)}
-html:has(.modal){background:var(--panel)}
+html:has(.modal),html:has(.modal) body{background:var(--panel)}
 html:has(.modal) #root{visibility:hidden}
 html:has(.modal) .modal,html:has(.modal) .toast{visibility:visible}
 .kb-open .mbox>.qfoot>.qsec,.kb-open .mbox>.qfoot>.chat-btn{display:none}

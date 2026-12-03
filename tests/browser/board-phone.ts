@@ -298,7 +298,7 @@ const shoot = async (size: any, view: string, base: boolean) => {
     }
     // iOS 26 shows a copy of the rendered page in that strip, so the board under the sheet must not render at all.
     const HIDE = `(() => { const vis = (e) => e ? getComputedStyle(e).visibility : "none";
-      return { tiles: vis(document.querySelector(".tiles")), row: vis(document.querySelector("#root tr, #root .sq")), box: vis(document.querySelector(".modal .mbox")), bg: getComputedStyle(document.documentElement).backgroundColor, y: scrollY }; })()`;
+      return { tiles: vis(document.querySelector(".tiles")), row: vis(document.querySelector("#root tr, #root .sq")), box: vis(document.querySelector(".modal .mbox")), bg: getComputedStyle(document.documentElement).backgroundColor, body: getComputedStyle(document.body).backgroundColor, y: scrollY }; })()`;
     const hide: any = await p.evaluate(HIDE);
     const open0 = await p.locator(".modal").count();
     await p.mouse.click(pts[1].x, pts[1].y); await p.waitForTimeout(200);
@@ -323,7 +323,7 @@ const RUNS = [...SIZES.flatMap((size) => VIEWS.map((v) => ({ size, v }))), ...["
 for (const { size, v } of RUNS) {
   if ((v.kind === "keyboard" || v.name === "long-name-menu") && !size.phone) continue;   // the desktop chat has tabs, no member menu
   const key = `${size.w}/${v.name}`; const { opened, m, kb, back, cover, stays, hide, after, y0 } = await shoot(size, v.name, false);
-  report[key] = { opened, m, kb, back, cover, stays };
+  report[key] = { opened, m, kb, back, cover, stays, hide, after };
   if (!opened) { if (v.strict) breaks.push(`${key}: did not open`); continue; }
   if (v.kind === "keyboard") {
     const need = (ok: boolean, why: string) => { if (!ok) breaks.push(`${key}: ${why}`); };
@@ -338,7 +338,10 @@ for (const { size, v } of RUNS) {
     }
     need(hide.tiles === "hidden" && hide.row !== "visible", `keyboard open: the board still renders under the sheet (tiles ${hide.tiles}, row ${hide.row})`);
     need(hide.box === "visible", `keyboard open: the sheet itself is ${hide.box}`);
-    need((hide.bg.match(/\d+/g) || []).slice(0, 3).every((v: string, i: number) => Math.abs(+v - [0x15, 0x19, 0x20][i]) <= 2), `keyboard open: the page background ${hide.bg} is not the sheet's #151920`);
+    const near = (css: string, want: number[]) => { const c = (css.match(/\d+/g) || []).slice(0, 3); return c.length === 3 && c.every((v: string, i: number) => Math.abs(+v - want[i]) <= 2); };
+    need(near(hide.bg, [0x15, 0x19, 0x20]), `keyboard open: the page background ${hide.bg} is not the sheet's #151920`);
+    need(near(hide.body, [0x15, 0x19, 0x20]), `keyboard open: the body background ${hide.body} is not the sheet's #151920`);
+    need(near(after.body, [0x0f, 0x11, 0x15]), `sheet closed: the body background ${after.body} is not --bg #0f1115`);
     need(after.tiles === "visible" && after.y === y0, `sheet closed: tiles ${after.tiles}, scrollY ${after.y} (was ${y0})`);
     need(stays, "keyboard open: a tap on the strip under the sheet closed it");
     need(kb.kb, "keyboard open: no kb-open on the root");
