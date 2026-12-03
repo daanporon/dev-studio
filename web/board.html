@@ -2163,8 +2163,9 @@ function RevokePlan({ s, p, toast, onClose }) {
     </div></div>`;
 }
 
-// Who a proposal is from: the proposing squad, or, for the project's own (squad "", U12), the MCP client.
-const proposer = (squad, from) => squad === "" ? from + " (MCP)" : squad;
+// Who a proposal is from: the proposing squad, or, for the project's own (squad "", U12), another project's squad
+// role (`<project>/<topic> <role>`, proposal-home U2) or the MCP client (whose name holds no "/").
+const proposer = (squad, from) => squad !== "" ? squad : String(from).includes("/") ? from : from + " (MCP)";
 const proposerRole = (squad, from) => proposer(squad, from) + (squad && from ? "'s " + from : "");
 // A proposed squad (squad-proposal-handoff U3), in the Needs-you card, the question window and the squad's box: who
 // proposed it, how it would start, the briefing, and why Start… is off. A link in the briefing does not open the card.
@@ -2188,9 +2189,10 @@ function proposalStart(label, squad, p) {
 }
 
 // Dismiss a proposal (dismiss-proposed-fixes U2): a small confirm with an optional reason; posts api/proposal.
-// `topic` "" is the project's own proposal (U12): `client` filed it, and no squad or Lead is told.
+// `topic` "" is the project's own proposal (U12): `client` filed it. An MCP client is told nothing; another project's
+// squad (proposal-home U2) has its Lead told.
 function DismissFix({ project, topic, id, name, client, toast, onClose }) {
-  const by = proposer(topic, client);
+  const by = proposer(topic, client), tells = !!topic || String(client).includes("/");
   const [why, setWhy] = useState(""), [sending, setSending] = useState(false);
   const go = async () => {
     setSending(true);
@@ -2202,8 +2204,8 @@ function DismissFix({ project, topic, id, name, client, toast, onClose }) {
     <div class="mbox" style=${{ width: "min(520px,100%)" }} role="dialog" aria-label=${"Dismiss proposed squad " + name}>
       <div class="mhd">Dismiss proposed squad<span class="sp"></span><button class="btn sm mclose" onClick=${onClose}>✕</button></div>
       <div class="md revokeform">
-        <p class="revoke-what"><b>${name}</b> leaves the board. ${topic ? "The squad that proposed it is told not to propose it again. You can still approve it later." : by + " sees that you dismissed it."}</p>
-        <div><label><b>Why</b> <span class="mut">(optional, ${topic ? "the Lead is told this" : by + " can read this"})</span></label><br/>
+        <p class="revoke-what"><b>${name}</b> leaves the board. ${topic ? "The squad that proposed it is told not to propose it again. You can still approve it later." : tells ? "The Lead of the squad that proposed it is told not to propose it again." : by + " sees that you dismissed it."}</p>
+        <div><label><b>Why</b> <span class="mut">(optional, ${tells ? "the Lead is told this" : by + " can read this"})</span></label><br/>
           <input class="dismiss-why" type="text" placeholder="not now" style=${{ width: "100%" }} value=${why} maxlength="500" autofocus onInput=${(e) => setWhy(e.target.value)} /></div>
       </div>
       <div class="mhd" style=${{ borderTop: "1px solid var(--line)", borderBottom: 0 }}><span class="sp"></span>

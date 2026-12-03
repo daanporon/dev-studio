@@ -118,6 +118,15 @@ describe("proposal-dismiss", () => {
       expect(await run(s, { id: "c1", why: "again" }, "")).toEqual({ done: true, ok: true, id: "c1", lines: ["proposal c1 is already dismissed"] });
       expect(projectProposal(s.db, "fx", "c1")!.why).toBe("later");
     });
+    // proposal-home U2: filed by a squad of another project.
+    test("a squad source's Lead gets one message with the reason; a second dismiss adds none", async () => {
+      const s = imported();
+      fileProjectProposal(s, "fx", { framing: "Look at the banner", slug: "banner" }, "squad:other/sq:lead");
+      expect(await run(s, { id: "c1", why: "later" }, "")).toMatchObject({ done: true, ok: true, told: true });
+      expect(await run(s, { id: "c1", why: "again" }, "")).toMatchObject({ done: true, ok: true, told: false });
+      expect(mail(s)).toEqual([{ project: "other", squad: "sq", to_role: "lead", from_role: "operator", subject: "proposal c1 dismissed",
+        body: "operator dismissed proposal c1 on fx's board (banner): later. Don't propose it again unless asked; journal it." }]);
+    });
     test("an empty reason becomes not now; a spawned or unknown one fails the request", async () => {
       const s = filed();
       fileProjectProposal(s, "fx", { framing: "second" }, "mcp:hermes");

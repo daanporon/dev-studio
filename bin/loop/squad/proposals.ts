@@ -30,9 +30,11 @@ export type ProposalRef = { topic: string; id: string };   // topic "": a projec
 export const startingProposal = (s: Store, project: string, ref: ProposalRef): boolean =>
   !!s.db.query(`SELECT id FROM requests WHERE kind = 'squad-start' AND project = ? AND done_at IS NULL
     AND json_extract(payload, '$.proposal.topic') = ? AND json_extract(payload, '$.proposal.id') = ?`).get(project, ref.topic, ref.id);
-export const startedTell = (id: string, started: string) => ({ subject: `proposal ${id} started`, body: `proposal ${id} started as ${started}` });
-export const dismissedTell = (id: string, topic: string, why: string) => ({ subject: `proposal ${id} dismissed`,
-  body: `operator dismissed proposal ${id} (${topic}): ${why}. Don't propose it again unless asked; journal it.` });
+// `board` names the project whose board held it, when that is not the Lead's own (proposal-home U2).
+export const startedTell = (id: string, started: string, board?: string) => ({ subject: `proposal ${id} started`,
+  body: `proposal ${id}${board ? ` on ${board}'s board` : ""} started as ${started}` });
+export const dismissedTell = (id: string, topic: string, why: string, board?: string) => ({ subject: `proposal ${id} dismissed`,
+  body: `operator dismissed proposal ${id}${board ? ` on ${board}'s board` : ""} (${topic}): ${why}. Don't propose it again unless asked; journal it.` });
 
 export type Told = { told: true } | { told: false; told_why: string };
 // A row, not send-role.sh: the loop's own children have no Orca terminal, and send-role.sh refuses a suspended squad,

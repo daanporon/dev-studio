@@ -1,18 +1,24 @@
-// project-proposals.ts — a proposal that belongs to the project, not to a squad (squad-proposal-handoff U10): an MCP
-// client has no squad doc, so its proposal is a `project_proposals` row (migration 0071). Its ref is {topic: "", id}.
-//   fileProjectProposal(store, project, fields, from)   file one, or replace the client's open one with the same slug
-//   openProjectProposals(db, project)                    the open ones (the board's cards, U12)
+// project-proposals.ts — a proposal that belongs to the project, not to a squad (squad-proposal-handoff U10): a
+// `project_proposals` row (migration 0071). Its ref is {topic: "", id}. Its source (`from`) is an MCP client, which has
+// no squad doc (`mcp:<client>`), or a role of a squad in another project (`squad:<project>/<topic>:<role>`, proposal-home U2).
+//   fileProjectProposal(store, project, fields, from)   file one, or replace the source's open one with the same slug
+//   proposalTarget(db, own, repo, named)                 the project a role's propose-squad belongs to, or null: its own squad
+//   squadSource(from) · proposerName(from)               a squad source's parts · the source as the cards and the brief name it
+//   openProjectProposals(db, project)                    the open ones
+//   listedProjectProposals(db, project)                  the open ones with no pending dismiss (the board's cards, the brief)
 //   clientProposals(db, project, from, since)            one client's: open ones, and those spawned or dismissed since (U11)
 //   projectProposal(db, project, id)                     one by id
 //   startProjectProposal(store, project, id, started)    the squad-start fulfiller's part: spawned as the started topic
 //   dismissProjectProposal(store, project, id, why)      the proposal-dismiss fulfiller's part: dismissed with the why
 // Only the board's Start box starts one, where the operator reads the text: an MCP start with its ref is refused
-// (bin/board/operator-writes.ts). Nothing here tells a Lead: no squad proposed it.
+// (bin/board/operator-writes.ts). Nothing here tells a Lead: the squad-start and proposal-dismiss fulfillers tell a
+// squad source's Lead.
 import type { Database } from "bun:sqlite";
 import { now, type Store } from "../core/store.ts";
 import { redact } from "../core/redact.ts";
 import { openRemoval } from "./project-removal.ts";
 import { briefError, proposalFieldError } from "./start-rules.ts";
+import { repoKey } from "../../board/needs-rules.ts";
 
 export type ProjectProposal = {
   project: string; id: string; from: string; slug: string | null; framing: string; type: string; start: string | null;
@@ -22,7 +28,8 @@ export type ProjectProposal = {
 export type ProposalInput = { framing: string; slug?: string; type?: string; start?: string; autonomy?: string };
 
 export const PROJECT_PROPOSALS_OPEN_MAX = 10;
-const FROM = /^mcp:[a-z0-9-]{1,40}$/;
+const MCP_FROM = /^mcp:[a-z0-9-]{1,40}$/;
+const SQUAD_FROM = /^squad:([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+):(lead|thinker(?:-[A-Za-z0-9._-]+)?)$/;
 // Characters the operator could not see on the card: everything Unicode draws as nothing (tags, variation selectors,
 // zero-width marks, the soft hyphen, Hangul fillers, the BOM) and the bidi controls. An emoji loses its U+FE0F.
 const INVISIBLE = /[\p{Default_Ignorable_Code_Point}\p{Bidi_Control}]/gu;
@@ -34,6 +41,41 @@ export function projectProposal(db: Database, project: string, id: string): Proj
 }
 export function openProjectProposals(db: Database, project: string): ProjectProposal[] {
   return db.query(`SELECT ${COLS} FROM project_proposals WHERE project = ? AND status = 'proposed' ${ORDER}`).all(project) as ProjectProposal[];
+}
+export function listedProjectProposals(db: Database, project: string): ProjectProposal[] {
+  const dismissing = db.query(`SELECT 1 FROM requests WHERE kind = 'proposal-dismiss' AND project = ? AND squad = '' AND done_at IS NULL
+    AND json_extract(payload, '$.id') = ?`);
+  return openProjectProposals(db, project).filter((p) => !dismissing.get(project, p.id));
+}
+export function squadSource(from: string): { project: string; topic: string; role: string } | null {
+  const m = from.match(SQUAD_FROM);
+  return m ? { project: m[1], topic: m[2], role: m[3] } : null;
+}
+// `<project>/<topic> <role>` for a squad, else the bare client name (no "/": a client name cannot hold one).
+export function proposerName(from: string): string {
+  const s = squadSource(from);
+  return s ? `${s.project}/${s.topic} ${s.role}` : from.replace(/^mcp:/, "");
+}
+
+// Where a squad role's proposal for `repo` belongs (`-` already resolved to the squad's repo). `named` (--project) says
+// the project, and then `given` must be `-` or its home repo: a project-level proposal starts there. Without it, the
+// project whose home repo equals the repo, unless the filing project's own does. null: the filing squad keeps it.
+export function proposalTarget(db: Database, own: string, repo: string, named?: { project: string; given: string }):
+  { project: string } | { error: string } | null {
+  const projects = db.query("SELECT label, home_repo FROM projects ORDER BY label").all() as { label: string; home_repo: string | null }[];
+  if (named) {
+    const p = projects.find((x) => x.label === named.project);
+    if (!p) return { error: `--project: no project ${named.project}` };
+    if (named.given !== "-" && (repoKey(named.given) === "" || repoKey(named.given) !== repoKey(p.home_repo)))
+      return { error: `--project ${p.label}: the repo must be '-' or ${p.label}'s home repo (${p.home_repo || "none recorded"}), not '${named.given}': a project-level proposal starts in the home repo` };
+    return { project: p.label };
+  }
+  const key = repoKey(repo);
+  if (key === "") return null;
+  const homes = projects.filter((x) => repoKey(x.home_repo) === key).map((x) => x.label);
+  if (homes.length === 0 || homes.includes(own)) return null;
+  if (homes.length > 1) return { error: `${repo} is the home repo of ${homes.join(" and ")}: say which with --project <label>` };
+  return { project: homes[0] };
 }
 export function clientProposals(db: Database, project: string, from: string, since: number): ProjectProposal[] {
   return db.query(`SELECT ${COLS} FROM project_proposals WHERE project = ? AND "from" = ? AND (status = 'proposed' OR updated_at >= ?) ${ORDER}`)
@@ -56,7 +98,8 @@ function pending(s: Store, project: string, id: string): string | null {
 
 export function fileProjectProposal(store: Store, project: string, fields: ProposalInput, from: string):
   { error: string } | { id: string; status: "proposed"; replaced: boolean } {
-  if (!FROM.test(from)) return { error: `a project-level proposal is filed by an MCP client (mcp:<client>), not '${from}'` };
+  if (!MCP_FROM.test(from) && !SQUAD_FROM.test(from))
+    return { error: `a project-level proposal is filed by an MCP client (mcp:<client>) or a squad role (squad:<project>/<topic>:<role>), not '${from}'` };
   if (typeof fields?.framing !== "string") return { error: "say what the squad should do: the text is empty" };
   const framing = cleanFraming(fields.framing);
   const badBrief = briefError(framing);
@@ -85,7 +128,7 @@ export function fileProjectProposal(store: Store, project: string, fields: Propo
     }
     const open = store.db.query(`SELECT id FROM project_proposals WHERE project = ? AND "from" = ? AND status = 'proposed' ${ORDER}`).all(project, from) as { id: string }[];
     if (open.length >= PROJECT_PROPOSALS_OPEN_MAX)
-      return { error: `at most ${PROJECT_PROPOSALS_OPEN_MAX} open proposals per client per project; ${open.map((r) => r.id).join(", ")} still wait on the operator` };
+      return { error: `at most ${PROJECT_PROPOSALS_OPEN_MAX} open proposals per ${squadSource(from) ? "squad role" : "client"} per project; ${open.map((r) => r.id).join(", ")} still wait on the operator` };
     const n = store.db.query(`SELECT COALESCE(MAX(CAST(substr(id, 2) AS INTEGER)), 0) + 1 AS n FROM project_proposals WHERE project = ?`).get(project) as { n: number };
     const id = `c${n.n}`;
     store.db.run(`INSERT INTO project_proposals (${COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'proposed', NULL, NULL, ?, ?)`, [project, id, from, ...row, at, at]);

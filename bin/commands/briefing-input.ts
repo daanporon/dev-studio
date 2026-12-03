@@ -12,6 +12,7 @@ import { parse } from "../loop/core/cli.ts";
 import { limitInt } from "../loop/settings/limits.ts";
 import { debriefOn } from "../loop/squad/archive-debrief.ts";
 import { entryOf, pending } from "../loop/messages/questions.ts";
+import { listedProjectProposals, proposerName, squadSource } from "../loop/squad/project-proposals.ts";
 import { budgetCard, githubView } from "../board/github-view.ts";
 import { doneWaits, dropMergeCopies, mergePrOf, placeAlert, proposalsListed, proposalsOf, questionItems, questionsCount, shownStatus, squadListed } from "../board/needs-rules.ts";
 
@@ -39,7 +40,7 @@ export type Facts = {
   needs: {
     count: number;
     notes: { title: string; count: number }[];
-    proposals: { squad: string; topic: string | null }[];
+    proposals: { squad: string; topic: string | null; by?: string }[];   // squad "": the project's own, named by `by`
     done: string[];
     questions: { squad: string; id: string; title: string; age: string; blocking: boolean; new: boolean }[];
     alerts: { id: string; title: string; text: string; age: string | null; new: boolean }[];
@@ -224,7 +225,10 @@ export function collect(s: Store, w: Window): Facts {
     const at = ageOf(x.since);
     return { squad: String(q.topic), id: String(x.id ?? ""), title: oneLine(x.title || x.question), age: at !== null ? age(until - at) : "?", blocking: x.blocking, new: at !== null && inWin(at), at: at ?? 0 };
   })).sort((x, y) => x.at - y.at).map(({ at: _at, ...x }) => x);
-  const proposals = squadRows.filter((q) => proposalsListed(q.status)).flatMap((q) => proposalsOf(docOf(q)).map((p) => ({ squad: String(q.topic), topic: p.topic })));
+  const proposals: Facts["needs"]["proposals"] = [
+    ...squadRows.filter((q) => proposalsListed(q.status)).flatMap((q) => proposalsOf(docOf(q)).map((p) => ({ squad: String(q.topic), topic: p.topic }))),
+    ...listedProjectProposals(s.db, label).map((p) => ({ squad: "", topic: p.slug, by: `${proposerName(p.from)}${squadSource(p.from) ? "" : " (MCP)"}` })),
+  ];
   const done = squadRows.filter((q) => doneWaits(q.status, q.want === "gone" && !String(q.want_result ?? "").startsWith("done") ? "archiving" : q.status, false)).map((q) => String(q.topic));
   // A squad stored as waiting-on-you with nothing queued shows as running on the board: only `blocked` gets its own line.
   const needSquads = squadRows.filter((q) => shownStatus(String(q.status), questionItems(queueOf(q)).length) === "blocked").map((q) => ({ squad: String(q.topic), status: "blocked" }));
@@ -543,7 +547,7 @@ export function render(f: Facts): string[] {
   L.push(...more(n.questions.length, CAP.questions, "open questions"));
   for (const a of n.alerts.slice(0, CAP.alerts)) L.push(`- ${a.new ? "new" : `waiting${a.age ? " " + a.age : ""}`} card: ${a.title}${a.text ? ` — ${a.text}` : ""}`);
   L.push(...more(n.alerts.length, CAP.alerts, "cards"));
-  for (const p of n.proposals) L.push(`- proposed fix squad (${p.squad}): ${p.topic ?? "?"} (listed on the board, not in its count)`);
+  for (const p of n.proposals) L.push(`- ${p.squad ? `proposed fix squad (${p.squad})` : `proposed squad by ${p.by}`}: ${p.topic ?? "?"} (listed on the board, not in its count)`);
   for (const d of n.done) L.push(`- squad ${d} is done: try it, then close it${f.debrief_off ? "" : " (the debrief is written at close)"}`);
   for (const q of n.squads) L.push(`- waiting: squad ${q.squad} is ${q.status} (not counted above)`);
   for (const a of n.accounts.slice(0, CAP.accounts)) L.push(`- waiting: account ${a.account}: ${a.problem} (not counted above)`);

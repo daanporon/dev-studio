@@ -34,7 +34,7 @@ instead of growing Builders and plans per bug. Two issue streams feed it:
 The **Lead** routes each incoming issue (from either stream) to the **Thinker**, who
 triages and root-causes it. For a confirmed bug the Thinker **proposes a fix squad**
 (`squad-state propose-squad`; the proposal is the card, with no separate ask), which shows on the board under this
-squad; you start it with the board's **Start…** (or **`/ds-approve-fix`** from a terminal) and it is spawned independently (status `proposed` → `spawned`), or dismiss it with **Dismiss** / **`/ds-dismiss-fix`** (`dismissed`: off the board, the Lead told)
+squad (a fix for another project's home repo shows on that project's board instead); you start it with the board's **Start…** (or **`/ds-approve-fix`** from a terminal) and it is spawned independently (status `proposed` → `spawned`), or dismiss it with **Dismiss** / **`/ds-dismiss-fix`** (`dismissed`: off the board, the Lead told)
 (`roles/thinker.md`). So a testing squad has **no Builders** — its output is triaged
 proposals, and it keeps watching. It stays on the board like any other, tagged `testing`.
 

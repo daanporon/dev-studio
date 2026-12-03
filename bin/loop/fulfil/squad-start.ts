@@ -16,8 +16,8 @@
 // otherwise marks it spawned as the started topic, answers its questions (squad/proposals.ts startProposal) and writes
 // one loop.db message to its Lead (the result says `told`, or `told: false` with `told_why`; the start stands). After
 // the commit: the proposing squad's JSON export and its NEEDS YOU note cleared. A project-level proposal (topic "", U10:
-// an MCP client's) is marked spawned in the same write, with no Lead to tell and nothing to clear after; an `mcp:*`
-// start may not answer one (the board's Start box only).
+// an MCP client's or another project's squad's) is marked spawned in the same write, with nothing to clear after and a Lead
+// told only for a squad source; an `mcp:*` start may not answer one (the board's Start box only).
 // Only the model's name is used: nothing else it says is shown or run, so it cannot answer the brief. The wish
 // and the finish are one transaction, so a replay after a crash never makes two squads.
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -26,6 +26,7 @@ import { join } from "node:path";
 import { exportJson } from "../db/export-json.ts";
 import { operatorVia, type Via } from "../messages/questions.ts";
 import { startProposal, startedTell, tellLead, type ProposalRef } from "../squad/proposals.ts";
+import { projectProposal, squadSource } from "../squad/project-proposals.ts";
 import { cardFree } from "./answer.ts";
 import { failRequest, finishRequest, requestActions, type Exec, type Fulfiller } from "../core/actuator.ts";
 import type { Action } from "../core/plugins.ts";
@@ -159,7 +160,10 @@ const squadStart: Fulfiller = {
       }
       x.store.want("squad", `${w.label}/${w.topic}`, "running", { payload: w.payload, fill: w.fill, by, why: `${by} start` });
       // In this write, so a crash after the commit cannot lose the message and a replay (done) cannot repeat it.
-      const told = ref && ref.topic !== "" ? tellLead(x.store, project, ref.topic, { ...startedTell(ref.id, w.topic),
+      // A project-level proposal's Lead is the squad source's, in its own project (proposal-home U2); an MCP client has none.
+      const src = ref && ref.topic === "" ? squadSource(projectProposal(x.store.db, project, ref.id)?.from ?? "") : null;
+      const lead = src ?? (ref && ref.topic !== "" ? { project, topic: ref.topic } : null);
+      const told = ref && lead ? tellLead(x.store, lead.project, lead.topic, { ...startedTell(ref.id, w.topic, src ? project : undefined),
         key: `proposal-started:${project}/${ref.topic}:${ref.id}:${id}` }, x.now) : null;
       const result = { ok: true, topic: w.topic, named_by: namedBy, agent, ...(nameWhy && nameWhy !== "ok" ? { name_why: nameWhy } : {}), framing_file: framingFile,
         ...(ref ? { proposal: ref, ...(told ?? {}) } : {}) };

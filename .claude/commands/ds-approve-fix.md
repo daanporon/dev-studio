@@ -8,6 +8,8 @@ shows on the board under the proposing squad. A testing squad does this for a co
 what it finds. The board's **Start…** starts it; this is the same approval from a terminal. It spawns the
 proposed squad **independently** (its own run), apart from the ongoing proposing squad.
 
+A project-level proposal (`c<N>`, `by <project>/<topic> <role>` or an MCP client's) is started or dismissed from the web board; this command takes a squad doc proposal.
+
 Run it from the **Studio**:
 
 ```

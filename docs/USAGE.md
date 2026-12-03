@@ -406,6 +406,10 @@ squad dialog filled with those: the project is fixed, you can edit the rest befo
 leaves the board once the loop starts the squad. A proposal for another repo offers **Copy command** to start it
 from a terminal. **Dismiss** drops it and tells the proposing squad's Lead.
 
+A proposal for another project's home repo (or filed with `propose-squad … --project <label>`) goes on that
+project's board instead, even when it has no squads: the card says `by <project>/<topic> <role>`, **Start…** starts
+it there, and starting or dismissing it tells the proposing squad's Lead.
+
 An MCP client's own proposal (`propose_squad`, "Connect an MCP client" below) belongs to the project, not to a
 squad: its Needs you card names it `<client> (MCP)` (a project with no squads shows it too), and the text board
 (`bin/board/board.sh`, `/ds-board`) lists it on a line of its own. Only the web board starts one, with **Start…**. **Dismiss** removes it,

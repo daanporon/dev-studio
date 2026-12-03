@@ -317,6 +317,20 @@ test("a start with a project-level ref marks the row spawned as the topic, tells
   expect(f.wish("again")).toBeNull();
 });
 
+// proposal-home U2: a project-level proposal filed by a squad of another project tells that squad's Lead.
+test("a start of a squad source's project proposal sends one message to the filing Lead, also on a replay", async () => {
+  const f = fixture();
+  fileProjectProposal(f.s, "realp", { framing: "Fix the banner", slug: "fix-banner" }, "squad:other/sq:thinker");
+  const ref = { topic: "", id: "c1" };
+  const id = f.file({ framing: "Fix the banner", slug: "fix-banner", proposal: ref });
+  await squadStart.exec(f.action(id), f.x());
+  expect(await squadStart.exec(f.action(id), f.x())).toEqual({ done: true, result: "already done" });
+  expect(JSON.parse(String((f.s.db.query("SELECT result FROM requests WHERE id = ?").get(id) as Row).result))).toMatchObject({ ok: true, topic: "fix-banner", told: true });
+  expect(f.s.db.query("SELECT project, squad, to_role, from_role, subject, body FROM messages ORDER BY id").all() as Row[])
+    .toEqual([{ project: "other", squad: "sq", to_role: "lead", from_role: "operator", subject: "proposal c1 started", body: "proposal c1 on realp's board started as fix-banner" }]);
+  expect(f.pings).toEqual([]);
+});
+
 test("a project-level ref: dismissed or gone fails the start with no squad; an mcp start with it is refused", async () => {
   const f = fixture();
   fileProjectProposal(f.s, "realp", { framing: "Fix the banner" }, "mcp:hermes");

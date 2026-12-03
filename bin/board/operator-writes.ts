@@ -251,7 +251,7 @@ export function clearCore(s: Store, b: any, via: string): { cleared: number[]; n
 // backend?, files?, proposal?}. Over `mcp:*` a squad runs `checkpoints` with the Studio's backend and no files: lfg (no plan
 // approval) is picked on the board only. `proposal` {topic, id} (squad-proposal-handoff U2): the open proposal of squad
 // `topic` in the same project this start answers; the fulfiller marks it spawned and answers its questions. Topic ""
-// (U10): the project's own proposal (an MCP client's), which an `mcp:*` start may not answer.
+// (U10): the project's own proposal (an MCP client's, or a squad's of another project), which an `mcp:*` start may not answer.
 export const START_ENUMS = { type: SQUAD_TYPES, autonomy: AUTONOMIES, start: [...STARTS, "auto"], backend: BACKEND_NAMES } as const;
 export type StartFields = { framing: string; slug?: string; type?: string; autonomy?: string; start?: string; backend?: string; files?: string[]; proposal?: ProposalRef };
 
@@ -289,7 +289,7 @@ export function startFields(b: any, via: string, o: WriteOpts = {}): StartFields
     const { topic, id } = typeof b.proposal === "object" ? b.proposal : ({} as Record<string, unknown>);
     if (typeof topic !== "string" || (topic !== "" && !NAME.test(topic)) || typeof id !== "string" || !id || id.length > 200)
       no(400, "proposal needs the proposing squad's topic, or \"\" for the project's own proposal, and the proposal's id");
-    // U10: a project-level proposal (an MCP client's) starts only from the board's Start box, where the operator reads its text.
+    // U10: a project-level proposal (an MCP client's, or another project's squad's) starts only from the board's Start box, where the operator reads its text.
     if (topic === "" && isMcp(via)) no(403, `proposal ${id} is the project's own proposal: only the board's Start box starts it`);
     out.proposal = { topic, id };
   }

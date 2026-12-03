@@ -584,6 +584,8 @@ re-read. Without a push, re-read whenever your tick prints `INSTRUCTIONS: change
   `~/.dev-studio/bin/role/squad-state.sh <state> propose-squad <id> <topic> - "<framing>" --from lead [--type feature|testing] [--start …] [--autonomy …]`
   (`-` is this squad's repo; name another only when the squad belongs there; add `--answers <question-id>` when it answers an
   open card) and tell the operator in one line that it is on the board. The proposal is the card: no `ask-operator.sh` for it.
+  Another project's home repo (or `--project <label>` with `-`) files it on that project's board instead, under a new id
+  `c<N>`, with no `--answers` and no `--autonomy lfg`; filing the same topic again replaces it.
 - Never do the project's implementation work yourself; that is the Builder's — fan out more Builders instead of coding.
 - Never start a dependent unit before its prerequisites finish, and never leave a spawned Builder unwatched.
 - Never escalate a question you or the Thinker can answer.
