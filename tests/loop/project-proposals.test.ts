@@ -73,7 +73,7 @@ test("each field refusal, as propose-squad gives it", () => {
   expect(err({ start: "plan", type: "testing" })).toBe("start: a testing squad has no start");
   expect(err({ autonomy: "lfg" })).toBe("autonomy must be one of checkpoints (got 'lfg')");
   expect(err({ framing: "  \n " })).toBe("say what the squad should do: the text is empty");
-  expect(err({ framing: "x".repeat(32 * 1024 + 1) })).toBe("the text is 32.0 KiB; the limit is 32 KiB");
+  expect(err({ framing: "x".repeat(32 * 1024 + 1) })).toBe("the text is 32769 bytes; the limit is 32 KiB (32768 bytes)");
   expect(err({ framing: "ok\nbad\x07" })).toBe("the text has a control character on line 2");
   expect(err({}, "board")).toBe("a project-level proposal is filed by an MCP client (mcp:<client>), not 'board'");
   expect((fileProjectProposal(s, "nope", { framing: "x" }, HERMES) as { error: string }).error).toBe("no project nope");
@@ -82,6 +82,19 @@ test("each field refusal, as propose-squad gives it", () => {
   expect(openProjectProposals(s.db, "realp")).toEqual([]);
 });
 
+test("a slug that names a squad of the project is refused, new or replacing; a free one and another project's are accepted", () => {
+  const s = store();
+  s.upsert("projects", { label: "other" }, { home_repo: "path:/fake", observed_at: 1 });
+  const file = (project: string, slug: string) => fileProjectProposal(s, project, { framing: "x", slug }, HERMES);
+  expect(ok(file("realp", "later")).id).toBe("c1");
+  for (const topic of ["banner", "later"]) s.upsert("squads", { project: "realp", topic }, { observed_at: 1, updated_at: 1 });
+  const taken = (slug: string) => ({ error: `squad ${slug} already exists in realp; pick another name, or leave it blank` });
+  expect(file("realp", "banner")).toEqual(taken("banner"));
+  expect(file("realp", "later")).toEqual(taken("later"));
+  expect(ok(file("realp", "banner-2")).id).toBe("c2");
+  expect(ok(file("other", "banner")).id).toBe("c1");
+  expect(openProjectProposals(s.db, "realp").map((p) => p.slug)).toEqual(["later", "banner-2"]);
+});
 test("invisible characters are removed, CRLF becomes LF, and a secret is redacted", () => {
   const s = store();
   const hidden = "Fix​ the⁠ ban﻿ner‮⁦\r\nnow\u{E0041}\u{E0062}";

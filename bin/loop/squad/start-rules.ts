@@ -15,7 +15,7 @@ export const BRIEF_MAX = 32 * 1024;
 export function briefError(framing: string): string | null {
   if (!framing.trim()) return "say what the squad should do: the text is empty";
   const bytes = Buffer.byteLength(framing, "utf8");
-  if (bytes > BRIEF_MAX) return `the text is ${(bytes / 1024).toFixed(1)} KiB; the limit is 32 KiB`;
+  if (bytes > BRIEF_MAX) return `the text is ${bytes} bytes; the limit is 32 KiB (${BRIEF_MAX} bytes)`;
   const bad = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/.exec(framing);
   if (bad) return `the text has a control character on line ${framing.slice(0, bad.index).split("\n").length}`;
   return null;
