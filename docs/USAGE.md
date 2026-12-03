@@ -936,8 +936,10 @@ The Questions page lists the questions **you** asked agents. Questions that squa
 - **Clear:** a card's **Clear** button hides it from the list (and from the "N new" chip) at once; **Clear all answered**,
   next to Open all, hides every answered card of the list's squad (or of every squad), not only the 50 shown, after you
   confirm. Nothing is deleted. The **Cleared** filter lists the hidden cards with **Restore**, which shows one again. A
-  cleared card that gets a new answer or a follow-up comes back by itself (as `new` for an answer). `ds asked --state
-  cleared` and the MCP `asked` tool's `cleared` state list them too; clearing is only on the board.
+  cleared card that gets a new answer or a follow-up comes back by itself (as `new` for an answer). When every card
+  shown is cleared and older ones remain, the list loads those; a card restored after you loaded older pages reloads
+  the list from the top.
+  `ds asked --state cleared` and the MCP `asked` tool's `cleared` state list them too; clearing is only on the board.
 - **Agent ended:** a question whose member ended before it answered says so; "Ask again" opens the box prefilled.
 
 ## Morning brief
@@ -1379,6 +1381,17 @@ The loop starts a `self-review-<date>` squad. A new start is refused while a rou
 undecided (its direction question is not answered): the refusal names that squad, and the button reads
 `review open: <squad>`. All dev-studio rounds on the host count as one; a project round counts only in its
 own project.
+
+Switch Self-review on in every project you work on, and on one dev-studio project. Run the project
+rounds a day before the dev-studio round (for example Monday for the projects, Tuesday for
+dev-studio): the dev-studio snags a project round notes with ds-feedback then reach the dev-studio
+round the same week.
+
+The squad's Thinker follows [`conventions/self-review.md`](../conventions/self-review.md): it reads the
+facts, writes a ranked list to `state/<label>/squads/<topic>-findings.md` and asks one
+`direction-review` question: plan the top items in this squad, propose them as separate squads, or
+nothing this week. A dev-studio round also marks the feedback notes it read (`ds feedback triage`) and
+fixes dev-studio. A project round fixes only its own project and never triages notes.
 
 ## Learnings
 
