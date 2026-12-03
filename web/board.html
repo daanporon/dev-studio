@@ -4387,8 +4387,9 @@ function FollowUpBox({ q, answer, onSent }) {
 }
 // One card: a question with its answers under it as markdown, then each follow-up (the operator's text, its time) with
 // its answers, oldest first, and the Follow up box under the newest answer once the newest question is answered.
-// `mark` is the state the card shows (a card seen this session keeps `new`).
-function QuestionRow({ q, mark, open, onToggle, onAsked }) {
+// `mark` is the state the card shows (a card seen this session keeps `new`). `onClear` hides the card (Clear), or in the
+// Cleared view (`cleared`) brings it back (Restore); like Ask again it sits outside the fold button.
+function QuestionRow({ q, mark, open, onToggle, onAsked, cleared, onClear }) {
   const [sent, setSent] = useState(null);
   const ups = q.follow_ups || [], all = [q.answers].concat(ups.map((f) => f.answers)).flat();
   const pending = sent && !ups.some((f) => f.id === sent.id) ? sent : null;
@@ -4402,7 +4403,8 @@ function QuestionRow({ q, mark, open, onToggle, onAsked }) {
       <span class="qa-chev" aria-hidden="true">${open ? "▾" : "▸"}</span><span class="mono qa-who">${q.squad} / ${q.to}</span><span class="mut qa-when">${age}${tail}</span>
       ${ups.length > 0 && html`<span class="mut qa-fun" data-q="fu-count">+${ups.length} follow-up${ups.length > 1 ? "s" : ""}</span>`}
       <span class=${"qa-mark " + mark} data-q="mark">${QSTATE[mark] || mark}</span></button>
-      ${q.state === "ended" && html`<button class="btn sm qa-again" data-q="again" onClick=${() => askAgain(q)}>Ask again</button>`}</div>
+      ${q.state === "ended" && html`<button class="btn sm qa-again" data-q="again" onClick=${() => askAgain(q)}>Ask again</button>`}
+      ${onClear && html`<button class="btn sm qa-clear" data-q=${cleared ? "restore" : "clear-card"} title=${cleared ? "Show this card again" : "Hide this card; the Cleared filter brings it back"} onClick=${onClear}>${cleared ? "Restore" : "Clear"}</button>`}</div>
     <div class="qa-q">${q.text}</div>
     <div class="qa-body" id=${"qa-body-" + q.id} hidden=${!open}>
     ${q.answers.map((a, i) => html`<${QAnswer} key=${a.id} a=${a} later=${i > 0} />`)}
@@ -4426,6 +4428,7 @@ function qfoldSet(pairs) {
 // Once a page has loaded, the unseen answers on it are sent to api/asked-seen (the chip drops); those rows keep `new` until this unmounts.
 function QuestionList({ project, squad, state, squads }) {
   const [rows, setRows] = useState(null), [older, setOlder] = useState(null), [busy, setBusy] = useState(false), [err, setErr] = useState("");
+  const [note, setNote] = useState(""), clearedView = state === "cleared";
   const gen = useRef(0), fresh = useRef(new Set()), paged = useRef(false);
   // Fold: a row's default is set once, when it first renders in this page session (open when `new`); a later change
   // of state never folds it. A choice the operator made (click, Open all, Close all) is kept and wins over the default.
@@ -4454,19 +4457,45 @@ function QuestionList({ project, squad, state, squads }) {
   };
   useEffect(() => {
     load();
-    const on = (e) => { const ev = e.detail; if (ev.kind === "message_sent" && (!project || ev.project === project)) load(undefined, true); };
+    // A card cleared or restored anywhere (this list, another list, another tab) leaves or joins this one. One that
+    // leaves is dropped by id and one that joins comes in by a merge refresh, so paging and just-seen rows stay.
+    const on = (e) => { const ev = e.detail; if (project && ev.project !== project) return;
+      if (ev.kind === "message_sent") return load(undefined, true);
+      if (ev.kind !== "asked_cleared" && ev.kind !== "asked_restored") return;
+      if ((ev.kind === "asked_cleared") === (state === "cleared")) return load(undefined, true);
+      const gone = new Set(((ev.payload && ev.payload.questions) || []).map(Number));
+      setRows((r0) => r0 && r0.filter((x) => !gone.has(Number(x.id)))); };
     bus.addEventListener("ev", on);
     return () => { gen.current++; bus.removeEventListener("ev", on); };
   }, [project, squad, state]);
+  // Clear (or in the Cleared view Restore) these cards, or every answered card of this list's squad: the rows the
+  // response names leave the list at once, and the header chip takes its count.
+  const clearCards = (body, after) => {
+    setErr(""); setNote("");
+    return fetch("api/asked-clear", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...(project ? { project } : {}), ...(squad ? { squad } : {}), ...body }) })
+      .then((r) => r.json().then((b) => { if (!r.ok) throw new Error(b.error || "HTTP " + r.status); return b; })).then((b) => {
+        const gone = b.cleared || b.restored || [];
+        setRows((r0) => (r0 || []).filter((x) => !gone.includes(x.id)));
+        if (b.new_answers != null) qSeen(b.new_answers);
+        if (after) after(gone);
+      }).catch((e) => setErr(String(e.message || e)));
+  };
+  const clearAnswered = () => {
+    const where = squad ? " of " + (project ? project + "/" : "") + squad : project ? " of " + project : "";
+    if (!confirm("Clear every answered card" + where + "? That is every one, not only those shown here. Nothing is deleted: the Cleared filter brings a card back, and a new answer shows it again.")) return;
+    clearCards({ answered: true }, (gone) => setNote("Cleared " + gone.length + " answered card" + (gone.length === 1 ? "" : "s") + "."));
+  };
   const fixed = squad && project ? project + "/" + squad : null;
   const pool = fixed ? (squads || []).filter((x) => x.label === project && x.topic === squad) : (squads || []).filter((x) => x.members && x.members.some((m) => m.wt) && (!project || x.label === project));
   const filtered = !!(squad || (state && state !== "all"));
   return html`<div class="qlist">
     <${AskBox} squads=${pool} squad=${fixed} onSent=${() => load()} />
     ${err && html`<div class="qline warn" data-q="error">${err} <button class="btn sm" data-q="retry" onClick=${() => load()}>Retry</button></div>`}
-    ${!err && rows && !rows.length && html`<div class="mut qempty" data-q="empty">${filtered ? "No question matches these filters." : "No question yet. Ask one above: the answer lands here."}</div>`}
-    ${rows && rows.length > 0 && html`<div class="qfold-all"><button class="btn sm" data-q="open-all" onClick=${() => choose(rows.map((q) => [q.id, true]))}>Open all</button> <button class="btn sm" data-q="close-all" onClick=${() => choose(rows.map((q) => [q.id, false]))}>Close all</button></div>`}
-    ${(rows || []).map((q) => { const mark = fresh.current.has(q.id) ? "new" : q.state, o = openOf(q, mark); return html`<${QuestionRow} key=${q.id} q=${q} mark=${mark} open=${o} onToggle=${() => choose([[q.id, !o]])} onAsked=${() => load(undefined, true)} />`; })}
+    ${!err && rows && !rows.length && html`<div class="mut qempty" data-q="empty">${clearedView ? "No cleared question." : filtered ? "No question matches these filters." : "No question yet. Ask one above: the answer lands here."}</div>`}
+    ${rows && rows.length > 0 && html`<div class="qfold-all"><button class="btn sm" data-q="open-all" onClick=${() => choose(rows.map((q) => [q.id, true]))}>Open all</button> <button class="btn sm" data-q="close-all" onClick=${() => choose(rows.map((q) => [q.id, false]))}>Close all</button>${(!state || state === "all" || state === "answered") && html` <button class="btn sm" data-q="clear-answered" onClick=${clearAnswered}>Clear all answered</button>`}</div>`}
+    ${note && html`<div class="mut qline" data-q="clear-note">${note}</div>`}
+    ${(rows || []).map((q) => { const mark = fresh.current.has(q.id) ? "new" : q.state, o = openOf(q, mark); return html`<${QuestionRow} key=${q.id} q=${q} mark=${mark} open=${o} onToggle=${() => choose([[q.id, !o]])} onAsked=${() => load(undefined, true)}
+      cleared=${clearedView} onClear=${() => clearCards(clearedView ? { ids: [q.id], restore: true } : { ids: [q.id] })} />`; })}
     ${older != null && !err && html`<button class="btn sm" data-q="q-older" disabled=${busy} onClick=${() => load(older)}>older ›</button>`}</div>`;
 }
 // A squad's detail: its questions, with the count of answers not seen yet (a read that marks nothing) and a link to
@@ -4477,7 +4506,7 @@ function SquadQuestions({ s }) {
     const count = () => fetch("api/asked?" + new URLSearchParams({ project: s.label, squad: s.topic, state: "new", limit: "50" }), { cache: "no-store" })
       .then((r) => r.json()).then((b) => { if (b.asked) setNewN(b.asked.length); }, () => {});
     count();
-    const on = (e) => { const ev = e.detail; if (ev.kind === "message_sent" && ev.project === s.label) count(); };
+    const on = (e) => { const ev = e.detail; if (["message_sent", "asked_cleared", "asked_restored"].includes(ev.kind) && ev.project === s.label) count(); };
     bus.addEventListener("ev", on); bus.addEventListener("asked-seen", count);
     return () => { bus.removeEventListener("ev", on); bus.removeEventListener("asked-seen", count); };
   }, [s.label, s.topic]);
@@ -4485,7 +4514,7 @@ function SquadQuestions({ s }) {
     ${open && html`<a class="btn sm sqq-all" href=${"#questions?project=" + encodeURIComponent(s.label) + "&squad=" + encodeURIComponent(s.topic)}>All on Questions ›</a>
     <${QuestionList} project=${s.label} squad=${s.topic} squads=${[s]} />`}</details>`;
 }
-const QFILTERS = [["all", "All"], ["waiting", "Waiting"], ["new", "New"], ["answered", "Answered"]];
+const QFILTERS = [["all", "All"], ["waiting", "Waiting"], ["new", "New"], ["answered", "Answered"], ["cleared", "Cleared"]];
 // The overview at `#questions[?state=&project=&squad=]`: every question across the board's squads.
 function QuestionsOverlay({ at, squads, projects, onClose, onFilter }) {
   const state = at.state || "all", project = at.project || "", squad = at.squad || "";

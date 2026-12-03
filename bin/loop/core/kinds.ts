@@ -160,7 +160,10 @@ export function payloadOf<K extends ActionKind>(a: { kind: string; payload?: unk
 // ---------------------------------------------------------------- feedback (migration 0057)
 // A ds-feedback note's states (feedback_notes.state) and a draft's (feedback_drafts.state); the
 // tables' CHECKs list the same words.
-export const FEEDBACK_NOTE_STATES = ["new", "drafted", "project-only", "already-fixed", "filed", "fixed", "closed", "dismissed"] as const;
+export const FEEDBACK_NOTE_STATES = ["new", "drafted", "project-only", "already-fixed", "planned", "filed", "fixed", "closed", "dismissed"] as const;
+// dev-studio-self-improvement-loop U2: the verdicts `ds feedback triage --as` writes (migration 0072 adds `planned`).
+export const FEEDBACK_TRIAGE_STATES = ["already-fixed", "project-only", "planned", "fixed", "dismissed"] as const;
+export type FeedbackTriageState = (typeof FEEDBACK_TRIAGE_STATES)[number];
 export type FeedbackNoteState = (typeof FEEDBACK_NOTE_STATES)[number];
 export const FEEDBACK_DRAFT_STATES = ["review", "posting", "filed", "dismissed", "fixed", "closed"] as const;
 export type FeedbackDraftState = (typeof FEEDBACK_DRAFT_STATES)[number];
@@ -188,6 +191,8 @@ export const FACTS = {
   feedback_edited: obj({ draft: num, leak: str }),
   feedback_dismissed: obj({ draft: opt(num), notes: arr(num), why: opt(str) }),
   feedback_restored: obj({ note: num }),
+  // dev-studio-self-improvement-loop U2: one `ds feedback triage` call over one or more notes.
+  feedback_triaged: obj({ notes: arr(num), as: str, why: str, squad: opt(str), pr: opt(num), by: str }),
   // side-loop-host U1 (bin/link/host-keys.ts): a side host's join request, its expiry, the operator's answer.
   host_join_requested: obj({ name: str, fingerprint: str }),
   host_join_expired: obj({ name: str, fingerprint: opt(str) }),
@@ -233,6 +238,9 @@ export const FACTS = {
   message_sent: obj({ key: str, to: str, from: str, kind: str, subject: str, via: opt(str) }),
   // agent-question-inbox U1: the operator saw the answers to these questions (asked.ts markSeen).
   answers_seen: obj({ questions: arr(num), answers: arr(num) }),
+  // questions-pane-content-leak U2: the operator cleared these question cards / brought them back (asked.ts clearAsked, restoreAsked).
+  asked_cleared: obj({ questions: arr(num) }),
+  asked_restored: obj({ questions: arr(num) }),
   finish_recorded: obj({ key: str, member: str, unit: opt(str), outcome: str, gen: opt(str) }),
   worktree_created: obj({ path: str, provider: str, branch: str, adopted: bool, parent: opt(str), host: opt(str) }),
   worktree_removed: obj({ path: str, provider: str, branch: str, already: bool, why: opt(str), host: opt(str) }),

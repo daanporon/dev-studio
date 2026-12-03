@@ -23,7 +23,7 @@ import { errOf } from "../io/orca.ts";
 import { feedbackOn, feedbackProjects, feedbackRepo, finalText, testRootReason, gh as realGh, isOut, leakCheck as realLeak, type Gh, type LeakCheck, type Posted } from "../feedback/post.ts";
 
 export const FEEDBACK_KINDS = ["feedback-post", "feedback-add-to", "feedback-edit", "feedback-dismiss", "feedback-restore"];
-const UNFILED = ["new", "drafted", "project-only", "already-fixed", "dismissed"];
+const UNFILED = ["new", "drafted", "project-only", "already-fixed", "planned", "dismissed"];
 // A post is found by its key among the issues made since its draft (less this much for clock skew).
 const SKEW_S = 600;
 const retryS = () => { const v = Number(process.env.DS_LOOP_FEEDBACK_RETRY_S); return Number.isFinite(v) && v > 0 ? v : 120; };
@@ -162,7 +162,7 @@ export function feedback(opts: { gh?: Gh; leak?: LeakCheck } = {}): Fulfiller {
     const id = Number(n.id);
     if (n.state !== "dismissed") return refuse(x, a, `note ${id} is ${n.state}, not dismissed`);
     // Back to new with no draft: the drafter takes it up again; its old draft stays as it is.
-    s.fact("feedback_restored", [noteRow(id, { state: "new", reason: null, draft_id: null, updated_at: x.now })],
+    s.fact("feedback_restored", [noteRow(id, { state: "new", reason: null, draft_id: null, planned_in: null, updated_at: x.now })],
       { project: a.project || null, payload: { note: id } });
     return finish(x, a, { note: id }, `note ${id} back to new`);
   }

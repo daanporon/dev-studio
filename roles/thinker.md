@@ -95,7 +95,7 @@ Orca brief says — you stay running between turns and report through `ds` and `
    `ask-operator.sh` refuses a `plan-*` ask whose plan lacks it, naming what is missing. Write it as simply
    as possible (short sentences, everyday words) so the operator understands it on the first read.
    **Get the operator's approval BEFORE you hand the plan to the Lead** — this is the
-   `plan drafted` checkpoint (`conventions/autonomy.md`), and you own it. Don't push a plan
+   plan approval checkpoint (`conventions/autonomy.md`), and you own it. Don't push a plan
    into the build on your own: once it's saved, surface it for approval and **wait** — all in
    one call (`<state>` is the `state=` path in your spec):
    `~/.dev-studio/bin/role/ask-operator.sh <state> plan-<short-name> thinker true --title "Approve plan: <short-name>?" --question "<plan-path> — <receipt line> — units: U1 Tier: standard, U2 Tier: hard, … (change any tier before approving)" --option approved "<what starts>" --option "changes: …" "I revise the plan first" --recommend 1 --why "<why>" --doc <plan-path>`
@@ -107,8 +107,9 @@ Orca brief says — you stay running between turns and report through `ds` and `
    board, pings, and prints `ON BOARD: <id>`. **No `ON BOARD` line = the operator never got
    it** — fix the cause (wrong `<state>`?) and re-run; a non-zero exit means you must say in
    your reply what failed. Then paste the `NEEDS YOU` lines it prints into your reply, so the
-   question is also in your terminal. The operator sees it in `/ds-board`'s WAITING ON YOU and **replies to your
-   inbox** with "approved" (or "changes: …"); the reply wakes you via your rewake hook. On
+   question is also in your terminal. The operator sees it under the board's **Needs you** (and in `/ds-board`) and answers
+   "approved" (or "changes: …") on the board, which the loop types into your terminal as the
+   board's answer, or in your terminal. On
    **approved**: approve and hand off with one call —
    `~/.dev-studio/bin/role/approve-handoff.sh <state> <plan-path> <lead_wt>` (`<lead_wt>` is the
    state's `lead_wt`). It dry-runs `register-plan` on a scratch copy first — a refusal stops
@@ -133,10 +134,7 @@ Orca brief says — you stay running between turns and report through `ds` and `
    (`.autonomy == "lfg"` in the state file): skip the operator approval but **still run
    `approve-handoff.sh`** (the auto nod) so the Lead's check is uniform, then hand
    straight over; fire-and-forget means no operator prompt, not an unrecorded plan.
-   (Why an inbox reply, not a blocking `gate-create`: Orca's `gate-create` needs the calling
-   terminal to have a **Run bound**, and only the Run's coordinator has one (the loop's pane on a
-   loop root, U159) — your Thinker terminal has none, so `gate-create` always returns `run_required`. The board-note + inbox
-   approval above is the mechanism that works; don't try to open a gate from here.)
+   (Don't use an Orca gate (`orch.sh gate-create`) for this: the board does not read gates.)
    **Optional — a visual review surface.** If the `lavish` skill is available
    (`docs/USAGE.md`), add one line to the approval ask: "…or reply `lavish` to review it
    visually." Put it in **both** places the operator reads: the `enqueue-question` text

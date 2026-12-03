@@ -870,6 +870,11 @@ The Questions page lists the questions **you** asked agents. Questions that squa
   only on the newest answer of a thread whose newest question is answered, and only while the member still runs; a
   refusal reads in the box with your text kept.
 - **Per squad:** a squad's detail has "Questions you asked", the same list for that squad, with "All on Questions ›".
+- **Clear:** a card's **Clear** button hides it from the list (and from the "N new" chip) at once; **Clear all answered**,
+  next to Open all, hides every answered card of the list's squad (or of every squad), not only the 50 shown, after you
+  confirm. Nothing is deleted. The **Cleared** filter lists the hidden cards with **Restore**, which shows one again. A
+  cleared card that gets a new answer or a follow-up comes back by itself (as `new` for an answer). `ds asked --state
+  cleared` and the MCP `asked` tool's `cleared` state list them too; clearing is only on the board.
 - **Agent ended:** a question whose member ended before it answered says so; "Ask again" opens the box prefilled.
 
 ## Morning brief
@@ -1270,7 +1275,13 @@ When dev-studio itself gets in a role's way (not the project's code), the role j
 ```sh
 bin/ds feedback list                 # --status, --project, --limit, --json
 bin/ds feedback dismiss <id>         # bin/ds feedback restore <id> brings it back
+bin/ds feedback triage 12,14 --as planned --why "<why>" --squad <topic>
 ```
+
+`triage` records a verdict on notes you or a review round already handled: `already-fixed`, `project-only`,
+`planned` (with `--squad`, the squad that builds it), `fixed` (`--pr <n>` names the PR) or `dismissed`. It
+works only on `new` or `planned` notes. When one named note is in another state, nothing is written and the
+refusal names that note's state. A triaged note is never drafted.
 
 The board's **Feedback** panel in the header has the same notes, under **Notes**, **To review** and
 **Filed**. With `feedback on`, the Studio drafts GitHub issues from the notes. Nothing reaches GitHub until

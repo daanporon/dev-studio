@@ -154,11 +154,11 @@ export const TOOLS: Tool[] = [
   {
     name: "asked", title: "Questions asked and their answers", write: false,
     description: "The questions the operator asked squad members, latest activity first, 50 a page, each with its answers. state: waiting, new "
-      + "(answered, not seen yet), answered or all. A client that may write marks the answers it returns as seen (the board's new-answers chip drops); "
+      + "(answered, not seen yet), answered, all, or cleared (the cards the operator cleared on the board; every other state leaves them out). A client that may write marks the answers it returns as seen (the board's new-answers chip drops); "
       + "a read-only client leaves them unseen. Pass older as before for the next page.",
     inputSchema: obj({
       project: str("only this project"), squad: str("only this squad"),
-      state: str("all (default), waiting, new or answered", { enum: [...STATES] }), before: str("the older cursor of the previous page"),
+      state: str("all (default), waiting, new, answered or cleared", { enum: [...STATES] }), before: str("the older cursor of the previous page"),
     }),
     outputSchema: out({
       asked: { type: "array", description: `[{id, project, squad, to, subject, text, asked_at, state (waiting|new|answered|ended), seen, answers [{id, body, answered_at, seen}], follow_ups [{id, text, asked_at, state, answers}] (a card is one thread: its state and activity count its follow-ups)}]; subject, text and bodies are ${AGENT_TEXT}` },
