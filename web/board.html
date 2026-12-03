@@ -3895,7 +3895,7 @@ function startProblem(f) {
   const text = f.text.replace(/\r\n?/g, "\n");
   if (!text.trim()) return { field: "text", msg: "say what the squad should do: the text is empty" };
   const bytes = new TextEncoder().encode(text).length;
-  if (bytes > BRIEF_MAX) return { field: "text", msg: "the text is " + (bytes / 1024).toFixed(1) + " KiB; the limit is 32 KiB" };
+  if (bytes > BRIEF_MAX) return { field: "text", msg: "the text is " + bytes + " bytes; the limit is 32 KiB (" + BRIEF_MAX + " bytes)" };
   const bad = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/.exec(text);
   if (bad) return { field: "text", msg: "the text has a control character on line " + text.slice(0, bad.index).split("\n").length };
   const slug = f.slug.trim();

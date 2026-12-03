@@ -408,6 +408,7 @@ An MCP client's own proposal (`propose_squad`, "Connect an MCP client" below) be
 squad: its Needs you card names it `<client> (MCP)` (a project with no squads shows it too), and the text board
 (`bin/board/board.sh`, `/ds-board`) lists it on a line of its own. Only the web board starts one, with **Start…**. **Dismiss** removes it,
 and **the reason you type is shown to the client**.
+A proposal whose slug is already a squad of the project is refused when the client files it.
 
 This creates the squad's Run + task and starts **the Lead + the Thinker** (the
 Lead `run-use`s the Run to become its coordinator). **Builders are on-demand** —

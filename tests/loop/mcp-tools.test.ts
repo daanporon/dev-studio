@@ -129,7 +129,8 @@ describe("mcp tools", () => {
     expect(s.db.query("SELECT COUNT(*) AS n FROM requests").get()).toEqual({ n: 0 });
     for (const [args, why] of [[{ project: "nope", text: "x" }, "no project nope"], [{ project: "demo", text: "  " }, "empty"],
       [{ project: "demo", text: "x", slug: "Not A Slug" }, "Not A Slug"], [{ project: "demo", text: "x", type: "chore" }, "type must be one of"],
-      [{ project: "demo", text: "x", type: "testing", start: "fix" }, "a testing squad has no start"]] as const) {
+      [{ project: "demo", text: "x", type: "testing", start: "fix" }, "a testing squad has no start"],
+      [{ project: "demo", text: "x", slug: "sq" }, "squad sq already exists in demo; pick another name, or leave it blank"]] as const) {
       const bad = call(root, "propose_squad", args);
       expect(bad.isError).toBe(true);
       expect(bad.content[0].text).toContain(why);
