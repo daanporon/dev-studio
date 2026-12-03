@@ -41,6 +41,8 @@ import type { Action } from "../core/plugins.ts";
 import { errOf, spawn, type Out } from "../io/orca.ts";
 import { ROOT, type Row } from "../core/store.ts";
 import { envInt } from "../core/tick.ts";
+import { CARD_ID, CARD_KIND, CARD_TITLE, CARD_WHY, reviewCard, START } from "../reconcilers/self-review.ts";
+import { reviewBlock, reviewStart } from "../squad/self-review.ts";
 import { setAccountEnabled } from "../capacity/accounts.ts";
 import { FIXED, SWITCH_OFF } from "../capacity/credits-card.ts";
 import { LOGGED_IN } from "../capacity/login-card.ts";
@@ -339,6 +341,38 @@ function endApproval(x: Exec, P: string, kind: string): void {
     [x.now, x.now, P, MOVE, kind]);
 }
 
+// A round may be refused by now (one opened since the card was raised): the card comes back in its
+// refused form with the reason, under its own id so an answered card never hides it. Before a start the
+// old card is resolved, so a replay after a failed resolve starts nothing twice.
+async function startFromCard(a: Action, x: Exec, id: string, date: string) {
+  const { store, now: at } = x, project = a.project!;
+  const resolve = (card: string) => spawn([join(ROOT, "bin", "lib", "alerts.sh"), join(store.root, project, "alerts.json"), "resolve", card], {}, 30_000);
+  const forget = () => store.db.run("DELETE FROM observed_alerts WHERE project = ? AND id = ?", [project, id]);
+  let why = reviewBlock(store, project);
+  if (why === null) {
+    const o = await resolve(id);
+    if (o.code !== 0) return { retry: errOf(o, "alerts.sh") };
+    const out = store.tx(() => {
+      const r = reviewStart(store, project, "board", at);
+      if (r.ok) finishRequest(store, a, { ok: true, dismissed: id, review: r.topic, squad_start: r.request }, at);
+      return r;
+    });
+    if (out.ok) { forget(); return { done: true as const }; }
+    why = out.why;
+  }
+  const subject = `review-${date}`, refusedId = `sweep-${subject}-refused`, card = reviewCard(store, project, date, at, why);
+  const added = await alert(store, project, subject, subject, card.text,
+    { id: refusedId, title: CARD_TITLE, who: {}, why: CARD_WHY, fields: { ...card.fields, kind: CARD_KIND, reason: subject } });
+  if (added.code !== 0) return { retry: errOf(added, "alerts.sh") };
+  if (id !== refusedId) {
+    const o = await resolve(id);
+    if (o.code !== 0) return { retry: errOf(o, "alerts.sh") };
+    forget();
+  }
+  finishRequest(store, a, { ok: true, dismissed: id, review: "refused", why }, at);
+  return { done: true as const };
+}
+
 const studio: Fulfiller = {
   name: "studio",
   scope: "host",
@@ -354,6 +388,9 @@ const studio: Fulfiller = {
       // ("move it"); Dismiss (an empty answer) or any other text, e.g. after restarting it by hand, only clears it.
       let askMove = false, moveUp = false, restart: string | null = null, credits: { agent: string; account: string; enabled: boolean } | null = null, loggedIn: { agent: string; account: string } | null = null;
       const said = (p.answer ?? "").trim().toLowerCase();
+      // Self-review U4: the weekly card answered Start review. Any other answer (Skip) only clears it.
+      const reviewDate = CARD_ID.exec(p.id)?.[1];
+      if (reviewDate && said === START.toLowerCase()) return startFromCard(a, x, p.id, reviewDate);
       try {
         const doc = JSON.parse(String(card?.doc ?? "{}"));
         askMove = doc?.move === true && !!p.answer && said === String(doc.suggestion ?? "move it").trim().toLowerCase();

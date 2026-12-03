@@ -82,6 +82,7 @@ import { gitDir } from "../io/git-dir.ts";
 import { debriefTopic } from "../../board/card-place.ts";
 import { permissionMenu } from "../chat/menu.ts";
 import { cancellationReality, cancellationRepository, sharedBuilder, sharedPr, prNumber } from "../squad/cancel.ts";
+import { reviewOn } from "../squad/self-review.ts";
 
 const PICKER_STALE_S = 120;
 
@@ -492,6 +493,8 @@ function archivedCard(store: Store, project: string, a: Row): boolean {
 }
 export function alertGone(store: Store, project: string, a: Row, now = Math.floor(Date.now() / 1000)): string | false | null {
   if (archivedCard(store, project, a)) return "its squad was archived";
+  // Self-review U4: the weekly card waits for its answer or the next slot; only the switch going off ends it.
+  if (a.kind === "self-review") return reviewOn(store, project) ? false : "self-review is switched off";
   if (a.kind === "cancel_failed") {
     const u = store.get("units", { project, squad: a.squad, slug: a.unit });
     if (u?.status !== "cancelled") return "the unit is no longer cancelled";
