@@ -55,6 +55,16 @@ describe("cachedRead", () => {
     expect(rs.every((r) => r !== undefined)).toBe(true);
     rmSync(d, { recursive: true });
   });
+  test("a copy stored between the miss and the lock is read, not fetched again", async () => {
+    const d = dir(); let n = 0;
+    const fetch = async () => ({ code: 0, out: enc("second"), value: ++n });
+    const missThenStored = (f: string): Uint8Array => { writeFileSync(f, "first"); throw new Error("miss"); };
+    const r = await cachedRead(d, canon, fetch, missThenStored);
+    expect(n).toBe(0);
+    expect(r.hit && new TextDecoder().decode(r.out)).toBe("first");
+    expect(readdirSync(d)).toEqual([keyOf(canon)]);
+    rmSync(d, { recursive: true });
+  });
   test("a failed fetch is not stored", async () => {
     const d = dir(); let n = 0;
     const fetch = async () => ({ code: 1, out: enc(""), value: ++n });
