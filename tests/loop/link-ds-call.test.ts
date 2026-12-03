@@ -125,6 +125,9 @@ describe("a pure loop.db command runs on main", () => {
 
     expect(await fwd(side, ["notes-ts", "realp", "builder", "add", "a tip", "a why"])).toMatchObject({ code: 0 });
     expect(readFileSync(join(m.root, "realp", "notes", "builder.md"), "utf8")).toContain("a tip");
+    mkdirSync(join(m.root, "realp", "rules"), { recursive: true });
+    writeFileSync(join(m.root, "realp", "rules", "builder.md"), "main's builder rule\n");
+    expect((await fwd(side, ["rules-ts", "realp", "builder", "print"])).stdout).toContain("main's builder rule");
 
     const fin = await fwd(side, ["finish", "u1", "--outcome", "ok", "--body", "PR #9"]);
     expect(fin).toMatchObject({ code: 0 });
@@ -223,6 +226,8 @@ describe("refusals", () => {
     expect(why(["journal-ts", "otherp", "quiet", "builder-u1", "briefing"])).toContain("only realp sq builder-u1");
     expect(why(["notes-ts", "realp", "lead", "add", "x", "y"])).toContain("only realp builder");
     expect(why(["notes-ts", "otherp", "builder", "print"])).toContain("only realp builder");
+    expect(why(["rules-ts", "realp", "lead", "print"])).toContain("only realp builder");
+    expect(why(["rules-ts", "otherp", "builder", "print"])).toContain("only realp builder");
     expect(why(["finish", "u2", "--outcome", "ok", "--body", "b"])).toContain("own unit");
     // A Tester or Researcher reports on a unit of its own squad, never on one elsewhere.
     expect(why(["finish", "u1", "--outcome", "verdict", "--body", "pass"], T1, "g2")).toBe("ok");
