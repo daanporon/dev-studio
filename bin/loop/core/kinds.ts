@@ -130,6 +130,8 @@ const ONLY_ACTIONS = {
   "cleanup.report": obj({ refused: opt(str) }),
   // exposed-cleanup U2: run one group of queued stop commands (exposed rows `ids`, one command) once.
   "expose.stop": obj({ ids: arr(num), cmd: str, cwd: opt(str), host: opt(str) }),
+  // linear-tracker U4: one stop's comment on a unit's ticket (reconcilers/tracker.ts, fulfil/tracker.ts); stop pause|cancel|fail.
+  "tracker.comment": obj({ unit: str, stop: str, ref: str }),
   // main-red-liveness-test U2: merge the base into a merge-ready unit PR that is only behind it.
   "update-branch": obj({ n: num, repo: str, ref: str, head: opt(str), unit: opt(str), topic: opt(str), base: opt(str) }),
   // ds-feedback-github-issues U2: one drafter pass over the `new` notes (`keys`, oldest first) for `repo`.
