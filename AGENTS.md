@@ -36,7 +36,8 @@ the checkout's HEAD and exits 75 for systemd to start the new code (`bin/loop/co
 the newest code, run `git -C ~/.dev-studio fetch -q` and `git -C ~/.dev-studio show origin/main:<path>`.
 **Instructions** only change for you when you **re-read the file**, so:
 
-- Read your role file + this `AGENTS.md` when your session starts. After that, re-read them
+- Read your role file + this `AGENTS.md` when your session starts, and the project's rules files when your start
+  spec names them (`conventions/project-rules.md`; they are in the fingerprint below too). After that, re-read them
   only when your `watch.sh` tick says **`INSTRUCTIONS: changed`** — it fingerprints the
   instruction files and tells you when they differ from what this worktree last read
   (`AGENTS.md` plus your own role file; a change to `conventions/*.md` alone does not trigger it).

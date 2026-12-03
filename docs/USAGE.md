@@ -404,6 +404,11 @@ squad dialog filled with those: the project is fixed, you can edit the rest befo
 leaves the board once the loop starts the squad. A proposal for another repo offers **Copy command** to start it
 from a terminal. **Dismiss** drops it and tells the proposing squad's Lead.
 
+An MCP client's own proposal (`propose_squad`, "Connect an MCP client" below) belongs to the project, not to a
+squad: its Needs you card names it `<client> (MCP)` (a project with no squads shows it too), and the text board
+(`bin/board/board.sh`, `/ds-board`) lists it on a line of its own. Only the web board starts one, with **Start…**. **Dismiss** removes it,
+and **the reason you type is shown to the client**.
+
 This creates the squad's Run + task and starts **the Lead + the Thinker** (the
 Lead `run-use`s the Run to become its coordinator). **Builders are on-demand** —
 the Lead spawns one per unit from the Thinker's plan, never before there's a plan
@@ -927,7 +932,7 @@ Lead or a Thinker), `ask` (a question to a squad's Thinker, or another running m
 answers with `ds msg reply`; it returns the question's id, and `asked` reads the answer later,
 "Ask an agent"; `ask` also takes `follow_up`, an answer id from `asked`, in place of project and squad), `start_squad` (a start you asked
 for) and `propose_squad` (the client's own suggestion: a project, a brief, and optionally a slug, a type and how it starts). A proposal
-starts nothing: it waits on the board until you press **Start** or dismiss it. `overview` then lists it as `spawned` with the squad's
+starts nothing: it waits as a **Needs you** card until you press **Start…** or dismiss it. `overview` then lists it as `spawned` with the squad's
 topic, or `dismissed` with your reason, for 7 days: **the reason you type when you dismiss it is shown to the client.** A client sees
 only its own proposals. A write lands as the board's own request, marked
 `mcp:<name>` (an answer shows *answered via mcp:hermes*; an `ask` is a message whose `message_sent` event carries the via). Some things stay on the board or in the
@@ -1261,7 +1266,8 @@ then propagate differently:
   restarts nothing.
 - **Instructions** (`roles/*.md`, `conventions/*.md`, `AGENTS.md`) — a running agent
   only picks them up when it **re-reads** the file. Agents self-refresh when their
-  `watch.sh` tick prints `INSTRUCTIONS: changed` (a fingerprint of `AGENTS.md` and their own role file), so they
+  `watch.sh` tick prints `INSTRUCTIONS: changed` (a fingerprint of `AGENTS.md`, their own role file and the
+  project's rules files, below), so they
   catch up on their own; to apply an update **immediately**, run
   **`/ds-reload`** in the Studio (or `bin/commands/notify-squads.sh <project>`), which
   writes a reload wish on every live member of every open squad, whatever its backend
@@ -1269,6 +1275,14 @@ then propagate differently:
   owner's inbox. (The board's **Reload instructions** button writes the same wishes itself, and one
   for the Studio, which reloads when it is idle. You do this from the Studio, your
   cockpit.)
+
+**Your own rules for a project.** Put them in `state/<label>/rules/AGENTS.md` (every role) or
+`state/<label>/rules/<role>.md` (one role, e.g. `builder.md`) in the dev-studio checkout; both are
+optional. They win over the repo's own rules and dev-studio's defaults on the subjects the repo owns
+(tickets, findings, PR text, lessons); you and the approved plan still come first
+(`conventions/project-rules.md`). New role sessions are told to read them, an edit reaches running
+roles on their next watch tick, and a reload names them. Workers on a side host do not get them.
+A file can name repo files to read fresh from origin/main, so you need not paste that into each squad.
 
 **A reload is a message, so the agent must be reachable to see it.** Each standing agent
 (Lead, Thinker, Studio) has its **rewake Stop hook** (armed at spawn), so a reload message

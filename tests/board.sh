@@ -600,6 +600,33 @@ eq "needs_count unchanged by an open proposal" "$(jq .needs_count "$TMP/ptx.json
 txt_lacks "text board: no open proposal, no header count" "proposed squad(s)" "$TMP/ptx0.txt"
 rm -f "$SD/ptx.json"
 
+# squad-proposal-handoff U12: a project's own proposals (an MCP client's, no squad) are Needs you cards, a top-level
+# field and a text-board block, also for a project with no squads.
+PPL="zzpp_$$"
+mkdb "$LBL"
+dbw "INSERT INTO projects (label, observed_at) VALUES ('$PPL', 1)"
+pp(){ dbw "INSERT INTO project_proposals (project, id, \"from\", slug, framing, type, start, status, created_at, updated_at) VALUES ('$PPL', '$1', 'mcp:hermes', $2, 'Look **here** PP-MARKER $1', 'feature', $3, '$4', 1, 1)"; }
+pp c1 "'parity'" "'brainstorm'" proposed
+pp c2 NULL NULL proposed
+pp c3 "'gone-spawned'" NULL spawned
+pp c4 "'gone-dismissed'" NULL dismissed
+pp c5 "'gone-pending'" NULL proposed
+DS_STATE_ROOT="$DBR" bun -e 'import {open} from "'"$ROOT"'/bin/loop/core/store.ts"; const s=open(); s.requestAny("proposal-dismiss", {id:"c5",why:"no"}, {project:process.argv[1], squad:"", by:"board"}); s.requestAny("squad-start", {framing:"x",proposal:{topic:"",id:"c2"}}, {project:process.argv[1], by:"board"}); s.close();' "$PPL"
+render "$PPL" --json > "$TMP/pp.json"
+jt "project proposals: the open rows, shaped as a squad's" "$TMP/pp.json" '[.project_proposals[] | .id] == ["c1","c2"] and (.project_proposals[0] | .label=="'"$PPL"'" and .proposal_id=="c1" and .topic=="parity" and .from=="hermes" and .type=="feature" and .start=="brainstorm" and .autonomy=="checkpoints" and .repo_ok and .command==null and (.starting|not) and (.framing|contains("PP-MARKER"))) and (.project_proposals[1] | .topic==null and .starting)' '.project_proposals'
+jt "project proposals: each is a Needs you entry with no squad" "$TMP/pp.json" '[.needs_you[] | select(.kind=="approval")] | map([.squad,.proposal_id,.title,.from,.id,.command]) == [["","c1","Start squad parity?","hermes",null,null],["","c2","Start a new squad?","hermes",null,null]] and .[0].proposal.id=="c1"' '.needs_you'
+jt "project proposals are not counted in needs_count" "$TMP/pp.json" '.needs_count == 0' '.needs_count'
+render "$PPL" > "$TMP/pp.txt"
+txt_has "text board: a project proposal's line" "◇ $PPL: proposed squad parity by hermes (MCP) (feature, brainstorm) — start it on the web board" "$TMP/pp.txt"
+txt_has "text board: a starting project proposal" "◇ $PPL: starting (no name)…" "$TMP/pp.txt"
+txt_has "text board: the header counts project proposals" " · 2 proposed squad(s)" "$TMP/pp.txt"
+txt_lacks "text board: spawned, dismissed and being-dismissed ones show nothing" "gone-" "$TMP/pp.txt"
+dbw "UPDATE requests SET done_at = 2 WHERE project = '$PPL'"
+dbw "UPDATE project_proposals SET status = 'dismissed' WHERE project = '$PPL' AND id IN ('c1', 'c5')"
+render "$PPL" > "$TMP/pp.txt"
+txt_has "text board: a slug-less project proposal without a start" "◇ $PPL: proposed squad (no name) by hermes (MCP) (feature) — start it on the web board" "$TMP/pp.txt"
+txt_has "text board: the header counts what is left" " · 1 proposed squad(s)" "$TMP/pp.txt"
+
 # Orca rows stale (the Orca observer failing): say so, and report worker states as unknown — not "gone".
 printf '{"status":"running","members":[{"role":"lead","wt":"wl"}],"units":[{"slug":"u1","status":"dispatched","builder_wt":"wb"}]}' > "$SD/bdown.json"
 jq '.orca_age = 3600' "$SEED" > "$TMP/seed-down.json"
