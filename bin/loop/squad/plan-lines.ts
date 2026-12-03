@@ -85,6 +85,19 @@ export function planUnitFacts(text: string): { steps: number; hard: number; star
   } catch (e) { if (e instanceof PlanLineError) return null; throw e; }
 }
 
+// A ticket id as a title writes it in brackets: `ABC-12`, `12` or `#12`.
+export const TICKET_ID = "[A-Za-z][A-Za-z0-9_]*-[0-9]+|#?[0-9]+";
+const LEADING_TICKET = new RegExp(`^\\s*\\[(${TICKET_ID})\\]`);
+/** The `[ID]` a unit title starts with, as a slug carries it (lowercase, no `#`), or null. */
+export function leadingTicket(title: string): string | null {
+  const id = LEADING_TICKET.exec(title)?.[1];
+  return id ? lower(id.replace(/^#/, "")) : null;
+}
+// `u3-prd-123-fix`, `prd-123-fix` or `u3-12-fix`: the ticket id leads the slug, after the unit id when there is one.
+const SLUG_TICKET = /^(?:u[0-9]+[a-z]?-[0-9]+|(?:u[0-9]+[a-z]?-)?[a-z][a-z0-9_]*-[0-9]+)(?:-|$)/i;
+/** Whether a unit slug typed by hand (add-unit) carries a ticket id. */
+export const slugHasTicket = (slug: string): boolean => SLUG_TICKET.test(slug);
+
 // A unit's links (`Link:` in its block, add-unit --link): web URLs only, since the board renders them as anchors.
 export const LINKS_MAX = 5;
 export const LINK_CHARS = 500;
