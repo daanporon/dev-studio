@@ -104,40 +104,43 @@ const tagOf = (body: unknown): "fixed" | "disputed" | null => {
   return m.length ? (m[m.length - 1][1] as "fixed" | "disputed") : null;
 };
 // review-thread-gate-routing U1: the loop's own reply on a thread it settles carries `<!-- ds:ruling … -->`.
-// It posts from the operator's login and answers nothing, so every read of a thread's comments skips it.
+// It posts from the login `gh` runs as (`viewer`) and answers nothing, so every read of a thread's comments
+// skips it. Anyone can type a tag, so from another login a ruling tag is an ordinary comment.
 const RULING_TAG = /<!--\s*ds:ruling\b/;
 const isRuling = (c: any) => RULING_TAG.test(typeof c?.body === "string" ? c.body : "");
-const lastOf = (t: any): any[] => (Array.isArray(t?.lastComments?.nodes) ? t.lastComments.nodes : []).filter((c: any) => !isRuling(c));
+type Viewer = string | null; // null: unknown, so no tag is taken as the loop's or a Builder's own
+const own = (c: any, viewer: Viewer) => viewer !== null && c?.author?.login === viewer;
+const lastOf = (t: any, viewer: Viewer): any[] => (Array.isArray(t?.lastComments?.nodes) ? t.lastComments.nodes : []).filter((c: any) => !(isRuling(c) && own(c, viewer)));
 const isBot = (a: any) => a?.__typename === "Bot" || (typeof a?.login === "string" && a.login.endsWith("[bot]"));
-// A person's comment: not a bot's, and neither a Builder's tagged reply (the operator's login) nor the
-// loop's ruling. A missing author counts as a person: that only keeps the operator's gate.
-const byPerson = (c: any) => !isBot(c?.author) && !tagOf(c?.body) && !isRuling(c);
-// What routing a thread needs, from the stored comments only (the first and the last two). The first is
+// A person's comment: not a bot's, and not a Builder's tagged reply or the loop's ruling (a tag from the
+// viewer). A missing author counts as a person: that only keeps the operator's gate.
+const byPerson = (c: any, viewer: Viewer) => !isBot(c?.author) && !(own(c, viewer) && (tagOf(c.body) || isRuling(c)));
+// What routing a thread needs, from the stored comments only (the first and the last three). The first is
 // judged by its author alone (its body is not read; a Builder only replies).
-function partiesOf(t: any): { last: string | null; human: boolean } {
-  const cs = lastOf(t);
-  return { last: cs[cs.length - 1]?.url ?? null, human: !isBot(t.comments?.nodes?.[0]?.author) || cs.some(byPerson) };
+function partiesOf(t: any, viewer: Viewer): { last: string | null; human: boolean } {
+  const cs = lastOf(t, viewer);
+  return { last: cs[cs.length - 1]?.url ?? null, human: !isBot(t.comments?.nodes?.[0]?.author) || cs.some((c) => byPerson(c, viewer)) };
 }
-export function answerOf(t: any): Answer | null {
+export function answerOf(t: any, viewer: Viewer = null): Answer | null {
   if (t?.answer) return t.answer as Answer;
-  const cs = lastOf(t);
+  const cs = lastOf(t, viewer);
   let c = cs[cs.length - 1];
   if (c && !tagOf(c.body) && c.author?.__typename === "Bot") c = cs[cs.length - 2];
   const tag = c ? tagOf(c.body) : null;
   if (!tag) return null;
   return { tag, url: c.url ?? null, excerpt: String(c.body).replace(REPLY_TAG, "").trim().slice(0, 200) };
 }
-const answered = (t: any) => openThreads(t).filter((x) => answerOf(x)).length;
+const answered = (t: any, viewer: Viewer) => openThreads(t).filter((x) => answerOf(x, viewer)).length;
 // The node as the row's doc keeps it: each full thread's last comments become `last` (the newest one's
 // url), `human` and its `answer`, when it has one. A thread without them (a light page, a stored doc) is
 // kept as it is.
-export function storedDoc(node: any): any {
+export function storedDoc(node: any, viewer: Viewer = null): any {
   const nodes = node?.reviewThreads?.nodes;
   if (!Array.isArray(nodes)) return node;
   return { ...node, reviewThreads: { ...node.reviewThreads, nodes: nodes.map((t: any) => {
     if (!t || typeof t !== "object") return t;
-    const { lastComments, ...rest } = t, a = answerOf(t);
-    const full = lastComments ? { ...rest, ...partiesOf(t) } : rest;
+    const { lastComments, ...rest } = t, a = answerOf(t, viewer);
+    const full = lastComments ? { ...rest, ...partiesOf(t, viewer) } : rest;
     return a ? { ...full, answer: a } : full;
   }) } };
 }
@@ -173,11 +176,11 @@ function missingRequired(pr: any, ctx: any[], expected: string[]): string[] {
 // isRequired (checks judge only the required ones when any is, else all; zero checks is green);
 // a light node has only `statusCheckRollup.state`, no mergeability and no base rules, so `expected`
 // (the project's expected_checks) judges only a full node. Null when the node is.
-export function prHealth(pr: any, expected: string[] = []): Health | null {
+export function prHealth(pr: any, expected: string[] = [], viewer: Viewer = null): Health | null {
   if (!pr || typeof pr !== "object") return null;
   if (pr.state === "MERGED") return { verdict: "merged", reasons: [], ci: "green" };
   if (pr.state === "CLOSED") return { verdict: "closed", reasons: [], ci: "green" };
-  const done = answered(pr.reviewThreads), threads = unresolved(pr.reviewThreads) - done;
+  const done = answered(pr.reviewThreads, viewer), threads = unresolved(pr.reviewThreads) - done;
   let failing: boolean, running: boolean, noResult = false, missing: string[] = [];
   if (pr.commits !== undefined) {
     const ctx: any[] = (pr.commits?.nodes ?? [])[0]?.commit?.statusCheckRollup?.contexts?.nodes ?? [];
@@ -259,11 +262,11 @@ const LIGHT = "number url title headRefName baseRefName isDraft state reviewDeci
   + "statusCheckRollup { state } reviews(last: 20) { nodes { state author { login } submittedAt body } }";
 // U275: each thread also names where it is (path, line) and who opened it (first comment: author, url).
 // review-thread-gate-routing U1: and the thread's node id and the opener's type (a bot or a person).
-// review-comment-escalation-gap U1: and its last two comments, aliased (two unaliased `comments` with
+// review-comment-escalation-gap U1: and its last three comments, aliased (two unaliased `comments` with
 // different arguments do not validate), to tell an answered thread; of their bodies the stored doc keeps
 // only an answered thread's reply excerpt (`storedDoc`), nothing else.
 const THREAD_NODE = "id isResolved isOutdated path line comments(first: 1) { nodes { url author { login __typename } } } "
-  + "lastComments: comments(last: 2) { nodes { author { login __typename } url createdAt body } }";
+  + "lastComments: comments(last: 3) { nodes { author { login __typename } url createdAt body } }";
 // U286: the open page's threads only count (nothing reads who opened them): the first comment of 50
 // threads on 100 PRs was 50 of the ~52 points a repo's page cost.
 const THREAD_LIGHT = "isResolved isOutdated path line";
@@ -289,7 +292,7 @@ export const alias = (nwo: Nwo) => `r_${nwo.replace(/[^A-Za-z0-9]/g, "_")}`;
 // with unit PRs in full, or only thread pages of single PRs; and a page of its merge read (`merges`).
 type Ask = { nwo: Nwo; page?: string | null; tracked?: number[]; issues?: number[]; threads?: Map<number, string>; merges?: { from: number; to: number; after: string | null } };
 export function buildQuery(asks: Ask[]): string {
-  let s = "query { rateLimit { limit cost remaining resetAt }";
+  let s = "query { rateLimit { limit cost remaining resetAt } viewer { login }";
   for (const a of asks) {
     const [owner, name] = a.nwo.split("/");
     let b = "";
@@ -318,8 +321,8 @@ export type MergeResult = { from: number; to: number; nodes: any[]; error: strin
 // A due merge read: `start` is the cursor (merges_until, or now - 4 days on the first read), `from` 30
 // minutes before it, `now` when it was planned.
 export type MergeAsk = { start: number; from: number; now: number };
-export type Poll = { repos: Map<Nwo, RepoResult>; merges: Map<Nwo, MergeResult>; posts: number; cost: number; remaining: number | null; limit: number | null; resetAt: number | null };
-export const emptyPoll = (): Poll => ({ repos: new Map(), merges: new Map(), posts: 0, cost: 0, remaining: null, limit: null, resetAt: null });
+export type Poll = { repos: Map<Nwo, RepoResult>; merges: Map<Nwo, MergeResult>; posts: number; cost: number; remaining: number | null; limit: number | null; resetAt: number | null; viewer: Viewer };
+export const emptyPoll = (): Poll => ({ repos: new Map(), merges: new Map(), posts: 0, cost: 0, remaining: null, limit: null, resetAt: null, viewer: null });
 
 export const MERGE_OVERLAP_S = 1800;
 export const MERGE_BACKFILL_S = 4 * 86400;
@@ -353,6 +356,7 @@ export async function poll(gh: Gh, repos: Nwo[], tracked: Map<Nwo, number[]>, me
     if (rateLimited(r, body)) throw new RateLimited(msg || "rate limited");
     if (!body || typeof body !== "object" || !body.data) throw new Error(msg || `gh exited ${r.code}`);
     out.cost += Number(body.data.rateLimit?.cost) || 0;
+    out.viewer = body.data.viewer?.login ?? out.viewer;
     const rl = body.data.rateLimit;
     if (rl?.remaining != null) out.remaining = Number(rl.remaining);
     if (rl?.limit != null) out.limit = Number(rl.limit);
@@ -376,7 +380,7 @@ export async function poll(gh: Gh, repos: Nwo[], tracked: Map<Nwo, number[]>, me
     // A merged or closed PR's verdict does not depend on its threads, so a bad page must not hide it.
     if (node?.state === "MERGED" || node?.state === "CLOSED") return;
     const t = node?.reviewThreads;
-    if (t?.pageInfo?.hasNextPage && unresolved(t) - answered(t) === 0) more.set(`${nwo}#${n}`, { nwo, n, after: t.pageInfo.endCursor, node });
+    if (t?.pageInfo?.hasNextPage && unresolved(t) - answered(t, out.viewer) === 0) more.set(`${nwo}#${n}`, { nwo, n, after: t.pageInfo.endCursor, node });
   };
   // The merge reads in flight: each walks its range's pages, shrinking the range when it is over the cap.
   type Reading = { from: number; to: number; now: number; span: number; after: string | null; nodes: any[] };
@@ -678,8 +682,8 @@ export function expectedChecks(store: Store, project: string): string[] {
   return (limit(store, project, "expected_checks") ?? "").split(",").filter((c) => c && c !== "-");
 }
 
-function prRow(store: Store, project: string, nwo: Nwo, node: any, detail: "full" | "light", unit: string | null, at: number): Row {
-  const ref = `${nwo}#${node.number}`, h = prHealth(node, expectedChecks(store, project))!, old = store.get("observed_prs", { project, ref });
+function prRow(store: Store, project: string, nwo: Nwo, node: any, detail: "full" | "light", unit: string | null, at: number, viewer: Viewer): Row {
+  const ref = `${nwo}#${node.number}`, h = prHealth(node, expectedChecks(store, project), viewer)!, old = store.get("observed_prs", { project, ref });
   const since = carrySince(h, old, at), problem = h.verdict === "blocked" ? problemKey(h.reasons) : null;
   const threads = unresolved(node.reviewThreads);
   return {
@@ -689,7 +693,7 @@ function prRow(store: Store, project: string, nwo: Nwo, node: any, detail: "full
     verdict: h.verdict, reasons: JSON.stringify(h.reasons.join(",")), ci: h.ci, review: review(node.reviewDecision), threads,
     problem, since, stale: h.verdict === "blocked" && at - since >= staleMin(store, project) * 60 ? 1 : 0,
     merge_blocked: h.verdict === "blocked" ? 1 : 0, merged_at: epoch(node.mergedAt), updated_at: epoch(node.updatedAt),
-    gone_at: null, doc: JSON.stringify(storedDoc(node)), observed_at: at,
+    gone_at: null, doc: JSON.stringify(storedDoc(node, viewer)), observed_at: at,
   };
 }
 
@@ -743,7 +747,7 @@ export function apply(store: Store, t: Target, p: Poll, at: number, held: Set<st
         for (const [n, node] of res.open) if (!res.failed.has(n)) nodes.set(n, [node, "light"]);
         for (const [n, node] of res.tracked) if (node) nodes.set(n, [node, "full"]);
         for (const [n, [node, detail]] of nodes) {
-          store.upsert("observed_prs", { project, ref: `${nwo}#${n}` }, prRow(store, project, nwo, node, detail, t.units.get(`${project}|${nwo}#${n}`) ?? null, at));
+          store.upsert("observed_prs", { project, ref: `${nwo}#${n}` }, prRow(store, project, nwo, node, detail, t.units.get(`${project}|${nwo}#${n}`) ?? null, at, p.viewer));
         }
         // A PR asked once (U58) that GitHub could not resolve: a gone row marked `missing`, never asked again.
         for (const [n, node] of res.tracked) {
