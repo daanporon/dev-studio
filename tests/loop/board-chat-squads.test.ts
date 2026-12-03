@@ -47,13 +47,12 @@ async function open(b: any, fixtures: Record<string, any>, phone = false) {
   const rows = () => [...d.querySelectorAll('.chat-sqmenu [role="menuitemradio"]')] as any[];
   const menu = async () => { await click(await until(() => d.querySelector(".chat-modal .chat-sqbtn"), "the squad switcher")); return rows(); };
   const pick = async (name: string) => { await menu(); await click(rows().find((x) => x.querySelector(".chat-swlabel").textContent === name)); };
-  // A squad's ⋯ menu → "Chat with Thinker" (the Thinker, else the Lead).
+  // A squad row's 💬 (the Thinker, else the Lead).
   const squadChat = async (topic: string) => {
     const sec = await until(() => d.getElementById("squads"), "the Squads section");
     if (!sec.open) { sec.open = true; sec.dispatchEvent(new w.Event("toggle")); await wait(); }
-    const trigger = await until(() => d.querySelector(`button.squad-menu[aria-label="Actions for squad ${topic}"]`), "the ⋯ menu of " + topic);
-    await click(trigger);
-    await click(await until(() => trigger.parentElement.querySelector(".squad-chat"), "Chat with…"));
+    const trigger = await until(() => d.querySelector(`button.squad-menu[aria-label="Actions for squad ${topic}"]`), "the row of " + topic);
+    await click(await until(() => trigger.closest(".c-menu").querySelector("button.squad-chat"), "the 💬"));
   };
   return { r, w, d, wait, until, click, type, said, shows, tabs, rows, menu, pick, squadChat, close: () => w.happyDOM.close() };
 }

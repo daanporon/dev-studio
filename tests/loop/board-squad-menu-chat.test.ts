@@ -1,4 +1,4 @@
-// squad-menu-chat U1: the squad row's ⋯ menu opens the Chat panel on the Thinker (else the Lead), mounted on the real page.
+// chat-mode-squad-switching U5: the squad row's 💬 opens the Chat panel on the Thinker (else the Lead), mounted on the real page.
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -28,22 +28,22 @@ async function open(members: any[], status?: string) {
   const sec = await until(() => doc.getElementById("squads"));
   if (!sec.open) { sec.open = true; sec.dispatchEvent(new w.Event("toggle")); await wait(40); }
   const trigger = await until(() => doc.querySelector("button.squad-menu"));
-  await click(trigger);
+  const cell = trigger.closest(".c-menu"), chatBtn = () => cell.querySelector("button.squad-chat") as any;
   const items = () => [...trigger.parentElement.querySelectorAll('[role="menuitem"]')] as any[];
-  return { r, w, doc, click, until, trigger, items, close: () => w.happyDOM.close() };
+  return { r, w, doc, click, until, trigger, cell, chatBtn, items, close: () => w.happyDOM.close() };
 }
 
-test("the first item chats with the Thinker: the row stays closed, focus is in the panel, the switcher reaches the Lead", async () => {
+test("the row's 💬 sits before ⋯ and chats with the Thinker: the row stays closed, focus is in the panel, the switcher reaches the Lead", async () => {
   const t = await open([lead, { ...thinker, suffix: "b", label: "thinker-b", wt: "wt-tb" }, thinker]);
   try {
-    const first = t.items()[0];
-    expect(first.textContent).toBe("Chat with Thinker");
-    expect(first.getAttribute("title")).toContain("switch");
-    await t.click(first);
+    const btn = t.chatBtn();
+    expect([...t.cell.querySelectorAll("button:not([role=menuitem])")].slice(0, 2)).toEqual([btn, t.trigger]);
+    expect(btn.getAttribute("title")).toBe("Chat with Thinker");
+    expect(btn.getAttribute("aria-label")).toBe("Chat with Thinker");
+    await t.click(btn);
     await t.until(() => t.doc.querySelector(".chat-turn.agent")?.textContent.includes("thinker says hi"));
     expect(t.r.urls).toContain(key("wt-t"));
     expect(t.doc.querySelector(".detail")).toBeNull();
-    expect(t.trigger.getAttribute("aria-expanded")).toBe("false");
     expect(t.doc.querySelector(".chat-modal").contains(t.doc.activeElement)).toBe(true);
     await t.click([...t.doc.querySelectorAll('.chat-tabs [role="tab"]')].find((x: any) => x.getAttribute("title") === "lead"));
     await t.until(() => t.doc.querySelector(".chat-turn.agent")?.textContent.includes("lead says hi"));
@@ -57,27 +57,38 @@ test("the first item chats with the Thinker: the row stays closed, focus is in t
 test("a squad with only a Lead (a Thinker without a worktree does not count) chats with the Lead", async () => {
   const t = await open([lead, { ...thinker, wt: null }]);
   try {
-    expect(t.items()[0].textContent).toBe("Chat with Lead");
-    await t.click(t.items()[0]);
+    expect(t.chatBtn().getAttribute("title")).toBe("Chat with Lead");
+    await t.click(t.chatBtn());
     await t.until(() => t.doc.querySelector(".chat-turn.agent")?.textContent.includes("lead says hi"));
     expect(t.r.urls).toContain(key("wt-lead"));
   } finally { await t.close(); }
 });
 
-test("a suspended squad has no chat item", async () => {
-  const t = await open([lead, thinker], "suspended");
+test("the ⋯ menu has no chat item; Ask stays", async () => {
+  const t = await open([lead, thinker]);
   try {
-    expect(t.items().length).toBeGreaterThan(0);
+    await t.click(t.trigger);
+    expect(t.trigger.parentElement.querySelector(".squad-chat")).toBeNull();
     expect(t.items().some((x) => x.textContent.startsWith("Chat"))).toBe(false);
+    expect(t.items()[0].textContent).toBe("Ask Thinker…");
   } finally { await t.close(); }
 });
 
-test("with neither member running the item is disabled and says why", async () => {
+for (const status of ["suspended", "on-hold"]) test(`a ${status} squad has no 💬`, async () => {
+  const t = await open([lead, thinker], status);
+  try {
+    expect(t.chatBtn()).toBeNull();
+  } finally { await t.close(); }
+});
+
+test("with neither member running the 💬 is disabled, says why, and a click leaves the row closed", async () => {
   const t = await open([{ ...lead, wt: null }, { ...thinker, wt: null }]);
   try {
-    const first = t.items()[0];
-    expect(first.textContent).toStartWith("Chat with");
-    expect(first.disabled).toBe(true);
-    expect(first.getAttribute("title")).toContain("No Thinker or Lead");
+    const btn = t.chatBtn();
+    expect(btn.disabled).toBe(true);
+    expect(btn.getAttribute("title")).toBe("No Thinker or Lead of this squad is running");
+    await t.click(btn);
+    expect(t.doc.querySelector(".chat-modal")).toBeNull();
+    expect(t.doc.querySelector(".detail")).toBeNull();
   } finally { await t.close(); }
 });
