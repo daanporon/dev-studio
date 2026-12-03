@@ -34,10 +34,11 @@
 # (dirty tree, moved HEAD). A failed proof never advances it.
 # `ds-review` keeps its meaning (a clean, reported HEAD) for finish-unit.sh.
 # A delta still turns full when it touches review_risk_paths.
-# Review budget: once ds-review-log holds review_unit_max runs that reviewed (full, delta, delta-wide;
-# not carried, retry, budget or a re-check of a saved run; 0 = no budget), a narrow delta without --full
-# or --retry is not reviewed: the receipt is re-stamped as a carried one is, stderr says so and the log
-# kind is `budget`. Full, delta-wide and risk-path reviews still run.
+# Review budget: once ds-review-log holds review_unit_max runs that reviewed (full, delta, delta-wide with
+# a receipt; not carried, retry or budget; 0 = no budget), a narrow delta without --full or --retry is not
+# reviewed: the receipt is re-stamped as a carried one is, with 0 findings, stderr says so and the log kind
+# is `budget`. Full, delta-wide and risk-path reviews still run, and so does a call after a run that left no
+# receipt (its log reason ends in `(no receipt)`).
 # When the base moved since the last review, a delta after any number of main merges —
 # clean or hand-resolved — reviews only the unit's own change and its conflict
 # resolutions (the diff from the expected merge of the reviewed commit with the new

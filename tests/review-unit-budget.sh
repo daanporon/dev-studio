@@ -29,26 +29,37 @@ check "budget: the sixth review completes"             0 "$rc"
 check "budget: ...and runs the engine"                 1 "$(calls)"
 check "budget: ...as a delta"                          delta "$(logf 3)"
 
-# Six logged: a narrow delta is not reviewed.
-reviewed="$(head_)"; qcommit unit.txt v7 "fix 7"; runq "$LBL" origin/main; rc=$?
+# A run that left no receipt does not count, and the call after it is reviewed.
+qcommit unit.txt f1 "fails"; rc=0; STUB_EXIT=1 DS_LIMIT_REVIEW_UNIT_MAX=7 runq "$LBL" origin/main || rc=$?
+has   "budget: a failed run is logged as without a receipt" "$(logf 4)" "(no receipt)"
+DS_LIMIT_REVIEW_UNIT_MAX=6 runq "$LBL" origin/main
+check "budget: the call after a failed run is reviewed" 1 "$(calls)"
+check "budget: ...as a delta"                          delta "$(logf 3)"
+qcommit unit.txt f2 "fails again"; rc=0; STUB_EXIT=1 runq "$LBL" origin/main --full "x" || rc=$?
+DS_LIMIT_REVIEW_UNIT_MAX=8 runq "$LBL" origin/main
+check "budget: failed runs do not count toward it"     1 "$(calls)"
+
+# Eight reviewed: with a budget of 8 a narrow delta is not reviewed.
+reviewed="$(head_)"; qcommit unit.txt v7 "fix 7"; DS_LIMIT_REVIEW_UNIT_MAX=8 runq "$LBL" origin/main; rc=$?
 check "budget: past the budget the run succeeds"       0 "$rc"
 check "budget: ...with no engine call"                 0 "$(calls)"
 check "budget: ...a receipt for HEAD"                  "$(head_)" "$(cut -f1 "$RFQ")"
 check "budget: ...with six fields and proof"           "6:proof=1" "$(awk -F'\t' '{print NF ":" $6}' "$RFQ")"
 check "budget: ...and ds-review-base for HEAD"         "$(head_)" "$(cut -f1 "$RBQ")"
+check "budget: ...claiming no findings"                0 "$(cut -f4 "$RFQ")"
 check "budget: ...logged as budget"                    budget "$(logf 3)"
 check "budget: ...for HEAD"                            "$(head_)" "$(logf 2)"
-has   "budget: ...with the count"                      "$(logf 4)" "6 reviews, review_unit_max 6"
+has   "budget: ...with the count"                      "$(logf 4)" "8 reviews, review_unit_max 8"
 check "budget: ...in one stderr line"                  1 "$(grep -vc "^review-unit: info:" "$TMP/q.err")"
 has   "budget: ...saying the delta was not reviewed"   "$(qerr)" "from ${reviewed:0:12} to $(head_ | cut -c1-12) was NOT reviewed"
 
-# carried and budget lines do not count: seven reviews allowed, six logged plus those two kinds.
+# carried and budget lines do not count: nine reviews allowed, eight counted plus those two kinds.
 gq checkout -q main; qcommit other.txt more "base moves"; gq update-ref refs/remotes/origin/main main; gq checkout -q feat; gq rebase -q main
 runq "$LBL" origin/main
 check "budget fixture: a base-only rebase is carried"  carried "$(logf 3)"
-qcommit unit.txt v8 "fix 8"; DS_LIMIT_REVIEW_UNIT_MAX=7 runq "$LBL" origin/main
+qcommit unit.txt v8 "fix 8"; DS_LIMIT_REVIEW_UNIT_MAX=9 runq "$LBL" origin/main
 check "budget: carried and budget lines do not count"  1 "$(calls)"
-check "budget: ...so the seventh review runs"          delta "$(logf 3)"
+check "budget: ...so the ninth review runs"          delta "$(logf 3)"
 
 # What still runs past the budget.
 qcommit contracts/token.sol a "contract"; DS_LIMIT_REVIEW_RISK_PATHS='contracts/*' runq "$LBL" origin/main
