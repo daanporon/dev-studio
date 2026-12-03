@@ -399,7 +399,8 @@ input,textarea,select{font-size:16px!important}
    the chat's Send sits beside its text box. On iOS 26 Safari the strip above the keyboard (the floating address bar and the
    keyboard toolbar are see-through) is a copy of the page's rendered content that no overlay can cover (1ar.io/updates/safari-26-liquid-glass-web/),
    so the board under an open sheet is not rendered: #root is hidden (visibility keeps its layout and scroll), the sheets and
-   toasts inside it stay visible, and the root and the body both paint the sheet's colour. .mbox::after stays: it covers the strip where a browser does composite the overlay. */
+   toasts inside it stay visible, and the root and the body both paint the sheet's colour. .mbox::after stays: it covers the strip where a browser does composite the overlay.
+   keyboardSheets() also pins the body while a sheet is open: iOS lets a touch scroll a page with overflow:hidden while the keyboard is up. */
 @media (max-width:600px){
 .modal{top:var(--vvtop,0px);bottom:auto;height:var(--vvh,100dvh)}
 .modal .mbox{position:relative}
@@ -2710,8 +2711,8 @@ function ActBtn({ n, toast }) {
 // in b:briefs), scroll to it, and dismiss the card through the same _studio answer path as Dismiss.
 function openBriefs() {
   lstore.set("b:briefs", true);
-  const el = document.getElementById("briefs");
-  if (el) { el.open = true; el.scrollIntoView({ behavior: "smooth", block: "start" }); }
+  // Later: a phone sheet open at the click keeps the page pinned until it is gone.
+  setTimeout(() => { const el = document.getElementById("briefs"); if (el) { el.open = true; el.scrollIntoView({ behavior: "smooth", block: "start" }); } }, 50);
 }
 // Open the event log filtered on a squad (and one crew member): EventLog listens for `ds-evlog`.
 function openEvents(o) {
@@ -5764,7 +5765,7 @@ function App() {
       if (!(await hostWrite({ host: n.host, action: verb, fingerprint: n.fingerprint }, "host " + n.host + said, say))) sentQ.delete(akey(n));
       return qbump((v) => v + 1);
     }
-    if (k === "read") openBriefs();
+    if (k === "read") { setPlan(null); openBriefs(); }
     try { await sendAnswer(n.label, "_studio", n.id, k === "dismiss" ? "" : k === "read" ? "Mark read" : a.answer); if (k !== "dismiss") say(k === "read" ? "marked the brief read" : k === "start-review" ? "starting the self-review" : k === "skip-review" ? "skipped this week's self-review" : "marked the debrief read"); }
     catch (e) { return say((k === "dismiss" ? "not dismissed: " : "not read: ") + (e.message || e)); }
     setPlan(null); qbump((v) => v + 1);
@@ -6009,12 +6010,18 @@ function App() {
 // folds the footer's secondary buttons (the strip above the keyboard is a copy of the page that an overlay cannot cover, so the phone rule hides the board under a sheet); a focused field is scrolled into view inside the sheet, never the page.
 // A pinch zoom (scale != 1) drops the variables. Nothing is installed without visualViewport; the listeners
 // go when the last sheet closes or the width passes 600 px. Returns a teardown (the tests use it).
+// While a sheet is open the page is pinned (body position:fixed at -scrollY), keyboard up or not: iOS lets a touch
+// scroll a page with overflow:hidden while the keyboard is up, which slides the sheet off the keyboard. Unpinning
+// scrolls back to the saved place, so a page scroll made while a sheet is still open is lost.
 function keyboardSheets(win) {
   const vv = win.visualViewport, doc = win.document, root = doc.documentElement;
   const mq = vv && win.matchMedia && win.MutationObserver && win.matchMedia("(max-width:600px)");
   if (!mq || !mq.addEventListener) return () => {};
   const FIELD = "input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]),textarea,select";
-  let on = false, stopped = false, full = 0, fullW = -1, obs = null;
+  let on = false, stopped = false, full = 0, fullW = -1, obs = null, y = 0;
+  const PIN = ["position", "top", "left", "right"];
+  const pin = () => { y = win.scrollY; const v = ["fixed", -y + "px", "0", "0"]; PIN.forEach((k, i) => doc.body.style.setProperty(k, v[i])); };
+  const unpin = () => { PIN.forEach((k) => doc.body.style.removeProperty(k)); win.scrollTo(0, y); };
   const clear = () => { root.style.removeProperty("--vvh"); root.style.removeProperty("--vvtop"); root.classList.remove("kb-open"); };
   // The nearest scrolling box between the field and its sheet; the field is moved into its view (block "nearest").
   const reveal = (el) => {
@@ -6048,7 +6055,7 @@ function keyboardSheets(win) {
     on = want;
     const m = on ? "addEventListener" : "removeEventListener";
     vv[m]("resize", update); vv[m]("scroll", update); doc[m]("focusin", onFocus);
-    on ? update() : clear();
+    if (on) { pin(); update(); } else { clear(); unpin(); }
   };
   // Watch for sheets only at phone width: the desktop gets no observer at all.
   const watch = () => {

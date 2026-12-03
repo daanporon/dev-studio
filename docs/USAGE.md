@@ -854,7 +854,8 @@ Lead, with that squad's own member tabs. Escape or a click elsewhere closes the 
 **Full-screen chat.** On a computer, the ⛶ button next to ✕ makes the Chat panel fill the board's
 window (not the browser's own full screen); ⤡ brings back the box. The board remembers the choice in
 this browser, so the next chat and a reload open the same way. On a phone the panel already fills the
-screen, so there is no button.
+screen, so there is no button. While the chat or another popup is open on a phone, the board behind it
+does not scroll; closing it puts you back at the same place.
 
 **Full screen is the squad view.** On a window at least 900 px wide, a left column lists the same entries
 as the squad switcher, one click to switch. A long squad name wraps to two lines (hover for the full

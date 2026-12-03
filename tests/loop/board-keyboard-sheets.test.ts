@@ -74,6 +74,46 @@ test("a nested sheet keeps the listener until the last one closes", async () => 
   stop(); await s.w.happyDOM.close();
 });
 
+test("the page is pinned while a sheet is open on a phone, and scrolled back when the last one closes", async () => {
+  const s = setup();
+  const scrolls: number[][] = [];
+  let at = 300;
+  Object.defineProperty(s.w, "scrollY", { configurable: true, get: () => at });
+  s.w.scrollTo = (x: number, y: number) => { scrolls.push([x, y]); at = y; };
+  const pin = () => { const b = s.w.document.body.style; return [b.position, b.top, b.left, b.right]; };
+  const pinned = ["fixed", "-300px", "0", "0"], free = ["", "", "", ""];
+  const stop = keyboardSheets(s.w);
+  await tick();
+  expect(pin()).toEqual(free);
+  const a = await s.open();
+  expect(pin()).toEqual(pinned);
+  at = 0; // a pinned page has nothing to scroll
+  const b = await s.open();
+  b.remove(); await tick();
+  expect(pin()).toEqual(pinned);
+  expect(scrolls).toEqual([]);
+  a.remove(); await tick();
+  expect(pin()).toEqual(free);
+  expect(scrolls).toEqual([[0, 300]]);
+  // The width passes 600 px with a sheet open, and the teardown: both unpin and scroll back.
+  const c = await s.open();
+  at = 0; s.setWidth(false); await tick();
+  expect(pin()).toEqual(free);
+  expect(at).toBe(300);
+  s.setWidth(true); await tick();
+  expect(pin()).toEqual(pinned);
+  at = 0; stop();
+  expect(pin()).toEqual(free);
+  expect(at).toBe(300);
+  c.remove(); await s.w.happyDOM.close();
+
+  const d = setup({ phone: false });
+  const stopD = keyboardSheets(d.w);
+  await d.open();
+  expect(d.w.document.body.getAttribute("style") || "").toBe("");
+  stopD(); await d.w.happyDOM.close();
+});
+
 test("Android: the layout shrank with the keyboard (innerHeight = visual height), kb-open still set from the tallest height seen", async () => {
   const s = setup();
   const stop = keyboardSheets(s.w);
