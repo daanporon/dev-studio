@@ -592,7 +592,7 @@ on the next browser reload) — no restart needed. `--topic <slug>` scopes the b
 squad (its own server); `/ds-board` inside a squad uses this to show just that squad.
 
 Shows, per squad: `topic (type/autonomy) [status] task= lfg-assumptions= gates=`,
-plus the **WAITING ON YOU** queue (every squad question the Lead pinged you about,
+plus the **Needs you** queue (every squad question the Lead pinged you about,
 each tagged with the Lead to answer at, blocked first). It recomputes each time —
 never a stale snapshot. By default it prints once; `--watch` re-renders until Ctrl-C.
 
@@ -745,7 +745,7 @@ no heartbeat. Arm an already-running worktree by hand (e.g. after a manual resta
 ## Answer questions
 
 A squad's question is answered **at its Lead**: the Lead pings you (a card note on its
-worktree in the Orca sidebar, plus the board's WAITING ON YOU). Open that Lead and answer
+worktree in the Orca sidebar, plus the board's **Needs you**). Open that Lead and answer
 in its terminal — your reply is a normal turn, no wake needed — and the Lead relays the
 answer down to the asker (`orchestration reply`). Only a genuinely cross-squad question
 lands in the Studio's own inbox. See `conventions/escalation.md`.
@@ -956,8 +956,9 @@ as you unless you saw it. A client that only reports (a phone, a daily summary) 
 
 ## Autonomy
 
-- `--autonomy checkpoints` (default): the Lead stops at gates (plan drafted, tests
-  green, PR ready) and waits for you (`orca orchestration gate-resolve`).
+- `--autonomy checkpoints` (default): the squad stops at checkpoints and waits for your
+  answer. The Lead and Thinker ask their own questions (plan approval included), and the
+  loop asks the PR questions (review, sign-off or waiver). They show under **Needs you**.
 - `--autonomy lfg`: fire-and-forget — the squad decides, logs the assumption, and
   keeps going; assumptions show on the board. See `conventions/autonomy.md`.
 
