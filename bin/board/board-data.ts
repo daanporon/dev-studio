@@ -1108,6 +1108,23 @@ function resetsOf(v: unknown) {
   return { state: "reported", count, first_use_by: uses.length ? Math.min(...uses) : null, grants, reason: null };
 }
 
+// show-account-usage-limits U2: the Limits box's data from accounts.tsv's 14th column (observed_accounts.limits),
+// in the provider's order. A NULL, unparsable or unrecognised value reads `unknown`, never "no limits".
+export function limitsOf(v: unknown) {
+  const unknown = { state: "unknown", limits: [] as { id: string; label: string; window: string; used_pct: number | null; resets_at: number | null }[], reason: null as string | null, at: null as number | null };
+  if (typeof v !== "string" || !v || v === "-") return unknown;
+  let j: any;
+  try { j = JSON.parse(v); } catch { return unknown; }
+  if (!j || typeof j !== "object") return unknown;
+  if (j.state === "not_reported") return { ...unknown, state: "not_reported" };
+  if (j.state === "unknown") return { ...unknown, reason: typeof j.reason === "string" ? j.reason : null };
+  if (j.state !== "reported" || !Array.isArray(j.limits) || !j.limits.every((l: any) => l && typeof l === "object")) return unknown;
+  const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : null);
+  const limits = j.limits.map((l: any) => ({ id: String(l.id ?? ""), label: String(l.label ?? l.id ?? ""), window: String(l.window ?? ""),
+    used_pct: num(l.used_pct), resets_at: num(l.resets_at) }));
+  return { state: "reported", limits, reason: null, at: num(j.at) };
+}
+
 // account-free-resets U4: each account's newest `account_reset_used` event of the last hour (the Use
 // button's answer, from fulfil/account-reset.ts), as {at, outcome, detail, grant}; older ones say nothing.
 type ResetUse = { at: number; outcome: string; detail: string | null; grant: string | null };
@@ -1368,8 +1385,8 @@ function accounts(db: Db, now = NOW()) {
         weekly == null ? "" : `wk ${weekly}%`].filter(Boolean).join(" · ");
     // account-skills U3: `broken: …` / `warn: …` from accounts.tsv's 11th column; `ok` and unknown say nothing.
     const sk = dash(c.skills), skills = sk && sk !== "ok" ? sk : null;
-    const resets = resetsOf(c.resets);
-    return { disabled: off.has(`${agent}/${account}`), plan, resets, reset_last: lastReset.get(`${agent}/${account}`) ?? null, reset_pending: pending.get(`${agent}/${account}`) ?? null, agent, account, session_pct: session, session_reset: reset, weekly_pct: weekly,
+    const resets = resetsOf(c.resets), limits = limitsOf(c.limits);
+    return { disabled: off.has(`${agent}/${account}`), plan, resets, limits, reset_last: lastReset.get(`${agent}/${account}`) ?? null, reset_pending: pending.get(`${agent}/${account}`) ?? null, agent, account, session_pct: session, session_reset: reset, weekly_pct: weekly,
       weekly_reset: epochOf(c.weekly_reset), note: dash(c.note), label: dash(c.label) ?? account, limited_until: limited ? limitedUntil : null, limited, credits, login,
       tag: place.tag, hosts: place.hosts, host_folders: place.host_folders, folder: place.folder, source: place.source, login_short: place.login?.slice(0, 8) ?? null, dup_folders: place.dup_folders,
       folder_missing: place.missing, default: defaults.get(agent) === account,

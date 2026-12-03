@@ -191,7 +191,7 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 .adetail .ainfo{padding:2px 0 6px;color:var(--mut)} .adetail .ai-sec{padding:2px 0} .adetail .ai-h{font:500 10px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--dim);margin-bottom:2px} .adetail .ai-line{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1.2fr) 80px minmax(0,1fr) 60px;gap:10px;align-items:center;padding:2px 0} .adetail .ai-line:not(.grant){grid-template-columns:90px minmax(0,1fr) auto} .adetail .ai-line .gl{color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .adetail .rbtn{font-size:11px;padding:0 6px;cursor:pointer;background:#23272f;color:var(--fg);border:1px solid #333a45;border-radius:4px;justify-self:start} .adetail .abtn,.mrow .abtn{min-width:68px;white-space:nowrap;font-size:11px;padding:1px 8px;cursor:pointer;background:#23272f;color:var(--fg);border:1px solid #333a45;border-radius:4px} .adetail .rlast{font-size:11px;color:var(--dim)} .adetail .rlast.bad{color:var(--red)}
 .arow .frs{cursor:default} .arow .rlast{font-size:11px;color:var(--dim)} .arow .rlast.bad{color:var(--red)} .arow .rs{font-size:11px;color:var(--dim)} .arow .unk{color:var(--dim)} .arow .unk.wide{grid-column:span 2} .arow .lu{color:var(--red);font-size:11px} .arow .lu.stale{color:var(--amber)} .arow .bdg.sk{background:var(--amber-bg);color:var(--amber)} .arow .bdg.sk.broken{background:var(--red-bg);color:var(--red)}
 .mm{color:var(--amber);font-weight:600;margin-left:4px;cursor:help} .cfgd{opacity:.55}
-.adetail .ainfo .box{background:#1d232d} .adetail .ainfo .dbar{margin:4px 0 10px} .adetail .ainfo .explain{margin-bottom:10px} .adetail .ai-line.head{font:500 10px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
+.adetail .ainfo .box{background:#1d232d} .adetail .ai-limit{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:10px;align-items:center;padding:4px 0} .adetail .ai-limit .gl{color:var(--fg);overflow-wrap:anywhere} .adetail .ainfo .box h3 .asof{margin-left:auto} .adetail .ainfo .dbar{margin:4px 0 10px} .adetail .ainfo .explain{margin-bottom:10px} .adetail .ai-line.head{font:500 10px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
 .adetail{padding:6px 16px 10px 47px;border-top:1px solid var(--line);background:#171c25;font:12px var(--mono);color:var(--mut)}
 .adetail .m{display:grid;grid-template-columns:14px minmax(0,1fr) minmax(0,1fr) 64px 64px 72px minmax(0,1.6fr);gap:10px;align-items:center;padding:4px 0}
 .adetail .m>*{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .adetail .m>.dot{overflow:visible}
@@ -1631,7 +1631,7 @@ function ResetsCell({ a }) {
     + " · use by " + (g.use_by != null ? dayMonthOf(g.use_by) : "no date") + " · " + (g.left ?? "?") + "/" + (g.total ?? "?") + " left").join("\n");
   return html`<div class="frs"><span title=${tip}>${resetsSummary(r)}</span>${mark}</div>`;
 }
-// U8: the opened account is laid out like an opened squad: action bar, state line, then boxes (Free resets, Roles).
+// U8: the opened account is laid out like an opened squad: action bar, state line, then boxes (Limits, Free resets, Roles).
 // issue #125 U7: an account's on/off button and its login's warnings (the strip row, its detail and the Manage panel).
 // A plain function, not a component, so tests/board-page.sh renders it as part of AccountDetail.
 function accountSwitch(a, all, project, toast) {
@@ -1644,11 +1644,16 @@ function AccountDetail({ a, all, project, toast, isDefault }) {
   const r = a.resets, grants = r && r.state === "reported" ? (r.grants || []) : [], last = a.reset_last, g = groupUsers(a.users, project);
   const stop = { onClick: (e) => e.stopPropagation(), onKeyDown: (e) => e.stopPropagation() };
   const summary = grants.length ? resetsSummary(r) : "";
+  // show-account-usage-limits U2: every limit the provider reported; the labels are the backend's, so a new one needs no code here.
+  const lim = a.limits, limits = lim && lim.state === "reported" ? lim.limits : [];
   return html`<div class="ainfo" ...${stop}>
     <div class="dbar">${accountSwitch(a, all, project, toast)}
       <span>${[a.agent, a.plan, isDefault ? "default" : null].filter(Boolean).join(" · ")}</span></div>
     <div class="explain">${a.disabled ? "disabled: no pick uses it; running roles keep going until their next restart" : "enabled: picks can use this account"}</div>
     ${(a.folder || a.login_short) && html`<div class="afacts">${[a.account, a.folder && "folder " + a.folder, a.source && "source " + a.source, a.login_short && "login " + a.login_short].filter(Boolean).join(" · ")}</div>`}
+    ${limits.length > 0 && html`<div class="box"><h3>Limits<span class="asof">${lim.at != null ? "as of " + clockOf(lim.at) : ""}</span></h3>
+      ${limits.map((l) => html`<div key=${l.id} class="ai-limit"><span class="gl" title=${l.label}>${l.label}</span>${l.resets_at != null && l.resets_at <= Date.now() / 1000
+        ? html`<div class="rs">reset since ${clockOf(l.resets_at)} · new figure on the next check</div>` : html`<${UsageCell} pct=${l.used_pct} reset=${l.resets_at} />`}</div>`)}</div>`}
     ${(grants.length > 0 || last || a.reset_pending) && html`<div class="box"><h3>Free resets<span>${summary}</span></h3>
       ${grants.length > 0 && html`<div class="ai-line grant head"><span>Grant</span><span>Refills</span><span>Left</span><span>Use by</span><span></span></div>`}
       ${grants.map((g) => html`<div key=${g.id} class="ai-line grant"><span class="gl" title=${g.label}>${g.label}</span><span>${refillsOf(g)}</span><span>${g.left ?? "?"}/${g.total ?? "?"} left</span>
@@ -1670,8 +1675,8 @@ function AccountDetail({ a, all, project, toast, isDefault }) {
 function CreditsNote({ c }) {
   return html`${c.notice && c.notice.trim().toLowerCase() !== "out of credits" ? html` · <span title=${c.notice}>${c.notice.slice(0, 80)}</span>` : ""}${c.link ? html` · <a href=${c.link} target="_blank" rel="noopener noreferrer" onClick=${(e) => e.stopPropagation()}>fix the billing</a>` : ""}`;
 }
-function UsageCell({ pct, reset }) {
-  if (pct == null) return html`<div class="unk">usage unknown</div>`;
+function UsageCell({ pct, reset, none }) {
+  if (pct == null) return html`<div class="unk">${none || "usage unknown"}</div>`;
   const left = Math.max(0, Math.min(100, 100 - pct));
   const col = left > 40 ? "var(--green)" : left > 15 ? "var(--amber)" : "var(--red)";
   return html`<div><div class="lr"><span>${left}% left</span></div>
@@ -1695,6 +1700,8 @@ function AccountRow({ a, all, isDefault, project, open, onToggle, toast }) {
   const stale = /^(refused|stale)@(\d+)$/.exec(a.note || ""), refusedNote = a.note === "refused" || (stale && stale[1] === "refused");
   const unk = a.note === "expired" ? "login expired — refreshes the next time Claude runs on it" : a.note === "no usage yet in this window" ? a.note : refusedNote ? "usage check refused (401), retrying" : "usage unknown";
   const staleNote = stale ? (refusedNote ? "usage check refused (401), retrying" : "usage check failed, retrying") + " · as of " + clockOf(Number(stale[2])) : null;
+  // the provider reported its limits and none is a 5-hour window: the empty cell says so instead of "usage unknown"
+  const noSession = a.limits && a.limits.state === "reported" && !a.limits.limits.some((l) => l.window === "session") ? "no 5-hour limit" : null;
   const key = (e) => { if (can && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onToggle(); } };
   return html`<${React.Fragment}>
     <div class=${"arow" + (can ? " users" : "") + (isOpen ? " open" : "") + (a.limited || a.credits || a.login ? " limited" : "") + (a.disabled ? " off" : "")} role=${can ? "button" : undefined} tabindex=${can ? 0 : undefined} aria-expanded=${can ? isOpen : undefined} onClick=${can ? onToggle : undefined} onKeyDown=${key}>
@@ -1706,7 +1713,7 @@ function AccountRow({ a, all, isDefault, project, open, onToggle, toast }) {
         ${a.credits ? html`<div class="lu">out of credits<${CreditsNote} c=${a.credits} /></div>`
           : a.login ? html`<div class="lu">login ended · run /login in a terminal on this account</div>`
           : a.limited && html`<div class="lu">limited until ${clockOf(a.limited_until)} · ${inWords(a.limited_until)}</div>`}</div>
-      ${a.login ? html`<div class="unk wide">login ended — no usage shown</div>` : a.credits ? html`<div class="unk wide">out of credits<${CreditsNote} c=${a.credits} /></div>` : known || a.limited ? html`<${UsageCell} pct=${a.session_pct} reset=${a.session_reset} /><${UsageCell} pct=${a.weekly_pct} reset=${a.weekly_reset} />`
+      ${a.login ? html`<div class="unk wide">login ended — no usage shown</div>` : a.credits ? html`<div class="unk wide">out of credits<${CreditsNote} c=${a.credits} /></div>` : known || a.limited ? html`<${UsageCell} pct=${a.session_pct} reset=${a.session_reset} none=${noSession} /><${UsageCell} pct=${a.weekly_pct} reset=${a.weekly_reset} />`
         : html`<div class="unk wide">${unk}</div>`}
       <${ResetsCell} a=${a} />
       <div>${can && a.disabled ? html`${g.roles} role${g.roles > 1 ? "s" : ""}, switch on restart` : can ? html`${g.roles} role${g.roles > 1 ? "s" : ""} · ${g.squads} squad${g.squads > 1 ? "s" : ""}${g.mismatches > 0 && html`<span class="mm" title=${g.mismatches + " running on a different model or account than configured"} aria-label=${g.mismatches + " running on a different model or account than configured"}>⚠${g.mismatches}</span>`}` : "—"}${oth > 0 && html`<span class="elsewhere" title=${othTip}>+${oth} elsewhere</span>`}</div>
