@@ -212,6 +212,7 @@ describe("a squad on a contract backend (U11)", () => {
     let release!: () => void, held = false;
     const gate = new Promise<void>((res) => { release = res; }), call = r.fake.call.bind(r.fake);
     r.fake.call = (async (op: Op, req: unknown) => { if (op === "terminal.create") { held = true; await gate; } return call(op, req as never); }) as FakeContract["call"];
+    r.fake.setState(first, "idle");                               // its turn is over: the fresh-start guard closes it (U37)
     const m = memberOf(r.s, { id: Number(b.id) })!;
     const start = () => r.act.driver(r.act.seat(r.s, "fx", SQ, "start:twice", String(b.wt), r.now(), `fx/${SQ}/builder-u5`), "claude").start(m, "opus", "system", "again");
     const one = start();
@@ -304,6 +305,7 @@ describe("a squad on a contract backend (U11)", () => {
     const file1 = launchFile(sends(r.fake).find((x) => x.id === first.id && x.text.startsWith("exec bash "))!.text);
     expect(existsSync(file1)).toBe(true);
     // The agent crashed, its shell stays: the walk finds no agent, the decider restarts it (U12: off Orca it reads the walk).
+    r.orca.procs = [];                                            // and the start's fresh walk finds none (U37)
     r.s.upsert("observed_workers", { project: "fx", wt: String(b.wt) }, { state: "idle", walk: "none", presence: "none", account_at: r.now() + 1, observed_at: r.now() });
     await r.tick(3);
     const after = live(r.fake, bp);

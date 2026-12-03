@@ -796,6 +796,27 @@ describe("U52a: start and restart a Studio off Orca", () => {
     expect(payloads(r.s, "studio_moved")).toEqual([{ handle, previous: null, from: "claude:acct-a", to: "claude:acct-a", model: "opus", why: "start" }]);
   });
 
+  // U37: the fresh-start guard is the squad sweep's; a Studio start sweeps nothing, so a loop terminal mid-turn in
+  // its folder neither blocks it nor is closed.
+  test("U37: a Studio start beside a loop terminal mid-turn closes nothing and starts one Studio, no agent_busy", async () => {
+    const r = await offRig();
+    await r.fake.call("terminal.close", { cwd: r.path, id: r.old });
+    r.s.db.run("UPDATE members SET handle = NULL, gen = NULL WHERE project = 'fx' AND squad = '_studio'");
+    r.s.db.run("UPDATE observed_terminals SET gone_at = ? WHERE project = 'fx' AND handle = ?", [T, r.old]);
+    const other = await r.fake.call("terminal.create", { cwd: r.path, env: { DS_GEN: "g9" }, label: "studio", group: "_studio" });
+    if (!other.ok) throw new Error("fake create");
+    r.fake.setState(other.terminal.id, "working");
+    const closes = ops(r.fake, "terminal.close").length;
+    const res = await studio.exec({ project: "fx", squad: null, member: null, subject: MOVE, kind: "studio-move", episode: "s1",
+      payload: { agent: "claude", account: "acct-a", model: "opus", effort: "-", from: "claude:acct-a", why: "start" } },
+    { store: r.s, project: "fx", tick: 1, now: T + 10, fired: [], poked: new Set<string>(), act: r.act });
+    const handle = String(studioMember(r.s).handle);
+    expect(res).toEqual({ done: true, result: `moved to claude:acct-a: ${handle}` });
+    expect(ops(r.fake, "terminal.close")).toHaveLength(closes);
+    expect([...r.fake.terms.keys()].sort()).toEqual([r.shell, other.terminal.id, handle].sort());
+    expect(ops(r.fake, "agent.state")).toEqual([]);
+  });
+
   test("claudePrompt: Claude's input row, boxed or not; a shell's `> ` continuation is not one", () => {
     expect(claudePrompt("╭──╮\n│ ❯ │\n╰──╯")).toBe(true);
     expect(claudePrompt("❯ ")).toBe(true);

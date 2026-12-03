@@ -4,7 +4,8 @@
 // process walk is the test's: an agent runs in each live terminal its launch line went into (or the fixture
 // seeded), unless the test calls `stopAgent` (the process is gone, its pane left at a shell) or closes the
 // terminal (`gone`). `busy(true)` makes the backend say the agent is working. Every Orca-shaped call goes to
-// `refused`, so a case can prove none was made.
+// `refused`, so a case can prove none was made; only `walkVerb(true)` answers the adapter's `agent-accounts` (the
+// fresh walk a contract start makes, U37: squad/old-gone.ts) from the same host walk.
 import pauseResume from "../../bin/loop/reconcilers/pause-resume.ts";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -97,7 +98,14 @@ export function fixture(role = "builder", suffix = "task") {
   const backends = () => ({ backend: fake, caps: fake.caps });
   const observer = contractObserver({ backends, walk });
   const refused: { op: string; args: string[] }[] = [];
-  const orca: Orca = { run: async (op, args) => { refused.push({ op, args }); return { code: 1, out: "", err: `no Orca on a contract squad: ${op}` }; } };
+  let walkVerb = false;
+  const orca: Orca = { run: async (op, args) => {
+    if (op === "agent-accounts" && walkVerb) {
+      const ps = await walk().catch(() => null);
+      return ps ? { code: 0, out: ps.map((x) => `${[x.cwd, "main", x.agent, x.model, x.account, "-", x.pid, x.start, 1].join("\t")}\n`).join(""), err: "" } : { code: 1, out: "", err: "agent-accounts: exit 1" };
+    }
+    refused.push({ op, args }); return { code: 1, out: "", err: `no Orca on a contract squad: ${op}` };
+  } };
   // An actuator on this fake (a case that reopens the store makes a second one, as a loop restart does).
   const actuator = (o: Partial<ConstructorParameters<typeof LoopActuator>[0]> = {}) =>
     new LoopActuator({ orca, backends, fulfillers: [pauseLifecycle, member], pick: async () => ({ agent: "claude", model: "opus", account: "system", effort: null }), ...o });
@@ -125,5 +133,5 @@ export function fixture(role = "builder", suffix = "task") {
   const stopAgent = (id = term) => { stopped.add(id); };
   return { store, target, path, wt, fake, term, act, actuator, backends, tick, checkpoint, ctx, root, observer, starts, refused, hooks, closeFails,
     fail: (op: string, message: string) => { failures.set(op, [...(failures.get(op) ?? []), message]); },
-    of, delivered, closed, changes, agents, live, busy, gone, stopAgent, agent, shell, failWalk: (on: boolean) => { walkFails = on; }, now: () => at, setNow: (n: number) => { at = n; } };
+    of, delivered, closed, changes, agents, live, busy, gone, stopAgent, agent, shell, failWalk: (on: boolean) => { walkFails = on; }, walkVerb: (on: boolean) => { walkVerb = on; }, now: () => at, setNow: (n: number) => { at = n; } };
 }
