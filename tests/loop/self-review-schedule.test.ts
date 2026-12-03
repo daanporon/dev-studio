@@ -193,3 +193,9 @@ test("Settings → General reads the schedule and its next slot", () => {
   set(s, "tool", "review_time", "off");
   expect(limitsJson("tool", state)!.self_review).toMatchObject({ time: "off", next: null });
 });
+
+test("before the loop records a new schedule, the next slot is never one already past", () => {
+  const { s, state } = fixture("00:00");
+  set(s, "tool", "review_days", "daily");
+  expect((limitsJson("tool", state)!.self_review as { next: number }).next).toBeGreaterThan(Math.floor(Date.now() / 1000));
+});

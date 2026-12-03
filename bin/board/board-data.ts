@@ -2577,7 +2577,7 @@ export function reviewSchedule(db: Db, label: string) {
   const now = NOW(), date = localDate(now);
   const done = !!db.s.get("episodes", { project: label, subject: `review-${date}`, kind: "action:alert" })
     || !!db.one("SELECT 1 FROM events WHERE kind = 'review_skipped' AND project = ? AND json_extract(payload, '$.date') = ? AND json_extract(payload, '$.reason') = 'quiet'", label, date);
-  return { time, days, next: nextSlot(now, time, days, done, scheduleSince(db.s, label, time, days, REVIEW_SCHEDULE_EVENT) ?? -Infinity) };
+  return { time, days, next: nextSlot(now, time, days, done, scheduleSince(db.s, label, time, days, REVIEW_SCHEDULE_EVENT) ?? now) };
 }
 // {"<n>": url} for the `#<n>` numbers a brief names, from the loop's own PR record (observed_prs).
 // A number with no record, or one that two of the project's repos share, is left out (plain text).
