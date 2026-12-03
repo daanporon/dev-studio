@@ -63,6 +63,8 @@ export const REQUESTS = {
   "feedback-edit": obj({ draft: num, title: opt(str), body: opt(str), ...THROUGH }),
   "feedback-dismiss": obj({ draft: opt(num), note: opt(num), why: opt(str), ...THROUGH }),
   "feedback-restore": obj({ note: num, ...THROUGH }),
+  // dev-studio-self-improvement-loop U3: a hand start of a self-review round (fulfil/review-start.ts).
+  "review-start": obj({ by: opt(str), ...THROUGH }),
   "finish-unit": replay,
   // `text` (+ `enter`): typed as is (a digit answers a picker). `keys` (board chat U19): named keys pressed
   // with no Enter added, even while the member works (an Escape stops it); `via` "board".
@@ -193,6 +195,8 @@ export const FACTS = {
   feedback_restored: obj({ note: num }),
   // dev-studio-self-improvement-loop U2: one `ds feedback triage` call over one or more notes.
   feedback_triaged: obj({ notes: arr(num), as: str, why: str, squad: opt(str), pr: opt(num), by: str }),
+  // dev-studio-self-improvement-loop U3: a `review-start` refused by the loop (a round appeared since it was filed).
+  review_start_refused: obj({ id: num, reason: str, by: str }),
   // side-loop-host U1 (bin/link/host-keys.ts): a side host's join request, its expiry, the operator's answer.
   host_join_requested: obj({ name: str, fingerprint: str }),
   host_join_expired: obj({ name: str, fingerprint: opt(str) }),

@@ -1788,5 +1788,8 @@ render "$LBL" --json > "$U7/one.json"
 jt "U7: one login, one row: the Orca-listed one, with the roles" "$U7/one.json" '[.accounts[] | select(.account=="system" or .account=="busy") | [.account,.strip,.merged_into,.users_count]] == [["system",false,"busy",0],["busy",true,null,1]]' '[.accounts[] | [.account,.strip,.merged_into,.users_count]]'
 rm -f "$SD/u7-sq.json"
 
+# self-review U3: Settings → General's Self-review row, rendered on a fixture project.
+eq "self-review: Settings → General row (switch, kind hint, button, review open, 409 toast)" "$(bun test "$ROOT/tests/loop/board-self-review.test.ts" >"$TMP/self-review.log" 2>&1 && echo ok || tail -20 "$TMP/self-review.log")" "ok"
+
 echo "board: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
