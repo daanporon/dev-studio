@@ -115,10 +115,12 @@ test("a member off main carries a host chip; one on main none", async () => {
   const board = f.board();
   expect(board.squads[0].members.map((m: any) => m.host)).toEqual(["box-a", undefined]);
   const r = await mount(board);
-  expect(r.errors).toEqual([]);
-  r.root.querySelector(".row.squad")!.dispatchEvent(new r.window.MouseEvent("click", { bubbles: true }));
-  await new Promise((res) => setTimeout(res, 40));
-  expect([...r.root.querySelectorAll(".host-chip")].map((e) => e.textContent)).toEqual(["box-a"]);
+  try {
+    expect(r.errors).toEqual([]);
+    r.root.querySelector(".row.squad")!.dispatchEvent(new r.window.MouseEvent("click", { bubbles: true }));
+    await new Promise((res) => setTimeout(res, 40));
+    expect([...r.root.querySelectorAll(".host-chip")].map((e) => e.textContent)).toEqual(["box-a"]);
+  } finally { await r.window.happyDOM.close(); }
 });
 
 // The mounted page with its POSTs kept, and the helpers to press what it shows.
@@ -128,7 +130,7 @@ async function page(board: any, hosts: () => any) {
   const w = r.window, doc = w.document, posts: { url: string; body: any }[] = [], get = w.fetch;
   w.fetch = async (url: string, o: any) => {
     if (o?.method !== "POST") return get(url, o);
-    posts.push({ url: String(url), body: JSON.parse(o.body) });
+    posts.push({ url: String(url), body: o.body ? JSON.parse(o.body) : null });
     return { ok: true, status: 200, json: async () => ({}) };   // no id: the page waits for no request to finish
   };
   const tick = () => new Promise((res) => setTimeout(res, 40));
@@ -142,51 +144,53 @@ test("Settings → Hosts: rows, a row's keys with their source, an edit, a reset
   f.sample("box-a", 1);
   f.side("box-a", 3, { env: JSON.stringify({ host_tidy: "apply" }), code_rev: "000000000000" });
   const p = await page(f.board(), f.rows);
-  await p.click([...p.doc.querySelectorAll("button")].find((b: any) => b.textContent.includes("Settings")));
-  await p.click(p.button("Hosts"));
-  const row = p.doc.querySelector('[data-host="box-a"]') as any;
-  expect([...p.doc.querySelectorAll("[data-host]")].map((e: any) => e.getAttribute("data-host"))).toEqual(["local", "box-a"]);
-  for (const t of ["online", "seats 0 used, 3 free of 3", "load 1 (13% of 8 cores)", "last seen", "brake on"]) expect(row.textContent).toContain(t);
-  if (codeRev()) expect(row.textContent).toContain("behind");
-  expect(p.doc.querySelector(".join-cmd")!.textContent).toBe("ds join main.example.test:7790");
-  expect(p.doc.querySelector('[data-host="local"] .host-remove')).toBeNull();
+  try {
+    await p.click([...p.doc.querySelectorAll("button")].find((b: any) => b.textContent.includes("Settings")));
+    await p.click(p.button("Hosts"));
+    const row = p.doc.querySelector('[data-host="box-a"]') as any;
+    expect([...p.doc.querySelectorAll("[data-host]")].map((e: any) => e.getAttribute("data-host"))).toEqual(["local", "box-a"]);
+    for (const t of ["online", "seats 0 used, 3 free of 3", "load 1 (13% of 8 cores)", "last seen", "brake on"]) expect(row.textContent).toContain(t);
+    if (codeRev()) expect(row.textContent).toContain("behind");
+    expect(p.doc.querySelector(".join-cmd")!.textContent).toBe("ds join main.example.test:7790");
+    expect(p.doc.querySelector('[data-host="local"] .host-remove')).toBeNull();
 
-  await p.click(row.querySelector(".host-open"));
-  const line = (k: string) => [...row.querySelectorAll(".host-key")].find((e: any) => e.querySelector(".t").textContent === k) as any;
-  expect(line("seats").textContent).toContain("override");
-  expect(line("machine_mem_warn_pct").textContent).toContain("default");
-  expect(line("host_tidy").textContent).toContain("env on that host (DS_LIMIT_HOST_TIDY)");
-  expect(line("cleanup_tmp_globs").querySelector("input")).toBeNull();
+    await p.click(row.querySelector(".host-open"));
+    const line = (k: string) => [...row.querySelectorAll(".host-key")].find((e: any) => e.querySelector(".t").textContent === k) as any;
+    expect(line("seats").textContent).toContain("override");
+    expect(line("machine_mem_warn_pct").textContent).toContain("default");
+    expect(line("host_tidy").textContent).toContain("env on that host (DS_LIMIT_HOST_TIDY)");
+    expect(line("cleanup_tmp_globs").querySelector("input")).toBeNull();
 
-  const input = line("seats").querySelector("input") as any;
-  expect(input.value).toBe("3");
-  // React reads a typed value only through the input's own setter.
-  Object.getOwnPropertyDescriptor(p.w.HTMLInputElement.prototype, "value")!.set!.call(input, "6");
-  input.dispatchEvent(new p.w.Event("input", { bubbles: true }));
-  await p.tick();
-  await p.click(line("seats").querySelector(".host-save"));
-  await p.click(line("seats").querySelector(".host-reset"));
-  p.w.confirm = () => true;
-  await p.click(row.querySelector(".host-remove"));
-  expect(p.r.errors).toEqual([]);
-  expect(p.posts.map((x) => x.url)).toEqual(["api/host", "api/host", "api/host"]);
-  expect(p.posts[0].body).toEqual({ host: "box-a", key: "seats", action: "set", value: "6" });
-  expect(p.posts[1].body).toEqual({ host: "box-a", action: "reset", key: "seats" });
-  expect(p.posts[2].body).toEqual({ host: "box-a", action: "remove" });
+    const input = line("seats").querySelector("input") as any;
+    expect(input.value).toBe("3");
+    // React reads a typed value only through the input's own setter.
+    Object.getOwnPropertyDescriptor(p.w.HTMLInputElement.prototype, "value")!.set!.call(input, "6");
+    input.dispatchEvent(new p.w.Event("input", { bubbles: true }));
+    await p.tick();
+    await p.click(line("seats").querySelector(".host-save"));
+    await p.click(line("seats").querySelector(".host-reset"));
+    p.w.confirm = () => true;
+    await p.click(row.querySelector(".host-remove"));
+    expect(p.r.errors).toEqual([]);
+    expect(p.posts.map((x) => x.url)).toEqual(["api/host", "api/host", "api/host"]);
+    expect(p.posts[0].body).toEqual({ host: "box-a", key: "seats", action: "set", value: "6" });
+    expect(p.posts[1].body).toEqual({ host: "box-a", action: "reset", key: "seats" });
+    expect(p.posts[2].body).toEqual({ host: "box-a", action: "remove" });
 
-  // The loop's side of the same three: the rows the CLI would write, as actor board.
-  const run = async (kind: string, payload: any) => {
-    const req = f.s.requestAny(kind, payload, { project: null, by: "board" }).row;
-    return (fulfiller as any).exec({ kind, project: null, payload: { ...payload, request: req.id }, id: 1, subject: "x" }, { store: f.s, now: NOW, done: () => {} });
-  };
-  expect(await run("host-key", { host: "box-a", key: "seats", value: "6" })).toEqual({ done: true });
-  expect(f.host("box-a").seats.total).toBe(6);
-  expect(f.s.db.query("SELECT actor FROM config_history WHERE host = 'box-a' ORDER BY id DESC LIMIT 1").get()).toEqual({ actor: "board" });
-  expect(await run("host-key", { host: "box-a", key: "seats" })).toEqual({ done: true });
-  expect(f.key("box-a", "seats")).toMatchObject({ source: "default", override: null });
-  expect(await run("host-key", { host: "box-a", key: "seats", value: "many" })).toEqual({ failed: expect.stringContaining("whole number") });
-  expect(await run("host-member", { host: "box-a", action: "remove" })).toEqual({ done: true });
-  expect(f.rows().hosts.map((h: any) => h.name)).toEqual(["local"]);
+    // The loop's side of the same three: the rows the CLI would write, as actor board.
+    const run = async (kind: string, payload: any) => {
+      const req = f.s.requestAny(kind, payload, { project: null, by: "board" }).row;
+      return (fulfiller as any).exec({ kind, project: null, payload: { ...payload, request: req.id }, id: 1, subject: "x" }, { store: f.s, now: NOW, done: () => {} });
+    };
+    expect(await run("host-key", { host: "box-a", key: "seats", value: "6" })).toEqual({ done: true });
+    expect(f.host("box-a").seats.total).toBe(6);
+    expect(f.s.db.query("SELECT actor FROM config_history WHERE host = 'box-a' ORDER BY id DESC LIMIT 1").get()).toEqual({ actor: "board" });
+    expect(await run("host-key", { host: "box-a", key: "seats" })).toEqual({ done: true });
+    expect(f.key("box-a", "seats")).toMatchObject({ source: "default", override: null });
+    expect(await run("host-key", { host: "box-a", key: "seats", value: "many" })).toEqual({ failed: expect.stringContaining("whole number") });
+    expect(await run("host-member", { host: "box-a", action: "remove" })).toEqual({ done: true });
+    expect(f.rows().hosts.map((h: any) => h.name)).toEqual(["local"]);
+  } finally { await p.w.happyDOM.close(); }
 });
 
 test("a pending join is a Needs-you card with its fingerprint; Accept sends it, another key is refused", async () => {
@@ -203,25 +207,27 @@ test("a pending join is a Needs-you card with its fingerprint; Accept sends it, 
   expect(f.rows().pending).toEqual(["box-c"]);
 
   const p = await page(board, f.rows);
-  const title = [...p.doc.querySelectorAll("#root *")].find((e: any) => !e.children.length && e.textContent.includes("box-c asks to join")) as any;
-  await p.click(title);
-  expect(p.button("Reject")).toBeTruthy();
-  expect(p.button("Dismiss")).toBeFalsy();
-  await p.click(p.button("Accept"));
-  expect(p.r.errors).toEqual([]);
-  expect(p.posts).toEqual([{ url: "api/host", body: { host: "box-c", action: "accept", fingerprint: join_.fingerprint } }]);
+  try {
+    const title = [...p.doc.querySelectorAll("#root *")].find((e: any) => !e.children.length && e.textContent.includes("box-c asks to join")) as any;
+    await p.click(title);
+    expect(p.button("Reject")).toBeTruthy();
+    expect(p.button("Dismiss")).toBeFalsy();
+    await p.click(p.button("Accept"));
+    expect(p.r.errors).toEqual([]);
+    expect(p.posts).toEqual([{ url: "api/host", body: { host: "box-c", action: "accept", fingerprint: join_.fingerprint } }]);
 
-  const run = async (payload: any) => {
-    const req = f.s.requestAny("host-member", payload, { project: null, by: "board" }).row;
-    return (fulfiller as any).exec({ kind: "host-member", project: null, payload: { ...payload, request: req.id }, id: 1, subject: "x" }, { store: f.s, now: NOW, done: () => {} });
-  };
-  for (const action of ["accept", "reject"]) {
-    expect(await run({ host: "box-c", action, fingerprint: "SHA256:another" })).toEqual({ failed: expect.stringContaining("another key") });
-    expect(await run({ host: "box-c", action })).toEqual({ failed: expect.stringContaining("needs the fingerprint") });
-  }
-  expect(await run({ host: "box-c", action: "accept", fingerprint: join_.fingerprint })).toEqual({ done: true });
-  expect(f.s.get("hosts", { name: "box-c" })).toMatchObject({ status: "accepted", accepted_by: "board" });
-  expect(f.board().needs_you.filter((n: any) => n.card === "host-join")).toEqual([]);
+    const run = async (payload: any) => {
+      const req = f.s.requestAny("host-member", payload, { project: null, by: "board" }).row;
+      return (fulfiller as any).exec({ kind: "host-member", project: null, payload: { ...payload, request: req.id }, id: 1, subject: "x" }, { store: f.s, now: NOW, done: () => {} });
+    };
+    for (const action of ["accept", "reject"]) {
+      expect(await run({ host: "box-c", action, fingerprint: "SHA256:another" })).toEqual({ failed: expect.stringContaining("another key") });
+      expect(await run({ host: "box-c", action })).toEqual({ failed: expect.stringContaining("needs the fingerprint") });
+    }
+    expect(await run({ host: "box-c", action: "accept", fingerprint: join_.fingerprint })).toEqual({ done: true });
+    expect(f.s.get("hosts", { name: "box-c" })).toMatchObject({ status: "accepted", accepted_by: "board" });
+    expect(f.board().needs_you.filter((n: any) => n.card === "host-join")).toEqual([]);
+  } finally { await p.w.happyDOM.close(); }
 });
 
 test("the server: GET api/hosts reads; POST api/host files one host-wide request and refuses the rest", async () => {
