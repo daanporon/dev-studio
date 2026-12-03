@@ -24,7 +24,7 @@ paths="$(grep -oE '~/\.dev-studio/[A-Za-z0-9_./-]+' "$DOC" | sed 's/[./]*$//' | 
 while IFS= read -r p; do
   rel="${p#*.dev-studio/}"
   case "$rel" in
-    "" | .dev-studio | state | state/*) continue ;;
+    "" | state | state/*) continue ;;
     bin/*) if [ -x "$ROOT/$rel" ]; then ok "runs: $rel"; else bad "not an executable: $rel"; fi ;;
     *) if [ -e "$ROOT/$rel" ]; then ok "exists: $rel"; else bad "missing: $rel"; fi ;;
   esac
