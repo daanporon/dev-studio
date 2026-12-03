@@ -119,7 +119,7 @@ export function sweepAlerted(store: Store, project: string, key: string, episode
 // Each worker's weighted spend over its observed_tokens rows (one per model, weighed by `spentOf`, the
 // board's squad spend); a Builder worktree is its mangled path. The Builder's `<path>:review` row (its
 // headless review session and sub-agents, U102) counts with it.
-function weightedSpend(store: Store): (wt: string) => number {
+export function weightedSpend(store: Store): (wt: string) => number {
   const by = new Map<string, number>();
   for (const r of store.db.query("SELECT worker, model, input, cache_write, cache_read, output, cw_1h, cw_5m FROM observed_tokens WHERE model != '<synthetic>'").all() as ({ worker: string } & TokenRow)[])
     by.set(r.worker, (by.get(r.worker) ?? 0) + spentOf(r));
