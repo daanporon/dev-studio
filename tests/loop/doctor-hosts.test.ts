@@ -81,9 +81,9 @@ describe("main's block for one side host", () => {
     const b = await hostBlock(store, "mac", "aaa", {}, 1000, async () => { asked++; throw new Error("no"); });
     expect(asked).toBe(0);
     expect(b.checks).toHaveLength(1);
-    expect(b.checks[0]).toMatchObject({ check: "link", status: "fail" });
+    expect(b.checks[0]).toMatchObject({ check: "link", status: "warn" });
     expect(b.checks[0].detail).toContain("link down since 2023-11-14");
-    expect(b.checks[0].fix).toContain("ds join");
+    expect(b.checks[0].fix).toBe("if it should be online, start its side loop (ds join <main> on it)");
   });
 
   test("an older dev-studio is a warn line, not an error", async () => {
