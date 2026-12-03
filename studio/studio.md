@@ -28,9 +28,9 @@ orchestration lesson worth keeping, capture it here with `ce-compound`.
    in your project) to see this project's squads. It is a **stateless projection**
    recomputed each render (R9) — a glance that is always current, not state you
    reconstruct. It renders once by default; add `--watch` to keep it live. It shows:
-   - **Waiting on you** — every squad question the operator hasn't answered, each tagged
-     with the Lead to answer at, blocked-first.
-   - **Squads** — per-squad status, task, and any logged `lfg` assumptions.
+   - **Squads** — per-squad status, units, PRs and the number of logged `lfg` assumptions, with
+     each unanswered question under its squad (who asked it and where to answer it; the header
+     counts the answers needed). The web board lists them under **Needs you**.
 
    Re-run it on each interaction; a glance answers "what is every topic doing, what's
    blocked, what's waiting on me, what's done" in about ten seconds (R10).
@@ -152,10 +152,10 @@ Rules:
 ## Answering
 
 A squad's question is answered **at its Lead** — the Lead pings you (a card note on its
-worktree in the Orca sidebar, plus the board's "waiting on you"), you open that Lead and
+worktree in the Orca sidebar, plus the board's **Needs you**), you answer on the board, or open that Lead and
 answer in its terminal, and it relays the answer down (`conventions/escalation.md`). You do
 **not** pull a squad's questions up here — each Lead owns its own. A **cross-squad**
-escalation reaches you on the **board** (a WAITING ON YOU item tagged `[cross-squad]`), never
+escalation reaches you on the **board** (a **Needs you** item tagged `[cross-squad]`), never
 as a message: a squad member's message to you is silently redirected to its own Lead
 (`conventions/escalation.md`). When you engage with one of those (an interactive turn, not a hook tick), present it with the **`AskUserQuestion` tool**
 — a blocking picker with the real options, not prose to retype (fold several into one picker,
