@@ -10,6 +10,7 @@ import { sameRepo } from "../../bin/board/needs-rules.ts";
 import answerFulfiller from "../../bin/loop/fulfil/answer.ts";
 import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
 import { open as ask, operatorVia, pressing, waiting } from "../../bin/loop/messages/questions.ts";
+import { dismissProjectProposal, fileProjectProposal, startProjectProposal } from "../../bin/loop/squad/project-proposals.ts";
 
 const temps: string[] = [], stores: Store[] = [];
 afterEach(() => {
@@ -192,11 +193,38 @@ test("startFields: a proposal ref is {topic, id}; any other shape is a 400 on th
   for (const via of ["board", VIA]) {
     for (const bad of ["p1", [], {}, { topic: "sq" }, { id: "p1" }, { topic: "../x", id: "p1" }, { topic: "sq", id: "" }, { topic: "sq", id: 3 }, { topic: "sq", id: "x".repeat(201) }]) {
       expect(refusal(() => startFields({ project: "demo", text: "x", proposal: bad }, via)))
-        .toEqual({ status: 400, message: "proposal needs the proposing squad's topic and the proposal's id" });
+        .toEqual({ status: 400, message: "proposal needs the proposing squad's topic, or \"\" for the project's own proposal, and the proposal's id" });
     }
     expect(startFields({ project: "demo", text: "x", proposal: { topic: "sq", id: "p1", extra: 1 } }, via).proposal).toEqual({ topic: "sq", id: "p1" });
     expect(startFields({ project: "demo", text: "x", proposal: null }, via)).not.toHaveProperty("proposal");
   }
+});
+
+// squad-proposal-handoff U10: the project's own proposal (an MCP client's), ref {topic: "", id}.
+test("startFields: the empty-topic ref passes on the board; over MCP it is refused, so only the board's Start box starts it", () => {
+  expect(startFields({ project: "demo", text: "x", proposal: { topic: "", id: "c1" } }, "board").proposal).toEqual({ topic: "", id: "c1" });
+  expect(refusal(() => startFields({ project: "demo", text: "x", proposal: { topic: "", id: "c1" } }, VIA)))
+    .toEqual({ status: 403, message: "proposal c1 is the project's own proposal: only the board's Start box starts it" });
+});
+
+test("startCore with a project-level ref: filed when open; unknown, spawned, dismissed, starting or being dismissed is refused; no message", () => {
+  const s = seed();
+  for (const f of ["one", "two", "three", "four"]) fileProjectProposal(s, "demo", { framing: f }, "mcp:hermes");
+  startProjectProposal(s, "demo", "c2", "taken");
+  dismissProjectProposal(s, "demo", "c3", "no");
+  const count = () => (s.db.query("SELECT COUNT(*) AS n FROM requests WHERE kind = 'squad-start'").get() as Row).n;
+  const st = (id: string) => refusal(() => startCore(s, { project: "demo", text: `brief ${count()}`, proposal: { topic: "", id } }, "board"));
+  const r = s.tx(() => startCore(s, { project: "demo", text: "one", proposal: { topic: "", id: "c1" } }, "board"));
+  expect(JSON.parse(String(req(s, Number(r.id)).payload))).toMatchObject({ framing: "one", proposal: { topic: "", id: "c1" }, by: "board" });
+  const before = count();
+  expect(st("c1")).toEqual({ status: 409, message: "already starting proposal c1" });
+  expect(st("c2")).toEqual({ status: 409, message: "proposal c2 is already spawned" });
+  expect(st("c3")).toEqual({ status: 409, message: "proposal c3 is already dismissed" });
+  expect(st("c9")).toEqual({ status: 409, message: "demo has no project proposal c9" });
+  s.requestAny("proposal-dismiss", { id: "c4", why: "no" }, { project: "demo", squad: "", by: "board" });
+  expect(st("c4")).toEqual({ status: 409, message: "proposal c4 is being dismissed" });
+  expect(count()).toBe(before);
+  expect(s.db.query("SELECT COUNT(*) AS n FROM messages").get()).toEqual({ n: 0 });
 });
 
 test("sameRepo: home_repo, the label or the squad's repo, without path: or a trailing /; - is the squad's; empty is none", () => {

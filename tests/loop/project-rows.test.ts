@@ -47,7 +47,7 @@ function put(db: Database, t: string, set: Record<string, unknown> = {}): number
   for (let tries = 0; ; tries++) {
     const k = Object.keys(row);
     try {
-      const r = db.query(`INSERT INTO ${t} (${k.join(", ")}) VALUES (${k.map(() => "?").join(", ")})`).run(...(k.map((x) => row[x]) as never[]));
+      const r = db.query(`INSERT INTO ${t} (${k.map((x) => `"${x}"`).join(", ")}) VALUES (${k.map(() => "?").join(", ")})`).run(...(k.map((x) => row[x]) as never[]));
       return Number(r.lastInsertRowid);
     } catch (e) {
       const m = /CHECK constraint failed: (\w+) IN \('([^']*)'/.exec(String(e));

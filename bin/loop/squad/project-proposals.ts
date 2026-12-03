@@ -1,0 +1,114 @@
+// project-proposals.ts — a proposal that belongs to the project, not to a squad (squad-proposal-handoff U10): an MCP
+// client has no squad doc, so its proposal is a `project_proposals` row (migration 0071). Its ref is {topic: "", id}.
+//   fileProjectProposal(store, project, fields, from)   file one, or replace the client's open one with the same slug
+//   openProjectProposals(db, project)                    the open ones (the board's cards, U12)
+//   clientProposals(db, project, from, since)            one client's: open ones, and those spawned or dismissed since (U11)
+//   projectProposal(db, project, id)                     one by id
+//   startProjectProposal(store, project, id, started)    the squad-start fulfiller's part: spawned as the started topic
+//   dismissProjectProposal(store, project, id, why)      the proposal-dismiss fulfiller's part: dismissed with the why
+// Only the board's Start box starts one, where the operator reads the text: an MCP start with its ref is refused
+// (bin/board/operator-writes.ts). Nothing here tells a Lead: no squad proposed it.
+import type { Database } from "bun:sqlite";
+import { now, type Store } from "../core/store.ts";
+import { redact } from "../core/redact.ts";
+import { openRemoval } from "./project-removal.ts";
+import { briefError, proposalFieldError } from "./start-rules.ts";
+
+export type ProjectProposal = {
+  project: string; id: string; from: string; slug: string | null; framing: string; type: string; start: string | null;
+  autonomy: string; status: "proposed" | "spawned" | "dismissed"; spawned_as: string | null; why: string | null;
+  created_at: number; updated_at: number;
+};
+export type ProposalInput = { framing: string; slug?: string; type?: string; start?: string; autonomy?: string };
+
+export const PROJECT_PROPOSALS_OPEN_MAX = 10;
+const FROM = /^mcp:[a-z0-9-]{1,40}$/;
+// Characters the operator could not see on the card: Unicode tags, zero-width and word-joiner marks, the BOM, bidi controls.
+const INVISIBLE = /[\u{E0000}-\u{E007F}​-‏⁠-⁤﻿‪-‮⁦-⁩]/gu;
+const COLS = `project, id, "from", slug, framing, type, start, autonomy, status, spawned_as, why, created_at, updated_at`;
+const ORDER = `ORDER BY CAST(substr(id, 2) AS INTEGER)`;
+
+export function projectProposal(db: Database, project: string, id: string): ProjectProposal | null {
+  return (db.query(`SELECT ${COLS} FROM project_proposals WHERE project = ? AND id = ?`).get(project, id) as ProjectProposal | null) ?? null;
+}
+export function openProjectProposals(db: Database, project: string): ProjectProposal[] {
+  return db.query(`SELECT ${COLS} FROM project_proposals WHERE project = ? AND status = 'proposed' ${ORDER}`).all(project) as ProjectProposal[];
+}
+export function clientProposals(db: Database, project: string, from: string, since: number): ProjectProposal[] {
+  return db.query(`SELECT ${COLS} FROM project_proposals WHERE project = ? AND "from" = ? AND (status = 'proposed' OR updated_at >= ?) ${ORDER}`)
+    .all(project, from, since) as ProjectProposal[];
+}
+
+// The briefing as it is stored: LF line ends, no invisible characters, redacted.
+export function cleanFraming(text: string): string {
+  return redact(text.replace(/\r\n?/g, "\n").replace(INVISIBLE, ""));
+}
+
+// A start or dismiss the board filed for it and the loop has not done yet (operator-writes.ts and board-server.ts
+// refuse a second one; a replace waits too, so the text the operator acts on is the text they saw).
+function pending(s: Store, project: string, id: string): string | null {
+  const r = s.db.query(`SELECT kind FROM requests WHERE kind IN ('squad-start', 'proposal-dismiss') AND project = ? AND done_at IS NULL
+    AND ((kind = 'squad-start' AND json_extract(payload, '$.proposal.topic') = '' AND json_extract(payload, '$.proposal.id') = ?)
+      OR (kind = 'proposal-dismiss' AND squad = '' AND json_extract(payload, '$.id') = ?)) LIMIT 1`).get(project, id, id) as { kind: string } | null;
+  return r ? (r.kind === "squad-start" ? "being started" : "being dismissed") : null;
+}
+
+export function fileProjectProposal(store: Store, project: string, fields: ProposalInput, from: string):
+  { error: string } | { id: string; status: "proposed"; replaced: boolean } {
+  if (!FROM.test(from)) return { error: `a project-level proposal is filed by an MCP client (mcp:<client>), not '${from}'` };
+  if (typeof fields?.framing !== "string") return { error: "say what the squad should do: the text is empty" };
+  const framing = cleanFraming(fields.framing);
+  const badBrief = briefError(framing);
+  if (badBrief) return { error: badBrief };
+  const opt = (v: unknown) => (v === undefined || v === null || v === "" ? undefined : String(v));
+  const f = { slug: opt(fields.slug), type: opt(fields.type), start: opt(fields.start), autonomy: opt(fields.autonomy) };
+  const refused = proposalFieldError(f, { autonomies: ["checkpoints"] });
+  if (refused) return { error: refused };
+  return store.tx(() => {
+    if (!store.db.query("SELECT 1 FROM projects WHERE label = ?").get(project)) return { error: `no project ${project}` };
+    const removing = openRemoval(store, project);
+    if (removing !== null) return { error: `'${project}' is being removed (request ${removing})` };
+    const at = now();
+    const row = [f.slug ?? null, framing, f.type ?? "feature", f.start ?? null, f.autonomy ?? "checkpoints"];
+    const same = f.slug === undefined ? null : store.db.query(`SELECT id FROM project_proposals WHERE project = ? AND "from" = ? AND slug = ? AND status = 'proposed'`)
+      .get(project, from, f.slug) as { id: string } | null;
+    if (same) {
+      const busy = pending(store, project, same.id);
+      if (busy) return { error: `proposal ${same.id} is ${busy}: it cannot change now` };
+      store.db.run(`UPDATE project_proposals SET slug = ?, framing = ?, type = ?, start = ?, autonomy = ?, updated_at = ? WHERE project = ? AND id = ?`,
+        [...row, at, project, same.id]);
+      return { id: same.id, status: "proposed" as const, replaced: true };
+    }
+    const open = store.db.query(`SELECT id FROM project_proposals WHERE project = ? AND "from" = ? AND status = 'proposed' ${ORDER}`).all(project, from) as { id: string }[];
+    if (open.length >= PROJECT_PROPOSALS_OPEN_MAX)
+      return { error: `at most ${PROJECT_PROPOSALS_OPEN_MAX} open proposals per client per project; ${open.map((r) => r.id).join(", ")} still wait on the operator` };
+    const n = store.db.query(`SELECT COALESCE(MAX(CAST(substr(id, 2) AS INTEGER)), 0) + 1 AS n FROM project_proposals WHERE project = ?`).get(project) as { n: number };
+    const id = `c${n.n}`;
+    store.db.run(`INSERT INTO project_proposals (${COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'proposed', NULL, NULL, ?, ?)`, [project, id, from, ...row, at, at]);
+    return { id, status: "proposed" as const, replaced: false };
+  });
+}
+
+// Inside the squad-start fulfiller's transaction: refused when the proposal is gone or no longer open.
+export function startProjectProposal(store: Store, project: string, id: string, started: string): { error: string } | { cards: string[] } {
+  return store.tx(() => {
+    const p = projectProposal(store.db, project, id);
+    if (!p) return { error: `project ${project} has no proposal ${id}` };
+    if (p.status !== "proposed") return { error: `proposal ${id} is already ${p.status}` };
+    store.db.run(`UPDATE project_proposals SET status = 'spawned', spawned_as = ?, updated_at = ? WHERE project = ? AND id = ?`, [started, now(), project, id]);
+    return { cards: [] };
+  });
+}
+
+// Inside the proposal-dismiss fulfiller's transaction: `already` for a proposal dismissed before (a replay is done),
+// an error for one gone or spawned.
+export function dismissProjectProposal(store: Store, project: string, id: string, why: string): { error: string } | { dismissed: true } | { already: true } {
+  return store.tx(() => {
+    const p = projectProposal(store.db, project, id);
+    if (!p) return { error: `project ${project} has no proposal ${id}` };
+    if (p.status === "dismissed") return { already: true as const };
+    if (p.status === "spawned") return { error: `proposal ${id} is already spawned as ${p.spawned_as ?? "a squad"}` };
+    store.db.run(`UPDATE project_proposals SET status = 'dismissed', why = ?, updated_at = ? WHERE project = ? AND id = ?`, [redact(why), now(), project, id]);
+    return { dismissed: true as const };
+  });
+}

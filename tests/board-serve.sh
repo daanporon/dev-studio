@@ -1102,6 +1102,18 @@ eq "request: a second start of the same proposal is 409" "$(pstart z p1)" "409"
 eq "proposal: Dismiss of a proposal a pending start holds is 409" "$(pdp "{\"project\":\"$LBL\",\"topic\":\"prop-sq\",\"id\":\"p1\"}")" "409"
 DS_SEND_ROLE=true ff
 eq "request: the proposal is spawned as the squad it started" "$(dbq "SELECT json_extract(doc, '\$.proposed_squads[0].status') || '/' || json_extract(doc, '\$.proposed_squads[0].spawned_as') AS v FROM squads WHERE project = '$LBL' AND topic = 'prop-sq'" | jq -r '.[0].v')" "spawned/fix-x"
+# squad-proposal-handoff U10: the project's own proposal (an MCP client's), ref {topic: "", id}. A start holds it against a
+# Dismiss and a Dismiss against a start; the loop then marks it spawned or dismissed.
+for c in c1 c2; do dbw "INSERT INTO project_proposals (project, id, \"from\", framing, created_at, updated_at) VALUES ('$LBL', '$c', 'mcp:hermes', 'look at $c', 1, 1)"; done
+cstart(){ req "{\"project\":\"$LBL\",\"action\":\"start\",\"text\":\"look at $1\",\"slug\":\"look-$1\",\"proposal\":{\"topic\":\"\",\"id\":\"$1\"}}"; }
+eq "request: start answering a project proposal is 202" "$(cstart c1)" "202"
+eq "proposal: Dismiss of the project proposal a start holds is 409" "$(pdp "{\"project\":\"$LBL\",\"topic\":\"\",\"id\":\"c1\"}")" "409"
+eq "proposal: Dismiss of another project proposal is 202" "$(pdp "{\"project\":\"$LBL\",\"topic\":\"\",\"id\":\"c2\",\"why\":\"later\"}")" "202"
+eq "request: start answering the project proposal a Dismiss holds is 409" "$(cstart c2)" "409"
+eq "proposal: an unknown project proposal is 400" "$(pdp "{\"project\":\"$LBL\",\"topic\":\"\",\"id\":\"c9\"}")" "400"
+DS_SEND_ROLE=true ff
+eq "request: the project proposals are spawned and dismissed" "$(dbq "SELECT id || '/' || status || '/' || COALESCE(spawned_as, why) AS v FROM project_proposals WHERE project = '$LBL' ORDER BY id" | jq -c '[.[].v]')" '["c1/spawned/look-c1","c2/dismissed/later"]'
+eq "proposal: Dismiss of a spawned project proposal is 409" "$(pdp "{\"project\":\"$LBL\",\"topic\":\"\",\"id\":\"c1\"}")" "409"
 DS_STATE_ROOT="$DBR" bun -e 'import { open } from "'"$ROOT"'/bin/loop/core/store.ts"; import { doneRequests } from "'"$ROOT"'/bin/loop/db/import-json.ts"; const s = open(); doneRequests(s, s.root, process.argv[1]); s.close();' "$LBL"
 eq "request: done once the Studio removed the file" "$(dbq "SELECT COUNT(*) || '/' || COUNT(done_at) AS v FROM requests WHERE key = 'file:$LBL/_studio/board-close-ans-$C1.txt'" | jq -r '.[0].v')" "1/1"
 eq "request: start without brief"    "$(req "{\"project\":\"$LBL\",\"action\":\"start\"}")" "400"
