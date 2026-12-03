@@ -16,6 +16,7 @@ const SHAPES: RegExp[] = [
   /\bsk-ant-[A-Za-z0-9_-]{10,}/g,
   /\bsk-[A-Za-z0-9_-]{20,}/g,
   /\bxox[abprs]-[A-Za-z0-9-]{10,}/g,
+  /\blin_(?:api|oauth)_[A-Za-z0-9]{20,}/g, // a Linear API key (bin/tracker/linear.ts)
   /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
 ];
 
