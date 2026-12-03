@@ -544,6 +544,13 @@ describe("the brief's Needs-you matches the board's", () => {
       insert(s, "observed_alerts", { project: P, id: "mc", doc: { id: "mc", kind: "merge_card", title: "Auto-merge not armed", ref: "#77", since: iso(T - H) }, observed_at: T });
       insert(s, "observed_alerts", { project: P, id: "mc-grace", doc: { id: "mc-grace", kind: "merge_card", title: "Merge it by hand", since: iso(T - 60) }, observed_at: T });
       insert(s, "requests", { project: P, kind: "studio", key: `briefing:${P}:2026-11-10`, created_at: TUE, payload: { since: MON, until: TUE, spend: {} } });
+      // proposal-home U2: the project's own proposals, one from another project's squad, one from an MCP client, one with a dismiss pending.
+      insert(s, "projects", { label: P, observed_at: T });
+      const own = (id: string, from: string, slug: string) => insert(s, "project_proposals", { project: P, id, "\"from\"": from, slug, framing: "x", type: "feature", autonomy: "checkpoints", status: "proposed", created_at: T, updated_at: T });
+      own("c1", "squad:other/sq:thinker", "from-squad");
+      own("c2", "mcp:hermes", "from-mcp");
+      own("c3", "mcp:hermes", "going");
+      insert(s, "requests", { project: P, squad: "", kind: "proposal-dismiss", created_at: T, payload: { id: "c3", why: "no" } });
     });
     s.close();
     const env = { DS_STATE_ROOT: d, DS_NOW: String(T), TZ: "Europe/Berlin" };
@@ -564,12 +571,15 @@ describe("the brief's Needs-you matches the board's", () => {
       expect(f.needs.count).toBe(board.needs_count);
       expect(f.needs.count).toBe(4);                        // q1, rv, the merge card, the done squad; the proposal is listed, not counted
       expect(briefKeys).not.toContain("question:q-closed");
-      expect(f.needs.proposals.map((x) => x.topic).sort()).toEqual(["fix-it", "from-held", "from-sleepy"]);
+      expect(f.needs.proposals.map((x) => x.topic).sort()).toEqual(["fix-it", "from-held", "from-mcp", "from-sleepy", "from-squad"]);
       expect(f.needs.questions.map((x) => x.id)).toEqual(["q1"]);   // the Lead's merge copy (q2) is dropped for the Studio's card
       expect(f.needs.squads.map((x) => x.squad)).toEqual(["stopped"]);   // blocked only; `stale` shows as running
       expect(f.needs.notes).toEqual([{ title: "Stop command failed", count: 13 }]);
       const md = render(f).join("\n");
       expect(md).toContain(`Needs you: ${board.needs_count}`);
+      expect(md).toContain("- proposed squad by other/sq thinker: from-squad (listed on the board, not in its count)");
+      expect(md).toContain("- proposed squad by hermes (MCP): from-mcp (listed on the board, not in its count)");
+      expect(md).not.toContain("going");
       expect(md).toContain("- Loop notes (no answer needed; on the board under Loop notes): 13 × Stop command failed");
       expect(md).not.toContain("alert: Stop command failed");
       expect(md).not.toContain("squad stale");
