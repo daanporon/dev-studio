@@ -1,5 +1,6 @@
 // fulfil/keys.ts — kind `keys`: type keys into a member's agent terminal, Enter only when asked
-// (backend `keys`): a digit answers a picker at once. Payload {text, enter?}.
+// (backend `keys`): a digit answers a picker at once. Payload {text, enter?}. Off Orca the text goes through
+// squad/member-send.ts: a backend without keys, or a failed terminal.send, fails at once (it is not typed twice).
 //
 // Board chat U19: a payload {keys, via: "board"} presses named keys (contract.ts KEYS, or one digit or
 // lowercase letter) with no Enter added: Escape stops a working agent, Up/Down/Enter or a digit picks in
@@ -14,6 +15,7 @@ import { errOf } from "../io/orca.ts";
 import { payloadOf } from "../core/kinds.ts";
 import type { Action } from "../core/plugins.ts";
 import { studioKeys } from "../squad/studio-send.ts";
+import { memberType } from "../squad/member-send.ts";
 import { KEYS, KEYS_MAX, KEYS_STALE_S, keyOk } from "../chat/keys.ts";
 import { memberReady } from "../squad/member-ready.ts";
 import { paused } from "../pause/pause.ts";
@@ -54,10 +56,11 @@ const keys: Fulfiller = {
     const p = payloadOf<"keys">(a);
     if (Array.isArray(p.keys)) return press(a, x, p.keys);
     if (!a.member || !p.text) return { failed: "keys need a member and text" };
-    const o = await x.act.seat(x.store, a.project, a.squad ?? null, `${a.subject}:${a.episode}`, a.member, x.now)
-      .send("keys", [a.member, p.text, ...(p.enter ? ["enter"] : [])]);
+    const seat = x.act.seat(x.store, a.project, a.squad ?? null, `${a.subject}:${a.episode}`, a.member, x.now);
+    const o = await memberType(seat, a.member, p.text, !!p.enter);
     // The text landed and only the Enter did not: typing it again would double it.
-    if (o.code !== 0) return p.enter && /Enter failed/.test(o.err) ? { failed: `typed the text but not the Enter: ${errOf(o, "keys")}` } : { retry: errOf(o, "keys") };
+    if (o.code !== 0) return p.enter && /Enter failed/.test(o.err) ? { failed: `typed the text but not the Enter: ${errOf(o, "keys")}` }
+      : o.final ? { failed: errOf(o, "keys") } : { retry: errOf(o, "keys") };
     finishRequest(x.store, a, { ok: true }, x.now);
     return { done: true };
   },
