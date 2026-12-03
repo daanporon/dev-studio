@@ -572,6 +572,17 @@ test("an Overview that mounts on a #questions hash lifts the Questions page; #se
   } finally { await t.close(); }
 });
 
+test("a leftover #settings hash does not close the chat when the Overview mounts", async () => {
+  const t = await open({}, { "chat:full": true });
+  try {
+    await t.squadChat("alpha");
+    t.w.history.replaceState(null, "", "#settings");
+    await t.wait(80);   // happy-dom fires hashchange for replaceState: let it pass on the member tab
+    await t.click(t.tabs()[0]);
+    expect(t.$(".chat-modal .chat-ov")).not.toBeNull();
+  } finally { await t.close(); }
+});
+
 test("the brake banner wraps and its Settings button does not shrink", () => {
   const css = readFileSync(join(root, "web/board.html"), "utf8");
   expect(css).toMatch(/\.fbrake\{[^}]*flex-wrap:wrap/);

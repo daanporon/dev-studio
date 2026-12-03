@@ -3161,7 +3161,7 @@ function ChatOverview({ s, flow, toast, onUnit, onLift, onLeave, detail }) {
     const hash = () => { if (location.hash.startsWith("#questions")) at.current.onLift(); else if (location.hash.startsWith("#settings")) at.current.onLeave(); };
     const leave = () => at.current.onLeave();
     window.addEventListener("hashchange", hash); window.addEventListener("ds-evlog", leave);
-    hash();   // a hash set just before the Overview mounted
+    if (location.hash.startsWith("#questions")) hash();   // set just before the mount; a leftover #settings may have opened nothing
     return () => { window.removeEventListener("hashchange", hash); window.removeEventListener("ds-evlog", leave); };
   }, []);
   return html`<div class="chat-ov" role="tabpanel" aria-labelledby="chat-tab-ov">
