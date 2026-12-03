@@ -26,7 +26,7 @@ import { ticketLink, unitLinks } from "./unit-links.ts";
 import { archiveHint, otherBoards, removalRecordCmd } from "../loop/squad/project-removal.ts";
 import { isTestProject } from "../loop/settings/projects.ts";
 import { debriefTopic } from "./card-place.ts";
-import { openProposal, sameRepo, placeAlert, questionsCount, shownStatus, doneWaits, shortTitle, prNumber } from "./needs-rules.ts";
+import { openProposal, sameRepo, placeAlert, questionsCount, proposalsListed, shownStatus, doneWaits, shortTitle, prNumber } from "./needs-rules.ts";
 import { startingProposal } from "../loop/squad/proposals.ts";
 import { listedProjectProposals, proposerName } from "../loop/squad/project-proposals.ts";
 import { githubView, githubLine, budgetCard, dropLeadMergeCopies } from "./github-view.ts";
@@ -2776,26 +2776,24 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
     loop_notes: loopNotes,
     // U24: every open squad / role / project override (the squad card and the Settings tab list them, each with Clear).
     overrides: db ? broaderOverrides(db) : [],
-    // The inbox: every question and proposed fix from squads that aren't on hold: blocking first,
-    // then approvals, then questions, oldest first; each carries the command to copy.
+    // The inbox: every question from squads that aren't suspended or on hold, and every proposed squad of a
+    // listed squad: blocking first, then approvals, then questions, oldest first; each carries the command to copy.
     needs_you: [...studioAlerts.map((a) => ({
       squad: "_studio", label: a.project, kind: "studio", card_squad: a.squad, repo_slug: a.repo_slug, pr: a.pr, act: a.act, card: a.card, reason: a.reason, debrief: a.debrief ?? null, about: a.squad ? [a.squad, a.unit].filter(Boolean).join(" ") : null, ...(a.card === "host-join" || a.card === "host-update" ? { host: (a as any).host, fingerprint: (a as any).fingerprint, ...(a.card === "host-join" ? { main_fingerprint: (a as any).main_fingerprint } : {}) } : {}), id: a.id, from: a.from, text: a.text, title: a.title, titled: true, chat_wt: a.chat_wt, chat_label: a.chat_label,
       choices: a.choices, when: a.when, acts_on_answer: a.acts_on_answer, suggestion: a.suggestion, why: a.why, options: a.options, age_min: a.age_min, command: null,
-    })), ...[...active.flatMap((s) => [
-      ...s.questions.map((q: any) => ({
+    })), ...[...active.flatMap((s) =>
+      s.questions.map((q: any) => ({
         squad: s.topic, label: s.label, kind: q.blocking ? "blocking" : "question", id: q.id, since: q.since ?? null, from: q.asker, chat_wt: q.chat_wt ?? null, chat_label: q.chat_label ?? null,
         text: q.question, title: q.title, titled: q.titled, choices: q.choices,
         suggestion: q.suggestion, why: q.why, options: q.options, age_min: q.age_min, command: null,
         source: q.source ?? null, picker_answerable: q.picker_answerable ?? null, picker_refused: q.picker_refused ?? null, ...shownFields(q), pending: q.pending === true,
         pr: q.pr ?? null, repo_slug: s.repo_slug ?? null, follows: q.follows, thread: q.thread, discussed_at: q.discussed_at,
         doc: q.doc ?? null, plain: q.plain ?? null, plain_from: q.plain_from ?? null, facts: q.facts ?? null, revision: q.revision ?? null, changes: q.changes ?? null,
-      })),
-      ...s.proposals.map((p: any) => ({
+      }))), ...squads.filter((s) => proposalsListed(s.status)).flatMap((s) => s.proposals.map((p: any) => ({
         squad: s.topic, label: s.label, kind: "approval", from: p.from ?? "thinker", text: `Proposed squad: ${p.topic}`,
         id: null, proposal_id: p.proposal_id ?? p.id ?? null, title: `Start squad ${p.topic}?`, titled: true, choices: [],
         suggestion: null, why: null, options: [], age_min: null, command: p.command, proposal: p, repo_slug: s.repo_slug ?? null,
-      })),
-    ]), ...projectProposals.map((p) => ({
+      }))), ...projectProposals.map((p) => ({
       squad: "", label: p.label, kind: "approval", from: p.from, text: p.topic ? `Proposed squad: ${p.topic}` : "Proposed squad",
       id: null, proposal_id: p.proposal_id, title: p.topic ? `Start squad ${p.topic}?` : "Start a new squad?", titled: true, choices: [],
       suggestion: null, why: null, options: [], age_min: null, command: null, proposal: p, repo_slug: db ? homeSlug(db, p.label) : null,

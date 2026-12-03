@@ -14,7 +14,7 @@ import { debriefOn } from "../loop/squad/archive-debrief.ts";
 import { entryOf, pending } from "../loop/messages/questions.ts";
 import { listedProjectProposals, proposerName, squadSource } from "../loop/squad/project-proposals.ts";
 import { budgetCard, githubView } from "../board/github-view.ts";
-import { doneWaits, dropMergeCopies, mergePrOf, placeAlert, proposalsOf, questionItems, questionsCount, shownStatus, squadListed } from "../board/needs-rules.ts";
+import { doneWaits, dropMergeCopies, mergePrOf, placeAlert, proposalsListed, proposalsOf, questionItems, questionsCount, shownStatus, squadListed } from "../board/needs-rules.ts";
 
 export const help = "<label> --date <YYYY-MM-DD> | --since <epoch> [--json] — the facts for the Studio's morning brief (read-only)";
 
@@ -226,7 +226,7 @@ export function collect(s: Store, w: Window): Facts {
     return { squad: String(q.topic), id: String(x.id ?? ""), title: oneLine(x.title || x.question), age: at !== null ? age(until - at) : "?", blocking: x.blocking, new: at !== null && inWin(at), at: at ?? 0 };
   })).sort((x, y) => x.at - y.at).map(({ at: _at, ...x }) => x);
   const proposals: Facts["needs"]["proposals"] = [
-    ...squadRows.filter((q) => questionsCount(q.status)).flatMap((q) => proposalsOf(docOf(q)).map((p) => ({ squad: String(q.topic), topic: p.topic }))),
+    ...squadRows.filter((q) => proposalsListed(q.status)).flatMap((q) => proposalsOf(docOf(q)).map((p) => ({ squad: String(q.topic), topic: p.topic }))),
     ...listedProjectProposals(s.db, label).map((p) => ({ squad: "", topic: p.slug, by: `${proposerName(p.from)}${squadSource(p.from) ? "" : " (MCP)"}` })),
   ];
   const done = squadRows.filter((q) => doneWaits(q.status, q.want === "gone" && !String(q.want_result ?? "").startsWith("done") ? "archiving" : q.status, false)).map((q) => String(q.topic));

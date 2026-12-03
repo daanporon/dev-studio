@@ -22,6 +22,8 @@ export function shortTitle(q: string, id?: string | null): string {
 // squad) and not suspended or on hold.
 export const squadListed = (status: unknown): boolean => String(status ?? "") !== "closed";
 export const questionsCount = (status: unknown): boolean => squadListed(status) && status !== "suspended" && status !== "on-hold";
+// Whose proposed squads the board lists: every listed squad. A suspended or on-hold squad's proposal can still be started.
+export const proposalsListed = squadListed;
 
 // The status the board shows for a stored one: `waiting-on-you` with nothing queued is `running`.
 export function shownStatus(status: string, queued: number): string {
