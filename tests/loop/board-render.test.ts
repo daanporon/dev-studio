@@ -1411,6 +1411,21 @@ test("two slug-less project proposals are two cards naming the client; Start… 
     expect(d.r.errors).toEqual([]);
   } finally { await d.w.happyDOM.close(); }
 });
+// proposal-home U2: filed by a squad role of another project.
+test("a squad source's project proposal names the role, with no (MCP), and Dismiss says its Lead is told", async () => {
+  const d = await proposalPage(null, [ownCard(own("c1", { topic: "parity", from: "other/sq thinker" }))]);
+  try {
+    const note = d.doc.querySelector(".qnote") as any;
+    expect(note.querySelector(".sqn").textContent).toBe("other/sq thinker");
+    expect(note.querySelector(".prop-from").textContent).toBe("proposed by other/sq thinker · feature squad · start: auto · autonomy: checkpoints");
+    await d.click(note);
+    await d.click(d.btn(d.doc.querySelector(".qfoot"), "Dismiss"));
+    const box = d.doc.querySelector('[aria-label="Dismiss proposed squad parity"]') as any;
+    expect(box.querySelector(".revoke-what").textContent).toBe("parity leaves the board. The Lead of the squad that proposed it is told not to propose it again.");
+    expect(box.querySelector(".mut").textContent).toBe("(optional, the Lead is told this)");
+    expect(d.r.errors).toEqual([]);
+  } finally { await d.w.happyDOM.close(); }
+});
 test("Dismiss on a project proposal says what the client sees, and posts topic \"\"", async () => {
   const d = await proposalPage(null, [ownCard(own("c1", { topic: "parity" }))]);
   try {

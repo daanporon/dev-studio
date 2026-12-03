@@ -28,8 +28,9 @@ export type ProposalRef = { topic: string; id: string };   // topic "": a projec
 export const startingProposal = (s: Store, project: string, ref: ProposalRef): boolean =>
   !!s.db.query(`SELECT id FROM requests WHERE kind = 'squad-start' AND project = ? AND done_at IS NULL
     AND json_extract(payload, '$.proposal.topic') = ? AND json_extract(payload, '$.proposal.id') = ?`).get(project, ref.topic, ref.id);
-export const dismissedTell = (id: string, topic: string, why: string) => ({ subject: `proposal ${id} dismissed`,
-  body: `operator dismissed proposal ${id} (${topic}): ${why}. Don't propose it again unless asked; journal it.` });
+// `board` names the project whose board held it, when that is not the Lead's own (proposal-home U2).
+export const dismissedTell = (id: string, topic: string, why: string, board?: string) => ({ subject: `proposal ${id} dismissed`,
+  body: `operator dismissed proposal ${id}${board ? ` on ${board}'s board` : ""} (${topic}): ${why}. Don't propose it again unless asked; journal it.` });
 
 export type Told = { told: true } | { told: false; told_why: string };
 // The loop's own children have no Orca terminal, so a fulfiller writes the row itself rather than run send-role.sh.
