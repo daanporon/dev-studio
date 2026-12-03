@@ -1458,6 +1458,20 @@ test("a proposal: the squad box and the Needs you card show its briefing, with S
   } finally { await d.w.happyDOM.close(); }
 });
 
+test("a proposal's briefing stays inside its card: clipped on the Needs you list, scrolling in the squad box", async () => {
+  const d = await proposalPage(proposal());
+  try {
+    // The mount loads no CSS: without the page's style every computed value is empty.
+    const page = readFileSync(join(import.meta.dir, "../../web/board.html"), "utf8");
+    const st = d.doc.createElement("style"); st.textContent = page.match(/<style>([\s\S]*?)<\/style>/)![1]; d.doc.head.appendChild(st);
+    await d.openBox();
+    const overflow = (sel: string) => d.w.getComputedStyle(d.doc.querySelector(sel)).overflow;
+    expect(overflow(".qnote .prop-brief")).toBe("hidden");
+    expect(overflow(".prop .prop-brief")).toBe("auto");
+    expect(d.r.errors).toEqual([]);
+  } finally { await d.w.happyDOM.close(); }
+});
+
 test("Start… opens the Start squad dialog filled from the proposal, over its card; an unedited close asks nothing; Send posts the proposal ref", async () => {
   const d = await proposalPage(proposal());
   try {
