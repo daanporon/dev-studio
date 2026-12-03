@@ -1,9 +1,10 @@
 // squad-lifecycle.test.ts — U158: squad create, suspend, resume and archive as wishes in
 // Bun. A squad wish (squads.want) is acted on by fulfil/squad.ts plus the decider, the
 // pause flow and fulfil/close.ts — never by a script replay. Hermetic: a copy of the
-// fixture state, the FakeBackend, picks seeded as the pick reconciler would write them.
+// fixture state, the FakeBackend, picks seeded as the pick reconciler would write them. A case that
+// starts the fixture squad's members again runs it off Orca (tests/loop/contract-seed.ts).
 import { afterEach, describe, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LoopActuator, type Fulfiller } from "../../bin/loop/core/actuator.ts";
@@ -14,6 +15,7 @@ import decider from "../../bin/loop/core/decide.ts";
 import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
 import { Loop } from "../../bin/loop/core/tick.ts";
 import { studioOn } from "./studio-on.ts";
+import { seed, startable } from "./contract-seed.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const FIXTURE = join(ROOT, "tests", "fixtures", "loop", "state");
@@ -27,6 +29,11 @@ afterEach(() => {
 });
 
 const fulfillers = await load<Fulfiller & Reconciler>(DIRS.fulfil);
+// The roster the config observer would import from the project roles.conf (whole-file).
+function roster(s: Store) {
+  for (const [role, value] of [["lead", "claude sonnet always"], ["thinker", "claude opus always"], ["builder", "claude opus ondemand"]] as const)
+    s.upsert("config", { project: "fx", file: "roles.conf", key: role }, { value, observed_at: T });
+}
 async function rig() {
   const d = mkdtempSync(join(tmpdir(), "zzsquad-"));
   temps.push(d);
@@ -35,9 +42,7 @@ async function rig() {
   stores.push(s);
   importJson(s);
   process.env.DS_LOOP_RETRY_S = "1";
-  // The roster the config observer would import from the project roles.conf (whole-file).
-  for (const [role, value] of [["lead", "claude sonnet always"], ["thinker", "claude opus always"], ["builder", "claude opus ondemand"]] as const)
-    s.upsert("config", { project: "fx", file: "roles.conf", key: role }, { value, observed_at: T });
+  roster(s);
   const orca = new FakeOrca();
   const act = new LoopActuator({ orca, fulfillers: fulfillers.filter((f) => f.kinds) });
   const reconcilers = await load<Reconciler>(DIRS.reconcilers);
@@ -46,6 +51,23 @@ async function rig() {
   let at = T;
   const tick = async (n = 1) => { for (let i = 0; i < n; i++) { at += 5; await loop.tick(at); await act.drain(); } };
   return { s, orca, act, loop, tick, now: () => at };
+}
+
+// The rig on the run-free seed: `demo` on the contract fake, read by the contract observer, its members
+// startable and their agents up. `gone()` ends them: every terminal closes.
+async function offOrca() {
+  const r = seed({ caps: { turn_confirm: "native" } }), s = r.s;
+  const { starts } = startable(r);
+  r.up("thinker"); r.up("builder");
+  roster(s);
+  const act = new LoopActuator({ orca: r.orca, backends: r.backends, fulfillers: fulfillers.filter((f) => f.kinds) });
+  const reconcilers = await load<Reconciler>(DIRS.reconcilers);
+  const loop = new Loop(s, { observers: [r.observer], reconcilers: [decider, ...reconcilers, ...fulfillers] }, act, { projects: () => ["fx"] });
+  loop.boot(T);
+  let at = T;
+  const tick = async (n = 1) => { for (let i = 0; i < n; i++) { at += 5; r.at(at); await loop.tick(at); await act.drain(); } };
+  const gone = () => { for (const id of [...r.fake.terms.keys()]) r.gone(id); };
+  return { s, r, tick, starts, gone };
 }
 
 const squad = (s: Store, topic: string) => s.db.query("SELECT * FROM squads WHERE project = 'fx' AND topic = ?").get(topic) as Row;
@@ -132,19 +154,40 @@ describe("squad suspend and resume (U158)", () => {
     expect(orca.of("worktree-rm").length).toBeGreaterThanOrEqual(2);   // the removal path ran
   });
 
+  const standing = (s: Store) => members(s, "demo").filter((m) => ["lead", "thinker"].includes(String(m.role)));
+
   test("a squad suspended through U158 resumes (its own pause intent does not block it) and starts fresh", async () => {
-    const { s, orca, tick } = await rig();
-    seedWorkers(s, "demo", "running");
+    const { s, tick, gone } = await offOrca();
     s.want("squad", "fx/demo", "suspended", { by: "suspend-squad" });
     await tick();
-    seedWorkers(s, "demo", "none");
+    gone();
     await tick(2);
+    expect(standing(s).map((m) => m.wt)).toEqual([null, null]);
     s.want("squad", "fx/demo", "running", { by: "resume-squad" });
     await tick();
     expect(squad(s, "demo").status).toBe("running");
     seedPicks(s, "demo");
     await tick(3);
-    expect(members(s, "demo").filter((m) => ["lead", "thinker"].includes(String(m.role))).every((m) => m.wt != null)).toBe(true);
+    expect(standing(s).every((m) => m.wt != null)).toBe(true);
+  });
+
+  test("a resume keeps holding a member whose suspend removal kept a leftover, or whose worktree went unrecorded", async () => {
+    const { s, tick, starts, gone } = await offOrca();
+    s.want("squad", "fx/demo", "suspended", { by: "suspend-squad" });
+    await tick();
+    gone();
+    await tick(2);
+    const [lead, thinker] = standing(s);
+    s.db.run("UPDATE events SET payload = json_set(payload, '$.result', 'leftover kept') WHERE kind = 'member_suspended' AND json_extract(payload, '$.id') = ?", [Number(lead.id)]);
+    s.db.run("DELETE FROM events WHERE kind = 'member_suspended' AND json_extract(payload, '$.id') = ?", [Number(thinker.id)]);
+    const started = starts().length;
+    s.want("squad", "fx/demo", "running", { by: "resume-squad" });
+    await tick();
+    seedPicks(s, "demo");
+    await tick(3);
+    expect(starts()).toHaveLength(started);
+    expect(s.db.query("SELECT reason FROM pause_members WHERE role IN ('lead', 'thinker') AND state = 'resuming'").all())
+      .toEqual([0, 1].map(() => ({ reason: "retained worktree missing: unrecorded; restore it before resuming" })));
   });
 
   test("a squad suspended through U158 can be closed (its pause intent does not block archive)", async () => {
@@ -160,7 +203,7 @@ describe("squad suspend and resume (U158)", () => {
   });
 
   test("resume of a squad suspended before this unit starts its members fresh", async () => {
-    const { s, orca, tick } = await rig();
+    const { s, tick, starts } = await offOrca();
     // The pre-U158 shape: status suspended, members with no worktree, standing wishes running.
     s.db.run("UPDATE squads SET status = 'suspended', want = 'suspended', want_result = 'done: suspended' WHERE project = 'fx' AND topic = 'demo'");
     s.db.run("UPDATE members SET wt = NULL, status = 'suspended', want = 'running' WHERE project = 'fx' AND squad = 'demo'");
@@ -169,7 +212,7 @@ describe("squad suspend and resume (U158)", () => {
     expect(squad(s, "demo").status).toBe("running");
     seedPicks(s, "demo");
     await tick(3);
-    expect(orca.started.length).toBeGreaterThanOrEqual(2);
+    expect(starts().length).toBeGreaterThanOrEqual(2);
     expect(members(s, "demo").filter((m) => ["lead", "thinker"].includes(String(m.role))).every((m) => m.wt != null)).toBe(true);
   });
 
@@ -190,11 +233,17 @@ describe("squad suspend and resume (U158)", () => {
   }
 
   test("resume holds the not-started approved units for the Thinker's plan check; dispatched units, unapproved plans and existing holds are left alone", async () => {
-    const { s, orca, tick } = await rig();
-    await suspendDemo(s, tick);
+    const { s, tick, starts, gone } = await offOrca();
+    s.pause({ scope: "squad", project: "fx", squad: "demo" }, { source: "manual", by: "suspend-squad" });
+    s.want("squad", "fx/demo", "suspended", { by: "suspend-squad" });
+    await tick();
+    gone();
+    await tick(2);
+    expect(squad(s, "demo").status).toBe("suspended");
+    expect(standing(s).map((m) => m.wt)).toEqual([null, null]);
     // A hold left from an earlier resume, approved again but not yet registered: the new resume drops its mark.
     s.db.run("UPDATE units SET hold = 1, doc = json_set(COALESCE(doc, '{}'), '$.hold', json('true'), '$.hold_reason', 'revalidate after resume', '$.revalidated', json('true')) WHERE project = 'fx' AND squad = 'demo' AND slug = 'u9-ext-archived'");
-    const started = orca.started.length;
+    const started = starts().length;
     s.want("squad", "fx/demo", "running", { by: "resume-squad" });
     await tick();
     expect(JSON.parse(String(unitRow(s, "u9-ext-archived").doc)).revalidated).toBeUndefined();
@@ -209,10 +258,11 @@ describe("squad suspend and resume (U158)", () => {
     seedPicks(s, "demo");
     await tick(3);
     expect(builders(s).filter((b) => held.includes(b))).toEqual([]);   // nothing held was dispatched
-    const thinker = orca.started.slice(started).find((x) => x.wt.includes("thinker"));
-    expect(thinker?.args.join(" ")).toContain('held (why "revalidate after resume") until you check the plan');
-    const lead = orca.started.slice(started).find((x) => x.wt.includes("lead"));
-    expect(lead?.args.join(" ")).not.toContain("revalidate after resume");
+    const thinker = starts().slice(started).find((x) => x.name.includes("thinker"));
+    expect(thinker?.prompt).toContain('held (why "revalidate after resume") until you check the plan');
+    const lead = starts().slice(started).find((x) => x.name.includes("lead"));
+    expect(lead).toBeDefined();
+    expect(lead?.prompt).not.toContain("revalidate after resume");
 
     // The Thinker finds the plan still valid and releases one hold: that unit is ready again.
     writeFileSync(join(s.root, ".loop-migrated"), "");

@@ -7,7 +7,6 @@ import { copyFileSync, cpSync, mkdtempSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { LoopActuator, type Fulfiller } from "../../bin/loop/core/actuator.ts";
-import { FakeBackend as FakeOrca } from "../../bin/loop/fakes/orca.ts";
 import { importConfig } from "../../bin/loop/db/import-config.ts";
 import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
 import { importJson } from "../../bin/loop/db/import-json.ts";
@@ -21,6 +20,7 @@ import requests from "../../bin/loop/reconcilers/requests.ts";
 import { open as askOpen, answer } from "../../bin/loop/messages/questions.ts";
 import { exportJson } from "../../bin/loop/db/export-json.ts";
 import { buildBoard } from "../../bin/board/board-data.ts";
+import { seed, startable } from "./contract-seed.ts";
 
 const FIXTURE = join(import.meta.dir, "..", "fixtures", "loop", "state");
 const ROOT = join(import.meta.dir, "..", "..");
@@ -343,53 +343,50 @@ describe("the loop dispatches a ready Builder (no poke)", () => {
 // The production order through a real tick: the decider, ready, requests, then the fulfillers,
 // on a copy of tests/fixtures/loop/state with the fixture accounts and conventions.
 const fulfillers = await load<Fulfiller>(DIRS.fulfil);
-function rig(s: Store) {
-  const orca = new FakeOrca();
-  const act = new LoopActuator({ orca, fulfillers: fulfillers.filter((f) => f.kinds) });
-  const loop = new Loop(s, { observers: [], reconcilers: [picker, ready, requests, ...fulfillers] }, act, { projects: () => ["fx"] });
-  loop.boot(T);
-  const tick = async (at: number) => { process.env.DS_NOW = String(at); const r = await loop.tick(at); await act.drain(); return r; };
-  return { orca, tick };
-}
-function fullFixture(): Store {
-  const root = mkdtempSync(join(tmpdir(), "zzloop-")); temps.push(root);
-  cpSync(FIXTURE, root, { recursive: true });
-  copyFileSync(join(ROOT, "tests", "fixtures", "loop", "accounts.tsv"), join(root, "accounts.tsv"));
+// The seeded squad off Orca (tests/loop/contract-seed.ts) with the fixture accounts and conventions.
+function fullFixture() {
+  const r = seed({ caps: { turn_confirm: "native" } }), s = r.s;
+  copyFileSync(join(ROOT, "tests", "fixtures", "loop", "accounts.tsv"), join(r.d, "accounts.tsv"));
   const conv = mkdtempSync(join(tmpdir(), "zzconv-")); temps.push(conv);
   cpSync(join(ROOT, "conventions"), conv, { recursive: true });
-  const s = open(root); stores.push(s);
-  importJson(s);
+  importJson(s);   // again, now with accounts.tsv: the accounts it observes
   approvePlan(s, DEMO_PLAN);
-  importConfig(s, root, conv);
-  s.upsert("observed_workers", { project: "fx", wt: LEAD }, { state: "idle", observed_at: T });
-  return s;
+  importConfig(s, r.d, conv);
+  const on = startable(r);
+  s.upsert("observed_workers", { project: "fx", wt: r.wt("lead") }, { state: "idle", observed_at: T });
+  return { r, s, ...on };
 }
-const leadPokes = (o: FakeOrca) => o.of("poke").filter((c) => c.args[0] === LEAD).map((c) => String(c.args[1]));
+function rig(f: ReturnType<typeof fullFixture>) {
+  const real = new LoopActuator({ orca: f.r.orca, backends: f.r.backends, fulfillers: fulfillers.filter((x) => x.kinds) });
+  const loop = new Loop(f.s, { observers: [], reconcilers: [picker, ready, requests, ...fulfillers] }, real, { projects: () => ["fx"] });
+  loop.boot(T);
+  const tick = async (at: number) => { process.env.DS_NOW = String(at); f.r.at(at); const x = await loop.tick(at); await real.drain(); return x; };
+  return { tick };
+}
 
 describe("ready dispatch end to end", () => {
   test("wish one tick, start the next, the Lead told once, never again", async () => {
-    const s = fullFixture(), { orca, tick } = rig(s);
+    const f = fullFixture(), { s, starts, told } = f, { tick } = rig(f);
     for (const h of [U3, "u6-takes-u5", "u8-waits", "u9-ext-archived"]) s.db.run("UPDATE units SET hold = 1 WHERE slug = ?", [h]);
     s.db.run("UPDATE units SET status = 'done' WHERE slug = ?", [U2]);
     await tick(T);
     const w = s.db.query("SELECT * FROM members WHERE project = 'fx' AND squad = 'demo' AND role = 'builder' AND suffix = ?").get(U4) as Row;
     expect(w.want).toBe("running");
-    expect(orca.of("role-start").length).toBe(0);   // the decider runs before ready's write
+    expect(starts()).toEqual([]);   // the decider runs before ready's write
     await tick(T + 1);
-    const start = orca.of("role-start");
+    const start = starts();
     expect(start.length).toBe(1);
-    expect(start[0].args[6]).toBe(`ds-fx-builder-${U4}-demo`);
-    expect(String(start[0].args[3])).toContain("Work the assigned unit of squad demo as the builder");
+    expect(start[0].name).toBe(`ds-fx-builder-${U4}-demo`);
+    expect(start[0].prompt).toContain("Work the assigned unit of squad demo as the builder");
     expect(s.get("units", { project: "fx", squad: "demo", slug: U4 })).toMatchObject({ status: "dispatched" });
     for (let i = 2; i < 8; i++) await tick(T + i);
-    expect(orca.of("role-start").length).toBe(1);
-    const told = leadPokes(orca);
-    expect(told.length).toBe(1);
-    expect(told[0]).toContain(`builder ${U4} you requested has started`);
+    expect(starts().length).toBe(1);
+    expect(told().length).toBe(1);
+    expect(told()[0]).toContain(`builder ${U4} you requested has started`);
   });
 
   test("no room or no max_builders slot leaves the wish idle: no start, no second wish", async () => {
-    const s = fullFixture(), { orca, tick } = rig(s);
+    const f = fullFixture(), { s, starts } = f, { tick } = rig(f);
     for (const h of [U3, "u6-takes-u5", "u8-waits", "u9-ext-archived"]) s.db.run("UPDATE units SET hold = 1 WHERE slug = ?", [h]);
     s.upsert("config", { project: "fx", file: "limits.conf", key: "max_builders" }, { value: "1", observed_at: T });
     // One live Builder holds the only slot: wished running, never observed (its status says so).
@@ -399,7 +396,7 @@ describe("ready dispatch end to end", () => {
     await tick(T);
     await tick(T + 1);
     expect(s.db.query("SELECT * FROM members WHERE role = 'builder' AND suffix = ?").get(U4) as Row).toMatchObject({ want: "running", status: "wanted" });
-    expect(orca.of("role-start").length).toBe(0);
+    expect(starts()).toEqual([]);
     expect(s.get("units", { project: "fx", squad: "demo", slug: U4 })?.status).toBe("planned");
     expect(s.get("picks", { member: (s.db.query("SELECT id FROM members WHERE role = 'builder' AND suffix = ?").get(U4) as Row).id })?.reason).toMatch(/^WAIT slot: /);
     await tick(T + 2);
@@ -407,27 +404,27 @@ describe("ready dispatch end to end", () => {
     // The slot frees (the fixture's done u1 Builder still counts as live): the same wish starts, once.
     s.upsert("config", { project: "fx", file: "limits.conf", key: "max_builders" }, { value: "3", observed_at: T + 3 });
     await tick(T + 3);
-    expect(orca.of("role-start").map((c) => c.args[6])).toEqual([`ds-fx-builder-${U4}-demo`]);
+    expect(starts().map((c) => c.name)).toEqual([`ds-fx-builder-${U4}-demo`]);
   });
 
   test("a loop restart between wish and start still gives one Builder", async () => {
-    const s = fullFixture();
-    const first = rig(s);
+    const f = fullFixture(), { s, starts } = f;
+    const first = rig(f);
     for (const h of [U3, "u6-takes-u5", "u8-waits", "u9-ext-archived"]) s.db.run("UPDATE units SET hold = 1 WHERE slug = ?", [h]);
     s.db.run("UPDATE units SET status = 'done' WHERE slug = ?", [U2]);
     await first.tick(T);
-    expect(first.orca.of("role-start").length).toBe(0);
-    const second = rig(s);   // the loop restarts: fresh boot, same rows
+    expect(starts()).toEqual([]);
+    const second = rig(f);   // the loop restarts: fresh boot, same rows
     await second.tick(T + 1);
     await second.tick(T + 2);
-    expect(second.orca.of("role-start").length).toBe(1);
+    expect(starts().length).toBe(1);
     expect(s.db.query("SELECT COUNT(*) AS n FROM members WHERE role = 'builder' AND suffix = ?").get(U4)).toEqual({ n: 1 });
   });
 
   test("a failed start is told once and never retried by the loop", async () => {
-    const s = fullFixture(), { orca, tick } = rig(s);
+    const f = fullFixture(), { r, s, told } = f, { tick } = rig(f);
     process.env.DS_LOOP_SEND_TRIES = "1";
-    orca.fail("role-start", { code: 1, out: "", err: "boom" });
+    r.fail("terminal.create", "boom");
     for (const h of [U3, "u6-takes-u5", "u8-waits", "u9-ext-archived"]) s.db.run("UPDATE units SET hold = 1 WHERE slug = ?", [h]);
     s.db.run("UPDATE units SET status = 'done' WHERE slug = ?", [U2]);
     await tick(T);
@@ -436,9 +433,8 @@ describe("ready dispatch end to end", () => {
     expect(String(w.want_result)).toStartWith("failed: ");
     await tick(T + 2);
     await tick(T + 3);
-    expect(orca.of("role-start").length).toBe(1);
-    const told = leadPokes(orca);
-    expect(told.length).toBe(1);
-    expect(told[0]).toContain(`builder ${U4} you requested could not be started`);
+    expect(r.of("terminal.create").length).toBe(1);
+    expect(told().length).toBe(1);
+    expect(told()[0]).toContain(`builder ${U4} you requested could not be started`);
   });
 });

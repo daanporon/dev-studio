@@ -4,7 +4,7 @@
 // fresh-start guard, call ledger and poke-terminal), each with its reason; actuator.test.ts runs the rest
 // on the run-free contract seed (tests/loop/contract-seed.ts).
 import { beforeAll, afterAll, afterEach, describe, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LoopActuator, type Exec, type Fulfiller, type Picker } from "../../bin/loop/core/actuator.ts";
@@ -49,6 +49,7 @@ function tmp(): string { const d = mkdtempSync(join(tmpdir(), "zzloop-")); temps
 function imported(): Store {
   const d = tmp();
   cpSync(FIXTURE, d, { recursive: true });
+  copyFileSync(join(import.meta.dir, "..", "fixtures", "loop", "run", "demo-orca.json"), join(d, "fx", "squads", "demo.json"));   // the squad on its Run (U17f)
   const s = open(d);
   stores.push(s);
   importJson(s);
