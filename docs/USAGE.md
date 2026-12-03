@@ -845,6 +845,13 @@ tooltip); **show N finished** adds the rest, and the board's Work units box shar
 tab, in the box, full screen or on a phone, opens that member's inbox over the chat. Escape closes only
 the topmost layer.
 
+**The Overview tab.** In the full-screen squad view the member tabs start with **Overview**, also for a
+squad with one member. It shows that squad's own Flow (its cards by stage, merged ones under Merged) over
+the squad page's boxes (Questions, Crew, documents, units and the rest), in place of the chat, the right
+panel and **Squad ▸**. A Flow card or a unit row opens the unit over the chat, and a question opens its
+answer window on top. A member tab brings the chat back. Opening a chat or switching squads lands on a
+member, never on Overview. The boxed chat, the phone and the Studio have no Overview.
+
 **Attach files in the Chat panel.** The 📎 button (or a paste into the box, or a drop anywhere on the
 panel) attaches up to 4 files, each uploaded at once. Three kinds are taken:
 
