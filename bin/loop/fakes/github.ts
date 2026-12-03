@@ -23,6 +23,7 @@ export type FakeGithub = {
   repos: Map<string, FakeRepo>;
   calls: string[];          // every query asked, in order
   rateLimit: number;        // answer the next N requests with a rate limit
+  viewer?: string;          // the login each answer's `viewer` names; unset: no viewer
   budget: { limit: number; cost: number; remaining: number; resetAt: string }; // each answer's rateLimit
   broken: Set<string>;      // owner/name answered with a partial error
   failing: Set<number>;     // PR numbers whose `pr<N>` alias fails with an INTERNAL error
@@ -89,7 +90,7 @@ export function fakeGithub(repos: Map<string, FakeRepo>): FakeGithub {
         fake.rateLimit--;
         return { code: 1, stdout: '{"message":"API rate limit exceeded for user ID 1."}', stderr: "gh: API rate limit exceeded for user ID 1. (HTTP 403)\n" };
       }
-      const data: Record<string, any> = { rateLimit: { ...fake.budget } };
+      const data: Record<string, any> = { rateLimit: { ...fake.budget }, ...(fake.viewer ? { viewer: { login: fake.viewer } } : {}) };
       const errors: any[] = [];
       const blocks = [...query.matchAll(/(\w+): repository\(owner: ("[^"]*"), name: ("[^"]*")\)/g)];
       blocks.forEach((b, i) => {
