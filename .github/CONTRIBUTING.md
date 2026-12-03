@@ -25,6 +25,13 @@ the types. The `pr-title` workflow runs it on every PR into `main`. In a Claude 
 `githooks/gh-text-check` runs it before a `gh pr create` or `gh pr edit` with a title, or a `gh pr merge` with a
 subject, and refuses `gh pr create --fill` with no title (see "Leak hooks").
 
+## Docs
+
+A PR that changes what a user sees or does (a command, a flag, a board page or tab, a setting, a default, a flow)
+updates the matching doc in the same PR. `AGENTS.md`, "Verify", says which doc covers what. When no doc applies,
+the PR body says `Docs: none — <why>`. `tests/docs-rules.sh` fails when a `.claude/commands/ds-*.md` command is not
+named in `docs/USAGE.md`.
+
 ## Leak hooks
 
 Every commit and push runs `tests/leak-guard.sh`, which keeps private words, personal addresses, host names and
