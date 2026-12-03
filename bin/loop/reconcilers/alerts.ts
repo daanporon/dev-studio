@@ -7,6 +7,10 @@
 //      with spend), else over unit_spend_max, gets ONE alert on its squad (key
 //      unit-tokens.<topic>.<unit>, episode unit-spent). The `episodes` kinds unit-spend and runaway
 //      and the episode unit-tokens held cache_write figures (the retired unit_token_max): not read.
+//      While that card is unanswered and the spend reaches unit_spend_stop_x x the figure it was raised
+//      at (0 = off), the unit's Builder gets one manual member pause (by `runaway`), one card
+//      (runaway_pause) naming Resume and one message to the Lead; a resume re-bases the mark, so the
+//      next pause needs that multiple of the spend at resume.
 //   8. picker entries: a source:"picker" entry (observed_pickers) whose picker is gone gets ONE
 //      `picker` request {op: resolve, id, squad, reason}, which the actuator (U11) carries out as
 //      `squad-state.sh resolve-question`. Gone: its picker closed (a tool_result in the transcript,
@@ -68,7 +72,8 @@ import { liveCtx } from "./compaction.ts";
 import { skillsOf } from "./account-skills.ts";
 import { STRAY_KIND } from "./members.ts";
 import { REFUSAL_KIND } from "../io/refusals.ts";
-import { paused } from "../pause/pause.ts";
+import { pause, paused } from "../pause/pause.ts";
+import { sendMessage } from "../messages/messages.ts";
 import { headOf } from "../squad/pr-ready.ts";
 import { envInt } from "../core/tick.ts";
 import { allDone } from "../pause/wake.ts";
@@ -123,6 +128,7 @@ function weightedSpend(store: Store): (wt: string) => number {
 
 const mega = (n: number) => `${Math.floor(n / 1_000_000)}.${Math.floor(n / 100_000) % 10}M`;
 const RUNAWAY_KIND = "runaway_unit";
+const RUNAWAY_PAUSE_KIND = "runaway_pause";
 export const MERGE_CARD = "merge_card";
 const hours = (s: number) => (s >= 3600 ? `${(s / 3600).toFixed(1)}h` : `${Math.max(1, Math.round(s / 60))}min`);
 
@@ -147,8 +153,9 @@ export function unitSpend(store: Store, project: string, u: Row, now: number, re
   return full && figure > 0 ? figure : null;
 }
 
-// The `runaway-w` mark of a unit's card: the spend it was raised at, and the spend last seen while up.
-type RunawayMark = { raised: number; now: number };
+// The `runaway-w` mark of a unit's card: the spend it was raised at, the spend last seen while up, and
+// whether the loop paused the Builder on it (cleared, with a new `raised`, once the Builder runs again).
+type RunawayMark = { raised: number; now: number; paused?: boolean };
 function runawayMark(r: Row | null): RunawayMark | null {
   if (!r) return null;
   try { return JSON.parse(String(r.state)) as RunawayMark; } catch { return null; }
@@ -160,9 +167,32 @@ function runawayCard(store: Store, project: string, squad: string, slug: string)
   return rows.some((r) => { try { const a = JSON.parse(String(r.doc)) as Row; return a.kind === RUNAWAY_KIND && a.squad === squad && a.unit === slug; } catch { return false; } });
 }
 
+// An unanswered card on a unit that kept spending: pause its Builder once, say so on a card, tell the Lead.
+// Null when there is no Builder member to pause.
+function stopRunaway(ctx: TickCtx, u: Row, raised: number, spent: number, x: number): Action[] | null {
+  const { store, project, now } = ctx, squad = String(u.squad), slug = String(u.slug);
+  const m = store.db.query("SELECT suffix FROM members WHERE project = ? AND squad = ? AND wt = ? AND role = 'builder' AND COALESCE(want, '') != 'gone' ORDER BY id DESC LIMIT 1")
+    .get(project, squad, String(u.builder_wt)) as { suffix: string | null } | null;
+  if (!m) return null;
+  const suffix = String(m.suffix ?? ""), who = suffix ? `builder-${suffix}` : "builder";
+  const figures = `${mega(spent)} weighted tokens, ${x}x or more of the ${mega(raised)} its spend card was raised at`;
+  try {
+    pause(store, { scope: "member", project, squad, role: "builder", suffix }, { source: "manual", by: "runaway" }, now);
+  } catch { return null; }                          // a suspended squad: nothing to pause
+  sendMessage(store, { to: { project, squad, role: "lead", suffix: "" }, from: { project, squad, role: "loop", suffix: "", member: null },
+    subject: `Builder paused for spend: ${slug}`,
+    body: `The loop paused ${who} (unit ${slug}): it has spent ${figures}, and the card was not answered. Do not restart or replace it; the operator resumes it from the board.`,
+    key: `unit-stop:${squad}/${slug}:${raised}` }, now);
+  return alertAction(store, { project, squad, key: `unit-stop.${squad}.${slug}`, episode: `unit-stop@${raised}`, title: "Builder paused for spend", unit: slug, card: RUNAWAY_PAUSE_KIND,
+    text: `The loop paused ${who} of ${squad} (unit ${slug}): it has spent ${figures}, and that card was not answered. Its journal checkpoint is taken first; the worktree and branch stay. ` +
+      `What you can do: check its terminal or journal, then press Resume on that Builder on the board (or /ds-resume).`,
+    option: "got it", why: "the Builder stays paused until you resume it", fields: { suffix, spend: spent } });
+}
+
 export function runawayUnits(ctx: TickCtx): Action[] {
   const { store, project, now } = ctx, out: Action[] = [];
   const x = limitInt(store, project, "unit_token_x", 3), max = limitInt(store, project, "unit_spend_max", 60_000_000);
+  const stopX = limitInt(store, project, "unit_spend_stop_x", 2);
   // Live squads only, as the sweep reads squads/*.json and never the archive.
   const units = store.db.query(`SELECT u.squad, u.slug, COALESCE(u.tier, 'hard') AS tier, u.builder_wt, u.status, u.pr FROM units u
     JOIN squads s ON s.project = u.project AND s.topic = u.squad
@@ -187,7 +217,16 @@ export function runawayUnits(ctx: TickCtx): Action[] {
     const mk = store.get("episodes", mark), seen = runawayMark(mk);
     const open = runawayCard(store, project, String(u.squad), String(u.slug));
     if (open) {                                     // the card is up: remember the spend it was last seen at
-      store.upsert("episodes", mark, { squad: String(u.squad), episode_key: String(mk?.episode_key ?? "unit-spent"), count: Number(mk?.count ?? 1), state: JSON.stringify({ raised: seen?.raised ?? spent, now: spent }), source: "loop", observed_at: now });
+      // A mark still reading paused here was resumed: the next stop counts from the spend at resume.
+      const raised = seen && !seen.paused ? seen.raised : spent;
+      const save = (stopped: boolean) => store.upsert("episodes", mark, { squad: String(u.squad), episode_key: String(mk?.episode_key ?? "unit-spent"), count: Number(mk?.count ?? 1),
+        state: JSON.stringify({ raised, now: spent, ...(stopped ? { paused: true } : {}) }), source: "loop", observed_at: now });
+      if (stopX <= 0 || spent < stopX * raised) { save(false); continue; }
+      store.tx(() => {
+        const acts = stopRunaway(ctx, u, raised, spent, stopX);
+        save(!!acts);
+        out.push(...(acts ?? []));
+      });
       continue;
     }
     // "looked at it" holds until the spend doubles from where it was answered; then once more.
@@ -489,6 +528,11 @@ export function alertGone(store: Store, project: string, a: Row, now = Math.floo
   if (/^loop-stall-\d+$/.test(id)) return "loop stalls are shown on the board's loop line now";
   // U232: a poke-capped card clears once the member did what the poke asked.
   if (a.kind === "poke_unanswered") return pokeSettled(store, project, a);
+  // The card of a spend pause clears once that Builder runs again, or its unit is not running.
+  if (a.kind === RUNAWAY_PAUSE_KIND) {
+    if (store.get("units", { project, squad: String(a.squad ?? ""), slug: String(a.unit ?? "") })?.status !== "dispatched") return "the unit is no longer running";
+    return paused(store, { project, squad: String(a.squad), role: "builder", suffix: String(a.suffix ?? "") }) ? false : "the Builder was resumed";
+  }
   // U232: a runaway card (or one from before it had a kind, by its text) clears once its unit is not running.
   const old = text.match(/^unit (\S+) of (\S+) has spent/);
   const runaway = a.kind === RUNAWAY_KIND ? [String(a.squad ?? ""), String(a.unit ?? "")] : old ? [old[2], old[1]] : null;

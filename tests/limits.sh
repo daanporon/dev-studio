@@ -50,7 +50,7 @@ if "$L" set proj nosuchkey 1 >/dev/null 2>&1; then fail=$((fail+1)); echo "  FAI
 SHOW="$("$L" show proj)"
 has "show: key, value and source" "$SHOW" "context_compact          130000       override"
 has "show: default row" "$SHOW" "context_warn             100000       default"
-for k in compact_mode_lead compact_mode_thinker compact_mode_builder auto_compact_builder unit_spend_max; do has "show lists $k" "$SHOW" "$k"; done
+for k in compact_mode_lead compact_mode_thinker compact_mode_builder auto_compact_builder unit_spend_max unit_spend_stop_x; do has "show lists $k" "$SHOW" "$k"; done
 if "$L" set proj unit_token_max 20000000 >/dev/null 2>&1; then pass=$((pass+1)); else fail=$((fail+1)); echo "  FAIL: legacy unit_token_max refused" >&2; fi
 "$L" rm proj unit_token_max >/dev/null
 has "show: env row" "$(DS_SWEEP_LIMIT_PCT=98 "$L" show proj)" "limit_pct                98           env"
