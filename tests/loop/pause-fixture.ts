@@ -32,7 +32,8 @@ const launched = (l: string): string | null => {
   return l.includes("claude --") ? l : null;
 };
 
-export function fixture(role = "builder", suffix = "task") {
+// `opts`: the fixture actuator's own options (a test's tracker, linear-tracker U4).
+export function fixture(role = "builder", suffix = "task", opts: Partial<ConstructorParameters<typeof LoopActuator>[0]> = {}) {
   const root = tempRoot("pause-lifecycle-");
   const found = Object.fromEntries(ENV.map((k) => [k, process.env[k]]));
   onTestEnd(() => { for (const k of ENV) { if (found[k] === undefined) delete process.env[k]; else process.env[k] = found[k]; } });
@@ -109,7 +110,7 @@ export function fixture(role = "builder", suffix = "task") {
   // An actuator on this fake (a case that reopens the store makes a second one, as a loop restart does).
   const actuator = (o: Partial<ConstructorParameters<typeof LoopActuator>[0]> = {}) =>
     new LoopActuator({ orca, backends, fulfillers: [pauseLifecycle, member], pick: async () => ({ agent: "claude", model: "opus", account: "system", effort: null }), ...o });
-  const act = actuator();
+  const act = actuator(opts);
   const ctx = (): TickCtx => ({ store, project: "p", tick: at, now: at++, fired: [], poked: new Set() });
   const tick = async () => { const c = ctx(); await observer.run(c); pauseResume.run(c); for (const a of await pauseLifecycle.run(c) ?? []) await act.act(a, c); for (const a of await decider.run(c) ?? []) await act.act(a, c); await act.drain(); };
   const checkpoint = () => {
