@@ -868,6 +868,19 @@ const CLAUDE_REFILLS: Record<string, string> = {
   five_hour: "session", seven_day: "weekly",
   seven_day_overage_included: "weekly_model", seven_day_opus: "weekly_model", seven_day_sonnet: "weekly_model",
 };
+/** One entry of the generic usage limits. */
+type Limit = { id: string; label: string; window: string; used_pct: number | null; resets_at: number | null };
+const word = (v: unknown): v is string => typeof v === "string" && v !== "";
+const numOrNone = (v: unknown): boolean => v == null || (typeof v === "number" && Number.isFinite(v));
+const usedPct = (v: unknown): number | null => typeof v === "number" ? Math.round(Math.min(Math.max(v, 0), 100)) : null;
+/** Claude's named windows, read when an answer has no `limits` list: key, id, label, window. */
+const CLAUDE_WINDOWS: [string, string, string, string][] = [
+  ["five_hour", "session", "5-hour", "session"],
+  ["seven_day", "weekly_all", "7-day · all models", "weekly"],
+  ["seven_day_opus", "weekly_scoped:opus", "7-day · Opus", "weekly"],
+  ["seven_day_sonnet", "weekly_scoped:sonnet", "7-day · Sonnet", "weekly"],
+  ["seven_day_overage_included", "weekly_scoped:fable", "7-day · Fable", "weekly"],
+];
 /** An ISO time or epoch s/ms as epoch s; null when absent or unreadable. */
 function epochOf(v: unknown): number | null {
   if (typeof v === "number" && Number.isFinite(v)) return Math.floor(v > 1e11 ? v / 1000 : v);
@@ -875,11 +888,14 @@ function epochOf(v: unknown): number | null {
   const t = Date.parse(v);
   return Number.isNaN(t) ? null : Math.floor(t / 1000);
 }
+/** A free-resets or usage-limits answer that could not be read. */
+const unknownReport = (now: number, reason?: string): Record<string, unknown> =>
+  reason ? { state: "unknown", reason, at: now } : { state: "unknown", at: now };
 /** The generic free-resets shape (conventions/backend.md `account-resets`) from a Claude usage answer's
  *  `cedar_ember`. No `cedar_ember`, `eligible:false` or a malformed one is `unknown` (with a reason when
  *  there is one), never `reported` with 0. Throws nothing. */
 export function claudeResets(d: unknown, now: number): Record<string, unknown> {
-  const unknown = (reason?: string) => reason ? { state: "unknown", reason, at: now } : { state: "unknown", at: now };
+  const unknown = (reason?: string) => unknownReport(now, reason);
   const c = isObj(d) ? d.cedar_ember : undefined;
   if (!isObj(c)) return unknown();
   if (c.eligible !== true) return unknown(typeof c.ineligible_reason === "string" && c.ineligible_reason ? c.ineligible_reason : "ineligible");
@@ -898,12 +914,46 @@ export function claudeResets(d: unknown, now: number): Record<string, unknown> {
   const count = grants.reduce((n, g) => n + (typeof g.left === "number" ? g.left : 0), 0);
   return { state: "reported", count, grants, at: now };
 }
+/** The generic usage-limits shape (conventions/backend.md `account-limits`) from a Claude usage answer:
+ *  its `limits` list, or, without one, the named windows that are there. An entry of another shape makes
+ *  the whole answer `unknown`/`malformed`; an answer with neither is `unknown`. Throws nothing. */
+export function claudeLimits(d: unknown, now: number): Record<string, unknown> {
+  const unknown = (reason?: string) => unknownReport(now, reason);
+  if (!isObj(d)) return unknown();
+  const limits: Limit[] = [];
+  if (Array.isArray(d.limits)) {
+    for (const e of d.limits) {
+      if (!isObj(e) || !word(e.kind) || !(e.group == null || word(e.group)) || !numOrNone(e.percent)) return unknown("malformed");
+      let model = "";
+      if (e.scope != null) {
+        const m = isObj(e.scope) ? e.scope.model : undefined;
+        if (!isObj(m) || !word(m.display_name)) return unknown("malformed");
+        model = m.display_name;
+      }
+      const window = word(e.group) ? e.group : e.kind;
+      const label = e.kind === "session" ? "5-hour" : e.kind === "weekly_all" ? "7-day · all models"
+        : e.kind === "weekly_scoped" && model ? `7-day · ${model}` : model ? `${window} · ${model}` : window;
+      limits.push({ id: model ? `${e.kind}:${model.toLowerCase()}` : e.kind, label, window, used_pct: usedPct(e.percent), resets_at: epochOf(e.resets_at) });
+    }
+  } else {
+    for (const [key, id, label, window] of CLAUDE_WINDOWS) {
+      const w = d[key];
+      if (w == null) continue;
+      if (!isObj(w)) return unknown("malformed");
+      const used = w.utilization ?? w.used_percentage;
+      if (!numOrNone(used)) return unknown("malformed");
+      limits.push({ id, label, window, used_pct: usedPct(used), resets_at: epochOf(w.resets_at) });
+    }
+    if (!limits.length) return unknown();
+  }
+  return { state: "reported", limits, at: now };
+}
 /** usage_fetch: `row` is "<session_pct>\t<session_reset>\t<weekly_pct>\t<weekly_reset>[\t<note>]". `expired`
  *  = the token's own expiresAt has passed (or a 401 on a file with no expiresAt): WHY usage is unknown;
  *  nothing is done about it — the token refreshes the next time Claude runs on that account. A 401 on a
  *  token that has not expired by its own expiresAt is `refused` (the endpoint said no; the login is fine).
- *  `resets` is the account's free-resets JSON from the same answer, or null when there was no readable
- *  answer (the last one read stays). */
+ *  `resets` and `limits` are the account's free-resets and usage-limits JSON from the same answer, or null
+ *  when there was no readable answer (the last one read stays). */
 /** An account's OAuth access token and its expiresAt (ms, "" when absent) from `<home>/.credentials.json`;
  *  `tok` is "" when there is none. `ended` is true when Claude Code ended the login: `claudeAiOauth.loginEnded`
  *  is a non-empty string, or `claudeAiOauth` is there with an empty access token and an empty refresh token.
@@ -935,9 +985,9 @@ async function claudeCurl(ctx: Ctx, tok: string, url: string, extra: string[], s
   const code = nl < 0 ? out : out.slice(nl + 1), body = nl < 0 ? out : out.slice(0, nl);
   return { code: /^[1-5][0-9][0-9]$/.test(code) ? code : "000", body };
 }
-async function usageFetch(ctx: Ctx, home: string): Promise<{ row: string; resets: string | null }> {
+async function usageFetch(ctx: Ctx, home: string): Promise<{ row: string; resets: string | null; limits: string | null }> {
   const unknown = "-\t-\t-\t-", expired = "-\t-\t-\t-\texpired", refused = "-\t-\t-\t-\trefused", now = nowS(ctx.env);
-  const only = (row: string) => ({ row, resets: null });
+  const only = (row: string) => ({ row, resets: null, limits: null });
   const { tok, exp } = claudeToken(home);
   if (!tok) return only(unknown);
   if (tokenExpired(exp, now)) return only(expired);
@@ -962,7 +1012,7 @@ async function usageFetch(ctx: Ctx, home: string): Promise<{ row: string; resets
     fields = readTabs(rows[0], 4);
   } catch { return only(unknown); }
   const [s, sr, w, wr] = fields.map((f) => f || "-");
-  return { row: `${s}\t${isoEpoch(ctx.env, sr)}\t${w}\t${isoEpoch(ctx.env, wr)}`, resets: JSON.stringify(claudeResets(first, now)) };
+  return { row: `${s}\t${isoEpoch(ctx.env, sr)}\t${w}\t${isoEpoch(ctx.env, wr)}`, resets: JSON.stringify(claudeResets(first, now)), limits: JSON.stringify(claudeLimits(first, now)) };
 }
 /** A cached row is fresh when younger than the TTL and no window in its first line has reset since (a
  *  pre-reset 97% must not keep an account blocked for the rest of the TTL). */
@@ -1039,7 +1089,7 @@ async function museUsage(ctx: Ctx, dir: string, ttl: number, now: number, id: st
  *  `rateLimitResetCredits`. `credits: null` is a count with no detail rows (an empty list); the count is
  *  `availableCount` (the backend may cap the list). Absent or malformed is `unknown`. Throws nothing. */
 export function codexResets(s: unknown, now: number): Record<string, unknown> {
-  const unknown = (reason?: string) => reason ? { state: "unknown", reason, at: now } : { state: "unknown", at: now };
+  const unknown = (reason?: string) => unknownReport(now, reason);
   if (!isObj(s)) return unknown();
   if (typeof s.availableCount !== "number" || !Number.isFinite(s.availableCount)) return unknown("malformed");
   if (s.credits !== null && s.credits !== undefined && !Array.isArray(s.credits)) return unknown("malformed");
@@ -1056,6 +1106,36 @@ export function codexResets(s: unknown, now: number): Record<string, unknown> {
   }
   return { state: "reported", count: Math.max(0, Math.floor(s.availableCount)), grants, at: now };
 }
+/** The usage-limits shape (conventions/backend.md `account-limits`) from codex app-server's rate-limits
+ *  read: each window of each `rateLimitsByLimitId` bucket, or of `rateLimits` when there is no such map.
+ *  A window's length picks session or weekly as codexUsage's columns do. Throws nothing. */
+export function codexLimits(res: unknown, now: number): Record<string, unknown> {
+  const unknown = (reason?: string) => unknownReport(now, reason);
+  if (!isObj(res)) return unknown();
+  const map = res.rateLimitsByLimitId ?? (res.rateLimits == null ? null : { codex: res.rateLimits });
+  if (map === null) return unknown();
+  if (!isObj(map)) return unknown("malformed");
+  const limits: Limit[] = [];
+  for (const [limitId, snap] of Object.entries(map)) {
+    if (!isObj(snap)) return unknown("malformed");
+    const name = word(snap.limitName) ? snap.limitName : limitId;
+    for (const [k, dflt] of [["primary", "session"], ["secondary", "weekly"]] as const) {
+      const w = snap[k];
+      if (w == null) continue;
+      if (!isObj(w) || !numOrNone(w.usedPercent) || !numOrNone(w.windowDurationMins)) return unknown("malformed");
+      const mins = typeof w.windowDurationMins === "number" ? w.windowDurationMins : null;
+      limits.push({
+        id: `${limitId}:${k}`, label: mins === null ? name : `${name} · ${windowLength(mins)}`,
+        window: mins === null ? dflt : codexSlot(mins), used_pct: usedPct(w.usedPercent), resets_at: epochOf(w.resetsAt),
+      });
+    }
+  }
+  return { state: "reported", limits, at: now };
+}
+/** Up to 300 minutes is the session window, longer the weekly one. */
+const codexSlot = (mins: number): "session" | "weekly" => mins <= 300 ? "session" : "weekly";
+/** A window length in words: whole days as `N-day`, anything else as `N-hour` (one decimal at most). */
+const windowLength = (mins: number): string => mins % 1440 === 0 ? `${mins / 1440}-day` : `${Math.round(mins / 6) / 10}-hour`;
 /** The rate-limits read (codexCall's `account/rateLimits/read`): its result, or null on any failure. */
 async function codexRead(ctx: Ctx, cwd: string): Promise<unknown> {
   const r = await codexCall(ctx, cwd, "account/rateLimits/read");
@@ -1124,7 +1204,8 @@ async function codexCall(ctx: Ctx, cwd: string, method: string, params?: Record<
  *  account's folder env), with the muse row's cache file
  *  naming and the Claude rows' TTL, fail TTL and keepStale. Each window maps by its length: up to 300
  *  minutes is the session column, longer the weekly one (the free plan's 30-day window reads as weekly).
- *  The same answer writes `codex-default.resets.json` (read by `account-resets`); a failure leaves it. No
+ *  The same answer writes `codex-<id>.resets.json` and `codex-<id>.limits.json` (read by `account-resets`
+ *  and `account-limits`); a failure leaves them. No
  *  figures at all prints no row (unknown, never exhausted) plus one stderr line. */
 async function codexUsage(ctx: Ctx, dir: string, ttl: number, failTtl: number, now: number, id: string): Promise<string> {
   if (!Bun.which("codex", { PATH: ctx.env.PATH ?? "" })) return "";
@@ -1140,13 +1221,14 @@ async function codexUsage(ctx: Ctx, dir: string, ttl: number, failTtl: number, n
         const w = rl[k];
         if (!isObj(w)) continue;
         const mins = w.windowDurationMins;
-        const slot = typeof mins === "number" ? (mins <= 300 ? "session" : "weekly") : dflt;
+        const slot = typeof mins === "number" ? codexSlot(mins) : dflt;
         const at = epochOf(w.resetsAt);
         cols[slot] ??= [pct(w.usedPercent), at === null ? "-" : String(at)];
       }
       const [s, sr] = cols.session ?? ["-", "-"], [w, wr] = cols.weekly ?? ["-", "-"];
       fresh = `${s}\t${sr}\t${w}\t${wr}`;
       cache(`${dir}/codex-${id}.resets.json`, JSON.stringify(codexResets((res as Record<string, unknown>).rateLimitResetCredits, now)), "utf8");
+      cache(`${dir}/codex-${id}.limits.json`, JSON.stringify(codexLimits(res, now)), "utf8");
     }
     row = keepStale(f, fresh, now); cache(f, row);
     if (!isObj(rl)) ctx.err("orca adapter: codex usage unavailable (no login, error, timeout, or unexpected output)\n");
@@ -1156,9 +1238,10 @@ async function codexUsage(ctx: Ctx, dir: string, ttl: number, failTtl: number, n
 /** The host-wide usage cache dir (shared by every project's loop). */
 const usageDir = (env: Env): string => env.DS_USAGE_CACHE || `${env.XDG_CACHE_HOME || `${env.HOME}/.cache`}/dev-studio/account-usage`;
 /** Writes each row as it is known, so a stderr line (muse's, codex's) lands after the rows before it. A fetched
- *  Claude answer also writes that account's free resets to `claude-<id>.resets.json` beside the row (read by
- *  `account-resets`); a cached row or a failed fetch leaves that file as it is. The Codex row (and its
- *  `codex-default.resets.json`) comes from one cached `codex app-server` read (codexUsage). */
+ *  Claude answer also writes that account's free resets to `claude-<id>.resets.json` and its usage limits to
+ *  `claude-<id>.limits.json` beside the row (read by `account-resets` and `account-limits`); a cached row or a
+ *  failed fetch leaves those files as they are. A Codex row (and its two files) comes from one cached
+ *  `codex app-server` read (codexUsage). */
 export async function accountUsage(ctx: Ctx): Promise<void> {
   const env = ctx.env, dir = usageDir(env);
   const ttl = Number(env.DS_USAGE_TTL_S || "300"), failTtl = Number(env.DS_USAGE_FAIL_TTL_S || "60"), now = nowS(env);
@@ -1187,18 +1270,19 @@ export async function accountUsage(ctx: Ctx): Promise<void> {
       const got = await usageFetch(ctx, home);
       row = keepStale(f, got.row, now); cache(f, row);
       if (got.resets !== null) cache(`${dir}/claude-${id}.resets.json`, got.resets, "utf8");
+      if (got.limits !== null) cache(`${dir}/claude-${id}.limits.json`, got.limits, "utf8");
     }
     ctx.out(`claude\t${id}\t${row}\n`);
   }
   for (const [c, id] of others("muse")) ctx.out(await museUsage(c, dir, ttl, now, id));
   for (const [c, id] of others("codex")) ctx.out(await codexUsage(c, dir, ttl, failTtl, now, id));
 }
-/** RESET_STATES: the generic free-resets states; anything else read from a sidecar is `unknown`. */
-const RESET_STATES = new Set(["reported", "not_reported", "unknown"]);
-/** account-resets: "<agent>\t<account>\t<json>" per `account-list` account, from the sidecars the usage
- *  fetch writes; it calls no provider. Muse has no free resets to report (`not_reported`); a missing or
- *  unreadable sidecar (an account not fetched yet, a Codex whose read never worked) is `unknown`. */
-export async function accountResets(ctx: Ctx): Promise<void> {
+/** REPORT_STATES: the generic report states; anything else read from a sidecar is `unknown`. */
+const REPORT_STATES = new Set(["reported", "not_reported", "unknown"]);
+/** "<agent>\t<account>\t<json>" per `account-list` account, from the `<agent>-<id>.<ext>` sidecars the usage
+ *  fetch writes; it calls no provider. Muse has nothing of either kind to report (`not_reported`); a missing
+ *  or unreadable sidecar (an account not fetched yet, a Codex whose read never worked) is `unknown`. */
+async function sidecarReport(ctx: Ctx, ext: "resets.json" | "limits.json"): Promise<void> {
   const dir = usageDir(ctx.env);
   for (const l of await accountList(ctx)) {
     const [agent, id] = readTabs(l, 3);
@@ -1207,13 +1291,17 @@ export async function accountResets(ctx: Ctx): Promise<void> {
     if (agent === "muse") doc = { state: "not_reported" };
     else {
       try {
-        const d: unknown = JSON.parse(readFileSync(`${dir}/${agent}-${id}.resets.json`, "utf8"));
-        if (isObj(d) && typeof d.state === "string" && RESET_STATES.has(d.state)) doc = d;
+        const d: unknown = JSON.parse(readFileSync(`${dir}/${agent}-${id}.${ext}`, "utf8"));
+        if (isObj(d) && typeof d.state === "string" && REPORT_STATES.has(d.state)) doc = d;
       } catch { /* no sidecar: unknown */ }
     }
     ctx.out(`${agent}\t${id}\t${JSON.stringify(doc)}\n`);
   }
 }
+/** account-resets: each account's free limit resets. */
+export const accountResets = (ctx: Ctx): Promise<void> => sidecarReport(ctx, "resets.json");
+/** account-limits: every usage limit each account's provider reported. */
+export const accountLimits = (ctx: Ctx): Promise<void> => sidecarReport(ctx, "limits.json");
 /** account-list lines: each agent's accounts, its default first. */
 export async function accountList(ctx: Ctx): Promise<string[]> {
   return ["claude", "muse", "codex"].flatMap((agent) => accountRows(ctx.env, agent).map((l) => `${agent}\t${l}`));
@@ -1295,7 +1383,7 @@ export async function accountResetUse(ctx: Ctx, a: string[]): Promise<number> {
   else if (agent === "codex") got = await codexResetUse({ ...ctx, env: { ...ctx.env, ...accountEnv(ctx.env, "codex", id) } }, dir, grant, key);
   else return say("failed", `${agent} has no free resets`);
   if (got === null) { ctx.err(`account-reset-use: no answer from ${agent}; the claim is in doubt, retry with the same key\n`); return 1; }
-  if (RESET_STALE.has(got[0])) for (const ext of ["tsv", "resets.json"]) rmSync(`${dir}/${agent}-${id}.${ext}`, { force: true });
+  if (RESET_STALE.has(got[0])) for (const ext of ["tsv", "resets.json", "limits.json"]) rmSync(`${dir}/${agent}-${id}.${ext}`, { force: true });
   return say(got[0], got[1]);
 }
 
@@ -3882,6 +3970,12 @@ export const VERBS: Record<string, Verb> = {
     await accountResets(ctx);
     return 0;
   },
+  /** "<agent>\t<account>\t<json>" per account: every usage limit its provider reported
+   *  (conventions/backend.md), read from what the last `account-usage` fetched; no provider call. */
+  async "account-limits"(ctx) {
+    await accountLimits(ctx);
+    return 0;
+  },
   /** "<outcome>\t<detail>": uses one free reset grant (account-free-resets U4; the loop's account-reset
    *  fulfiller is its only caller). Exit 1 with no outcome when the provider gave no answer. */
   async "account-reset-use"(ctx, a) {
@@ -4084,7 +4178,7 @@ export const VERBS: Record<string, Verb> = {
 };
 
 /** Local process/config reads and the PR close need no orca, so they work during CLI repair. */
-const NO_CLI = new Set(["claude-config-dir", "agent-accounts", "pr-close", "account-list", "account-usage", "account-resets"]);
+const NO_CLI = new Set(["claude-config-dir", "agent-accounts", "pr-close", "account-list", "account-usage", "account-resets", "account-limits"]);
 export const PORTED = Object.keys(VERBS);
 
 /** Run one verb as orca.sh did: resolve the CLI first (except NO_CLI), then the verb on its own copy of the

@@ -77,6 +77,7 @@ case "$op" in
   claude-config-dir) : ;;                       # the default login: run with CLAUDE_CONFIG_DIR unset
   account-usage)  : ;;
   account-resets) : ;;
+  account-limits) : ;;
   limited)        : ;;
   inbox-wait-self) if [ -n "${STUB_MSG:-}" ]; then printf '%s\n' "$STUB_MSG"; fi ;;
   worktree-ensure) echo "wt_stub" ;;
@@ -585,6 +586,13 @@ check "account-resets: muse not_reported, codex and a never-fetched claude unkno
   "$(printf 'claude\tsystem\t{"state":"unknown"}\nmuse\tdefault\t{"state":"not_reported"}\ncodex\tdefault\t{"state":"unknown"}')" \
   "$(env -i DS_ORCA_CLI_BIN_DIR="$noorca/bin" PATH="${bun%/*}:/usr/bin:/bin" HOME="$tmp" DS_ORCA_DATA="$tmp/no-orca-data" DS_CLAUDE_HOME="$tmp/no-claude" DS_USAGE_CACHE="$tmp/usage-cache" \
     "$ROOT/bin/backend/orca.sh" account-resets 2>/dev/null)"
+# show-account-usage-limits U1: account-limits is in the contract and answers the same way with no CLI.
+# shellcheck disable=SC2016 # a literal, not an expansion
+check "conventions/backend.md documents account-limits" "1" "$(grep -c '^| `account-limits` |' "$ROOT/conventions/backend.md")"
+check "account-limits: muse not_reported, codex and a never-fetched claude unknown" \
+  "$(printf 'claude\tsystem\t{"state":"unknown"}\nmuse\tdefault\t{"state":"not_reported"}\ncodex\tdefault\t{"state":"unknown"}')" \
+  "$(env -i DS_ORCA_CLI_BIN_DIR="$noorca/bin" PATH="${bun%/*}:/usr/bin:/bin" HOME="$tmp" DS_ORCA_DATA="$tmp/no-orca-data" DS_CLAUDE_HOME="$tmp/no-claude" DS_USAGE_CACHE="$tmp/usage-cache" \
+    "$ROOT/bin/backend/orca.sh" account-limits 2>/dev/null)"
 # account-free-resets U4: account-reset-use is in the contract; it answers one outcome line, and an agent
 # with no free resets or a bad id is refused before any provider call (no login here, so none could run).
 # shellcheck disable=SC2016 # a literal, not an expansion
