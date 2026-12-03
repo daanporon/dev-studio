@@ -39,6 +39,21 @@ if (!TMUX) {
     },
   });
 
+  // A new pane's shell reads typed input only after its login profile: type a marker only its output holds, and wait
+  // for it with the next prompt under it. Input typed earlier is echoed by the tty first, so the output that follows
+  // shares the prompt's line.
+  const shellReady = async (id: string) => {
+    expect((await main.call("terminal.send", { id, text: "echo shell-ready-$((31+1))", submit: true })).ok).toBe(true);
+    const prompt = /shell-ready-32\n[$#]/;
+    let text = "";
+    for (let i = 0; i < 100 && !prompt.test(text); i++) {
+      await Bun.sleep(100);
+      const r = await main.call("terminal.read", { id });
+      if (r.ok) text = r.text;
+    }
+    expect(text).toMatch(prompt);
+  };
+
   describe("the tmux backend's own parts", () => {
     test("one session per group: two members of a squad share it, the meta survives a reread", async () => {
       const a = await main.call("terminal.create", { cwd: dir, label: "lead", group: "sq.one", env: { DS_GEN: "g1" } });
@@ -112,6 +127,7 @@ if (!TMUX) {
     test("a faint prompt suggestion is not read as text (U20b)", async () => {
       const t = await main.call("terminal.create", { cwd: dir, label: "faint" });
       if (!t.ok) throw new Error("create failed");
+      await shellReady(t.terminal.id);
       await main.call("terminal.send", { id: t.terminal.id, text: "printf '\\033[39m> \\033[2msuggest me\\033[22m\\033[0m\\ntyped\\n'", submit: true });
       let text = "";
       for (let i = 0; i < 50 && !/^typed$/m.test(text); i++) { await Bun.sleep(100); const r = await main.call("terminal.read", { id: t.terminal.id, screen: true }); if (r.ok) text = r.text + "\n"; }
@@ -125,8 +141,9 @@ if (!TMUX) {
       if (!t.ok) throw new Error("create failed");
       const id = t.terminal.id;
       const listed = async () => { const l = await main.call("terminal.list", {}); return l.ok ? l.terminals.find((x) => x.id === id) : undefined; };
-      // A fresh pane's shell may not have started yet (U32b): wait for it, as the reverse check below does.
-      // (at_shell is already true while the pane still reads "tmux", so wait on the command itself: the refusal names it.)
+      // A fresh pane's shell may not have started yet (U32b), and while its profile runs commands the foreground is
+      // theirs, so one "sh" reading proves nothing: wait for the prompt, then for the command the refusal names.
+      await shellReady(id);
       const fg = () => Bun.spawnSync([TMUX, "-N", "-S", sock, "list-panes", "-t", id, "-F", "#{pane_current_command}"]).stdout.toString().trim();
       for (let i = 0; i < 50 && fg() !== "sh"; i++) await Bun.sleep(100);
       expect(await listed()).toMatchObject({ id, at_shell: true });
