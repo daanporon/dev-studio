@@ -813,6 +813,18 @@ in its terminal — your reply is a normal turn, no wake needed — and the Lead
 answer down to the asker (`orchestration reply`). Only a genuinely cross-squad question
 lands in the Studio's own inbox. See `conventions/escalation.md`.
 
+**Answered review threads.** When a Builder has answered a review bot's thread on a unit PR (fixed, or
+disputed) and nothing else on the PR is left for it, the squad's Thinker rules first (`thinker_threads`, on by
+default, [`settings.md`](settings.md)). It agrees, and the loop replies on the thread as your `gh` login
+(`dev-studio: settled by the squad Thinker — <why>`) and resolves it; it rejects, and the Builder gets the
+reason and answers again (a second reject comes to you); or it passes the thread to you. The PR question waits
+while threads are with the Thinker or back with the Builder, then lists only yours: under **The Thinker asks
+you** the product calls, with its recommendation and why, and the threads that wait on you anyway (a person's
+thread, which the loop never rules or resolves, a second reject with both sides, a thread nobody ruled or
+answered within `thinker_rule_min`). A PR with nothing left for you raises no thread question. On the board,
+the unit's window shows **Settled by the Thinker (n)** under the PR line, folded, one line per thread with its
+link and why, and **Rejected by the Thinker (n)** for the threads sent back to the Builder.
+
 **Chat with a member from the board.** A squad row's **💬** button (next to its ⋯; it opens the squad's Thinker, the Lead when no Thinker runs), a crew member's **⋯ → chat** and a question card's
 **Chat with <asker>** open a Chat panel: that member's recent turns as the loop last read
 them (the newest 20, secrets redacted, tool calls as one muted line; a Muse member shows

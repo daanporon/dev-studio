@@ -29,7 +29,9 @@ you approve it; an `lfg` squad skips that step and logs its assumptions.\
 **Questions that reach you**\
 A stuck member asks its Lead, which answers, asks the Thinker, or asks you, with
 options and a recommendation. The other way round, `ds ask` or the board's
-Questions page puts a question to a running member and keeps the answer.\
+Questions page puts a question to a running member and keeps the answer. On a pull
+request, review-bot threads the Builder answered go to the Thinker first; its
+question to you lists only what is left for you.\
 → [Answer questions](docs/USAGE.md#answer-questions) ·
 [Ask an agent](docs/USAGE.md#ask-an-agent)
 

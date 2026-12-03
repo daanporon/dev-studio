@@ -58,6 +58,7 @@ import { effective, memberKey, paused, projection } from "../loop/pause/pause.ts
 import { laneNow, placeOf, queue, seatable, seats, unblockFirst, unlocksOf, type Unlocks } from "../loop/capacity/slot.ts";
 import { brakeView } from "../loop/capacity/pick.ts";
 import { focusSquad, focusValue, NO_FOCUS } from "../loop/squad/focus.ts";
+import { threadCard } from "../loop/squad/pr-ready.ts";
 import { flowLine, flowOf, type FlowEvent, type FlowPick, type FlowReview, type FlowUnit } from "./flow.ts";
 import { retestDue, openPrUnits, type Retest } from "../loop/squad/retest.ts";
 import { settle, type Finish } from "../loop/squad/squad-finish.ts";
@@ -2263,6 +2264,8 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
       const tier = tierLabel(x, bm, bf).replace(/^ /, "");
       const pr = (x?.pr ?? "") === "" ? null : prref(prNumber(x.pr));
       const h = health[`${topic}/${x?.slug}`] ?? null;
+      // review-thread-gate-routing U5: the PR row as the lifecycle finds it (the squad's repo, else the unit's own ref).
+      const prRow = pr ? obByNum.get(pr.num) ?? db.one("SELECT * FROM observed_prs WHERE project = ? AND ref = ? AND pr = ?", label, `${topic}/${slug}`, Number(pr.num)) : null;
       const reasons = typeof h?.reasons === "string" && h.reasons ? h.reasons : null;
       const active = us === "planned" || us === "dispatched";
       const waiting = active ? blockingForUnit(unitWaits, slug) : null;
@@ -2320,6 +2323,7 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
         waiting_on: waiting ? { id: waiting.id, title: waitTitle } : null,
         wait_until: null, wait_label: waitTitle ? `waiting · ${waitTitle}` : heldPlanned ? (x.hold_reason ? `held · ${x.hold_reason}` : "held") : planBlocked ? "ready, plan not approved" : null,
         reasons,
+        threads: prRow ? threadCard(db.s, label, topic, prRow, NOW()) : null,
         state,
         blocked_by: us === "planned" ? deps.filter((d) => !satisfied(d, slug)).map(blockedNote) : [],
         superseded_by: x?.superseded_by ?? null, into_merged: x?.into_merged ?? null, cancel_reason: x?.cancel_reason ?? null,

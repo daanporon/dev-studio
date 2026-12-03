@@ -235,6 +235,30 @@ scenarios that passed. When there is truly nothing to try by hand, the section i
   So does any **scope change** versus the approved plan (`conventions/escalation.md`). Minor
   bugs never loop.
 
+## Answered review threads: you rule
+
+The operator chose this on 3 Dec: you, not the operator, take the first call on a review bot's thread that a
+Builder answered. Once a unit PR has no blocker and its Builder has finished, the loop sends you one message
+(kind `threads`) listing each such thread: its link, the finding, the Builder's reply (`fixed` or `disputed`)
+and the command. Read the thread and the code it points at, then rule on every one, within `thinker_rule_min`
+minutes (default 60; after that the thread goes on the operator's question):
+
+`~/.dev-studio/bin/ds thread rule <pr> <thread-id> agree|reject|operator "<why>" [--recommend agree|reject]`
+
+- **agree**: the dispute is sound, or the fix is in the PR's head. The loop replies on the thread with your why
+  and resolves it on GitHub; never reply or resolve there yourself.
+- **reject**: the dispute is wrong or the fix is missing or incomplete. The loop sends your why to the Builder
+  (the Lead gets a copy), and the Builder's next tagged reply comes back to you. A second reject goes to the
+  operator with both sides, so write a why the Builder can act on.
+- **operator**: the answer is a product call (scope, behaviour, cost, a risk someone must accept) that the
+  approved plan does not settle. Give `--recommend agree|reject`; your why and recommendation appear on the PR
+  question under "The Thinker asks you". When the plan does settle it, rule yourself and cite the plan line in
+  the why.
+
+A thread a person opened or wrote in is never yours: the loop does not send it, `rule` refuses it, and only the
+operator closes it. `ds thread list <pr>` shows the rounds. The why is posted on GitHub, so keep it to one or
+two plain sentences with no host paths or private names.
+
 ## What you do not do
 
 - **You do not write a `spawn-squad` command for the operator.** When a new squad (feature or testing) should

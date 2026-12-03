@@ -3837,6 +3837,14 @@ const unitTitle = (u) => {
   }
   return slugWords(u.slug);
 };
+// The PR's answered review threads the squad's Thinker handled: the ones the loop settled on GitHub, and the ones
+// it sent back to the Builder, one line each with the thread link and the Thinker's why.
+function UnitThreads({ threads }) {
+  if (!threads) return null;
+  const list = (cls, title, rows, open) => rows.length > 0 && html`<details class=${"qdetails " + cls} open=${open}><summary>${title} (${rows.length})</summary><ul class="ud-list">${rows.map((t, i) => html`<li key=${i}>${t.url
+    ? html`<a href=${t.url} target="_blank" rel="noopener noreferrer">thread</a>` : "thread"}${t.why ? " — " + t.why : ""}</li>`)}</ul></details>`;
+  return html`${list("ud-settled", "Settled by the Thinker", threads.settled, false)}${list("ud-rejected", "Rejected by the Thinker", threads.rejected, true)}`;
+}
 // `ask` (the nkey of the unit's open question) and `onAsk` come from a Flow card; `onShow(member)` opens the squad and
 // marks the member's crew row; `onPlan(plan)` opens the plan viewer. All optional, so the Work units row opens the same window.
 function UnitDetails({ s, u, toast, onClose, ask, onAsk, onShow, onPlan, planOpen, card, openChat, chatOpen }) {
@@ -3877,6 +3885,7 @@ function UnitDetails({ s, u, toast, onClose, ask, onAsk, onShow, onPlan, planOpe
       <div class="mhd"><span class="ud-head"><span class="ud-title">${unitTitle(u)}</span><span class="ud-slug mono mut">${u.slug}${u.plan_unit ? " · plan " + u.plan_unit : ""}</span></span><span class="sp"></span><button class="btn sm mclose ud-close" autofocus onClick=${onClose}>✕</button></div>
       <div class="md">
         <div class="ud-status"><b class=${"ust " + String(u.state).replace(" ", "")}>${u.state}</b>${u.pr ? html` · <${PrChip} pr=${u.pr} />` : ""}${done && u.done_at ? html` · <span class="ud-merged">merged ${docAge(u.done_at)} ago</span>` : ""}${open && u.wait_label ? html` · <span class="ud-wait mut">${u.wait_label}</span>` : ""}</div>
+        <${UnitThreads} threads=${u.threads} />
         <dl>${rows.map(([c, k, v]) => html`<${React.Fragment} key=${c}><dt>${k}</dt><dd class=${c}>${v}</dd></${React.Fragment}>`)}</dl>
       </div>
       ${(canChat || canShow || canAnswer || (open && u.held) || open) && html`<div class="mhd ud-bar" style=${{ borderTop: "1px solid var(--line)", borderBottom: 0 }}>
