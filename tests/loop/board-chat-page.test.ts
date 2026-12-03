@@ -941,6 +941,75 @@ test("U3: opened for a question id, the folded line names it and the opened card
   expect(flat(questionView(openCard(p)))).toContain("Proceed now?");
 });
 
+test("folded-card fixes U2: paged, then all answered elsewhere: the next folded line names the new screen menu", () => {
+  const p = panel();
+  p.render();
+  p.setData({ ...idle, questions: [bq("q1"), bq("q2")] });
+  navFns(openCard(p))[1]();
+  expect(flat(cardOf(p.render()))).toContain("2 of 2");
+  p.setData({ ...idle, questions: [] });
+  p.render();
+  p.h.effects.find((f) => String(f).includes("setQOn(null)"))!();
+  p.render();
+  p.setData({ ...idle, questions: [bq("q3")], screen: { tail: menuTail, menu: 2, prompt: ["Proceed now?"], options: ["Yes", "No"], at: T, age_s: 1 } });
+  const root = p.render();
+  expect(dockOf(root)).toBe("folded");
+  expect(flat(lineBtn(root))).toContain("builder-x's screen shows a menu");
+});
+
+test("folded-card fixes U2: an open card holds its item while a blocking question and a screen menu arrive; folding drops the hold", async () => {
+  const p = panel();
+  p.render();
+  const q1 = bq("q1", { blocking: false }), q2 = bq("q2", { since: "2026-11-25T11:00:00Z" });
+  const screen = { tail: menuTail, menu: 2, prompt: ["Proceed now?"], options: ["Yes", "No"], at: T, age_s: 1 };
+  p.setData({ ...idle, questions: [q1] });
+  openCard(p);
+  p.setData({ ...idle, questions: [q2, q1] });
+  let root = p.render();
+  expect(flat(questionView(root))).toContain("Title q1");
+  expect(flat(cardOf(root))).toContain("2 of 2");
+  p.setData({ ...idle, questions: [q2, q1], screen });
+  root = p.render();
+  expect(flat(questionView(root))).toContain("Title q1");
+  expect(flat(cardOf(root))).toContain("3 of 3");
+  // Paging moves the hold.
+  navFns(root)[0]();
+  p.render();
+  p.setData({ ...idle, questions: [bq("q0"), q2, q1], screen });
+  root = p.render();
+  expect(flat(questionView(root))).toContain("Title q2");
+  expect(flat(cardOf(root))).toContain("3 of 4");
+  // Full size holds it too; folding drops the hold and the line names the menu.
+  navFns(root)[1]();
+  root = p.render();
+  expect(flat(questionView(root))).toContain("Title q1");
+  pressFold(p);
+  root = p.render();
+  expect(flat(lineBtn(root))).toContain("builder-x's screen shows a menu");
+  expect(flat(questionView(openCard(p)))).toContain("Proceed now?");
+});
+
+test("folded-card fixes U2: a tap on the held card answers that question; a held item answered elsewhere falls back", async () => {
+  const p = panel();
+  p.render();
+  const q1 = bq("q1", { blocking: false }), screen = { tail: menuTail, menu: 2, prompt: ["Proceed now?"], options: ["Yes", "No"], at: T, age_s: 1 };
+  p.setData({ ...idle, questions: [q1] });
+  openCard(p);
+  p.setData({ ...idle, questions: [bq("q2"), q1], screen });
+  const view = questionView(p.render());
+  await fnIn(nodes(qoptions(p, view)).find((n) => n.strings.startsWith("<button key="))!)();
+  expect(p.answers.map((a) => a[2])).toEqual(["q1"]);
+  const root = p.render();
+  expect(dockOf(root)).toBe("folded");
+  expect(flat(lineBtn(root))).toContain("builder-x's screen shows a menu");
+  const g = panel();
+  g.render();
+  g.setData({ ...idle, questions: [q1] });
+  openCard(g);
+  g.setData({ ...idle, questions: [bq("q2")], screen });
+  expect(flat(questionView(g.render()))).toContain("Proceed now?");
+});
+
 test("U2: a terminal-only picker shows its text and Open Screen to answer, no answer buttons", () => {
   const p = panel();
   p.render();
