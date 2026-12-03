@@ -258,6 +258,11 @@ export const ANSWERED_BY = `(SELECT MIN(an.id) FROM messages an WHERE an.reply_t
 export const ANSWERED = `(m.replied_at IS NOT NULL OR ${ANSWERED_BY} IS NOT NULL)`;
 /** Waiting for a reply: a question nobody answered, to a running receiver, from an asker still waiting. */
 export const WAITING = `(m.needs_reply = 1 AND NOT ${ANSWERED} AND ${RECEIVER_RUNNING} AND ${ASKER_WAITING})`;
+/** The receiver of `m` is paused: its `pause_members` row is `paused` (a `pausing` or `resuming` one is not). */
+export const RECEIVER_PAUSED = `EXISTS (SELECT 1 FROM pause_members pm WHERE pm.project = m.project AND pm.squad = m.squad
+  AND pm.role = m.to_role AND pm.suffix = COALESCE(m.to_suffix, '') AND pm.state = 'paused')`;
+/** Held: unread or waiting mail to a paused member. It is read on resume, so it is held, not late. */
+export const HELD = `(((${UNREAD}) OR (${WAITING})) AND ${RECEIVER_PAUSED})`;
 /** Ended: still open as a row (unacked, or a question with no answer) but not countable. An answered question is history. */
 export const ENDED = `(m.to_role != 'operator' AND NOT (${UNREAD}) AND NOT (${WAITING}) AND (m.read_at IS NULL OR (m.needs_reply = 1 AND NOT ${ANSWERED})))`;
 

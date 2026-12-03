@@ -350,9 +350,9 @@ html{scrollbar-gutter:stable} html:has(.modal){overflow:hidden;overscroll-behavi
 .mbox.chat.view{display:grid;grid-template-columns:180px minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto auto} .mbox.chat.view.with-panel{grid-template-columns:180px minmax(0,1fr) 280px} .mbox.chat.view.dock-full{grid-template-rows:auto auto 0 minmax(0,1fr) auto}
 .mbox.chat.view>*{grid-column:2;min-width:0} .mbox.chat.view>.mhd{grid-column:1/-1;grid-row:1} .mbox.chat.view>.chat-tabs{grid-row:2} .mbox.chat.view>.chat-wrap{grid-row:3} .mbox.chat.view>.chat-dock{grid-row:4;min-height:44px} .mbox.chat.view>.chat-dock.open{max-height:55vh} .mbox.chat.view>.qfoot{grid-row:5}
 .mbox.chat.view>.chat-side{grid-column:1;grid-row:2/-1;border-right:1px solid var(--line)} .mbox.chat.view>.chat-panel{grid-column:3;grid-row:2/-1;border-left:1px solid var(--line)} .chat-side,.chat-panel{min-height:0;overflow:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:6px;padding:8px} .chat-side>*,.chat-panel>*{flex:none}
-.chat-side .chat-mi{min-height:36px;font:600 12px var(--mono)} .chat-side .chat-mi[aria-current="true"]{border-color:var(--line);background:var(--panel2)} .chat-side .chat-mi>.msg-badge,.chat-side .chat-mi>.chat-ask{flex:none}
+.chat-side .chat-mi{min-height:36px;font:600 12px var(--mono)} .chat-side .chat-mi[aria-current="true"]{border-color:var(--line);background:var(--panel2)} .chat-side .chat-mi>.chat-ask{flex:none}
 .chat-panel .box{margin:0} .chat-unit{display:flex;align-items:center;gap:6px;flex-wrap:wrap} .chat-ubtn{flex:1 1 100%;display:flex;gap:8px;align-items:baseline;justify-content:space-between;min-width:0;text-align:left;white-space:normal;border-color:transparent;background:transparent} .chat-utitle{min-width:0;overflow-wrap:anywhere} .chat-ubtn .ust{flex:none} .chat-otherprs .prchip{margin:0 6px 4px 0} .chat-mailrow{display:flex;align-items:center;justify-content:space-between;width:100%;border-color:transparent;background:transparent} .chat-onboard{align-self:flex-start}
-.chat-tab .chat-mail{position:relative;cursor:pointer} .chat-tab .chat-mail::after{content:"";position:absolute;inset:-9px -4px} .chat-over .modal{z-index:56} .chat-over .mbox.chat>.mhd{flex-wrap:wrap} #ask-dialog{z-index:58}
+.chat-over .modal{z-index:56} .chat-over .mbox.chat>.mhd{flex-wrap:wrap} #ask-dialog{z-index:58}
 .chat-q{display:flex;flex-direction:column;gap:8px;padding:4px 0} .chat-q h3{margin:0;font-size:15px} .chat-qnav{flex:none;display:flex;align-items:center;gap:4px;white-space:nowrap;font:12px var(--mono);color:var(--dim)}
 .chat-qprompt{font:13px/1.45 var(--sans);white-space:pre-wrap;overflow-wrap:anywhere} .chat-qprompt.md{white-space:normal} .chat-qopt{display:block;width:100%;text-align:left;min-height:44px;white-space:normal} .chat-qesc{align-self:flex-start;background:none;border:0;color:var(--dim);font:12px var(--mono);text-decoration:underline;cursor:pointer;padding:8px 0}
 .chat-ask{color:var(--amber);font-weight:700;margin-left:4px}
@@ -2759,7 +2759,7 @@ function QOptions({ n, val, rec, termOnly, onPick, disabled }) {
 // only reads GET api/messages, so opening it never marks a message read or acks it.
 function msgTime(t) { return t ? new Date(t * 1000).toLocaleString() : "-"; }
 function msgAge(sec) { const h = sec / 3600; return h >= 1 ? Math.round(h) + " h" : Math.max(1, Math.round(sec / 60)) + " min"; }
-// U1: the rows the counts mean. `show` is "open" (the unread and waiting rows) or "all"; it starts as Open when
+// U1: the rows the counts mean. `show` is "open" (the unread, waiting and held rows) or "all"; it starts as Open when
 // anything is open, else All, and the header counts come from the same SQL as the squad chip and the member badge.
 function MessagesPanel({ project, topic, wt, label, onClose }) {
   const [data, setData] = useState(null);
@@ -2770,7 +2770,7 @@ function MessagesPanel({ project, topic, wt, label, onClose }) {
     try {
       const r = await fetch(url); const j = await r.json(); if (!r.ok) { setErr(j.error || "failed"); return; }
       setErr(""); setData(j);
-      if (show === null) setShow(j.unread + j.reply_due > 0 ? "open" : "all");
+      if (show === null) setShow(j.unread + j.reply_due + (j.held || 0) > 0 ? "open" : "all");
     } catch (e) { setErr(String(e)); }
   };
   useEffect(() => { load(); const t = setInterval(load, 5000); return () => clearInterval(t); }, [url]);
@@ -2778,16 +2778,17 @@ function MessagesPanel({ project, topic, wt, label, onClose }) {
   const mode = show === null ? "open" : show;
   return html`<div class="modal chat-modal" onClick=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
     <div class="mbox chat">
-      <div class="mhd">${wt ? "Inbox" : "Messages"} · ${label}<span class="mut" data-msg-counts> · ${data ? data.unread + " unread · " + data.reply_due + " waiting for a reply" + (data.ended ? " · " + data.ended + " to or from ended members (not counted)" : "") : ""} · view only</span><span class="sp"></span>
+      <div class="mhd">${wt ? "Inbox" : "Messages"} · ${label}<span class="mut" data-msg-counts> · ${data ? data.unread + " unread · " + data.reply_due + " waiting for a reply" + (data.held ? " · " + data.held + " held for paused members" : "") + (data.ended ? " · " + data.ended + " to or from ended members (not counted)" : "") : ""} · view only</span><span class="sp"></span>
         <button class=${"btn sm" + (mode === "open" ? " on" : "")} data-msg-show="open" onClick=${() => { setData(null); setShow("open"); }}>Open</button>
         <button class=${"btn sm" + (mode === "all" ? " on" : "")} data-msg-show="all" onClick=${() => { setData(null); setShow("all"); }}>All</button>
         <button class="btn sm mclose" onClick=${onClose}>✕</button></div>
       <div class="msg-list">${err ? html`<div class="mut">${err}</div>` : list.length ? list.map((m) => html`<div key=${m.id} class=${"msg" + (m.state === "unread" || m.state === "waiting" ? " unread" : m.state === "ended" || m.state === "answered" ? " ended" : "")}>
         <div class="mh"><span class="sj">${m.subject}</span><span>${m.from} → ${m.to}</span><span>sent ${msgTime(m.sent_at)}</span>
           <span class=${m.read_at ? "" : "un"}>${m.read_at ? "read " + msgTime(m.read_at) : "unread"}</span>
-          ${m.needs_reply && html`<span class=${m.reply_due ? "due" : ""}>${m.reply_due ? "reply due" : m.state === "answered" ? "answered" : "replied " + msgTime(m.replied_at)}</span>`}
+          ${m.needs_reply && html`<span class=${m.reply_due && m.state !== "held" ? "due" : ""}>${m.reply_due ? "reply due" : m.state === "answered" ? "answered" : "replied " + msgTime(m.replied_at)}</span>`}
           ${m.state === "unread" && html`<span class="due" data-msg-state="unread">unread ${msgAge(m.waited_s)}</span>`}
           ${m.state === "waiting" && html`<span class="due" data-msg-state="waiting">waiting for a reply ${msgAge(m.waited_s)}</span>`}
+          ${m.state === "held" && html`<span data-msg-state="held">held — member paused</span>`}
           ${m.state === "ended" && html`<span data-msg-state="ended">${m.ended_why}</span>`}
           ${m.state === "answered" && html`<span class="mut" data-msg-state="answered">answered in #${m.answered_by}</span>`}</div>
         <div class="bd">${m.body}</div></div>`) : html`<div class="mut">${data ? "no messages" : "loading"}</div>`}</div>
@@ -3052,7 +3053,7 @@ const chatDraftFiles = (project, topic, wt) => (Array.isArray(chatDraft(project,
   .filter((f) => f && typeof f.id === "string" && typeof f.url === "string").slice(0, CHAT_IMAGES);
 const chatNewReply = (project, m) => m.reply_at != null && lstore.get(chatSeenKey(project, m.wt), m.reply_at) < m.reply_at;
 const chatMailTip = (m) => m.unread + " unread · " + m.reply_due + " waiting for a reply";
-const chatMemberAria = (m, mail, fresh) => m.label + (mail > 0 ? ", " + mail + " mail" : "") + (fresh ? ", new reply" : "");
+const chatMemberAria = (m, fresh) => m.label + (fresh ? ", new reply" : "");
 // The member a chat lands on in a squad (chat-mode-squad-switching U3): the live member with `role` when there is one, else
 // its Thinker, else its Lead, each unsuffixed first. A squad switch passes the shown member's role; SquadChat passes none.
 const squadLanding = (s, role) => {
@@ -3061,24 +3062,24 @@ const squadLanding = (s, role) => {
   return (role && of(role)) || of("thinker") || of("lead");
 };
 const landingName = (m) => (m && m.role === "lead" ? "Lead" : "Thinker");
-// The chat's squad switcher entries, {key, project, topic, wt?, name, mail, ask, fresh, s?}: every adopted Studio first ("Studio · <label>"
+// The chat's squad switcher entries, {key, project, topic, wt?, name, ask, fresh, s?}: every adopted Studio first ("Studio · <label>"
 // on the all-projects board), then each squad of the board, in its order, that is not suspended or on hold and has a live Thinker
-// or Lead. The shown squad is always listed. mail = its members' unread + reply_due; ask = an open question; fresh (the Studio
-// only) = a reply newer than this browser's seen mark.
+// or Lead. The shown squad is always listed. ask = an open question; fresh (the Studio only) = a reply newer than this
+// browser's seen mark.
 const chatSquads = (board, project, topic) => {
   const multi = !board.project, here = (p, t) => p === project && t === topic;
   const out = (board.studio || []).filter((st) => st.wt && (st.adopted || here(st.label, "_studio"))).map((st) => ({ key: st.label + "/_studio", project: st.label, topic: "_studio",
-    wt: st.wt, name: multi ? "Studio · " + st.label : "Studio", mail: (st.unread || 0) + (st.reply_due || 0), ask: false, fresh: chatNewReply(st.label, st) }));
+    wt: st.wt, name: multi ? "Studio · " + st.label : "Studio", ask: false, fresh: chatNewReply(st.label, st) }));
   for (const s of board.squads || []) {
     if (!here(s.label, s.topic) && (suspendedLike(s) || !squadLanding(s))) continue;
     out.push({ key: s.label + "/" + s.topic, project: s.label, topic: s.topic, name: s.topic + (multi ? " · " + s.label : ""), s,
-      mail: (s.members || []).reduce((n, m) => n + (m.unread || 0) + (m.reply_due || 0), 0), ask: (s.questions || []).length > 0, fresh: false });
+      ask: (s.questions || []).length > 0, fresh: false });
   }
-  if (!out.some((e) => here(e.project, e.topic))) out.push({ key: project + "/" + topic, project, topic, name: topic === "_studio" ? (multi ? "Studio · " + project : "Studio") : topic, mail: 0, ask: false, fresh: false });
+  if (!out.some((e) => here(e.project, e.topic))) out.push({ key: project + "/" + topic, project, topic, name: topic === "_studio" ? (multi ? "Studio · " + project : "Studio") : topic, ask: false, fresh: false });
   return out;
 };
 // The full-screen squad view's right panel (U4): the shown squad's units, its other open PRs, the members with open mail
-// and its documents. `members` are the chat's tabs (the crew), so the counts are the tabs' own.
+// and its documents. `members` are the chat's tabs (the crew); the Mail box names those with open mail, with no number.
 function ChatSquadPanel({ s, members, loaded, onUnit, onInbox, onBoard, onPlan, toast }) {
   const unitPrs = new Set((s.units || []).filter((u) => u.pr).map((u) => u.pr.num));
   const otherPrs = (s.prs || []).filter((p) => !unitPrs.has(p.num) && p.status !== "merged" && p.status !== "closed");
@@ -3087,7 +3088,7 @@ function ChatSquadPanel({ s, members, loaded, onUnit, onInbox, onBoard, onPlan, 
     <div class="box chat-units"><h3>Units</h3>${(s.units || []).length ? s.units.map((u) => html`<div key=${u.slug} class="chat-unit">
       <button type="button" class="btn chat-ubtn" title=${u.slug} onClick=${() => onUnit(u.slug)}><span class="chat-utitle">${unitTitle(u)}</span><span class=${"ust " + String(u.state).replace(" ", "")}>${u.state}</span></button>${u.pr && html`<${PrChip} pr=${u.pr} />`}</div>`) : html`<div class="mut">No units yet</div>`}</div>
     ${otherPrs.length > 0 && html`<div class="box chat-otherprs"><h3>Other open PRs</h3>${otherPrs.map((p) => html`<${PrChip} key=${p.num} pr=${p} />`)}</div>`}
-    <div class="box chat-mailbox"><h3>Mail</h3>${mailed.length ? mailed.map((m) => html`<button key=${m.wt} type="button" class="btn chat-mailrow" title=${chatMailTip(m)} onClick=${() => onInbox(m)}><span class="chat-swlabel">${m.label}</span><span class="msg-badge">${m.unread + m.reply_due}</span></button>`) : html`<div class="mut">${loaded ? "No open mail" : "Loading…"}</div>`}</div>
+    <div class="box chat-mailbox"><h3>Mail</h3>${mailed.length ? mailed.map((m) => html`<button key=${m.wt} type="button" class="btn chat-mailrow" title=${chatMailTip(m)} onClick=${() => onInbox(m)}><span class="chat-swlabel">${m.label}</span></button>`) : html`<div class="mut">${loaded ? "No open mail" : "Loading…"}</div>`}</div>
     <${Docs} s=${s} onPlan=${onPlan} toast=${toast} closed=${s.status === "done"} atArchive=${true} />
     <button type="button" class="btn sm chat-onboard" onClick=${onBoard}>Open on board ↗</button>
   </aside>`;
@@ -3364,7 +3365,6 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   // The members to show: the live crew in the Crew box's order; the shown member always has a tab (first when it is not in `crew`).
   const members = topic === "_studio" ? [] : crew.some((m) => m.wt === shown.wt) ? crew : [{ wt: shown.wt, label: shown.label, role: null, unread: 0, reply_due: 0, reply_at: null }, ...crew];
   const multi = members.length >= 2;
-  const mail = (m) => m.unread + m.reply_due;
   const tabId = (i) => "chat-tab-" + i;
   const shownAt = Math.max(0, members.findIndex((m) => m.wt === shown.wt));
   const tabKey = (e) => {
@@ -3375,14 +3375,13 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
     e.preventDefault(); els[j].focus();
   };
   const dot = (m) => chatNewReply(project, m) && html`<span class="chat-new" title="New reply" aria-hidden="true"></span>`;
-  const badge = (n, tip) => n > 0 && html`<span class="msg-badge" title=${tip}>${n}</span>`;
   const ask = (m) => m.asks > 0 && html`<span class="chat-ask" title="Has an open question" aria-label="open question">?</span>`;
   // The squad switcher (U3): the shown squad's name in the title, its menu the Studio and the running squads with their markers.
   const sqs = board ? chatSquads(board, project, topic) : [], sqHere = sqs.find((e) => e.project === project && e.topic === topic);
-  const sqOthers = sqs.filter((e) => e !== sqHere), sqMail = sqOthers.reduce((n, e) => n + e.mail, 0), sqAsk = sqOthers.some((e) => e.ask);
+  const sqOthers = sqs.filter((e) => e !== sqHere), sqAsk = sqOthers.some((e) => e.ask);
   const sqName = sqHere ? sqHere.name : topic === "_studio" ? "Studio · " + project : topic;
-  const sqAria = (e) => e.name + (e.mail > 0 ? ", " + e.mail + " mail" : "") + (e.ask ? ", open question" : "") + (e.fresh ? ", new reply" : "");
-  const sqMarks = (e) => html`<span class="chat-swlabel">${e.name}</span>${badge(e.mail, "mail for this squad's members")}${e.ask && html`<span class="chat-ask" title="Has an open question" aria-label="open question">?</span>`}${e !== sqHere && e.fresh && html`<span class="chat-new" title="New reply" aria-hidden="true"></span>`}`;
+  const sqAria = (e) => e.name + (e.ask ? ", open question" : "") + (e.fresh ? ", new reply" : "");
+  const sqMarks = (e) => html`<span class="chat-swlabel">${e.name}</span>${e.ask && html`<span class="chat-ask" title="Has an open question" aria-label="open question">?</span>`}${e !== sqHere && e.fresh && html`<span class="chat-new" title="New reply" aria-hidden="true"></span>`}`;
   // The squad column shows with the Studio too; the panel, the ⋯ menu and what opens over the chat are the shown squad's.
   const view = full && wide && !!board;
   const squad = board && topic !== "_studio" ? (board.squads || []).find((s) => s.label === project && s.topic === topic) : null;
@@ -3390,8 +3389,6 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   const unit = unitAt && squad ? (squad.units || []).find((u) => u.slug === unitAt) : null;
   unitOn.current = !!unit; inboxOn.current = !!inbox;
   const openInbox = (m) => { setMenu(false); setInbox({ wt: m.wt, label: m.label }); };   // the switcher's menu would stay drawn over it
-  const mailBadge = (m) => mail(m) > 0 && html`<span class="msg-badge chat-mail" role="button" tabindex="0" title=${chatMailTip(m)} aria-label=${"Open " + m.label + "'s inbox, " + mail(m) + " open"}
-    onClick=${(e) => { e.stopPropagation(); openInbox(m); }} onKeyDown=${(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); openInbox(m); } }}>${mail(m)}</span>`;
 const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click opens
     ? (qItems.length > 1 || !(qCur.prompt || []).length ? shown.label + "'s screen shows a menu" : qCur.prompt[qCur.prompt.length - 1])
     : shown.label + " asks: " + qCur.title;
@@ -3401,15 +3398,15 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
       onDrop=${(e) => { if (dragHas(e)) { e.preventDefault(); setDrag(false); attach(e.dataTransfer.files); } }}>
       <div class="mhd"><span class="chat-lead">Chat · </span>${board
         ? html`<span class="chat-sw"><button class="btn chat-sqbtn" ref=${swBtn} aria-haspopup="menu" aria-expanded=${menu ? "true" : "false"} title="Switch squad"
-            aria-label=${"Switch squad, shown " + sqName + (sqMail > 0 ? ", " + sqMail + " mail elsewhere" : "") + (sqAsk ? ", open question elsewhere" : "")}
-            onClick=${() => setMenu(!menu)}><span class="chat-swlabel">${sqName}</span> ▾${badge(sqMail, "mail in the other squads")}${sqAsk && html`<span class="chat-ask" title="Another squad has an open question" aria-label="open question elsewhere">?</span>`}</button>
+            aria-label=${"Switch squad, shown " + sqName + (sqAsk ? ", open question elsewhere" : "")}
+            onClick=${() => setMenu(!menu)}><span class="chat-swlabel">${sqName}</span> ▾${sqAsk && html`<span class="chat-ask" title="Another squad has an open question" aria-label="open question elsewhere">?</span>`}</button>
           ${menu && html`<div class="chat-menu chat-sqmenu" role="menu" aria-label="Squads">${sqs.map((e) => html`<button key=${e.key} class="btn chat-mi" role="menuitemradio" aria-checked=${e === sqHere ? "true" : "false"}
             aria-label=${sqAria(e)} onClick=${() => switchSquad(e)}>${sqMarks(e)}</button>`)}</div>`}</span>`
         : html`<span class="chat-swlabel">${sqName}</span>`}${topic !== "_studio" && !multi && html`<span class="chat-sep"> · </span><span class="chat-who">${shown.label}</span>`}<span class="mut chat-sub">${data && data.agent ? " · " + data.agent : ""}${data && data.source === "screen" ? " · screen tail" : ""}</span><span class="sp"></span>${view && squad && html`<button type="button" class=${"btn sm chat-panelbtn" + (panelOn ? " on" : "")} aria-expanded=${panelOn ? "true" : "false"} title=${panelOn ? "Hide the squad panel" : "Show the squad panel"} onClick=${togglePanel}>Squad ▸</button>`}${full && !phone && squad && html`<${SquadMenu} key=${project + "/" + topic} s=${squad} toast=${toast} onChat=${(c) => openChat({ ...c, focus: true })} onLeave=${onClose} />`}${!phone && html`<button type="button" class="btn sm chat-fullbtn" aria-pressed=${full ? "true" : "false"} title=${full ? "Leave full screen" : "Full screen"} aria-label=${full ? "Leave full screen" : "Full screen"} onClick=${toggleFull}>${full ? "⤡" : "⛶"}</button>`}<button class="btn sm mclose" onClick=${onClose}>✕</button></div>
       ${view && html`<nav class="chat-side" aria-label="Squads">${sqs.map((e) => html`<button key=${e.key} type="button" class="btn chat-mi" aria-current=${e === sqHere ? "true" : undefined} aria-label=${sqAria(e)} title=${e.name} onClick=${() => switchSquad(e)}>${sqMarks(e)}</button>`)}</nav>`}
       ${multi && html`<div class="chat-tabs" role="tablist" aria-label="Members of this squad" ref=${tabs} onKeyDown=${tabKey}>${members.map((m, i) => html`<button key=${m.wt} id=${tabId(i)} class=${"chat-tab" + (m.wt === shown.wt ? " on" : "")} role="tab"
-        aria-selected=${m.wt === shown.wt ? "true" : "false"} tabindex=${m.wt === shown.wt ? 0 : -1} title=${m.label} aria-label=${chatMemberAria(m, mail(m), m.wt !== shown.wt && chatNewReply(project, m))}
-        onClick=${() => switchTo(m)}><span class="chat-swlabel">${m.label.length > 14 ? m.label.slice(0, 13) + "…" : m.label}</span>${mailBadge(m)}${ask(m)}${m.wt !== shown.wt && dot(m)}</button>`)}</div>`}
+        aria-selected=${m.wt === shown.wt ? "true" : "false"} tabindex=${m.wt === shown.wt ? 0 : -1} title=${m.label} aria-label=${chatMemberAria(m, m.wt !== shown.wt && chatNewReply(project, m))}
+        onClick=${() => switchTo(m)}><span class="chat-swlabel">${m.label.length > 14 ? m.label.slice(0, 13) + "…" : m.label}</span>${ask(m)}${m.wt !== shown.wt && dot(m)}</button>`)}</div>`}
       <div class="chat-wrap"><div class="chat-log" ref=${log} onScroll=${onScroll} role=${multi ? "tabpanel" : undefined} aria-labelledby=${multi ? tabId(shownAt) : undefined}>${showScreen
         ? html`<pre class="chat-screen" aria-label="Live screen">${scr.tail || "(blank screen)"}</pre><span class="chat-time chat-screen-at">${scr.age_s == null ? "not read yet" : "read " + chatAge(scr.age_s) + " ago"}</span>`
         : rows.length ? rows.map((r, i) => chatTurn(r, data.source, i, (n) => chatImgUrl(project, topic, n), { project, reload: load, edit: editSend }, data.file_bytes))
@@ -3455,7 +3452,7 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
         </div>
         ${err && html`<span class="err">${err}</span>`}${note && html`<span class="info">${note}</span>`}
       </div>
-      ${panel && html`<${ChatSquadPanel} key=${project + "/" + topic} s=${squad} members=${members} loaded=${!!data} onUnit=${setUnitAt} onInbox=${(m) => setInbox({ wt: m.wt, label: m.label })} onBoard=${() => onBoard(project, topic)} onPlan=${onPlan} toast=${toast} />`}
+      ${panel && html`<${ChatSquadPanel} key=${project + "/" + topic} s=${squad} members=${members} loaded=${!!data} onUnit=${setUnitAt} onInbox=${openInbox} onBoard=${() => onBoard(project, topic)} onPlan=${onPlan} toast=${toast} />`}
     </div>
     ${(unit || inbox) && html`<div class="chat-over" ref=${over}>${unit
       ? html`<${UnitDetails} key=${unit.slug} s=${squad} u=${unit} toast=${toast} onClose=${() => setUnitAt("")} onShow=${onShowMember} onPlan=${onPlan} planOpen=${planOpen} openChat=${openChat} />`
@@ -5579,18 +5576,18 @@ function App() {
   const M = data.machine;
   const MT = M && (M.worst || M);   // the host the Machine tile and summary show: the worst one when there are side hosts
   // Header Studio button(s) (chat-with-studio U1): one per `studio` entry of board.json, opening ChatPanel on topic _studio.
-  // Mail badge = the Crew box's unread + reply_due; the dot = a reply newer than this browser's seen mark (b:chat-seen:<project>/<wt>);
+  // The dot = a reply newer than this browser's seen mark (b:chat-seen:<project>/<wt>);
   // a first visit with no mark takes reply_at as the mark, so only a later reply raises it. Settings is not rendered host-wide,
   // so there the buttons end the header.
   const studioBtns = (data.studio || []).map((st) => {
-    const k = chatSeenKey(st.label, st.wt), mail = (st.unread || 0) + (st.reply_due || 0);
+    const k = chatSeenKey(st.label, st.wt);
     let seen = lstore.get(k, null);
     if (seen == null && st.reply_at != null) { lstore.set(k, st.reply_at); seen = st.reply_at; }
     const dot = st.reply_at != null && seen != null && st.reply_at > seen;
     const name = data.project ? "Studio" : "Studio · " + st.label;
     return html`<button key=${"studio-" + st.label} class="btn sm studio-btn" disabled=${!st.adopted}
       title=${st.adopted ? "Chat with this project's Studio" : "the loop has not adopted this project's Studio terminal yet — see the studio.adopt card"}
-      onClick=${() => openChat({ project: st.label, topic: "_studio", wt: st.wt, label: "Studio" })}>💬 ${name}${mail > 0 && html`<span class="msg-badge" title=${st.unread + " unread · " + st.reply_due + " waiting for a reply"}>${mail}</span>`}${dot && html`<span class="studio-dot" title="new reply" aria-label="new reply"></span>`}${st.working && html`<span class="mut studio-work"> working</span>`}</button>`;
+      onClick=${() => openChat({ project: st.label, topic: "_studio", wt: st.wt, label: "Studio" })}>💬 ${name}${dot && html`<span class="studio-dot" title="new reply" aria-label="new reply"></span>`}${st.working && html`<span class="mut studio-work"> working</span>`}</button>`;
   });
   const openMachine = () => { setMachOpen(true); lstore.set("b:machine", true); setTimeout(() => { const el = document.getElementById("machine"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 50); };
   const DD = doctorDot(data.doctor);

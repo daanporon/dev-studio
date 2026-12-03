@@ -45,7 +45,7 @@ import { blockingForUnit, discussedAt, entryOf, list, pressing, pressRefused, qu
 import { promptTitle } from "../lib/permission-prompt.ts";
 import { DEFAULTS as BRIEFING_DEFAULTS, gaveUp as briefingGaveUp, localDate, nextSlot, parseDays, parseTime, scheduleSince } from "../loop/reconcilers/briefing.ts";
 import { limit, limitEnv } from "../loop/settings/limits.ts";
-import { ANSWERED, ANSWERED_BY, ENDED, RECEIVER_RUNNING, UNREAD, WAITING } from "../loop/messages/messages.ts";
+import { ANSWERED, ANSWERED_BY, ENDED, HELD, RECEIVER_PAUSED, RECEIVER_RUNNING, UNREAD, WAITING } from "../loop/messages/messages.ts";
 import { askedList, newAnswerCount, type AskState } from "../loop/messages/asked.ts";
 import { creditsNotice, liveHolds } from "../loop/capacity/credits.ts";
 import { LOGIN_ENDED, liveLoginHolds } from "../loop/capacity/login.ts";
@@ -3679,10 +3679,13 @@ export function questionsPage(o: { project: string; squad: string; before?: numb
 }
 
 // U278 + U1 (unread-counts-mismatch): the message rows (U45) per receiver of one squad, counted with the shared
-// predicates of messages.ts (UNREAD, WAITING, ENDED): mail to or from an ended member is shown, never counted.
+// predicates of messages.ts (UNREAD, WAITING, HELD, ENDED): mail to or from an ended member is shown, never counted,
+// and mail to a paused member counts only as `held`.
 // Counted from the rows alone, so a View never changes them; a loop.db before migration 0045 has no table and
 // reads as none. Cached per db handle and squad for the one build.
-type MsgCount = { unread: number; reply_due: number; ended: number };
+type MsgCount = { unread: number; reply_due: number; held: number; ended: number };
+const MSG_SUMS = `SUM(${UNREAD} AND NOT ${RECEIVER_PAUSED}) AS unread, SUM(${WAITING} AND NOT ${RECEIVER_PAUSED}) AS reply_due, SUM(${HELD}) AS held, SUM(${ENDED}) AS ended`;
+const msgCount = (r: Row): MsgCount => ({ unread: Number(r.unread ?? 0), reply_due: Number(r.reply_due ?? 0), held: Number(r.held ?? 0), ended: Number(r.ended ?? 0) });
 const msgCache = new WeakMap<object, Map<string, Map<string, MsgCount>>>();
 function msgCounts(db: Db, project: string, squad: string): Map<string, MsgCount> {
   let per = msgCache.get(db);
@@ -3692,9 +3695,9 @@ function msgCounts(db: Db, project: string, squad: string): Map<string, MsgCount
   if (m) return m;
   m = new Map();
   try {
-    for (const r of db.all(`SELECT m.to_role, m.to_suffix, SUM(${UNREAD}) AS unread, SUM(${WAITING}) AS reply_due, SUM(${ENDED}) AS ended
+    for (const r of db.all(`SELECT m.to_role, m.to_suffix, ${MSG_SUMS}
       FROM messages m WHERE m.project = ? AND m.squad = ? GROUP BY m.to_role, m.to_suffix`, project, squad))
-      m.set(`${r.to_role}\0${r.to_suffix ?? ""}`, { unread: Number(r.unread ?? 0), reply_due: Number(r.reply_due ?? 0), ended: Number(r.ended ?? 0) });
+      m.set(`${r.to_role}\0${r.to_suffix ?? ""}`, msgCount(r));
   } catch { /* no messages table yet */ }
   per.set(k, m);
   return m;
@@ -3718,23 +3721,23 @@ function msgView(r: Row) {
 }
 
 // GET /api/messages: one member's messages (wt given) or the whole squad's, newest first, as stored. The counts
-// (`unread`, `reply_due`, `ended`) cover all of the receiver's or squad's rows by SQL, never the 200-row page; each
-// row has a `state` (unread, waiting, ended or null); `open: true` returns only the unread and waiting rows (at most
-// 500). Read-only: a select, never read_at, delivered_at or an ack. {missing: true} when the member is not live.
+// (`unread`, `reply_due`, `held`, `ended`) cover all of the receiver's or squad's rows by SQL, never the 200-row page;
+// each row has a `state` (held, unread, waiting, ended, answered or null); `open: true` returns only the unread, waiting
+// and held rows (at most 500). Read-only: a select, never read_at, delivered_at or an ack. {missing: true} when the member is not live.
 export function messagesJson(o: { project: string; topic: string; wt?: string; open?: boolean }, root = stateRoot()) {
   return withDb((db) => {
     let who: Row | null = null;
     if (o.wt) { who = chatMember(db, o.project, o.topic, o.wt); if (!who) return { missing: true as const }; }
     const scope = who ? " AND m.to_role = ? AND m.to_suffix = ?" : "", args = who ? [String(who.role ?? ""), String(who.suffix ?? "")] : [];
-    const state = `CASE WHEN ${UNREAD} THEN 'unread' WHEN ${WAITING} THEN 'waiting' WHEN ${ENDED} THEN 'ended' WHEN m.needs_reply = 1 AND ${ANSWERED} THEN 'answered' END`;
+    const state = `CASE WHEN ${HELD} THEN 'held' WHEN ${UNREAD} THEN 'unread' WHEN ${WAITING} THEN 'waiting' WHEN ${ENDED} THEN 'ended' WHEN m.needs_reply = 1 AND ${ANSWERED} THEN 'answered' END`;
     let rows: Row[] = [], c: Row = {};
     try {
-      c = db.one(`SELECT SUM(${UNREAD}) AS unread, SUM(${WAITING}) AS reply_due, SUM(${ENDED}) AS ended FROM messages m WHERE m.project = ? AND m.squad = ?${scope}`, o.project, o.topic, ...args) ?? {};
-      rows = db.all(`SELECT * FROM (SELECT m.*, ${state} AS state, ${ANSWERED_BY} AS answered_by, CASE WHEN ${RECEIVER_RUNNING} THEN 'asker ended' ELSE 'to an ended member' END AS ended_why FROM messages m WHERE m.project = ? AND m.squad = ?${scope}) WHERE ${o.open ? "state IN ('unread', 'waiting')" : "1"}
+      c = db.one(`SELECT ${MSG_SUMS} FROM messages m WHERE m.project = ? AND m.squad = ?${scope}`, o.project, o.topic, ...args) ?? {};
+      rows = db.all(`SELECT * FROM (SELECT m.*, ${state} AS state, ${ANSWERED_BY} AS answered_by, CASE WHEN ${RECEIVER_RUNNING} THEN 'asker ended' ELSE 'to an ended member' END AS ended_why FROM messages m WHERE m.project = ? AND m.squad = ?${scope}) WHERE ${o.open ? "state IN ('unread', 'waiting', 'held')" : "1"}
         ORDER BY sent_at DESC, id DESC LIMIT ${o.open ? 500 : 200}`, o.project, o.topic, ...args);
     } catch { /* no messages table yet */ }
     return {
-      unread: Number(c.unread ?? 0), reply_due: Number(c.reply_due ?? 0), ended: Number(c.ended ?? 0),
+      ...msgCount(c),
       messages: rows.map((r) => ({ ...msgView(r), body: String(r.body ?? ""), reply_to: msgTime(r.reply_to),
         state: r.state == null ? null : String(r.state), answered_by: r.state === "answered" ? (r.answered_by == null ? null : Number(r.answered_by)) : null, ended_why: r.state === "ended" ? String(r.ended_why) : null, waited_s: r.state === "unread" || r.state === "waiting" ? Math.max(0, clockNow() - Number(r.sent_at)) : null })),
     };
