@@ -1,6 +1,6 @@
 ---
 name: ds
-description: dev-studio cockpit commands (ds-accounts, ds-approve-fix, ds-board, ds-close-squad, ds-dismiss-fix, ds-limits, ds-mode, ds-pause, ds-q, ds-reclaim, ds-reload, ds-restart, ds-resume, ds-roles, ds-start-squad, ds-suspend, ds-team, ds-update). Use when the user invokes any /ds-* command or asks for the dev-studio board, squads, or studio operations.
+description: dev-studio cockpit commands (ds-accounts, ds-approve-fix, ds-board, ds-close-squad, ds-dismiss-fix, ds-limits, ds-mode, ds-pause, ds-q, ds-reclaim, ds-reload, ds-restart, ds-resume, ds-review, ds-roles, ds-start-squad, ds-suspend, ds-team, ds-update). Use when the user invokes any /ds-* command or asks for the dev-studio board, squads, or studio operations.
 ---
 
 # dev-studio commands (`ds-*`) on Muse and Codex
@@ -38,6 +38,7 @@ The commands:
 - `ds-reload` — Reload dev-studio instructions — yourself (in a role terminal) or all squads (in the Studio)
 - `ds-restart` — Restart running roles (hard reset) — a whole project, one squad, or one role
 - `ds-resume` — Resume paused work fresh from its journal; use --suspended for an existing suspended squad
+- `ds-review` — Start a self-review round now — a squad that looks back at the week and asks which fixes to do
 - `ds-roles` — View or configure the squad role roster (agent + model per role)
 - `ds-start-squad` — Spawn a squad from a plain-language topic (derives the slug, framing, and repo)
 - `ds-suspend` — Suspend a squad — remove its worktrees to free terminal slots; keep state, branches and conversations for /ds-resume --suspended
