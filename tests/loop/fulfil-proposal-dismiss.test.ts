@@ -12,6 +12,7 @@ import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
 import { Loop } from "../../bin/loop/core/tick.ts";
 
 import dismiss from "../../bin/loop/fulfil/proposal-dismiss.ts";
+import { fileProjectProposal, projectProposal, startProjectProposal } from "../../bin/loop/squad/project-proposals.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const FIXTURE = join(ROOT, "tests", "fixtures", "loop", "state");
@@ -36,8 +37,8 @@ function imported(): Store {
   return s;
 }
 const fulfillers = (await load<Fulfiller & Reconciler>(DIRS.fulfil)).filter((f) => f.kinds) as Fulfiller[];
-async function run(s: Store, payload: unknown): Promise<Row> {
-  const id = Number(s.requestAny("proposal-dismiss", payload, { project: "fx", squad: "demo", by: "board" }).row.id);
+async function run(s: Store, payload: unknown, squad = "demo"): Promise<Row> {
+  const id = Number(s.requestAny("proposal-dismiss", payload, { project: "fx", squad, by: "board" }).row.id);
   const act = new LoopActuator({ orca: new FakeOrca(), fulfillers });
   const loop = new Loop(s, { observers: [], reconcilers: fulfillers as unknown as Reconciler[] }, act, { projects: () => ["fx"] });
   loop.boot(T);
@@ -100,5 +101,33 @@ describe("proposal-dismiss", () => {
     const r = await run(s, { id: "nope", why: "x" });
     expect(r.done).toBe(false);
     expect(doc(s).proposed_squads[0].status).toBe("proposed");
+  });
+
+  // squad-proposal-handoff U10: the request's squad "" is the project's own proposal (an MCP client's).
+  describe("a project-level proposal", () => {
+    const filed = () => {
+      const s = imported();
+      expect(fileProjectProposal(s, "fx", { framing: "Look at the banner" }, "mcp:hermes")).toMatchObject({ id: "c1" });
+      return s;
+    };
+    test("is dismissed with the operator's reason, no command and no Lead message; a second dismiss finishes done", async () => {
+      const s = filed();
+      expect(await run(s, { id: "c1", why: "later" }, "")).toEqual({ done: true, ok: true, id: "c1", lines: ["dismissed project proposal c1"] });
+      expect(projectProposal(s.db, "fx", "c1")).toMatchObject({ status: "dismissed", why: "later" });
+      expect(mail(s)).toEqual([]);
+      expect(doc(s).proposed_squads[0].status).toBe("proposed");
+      expect(await run(s, { id: "c1", why: "again" }, "")).toEqual({ done: true, ok: true, id: "c1", lines: ["proposal c1 is already dismissed"] });
+      expect(projectProposal(s.db, "fx", "c1")!.why).toBe("later");
+    });
+    test("an empty reason becomes not now; a spawned or unknown one fails the request", async () => {
+      const s = filed();
+      fileProjectProposal(s, "fx", { framing: "second" }, "mcp:hermes");
+      await run(s, { id: "c2", why: " " }, "");
+      expect(projectProposal(s.db, "fx", "c2")!.why).toBe("not now");
+      startProjectProposal(s, "fx", "c1", "banner");
+      expect(await run(s, { id: "c1", why: "late" }, "")).toEqual({ done: true, ok: false, error: "proposal c1 is already spawned as banner" });
+      expect(projectProposal(s.db, "fx", "c1")).toMatchObject({ status: "spawned", why: null });
+      expect(await run(s, { id: "c9", why: "x" }, "")).toEqual({ done: true, ok: false, error: "project fx has no proposal c9" });
+    });
   });
 });

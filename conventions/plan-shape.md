@@ -127,6 +127,10 @@ each, and anything else refuses the whole plan naming the line. Put notes under 
 `Links:` is not read.
 A leading `[ID]` in the unit title (or a single one at its end) links by itself when the project sets `ticket_url` (`docs/settings.md`). Keep the `Link:` line anyway: only it reaches the Builder (the board shows the same URL once).
 
+**A unit that changes what a user sees or does names the doc it updates in its Done.** A command, a
+flag, a page, a setting, a default or a flow: name the project's doc that describes it, or say that
+none does. Example: `Done: --dry-run lists what would be removed, and docs/USAGE.md says so`.
+
 **A unit that touches the board needs a board Check.** If a unit changes what the board
 shows (`bin/board/board-data.ts`, `web/board.html`, a board row or status), its Check must render
 the board on real squad state and look at the affected rows — unit tests alone don't count.

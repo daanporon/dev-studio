@@ -8,7 +8,7 @@
 // client list. An `mcp:*` via is refused what only the board may do: a safety-check (permission) prompt, an
 // `lfg` start, attached files and a backend choice.
 import type { Row, Store } from "../loop/core/store.ts";
-import { AUTONOMIES, SQUAD_TYPES, STARTS, TOPIC_RULE, topicOk } from "../loop/squad/start-rules.ts";
+import { AUTONOMIES, SQUAD_TYPES, STARTS, TOPIC_RULE, briefError, topicOk } from "../loop/squad/start-rules.ts";
 import { answer as answerQuestion, operatorVia, pressRefused, type Via } from "../loop/messages/questions.ts";
 import { isHidden } from "../loop/chat/permission.ts";
 import { chatProblem } from "../loop/chat/limits.ts";
@@ -29,7 +29,6 @@ export class OperatorRefusal extends Error {
 const no = (status: number, error: string): never => { throw new OperatorRefusal(status, error); };
 
 export const MAX_BODY = 128 * 1024; // a 32 KiB brief doubles at worst under JSON escaping
-export const BRIEF_MAX = 32 * 1024;
 export const ANSWER_MAX = 4000;
 export const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/; // a project label / squad topic: no path separators
 
@@ -245,7 +244,8 @@ export function clearCore(s: Store, b: any, via: string): { cleared: number[]; n
 // The start dialog's fields (contract of board-start-squad-box U1): {project, text, slug?, type?, autonomy?, start?,
 // backend?, files?, proposal?}. Over `mcp:*` a squad runs `checkpoints` with the Studio's backend and no files: lfg (no plan
 // approval) is picked on the board only. `proposal` {topic, id} (squad-proposal-handoff U2): the open proposal of squad
-// `topic` in the same project this start answers; the fulfiller marks it spawned and answers its questions.
+// `topic` in the same project this start answers; the fulfiller marks it spawned and answers its questions. Topic ""
+// (U10): the project's own proposal (an MCP client's), which an `mcp:*` start may not answer.
 export const START_ENUMS = { type: SQUAD_TYPES, autonomy: AUTONOMIES, start: [...STARTS, "auto"], backend: BACKEND_NAMES } as const;
 export type StartFields = { framing: string; slug?: string; type?: string; autonomy?: string; start?: string; backend?: string; files?: string[]; proposal?: ProposalRef };
 
@@ -256,11 +256,8 @@ export function startFields(b: any, via: string, o: WriteOpts = {}): StartFields
   if (typeof b.text !== "string") no(400, "say what the squad should do: the text is empty");
   // CRLF and a lone CR become LF; nothing else changes.
   const framing = b.text.replace(/\r\n?/g, "\n");
-  if (!framing.trim()) no(400, "say what the squad should do: the text is empty");
-  const bytes = Buffer.byteLength(framing, "utf8");
-  if (bytes > BRIEF_MAX) no(400, `the text is ${(bytes / 1024).toFixed(1)} KiB; the limit is 32 KiB`);
-  const bad = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/.exec(framing);
-  if (bad) no(400, `the text has a control character on line ${framing.slice(0, bad.index).split("\n").length}`);
+  const badBrief = briefError(framing);
+  if (badBrief) no(400, badBrief);
   const out: StartFields = { framing };
   if (b.slug != null && b.slug !== "") {
     if (!topicOk(b.slug)) no(400, TOPIC_RULE);
@@ -284,8 +281,10 @@ export function startFields(b: any, via: string, o: WriteOpts = {}): StartFields
   if (files.length) out.files = files;
   if (b.proposal != null) {
     const { topic, id } = typeof b.proposal === "object" ? b.proposal : ({} as Record<string, unknown>);
-    if (typeof topic !== "string" || !NAME.test(topic) || typeof id !== "string" || !id || id.length > 200)
-      no(400, "proposal needs the proposing squad's topic and the proposal's id");
+    if (typeof topic !== "string" || (topic !== "" && !NAME.test(topic)) || typeof id !== "string" || !id || id.length > 200)
+      no(400, "proposal needs the proposing squad's topic, or \"\" for the project's own proposal, and the proposal's id");
+    // U10: a project-level proposal (an MCP client's) starts only from the board's Start box, where the operator reads its text.
+    if (topic === "" && isMcp(via)) no(403, `proposal ${id} is the project's own proposal: only the board's Start box starts it`);
     out.proposal = { topic, id };
   }
   return { project, ...out };
@@ -311,13 +310,14 @@ export function startCore(s: Store, b: any, via: string, o: WriteOpts = {}): Row
 }
 
 // squad-proposal-handoff U2: a Start that answers a proposal is refused, before anything is filed, unless the proposal is
-// open in a live squad of this project, for this project's repo, and no start or dismiss of it is still pending.
+// open in a live squad of this project, for this project's repo, and no start or dismiss of it is still pending. A
+// project-level proposal (topic "", U10) is always for the project's home repo.
 function checkProposal(s: Store, project: string, ref: ProposalRef) {
   const found = proposalOf(s, project, ref.topic, ref.id);
-  const p = found?.proposal ?? no(409, `squad ${ref.topic} has no proposal ${ref.id} in ${project}`);
+  const p = found?.proposal ?? no(409, ref.topic === "" ? `${project} has no project proposal ${ref.id}` : `squad ${ref.topic} has no proposal ${ref.id} in ${project}`);
   if (!openProposal(p)) no(409, `proposal ${ref.id} is already ${p.status}`);
   const home = (s.get("projects", { label: project }) as Row | null)?.home_repo;
-  if (!sameRepo(p.repo, { home, label: project, squadRepo: found!.squad.repo }))
+  if (found!.squad && !sameRepo(p.repo, { home, label: project, squadRepo: found!.squad.repo }))
     no(409, `proposal ${ref.id} is for another repo (${String(p.repo ?? "none")}): start it from a terminal`);
   if (startingProposal(s, project, ref)) no(409, `already starting proposal ${ref.id}`);
   if (pendingReq(s, "proposal-dismiss", project, ref.topic, "id", ref.id)) no(409, `proposal ${ref.id} is being dismissed`);

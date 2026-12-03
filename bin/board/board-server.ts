@@ -83,7 +83,7 @@
 //   /api/roles    {project, role, agent, model, effort, spawn, fallbacks | reset:true}  `roles`
 //   /api/unit    {project, topic, slug, action: release|cancel, why?}  `unit-action`: a Work units ⋯ menu choice
 //   /api/plan    {project, topic, plan, why, keep_started?}  `plan-revoke`: take back an approved plan (Plans list ⋯ menu)
-//   /api/proposal {project, topic, id, why?}  `proposal-dismiss`: dismiss a squad's proposal (Proposed squads box, Needs you card)
+//   /api/proposal {project, topic, id, why?}  `proposal-dismiss`: dismiss a squad's proposal (Proposed squads box, Needs you card); topic "" the project's own (U10)
 //   /api/account {project, agent, account, enabled}  `account`: switch one account off/on for every pick
 //   /api/account-reset {project, agent, account, grant}  `account-reset`: use one free reset grant (usable now, none
 //                 open for that account: else 400/409); the server adds the idempotency key every try reuses
@@ -132,6 +132,7 @@ import { ticketUrlProblem } from "../loop/squad/plan-lines.ts";
 import { KEYS, KEYS_MAX, keyOk } from "../loop/chat/keys.ts";
 import { openProposal } from "./needs-rules.ts";
 import { startingProposal } from "../loop/squad/proposals.ts";
+import { projectProposal } from "../loop/squad/project-proposals.ts";
 import { approvedPlans } from "../loop/squad/plan-approved.ts";
 import { newestPerRole, reloadTargets } from "../loop/squad/reload-targets.ts";
 import { squadDoc } from "../loop/db/export-json.ts";
@@ -1235,21 +1236,29 @@ async function planPost(req: Request) {
 
 // proposal: "Dismiss" on a squad's proposed fix (dismiss-proposed-fixes U2). One `proposal-dismiss` request; the
 // loop's fulfiller (fulfil/proposal-dismiss.ts) runs dismiss-fix.sh. The proposal must be open (not spawned or
-// dismissed); one request may wait per proposal; the reason is optional (the command says "not now").
+// dismissed); one request may wait per proposal; the reason is optional (the command says "not now"). Topic "" is the
+// project's own proposal (squad-proposal-handoff U10): the request's squad is "" too, so the pending checks match it.
 async function proposalPost(req: Request) {
   const pr = await readPost(req);
   if ("r" in pr) return pr.r;
   const { project, topic, id } = pr.b;
   const why = oneLine(pr.b.why);
-  if (!NAME.test(project ?? "") || !NAME.test(topic ?? "") || typeof id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(id) || id.length > 100)
-    return json(400, { error: "need project, topic and a proposal id" });
+  if (!NAME.test(project ?? "") || typeof topic !== "string" || (topic !== "" && !NAME.test(topic)) || typeof id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(id) || id.length > 100)
+    return json(400, { error: "need project, topic (\"\" for the project's own proposal) and a proposal id" });
   if (why.length > 500) return json(400, { error: "reason is longer than 500 characters" });
   return write((s) => {
-    squadRow(s, project, topic);
-    let doc: any = {};
-    try { doc = squadDoc(s, project, topic) ?? {}; } catch { /* a doc that won't parse has no proposals */ }
-    const p = (Array.isArray(doc.proposed_squads) ? doc.proposed_squads : []).find((x: any) => x?.id === id);
-    if (!p) no(400, `no proposal ${id} on ${project}/${topic}`);
+    let p: any;
+    if (topic === "") {
+      if (!one(s, "SELECT 1 AS x FROM projects WHERE label = ?", project)) no(409, `no project ${project} on this board`);
+      p = projectProposal(s.db, project, id);
+      if (!p) no(400, `no project proposal ${id} on ${project}`);
+    } else {
+      squadRow(s, project, topic);
+      let doc: any = {};
+      try { doc = squadDoc(s, project, topic) ?? {}; } catch { /* a doc that won't parse has no proposals */ }
+      p = (Array.isArray(doc.proposed_squads) ? doc.proposed_squads : []).find((x: any) => x?.id === id);
+      if (!p) no(400, `no proposal ${id} on ${project}/${topic}`);
+    }
     if (!openProposal(p)) no(409, `proposal ${id} is already ${p.status}`);
     if (one(s, "SELECT id FROM requests WHERE kind = 'proposal-dismiss' AND project = ? AND squad IS ? AND done_at IS NULL AND json_extract(payload, '$.id') = ?", project, topic, id))
       no(409, "already requested — waiting for the loop");
