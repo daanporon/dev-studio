@@ -513,3 +513,78 @@ test("the squad column is 240 px, keeps long names whole, and its edge resizes i
     } finally { await narrow.close(); }
   }
 });
+
+test("the Overview adds its listeners once; All on Questions lifts the page after re-renders and a tab switch", async () => {
+  const t = await open({}, { "chat:full": true });
+  try {
+    await t.squadChat("alpha");
+    const added: string[] = [], add = t.w.addEventListener;
+    t.w.addEventListener = function (this: any, type: string, fn: any, o?: any) {
+      if (type === "ds-evlog" || type === "hashchange") added.push(type);
+      return add.call(this, type, fn, o);
+    };
+    // A board data update: a stream event makes the page poll (after 300 ms), and board.json is a new object.
+    const fetched = t.w.fetch;
+    let polls = 0;
+    t.w.fetch = async (u: string, o: any) => String(u).startsWith("board.json")
+      ? { ok: true, status: 200, json: async () => ({ ...board(), generated_at: now + ++polls }) } : fetched(u, o);
+    const redraw = async () => {
+      const before = polls;
+      t.w.__streams[0].onmessage({ data: '{"kind":"zz"}' });
+      await t.until(() => polls > before, "the board poll");
+      await t.wait(80);
+    };
+    await t.click(t.tabs()[0]);
+    await redraw();
+    await t.click(t.tabs()[1]);
+    await t.click(t.tabs()[0]);
+    added.length = 0;
+    await redraw();
+    await redraw();
+    const box = await t.until(() => t.$(".chat-ov .detail details.sqq"), "the Questions you asked box");
+    box.open = true; box.dispatchEvent(new t.w.Event("toggle"));
+    await t.wait();
+    expect(added).toEqual([]);
+    await t.click(await t.until(() => t.$(".chat-ov .sqq-all"), "All on Questions"));
+    await t.wait(80);
+    expect(t.$("#questions").className).toContain("lifted");
+    expect(t.$(".chat-modal .chat-ov")).not.toBeNull();
+    await t.key("Escape");
+    expect(t.$("#questions")).toBeNull();
+    expect(t.$(".chat-modal .chat-ov")).not.toBeNull();
+  } finally { await t.close(); }
+});
+
+test("an Overview that mounts on a #questions hash lifts the Questions page; #settings then closes the chat", async () => {
+  const t = await open({}, { "chat:full": true });
+  try {
+    await t.squadChat("alpha");
+    t.w.location.hash = "#questions?project=fixture&squad=alpha";   // set on the member tab: the page opens under the chat
+    await t.wait(80);
+    expect(t.$("#questions").className).not.toContain("lifted");
+    await t.click(t.tabs()[0]);
+    expect(t.$("#questions").className).toContain("lifted");
+    await t.key("Escape");
+    expect(t.$(".chat-modal .chat-ov")).not.toBeNull();
+    t.w.location.hash = "#settings";
+    await t.wait(80);
+    expect(t.$(".chat-modal")).toBeNull();
+  } finally { await t.close(); }
+});
+
+test("a leftover #settings hash does not close the chat when the Overview mounts", async () => {
+  const t = await open({}, { "chat:full": true });
+  try {
+    await t.squadChat("alpha");
+    t.w.history.replaceState(null, "", "#settings");
+    await t.wait(80);   // happy-dom fires hashchange for replaceState: let it pass on the member tab
+    await t.click(t.tabs()[0]);
+    expect(t.$(".chat-modal .chat-ov")).not.toBeNull();
+  } finally { await t.close(); }
+});
+
+test("the brake banner wraps and its Settings button does not shrink", () => {
+  const css = readFileSync(join(root, "web/board.html"), "utf8");
+  expect(css).toMatch(/\.fbrake\{[^}]*flex-wrap:wrap/);
+  expect(css).toContain(".fbrake>span{min-width:0;overflow-wrap:anywhere}.fbrake>button{flex:none}");
+});
