@@ -883,9 +883,11 @@ test("a crash before the launch: the fence refuses the replay, the role reaches 
 
 // U35: a restart sweeps the old terminals out of the member's folder before its create, and each close
 // passes the fence first, as each `terminal close` passes Orca's: a pause that lands after the first close
-// keeps the other terminal, and nothing is made until the resume.
+// keeps the other terminal, and nothing is made until the resume. (U37: the sweep closes only the loop's own
+// terminals, so the other one is an earlier start's, with its own `gen`.)
 test("a pause mid-sweep keeps the other old terminals and makes nothing until the resume", async () => {
-  const f = fixture(), extra = f.shell(f.path);
+  const f = fixture(), extra = f.agent(f.path, "g0");
+  f.stopAgent(extra);
   f.stopAgent();                                                     // the agent's process is gone: a restart
   f.hooks.after = (op) => { if (op === "terminal.close") f.store.pause({ scope: "member", ...f.target }); };
   await f.tick();

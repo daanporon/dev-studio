@@ -32,7 +32,7 @@ import { limitNum, RESERVE, reservationOf, sameModel } from "../capacity/pick.ts
 import { phasePrompt, resumePrompt, revalidateNote } from "../reconcilers/pause-resume.ts";
 import { memberLabel } from "../core/whoami.ts";
 import { staleWorkingAt } from "../core/decide.ts";
-import { oldGoneEnv } from "../squad/old-gone.ts";
+import { contractGoneEnv, oldGoneEnv } from "../squad/old-gone.ts";
 
 type Wish = { why?: Why; prompt?: string; agent?: string; model?: string; effort?: string; account?: string; ctx?: number; request?: boolean; unit?: string; spec?: string; pauseResume?: string };
 const placements = new WeakMap<Action, Pick>();
@@ -299,9 +299,11 @@ const member: Fulfiller = {
         try {
           const moved = { ...m, agent, model: h.model, effort, account: h.account };
           // U21c: Orca still shows the old agent working while U21a's rule reads it gone: a fresh walk of
-          // the worktree that finds no agent lets the guard close its terminals instead of refusing.
+          // the worktree that finds no agent lets the guard close its terminals instead of refusing. U37: a
+          // contract start's guard reads the same flag, sent once a fresh walk confirms the observer's none.
           const mrow = store.get("members", { id });
-          const gone = mrow && !onContract(store, m.project, m.squad, m.host) ? await oldGoneEnv(store, x.act.orca, mrow, at) : undefined;
+          const gone = !mrow ? undefined : onContract(store, m.project, m.squad, m.host)
+            ? await contractGoneEnv(store, x.act.orca, mrow) : await oldGoneEnv(store, x.act.orca, mrow, at);
           const used = gone ? x.act.seat(store, m.project, m.squad, key, m.wt, at, memberLabel(m), gone, m.host) : seat;
           const d = gone ? x.act.driver(used, agent) : driver;
           const r = h.launch === "continue" ? await d.resume(moved) : await d.start(moved, h.model, h.account, h.context);

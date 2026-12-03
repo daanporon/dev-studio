@@ -179,7 +179,8 @@ if ("skip" in got) {
       const r = await rig();
       const { b, path, lease } = await startBuilder(r);
       const first = live(r.contract, path)[0].t;
-      // The agent died, its shell stays: the decider restarts it.
+      // The agent died, its shell stays: the decider restarts it, and the start's fresh walk finds no agent (U37).
+      r.orca.procs = [];
       r.s.upsert("observed_workers", { project: "fx", wt: String(b.wt) }, { state: "idle", walk: "none", presence: "none", account_at: r.now() + 1, observed_at: r.now() });
       for (let i = 0; i < 6 && live(r.contract, path)[0]?.t.id === first.id; i++) await r.tick();
       const after = live(r.contract, path);
