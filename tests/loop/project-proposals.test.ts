@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { open, type Store } from "../../bin/loop/core/store.ts";
 import {
-  PROJECT_PROPOSALS_OPEN_MAX, clientProposals, dismissProjectProposal, fileProjectProposal, openProjectProposals, projectProposal,
+  PROJECT_PROPOSALS_OPEN_MAX, cleanFraming, clientProposals, dismissProjectProposal, fileProjectProposal, openProjectProposals, projectProposal,
   startProjectProposal,
 } from "../../bin/loop/squad/project-proposals.ts";
 import { proposalOf, startProposal } from "../../bin/loop/squad/proposals.ts";
@@ -90,6 +90,25 @@ test("invisible characters are removed, CRLF becomes LF, and a secret is redacte
   expect(framing.split("\n").slice(0, 2)).toEqual(["Fix the banner", "now"]);
   expect(framing).not.toContain("abcdefghijklmnopqrstuvwxyz0123456789");
   expect(framing).toContain("[redacted]");
+});
+
+// U13: one probe per character the hand list missed, then both ends of every range it had.
+test("every invisible character is removed from a briefing: the ones the old list missed and each of its ranges", () => {
+  const missed = [0xfe00, 0xfe0f, 0xe0100, 0xe01ef, 0x00ad, 0x034f, 0x061c, 0x115f, 0x1160, 0x180b, 0x180e, 0x180f, 0x3164];
+  const old = [0xe0000, 0xe007f, 0x200b, 0x200f, 0x2060, 0x2064, 0xfeff, 0x202a, 0x202e, 0x2066, 0x2069];
+  for (const c of [...missed, ...old]) {
+    const ch = String.fromCodePoint(c);
+    expect([c.toString(16), cleanFraming(`ban${ch}${ch}ner`)]).toEqual([c.toString(16), "banner"]);
+  }
+});
+
+test("a briefing of only invisible characters is refused as empty; ordinary text is kept, an emoji without its U+FE0F", () => {
+  const s = store();
+  expect(fileProjectProposal(s, "realp", { framing: "️\u{e0100}­ㅤ᠎ \nᅟ" }, HERMES))
+    .toEqual({ error: "say what the squad should do: the text is empty" });
+  const text = "Fix the café banner, naïve façade — 日本語 한글\n\n  - keep 🚀 and ✅\n  - warn ";
+  const { id } = ok(fileProjectProposal(s, "realp", { framing: `${text}⚠️` }, HERMES));
+  expect(projectProposal(s.db, "realp", id)!.framing).toBe(`${text}⚠`);
 });
 
 test("start marks it spawned as the topic, once; dismiss marks it dismissed with the why; a spawned one is never dismissed", () => {
