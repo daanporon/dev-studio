@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { ROOT, dsLabel, readJson, run as runCmd, stateRoot, writeErr, writeOut } from "../lib/shared";
 import { inherit } from "../lib/upkeep";
 import { jqOr, jqRaw, readFields, tsvCell } from "../lib/operator";
+import { startedTell, tellLeadFromTerminal } from "../loop/squad/proposals.ts";
 
 export const help = `<project> <topic> <proposal-id> [--autonomy checkpoints|lfg] — start the squad a proposal asks for (approve-fix.sh)`;
 
@@ -55,10 +56,9 @@ export async function run(argv: string[]): Promise<number> {
   await write(["set-proposal-status", pid, "spawned", "--spawned-as", pTopic]);
   for (const q of new Set([pid, ...(answers ? [answers] : [])])) await write(["resolve-question", q, "--answer", `started squad ${pTopic}`]);
 
-  // The proposing squad's Lead hears it once; no live Lead means no message (the start still stands).
-  const send = process.env.DS_SEND_ROLE || join(ROOT, "bin", "role", "send-role.sh");
-  const sent = await runCmd([send, topic, "lead", `proposal ${pid} started`, `proposal ${pid} started as ${pTopic}`, "--project", label]);
-  if (sent.rc !== 0) writeErr(`approve-fix: no live Lead for '${topic}' to tell (the start stands)\n`);
+  // The proposing squad's Lead hears it once, suspended or not; a row that cannot be written leaves the start standing.
+  const told = tellLeadFromTerminal(label, topic, "started", pid, startedTell(pid, pTopic));
+  if (!told.told) writeErr(`approve-fix: could not tell the Lead of '${topic}' (the start stands): ${told.told_why}\n`);
   writeOut(`approve-fix: ${type} squad '${pTopic}' spawned; proposal '${pid}' marked spawned in '${topic}'.\n`);
   return 0;
 }

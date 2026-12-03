@@ -2,7 +2,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT, dsLabel, run as runCmd, stateRoot, writeErr, writeOut } from "../lib/shared";
-import { dismissedTell } from "../loop/squad/proposals.ts";
+import { dismissedTell, tellLeadFromTerminal } from "../loop/squad/proposals.ts";
 
 export const help = `<project> <topic> <proposal-id> [--why "<text>"] [--no-tell] — dismiss a proposed fix squad (dismiss-fix.sh)`;
 
@@ -37,13 +37,11 @@ export async function run(argv: string[]): Promise<number> {
   if (set.rc !== 0) { writeErr(set.err); return 1; }
   await runCmd([ss, state, "resolve-question", pid, "--answer", `dismissed: ${why}`]);
 
-  // The proposing squad's Lead hears it once; no live Lead means no message (the dismissal still stands).
-  // --no-tell: the board's fulfiller writes that message itself.
+  // The proposing squad's Lead hears it once, suspended or not; a row that cannot be written leaves the dismissal
+  // standing. --no-tell: the board's fulfiller writes that message itself.
   if (tell) {
-    const send = process.env.DS_SEND_ROLE || join(ROOT, "bin", "role", "send-role.sh");
-    const m = dismissedTell(pid, String(p.topic ?? ""), why);
-    const sent = await runCmd([send, topic, "lead", m.subject, m.body, "--project", label]);
-    if (sent.rc !== 0) writeErr(`dismiss-fix: no live Lead for '${topic}' to tell (dismissal recorded)\n`);
+    const told = tellLeadFromTerminal(label, topic, "dismissed", pid, dismissedTell(pid, String(p.topic ?? ""), why));
+    if (!told.told) writeErr(`dismiss-fix: could not tell the Lead of '${topic}' (dismissal recorded): ${told.told_why}\n`);
   }
   writeOut(`dismiss-fix: proposal '${pid}' dismissed in '${topic}'.\n`);
   return 0;
