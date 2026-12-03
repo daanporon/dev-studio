@@ -64,10 +64,13 @@ test("a Builder's orch.sh ask reaches its Lead as a row and the Lead's ds msg re
   expect(readFileSync(log, "utf8")).toBe("");
 }, 60_000);
 
-test("orch.sh send <run> is a row to the Lead; orch.sh reply <row id> answers one; an unanswered ask exits 5 with its row kept", () => {
+test("orch.sh send-worker <Lead's worktree> is a row to the Lead; orch.sh reply <row id> answers one; an unanswered ask exits 5 with its row kept", () => {
   const { state, wt, log, mine, env } = setup();
   const orch = (...a: string[]) => Bun.spawnSync([join(ROOT, "bin", "role", "orch.sh"), ...a], { cwd: wt, env: { ...env, DS_ASK_WAIT_S: "1" } });
-  const sent = orch("send", RUN, "worker_done", "U1 done; PR #7");
+  const s0 = open(state);
+  const leadWt = String((s0.db.query("SELECT wt FROM members WHERE project = 'fx' AND squad = 'demo' AND role = 'lead'").get() as Row).wt);
+  s0.close();
+  const sent = orch("send-worker", leadWt, "worker_done", "U1 done; PR #7");
   expect(sent.exitCode).toBe(0);
   expect(JSON.parse(sent.stdout.toString())).toMatchObject({ created: true, to: "demo/lead" });
   expect(rows(state)[0]).toMatchObject({ to_role: "lead", from_role: "builder", from_member: mine, subject: "worker_done", body: "U1 done; PR #7" });

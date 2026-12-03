@@ -41,3 +41,9 @@ tests/squad-state-run.sh
 tests/team-run.sh
 tests/watch-run.sh
 tests/watch-team-run.sh
+tests/fixtures/loop/run/demo-orca.json
+tests/loop/fulfil-member-run.test.ts
+tests/loop/orch-rows-run.test.ts
+tests/loop/tick-fires-run.test.ts
+tests/loop/fulfil-run.test.ts
+tests/loop/observers-orca-run.test.ts

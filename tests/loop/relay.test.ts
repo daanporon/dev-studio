@@ -3,7 +3,7 @@
 // (`ds msg reply`, or `ds reply`) reaches the worker's parked ask from that pane.
 // Hermetic: a copy of tests/fixtures/loop/state and the fake Orca (bin/loop/fakes/orca.ts).
 import { afterEach, describe, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LoopActuator, resolveAlert, type Fulfiller } from "../../bin/loop/core/actuator.ts";
@@ -36,6 +36,7 @@ async function rig(o: { agent?: boolean; unread?: () => string[]; terminals?: ()
   const d = mkdtempSync(join(tmpdir(), "zzrelay-"));
   temps.push(d);
   cpSync(FIXTURE, d, { recursive: true });
+  copyFileSync(join(import.meta.dir, "..", "fixtures", "loop", "run", "demo-orca.json"), join(d, "fx", "squads", "demo.json"));   // the squad on its Run (U17f)
   const s = open(d);
   stores.push(s);
   importJson(s);
