@@ -613,7 +613,7 @@ export class LoopActuator implements Actuator {
     const a = this.activity.getStore();
     if (a && actionStartSent(store, a)) return null;
     if (a?.kind === "pause-control" || (a && resumeAction(store, a))) return actionBlock(store, a);
-    // The remove step runs while its squad is paused; only a version moved since it was made (a resume) stops it.
+    // The remove step runs while its squad (or member) is paused; a project pause, or a version moved since it was made, stops it.
     if (a && removalStep(a)) return this.fence(store, target);
     return (a && actionBlock(store, a)) || (paused(store, target) ? "paused" : null);
   }
