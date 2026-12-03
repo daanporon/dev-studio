@@ -20,6 +20,7 @@ import { paused } from "../loop/pause/pause.ts";
 import { BACKEND_NAMES, squadBackendRule } from "../backend/registry.ts";
 import { studioBackend } from "../loop/squad/studio.ts";
 import { openRemoval } from "../loop/squad/project-removal.ts";
+import { reviewAsk } from "../loop/squad/self-review.ts";
 import { proposalOf, startingProposal, type ProposalRef } from "../loop/squad/proposals.ts";
 import { openProposal, sameRepo } from "./needs-rules.ts";
 
@@ -307,6 +308,19 @@ export function startCore(s: Store, b: any, via: string, o: WriteOpts = {}): Row
   if (sf.slug && (one(s, "SELECT 1 AS x FROM squads WHERE project = ? AND topic = ?", project, sf.slug) || pendingReq(s, "squad-start", project, null, "slug", sf.slug)))
     no(409, `squad ${sf.slug} already exists in ${project}; pick another name, or leave it blank`);
   return file(s, "squad-start", { ...sf, by: via }, via, { project });
+}
+
+// dev-studio-self-improvement-loop U3: Settings → General's "Start a self-review now" {project}. The block check
+// runs here, so a refusal is a 409 and files nothing; else a `review-start` request the loop fulfils.
+export function reviewFields(b: any, via: string): { project: string } {
+  checkVia(via);
+  if (!NAME.test(b?.project ?? "")) no(400, "need project");
+  return { project: b.project };
+}
+
+export function reviewCore(s: Store, b: any, via: string): Row {
+  const out = reviewAsk(s, reviewFields(b, via).project, via);
+  return out.ok ? out.row : no(409, out.why);
 }
 
 // squad-proposal-handoff U2: a Start that answers a proposal is refused, before anything is filed, unless the proposal is

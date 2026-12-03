@@ -62,6 +62,7 @@
 //   /api/pause, /api/resume {scope, project, topic?, wt?, role?, suffix?, prerequisites?}
 //                 shared activity state, answered 200; the loop owns checkpoint/close/start
 //   /api/poke     {project, topic}  `poke`: a wake-up line typed into a quiet Lead's terminal
+//   POST /api/self-review {project}  start a self-review round (409 with the reason when blocked)
 //   GET /api/feedback, POST /api/feedback {action: post|add-to|edit|dismiss|restore, draft|note, …}  the Feedback panel (U4)
 //   /api/keys     {project, topic, wt, keys}  `keys`: 1-8 named keys pressed in the member's terminal, even while it works (409: paused, or a press still open)
 //   /api/chat-dismiss  {project, id}  `chat-dismiss` of a failed or cancelled send: it leaves the chat (409: still queued or sent)
@@ -143,7 +144,7 @@ import { nameProblem } from "../lib/account-folder.ts";
 import { dropLoginCode, loginCodeProblem } from "../lib/account-login-code.ts";
 import { lavishUp } from "../loop/io/lavish-up.ts";
 import { servePage, serveReview } from "./saved-pages.ts";
-import { MAX_BODY, NAME, OperatorRefusal, answerCore, answerFields, askCore, askFields, seenCore, seenFields, clearCore, clearFields, chatCore, chatFields, chatTarget as coreChatTarget, noMember, oneLine, startCore, startFields, type ChatTarget } from "./operator-writes.ts";
+import { MAX_BODY, NAME, OperatorRefusal, answerCore, answerFields, askCore, askFields, seenCore, seenFields, clearCore, clearFields, chatCore, chatFields, chatTarget as coreChatTarget, noMember, oneLine, reviewCore, reviewFields, startCore, startFields, type ChatTarget } from "./operator-writes.ts";
 import { dbPath, open, openReadOnly, stateRoot, type Row, type Store } from "../loop/core/store.ts";
 import { checkExportText, exportTransfer, IMPORT_FILES, planImport, readGet, SettingsError, type ImportSource } from "../loop/settings/settings.ts";
 import { canRestartRole } from "../loop/pause/restart-roles.ts";
@@ -772,6 +773,13 @@ async function activity(req: Request, resume: boolean) {
       return json(200, { ok: true, target, pause });
     } catch (e) { no(409, e instanceof Error ? e.message : String(e)); }
   });
+}
+
+// POST /api/self-review {project}: start a self-review round (operator-writes.ts reviewCore).
+async function selfReviewPost(req: Request) {
+  const pr = await readPost(req);
+  if ("r" in pr) return pr.r;
+  return refused(() => reviewFields(pr.b, "board")) ?? write((s) => reviewCore(s, pr.b, "board"));
 }
 
 async function limitsPost(req: Request) {
@@ -1729,6 +1737,7 @@ async function handle(req: Request) {
   if (Object.hasOwn(POSTS, path)) return req.method === "POST" ? POSTS[path](req) : text(405, "POST only\n");
   // These paths are GET routes too (the read block), so they are not in POSTS.
   if (path === "/api/limits" && req.method === "POST") return limitsPost(req);
+  if (path === "/api/self-review" && req.method === "POST") return selfReviewPost(req);
   if (path === "/api/roles" && req.method === "POST") return rolesPost(req);
   if (path === "/api/skills" && req.method === "POST") return skillsPost(req);
   if (path === "/api/settings-import" && req.method === "POST") return settingsImportPost(req);

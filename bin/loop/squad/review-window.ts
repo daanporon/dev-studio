@@ -17,6 +17,10 @@ export function roundKind(store: Store, project: string): RoundKind {
   return repo && existsSync(join(repo, RECIPE)) ? "dev-studio" : "project";
 }
 
+// The kind a round's framing names (`--scope <kind>`), else null.
+export const framingKind = (framing: unknown): RoundKind | null =>
+  (String(framing ?? "").match(/--scope (dev-studio|project)\b/)?.[1] as RoundKind | undefined) ?? null;
+
 export type Round = { project: string; topic: string; until: number; row: Row };
 
 // The rounds of one kind and scope, newest window first: every dev-studio round on the host counts
@@ -28,7 +32,7 @@ function rounds(store: Store, project: string, kind: RoundKind): Round[] {
   for (const row of rows) {
     const framing = String(row.framing ?? "");
     const until = framing.match(/--until (\d+)/)?.[1];
-    if (framing.match(/--scope (dev-studio|project)\b/)?.[1] !== kind || !until) continue;
+    if (framingKind(framing) !== kind || !until) continue;
     out.push({ project: String(row.project), topic: String(row.topic), until: Number(until), row });
   }
   return out.sort((a, b) => b.until - a.until || b.topic.localeCompare(a.topic));

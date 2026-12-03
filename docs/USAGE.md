@@ -1316,6 +1316,25 @@ you press **Post** on a draft; you can also **Edit** or **Dismiss** it. A leak c
 it needs the host's leak word list. Settings (`feedback`, `feedback_repo`, `feedback_draft_batch`):
 [`settings.md`](settings.md#limits-thresholds-the-board-and-loop-use).
 
+## Self-review: a squad that looks back at the week
+
+A self-review round is a squad in investigate mode that reads the past week's facts (`bin/ds review-input`)
+and asks you which fixes to do. A project whose repo holds `conventions/self-review.md` reviews dev-studio,
+across every project on the host; any other project reviews itself, and sends dev-studio findings to
+ds-feedback.
+
+It is off by default. Switch **Self-review** on in Settings → General (`self_review`), then start a round
+with the **Start a self-review now** button there, `/ds-review` in the Studio, or:
+
+```sh
+bin/ds review start <project> [--wait <s>]
+```
+
+The loop starts a `self-review-<date>` squad. A new start is refused while a round of the same kind is
+undecided (its direction question is not answered): the refusal names that squad, and the button reads
+`review open: <squad>`. All dev-studio rounds on the host count as one; a project round counts only in its
+own project.
+
 ## Learnings
 
 Squads compound learnings into each **worked project's** `docs/solutions/` using
@@ -1381,6 +1400,7 @@ removal closes the Studio. Use `bin/ds remove-project` or the board ([Remove a p
 
 - `/ds-update [<project>]` — bring everything to the latest dev-studio: pull, relink, then (`update-squads.sh <project> --auto`) restart, reload or leave the squads alone, by what the new commits touch (skills / instructions / code). Each project records the commit its squads run (`state/<project>/squads-rev.json`), so a project the shared checkout moved ahead of is refreshed by its next `/ds-update` even when the checkout is current.
 - `/ds-board [<project>]` — run `bin/board/board.sh` and show the overview (one project, or all).
+- `/ds-review [<project>]` — start a self-review round now ([Self-review](#self-review-a-squad-that-looks-back-at-the-week)).
 - `/ds-start-squad <plain topic>` — spawn a squad (derives slug/framing/repo); explicit `--repo`/`--topic` also work.
 - `/ds-q` — inside a squad's Lead or Thinker: pop its open questions into a picker and answer them.
 - `/ds-roles [set|rm …]` — view or change the per-role agent/model/effort/fallbacks (per-project override).
