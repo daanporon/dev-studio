@@ -176,8 +176,10 @@ board, "the orchestrator" or the ticket writer is your squad's Thinker, your "fi
    5. If a blocker isn't yours to fix (changes requested, a check broken on main), `orch.sh ask`
       the Lead instead of changing code, and stay at your prompt. A review thread you answered with
       a tagged reply (`<!-- ds:reply fixed -->` or `<!-- ds:reply disputed -->`) is not yours any more:
-      once nothing else on the PR is left for you, the loop asks the operator about it, and its pokes
-      stop naming it.
+      once nothing else on the PR is left for you, the loop has the squad's Thinker rule on a review bot's
+      thread, or asks the operator about it, and its pokes stop naming it. A **reject** comes back to you as a
+      poke with the Thinker's reason: fix it, or argue it better, and answer on the thread again with a new
+      tagged reply. A second reject of the same thread goes to the operator.
    (`--no-pr` in `local-only` mode or for a no-code unit skips the PR and the gate.)
 4. **Open your PR** per the mode; the loop records it on the board (with live status) by itself.
    Your unit slug is the one the Lead dispatched you for.

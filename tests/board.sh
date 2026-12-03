@@ -870,6 +870,31 @@ DS_STATE_ROOT="$DBR" bun -e 'import { open } from "'"$ROOT"'/bin/loop/core/store
   const s = open(); answer(s, "'"$LBL"'", "qpr-sq", "qpr", "ship it", "board"); s.close();
   console.log(JSON.stringify(questionsPage({ project: "'"$LBL"'", squad: "qpr-sq" })) ?? "null");' > "$TMP/qpa.json" 2>"$TMP/qpa.err" || { fail=$((fail+1)); echo "  FAIL: U87: questionsPage threw: $(cat "$TMP/qpa.err" | head -c 300)" >&2; echo null > "$TMP/qpa.json"; }
 jt "U87: the answered page keeps the PR link fields" "$TMP/qpa.json" '.questions[] | select(.id=="qpr") | .pr == {"num":"21196","url":"https://github.com/acme/app/pull/21196","state":"open"} and .answer == "ship it"'
+# review-thread-gate-routing U5: the PR card lists the threads the squad's Thinker settled (resolved rounds, which
+# GitHub reads resolved) and the ones it sent back to the Builder.
+printf '{"status":"running","repo":"path:%s","members":[{"role":"thinker","suffix":"","wt":"wt-thr"}],"units":[{"slug":"u1","status":"dispatched","pr":"21196"},{"slug":"u2","status":"dispatched","pr":"21197"}],"waiting_on_you":[]}' "$QR" > "$SD/thr-sq.json"
+SEED="$TMP/seed-qpr.json" mkdb "$LBL"
+DS_STATE_ROOT="$DBR" bun -e 'import { open } from "'"$ROOT"'/bin/loop/core/store.ts";
+  import { storedDoc } from "'"$ROOT"'/bin/loop/observers/github.ts";
+  const s = open(), project = "'"$LBL"'", bot = { login: "codex", __typename: "Bot" }, me = { login: "me", __typename: "User" };
+  const node = (id, resolved) => { const c = [{ author: bot, url: "https://example.test/" + id + "/0", body: "finding" }, { author: me, url: "https://example.test/" + id + "/1", body: "no\n<!-- ds:reply disputed -->" }];
+    return { id, isResolved: resolved, path: "a.ts", line: 3, comments: { nodes: c.slice(0, 1) }, lastComments: { nodes: c } }; };
+  const doc = JSON.stringify(storedDoc({ reviewThreads: { nodes: [node("T1", true), node("T2", true), node("T3", false)] } }, "me"));
+  s.db.run("UPDATE observed_prs SET doc = ? WHERE project = ? AND repo = ? AND pr = 21196", [doc, project, "acme/app"]);
+  const now = Math.floor(Date.now() / 1000), url = (id, n) => "https://example.test/" + id + "/" + n;
+  for (const [id, o] of [["T1", { state: "resolved", ruling: "agree", why: "WHY-ONE", reply_url: url("T1", 2) }], ["T2", { state: "resolved", ruling: "agree", why: "WHY-TWO" }],
+    ["T3", { state: "returned", ruling: "reject", why: "WHY-BACK" }]])
+    s.upsert("thread_rulings", { project, repo: "acme/app", pr: 21196, thread: id, round: 1 },
+      { squad: "thr-sq", unit: "u1", answer_url: url(id, 1), last_url: url(id, 1), routed_at: now, ruled_at: now, done_at: now, ...o });
+  s.close();' 2>"$TMP/thr.err" || { fail=$((fail+1)); echo "  FAIL: threads U5: seeding failed: $(head -c 300 "$TMP/thr.err")" >&2; }
+SEED="$TMP/seed-qpr.json" render "$LBL" --json > "$TMP/thr.json"
+TU='.squads[] | select(.topic=="thr-sq") | .units[]'
+jt "threads U5: the card lists the settled threads, the reply where the loop posted one" "$TMP/thr.json" "$TU | select(.slug==\"u1\") | .threads.settled == [{\"url\":\"https://example.test/T1/2\",\"why\":\"WHY-ONE\"},{\"url\":\"https://example.test/T2/1\",\"why\":\"WHY-TWO\"}]" "$TU | .threads"
+jt "threads U5: the card lists the thread the Thinker sent back" "$TMP/thr.json" "$TU | select(.slug==\"u1\") | .threads.rejected == [{\"url\":\"https://example.test/T3/1\",\"why\":\"WHY-BACK\"}]" "$TU | .threads"
+jt "threads U5: a PR with no rounds has no thread lists" "$TMP/thr.json" "$TU | select(.slug==\"u2\") | .threads == null" "$TU | .threads"
+eq "threads U5: the unit window renders both lists" "$(bun test "$ROOT/tests/loop/board-thread-lists.test.ts" >"$TMP/thr-lists.log" 2>&1 && echo ok || tail -20 "$TMP/thr-lists.log")" "ok"
+rm -f "$SD/thr-sq.json"
+
 # plan-approval-view U1: a question links its document (doc_path, or the plan-<short> id rule); plan-* questions carry
 # the plain section (or the PROBLEM/DONE fallback) and counted facts; a bad plan or a missing document gives nulls.
 printf '# Plan\n\n**PROBLEM:** old problem.\n\n## In plain words\n\n- **What you get:** a readable approval.\n- **Steps:** three changes.\n- **Risky or can'"'"'t be undone:** nothing.\n- **Cost and time:** a few hours.\n- **You are approving:** the plain section.\n\n## Units\n\nU1 — first — deps: none — Tier: standard\n  Done: x\nU2 — second — deps: U1 — Tier: hard\nU3 — parked — deps: none — Tier: standard — HELD\n' > "$SD/plq-sq-full-plan.md"

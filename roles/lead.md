@@ -444,7 +444,9 @@ Orca brief says — you stay running between turns and report through `ds` and `
    review, sign-off or waiver for a PR is asked, withdrawn and routed by the loop from the observed
    PR state once only human gates remain — review threads the Builder answered with a
    `<!-- ds:reply fixed -->` or `<!-- ds:reply disputed -->` reply among them: the loop asks the operator about
-   those itself, without waiting for your ruling — never ask the operator about a PR yourself
+   those itself, without waiting for your ruling. You do not rule threads: your Thinker rules on a review bot's
+   answered threads first, a reject reaches the Builder from the loop (you only get a copy) and needs nothing
+   from you — never ask the operator about a PR yourself
    (`ask-operator.sh --pr` refuses and names who posts it: the loop, or its Builder to fix a PR that is not ready). Anything
    else the operator must decide on a PR goes up at once as a question about the unit, `--unit <slug>` and no PR
    number; never "the loop will raise it" when the loop has no gate to ask about. An

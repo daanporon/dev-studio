@@ -178,10 +178,31 @@ export function threadGates(r: Row, rounds: Row[], c: ThreadCtx): ThreadGates {
 // The thread gates for a PR row, its rounds read from loop.db: thinker_threads (default on), thinker_rule_min
 // (default 60) and whether the squad has a Thinker that is not closed or suspended (a restart still counts).
 export function threadGatesFor(store: Store, project: string, squad: string, r: Row, now: number): ThreadGates {
-  const rounds = r.repo && r.pr != null
-    ? store.db.query("SELECT * FROM thread_rulings WHERE project = ? AND repo = ? AND pr = ? ORDER BY thread, round").all(project, String(r.repo), Number(r.pr)) as Row[]
-    : [];
-  return threadGates(r, rounds, { now, thinker: !!liveThinker(store, project, squad), on: (limit(store, project, "thinker_threads") ?? "on") !== "off", ruleMin: limitInt(store, project, "thinker_rule_min", 60) });
+  return gatesOver(store, project, squad, r, roundsFor(store, project, r), now);
+}
+
+const roundsFor = (store: Store, project: string, r: Row): Row[] => (r.repo && r.pr != null
+  ? store.db.query("SELECT * FROM thread_rulings WHERE project = ? AND repo = ? AND pr = ? ORDER BY thread, round").all(project, String(r.repo), Number(r.pr)) as Row[]
+  : []);
+
+const gatesOver = (store: Store, project: string, squad: string, r: Row, rounds: Row[], now: number): ThreadGates =>
+  threadGates(r, rounds, { now, thinker: !!liveThinker(store, project, squad), on: (limit(store, project, "thinker_threads") ?? "on") !== "off", ruleMin: limitInt(store, project, "thinker_rule_min", 60) });
+
+// review-thread-gate-routing U5: what the board's PR card lists. `settled` is each thread whose newest round the
+// loop resolved (read from the rounds: a thread GitHub reads resolved is in no gate group), unless the gates have
+// it waiting on someone again; `rejected` is the `returned` group. Null when there is neither.
+export type CardThread = { url: string | null; why: string };
+export function threadCard(store: Store, project: string, squad: string, r: Row, now: number): { settled: CardThread[]; rejected: CardThread[] } | null {
+  const rounds = roundsFor(store, project, r);
+  if (!rounds.length) return null;
+  const g = gatesOver(store, project, squad, r, rounds, now);
+  const open = new Set([...g.pending, ...g.routed, ...g.returned, ...g.operator].map((t) => t.id));
+  const newest = new Map(rounds.map((x) => [String(x.thread), x]));
+  const line = (url: unknown, why: unknown): CardThread => ({ url: url ? String(url) : null, why: String(why ?? "").replace(/\s+/g, " ").trim() });
+  const settled = [...newest.values()].filter((x) => x.state === "resolved" && !open.has(String(x.thread))).sort((x, y) => Number(x.id) - Number(y.id))
+    .map((x) => line(x.reply_url ?? x.answer_url, x.why));
+  const rejected = g.returned.map((t) => line(t.url, t.round?.why));
+  return settled.length || rejected.length ? { settled, rejected } : null;
 }
 
 // The squad's newest Thinker member that is not gone, closed or suspended (the routing target), or null.
