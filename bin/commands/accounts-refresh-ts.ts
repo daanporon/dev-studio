@@ -18,7 +18,7 @@ import { contractLimited } from "../loop/capacity/contract-limited.ts";
 
 export const help = `[--limited <file>] [--max-age <s>] — rewrite state/accounts.tsv from the backend's accounts, usage and limits (accounts-refresh.sh)`;
 
-const HEADER = "agent\taccount\tsession_pct\tsession_reset\tweekly_pct\tweekly_reset\tlimited_until\tupdated\tlabel\tnote\tskills\tplan\tresets\n";
+const HEADER = "agent\taccount\tsession_pct\tsession_reset\tweekly_pct\tweekly_reset\tlimited_until\tupdated\tlabel\tnote\tskills\tplan\tresets\tlimits\n";
 const POOL = /Request rejected \(429\)|All credentials.*cooling down|Usage limit reset|Continuing automatically/s;
 
 const mtime = (p: string): number => { try { return Math.floor(statSync(p).mtimeMs / 1000); } catch { return 0; } };
@@ -86,6 +86,8 @@ export async function run(argv: string[]): Promise<number> {
     const USAGE = await out(["account-usage"]);
     // account-free-resets U3: each account's free resets (`<agent>\t<account>\t<json>`); a failed call is `-` for every row.
     const RESETS = await out(["account-resets"]);
+    // show-account-usage-limits U2: every usage limit per account, in the same shape; a failed call is `-` too.
+    const LIMITS = await out(["account-limits"]);
     let LIM: string;
     if (limitedFile) { try { LIM = stripNl(readFileSync(limitedFile, "utf8")); } catch { LIM = ""; } }
     else {
@@ -161,17 +163,22 @@ export async function run(argv: string[]): Promise<number> {
     }
     const pl = new Map<string, string>();
     for (const l of plans.length ? plans : [""]) { const f = l.split("\t"); pl.set(`${f[0]}\t${f[1] ?? ""}`, f[2] ?? ""); }
-    const rs = new Map<string, string>();
-    for (const l of lines(RESETS)) {
-      const f = l.split("\t");
-      if (f.length >= 3 && f[0] && f[1]) rs.set(`${f[0]}\t${f[1]}`, f.slice(2).join(" ").replace(/[\t\r\n]/g, " "));
-    }
+    // `<agent>\t<account>\t<json>` rows (account-resets, account-limits) by account
+    const jsonRows = (text: string) => {
+      const m = new Map<string, string>();
+      for (const l of lines(text)) {
+        const f = l.split("\t");
+        if (f.length >= 3 && f[0] && f[1]) m.set(`${f[0]}\t${f[1]}`, f.slice(2).join(" ").replace(/[\t\r\n]/g, " "));
+      }
+      return m;
+    };
+    const rs = jsonRows(RESETS), ul = jsonRows(LIMITS);
     let text = HEADER;
     for (const l of lines(LIST)) {
       const f = l.split("\t"), a = f[0], c = f[1] ?? "", k = `${a}\t${c}`;
       const limit = lim.has(k) && awkGt(lim.get(k)!, "0") ? lim.get(k)! : "-";
       text += [a, c, usage.get(k) ?? "-\t-\t-\t-", limit, now, (f[2] ?? "") !== "" ? f[2] : c, note.get(k) ?? "-",
-        a === "claude" && sk.has(c) ? sk.get(c)! : "-", pl.get(k) ?? "-", rs.get(k) || "-"].join("\t") + "\n";
+        a === "claude" && sk.has(c) ? sk.get(c)! : "-", pl.get(k) ?? "-", rs.get(k) || "-", ul.get(k) || "-"].join("\t") + "\n";
     }
     writeFileSync(`${OUT}.tmp`, text);
     renameSync(`${OUT}.tmp`, OUT);
