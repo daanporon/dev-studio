@@ -4,8 +4,8 @@ Squads compound what they learn so the next squad starts smarter — the
 compound-engineering way, in each worked project's own repo.
 
 **We maintain no learnings store of our own, with one exception: notes** (below). Everything
-else is a convention over existing skills: `ce-compound` (capture) and `ce-compound-refresh`
-(update/retire) write to `docs/solutions/`, and `ce-plan` / `ce-brainstorm` already read it
+else is a convention over existing skills: `ce-compound` (capture, and refresh or retire what is
+there) writes to `docs/solutions/`, and `ce-plan` / `ce-brainstorm` already read it
 back. This file just says *when* the roles invoke them.
 
 ## Where learnings live
@@ -48,7 +48,9 @@ different `docs/solutions/` directories:
 
 - **Capture:** when the operator or a standing agent notices an orchestration
   lesson (an escalation handled awkwardly, a pattern worth repeating, a response
-  that should change), run `ce-compound` *here* so it lands in `docs/solutions/`.
+  that should change), run `ce-compound` *here*, in a dev-studio development checkout, so it
+  lands in `docs/solutions/`. The host's checkout is a `reset --hard` mirror, so a role on the
+  host jots it with `bin/role/ds-feedback.sh` instead (below, item 3).
 - **Read:** the Studio reads this repo's `docs/solutions/` on start
   (its instruction-set says so), so the system applies what it has learned
   about operating — not just what the projects learned.

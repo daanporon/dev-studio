@@ -5,15 +5,20 @@ prerequisite starts (R21).
 
 ## Within a squad — the Lead
 
-The Lead owns intra-squad order, from the Thinker's plan (`roles/lead.md`):
+The Lead owns intra-squad order, from the Thinker's plan (`roles/lead.md`); the loop dispatches
+the Builders from it:
 
-- **Independent units run in parallel.** The Lead fans out one Builder per independent
-  unit (`bin/commands/add-role.sh <project> <topic> builder u<N> --spec …`), so work that *can*
-  happen at once does — no single-Builder bottleneck.
-- **Dependent units wait.** The Lead starts a unit's Builder only once the units it
-  depends on have finished, by holding the spawn.
-- **The Lead follows up** on every Builder it started until the plan is done.
+- **Independent units run in parallel.** `register-plan` records each unit with its deps, and
+  the loop dispatches one Builder per ready unit of an approved plan (`bin/loop/reconcilers/ready.ts`),
+  so work that *can* happen at once does — no single-Builder bottleneck. It waits for an account
+  with room or a free `max_builders` slot; a testing squad gets no Builders this way.
+- **Dependent units wait.** A unit is ready only once every unit it depends on has finished
+  (`squad-state.sh <state> ready-units`); the Lead holds one on purpose with
+  `set-unit-hold <slug> on --why "<why>"`.
+- **The Lead follows up** on every dispatched Builder until the plan is done.
 
-Cross-squad merge-gating is out of scope: dev-studio has no Dispatcher and no cross-squad
-dependency gate. If one topic genuinely must land before another, spawn the second squad
-after the first has merged — the operator sequences that from the Studio.
+A unit that waits on **another squad's** unit carries it as an ext dep (a plan line's
+`— ext-deps: <squad>/<slug>`, or `add-ext-dep`); `ready-units` holds it until that unit is done.
+dev-studio has no Dispatcher, so ordering whole topics against each other stays the operator's: if one
+topic genuinely must land before another, spawn the second squad after the first has merged — the
+operator sequences that from the Studio.

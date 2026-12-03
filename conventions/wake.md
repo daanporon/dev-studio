@@ -3,7 +3,9 @@
 A standing agent (a Lead, a Thinker, the Studio) has to act on things that arrive when it
 isn't looking: a message in its inbox, a worker that died silently. An LLM can't hold a
 foreground loop open forever, so "just watch in a loop" is not enough — the loop stops when
-the turn ends. dev-studio uses **one** mechanism for this: the rewake Stop hook.
+the turn ends. So something outside the turn wakes it: on a squad the dev-studio loop runs, the
+loop's poke; on a squad it does not run, Orca's push plus the rewake Stop hook. The Studio has the
+rewake hook, and the loop also types a few lines into it (such as a reload).
 
 ## Two wakes: Orca's push-on-idle (primary) + a poll-with-gaps Stop hook (fallback)
 
@@ -35,10 +37,12 @@ rows; nothing below reads an Orca inbox there. The two wakes below are for a squ
    over its window. It **exits 2** the moment a peek finds a real message — waking the same session
    (no new session, nothing piles up). Between peeks the agent is idle, so push can wake it first;
    the peek just catches anything Orca didn't push. On a long window with nothing, a Lead exits 2
-   once to reconcile (catch a silently dead Builder); a Thinker/Studio just stops.
+   once to reconcile (catch a silently dead Builder); every other agent gets a short keepalive
+   turn that re-arms the hook (below).
    A Lead's peek also wakes it when a Builder has **sat** idle 15m+ (and again at 45m) with
    its unit not done — once per stage, so a sitting Builder costs two Lead turns, not a
-   drumbeat (`roles/lead.md`). The loop delivers newly ready units to the Lead.
+   drumbeat (`roles/lead.md`). On a squad the loop runs, the loop dispatches ready units'
+   Builders itself (`bin/loop/reconcilers/ready.ts`).
 
 `bin/hooks/arm-rewake.sh <worktree_id> -- <watch-args>` installs it (writing
 `<worktree>/.claude/settings.local.json` with `asyncRewake: true` + a long timeout);
@@ -100,8 +104,10 @@ The Studio is not a squad role and is never armed. Both entries carry `timeout: 
 armed the same way, `timeout: 15`). A role runs with permissions skipped, so the prompts left are
 Claude's safety checks. The hook returns no decision and queues a `picker-…` entry with
 `picker_kind: "permission"` holding the command or file change, even beside an open blocking
-question. The board shows it and sends the operator to the role's terminal; the loop's picker sweep
-clears it once the call has a result or the role stops waiting (`docs/scripts.md`).
+question. The board shows it; for a Bash or file-tool prompt it can show in full the operator
+answers Yes or No there (the answer fulfiller presses the digit only while the screen still shows
+that prompt), otherwise it sends them to the role's terminal. The loop's picker sweep clears the
+entry once the call has a result or the role stops waiting (`docs/scripts.md`).
 
 Like rewake, the hooks always exit 0 and print nothing to the agent: a hook failure must
 never block the picker. Detached-run output goes to `state/<label>/picker-hook.log`.
@@ -164,8 +170,8 @@ delivered after `DOUBT_S` (120 s) rather than poked again. The receiver reads wi
 
 ## The loop and watchdog
 
-`bin/host/install.sh` installs the loop for every project together and a crontab line
-running `bin/loop/loop.sh --ensure` every minute. `--check` fails if migrated state or
+`bin/host/install.sh` installs the loop for every project together (a systemd user unit where
+there is a user session) and a crontab line running `bin/loop/loop.sh --ensure` every minute. `--check` fails if migrated state or
 the watchdog is missing. The loop owns liveness, PR changes, merge completion,
 ready-unit messages, limits, compaction, spend and cleanup. Its durable observations
 and episodes are in `state/loop.db`; runtime limit and spend files are under
@@ -175,9 +181,9 @@ restarts it. Historical switch and rollback evidence remains in `docs/runbooks/l
 ## How this compares to firstmate
 
 firstmate runs a dedicated hook-armed watcher process plus a supervision daemon — a lot of
-machinery, because it supports ~14 harnesses. dev-studio needs far less because **Orca is
-already the daemon**: `inbox-wait` (Orca's `check --wait`) *is* the blocking wait primitive,
-and the asyncRewake Stop hook calling `watch.sh` *is* the watcher, in the agent's own
+machinery, because it supports ~14 harnesses. dev-studio needs far less per agent: on a squad
+the loop runs, one host-wide loop pokes the agent; elsewhere Orca's push is the wake, and the
+asyncRewake Stop hook's `watch.sh --poll` peek *is* the watcher, in the agent's own
 session. Same outcome — wake on work, not on a clock — with a fraction of the code.
 
 ## Paused roles
