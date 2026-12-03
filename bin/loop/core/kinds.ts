@@ -244,6 +244,11 @@ export const FACTS = {
   permission_asked: obj({ role: str, tool: opt(str), via: str, agent: opt(bool), text: str }),
   // review-thread-gate-routing U2 (squad/thread-rulings.ts): a Thinker's ruling on an answered review thread.
   thread_ruled: obj({ id: num, repo: str, pr: num, thread: str, round: num, ruling: str, recommend: opt(str), why: str, head: str, replaced: opt(str) }),
+  // review-thread-gate-routing U3 (squad/thread-route.ts): the loop routed a batch of answered threads to the Thinker, and
+  // sent a rejected answer back to the Builder (`to`: the member poked). A round whose thread changed is voided with U4's
+  // thread_void (error changed).
+  thread_routed: obj({ repo: str, pr: num, threads: arr(str), rounds: arr(num), key: str }),
+  thread_returned: obj({ id: num, repo: str, pr: num, thread: str, round: num, to: str }),
   // review-thread-gate-routing U4 (fulfil/thread-resolve.ts): the loop settled an agreed round on GitHub, found its
   // binding gone (or a person in the thread: error human), or a try failed (final: the round turned failed).
   thread_resolved: obj({ id: num, repo: str, pr: num, thread: str, round: num, reply: opt(str), already: opt(bool), resumed: opt(bool) }),
