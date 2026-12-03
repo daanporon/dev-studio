@@ -100,8 +100,8 @@ test("every refusal in the contract says why and files nothing", async () => {
   const cases: [string, any, number, string][] = [
     ["empty", { ...ok, text: "  \n\t\n" }, 400, "say what the squad should do: the text is empty"],
     ["missing", { project: "p", action: "start" }, 400, "say what the squad should do: the text is empty"],
-    ["over 32 KiB", { ...ok, text: "x".repeat(32 * 1024 + 1) }, 400, "the text is 32.0 KiB; the limit is 32 KiB"],
-    ["multibyte over 32 KiB", { ...ok, text: "é".repeat(16 * 1024 + 1) }, 400, "the limit is 32 KiB"],
+    ["over 32 KiB", { ...ok, text: "x".repeat(32 * 1024 + 1) }, 400, "the text is 32769 bytes; the limit is 32 KiB (32768 bytes)"],
+    ["multibyte over 32 KiB", { ...ok, text: "é".repeat(16 * 1024 + 1) }, 400, "the text is 32770 bytes; the limit is 32 KiB (32768 bytes)"],
     ["control character", { ...ok, text: "a\nb\u0007c" }, 400, "the text has a control character on line 2"],
     ["bad slug", { ...ok, slug: "bad slug" }, 400, "topic slug may only use letters, digits, . _ - and must not start with ."],
     ["dot slug", { ...ok, slug: ".x" }, 400, "topic slug may only use letters, digits, . _ - and must not start with ."],

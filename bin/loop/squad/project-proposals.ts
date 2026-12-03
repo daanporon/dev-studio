@@ -69,6 +69,9 @@ export function fileProjectProposal(store: Store, project: string, fields: Propo
     if (!store.db.query("SELECT 1 FROM projects WHERE label = ?").get(project)) return { error: `no project ${project}` };
     const removing = openRemoval(store, project);
     if (removing !== null) return { error: `'${project}' is being removed (request ${removing})` };
+    // The board's Start refuses such a slug (bin/board/operator-writes.ts), so the client hears it now, in those words.
+    if (f.slug !== undefined && store.db.query("SELECT 1 FROM squads WHERE project = ? AND topic = ?").get(project, f.slug))
+      return { error: `squad ${f.slug} already exists in ${project}; pick another name, or leave it blank` };
     const at = now();
     const row = [f.slug ?? null, framing, f.type ?? "feature", f.start ?? null, f.autonomy ?? "checkpoints"];
     const same = f.slug === undefined ? null : store.db.query(`SELECT id FROM project_proposals WHERE project = ? AND "from" = ? AND slug = ? AND status = 'proposed'`)
