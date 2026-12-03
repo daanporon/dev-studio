@@ -1323,7 +1323,9 @@ then propagate differently:
 optional. They win over the repo's own rules and dev-studio's defaults on the subjects the repo owns
 (tickets, findings, PR text, lessons); you and the approved plan still come first
 (`conventions/project-rules.md`). New role sessions are told to read them, an edit reaches running
-roles on their next watch tick, and a reload names them. Workers on a side host do not get them.
+roles on their next watch tick, and a reload names them. A worker on a side host cannot read those
+files, so its start line names `bin/role/rules.sh <project> <role> print`, which prints them from main;
+neither a watch tick nor a reload there reports an edit, so tell it to run that again.
 A file can name repo files to read fresh from origin/main, so you need not paste that into each squad.
 
 **A reload is a message, so the agent must be reachable to see it.** Each standing agent

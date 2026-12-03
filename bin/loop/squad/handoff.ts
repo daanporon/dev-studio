@@ -63,15 +63,17 @@ export const RESTART_HOSTING_NOTE = "You were restarted: run `ds exposed` and ex
 export function roleFileNote(role: string, root: string = ROOT): string {
   return root !== ROOT || existsSync(`${ROOT}/roles/${role}.md`) ? `Read ${root}/AGENTS.md and ${root}/roles/${role}.md before you start.` : `Read ${ROOT}/AGENTS.md before you start.`;
 }
-/** Whose rules files a brief names. A side host's worker cannot read main's files, so it gets none. */
-export type RulesFor = { project?: string | null; host?: string | null; state?: string };
+/** Whose rules files a brief names. A side host's worker cannot read main's files, so it gets the command
+ *  that prints them instead. */
+export type RulesFor = { project?: string | null; host?: string | null; side?: boolean; state?: string };
 /** Adds what a brief lacks: the role file line, for a hosting role the hosting line (the restart line on a restart),
  *  and the project's rules line when it has rules files. Twice changes nothing. */
 export function withRoleNotes(role: string, text: string, o: { restart?: boolean; root?: string } & RulesFor = {}): string {
   let s = text;
   if (!s.includes(`roles/${role}.md`)) s += ` ${roleFileNote(role, o.root)}`;
   if (HOSTING_ROLES.includes(role) && !s.includes(HOSTING_NOTE) && !s.includes(RESTART_HOSTING_NOTE)) s += ` ${o.restart ? RESTART_HOSTING_NOTE : HOSTING_NOTE}`;
-  const rules = !o.host || o.host === "local" ? projectRulesNote(o.project, role, o.state) : "";
+  const side = o.side ?? (!!o.host && o.host !== "local");
+  const rules = projectRulesNote(o.project, role, o.state, side ? SIDE_ROOT : undefined);
   if (rules && !s.includes(rules)) s += ` ${rules}`;
   return s;
 }

@@ -195,6 +195,7 @@ A unit documents its scripts, tables and events in `docs/scripts.md`. AGENTS.md 
 - `bin/role/ask-operator.sh` — a Lead pings the operator with a card (`--unit <slug>`).
 - `bin/role/journal.sh <project> <topic> <role> briefing|add decision|add keep` — your memory across restarts.
 - `bin/role/notes.sh <project> <role> print|add|drop` — per-project, per-role tips for the next role.
+- `bin/role/rules.sh <project> <role> print` — your project's rules files, for a worker on a side host.
 - `bin/role/ds-feedback.sh "<what>"` — jot a dev-studio snag for the operator; never edit dev-studio.
 - `bin/ds review start <label>` — the operator's or Studio's hand start of a self-review round (`/ds-review`), never a squad role's; `bin/ds review-input <label>` — the read-only facts a round reads (`conventions/self-review.md`).
 - `bin/ds finish <unit|-> --outcome … --body …` — the finish record a worker writes when its work ends.
