@@ -45,17 +45,17 @@ test("1. collapsed, the summary line carries flow.counts", () => {
   const { view } = render({}, lstoreOf({ "b:flow": false }));
   const c = flow.counts;
   expect(text(view)).toContain(`${c.queued} queued · ${c.building} building · ${c.pr_open} PR open · ${c.merging} merging · ${c.stuck} stuck${c.slow ? ` · ${c.slow} slow` : ""} · ${c.needs_you} needs you · ${c.merged_today} merged today`);
-  expect(view.values[0]).toBe(false);   // details open=false
+  expect(view.values[1]).toBe(false);   // details open=false (values[0] is the id)
 });
 
 test("2. open state is read from and written to b:flow", () => {
   const store = lstoreOf({ "b:flow": false });
   const { view } = render({}, store);
-  expect(view.values[0]).toBe(false);
+  expect(view.values[1]).toBe(false);
   const toggle = view.values.find((x: any) => typeof x === "function");
   toggle({ currentTarget: { open: true } });
   expect(store.writes).toContainEqual(["b:flow", true]);
-  expect(render({}, lstoreOf()).view.values[0]).toBe(true);
+  expect(render({}, lstoreOf()).view.values[1]).toBe(true);
 });
 
 test("3. Building and PR open render their groups in KD3 order; Queued has no fold buttons", () => {
@@ -199,11 +199,11 @@ test("9b. the summary adds up to Units left; the PRs tile splits its count and o
 });
 
 test("10. in the page markup the Flow sits after Squads and before Accounts", () => {
-  const i = page.indexOf('id="squads"'), j = page.indexOf("<${FlowSection}"), k = page.indexOf('id="accounts"', j);
+  const i = page.indexOf('id="squads"'), j = page.indexOf("<${FlowSection}", i), k = page.indexOf('id="accounts"', j);
   expect(i).toBeGreaterThan(0);
   expect(j).toBeGreaterThan(i);
   expect(k).toBeGreaterThan(j);
-  expect(src).toContain('id="flow"');
+  expect(render().view.values[0]).toBe("flow");
 });
 
 test("11. a board.json without flow has no Flow, and the tiles fall back to header", () => {
