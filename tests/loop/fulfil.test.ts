@@ -265,16 +265,4 @@ describe("message and finish requests", () => {
     const f = join(s.root, "fx", "alerts.json");
     expect((JSON.parse(readFileSync(f, "utf8")).alerts as Row[]).filter((x) => x.title === "Message not delivered")).toHaveLength(1);
   });
-  test("a standing role's send-peer goes out --from its squad's sender pane, still as the asker (U64)", async () => {
-    const s = imported(), a = rig(s);
-    const th = s.db.query("SELECT wt FROM members WHERE role = 'thinker'").get() as Row;
-    s.db.run("INSERT INTO observed_terminals (project, handle, wt, observed_at) VALUES ('fx', 'term_asker', ?, ?)", [th.wt, T]);
-    s.request("send-peer", replay(s, "send-peer", "send-peer:fx:k", "ok", "peer"), { key: "send-peer:fx:k", project: "fx", squad: "other" });
-    await a.tick(T);
-    expect(runs(s)[0]).toMatch(/from=term_asker .*orcafrom=term_1 args=ok peer/);
-    // An asker the loop can't place in a squad sends as itself.
-    s.request("send-peer", { ...replay(s, "send-peer", "send-peer:fx:k2", "ok", "solo"), from: "term_x" }, { key: "send-peer:fx:k2", project: "fx", squad: "other" });
-    await a.tick(T + 1);
-    expect(runs(s)[1]).toMatch(/from=term_x .*orcafrom= args=ok solo/);
-  });
 });

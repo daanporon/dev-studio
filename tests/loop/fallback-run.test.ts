@@ -2,7 +2,7 @@
 // (orca-backend-alternatives U17b): they need an Orca Run, so they go with that code in U18
 // (docs/backends/tests-to-delete.txt). The rest stays covered in fallback.test.ts.
 import { afterEach, describe, expect, test } from "bun:test";
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
@@ -28,6 +28,7 @@ afterEach(() => { for (const s of stores.splice(0)) s.db.close(); for (const d o
 function setup(row: string, on: string, accts: string[], o: { state?: string; min?: string; key?: string; role?: string; suffix?: string; tier?: string; phase?: string; doc?: string } = {}): Store {
   const d = mkdtempSync(join(tmpdir(), "zzfallback-")); temps.push(d);
   cpSync(join(ROOT, "tests", "fixtures", "loop", "state"), d, { recursive: true });
+  copyFileSync(join(import.meta.dir, "..", "fixtures", "loop", "run", "demo-orca.json"), join(d, "fx", "squads", "demo.json"));   // the squad on its Run (U17f)
   const s = open(d); stores.push(s); importJson(s, d, () => {});
   s.db.run("DELETE FROM accounts"); s.db.run("DELETE FROM observed_accounts");
   // configurable-role-elevation U1: the shipped default `thinker` row says `up` (column 8); the project

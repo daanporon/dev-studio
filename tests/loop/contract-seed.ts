@@ -1,17 +1,16 @@
 // contract-seed.ts — the fixture project `fx` with its squad `demo` off Orca (orca-backend-alternatives U17e):
-// the fixture state (tests/fixtures/loop/state) with `fx/squads/demo.json` swapped for its run-free variant
-// (tests/fixtures/loop/contract/demo.json: no Run, every worktree `local::`), the squad and the Studio on a
-// contract backend (the fake, bin/loop/fakes/contract.ts) and read by the contract observer, as
-// tests/loop/contract-rig.ts and tests/loop/pause-fixture.ts run a squad off Orca. No Run, no dispatch: every
-// Orca-shaped call goes to `refused`, so a case can prove none was made. members.test.ts uses it; the actuator
-// tests (U17g) and the other loop tests (U17f) are to follow.
+// the fixture state (tests/fixtures/loop/state) with every worktree of `fx/squads/demo.json` rewritten to a
+// contract backend's `local::` id, the squad and the Studio on a contract backend (the fake,
+// bin/loop/fakes/contract.ts) and read by the contract observer, as tests/loop/contract-rig.ts and
+// tests/loop/pause-fixture.ts run a squad off Orca. No Run, no dispatch: every Orca-shaped call goes to
+// `refused`, so a case can prove none was made.
 //
 // The host's process walk is the test's: an agent runs in each live terminal with a launch line (`up` seeds
 // one with the member's generation, `dup` a second one with another), until the test calls `stop` (the
 // process is gone, its pane left at a shell) or closes the terminal (`gone`). `shell` seeds a plain shell
 // (no generation). The clock is the test's: `at(n)` sets it, and the fake's terminals are stamped with it.
-import { copyFileSync, mkdirSync, writeFileSync, cpSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readFileSync, writeFileSync, cpSync } from "node:fs";
+import { basename, join } from "node:path";
 import { LoopActuator, type Fulfiller } from "../../bin/loop/core/actuator.ts";
 import { fail, type Capabilities } from "../../bin/backend/contract.ts";
 import { importJson } from "../../bin/loop/db/import-json.ts";
@@ -22,14 +21,14 @@ import { fakeContract } from "../../bin/loop/fakes/contract.ts";
 import { contractObserver } from "../../bin/loop/observers/contract.ts";
 import type { LiveAccount } from "../../bin/loop/observers/orca.ts";
 import type { Orca } from "../../bin/loop/io/orca.ts";
+import type { StartMeta } from "../../bin/loop/drivers/types.ts";
 import { studioOn } from "./studio-on.ts";
 import { onTestEnd, tempRoot } from "./temp-roots.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const FIXTURE = join(ROOT, "tests", "fixtures", "loop", "state");
-const VARIANT = join(ROOT, "tests", "fixtures", "loop", "contract", "demo.json");
 export const T = 1_800_000_000;
-const ENV = ["DS_STATE_ROOT", "DS_LOOP_RETRY_S", "DS_LOOP_LIVE_ACCOUNT_S", "DS_CLAUDE_SYSTEM_JSON_DIR", "DS_WORKTREE_ROOT", "DS_TOKEN_CACHE"] as const;
+const ENV = ["DS_STATE_ROOT", "DS_LOOP_RETRY_S", "DS_LOOP_LIVE_ACCOUNT_S", "DS_CLAUDE_SYSTEM_JSON_DIR", "DS_WORKTREE_ROOT", "DS_TOKEN_CACHE", "DS_ORCA_DATA", "CODEX_HOME"] as const;
 // A launch line ran the agent: typed whole, or (U20a) as `exec bash '<file>'`.
 const launched = (l: string) => l.includes("claude --") || /^(?:\$ )?exec bash '/.test(l);
 
@@ -46,7 +45,8 @@ export function seed(o: { caps?: Partial<Capabilities>; backend?: string } = {})
     onTestEnd(() => { found = null; for (const k of ENV) { if (was[k] === undefined) delete process.env[k]; else process.env[k] = was[k]; } });
   }
   cpSync(FIXTURE, d, { recursive: true });
-  copyFileSync(VARIANT, join(d, "fx", "squads", "demo.json"));
+  const squadFile = join(d, "fx", "squads", "demo.json");
+  writeFileSync(squadFile, readFileSync(squadFile, "utf8").replaceAll("0a1b2c3d-0000-4000-8000-00000000d3a0::", "local::"));
   const home = join(d, ".home"); mkdirSync(home);
   writeFileSync(join(home, ".claude.json"), `${JSON.stringify({ numStartups: 3 })}\n`);
   process.env.DS_STATE_ROOT = d;
@@ -131,4 +131,28 @@ export function seed(o: { caps?: Partial<Capabilities>; backend?: string } = {})
     fail: (op: string, message: string) => { failures.set(op, [...(failures.get(op) ?? []), message]); },
     of: (op: string) => fake.calls.filter((c) => c.op === op).map((c) => c.req as Record<string, unknown>),
   };
+}
+
+// A seeded squad that can start members (U17f): a git repo to make their worktrees from, the logins a start
+// reads in the seed's own root (never the host's), and the Lead up in its terminal for the loop's pokes.
+// `starts()` is what each start asked: its folder's name, and its prompt, model and account (the StartMeta on
+// the start's orca_calls row, found by the terminal's DS_GEN). `told()` is the text typed into the Lead.
+export function startable(r: Seed, accounts = ["acct-a", "acct-b", "acct-c"]) {
+  const repo = join(r.d, ".repo"); mkdirSync(repo);
+  for (const a of [["init", "-q", "-b", "main"], ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "init"]]) {
+    const g = Bun.spawnSync(["git", "-C", repo, ...a]);
+    if (g.exitCode !== 0) throw new Error(g.stderr.toString());
+  }
+  r.s.db.run("UPDATE squads SET repo = ? WHERE project = 'fx' AND topic = 'demo'", [`path:${repo}`]);
+  process.env.DS_ORCA_DATA = join(r.d, ".orca");
+  for (const a of accounts) mkdirSync(join(r.d, ".orca", "claude-profiles", a, "home"), { recursive: true });
+  process.env.CODEX_HOME = join(r.d, ".codex"); mkdirSync(process.env.CODEX_HOME);
+  const lead = r.up("lead");
+  const starts = () => r.of("terminal.create").map((c) => {
+    const row = r.s.db.query("SELECT payload FROM orca_calls WHERE retry_id = ?").get((c.env as Record<string, string>).DS_GEN) as Row;
+    const meta = JSON.parse((JSON.parse(String(row.payload)) as string[])[1]) as StartMeta;
+    return { ...meta, cwd: String(c.cwd), name: basename(String(c.cwd)) };
+  });
+  const told = () => r.of("terminal.send").filter((c) => c.id === lead && typeof c.text === "string").map((c) => String(c.text));
+  return { repo, lead, starts, told };
 }

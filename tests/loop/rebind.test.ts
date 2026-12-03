@@ -3,7 +3,7 @@
 // Run worker that is no longer a member. Hermetic: a copy of tests/fixtures/loop/state and the fake
 // Orca (bin/loop/fakes/orca.ts).
 import { afterEach, describe, expect, test } from "bun:test";
-import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LoopActuator, type Fulfiller } from "../../bin/loop/core/actuator.ts";
@@ -33,6 +33,7 @@ async function rig() {
   const d = mkdtempSync(join(tmpdir(), "zzrebind-"));
   temps.push(d);
   cpSync(FIXTURE, d, { recursive: true });
+  copyFileSync(join(import.meta.dir, "..", "fixtures", "loop", "run", "demo-orca.json"), join(d, "fx", "squads", "demo.json"));   // the squad on its Run (U17f)
   const s = open(d);
   stores.push(s);
   importJson(s);

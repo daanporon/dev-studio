@@ -37,7 +37,11 @@ afterEach(() => {
 function setup() {
   const root = mkdtempSync(join(tmpdir(), "zzloop-")); temps.push(root);
   cpSync(FIXTURE, root, { recursive: true });
-  const s = open(root); stores.push(s); importJson(s);
+  const s = open(root); stores.push(s);
+  // The squad off Orca (no Run, U17f), its backend written before its file is read (migration 0054): a
+  // member's unread mail is its unread `messages` rows (U12b).
+  s.upsert("squads", { project: "fx", topic: "demo" }, { backend: "tmux", worktree_provider: "git", observed_at: T, updated_at: T });
+  importJson(s);
   { // the fixture approves only demo-plan.md; u3/u4 run on demo-loop-plan.md (U157: unapproved plans get no Builder)
     const row = s.get("squads", { project: "fx", topic: "demo" })!;
     const doc = JSON.parse(String(row.doc ?? "{}"));
@@ -45,6 +49,16 @@ function setup() {
       { doc: JSON.stringify({ ...doc, approved_plans: [...(doc.approved_plans ?? []), "/state/fx/squads/demo-loop-plan.md"] }) });
   }
   const world = new Map<string, Seen>([STUDIO, LEAD, THINKER, B2].map((wt) => [wt, { state: "idle", agents: 1 }]));
+  // `n` unread rows to the member on `wt`: the rows past `n` are read, missing ones are sent.
+  let sent = 0;
+  const mail = (wt: string, n: number, at: number) => {
+    const m = s.db.query("SELECT squad, role, suffix FROM members WHERE project = 'fx' AND wt = ?").get(wt) as Row | null;
+    if (!m) return;
+    const to = [String(m.squad), String(m.role), String(m.suffix ?? "")];
+    const unread = s.db.query("SELECT id FROM messages WHERE project = 'fx' AND squad = ? AND to_role = ? AND to_suffix = ? AND read_at IS NULL ORDER BY id").all(...to) as { id: number }[];
+    for (const r of unread.slice(n)) s.db.run("UPDATE messages SET read_at = ? WHERE id = ?", [at, r.id]);
+    for (let i = unread.length; i < n; i++) s.db.run("INSERT INTO messages (project, squad, to_role, to_suffix, from_role, subject, body, sent_at, key) VALUES ('fx', ?, ?, ?, 'builder', 'mail', 'mail', ?, ?)", [...to, at, `mail-${++sent}`]);
+  };
   const acted: Action[] = [];
   const act: Actuator & { fail?: boolean } = {
     act(a, c) {
@@ -61,6 +75,7 @@ function setup() {
     for (const [wt, w] of world) {
       c.store.upsert("observed_workers", { project: c.project, wt }, { state: w.state ?? "idle", last_output_at: w.out ?? null, unread: w.unread ?? 0,
         limited: w.limited ?? null, said: w.said ?? null, observed_at: c.now, gone_at: null });
+      mail(wt, w.unread ?? 0, c.now);
       c.store.upsert("observed_worktrees", { project: c.project, wt }, { doc: { agents: w.agents ?? 1 }, observed_at: c.now, gone_at: null });
       for (const [i, handle] of (w.terminals ?? []).entries()) c.store.upsert("observed_terminals", { project: c.project, handle }, {
         wt, doc: { newest: i === 0 }, observed_at: c.now, gone_at: null,
@@ -226,7 +241,7 @@ describe("leadVerdict: the board's read of a Lead agrees with the reconciler", (
     const t = setup();
     t.world.set(LEAD, { state: "idle", unread: 1 });
     await t.tick(T);
-    t.s.db.run("UPDATE observed_workers SET unread = 0 WHERE project = 'fx' AND wt = ?", [LEAD]);
+    t.s.db.run("UPDATE messages SET read_at = ? WHERE project = 'fx'", [T]);
     expect(verdict(t, T + 15 * MIN)).toBeNull();
   });
   test("working with no output: hung at HUNG_MIN (an open step shares broken()'s longStepOpen, covered by the U82 tests)", async () => {

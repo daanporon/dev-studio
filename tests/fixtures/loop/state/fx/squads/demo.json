@@ -1,6 +1,5 @@
 {
   "task_id": "task_fixture01",
-  "run_id": "run_fixture01",
   "lead_wt": "0a1b2c3d-0000-4000-8000-00000000d3a0::/home/user/orca/workspaces/demo/ds-dev-studio-lead-demo",
   "members": [
     {
