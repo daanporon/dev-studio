@@ -450,3 +450,66 @@ test("a reply is not marked seen on the Overview, and is at once on the way back
     expect(t.$(".chat-in").style.height).not.toBe("");
   } finally { await t.close(); }
 }, 15000);
+
+test("the squad column is 240 px, keeps long names whole, and its edge resizes it; the width is remembered", async () => {
+  const long = "chat-mode-squad-switching-fullscreen";
+  const squads = [ALPHA, squad(long, [member("lead", "wt-ll"), member("thinker", "wt-lt")])];
+  const t = await open({}, { "chat:full": true }, { squads });
+  const width = (x: typeof t) => x.$(".mbox.chat.view").style.getPropertyValue("--chat-side");
+  const stored = () => t.w.localStorage.getItem("chat:side-w");
+  const point = async (type: string, clientX: number) => { t.$(".chat-sizer").dispatchEvent(new t.w.PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, clientX })); await t.wait(); };
+  try {
+    await t.squadChat("alpha");
+    const sizer = t.$(".chat-sizer");
+    expect([sizer.getAttribute("role"), sizer.getAttribute("aria-orientation"), sizer.getAttribute("aria-valuenow")]).toEqual(["separator", "vertical", "240"]);
+    expect(width(t)).toBe("240px");
+    const css = readFileSync(join(root, "web/board.html"), "utf8");
+    expect(css).toContain(".mbox.chat.view{--chat-side:240px;display:grid;grid-template-columns:var(--chat-side) minmax(0,1fr);");
+    expect(css).toContain(".mbox.chat.view.with-panel{grid-template-columns:var(--chat-side) minmax(0,1fr) 280px}");
+    expect(css).toMatch(/\.chat-side \.chat-mi>\.chat-swlabel\{[^}]*-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere/);
+    const item = t.column().find((x) => x.getAttribute("title") === long);
+    expect(item.querySelector(".chat-swlabel").textContent).toBe(long);
+    await point("pointermove", 900);   // no drag under way
+    expect(width(t)).toBe("240px");
+    await point("pointerdown", 240);
+    await point("pointermove", 320);
+    expect(width(t)).toBe("320px");
+    await point("pointermove", 900);
+    expect(width(t)).toBe("400px");
+    await point("pointermove", 10);
+    expect(width(t)).toBe("160px");
+    await point("pointermove", 320);
+    await point("pointerup", 320);
+    await point("pointermove", 200);
+    expect([width(t), stored(), t.$(".chat-sizer").getAttribute("aria-valuenow")]).toEqual(["320px", "320", "320"]);
+    await t.key("ArrowRight", t.$(".chat-sizer"));
+    expect([width(t), stored()]).toEqual(["336px", "336"]);
+    await t.key("ArrowLeft", t.$(".chat-sizer"));
+    expect(width(t)).toBe("320px");
+    await t.click(t.$(".chat-fullbtn"));   // the box has neither the handle nor a width of its own
+    expect(t.$(".chat-sizer")).toBeNull();
+    expect(t.$(".mbox.chat").style.getPropertyValue("--chat-side")).toBe("");
+  } finally { await t.close(); }
+  const again = await open({}, { "chat:full": true, "chat:side-w": 320 });
+  try {
+    await again.squadChat("alpha");
+    expect(width(again)).toBe("320px");
+    again.$(".chat-sizer").dispatchEvent(new again.w.MouseEvent("dblclick", { bubbles: true }));
+    await again.wait();
+    expect([width(again), again.w.localStorage.getItem("chat:side-w")]).toEqual(["240px", "240"]);
+  } finally { await again.close(); }
+  for (const [value, shown] of [[9000, "400px"], ["wide", "240px"]] as const) {
+    const odd = await open({}, { "chat:full": true, "chat:side-w": value });
+    try {
+      await odd.squadChat("alpha");
+      expect(width(odd)).toBe(shown);
+    } finally { await odd.close(); }
+  }
+  for (const media of [{ phone: true, wide: false }, { wide: false }]) {
+    const narrow = await open(media, { "chat:full": true });
+    try {
+      await narrow.squadChat("alpha");
+      expect(narrow.$(".chat-sizer")).toBeNull();
+    } finally { await narrow.close(); }
+  }
+});
