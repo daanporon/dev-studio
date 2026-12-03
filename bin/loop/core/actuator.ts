@@ -53,7 +53,6 @@ import { pick } from "../capacity/pick.ts";
 import { SLOT_WAIT, startWait } from "../capacity/slot.ts";
 import { syncPhase } from "../reconcilers/phases.ts";
 import { compactWindow, limitInt } from "../settings/limits.ts";
-import { OLD_GONE } from "../squad/old-gone.ts";
 import { relay, relayWork } from "../messages/relay.ts";
 import { countLine } from "../../backend/orca-cache.ts";
 import { discoverProjects } from "../settings/projects.ts";
@@ -856,9 +855,10 @@ export class LoopActuator implements Actuator {
   // the loop made (a `gen`), so a shell the operator opened in the folder stays; and while an old one may hold an
   // agent mid-turn (oldBusy) it closes nothing and refuses `agent_busy`, so fulfil/member.ts waits and retries as on
   // Orca. The refused row stays unsettled as `busy` (not a sent start, as `fenced`) and the retry replays its id.
-  // DS_START_OLD_GONE on this call's env (squad/old-gone.ts: a fresh walk found no agent) skips the busy check.
+  // DS_START_OLD_GONE on this call's env (squad/old-gone.ts: a fresh walk found no agent) skips the busy check. It is
+  // named here, not imported: old-gone.ts reads the decider, which the side loop that loads this file never loads.
   private async contractStart(store: Store, k: Contracted, call: Parameters<ContractSeat["start"]>[0], meta: StartMeta, o: CallAt, setGen: (g: string) => void, who: string, sweep = true, host = "local"): ReturnType<ContractSeat["start"]> {
-    const b = k.backend, { [OLD_GONE]: gone, ...env } = call.env ?? {}, req = { ...call, env };
+    const b = k.backend, { DS_START_OLD_GONE: gone, ...env } = call.env ?? {}, req = { ...call, env };
     const last = this.lastCall(store, o);
     if (last?.op === "terminal.create" && last.state === "completed") {
       setGen(String(last.retry_id));
