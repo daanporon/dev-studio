@@ -1,16 +1,16 @@
 # Backend interface
 
 All backend access goes through a defined interface so the system is not
-hardwired to Orca (R19, KTD9). Orca is the only backend the loop runs on now; another is
-a sibling adapter under `bin/backend/` (herdr, contract v2, below).
+hardwired to Orca (R19, KTD9). A project runs on one of four backends — `orca` (Orca with Runs,
+the default), `orca-lite`, `tmux` or `herdr` (`bin/backend/registry.ts`; `docs/USAGE.md`, "Which
+backend to pick"). The last three are sibling adapters under `bin/backend/` on contract v2, below.
 
 There are two contracts:
 
 - **Contract v2** (below, `bin/backend/contract.ts`): the one a new backend implements (tmux,
   herdr, orca-lite). A backend runs terminals and nothing else; the loop keeps everything else.
 - **The Orca adapter, contract v1** (from "Selecting the backend" on): the verbs
-  `bin/backend/orca.sh` answers today. The loop still runs on it; nothing in the Orca path
-  changes until a later unit moves the loop onto v2.
+  `bin/backend/orca.sh` answers today. The `orca` backend runs on it.
 
 ## Contract v2
 

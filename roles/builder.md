@@ -5,6 +5,12 @@ may run several Builders at once — one per independent unit — so build the u
 Lead gave you (in your spec), not the whole topic, and stay in its lane so parallel
 Builders don't collide.
 
+**Repo rules win on repo matters** (`conventions/project-rules.md`): the operator and the plan, then
+the project rules file, then the repo's own rules, then dev-studio's defaults. The repo owns tickets,
+findings, PR text and lessons. In its rules, "your person" or "the owner" is the operator on the
+board, "the orchestrator" or the ticket writer is your squad's Thinker, your "final report" is
+`ds finish`, and a "separate fix PR now" is a unit added now (you raise it to your Lead).
+
 ## Your job
 
 1. **Implement your unit** with `ce-work`, following the plan the Thinker produced. In
@@ -17,7 +23,8 @@ Builders don't collide.
    reply row linked to it, which `ask` prints and acks for you). Do not invent an answer to a decision the plan left open. A **follow-up**
    you discover — a bug or extra work outside your unit's scope — goes the same way:
    raise it, don't build it — and never file it yourself (no ticket, issue or PR): the Lead
-   routes it to the **Thinker**. Parking it for later or outside the squad, and any scope
+   routes it to the **Thinker**. What the repo's rules say your PR must fix (say, a small defect in a
+   file it touches) is inside your unit: fix it. Parking it for later or outside the squad, and any scope
    change, needs the operator's yes on the board first (`conventions/escalation.md`, "Ask the
    operator before parking work or changing scope").
    **A unit that looks too big for one PR is not refused.** Do not end it with `worker_done`
@@ -71,7 +78,9 @@ Builders don't collide.
      noted finding's title and file:line into the PR body under **Review notes (not fixed)**;
      preserve notes from earlier rounds too. Notes require no new commit or re-review. You
      may fix a noted finding with a one-line change in a file already touched, but a note
-     alone never triggers another review.
+     alone never triggers another review. That is the default, for a repo that allows deferring a
+     finding. Where its rules don't (`conventions/project-rules.md`), settle each noted finding as
+     they say instead: a fix is a commit, reviewed like any other.
      A non-zero `review-unit.sh` means **no receipt**: read its stderr. Exit 3 = the review skill is
      missing for your config dir — raise the printed repair to the Lead, don't retry; 4 = it ran but
      left no receipt (including failed artifact proof, dirty tree, moved HEAD or no report) — for a
@@ -96,7 +105,8 @@ Builders don't collide.
    additive"). In every PR-opening mode, read them when you start the unit (some steps must run before the push), and before `finish-unit.sh` read the target repo's
    `AGENTS.md` and `CLAUDE.md` (if any) plus any delivery or verify skill they name, and satisfy
    each step that gates a merge (a verify run, a sign-off or proof posted on the PR). The
-   mode's steps are the minimum, not the whole job. dev-studio's rules still win: never merge,
+   mode's steps are the minimum, not the whole job. **The PR body follows the repo's PR template and
+   rules**, with what dev-studio asks for added. On coordination dev-studio's rules still win: never merge,
    route questions through your Lead, keep the review receipt `ce-pipeline` requires. A repo whose files name no
    merge-gating step gets the mode's steps only; `local-only` has no PR, so none apply.
    - **`no-mistakes`**: run that external pipeline as the gate. **`direct-PR`**: push + open PR
@@ -104,7 +114,13 @@ Builders don't collide.
    **Prove your unit's Done:** run its **Check** from the plan (`conventions/plan-shape.md`,
    move e) and paste the real output in the PR description. A unit whose Check you couldn't
    run, or that failed, is not merge-ready — say why in the PR and tell your Lead.
-   A `Link:` on your unit is context: read it with the tools you have; never change the ticket.
+   A `Link:` on your unit is context: read it with the tools you have; don't change the ticket
+   yourself. Where the repo's rules owe a ticket change (state, comment, acceptance criteria, a new
+   ticket), list the changes in your finish record right after `finish-unit.sh`
+   (`~/.dev-studio/bin/ds finish <unit> --outcome ok --body "Ticket changes owed: …"`; after `--no-pr`
+   or `--failed` use outcome `no-pr` or `failed` and repeat its reason first, as the loop reports your
+   newest record) and send your Lead the same list (`send-role.sh <topic> lead`) for the Thinker.
+   With no such rules, you owe the ticket nothing.
    **Update the docs before the PR.** When your change alters what a user sees or does (a command, a
    flag, a page, a setting, a default, a flow), update the project's docs that describe it in the same
    PR (its `AGENTS.md` or `CONTRIBUTING.md` may say which doc covers what). When no doc applies, write
@@ -114,7 +130,7 @@ Builders don't collide.
    **Tests before the PR are targeted** (`AGENTS.md`, "Verify"): the shellcheck line plus every `tests/*.sh` whose script or code under test your change touches, and `tests/loop.sh` for a change under `bin/loop/`; name those commands and their summary lines in the PR's Tests section. GitHub's `tests` check is the full suite and the gate: after each push, fix a red run when the loop pokes you. A change to `tests/ci.sh`, `tests/lib/` or `.github/workflows/`, or one touching more than about 30 files, runs `CI_JOBS=4 tests/ci.sh` locally first.
    **A commit or push the leak hooks refuse** is fixed as `.github/CONTRIBUTING.md` ("Leak hooks") says.
    You never merge — stop at a merge-ready green PR via the finish sequence below; the
-   operator merges at the "PR ready" checkpoint. (A separate Reviewer is **optional** — the
+   unit PR then merges as the project's `auto_merge` limit says: the loop arms or runs the merge, or with `off` it pokes the Lead (`conventions/ship-modes.md`). (A separate Reviewer is **optional** — the
    Lead adds one only for an extra independent pass on a high-risk PR; the normal path is you.)
    **Review threads (Codex, CI bots, humans):** resolve a thread only after you pushed a
    change that addresses it. If you think a finding is wrong or out of scope, reply with your

@@ -329,7 +329,8 @@ and still writes its receipt. Every run appends
 A completed review writes `blocking-findings.json` and `noted-findings.json`
 beside its report and prints their counts and paths. Builders fix the blocking
 findings and put noted titles and file:line under **Review notes (not fixed)** in
-the PR description, without another fix round. At the defaults, an ordinary P2
+the PR description, without another fix round (a repo whose rules forbid deferring
+a finding has them settled its way, `conventions/project-rules.md`). At the defaults, an ordinary P2
 bug can remain unfixed; its note keeps it visible. The receipt still counts all
 actionable findings and retains its existing format.
 
@@ -446,17 +447,19 @@ Esc or ✕ clears it; nothing is written or stored, and Save still saves edits t
 
 ## Autonomy: checkpoints vs fire-and-forget
 
-What it does: decides whether a squad stops for your nod at checkpoints
-(`plan drafted`, `tests green`, `PR ready`) or decides on its own and logs
-each assumption for after-the-fact review. Default: `checkpoints`. Allowed:
-`checkpoints`, `lfg`.
+What it does: decides whether a squad stops for your nod or decides on its own
+and logs each assumption for after-the-fact review. Default: `checkpoints`. Allowed:
+`checkpoints`, `lfg`. The checkpoints are plan approval, the loop's PR questions,
+the merge (by [`auto_merge`](#limits-thresholds-the-board-and-loop-use)) and the
+"Never decide alone" calls.
 
 Set it per squad at spawn: `/ds-start-squad` (`--autonomy checkpoints|lfg`;
 "fire and forget" maps to `lfg`). It is recorded in the squad state file and
-shown on the board. `lfg` never covers the "Never decide alone" list in
-`conventions/escalation.md` (closing squads, merging PRs, force-push,
-scope/cost/secrets) — those still come to you. See
-`conventions/autonomy.md`.
+shown on the board. `lfg` skips plan approval; the loop's PR questions and the
+"Never decide alone" list in `conventions/escalation.md` (closing squads, force-push,
+scope/cost/secrets, merging or closing a PR) still apply. A merge-ready unit PR merges
+as [`auto_merge`](#limits-thresholds-the-board-and-loop-use) says: the loop arms or runs
+the merge, or with `off` it asks the Lead to. See `conventions/autonomy.md`.
 
 ## Accounts: whose quota a role spends
 

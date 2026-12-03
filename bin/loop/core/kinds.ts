@@ -233,6 +233,9 @@ export const FACTS = {
   message_sent: obj({ key: str, to: str, from: str, kind: str, subject: str, via: opt(str) }),
   // agent-question-inbox U1: the operator saw the answers to these questions (asked.ts markSeen).
   answers_seen: obj({ questions: arr(num), answers: arr(num) }),
+  // questions-pane-content-leak U2: the operator cleared these question cards / brought them back (asked.ts clearAsked, restoreAsked).
+  asked_cleared: obj({ questions: arr(num) }),
+  asked_restored: obj({ questions: arr(num) }),
   finish_recorded: obj({ key: str, member: str, unit: opt(str), outcome: str, gen: opt(str) }),
   worktree_created: obj({ path: str, provider: str, branch: str, adopted: bool, parent: opt(str), host: opt(str) }),
   worktree_removed: obj({ path: str, provider: str, branch: str, already: bool, why: opt(str), host: opt(str) }),
