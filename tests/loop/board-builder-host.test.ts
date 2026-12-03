@@ -69,13 +69,17 @@ test("unknown with no worker row at all is still stuck · no Builder", () => {
 test("the page: the flow card says `on macbook-pro`, and the details window's Runs on row ends with it", async () => {
   const f = rig("macbook-pro", { state: "unknown", presence: "running", walk: "running" });
   const page = await mount(f.b, false);
-  const w = page.window, doc = w.document;
-  const card = doc.querySelector(".fcard") as any;
-  expect(card?.textContent).toContain("on macbook-pro");
-  expect(card?.textContent).not.toContain("no Builder");
-  card.dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
-  await new Promise((res) => setTimeout(res, 40));
-  const runs = [...doc.querySelectorAll(".ud-runs, .fcd-runs")].map((e: any) => e.textContent).join("|");
-  expect(runs).toContain("· on macbook-pro");
-  expect(page.errors).toEqual([]);
+  try {
+    const w = page.window, doc = w.document;
+    const card = doc.querySelector(".fcard") as any;
+    expect(card?.textContent).toContain("on macbook-pro");
+    expect(card?.textContent).not.toContain("no Builder");
+    card.dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
+    await new Promise((res) => setTimeout(res, 40));
+    const runs = [...doc.querySelectorAll(".ud-runs, .fcd-runs")].map((e: any) => e.textContent).join("|");
+    expect(runs).toContain("· on macbook-pro");
+    expect(page.errors).toEqual([]);
+  } finally {
+    await page.window.happyDOM.close();
+  }
 });
