@@ -151,6 +151,7 @@ export function limitValueProblem(key: string, val: string): string {
   if (key === "builder_host_brake" && !["on", "off"].includes(val)) return `${key} must be on or off (got '${val}')`;
   if (key === "debrief" && !["on", "off"].includes(val)) return `${key} must be on or off (got '${val}')`;
   if (key === "unblock_first" && !["on", "off"].includes(val)) return `${key} must be on or off (got '${val}')`;
+  if (key === "ticket_required" && !["on", "off"].includes(val)) return `${key} must be on or off (got '${val}')`;
   if (key === "worktree_provider" && !(PROVIDER_SETTINGS as readonly string[]).includes(val)) return `${key} must be ${PROVIDER_SETTINGS.join(", ")} (got '${val}')`;
   switch (key) {
     case "review_block_severity": case "review_block_severity_risky":

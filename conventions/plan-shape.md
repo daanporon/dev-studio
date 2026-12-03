@@ -100,8 +100,10 @@ hold on the next `register-plan`; adding HELD later does not re-hold:
   `wait-on` for each (the plan is the reason), refusing the whole plan for an unknown, done or
   cancelled unit or a cycle.
 - **Slug** is fixed at registration: a backticked `u<n>-…` token in the title wins, else
-  `u<n>-` + the title in kebab case (a leading `[ticket]` prefix dropped, first 4 words,
-  max 32 chars).
+  `u<n>-` + the title in kebab case (first 4 words, max 32 chars). A leading `[ID]` (`[ABC-12]`,
+  `[12]`, `[#12]`) stays, lowercased, after the unit id, and the cap grows by its length:
+  `U3 — [ABC-12] Fix the toast` becomes `u3-abc-12-fix-the-toast`, so the Builder's branch carries
+  the ticket. Any other leading `[…]` prefix is dropped.
 
 **e. Give each unit a Done and a Check.** Under each unit line, add **Done:** what is true
 when the unit works, as the user or system sees it (not "tests pass"), and **Check:** the
@@ -117,6 +119,9 @@ the unit isn't scoped yet. Example:
 before a unit's block, and `Goal:` / `What it does:` for the unit's About (the first of What/Goal wins); a label's
 continuation lines are kept until a blank line, another label or another bullet. Other labels (`Files:`, `Linear:`)
 are not stored. The indented example above is the one to copy.
+
+**With `ticket_required on`** (`docs/settings.md`) every unit needs a ticket: a title that starts with its
+`[ID]`, or a `Link:` line. `register-plan` refuses the whole plan, naming each unit line with neither.
 
 **Link the unit to its ticket** when it has one: a `Link:` line in the block, one or more URLs separated by spaces or
 commas (a tracker issue, a GitHub issue, any page with more context):
