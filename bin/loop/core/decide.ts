@@ -54,6 +54,7 @@ import { finishOf } from "../squad/finish-read.ts";
 import type { Action, Reconciler, TickCtx } from "./plugins.ts";
 import { ROOT, type Row, type Store } from "./store.ts";
 import { withDecideMemo } from "../capacity/walk-memo.ts";
+import { projectRulesFiles, rulesList } from "../../lib/project-rules.ts";
 
 export type Reality = "none" | "starting" | "running" | "unknown";
 export type Facts = {
@@ -461,7 +462,8 @@ function removeCard(m: Row, r: RemoveRetry, store: Store): Action {
 export function reloadText(store: Store, m: Row): string {
   const cmd = `DS_STATE_ROOT=${quote(store.root)} ${[`${ROOT}/bin/ds`, "reload", "ack",
     String(m.project), String(m.squad), String(m.role), String(m.suffix || "-")].map(quote).join(" ")}`;
-  return `dev-studio reload: re-read ${ROOT}/AGENTS.md and your ${ROOT}/roles/${m.role}.md, and have your role children re-read theirs, then continue. ` +
+  const rules = !m.host || m.host === "local" ? projectRulesFiles(String(m.project), String(m.role), store.root) : [];
+  return `dev-studio reload: re-read ${ROOT}/AGENTS.md and your ${ROOT}/roles/${m.role}.md${rules.length ? ` and your project's rules (${rulesList(rules)})` : ""}, and have your role children re-read theirs, then continue. ` +
     `Confirm ONLY from this terminal with: ${cmd}. This is not worker_done.`;
 }
 

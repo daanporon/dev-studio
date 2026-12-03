@@ -14,6 +14,7 @@ import { toplevel } from "../loop/squad/exposed.ts";
 import { ack, inbox, line, senderAt, waitingFor, waitingLines, type Addr, type Message } from "../loop/messages/messages.ts";
 import { parseMember, whoAmI } from "../loop/core/whoami.ts";
 import { instructionFilesFor } from "../lib/update-classes";
+import { projectRulesFiles, rulesList } from "../lib/project-rules.ts";
 import { factsOf } from "../link/split.ts";
 
 /** U276: whose message rows this tick reads on a loop root — `me`, else this worktree's member; null when
@@ -121,21 +122,25 @@ function expandWord(word: string): string[] {
   try { names = readdirSync(dir).filter((f) => !f.startsWith(".") && re.test(f)).sort(); } catch { /* no folder */ }
   return names.length ? names.map((f) => join(dir, f)) : [word];
 }
-/** The role this worktree's session is (DS_MEMBER, else loop.db's member for the folder); null when unknown. */
-function myRole(): string | null {
+/** The project and role of this worktree's session (DS_MEMBER, else loop.db's member for the folder); null where unknown. */
+function mySeat(): { project: string | null; role: string | null } {
   const id = parseMember(whoAmI().member);
-  if (id) return id.role;
-  if (!dsLoopOn()) return null;
+  if (id) return { project: id.project, role: id.role };
+  const none = { project: null, role: null };
+  if (!dsLoopOn()) return none;
   let s: ReturnType<typeof openReadOnly> | null = null;
-  try { const f = senderAt((s = openReadOnly(stateRoot())), toplevel()); return f.role && f.role !== "unknown" ? f.role : null; }
-  catch { return null; } finally { s?.close(); }
+  try { const f = senderAt((s = openReadOnly(stateRoot())), toplevel()); return { project: f.project ?? null, role: f.role && f.role !== "unknown" ? f.role : null }; }
+  catch { return none; } finally { s?.close(); }
 }
+const myRole = (): string | null => mySeat().role;
+const myRules = (SR: string): string[] => { const me = mySeat(); return projectRulesFiles(me.project, me.role, SR); };
 /** `cksum` of the instruction files catted together (missing ones skipped): AGENTS.md plus the role's own file
- *  (`studio/studio.md` for the Studio), not every conventions file; with no role known, all of them. */
-function instrHash(): string {
+ *  (`studio/studio.md` for the Studio), not every conventions file; with no role known, all of them. The project's
+ *  rules files for this seat are added when they exist. */
+function instrHash(SR: string): string {
   const env = process.env.DS_INSTR_FILES;
   const words = env ? env.split(/\s+/).filter((w) => w !== "")
-    : instructionFilesFor(myRole()).map((f) => join(process.env.DS_INSTR_ROOT || ROOT, f)); // DS_INSTR_ROOT: a test tree
+    : [...instructionFilesFor(myRole()).map((f) => join(process.env.DS_INSTR_ROOT || ROOT, f)), ...myRules(SR)]; // DS_INSTR_ROOT: a test tree
   const parts: Buffer[] = [];
   for (const f of words.flatMap(expandWord)) { try { parts.push(readFileSync(f)); } catch { /* cat 2>/dev/null */ } }
   return cksum(Buffer.concat(parts));
@@ -146,7 +151,7 @@ const isFile = (f: string): boolean => { try { return statSync(f).isFile(); } ca
 
 /** Whether this worktree's instruction files changed since it last read them, marking them read now. */
 export function instructionsSeen(SR = stateRoot()): "changed" | "unchanged" {
-  const ihash = instrHash();
+  const ihash = instrHash(SR);
   const iseen = join(process.env.DS_INSTR_SEEN || join(SR, "_instr-seen"), cksum(process.env.PWD || process.cwd()));
   if (chomp(readText(iseen) ?? "") === ihash) return "unchanged";
   try { mkdirSync(dirname(iseen), { recursive: true }); writeFileSync(iseen, `${ihash}\n`); } catch { /* best effort */ }
@@ -274,9 +279,11 @@ export async function run(argv: string[]): Promise<number> {
     // never shown to the agent, so it marks nothing seen.
     // On a side host the worktree and its instruction files are there: bin/ds read them before forwarding (link/split.ts).
     if (!POLL) {
-      const seen = factsOf<{ instr: string | null }>()?.instr ?? instructionsSeen(SR);
+      const side = factsOf<{ instr: string | null }>()?.instr;
+      const seen = side ?? instructionsSeen(SR);
+      const rules = side || seen === "unchanged" ? [] : myRules(SR); // a side host cannot read main's rules files
       writeOut(seen === "unchanged" ? "INSTRUCTIONS: unchanged since your last read — no need to re-read them\n"
-        : "INSTRUCTIONS: changed (or first tick here) — re-read ~/.dev-studio/AGENTS.md + your role file now\n");
+        : `INSTRUCTIONS: changed (or first tick here) — re-read ~/.dev-studio/AGENTS.md + your role file${rules.length ? ` + your project's rules (${rulesList(rules)})` : ""} now\n`);
     }
     writeOut("MESSAGES:\n");
     let list: any = null, any = false;

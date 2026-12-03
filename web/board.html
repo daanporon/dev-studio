@@ -2148,16 +2148,19 @@ function RevokePlan({ s, p, toast, onClose }) {
     </div></div>`;
 }
 
+// Who a proposal is from: the proposing squad, or, for the project's own (squad "", U12), the MCP client.
+const proposer = (squad, from) => squad === "" ? from + " (MCP)" : squad;
+const proposerRole = (squad, from) => proposer(squad, from) + (squad && from ? "'s " + from : "");
 // A proposed squad (squad-proposal-handoff U3), in the Needs-you card, the question window and the squad's box: who
 // proposed it, how it would start, the briefing, and why Start… is off. A link in the briefing does not open the card.
 function ProposalBody({ p, squad, slug }) {
   const type = p.type || "feature";
   const how = [type + " squad", type !== "testing" && "start: " + (p.start || "auto"), "autonomy: " + (p.autonomy || "checkpoints")].filter(Boolean).join(" · ");
   return html`<div class="prop-body" onClick=${(e) => { if (e.target.closest && e.target.closest("a")) e.stopPropagation(); }}>
-    <div class="mut prop-from">proposed by ${squad}${p.from ? "'s " + p.from : ""} · ${how}</div>
+    <div class="mut prop-from">proposed by ${proposerRole(squad, p.from)} · ${how}</div>
     <${QMd} cls="prop-brief" text=${p.framing || ""} slug=${slug} />
     ${!p.repo_ok && html`<div class="prop-other warn">another repo — start it from a terminal</div>`}
-    ${p.starting && html`<div class="prop-starting">starting ${p.topic}…</div>`}</div>`;
+    ${p.starting && html`<div class="prop-starting">starting ${p.topic || "the squad"}…</div>`}</div>`;
 }
 // A proposal's way to start: Start… (off while its start is pending), or the terminal command for another repo's.
 const proposalAction = (p) => p.repo_ok ? { key: "start-proposal", label: "Start…", cls: "btn sm pri prop-start", disabled: !!p.starting }
@@ -2170,20 +2173,22 @@ function proposalStart(label, squad, p) {
 }
 
 // Dismiss a proposal (dismiss-proposed-fixes U2): a small confirm with an optional reason; posts api/proposal.
-function DismissFix({ project, topic, id, name, toast, onClose }) {
+// `topic` "" is the project's own proposal (U12): `client` filed it, and no squad or Lead is told.
+function DismissFix({ project, topic, id, name, client, toast, onClose }) {
+  const by = proposer(topic, client);
   const [why, setWhy] = useState(""), [sending, setSending] = useState(false);
   const go = async () => {
     setSending(true);
     const say = (t) => { toast(t); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast(null), 4000); };
-    try { const b = await post("api/proposal", { project, topic, id, ...(why.trim() ? { why: why.trim() } : {}) }); say("dismiss " + topic + " requested (#" + b.id + ")"); onClose(); }
+    try { const b = await post("api/proposal", { project, topic, id, ...(why.trim() ? { why: why.trim() } : {}) }); say("dismiss " + by + " requested (#" + b.id + ")"); onClose(); }
     catch (e) { say("not sent: " + (e.message || e)); setSending(false); }
   };
   return html`<div class="modal" onClick=${(e) => { if (backdropHit(e)) onClose(); }}>
     <div class="mbox" style=${{ width: "min(520px,100%)" }} role="dialog" aria-label=${"Dismiss proposed squad " + name}>
       <div class="mhd">Dismiss proposed squad<span class="sp"></span><button class="btn sm mclose" onClick=${onClose}>✕</button></div>
       <div class="md revokeform">
-        <p class="revoke-what"><b>${name}</b> leaves the board. The squad that proposed it is told not to propose it again. You can still approve it later.</p>
-        <div><label><b>Why</b> <span class="mut">(optional, the Lead is told this)</span></label><br/>
+        <p class="revoke-what"><b>${name}</b> leaves the board. ${topic ? "The squad that proposed it is told not to propose it again. You can still approve it later." : by + " sees that you dismissed it."}</p>
+        <div><label><b>Why</b> <span class="mut">(optional, ${topic ? "the Lead is told this" : by + " can read this"})</span></label><br/>
           <input class="dismiss-why" type="text" placeholder="not now" style=${{ width: "100%" }} value=${why} maxlength="500" autofocus onInput=${(e) => setWhy(e.target.value)} /></div>
       </div>
       <div class="mhd" style=${{ borderTop: "1px solid var(--line)", borderBottom: 0 }}><span class="sp"></span>
@@ -2629,7 +2634,7 @@ function cardActions(n, data) {
     if (n.act) out.push({ key: "act", label: n.act.label, cls: "btn" + (n.act.action === "close" ? " red" : ""), act: n.act });
     return out;
   }
-  if (n.proposal) return [proposalAction(n.proposal), { key: "show", label: "Show squad", cls: "btn qsec", card: false }];
+  if (n.proposal) return [proposalAction(n.proposal), ...(n.squad ? [{ key: "show", label: "Show squad", cls: "btn qsec", card: false }] : [])];
   if (n.card === "host-join") return [{ key: "host-accept", label: "Accept", cls: "btn sm pri" }, { key: "host-reject", label: "Reject", cls: "btn sm" }];
   if (n.card === "host-update") return [{ key: "host-update", label: "Update", cls: "btn sm pri" }];   // side-loop-host U24
   if (n.squad === "_studio") {
@@ -2724,10 +2729,10 @@ function LoopNotes({ notes, open, setOpen, sq, setSq, toast, onShow }) {
   </div>`;
 }
 
-const sqName = (n) => n.squad === "_studio" ? "Studio" : n.squad;
+const sqName = (n) => n.squad === "_studio" ? "Studio" : proposer(n.squad, n.from);
 // nkey names a question (id only): where the overlay is, what opens it. akey names one asking of it (id + since):
 // what a sent mark, a draft and the Send guards belong to.
-const nkey = (n) => n.id ? n.label + "/" + n.squad + "/" + n.id : "appr:" + n.label + "/" + n.squad + "/" + n.text;
+const nkey = (n) => n.id ? n.label + "/" + n.squad + "/" + n.id : "appr:" + n.label + "/" + n.squad + "/" + (n.proposal_id ?? n.text);
 const akey = (n) => n.id ? askingKey(nkey(n), n.since) : nkey(n);
 
 // ShownText: the command or change a prompt in a terminal is about (an entry with `shown`), as a code block.
@@ -3553,7 +3558,7 @@ function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen
         onClick=${() => setAt(nkey(m))}>${m.id && sentQ.has(akey(m)) ? "✓" : "□"} ${sqName(m)}: ${m.title}</button>`)}
         <span class="sp" style=${{ flex: 1 }}></span><button class="btn sm mclose" onClick=${onClose}>✕</button></div>
       <div class="qbody">
-        <div class="top"><span class=${"kind " + n.kind}>${n.kind}</span><span>${sqName(n)}${n.about ? " · " + n.about : ""}</span>${n.from && html`<span>· from ${n.from}</span>`}<span>· ${fmtAge(n.age_min)}</span><span class="sp" style=${{ flex: 1 }}></span><span>${i + 1} / ${items.length}</span></div>
+        <div class="top"><span class=${"kind " + n.kind}>${n.kind}</span><span>${sqName(n)}${n.about ? " · " + n.about : ""}</span>${n.from && n.squad !== "" && html`<span>· from ${n.from}</span>`}<span>· ${fmtAge(n.age_min)}</span><span class="sp" style=${{ flex: 1 }}></span><span>${i + 1} / ${items.length}</span></div>
         ${askedAgain && html`<div class="qline warn" data-ev="asked-again">asked again ${askedAgain} — read it before sending</div>`}
         ${n.pr && html`<div class="prline"><${QPr} pr=${n.pr} /><span class="mut"> — opens the PR on GitHub</span></div>`}
         ${n.titled && html`<h3>${linkedQ(n.title, n.repo_slug)}</h3>`}
@@ -3606,7 +3611,7 @@ function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen
               ${acts.filter((a) => a.card !== false).map((a) => html`<button key=${a.key} class=${a.cls.replace(" sm", "")} disabled=${a.disabled} title=${a.key === "copy-command" ? n.command : null} onClick=${() => onAction(n, a)}>${a.label}</button>`)}`}
       </div>
     </div>
-    ${dismissing && n && n.proposal_id && html`<${DismissFix} project=${n.label} topic=${n.squad} id=${n.proposal_id} name=${n.proposal ? n.proposal.topic : n.text} toast=${toast} onClose=${() => setDismissing(false)} />`}</div>`;
+    ${dismissing && n && n.proposal_id && html`<${DismissFix} project=${n.label} topic=${n.squad} id=${n.proposal_id} name=${n.proposal ? n.proposal.topic || "Proposal " + n.proposal_id : n.text} client=${n.from} toast=${toast} onClose=${() => setDismissing(false)} />`}</div>`;
 }
 
 // The crew row's status dot: red = stuck until someone acts, amber = held or in transition, otherwise the
@@ -3902,7 +3907,7 @@ function StartSquad({ project, projects, initial, toast, onClose }) {
       onDrop=${(e) => { if (dragHas(e)) { e.preventDefault(); setDrag(false); attach(e.dataTransfer.files); } }}>
       <div class="mhd">Start squad<span class="sp"></span><button class="btn sm mclose" onClick=${tryClose}>✕</button></div>
       <div class="md cancelform" style=${{ overflowY: "auto" }}>
-        ${initial && html`<div class="mut start-from">From the proposal by ${initial.from.squad}${initial.from.role ? "'s " + initial.from.role : ""} — edit anything before you start</div>`}
+        ${initial && html`<div class="mut start-from">From the proposal by ${proposerRole(initial.from.squad, initial.from.role)} — edit anything before you start</div>`}
         <label><b>What should the squad do?</b> <span class="mut">(paste the whole brief; Ctrl/Cmd+Enter sends)</span></label>
         <textarea class="start-text" ref=${refs.text} rows="16" style=${{ width: "100%", resize: "vertical", fontFamily: "inherit" }} value=${text} onInput=${(e) => { setText(e.target.value); setErr(null); setDiscard(false); }} onPaste=${onPaste}></textarea>
         <div class="start-imgs">
@@ -5849,7 +5854,7 @@ function App() {
             ${plan.changes.truncated && html`<p class="mut">Showing the first ${plan.changes.diff.reduce((a, d) => a + d.lines.length, 0)} of ${plan.changes.changed_lines} changed lines.</p>`}</div>`
           : html`<div class="md" dangerouslySetInnerHTML=${{ __html: mdToHtml(plan.markdown, true) }}></div>`}
         ${planCard && windowActions(planCard, data).length > 0 && html`<div class="qfoot" data-ev="plan-foot"><span class="sp"></span>${windowActions(planCard, data).map((a) => html`<button key=${a.key} class=${a.cls.replace(" sm", "") + (a.key === "mark-read" ? " pri" : "")} data-ev=${a.key} onClick=${() => runCardAction(planCard, a)}>${a.label}</button>`)}</div>`}</div></div>`}
-    ${proposed && html`<${StartSquad} key=${proposed.proposal.topic + "/" + proposed.proposal.id} project=${proposed.project} projects=${data.projects} initial=${proposed} toast=${setToast} onClose=${() => setProposed(null)} />`}
+    ${proposed && html`<${StartSquad} key=${proposed.project + "/" + proposed.proposal.topic + "/" + proposed.proposal.id} project=${proposed.project} projects=${data.projects} initial=${proposed} toast=${setToast} onClose=${() => setProposed(null)} />`}
     ${toastMsg && html`<div class="toast">${toastMsg}</div>`}
   </div>`;
 }

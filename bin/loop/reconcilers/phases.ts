@@ -131,7 +131,7 @@ export function babysitPrompt(store: Store, p: { project: string; squad: string;
     baseUpdate(store, project) === "rebase"
       ? `rebase onto its base on a conflict;`
       : `merge ${base} in (not a rebase) on a conflict, with the command the repo's AGENTS.md names if it names one, resolve, push;`,
-    `after each fix, commit, push, and run \`${bin}/review/review-unit.sh ${project} ${base}\` in the background (setsid nohup, log in your scratchpad), then fix only the findings in blocking-findings.json (path on its stderr) and copy each finding in noted-findings.json into the PR body under "Review notes (not fixed)", keeping earlier rounds' notes without another fix round;`,
+    `after each fix, commit, push, and run \`${bin}/review/review-unit.sh ${project} ${base}\` in the background (setsid nohup, log in your scratchpad), then fix only the findings in blocking-findings.json (path on its stderr). The findings in noted-findings.json follow the project's and the repo's rules on findings (${ROOT}/conventions/project-rules.md): where they allow deferring one, which is also the default, copy it into the PR body under "Review notes (not fixed)", keeping earlier rounds' notes without another fix round; where they don't, settle each as they say (a fix is a commit, reviewed like any other);`,
     `when the loop pokes you that the PR is merge-ready, run \`${bin}/role/finish-unit.sh ${state} ${slug}\` — never merge, never send worker_done by hand.`,
     `Do not poll GitHub: the loop reads the PR and pokes you on each change; stop at your prompt between pokes.`,
     `Anything beyond a fix — a design question, a disputed finding, changes requested, a check broken on the base — ask the Lead with ${ask} instead of changing code.`,
