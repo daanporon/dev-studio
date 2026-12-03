@@ -77,5 +77,12 @@ test("a held row reads held — member paused, and held mail alone opens the pan
   p.states[0] = reply;
   const all = nodes(p.render());
   expect(all.some((n) => n.strings.includes('data-msg-state="held">held — member paused'))).toBe(true);
+  expect(all.some((n) => n.values.includes("un"))).toBe(false);
+  expect(all.some((n) => n.values.includes("mut") && n.values.includes("not read yet"))).toBe(true);
+  expect(all.some((n) => n.values.includes("unread"))).toBe(false);
+  p.states[0] = { ...reply, unread: 1, held: 0, messages: [{ ...reply.messages[0], state: "unread", waited_s: 7200 }] };
+  const running = nodes(p.render());
+  expect(running.some((n) => n.values.includes("un") && n.values.includes("unread"))).toBe(true);
+  expect(running.some((n) => n.values.includes("not read yet"))).toBe(false);
   expect(all.some((n) => n.values.includes(" · 1 held for paused members") || n.values.some((v: any) => typeof v === "string" && v.includes("1 held for paused members")))).toBe(true);
 });
