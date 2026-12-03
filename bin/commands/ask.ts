@@ -4,8 +4,10 @@ import { open } from "../loop/core/store.ts";
 import { parse, print } from "../loop/core/cli.ts";
 import { dsLabel } from "../lib/shared";
 import { askQuestion, askTarget, askText, followUpThread } from "../loop/messages/asked.ts";
+import { roleName, senderAt } from "../loop/messages/messages.ts";
+import { toplevel } from "../loop/squad/exposed.ts";
 
-export const help = "<squad> <role[-suffix]> <text> [--project <label>] | --follow-up <answer id> <text> — ask a running squad member a question, or follow up on its answer (the id `ds asked` prints); the answer is its `ds msg reply`, read with `ds asked`";
+export const help = "<squad> <role[-suffix]> <text> [--project <label>] | --follow-up <answer id> <text> — the operator asks a running squad member a question, or follows up on its answer (the id `ds asked` prints); the answer is its `ds msg reply`, read with `ds asked`";
 export async function run(args: string[]): Promise<number> {
   const usage = (why: string) => { console.error(`ds ask: ${why}\nusage: ds ask ${help}`); return 2; };
   let p: ReturnType<typeof parse>;
@@ -18,6 +20,12 @@ export async function run(args: string[]): Promise<number> {
   if ("error" in t) return usage(t.error);
   const s = open();
   try {
+    // The row is recorded as from the operator, so a squad role must not write one. The Studio and the operator's shell may.
+    const who = senderAt(s, toplevel());
+    if (who.squad && who.role !== "studio") {
+      console.error(`ds ask: you are ${who.project}/${who.squad}/${roleName(who.role, who.suffix)} — ds ask is the operator's command and records the question as theirs. Ask your Lead with ~/.dev-studio/bin/role/orch.sh ask <squad-run> "<question>", or message a member with ds msg send.`);
+      return 2;
+    }
     if (fu !== undefined) {
       if (!/^[1-9][0-9]*$/.test(fu)) return usage("--follow-up is the id of the answer you follow up on (`ds asked` prints it)");
       const th = followUpThread(s, Number(fu));
