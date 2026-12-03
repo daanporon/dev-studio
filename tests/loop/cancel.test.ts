@@ -85,7 +85,7 @@ test("cancel during an in-flight start keeps the unit cancelled and stops the la
   const driver = { start: () => { signalStarted(); return new Promise<{ ok: true; wt: string }>(done => { finishStart = done; }); } };
   const ctx = { store: r.s, project: "p", squad: "one", tick: 100, now: 100, fired: [], poked: new Set<string>(),
     act: { pick: () => ({ agent: "claude", model: "sonnet", effort: null, account: "test" }),
-      openCall: () => null, seat: () => ({}), slot: () => () => {}, driver: () => driver } } as any;
+      openCall: () => null, seat: () => ({}), slot: () => () => {}, driver: () => driver, tracker: () => null } } as any;
   const fresh = r.s.get("members", { id: m.id })!;   // the decider's start (decide.ts)
   const action = { project: "p", squad: "one", member: r.wt, subject: `member:${m.id}`, kind: "member", episode: startEpisode(r.s, fresh), payload: { id: Number(m.id) } };
   const result: any = await startMember.exec!(action, ctx);

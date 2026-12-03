@@ -70,6 +70,7 @@ import { studioType } from "../squad/studio-send.ts";
 import { removeLaunch } from "../squad/launch-file.ts";
 import { startSpec } from "../squad/host-requeue.ts";
 import { redact, redactPayload } from "./redact.ts";
+import { trackerFor, trackerName, type Tracker, type TrackerFor } from "../../tracker/tracker.ts";
 
 export type Result =
   | { done: true; result?: unknown }
@@ -112,7 +113,7 @@ const startSlots = () => envInt("DS_LOOP_START_SLOTS", 4);
 // U239: these kinds run in the background like a start: the tick claims, the call runs on its own and
 // its result settles the episode. Their own slots; one at a time per subject and per member worktree;
 // a call that has not ended after DS_LOOP_BG_TIMEOUT_S (120) settles as a retry and frees its subject.
-export const BACKGROUND_KINDS = new Set(["poke", "chat", "send-role", "send-peer", "member.close", "worktree.remove", "rebind", "unbind", "merge", "update-branch", "finish-unit", "studio-move", "expose.stop", "feedback.draft", "squad-start", "side.update", "board_cert"]);
+export const BACKGROUND_KINDS = new Set(["poke", "chat", "send-role", "send-peer", "member.close", "worktree.remove", "rebind", "unbind", "merge", "update-branch", "finish-unit", "studio-move", "expose.stop", "tracker.comment", "feedback.draft", "squad-start", "side.update", "board_cert"]);
 const bgSlots = () => envInt("DS_LOOP_BG_SLOTS", 6);
 // A kind whose call runs longer than the default gets its own limit (the drafter's headless call ends
 // itself at DS_FEEDBACK_DRAFT_S; this is that plus a minute, so the loop never frees its subject first).
@@ -173,7 +174,9 @@ export class LoopActuator implements Actuator {
   constructor(private opts: { orca?: Orca; pick?: Picker; fulfillers?: Fulfiller[]; slots?: number; bgSlots?: number; bgTimeoutMs?: number;
     backends?: (name: string, project: string, store: Store) => Contracted;
     // side-loop-host U10: a test's adapter for a backend on a side host, and its host-job sender (link/host-jobs.ts).
-    remote?: MakeRemote; jobs?: Send } = {}) {
+    remote?: MakeRemote; jobs?: Send;
+    // linear-tracker U4: a test's issue tracker (tracker/tracker.ts); default the project's `tracker` setting.
+    tracker?: TrackerFor } = {}) {
     this.orca = opts.orca ?? shell();
     this.pick = opts.pick ?? ladderPick;
     this.contracts = opts.backends || opts.orca || opts.remote ? contracts(opts.backends, this.orca, opts.remote) : sharedContracts;
@@ -181,6 +184,11 @@ export class LoopActuator implements Actuator {
 
   /** How a host job is sent (link/host-jobs.ts JobOpts): over the link, or a test's sender. */
   hostJobs(): JobOpts { return this.opts.jobs ? { send: this.opts.jobs } : {}; }
+
+  /** The project's issue tracker (linear-tracker U4), or null for `tracker none`. */
+  tracker(store: Store, project: string): Tracker | null {
+    return trackerName(store, project) === "none" ? null : (this.opts.tracker ?? trackerFor)(store, project);
+  }
 
   private fulfillers(): Promise<Map<string, Fulfiller>> {
     this.registry ??= (async () => {

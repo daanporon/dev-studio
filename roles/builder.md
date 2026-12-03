@@ -121,6 +121,10 @@ board, "the orchestrator" or the ticket writer is your squad's Thinker, your "fi
    or `--failed` use outcome `no-pr` or `failed` and repeat its reason first, as the loop reports your
    newest record) and send your Lead the same list (`send-role.sh <topic> lead`) for the Thinker.
    With no such rules, you owe the ticket nothing.
+   With the project's `tracker` set (`linear`), the loop assigns your unit's ticket and moves it to
+   started before it starts you, and comments on it when you are paused, cancelled or fail. At start,
+   check that the ticket is assigned and In Progress; if it is not, tell your Lead (`send-role.sh
+   <topic> lead`). Never change it yourself.
    **Update the docs before the PR.** When your change alters what a user sees or does (a command, a
    flag, a page, a setting, a default, a flow), update the project's docs that describe it in the same
    PR (its `AGENTS.md` or `CONTRIBUTING.md` may say which doc covers what). When no doc applies, write

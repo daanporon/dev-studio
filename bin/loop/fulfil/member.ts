@@ -33,6 +33,7 @@ import { phasePrompt, resumePrompt, revalidateNote } from "../reconcilers/pause-
 import { memberLabel } from "../core/whoami.ts";
 import { staleWorkingAt } from "../core/decide.ts";
 import { contractGoneEnv, oldGoneEnv } from "../squad/old-gone.ts";
+import { trackerStart } from "../squad/tracker.ts";
 
 type Wish = { why?: Why; prompt?: string; agent?: string; model?: string; effort?: string; account?: string; ctx?: number; request?: boolean; unit?: string; spec?: string; pauseResume?: string };
 const placements = new WeakMap<Action, Pick>();
@@ -306,6 +307,9 @@ const member: Fulfiller = {
             ? await contractGoneEnv(store, x.act.orca, mrow) : await oldGoneEnv(store, x.act.orca, mrow, at);
           const used = gone ? x.act.seat(store, m.project, m.squad, key, m.wt, at, memberLabel(m), gone, m.host) : seat;
           const d = gone ? x.act.driver(used, agent) : driver;
+          // linear-tracker U4: a unit's ticket is assigned and started before its Builder spawns; a failed call
+          // raises its card and the start goes on. A start whose call already went out has done it.
+          if (!sent) await trackerStart(store, x.act.tracker(store, m.project), m, key, at);
           const r = h.launch === "continue" ? await d.resume(moved) : await d.start(moved, h.model, h.account, h.context);
           if (!r.ok && actionBlock(store, a)) return { wait: "activity changed during start" };
           if (!r.ok) {
