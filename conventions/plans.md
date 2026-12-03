@@ -12,8 +12,9 @@ board and the Lead's `units[]` track the work; this file holds the plan's durabl
 ## Why outside the repo (for now)
 
 - A project's repo stays clean — no plan docs in its history.
-- Plans survive a squad **close** (the loop moves the squad's `<topic>.json` and its
-  `<topic>-…-plan.md` files to `state/<label>/archive/`) and a dev-studio **update**
+- Plans survive a squad **close** (the loop moves the squad's `<topic>.json`, its
+  `<topic>-…-plan.md` and `…-plan.approved.md` files and its Try it file to
+  `state/<label>/archive/`) and a dev-studio **update**
   (`state/` is gitignored, so the untracked plan file survives `git reset --hard`).
 - One rule for every project — no per-project config to reason about yet.
 
