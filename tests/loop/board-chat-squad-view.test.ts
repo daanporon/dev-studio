@@ -135,6 +135,40 @@ test("the panel lists open units as the board does; show N finished lists all by
   } finally { ALPHA.units = kept; await none.close(); }
 });
 
+test("a panel row drops leading ticket tags; the tooltip keeps them, and a title that is only a tag stays", async () => {
+  const unit = (n: number, title: string) => ({ slug: "u" + n + "-x", title, state: "planned", deps: [] });
+  const kept = ALPHA.units;
+  ALPHA.units = [unit(1, "[PRD-26617] Demo seed XvP step"), unit(2, "[PRD-1]"), unit(3, "U3 [PRD-2] [AB2-3] two tags"), unit(4, "keep [PRD-4] inside"),
+    unit(5, "[prd-12] lower"), unit(6, "[12] bare number"), unit(7, "[#12] hash number"), unit(8, "[A_B-3][#4] both"), unit(9, "[12] [#12]"), unit(10, "[wip] a word")] as any;
+  const t = await open({}, { "chat:full": true });
+  try {
+    await t.squadChat("alpha");
+    expect(t.all(".chat-panel .chat-utitle").map((x) => x.textContent)).toEqual(["Demo seed XvP step", "[PRD-1]", "two tags", "keep [PRD-4] inside",
+      "lower", "bare number", "hash number", "both", "[12] [#12]", "[wip] a word"]);
+    expect(t.all(".chat-panel .chat-ubtn")[0].getAttribute("title")).toBe("[PRD-26617] Demo seed XvP step · u1-x");
+  } finally { ALPHA.units = kept; await t.close(); }
+});
+
+test("show finished is shared live between the board's Work units box and the panel", async () => {
+  const kept = ALPHA.units;
+  ALPHA.units = [{ slug: "u1-gone", title: "gone", state: "done", deps: [] }, { slug: "u2-open", title: "open", state: "planned", deps: [] }] as any;
+  const t = await open({}, { "chat:full": true });
+  const board = () => t.all(".box.units .unit-open").map((x) => x.textContent);
+  try {
+    await t.squadChat("alpha");
+    await t.click(t.$(".chat-panel .chat-onboard"));   // expands the squad on the board
+    await t.until(() => t.$(".box.units"), "the board's Work units box");
+    await t.squadChat("alpha");
+    expect(board()).toEqual(["u2-open"]);
+    await t.click(t.$(".chat-units .gtog"));
+    expect(board()).toEqual(["u1-gone", "u2-open"]);
+    await t.click(t.$(".box.units .gtog"));
+    expect(t.all(".chat-panel .chat-unit").length).toBe(1);
+    expect(t.$(".chat-units .gtog").textContent).toBe("show 1 finished");
+    expect(t.w.localStorage.getItem("units-done:fixture/alpha")).toBe("false");
+  } finally { ALPHA.units = kept; await t.close(); }
+});
+
 test("a unit opens its view over the chat; Esc and ✕ return to the chat; its Chat with Builder moves the chat", async () => {
   const t = await open({}, { "chat:full": true });
   try {
