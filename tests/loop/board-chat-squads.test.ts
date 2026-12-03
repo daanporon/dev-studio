@@ -177,3 +177,27 @@ test("a phone shows the squad switcher in the title and the role tabs under it, 
     await t.until(() => t.tabs().length === 2, "beta's tabs");
   } finally { await t.close(); }
 });
+
+test("on a computer the title starts with the squad switcher and names no role while the role tabs show it", async () => {
+  const t = await open(board(), pFix());
+  try {
+    await t.squadChat("alpha");
+    await t.shows("alpha thinker says hi");
+    expect(t.d.querySelector(".chat-modal .mhd .chat-who")).toBeNull();
+    expect(t.d.querySelector(".chat-modal .mhd .chat-lead").nextElementSibling.className).toBe("chat-sw");
+    expect(t.d.querySelector(".chat-modal .mhd").textContent).toStartWith("Chat · alpha ▾");
+  } finally { await t.close(); }
+});
+
+for (const phone of [false, true]) test("a one-member squad has no tabs, so the title names the role after the squad, " + (phone ? "on a phone" : "on a computer"), async () => {
+  const solo = squad("fixture", "solo", [member("lead", "wt-sl")]);
+  const t = await open(board({ squads: [solo] }), chats("fixture", [solo]), phone);
+  try {
+    await t.squadChat("solo");
+    await t.shows("solo lead says hi");
+    expect(t.tabs()).toEqual([]);
+    expect(t.d.querySelector(".chat-modal .mhd .chat-sw").nextElementSibling.nextElementSibling.className).toBe("chat-who");
+    expect([...t.d.querySelectorAll(".chat-modal .mhd .chat-lead, .chat-modal .mhd .chat-sqbtn .chat-swlabel, .chat-modal .mhd .chat-sep, .chat-modal .mhd .chat-who, .chat-modal .mhd .chat-sub")]
+      .map((x: any) => x.textContent)).toEqual(["Chat · ", "solo", " · ", "lead", " · claude"]);
+  } finally { await t.close(); }
+});
