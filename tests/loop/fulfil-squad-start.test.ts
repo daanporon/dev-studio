@@ -20,7 +20,7 @@ import { dismissProjectProposal, fileProjectProposal, projectProposal } from "..
 
 const ROOT = join(import.meta.dir, "..", "..");
 const T = 1_800_000_000;
-const ENV = ["DS_SQUAD_NAME_CMD", "DS_SQUAD_NAME_S", "STUB_MODE", "STUB_ANSWER", "STUB_ARGS", "DS_SEND_ROLE"] as const;
+const ENV = ["DS_SQUAD_NAME_CMD", "DS_SQUAD_NAME_S", "STUB_MODE", "STUB_ANSWER", "STUB_ARGS"] as const;
 const saved: Record<string, string | undefined> = {};
 const temps: string[] = [], stores: Store[] = [];
 beforeEach(() => { for (const k of ENV) saved[k] = process.env[k]; });
@@ -221,7 +221,6 @@ const LEAD_WT = "0a1b2c3d-0000-4000-8000-00000000e1a0::/w/ds-realp-lead", THINKE
 // A testing squad `sq` whose Thinker proposed `fix-banner` (p1, also answering the Lead's open q-next), each question on its card.
 function proposing() {
   const f = fixture();
-  delete process.env.DS_SEND_ROLE;
   const entry = (id: string, wt: string) => ({ id, asker: "thinker", blocking: false, question: `${id}?`, since: "2026-12-02T10:00:00Z", card_wt: wt });
   const doc = { status: "waiting-on-you", type: "testing", repo: "realp",
     proposed_squads: [{ id: "p1", topic: "fix-banner", repo: "path:/fake", framing: "Fix the banner", status: "proposed", since: "2026-12-02T10:00:00Z", answers: "q-next" }],

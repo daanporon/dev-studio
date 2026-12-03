@@ -3,14 +3,16 @@
 //   dropEntry(doc, id)                  a waiting_on_you entry out (the last one ends waiting-on-you); its card and who else is on it
 //   writeSquadDoc(store, …)             load the doc, change it, write it with the store's squad_state fact, answer and sync questions
 //   startProposal(store, …)             the squad-start fulfiller's part: the proposal spawned, its questions answered
+//   startedTell(id, started)            what the proposing Lead reads about a start (approve-fix and the board's Start)
 //   dismissedTell(id, topic, why)       what the proposing Lead reads about a dismissal (dismiss-fix and the board's Dismiss)
-//   tellLead(store, …)                  the fulfillers' message to the proposing Lead: one loop.db row per key, no Orca terminal
+//   tellLead(store, …)                  the message to the proposing Lead: one loop.db row per key, no Orca terminal
+//   tellLeadFromTerminal(…)             tellLead for approve-fix and dismiss-fix, which hold no store of their own
 // A ref with topic "" is a project-level proposal (U10, squad/project-proposals.ts): proposalOf and startProposal read
 // and write its `project_proposals` row instead of a squad doc.
 // `squad-state.sh set-proposal-status` and `resolve-question` write through these, and so does the `squad-start` fulfiller
 // (fulfil/squad-start.ts) inside its own transaction, with the wish and the finish. The fulfiller never shells out to
 // squad-state.sh: a child would wait on the loop's write lock.
-import { now, type Row, type Store } from "../core/store.ts";
+import { now, open, type Row, type Store } from "../core/store.ts";
 import { docRows, pruneSquad } from "../db/import-json.ts";
 import { squadDoc } from "../db/export-json.ts";
 import * as questions from "../messages/questions.ts";
@@ -28,17 +30,30 @@ export type ProposalRef = { topic: string; id: string };   // topic "": a projec
 export const startingProposal = (s: Store, project: string, ref: ProposalRef): boolean =>
   !!s.db.query(`SELECT id FROM requests WHERE kind = 'squad-start' AND project = ? AND done_at IS NULL
     AND json_extract(payload, '$.proposal.topic') = ? AND json_extract(payload, '$.proposal.id') = ?`).get(project, ref.topic, ref.id);
+export const startedTell = (id: string, started: string) => ({ subject: `proposal ${id} started`, body: `proposal ${id} started as ${started}` });
 export const dismissedTell = (id: string, topic: string, why: string) => ({ subject: `proposal ${id} dismissed`,
   body: `operator dismissed proposal ${id} (${topic}): ${why}. Don't propose it again unless asked; journal it.` });
 
 export type Told = { told: true } | { told: false; told_why: string };
-// The loop's own children have no Orca terminal, so a fulfiller writes the row itself rather than run send-role.sh.
+// A row, not send-role.sh: the loop's own children have no Orca terminal, and send-role.sh refuses a suspended squad,
+// whose Lead reads its inbox on resume.
 // Never throws: the action it reports already stands, so a row that could not be written is said in the result.
 export function tellLead(s: Store, project: string, squad: string, m: { subject: string; body: string; key: string }, at: number): Told {
   try {
     sendMessage(s, { to: { project, squad, role: "lead", suffix: "" }, from: { project, squad: null, role: OPERATOR, suffix: "", member: null }, ...m }, at);
     return { told: true };
   } catch (e) { return { told: false, told_why: (e as Error)?.message ?? String(e) }; }
+}
+
+// The terminal's key has the board's shape with the time where the board has its request id: the commands only tell
+// after they changed the proposal, and a restored proposal dismissed or started again is a new message.
+export function tellLeadFromTerminal(project: string, squad: string, event: "started" | "dismissed", id: string, m: { subject: string; body: string }): Told {
+  let s: Store | undefined;
+  try {
+    s = open();
+    return tellLead(s, project, squad, { ...m, key: `proposal-${event}:${project}/${squad}:${id}:terminal-${Date.now()}` }, now());
+  } catch (e) { return { told: false, told_why: (e as Error)?.message ?? String(e) }; }
+  finally { s?.close(); }
 }
 
 export const PROPOSAL_STATUSES = ["proposed", "approved", "spawned", "dismissed"] as const;

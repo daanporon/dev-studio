@@ -25,7 +25,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { exportJson } from "../db/export-json.ts";
 import { operatorVia, type Via } from "../messages/questions.ts";
-import { startProposal, tellLead, type ProposalRef } from "../squad/proposals.ts";
+import { startProposal, startedTell, tellLead, type ProposalRef } from "../squad/proposals.ts";
 import { cardFree } from "./answer.ts";
 import { failRequest, finishRequest, requestActions, type Exec, type Fulfiller } from "../core/actuator.ts";
 import type { Action } from "../core/plugins.ts";
@@ -159,7 +159,7 @@ const squadStart: Fulfiller = {
       }
       x.store.want("squad", `${w.label}/${w.topic}`, "running", { payload: w.payload, fill: w.fill, by, why: `${by} start` });
       // In this write, so a crash after the commit cannot lose the message and a replay (done) cannot repeat it.
-      const told = ref && ref.topic !== "" ? tellLead(x.store, project, ref.topic, { subject: `proposal ${ref.id} started`, body: `proposal ${ref.id} started as ${w.topic}`,
+      const told = ref && ref.topic !== "" ? tellLead(x.store, project, ref.topic, { ...startedTell(ref.id, w.topic),
         key: `proposal-started:${project}/${ref.topic}:${ref.id}:${id}` }, x.now) : null;
       const result = { ok: true, topic: w.topic, named_by: namedBy, agent, ...(nameWhy && nameWhy !== "ok" ? { name_why: nameWhy } : {}), framing_file: framingFile,
         ...(ref ? { proposal: ref, ...(told ?? {}) } : {}) };

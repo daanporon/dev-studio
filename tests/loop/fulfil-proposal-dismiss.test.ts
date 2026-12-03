@@ -62,7 +62,6 @@ describe("proposal-dismiss", () => {
   const mail = (s: Store) => s.db.query("SELECT project, squad, to_role, from_role, subject, body FROM messages ORDER BY id").all() as Row[];
 
   test("one loop.db message to the proposing Lead, with no Orca terminal; a second run of the request adds none", async () => {
-    delete process.env.DS_SEND_ROLE;
     const s = imported();
     const r = await run(s, { id: "s1", why: "later" });
     expect(r).toMatchObject({ done: true, told: true });
