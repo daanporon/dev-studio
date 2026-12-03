@@ -15,7 +15,7 @@ import { repoOf } from "../../bin/loop/settings/projects.ts";
 import * as timers from "../../bin/loop/core/timers.ts";
 import { since } from "../../bin/loop/core/events.ts";
 import { fakeGithub, fromFixture, loadPrs, type FakeGithub } from "../../bin/loop/fakes/github.ts";
-import { buildQuery, carrySince, expectedChecks, FULL_PER_POST, githubObserver, prHealth, problemKey, MAX_INTERVAL_S, MERGE_BACKFILL_S, poll, type Gh } from "../../bin/loop/observers/github.ts";
+import { buildQuery, carrySince, expectedChecks, FULL_PER_POST, githubObserver, prHealth, problemKey, MAX_INTERVAL_S, MERGE_BACKFILL_S, poll, type Gh, storedDoc } from "../../bin/loop/observers/github.ts";
 import { prHealthLine } from "../../bin/lib/lib.ts";
 import type { RestLimit } from "../../bin/loop/io/github-budget.ts";
 
@@ -829,10 +829,10 @@ test("runs as a discovered plugin in the loop's tick; a prs:refresh timer forces
 
 // U275: every thread selection (open page, full PR, later thread pages) names the thread's place and
 // its first comment's author and url, and never a comment body.
-test("the thread selections ask for path, line, first comment author and url, no body; the open page skips the comment (U286)", async () => {
+test("the thread selections ask for id, path, line, first comment author and url, no body; the open page skips the comment (U286)", async () => {
   const { buildQuery } = await import("../../bin/loop/observers/github.ts");
   const q = buildQuery([{ nwo: "o/r", page: null, tracked: [7], threads: new Map([[7, "cur"]]) }]);
-  expect(q.split("isResolved isOutdated path line comments(first: 1) { nodes { url author { login } } } "
+  expect(q.split("id isResolved isOutdated path line comments(first: 1) { nodes { url author { login __typename } } } "
     + "lastComments: comments(last: 2) { nodes { author { login __typename } url createdAt body } }")).toHaveLength(3);
   expect(q).toContain("reviewThreads(first: 50) { totalCount pageInfo { hasNextPage endCursor } nodes { isResolved isOutdated path line } }");
   expect(q).not.toMatch(/isOutdated \}/);
@@ -883,6 +883,55 @@ describe("answered review threads", () => {
     expect(String(r.doc)).not.toContain("secret body");
     // The stored doc judges as the node did.
     expect(prHealth(JSON.parse(String(r.doc)))!.reasons).toContain("answered:1");
+  });
+
+  // review-thread-gate-routing U1: the stored thread keeps its id, its newest non-ruling comment's url
+  // and whether a person opened it or wrote in it.
+  const ruling = "dev-studio: settled by the squad Thinker\n<!-- ds:ruling agree -->";
+  const opened = (...cs: any[]) => ({ isResolved: false, isOutdated: false, path: "src/a.ts", line: 4, id: `PRRT_${cs[0].url}`, comments: { nodes: [{ url: cs[0].url, author: cs[0].author }] }, lastComments: { nodes: cs.slice(-2) } });
+  const stored = (t: any) => storedDoc({ reviewThreads: { nodes: [t] } }).reviewThreads.nodes[0];
+
+  test("the observed row keeps each thread's id, last and human; the reasons still read answered:3", async () => {
+    const s = imported(), gh = fake();
+    const nodes = [
+      opened(c(CODEX, "P1"), c(OP, disputed)),
+      opened(c(CODEX, "P2"), c(RV, "I think this one is real"), c(OP, disputed)),
+      opened(c(RV, "please rename this"), c(OP, fixed)),
+    ];
+    gh.repos.get("acme/app")!.prs.get(93)!.reviewThreads = { nodes };
+    await observer(gh.run).run(ctx(s, T));
+    const r = pr(s, "acme/app#93"), kept = JSON.parse(String(r.doc)).reviewThreads.nodes;
+    expect(reasons(r)).toBe("answered:3");
+    expect(kept.map((t: any) => t.id)).toEqual(nodes.map((t) => t.id));
+    expect(kept.map((t: any) => t.last)).toEqual(nodes.map((t) => t.lastComments.nodes[1].url));
+    expect(kept.map((t: any) => t.human)).toEqual([false, true, true]);
+    expect(String(r.doc)).not.toContain("lastComments");
+  });
+
+  test("human: a Bot opener or a [bot] login is no person, a missing author is, a Builder's tagged reply is not", () => {
+    const APP = { login: "coderabbitai[bot]", __typename: "User" };
+    expect(stored(opened(c(CODEX, "P1")))).toMatchObject({ human: false });
+    expect(stored(opened(c(APP, "P1"), c(APP, "more")))).toMatchObject({ human: false });
+    expect(stored(opened(c(CODEX, "P1"), c(OP, fixed)))).toMatchObject({ human: false });
+    expect(stored(opened(c(null, "P1"), c(OP, fixed)))).toMatchObject({ human: true });
+    expect(stored(opened(c(CODEX, "P1"), c(null, "gone account"), c(OP, fixed)))).toMatchObject({ human: true });
+    expect(stored(opened(c(CODEX, "P1"), c(OP, fixed), c(OP, "no, leave it open")))).toMatchObject({ human: true });
+    expect(stored({ ...opened(c(CODEX, "P1")), comments: { nodes: [] } })).toMatchObject({ human: true });
+  });
+
+  test("the loop's ruling reply is stepped past: the thread stays answered by the Builder's reply, which stays `last`", () => {
+    const reply = c(OP, disputed), t = opened(c(CODEX, "P1"), reply, c(OP, ruling));
+    expect(health(t).reasons).toEqual(["answered:1"]);
+    expect(stored(t)).toMatchObject({ last: reply.url, human: false, answer: { tag: "disputed", url: reply.url } });
+    // A ruling answers nothing by itself.
+    expect(health(opened(c(CODEX, "P1"), c(CODEX, "still wrong"), c(OP, ruling))).reasons).toEqual(["threads:1"]);
+  });
+
+  test("a thread without last comments (a light page) is stored as it came; a stored doc stores the same again", () => {
+    const light = { isResolved: false, isOutdated: false, path: "src/a.ts", line: 4 };
+    expect(stored(light)).toEqual(light);
+    const once = stored(opened(c(CODEX, "P1"), c(OP, fixed)));
+    expect(stored(once)).toEqual(once);
   });
 
   test("an unanswered thread on a later reviewThreads page behind a page of answered ones is read", async () => {
