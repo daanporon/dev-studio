@@ -29,7 +29,7 @@ import { senderAt, sendMessage } from "../messages/messages.ts";
 import { rowsMayBeBehind } from "../db/reconcile-mark.ts";
 import { approvedCopyPath } from "../../lib/plan-plain.ts";
 import { openProposal } from "../../board/needs-rules.ts";
-import { AUTONOMIES, SQUAD_TYPES, STARTS, TOPIC_RULE, topicOk } from "./start-rules.ts";
+import { proposalFieldError, topicOk } from "./start-rules.ts";
 import { PlanLineError, UNIT_LINE, linksProblem, parsePlanLine, type PlanUnit, type UnitText } from "./plan-lines.ts";
 
 const DEFAULT = '{"task_id":null,"run_id":null,"lead_wt":null,"members":[],"worktrees":[],"units":[],"leftovers":[],"devenv":null,"cleanup":[],"assignments":[],"repo":null,"host":null,"framing":null,"start":null,"type":"feature","autonomy":"checkpoints","status":"running","waiting_on_you":[],"lfg_assumptions":[],"approved_plans":[],"proposed_squads":[]}';
@@ -1057,12 +1057,8 @@ function main(argv: string[]): void {
         if (!a[i].startsWith("--") || !["type", "start", "autonomy", "from", "answers"].includes(name)) refuse(`unknown argument '${a[i]}'`);
         flags[name] = value(i, `squad-state: propose-squad: ${a[i]} needs a value`);
       }
-      if (!topicOk(topic)) refuse(`${TOPIC_RULE} (got '${topic}')`);
-      for (const [name, ok] of [["type", SQUAD_TYPES], ["start", STARTS], ["autonomy", AUTONOMIES]] as const) {
-        const v = flags[name];
-        if (v !== undefined && !(ok as readonly string[]).includes(v)) refuse(`--${name} must be one of ${ok.join(", ")} (got '${v}')`);
-      }
-      if (flags.start !== undefined && flags.type === "testing") refuse("--start: a testing squad has no start");
+      const bad = proposalFieldError({ slug: topic, type: flags.type, start: flags.start, autonomy: flags.autonomy }, { flag: "--" });
+      if (bad) refuse(bad);
       if (flags.from !== undefined && !/^(lead|thinker(-[A-Za-z0-9._-]+)?)$/.test(flags.from)) refuse(`--from must be lead, thinker or thinker-<suffix> (got '${flags.from}')`);
       set((d) => {
         const own = repo === "-" ? String(alt(d.repo, "")) : repo;
