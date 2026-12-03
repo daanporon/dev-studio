@@ -81,8 +81,25 @@ test("a start files the investigate squad-start with the recipe framing, per kin
   expect(start(s, "shop")).toMatchObject({ ok: true, topic: `self-review-${day}` });
   const [tool, shop] = requests(s, "squad-start").map((r) => JSON.parse(String(r.payload)));
   expect(tool).toMatchObject({ slug: `self-review-${day}`, type: "feature", start: "investigate", by: "cli" });
-  expect(tool.framing).toBe(`Weekly self-review of dev-studio, ${from} to ${day}. Follow conventions/self-review.md, dev-studio round. Facts: bin/ds review-input tool --scope dev-studio --since ${T - 7 * DAY} --until ${T}`);
-  expect(shop.framing).toBe(`Weekly self-review of shop, ${from} to ${day}. Follow conventions/self-review.md, project round. Dev-studio findings go to ds-feedback. Facts: bin/ds review-input shop --scope project --since ${T - 7 * DAY} --until ${T}`);
+  expect(tool.framing).toBe(`Weekly self-review of dev-studio, ${from} to ${day}. Follow ~/.dev-studio/conventions/self-review.md, dev-studio round. Facts: ~/.dev-studio/bin/ds review-input tool --scope dev-studio --since ${T - 7 * DAY} --until ${T}`);
+  expect(shop.framing).toBe(`Weekly self-review of shop, ${from} to ${day}. Follow ~/.dev-studio/conventions/self-review.md, project round. Dev-studio findings go to ds-feedback. Facts: ~/.dev-studio/bin/ds review-input shop --scope project --since ${T - 7 * DAY} --until ${T}`);
+});
+
+test("no framing names a repo-relative path, and a round with an old relative-path framing still sets the window", () => {
+  const { s } = fixture();
+  const until = T - 3 * DAY;
+  for (const [p, kind] of [["tool", "dev-studio"], ["shop", "project"]] as const) {
+    squadRow(s, p, "self-review-old", { status: "closed", framing: `Weekly self-review. Follow conventions/self-review.md, ${kind} round. Facts: bin/ds review-input ${p} --scope ${kind} --since ${until - 7 * DAY} --until ${until}` });
+    start(s, p);
+  }
+  for (const r of requests(s, "squad-start")) {
+    const framing = String(JSON.parse(String(r.payload)).framing);
+    expect(framing).toContain(`--since ${until} --until ${T}`);
+    const bare = framing.replaceAll("~/.dev-studio/conventions/self-review.md", "").replaceAll("~/.dev-studio/bin/ds", "");
+    expect(bare).not.toContain("conventions/self-review.md");
+    expect(bare).not.toContain("bin/ds");
+  }
+  expect(requests(s, "squad-start")).toHaveLength(2);
 });
 
 test("an undecided round refuses the next one, naming it, until its direction question is answered", () => {
@@ -123,7 +140,7 @@ test("a filed review-start becomes the squad, and the board then shows it open",
   expect(JSON.parse(String(r!.result))).toMatchObject({ ok: true });
   const topic = JSON.parse(String(r!.result)).topic;
   const sq = s.db.query("SELECT framing FROM squads WHERE project = 'tool' AND topic = ?").get(topic) as Row;
-  expect(String(sq.framing)).toContain("Follow conventions/self-review.md, dev-studio round.");
+  expect(String(sq.framing)).toContain("Follow ~/.dev-studio/conventions/self-review.md, dev-studio round.");
   expect(JSON.parse(String(requests(s, "squad-start")[0]!.payload)).start).toBe("investigate");
   expect(limitsJson("tool", state)!.self_review).toEqual({ kind: "dev-studio", on: true, open: { project: "tool", topic }, starting: false });
 });

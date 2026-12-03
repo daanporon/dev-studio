@@ -9,6 +9,10 @@ import type { Row, Store } from "../core/store.ts";
 export const KINDS = ["dev-studio", "project"] as const;
 export type RoundKind = (typeof KINDS)[number];
 export const RECIPE = "conventions/self-review.md";
+// What a framing names: the host copy, because a round's worktree has no dev-studio (a project round)
+// or an empty state/ (a dev-studio round).
+export const HOST = "~/.dev-studio";
+export const RECIPE_HOST = `${HOST}/${RECIPE}`;
 export const FIRST_WINDOW_S = 7 * 86_400;
 
 // A dev-studio round when the project's repo holds the recipe, else a project round.
