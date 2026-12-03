@@ -58,9 +58,37 @@ describe("start specs", () => {
     expect(spec("bare")).not.toContain(NOTE);
     expect(withRoleNotes("builder", "go", { project: "bare" })).toBe(withRoleNotes("builder", "go"));
   });
-  test("a side host's worker is given none of main's files", () => {
-    expect(roleSpec("fx", "builder", "demo", "run_1", "fx/demo", "", "", true, state)).not.toContain(NOTE);
-    expect(handoff(member("fx", "box"), { why: "start", run: "r" }).context).not.toContain(NOTE);
+  test("a side host's worker gets the command that prints them, not main's paths", () => {
+    const command = "`~/.dev-studio/bin/role/rules.sh fx builder print`";
+    const started = roleSpec("fx", "builder", "demo", "run_1", "fx/demo", "", "", true, state);
+    for (const s of [started, handoff(member("fx", "box"), { why: "start", prompt: started }).context, handoff(member("fx", "box"), { why: "model", model: "x", run: "r" }).context]) {
+      expect(count(s, NOTE)).toBe(1);
+      expect(s).toContain(command);
+      expect(s).not.toContain(rules);
+    }
+  });
+  test("a side host's worker on a project without the folder gets no rules line", () => {
+    expect(roleSpec("bare", "builder", "demo", "run_1", "bare/demo", "", "", true, state)).not.toContain("rules.sh");
+    expect(handoff(member("bare", "box"), { why: "start", run: "r" }).context).not.toContain("rules.sh");
+  });
+});
+
+describe("rules.sh print", () => {
+  const print = (...args: string[]) => {
+    const p = Bun.spawnSync([join(import.meta.dir, "../../bin/role/rules.sh"), ...args], { env: { ...process.env, DS_STATE_ROOT: state, DS_MAIN_URL: "" } });
+    return { code: p.exitCode, out: p.stdout.toString() };
+  };
+  test("prints both files, the shared one first", () => {
+    const r = print("fx", "builder", "print");
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("===== rules/AGENTS.md =====\nshared v1\n\n===== rules/builder.md =====\nbuilder v1\n");
+    expect(print("fx", "thinker").out).not.toContain("builder v1");
+  });
+  test("says so when a project has none", () => {
+    expect(print("bare", "builder", "print")).toEqual({ code: 0, out: "(no project rules for builder on bare)\n" });
+  });
+  test("refuses an unknown role", () => {
+    expect(print("fx", "../builder").code).toBe(2);
   });
 });
 
