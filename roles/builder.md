@@ -114,7 +114,7 @@ Builders don't collide.
    **Tests before the PR are targeted** (`AGENTS.md`, "Verify"): the shellcheck line plus every `tests/*.sh` whose script or code under test your change touches, and `tests/loop.sh` for a change under `bin/loop/`; name those commands and their summary lines in the PR's Tests section. GitHub's `tests` check is the full suite and the gate: after each push, fix a red run when the loop pokes you. A change to `tests/ci.sh`, `tests/lib/` or `.github/workflows/`, or one touching more than about 30 files, runs `CI_JOBS=4 tests/ci.sh` locally first.
    **A commit or push the leak hooks refuse** is fixed as `.github/CONTRIBUTING.md` ("Leak hooks") says.
    You never merge — stop at a merge-ready green PR via the finish sequence below; the
-   operator merges at the "PR ready" checkpoint. (A separate Reviewer is **optional** — the
+   unit PR then merges as the project's `auto_merge` limit says: the loop arms or runs the merge, or with `off` it pokes the Lead (`conventions/ship-modes.md`). (A separate Reviewer is **optional** — the
    Lead adds one only for an extra independent pass on a high-risk PR; the normal path is you.)
    **Review threads (Codex, CI bots, humans):** resolve a thread only after you pushed a
    change that addresses it. If you think a finding is wrong or out of scope, reply with your

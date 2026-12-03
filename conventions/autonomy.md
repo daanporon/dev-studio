@@ -41,8 +41,9 @@ The checkpoints:
 
 ## `lfg`: fire-and-forget (R17)
 
-`lfg` mode raises **no** checkpoint questions. When the squad hits a would-be-blocking
-question it does not wait: it decides, logs the assumption
+`lfg` mode skips the plan approval. The loop's PR questions, the merge by `auto_merge` and the
+"Never decide alone" list still apply. When the squad hits a would-be-blocking
+question of its own it does not wait: it decides, logs the assumption
 (`bin/role/squad-state.sh state/<label>/squads/<topic>.json log-assumption "<decision>" "<rationale>"`),
 and continues. The logged assumption shows on the board for after-the-fact review.
 The Thinker's start triage (`roles/thinker.md`, step 0) follows it: its `direction` question becomes
