@@ -2423,8 +2423,7 @@ async function studio(body, toast, ask) {
     const n = b.wishes, plural = (w, k) => k + " " + w + (k === 1 ? "" : "s");
     say(body.action === "restart" ? "asked the loop: restart " + plural("role", n) + (body.topic ? " of " + body.topic : "")
       : body.action === "reload" ? "asked the loop: " + plural("member", n) + " re-read their instructions (the Studio when it is idle)"
-      : b.wishes != null ? "asked the loop: " + body.action + " " + body.topic
-      : "asked the loop: " + body.action);
+      : "asked the loop: " + body.action + (body.topic ? " " + body.topic : ""));
     return true;
   } catch (e) { say("not sent: " + (e.message || e)); return false; }
 }
