@@ -2053,7 +2053,8 @@ function proposalRows(db: Db, label: string, topic: string, st: any) {
 
 // The projects' own open proposals (squad-proposal-handoff U12: filed by an MCP client, or by a squad of another
 // project), shaped as proposalRows shapes a squad's, plus the project's `label`. `from` is proposerName's (the bare
-// client name, or `<project>/<topic> <role>`) and `topic` the slug (null without one). There is no terminal command: only this board starts one. One with a pending dismiss is left out.
+// client name, or `<project>/<topic> <role>`) and `topic` the slug
+// (null without one). There is no terminal command: only this board starts one. One with a pending dismiss is left out.
 function projectProposalRows(db: Db, labels: string[]) {
   return labels.flatMap((label) => {
     let open: ReturnType<typeof listedProjectProposals>;
