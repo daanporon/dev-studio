@@ -5,7 +5,7 @@ import { parse, print } from "../loop/core/cli.ts";
 import { dsLabel } from "../lib/shared";
 import { askedList, type AskState } from "../loop/messages/asked.ts";
 
-export const help = "[--squad <slug>] [--project <label>] [--state all|waiting|new|answered] [--before <activity:id>] [--json] — the questions you asked and their answers";
+export const help = "[--squad <slug>] [--project <label>] [--state all|waiting|new|answered|cleared] [--before <activity:id>] [--json] — the questions you asked and their answers (cleared cards only with --state cleared)";
 export async function run(args: string[]): Promise<number> {
   const usage = (why: string) => { console.error(`ds asked: ${why}\nusage: ds asked ${help}`); return 2; };
   let p: ReturnType<typeof parse>;

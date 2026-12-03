@@ -32,6 +32,7 @@
 //   GET /api/asked?project=&squad=&state=&before=<activity>:<id>&limit=50   the operator's questions with their answers, latest activity first; a read
 //   /api/ask      {project, squad, role?, text}  one question to a running member, kept as a message row; 202 {ok, id}
 //   /api/asked-seen {project?, ids}  the answers to these questions are seen; 200 {seen, new_answers}
+//   /api/asked-clear {project?, squad?, ids?|answered?, restore?}  clear (or restore) question cards; 200 {cleared|restored, new_answers}
 //   GET /api/messages?project=<label>&topic=<slug>[&wt=<worktree>]   that member's (or the squad's) message rows, newest first; a read, never an ack
 //   GET /api/chat-file?project=<label>&topic=<slug|_studio|_start>&name=<sha16>.<ext>   one stored chat image (and HEAD),
 //                              nosniff, a no-script CSP, cached a day (the name is a content hash); no member check
@@ -141,7 +142,7 @@ import { nameProblem } from "../lib/account-folder.ts";
 import { dropLoginCode, loginCodeProblem } from "../lib/account-login-code.ts";
 import { lavishUp } from "../loop/io/lavish-up.ts";
 import { servePage, serveReview } from "./saved-pages.ts";
-import { MAX_BODY, NAME, OperatorRefusal, answerCore, answerFields, askCore, askFields, seenCore, seenFields, chatCore, chatFields, chatTarget as coreChatTarget, noMember, oneLine, startCore, startFields, type ChatTarget } from "./operator-writes.ts";
+import { MAX_BODY, NAME, OperatorRefusal, answerCore, answerFields, askCore, askFields, seenCore, seenFields, clearCore, clearFields, chatCore, chatFields, chatTarget as coreChatTarget, noMember, oneLine, startCore, startFields, type ChatTarget } from "./operator-writes.ts";
 import { dbPath, open, openReadOnly, stateRoot, type Row, type Store } from "../loop/core/store.ts";
 import { checkExportText, exportTransfer, IMPORT_FILES, planImport, readGet, SettingsError, type ImportSource } from "../loop/settings/settings.ts";
 import { canRestartRole } from "../loop/pause/restart-roles.ts";
@@ -1442,6 +1443,18 @@ async function askedSeenPost(req: Request) {
   if (pre) return pre;
   return write((s) => json(200, seenCore(s, scope.project ? { ...pr.b, project: scope.project } : pr.b, "board")));
 }
+// POST /api/asked-clear {project?, squad?, ids?, restore?, answered?}: the operator clears question cards (or brings
+// them back); 200 {cleared|restored, new_answers}. A squad board clears only its own squad's cards.
+async function askedClearPost(req: Request) {
+  const pr = await readPost(req);
+  if ("r" in pr) return pr.r;
+  if (scope.project && pr.b.project != null && scope.project !== pr.b.project) return json(403, { error: "project is outside this board's scope" });
+  if (scope.topic && pr.b.squad != null && scope.topic !== pr.b.squad) return json(403, { error: "squad is outside this board's scope" });
+  const pre = refused(() => clearFields(pr.b, "board"));
+  if (pre) return pre;
+  const b = { ...pr.b, ...(scope.project ? { project: scope.project } : {}), ...(scope.topic ? { squad: scope.topic } : {}) };
+  return write((s) => json(200, clearCore(s, b, "board")));
+}
 
 // GET /api/stream?after=<id>: the event log as server-sent events (one `data:` per events row, its id
 // the event id, so a reconnecting EventSource resumes after Last-Event-ID). Polls loop.db each second;
@@ -1693,7 +1706,7 @@ async function get(req: Request, url: URL) {
 
 const POSTS: Record<string, (req: Request) => Promise<Response>> = {
   "/api/pause": (r) => activity(r, false), "/api/resume": (r) => activity(r, true),
-  "/api/restart": restart, "/api/member-move": memberMove, "/api/host-move-all": hostMoveAll, "/api/proposal": proposalPost, "/api/answer": answer, "/api/ask": askPost, "/api/asked-seen": askedSeenPost, "/api/poke": poke, "/api/request": request, "/api/override": overridePost, "/api/account-move": accountMovePost, "/api/host": hostPost, "/api/mcp-client-remove": mcpClientRemovePost, "/api/account": accountPost, "/api/account-reset": accountResetPost, "/api/account-add": accountAddPost, "/api/account-login-code": accountLoginCodePost, "/api/leftover-remove": leftoverRemovePost, "/api/unit": unitPost, "/api/plan": planPost, "/api/lavish-reopen": lavishReopen,
+  "/api/restart": restart, "/api/member-move": memberMove, "/api/host-move-all": hostMoveAll, "/api/proposal": proposalPost, "/api/answer": answer, "/api/ask": askPost, "/api/asked-seen": askedSeenPost, "/api/asked-clear": askedClearPost, "/api/poke": poke, "/api/request": request, "/api/override": overridePost, "/api/account-move": accountMovePost, "/api/host": hostPost, "/api/mcp-client-remove": mcpClientRemovePost, "/api/account": accountPost, "/api/account-reset": accountResetPost, "/api/account-add": accountAddPost, "/api/account-login-code": accountLoginCodePost, "/api/leftover-remove": leftoverRemovePost, "/api/unit": unitPost, "/api/plan": planPost, "/api/lavish-reopen": lavishReopen,
   "/api/settings-import/preview": settingsImportPreview,
 };
 

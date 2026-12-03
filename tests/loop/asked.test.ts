@@ -16,9 +16,9 @@ import messages, { wakeText } from "../../bin/loop/reconcilers/messages.ts";
 import { run as msgCli } from "../../bin/commands/msg.ts";
 import { run as askCli } from "../../bin/commands/ask.ts";
 import { run as askedCli } from "../../bin/commands/asked.ts";
-import { OperatorRefusal, askCore, seenCore } from "../../bin/board/operator-writes.ts";
+import { OperatorRefusal, askCore, clearCore, seenCore } from "../../bin/board/operator-writes.ts";
 import { askedJson, messagesJson } from "../../bin/board/board-data.ts";
-import { QUOTE_MAX, askedList, askedText, newAnswerCount } from "../../bin/loop/messages/asked.ts";
+import { QUOTE_MAX, askedList, askedText, clearAnswered, clearAsked, newAnswerCount, restoreAsked } from "../../bin/loop/messages/asked.ts";
 import { ANSWERED_BY, inbox, line, reply, sendMessage, waitingFor, type Message } from "../../bin/loop/messages/messages.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
@@ -308,6 +308,101 @@ describe("follow-ups (U5)", () => {
   });
 });
 
+describe("clear and restore (questions-pane-content-leak U2)", () => {
+  const list = (s: Store, o = {}) => (askedList(s, o) as { asked: any[]; older: string | null }).asked.map((q) => q.id);
+  const shownAnywhere = (s: Store, id: number) => ["all", "waiting", "new", "answered"].some((state) => list(s, { state }).includes(id));
+  const sent = (s: Store, id: number, at: number) => s.db.run("UPDATE messages SET sent_at = ? WHERE id = ?", [at, id]);
+  const count = (s: Store) => Number((s.db.query("SELECT COUNT(*) AS n FROM messages").get() as Row).n);
+
+  test("clear hides a card from every state and the chip; cleared lists it; restore brings it back; nothing is deleted", () => {
+    const s = imported();
+    const id = ask(s), other = ask(s, "and Y?");
+    reply(s, thinker, id, "first");
+    expect(newAnswerCount(s)).toBe(1);
+    const rows = count(s);
+    expect(clearAsked(s, [id, id])).toEqual([id]);
+    expect(shownAnywhere(s, id)).toBe(false);
+    expect(list(s)).toEqual([other]);
+    expect(newAnswerCount(s)).toBe(0);
+    expect(newAnswerCount(s, { project: "fx" })).toBe(0);
+    expect((askedList(s, { state: "cleared" }) as { asked: any[] }).asked).toMatchObject([{ id, state: "new" }]);
+    expect(count(s)).toBe(rows);
+    const ev = s.db.query("SELECT project, squad, payload FROM events WHERE kind = 'asked_cleared'").all() as Row[];
+    expect(ev.map((e) => [e.project, e.squad, JSON.parse(String(e.payload))])).toEqual([["fx", "demo", { questions: [id] }]]);
+    expect(restoreAsked(s, [id, other])).toEqual([id]); // `other` was never cleared
+    expect(row(s, id).cleared_at).toBeNull();
+    expect(list(s, { state: "new" })).toEqual([id]);
+    expect(list(s, { state: "cleared" })).toEqual([]);
+    expect(newAnswerCount(s)).toBe(1);
+    expect(s.db.query("SELECT COUNT(*) AS n FROM events WHERE kind = 'asked_restored'").get()).toEqual({ n: 1 });
+    expect(restoreAsked(s, [id])).toEqual([]);
+  });
+
+  test("a new answer or a follow-up after the clear shows the card again, a new answer as new", () => {
+    const s = imported(), t0 = Math.floor(Date.now() / 1000) - 1000;
+    const a = ask(s, "first?"), b = ask(s, "second?");
+    sent(s, a, t0); sent(s, b, t0);
+    reply(s, thinker, a, "yes", t0 + 10); reply(s, thinker, b, "no", t0 + 10);
+    seenCore(s, { ids: [a, b] }, "board");
+    expect(clearAsked(s, [a, b], {}, t0 + 20)).toEqual([a, b]);
+    expect(list(s)).toEqual([]);
+    reply(s, thinker, a, "and one more thing", t0 + 30);
+    expect((askedList(s) as { asked: any[] }).asked).toMatchObject([{ id: a, state: "new" }]);
+    expect(newAnswerCount(s)).toBe(1);
+    const lastAnswer = (s.db.query("SELECT MAX(id) AS id FROM messages WHERE reply_to = ? AND kind = 'reply'").get(b) as Row).id;
+    askCore(s, { follow_up: Number(lastAnswer), text: "really?" }, "board"); // sent now: after the clear
+    expect((askedList(s, { state: "waiting" }) as { asked: any[] }).asked.map((q) => q.id)).toEqual([b]);
+    expect(list(s, { state: "cleared" })).toEqual([]);
+  });
+
+  test("clear all answered clears every answered card past one page, never a waiting or new one, in its scope only", () => {
+    const s = imported(), t0 = Math.floor(Date.now() / 1000) - 10_000;
+    const old: number[] = [];
+    for (let i = 0; i < 60; i++) { const id = ask(s, "old " + i); sent(s, id, t0 + i); reply(s, thinker, id, "a " + i, t0 + i + 1); old.push(id); }
+    seenCore(s, { ids: old.slice(0, 50) }, "board"); seenCore(s, { ids: old.slice(50) }, "board");
+    const fresh = ask(s, "new one?"); reply(s, thinker, fresh, "here");
+    const waiting = ask(s, "still waiting?");
+    expect(clearAnswered(s, { project: "fx", squad: "elsewhere" })).toEqual([]);
+    expect(clearAnswered(s, { project: "other" })).toEqual([]);
+    expect(clearAnswered(s, { project: "fx", squad: "demo" }, t0 + 5000)).toEqual(old);
+    expect(list(s).sort()).toEqual([fresh, waiting].sort());
+    expect(list(s, { state: "cleared", limit: 200 })).toHaveLength(60);
+    expect(clearAnswered(s, {}, t0 + 5000)).toEqual([]); // nothing answered is left shown
+  });
+
+  test("a follow-up, an answer, another project's or squad's question and a role's own message are left alone", () => {
+    const s = imported();
+    const id = ask(s);
+    const ans = (reply(s, thinker, id, "yes") as { message: Message }).message.id;
+    const fu = Number(askCore(s, { follow_up: ans, text: "go on" }, "board").id);
+    const mail = sendMessage(s, { to: { ...thinker, role: "lead", member: null }, from: thinker, subject: "hi", body: "hi" }).message.id;
+    expect(clearAsked(s, [fu, ans, mail, 0, -1, 1e12])).toEqual([]);
+    expect(clearAsked(s, [id], { project: "other" })).toEqual([]);
+    expect(clearAsked(s, [id], { squad: "other" })).toEqual([]);
+    expect(s.db.query("SELECT COUNT(*) AS n FROM messages WHERE cleared_at IS NOT NULL").get()).toEqual({ n: 0 });
+    expect(s.db.query("SELECT COUNT(*) AS n FROM events WHERE kind = 'asked_cleared'").get()).toEqual({ n: 0 });
+    expect(clearAsked(s, [id], { project: "fx", squad: "demo" })).toEqual([id]);
+  });
+
+  test("the board's write: one of ids or answered; restore takes ids; the response carries the chip", () => {
+    const s = imported();
+    const id = ask(s);
+    reply(s, thinker, id, "yes");
+    expect(refusal(() => clearCore(s, {}, "board")).status).toBe(400);
+    expect(refusal(() => clearCore(s, { ids: [id], answered: true }, "board")).status).toBe(400);
+    expect(refusal(() => clearCore(s, { answered: true, restore: true }, "board")).status).toBe(400);
+    expect(refusal(() => clearCore(s, { ids: [] }, "board")).status).toBe(400);
+    expect(refusal(() => clearCore(s, { ids: ["1"] }, "board")).status).toBe(400);
+    expect(refusal(() => clearCore(s, { ids: [id], restore: "yes" }, "board")).status).toBe(400);
+    expect(refusal(() => clearCore(s, { ids: [id], squad: "../x" }, "board")).status).toBe(400);
+    expect(newAnswerCount(s)).toBe(1);
+    expect(clearCore(s, { project: "fx", ids: [id] }, "board")).toEqual({ cleared: [id], new_answers: 0 });
+    expect(clearCore(s, { project: "fx", ids: [id], restore: true }, "board")).toEqual({ restored: [id], new_answers: 1 });
+    seenCore(s, { ids: [id] }, "board");
+    expect(clearCore(s, { answered: true, squad: "demo" }, "board")).toEqual({ cleared: [id], new_answers: 0 });
+  });
+});
+
 describe("the commands", () => {
   async function cli(fn: (a: string[]) => Promise<number>, s: Store, args: string[], stdin?: string) {
     const was = process.env.DS_STATE_ROOT, log = console.log, err = console.error, out: string[] = [];
@@ -379,5 +474,14 @@ describe("the commands", () => {
     expect((await cli(askCli, s, ["--follow-up", "x", "again"])).rc).toBe(2);
     expect((await cli(askCli, s, ["--follow-up", String(b), "again", "extra"])).rc).toBe(2);
     expect((await cli(askCli, s, ["--follow-up", String(b), "x".repeat(4001)])).rc).toBe(2);
+  });
+
+  test("ds asked --state cleared lists the cards cleared on the board; the other states leave them out (U2)", async () => {
+    const s = imported();
+    const id = ask(s, "clear me");
+    clearAsked(s, [id]);
+    expect((await cli(askedCli, s, [])).text).toBe("no questions asked");
+    expect(JSON.parse((await cli(askedCli, s, ["--json", "--state", "cleared"])).text).asked.map((q: any) => q.id)).toEqual([id]);
+    expect((await cli(askedCli, s, ["--state", "gone"])).rc).toBe(2);
   });
 });

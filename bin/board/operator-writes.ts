@@ -12,7 +12,7 @@ import { AUTONOMIES, SQUAD_TYPES, STARTS, TOPIC_RULE, topicOk } from "../loop/sq
 import { answer as answerQuestion, operatorVia, pressRefused, type Via } from "../loop/messages/questions.ts";
 import { isHidden } from "../loop/chat/permission.ts";
 import { chatProblem } from "../loop/chat/limits.ts";
-import { askQuestion, askTarget, askText, followUpThread, markSeen, newAnswerCount } from "../loop/messages/asked.ts";
+import { askQuestion, askTarget, askText, clearAnswered, clearAsked, followUpThread, markSeen, newAnswerCount, restoreAsked } from "../loop/messages/asked.ts";
 import { roleName } from "../loop/messages/messages.ts";
 import { CHAT_FILE_NAME, CHAT_FILES_MAX, START_FILES_MAX, START_TOPIC, chatFileGone } from "../loop/chat/files.ts";
 import { chatMember } from "./board-data.ts";
@@ -215,6 +215,30 @@ export function seenCore(s: Store, b: any, via: string): { seen: number[]; new_a
   const f = seenFields(b, via);
   const seen = markSeen(s, f.ids, f.project ? { project: f.project } : {});
   return { seen, new_answers: newAnswerCount(s, f.project ? { project: f.project } : {}) };
+}
+
+// {project?, squad?, ids?, restore?, answered?} (questions-pane-content-leak U2): the operator clears these cards from the
+// Questions page (`ids`, their root question ids), brings them back (`ids` with `restore: true`), or clears every
+// answered card (`answered: true`, of `squad` when given). Exactly one of `ids` and `answered`; nothing is deleted.
+export type ClearFields = { project?: string; squad?: string; ids?: number[]; restore?: boolean; answered?: boolean };
+export function clearFields(b: any, via: string): ClearFields {
+  checkVia(via);
+  const ids = b?.ids, answered = b?.answered === true, restore = b?.restore === true;
+  if ((ids != null) === answered) no(400, "send ids (question ids) or answered: true, not both");
+  if (ids != null && (!Array.isArray(ids) || !ids.length || ids.length > 200 || ids.some((n: unknown) => !Number.isInteger(n) || (n as number) <= 0))) no(400, "ids: 1 to 200 question ids");
+  if (b.restore != null && typeof b.restore !== "boolean") no(400, "restore is true or false");
+  if (restore && answered) no(400, "restore takes ids, not answered");
+  if (b.project != null && !NAME.test(b.project)) no(400, "bad project");
+  if (b.squad != null && !NAME.test(b.squad)) no(400, "bad squad");
+  return { ...(ids != null ? { ids } : { answered: true }), ...(restore ? { restore } : {}),
+    ...(b.project ? { project: b.project } : {}), ...(b.squad ? { squad: b.squad } : {}) };
+}
+export function clearCore(s: Store, b: any, via: string): { cleared: number[]; new_answers: number } | { restored: number[]; new_answers: number } {
+  const f = clearFields(b, via), o = { ...(f.project ? { project: f.project } : {}), ...(f.squad ? { squad: f.squad } : {}) };
+  const new_answers = () => newAnswerCount(s, f.project ? { project: f.project } : {});
+  if (f.restore) { const restored = restoreAsked(s, f.ids!, o); return { restored, new_answers: new_answers() }; }
+  const cleared = f.answered ? clearAnswered(s, o) : clearAsked(s, f.ids!, o);
+  return { cleared, new_answers: new_answers() };
 }
 
 // --- Start squad -------------------------------------------------------------------------------------------

@@ -5,7 +5,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mount } from "./board-mount";
-import { OperatorRefusal, askCore, seenCore } from "../../bin/board/operator-writes.ts";
+import { OperatorRefusal, askCore, clearCore, seenCore } from "../../bin/board/operator-writes.ts";
 import { open, type Store } from "../../bin/loop/core/store.ts";
 import { importJson } from "../../bin/loop/db/import-json.ts";
 import { askedList, askQuestion, newAnswerCount } from "../../bin/loop/messages/asked.ts";
@@ -59,6 +59,7 @@ async function page(s: Store, o: { squads?: any[]; asked?: (url: string) => any 
       const body = JSON.parse(init.body); posts.push({ url, body });
       try {
         if (url === "api/asked-seen") return json(200, seenCore(s, body, "board"));
+        if (url === "api/asked-clear") return json(200, clearCore(s, body, "board"));
         if (url === "api/ask") return body.project === "fx" ? json(202, { ok: true, id: Number(askCore(s, body, "board").id) }) : json(202, { ok: true, id: 9999 });
       } catch (e) { if (e instanceof OperatorRefusal) return json(e.status, { error: e.message }); throw e; }
       return json(200, { ok: true });
@@ -396,6 +397,52 @@ test("an open answer's markdown is not a scroll container; a pre inside it still
     // happy-dom may not resolve the page's stylesheet, so the rule is also asserted from the CSS text.
     expect(css).toMatch(/\.qa-body \.md\{overflow:visible\}/);
     expect(css).toMatch(/\.md pre\{[^}]*overflow:auto/);
+    expect(t.r.errors).toEqual([]);
+  } finally { await t.close(); }
+});
+
+test("Clear hides a card at once and after a reload; the Cleared filter lists it with Restore, which brings it back (U2)", async () => {
+  const s = store(), ids = seed(s), t = await page(s);
+  try {
+    t.w.location.hash = "#questions"; await t.until(() => t.rows().includes(String(ids.n1)));
+    expect(t.q(`#questions [data-q="qa-${ids.n1}"] .qa-tog [data-q="clear-card"]`)).toBeNull(); // not inside the fold button
+    await t.click(t.q(`#questions [data-q="qa-${ids.n1}"] [data-q="clear-card"]`));
+    await t.until(() => !t.rows().includes(String(ids.n1)));
+    expect(t.posts.filter((p) => p.url === "api/asked-clear").map((p) => p.body)).toEqual([{ ids: [ids.n1] }]);
+    expect((askedList(s, { limit: 200 }) as any).asked.map((x: any) => x.id)).not.toContain(ids.n1);
+    await t.click(t.q('#questions [data-q="state-cleared"]'));
+    await t.until(() => t.rows().length === 1);
+    expect(t.gets.at(-1)).toContain("state=cleared");
+    expect(t.rows()).toEqual([String(ids.n1)]);
+    expect(t.q('#questions [data-q="clear-card"]')).toBeNull();
+    expect(t.q('#questions [data-q="clear-answered"]')).toBeNull();
+    await t.click(t.q(`#questions [data-q="qa-${ids.n1}"] [data-q="restore"]`));
+    await t.until(() => t.q('#questions [data-q="empty"]'));
+    expect(t.q('#questions [data-q="empty"]').textContent).toBe("No cleared question.");
+    expect(t.posts.filter((p) => p.url === "api/asked-clear").at(-1)!.body).toEqual({ ids: [ids.n1], restore: true });
+    expect((askedList(s, { limit: 200 }) as any).asked.map((x: any) => x.id)).toContain(ids.n1);
+    expect(t.r.errors).toEqual([]);
+  } finally { await t.close(); }
+});
+
+test("Clear all answered asks first, then posts answered: true for the squad filter and says how many it cleared (U2)", async () => {
+  const s = store(), ids = seed(s), t = await page(s), asked: string[] = [];
+  try {
+    let yes = false;
+    t.w.confirm = (m: string) => { asked.push(m); return yes; };
+    t.w.location.hash = "#questions?squad=demo"; await t.until(() => t.rows().length);
+    await t.until(() => t.posts.some((p) => p.url === "api/asked-seen")); // the page saw n1's answer: it is answered now
+    await t.click(t.q('#questions [data-q="clear-answered"]'));
+    expect(asked[0]).toContain("every answered card of demo");
+    expect(t.posts.filter((p) => p.url === "api/asked-clear")).toEqual([]);
+    yes = true;
+    await t.click(t.q('#questions [data-q="clear-answered"]'));
+    await t.until(() => t.q('#questions [data-q="clear-note"]'));
+    expect(t.posts.filter((p) => p.url === "api/asked-clear").map((p) => p.body)).toEqual([{ squad: "demo", answered: true }]);
+    expect(t.q('#questions [data-q="clear-note"]').textContent).toBe("Cleared 53 answered cards.");
+    expect(t.rows()).toEqual([String(ids.w1)]);
+    expect((askedList(s, { state: "cleared", limit: 200 }) as any).asked).toHaveLength(53);
+    expect((askedList(s, { squad: "other" }) as any).asked.map((x: any) => x.id)).toEqual([ids.e1]);
     expect(t.r.errors).toEqual([]);
   } finally { await t.close(); }
 });
