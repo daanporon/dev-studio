@@ -340,7 +340,7 @@ html{scrollbar-gutter:stable} html:has(.modal){overflow:hidden;overscroll-behavi
 :is(.chat-attach,.chat-scrtog) svg{width:16px;height:16px;display:block}
 .chat-dock{flex:0 1 auto;min-height:44px;display:flex;flex-direction:column;margin:0 12px 8px;overflow:hidden;border:1px solid var(--amber);border-radius:10px;background:var(--amber-bg)} .chat-dock.open{max-height:60%}
 .mbox.chat.dock-full>.chat-wrap{flex:0 0 0px;height:0;min-height:0;overflow:hidden;visibility:hidden} .chat-dock.full{flex:1 1 0}
-.mbox .chat-dline{display:flex;align-items:center;gap:8px;width:100%;text-align:left;white-space:normal;font:12px var(--mono);color:var(--amber);background:transparent;border:0} .chat-dline .chat-dtext{flex:1;min-width:0;overflow-wrap:anywhere}
+.mbox .chat-dline{flex-grow:1;display:flex;align-items:center;gap:8px;width:100%;text-align:left;white-space:normal;font:12px var(--mono);color:var(--amber);background:transparent;border:0} .chat-dline .chat-dtext{flex:1;min-width:0;overflow-wrap:anywhere}
 .chat-dhd{flex:none;display:flex;align-items:center;gap:6px;padding:4px 6px 4px 10px;font:12px var(--mono);color:var(--amber)} .chat-dhd .sp{flex:1} .chat-dhd>.chat-dtext{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chat-q.chat-dbody{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:2px 10px 10px} .chat-dbody>*{flex:none}
 .chat-left{font:11px var(--mono);color:var(--dim)} .chat-left.low{color:var(--amber)}
@@ -3319,8 +3319,9 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
     ...((data && data.questions) || []).filter((q) => q.id && !sentQ.has(askOf(q)) && !pressedQ.has(askOf(q))).map((q) => ({ ...q, key: "q:" + q.id + "@" + q.since }))];
   const blockKey = (qItems.find((x) => x.menu || x.blocking) || {}).key || "";
   // The card never unfolds by itself: not for a blocking question, a screen menu or the question the chat was opened for.
-  // Opened for a question: that one shows, until a blocking item that was not there at the opening arrives.
-  const openKey = useRef(null);
+  // Opened for a question: the folded line names that one, until a blocking item that was not there at the opening arrives.
+  // An open card holds the item it shows (shownKey), whatever arrives before it; folding drops the hold.
+  const openKey = useRef(null), shownKey = useRef(null);
   if (data && openKey.current === null) openKey.current = blockKey;
   const qNamed = typeof qAt === "string" && (!blockKey || blockKey === openKey.current) ? qItems.findIndex((x) => x.id === qAt) : -1;
   const dock = !qItems.length ? null : qOn && qOn.wt === shown.wt ? qOn.dock : "folded";
@@ -3339,11 +3340,14 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
     if (x && x.focus) x.focus();
     return () => { if (from && from.isConnected && from.focus) from.focus(); };
   }, [!!unitAt, !!inbox]);
-  useEffect(() => { if (data && !qItems.length) setQOn(null); }, [!!data, qItems.length]);   // nothing left to ask, however it was answered: the next one starts folded
+  useEffect(() => { if (data && !qItems.length) { setQOn(null); setQAt(0); } }, [!!data, qItems.length]);   // nothing left to ask, however it was answered: the next one starts folded, at the first
   const showScreen = !!scr && (screenOn == null ? data.source === "screen" : screenOn);
-  const qIdx = typeof qAt === "string" ? Math.max(qNamed, 0) : Math.min(qAt, qItems.length - 1);
+  const unfolded = !!dock && dock !== "folded";
+  const heldAt = unfolded ? qItems.findIndex((x) => x.key === shownKey.current) : -1;   // -1: nothing held, or the held item is gone
+  const qIdx = heldAt >= 0 ? heldAt : typeof qAt === "string" ? Math.max(qNamed, 0) : Math.min(qAt, qItems.length - 1);
   const qCur = qItems[qIdx] || null;
-  const pageQ = (i) => { setDock(dock === "full" ? "full" : "open"); setQAt(i); };   // paging keeps the card open
+  shownKey.current = unfolded && qCur ? qCur.key : null;
+  const pageQ = (i) => { shownKey.current = qItems[i].key; setDock(dock === "full" ? "full" : "open"); setQAt(i); };   // paging keeps the card open
   const foldQ = () => { setDock("folded"); setQAt(0); };
   const qRec = qCur && qCur.source !== "picker" ? qCur.suggestion : null;   // a picker's option 1 is only first, not recommended
   // A tap on a choice is the card's own answer: sendAnswer posts api/answer with the question's `since`.
