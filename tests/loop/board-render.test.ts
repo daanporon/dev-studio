@@ -692,14 +692,14 @@ test("chat-with-studio U1: an adopted Studio's button opens the chat on _studio;
   } finally { await r.window.happyDOM.close(); }
 });
 
-test("chat-with-studio U1: the badge shows unread + reply_due, a reply newer than the seen mark gives a dot until the panel was open", async () => {
+test("chat-with-studio U1: unread mail gives no badge, a reply newer than the seen mark gives a dot until the panel was open", async () => {
   const at = Math.floor(Date.now() / 1000);
   const turns = [{ role: "assistant", text: "hello", at }];
   const b = { ...board, studio: [studio({ unread: 1, reply_due: 2, working: true, reply_at: at })] };
   const r = await mountPage(b, false, { "api/chat": { agent: "claude", source: "transcript", turns, sends: [] } });
   try {
     // first visit: no mark, so reply_at becomes the mark and there is no dot
-    expect(btns(r)[0].querySelector(".msg-badge")!.textContent).toBe("3");
+    expect(btns(r)[0].querySelector(".msg-badge")).toBeNull();
     expect(btns(r)[0].querySelector(".studio-dot")).toBeNull();
     expect(btns(r)[0].textContent).toContain("working");
   } finally { await r.window.happyDOM.close(); }

@@ -51,14 +51,14 @@ async function open(opts: { phone?: boolean; crew?: any[]; fixtures?: Record<str
 const tabsOf = (doc: any) => [...doc.querySelectorAll('.chat-tabs [role="tab"]')];
 const title = (doc: any) => doc.querySelector(".chat-modal .mhd").textContent;
 
-test("a computer shows one tab per member in order, a badge only where mail is waiting, and the shown tab selected", async () => {
+test("a computer shows one tab per member in order, no mail badge where mail is waiting, and the shown tab selected", async () => {
   const t = await open();
   try {
     const tabs = tabsOf(t.doc);
     expect(tabs.map((x: any) => x.getAttribute("title"))).toEqual(["lead", "thinker", "builder-u6"]);
     expect(tabs.map((x: any) => x.getAttribute("aria-selected"))).toEqual(["false", "false", "true"]);
-    expect(tabs.map((x: any) => x.querySelector(".msg-badge")?.textContent ?? null)).toEqual([null, "3", null]);
-    expect(tabs[1].getAttribute("aria-label")).toBe("thinker, 3 mail");   // first open: marks start at each member's newest reply, so no dot
+    expect(tabs.map((x: any) => x.querySelector(".msg-badge")?.textContent ?? null)).toEqual([null, null, null]);
+    expect(tabs[1].getAttribute("aria-label")).toBe("thinker");   // first open: marks start at each member's newest reply, so no dot
   } catch (e) { throw e; } finally { await t.close(); }
 });
 
