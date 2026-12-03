@@ -269,7 +269,7 @@ test("Start squad: empty, oversized and bad-slug texts say what is wrong and pos
     await d.set(".start-text", "x".repeat(32 * 1024 + 1));
     expect(d.doc.querySelector(".start-count")?.className).toContain("bad");
     await d.click(d.btn(/^Send$/));
-    expect(d.doc.querySelector(".start-err")?.textContent).toBe("the text is 32.0 KiB; the limit is 32 KiB");
+    expect(d.doc.querySelector(".start-err")?.textContent).toBe("the text is 32769 bytes; the limit is 32 KiB (32768 bytes)");
     await d.set(".start-text", "ok"); await d.set(".start-slug", ".bad slug");
     await d.click(d.btn(/^Send$/));
     expect(d.doc.querySelector(".start-err")?.textContent).toBe("topic slug may only use letters, digits, . _ - and must not start with .");
