@@ -6,7 +6,8 @@
 // Strict at 375/414: the popup box is the viewport, its close ✕ and primary button are on screen and >= 44 px, every input is
 // >= 16 px, nothing sticks out past the right edge. The keyboard views (phone only) stub window.visualViewport 300 px shorter, as an
 // iPhone keyboard leaves it, focus the question's text box / the chat input and need the sheet to fit above it with Send and the
-// field inside and kb-open set, then the full sheet back once the stub's height is restored. At 1280 each view's measures must equal the same page from the base ref
+// field inside and kb-open set, then the full sheet back once the stub's height is restored. Under an open sheet the page must have
+// nothing to scroll; the paste views fill the chat box with 30 lines first. At 1280 each view's measures must equal the same page from the base ref
 // (the base html is served through a route). Every non-GET /api call is aborted: nothing is sent. Needs playwright-core and a
 // Chromium (PLAYWRIGHT_CORE=<path to playwright-core/index.mjs>, else the bunx cache or node_modules). Exit 1 on a break.
 import { spawn, spawnSync } from "node:child_process";
@@ -211,7 +212,7 @@ const CHAT_CHECK = (want: string) => `((want) => { const q = (s) => document.que
   }
   const lab = q('.chat-tab[title="tester"] .chat-swlabel'); if (lab && lab.textContent === "tester" && lab.scrollWidth > lab.clientWidth) bad.push("the short label tester is cut");
   return bad; })(${JSON.stringify(want)})`;
-const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; chat?: string; open: Open }[] = [
+const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; chat?: string; paste?: boolean; open: Open }[] = [
   { name: "question", strict: true, open: (p) => click(p, ".qrow, .qnote") },
   { name: "chat", strict: true, open: async (p) => (await click(p, ".qrow, .qnote")) && (await click(p, ".modal .chat-btn")) },
   { name: "chat-working", strict: true, chat: "working", open: openChat },
@@ -239,6 +240,8 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   { name: "kb-chat", strict: true, kind: "keyboard", field: ".chat-modal .chat-in", open: async (p) => (await click(p, ".qrow, .qnote")) && (await click(p, ".modal .chat-btn")) },
   { name: "kb-chat-question", strict: true, kind: "keyboard", field: ".chat-modal .chat-dock .chat-qtext", open: longQuestion(false) },
   { name: "kb-chat-idle", strict: true, kind: "keyboard", field: ".chat-modal .chat-in", chat: "idle", open: openChatOf("tester") },
+  { name: "kb-chat-paste", strict: true, kind: "keyboard", field: ".chat-modal .chat-in", paste: true, open: async (p) => (await click(p, ".qrow, .qnote")) && (await click(p, ".modal .chat-btn")) },
+  { name: "kb-chat-paste-question", strict: true, kind: "keyboard", field: ".chat-modal .chat-in", paste: true, open: longQuestion(true) },
   { name: "event-data", strict: true, open: async (p) => { await p.evaluate(() => { const d = document.querySelector("#events") as any; if (d) d.open = true; }); await p.waitForTimeout(500); return click(p, '#events .ev[role="button"], #events .evmore'); } },
 ];
 
@@ -280,6 +283,8 @@ const shoot = async (size: any, view: string, base: boolean) => {
     if (!opened || !(await p.locator(v.field!).count())) { await ctx.close(); return { opened: false, m: null }; }
     await p.locator(v.field!).first().focus();
     await p.evaluate((h: number) => (window as any).__kb(h), size.h - 300); await p.waitForTimeout(400);
+    // A long paste: 30 lines and the input event, so grow() takes the box to its cap.
+    if (v.paste) { await p.locator(v.field!).first().fill(Array.from({ length: 30 }, (_, i) => `line ${i + 1} of a pasted message`).join("\n")); await p.waitForTimeout(400); }
     const kb = await p.evaluate(`${KB_MEASURE}(${JSON.stringify(v.field)})`);
     if (v.chat) kb.chat = await p.evaluate(CHAT_CHECK(v.chat));
     await p.screenshot({ path: join(OUT, `${size.w}-${view}.png`) });
@@ -300,6 +305,8 @@ const shoot = async (size: any, view: string, base: boolean) => {
     const HIDE = `(() => { const vis = (e) => e ? getComputedStyle(e).visibility : "none";
       return { tiles: vis(document.querySelector(".tiles")), row: vis(document.querySelector("#root tr, #root .sq")), box: vis(document.querySelector(".modal .mbox")), bg: getComputedStyle(document.documentElement).backgroundColor, body: getComputedStyle(document.body).backgroundColor, y: scrollY }; })()`;
     const hide: any = await p.evaluate(HIDE);
+    // The page is pinned under the sheet: nothing to scroll, and a page scroll moves nothing.
+    const lock: any = await p.evaluate(`(() => { const top = () => [...document.querySelectorAll(".modal .mbox")].pop().getBoundingClientRect().top; const t0 = top(), h = document.scrollingElement.scrollHeight; scrollBy(0, 200); return { h, vh: innerHeight, t0, t1: top(), y: scrollY }; })()`);
     const open0 = await p.locator(".modal").count();
     await p.mouse.click(pts[1].x, pts[1].y); await p.waitForTimeout(200);
     const stays = (await p.locator(".modal").count()) === open0;
@@ -308,7 +315,7 @@ const shoot = async (size: any, view: string, base: boolean) => {
     for (let i = 0; i < 4 && (await p.locator(".modal").count()); i++) { await p.keyboard.press("Escape"); await p.waitForTimeout(150); if (await p.locator(".modal").count()) await p.locator(".modal .mclose").last().click({ timeout: 1000 }).catch(() => {}); await p.waitForTimeout(150); }
     const after: any = await p.evaluate(HIDE);
     await ctx.close();
-    return { opened, m: null, kb, back, cover, stays, hide, after, y0 };
+    return { opened, m: null, kb, back, cover, stays, hide, lock, after, y0 };
   }
   const m = opened ? await p.evaluate(MEASURE) : null;
   if (m && v.chat) m.chat = await p.evaluate(v.chat === "long-card" ? LONG_CARD : v.chat === "squeeze" ? SQUEEZE : CHAT_CHECK(v.chat));
@@ -322,8 +329,8 @@ const shoot = async (size: any, view: string, base: boolean) => {
 const RUNS = [...SIZES.flatMap((size) => VIEWS.map((v) => ({ size, v }))), ...["long-name-chat", "long-name-menu"].map((n) => ({ size: { w: 390, h: 844, phone: true }, v: VIEWS.find((v) => v.name === n)! }))];
 for (const { size, v } of RUNS) {
   if ((v.kind === "keyboard" || v.name === "long-name-menu") && !size.phone) continue;   // the desktop chat has tabs, no member menu
-  const key = `${size.w}/${v.name}`; const { opened, m, kb, back, cover, stays, hide, after, y0 } = await shoot(size, v.name, false);
-  report[key] = { opened, m, kb, back, cover, stays, hide, after };
+  const key = `${size.w}/${v.name}`; const { opened, m, kb, back, cover, stays, hide, lock, after, y0 } = await shoot(size, v.name, false);
+  report[key] = { opened, m, kb, back, cover, stays, hide, lock, after };
   if (!opened) { if (v.strict) breaks.push(`${key}: did not open`); continue; }
   if (v.kind === "keyboard") {
     const need = (ok: boolean, why: string) => { if (!ok) breaks.push(`${key}: ${why}`); };
@@ -342,6 +349,8 @@ for (const { size, v } of RUNS) {
     need(near(hide.bg, [0x15, 0x19, 0x20]), `keyboard open: the page background ${hide.bg} is not the sheet's #151920`);
     need(near(hide.body, [0x15, 0x19, 0x20]), `keyboard open: the body background ${hide.body} is not the sheet's #151920`);
     need(near(after.body, [0x0f, 0x11, 0x15]), `sheet closed: the body background ${after.body} is not --bg #0f1115`);
+    need(lock.h <= lock.vh + 1, `sheet open: the page still scrolls (scrollHeight ${lock.h} > ${lock.vh})`);
+    need(lock.t1 === lock.t0 && lock.y === 0, `sheet open: scrollBy(0, 200) moved the sheet from ${lock.t0} to ${lock.t1} (scrollY ${lock.y})`);
     need(after.tiles === "visible" && after.y === y0, `sheet closed: tiles ${after.tiles}, scrollY ${after.y} (was ${y0})`);
     need(stays, "keyboard open: a tap on the strip under the sheet closed it");
     need(kb.kb, "keyboard open: no kb-open on the root");
