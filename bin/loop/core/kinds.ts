@@ -138,6 +138,8 @@ const ONLY_ACTIONS = {
   "update-branch": obj({ n: num, repo: str, ref: str, head: opt(str), unit: opt(str), topic: opt(str), base: opt(str) }),
   // ds-feedback-github-issues U2: one drafter pass over the `new` notes (`keys`, oldest first) for `repo`.
   "feedback.draft": obj({ repo: str, keys: arr(str) }),
+  // review-thread-gate-routing U4 (fulfil/thread-resolve.ts): resolve the thread of an agreed round, with one reply.
+  "thread-resolve": obj({ id: num }),
   board_start: obj({ id: opt(num), counted: opt(bool), why: opt(str) }),
   board_restart: obj({ id: opt(num), counted: opt(bool), why: opt(str) }),
   board_stop: obj({ id: opt(num), counted: opt(bool), why: opt(str) }),
@@ -242,6 +244,11 @@ export const FACTS = {
   permission_asked: obj({ role: str, tool: opt(str), via: str, agent: opt(bool), text: str }),
   // review-thread-gate-routing U2 (squad/thread-rulings.ts): a Thinker's ruling on an answered review thread.
   thread_ruled: obj({ id: num, repo: str, pr: num, thread: str, round: num, ruling: str, recommend: opt(str), why: str, head: str, replaced: opt(str) }),
+  // review-thread-gate-routing U4 (fulfil/thread-resolve.ts): the loop settled an agreed round on GitHub, found its
+  // binding gone (or a person in the thread: error human), or a try failed (final: the round turned failed).
+  thread_resolved: obj({ id: num, repo: str, pr: num, thread: str, round: num, reply: opt(str), already: opt(bool), resumed: opt(bool) }),
+  thread_void: obj({ id: num, repo: str, pr: num, thread: str, round: num, error: str }),
+  thread_resolve_failed: obj({ id: num, repo: str, pr: num, thread: str, round: num, error: str, tries: num, final: bool }),
   message_replied: obj({ id: num, reply: opt(num), request: opt(num) }),
   message_sent: obj({ key: str, to: str, from: str, kind: str, subject: str, via: opt(str) }),
   // agent-question-inbox U1: the operator saw the answers to these questions (asked.ts markSeen).

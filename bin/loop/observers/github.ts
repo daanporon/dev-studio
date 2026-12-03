@@ -117,7 +117,7 @@ const isBot = (a: any) => a?.__typename === "Bot" || (typeof a?.login === "strin
 const byPerson = (c: any, viewer: Viewer) => !isBot(c?.author) && !(own(c, viewer) && (tagOf(c.body) || isRuling(c)));
 // What routing a thread needs, from the stored comments only (the first and the last three). The first is
 // judged by its author alone (its body is not read; a Builder only replies).
-function partiesOf(t: any, viewer: Viewer): { last: string | null; human: boolean } {
+export function partiesOf(t: any, viewer: Viewer): { last: string | null; human: boolean } {
   const cs = lastOf(t, viewer);
   return { last: cs[cs.length - 1]?.url ?? null, human: !isBot(t.comments?.nodes?.[0]?.author) || cs.some((c) => byPerson(c, viewer)) };
 }
