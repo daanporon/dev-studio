@@ -25,8 +25,8 @@ in the repo:
 
 How they reach a role:
 
-- Every start spec the loop writes names the files that exist for its role. The Studio is not
-  started by the loop; its watch tick and reload name them.
+- Every start spec the loop writes names the files that exist for its role, and so does the
+  Studio's first message (`ds up`, a move).
 - They are part of the instruction fingerprint, so an edit makes a running role's next watch tick
   say `INSTRUCTIONS: changed` and name them.
 - A reload typed into a role's terminal names them.

@@ -11,6 +11,7 @@ import { babysitPrompt } from "../../bin/loop/reconcilers/phases.ts";
 import { roleSpec } from "../../bin/loop/reconcilers/requests.ts";
 import { studioReloadText } from "../../bin/loop/reconcilers/studio.ts";
 import { handoff, withRoleNotes } from "../../bin/loop/squad/handoff.ts";
+import { studioPrompt } from "../../bin/loop/squad/studio.ts";
 
 const base = mkdtempSync(join(tmpdir(), "ds-rules-"));
 const state = join(base, "state"), rules = join(state, "fx", "rules");
@@ -63,11 +64,21 @@ describe("start specs", () => {
   });
 });
 
+describe("the Studio's first message", () => {
+  test("names the shared file, and without the folder is unchanged", () => {
+    expect(studioPrompt("/r", "fx", "/repo", join(state, "fx"))).toContain(`${NOTE} Read them before you start: \`${shared}\`.`);
+    expect(studioPrompt("/r", "bare", "/repo", join(state, "bare"))).toBe("You are the Studio for project 'bare'. Read /r/studio/studio.md and follow it. Your project repo is '/repo' and your state is " + join(state, "bare") + ".");
+  });
+});
+
 describe("reload", () => {
   test("a role's reload line names its files", () => {
     const t = reloadText(store, { project: "fx", squad: "demo", role: "builder", suffix: "" });
     expect(t).toContain(`your project's rules (\`${shared}\`, \`${own}\`)`);
     expect(reloadText(store, { project: "bare", squad: "demo", role: "builder", suffix: "" })).not.toContain("project's rules");
+  });
+  test("a side host's reload line names none", () => {
+    expect(reloadText(store, { project: "fx", squad: "demo", role: "builder", suffix: "", host: "box" })).not.toContain("project's rules");
   });
   test("the Studio's names the shared file", () => {
     expect(studioReloadText(store, "fx")).toContain(`your project's rules (\`${shared}\`)`);

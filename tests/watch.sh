@@ -87,6 +87,11 @@ eq "rules/AGENTS.md: Thinker changed"          "$(isc "$(ptick proj/a/thinker "$
 ptick proj/a/lead "$TMP/wl" >/dev/null
 printf 'v2' > "$RR/proj/rules/lead.md"
 eq "an edited rules file: Lead changed"        "$(isc "$(ptick proj/a/lead "$TMP/wl")")" "changed"
+# A forwarded side-host tick carries the side's own verdict: main's rules files are not named to it.
+out="$(DS_LINK_FORWARDED=1 DS_LINK_FACTS='{"instr":"changed"}' ptick proj/a/lead "$TMP/wl")"
+eq "a side host's tick says changed"           "$(isc "$out")" "changed"
+case "$out" in *"project's rules"*) r="named: $out" ;; *) r=ok ;; esac
+eq "and names none of main's rules files"      "$r" "ok"
 
 # Lead mode, on a squad off Orca: its own loop root, so the tick reads loop.db rows and the squad needs no Run.
 # The worker-state, changed-only and failed Run inbox cases are in watch-team-run.sh.
