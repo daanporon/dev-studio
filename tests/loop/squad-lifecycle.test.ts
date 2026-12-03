@@ -4,7 +4,7 @@
 // fixture state, the FakeBackend, picks seeded as the pick reconciler would write them. A case that
 // starts the fixture squad's members again runs it off Orca (tests/loop/contract-seed.ts).
 import { afterEach, describe, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LoopActuator, type Fulfiller } from "../../bin/loop/core/actuator.ts";

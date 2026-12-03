@@ -2,16 +2,15 @@
 // observer's reads of a Run's dispatches (U64, U100, U2) and a dispatch's presence (U149), which only a squad on
 // Orca has. They go with the Run (U18).
 import { afterEach, describe, expect, test } from "bun:test";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { migrate, open, type Row, type Store } from "../../bin/loop/core/store.ts";
+import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
 import { importJson } from "../../bin/loop/db/import-json.ts";
 import { Loop } from "../../bin/loop/core/tick.ts";
 import { since } from "../../bin/loop/core/events.ts";
 import { FakeOrca } from "../../bin/loop/fakes/orca.ts";
-import { mangle, orcaObserver, parseAgentAccounts, walkNoneAt } from "../../bin/loop/observers/orca.ts";
-import { codexObserver, scanRollouts } from "../../bin/loop/observers/codex.ts";
+import { orcaObserver } from "../../bin/loop/observers/orca.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const FIXTURE = join(ROOT, "tests", "fixtures", "loop", "state");
@@ -20,7 +19,6 @@ const T = 1_800_000_000;
 const W = "0a1b2c3d-0000-4000-8000-00000000d3a0::/home/user/orca/workspaces/demo";
 const LEAD = `${W}/ds-dev-studio-lead-demo`, THINKER = `${W}/ds-dev-studio-thinker-demo`;
 const BUILDER = `${W}/ds-dev-studio-builder-u1-spike-loop-as-coordinator-demo`;
-const STUDIO = `${W}/ds-fx-studio`, STRAY = `${W}/ds-fx-builder-stray-demo`;
 
 const temps: string[] = [], stores: Store[] = [];
 afterEach(() => {
@@ -157,7 +155,6 @@ describe("orca observer", () => {
 
 describe("U149: the main agent's presence, kind, process and live model", () => {
   const P = "/home/user/orca/workspaces/demo", START = 1_799_996_400;
-  const ACCOUNTS = join(RECORDED, "agent-accounts.tsv");
   const main = (s: Store, wt: string) => {
     const r = s.get("observed_workers", { project: "fx", wt })!;
     return { presence: r.presence, agent: r.agent, account: r.account, pid: r.pid, started_at: r.started_at, rss_kb: r.rss_kb, live_model: r.live_model, live_effort: r.live_effort };
