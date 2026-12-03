@@ -483,13 +483,11 @@ describe("the Thinker rules on answered bot threads (review-thread-gate-routing 
     await l.tick(T + 10);
     expect(batches(s).length).toBe(1);
     expect(openQs(s)).toEqual([]);
-    // Rulings: one for the operator, four agreed (the resolver's, U4): the question still waits while they settle.
+    // Rulings: one for the operator, four agreed: those wait in settling for the resolver (U4) and are no gate.
     rule(s, "T1", "operator", "a product call the plan does not settle", T + 20, "reject");
     for (const id of ["T2", "T3", "T4", "T5"]) rule(s, id, "agree", "the dispute is sound", T + 20);
-    await l.tick(T + 30);
-    expect(openQs(s)).toEqual([]);
-    s.db.run("UPDATE thread_rulings SET state = 'resolved', done_at = ? WHERE ruling = 'agree'", [T + 35]);
     await l.tick(T + 40);
+    expect(threadGatesFor(s, "fx", "lc", prRowOf(s), T + 40).settling.map((x) => x.id)).toEqual(["T2", "T3", "T4", "T5"]);
     expect(openQs(s).map((q) => entry(q).title)).toEqual(["PR #7 waits on: review threads answered (2)"]);
     const q = String(entry(openQs(s)[0]).question);
     expect(q).toContain("The Thinker asks you:");
@@ -542,6 +540,22 @@ describe("the Thinker rules on answered bot threads (review-thread-gate-routing 
     await l.tick(T + 3600);
     expect(openQs(s).map((q) => entry(q).title)).toEqual(["PR #7 waits on: review threads answered (6)"]);
     expect(String(entry(openQs(s)[0]).question)).toContain("(the Thinker did not rule in time)");
+  });
+
+  test("an open question closes once the Thinker settled every thread on it", async () => {
+    const { s } = squad([THINKER]);
+    observe(s, [BOTS[0]]);
+    const l = loop(s);
+    await l.tick(T);
+    await l.tick(T + 3600);
+    expect(openQs(s).length).toBe(1);
+    rule(s, "T1", "agree", "the dispute is sound", T + 3610);
+    await l.tick(T + 3620);
+    expect(openQs(s).length).toBe(1);   // settling: no gate left, but nothing settled yet
+    s.db.run("UPDATE thread_rulings SET state = 'resolved', done_at = ? WHERE thread = 'T1'", [T + 3625]);
+    await l.tick(T + 3630);
+    expect(openQs(s)).toEqual([]);
+    expect(String((s.db.query("SELECT answer FROM questions WHERE id = 'pr-7' ORDER BY seq DESC LIMIT 1").get() as Row).answer)).toContain("review threads settled by the Thinker");
   });
 
   test("a reject goes back to the Builder once with a copy to the Lead; a new reply routes again; a second reject is the operator's, no poke", async () => {

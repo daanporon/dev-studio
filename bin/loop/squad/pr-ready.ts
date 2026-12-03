@@ -124,7 +124,9 @@ export type ThreadCtx = { now: number; thinker: boolean; on: boolean; ruleMin: n
 export type GateWhy = "human" | "off" | "no-thinker" | "no-id" | "operator" | "timeout" | "returned-timeout" | "second-reject" | "failed";
 export type GateThread = AnsweredThread & { id: string; last: string | null; answerUrl: string | null; round: Row | null; rounds: Row[]; why?: GateWhy };
 export type ThreadGates = { pending: GateThread[]; routed: GateThread[]; settling: GateThread[]; returned: GateThread[]; operator: GateThread[]; settled: GateThread[]; stale: Row[]; unread: number };
-export const THREAD_WAITS = ["pending", "routed", "settling", "returned"] as const;
+// The groups the question waits for. Settling is not one (U3 Done): an agreed thread is no gate, and the loop's
+// resolve (U4) needs no operator, so the question names the operator's threads without waiting for it.
+export const THREAD_WAITS = ["pending", "routed", "returned"] as const;
 
 const threadNodes = (r: Row): Row[] => {
   try {

@@ -38,7 +38,7 @@
 //           PR whose only Builder-side reason was answered threads gets no pr-stale poke, Lead request or alert.
 //   review-thread-gate-routing U3: answered bot threads go to the squad Thinker first (threadGatesFor, squad/thread-route.ts;
 //           thinker_threads, thinker_rule_min): the gate counts only the operator's threads, and the question waits
-//           while any is pending, routed, settling or returned; it closes once the Thinker settled every one.
+//           while any is pending, routed or returned (not settling); it closes once the Thinker settled every one.
 //   KTD17   a dispatched unit's PR into its repo's default branch that is ready and mergeable: a "merge it" poke to the
 //           Lead, a second after merge_ready_nudge_min (15) if still open, then one Studio alert
 //   U249    the auto-merge episode follows the actuator's claim (action:merge row of the PR, subject = the PR ref), not this

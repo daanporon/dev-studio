@@ -166,7 +166,7 @@ message (kind `threads`) listing every such thread, and the Thinker rules on eac
 resolves it on GitHub); **reject** sends the reason back to the Builder (a copy to the Lead), who replies on the
 thread again, and the new reply goes back to the Thinker; **operator** puts it on the PR question under "The
 Thinker asks you", with the Thinker's recommendation and why. The operator's question waits while any thread is
-with the Thinker, being resolved, or back with the Builder, and lists only the operator's threads: a person's
+with the Thinker or back with the Builder (not while the loop resolves an agreed one), and lists only the operator's threads: a person's
 thread, an operator ruling, a second reject (both sides shown), a thread the Thinker did not rule on, or the
 Builder did not answer, within `thinker_rule_min` (default 60), and every thread when routing is off or the squad
 has no Thinker. A new comment on a thread (a new reply, a bot's rebuttal) voids its round and routes it again. A Builder or Lead never asks the operator
