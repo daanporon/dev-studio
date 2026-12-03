@@ -1270,7 +1270,13 @@ When dev-studio itself gets in a role's way (not the project's code), the role j
 ```sh
 bin/ds feedback list                 # --status, --project, --limit, --json
 bin/ds feedback dismiss <id>         # bin/ds feedback restore <id> brings it back
+bin/ds feedback triage 12,14 --as planned --why "<why>" --squad <topic>
 ```
+
+`triage` records a verdict on notes you or a review round already handled: `already-fixed`, `project-only`,
+`planned` (with `--squad`, the squad that builds it), `fixed` (`--pr <n>` names the PR) or `dismissed`. It
+works only on `new` or `planned` notes. When one named note is in another state, nothing is written and the
+refusal names that note's state. A triaged note is never drafted.
 
 The board's **Feedback** panel in the header has the same notes, under **Notes**, **To review** and
 **Filed**. With `feedback on`, the Studio drafts GitHub issues from the notes. Nothing reaches GitHub until
