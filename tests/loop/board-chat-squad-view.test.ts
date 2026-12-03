@@ -1,6 +1,6 @@
 // chat-mode-squad-switching-fullscreen U4: the full-screen chat as a squad view, mounted on the real page: the squad
 // column, the shown squad's panel (units, PRs, mail, documents), the unit view and inboxes over the chat, and Esc
-// closing only the topmost layer.
+// closing only the topmost layer. U14: the squad's Overview tab.
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -27,8 +27,8 @@ const url = (topic: string, wt: string) => "api/chat?project=fixture&topic=" + t
 const fixtures = () => ({ ...Object.fromEntries([ALPHA, BETA].flatMap((s) => s.members.map((m: any) => [url(s.topic, m.wt), chatOf(s.topic + " " + m.label + " says hi", crewOf(s))]))),
   [url("_studio", "wt-s")]: chatOf("studio says hi", []) });
 
-async function open(media: { phone?: boolean; wide?: boolean } = {}, stored: Record<string, any> = {}) {
-  const b = board();
+async function open(media: { phone?: boolean; wide?: boolean } = {}, stored: Record<string, any> = {}, over: any = {}) {
+  const b = { ...board(), ...over };
   const r = await mount(b, false, { "board.json": b, ...fixtures() }, (w) => { for (const [k, v] of Object.entries(stored)) w.localStorage.setItem(k, JSON.stringify(v)); });
   const w = r.window, d = w.document, wait = (ms = 40) => new Promise((x) => setTimeout(x, ms));
   const { phone = false, wide = true } = media;
@@ -281,3 +281,172 @@ test("on a phone the chat shows no mail number", async () => {
     expect(t.$(".chat-modal .mhd .squad-menu")).toBeNull();
   } finally { await t.close(); }
 });
+
+const card = (squad: string, slug: string, stage: string, over: any = {}) => ({ key: "fixture/" + squad + "/" + slug, project: "fixture", squad, slug, stage, at: now - 60, ...over });
+const FLOW = { cards: [card("alpha", "u1-first", "building"), card("beta", "u9-other", "building")], merged: [card("alpha", "u0-landed", "merged", { merged: true, took_s: 60 }), card("beta", "u8-theirs", "merged", { merged: true, took_s: 60 })],
+  counts: { queued: 0, building: 2, pr_open: 0, merging: 0, stuck: 0, needs_you: 0, merged_today: 2, open_prs: 0 }, per_day: [], typical_s: {} };
+
+test("full screen, a squad's first tab is Overview: its Flow and squad page in place of the chat, the panel and Squad ▸", async () => {
+  const t = await open({}, { "chat:full": true }, { flow: FLOW });
+  const slugs = () => t.all(".chat-ov .fcard .tn").map((x) => x.textContent);
+  const titles = () => t.tabs().map((x) => x.getAttribute("title"));
+  try {
+    await t.squadChat("alpha");
+    expect(titles()).toEqual(["Overview", "lead", "thinker", "builder-u1"]);
+    expect(t.shownTab()).toBe("thinker");
+    await t.click(t.tabs()[0]);
+    expect(t.shownTab()).toBe("Overview");
+    expect(slugs().sort()).toEqual(["u0-landed", "u1-first"]);
+    expect(t.all(".chat-ov .flow-sec .fchip").map((x) => x.textContent)).not.toContain("All squads");
+    expect(t.$(".chat-ov .mchart")).toBeNull();
+    expect(t.$(".chat-ov .detail .box.units")).not.toBeNull();
+    expect(t.$(".chat-ov .detail .docbox").textContent).toContain("alpha-plan.md");
+    for (const gone of [".chat-panel", ".chat-panelbtn", ".chat-log", ".chat-modal .qfoot"]) expect(t.$(gone)).toBeNull();
+    expect(t.w.localStorage.getItem("chat:panel")).toBeNull();
+    await t.click(t.$(".chat-ov .box.units .unit-open"));
+    expect(t.$(".chat-over .modal").textContent).toContain("U1: the first unit");
+    await t.key("Escape");
+    expect(t.$(".chat-over")).toBeNull();
+    await t.click(t.all(".chat-ov .fcard").find((x) => x.textContent.includes("u1-first")));
+    expect(t.$(".chat-over .modal").textContent).toContain("U1: the first unit");
+    await t.key("Escape");
+    expect(t.shownTab()).toBe("Overview");
+    await t.click(t.all(".chat-ov .fcard").find((x) => x.textContent.includes("u0-landed")));   // no longer a unit of the squad
+    expect(t.$(".chat-over .modal").textContent).toContain("u0-landed");
+    await t.key("Escape");
+    expect(t.$(".chat-over")).toBeNull();
+    expect(t.$(".chat-modal")).not.toBeNull();
+    await t.click(t.tabs()[2]);   // the member the Overview was opened on
+    await t.shows("alpha thinker says hi");
+    expect(t.shownTab()).toBe("thinker");
+    expect(t.$(".chat-panel")).not.toBeNull();
+    expect(t.$(".chat-panelbtn")).not.toBeNull();
+    expect(t.$(".chat-ov")).toBeNull();
+    await t.key("ArrowLeft", t.tabs()[2]);
+    await t.key("ArrowLeft", t.tabs()[1]);
+    expect(t.d.activeElement).toBe(t.tabs()[0]);   // the arrow keys reach it; Enter or a click selects, as for a member
+    await t.click(t.tabs()[0]);
+    expect(t.shownTab()).toBe("Overview");
+    await t.click(t.tabs()[1]);   // the lead
+    await t.shows("alpha lead says hi");
+    await t.click(t.tabs()[0]);
+    await t.toColumn("beta");   // from the Overview: lands on the member as a switch does from the chat (here the lead)
+    await t.shows("beta lead says hi");
+    expect(t.shownTab()).toBe("lead");
+    expect(t.$(".chat-ov")).toBeNull();
+    await t.toColumn("Studio");
+    await t.shows("studio says hi");
+    expect(titles()).not.toContain("Overview");
+  } finally { await t.close(); }
+});
+
+test("a one-member squad has the Overview tab full screen; the windowed chat has none", async () => {
+  const kept = BETA.members;
+  const t = await open({}, {});
+  try {
+    await t.squadChat("alpha");
+    expect(t.tabs().map((x) => x.getAttribute("title"))).not.toContain("Overview");
+    await t.click(t.$(".chat-fullbtn"));
+    expect(t.tabs()[0].getAttribute("title")).toBe("Overview");
+    await t.click(t.tabs()[0]);
+    await t.click(t.$(".chat-fullbtn"));   // back to the window: the chat again
+    expect(t.$(".chat-ov")).toBeNull();
+    expect(t.$(".chat-log")).not.toBeNull();
+  } finally { await t.close(); }
+  BETA.members = [member("thinker", "wt-bt")];
+  const one = await open({}, { "chat:full": true });
+  try {
+    await one.squadChat("beta");
+    expect(one.tabs().map((x) => x.getAttribute("title"))).toEqual(["Overview", "thinker"]);
+  } finally { BETA.members = kept; await one.close(); }
+});
+
+test("a window the Overview opens lies over the chat, and Esc closes only that window", async () => {
+  const asked = { id: "q1", text: "Which of the two?", since: now - 60 };
+  const waiting = { ...ALPHA, questions: [asked], waiting_on_you: [asked] };
+  const t = await open({}, { "chat:full": true }, { squads: [waiting, BETA], needs_you: [{ ...asked, label: "fixture", project: "fixture", squad: "alpha", kind: "question", question: asked.text, choices: [] }] });
+  try {
+    await t.squadChat("alpha");
+    await t.click(t.tabs()[0]);
+    await t.click(await t.until(() => t.$(".chat-ov .detail .qrow, .chat-ov .detail .box [role=button]"), "the question's row"));
+    const over = await t.until(() => t.$(".modal.lifted"), "the answer overlay");
+    expect(over.textContent).toContain("Which of the two?");
+    await t.key("Escape");
+    expect(t.$(".modal.lifted")).toBeNull();
+    expect(t.$(".chat-modal")).not.toBeNull();
+    t.w.location.hash = "#questions?project=fixture&squad=alpha";
+    await t.wait(80);
+    expect(t.$("#questions").className).toContain("lifted");
+    await t.key("Escape");
+    expect(t.$("#questions")).toBeNull();
+    expect(t.$(".chat-modal")).not.toBeNull();
+    await t.key("Escape");
+    expect(t.$(".chat-modal")).toBeNull();
+  } finally { await t.close(); }
+});
+
+test("from the Overview: Settings and the event log close the chat; Esc closes only a window on the squad page; Start… lies over the chat", async () => {
+  const proposed = { ...ALPHA, proposals: [{ id: "p1", topic: "next-thing", from: "lead", framing: "do the next thing", repo_ok: true }] };
+  const over = { squads: [proposed, BETA] };
+  const inOverview = async () => {
+    const t = await open({}, { "chat:full": true }, over);
+    await t.squadChat("alpha");
+    await t.click(t.tabs()[0]);
+    return t;
+  };
+  const t = await inOverview();
+  try {
+    await t.click(t.$(".chat-ov .prop-dismiss"));
+    expect(t.$(".chat-ov .modal")).not.toBeNull();
+    await t.key("Escape");
+    expect(t.$(".chat-ov")).not.toBeNull();
+    if (t.$(".chat-ov .modal")) await t.click(t.$(".chat-ov .modal .mclose"));
+    await t.click(t.$(".chat-ov .prop-start"));
+    expect(t.$(".modal.startsq").className).toContain("lifted");
+    await t.key("Escape", t.$(".modal.startsq textarea"));
+    expect(t.$(".chat-modal")).not.toBeNull();
+    t.w.dispatchEvent(new t.w.CustomEvent("ds-evlog", { detail: {} }));
+    await t.wait();
+    expect(t.$(".chat-modal")).toBeNull();
+  } finally { await t.close(); }
+  const s = await inOverview();
+  try {
+    s.w.location.hash = "#settings";
+    await s.wait(80);
+    expect(s.$(".chat-modal")).toBeNull();
+  } finally { await s.close(); }
+});
+
+test("a window left under the chat stays under it when the Overview opens another", async () => {
+  const asked = { id: "q1", text: "Which of the two?", since: now - 60 };
+  const waiting = { ...ALPHA, questions: [asked] };
+  const t = await open({}, { "chat:full": true }, { squads: [waiting, BETA], needs_you: [{ ...asked, label: "fixture", project: "fixture", squad: "alpha", kind: "question", question: asked.text, choices: [], chat_wt: "wt-al" }] });
+  try {
+    await t.squadChat("alpha");
+    await t.click(t.tabs()[0]);
+    await t.click(await t.until(() => t.$(".chat-ov .detail .qrow"), "the question's row"));
+    const chatWith = await t.until(() => t.all(".modal.lifted button").find((b) => b.textContent.startsWith("Chat with")), "Chat with");
+    await t.click(chatWith);   // a new chat: the overlay stays, now under it
+    await t.until(() => !t.$(".modal.lifted"), "the overlay under the chat");
+    await t.until(() => t.tabs().length, "the new chat's tabs");
+    await t.click(t.tabs()[0]);
+    t.w.location.hash = "#questions?project=fixture&squad=alpha";
+    await t.wait(80);
+    expect(t.all(".modal.lifted").map((x) => x.id)).toEqual(["questions"]);
+  } finally { await t.close(); }
+});
+
+test("a reply is not marked seen on the Overview, and is at once on the way back, where the draft keeps its height", async () => {
+  const t = await open({}, { "chat:full": true });
+  try {
+    await t.squadChat("alpha");
+    const seen = () => t.w.localStorage.getItem("b:chat-seen:fixture/wt-at");
+    await t.click(t.tabs()[0]);
+    t.w.localStorage.clear();
+    await t.wait(3300);   // one poll, which only sets the crew's starting marks
+    expect(seen()).toBe("0");
+    await t.click(t.tabs()[2]);
+    expect(Number(seen())).toBe(now - 5);
+    expect(t.$(".chat-in").style.height).not.toBe("");
+  } finally { await t.close(); }
+}, 15000);

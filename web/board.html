@@ -352,7 +352,7 @@ html{scrollbar-gutter:stable} html:has(.modal){overflow:hidden;overscroll-behavi
 .mbox.chat.view>.chat-side{grid-column:1;grid-row:2/-1;border-right:1px solid var(--line)} .mbox.chat.view>.chat-panel{grid-column:3;grid-row:2/-1;border-left:1px solid var(--line)} .chat-side,.chat-panel{min-height:0;overflow:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:6px;padding:8px} .chat-side>*,.chat-panel>*{flex:none}
 .chat-side .chat-mi{min-height:36px;font:600 12px var(--mono)} .chat-side .chat-mi[aria-current="true"]{border-color:var(--line);background:var(--panel2)} .chat-side .chat-mi>.chat-ask{flex:none}
 .chat-panel .box{margin:0} .chat-unit{display:flex;align-items:center;gap:6px;min-width:0} .chat-ubtn{flex:1 1 0;display:flex;gap:6px;align-items:baseline;min-width:0;padding-left:0;padding-right:0;text-align:left;border-color:transparent;background:transparent} .chat-unum{flex:none;min-width:3.5ch;font:11px var(--mono);color:var(--dim)} .chat-utitle{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis} .chat-unit>.prchip,.chat-unit>.ust{flex:none;margin:0;white-space:nowrap} .chat-unit.fin .chat-utitle{color:var(--mut)} .chat-units h3{flex-wrap:wrap;align-items:center} .chat-otherprs .prchip{margin:0 6px 4px 0} .chat-mailrow{display:flex;align-items:center;justify-content:space-between;width:100%;border-color:transparent;background:transparent} .chat-onboard{align-self:flex-start}
-.chat-over .modal{z-index:56} .chat-over .mbox.chat>.mhd{flex-wrap:wrap} #ask-dialog{z-index:58}
+.chat-over .modal,.modal.lifted{z-index:56} .mbox.chat.view>.chat-ov{grid-row:3/-1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:12px 16px 20px} .chat-ov .flow-sec{margin:0 0 14px} .chat-ov .detail{border:0;padding:0;background:none} .chat-over .mbox.chat>.mhd{flex-wrap:wrap} #ask-dialog{z-index:58}
 .chat-q{display:flex;flex-direction:column;gap:8px;padding:4px 0} .chat-q h3{margin:0;font-size:15px} .chat-qnav{flex:none;display:flex;align-items:center;gap:4px;white-space:nowrap;font:12px var(--mono);color:var(--dim)}
 .chat-qprompt{font:13px/1.45 var(--sans);white-space:pre-wrap;overflow-wrap:anywhere} .chat-qprompt.md{white-space:normal} .chat-qopt{display:block;width:100%;text-align:left;min-height:44px;white-space:normal} .chat-qesc{align-self:flex-start;background:none;border:0;color:var(--dim);font:12px var(--mono);text-decoration:underline;cursor:pointer;padding:8px 0}
 .chat-ask{color:var(--amber);font-weight:700;margin-left:4px}
@@ -1527,8 +1527,9 @@ function HostLine({ name, sub, S }) {
     ? html`<span class="mhost-stale">${S.age_s == null ? "no sample yet" : "no fresh sample: last one " + flowDur(S.age_s) + " ago"}</span>`
     : html`<span>${hostFigures(S)}</span> <small class="mut">${[S.load.load1, S.load.load5, S.load.load15].map((v) => (v == null ? "?" : v.toFixed(1))).join(" / ") + " on " + (S.cores ?? "?") + " · " + kbText(S.mem.avail_kb) + " free of " + kbText(S.mem.total_kb)}</small>`}</div>`;
 }
-function FlowSection({ flow, lstore, focus, onOpen, now, showProject }) {
-  const [open, setOpen] = useState(() => lstore.get("b:flow", true));
+function FlowSection({ flow, lstore, focus, onOpen, now, showProject, only }) {   // only: "<label>/<topic>", that squad's cards alone (the chat's Overview)
+  const openKey = only ? "b:flow:squad" : "b:flow";   // folding the Overview's Flow leaves the board's alone
+  const [open, setOpen] = useState(() => lstore.get(openKey, true));
   const [days, setDays] = useState(() => lstore.get("b:flow:days", 8));
   const [win, setWin] = useState(() => lstore.get("b:flow:merged", "24h"));
   const [squad, setSquad] = useState("all");
@@ -1537,7 +1538,8 @@ function FlowSection({ flow, lstore, focus, onOpen, now, showProject }) {
   const [allNext, setAllNext] = useState(false);
   const [, bump] = useState(0);
   const prev = useRef(null);
-  const cards = flow.cards || [];
+  const ofOnly = (list) => (only ? (list || []).filter((x) => x.project + "/" + x.squad === only) : list || []);
+  const cards = ofOnly(flow.cards), merged = ofOnly(flow.merged);
   const moved = useMemo(() => { const m = movedKeys(prev.current, cards); prev.current = new Map(cards.map((c) => [c.key, c.stage])); return m; }, [flow]);
   useEffect(() => {
     if (!focus) return;
@@ -1551,7 +1553,7 @@ function FlowSection({ flow, lstore, focus, onOpen, now, showProject }) {
   const squads = [...new Map(cards.map((c) => [sqKey(c), c])).values()];
   const mine = (x) => squad === "all" || sqKey(x) === squad;
   const win_s = win === "7d" ? 7 * 86400 : 86400;
-  const mergedAll = (flow.merged || []).filter((m) => m.at >= now - win_s && mine(m));
+  const mergedAll = merged.filter((m) => m.at >= now - win_s && mine(m));
   const mergedShown = allMerged ? mergedAll : mergedAll.slice(0, 3);
   const typicalS = flow.typical_s || {};
   const cardView = (c) => FlowCard({ card: c, typicalS, moved: moved.has(c.key), onOpen, showProject });
@@ -1589,10 +1591,10 @@ function FlowSection({ flow, lstore, focus, onOpen, now, showProject }) {
     const pausedView = idle.length > 0 && groupView({ group: "paused", cards: idle });
     return FlowColumn({ stage, title, count: live.length, paused: idle.length, children: html`${grouped ? grouped.map(groupView) : live.map(cardView)}${pausedView}` });
   };
-  return html`<details class="flow-sec" id="flow" open=${open} onToggle=${(e) => { const o = e.currentTarget.open; if (o !== open) { setOpen(o); lstore.set("b:flow", o); } }}>
-    <summary>Flow<small>${flowSummary(flow.counts)}</small></summary>
-    ${cards.length === 0 && (flow.merged || []).length === 0 ? html`<div class="empty">nothing in flight — units show here once a plan is approved</div>` : html`${MergedChart({ flow, days, onDays: (n) => { setSelDay(null); setDays(n); lstore.set("b:flow:days", n); }, sel: selDay, onSel: setSelDay })}
-    <div class="fchips">${[["all", "All squads"], ...squads.map((c) => [sqKey(c), c.squad])].map(([k, l]) => html`<button key=${k} class=${"fchip" + (squad === k ? " on" : "")} onClick=${() => setSquad(k)}>${l}</button>`)}</div>
+  return html`<details class="flow-sec" id=${only ? undefined : "flow"} open=${open} onToggle=${(e) => { const o = e.currentTarget.open; if (o !== open) { setOpen(o); lstore.set(openKey, o); } }}>
+    <summary>Flow<small>${only ? cards.length + " in flight · " + mergedAll.length + " merged in " + win : flowSummary(flow.counts)}</small></summary>
+    ${cards.length === 0 && merged.length === 0 ? html`<div class="empty">nothing in flight — units show here once a plan is approved</div>` : html`${!only && MergedChart({ flow, days, onDays: (n) => { setSelDay(null); setDays(n); lstore.set("b:flow:days", n); }, sel: selDay, onSel: setSelDay })}
+    ${!only && html`<div class="fchips">${[["all", "All squads"], ...squads.map((c) => [sqKey(c), c.squad])].map(([k, l]) => html`<button key=${k} class=${"fchip" + (squad === k ? " on" : "")} onClick=${() => setSquad(k)}>${l}</button>`)}</div>`}
     <div class="flow-cols">${FLOW_STAGES.map(([st, title]) => column(st, title))}</div>`}</details>`;
 }
 // The users of one account, grouped by squad (one line each): the roles, squads and mismatches counted.
@@ -2023,20 +2025,21 @@ function useUnitsDone(s) {
   const toggle = () => { const n = !showDone; lstore.set(key, n); bus.dispatchEvent(new CustomEvent("units-done", { detail: { key, on: n } })); setShowDone(n); };
   return [showDone, toggle];
 }
-function UnitsBox({ s, flow, toast, onPlan, planOpen, openChat, chatOpen }) {
+function UnitsBox({ s, flow, toast, onPlan, planOpen, openChat, chatOpen, onUnit }) {   // onUnit: the host opens the unit view (the chat's Overview)
   const cards = new Map(((flow && flow.cards) || []).map((c) => [c.key, c]));
   const [showDone, toggle] = useUnitsDone(s);
   const [det, setDet] = useState(null);
+  const openUnit = onUnit || setDet;
   const nDone = s.units.filter(finished).length;
   const shown = showDone ? s.units : s.units.filter((u) => !finished(u));
   return html`<div class="box units"><h3>Work units <span>spent, 7 days · ${stats(s).merged} of ${stats(s).total} merged</span>${nDone > 0 && html` <button class="gtog" onClick=${toggle}>${showDone ? "hide" : "show"} ${nDone} finished</button>`}</h3>
     <div class="u head"><span></span><span>Unit</span><span>Tier</span><span class="num">Spent</span><span class="num" title="CPU-hours its Builders used, reaped child processes included">CPU-h</span><span>State</span><span>PR</span><span></span></div>
     ${shown.length === 0 && html`<div class="tier">all ${nDone} units finished</div>`}
-    ${shown.map((u) => html`<div key=${u.slug} class="u openable" onClick=${(e) => { if (!e.target.closest("a,button,.acts")) setDet(u.slug); }}><span class=${"dot " + u.state.replace(" ", "") + (u.busy ? " spin" : "")} title=${u.busy ? "Builder is working" : ""}></span><span class="un" title=${u.slug}><${UnitMarks} u=${u} /><button class="unit-open" aria-haspopup="dialog" onClick=${() => setDet(u.slug)}>${u.slug}</button><${UnitLinkChip} u=${u} /></span>
+    ${shown.map((u) => html`<div key=${u.slug} class="u openable" onClick=${(e) => { if (!e.target.closest("a,button,.acts")) openUnit(u.slug); }}><span class=${"dot " + u.state.replace(" ", "") + (u.busy ? " spin" : "")} title=${u.busy ? "Builder is working" : ""}></span><span class="un" title=${u.slug}><${UnitMarks} u=${u} /><button class="unit-open" aria-haspopup="dialog" onClick=${() => openUnit(u.slug)}>${u.slug}</button><${UnitLinkChip} u=${u} /></span>
       <span class="tier" title=${u.tier && u.tier.indexOf("hard?") === 0 ? "no tier recorded — read as hard" : (u.tier || "")}>${(u.tier || "").replace(/ ⚠\S+$/, "")}<${Mism} m=${u.builder} /></span>${u.lane && u.lane !== "normal" && html`<span class=${"lane " + u.lane} title=${u.lane === "moved" ? "Lane: moved to normal at " + u.lane_cpu_h + " CPU-h (light_lane_cpu_h " + u.lane_limit_h + ")" + (u.lane_rule ? " · rule: " + u.lane_rule : "") : "Lane: light" + (u.lane_rule ? " (rule: " + u.lane_rule + ")" : "") + " · " + u.lane_cpu_h + " of " + u.lane_limit_h + " CPU-h"}> ${u.lane === "moved" ? "light→normal" : "light"}</span>`}
       <span class="num tok" title=${u.tokens ? tokTip(u.tokens) : ""}>${u.tokens ? "≈" + fmtTok(u.tokens.spent) : ""}${u.review_tokens ? html`<span class="muted" title="its headless review session and sub-agents"> +review ≈${fmtTok(u.review_tokens.spent)}</span>` : ""}</span>
       <span class="num cpuh" title=${u.cpu ? "CPU-hours its Builders used (reaped child processes included) · peak " + (u.cpu.peak_cpu_pct == null ? "?" : Math.round(u.cpu.peak_cpu_pct) + "%") + " CPU · peak " + kbText(u.cpu.peak_rss_kb) + " RAM" : ""}>${cpuH(u.cpu)}</span>
-      <span class=${"ust " + u.state.replace(" ", "")} title=${u.state === "blocked" ? "waiting on: " + [...u.deps, ...(u.ext_deps || []).filter((d) => d.status !== "done" && d.status !== "closed-done").map((d) => d.ref + " (" + d.status + ")")].join(", ") : ""}>${flowLabel(cards.get(s.label + "/" + s.topic + "/" + u.slug)) || u.wait_label || (u.state === "blocked" && (u.deps.length || (u.ext_deps || []).length) ? ((u.ext_deps || []).find((d) => d.status === "missing") ? "blocked · missing " + u.ext_deps.find((d) => d.status === "missing").ref : "blocked · " + (u.deps.length + (u.ext_deps || []).length) + " dep" + (u.deps.length + (u.ext_deps || []).length > 1 ? "s" : "")) : (u.state === "red PR" && u.reasons ? u.state + ": " + u.reasons : u.state))}</span><span><${PrChip} pr=${u.pr} /></span><${UnitActions} s=${s} u=${u} toast=${toast} onDetails=${() => setDet(u.slug)} /></div>`)}
+      <span class=${"ust " + u.state.replace(" ", "")} title=${u.state === "blocked" ? "waiting on: " + [...u.deps, ...(u.ext_deps || []).filter((d) => d.status !== "done" && d.status !== "closed-done").map((d) => d.ref + " (" + d.status + ")")].join(", ") : ""}>${flowLabel(cards.get(s.label + "/" + s.topic + "/" + u.slug)) || u.wait_label || (u.state === "blocked" && (u.deps.length || (u.ext_deps || []).length) ? ((u.ext_deps || []).find((d) => d.status === "missing") ? "blocked · missing " + u.ext_deps.find((d) => d.status === "missing").ref : "blocked · " + (u.deps.length + (u.ext_deps || []).length) + " dep" + (u.deps.length + (u.ext_deps || []).length > 1 ? "s" : "")) : (u.state === "red PR" && u.reasons ? u.state + ": " + u.reasons : u.state))}</span><span><${PrChip} pr=${u.pr} /></span><${UnitActions} s=${s} u=${u} toast=${toast} onDetails=${() => openUnit(u.slug)} /></div>`)}
     ${det && s.units.find((x) => x.slug === det) && html`<${UnitDetails} s=${s} u=${s.units.find((x) => x.slug === det)} toast=${toast} onClose=${() => setDet(null)} onShow=${showCrewRow} onPlan=${onPlan} planOpen=${planOpen} openChat=${openChat} chatOpen=${chatOpen} />`}
         ${s.unit_tokens && s.unit_tokens.spent > 0 && html`<div class="tier" title="price-weighted tokens (cache write ×2 on 1h, ×1.25 on 5m; cache read ×0.05 Opus, ×0.1 other; output ×5; input ×1), review included: the sum of the unit rows above">spent ≈${fmtTok(s.unit_tokens.spent)} over ${s.unit_tokens.units} units (7 days)</div>`}</div>`;
 }
@@ -3144,7 +3147,21 @@ function ChatSquadPanel({ s, members, loaded, onUnit, onInbox, onBoard, onPlan, 
   </aside>`;
 }
 // planOpen: the doc modal (onPlan) is stacked over this panel, so Esc closes the doc only.
-function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onClose, onSeen, onPlan, planOpen, board, toast, openChat, onBoard, onShowMember }) {   // board: the board's data, from the App's chat host
+// The full-screen squad view's Overview tab: this squad's Flow over the board's squad page. A card or unit opens the
+// unit view over the chat. What the page opens at the App is lifted over the chat (onLift: the Questions page), or
+// the chat closes for it (onLeave: Settings, the event log).
+function ChatOverview({ s, flow, toast, onUnit, onLift, onLeave, detail }) {
+  useEffect(() => {
+    const hash = () => { if (location.hash.startsWith("#questions")) onLift(); else if (location.hash.startsWith("#settings")) onLeave(); };
+    window.addEventListener("hashchange", hash); window.addEventListener("ds-evlog", onLeave);
+    return () => { window.removeEventListener("hashchange", hash); window.removeEventListener("ds-evlog", onLeave); };
+  });
+  return html`<div class="chat-ov" role="tabpanel" aria-labelledby="chat-tab-ov">
+    ${flow && html`<${FlowSection} flow=${flow} lstore=${lstore} only=${s.label + "/" + s.topic} onOpen=${(c) => onUnit(c.slug, c)} now=${Date.now() / 1000} />`}
+    <${Detail} ...${detail} s=${s} flow=${flow} toast=${toast} onUnit=${onUnit} />
+  </div>`;
+}
+function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onClose, onSeen, onPlan, planOpen, board, toast, openChat, onBoard, onShowMember, setAsk, askKeys, onStartProposal, onLift, covered }) {   // board: the board's data, from the App's chat host; covered: a window the Overview opened lies over the chat
   const [data, setData] = useState(null);
   const [err, setErr] = useState("");
   const [text, setText] = useState(String(chatDraft(openProject, openTopic, wt).text || ""));
@@ -3184,19 +3201,20 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
       if (!r.ok) return setErr(b.error || "HTTP " + r.status);
       setErr(""); setData(b);
       const seenAt = topic === "_studio" ? null : chatReplyAt(b.turns);
-      if (seenAt != null) lstore.set(chatSeenKey(project, at), seenAt);
+      if (seenAt != null && !ovOn.current) lstore.set(chatSeenKey(project, at), seenAt);   // the Overview shows no log: nothing is read there
     } catch (e) { if (cur.current === at) setErr(String(e.message || e)); }
   };
   useEffect(() => {
     load(); const t = setInterval(load, 3000);
     const key = (e) => {
-      if (e.key !== "Escape" || planOn.current || document.querySelector("#ask-dialog")) return;   // the Ask dialog (above) has its own Esc
+      if (e.key !== "Escape" || planOn.current || coveredOn.current || document.querySelector("#ask-dialog")) return;   // the Ask dialog (above) has its own Esc
       e.stopPropagation();
       // Only the topmost layer closes: the unit view and the squad ⋯ menu close themselves, the rest is closed here.
-      if (unitOn.current || document.querySelector(".chat-modal .squad-menu[aria-expanded=true]")) return;
+      if (unitOn.current || document.querySelector(".chat-modal .squad-menu[aria-expanded=true], .chat-ov [aria-haspopup=menu][aria-expanded=true]:not(.plan-menu-btn)")) return;
       if (inboxOn.current) return setInbox(null);
-      const inner = document.querySelector(".chat-panel .modal .mclose") || document.querySelector(".chat-panel .plan-menu-btn[aria-expanded=true]");
+      const inner = document.querySelector(".chat-panel .modal .mclose, .chat-ov .modal .mclose") || document.querySelector(".chat-panel .plan-menu-btn[aria-expanded=true], .chat-ov .plan-menu-btn[aria-expanded=true]");
       if (inner) return inner.click();
+      if (document.querySelector(".chat-ov .modal")) return;   // a window with its own Esc
       if (menuOn.current) { setMenu(false); if (swBtn.current && swBtn.current.focus) swBtn.current.focus(); return; }   // closes only the member list
       onClose();   // the card behind it keeps its own Esc for the next press
     };
@@ -3241,11 +3259,18 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   // Show another member, of this squad or (a squad switch) another one: its own draft, attachments and question card.
   const moveTo = (to) => {
     if (to.reply_at != null) lstore.set(chatSeenKey(to.project, to.wt), to.reply_at);
-    cur.current = to.wt; setShown({ project: to.project, topic: to.topic, wt: to.wt, label: to.label }); setData(null); setErr(""); setPinned(true); setScreenOn(null); setQOn(null); setQAt(0); setUnitAt(""); setInbox(null);
+    cur.current = to.wt; setShown({ project: to.project, topic: to.topic, wt: to.wt, label: to.label }); setData(null); setErr(""); setPinned(true); setScreenOn(null); setQOn(null); setQAt(0); setUnitAt(""); setInbox(null); setOv(false);
     setText(String(chatDraft(to.project, to.topic, to.wt).text || "")); setFiles(heldOf(to.wt, to.project, to.topic)); setNote("");
     if (input.current && input.current.style) setTimeout(() => grow(input.current), 0);
   };
-  const switchTo = (m) => { setMenu(false); if (m.wt !== shown.wt) moveTo({ project, topic, wt: m.wt, label: m.label, reply_at: m.reply_at }); };
+  const switchTo = (m) => {
+    setMenu(false);
+    if (m.wt !== shown.wt) return moveTo({ project, topic, wt: m.wt, label: m.label, reply_at: m.reply_at });
+    if (!ovPick) return;
+    setOv(false); setPinned(true);   // back from the Overview to the member it was opened on: its loaded reply counts as seen at once
+    const seenAt = topic === "_studio" || !data ? null : chatReplyAt(data.turns);
+    if (seenAt != null) lstore.set(chatSeenKey(project, shown.wt), seenAt);
+  };
   // The squad switcher: the other squad's member with the shown member's role, else its Thinker, else its Lead (squadLanding);
   // the Studio shows the Studio chat. The tabs then load from that squad's crew, never the old one's (crew is cleared, load checks cur).
   const switchSquad = (e) => {
@@ -3383,6 +3408,11 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   const [panelOn, setPanelOn] = useState(lstore.get("chat:panel", true) !== false);
   const togglePanel = () => { lstore.set("chat:panel", !panelOn); setPanelOn(!panelOn); regrow(); };
   const [unitAt, setUnitAt] = useState("");        // the slug of the unit view open over the chat
+  const [unitCard, setUnitCard] = useState(null);   // the Flow card it was opened from
+  const [ovPick, setOv] = useState(false);       // the Overview tab is picked (full-screen squad view); not kept over a squad switch or a reload
+  const ovOn = useRef(false), coveredOn = useRef(false);
+  coveredOn.current = !!covered;
+  const openUnit = (slug, card) => { setUnitCard(card || null); setUnitAt(slug); };
   const [inbox, setInbox] = useState(null);        // {wt, label}: the member whose inbox is open over the chat
   const unitOn = useRef(false), inboxOn = useRef(false), over = useRef(null);
   // Focus moves into what opens over the chat and back when it closes.
@@ -3392,6 +3422,7 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
     if (x && x.focus) x.focus();
     return () => { if (from && from.isConnected && from.focus) from.focus(); };
   }, [!!unitAt, !!inbox]);
+  useEffect(() => { grow(input.current); }, [ovPick, full]);   // the composer is drawn anew after the Overview: its draft needs its height back
   useEffect(() => { if (data && !qItems.length) { setQOn(null); setQAt(0); } }, [!!data, qItems.length]);   // nothing left to ask, however it was answered: the next one starts folded, at the first
   const showScreen = !!scr && (screenOn == null ? data.source === "screen" : screenOn);
   const unfolded = !!dock && dock !== "folded";
@@ -3439,35 +3470,43 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   // The squad column shows with the Studio too; the panel, the ⋯ menu and what opens over the chat are the shown squad's.
   const view = full && wide && !!board;
   const squad = board && topic !== "_studio" ? (board.squads || []).find((s) => s.label === project && s.topic === topic) : null;
-  const panel = view && panelOn && !!squad;
+  const ov = ovPick && view && !!squad;             // the Overview: the squad page in place of the log, dock and composer
+  const panel = view && panelOn && !!squad && !ov;
+  const tabbed = multi || (view && !!squad);       // the full-screen squad view always has its tabs: Overview comes first
   const unit = unitAt && squad ? (squad.units || []).find((u) => u.slug === unitAt) : null;
-  unitOn.current = !!unit; inboxOn.current = !!inbox;
+  const card = unitCard && unitCard.slug === unitAt ? unitCard : null;
+  const cardOnly = !unit && card;                   // a Flow card whose unit is no longer on the squad
+  ovOn.current = ov;
+  unitOn.current = !!unit || !!cardOnly; inboxOn.current = !!inbox;
   const openInbox = (m) => { setMenu(false); setInbox({ wt: m.wt, label: m.label }); };   // the switcher's menu would stay drawn over it
 const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click opens
     ? (qItems.length > 1 || !(qCur.prompt || []).length ? shown.label + "'s screen shows a menu" : qCur.prompt[qCur.prompt.length - 1])
     : shown.label + " asks: " + qCur.title;
   return html`<div class="modal chat-modal" onClick=${(e) => { if (backdropHit(e)) onClose(); }}>
-    <div class=${"mbox chat" + (full ? " full" : "") + (view ? " view" + (panel ? " with-panel" : "") : "") + (drag ? " drop" : "") + (dock === "full" ? " dock-full" : "")} onDragOver=${(e) => { if (dragHas(e)) { e.preventDefault(); if (!drag) setDrag(true); } }}
+    <div class=${"mbox chat" + (full ? " full" : "") + (view ? " view" + (panel ? " with-panel" : "") : "") + (drag ? " drop" : "") + (dock === "full" ? " dock-full" : "")} onDragOver=${(e) => { if (dragHas(e)) { e.preventDefault(); if (!drag && !ov) setDrag(true); } }}
       onDragLeave=${(e) => { if (!(e.relatedTarget && e.currentTarget.contains(e.relatedTarget))) setDrag(false); }}
-      onDrop=${(e) => { if (dragHas(e)) { e.preventDefault(); setDrag(false); attach(e.dataTransfer.files); } }}>
+      onDrop=${(e) => { if (dragHas(e)) { e.preventDefault(); setDrag(false); if (!ov) attach(e.dataTransfer.files); } }}>
       <div class="mhd"><span class="chat-lead">Chat · </span>${board
         ? html`<span class="chat-sw"><button class="btn chat-sqbtn" ref=${swBtn} aria-haspopup="menu" aria-expanded=${menu ? "true" : "false"} title="Switch squad"
             aria-label=${"Switch squad, shown " + sqName + (sqAsk ? ", open question elsewhere" : "")}
             onClick=${() => setMenu(!menu)}><span class="chat-swlabel">${sqName}</span> ▾${sqAsk && html`<span class="chat-ask" title="Another squad has an open question" aria-label="open question elsewhere">?</span>`}</button>
           ${menu && html`<div class="chat-menu chat-sqmenu" role="menu" aria-label="Squads">${sqs.map((e) => html`<button key=${e.key} class="btn chat-mi" role="menuitemradio" aria-checked=${e === sqHere ? "true" : "false"}
             aria-label=${sqAria(e)} onClick=${() => switchSquad(e)}>${sqMarks(e)}</button>`)}</div>`}</span>`
-        : html`<span class="chat-swlabel">${sqName}</span>`}${topic !== "_studio" && !multi && html`<span class="chat-sep"> · </span><span class="chat-who">${shown.label}</span>`}<span class="mut chat-sub">${data && data.agent ? " · " + data.agent : ""}${data && data.source === "screen" ? " · screen tail" : ""}</span><span class="sp"></span>${view && squad && html`<button type="button" class=${"btn sm chat-panelbtn" + (panelOn ? " on" : "")} aria-expanded=${panelOn ? "true" : "false"} title=${panelOn ? "Hide the squad panel" : "Show the squad panel"} onClick=${togglePanel}>Squad ▸</button>`}${full && !phone && squad && html`<${SquadMenu} key=${project + "/" + topic} s=${squad} toast=${toast} onChat=${(c) => openChat({ ...c, focus: true })} onLeave=${onClose} />`}${!phone && html`<button type="button" class="btn sm chat-fullbtn" aria-pressed=${full ? "true" : "false"} title=${full ? "Leave full screen" : "Full screen"} aria-label=${full ? "Leave full screen" : "Full screen"} onClick=${toggleFull}>${full ? "⤡" : "⛶"}</button>`}<button class="btn sm mclose" onClick=${onClose}>✕</button></div>
+        : html`<span class="chat-swlabel">${sqName}</span>`}${topic !== "_studio" && !tabbed && html`<span class="chat-sep"> · </span><span class="chat-who">${shown.label}</span>`}<span class="mut chat-sub">${!ov && data && data.agent ? " · " + data.agent : ""}${!ov && data && data.source === "screen" ? " · screen tail" : ""}</span><span class="sp"></span>${view && squad && !ov && html`<button type="button" class=${"btn sm chat-panelbtn" + (panelOn ? " on" : "")} aria-expanded=${panelOn ? "true" : "false"} title=${panelOn ? "Hide the squad panel" : "Show the squad panel"} onClick=${togglePanel}>Squad ▸</button>`}${full && !phone && squad && html`<${SquadMenu} key=${project + "/" + topic} s=${squad} toast=${toast} onChat=${(c) => openChat({ ...c, focus: true })} onLeave=${onClose} />`}${!phone && html`<button type="button" class="btn sm chat-fullbtn" aria-pressed=${full ? "true" : "false"} title=${full ? "Leave full screen" : "Full screen"} aria-label=${full ? "Leave full screen" : "Full screen"} onClick=${toggleFull}>${full ? "⤡" : "⛶"}</button>`}<button class="btn sm mclose" onClick=${onClose}>✕</button></div>
       ${view && html`<nav class="chat-side" aria-label="Squads">${sqs.map((e) => html`<button key=${e.key} type="button" class="btn chat-mi" aria-current=${e === sqHere ? "true" : undefined} aria-label=${sqAria(e)} title=${e.name} onClick=${() => switchSquad(e)}>${sqMarks(e)}</button>`)}</nav>`}
-      ${multi && html`<div class="chat-tabs" role="tablist" aria-label="Members of this squad" ref=${tabs} onKeyDown=${tabKey}>${members.map((m, i) => html`<button key=${m.wt} id=${tabId(i)} class=${"chat-tab" + (m.wt === shown.wt ? " on" : "")} role="tab"
-        aria-selected=${m.wt === shown.wt ? "true" : "false"} tabindex=${m.wt === shown.wt ? 0 : -1} title=${m.label} aria-label=${chatMemberAria(m, m.wt !== shown.wt && chatNewReply(project, m))}
-        onClick=${() => switchTo(m)}><span class="chat-swlabel">${m.label.length > 14 ? m.label.slice(0, 13) + "…" : m.label}</span>${ask(m)}${m.wt !== shown.wt && dot(m)}</button>`)}</div>`}
-      <div class="chat-wrap"><div class="chat-log" ref=${log} onScroll=${onScroll} role=${multi ? "tabpanel" : undefined} aria-labelledby=${multi ? tabId(shownAt) : undefined}>${showScreen
+      ${tabbed && html`<div class="chat-tabs" role="tablist" aria-label="Members of this squad" ref=${tabs} onKeyDown=${tabKey}>${view && squad && html`<button key="ov" type="button" id="chat-tab-ov" class=${"chat-tab" + (ov ? " on" : "")} role="tab"
+        aria-selected=${ov ? "true" : "false"} tabindex=${ov ? 0 : -1} title="Overview" onClick=${() => { setMenu(false); setOv(true); }}><span class="chat-swlabel">Overview</span></button>`}${members.map((m, i) => { const on = !ov && m.wt === shown.wt; return html`<button key=${m.wt} id=${tabId(i)} class=${"chat-tab" + (on ? " on" : "")} role="tab"
+        aria-selected=${on ? "true" : "false"} tabindex=${on ? 0 : -1} title=${m.label} aria-label=${chatMemberAria(m, !on && chatNewReply(project, m))}
+        onClick=${() => switchTo(m)}><span class="chat-swlabel">${m.label.length > 14 ? m.label.slice(0, 13) + "…" : m.label}</span>${ask(m)}${!on && dot(m)}</button>`; })}</div>`}
+      ${ov && html`<${ChatOverview} key=${project + "/" + topic} s=${squad} flow=${board.flow} toast=${toast} onUnit=${openUnit} onLift=${onLift} onLeave=${onClose}
+        detail=${{ onStartProposal: (p) => onStartProposal(squad, p), onPlan, planOpen, setAsk, askKeys, prerequisites: board.prerequisites, openChat, chatOpen: covered }} />`}
+      ${!ov && html`<div class="chat-wrap"><div class="chat-log" ref=${log} onScroll=${onScroll} role=${tabbed ? "tabpanel" : undefined} aria-labelledby=${tabbed ? tabId(shownAt) : undefined}>${showScreen
         ? html`<pre class="chat-screen" aria-label="Live screen">${scr.tail || "(blank screen)"}</pre><span class="chat-time chat-screen-at">${scr.age_s == null ? "not read yet" : "read " + chatAge(scr.age_s) + " ago"}</span>`
         : rows.length ? rows.map((r, i) => chatTurn(r, data.source, i, (n) => chatImgUrl(project, topic, n), { project, reload: load, edit: editSend }, data.file_bytes))
         : html`<div class="empty">${data ? "Nothing read from this member yet." : "Loading…"}</div>`}
         ${data && data.working && html`<div class="chat-work">Working…</div>`}</div>
-        ${!pinned && html`<button class="btn chat-down" title="Jump to the newest" onClick=${toEnd}>↓</button>`}</div>
-      ${dock && qCur && html`<div class=${"chat-dock " + dock}>${dock === "folded"
+        ${!pinned && html`<button class="btn chat-down" title="Jump to the newest" onClick=${toEnd}>↓</button>`}</div>`}
+      ${!ov && dock && qCur && html`<div class=${"chat-dock " + dock}>${dock === "folded"
         ? html`<button type="button" class="btn sm chat-dline" aria-expanded="false" onClick=${() => setDock("open")}><span class="chat-dtext">${qLine}</span><span aria-hidden="true">▴</span></button>`
         : html`<div class="chat-dhd"><span class="chat-dtext">${shown.label} asks</span>${qItems.length > 1 && html`<span class="chat-qnav">· ${qIdx + 1} of ${qItems.length} <button type="button" class="btn sm" aria-label="Previous question" disabled=${qIdx <= 0} onClick=${() => pageQ(Math.max(0, qIdx - 1))}>‹</button><button type="button" class="btn sm" aria-label="Next question" disabled=${qIdx >= qItems.length - 1} onClick=${() => pageQ(Math.min(qItems.length - 1, qIdx + 1))}>›</button></span>`}<span class="sp"></span>
             <button type="button" class="btn sm chat-dfull" aria-label=${dock === "full" ? "Back to card size" : "Full size"} aria-pressed=${dock === "full" ? "true" : "false"} onClick=${() => setDock(dock === "full" ? "open" : "full")}>${dock === "full" ? "⤡" : "⤢"}</button>
@@ -3483,7 +3522,7 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
                 ${qRec && !qCur.choices.some((c) => c.label === qRec) && html`<div class="sugg"><b>Suggested:</b> ${qRec}${qCur.why ? html` — ${linkedQ(qCur.why, qCur.repo_slug)}` : ""}</div>`}
                 ${qCur.choices.length === 0 && html`<textarea key=${qCur.key} class="chat-qtext" ref=${qText} placeholder="Type your answer"></textarea><button type="button" class="btn pri" onClick=${() => { const v = qText.current && qText.current.value.trim(); if (v) answerQ(qCur, v); }}>Send</button>`}`
               : html`${qCur.picker_kind !== "permission" && html`<${QOptions} n=${qCur} termOnly=${true} />`}<button type="button" class="btn chat-qopt" onClick=${() => { setScreenOn(true); setDock("open"); }}>Open Screen to answer</button>`}`}</div>`}</div>`}
-      <div class="qfoot">
+      ${!ov && html`<div class="qfoot">
         ${showScreen && html`<div class="chat-keys" role="toolbar" aria-label=${"Keys for " + shown.label}>${CHAT_KEYS.concat(chatDigits(scr.menu)).map(([k, l, tip]) => html`<button key=${k} type="button"
           class="btn sm chat-key" title=${tip} aria-label=${tip} disabled=${pressing === shown.wt}
           onClick=${() => press([k], l)}>${l}</button>`)}</div>`}
@@ -3505,15 +3544,16 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
           </div>
         </div>
         ${err && html`<span class="err">${err}</span>`}${note && html`<span class="info">${note}</span>`}
-      </div>
-      ${panel && html`<${ChatSquadPanel} key=${project + "/" + topic} s=${squad} members=${members} loaded=${!!data} onUnit=${setUnitAt} onInbox=${openInbox} onBoard=${() => onBoard(project, topic)} onPlan=${onPlan} toast=${toast} />`}
+      </div>`}
+      ${panel && html`<${ChatSquadPanel} key=${project + "/" + topic} s=${squad} members=${members} loaded=${!!data} onUnit=${openUnit} onInbox=${openInbox} onBoard=${() => onBoard(project, topic)} onPlan=${onPlan} toast=${toast} />`}
     </div>
-    ${(unit || inbox) && html`<div class="chat-over" ref=${over}>${unit
-      ? html`<${UnitDetails} key=${unit.slug} s=${squad} u=${unit} toast=${toast} onClose=${() => setUnitAt("")} onShow=${onShowMember} onPlan=${onPlan} planOpen=${planOpen} openChat=${openChat} />`
+    ${(unit || cardOnly || inbox) && html`<div class="chat-over" ref=${over}>${unit
+      ? html`<${UnitDetails} key=${unit.slug} s=${squad} u=${unit} toast=${toast} onClose=${() => setUnitAt("")} onShow=${onShowMember} ask=${card && card.needs_you ? card.ask : null} onAsk=${setAsk} card=${card} onPlan=${onPlan} planOpen=${planOpen} openChat=${openChat} chatOpen=${covered} />`
+      : cardOnly ? html`<${FlowCardDetails} card=${cardOnly} now=${Date.now() / 1000} onAsk=${setAsk} onClose=${() => setUnitAt("")} />`
       : html`<${MessagesPanel} key=${inbox.wt} project=${project} topic=${topic} wt=${inbox.wt} label=${inbox.label} onClose=${() => setInbox(null)} />`}</div>`}
   </div>`;
 }
-function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen, cardActions, data, onDebrief, onAction, openChat, chatOpen, startOpen }) {
+function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen, cardActions, data, onDebrief, onAction, openChat, chatOpen, startOpen, lift }) {
   const i = Math.max(0, items.findIndex((n) => nkey(n) === at));
   const n = items[i];
   const [pick, setPick] = useState({});          // nkey -> chosen label or free text
@@ -3568,7 +3608,7 @@ function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen
   const sent = n.id && sentQ.get(akey(n));
   const isChoice = n.choices.some((c) => c.label === val);
   const rec = isPicker ? null : n.suggestion; // a picker's option 1 is only first, not recommended
-  return html`<div class="modal" onClick=${(e) => { if (backdropHit(e)) onClose(); }}>
+  return html`<div class=${"modal" + (lift ? " lifted" : "")} onClick=${(e) => { if (backdropHit(e)) onClose(); }}>
     <div class="mbox">
       <div class="tabs">${items.map((m, j) => html`<button key=${nkey(m)} title=${mdPlain(m.title)}
         class=${"tab" + (j === i ? " on" : "") + (m.id && sentQ.has(akey(m)) ? " done" : m.kind === "blocking" ? " blk" : "")}
@@ -3841,7 +3881,7 @@ function startProblem(f) {
 }
 // `initial` (squad-proposal-handoff U3): opened from a proposal, {text, slug, type, start, autonomy, from, proposal}
 // fills the fields, the project is fixed, and the posted start carries the proposal ref.
-function StartSquad({ project, projects, initial, toast, onClose }) {
+function StartSquad({ project, projects, initial, toast, onClose, lift }) {
   const [text, setText] = useState(initial ? initial.text : ""), [slug, setSlug] = useState(initial ? initial.slug : ""), [proj, setProj] = useState(project);
   const [type, setType] = useState(initial ? initial.type : "feature"), [autonomy, setAutonomy] = useState(initial ? initial.autonomy : "checkpoints"), [start, setStart] = useState(initial ? initial.start : "auto");
   const [err, setErr] = useState(null), [sending, setSending] = useState(false), [discard, setDiscard] = useState(false);
@@ -3917,7 +3957,7 @@ function StartSquad({ project, projects, initial, toast, onClose }) {
     if (e.key === "Escape") { e.stopPropagation(); tryClose(); }
     else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); }
   };
-  return html`<div class="modal startsq" onClick=${(e) => { if (backdropHit(e)) tryClose(); }} onKeyDown=${onKey}>
+  return html`<div class=${"modal startsq" + (lift ? " lifted" : "")} onClick=${(e) => { if (backdropHit(e)) tryClose(); }} onKeyDown=${onKey}>
     <div class=${"mbox" + (drag ? " drop" : "")} style=${{ width: "min(720px,100%)" }} role="dialog" aria-label="Start squad"
       onDragOver=${(e) => { if (dragHas(e)) { e.preventDefault(); if (!drag) setDrag(true); } }}
       onDragLeave=${(e) => { if (!(e.relatedTarget && e.currentTarget.contains(e.relatedTarget))) setDrag(false); }}
@@ -4179,7 +4219,7 @@ function SquadMenu({ s, toast, onChat, onLeave }) {
       <button class="btn sm red" title="Finished for good: removes its worktrees and moves it to Archived (it can't be resumed; unmerged branches are kept)" onClick=${() => studio({ project: s.label, action: "close", topic: s.topic }, toast, closeConfirm(s))}>Archive squad</button>
     </div></span>`;
 }
-function Detail({ s, onStartProposal, onPlan, planOpen, toast, setAsk, askKeys, prerequisites, flow, openChat, chatOpen }) {
+function Detail({ s, onStartProposal, onPlan, planOpen, toast, setAsk, askKeys, prerequisites, flow, openChat, chatOpen, onUnit }) {
   const [dismissing, setDismissing] = useState(null);
   const [waitMember, setWaitMember] = useState(null);
   const [msgWith, setMsgWith] = useState(null);
@@ -4241,7 +4281,7 @@ function Detail({ s, onStartProposal, onPlan, planOpen, toast, setAsk, askKeys, 
       <${PastAnswers} s=${s} />
       <${Docs} s=${s} onPlan=${onPlan} toast=${toast} closed=${s.status === "done"} atArchive=${true} />
       ${s.mermaid && html`<${GraphBox} s=${s} />`}
-      ${(s.units || []).length > 0 && html`<${UnitsBox} s=${s} flow=${flow} toast=${toast} onPlan=${onPlan} planOpen=${planOpen} openChat=${openChat} chatOpen=${chatOpen} />`}
+      ${(s.units || []).length > 0 && html`<${UnitsBox} s=${s} flow=${flow} toast=${toast} onPlan=${onPlan} planOpen=${planOpen} openChat=${openChat} chatOpen=${chatOpen} onUnit=${onUnit} />`}
       ${(s.leftovers || []).length > 0 && html`<${LeftoversBox} s=${s} toast=${toast} />`}
       ${(s.proposals || []).length > 0 && html`<div class="box"><h3>Proposed squads</h3>${s.proposals.map((p) => { const a = proposalAction(p); return html`<div key=${p.id} class="prop">
           <div class="prop-head"><b>${p.topic}</b><span class="mut">${p.id}</span><span class="sp"></span>
@@ -4542,11 +4582,11 @@ function SquadQuestions({ s }) {
 }
 const QFILTERS = [["all", "All"], ["waiting", "Waiting"], ["new", "New"], ["answered", "Answered"], ["cleared", "Cleared"]];
 // The overview at `#questions[?state=&project=&squad=]`: every question across the board's squads.
-function QuestionsOverlay({ at, squads, projects, onClose, onFilter }) {
+function QuestionsOverlay({ at, squads, projects, onClose, onFilter, lift }) {
   const state = at.state || "all", project = at.project || "", squad = at.squad || "";
   const mine = (squads || []).filter((x) => !project || x.label === project);
   const names = [...new Set(mine.map((x) => x.topic))].sort();
-  return html`<div class="modal" id="questions" onClick=${(e) => { if (backdropHit(e)) onClose(); }}>
+  return html`<div class=${"modal" + (lift ? " lifted" : "")} id="questions" onClick=${(e) => { if (backdropHit(e)) onClose(); }}>
     <div class="mbox q-box" role="dialog" aria-label="Questions"><div class="mhd"><span>Questions you asked</span><span class="sp"></span>
       <button class="btn sm mclose" title="Close (Esc)" onClick=${onClose}>✕</button></div>
       <div class="q-filters">
@@ -5607,7 +5647,11 @@ function App() {
   // the card, unit view or squad row that opened it; opening another replaces it. `n` goes up on every open, so the
   // panel's key always changes and it remounts on the new member. bumpSeen re-renders the header Studio button's dot.
   const [chat, setChat] = useState(null), [, bumpSeen] = useState(0), chatN = useRef(0);
-  const openChat = (c) => { chatN.current += 1; setChat({ ...c, n: chatN.current }); };
+  // The windows the chat's Overview opened, by name: those lie over the chat and take the keys, any other stays under it.
+  const [lifted, setLifted] = useState({});
+  const lift = (name) => setLifted((l) => ({ ...l, [name]: true }));
+  const startLifted = lifted.proposed || lifted.ask;   // Start squad opened from a lifted answer overlay lies over the chat too
+  const openChat = (c) => { chatN.current += 1; setLifted({}); setChat({ ...c, n: chatN.current }); };
   const closeChat = () => { setChat(null); bumpSeen((n) => n + 1); };
   // Opened from a squad row's 💬 (`focus`): the keyboard goes to the panel's input, not behind the modal.
   useEffect(() => { const el = chat && chat.focus && document.querySelector(".chat-modal .chat-in"); if (el) el.focus(); }, [chat]);
@@ -5895,13 +5939,15 @@ function App() {
 
     ${chat && html`<${ChatPanel} key=${chat.project + "/" + chat.topic + "/" + chat.wt + "#" + chat.n} project=${chat.project} topic=${chat.topic} wt=${chat.wt} label=${chat.label} qid=${chat.qid} board=${data}
       onPlan=${setPlan} planOpen=${!!plan} onSeen=${() => bumpSeen((n) => n + 1)} onClose=${closeChat} toast=${setToast} openChat=${openChat}
-      onBoard=${(p, t) => { closeChat(); show(p, t); }} onShowMember=${(sq, m) => { closeChat(); showMember(sq, m); }} />`}
-    ${questionsAt && html`<${QuestionsOverlay} at=${questionsAt} squads=${data.squads || []} projects=${data.projects || []} onClose=${() => setQuestions(null)} onFilter=${(o) => setQuestions(o)} />`}
+      onBoard=${(p, t) => { closeChat(); show(p, t); }} onShowMember=${(sq, m) => { closeChat(); showMember(sq, m); }}
+      setAsk=${(k) => { lift("ask"); setAsk(k); }} askKeys=${askKeys} onStartProposal=${(sq, p) => { lift("proposed"); setProposed(proposalStart(sq.label, sq.topic, p)); }}
+      onLift=${() => lift("questions")} covered=${!!((lifted.ask && ask) || (startLifted && proposed) || (lifted.questions && questionsAt))} />`}
+    ${questionsAt && html`<${QuestionsOverlay} lift=${lifted.questions} at=${questionsAt} squads=${data.squads || []} projects=${data.projects || []} onClose=${() => setQuestions(null)} onFilter=${(o) => setQuestions(o)} />`}
     ${askAt && html`<${AskDialog} at=${askAt} squads=${data.squads || []} toast=${setToast} onClose=${() => setAskAt(null)} />`}
     ${feedbackOpen && html`<${FeedbackPanel} summary=${data.feedback} project=${data.project} toast=${setToast} onClose=${() => setFeedbackOpen(false)} />`}
     ${settingsOpen && data.project && html`<${Settings} notify=${notify} project=${data.project} projects=${data.projects} accounts=${data.accounts || []} folderOnly=${data.account_folders || []} adds=${data.account_adds || []} kinds=${data.account_kinds || []} hosts=${data.account_hosts || []} doctor=${data.doctor} canRemove=${data.project_controls} removing=${removing} onRemove=${() => { setSettings(false); setRemoveOpen(true); }} at=${settingsAt} toast=${setToast} onShow=${(p, t) => { setSettings(false); show(p, t); }} onClose=${() => setSettings(false)} />`}
 
-    ${ask && html`<${AskOverlay} cardActions=${cardActions} onAction=${runCardAction} data=${data} onDebrief=${openDebriefOf} items=${data.needs_you.filter((n) => n.kind !== "done")} at=${ask} setAt=${setAsk} onClose=${() => setAsk(null)} startOpen=${!!proposed} onShow=${show} toast=${setToast} onPlan=${setPlan} planOpen=${!!plan} openChat=${openChat} chatOpen=${!!chat} />`}
+    ${ask && html`<${AskOverlay} cardActions=${cardActions} onAction=${runCardAction} data=${data} onDebrief=${openDebriefOf} items=${data.needs_you.filter((n) => n.kind !== "done")} at=${ask} setAt=${setAsk} onClose=${() => setAsk(null)} startOpen=${!!proposed} lift=${lifted.ask} onShow=${lifted.ask ? (p, t) => { closeChat(); show(p, t); } : show} toast=${setToast} onPlan=${setPlan} planOpen=${!!plan} openChat=${openChat} chatOpen=${!!chat && !lifted.ask} />`}
     ${plan && html`<div class="modal doc-modal" onClick=${(e) => { if (backdropHit(e)) setPlan(null); }}>
       <div class="mbox"><div class="mhd"><span>${plan.name}</span><span class="sp"></span>${plan.changes && html`<button class="btn sm" data-ev="plan-switch" onClick=${() => setPlan({ ...plan, view: plan.view === "changes" ? "full" : "changes" })}>${plan.view === "changes" ? "Show full plan" : "What changed"}</button> `}<button class="btn sm mclose" onClick=${() => setPlan(null)}>✕</button></div>
         ${plan.changes && plan.view === "changes"
@@ -5909,7 +5955,7 @@ function App() {
             ${plan.changes.truncated && html`<p class="mut">Showing the first ${plan.changes.diff.reduce((a, d) => a + d.lines.length, 0)} of ${plan.changes.changed_lines} changed lines.</p>`}</div>`
           : html`<div class="md" dangerouslySetInnerHTML=${{ __html: mdToHtml(plan.markdown, true) }}></div>`}
         ${planCard && windowActions(planCard, data).length > 0 && html`<div class="qfoot" data-ev="plan-foot"><span class="sp"></span>${windowActions(planCard, data).map((a) => html`<button key=${a.key} class=${a.cls.replace(" sm", "") + (a.key === "mark-read" ? " pri" : "")} data-ev=${a.key} onClick=${() => runCardAction(planCard, a)}>${a.label}</button>`)}</div>`}</div></div>`}
-    ${proposed && html`<${StartSquad} key=${proposed.project + "/" + proposed.proposal.topic + "/" + proposed.proposal.id} project=${proposed.project} projects=${data.projects} initial=${proposed} toast=${setToast} onClose=${() => setProposed(null)} />`}
+    ${proposed && html`<${StartSquad} key=${proposed.project + "/" + proposed.proposal.topic + "/" + proposed.proposal.id} project=${proposed.project} projects=${data.projects} initial=${proposed} lift=${startLifted} toast=${setToast} onClose=${() => setProposed(null)} />`}
     ${toastMsg && html`<div class="toast">${toastMsg}</div>`}
   </div>`;
 }
