@@ -41,7 +41,7 @@ import { removeWaitS } from "../loop/squad/close-drift.ts";
 import { redact, redactDeep } from "../loop/chat/redact.ts";
 import { isHidden } from "../loop/chat/permission.ts";
 import { planUnitFacts } from "../loop/squad/plan-lines.ts";
-import { blockingForUnit, entryOf, list, pressing, pressRefused, questionUnit, waiting as waitingQuestions } from "../loop/messages/questions.ts";
+import { blockingForUnit, discussedAt, entryOf, list, pressing, pressRefused, questionUnit, waiting as waitingQuestions } from "../loop/messages/questions.ts";
 import { promptTitle } from "../lib/permission-prompt.ts";
 import { DEFAULTS as BRIEFING_DEFAULTS, gaveUp as briefingGaveUp, localDate, nextSlot, parseDays, parseTime, scheduleSince } from "../loop/reconcilers/briefing.ts";
 import { limit, limitEnv } from "../loop/settings/limits.ts";
@@ -2188,6 +2188,7 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
       source: x.source ?? null, ...pickerFields(db, label, topic, x), ...shownFields(x), pending: x.pending === true,
       pr: qpr(x?.pr),
       ...threadFields(x),
+      discussed_at: discussed(db, label, x),
       ...questionDoc(db, label, topic, x, u),
     })).sort((a, b) => (a.blocking ? 0 : 1) - (b.blocking ? 0 : 1) || (b.age_min ?? 0) - (a.age_min ?? 0)),
     override: squadOverride(db, label, topic),
@@ -2737,7 +2738,7 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
         text: q.question, title: q.title, titled: q.titled, choices: q.choices,
         suggestion: q.suggestion, why: q.why, options: q.options, age_min: q.age_min, command: null,
         source: q.source ?? null, picker_answerable: q.picker_answerable ?? null, picker_refused: q.picker_refused ?? null, ...shownFields(q), pending: q.pending === true,
-        pr: q.pr ?? null, repo_slug: s.repo_slug ?? null, follows: q.follows, thread: q.thread,
+        pr: q.pr ?? null, repo_slug: s.repo_slug ?? null, follows: q.follows, thread: q.thread, discussed_at: q.discussed_at,
         doc: q.doc ?? null, plain: q.plain ?? null, plain_from: q.plain_from ?? null, facts: q.facts ?? null, revision: q.revision ?? null, changes: q.changes ?? null,
       })),
       ...s.proposals.map((p: any) => ({
@@ -3813,6 +3814,12 @@ export { menuOptions, menuText };
 // text a card draws as a code block, where it runs and which helper agent asks. Absent fields are left out.
 function shownFields(x: any): Record<string, string> {
   return Object.fromEntries(["picker_kind", "shown", "agent", "cwd"].filter((k) => typeof x?.[k] === "string" && x[k]).map((k) => [k, x[k]]));
+}
+
+// question-threads U3: since when the operator discussed this open question in the asker's terminal (ISO, or null).
+function discussed(db: Db | null, label: string, x: unknown): string | null {
+  const at = db ? discussedAt(db.s, label, x) : null;
+  return at === null ? null : new Date(at * 1000).toISOString();
 }
 
 // question-threads U2: the question a follow-up continues and the earlier steps, oldest first (ask-operator --follows).
