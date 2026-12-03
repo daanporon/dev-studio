@@ -55,28 +55,30 @@ test("the clients list names each active client, never a token or hash", () => {
 test("Settings → MCP shows both rows with the right flags, and Remove files the POST", async () => {
   const d = mcpClientsJson(state);
   const r = await mount({ ...empty, project: "p" }, false, { "api/limits": { limits: [], groups: [] }, "api/mcp-clients": d });
-  const w = r.window, doc = w.document, posts: { url: string; body: any }[] = [], get = w.fetch;
-  w.fetch = async (url: string, o: any) => {
-    if (o?.method !== "POST") return get(url, o);
-    posts.push({ url: String(url), body: JSON.parse(o.body) });
-    return { ok: true, status: 200, json: async () => ({}) };
-  };
-  const click = async (el: any) => { expect(el).toBeTruthy(); el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); await settle(); };
-  const button = (text: string) => [...doc.querySelectorAll("button")].find((b: any) => b.textContent.trim() === text);
-  await click([...doc.querySelectorAll("button")].find((b: any) => b.textContent.includes("Settings")));
-  await click(button("MCP"));
-  const rows = [...doc.querySelectorAll(".mcp-client")] as any[];
-  expect(rows.map((e) => e.getAttribute("data-client"))).toEqual(["hermes", "viewer"]);
-  expect(rows[0].textContent).toContain("full");
-  expect(rows[0].textContent).toContain("last used");
-  expect(rows[1].textContent).toContain("read-only");
-  expect(rows[1].textContent).toContain("never used");
-  expect(doc.querySelector(".join-cmd")!.textContent).toContain("ds mcp client add");
-  expect(button("Add")).toBeUndefined();
-  w.confirm = () => true;
-  await click(rows[1].querySelector(".mcp-remove"));
-  expect(r.errors).toEqual([]);
-  expect(posts).toEqual([{ url: "api/mcp-client-remove", body: { name: "viewer" } }]);
+  try {
+    const w = r.window, doc = w.document, posts: { url: string; body: any }[] = [], get = w.fetch;
+    w.fetch = async (url: string, o: any) => {
+      if (o?.method !== "POST") return get(url, o);
+      posts.push({ url: String(url), body: o.body ? JSON.parse(o.body) : null });
+      return { ok: true, status: 200, json: async () => ({}) };
+    };
+    const click = async (el: any) => { expect(el).toBeTruthy(); el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); await settle(); };
+    const button = (text: string) => [...doc.querySelectorAll("button")].find((b: any) => b.textContent.trim() === text);
+    await click([...doc.querySelectorAll("button")].find((b: any) => b.textContent.includes("Settings")));
+    await click(button("MCP"));
+    const rows = [...doc.querySelectorAll(".mcp-client")] as any[];
+    expect(rows.map((e) => e.getAttribute("data-client"))).toEqual(["hermes", "viewer"]);
+    expect(rows[0].textContent).toContain("full");
+    expect(rows[0].textContent).toContain("last used");
+    expect(rows[1].textContent).toContain("read-only");
+    expect(rows[1].textContent).toContain("never used");
+    expect(doc.querySelector(".join-cmd")!.textContent).toContain("ds mcp client add");
+    expect(button("Add")).toBeUndefined();
+    w.confirm = () => true;
+    await click(rows[1].querySelector(".mcp-remove"));
+    expect(r.errors).toEqual([]);
+    expect(posts).toEqual([{ url: "api/mcp-client-remove", body: { name: "viewer" } }]);
+  } finally { await r.window.happyDOM.close(); }
 });
 
 test("Remove: refused cross-origin, accepted same-origin, and the token stops verifying", async () => {
@@ -117,16 +119,18 @@ test("a chat sent with via mcp:hermes reads \"via mcp:hermes\" in the chat panel
     turns: [{ role: "user", from: "operator", text: "please rebase", at: now - 90 }],
     sends: [{ id: 1, text: "please rebase", state: "turn started", at: now - 95, via: "mcp:hermes" }, { id: 2, text: "wait for me", state: "queued", at: now - 5, via: "mcp:hermes" }] };
   const r = await mount(board2, false, { "api/chat": chat });
-  const doc = r.window.document;
-  const until = async (f: () => any) => { for (let i = 0; i < 200 && !f(); i++) await settle(25); if (!f()) throw new Error("page never showed it"); return f(); };
-  const click = async (el: any) => { el.dispatchEvent(new r.window.MouseEvent("click", { bubbles: true })); await settle(30); };
-  (await until(() => doc.getElementById("flow"))).open = true;
-  await click(await until(() => [...doc.querySelectorAll(".fcard")].find((c: any) => c.querySelector(".t").textContent.trim() === "u6")));
-  await click(await until(() => doc.querySelector(".ud-chat")));
-  await until(() => doc.querySelectorAll(".chat-turn").length >= 2);
-  const vias = [...doc.querySelectorAll(".chat-turn.op")].map((e: any) => e.textContent);
-  expect(vias.filter((t: string) => t.includes("via mcp:hermes")).length).toBe(2);
-  expect(r.errors).toEqual([]);
+  try {
+    const doc = r.window.document;
+    const until = async (f: () => any) => { for (let i = 0; i < 200 && !f(); i++) await settle(25); if (!f()) throw new Error("page never showed it"); return f(); };
+    const click = async (el: any) => { el.dispatchEvent(new r.window.MouseEvent("click", { bubbles: true })); await settle(30); };
+    (await until(() => doc.getElementById("flow"))).open = true;
+    await click(await until(() => [...doc.querySelectorAll(".fcard")].find((c: any) => c.querySelector(".t").textContent.trim() === "u6")));
+    await click(await until(() => doc.querySelector(".ud-chat")));
+    await until(() => doc.querySelectorAll(".chat-turn").length >= 2);
+    const vias = [...doc.querySelectorAll(".chat-turn.op")].map((e: any) => e.textContent);
+    expect(vias.filter((t: string) => t.includes("via mcp:hermes")).length).toBe(2);
+    expect(r.errors).toEqual([]);
+  } finally { await r.window.happyDOM.close(); }
 });
 
 test("a past answer with answered_via mcp:hermes still reads via mcp:hermes", () => {
