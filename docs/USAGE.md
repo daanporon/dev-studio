@@ -674,7 +674,45 @@ bin/ds config set your-app limits.conf ticket_required on
 A plan with a unit that has neither a leading `[ID]` nor a `Link:` line is then refused before approval, and so is
 an `add-unit` with neither.
 
-Neither the loop nor a Builder changes the ticket itself. Settings: [`settings.md`](settings.md#limits-thresholds-the-board-and-loop-use).
+A Builder never changes the ticket itself. The loop leaves it alone too, unless you turn on a tracker (next section).
+Settings: [`settings.md`](settings.md#limits-thresholds-the-board-and-loop-use).
+
+### Tickets in Linear
+
+With `tracker linear`, the loop moves each unit's Linear ticket for you:
+
+- **Before a unit's Builder starts**, it assigns the ticket and moves it to the team's first started state
+  (In Progress). A ticket already assigned and started is left as it is.
+- **When the Builder stops** (paused, the unit cancelled, or a failed finish), it posts one comment: why it
+  stopped, what is left (the pause's checkpoint and the plan's Done), and the branch and PR. Each stop gets one
+  comment, however many ticks see it.
+
+The ticket is the unit's leading or trailing `[ID]` (`[PRD-12] Fix the toast`), else a `Link:` whose address
+names `/issue/<ID>`. A unit with no ticket, or `tracker none` (the default), makes no Linear call. When a call
+fails, the Builder starts anyway and the board shows one **Tracker update failed** card; the next successful
+start clears it.
+
+Set it up once per host and project:
+
+1. Make a personal API key in Linear (Settings, Security & access) and put it in a file only you can read:
+
+   ```sh
+   mkdir -p ~/.config/dev-studio
+   printf '%s\n' 'lin_api_…' > ~/.config/dev-studio/linear-key
+   chmod 600 ~/.config/dev-studio/linear-key
+   ```
+
+   `DS_LINEAR_KEY_FILE` points elsewhere. The key stays in that file: it is not in the repo, `loop.db` or a log,
+   and a file others can read is refused.
+2. Turn the tracker on, and say who the tickets go to (a Linear email or display name; unset, they go to the
+   key's own user):
+
+   ```sh
+   bin/ds config set your-app limits.conf tracker linear
+   bin/ds config set your-app limits.conf tracker_assignee dev@example.com
+   ```
+
+A Builder checks at start that its ticket is assigned and In Progress, and tells its Lead when it is not.
 
 ### Board settings tabs
 

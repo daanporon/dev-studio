@@ -342,6 +342,9 @@ export function actionTargets(store: Store, a: Action): Target[] {
       return [unit?.builder_wt, lead].filter(Boolean).map((wt) => targetOf(store, { project, squad: a.squad, member: String(wt) }));
     }
   }
+  // linear-tracker U4: a ticket comment reports the stop to the tracker, outside the squad; a squad or project
+  // pause must not hold it until the resume.
+  if (a.kind === "tracker.comment") return [];
   // A Studio request is carried out by the Studio, which pause leaves running; only a restart acts on the paused squad.
   if (a.kind === "studio") return p.action === "restart" ? [{ project, squad: (p.topic as string | null) ?? a.squad }] : [];
   if (a.kind === "alert" && !a.member && a.squad && a.subject.startsWith(`${a.squad}.`)) {

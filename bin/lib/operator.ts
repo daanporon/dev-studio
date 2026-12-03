@@ -135,6 +135,8 @@ export function limitValueProblem(key: string, val: string): string {
   } else if (key === "ticket_url") {
     const why = ticketUrlProblem(val);
     if (why) return why;
+  } else if (key === "tracker_assignee") {
+    if (val !== "-" && !/^[A-Za-z0-9._+@-]+$/.test(val)) return `tracker_assignee must be a Linear email or display name without spaces, or - (got '${val}')`;
   } else {
     const wide = key === "expected_checks" || key === "review_skip_lenses";
     if (val === "" || (wide ? /[^A-Za-z0-9._,-]/ : /[^A-Za-z0-9._-]/).test(val)) return `bad value '${val}'`;
@@ -153,6 +155,7 @@ export function limitValueProblem(key: string, val: string): string {
   if (key === "debrief" && !["on", "off"].includes(val)) return `${key} must be on or off (got '${val}')`;
   if (key === "unblock_first" && !["on", "off"].includes(val)) return `${key} must be on or off (got '${val}')`;
   if (key === "ticket_required" && !["on", "off"].includes(val)) return `${key} must be on or off (got '${val}')`;
+  if (key === "tracker" && !["none", "linear"].includes(val)) return `${key} must be none or linear (got '${val}')`;
   if (key === "worktree_provider" && !(PROVIDER_SETTINGS as readonly string[]).includes(val)) return `${key} must be ${PROVIDER_SETTINGS.join(", ")} (got '${val}')`;
   switch (key) {
     case "review_block_severity": case "review_block_severity_risky":
