@@ -254,6 +254,21 @@ jt "archived leftovers: a squad with none has []"      "$TMP/big.json" '[.archiv
 BIGT="$(tb "$LBL" 2>/dev/null)"
 eq "archived leftovers: text board names the squad"   "$(printf '%s' "$BIGT" | grep -cF -- 'ARCHIVED big')" "1"
 eq "archived leftovers: text board line"              "$(printf '%s' "$BIGT" | grep -cF -- '⚑ /tmp/wt-arch  (br-arch) — not checked yet')" "1"
+# U9: a reader that closes the pipe ends the board quietly: nothing on stderr, exit 0.
+mkdb "$LBL"
+{ rc=0; render "$LBL" 2>"$TMP/pipe.err" || rc=$?; echo "$rc" > "$TMP/pipe.rc"; } | head -1 > "$TMP/pipe.out"
+eq "text board into head -1: the first line"          "$(grep -c '^STUDIO' "$TMP/pipe.out")" "1"
+eq "text board into head -1: stderr empty"            "$(cat "$TMP/pipe.err")" ""
+# `head -1` can read a short board whole before it exits; the sleep makes the reader gone before the write.
+for f in "" --json; do
+  { sleep 1; rc=0; render "$LBL" ${f:+"$f"} 2>"$TMP/pipe.err" || rc=$?; echo "$rc" > "$TMP/pipe.rc"; } | true
+  eq "closed pipe ${f:-text}: stderr empty"           "$(cat "$TMP/pipe.err")" ""
+  eq "closed pipe ${f:-text}: exit 0"                 "$(cat "$TMP/pipe.rc")" "0"
+done
+# --watch ends on its next write once the reader is gone; the timeout (124) catches a loop that goes on.
+{ rc=0; DS_STATE_ROOT="$DBR" PATH="$NP" timeout 60 "$ROOT/bin/board/board.sh" "$LBL" --watch 1 2>"$TMP/pipe.err" || rc=$?; echo "$rc" > "$TMP/pipe.rc"; } | head -1 >/dev/null
+eq "watch into head -1: stderr empty"                 "$(cat "$TMP/pipe.err")" ""
+eq "watch into head -1: exit 0"                       "$(cat "$TMP/pipe.rc")" "0"
 rm -rf "$SD/big.json" "$SD/big-alpha-plan.md" "$SD/big-try-it.md" "$DS_STATE_ROOT/$LBL/archive"
 
 # A suspended squad: its question is NOT counted and NOT in the inbox; it sorts after running.
