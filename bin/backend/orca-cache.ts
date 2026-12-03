@@ -8,6 +8,7 @@
 // it runs waits for its file; later callers read it. Any call that is not a read drops the copies it can
 // change (U264: runsOfWrite; the `gen` file takes a new token first, so a read that began before the write
 // cannot store its answer).
+// Re-read under the lock: a reader that missed while another stored the copy reads it, it does not fetch again.
 // No directory: nothing is cached and every call goes to Orca, as before.
 //
 // U248: a page of a Run's worker-list (the cursor is part of the key) is one entry too, so the whole walk of a
@@ -73,17 +74,20 @@ export function runOfCanon(canon: string[]): string {
 export const gen = (dir: string): string => { try { return readFileSync(join(dir, "gen"), "utf8"); } catch { return ""; } };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** The answer of a cacheable read: the tick's copy, or `fetch`'s (stored when it succeeded and no write came between). */
-export async function cachedRead<T>(dir: string, canon: string[], fetch: () => Promise<{ code: number; out: Uint8Array; value: T }>):
+/** The answer of a cacheable read: the tick's copy, or `fetch`'s (stored when it succeeded and no write came between).
+ *  `firstRead` is for tests only: it stands in for the first read, before the lock. */
+export async function cachedRead<T>(dir: string, canon: string[], fetch: () => Promise<{ code: number; out: Uint8Array; value: T }>,
+  firstRead: (f: string) => Uint8Array = readFileSync):
   Promise<{ hit: true; out: Uint8Array } | { hit: false; value: T }> {
   if (!existsSync(dir)) return { hit: false, value: (await fetch()).value };
   const f = join(dir, keyOf(canon)), lock = `${f}.lk`;
   for (let n = 0; n < 400; n++) {
-    try { return { hit: true, out: readFileSync(f) }; } catch { /* not there yet */ }
+    try { return { hit: true, out: (n ? readFileSync : firstRead)(f) }; } catch { /* not there yet */ }
     let mine = false;
     try { mkdirSync(lock); mine = true; } catch { /* another call is making it */ }
     if (!mine) { await sleep(50); continue; }
     try {
+      try { return { hit: true, out: readFileSync(f) }; } catch { /* still not there */ }
       const g0 = gen(dir), r = await fetch();
       if (r.code === 0 && gen(dir) === g0) {
         const tmp = `${f}.${process.pid}.tmp`;
