@@ -76,7 +76,7 @@ const USAGE = `usage: squad-state.sh <file> <command> [args]
   plan-approved    <plan>    (prints yes/no; empty plan = ad-hoc = yes)
   propose-squad    <id> <topic> <repo|-> <framing> [--type feature|testing] [--start plan|brainstorm|ask|investigate|fix] [--autonomy checkpoints|lfg] [--from lead|thinker[-<suffix>]] [--answers <question-id>]
                    (propose a new squad; the operator starts or dismisses it on the board. '-' = this squad's repo; --answers: the open question that starting it answers; same id replaces an open proposal)
-  set-proposal-status <id> <proposed|approved|spawned|dismissed> [--why <text>]
+  set-proposal-status <id> <proposed|approved|spawned|dismissed> [--why <text>] [--spawned-as <topic>]
   set-devenv       <where-the-dev-env-is-reachable>
   add-cleanup      <shell-command>    (run on close; e.g. stop a stack)
   add-assignment   <builder> <unit> <thinker>    (legacy; derived from members)
@@ -1080,8 +1080,11 @@ function main(argv: string[]): void {
       if (!(PROPOSAL_STATUSES as readonly string[]).includes(a[1])) die(2, `squad-state: invalid proposal status '${a[1]}'`);
       const wi = a.indexOf("--why");
       const why = wi >= 0 ? (a[wi + 1] ?? "") : "";
+      const si = a.indexOf("--spawned-as");
+      const spawnedAs = si >= 0 ? (a[si + 1] ?? "") : undefined;
+      if (spawnedAs !== undefined && (a[1] !== "spawned" || !topicOk(spawnedAs))) die(2, `squad-state: --spawned-as takes a squad topic, with status spawned (got '${a[1]} ${spawnedAs}')`);
       if (!arr(b.load().proposed_squads).some((p) => p?.id === a[0])) die(1, `squad-state: no proposal '${a[0]}'`);
-      return set((d) => setProposal(d, a[0], a[1], { why }));
+      return set((d) => setProposal(d, a[0], a[1], { why, spawned_as: spawnedAs }));
     }
     case "set-devenv": need(1); return set((d) => { d.devenv = a[0]; });
     case "add-cleanup":
