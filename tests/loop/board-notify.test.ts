@@ -6,11 +6,11 @@ const page = readFileSync(join(import.meta.dir, "..", "..", "web", "board.html")
 const line = (name: string) => { const i = page.indexOf(`const ${name} = `); return page.slice(i, page.indexOf("\n", i)); };
 const fn = (name: string) => { const i = page.indexOf(`function ${name}(`); return page.slice(i, page.indexOf("\n}\n", i) + 2); };
 const mdPlain = (s: string) => s;
-const { tabTitle, tabIcon, notifyState, freshRows, notifyRow } = new Function("mdPlain", `${line("tabTitle")}\n${line("tabIcon")}\n${line("notifyState")}\n${line("freshRows")}\n${fn("notifyRow")}\nreturn { tabTitle, tabIcon, notifyState, freshRows, notifyRow };`)(mdPlain);
+const { tabTitle, tabCount, tabIcon, notifyState, freshRows, notifyRow } = new Function("mdPlain", `${line("tabTitle")}\n${line("tabCount")}\n${line("tabIcon")}\n${line("notifyState")}\n${line("freshRows")}\n${fn("notifyRow")}\nreturn { tabTitle, tabCount, tabIcon, notifyState, freshRows, notifyRow };`)(mdPlain);
 const nkey = (n: any) => n.label + "/" + n.squad + "/" + n.id;
 const row = (id: string, title = "Q " + id) => ({ label: "p", squad: "s", id, title });
 
-test("tab title carries the needs-you count, none at zero", () => {
+test("tab title carries the count, none at zero", () => {
   expect(tabTitle("proj", 2)).toBe("(2) proj — dev-studio");
   expect(tabTitle("proj", 0)).toBe("proj — dev-studio");
   expect(tabTitle("", 0)).toBe("dev-studio board");
@@ -19,6 +19,29 @@ test("tab title carries the needs-you count, none at zero", () => {
 test("favicon has the red dot only when something needs you", () => {
   expect(decodeURIComponent(tabIcon(1))).toContain("<circle");
   expect(decodeURIComponent(tabIcon(0))).not.toContain("<circle");
+});
+
+test("the tab counts only blocking rows; every new row still notifies", () => {
+  // The page's own badge-and-notify effect, run on fake page globals.
+  const from = page.indexOf("  const seenNeeds = useRef(null);"), end = "  }, [data]);";
+  const effect = page.slice(from, page.indexOf(end, from) + end.length);
+  const icon: any = {}, doc: any = { title: "", hidden: true, querySelector: () => icon };
+  const made: string[] = [], refs: any[] = [];
+  let at = 0;
+  const useRef = (v: any) => refs[at++] || (refs[at - 1] = { current: v });
+  const run = new Function("data", "useRef", "useEffect", "document", "nstate", "tabTitle", "tabCount", "tabIcon", "freshRows", "nkey", "notifyRow", "Notification", "sqName", "openNeed", effect);
+  const render = (needs_you: any[]) => { at = 0; run({ project: "proj", needs_you }, useRef, (f: any) => f(), doc, "on", tabTitle, tabCount, tabIcon, freshRows, nkey, (_: any, r: any) => made.push(r.id), null, () => "s", () => {}); };
+  const blocking = { ...row("1"), kind: "blocking" }, plain = { ...row("2"), kind: "question" }, card = { ...row("3"), kind: "card" };
+  render([blocking, plain, card]);
+  expect(doc.title).toBe("(1) proj — dev-studio");
+  expect(decodeURIComponent(icon.href)).toContain("<circle");
+  render([plain, card]);
+  expect(doc.title).toBe("proj — dev-studio");
+  expect(decodeURIComponent(icon.href)).not.toContain("<circle");
+  expect(made).toEqual([]);
+  render([plain, card, { ...row("4"), kind: "question" }]);
+  expect(made).toEqual(["4"]);
+  expect(doc.title).toBe("proj — dev-studio");
 });
 
 test("notification state: insecure names the setting, granted honors the off switch", () => {
