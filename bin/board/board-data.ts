@@ -28,6 +28,7 @@ import { isTestProject } from "../loop/settings/projects.ts";
 import { debriefTopic } from "./card-place.ts";
 import { openProposal, sameRepo, placeAlert, questionsCount, shownStatus, doneWaits, shortTitle, prNumber } from "./needs-rules.ts";
 import { startingProposal } from "../loop/squad/proposals.ts";
+import { openProjectProposals } from "../loop/squad/project-proposals.ts";
 import { githubView, githubLine, budgetCard, dropLeadMergeCopies } from "./github-view.ts";
 import { squadDoc } from "../loop/db/export-json.ts";
 import { mangle } from "../loop/observers/orca.ts";
@@ -2048,6 +2049,22 @@ function proposalRows(db: Db, label: string, topic: string, st: any) {
   }));
 }
 
+// The projects' own open proposals (squad-proposal-handoff U12: filed by an MCP client, no squad), shaped as
+// proposalRows shapes a squad's, plus the project's `label`. `from` is the bare client name and `topic` the slug
+// (null without one). There is no terminal command: only this board starts one. One with a pending dismiss is left out.
+function projectProposalRows(db: Db, labels: string[]) {
+  return labels.flatMap((label) => {
+    let open: ReturnType<typeof openProjectProposals>;
+    try { open = openProjectProposals(db.s.db, label); } catch { return []; } // a loop.db before migration 0071
+    return open.filter((p) => !db.one(`SELECT id FROM requests WHERE kind = 'proposal-dismiss' AND project = ? AND squad = '' AND done_at IS NULL
+        AND json_extract(payload, '$.id') = ?`, label, p.id)).map((p) => ({
+      label, id: p.id, proposal_id: p.id, topic: p.slug, framing: p.framing, from: p.from.replace(/^mcp:/, ""),
+      type: p.type, start: p.start, autonomy: p.autonomy, answers: null, repo_ok: true,
+      starting: startingProposal(db.s, label, { topic: "", id: p.id }), command: null,
+    }));
+  });
+}
+
 // One squad. Units are listed in NATURAL ORDER (first u-number in the slug; none -> last); a
 // planned unit is READY when every dep is done, else BLOCKED; a dispatched unit carries its
 // Builder's live state, or "gone" when that worktree vanished. The mermaid text draws the DAG.
@@ -2705,6 +2722,7 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
   const sargs = label ? [label] : [];
   const terminals = db ? Number(db.one(`SELECT COUNT(*) AS n FROM observed_terminals WHERE gone_at IS NULL ${scope}`, ...sargs)?.n ?? 0) : 0;
   const at = (table: string) => (db ? asOf(db, table, label) : null);
+  const projectProposals = db ? projectProposalRows(db, labels) : [];
   // A current observer, Orca's or a contract's (U58): the host-wide worktree and terminal counts are read.
   const seen = live.backendOk || (live.contractOk?.size ?? 0) > 0;
   const out = {
@@ -2740,6 +2758,7 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
     new_answers: db ? safeCount(() => newAnswerCount(db.s, label ? { project: label } : {})) : 0,
     needs_count: active.reduce((n, s) => n + s.questions.length, 0) + studioAlerts.length + doneRows.length,
     studio_alerts: studioAlerts,
+    project_proposals: projectProposals,
     studio: db ? labels.flatMap((l) => studioOf(db, l, accts) ?? []) : [],
     loop_notes: loopNotes,
     // U24: every open squad / role / project override (the squad card and the Settings tab list them, each with Clear).
@@ -2749,7 +2768,7 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
     needs_you: [...studioAlerts.map((a) => ({
       squad: "_studio", label: a.project, kind: "studio", card_squad: a.squad, repo_slug: a.repo_slug, pr: a.pr, act: a.act, card: a.card, reason: a.reason, debrief: a.debrief ?? null, about: a.squad ? [a.squad, a.unit].filter(Boolean).join(" ") : null, ...(a.card === "host-join" || a.card === "host-update" ? { host: (a as any).host, fingerprint: (a as any).fingerprint, ...(a.card === "host-join" ? { main_fingerprint: (a as any).main_fingerprint } : {}) } : {}), id: a.id, from: a.from, text: a.text, title: a.title, titled: true, chat_wt: a.chat_wt, chat_label: a.chat_label,
       choices: a.choices, when: a.when, acts_on_answer: a.acts_on_answer, suggestion: a.suggestion, why: a.why, options: a.options, age_min: a.age_min, command: null,
-    })), ...active.flatMap((s) => [
+    })), ...[...active.flatMap((s) => [
       ...s.questions.map((q: any) => ({
         squad: s.topic, label: s.label, kind: q.blocking ? "blocking" : "question", id: q.id, since: q.since ?? null, from: q.asker, chat_wt: q.chat_wt ?? null, chat_label: q.chat_label ?? null,
         text: q.question, title: q.title, titled: q.titled, choices: q.choices,
@@ -2763,7 +2782,11 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
         id: null, proposal_id: p.proposal_id ?? p.id ?? null, title: `Start squad ${p.topic}?`, titled: true, choices: [],
         suggestion: null, why: null, options: [], age_min: null, command: p.command, proposal: p, repo_slug: s.repo_slug ?? null,
       })),
-    ]).sort((a, b) => kind[a.kind] - kind[b.kind] || (b.age_min ?? 0) - (a.age_min ?? 0)), ...doneRows],
+    ]), ...projectProposals.map((p) => ({
+      squad: "", label: p.label, kind: "approval", from: p.from, text: p.topic ? `Proposed squad: ${p.topic}` : "Proposed squad",
+      id: null, proposal_id: p.proposal_id, title: p.topic ? `Start squad ${p.topic}?` : "Start a new squad?", titled: true, choices: [],
+      suggestion: null, why: null, options: [], age_min: null, command: null, proposal: p, repo_slug: db ? homeSlug(db, p.label) : null,
+    }))].sort((a, b) => kind[a.kind] - kind[b.kind] || (b.age_min ?? 0) - (a.age_min ?? 0)), ...doneRows],
     // Live backstop: squad workers Orca reports waiting for input that the Lead hasn't enqueued
     // yet (the Studio itself is left out).
     live_waiting: db ? db.all(`SELECT project, wt, name FROM observed_workers WHERE state = 'waiting' AND gone_at IS NULL AND name IS NOT NULL ${scope} ORDER BY rowid`, ...sargs)
@@ -3033,9 +3056,17 @@ function proposalLine(label: string, squad: string, p: ReturnType<typeof proposa
   return `   ◇ proposed squad ${topic}${p.from ? ` by ${p.from}` : ""}${how ? ` (${how})` : ""} — ${p.repo_ok ? "start it on the web board, or" : "another repo —"} ${approve}`.replace(/[\t\n]/g, " ");
 }
 
+// squad-proposal-handoff U12: one text line per open project-level proposal; only the web board starts one.
+function projectProposalLine(p: Board["project_proposals"][number]): string {
+  const name = p.topic ?? "(no name)";
+  const line = p.starting ? `◇ ${p.label}: starting ${name}…`
+    : `◇ ${p.label}: proposed squad ${name} by ${p.from} (MCP) (${[p.type, p.start].filter(Boolean).join(", ")}) — start it on the web board`;
+  return line.replace(/[\t\n]/g, " ");
+}
+
 export function renderText(b: Board): string {
   const o: string[] = [];
-  const proposed = b.squads.reduce((n, s) => n + s.proposals.length, 0);
+  const proposed = b.squads.reduce((n, s) => n + s.proposals.length, 0) + b.project_proposals.length;
   const cap = b.capacity ? ` · ${b.capacity.label} ${b.capacity.count}` : "";
   o.push(`STUDIO — overview (${new Date().toTimeString().slice(0, 8)})   live worktrees: ${b.live_worktrees ?? "?"}${cap}   `
     + (b.needs_count > 0 ? `● ${b.needs_count} answer(s) needed` : "● nothing needs you")
@@ -3065,6 +3096,7 @@ export function renderText(b: Board): string {
       : "no Studio terminal adopted — see the studio.adopt card") + (st.adopted && st.unread + st.reply_due > 0 ? ` · mail:${st.unread + st.reply_due}` : ""));
   }
   if (b.studio.length) o.push(RULE);
+  if (b.project_proposals.length) o.push(...b.project_proposals.map(projectProposalLine), RULE);
   if (b.squads.some((s) => ["held-only", "paused", "suspended", "on-hold"].includes(s.display_key))) o.push(`not working: ${STATE_LEGEND.join(" · ")}`);
   for (const s of b.squads) {
     let live = "";

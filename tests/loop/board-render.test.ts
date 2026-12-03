@@ -1358,10 +1358,10 @@ test("Documents: review pages link the session, the page view, the saved copy, o
 const BRIEFING = "Review **parity** of the port.\n\n- first point";
 const proposal = (over: any = {}) => ({ id: "s1", proposal_id: "s1", topic: "fix-one", framing: BRIEFING, from: "thinker", type: "feature", start: "brainstorm", autonomy: "lfg", answers: null, repo_ok: true, starting: false,
   command: "~/.dev-studio/bin/commands/approve-fix.sh 'fixture' 'sq' 's1'", ...over });
-async function proposalPage(prop: any) {
-  const card = { squad: "sq", label: "fixture", kind: "approval", from: prop.from ?? "thinker", text: "Proposed squad: " + prop.topic, id: null, proposal_id: prop.id, title: `Start squad ${prop.topic}?`, titled: true,
+async function proposalPage(prop: any, cards?: any[]) {
+  const card = prop && { squad: "sq", label: "fixture", kind: "approval", from: prop.from ?? "thinker", text: "Proposed squad: " + prop.topic, id: null, proposal_id: prop.id, title: `Start squad ${prop.topic}?`, titled: true,
     choices: [], suggestion: null, why: null, options: [], age_min: null, command: prop.command, proposal: prop };
-  const r = await mount({ ...udBoard, squads: [{ ...udBoard.squads[0], proposals: [prop] }], needs_you: [card] }, false);
+  const r = await mount({ ...udBoard, squads: [{ ...udBoard.squads[0], proposals: prop ? [prop] : [] }], needs_you: cards ?? [card] }, false);
   const w = r.window, doc = w.document, posts: any[] = [];
   let refusal: string | null = null;
   w.fetch = async (url: string, init?: any) => {
@@ -1381,6 +1381,51 @@ async function proposalPage(prop: any) {
   const openBox = async () => { (doc.getElementById("squads") as any).open = true; await wait(); await click(doc.querySelector(".row.squad")); return doc.querySelector(".prop") as any; };
   return { r, w, doc, posts, wait, click, btns, btn, dialog, openBox, refuse: (m: string | null) => { refusal = m; } };
 }
+
+// ---- squad-proposal-handoff U12: a project's own proposals (an MCP client's): squad "", `from` the client name.
+const own = (id: string, over: any = {}) => proposal({ id, proposal_id: id, topic: null, from: "hermes", start: null, autonomy: "checkpoints", command: null, framing: "Look at " + id + ".", ...over });
+const ownCard = (p: any) => ({ squad: "", label: "fixture", kind: "approval", from: p.from, text: p.topic ? "Proposed squad: " + p.topic : "Proposed squad", id: null, proposal_id: p.id,
+  title: p.topic ? `Start squad ${p.topic}?` : "Start a new squad?", titled: true, choices: [], suggestion: null, why: null, options: [], age_min: null, command: null, proposal: p });
+
+test("two slug-less project proposals are two cards naming the client; Start… on the second prefills it with the project-level ref", async () => {
+  const d = await proposalPage(null, [ownCard(own("c1")), ownCard(own("c2"))]);
+  try {
+    const notes = [...d.doc.querySelectorAll(".qnote")] as any[];
+    expect(notes.map((n) => n.querySelector(".sqn").textContent)).toEqual(["hermes (MCP)", "hermes (MCP)"]);
+    expect(notes[1].querySelector(".sqx")?.textContent ?? "").not.toContain("from hermes");
+    expect(notes[1].querySelector(".prop-from").textContent).toBe("proposed by hermes (MCP) · feature squad · start: auto · autonomy: checkpoints");
+    expect(d.btns(notes[1])).toEqual(["Start…"]);
+    await d.click(notes[1]);
+    const tabs = [...d.doc.querySelectorAll(".mbox .tab")] as any[];
+    expect(tabs.map((t) => t.textContent.trim())).toEqual(["□ hermes (MCP): Start a new squad?", "□ hermes (MCP): Start a new squad?"]);
+    expect(tabs.map((t) => t.classList.contains("on"))).toEqual([false, true]);
+    const foot = d.doc.querySelector(".qfoot");
+    expect(d.btns(foot)).toEqual(expect.arrayContaining(["Dismiss", "Start…"]));
+    expect(d.btns(foot)).not.toContain("Show squad");
+    await d.click(d.btn(foot, "Start…"));
+    const dlg = d.dialog();
+    expect(dlg.querySelector(".start-text").value).toBe("Look at c2.");
+    expect(dlg.querySelector(".start-from").textContent).toBe("From the proposal by hermes (MCP) — edit anything before you start");
+    await d.click(dlg.querySelector(".start-go"));
+    expect(d.posts).toEqual([{ url: "api/request", project: "fixture", action: "start", text: "Look at c2.", type: "feature", autonomy: "checkpoints", backend: "orca", proposal: { topic: "", id: "c2" } }]);
+    expect(d.r.errors).toEqual([]);
+  } finally { await d.w.happyDOM.close(); }
+});
+test("Dismiss on a project proposal says what the client sees, and posts topic \"\"", async () => {
+  const d = await proposalPage(null, [ownCard(own("c1", { topic: "parity" }))]);
+  try {
+    await d.click(d.doc.querySelector(".qnote"));
+    await d.click(d.btn(d.doc.querySelector(".qfoot"), "Dismiss"));
+    const box = d.doc.querySelector('[aria-label="Dismiss proposed squad parity"]') as any;
+    expect(box.querySelector(".revoke-what").textContent).toBe("parity leaves the board. hermes (MCP) sees that you dismissed it.");
+    expect(box.querySelector(".mut").textContent).toBe("(optional, hermes (MCP) can read this)");
+    expect(box.textContent).not.toContain("Lead");
+    await d.click(box.querySelector(".dismiss-go"));
+    expect(d.posts).toEqual([{ url: "api/proposal", project: "fixture", topic: "", id: "c1" }]);
+    expect(d.doc.querySelector(".toast").textContent).toBe("dismiss hermes (MCP) requested (#7)");
+    expect(d.r.errors).toEqual([]);
+  } finally { await d.w.happyDOM.close(); }
+});
 
 test("a proposal: the squad box and the Needs you card show its briefing, with Start… and Dismiss; Dismiss with a reason posts api/proposal", async () => {
   const d = await proposalPage(proposal());
