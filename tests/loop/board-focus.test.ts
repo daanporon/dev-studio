@@ -147,70 +147,78 @@ test("the page: the ⋯ menu, the ★/⚡ marks, the Builders tile text and no t
 test("the mounted page: ★ chip on the focus squad, ⋯ menu items, one ⋯ per row, no task text, Pause/Focus/Archive post as before", async () => {
   const f = fixture({ a: { queued: [{ slug: "a1", urgent: true }] }, b: { queued: [{ slug: "b1" }] }, limits: { max_builders: "3", focus_squad: "a" } });
   const run = await mount(f.board());
-  const doc = run.window.document, W = run.window;
-  expect(run.errors).toEqual([]);
-  // a plain ★ between the spinner and the name; no `focus` chip or text in the row
-  const topic = (t: string) => [...doc.querySelectorAll(".row.squad .topic")].find((x: any) => x.textContent.includes(t)) as any;
-  const star = topic("a").querySelector(".sqfocus");
-  expect(star.textContent.trim()).toBe("★");
-  expect(star.previousElementSibling.classList.contains("dot")).toBe(true);   // spinner, ★, name
-  expect(star.nextSibling.textContent).toBe("a");
-  expect(topic("b").querySelector(".sqfocus")).toBeNull();
-  expect(doc.querySelector(".ust.focus")).toBeNull();
-  expect(doc.querySelector(".row.squad .pill").parentElement.textContent).not.toContain("focus");
-  expect(doc.body.textContent).not.toContain("feature/checkpoints");
-  const settle0 = () => new Promise((r) => setTimeout(r, 30));
-  for (const row of [...doc.querySelectorAll(".row.squad")]) { row.dispatchEvent(new run.window.MouseEvent("click", { bubbles: true })); await settle0(); }
-  expect(doc.querySelectorAll(".umark").length).toBeGreaterThan(0);
-  const menus = [...doc.querySelectorAll("button.squad-menu")];
-  expect(menus.length).toBe(2);
-  const calls: any[] = [], orig = W.fetch;
-  W.fetch = (u: string, init?: any) => { if (init?.method === "POST") calls.push([u, JSON.parse(init.body)]); return orig(u); };
-  const items = (m: any) => [...m.parentElement.querySelectorAll(".amenu button")].map((x: any) => x.textContent.trim());
-  const settle = () => new Promise((r) => setTimeout(r, 30));
-  // the ⋯ is the row's last cell; squad a is the focus: Unfocus squad; the order is fixed and Archive is last
-  const [ma, mb] = [menus.find((m: any) => m.getAttribute("aria-label") === "Actions for squad a"), menus.find((m: any) => m.getAttribute("aria-label") === "Actions for squad b")];
-  expect(ma.closest(".row.squad").lastElementChild.contains(ma)).toBe(true);
-  expect(ma.closest(".detail")).toBeNull();
-  expect(items(ma)).toEqual(["Ask Lead…", "Pause squad", "Events", "Unfocus squad", "Restart Lead", "Restart squad", "Suspend squad", "Archive squad"]);
-  expect(items(mb)).toEqual(["Ask Lead…", "Pause squad", "Events", "Focus squad (replaces a)", "Restart Lead", "Restart squad", "Suspend squad", "Archive squad"]);
-  expect(doc.body.textContent).not.toContain("task task_");
-  expect(doc.body.textContent).not.toMatch(/\btask a\b/);
-  expect(ma.parentElement.querySelector(".sep")).not.toBeNull();
-  expect(doc.querySelector(".detail .dbar")).toBeNull();
-  expect(doc.querySelector(".detail [data-ev=squad-events]")).toBeNull();
-  // Archive squad is red text on the menu's own background, readable (>= 4.5:1)
-  const arch = [...ma.parentElement.querySelectorAll(".amenu button")].find((x: any) => x.textContent.trim() === "Archive squad") as any;
-  expect(arch.classList.contains("red")).toBe(true);
-  const css = readFileSync(join(REPO, "web/board.html"), "utf8");
-  const v = (n: string) => css.match(new RegExp("--" + n + ":(#[0-9a-f]{6})"))![1];
-  const lum = (h: string) => { const c = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
-  const [l1, l2] = [lum(v("red")), lum(v("panel2"))].sort((x, y) => y - x);
-  expect((l1 + 0.05) / (l2 + 0.05)).toBeGreaterThanOrEqual(4.5);
-  expect(css).toMatch(/\.amenu \.btn\.red\{color:var\(--red\);background:transparent/);
-  // opening the menu does not toggle the squad
-  const before = doc.querySelectorAll(".row.squad.open").length;
-  ma.dispatchEvent(new W.MouseEvent("click", { bubbles: true })); await settle();
-  expect(doc.querySelectorAll(".row.squad.open").length).toBe(before);
-  expect(ma.getAttribute("aria-expanded")).toBe("true");
-  const click = (m: any, test: (x: any) => boolean) => { [...m.parentElement.querySelectorAll(".amenu button")].find(test).dispatchEvent(new W.MouseEvent("click", { bubbles: true })); return settle(); };
-  W.confirm = () => true;
-  await click(ma, (x: any) => x.textContent.trim() === "Unfocus squad");
-  mb.dispatchEvent(new W.MouseEvent("click", { bubbles: true })); await settle();
-  await click(mb, (x: any) => x.textContent.startsWith("Focus squad"));
-  await click(mb, (x: any) => x.textContent.trim() === "Pause squad");
-  await click(mb, (x: any) => x.textContent.trim() === "Archive squad");
-  expect(calls.map((c) => [c[0], c[1]])).toEqual([["api/limits", { project: "p", key: "focus_squad", value: null }], ["api/limits", { project: "p", key: "focus_squad", value: "b" }],
-    ["api/pause", { scope: "squad", project: "p", topic: "b" }], ...calls.slice(3)]);
-  expect(calls.length).toBeGreaterThanOrEqual(3);
+  try {
+    const doc = run.window.document, W = run.window;
+    expect(run.errors).toEqual([]);
+    // a plain ★ between the spinner and the name; no `focus` chip or text in the row
+    const topic = (t: string) => [...doc.querySelectorAll(".row.squad .topic")].find((x: any) => x.textContent.includes(t)) as any;
+    const star = topic("a").querySelector(".sqfocus");
+    expect(star.textContent.trim()).toBe("★");
+    expect(star.previousElementSibling.classList.contains("dot")).toBe(true);   // spinner, ★, name
+    expect(star.nextSibling.textContent).toBe("a");
+    expect(topic("b").querySelector(".sqfocus")).toBeNull();
+    expect(doc.querySelector(".ust.focus")).toBeNull();
+    expect(doc.querySelector(".row.squad .pill").parentElement.textContent).not.toContain("focus");
+    expect(doc.body.textContent).not.toContain("feature/checkpoints");
+    const settle0 = () => new Promise((r) => setTimeout(r, 30));
+    for (const row of [...doc.querySelectorAll(".row.squad")]) { row.dispatchEvent(new run.window.MouseEvent("click", { bubbles: true })); await settle0(); }
+    expect(doc.querySelectorAll(".umark").length).toBeGreaterThan(0);
+    const menus = [...doc.querySelectorAll("button.squad-menu")];
+    expect(menus.length).toBe(2);
+    const calls: any[] = [], orig = W.fetch;
+    W.fetch = (u: string, init?: any) => { if (init?.method === "POST") calls.push([u, JSON.parse(init.body)]); return orig(u); };
+    const items = (m: any) => [...m.parentElement.querySelectorAll(".amenu button")].map((x: any) => x.textContent.trim());
+    const settle = () => new Promise((r) => setTimeout(r, 30));
+    // the ⋯ is the row's last cell; squad a is the focus: Unfocus squad; the order is fixed and Archive is last
+    const [ma, mb] = [menus.find((m: any) => m.getAttribute("aria-label") === "Actions for squad a"), menus.find((m: any) => m.getAttribute("aria-label") === "Actions for squad b")];
+    expect(ma.closest(".row.squad").lastElementChild.contains(ma)).toBe(true);
+    expect(ma.closest(".detail")).toBeNull();
+    expect(items(ma)).toEqual(["Ask Lead…", "Pause squad", "Events", "Unfocus squad", "Restart Lead", "Restart squad", "Suspend squad", "Archive squad"]);
+    expect(items(mb)).toEqual(["Ask Lead…", "Pause squad", "Events", "Focus squad (replaces a)", "Restart Lead", "Restart squad", "Suspend squad", "Archive squad"]);
+    expect(doc.body.textContent).not.toContain("task task_");
+    expect(doc.body.textContent).not.toMatch(/\btask a\b/);
+    expect(ma.parentElement.querySelector(".sep")).not.toBeNull();
+    expect(doc.querySelector(".detail .dbar")).toBeNull();
+    expect(doc.querySelector(".detail [data-ev=squad-events]")).toBeNull();
+    // Archive squad is red text on the menu's own background, readable (>= 4.5:1)
+    const arch = [...ma.parentElement.querySelectorAll(".amenu button")].find((x: any) => x.textContent.trim() === "Archive squad") as any;
+    expect(arch.classList.contains("red")).toBe(true);
+    const css = readFileSync(join(REPO, "web/board.html"), "utf8");
+    const v = (n: string) => css.match(new RegExp("--" + n + ":(#[0-9a-f]{6})"))![1];
+    const lum = (h: string) => { const c = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+    const [l1, l2] = [lum(v("red")), lum(v("panel2"))].sort((x, y) => y - x);
+    expect((l1 + 0.05) / (l2 + 0.05)).toBeGreaterThanOrEqual(4.5);
+    expect(css).toMatch(/\.amenu \.btn\.red\{color:var\(--red\);background:transparent/);
+    // opening the menu does not toggle the squad
+    const before = doc.querySelectorAll(".row.squad.open").length;
+    ma.dispatchEvent(new W.MouseEvent("click", { bubbles: true })); await settle();
+    expect(doc.querySelectorAll(".row.squad.open").length).toBe(before);
+    expect(ma.getAttribute("aria-expanded")).toBe("true");
+    const click = (m: any, test: (x: any) => boolean) => { [...m.parentElement.querySelectorAll(".amenu button")].find(test).dispatchEvent(new W.MouseEvent("click", { bubbles: true })); return settle(); };
+    W.confirm = () => true;
+    await click(ma, (x: any) => x.textContent.trim() === "Unfocus squad");
+    mb.dispatchEvent(new W.MouseEvent("click", { bubbles: true })); await settle();
+    await click(mb, (x: any) => x.textContent.startsWith("Focus squad"));
+    await click(mb, (x: any) => x.textContent.trim() === "Pause squad");
+    await click(mb, (x: any) => x.textContent.trim() === "Archive squad");
+    expect(calls.map((c) => [c[0], c[1]])).toEqual([["api/limits", { project: "p", key: "focus_squad", value: null }], ["api/limits", { project: "p", key: "focus_squad", value: "b" }],
+      ["api/pause", { scope: "squad", project: "p", topic: "b" }], ...calls.slice(3)]);
+    expect(calls.length).toBeGreaterThanOrEqual(3);
+  } finally {
+    await run.window.happyDOM.close();
+  }
 });
 
 test("the mounted page: the Builders tile reads seats in use over the total, with the lane line under it", async () => {
   const tileOf = async (h: any, board: any) => {
     const run = await mount(board), doc = run.window.document;
-    expect(run.errors).toEqual([]);
-    const t = [...doc.querySelectorAll(".tile")].find((x: any) => x.querySelector(".tl")?.textContent === "Builders") as any;
-    return { v: t.querySelector(".tv").textContent, d: t.querySelector(".td").textContent, title: t.getAttribute("title") ?? "" };
+    try {
+      expect(run.errors).toEqual([]);
+      const t = [...doc.querySelectorAll(".tile")].find((x: any) => x.querySelector(".tl")?.textContent === "Builders") as any;
+      return { v: t.querySelector(".tv").textContent, d: t.querySelector(".td").textContent, title: t.getAttribute("title") ?? "" };
+    } finally {
+      await run.window.happyDOM.close();
+    }
   };
   const mk = (normal: number, urgent: number, light = 0) => {
     const live = (n: number, p: string, x: U = {}) => Array.from({ length: n }, (_, i) => ({ slug: `${p}${i}`, ...x }));
@@ -233,27 +241,31 @@ test("the mounted page: dim and bright ★ on Flow cards, none on another squad'
     limits: { max_builders: "6", max_light_builders: "2", light_lane_cpu_h: "3", focus_squad: "a" },
   });
   const run = await mount(f.board()), doc = run.window.document, W = run.window;
-  expect(run.errors).toEqual([]);
-  const card = (key: string) => doc.querySelector(`.fcard[data-key="${key}"]`) as any;
-  expect(card("p/a/a2").querySelector(".umark.focus:not(.held)")).not.toBeNull();   // next in line: bright
-  expect(card("p/a/a0").querySelector(".umark.focus.held")).not.toBeNull();         // PR open: dim
-  expect(card("p/b/b1").querySelector(".umark")).toBeNull();
-  // a blocked unit has no Flow card: its row in the open squad carries the dim ★
-  doc.querySelector(".row.squad")!.dispatchEvent(new W.MouseEvent("click", { bubbles: true })); await new Promise((r) => setTimeout(r, 30));
-  const urow = [...doc.querySelectorAll(".detail .u")].find((x: any) => x.textContent.includes("a1")) as any;
-  expect(urow.querySelector(".umark.focus.held")).not.toBeNull();
-  // the card's details window: tier, lane and the ★ line
-  const settle = () => new Promise((r) => setTimeout(r, 30));
-  card("p/a/a0").dispatchEvent(new W.MouseEvent("click", { bubbles: true })); await settle();
-  const runs = doc.querySelector(".ud-runs") as any;
-  expect(runs).not.toBeNull();
-  expect(runs.textContent).toContain("hard");
-  expect(runs.textContent).toContain("light (rule: docs-only)");
-  expect(runs.textContent).toContain("★ focus squad: goes first inside the limit");
-  doc.querySelector(".ud-close")!.dispatchEvent(new W.MouseEvent("click", { bubbles: true })); await settle();
-  card("p/b/b1").dispatchEvent(new W.MouseEvent("click", { bubbles: true })); await settle();
-  expect((doc.querySelector(".ud-runs") as any).textContent).not.toContain("★");
-  expect((doc.querySelector(".ud-runs") as any).textContent).toContain("normal");
+  try {
+    expect(run.errors).toEqual([]);
+    const card = (key: string) => doc.querySelector(`.fcard[data-key="${key}"]`) as any;
+    expect(card("p/a/a2").querySelector(".umark.focus:not(.held)")).not.toBeNull();   // next in line: bright
+    expect(card("p/a/a0").querySelector(".umark.focus.held")).not.toBeNull();         // PR open: dim
+    expect(card("p/b/b1").querySelector(".umark")).toBeNull();
+    // a blocked unit has no Flow card: its row in the open squad carries the dim ★
+    doc.querySelector(".row.squad")!.dispatchEvent(new W.MouseEvent("click", { bubbles: true })); await new Promise((r) => setTimeout(r, 30));
+    const urow = [...doc.querySelectorAll(".detail .u")].find((x: any) => x.textContent.includes("a1")) as any;
+    expect(urow.querySelector(".umark.focus.held")).not.toBeNull();
+    // the card's details window: tier, lane and the ★ line
+    const settle = () => new Promise((r) => setTimeout(r, 30));
+    card("p/a/a0").dispatchEvent(new W.MouseEvent("click", { bubbles: true })); await settle();
+    const runs = doc.querySelector(".ud-runs") as any;
+    expect(runs).not.toBeNull();
+    expect(runs.textContent).toContain("hard");
+    expect(runs.textContent).toContain("light (rule: docs-only)");
+    expect(runs.textContent).toContain("★ focus squad: goes first inside the limit");
+    doc.querySelector(".ud-close")!.dispatchEvent(new W.MouseEvent("click", { bubbles: true })); await settle();
+    card("p/b/b1").dispatchEvent(new W.MouseEvent("click", { bubbles: true })); await settle();
+    expect((doc.querySelector(".ud-runs") as any).textContent).not.toContain("★");
+    expect((doc.querySelector(".ud-runs") as any).textContent).toContain("normal");
+  } finally {
+    await run.window.happyDOM.close();
+  }
 });
 
 test("finished work of the focus squad keeps a muted ★; cancelled and another squad's done units have none (U6)", () => {
