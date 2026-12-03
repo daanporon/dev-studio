@@ -21,7 +21,7 @@ import { exportJson, reimportSquad, render, squadDoc, writtenElsewhere } from ".
 import { PROPOSAL_STATUSES, dropEntry, setProposal, writeSquadDoc, type Answer } from "./proposals.ts";
 import * as questions from "../messages/questions.ts";
 import { clearCancellationWish, sharedBuilder } from "./cancel.ts";
-import { now, open, stateRoot, type Row, type Store } from "../core/store.ts";
+import { dbPath, now, open, stateRoot, type Row, type Store } from "../core/store.ts";
 import { REVALIDATE_WHY, slotted } from "../reconcilers/ready.ts";
 import { unitWishes, withdraw } from "./queued-builder.ts";
 import { intents, pause, type Prerequisite } from "../pause/pause.ts";
@@ -30,7 +30,8 @@ import { rowsMayBeBehind } from "../db/reconcile-mark.ts";
 import { approvedCopyPath } from "../../lib/plan-plain.ts";
 import { openProposal } from "../../board/needs-rules.ts";
 import { proposalFieldError, topicOk } from "./start-rules.ts";
-import { PlanLineError, UNIT_LINE, linksProblem, parsePlanLine, type PlanUnit, type UnitText } from "./plan-lines.ts";
+import { PlanLineError, UNIT_LINE, leadingTicket, linksProblem, parsePlanLine, slugHasTicket, type PlanUnit, type UnitText } from "./plan-lines.ts";
+import { limit } from "../settings/limits.ts";
 
 const DEFAULT = '{"task_id":null,"run_id":null,"lead_wt":null,"members":[],"worktrees":[],"units":[],"leftovers":[],"devenv":null,"cleanup":[],"assignments":[],"repo":null,"host":null,"framing":null,"start":null,"type":"feature","autonomy":"checkpoints","status":"running","waiting_on_you":[],"lfg_assumptions":[],"approved_plans":[],"proposed_squads":[]}';
 
@@ -404,6 +405,21 @@ const waitOff = (us: J[], slug: string, dep: string): J[] => us.map((x) => {
   return n;
 });
 
+// --- tickets ---------------------------------------------------------------------------------------
+// The project owning a state or plan file: <state root>/<project>/squads/<file>. A scratch copy of a state
+// (the plan's dry run) names none, so the plan's path says it.
+function projectOf(path: string): string | null {
+  const squads = dirname(canonPath(resolve(path))), project = dirname(squads);
+  return basename(squads) === "squads" && dirname(project) === canonPath(resolve(stateRoot())) ? basename(project) : null;
+}
+// The project's name when its `ticket_required` setting is on, else null.
+function ticketProject(b: Backend, ...paths: string[]): string | null {
+  const project = b instanceof StoreBackend ? b.project : paths.filter(Boolean).map(projectOf).find((p) => p !== null);
+  if (!project) return null;
+  const store = b instanceof StoreBackend ? b.store : existsSync(dbPath()) ? open() : null;
+  return store && limit(store, project, "ticket_required") === "on" ? project : null;
+}
+
 // --- register-plan ---------------------------------------------------------------------------------
 const squash = (t: string, cap: number) => { const x = t.replace(/\s+/g, " ").trim(); return x.length > cap ? x.slice(0, cap - 1) + "…" : x; };
 // A unit's text is its block: the lines after the unit line up to the next unit line, a heading or `---`.
@@ -455,7 +471,9 @@ function autoslug(id: string, title: string): string {
   const bt = [...title.matchAll(/`(u[0-9]+[a-z]?-[a-z0-9._-]+)`/gi)].map((m) => m[1]).filter((s) => lower(s).startsWith(pfx(id)));
   if (bt.length) return bt[0];
   const k = lower(title.replace(/^\s*\[[^\]]*\]\s*/, "")).replace(/[^a-z0-9]+/g, "-").split("-").filter((x) => x !== "").slice(0, 4).join("-");
-  return (lower(id) + (k === "" ? "" : "-" + k)).slice(0, 32).replace(/-+$/, "");
+  // A leading `[ID]` stays in the slug, so the Builder's branch carries it; the cap grows by what it takes.
+  const ticket = leadingTicket(title), head = ticket ? `${lower(id)}-${ticket}` : lower(id);
+  return (head + (k === "" ? "" : "-" + k)).slice(0, 32 + head.length - id.length).replace(/-+$/, "");
 }
 
 const laneFields = (p: PlanUnit) => (p.lane === null ? {} : { lane: p.lane, ...(p.laneRule === null ? {} : { lane_rule: p.laneRule }) });
@@ -465,12 +483,14 @@ const textFields = (p: PlanUnit) => ({ title: p.title, ...p.text });
 function withoutText(u: J): J { const { title: _t, about: _a, done: _d, check: _c, links: _l, ...rest } = u; return rest; }
 
 // Upsert one unit per unit line of the plan; returns the printed rows and the notes for stderr.
-function registerPlan(st: Doc, planText: string, P: string): { rows: string[]; notes: string[]; ext: { slug: string; ref: string }[] } {
+function registerPlan(st: Doc, planText: string, P: string, ticketFor: string | null): { rows: string[]; notes: string[]; ext: { slug: string; ref: string }[] } {
   const U = unitsOf(st);
   const L = planText.split("\n").flatMap((line, i) => (UNIT_LINE.test(line) ? [{ ...parseLine(i + 1, line), text: unitText(planText.split("\n"), i) }] : []));
   if (!L.length) planError(`no unit lines in ${P} (want \`U<n> — <title> — deps: … — Tier: …\`, conventions/plan-shape.md step d)`);
   const dup = unique(L.map((p) => p.id).filter((id, i, all) => all.indexOf(id) !== i));
   if (dup.length) planError(`unit id ${dup.join(", ")} appears more than once in ${P}`);
+  const bare = ticketFor === null ? [] : L.filter((p) => !leadingTicket(p.title) && !p.text.links?.length);
+  if (bare.length) planError(`ticket_required is on for ${ticketFor}: start each unit's title with its [ID] or add a Link: line under it — ${bare.map((p) => `line ${p.n}: ${planText.split("\n")[p.n - 1].trim()}`).join("; ")}`);
   // Match each plan unit to an existing one: (plan, plan_unit) first, else adopt a legacy unit.
   type M = PlanUnit & { idx: number | null; how: string; slug: J };
   const M: M[] = [];
@@ -766,9 +786,12 @@ function main(argv: string[]): void {
       // relative plan still matches the approval whatever the caller typed.
       const planArg = pos[1] ?? "";
       if (planArg !== "") refusePlanCopy("add-unit", cliPlanPath(planArg), 2);
+      const ticketFor = links.length || slugHasTicket(slug) ? null : ticketProject(b, file, planArg === "" ? "" : cliPlanPath(planArg));
       const reopened = set((d) => {
-        const us = unitsOf(d);
-        d.units = us.some((u) => u?.slug === slug) ? us : [...us, { slug, status: "planned", builder_wt: pos[0] ?? "", plan: planArg === "" ? "" : cliPlanPath(planArg),
+        const us = unitsOf(d), known = us.some((u) => u?.slug === slug);
+        // A slug already registered stays as it is.
+        if (!known && ticketFor !== null) die(2, `squad-state: add-unit: ticket_required is on for ${ticketFor}: '${slug}' has no ticket — pass --link <url> or put the [ID] in the slug (u3-abc-12-fix-the-toast)`);
+        d.units = known ? us : [...us, { slug, status: "planned", builder_wt: pos[0] ?? "", plan: planArg === "" ? "" : cliPlanPath(planArg),
           deps: (pos[2] ?? "").split(",").filter((x) => x !== ""), hold, ...(tier === "" ? {} : { tier }), ...(about === "" ? {} : { about }), ...(links.length ? { links } : {}), ...(ext.length ? { ext_deps: ext } : {}) }];
         return reopenDone(d);
       });
@@ -787,7 +810,8 @@ function main(argv: string[]): void {
       refusePlanCopy("register-plan", planPath);
       try { if (!statSync(planPath).isFile()) throw new Error(); planText = readFileSync(planPath, "utf8"); } catch { return die(1, `squad-state: register-plan: cannot read plan '${a[0]}'`); }
       let reopened: Reopen = { kind: "none" };
-      const res = set((d) => { const r = registerPlan(d, planText, planPath); reopened = reopenDone(d); return r; });
+      const ticketFor = ticketProject(b, file, planPath);
+      const res = set((d) => { const r = registerPlan(d, planText, planPath, ticketFor); reopened = reopenDone(d); return r; });
       for (const n of res.notes) warn(`squad-state: ${n}`);
       reopenNote(reopened);
       // U46: a ref to a squad or unit that does not exist is reported, not refused; the unit waits and the loop raises one card.

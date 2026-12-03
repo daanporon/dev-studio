@@ -657,6 +657,18 @@ A unit can link to your tracker in two ways:
 - **`Link:`**: a line under a unit in the plan, with up to five `http://` or `https://` addresses
   (`conventions/plan-shape.md`). Only these lines reach the Builder.
 
+A leading `[ID]` also stays in the unit's slug (`[ABC-12] Fix the toast` becomes `u3-abc-12-fix-the-toast`), so the
+Builder's branch carries it and a tracker that reads branch names links the two.
+
+To require a ticket on every unit, set `ticket_required`:
+
+```sh
+bin/ds config set your-app limits.conf ticket_required on
+```
+
+A plan with a unit that has neither a leading `[ID]` nor a `Link:` line is then refused before approval, and so is
+an `add-unit` with neither.
+
 Neither the loop nor a Builder changes the ticket itself. Settings: [`settings.md`](settings.md#limits-thresholds-the-board-and-loop-use).
 
 ### Board settings tabs
