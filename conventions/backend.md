@@ -400,8 +400,8 @@ contract backend (U11, "Started" below).
   - **Ledger.** Starts and closes are `orca_calls` rows with the contract verb as `op` (`terminal.create`,
     `terminal.close`), in `LOCK_OPS`, `stopOpen()` and `startInFlight()`. A start lists the terminals
     first: one carrying this row's `DS_GEN` is this start's own (its answer was lost; no second create),
-    and any other in the folder is an old agent's, closed before the new one is made (a crashed member's
-    restart). The line's send is noted (`typed`) before it goes, so a replay never types it twice. A
+    and any other the loop made in the folder (a `gen`) is an old agent's, closed before the new one is made (a
+    crashed member's restart); a terminal with no `gen` (an operator's shell) is never closed. The line's send is noted (`typed`) before it goes, so a replay never types it twice. A
     second start under the same key while one runs is answered busy. Pokes are not ledgered:
     `terminal.send` with `submit`, `turn_started` read as started, `accepted` as accepted.
   - **Pause fence (U35).** Until a start has launched (no terminal of its generation listed), each of its
@@ -412,6 +412,16 @@ contract backend (U11, "Started" below).
     row, so the agent's `DS_GEN` is still the first retry id. A start past its launch (its terminal made,
     or the line `typed`) finishes unchecked, as Orca's `finishLaunched` does, and the pause winds it down.
     Old terminals a refused sweep had not closed yet stay until the replay. `tests/loop/pause-lifecycle.test.ts`.
+  - **Fresh-start guard (U37).** The sweep is Orca's `guardFreshStart`: before its launch, while any old loop
+    terminal may hold an agent mid-turn, it closes nothing and the start is refused `agent_busy` (busy), so
+    `fulfil/member.ts` waits and retries as on Orca. With `state` native an old terminal is busy when
+    `agent.state` answers `working`; with `state` none when `terminal.last_output` is within `chat_quiet_s`; a
+    read that fails counts as busy, and one back at its shell (`at_shell`) or gone (`not_found`) does not. The
+    row goes to state `busy`, unsettled under the same retry id, and `startSent` does not count it. A member
+    start whose fresh process walk (`agent-accounts`, local host only) finds no agent in the folder carries
+    `DS_START_OLD_GONE`, which skips the busy check (`squad/old-gone.ts` `contractGoneEnv`); a walk that fails
+    sets nothing. A replay past its launch and a Studio start (no sweep) are not guarded.
+    `tests/loop/fresh-start-guard.test.ts`.
   - **Finish.** `finish-unit` and `ds finish` know the squad's backend (`DS_BACKEND`, else its loop.db
     row): off Orca there is no Run, so the finish row is the whole finish and no `worker_done` is sent.
   - **Removal (U11c).** Every removal path closes the member's terminals with `terminal.close` (by the
