@@ -1,24 +1,87 @@
 # dev-studio
 
-## What it is
-
 dev-studio runs many topics of work in parallel on your host while you stay in
-control. It runs on Orca. You get a place to think, one board that shows every
+control. Each topic gets a **squad**, a small team of agents that plans, builds,
+reviews and ships it. You get a place to think, one board that shows every
 topic's true state, and questions that reach you instead of getting buried.
 
-- A **squad** is a small team of agents on one topic: a Lead, a Thinker, and
-  Builders, Reviewers and Testers as needed. You talk to its Lead and plan with
-  its Thinker; you never touch its Builders.
-- Your **Studio** is one Claude session per project. You brainstorm, plan, and
-  start, suspend and close squads from it.
-- A **loop** daemon does the acting. It watches Orca and GitHub, starts and
-  restarts members, picks models and accounts, delivers messages and merges PRs,
-  and writes everything the board shows. How it works is in
-  [docs/loop.md](docs/loop.md).
+It is not fire-and-forget by default: you approve plans, you can see and step
+into any topic, and the calls that are yours stay yours.
 
-![The dev-studio board: squads with their pipeline, units and questions](docs/img/board.png)
+![The dev-studio board: what needs you, squads with their units and pipeline, and the flow of PRs](docs/img/board.png)
 
 *The board on a demo project (all data fake).* [See the whole board](docs/img/board-full.png).
+
+## What you get
+
+**One cockpit and one board**\
+Your Studio is one agent session per project: brainstorm there, and start,
+suspend and close squads. The web board shows each squad's units, PRs and spend,
+puts what waits on you under **Needs you**, and lets you chat with a squad member.\
+→ [Read the board](docs/USAGE.md#read-the-board)
+
+**Plans you approve before anything builds**\
+You talk a topic through with the squad's Thinker, which turns it into a plan of
+units, one PR each, in build order. At the default autonomy nothing is built until
+you approve it; an `lfg` squad skips that step and logs its assumptions.\
+→ [A full run of one topic](docs/how-it-works.md#a-full-run-of-one-topic)
+
+**Questions that reach you**\
+A stuck member asks its Lead, which answers, asks the Thinker, or asks you, with
+options and a recommendation. The other way round, `ds ask` or the board's
+Questions page puts a question to a running member and keeps the answer.\
+→ [Answer questions](docs/USAGE.md#answer-questions) ·
+[Ask an agent](docs/USAGE.md#ask-an-agent)
+
+**Squads that build, review, test and ship**\
+Builders work in parallel, one worktree per unit. In the default ship mode each one
+gets an independent code review, opens its PR and is poked until it is merge-ready;
+a Tester runs scenarios when worthwhile, and a **Try it** page tells you how to check.\
+→ [Ship modes](docs/settings.md#ship-mode-how-finished-work-reaches-its-target) ·
+[Try it page](docs/USAGE.md#try-it-page-and-the-documents-box)
+
+**Many accounts, agents and models**\
+Claude, Codex and Muse, with a model and fallbacks per role and harder units on
+stronger models. The loop picks an account with room, switches or parks a worker
+that hits a limit, and shows usage, resets and token spend.\
+→ [Models and accounts](docs/how-it-works.md#models-and-accounts) ·
+[Accounts](docs/USAGE.md#accounts)
+
+**It runs itself and recovers**\
+A loop daemon starts and restarts members, delivers messages and reads PRs, with a
+watchdog to bring it back. Pause, suspend and resume squads, restart a wedged role,
+and update dev-studio under running squads.\
+→ [The loop](docs/how-it-works.md#the-loop-what-runs-on-its-own) ·
+[Recover a role](docs/USAGE.md#recover-a-wedged-or-dead-role) ·
+[Updating](docs/USAGE.md#updating-and-reloading-running-squads)
+
+**More than one machine and backend**\
+Each project runs on Orca (the default), `orca-lite`, tmux or herdr. A side host
+takes Builders, Testers and Researchers when the main host is full, while the board
+and every decision stay on the main one.\
+→ [Which backend to pick](docs/USAGE.md#which-backend-to-pick) ·
+[Join a side host](docs/USAGE.md#join-a-side-host)
+
+**Memory across restarts**\
+The Studio, Leads, Thinkers and Builders keep a journal, so a fresh session picks
+up where the old one stopped. Roles leave per-project notes for the next one, and
+squads write lessons into the project's `docs/solutions/`.\
+→ [The pieces](docs/how-it-works.md#the-pieces) ·
+[Learnings](docs/USAGE.md#learnings)
+
+**Reach it from anywhere**\
+Let an MCP client read the board and act for you, have roles list the servers they
+host on it with `ds expose`, and turn on a morning brief of what needs you and
+what each squad did.\
+→ [MCP client](docs/USAGE.md#connect-an-mcp-client) ·
+[Morning brief](docs/USAGE.md#morning-brief)
+
+**Safe by default**\
+A scope change, parking work, closing a squad, or anything about cost, secrets or
+access is never a squad's call alone, even on `lfg`. In Claude role worktrees that
+`/ds-update` has armed, a guard hook blocks broad process kills. `ds doctor` checks a host.\
+→ [Autonomy](docs/settings.md#autonomy-checkpoints-vs-fire-and-forget) ·
+[`ds doctor`](docs/USAGE.md#is-this-host-ready-ds-doctor)
 
 ## Install
 
@@ -36,7 +99,7 @@ cd dev-studio
 `~/.claude/commands`, installs the skills the squad members use, and starts the
 loop with a per-minute watchdog that restarts it. `bin/host/install.sh --check`
 changes nothing and fails when the loop or its watchdog is missing. Prerequisites
-and fixes → [docs/USAGE.md](docs/USAGE.md).
+and fixes → [docs/USAGE.md](docs/USAGE.md#prerequisites).
 
 ## Your first squad
 
@@ -44,39 +107,35 @@ and fixes → [docs/USAGE.md](docs/USAGE.md).
    dev-studio if needed, starts the loop, adds the project and brings up its Studio
    and board. Add `--label <name>` to name the project and `--backend
    <orca|orca-lite|tmux|herdr>` to pick where it runs (default `orca`).
-2. Open the `ds-<project>-studio` worktree in the Orca UI.
+2. Open the `ds-<project>-studio` worktree in the Orca UI (on another backend, see
+   [Start a project on a backend](docs/USAGE.md#start-a-project-on-a-backend)).
 3. In the Studio: `/ds-start-squad <topic>`. The loop creates the squad.
 4. Talk the topic through with the squad's Thinker, then approve its plan.
-   Nothing builds before you approve.
 5. Watch it on the board, and answer questions there or in the terminal.
+6. When the squad is done, try its work and close it.
 
-Each project picks how finished work lands (`ce-pipeline`, `no-mistakes`,
-`direct-PR` or `local-only`) in [docs/settings.md](docs/settings.md).
-
-## The board
-
-`/ds-board` in the Studio prints it; `~/.dev-studio/bin/board/board.sh <project>
---serve` serves the web board. It reads the loop's database and shows:
-
-- every squad's phase, pipeline, units, PRs and spend;
-- **Needs you**: the questions and alerts waiting on you, each with options and
-  a recommendation;
-- the accounts, their limits and resets, and the host's load;
-- a banner when the host's dev-studio checkout is behind (`/ds-update`).
-
-Writes from the web board (answers, settings, starting a squad) become requests
-the loop carries out.
+`/ds-board` in the Studio prints the board; `~/.dev-studio/bin/board/board.sh
+<project> --serve` serves the web one. Each project picks how finished work lands
+(`ce-pipeline`, `no-mistakes`, `direct-PR` or `local-only`) in
+[docs/settings.md](docs/settings.md#ship-mode-how-finished-work-reaches-its-target).
 
 ## Commands
+
+Slash commands you type in the Studio:
 
 | Command | Does |
 |---|---|
 | `/ds-start-squad <topic>` | Start a squad on a topic |
 | `/ds-board` | Show the board |
-| `/ds-q` | Answer a squad's open questions |
+| `/ds-q` | Answer a squad's open questions (typed in its Lead or Thinker, not the Studio) |
+| `/ds-pause`, `/ds-resume` | Stop work and keep its worktrees, then carry on |
+| `/ds-suspend <topic>` | Remove a squad's worktrees, keep its state and branches |
+| `/ds-restart` | Start roles fresh: a project, a squad or one role |
+| `/ds-close-squad <topic>` | Close a finished squad |
+| `/ds-roles`, `/ds-limits`, `/ds-accounts` | Change models, limits and accounts |
 | `/ds-update` | Pull dev-studio and bring running squads up to date |
 
-All commands → [docs/USAGE.md](docs/USAGE.md).
+All commands → [docs/USAGE.md](docs/USAGE.md#commands-and-skills).
 
 ## Docs
 
@@ -89,7 +148,7 @@ All commands → [docs/USAGE.md](docs/USAGE.md).
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE). dev-studio runs on Orca, which is the only backend it supports today.
+MIT. See [LICENSE](LICENSE).
 
 ## Reporting a security issue
 
