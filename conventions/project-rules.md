@@ -30,7 +30,9 @@ How they reach a role:
 - They are part of the instruction fingerprint, so an edit makes a running role's next watch tick
   say `INSTRUCTIONS: changed` and name them.
 - A reload typed into a role's terminal names them.
-- A worker on a side host cannot read main's files, so it is not given them.
+- A worker on a side host cannot read main's files, so its start spec names a command instead of the
+  paths: `bin/role/rules.sh <project> <role> print`, which reaches main and prints both files. Neither a
+  watch tick after an edit nor a typed reload tells it: it sees the new text when it runs the command again.
 
 A rules file can point at the repo's own rules, for example: "read `<path>` fresh from origin/main
 before you start, grow, pause or hand off a ticket". A project without the folder sees no change.

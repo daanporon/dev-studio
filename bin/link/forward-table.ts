@@ -13,7 +13,7 @@
 // Main's checks, in order (checkCall): the member row is this link's host's, its generation is current ("you were
 // replaced" otherwise, no row written), the command is listed as forward for that member's role, and the call
 // names no other identity or scope: no --state, --as or --from, no --project, --squad or --topic but the member's
-// own, and a journal, notes, finish, reload or checkpoint target only inside the member's own project, squad and
+// own, and a journal, notes, rules, finish, reload or checkpoint target only inside the member's own project, squad and
 // unit; expose and unexpose need the member row's worktree (u7b). The caller is the member row, never an argument: main runs the call with DS_LINK_WT, the row's worktree id,
 // which toplevel() (squad/exposed.ts) returns in place of main's own folder.
 import type { Row, Store } from "../loop/core/store.ts";
@@ -38,9 +38,9 @@ export const STDIN_MAX = 256 * 1024;
 // kill guard and rewake hooks (the rewake hook's watch.sh call is itself split), the start-hook gate, stop-mine
 // (processes under this worktree), the contract adapter (`current` is `local::<worktree>`, KTD9) and the review
 // (a headless session on this worktree; its receipt stays in the worktree and its row goes up as observed_reviews).
-const PURE = ["msg", "send-role-ts", "journal-ts", "notes-ts", "finish", "expose", "unexpose", "exposed", "leak-words", "reload", "ds-feedback-ts",
+const PURE = ["msg", "send-role-ts", "journal-ts", "notes-ts", "rules-ts", "finish", "expose", "unexpose", "exposed", "leak-words", "reload", "ds-feedback-ts",
   "ship-mode-ts", "orch-ts", "pause-checkpoint-ts"] as const;
-const WRAPPERS = ["journal", "notes", "send-role", "help"] as const;
+const WRAPPERS = ["journal", "notes", "rules", "send-role", "help"] as const;
 const ON_SIDE = ["stop-mine", "contract-backend", "hook-gate", "no-broad-kill-hook-ts", "rewake-hook-ts", "doctor"] as const;
 const ROW: Record<string, Kind> = Object.fromEntries([...PURE.map((c) => [c, "forward"]), ...[...WRAPPERS, ...ON_SIDE].map((c) => [c, "local"]),
   ["watch-ts", "split"], ["picker-hook-ts", "split"]]);
@@ -74,6 +74,7 @@ const VALUED: Record<string, string[]> = {
   "send-role-ts": ["project", "from", "wait"],
   "journal-ts": [],
   "notes-ts": [],
+  "rules-ts": [],
   expose: ["note", "stop", "ports", "project", "topic", "owner"],
   unexpose: ["project", "topic", "owner"],
   exposed: ["project", "topic"],
@@ -157,6 +158,9 @@ export function checkCall(s: Store, host: string, call: Call): Checked {
   } else if (cmd === "notes-ts") {
     const [p, r] = pos;
     if (p !== undefined && (dsLabel(p) !== project || r !== role)) return refuse(`notes from a side host are only ${project} ${role}`);
+  } else if (cmd === "rules-ts") {
+    const [p, r] = pos;
+    if (p !== undefined && (dsLabel(p) !== project || r !== role)) return refuse(`rules from a side host are only ${project} ${role}`);
   } else if (cmd === "finish") {
     const unit = pos[0];
     if (unit !== undefined && unit !== "list" && unit !== "-" && !ownUnit(s, m, role, unit)) return refuse(`a finish from a side host is only for this member's own unit, not '${unit}'`);

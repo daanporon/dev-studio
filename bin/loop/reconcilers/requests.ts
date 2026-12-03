@@ -48,7 +48,7 @@ export function rolePrompt(store: Store, m: { project: string; squad: string; ro
 export function roleSpec(project: string, role: string, topic: string, run: string, state: string, spec = "", extra = "", side = false, rulesState?: string): string {
   const root = side ? SIDE_ROOT : ROOT;
   let s = spec || `Work the assigned unit of squad ${topic} as the ${role}. Read ${root}/AGENTS.md and ${root}/roles/${role}.md. Squad run=${run} ${side ? "squad" : "state"}=${state}.`;
-  s = withRoleNotes(role, s, { root, project: side ? null : project, state: rulesState });
+  s = withRoleNotes(role, s, { root, project, side, state: rulesState });
   if (side) s += ` ${SIDE_NOTE}`;
   if (extra) s += ` ${extra}`;
   s += ` ${NO_HEARTBEAT_NOTE} ${notesNote({ project, role }, root)}${standingNote(role)}`;
