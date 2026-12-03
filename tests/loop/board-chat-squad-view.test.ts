@@ -66,7 +66,7 @@ test("full screen shows the squad column and the panel: units with PR links, oth
     await t.click(t.$(".chat-fullbtn"));
     expect(t.column().map((x) => x.querySelector(".chat-swlabel").textContent)).toEqual(["Studio", "alpha", "beta"]);
     expect(t.column().map((x) => x.getAttribute("aria-current"))).toEqual([null, "true", null]);
-    expect(t.column()[1].querySelector(".msg-badge").textContent).toBe("2");
+    expect(t.column()[1].querySelector(".msg-badge")).toBeNull();
     expect(t.all(".chat-panel .chat-utitle").map((x) => x.textContent)).toEqual(["U1: the first unit", "U2: the second unit"]);
     expect(t.all(".chat-panel .chat-unit .ust").map((x) => x.textContent)).toEqual(["dispatched", "planned"]);
     const tied = t.$(".chat-panel .chat-unit a.prchip");
@@ -159,12 +159,15 @@ test("the panel's fold is kept in chat:panel; Open on board closes the chat; bel
   } finally { await n.close(); }
 });
 
-test("a tab's mail count and a Mail row open that member's inbox over the chat; Esc closes only the inbox", async () => {
+test("a Mail row opens that member's inbox over the chat, with no mail number in the chat; Esc closes only the inbox", async () => {
   const t = await open({}, { "chat:full": true });
   try {
     await t.squadChat("alpha");
     const inbox = "api/messages?project=fixture&topic=alpha&wt=wt-ab";
-    await t.click(await t.until(() => t.$(".chat-tab .chat-mail"), "the tab badge"));
+    const rows = await t.until(() => { const l = t.all(".chat-panel .chat-mailrow"); return l.length ? l : null; }, "the Mail rows");
+    expect(rows.map((x) => x.querySelector(".chat-swlabel").textContent)).toEqual(["builder-u1"]);
+    expect(t.$(".chat-modal .msg-badge")).toBeNull();
+    await t.click(rows[0]);
     await t.until(() => t.r.urls.some((u) => u.startsWith(inbox)), "the inbox request");
     expect(t.$(".chat-over .mhd").textContent).toContain("builder-u1");
     expect(t.shownTab()).toBe("thinker");
@@ -172,16 +175,7 @@ test("a tab's mail count and a Mail row open that member's inbox over the chat; 
     await t.key("Escape");
     expect(t.$(".chat-over")).toBeNull();
     expect(t.$(".chat-modal")).not.toBeNull();
-    await t.click(t.$(".chat-sqbtn"));
-    await t.click(t.$(".chat-tab .chat-mail"));
-    expect(t.$(".chat-sqbtn").getAttribute("aria-expanded")).toBe("false");   // no switcher menu left over the inbox
-    await t.key("Escape");
-    expect(t.$(".chat-over")).toBeNull();
-    const rows = t.all(".chat-panel .chat-mailrow");
-    expect(rows.map((x) => x.querySelector(".chat-swlabel").textContent)).toEqual(["builder-u1"]);
-    expect(rows[0].querySelector(".msg-badge").textContent).toBe("2");
     await t.click(rows[0]);
-    expect(t.$(".chat-over .mhd").textContent).toContain("builder-u1");
     await t.click(t.$(".chat-over .modal"));   // a click outside
     expect(t.$(".chat-over")).toBeNull();
     expect(t.$(".chat-modal")).not.toBeNull();
@@ -191,14 +185,12 @@ test("a tab's mail count and a Mail row open that member's inbox over the chat; 
   } finally { await t.close(); }
 });
 
-test("on a phone the tab's mail count opens the inbox too", async () => {
+test("on a phone the chat shows no mail number", async () => {
   const t = await open({ phone: true, wide: false });
   try {
     await t.squadChat("alpha");
-    await t.click(await t.until(() => t.$(".chat-tab .chat-mail"), "the tab badge"));
-    await t.until(() => t.r.urls.some((u) => u.startsWith("api/messages?project=fixture&topic=alpha&wt=wt-ab")), "the inbox request");
-    expect(t.$(".chat-over .modal")).not.toBeNull();
-    expect(t.shownTab()).toBe("thinker");
+    await t.until(() => t.$(".chat-tab"), "the tabs");
+    expect(t.$(".chat-modal .msg-badge")).toBeNull();
     expect(t.$(".chat-side")).toBeNull();
     expect(t.$(".chat-modal .mhd .squad-menu")).toBeNull();
   } finally { await t.close(); }
