@@ -53,11 +53,15 @@ test("no side host: no sides or worst, no section headings, a pending host chang
   const after = f.board().machine;
   expect(after).toEqual(before);
   const r = await mount(f.board());
-  expect(r.errors).toEqual([]);
-  expect(r.root.querySelector("#machine")).not.toBeNull();
-  expect(r.root.querySelectorAll("#machine .mhost, #machine .mhost-line").length).toBe(0);
-  expect(r.root.querySelectorAll(".mhost-name").length).toBe(0);
-  expect(r.root.querySelectorAll("#machine .mtop").length).toBe(1);
+  try {
+    expect(r.errors).toEqual([]);
+    expect(r.root.querySelector("#machine")).not.toBeNull();
+    expect(r.root.querySelectorAll("#machine .mhost, #machine .mhost-line").length).toBe(0);
+    expect(r.root.querySelectorAll(".mhost-name").length).toBe(0);
+    expect(r.root.querySelectorAll("#machine .mtop").length).toBe(1);
+  } finally {
+    await r.window.happyDOM.close();
+  }
 });
 
 test("side hosts: main first then by name, each from its own rows, newer side rows never become main's", async () => {
@@ -87,15 +91,19 @@ test("side hosts: main first then by name, each from its own rows, newer side ro
   expect(renderText(f.board())).toContain("MACHINE  load 5");
 
   const r = await mount(f.board());
-  expect(r.errors).toEqual([]);
-  expect(sections(r.root)).toEqual(["main", "alpha", "zed"]);
-  expect(r.root.querySelectorAll("#machine .mtop").length).toBe(3);
-  expect(r.root.querySelectorAll("#machine .ucard").length).toBe(3);
-  const alpha = r.root.querySelector("#machine .mhost")!;
-  expect(alpha.querySelector(".mhost-line")!.textContent).toContain("load 0.3× cores");
-  expect(alpha.querySelector(".mhost-line")!.textContent).toContain("mem 25%");
-  expect(alpha.querySelector(".mtop")!.textContent).toContain("left over · alpha");
-  expect(alpha.querySelector(".mtop")!.textContent).not.toContain("zed");
+  try {
+    expect(r.errors).toEqual([]);
+    expect(sections(r.root)).toEqual(["main", "alpha", "zed"]);
+    expect(r.root.querySelectorAll("#machine .mtop").length).toBe(3);
+    expect(r.root.querySelectorAll("#machine .ucard").length).toBe(3);
+    const alpha = r.root.querySelector("#machine .mhost")!;
+    expect(alpha.querySelector(".mhost-line")!.textContent).toContain("load 0.3× cores");
+    expect(alpha.querySelector(".mhost-line")!.textContent).toContain("mem 25%");
+    expect(alpha.querySelector(".mtop")!.textContent).toContain("left over · alpha");
+    expect(alpha.querySelector(".mtop")!.textContent).not.toContain("zed");
+  } finally {
+    await r.window.happyDOM.close();
+  }
 });
 
 test("the tile and summary name the worst host; a stale side host shows its age and never counts", async () => {
@@ -113,18 +121,22 @@ test("the tile and summary name the worst host; a stale side host shows its age 
   expect(m.sides.find((x: any) => x.host === "newbie")).toMatchObject({ stale: true, observed_at: null, age_s: null });
 
   const r = await mount(f.board());
-  expect(r.errors).toEqual([]);
-  const name = r.root.querySelector(".mhost-name")!;
-  expect(name.textContent).toBe("alpha");
-  const t = name.closest(".tile")!.textContent!;
-  expect(t).toContain("Machine");
-  expect(t).toContain("1.6×");
-  expect(r.root.querySelector("#machine > summary")!.textContent).toContain("alpha · load 1.6× cores");
-  const hosts = [...r.root.querySelectorAll("#machine .mhost")];
-  expect(hosts.map((h) => h.querySelector("b")!.textContent)).toEqual(["alpha", "beta", "newbie"]);
-  expect(hosts[1].textContent).toBe("beta no fresh sample: last one 10m ago");
-  expect(hosts[2].textContent).toBe("newbie no sample yet");
-  expect(hosts[1].querySelector(".mtop, .ucard")).toBeNull();
+  try {
+    expect(r.errors).toEqual([]);
+    const name = r.root.querySelector(".mhost-name")!;
+    expect(name.textContent).toBe("alpha");
+    const t = name.closest(".tile")!.textContent!;
+    expect(t).toContain("Machine");
+    expect(t).toContain("1.6×");
+    expect(r.root.querySelector("#machine > summary")!.textContent).toContain("alpha · load 1.6× cores");
+    const hosts = [...r.root.querySelectorAll("#machine .mhost")];
+    expect(hosts.map((h) => h.querySelector("b")!.textContent)).toEqual(["alpha", "beta", "newbie"]);
+    expect(hosts[1].textContent).toBe("beta no fresh sample: last one 10m ago");
+    expect(hosts[2].textContent).toBe("newbie no sample yet");
+    expect(hosts[1].querySelector(".mtop, .ucard")).toBeNull();
+  } finally {
+    await r.window.happyDOM.close();
+  }
 });
 
 test("each section is levelled by its own host's lines, never main's (U25's per-host machine keys)", () => {

@@ -109,14 +109,18 @@ test("the mounted page: the Builders tile is red with ⛔ host brake, the queued
   const id = (f.s.get("members", { project: "p", squad: "one", role: "builder", suffix: "a2" }) as Row).id;
   f.s.upsert("picks", { member: id }, { project: "p", squad: "one", role: "builder", tier: "standard", reason: "WAIT host: load 153% ≥ crit 150%", slot: 0, picked_at: NOW });
   const run = await mount(f.board()), doc = run.window.document;
-  expect(run.errors).toEqual([]);
-  const tile = [...doc.querySelectorAll(".tile")].find((x: any) => x.querySelector(".tl")?.textContent === "Builders") as any;
-  expect(tile.className).toContain("crit");
-  expect(tile.querySelector(".td").textContent).toContain("⛔ host brake");
-  const banner = doc.querySelector("#flow-brake") as any;
-  expect(banner.textContent).toContain("Host brake holding 1 start: load 153.3% ≥ crit 150% (machine_load_crit_pct) · builder_host_brake");
-  expect(banner.querySelector("button")).not.toBeNull();
-  expect(doc.querySelector('[data-group="waiting for the host"] .fgl')?.textContent).toBe("for the host");
+  try {
+    expect(run.errors).toEqual([]);
+    const tile = [...doc.querySelectorAll(".tile")].find((x: any) => x.querySelector(".tl")?.textContent === "Builders") as any;
+    expect(tile.className).toContain("crit");
+    expect(tile.querySelector(".td").textContent).toContain("⛔ host brake");
+    const banner = doc.querySelector("#flow-brake") as any;
+    expect(banner.textContent).toContain("Host brake holding 1 start: load 153.3% ≥ crit 150% (machine_load_crit_pct) · builder_host_brake");
+    expect(banner.querySelector("button")).not.toBeNull();
+    expect(doc.querySelector('[data-group="waiting for the host"] .fgl')?.textContent).toBe("for the host");
+  } finally {
+    await run.window.happyDOM.close();
+  }
 });
 
 test("the mounted page: the Builders tile tooltip names all six holders with why", async () => {
@@ -125,11 +129,15 @@ test("the mounted page: the Builders tile tooltip names all six holders with why
   for (const [sq, slug, st] of [["one", "a1", "working"], ["one", "a2", "idle"], ["two", "b1", "working"], ["two", "b2", "working"], ["two", "b3", "working"], ["one", "a3", "working"]] as const) f.live(sq, slug, st);
   for (const slug of ["b1", "b2", "b3"]) f.resuming("two", slug);
   const run = await mount(f.board()), doc = run.window.document;
-  expect(run.errors).toEqual([]);
-  const tile = [...doc.querySelectorAll(".tile")].find((x: any) => x.querySelector(".tl")?.textContent === "Builders") as any;
-  expect(tile.querySelector(".tv").textContent).toBe("6/6");
-  const title = tile.getAttribute("title") ?? "";
-  for (const h of ["one/a1 — working", "one/a2 — idle", "two/b1 — working", "two/b2 — working", "two/b3 — working", "one/a3 — working"]) expect(title).toContain(h);
+  try {
+    expect(run.errors).toEqual([]);
+    const tile = [...doc.querySelectorAll(".tile")].find((x: any) => x.querySelector(".tl")?.textContent === "Builders") as any;
+    expect(tile.querySelector(".tv").textContent).toBe("6/6");
+    const title = tile.getAttribute("title") ?? "";
+    for (const h of ["one/a1 — working", "one/a2 — idle", "two/b1 — working", "two/b2 — working", "two/b3 — working", "one/a3 — working"]) expect(title).toContain(h);
+  } finally {
+    await run.window.happyDOM.close();
+  }
 });
 
 // board-shows-host-brake U3: the Flow holds one card outside Queued for each Builder seat holder.
