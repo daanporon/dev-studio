@@ -1,4 +1,4 @@
-// mcp-tools.test.ts — hermes-dev-studio-mcp U3 (KTD5, KTD7): the eight MCP tools and the JSON-RPC handler, in
+// mcp-tools.test.ts — hermes-dev-studio-mcp U3 (KTD5, KTD7): the nine MCP tools and the JSON-RPC handler, in
 // process on a fixture state (tests/loop/mcp-fixture.ts). The reads come from the board's code, the writes file
 // the board's requests with via mcp:<client>, a read-only client gets only the reads, and agent text is redacted.
 import { afterEach, describe, expect, test } from "bun:test";
@@ -8,6 +8,7 @@ import { join } from "node:path";
 import type { Row, Store } from "../../bin/loop/core/store.ts";
 import { askTarget, askText } from "../../bin/loop/messages/asked.ts";
 import { askCore } from "../../bin/board/operator-writes.ts";
+import { dismissProjectProposal, fileProjectProposal, projectProposal, startProjectProposal } from "../../bin/loop/squad/project-proposals.ts";
 import { reply } from "../../bin/loop/messages/messages.ts";
 import { callTool, listTools, TOOLS } from "../../bin/mcp/tools.ts";
 import { handle, INTERNAL_ERROR, INVALID_PARAMS, INVALID_REQUEST, METHOD_NOT_FOUND, VERSIONS } from "../../bin/mcp/protocol.ts";
@@ -21,12 +22,13 @@ const call = (root: string, name: string, args: Record<string, unknown> = {}, re
 const req = (s: Store, id: number) => s.db.query("SELECT * FROM requests WHERE id = ?").get(id) as Row;
 
 describe("mcp tools", () => {
-  test("tools/list: eight tools for a full client, the four reads for a read-only one", () => {
-    expect(listTools(false).map((t) => t.name)).toEqual(["overview", "questions", "squad", "answer", "chat", "start_squad", "ask", "asked"]);
+  test("tools/list: nine tools for a full client, the four reads for a read-only one", () => {
+    expect(listTools(false).map((t) => t.name)).toEqual(["overview", "questions", "squad", "answer", "chat", "start_squad", "propose_squad", "ask", "asked"]);
     expect(listTools(true).map((t) => t.name)).toEqual(["overview", "questions", "squad", "asked"]);
     for (const t of listTools(false)) expect(t.inputSchema.type).toBe("object");
     // The write tools tell the client to relay only the operator's words.
-    for (const t of TOOLS.filter((x) => x.write)) expect(t.description).toContain("Relay only what the operator told you in their own words");
+    expect(TOOLS.find((t) => t.name === "propose_squad")!.description).toContain("your own suggestion, which waits on the board for the operator");
+    for (const t of TOOLS.filter((x) => x.write && x.name !== "propose_squad")) expect(t.description).toContain("Relay only what the operator told you in their own words");
   });
 
   test("overview: projects, squads with units left and questions, questions open in total", () => {
@@ -119,12 +121,52 @@ describe("mcp tools", () => {
     expect(JSON.parse(String(req(s, r.request).payload))).toMatchObject({ proposal: { topic: "sq", id: "p1" }, by: VIA });
   });
 
+  test("propose_squad files a proposal from mcp:hermes and starts nothing; a bad field is a refusal", () => {
+    const { root, s } = fx();
+    const r = call(root, "propose_squad", { project: "demo", text: "tidy the logs", slug: "tidy-logs", start: "fix" });
+    expect(r.structuredContent).toEqual({ ok: true, id: "c1", status: "proposed", note: "nothing starts until the operator presses Start on the board" });
+    expect(projectProposal(s.db, "demo", "c1")).toMatchObject({ from: VIA, slug: "tidy-logs", framing: "tidy the logs", type: "feature", start: "fix", autonomy: "checkpoints", status: "proposed" });
+    expect(s.db.query("SELECT COUNT(*) AS n FROM requests").get()).toEqual({ n: 0 });
+    for (const [args, why] of [[{ project: "nope", text: "x" }, "no project nope"], [{ project: "demo", text: "  " }, "empty"],
+      [{ project: "demo", text: "x", slug: "Not A Slug" }, "Not A Slug"], [{ project: "demo", text: "x", type: "chore" }, "type must be one of"],
+      [{ project: "demo", text: "x", type: "testing", start: "fix" }, "a testing squad has no start"]] as const) {
+      const bad = call(root, "propose_squad", args);
+      expect(bad.isError).toBe(true);
+      expect(bad.content[0].text).toContain(why);
+    }
+    // A project-level proposal is started on the board only.
+    expect(call(root, "start_squad", { project: "demo", text: "tidy the logs", proposal: { topic: "", id: "c1" } })).toMatchObject({ isError: true });
+    expect(s.db.query("SELECT COUNT(*) AS n FROM project_proposals").get()).toEqual({ n: 1 });
+  });
+
+  test("overview lists the client's own proposals: open ones however old, started and dismissed ones for 7 days", () => {
+    const { root, s } = fx();
+    const mine = (args: Record<string, unknown>) => call(root, "propose_squad", { project: "demo", ...args }).structuredContent.id as string;
+    const listed = (via = VIA) => (callTool("overview", {}, { via, readOnly: false, root }) as any).structuredContent.projects
+      .map((p: any) => [p.project, p.proposals]);
+    const a = mine({ text: "one", slug: "one" }), b = mine({ text: "two" }), old = mine({ text: "three" });
+    fileProjectProposal(s, "demo", { framing: "theirs" }, "mcp:other");
+    s.db.run("UPDATE project_proposals SET created_at = 1, updated_at = 1 WHERE id = ?", [old]);
+    const open = (id: string, slug: string | null) => ({ id, slug, status: "proposed", spawned_as: null, why: null });
+    expect(listed()).toEqual([["demo", [open(a, "one"), open(b, null), open(old, null)]], ["other", []]]);
+    startProjectProposal(s, "demo", a, "one-squad");
+    dismissProjectProposal(s, "demo", b, "not this week");
+    expect(listed()[0][1]).toEqual([{ id: a, slug: "one", status: "spawned", spawned_as: "one-squad", why: null },
+      { id: b, slug: null, status: "dismissed", spawned_as: null, why: "not this week" }, open(old, null)]);
+    expect(listed("mcp:other")[0][1]).toEqual([expect.objectContaining({ status: "proposed" })]);
+    expect(listed("mcp:other")[0][1]).toHaveLength(1);
+    // Eight days after the operator acted, only the open one is left.
+    s.db.run("UPDATE project_proposals SET updated_at = updated_at - ? WHERE id IN (?, ?)", [8 * 86400, a, b]);
+    expect(listed()[0][1]).toEqual([open(old, null)]);
+  });
+
   test("a read-only client is refused every write tool", () => {
     const { root, s } = fx();
     for (const [name, args] of [["answer", { project: "demo", squad: "sq", id: "plan-x", answer: "ok" }], ["chat", { project: "demo", squad: "sq", role: "lead", text: "x" }],
-      ["start_squad", { project: "demo", text: "x" }], ["ask", { project: "demo", squad: "sq", text: "x" }]] as const)
-      expect(call(root, name, args, true)).toMatchObject({ isError: true, content: [{ text: "this client is read-only: it can't answer, chat, ask or start a squad" }] });
+      ["start_squad", { project: "demo", text: "x" }], ["propose_squad", { project: "demo", text: "x" }], ["ask", { project: "demo", squad: "sq", text: "x" }]] as const)
+      expect(call(root, name, args, true)).toMatchObject({ isError: true, content: [{ text: "this client is read-only: it can't answer, chat, ask, or start or propose a squad" }] });
     expect(s.db.query("SELECT COUNT(*) AS n FROM requests").get()).toEqual({ n: 0 });
+    expect(s.db.query("SELECT COUNT(*) AS n FROM project_proposals").get()).toEqual({ n: 0 });
     expect(s.db.query("SELECT COUNT(*) AS n FROM messages WHERE kind = 'question'").get()).toEqual({ n: 0 });
     expect(call(root, "overview", {}, true).isError).toBeUndefined();
   });
