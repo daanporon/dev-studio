@@ -384,3 +384,69 @@ test("a window the Overview opens lies over the chat, and Esc closes only that w
     expect(t.$(".chat-modal")).toBeNull();
   } finally { await t.close(); }
 });
+
+test("from the Overview: Settings and the event log close the chat; Esc closes only a window on the squad page; Start… lies over the chat", async () => {
+  const proposed = { ...ALPHA, proposals: [{ id: "p1", topic: "next-thing", from: "lead", framing: "do the next thing", repo_ok: true }] };
+  const over = { squads: [proposed, BETA] };
+  const inOverview = async () => {
+    const t = await open({}, { "chat:full": true }, over);
+    await t.squadChat("alpha");
+    await t.click(t.tabs()[0]);
+    return t;
+  };
+  const t = await inOverview();
+  try {
+    await t.click(t.$(".chat-ov .prop-dismiss"));
+    expect(t.$(".chat-ov .modal")).not.toBeNull();
+    await t.key("Escape");
+    expect(t.$(".chat-ov")).not.toBeNull();
+    if (t.$(".chat-ov .modal")) await t.click(t.$(".chat-ov .modal .mclose"));
+    await t.click(t.$(".chat-ov .prop-start"));
+    expect(t.$(".modal.startsq").className).toContain("lifted");
+    await t.key("Escape", t.$(".modal.startsq textarea"));
+    expect(t.$(".chat-modal")).not.toBeNull();
+    t.w.dispatchEvent(new t.w.CustomEvent("ds-evlog", { detail: {} }));
+    await t.wait();
+    expect(t.$(".chat-modal")).toBeNull();
+  } finally { await t.close(); }
+  const s = await inOverview();
+  try {
+    s.w.location.hash = "#settings";
+    await s.wait(80);
+    expect(s.$(".chat-modal")).toBeNull();
+  } finally { await s.close(); }
+});
+
+test("a window left under the chat stays under it when the Overview opens another", async () => {
+  const asked = { id: "q1", text: "Which of the two?", since: now - 60 };
+  const waiting = { ...ALPHA, questions: [asked] };
+  const t = await open({}, { "chat:full": true }, { squads: [waiting, BETA], needs_you: [{ ...asked, label: "fixture", project: "fixture", squad: "alpha", kind: "question", question: asked.text, choices: [], chat_wt: "wt-al" }] });
+  try {
+    await t.squadChat("alpha");
+    await t.click(t.tabs()[0]);
+    await t.click(await t.until(() => t.$(".chat-ov .detail .qrow"), "the question's row"));
+    const chatWith = await t.until(() => t.all(".modal.lifted button").find((b) => b.textContent.startsWith("Chat with")), "Chat with");
+    await t.click(chatWith);   // a new chat: the overlay stays, now under it
+    await t.until(() => !t.$(".modal.lifted"), "the overlay under the chat");
+    await t.until(() => t.tabs().length, "the new chat's tabs");
+    await t.click(t.tabs()[0]);
+    t.w.location.hash = "#questions?project=fixture&squad=alpha";
+    await t.wait(80);
+    expect(t.all(".modal.lifted").map((x) => x.id)).toEqual(["questions"]);
+  } finally { await t.close(); }
+});
+
+test("a reply is not marked seen on the Overview, and is at once on the way back, where the draft keeps its height", async () => {
+  const t = await open({}, { "chat:full": true });
+  try {
+    await t.squadChat("alpha");
+    const seen = () => t.w.localStorage.getItem("b:chat-seen:fixture/wt-at");
+    await t.click(t.tabs()[0]);
+    t.w.localStorage.clear();
+    await t.wait(3300);   // one poll, which only sets the crew's starting marks
+    expect(seen()).toBe("0");
+    await t.click(t.tabs()[2]);
+    expect(Number(seen())).toBe(now - 5);
+    expect(t.$(".chat-in").style.height).not.toBe("");
+  } finally { await t.close(); }
+}, 15000);

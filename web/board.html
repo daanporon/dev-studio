@@ -3262,7 +3262,10 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   const switchTo = (m) => {
     setMenu(false);
     if (m.wt !== shown.wt) return moveTo({ project, topic, wt: m.wt, label: m.label, reply_at: m.reply_at });
-    if (ovPick) { setOv(false); setPinned(true); regrow(); }   // back from the Overview to the member it was opened on
+    if (!ovPick) return;
+    setOv(false); setPinned(true);   // back from the Overview to the member it was opened on: its loaded reply counts as seen at once
+    const seenAt = topic === "_studio" || !data ? null : chatReplyAt(data.turns);
+    if (seenAt != null) lstore.set(chatSeenKey(project, shown.wt), seenAt);
   };
   // The squad switcher: the other squad's member with the shown member's role, else its Thinker, else its Lead (squadLanding);
   // the Studio shows the Studio chat. The tabs then load from that squad's crew, never the old one's (crew is cleared, load checks cur).
@@ -3415,6 +3418,7 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
     if (x && x.focus) x.focus();
     return () => { if (from && from.isConnected && from.focus) from.focus(); };
   }, [!!unitAt, !!inbox]);
+  useEffect(() => { grow(input.current); }, [ovPick, full]);   // the composer is drawn anew after the Overview: its draft needs its height back
   useEffect(() => { if (data && !qItems.length) { setQOn(null); setQAt(0); } }, [!!data, qItems.length]);   // nothing left to ask, however it was answered: the next one starts folded, at the first
   const showScreen = !!scr && (screenOn == null ? data.source === "screen" : screenOn);
   const unfolded = !!dock && dock !== "folded";
@@ -5622,8 +5626,11 @@ function App() {
   // the card, unit view or squad row that opened it; opening another replaces it. `n` goes up on every open, so the
   // panel's key always changes and it remounts on the new member. bumpSeen re-renders the header Studio button's dot.
   const [chat, setChat] = useState(null), [, bumpSeen] = useState(0), chatN = useRef(0);
-  const [lift, setLift] = useState(false);   // the window opened last came from the chat's Overview: it lies over the chat and takes the keys
-  const openChat = (c) => { chatN.current += 1; setLift(false); setChat({ ...c, n: chatN.current }); };
+  // The windows the chat's Overview opened, by name: those lie over the chat and take the keys, any other stays under it.
+  const [lifted, setLifted] = useState({});
+  const lift = (name) => setLifted((l) => ({ ...l, [name]: true }));
+  const startLifted = lifted.proposed || lifted.ask;   // Start squad opened from a lifted answer overlay lies over the chat too
+  const openChat = (c) => { chatN.current += 1; setLifted({}); setChat({ ...c, n: chatN.current }); };
   const closeChat = () => { setChat(null); bumpSeen((n) => n + 1); };
   // Opened from a squad row's 💬 (`focus`): the keyboard goes to the panel's input, not behind the modal.
   useEffect(() => { const el = chat && chat.focus && document.querySelector(".chat-modal .chat-in"); if (el) el.focus(); }, [chat]);
@@ -5912,14 +5919,14 @@ function App() {
     ${chat && html`<${ChatPanel} key=${chat.project + "/" + chat.topic + "/" + chat.wt + "#" + chat.n} project=${chat.project} topic=${chat.topic} wt=${chat.wt} label=${chat.label} qid=${chat.qid} board=${data}
       onPlan=${setPlan} planOpen=${!!plan} onSeen=${() => bumpSeen((n) => n + 1)} onClose=${closeChat} toast=${setToast} openChat=${openChat}
       onBoard=${(p, t) => { closeChat(); show(p, t); }} onShowMember=${(sq, m) => { closeChat(); showMember(sq, m); }}
-      setAsk=${(k) => { setLift(true); setAsk(k); }} askKeys=${askKeys} onStartProposal=${(sq, p) => { setLift(true); setProposed(proposalStart(sq.label, sq.topic, p)); }}
-      onLift=${() => setLift(true)} covered=${lift && !!(ask || proposed || questionsAt)} />`}
-    ${questionsAt && html`<${QuestionsOverlay} lift=${lift} at=${questionsAt} squads=${data.squads || []} projects=${data.projects || []} onClose=${() => setQuestions(null)} onFilter=${(o) => setQuestions(o)} />`}
+      setAsk=${(k) => { lift("ask"); setAsk(k); }} askKeys=${askKeys} onStartProposal=${(sq, p) => { lift("proposed"); setProposed(proposalStart(sq.label, sq.topic, p)); }}
+      onLift=${() => lift("questions")} covered=${!!((lifted.ask && ask) || (startLifted && proposed) || (lifted.questions && questionsAt))} />`}
+    ${questionsAt && html`<${QuestionsOverlay} lift=${lifted.questions} at=${questionsAt} squads=${data.squads || []} projects=${data.projects || []} onClose=${() => setQuestions(null)} onFilter=${(o) => setQuestions(o)} />`}
     ${askAt && html`<${AskDialog} at=${askAt} squads=${data.squads || []} toast=${setToast} onClose=${() => setAskAt(null)} />`}
     ${feedbackOpen && html`<${FeedbackPanel} summary=${data.feedback} project=${data.project} toast=${setToast} onClose=${() => setFeedbackOpen(false)} />`}
     ${settingsOpen && data.project && html`<${Settings} notify=${notify} project=${data.project} projects=${data.projects} accounts=${data.accounts || []} folderOnly=${data.account_folders || []} adds=${data.account_adds || []} kinds=${data.account_kinds || []} hosts=${data.account_hosts || []} doctor=${data.doctor} canRemove=${data.project_controls} removing=${removing} onRemove=${() => { setSettings(false); setRemoveOpen(true); }} at=${settingsAt} toast=${setToast} onShow=${(p, t) => { setSettings(false); show(p, t); }} onClose=${() => setSettings(false)} />`}
 
-    ${ask && html`<${AskOverlay} cardActions=${cardActions} onAction=${runCardAction} data=${data} onDebrief=${openDebriefOf} items=${data.needs_you.filter((n) => n.kind !== "done")} at=${ask} setAt=${setAsk} onClose=${() => setAsk(null)} startOpen=${!!proposed} lift=${lift} onShow=${lift ? (p, t) => { closeChat(); show(p, t); } : show} toast=${setToast} onPlan=${setPlan} planOpen=${!!plan} openChat=${openChat} chatOpen=${!!chat && !lift} />`}
+    ${ask && html`<${AskOverlay} cardActions=${cardActions} onAction=${runCardAction} data=${data} onDebrief=${openDebriefOf} items=${data.needs_you.filter((n) => n.kind !== "done")} at=${ask} setAt=${setAsk} onClose=${() => setAsk(null)} startOpen=${!!proposed} lift=${lifted.ask} onShow=${lifted.ask ? (p, t) => { closeChat(); show(p, t); } : show} toast=${setToast} onPlan=${setPlan} planOpen=${!!plan} openChat=${openChat} chatOpen=${!!chat && !lifted.ask} />`}
     ${plan && html`<div class="modal doc-modal" onClick=${(e) => { if (backdropHit(e)) setPlan(null); }}>
       <div class="mbox"><div class="mhd"><span>${plan.name}</span><span class="sp"></span>${plan.changes && html`<button class="btn sm" data-ev="plan-switch" onClick=${() => setPlan({ ...plan, view: plan.view === "changes" ? "full" : "changes" })}>${plan.view === "changes" ? "Show full plan" : "What changed"}</button> `}<button class="btn sm mclose" onClick=${() => setPlan(null)}>✕</button></div>
         ${plan.changes && plan.view === "changes"
@@ -5927,7 +5934,7 @@ function App() {
             ${plan.changes.truncated && html`<p class="mut">Showing the first ${plan.changes.diff.reduce((a, d) => a + d.lines.length, 0)} of ${plan.changes.changed_lines} changed lines.</p>`}</div>`
           : html`<div class="md" dangerouslySetInnerHTML=${{ __html: mdToHtml(plan.markdown, true) }}></div>`}
         ${planCard && windowActions(planCard, data).length > 0 && html`<div class="qfoot" data-ev="plan-foot"><span class="sp"></span>${windowActions(planCard, data).map((a) => html`<button key=${a.key} class=${a.cls.replace(" sm", "") + (a.key === "mark-read" ? " pri" : "")} data-ev=${a.key} onClick=${() => runCardAction(planCard, a)}>${a.label}</button>`)}</div>`}</div></div>`}
-    ${proposed && html`<${StartSquad} key=${proposed.project + "/" + proposed.proposal.topic + "/" + proposed.proposal.id} project=${proposed.project} projects=${data.projects} initial=${proposed} lift=${lift} toast=${setToast} onClose=${() => setProposed(null)} />`}
+    ${proposed && html`<${StartSquad} key=${proposed.project + "/" + proposed.proposal.topic + "/" + proposed.proposal.id} project=${proposed.project} projects=${data.projects} initial=${proposed} lift=${startLifted} toast=${setToast} onClose=${() => setProposed(null)} />`}
     ${toastMsg && html`<div class="toast">${toastMsg}</div>`}
   </div>`;
 }
