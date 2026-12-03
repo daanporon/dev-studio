@@ -1388,6 +1388,20 @@ facts, writes a ranked list to `state/<label>/squads/<topic>-findings.md` and as
 nothing this week. A dev-studio round also marks the feedback notes it read (`ds feedback triage`) and
 fixes dev-studio. A project round fixes only its own project and never triages notes.
 
+### The weekly card
+
+Set `review_time` (`HH:MM`, host clock; default `off`) and `review_days` (default `mon`) in the
+Self-review row while the switch is on; the row shows the next slot. A time set after today's slot waits
+for the next allowed day. At the slot the board's Needs-you list gets one card:
+
+- **Self-review due**, with the window, the count of new feedback notes and how many of last round's notes
+  are still planned. **Start review** starts the round; **Skip this week** clears the card until the next slot.
+- When a round may not start (one is still undecided, for example), the card gives the reason and offers
+  only **Skip this week**. For an undecided round, answer its direction question to start this week's review.
+
+The next slot replaces a card you never answered. A project round whose window saw no unit dispatched and
+no squad started gets no card; a dev-studio round always does. Switching `self_review` off ends an open card.
+
 ## Learnings
 
 Squads compound learnings into each **worked project's** `docs/solutions/` using

@@ -821,9 +821,9 @@ async function limitsPost(req: Request) {
     } else if (key === "ticket_url") {
       const why = ticketUrlProblem(v);
       if (why) return json(400, { error: why });
-    } else if (key === "briefing_time") {
+    } else if (key === "briefing_time" || key === "review_time") {
       if (!/^(off|([01][0-9]|2[0-3]):[0-5][0-9])$/.test(v)) return json(400, { error: `${key} must be off or HH:MM, 24h (00:00-23:59)` });
-    } else if (key === "briefing_days") {
+    } else if (key === "briefing_days" || key === "review_days") {
       const DAY = "(mon|tue|wed|thu|fri|sat|sun)";
       if (!(v === "daily" || new RegExp(`^${DAY}(-${DAY})?(,${DAY}(-${DAY})?)*$`).test(v)))
         return json(400, { error: `${key} must be daily, or comma-separated mon..sun days and ranges like mon-fri, mon,wed,fri` });

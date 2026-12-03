@@ -227,6 +227,15 @@ has "show lists briefing keys" "$("$L" show proj)" "briefing_days"
 "$L" rm proj briefing_time >/dev/null; "$L" rm proj briefing_days >/dev/null
 eq "rm returns briefing_time to default" "$(ds_limit proj briefing_time)" off
 eq "rm returns briefing_days to default" "$(ds_limit proj briefing_days)" mon-fri
+# review_time / review_days (the weekly Self-review card) take the same shapes through the same writer
+eq "review defaults" "$(ds_limit proj review_time)/$(ds_limit proj review_days)" off/mon
+"$L" set proj review_time 08:30 >/dev/null 2>&1; "$L" set proj review_days mon-wed,fri >/dev/null 2>&1
+eq "review_time and review_days are saved" "$(ds_limit proj review_time)/$(ds_limit proj review_days)" 08:30/mon-wed,fri
+for kv in "review_time 25" "review_time 8h" "review_days xyz"; do
+  if "$L" set proj "${kv% *}" "${kv#* }" >/dev/null 2>"$TMP/err"; then fail=$((fail+1)); echo "  FAIL: $kv accepted" >&2; else pass=$((pass+1)); has "$kv message names key" "$(cat "$TMP/err")" "${kv% *} must be"; fi
+done
+eq "show --json review hints" "$("$L" show --json proj | jq -c '[.limits[]|select(.key=="review_time" or .key=="review_days")|.hint|length>0]')" "[true,true]"
+"$L" rm proj review_time >/dev/null; "$L" rm proj review_days >/dev/null
 # U260: the Studio has its own auto-compact window; an unknown role still gets auto_compact_other
 eq "ds_compact_window studio = auto_compact_studio" "$(ds_compact_window proj studio)" "200000"
 eq "ds_compact_window unknown role = auto_compact_other" "$(ds_compact_window proj researcher)" "400000"
