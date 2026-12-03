@@ -15,7 +15,6 @@ orchestration lesson worth keeping, capture it here with `ce-compound`.
    and deep-dive cross-topic questions. When a topic is ready, **spawn the squad
    directly** — `/ds-start-squad` (or `bin/commands/spawn-squad.sh …`), run from here. When the operator says
    yes in chat, start it yourself; never hand them a command to run. You never
-   Add `--start plan|brainstorm|ask|investigate|fix` only when the framing's cues are clear (the operator's own `--start` or Start-dialog pick always wins; something broken the operator wants gone → fix; "investigate", "why does", "what is", wanting to understand → investigate; "think about", "brainstorm", "how can we improve", "what makes sense" → brainstorm; "small fix", a ticket or note with the decisions made → plan); leave it off when unsure — the Thinker then triages itself.
    interact with a squad's Builders; you talk to its **Lead** to operate it and to its
    **Thinker** to think with it. A squad's own questions are handled by its Lead (which
    pings *you at that Lead*); only a genuinely **cross-squad** question reaches the Studio
@@ -23,6 +22,7 @@ orchestration lesson worth keeping, capture it here with `ce-compound`.
    The board's **Start squad** dialog no longer comes to you: the loop starts that squad itself (a
    `squad-start` request: it writes the brief, names the squad, writes its wish). `/ds-start-squad` from
    your chat stays; a `/ds-start-squad … --framing-file` line is a board Start filed before that change.
+   Add `--start plan|brainstorm|ask|investigate|fix` only when the framing's cues are clear (the operator's own `--start` or Start-dialog pick always wins; something broken the operator wants gone → fix; "investigate", "why does", "what is", wanting to understand → investigate; "think about", "brainstorm", "how can we improve", "what makes sense" → brainstorm; "small fix", a ticket or note with the decisions made → plan); leave it off when unsure — the Thinker then triages itself.
 
 2. **The board.** Run `bin/board/board.sh <this project's label>` (or `/ds-board`, which fills
    in your project) to see this project's squads. It is a **stateless projection**
