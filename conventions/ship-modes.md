@@ -52,8 +52,8 @@ phase takes it to merge-ready (as `roles/builder.md` says: the loop reads your P
 you when it changes) — the Builder never runs `ce-babysit-pr`. With `auto_merge` off the
 Lead merges a merge-ready PR when the loop asks (KTD17); with the project's `auto_merge` limit
 set, the loop arms GitHub auto-merge on it instead (U166), or merges it directly when the repo
-does not allow auto-merge (U240, `bin/loop/fulfil/merge.ts`); either way the
-operator owns the merge at the "PR ready" checkpoint (`conventions/autonomy.md`).
+does not allow auto-merge (U240, `bin/loop/fulfil/merge.ts`); the operator chooses
+how unit PRs merge with `auto_merge`.
 
 ## Declaring a project's mode
 
@@ -72,6 +72,5 @@ default`.
 
 ## How it wires in
 
-The "PR ready" checkpoint (`conventions/autonomy.md`) fires **after** the ship mode's gate is
-green — so a squad only reaches that gate once the PR is merge-ready (all
-required checks green). The **Builder** owns invoking the mode for its unit; see `roles/builder.md`.
+The loop's PR questions and the merge (`conventions/autonomy.md`) come **after** the ship mode's
+gate is green: a PR is merge-ready only once all required checks are green. The **Builder** owns invoking the mode for its unit; see `roles/builder.md`.

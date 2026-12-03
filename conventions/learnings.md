@@ -16,6 +16,9 @@ is read by the next squad on that project automatically. Nothing new to maintain
 
 ## When to capture
 
+A project's own agent guidance (`AGENTS.md`, `CLAUDE.md` and the skills they name) decides whether
+and where agents record lessons. Where it says nothing, the default below applies.
+
 Capture a learning only when a solve produced **non-obvious reasoning that the
 final code, tests, and existing docs do not already explain** — a gotcha, a
 hard-found root cause, a pattern worth repeating, a dead end worth warning about.
