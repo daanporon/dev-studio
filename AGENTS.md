@@ -191,6 +191,7 @@ A unit documents its scripts, tables and events in `docs/scripts.md`. AGENTS.md 
 - `bin/role/orch.sh` — the roles' entry point to the backend (`send`, `reply`, `ask`, gates); roles never call `orca`.
 - `bin/role/send-role.sh` — message a squad member by squad and role; `bin/role/send-peer.sh` — the cross-squad path.
 - `bin/ds msg send|inbox|ack|reply|show` — role-to-role messages as loop.db rows.
+- `bin/ds thread rule|list` — a squad's Thinker records its ruling on an answered review thread; `list` shows the rounds.
 - `bin/ds mcp --client <name>` — the operator's stdio MCP server for a listed client (`ds mcp client add`), never a squad role's.
 - `bin/role/ask-operator.sh` — a Lead pings the operator with a card (`--unit <slug>`).
 - `bin/role/journal.sh <project> <topic> <role> briefing|add decision|add keep` — your memory across restarts.
