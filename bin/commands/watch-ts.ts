@@ -554,7 +554,7 @@ export async function run(argv: string[]): Promise<number> {
     } catch { tok = cksum(""); }
     let debrOff = false;
     try { const w = openReadOnly(SR); try { debrOff = !debriefOn(w, LABEL); } finally { w.close(); } } catch { /* no db: on */ }
-    writeOut(`  ★ finished\t${TOPIC}\t${tok}\twrapping up — every unit done or cancelled, nothing held and no Tester left: do the testability handoff, check the Try it page is current, then set-status done and tell the operator /ds-close-squad ${TOPIC} ${debrOff ? "(debriefs are off for this project: write none)" : "(no debrief now: the loop asks for it at archive)"}\n`);
+    writeOut(`  ★ finished\t${TOPIC}\t${tok}\twrapping up — every unit done or cancelled, nothing held and no Tester left: do the testability handoff, check the Try it page is current, then set-status done and tell the operator to press Close squad on the board (or /ds-close-squad ${TOPIC} in the Studio) ${debrOff ? "(debriefs are off for this project: write none)" : "(no debrief now: the loop asks for it at archive)"}\n`);
   }
 
   // OPEN QUESTIONS: the waiting_on_you queue, every tick, so none can rot unseen.
