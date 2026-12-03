@@ -1056,7 +1056,7 @@ test("accounts: the strip's tags, warnings, default chip and hidden count; Manag
     expect(sec.querySelector("summary small")!.textContent).toBe("4 · 5-hour and 7-day usage left · 2 hidden");
     expect(texts(sec, ".afacts")).toContain("u-o1 · folder /x/orca · source orca · login abcd1234");
     sec.querySelector(".amanage")!.dispatchEvent(new r.window.MouseEvent("click", { bubbles: true }));
-    await new Promise((res) => setTimeout(res, 30));
+    for (const end = Date.now() + 3000; !r.root.querySelector(".acct-pane") && Date.now() < end;) await new Promise((res) => setTimeout(res, 10));
     expect(r.window.location.hash).toBe("#settings/accounts");
     const panel = r.root.querySelector(".acct-pane")!;
     expect(r.root.querySelector(".set-tab.on")!.textContent).toBe("Accounts");
@@ -1067,8 +1067,11 @@ test("accounts: the strip's tags, warnings, default chip and hidden count; Manag
     expect(texts(panel, ".trow .lu").filter((x) => /login/.test(x) && !/same login/.test(x)).slice(0, 1)).toEqual(["system login"]);
     expect([...panel.querySelectorAll(".trow:not(.thead)")].map((m: any) => m.querySelector(".abtn")?.textContent ?? null)).toEqual(["Disable", "Disable", "Disable", "Enable", "Enable", null]);
     expect(texts(panel, ".awarn")).toHaveLength(2);
-    panel.querySelector(".abtn")!.dispatchEvent(new r.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    await new Promise((res) => setTimeout(res, 300));
+    // Settings adds its Escape listener in an effect that can run after the pane shows: an earlier Escape is lost, so press again.
+    for (const end = Date.now() + 3000; r.root.querySelector(".acct-pane") && Date.now() < end;) {
+      r.root.querySelector(".acct-pane .abtn")?.dispatchEvent(new r.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await new Promise((res) => setTimeout(res, 50));
+    }
     expect(r.root.querySelector(".acct-pane")).toBeNull();
     expect(r.window.location.hash).toBe("");
     expect(r.errors).toEqual([]);
