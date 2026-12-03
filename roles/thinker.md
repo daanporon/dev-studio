@@ -81,6 +81,10 @@ Orca brief says — you stay running between turns and report through `ds` and `
    and it survives a squad close and a dev-studio update.
    **Link the ticket:** when the framing or the project's tracker has a ticket for a unit, put its URL on a
    `Link:` line in the unit block (`conventions/plan-shape.md` step e).
+   **When the project has a tracker (its `ticket_url` is set) or `ticket_required` is on**
+   (`~/.dev-studio/bin/commands/limits.sh show <project>`), write or find each unit's ticket at plan
+   time by the repo's ticket rules, start the unit title with its `[ID]` and add its `Link:` line.
+   File follow-up tickets by the same rules; parking work as a ticket still needs the operator's yes.
    **Before asking for approval, prove the unit lines parse** — a format error must show up
    here, not at the Lead's handoff. Copy the state to a scratch file and run the same
    command the Lead will run (`<state>` is the `state=` path in your spec). `<scratch>` is your

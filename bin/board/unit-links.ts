@@ -1,6 +1,6 @@
 // unit-info-link U2: a unit's http(s) links and their short labels, as the board shows them.
 // The unit doc carries `links: string[]`; anything else, or a URL with a login, never reaches the page (defence in depth: register-plan checks them too).
-import { hasLogin, ticketUrlProblem } from "../loop/squad/plan-lines.ts";
+import { TICKET_ID as TICKET, hasLogin, ticketUrlProblem } from "../loop/squad/plan-lines.ts";
 
 export type UnitLink = { url: string; label: string };
 
@@ -17,7 +17,6 @@ export function linkLabel(url: string): string {
   return KEY.exec(u.pathname)?.[1] ?? u.hostname;
 }
 
-const TICKET = "[A-Za-z][A-Za-z0-9_]*-[0-9]+|#?[0-9]+";
 const LEADING = new RegExp(`^\\s*\\[(${TICKET})\\]`);
 // A single one: `x [A-1] [B-2]` names two tickets, so neither is the unit's.
 const TRAILING = new RegExp(`(?<!\\]\\s*)\\[(${TICKET})\\]\\s*$`);
