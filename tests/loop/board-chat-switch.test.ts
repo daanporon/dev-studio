@@ -62,13 +62,13 @@ test("a computer shows one tab per member in order, a badge only where mail is w
   } catch (e) { throw e; } finally { await t.close(); }
 });
 
-test("a click on another tab reads that member, retitles and shows none of the first member's turns", async () => {
+test("a click on another tab reads that member and shows none of the first member's turns", async () => {
   const t = await open();
   try {
     await t.click(tabsOf(t.doc)[0]);
     await t.until(() => t.doc.querySelector(".chat-turn.agent")?.textContent.includes("lead says hi"));
     expect(t.urls).toContain(key("wt-lead"));
-    expect(title(t.doc)).toContain("Chat · lead");
+    expect(title(t.doc)).not.toContain("Chat · lead");   // the selected tab names the role, not the title
     expect(t.doc.querySelector(".chat-log").textContent).not.toContain("builder says hi");
     expect(tabsOf(t.doc).map((x: any) => x.getAttribute("aria-selected"))).toEqual(["true", "false", "false"]);
   } finally { await t.close(); }
@@ -133,6 +133,6 @@ test("a phone shows the role tabs under the title, not a member dropdown: a tab 
     t.setWide(true);
     await t.wait(40);
     expect(tabsOf(t.doc).length).toBe(3);
-    expect(title(t.doc)).toContain("Chat · thinker");
+    expect(title(t.doc)).not.toContain("Chat · thinker");
   } finally { await t.close(); }
 });

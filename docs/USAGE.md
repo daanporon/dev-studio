@@ -688,7 +688,8 @@ with the box's mail count and a dot when that member wrote a reply you have not 
 one click shows that member's chat without closing the panel; a phone shows the same tab row. What you
 typed for each member stays with it (per browser tab, kept across a switch, a close and a reload) until you send it.
 
-**Switch squads inside the Chat panel.** The title reads `Chat · <member> · <squad> ▾`: the squad is a
+**Switch squads inside the Chat panel.** The title reads `Chat · <squad> ▾`, followed by `· <member>`
+only when the squad has one member and so no tab row: the squad is a
 button that lists the project's Studio (each project's on a host-wide board) and every squad with a
 running Thinker or Lead (a suspended squad is left out), each with its members' mail count and a `?`
 for an open question; the button itself carries the other squads' total. Picking a squad shows the same
