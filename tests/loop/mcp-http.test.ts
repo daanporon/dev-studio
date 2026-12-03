@@ -50,7 +50,7 @@ test("a listed client lists the tools and answers a question as via mcp:<name>; 
   expect(init.headers.get("mcp-session-id")).toBeNull();
   expect((await init.json()).result.protocolVersion).toBe("2025-03-26");
   const list = await (await post(url, rpc("tools/list"), auth(token))).json();
-  expect(list.result.tools.map((t: any) => t.name)).toEqual(["overview", "questions", "squad", "answer", "chat", "start_squad", "ask", "asked"]);
+  expect(list.result.tools.map((t: any) => t.name)).toEqual(["overview", "questions", "squad", "answer", "chat", "start_squad", "propose_squad", "ask", "asked"]);
   const answerText = "approved-zq7";
   const ans = await post(url, rpc("tools/call", { name: "answer", arguments: { project: "demo", squad: "sq", id: "plan-x", answer: answerText, since: SINCE } }), auth(token));
   expect(ans.status).toBe(200);

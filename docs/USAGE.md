@@ -894,20 +894,25 @@ An MCP client (Hermes, Claude Code, Cursor, …) can read the board and act for 
 who had access:
 
 ```sh
-~/.dev-studio/bin/ds mcp client add hermes              # answer, chat, ask and start squads too
+~/.dev-studio/bin/ds mcp client add hermes              # answer, chat, ask, start and propose squads too
 ~/.dev-studio/bin/ds mcp client add phone --read-only   # overview, questions, squad and asked only
 ~/.dev-studio/bin/ds mcp client list
 ~/.dev-studio/bin/ds mcp client remove hermes           # refused from its next call, even mid-session
 ```
 
-The tools: `overview` (projects, squads, units left, open questions, squads still starting),
+The tools: `overview` (projects, squads, units left, open questions, squads still starting, what became of
+the client's own proposals),
 `questions` (the open questions, with the recommendation and the options), `squad` (one squad's
 units, plans, questions and last messages), `asked` (the questions you asked members and their
 answers, 50 a page, filtered by project, squad and state; a full client marks the answers it returns
 seen, a read-only client leaves them unseen), and for a full client `answer`, `chat` (the Studio, a
 Lead or a Thinker), `ask` (a question to a squad's Thinker, or another running member, that the agent
 answers with `ds msg reply`; it returns the question's id, and `asked` reads the answer later,
-"Ask an agent"; `ask` also takes `follow_up`, an answer id from `asked`, in place of project and squad) and `start_squad`. A write lands as the board's own request, marked
+"Ask an agent"; `ask` also takes `follow_up`, an answer id from `asked`, in place of project and squad), `start_squad` (a start you asked
+for) and `propose_squad` (the client's own suggestion: a project, a brief, and optionally a slug, a type and how it starts). A proposal
+starts nothing: it waits on the board until you press **Start** or dismiss it. `overview` then lists it as `spawned` with the squad's
+topic, or `dismissed` with your reason, for 7 days: **the reason you type when you dismiss it is shown to the client.** A client sees
+only its own proposals. A write lands as the board's own request, marked
 `mcp:<name>` (an answer shows *answered via mcp:hermes*; an `ask` is a message whose `message_sent` event carries the via). Some things stay on the board or in the
 terminal: a permission prompt (`answerable` false), an lfg squad, a squad on another backend and
 files. Agent text is redacted before it leaves.
