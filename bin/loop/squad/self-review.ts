@@ -69,10 +69,12 @@ export function reviewBlock(store: Store, project: string): string | null {
 export function reviewFraming(store: Store, project: string, now: number): string {
   const kind = roundKind(store, project), since = windowStart(store, project, kind, now);
   const window = `${localDate(since)} to ${localDate(now)}`;
+  // The squad reads this from its own worktree: name the host copy of the recipe and of `ds`.
+  const recipe = `~/.dev-studio/${RECIPE}`;
   const head = kind === "dev-studio"
-    ? `Weekly self-review of dev-studio, ${window}. Follow ${RECIPE}, dev-studio round.`
-    : `Weekly self-review of ${project}, ${window}. Follow ${RECIPE}, project round. Dev-studio findings go to ds-feedback.`;
-  return `${head} Facts: bin/ds review-input ${project} --scope ${kind} --since ${since} --until ${now}`;
+    ? `Weekly self-review of dev-studio, ${window}. Follow ${recipe}, dev-studio round.`
+    : `Weekly self-review of ${project}, ${window}. Follow ${recipe}, project round. Dev-studio findings go to ds-feedback.`;
+  return `${head} Facts: ~/.dev-studio/bin/ds review-input ${project} --scope ${kind} --since ${since} --until ${now}`;
 }
 
 export type Started = { ok: true; topic: string; request: number } | { ok: false; why: string };
