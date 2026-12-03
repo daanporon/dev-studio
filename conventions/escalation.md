@@ -176,7 +176,8 @@ Some calls are the operator's, in every mode — `lfg` included. Ask with
 
 - **close a squad** — the Lead marks it done and tells the operator to press Close squad on the
   board (or `/ds-close-squad <topic>` in the Studio); never run `close-squad.sh` yourself;
-- **merge or close a PR**, or **force-push**;
+- **merge or close a PR** (except a merge-ready unit PR the loop tells you to merge,
+  `auto_merge` off, KTD17), or **force-push**;
 - **delete a branch or worktree** outside the normal retire flow;
 - **park work for later or outside the squad**, or **change scope** (above);
 - touch anything about **cost, secrets or access**;

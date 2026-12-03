@@ -21,20 +21,23 @@ terminal (`conventions/escalation.md`). The asker then runs
 `squad-state.sh <state> resolve-question <id> --answer "<answer>"`, which moves the status
 back to `running` once no question is open. Never leave a decision only in the Lead's
 terminal — if the operator has to read a worktree to find it, the board has failed its one job.
-(Where the loop runs, don't open an Orca gate with `orch.sh gate-create`: it needs a terminal
-bound to the Run, which is the loop's pane, and the board does not read Orca gates.)
+(`orch.sh` still has the `gate-create` and `gate-resolve` verbs, but checkpoints are not raised
+with them: the board does not read Orca gates.)
 
-Default checkpoints:
+The checkpoints:
 
-1. **plan drafted** — **the Thinker** owns this one: after it saves the plan it asks the
-   operator for approval and **waits**, and only hands the plan to the Lead once approved
-   (`roles/thinker.md`). So the Lead always receives an already-approved plan; it does not
-   re-gate it. Under `lfg` the Thinker skips the nod and hands straight over.
-2. **tests green** — the Builder's work passes.
-3. **PR ready** — fired **after** the project's ship mode runs
-   (`conventions/ship-modes.md`), so under `no-mistakes` the pipeline is already
-   green when the operator is asked. The loop asks any PR review, sign-off or waiver
-   question itself; no role asks the operator about a PR (`roles/lead.md`).
+1. **plan approval** — **the Thinker** owns this one: after it saves the plan it asks the
+   operator for approval with `ask-operator.sh` and **waits**, and only hands the plan to the
+   Lead once approved (`roles/thinker.md`). So the Lead always receives an already-approved plan;
+   it does not ask again. Under `lfg` the Thinker skips the nod and hands straight over.
+2. **the loop's PR questions** — once only human gates remain on a PR (a review, sign-off or
+   waiver), the loop asks the operator itself; no role asks about a PR (`roles/lead.md`). Tests
+   green is not a checkpoint of its own: it is part of merge-ready, which the project's ship
+   mode reaches first (`conventions/ship-modes.md`).
+3. **merge** — the operator chooses how unit PRs merge with the `auto_merge` limit
+   (`conventions/ship-modes.md`).
+4. **"Never decide alone"** — the calls in `conventions/escalation.md` that are the operator's
+   in every mode.
 
 ## `lfg`: fire-and-forget (R17)
 
