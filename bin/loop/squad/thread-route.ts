@@ -11,6 +11,7 @@ import type { Action, TickCtx } from "../core/plugins.ts";
 import type { Ctx, Row } from "../core/store.ts";
 import { wake } from "../pause/wake.ts";
 import { sendMessage } from "../messages/messages.ts";
+import { limitInt } from "../settings/limits.ts";
 import { liveThinker, type GateThread, type ThreadGates } from "./pr-ready.ts";
 
 export type ThreadStep = { topic: string; slug: string; u: Row; pr: Row; bwt: string; lead: string | null | undefined; threads: ThreadGates; route: boolean; ev: (u: Row, payload: Row) => Ctx };
@@ -20,7 +21,7 @@ const RULE_OF_THUMB = "Rule of thumb: agree when the dispute is sound or the fix
   + "Agreed threads the loop answers and resolves on GitHub; a reject goes back to the Builder; an operator ruling goes on the operator's PR question. No reply to this message is needed: the rulings are the answer.";
 
 // The Thinker's message for a batch: each thread, the previous ruling of a thread routed again, the commands.
-export function batchBody(pr: Row, topic: string, slug: string, batch: { th: GateThread; round: number }[]): string {
+export function batchBody(pr: Row, topic: string, slug: string, batch: { th: GateThread; round: number }[], ruleMin: number): string {
   const lines = [`PR #${pr.pr} (${topic}/${slug})${pr.url ? ` ${pr.url}` : ""}: the Builder answered ${batch.length} review thread${batch.length === 1 ? "" : "s"} from review bots. Rule on each one:`];
   batch.forEach(({ th, round }, i) => {
     const prev = [...th.rounds].reverse().find((r) => r.ruling);
@@ -29,7 +30,7 @@ export function batchBody(pr: Row, topic: string, slug: string, batch: { th: Gat
       ...(prev ? [`   Round ${round}; your previous ruling (round ${prev.round}): ${prev.ruling} — ${String(prev.why ?? "").replace(/\s+/g, " ").trim()}`] : []),
       `   ~/.dev-studio/bin/ds thread rule ${pr.pr} ${th.id} agree|reject|operator "<why>" [--recommend agree|reject]`);
   });
-  lines.push("", RULE_OF_THUMB);
+  lines.push("", RULE_OF_THUMB, `Rule within ${ruleMin} minutes (thinker_rule_min): after that, every thread you have not ruled on goes on the operator's PR question.`);
   return lines.join("\n");
 }
 
@@ -47,9 +48,12 @@ export function threadSteps(ctx: TickCtx, x: ThreadStep): Action[] {
     if (r.state !== "ruled") continue;
     const target = member(x.bwt) ? x.bwt : (x.lead ?? "");
     if (!target) continue;
-    const why = String(r.why ?? "").replace(/\s+/g, " ").trim();
-    const w = wake(ctx, target, `dev-studio loop: the Thinker rejected your answer on ${th.url || th.at} (PR #${n}, ${topic}/${slug}): ${why} — reply on the thread again with a tagged reply (fix it, or dispute it with a better reason) and stop at your prompt; a second reject goes to the operator.`,
-      "pr-thread-reject", `thread-reject:${r.id}`);
+    const why = String(r.why ?? "").replace(/\s+/g, " ").trim(), link = th.url || th.at;
+    // The Builder is gone: its Lead gets the reject to hand on (a Builder restarted on the unit replies).
+    const text = target === x.bwt
+      ? `dev-studio loop: the Thinker rejected your answer on ${link} (PR #${n}, ${topic}/${slug}): ${why} — reply on the thread again with a tagged reply (fix it, or dispute it with a better reason) and stop at your prompt; a second reject goes to the operator.`
+      : `dev-studio loop: the Thinker rejected the Builder's answer on ${link} (PR #${n}, ${topic}/${slug}): ${why} — the unit's Builder is gone: restart it so it replies on the thread with a tagged reply; a second reject goes to the operator.`;
+    const w = wake(ctx, target, text, "pr-thread-reject", `thread-reject:${r.id}`);
     out.push(...w.actions);
     if (w.status !== "sent") continue;
     store.tx(() => {
@@ -72,7 +76,7 @@ export function threadSteps(ctx: TickCtx, x: ThreadStep): Action[] {
       set: { squad: topic, unit: slug, answer_url: th.answerUrl, last_url: th.last, state: "routed", routed_at: t, tries: 0 } })),
       x.ev(u, { repo, pr: n, threads: batch.map((b) => b.th.id), rounds: batch.map((b) => b.round), key }));
     sendMessage(store, { to: { project, squad: topic, role: "thinker", suffix: String(thinker.suffix ?? "") }, from: { project, squad: topic, role: "loop", suffix: "", member: null },
-      subject: `PR #${n}: rule on ${batch.length} answered review thread${batch.length === 1 ? "" : "s"}`, body: batchBody(pr, topic, slug, batch), kind: "threads", key }, t);
+      subject: `PR #${n}: rule on ${batch.length} answered review thread${batch.length === 1 ? "" : "s"}`, body: batchBody(pr, topic, slug, batch, limitInt(store, project, "thinker_rule_min", 60)), kind: "threads", key }, t);
     store.upsert("episodes", ek, { squad: topic, episode_key: key, state: "routed", source: "loop", started_at: t, observed_at: t });
   });
   return out;

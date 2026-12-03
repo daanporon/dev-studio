@@ -12,7 +12,7 @@ import lifecycle from "../../bin/loop/reconcilers/lifecycle.ts";
 import answerFulfiller from "../../bin/loop/fulfil/answer.ts";
 import { open as askOpen, answer } from "../../bin/loop/messages/questions.ts";
 import { problemKey, prHealth, storedDoc } from "../../bin/loop/observers/github.ts";
-import { DONE_THREADS, prQuestionKey, threadGatesFor } from "../../bin/loop/squad/pr-ready.ts";
+import { DONE_THREADS, askState, prQuestionKey, threadGatesFor } from "../../bin/loop/squad/pr-ready.ts";
 import { buildBoard } from "../../bin/board/board-data.ts";
 
 const FIXTURE = join(import.meta.dir, "..", "fixtures", "loop", "state");
@@ -477,6 +477,7 @@ describe("the Thinker rules on answered bot threads (review-thread-gate-routing 
     for (const id of ["T1", "T2", "T3", "T4", "T5"]) expect(String(m.body)).toContain(`ds thread rule 7 ${id} agree|reject|operator`);
     expect(String(m.body)).not.toContain("T6");
     expect(String(m.body)).toContain("Rule of thumb: agree when the dispute is sound");
+    expect(String(m.body)).toContain("Rule within 60 minutes (thinker_rule_min)");
     expect(roundsOf(s, "T1")).toMatchObject([{ round: 1, state: "routed", squad: "lc", unit: "u1", answer_url: "https://github.com/o/r/pull/7#discussion_r200" }]);
     expect(openQs(s)).toEqual([]);
     await l.tick(T + 10);
@@ -502,6 +503,33 @@ describe("the Thinker rules on answered bot threads (review-thread-gate-routing 
     expect(qe.episode_key).toBe(prQuestionKey(7, prRowOf(s), [], [], threadGatesFor(s, "fx", "lc", prRowOf(s), T + 100)));
     expect(await exec(s, DONE_THREADS)).toMatchObject({ done: true });
     expect(s.get("episodes", { project: "fx", subject: "lc/u1", kind: "lifecycle:pr-question" })).toMatchObject({ state: "done-wait", episode_key: qe.episode_key });
+  });
+
+  test("with a thread in every group, Done and Send back write the key the lifecycle computes", async () => {
+    const { s } = squad([THINKER]);
+    const [routed, agreed, rejected, fresh] = BOTS;
+    observe(s, [routed, agreed, rejected]);
+    const l = loop(s);
+    await l.tick(T);
+    rule(s, agreed.id, "agree", "the dispute is sound", T + 5);
+    rule(s, rejected.id, "reject", "the fix is not in the head", T + 5);
+    await l.tick(T + 10);
+    // The Builder is at work again, so the fresh thread stays pending (KTD7).
+    s.upsert("observed_workers", { project: "fx", wt: B }, { state: "working", since: T + 15, observed_at: T + 15 });
+    observe(s, [routed, agreed, rejected, fresh, HUMAN]);
+    await l.tick(T + 20);
+    const groups = threadGatesFor(s, "fx", "lc", prRowOf(s), T + 100);
+    expect(Object.fromEntries((["pending", "routed", "settling", "returned", "operator"] as const).map((k) => [k, groups[k].map((x) => x.id)])))
+      .toEqual({ pending: [fresh.id], routed: [routed.id], settling: [agreed.id], returned: [rejected.id], operator: [HUMAN.id] });
+    const lifecycleKey = `7|aaa|${askState(prRowOf(s), [], [], groups)!.gates.join(",")}`;
+    expect(lifecycleKey).toBe("7|aaa|review threads answered (1)");
+    askOpen(s, "fx", "lc", { id: "pr-7", asker: "loop", blocking: false, unit: "u1", pr: 7, question: "PR #7 waits on: review threads answered (1)" });
+    const pq = () => s.get("episodes", { project: "fx", subject: "lc/u1", kind: "lifecycle:pr-question" }) as Row;
+    expect(await exec(s, DONE_THREADS)).toMatchObject({ done: true });
+    expect(pq().episode_key).toBe(lifecycleKey);
+    s.db.run("DELETE FROM episodes WHERE kind = 'lifecycle:pr-question'");
+    expect(await exec(s, "Send back to the Builder: look again")).toMatchObject({ done: true });
+    expect(pq().episode_key).toBe(lifecycleKey);
   });
 
   test("a Thinker that does not rule within thinker_rule_min: every thread is the operator's", async () => {
@@ -542,6 +570,22 @@ describe("the Thinker rules on answered bot threads (review-thread-gate-routing 
     expect(roundsOf(s, "T1")[1].state).toBe("ruled");
     expect(openQs(s).map((q) => entry(q).title)).toEqual(["PR #7 waits on: review threads answered (1)"]);
     expect(String(entry(openQs(s)[0]).question)).toContain("the Thinker rejected the Builder's answer twice: still not fixed");
+  });
+
+  test("a reject for a gone Builder goes to the Lead, asking it to restart the Builder", async () => {
+    const { s } = squad([THINKER]);
+    observe(s, [BOTS[0]]);
+    const l = loop(s);
+    await l.tick(T);
+    s.db.run("UPDATE members SET status = 'gone' WHERE wt = ?", [B]);
+    rule(s, "T1", "reject", "the fix is not in the head", T + 5);
+    const acted = await l.tick(T + 10);
+    expect(pokesTo(acted, B)).toEqual([]);
+    const lead = pokesTo(acted, LEAD).map((p) => String((p.payload as Row).text)).filter((t) => t.includes("rejected"));
+    expect(lead.length).toBe(1);
+    expect(lead[0]).toContain("the Thinker rejected the Builder's answer on https://github.com/o/r/pull/7#discussion_r200");
+    expect(lead[0]).toContain("the unit's Builder is gone: restart it");
+    expect(roundsOf(s, "T1")[0].state).toBe("returned");
   });
 
   test("a Builder that does not answer a reject within thinker_rule_min: the thread is the operator's", async () => {
