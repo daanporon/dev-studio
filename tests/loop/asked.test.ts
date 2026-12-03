@@ -418,6 +418,18 @@ describe("the commands", () => {
     }
   }
 
+  // runs `fn` as the process whose identity is `env` alone
+  async function as(env: Record<string, string>, fn: () => Promise<void>) {
+    const was = ["DS_MEMBER", "DS_WT", "ORCA_TERMINAL_HANDLE", "CLAUDE_PROJECT_DIR"].map((k) => [k, process.env[k]] as const);
+    try {
+      for (const [k] of was) delete process.env[k];
+      Object.assign(process.env, env);
+      await fn();
+    } finally {
+      for (const [k, v] of was) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    }
+  }
+
   test("ds ask refuses a squad member, plain and follow-up, and writes no row", async () => {
     const s = imported();
     const q = Number(JSON.parse((await cli(askCli, s, ["demo", "thinker", "why X?", "--project", "fx"])).text).id);
@@ -425,10 +437,7 @@ describe("the commands", () => {
     const answer = Number((s.db.query("SELECT id FROM messages WHERE kind = 'reply'").get() as Row).id);
     const count = () => (s.db.query("SELECT COUNT(*) AS n FROM messages").get() as Row).n;
     const before = count();
-    const was = ["DS_MEMBER", "DS_WT", "ORCA_TERMINAL_HANDLE", "CLAUDE_PROJECT_DIR"].map((k) => [k, process.env[k]] as const);
-    try {
-      for (const [k] of was) delete process.env[k];
-      process.env.CLAUDE_PROJECT_DIR = THINKER.split("::")[1];
+    await as({ CLAUDE_PROJECT_DIR: THINKER.split("::")[1] }, async () => {
       for (const args of [["demo", "lead", "parked", "--project", "fx"], ["--follow-up", String(answer), "and now?"]]) {
         const r = await cli(askCli, s, args);
         expect(r.rc).toBe(2);
@@ -436,9 +445,35 @@ describe("the commands", () => {
         expect(r.text).toContain("~/.dev-studio/bin/role/orch.sh ask");
       }
       expect(count()).toBe(before);
-    } finally {
-      for (const [k, v] of was) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    });
+  });
+
+  test("ds ask from the Studio writes the question", async () => {
+    const s = imported();
+    await as({ CLAUDE_PROJECT_DIR: `${WS}/ds-fx-studio` }, async () => {
+      const r = await cli(askCli, s, ["demo", "thinker", "why X?", "--project", "fx"]);
+      expect(r.rc).toBe(0);
+      expect(row(s, JSON.parse(r.text).id)).toMatchObject({ kind: "question", from_role: "operator", to_role: "thinker", body: "why X?" });
+    });
+  });
+
+  test("ds ask points a refused Lead to ask-operator.sh and a Builder to orch.sh ask", async () => {
+    const s = imported();
+    const count = () => (s.db.query("SELECT COUNT(*) AS n FROM messages").get() as Row).n;
+    const before = count();
+    for (const [role, hint, other] of [["lead", "ask-operator.sh", "orch.sh ask"], ["builder", "orch.sh ask", "ask-operator.sh"]]) {
+      const wt = `${WS}/ds-fx-${role}-demo-refused`;
+      s.upsert("members", { project: "fx", squad: "demo", role, suffix: "refused" }, { wt, observed_at: T, updated_at: T });
+      await as({ CLAUDE_PROJECT_DIR: wt.split("::")[1] }, async () => {
+        const r = await cli(askCli, s, ["demo", "thinker", "why X?", "--project", "fx"]);
+        expect(r.rc).toBe(2);
+        expect(r.text).toContain(`you are fx/demo/${role}-refused`);
+        expect(r.text).toContain(hint);
+        expect(r.text).toContain("ds msg send");
+        expect(r.text).not.toContain(other);
+      });
     }
+    expect(count()).toBe(before);
   });
 
   test("ds ask stores one question; ds asked lists it; ds msg reply --body-file - answers it", async () => {
