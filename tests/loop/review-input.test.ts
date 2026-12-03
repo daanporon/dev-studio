@@ -1,0 +1,248 @@
+// review-input.test.ts — self-review U1: `ds review-input`, the read-only facts behind a self-review
+// round, on a seeded store with a pinned clock (DS_NOW). Project "tool" holds conventions/self-review.md
+// (a dev-studio round), project "shop" does not (a project round).
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { open, openReadOnly, type Store } from "../../bin/loop/core/store.ts";
+import { collect, debriefParts, render, windowOf, type Facts } from "../../bin/commands/review-input.ts";
+import { roundKind } from "../../bin/loop/squad/review-window.ts";
+
+const DS = join(import.meta.dir, "..", "..", "bin", "ds");
+const H = 3600, DAY = 86_400;
+const T = Date.UTC(2026, 10, 20, 9) / 1000;
+const PREV = T - 5 * DAY;                              // the previous dev-studio round's --until
+const OLDEST = T - 20 * DAY;                           // the oldest event still kept
+const EMAIL = "someone@example.com";
+
+let dir = "", saved: { root?: string; now?: string };
+
+function insert(s: Store, table: string, row: Record<string, unknown>) {
+  const k = Object.keys(row);
+  s.db.run(`INSERT INTO ${table} (${k.join(",")}) VALUES (${k.map(() => "?").join(",")})`, k.map((x) => {
+    const v = row[x];
+    return v !== null && typeof v === "object" ? JSON.stringify(v) : v as string | number | null;
+  }) as never);
+}
+const iso = (e: number) => new Date(e * 1000).toISOString();
+function file(path: string, text: string) {
+  mkdirSync(join(path, ".."), { recursive: true });
+  writeFileSync(path, text);
+}
+
+function seed(s: Store) {
+  const ins = (table: string, row: Record<string, unknown>) => insert(s, table, row);
+  const at = { observed_at: T, updated_at: T };
+  file(join(dir, "repos/tool/conventions/self-review.md"), "recipe\n");
+  mkdirSync(join(dir, "repos/shop"), { recursive: true });
+  ins("projects", { label: "tool", home_repo: `path:${dir}/repos/tool`, observed_at: T });
+  ins("projects", { label: "shop", home_repo: `path:${dir}/repos/shop`, observed_at: T });
+  ins("events", { at: OLDEST, kind: "squad_state", project: "tool", payload: {} });
+
+  // Earlier rounds: a dev-studio one (ended PREV), an older one, and a project round of "shop".
+  const round = (project: string, topic: string, scope: string, until: number, doc: object = {}) =>
+    ins("squads", { project, topic, status: "closed", framing: `Weekly self-review. Facts: bin/ds review-input ${project} --scope ${scope} --since ${until - 7 * DAY} --until ${until}`, doc, ...at });
+  round("tool", "self-review-2026-11-08", "dev-studio", PREV - 7 * DAY);
+  round("tool", "self-review-2026-11-15", "dev-studio", PREV, { proposed_squads: [{ id: "p1", topic: "fix-pokes", status: "spawned" }, { id: "p2", topic: "trim-logs", status: "proposed" }] });
+  round("shop", "self-review-2026-11-17", "project", T - 3 * DAY);
+  file(join(dir, "tool/archive/self-review-2026-11-15-findings.md"), "findings\n");
+  ins("squads", { project: "tool", topic: "fix-pokes", status: "running", doc: {}, ...at });
+  ins("squads", { project: "tool", topic: "alpha", status: "done", ...at,
+    doc: { debrief_at: iso(T - DAY), debrief: "1. Set out to do: a thing.\n2. Shipped: #1\n3. **Learned:** pin the clock.\n- and the zone\n**Still open:** the flake.\n5. Cost: small" } });
+  ins("squads", { project: "shop", topic: "beta", status: "done", ...at,
+    doc: { debrief_at: iso(T - 2 * DAY), debrief: "## 3. Learned\nask early\n## 4. Still open\nnothing\n## 5. Cost\nlow" } });
+  ins("squads", { project: "tool", topic: "ancient", status: "closed", doc: { debrief_at: iso(PREV - DAY), debrief: "Learned: old" }, ...at });
+
+  // Feedback notes: two new and one planned in the previous round are listed, a fixed one is not.
+  if (!s.columns("feedback_notes").has("planned_in")) {
+    // The `planned` state and its column arrive with the triage unit; stand in for them until then.
+    s.db.run("DROP TABLE feedback_notes");
+    s.db.run("CREATE TABLE feedback_notes (id INTEGER PRIMARY KEY, key TEXT, project TEXT, squad TEXT, role TEXT, member TEXT, wt TEXT, text TEXT, source TEXT, state TEXT, draft_id INTEGER, evidence TEXT, reason TEXT, at INTEGER, updated_at INTEGER, planned_in TEXT)");
+  }
+  const note = (project: string, state: string, text: string, planned_in: string | null = null) =>
+    ins("feedback_notes", { key: text, project, squad: "alpha", role: "builder", text, source: "cli", state, planned_in, at: T - 30 * DAY, updated_at: T });
+  note("tool", "new", `watch.sh was silent, ask ${EMAIL}`);
+  note("shop", "new", "shop note");
+  note("tool", "planned", "planned note", "self-review-2026-11-15");
+  note("tool", "fixed", "gone note");
+
+  // Pokes. alpha's lead: 4 all-done pokes while a blocking question was open. 2 pokes are not listed.
+  // beta's lead: 3 pokes after its question was answered.
+  const poke = (project: string, squad: string, who: string, reason: string, count: number, started: number) =>
+    ins("episodes", { project, squad, subject: `r::/w/${who}`, kind: `wake:${reason}`, started_at: started, count, episode_key: `${who}-${reason}`, source: "loop", observed_at: T });
+  poke("tool", "alpha", "lead-alpha", "all-done", 4, T - DAY);
+  poke("tool", "alpha", "thinker-alpha", "msg", 2, T - DAY);
+  poke("shop", "beta", "lead-beta", "msg", 3, T - DAY);
+  poke("tool", "alpha", "lead-alpha", "old", 9, PREV - DAY);
+  const ask = (project: string, squad: string, id: string, asked: number, answered: number | null, via: string | null, blocking = 1) =>
+    ins("questions", { id, project, squad, question: id, blocking, asked_at: asked, status: answered ? "answered" : "open", answered_at: answered, answered_via: via });
+  ask("tool", "alpha", "plan-alpha", T - DAY - H, T - DAY + H, "board");          // blocking, 2h
+  ask("tool", "alpha", "q-open", T - DAY - 100, null, null);
+  ask("tool", "alpha", "q-fast", T - 2 * DAY, T - 2 * DAY + 600, "terminal");     // blocking, 10min
+  ask("tool", "alpha", "q-swept", T - 2 * DAY, T - H, "sweep");                   // closed by the loop
+  ask("shop", "beta", "q-shop", T - 3 * DAY, T - 3 * DAY + H, "board");
+
+  // Refusals group by reason across subjects; failed actions by kind.
+  for (const subject of ["r::/w/a", "r::/w/b"]) ins("events", { at: T - H, project: "tool", kind: "refusal", payload: { subject, kind: "poke", class: "transient", count: 1, text: `poke ${subject}: not sent` } });
+  ins("events", { at: T - H, project: "shop", kind: "refusal", payload: { subject: "x", kind: "wt-set", class: "permanent", text: "no nesting" } });
+  ins("events", { at: T - H, project: "tool", kind: "action_failed", payload: { kind: "rebind" } });
+  ins("events", { at: T - H, project: "shop", kind: "action_failed", payload: { kind: "rebind" } });
+  ins("events", { at: PREV - DAY, project: "tool", kind: "action_failed", payload: { kind: "before-the-window" } });
+
+  // A runaway card and the units' spend (kept figures: no session logs in a fixture).
+  ins("episodes", { project: "tool", squad: "alpha", subject: "unit-tokens.alpha.u1", kind: "runaway-w", started_at: T - H, count: 1, episode_key: "r1", source: "loop", observed_at: T });
+  for (const [project, squad, slug, spent] of [["tool", "alpha", "u1", 9_000_000], ["shop", "beta", "s1", 2_000_000]] as const) {
+    ins("units", { project, squad, slug, ord: 0, status: "done", tier: "standard", builder_wt: `r::/w/${slug}`, done_at: T - H, ...at });
+    ins("episodes", { project, squad, subject: `unit-spent:${squad}/${slug}`, kind: "unit-spent", state: String(spent), episode_key: slug, source: "loop", observed_at: T });
+  }
+  for (const [slug, cpu] of [["s1", 3600], ["s2", 3600], ["s3", 36_000]] as const)
+    ins("unit_cpu", { project: "shop", squad: "beta", slug, cpu_s: cpu, first_at: T - DAY, updated_at: T - H });
+  ins("unit_cpu", { project: "tool", squad: "alpha", slug: "u1", cpu_s: 99_000, first_at: T - DAY, updated_at: T - H });
+
+  file(join(dir, "tool/journals/alpha-lead.md"), [`- ${iso(T - H)} [keep] tried a rebase — fails on the lock`, `- ${iso(T - H)} [decision] picked B — simpler`,
+    `- ${iso(PREV - H)} [keep] workaround before the window — x`].join("\n") + "\n");
+  file(join(dir, "shop/journals/beta-builder-s1.md"), `- ${iso(T - 2 * H)} [decision] the build broke — missing env\n`);
+  file(join(dir, "shop/notes/builder.md"), "- seed the db first (slow otherwise)\n");
+  file(join(dir, "shop/notes/beta-test-report.md"), "not a role's notes\n");
+  file(join(dir, "tool/notes/builder.md"), "- tool only\n");
+}
+
+beforeAll(() => {
+  saved = { root: process.env.DS_STATE_ROOT, now: process.env.DS_NOW };
+  dir = mkdtempSync(join(tmpdir(), "review-input-"));
+  const s = open(dir);
+  seed(s);
+  s.close();
+});
+afterAll(() => {
+  for (const [k, v] of [["DS_STATE_ROOT", saved.root], ["DS_NOW", saved.now]] as const) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  rmSync(dir, { recursive: true, force: true });
+});
+
+function facts(label: string, opt: { scope?: string; since?: string; until?: string } = {}): Facts {
+  const s = openReadOnly(dir);
+  try { return collect(s, windowOf(s, label, opt, T)); } finally { s.close(); }
+}
+function ds(...args: string[]) {
+  const p = Bun.spawnSync([DS, "review-input", ...args], { env: { ...process.env, DS_STATE_ROOT: dir, DS_NOW: String(T) } });
+  return { code: p.exitCode, out: p.stdout.toString(), err: p.stderr.toString() };
+}
+
+describe("scope and window", () => {
+  test("the project's repo gives the kind of round", () => {
+    const s = openReadOnly(dir);
+    expect(roundKind(s, "tool")).toBe("dev-studio");
+    expect(roundKind(s, "shop")).toBe("project");
+    s.close();
+    expect(facts("tool").scope).toBe("dev-studio");
+    expect(facts("shop").scope).toBe("project");
+  });
+
+  test("the window starts at the previous round's --until, of the same kind and scope", () => {
+    expect(facts("tool").since).toBe(PREV);
+    expect(facts("shop").since).toBe(T - 3 * DAY);
+    // A round reading its own window is not its own predecessor.
+    expect(facts("tool", { until: String(PREV) }).since).toBe(PREV - 7 * DAY);
+    // No earlier round of that scope: 7 days.
+    expect(facts("tool", { scope: "project" }).since).toBe(T - 7 * DAY);
+  });
+});
+
+describe("dev-studio scope", () => {
+  test("every section reads all projects, with the right counts", () => {
+    const f = facts("tool");
+    expect(f.notes.total).toBe(3);
+    expect(f.notes.items.map((n) => n.project).sort()).toEqual(["shop", "tool", "tool"]);
+    expect(f.pokes.items.map((p) => [p.project, p.member, p.reason, p.count, p.during_question])).toEqual([
+      ["tool", "lead-alpha", "all-done", 4, "plan-alpha"], ["shop", "lead-beta", "msg", 3, null]]);
+    expect(f.refusals.items.map((r) => [r.project, r.kind, r.count])).toEqual([["tool", "poke", 2], ["shop", "wt-set", 1]]);
+    expect(f.action_failed.items).toEqual([{ kind: "rebind", count: 2, projects: ["shop", "tool"] }]);
+    expect(f.runaway.items.map((r) => [r.project, r.unit])).toEqual([["tool", "u1"]]);
+    expect(f.dearest.items.map((u) => [u.unit, u.tokens, u.partial])).toEqual([["u1", 9_000_000, true], ["s1", 2_000_000, true]]);
+    expect(f.questions.items).toEqual([
+      { project: "tool", asked: 4, plan_approvals: 1, blocking_answered: 2, median_blocking_answer_s: (2 * H + 600) / 2 },
+      { project: "shop", asked: 1, plan_approvals: 0, blocking_answered: 1, median_blocking_answer_s: H }]);
+    expect(f.debriefs.items.map((d) => [d.squad, d.learned, d.still_open])).toEqual([
+      ["alpha", ["pin the clock.", "- and the zone"], ["the flake."]], ["beta", ["ask early"], ["nothing"]]]);
+    expect(f.journals.items.map((j) => j.journal)).toEqual(["tool/journals/alpha-lead.md", "shop/journals/beta-builder-s1.md"]);
+    expect(f.previous?.topic).toBe("self-review-2026-11-15");
+    expect(f.previous?.findings).toBe(join(dir, "tool/archive/self-review-2026-11-15-findings.md"));
+    expect(f.previous?.proposed.items).toEqual([{ topic: "fix-pokes", status: "spawned", squad_status: "running" }, { topic: "trim-logs", status: "proposed", squad_status: null }]);
+    expect(f.previous?.planned.items.map((n) => n.text)).toEqual(["planned note"]);
+    expect(f.role_notes).toBeUndefined();
+    expect(f.heavy_units).toBeUndefined();
+  });
+
+  test("the label only picks where earlier findings are looked up", () => {
+    const f = facts("shop", { scope: "dev-studio" });
+    expect(f.notes.total).toBe(3);
+    expect(f.previous?.topic).toBe("self-review-2026-11-15");
+  });
+});
+
+describe("project scope", () => {
+  test("only the label's rows and files, with role notes and heavy units", () => {
+    const f = facts("shop");
+    expect(f.notes.items.map((n) => n.text)).toEqual(["shop note"]);
+    expect(f.pokes.items.map((p) => p.project)).toEqual(["shop"]);
+    expect(f.refusals.items.map((r) => r.project)).toEqual(["shop"]);
+    expect(f.action_failed.items).toEqual([{ kind: "rebind", count: 1, projects: ["shop"] }]);
+    expect(f.runaway.total).toBe(0);
+    expect(f.dearest.items.map((u) => u.unit)).toEqual(["s1"]);
+    expect(f.questions.items.map((q) => q.project)).toEqual(["shop"]);
+    expect(f.debriefs.items.map((d) => d.squad)).toEqual(["beta"]);
+    expect(f.journals.items.map((j) => j.journal)).toEqual(["shop/journals/beta-builder-s1.md"]);
+    expect(f.previous?.topic).toBe("self-review-2026-11-17");
+    expect(f.role_notes?.items.map((r) => [r.role, r.total])).toEqual([["builder", 1]]);
+    expect(f.heavy_units?.items.map((u) => [u.unit, u.cpu_h, u.median_cpu_h])).toEqual([["s3", 10, 1]]);
+    expect(render(f).join("\n")).toContain("already sent to dev-studio");
+    expect(JSON.stringify(f)).not.toContain("tool/");
+    expect(JSON.stringify(f)).not.toContain('"project":"tool"');
+  });
+});
+
+describe("the command", () => {
+  test("prints every section headed with its count, and flags the poke during a blocking question", () => {
+    const r = ds("tool");
+    expect(r.code).toBe(0);
+    for (const head of ["## Feedback notes, new or planned (3)", "## Repeated pokes (3 or more) (2)", "## Refusals by reason (2)", "## Failed actions by kind (1)",
+      "## Runaway episodes (1)", "## Dearest units by weighted spend (2)", "## Operator questions by project (2)", "## Debriefs written in the window (2)",
+      "## Journal lines about failures (2)", "## Previous round", "## Squads it proposed (2)", "## Its notes still planned (1)"]) expect(r.out).toContain(head + "\n");
+    expect(r.out).toContain("all-done ×4, from 2026-11-19 09:00Z — FLAG: blocking question 'plan-alpha' was open");
+    expect(r.out).not.toContain(EMAIL);
+    expect(r.out).not.toContain("events only since");
+  });
+
+  test("a --since older than the oldest event marks the events-based headers", () => {
+    const r = ds("tool", "--since", String(OLDEST - DAY));
+    expect(r.out).toContain("## Refusals by reason (2) — events only since 2026-10-31\n");
+    expect(r.out).toContain("## Failed actions by kind (2) — events only since 2026-10-31\n");
+    expect(r.out).toContain("## Dearest units by weighted spend (2) — events only since 2026-10-31\n");
+    expect(r.out).toContain("## Operator questions by project (2)\n");
+  });
+
+  test("--json gives the same data, and nothing is written", () => {
+    const before = statSync(join(dir, "loop.db")).mtimeMs;
+    const r = ds("tool", "--json");
+    expect(r.code).toBe(0);
+    const j = JSON.parse(r.out) as Facts;
+    expect({ ...j, notes: j.notes.total }).toEqual({ ...facts("tool"), notes: 3 });
+    expect(r.out).not.toContain(EMAIL);
+    expect(statSync(join(dir, "loop.db")).mtimeMs).toBe(before);
+  });
+
+  test("--help exits 0; a bad call exits 2", () => {
+    expect(ds("--help").code).toBe(0);
+    expect(ds().code).toBe(2);
+    expect(ds("nope").code).toBe(2);
+    expect(ds("tool", "--scope", "all").code).toBe(2);
+    expect(ds("tool", "--since", "yesterday").code).toBe(2);
+    expect(ds("tool", "--since", String(T), "--until", String(T)).code).toBe(2);
+  });
+});
+
+test("debrief parts: only Learned and Still open, in the heading forms debriefs use", () => {
+  expect(debriefParts("Shipped: x\nLearned: a\nStill open:\n- b\nTry it: c")).toEqual({ learned: ["a"], still_open: ["- b"] });
+  expect(debriefParts("2. **Shipped:** x\n3. **Learned:** a\nmore\n## 5. Cost\nb")).toEqual({ learned: ["a", "more"], still_open: [] });
+});

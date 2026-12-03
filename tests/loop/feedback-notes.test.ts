@@ -1,14 +1,17 @@
 // feedback-notes.test.ts — ds-feedback-github-issues U1: a ds-feedback note is one `feedback_notes` row
 // (migration 0057) with the writer's member from DS_MEMBER, else its worktree, else project `-`;
 // `ds feedback import` reads the old file once (idempotent) and renames it; with loop.db unopenable the
-// note goes to the old file as before.
+// note goes to the old file as before. dev-studio-self-improvement-loop U2: `ds feedback triage` marks notes
+// handled (state `planned` + `planned_in` from migration 0072, which keeps every row).
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { Database } from "bun:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
+import { MIGRATIONS, migrate, open, type Row, type Store } from "../../bin/loop/core/store.ts";
 import { feedbackLine, feedbackSummary } from "../../bin/board/board-data.ts";
-import { addNote, fileLine, importFile, noteKey, parseFile, stamp, noteLine, whoFromPrefix, whoOf } from "../../bin/loop/feedback/notes.ts";
+import { dueNotes } from "../../bin/loop/feedback/draft.ts";
+import { addNote, fileLine, triage, importFile, noteKey, parseFile, stamp, noteLine, whoFromPrefix, whoOf } from "../../bin/loop/feedback/notes.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const DS = join(ROOT, "bin", "ds");
@@ -174,5 +177,108 @@ describe("noteLine and the summary (minor snags)", () => {
     const f = feedbackSummary(db as any);
     expect([f.fixed, f.closed, f.notes]).toEqual([1, 1, 3]);
     expect(feedbackLine({ ...f, on: true })).toContain("1 fixed, 1 closed,");
+  });
+});
+
+describe("triage (U2)", () => {
+  const seed = (s: Store, states: string[]) => states.map((state, i) => {
+    s.upsert("feedback_notes", { key: `fb:t${i}` }, { project: "fx", text: `note ${i}`, source: "cli", state, at: 100 + i, updated_at: 100 + i });
+    return Number((s.get("feedback_notes", { key: `fb:t${i}` }) as Row).id);
+  });
+  const state = (s: Store, id: number) => s.get("feedback_notes", { id }) as Row;
+  const events = (s: Store) => s.db.query("SELECT payload FROM events WHERE kind = 'feedback_triaged' ORDER BY id").all().map((r: any) => JSON.parse(r.payload));
+
+  test("a new note is planned in a squad, then fixed with its PR; one event per call; list shows it", () => {
+    const s = store(temp());
+    const [a, b] = seed(s, ["new", "new"]);
+    expect(triage(s, [a, b, a], { as: "planned", why: "round 1 plan", squad: "sq-next", by: "test" })).toEqual({ notes: [a, b] });
+    expect([state(s, a).state, state(s, a).planned_in, state(s, a).reason]).toEqual(["planned", "sq-next", "round 1 plan"]);
+    expect(noteLine(state(s, b))).toContain("  planned in sq-next  ");
+    expect(triage(s, [a], { as: "fixed", why: "shipped", pr: 41 })).toEqual({ notes: [a] });
+    expect([state(s, a).state, state(s, a).evidence, state(s, a).planned_in]).toEqual(["fixed", "#41", "sq-next"]);
+    expect(noteLine(state(s, a))).toContain("  fixed in #41  ");
+    expect(events(s)).toEqual([
+      { notes: [a, b], as: "planned", why: "round 1 plan", by: "test", squad: "sq-next" },
+      { notes: [a], as: "fixed", why: "shipped", by: "ds", pr: 41 },
+    ]);
+  });
+
+  test("a note already filed, fixed or drafted is refused with its state, and the whole call writes nothing", () => {
+    const s = store(temp());
+    const [n, filed, fixed, drafted] = seed(s, ["new", "filed", "fixed", "drafted"]);
+    const r = triage(s, [n, filed, fixed, drafted, 999], { as: "dismissed", why: "x" });
+    expect(r.refused).toEqual([
+      `note ${filed} is filed: only a new or planned note can be triaged`,
+      `note ${fixed} is fixed: only a new or planned note can be triaged`,
+      `note ${drafted} is drafted: only a new or planned note can be triaged`,
+      "no feedback note 999",
+    ]);
+    expect(state(s, n).state).toBe("new");
+    expect(events(s)).toEqual([]);
+  });
+
+  test("the options: planned needs a squad, --squad and --pr only where they mean something", () => {
+    const s = store(temp());
+    const [n] = seed(s, ["new"]);
+    expect(() => triage(s, [n], { as: "planned", why: "x" })).toThrow("needs --squad");
+    expect(() => triage(s, [n], { as: "fixed", why: "x", squad: "sq" })).toThrow("--squad is for --as planned");
+    expect(() => triage(s, [n], { as: "dismissed", why: "x", pr: 3 })).toThrow("--pr is for");
+    expect(() => triage(s, [n], { as: "filed", why: "x" })).toThrow("--as is one of");
+    expect(() => triage(s, [n], { as: "dismissed", why: "  " })).toThrow("--why");
+    expect(state(s, n).state).toBe("new");
+  });
+
+  test("a triaged note is never offered to the drafter", () => {
+    const s = store(temp());
+    s.upsert("config", { project: "", file: "limits.conf", key: "feedback" }, { value: "on", observed_at: 1 });
+    const ids = seed(s, ["new", "new", "new", "new", "new", "new"]);
+    triage(s, [ids[0]], { as: "planned", why: "x", squad: "sq" });
+    triage(s, [ids[1]], { as: "already-fixed", why: "x", pr: 7 });
+    triage(s, [ids[2]], { as: "project-only", why: "x" });
+    triage(s, [ids[3]], { as: "fixed", why: "x" });
+    triage(s, [ids[4]], { as: "dismissed", why: "x" });
+    expect(dueNotes(s, 10_000, 50).map((r) => Number(r.id))).toEqual([ids[5]]);
+  });
+
+  test("ds feedback triage: comma ids, refusal exit 1, list shows the new state", () => {
+    const root = join(temp(), "state"), s = store(root);
+    const [a, b, filed] = seed(s, ["new", "new", "filed"]);
+    s.close();
+    let r = sh([DS, "feedback", "triage", `${a},#${b}`, "--as", "planned", "--why", "round", "--squad", "sq-next"], { env: env(root) });
+    expect([r.rc, r.out.trim()]).toEqual([0, `ds feedback triage: 2 notes (#${a}, #${b}) → planned in sq-next`]);
+    r = sh([DS, "feedback", "triage", String(filed), "--as", "dismissed", "--why", "x"], { env: env(root) });
+    expect(r.rc).toBe(1);
+    expect(r.err).toContain(`note ${filed} is filed`);
+    r = sh([DS, "feedback", "triage", String(a), "--as", "planned", "--why", "x"], { env: env(root) });
+    expect(r.rc).toBe(2);
+    r = sh([DS, "feedback", "list", "--status", "planned"], { env: env(root) });
+    expect(r.out.match(/planned in sq-next/g)?.length).toBe(2);
+  });
+});
+
+describe("migration 0072 (U2)", () => {
+  test("rebuilding feedback_notes keeps every row, its id, draft link and columns; planned is then allowed", () => {
+    const t = temp(), old = join(t, "old");
+    mkdirSync(old);
+    for (const f of readdirSync(MIGRATIONS)) if (f.endsWith(".sql") && f < "0072") copyFileSync(join(MIGRATIONS, f), join(old, f));
+    const db = new Database(join(t, "loop.db"));
+    db.run("PRAGMA foreign_keys = ON");
+    migrate(db, old);
+    db.run("INSERT INTO feedback_drafts (id, key, kind, title, body, created_at, updated_at) VALUES (5, 'fd:x', 'issue', 't', 'b', 1, 1)");
+    const states = ["new", "drafted", "project-only", "already-fixed", "filed", "fixed", "closed", "dismissed"];
+    states.forEach((st, i) => db.run(
+      "INSERT INTO feedback_notes (id, key, project, squad, role, member, wt, text, source, state, draft_id, evidence, reason, at, updated_at) VALUES (?, ?, 'fx', 'sq', 'builder', 'fx/sq/builder', '/w', ?, ?, ?, ?, ?, ?, ?, ?)",
+      [10 + i * 3, `fb:m${i}`, `text ${i}\nline 2`, i % 2 ? "import" : "cli", st, st === "drafted" ? 5 : null, st === "already-fixed" ? "abc123" : null, i ? `why ${i}` : null, 1000 + i, 2000 + i]));
+    const before = db.query("SELECT * FROM feedback_notes ORDER BY id").all() as Row[];
+    expect(migrate(db).applied).toContain("0072-feedback-planned.sql");
+    const after = db.query("SELECT * FROM feedback_notes ORDER BY id").all() as Row[];
+    expect(after).toEqual(before.map((r) => ({ ...r, planned_in: null })));
+    expect((db.query("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'feedback_notes' AND name LIKE 'feedback_notes_%' ORDER BY name").all() as Row[]).map((r) => r.name))
+      .toEqual(["feedback_notes_draft", "feedback_notes_state"]);
+    expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
+    db.run("UPDATE feedback_notes SET state = 'planned', planned_in = 'sq' WHERE id = 10");
+    expect(() => db.run("UPDATE feedback_notes SET state = 'bogus' WHERE id = 10")).toThrow();
+    expect(() => db.run("INSERT INTO feedback_notes (key, project, text, source, state, draft_id, at, updated_at) VALUES ('fb:z', 'fx', 't', 'cli', 'new', 99, 1, 1)")).toThrow();
+    db.close();
   });
 });

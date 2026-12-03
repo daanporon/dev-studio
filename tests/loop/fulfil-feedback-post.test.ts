@@ -399,6 +399,20 @@ describe("feedback-dismiss and feedback-restore", () => {
     expect(request(s, both)).toMatchObject({ ok: false, error: expect.stringContaining("one draft or one note") });
   });
 
+  test("a planned note (U2) can be dismissed, keeping planned_in; restore clears it", async () => {
+    const { s, tick } = rig();
+    const a = note(s, null, "planned");
+    s.upsert("feedback_notes", { id: a }, { planned_in: "sq" });
+    const dis = file(s, "feedback-dismiss", { note: a, why: "not now" });
+    await tick();
+    expect(request(s, dis)).toMatchObject({ ok: true, notes: [a] });
+    expect(s.get("feedback_notes", { id: a })).toMatchObject({ state: "dismissed", planned_in: "sq", reason: "not now" });
+    const back = file(s, "feedback-restore", { note: a });
+    await tick();
+    expect(request(s, back)).toMatchObject({ ok: true });
+    expect(s.get("feedback_notes", { id: a })).toMatchObject({ state: "new", planned_in: null, draft_id: null, reason: null });
+  });
+
   test("restore puts a dismissed note back to new and leaves its old draft dismissed", async () => {
     const { s, tick } = rig();
     const id = draft(s), a = note(s, id);
