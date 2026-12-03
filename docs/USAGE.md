@@ -204,8 +204,8 @@ already running in the worktree is left alone. With the loop down, an Orca proje
 The project's name is the repo's, or `--label <name>`; a second project from the same repo takes its own
 label (its own clone in `repos/<label>/`, state and Studio). A label already up with another repo is refused.
 `--backend <orca|orca-lite|tmux|herdr>` picks where the project runs, checked as a squad's backend is: on
-first bring-up it becomes the project's backend, the Studio's (squads start on it), and a roster role the backend cannot start (only
-claude starts off Orca today) is refused before anything is made. Off Orca the Studio's worktree comes from
+first bring-up it becomes the project's backend, the Studio's (squads start on it), and a roster role naming an agent the backend
+cannot launch is refused before anything is made (Claude, Codex and Muse have a launch line on every backend). Off Orca the Studio's worktree comes from
 the project's worktree tool (`--worktree <auto|git|treehouse>` writes `worktree_provider`), and the loop
 alone starts it, so `up` stops when the loop is not running. A project keeps one backend for its Studio and
 squads: `bin/ds up <label> --backend <x>` on a project already up moves it (the loop starts the Studio on
@@ -695,6 +695,7 @@ bin/ds focus your-app add-login     # --clear removes it; with no squad it print
 that uses more than `light_lane_cpu_h` CPU-hours counts as a normal one from then on. The Thinker marks
 the lane from the project's shared rules (`bin/role/lane-rules.sh <project> print`), and
 `bin/ds lanes your-app` shows how units under each rule turned out.
+Focus and lanes act only when `max_builders` is set; its default is no limit.
 
 Settings (`focus_squad`, `max_builders`, `max_light_builders`, `light_lane_cpu_h`):
 [`settings.md`](settings.md#limits-thresholds-the-board-and-loop-use).
