@@ -73,6 +73,7 @@ need roles/builder.md "**Update the docs before the PR.**"
 need roles/builder.md "\`Docs: none — <why>\` in the PR body. Check it again in your self-review"
 need roles/reviewer.md "describe it, or the PR body says \`Docs: none — <why>\`."
 need conventions/plan-shape.md "**A unit that changes what a user sees or does names the doc it updates in its Done.**"
+need README.md "## What you get"
 need .github/CONTRIBUTING.md "## Docs"
 need .github/CONTRIBUTING.md "the PR body says \`Docs: none — <why>\`."
 # Every slash command is named in the user guide as /ds-<name>; a file path or a longer name is no mention.
