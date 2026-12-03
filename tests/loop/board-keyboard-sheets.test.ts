@@ -81,7 +81,7 @@ test("the page is pinned while a sheet is open on a phone, and scrolled back whe
   Object.defineProperty(s.w, "scrollY", { configurable: true, get: () => at });
   s.w.scrollTo = (x: number, y: number) => { scrolls.push([x, y]); at = y; };
   const pin = () => { const b = s.w.document.body.style; return [b.position, b.top, b.left, b.right]; };
-  const pinned = ["fixed", "-300px", "0", "0"], free = ["", "", "", ""];
+  const pinned = ["fixed", "-300px", "0px", "0px"], free = ["", "", "", ""];
   const stop = keyboardSheets(s.w);
   await tick();
   expect(pin()).toEqual(free);
