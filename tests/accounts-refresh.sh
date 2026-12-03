@@ -57,7 +57,7 @@ eq "an unknown argument calls no backend" "$(calls)" ""
 
 run
 eq "a refresh exits 0" "$rc" "0"
-eq "a refresh reads the accounts, their usage and the limits" "$(calls)" "account-usage account-resets limited"
+eq "a refresh reads the accounts, their usage and the limits" "$(calls)" "account-usage account-resets account-limits limited"
 eq "a refresh writes accounts.tsv: the table's row, then muse's and codex's own login" "$(awk -F'\t' 'NR>1{print $1":"$2}' "$OUT" | tr '\n' ' ')" "claude:a1 muse:default codex:default "
 eq "a refresh releases the lock" "$([ -e "$LOCK" ] && echo held || echo free)" "free"
 
@@ -65,11 +65,11 @@ run --max-age 60
 eq "--max-age: a younger accounts.tsv is left alone" "$(calls)" ""
 touch -d '@1000000000' "$OUT"
 run --max-age 60
-eq "--max-age: an older accounts.tsv is refreshed" "$(calls)" "account-usage account-resets limited"
+eq "--max-age: an older accounts.tsv is refreshed" "$(calls)" "account-usage account-resets account-limits limited"
 
 printf '%s\n' "x 1 limited" > "$TMP/limited"
 run --limited "$TMP/limited"
-eq "--limited: the caller's rows, no backend limited read" "$(calls)" "account-usage account-resets"
+eq "--limited: the caller's rows, no backend limited read" "$(calls)" "account-usage account-resets account-limits"
 
 mkdir "$LOCK"; before="$(cat "$OUT")"
 run
@@ -80,7 +80,7 @@ eq "a held lock: the holder's lock stays" "$([ -d "$LOCK" ] && echo held || echo
 
 touch -d '@1000000000' "$LOCK"
 run
-eq "a lock older than 10 min is taken over" "$(calls)" "account-usage account-resets limited"
+eq "a lock older than 10 min is taken over" "$(calls)" "account-usage account-resets account-limits limited"
 eq "the taken-over lock is released" "$([ -e "$LOCK" ] && echo held || echo free)" "free"
 
 seed "$S"
@@ -111,13 +111,13 @@ BACKEND="$TMP/sk-backend" DS_STATE_ROOT="$TMP/sk-state" bash "$ROOT/bin/lib/acco
 SKT="$TMP/sk-state/accounts.tsv"
 col() { awk -F'\t' -v a="$1" '$2==a{print $'"$2"'}' "$SKT"; }
 eq "skills: the header gains the 11th column" "$(head -1 "$SKT" | cut -f10,11)" "note	skills"
-eq "skills: every row has 13 columns" "$(awk -F'\t' '{print NF}' "$SKT" | sort -u)" "13"
+eq "skills: every row has 14 columns" "$(awk -F'\t' '{print NF}' "$SKT" | sort -u)" "14"
 eq "skills: a complete home is ok" "$(col system 11)" "ok"
 case "$(col brk 11)" in "broken: "?*) pass=$((pass+1)) ;; *) fail=$((fail+1)); echo "  FAIL: skills: an empty home is broken: <reason> (got [$(col brk 11)])" >&2 ;; esac
 case "$(col nodir 11)" in "broken: "?*) pass=$((pass+1)) ;; *) fail=$((fail+1)); echo "  FAIL: skills: every listed folder is checked (got [$(col nodir 11)])" >&2 ;; esac
 eq "skills: a non-claude row gets -" "$(col cx 11)" "-"
 eq "skills: note stays as it was" "$(col system 10)" "-"
-eq "skills: no tab leaks into a reason" "$(awk -F'\t' 'NF!=13' "$SKT" | wc -l | tr -d ' ')" "0"
+eq "skills: no tab leaks into a reason" "$(awk -F'\t' 'NF!=14' "$SKT" | wc -l | tr -d ' ')" "0"
 
 # --- the plan column (U123): oauthAccount.organizationRateLimitTier of each account's .claude.json ---
 eq "plan: the header ends with plan" "$(head -1 "$SKT" | cut -f12)" "plan"
@@ -203,7 +203,7 @@ out="$(DS_STATE_ROOT="$TMP/lim-state" DS_NOW=1000000 bash -c '"$1/bin/ds" import
 eq "picker not WAITing" "$(printf '%s' "$out" | grep -c '^WAIT' || true)" "0"
 
 # --- the resets column (account-free-resets U3): account-resets' JSON per account, `-` without the verb ---
-eq "resets: the header ends with resets" "$(head -1 "$SKT" | cut -f13)" "resets"
+eq "resets: the header's 13th column is resets" "$(head -1 "$SKT" | cut -f13)" "resets"
 eq "resets: a backend without the verb writes - for every row" "$(awk -F'\t' 'NR>1{print $13}' "$SKT" | sort -u)" "-"
 seed "$TMP/rs-state" "claude:acctA:ds:$TMP/acct/acctA" "claude:acctB:ds:$TMP/acct/acctB" "muse:m1:ds:$TMP/acct/m1"
 cat > "$TMP/rs-backend" <<'FAKE'
@@ -221,8 +221,24 @@ rcol() { awk -F'\t' -v a="$1" '$2==a{print $13}' "$RST"; }
 eq "resets: the account's JSON lands in column 13" "$(rcol acctA)" '{"state":"reported","count":1,"grants":[{"id":"g1","label":"One reset","left":1,"total":1,"use_by":1796940000,"refills":["session"],"usable_now":true}]}'
 eq "resets: Muse is not_reported" "$(rcol m1)" '{"state":"not_reported"}'
 eq "resets: an account the verb skipped is -" "$(rcol acctB)" "-"
-eq "resets: every row still has 13 columns" "$(awk -F'\t' '{print NF}' "$RST" | sort -u)" "13"
+eq "resets: every row has 14 columns" "$(awk -F'\t' '{print NF}' "$RST" | sort -u)" "14"
 eq "resets: the usage columns are as without the verb" "$(awk -F'\t' '$2=="acctA"{print $3,$4,$5,$6}' "$RST")" "10 - 16 -"
+# --- the limits column (show-account-usage-limits U2): account-limits' JSON per account, `-` without the verb ---
+eq "limits: the header ends with limits" "$(head -1 "$RST" | cut -f14)" "limits"
+eq "limits: a backend without the verb writes - for every row" "$(awk -F'\t' 'NR>1{print $14}' "$RST" | sort -u)" "-"
+cat > "$TMP/lm-backend" <<'FAKE'
+#!/usr/bin/env bash
+case "$1" in
+  account-list)   printf 'claude\tacctA\tA\nclaude\tacctB\tB\nmuse\tm1\tM\n' ;;
+  account-limits) printf 'claude\tacctA\t{"state":"reported","limits":[{"id":"weekly_all","label":"7-day · all models","window":"weekly","used_pct":55,"resets_at":1796940000}],"at":1796930000}\nmuse\tm1\t{"state":"not_reported"}\n' ;;
+esac
+FAKE
+chmod +x "$TMP/lm-backend"
+BACKEND="$TMP/lm-backend" DS_STATE_ROOT="$TMP/rs-state" bash "$ROOT/bin/lib/accounts-refresh.sh" >/dev/null 2>&1
+lcol() { awk -F'\t' -v a="$1" '$2==a{print $14}' "$RST"; }
+eq "limits: the account's JSON lands in column 14" "$(lcol acctA)" '{"state":"reported","limits":[{"id":"weekly_all","label":"7-day · all models","window":"weekly","used_pct":55,"resets_at":1796940000}],"at":1796930000}'
+eq "limits: Muse is not_reported" "$(lcol m1)" '{"state":"not_reported"}'
+eq "limits: an account the verb skipped is -" "$(lcol acctB)" "-"
 
 # --- the list is dev-studio's (issue #125, U1): Orca's profiles, the system login, the folder scan ---
 OS="$TMP/or-state"; OB="$TMP/or-bin"; OD="$TMP/or-data"; mkdir -p "$OB"
