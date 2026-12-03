@@ -103,9 +103,24 @@ const tagOf = (body: unknown): "fixed" | "disputed" | null => {
   const m = [...(typeof body === "string" ? body : "").matchAll(REPLY_TAG)];
   return m.length ? (m[m.length - 1][1] as "fixed" | "disputed") : null;
 };
+// review-thread-gate-routing U1: the loop's own reply on a thread it settles carries `<!-- ds:ruling … -->`.
+// It posts from the operator's login and answers nothing, so every read of a thread's comments skips it.
+const RULING_TAG = /<!--\s*ds:ruling\b/;
+const isRuling = (c: any) => RULING_TAG.test(typeof c?.body === "string" ? c.body : "");
+const lastOf = (t: any): any[] => (Array.isArray(t?.lastComments?.nodes) ? t.lastComments.nodes : []).filter((c: any) => !isRuling(c));
+const isBot = (a: any) => a?.__typename === "Bot" || (typeof a?.login === "string" && a.login.endsWith("[bot]"));
+// A person's comment: not a bot's, and neither a Builder's tagged reply (the operator's login) nor the
+// loop's ruling. A missing author counts as a person: that only keeps the operator's gate.
+const byPerson = (c: any) => !isBot(c?.author) && !tagOf(c?.body) && !isRuling(c);
+// What routing a thread needs, from the stored comments only (the first and the last two). The first is
+// judged by its author alone (its body is not read; a Builder only replies).
+function partiesOf(t: any): { last: string | null; human: boolean } {
+  const cs = lastOf(t);
+  return { last: cs[cs.length - 1]?.url ?? null, human: !isBot(t.comments?.nodes?.[0]?.author) || cs.some(byPerson) };
+}
 export function answerOf(t: any): Answer | null {
   if (t?.answer) return t.answer as Answer;
-  const cs: any[] = Array.isArray(t?.lastComments?.nodes) ? t.lastComments.nodes : [];
+  const cs = lastOf(t);
   let c = cs[cs.length - 1];
   if (c && !tagOf(c.body) && c.author?.__typename === "Bot") c = cs[cs.length - 2];
   const tag = c ? tagOf(c.body) : null;
@@ -113,14 +128,17 @@ export function answerOf(t: any): Answer | null {
   return { tag, url: c.url ?? null, excerpt: String(c.body).replace(REPLY_TAG, "").trim().slice(0, 200) };
 }
 const answered = (t: any) => openThreads(t).filter((x) => answerOf(x)).length;
-// The node as the row's doc keeps it: each thread's last comments become its `answer`, when it has one.
+// The node as the row's doc keeps it: each full thread's last comments become `last` (the newest one's
+// url), `human` and its `answer`, when it has one. A thread without them (a light page, a stored doc) is
+// kept as it is.
 export function storedDoc(node: any): any {
   const nodes = node?.reviewThreads?.nodes;
   if (!Array.isArray(nodes)) return node;
   return { ...node, reviewThreads: { ...node.reviewThreads, nodes: nodes.map((t: any) => {
     if (!t || typeof t !== "object") return t;
-    const { lastComments: _l, ...rest } = t, a = answerOf(t);
-    return a ? { ...rest, answer: a } : rest;
+    const { lastComments, ...rest } = t, a = answerOf(t);
+    const full = lastComments ? { ...rest, ...partiesOf(t) } : rest;
+    return a ? { ...full, answer: a } : full;
   }) } };
 }
 const blocking = (r: string) => r !== "checks-running" && r !== "mergeable-unknown" && !r.startsWith("required:");
@@ -240,10 +258,11 @@ const epoch = (iso: unknown) => (typeof iso === "string" && iso ? Math.floor(Dat
 const LIGHT = "number url title headRefName baseRefName isDraft state reviewDecision mergedAt updatedAt "
   + "statusCheckRollup { state } reviews(last: 20) { nodes { state author { login } submittedAt body } }";
 // U275: each thread also names where it is (path, line) and who opened it (first comment: author, url).
+// review-thread-gate-routing U1: and the thread's node id and the opener's type (a bot or a person).
 // review-comment-escalation-gap U1: and its last two comments, aliased (two unaliased `comments` with
 // different arguments do not validate), to tell an answered thread; of their bodies the stored doc keeps
 // only an answered thread's reply excerpt (`storedDoc`), nothing else.
-const THREAD_NODE = "isResolved isOutdated path line comments(first: 1) { nodes { url author { login } } } "
+const THREAD_NODE = "id isResolved isOutdated path line comments(first: 1) { nodes { url author { login __typename } } } "
   + "lastComments: comments(last: 2) { nodes { author { login __typename } url createdAt body } }";
 // U286: the open page's threads only count (nothing reads who opened them): the first comment of 50
 // threads on 100 PRs was 50 of the ~52 points a repo's page cost.
@@ -678,7 +697,7 @@ function prRow(store: Store, project: string, nwo: Nwo, node: any, detail: "full
 export function mergeRow(node: any, at: number): Row | null {
   if (node?.number == null) return null;
   const a = node.author ?? null, login = a?.login ? String(a.login) : "ghost";
-  if (a && (a.__typename === "Bot" || login.endsWith("[bot]"))) return null;
+  if (isBot(a)) return null;
   const name = typeof a?.name === "string" ? a.name.trim() : "";
   return { title: node.title ?? null, author_login: login, author_name: name || login, base: node.baseRefName ?? null, merged_at: epoch(node.mergedAt), observed_at: at };
 }
