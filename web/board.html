@@ -3072,7 +3072,7 @@ const chatSquads = (board, project, topic) => {
   return out;
 };
 // The full-screen squad view's right panel (U4): the shown squad's units, its other open PRs, the members with open mail
-// and its documents. `members` are the chat's tabs (the crew), so the counts are the tabs' own.
+// and its documents. `members` are the chat's tabs (the crew); the Mail box names those with open mail, with no number.
 function ChatSquadPanel({ s, members, loaded, onUnit, onInbox, onBoard, onPlan, toast }) {
   const unitPrs = new Set((s.units || []).filter((u) => u.pr).map((u) => u.pr.num));
   const otherPrs = (s.prs || []).filter((p) => !unitPrs.has(p.num) && p.status !== "merged" && p.status !== "closed");
