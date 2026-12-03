@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { buildBoard } from "../../bin/board/board-data.ts";
 import { mount } from "./board-mount";
+import { open } from "../../bin/loop/core/store.ts";
 
 const REPO = join(import.meta.dir, "../..");
 const root = mkdtempSync(join(tmpdir(), "zzthread-"));
@@ -20,10 +21,14 @@ const thread = [
 
 function board() {
   mkdirSync(join(root, "p", "squads"), { recursive: true });
-  const waiting_on_you = [ask("plain", {}), ask("next", { follows: "b", thread })];
+  const waiting_on_you = [ask("plain", {}), ask("next", { follows: "b", thread }), ask("talked", { card_wt: "wtLead" })];
   writeFileSync(join(root, "p", "squads", "t.json"), JSON.stringify({ task_id: "t", repo: "path:/r/p", status: "running", members: [{ role: "lead", wt: "wtLead" }], units: [], worktrees: [], waiting_on_you }));
   const r = spawnSync(join(REPO, "bin/ds"), ["import"], { env: { ...process.env, DS_STATE_ROOT: root }, encoding: "utf8" });
   if (r.status !== 0) throw new Error(r.stderr);
+  const store = open(root);
+  const at = Date.parse("2026-11-30T11:00:00Z") / 1000;
+  store.upsert("observed_chat", { project: "p", wt: "wtLead" }, { turns: JSON.stringify([{ role: "user", text: "ok", at, from: "operator" }, { role: "assistant", text: "yes", at: at + 5 }]), updated_at: at });
+  store.close();
   return buildBoard("p", "", root) as any;
 }
 
@@ -68,6 +73,31 @@ test("the row says what it continues and the card unfolds the earlier steps, new
     await click(notes().find((e) => e.textContent.includes("Title plain")));
     expect(d.querySelector(".mbox")).not.toBeNull();
     expect(d.querySelector(".mbox .qthread")).toBeNull();
+    expect(r.errors).toEqual([]);
+  } finally { await w.happyDOM.close(); }
+});
+
+test("a question discussed in the terminal says since when, in the list, the row and the card; others do not", async () => {
+  const b = board(), at = "2026-11-30T11:00:00.000Z";
+  for (const list of [b.squads[0].questions, b.needs_you]) {
+    const by = Object.fromEntries(list.map((q: any) => [q.id, q]));
+    expect(by.talked.discussed_at).toBe(at);
+    expect(by.plain.discussed_at).toBeNull();
+  }
+  const r = await mount(b);
+  const w = r.window, d = w.document;
+  const wait = () => new Promise((x) => setTimeout(x, 60));
+  const click = async (el: any) => { el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); await wait(); };
+  try {
+    await click(d.getElementById("sq-p/t"));
+    for (const sel of [".qnote", ".qrow"]) {
+      const rows = [...d.querySelectorAll(sel)] as any[];
+      const talked = rows.find((e) => e.textContent.includes("Title talked")), plain = rows.find((e) => e.textContent.includes("Title plain"));
+      expect(talked.querySelector(".qdisc").textContent).toStartWith("Discussed in the terminal since ");
+      expect(plain.querySelector(".qdisc")).toBeNull();
+    }
+    await click(([...d.querySelectorAll(".qnote")] as any[]).find((e) => e.textContent.includes("Title talked")));
+    expect(d.querySelector(".mbox .qdisc").textContent).toStartWith("Discussed in the terminal since ");
     expect(r.errors).toEqual([]);
   } finally { await w.happyDOM.close(); }
 });
