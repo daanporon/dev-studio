@@ -438,11 +438,31 @@ test("Clear all answered asks first, then posts answered: true for the squad fil
     yes = true;
     await t.click(t.q('#questions [data-q="clear-answered"]'));
     await t.until(() => t.q('#questions [data-q="clear-note"]'));
-    expect(t.posts.filter((p) => p.url === "api/asked-clear").map((p) => p.body)).toEqual([{ squad: "demo", answered: true }]);
-    expect(t.q('#questions [data-q="clear-note"]').textContent).toBe("Cleared 53 answered cards.");
-    expect(t.rows()).toEqual([String(ids.w1)]);
-    expect((askedList(s, { state: "cleared", limit: 200 }) as any).asked).toHaveLength(53);
+    expect(t.posts.filter((p) => p.url === "api/asked-clear").map((p) => p.body)).toEqual([{ squad: "demo", answered: true, keep: [ids.n1] }]);
+    expect(t.q('#questions [data-q="clear-note"]').textContent).toBe("Cleared 52 answered cards.");
+    expect(t.rows()).toEqual([String(ids.n1), String(ids.w1)].sort((a, b) => Number(b) - Number(a)));
+    expect((askedList(s, { state: "cleared", limit: 200 }) as any).asked).toHaveLength(52);
     expect((askedList(s, { squad: "other" }) as any).asked.map((x: any) => x.id)).toEqual([ids.e1]);
+    expect(t.r.errors).toEqual([]);
+  } finally { await t.close(); }
+});
+
+test("Clear all answered on All leaves every card marked new (U5)", async () => {
+  const s = store(), ids = seed(s), t = await page(s), asked: string[] = [];
+  try {
+    t.w.confirm = (m: string) => { asked.push(m); return true; };
+    t.w.location.hash = "#questions"; await t.until(() => t.rows().includes(String(ids.n1)));
+    await t.until(() => t.posts.some((p) => p.url === "api/asked-seen"));
+    const marked = () => t.rows().filter((id: string) => t.q(`#questions [data-q="qa-${id}"] [data-q="mark"]`)?.textContent === "new");
+    const fresh = marked();
+    expect(fresh).toContain(String(ids.n1));
+    await t.click(t.q('#questions [data-q="clear-answered"]'));
+    await t.until(() => t.q('#questions [data-q="clear-note"]'));
+    expect(asked[0]).toContain("cards marked new stay");
+    const post = t.posts.find((p) => p.url === "api/asked-clear")!.body;
+    expect(post.keep.map(String).sort()).toEqual([...fresh].sort());
+    expect(marked()).toEqual(fresh);
+    expect((askedList(s, { state: "cleared", limit: 200 }) as any).asked.map((x: any) => String(x.id)).filter((id: string) => fresh.includes(id))).toEqual([]);
     expect(t.r.errors).toEqual([]);
   } finally { await t.close(); }
 });

@@ -3,7 +3,7 @@
 // `ds msg reply`, the board API (askedJson, GET/POST in operator-writes), seen, ended, and what the question and its
 // answer must not do (no wake of the operator, no count on a chip or badge, no msg-reply alert).
 import { afterEach, describe, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LoopActuator, type Fulfiller, type Picker } from "../../bin/loop/core/actuator.ts";
@@ -370,6 +370,18 @@ describe("clear and restore (questions-pane-content-leak U2)", () => {
     expect(clearAnswered(s, {}, t0 + 5000)).toEqual([]); // nothing answered is left shown
   });
 
+  test("clear all answered leaves the kept cards, the ones the board shows as new (U5)", () => {
+    const s = imported(), a = ask(s, "first?"), b = ask(s, "second?");
+    reply(s, thinker, a, "yes"); reply(s, thinker, b, "no");
+    seenCore(s, { ids: [a, b] }, "board");
+    expect(clearCore(s, { answered: true, keep: [a] }, "board")).toMatchObject({ cleared: [b] });
+    expect(list(s)).toEqual([a]);
+    expect(clearAnswered(s, {}, undefined, [a])).toEqual([]);
+    for (const bad of [{ ids: [a], keep: [a] }, { answered: true, keep: a }, { answered: true, keep: ["1"] }, { answered: true, keep: [0] }])
+      expect(refusal(() => clearCore(s, bad, "board")).status).toBe(400);
+    expect(clearCore(s, { answered: true, keep: [] }, "board")).toMatchObject({ cleared: [a] });
+  });
+
   test("a follow-up, an answer, another project's or squad's question and a role's own message are left alone", () => {
     const s = imported();
     const id = ask(s);
@@ -498,7 +510,7 @@ describe("the commands", () => {
     const j = JSON.parse((await cli(askedCli, s, ["--json", "--squad", "demo"])).text);
     expect(j.new_answers).toBe(2);
     expect(j.asked.map((q: any) => q.state)).toEqual(["new", "new"]);
-    expect((await cli(askedCli, s, ["--state", "answered"])).text).toBe("no questions asked");
+    expect((await cli(askedCli, s, ["--status", "answered"])).text).toBe("no questions asked");
   });
 
   test("ds asked prints each answer's id and the follow-ups under their root; ds ask --follow-up stores the board's row (U6)", async () => {
@@ -534,12 +546,27 @@ describe("the commands", () => {
     expect((await cli(askCli, s, ["--follow-up", String(b), "x".repeat(4001)])).rc).toBe(2);
   });
 
-  test("ds asked --state cleared lists the cards cleared on the board; the other states leave them out (U2)", async () => {
+  test("ds asked --status cleared lists the cards cleared on the board; the other states leave them out (U2)", async () => {
     const s = imported();
     const id = ask(s, "clear me");
     clearAsked(s, [id]);
     expect((await cli(askedCli, s, [])).text).toBe("no questions asked");
-    expect(JSON.parse((await cli(askedCli, s, ["--json", "--state", "cleared"])).text).asked.map((q: any) => q.id)).toEqual([id]);
-    expect((await cli(askedCli, s, ["--state", "gone"])).rc).toBe(2);
+    expect(JSON.parse((await cli(askedCli, s, ["--json", "--status", "cleared"])).text).asked.map((q: any) => q.id)).toEqual([id]);
+    const bad = await cli(askedCli, s, ["--status", "gone"]);
+    expect(bad.rc).toBe(2);
+    expect(bad.text).toContain("--status is one of");
+  });
+
+  test("bin/ds asked: the global --state picks the state root, --status filters (U5)", () => {
+    const s = imported(), id = ask(s, "clear me");
+    clearAsked(s, [id]);
+    const cwd = mkdtempSync(join(tmpdir(), "zzasked-cwd-"));
+    temps.push(cwd);
+    const env: Record<string, string | undefined> = { ...process.env };
+    for (const k of ["DS_STATE_ROOT", "DS_MAIN_URL", "DS_MEMBER"]) delete env[k];
+    const r = Bun.spawnSync([join(ROOT, "bin", "ds"), "--state", s.root, "asked", "--status", "cleared"], { cwd, env });
+    expect(r.exitCode).toBe(0);
+    expect(r.stdout.toString()).toContain(`#${id} [`);
+    expect(readdirSync(cwd)).toEqual([]);
   });
 });
