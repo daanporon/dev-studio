@@ -76,3 +76,14 @@ test("a squad question keeps its options and text box", () => {
   const free = render({ ...q, id: "q2", options: [], choices: [] });
   expect(free.area).toBe(true); expect(free.opts).toBe(0);
 });
+
+test("the weekly Self-review card's dialog has its two card buttons and no option list", () => {
+  const due = render(card({ card: "self-review", options: ["Start review", "Skip"], choices: [{ label: "Start review" }, { label: "Skip" }], acts_on_answer: true }));
+  expect(due.opts).toBe(0);
+  expect(due.out).toContain("Start review");
+  expect(due.out).toContain("Skip this week");
+  expect(due.out).not.toContain("Dismiss");
+  const refused = render(card({ card: "self-review", options: ["Skip"], choices: [{ label: "Skip" }], acts_on_answer: true }));
+  expect(refused.out).not.toContain("Start review");
+  expect(refused.out).toContain("Skip this week");
+});

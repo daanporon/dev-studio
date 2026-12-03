@@ -65,7 +65,8 @@ import { LVL, levelOf, machineCadence, machineLevels, machineStale, sampleState,
 import { CAT_SQL, NOISE, catList, catWhere, sqlList as kindList } from "./event-cats.ts";
 import { CHAT_FILE_NAME, chatFileKind, chatFilePath, chatFileUrl } from "../loop/chat/files.ts";
 import { feedbackOn, feedbackRepo } from "../loop/feedback/post.ts";
-import { reviewState } from "../loop/squad/self-review.ts";
+import { reviewOn, reviewState } from "../loop/squad/self-review.ts";
+import { SCHEDULE_EVENT as REVIEW_SCHEDULE_EVENT, settings as reviewSettings } from "../loop/reconcilers/self-review.ts";
 import { DEFAULT_BACKEND, PROVIDER_SETTINGS, defaultProvider, isBackend } from "../backend/registry.ts";
 import { studioBackend } from "../loop/squad/studio.ts";
 import { hostKeys, hostLine, hostOverride, isHostKey, SELF } from "../lib/host-settings.ts";
@@ -2567,6 +2568,17 @@ export function briefingSchedule(db: Db, label: string, labels: string[]) {
   const sentToday = !!hit && !briefingGaveUp(hit);
   return { time, days, on, next: nextSlot(now, time, days, sentToday, scheduleSince(db.s, l, time, days) ?? -Infinity) };
 }
+// The weekly Self-review card's schedule for Settings → General (self-review plan U4), computed as the
+// brief's is: `next` is null while the switch or `review_time` is off, or a value is bad. A date whose
+// card was already raised, or that was recorded quiet, waits for the next allowed day.
+export function reviewSchedule(db: Db, label: string) {
+  const { time, days } = reviewSettings(db.s, label);
+  if (!reviewOn(db.s, label) || parseTime(time) == null || !parseDays(days)) return { time, days, next: null as number | null };
+  const now = NOW(), date = localDate(now);
+  const done = !!db.s.get("episodes", { project: label, subject: `review-${date}`, kind: "action:alert" })
+    || !!db.one("SELECT 1 FROM events WHERE kind = 'review_skipped' AND project = ? AND json_extract(payload, '$.date') = ? AND json_extract(payload, '$.reason') = 'quiet'", label, date);
+  return { time, days, next: nextSlot(now, time, days, done, scheduleSince(db.s, label, time, days, REVIEW_SCHEDULE_EVENT) ?? -Infinity) };
+}
 // {"<n>": url} for the `#<n>` numbers a brief names, from the loop's own PR record (observed_prs).
 // A number with no record, or one that two of the project's repos share, is left out (plain text).
 export function briefingPrs(db: Db, label: string, markdown: string): Record<string, string> {
@@ -3088,7 +3100,7 @@ export function renderText(b: Board): string {
   }
   for (const a of b.studio_alerts) {
     const ag = a.age_min == null || a.age_min < 0 ? "?" : a.age_min >= 60 ? `${Math.floor(a.age_min / 60)}h` : `${a.age_min}m`;
-    o.push(`studio: ${(a.debrief ? a.text.split("\n")[0] : a.text).replace(/[\t\n]/g, " ")} (${ag}) — then ${a.card === "host-join" ? "accept or reject it" : a.card === "host-update" ? "press Update" : "dismiss it"} on the web board${a.suggestion ? ` ("${a.suggestion}")` : ""}`);
+    o.push(`studio: ${(a.debrief ? a.text.split("\n")[0] : a.text).replace(/[\t\n]/g, " ")} (${ag}) — then ${a.card === "host-join" ? "accept or reject it" : a.card === "host-update" ? "press Update" : a.card === "self-review" ? `answer it ${(a.options ?? []).join(" or ")}` : "dismiss it"} on the web board${a.suggestion ? ` ("${a.suggestion}")` : ""}`);
   }
   if (b.studio_alerts.length) o.push(RULE);
   for (const st of b.studio) {
@@ -3224,7 +3236,7 @@ export const LIMIT_GROUPS: { name: string; keys?: string[]; prefixes?: string[] 
   { name: "Morning brief", prefixes: ["briefing_"] },
   { name: "Host tidy", keys: ["host_tidy"], prefixes: ["cleanup_", "disk_"] },
   { name: "Feedback", keys: ["feedback"], prefixes: ["feedback_"] },
-  { name: "Self-review", keys: ["self_review"] },
+  { name: "Self-review", keys: ["self_review", "review_time", "review_days"] },
 ];
 export function limitGroup(key: string): string {
   return (LIMIT_GROUPS.find((g) => g.keys?.includes(key)) ?? LIMIT_GROUPS.find((g) => g.prefixes?.some((p) => key.startsWith(p))))?.name ?? "Other";
@@ -3273,13 +3285,13 @@ export function limitsJson(project: string, root = stateRoot()) {
         : process.env[env] ? [process.env[env]!, "env"]
         : first(own?.value) ? [first(own?.value), "override"] : first(d.value) ? [first(d.value), "default"] : ["", "unset"];
       const nowPerHost = host && first(own?.value) ? first(own?.value) : null;
-      const hint = key === "feedback_repo" ? `in use: ${feedbackRepo(db.s) ?? (feedbackOn(db.s, project) ? "none (the checkout's origin is not a GitHub repo)" : "none (Feedback is off)")}` : key === "ticket_url" ? "https://tracker.example/issue/{id}, or -" : key === "briefing_time" ? "off or HH:MM (24h), e.g. 08:30" : key === "briefing_days" ? "daily, mon-fri, or mon,wed,fri" : null;
+      const hint = key === "feedback_repo" ? `in use: ${feedbackRepo(db.s) ?? (feedbackOn(db.s, project) ? "none (the checkout's origin is not a GitHub repo)" : "none (Feedback is off)")}` : key === "ticket_url" ? "https://tracker.example/issue/{id}, or -" : key === "briefing_time" || key === "review_time" ? "off or HH:MM (24h), e.g. 08:30" : key === "briefing_days" || key === "review_days" ? "daily, mon-fri, or mon,wed,fri" : null;
       const changed = source === "override" ? lastChange(db, project, "limits.conf", key) : source === "host" ? hostLastChange(db, SELF, key) : null;
       return { key, value, source, env, changed, hint, comment: String(d.comment ?? ""), allowed: allowedValues(key), fileOnly, host, nowPerHost, list: key === "expected_checks" || key === "review_risk_paths" || key === "review_skip_lenses", group: limitGroup(key) };
     });
     const used = new Set(limits.map((l) => l.group));
     return { project, groups: [...LIMIT_GROUPS.map((g) => g.name).filter((n) => used.has(n)), ...(used.has("Other") ? ["Other"] : [])], limits,
-      self_review: reviewState(db.s, project) };
+      self_review: { ...reviewState(db.s, project), ...reviewSchedule(db, project) } };
   }, root);
 }
 

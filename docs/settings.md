@@ -290,6 +290,8 @@ Review thresholds apply when a Builder runs `bin/review/review-unit.sh`:
 | `feedback_repo` | `-` | `owner/name` of the repo the issues are filed in; `-` = the dev-studio checkout's origin. Set with `ds config` or the environment only |
 | `feedback_draft_batch` | `20` | 1-100: notes the drafter reads per pass |
 | `self_review` | `off` | `off`, `on`; `on` = the project can start [self-review rounds](USAGE.md#self-review-a-squad-that-looks-back-at-the-week) |
+| `review_time` | `off` | `HH:MM` (24h, host clock) the [weekly Self-review card](USAGE.md#the-weekly-card) is raised while `self_review` is on; `off` = no card |
+| `review_days` | `mon` | Days it is raised: `daily`, `mon-fri`, or a comma list/ranges (`mon,wed,fri`, `mon-wed,fri`) |
 | `briefing_time` | `off` | `HH:MM` (24h, host clock) the Studio's morning brief is sent; `off` = no brief |
 | `briefing_days` | `mon-fri` | Days it is sent: `daily`, `mon-fri`, or a comma list/ranges (`mon,wed,fri`, `mon-wed,fri`) |
 | `briefing_merges_lag_min` | `15` | Minutes (0-120) the repo's merge record may end before the brief closes and still count as `complete up to HH:MM`; further back it is `partial` (counts still shown). The next brief carries the unread minutes over |
