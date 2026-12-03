@@ -285,6 +285,9 @@ Review thresholds apply when a Builder runs `bin/review/review-unit.sh`:
 | `review_block_severity` | `P1` | `P0`, `P1`, `P2`, `P3`; findings at or above this severity block |
 | `review_block_severity_risky` | `P2` | Same values; threshold for a finding on a matching risky path |
 | `review_risk_paths` | `-` | Comma-separated shell globs on repo-relative file paths; `-` means none. A delta re-review touching one runs full |
+| `feedback` | `off` | `off`, `on`; `on` = the Studio drafts GitHub issues from the project's ds-feedback notes; you post each draft yourself |
+| `feedback_repo` | `-` | `owner/name` of the repo the issues are filed in; `-` = the dev-studio checkout's origin. Set with `ds config` or the environment only |
+| `feedback_draft_batch` | `20` | 1-100: notes the drafter reads per pass |
 | `briefing_time` | `off` | `HH:MM` (24h, host clock) the Studio's morning brief is sent; `off` = no brief |
 | `briefing_days` | `mon-fri` | Days it is sent: `daily`, `mon-fri`, or a comma list/ranges (`mon,wed,fri`, `mon-wed,fri`) |
 | `briefing_merges_lag_min` | `15` | Minutes (0-120) the repo's merge record may end before the brief closes and still count as `complete up to HH:MM`; further back it is `partial` (counts still shown). The next brief carries the unread minutes over |
