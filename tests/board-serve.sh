@@ -995,22 +995,22 @@ jt "U2: a Studio ask carries its squad for Show squad" "$TMP/u2.json" '[.needs_y
 eq "web board: a loop note shows its text and why under a title without the squad prefix" "$(grep -cF 'class="lndet">${linkedQ(mdPlain(n.text), n.repo_slug)}' "$ROOT/web/board.html")$(grep -cF 'const noteTitle' "$ROOT/web/board.html")$(grep -cF 'squads.length > 1' "$ROOT/web/board.html")" "211"
 eq "web board: Show squad on a Studio card, the PR chip and the action button" "$(grep -cF 'n.card_squad' "$ROOT/web/board.html")$(grep -cF 'function ActBtn' "$ROOT/web/board.html")$(grep -cF 'onShow(n.project, n.squad)' "$ROOT/web/board.html")" "511"
 
-# POST /api/request files a `studio` request; the loop writes it out for the Studio as
-# <state root>/<label>/requests/_studio/board-<action>[-<topic>]-<id>.txt, which the Studio's watch
-# tick shows and runs. The server itself runs nothing.
+# POST /api/request writes wishes and the loop's own requests; the server itself runs nothing. A `studio`
+# row (the morning brief, a close pressed before close became a wish) is still written out by the loop as
+# <state root>/<label>/requests/_studio/board-<action>[-<topic>]-<id>.txt, which the Studio's watch tick
+# shows and runs.
 R="http://127.0.0.1:$PORT/api/request"; RD="$DBR/$LBL/requests/_studio"
 req(){ post -H "$O" -H "$CT" -d "$1" "$R"; }
-eq "request: close is 202"           "$(req "{\"project\":\"$LBL\",\"action\":\"close\",\"topic\":\"ans\"}")" "202"
-C1="$(rid)"
-eq "request: a studio request row"   "$(reqrow "$C1" | jq -c '[.kind, .squad, .payload.action, .payload.line]')" '["studio","ans","close","board: the operator asks you to run: /ds-close-squad ans"]'
-eq "request: same one queued is 409" "$(req "{\"project\":\"$LBL\",\"action\":\"close\",\"topic\":\"ans\"}")" "409"
+OLDL="board: the operator asks you to run: /ds-close-squad ans"
+C1="$(DS_STATE_ROOT="$DBR" bun -e 'import { open } from "'"$ROOT"'/bin/loop/core/store.ts"; const s = open(); console.log(s.requestAny("studio", { action: "close", topic: "ans", line: process.argv[2] }, { project: process.argv[1], squad: "ans", by: "board" }).row.id); s.close();' "$LBL" "$OLDL")"
+eq "request: close beside an older pending studio close is 409" "$(req "{\"project\":\"$LBL\",\"action\":\"close\",\"topic\":\"ans\"}")" "409"
+has "request: it says it waits for the Studio" "$(cat "$TMP/post.out")" "waiting for the Studio"
 sleep 2.1
-jt "board: a queued request is listed" <(curl -s "http://127.0.0.1:$PORT/board.json") '[.requests[] | select(.file=="(queued)") | .text] | index("board: the operator asks you to run: /ds-close-squad ans") != null'
+jt "board: a queued request is listed" <(curl -s "http://127.0.0.1:$PORT/board.json") "[.requests[] | select(.file==\"(queued)\") | .text] | index(\"$OLDL\") != null"
 ff
-eq "request: the loop wrote the file" "$(cat "$RD/board-close-ans-$C1.txt" 2>/dev/null)" "board: the operator asks you to run: /ds-close-squad ans"
-eq "request: same one filed is 409"  "$(req "{\"project\":\"$LBL\",\"action\":\"close\",\"topic\":\"ans\"}")" "409"
+eq "request: the loop wrote the file" "$(cat "$RD/board-close-ans-$C1.txt" 2>/dev/null)" "$OLDL"
 sleep 2.1
-jt "board: the filed request is listed" <(curl -s "http://127.0.0.1:$PORT/board.json") "[.requests[] | select(.file==\"board-close-ans-$C1.txt\") | .text] == [\"board: the operator asks you to run: /ds-close-squad ans\"]"
+jt "board: the filed request is listed" <(curl -s "http://127.0.0.1:$PORT/board.json") "[.requests[] | select(.file==\"board-close-ans-$C1.txt\") | .text] == [\"$OLDL\"]"
 # U4 board-actions-as-wishes: restart, suspend, resume and reload write the loop's wishes inside the request
 # (by "board"); no `studio` request row and no board-*.txt for the Studio.
 dbw "INSERT INTO squads (project, topic, status, want, observed_at, updated_at) VALUES ('$LBL', 'wish-susp', 'suspended', 'suspended', 1, 1)"
@@ -1043,6 +1043,18 @@ eq "request: reload wishes squad members, not a suspended squad's" "$(wishq "SEL
 eq "request: reload wishes a contract squad's live member, not a gone one or a closed squad's" "$(wishq "SELECT group_concat(squad || '/' || role) AS v FROM (SELECT squad, role FROM members WHERE project='$LBL' AND squad IN ('wish-tmux','wish-closed') AND reload_by='board' ORDER BY squad, role)")" "wish-tmux/lead"
 eq "request: a second reload is 409" "$(req "{\"project\":\"$LBL\",\"action\":\"reload\"}")" "409"
 eq "request: none of the four filed a studio request" "$(dbq "SELECT COUNT(*) AS n FROM requests WHERE kind='studio' AND json_extract(payload,'$.action') IN ('restart','suspend','resume','reload')" | jq '.[0].n')" "0"
+# studio-need-for-closing-squad U1: close writes the squad's gone wish inside the request, no Studio.
+eq "request: close is 202"           "$(req "{\"project\":\"$LBL\",\"action\":\"close\",\"topic\":\"ans\"}")" "202"
+jt "request: close answers the wish count" "$TMP/post.out" '.ok == true and .action == "close" and .wishes == 1 and (has("id") | not)'
+eq "request: close wishes that squad only, by the board" "$(wishq "SELECT group_concat(topic || ':' || want || '/' || want_by) AS v FROM squads WHERE project='$LBL' AND want = 'gone'")" "ans:gone/board"
+eq "request: a second close is 409"  "$(req "{\"project\":\"$LBL\",\"action\":\"close\",\"topic\":\"ans\"}")" "409"
+has "request: a second close says why" "$(cat "$TMP/post.out")" "already closing"
+eq "request: close of a closed squad is 409" "$(req "{\"project\":\"$LBL\",\"action\":\"close\",\"topic\":\"wish-closed\"}")" "409"
+has "request: close of a closed squad says why" "$(cat "$TMP/post.out")" "this squad is closed"
+sleep 2.1
+curl -s "http://127.0.0.1:$PORT/board.json" > "$TMP/closing.json"
+jt "board: the closed squad shows archiving" "$TMP/closing.json" '.squads[] | select(.topic=="ans") | .display_status == "archiving"'
+eq "request: close filed no studio request" "$(dbq "SELECT COUNT(*) AS n FROM requests WHERE kind='studio' AND json_extract(payload,'\$.action') = 'close' AND id != $C1" | jq '.[0].n')" "0"
 # Put the squads back for the cases below.
 dbw "UPDATE squads SET want = NULL WHERE project='$LBL' AND topic IN ('ans','wish-susp')"
 dbw "UPDATE members SET restart_at = NULL, reload_at = NULL"
@@ -1056,9 +1068,8 @@ eq "request: the same brief again is 409" "$(req "{\"project\":\"$LBL\",\"action
 eq "request: a taken slug is 409"    "$(req "{\"project\":\"$LBL\",\"action\":\"start\",\"text\":\"x y\",\"slug\":\"ans\"}")" "409"
 SSQ="$(dbq "SELECT json_extract(payload, '\$.framing') AS f, json_extract(payload, '\$.by') AS b FROM requests WHERE kind = 'squad-start' AND project = '$LBL' ORDER BY id")"
 eq "request: start files squad-start requests with the brief" "$SSQ" '[{"f":"fix the\nlogin bug","b":"board"},{"f":"another","b":"board"}]'
-# A pending request for squad "ans-2" must not block the same action on squad "ans" (and back).
-eq "request: other squad pending"    "$(req "{\"project\":\"$LBL\",\"action\":\"close\",\"topic\":\"ans-2\"}")" "202"
 ff
+eq "request: close wrote no Studio file" "$(find "$RD" -maxdepth 1 -name 'board-close-*.txt' ! -name "board-close-ans-$C1.txt" | wc -l | tr -d ' ')" "0"
 eq "request: no Studio file for restart, suspend, resume or reload" "$(find "$RD" -maxdepth 1 -regextype posix-extended -regex '.*/board-(restart|suspend|resume|reload)-.*' | wc -l | tr -d ' ')" "0"
 # board-actions-as-wishes U2: the update is the loop's own `update` request, not a line for the Studio.
 UPQ="$(bun -e 'const {Database}=require("bun:sqlite");const d=new Database(process.argv[1],{readonly:true});const r=d.query("SELECT kind, done_at, result FROM requests WHERE kind = ? AND project = ?").all("update",process.argv[2]);console.log(r.length+"|"+r.map((x)=>(x.done_at?"done":"open")+" "+x.result).join("|"))' "$DBR/loop.db" "$LBL")"
@@ -1070,8 +1081,7 @@ eq "request: start leaves no Studio file" "$(find "$RD" -name 'board-start-*.txt
 eq "request: the brief is in its file, newlines kept" "$(for f in "$DBR/$LBL"/framings/board-start-*.md; do cat "$f"; echo '#'; done | tr '\n' '|' | sed 's/#|/#\n/g' | sort | tr -d '\n')" "another#fix the|login bug#"
 eq "request: two starts, two running wishes named from the brief" "$(dbq "SELECT topic, want, want_by FROM squads WHERE project = '$LBL' AND topic IN ('fix-login-bug', 'another') ORDER BY topic")" '[{"topic":"another","want":"running","want_by":"board"},{"topic":"fix-login-bug","want":"running","want_by":"board"}]'
 eq "request: the starts are done, named by fallback" "$(dbq "SELECT json_extract(result, '\$.topic') AS t, json_extract(result, '\$.named_by') AS n FROM requests WHERE kind = 'squad-start' AND project = '$LBL' ORDER BY id")" '[{"t":"fix-login-bug","n":"fallback"},{"t":"another","n":"fallback"}]'
-has "request: other squad's file"    "$(cat "$RD"/board-close-ans-2-*.txt 2>/dev/null)" "/ds-close-squad ans-2"
-rm -f "$RD"/board-close-ans-2-*.txt "$RD/board-close-ans-$C1.txt"
+rm -f "$RD/board-close-ans-$C1.txt"
 # U9 (U33: the project's own backend): the Start dialog's backend reaches the squad's wish; an unknown one is 400.
 eq "request: start on the project backend" "$(req "{\"project\":\"$LBL\",\"action\":\"start\",\"text\":\"on orca\",\"backend\":\"orca\",\"slug\":\"on-orca\"}")" "202"
 eq "request: unknown backend is 400" "$(req "{\"project\":\"$LBL\",\"action\":\"start\",\"text\":\"x\",\"backend\":\"screen\"}")" "400"
@@ -1090,7 +1100,7 @@ eq "proposal: Dismiss of a proposal a pending start holds is 409" "$(pdp "{\"pro
 DS_SEND_ROLE=true ff
 eq "request: the proposal is spawned as the squad it started" "$(dbq "SELECT json_extract(doc, '\$.proposed_squads[0].status') || '/' || json_extract(doc, '\$.proposed_squads[0].spawned_as') AS v FROM squads WHERE project = '$LBL' AND topic = 'prop-sq'" | jq -r '.[0].v')" "spawned/fix-x"
 DS_STATE_ROOT="$DBR" bun -e 'import { open } from "'"$ROOT"'/bin/loop/core/store.ts"; import { doneRequests } from "'"$ROOT"'/bin/loop/db/import-json.ts"; const s = open(); doneRequests(s, s.root, process.argv[1]); s.close();' "$LBL"
-eq "request: done once the Studio removed the file" "$(req "{\"project\":\"$LBL\",\"action\":\"close\",\"topic\":\"ans\"}")" "202"
+eq "request: done once the Studio removed the file" "$(dbq "SELECT COUNT(*) || '/' || COUNT(done_at) AS v FROM requests WHERE key = 'file:$LBL/_studio/board-close-ans-$C1.txt'" | jq -r '.[0].v')" "1/1"
 eq "request: start without brief"    "$(req "{\"project\":\"$LBL\",\"action\":\"start\"}")" "400"
 eq "request: unknown action"         "$(req "{\"project\":\"$LBL\",\"action\":\"rm-rf\",\"topic\":\"ans\"}")" "400"
 eq "request: close needs a topic"    "$(req "{\"project\":\"$LBL\",\"action\":\"close\"}")" "400"

@@ -352,7 +352,7 @@ Orca brief says — you stay running between turns and report through `ds` and `
      status could not be read — never treat it as open, merge-ready, or
      merged. Run `gh pr view` on the PR to see where it is (`set-unit-status … done` refuses it). `★ finished`
      means the feature squad is settled: do the testability handoff, check the Thinker's Try it page is current, `set-status done` (a feature squad without a current `<topic>-try-it.md` is refused with its path: ask the Thinker to write it, then run done again; no debrief:
-     the loop asks for it at archive, "Final debrief at archive" below), and tell the operator `/ds-close-squad <topic>`. The board's loop-down banner
+     the loop asks for it at archive, "Final debrief at archive" below), and tell the operator to press Close squad on the board (or `/ds-close-squad <topic>` in the Studio). The board's loop-down banner
      means the watchdog must restore the loop before coordination can proceed.
      **Waking an idle Builder.** Every worker is armed with rewake, so you just **poke** a
      Builder with a message — `send-worker <builder_wt> go "<e.g. #16293 landed, merge the base in and
@@ -485,7 +485,8 @@ Orca brief says — you stay running between turns and report through `ds` and `
 env, intake the operator's manual-testing observations, triage into proposed fix squads —
 for as long as the operator is testing. "No issues open right now" is **not** done; more observations come
 later. So in a testing squad you do **not** mark `done` or close on your own judgment,
-ever. It stays `running` until the **operator** explicitly closes it (from the Studio).
+ever. It stays `running` until the **operator** explicitly closes it (Close squad on the board, or
+`/ds-close-squad <topic>` in the Studio).
 Finishing a batch of fixes means you're idle-waiting, not done.
 
 **`done` means finished and waiting for the operator, not "a milestone shipped"** (feature squads). The board shows it in Needs-you with a Close squad button. While anyone
@@ -519,8 +520,8 @@ When the topic is truly finished (its final checkpoint resolved and the work mer
 **never run `close-squad.sh` yourself** — closing is the **operator's decision**, and removing
 your own worktree would kill you mid-teardown. So mark the squad `done`
 (`~/.dev-studio/bin/role/squad-state.sh <state> set-status done`; the board then shows it as done and puts a
-Needs-you row on it) and tell the operator, in your terminal, the exact Studio prompt to use:
-`/ds-close-squad <topic>`. Write no debrief now: the loop asks for it when the operator archives. The operator decides and closes it from the Studio, branches kept.
+Needs-you row on it) and tell the operator, in your terminal, how to close it:
+press Close squad on the board (or `/ds-close-squad <topic>` in the Studio). Write no debrief now: the loop asks for it when the operator archives. The operator decides and closes it, branches kept.
 `set-status done` refuses while any unit is still dispatched, planned or held (it names each with the command that settles it: `cancel-unit`, `set-unit-hold <slug> off`, dropping HELD from the plan, or promoting a follow-up; or leave the squad parked, it is not done) — don't mark a unit with a PR done by hand (a no-PR unit still goes through `set-unit-status <slug> done --no-pr`): the loop marks it done when its PR merges, and the tick's live `‼ merged` line says when it hasn't.
 
 ### Final debrief at archive

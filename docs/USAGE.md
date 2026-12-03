@@ -533,11 +533,12 @@ failed with the reason, a member started, a unit done, a usage limit, a Studio a
 Answering a question (`POST /api/answer`) marks it answered at once and the loop types your
 answer into the asking agent's terminal (a mirrored terminal picker gets it as keystrokes:
 the option's digit, or "Type something." + your text); if that never lands, the question
-opens again. The action buttons (`POST /api/request`): close and start have the loop file the `/ds-…` command
-for the Studio to run; restart, suspend, resume and reload write the loop's wishes themselves
-(`by: board`; the answer is `{ok, action, wishes}`, no request id), so they work with the Studio
+opens again. The action buttons (`POST /api/request`) do not go through the Studio; only the Studio's own
+commands do. close, restart, suspend, resume and reload write the loop's wishes themselves
+(`by: board`; the answer is `{ok, action, wishes}`, no request id), and update and start file the
+loop's own requests, so they work with the Studio
 stopped, and the Studio's own reload is queued until it is idle. A second press while the first is
-pending gets a 409. The Studio's `/ds-restart`, `/ds-suspend`, `/ds-resume` and `/ds-reload`
+pending gets a 409. The Studio's `/ds-close-squad`, `/ds-restart`, `/ds-suspend`, `/ds-resume` and `/ds-reload`
 still work from its chat or a terminal. Settings
 (`/api/limits`, `/api/roles`) go through `limits.sh` / `roles.sh` on the loop's side, and a
 crew row's **pin** / **auto** (`POST /api/override`) sets a member's model or account until its
@@ -990,31 +991,32 @@ screen, so lift after it has gone.
 
 ## Closing a squad
 
-When a squad is done (or you want to abandon it), close it with `/ds-close-squad
-<topic>` (or `bin/commands/close-squad.sh <project> <topic>`):
+When a squad is done (or you want to abandon it), press **Close squad** on the board
+(**Archive squad** for a squad that is not done), or close it with `/ds-close-squad
+<topic>` in the Studio, or from a shell:
 
 ```sh
-bin/commands/close-squad.sh name:your-app add-login              # remove worktrees, ARCHIVE the squad
-bin/commands/close-squad.sh name:your-app add-login --force      # also delete unmerged branches (careful)
-bin/commands/close-squad.sh name:your-app add-login --keep-state # worktrees only, stays live on the board
-bin/commands/close-squad.sh name:your-app add-login --purge      # hard-delete, no archive kept
+bin/commands/close-squad.sh name:your-app add-login   # remove worktrees, ARCHIVE the squad
 ```
 
-It removes exactly this squad's recorded worktrees (Lead + roles + any fanned-out
+The board's button writes the loop's close wish itself, so it works while the Studio is
+busy or stopped; the squad shows `archiving` on the next refresh. `/ds-close-squad` and the
+script write the same wish and return at once.
+
+The loop removes exactly this squad's recorded worktrees (Lead + roles + any fanned-out
 Builders — tracked in the state file, so a sibling topic with a shared name prefix is
-never touched) and, by default, **archives** its state + plans to
+never touched) and **archives** its state + plans to
 `state/<project>/archive/`. So the squad leaves the *live* board but stays viewable in
 the **Archived** section at the bottom of the board, under the Event log, closed until you
 open it (its units, PRs and plan are still there).
-Removing a worktree stops its worker. **Without `--force`, Orca keeps any branch whose
-changes it can't prove are merged** — unmerged Builder work is preserved, only the
-worktrees go. `--purge` hard-deletes instead of archiving; `--keep-state` leaves it live
-on the board. The squad's lightweight Run is left as-is.
+Removing a worktree stops its worker. Branches and PRs are kept, and a worktree that is
+dirty or unpushed is recorded as a leftover, never force-deleted. `--force`,
+`--keep-state` and `--purge` are still accepted and ignored. The squad's lightweight Run
+is left as-is.
 
-**A Lead can't close its own squad** (removing its own worktree would kill it, and there
-is no Dispatcher to hand off to). So when a squad finishes, its Lead marks it `done` and
-**pings you**; you close it from the **Studio** (close-squad refuses to run from inside
-the squad).
+**A Lead doesn't close its own squad**: closing stays your call. When a squad finishes,
+its Lead marks it `done` and **pings you**; you press Close squad on the board (or run
+`/ds-close-squad <topic>` in the Studio).
 
 ## Remove a project
 

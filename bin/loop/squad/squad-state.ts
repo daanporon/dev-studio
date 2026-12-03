@@ -1144,7 +1144,7 @@ function main(argv: string[]): void {
         const sd = dirname(file);
         if (basename(sd) !== "squads") return warn(`squad-state: warning: '${file}' is not state/<project>/squads/<topic>.json — skipping journal note`);
         const r = spawnSync(join(dirname(dirname(import.meta.dir)), "role", "journal.sh"), [basename(dirname(sd)), basename(file, ".json"), "lead", "add", "decision",
-          "squad set to done", "squad-state.sh set-status done: no unit still open, handed to the operator for /ds-close-squad"], { stdio: "ignore" });
+          "squad set to done", "squad-state.sh set-status done: no unit still open, handed to the operator to close (board Close squad, or /ds-close-squad)"], { stdio: "ignore" });
         if (r.status !== 0) warn("squad-state: warning: journal note failed (continuing)");
       }
       return;

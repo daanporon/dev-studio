@@ -48,9 +48,10 @@
 //   GET /lavish/<key>          302 to that Lavish review page; when Lavish is down, a `lavish`
 //                              request and a page that reloads until it is up
 // Writes (POST, JSON, same-origin), each a `requests` row unless said otherwise:
-//   /api/request  {project, action, topic?, role?, text?}  `studio`: the loop files the one-line
-//                 request for the Studio ("board: the operator asks you to run: /ds-…"); a start may add
-//                 `files`, up to 8 images uploaded to topic `_start` (a gone one is 409)
+//   /api/request  {project, action, topic?, role?, text?}  close, restart, suspend, resume and reload
+//                 write the loop's wishes; update and start file the loop's own requests (nothing goes
+//                 to the Studio); a start may add `files`, up to 8 images uploaded to topic `_start`
+//                 (a gone one is 409)
 //   /api/answer   {project, topic, id, answer, since?}  the questions row answered via `board` and an
 //                 `answer` row: the loop types it into the asker's terminal (the card's worktree,
 //                 else the Lead; a picker by keystroke). A Studio alert (topic _studio): `dismiss`,
@@ -228,16 +229,13 @@ const squadRow = (s: Store, project: string, topic: string) =>
 const board = (s: Store, kind: string, payload: unknown, o: { project: string; squad?: string | null; member?: string | null }) =>
   s.requestAny(kind, payload, { ...o, by: "board" }).row;
 
-// The Studio command each board action asks for; topic/role are NAME-checked before they get here.
-const ACTIONS: Record<string, { topic: boolean; cmd: (p: string, t: string, role: string, brief: string) => string }> = {
-  close:   { topic: true,  cmd: (_, t) => `/ds-close-squad ${t}` },
-  update:  { topic: false, cmd: () => "" },   // the loop's own `update` request (board-actions-as-wishes U2)
-  start:   { topic: false, cmd: () => "" },   // the loop's own `squad-start` request (board-actions-as-wishes U6)
-};
+// The board's actions that are loop requests of their own, not wishes: update is the loop's `update`
+// request (board-actions-as-wishes U2), start its `squad-start` request (U6). The server types no Studio line.
+const ACTIONS: Record<string, { topic: boolean }> = { update: { topic: false }, start: { topic: false } };
 
-// restart, suspend, resume and reload are the loop's own wishes: the board writes them in the request's
+// close, restart, suspend, resume and reload are the loop's own wishes: the board writes them in the request's
 // transaction (`by: "board"`, as the per-member Restart does), nothing goes through the Studio.
-const WISH_ACTIONS: Record<string, { topic: boolean }> = { restart: { topic: true }, suspend: { topic: true }, resume: { topic: true }, reload: { topic: false } };
+const WISH_ACTIONS: Record<string, { topic: boolean }> = { close: { topic: true }, restart: { topic: true }, suspend: { topic: true }, resume: { topic: true }, reload: { topic: false } };
 const LOOP_WAIT = "already requested — waiting for the loop";
 const pendingMember = (m: Row, kind: "restart" | "reload") => kind === "restart"
   ? Number(m.restart_at ?? 0) > Number(m.placed_at ?? 0)
@@ -259,6 +257,12 @@ function wishAction(s: Store, project: string, action: string, topic: string, ro
   }
   const q = squadRow(s, project, topic);
   const st = String(q.status ?? "running");
+  if (action === "close") {
+    if (["closed", "gone"].includes(st)) no(409, `this squad is ${st}`);
+    if (q.want === "gone") no(409, "already closing");
+    s.want("squad", `${project}/${topic}`, "gone", { by: "board", why });
+    return ok(1);
+  }
   if (action === "restart") {
     if (["suspended", "on-hold", "closed", "gone"].includes(st)) no(409, `this squad is ${st}`);
     const all = s.db.query(`SELECT * FROM members WHERE project = ? AND squad = ? AND ${live}`).all(project, topic) as Row[];
@@ -289,41 +293,22 @@ async function request(req: Request) {
   const pr = await readPost(req);
   if ("r" in pr) return pr.r;
   const { project, action, topic = "", role = "" } = pr.b;
-  const isStart = action === "start" && Object.hasOwn(ACTIONS, action);
-  const brief = isStart ? "" : oneLine(pr.b.text);
-  if (!NAME.test(project ?? "")) return json(400, { error: "need project" });
-  const a = Object.hasOwn(ACTIONS, action) ? ACTIONS[action] : Object.hasOwn(WISH_ACTIONS, action) ? { ...WISH_ACTIONS[action], cmd: () => "" } : undefined; // not "constructor" etc.
+  const a = Object.hasOwn(ACTIONS, action) ? ACTIONS[action] : Object.hasOwn(WISH_ACTIONS, action) ? WISH_ACTIONS[action] : undefined; // not "constructor" etc.
   if (!a) return json(400, { error: `unknown action ${action}` });
   if (a.topic ? !NAME.test(topic) : topic !== "") return json(400, { error: a.topic ? "need a topic" : "no topic for this action" });
   if (role !== "" && (action !== "restart" || !NAME.test(role))) return json(400, { error: "bad role" });
   // hermes-dev-studio-mcp U1: a Start's rules live in operator-writes.ts (startFields, startCore), shared with MCP.
-  if (isStart) {
+  if (action === "start") {
     const pre = refused(() => startFields(pr.b, "board", FILES));
     if (pre) return pre;
     return write((s) => startCore(s, pr.b, "board", FILES));
   }
-  const line = `board: the operator asks you to run: ${a.cmd(project, topic, role, brief)}`;
   if (Object.hasOwn(WISH_ACTIONS, action)) return write((s) => wishAction(s, project, action, topic, role));
+  // update: bin/loop/fulfil/update.ts runs it.
   return write((s) => {
-    if (a.topic) squadRow(s, project, topic);
-    // board-actions-as-wishes U2: an update is the loop's own request (bin/loop/fulfil/update.ts), no Studio line.
-    if (action === "update") {
-      if (one(s, "SELECT id FROM requests WHERE kind = 'update' AND project = ? AND done_at IS NULL", project)
-        || pendingReq(s, "studio", project, null, "action", "update")) no(409, "already requested — an update is running");
-      return board(s, "update", { by: "board" }, { project });
-    }
-    if (action === "restart") {
-      const targets = s.db.query("SELECT * FROM members WHERE project = ? AND squad = ? AND COALESCE(want,'') != 'gone' AND COALESCE(status,'') != 'gone'").all(project, topic) as Row[];
-      if (paused(s, { project, squad: topic }) || targets.some((m) => (!role || role === m.role || role === `${m.role}${m.suffix ? "-" + m.suffix : ""}`) && paused(s, m as { project: string })))
-        no(409, "work is paused or resuming; use Resume before restarting");
-    }
-        const stem = `file:${project}/_studio/board-${action}${topic ? "-" + topic : ""}-`;
-    // One pending request per action+squad, queued or filed. The rest of a filed name must be just
-    // "<n>.txt": squad "ans" must not match squad "ans-2"'s file.
-    const filed = s.db.query("SELECT key FROM requests WHERE done_at IS NULL AND substr(key, 1, ?) = ?").all(stem.length, stem) as Row[];
-    if ((pendingReq(s, "studio", project, topic || null, "action", action)
-      || filed.some((r) => /^\d+\.txt$/.test(String(r.key).slice(stem.length))))) no(409, "already requested — waiting for the Studio");
-    return board(s, "studio", { action, topic: topic || null, line }, { project, squad: topic || null });
+    if (one(s, "SELECT id FROM requests WHERE kind = 'update' AND project = ? AND done_at IS NULL", project)
+      || pendingReq(s, "studio", project, null, "action", "update")) no(409, "already requested — an update is running");
+    return board(s, "update", { by: "board" }, { project });
   });
 }
 
