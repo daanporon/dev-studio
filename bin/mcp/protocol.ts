@@ -49,7 +49,8 @@ export function handle(msg: unknown, ctx: Ctx): Reply | null {
       return ok(id, {
         protocolVersion: version, capabilities: { tools: {} }, serverInfo: SERVER_INFO,
         instructions: "dev-studio: the operator's squads of coding agents. Read with overview, questions and squad. "
-          + "answer, chat and start_squad act as the operator: relay only what the operator told you in their own words.",
+          + "answer, chat and start_squad act as the operator: relay only what the operator told you in their own words. "
+          + "propose_squad files your own suggestion, which waits on the board for the operator: nothing starts until they press Start.",
       });
     }
     case "ping": return ok(id, {});
