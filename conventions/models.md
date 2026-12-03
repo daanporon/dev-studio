@@ -8,12 +8,16 @@ model's default). The accounts are dev-studio's own host-wide list (`bin/ds acco
 
 | Role | Agent | Model | Fallbacks | Why |
 |---|---|---|---|---|
-| Lead | claude | sonnet | — | Coordinates: reads the plan, fans out/parallelizes Builders, follows up. A cheaper *supervision* tier than the work (cf. firstmate's supervision branch) — enough judgment to orchestrate reliably, not opus |
+| Lead | claude | sonnet | — | Coordinates: registers the plan's units (the loop dispatches the Builders), follows up. A cheaper *supervision* tier than the work (cf. firstmate's supervision branch) — enough judgment to orchestrate reliably, not opus |
 | Thinker | claude | opus | — | Standing desk: scores each topic, plans easy ones, inbox and test triage (`conventions/thinker-routing.md`) |
 | Thinker-deep | claude | fable | — | **Never a terminal** (`elevate`): the model the Thinker passes to `ce-plan` for one hard planning step. Its effort column is ignored |
-| Builder | claude | opus | claude:sonnet, muse:muse-spark-1.3 | Implementation (`ce-work`). **On-demand** — the Lead spawns one per unit from the Thinker's plan, never at squad creation |
+| Studio | claude | sonnet | — | The operator's cockpit. `spawn-squad` never starts it; the loop adopts, launches and moves it |
+| Builder | claude | opus | claude:sonnet, muse:muse-spark-1.3 | Implementation (`ce-work`). **On-demand** — the loop starts one per ready unit of the approved plan (or on the Lead's request), never at squad creation |
 | Builder-standard | claude | sonnet | claude:opus | **Never started by name**: the model a Builder gets when the Thinker tiered its unit `standard` (`conventions/plan-shape.md` step d), in the `ce-pipeline` ship mode only. Hard, untagged and other-mode units use the Builder row |
+| Builder-standard-babysit, Builder-hard-babysit | claude | sonnet | claude:opus | **Never started by name**: once a unit's PR is open and its Builder sits idle, the loop restarts it fresh on this row to take the PR to merge-ready (`bin/loop/reconcilers/phases.ts`) |
 | Builder-review | claude | opus | muse:muse-spark-1.3 | **Never a terminal** (`elevate`): `bin/review/review-unit.sh` runs a hard unit's full `ce-code-review` on it (every delta review and every other unit uses the `builder-review-standard` row, Sonnet medium; a unit with no tier counts as `standard`), whatever model built the unit — the safety net that makes a Sonnet build safe. If Claude is limited and the `roles.conf` row has a `muse:` fallback, the review runs on that Muse model instead, and the `ds-review` receipt records the engine (`claude:opus` / `muse:<model>`) |
+| Builder-review-standard | claude | sonnet (medium effort) | muse:muse-spark-1.3 | **Never a terminal** (`elevate`): every delta review, and every review of a unit that is not `hard` |
+| Review-leaf | claude | sonnet | claude:opus | **Never a terminal** (`elevate`): the model for a review's merge, report and validator steps; the reviewers stay on the review row's model |
 | Reviewer | claude | fable | claude:opus | Diff review (`ce-code-review`) |
 | Tester | claude | opus | — | Drives the devenv, files fix PRs |
 | Researcher | claude | fable | — | Investigation, returns a report, no code |
@@ -61,7 +65,7 @@ to change the shared default for every project; keep this table in step.
 ## Codex roles
 
 Codex is supported by the loop for every terminal role, including standing Leads
-and Thinkers, and as the headless `builder-review` engine. Select an entry labelled
+and Thinkers, and as a headless review engine (the `builder-review` rows). Select an entry labelled
 **Codex** in Roles, or configure it with `bin/commands/roles.sh`. The picker includes visible
 models and their supported efforts from `codex debug models --bundled`, with
 `conventions/models.conf` as the fallback for older or missing CLIs. The loop snapshots
@@ -74,7 +78,8 @@ configuration and credentials, including an Azure provider in `~/.codex/config.t
 Selecting a model does not change the provider or make an unavailable deployment
 accessible. Today, an Azure account with only `gpt-6.1-sol` should select that model.
 Codex's system login is recorded as `codex/default`, and `ds account add <name> --agent codex`
-adds more, each in its own `CODEX_HOME`; Muse's `default` is a separate login. Codex usage percentages remain unknown until the backend can report them.
+adds more, each in its own `CODEX_HOME`; Muse's `default` is a separate login. The Orca backend
+reads each Codex account's usage through `codex app-server`; a read that gets no figures shows as unknown.
 The loop recognises Codex's terminal usage-limit and HTTP 429 messages and follows
 the role's account/model fallback ladder. Other launch or provider-access errors
 surface as failures, rather than automatically trying every fallback.
@@ -96,8 +101,9 @@ override those paths. `/ds-update` refreshes the links when Codex is installed.
 
 Every loop restart starts a fresh session from the role brief and journal. Operator
 answers and inbox wakes use the same backend terminal delivery as other agents.
-Codex relies on Orca's native idle wake; the `.claude/settings.local.json` Stop-hook
-fallback is specific to Claude. Confirm idle message delivery on your Orca host
+On a squad the loop runs, the loop's poke wakes a Codex member too; elsewhere Codex relies on
+Orca's native idle wake, since the `.claude/settings.local.json` Stop-hook fallback is specific
+to Claude. Confirm idle message delivery on your Orca host
 before assigning Codex a standing Lead, Thinker, or Studio role.
 Headless Codex reviews use the same automation permissions as the existing Claude
 and Muse reviewers and their final-message file for the report. The existing receipt checks still require a completed report
