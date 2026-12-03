@@ -69,7 +69,9 @@ test("full screen shows the squad column and the panel: units with PR links, oth
     expect(t.column()[1].querySelector(".msg-badge")).toBeNull();
     expect(t.all(".chat-panel .chat-utitle").map((x) => x.textContent)).toEqual(["U1: the first unit", "U2: the second unit"]);
     expect(t.all(".chat-panel .chat-unit .ust").map((x) => x.textContent)).toEqual(["dispatched", "planned"]);
-    const tied = t.$(".chat-panel .chat-unit a.prchip");
+    const tied = t.$(".chat-panel .chat-unit > a.prchip");
+    expect(tied.textContent).toBe("#11");
+    expect(tied.getAttribute("title")).toBe("PR #11 · green");
     expect(tied.getAttribute("href")).toBe("https://example.com/pr/11");
     expect(tied.getAttribute("target")).toBe("_blank");
     expect(t.all(".chat-panel .chat-otherprs a.prchip").map((x) => x.getAttribute("href"))).toEqual(["https://example.com/pr/12"]);
@@ -81,6 +83,34 @@ test("full screen shows the squad column and the panel: units with PR links, oth
     expect(t.$(".doc-modal")).toBeNull();
     expect(t.$(".chat-modal")).not.toBeNull();
   } finally { await t.close(); }
+});
+
+test("the panel lists one numbered row per unit in plan order, cancelled ones folded", async () => {
+  const unit = (slug: string, plan_unit: string | null, state: string, num: number) => ({ slug, plan_unit, plan: plan_unit && "a-plan.md", title: "title of " + slug, state, deps: [], pr: pr(num, "merged") });
+  const kept = ALPHA.units;
+  ALPHA.units = [unit("ten", "U10", "done", 20), unit("loose", null, "dispatched", 21), unit("dropped", "U1", "cancelled", 22), unit("two", "U2", "done", 23)] as any;
+  const t = await open({}, { "chat:full": true });
+  try {
+    await t.squadChat("alpha");
+    const rows = () => t.all(".chat-panel .chat-unit");
+    const nums = () => rows().map((x) => x.querySelector(".chat-unum").textContent);
+    expect(t.$(".chat-units h3").textContent).toBe("Units · 2/3 done");
+    expect(nums()).toEqual(["U2", "U10", ""]);
+    expect(rows()[0].querySelector(".chat-ubtn").getAttribute("title")).toBe("title of two · two");
+    expect(rows().map((x) => x.querySelector(":scope > a.prchip").getAttribute("href"))).toEqual([23, 20, 21].map((n) => "https://example.com/pr/" + n));
+    expect(rows().map((x) => x.querySelector(":scope > a.prchip").getAttribute("target"))).toEqual(["_blank", "_blank", "_blank"]);
+    expect(t.$(".chat-ubtn a")).toBeNull();
+    const fold = t.$(".chat-cancelled");
+    expect(fold.textContent).toBe("1 cancelled ▸");
+    await t.click(fold);
+    expect(nums()).toEqual(["U2", "U10", "", "U1"]);
+    await t.click(fold);
+    expect(nums()).toEqual(["U2", "U10", ""]);
+    await t.click(t.$(".chat-panel .chat-unit > a.prchip"));
+    expect(t.$(".chat-over")).toBeNull();
+    await t.click(t.$(".chat-panel .chat-ubtn"));
+    expect(t.$(".chat-over .modal").textContent).toContain("title of two");
+  } finally { ALPHA.units = kept; await t.close(); }
 });
 
 test("a unit opens its view over the chat; Esc and ✕ return to the chat; its Chat with Builder moves the chat", async () => {
