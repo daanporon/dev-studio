@@ -351,7 +351,7 @@ html{scrollbar-gutter:stable} html:has(.modal){overflow:hidden;overscroll-behavi
 .mbox.chat.view>*{grid-column:2;min-width:0} .mbox.chat.view>.mhd{grid-column:1/-1;grid-row:1} .mbox.chat.view>.chat-tabs{grid-row:2} .mbox.chat.view>.chat-wrap{grid-row:3} .mbox.chat.view>.chat-dock{grid-row:4;min-height:44px} .mbox.chat.view>.chat-dock.open{max-height:55vh} .mbox.chat.view>.qfoot{grid-row:5}
 .mbox.chat.view>.chat-side{grid-column:1;grid-row:2/-1;border-right:1px solid var(--line)} .mbox.chat.view>.chat-panel{grid-column:3;grid-row:2/-1;border-left:1px solid var(--line)} .chat-side,.chat-panel{min-height:0;overflow:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:6px;padding:8px} .chat-side>*,.chat-panel>*{flex:none}
 .chat-side .chat-mi{min-height:36px;font:600 12px var(--mono)} .chat-side .chat-mi[aria-current="true"]{border-color:var(--line);background:var(--panel2)} .chat-side .chat-mi>.chat-ask{flex:none}
-.chat-panel .box{margin:0} .chat-unit{display:flex;align-items:center;gap:6px;flex-wrap:wrap} .chat-ubtn{flex:1 1 100%;display:flex;gap:8px;align-items:baseline;justify-content:space-between;min-width:0;text-align:left;white-space:normal;border-color:transparent;background:transparent} .chat-utitle{min-width:0;overflow-wrap:anywhere} .chat-ubtn .ust{flex:none} .chat-otherprs .prchip{margin:0 6px 4px 0} .chat-mailrow{display:flex;align-items:center;justify-content:space-between;width:100%;border-color:transparent;background:transparent} .chat-onboard{align-self:flex-start}
+.chat-panel .box{margin:0} .chat-unit{display:flex;align-items:center;gap:6px;min-width:0} .chat-ubtn{flex:1 1 0;display:flex;gap:6px;align-items:baseline;min-width:0;padding-left:0;padding-right:0;text-align:left;border-color:transparent;background:transparent} .chat-unum{flex:none;min-width:3.5ch;font:11px var(--mono);color:var(--dim)} .chat-utitle{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis} .chat-unit>.prchip,.chat-unit>.ust{flex:none;margin:0;white-space:nowrap} .chat-cancelled{align-self:flex-start;padding-left:0;border-color:transparent;background:transparent;color:var(--dim);font:12px var(--mono)} .chat-otherprs .prchip{margin:0 6px 4px 0} .chat-mailrow{display:flex;align-items:center;justify-content:space-between;width:100%;border-color:transparent;background:transparent} .chat-onboard{align-self:flex-start}
 .chat-over .modal{z-index:56} .chat-over .mbox.chat>.mhd{flex-wrap:wrap} #ask-dialog{z-index:58}
 .chat-q{display:flex;flex-direction:column;gap:8px;padding:4px 0} .chat-q h3{margin:0;font-size:15px} .chat-qnav{flex:none;display:flex;align-items:center;gap:4px;white-space:nowrap;font:12px var(--mono);color:var(--dim)}
 .chat-qprompt{font:13px/1.45 var(--sans);white-space:pre-wrap;overflow-wrap:anywhere} .chat-qprompt.md{white-space:normal} .chat-qopt{display:block;width:100%;text-align:left;min-height:44px;white-space:normal} .chat-qesc{align-self:flex-start;background:none;border:0;color:var(--dim);font:12px var(--mono);text-decoration:underline;cursor:pointer;padding:8px 0}
@@ -2347,11 +2347,13 @@ function SpentCell({ r }) {
 }
 const dayOf = (e) => e ? new Date(e * 1000).toISOString().slice(0, 10) : "?";
 
-function PrChip({ pr }) {
+// `short`: the number only, the status in the tooltip.
+function PrChip({ pr, short }) {
   if (!pr) return null;
-  const label = "#" + pr.num + (pr.status ? " · " + pr.status : "");
-  return pr.url ? html`<a class=${"prchip " + (pr.status || "")} href=${pr.url} target="_blank" rel="noopener">${label}</a>`
-                : html`<span class=${"prchip " + (pr.status || "")}>${label}</span>`;
+  const full = "#" + pr.num + (pr.status ? " · " + pr.status : "");
+  const label = short ? "#" + pr.num : full, title = short ? "PR " + full : null;
+  return pr.url ? html`<a class=${"prchip " + (pr.status || "")} title=${title} href=${pr.url} target="_blank" rel="noopener">${label}</a>`
+                : html`<span class=${"prchip " + (pr.status || "")} title=${title}>${label}</span>`;
 }
 
 // A question's PR (U87): #n with its state, opening GitHub in a new tab. The wrapping span
@@ -3084,15 +3086,25 @@ const chatSquads = (board, project, topic) => {
   if (!out.some((e) => here(e.project, e.topic))) out.push({ key: project + "/" + topic, project, topic, name: topic === "_studio" ? (multi ? "Studio · " + project : "Studio") : topic, ask: false, fresh: false });
   return out;
 };
+// Units with a plan number first, by plan and then by number (U2 before U10); the others keep their order.
+const byPlanUnit = (units) => [...units].sort((a, b) => !a.plan_unit || !b.plan_unit ? !a.plan_unit - !b.plan_unit
+  : String(a.plan || "").localeCompare(String(b.plan || "")) || String(a.plan_unit).localeCompare(String(b.plan_unit), undefined, { numeric: true }));
 // The full-screen squad view's right panel (U4): the shown squad's units, its other open PRs, the members with open mail
 // and its documents. `members` are the chat's tabs (the crew); the Mail box names those with open mail, with no number.
 function ChatSquadPanel({ s, members, loaded, onUnit, onInbox, onBoard, onPlan, toast }) {
-  const unitPrs = new Set((s.units || []).filter((u) => u.pr).map((u) => u.pr.num));
+  const [showCancelled, setShowCancelled] = useState(false);
+  const units = byPlanUnit(s.units || []);
+  const live = units.filter((u) => u.state !== "cancelled"), cancelled = units.filter((u) => u.state === "cancelled");
+  const row = (u) => html`<div key=${u.slug} class="chat-unit">
+    <button type="button" class="btn chat-ubtn" title=${unitTitle(u) + " · " + u.slug} onClick=${() => onUnit(u.slug)}><span class="chat-unum">${u.plan_unit || ""}</span><span class="chat-utitle">${unitTitle(u)}</span></button>
+    ${u.pr && html`<${PrChip} pr=${u.pr} short=${true} />`}<span class=${"ust " + String(u.state).replace(" ", "")}>${u.state}</span></div>`;
+  const unitPrs = new Set(units.filter((u) => u.pr).map((u) => u.pr.num));
   const otherPrs = (s.prs || []).filter((p) => !unitPrs.has(p.num) && p.status !== "merged" && p.status !== "closed");
   const mailed = members.filter((m) => m.unread + m.reply_due > 0);
   return html`<aside class="chat-panel" aria-label=${"Squad " + s.topic}>
-    <div class="box chat-units"><h3>Units</h3>${(s.units || []).length ? s.units.map((u) => html`<div key=${u.slug} class="chat-unit">
-      <button type="button" class="btn chat-ubtn" title=${u.slug} onClick=${() => onUnit(u.slug)}><span class="chat-utitle">${unitTitle(u)}</span><span class=${"ust " + String(u.state).replace(" ", "")}>${u.state}</span></button>${u.pr && html`<${PrChip} pr=${u.pr} />`}</div>`) : html`<div class="mut">No units yet</div>`}</div>
+    <div class="box chat-units"><h3>${units.length ? "Units · " + live.filter((u) => u.state === "done").length + "/" + live.length + " done" : "Units"}</h3>${units.length ? live.map(row) : html`<div class="mut">No units yet</div>`}
+      ${cancelled.length > 0 && html`<button type="button" class="btn chat-cancelled" aria-expanded=${showCancelled} onClick=${() => setShowCancelled(!showCancelled)}>${cancelled.length} cancelled ${showCancelled ? "▾" : "▸"}</button>`}
+      ${showCancelled && cancelled.map(row)}</div>
     ${otherPrs.length > 0 && html`<div class="box chat-otherprs"><h3>Other open PRs</h3>${otherPrs.map((p) => html`<${PrChip} key=${p.num} pr=${p} />`)}</div>`}
     <div class="box chat-mailbox"><h3>Mail</h3>${mailed.length ? mailed.map((m) => html`<button key=${m.wt} type="button" class="btn chat-mailrow" title=${chatMailTip(m)} onClick=${() => onInbox(m)}><span class="chat-swlabel">${m.label}</span></button>`) : html`<div class="mut">${loaded ? "No open mail" : "Loading…"}</div>`}</div>
     <${Docs} s=${s} onPlan=${onPlan} toast=${toast} closed=${s.status === "done"} atArchive=${true} />
