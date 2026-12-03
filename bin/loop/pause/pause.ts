@@ -370,10 +370,15 @@ export function actionVersion(store: Store, a: Action): string { return JSON.str
 // The fence a child script checks before each mutation (check-activity.ts, exit 75), on the gate
 // `childActivity` hands it: a paused target, or a version moved since the gate was made. U11c: a provider's
 // removal for a squad off Orca runs in process and checks the same gate.
-export type ActivityGate = { targets: Target[]; version: string; mail?: boolean; control?: Action; resume?: Action };
+export type ActivityGate = { targets: Target[]; version: string; mail?: boolean; control?: Action; resume?: Action; removal?: boolean };
+// U158: a member's close-remove is the pause flow's own last step, so the squad's pause intent must not
+// block it at any fence (`actionBlock`, `Actuator.block`, `gateBlock`); its stop phase stays the pause flow's.
+export function removalStep(a: Pick<Action, "kind" | "payload">): boolean {
+  return a.kind === "member.close" && (a.payload as Row | null | undefined)?.phase === "remove";
+}
 export function gateBlock(store: Store, gate: ActivityGate): string | null {
   if (gate.control?.kind === "pause-control") return pauseControlBlock(store, gate.control);
-  if (gate.targets.some((t) => paused(store, t)) && !(gate.resume && resumeAction(store, gate.resume))) return "paused";
+  if (!gate.removal && gate.targets.some((t) => paused(store, t)) && !(gate.resume && resumeAction(store, gate.resume))) return "paused";
   return !gate.mail && JSON.stringify(gate.targets.map((t) => version(store, t))) !== gate.version ? "generation changed" : null;
 }
 // Every member row on the worktree has retired for good: status gone, want gone and no cancel payload.
@@ -397,9 +402,7 @@ export function actionBlock(store: Store, a: Action): "paused" | "generation cha
     // want gone, no cancel) is no rival of it; a live or restarting member on the tree still is.
     // archive-leftovers U4: the board's Remove of a leftover reads the same.
     || ((a.kind === "worktree.remove" || a.kind === "leftover-remove") && retiredTree(store, a.project, String((a.payload as Row | null)?.wt ?? "")));
-  // U158: a suspended member's close-remove is the pause flow's own last step, so the
-  // squad's pause intent must not block it (its stop phase stays the pause flow's).
-  if (a.kind === "member.close" && (a.payload as Row | undefined)?.phase === "remove") return null;
+  if (removalStep(a)) return null;   // U158: the removal itself; the lower fences keep its generation check
   // U158: the squad lifecycle itself (create/suspend/resume/archive) is what clears its
   // own pause intent; gating it on that intent would stall resume and archive forever.
   if (a.kind === "squad") return null;
