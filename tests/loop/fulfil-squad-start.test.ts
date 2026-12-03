@@ -253,6 +253,16 @@ test("a start with a proposal ref: the squad starts, the proposal is spawned as 
   expect(JSON.parse(String(ev.payload))).toMatchObject({ ok: true, topic: "fix-banner", told: true });
 });
 
+test("a suspended squad's proposal starts: ok, told, one message row waiting for its Lead", async () => {
+  const f = proposing();
+  f.s.db.run("UPDATE squads SET status = 'suspended', doc = json_set(doc, '$.status', 'suspended') WHERE project = 'realp' AND topic = 'sq'");
+  expect(await f.run({ framing: "Fix the banner", slug: "fix-banner", proposal: f.ref })).toMatchObject({ ok: true, topic: "fix-banner" });
+  expect(f.proposal()).toMatchObject({ status: "spawned", spawned_as: "fix-banner" });
+  expect(f.sent()).toEqual([{ project: "realp", squad: "sq", to_role: "lead", from_role: "operator", subject: "proposal p1 started", body: "proposal p1 started as fix-banner" }]);
+  const ev = f.s.db.query("SELECT payload FROM events WHERE kind = 'squad_start' ORDER BY id DESC LIMIT 1").get() as Row;
+  expect(JSON.parse(String(ev.payload))).toMatchObject({ ok: true, told: true });
+});
+
 test("a model-named start with a ref marks the proposal with the name it got; an MCP start answers as mcp:<client>", async () => {
   const f = proposing();
   expect(await f.run({ framing: "Fix the banner", proposal: f.ref, by: "mcp:test" })).toMatchObject({ ok: true, topic: "banner-timeout-fix" });
