@@ -404,6 +404,11 @@ squad dialog filled with those: the project is fixed, you can edit the rest befo
 leaves the board once the loop starts the squad. A proposal for another repo offers **Copy command** to start it
 from a terminal. **Dismiss** drops it and tells the proposing squad's Lead.
 
+An MCP client's own proposal (`propose_squad`, "Connect an MCP client" below) belongs to the project, not to a
+squad: its Needs you card names it `<client> (MCP)` (a project with no squads shows it too), and the text board
+(`bin/board/board.sh`, `/ds-board`) lists it on a line of its own. Only the web board starts one, with **Start…**. **Dismiss** removes it,
+and **the reason you type is shown to the client**.
+
 This creates the squad's Run + task and starts **the Lead + the Thinker** (the
 Lead `run-use`s the Run to become its coordinator). **Builders are on-demand** —
 the Lead spawns one per unit from the Thinker's plan, never before there's a plan
@@ -915,7 +920,7 @@ Lead or a Thinker), `ask` (a question to a squad's Thinker, or another running m
 answers with `ds msg reply`; it returns the question's id, and `asked` reads the answer later,
 "Ask an agent"; `ask` also takes `follow_up`, an answer id from `asked`, in place of project and squad), `start_squad` (a start you asked
 for) and `propose_squad` (the client's own suggestion: a project, a brief, and optionally a slug, a type and how it starts). A proposal
-starts nothing: it waits on the board until you press **Start** or dismiss it. `overview` then lists it as `spawned` with the squad's
+starts nothing: it waits as a **Needs you** card until you press **Start…** or dismiss it. `overview` then lists it as `spawned` with the squad's
 topic, or `dismissed` with your reason, for 7 days: **the reason you type when you dismiss it is shown to the client.** A client sees
 only its own proposals. A write lands as the board's own request, marked
 `mcp:<name>` (an answer shows *answered via mcp:hermes*; an `ask` is a message whose `message_sent` event carries the via). Some things stay on the board or in the
