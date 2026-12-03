@@ -197,12 +197,18 @@ const board = { ...JSON.parse(readFileSync(join(import.meta.dir, "../fixtures/bo
   squads: [{ label: "fixture", topic: "alpha", status: "running", members: [], display_status: "running", type: "feature", autonomy: "checkpoint", ship_mode: "ce-pipeline", units: [] }] };
 const settle = () => new Promise((r) => setTimeout(r, 60));
 const click = (r: any, el: any) => el.dispatchEvent(new r.window.MouseEvent("click", { bubbles: true }));
+// mount opens only the ×N rows already drawn when it looks: on a loaded runner the events can land after
+// that, so wait for the rows and open the ones still closed.
+const openReps = async (r: any, ev: any, n: number) => {
+  for (const end = Date.now() + 3000; ev.querySelectorAll('[data-ev="rep"]').length < n && Date.now() < end;) await settle();
+  for (const rep of ev.querySelectorAll('[data-ev="rep"][aria-expanded="false"]')) { click(r, rep); await settle(); }
+};
 
 test("the mounted log: one orange row for a three-event message that opens its Messages view, and a ×3 row that opens in place", async () => {
   const r = await mount(board, true, fixtures); // opens every details and every closed ×N row
   try {
     const ev = r.window.document.getElementById("events");
-    await settle();
+    await openReps(r, ev, 1);
     const msgRows = [...ev.querySelectorAll('[data-ev="msg"]')];
     expect(msgRows).toHaveLength(1);
     expect(msgRows[0].className).toContain("wait");
@@ -246,7 +252,7 @@ test("the mounted log: an interleaved retry page shows one row per stuck member 
   const r = await mount(board, true, { ...fixtures, "api/events?": { events: evs, older: null, newer: null, names: {}, messages: {} } });
   try {
     const ev = r.window.document.getElementById("events");
-    await settle();
+    await openReps(r, ev, 2);
     const reps = [...ev.querySelectorAll('[data-ev="rep"]')];
     expect(reps).toHaveLength(2);
     for (const rep of reps) {

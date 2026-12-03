@@ -7,7 +7,7 @@ import type { Row, Store } from "../core/store.ts";
 import { localDate } from "../reconcilers/briefing.ts";
 import { limit } from "../settings/limits.ts";
 import { openRemoval } from "./project-removal.ts";
-import { framingKind, RECIPE, roundKind, windowStart, type RoundKind } from "./review-window.ts";
+import { framingKind, HOST, RECIPE_HOST, roundKind, windowStart, type RoundKind } from "./review-window.ts";
 import { freeName, takenNames } from "./squad-name.ts";
 
 export type Ref = { project: string; topic: string };
@@ -70,9 +70,9 @@ export function reviewFraming(store: Store, project: string, now: number): strin
   const kind = roundKind(store, project), since = windowStart(store, project, kind, now);
   const window = `${localDate(since)} to ${localDate(now)}`;
   const head = kind === "dev-studio"
-    ? `Weekly self-review of dev-studio, ${window}. Follow ${RECIPE}, dev-studio round.`
-    : `Weekly self-review of ${project}, ${window}. Follow ${RECIPE}, project round. Dev-studio findings go to ds-feedback.`;
-  return `${head} Facts: bin/ds review-input ${project} --scope ${kind} --since ${since} --until ${now}`;
+    ? `Weekly self-review of dev-studio, ${window}. Follow ${RECIPE_HOST}, dev-studio round.`
+    : `Weekly self-review of ${project}, ${window}. Follow ${RECIPE_HOST}, project round. Dev-studio findings go to ds-feedback.`;
+  return `${head} Facts: ${HOST}/bin/ds review-input ${project} --scope ${kind} --since ${since} --until ${now}`;
 }
 
 export type Started = { ok: true; topic: string; request: number } | { ok: false; why: string };
