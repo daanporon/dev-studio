@@ -93,6 +93,14 @@ const openSettings: Open = async (p) => { await p.evaluate(() => { location.hash
 const openChat: Open = async (p) => (await click(p, ".qrow, .qnote")) && (await click(p, ".modal .chat-btn"));
 // The question card starts folded: a click on its line opens it (the base page may have opened it already).
 const openCard: Open = async (p) => { await click(p, ".chat-dline"); return (await p.locator(".chat-dock.open").count()) > 0; };
+// The whole folded box opens the card: a click 4 px above its bottom edge (the base page may only answer on its line).
+const openCardLow: Open = async (p, base) => {
+  if (base) return openCard(p);
+  const dock = p.locator(".chat-dock.folded"), b = (await dock.count()) ? await dock.boundingBox() : null;
+  if (!b) return false;
+  await dock.click({ position: { x: b.width / 2, y: b.height - 4 } }); await p.waitForTimeout(500);
+  return (await p.locator(".chat-dock.open").count()) > 0;
+};
 const openChatOf = (label: string): Open => async (p) => {
   if (!(await openChat(p))) return false;
   return click(p, `.chat-tab[title="${label}"]`);   // the title carries the full label; the shown one is cut at 14
@@ -210,7 +218,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   { name: "chat-idle", strict: true, chat: "idle", open: openChatOf("tester") },
   // On this page the card must already be folded; a base page that opened it is folded for the 1280 comparison.
   { name: "chat-menu", strict: true, chat: "menu", open: async (p, base) => { if (!(await openChatOf("builder-platform")(p))) return false; if (base) await click(p, ".chat-dfold"); return true; } },
-  { name: "chat-question", strict: true, chat: "question", open: async (p) => (await openChatOf("builder-platform")(p)) && (await openCard(p)) },
+  { name: "chat-question", strict: true, chat: "question", open: async (p, base) => (await openChatOf("builder-platform")(p)) && (await openCardLow(p, base)) },
   { name: "chat-screen", strict: true, chat: "screen", open: async (p) => (await openChatOf("builder-platform")(p)) && (await openCard(p)) && (await click(p, ".chat-scrtog")) },
   { name: "chat-long-question", strict: true, chat: "long-card", open: longQuestion(true) },
   { name: "chat-long-log-question", strict: true, chat: "squeeze", open: longQuestion(false, 90) },
