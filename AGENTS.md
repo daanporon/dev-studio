@@ -1,7 +1,8 @@
 # dev-studio
 
-A personal work-orchestration system. It runs on Orca today — the only backend
-implemented — behind a swappable backend interface (`conventions/backend.md`). You
+A personal work-orchestration system. A project runs on one of four backends — Orca
+(the default), `orca-lite`, tmux or herdr (`docs/USAGE.md`, "Which backend to pick") —
+behind a swappable backend interface (`conventions/backend.md`). You
 run many topics of work in parallel on your host while staying in control: a
 protected place to think, a glanceable board of every topic's true state, and
 questions that reach you instead of getting buried.
@@ -167,8 +168,8 @@ exists with `test -f <path>` on its own, because context-mode can cut a combined
   the Lead decides: answer it, ask the Thinker, or **ping the operator** (a card note on
   its worktree). Nothing gets buried.
 - **Autonomy** (`conventions/autonomy.md`) — squads run to checkpoints by default
-  (`orchestration` gates on the squad task); `lfg` is fire-and-forget (decide, log the
-  assumption, continue).
+  (a checkpoint is an `ask-operator.sh` question on the board; the loop asks the PR
+  questions itself); `lfg` is fire-and-forget (decide, log the assumption, continue).
 - **Shipping** (`conventions/ship-modes.md`, `conventions/projects.conf`) — each project
   ships via `ce-pipeline` (default), `no-mistakes`, `direct-PR`, or `local-only`.
 - **Sequencing** (`conventions/sequencing.md`) — intra-squad order comes from the
@@ -220,6 +221,7 @@ Slash-commands in `.claude/commands/` wrap the scripts (all `ds-` prefixed):
 - `tests/leak-guard.sh` (run by `tests/ci.sh`) keeps private words, addresses, hosts and databases off the repo; it names file and line and the kind of hit, never the value. The tracked hooks `githooks/pre-commit` and `githooks/pre-push` and the `PreToolUse` hook `githooks/gh-text-check` run it on every commit, push and GitHub text a session posts. **A refused commit, push or post is fixed, never retried with `--no-verify` or a `core.hooksPath` override; a false positive is fixed by changing the made-up value, not by widening the guard's allow lists.** Modes, word list, hooks and the gh check in detail: `docs/scripts.md`, "Verify detail"; `.github/CONTRIBUTING.md`, "Leak hooks".
 - Tests never touch the live state (U253): a test that writes `state/<project>/…` sources `tests/lib/state-root.sh` (a temp `DS_STATE_ROOT`), and `tests/ci.sh` fails when the suite added a project to the live `state/`. Detail: `docs/scripts.md`, "Verify detail".
 - A Builder runs targeted tests before it opens its PR, not the full suite (the repo is public, so GitHub minutes are not a limit): the shellcheck line plus every `tests/*.sh` whose script, or whose code under test, the change touches, and `tests/loop.sh` for a change under `bin/loop/`; on its branch merged with `origin/main`. A failure is fixed before the PR. The PR body's Tests section names those commands and gives each one's summary line. GitHub's `tests` check is the full suite and the gate: the Builder watches it after each push (the loop pokes on a failed check) and fixes a red run. Exceptions that still run `CI_JOBS=4 tests/ci.sh` locally first, with its final summary line (`ci: <seconds>s, 0 failed`) in the PR body: a change to `tests/ci.sh`, `tests/lib/` or `.github/workflows/`, or one touching more than about 30 files.
+- **Docs:** a PR that changes what a user sees or does (a command, a flag, a board page or tab, a setting, a default, a flow) updates the matching doc in the same PR: `docs/USAGE.md` for how to use it, `docs/settings.md` for a setting, `docs/scripts.md` for a script, the README's `## What you get` lines when a feature group changes, and `docs/how-it-works.md` when a squad's flow changes. When no doc applies, the PR body says `Docs: none — <why>`. `tests/docs-rules.sh` fails when a `.claude/commands/ds-*.md` command is not named in `docs/USAGE.md`.
 - Thin-slice end-to-end (run on the Orca host): see the plan's Verification Contract —
   bring up a project (`bin/ds up <url>`), spawn a squad, see it on the board, ask and answer a blocking
   question, confirm an `lfg` squad logs an assumption and stays on the board.

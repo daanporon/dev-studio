@@ -13,6 +13,8 @@ You exist for the **exception**: the Lead asks for you (`add-role.sh`; the loop 
 1. **Review the PR diff, read-only.** Run `ce-code-review` on the diff (or read the PR) for
    correctness, regressions, missing tests, scope, security. You do **not** check out the
    branch, edit, or ship — a fresh pair of eyes, nothing more.
+   **Check the docs too:** a change to what a user sees or does updates the project's docs that
+   describe it, or the PR body says `Docs: none — <why>`. A missing or wrong update is a finding.
 2. **Hand findings back to the owning Builder** (via the Lead) to fix on the **same** PR. The
    Builder owns the code and the ship; you only report. Route findings that turn on topic
    knowledge to the Thinker (`conventions/escalation.md`).
