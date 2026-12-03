@@ -157,7 +157,7 @@ bin/ds doctor                      # on main: every host's block; on the side ho
 
 `ds join` runs the doctor itself as its last step (`--no-doctor` skips it), so it also shows `git identity` (global `user.name` and `user.email` set; a warn when this host's email differs from main's, which GitHub's email privacy refuses on push) and `git signing` (a throwaway signed commit with no terminal, which warns when a locked signing agent such as 1Password's refuses); run `ds doctor` again any time: the side loop runs its own checks (tools, `gh` login, repo access, agent logins,
 backend, git identity and signing, disk), so a `gh` token it cannot read from cron shows as `FAIL  github login` even when your shell's
-`gh auth status` passes. A host with no live link shows `link down since <t>`, an older dev-studio shows
+`gh auth status` passes. A host with no live link shows a `WARN` line `link down since <t>` (an offline laptop is normal; nothing new goes to it), an older dev-studio shows
 `runs an older dev-studio` (`ds update` on main reaches it).
 
 The board shows each side host's load, memory and top processes in the Machine panel, and online state, seats
