@@ -58,21 +58,21 @@ async function open(b: any, fixtures: Record<string, any>, phone = false) {
 }
 const pFix = () => ({ ...chats("fixture", [ALPHA, BETA]), [url("fixture", "_studio", "wt-s")]: chatOf("studio says hi", [], now - 1) });
 
-test("the switcher lists the Studio and the running squads (not a suspended one, nor one with no Thinker or Lead) with mail and ?, the shown one checked; Escape closes only the menu", async () => {
+test("the switcher lists the Studio and the running squads (not a suspended one, nor one with no Thinker or Lead) with ? and no mail number, the shown one checked; Escape closes only the menu", async () => {
   const t = await open(board(), pFix());
   try {
     await t.squadChat("alpha");
     await t.shows("alpha thinker says hi");
     const btn = t.d.querySelector(".chat-sqbtn");
     expect(btn.querySelector(".chat-swlabel").textContent).toBe("alpha");
-    expect(btn.querySelector(".msg-badge").textContent).toBe("4");   // the Studio's 1 and beta's 3
-    expect(btn.getAttribute("aria-label")).toBe("Switch squad, shown alpha, 4 mail elsewhere, open question elsewhere");
+    expect(btn.querySelector(".msg-badge")).toBeNull();   // the Studio and beta have mail: no number
+    expect(btn.getAttribute("aria-label")).toBe("Switch squad, shown alpha, open question elsewhere");
     const rows = await t.menu();
     expect(rows.map((x) => x.querySelector(".chat-swlabel").textContent)).toEqual(["Studio", "alpha", "beta"]);
     expect(rows.map((x) => x.getAttribute("aria-checked"))).toEqual(["false", "true", "false"]);
-    expect(rows.map((x) => x.querySelector(".msg-badge")?.textContent ?? null)).toEqual(["1", null, "3"]);
+    expect(rows.map((x) => x.querySelector(".msg-badge")?.textContent ?? null)).toEqual([null, null, null]);
     expect(rows.map((x) => !!x.querySelector(".chat-ask"))).toEqual([false, false, true]);
-    expect(rows[2].getAttribute("aria-label")).toBe("beta, 3 mail, open question");
+    expect(rows[2].getAttribute("aria-label")).toBe("beta, open question");
     t.d.dispatchEvent(new t.w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     await t.wait();
     expect(t.d.querySelector(".chat-sqmenu")).toBeNull();
