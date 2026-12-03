@@ -697,7 +697,7 @@ test("studio-chat-queued-busy U4: a press posts once, disables both buttons and 
   for (const [status, msg] of [[0, ""], [409, "already typed"]] as const) {
     const p = panel(); let reloads = 0;
     const posts: any[] = [];
-    const src = (post: any) => new Function("useState", "html", "post", `${chatSrc} return { ChatCtl };`)(p.h.useState, html, post).ChatCtl;
+    const src = (post: any) => new Function("useState", "html", "post", "confirm", `${chatSrc} return { ChatCtl };`)(p.h.useState, html, post, () => true).ChatCtl;
     const Ctl = src(async (...a: any[]) => { posts.push(a); if (status) throw Object.assign(new Error("already typed"), { status }); return {}; });
     p.h.reset();
     const btn = nodes(Ctl({ x: { id: 8, first: true, now: false }, project: "p", reload: () => { reloads++; } })).find((n) => n.strings.includes('chat-now'))!;
@@ -708,6 +708,21 @@ test("studio-chat-queued-busy U4: a press posts once, disables both buttons and 
     const after = nodes(Ctl({ x: { id: 8, first: true, now: false }, project: "p", reload: () => {} }));
     expect(after.filter((n) => n.strings.includes("<button")).every((n) => n.values.includes(true))).toBe(true);
     expect(textOf(after)).toContain(msg);
+  }
+});
+
+test("cancel-confirmation-dialog U1: Cancel asks first; a no posts nothing, a yes cancels once", async () => {
+  for (const ok of [false, true]) {
+    const p = panel(); let reloads = 0;
+    const posts: any[] = [], asked: string[] = [];
+    const Ctl = new Function("useState", "html", "post", "confirm", `${chatSrc} return { ChatCtl };`)(
+      p.h.useState, html, async (...a: any[]) => { posts.push(a); return {}; }, (text: string) => { asked.push(text); return ok; }).ChatCtl;
+    const render = () => { p.h.reset(); return nodes(Ctl({ x: { id: 8, first: true, now: false }, project: "p", reload: () => { reloads++; } })); };
+    await fnIn(render().find((n) => n.strings.includes("chat-cancel"))!)();
+    expect(asked).toEqual(["Cancel this message? It will not be sent. You can get its text back with Edit."]);
+    expect(posts).toEqual(ok ? [["api/chat-cancel", { project: "p", id: 8 }]] : []);
+    expect(reloads).toBe(ok ? 1 : 0);
+    expect(render().filter((n) => n.strings.includes("<button")).some((n) => n.values.includes(true))).toBe(ok);
   }
 });
 

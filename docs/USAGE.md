@@ -816,7 +816,8 @@ its screen tail) and your recent chats with where each one is: `queued` (with wh
 `working`), `sent`, `turn started`, `not taken` or `failed`. Type one line (at most 2000
 characters, no newlines) and Send: the loop types `dev-studio board, the operator says:
 <text>` into that member's own terminal once it sits idle at an empty prompt, never while
-it is paused. A chat to a Builder, Tester, Reviewer or Researcher also lands in the
+it is paused. A queued chat shows **Cancel** (it asks for an OK first; a cancelled chat's **Edit**
+puts its text back) and, on the member's oldest waiting chat, **Send now**. A chat to a Builder, Tester, Reviewer or Researcher also lands in the
 squad's `crew-chat.md`, so its Lead sees it on its next tick. The panel reads
 `GET /api/chat` every 3 s while open; `board.json` carries no turns.
 
