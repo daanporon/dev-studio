@@ -265,6 +265,10 @@ for f in "" --json; do
   eq "closed pipe ${f:-text}: stderr empty"           "$(cat "$TMP/pipe.err")" ""
   eq "closed pipe ${f:-text}: exit 0"                 "$(cat "$TMP/pipe.rc")" "0"
 done
+# --watch ends on its next write once the reader is gone; the timeout (124) catches a loop that goes on.
+{ rc=0; DS_STATE_ROOT="$DBR" PATH="$NP" timeout 60 "$ROOT/bin/board/board.sh" "$LBL" --watch 1 2>"$TMP/pipe.err" || rc=$?; echo "$rc" > "$TMP/pipe.rc"; } | head -1 >/dev/null
+eq "watch into head -1: stderr empty"                 "$(cat "$TMP/pipe.err")" ""
+eq "watch into head -1: exit 0"                       "$(cat "$TMP/pipe.rc")" "0"
 rm -rf "$SD/big.json" "$SD/big-alpha-plan.md" "$SD/big-try-it.md" "$DS_STATE_ROOT/$LBL/archive"
 
 # A suspended squad: its question is NOT counted and NOT in the inbox; it sorts after running.

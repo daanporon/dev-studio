@@ -123,17 +123,19 @@ export function backend(args: string[]): Promise<Ran> {
 }
 
 /** Write all of `s` to fd 1 or 2 before returning. process.stdout.write is async on a pipe, so a
- *  command that returns and lets ds exit would lose output past the pipe buffer (8 KB). */
-function writeAll(fd: number, s: string): void {
+ *  command that returns and lets ds exit would lose output past the pipe buffer (8 KB). False when the
+ *  reader closed the pipe (EPIPE): a command that writes in a loop stops there. */
+function writeAll(fd: number, s: string): boolean {
   const buf = Buffer.from(s, "utf8");
   let off = 0;
   while (off < buf.length) {
     try { off += writeSync(fd, buf, off, buf.length - off); }
-    catch (e: any) { if (e?.code === "EAGAIN") { Bun.sleepSync(2); continue; } if (e?.code === "EPIPE") return; throw e; }
+    catch (e: any) { if (e?.code === "EAGAIN") { Bun.sleepSync(2); continue; } if (e?.code === "EPIPE") return false; throw e; }
   }
+  return true;
 }
-export const writeOut = (s: string): void => writeAll(1, s);
-export const writeErr = (s: string): void => writeAll(2, s);
+export const writeOut = (s: string): boolean => writeAll(1, s);
+export const writeErr = (s: string): boolean => writeAll(2, s);
 
 // ---- U192: what the role tools took from the old shell lib (the loop front and a few lib functions) ----
 

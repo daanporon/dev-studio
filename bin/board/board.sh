@@ -2,7 +2,8 @@
 # board.sh — render the overview board for a project (or all projects).
 #   board.sh [<project-selector-or-label>] [--topic <slug>] [--watch [seconds]] [--json] [--serve [port]]
 #     --topic <slug>  scope to one squad (used when run inside a squad)
-#     --watch         re-render the text board on an interval (default every 5s) until Ctrl-C
+#     --watch         re-render the text board on an interval (default every 5s) until Ctrl-C or its reader
+#                     closes the pipe
 #     --json          print the board's data as one JSON document (what the web page renders)
 #     --serve [port]  keep the live web board (web/board.html + /board.json) running on :port (default
 #                     8787, or the port asked for before): writes the wish (`ds want board`, a `services`
