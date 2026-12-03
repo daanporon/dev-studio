@@ -278,6 +278,15 @@ jt "suspended question not counted"         "$TMP/b.json" '.needs_count == 2'
 jt "suspended question not in the inbox"    "$TMP/b.json" '[.needs_you[] | select(.squad=="parked")] | length == 0'
 jt "suspended crew is not gone"            "$TMP/b.json" '.squads[] | select(.topic=="parked") | .members[0].state == "suspended"'
 
+# A suspended and an on-hold squad's open proposals stay in the inbox; their questions do not.
+for st in suspended on-hold; do
+  printf '{"status":"%s","type":"testing","members":[],"units":[],"waiting_on_you":[{"id":"q-%s","asker":"lead","blocking":true,"question":"parked","since":"2026-10-08T09:00:00Z"}],"proposed_squads":[{"id":"p-%s","topic":"fix-%s","repo":"-","framing":"Fix it","status":"proposed"}]}' "$st" "$st" "$st" "$st" > "$SD/prop-$st.json"
+done
+board "$LBL" > "$TMP/pr.json"
+jt "suspended and on-hold proposals are in the inbox" "$TMP/pr.json" '[.needs_you[] | select(.squad | startswith("prop-")) | .title] | sort == ["Start squad fix-on-hold?", "Start squad fix-suspended?"]'
+jt "their questions are not"                          "$TMP/pr.json" '[.needs_you[] | select(.id == "q-suspended" or .id == "q-on-hold")] | length == 0'
+rm -f "$SD/prop-suspended.json" "$SD/prop-on-hold.json"
+
 # PR links once the GitHub observer resolved the repo selector to a slug (its config row).
 GR="$TMP/grepo"
 jq --arg a "$GR" --arg b "path:$GR" '.repos = {($a): "acme-org/acme", ($b): "acme-org/acme"}' "$SEED" > "$TMP/seed-gr.json"

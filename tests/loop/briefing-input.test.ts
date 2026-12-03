@@ -526,12 +526,13 @@ describe("the brief's Needs-you matches the board's", () => {
     const ask = (squad: string, e: Record<string, unknown>) => insert(s, "questions", { id: e.id, project: P, squad, title: e.title, asked_at: T - 2 * H, status: "open", blocking: e.blocking ? 1 : 0, doc: e });
     s.tx(() => {
       insert(s, "squads", { project: P, topic: "live", status: "waiting-on-you", doc: { topic: "live", proposed_squads: [{ id: "fx1", topic: "fix-it" }, { id: "fx2", topic: "old", status: "spawned" }, { id: "fx3", topic: "later", status: "dismissed" }] }, ...at });
-      // Open on closed / suspended / held squads, and a stale waiting-on-you with an empty queue: not on the board.
-      insert(s, "squads", { project: P, topic: "gone-sq", status: "closed", doc: { topic: "gone-sq" }, ...at });
+      // Questions open on closed / suspended / held squads, and a stale waiting-on-you with an empty queue: not on the board.
+      // A suspended or held squad's proposal is listed; a closed squad's is not.
+      insert(s, "squads", { project: P, topic: "gone-sq", status: "closed", doc: { topic: "gone-sq", proposed_squads: [{ id: "g1", topic: "from-closed" }] }, ...at });
       ask("gone-sq", q("q-closed"));
-      insert(s, "squads", { project: P, topic: "sleepy", status: "suspended", doc: { topic: "sleepy" }, ...at });
+      insert(s, "squads", { project: P, topic: "sleepy", status: "suspended", doc: { topic: "sleepy", proposed_squads: [{ id: "s1", topic: "from-sleepy" }] }, ...at });
       ask("sleepy", q("q-susp"));
-      insert(s, "squads", { project: P, topic: "held", status: "on-hold", doc: { topic: "held" }, ...at });
+      insert(s, "squads", { project: P, topic: "held", status: "on-hold", doc: { topic: "held", proposed_squads: [{ id: "h1", topic: "from-held" }] }, ...at });
       ask("held", q("q-hold"));
       insert(s, "squads", { project: P, topic: "stale", status: "waiting-on-you", doc: { topic: "stale" }, ...at });
       ask("live", q("q1", true));
@@ -563,6 +564,7 @@ describe("the brief's Needs-you matches the board's", () => {
       expect(f.needs.count).toBe(board.needs_count);
       expect(f.needs.count).toBe(4);                        // q1, rv, the merge card, the done squad; the proposal is listed, not counted
       expect(briefKeys).not.toContain("question:q-closed");
+      expect(f.needs.proposals.map((x) => x.topic).sort()).toEqual(["fix-it", "from-held", "from-sleepy"]);
       expect(f.needs.questions.map((x) => x.id)).toEqual(["q1"]);   // the Lead's merge copy (q2) is dropped for the Studio's card
       expect(f.needs.squads.map((x) => x.squad)).toEqual(["stopped"]);   // blocked only; `stale` shows as running
       expect(f.needs.notes).toEqual([{ title: "Stop command failed", count: 13 }]);
