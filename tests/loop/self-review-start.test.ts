@@ -125,7 +125,7 @@ test("a filed review-start becomes the squad, and the board then shows it open",
   const sq = s.db.query("SELECT framing FROM squads WHERE project = 'tool' AND topic = ?").get(topic) as Row;
   expect(String(sq.framing)).toContain("Follow conventions/self-review.md, dev-studio round.");
   expect(JSON.parse(String(requests(s, "squad-start")[0]!.payload)).start).toBe("investigate");
-  expect(limitsJson("tool", state)!.self_review).toEqual({ kind: "dev-studio", on: true, open: { project: "tool", topic }, starting: false });
+  expect(limitsJson("tool", state)!.self_review).toEqual({ kind: "dev-studio", on: true, open: { project: "tool", topic }, starting: false, time: "off", days: "mon", next: null });
 });
 
 test("a review-start refused by the loop fails with the reason and records one event", async () => {

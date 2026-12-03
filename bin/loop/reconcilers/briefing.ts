@@ -71,10 +71,10 @@ function previous(store: Store, label: string, date: string): { until: number; s
   return null;
 }
 
-// One briefing_bad_setting event per project a day.
-function bad(store: Store, label: string, date: string, key: string, value: string): void {
-  const seen = store.db.query("SELECT 1 FROM events WHERE kind = 'briefing_bad_setting' AND project = ? AND json_extract(payload, '$.date') = ?").get(label, date);
-  if (!seen) store.event("briefing_bad_setting", { project: label, payload: { date, key, value } });
+// One bad-setting event (`kind`) per project a day.
+export function badSetting(store: Store, label: string, date: string, key: string, value: string, kind = "briefing_bad_setting"): void {
+  const seen = store.db.query("SELECT 1 FROM events WHERE kind = ? AND project = ? AND json_extract(payload, '$.date') = ?").get(kind, label, date);
+  if (!seen) store.event(kind, { project: label, payload: { date, key, value } });
 }
 
 // The project's effective briefing_time and briefing_days, defaults included.
@@ -84,19 +84,19 @@ const settings = (store: Store, label: string) => ({
 });
 
 // When the schedule in effect now took effect: the `at` of the project's latest briefing_schedule
-// event while it holds the effective time and days. On a change, or the first time it is seen, it
+// event (`kind`: another schedule's own, e.g. review_schedule) while it holds the effective time and days. On a change, or the first time it is seen, it
 // records one event and returns `now`.
 // Read-only half of scheduleFrom: the `at` of the latest briefing_schedule event while it holds this
 // time and days, else null (not recorded yet, or the schedule changed since).
-export function scheduleSince(store: Store, label: string, time: string, days: string): number | null {
-  const last = store.db.query("SELECT payload FROM events WHERE kind = 'briefing_schedule' AND project = ? ORDER BY id DESC LIMIT 1").get(label) as Row | null;
+export function scheduleSince(store: Store, label: string, time: string, days: string, kind = "briefing_schedule"): number | null {
+  const last = store.db.query("SELECT payload FROM events WHERE kind = ? AND project = ? ORDER BY id DESC LIMIT 1").get(kind, label) as Row | null;
   const p = last ? JSON.parse(String(last.payload)) as { time?: string; days?: string; at?: number } : null;
   return p && p.time === time && p.days === days && typeof p.at === "number" ? p.at : null;
 }
-export function scheduleFrom(store: Store, label: string, now: number, { time, days } = settings(store, label)): number {
-  const at = scheduleSince(store, label, time, days);
+export function scheduleFrom(store: Store, label: string, now: number, { time, days } = settings(store, label), kind = "briefing_schedule"): number {
+  const at = scheduleSince(store, label, time, days, kind);
   if (at !== null) return at;
-  store.event("briefing_schedule", { project: label, payload: { time, days, at: now } });
+  store.event(kind, { project: label, payload: { time, days, at: now } });
   return now;
 }
 
@@ -132,10 +132,10 @@ export function briefingDue(store: Store, label: string, now: number): Row | nul
   const from = scheduleFrom(store, label, now, { time, days: daysRaw });
   const date = localDate(now);
   const mins = parseTime(time);
-  if (mins === undefined) { bad(store, label, date, "briefing_time", time); return null; }
+  if (mins === undefined) { badSetting(store, label, date, "briefing_time", time); return null; }
   if (mins === null) return null;
   const days = parseDays(daysRaw);
-  if (!days) { bad(store, label, date, "briefing_days", daysRaw); return null; }
+  if (!days) { badSetting(store, label, date, "briefing_days", daysRaw); return null; }
   const d = new Date(now * 1000);
   if (!days.has(d.getDay())) return null;
   if (!slotOpen(now, slotOf(d, mins), from)) return null;
