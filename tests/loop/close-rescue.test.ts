@@ -5,6 +5,7 @@
 // orca-worktree-cleanup U1: everything under .scratch/ and .lavish/ is copied (one budget per worktree), and a
 // tree whose only extra files are those copies is removed, with force.
 import { afterEach, describe, expect, test } from "bun:test";
+import { fingerprint, refuse } from "../../bin/loop/io/refusals.ts";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -77,6 +78,7 @@ function rig(o: { lavish?: boolean; suspend?: boolean; files?: Record<string, st
   const send = async (a: Action) => { queue.push(a); at += 1; await loop.tick(at); await act.drain(); };
   const b = s.db.query("SELECT * FROM members WHERE project = 'fx' AND wt = 'wtb' ORDER BY id DESC").get() as Row;
   if (o.suspend) {
+    s.pause({ scope: "squad", project: "fx", squad: "t1" }, { source: "manual", by: "suspend-squad" });   // as fulfil/squad.ts op suspend does
     s.upsert("squads", { project: "fx", topic: "t1" }, { status: "suspended", want: "suspended" });
     s.upsert("members", { id: b.id }, { want: "running", status: "running" });
   } else s.upsert("members", { id: b.id }, { want: "gone", status: "running" });
@@ -127,6 +129,28 @@ describe("the remove phase copies pages and notes out first (lavish-docs-not-sto
     expect(copied(r.dest, ".scratch/notes.md")).toBe(BYTES[".scratch/notes.md"]);
     expect(r.member()).toMatchObject({ status: "suspended", wt: null });
     expect(r.events("member_suspended").at(-1)).toMatchObject({ result: "archived: worktree removed", rescued: r.dest });
+  });
+
+  test("under the suspend's own pause, worktree-rm passes the fence Orca's adapter runs, and an old refusal of it lapses", async () => {
+    const r = rig({ suspend: true });
+    // The fake skips what bin/backend/orca.ts runs before worktree-rm: check-activity.ts on the call's env.
+    const run = r.orca.run.bind(r.orca), fenced: string[] = [];
+    r.orca.run = async (op, args, via = {}) => {
+      if (op === "worktree-rm") {
+        const p = Bun.spawnSync([process.execPath, join(REPO, "bin", "loop", "pause", "check-activity.ts")], { env: { ...process.env, ...via.env } });
+        if (p.exitCode !== 0) { fenced.push(p.stderr.toString()); return { code: p.exitCode, out: "", err: p.stderr.toString() }; }
+      }
+      return run(op, args, via);
+    };
+    // A card from before the fix: permanent under the plain episode and payload, its episode failed.
+    const subject = `member:${r.member().id}`, episode = "close:remove:suspended:1", payload = { id: Number(r.member().id), phase: "remove", why: "suspended" };
+    refuse(r.s, { project: "fx", squad: "t1", member: "wtb", subject, kind: "member.close", fingerprint: fingerprint("member.close", subject, { episode, payload }), text: "activity: paused", at: T }, "permanent");
+    r.s.upsert("episodes", { project: "fx", subject, kind: "action:member.close" }, { squad: "t1", episode_key: episode, state: "failed", started_at: T, ended_at: T, observed_at: T, source: "loop" });
+    await r.close();
+    expect(fenced).toEqual([]);
+    expect(r.rmArgs()).toEqual([["id:wtb"]]);
+    expect(r.member()).toMatchObject({ status: "suspended", wt: null });
+    expect(r.s.db.query("SELECT * FROM refusals").all()).toEqual([]);
   });
 
   test("a read-only destination: leftover `rescue failed`, no worktree-rm, the worktree still on disk", async () => {
