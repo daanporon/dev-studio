@@ -148,23 +148,29 @@ test("a failed update is a card 10 minutes after its job, with the log's tail; U
   expect(r.cards().length).toBe(1);
 
   const page = await mount(buildBoard("p", "", r.root), true);
-  const doc = page.window.document;
-  const posts: any[] = [];
-  page.window.fetch = async (url: string, o: any) => { posts.push({ url: String(url), body: JSON.parse(o.body) }); return new Response("{}", { status: 202 }); };
-  const button = [...doc.querySelectorAll("#root button")].find((b: any) => b.textContent.trim() === "Update") as any;
-  expect(button).toBeTruthy();
-  button.click();
-  await Bun.sleep(50);
-  expect(page.errors).toEqual([]);
-  expect(posts).toEqual([{ url: "api/host", body: { host: "side-a", action: "update" } }]);
+  try {
+    const doc = page.window.document;
+    const posts: any[] = [], get = page.window.fetch;
+    page.window.fetch = async (url: string, o: any) => {
+      if (o?.method !== "POST") return get(url, o);
+      posts.push({ url: String(url), body: o.body ? JSON.parse(o.body) : null });
+      return new Response("{}", { status: 202 });
+    };
+    const button = [...doc.querySelectorAll("#root button")].find((b: any) => b.textContent.trim() === "Update") as any;
+    expect(button).toBeTruthy();
+    button.click();
+    await Bun.sleep(50);
+    expect(page.errors).toEqual([]);
+    expect(posts).toEqual([{ url: "api/host", body: { host: "side-a", action: "update" } }]);
 
-  r.answers["side-a"] = done;
-  const press = Number(r.s.requestAny("host-update", { host: "side-a", action: "update" }, { project: null, by: "board" }).row.id);
-  await r.tick(); await r.tick();
-  expect(r.jobs.at(-1)!.body).toEqual({ job: "update", commit: TARGET, run: `${r.update}.2` });
-  expect(r.step()).toMatchObject({ state: "done", attempt: 2 });
-  expect(r.s.db.query("SELECT done_at IS NOT NULL AS done FROM requests WHERE id = ?").get(press)).toEqual({ done: 1 });
-  expect(r.cards()).toEqual([]);
+    r.answers["side-a"] = done;
+    const press = Number(r.s.requestAny("host-update", { host: "side-a", action: "update" }, { project: null, by: "board" }).row.id);
+    await r.tick(); await r.tick();
+    expect(r.jobs.at(-1)!.body).toEqual({ job: "update", commit: TARGET, run: `${r.update}.2` });
+    expect(r.step()).toMatchObject({ state: "done", attempt: 2 });
+    expect(r.s.db.query("SELECT done_at IS NOT NULL AS done FROM requests WHERE id = ?").get(press)).toEqual({ done: 1 });
+    expect(r.cards()).toEqual([]);
+  } finally { await page.window.happyDOM.close(); }
 });
 
 test("a host that never answers is a card too, and it clears once the host reports main's commit", async () => {

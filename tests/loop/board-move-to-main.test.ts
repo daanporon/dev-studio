@@ -38,23 +38,25 @@ async function server(r: Rig) {
 // Mount the board, open the squad and the Builder's ⋯ menu, and press "Move to main"; returns what it posted.
 async function press(r: Rig) {
   const page = await mount(buildBoard("fx", "", r.s.root), false);
-  const w = page.window, doc = w.document, posts: { url: string; body: any }[] = [], get = w.fetch;
-  w.fetch = async (url: string, o: any) => {
-    if (o?.method !== "POST") return get(url, o);
-    posts.push({ url: String(url), body: JSON.parse(o.body) });
-    return { ok: true, status: 200, json: async () => ({}) };
-  };
-  w.confirm = () => true;
-  const click = async (el: any) => { expect(el).toBeTruthy(); el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); await new Promise((res) => setTimeout(res, 40)); };
-  const row = [...doc.querySelectorAll(".row.squad")].find((e: any) => e.textContent.includes(r.sq));
-  await click(row);
-  const crew = [...doc.querySelectorAll(".crew .m")].find((e: any) => e.querySelector(".nm")?.getAttribute("title") === "builder-u1") as any;
-  await click(crew?.querySelector(".ovr button[aria-haspopup]"));
-  const button = doc.querySelector('[data-act="move-to-main"]') as any;
-  const label = button?.textContent;
-  await click(button);
-  expect(page.errors).toEqual([]);
-  return { label, posts };
+  try {
+    const w = page.window, doc = w.document, posts: { url: string; body: any }[] = [], get = w.fetch;
+    w.fetch = async (url: string, o: any) => {
+      if (o?.method !== "POST") return get(url, o);
+      posts.push({ url: String(url), body: o.body ? JSON.parse(o.body) : null });
+      return { ok: true, status: 200, json: async () => ({}) };
+    };
+    w.confirm = () => true;
+    const click = async (el: any) => { expect(el).toBeTruthy(); el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); await new Promise((res) => setTimeout(res, 40)); };
+    const row = [...doc.querySelectorAll(".row.squad")].find((e: any) => e.textContent.includes(r.sq));
+    await click(row);
+    const crew = [...doc.querySelectorAll(".crew .m")].find((e: any) => e.querySelector(".nm")?.getAttribute("title") === "builder-u1") as any;
+    await click(crew?.querySelector(".ovr button[aria-haspopup]"));
+    const button = doc.querySelector('[data-act="move-to-main"]') as any;
+    const label = button?.textContent;
+    await click(button);
+    expect(page.errors).toEqual([]);
+    return { label, posts };
+  } finally { await page.window.happyDOM.close(); }
 }
 
 // Run ticks until `done`; the side's agent is gone once its terminal was closed (no side observer in this rig).
