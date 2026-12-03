@@ -2,14 +2,15 @@
 // A question is a `messages` row (kind `question`, from the operator, needs a reply, to `<project>/<squad>/<role>`);
 // the member answers with `ds msg reply <id>` (messages.ts `reply()`), which writes a `reply` row to the receiver
 // `operator` of the question's own squad. That row's `read_at` is "the operator has seen this answer": no column.
-// The board (GET /api/asked, POST /api/ask, POST /api/asked-seen), MCP and `ds ask` / `ds asked` share these.
+// The board (GET /api/asked, POST /api/ask, POST /api/asked-seen, POST /api/asked-clear), MCP and `ds ask` / `ds asked`
+// share these. A root question's `cleared_at` hides its card (clearAsked): never a delete.
 import { randomUUID } from "node:crypto";
-import type { Row, Store } from "../core/store.ts";
+import { now, type Row, type Store } from "../core/store.ts";
 import { askProblem } from "../chat/limits.ts";
 import { OPERATOR, RECEIVER_RUNNING, receiverWt, roleName, sendMessage, splitRole, type Addr, type Message } from "./messages.ts";
 
 export const PAGE = 50;
-export const STATES = ["all", "waiting", "new", "answered"] as const;
+export const STATES = ["all", "waiting", "new", "answered", "cleared"] as const;
 export type AskState = (typeof STATES)[number];
 
 /** The question text as stored (CR LF and CR become LF, trimmed), or the refusal. */
@@ -116,13 +117,16 @@ export function followUpThread(s: Store, id: number): Thread | { error: string; 
 // is its newest question or answer.
 const ASKED = "m.kind = 'question' AND m.from_role = 'operator'";
 const TA = `th JOIN messages a ON ${ANSWER_OF("th.qid")} WHERE th.root = m.id`;
-const BASE = `${THREAD("")}, card AS (SELECT m.*,
+const BASE = (roots = "") => `${THREAD(roots)}, card AS (SELECT m.*,
     (SELECT COUNT(*) FROM ${TA}) AS n_answers,
     (SELECT COUNT(*) FROM ${TA} AND a.read_at IS NULL) AS n_unseen,
     (SELECT MAX(qid) FROM th WHERE th.root = m.id) AS last_q,
     MAX(COALESCE((SELECT MAX(a.sent_at) FROM ${TA}), 0), (SELECT MAX(q.sent_at) FROM th JOIN messages q ON q.id = th.qid WHERE th.root = m.id)) AS activity,
     ${RECEIVER_RUNNING} AS running
-  FROM messages m WHERE ${ASKED} AND m.reply_to IS NULL)`;
+  FROM messages m WHERE ${ASKED} AND m.reply_to IS NULL${roots})`;
+// A card the operator cleared and nothing happened in since (questions-pane-content-leak U2): every list leaves it out
+// but `cleared`, and so does the chip. A later answer or follow-up moves `activity` past `cleared_at`: shown again.
+const HIDDEN = "(cleared_at IS NOT NULL AND cleared_at >= activity)";
 const STATE = `CASE WHEN n_unseen > 0 THEN 'new' WHEN EXISTS (SELECT 1 FROM messages a WHERE ${ANSWER_OF("card.last_q")}) THEN 'answered'
   WHEN running THEN 'waiting' ELSE 'ended' END`;
 const stateOf = (answers: Answer[], running: boolean): Asked["state"] =>
@@ -144,23 +148,23 @@ export function parseCursor(v: unknown): { activity: number; id: number } | null
 
 /** The operator's cards (a root question and its follow-ups), latest activity first (the thread's newest question or answer), a page at a time.
  *  `before` is the previous page's `older` cursor. `state` leaves out the rest: `waiting`, `new` (an answer not seen),
- *  `answered` (every answer seen); `all` also holds `ended`. `older` is the cursor of the next page, null at the end. */
+ *  `answered` (every answer seen); `all` also holds `ended`. Each leaves out a cleared card (HIDDEN); `cleared` lists only
+ *  those. `older` is the cursor of the next page, null at the end. */
 export function askedList(s: Store, o: { project?: string; squad?: string; state?: AskState; before?: string; limit?: number } = {}):
   { asked: Asked[]; older: string | null; new_answers: number } | { error: string } {
   const limit = Math.min(Math.max(Math.floor(o.limit ?? PAGE), 1), 200);
   const where: string[] = [], args: (string | number)[] = [];
   if (o.project) { where.push("project = ?"); args.push(o.project); }
   if (o.squad) { where.push("squad = ?"); args.push(o.squad); }
-  if (o.state && o.state !== "all") {
-    if (!(STATES as readonly string[]).includes(o.state)) return { error: `state is one of ${STATES.join(", ")}` };
-    where.push("state = ?"); args.push(o.state);
-  }
+  if (o.state && !(STATES as readonly string[]).includes(o.state)) return { error: `state is one of ${STATES.join(", ")}` };
+  where.push(o.state === "cleared" ? HIDDEN : `NOT ${HIDDEN}`);
+  if (o.state && o.state !== "all" && o.state !== "cleared") { where.push("state = ?"); args.push(o.state); }
   if (o.before !== undefined && o.before !== "") {
     const c = parseCursor(o.before);
     if (!c) return { error: "before is <activity>:<id>, the older cursor of the previous page" };
     where.push("(activity < ? OR (activity = ? AND id < ?))"); args.push(c.activity, c.activity, c.id);
   }
-  const rows = s.db.query(`${BASE} SELECT * FROM (SELECT *, ${STATE} AS state FROM card) ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
+  const rows = s.db.query(`${BASE()} SELECT * FROM (SELECT *, ${STATE} AS state FROM card) WHERE ${where.join(" AND ")}
     ORDER BY activity DESC, id DESC LIMIT ${limit + 1}`).all(...args) as Row[];
   const page = rows.slice(0, limit), ids = page.map((r) => Number(r.id));
   // The page's threads: every question (root or follow-up) with its answers, oldest first.
@@ -186,11 +190,11 @@ export function askedList(s: Store, o: { project?: string; squad?: string; state
   return { asked, older: rows.length > limit ? cursorOf(asked[asked.length - 1]) : null, new_answers: newAnswerCount(s, { project: o.project }) };
 }
 
-/** The cards (thread roots) with an answer anywhere in the thread the operator has not seen: the board's chip, which
- *  so equals the number of `new` cards. */
+/** The shown cards (thread roots, not HIDDEN) with an answer anywhere in the thread the operator has not seen: the
+ *  board's chip, which so equals the number of `new` cards askedList shows. */
 export function newAnswerCount(s: Store, o: { project?: string } = {}): number {
-  const r = s.db.query(`${THREAD(o.project ? " AND m.project = ?" : "")} SELECT COUNT(DISTINCT th.root) AS n FROM th JOIN messages a ON ${ANSWER_OF("th.qid")}
-    WHERE a.read_at IS NULL`).get(...(o.project ? [o.project] : [])) as Row | null;
+  const r = s.db.query(`${BASE(o.project ? " AND m.project = ?" : "")} SELECT COUNT(*) AS n FROM card WHERE n_unseen > 0 AND NOT ${HIDDEN}`)
+    .get(...(o.project ? [o.project, o.project] : [])) as Row | null;
   return Number(r?.n ?? 0);
 }
 
@@ -198,10 +202,7 @@ export function newAnswerCount(s: Store, o: { project?: string } = {}): number {
  *  gets `read_at`. Returns the roots that had unseen answers (the chip drops by that many); a follow-up's id, or a
  *  question of another project, is left alone. */
 export function markSeen(s: Store, ids: number[], o: { project?: string } = {}, at = Math.floor(Date.now() / 1000)): number[] {
-  const roots = [...new Set(ids)].filter((id) => Number.isInteger(id) && id > 0).filter((id) => {
-    const m = s.get("messages", { id }) as Row | null;
-    return m && isAsked(m) && m.reply_to == null && (!o.project || m.project === o.project);
-  });
+  const roots = rootsOf(s, ids, o).map((m) => Number(m.id));
   if (!roots.length) return [];
   const rows = s.db.query(`${THREAD(` AND m.id IN (${roots.map(() => "?").join(",")})`)} SELECT a.id, a.project, a.squad, th.root FROM th
     JOIN messages a ON ${ANSWER_OF("th.qid")} WHERE a.read_at IS NULL ORDER BY a.id`).all(...roots) as Row[];
@@ -212,3 +213,41 @@ export function markSeen(s: Store, ids: number[], o: { project?: string } = {}, 
   return hit;
 }
 const isAsked = (m: Row) => m.kind === "question" && m.from_role === OPERATOR;
+type Scope = { project?: string; squad?: string };
+/** The ids among `ids` that are root questions the operator asked (of `project` and `squad` when given), each once. */
+function rootsOf(s: Store, ids: number[], o: Scope): Row[] {
+  return [...new Set(ids)].filter((id) => Number.isInteger(id) && id > 0).map((id) => s.get("messages", { id }) as Row | null)
+    .filter((m): m is Row => !!m && isAsked(m) && m.reply_to == null && (!o.project || m.project === o.project) && (!o.squad || m.squad === o.squad));
+}
+/** Set `cleared_at` on these roots: one fact per project, so a board scoped to a project sees its own event. */
+function writeCleared(s: Store, kind: "asked_cleared" | "asked_restored", roots: Row[], at: number | null): number[] {
+  const by = new Map<string, Row[]>();
+  for (const m of roots) by.set(String(m.project), [...(by.get(String(m.project)) ?? []), m]);
+  for (const [project, ms] of by) {
+    const squads = new Set(ms.map((m) => String(m.squad)));
+    s.fact(kind, ms.map((m) => ({ table: "messages", key: { id: Number(m.id) }, set: { cleared_at: at } })),
+      { project, squad: squads.size === 1 ? [...squads][0] : null, payload: { questions: ms.map((m) => Number(m.id)) } });
+  }
+  return roots.map((m) => Number(m.id));
+}
+
+/** The operator clears these cards (root question ids) from the Questions page: `cleared_at` hides each until a newer
+ *  answer or follow-up (HIDDEN). Returns the roots it cleared; a follow-up's id, or a question of another project (or
+ *  squad, when given), is left alone (as markSeen does). Nothing is deleted. */
+export function clearAsked(s: Store, ids: number[], o: Scope = {}, at = now()): number[] {
+  return writeCleared(s, "asked_cleared", rootsOf(s, ids, o), at);
+}
+
+/** The operator brings these cleared cards back: `cleared_at` is NULL again. Returns the roots that were cleared. */
+export function restoreAsked(s: Store, ids: number[], o: Scope = {}): number[] {
+  return writeCleared(s, "asked_restored", rootsOf(s, ids, o).filter((m) => m.cleared_at != null), null);
+}
+
+/** Clear every shown card whose state is `answered` (of `project` and `squad` when given), not just one page of them. */
+export function clearAnswered(s: Store, o: Scope = {}, at = now()): number[] {
+  const where = [`NOT ${HIDDEN}`, `(${STATE}) = 'answered'`], args: string[] = [];
+  if (o.project) { where.push("project = ?"); args.push(o.project); }
+  if (o.squad) { where.push("squad = ?"); args.push(o.squad); }
+  const ids = (s.db.query(`${BASE()} SELECT id FROM card WHERE ${where.join(" AND ")} ORDER BY id`).all(...args) as Row[]).map((r) => Number(r.id));
+  return ids.length ? clearAsked(s, ids, o, at) : [];
+}

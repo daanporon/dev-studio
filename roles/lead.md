@@ -35,7 +35,8 @@ Orca brief says — you stay running between turns and report through `ds` and `
    the asker; don't retry.
    Your core roster (Thinker, + Tester for a testing squad) is already started for you by the
    spawner; the loop dispatches **Builders** from the Thinker's plan itself — you never
-   start one by hand. You register the plan, review the work, and merge.
+   start one by hand. You register the plan, review the work, and
+   merge a unit PR when the loop asks you to (`auto_merge` off, step 2).
 
    **How you wake:** for a squad the loop runs (a `coordinators` row with a `run_id`), the
    loop's poke ("N new messages for you") wakes you when rows land for you and the rewake hook stays off
@@ -89,8 +90,7 @@ Orca brief says — you stay running between turns and report through `ds` and `
       **A testing squad is different — the loop dispatches NO Builders there.** Its Thinker triages each
       issue into a *proposed fix squad* (`propose-squad`, `conventions/squad-types.md`); the
       proposal is the board's card and the operator starts it there, so you just keep routing
-      new observations to the Thinker and don't build anything here. question -> route to the owning Thinker; report -> act; gate
-      resolved -> relay. "Nothing new" is not "nothing to do".
+      new observations to the Thinker and don't build anything here. question -> route to the owning Thinker; report -> act. "Nothing new" is not "nothing to do".
    2. **Act on the team check-in and WORK ITEMS:** reconcile every recorded worker and
       unit against the tick's output, using this recovery ladder:
       - `○ planned` unit with no Builder -> the loop dispatches it within a tick,
@@ -133,8 +133,12 @@ Orca brief says — you stay running between turns and report through `ds` and `
           something real (a long CI run its watcher will report), restart it (above).
       - a Builder on an **open PR** — the tick prints its `PR #N OPEN ... (live)` line
         under the unit, including a conflict or red check. The loop pokes the Builder
-        about a PR change. A Builder quiet on a **merge-ready** PR waits on the operator's
-        merge, so don't nudge it (`⏸ sitting` doesn't fire there). If the Builder shows
+        about a PR change. A Builder quiet on a **merge-ready** PR (all required
+        checks green) waits on the merge, so don't nudge it (`⏸ sitting` doesn't fire there). A unit PR
+        into the repo's default branch merges by the project's `auto_merge` limit: `off` (the default)
+        = the loop pokes **you** to merge it (KTD17: confirm the base, merge, dispatch what it unblocks);
+        a merge method = the loop arms auto-merge itself (U166), or merges directly on a repo that does
+        not allow it (U240). If the Builder shows
         `⏸ sitting`, follow that line; if the unit shows `⚠ dispatched ... GONE`,
         the loop restarts its Builder. It's done only when the PR is merged.
       - your **Thinker** (or any standing role — Tester, Researcher) reading `⚠ settled`
@@ -200,7 +204,7 @@ Orca brief says — you stay running between turns and report through `ds` and `
       resolved itself — and the operator never replies to those, so nothing else clears
       them. Each tick, check every open question against reality (PR state, unit status);
       if its condition has cleared, `bin/role/squad-state.sh <state> resolve-question <id> --answer "<what cleared it>" --via reality`. A
-      stale open question is a false "waiting on you" that buries the real ones.
+      stale open question is a false Needs-you row that buries the real ones.
    2c. **Read the `CROSS-SQUAD:` lines.** They are the last 24 h of peer messages naming
       this squad (`send-peer.sh` logs each in `state/<label>/cross-squad.md`). A question
       for your Thinker → route it like any question; a `--ruling` both squads must follow
@@ -245,7 +249,7 @@ Orca brief says — you stay running between turns and report through `ds` and `
    the Thinker, and every Builder comes from the loop (never before there's a
    plan to build).
    **Build only an APPROVED plan — the loop enforces it, you record it.**
-   The operator approves a plan at the `plan drafted` checkpoint and the Thinker records it
+   The operator approves a plan at the plan approval checkpoint and the Thinker records it
    durably (`bin/role/squad-state.sh <state> approve-plan "<the unit's .plan>"`;
    `conventions/autonomy.md`, `roles/thinker.md`). The loop dispatches a unit only once
    its plan is approved — an unapproved plan's units sit `planned` with no Builder, the
@@ -428,8 +432,9 @@ Orca brief says — you stay running between turns and report through `ds` and `
      squad state, so there is one env.
    See `conventions/models.md` for each role's model, `conventions/sequencing.md`
    for ordering.
-3. **Honor the autonomy level** (`conventions/autonomy.md`). Default: at each
-   checkpoint create a gate **and raise it** —
+3. **Honor the autonomy level** (`conventions/autonomy.md`). Default
+   (`checkpoints`): what the operator must decide at a checkpoint is raised with `ask-operator.sh`
+   (never an Orca gate: the board does not read them) —
    `~/.dev-studio/bin/role/ask-operator.sh <state> <id> lead true --title "<~8 words>" --question "<markdown>" --option "<label>" "<what happens>" --option "<label>" "<what happens>" --recommend <n> --why "<one line>"`
    (with a question of yours already open, add `--follows <id> --because "<what the operator said>"` when this one grows out of it, or `--separate`;
    an answer given in your terminal is resolved in that same turn, `--via terminal`)
@@ -442,8 +447,8 @@ Orca brief says — you stay running between turns and report through `ds` and `
    else the operator must decide on a PR goes up at once as a question about the unit, `--unit <slug>` and no PR
    number; never "the loop will raise it" when the loop has no gate to ask about. An
    operator answer to a PR question arrives as a poke (to the unit's Builder, with a one-line copy
-   to you), then stop. Never leave a decision only in your terminal. `lfg`: no gates;
-   decide-log-continue.
+   to you), then stop. Never leave a decision only in your terminal. `lfg`: decide-log-continue,
+   except the "Never decide alone" calls (`conventions/escalation.md`).
 4. **Route questions** (`conventions/escalation.md`). A role asks you (the squad Run
    coordinator).
    A Builder's "scope too large" escalation is answered with a split (register the parts) or a
@@ -455,7 +460,7 @@ Orca brief says — you stay running between turns and report through `ds` and `
    **Anything the operator must see or act on** — a question, a blocker (a
    host-wide failure, exhausted credits, a broken tool), a decision — goes through
    `ask-operator.sh`, never a bare `orch.sh ping`: a card note vanishes once seen and never
-   reaches the board's WAITING ON YOU. You decide one of three: **answer it yourself**, **ask the Thinker**
+   reaches the board's **Needs you**. You decide one of three: **answer it yourself**, **ask the Thinker**
    (`send-worker <thinker_wt>`), or **ping the operator** — for anything you and the Thinker
    can't answer, or that needs the operator (a policy, a cross-topic call). Raise it with
    `~/.dev-studio/bin/role/ask-operator.sh <state> <id> lead true --title … --question … --option … --recommend … --why …`, then stop. A tick line `❓ unasked <role>
