@@ -67,4 +67,21 @@ forbid roles/lead.md "skip it for docs-only"
 need AGENTS.md "A unit documents its scripts, tables and events in \`docs/scripts.md\`."
 agents_bytes="$(wc -c < "$ROOT/AGENTS.md")"
 if [ "$agents_bytes" -gt 40000 ]; then echo "FAIL AGENTS.md is $agents_bytes bytes (limit 40000): move the detail to docs/scripts.md and keep one index line"; fail=1; else echo "ok   AGENTS.md is $agents_bytes bytes (limit 40000)"; fi
+need AGENTS.md "a PR that changes what a user sees or does (a command, a flag, a board page or tab, a setting, a default, a flow) updates the matching doc in the same PR"
+need AGENTS.md "When no doc applies, the PR body says \`Docs: none — <why>\`."
+need roles/builder.md "**Update the docs before the PR.**"
+need roles/builder.md "\`Docs: none — <why>\` in the PR body. Check it again in your self-review"
+need roles/reviewer.md "describe it, or the PR body says \`Docs: none — <why>\`."
+need conventions/plan-shape.md "**A unit that changes what a user sees or does names the doc it updates in its Done.**"
+need .github/CONTRIBUTING.md "## Docs"
+need .github/CONTRIBUTING.md "the PR body says \`Docs: none — <why>\`."
+# Every slash command is named in the user guide as /ds-<name>; a file path or a longer name is no mention.
+for file in "$ROOT"/.claude/commands/ds-*.md; do
+  name="$(basename "$file" .md)"
+  if grep -qE "(^|[^[:alnum:]_./-])/$name([^[:alnum:]_-]|\$)" "$ROOT/docs/USAGE.md"; then
+    echo "ok   docs/USAGE.md names /$name"
+  else
+    echo "FAIL docs/USAGE.md does not name /$name (.claude/commands/$name.md)"; fail=1
+  fi
+done
 exit "$fail"
