@@ -833,7 +833,7 @@ test("the thread selections ask for id, path, line, first comment author and url
   const { buildQuery } = await import("../../bin/loop/observers/github.ts");
   const q = buildQuery([{ nwo: "o/r", page: null, tracked: [7], threads: new Map([[7, "cur"]]) }]);
   expect(q.split("id isResolved isOutdated path line comments(first: 1) { nodes { url author { login __typename } } } "
-    + "lastComments: comments(last: 2) { nodes { author { login __typename } url createdAt body } }")).toHaveLength(3);
+    + "lastComments: comments(last: 3) { nodes { author { login __typename } url createdAt body } }")).toHaveLength(3);
   expect(q).toContain("reviewThreads(first: 50) { totalCount pageInfo { hasNextPage endCursor } nodes { isResolved isOutdated path line } }");
   expect(q).not.toMatch(/isOutdated \}/);
   expect(q).not.toMatch(/reviewThreads[^]*bodyText/);
@@ -848,10 +848,10 @@ describe("answered review threads", () => {
   const RV = { login: "reviewer", __typename: "User" }, CI = { login: "github-actions", __typename: "Bot" };
   let seq = 0;
   const c = (author: any, body: string) => ({ author, url: `https://github.com/acme/app/pull/93#discussion_r${++seq}`, createdAt: "2026-11-29T10:00:00Z", body });
-  const thread = (...cs: any[]) => ({ isResolved: false, isOutdated: false, path: "src/a.ts", line: 4, comments: { nodes: [{ url: cs[0].url, author: { login: cs[0].author.login } }] }, lastComments: { nodes: cs.slice(-2) } });
+  const thread = (...cs: any[]) => ({ isResolved: false, isOutdated: false, path: "src/a.ts", line: 4, comments: { nodes: [{ url: cs[0].url, author: { login: cs[0].author.login } }] }, lastComments: { nodes: cs.slice(-3) } });
   const fixed = "Fixed in abc123: the guard now checks for null.\n\n<!-- ds:reply fixed -->";
   const disputed = "Out of scope: this path is never reached from the CLI.\n<!-- ds:reply disputed -->";
-  const health = (...threads: any[]) => prHealth({ state: "OPEN", isDraft: false, mergeable: "MERGEABLE", reviewThreads: { nodes: threads }, commits: { nodes: [] } })!;
+  const health = (...threads: any[]) => prHealth({ state: "OPEN", isDraft: false, mergeable: "MERGEABLE", reviewThreads: { nodes: threads }, commits: { nodes: [] } }, [], OP.login)!;
 
   test("fresh, tagged fixed and disputed, untagged, operator comment, operator-opened, bot and reviewer after the tag", () => {
     const fresh = thread(c(CODEX, "P1: null deref")), tFixed = thread(c(CODEX, "P1"), c(OP, fixed)), tDisputed = thread(c(CODEX, "P2"), c(OP, disputed));
@@ -888,11 +888,12 @@ describe("answered review threads", () => {
   // review-thread-gate-routing U1: the stored thread keeps its id, its newest non-ruling comment's url
   // and whether a person opened it or wrote in it.
   const ruling = "dev-studio: settled by the squad Thinker\n<!-- ds:ruling agree -->";
-  const opened = (...cs: any[]) => ({ isResolved: false, isOutdated: false, path: "src/a.ts", line: 4, id: `PRRT_${cs[0].url}`, comments: { nodes: [{ url: cs[0].url, author: cs[0].author }] }, lastComments: { nodes: cs.slice(-2) } });
-  const stored = (t: any) => storedDoc({ reviewThreads: { nodes: [t] } }).reviewThreads.nodes[0];
+  const opened = (...cs: any[]) => ({ isResolved: false, isOutdated: false, path: "src/a.ts", line: 4, id: `PRRT_${cs[0].url}`, comments: { nodes: [{ url: cs[0].url, author: cs[0].author }] }, lastComments: { nodes: cs.slice(-3) } });
+  const stored = (t: any) => storedDoc({ reviewThreads: { nodes: [t] } }, OP.login).reviewThreads.nodes[0];
 
   test("the observed row keeps each thread's id, last and human; the reasons still read answered:3", async () => {
     const s = imported(), gh = fake();
+    gh.viewer = OP.login;
     const nodes = [
       opened(c(CODEX, "P1"), c(OP, disputed)),
       opened(c(CODEX, "P2"), c(RV, "I think this one is real"), c(OP, disputed)),
@@ -903,7 +904,7 @@ describe("answered review threads", () => {
     const r = pr(s, "acme/app#93"), kept = JSON.parse(String(r.doc)).reviewThreads.nodes;
     expect(reasons(r)).toBe("answered:3");
     expect(kept.map((t: any) => t.id)).toEqual(nodes.map((t) => t.id));
-    expect(kept.map((t: any) => t.last)).toEqual(nodes.map((t) => t.lastComments.nodes[1].url));
+    expect(kept.map((t: any) => t.last)).toEqual(nodes.map((t) => t.lastComments.nodes.at(-1).url));
     expect(kept.map((t: any) => t.human)).toEqual([false, true, true]);
     expect(String(r.doc)).not.toContain("lastComments");
   });
@@ -923,8 +924,22 @@ describe("answered review threads", () => {
     const reply = c(OP, disputed), t = opened(c(CODEX, "P1"), reply, c(OP, ruling));
     expect(health(t).reasons).toEqual(["answered:1"]);
     expect(stored(t)).toMatchObject({ last: reply.url, human: false, answer: { tag: "disputed", url: reply.url } });
+    // Behind a bot's comment too: the last three keep the Builder's reply in view.
+    const behind = c(OP, fixed), b = opened(c(CODEX, "P1"), behind, c(CODEX, "still wrong"), c(OP, ruling));
+    expect(health(b).reasons).toEqual(["answered:1"]);
+    expect(stored(b)).toMatchObject({ human: false, answer: { tag: "fixed", url: behind.url } });
     // A ruling answers nothing by itself.
     expect(health(opened(c(CODEX, "P1"), c(CODEX, "still wrong"), c(OP, ruling))).reasons).toEqual(["threads:1"]);
+  });
+
+  test("a tag from another login is a person's comment: human, and its ruling tag is not stepped past", () => {
+    const quoted = opened(c(CODEX, "P1"), c(RV, disputed));
+    expect(stored(quoted)).toMatchObject({ human: true, answer: { tag: "disputed" } });
+    const forged = opened(c(CODEX, "P1"), c(OP, fixed), c(RV, ruling));
+    expect(health(forged).reasons).toEqual(["threads:1"]);
+    expect(stored(forged)).toMatchObject({ human: true, last: forged.lastComments.nodes[2].url });
+    // No viewer in the answer: no tag is taken as ours.
+    expect(storedDoc({ reviewThreads: { nodes: [opened(c(CODEX, "P1"), c(OP, fixed))] } }).reviewThreads.nodes[0].human).toBe(true);
   });
 
   test("a thread without last comments (a light page) is stored as it came; a stored doc stores the same again", () => {
