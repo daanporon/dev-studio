@@ -5,6 +5,7 @@
 // succeeds and finds no agent does the call carry OLD_GONE, with which the guard closes the old agent
 // terminals as for an idle one. A walk that finds an agent or fails sends no flag: the guard decides.
 import { staleWorkingAt } from "../core/decide.ts";
+import { onSide, wtHost } from "./backend.ts";
 import type { Row, Store } from "../core/store.ts";
 import type { Orca } from "../io/orca.ts";
 import { parseAgentAccounts, wtPath } from "../observers/orca.ts";
@@ -31,5 +32,15 @@ export async function walkOne(store: Store, orca: Orca, wt: string): Promise<"ru
 export async function oldGoneEnv(store: Store, orca: Orca, m: Row, now: number): Promise<Record<string, string> | undefined> {
   const at = staleWorkingAt(store, m);
   if (at == null || at > now) return undefined;
+  return (await walkOne(store, orca, String(m.wt))) === "none" ? { [OLD_GONE]: "1" } : undefined;
+}
+
+// U37: the same flag for a member on a contract backend, whose start passes the actuator's fresh-start guard
+// (core/actuator.ts contractStart). Off Orca the observer's walk is the agent's reality (decide.ts walkReality),
+// so a start whose last walk read no agent walks once more right before the call; a walk that finds an agent or
+// fails sends no flag and the guard decides. Main's walk cannot see a side host's processes: no flag there.
+export async function contractGoneEnv(store: Store, orca: Orca, m: Row): Promise<Record<string, string> | undefined> {
+  if (!m.wt || onSide(m.host) || onSide(wtHost(store, String(m.wt)))) return undefined;
+  if (store.get("observed_workers", { project: m.project, wt: m.wt })?.walk !== "none") return undefined;
   return (await walkOne(store, orca, String(m.wt))) === "none" ? { [OLD_GONE]: "1" } : undefined;
 }

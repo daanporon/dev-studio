@@ -52,7 +52,8 @@ import { DIRS, load, type Action, type Actuator, type Reconciler, type TickCtx }
 import { pick } from "../capacity/pick.ts";
 import { SLOT_WAIT, startWait } from "../capacity/slot.ts";
 import { syncPhase } from "../reconcilers/phases.ts";
-import { compactWindow } from "../settings/limits.ts";
+import { compactWindow, limitInt } from "../settings/limits.ts";
+import { OLD_GONE } from "../squad/old-gone.ts";
 import { relay, relayWork } from "../messages/relay.ts";
 import { countLine } from "../../backend/orca-cache.ts";
 import { discoverProjects } from "../settings/projects.ts";
@@ -545,7 +546,8 @@ export class LoopActuator implements Actuator {
   // What a driver acts through for one action: its squad, its sender terminal (made on the first
   // mutating call), and `key` for the write-ahead row. `ident` is the member's DS_MEMBER for a start
   // (fulfil/member.ts): a Claude start then carries its identity, and `gen()` is its generation. `env` goes on
-  // every call of an Orca seat (U21c: squad/old-gone.ts's flag on a start).
+  // every call of an Orca seat (U21c: squad/old-gone.ts's flag on a start), and on a squad's contract seat onto its
+  // start's request (U37: the same flag, read by contractStart's fresh-start guard).
   // side-loop-host U10: `host` names the side host a member runs on (members.host), for a first start that has no
   // worktree id yet; otherwise a `<host>::<path>` member id names it. A seat on a side host is always a contract
   // seat there (sideBackend: the squad's backend, tmux for one on Orca), whatever its squad runs on here.
@@ -556,11 +558,11 @@ export class LoopActuator implements Actuator {
     const on = onSide(host) ? String(host) : wtHost(store, member);
     if (onSide(on) && squad) {
       const { backend: _b, worktree_provider: _p, ...sq } = row ?? { project, topic: squad, run_id: null, repo: null, lead_wt: null };
-      return this.contractSeat(store, { ...sq, studio_wt }, sideBackend(store, project, squad), String(row?.worktree_provider ?? "git"), key, member, at, ident, (g) => { gen = g; }, () => gen, squad, on);
+      return this.contractSeat(store, { ...sq, studio_wt }, sideBackend(store, project, squad), String(row?.worktree_provider ?? "git"), key, member, at, ident, (g) => { gen = g; }, () => gen, squad, on, env);
     }
     if (row && squad && (row.backend ?? "orca") !== "orca") {
       const { backend: _b, worktree_provider: _p, ...sq } = row;
-      return this.contractSeat(store, { ...sq, studio_wt }, String(row.backend), String(row.worktree_provider ?? "git"), key, member, at, ident, (g) => { gen = g; }, () => gen);
+      return this.contractSeat(store, { ...sq, studio_wt }, String(row.backend), String(row.worktree_provider ?? "git"), key, member, at, ident, (g) => { gen = g; }, () => gen, squad, "local", env);
     }
     // U50 (project-start): the Studio has no squads row; its backend is the project's studio_backend.
     const studio = !row && studioSeat(squad, member, studio_wt) ? studioContract(store, project) : null;
@@ -773,7 +775,7 @@ export class LoopActuator implements Actuator {
   // U11: the seat of a squad on a contract backend. Its Orca ops refuse: such a squad has no Run,
   // sender pane or coordinator, and nothing it does reaches Orca.
   private contractSeat(store: Store, squad: Squad, name: string, provider: string, key: string, member: string | null, at: number,
-    ident: string | null, setGen: (g: string) => void, gen: () => string | null, asked: string | null = squad.topic, host = "local"): Seat {
+    ident: string | null, setGen: (g: string) => void, gen: () => string | null, asked: string | null = squad.topic, host = "local", env?: Record<string, string>): Seat {
     // `asked`: the squad the action named; a Studio's (U50) is null or `_studio`, as its Orca seat has it.
     const project = squad.project, topic = asked, target = { project, squad: topic, member };
     const side = onSide(host);
@@ -788,7 +790,7 @@ export class LoopActuator implements Actuator {
       start: (req, meta) => {
         const b = blocked();
         if (b) return Promise.resolve({ ok: false, error: b, busy: true });
-        return this.contractStart(store, c().backend, { ...req, env: { ...req.env, DS_BACKEND: name, DS_WT: req.cwd, ...(ident ? { DS_MEMBER: ident } : {}) } }, meta,
+        return this.contractStart(store, c(), { ...req, env: { ...req.env, ...env, DS_BACKEND: name, DS_WT: req.cwd, ...(ident ? { DS_MEMBER: ident } : {}) } }, meta,
           { key, project, squad: topic, member, at, sender }, setGen, req.cwd, squad.topic !== STUDIO_SQUAD, host);
       },
       close: (cwd, id) => {
@@ -850,7 +852,13 @@ export class LoopActuator implements Actuator {
   // stays unsettled as `fenced` (not a sent start, so the pause can close and the loop's own block holds
   // the action), and the start after the resume replays it under the same retry id. Past the launch the
   // start finishes whatever a pause says, and the pause winds the agent down as usual.
-  private async contractStart(store: Store, b: Backend, req: Parameters<ContractSeat["start"]>[0], meta: StartMeta, o: CallAt, setGen: (g: string) => void, who: string, sweep = true, host = "local"): ReturnType<ContractSeat["start"]> {
+  // U37: the sweep is Orca's fresh-start guard (bin/backend/orca.ts guardFreshStart). It closes only the terminals
+  // the loop made (a `gen`), so a shell the operator opened in the folder stays; and while an old one may hold an
+  // agent mid-turn (oldBusy) it closes nothing and refuses `agent_busy`, so fulfil/member.ts waits and retries as on
+  // Orca. The refused row stays unsettled as `busy` (not a sent start, as `fenced`) and the retry replays its id.
+  // DS_START_OLD_GONE on this call's env (squad/old-gone.ts: a fresh walk found no agent) skips the busy check.
+  private async contractStart(store: Store, k: Contracted, call: Parameters<ContractSeat["start"]>[0], meta: StartMeta, o: CallAt, setGen: (g: string) => void, who: string, sweep = true, host = "local"): ReturnType<ContractSeat["start"]> {
+    const b = k.backend, { [OLD_GONE]: gone, ...env } = call.env ?? {}, req = { ...call, env };
     const last = this.lastCall(store, o);
     if (last?.op === "terminal.create" && last.state === "completed") {
       setGen(String(last.retry_id));
@@ -876,7 +884,16 @@ export class LoopActuator implements Actuator {
         const l = await b.call("terminal.list", {});
         if (!l.ok) { this.settleCall(store, retry, "absent", JSON.stringify({ error: l.error.message }), o.at); return { ok: false, error: `terminal.list: ${l.error.message}` }; }
         t = l.terminals.find((x) => x.gen === retry) ?? null;
-        for (const old of sweep ? l.terminals.filter((x) => x.cwd === r0.cwd && x.gen !== retry) : []) {
+        const olds = sweep ? l.terminals.filter((x) => x.cwd === r0.cwd && x.gen != null && x.gen !== retry) : [];
+        // Before the launch only: a replay that found its own terminal is past it, as the fence (U35).
+        const f0 = olds.length && !t ? fenced() : null;
+        if (f0) return f0;
+        const busy = olds.length && !t && gone !== "1" ? await this.oldBusy(store, k, olds, o) : null;
+        if (busy) {
+          store.db.run("UPDATE orca_calls SET state = 'busy', result = ? WHERE retry_id = ?", [JSON.stringify({ busy }), retry]);
+          return { ok: false, error: `agent_busy: ${busy}; refusing to start a second session`, busy: true };
+        }
+        for (const old of olds) {
           const f = t ? null : fenced();
           if (f) return f;
           const c = await b.call("terminal.close", { id: old.id });
@@ -908,6 +925,26 @@ export class LoopActuator implements Actuator {
       this.settleCall(store, retry, "absent", JSON.stringify({ ...progress, error: (e as Error).message }), o.at);
       return { ok: false, error: (e as Error).message };
     } finally { this.inFlight.delete(retry); }
+  }
+
+  // U37: why an old loop terminal in a start's folder may hold an agent mid-turn, or null when none may. With `state`
+  // native the backend's `agent.state` answers `working`; with `state` none the terminal printed within the loop's
+  // quiet window (`chat_quiet_s`, as member-ready.ts reads busy). A read that fails counts as busy (fail closed), as
+  // Orca's guard refuses on an unreadable ps; a terminal gone since the list (`not_found`) or back at its shell has none.
+  private async oldBusy(store: Store, k: Contracted, olds: Terminal[], o: CallAt): Promise<string | null> {
+    const quiet = limitInt(store, o.project, "chat_quiet_s", 10);
+    for (const t of olds.filter((x) => x.at_shell !== true)) {
+      if (k.caps.state === "native") {
+        const s = await k.backend.call("agent.state", { id: t.id });
+        if (!s.ok && s.error.code !== "not_found") return `could not read the agent state of terminal ${t.id} (${s.error.message})`;
+        if (s.ok && s.state === "working") return `terminal ${t.id} in ${t.cwd} has an agent mid-turn`;
+      } else {
+        const lo = await k.backend.call("terminal.last_output", { id: t.id });
+        if (!lo.ok && lo.error.code !== "not_found") return `could not read the last output of terminal ${t.id} (${lo.error.message})`;
+        if (lo.ok && lo.at != null && o.at - lo.at < quiet) return `terminal ${t.id} in ${t.cwd} printed ${Math.max(0, o.at - lo.at)}s ago`;
+      }
+    }
+    return null;
   }
 
   // U11: close every terminal in a folder (U12b: only `id`, a pause's agent terminal), one orca_calls row
