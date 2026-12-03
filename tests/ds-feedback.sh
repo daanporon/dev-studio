@@ -58,5 +58,21 @@ eq "import adds the fallback note" "$(rows)" "3"
 [ -e "$DS_FEEDBACK_LOG" ] && r=still || r=renamed; eq "import renames the file" "$r" "renamed"
 eq "renamed copy kept" "$(find "$TMP" -maxdepth 1 -name 'feedback.imported-*' | wc -l | tr -d ' ')" "1"
 
+# ds feedback triage (dev-studio-self-improvement-loop U2): a new note leaves `new` and list shows where it went;
+# a note already triaged to fixed is refused with its state, and a refused call writes nothing.
+ids="$("$DS" feedback list --json | grep -o '"id": [0-9]*' | grep -o '[0-9]*' | sort -n | tr '\n' ' ')"
+read -r n1 n2 n3 <<<"$ids"
+out="$("$DS" feedback triage "$n1,$n2" --as planned --why "round 0" --squad sq-next)"
+has "triage reports the move" "$out" "2 notes (#$n1, #$n2) → planned in sq-next"
+has "list shows planned in <squad>" "$("$DS" feedback list --status planned)" "planned in sq-next"
+eq "planned no longer new" "$("$DS" feedback list --status new --json | grep -c '"key"' || true)" "1"
+"$DS" feedback triage "$n3" --as fixed --why "shipped" --pr 7 >/dev/null
+has "list shows fixed in #<pr>" "$("$DS" feedback list --status fixed)" "fixed in #7"
+eq "a fixed note is refused" "$(rc "$DS" feedback triage "$n1,$n3" --as dismissed --why x)" "1"
+err="$("$DS" feedback triage "$n1,$n3" --as dismissed --why x 2>&1 >/dev/null || true)"
+has "refusal names the state" "$err" "note $n3 is fixed"
+eq "refused call leaves the planned note" "$("$DS" feedback list --status planned --json | grep -c '"key"' || true)" "2"
+eq "planned needs --squad" "$(rc "$DS" feedback triage "$n1" --as planned --why x)" "2"
+
 echo "ds-feedback: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -11,7 +11,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, renameSync } from "node:fs";
 import { now, type Row, type Store } from "../core/store.ts";
 import { redact } from "../core/redact.ts";
-import { FEEDBACK_NOTE_STATES, type FeedbackNoteState } from "../core/kinds.ts";
+import { FEEDBACK_NOTE_STATES, FEEDBACK_TRIAGE_STATES, type FeedbackNoteState, type FeedbackTriageState } from "../core/kinds.ts";
 import { roleName, senderAt } from "../messages/messages.ts";
 import { parseMember, memberName } from "../squad/finish.ts";
 import { discoverProjects } from "../settings/projects.ts";
@@ -127,6 +127,56 @@ export function importFile(s: Store, file: string, at = now()): ImportResult {
   return { file, missing: false, lines: notes.length, added: rows.length, known, skipped, renamed };
 }
 
+// ---- triage (dev-studio-self-improvement-loop U2, migration 0071) --------------------------------------
+// A review round's verdict on notes it handled, written at once by `ds feedback triage` (no request: the
+// command refuses before it writes). A note moves only from `new` or `planned`; one refused note refuses the
+// whole call, so a call writes all its notes or none. `planned` names the squad topic that builds it
+// (`planned_in`, kept when the note later moves on); `--pr` lands in `evidence` as `#<n>`. The drafter takes
+// only `new` notes, so a triaged note is never drafted.
+export const TRIAGE_FROM = ["new", "planned"];
+const TOPIC = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+export type Triage = { as: string; why: string; squad?: string; pr?: number; by?: string };
+
+export const isTriageState = (v: string): v is FeedbackTriageState => (FEEDBACK_TRIAGE_STATES as readonly string[]).includes(v);
+
+/** What is wrong with a triage's options, or null. */
+export function triageProblem(o: Triage): string | null {
+  if (!isTriageState(o.as)) return `--as is one of ${FEEDBACK_TRIAGE_STATES.join(", ")}, not '${o.as}'`;
+  if (!o.why.trim()) return "--why names the reason";
+  if (o.as === "planned" && !o.squad) return "--as planned needs --squad <topic>";
+  if (o.as !== "planned" && o.squad !== undefined) return "--squad is for --as planned";
+  if (o.squad !== undefined && !TOPIC.test(o.squad)) return `'${o.squad}' is not a squad topic`;
+  if (o.pr !== undefined && !["fixed", "already-fixed"].includes(o.as)) return "--pr is for --as fixed or already-fixed";
+  if (o.pr !== undefined && (!Number.isInteger(o.pr) || o.pr < 1)) return "--pr is a PR number";
+  return null;
+}
+
+/** Mark notes handled: `{ notes }` written with one `feedback_triaged` event, or `{ refused }` (one line per
+ *  note that is missing or not `new`/`planned`) and nothing written. */
+export function triage(s: Store, ids: number[], o: Triage, t = now()): { notes: number[]; refused?: undefined } | { refused: string[]; notes?: undefined } {
+  const bad = triageProblem(o);
+  if (bad) throw new Error(`feedback triage: ${bad}`);
+  const notes = [...new Set(ids)];
+  if (!notes.length) throw new Error("feedback triage: name at least one note");
+  const why = o.why.trim();
+  return s.tx(() => {
+    const refused: string[] = [];
+    for (const id of notes) {
+      const n = s.get("feedback_notes", { id });
+      if (!n) refused.push(`no feedback note ${id}`);
+      else if (!TRIAGE_FROM.includes(String(n.state))) refused.push(`note ${id} is ${n.state}: only a new or planned note can be triaged`);
+    }
+    if (refused.length) return { refused };
+    const set: Record<string, unknown> = { state: o.as, reason: why, updated_at: t };
+    if (o.as === "planned") set.planned_in = o.squad;
+    if (o.pr !== undefined) set.evidence = `#${o.pr}`;
+    s.fact("feedback_triaged", notes.map((id) => ({ table: "feedback_notes", key: { id }, set })), {
+      payload: { notes, as: o.as, why, by: o.by || "ds", ...(o.squad ? { squad: o.squad } : {}), ...(o.pr !== undefined ? { pr: o.pr } : {}) },
+    });
+    return { notes };
+  });
+}
+
 // ---- reading --------------------------------------------------------------------------------------
 /** The notes, newest first, narrowed by state or project. */
 export function listNotes(s: Store, o: { state?: string; project?: string; limit?: number } = {}): Row[] {
@@ -149,7 +199,11 @@ export function noteCounts(s: Store): Record<string, number> {
 export function noteLine(r: Row): string {
   const who = r.squad ? `${r.squad}/${r.role ?? "?"}` : String(r.role ?? "-");
   const text = String(r.text).split("\n")[0].slice(0, 100);
-  const state = r.state === "fixed" ? `fixed${r.fix_pr != null ? ` in #${r.fix_pr}` : ""}${r.fix_here ? " (in your version)" : ""}`
+  // A triage's `--pr` is the evidence `#<n>` (U2); a fixed issue's PR wins.
+  const pr = r.fix_pr ?? (/^#\d+$/.test(String(r.evidence ?? "")) ? String(r.evidence).slice(1) : null);
+  const state = r.state === "fixed" ? `fixed${pr != null ? ` in #${pr}` : ""}${r.fix_here ? " (in your version)" : ""}`
+    : r.state === "planned" ? `planned in ${r.planned_in ?? "?"}`
+    : r.state === "already-fixed" && pr != null ? `already-fixed in #${pr}`
     : (r.state === "filed" || r.state === "closed") && r.issue != null ? `${r.state} #${r.issue}` : r.state;
   return `#${r.id}  ${stamp(Number(r.at))}  ${r.project}  ${who}  ${state}  ${text}`;
 }
