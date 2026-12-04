@@ -1,0 +1,157 @@
+// chat-mode-squad-switching-fullscreen U19: the accounts and machine bar at the bottom of the full-screen chat,
+// mounted on the real page with a stubbed board: its chips, their warnings, the two detail panels, Esc, and the
+// parts a narrow bar drops.
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { mount } from "./board-mount";
+
+const root = join(import.meta.dir, "../..");
+const now = Math.floor(Date.now() / 1000);
+const empty = JSON.parse(readFileSync(join(root, "tests/fixtures/board-empty.json"), "utf8"));
+const account = (name: string, over: any = {}) => ({ agent: "claude", account: name, label: name + "@example.com", strip: true, disabled: false,
+  session_pct: 20, weekly_pct: 40, session_reset: now + 3 * 3600, weekly_reset: now + 5 * 86400, users: [], ...over });
+const ACCOUNTS = [account("one", { weekly_pct: 92 }), account("two", { agent: "codex", label: "two", session_pct: null, weekly_pct: 80 }),
+  account("three", { login: { since: now - 60 } }), account("four", { session_pct: null, weekly_pct: null, session_reset: null, weekly_reset: null }),
+  account("gone", { strip: false, disabled: true })];
+const MACHINE = { host: "box", cores: 8, observed_at: now - 20, stale: false, level: "crit", worktrees: 3, terminals: 5,
+  load: { load1: 1, load5: 1, load15: 1, pct: 12, x: 0.1, level: "ok" }, mem: { pct: 29, total_kb: 1000000, avail_kb: 700000, level: "ok" },
+  swap: { pct: 100, total_kb: 1000000, level: "crit" }, disk: { path: "/", used_pct: 76, free_pct: 24, total_kb: 1000000, level: "warn" },
+  psi: null, total: { cpu: 1, ram_kb: 1000, procs: 1 }, rows: [] };
+const member = (role: string, wt: string) => ({ role, suffix: "", label: role, wt, state: "idle", unread: 0, reply_due: 0 });
+const ALPHA = { label: "fixture", topic: "alpha", status: "running", display_status: "running", topic_plan: null, plans: [], units: [], prs: [],
+  members: [member("lead", "wt-al"), member("thinker", "wt-at")] };
+const board = (over: any = {}) => ({ ...empty, project: "fixture", page_version: "v1", as_of: { accounts: now, machine: now - 20 }, squads: [ALPHA],
+  accounts: ACCOUNTS, machine: MACHINE, ...over });
+const chat = (said: string) => ({ agent: "claude", source: "transcript", working: false, updated_at: 1, sends: [], questions: [],
+  crew: ALPHA.members.map((m) => ({ wt: m.wt, label: m.label, role: m.role, unread: 0, reply_due: 0, reply_at: null })),
+  turns: [{ role: "assistant", text: said, at: now - 5 }] });
+
+async function open(over: any = {}, media: { phone?: boolean; wide?: boolean } = {}, full = true) {
+  const b = board(over);
+  // The bar's size, stubbed: `need` is what its content takes at each shrink step.
+  const size = { client: 1400, need: [0, 0, 0, 0, 0] }, observers: (() => void)[] = [];
+  const r = await mount(b, false, { "board.json": b, ...Object.fromEntries(ALPHA.members.map((m) => ["api/chat?project=fixture&topic=alpha&wt=" + m.wt, chat("alpha " + m.label + " says hi")])) }, (w) => {
+    if (full) w.localStorage.setItem("chat:full", "true");
+    w.ResizeObserver = class { constructor(public cb: () => void) {} observe() { observers.push(this.cb); this.cb(); } unobserve() {} disconnect() {} };
+    const bar = (el: any) => el.classList.contains("chat-sbar");
+    Object.defineProperty(w.HTMLElement.prototype, "clientWidth", { configurable: true, get() { return bar(this) ? size.client : 0; } });
+    Object.defineProperty(w.HTMLElement.prototype, "scrollWidth", { configurable: true, get() { return bar(this) ? size.need[Number(this.dataset.step)] : 0; } });
+  });
+  const w = r.window, d = w.document, wait = (ms = 40) => new Promise((x) => setTimeout(x, ms));
+  const { phone = false, wide = true } = media;
+  w.matchMedia = (q: string) => ({ matches: /max-width:600px/.test(q) ? phone : /min-width:900px/.test(q) ? wide : false, addEventListener: () => {}, removeEventListener: () => {} });
+  const until = async <T>(get: () => T, what: string): Promise<T> => {
+    for (let k = 0; k < 200; k++) { const v = get(); if (v) return v; await wait(25); }
+    throw new Error("timed out waiting for " + what);
+  };
+  const $ = (sel: string) => d.querySelector(sel) as any;
+  const all = (sel: string) => [...d.querySelectorAll(sel)] as any[];
+  const click = async (el: any) => { el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); await wait(); };
+  const esc = async () => { d.body.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); await wait(); };
+  const resize = async (client: number, need: number[]) => { size.client = client; size.need = need; for (const cb of observers) cb(); await wait(); };
+  const sec = await until(() => d.getElementById("squads") as any, "the Squads section");
+  if (!sec.open) { sec.open = true; sec.dispatchEvent(new w.Event("toggle")); await wait(); }
+  const trigger = await until(() => $('button.squad-menu[aria-label="Actions for squad alpha"]'), "the row of alpha");
+  await click(await until(() => trigger.closest(".c-menu")!.querySelector("button.squad-chat") as any, "the 💬"));
+  await until(() => $(".chat-modal .chat-log")?.textContent.includes("alpha thinker says hi"), "the chat");
+  const chips = () => all(".chat-sbar .sb-acc");
+  const chip = (name: string) => chips().find((x) => x.getAttribute("title").startsWith(name));
+  const text = (el: any) => el.textContent.replace(/\s+/g, " ").trim();
+  return { r, w, d, $, all, wait, click, esc, resize, chips, chip, text, close: () => w.happyDOM.close() };
+}
+
+test("full screen: a chip per strip account with what is left, the board's warnings, and the machine's figures", async () => {
+  const t = await open();
+  try {
+    expect(t.chips().map((x) => x.querySelector(".sb-nm").textContent)).toEqual(["one", "two", "three", "four"]);
+    const one = t.chip("one@");
+    expect([...one.querySelectorAll(".sb-v")].map((x: any) => x.textContent)).toEqual(["80%", "8%"]);
+    expect(one.classList.contains("crit")).toBe(true);
+    expect(one.querySelector(".sb-reset").textContent).toMatch(/^(2h 59m|3h 0m)$/);
+    expect(one.getAttribute("title")).toContain("7-day: 8% left · resets ");
+    expect([...t.chip("two ").querySelectorAll(".sb-v")].map((x: any) => x.textContent)).toEqual(["—", "20%"]);
+    expect(t.chip("two ").classList.contains("warn")).toBe(true);
+    expect(t.chip("three@").querySelector(".sb-flag").textContent).toBe("login ended");
+    expect(t.chip("three@").querySelector(".sb-slot")).toBeNull();
+    expect(t.text(t.chip("four@").querySelector(".sb-unk"))).toBe("usage unknown");
+    const mach = t.$(".chat-sbar .sb-mach");
+    expect(t.text(mach)).toBe("load 0.1× · mem 29% · swap 100% ✖ · disk 24% free");
+    expect([...mach.querySelectorAll("span")].map((x: any) => x.className)).toEqual(["ok", "ok", "crit", "warn"]);
+    expect(t.$(".chat-sbar .sb-asof").textContent).toMatch(/^\d\d:\d\d$/);
+    expect(t.r.errors).toEqual([]);
+  } finally { await t.close(); }
+});
+
+test("the windowed chat and the phone have no bar, and nor has a board without accounts or machine data", async () => {
+  for (const [over, media, full] of [[{}, {}, false], [{}, { phone: true, wide: false }, true], [{ accounts: [], machine: null }, {}, true]] as const) {
+    const t = await open(over, media, full);
+    try { expect(t.$(".chat-status")).toBeNull(); } finally { await t.close(); }
+  }
+});
+
+test("a chip opens the Accounts table with its row open; Esc, outside and the chip close it; Manage opens Settings", async () => {
+  const t = await open();
+  try {
+    const one = () => t.chip("one@");
+    await t.click(one());
+    expect(one().getAttribute("aria-expanded")).toBe("true");
+    const rows = t.all(".chat-spop .acct-tbl .arow:not(.head)");
+    expect(rows.length).toBe(4);
+    expect(rows.map((x) => x.getAttribute("aria-expanded"))).toEqual(["true", "false", "false", "false"]);
+    expect(t.$(".chat-spop .sb-hd small").textContent).toContain("4 · 5-hour and 7-day usage left");
+    await t.click(t.$(".chat-sbar .sb-mach"));
+    expect(t.all(".chat-spop").length).toBe(1);
+    expect(t.all(".chat-spop .mach-tiles .tile").length).toBe(5);
+    expect(t.$(".chat-spop .mtop")).not.toBeNull();
+    await t.esc();
+    expect(t.$(".chat-spop")).toBeNull();
+    expect(t.$(".chat-modal")).not.toBeNull();
+    await t.click(one());
+    await t.click(one());
+    expect(t.$(".chat-spop")).toBeNull();
+    await t.click(one());
+    t.$(".chat-modal .chat-log").dispatchEvent(new t.w.MouseEvent("pointerdown", { bubbles: true }));
+    await t.wait();
+    expect(t.$(".chat-spop")).toBeNull();
+    await t.click(one());
+    await t.click(t.$(".chat-spop .amanage"));
+    expect(t.w.location.hash).toBe("#settings/accounts");
+    expect(t.$(".chat-modal")).toBeNull();
+  } finally { await t.close(); }
+});
+
+test("side hosts: the bar names the worst one, and the panel has tiles for each that has a sample", async () => {
+  const side = { ...MACHINE, host: "side-a", worktrees: undefined, terminals: undefined };
+  const stale = { host: "side-b", stale: true, observed_at: now - 900, age_s: 900 };
+  const t = await open({ machine: { ...MACHINE, sides: [side, stale], worst: { ...side, worse: [] } } });
+  try {
+    expect(t.text(t.$(".chat-sbar .sb-mach"))).toStartWith("side-a");
+    await t.click(t.$(".chat-sbar .sb-mach"));
+    expect(t.all(".chat-spop .mhost-line").length).toBe(3);
+    expect(t.all(".chat-spop .mach-tiles").map((x) => x.children.length)).toEqual([5, 4]);
+    expect(t.r.errors).toEqual([]);
+  } finally { await t.close(); }
+});
+
+test("a narrow bar drops one slot, then the ok machine figures, then the reset time, then the bar and name", async () => {
+  const t = await open();
+  const need = [1300, 1100, 900, 700, 500];
+  const parts = () => { const c = t.chip("one@"); return [t.$(".chat-sbar").dataset.step, [...c.querySelectorAll(".sb-k")].map((x: any) => x.textContent).join(","),
+    !!c.querySelector(".sb-reset"), !!c.querySelector(".sb-nm"), !!c.querySelector(".sb-bar"), t.text(t.$(".chat-sbar .sb-mach"))]; };
+  const whole = "load 0.1× · mem 29% · swap 100% ✖ · disk 24% free", bad = "swap 100% ✖ · disk 24% free";
+  try {
+    for (const [client, want] of [[1400, ["0", "5h,7d", true, true, true, whole]], [1200, ["1", "7d", true, true, true, whole]],
+      [1000, ["2", "7d", true, true, true, bad]], [800, ["3", "7d", false, true, true, bad]], [600, ["4", "7d", false, false, false, bad]],
+      [1400, ["0", "5h,7d", true, true, true, whole]]] as const) {
+      await t.resize(client, need);
+      expect(parts()).toEqual([...want]);
+    }
+  } finally { await t.close(); }
+  const fine = { ...MACHINE, swap: { ...MACHINE.swap, pct: 1, level: "ok" }, disk: { ...MACHINE.disk, level: "ok" } };
+  const ok = await open({ machine: fine });
+  try {
+    await ok.resize(800, need);
+    expect(ok.text(ok.$(".chat-sbar .sb-mach"))).toBe("machine ok");
+  } finally { await ok.close(); }
+});
