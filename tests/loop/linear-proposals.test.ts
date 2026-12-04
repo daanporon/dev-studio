@@ -194,7 +194,7 @@ describe("withdraw", () => {
     ]);
   });
 
-  test("a proposal the board is starting is not withdrawn; one of another source never is", async () => {
+  test("a proposal the board is starting waits to be withdrawn; one of another source never is", async () => {
     const { s, tick } = rig();
     watch(s, "realp", "PRD");
     seen(s, "PRD-1");
@@ -205,6 +205,10 @@ describe("withdraw", () => {
     gone(s, "PRD-1", T + 5000);
     await tick();
     expect(proposals(s).map((p) => [p.id, p.status])).toEqual([["c1", "proposed"], ["c2", "proposed"]]);
+    // The start ends without a squad (it failed): the withdraw waited, so it lands on its next try.
+    s.db.run("UPDATE requests SET done_at = ? WHERE project = 'realp'", [T + 6000]);
+    await tick();
+    expect(proposals(s).map((p) => [p.id, p.status])).toEqual([["c1", "withdrawn"], ["c2", "proposed"]]);
   });
 
   test("with no project watching, nothing is filed and an open one goes once its row is gone", async () => {

@@ -25,7 +25,7 @@ import type { Row, Store } from "../core/store.ts";
 import { ticketOf } from "../../tracker/tracker.ts";
 import { watchers } from "../observers/linear-watch.ts";
 import {
-  LINEAR_FROM, PROJECT_PROPOSALS_OPEN_MAX, fileProjectProposal, projectProposal, withdrawProjectProposal, type ProjectProposal,
+  LINEAR_FROM, PROJECT_PROPOSALS_OPEN_MAX, fileProjectProposal, projectProposal, proposalPending, withdrawProjectProposal, type ProjectProposal,
 } from "./project-proposals.ts";
 
 export const FRESH_DAYS = 14;
@@ -120,6 +120,8 @@ const lastLinear = (store: Store, project: string, slug: string) =>
   (store.db.query(`SELECT id FROM project_proposals WHERE project = ? AND "from" = ? AND slug = ? ORDER BY CAST(substr(id, 2) AS INTEGER) DESC LIMIT 1`)
     .get(project, LINEAR_FROM, slug) as { id: string } | null)?.id ?? null;
 const subjectOf = (ticket: string) => `linear:${ticket}`;
+// A `linear` proposal's slug is its ticket's id in lower case.
+const ticketOfSlug = (slug: string | null) => (slug ? slug.toUpperCase() : null);
 
 /** Why an open `linear` proposal should go, or null while it should stay. */
 function withdrawReason(store: Store, project: string, p: { id: string; slug: string | null }, watching: Map<string, string[]>, c: () => Coverage): string | null {
@@ -143,8 +145,9 @@ export function linearActions(store: Store, project: string): Action[] {
   const out: Action[] = [];
   for (const p of open) {
     const why = withdrawReason(store, project, p, watching, c);
-    if (why) out.push({ project, squad: null, member: null, subject: subjectOf(p.slug ? p.slug.toUpperCase() : p.id), kind: "linear.withdraw",
-      episode: p.id, payload: { ticket: p.slug ? p.slug.toUpperCase() : "", id: p.id } });
+    const ticket = ticketOfSlug(p.slug);
+    if (why) out.push({ project, squad: null, member: null, subject: subjectOf(ticket ?? p.id), kind: "linear.withdraw",
+      episode: p.id, payload: { ticket: ticket ?? "", id: p.id } });
   }
   if (!teams.length) return out;
   const marks = teams.map(() => "?").join(", ");
@@ -168,11 +171,12 @@ export type Outcome = { done: string } | { dropped: string } | { wait: string };
 /** File the ticket's proposal when it is still eligible, uncovered and under the cap (checked again now). */
 export function proposeLinear(store: Store, project: string, ticket: string): Outcome {
   const r = rowOf(store, ticket), watching = watchers(store);
-  if (!eligible(r, project, watching) || !r) return { dropped: `${ticket} is not a fresh ticket someone else assigned you in a team ${project} watches` };
+  if (!r || !eligible(r, project, watching)) return { dropped: `${ticket} is not a fresh ticket someone else assigned you in a team ${project} watches` };
   const slug = ticket.toLowerCase();
-  if (openLinear(store, project).some((p) => p.slug === slug)) return { dropped: `${ticket} has an open proposal` };
+  const open = openLinear(store, project);
+  if (open.some((p) => p.slug === slug)) return { dropped: `${ticket} has an open proposal` };
   if (covered(coverage(store), ticket)) return { dropped: `${ticket} is covered` };
-  if (openLinear(store, project).length >= PROJECT_PROPOSALS_OPEN_MAX) return { wait: `${PROJECT_PROPOSALS_OPEN_MAX} Linear proposals already wait on the operator` };
+  if (open.length >= PROJECT_PROPOSALS_OPEN_MAX) return { wait: `${PROJECT_PROPOSALS_OPEN_MAX} Linear proposals already wait on the operator` };
   const f = fileProjectProposal(store, project, { framing: linearBrief(r), slug, type: "feature", autonomy: "checkpoints" }, LINEAR_FROM);
   if ("error" in f) return { dropped: f.error };
   store.event("linear_proposed", { project, payload: { ticket, id: f.id } });
@@ -185,8 +189,11 @@ export function withdrawLinear(store: Store, project: string, id: string): Outco
   if (!p || p.status !== "proposed" || p.from !== LINEAR_FROM) return { dropped: `proposal ${id} is not an open Linear proposal` };
   const why = withdrawReason(store, project, p, watchers(store), () => coverage(store));
   if (!why) return { dropped: `proposal ${id} still stands` };
+  // The board is starting or dismissing it: try again later rather than drop the episode (the start may fail).
+  const busy = proposalPending(store, project, id);
+  if (busy) return { wait: `proposal ${id} is ${busy}` };
   const w = withdrawProjectProposal(store, project, id, why);
   if ("error" in w) return { dropped: w.error };
-  store.event("linear_withdrawn", { project, payload: { ticket: p.slug ? p.slug.toUpperCase() : null, id, why } });
+  store.event("linear_withdrawn", { project, payload: { ticket: ticketOfSlug(p.slug), id, why } });
   return { done: `withdrew ${id}: ${why}` };
 }

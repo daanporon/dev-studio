@@ -99,7 +99,7 @@ export function cleanFraming(text: string): string {
 
 // A start or dismiss the board filed for it and the loop has not done yet (operator-writes.ts and board-server.ts
 // refuse a second one; a replace waits too, so the text the operator acts on is the text they saw).
-function pending(s: Store, project: string, id: string): string | null {
+export function proposalPending(s: Store, project: string, id: string): string | null {
   const r = s.db.query(`SELECT kind FROM requests WHERE kind IN ('squad-start', 'proposal-dismiss') AND project = ? AND done_at IS NULL
     AND ((kind = 'squad-start' AND json_extract(payload, '$.proposal.topic') = '' AND json_extract(payload, '$.proposal.id') = ?)
       OR (kind = 'proposal-dismiss' AND squad = '' AND json_extract(payload, '$.id') = ?)) LIMIT 1`).get(project, id, id) as { kind: string } | null;
@@ -130,7 +130,7 @@ export function fileProjectProposal(store: Store, project: string, fields: Propo
     const same = f.slug === undefined ? null : store.db.query(`SELECT id FROM project_proposals WHERE project = ? AND "from" = ? AND slug = ? AND status = 'proposed'`)
       .get(project, from, f.slug) as { id: string } | null;
     if (same) {
-      const busy = pending(store, project, same.id);
+      const busy = proposalPending(store, project, same.id);
       if (busy) return { error: `proposal ${same.id} is ${busy}: it cannot change now` };
       store.db.run(`UPDATE project_proposals SET slug = ?, framing = ?, type = ?, start = ?, autonomy = ?, updated_at = ? WHERE project = ? AND id = ?`,
         [...row, at, project, same.id]);
@@ -177,7 +177,7 @@ export function withdrawProjectProposal(store: Store, project: string, id: strin
     const p = projectProposal(store.db, project, id);
     if (!p) return { error: `project ${project} has no proposal ${id}` };
     if (p.status !== "proposed") return { error: `proposal ${id} is already ${p.status}` };
-    const busy = pending(store, project, id);
+    const busy = proposalPending(store, project, id);
     if (busy) return { error: `proposal ${id} is ${busy}` };
     store.db.run(`UPDATE project_proposals SET status = 'withdrawn', why = ?, updated_at = ? WHERE project = ? AND id = ?`, [redact(why), now(), project, id]);
     return { withdrawn: true as const };
