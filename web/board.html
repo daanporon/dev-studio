@@ -461,7 +461,9 @@ button.fchip,button.gtog{display:inline-flex;align-items:center;justify-content:
   .row{grid-template-columns:20px minmax(0,1fr) 110px 72px;}.row>.c-units,.row>.c-prs,.row>.c-open,.row>.c-spent,.unitkey{display:none}.detail{padding-left:16px}.wrap{padding:16px}}
 @media (max-width:600px){
   /* mobile-layout-fixes U2: a squad row is two lines: chevron, name, menu; then the phase pill and the framing line. */
-  .row.squad{grid-template-columns:20px auto minmax(0,1fr) 92px;gap:4px 8px;align-items:center}
+  /* The tight sides leave the name 200 px at 375 beside the two 44 px buttons, so a long name fits two lines. */
+  .row.squad{grid-template-columns:16px auto minmax(0,1fr) 92px;gap:4px 6px;padding-left:10px;padding-right:8px;align-items:center}
+  .row.head{grid-template-columns:16px minmax(0,1fr) 110px 72px;gap:6px;padding-left:10px;padding-right:8px} /* the labels start where the squad rows do */
   .row.squad>.caret{grid-column:1;grid-row:1}
   .row.squad>div:nth-child(2){display:contents}
   .row.squad .topic{grid-column:2/4;grid-row:1;min-width:0;overflow-wrap:break-word;word-break:normal}
