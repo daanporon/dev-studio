@@ -57,8 +57,9 @@ async function open(over: any = {}, media: { phone?: boolean; wide?: boolean } =
   await until(() => $(".chat-modal .chat-log")?.textContent.includes("alpha thinker says hi"), "the chat");
   const chips = () => all(".chat-sbar .sb-acc");
   const chip = (name: string) => chips().find((x) => x.getAttribute("title").startsWith(name));
+  const poll = async () => { for (const s of w.__streams) s.onmessage?.({ data: "{}" }); await wait(500); };
   const text = (el: any) => el.textContent.replace(/\s+/g, " ").trim();
-  return { r, w, d, $, all, wait, click, esc, resize, chips, chip, text, close: () => w.happyDOM.close() };
+  return { r, w, d, $, all, wait, click, esc, resize, chips, chip, text, board: b, poll, close: () => w.happyDOM.close() };
 }
 
 test("full screen: a chip per strip account with what is left, the board's warnings, and the machine's figures", async () => {
@@ -80,6 +81,31 @@ test("full screen: a chip per strip account with what is left, the board's warni
     expect([...mach.querySelectorAll("span")].map((x: any) => x.className)).toEqual(["ok", "ok", "crit", "warn"]);
     expect(t.$(".chat-sbar .sb-asof").textContent).toMatch(/^\d\d:\d\d$/);
     expect(t.r.errors).toEqual([]);
+  } finally { await t.close(); }
+});
+
+test("a chip's colour and reset follow the board: near, limited, broken skills, a disabled account on hold, the nearer slot", async () => {
+  const accounts = [account("near", { session_pct: 40, weekly_pct: 10 }), account("lim", { limited: true, limited_until: now + 7200 }),
+    account("skill", { skills: "broken: ds-q" }), account("off", { disabled: true }), account("held", { disabled: true, login: { since: now - 60 } })];
+  const t = await open({ accounts, accounts_summary: { near: [{ agent: "claude", account: "near" }], limited: [], login: [] } });
+  try {
+    const cls = (n: string) => t.chip(n + "@").className.replace("chat-chip sb-acc", "").trim();
+    expect(["near", "lim", "skill", "off", "held"].map(cls)).toEqual(["warn", "crit", "", "off", "warn off"]);
+    expect(t.chip("lim@").querySelector(".sb-reset").textContent).toMatch(/^(1h 59m|2h 0m)$/);
+    expect(t.chip("skill@").querySelectorAll(".sb-slot").length).toBe(2);
+    expect(t.chip("skill@").getAttribute("title")).toContain("skills broken");
+    expect(t.chip("held@").querySelector(".sb-flag").textContent).toBe("login ended");
+    await t.resize(1200, [1300, 1100, 900, 700, 500]);
+    expect(t.chip("near@").querySelector(".sb-k").textContent).toBe("5h");
+    await t.click(t.chip("near@"));
+    const row = () => t.all(".chat-spop .acct-tbl .arow:not(.head)")[1];
+    row().dispatchEvent(new t.w.MouseEvent("pointerdown", { bubbles: true }));
+    await t.click(row());
+    expect(row().getAttribute("aria-expanded")).toBe("true");
+    t.$(".chat-spop .ainfo .abtn").dispatchEvent(new t.w.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    await t.wait();
+    expect(t.$(".chat-spop")).toBeNull();
+    expect(t.$(".chat-modal")).not.toBeNull();
   } finally { await t.close(); }
 });
 
@@ -114,7 +140,11 @@ test("a chip opens the Accounts table with its row open; Esc, outside and the ch
     t.$(".chat-modal .chat-log").dispatchEvent(new t.w.MouseEvent("pointerdown", { bubbles: true }));
     await t.wait();
     expect(t.$(".chat-spop")).toBeNull();
+    t.board.accounts = ACCOUNTS.slice(1);
     await t.click(one());
+    await t.poll();
+    expect(t.$(".chat-spop")).toBeNull();
+    await t.click(t.chips()[0]);
     await t.click(t.$(".chat-spop .amanage"));
     expect(t.w.location.hash).toBe("#settings/accounts");
     expect(t.$(".chat-modal")).toBeNull();
@@ -146,6 +176,7 @@ test("a narrow bar drops one slot, then the ok machine figures, then the reset t
       [1400, ["0", "5h,7d", true, true, true, whole]]] as const) {
       await t.resize(client, need);
       expect(parts()).toEqual([...want]);
+      if (client === 1200) expect(t.chip("one@").querySelector(".sb-reset").textContent).toMatch(/^(4d 23h|5d 0h)$/);
     }
   } finally { await t.close(); }
   const fine = { ...MACHINE, swap: { ...MACHINE.swap, pct: 1, level: "ok" }, disk: { ...MACHINE.disk, level: "ok" } };
