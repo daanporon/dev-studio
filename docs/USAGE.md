@@ -747,10 +747,14 @@ Its text is the ticket's title, link, who assigned it and when, state, priority 
 assigned yourself are left out, and so is a ticket that is already covered: a unit carries it, a squad's name is
 its id or its framing names it, or a proposal names it. **Discuss** has the Studio read the ticket's text, explain it
 and recommend what to do with it. **Start…** starts it like any proposal. **Dismiss**
-means it is never proposed again. When the ticket is reassigned, closed or picked up by a squad, the proposal
+means that board never proposes it again. When the ticket is reassigned, closed or picked up by a squad, the proposal
 leaves the board by itself, and comes back if the ticket is assigned to you again. A project has at most 10 open
-proposals from Linear; the rest wait for room. Watch a team from one project only: with two, the first by name
-gets the proposals.
+proposals from Linear; the rest wait for room.
+
+When two or more projects watch the same team, each of them gets the proposal. **Dismiss** is per board: the other
+boards keep theirs. **Start…** on one board takes the proposal off the others at their next check (within 10
+minutes), because a squad now carries the ticket. A ticket dismissed on every board that watches it does not come
+back.
 
 ### Board settings tabs
 
