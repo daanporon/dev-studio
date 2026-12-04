@@ -437,7 +437,7 @@ After that the rows are the only copy:
 
 ### Copy settings with the board's Import and Export
 
-The Settings window has **Export** and **Import** (settings-export-import U3). Its search box is on the General tab only and filters it by key, meaning, group, value or env var name, unfolding the groups that match. A name with a dash or underscore matches as written. The word clears when you switch tabs; the other tabs have no box.
+The Settings page's menu has **Export** and **Import** (settings-export-import U3). The page header's search box shows on General only and filters it by key, meaning, group, value or env var name, unfolding the groups that match. A name with a dash or underscore matches as written. The word clears when you switch sections; the other sections have no box.
 Esc or ✕ clears it; nothing is written or stored, and Save still saves edits the search hides.
 
 - **Export** downloads `<project>-settings.txt` (`GET /api/settings-export?project=`): the export text with a

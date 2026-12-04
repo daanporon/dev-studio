@@ -141,7 +141,7 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 .dot.bad{background:var(--red)} .dot.warnd{background:var(--amber)} .dot.done{background:var(--green)} .dot.working,.dot.waiting,.dot.built,.dot.building,.dot.testing,.dot.babysitting{background:var(--blue)} .dot.ready{background:var(--fg)} .dot.gone{background:var(--red)} .dot.fixing,.dot.noPR{background:var(--amber)} .dot.merged{background:var(--purple)} .dot.cancelled,.dot.held{background:var(--dim)} .dot.redPR{background:var(--amber)} .dot.merge-ready{background:var(--green)}
 .imp-src{display:flex;flex-direction:column;gap:8px;align-items:flex-start;margin-bottom:12px} .imp-src textarea{width:100%;font:12px var(--mono)} .imp-tab{width:100%;border-collapse:collapse;font:12px var(--mono)} .imp-tab th,.imp-tab td{text-align:left;padding:3px 6px;border-bottom:1px solid var(--line);vertical-align:top;word-break:break-word} .imp-row.dim{color:var(--mut);opacity:.7} .imp-go{margin-top:10px} .set-note.err{color:var(--red,#e5534b)}
 .set-box{overflow:auto} .danger-act h3{margin:0 0 6px;font-size:13px} .set-body{padding:12px 16px 16px;overflow:auto} .set-note{font-size:12px;color:var(--mut);margin:0 0 10px}
-.set-body.set-searched{padding-top:0} .set-search{position:sticky;top:0;z-index:2;display:flex;gap:6px;padding:10px 0 8px;background:var(--panel)} .set-search input{flex:1;min-width:0;background:var(--bg);color:inherit;border:1px solid var(--line);border-radius:6px;padding:6px 10px;font:inherit} .set-search input:disabled{opacity:.5} .set-search input::-webkit-search-cancel-button{display:none}
+.set-search{display:flex;gap:6px} .set-search input{flex:1;min-width:0;background:var(--bg);color:inherit;border:1px solid var(--line);border-radius:6px;padding:6px 10px;font:inherit} .set-search input:disabled{opacity:.5} .set-search input::-webkit-search-cancel-button{display:none}
 .set-hidden{margin-left:10px;font-size:12px;color:var(--amber)}
 .set-tabs{display:flex;gap:4px;padding:8px 16px 0;border-bottom:1px solid var(--line)} .set-tab{background:none;border:0;border-bottom:2px solid transparent;color:var(--mut);font:600 13px var(--mono);padding:6px 10px;cursor:pointer} .set-tab.on{color:inherit;border-bottom-color:var(--blue)}
 .lim{width:100%;border-collapse:collapse;font-size:13px} .lim th{text-align:left;font-weight:500;color:var(--mut);font-size:11px;padding:4px 8px} .lim td{padding:5px 8px;border-top:1px solid var(--line,#8883);vertical-align:middle}
@@ -226,6 +226,30 @@ html{scrollbar-gutter:stable} html:has(.modal){overflow:hidden;overscroll-behavi
 .modal,.modal .mbox,.modal .md,.modal .qbody,.modal .msg-list,.modal .chat-log,.modal .set-body,.modal .set-box,.modal textarea{overscroll-behavior:contain}
 .mbox{background:var(--panel);border:1px solid var(--line);border-radius:10px;width:min(900px,100%);max-height:85vh;display:flex;flex-direction:column}
 .mhd{display:flex;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line);font:600 13px var(--mono)} .mhd .sp{flex:1}
+/* Settings is a full-window page in a .modal: the menu on the left (a drawer under 900px), the section on the right. The board stays mounted under it, hidden, so Back is instant. */
+.wrap.set-on>:not(#settings):not(.modal):not(.toast){visibility:hidden}
+.modal#settings{padding:0;align-items:stretch;background:var(--bg)}
+.mbox.set-page{width:100%;max-width:100%;height:100%;max-height:none;border:0;border-radius:0;flex-direction:row;position:relative}
+.set-nav{flex:none;width:232px;display:flex;flex-direction:column;gap:2px;overflow-y:auto;overscroll-behavior:contain;background:var(--bg);border-right:1px solid var(--line);padding:max(12px,env(safe-area-inset-top)) 10px max(12px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left))}
+.set-nav>*{flex:none} .set-nav .mclose{min-height:44px;margin:0 0 4px;justify-content:flex-start;text-align:left}
+.set-head{font-size:11px;font-weight:600;color:var(--dim);text-transform:uppercase;letter-spacing:.04em;padding:12px 10px 4px;overflow-wrap:anywhere}
+.set-nav .set-tab,.set-nav .set-link{display:flex;align-items:center;min-height:34px;border:0;border-radius:6px;padding:6px 10px;text-align:left;background:none;color:var(--mut);font:600 13px var(--mono);cursor:pointer;text-decoration:none}
+.set-nav .set-tab:hover,.set-nav .set-link:hover{background:var(--panel2)} .set-nav .set-tab.on{background:var(--panel2);color:var(--fg)}
+.set-nav .set-foot{margin-top:auto;padding-top:12px;display:flex;flex-direction:column;gap:2px} .set-nav .set-tab.set-danger{color:var(--red)}
+.set-main{flex:1 1 0;min-width:0;min-height:0;display:flex;flex-direction:column}
+.set-top{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;min-height:58px;padding:max(10px,env(safe-area-inset-top)) 16px 10px;border-bottom:1px solid var(--line)}
+.set-title{margin:0;font-size:15px} .set-top .set-search{flex:0 1 320px;min-width:180px;margin-left:auto}
+.set-main>.set-body{flex:1 1 0;min-height:0;overscroll-behavior:contain;padding-bottom:max(16px,env(safe-area-inset-bottom))}
+.set-col{max-width:860px;margin:0 auto} .set-col.wide{width:fit-content;min-width:min(860px,100%);max-width:100%}
+.set-burger,.set-dim{display:none}
+@media (max-width:899px){
+.set-burger{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;font-size:18px}
+.set-nav{position:absolute;z-index:4;top:0;bottom:0;left:0;width:min(300px,85vw);transform:translateX(-100%);visibility:hidden;transition:transform .2s,visibility 0s linear .2s}
+.set-nav.open{transform:none;visibility:visible;transition:transform .2s}
+.set-nav .set-tab,.set-nav .set-link{min-height:44px}
+.set-dim.open{display:block;position:absolute;inset:0;z-index:3;background:rgba(0,0,0,.6)}
+.set-top{padding-left:12px;padding-right:12px}
+}
 .md{padding:16px 20px;overflow:auto} .md h3,.md h4,.md h5,.md h6{margin:14px 0 6px} .md p{margin:6px 0}
 .md code{background:#0f1218;padding:1px 5px;border-radius:4px;font:12px var(--mono)} .md pre{background:#0f1218;border:1px solid var(--line);border-radius:6px;padding:10px 12px;overflow:auto}
 .md pre code{background:none;padding:0}
@@ -4811,35 +4835,64 @@ function FeedbackPanel({ summary, project, toast, onClose }) {
 // Settings: the project's limits (GET/POST api/limits -> limits.sh). Changes apply on the next
 // sweep minute / board refresh; auto_compact_* apply when an agent is next (re)started.
 const SETTINGS_TABS = [["general", "General"], ["roles", "Roles"], ["skills", "Skills"], ["pins", "Pins"], ["accounts", "Accounts"], ["hosts", "Hosts"], ["doctor", "Doctor"], ["mcp", "MCP"], ["danger", "Danger zone"]];
-function Settings({ notify, project, projects, accounts, folderOnly, adds, kinds, hosts, doctor, canRemove, removing, onRemove, onShow, at, toast, onClose }) {
+// The menu's headings and the tabs under them; General sits under the project's name, Export, Import and Danger zone at the bottom.
+const SETTINGS_MENU = [["", ["general"]], ["Squads", ["roles", "skills", "pins"]], ["This machine", ["accounts", "hosts", "doctor", "mcp"]]];
+const settingsLabel = (k) => (SETTINGS_TABS.find((t) => t[0] === k) || [k, "Import"])[1];
+function Settings({ notify, project, projects, accounts, folderOnly, adds, kinds, hosts, doctor, canRemove, removing, onRemove, onShow, at, onSection, toast, onClose }) {
   const backend = ((projects || []).find((p) => p.label === project) || {}).studio_backend || "orca";
-  const tabAt = (t) => (SETTINGS_TABS.some(([k]) => k === t) ? t : SETTINGS_TABS[0][0]);   // an old `#settings/limits` falls through to General
-  const [tab, setTab] = useState(() => tabAt(at));
-  const [importing, setImporting] = useState(false);
-  useEffect(() => { if (at) { setImporting(false); setTab(tabAt(at)); } }, [at]);   // `#settings/<tab>` while it is open
-  const [rev, setRev] = useState(0);   // bumped by an applied import: the tabs read their rows again
+  // The section is the address's: an unknown name (an old `#settings/limits`) falls through to General.
+  const tab = at === "import" || SETTINGS_TABS.some(([k]) => k === at) ? at : SETTINGS_TABS[0][0];
+  const general = tab === "general";
+  const seen = useRef(false); if (general) seen.current = true;   // General stays mounted once shown, so its unsaved edits survive
+  const [rev, setRev] = useState(0);   // bumped by an applied import: General reads its rows again
   const [query, setQuery] = useState("");   // the search box; not stored, so each opening starts empty
-  const box = useRef(null);
-  // Not on a phone: focusing there pops the keyboard over the window.
-  useEffect(() => { if (window.matchMedia && window.matchMedia("(pointer: fine)").matches) box.current?.focus(); }, []);
-  const searched = tab === "general";   // the box is on General only
+  const box = useRef(null), nav = useRef(null), burger = useRef(null), body = useRef(null);
+  const media = () => window.matchMedia && window.matchMedia("(max-width:899px)");
+  const [narrow, setNarrow] = useState(() => !!media()?.matches);
+  const [drawer, setDrawer] = useState(() => narrow && !at);   // a plain `#settings` on a narrow window opens on the menu
+  const open = narrow && drawer;
+  useEffect(() => { const m = media(); if (!m) return; const h = () => { setNarrow(m.matches); if (!m.matches) setDrawer(false); }; m.addEventListener("change", h); return () => m.removeEventListener("change", h); }, []);
+  const wasOpen = useRef(false);
+  useEffect(() => {   // focus follows the drawer: into the menu, and back to ☰
+    if (open) (nav.current?.querySelector("[aria-current]") || nav.current?.querySelector(".mclose"))?.focus();
+    else if (wasOpen.current && narrow) burger.current?.focus();
+    wasOpen.current = open;
+  }, [open]);
+  // Not on a phone: focusing there pops the keyboard over the page.
+  useEffect(() => { if (!open && window.matchMedia && window.matchMedia("(pointer: fine)").matches) box.current?.focus(); }, []);
+  useEffect(() => { if (at) setDrawer(false); }, [at]);
+  useEffect(() => { setQuery(""); if (body.current) body.current.scrollTop = 0; }, [tab]);   // a section switch clears the word
   const clearSearch = () => { setQuery(""); box.current?.focus(); };
-  // Esc with text only clears, wherever focus is: a document listener runs before the window's Esc listener, which
-  // closes Settings. The Add account dialog listens on the document too, so while it is open Esc is its own.
-  useEffect(() => { setQuery(""); }, [tab]);   // a tab switch clears the word
+  const go = (k) => { setDrawer(false); onSection(k); };
+  // Esc, innermost first: an open dialog (its own listener), the drawer, the search word, then back to the board.
   useEffect(() => {
-    if (!query || importing || !searched) return;
-    const k = (e) => { if (e.key === "Escape" && !document.querySelector("#settings .acct-dlg")) { e.preventDefault(); e.stopPropagation(); clearSearch(); } };
-    document.addEventListener("keydown", k); return () => document.removeEventListener("keydown", k);
-  }, [query, importing, searched]);
-  return html`<div class="modal" id="settings" onClick=${(e) => { if (backdropHit(e)) onClose(); }}>
-    <div class="mbox set-box" role="dialog" aria-label="Settings"><div class="mhd"><span>Settings · ${project}</span><span class="sp"></span>
-      <a class="btn sm" id="settings-export" href=${"api/settings-export?project=" + encodeURIComponent(project)} download=${project + "-settings.txt"} title="Download this project's settings as a text file another project (or host) can import">Export</a>
-      <button class="btn sm" id="settings-import" style=${{ marginLeft: 6 }} title="Copy settings in from a file or another project, choosing row by row" onClick=${() => setImporting(!importing)}>Import</button>
-      <button class="btn sm mclose" style=${{ marginLeft: 6 }} title="Close (Esc)" onClick=${onClose}>✕</button></div>
-      <div class="set-note set-backend" style=${{ margin: "8px 16px 0" }}>Backend: <b class="mono">${backend}</b> — the Studio's; new squads start on it. To change it run <code>ds up ${project} --backend ${"<name>"}</code>; squads already running keep theirs.</div>
-      ${importing ? html`<div class="set-body"><${ImportPane} project=${project} toast=${toast} onBack=${() => setImporting(false)} onApplied=${() => setRev((n) => n + 1)} /></div>` : html`<div class="set-tabs">${SETTINGS_TABS.map(([k, l]) => html`<button key=${k} class=${"set-tab" + (tab === k ? " on" : "")} onClick=${() => setTab(k)}>${l}</button>`)}</div>
-      <div class=${"set-body" + (searched ? " set-searched" : "")} key=${rev}>${searched && html`<div class="set-search"><input ref=${box} type="search" aria-label="Search settings" placeholder="Search settings" value=${query} onInput=${(e) => setQuery(e.target.value)} />${query && html`<button class="btn sm set-clear" aria-label="Clear search" title="Clear search" onClick=${clearSearch}>✕</button>`}</div>`}${tab === "general" && !query && html`<${NotifyRow} notify=${notify} />`}${tab === "general" && html`<${LimitsPane} project=${project} toast=${toast} query=${query} onShowAll=${clearSearch} onShow=${onShow} />`}${tab === "roles" && html`<${RolesTab} project=${project} toast=${toast} />`}${tab === "pins" && html`<${PinsTab} project=${project} toast=${toast} />`}${tab === "hosts" && html`<${HostsPane} project=${project} toast=${toast} />`}${tab === "doctor" && html`<${DoctorPane} D=${doctor} toast=${toast} />`}${tab === "mcp" && html`<${McpPane} toast=${toast} />`}${tab === "skills" && html`<${SkillsTab} project=${project} toast=${toast} />`}${tab === "accounts" && html`<${AccountsPane} accounts=${accounts} folderOnly=${folderOnly} adds=${adds} kinds=${kinds} hosts=${hosts} project=${project} toast=${toast} />`}${tab === "danger" && html`<${DangerPane} project=${project} canRemove=${canRemove} removing=${removing} onRemove=${onRemove} />`}</div>`}</div></div>`;
+    const k = (e) => {
+      if (e.key !== "Escape" || document.querySelector(".modal:not(#settings), #settings .acct-dlg")) return;
+      e.preventDefault(); e.stopPropagation();
+      if (open) setDrawer(false); else if (general && query) clearSearch(); else onClose();
+    };
+    addEventListener("keydown", k, true); return () => removeEventListener("keydown", k, true);
+  });
+  const item = (k, extra = {}) => html`<button key=${k} class=${"set-tab" + (tab === k ? " on" : "") + (k === "danger" ? " set-danger" : "")} aria-current=${tab === k ? "page" : undefined} onClick=${() => go(k)} ...${extra}>${settingsLabel(k)}</button>`;
+  return html`<div class="modal" id="settings">
+    <div class="mbox set-page" role="dialog" aria-label="Settings">
+      <nav class=${"set-nav" + (open ? " open" : "")} id="set-nav" ref=${nav} aria-label="Settings sections">
+        <button class="btn sm mclose" title="Back to board (Esc)" onClick=${onClose}>← Back to board</button>
+        ${SETTINGS_MENU.map(([head, keys]) => html`<${React.Fragment} key=${head}><div class="set-head">${head || project}</div>${keys.map((k) => item(k))}<//>`)}
+        <div class="set-foot">
+          <a class="set-link" id="settings-export" href=${"api/settings-export?project=" + encodeURIComponent(project)} download=${project + "-settings.txt"} title="Download this project's settings as a text file another project (or host) can import">Export</a>
+          ${item("import", { id: "settings-import", title: "Copy settings in from a file or another project, choosing row by row" })}
+          ${item("danger")}
+        </div></nav>
+      <div class=${"set-dim" + (open ? " open" : "")} onClick=${() => setDrawer(false)}></div>
+      <div class="set-main" inert=${open ? "" : undefined}>
+        <header class="set-top"><button class="btn set-burger" ref=${burger} aria-label="Settings menu" aria-controls="set-nav" aria-expanded=${open} onClick=${() => setDrawer(true)}>☰</button>
+          <h2 class="set-title">${settingsLabel(tab)}</h2>
+          ${general && html`<div class="set-search"><input ref=${box} type="search" aria-label="Search settings" placeholder="Search settings" value=${query} onInput=${(e) => setQuery(e.target.value)} />${query && html`<button class="btn sm set-clear" aria-label="Clear search" title="Clear search" onClick=${clearSearch}>✕</button>`}</div>`}</header>
+        <div class="set-body" ref=${body}><div class=${"set-col" + (tab === "roles" || tab === "accounts" || tab === "hosts" ? " wide" : "")}>
+          ${seen.current && html`<div class="set-general" key=${rev} hidden=${!general}><div class="set-note set-backend">Backend: <b class="mono">${backend}</b> — the Studio's; new squads start on it. To change it run <code>ds up ${project} --backend ${"<name>"}</code>; squads already running keep theirs.</div>${!query && html`<${NotifyRow} notify=${notify} />`}<${LimitsPane} project=${project} toast=${toast} query=${query} onShowAll=${clearSearch} onShow=${onShow} /></div>`}
+          ${tab === "import" && html`<${ImportPane} project=${project} toast=${toast} onBack=${() => onSection("general")} onApplied=${() => setRev((n) => n + 1)} />`}${tab === "roles" && html`<${RolesTab} project=${project} toast=${toast} />`}${tab === "pins" && html`<${PinsTab} project=${project} toast=${toast} />`}${tab === "hosts" && html`<${HostsPane} project=${project} toast=${toast} />`}${tab === "doctor" && html`<${DoctorPane} D=${doctor} toast=${toast} />`}${tab === "mcp" && html`<${McpPane} toast=${toast} />`}${tab === "skills" && html`<${SkillsTab} project=${project} toast=${toast} />`}${tab === "accounts" && html`<${AccountsPane} accounts=${accounts} folderOnly=${folderOnly} adds=${adds} kinds=${kinds} hosts=${hosts} project=${project} toast=${toast} />`}${tab === "danger" && html`<${DangerPane} project=${project} canRemove=${canRemove} removing=${removing} onRemove=${onRemove} />`}
+        </div></div></div></div></div>`;
 }
 // Settings → Danger zone: one section per project action.
 function DangerPane({ project, canRemove, removing, onRemove }) {
@@ -5593,8 +5646,31 @@ function App() {
   const settingsHash = () => { const m = /^#settings(?:\/([a-z]+))?$/.exec(location.hash); return m ? m[1] || "" : null; };
   const [settingsAt, setSettingsAt] = useState(settingsHash);
   const settingsOpen = settingsAt != null;
-  const setSettings = (o) => { setSettingsAt(o ? "" : null); history.replaceState(null, "", o ? "#settings" : location.pathname + location.search); };
-  useEffect(() => { const h = () => setSettingsAt(settingsHash()); addEventListener("hashchange", h); return () => removeEventListener("hashchange", h); }, []);
+  // history.state.dsSettings: the entries Settings added over the board (0: a page loaded on a Settings address), so
+  // leaving goes back past them. settingsDepth is that number while Settings is open, null while it is closed.
+  const settingsDepth = useRef(null), settingsRefocus = useRef(false);
+  const markSettings = () => {
+    let d = history.state?.dsSettings;
+    if (d == null) { const p = settingsDepth.current; d = p == null ? 1 : p > 0 ? p + 1 : 0; history.replaceState({ dsSettings: d }, ""); }
+    settingsDepth.current = d;
+  };
+  useEffect(() => { if (settingsAt != null) { settingsDepth.current = 0; markSettings(); } }, []);
+  const openSettings = () => { history.pushState({ dsSettings: 1 }, "", "#settings"); settingsDepth.current = 1; setSettingsAt(""); };
+  const setSection = (t) => { history.replaceState(history.state, "", "#settings/" + t); setSettingsAt(t); };   // adds no history entry
+  const closeSettings = () => {   // ← Back to board and Esc
+    const d = settingsDepth.current;
+    settingsDepth.current = null; settingsRefocus.current = true; setSettingsAt(null);
+    if (d === 1) history.back(); else if (d > 1) history.go(-d); else history.replaceState(null, "", location.pathname + location.search);
+  };
+  const dropSettings = () => { settingsDepth.current = null; settingsRefocus.current = false; setSettingsAt(null); history.replaceState(null, "", location.pathname + location.search); };   // on to something else on the board
+  useEffect(() => {
+    const h = () => { const at = settingsHash(); if (at != null) markSettings(); else { if (settingsDepth.current != null) settingsRefocus.current = true; settingsDepth.current = null; } setSettingsAt(at); };
+    addEventListener("hashchange", h); return () => removeEventListener("hashchange", h); }, []);
+  useEffect(() => {   // closed by Back, Esc or the browser's back button: the keyboard returns to ⚙
+    if (settingsOpen || !settingsRefocus.current) return;
+    settingsRefocus.current = false;
+    if (!document.querySelector(".modal")) document.querySelector(".set-open")?.focus({ preventScroll: true });
+  }, [settingsOpen]);
   // Desktop notifications: the permission is read from the browser; "Not now" and the off switch live in localStorage.
   const [perm, setPerm] = useState(() => typeof Notification === "undefined" ? null : Notification.permission);
   const [notifyOff, setNotifyOff] = useState(() => lstore.get("b:notify-off", false) === true);
@@ -5636,7 +5712,6 @@ function App() {
     if (first || !away || nstateRef.current !== "on") return;
     for (const r of fresh) notifyRow(Notification, r, nkey(r), (r.label || data.project || "") + " · " + sqName(r), () => openNeed(r));
   }, [data]);
-  useEffect(() => { if (!settingsOpen) return; const k = (e) => { if (e.key === "Escape") setSettings(false); }; addEventListener("keydown", k); return () => removeEventListener("keydown", k); }, [settingsOpen]);
 
   useEffect(() => {
     // One poll chain: a tick asked for while one is in flight (the stream's refetch) runs right after it.
@@ -5829,7 +5904,7 @@ function App() {
     clearTimeout(toastTimer); toastTimer = setTimeout(() => setToast(null), 4000);
   };
 
-  return html`<div class="wrap">
+  return html`<div class=${"wrap" + (settingsOpen && data.project ? " set-on" : "")}>
     <div class="hdr">
       <h1>dev-studio</h1>
       <span class="meta">${[data.project ? html`project <${ProjectPicker} data=${data} />` : (data.boards || []).some((b) => !b.current) && html`<${ProjectPicker} data=${data} />`,
@@ -5841,7 +5916,7 @@ function App() {
       ${studioBtns}
       ${(() => { const F = data.feedback || {}; return html`<button class="btn sm fb-btn" title=${F.on ? "Review the drafted GitHub issues for dev-studio (" + F.repo + ")" : "Feedback is off: turn it on in Settings → General; the notes are still kept"}
         onClick=${() => setFeedbackOpen(true)}>Feedback${F.on ? (F.review > 0 ? html`<span class="msg-badge" title=${F.review + " drafts to review"}>${F.review}</span>` : "") : " off"}</button>`; })()}
-      ${data.project && html`<button class="btn sm set-open" title=${"Limits and roles for " + data.project + (DD ? " · " + DD.title : "")} onClick=${() => { if (DD) location.hash = "#settings/doctor"; else setSettings(true); }}>⚙ Settings${DD && html`<span class=${"set-dot " + DD.level}></span>`}</button>`}
+      ${data.project && html`<button class="btn sm set-open" title=${"Limits and roles for " + data.project + (DD ? " · " + DD.title : "")} onClick=${() => { if (DD) location.hash = "#settings/doctor"; else openSettings(); }}>⚙ Settings${DD && html`<span class=${"set-dot " + DD.level}></span>`}</button>`}
     </div>
 
     ${(data.project_controls ? (data.projects || []).filter((p) => !data.project || (p.pause && (p.pause.state !== "active" || p.pause.checkpoint))) : []).map((p) => html`<div class="dbar"><b>Project ${p.label}</b>${!data.project && html`<${PauseControls} target=${{ scope: "project", project: p.label }} pause=${p.pause} label=${"project " + p.label} toast=${setToast} />`}<${PauseInfo} pause=${p.pause} prerequisites=${data.prerequisites} /></div>`)}
@@ -6007,7 +6082,7 @@ function App() {
     ${questionsAt && html`<${QuestionsOverlay} lift=${lifted.questions} at=${questionsAt} squads=${data.squads || []} projects=${data.projects || []} onClose=${() => setQuestions(null)} onFilter=${(o) => setQuestions(o)} />`}
     ${askAt && html`<${AskDialog} at=${askAt} squads=${data.squads || []} toast=${setToast} onClose=${() => setAskAt(null)} />`}
     ${feedbackOpen && html`<${FeedbackPanel} summary=${data.feedback} project=${data.project} toast=${setToast} onClose=${() => setFeedbackOpen(false)} />`}
-    ${settingsOpen && data.project && html`<${Settings} notify=${notify} project=${data.project} projects=${data.projects} accounts=${data.accounts || []} folderOnly=${data.account_folders || []} adds=${data.account_adds || []} kinds=${data.account_kinds || []} hosts=${data.account_hosts || []} doctor=${data.doctor} canRemove=${data.project_controls} removing=${removing} onRemove=${() => { setSettings(false); setRemoveOpen(true); }} at=${settingsAt} toast=${setToast} onShow=${(p, t) => { setSettings(false); show(p, t); }} onClose=${() => setSettings(false)} />`}
+    ${settingsOpen && data.project && html`<${Settings} notify=${notify} project=${data.project} projects=${data.projects} accounts=${data.accounts || []} folderOnly=${data.account_folders || []} adds=${data.account_adds || []} kinds=${data.account_kinds || []} hosts=${data.account_hosts || []} doctor=${data.doctor} canRemove=${data.project_controls} removing=${removing} onRemove=${() => { dropSettings(); setRemoveOpen(true); }} at=${settingsAt} onSection=${setSection} toast=${setToast} onShow=${(p, t) => { dropSettings(); show(p, t); }} onClose=${closeSettings} />`}
 
     ${ask && html`<${AskOverlay} cardActions=${cardActions} onAction=${runCardAction} data=${data} onDebrief=${openDebriefOf} items=${data.needs_you.filter((n) => n.kind !== "done")} at=${ask} setAt=${setAsk} onClose=${() => setAsk(null)} startOpen=${!!proposed} lift=${lifted.ask} onShow=${lifted.ask ? (p, t) => { closeChat(); show(p, t); } : show} toast=${setToast} onPlan=${setPlan} planOpen=${!!plan} openChat=${openChat} chatOpen=${!!chat && !lifted.ask} />`}
     ${plan && html`<div class="modal doc-modal" onClick=${(e) => { if (backdropHit(e)) setPlan(null); }}>

@@ -727,7 +727,18 @@ A Builder checks at start that its ticket is assigned and In Progress, and tells
 
 ### Board settings tabs
 
-**⚙ Settings** in the board's header opens the settings window (`#settings/<tab>` links to one tab):
+**⚙ Settings** in the board's header opens the Settings page (`#settings/<tab>` links to one section). It fills the
+window. The menu on the left has **← Back to board**, then these headings and sections:
+
+- *your project*: General
+- **Squads**: Roles, Skills, Pins
+- **This machine**: Accounts, Hosts, Doctor, MCP
+- at the bottom: **Export**, **Import** (`#settings/import`) and **Danger zone**
+
+**← Back to board**, Esc and the browser's back button all return to the board, from any section. Esc closes an open
+dialog first, then the menu drawer, then clears the search. On a window narrower than 900px the menu is a drawer: **☰**
+opens it, and picking a section or tapping beside it closes it. Unsaved General edits stay while you look at another
+section; leaving Settings drops them.
 
 | Tab | What you do there |
 |---|---|
@@ -741,7 +752,7 @@ A Builder checks at start that its ticket is assigned and In Progress, and tells
 | MCP | The MCP clients allowed in, read-only or full, when each was last used, and **Remove**. Add one from a terminal ([Connect an MCP client](#connect-an-mcp-client)) |
 | Danger zone | Remove the project ([Remove a project](#remove-a-project)) |
 
-**Export** and **Import** in the same window copy settings between projects. Every setting is described in
+**Export** and **Import** in the menu copy settings between projects. Every setting is described in
 [`settings.md`](settings.md): [skills](settings.md#skills-and-mcp-servers-what-each-roles-session-loads),
 [pins](settings.md#pins-an-override-for-a-member-a-squad-a-role-or-the-project) and
 [import](settings.md#copy-settings-with-the-boards-import-and-export).
