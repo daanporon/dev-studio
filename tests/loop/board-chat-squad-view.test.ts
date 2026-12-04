@@ -682,3 +682,21 @@ test("Ask badges the shown squad's unseen answers until they are seen; the panel
     }
   } finally { await t.close(); }
 });
+
+test("a long squad switch menu is capped and scrolls, + Start squad stays in view, and it opens on the shown squad (U18)", async () => {
+  const css = readFileSync(join(root, "web/board.html"), "utf8");
+  expect(css).toMatch(/\.chat-sqmenu\{[^}]*max-height:[^;}]+;[^}]*overflow-y:auto/);
+  expect(css).toMatch(/\.chat-sqmenu \.chat-start\{[^}]*position:sticky/);
+  const many = Array.from({ length: 20 }, (_, i) => (i === 0 ? ALPHA : squad("s" + String(i).padStart(2, "0"), [])));
+  const t = await open({ phone: true, wide: false }, {}, { squads: many });
+  try {
+    await t.squadChat("alpha");
+    const seen: any[] = [];
+    t.w.HTMLElement.prototype.scrollIntoView = function (this: any, o: any) { seen.push([this, o]); };
+    await t.click(t.$(".chat-sqbtn"));
+    const checked = t.$('.chat-sqmenu [aria-checked="true"]');
+    expect(checked.querySelector(".chat-swlabel").textContent).toBe("alpha");
+    expect(seen.filter(([el]) => el === checked).map(([, o]) => o)).toEqual([{ block: "nearest" }]);
+    expect(t.$(".chat-sqmenu").lastElementChild.textContent).toBe("+ Start squad");
+  } finally { await t.close(); }
+});

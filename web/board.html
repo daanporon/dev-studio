@@ -373,6 +373,7 @@ html{scrollbar-gutter:stable} html:has(.modal){overflow:hidden;overscroll-behavi
 .chat-tabs{flex:none;display:flex;gap:4px;padding:6px 12px 0;overflow-x:auto;white-space:nowrap;border-bottom:1px solid var(--line)} .chat-tab{flex:none;display:inline-flex;align-items:center;gap:2px;max-width:200px;padding:5px 10px;border:1px solid transparent;border-bottom:0;border-radius:6px 6px 0 0;background:transparent;color:var(--mut);font:600 12px var(--mono);cursor:pointer} .chat-tab.on{background:var(--panel2);color:var(--fg);border-color:var(--line)} .chat-tab:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
 .chat-swlabel{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .chat-new{display:inline-block;flex:none;width:8px;height:8px;margin-left:6px;border-radius:50%;background:var(--blue)} .chat-lead{flex:none;white-space:pre} .chat-sub{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:pre} .mhd .chat-sub{flex:0 1000 auto} .mhd .chat-sw{position:relative;display:inline-block;vertical-align:middle;flex:0 1 auto;min-width:0;max-width:60%} .mbox .chat-sqbtn{min-width:0} .chat-sqbtn>.msg-badge,.chat-sqbtn>.chat-ask{flex:none} .chat-who{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .chat-sep{flex:none;white-space:pre}
 .chat-sqbtn{display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:2px 6px;font:600 13px var(--mono);border-color:var(--amber)} .chat-menu{position:absolute;z-index:60;top:100%;left:0;display:flex;flex-direction:column;gap:2px;min-width:220px;max-width:calc(100vw - 24px);padding:4px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.4)} .chat-mi{display:flex;align-items:center;min-height:44px;text-align:left;border-color:transparent;background:transparent} .chat-mi[aria-checked="true"]{border-color:var(--line);background:var(--panel)}
+.chat-sqmenu{max-height:calc(var(--vvh,100dvh) - 7.5vh - 70px);overflow-y:auto;overscroll-behavior:contain;scroll-padding-bottom:52px} .chat-sqmenu>*{flex:none} .chat-sqmenu .chat-start{position:sticky;bottom:0;background:var(--panel2);box-shadow:0 4px 0 var(--panel2)}
 @media (max-width:600px){.chat-modal{padding:0} .mbox.chat{width:100%;height:100%;max-height:none;border:0;border-radius:0} .chat-copy{padding:8px 10px;min-height:32px} .chat-cbtn{padding:8px 12px;min-height:32px} .chat-dock.open{max-height:50%} .chat-dhd .btn{min-height:44px} .chat-qnav .btn{min-height:44px;min-width:44px} .mbox.chat>.mhd{position:relative} .mbox.chat>.mhd .chat-sw{position:static;max-width:none} .mbox.chat .chat-menu{left:12px;right:12px;min-width:0;max-width:none} .chat-sqbtn{min-height:44px;padding:0 8px} .chat-tab{min-height:40px}}
 .qfoot .err{font-size:12px;color:var(--red)} .qfoot .ok{font-size:12px;color:var(--green)} .qfoot .info{font-size:12px;color:var(--mut)}
 /* Phone: every popup is a full-screen sheet (the box fills the viewport; only its body scrolls; header, tabs and footer stay put) and no input is under 16px, so a tap never zooms the page. */
@@ -3275,6 +3276,11 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
     const f = (e) => { if (!(e.target && e.target.closest && e.target.closest(".chat-sw"))) setMenu(false); };
     document.addEventListener("click", f);
     return () => document.removeEventListener("click", f);
+  }, [menu]);
+  // A long squad menu scrolls (U18): it opens on the shown squad.
+  useEffect(() => {
+    const el = menu && document.querySelector('.chat-sqmenu [aria-checked="true"]');
+    if (el && el.scrollIntoView) el.scrollIntoView({ block: "nearest" });
   }, [menu]);
   // The shown tab is scrolled into view on open and on switch.
   useEffect(() => {
