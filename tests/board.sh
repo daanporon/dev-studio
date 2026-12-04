@@ -1308,10 +1308,11 @@ eq "web board: a row opens its full data, with Copy" "$(grep -cF 'title="open th
 eq "web board: no event id on rows or in the pager" "$(grep -cE '#\$\{e\.id\}|"#" \+ evs\[' "$ROOT/web/board.html")" "0"
 eq "web board: units footer" "$(grep -cF 'unit_tokens.units} units' "$ROOT/web/board.html")" "1"
 eq "web board: crew footer names builders (all units)" "$(grep -cF 'builders (all units)' "$ROOT/web/board.html")" "1"
-# Settings is an overlay (B6b): header button, #settings opens it, Esc closes, tabbed, no inline section.
+# Settings is a full-window page (B6b; settings-screen-layout-redesign U1): header button, #settings opens it, a left menu, no inline section.
 eq "web board: settings button in the header" "$(grep -cF '⚙ Settings' "$ROOT/web/board.html")" "1"
-eq "web board: #settings and #settings/<tab> open the overlay" "$(grep -cF '/^#settings(?:\/([a-z]+))?$/.exec(location.hash)' "$ROOT/web/board.html")" "1"
-eq "web board: settings overlay closes on Esc" "$(grep -cF 'if (e.key === "Escape") setSettings(false)' "$ROOT/web/board.html")" "1"
+eq "web board: #settings and #settings/<tab> open the page" "$(grep -cF '/^#settings(?:\/([a-z]+))?$/.exec(location.hash)' "$ROOT/web/board.html")" "1"
+eq "web board: settings Esc closes the drawer, then the search, then the page" "$(grep -cF 'if (open) setDrawer(false); else if (general && query) clearSearch(); else onClose();' "$ROOT/web/board.html")" "1"
+eq "web board: the settings page has no backdrop-click close" "$(grep -cF '<div class="modal" id="settings">' "$ROOT/web/board.html")" "1"
 eq "web board: settings has a tab list (General, Roles, Skills, Pins, Accounts, Hosts, Doctor, MCP, Danger zone)" "$(grep -cF 'SETTINGS_TABS = [["general", "General"], ["roles", "Roles"], ["skills", "Skills"], ["pins", "Pins"], ["accounts", "Accounts"], ["hosts", "Hosts"], ["doctor", "Doctor"], ["mcp", "MCP"], ["danger", "Danger zone"]]' "$ROOT/web/board.html")" "1"
 eq "web board: Roles tab uses the combined ModelPick" "$(grep -cF 'function ModelPick(' "$ROOT/web/board.html")" "1"
 eq "web board: Roles tab no longer has a free model datalist" "$(grep -cF 'datalist' "$ROOT/web/board.html")" "0"

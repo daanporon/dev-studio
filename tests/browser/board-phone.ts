@@ -59,7 +59,10 @@ const MEASURE = `(() => {
   const hit = (e) => { const b = e.getBoundingClientRect(); if (!e.closest(".chat-card") || (b.width >= 44 && b.height >= 44)) return b.width >= 44 && b.height >= 44; const cx = b.left + b.width / 2, cy = b.top + b.height / 2; return [[-19, -19], [19, -19], [-19, 19], [19, 19], [0, 0]].every(([dx, dy]) => { const t = document.elementFromPoint(cx + dx, cy + dy); return t && (t === e || e.contains(t)); }); };
   const tiny = btns.filter((e) => !hit(e)).length;
   const out = [...root.querySelectorAll("*")].filter((e) => vis(e) && e.getBoundingClientRect().right > vw + 1 && !scrolls(e)).slice(0, 5).map((e) => e.tagName.toLowerCase() + "." + String(e.className).slice(0, 30));
-  const close = box && (box.querySelector(".mclose") || [...box.querySelectorAll("button")].find((b) => b.textContent.trim() === "✕"));
+  // The Settings page: with its drawer shut (under 900px) the control on screen is ☰, and Back waits in the drawer.
+  const nav = box && box.querySelector(".set-nav"), burger = box && box.querySelector(".set-burger"), shut = !!nav && !vis(nav);
+  const settings = nav ? { drawer: !shut, burger: vis(burger) ? r(burger) : null, nav: shut ? null : r(nav), items: shut ? [] : [...nav.querySelectorAll(".mclose,.set-tab,.set-link")].filter(vis).map(r), body: r(box.querySelector(".set-body")), col: r(box.querySelector(".set-col")), wide: !!box.querySelector(".set-col.wide") } : null;
+  const close = box && ((shut ? burger : box.querySelector(".mclose")) || [...box.querySelectorAll("button")].find((b) => b.textContent.trim() === "✕"));
   const foot = box && [...box.children].filter((c) => /qfoot|mhd/.test(c.className)).pop();
   const prim = box && [...box.querySelectorAll(".qfoot .btn.pri, .mhd .btn.pri")].filter(vis).pop();
   const fonts = inputs.map((e) => Math.round(parseFloat(getComputedStyle(e).fontSize)));
@@ -85,12 +88,14 @@ const MEASURE = `(() => {
   const badgeWraps = bv(".detail .badge, .detail .flag, .detail .pill, .detail .chip, .detail .ust").filter((e) => { const g = document.createRange(); g.selectNodeContents(e); return new Set([...g.getClientRects()].filter((q) => q.width > 0).map((q) => Math.round(q.top))).size > 1; }).map((e) => String(e.className).slice(0, 24) + "|" + e.textContent.trim().slice(0, 20));
   const title = (() => { const h = document.querySelector(".hdr h1"); if (!h) return null; const b = h.getBoundingClientRect(); return { h: Math.round(b.height), right: Math.round(b.right), text: h.textContent.trim() }; })();
   return { title, needs, tiles, lnrow, sqrows, detail, crew, docrows, badgeWraps, headY: hd ? Math.round(hd.getBoundingClientRect().top) : null, tinyList, flowLefts, units, evs, menu, menuTiny, vw, vh, popup: r(box), docW: document.documentElement.scrollWidth, boxScrollW: box ? box.scrollWidth : null, inputs: inputs.length, small, fonts, btns: btns.length, tiny,
-    close: r(close), primary: r(prim), foot: r(foot), out };
+    close: r(close), primary: r(prim), foot: r(foot), settings, out };
 })()`;
 
 type Open = (p: any, base?: boolean) => Promise<boolean>;
 const click = async (p: any, sel: string, text?: RegExp) => { const l = text ? p.locator(sel).filter({ hasText: text }).first() : p.locator(sel).first(); if (!(await l.count())) return false; await l.click(); await p.waitForTimeout(500); return true; };
 const openSettings: Open = async (p) => { await p.evaluate(() => { location.hash = "#settings"; }); await p.waitForTimeout(800); return (await p.locator("#settings").count()) > 0; };
+// A section, picked in the menu: under 900px a plain #settings opens on the drawer, and the pick closes it.
+const openSection = (name: string): Open => async (p) => (await openSettings(p)) && (await click(p, "#settings .set-nav .set-tab", new RegExp("^" + name + "$")));
 // The chat of another squad member: open the Lead's chat from the question card, then its tab (a phone has the tab row too).
 const openChat: Open = async (p) => (await click(p, ".qrow, .qnote")) && (await click(p, ".modal .chat-btn"));
 // The question card starts folded: a click on its line opens it (the base page may have opened it already).
@@ -232,7 +237,10 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   { name: "evlog", strict: true, kind: "page", open: async (p) => { const d = p.locator("details#events"); if (!(await d.count())) return false; await d.locator("summary").first().click(); await p.waitForTimeout(800); return (await p.locator(".ev").count()) > 0; } },
   { name: "menu", strict: true, kind: "page", open: (p) => click(p, ".row.squad .squad-menu") },   // the row's first .acts-btn is its chat button (#412)
   { name: "settings", strict: true, open: openSettings },
-  ...["Roles", "Skills", "Pins"].map((t) => ({ name: `settings-${t.toLowerCase()}`, strict: true, open: async (p: any) => (await openSettings(p)) && (await click(p, ".set-tab", new RegExp("^" + t))) })),
+  ...["General", "Roles", "Skills", "Pins", "Accounts", "Hosts", "Doctor", "MCP", "Import", "Danger zone"].map((t) => ({ name: `settings-${t.toLowerCase().replace(" zone", "")}`, strict: true, open: openSection(t) })),
+  // ☰ on an open section: the drawer over the page; and the dim closes it again.
+  { name: "settings-drawer", strict: true, open: async (p) => (await openSection("Roles")(p)) && ((await p.evaluate(() => innerWidth)) >= 900 || (await click(p, "#settings .set-burger"))) },
+  { name: "settings-drawer-shut", strict: true, open: async (p) => { if (!(await openSettings(p))) return false; if ((await p.evaluate(() => innerWidth)) < 900) { await p.mouse.click((await p.evaluate(() => innerWidth)) - 10, 400); await p.waitForTimeout(500); } return true; } },
   { name: "flow-card", strict: true, open: (p) => click(p, ".fcard") },
   { name: "unit-details", strict: true, open: async (p) => (await click(p, ".row.squad")) && (await click(p, ".units .u.openable")) && (await p.locator(".mbox.ud").count()) > 0 },
   { name: "plan-viewer", strict: true, open: async (p) => (await click(p, ".row.squad")) && (await click(p, '.docbox .plan, .docbox button, [data-ev="open-doc"]')) },
@@ -404,9 +412,25 @@ for (const { size, v } of RUNS) {
     need(m.tiny === 0, `${m.tiny} of ${m.btns} buttons under 44 px: ${m.tinyList.join(" ; ")}`);
     need(m.small === 0, `${m.small} input(s) under 16 px (${m.fonts})`);
     need(m.out.length === 0 && m.boxScrollW <= m.vw + 1, `sticks out past the right edge: ${m.out} (box scrollWidth ${m.boxScrollW})`);
+    if (m.settings) {
+      const s = m.settings, out = v.name === "settings" || v.name === "settings-drawer";
+      need(s.drawer === out, `the drawer is ${s.drawer ? "out" : "shut"}`);
+      if (out) { need(s.items.length === 12, `${s.items.length} of 12 menu items in the drawer`); for (const b of s.items) need(onScreen(b) && b.h >= 44, `a drawer item ${JSON.stringify(b)} is off screen or under 44 px`); }
+      else need(onScreen(s.burger) && s.burger.h >= 44 && s.body.x === 0 && s.body.w === m.vw, `the page is not shown whole: ☰ ${JSON.stringify(s.burger)} body ${JSON.stringify(s.body)}`);
+    }
   }
   // The chat views changed on purpose at every width (chat-key-buttons U1); long-name-chat too: its header lost the Screen button (chat-view-switcher U1).
-  if (!size.phone && !/^chat/.test(v.name) && v.name !== "long-name-chat") {
+  // The Settings page (settings-screen-layout-redesign U1) is measured against its own desktop layout: the window filled, the menu on the left, the section's column centred beside it.
+  if (!size.phone && /^settings/.test(v.name) && m) {
+    const need = (ok: boolean, why: string) => { if (!ok) breaks.push(`${key}: ${why}`); };
+    const s = m.settings, pp = m.popup;
+    need(!!pp && pp.x === 0 && pp.y === 0 && pp.w === m.vw && pp.h === m.vh, `page ${JSON.stringify(pp)} is not the ${m.vw}x${m.vh} window`);
+    need(!!s && s.drawer && !s.burger && s.nav.x === 0 && s.nav.h === m.vh && s.items.length === 12, `the menu is not on the left: ${JSON.stringify(s && { nav: s.nav, burger: s.burger, items: s.items.length })}`);
+    need(!!s && s.items.every((b: any) => b.y + b.h <= m.vh), "a menu item is below the window");
+    need(!!s && s.body.x === s.nav.w && s.body.x + s.body.w === m.vw && m.out.length === 0, `the section is not beside the menu: ${JSON.stringify(s && s.body)} ${m.out}`);
+    need(!!s && (s.wide || s.col.w <= 860) && Math.abs((s.col.x - s.body.x) - (s.body.x + s.body.w - s.col.x - s.col.w)) <= 16, `the column is not centred: ${JSON.stringify(s && { col: s.col, body: s.body })}`);
+  }
+  if (!size.phone && !/^(chat|settings)/.test(v.name) && v.name !== "long-name-chat") {
     const b = await shoot(size, v.name, true); report[`${key}@base`] = b;
     const pick = (x: any) => x.m && { popup: x.m.popup, fonts: x.m.fonts, btns: x.m.btns, flowLefts: x.m.flowLefts, units: x.m.units, evs: x.m.evs, menu: x.m.menu, close: x.m.close && { w: x.m.close.w, h: x.m.close.h }, foot: x.m.foot && { h: x.m.foot.h }, docW: x.m.docW, tiles: x.m.tiles, lnrow: x.m.lnrow, sqrows: x.m.sqrows, detail: x.m.detail, crew: x.m.crew, docrows: x.m.docrows && x.m.docrows.map((d: any) => d.box), needs: x.m.needs && x.m.needs.map((q: any) => ({ h: q.h, l1: q.l1, lineTop: q.lineTop, textBottom: q.textBottom, btnTops: q.btnTops, btnHs: q.btnHs })) };
     const a = JSON.stringify(pick({ m })), c = JSON.stringify(pick(b));

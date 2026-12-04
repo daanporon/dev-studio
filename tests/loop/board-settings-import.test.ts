@@ -86,7 +86,20 @@ test("Settings → Import: pick a project, read the plan, tick, Apply files the 
     // Also tick auto_merge, then Apply.
     await click(t.auto_merge.querySelector("input"));
     expect(doc.getElementById("imp-apply").textContent).toBe("Apply 2 rows");
+    // Back on General before the apply answers: the applied import still makes it read its rows again.
+    let answer = () => {}, reads = 0;
+    const post = w.fetch;
+    w.fetch = async (url: string, init?: any) => {
+      if (url === "api/settings-import") await new Promise<void>((res) => { answer = res; });
+      if (String(url).startsWith("api/limits")) reads++;
+      return post(url, init);
+    };
     await click(doc.getElementById("imp-apply"));
+    await click([...doc.querySelectorAll("#settings .set-tab")].find((b: any) => b.textContent === "General"));
+    const shown = reads;
+    answer(); await tick();
+    expect(reads).toBe(shown + 1);
+    await click(doc.getElementById("settings-import"));
     const apply = posts.find((p) => p.url === "api/settings-import")!;
     expect(apply.body.project).toBe(DST);
     expect(apply.body.from).toBe(SRC);

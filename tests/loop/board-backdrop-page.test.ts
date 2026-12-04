@@ -50,9 +50,9 @@ for (const [name, modal, inside, show] of boxes) {
   });
 }
 
-test("every .modal backdrop asks backdropHit", () => {
+test("every .modal backdrop asks backdropHit", () => {   // the Settings page fills the window: it has no backdrop
   const page = readFileSync(join(root, "web/board.html"), "utf8");
   const opening = page.split("\n").filter((l) => /<div class="modal[ "]/.test(l));
   expect(opening.length).toBeGreaterThan(0);
-  expect(opening.filter((l) => !l.includes("backdropHit(e)"))).toEqual([]);
+  expect(opening.filter((l) => !l.includes("backdropHit(e)") && !l.includes('id="settings"'))).toEqual([]);
 });
