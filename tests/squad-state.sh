@@ -911,6 +911,8 @@ refused "a start on a testing squad" 2 "--start: a testing squad" p3 t - f --sta
 refused "an unknown flag"           2 "unknown argument '--repo'" p3 t - f --repo x
 refused "a flag without a value"    2 "--from needs a value" p3 t - f --from
 refused "a question that is not open" 1 "--answers: 'q-none'" p3 t - f --answers q-none
+refused "an id with a space or a command" 2 "id must be"  "p3; id" t - f
+refused "an id with a line break"    2 "id must be"    "$(printf 'p3\nrun')" t - f
 refused "a spawned proposal's id"   1 "id 'p2'"         p2 t - f
 "$SS" "$P" resolve-question q-next >/dev/null
 jq -c . <<<"$("$SS" "$P" get)" > "$P.before"

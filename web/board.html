@@ -2249,8 +2249,10 @@ const discussText = (project, topic, p) => "Discuss proposed squad " + String(p.
   + "Do not start or dismiss it yourself: I press Start… or Dismiss on its card.";
 const STUDIO_NOT_ADOPTED = "the loop has not adopted this project's Studio terminal yet — see the studio.adopt card";
 const studioOfProject = (studio, project) => (studio || []).find((st) => st.label === project && st.adopted && st.wt);
-// Why Discuss is off, "" when it is on.
-const discussOff = (p, project, studio) => p.starting ? "starting the squad…" : studioOfProject(studio, project) ? "" : STUDIO_NOT_ADOPTED;
+// Why Discuss is off, "" when it is on. The id goes into a command sent as the operator, so only a plain word passes
+// (propose-squad refuses the rest; a card stored before that rule stays off).
+const discussOff = (p, project, studio) => !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(p.id) ? "this card's id is not a plain word, so it cannot be sent to the Studio"
+  : p.starting ? "starting the squad…" : studioOfProject(studio, project) ? "" : STUDIO_NOT_ADOPTED;
 function DiscussButton({ project, topic, p, studio, toast, openChat, cls }) {
   const [, bump] = useState(0);
   useEffect(() => { const f = () => bump((v) => v + 1); discussSubs.add(f); return () => discussSubs.delete(f); }, []);

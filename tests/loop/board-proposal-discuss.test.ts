@@ -89,6 +89,7 @@ test("off with a visible reason without an adopted Studio for the project, and w
     [proposal(), [{ ...STUDIO[0], adopted: false }], "has not adopted this project's Studio"],
     [proposal(), [{ ...STUDIO[0], label: "other" }], "has not adopted this project's Studio"],
     [proposal({ starting: true }), STUDIO, "starting the squad…"],
+    [proposal({ id: "c1`; id", proposal_id: "c1`; id" }), STUDIO, "id is not a plain word"],
   ] as const) {
     const t = await open(p, [...studio]);
     try {
