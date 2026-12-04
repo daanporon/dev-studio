@@ -1174,7 +1174,12 @@ used (a removed one too) are refused. An add that is not logged in within 30 min
 On the board, **Add account** asks for the agent, a name and an optional existing folder.
 
 **Log an account in again.** When an account's login ends, its **login ended** card points here.
-`ds account login <account|label>` (`--agent <agent>` for a Codex account) opens the same login terminal as an
+On the board, press **Log in again** on its row: in the Accounts section (the full-screen chat's account panel
+too) or in the **State** column of **Settings → Accounts**. The steps show where Add account's do: open the
+link, paste the code, and the block ends `logged in again`. While it runs the button reads **logging in…** and
+jumps to those steps; after a failure it can be pressed again. The button shows for a login on main of an agent
+with a login command, on a project's board; elsewhere the row says to log in in a terminal.
+From a terminal, `ds account login <account|label>` (`--agent <agent>` for a Codex account) opens the same login terminal as an
 add and follows it the same way, but logs in in a scratch folder: the account's own folder changes only when the
 new login is that account's. Then the new credentials (and, for Claude, the `oauthAccount` entry of its
 `.claude.json`; for the `system` account, `~/.claude.json`) replace the old ones, the login-ended hold ends by

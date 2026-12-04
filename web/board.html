@@ -201,7 +201,7 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 .arow .mark{flex:none;font-size:10px;padding:1px 5px;border-radius:4px;background:var(--blue-bg);color:var(--blue)}
 .arow .bdg{flex:none;font-size:10px;padding:1px 6px;border-radius:4px;background:#23272f;color:var(--mut)} .arow .bdg.plan{margin-left:6px} .arow .bdg.limited{background:var(--red-bg);color:var(--red)}
 .arow .lr{display:flex;justify-content:space-between} .arow .track{height:6px;border-radius:3px;background:#23272f;margin:3px 0;overflow:hidden} .arow .fill{height:100%;border-radius:3px}
-.adetail .ainfo{padding:2px 0 6px;color:var(--mut)} .adetail .ai-sec{padding:2px 0} .adetail .ai-h{font:500 10px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--dim);margin-bottom:2px} .adetail .ai-line{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1.2fr) 80px minmax(0,1fr) 60px;gap:10px;align-items:center;padding:2px 0} .adetail .ai-line:not(.grant){grid-template-columns:90px minmax(0,1fr) auto} .adetail .ai-line .gl{color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .adetail .rbtn{font-size:11px;padding:0 6px;cursor:pointer;background:#23272f;color:var(--fg);border:1px solid #333a45;border-radius:4px;justify-self:start} .adetail .abtn,.mrow .abtn{min-width:68px;white-space:nowrap;font-size:11px;padding:1px 8px;cursor:pointer;background:#23272f;color:var(--fg);border:1px solid #333a45;border-radius:4px} .adetail .rlast{font-size:11px;color:var(--dim)} .adetail .rlast.bad{color:var(--red)}
+.adetail .ainfo{padding:2px 0 6px;color:var(--mut)} .adetail .ai-sec{padding:2px 0} .adetail .ai-h{font:500 10px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--dim);margin-bottom:2px} .adetail .ai-line{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1.2fr) 80px minmax(0,1fr) 60px;gap:10px;align-items:center;padding:2px 0} .adetail .ai-line:not(.grant){grid-template-columns:90px minmax(0,1fr) auto} .adetail .ai-line .gl{color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .adetail .rbtn{font-size:11px;padding:0 6px;cursor:pointer;background:#23272f;color:var(--fg);border:1px solid #333a45;border-radius:4px;justify-self:start} .adetail .abtn,.mrow .abtn,.arow .abtn{min-width:68px;white-space:nowrap;font-size:11px;padding:1px 8px;cursor:pointer;background:#23272f;color:var(--fg);border:1px solid #333a45;border-radius:4px} .adetail .rlast{font-size:11px;color:var(--dim)} .adetail .rlast.bad{color:var(--red)}
 .arow .frs{cursor:default} .arow .rlast{font-size:11px;color:var(--dim)} .arow .rlast.bad{color:var(--red)} .arow .rs{font-size:11px;color:var(--dim)} .arow .unk{color:var(--dim)} .arow .unk.wide{grid-column:span 2} .arow .lu{color:var(--red);font-size:11px} .arow .lu.stale{color:var(--amber)} .arow .bdg.sk{background:var(--amber-bg);color:var(--amber)} .arow .bdg.sk.broken{background:var(--red-bg);color:var(--red)}
 .mm{color:var(--amber);font-weight:600;margin-left:4px;cursor:help} .cfgd{opacity:.55}
 .adetail .ainfo .box{background:#1d232d} .adetail .ai-limit{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:10px;align-items:center;padding:4px 0} .adetail .ai-limit .gl{color:var(--fg);overflow-wrap:anywhere} .adetail .ainfo .box h3 .asof{margin-left:auto} .adetail .ainfo .dbar{margin:4px 0 10px} .adetail .ainfo .explain{margin-bottom:10px} .adetail .ai-line.head{font:500 10px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
@@ -1760,7 +1760,37 @@ async function switchAccount(a, all, project, toast) {
   try { const b = await post("api/account", { project, agent: a.agent, account: a.account, enabled }); say((enabled ? "enable" : "disable") + " requested (#" + b.id + ")"); }
   catch (e) { say("not sent: " + (e.message || e)); }
 }
-function AccountRow({ a, all, isDefault, project, open, onToggle, toast }) {
+// way-relogin-board U2: a login-ended account has Log in again where the board can file it: a project, a kind with a
+// login command (account_kinds), a login on main.
+const canRelogin = (a, kinds, project) => !!a.login && !!project && kinds.some((k) => k.agent === a.agent) && (a.hosts || []).includes("main");
+// Pressing it files the relogin and scrolls to its progress block (AccountAdd, in this surface's `data-adds` list);
+// while one is open it reads "logging in…" and only scrolls there. A failed one leaves the button for a new try.
+function LoginAgain({ a, adds, project, toast }) {
+  const [busy, setBusy] = useState(false);
+  const btn = useRef(null), want = useRef(null);
+  const open = adds.find((x) => x.relogin && x.agent === a.agent && x.name === a.account && x.state !== "done" && x.state !== "failed");
+  const show = (id) => {
+    const box = btn.current && btn.current.closest("[data-adds]"), el = box && box.querySelector('.acct-pending[data-request="' + id + '"]');
+    if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    return !!el;
+  };
+  // The block of a just-filed request comes with a later board read.
+  useEffect(() => { if (want.current != null && show(want.current)) want.current = null; });
+  const go = async (e) => {
+    e.stopPropagation();
+    if (open) { show(open.id); return; }
+    if (busy) return;
+    setBusy(true);
+    try {
+      const b = await post("api/account-add", { project, agent: a.agent, name: a.account, relogin: true });
+      want.current = b.id;
+      sayFor(toast)(b.queued ? "queued: runs when the project resumes (#" + b.id + ")" : "login requested (#" + b.id + ")");
+    } catch (x) { sayFor(toast)("not sent: " + (x.message || x)); }
+    setBusy(false);
+  };
+  return html`<button ref=${btn} class="abtn acct-relogin" disabled=${busy} title="Log this account in again: open the link, paste the code" onClick=${go} onKeyDown=${(e) => { if (e.key !== "Escape") e.stopPropagation(); }}>${open ? "logging in…" : "Log in again"}</button>`;
+}
+function AccountRow({ a, all, isDefault, project, open, onToggle, toast, adds, kinds }) {
   const g = groupUsers(a.users, project), can = true, isOpen = open, oth = a.users_other || 0;
   const othTip = oth + " role" + (oth > 1 ? "s" : "") + " of other projects also run" + (oth > 1 ? "" : "s") + " on this account";
   const known = a.session_pct != null || a.weekly_pct != null;
@@ -1778,7 +1808,7 @@ function AccountRow({ a, all, isDefault, project, open, onToggle, toast }) {
         ${acctWarnings(a)}
         ${staleNote && html`<div class="lu stale" title=${staleNote}>${staleNote}</div>`}
         ${a.credits ? html`<div class="lu">out of credits<${CreditsNote} c=${a.credits} /></div>`
-          : a.login ? html`<div class="lu">login ended · run /login in a terminal on this account</div>`
+          : a.login ? html`<div class="lu">${canRelogin(a, kinds, project) ? html`<${LoginAgain} a=${a} adds=${adds} project=${project} toast=${toast} />` : "login ended · run /login in a terminal on this account"}</div>`
           : a.limited && html`<div class="lu">limited until ${clockOf(a.limited_until)} · ${inWords(a.limited_until)}</div>`}</div>
       ${a.login ? html`<div class="unk wide">login ended — no usage shown</div>` : a.credits ? html`<div class="unk wide">out of credits<${CreditsNote} c=${a.credits} /></div>` : known || a.limited ? html`<${UsageCell} pct=${a.session_pct} reset=${a.session_reset} none=${noSession} /><${UsageCell} pct=${a.weekly_pct} reset=${a.weekly_reset} />`
         : html`<div class="unk wide">${unk}</div>`}
@@ -1806,7 +1836,7 @@ function hostSummary(accounts, folderOnly) {
   });
   return html`<p class="set-note acct-hosts">${parts.join(" — ")}</p>`;
 }
-function AccountsTable({ rows, accounts, project, toast, label }) {
+function AccountsTable({ rows, accounts, adds, kinds, project, toast, label }) {
   return html`<div class="acct-tbl" role="table" aria-label=${label}>
       <div class="mrow trow thead" role="row">${["Agent", "Account", "Plan", "5-hour", "7-day", "Free resets", "Hosts", "State"].map((h) => html`<span key=${h} role="columnheader">${h}</span>`)}<span></span></div>
       ${rows.map((a) => {
@@ -1824,21 +1854,21 @@ function AccountsTable({ rows, accounts, project, toast, label }) {
             : html`<div class="unk usage-none" data-l="Usage">${none}${a.credits && html`<${CreditsNote} c=${a.credits} />`}</div>`}
           <div data-l="Free resets"><${ResetsCell} a=${a} /></div>
           <span data-l="Hosts">${hs.map((h) => html`<span key=${h} class=${"bdg where" + (h === "main" ? "" : " side")} title=${hf[h] || undefined}>${h}</span>`)}</span>
-          <span data-l="State">${a.default && html`<span class="bdg">default</span>`}${state && html`<span class="bdg limited">${state}</span>`}</span>
+          <span data-l="State">${a.default && html`<span class="bdg">default</span>`}${state && html`<span class="bdg limited">${state}</span>`}${canRelogin(a, kinds, project) && html` <${LoginAgain} a=${a} adds=${adds} project=${project} toast=${toast} />`}</span>
           <div class="mbtns">${a.move && html`<${MoveButton} a=${a} toast=${toast} />`}${accountSwitch(a, accounts, project, toast)}</div></div>`;
       })}</div>`;
 }
 function AccountsPane({ accounts, folderOnly, adds, kinds, hosts, project, toast }) {
   const [adding, setAdding] = useState(null);   // the Add dialog's start values {agent, dir}
   const addable = (agent) => kinds.some((k) => k.agent === agent);
-  return html`<div class="acct-pane">
+  return html`<div class="acct-pane" data-adds>
     <p class="set-note acct-shared">Shared by all projects on this host — not part of this project's Export/Import.</p>
     <div class="sqctl acct-ctl"><button class="btn sm acct-add" disabled=${!kinds.length} onClick=${() => setAdding({})}>Add account</button></div>
     ${adds.map((a) => html`<${AccountAdd} key=${a.id} a=${a} toast=${toast} />`)}
     ${accounts.length + folderOnly.length === 0 && html`<div class="mut">no accounts yet</div>`}
     ${hostSummary(accounts, folderOnly)}
-    ${accounts.some((a) => !a.disabled) && html`<${AccountsTable} rows=${accounts.filter((a) => !a.disabled)} accounts=${accounts} project=${project} toast=${toast} label="Accounts" />`}
-    ${accounts.some((a) => a.disabled) && html`<h4 class="acct-h">Disabled</h4><${AccountsTable} rows=${accounts.filter((a) => a.disabled)} accounts=${accounts} project=${project} toast=${toast} label="Disabled accounts" />`}
+    ${accounts.some((a) => !a.disabled) && html`<${AccountsTable} rows=${accounts.filter((a) => !a.disabled)} accounts=${accounts} adds=${adds} kinds=${kinds} project=${project} toast=${toast} label="Accounts" />`}
+    ${accounts.some((a) => a.disabled) && html`<h4 class="acct-h">Disabled</h4><${AccountsTable} rows=${accounts.filter((a) => a.disabled)} accounts=${accounts} adds=${adds} kinds=${kinds} project=${project} toast=${toast} label="Disabled accounts" />`}
     ${folderOnly.length > 0 && html`<h4 class="acct-h">Login folders no account uses</h4><div class="acct-tbl acct-folders" role="table" aria-label="Login folders no account uses">
       <div class="mrow trow thead" role="row">${["Agent", "Folder", "Where"].map((h) => html`<span key=${h} role="columnheader">${h}</span>`)}<span></span></div>
       ${folderOnly.map((f) => html`<div class="mrow trow" key=${(f.host || "") + f.agent + "/" + f.folder} role="row"><span data-l="Agent"><span class="mark">${f.agent}</span></span>
@@ -1901,10 +1931,11 @@ function AddAccountDialog({ start, kinds, hosts, project, toast, onClose }) {
 // box) until it ends, then what came of it for a while (account_adds, board-data.ts).
 function AccountAdd({ a, toast }) {
   const open = a.state !== "done" && a.state !== "failed";
-  const status = a.state === "done" ? "added" : a.state === "failed" ? "failed" : a.queued ? "queued" : a.state === "code_typed" || a.state === "logged_in" ? "logging in" : "waiting for login";
+  const status = a.state === "done" ? (a.relogin ? "logged in again" : "added") : a.state === "failed" ? "failed" : a.queued ? "queued"
+    : a.relogin ? "logging in again" : a.state === "code_typed" || a.state === "logged_in" ? "logging in" : "waiting for login";
   const url = open && /^https?:\/\//i.test(a.url || "") ? a.url : null;
-  return html`<div class="acct-pending" data-state=${a.state}>
-    <div class="al"><span class="mark">${a.agent}</span><span class="t">${a.name}</span>${a.host && html`<span class="bdg where">on ${a.host}</span>`}<span class="bdg">${status}</span></div>
+  return html`<div class="acct-pending" data-state=${a.state} data-request=${a.id}>
+    <div class="al"><span class="mark">${a.agent}</span><span class="t">${(a.relogin && a.label) || a.name}</span>${a.host && html`<span class="bdg where">on ${a.host}</span>`}<span class="bdg">${status}</span></div>
     ${a.queued ? html`<div class="lu">runs when project ${a.project} resumes</div>`
       : a.state === "done" ? html`<div class="lu">${a.text}</div>`
       : a.state === "failed" ? html`<div class="lu awarn">${a.error || a.text}</div>`
@@ -3255,7 +3286,7 @@ function MachineTiles({ M }) {
   </div>`;
 }
 // [why, title] of an account's top-strip flag, or null: a usage limit first, then broken role skills.
-const accFlag = (a) => a.disabled ? null : a.credits ? ["out of credits", "Billing problem; open the Accounts section below"] : a.login ? ["login ended", "Run /login on this account; open the Accounts section below"] : a.limited ? ["limited", "Usage limit; open the Accounts section below"]
+const accFlag = (a) => a.disabled ? null : a.credits ? ["out of credits", "Billing problem; open the Accounts section below"] : a.login ? ["login ended", "Log in again from its row in the Accounts section below"] : a.limited ? ["limited", "Usage limit; open the Accounts section below"]
   : (a.session_pct != null && a.session_pct >= 100) || (a.weekly_pct != null && a.weekly_pct >= 100) ? ["at the limit", "Usage limit; open the Accounts section below"]
   : /^broken/.test(a.skills || "") ? ["skills broken", "Missing role skills; run bin/host/install-skills.sh"] : null;
 // The board's Accounts section: its rows (enabled logins, and a disabled one a role still runs on) and its summary line.
@@ -3265,9 +3296,9 @@ function stripAccounts(data) {
   return { rows, summary: rows.length + " · 5-hour and 7-day usage left" + (hidden > 0 ? " · " + hidden + " hidden" : "") };
 }
 const accKey = (a) => a.agent + "/" + a.account;
-function StripTable({ rows, all, project, toast, open, onToggle }) {
+function StripTable({ rows, all, adds, kinds, project, toast, open, onToggle }) {
   return html`<div class="acct-tbl tbl"><div class="arow head"><span></span><span>Account</span><span>5-hour</span><span>7-day</span><span>Free resets</span><span>In use</span></div>
-    ${rows.map((a) => html`<${AccountRow} key=${accKey(a)} a=${a} all=${all} toast=${toast} project=${project} isDefault=${!!a.default} open=${open.has(accKey(a))} onToggle=${() => onToggle(accKey(a))} />`)}</div>`;
+    ${rows.map((a) => html`<${AccountRow} key=${accKey(a)} a=${a} all=${all} adds=${adds} kinds=${kinds} toast=${toast} project=${project} isDefault=${!!a.default} open=${open.has(accKey(a))} onToggle=${() => onToggle(accKey(a))} />`)}</div>`;
 }
 // The full-screen chat's bottom bar (chat-mode-squad-switching-fullscreen U19): a chip per account of the board's
 // Accounts section, the machine on the right, and a clicked one's detail in a panel above the bar.
@@ -3327,10 +3358,11 @@ function ChatStatus({ board, toast, onLeave }) {
   const figures = MT ? figureList(MT, "×") : [];
   const said = step >= 2 ? figures.filter(([level]) => level === "warn" || level === "crit") : figures;
   return html`<div class="chat-status" ref=${root}>
-    ${open && open !== "machine" && html`<div class="chat-spop sb-accounts" role="dialog" aria-label="Accounts">
+    ${open && open !== "machine" && html`<div class="chat-spop sb-accounts" role="dialog" aria-label="Accounts" data-adds>
       <div class="sb-hd"><b>Accounts</b><small>${summary}</small><span class="asof">${asOf(board.as_of && board.as_of.accounts)}</span><span class="sp"></span>
         ${board.project && html`<button type="button" class="btn sm amanage" title="Add, move and switch accounts in Settings" onClick=${() => { location.hash = "#settings/accounts"; onLeave(); }}>Manage</button>`}</div>
-      <${StripTable} rows=${rows} all=${board.accounts} project=${board.project} toast=${toast} open=${rowsOpen} onToggle=${toggleRow} /></div>`}
+      ${(board.account_adds || []).map((a) => html`<${AccountAdd} key=${a.id} a=${a} toast=${toast} />`)}
+      <${StripTable} rows=${rows} all=${board.accounts} adds=${board.account_adds || []} kinds=${board.account_kinds || []} project=${board.project} toast=${toast} open=${rowsOpen} onToggle=${toggleRow} /></div>`}
     ${open === "machine" && M && html`<div class="chat-spop sb-machine" role="dialog" aria-label="Machine">
       <div class="sb-hd"><b>Machine</b><span class="asof">${asOf(asof)}</span></div>
       ${M.sides && html`<${HostLine} name="main" sub=${M.host} S=${M} />`}
@@ -6179,11 +6211,11 @@ function App() {
     ${(data.accounts || (data.account_adds || []).length > 0) && (() => {
       // The strip: enabled logins, and a disabled account while a role still runs on it (`strip`); the rest is in Settings' Accounts tab.
       const adds = data.account_adds || [], { rows, summary } = stripAccounts(data);
-      return html`<details class="acc-sec" id="accounts" open=${accOpen} onToggle=${(e) => { const o = e.currentTarget.open; if (o !== accOpen) { setAccOpen(o); lstore.set("b:accts", o); } }}>
+      return html`<details class="acc-sec" id="accounts" data-adds open=${accOpen} onToggle=${(e) => { const o = e.currentTarget.open; if (o !== accOpen) { setAccOpen(o); lstore.set("b:accts", o); } }}>
       <summary>Accounts<small>${summary}</small><span class="asof">${asOf(data.as_of && data.as_of.accounts)}</span></summary>
       ${data.project && html`<div class="sqhead acc-head"><div class="sqctl"><button class="btn sm amanage" title="Add, move and switch accounts in Settings" onClick=${() => { location.hash = "#settings/accounts"; }}>Manage</button></div></div>`}
       ${adds.map((a) => html`<${AccountAdd} key=${a.id} a=${a} toast=${setToast} />`)}
-      ${rows.length > 0 && html`<${StripTable} rows=${rows} all=${data.accounts} project=${data.project} toast=${setToast} open=${acctOpen} onToggle=${toggleAcct} />`}</details>`; })()}
+      ${rows.length > 0 && html`<${StripTable} rows=${rows} all=${data.accounts} adds=${adds} kinds=${data.account_kinds || []} project=${data.project} toast=${setToast} open=${acctOpen} onToggle=${toggleAcct} />`}</details>`; })()}
 
     ${M && html`<details class="mach-sec" id="machine" open=${machOpen} onToggle=${(e) => { const o = e.currentTarget.open; if (o !== machOpen) { setMachOpen(o); lstore.set("b:machine", o); } }}>
       <summary>Machine<small>${M.worst && html`${MT.host} · `}${hostFigures(MT)}</small><span class="asof" style=${M.stale ? { color: "var(--amber)" } : {}} title=${M.stale ? "older than 3 × the sampling cadence" : ""}>${asOf(data.as_of && data.as_of.machine)}</span></summary>
