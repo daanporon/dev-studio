@@ -20,7 +20,11 @@ test("a project with no squads shows a tidy empty board", async () => {
     expect(meta.textContent).not.toContain("· ·");
     expect(meta.textContent!.trim()).not.toMatch(/·$/);
     expect(meta.textContent).toContain("no PR status yet");
-    expect(meta.querySelector("a.plink")?.getAttribute("href")).toBe("https://github.com/example-owner/example-repo");
+    expect(meta.textContent).not.toContain("project");
+    expect(doc.querySelector(".hdr h1")!.textContent).toBe("dev-studio / fixture");
+    const link = doc.querySelector(".hdr a.plink")!;
+    expect(link.getAttribute("href")).toBe("https://github.com/example-owner/example-repo");
+    expect(link.querySelector("svg")).not.toBeNull();
     expect(doc.querySelector(".statelegend")).toBeNull();
     const sq = doc.getElementById("squads")!;
     expect(sq.querySelector(".empty")?.textContent).toContain("no squads yet");

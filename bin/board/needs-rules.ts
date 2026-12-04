@@ -43,8 +43,9 @@ export function questionItems(doc: any): QuestionItem[] {
   }));
 }
 
-// A proposal still waiting on the operator: neither spawned nor dismissed.
-export const openProposal = (p: any): boolean => p?.status !== "spawned" && p?.status !== "dismissed";
+// A proposal still waiting on the operator: not spawned, dismissed or withdrawn (only a project proposal of the Linear
+// watch is ever withdrawn, linear-watch U2: a stale card's Start or Dismiss gets a 409).
+export const openProposal = (p: any): boolean => p?.status !== "spawned" && p?.status !== "dismissed" && p?.status !== "withdrawn";
 
 // squad-proposal-handoff U2: a proposal starts from this board only in this project's repo: the projects row's
 // home_repo, the project label, or the proposing squad's own repo. A leading `path:` and a trailing `/` do not count;

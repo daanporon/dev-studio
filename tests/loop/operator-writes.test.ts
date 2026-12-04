@@ -10,7 +10,7 @@ import { sameRepo } from "../../bin/board/needs-rules.ts";
 import answerFulfiller from "../../bin/loop/fulfil/answer.ts";
 import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
 import { open as ask, operatorVia, pressing, waiting } from "../../bin/loop/messages/questions.ts";
-import { dismissProjectProposal, fileProjectProposal, startProjectProposal } from "../../bin/loop/squad/project-proposals.ts";
+import { dismissProjectProposal, fileProjectProposal, startProjectProposal, withdrawProjectProposal } from "../../bin/loop/squad/project-proposals.ts";
 
 const temps: string[] = [], stores: Store[] = [];
 afterEach(() => {
@@ -207,11 +207,13 @@ test("startFields: the empty-topic ref passes on the board; over MCP it is refus
     .toEqual({ status: 403, message: "proposal c1 is the project's own proposal: only the board's Start box starts it" });
 });
 
-test("startCore with a project-level ref: filed when open; unknown, spawned, dismissed, starting or being dismissed is refused; no message", () => {
+test("startCore with a project-level ref: filed when open; unknown, spawned, dismissed, withdrawn, starting or being dismissed is refused; no message", () => {
   const s = seed();
   for (const f of ["one", "two", "three", "four"]) fileProjectProposal(s, "demo", { framing: f }, "mcp:hermes");
   startProjectProposal(s, "demo", "c2", "taken");
   dismissProjectProposal(s, "demo", "c3", "no");
+  fileProjectProposal(s, "demo", { framing: "Linear ticket PRD-5", slug: "prd-5" }, "linear");
+  withdrawProjectProposal(s, "demo", "c5", "PRD-5 is gone");
   const count = () => (s.db.query("SELECT COUNT(*) AS n FROM requests WHERE kind = 'squad-start'").get() as Row).n;
   const st = (id: string) => refusal(() => startCore(s, { project: "demo", text: `brief ${count()}`, proposal: { topic: "", id } }, "board"));
   const r = s.tx(() => startCore(s, { project: "demo", text: "one", proposal: { topic: "", id: "c1" } }, "board"));
@@ -220,6 +222,7 @@ test("startCore with a project-level ref: filed when open; unknown, spawned, dis
   expect(st("c1")).toEqual({ status: 409, message: "already starting proposal c1" });
   expect(st("c2")).toEqual({ status: 409, message: "proposal c2 is already spawned" });
   expect(st("c3")).toEqual({ status: 409, message: "proposal c3 is already dismissed" });
+  expect(st("c5")).toEqual({ status: 409, message: "proposal c5 is already withdrawn" });
   expect(st("c9")).toEqual({ status: 409, message: "demo has no project proposal c9" });
   s.requestAny("proposal-dismiss", { id: "c4", why: "no" }, { project: "demo", squad: "", by: "board" });
   expect(st("c4")).toEqual({ status: 409, message: "proposal c4 is being dismissed" });

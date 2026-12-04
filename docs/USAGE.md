@@ -415,6 +415,7 @@ squad: its Needs you card names it `<client> (MCP)` (a project with no squads sh
 (`bin/board/board.sh`, `/ds-board`) lists it on a line of its own. Only the web board starts one, with **Start…**. **Dismiss** removes it,
 and **the reason you type is shown to the client**.
 A proposal whose slug is already a squad of the project is refused when the client files it.
+The Linear watch is a source too: its cards say `by Linear` ([Tickets assigned to you](#tickets-assigned-to-you)).
 
 This creates the squad's Run + task and starts **the Lead + the Thinker** (the
 Lead `run-use`s the Run to become its coordinator). **Builders are on-demand** —
@@ -540,7 +541,7 @@ connection but adds no login: anyone on your tailnet can still open the board. W
 the boards keep running on plain HTTP and one Studio card names both fixes; it clears once a certificate is fetched or
 the setting is `off` again.
 
-The project name in the header is a menu (`project <name> ▾`): it lists every project on this host, each a link to that project's own board on the host name you used; a project whose board is not running is greyed and names the `bin/board/board.sh <project> --serve` that starts it. Only the ↗ after the name opens GitHub.
+The header title reads `dev-studio / <name> ▾` and the project name in it is a menu: it lists every project on this host, each a link to that project's own board on the host name you used; a project whose board is not running is greyed and names the `bin/board/board.sh <project> --serve` that starts it. Only the GitHub logo after the title opens GitHub.
 
 ```sh
 bin/board/board.sh name:your-app --serve           # the wish; prints the 127.0.0.1 and tailnet URLs
@@ -724,6 +725,25 @@ Set it up once per host and project:
    ```
 
 A Builder checks at start that its ticket is assigned and In Progress, and tells its Lead when it is not.
+
+#### Tickets assigned to you
+
+The loop can also watch the Linear tickets other people assign to you, and propose a squad for each one. Say
+which Linear teams to watch (it needs the same API key as step 1; `tracker` can stay `none`):
+
+```sh
+bin/ds config set your-app limits.conf linear_watch PRD,OPS
+```
+
+Every 10 minutes the loop reads your open tickets in those teams. A ticket that someone else assigned you, no
+more than 14 days before the loop first saw it, becomes a proposed squad on the project's board, by `Linear`.
+Its text is the ticket's title, link, who assigned it and when, state, priority and description. Tickets you
+assigned yourself are left out, and so is a ticket that is already covered: a unit carries it, a squad's name is
+its id or its framing names it, or a proposal names it. **Start…** starts it like any proposal. **Dismiss**
+means it is never proposed again. When the ticket is reassigned, closed or picked up by a squad, the proposal
+leaves the board by itself, and comes back if the ticket is assigned to you again. A project has at most 10 open
+proposals from Linear; the rest wait for room. Watch a team from one project only: with two, the first by name
+gets the proposals.
 
 ### Board settings tabs
 

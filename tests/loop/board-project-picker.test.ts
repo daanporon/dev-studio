@@ -49,15 +49,23 @@ const page = { ...empty, project: "alpha", project_url: "https://github.com/exam
   boards: [{ label: "alpha", port: 9101, running: true, current: true }, { label: "beta", port: 9102, running: true, current: false },
     { label: "delta", port: null, running: false, current: false }] };
 
-test("the name opens a menu of links; the arrow alone goes to GitHub", async () => {
+test("the title is the path; the name opens a menu of links and the logo goes to GitHub", async () => {
   const r = await mount(page, false);
   try {
     const doc = r.window.document;
-    const meta = doc.querySelector(".hdr .meta")!;
-    expect(meta.querySelector("a.plink")?.getAttribute("href")).toBe("https://github.com/example-owner/example-repo");
-    expect(meta.querySelector("a.plink")?.textContent?.trim()).toBe("↗");
+    const h1 = doc.querySelector(".hdr h1")!;
+    expect(h1.textContent!.replace(/\s+/g, " ").trim()).toBe("dev-studio / alpha▾");
+    expect(h1.querySelector(".crumb")?.textContent).toBe("dev-studio /");
+    const link = doc.querySelector(".hdr a.plink")!;
+    expect(link.getAttribute("href")).toBe("https://github.com/example-owner/example-repo");
+    expect(link.getAttribute("title")).toBe("https://github.com/example-owner/example-repo");
+    expect(link.getAttribute("aria-label")).toBe("alpha on GitHub");
+    expect(link.querySelector("svg")).not.toBeNull();
+    expect(h1.querySelector("a.plink")).toBeNull();
+    expect(doc.querySelector(".hdr .meta")!.textContent).not.toContain("project ");
+    expect(doc.querySelector(".hdr")!.textContent).not.toContain("↗");
     expect(doc.querySelector(".pick-menu")).toBeNull();
-    const btn = meta.querySelector("button.pick-btn")!;
+    const btn = h1.querySelector("button.pick-btn")!;
     expect(btn.textContent).toContain("alpha");
     btn.dispatchEvent(new r.window.MouseEvent("click", { bubbles: true }));
     await new Promise((x) => setTimeout(x, 30));
@@ -74,9 +82,19 @@ test("the name opens a menu of links; the arrow alone goes to GitHub", async () 
 test("with no other board the name is plain text", async () => {
   const r = await mount({ ...page, boards: [page.boards[0]] }, false);
   try {
-    const meta = r.window.document.querySelector(".hdr .meta")!;
-    expect(meta.querySelector("button.pick-btn")).toBeNull();
-    expect(meta.textContent).toContain("alpha");
-    expect(meta.querySelector("a.plink")?.getAttribute("href")).toBe("https://github.com/example-owner/example-repo");
+    const h1 = r.window.document.querySelector(".hdr h1")!;
+    expect(h1.querySelector("button.pick-btn")).toBeNull();
+    expect(h1.textContent).toBe("dev-studio / alpha");
+    expect(r.window.document.querySelector(".hdr a.plink")?.getAttribute("href")).toBe("https://github.com/example-owner/example-repo");
+  } finally { await r.window.happyDOM.close(); }
+});
+
+test("the all-projects board reads All projects in the title, with no logo", async () => {
+  const r = await mount({ ...page, project: null, project_url: null, boards: [{ label: null, port: 9100, running: true, current: true }, { label: "alpha", port: 9101, running: true, current: false }] }, false);
+  try {
+    const doc = r.window.document;
+    expect(doc.querySelector(".hdr h1")!.textContent!.replace(/\s+/g, " ").trim()).toBe("dev-studio / All projects▾");
+    expect(doc.querySelector(".hdr a.plink")).toBeNull();
+    expect(r.errors).toEqual([]);
   } finally { await r.window.happyDOM.close(); }
 });
