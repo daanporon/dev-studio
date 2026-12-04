@@ -890,7 +890,7 @@ back the chat. A list taller than the screen scrolls, with **+ Start squad** kep
 opens on the shown squad. Escape or a click elsewhere closes the list, not the panel.
 
 **Ask from the Chat panel.** For a squad (not the Studio, and not on the Overview tab, which has its own
-Questions box) the title has an **Ask** button, boxed, full screen or on a phone. It opens the Questions page
+Questions box) the title has an **Ask** button right after the squad name and agent, boxed, full screen or on a phone. It opens the Questions page
 for that squad in front of the chat, with the ask box on top set to the member you were chatting with. A
 badge on the button counts the squad's answers you have not seen. Escape returns to the chat.
 
@@ -902,6 +902,11 @@ does not scroll; closing it puts you back at the same place.
 With the keyboard up on a phone, the message box stops at about 3 lines (6 without it) and scrolls
 inside itself, so Send and the buttons under it stay on screen.
 
+**On a phone: add the board to the Home Screen.** Open the board in Safari and pick Share › Add to Home
+Screen. It is offered under the project's name with the dark `>_` icon, and opens as its own app, without
+Safari's address bar or tab-group strip. Links to GitHub open in Safari. The app keeps its own saved
+settings (full screen, drafts, hidden finished units), separate from Safari's.
+
 **Full screen is the squad view.** On a window at least 900 px wide, a left column starts with **+ Start squad** and lists
 the same entries as the squad switcher, one click to switch. A long squad name wraps to two lines (hover for the full
 name). Drag the column's right edge to make it wider or narrower (160–400 px; ← and → move a focused edge
@@ -909,7 +914,8 @@ by 16 px), double-click it to go back to 240 px; this browser remembers the widt
 open PRs, the members with open mail, its documents and its units, and ends with **Open on board ↗**;
 **◨** in the title shows or hides it (lit while it shows), and the board remembers that. The units are the open ones, in number
 order (a click opens the unit over the chat; a leading ticket tag such as `[ABC-123]` or `[#12]` is left to the
-tooltip); **show N finished** adds the rest, and the board's Work units box shares that choice at once. The squad's ⋯ menu sits in the title too (full screen above 600 px). A member's mail count on a
+tooltip); **show N finished** adds the rest, and the board's Work units box shares that choice at once. The squad's ⋯ menu sits in the title too, after **Ask** (full screen above 600 px); the title's right
+end keeps the view buttons: **◨**, ⛶/⤡ and ✕. A member's mail count on a
 tab, in the box, full screen or on a phone, opens that member's inbox over the chat. Escape closes only
 the topmost layer.
 

@@ -579,6 +579,19 @@ test("the dim ★ on a Merged card reads at opacity .7, dimmer than the bright �
   expect(op(dim)).toBeLessThan(op(doc.querySelector(".fcard .umark.focus:not(.held)")));
 });
 
+test("the board's top bar keeps clear of the phone's status bar (the Home Screen app runs under the clock)", () => {
+  const css = page.match(/<style>([\s\S]*?)<\/style>/)![1];
+  // .wrap holds the top bar: both its widths keep their own top padding or the inset, whichever is more.
+  expect(css).toMatch(/\n\.wrap\{[^}]*padding-top:max\(24px,env\(safe-area-inset-top\)\)\}/);
+  expect(css).toContain(".wrap{padding:16px;padding-top:max(16px,env(safe-area-inset-top))}");
+  // Scrolled content and the sticky reload bar stay out from under the clock too.
+  expect(css).toMatch(/\.wrap::before\{[^}]*position:fixed[^}]*height:env\(safe-area-inset-top,0px\)/);
+  expect(css).toContain(".reloadbar{position:sticky;top:env(safe-area-inset-top,0px);");
+  // Full-height popups: the full-screen chat above 600px, and the pause-role dialog's header (the phone rule pads .mhd).
+  expect(css).toContain(".mbox.chat.full>.mhd:first-child{padding-top:max(12px,env(safe-area-inset-top))}");
+  expect(page).toContain('<div class="mhd"><b>Pause role ${m.label}');
+});
+
 test("the ★ and ⚡ come before the unit name, outside the part that is cut (U7)", async () => {
   const slug = "u7-marks-in-front-of-the-unit-nm"; // 32 characters
   expect(slug.length).toBe(32);
