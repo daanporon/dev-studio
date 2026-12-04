@@ -3,7 +3,7 @@
 //   stop    its agent is present: the driver's stop (worker-stop, worker-release, close its
 //           terminals but the loop's pane). Worktree, branch and PR are kept; a stopped
 //           member is never restarted.
-//   remove  (archived/suspended only) no agent and a worktree: close its terminals, remove
+//   remove  (archived/suspended only) no agent (decide.ts reality() reads none) and a worktree: close its terminals, remove
 //           the worktree when clean and pushed, otherwise record a leftover in the squad
 //           doc (close-role.sh's mechanics); then prune the roster (status gone). The PR is
 //           never touched. A cancelled Builder is cancel.ts's, never this fulfiller's.
@@ -21,7 +21,7 @@
 import { existsSync } from "node:fs";
 import { memberOf, type Exec, type Fulfiller, type Result } from "../core/actuator.ts";
 import { effective } from "../pause/pause.ts";
-import { isCancel } from "../core/decide.ts";
+import { isCancel, reality } from "../core/decide.ts";
 import { view } from "../squad/member-state.ts";
 import { closeBusy } from "../squad/close-busy.ts";
 import { actionBlock, removalStep } from "../pause/pause.ts";
@@ -31,7 +31,7 @@ import { probeOn, rescueOn } from "../../link/host-jobs.ts";
 import type { Row, Store } from "../core/store.ts";
 import type { Action } from "../core/plugins.ts";
 import { payloadOf, type ActionPayload } from "../core/kinds.ts";
-import { hostOf, onContract, onSide } from "../squad/backend.ts";
+import { hostOf, onContract, onSide, stopOp } from "../squad/backend.ts";
 import { byContract, contractCloseTerminals, contractRemoveTree } from "../squad/removal.ts";
 import { worktreeAt } from "../io/worktrees.ts";
 import { errOf } from "../io/orca.ts";
@@ -206,7 +206,16 @@ const close: Fulfiller = {
       return closeBusy(x.store, r) && !["stopped", "gone"].includes(String(r.want ?? "")) && !squadArchived;
     }
     // A remove names why it is stale (`stale: <reason>` in the drop); the decider retries it (close-drift removeRetry).
-    if (phase === "remove") return v === "stopped" ? "view stopped" : presence(x, r) === "running" ? "presence running" : !r.wt ? "no worktree" : false;
+    // slow-archiving-investigation U1: the agent is gone by the decider's own answer (decide.ts reality(), which
+    // sent this remove only on `none`), not raw presence: Orca's old dispatch can hold presence at running for
+    // minutes after a walk read since the stop found no agent. Anything but `none` now (the walk found the
+    // agent again, a start, an unreadable walk) is dropped and retried.
+    if (phase === "remove") {
+      if (v === "stopped") return "view stopped";
+      if (!r.wt) return "no worktree";
+      const real = reality(x.store, r, x.now);
+      return real === "none" ? false : `agent ${real}`;
+    }
     return true;
   },
 
@@ -230,8 +239,13 @@ const close: Fulfiller = {
     const makeSeat = (op: string) => x.act.seat(store, m.project, m.squad, `close:${a.episode}:${op}`, m.wt, at, null, undefined, m.host);
     const res = await x.act.driver(makeSeat("worker-stop"), m.agent).stop(makeSeat, m, run, keep);
     if (!res.ok) return { retry: res.error ?? "stop failed" };
+    // slow-archiving-investigation U1: when the stop's call went out (its tick, as fulfil/member.ts records on
+    // `member_stopped`), so the first walk read after it that finds no agent proves the agent gone
+    // (lastStopSent, walkedGone) and the decider sends the remove then, not GONE_MIN later.
+    const sentAt = Number((store.db.query("SELECT at FROM orca_calls WHERE key = ? ORDER BY id DESC LIMIT 1")
+      .get(`close:${a.episode}:${stopOp(store, m.project, m.squad, m.host)}`) as Row | null)?.at ?? 0);
     const why = payloadOf<"member.close">(a)?.why ?? view(store, r) ?? "stopped";
-    store.event("member_closed", { project: m.project, squad: m.squad, member: m.wt, payload: { id: m.id, why, phase: "stop" } });
+    store.event("member_closed", { project: m.project, squad: m.squad, member: m.wt, payload: { id: m.id, why, phase: "stop", sent_at: sentAt } });
     if (why === "stopped") store.upsert("members", { id: m.id }, { want_result: "done: stopped", updated_at: at });
     return { done: true, result: { stopped: m.wt, why } };
   },

@@ -371,9 +371,16 @@ dispatch on a member that is being closed, with a `member_drift_cleared` event,
 and tries a stop that did not take again, up to three times.
 
 **A removal skipped as stale** (archive-stuck-worktrees U1). After the stop, Orca
-can list the stopped agent's dispatch as live for about a minute, so `fulfil/close.ts`
-drops the remove as `stale: presence running` (its drop result names why: `view stopped`,
-`presence running` or `no worktree`). The claim never renews a dropped episode, so
+can list the stopped agent's dispatch as live for minutes (presence stays `running`
+until the next dispatch read). The remove does not trust that: `fulfil/close.ts` reads
+the same reality as the decider (`decide.ts` `reality()`), and the close's stop records
+when its call went out (`sent_at` on `member_closed {phase: stop}`, read by
+`lastStopSent()`), so the first process walk read after the stop that finds no agent
+proves the agent gone and the remove runs on that tick (slow-archiving-investigation
+U1; before it, every close waited about 9½ minutes). A remove whose act finds the agent
+present again (a walk that finds it, a new start, an unreadable walk) is dropped as stale
+(its drop result names why: `view stopped`, `no worktree` or `agent <reality>`, such
+as `agent running`). The claim never renews a dropped episode, so
 `removeRetry` in `close-drift.ts` gives the next try a new episode, `<episode>:retry<n>`:
 the first `DISPATCH_READ_MIN` + `WALK_MIN` (6 min) after the drop, then double the
 wait each time, at most 30 min, with no cap on tries. From the third stale drop on,
