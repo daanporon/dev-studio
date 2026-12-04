@@ -1426,6 +1426,22 @@ test("a squad source's project proposal names the role, with no (MCP), and Dismi
     expect(d.r.errors).toEqual([]);
   } finally { await d.w.happyDOM.close(); }
 });
+// linear-watch U2: filed by the Linear watch, whose source the board names `Linear`.
+test("a Linear proposal's card says by Linear, with no (MCP), and Dismiss says it is not proposed again", async () => {
+  const d = await proposalPage(null, [ownCard(own("c1", { topic: "prd-26962", from: "Linear", framing: "Linear ticket PRD-26962: Fix the export" }))]);
+  try {
+    const note = d.doc.querySelector(".qnote") as any;
+    expect(note.querySelector(".sqn").textContent).toBe("Linear");
+    expect(note.querySelector(".prop-from").textContent).toBe("proposed by Linear · feature squad · start: auto · autonomy: checkpoints");
+    await d.click(note);
+    await d.click(d.btn(d.doc.querySelector(".qfoot"), "Dismiss"));
+    const box = d.doc.querySelector('[aria-label="Dismiss proposed squad prd-26962"]') as any;
+    expect(box.querySelector(".revoke-what").textContent).toBe("prd-26962 leaves the board. The loop does not propose this Linear ticket again.");
+    expect(box.querySelector(".mut").textContent).toBe("(optional, kept with the proposal)");
+    expect(box.textContent).not.toContain("MCP");
+    expect(d.r.errors).toEqual([]);
+  } finally { await d.w.happyDOM.close(); }
+});
 test("Dismiss on a project proposal says what the client sees, and posts topic \"\"", async () => {
   const d = await proposalPage(null, [ownCard(own("c1", { topic: "parity" }))]);
   try {

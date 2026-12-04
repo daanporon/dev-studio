@@ -1,15 +1,18 @@
 // project-proposals.ts — a proposal that belongs to the project, not to a squad (squad-proposal-handoff U10): a
 // `project_proposals` row (migration 0071). Its ref is {topic: "", id}. Its source (`from`) is an MCP client, which has
-// no squad doc (`mcp:<client>`), or a role of a squad in another project (`squad:<project>/<topic>:<role>`, proposal-home U2).
+// no squad doc (`mcp:<client>`), a role of a squad in another project (`squad:<project>/<topic>:<role>`, proposal-home U2),
+// or the loop's Linear watch (`linear`, linear-watch U2: squad/linear-proposals.ts files and withdraws those).
 //   fileProjectProposal(store, project, fields, from)   file one, or replace the source's open one with the same slug
 //   proposalTarget(db, own, repo, named)                 the project a role's propose-squad belongs to, or null: its own squad
-//   squadSource(from) · proposerName(from)               a squad source's parts · the source as the cards and the brief name it
+//   squadSource(from) · proposerName(from)               a squad source's parts · the source as the cards name it
+//   proposerLabel(from)                                  the same, with " (MCP)" after a client (the text board, the brief)
 //   openProjectProposals(db, project)                    the open ones
 //   listedProjectProposals(db, project)                  the open ones with no pending dismiss (the board's cards, the brief)
 //   clientProposals(db, project, from, since)            one client's: open ones, and those spawned or dismissed since (U11)
 //   projectProposal(db, project, id)                     one by id
 //   startProjectProposal(store, project, id, started)    the squad-start fulfiller's part: spawned as the started topic
 //   dismissProjectProposal(store, project, id, why)      the proposal-dismiss fulfiller's part: dismissed with the why
+//   withdrawProjectProposal(store, project, id, why)     the loop takes an open one back (migration 0075): only `linear` ones
 // Only the board's Start box starts one, where the operator reads the text: an MCP start with its ref is refused
 // (bin/board/operator-writes.ts). Nothing here tells a Lead: the squad-start and proposal-dismiss fulfillers tell a
 // squad source's Lead.
@@ -22,13 +25,16 @@ import { repoKey } from "../../board/needs-rules.ts";
 
 export type ProjectProposal = {
   project: string; id: string; from: string; slug: string | null; framing: string; type: string; start: string | null;
-  autonomy: string; status: "proposed" | "spawned" | "dismissed"; spawned_as: string | null; why: string | null;
+  autonomy: string; status: "proposed" | "spawned" | "dismissed" | "withdrawn"; spawned_as: string | null; why: string | null;
   created_at: number; updated_at: number;
 };
 export type ProposalInput = { framing: string; slug?: string; type?: string; start?: string; autonomy?: string };
 
 export const PROJECT_PROPOSALS_OPEN_MAX = 10;
 const MCP_FROM = /^mcp:[a-z0-9-]{1,40}$/;
+// The Linear watch's source, and the name the cards give it. A client name is lower case, so no client is "Linear".
+export const LINEAR_FROM = "linear";
+export const LINEAR_NAME = "Linear";
 const SQUAD_FROM = /^squad:([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+):(lead|thinker(?:-[A-Za-z0-9._-]+)?)$/;
 // Characters the operator could not see on the card: everything Unicode draws as nothing (tags, variation selectors,
 // zero-width marks, the soft hyphen, Hangul fillers, the BOM) and the bidi controls. An emoji loses its U+FE0F.
@@ -51,10 +57,14 @@ export function squadSource(from: string): { project: string; topic: string; rol
   const m = from.match(SQUAD_FROM);
   return m ? { project: m[1], topic: m[2], role: m[3] } : null;
 }
-// `<project>/<topic> <role>` for a squad, else the bare client name (no "/": a client name cannot hold one).
+// `<project>/<topic> <role>` for a squad, `Linear` for the Linear watch, else the bare client name (no "/": a client
+// name cannot hold one).
 export function proposerName(from: string): string {
   const s = squadSource(from);
-  return s ? `${s.project}/${s.topic} ${s.role}` : from.replace(/^mcp:/, "");
+  return s ? `${s.project}/${s.topic} ${s.role}` : from === LINEAR_FROM ? LINEAR_NAME : from.replace(/^mcp:/, "");
+}
+export function proposerLabel(from: string): string {
+  return MCP_FROM.test(from) ? `${proposerName(from)} (MCP)` : proposerName(from);
 }
 
 // Where a squad role's proposal for `repo` belongs (`-` already resolved to the squad's repo). `named` (--project) says
@@ -89,7 +99,7 @@ export function cleanFraming(text: string): string {
 
 // A start or dismiss the board filed for it and the loop has not done yet (operator-writes.ts and board-server.ts
 // refuse a second one; a replace waits too, so the text the operator acts on is the text they saw).
-function pending(s: Store, project: string, id: string): string | null {
+export function proposalPending(s: Store, project: string, id: string): string | null {
   const r = s.db.query(`SELECT kind FROM requests WHERE kind IN ('squad-start', 'proposal-dismiss') AND project = ? AND done_at IS NULL
     AND ((kind = 'squad-start' AND json_extract(payload, '$.proposal.topic') = '' AND json_extract(payload, '$.proposal.id') = ?)
       OR (kind = 'proposal-dismiss' AND squad = '' AND json_extract(payload, '$.id') = ?)) LIMIT 1`).get(project, id, id) as { kind: string } | null;
@@ -98,7 +108,7 @@ function pending(s: Store, project: string, id: string): string | null {
 
 export function fileProjectProposal(store: Store, project: string, fields: ProposalInput, from: string):
   { error: string } | { id: string; status: "proposed"; replaced: boolean } {
-  if (!MCP_FROM.test(from) && !SQUAD_FROM.test(from))
+  if (!MCP_FROM.test(from) && !SQUAD_FROM.test(from) && from !== LINEAR_FROM)
     return { error: `a project-level proposal is filed by an MCP client (mcp:<client>) or a squad role (squad:<project>/<topic>:<role>), not '${from}'` };
   if (typeof fields?.framing !== "string") return { error: "say what the squad should do: the text is empty" };
   const framing = cleanFraming(fields.framing);
@@ -120,7 +130,7 @@ export function fileProjectProposal(store: Store, project: string, fields: Propo
     const same = f.slug === undefined ? null : store.db.query(`SELECT id FROM project_proposals WHERE project = ? AND "from" = ? AND slug = ? AND status = 'proposed'`)
       .get(project, from, f.slug) as { id: string } | null;
     if (same) {
-      const busy = pending(store, project, same.id);
+      const busy = proposalPending(store, project, same.id);
       if (busy) return { error: `proposal ${same.id} is ${busy}: it cannot change now` };
       store.db.run(`UPDATE project_proposals SET slug = ?, framing = ?, type = ?, start = ?, autonomy = ?, updated_at = ? WHERE project = ? AND id = ?`,
         [...row, at, project, same.id]);
@@ -128,7 +138,7 @@ export function fileProjectProposal(store: Store, project: string, fields: Propo
     }
     const open = store.db.query(`SELECT id FROM project_proposals WHERE project = ? AND "from" = ? AND status = 'proposed' ${ORDER}`).all(project, from) as { id: string }[];
     if (open.length >= PROJECT_PROPOSALS_OPEN_MAX)
-      return { error: `at most ${PROJECT_PROPOSALS_OPEN_MAX} open proposals per ${squadSource(from) ? "squad role" : "client"} per project; ${open.map((r) => r.id).join(", ")} still wait on the operator` };
+      return { error: `at most ${PROJECT_PROPOSALS_OPEN_MAX} open proposals per ${squadSource(from) ? "squad role" : from === LINEAR_FROM ? "source" : "client"} per project; ${open.map((r) => r.id).join(", ")} still wait on the operator` };
     const n = store.db.query(`SELECT COALESCE(MAX(CAST(substr(id, 2) AS INTEGER)), 0) + 1 AS n FROM project_proposals WHERE project = ?`).get(project) as { n: number };
     const id = `c${n.n}`;
     store.db.run(`INSERT INTO project_proposals (${COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'proposed', NULL, NULL, ?, ?)`, [project, id, from, ...row, at, at]);
@@ -157,5 +167,19 @@ export function dismissProjectProposal(store: Store, project: string, id: string
     if (p.status === "spawned") return { error: `proposal ${id} is already spawned as ${p.spawned_as ?? "a squad"}` };
     store.db.run(`UPDATE project_proposals SET status = 'dismissed', why = ?, updated_at = ? WHERE project = ? AND id = ?`, [redact(why), now(), project, id]);
     return { dismissed: true as const };
+  });
+}
+
+// The loop takes back an open proposal whose reason went away (the Linear watch, squad/linear-proposals.ts): its card
+// leaves the board. Refused while the board's Start or Dismiss for it waits on the loop, and for one no longer open.
+export function withdrawProjectProposal(store: Store, project: string, id: string, why: string): { error: string } | { withdrawn: true } {
+  return store.tx(() => {
+    const p = projectProposal(store.db, project, id);
+    if (!p) return { error: `project ${project} has no proposal ${id}` };
+    if (p.status !== "proposed") return { error: `proposal ${id} is already ${p.status}` };
+    const busy = proposalPending(store, project, id);
+    if (busy) return { error: `proposal ${id} is ${busy}` };
+    store.db.run(`UPDATE project_proposals SET status = 'withdrawn', why = ?, updated_at = ? WHERE project = ? AND id = ?`, [redact(why), now(), project, id]);
+    return { withdrawn: true as const };
   });
 }
