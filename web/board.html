@@ -27,7 +27,7 @@ a{color:var(--blue)} button{font:inherit;color:inherit}
 @media (max-width:600px){.hdr h1{font-size:17px} .hdr .pick-btn{min-height:44px;min-width:44px;margin:-10px 0} .hdr .htitle{position:relative} .hdr .pick{position:static} .hdr .pick-menu{max-width:100%;margin-top:10px} .hdr .pick-menu .row{white-space:normal;overflow-wrap:anywhere} .hdr .plink{width:44px;height:44px;margin:-10px 0}}
 /* Phone header, two rows: project, GitHub logo and icon buttons, then the meta line, which takes over the "dev-studio" of the title. */
 .hdr .mcrumb{display:none}
-@media (max-width:600px){.bhdr{column-gap:4px;row-gap:2px} .bhdr .crumb,.bhdr>.sp,.bhdr>.ico .hlbl{display:none} .bhdr>.htitle{flex:1 1 auto} .bhdr.one>.htitle{flex:1 1 0} .bhdr .plink{margin:-10px} .bhdr>.meta{order:1;flex:0 0 100%} .bhdr .mcrumb{display:inline}
+@media (max-width:600px){.bhdr{column-gap:4px;row-gap:2px} .bhdr .crumb,.bhdr>.sp,.bhdr>.ico .hlbl{display:none} .bhdr>.htitle{flex:1 1 auto} .bhdr.one>.htitle{flex:1 1 0} .bhdr .plink{margin:-10px -4px -10px -10px} .bhdr>.meta{order:1;flex:0 0 100%} .bhdr .mcrumb{display:inline}
 .bhdr>.btn.sm.ico{position:relative;display:inline-flex;flex:none;align-items:center;justify-content:center;width:44px;height:44px;padding:0;font-size:16px} .bhdr>.fb-btn::before{content:"✎"} .bhdr>.btn.sm.ico.off{display:none}
 .bhdr>.ico .studio-dot,.bhdr>.ico .set-dot,.bhdr>.ico .msg-badge{position:absolute;top:2px;right:2px;margin:0} .bhdr>.ico .studio-work{position:absolute;right:4px;bottom:4px;width:7px;height:7px;overflow:hidden;border-radius:50%;background:var(--blue);font-size:0}}
 .sq-sec{margin:22px 0 0} .sq-sec>summary{cursor:pointer;font-size:15px;font-weight:600;margin-bottom:10px} .sq-sec>summary small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px}
@@ -6059,7 +6059,7 @@ function App() {
       <span class="meta">${crumbed && html`<span class="mcrumb">dev-studio${metaItems.length ? " · " : ""}</span>`}${metaItems.map((x, k) => html`<${React.Fragment} key=${k}>${k ? " · " : ""}${x}</${React.Fragment}>`)}</span>
       <span class="sp"></span>
       ${studioBtns}
-      ${(() => { const F = data.feedback || {}; return html`<button class=${"btn sm fb-btn ico" + (F.on ? "" : " off")} aria-label=${"Feedback" + (F.on && F.review > 0 ? ", " + F.review + " drafts to review" : "")} title=${F.on ? "Review the drafted GitHub issues for dev-studio (" + F.repo + ")" : "Feedback is off: turn it on in Settings → General; the notes are still kept"}
+      ${(() => { const F = data.feedback || {}; return html`<button class=${"btn sm fb-btn ico" + (F.on ? "" : " off")} aria-label=${"Feedback" + (!F.on ? " off" : F.review > 0 ? ", " + F.review + " drafts to review" : "")} title=${F.on ? "Review the drafted GitHub issues for dev-studio (" + F.repo + ")" : "Feedback is off: turn it on in Settings → General; the notes are still kept"}
         onClick=${() => setFeedbackOpen(true)}><span class="hlbl">Feedback</span>${F.on ? (F.review > 0 ? html`<span class="msg-badge" title=${F.review + " drafts to review"}>${F.review}</span>` : "") : " off"}</button>`; })()}
       ${data.project && html`<button class="btn sm set-open ico" aria-label=${"Settings" + (DD ? ", " + DD.title : "")} title=${"Limits and roles for " + data.project + (DD ? " · " + DD.title : "")} onClick=${() => { if (DD) location.hash = "#settings/doctor"; else openSettings(); }}>⚙<span class="hlbl"> Settings</span>${DD && html`<span class=${"set-dot " + DD.level}></span>`}</button>`}
     </div>

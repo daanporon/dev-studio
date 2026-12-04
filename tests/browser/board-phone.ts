@@ -462,7 +462,8 @@ for (const w of [375, 414]) {
 // meta line. `dev-studio-public` is not cut with Feedback off at 375 and 414, nor with Feedback on at 414.
 const HEADER = `(() => { const h = document.querySelector(".hdr"), q = (s) => h.querySelector(s), shown = (e) => !!e && e.getBoundingClientRect().width > 0, n = q(".pname");
   return { h: Math.round(h.getBoundingClientRect().height), crumb: shown(q(".crumb")), mcrumb: shown(q(".mcrumb")), cut: !n || n.scrollWidth > n.clientWidth,
-    btns: [...h.querySelectorAll(":scope > .btn")].filter(shown).map((e) => { const b = e.getBoundingClientRect(); return { label: e.getAttribute("aria-label"), w: Math.round(b.width), h: Math.round(b.height), top: Math.round(b.top) }; }),
+    btns: [...h.querySelectorAll(":scope > .btn")].filter(shown).map((e) => { const b = e.getBoundingClientRect(); return { label: e.getAttribute("aria-label"), w: Math.round(b.width), h: Math.round(b.height), top: Math.round(b.top), left: b.left, words: [...e.querySelectorAll(".hlbl")].some(shown), icon: getComputedStyle(e, "::before").content, fb: e.classList.contains("fb-btn") }; }),
+    logoRight: q(".plink").getBoundingClientRect().right,
     top: Math.round(q(".htitle").getBoundingClientRect().top), docW: document.documentElement.scrollWidth, vw: document.documentElement.clientWidth }; })()`;
 for (const w of [375, 414]) for (const [name, project] of [["public", "dev-studio-public"], ["long", "a-much-longer-project-name-than-fits-a-phone"]]) for (const on of [false, true]) {
   const ctx = await browser.newContext({ viewport: { width: w, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
@@ -479,6 +480,8 @@ for (const w of [375, 414]) for (const [name, project] of [["public", "dev-studi
   need(!m.crumb && m.mcrumb, "the dev-studio crumb is not moved to the meta line");
   need(m.btns.length === (on ? 3 : 2), "wrong header buttons");
   need(m.btns.every((b: any) => b.w === 44 && b.h === 44 && b.label && Math.abs(b.top - m.top) <= 12), "a header button is not a labelled 44x44 box on the title row");
+  need(m.btns.every((b: any) => !b.words && (!b.fb || b.icon.includes("✎"))), "a header button is not icon only");
+  need(m.btns.every((b: any) => b.left >= m.logoRight - 0.5), "the GitHub logo overlaps a header button");
   need(m.docW <= m.vw, "sticks out past the right edge");
   if (name === "public" && (!on || w === 414)) need(!m.cut, "the project name is cut");
   console.log(`ok   ${key}: height ${m.h} cut ${m.cut}`);
