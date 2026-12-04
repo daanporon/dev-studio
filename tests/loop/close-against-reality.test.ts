@@ -12,11 +12,13 @@ import { DIRS, load, type Action, type Reconciler } from "../../bin/loop/core/pl
 import { Loop } from "../../bin/loop/core/tick.ts";
 import { claudeTmpDir, procsUnder } from "../../bin/loop/io/tidy.ts";
 import { bootTime, CLK_TCK, parseStat } from "../../bin/loop/io/proc.ts";
-import { decide, reality } from "../../bin/loop/core/decide.ts";
+import { decide, reality, staleWorkingAt } from "../../bin/loop/core/decide.ts";
 import { stopRetry } from "../../bin/loop/squad/close-drift.ts";
 import { dispatchRuns, presence } from "../../bin/loop/observers/orca.ts";
 import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
-import { rmRefusal } from "../../bin/loop/fulfil/close.ts";
+import close, { rmRefusal } from "../../bin/loop/fulfil/close.ts";
+import { lastStopSent } from "../../bin/loop/squad/member-state.ts";
+import type { Exec } from "../../bin/loop/core/actuator.ts";
 import type { TickCtx } from "../../bin/loop/core/plugins.ts";
 
 const T = 1_800_000_000;
@@ -343,5 +345,64 @@ describe("close tidies the worktree (host-disk-cleanup U1)", () => {
     expect(r.steps).toEqual([]);
     expect(existsSync(r.log)).toBe(false);
     expect(existsSync(r.temp)).toBe(true);
+  });
+});
+
+// slow-archiving-investigation U1: the close's remove reads the agent gone as the decider does. A close stop
+// records when its call went out, so the first walk read after it that finds no agent proves the agent gone
+// (walkedGone), even while Orca's old dispatch still holds presence at running; the remove that sends is not
+// dropped as `stale: presence running` (main dropped it, then waited 6 min to try again).
+describe("the close's remove reads the agent gone like the decider", () => {
+  const WT = (d: string) => `r::${d}`;
+  function closing() {
+    const s = fixture({ status: "done", want: "gone" });
+    s.upsert("config", { project: "p", file: "limits.conf", key: "archive_debrief_min" }, { value: "0", observed_at: T });   // no debrief hold
+    const dir = mkdtempSync(join(tmpdir(), "u1-close-")); roots.push(dir);
+    const m = member(s, "lead", WT(dir), { placed_at: T - 7200, gen: "g1" });
+    // Orca still lists the old dispatch (presence running); the walk finds no agent since T - 50.
+    s.upsert("observed_workers", { project: "p", wt: WT(dir) }, { presence: "running", walk: "none", walk_none_at: T - 50, account_at: T - 10, observed_at: T });
+    const stop = (at: number, payload: Row) => s.db.run("INSERT INTO events (at, project, squad, member, kind, payload) VALUES (?, 'p', 'one', ?, 'member_closed', ?)", [at, WT(dir), JSON.stringify({ id: m.id, why: "archived", phase: "stop", ...payload })]);
+    const x = (now = T) => ({ ...ctx(s, now), act: {} }) as unknown as Exec;
+    return { s, m, dir, stop, x };
+  }
+
+  test("a walk read after the close stop finds no agent: the decider sends the remove and close.ts keeps it", () => {
+    const { s, m, stop, x } = closing();
+    // Before the stop: the loop has not stopped it and the walk's no-agent run is younger than GONE_MIN.
+    expect(reality(s, m, T)).toBe("running");
+    expect(decide(ctx(s)).map((a) => (a.payload as Row).phase)).toEqual(["stop"]);
+    stop(T - 30, { sent_at: T - 30 });
+    expect(lastStopSent(s, m)).toBe(T - 30);
+    expect(reality(s, m, T)).toBe("none");
+    const acts = decide(ctx(s));
+    expect(acts.map((a) => [a.kind, (a.payload as Row).phase])).toEqual([["member.close", "remove"]]);
+    expect(close.stale!(acts[0], x())).toBe(false);
+  });
+
+  test("a walk that finds the agent again: the remove is still dropped as stale", () => {
+    const { s, m, dir, stop, x } = closing();
+    stop(T - 30, { sent_at: T - 30 });
+    const [remove] = decide(ctx(s));
+    expect((remove.payload as Row).phase).toBe("remove");
+    s.upsert("observed_workers", { project: "p", wt: WT(dir) }, { walk: "running", walk_none_at: null, account_at: T });
+    expect(reality(s, m, T)).toBe("running");
+    expect(close.stale!(remove, x())).toBe("agent running");
+  });
+
+  test("a walk read before the stop's call proves nothing; a close stop with no sent_at is skipped", () => {
+    const { s, m, stop } = closing();
+    stop(T - 5, { sent_at: T - 5 });   // the walk at T - 10 ran before the call went out
+    expect(reality(s, m, T)).toBe("running");
+    // An older event shape (no sent_at) newer than a member_stopped does not hide it.
+    s.event("member_stopped", { project: "p", squad: "one", member: String(m.wt), payload: { id: m.id, sent_at: T - 40 } });
+    stop(T - 20, {});
+    expect(lastStopSent(s, m)).toBe(T - 40);
+  });
+
+  test("a closed member is not a stale working one (staleWorkingAt)", () => {
+    const { s, m, stop } = closing();
+    expect(staleWorkingAt(s, m)).toBe(T - 50 + 180);
+    stop(T - 30, { sent_at: T - 30 });
+    expect(staleWorkingAt(s, m)).toBeNull();
   });
 });

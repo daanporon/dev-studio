@@ -1,6 +1,8 @@
-// archive-stuck-worktrees U1: a worktree removal close.ts dropped as stale (Orca still listed the stopped
-// agent's dispatch as live, so presence read running) is tried again under a new episode with backoff and
-// no cap, one Archive slow card from the third stale drop on, until the squad archives.
+// archive-stuck-worktrees U1: a worktree removal close.ts dropped as stale (the agent read present again at
+// the act) is tried again under a new episode with backoff and no cap, one Archive slow card from the third
+// stale drop on, until the squad archives.
+// slow-archiving-investigation U1: a close whose agent stops cleanly is removed on the first tick after a walk
+// read since the stop finds no agent, though Orca's old dispatch still holds presence at running.
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -66,7 +68,7 @@ describe("removeRetry: the backoff and the card", () => {
 });
 
 // The loop end to end on the fake Orca: the decider, the close fulfiller and the squad's archive.
-function rig() {
+function rig(o: { stopped?: boolean } = {}) {
   const t = mkdtempSync(join(tmpdir(), "rr-loop-")); roots.push(t);
   const S = join(t, "state"), wt = join(t, "wt"), bare = join(t, "remote.git");
   for (const f of ["bin", "conventions", "roles", "AGENTS.md"]) symlinkSync(join(REPO, f), join(t, f));
@@ -88,31 +90,59 @@ function rig() {
   s.upsert("squads", { project: "fx", topic: "t1" }, { want: "gone", want_at: wantAt, want_result: null });
   s.upsert("members", { id: lead.id }, { status: "running", want_at: wantAt });
   // The loop stopped the Lead (member_stopped), the walk since finds no agent, yet Orca still lists its dispatch.
-  s.event("member_stopped", { project: "fx", squad: "t1", member: "wtl", payload: { id: Number(lead.id), sent_at: T - 300 } });
+  if (o.stopped !== false) s.event("member_stopped", { project: "fx", squad: "t1", member: "wtl", payload: { id: Number(lead.id), sent_at: T - 300 } });
+  else {   // the close stops it itself: its Run and the coordinator pane it keeps
+    s.upsert("squads", { project: "fx", topic: "t1" }, { run_id: "run_t1" });
+    s.upsert("coordinators", { project: "fx", squad: "t1" }, { run_id: "run_t1", handle: "term_coord", created_at: T });
+  }
   s.upsert("observed_workers", { project: "fx", wt: "wtl" }, { presence: "running", walk: "none", state: "idle", account_at: T - 60, observed_at: T });
   s.upsert("observed_worktrees", { project: "fx", wt: "wtl" }, { path: wt, branch: "work", observed_at: T });
   const orca = new FakeBackend();
   const fulfillers = loaded.filter((f) => f.kinds);
   const act = new LoopActuator({ orca, fulfillers });
-  const loop = new Loop(s, { observers: [], reconcilers: [decider as Reconciler, ...loaded] }, act, { projects: () => ["fx"] }); loop.boot(T);
-  const tick = async (at: number) => { s.upsert("observed_workers", { project: "fx", wt: "wtl" }, { observed_at: at, account_at: at }); await loop.tick(at); await act.drain(); };
+  // `back`: the walk finds the agent again between the decider's remove and its act (as a remove replayed on a
+  // later tick can find it), so close.ts drops it as stale. Each tick's walk itself finds no agent.
+  const agent = { back: false };
+  const walkBack: Reconciler = { name: "walk-back", run: () => { if (agent.back) s.upsert("observed_workers", { project: "fx", wt: "wtl" }, { walk: "running" }); } };
+  const loop = new Loop(s, { observers: [], reconcilers: [decider as Reconciler, walkBack, ...loaded] }, act, { projects: () => ["fx"] }); loop.boot(T);
+  const tick = async (at: number) => { s.upsert("observed_workers", { project: "fx", wt: "wtl" }, { walk: "none", observed_at: at, account_at: at }); await loop.tick(at); await act.drain(); };
   const squad = () => s.db.query("SELECT status, want_result FROM squads WHERE project = 'fx' AND topic = 't1' ORDER BY id DESC").get() as Row;
   const cards = () => { const f = join(S, "fx", "alerts.json"); return existsSync(f) ? ((JSON.parse(readFileSync(f, "utf8")) as { alerts: Row[] }).alerts ?? []).filter((c) => c.kind === "archive_slow") : []; };
   const episode = () => s.get("episodes", { project: "fx", subject: `member:${lead.id}`, kind: "action:member.close" });
-  return { s, wt, orca, tick, squad, cards, episode };
+  return { s, wt, orca, tick, squad, cards, episode, agent, lead };
 }
 const loaded = await load<Fulfiller & Reconciler>(DIRS.fulfil);
 
+describe("a close whose agent stops cleanly archives within a minute", () => {
+  test("the close stop records sent_at; the next walk finds no agent; the remove runs at once though presence reads running", async () => {
+    const r = rig({ stopped: false });
+    await r.tick(T);
+    // The decider closes the running Lead: the stop goes out and records when.
+    expect(r.orca.of("worker-stop")).toHaveLength(1);
+    const closed = (r.s.db.query("SELECT payload FROM events WHERE kind = 'member_closed'").all() as { payload: string }[]).map((e) => JSON.parse(e.payload));
+    expect(closed).toEqual([{ id: Number(r.lead.id), why: "archived", phase: "stop", sent_at: T }]);
+    // Orca keeps the old dispatch (presence running); the first walk after the stop finds no agent.
+    await r.tick(T + 20);
+    expect(r.episode()).toMatchObject({ state: "done", result: "removed: clean, pushed" });
+    expect(String(r.episode()!.episode_key)).toMatch(/^close:remove:archived:[0-9]+$/);
+    expect(r.orca.of("worktree-rm")).toHaveLength(1);
+    expect(r.s.db.query("SELECT 1 FROM episodes WHERE result LIKE 'stale%'").get()).toBeNull();
+    await r.tick(T + 40); await r.tick(T + 60);
+    expect(r.squad().status).toBe("closed");
+  });
+});
+
 describe("a stale-dropped removal is retried until the squad archives", () => {
-  test("dropped stale while presence reads running; once it reads none the retry removes the tree and the squad closes", async () => {
+  test("dropped stale while the walk finds the agent again; once it does not, the retry removes the tree and the squad closes", async () => {
     const r = rig();
+    r.agent.back = true;
     await r.tick(T);
     const base = String(r.episode()!.episode_key);
     expect(base).toMatch(/^close:remove:archived:[0-9]+$/);
-    expect(r.episode()).toMatchObject({ episode_key: base, state: "dropped", result: "stale: presence running" });
+    expect(r.episode()).toMatchObject({ episode_key: base, state: "dropped", result: "stale: agent running" });
     expect(r.orca.of("worktree-rm")).toEqual([]);
-    // Orca settles the dispatch: presence reads none. Inside the wait nothing runs.
-    r.s.upsert("observed_workers", { project: "fx", wt: "wtl" }, { presence: "none" });
+    // The agent is gone for good. Inside the wait nothing runs.
+    r.agent.back = false;
     await r.tick(T + 300);
     expect(r.episode()!.episode_key).toBe(base);
     await r.tick(T + 361);
@@ -126,6 +156,7 @@ describe("a stale-dropped removal is retried until the squad archives", () => {
 
   test("five stale drops: a retry at each backoff time, exactly one card; then the retry archives and the card clears", async () => {
     const r = rig();
+    r.agent.back = true;
     let at = T;
     await r.tick(at);
     const base = String(r.episode()!.episode_key);
@@ -136,7 +167,7 @@ describe("a stale-dropped removal is retried until the squad archives", () => {
       expect(r.episode()!.episode_key).toBe(n === 1 ? base : `${base}:retry${n - 1}`);
       at += wait;
       await r.tick(at);
-      expect(r.episode()).toMatchObject({ episode_key: `${base}:retry${n}`, state: "dropped", result: "stale: presence running" });
+      expect(r.episode()).toMatchObject({ episode_key: `${base}:retry${n}`, state: "dropped", result: "stale: agent running" });
       ends.push(Number(r.episode()!.ended_at));
     }
     // Five stale drops so far (the base and four retries), 6, 12, 24 and 30 min apart.
@@ -146,11 +177,11 @@ describe("a stale-dropped removal is retried until the squad archives", () => {
     const card = r.cards()[0];
     expect(card).toMatchObject({ title: "t1 · lead: Archive slow: t1", squad: "t1", member: "wtl", options: ["Seen"] });
     expect(String(card.question)).toContain(r.wt);
-    expect(String(card.question)).toContain("presence running");
+    expect(String(card.question)).toContain("agent running");
     const alert = { kind: "archive_slow", member: "wtl", squad: "t1" };
     expect(alertGone(r.s, "fx", alert)).toBe(false);
-    // The fifth retry comes 30 min after the fourth; presence now reads none, so it removes the tree.
-    r.s.upsert("observed_workers", { project: "fx", wt: "wtl" }, { presence: "none" });
+    // The fifth retry comes 30 min after the fourth; the agent is gone for good, so it removes the tree.
+    r.agent.back = false;
     at += removeWaitS(r.s, "fx", 4);
     expect(removeWaitS(r.s, "fx", 4)).toBe(30 * 60);
     await r.tick(at);

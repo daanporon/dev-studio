@@ -6,8 +6,8 @@
 //                 check then sees no wt and archives.
 //   stopRetry     close.ts's stop reported done, yet the member still reads running: after one dispatch
 //                 read plus one walk, stop it again under a new episode; after 3 tries, one card.
-//   removeRetry   close.ts dropped the worktree removal as stale (Orca still lists the stopped agent's
-//                 dispatch as live, so presence reads running): try it again under a new episode, the
+//   removeRetry   close.ts dropped the worktree removal as stale (the agent read present again when it
+//                 was acted, by the decider's own reality()): try it again under a new episode, the
 //                 first time after one dispatch read plus one walk, then doubling up to REMOVE_WAIT_MAX_MIN.
 //                 No cap: a closing squad never gives up. From the third stale drop on, one card too.
 import { existsSync } from "node:fs";
