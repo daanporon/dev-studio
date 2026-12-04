@@ -687,14 +687,18 @@ test("a long squad switch menu is capped and scrolls, + Start squad stays in vie
   const css = readFileSync(join(root, "web/board.html"), "utf8");
   expect(css).toMatch(/\.chat-sqmenu\{[^}]*max-height:[^;}]+;[^}]*overflow-y:auto/);
   expect(css).toMatch(/\.chat-sqmenu \.chat-start\{[^}]*position:sticky/);
-  const many = Array.from({ length: 20 }, (_, i) => (i === 0 ? ALPHA : squad("s" + String(i).padStart(2, "0"), [])));
+  const others = Array.from({ length: 19 }, (_, i) => squad("s" + i, [member("thinker", "wt-s" + i)]));
+  const many = [...others, ALPHA];   // the shown squad is the last row
   const t = await open({ phone: true, wide: false }, {}, { squads: many });
   try {
     await t.squadChat("alpha");
     const seen: any[] = [];
     t.w.HTMLElement.prototype.scrollIntoView = function (this: any, o: any) { seen.push([this, o]); };
     await t.click(t.$(".chat-sqbtn"));
+    const rows = t.all('.chat-sqmenu [role="menuitemradio"]');
+    expect(rows.length).toBe(21);   // the Studio and 20 squads
     const checked = t.$('.chat-sqmenu [aria-checked="true"]');
+    expect(rows.at(-1)).toBe(checked);
     expect(checked.querySelector(".chat-swlabel").textContent).toBe("alpha");
     expect(seen.filter(([el]) => el === checked).map(([, o]) => o)).toEqual([{ block: "nearest" }]);
     expect(t.$(".chat-sqmenu").lastElementChild.textContent).toBe("+ Start squad");
