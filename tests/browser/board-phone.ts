@@ -487,6 +487,34 @@ for (const w of [390, 320]) for (const who of ["member", "studio"]) {
   console.log(`ok   ${key}: title ${Math.round(t.w)}x${Math.round(t.h)}`);
 }
 
+// chat-mode-squad-switching-fullscreen U21: keyboard up on a small sheet (iPhone Safari with a tab strip, 420 px), 12 lines typed:
+// the box scrolls inside a smaller cap and attach and Send stay on screen. Without the keyboard it still grows to 6 lines.
+const BOX = `(() => { const box = document.querySelector(".mbox.chat"), t = box.querySelector(".chat-in"), lh = parseFloat(getComputedStyle(t).lineHeight), B = box.getBoundingClientRect(), vh = window.visualViewport ? window.visualViewport.height : innerHeight;
+  const inside = (sel) => { const e = box.querySelector(sel).getBoundingClientRect(); return e.height > 0 && e.top >= B.top - 1 && e.bottom <= B.bottom + 1 && e.left >= 0 && e.right <= innerWidth && e.bottom <= vh + 1; };
+  return { lines: (t.clientHeight - 8) / lh, scrolls: t.scrollHeight > t.clientHeight, atCaret: t.scrollTop + t.clientHeight >= t.scrollHeight - lh / 2, gap: Math.round(t.scrollHeight - t.scrollTop - t.clientHeight), top: t.scrollTop, send: inside(".chat-send"), attach: inside(".chat-attach"),
+    tabs: box.querySelectorAll(".chat-tab").length, folded: !!box.querySelector(".chat-dock.folded"), kb: document.documentElement.classList.contains("kb-open"), sheet: Math.round(B.height), sendBottom: Math.round(box.querySelector(".chat-send").getBoundingClientRect().bottom) }; })()`;
+for (const kbh of [420, 280, 0]) {   // 280: too small for everything, so what is above the composer gives way
+  const ctx = await browser.newContext({ viewport: { width: 375, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  await ctx.addInitScript(KB_STUB);
+  const p = await ctx.newPage();
+  await p.route("**/api/**", (r: any) => (r.request().method() === "GET" ? r.continue() : r.abort()));
+  await p.goto(url!, { waitUntil: "networkidle" }); await p.waitForTimeout(1200);
+  const key = `375/${kbh ? `kb-${kbh}` : "no-kb"}-12-lines`;
+  if (!(await openChatOf("builder-platform")(p))) { breaks.push(`${key}: did not open`); await ctx.close(); continue; }
+  await p.locator(".chat-modal .chat-in").focus();
+  if (kbh) { await p.evaluate((h: number) => (window as any).__kb(h), kbh); await p.waitForTimeout(400); }
+  await p.keyboard.type(Array.from({ length: 12 }, (_, i) => `line ${i + 1}`).join("\n")); await p.waitForTimeout(400);   // Enter is a new line on touch
+  const b: any = await p.evaluate(BOX);
+  await p.screenshot({ path: join(OUT, `${key.replace("/", "-")}.png`), clip: { x: 0, y: 0, width: 375, height: kbh || 812 } });
+  await ctx.close();
+  const need = (ok: boolean, why: string) => { if (!ok) breaks.push(`${key}: ${why} ${JSON.stringify(b)}`); };
+  need(b.tabs >= 3 && b.folded, "not a chat with three member tabs and a folded question line");
+  need(b.scrolls && b.atCaret, "the box does not scroll with the caret in view");
+  need(b.send && b.attach, "Send or attach is not on screen");
+  if (kbh) need(b.kb && b.lines >= 2 && b.lines <= 4, "keyboard up: the box is not capped at about 3 lines");
+  else need(!b.kb && b.lines > 5.8 && b.lines < 6.8, "keyboard down: the box does not grow to 6 lines");
+  console.log(`${b.send && b.attach ? "ok  " : "FAIL"} ${key}: ${JSON.stringify(b)}`);
+}
 writeFileSync(join(OUT, "report.json"), JSON.stringify(report, null, 1));
 await browser.close(); fixture?.kill();
 for (const [k, r] of Object.entries<any>(report)) if (!k.includes("@")) console.log(`${r.opened ? "ok  " : "skip"} ${k}${r.kb ? `  keyboard: sheet=${r.kb.popup?.h} send=${r.kb.primary ? r.kb.primary.y + r.kb.primary.h : "-"} field=${r.kb.field ? r.kb.field.y + r.kb.field.h : "-"} kb-open=${r.kb.kb} · closed: sheet=${r.back.popup?.h}` : ""}${r.m ? `  popup=${r.m.popup ? r.m.popup.w + "x" + r.m.popup.h : "-"} small-inputs=${r.m.small}/${r.m.inputs} tiny-buttons=${r.m.tiny}/${r.m.btns} out=${r.m.out.length}` : ""}`);

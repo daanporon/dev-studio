@@ -899,6 +899,8 @@ window (not the browser's own full screen); ⤡ brings back the box. The board r
 this browser, so the next chat and a reload open the same way. On a phone the panel already fills the
 screen, so there is no button. While the chat or another popup is open on a phone, the board behind it
 does not scroll; closing it puts you back at the same place.
+With the keyboard up on a phone, the message box stops at about 3 lines (6 without it) and scrolls
+inside itself, so Send and the buttons under it stay on screen.
 
 **Full screen is the squad view.** On a window at least 900 px wide, a left column starts with **+ Start squad** and lists
 the same entries as the squad switcher, one click to switch. A long squad name wraps to two lines (hover for the full
