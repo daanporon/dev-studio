@@ -740,10 +740,14 @@ more than 14 days before the loop first saw it, becomes a proposed squad on the 
 Its text is the ticket's title, link, who assigned it and when, state, priority and description. Tickets you
 assigned yourself are left out, and so is a ticket that is already covered: a unit carries it, a squad's name is
 its id or its framing names it, or a proposal names it. **Start…** starts it like any proposal. **Dismiss**
-means it is never proposed again. When the ticket is reassigned, closed or picked up by a squad, the proposal
+means that board never proposes it again. When the ticket is reassigned, closed or picked up by a squad, the proposal
 leaves the board by itself, and comes back if the ticket is assigned to you again. A project has at most 10 open
-proposals from Linear; the rest wait for room. Watch a team from one project only: with two, the first by name
-gets the proposals.
+proposals from Linear; the rest wait for room.
+
+When two or more projects watch the same team, each of them gets the proposal. **Dismiss** is per board: the other
+boards keep theirs. **Start…** on one board takes the proposal off the others at their next check (within 10
+minutes), because a squad now carries the ticket. A ticket dismissed on every board that watches it does not come
+back.
 
 ### Board settings tabs
 
@@ -911,6 +915,11 @@ window (not the browser's own full screen); ⤡ brings back the box. The board r
 this browser, so the next chat and a reload open the same way. On a phone the panel already fills the
 screen, so there is no button. While the chat or another popup is open on a phone, the board behind it
 does not scroll; closing it puts you back at the same place.
+
+**On a phone: add the board to the Home Screen.** Open the board in Safari and pick Share › Add to Home
+Screen. It is offered under the project's name with the dark `>_` icon, and opens as its own app, without
+Safari's address bar or tab-group strip. Links to GitHub open in Safari. The app keeps its own saved
+settings (full screen, drafts, hidden finished units), separate from Safari's.
 
 **Full screen is the squad view.** On a window at least 900 px wide, a left column starts with **+ Start squad** and lists
 the same entries as the squad switcher, one click to switch. A long squad name wraps to two lines (hover for the full
@@ -1156,6 +1165,7 @@ bin/ds account add acct-c --agent codex           # a new Codex login
 bin/ds account add acct-d --dir /srv/logins/acct-d   # a folder that is already logged in
 bin/ds account default acct-b                     # the account a worker gets when nothing names one
 bin/ds account remove acct-c --agent codex        # off the list; its folder stays on disk
+bin/ds account login acct-b                       # log an account whose login ended in again
 bin/ds account move <account|label>               # copy a Claude account out of Orca's folder
 ```
 
@@ -1178,6 +1188,17 @@ used (a removed one too) are refused. An add that is not logged in within 30 min
   or `HOME` would move other tools' settings with it. Log in with Muse itself.
 
 On the board, **Add account** asks for the agent, a name and an optional existing folder.
+
+**Log an account in again.** When an account's login ends, its **login ended** card points here.
+`ds account login <account|label>` (`--agent <agent>` for a Codex account) opens the same login terminal as an
+add and follows it the same way, but logs in in a scratch folder: the account's own folder changes only when the
+new login is that account's. Then the new credentials (and, for Claude, the `oauthAccount` entry of its
+`.claude.json`; for the `system` account, `~/.claude.json`) replace the old ones, the login-ended hold ends by
+itself and the accounts are read again: `logged in again: <label>`. Signing in as anyone else fails, names the
+login it was (`that was <label>'s login, not <account>'s`) and changes nothing; so does a login that is not
+finished within 30 minutes. The scratch folder is removed either way. It is refused for a removed account, an
+agent with no login command (Muse), an account whose login id dev-studio has never read, while an add or login
+of the same account is running, and with `--host` or `--dir`.
 
 **`--dir`: a folder that is already logged in.** dev-studio uses the folder where it is. It never moves,
 copies, writes or deletes it. On the board, give its full path in **Existing folder**, or press **Add** on a

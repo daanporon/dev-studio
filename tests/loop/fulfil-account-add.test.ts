@@ -12,6 +12,7 @@ import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
 import { Loop } from "../../bin/loop/core/tick.ts";
 import { KINDS, type AccountKind } from "../../bin/lib/account-kinds/index.ts";
 import { MARKER } from "../../bin/lib/account-folder.ts";
+import { holdLogin, loginHold } from "../../bin/loop/capacity/login.ts";
 
 const T = 1_800_000_000;
 const URL = "https://claude.ai/oauth/authorize?code=true&client_id=made-up-client&state=abc123";
@@ -391,5 +392,179 @@ describe("account-add fulfiller: the Orca tab", () => {
     expect(result(r.s, id)).toMatchObject({ done: true, ok: true });
     expect(orca.of("terminal-close").map((c) => c.args)).toEqual([[h]]);
     expect(orca.of("terminal-create")).toHaveLength(1);
+  });
+});
+
+// way-relogin-board U1: `relogin: true` logs an existing account in again in a scratch folder and swaps the login in
+// only when it is the account's own.
+describe("account-add fulfiller: a login again (relogin)", () => {
+  const nologin: AccountKind = { ...device, agent: "fakenl", login: null };
+  beforeAll(() => { (KINDS as AccountKind[]).push(nologin); });
+  afterAll(() => { (KINDS as AccountKind[]).splice(KINDS.indexOf(nologin), 1); });
+  const OLD = '{"token":"old-made-up"}\n', NEW = '{"token":"new-made-up"}\n';
+  // An account added the usual way, then given distinct old credentials.
+  async function added(r: ReturnType<typeof rig>, name: string, uuid: string, at: number): Promise<string> {
+    const id = file(r.s, { name });
+    await r.tick(at);
+    const folder = String(result(r.s, id).folder);
+    logIn(folder, uuid);
+    writeFileSync(join(folder, ".credentials.json"), OLD, { mode: 0o600 });
+    await r.tick(at + 2);
+    expect(result(r.s, id)).toMatchObject({ done: true, ok: true, outcome: "added" });
+    r.refreshed.length = 0;
+    return folder;
+  }
+  const scratch = (r: ReturnType<typeof rig>, id: number) => join(r.state, "accounts", "claude", `.relogin-${id}`);
+  // The login in the scratch folder: its credentials and (with a uuid) the login id beside them.
+  const signIn = (folder: string, uuid: string | null) => {
+    if (uuid) writeFileSync(join(folder, ".claude.json"), JSON.stringify({ hasCompletedOnboarding: true, oauthAccount: { accountUuid: uuid, emailAddress: `${uuid}@example.test` } }));
+    writeFileSync(join(folder, ".credentials.json"), NEW);
+  };
+
+  test("the same login: credentials (0600) and oauthAccount swapped in, the hold ended, the scratch folder gone, one refresh", async () => {
+    const r = rig();
+    const folder = await added(r, "realp", "uuid-a", T);
+    writeFileSync(join(folder, ".claude.json"), JSON.stringify({ keepMe: 1, oauthAccount: { accountUuid: "uuid-a", emailAddress: "stale" } }));
+    holdLogin(r.s, { agent: "claude", account: "realp", from: "screen" }, T + 5);
+    expect(loginHold(r.s, "claude", "realp", T + 5)).not.toBeNull();
+    const id = file(r.s, { name: "realp", relogin: true });   // a taken name is the point of a relogin: not refused
+    await r.tick(T + 10);
+    const tmp = scratch(r, id);
+    expect(result(r.s, id)).toMatchObject({ done: false, state: "terminal_open", folder: tmp, account: "realp", label: "realp" });
+    expect(readFileSync(join(tmp, MARKER), "utf8").trim()).toBe(String(id));
+    expect(r.t.opened.at(-1)).toMatchObject({ folder: tmp, label: "ds-account-login claude:realp" });
+    expect(readFileSync(join(folder, ".credentials.json"), "utf8")).toBe(OLD);   // nothing written into the account yet
+    signIn(tmp, "uuid-a");
+    await r.tick(T + 12);
+    expect(result(r.s, id)).toMatchObject({ done: true, ok: true, outcome: "relogin", account: "realp", label: "realp", folder,
+      hold_cleared: true, text: "logged in again: realp" });
+    expect(readFileSync(join(folder, ".credentials.json"), "utf8")).toBe(NEW);
+    expect(statSync(join(folder, ".credentials.json")).mode & 0o777).toBe(0o600);
+    expect(JSON.parse(readFileSync(join(folder, ".claude.json"), "utf8"))).toEqual({ keepMe: 1, oauthAccount: { accountUuid: "uuid-a", emailAddress: "uuid-a@example.test" } });
+    expect(readdirSync(folder).filter((n) => n.startsWith(".ds-login-swap"))).toEqual([]);
+    expect(existsSync(tmp)).toBe(false);
+    expect(loginHold(r.s, "claude", "realp", T + 12)).toBeNull();
+    expect(r.refreshed).toEqual([r.state]);
+    expect(r.t.closed.at(-1)).toBe(`t${r.t.opened.length}`);
+    expect(rows(r.s)).toEqual([{ account: "realp", label: "realp", config_dir: folder, source: "ds", login_id: "uuid-a", removed_at: null }]);
+  });
+
+  test("no login hold: a usage limit on the account stays (only a live login hold ends)", async () => {
+    const r = rig();
+    await added(r, "realp", "uuid-a", T);
+    const limit = { project: "fx", subject: "limit|claude/realp", kind: "account" };
+    r.s.upsert("episodes", limit, { episode_key: "limit-1", state: "claude/realp", started_at: T, source: "loop", observed_at: T });
+    const id = file(r.s, { name: "realp", relogin: true });
+    await r.tick(T + 10);
+    signIn(scratch(r, id), "uuid-a");
+    await r.tick(T + 12);
+    expect(result(r.s, id)).toMatchObject({ ok: true, outcome: "relogin", hold_cleared: false });
+    expect(r.s.get("episodes", limit)).not.toBeNull();
+  });
+
+  test("another listed login: fails naming it, the account's folder byte for byte as it was, the scratch folder gone", async () => {
+    const r = rig();
+    const folder = await added(r, "realp", "uuid-a", T);
+    await added(r, "work", "uuid-w", T + 5);
+    const before = snapshot(folder), bytes = readdirSync(folder).filter((n) => statSync(join(folder, n)).isFile()).map((n) => [n, readFileSync(join(folder, n), "utf8")]);
+    const id = file(r.s, { name: "realp", relogin: true });
+    await r.tick(T + 10);
+    signIn(scratch(r, id), "uuid-w");
+    await r.tick(T + 12);
+    expect(result(r.s, id)).toMatchObject({ done: true, ok: false, error: "that was work's login, not realp's: nothing changed; sign in as realp" });
+    expect(snapshot(folder)).toEqual(before);
+    expect(readdirSync(folder).filter((n) => statSync(join(folder, n)).isFile()).map((n) => [n, readFileSync(join(folder, n), "utf8")])).toEqual(bytes);
+    expect(existsSync(scratch(r, id))).toBe(false);
+    expect(r.refreshed).toEqual([]);
+  });
+
+  test("an unknown login says a different login; none readable says it cannot tell (after the wait for the id)", async () => {
+    const r = rig();
+    const folder = await added(r, "realp", "uuid-a", T);
+    const before = snapshot(folder);
+    const a = file(r.s, { name: "realp", relogin: true });
+    await r.tick(T + 10);
+    signIn(scratch(r, a), "uuid-stranger");
+    await r.tick(T + 12);
+    expect(result(r.s, a)).toMatchObject({ ok: false, error: "a different login, not realp's: nothing changed; sign in as realp" });
+    const b = file(r.s, { name: "realp", relogin: true });
+    await r.tick(T + 20);
+    signIn(scratch(r, b), null);
+    await r.tick(T + 22);
+    expect(result(r.s, b)).toMatchObject({ done: false, state: "logged_in" });
+    await r.tick(T + 40);
+    expect(result(r.s, b)).toMatchObject({ done: true, ok: false, error: "cannot tell which login this is: nothing changed; sign in as realp again" });
+    expect(snapshot(folder)).toEqual(before);
+    expect(existsSync(scratch(r, a)) || existsSync(scratch(r, b))).toBe(false);
+  });
+
+  test("an account login file that is no JSON: refused before anything is written", async () => {
+    const r = rig();
+    const folder = await added(r, "realp", "uuid-a", T);
+    writeFileSync(join(folder, ".claude.json"), "{not json");
+    r.s.upsert("accounts", { agent: "claude", account: "realp" }, { login_id: "uuid-a" });
+    const before = snapshot(folder);
+    const id = file(r.s, { name: "realp", relogin: true });
+    await r.tick(T + 10);
+    signIn(scratch(r, id), "uuid-a");
+    await r.tick(T + 12);
+    expect(String(result(r.s, id).error)).toBe(`could not write the new login into ${folder}: ${join(folder, ".claude.json")} is not a JSON object: left as it is`);
+    expect(snapshot(folder)).toEqual(before);
+    expect(existsSync(scratch(r, id))).toBe(false);
+  });
+
+  test("the system login: ~/.claude's credentials and ~/.claude.json's oauthAccount swapped in", async () => {
+    const r = rig();
+    const id = file(r.s, { name: "system", relogin: true });
+    await r.tick(T);
+    signIn(scratch(r, id), "uuid-sys");
+    await r.tick(T + 2);
+    expect(result(r.s, id)).toMatchObject({ done: true, ok: true, outcome: "relogin", account: "system", text: "logged in again: system" });
+    expect(readFileSync(join(r.home, ".claude", ".credentials.json"), "utf8")).toBe(NEW);
+    expect(JSON.parse(readFileSync(join(r.home, ".claude.json"), "utf8"))).toMatchObject({ hasCompletedOnboarding: true, lastOnboardingVersion: "9.9.9",
+      oauthAccount: { accountUuid: "uuid-sys", emailAddress: "uuid-sys@example.test" } });
+    expect(existsSync(scratch(r, id))).toBe(false);
+  });
+
+  test("an unfinished login (the command ended, or the deadline) fails with nothing changed and removes the scratch folder", async () => {
+    const r = rig();
+    const folder = await added(r, "realp", "uuid-a", T);
+    const before = snapshot(folder);
+    const a = file(r.s, { name: "realp", relogin: true });
+    await r.tick(T + 10);
+    writeFileSync(join(scratch(r, a), ".ds-login-exit"), "1\n");
+    await r.tick(T + 12);
+    expect(result(r.s, a)).toMatchObject({ ok: false, error: "login not finished (the login command ended); nothing changed — log in again to try again" });
+    const b = file(r.s, { name: "realp", relogin: true });
+    await r.tick(T + 20);
+    await r.tick(T + 20 + DEADLINE_S);
+    expect(result(r.s, b)).toMatchObject({ ok: false, error: "login not finished; nothing changed — log in again to try again" });
+    expect(snapshot(folder)).toEqual(before);
+    expect(existsSync(scratch(r, a)) || existsSync(scratch(r, b))).toBe(false);
+  });
+
+  test("refused before any folder or terminal: unknown, removed, one-login, no login command, no login id, --host, --dir", async () => {
+    const r = rig();
+    await added(r, "realp", "uuid-a", T);
+    await added(r, "gone", "uuid-g", T + 3);
+    r.s.upsert("accounts", { agent: "claude", account: "gone" }, { removed_at: T + 5 });
+    await added(r, "blank", "uuid-b", T + 6);
+    r.s.upsert("accounts", { agent: "claude", account: "blank" }, { login_id: null });
+    rmSync(join(r.state, "accounts", "claude", "blank", ".claude.json"));
+    const opened = r.t.opened.length;
+    const cases: [Record<string, unknown>, string][] = [
+      [{ name: "nobody" }, "no claude account 'nobody' (ds account list)"],
+      [{ name: "gone" }, "claude:gone was removed"],
+      [{ agent: "fakeone", name: "default" }, "fakeone keeps one login for now"],
+      [{ agent: "fakenl", name: "default" }, "fakenl has no login command yet: log in again in a terminal"],
+      [{ name: "blank" }, "cannot check which login this is: blank has no known login id"],
+      [{ name: "realp", host: "s1" }, "a login again is made on main, in a scratch folder: leave out --host and --dir"],
+      [{ name: "realp", dir: "/home/me/x" }, "a login again is made on main, in a scratch folder: leave out --host and --dir"],
+    ];
+    const ids = cases.map(([p]) => file(r.s, { ...p, relogin: true }));
+    await r.tick(T + 10);
+    expect(ids.map((id) => result(r.s, id).error)).toEqual(cases.map((c) => c[1]));
+    expect(r.t.opened.length).toBe(opened);
+    expect(readdirSync(join(r.state, "accounts", "claude")).filter((n) => n.startsWith("."))).toEqual([]);
   });
 });
