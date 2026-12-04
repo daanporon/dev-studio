@@ -3304,7 +3304,7 @@ export function limitsJson(project: string, root = stateRoot()) {
 // A side's env values are the ones its last hello reported (hosts.env); `main_reads` is what main uses instead.
 function hostKeyRows(db: Db, host: string, reported: Record<string, string>) {
   const comments = new Map(db.all("SELECT key, value, comment FROM config WHERE project = '' AND file = 'limits.conf'").map((r) => [String(r.key), String(r.comment ?? "")]));
-  // Main's seats are its projects' max_builders (the General tab), so main has no `seats` to edit here.
+  // Main's seats are its projects' max_builders (Settings → Agents & nudges), so main has no `seats` to edit here.
   return hostKeys().filter((key) => !(host === SELF && key === "seats")).map((key) => {
     const env = limitEnv(key), fileOnly = FILE_ONLY_LIMITS.has(key), line = hostLine(db.s.db, host, key, env);
     const sideDefault = host !== SELF && line.source !== "host" ? SIDE_DEFAULTS[key] : undefined;

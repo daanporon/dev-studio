@@ -150,3 +150,16 @@ run("a link inside Settings keeps the drafts without asking, and a reload is war
   await p.go("#settings/doctor");
   expect([p.asked, p.title(), p.count()]).toEqual([[], "Doctor", "1 unsaved change"]);
 });
+
+run("Save and Discard wait while a save is in flight", async (p) => {
+  await p.open();
+  await p.edit("Review", "5");
+  p.w.fetch = () => new Promise(() => {});
+  await p.click(p.$("#settings .set-save"));
+  expect([p.$("#settings .set-save").disabled, p.$("#settings .set-discard").disabled]).toEqual([true, true]);
+});
+
+run("leaving a page loaded on a Settings address leaves a marked board entry", async (p) => {
+  await p.click(p.$("#settings .mclose"));
+  expect(p.w.history.state).toEqual({ dsUnder: true });
+}, { hash: "#settings/prs" });
