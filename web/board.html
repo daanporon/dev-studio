@@ -354,6 +354,7 @@ html{scrollbar-gutter:stable} html:has(.modal){overflow:hidden;overscroll-behavi
 .start-err{font-size:12px} .start-count{font-size:12px;margin-top:2px} .bad{color:var(--red)}
 @media (max-width:600px){.startsq{padding:0} .startsq .mbox{width:100%!important;height:100%;max-height:none;border:0;border-radius:0}}
 .chat-modal{z-index:55} .chat-modal:has(>.mbox.chat.full){padding:0} .mbox.chat.full{width:100%;max-width:none;height:100%;max-height:none;border:0;border-radius:0} .doc-modal{z-index:57} .mbox.chat{width:min(760px,100%);height:85vh} .chat-wrap{flex:1;min-height:120px;position:relative;display:flex;flex-direction:column}
+@media (min-width:601px){.mbox.chat.full>.mhd:first-child{padding-top:max(12px,env(safe-area-inset-top))}}
 .chat-log{flex:1;min-height:0;overflow:auto;padding:12px 16px;display:flex;flex-direction:column;gap:10px}
 .chat-turn{display:flex;flex-direction:column;font-size:13px;line-height:1.5;min-width:0} .chat-time{font:11px var(--mono);color:var(--dim);margin-top:3px}
 .chat-turn.op{align-items:flex-end} .chat-turn.op .bubble{max-width:80%;background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:8px 12px;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -4380,7 +4381,7 @@ function DependencyWait({ s, m, prerequisites, toast, close }) {
     } catch (e) { setError(e.message || String(e)); } finally { setBusy(false); }
   };
   return html`<div class="modal" onClick=${(e) => { if (backdropHit(e) && !busy) close(); }}><div class="mbox" role="dialog" aria-modal="true" aria-label=${"Dependency wait for " + m.label}>
-    <div class="mhead"><b>Pause role ${m.label} in ${s.label}/${s.topic}</b><button class="btn sm" disabled=${busy} onClick=${close}>Close</button></div>
+    <div class="mhd"><b>Pause role ${m.label} in ${s.label}/${s.topic}</b><span class="sp"></span><button class="btn sm mclose" disabled=${busy} onClick=${close}>Close</button></div>
     <div class="qbody"><p>Choose tracked prerequisites. Every prerequisite must finish and this role's unit holds and blocking rulings must be released before automatic resume. The role journals before its terminal closes.</p>
       ${refs.length ? refs.map((p, i) => html`<label key=${prerequisiteKey(p)} class="wait-option"><input type="checkbox" autoFocus=${i === 0} checked=${selected.has(prerequisiteKey(p))} disabled=${busy} onChange=${() => setSelected((old) => { const next = new Map(old), key = prerequisiteKey(p); next.has(key) ? next.delete(key) : next.set(key, p); return next; })}/><span>${p.label} · ${availableKeys.has(prerequisiteKey(p)) ? p.state || "unknown" : "no longer listed; still selected"}${p.hold ? " · held" : ""}</span></label>`) : html`<p>No tracked prerequisites yet.</p>`}</div>
     <div class="qfoot"><span class="err">${error}</span><span class="sp"></span><button class="btn pri" disabled=${busy || !selected.size} onClick=${send}>${busy ? "Recording…" : "Checkpoint and wait"}</button></div>
