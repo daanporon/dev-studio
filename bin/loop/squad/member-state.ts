@@ -9,6 +9,7 @@
 //                    stopped (U12: off Orca, one with a finish row of its generation). A view only.
 //   lastStart(m)     the newest start of this member the loop knows (placed_at, started), epoch s.
 //   walkedGone(w, t) a walk read after a stop's call at t found no agent (account-move-slow U2).
+//   lastStopSent(m)  when the newest loop stop of it went out: a restart's or a close's stop.
 //   startEpisode(m)  the start act's episode: stable across wish edits (a model write mid-start keeps
 //                    the call's retry id), new after each start, and new once a given-up start's wish
 //                    is written again.
@@ -65,11 +66,14 @@ export function walkedGone(w: Row | null | undefined, sentAt: number): boolean {
   return !!w && sentAt > 0 && w.walk === "none" && Number(w.account_at ?? 0) > sentAt;
 }
 
-// The `sent_at` of this member's newest stop the loop finished in its worktree (its `member_stopped`
-// event, found through events_kind_member).
+// The `sent_at` of this member's newest stop the loop finished in its worktree: its `member_stopped`
+// event (fulfil/member.ts), or a close's stop (fulfil/close.ts `member_closed {phase: stop}`, which
+// carries `sent_at` since slow-archiving-investigation U1; an older one without it is skipped). Found
+// through events_kind_member. `member_stopped` keeps its own meaning (a planned restart) for its other readers.
 export function lastStopSent(store: Store, m: Row): number {
-  const r = store.db.query(`SELECT json_extract(payload, '$.sent_at') AS s FROM events WHERE kind = 'member_stopped' AND project = ? AND squad = ?
-    AND member = ? AND json_extract(payload, '$.id') = ? ORDER BY id DESC LIMIT 1`).get(String(m.project), String(m.squad), String(m.wt ?? ""), Number(m.id)) as { s: number | null } | null;
+  const r = store.db.query(`SELECT json_extract(payload, '$.sent_at') AS s FROM events WHERE kind IN ('member_stopped', 'member_closed') AND project = ? AND squad = ?
+    AND member = ? AND json_extract(payload, '$.id') = ? AND (kind = 'member_stopped' OR json_extract(payload, '$.sent_at') IS NOT NULL)
+    ORDER BY id DESC LIMIT 1`).get(String(m.project), String(m.squad), String(m.wt ?? ""), Number(m.id)) as { s: number | null } | null;
   return Number(r?.s ?? 0) || 0;
 }
 
