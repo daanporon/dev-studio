@@ -866,7 +866,8 @@ for an open question; the button itself carries the other squads' total. Picking
 role there (from a Thinker you land on its Thinker, from a Lead on its Lead), else its Thinker, else its
 Lead, with that squad's own member tabs. The list ends with **+ Start squad**, which opens the board's Start
 squad dialog in front of the chat (on a host-wide board for the shown squad's project); closing it brings
-back the chat. Escape or a click elsewhere closes the list, not the panel.
+back the chat. A list taller than the screen scrolls, with **+ Start squad** kept in view at its bottom, and
+opens on the shown squad. Escape or a click elsewhere closes the list, not the panel.
 
 **Ask from the Chat panel.** For a squad (not the Studio, and not on the Overview tab, which has its own
 Questions box) the title has an **Ask** button, boxed, full screen or on a phone. It opens the Questions page
