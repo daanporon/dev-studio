@@ -135,6 +135,9 @@ export function limitValueProblem(key: string, val: string): string {
   } else if (key === "ticket_url") {
     const why = ticketUrlProblem(val);
     if (why) return why;
+  } else if (key === "linear_watch") {
+    // linear-watch U1: the Linear team keys whose tickets assigned to you the loop watches, comma-separated, or -.
+    if (val !== "-" && !/^[A-Za-z][A-Za-z0-9]*(,[A-Za-z][A-Za-z0-9]*)*$/.test(val)) return `linear_watch must be comma-separated Linear team keys such as PRD or PRD,OPS, or - (got '${val}')`;
   } else if (key === "tracker_assignee") {
     if (val !== "-" && !/^[A-Za-z0-9._+@-]+$/.test(val)) return `tracker_assignee must be a Linear email or display name without spaces, or - (got '${val}')`;
   } else {
