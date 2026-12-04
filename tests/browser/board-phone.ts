@@ -86,7 +86,8 @@ const MEASURE = `(() => {
   const crew = bv(".crew .m").map((e) => ({ head: e.classList.contains("head"), box: r(e) }));
   const docrows = bv(".docs .plan").map((e) => { const pl = e.querySelector(".pl"); return { box: r(e), lblH: pl ? Math.round(pl.getBoundingClientRect().height) : null, lblY: pl ? Math.round(pl.getBoundingClientRect().top) : null, restY: [...e.children].filter((c) => c !== pl && vis(c)).map((c) => Math.round(c.getBoundingClientRect().top)) }; });
   const badgeWraps = bv(".detail .badge, .detail .flag, .detail .pill, .detail .chip, .detail .ust").filter((e) => { const g = document.createRange(); g.selectNodeContents(e); return new Set([...g.getClientRects()].filter((q) => q.width > 0).map((q) => Math.round(q.top))).size > 1; }).map((e) => String(e.className).slice(0, 24) + "|" + e.textContent.trim().slice(0, 20));
-  return { needs, tiles, lnrow, sqrows, detail, crew, docrows, badgeWraps, headY: hd ? Math.round(hd.getBoundingClientRect().top) : null, tinyList, flowLefts, units, evs, menu, menuTiny, vw, vh, popup: r(box), docW: document.documentElement.scrollWidth, boxScrollW: box ? box.scrollWidth : null, inputs: inputs.length, small, fonts, btns: btns.length, tiny,
+  const title = (() => { const h = document.querySelector(".hdr h1"); if (!h) return null; const b = h.getBoundingClientRect(); return { h: Math.round(b.height), right: Math.round(b.right), text: h.textContent.trim() }; })();
+  return { title, needs, tiles, lnrow, sqrows, detail, crew, docrows, badgeWraps, headY: hd ? Math.round(hd.getBoundingClientRect().top) : null, tinyList, flowLefts, units, evs, menu, menuTiny, vw, vh, popup: r(box), docW: document.documentElement.scrollWidth, boxScrollW: box ? box.scrollWidth : null, inputs: inputs.length, small, fonts, btns: btns.length, tiny,
     close: r(close), primary: r(prim), foot: r(foot), settings, out };
 })()`;
 
@@ -372,6 +373,7 @@ for (const { size, v } of RUNS) {
     need(m.tiny === 0, `${m.tiny} of ${m.btns} buttons under 44 px: ${m.tinyList.join(" ; ")}`);
     need(m.small === 0, `${m.small} input(s) under 16 px (${m.fonts})`);
     if (v.name === "page") {
+      need(!!m.title && m.title.h < 32 && m.title.right <= m.vw, `the header title is not one line inside the screen ${JSON.stringify(m.title)}`);
       need(m.headY !== null && m.headY < m.vh, `the Needs you heading is at y=${m.headY}, not inside the first ${m.vh} px`);
       need(m.needs.length > 0, "no Needs-you rows");
       need(new Set(m.tiles.map((t: any) => t.y)).size <= Math.ceil(m.tiles.length / 3), `tiles are not three per row: tops ${m.tiles.map((t: any) => t.y)}`);
@@ -434,6 +436,26 @@ for (const { size, v } of RUNS) {
     const a = JSON.stringify(pick({ m })), c = JSON.stringify(pick(b));
     if (a !== c) breaks.push(`${key}: desktop differs from ${BASE}\n    now  ${a}\n    base ${c}`);
   }
+}
+
+// project-header-hierarchy-links U1: a long project name (the fixture's is short) is cut, so the title stays one line.
+for (const w of [375, 414]) {
+  const ctx = await browser.newContext({ viewport: { width: w, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const p = await ctx.newPage();
+  await p.route("**/api/**", (r: any) => (r.request().method() === "GET" ? r.continue() : r.abort()));
+  await p.route("**/board.json*", async (r: any) => { const res = await r.fetch(), j = await res.json(); j.project = "dev-studio-public"; j.boards = [{ label: "dev-studio-public", port: 1, running: true, current: true }, { label: "beta", port: 2, running: true, current: false }]; j.project_url = "https://github.com/example-owner/example-repo"; await r.fulfill({ response: res, json: j }); });
+  await p.goto(url!, { waitUntil: "networkidle" }); await p.waitForTimeout(1200);
+  const m: any = await p.evaluate(MEASURE);
+  await p.screenshot({ path: join(OUT, `${w}-long-project.png`) });
+  const menu: any = (await click(p, ".hdr .pick-btn")) ? await p.evaluate(`(() => { const e = document.querySelector(".hdr .pick-menu"), b = e && e.getBoundingClientRect(); return b && { left: Math.round(b.left), right: Math.round(b.right) }; })()`) : null;
+  await ctx.close();
+  const bad = `${w}/long-project: `;
+  if (!menu) breaks.push(bad + "the project menu did not open");
+  if (!m.title || !m.title.text.includes("dev-studio-public") || m.title.h >= 32 || m.title.right > m.vw) breaks.push(bad + `the header title is not one line inside the screen ${JSON.stringify(m.title)}`);
+  if (menu && (menu.left < 0 || menu.right > m.vw)) breaks.push(bad + `the project menu is not inside the screen ${JSON.stringify(menu)}`);
+  if (m.docW > m.vw || m.out.length) breaks.push(bad + `sticks out past the right edge: ${m.docW} ${m.out}`);
+  if (m.tiny) breaks.push(bad + `buttons under 44 px: ${m.tinyList.join(" ; ")}`);
+  console.log(`ok   ${w}/long-project: title ${JSON.stringify(m.title)}`);
 }
 
 // The chat title keeps its leading "Chat ·" on one unbroken line at 390 and 320 px (a squad member's and the Studio's).
