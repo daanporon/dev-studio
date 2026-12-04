@@ -30,20 +30,30 @@
 // (bin/link/protocol.ts). The add writes no accounts row: a login id an account on main already has ends "logged in
 // on <h> as <label>" and U18's sync links the folder to it; any other ends OK naming the `ds account add` to run on
 // main, after which the same sync links the side folder. Main never removes a side folder.
+//
+// `relogin: true` (way-relogin-board U1, `ds account login`, the board's Log in again): `name` is an existing account
+// (capacity/accounts.ts reloginTarget: listed, not removed, a kind with a login command, a known login id) whose
+// login ended. The same stages, in a scratch folder <accounts root>/<agent>/.relogin-<id> (never the account's own),
+// and a different last step: once the scratch folder holds credentials and its login id is the account's, the
+// credentials file and the kind's login keys go into the account's folder (account-folder.ts swapLogin), the login
+// hold ends (login.ts clearLogin, by `relogin`) and one forced accounts refresh runs: "logged in again: <label>".
+// Another login, or none readable, fails naming it and leaves the account's folder as it was. Every end of a relogin
+// removes its scratch folder (its marker names the request). Not with --host or --dir.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { finishRequest, requestActions, type Exec, type Fulfiller, type Result } from "../core/actuator.ts";
 import { payloadOf } from "../core/kinds.ts";
 import type { Action } from "../core/plugins.ts";
 import type { Row } from "../core/store.ts";
-import { addAccount } from "../capacity/accounts.ts";
+import { addAccount, loginOwner, reloginTarget } from "../capacity/accounts.ts";
+import { clearLogin, loginHold } from "../capacity/login.ts";
 import { refreshAccounts } from "./account-reset.ts";
 import { onSide, sideBackend, studioContract } from "../squad/backend.ts";
 import { addHostProblem } from "../squad/host-reach.ts";
 import { STUDIO_SQUAD } from "../squad/studio.ts";
 import { accountCheckOn, accountFolderOn } from "../../link/host-jobs.ts";
 import { findKind, type AccountKind } from "../../lib/account-kinds/index.ts";
-import { folderCheck, loginLine, makeAccountFolder, nameProblem, removeMadeFolder, type FolderCheck } from "../../lib/account-folder.ts";
+import { folderCheck, loginLine, makeAccountFolder, makeReloginFolder, nameProblem, removeMadeFolder, swapLogin, type FolderCheck } from "../../lib/account-folder.ts";
 import { clearLoginCode, takeLoginCode } from "../../lib/account-login-code.ts";
 
 export const DEADLINE_S = 1800;
@@ -51,6 +61,7 @@ const CHECK_S = 2;
 const NO_LINK_S = 20;     // no login link on the screen this long after the terminal opened: say so
 const LOGIN_ID_S = 10;    // credentials there but no login id yet: wait this long for the agent to write it
 export const NOT_FINISHED = "login not finished; the folder stays — add it with --dir or add again";
+export const RELOGIN_NOT_FINISHED = "login not finished; nothing changed — log in again to try again";
 export const NO_LINK = "no login link seen; log in in the terminal";
 export const PROMPT_BACK_S = 8;   // the paste prompt still up this long after the code was typed: not accepted
 export const NOT_ACCEPTED = "the code was not accepted: copy the code again and paste it";
@@ -123,9 +134,9 @@ export const studioTerminals: Terminals = {
   },
 };
 
-/** Where the operator finds the login terminal. */
-function where(t: LoginTerm, x: Exec): string {
-  if (t.via === "orca") return `an Orca tab "ds-account-add" in ${t.project}'s Studio worktree (${t.handle})`;
+/** Where the operator finds the login terminal (an Orca tab named `tab`). */
+function where(t: LoginTerm, x: Exec, tab: string): string {
+  if (t.via === "orca") return `an Orca tab "${tab}" in ${t.project}'s Studio worktree (${t.handle})`;
   const backend = t.host ? sideBackend(x.store, t.project, STUDIO_SQUAD) : studioContract(x.store, t.project)?.backend ?? "contract";
   const on = t.host ? ` on ${t.host}` : "";
   return backend === "tmux" ? `tmux -L ds-${t.project} attach${on} (terminal ${t.handle})` : `${backend} terminal ${t.handle} of ${t.project}${on}`;
@@ -143,7 +154,7 @@ export function accountAdd(opts: { terminals?: Terminals; refresh?: (root: strin
     kinds: ["account-add"],
     run: (ctx) => requestActions(ctx, ["account-add"]),
     async exec(a, x) {
-      const p = payloadOf<"account-add">(a), id = Number(p.request), env = envOf();
+      const p = payloadOf<"account-add">(a), id = Number(p.request), env = envOf(), relogin = p.relogin === true;
       const row = x.store.get("requests", { id }) as Row | null;
       if (!row) return { dropped: "no such request" };
       if (row.done_at != null) return { done: true, result: "already done" };
@@ -152,6 +163,7 @@ export function accountAdd(opts: { terminals?: Terminals; refresh?: (root: strin
       const end = async (ok: boolean, set: Rec): Promise<Result> => {
         if (rec.terminal) await terms.close(x, rec.terminal).catch(() => {});
         clearLoginCode(x.store.root, id);
+        if (relogin && rec.folder) removeMadeFolder(String(rec.folder), id);   // the scratch folder, done or not
         // The URL and a device code are kept only while the add runs (KTD9).
         const { url: _u, device_code: _d, ...kept } = rec;
         finishRequest(x.store, a, { ...kept, ...set, terminal: rec.terminal ?? null, state: ok ? "done" : "failed", ok }, x.now);
@@ -186,7 +198,35 @@ export function accountAdd(opts: { terminals?: Terminals; refresh?: (root: strin
         const text = res.outcome === "added" ? `added ${kind.agent}:${res.account}` : res.outcome === "back" ? `back as ${res.label}` : `already there as ${res.label}`;
         return end(true, { outcome: res.outcome, account: res.account, label: res.label, folder: res.folder, text });
       };
+      // A relogin's end, once the scratch folder holds a login: the swap only when it is the account's own login.
+      const again = async (folder: string, loginId: string | null): Promise<Result> => {
+        const t = reloginTarget(x.store, kind.agent, p.name, env);
+        if ("error" in t) return fail(t.error);
+        if (!loginId) return fail(`cannot tell which login this is: nothing changed; sign in as ${t.label} again`);
+        if (loginId !== t.loginId) {
+          const other = loginOwner(x.store, kind.agent, loginId, env);
+          return fail(`${other ? `that was ${other}'s login` : "a different login"}, not ${t.label}'s: nothing changed; sign in as ${t.label}`);
+        }
+        try { swapLogin(kind, folder, t.folder, t.system, env); }
+        catch (e) { return fail(`could not write the new login into ${t.folder}: ${(e as Error).message}`); }
+        // Only a live login hold ends: clearLogin also lifts the account's limit and credits holds, which a login does not fix.
+        const held = loginHold(x.store, kind.agent, t.account, x.now) !== null;
+        if (held) clearLogin(x.store, kind.agent, t.account, "relogin", x.now);
+        return end(true, { outcome: "relogin", account: t.account, label: t.label, folder: t.folder, hold_cleared: held, text: `logged in again: ${t.label}` });
+      };
+      const unfinished = (why: string | null, folder: string) => relogin
+        ? why ? `login not finished (${why}); nothing changed — log in again to try again` : RELOGIN_NOT_FINISHED
+        : why ? `login not finished (${why}); the folder stays: ${folder}` : `${NOT_FINISHED}: ${folder}`;
+      const tab = relogin ? "ds-account-login" : "ds-account-add";
 
+      if (!rec.state && relogin) {
+        if (p.host || p.dir) return fail("a login again is made on main, in a scratch folder: leave out --host and --dir");
+        const t = reloginTarget(x.store, kind.agent, p.name, env);
+        if ("error" in t) return fail(t.error);
+        let folder: string;
+        try { folder = makeReloginFolder(kind, id, env); } catch (e) { return fail((e as Error).message); }
+        save({ state: "folder_ready", folder, started_at: x.now, account: t.account, label: t.label, text: `logging in again: ${t.label}` });
+      }
       if (!rec.state) {
         const bad = nameProblem(p.name, (x.store.db.query("SELECT account FROM accounts WHERE agent = ?").all(kind.agent) as Row[]).map((r) => String(r.account)));
         if (bad) return fail(bad);
@@ -208,20 +248,22 @@ export function accountAdd(opts: { terminals?: Terminals; refresh?: (root: strin
       const line = loginLine(kind, folder);
       if (rec.state === "opening") {
         // A restart while the terminal was being opened: it may be open, so never a second one.
-        save({ ...rec, state: "terminal_open", terminal: null, line, text: `the login terminal may have opened before a loop restart (look for a ds-account-add terminal); else run this login yourself: ${line}` });
+        save({ ...rec, state: "terminal_open", terminal: null, line, text: `the login terminal may have opened before a loop restart (look for a ${tab} terminal); else run this login yourself: ${line}` });
       }
       if (rec.state === "folder_ready") {
         save({ ...rec, state: "opening" });
-        const t = a.project ? await terms.open(x, a.project, { id, folder, line, label: `ds-account-add ${kind.agent}:${p.name}`, ...(host ? { host } : {}) }) : null;
+        const t = a.project ? await terms.open(x, a.project, { id, folder, line, label: `${tab} ${kind.agent}:${p.name}`, ...(host ? { host } : {}) }) : null;
         if (t && "error" in t) return fail(`could not open the login terminal: ${t.error}`);
         save({ ...rec, state: "terminal_open", terminal: t, opened_at: x.now,
-          text: t ? `login terminal open: ${where(t, x)}` : `no Studio terminal to open: run this login yourself: ${line}`,
+          text: t ? `login terminal open: ${where(t, x, tab)}` : `no Studio terminal to open: run this login yourself: ${line}`,
           ...(t ? {} : { line }) });
       }
-      return watch(x, id, kind, folder, rec, save, fail, finish, terms, check);
+      return watch(x, id, kind, folder, rec, save, fail, relogin ? again : finish, terms, check, (why) => unfinished(why, folder));
     },
     giveUp: (a, x, why) => {
-      clearLoginCode(x.store.root, Number(payloadOf<"account-add">(a).request));
+      const p = payloadOf<"account-add">(a), id = Number(p.request);
+      clearLoginCode(x.store.root, id);
+      if (p.relogin) { const f = parse(x.store.get("requests", { id })?.result).folder; if (f) removeMadeFolder(String(f), id); }
       finishRequest(x.store, a, { ok: false, state: "failed", error: why, text: why }, x.now);
       return true;
     },
@@ -229,10 +271,11 @@ export function accountAdd(opts: { terminals?: Terminals; refresh?: (root: strin
 }
 
 async function watch(x: Exec, id: number, kind: AccountKind, folder: string, rec: Rec, save: (r: Rec) => void, fail: (why: string) => Promise<Result>,
-  finish: (folder: string, loginId: string | null) => Promise<Result>, terms: Terminals, check: (folder: string, after: boolean) => Promise<FolderCheck>): Promise<Result> {
+  finish: (folder: string, loginId: string | null) => Promise<Result>, terms: Terminals, check: (folder: string, after: boolean) => Promise<FolderCheck>,
+  unfinished: (why: string | null) => string): Promise<Result> {
   // A side host not answering: wait for it until the deadline.
   const unanswered = (e: unknown): Promise<Result> | Result => x.now - Number(rec.started_at ?? x.now) >= DEADLINE_S
-    ? fail(`${NOT_FINISHED}: ${folder}`) : { wait: (e as Error).message, at: x.now + CHECK_S };
+    ? fail(unfinished(null)) : { wait: (e as Error).message, at: x.now + CHECK_S };
   let c: FolderCheck;
   try { c = await check(folder, false); } catch (e) { return unanswered(e); }
   if (c.creds) {
@@ -245,11 +288,11 @@ async function watch(x: Exec, id: number, kind: AccountKind, folder: string, rec
     try { done = await check(folder, true); } catch (e) { return unanswered(e); }
     return finish(folder, done.login_id);
   }
-  if (c.exit != null) return fail(`login not finished (the login command ended); the folder stays: ${folder}`);
-  if (x.now - Number(rec.started_at ?? x.now) >= DEADLINE_S) return fail(`${NOT_FINISHED}: ${folder}`);
+  if (c.exit != null) return fail(unfinished("the login command ended"));
+  if (x.now - Number(rec.started_at ?? x.now) >= DEADLINE_S) return fail(unfinished(null));
   if (rec.terminal && kind.login) {
     const screen = await terms.read(x, rec.terminal);
-    if (screen === null) return fail(`login not finished (the login terminal closed); the folder stays: ${folder}`);
+    if (screen === null) return fail(unfinished("the login terminal closed"));
     const seen = kind.login.read(screen);
     if (kind.login.flow === "paste" && rec.state === "code_typed") {
       // Only whether the prompt came back: this screen may hold the typed code.

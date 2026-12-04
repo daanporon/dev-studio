@@ -1149,6 +1149,7 @@ bin/ds account add acct-c --agent codex           # a new Codex login
 bin/ds account add acct-d --dir /srv/logins/acct-d   # a folder that is already logged in
 bin/ds account default acct-b                     # the account a worker gets when nothing names one
 bin/ds account remove acct-c --agent codex        # off the list; its folder stays on disk
+bin/ds account login acct-b                       # log an account whose login ended in again
 bin/ds account move <account|label>               # copy a Claude account out of Orca's folder
 ```
 
@@ -1171,6 +1172,17 @@ used (a removed one too) are refused. An add that is not logged in within 30 min
   or `HOME` would move other tools' settings with it. Log in with Muse itself.
 
 On the board, **Add account** asks for the agent, a name and an optional existing folder.
+
+**Log an account in again.** When an account's login ends, its **login ended** card points here.
+`ds account login <account|label>` (`--agent <agent>` for a Codex account) opens the same login terminal as an
+add and follows it the same way, but logs in in a scratch folder: the account's own folder changes only when the
+new login is that account's. Then the new credentials (and, for Claude, the `oauthAccount` entry of its
+`.claude.json`; for the `system` account, `~/.claude.json`) replace the old ones, the login-ended hold ends by
+itself and the accounts are read again: `logged in again: <label>`. Signing in as anyone else fails, names the
+login it was (`that was <label>'s login, not <account>'s`) and changes nothing; so does a login that is not
+finished within 30 minutes. The scratch folder is removed either way. It is refused for a removed account, an
+agent with no login command (Muse), an account whose login id dev-studio has never read, while an add or login
+of the same account is running, and with `--host` or `--dir`.
 
 **`--dir`: a folder that is already logged in.** dev-studio uses the folder where it is. It never moves,
 copies, writes or deletes it. On the board, give its full path in **Existing folder**, or press **Add** on a

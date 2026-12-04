@@ -61,7 +61,8 @@ export function scanFolders(env: Env): string[] {
       const profiles = join(orcaData(env), "claude-profiles");
       for (const id of subdirs(profiles)) add(kind, join(profiles, id, "home"), false);
     }
-    if (kind.multi) for (const n of subdirs(join(accountsRoot(env), kind.agent))) add(kind, join(accountsRoot(env), kind.agent, n), false);
+    // Not a dot folder: `.relogin-<request>` is a login again's scratch folder (fulfil/account-add.ts), no account's.
+    if (kind.multi) for (const n of subdirs(join(accountsRoot(env), kind.agent))) if (!n.startsWith(".")) add(kind, join(accountsRoot(env), kind.agent, n), false);
   }
   return out;
 }

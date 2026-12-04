@@ -36,6 +36,10 @@ export type AccountKind = {
   credentialsFile: string;
   /** The folder's login id, or null when it has none; never a token. `system` reads the system login's. */
   loginId(folder: string, system: boolean, env: Env): string | null;
+  /** The file beside the credentials that also holds the login (Claude: `.claude.json`, the system login's in $HOME)
+   *  and its keys a relogin copies over (`ds account login`, bin/lib/account-folder.ts swapLogin). Absent when the
+   *  credentials file is the whole login (Codex's auth.json). */
+  loginFile?: { path(folder: string, system: boolean, env: Env): string; keys: string[] };
   /** The login command, null until its unit lands it (Claude U5, Codex U11, Muse U12). */
   login: KindLogin | null;
   /** The agent's command and its start flags (an empty model or effort leaves its flag out). Its launch line,
