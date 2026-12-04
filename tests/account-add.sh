@@ -65,6 +65,24 @@ wait
 ck "follow failed: exit 1" "$(cat "$S/follow.rc")" "1"
 has "follow failed: the error" "$(cat "$S/follow.out")" "ds account add: login not finished"
 
+# way-relogin-board U1: `ds account login` refuses with nothing filed, and files a relogin request for a listed account.
+login() { rc=0; out="$("$ROOT/bin/ds" account login "$@" 2>&1)" || rc=$?; }
+mkdir -p "$S/acct-work" "$S/acct-blank"
+sql "INSERT INTO accounts (agent, account, label, config_dir, source, login_id, removed_at, observed_at) VALUES
+  ('claude', 'work', 'work', '$S/acct-work', 'ds', 'uuid-w', NULL, $now), ('claude', 'gone', 'gone', '$S/acct-work', 'ds', 'uuid-g', $now, $now),
+  ('claude', 'blank', 'blank', '$S/acct-blank', 'ds', NULL, NULL, $now)"
+before="$(requests)"
+login nobody;                      ck "login unknown: exit 2" "$rc" "2"; has "login unknown: nothing filed" "$out" "Nothing filed."
+login gone;                        ck "login removed: exit 2" "$rc" "2"
+login blank;                       ck "login no login id: exit 2" "$rc" "2"; has "login no login id" "$out" "blank has no known login id"
+login default --agent muse;        ck "login one-login agent: exit 2" "$rc" "2"
+login work --host s1;              ck "login --host: exit 2" "$rc" "2"; has "login --host" "$out" "leave out --host and --dir"
+login work --project nope;         ck "login unknown project: exit 2" "$rc" "2"; has "login unknown project" "$out" "no project 'nope'"
+ck "login refusals filed nothing" "$(requests)" "$before"
+login work --no-wait;              ck "login: filed" "$rc" "0"; has "login: filed" "$out" "Filed the login again of work (claude:work"
+ck "login: the request" "$(sql "SELECT json_extract(payload, '\$.project') || '|' || json_extract(payload, '\$.name') || '|' || json_extract(payload, '\$.relogin') FROM requests WHERE kind = 'account-add' AND json_extract(payload, '\$.relogin')")" "fx|work|1"
+login work --no-wait;              ck "login twice: exit 2" "$rc" "2"; has "login twice" "$out" "is already running (request"
+
 # The login line under sh: a fake claude sees the folder env and BROWSER=true; its exit code lands in the exit file.
 bin="$DS_STATE_PARENT/bin"; mkdir -p "$bin"
 cat > "$bin/claude" <<'EOF'

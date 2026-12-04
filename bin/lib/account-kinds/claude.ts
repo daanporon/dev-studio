@@ -16,6 +16,10 @@ export function jsonField(file: string, path: string[]): string | null {
   } catch { return null; }
 }
 
+/** A Claude folder's `.claude.json`: the system login's is in $HOME (DS_CLAUDE_SYSTEM_JSON_DIR in tests). */
+const claudeJson = (folder: string, system: boolean, env: Env): string =>
+  join(system ? env.DS_CLAUDE_SYSTEM_JSON_DIR || env.HOME || "" : folder, ".claude.json");
+
 const AUTHORIZE = /^https:\/\/claude\.(ai|com)\/\S*oauth\/authorize/;
 const ONBOARDING = ["hasCompletedOnboarding", "lastOnboardingVersion"];
 
@@ -51,8 +55,9 @@ export const claude: AccountKind = {
   links: ["projects", "plugins", "skills", "commands", "hooks", "history.jsonl", "file-history", "paste-cache",
     "plans", "tasks", "todos", "transcripts", "shell-snapshots", "session-env", "context-mode"],
   credentialsFile: ".credentials.json",
-  loginId: (folder: string, system: boolean, env: Env) =>
-    jsonField(join(system ? env.DS_CLAUDE_SYSTEM_JSON_DIR || env.HOME || "" : folder, ".claude.json"), ["oauthAccount", "accountUuid"]),
+  loginId: (folder: string, system: boolean, env: Env) => jsonField(claudeJson(folder, system, env), ["oauthAccount", "accountUuid"]),
+  // `oauthAccount` is the login's identity (its id, email, organization): a terminal /login rewrites it.
+  loginFile: { path: (folder, system, env) => claudeJson(folder, system, env), keys: ["oauthAccount"] },
   login: {
     command: ["claude", "auth", "login", "--claudeai"],
     flow: "paste",

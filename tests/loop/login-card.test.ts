@@ -62,7 +62,7 @@ function settle(s: Store, actions: Action[], at: number) {
 const pay = (a: Action) => a.payload as Row;
 
 describe("login card (claude-login-ended U3)", () => {
-  test("one card per held account: label, terminal, command, every member (the Studio too) and the two answers", async () => {
+  test("one card per held account: label, Log in again and its command, every member (the Studio too) and the two answers", async () => {
     const s = imported();
     onAcct(s, BUILDER); onAcct(s, LEAD);
     note(s, "login ended · CLAUDE_CONFIG_DIR=/home/user/.cfg/work");
@@ -74,31 +74,33 @@ describe("login card (claude-login-ended U3)", () => {
     expect((p.fields as Row).options).toEqual([LOGGED_IN, SWITCH_OFF]);
     expect((p.fields as Row).login).toEqual({ agent: "claude", account: ACCT });
     const text = String(p.text);
-    expect(text).toContain("CLAUDE_CONFIG_DIR=/home/user/.cfg/work claude /login");
+    expect(text).toContain("run `ds account login work` (or press Log in again on its Accounts row)");
+    expect(text).not.toContain("claude /login");
     expect(text).toContain("builder-u1-spike-loop-as-coordinator (demo)");
     expect(text).toContain("lead (demo)");
     expect(await tick(s, T + 60, OTHER)).toEqual([]);
   });
 
-  test("a stuck member is listed first, marked, and its terminal named", async () => {
+  test("a stuck member is listed first and marked", async () => {
     const s = imported();
     onAcct(s, BUILDER); onAcct(s, LEAD);
     note(s, "login ended · default config");
     const id = String((s.db.query("SELECT id FROM members WHERE wt = ?").get(BUILDER) as Row).id);
     s.db.run("INSERT INTO overrides (member, model, account, scope, set_by, set_at) VALUES (?, 'sonnet', ?, 'member', 'test', ?)", [id, ACCT, T]);
     const text = String(pay((await tick(s, T, OTHER))[0]).text);
-    expect(text).toContain("run /login in builder-u1-spike-loop-as-coordinator's terminal (or `claude /login`)");
     expect(text.indexOf("builder-u1")).toBeLessThan(text.indexOf("lead (demo)"));
     expect(text).toContain("builder-u1-spike-loop-as-coordinator (demo) — cannot move");
   });
 
-  test("a hold from a screen alone says to use that account's config dir; no label falls back to the key", async () => {
+  test("no label: the title falls back to the key and the command names the account id", async () => {
     const s = imported();
     onAcct(s, BUILDER, "● Not logged in · Please run /login");
     const p = pay((await tick(s, T, OTHER))[0]);
     expect(String(p.title)).toBe(`${KEY}: login ended`);
-    expect(String(p.text)).toContain("claude /login with that account's config dir");
-    expect(loginCommand(null)).toContain("config dir");
+    expect(String(p.text)).toContain(`run \`ds account login ${ACCT}\``);
+    expect(loginCommand("claude", "acct-1", "me@example.test", true)).toBe("ds account login me@example.test");
+    expect(loginCommand("claude", "acct-1", "me@example.test", false)).toBe("ds account login acct-1");   // a label two accounts share
+    expect(loginCommand("codex", "work", null, false)).toBe("ds account login work --agent codex");
   });
 
   test("a moved member keeps the card; when none is left it clears and one note says where they went", async () => {
