@@ -2,7 +2,7 @@
 // (linear-watch U2), read from the rows observers/linear-watch.ts keeps in observed_linear. The reconciler
 // (reconcilers/linear-proposals.ts) turns these into actions; the fulfiller (fulfil/linear-proposals.ts) checks them
 // again when it acts and files or withdraws the proposal (squad/project-proposals.ts, `from` = `linear`).
-//   targetOf(watching, team)           the project that watches the team: the first by label
+//   watches(watching, project, team)   whether the project's `linear_watch` names the team
 //   coverage(store) · covered(...)     what already covers a ticket
 //   linearBrief(row)                   the proposal's briefing
 //   linearActions(store, project)      the `linear.propose` and `linear.withdraw` actions the rows ask for now
@@ -10,14 +10,16 @@
 //
 // A ticket gets a proposal when its row has by_other 1, no gone_at, assigned_at at most 14 days before first_seen_at
 // (switching the watch on does not flood the board; a ticket held back by the cap or seen again later stays
-// eligible), and a team this project's `linear_watch` names (the first project by label when two name it); and when
-// nothing covers it. Covered: it is the ticketOf of a unit of any project; a squad of that name exists; a squad's
-// framing names it; a squad doc's proposed_squads entry (any status) has the slug as topic or names it in its framing;
-// a project proposal of any project (any status but withdrawn) has the slug or names it, except the open `linear`
-// proposal for this same ticket. "Names it" is a whole token, case ignored: no letter or digit before the id and no
-// digit after it, so OPS-123 does not cover OPS-12. A dismissed `linear` proposal covers its ticket for good.
+// eligible), and a team this project's `linear_watch` names (every project that names it gets its own proposal); and
+// when nothing covers it for that project. Covered: it is the ticketOf of a unit of any project; a squad of that name
+// exists; a squad's framing names it; a squad doc's proposed_squads entry (any status) has the slug as topic or names it
+// in its framing; a project proposal of any project (any status but withdrawn) has the slug or names it. Two kinds of
+// proposal do not count: the open `linear` proposal for this same ticket in this project, and another project's `linear`
+// proposal for it while that one is proposed or dismissed. So Dismiss is per board (it covers the ticket in its own
+// project for good), and a Start (`spawned`, or its squad) covers the ticket everywhere. "Names it" is a whole token,
+// case ignored: no letter or digit before the id and no digit after it, so OPS-123 does not cover OPS-12.
 //
-// An open `linear` proposal whose row is gone, no longer by_other, watched by another project now, or covered by
+// An open `linear` proposal whose row is gone, no longer by_other, not watched by its project now, or covered by
 // something else is withdrawn, so its card leaves; when the ticket comes back, a new proposal is filed. The open-
 // proposal cap (PROJECT_PROPOSALS_OPEN_MAX) holds: past it, the rest wait. The loop only reads Linear.
 import type { Action } from "../core/plugins.ts";
@@ -38,10 +40,9 @@ export type Observed = {
   first_seen_at: number; seen_at: number; gone_at: number | null;
 };
 
-/** The project whose `linear_watch` names the team, the first by label; null when none does. */
-export function targetOf(watching: Map<string, string[]>, team: string): string | null {
-  for (const [label, teams] of watching) if (teams.includes(team.toUpperCase())) return label;
-  return null;
+/** True when the project's `linear_watch` names the team. */
+export function watches(watching: Map<string, string[]>, project: string, team: string): boolean {
+  return watching.get(project)?.includes(team.toUpperCase()) ?? false;
 }
 
 /** True when `text` names `ticket` as a whole token, case ignored (as ticketOf parses keys). */
@@ -82,17 +83,23 @@ export function coverage(store: Store): Coverage {
   return { units, squads, topics, texts, proposals };
 }
 
-/** True when something covers the ticket; `except` is the open `linear` proposal for it, which does not count. */
-export function covered(c: Coverage, ticket: string, except?: { project: string; id: string }): boolean {
+/** True when something covers the ticket for `at.project`; `at.id` is that project's open `linear` proposal for it,
+ *  which does not count. Without `at`, every proposal counts. */
+export function covered(c: Coverage, ticket: string, at?: { project: string; id?: string }): boolean {
   const id = ticket.toUpperCase(), slug = ticket.toLowerCase();
   if (c.units.has(id) || c.squads.has(slug) || c.topics.has(slug)) return true;
   if (c.texts.some((t) => namesTicket(t, id))) return true;
-  return c.proposals.some((p) => !(except && p.project === except.project && p.id === except.id) && (p.slug === slug || namesTicket(p.framing, id)));
+  return c.proposals.some((p) => {
+    if (at && p.project === at.project && p.id === at.id) return false;
+    // Another board's card for this ticket, open or dismissed there, says nothing about this board.
+    if (at && p.project !== at.project && p.from === LINEAR_FROM && p.slug === slug && (p.status === "proposed" || p.status === "dismissed")) return false;
+    return p.slug === slug || namesTicket(p.framing, id);
+  });
 }
 
 /** by_other, open, fresh, and watched by this project (not yet asking whether something covers it). */
 export function eligible(r: Observed | null, project: string, watching: Map<string, string[]>, o: { fresh?: boolean } = {}): boolean {
-  if (!r || r.gone_at != null || Number(r.by_other) !== 1 || targetOf(watching, r.team) !== project) return false;
+  if (!r || r.gone_at != null || Number(r.by_other) !== 1 || !watches(watching, project, r.team)) return false;
   if (o.fresh === false) return true;
   return r.assigned_at != null && Number(r.assigned_at) >= Number(r.first_seen_at) - FRESH_DAYS * 86400;
 }
@@ -158,7 +165,7 @@ export function linearActions(store: Store, project: string): Action[] {
   for (const r of rows) {
     if (room <= 0) break;
     const slug = r.ticket.toLowerCase();
-    if (openSlugs.has(slug) || !eligible(r, project, watching) || covered(c(), r.ticket)) continue;
+    if (openSlugs.has(slug) || !eligible(r, project, watching) || covered(c(), r.ticket, { project })) continue;
     out.push({ project, squad: null, member: null, subject: subjectOf(r.ticket), kind: "linear.propose",
       episode: `after:${lastLinear(store, project, slug) ?? "none"}`, payload: { ticket: r.ticket } });
     room--;
@@ -175,7 +182,7 @@ export function proposeLinear(store: Store, project: string, ticket: string): Ou
   const slug = ticket.toLowerCase();
   const open = openLinear(store, project);
   if (open.some((p) => p.slug === slug)) return { dropped: `${ticket} has an open proposal` };
-  if (covered(coverage(store), ticket)) return { dropped: `${ticket} is covered` };
+  if (covered(coverage(store), ticket, { project })) return { dropped: `${ticket} is covered` };
   if (open.length >= PROJECT_PROPOSALS_OPEN_MAX) return { wait: `${PROJECT_PROPOSALS_OPEN_MAX} Linear proposals already wait on the operator` };
   const f = fileProjectProposal(store, project, { framing: linearBrief(r), slug, type: "feature", autonomy: "checkpoints" }, LINEAR_FROM);
   if ("error" in f) return { dropped: f.error };
