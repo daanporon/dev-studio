@@ -35,6 +35,11 @@ a{color:var(--blue)} button{font:inherit;color:inherit}
 .hdr .plink{display:flex;flex:none;align-items:center;justify-content:center;color:var(--mut)} .hdr .plink:hover{color:var(--fg)} .hdr .plink svg{width:16px;height:16px;fill:currentColor}
 /* Phone: a 44 px touch area on the picker and the logo; the negative margins keep the title line its own height. */
 @media (max-width:600px){.hdr h1{font-size:17px} .hdr .pick-btn{min-height:44px;min-width:44px;margin:-10px 0} .hdr .htitle{position:relative} .hdr .pick{position:static} .hdr .pick-menu{max-width:100%;margin-top:10px} .hdr .pick-menu .row{white-space:normal;overflow-wrap:anywhere} .hdr .plink{width:44px;height:44px;margin:-10px 0}}
+/* Phone header, two rows: project, GitHub logo and icon buttons, then the meta line, which takes over the "dev-studio" of the title. */
+.hdr .mcrumb{display:none}
+@media (max-width:600px){.bhdr{column-gap:4px;row-gap:2px} .bhdr .crumb,.bhdr>.sp,.bhdr>.ico .hlbl{display:none} .bhdr>.htitle{flex:1 1 auto} .bhdr.one>.htitle{flex:1 1 0} .bhdr .plink{margin:-10px -4px -10px -10px} .bhdr>.meta{order:1;flex:0 0 100%} .bhdr .mcrumb{display:inline}
+.bhdr>.btn.sm.ico{position:relative;display:inline-flex;flex:none;align-items:center;justify-content:center;width:44px;height:44px;padding:0;font-size:16px} .bhdr>.fb-btn::before{content:"✎"} .bhdr>.btn.sm.ico.off{display:none}
+.bhdr>.ico .studio-dot,.bhdr>.ico .set-dot,.bhdr>.ico .msg-badge{position:absolute;top:2px;right:2px;margin:0} .bhdr>.ico .studio-work{position:absolute;right:4px;bottom:4px;width:7px;height:7px;overflow:hidden;border-radius:50%;background:var(--blue);font-size:0}}
 .sq-sec{margin:22px 0 0} .sq-sec>summary{cursor:pointer;font-size:15px;font-weight:600;margin-bottom:10px} .sq-sec>summary small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px}
 .sqhead{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 14px;margin:22px 0 10px} .sqhead h2{margin:0}
 .sqctl{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
@@ -6074,12 +6079,19 @@ function App() {
     if (seen == null && st.reply_at != null) { lstore.set(k, st.reply_at); seen = st.reply_at; }
     const dot = st.reply_at != null && seen != null && st.reply_at > seen;
     const name = data.project ? "Studio" : "Studio · " + st.label;
-    return html`<button key=${"studio-" + st.label} class="btn sm studio-btn" disabled=${!st.adopted}
+    return html`<button key=${"studio-" + st.label} class=${"btn sm studio-btn" + (data.project ? " ico" : "")} aria-label=${name + (dot ? ", new reply" : "") + (st.working ? ", working" : "")} disabled=${!st.adopted}
       title=${st.adopted ? "Chat with this project's Studio" : "the loop has not adopted this project's Studio terminal yet — see the studio.adopt card"}
-      onClick=${() => openChat({ project: st.label, topic: "_studio", wt: st.wt, label: "Studio" })}>💬 ${name}${dot && html`<span class="studio-dot" title="new reply" aria-label="new reply"></span>`}${st.working && html`<span class="mut studio-work"> working</span>`}</button>`;
+      onClick=${() => openChat({ project: st.label, topic: "_studio", wt: st.wt, label: "Studio" })}>💬${data.project ? html`<span class="hlbl"> Studio</span>` : " " + name}${dot && html`<span class="studio-dot" title="new reply" aria-label="new reply"></span>`}${st.working && html`<span class="mut studio-work"> working</span>`}</button>`;
   });
   const openMachine = () => { setMachOpen(true); lstore.set("b:machine", true); setTimeout(() => { const el = document.getElementById("machine"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 50); };
   const DD = doctorDot(data.doctor);
+  // The title reads "dev-studio / <project>"; a phone hides that crumb and starts the meta line with "dev-studio" instead.
+  const crumbed = !!(data.project || (data.boards || []).some((b) => !b.current));
+  const metaItems = [
+    !M && data.live_worktrees != null && data.live_worktrees + " worktrees",
+    !M && data.capacity && data.capacity.count + " " + data.capacity.label,
+    data.spent_total && html`<span title="price-weighted tokens, all squads of the project, archived included">spent ≈${fmtTok(data.spent_total.spent)} since ${dayOf(data.spent_total.since)}</span>`,
+    !data.gh.ok && html`<span class="stale-dot" title="the loop's GitHub observer has no PR rows yet">no PR status yet</span>`].filter(Boolean);
   const openAccounts = () => { setAccOpen(true); lstore.set("b:accts", true); setTimeout(() => { const el = document.getElementById("accounts"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 50); };
   const GHT = githubTile(data.github);
   const FT = flowTiles(data.flow), openFlow = (stage) => setFlowFocus({ stage, n: Date.now() });
@@ -6092,20 +6104,17 @@ function App() {
   };
 
   return html`<div class=${"wrap" + (settingsOpen && data.project ? " set-on" : "")}>
-    <div class="hdr">
+    <div class=${"hdr bhdr" + (data.project ? " one" : "")}>
       <div class="htitle">
-        <h1>${data.project || (data.boards || []).some((b) => !b.current) ? html`<span class="crumb">dev-studio /</span> <${ProjectPicker} data=${data} />` : "dev-studio"}</h1>
+        <h1>${crumbed ? html`<span class="crumb">dev-studio /</span> <${ProjectPicker} data=${data} />` : "dev-studio"}</h1>
         <${RepoLink} data=${data} />
       </div>
-      <span class="meta">${[        !M && data.live_worktrees != null && data.live_worktrees + " worktrees",
-        !M && data.capacity && data.capacity.count + " " + data.capacity.label,
-        data.spent_total && html`<span title="price-weighted tokens, all squads of the project, archived included">spent ≈${fmtTok(data.spent_total.spent)} since ${dayOf(data.spent_total.since)}</span>`,
-        !data.gh.ok && html`<span class="stale-dot" title="the loop's GitHub observer has no PR rows yet">no PR status yet</span>`].filter(Boolean).map((x, k) => html`<${React.Fragment} key=${k}>${k ? " · " : ""}${x}</${React.Fragment}>`)}</span>
+      <span class="meta">${crumbed && html`<span class="mcrumb">dev-studio${metaItems.length ? " · " : ""}</span>`}${metaItems.map((x, k) => html`<${React.Fragment} key=${k}>${k ? " · " : ""}${x}</${React.Fragment}>`)}</span>
       <span class="sp"></span>
       ${studioBtns}
-      ${(() => { const F = data.feedback || {}; return html`<button class="btn sm fb-btn" title=${F.on ? "Review the drafted GitHub issues for dev-studio (" + F.repo + ")" : "Feedback is off: turn it on in Settings → General; the notes are still kept"}
-        onClick=${() => setFeedbackOpen(true)}>Feedback${F.on ? (F.review > 0 ? html`<span class="msg-badge" title=${F.review + " drafts to review"}>${F.review}</span>` : "") : " off"}</button>`; })()}
-      ${data.project && html`<button class="btn sm set-open" title=${"Limits and roles for " + data.project + (DD ? " · " + DD.title : "")} onClick=${() => { if (DD) location.hash = "#settings/doctor"; else openSettings(); }}>⚙ Settings${DD && html`<span class=${"set-dot " + DD.level}></span>`}</button>`}
+      ${(() => { const F = data.feedback || {}; return html`<button class=${"btn sm fb-btn ico" + (F.on ? "" : " off")} aria-label=${"Feedback" + (!F.on ? " off" : F.review > 0 ? ", " + F.review + " drafts to review" : "")} title=${F.on ? "Review the drafted GitHub issues for dev-studio (" + F.repo + ")" : "Feedback is off: turn it on in Settings → General; the notes are still kept"}
+        onClick=${() => setFeedbackOpen(true)}><span class="hlbl">Feedback</span>${F.on ? (F.review > 0 ? html`<span class="msg-badge" title=${F.review + " drafts to review"}>${F.review}</span>` : "") : " off"}</button>`; })()}
+      ${data.project && html`<button class="btn sm set-open ico" aria-label=${"Settings" + (DD ? ", " + DD.title : "")} title=${"Limits and roles for " + data.project + (DD ? " · " + DD.title : "")} onClick=${() => { if (DD) location.hash = "#settings/doctor"; else openSettings(); }}>⚙<span class="hlbl"> Settings</span>${DD && html`<span class=${"set-dot " + DD.level}></span>`}</button>`}
     </div>
 
     ${(data.project_controls ? (data.projects || []).filter((p) => !data.project || (p.pause && (p.pause.state !== "active" || p.pause.checkpoint))) : []).map((p) => html`<div class="dbar"><b>Project ${p.label}</b>${!data.project && html`<${PauseControls} target=${{ scope: "project", project: p.label }} pause=${p.pause} label=${"project " + p.label} toast=${setToast} />`}<${PauseInfo} pause=${p.pause} prerequisites=${data.prerequisites} /></div>`)}
