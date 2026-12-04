@@ -350,15 +350,21 @@ html{scrollbar-gutter:stable} html:has(.modal){overflow:hidden;overscroll-behavi
 .chat-keys{flex:1 1 100%;display:flex;gap:4px;overflow-x:auto;min-width:0;scrollbar-width:none} .chat-key{flex:0 0 auto;min-width:34px;min-height:32px;font:12px var(--mono)}
 .mbox.chat>.mhd{flex-wrap:nowrap}
 /* The full-screen squad view (U4): a grid over the box's own children, so the chat's rows stay its direct children. */
-.mbox.chat.view{--chat-side:240px;display:grid;grid-template-columns:var(--chat-side) minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto auto} .mbox.chat.view.with-panel{grid-template-columns:var(--chat-side) minmax(0,1fr) 280px} .mbox.chat.view.dock-full{grid-template-rows:auto auto 0 minmax(0,1fr) auto}
+.mbox.chat.view{--chat-side:240px;display:grid;grid-template-columns:var(--chat-side) minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto auto auto} .mbox.chat.view.with-panel{grid-template-columns:var(--chat-side) minmax(0,1fr) 280px} .mbox.chat.view.dock-full{grid-template-rows:auto auto 0 minmax(0,1fr) auto auto}
 .mbox.chat.view>*{grid-column:2;min-width:0} .mbox.chat.view>.mhd{grid-column:1/-1;grid-row:1} .mbox.chat.view>.chat-tabs{grid-row:2} .mbox.chat.view>.chat-wrap{grid-row:3} .mbox.chat.view>.chat-dock{grid-row:4;min-height:44px} .mbox.chat.view>.chat-dock.open{max-height:55vh} .mbox.chat.view>.qfoot{grid-row:5}
-.mbox.chat.view>.chat-side{grid-column:1;grid-row:2/-1;border-right:1px solid var(--line)} .mbox.chat.view>.chat-panel{grid-column:3;grid-row:2/-1;border-left:1px solid var(--line)} .chat-side,.chat-panel{min-height:0;overflow:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:6px;padding:8px} .chat-side>*,.chat-panel>*{flex:none}
+.mbox.chat.view>.chat-side{grid-column:1;grid-row:2/6;border-right:1px solid var(--line)} .mbox.chat.view>.chat-panel{grid-column:3;grid-row:2/6;border-left:1px solid var(--line)} .chat-side,.chat-panel{min-height:0;overflow:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:6px;padding:8px} .chat-side>*,.chat-panel>*{flex:none}
 .chat-side .chat-mi{min-height:36px;font:600 12px var(--mono)} .chat-side .chat-mi[aria-current="true"]{border-color:var(--line);background:var(--panel2)} .chat-side .chat-mi>.chat-ask{flex:none}
 .chat-askbtn{flex:none} .chat-panelbtn{flex:none} .mbox.chat .chat-panelbtn.on{background:var(--blue-bg);border-color:var(--blue);color:var(--blue)} .mbox.chat .chat-start{flex:none;color:var(--mut)}
 .chat-side .chat-mi>.chat-swlabel{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere;line-height:1.3}
-.mbox.chat.view>.chat-sizer{grid-column:2;grid-row:2/-1;justify-self:start;z-index:2;width:8px;margin-left:-4px;cursor:col-resize;touch-action:none;user-select:none} .chat-sizer:hover,.chat-sizer:focus-visible{background:var(--blue);opacity:.5;outline:0}
+.mbox.chat.view>.chat-sizer{grid-column:2;grid-row:2/6;justify-self:start;z-index:2;width:8px;margin-left:-4px;cursor:col-resize;touch-action:none;user-select:none} .chat-sizer:hover,.chat-sizer:focus-visible{background:var(--blue);opacity:.5;outline:0}
 .chat-panel .box{margin:0} .chat-unit{display:flex;align-items:center;gap:6px;min-width:0} .chat-ubtn{flex:1 1 0;display:flex;gap:6px;align-items:baseline;min-width:0;padding-left:0;padding-right:0;text-align:left;border-color:transparent;background:transparent} .chat-unum{flex:none;min-width:3.5ch;font:11px var(--mono);color:var(--dim)} .chat-utitle{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis} .chat-unit>.prchip,.chat-unit>.ust{flex:none;margin:0;white-space:nowrap} .chat-unit.fin .chat-utitle{color:var(--mut)} .chat-units h3{flex-wrap:wrap;align-items:center} .chat-otherprs .prchip{margin:0 6px 4px 0} .chat-mailrow{display:flex;align-items:center;justify-content:space-between;width:100%;border-color:transparent;background:transparent} .chat-onboard{align-self:flex-start}
-.chat-over .modal,.modal.lifted{z-index:56} .mbox.chat.view>.chat-ov{grid-row:3/-1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:12px 16px 20px} .chat-ov .flow-sec{margin:0 0 14px} .chat-ov .detail{border:0;padding:0;background:none} .chat-over .mbox.chat>.mhd{flex-wrap:wrap} #ask-dialog{z-index:58}
+.chat-over .modal,.modal.lifted{z-index:56} .mbox.chat.view>.chat-ov{grid-row:3/6;min-height:0;overflow:auto;overscroll-behavior:contain;padding:12px 16px 20px} .chat-ov .flow-sec{margin:0 0 14px} .chat-ov .detail{border:0;padding:0;background:none} .chat-over .mbox.chat>.mhd{flex-wrap:wrap} #ask-dialog{z-index:58}
+/* The full-screen view's accounts and machine bar (U19): the grid's last row, its detail panel above it. */
+.mbox.chat.view>.chat-status{grid-column:1/-1;grid-row:6;position:relative;min-width:0} .chat-sbar{display:flex;align-items:center;gap:6px;height:30px;padding:0 10px;border-top:1px solid var(--line);background:var(--panel);font:12px var(--mono);color:var(--mut);white-space:nowrap;overflow:hidden} .chat-sbar>*{flex:none} .chat-sbar>.sp{flex:1 0 0} .sb-lbl,.sb-k,.sb-asof{color:var(--dim)}
+.mbox .chat-chip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 7px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--mut);font:12px var(--mono);white-space:nowrap;cursor:pointer} .mbox .chat-chip:hover,.mbox .chat-chip[aria-expanded="true"]{border-color:var(--line);background:var(--panel2)} .chat-chip.off{opacity:.55}
+.sb-ic{color:var(--fg)} .sb-ic.claude{color:#e8825a} .sb-nm{max-width:130px;overflow:hidden;text-overflow:ellipsis;color:var(--fg)} .sb-slot{display:inline-flex;align-items:center;gap:4px} .chat-sbar .sb-reset{color:var(--dim)} .sb-v{color:var(--fg)} .sb-bar{display:inline-block;width:44px;height:6px;border-radius:3px;background:#23272f;overflow:hidden} .sb-bar i{display:block;height:100%;background:var(--green)} .sb-bar i.warn{background:var(--amber)} .sb-bar i.crit{background:var(--red)}
+.chat-chip.warn :is(.sb-nm,.sb-v){color:var(--amber)} .chat-chip.crit :is(.sb-nm,.sb-v){color:var(--red)} .sb-flag{font:600 10px var(--mono);padding:1px 6px;border-radius:8px;background:var(--amber-bg);color:var(--amber)} .sb-flag.crit{background:var(--red-bg);color:var(--red)} .mbox .sb-mach{gap:0;white-space:pre} .sb-mach>b{margin-right:6px;color:var(--fg);font-weight:500} :is(.chat-sbar,.chat-spop) .warn{color:var(--amber)} :is(.chat-sbar,.chat-spop) .crit{color:var(--red)}
+.chat-spop{position:absolute;bottom:calc(100% + 4px);z-index:5;max-height:calc(100vh - 110px);overflow:auto;overscroll-behavior:contain;padding:10px 12px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.5)} .sb-accounts{left:6px;width:min(980px,calc(100% - 12px))} .sb-machine{right:6px;width:min(760px,calc(100% - 12px))} .sb-hd{display:flex;align-items:center;gap:8px;margin-bottom:8px} .sb-hd small{color:var(--mut)} .sb-hd .sp{flex:1} .chat-spop .acct-tbl{margin:0} .chat-spop .mach-tiles{margin:0}
 .chat-q{display:flex;flex-direction:column;gap:8px;padding:4px 0} .chat-q h3{margin:0;font-size:15px} .chat-qnav{flex:none;display:flex;align-items:center;gap:4px;white-space:nowrap;font:12px var(--mono);color:var(--dim)}
 .chat-qprompt{font:13px/1.45 var(--sans);white-space:pre-wrap;overflow-wrap:anywhere} .chat-qprompt.md{white-space:normal} .chat-qopt{display:block;width:100%;text-align:left;min-height:44px;white-space:normal} .chat-qesc{align-self:flex-start;background:none;border:0;color:var(--dim);font:12px var(--mono);text-decoration:underline;cursor:pointer;padding:8px 0}
 .chat-ask{color:var(--amber);font-weight:700;margin-left:4px}
@@ -1529,7 +1535,11 @@ function MachineTop({ M, lstore, showProject, sortKey = "b:machine-sort" }) {
 }
 // A host's swap and disk words, coloured by level (the Machine summary and each host's line).
 const swapWord = (S) => S.swap.total_kb ? html`<span class=${S.swap.level}>swap ${S.swap.pct}%${S.swap.level === "crit" ? " ✖" : S.swap.level === "warn" ? " ⚠" : ""}</span>` : "no swap";
-const hostFigures = (S) => html`<span class=${S.load.level}>load ${S.load.x != null ? S.load.x + "× cores" : "?"}</span> · <span class=${S.mem.level}>mem ${S.mem.pct ?? "?"}%</span> · ${swapWord(S)}${S.disk && html` · <span class=${S.disk.level}>disk ${S.disk.free_pct}% free</span>`}`;
+const figureList = (S, unit = "× cores") => [[S.load.level, html`<span class=${S.load.level}>load ${S.load.x != null ? S.load.x + unit : "?"}</span>`],
+  [S.mem.level, html`<span class=${S.mem.level}>mem ${S.mem.pct ?? "?"}%</span>`], [S.swap.level, swapWord(S)],
+  ...(S.disk ? [[S.disk.level, html`<span class=${S.disk.level}>disk ${S.disk.free_pct}% free</span>`]] : [])];
+const joined = (list) => list.map(([, node], n) => html`<${React.Fragment} key=${n}>${n > 0 && " · "}${node}</${React.Fragment}>`);
+const hostFigures = (S) => joined(figureList(S));
 // With side hosts, each host's section starts with its name and its load and memory line (side-loop-host U26).
 // A side host with no fresh sample shows the age of its last one and no numbers.
 function HostLine({ name, sub, S }) {
@@ -1663,7 +1673,8 @@ function acctWarnings(a) {
 }
 function AccountDetail({ a, all, project, toast, isDefault }) {
   const r = a.resets, grants = r && r.state === "reported" ? (r.grants || []) : [], last = a.reset_last, g = groupUsers(a.users, project);
-  const stop = { onClick: (e) => e.stopPropagation(), onKeyDown: (e) => e.stopPropagation() };
+  const keys = (e) => { if (e.key !== "Escape") e.stopPropagation(); };
+  const stop = { onClick: (e) => e.stopPropagation(), onKeyDown: keys };
   const summary = grants.length ? resetsSummary(r) : "";
   // show-account-usage-limits U2: every limit the provider reported; the labels are the backend's, so a new one needs no code here.
   const lim = a.limits, limits = lim && lim.state === "reported" ? lim.limits : [];
@@ -1678,7 +1689,7 @@ function AccountDetail({ a, all, project, toast, isDefault }) {
     ${(grants.length > 0 || last || a.reset_pending) && html`<div class="box"><h3>Free resets<span>${summary}</span></h3>
       ${grants.length > 0 && html`<div class="ai-line grant head"><span>Grant</span><span>Refills</span><span>Left</span><span>Use by</span><span></span></div>`}
       ${grants.map((g) => html`<div key=${g.id} class="ai-line grant"><span class="gl" title=${g.label}>${g.label}</span><span>${refillsOf(g)}</span><span>${g.left ?? "?"}/${g.total ?? "?"} left</span>
-        <span>${g.use_by != null ? dayMonthOf(g.use_by) : "no date"}</span>${a.reset_pending ? html`<span class="rlast">use in progress</span>` : g.usable_now === true ? html`<button class="rbtn" title=${"Use " + g.label + " now (asks first)"} onClick=${(e) => { e.stopPropagation(); useReset(a, g, project, toast); }} onKeyDown=${(e) => e.stopPropagation()}>Use</button>` : html`<span></span>`}</div>`)}
+        <span>${g.use_by != null ? dayMonthOf(g.use_by) : "no date"}</span>${a.reset_pending ? html`<span class="rlast">use in progress</span>` : g.usable_now === true ? html`<button class="rbtn" title=${"Use " + g.label + " now (asks first)"} onClick=${(e) => { e.stopPropagation(); useReset(a, g, project, toast); }} onKeyDown=${keys}>Use</button>` : html`<span></span>`}</div>`)}
       ${a.reset_pending && html`<div class="rlast" title=${"request #" + a.reset_pending.id}>${a.reset_pending.queued ? "queued: runs when the project resumes" : "use in progress"} · since ${clockOf(a.reset_pending.at)}</div>`}
       ${last && html`<div class=${"rlast" + (last.outcome === "failed" ? " bad" : "")} title=${last.detail || ""}>last use ${clockOf(last.at)} · ${resetOutcome(last.outcome)}</div>`}</div>`}
     ${g.roles > 0 && html`<div class="box"><h3>Roles<span>${g.roles} role${g.roles > 1 ? "s" : ""} · ${g.squads} squad${g.squads > 1 ? "s" : ""}</span></h3>
@@ -3197,6 +3208,113 @@ function useAskedNew(project, squad) {
   }, [project, squad]);
   return n;
 }
+// A host's Machine tiles (the board's Machine section and the chat's status bar).
+function MachineTiles({ M }) {
+  return html`<div class="tiles mach-tiles">
+    <${Tile} label="Load" value=${M.load.x != null ? M.load.x + "×" : "—"} level=${M.load.level} bar=${M.load.pct} title="load ÷ cores" detail=${[M.load.load1, M.load.load5, M.load.load15].map((v) => (v == null ? "?" : v.toFixed(1))).join(" / ") + " on " + (M.cores ?? "?")} />
+    <${Tile} label="Memory" value=${(M.mem.pct ?? "?") + "%"} level=${M.mem.level} bar=${M.mem.pct} title="memory in use" detail=${"of " + kbText(M.mem.total_kb) + " · " + kbText(M.mem.avail_kb) + " free"} />
+    <${Tile} label="Swap" value=${M.swap.total_kb ? M.swap.pct + "%" : "none"} level=${M.swap.level} bar=${M.swap.total_kb ? M.swap.pct : null} title="swap in use" detail=${M.swap.total_kb ? "of " + kbText(M.swap.total_kb) : "none configured"} />
+    ${M.disk && html`<${Tile} label="Disk" value=${M.disk.free_pct + "% free"} level=${M.disk.level} bar=${M.disk.used_pct} title="the fullest disk" detail=${M.disk.path + " · " + kbText(M.disk.total_kb)} />`}
+    ${M.worktrees !== undefined && html`<${Tile} label="Orca" value=${M.worktrees ?? "?"} title="worktrees and terminals" detail=${(M.terminals ?? "?") + " terminals"} />`}
+    ${M.psi && M.psi.note && html`<${Tile} label="Pressure" value=${M.psi.note.kind + " " + Math.round(M.psi.note.avg10)} level=${M.psi.note.level} title="stalling on this resource (PSI avg10)" detail=${"stalling on " + (M.psi.note.kind === "mem" ? "memory" : M.psi.note.kind)} />`}
+  </div>`;
+}
+// [why, title] of an account's top-strip flag, or null: a usage limit first, then broken role skills.
+const accFlag = (a) => a.disabled ? null : a.credits ? ["out of credits", "Billing problem; open the Accounts section below"] : a.login ? ["login ended", "Run /login on this account; open the Accounts section below"] : a.limited ? ["limited", "Usage limit; open the Accounts section below"]
+  : (a.session_pct != null && a.session_pct >= 100) || (a.weekly_pct != null && a.weekly_pct >= 100) ? ["at the limit", "Usage limit; open the Accounts section below"]
+  : /^broken/.test(a.skills || "") ? ["skills broken", "Missing role skills; run bin/host/install-skills.sh"] : null;
+// The board's Accounts section: its rows (enabled logins, and a disabled one a role still runs on) and its summary line.
+function stripAccounts(data) {
+  const accts = data.accounts || [], rows = accts.filter((a) => a.strip !== false);
+  const hidden = accts.filter((a) => a.strip === false && !a.merged_into).length + (data.account_folders || []).length;
+  return { rows, summary: rows.length + " · 5-hour and 7-day usage left" + (hidden > 0 ? " · " + hidden + " hidden" : "") };
+}
+const accKey = (a) => a.agent + "/" + a.account;
+function StripTable({ rows, all, project, toast, open, onToggle }) {
+  return html`<div class="acct-tbl tbl"><div class="arow head"><span></span><span>Account</span><span>5-hour</span><span>7-day</span><span>Free resets</span><span>In use</span></div>
+    ${rows.map((a) => html`<${AccountRow} key=${accKey(a)} a=${a} all=${all} toast=${toast} project=${project} isDefault=${!!a.default} open=${open.has(accKey(a))} onToggle=${() => onToggle(accKey(a))} />`)}</div>`;
+}
+// The full-screen chat's bottom bar (chat-mode-squad-switching-fullscreen U19): a chip per account of the board's
+// Accounts section, the machine on the right, and a clicked one's detail in a panel above the bar.
+const SB_ICON = { claude: "✳", codex: "◆", muse: "✦" };
+const SB_STEPS = 4;   // 1: one slot · 2: only the machine's warnings · 3: no reset time · 4: no name or bar
+const sbDur = (s) => { const m = Math.max(0, Math.round(s / 60)); return m < 60 ? m + "m" : m < 1440 ? Math.floor(m / 60) + "h " + (m % 60) + "m" : Math.floor(m / 1440) + "d " + Math.floor((m % 1440) / 60) + "h"; };
+function sbChip(a, near) {
+  const f = accFlag({ ...a, disabled: false }), flag = f && f[0] !== "skills broken" ? f[0] : null, now = Date.now() / 1000;
+  const slots = [["5h", "5-hour", a.session_pct, a.session_reset], ["7d", "7-day", a.weekly_pct, a.weekly_reset]]
+    .map(([short, long, pct, reset]) => ({ short, long, reset, left: pct == null ? null : Math.max(0, Math.min(100, 100 - pct)) }));
+  const known = slots.filter((x) => x.left != null), low = known.length ? Math.min(...known.map((x) => x.left)) : null;
+  const level = flag ? (flag === "login ended" ? "warn" : "crit") : a.disabled ? "" : low != null && low <= 10 ? "crit" : near || (low != null && low <= 25) ? "warn" : "";
+  // The slot a narrow bar keeps: the one nearer its limit, the 7-day when neither is.
+  const [five, week] = slots, keep = five.left != null && (week.left == null || five.left < week.left) ? five : week;
+  const until = (...rs) => { const left = rs.filter((r) => r != null && r > now); return left.length ? sbDur(Math.min(...left) - now) : ""; };
+  const label = a.label || a.account;
+  const title = [label + " (" + a.agent + ")" + (a.disabled ? " · disabled" : ""), flag,
+    ...slots.map((x) => x.long + ": " + (x.left == null ? "—" : x.left + "% left") + (x.reset != null && x.reset > now ? " · resets " + clockOf(x.reset) + " " + inWords(x.reset) : "")),
+    flag === "limited" && a.limited_until > now && "limited until " + clockOf(a.limited_until) + " " + inWords(a.limited_until),
+    /^broken/.test(a.skills || "") && "skills broken"].filter(Boolean).join("\n");
+  return { key: accKey(a), agent: a.agent, name: label.split("@")[0] || label, off: !!a.disabled, flag, level, slots, keep, unknown: !known.length, title,
+    reset: flag ? until(flag === "limited" ? a.limited_until : null) : until(five.reset, week.reset), keptReset: flag ? until(flag === "limited" ? a.limited_until : null) : until(keep.reset) };
+}
+function ChatStatus({ board, toast, onLeave }) {
+  const [open, setOpen] = useState(null);   // the clicked chip: an account's key, or "machine"
+  const [rowsOpen, setRowsOpen] = useState(new Set());
+  const [width, setWidth] = useState(0);
+  const [fit, setFit] = useState({ key: "", step: 0 });
+  const bar = useRef(null), root = useRef(null);
+  const { rows, summary } = stripAccounts(board), M = board.machine, MT = M && (M.worst || M);
+  const shown = rows.length > 0 || !!M;
+  const near = new Set(((board.accounts_summary || {}).near || []).map(accKey));
+  const chips = rows.map((a) => sbChip(a, near.has(accKey(a))));
+  const asof = board.as_of && board.as_of.machine;
+  const key = width + "|" + JSON.stringify([chips, MT, asof]);
+  const step = fit.key === key ? fit.step : 0;
+  useEffect(() => {
+    if (!bar.current || typeof ResizeObserver !== "function") return;
+    const ro = new ResizeObserver(() => { if (bar.current) setWidth(bar.current.clientWidth); });
+    ro.observe(bar.current);
+    return () => ro.disconnect();
+  }, [shown]);
+  // Measured, not by window width: while the parts overflow the bar, the next one drops (before the paint).
+  useLayoutEffect(() => { const el = bar.current; if (el && step < SB_STEPS && el.scrollWidth > el.clientWidth) setFit({ key, step: step + 1 }); });
+  useEffect(() => {
+    if (!open) return;
+    const away = (e) => { const t = e.target; if (!(t.closest && root.current && root.current.contains(t) && t.closest(".chat-spop, .chat-chip"))) setOpen(null); };
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+  }, [!!open]);
+  const gone = open && (open === "machine" ? !M : !rows.some((a) => accKey(a) === open));
+  useEffect(() => { if (gone) setOpen(null); }, [gone]);
+  if (!shown) return null;
+  const click = (k) => { if (open !== k && k !== "machine") setRowsOpen(new Set([k])); setOpen(open === k ? null : k); };
+  const toggleRow = (k) => setRowsOpen((o) => { const n = new Set(o); n.has(k) ? n.delete(k) : n.add(k); return n; });
+  const slot = (c, x) => html`<span key=${x.short} class="sb-slot"><span class="sb-k">${x.short}</span>${step < 4 && html`<span class="sb-bar"><i class=${x.left == null ? "" : x.left <= 10 ? "crit" : x.left <= 25 ? "warn" : ""} style=${{ width: (x.left ?? 0) + "%" }}></i></span>`}<span class="sb-v">${x.left == null ? "—" : x.left + "%"}</span></span>`;
+  const figures = MT ? figureList(MT, "×") : [];
+  const said = step >= 2 ? figures.filter(([level]) => level === "warn" || level === "crit") : figures;
+  return html`<div class="chat-status" ref=${root}>
+    ${open && open !== "machine" && html`<div class="chat-spop sb-accounts" role="dialog" aria-label="Accounts">
+      <div class="sb-hd"><b>Accounts</b><small>${summary}</small><span class="asof">${asOf(board.as_of && board.as_of.accounts)}</span><span class="sp"></span>
+        ${board.project && html`<button type="button" class="btn sm amanage" title="Add, move and switch accounts in Settings" onClick=${() => { location.hash = "#settings/accounts"; onLeave(); }}>Manage</button>`}</div>
+      <${StripTable} rows=${rows} all=${board.accounts} project=${board.project} toast=${toast} open=${rowsOpen} onToggle=${toggleRow} /></div>`}
+    ${open === "machine" && M && html`<div class="chat-spop sb-machine" role="dialog" aria-label="Machine">
+      <div class="sb-hd"><b>Machine</b><span class="asof">${asOf(asof)}</span></div>
+      ${M.sides && html`<${HostLine} name="main" sub=${M.host} S=${M} />`}
+      <${MachineTiles} M=${M} />
+      ${(M.total || M.breakdown) && html`<${MachineTop} M=${M} lstore=${lstore} showProject=${!board.project} />`}
+      ${(M.sides || []).map((S) => html`<div class="mhost" key=${S.host}><${HostLine} name=${S.host} S=${S} />${S.load && html`<${MachineTiles} M=${S} />`}</div>`)}</div>`}
+    <div class="chat-sbar" ref=${bar} data-step=${step}>
+      ${chips.length > 0 && html`<span class="sb-lbl">Left</span>`}
+      ${chips.map((c) => html`<button key=${c.key} type="button" class=${"chat-chip sb-acc" + (c.level ? " " + c.level : "") + (c.off ? " off" : "")} title=${c.title} aria-haspopup="dialog" aria-expanded=${open === c.key ? "true" : "false"} onClick=${() => click(c.key)}>
+        <span class=${"sb-ic " + c.agent} aria-label=${c.agent}>${SB_ICON[c.agent] || c.agent}</span>${step < 4 && html`<span class="sb-nm">${c.name}</span>`}
+        ${c.flag ? html`<span class=${"sb-flag " + c.level}>${c.flag}</span>` : c.unknown ? html`<span class="sb-unk">usage unknown</span>` : (step >= 1 ? [c.keep] : c.slots).map((x) => slot(c, x))}
+        ${step < 3 && (step ? c.keptReset : c.reset) && html`<span class="sb-reset">${step ? c.keptReset : c.reset}</span>`}</button>`)}
+      <span class="sp"></span>
+      ${MT && html`<button type="button" class="chat-chip sb-mach" title=${"Machine" + (M.worst ? " (worst of the hosts: " + MT.host + ")" : "")} aria-haspopup="dialog" aria-expanded=${open === "machine" ? "true" : "false"} onClick=${() => click("machine")}>
+        ${M.worst && step < 2 && html`<b>${MT.host}</b>`}${said.length ? joined(said) : "machine ok"}</button>
+        ${asof && html`<span class=${"sb-asof" + (M.stale ? " warn" : "")} title=${asOf(asof) + (M.stale ? " · older than 3 × the sampling cadence" : "")}>${clockOf(asof)}</span>`}`}
+    </div>
+  </div>`;
+}
 function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onClose, onSeen, onPlan, planOpen, board, toast, openChat, onBoard, onShowMember, setAsk, askKeys, onStartProposal, onLift, onAsk, onStartSquad, covered }) {   // board: the board's data, from the App's chat host; covered: a window the Overview opened lies over the chat
   const [data, setData] = useState(null);
   const [err, setErr] = useState("");
@@ -3247,6 +3365,8 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
       e.stopPropagation();
       // Only the topmost layer closes: the unit view and the squad ⋯ menu close themselves, the rest is closed here.
       if (unitOn.current || document.querySelector(".chat-modal .squad-menu[aria-expanded=true], .chat-ov [aria-haspopup=menu][aria-expanded=true]:not(.plan-menu-btn)")) return;
+      const chip = document.querySelector(".chat-status .chat-chip[aria-expanded=true]");   // the status bar's panel
+      if (chip) { chip.click(); if (chip.focus) chip.focus(); return; }
       if (inboxOn.current) return setInbox(null);
       const inner = document.querySelector(".chat-panel .modal .mclose, .chat-ov .modal .mclose") || document.querySelector(".chat-panel .plan-menu-btn[aria-expanded=true], .chat-ov .plan-menu-btn[aria-expanded=true]");
       if (inner) return inner.click();
@@ -3616,6 +3736,7 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
         ${err && html`<span class="err">${err}</span>`}${note && html`<span class="info">${note}</span>`}
       </div>`}
       ${panel && html`<${ChatSquadPanel} key=${project + "/" + topic} s=${squad} members=${members} loaded=${!!data} onUnit=${openUnit} onInbox=${openInbox} onBoard=${() => onBoard(project, topic)} onPlan=${onPlan} toast=${toast} />`}
+      ${view && html`<${ChatStatus} board=${board} toast=${toast} onLeave=${onClose} />`}
     </div>
     ${(unit || cardOnly || inbox) && html`<div class="chat-over" ref=${over}>${unit
       ? html`<${UnitDetails} key=${unit.slug} s=${squad} u=${unit} toast=${toast} onClose=${() => setUnitAt("")} onShow=${onShowMember} ask=${card && card.needs_you ? card.ask : null} onAsk=${setAsk} card=${card} onPlan=${onPlan} planOpen=${planOpen} openChat=${openChat} chatOpen=${covered} />`
@@ -5810,10 +5931,6 @@ function App() {
 
   const active = squads.filter((s) => s.status !== "done" && s.status !== "failed" && !suspendedLike(s) && (!s.pause || (s.pause.state !== "pausing" && s.pause.state !== "paused")));  // a member resuming makes the squad read `resuming`: not a pause of the squad
   const quiet = squads.filter((s) => s.lead && s.lead.verdict);
-  // [why, title] of an account's top-strip flag, or null: a usage limit first, then broken role skills.
-  const accFlag = (a) => a.disabled ? null : a.credits ? ["out of credits", "Billing problem; open the Accounts section below"] : a.login ? ["login ended", "Run /login on this account; open the Accounts section below"] : a.limited ? ["limited", "Usage limit; open the Accounts section below"]
-    : (a.session_pct != null && a.session_pct >= 100) || (a.weekly_pct != null && a.weekly_pct >= 100) ? ["at the limit", "Usage limit; open the Accounts section below"]
-    : /^broken/.test(a.skills || "") ? ["skills broken", "Missing role skills; run bin/host/install-skills.sh"] : null;
   const accFlags = (data.accounts || []).filter((a) => /^broken/.test(a.skills || "") && !a.disabled);
   const H = data.header || {}, AS = data.accounts_summary || { total: 0, free: 0, limited: [], near: [], level: "ok" };
   const M = data.machine;
@@ -5964,25 +6081,17 @@ function App() {
         : html`<${FlowCardDetails} card=${flowUnit.card} now=${Date.now() / 1000} onAsk=${setAsk} onClose=${() => setFlowUnit(null)} />`; })()}
     ${(data.accounts || (data.account_adds || []).length > 0) && (() => {
       // The strip: enabled logins, and a disabled account while a role still runs on it (`strip`); the rest is in Settings' Accounts tab.
-      const accts = data.accounts || [], adds = data.account_adds || [], rows = accts.filter((a) => a.strip !== false), hidden = accts.filter((a) => a.strip === false && !a.merged_into).length + (data.account_folders || []).length;
+      const adds = data.account_adds || [], { rows, summary } = stripAccounts(data);
       return html`<details class="acc-sec" id="accounts" open=${accOpen} onToggle=${(e) => { const o = e.currentTarget.open; if (o !== accOpen) { setAccOpen(o); lstore.set("b:accts", o); } }}>
-      <summary>Accounts<small>${rows.length} · 5-hour and 7-day usage left${hidden > 0 ? " · " + hidden + " hidden" : ""}</small><span class="asof">${asOf(data.as_of && data.as_of.accounts)}</span></summary>
+      <summary>Accounts<small>${summary}</small><span class="asof">${asOf(data.as_of && data.as_of.accounts)}</span></summary>
       ${data.project && html`<div class="sqhead acc-head"><div class="sqctl"><button class="btn sm amanage" title="Add, move and switch accounts in Settings" onClick=${() => { location.hash = "#settings/accounts"; }}>Manage</button></div></div>`}
       ${adds.map((a) => html`<${AccountAdd} key=${a.id} a=${a} toast=${setToast} />`)}
-      ${rows.length > 0 && html`<div class="acct-tbl tbl"><div class="arow head"><span></span><span>Account</span><span>5-hour</span><span>7-day</span><span>Free resets</span><span>In use</span></div>
-        ${rows.map((a) => { const k = a.agent + "/" + a.account; return html`<${AccountRow} key=${k} a=${a} all=${data.accounts} toast=${setToast} project=${data.project} isDefault=${!!a.default} open=${acctOpen.has(k)} onToggle=${() => toggleAcct(k)} />`; })}</div>`}</details>`; })()}
+      ${rows.length > 0 && html`<${StripTable} rows=${rows} all=${data.accounts} project=${data.project} toast=${setToast} open=${acctOpen} onToggle=${toggleAcct} />`}</details>`; })()}
 
     ${M && html`<details class="mach-sec" id="machine" open=${machOpen} onToggle=${(e) => { const o = e.currentTarget.open; if (o !== machOpen) { setMachOpen(o); lstore.set("b:machine", o); } }}>
       <summary>Machine<small>${M.worst && html`${MT.host} · `}${hostFigures(MT)}</small><span class="asof" style=${M.stale ? { color: "var(--amber)" } : {}} title=${M.stale ? "older than 3 × the sampling cadence" : ""}>${asOf(data.as_of && data.as_of.machine)}</span></summary>
       ${M.sides && html`<${HostLine} name="main" sub=${M.host} S=${M} />`}
-      <div class="tiles mach-tiles">
-        <${Tile} label="Load" value=${M.load.x != null ? M.load.x + "×" : "—"} level=${M.load.level} bar=${M.load.pct} title="load ÷ cores" detail=${[M.load.load1, M.load.load5, M.load.load15].map((v) => (v == null ? "?" : v.toFixed(1))).join(" / ") + " on " + (M.cores ?? "?")} />
-        <${Tile} label="Memory" value=${(M.mem.pct ?? "?") + "%"} level=${M.mem.level} bar=${M.mem.pct} title="memory in use" detail=${"of " + kbText(M.mem.total_kb) + " · " + kbText(M.mem.avail_kb) + " free"} />
-        <${Tile} label="Swap" value=${M.swap.total_kb ? M.swap.pct + "%" : "none"} level=${M.swap.level} bar=${M.swap.total_kb ? M.swap.pct : null} title="swap in use" detail=${M.swap.total_kb ? "of " + kbText(M.swap.total_kb) : "none configured"} />
-        ${M.disk && html`<${Tile} label="Disk" value=${M.disk.free_pct + "% free"} level=${M.disk.level} bar=${M.disk.used_pct} title="the fullest disk" detail=${M.disk.path + " · " + kbText(M.disk.total_kb)} />`}
-        <${Tile} label="Orca" value=${M.worktrees ?? "?"} title="worktrees and terminals" detail=${(M.terminals ?? "?") + " terminals"} />
-        ${M.psi.note && html`<${Tile} label="Pressure" value=${M.psi.note.kind + " " + Math.round(M.psi.note.avg10)} level=${M.psi.note.level} title="stalling on this resource (PSI avg10)" detail=${"stalling on " + (M.psi.note.kind === "mem" ? "memory" : M.psi.note.kind)} />`}
-      </div>
+      <${MachineTiles} M=${M} />
       ${M.card && html`<${ResourceCard} M=${M} project=${data.project} />`}
       ${(M.total || M.breakdown) && html`<${MachineTop} M=${M} lstore=${lstore} showProject=${!data.project} />`}
       ${(M.sides || []).map((S) => html`<div class="mhost" key=${S.host}>

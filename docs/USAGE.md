@@ -900,6 +900,18 @@ tooltip); **show N finished** adds the rest, and the board's Work units box shar
 tab, in the box, full screen or on a phone, opens that member's inbox over the chat. Escape closes only
 the topmost layer.
 
+**Accounts and machine bar.** The full-screen squad view has a thin bar along its bottom, with the same
+numbers and warnings as the board's Accounts and Machine sections. On the left is one chip per account the
+Accounts section lists: what is **left** of its 5-hour and 7-day limits ("—" when unknown), the time to the
+nearer reset, and the board's word (`login ended`, `limited`, …) in place of the figures. A chip turns amber
+at 25% left or less and red at 10% or less; hover it for the full figures. On the right are the machine's load,
+memory, swap and disk (with side hosts, the worst host) and when they were sampled. A narrow bar drops one
+limit slot, then the machine figures that are fine ("machine ok" when none is left), then the reset time,
+then the small bars and names. A click on an account opens the Accounts table above the bar with that row
+open; **Manage** goes to Settings → Accounts. A click on the machine opens its tiles and top consumers.
+Escape, a click outside or a second click closes the panel and keeps the chat. The boxed chat and the phone
+have no bar.
+
 **The Overview tab.** In the full-screen squad view the member tabs start with **Overview**, also for a
 squad with one member. It shows that squad's own Flow (its cards by stage, merged ones under Merged) over
 the squad page's boxes (Questions, Crew, documents, units and the rest), in place of the chat, the right
