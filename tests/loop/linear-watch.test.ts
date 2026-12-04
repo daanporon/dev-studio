@@ -1,0 +1,241 @@
+// linear-watch.test.ts — linear-watch U1: the Linear watch observer (bin/loop/observers/linear-watch.ts) over a
+// fake Linear (a fake fetch through linear()'s opts). A ticket a colleague assigned is stored with by_other 1 and
+// the colleague's name, a self-assigned one with 0; a ticket missing from the next answer gets gone_at; a ticket
+// on page two stays; a read that fails on page two changes no row; the third failed read raises the card on every
+// watching project and the next good read clears it; with nobody watching no fetch is made, the key file is not
+// opened, and every open row gets gone_at. Plus the linear_watch value check and assignerOf's cases.
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
+import { importConfig } from "../../bin/loop/db/import-config.ts";
+import { alertId } from "../../bin/loop/core/actuator.ts";
+import { onTestEnd, tempRoot } from "./temp-roots.ts";
+import { assignerOf, cutBytes, EPISODE, KIND, linearWatchObserver, parseTeams } from "../../bin/loop/observers/linear-watch.ts";
+import { ASSIGNED, linear, type WatchedIssue } from "../../bin/tracker/linear.ts";
+import { limitValueProblem } from "../../bin/lib/operator.ts";
+import type { TickCtx } from "../../bin/loop/core/plugins.ts";
+
+const KEY = "lin_api_testkeyBBBBBBBBBBBBBBBBBBBBBBBB";
+const T = 1_800_000_000;
+const ME = { id: "u-me", name: "Me Myself" }, JAN = { id: "u-jan", name: "Jan Colleague" };
+const found = { s: process.env.DS_LOOP_LINEAR_S, w: process.env.DS_LIMIT_LINEAR_WATCH };
+beforeAll(() => { process.env.DS_LOOP_LINEAR_S = "600"; delete process.env.DS_LIMIT_LINEAR_WATCH; });
+afterAll(() => {
+  if (found.s === undefined) delete process.env.DS_LOOP_LINEAR_S; else process.env.DS_LOOP_LINEAR_S = found.s;
+  if (found.w === undefined) delete process.env.DS_LIMIT_LINEAR_WATCH; else process.env.DS_LIMIT_LINEAR_WATCH = found.w;
+});
+
+function root(projects = ["pa", "pb"]): Store {
+  const d = tempRoot("zzlinear-");
+  for (const p of projects) mkdirSync(join(d, p, "squads"), { recursive: true });
+  const s = open(d);
+  onTestEnd(() => s.close());
+  importConfig(s, d);
+  for (const p of projects) s.upsert("projects", { label: p }, { observed_at: T });
+  return s;
+}
+const watch = (s: Store, project: string, value: string) => s.upsert("config", { project, file: "limits.conf", key: "linear_watch" }, { value, observed_at: T });
+function keyFile(mode = 0o600): string {
+  const file = join(tempRoot("zzlinear-key-"), "linear-key");
+  writeFileSync(file, `${KEY}\n`); chmodSync(file, mode);
+  return file;
+}
+
+type Hist = { at: number; actor: typeof ME | null; to: string | null };
+const iso = (t: number) => new Date(t * 1000).toISOString();
+function node(id: string, o: { creator?: typeof ME | null; history?: Hist[]; more?: boolean; team?: string; description?: string } = {}) {
+  return { identifier: id, title: `title of ${id}`, url: `https://linear.example/issue/${id}`, description: o.description ?? `body of ${id}`,
+    priority: 2, createdAt: iso(T - 5000), state: { name: "Todo", type: "unstarted" }, team: { key: o.team ?? "PRD" },
+    creator: o.creator === undefined ? ME : o.creator,
+    history: { nodes: (o.history ?? []).map((h) => ({ createdAt: iso(h.at), actor: h.actor, toAssignee: h.to ? { id: h.to } : null })), pageInfo: { hasNextPage: !!o.more } } };
+}
+const page = (nodes: unknown[], next: string | null = null) => ({ data: { viewer: { ...ME, assignedIssues: { nodes, pageInfo: { hasNextPage: !!next, endCursor: next } } } } });
+
+type Sent = { query: string; variables: Row; auth: string };
+function fakeFetch(answers: (() => unknown)[], sent: Sent[]) {
+  return async (_url: string, init: RequestInit) => {
+    const b = JSON.parse(String(init.body));
+    sent.push({ query: b.query, variables: b.variables, auth: String((init.headers as Record<string, string>).Authorization) });
+    const next = answers.shift();
+    if (!next) return new Response("{}", { status: 500 });
+    const a = next();
+    return a instanceof Response ? a : new Response(JSON.stringify(a), { status: 200, headers: { "x-complexity": "1234" } });
+  };
+}
+const ctx = (store: Store, now: number): TickCtx => ({ store, project: "", tick: 1, now, fired: [], poked: new Set() });
+const rows = (s: Store) => s.db.query("SELECT * FROM observed_linear ORDER BY ticket").all() as Row[];
+const row = (s: Store, t: string) => s.get("observed_linear", { ticket: t });
+const cards = (s: Store, p: string): Row[] => { try { return JSON.parse(readFileSync(join(s.root, p, "alerts.json"), "utf8")).alerts; } catch { return []; } };
+
+// An observer whose fake Linear answers `answers` in order; run(at) is one tick, waiting for the read to settle.
+function rig(s: Store, answers: (() => unknown)[], file = keyFile()) {
+  const sent: Sent[] = [];
+  const obs = linearWatchObserver({ linear: { fetch: fakeFetch(answers, sent), keyFile: file }, budgetMs: 2000 });
+  return { sent, run: (at: number) => obs.run(ctx(s, at)), answers };
+}
+
+describe("the read", () => {
+  test("a colleague's assignment is by_other with their name; a self-assignment is not; the key only in the header", async () => {
+    const s = root();
+    watch(s, "pa", "PRD");
+    const { sent, run } = rig(s, [() => page([
+      node("PRD-1", { history: [{ at: T - 100, actor: JAN, to: ME.id }] }),
+      node("PRD-2", { history: [{ at: T - 100, actor: ME, to: ME.id }], creator: JAN }),
+    ])]);
+    await run(T);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].auth).toBe(KEY);
+    expect(sent[0].variables).toEqual({ teams: ["PRD"], after: null });
+    expect(sent[0].query).toBe(ASSIGNED);
+    expect(JSON.stringify(sent.map((x) => [x.query, x.variables]))).not.toContain(KEY);
+    const one = row(s, "PRD-1")!, two = row(s, "PRD-2")!;
+    expect(one).toMatchObject({ team: "PRD", title: "title of PRD-1", url: "https://linear.example/issue/PRD-1", description: "body of PRD-1",
+      priority: 2, state: "Todo", state_type: "unstarted", assigned_by: "Jan Colleague", assigned_at: T - 100, by_other: 1, first_seen_at: T, seen_at: T, gone_at: null });
+    expect(two).toMatchObject({ assigned_by: "Me Myself", by_other: 0 });
+    const all = JSON.stringify(rows(s)) + JSON.stringify(s.db.query("SELECT * FROM events").all()) + JSON.stringify(s.db.query("SELECT * FROM episodes").all());
+    expect(all).not.toContain(KEY);
+  });
+
+  test("teams of every project together, one read per DS_LOOP_LINEAR_S", async () => {
+    const s = root();
+    watch(s, "pa", "PRD"); watch(s, "pb", "ops,PRD");
+    const { sent, run } = rig(s, [() => page([]), () => page([])]);
+    await run(T);
+    expect(sent[0].variables.teams).toEqual(["OPS", "PRD"]);
+    await run(T + 60);
+    expect(sent).toHaveLength(1);
+    await run(T + 600);
+    expect(sent).toHaveLength(2);
+  });
+
+  test("a ticket missing from the next answer gets gone_at, and loses it when it comes back with first_seen_at kept", async () => {
+    const s = root();
+    watch(s, "pa", "PRD");
+    const a = node("PRD-1", { history: [{ at: T - 100, actor: JAN, to: ME.id }] });
+    const { run } = rig(s, [() => page([a]), () => page([]), () => page([a])]);
+    await run(T);
+    await run(T + 600);
+    expect(row(s, "PRD-1")).toMatchObject({ gone_at: T + 600, seen_at: T, first_seen_at: T });
+    await run(T + 1200);
+    expect(row(s, "PRD-1")).toMatchObject({ gone_at: null, seen_at: T + 1200, first_seen_at: T });
+  });
+
+  test("two pages: the ticket on page two stays; a read failing on page two changes no row", async () => {
+    const s = root();
+    watch(s, "pa", "PRD");
+    const one = node("PRD-1", { history: [{ at: T - 100, actor: JAN, to: ME.id }] }), two = node("PRD-2", { history: [{ at: T - 50, actor: JAN, to: ME.id }] });
+    const { sent, run } = rig(s, [
+      () => page([one], "cur-1"), () => page([two]),
+      () => page([one], "cur-1"), () => new Response("busy", { status: 503 }),
+      () => page([one], "cur-1"), () => page([two]),
+    ]);
+    await run(T);
+    expect(sent.map((x) => x.variables.after)).toEqual([null, "cur-1"]);
+    expect(rows(s).map((r) => [r.ticket, r.gone_at])).toEqual([["PRD-1", null], ["PRD-2", null]]);
+    const before = JSON.stringify(rows(s));
+    await run(T + 600);
+    expect(JSON.stringify(rows(s))).toBe(before);
+    expect(s.get("episodes", EPISODE)).toMatchObject({ state: "failing", count: 1 });
+    await run(T + 1200);
+    expect(rows(s).map((r) => [r.ticket, r.gone_at, r.seen_at])).toEqual([["PRD-1", null, T + 1200], ["PRD-2", null, T + 1200]]);
+    expect(s.get("episodes", EPISODE)).toMatchObject({ state: "closed", count: 0 });
+  });
+
+  test("three failed reads raise the card on each watching project; the next good read clears it", async () => {
+    const s = root(["pa", "pb", "pc"]);
+    watch(s, "pa", "PRD"); watch(s, "pb", "OPS");
+    const a = node("PRD-1", { history: [{ at: T - 100, actor: JAN, to: ME.id }] });
+    const fail = () => ({ errors: [{ message: "Authentication required" }] });
+    const { run } = rig(s, [() => page([a]), fail, fail, fail, fail, () => page([a])]);
+    await run(T);
+    const card = alertId(KIND, String(T + 600));
+    for (let i = 1; i <= 2; i++) await run(T + 600 * i);
+    expect(cards(s, "pa").filter((c) => c.id === card)).toHaveLength(0);
+    expect(row(s, "PRD-1")).toMatchObject({ gone_at: null, seen_at: T });
+    await run(T + 1800);
+    for (const p of ["pa", "pb"]) {
+      const got = cards(s, p).filter((c) => c.id === card);
+      expect(got).toHaveLength(1);
+      expect(got[0].title).toBe("Linear watch failed");
+      expect(String(got[0].question)).toContain("Authentication required");
+    }
+    expect(cards(s, "pc")).toHaveLength(0);
+    expect(s.get("episodes", EPISODE)).toMatchObject({ state: "alerted", count: 3 });
+    await run(T + 2400);   // a fourth failure raises nothing new
+    expect(cards(s, "pa").filter((c) => c.id === card)).toHaveLength(1);
+    await run(T + 3000);
+    for (const p of ["pa", "pb"]) expect(cards(s, p).filter((c) => c.id === card && !c.resolved_at)).toHaveLength(0);
+    expect(s.get("episodes", EPISODE)).toMatchObject({ state: "closed", count: 0, ended_at: T + 3000 });
+    const kinds = (s.db.query("SELECT kind FROM events WHERE kind LIKE 'linear_watch_%' ORDER BY id").all() as Row[]).map((r) => r.kind);
+    expect(kinds).toEqual(["linear_watch_failed", "linear_watch_failed", "linear_watch_failed", "linear_watch_alerted", "linear_watch_failed", "linear_watch_recovered"]);
+  });
+
+  test("a key file others can read is a failed read whose card names the file and the docs", async () => {
+    const s = root();
+    watch(s, "pa", "PRD");
+    const file = keyFile(0o644);
+    const { sent, run } = rig(s, [], file);
+    for (let i = 0; i < 3; i++) await run(T + 600 * i);
+    expect(sent).toHaveLength(0);
+    const got = cards(s, "pa").filter((c) => c.id === alertId(KIND, String(T)));
+    expect(String(got[0]?.question)).toContain(file);
+    expect(String(got[0]?.question)).toContain('docs/USAGE.md, "Tickets in Linear"');
+  });
+
+  test("nobody watching: no fetch, the key file is not opened, every open row gets gone_at", async () => {
+    const s = root();
+    s.upsert("observed_linear", { ticket: "PRD-1" }, { team: "PRD", title: "t", by_other: 1, first_seen_at: T, seen_at: T, observed_at: T });
+    s.upsert("observed_linear", { ticket: "PRD-2" }, { team: "PRD", title: "t", by_other: 1, first_seen_at: T, seen_at: T, gone_at: T - 10, observed_at: T });
+    watch(s, "pa", "-");
+    const { sent, run } = rig(s, [], join(tempRoot("zzlinear-nokey-"), "absent"));
+    await run(T + 60);
+    expect(sent).toHaveLength(0);
+    expect(rows(s).map((r) => [r.ticket, r.gone_at])).toEqual([["PRD-1", T + 60], ["PRD-2", T - 10]]);
+    expect(s.db.query("SELECT COUNT(*) AS n FROM events WHERE kind LIKE 'linear_watch_%'").get()).toEqual({ n: 0 });
+  });
+});
+
+describe("who assigned it", () => {
+  const issue = (o: Partial<WatchedIssue>): WatchedIssue => ({ ticket: "PRD-1", team: "PRD", title: "", url: "", description: "", priority: null,
+    state: null, stateType: null, createdAt: T - 5000, creator: ME, history: [], historyComplete: true, ...o });
+  test("the newest entry that set the viewer wins", () => {
+    expect(assignerOf(issue({ history: [{ at: T - 10, actor: ME, to: ME.id }, { at: T - 100, actor: JAN, to: ME.id }] }), ME.id))
+      .toEqual({ by: "Me Myself", at: T - 10, byOther: false });
+  });
+  test("an entry with no actor (an automation) counts as someone else", () => {
+    expect(assignerOf(issue({ history: [{ at: T - 10, actor: null, to: ME.id }] }), ME.id)).toEqual({ by: null, at: T - 10, byOther: true });
+  });
+  test("no entry, history read to its end: the creator, at creation", () => {
+    expect(assignerOf(issue({ creator: JAN, history: [{ at: T - 10, actor: JAN, to: "u-other" }] }), ME.id)).toEqual({ by: "Jan Colleague", at: T - 5000, byOther: true });
+    expect(assignerOf(issue({ creator: ME }), ME.id)).toEqual({ by: "Me Myself", at: T - 5000, byOther: false });
+  });
+  test("no entry and more history: unknown, never by_other", () => {
+    expect(assignerOf(issue({ creator: JAN, historyComplete: false }), ME.id)).toEqual({ by: null, at: null, byOther: false });
+  });
+  test("history comes back newest first whatever order Linear sends", async () => {
+    const sent: Sent[] = [];
+    const r = await linear({ keyFile: keyFile(), fetch: fakeFetch([() => page([node("PRD-1", { history: [
+      { at: T - 300, actor: JAN, to: ME.id }, { at: T - 10, actor: ME, to: ME.id }] })])], sent) }).assigned(["PRD"]);
+    expect(r.ok && r.issues[0].history.map((h) => h.at)).toEqual([T - 10, T - 300]);
+    expect(r.ok && r.complexity).toBe(1234);
+  });
+});
+
+describe("values", () => {
+  test("linear_watch: team keys, comma-separated, or -", () => {
+    expect(limitValueProblem("linear_watch", "PRD")).toBe("");
+    expect(limitValueProblem("linear_watch", "PRD,OPS")).toBe("");
+    expect(limitValueProblem("linear_watch", "-")).toBe("");
+    expect(limitValueProblem("linear_watch", "two words")).toContain("linear_watch");
+    expect(limitValueProblem("linear_watch", "PRD,")).toContain("linear_watch");
+    expect(parseTeams("prd, OPS,prd")).toEqual(["PRD", "OPS"]);
+    expect(parseTeams("-")).toEqual([]);
+  });
+  test("a description is cut to 8 KiB without breaking a character", () => {
+    const cut = cutBytes("é".repeat(5000));
+    expect(Buffer.byteLength(cut)).toBe(8192);
+    expect(cutBytes("x".repeat(9000)).length).toBe(8192);
+    expect(cutBytes("short")).toBe("short");
+  });
+});
