@@ -540,7 +540,7 @@ connection but adds no login: anyone on your tailnet can still open the board. W
 the boards keep running on plain HTTP and one Studio card names both fixes; it clears once a certificate is fetched or
 the setting is `off` again.
 
-The project name in the header is a menu (`project <name> ▾`): it lists every project on this host, each a link to that project's own board on the host name you used; a project whose board is not running is greyed and names the `bin/board/board.sh <project> --serve` that starts it. Only the ↗ after the name opens GitHub.
+The header title reads `dev-studio / <name> ▾` and the project name in it is a menu: it lists every project on this host, each a link to that project's own board on the host name you used; a project whose board is not running is greyed and names the `bin/board/board.sh <project> --serve` that starts it. Only the GitHub logo after the title opens GitHub.
 
 ```sh
 bin/board/board.sh name:your-app --serve           # the wish; prints the 127.0.0.1 and tailnet URLs
