@@ -39,7 +39,7 @@ const COMMENT = `mutation($input: CommentCreateInput!) { commentCreate(input: $i
 
 // The watch read: 50 tickets a page and each ticket's newest 20 history entries (Linear's connections list
 // newest first), well under Linear's query complexity limit. Done and cancelled tickets are left out.
-export const PAGE = 50, HISTORY = 20, MAX_PAGES = 20;
+const PAGE = 50, HISTORY = 20, MAX_PAGES = 20;
 export const ASSIGNED = `query($teams: [String!], $after: String) { viewer { id name
   assignedIssues(first: ${PAGE}, after: $after, filter: { team: { key: { in: $teams } }, state: { type: { nin: ["completed", "canceled"] } } }) {
     nodes { identifier title url description priority createdAt state { name type } team { key } creator { id name }
@@ -136,7 +136,7 @@ export function linear(opts: LinearOpts = {}): LinearTracker {
           pages++;
           viewer = { id: v.id, name: String(v.name ?? "") };
           issues.push(...v.assignedIssues.nodes.map(watched));
-          const info: { hasNextPage: boolean; endCursor: string | null } | undefined = v.assignedIssues.pageInfo;
+          const info: Page["viewer"]["assignedIssues"]["pageInfo"] | undefined = v.assignedIssues.pageInfo;
           if (!info?.hasNextPage) break;
           if (!info.endCursor) throw new Error("Linear said there is a next page but gave no cursor");
           after = info.endCursor;

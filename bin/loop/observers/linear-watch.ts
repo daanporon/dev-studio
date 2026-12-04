@@ -31,12 +31,12 @@ import { linear, type AssignedRead, type LinearOpts, type WatchedIssue } from ".
 
 export const KIND = "linear-watch";
 export const EPISODE = { project: "", subject: KIND, kind: KIND };
-export const FAILS_TO_ALERT = 3;
-export const DESCRIPTION_MAX = 8192;
-export const interval = () => envInt("DS_LOOP_LINEAR_S", 600);
+const FAILS_TO_ALERT = 3;
+const DESCRIPTION_MAX = 8192;
+const interval = () => envInt("DS_LOOP_LINEAR_S", 600);
 
 // A Linear team key: letters first, then letters and digits (PRD, OPS2).
-export const TEAM_KEY = /^[A-Za-z][A-Za-z0-9]*$/;
+const TEAM_KEY = /^[A-Za-z][A-Za-z0-9]*$/;
 
 /** The team keys of one `linear_watch` value, upper case; none for `-` or unset. */
 export function parseTeams(v: string | null): string[] {
@@ -73,7 +73,7 @@ export function cutBytes(s: string, max = DESCRIPTION_MAX): string {
 }
 
 /** A complete answer into observed_linear: every ticket upserted, every open row it lacks marked gone. */
-export function applyRead(store: Store, read: Extract<AssignedRead, { ok: true }>, at: number): void {
+function applyRead(store: Store, read: Extract<AssignedRead, { ok: true }>, at: number): void {
   store.tx(() => {
     const seen = new Set<string>();
     for (const i of read.issues) {
@@ -91,7 +91,7 @@ export function applyRead(store: Store, read: Extract<AssignedRead, { ok: true }
 }
 
 /** Nobody watches: every open row gets gone_at. */
-export function markAllGone(store: Store, at: number): void {
+function markAllGone(store: Store, at: number): void {
   store.db.run("UPDATE observed_linear SET gone_at = ?, observed_at = ? WHERE gone_at IS NULL", [at, at]);
 }
 
@@ -102,7 +102,6 @@ const streakOf = (r: Row | null): Streak => {
   try { const j = JSON.parse(String(r?.result ?? "")); return { error: String(j.error ?? ""), projects: Array.isArray(j.projects) ? j.projects.map(String) : [] }; }
   catch { return { error: "", projects: [] }; }
 };
-const cardSubject = KIND;
 
 function alertsFailed(store: Store, project: string, o: Out): boolean {
   if (o.code === 0) return false;
@@ -110,7 +109,7 @@ function alertsFailed(store: Store, project: string, o: Out): boolean {
   return true;
 }
 
-export function cardText(error: string, fails: number): string {
+function cardText(error: string, fails: number): string {
   const key = /Linear API key file/.test(error) ? ' Put the API key there, readable only by you (chmod 600): docs/USAGE.md, "Tickets in Linear".' : "";
   return `The Linear watch failed ${fails} reads in a row: ${error}.${key} Tickets assigned to you keep the state they last read, and a new one gets no card until a read works. This clears on the next good read.`;
 }
@@ -122,7 +121,7 @@ async function recover(store: Store, at: number): Promise<void> {
   const s = streakOf(r), started = String(r!.started_at);
   if (r!.state === "alerted") {
     let failed = false;
-    for (const p of s.projects) failed = alertsFailed(store, p, await resolveAlert(store, p, cardSubject, started)) || failed;
+    for (const p of s.projects) failed = alertsFailed(store, p, await resolveAlert(store, p, KIND, started)) || failed;
     if (failed) return;   // tried again on the next good read
   }
   store.upsert("episodes", EPISODE, { state: "closed", ended_at: at, count: 0, observed_at: at });
@@ -139,7 +138,7 @@ async function failed(store: Store, error: string, projects: string[], at: numbe
   if (fails < FAILS_TO_ALERT || r?.state === "alerted") return;
   const raised: string[] = [];
   for (const p of projects) {
-    const o = await alert(store, p, cardSubject, String(started), cardText(error, fails), { title: "Linear watch failed" });
+    const o = await alert(store, p, KIND, String(started), cardText(error, fails), { title: "Linear watch failed" });
     if (!alertsFailed(store, p, o)) raised.push(p);
   }
   if (!raised.length) return;   // tried again on the next failed read
@@ -151,7 +150,7 @@ type Opts = { linear?: LinearOpts; budgetMs?: number };
 
 export function linearWatchObserver(opts: Opts = {}): Observer {
   const budget = opts.budgetMs ?? 1500;
-  type Flight = { teams: string[]; projects: string[]; done: boolean; read?: AssignedRead };
+  type Flight = { projects: string[]; done: boolean; read?: AssignedRead };
   let flight = null as Flight | null;
 
   const settle = async (store: Store, at: number) => {
@@ -180,7 +179,7 @@ export function linearWatchObserver(opts: Opts = {}): Observer {
       if (Number(episode(store)?.next_at ?? 0) > now) return;
       store.upsert("episodes", EPISODE, { next_at: now + interval(), source: "loop", observed_at: now });
       const teams = [...new Set([...w.values()].flat())].sort();
-      const f: Flight = { teams, projects: [...w.keys()], done: false };
+      const f: Flight = { projects: [...w.keys()], done: false };
       flight = f;
       const p = linear(opts.linear).assigned(teams).then((r) => { f.read = r; }, (e) => { f.read = { ok: false, error: String((e as Error)?.message ?? e) }; })
         .finally(() => { f.done = true; });
