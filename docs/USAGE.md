@@ -902,7 +902,7 @@ back the chat. A list taller than the screen scrolls, with **+ Start squad** kep
 opens on the shown squad. Escape or a click elsewhere closes the list, not the panel.
 
 **Ask from the Chat panel.** For a squad (not the Studio, and not on the Overview tab, which has its own
-Questions box) the title has an **Ask** button, boxed, full screen or on a phone. It opens the Questions page
+Questions box) the title has an **Ask** button right after the squad name and agent, boxed, full screen or on a phone. It opens the Questions page
 for that squad in front of the chat, with the ask box on top set to the member you were chatting with. A
 badge on the button counts the squad's answers you have not seen. Escape returns to the chat.
 
@@ -919,7 +919,8 @@ by 16 px), double-click it to go back to 240 px; this browser remembers the widt
 open PRs, the members with open mail, its documents and its units, and ends with **Open on board ↗**;
 **◨** in the title shows or hides it (lit while it shows), and the board remembers that. The units are the open ones, in number
 order (a click opens the unit over the chat; a leading ticket tag such as `[ABC-123]` or `[#12]` is left to the
-tooltip); **show N finished** adds the rest, and the board's Work units box shares that choice at once. The squad's ⋯ menu sits in the title too (full screen above 600 px). A member's mail count on a
+tooltip); **show N finished** adds the rest, and the board's Work units box shares that choice at once. The squad's ⋯ menu sits in the title too, after **Ask** (full screen above 600 px); the title's right
+end keeps the view buttons: **◨**, ⛶/⤡ and ✕. A member's mail count on a
 tab, in the box, full screen or on a phone, opens that member's inbox over the chat. Escape closes only
 the topmost layer.
 
