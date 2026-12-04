@@ -331,3 +331,41 @@ export function moveAccountRow(store: Store, req: { agent: string; account: stri
     store.event("account_moved", { payload: { agent, account, from, to: folder, force, by } });
   });
 }
+
+/** The account a relogin (`ds account login`, the board's Log in again) logs in again: its folder, its known login id
+ *  and its label. `system` is the agent's own login. */
+export type ReloginTarget = { agent: string; account: string; label: string; folder: string; loginId: string; system: boolean };
+
+/** The label the operator knows `agent:account` by: Orca's or the usage probe's, else the row's, else the id. */
+export function accountLabel(store: Store, agent: string, account: string): string {
+  const seen = String(store.get("observed_accounts", { agent, account })?.label ?? "").trim();
+  if (seen && seen !== "-") return seen;
+  return String(store.get("accounts", { agent, account })?.label ?? "").trim() || account;
+}
+
+/** Who `loginId` is: the label of the listed account (or the agent's own login) with that login id, else null. */
+export function loginOwner(store: Store, agent: string, loginId: string, env: Record<string, string | undefined> = process.env): string | null {
+  const kind = findKind(agent);
+  const row = store.db.query("SELECT account FROM accounts WHERE agent = ? AND login_id = ? AND removed_at IS NULL AND source IS NOT NULL ORDER BY account LIMIT 1").get(agent, loginId) as Row | null;
+  if (row) return accountLabel(store, agent, String(row.account));
+  return kind && kind.loginId(kind.systemDir(env), true, env) === loginId ? accountLabel(store, agent, kind.systemId) : null;
+}
+
+/** What a relogin of `agent:account` logs in again, or why it cannot (way-relogin-board U1): an account in the list
+ *  (the agent's own login included), not removed, of a kind with a login command, whose login id is known (its row's,
+ *  else its folder's), so the new login can be checked to be the same one. */
+export function reloginTarget(store: Store, agent: string, account: string, env: Record<string, string | undefined> = process.env): ReloginTarget | { error: string } {
+  const kind = findKind(agent);
+  if (!kind) return { error: `no account kind for agent '${agent}'` };
+  if (!kind.multi) return { error: kind.why ?? `${agent} keeps one login` };
+  if (!kind.login) return { error: `${agent} has no login command yet: log in again in a terminal` };
+  const system = kind.systemId === account;
+  const row = store.get("accounts", { agent, account });
+  if (row?.removed_at != null) return { error: `${agent}:${account} was removed` };
+  if (!system && !row?.source) return { error: `no ${agent} account '${account}' (ds account list)` };
+  const folder = accountFolder((row ?? { agent, account, config_dir: null, source: "system" }) as AccountRow, env);
+  const label = accountLabel(store, agent, account);
+  const loginId = (row?.login_id ? String(row.login_id) : null) ?? kind.loginId(folder, system, env);
+  if (!loginId) return { error: `cannot check which login this is: ${label} has no known login id` };
+  return { agent, account, label, folder, loginId, system };
+}

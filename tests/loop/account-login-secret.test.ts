@@ -40,7 +40,7 @@ afterEach(async () => {
   for (const t of temps.splice(0)) rmSync(t, { recursive: true, force: true });
 });
 
-function rig(via: "orca" | "contract" = "orca") {
+function rig(via: "orca" | "contract" = "orca", relogin = false) {
   const d = mkdtempSync(join(process.env.XDG_RUNTIME_DIR || tmpdir(), "zzaa-"));
   temps.push(d);
   const home = join(d, "home");
@@ -56,7 +56,15 @@ function rig(via: "orca" | "contract" = "orca") {
   const loop = new Loop(s, { observers: [], reconcilers: [f] }, act, { projects: () => ["fx"] });
   loop.boot(T);
   const tick = async (at: number) => { await loop.tick(at); await act.drain(); };
-  const id = Number(s.requestAny("account-add", { agent: "claude", name: "realp", project: "fx" }, { project: "fx", by: "board" }).row.id);
+  if (relogin) {
+    // An account already listed and logged in (way-relogin-board U1): the request logs it in again.
+    const acct = join(state, "accounts", "claude", "realp");
+    mkdirSync(acct, { recursive: true });
+    writeFileSync(join(acct, ".claude.json"), JSON.stringify({ oauthAccount: { accountUuid: "uuid-a" } }));
+    writeFileSync(join(acct, ".credentials.json"), "{}");
+    s.upsert("accounts", { agent: "claude", account: "realp" }, { label: "realp", config_dir: acct, source: "ds", login_id: "uuid-a", observed_at: T });
+  }
+  const id = Number(s.requestAny("account-add", { agent: "claude", name: "realp", project: "fx", ...(relogin ? { relogin: true } : {}) }, { project: "fx", by: "board" }).row.id);
   const res = () => {
     const r = s.db.query("SELECT done_at, result FROM requests WHERE id = ?").get(id) as Row;
     return { done: r.done_at != null, ...(r.result ? JSON.parse(String(r.result)) : {}) } as Record<string, unknown>;
@@ -139,6 +147,22 @@ describe("the code reaches the terminal and nothing else", () => {
     await r.tick(T + 8);
     expect(r.res()).toMatchObject({ done: true, ok: true, state: "done" });
     expect(r.res().url).toBeUndefined();
+    noCopyUnder(r.state, CODE, r.s);
+  });
+
+  test("a login again: the code typed, the login swapped in, and no copy anywhere", async () => {
+    const r = rig("orca", true);
+    await r.toWaiting();
+    dropLoginCode(r.state, r.id, CODE);
+    await r.tick(T + 4);
+    expect(r.typed().map((a) => a[1])).toEqual([CODE, "\r"]);
+    noCopyUnder(r.state, CODE, r.s);
+    const folder = String(r.res().folder);
+    writeFileSync(join(folder, ".claude.json"), JSON.stringify({ oauthAccount: { accountUuid: "uuid-a" } }));
+    writeFileSync(join(folder, ".credentials.json"), '{"token":"new-made-up"}');
+    await r.tick(T + 8);
+    expect(r.res()).toMatchObject({ done: true, ok: true, outcome: "relogin", text: "logged in again: realp" });
+    expect(existsSync(folder)).toBe(false);
     noCopyUnder(r.state, CODE, r.s);
   });
 

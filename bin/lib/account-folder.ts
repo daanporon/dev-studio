@@ -10,10 +10,12 @@
 //   loginExit(folder)                        the login command's exit code once it ended, else null
 //   copyAccountFolder(from, to, id, creds)   `ds account move`'s copy, links kept (U8)
 //   removeMovedCopy(to, id)                  drop that copy, only when its marker names request id (a refusal after it)
+//   makeReloginFolder(kind, id, env)         `ds account login`'s scratch folder <accounts root>/<agent>/.relogin-<id>
+//   swapLogin(kind, from, to, system, env)   a relogin's swap: `from`'s credentials file and login keys into `to`
 //
 // No other code path removes a folder: a failed add keeps its folder, and a folder an add did not make (a
 // --dir folder, an Orca profile) is never touched. The move removes only its own staging folder and copy.
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { accountsRoot } from "./account-dirs.ts";
 import type { AccountKind, Env } from "./account-kinds/index.ts";
@@ -47,6 +49,21 @@ export const madeBy = (folder: string, id: number | string): boolean => markerOf
 export function makeAccountFolder(kind: AccountKind, name: string, id: number | string, env: Env = process.env): string {
   const folder = accountDir(kind.agent, name, env);
   if (existsSync(folder) && !madeBy(folder, id)) throw new Error(`${folder} already exists; add it with --dir, or pick another name`);
+  return makeLoginFolder(kind, folder, id, env);
+}
+
+/** The scratch folder a relogin of request `id` logs in in (`ds account login`): never an account's own folder,
+ *  and never a name an account can have (a dot first), so a wrong sign-in or an abandoned login touches no account. */
+export const reloginDir = (agent: string, id: number | string, env: Env = process.env): string => join(accountsRoot(env), agent, `.relogin-${id}`);
+
+/** Make (or, for the request that made it, reuse) a relogin's scratch folder, as makeAccountFolder makes one. */
+export function makeReloginFolder(kind: AccountKind, id: number | string, env: Env = process.env): string {
+  const folder = reloginDir(kind.agent, id, env);
+  if (existsSync(folder) && !madeBy(folder, id)) throw new Error(`${folder} already exists and is not this login's`);
+  return makeLoginFolder(kind, folder, id, env);
+}
+
+function makeLoginFolder(kind: AccountKind, folder: string, id: number | string, env: Env): string {
   mkdirSync(join(accountsRoot(env), kind.agent), { recursive: true, mode: 0o700 });
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   chmodSync(folder, 0o700);
@@ -131,4 +148,44 @@ export function removeMovedCopy(to: string, id: number | string): boolean {
   if (!movedBy(to, id)) return false;
   rmSync(to, { recursive: true, force: true });
   return true;
+}
+
+// Write `text` to `file` whole or not at all: a temp file beside it (mode 0600), then a rename. A link at `file` is
+// followed, so the file it names is replaced and the link stays.
+function writeAtomic(file: string, text: string): void {
+  let at = file;
+  try { at = realpathSync(file); } catch { /* not there yet */ }
+  const tmp = join(dirname(at), `.ds-login-swap-${process.pid}-${Date.now()}`);
+  try {
+    writeFileSync(tmp, text, { mode: 0o600 });
+    chmodSync(tmp, 0o600);
+    renameSync(tmp, at);
+  } finally { rmSync(tmp, { force: true }); }
+}
+
+const readObject = (file: string): Record<string, unknown> | null => {
+  try {
+    const v: unknown = JSON.parse(readFileSync(file, "utf8"));
+    return v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : null;
+  } catch { return null; }
+};
+
+/** A relogin's swap (`ds account login`): the fresh login in `from` (its scratch folder) becomes the login of the
+ *  account folder `to` (`system`: the agent's own login), as a terminal login there would leave it: the credentials
+ *  file written whole (mode 0600), then each of the kind's login keys copied into `to`'s login file, every other key
+ *  of that file kept. `from` is only read; a login file of `to` that is there but no JSON object throws before
+ *  anything is written. The caller has checked that both are the same login. */
+export function swapLogin(kind: AccountKind, from: string, to: string, system: boolean, env: Env = process.env): void {
+  const creds = readFileSync(join(from, kind.credentialsFile), "utf8");
+  let merged: { file: string; text: string } | null = null;
+  const fresh = kind.loginFile ? readObject(kind.loginFile.path(from, false, env)) : null;
+  const keys = fresh ? kind.loginFile!.keys.filter((k) => fresh[k] !== undefined) : [];
+  if (keys.length) {
+    const file = kind.loginFile!.path(to, system, env), mine = existsSync(file) ? readObject(file) : {};
+    if (!mine) throw new Error(`${file} is not a JSON object: left as it is`);
+    for (const k of keys) mine[k] = fresh![k];
+    merged = { file, text: `${JSON.stringify(mine, null, 2)}\n` };
+  }
+  writeAtomic(join(to, kind.credentialsFile), creds);
+  if (merged) writeAtomic(merged.file, merged.text);
 }

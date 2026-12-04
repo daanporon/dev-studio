@@ -24,6 +24,15 @@
 //                                                       live member uses it, and while Orca still lists it unless
 //                                                       --force (two copies of one login rotate its token). Exit 0
 //                                                       moved, 1 failed (a live agent on it, the copy) or the loop down.
+//   ds account login <account|label> [--agent <agent>] [--project <label>] [--no-wait]
+//                                                       log an existing account in again (way-relogin-board U1): files
+//                                                       an `account-add` request with relogin (fulfil/account-add.ts)
+//                                                       and follows it as add does (the link printed, the code pasted
+//                                                       in the login terminal or on the board). The login is made in a
+//                                                       scratch folder and replaces the account's own only when it is
+//                                                       the same login. Not with --host or --dir. Exit 0 logged in
+//                                                       again, 1 failed (another login, none readable, unfinished) or
+//                                                       the loop down, 2 refused (nothing filed).
 // A name is an account id, else a unique accounts.tsv label (such as an email); an unknown or
 // ambiguous name is refused with exit 2. Disabling moves and restarts nobody: no pick puts a member
 // on the account any more, and members running on it switch at their next restart. Enabling an account
@@ -32,19 +41,20 @@ import { existsSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { open, type Row, type Store } from "../loop/core/store.ts";
 import { parse, print } from "../loop/core/cli.ts";
-import { knownAccounts, moveProblem, removeAccount, resolveAccount, setAccountEnabled, setDefaultAccount } from "../loop/capacity/accounts.ts";
+import { knownAccounts, moveProblem, reloginTarget, removeAccount, resolveAccount, setAccountEnabled, setDefaultAccount } from "../loop/capacity/accounts.ts";
 import { STUDIO_SQUAD } from "../loop/squad/studio.ts";
 import { addHostProblem } from "../loop/squad/host-reach.ts";
 import { LOCAL_HOST } from "../backend/registry.ts";
 import { findKind } from "../lib/account-kinds/index.ts";
 import { nameProblem } from "../lib/account-folder.ts";
 
-export const help = "[list] [--all] | disable|enable <agent>:<account|label> [--by <who>] | default|remove <account|label> [--agent <agent>] [--by <who>] | add <name> [--agent <agent>] [--project <label>] [--dir <folder>] [--host <host>] [--no-wait] | move <account|label> [--force] [--no-wait] — list accounts (--all adds the removed ones, each with its removed_at), switch one off/on for every pick, set the default, remove one, add a login (a login terminal, on main or a --host side host, or a logged-in --dir folder), or move an Orca-folder account into dev-studio's folder";
+export const help = "[list] [--all] | disable|enable <agent>:<account|label> [--by <who>] | default|remove <account|label> [--agent <agent>] [--by <who>] | add <name> [--agent <agent>] [--project <label>] [--dir <folder>] [--host <host>] [--no-wait] | login <account|label> [--agent <agent>] [--project <label>] [--no-wait] | move <account|label> [--force] [--no-wait] — list accounts (--all adds the removed ones, each with its removed_at), switch one off/on for every pick, set the default, remove one, add a login (a login terminal, on main or a --host side host, or a logged-in --dir folder), log an account whose login ended in again, or move an Orca-folder account into dev-studio's folder";
 export async function run(args: string[]): Promise<number> {
   const { pos, opt, flag } = parse(args, ["by", "agent", "dir", "project", "host"], ["no-wait", "force", "all"]);
   const [verb = "list", name] = pos;
   if (verb === "add" && name && pos.length === 2) return add(name, opt, !flag.has("no-wait"));
   if (verb === "move" && name && pos.length === 2) return move(name, opt, flag.has("force"), !flag.has("no-wait"));
+  if (verb === "login" && name && pos.length === 2) return login(name, opt, !flag.has("no-wait"));
   if (!["list", "disable", "enable", "default", "remove"].includes(verb) || (verb === "list" ? pos.length > 1 : !name || pos.length > 2 || flag.has("all"))) {
     console.error(`usage: ds account ${help}`);
     return 2;
@@ -76,6 +86,13 @@ const liveStudios = (s: Store): string[] => (s.db.query(`SELECT label FROM proje
   (SELECT 1 FROM members m WHERE m.project = p.label AND m.squad = ? AND m.handle IS NOT NULL AND COALESCE(m.status, '') != 'gone') ORDER BY label`)
   .all(STUDIO_SQUAD) as Row[]).map((r) => String(r.label));
 
+// The project whose Studio the login terminal opens beside: the one project with a live Studio.
+function studioProject(s: Store): { project: string } | { error: string } {
+  const live = liveStudios(s);
+  if (live.length === 1) return { project: live[0] };
+  return { error: live.length ? `several projects have a live Studio (${live.join(", ")}): pick one with --project` : "no project has a live Studio to open the login terminal beside: start one (ds up), or name a project with --project" };
+}
+
 // The loop is running when its health row moved within 12 ticks (remove-project.ts's test).
 function loopDown(s: Store): string | null {
   const h = s.db.query("SELECT tick_at, started_at, progress_at FROM health WHERE id = 1").get() as Row | null;
@@ -101,9 +118,9 @@ async function add(name: string, opt: Record<string, string>, wait: boolean): Pr
     if (bad) return refuse(bad);
     let project = opt.project;
     if (!dir && !project) {
-      const live = liveStudios(s);
-      if (live.length !== 1) return refuse(live.length ? `several projects have a live Studio (${live.join(", ")}): pick one with --project` : "no project has a live Studio to open the login terminal beside: start one (ds up), or name a project with --project");
-      project = live[0];
+      const p = studioProject(s);
+      if ("error" in p) return refuse(p.error);
+      project = p.project;
     }
     if (project && !s.get("projects", { label: project })) return refuse(`no project '${project}'`);
     const off = host ? addHostProblem(s, host) : null;
@@ -115,6 +132,34 @@ async function add(name: string, opt: Record<string, string>, wait: boolean): Pr
     console.log(`Filed the add of ${agent}:${name} (request ${id})${dir ? ` on ${dir}` : host ? ` on host ${host}` : ""}.`);
     for (const v of kind.keyEnv ?? []) if (process.env[v]) console.error(`ds account add: warning: ${v} is set here; where ${agent} sees it, it can use that key instead of this account's login`);
     return wait ? await follow(s, id) : 0;
+  } finally { s.close(); }
+}
+
+async function login(name: string, opt: Record<string, string>, wait: boolean): Promise<number> {
+  const no = (why: string) => { console.error(`ds account login: ${why}. Nothing filed.`); return 2; };
+  if (opt.host || opt.dir) return no("a login again is made on main, in a scratch folder: leave out --host and --dir");
+  const s = open();
+  try {
+    const r = resolveAccount(s, name.includes(":") ? name : `${opt.agent ?? "claude"}:${name}`);
+    if ("error" in r) return no(r.error);
+    const t = reloginTarget(s, r.agent, r.account);
+    if ("error" in t) return no(t.error);
+    const busy = s.db.query("SELECT id FROM requests WHERE kind = 'account-add' AND done_at IS NULL AND json_extract(payload, '$.agent') = ? AND json_extract(payload, '$.name') = ?").get(r.agent, r.account) as Row | null;
+    if (busy) return no(`an add or login of ${t.label} is already running (request ${busy.id}): wait for it to end`);
+    let project = opt.project;
+    if (!project) {
+      const p = studioProject(s);
+      if ("error" in p) return no(p.error);
+      project = p.project;
+    }
+    if (!s.get("projects", { label: project })) return no(`no project '${project}'`);
+    const down = loopDown(s);
+    if (down) return no(`${down}; a login is carried out by the loop`);
+    const by = opt.by ?? process.env.DS_WHO ?? "cli";
+    const id = Number(s.requestAny("account-add", { agent: r.agent, name: r.account, project, relogin: true, by }, { by, project }).row.id);
+    console.log(`Filed the login again of ${t.label} (${r.agent}:${r.account}, request ${id}). Sign in as ${t.label}.`);
+    for (const v of findKind(r.agent)?.keyEnv ?? []) if (process.env[v]) console.error(`ds account login: warning: ${v} is set here; where ${r.agent} sees it, it can use that key instead of this account's login`);
+    return wait ? await follow(s, id, "login") : 0;
   } finally { s.close(); }
 }
 
