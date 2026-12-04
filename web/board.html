@@ -16,12 +16,15 @@ body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 var(--sans)}
 a{color:var(--blue)} button{font:inherit;color:inherit}
 .mono{font-family:var(--mono)} .mut{color:var(--mut)} .dim{color:var(--dim)}
 .hdr{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:18px}
-.hdr h1{font:600 20px var(--mono);margin:0} .hdr .meta{font:12px var(--mono);color:var(--mut)} .hdr .sp{flex:1}
-.hdr .pick{position:relative;display:inline-block} .hdr .pick-btn{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer} .hdr .pick-btn:hover{text-decoration:underline;color:var(--blue)}
-.hdr .pick-menu{position:absolute;left:0;top:100%;z-index:30;min-width:200px;margin-top:4px;padding:4px;background:var(--bg,#fff);border:1px solid var(--line,#8884);border-radius:6px;box-shadow:0 4px 14px #0004;display:flex;flex-direction:column}
-.hdr .pick-menu .row{padding:4px 8px;color:inherit;text-decoration:none;white-space:nowrap;border-radius:4px} .hdr .pick-menu a.row:hover{background:#8882;color:var(--blue)}
+.hdr .htitle{display:flex;align-items:center;gap:8px;min-width:0;max-width:100%}
+.hdr h1{display:flex;align-items:center;gap:.5ch;min-width:0;white-space:nowrap;font:600 20px var(--mono);margin:0} .hdr .crumb{flex:none;color:var(--dim)} .hdr .pname{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .hdr .meta{font:12px var(--mono);color:var(--mut)} .hdr .sp{flex:1}
+.hdr .pick{position:relative;display:flex;min-width:0} .hdr .pick-btn{display:flex;align-items:center;gap:.5ch;min-width:0;font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer} .hdr .pick-btn:hover{text-decoration:underline;color:var(--blue)}
+.hdr .pick-menu{font:400 12px/1.45 var(--mono);position:absolute;left:0;top:100%;z-index:30;min-width:200px;margin-top:4px;padding:4px;background:var(--bg,#fff);border:1px solid var(--line,#8884);border-radius:6px;box-shadow:0 4px 14px #0004;display:flex;flex-direction:column}
+.hdr .pick-menu .row{display:block;border:0;padding:4px 8px;color:inherit;text-decoration:none;white-space:nowrap;border-radius:4px} .hdr .pick-menu a.row:hover{background:#8882;color:var(--blue)}
 .hdr .pick-menu .row.cur{font-weight:600} .hdr .pick-menu .row.off{color:var(--dim);cursor:default}
-.hdr .plink{color:inherit;text-decoration:none} .hdr .plink:hover{text-decoration:underline;color:var(--blue)} .hdr .plink .ext{color:var(--dim);font-size:10px}
+.hdr .plink{display:flex;flex:none;align-items:center;justify-content:center;color:var(--mut)} .hdr .plink:hover{color:var(--fg)} .hdr .plink svg{width:16px;height:16px;fill:currentColor}
+/* Phone: a 44 px touch area on the picker and the logo; the negative margins keep the title line its own height. */
+@media (max-width:600px){.hdr h1{font-size:17px} .hdr .pick-btn{min-height:44px;min-width:44px;margin:-10px 0} .hdr .htitle{position:relative} .hdr .pick{position:static} .hdr .pick-menu{max-width:100%;margin-top:10px} .hdr .pick-menu .row{white-space:normal;overflow-wrap:anywhere} .hdr .plink{width:44px;height:44px;margin:-10px 0}}
 .sq-sec{margin:22px 0 0} .sq-sec>summary{cursor:pointer;font-size:15px;font-weight:600;margin-bottom:10px} .sq-sec>summary small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px}
 .sqhead{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 14px;margin:22px 0 10px} .sqhead h2{margin:0}
 .sqctl{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
@@ -5566,8 +5569,7 @@ function ProjectPicker({ data }) {
   const boards = data.boards || [];
   const name = data.project || "";
   const others = boards.filter((b) => !b.current);
-  const ext = data.project_url ? html` <a class="plink" href=${data.project_url} target="_blank" rel="noopener" title=${data.project_url}><span class="ext">↗</span></a>` : "";
-  if (!others.length) return html`${name}${ext}`;
+  if (!others.length) return html`<span class="pname">${name}</span>`;
   const rowOf = (b) => {
     const text = b.label == null ? "All projects" : b.label;
     if (b.current) return html`<span class="row cur" key=${text} title="this board">${text} ✓</span>`;
@@ -5575,7 +5577,13 @@ function ProjectPicker({ data }) {
     return html`<a class="row" key=${text} href=${location.protocol + "//" + location.hostname + ":" + b.port + "/"}>${text}</a>`;
   };
   return html`<span class="pick" ref=${ref}><button type="button" class="pick-btn" aria-haspopup="menu" aria-expanded=${open} title="Switch to another project's board"
-    onClick=${() => setOpen(!open)}>${name || "All projects"} ▾</button>${open && html`<span class="pick-menu" role="menu">${boards.map(rowOf)}</span>`}</span>${ext}`;
+    onClick=${() => setOpen(!open)}><span class="pname">${name || "All projects"}</span><span>▾</span></button>${open && html`<span class="pick-menu" role="menu">${boards.map(rowOf)}</span>`}</span>`;
+}
+
+// The GitHub mark after the header title, linking to the project's repo.
+function RepoLink({ data }) {
+  if (!data.project || !data.project_url) return null;
+  return html`<a class="plink" href=${data.project_url} target="_blank" rel="noopener" title=${data.project_url} aria-label=${data.project + " on GitHub"}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a>`;
 }
 
 function App() {
@@ -5839,9 +5847,11 @@ function App() {
 
   return html`<div class="wrap">
     <div class="hdr">
-      <h1>dev-studio</h1>
-      <span class="meta">${[data.project ? html`project <${ProjectPicker} data=${data} />` : (data.boards || []).some((b) => !b.current) && html`<${ProjectPicker} data=${data} />`,
-        !M && data.live_worktrees != null && data.live_worktrees + " worktrees",
+      <div class="htitle">
+        <h1>${data.project || (data.boards || []).some((b) => !b.current) ? html`<span class="crumb">dev-studio /</span> <${ProjectPicker} data=${data} />` : "dev-studio"}</h1>
+        <${RepoLink} data=${data} />
+      </div>
+      <span class="meta">${[        !M && data.live_worktrees != null && data.live_worktrees + " worktrees",
         !M && data.capacity && data.capacity.count + " " + data.capacity.label,
         data.spent_total && html`<span title="price-weighted tokens, all squads of the project, archived included">spent ≈${fmtTok(data.spent_total.spent)} since ${dayOf(data.spent_total.since)}</span>`,
         !data.gh.ok && html`<span class="stale-dot" title="the loop's GitHub observer has no PR rows yet">no PR status yet</span>`].filter(Boolean).map((x, k) => html`<${React.Fragment} key=${k}>${k ? " · " : ""}${x}</${React.Fragment}>`)}</span>
