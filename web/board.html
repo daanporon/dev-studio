@@ -351,6 +351,7 @@ html{scrollbar-gutter:stable} html:has(.modal){overflow:hidden;overscroll-behavi
 .mbox.chat.view>*{grid-column:2;min-width:0} .mbox.chat.view>.mhd{grid-column:1/-1;grid-row:1} .mbox.chat.view>.chat-tabs{grid-row:2} .mbox.chat.view>.chat-wrap{grid-row:3} .mbox.chat.view>.chat-dock{grid-row:4;min-height:44px} .mbox.chat.view>.chat-dock.open{max-height:55vh} .mbox.chat.view>.qfoot{grid-row:5}
 .mbox.chat.view>.chat-side{grid-column:1;grid-row:2/-1;border-right:1px solid var(--line)} .mbox.chat.view>.chat-panel{grid-column:3;grid-row:2/-1;border-left:1px solid var(--line)} .chat-side,.chat-panel{min-height:0;overflow:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:6px;padding:8px} .chat-side>*,.chat-panel>*{flex:none}
 .chat-side .chat-mi{min-height:36px;font:600 12px var(--mono)} .chat-side .chat-mi[aria-current="true"]{border-color:var(--line);background:var(--panel2)} .chat-side .chat-mi>.chat-ask{flex:none}
+.chat-askbtn{flex:none} .chat-panelbtn{flex:none} .mbox.chat .chat-panelbtn.on{background:var(--blue-bg);border-color:var(--blue);color:var(--blue)} .mbox.chat .chat-start{flex:none;color:var(--mut)}
 .chat-side .chat-mi>.chat-swlabel{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere;line-height:1.3}
 .mbox.chat.view>.chat-sizer{grid-column:2;grid-row:2/-1;justify-self:start;z-index:2;width:8px;margin-left:-4px;cursor:col-resize;touch-action:none;user-select:none} .chat-sizer:hover,.chat-sizer:focus-visible{background:var(--blue);opacity:.5;outline:0}
 .chat-panel .box{margin:0} .chat-unit{display:flex;align-items:center;gap:6px;min-width:0} .chat-ubtn{flex:1 1 0;display:flex;gap:6px;align-items:baseline;min-width:0;padding-left:0;padding-right:0;text-align:left;border-color:transparent;background:transparent} .chat-unum{flex:none;min-width:3.5ch;font:11px var(--mono);color:var(--dim)} .chat-utitle{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis} .chat-unit>.prchip,.chat-unit>.ust{flex:none;margin:0;white-space:nowrap} .chat-unit.fin .chat-utitle{color:var(--mut)} .chat-units h3{flex-wrap:wrap;align-items:center} .chat-otherprs .prchip{margin:0 6px 4px 0} .chat-mailrow{display:flex;align-items:center;justify-content:space-between;width:100%;border-color:transparent;background:transparent} .chat-onboard{align-self:flex-start}
@@ -3174,7 +3175,23 @@ function ChatOverview({ s, flow, toast, onUnit, onLift, onLeave, detail }) {
     <${Detail} ...${detail} s=${s} flow=${flow} toast=${toast} onUnit=${onUnit} />
   </div>`;
 }
-function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onClose, onSeen, onPlan, planOpen, board, toast, openChat, onBoard, onShowMember, setAsk, askKeys, onStartProposal, onLift, covered }) {   // board: the board's data, from the App's chat host; covered: a window the Overview opened lies over the chat
+// One squad's unseen answers (a read that marks nothing): the squad page's Questions box and the chat's Ask button.
+function useAskedNew(project, squad) {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    setN(0);
+    if (!squad) return;
+    let live = true;   // a slow answer for a squad no longer shown is dropped
+    const count = () => fetch("api/asked?" + new URLSearchParams({ project, squad, state: "new", limit: "50" }), { cache: "no-store" })
+      .then((r) => r.json()).then((b) => { if (live && b.asked) setN(b.asked.length); }, () => {});
+    count();
+    const on = (e) => { const ev = e.detail; if (["message_sent", "asked_cleared", "asked_restored"].includes(ev.kind) && ev.project === project) count(); };
+    bus.addEventListener("ev", on); bus.addEventListener("asked-seen", count);
+    return () => { live = false; bus.removeEventListener("ev", on); bus.removeEventListener("asked-seen", count); };
+  }, [project, squad]);
+  return n;
+}
+function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onClose, onSeen, onPlan, planOpen, board, toast, openChat, onBoard, onShowMember, setAsk, askKeys, onStartProposal, onLift, onAsk, onStartSquad, covered }) {   // board: the board's data, from the App's chat host; covered: a window the Overview opened lies over the chat
   const [data, setData] = useState(null);
   const [err, setErr] = useState("");
   const [text, setText] = useState(String(chatDraft(openProject, openTopic, wt).text || ""));
@@ -3454,6 +3471,7 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
     if (x && x.focus) x.focus();
     return () => { if (from && from.isConnected && from.focus) from.focus(); };
   }, [!!unitAt, !!inbox]);
+  const answers = useAskedNew(project, board && topic !== "_studio" ? topic : null);   // the Ask button's badge
   useEffect(() => { grow(input.current); }, [ovPick, full]);   // the composer is drawn anew after the Overview: its draft needs its height back
   useEffect(() => { if (data && !qItems.length) { setQOn(null); setQAt(0); } }, [!!data, qItems.length]);   // nothing left to ask, however it was answered: the next one starts folded, at the first
   const showScreen = !!scr && (screenOn == null ? data.source === "screen" : screenOn);
@@ -3505,6 +3523,13 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   const ov = ovPick && view && !!squad;             // the Overview: the squad page in place of the log, dock and composer
   const panel = view && panelOn && !!squad && !ov;
   const tabbed = multi || (view && !!squad);       // the full-screen squad view always has its tabs: Overview comes first
+  const startIn = board ? board.project || project : "";   // Start squad's project: the board's, on the all-projects board the shown squad's
+  const startBtn = (role) => startIn && html`<button type="button" class="btn chat-mi chat-start" role=${role} onClick=${() => { setMenu(false); onStartSquad(startIn); }}><span class="chat-swlabel">+ Start squad</span></button>`;
+  // Ask: the Questions page on this squad, lifted over the chat, its ask box on the shown member.
+  const askHere = () => {
+    const m = (squad.members || []).find((x) => x.wt === shown.wt) || crew.find((x) => x.wt === shown.wt);
+    setMenu(false); onAsk({ project, squad: topic, role: m ? askRole(m) : "" });
+  };
   const unit = unitAt && squad ? (squad.units || []).find((u) => u.slug === unitAt) : null;
   const card = unitCard && unitCard.slug === unitAt ? unitCard : null;
   const cardOnly = !unit && card;                   // a Flow card whose unit is no longer on the squad
@@ -3523,9 +3548,9 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
             aria-label=${"Switch squad, shown " + sqName + (sqAsk ? ", open question elsewhere" : "")}
             onClick=${() => setMenu(!menu)}><span class="chat-swlabel">${sqName}</span> ▾${sqAsk && html`<span class="chat-ask" title="Another squad has an open question" aria-label="open question elsewhere">?</span>`}</button>
           ${menu && html`<div class="chat-menu chat-sqmenu" role="menu" aria-label="Squads">${sqs.map((e) => html`<button key=${e.key} class="btn chat-mi" role="menuitemradio" aria-checked=${e === sqHere ? "true" : "false"}
-            aria-label=${sqAria(e)} onClick=${() => switchSquad(e)}>${sqMarks(e)}</button>`)}</div>`}</span>`
-        : html`<span class="chat-swlabel">${sqName}</span>`}${topic !== "_studio" && !tabbed && html`<span class="chat-sep"> · </span><span class="chat-who">${shown.label}</span>`}<span class="mut chat-sub">${!ov && data && data.agent ? " · " + data.agent : ""}${!ov && data && data.source === "screen" ? " · screen tail" : ""}</span><span class="sp"></span>${view && squad && !ov && html`<button type="button" class=${"btn sm chat-panelbtn" + (panelOn ? " on" : "")} aria-expanded=${panelOn ? "true" : "false"} title=${panelOn ? "Hide the squad panel" : "Show the squad panel"} onClick=${togglePanel}>Squad ▸</button>`}${full && !phone && squad && html`<${SquadMenu} key=${project + "/" + topic} s=${squad} toast=${toast} onChat=${(c) => openChat({ ...c, focus: true })} onLeave=${onClose} />`}${!phone && html`<button type="button" class="btn sm chat-fullbtn" aria-pressed=${full ? "true" : "false"} title=${full ? "Leave full screen" : "Full screen"} aria-label=${full ? "Leave full screen" : "Full screen"} onClick=${toggleFull}>${full ? "⤡" : "⛶"}</button>`}<button class="btn sm mclose" onClick=${onClose}>✕</button></div>
-      ${view && html`<nav class="chat-side" aria-label="Squads">${sqs.map((e) => html`<button key=${e.key} type="button" class="btn chat-mi" aria-current=${e === sqHere ? "true" : undefined} aria-label=${sqAria(e)} title=${e.name} onClick=${() => switchSquad(e)}>${sqMarks(e)}</button>`)}</nav>`}
+            aria-label=${sqAria(e)} onClick=${() => switchSquad(e)}>${sqMarks(e)}</button>`)}${startBtn("menuitem")}</div>`}</span>`
+        : html`<span class="chat-swlabel">${sqName}</span>`}${topic !== "_studio" && !tabbed && html`<span class="chat-sep"> · </span><span class="chat-who">${shown.label}</span>`}<span class="mut chat-sub">${!ov && data && data.agent ? " · " + data.agent : ""}${!ov && data && data.source === "screen" ? " · screen tail" : ""}</span><span class="sp"></span>${squad && !ov && html`<button type="button" class="btn sm chat-askbtn" title="Ask this squad a question, and read the answers" onClick=${askHere}>Ask${answers > 0 && html`<span class="msg-badge" title="answers you have not seen">${answers}</span>`}</button>`}${view && squad && !ov && html`<button type="button" class=${"btn sm chat-panelbtn" + (panelOn ? " on" : "")} aria-expanded=${panelOn ? "true" : "false"} title="Units and mail beside the chat" aria-label=${(panelOn ? "Hide" : "Show") + " units and mail beside the chat"} onClick=${togglePanel}>◨</button>`}${full && !phone && squad && html`<${SquadMenu} key=${project + "/" + topic} s=${squad} toast=${toast} onChat=${(c) => openChat({ ...c, focus: true })} onLeave=${onClose} />`}${!phone && html`<button type="button" class="btn sm chat-fullbtn" aria-pressed=${full ? "true" : "false"} title=${full ? "Leave full screen" : "Full screen"} aria-label=${full ? "Leave full screen" : "Full screen"} onClick=${toggleFull}>${full ? "⤡" : "⛶"}</button>`}<button class="btn sm mclose" onClick=${onClose}>✕</button></div>
+      ${view && html`<nav class="chat-side" aria-label="Squads">${startBtn()}${sqs.map((e) => html`<button key=${e.key} type="button" class="btn chat-mi" aria-current=${e === sqHere ? "true" : undefined} aria-label=${sqAria(e)} title=${e.name} onClick=${() => switchSquad(e)}>${sqMarks(e)}</button>`)}</nav>`}
       ${view && html`<div class="chat-sizer" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Squad list width" aria-valuenow=${sideW} aria-valuemin="160" aria-valuemax="400" title="Drag to resize; double-click to reset"
         onPointerDown=${sideDown} onPointerMove=${sideMove} onPointerUp=${sideUp} onPointerCancel=${sideUp} onLostPointerCapture=${sideUp} onKeyDown=${sideKey} onDoubleClick=${() => resizeSide(240)}></div>`}
       ${tabbed && html`<div class="chat-tabs" role="tablist" aria-label="Members of this squad" ref=${tabs} onKeyDown=${tabKey}>${view && squad && html`<button key="ov" type="button" id="chat-tab-ov" class=${"chat-tab" + (ov ? " on" : "")} role="tab"
@@ -4531,7 +4556,7 @@ function qfoldSet(pairs) {
 }
 // The list for the overview (every squad, filters) and a squad's section (squad fixed): the ask box, the rows, `older ›`.
 // Once a page has loaded, the unseen answers on it are sent to api/asked-seen (the chip drops); those rows keep `new` until this unmounts.
-function QuestionList({ project, squad, state, squads }) {
+function QuestionList({ project, squad, role, state, squads }) {
   const [rows, setRows] = useState(null), [older, setOlder] = useState(null), [busy, setBusy] = useState(false), [err, setErr] = useState("");
   const [note, setNote] = useState(""), clearedView = state === "cleared";
   const gen = useRef(0), fresh = useRef(new Set()), paged = useRef(false);
@@ -4599,7 +4624,7 @@ function QuestionList({ project, squad, state, squads }) {
   const pool = fixed ? (squads || []).filter((x) => x.label === project && x.topic === squad) : (squads || []).filter((x) => x.members && x.members.some((m) => m.wt) && (!project || x.label === project));
   const filtered = !!(squad || (state && state !== "all"));
   return html`<div class="qlist">
-    <${AskBox} squads=${pool} squad=${fixed} onSent=${() => load()} />
+    <${AskBox} squads=${pool} squad=${fixed} role=${role} onSent=${() => load()} />
     ${err && html`<div class="qline warn" data-q="error">${err} <button class="btn sm" data-q="retry" onClick=${() => load()}>Retry</button></div>`}
     ${!err && rows && !rows.length && older == null && html`<div class="mut qempty" data-q="empty">${clearedView ? "No cleared question." : filtered ? "No question matches these filters." : "No question yet. Ask one above: the answer lands here."}</div>`}
     ${rows && rows.length > 0 && html`<div class="qfold-all"><button class="btn sm" data-q="open-all" onClick=${() => choose(rows.map((q) => [q.id, true]))}>Open all</button> <button class="btn sm" data-q="close-all" onClick=${() => choose(rows.map((q) => [q.id, false]))}>Close all</button>${(!state || state === "all" || state === "answered") && html` <button class="btn sm" data-q="clear-answered" onClick=${clearAnswered}>Clear all answered</button>`}</div>`}
@@ -4611,23 +4636,15 @@ function QuestionList({ project, squad, state, squads }) {
 // A squad's detail: its questions, with the count of answers not seen yet (a read that marks nothing) and a link to
 // the overview on this squad. The list loads when the section is opened, and only then are its answers seen.
 function SquadQuestions({ s }) {
-  const [open, setOpen] = useState(false), [newN, setNewN] = useState(0);
-  useEffect(() => {
-    const count = () => fetch("api/asked?" + new URLSearchParams({ project: s.label, squad: s.topic, state: "new", limit: "50" }), { cache: "no-store" })
-      .then((r) => r.json()).then((b) => { if (b.asked) setNewN(b.asked.length); }, () => {});
-    count();
-    const on = (e) => { const ev = e.detail; if (["message_sent", "asked_cleared", "asked_restored"].includes(ev.kind) && ev.project === s.label) count(); };
-    bus.addEventListener("ev", on); bus.addEventListener("asked-seen", count);
-    return () => { bus.removeEventListener("ev", on); bus.removeEventListener("asked-seen", count); };
-  }, [s.label, s.topic]);
+  const [open, setOpen] = useState(false), newN = useAskedNew(s.label, s.topic);
   return html`<details class="box past sqq" data-q="squad-questions" onToggle=${(e) => setOpen(e.target.open)}><summary><h3>Questions you asked${newN > 0 ? html` <span class="msg-badge" title="answers you have not seen">${newN}</span>` : ""}</h3></summary>
     ${open && html`<a class="btn sm sqq-all" href=${"#questions?project=" + encodeURIComponent(s.label) + "&squad=" + encodeURIComponent(s.topic)}>All on Questions ›</a>
     <${QuestionList} project=${s.label} squad=${s.topic} squads=${[s]} />`}</details>`;
 }
 const QFILTERS = [["all", "All"], ["waiting", "Waiting"], ["new", "New"], ["answered", "Answered"], ["cleared", "Cleared"]];
-// The overview at `#questions[?state=&project=&squad=]`: every question across the board's squads.
+// The overview at `#questions[?state=&project=&squad=&role=]`: every question across the board's squads; `role` picks the ask box's member.
 function QuestionsOverlay({ at, squads, projects, onClose, onFilter, lift }) {
-  const state = at.state || "all", project = at.project || "", squad = at.squad || "";
+  const state = at.state || "all", project = at.project || "", squad = at.squad || "", role = at.role || "";
   const mine = (squads || []).filter((x) => !project || x.label === project);
   const names = [...new Set(mine.map((x) => x.topic))].sort();
   return html`<div class=${"modal" + (lift ? " lifted" : "")} id="questions" onClick=${(e) => { if (backdropHit(e)) onClose(); }}>
@@ -4635,10 +4652,10 @@ function QuestionsOverlay({ at, squads, projects, onClose, onFilter, lift }) {
       <button class="btn sm mclose" title="Close (Esc)" onClick=${onClose}>✕</button></div>
       <div class="q-filters">
         ${QFILTERS.map(([k, l]) => html`<button key=${k} class=${"btn sm qf" + (state === k ? " on" : "")} data-q=${"state-" + k} onClick=${() => onFilter({ ...at, state: k === "all" ? "" : k })}>${l}</button>`)}
-        ${(projects || []).length > 1 && html`<select class="qf-project" value=${project} onChange=${(e) => onFilter({ ...at, project: e.target.value, squad: "" })}><option value="">all projects</option>${projects.map((p) => html`<option key=${p.label} value=${p.label}>${p.label}</option>`)}</select>`}
-        <select class="qf-squad" value=${squad} onChange=${(e) => onFilter({ ...at, squad: e.target.value })}><option value="">every squad</option>${names.map((n) => html`<option key=${n} value=${n}>${n}</option>`)}</select>
+        ${(projects || []).length > 1 && html`<select class="qf-project" value=${project} onChange=${(e) => onFilter({ ...at, project: e.target.value, squad: "", role: "" })}><option value="">all projects</option>${projects.map((p) => html`<option key=${p.label} value=${p.label}>${p.label}</option>`)}</select>`}
+        <select class="qf-squad" value=${squad} onChange=${(e) => onFilter({ ...at, squad: e.target.value, role: "" })}><option value="">every squad</option>${names.map((n) => html`<option key=${n} value=${n}>${n}</option>`)}</select>
         ${(squad || project || state !== "all") && html`<button class="btn sm" data-q="clear" onClick=${() => onFilter({})}>clear filters</button>`}</div>
-      <div class="q-body"><${QuestionList} key=${state + "|" + project + "|" + squad} project=${project} squad=${squad} state=${state} squads=${squads} /></div></div></div>`;
+      <div class="q-body"><${QuestionList} key=${state + "|" + project + "|" + squad + "|" + role} project=${project} squad=${squad} role=${role} state=${state} squads=${squads} /></div></div></div>`;
 }
 // The quick Ask dialog: who, a text box, Send; closes on success with a toast.
 function AskDialog({ at, squads, toast, onClose }) {
@@ -5694,13 +5711,13 @@ function App() {
   // The windows the chat's Overview opened, by name: those lie over the chat and take the keys, any other stays under it.
   const [lifted, setLifted] = useState({});
   const lift = (name) => setLifted((l) => ({ ...l, [name]: true }));
-  const startLifted = lifted.proposed || lifted.ask;   // Start squad opened from a lifted answer overlay lies over the chat too
+  const startLifted = lifted.proposed || lifted.ask;   // a proposal's Start dialog opened from a lifted answer overlay lies over the chat too
   const openChat = (c) => { chatN.current += 1; setLifted({}); setChat({ ...c, n: chatN.current }); };
   const closeChat = () => { setChat(null); bumpSeen((n) => n + 1); };
   // Opened from a squad row's 💬 (`focus`): the keyboard goes to the panel's input, not behind the modal.
   useEffect(() => { const el = chat && chat.focus && document.querySelector(".chat-modal .chat-in"); if (el) el.focus(); }, [chat]);
   // agent-question-inbox U2: `#questions[?state=&project=&squad=]` is the overview; the chip counts answers not seen yet.
-  const questionsHash = () => { const m = /^#questions(?:\?(.*))?$/.exec(location.hash); if (!m) return null; const q = new URLSearchParams(m[1] || ""); return { state: q.get("state") || "", project: q.get("project") || "", squad: q.get("squad") || "" }; };
+  const questionsHash = () => { const m = /^#questions(?:\?(.*))?$/.exec(location.hash); if (!m) return null; const q = new URLSearchParams(m[1] || ""); return { state: q.get("state") || "", project: q.get("project") || "", squad: q.get("squad") || "", role: q.get("role") || "" }; };
   const [questionsAt, setQuestionsAt] = useState(questionsHash), [seenN, setSeenN] = useState(null), [askAt, setAskAt] = useState(null);
   const setQuestions = (o) => { const q = o && new URLSearchParams(Object.entries(o).filter(([, v]) => v)).toString(); history.replaceState(null, "", o ? "#questions" + (q ? "?" + q : "") : location.pathname + location.search); setQuestionsAt(o || null); };
   useEffect(() => { const h = () => setQuestionsAt(questionsHash()); addEventListener("hashchange", h); return () => removeEventListener("hashchange", h); }, []);
@@ -5886,7 +5903,7 @@ function App() {
         ${n.why && html`<div class="lndet">Why: ${linkedQ(mdPlain(n.why), n.repo_slug)}</div>`}</div>`;
     })}</div>`}
     <${LoopNotes} notes=${data.loop_notes || []} open=${notesOpen} setOpen=${(o) => { setNotesOpen(o); lstore.set("b:notes", o); }} sq=${notesSq} setSq=${(v) => { setNotesSq(v); lstore.set("b:notes-sq", v); }} toast=${setToast} onShow=${show} />
-    ${startOpen && data.project && html`<${StartSquad} project=${data.project} projects=${data.projects} toast=${setToast} onClose=${() => setStartOpen(false)} />`}
+    ${startOpen && (data.project || typeof startOpen === "string") && html`<${StartSquad} project=${data.project || startOpen} projects=${data.projects} lift=${lifted.start} toast=${setToast} onClose=${() => setStartOpen(false)} />`}
     ${removeOpen && data.project && html`<${RemoveProject} label=${data.project} onClose=${() => setRemoveOpen(false)} onFiled=${filedRemoval} />`}
 
     ${(data.requests || []).length > 0 && html`<h2>Waiting<small>the Studio runs its requests on its next tick and the loop starts squads itself; then they disappear</small></h2>
@@ -5985,7 +6002,8 @@ function App() {
       onPlan=${setPlan} planOpen=${!!plan} onSeen=${() => bumpSeen((n) => n + 1)} onClose=${closeChat} toast=${setToast} openChat=${openChat}
       onBoard=${(p, t) => { closeChat(); show(p, t); }} onShowMember=${(sq, m) => { closeChat(); showMember(sq, m); }}
       setAsk=${(k) => { lift("ask"); setAsk(k); }} askKeys=${askKeys} onStartProposal=${(sq, p) => { lift("proposed"); setProposed(proposalStart(sq.label, sq.topic, p)); }}
-      onLift=${() => lift("questions")} covered=${!!((lifted.ask && ask) || (startLifted && proposed) || (lifted.questions && questionsAt))} />`}
+      onLift=${() => lift("questions")} onAsk=${(at) => { lift("questions"); setQuestions(at); }} onStartSquad=${(p) => { lift("start"); setStartOpen(p); }}
+      covered=${!!((lifted.ask && ask) || (startLifted && proposed) || (lifted.start && startOpen) || (lifted.questions && questionsAt))} />`}
     ${questionsAt && html`<${QuestionsOverlay} lift=${lifted.questions} at=${questionsAt} squads=${data.squads || []} projects=${data.projects || []} onClose=${() => setQuestions(null)} onFilter=${(o) => setQuestions(o)} />`}
     ${askAt && html`<${AskDialog} at=${askAt} squads=${data.squads || []} toast=${setToast} onClose=${() => setAskAt(null)} />`}
     ${feedbackOpen && html`<${FeedbackPanel} summary=${data.feedback} project=${data.project} toast=${setToast} onClose=${() => setFeedbackOpen(false)} />`}

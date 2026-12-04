@@ -44,7 +44,7 @@ async function open(media: { phone?: boolean; wide?: boolean } = {}, stored: Rec
   const shows = (text: string) => until(() => $(".chat-modal .chat-log")?.textContent.includes(text), text);
   const tabs = () => all('.chat-modal .chat-tabs [role="tab"]');
   const shownTab = () => tabs().find((x) => x.getAttribute("aria-selected") === "true").getAttribute("title");
-  const column = () => all(".chat-modal .chat-side .chat-mi");
+  const column = () => all(".chat-modal .chat-side .chat-mi:not(.chat-start)");
   const toColumn = async (name: string) => { await click(column().find((x) => x.querySelector(".chat-swlabel").textContent === name)); };
   const squadChat = async (topic: string) => {
     const sec = await until(() => d.getElementById("squads") as any, "the Squads section");
@@ -286,7 +286,7 @@ const card = (squad: string, slug: string, stage: string, over: any = {}) => ({ 
 const FLOW = { cards: [card("alpha", "u1-first", "building"), card("beta", "u9-other", "building")], merged: [card("alpha", "u0-landed", "merged", { merged: true, took_s: 60 }), card("beta", "u8-theirs", "merged", { merged: true, took_s: 60 })],
   counts: { queued: 0, building: 2, pr_open: 0, merging: 0, stuck: 0, needs_you: 0, merged_today: 2, open_prs: 0 }, per_day: [], typical_s: {} };
 
-test("full screen, a squad's first tab is Overview: its Flow and squad page in place of the chat, the panel and Squad ▸", async () => {
+test("full screen, a squad's first tab is Overview: its Flow and squad page in place of the chat, the panel and its button", async () => {
   const t = await open({}, { "chat:full": true }, { flow: FLOW });
   const slugs = () => t.all(".chat-ov .fcard .tn").map((x) => x.textContent);
   const titles = () => t.tabs().map((x) => x.getAttribute("title"));
@@ -587,4 +587,98 @@ test("the brake banner wraps and its Settings button does not shrink", () => {
   const css = readFileSync(join(root, "web/board.html"), "utf8");
   expect(css).toMatch(/\.fbrake\{[^}]*flex-wrap:wrap/);
   expect(css).toContain(".fbrake>span{min-width:0;overflow-wrap:anywhere}.fbrake>button{flex:none}");
+});
+
+test("+ Start squad opens the Start squad dialog over the chat, from the squad column and from the switch menu (also on a phone)", async () => {
+  const dialog = async (t: Awaited<ReturnType<typeof open>>, button: () => any) => {
+    await t.click(button());
+    const d = await t.until(() => t.$(".modal.startsq"), "the Start squad dialog");
+    expect(d.className).toContain("lifted");
+    expect(t.$(".chat-sqmenu")).toBeNull();
+    await t.key("Escape");   // outside the dialog: the chat under it stays
+    expect(t.$(".chat-modal")).not.toBeNull();
+    await t.key("Escape", t.$(".modal.startsq textarea"));
+    expect(t.$(".modal.startsq")).toBeNull();
+    expect(t.$(".chat-modal")).not.toBeNull();
+  };
+  const full = await open({}, { "chat:full": true });
+  try {
+    await full.squadChat("alpha");
+    expect(full.$(".chat-side").firstElementChild.textContent).toBe("+ Start squad");
+    await dialog(full, () => full.$(".chat-side .chat-start"));
+    await full.click(full.$(".chat-sqbtn"));
+    expect(full.$(".chat-sqmenu").lastElementChild.textContent).toBe("+ Start squad");
+    await dialog(full, () => full.$(".chat-sqmenu .chat-start"));
+    await full.shows("alpha thinker says hi");
+    await full.key("Escape");
+    expect(full.$(".chat-modal")).toBeNull();
+  } finally { await full.close(); }
+  const phone = await open({ phone: true, wide: false });
+  try {
+    await phone.squadChat("alpha");
+    await phone.click(phone.$(".chat-sqbtn"));
+    await dialog(phone, () => phone.$(".chat-sqmenu .chat-start"));
+  } finally { await phone.close(); }
+});
+
+test("Ask opens Questions for the shown squad over the chat with the shown member picked; a sent question reloads the list", async () => {
+  const t = await open({}, { "chat:full": true });
+  try {
+    await t.squadChat("alpha");
+    const sent: any[] = [], asked: string[] = [], real = t.w.fetch;
+    t.w.fetch = async (u: string, o: any) => {
+      if (String(u).startsWith("api/asked?")) asked.push(String(u));
+      if (u !== "api/ask") return real(u, o);
+      sent.push(JSON.parse(o.body));
+      return { ok: true, status: 202, json: async () => ({ id: 7 }) };
+    };
+    await t.click(t.tabs()[3]);   // the builder
+    await t.shows("alpha builder-u1 says hi");
+    await t.click(t.$(".chat-askbtn"));
+    const q = await t.until(() => t.$("#questions"), "the Questions page");
+    expect(q.className).toContain("lifted");
+    expect(t.$("#questions .ask-fixed").textContent).toBe("alpha");
+    expect(t.$("#questions .ask-member").value).toBe("builder");
+    expect(t.$(".qf-squad").value).toBe("alpha");
+    const box = t.$("#questions .ask-in"), before = asked.length;
+    Object.getOwnPropertyDescriptor(t.w.HTMLTextAreaElement.prototype, "value")!.set!.call(box, "why red?");
+    box.dispatchEvent(new t.w.Event("input", { bubbles: true }));
+    await t.wait();
+    await t.click(t.$("#questions .ask-send"));
+    expect(sent).toEqual([{ project: "fixture", squad: "alpha", role: "builder", text: "why red?" }]);
+    expect(asked.slice(before).some((u) => u.includes("squad=alpha") && !u.includes("state="))).toBe(true);
+    await t.key("Escape");
+    expect(t.$("#questions")).toBeNull();
+    expect(t.$(".chat-modal")).not.toBeNull();
+    await t.click(t.tabs()[0]);   // the Overview has its own Questions box
+    expect(t.$(".chat-askbtn")).toBeNull();
+    await t.toColumn("Studio");
+    await t.shows("studio says hi");
+    expect(t.$(".chat-askbtn")).toBeNull();
+  } finally { await t.close(); }
+});
+
+test("Ask badges the shown squad's unseen answers until they are seen; the panel button is a ◨ toggle", async () => {
+  const t = await open();
+  try {
+    const real = t.w.fetch;
+    let unseen = [{ id: 1 }];
+    t.w.fetch = async (u: string, o: any) => String(u).startsWith("api/asked?") && String(u).includes("squad=alpha")
+      ? { ok: true, status: 200, json: async () => ({ asked: unseen }) } : real(u, o);
+    await t.squadChat("alpha");   // the windowed chat has Ask too
+    await t.until(() => t.$(".chat-askbtn .msg-badge")?.textContent === "1", "the badge");
+    unseen = [];
+    t.w.__streams[0].onmessage({ data: '{"kind":"asked_cleared","project":"fixture"}' });
+    await t.until(() => !t.$(".chat-askbtn .msg-badge"), "the badge gone");
+    await t.click(t.$(".chat-fullbtn"));
+    const fold = () => t.$(".chat-panelbtn");
+    for (const shown of [true, false]) {
+      expect(fold().textContent).toBe("◨");
+      expect(fold().getAttribute("aria-label")).toBe((shown ? "Hide" : "Show") + " units and mail beside the chat");
+      expect(fold().getAttribute("title")).toBe("Units and mail beside the chat");
+      expect(fold().classList.contains("on")).toBe(shown);
+      expect(!!t.$(".chat-panel")).toBe(shown);
+      await t.click(fold());
+    }
+  } finally { await t.close(); }
 });
