@@ -123,6 +123,25 @@ eq "serve: other paths are 404"   "$(curl -s -o /dev/null -w '%{http_code}' "htt
 eq "serve: DS_BIND without tailnet doesn't advertise it" "$(grep -c 'over the tailnet' "$TMP/serve.log" || true)" "0"
 eq "serve: no directory listing"  "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/web/")" "404"
 
+# Add to Home Screen: the manifest, its icons and the page head's tags.
+eq "serve: manifest is 200 as a manifest" "$(curl -s -o "$TMP/manifest.json" -w '%{http_code} %{content_type}' "http://127.0.0.1:$PORT/manifest.webmanifest")" "200 application/manifest+json"
+jt "serve: manifest names the project" "$TMP/manifest.json" ".name == \"dev-studio · $LBL\" and .short_name == \"$LBL\""
+jt "serve: manifest is a standalone app at / in the page's colours" "$TMP/manifest.json" '.display == "standalone" and .start_url == "/" and .scope == "/" and .background_color == "#0f1115" and .theme_color == "#151920"'
+jt "serve: manifest lists three icons" "$TMP/manifest.json" '[.icons[] | [.src, .sizes, .type, .purpose]] == [["/icon-180.png","180x180","image/png","any"],["/icon-192.png","192x192","image/png","any maskable"],["/icon-512.png","512x512","image/png","any maskable"]]'
+for n in 180 192 512; do
+  eq "serve: icon $n is a PNG, cached a day" "$(curl -s -D "$TMP/icon.hdr" -o "$TMP/icon.png" -w '%{http_code} %{content_type}' "http://127.0.0.1:$PORT/icon-$n.png") $(grep -ci '^cache-control: max-age=86400' "$TMP/icon.hdr")" "200 image/png 1"
+  # The PNG signature, then IHDR's width and height (bytes 16-23, big-endian).
+  eq "serve: icon $n has the signature and size" "$(bun -e 'const b = require("fs").readFileSync(process.argv[1]); console.log(b.subarray(0, 8).toString("hex"), b.readUInt32BE(16), b.readUInt32BE(20))' "$TMP/icon.png")" "89504e470d0a1a0a $n $n"
+done
+eq "serve: an unlisted icon is 404" "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/icon-999.png")" "404"
+eq "serve: no other web/ file is served" "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/board.html")" "404"
+for tag in '<link rel="manifest" href="/manifest.webmanifest">' '<link rel="apple-touch-icon" href="/icon-180.png">' \
+  '<meta name="theme-color" content="#151920">' '<meta name="mobile-web-app-capable" content="yes">' \
+  '<meta name="apple-mobile-web-app-capable" content="yes">' '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">' \
+  "<meta name=\"apple-mobile-web-app-title\" content=\"$LBL\">"; do
+  eq "serve: page head has $tag" "$(grep -cF "$tag" "$TMP/page.html")" "1"
+done
+
 # GET /api/events: the event log, 50 per page newest first, paged by id (before=<id>), never OFFSET.
 EV="http://127.0.0.1:$PORT/api/events"
 curl -s "$EV?limit=50" > "$TMP/ev1.json"

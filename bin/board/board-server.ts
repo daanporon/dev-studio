@@ -5,13 +5,15 @@
 // Answers only requests whose Host names this machine (DS_BOARD_HOSTS, space-separated names/IPs,
 // set by board.sh); any other Host gets 403, so a web page can't read the board via DNS rebinding.
 // The server only talks to loop.db: it never runs a command and never reads a state or conf file
-// (the page file is the one file read, besides the TLS certificate and key the loop names when board_https is on; the one folder it writes and serves is a project's chat images,
+// (the page file and its three app icons are the only files read, besides the TLS certificate and key the loop names when board_https is on; the one folder it writes and serves is a project's chat images,
 // `<state root>/<label>/chat-files/<topic>/`; review pages are read through saved-pages.ts). Reads open loop.db read-only per request; a write is one
 // wish or `requests` row the loop fulfils on its next tick, answered 202 with the row's id — the
 // page then learns the outcome from the event log (GET /api/stream).
 //
 // Reads:
-//   GET /                      the page file
+//   GET /                      the page file, its Home Screen app title filled with the project's name
+//   GET /manifest.webmanifest  the web-app manifest (Add to Home Screen), named after the board's project
+//   GET /icon-180.png, /icon-192.png, /icon-512.png   the app icons beside the page file, cached a day; no other file there
 //   GET /board.json            bin/board/board-data.ts's board, cached ~2s so several open tabs share one
 //                              render; a failed render is 500 with the error ("stale since ...")
 //   GET /api/events?before=<id>|after=<id>|until=<epoch>&limit=50[&project=<label>][&squad=<slug|_studio>[&member=<worktree>]|&nosquad=1]
@@ -1287,12 +1289,12 @@ async function answer(req: Request) {
 
 // --- read routes (GET) ---------------------------------------------------------------------------
 // loop.db only (bin/board/board-data.ts, read-only per request): no command, no state file. The one file
-// read is the page itself; GET /lavish/<key> may file a `lavish` request (a write, through write()).
+// read is the page itself and the app icons beside it; GET /lavish/<key> may file a `lavish` request (a write, through write()).
 
 // The page's fingerprint (U7): a hash of web/board.html, read per call (the file is small; a `git pull` that changes it
 // changes the fingerprint at once). It rides in the served page (<meta name="page-version">) and in /board.json
 // (`page_version`), so an open tab sees that the server's page code moved and offers a reload.
-const readPage = () => readFileSync(page).toString(); // the one file this server reads, besides the chat images
+const readPage = () => readFileSync(page).toString();
 function pageVersion(): string {
   try { return createHash("sha1").update(readPage()).digest("hex").slice(0, 12); } catch { return ""; }
 }
@@ -1301,6 +1303,27 @@ function withPageVersion(html: string): string {
   return html.includes("</head>") ? html.replace("</head>", `${meta}</head>`) : meta + html;
 }
 function withVersionField(body: string): string { return body.endsWith("}") ? `${body.slice(0, -1)},"page_version":"${pageVersion()}"}` : body; }
+
+// The board as a Home Screen app: each board port is its own origin, so each project's board is its own app.
+// The colours are the page's --bg and --panel.
+const APP_NAME = scope.project || "dev-studio";
+const ICON_SIZES = [180, 192, 512];
+const MANIFEST = JSON.stringify({
+  name: scope.project ? `dev-studio · ${scope.project}` : "dev-studio", short_name: APP_NAME,
+  start_url: "/", scope: "/", display: "standalone", background_color: "#0f1115", theme_color: "#151920",
+  icons: ICON_SIZES.map((n) => ({ src: `/icon-${n}.png`, sizes: `${n}x${n}`, type: "image/png", purpose: n === 180 ? "any" : "any maskable" })),
+});
+// Safari offers this as the app's name; without it, the tab title with its counts.
+function withAppTitle(html: string): string {
+  const name = APP_NAME.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+  return html.replace('<meta name="apple-mobile-web-app-title" content="dev-studio">', () => `<meta name="apple-mobile-web-app-title" content="${name}">`);
+}
+function iconGet(size: string): Response {
+  try {
+    return new Response(readFileSync(join(dirname(page), `icon-${size}.png`)),
+      { headers: { "Content-Type": "image/png", "Cache-Control": "max-age=86400" } });
+  } catch { return text(404, "not found\n"); }
+}
 
 let cache = { at: 0, status: 0, body: "" };
 function render() {
@@ -1708,9 +1731,12 @@ async function get(req: Request, url: URL) {
   if (path === "/api/asked") return askedGet(url);
   if (path === "/") {
     // Read per request: a `git pull` that changes the page applies on the next reload.
-    try { return new Response(withPageVersion(readPage()), { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } }); }
+    try { return new Response(withAppTitle(withPageVersion(readPage())), { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } }); }
     catch (e) { return text(500, `board page unreadable: ${e}\n`); }
   }
+  if (path === "/manifest.webmanifest") return new Response(MANIFEST, { headers: { "Content-Type": "application/manifest+json", "Cache-Control": "no-store" } });
+  const icon = /^\/icon-(\d+)\.png$/.exec(path)?.[1];
+  if (icon && ICON_SIZES.map(String).includes(icon)) return iconGet(icon);
   if (path === "/board.json") { const r = render(); return json(r.status, r.status === 200 ? withVersionField(r.body) : r.body); }
   // The loop's liveness ping (U16): cheap, no db read, so a slow render is never a dead board.
   if (path === "/healthz") return json(200, { ok: true, pid: process.pid, port });
