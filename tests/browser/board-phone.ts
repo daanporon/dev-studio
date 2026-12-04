@@ -516,6 +516,47 @@ for (const w of [390, 320]) for (const who of ["member", "studio"]) {
   console.log(`ok   ${key}: title ${Math.round(t.w)}x${Math.round(t.h)}`);
 }
 
+// The question window's tab strip at 1280 (thing-wrong U1): seven cards, the sixth a long Linear proposal, set on board.json. The
+// strip is not squeezed by the long body, the open card's tab is inside it, a proposal tab names its ticket and no "·" dangles.
+{
+  const key = "1280/question-tabs";
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 });
+  const p = await ctx.newPage();
+  await p.route("**/api/**", (r: any) => (r.request().method() === "GET" ? r.continue() : r.abort()));
+  await p.route("**/board.json*", async (r: any) => {
+    const res = await r.fetch(), j = await res.json(), q = j.needs_you.find((n: any) => n.kind === "blocking"), prop = j.needs_you.find((n: any) => n.proposal);
+    const long = Array.from({ length: 60 }, (_, i) => `Line ${i + 1} of the ticket body.`).join("\n\n");
+    j.needs_you = Array.from({ length: 7 }, (_, i) => i < 4
+      ? { ...q, id: `tab${i}`, title: `A question with a title long enough to fill its tab, number ${i + 1}` }
+      : { ...prop, squad: "", from: "Linear", age_min: null, proposal_id: `p${i}`, title: `Start squad prd-2696${i - 3}?`, text: `Proposed squad: prd-2696${i - 3}`,
+          proposal: { ...prop.proposal, id: `p${i}`, from: "Linear", topic: `prd-2696${i - 3}`, framing: long } });
+    await r.fulfill({ response: res, json: j });
+  });
+  await p.goto(url!, { waitUntil: "networkidle" }); await p.waitForTimeout(1200);
+  const opened = (await click(p, ".qnote", /prd-26962/)) && (await p.locator(".mbox > .tabs").count()) > 0;
+  const read = () => p.evaluate(() => {
+    const strip = document.querySelector(".mbox > .tabs")!, tab = strip.querySelector(".tab.on")!, s = strip.getBoundingClientRect(), t = tab.getBoundingClientRect();
+    const meta = [...document.querySelectorAll(".qbody .top > span")].slice(0, -1).map((e) => e.textContent!.trim()).join(" ").trim();
+    return { ch: strip.clientHeight, sh: strip.scrollHeight, inside: t.left >= s.left - 1 && t.right <= s.right + 1 && t.top >= s.top - 1 && t.bottom <= s.bottom + 1, tab: tab.textContent!.trim(), title: tab.getAttribute("title"), meta, pageY: scrollY };
+  });
+  const m = opened ? await read() : null;
+  if (opened) await p.screenshot({ path: join(OUT, "1280-question-tabs.png") });
+  let first: any = null;
+  if (opened) { for (let i = 0; i < 5; i++) await p.keyboard.press("ArrowLeft"); await p.waitForTimeout(300); first = await read(); }
+  await ctx.close();
+  if (!m) breaks.push(`${key}: did not open`);
+  else {
+    const before = breaks.length;
+    const need = (ok: boolean, why: string) => { if (!ok) breaks.push(`${key}: ${why} ${JSON.stringify({ m, first })}`); };
+    need(m.ch >= m.sh, "the tab strip is squeezed");
+    need(m.inside, "the open card's tab is not inside the strip");
+    need(m.tab.endsWith("Linear: prd-26962") && !m.tab.includes("Start squad"), "the proposal tab does not name its ticket");
+    need(m.title === "Start squad prd-26962?", "the tab's title is not the full title");
+    need(!m.meta.endsWith("·"), "the header ends in a dangling ·");
+    need(first.inside && first.pageY === m.pageY, "going back to the first card does not bring its tab into view");
+    if (breaks.length === before) console.log(`ok   ${key}: strip ${m.ch}/${m.sh} tab "${m.tab}" meta "${m.meta}"`);
+  }
+}
 writeFileSync(join(OUT, "report.json"), JSON.stringify(report, null, 1));
 await browser.close(); fixture?.kill();
 for (const [k, r] of Object.entries<any>(report)) if (!k.includes("@")) console.log(`${r.opened ? "ok  " : "skip"} ${k}${r.kb ? `  keyboard: sheet=${r.kb.popup?.h} send=${r.kb.primary ? r.kb.primary.y + r.kb.primary.h : "-"} field=${r.kb.field ? r.kb.field.y + r.kb.field.h : "-"} kb-open=${r.kb.kb} · closed: sheet=${r.back.popup?.h}` : ""}${r.m ? `  popup=${r.m.popup ? r.m.popup.w + "x" + r.m.popup.h : "-"} small-inputs=${r.m.small}/${r.m.inputs} tiny-buttons=${r.m.tiny}/${r.m.btns} out=${r.m.out.length}` : ""}`);
