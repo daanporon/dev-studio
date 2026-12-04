@@ -492,6 +492,10 @@ One name per state; the pill's hover, the expanded squad and the text board say 
 | `archiving` `suspending` | you | the loop is carrying it out | wait; it reads stuck after 15 min |
 | `failed` | spawn | the squad never fully started | Close it |
 
+The Squads table puts squads that need you first and finished ones low: needs you, starred, running,
+wrapping up, parked, paused, suspended (on hold and resuming included), done or failed, and at the very
+bottom the `archiving` and `suspending` ones, grouped together even when they have an open question.
+
 Paused, suspended and parked differ: paused — you stopped its agents; suspended — you removed its worktrees; parked — nobody stopped it, it only has held work left.
 
 In the Studio:

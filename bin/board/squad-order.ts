@@ -1,7 +1,8 @@
 // The Squads table's one order rule (squad-table-ordering U1), shared by the board JSON, the web page and
 // the text board (they all walk the same sorted `squads` array). A squad's band is the first match of:
-// done/failed (8) → suspended/on-hold (7) → needs you (1) → starred (2) → paused (6) → wrapping up (4)
-// → parked (5) → running (3). Inside a band the keys are listed in `squadRank`; the last is always project,
+// archiving/suspending (9) → done/failed (8) → suspended/on-hold (7) → needs you (1) → starred (2) →
+// paused (6) → wrapping up (4) → parked (5) → running (3). Bands sort by number, so a squad on its way
+// out (`display_status`, from its wish) sits below every done one, its open questions included. Inside a band the keys are listed in `squadRank`; the last is always project,
 // then topic, so equal rows never swap. Only work facts are keys (units, questions, star, pause, status),
 // never live worker state, so a plain refresh never reorders the table. Every field is read defensively:
 // the `broken()` row has no `focus`, `pause` or `progress`, and a throw here would blank the board.
@@ -26,8 +27,10 @@ export function squadRank(s: any): SquadRank {
   const key = String(s?.display_key ?? "");
   const asking = (Array.isArray(s?.questions) ? s.questions.length : 0) > 0 || status === "blocked";
   const pause = String(s?.pause?.state ?? "");
+  const shown = String(s?.display_status ?? "");
   let band: number;
-  if (status === "done" || status === "failed") band = 8;
+  if (shown === "archiving" || shown === "suspending") band = 9;
+  else if (status === "done" || status === "failed") band = 8;
   else if (status === "suspended" || status === "on-hold") band = 7;
   else if (asking) band = 1;
   else if (s?.focus === true) band = 2;

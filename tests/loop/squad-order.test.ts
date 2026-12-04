@@ -69,3 +69,18 @@ test("the project then the name break a tie; a malformed row does not throw", ()
   expect(order([sq("x", {}, 1, 2, "q"), sq("x", {}, 1, 2, "p"), sq("a", {}, 1, 2, "q")])).toBe("x a x");
   expect(() => compareSquads({}, null)).not.toThrow();
 });
+
+test("archiving and suspending sit below every done row, whatever their status or questions", () => {
+  const rows = [
+    sq("a-arch", { status: "done", display_status: "archiving", questions: [{ id: "q" }] }, 1, 1),
+    sq("b-done", { status: "done", display_status: "done" }, 1, 1),
+    sq("c-leaving", { display_status: "suspending", focus: true }, 0, 2),
+    sq("z-done", { status: "done", display_status: "done" }, 1, 1),
+    sq("failed", { status: "failed", display_status: "failed" }),
+    sq("resume", { status: "suspended", display_status: "resuming" }),
+  ];
+  expect(order(rows)).toBe("resume b-done failed z-done a-arch c-leaving");
+  expect(order([...rows].reverse())).toBe("resume b-done failed z-done a-arch c-leaving");
+  expect(squadRank(rows[0]).band).toBe(9);
+  expect(squadRank(rows[2]).band).toBe(9);
+});
