@@ -849,7 +849,14 @@ button that lists the project's Studio (each project's on a host-wide board) and
 running Thinker or Lead (a suspended squad is left out), each with its members' mail count and a `?`
 for an open question; the button itself carries the other squads' total. Picking a squad shows the same
 role there (from a Thinker you land on its Thinker, from a Lead on its Lead), else its Thinker, else its
-Lead, with that squad's own member tabs. Escape or a click elsewhere closes the list, not the panel.
+Lead, with that squad's own member tabs. The list ends with **+ Start squad**, which opens the board's Start
+squad dialog in front of the chat (on a host-wide board for the shown squad's project); closing it brings
+back the chat. Escape or a click elsewhere closes the list, not the panel.
+
+**Ask from the Chat panel.** For a squad (not the Studio, and not on the Overview tab, which has its own
+Questions box) the title has an **Ask** button, boxed, full screen or on a phone. It opens the Questions page
+for that squad in front of the chat, with the ask box on top set to the member you were chatting with. A
+badge on the button counts the squad's answers you have not seen. Escape returns to the chat.
 
 **Full-screen chat.** On a computer, the ⛶ button next to ✕ makes the Chat panel fill the board's
 window (not the browser's own full screen); ⤡ brings back the box. The board remembers the choice in
@@ -857,12 +864,12 @@ this browser, so the next chat and a reload open the same way. On a phone the pa
 screen, so there is no button. While the chat or another popup is open on a phone, the board behind it
 does not scroll; closing it puts you back at the same place.
 
-**Full screen is the squad view.** On a window at least 900 px wide, a left column lists the same entries
-as the squad switcher, one click to switch. A long squad name wraps to two lines (hover for the full
+**Full screen is the squad view.** On a window at least 900 px wide, a left column starts with **+ Start squad** and lists
+the same entries as the squad switcher, one click to switch. A long squad name wraps to two lines (hover for the full
 name). Drag the column's right edge to make it wider or narrower (160–400 px; ← and → move a focused edge
 by 16 px), double-click it to go back to 240 px; this browser remembers the width. For a squad (not the Studio) a right panel shows its other
 open PRs, the members with open mail, its documents and its units, and ends with **Open on board ↗**;
-**Squad ▸** in the title folds it, and the board remembers that. The units are the open ones, in number
+**◨** in the title shows or hides it (lit while it shows), and the board remembers that. The units are the open ones, in number
 order (a click opens the unit over the chat; a leading ticket tag such as `[ABC-123]` or `[#12]` is left to the
 tooltip); **show N finished** adds the rest, and the board's Work units box shares that choice at once. The squad's ⋯ menu sits in the title too (full screen above 600 px). A member's mail count on a
 tab, in the box, full screen or on a phone, opens that member's inbox over the chat. Escape closes only
@@ -871,7 +878,7 @@ the topmost layer.
 **The Overview tab.** In the full-screen squad view the member tabs start with **Overview**, also for a
 squad with one member. It shows that squad's own Flow (its cards by stage, merged ones under Merged) over
 the squad page's boxes (Questions, Crew, documents, units and the rest), in place of the chat, the right
-panel and **Squad ▸**. A Flow card or a unit row opens the unit over the chat, and a question opens its
+panel and its **◨** button. A Flow card or a unit row opens the unit over the chat, and a question opens its
 answer window on top. A member tab brings the chat back. Opening a chat or switching squads lands on a
 member, never on Overview. The boxed chat, the phone and the Studio have no Overview.
 
