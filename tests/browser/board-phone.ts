@@ -106,13 +106,13 @@ const openChatOf = (label: string): Open => async (p) => {
   if (!(await openChat(p))) return false;
   return click(p, `.chat-tab[title="${label}"]`);   // the title carries the full label; the shown one is cut at 14
 };
-// mobile-chat-close-hidden U1: a long unit name, with mail and a new reply on another member (set on the api/chat reply), so
-// the tester's tab carries its badge and dot.
+// mobile-chat-close-hidden U1: a long unit name, with a new reply on another member (set on the api/chat reply), so the
+// tester's tab carries its dot. Tabs carry no mail badge since #423.
 const LONG = "builder-u51-compliance-manager-scope";
 const openLongName: Open = async (p) => {
   await p.route("**/api/chat?*", async (r: any) => {
     const res = await r.fetch(), j = await res.json();
-    for (const m of j.crew ?? []) if (m.label === "tester") { m.unread = 12; m.reply_at = Date.now(); }
+    for (const m of j.crew ?? []) if (m.label === "tester") { m.reply_at = Date.now(); }
     await r.fulfill({ response: res, json: j });
   });
   if (!(await openChatOf(LONG)(p))) return false;
@@ -203,9 +203,8 @@ const CHAT_CHECK = (want: string) => `((want) => { const q = (s) => document.que
   if (scr) { const a = q(".chat-row .chat-attach").getBoundingClientRect(), t = scr.getBoundingClientRect(); if (Math.abs((a.top + a.bottom) - (t.top + t.bottom)) > 4) bad.push("Screen toggle is on a row of its own"); }
   // mobile-chat-close-hidden U1: on a phone the header is one row with ✕ on screen and never overflows.
   if (want === "long" && innerWidth <= 600) {
-    const hd = q(".mhd"), x = q(".mhd .mclose").getBoundingClientRect(), dot = q('.chat-tab[title="tester"] .chat-new'), mailBadge = q('.chat-tab[title="tester"] .msg-badge');
-    if (!vis(dot) || !vis(mailBadge)) bad.push("the tester's tab shows no mail badge and new-reply dot");
-    else if (mailBadge.scrollWidth > mailBadge.clientWidth) bad.push("the mail badge is squeezed");
+    const hd = q(".mhd"), x = q(".mhd .mclose").getBoundingClientRect(), dot = q('.chat-tab[title="tester"] .chat-new');
+    if (!vis(dot)) bad.push("the tester's tab shows no new-reply dot");
     if (x.right > innerWidth) bad.push("✕ right edge " + Math.round(x.right) + " past " + innerWidth);
     if (hd.scrollWidth !== innerWidth) bad.push("header scrollWidth " + hd.scrollWidth + " is not " + innerWidth);
     if (hd.getBoundingClientRect().height > 80) bad.push("the header is " + Math.round(hd.getBoundingClientRect().height) + " px tall, not one row");
@@ -230,7 +229,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   { name: "squad", strict: true, kind: "page", open: (p) => click(p, ".row.squad") },
   { name: "flow", strict: true, kind: "page", open: async (p) => { await p.locator("#flow").scrollIntoViewIfNeeded(); await p.waitForTimeout(300); return (await p.locator(".flow-col").count()) > 1; } },
   { name: "evlog", strict: true, kind: "page", open: async (p) => { const d = p.locator("details#events"); if (!(await d.count())) return false; await d.locator("summary").first().click(); await p.waitForTimeout(800); return (await p.locator(".ev").count()) > 0; } },
-  { name: "menu", strict: true, kind: "page", open: (p) => click(p, ".row.squad .acts-btn") },
+  { name: "menu", strict: true, kind: "page", open: (p) => click(p, ".row.squad .squad-menu") },   // the row's first .acts-btn is its chat button (#412)
   { name: "settings", strict: true, open: openSettings },
   ...["Roles", "Skills", "Pins"].map((t) => ({ name: `settings-${t.toLowerCase()}`, strict: true, open: async (p: any) => (await openSettings(p)) && (await click(p, ".set-tab", new RegExp("^" + t))) })),
   { name: "flow-card", strict: true, open: (p) => click(p, ".fcard") },
@@ -257,8 +256,7 @@ const KB_STUB = `(() => {
 const KB_MEASURE = `((field) => {
   const r = (e) => { if (!e) return null; const b = e.getBoundingClientRect(), g = e.closest(".chat-card") && b.width < 44 ? (44 - b.width) / 2 : 0; return { x: Math.round(b.left - g), y: Math.round(b.top - g), w: Math.round(b.width + 2 * g), h: Math.round(b.height + 2 * g) }; }; // a chat-card circle reports its 44px hit area
   const vis = (e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 && getComputedStyle(e).display !== "none"; };
-  const boxes = [...document.querySelectorAll(".modal .mbox")], box = boxes[boxes.length - 1];
-  const f = document.querySelector(field);
+  const f = document.querySelector(field), box = f && f.closest(".mbox"); // the field's own sheet: the chat's is not last in the DOM
   return { cardSend: f && f.classList.contains("chat-qtext") ? r(f.nextElementSibling) : undefined, vh: innerHeight, popup: r(box), primary: r(box && [...box.querySelectorAll(".qfoot .btn.pri")].filter(vis).pop()), field: r(f), focused: document.activeElement === f,
     kb: document.documentElement.classList.contains("kb-open"), secondary: box ? [...box.querySelectorAll(".qfoot>.qsec, .qfoot>.chat-btn")].filter(vis).length : 0,
     vvh: document.documentElement.style.getPropertyValue("--vvh") };
@@ -295,18 +293,18 @@ const shoot = async (size: any, view: string, base: boolean) => {
     const pts: { x: number; y: number }[] = await p.evaluate(`(() => { const m = document.querySelector(${sel}).closest(".mbox"); const b = m.getBoundingClientRect(), H = innerHeight, x = Math.round(innerWidth / 2);
       return [Math.ceil(b.bottom) + 1, Math.round((b.bottom + H) / 2), H - 2].map((y) => ({ x, y })); })()`);
     for (const pt of pts) {
-      const hit = await p.evaluate(`(() => { const m = document.querySelector(${sel}).closest(".mbox"); const e = document.elementFromPoint(${pt.x}, ${pt.y}); const top = [...document.querySelectorAll(".modal .mbox")].pop();
-        return { inside: !!e && m.contains(e), topmost: m === top }; })()`);
+      const hit = await p.evaluate(`(() => { const m = document.querySelector(${sel}).closest(".mbox"); const e = document.elementFromPoint(${pt.x}, ${pt.y});
+        return { inside: !!e && m.contains(e), topmost: !!e && e.closest(".modal") === m.closest(".modal") }; })()`);
       const png = (await p.screenshot({ clip: { x: pt.x, y: pt.y, width: 1, height: 1 } })).toString("base64");
       const rgb: number[] = await p.evaluate(`new Promise((ok) => { const i = new Image(); i.onload = () => { const c = document.createElement("canvas"); c.width = c.height = 1; const g = c.getContext("2d"); g.drawImage(i, 0, 0); ok([...g.getImageData(0, 0, 1, 1).data].slice(0, 3)); }; i.src = "data:image/png;base64,${png}"; })`);
       cover.push({ ...pt, ...hit, rgb });
     }
     // iOS 26 shows a copy of the rendered page in that strip, so the board under the sheet must not render at all.
     const HIDE = `(() => { const vis = (e) => e ? getComputedStyle(e).visibility : "none";
-      return { tiles: vis(document.querySelector(".tiles")), row: vis(document.querySelector("#root tr, #root .sq")), box: vis(document.querySelector(".modal .mbox")), bg: getComputedStyle(document.documentElement).backgroundColor, body: getComputedStyle(document.body).backgroundColor, y: scrollY }; })()`;
+      return { tiles: vis(document.querySelector(".tiles")), row: vis(document.querySelector("#root tr, #root .sq")), box: vis(document.querySelector(${sel})?.closest(".mbox")), bg: getComputedStyle(document.documentElement).backgroundColor, body: getComputedStyle(document.body).backgroundColor, y: scrollY }; })()`;
     const hide: any = await p.evaluate(HIDE);
     // The page is pinned under the sheet: nothing to scroll, and a page scroll moves nothing.
-    const lock: any = await p.evaluate(`(() => { const top = () => [...document.querySelectorAll(".modal .mbox")].pop().getBoundingClientRect().top; const t0 = top(), h = document.scrollingElement.scrollHeight; scrollBy(0, 200); return { h, vh: innerHeight, t0, t1: top(), y: scrollY }; })()`);
+    const lock: any = await p.evaluate(`(() => { const top = () => document.querySelector(${sel}).closest(".mbox").getBoundingClientRect().top; const t0 = top(), h = document.scrollingElement.scrollHeight; scrollBy(0, 200); return { h, vh: innerHeight, t0, t1: top(), y: scrollY }; })()`);
     const open0 = await p.locator(".modal").count();
     await p.mouse.click(pts[1].x, pts[1].y); await p.waitForTimeout(200);
     const stays = (await p.locator(".modal").count()) === open0;
