@@ -124,6 +124,30 @@ run("a General draft survives a section switch", {}, async (p) => {
   expect(input().value).toBe("7");
 });
 
+run("going back to General reads its rows again and keeps the unsaved edit", {}, async (p) => {
+  await p.click(p.gear());
+  const d = p.$("#settings details.set-cat");
+  d.open = true; d.dispatchEvent(new p.w.Event("toggle")); await tick();
+  const input = () => p.$("#settings details.set-cat tbody input");
+  await p.type(input(), "7");
+  await p.click(p.item("Roles"));
+  const base = p.w.fetch;
+  p.w.fetch = (url: string, init?: any) => (String(url).startsWith("api/limits") ? Promise.resolve({ ok: true, status: 200, json: async () => ({ limits: [...LIMITS, { ...LIMITS[0], key: "added_since" }], groups: ["Review"] }) }) : base(url, init));
+  await p.click(p.item("General"));
+  expect(p.$("#settings .set-general").textContent).toContain("added_since");
+  expect(input().value).toBe("7");
+});
+
+run("Esc with another dialog over Settings leaves Settings open", {}, async (p) => {
+  await p.click(p.gear());
+  const other = p.doc.createElement("div"); other.className = "modal"; p.doc.body.appendChild(other);
+  await p.esc();
+  expect(p.$("#settings")).not.toBeNull();
+  other.remove();
+  await p.esc();
+  expect(p.$("#settings")).toBeNull();
+});
+
 run("Esc takes an open dialog first, then the drawer, then the search word, then leaves", { width: 375, extra: { account_kinds: [{ agent: "claude", label: "Claude" }] } }, async (p) => {
   await p.click(p.gear());
   await p.click(p.item("Accounts"));
