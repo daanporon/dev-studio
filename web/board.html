@@ -230,7 +230,7 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 .prchip.merged{background:#211a33;color:var(--purple)} .prchip.ready{background:var(--green-bg);color:var(--green)}
 .plan{display:flex;gap:8px;align-items:center;cursor:pointer;color:var(--blue);font:13px var(--mono);padding:6px 8px;border:1px solid var(--line);border-radius:6px;margin-bottom:6px;word-break:break-all}
 .crew .m .acct{color:var(--mut);font-size:11px} .crew .m .acct.dflt{color:var(--dim)} .crew .m .st{font-size:11px;color:var(--mut)} .crew .m .st{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .crew .m .st .wish{color:var(--amber,#e5a23c)} .crew .m .warn{color:var(--red);font-size:11px;margin-left:6px} .crew .m .tok{color:var(--dim);font-size:11px} .crew .m .tok.amber{color:var(--amber)} .crew .m .tok.red{color:var(--red)}
-.prop{margin-bottom:12px} .prop-head{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font:13px var(--mono);margin-bottom:4px} .prop-head .sp{flex:1} .prop-from{font-size:12px} .prop-brief{margin:4px 0;overflow-wrap:anywhere} .prop .md.prop-brief{max-height:20em;overflow:auto} .qnote .md.prop-brief{max-height:7.5em;overflow:hidden} .prop-starting,.prop-other{font-size:12px;margin-top:4px}
+.prop-why{font-size:12px} .btn.prop-discuss:disabled{opacity:.5;cursor:default} .qfoot>.prop-why{flex-basis:100%;order:100;text-align:right} .prop{margin-bottom:12px} .prop-head{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font:13px var(--mono);margin-bottom:4px} .prop-head .sp{flex:1} .prop-from{font-size:12px} .prop-brief{margin:4px 0;overflow-wrap:anywhere} .prop .md.prop-brief{max-height:20em;overflow:auto} .qnote .md.prop-brief{max-height:7.5em;overflow:hidden} .prop-starting,.prop-other{font-size:12px;margin-top:4px}
 .detail .item{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;padding:6px 0;font:12px var(--mono)}
 .fb-draft{border:1px solid var(--line);border-radius:6px;padding:10px;margin-bottom:10px}.fb-body{white-space:pre-wrap;margin:6px 0}.fb-note,.fb-note-row{margin:4px 0}.fb-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px}.fb-edit input,.fb-edit textarea{width:100%;box-sizing:border-box}.fb-leak.bad{color:var(--bad,#e5534b)}.fb-filters{display:flex;gap:6px;margin-bottom:8px}
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:24px;z-index:50}
@@ -310,7 +310,7 @@ html{scrollbar-gutter:stable} html:has(.modal){overflow:hidden;overscroll-behavi
 .qnote .l1>.kind{flex:none}
 .qnote .l1>.sq{flex:1 1 0;min-width:0;display:flex;white-space:nowrap}
 .qnote .sqn{min-width:0;overflow:hidden;text-overflow:ellipsis} .qnote .sqx{flex:none}
-.qnote .l1>.qpr,.qnote .l1>button{order:3;flex:0 0 auto} .qnote .qpr .prchip{margin-left:0}
+.qnote .l1>.qpr,.qnote .l1>button{order:3;flex:0 0 auto} .qnote .qpr .prchip{margin-left:0} .qnote>.prop-why{order:4}
 .lnrow{flex-wrap:wrap;gap:4px 10px} .lnrow>span:first-child{order:1;white-space:nowrap} .lnrow>.sp{order:1} .lnrow>select,.lnrow>button{order:2} .lnrow>.hint{order:3;flex:1 1 100%}
 }
 .lnnote{padding:8px 14px 8px 34px;border-top:1px solid var(--line);font-size:12.5px;color:var(--mut)}
@@ -2238,6 +2238,41 @@ function ProposalBody({ p, squad, slug }) {
 // A proposal's way to start: Start… (off while its start is pending), or the terminal command for another repo's.
 const proposalAction = (p) => p.repo_ok ? { key: "start-proposal", label: "Start…", cls: "btn sm pri prop-start", disabled: !!p.starting }
   : { key: "copy-command", label: "Copy command", cls: "btn sm prop-copy" };
+// Discuss (proposal-discuss U4): hand an open proposal to the project's Studio chat. It sends one chat message that
+// names `ds proposal show`; it starts, dismisses and changes nothing. `discussing` holds the posts in flight; the
+// sends made are `discussedQ`, beside `sentQ`.
+const discussing = new Set(), discussSubs = new Set();
+const discussText = (project, topic, p) => "Discuss proposed squad " + String(p.topic || "(no name)").slice(0, 64) + " (" + p.id + ", proposed by "
+  + proposerRole(topic, p.from).slice(0, 100) + ") with me before I start it. Read its full brief: `~/.dev-studio/bin/ds proposal show "
+  + project + " " + (topic || "-") + " " + p.id + "`. Tell me in plain words what it asks and what it would touch, then recommend one: start it "
+  + "(start mode, autonomy, and any change to the brief), dismiss it, or fold it into another open card. "
+  + "Do not start or dismiss it yourself: I press Start… or Dismiss on its card.";
+const STUDIO_NOT_ADOPTED = "the loop has not adopted this project's Studio terminal yet — see the studio.adopt card";
+const studioOfProject = (studio, project) => (studio || []).find((st) => st.label === project && st.adopted && st.wt);
+// Why Discuss is off, "" when it is on.
+const discussOff = (p, project, studio) => p.starting ? "starting the squad…" : studioOfProject(studio, project) ? "" : STUDIO_NOT_ADOPTED;
+function DiscussButton({ project, topic, p, studio, toast, openChat, cls }) {
+  const [, bump] = useState(0);
+  useEffect(() => { const f = () => bump((v) => v + 1); discussSubs.add(f); return () => discussSubs.delete(f); }, []);
+  const k = discussKey(project, topic, p.id), busy = discussing.has(k), at = discussedQ.get(k), off = discussOff(p, project, studio);
+  const changed = () => discussSubs.forEach((f) => f());
+  const go = async (e) => {
+    e.stopPropagation();
+    if (discussing.has(k) || off) return;
+    const wt = studioOfProject(studio, project).wt;
+    discussing.add(k); changed();
+    try {
+      await post("api/chat", { project, topic: "_studio", wt, text: discussText(project, topic, p) });
+      discussedQ.set(k, hhmmss(new Date()).slice(0, 5));
+      openChat({ project, topic: "_studio", wt, label: "Studio" });
+    } catch (err) { toast("not sent: " + (err.message || err)); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast(null), 4000); }
+    finally { discussing.delete(k); changed(); }
+  };
+  return html`<button class=${cls + " prop-discuss"} disabled=${busy || !!off} onClick=${go}
+    title=${off || (at ? "sent to the Studio at " + at + "; press again to send it again" : "Send this proposal to the project's Studio chat and talk it through")}>${busy ? "Sending…" : at ? "Discussed " + at : "Discuss"}</button>`;
+}
+// The reason under the buttons while Discuss is off, so a phone shows it too.
+const DiscussWhy = ({ project, p, studio }) => { const why = discussOff(p, project, studio); return why ? html`<div class="mut prop-why">${why}</div>` : null; };
 // StartSquad's `initial` for a proposal of squad `squad`, plus the ref its Start posts.
 function proposalStart(label, squad, p) {
   const type = p.type || "feature";
@@ -2679,6 +2714,10 @@ const askingKey = (k, since) => (k && since ? k + "@" + since : k);
 // mark goes when the row leaves the data.
 const closingQ = new Set();
 const closeKey = (n) => n.label + "/" + n.squad;
+// The Discuss sends this page made (proposal-discuss U4): proposal key → HH:MM, shared by every place that shows the
+// proposal; the mark goes when the proposal leaves the board data.
+const discussedQ = new Map();
+const discussKey = (project, topic, id) => project + "/" + topic + "/" + id;
 const pruneSent = (data) => { // drop the marks of askings no longer on the board (Needs-you items and loop notes)
   // U5: a safety-check card whose press was refused is live again, terminal-only: its mark goes, so nothing says "pressed".
   const live = new Set([...(data.needs_you || []).filter((n) => !(n.source === "picker" && n.picker_kind === "permission" && n.picker_answerable !== true)).map(akey),
@@ -2686,6 +2725,9 @@ const pruneSent = (data) => { // drop the marks of askings no longer on the boar
   for (const k of [...sentQ.keys()]) if (!live.has(k)) sentQ.delete(k);
   const listed = new Set((data.needs_you || []).map(akey));
   for (const k of [...pressedQ]) if (!listed.has(k)) pressedQ.delete(k);
+  const props = new Set([...(data.needs_you || []).filter((n) => n.proposal).map((n) => discussKey(n.label, n.squad, n.proposal.id)),
+    ...(data.squads || []).flatMap((s) => (s.proposals || []).map((p) => discussKey(s.label, s.topic, p.id)))]);
+  for (const k of [...discussedQ.keys()]) if (!props.has(k)) discussedQ.delete(k);
   const rows = new Set((data.needs_you || []).filter((n) => n.kind === "done").map(closeKey));
   for (const k of [...closingQ]) if (!rows.has(k)) closingQ.delete(k);
 };
@@ -3724,7 +3766,7 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
         aria-selected=${on ? "true" : "false"} tabindex=${on ? 0 : -1} title=${m.label} aria-label=${chatMemberAria(m, !on && chatNewReply(project, m))}
         onClick=${() => switchTo(m)}><span class="chat-swlabel">${m.label.length > 14 ? m.label.slice(0, 13) + "…" : m.label}</span>${ask(m)}${!on && dot(m)}</button>`; })}</div>`}
       ${ov && html`<${ChatOverview} key=${project + "/" + topic} s=${squad} flow=${board.flow} toast=${toast} onUnit=${openUnit} onLift=${onLift} onLeave=${onClose}
-        detail=${{ onStartProposal: (p) => onStartProposal(squad, p), onPlan, planOpen, setAsk, askKeys, prerequisites: board.prerequisites, openChat, chatOpen: covered }} />`}
+        detail=${{ onStartProposal: (p) => onStartProposal(squad, p), onPlan, planOpen, setAsk, askKeys, prerequisites: board.prerequisites, openChat, chatOpen: covered, studio: board.studio }} />`}
       ${!ov && html`<div class="chat-wrap"><div class="chat-log" ref=${log} onScroll=${onScroll} role=${tabbed ? "tabpanel" : undefined} aria-labelledby=${tabbed ? tabId(shownAt) : undefined}>${showScreen
         ? html`<pre class="chat-screen" aria-label="Live screen">${scr.tail || "(blank screen)"}</pre><span class="chat-time chat-screen-at">${scr.age_s == null ? "not read yet" : "read " + chatAge(scr.age_s) + " ago"}</span>`
         : rows.length ? rows.map((r, i) => chatTurn(r, data.source, i, (n) => chatImgUrl(project, topic, n), { project, reload: load, edit: editSend }, data.file_bytes))
@@ -3901,7 +3943,9 @@ function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen
                 <button class="btn pri" disabled=${(one === null && !val.trim()) || st.busy || !!sent} onClick=${() => send()}>${st.busy ? "Sending…" : one !== null ? one : "Send"}</button>`
               : html`<button class="btn pri" disabled=${(!studioCard && !val.trim()) || st.busy || !!sent || checking} onClick=${() => send(markAct ? markAct.answer : studioCard ? "" : val)}>${st.busy ? "Sending…" : markAct ? "Mark read" : studioCard ? "Dismiss" : "Send"}</button>`)
           : n.proposal && html`<button class="btn prop-dismiss" onClick=${() => setDismissing(true)}>Dismiss</button>
+              <${DiscussButton} project=${n.label} topic=${n.squad} p=${n.proposal} studio=${data.studio} toast=${toast} openChat=${openChat} cls="btn" />
               ${acts.filter((a) => a.card !== false).map((a) => html`<button key=${a.key} class=${a.cls.replace(" sm", "")} disabled=${a.disabled} title=${a.key === "copy-command" ? n.command : null} onClick=${() => onAction(n, a)}>${a.label}</button>`)}`}
+        ${n.proposal && html`<${DiscussWhy} project=${n.label} p=${n.proposal} studio=${data.studio} />`}
       </div>
     </div>
     ${dismissing && n && n.proposal_id && html`<${DismissFix} project=${n.label} topic=${n.squad} id=${n.proposal_id} name=${n.proposal ? n.proposal.topic || "Proposal " + n.proposal_id : n.text} client=${n.from} toast=${toast} onClose=${() => setDismissing(false)} />`}</div>`;
@@ -4465,7 +4509,7 @@ function SquadMenu({ s, toast, onChat, onLeave }) {
       <button class="btn sm red" title="Finished for good: removes its worktrees and moves it to Archived (it can't be resumed; unmerged branches are kept)" onClick=${() => studio({ project: s.label, action: "close", topic: s.topic }, toast, closeConfirm(s))}>Archive squad</button>
     </div></span>`;
 }
-function Detail({ s, onStartProposal, onPlan, planOpen, toast, setAsk, askKeys, prerequisites, flow, openChat, chatOpen, onUnit }) {
+function Detail({ s, onStartProposal, onPlan, planOpen, toast, setAsk, askKeys, prerequisites, flow, openChat, chatOpen, onUnit, studio }) {
   const [dismissing, setDismissing] = useState(null);
   const [waitMember, setWaitMember] = useState(null);
   const [msgWith, setMsgWith] = useState(null);
@@ -4531,8 +4575,10 @@ function Detail({ s, onStartProposal, onPlan, planOpen, toast, setAsk, askKeys, 
       ${(s.leftovers || []).length > 0 && html`<${LeftoversBox} s=${s} toast=${toast} />`}
       ${(s.proposals || []).length > 0 && html`<div class="box"><h3>Proposed squads</h3>${s.proposals.map((p) => { const a = proposalAction(p); return html`<div key=${p.id} class="prop">
           <div class="prop-head"><b>${p.topic}</b><span class="mut">${p.id}</span><span class="sp"></span>
+            <${DiscussButton} project=${s.label} topic=${s.topic} p=${p} studio=${studio} toast=${toast} openChat=${openChat} cls="btn sm" />
             <button class=${a.cls} disabled=${a.disabled} title=${a.key === "copy-command" ? p.command : null} onClick=${() => (a.key === "copy-command" ? copy(p.command, toast) : onStartProposal(p))}>${a.label}</button>
             <button class="btn sm prop-dismiss" onClick=${() => setDismissing(p)}>Dismiss</button></div>
+          <${DiscussWhy} project=${s.label} p=${p} studio=${studio} />
           <${ProposalBody} p=${p} squad=${s.topic} slug=${s.repo_slug} /></div>`; })}</div>`}
       ${dismissing && html`<${DismissFix} project=${s.label} topic=${s.topic} id=${dismissing.id} name=${dismissing.id + ": " + dismissing.topic} toast=${toast} onClose=${() => setDismissing(null)} />`}
       ${otherPrs.length > 0 && html`<div class="box"><h3>Other pull requests <span>not on a work unit</span></h3>${otherPrs.map((p) => html`<${PrChip} key=${p.num} pr=${p} />`)}</div>`}
@@ -6043,7 +6089,7 @@ function App() {
     const dot = st.reply_at != null && seen != null && st.reply_at > seen;
     const name = data.project ? "Studio" : "Studio · " + st.label;
     return html`<button key=${"studio-" + st.label} class="btn sm studio-btn" disabled=${!st.adopted}
-      title=${st.adopted ? "Chat with this project's Studio" : "the loop has not adopted this project's Studio terminal yet — see the studio.adopt card"}
+      title=${st.adopted ? "Chat with this project's Studio" : STUDIO_NOT_ADOPTED}
       onClick=${() => openChat({ project: st.label, topic: "_studio", wt: st.wt, label: "Studio" })}>💬 ${name}${dot && html`<span class="studio-dot" title="new reply" aria-label="new reply"></span>`}${st.working && html`<span class="mut studio-work"> working</span>`}</button>`;
   });
   const openMachine = () => { setMachOpen(true); lstore.set("b:machine", true); setTimeout(() => { const el = document.getElementById("machine"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 50); };
@@ -6123,7 +6169,9 @@ function App() {
       return html`<div key=${nkey(n)} class="qnote" onClick=${() => openNeed(n)}>
         <div class="l1">${!brief && !debrief && html`<span class=${"kind " + n.kind}>${n.kind}</span>`}<span class="sq"><span class="sqn" title=${who}>${who}</span>${asker && html`<span class="sqx"> · from ${n.from}</span>`}${fmtAge(n.age_min) && html`<span class="sqx"> · <span class=${"ag" + ((n.age_min || 0) > 24 * 60 ? " old" : "")}>${fmtAge(n.age_min)}</span></span>`}</span><span class="sp"></span>
           ${n.pr && html`<${QPr} pr=${n.pr} />`}
+          ${n.proposal && html`<${DiscussButton} project=${n.label} topic=${n.squad} p=${n.proposal} studio=${data.studio} toast=${setToast} openChat=${openChat} cls="btn sm" />`}
           ${cardActions(n, data).filter((a) => a.card !== false).map((a) => html`<button key=${a.key} class=${a.cls} data-ev=${a.key === "mark-read" || a.key === "open-debrief" || a.key === "open-doc" ? a.key : null} disabled=${a.disabled} title=${a.key === "copy-command" ? n.command : null} onClick=${(e) => { e.stopPropagation(); runCardAction(n, a); }}>${a.label}</button>`)}</div>
+        ${n.proposal && html`<${DiscussWhy} project=${n.label} p=${n.proposal} studio=${data.studio} />`}
         <div class="l2">${linkedQ(n.title, n.repo_slug)}</div>
         ${n.proposal && html`<${ProposalBody} p=${n.proposal} squad=${n.squad} slug=${n.repo_slug} />`}
         ${n.thread && n.thread.length > 0 && html`<${QContinues} q=${n} slug=${n.repo_slug} />`}
@@ -6166,7 +6214,7 @@ function App() {
             <${SpentCell} r=${s.spent_since} />
             <span class="c-menu"><${SquadChat} s=${s} onChat=${(c) => openChat({ ...c, focus: true })} /><${SquadMenu} s=${s} toast=${setToast} /></span>
           </div>
-          ${isOpen && html`<${Detail} s=${s} onStartProposal=${(p) => setProposed(proposalStart(s.label, s.topic, p))} onPlan=${setPlan} planOpen=${!!plan} toast=${setToast} setAsk=${setAsk} askKeys=${askKeys} prerequisites=${data.prerequisites} flow=${data.flow} openChat=${openChat} chatOpen=${!!chat} />`}
+          ${isOpen && html`<${Detail} s=${s} studio=${data.studio} onStartProposal=${(p) => setProposed(proposalStart(s.label, s.topic, p))} onPlan=${setPlan} planOpen=${!!plan} toast=${setToast} setAsk=${setAsk} askKeys=${askKeys} prerequisites=${data.prerequisites} flow=${data.flow} openChat=${openChat} chatOpen=${!!chat} />`}
         </${React.Fragment}>`; })}
       ${squads.some((s) => st.get(key(s)).total > 0) && html`<${UnitKey} />`}
     </div>

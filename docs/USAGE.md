@@ -406,6 +406,12 @@ squad dialog filled with those: the project is fixed, you can edit the rest befo
 leaves the board once the loop starts the squad. A proposal for another repo offers **Copy command** to start it
 from a terminal. **Dismiss** drops it and tells the proposing squad's Lead.
 
+**Discuss**, just before **Start…** on every open proposal, sends the proposal to the project's Studio and opens the
+Studio chat. The Studio reads the full brief (`ds proposal show <project> <topic|-> <id>`), tells you in plain words
+what it asks, and recommends to start it, dismiss it or fold it into another card. It changes nothing itself: you
+still press **Start…** or **Dismiss** on the card. The button is off, with the reason under it, while the proposal is
+starting or when the board has no adopted Studio for the project. Each press costs one Studio turn.
+
 A proposal for another project's home repo (or filed with `propose-squad … --project <label>`) goes on that
 project's board instead, even when it has no squads: the card says `by <project>/<topic> <role>`, **Start…** starts
 it there, and starting or dismissing it tells the proposing squad's Lead.
@@ -739,7 +745,8 @@ Every 10 minutes the loop reads your open tickets in those teams. A ticket that 
 more than 14 days before the loop first saw it, becomes a proposed squad on the project's board, by `Linear`.
 Its text is the ticket's title, link, who assigned it and when, state, priority and description. Tickets you
 assigned yourself are left out, and so is a ticket that is already covered: a unit carries it, a squad's name is
-its id or its framing names it, or a proposal names it. **Start…** starts it like any proposal. **Dismiss**
+its id or its framing names it, or a proposal names it. **Discuss** has the Studio read the ticket's text, explain it
+and recommend what to do with it. **Start…** starts it like any proposal. **Dismiss**
 means it is never proposed again. When the ticket is reassigned, closed or picked up by a squad, the proposal
 leaves the board by itself, and comes back if the ticket is assigned to you again. A project has at most 10 open
 proposals from Linear; the rest wait for room. Watch a team from one project only: with two, the first by name
