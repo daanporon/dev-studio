@@ -39,7 +39,7 @@ export function loginCommand(agent: string, account: string, label: string | nul
 }
 
 export function cardText(label: string, cmd: string, who: string[]): string {
-  return `${label}: login ended — press Log in again on its Accounts row, or run \`${cmd}\`. Stuck on it: ${who.join(", ")}. A login made there ends this by itself; after a /login in a terminal press ${LOGGED_IN}, or ${SWITCH_OFF} to disable the account and restart them.`;
+  return `${label}: login ended — run \`${cmd}\` (or press Log in again on its Accounts row). Stuck on it: ${who.join(", ")}. A login made there ends this by itself; after a /login in a terminal press ${LOGGED_IN}, or ${SWITCH_OFF} to disable the account and restart them.`;
 }
 
 // One tick's cards. `workers` are the project's running members the limits reconciler looked at.

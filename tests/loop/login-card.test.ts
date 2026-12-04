@@ -74,7 +74,7 @@ describe("login card (claude-login-ended U3)", () => {
     expect((p.fields as Row).options).toEqual([LOGGED_IN, SWITCH_OFF]);
     expect((p.fields as Row).login).toEqual({ agent: "claude", account: ACCT });
     const text = String(p.text);
-    expect(text).toContain("press Log in again on its Accounts row, or run `ds account login work`");
+    expect(text).toContain("run `ds account login work` (or press Log in again on its Accounts row)");
     expect(text).not.toContain("claude /login");
     expect(text).toContain("builder-u1-spike-loop-as-coordinator (demo)");
     expect(text).toContain("lead (demo)");

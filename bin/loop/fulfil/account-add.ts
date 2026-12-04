@@ -46,7 +46,7 @@ import { payloadOf } from "../core/kinds.ts";
 import type { Action } from "../core/plugins.ts";
 import type { Row } from "../core/store.ts";
 import { addAccount, loginOwner, reloginTarget } from "../capacity/accounts.ts";
-import { clearLogin } from "../capacity/login.ts";
+import { clearLogin, loginHold } from "../capacity/login.ts";
 import { refreshAccounts } from "./account-reset.ts";
 import { onSide, sideBackend, studioContract } from "../squad/backend.ts";
 import { addHostProblem } from "../squad/host-reach.ts";
@@ -209,8 +209,10 @@ export function accountAdd(opts: { terminals?: Terminals; refresh?: (root: strin
         }
         try { swapLogin(kind, folder, t.folder, t.system, env); }
         catch (e) { return fail(`could not write the new login into ${t.folder}: ${(e as Error).message}`); }
-        const c = clearLogin(x.store, kind.agent, t.account, "relogin", x.now);
-        return end(true, { outcome: "relogin", account: t.account, label: t.label, folder: t.folder, hold_cleared: c.held, text: `logged in again: ${t.label}` });
+        // Only a live login hold ends: clearLogin also lifts the account's limit and credits holds, which a login does not fix.
+        const held = loginHold(x.store, kind.agent, t.account, x.now) !== null;
+        if (held) clearLogin(x.store, kind.agent, t.account, "relogin", x.now);
+        return end(true, { outcome: "relogin", account: t.account, label: t.label, folder: t.folder, hold_cleared: held, text: `logged in again: ${t.label}` });
       };
       const unfinished = (why: string | null, folder: string) => relogin
         ? why ? `login not finished (${why}); nothing changed — log in again to try again` : RELOGIN_NOT_FINISHED

@@ -449,6 +449,19 @@ describe("account-add fulfiller: a login again (relogin)", () => {
     expect(rows(r.s)).toEqual([{ account: "realp", label: "realp", config_dir: folder, source: "ds", login_id: "uuid-a", removed_at: null }]);
   });
 
+  test("no login hold: a usage limit on the account stays (only a live login hold ends)", async () => {
+    const r = rig();
+    await added(r, "realp", "uuid-a", T);
+    const limit = { project: "fx", subject: "limit|claude/realp", kind: "account" };
+    r.s.upsert("episodes", limit, { episode_key: "limit-1", state: "claude/realp", started_at: T, source: "loop", observed_at: T });
+    const id = file(r.s, { name: "realp", relogin: true });
+    await r.tick(T + 10);
+    signIn(scratch(r, id), "uuid-a");
+    await r.tick(T + 12);
+    expect(result(r.s, id)).toMatchObject({ ok: true, outcome: "relogin", hold_cleared: false });
+    expect(r.s.get("episodes", limit)).not.toBeNull();
+  });
+
   test("another listed login: fails naming it, the account's folder byte for byte as it was, the scratch folder gone", async () => {
     const r = rig();
     const folder = await added(r, "realp", "uuid-a", T);
