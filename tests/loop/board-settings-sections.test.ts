@@ -1,0 +1,152 @@
+// board-settings-sections.test.ts — settings-screen-layout-redesign U2: one page per settings group, one Save bar for
+// all of them, and a question before unsaved edits are left behind. The real page runs in happy-dom.
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { mount } from "./board-mount";
+
+const ROOT = join(import.meta.dir, "..", "..");
+const tick = (ms = 40) => new Promise((r) => setTimeout(r, ms));
+const row = (group: string, key: string, value = "1", extra: any = {}) => ({ group, key, comment: "about " + key, value, source: "default", env: "", ...extra });
+const LIMITS = [row("PRs & merging", "auto_merge", "off"), row("PRs & merging", "pr_cap", "3", { source: "override" }), row("Review", "review_rounds", "3"), row("Self-review", "self_review", "off")];
+const API = { limits: LIMITS, groups: ["PRs & merging", "Review", "Self-review"], group_slugs: { "PRs & merging": "prs", Review: "review", "Self-review": "self-review" } };
+
+async function start({ hash = "", refuse = [] as string[] } = {}) {
+  const board = { ...JSON.parse(readFileSync(join(ROOT, "tests/fixtures/board-empty.json"), "utf8")), project: "p", page_version: "v1" };
+  const r = await mount(board, false, { "api/limits": API }, (w) => {
+    if (hash) w.location.hash = hash;
+    const f = w.fetch;
+    w.fetch = (url: string, init?: any) => (String(url).startsWith("api/") && !/^api\/(limits|messages)/.test(String(url)) ? new Promise(() => {}) : f(url, init));
+  });
+  const w = r.window, doc = w.document, posts: any[] = [], asked: string[] = [], base = w.fetch;
+  w.fetch = async (url: string, init?: any) => {
+    if (init?.method !== "POST") return base(url, init);
+    const body = JSON.parse(init.body);
+    posts.push(body);
+    const no = refuse.includes(body.key);
+    return { ok: !no, status: no ? 400 : 200, json: async () => (no ? { error: "bad value" } : { ok: true }) };
+  };
+  const answer = { ok: false };
+  w.confirm = (m: string) => { asked.push(m); return answer.ok; };
+  const $ = (sel: string) => doc.querySelector(sel) as any;
+  const all = (sel: string) => [...doc.querySelectorAll(sel)] as any[];
+  const click = async (el: any) => { el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); await tick(); };
+  const item = (name: string) => all("#settings .set-tab").find((b) => b.textContent === name);
+  const open = () => click($(".set-open"));
+  const type = async (el: any, value: string) => {
+    Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype, "value")!.set!.call(el, value);
+    el.dispatchEvent(new w.Event("input", { bubbles: true })); await tick();
+  };
+  const input = () => $("#settings table.lim input");
+  const title = () => $("#settings .set-title").textContent;
+  const count = () => $("#settings .set-bar-n")?.textContent ?? null;
+  const edit = async (page: string, value: string) => { await click(item(page)); await type(input(), value); };
+  const go = async (h: string) => { w.location.hash = h; await tick(80); };
+  const back = async () => { w.history.back(); await tick(80); };
+  const esc = async () => { doc.body.focus(); doc.body.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await tick(80); };
+  return { r, w, doc, posts, asked, answer, $, all, click, item, open, type, input, title, count, edit, go, back, esc };
+}
+type Page = Awaited<ReturnType<typeof start>>;
+const run = (name: string, body: (p: Page) => Promise<void>, opts: Parameters<typeof start>[0] = {}) =>
+  test(name, async () => {
+    const p = await start(opts);
+    try { await body(p); expect(p.r.errors).toEqual([]); } finally { await p.w.happyDOM.close(); }
+  });
+
+run("each group has its own page, with its address, title and counts", async (p) => {
+  await p.open();
+  for (const [name, slug, count] of [["PRs & merging", "prs", "2 settings · 1 overridden"], ["Review", "review", "1 setting"], ["Self-review", "self-review", "1 setting"]]) {
+    await p.click(p.item(name));
+    expect([p.w.location.hash, p.title(), p.$("#settings .set-count").textContent]).toEqual(["#settings/" + slug, name, count]);
+  }
+  await p.go("#settings/prs");
+  expect(p.all("#settings table.lim tbody tr code:first-child").map((c) => c.textContent)).toEqual(["auto_merge", "pr_cap"]);
+});
+
+run("a cold #settings/prs opens PRs & merging once the groups load", async (p) => {
+  expect(p.title()).toBe("PRs & merging");
+  expect(p.item("PRs & merging").getAttribute("aria-current")).toBe("page");
+}, { hash: "#settings/prs" });
+
+run("#settings/limits lands on General with a link to every group", async (p) => {
+  expect(p.title()).toBe("General");
+  expect(p.all("#settings .set-groups a").map((a) => [a.getAttribute("href"), a.textContent])).toEqual([
+    ["#settings/prs", "PRs & merging · 2 settings · 1 overridden"], ["#settings/review", "Review · 1 setting"], ["#settings/self-review", "Self-review · 1 setting"]]);
+  await p.click(p.$("#settings .set-groups a"));
+  expect(p.title()).toBe("PRs & merging");
+}, { hash: "#settings/limits" });
+
+run("drafts survive a section switch, the bar counts them all, and one Save writes both", async (p) => {
+  await p.open();
+  expect(p.count()).toBeNull();
+  await p.edit("PRs & merging", "squash");
+  await p.edit("Review", "5");
+  expect(p.count()).toBe("2 unsaved changes");
+  expect(p.item("PRs & merging").querySelector(".set-edit")).not.toBeNull();
+  await p.click(p.item("PRs & merging"));
+  expect([p.input().type, p.input().value]).toEqual(["text", "squash"]);
+  await p.click(p.$("#settings .set-save"));
+  expect(p.posts.map((b) => [b.key, b.value])).toEqual([["auto_merge", "squash"], ["review_rounds", "5"]]);
+  expect(p.count()).toBeNull();
+});
+
+run("a refused row keeps its message, and the bar links its page", async (p) => {
+  await p.open();
+  await p.edit("Review", "99");
+  await p.click(p.item("Roles"));
+  await p.click(p.$("#settings .set-save"));
+  expect(p.$("#settings .set-bar-bad a").getAttribute("href")).toBe("#settings/review");
+  expect(p.item("Review").querySelector(".set-edit.bad")).not.toBeNull();
+  await p.click(p.$("#settings .set-bar-bad a"));
+  expect(p.$("#settings table.lim .err").textContent).toBe("bad value");
+}, { refuse: ["review_rounds"] });
+
+run("Discard clears every draft", async (p) => {
+  await p.open();
+  await p.edit("PRs & merging", "squash");
+  await p.edit("Review", "5");
+  await p.click(p.$("#settings .set-discard"));
+  expect(p.count()).toBeNull();
+  expect(p.input().value).toBe("3");
+  await p.click(p.item("PRs & merging"));
+  expect(p.input().value).toBe("off");
+});
+
+run("without edits, leaving asks nothing", async (p) => {
+  await p.open();
+  await p.click(p.item("Review"));
+  await p.back();
+  expect(p.$("#settings")).toBeNull();
+  expect(p.asked).toEqual([]);
+});
+
+for (const [way, leave] of [
+  ["← Back to board", (p: Page) => p.click(p.$("#settings .mclose"))],
+  ["Esc", (p: Page) => p.esc()],
+  ["the browser's back button", (p: Page) => p.back()],
+  ["a link out of Settings", (p: Page) => p.go("#questions")],
+] as const) {
+  run(`${way} with an edit asks once; Cancel stays on the section, OK leaves`, async (p) => {
+    await p.open();
+    await p.edit("Review", "5");
+    await leave(p);
+    expect(p.asked).toEqual(["Discard 1 unsaved change?"]);
+    expect([p.$("#settings") !== null, p.w.location.hash, p.title(), p.count()]).toEqual([true, "#settings/review", "Review", "1 unsaved change"]);
+    p.answer.ok = true;
+    await leave(p);
+    expect(p.asked.length).toBe(2);
+    expect(p.$("#settings")).toBeNull();
+    await p.go("#settings/review");
+    expect([p.input().value, p.count()]).toEqual(["3", null]);
+  });
+}
+
+run("a link inside Settings keeps the drafts without asking, and a reload is warned about", async (p) => {
+  await p.open();
+  const unload = () => { const e = new p.w.Event("beforeunload", { cancelable: true }); p.w.dispatchEvent(e); return e.defaultPrevented; };
+  expect(unload()).toBe(false);
+  await p.edit("Review", "5");
+  expect(unload()).toBe(true);
+  await p.go("#settings/doctor");
+  expect([p.asked, p.title(), p.count()]).toEqual([[], "Doctor", "1 unsaved change"]);
+});

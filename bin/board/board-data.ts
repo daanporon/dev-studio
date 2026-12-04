@@ -2572,7 +2572,7 @@ export function briefingSchedule(db: Db, label: string, labels: string[]) {
   const sentToday = !!hit && !briefingGaveUp(hit);
   return { time, days, on, next: nextSlot(now, time, days, sentToday, scheduleSince(db.s, l, time, days) ?? -Infinity) };
 }
-// The weekly Self-review card's schedule for Settings → General (self-review plan U4), computed as the
+// The weekly Self-review card's schedule for Settings → Self-review (self-review plan U4), computed as the
 // brief's is: `next` is null while the switch or `review_time` is off, or a value is bad. A date whose
 // card was already raised, or that was recorded quiet, waits for the next allowed day.
 export function reviewSchedule(db: Db, label: string) {
@@ -3034,7 +3034,7 @@ export function feedbackSummary(db: Db | null, project = "") {
 export function feedbackLine(f: ReturnType<typeof feedbackSummary> | undefined): string | null {
   if (!f || (!f.on && f.notes === 0)) return null;
   const head = f.on ? `${f.review} draft${f.review === 1 ? "" : "s"} to review${f.blocked ? ` (${f.blocked} blocked by the leak check)` : ""}`
-    : f.switch ? "on, but this checkout's origin is not a GitHub repo (set feedback_repo with ds config)" : "off (turn Feedback on in Settings → General)";
+    : f.switch ? "on, but this checkout's origin is not a GitHub repo (set feedback_repo with ds config)" : "off (turn Feedback on in Settings → Feedback)";
   return `FEEDBACK  ${head} · notes: ${f.notes} (${f.new} new, ${f.drafted} drafted, ${f.filed} filed, ${f.fixed} fixed, ${f.closed} closed, ${f.dismissed} dismissed)`;
 }
 
@@ -3226,19 +3226,19 @@ function withDb<T>(fn: (db: Db) => T, root = stateRoot()): T | null {
   try { return fn(new Db(s)); } finally { s.close(); }
 }
 
-// The General tab's categories, in display order: `keys` are listed by name (checked first, across every group),
+// The General tab's categories, in display order, each with the `slug` of its page (`#settings/<slug>`): `keys` are listed by name (checked first, across every group),
 // `prefixes` claim the rest. A key nobody placed is "Other" (tests/loop/board-limits-groups.test.ts fails on one).
-export const LIMIT_GROUPS: { name: string; keys?: string[]; prefixes?: string[] }[] = [
-  { name: "Context & compaction", keys: ["studio_move"], prefixes: ["context_", "compact_", "auto_compact_"] },
-  { name: "Accounts & model picking", keys: ["limit_pct", "limit_wait_max", "credits_hold_h", "fallback_return_min"], prefixes: ["pick_"] },
-  { name: "Agents & nudges", keys: ["quiet_nudge_min", "long_step_min", "max_builders", "max_light_builders", "light_lane_cpu_h", "focus_squad", "unblock_first", "seats", "builder_host_brake", "worktree_provider", "restart_rss_gb", "crash_window_min", "unit_token_x", "unit_spend_max", "unit_spend_stop_x", "stale_min", "prompt_wait_min", "gone_min", "stale_lead_min", "stale_alert_min", "chat_quiet_s", "chat_queue_min", "chat_files_keep_d", "msg_chase_min", "msg_reply_alert_min", "debrief", "archive_debrief_min", "notes_cap"] },
-  { name: "PRs & merging", keys: ["expected_checks", "auto_merge", "base_update", "github_budget_share", "pr_stale_min", "stale_repoke_min", "required_wait_min", "red_repoke_min", "thinker_threads", "thinker_rule_min"] },
-  { name: "Review", prefixes: ["review_"] },
-  { name: "Board & machine", keys: ["link_listen", "board_https", "host_grace_min", "ticket_url", "ticket_required", "tracker", "tracker_assignee", "linear_watch", "update_run_max_min", "board_stale_ticks", "flow_stuck_floor_min", "flow_quiet_min", "needs_grace_min", "refusal_needs_min", "loop_stall_banner_n", "loop_stall_banner_min", "tick_alarm_ms", "tick_alarm_windows", "expose_down_min", "expose_stop_s", "expose_warn_min"], prefixes: ["machine_", "link_"] },
-  { name: "Morning brief", prefixes: ["briefing_"] },
-  { name: "Host tidy", keys: ["host_tidy"], prefixes: ["cleanup_", "disk_"] },
-  { name: "Feedback", keys: ["feedback"], prefixes: ["feedback_"] },
-  { name: "Self-review", keys: ["self_review", "review_time", "review_days"] },
+export const LIMIT_GROUPS: { name: string; slug: string; keys?: string[]; prefixes?: string[] }[] = [
+  { name: "Context & compaction", slug: "context", keys: ["studio_move"], prefixes: ["context_", "compact_", "auto_compact_"] },
+  { name: "Accounts & model picking", slug: "models", keys: ["limit_pct", "limit_wait_max", "credits_hold_h", "fallback_return_min"], prefixes: ["pick_"] },
+  { name: "Agents & nudges", slug: "agents", keys: ["quiet_nudge_min", "long_step_min", "max_builders", "max_light_builders", "light_lane_cpu_h", "focus_squad", "unblock_first", "seats", "builder_host_brake", "worktree_provider", "restart_rss_gb", "crash_window_min", "unit_token_x", "unit_spend_max", "unit_spend_stop_x", "stale_min", "prompt_wait_min", "gone_min", "stale_lead_min", "stale_alert_min", "chat_quiet_s", "chat_queue_min", "chat_files_keep_d", "msg_chase_min", "msg_reply_alert_min", "debrief", "archive_debrief_min", "notes_cap"] },
+  { name: "PRs & merging", slug: "prs", keys: ["expected_checks", "auto_merge", "base_update", "github_budget_share", "pr_stale_min", "stale_repoke_min", "required_wait_min", "red_repoke_min", "thinker_threads", "thinker_rule_min"] },
+  { name: "Review", slug: "review", prefixes: ["review_"] },
+  { name: "Board & machine", slug: "board", keys: ["link_listen", "board_https", "host_grace_min", "ticket_url", "ticket_required", "tracker", "tracker_assignee", "linear_watch", "update_run_max_min", "board_stale_ticks", "flow_stuck_floor_min", "flow_quiet_min", "needs_grace_min", "refusal_needs_min", "loop_stall_banner_n", "loop_stall_banner_min", "tick_alarm_ms", "tick_alarm_windows", "expose_down_min", "expose_stop_s", "expose_warn_min"], prefixes: ["machine_", "link_"] },
+  { name: "Morning brief", slug: "brief", prefixes: ["briefing_"] },
+  { name: "Host tidy", slug: "tidy", keys: ["host_tidy"], prefixes: ["cleanup_", "disk_"] },
+  { name: "Feedback", slug: "feedback", keys: ["feedback"], prefixes: ["feedback_"] },
+  { name: "Self-review", slug: "self-review", keys: ["self_review", "review_time", "review_days"] },
 ];
 export function limitGroup(key: string): string {
   return (LIMIT_GROUPS.find((g) => g.keys?.includes(key)) ?? LIMIT_GROUPS.find((g) => g.prefixes?.some((p) => key.startsWith(p))))?.name ?? "Other";
@@ -3292,7 +3292,8 @@ export function limitsJson(project: string, root = stateRoot()) {
       return { key, value, source, env, changed, hint, comment: String(d.comment ?? ""), allowed: allowedValues(key), fileOnly, host, nowPerHost, list: key === "expected_checks" || key === "review_risk_paths" || key === "review_skip_lenses", group: limitGroup(key) };
     });
     const used = new Set(limits.map((l) => l.group));
-    return { project, groups: [...LIMIT_GROUPS.map((g) => g.name).filter((n) => used.has(n)), ...(used.has("Other") ? ["Other"] : [])], limits,
+    const shown = [...LIMIT_GROUPS, { name: "Other", slug: "other" }].filter((g) => used.has(g.name));
+    return { project, groups: shown.map((g) => g.name), group_slugs: Object.fromEntries(shown.map((g) => [g.name, g.slug])), limits,
       self_review: { ...reviewState(db.s, project), ...reviewSchedule(db, project) } };
   }, root);
 }

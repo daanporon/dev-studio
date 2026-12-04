@@ -68,7 +68,7 @@ async function tick(s: Store) {
 
 test("the switch is off by default: a start is refused and files nothing", () => {
   const { s } = fixture([]);
-  expect(reviewBlock(s, "tool")).toBe("Self-review is off for tool: turn it on in Settings → General");
+  expect(reviewBlock(s, "tool")).toBe("Self-review is off for tool: turn it on in Settings → Self-review");
   expect(start(s, "tool").ok).toBe(false);
   expect(requests(s, "squad-start")).toHaveLength(0);
   expect(reviewState(s, "tool")).toEqual({ kind: "dev-studio", on: false, open: null, starting: false });
@@ -151,7 +151,7 @@ test("a review-start refused by the loop fails with the reason and records one e
   turn(s, "tool", "off");
   await tick(s);
   const [r] = requests(s, "review-start");
-  expect(JSON.parse(String(r!.result))).toMatchObject({ ok: false, error: "Self-review is off for tool: turn it on in Settings → General" });
+  expect(JSON.parse(String(r!.result))).toMatchObject({ ok: false, error: "Self-review is off for tool: turn it on in Settings → Self-review" });
   expect(s.db.query("SELECT 1 FROM events WHERE kind = 'review_start_refused'").all()).toHaveLength(1);
   expect(requests(s, "squad-start")).toHaveLength(0);
 });
@@ -161,7 +161,7 @@ test("the board's write refuses with 409 and files nothing", () => {
   let err: unknown;
   try { s.tx(() => reviewCore(s, { project: "tool" }, "board")); } catch (e) { err = e; }
   expect(err).toBeInstanceOf(OperatorRefusal);
-  expect(err).toMatchObject({ status: 409, message: "Self-review is off for tool: turn it on in Settings → General" });
+  expect(err).toMatchObject({ status: 409, message: "Self-review is off for tool: turn it on in Settings → Self-review" });
   expect(requests(s, "review-start")).toHaveLength(0);
 });
 

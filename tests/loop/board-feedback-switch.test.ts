@@ -39,7 +39,7 @@ test("limitsJson: feedback is an off|on select, feedback_repo is read-only and s
 });
 
 test("the header facts and text line say why Feedback is not posting", () => {
-  expect(feedbackLine({ ...feedbackSummary(null), notes: 2 })).toContain("off (turn Feedback on in Settings → General)");
+  expect(feedbackLine({ ...feedbackSummary(null), notes: 2 })).toContain("off (turn Feedback on in Settings → Feedback)");
   expect(feedbackLine({ ...feedbackSummary(null), switch: true, notes: 2 })).toContain("origin is not a GitHub repo");
 });
 

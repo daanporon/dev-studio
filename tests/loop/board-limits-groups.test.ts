@@ -23,6 +23,12 @@ test("the ten categories hold the planned counts", () => {
   expect(LIMIT_GROUPS[0].name).toBe("Context & compaction");
   expect(LIMIT_GROUPS.map((g) => n[g.name])).toEqual([18, 15, 28, 10, 6, 34, 3, 7, 3, 3]);
 });
+test("every category has its own page address", () => {
+  const slugs = LIMIT_GROUPS.map((g) => g.slug);
+  expect(slugs).toEqual(["context", "models", "agents", "prs", "review", "board", "brief", "tidy", "feedback", "self-review"]);
+  expect(new Set(slugs).size).toBe(LIMIT_GROUPS.length);
+  expect(slugs.every((s) => /^[a-z-]+$/.test(s))).toBe(true);
+});
 test("an unknown key is Other", () => { expect(limitGroup("brand_new_key")).toBe("Other"); });
 test("the folded line counts overridden, unsaved (not env) and error", () => {
   const rows = [{ key: "a", value: "1", source: "override" }, { key: "b", value: "2", source: "default" }, { key: "c", value: "3", source: "env" }];

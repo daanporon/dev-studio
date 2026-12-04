@@ -806,7 +806,7 @@ eq "U6 page: a card whose unit is not on the board opens FlowCardDetails (squad,
 
 # issue #125 U9: accounts live in Settings' Accounts tab; the strip's Manage button sits above the table and only opens it.
 eq "U9 page: the Accounts tab mounts its pane, with the shared-by-all-projects note" "$(grep -cF '["accounts", "Accounts"], ["hosts", "Hosts"], ["doctor", "Doctor"], ["mcp", "MCP"], ["danger", "Danger zone"]]' "$W")$(grep -cF 'tab === "accounts" && html`<${AccountsPane}' "$W")$(grep -cF "Shared by all projects on this host — not part of this project's Export/Import." "$W")" "111"
-eq "U9 page: #settings/<tab> opens Settings on that tab" "$(grep -cF '/^#settings(?:\/([a-z]+))?$/.exec(location.hash)' "$W")$(grep -cF 'at=${settingsAt}' "$W")" "11"
+eq "U9 page: #settings/<tab> opens Settings on that tab" "$(grep -cF '/^#settings(?:\/([a-z-]+))?$/.exec(location.hash)' "$W")$(grep -cF 'at=${settingsAt}' "$W")" "11"
 acc_summary=$(grep -F '<summary>Accounts<small>' "$W")
 eq "U9 page: the summary line has no Manage button" "$(printf '%s' "$acc_summary" | grep -c 'amanage\|<button')" "0"
 eq "U9 page: Manage sits in the control row above the table and only opens the tab" "$(awk '/<summary>Accounts<small>/{s=NR} s && /class="btn sm amanage"/{m=NR; l=$0} s && /<\$\{StripTable\}/{t=NR} END{print (s < m && m < t && l ~ /sqctl/ && l ~ /location.hash = "#settings\/accounts"/) ? "above" : "no"}' "$W")" "above"
