@@ -359,6 +359,7 @@ mq qh-sq running "$BW" '[{"slug":"u1","status":"planned","hold":true},{"slug":"u
 mq qn-sq running '' '[]'
 mq ar-sq running '' '[{"slug":"u1","status":"dispatched"}]'
 mq su-sq running '' '[{"slug":"u1","status":"dispatched"}]'
+mq zz-done-sq 'done' '' '[{"slug":"u1","status":"done"}]'
 mq st-sq running '' '[{"slug":"u1","status":"dispatched"}]'
 mq rs-sq suspended '' '[{"slug":"u1","status":"planned"}]'
 mq ok-sq suspended '' '[{"slug":"u1","status":"planned"}]'
@@ -400,6 +401,7 @@ jt "archive-debrief open: archiving, hover names the step, not stuck at 12 min" 
 jt "archive-debrief written: hover names it, stuck clock runs from the step's end" "$TMP/q.json" "$(ds_of dw-sq '.display_status=="archiving" and (.phase_note|contains("debrief written")) and .phase_stuck==false')"
 jt "archiving names the member and the skipped removal" "$TMP/q.json" "$(ds_of rm-sq '.display_status=="archiving" and (.phase_note|contains("waiting on builder-u1: removal skipped (presence running) 2 min ago, try 1, next in")) and .phase_stuck==false')"
 jt "want suspended on a running squad shows suspending"   "$TMP/q.json" "$(ds_of su-sq '.display_status=="suspending"')"
+jt "archiving and suspending rows sort after every done row" "$TMP/q.json" '[.squads[] | .display_status] as $s | ($s|index("done")) != null and ($s|rindex("done")) < ([($s|index("archiving")), ($s|index("suspending"))]|min)'
 jt "a 20-minute wish is stuck, with the wish_given_up reason" "$TMP/q.json" "$(ds_of st-sq '.display_status=="suspending" and .phase_stuck==true and (.phase_note|contains("stop timed out"))')"
 jt "want running on a suspended squad shows resuming"     "$TMP/q.json" "$(ds_of rs-sq '.display_status=="resuming"')"
 jt "a granted wish shows the stored status"               "$TMP/q.json" "$(ds_of ok-sq '.display_status=="suspended"')"
@@ -411,7 +413,7 @@ grep -qF -- "queued: waiting for a Builder" <<<"$TXT" && pass=$((pass+1)) || { f
 grep -E -- "root.*unlocks:3" <<<"$TXT" >/dev/null && pass=$((pass+1)) || { fail=$((fail+1)); echo "  FAIL: text board unlocks:3 on the root" >&2; }
 grep -E -- "leaf.*unlocks:" <<<"$TXT" >/dev/null && { fail=$((fail+1)); echo "  FAIL: text board leaf has no unlocks" >&2; } || pass=$((pass+1))
 grep -qF -- "⚠stuck" <<<"$TXT" && pass=$((pass+1)) || { fail=$((fail+1)); echo "  FAIL: text board stuck flag" >&2; }
-rm -f "$SD"/{q,qd,qb,qh,qn,ar,su,st,rs,ok,ul,db,dw}-sq.json
+rm -f "$SD"/{q,qd,qb,qh,qn,ar,su,st,rs,ok,ul,db,dw,zz-done}-sq.json
 
 # Wrapping up (U2; squad-done-definition U1): a running feature squad with >=1 unit, every
 # unit done or cancelled and no done unit's PR open (squad-finish.ts) shows it; dispatched,
