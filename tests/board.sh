@@ -637,6 +637,13 @@ dbw "UPDATE project_proposals SET status = 'dismissed' WHERE project = '$PPL' AN
 render "$PPL" > "$TMP/pp.txt"
 txt_has "text board: a slug-less project proposal without a start" "◇ $PPL: proposed squad (no name) by hermes (MCP) (feature) — start it on the web board" "$TMP/pp.txt"
 txt_has "text board: the header counts what is left" " · 1 proposed squad(s)" "$TMP/pp.txt"
+# linear-watch U2: the Linear watch's proposal is "by Linear", with no (MCP); a withdrawn one shows nothing.
+dbw "INSERT INTO project_proposals (project, id, \"from\", slug, framing, type, start, status, created_at, updated_at) VALUES ('$PPL', 'c6', 'linear', 'prd-26962', 'Linear ticket PRD-26962: fix it', 'feature', NULL, 'proposed', 1, 1), ('$PPL', 'c7', 'linear', 'gone-withdrawn', 'Linear ticket PRD-1', 'feature', NULL, 'withdrawn', 1, 1)"
+render "$PPL" --json > "$TMP/pp.json"
+jt "project proposals: a Linear one is from Linear; a withdrawn one is left out" "$TMP/pp.json" '[.project_proposals[] | [.id, .from]] == [["c2","hermes"],["c6","Linear"]]' '[.project_proposals[] | [.id, .from]]'
+render "$PPL" > "$TMP/pp.txt"
+txt_has "text board: a Linear proposal's line" "◇ $PPL: proposed squad prd-26962 by Linear (feature) — start it on the web board" "$TMP/pp.txt"
+txt_lacks "text board: a withdrawn proposal shows nothing" "gone-withdrawn" "$TMP/pp.txt"
 
 # proposal-home U2: another project's squad files a proposal here; this project has no squads.
 PSQ="zzpsq_$$"
