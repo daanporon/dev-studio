@@ -419,13 +419,16 @@ for (const w of [375, 414]) {
   const ctx = await browser.newContext({ viewport: { width: w, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const p = await ctx.newPage();
   await p.route("**/api/**", (r: any) => (r.request().method() === "GET" ? r.continue() : r.abort()));
-  await p.route("**/board.json*", async (r: any) => { const res = await r.fetch(), j = await res.json(); j.project = "dev-studio-public"; j.project_url = "https://github.com/example-owner/example-repo"; await r.fulfill({ response: res, json: j }); });
+  await p.route("**/board.json*", async (r: any) => { const res = await r.fetch(), j = await res.json(); j.project = "dev-studio-public"; j.boards = [{ label: "dev-studio-public", port: 1, running: true, current: true }, { label: "beta", port: 2, running: true, current: false }]; j.project_url = "https://github.com/example-owner/example-repo"; await r.fulfill({ response: res, json: j }); });
   await p.goto(url!, { waitUntil: "networkidle" }); await p.waitForTimeout(1200);
   const m: any = await p.evaluate(MEASURE);
   await p.screenshot({ path: join(OUT, `${w}-long-project.png`) });
+  const menu: any = (await click(p, ".hdr .pick-btn")) ? await p.evaluate(`(() => { const e = document.querySelector(".hdr .pick-menu"), b = e && e.getBoundingClientRect(); return b && { left: Math.round(b.left), right: Math.round(b.right) }; })()`) : null;
   await ctx.close();
   const bad = `${w}/long-project: `;
+  if (!menu) breaks.push(bad + "the project menu did not open");
   if (!m.title || !m.title.text.includes("dev-studio-public") || m.title.h >= 32 || m.title.right > m.vw) breaks.push(bad + `the header title is not one line inside the screen ${JSON.stringify(m.title)}`);
+  if (menu && (menu.left < 0 || menu.right > m.vw)) breaks.push(bad + `the project menu is not inside the screen ${JSON.stringify(menu)}`);
   if (m.docW > m.vw || m.out.length) breaks.push(bad + `sticks out past the right edge: ${m.docW} ${m.out}`);
   if (m.tiny) breaks.push(bad + `buttons under 44 px: ${m.tinyList.join(" ; ")}`);
   console.log(`ok   ${w}/long-project: title ${JSON.stringify(m.title)}`);
