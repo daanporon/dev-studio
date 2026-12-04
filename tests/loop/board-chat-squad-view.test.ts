@@ -85,6 +85,24 @@ test("full screen shows the squad column and the panel: units with PR links, oth
   } finally { await t.close(); }
 });
 
+test("the title keeps the squad's actions by its name and the view buttons after the spacer", async () => {
+  const t = await open();
+  try {
+    await t.squadChat("alpha");
+    const order = () => t.all(".chat-modal .mhd :is(.chat-swlabel, .chat-askbtn, .squad-menu, .sp, .chat-panelbtn, .chat-fullbtn, .mclose)")
+      .filter((x) => !x.closest('[role="menu"]'))
+      .map((x) => ["chat-swlabel", "chat-askbtn", "squad-menu", "sp", "chat-panelbtn", "chat-fullbtn", "mclose"].find((c) => x.classList.contains(c)));
+    expect(order()).toEqual(["chat-swlabel", "chat-askbtn", "sp", "chat-fullbtn", "mclose"]);   // windowed
+    await t.click(t.$(".chat-fullbtn"));
+    expect(order()).toEqual(["chat-swlabel", "chat-askbtn", "squad-menu", "sp", "chat-panelbtn", "chat-fullbtn", "mclose"]);
+    expect(t.$(".chat-modal .mhd .chat-swlabel").getAttribute("title")).toBe("alpha");
+    const css = readFileSync(join(root, "web/board.html"), "utf8");
+    expect(css).toContain(".chat-swlabel{min-width:0;overflow:hidden;text-overflow:ellipsis;");
+    expect(css).toContain(".chat-acts{display:flex;flex:none;");
+    expect(css).toContain(".mbox.chat>.mhd>.btn,.chat-askbtn{flex:none}");
+  } finally { await t.close(); }
+});
+
 test("the panel lists open units as the board does; show N finished lists all by number, the box last", async () => {
   const unit = (slug: string, plan_unit: string | null, state: string, num: number, status = "merged", title = "title of " + slug) =>
     ({ slug, plan_unit, plan: plan_unit && "a-plan.md", title, state, deps: [], pr: pr(num, status) });
