@@ -900,6 +900,11 @@ this browser, so the next chat and a reload open the same way. On a phone the pa
 screen, so there is no button. While the chat or another popup is open on a phone, the board behind it
 does not scroll; closing it puts you back at the same place.
 
+**On a phone: add the board to the Home Screen.** Open the board in Safari and pick Share › Add to Home
+Screen. It is offered under the project's name with the dark `>_` icon, and opens as its own app, without
+Safari's address bar or tab-group strip. Links to GitHub open in Safari. The app keeps its own saved
+settings (full screen, drafts, hidden finished units), separate from Safari's.
+
 **Full screen is the squad view.** On a window at least 900 px wide, a left column starts with **+ Start squad** and lists
 the same entries as the squad switcher, one click to switch. A long squad name wraps to two lines (hover for the full
 name). Drag the column's right edge to make it wider or narrower (160–400 px; ← and → move a focused edge
