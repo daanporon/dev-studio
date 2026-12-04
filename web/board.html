@@ -309,7 +309,7 @@ html{scrollbar-gutter:stable} html:has(.modal){overflow:hidden;overscroll-behavi
 .lnnote .lndet{font-size:12px;white-space:normal;overflow-wrap:anywhere;margin-top:2px}
 .sqnotes{margin-left:6px;font:11px var(--mono);color:var(--mut);border:1px solid var(--line);border-radius:9px;padding:0 6px;cursor:pointer}
 .box .qrow{grid-template-columns:96px minmax(0,1fr) 80px 48px;padding:9px 4px}
-.tabs{display:flex;gap:4px;padding:8px 10px;border-bottom:1px solid var(--line);overflow-x:auto}
+.tabs{flex:none;display:flex;gap:4px;padding:8px 10px;border-bottom:1px solid var(--line);overflow-x:auto}
 .tab{flex:none;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:1px solid transparent;background:none;border-radius:5px;padding:4px 10px;font:12px var(--mono);color:var(--mut);cursor:pointer}
 .tab.on{background:#283040;border-color:#3a4458;color:var(--fg)} .tab.blk{color:var(--red)} .tab.done{color:var(--green)}
 .qbody{padding:16px 20px;overflow:auto;display:flex;flex-direction:column;gap:12px}
@@ -3819,18 +3819,28 @@ function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen
     };
     window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey);
   });
+  // Bring the open card's tab into the strip. Only the strip's scrollLeft moves, never the page; a phone's sticky ✕ covers its right end.
+  const tabs = useRef(null);
+  useEffect(() => {
+    const strip = tabs.current, tab = strip && strip.querySelector && strip.querySelector(".tab.on");
+    if (!tab) return;
+    const s = strip.getBoundingClientRect(), t = tab.getBoundingClientRect(), x = strip.querySelector(".mclose");
+    const right = x && getComputedStyle(x).position === "sticky" ? x.getBoundingClientRect().left : s.right;
+    if (t.left < s.left) strip.scrollLeft -= s.left - t.left;
+    else if (t.right > right) strip.scrollLeft += Math.min(t.right - right, t.left - s.left);
+  }, [n && nkey(n)]);
   if (!n) return null;
   const sent = n.id && sentQ.get(akey(n));
   const isChoice = n.choices.some((c) => c.label === val);
   const rec = isPicker ? null : n.suggestion; // a picker's option 1 is only first, not recommended
   return html`<div class=${"modal" + (lift ? " lifted" : "")} onClick=${(e) => { if (backdropHit(e)) onClose(); }}>
     <div class="mbox">
-      <div class="tabs">${items.map((m, j) => html`<button key=${nkey(m)} title=${mdPlain(m.title)}
+      <div class="tabs" ref=${tabs}>${items.map((m, j) => html`<button key=${nkey(m)} title=${mdPlain(m.title)}
         class=${"tab" + (j === i ? " on" : "") + (m.id && sentQ.has(akey(m)) ? " done" : m.kind === "blocking" ? " blk" : "")}
-        onClick=${() => setAt(nkey(m))}>${m.id && sentQ.has(akey(m)) ? "✓" : "□"} ${sqName(m)}: ${m.title}</button>`)}
+        onClick=${() => setAt(nkey(m))}>${m.id && sentQ.has(akey(m)) ? "✓" : "□"} ${sqName(m)}: ${(m.proposal && m.proposal.topic) || m.title}</button>`)}
         <span class="sp" style=${{ flex: 1 }}></span><button class="btn sm mclose" onClick=${onClose}>✕</button></div>
       <div class="qbody">
-        <div class="top"><span class=${"kind " + n.kind}>${n.kind}</span><span>${sqName(n)}${n.about ? " · " + n.about : ""}</span>${n.from && n.squad !== "" && html`<span>· from ${n.from}</span>`}<span>· ${fmtAge(n.age_min)}</span><span class="sp" style=${{ flex: 1 }}></span><span>${i + 1} / ${items.length}</span></div>
+        <div class="top"><span class=${"kind " + n.kind}>${n.kind}</span><span>${sqName(n)}${n.about ? " · " + n.about : ""}</span>${n.from && n.squad !== "" && html`<span>· from ${n.from}</span>`}${fmtAge(n.age_min) && html`<span>· ${fmtAge(n.age_min)}</span>`}<span class="sp" style=${{ flex: 1 }}></span><span>${i + 1} / ${items.length}</span></div>
         ${askedAgain && html`<div class="qline warn" data-ev="asked-again">asked again ${askedAgain} — read it before sending</div>`}
         ${n.pr && html`<div class="prline"><${QPr} pr=${n.pr} /><span class="mut"> — opens the PR on GitHub</span></div>`}
         ${n.titled && html`<h3>${linkedQ(n.title, n.repo_slug)}</h3>`}
