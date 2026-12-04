@@ -1309,7 +1309,7 @@ eq "web board: no event id on rows or in the pager" "$(grep -cE '#\$\{e\.id\}|"#
 eq "web board: units footer" "$(grep -cF 'unit_tokens.units} units' "$ROOT/web/board.html")" "1"
 eq "web board: crew footer names builders (all units)" "$(grep -cF 'builders (all units)' "$ROOT/web/board.html")" "1"
 # Settings is a full-window page (B6b; settings-screen-layout-redesign U1): header button, #settings opens it, a left menu, no inline section.
-eq "web board: settings button in the header" "$(grep -cF '⚙ Settings' "$ROOT/web/board.html")" "1"
+eq "web board: settings button in the header" "$(grep -cF '⚙<span class="hlbl"> Settings</span>' "$ROOT/web/board.html")" "1"
 eq "web board: #settings and #settings/<tab> open the page" "$(grep -cF '/^#settings(?:\/([a-z]+))?$/.exec(location.hash)' "$ROOT/web/board.html")" "1"
 eq "web board: settings Esc closes the drawer, then the search, then the page" "$(grep -cF 'if (open) setDrawer(false); else if (general && query) clearSearch(); else onClose();' "$ROOT/web/board.html")" "1"
 eq "web board: the settings page has no backdrop-click close" "$(grep -cF '<div class="modal" id="settings">' "$ROOT/web/board.html")" "1"
