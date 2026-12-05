@@ -598,6 +598,87 @@ for (const kbh of [420, 0]) {
   if (breaks.length === before) console.log(`ok   ${key}: ${JSON.stringify(c)}`);
 }
 
+// chat-mode-squad-switching-fullscreen U24: a long squad name with the keyboard up cuts the squad, not the member's name, and
+// leaves no wide gap before ✕. The fixture's squad is renamed on board.json and its crew cut to lead, thinker and builder.
+const U24_SQUAD = "chat-mode-squad-switching-fullscreen";
+{
+  const key = "375/long-squad-kb-420";
+  const ctx = await browser.newContext({ viewport: { width: 375, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  await ctx.addInitScript(KB_STUB);
+  const p = await ctx.newPage();
+  await p.route("**/api/**", async (r: any) => {
+    if (r.request().method() !== "GET") return r.abort();
+    if (!r.request().url().includes("/api/chat?")) return r.continue();
+    const res = await r.fetch({ url: r.request().url().replace(U24_SQUAD, "manual-testing") }), j = await res.json();
+    j.crew = (j.crew ?? []).slice(0, 3).map((m: any) => m.label === "tester" ? { ...m, label: "thinker", role: "thinker" } : m);
+    await r.fulfill({ response: res, json: j });
+  });
+  await p.route("**/board.json*", async (r: any) => { const res = await r.fetch(); await r.fulfill({ response: res, body: (await res.text()).replaceAll("manual-testing", U24_SQUAD) }); });
+  await p.goto(url!, { waitUntil: "networkidle" }); await p.waitForTimeout(1200);
+  const opened = await openChatOf("thinker")(p);
+  if (opened) { await p.locator(".chat-modal .chat-in").focus(); await p.evaluate(() => (window as any).__kb(420)); await p.waitForTimeout(400); }
+  const m: any = opened ? await p.evaluate(() => {
+    const hd = document.querySelector(".mbox.chat .mhd")!, who = hd.querySelector(".chat-who.chat-who-typing")!, squad = hd.querySelector(".chat-sqbtn .chat-swlabel")!, close = hd.querySelector(".mclose")!;
+    const before = [...hd.querySelectorAll(":scope > *")].filter((e) => e !== close && e.getBoundingClientRect().width > 0).map((e) => e.getBoundingClientRect().right);
+    return { squad: squad.textContent, squadCut: squad.scrollWidth > squad.clientWidth, who: who.textContent, whoW: who.clientWidth, whoNeeds: who.scrollWidth,
+      tabs: document.querySelectorAll(".mbox.chat .chat-tab").length, gap: Math.round(close.getBoundingClientRect().left - Math.max(...before)), closeRight: Math.round(close.getBoundingClientRect().right) };
+  }) : null;
+  if (opened) await p.screenshot({ path: join(OUT, "375-long-squad-kb-420.png"), clip: { x: 0, y: 0, width: 375, height: 420 } });
+  await ctx.close();
+  if (!m) breaks.push(`${key}: did not open`);
+  else {
+    const before = breaks.length;
+    const need = (ok: boolean, why: string) => { if (!ok) breaks.push(`${key}: ${why} ${JSON.stringify(m)}`); };
+    need(m.squad === U24_SQUAD && m.who === "thinker" && m.tabs === 3, "not the long squad's thinker with three members");
+    need(m.whoW > 0 && m.whoNeeds <= m.whoW, "the member's name is cut");
+    need(m.squadCut, "the squad name is not the part that gives way");
+    need(m.gap <= 12 && m.closeRight <= 375, "a wide gap before ✕, or ✕ off screen");
+    if (breaks.length === before) console.log(`ok   ${key}: ${JSON.stringify(m)}`);
+  }
+}
+
+// U24, the full-screen chat's bottom bar with 8 accounts (set on board.json): at 901 px it fits with a +N chip that opens the
+// Accounts table and keeps the crit account; at 1440 px all 8 chips show.
+for (const w of [901, 1440]) {
+  const key = `${w}/accounts-bar`;
+  const ctx = await browser.newContext({ viewport: { width: w, height: 800 } });
+  await ctx.addInitScript(() => localStorage.setItem("chat:full", "true"));
+  const p = await ctx.newPage();
+  await p.route("**/api/**", (r: any) => (r.request().method() === "GET" ? r.continue() : r.abort()));
+  await p.route("**/board.json*", async (r: any) => {
+    const res = await r.fetch(), j = await res.json(), now = Math.floor(Date.now() / 1000);
+    j.accounts = Array.from({ length: 8 }, (_, i) => ({ agent: i % 3 === 2 ? "codex" : "claude", account: `acct${i}`, label: `account${i}@example.com`, strip: true, disabled: false,
+      session_pct: 20, weekly_pct: i === 7 ? 96 : 40, session_reset: now + 3 * 3600, weekly_reset: now + 5 * 86400, users: [] }));
+    j.accounts_summary = { near: [], limited: [], login: [] };
+    j.machine = { host: "box", cores: 8, observed_at: now - 20, stale: false, level: "crit", worktrees: 3, terminals: 5, load: { load1: 12, load5: 11, load15: 9, pct: 100, x: 1.5, level: "warn" },
+      mem: { pct: 91, total_kb: 1000000, avail_kb: 90000, level: "crit" }, swap: { pct: 100, total_kb: 1000000, level: "crit" }, disk: { path: "/", used_pct: 94, free_pct: 6, total_kb: 1000000, level: "crit" },
+      psi: null, total: { cpu: 1, ram_kb: 1000, procs: 1 }, rows: [] };
+    j.as_of = { ...j.as_of, accounts: now, machine: now - 20 };
+    await r.fulfill({ response: res, json: j });
+  });
+  await p.goto(url!, { waitUntil: "networkidle" }); await p.waitForTimeout(1200);
+  const opened = (await openChat(p)) && (await p.locator(".chat-sbar .sb-acc").count()) > 0;
+  const read = () => p.evaluate(() => {
+    const bar = document.querySelector(".chat-sbar") as HTMLElement, more = bar.querySelector(".sb-more"), mach = bar.querySelector(".sb-mach");
+    return { w: bar.clientWidth, needs: bar.scrollWidth, step: bar.dataset.step, chips: bar.querySelectorAll(".sb-acc").length, more: more && more.textContent,
+      crit: [...bar.querySelectorAll(".sb-acc.crit")].map((e) => e.getAttribute("title")!.split("@")[0]), machine: !!mach && mach.getBoundingClientRect().right <= bar.getBoundingClientRect().right };
+  });
+  const m: any = opened ? await read() : null;
+  if (opened) await p.screenshot({ path: join(OUT, `${w}-accounts-bar.png`), clip: { x: 0, y: 740, width: w, height: 60 } });
+  const table = opened && m.more ? (await click(p, ".chat-sbar .sb-more")) && (await p.locator(".sb-accounts .arow:not(.head)").count()) : 0;
+  await ctx.close();
+  if (!m) breaks.push(`${key}: no bar`);
+  else {
+    const before = breaks.length;
+    const need = (ok: boolean, why: string) => { if (!ok) breaks.push(`${key}: ${why} ${JSON.stringify({ ...m, table })}`); };
+    need(m.needs <= m.w, "the bar runs past its edge");
+    need(m.crit.includes("account7"), "the crit account is not shown");
+    if (w === 901) need(m.chips > 0 && m.more === `+${8 - m.chips}` && m.machine && table === 8, "no chips, +N, machine figures or Accounts table");
+    else need(m.chips === 8 && m.more === null, "not all 8 chips at full width");
+    if (breaks.length === before) console.log(`ok   ${key}: ${JSON.stringify({ ...m, table })}`);
+  }
+}
+
 // The question window's tab strip at 1280 (thing-wrong U1): seven cards, the sixth a long Linear proposal, set on board.json. The
 // strip is not squeezed by the long body, the open card's tab is inside it, a proposal tab names its ticket and no "·" dangles.
 {

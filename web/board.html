@@ -471,7 +471,10 @@ html:has(.modal) .modal,html:has(.modal) .toast{visibility:visible}
 .kb-open .mbox.chat>.chat-dock{min-height:0}
 /* ...and the chat is compact: no tabs, "Chat ·", agent text or Ask; the title names the role and the folded question is one line. */
 .kb-open .mbox.chat>.chat-tabs,.kb-open .mbox.chat .chat-lead,.kb-open .mbox.chat .chat-sub,.kb-open .mbox.chat .chat-askbtn{display:none}
-.kb-open .mbox.chat .chat-who-typing{display:inline}
+.kb-open .mbox.chat .chat-who-typing{display:inline;flex:none;max-width:60%}
+/* ...the squad name gives way first (the member's name above keeps its width) and the title's empty flex parts, whose gaps
+   would keep that room from it, go too. */
+.kb-open .mbox.chat>.mhd>.sp,.kb-open .mbox.chat .chat-acts:not(:has(>:not(.chat-askbtn))){display:none}
 .kb-open .mbox.chat .chat-dline .chat-dtext{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .kb-open .mbox.chat .chat-left:not(.low){display:none}
 }
@@ -3364,6 +3367,8 @@ function StripTable({ rows, all, adds, kinds, project, toast, open, onToggle }) 
 // Accounts section, the machine on the right, and a clicked one's detail in a panel above the bar.
 const SB_ICON = { claude: "✳", codex: "◆", muse: "✦" };
 const SB_STEPS = 4;   // 1: one slot · 2: only the machine's warnings · 3: no reset time · 4: no name or bar
+// Past them (step 5) each further step folds one more account chip into "+N": an ok one before a warn or crit one, the last first.
+const sbFolded = (chips, n) => new Set([...chips].reverse().sort((a, b) => !!a.level - !!b.level).slice(0, n).map((c) => c.key));
 const sbDur = (s) => { const m = Math.max(0, Math.round(s / 60)); return m < 60 ? m + "m" : m < 1440 ? Math.floor(m / 60) + "h " + (m % 60) + "m" : Math.floor(m / 1440) + "d " + Math.floor((m % 1440) / 60) + "h"; };
 function sbChip(a, near) {
   const f = accFlag({ ...a, disabled: false }), flag = f && f[0] !== "skills broken" ? f[0] : null, now = Date.now() / 1000;
@@ -3402,17 +3407,20 @@ function ChatStatus({ board, toast, onLeave }) {
     return () => ro.disconnect();
   }, [shown]);
   // Measured, not by window width: while the parts overflow the bar, the next one drops (before the paint).
-  useLayoutEffect(() => { const el = bar.current; if (el && step < SB_STEPS && el.scrollWidth > el.clientWidth) setFit({ key, step: step + 1 }); });
+  useLayoutEffect(() => { const el = bar.current; if (el && step < SB_STEPS + chips.length && el.scrollWidth > el.clientWidth) setFit({ key, step: step + 1 }); });
+  const folded = sbFolded(chips, Math.max(0, step - SB_STEPS));
   useEffect(() => {
     if (!open) return;
     const away = (e) => { const t = e.target; if (!(t.closest && root.current && root.current.contains(t) && t.closest(".chat-spop, .chat-chip"))) setOpen(null); };
+    const el = root.current, shut = () => setOpen(null);   // "sbclose": the chat's Escape
     document.addEventListener("pointerdown", away);
-    return () => document.removeEventListener("pointerdown", away);
+    el.addEventListener("sbclose", shut);
+    return () => { document.removeEventListener("pointerdown", away); el.removeEventListener("sbclose", shut); };
   }, [!!open]);
-  const gone = open && (open === "machine" ? !M : !rows.some((a) => accKey(a) === open));
+  const gone = open && (open === "machine" ? !M : open === "more" ? !rows.length : !rows.some((a) => accKey(a) === open));
   useEffect(() => { if (gone) setOpen(null); }, [gone]);
   if (!shown) return null;
-  const click = (k) => { if (open !== k && k !== "machine") setRowsOpen(new Set([k])); setOpen(open === k ? null : k); };
+  const click = (k) => { if (open !== k && k !== "machine") setRowsOpen(new Set(k === "more" ? [] : [k])); setOpen(open === k ? null : k); };
   const toggleRow = (k) => setRowsOpen((o) => { const n = new Set(o); n.has(k) ? n.delete(k) : n.add(k); return n; });
   const slot = (c, x) => html`<span key=${x.short} class="sb-slot"><span class="sb-k">${x.short}</span>${step < 4 && html`<span class="sb-bar"><i class=${x.left == null ? "" : x.left <= 10 ? "crit" : x.left <= 25 ? "warn" : ""} style=${{ width: (x.left ?? 0) + "%" }}></i></span>`}<span class="sb-v">${x.left == null ? "—" : x.left + "%"}</span></span>`;
   const figures = MT ? figureList(MT, "×") : [];
@@ -3429,12 +3437,13 @@ function ChatStatus({ board, toast, onLeave }) {
       <${MachineTiles} M=${M} />
       ${(M.total || M.breakdown) && html`<${MachineTop} M=${M} lstore=${lstore} showProject=${!board.project} />`}
       ${(M.sides || []).map((S) => html`<div class="mhost" key=${S.host}><${HostLine} name=${S.host} S=${S} />${S.load && html`<${MachineTiles} M=${S} />`}</div>`)}</div>`}
-    <div class="chat-sbar" ref=${bar} data-step=${step}>
+    <div class="chat-sbar" ref=${bar} data-step=${Math.min(step, SB_STEPS + 1)}>
       ${chips.length > 0 && html`<span class="sb-lbl">Left</span>`}
-      ${chips.map((c) => html`<button key=${c.key} type="button" class=${"chat-chip sb-acc" + (c.level ? " " + c.level : "") + (c.off ? " off" : "")} title=${c.title} aria-haspopup="dialog" aria-expanded=${open === c.key ? "true" : "false"} onClick=${() => click(c.key)}>
+      ${chips.filter((c) => !folded.has(c.key)).map((c) => html`<button key=${c.key} type="button" class=${"chat-chip sb-acc" + (c.level ? " " + c.level : "") + (c.off ? " off" : "")} title=${c.title} aria-haspopup="dialog" aria-expanded=${open === c.key ? "true" : "false"} onClick=${() => click(c.key)}>
         <span class=${"sb-ic " + c.agent} aria-label=${c.agent}>${SB_ICON[c.agent] || c.agent}</span>${step < 4 && html`<span class="sb-nm">${c.name}</span>`}
         ${c.flag ? html`<span class=${"sb-flag " + c.level}>${c.flag}</span>` : c.unknown ? html`<span class="sb-unk">usage unknown</span>` : (step >= 1 ? [c.keep] : c.slots).map((x) => slot(c, x))}
         ${step < 3 && (step ? c.keptReset : c.reset) && html`<span class="sb-reset">${step ? c.keptReset : c.reset}</span>`}</button>`)}
+      ${folded.size > 0 && html`<button key="more" type="button" class="chat-chip sb-more" title=${folded.size + " more account" + (folded.size > 1 ? "s" : "")} aria-haspopup="dialog" aria-expanded=${open === "more" ? "true" : "false"} onClick=${() => click("more")}>+${folded.size}</button>`}
       <span class="sp"></span>
       ${MT && html`<button type="button" class="chat-chip sb-mach" title=${"Machine" + (M.worst ? " (worst of the hosts: " + MT.host + ")" : "")} aria-haspopup="dialog" aria-expanded=${open === "machine" ? "true" : "false"} onClick=${() => click("machine")}>
         ${M.worst && step < 2 && html`<b>${MT.host}</b>`}${said.length ? joined(said) : "machine ok"}</button>
@@ -3492,8 +3501,8 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
       e.stopPropagation();
       // Only the topmost layer closes: the unit view and the squad ⋯ menu close themselves, the rest is closed here.
       if (unitOn.current || document.querySelector(".chat-modal .squad-menu[aria-expanded=true], .chat-ov [aria-haspopup=menu][aria-expanded=true]:not(.plan-menu-btn)")) return;
-      const chip = document.querySelector(".chat-status .chat-chip[aria-expanded=true]");   // the status bar's panel
-      if (chip) { chip.click(); if (chip.focus) chip.focus(); return; }
+      const pop = document.querySelector(".chat-status .chat-spop");   // the status bar's panel; its chip may have folded into +N or out of it
+      if (pop) { const chip = document.querySelector(".chat-status .chat-chip[aria-expanded=true]"); pop.dispatchEvent(new Event("sbclose", { bubbles: true })); if (chip && chip.focus) chip.focus(); return; }
       if (inboxOn.current) return setInbox(null);
       const inner = document.querySelector(".chat-panel .modal .mclose, .chat-ov .modal .mclose") || document.querySelector(".chat-panel .plan-menu-btn[aria-expanded=true], .chat-ov .plan-menu-btn[aria-expanded=true]");
       if (inner) return inner.click();
