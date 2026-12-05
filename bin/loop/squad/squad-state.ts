@@ -1077,6 +1077,8 @@ function main(argv: string[]): void {
       need(4);
       const [id, topic, repo, framing] = a;
       const refuse = (msg: string, code = 2) => die(code, `squad-state: propose-squad: ${msg}`);
+      // The board's Discuss types the id into the Studio's chat as the operator, inside a command: a plain word only.
+      if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(id)) refuse("id must be up to 64 letters, digits, '.', '_' or '-', starting with a letter or digit");
       const flags: Record<string, string> = {};
       for (let i = 4; i < a.length; i += 2) {
         const name = a[i].slice(2);

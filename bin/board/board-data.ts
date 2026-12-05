@@ -21,7 +21,7 @@ import { familyOf, familyRel, fileMtime, isFile, pageFiles, savedCopy, underRoot
 import { ROOT, writeOut } from "../lib/shared.ts";
 import { accountFolder } from "../lib/account-dirs.ts";
 import { findKind, KINDS } from "../lib/account-kinds/index.ts";
-import { moveProblem, ROTATION } from "../loop/capacity/accounts.ts";
+import { accountLabel, moveProblem, ROTATION } from "../loop/capacity/accounts.ts";
 import { ticketLink, unitLinks } from "./unit-links.ts";
 import { archiveHint, otherBoards, removalRecordCmd } from "../loop/squad/project-removal.ts";
 import { isTestProject } from "../loop/settings/projects.ts";
@@ -1189,8 +1189,12 @@ function accountAdds(db: Db, now = NOW()) {
     if (state === "done" && now - Number(q.done_at) > ADD_DONE_S) return [];
     let queued = false;
     try { queued = open && !res.state && !!q.project && paused(db.s, { project: String(q.project) }); } catch { /* unknown pause state: not queued */ }
+    // A relogin's `name` is the account's id: the block shows the label the operator knows it by.
+    const relogin = p.relogin === true;
+    let label: string | null = null;
+    try { if (relogin) label = text(res.label) ?? accountLabel(db.s, String(p.agent), String(p.name)); } catch { /* an older loop.db: the id */ }
     return [{
-      id: Number(q.id), agent: String(p.agent ?? ""), name: String(p.name ?? ""), project: text(q.project), state, queued,
+      id: Number(q.id), agent: String(p.agent ?? ""), name: String(p.name ?? ""), relogin, label, project: text(q.project), state, queued,
       flow: findKind(String(p.agent))?.login?.flow ?? null, host: text(p.host),
       url: open ? text(res.url) : null, device_code: open ? text(res.device_code) : null,
       why: open ? text(res.why) : null, line: open ? text(res.line) : null, text: text(res.text), error: text(res.error),

@@ -1407,7 +1407,7 @@ test("two slug-less project proposals are two cards naming the client; Start… 
     expect(notes.map((n) => n.querySelector(".sqn").textContent)).toEqual(["hermes (MCP)", "hermes (MCP)"]);
     expect(notes[1].querySelector(".sqx")?.textContent ?? "").not.toContain("from hermes");
     expect(notes[1].querySelector(".prop-from").textContent).toBe("proposed by hermes (MCP) · feature squad · start: auto · autonomy: checkpoints");
-    expect(d.btns(notes[1])).toEqual(["Start…"]);
+    expect(d.btns(notes[1])).toEqual(["Discuss", "Start…"]);
     await d.click(notes[1]);
     const tabs = [...d.doc.querySelectorAll(".mbox .tab")] as any[];
     expect(tabs.map((t) => t.textContent.trim())).toEqual(["□ hermes (MCP): Start a new squad?", "□ hermes (MCP): Start a new squad?"]);

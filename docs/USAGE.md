@@ -406,6 +406,12 @@ squad dialog filled with those: the project is fixed, you can edit the rest befo
 leaves the board once the loop starts the squad. A proposal for another repo offers **Copy command** to start it
 from a terminal. **Dismiss** drops it and tells the proposing squad's Lead.
 
+**Discuss**, just before **Start…** on every open proposal, sends the proposal to the project's Studio and opens the
+Studio chat. The Studio reads the full brief (`ds proposal show <project> <topic|-> <id>`), tells you in plain words
+what it asks, and recommends to start it, dismiss it or fold it into another card. It changes nothing itself: you
+still press **Start…** or **Dismiss** on the card. The button is off, with the reason under it, while the proposal is
+starting or when the board has no adopted Studio for the project. Each press costs one Studio turn.
+
 A proposal for another project's home repo (or filed with `propose-squad … --project <label>`) goes on that
 project's board instead, even when it has no squads: the card says `by <project>/<topic> <role>`, **Start…** starts
 it there, and starting or dismissing it tells the proposing squad's Lead.
@@ -739,7 +745,8 @@ Every 10 minutes the loop reads your open tickets in those teams. A ticket that 
 more than 14 days before the loop first saw it, becomes a proposed squad on the project's board, by `Linear`.
 Its text is the ticket's title, link, who assigned it and when, state, priority and description. Tickets you
 assigned yourself are left out, and so is a ticket that is already covered: a unit carries it, a squad's name is
-its id or its framing names it, or a proposal names it. **Start…** starts it like any proposal. **Dismiss**
+its id or its framing names it, or a proposal names it. **Discuss** has the Studio read the ticket's text, explain it
+and recommend what to do with it. **Start…** starts it like any proposal. **Dismiss**
 means that board never proposes it again. When the ticket is reassigned, closed or picked up by a squad, the proposal
 leaves the board by itself, and comes back if the ticket is assigned to you again. A project has at most 10 open
 proposals from Linear; the rest wait for room.
@@ -1190,7 +1197,12 @@ used (a removed one too) are refused. An add that is not logged in within 30 min
 On the board, **Add account** asks for the agent, a name and an optional existing folder.
 
 **Log an account in again.** When an account's login ends, its **login ended** card points here.
-`ds account login <account|label>` (`--agent <agent>` for a Codex account) opens the same login terminal as an
+On the board, press **Log in again** on its row: in the Accounts section (the full-screen chat's account panel
+too) or in the **State** column of **Settings → Accounts**. The steps show where Add account's do: open the
+link, paste the code, and the block ends `logged in again`. While it runs the button reads **logging in…** and
+jumps to those steps; after a failure it can be pressed again. The button shows for a login on main of an agent
+with a login command, on a project's board; elsewhere the row says to log in in a terminal.
+From a terminal, `ds account login <account|label>` (`--agent <agent>` for a Codex account) opens the same login terminal as an
 add and follows it the same way, but logs in in a scratch folder: the account's own folder changes only when the
 new login is that account's. Then the new credentials (and, for Claude, the `oauthAccount` entry of its
 `.claude.json`; for the `system` account, `~/.claude.json`) replace the old ones, the login-ended hold ends by
