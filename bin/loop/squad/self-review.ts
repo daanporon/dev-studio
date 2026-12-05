@@ -58,7 +58,7 @@ export function reviewBlock(store: Store, project: string): string | null {
   if (!store.get("projects", { label: project })) return `no project ${project}`;
   const removing = openRemoval(store, project);
   if (removing !== null) return `'${project}' is being removed (request ${removing})`;
-  if (!reviewOn(store, project)) return `Self-review is off for ${project}: turn it on in Settings → General`;
+  if (!reviewOn(store, project)) return `Self-review is off for ${project}: turn it on in Settings → Self-review`;
   const open = openRound(store, project);
   if (open) return `a self-review is still open: ${open.project}/${open.topic} (its direction question is not answered)`;
   const starting = startingRound(store, project);
@@ -95,7 +95,7 @@ export function reviewAsk(store: Store, project: string, by: string): { ok: true
   return { ok: true, row: store.requestAny("review-start", { by }, { project, by }).row };
 }
 
-/** What Settings → General shows beside the switch. */
+/** What Settings → Self-review shows beside the switch. */
 export function reviewState(store: Store, project: string): { kind: RoundKind; on: boolean; open: Ref | null; starting: boolean } {
   return { kind: roundKind(store, project), on: reviewOn(store, project), open: openRound(store, project),
     starting: startingRound(store, project) !== null || queuedStart(store, project) !== null };

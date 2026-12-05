@@ -304,7 +304,7 @@ With no side host the panel and the tile show main alone, with no section headin
 - **Open a row** to see that host's machine keys, each with its source: `default`, `override` or `env on that host`.
   **Save** sets an override and **Reset** drops it, as `ds host set|rm` do (on a side host those two refuse and name the command to run on main). Main places work by its own override or
   default, so a key the side host sets in its environment shows both values. Keys that hold file paths or globs are
-  set only with `ds host set`. Main's seats are each project's `max_builders`, on the General tab.
+  set only with `ds host set`. Main's seats are each project's `max_builders`, in Settings → Agents & nudges.
 - **Remove** on a side host's row asks first, then deletes the host's key, as `ds host remove` does.
 
 **Drain a side host:** `bin/ds host drain <name>` stops new starts there. The members it already runs carry on, finish
@@ -761,19 +761,31 @@ back.
 **⚙ Settings** in the board's header opens the Settings page (`#settings/<tab>` links to one section). It fills the
 window. The menu on the left has **← Back to board**, then these headings and sections:
 
-- *your project*: General
+- *your project*: General, then one page per settings group: Context & compaction, Accounts & model picking, Agents &
+  nudges, PRs & merging, Review, Board & machine, Morning brief, Host tidy, Feedback, Self-review (and Other, when it
+  has rows), at `#settings/context`, `models`, `agents`, `prs`, `review`, `board`, `brief`, `tidy`, `feedback`,
+  `self-review` and `other`
 - **Squads**: Roles, Skills, Pins
 - **This machine**: Accounts, Hosts, Doctor, MCP
 - at the bottom: **Export**, **Import** (`#settings/import`) and **Danger zone**
 
 **← Back to board**, Esc and the browser's back button all return to the board, from any section. Esc closes an open
 dialog first, then the menu drawer, then clears the search. On a window narrower than 900px the menu is a drawer: **☰**
-opens it, and picking a section or tapping beside it closes it. Unsaved General edits stay while you look at another
-section; leaving Settings drops them.
+opens it, and picking a section or tapping beside it closes it.
+
+**Saving.** Once you change a value, a bar at the bottom shows how many changes are unsaved, with **Discard** and
+**Save**; one Save writes the edits of every page. Edits stay while you look at another section, and a dot marks the
+menu entries that have them (red for a refused value, which also keeps its message and is linked from the bar).
+Leaving Settings with unsaved edits asks first, and so does reloading or closing the tab.
+
+**Search.** The box in the menu (in the page header on a window narrower than 900px; `/` focuses it) finds General
+settings from every group by key, meaning, group, value or env var name, and sections by name. You can edit and save
+the rows it shows. Esc or ✕ clears it.
 
 | Tab | What you do there |
 |---|---|
-| General | The project's limits, with a search box, and the desktop notifications switch |
+| General | The desktop notifications switch, the backend, and a link to every settings group |
+| A settings group | That group's limits |
 | Roles | Each role's agent, model, effort and fallbacks ([Configure roles and models](#configure-roles-and-models)) |
 | Skills | The skills and MCP servers each role loads; a change applies at that role's next start |
 | Pins | The role and project pins in force, each with **Clear** |
@@ -1484,7 +1496,7 @@ and asks you which fixes to do. A project whose repo holds `conventions/self-rev
 across every project on the host; any other project reviews itself, and sends dev-studio findings to
 ds-feedback.
 
-It is off by default. Switch **Self-review** on in Settings → General (`self_review`), then start a round
+It is off by default. Switch **Self-review** on in Settings → Self-review (`self_review`), then start a round
 with the **Start a self-review now** button there, `/ds-review` in the Studio, or:
 
 ```sh

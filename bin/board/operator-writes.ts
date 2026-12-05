@@ -315,7 +315,7 @@ export function startCore(s: Store, b: any, via: string, o: WriteOpts = {}): Row
   return file(s, "squad-start", { ...sf, by: via }, via, { project });
 }
 
-// dev-studio-self-improvement-loop U3: Settings → General's "Start a self-review now" {project}. The block check
+// dev-studio-self-improvement-loop U3: Settings → Self-review's "Start a self-review now" {project}. The block check
 // runs here, so a refusal is a 409 and files nothing; else a `review-start` request the loop fulfils.
 export function reviewFields(b: any, via: string): { project: string } {
   checkVia(via);

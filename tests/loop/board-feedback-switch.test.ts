@@ -28,6 +28,7 @@ test("limitsJson: feedback is an off|on select, feedback_repo is read-only and s
   const { state, s } = rig();
   const row = (k: string) => (limitsJson("p", state).limits as any[]).find((l) => l.key === k);
   expect(row("feedback")).toMatchObject({ value: "off", allowed: ["off", "on"], fileOnly: false });
+  expect(limitsJson("p", state).group_slugs).toMatchObject({ Feedback: "feedback", "Agents & nudges": "agents" });
   expect(row("feedback_repo")).toMatchObject({ fileOnly: true });
   expect(row("feedback_repo").hint).toContain("Feedback is off");
   s.upsert("config", { project: "p", file: "limits.conf", key: "feedback" }, { value: "on", observed_at: 5_000_000_000 });
@@ -39,7 +40,7 @@ test("limitsJson: feedback is an off|on select, feedback_repo is read-only and s
 });
 
 test("the header facts and text line say why Feedback is not posting", () => {
-  expect(feedbackLine({ ...feedbackSummary(null), notes: 2 })).toContain("off (turn Feedback on in Settings → General)");
+  expect(feedbackLine({ ...feedbackSummary(null), notes: 2 })).toContain("off (turn Feedback on in Settings → Feedback)");
   expect(feedbackLine({ ...feedbackSummary(null), switch: true, notes: 2 })).toContain("origin is not a GitHub repo");
 });
 
