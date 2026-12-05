@@ -931,7 +931,10 @@ The chat is compact while you type: the member tabs, **Ask**, `Chat ·` and the 
 **On a phone: add the board to the Home Screen.** Open the board in Safari and pick Share › Add to Home
 Screen. It is offered under the project's name with the dark `>_` icon, and opens as its own app, without
 Safari's address bar or tab-group strip. Links to GitHub open in Safari. The app keeps its own saved
-settings (full screen, drafts, hidden finished units), separate from Safari's.
+settings (full screen, drafts, hidden finished units), separate from Safari's. The clock sits on its own
+black strip. An icon added while the board still drew under a see-through clock keeps that look, so delete
+it and add it again. For a bug report about the phone layout, `<board>/?viewport` shows the heights and
+safe-area insets the device reports, in a box that ✕ closes.
 
 **Full screen is the squad view.** On a window at least 900 px wide, a left column starts with **+ Start squad** and lists
 the same entries as the squad switcher, one click to switch. A long squad name wraps to two lines (hover for the full

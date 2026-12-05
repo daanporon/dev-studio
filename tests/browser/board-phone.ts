@@ -720,6 +720,66 @@ for (const w of [901, 1440]) {
     if (breaks.length === before) console.log(`ok   ${key}: strip ${m.ch}/${m.sh} tab "${m.tab}" meta "${m.meta}"`);
   }
 }
+// chat-mode-squad-switching-fullscreen U26, the Home Screen app at 402x874: display-mode standalone is stubbed, visualViewport
+// stays 62 px short (812) as iOS 26.1 reports it, and Chromium's safe-area override gives a 34 px home indicator.
+const STANDALONE_STUB = `(() => { const real = window.matchMedia.bind(window);
+  window.matchMedia = (q) => q === "(display-mode: standalone)" ? { matches: true, addEventListener() {}, removeEventListener() {} } : real(q); })()`;
+for (const standalone of [true, false]) {
+  const key = `402/${standalone ? "home-screen" : "safari"}-sheet`;
+  const ctx = await browser.newContext({ viewport: { width: 402, height: 874 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  await ctx.addInitScript(KB_STUB);
+  if (standalone) await ctx.addInitScript(STANDALONE_STUB);
+  const p = await ctx.newPage();
+  await (await ctx.newCDPSession(p)).send("Emulation.setSafeAreaInsetsOverride", { insets: { bottom: 34 } });
+  await p.route("**/api/**", (r: any) => (r.request().method() === "GET" ? r.continue() : r.abort()));
+  await p.goto(url!, { waitUntil: "networkidle" }); await p.waitForTimeout(1200);
+  const opened = await openChat(p);
+  const read = async (h: number) => {
+    await p.evaluate((v: number) => (window as any).__kb(v), h); await p.waitForTimeout(400);
+    return p.evaluate(() => {
+      const box = document.querySelector(".mbox.chat")!, root = document.documentElement;
+      return { bottom: Math.round(box.closest(".modal")!.getBoundingClientRect().bottom), box: Math.round(box.getBoundingClientRect().bottom), foot: Math.round(box.querySelector(":scope>.qfoot")!.getBoundingClientRect().bottom),
+        pad: getComputedStyle(box.querySelector(":scope>.qfoot")!).paddingBottom, vvh: root.style.getPropertyValue("--vvh"), kb: root.classList.contains("kb-open") };
+    });
+  };
+  const down: any = opened ? await read(812) : null;
+  if (opened) await p.screenshot({ path: join(OUT, `402-${standalone ? "home-screen" : "safari"}-sheet.png`) });
+  const up: any = opened ? (await p.locator(".chat-modal .chat-in").focus(), await read(500)) : null;
+  await ctx.close();
+  if (!opened) breaks.push(`${key}: did not open`);
+  else {
+    const before = breaks.length, edge = standalone ? 874 : 812;
+    const need = (ok: boolean, why: string) => { if (!ok) breaks.push(`${key}: ${why} ${JSON.stringify({ down, up })}`); };
+    need(!down.kb && down.vvh === "812px", "62 px short is not the keyboard, and --vvh follows visualViewport");
+    need(down.bottom === edge && down.box === edge && down.foot === edge, `keyboard down, the sheet does not end at ${edge}`);
+    need(down.pad === "34px", "keyboard down, the bottom row lost the home-indicator inset");
+    need(up.kb && up.vvh === "500px" && up.bottom === 500 && up.foot === 500, "keyboard up, the sheet does not follow --vvh");
+    need(up.pad === "10px", "keyboard up, the bottom row still carries the inset");
+    if (breaks.length === before) console.log(`ok   ${key}: ${JSON.stringify({ down, up })}`);
+  }
+}
+
+// U26, /?viewport: the readout shows the display mode and the heights, saves nothing and closes with ✕.
+{
+  const key = "402/viewport-readout";
+  const ctx = await browser.newContext({ viewport: { width: 402, height: 874 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  await ctx.addInitScript(STANDALONE_STUB);
+  const p = await ctx.newPage();
+  await (await ctx.newCDPSession(p)).send("Emulation.setSafeAreaInsetsOverride", { insets: { bottom: 34 } });
+  await p.route("**/api/**", (r: any) => (r.request().method() === "GET" ? r.continue() : r.abort()));
+  await p.goto(url! + "?viewport", { waitUntil: "networkidle" }); await p.waitForTimeout(1200);
+  const box = p.locator(".vp-readout");
+  const text: string = (await box.count()) ? await box.innerText() : "";
+  if (text) await p.screenshot({ path: join(OUT, "402-viewport-readout.png") });
+  if (text) await box.locator("button").click();
+  const left = await box.count();
+  await ctx.close();
+  const want = ["display mode: standalone", "status bar style: black", "innerHeight: 874", "visualViewport: height 874, offsetTop 0", "screen: ", "100vh: 874", "100dvh: 874", "100svh: 874", "100lvh: 874",
+    "fixed top-to-bottom: 874", "safe area: top 0px, right 0px, bottom 34px, left 0px", "--vvh: not set", "user agent: Mozilla"];
+  const missing = want.filter((w) => !text.includes(w));
+  if (missing.length || left) breaks.push(`${key}: missing ${JSON.stringify(missing)}, boxes after ✕ ${left}: ${text}`);
+  else console.log(`ok   ${key}: ${text.split("\n").slice(1, -1).join(" | ")}`);
+}
 writeFileSync(join(OUT, "report.json"), JSON.stringify(report, null, 1));
 await browser.close(); fixture?.kill();
 for (const [k, r] of Object.entries<any>(report)) if (!k.includes("@")) console.log(`${r.opened ? "ok  " : "skip"} ${k}${r.kb ? `  keyboard: sheet=${r.kb.popup?.h} send=${r.kb.primary ? r.kb.primary.y + r.kb.primary.h : "-"} field=${r.kb.field ? r.kb.field.y + r.kb.field.h : "-"} kb-open=${r.kb.kb} · closed: sheet=${r.back.popup?.h}` : ""}${r.m ? `  popup=${r.m.popup ? r.m.popup.w + "x" + r.m.popup.h : "-"} small-inputs=${r.m.small}/${r.m.inputs} tiny-buttons=${r.m.tiny}/${r.m.btns} out=${r.m.out.length}` : ""}`);

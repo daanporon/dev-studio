@@ -10,7 +10,7 @@
 <meta name="theme-color" content="#151920">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="dev-studio">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -21,7 +21,8 @@
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 var(--sans)}
 .wrap{max-width:1440px;margin:0 auto;padding:24px 32px 48px;padding-top:max(24px,env(safe-area-inset-top))}
-/* The Home Screen app runs under the clock (black-translucent): this strip keeps scrolled content out from under it (0 high elsewhere). */
+/* A Home Screen icon added while the status bar was black-translucent still runs under the clock: this strip keeps scrolled content
+   out from under it. It is 0 high under the black status bar and in Safari. */
 .wrap::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top,0px);background:var(--bg);z-index:40}
 a{color:var(--blue)} button{font:inherit;color:inherit}
 .mono{font-family:var(--mono)} .mut{color:var(--mut)} .dim{color:var(--dim)}
@@ -457,6 +458,11 @@ input,textarea,select{font-size:16px!important}
    keyboardSheets() also pins the body while a sheet is open: iOS lets a touch scroll a page with overflow:hidden while the keyboard is up. */
 @media (max-width:600px){
 .modal{top:var(--vvtop,0px);bottom:auto;height:var(--vvh,100dvh)}
+/* Home Screen app, keyboard down: visualViewport and dvh come out shorter than the area the page gets (WebKit 301994, 316008),
+   so the sheet is pinned to the layout. With the keyboard up the visualViewport figures hold. */
+.standalone:not(.kb-open) .modal{top:0;bottom:0;height:auto}
+/* Keyboard up: it covers the home indicator, so the bottom row needs no room for it. */
+.kb-open .mbox>.mhd[style*="border-top"],.kb-open .mbox>.qfoot{padding-bottom:10px}
 .modal .mbox{position:relative}
 .modal .mbox::after{content:"";position:absolute;top:100%;left:0;right:0;height:100lvh;background:var(--panel)}
 html:has(.modal),html:has(.modal) body{background:var(--panel)}
@@ -6426,11 +6432,14 @@ function App() {
 // folds the footer's secondary buttons (the strip above the keyboard is a copy of the page that an overlay cannot cover, so the phone rule hides the board under a sheet); a focused field is scrolled into view inside the sheet, never the page.
 // A pinch zoom (scale != 1) drops the variables. Nothing is installed without visualViewport; the listeners
 // go when the last sheet closes or the width passes 600 px. Returns a teardown (the tests use it).
+// `standalone` on the root marks the Home Screen app, whose sheet ignores both variables while the keyboard is down.
 // While a sheet is open the page is pinned (body position:fixed at -scrollY), keyboard up or not: iOS lets a touch
 // scroll a page with overflow:hidden while the keyboard is up, which slides the sheet off the keyboard. Unpinning
 // scrolls back to the saved place, so a page scroll made while a sheet is still open is lost.
+const homeScreenApp = (win) => !!(win.navigator.standalone || (win.matchMedia && win.matchMedia("(display-mode: standalone)").matches));
 function keyboardSheets(win) {
   const vv = win.visualViewport, doc = win.document, root = doc.documentElement;
+  root.classList.toggle("standalone", homeScreenApp(win));
   const mq = vv && win.matchMedia && win.MutationObserver && win.matchMedia("(max-width:600px)");
   if (!mq || !mq.addEventListener) return () => {};
   const FIELD = "input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]),textarea,select";
@@ -6484,6 +6493,42 @@ function keyboardSheets(win) {
   return () => { stopped = true; mq.removeEventListener("change", watch); watch(); };
 }
 keyboardSheets(window);
+
+// /?viewport: the heights and insets this device reports, for a bug report about a phone layout. Saves nothing; ✕ closes it.
+// It sits outside #root, so it stays visible over an open sheet.
+function viewportReadout(win) {
+  const doc = win.document, root = doc.documentElement;
+  const el = (css, parent, tag = "div") => { const e = doc.createElement(tag); e.style.cssText = css; return parent.appendChild(e); };
+  const probes = el("position:fixed;top:0;left:0;width:0;height:0;overflow:hidden;visibility:hidden", doc.body);
+  const heights = ["100vh", "100dvh", "100svh", "100lvh"].map((u) => [u, el("height:" + u, probes)]);
+  const stretch = el("position:fixed;top:0;bottom:0;width:0", probes);
+  const inset = el("padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)", probes);
+  const box = el("position:fixed;z-index:9999;left:8px;top:calc(var(--vvtop,0px) + env(safe-area-inset-top,0px) + 56px);max-width:calc(100% - 16px);padding:8px 10px;background:var(--panel2);border:1px solid var(--amber);border-radius:8px;font:11px/1.5 var(--mono);color:var(--fg);visibility:visible", doc.body);
+  box.className = "vp-readout";
+  const close = el("float:right;min-width:44px;min-height:44px;margin:-6px -8px 0 8px;background:none;border:0;cursor:pointer;font-size:16px", box, "button");
+  close.textContent = "✕"; close.setAttribute("aria-label", "Close the viewport readout");
+  const text = el("white-space:pre-wrap;overflow-wrap:anywhere", box);
+  const draw = () => {
+    const vv = win.visualViewport, h = (e) => e.getBoundingClientRect().height, pad = win.getComputedStyle(inset);
+    const bar = doc.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+    text.textContent = [
+      "display mode: " + (homeScreenApp(win) ? "standalone" : "browser"),
+      "status bar style: " + (bar ? bar.content : "none"),
+      "innerHeight: " + win.innerHeight,
+      "visualViewport: " + (vv ? "height " + vv.height + ", offsetTop " + vv.offsetTop : "none"),
+      "screen: " + win.screen.width + " × " + win.screen.height,
+      ...heights.map(([u, e]) => u + ": " + h(e)),
+      "fixed top-to-bottom: " + h(stretch),
+      "safe area: " + ["Top", "Right", "Bottom", "Left"].map((k) => k.toLowerCase() + " " + pad["padding" + k]).join(", "),
+      "--vvh: " + (root.style.getPropertyValue("--vvh") || "not set"),
+      "user agent: " + win.navigator.userAgent,
+    ].join("\n");
+  };
+  draw();
+  const timer = win.setInterval(draw, 500);
+  close.onclick = () => { win.clearInterval(timer); box.remove(); probes.remove(); };
+}
+if (new URLSearchParams(location.search).has("viewport")) viewportReadout(window);
 
 ReactDOM.createRoot(document.getElementById("root")).render(html`<${App} />`);
 </script>

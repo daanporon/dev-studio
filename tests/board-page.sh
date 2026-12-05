@@ -816,5 +816,8 @@ paste_fn=$(sed -n '/^function PasteCode(/,/^}/p' "$W")
 eq "U9 page: the paste box has autocomplete and spellcheck off, is emptied before it is sent, and no state holds the code" "$(printf '%s' "$paste_fn" | grep -c 'autocomplete="off".*autocapitalize="off" spellcheck="false"')$(printf '%s' "$paste_fn" | awk '/box.current.value = ""/{c=NR} /await post\(/{p=NR} END{print (c && c < p) ? 1 : 0}')$(printf '%s' "$paste_fn" | grep -c 'setCode\|console\.')" "110"
 eq "U9 page: the picker's agents come from the board data, never named in the page" "$(sed -n '/^function AddAccountDialog(/,/^}/p' "$W" | grep -c "claude\|codex\|muse")" "0"
 
+# chat-mode-squad-switching-fullscreen U26: the Home Screen app starts below a black status bar.
+eq "U26 page: the status bar is black" "$(grep -cF '<meta name="apple-mobile-web-app-status-bar-style" content="black">' "$ROOT/web/board.html")" "1"
+
 echo "board-page: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

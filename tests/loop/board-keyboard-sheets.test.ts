@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { Window } from "happy-dom";
 
 const page = readFileSync(join(import.meta.dir, "../../web/board.html"), "utf8");
-const src = (() => { const i = page.indexOf("function keyboardSheets("); return page.slice(i, page.indexOf("\n}\n", i) + 2); })();
+const src = (() => { const i = page.indexOf("const homeScreenApp = "); return page.slice(i, page.indexOf("\n}\n", i) + 2); })();
 const keyboardSheets = new Function(`${src} return keyboardSheets;`)();
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
@@ -60,6 +60,18 @@ test("a sheet opens: the variables follow visualViewport, the keyboard sets kb-o
   expect(s.count()).toBe(0);
   expect(s.vars()).toEqual({ vvh: "", vvtop: "", kb: false });
   stop(); await s.w.happyDOM.close();
+});
+
+test("the root is marked standalone in the Home Screen app only", async () => {
+  for (const [display, nav, want] of [[false, false, false], [true, false, true], [false, true, true]]) {
+    const s = setup();
+    const phone = s.w.matchMedia("(max-width:600px)");
+    s.w.matchMedia = (q: string) => (q === "(display-mode: standalone)" ? { matches: display } : phone);
+    Object.defineProperty(s.w.navigator, "standalone", { configurable: true, value: nav });
+    const stop = keyboardSheets(s.w);
+    expect(s.w.document.documentElement.classList.contains("standalone")).toBe(want);
+    stop(); await s.w.happyDOM.close();
+  }
 });
 
 test("a nested sheet keeps the listener until the last one closes", async () => {

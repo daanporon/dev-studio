@@ -137,7 +137,7 @@ eq "serve: an unlisted icon is 404" "$(curl -s -o /dev/null -w '%{http_code}' "h
 eq "serve: no other web/ file is served" "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/board.html")" "404"
 for tag in '<link rel="manifest" href="/manifest.webmanifest">' '<link rel="apple-touch-icon" href="/icon-180.png">' \
   '<meta name="theme-color" content="#151920">' '<meta name="mobile-web-app-capable" content="yes">' \
-  '<meta name="apple-mobile-web-app-capable" content="yes">' '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">' \
+  '<meta name="apple-mobile-web-app-capable" content="yes">' '<meta name="apple-mobile-web-app-status-bar-style" content="black">' \
   "<meta name=\"apple-mobile-web-app-title\" content=\"$LBL\">"; do
   eq "serve: page head has $tag" "$(grep -cF "$tag" "$TMP/page.html")" "1"
 done
