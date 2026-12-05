@@ -3412,8 +3412,10 @@ function ChatStatus({ board, toast, onLeave }) {
   useEffect(() => {
     if (!open) return;
     const away = (e) => { const t = e.target; if (!(t.closest && root.current && root.current.contains(t) && t.closest(".chat-spop, .chat-chip"))) setOpen(null); };
+    const el = root.current, shut = () => setOpen(null);   // "sbclose": the chat's Escape
     document.addEventListener("pointerdown", away);
-    return () => document.removeEventListener("pointerdown", away);
+    el.addEventListener("sbclose", shut);
+    return () => { document.removeEventListener("pointerdown", away); el.removeEventListener("sbclose", shut); };
   }, [!!open]);
   const gone = open && (open === "machine" ? !M : open === "more" ? !rows.length : !rows.some((a) => accKey(a) === open));
   useEffect(() => { if (gone) setOpen(null); }, [gone]);
@@ -3499,8 +3501,8 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
       e.stopPropagation();
       // Only the topmost layer closes: the unit view and the squad ⋯ menu close themselves, the rest is closed here.
       if (unitOn.current || document.querySelector(".chat-modal .squad-menu[aria-expanded=true], .chat-ov [aria-haspopup=menu][aria-expanded=true]:not(.plan-menu-btn)")) return;
-      const chip = document.querySelector(".chat-status .chat-chip[aria-expanded=true]");   // the status bar's panel
-      if (chip) { chip.click(); if (chip.focus) chip.focus(); return; }
+      const pop = document.querySelector(".chat-status .chat-spop");   // the status bar's panel; its chip may have folded into +N or out of it
+      if (pop) { const chip = document.querySelector(".chat-status .chat-chip[aria-expanded=true]"); pop.dispatchEvent(new Event("sbclose", { bubbles: true })); if (chip && chip.focus) chip.focus(); return; }
       if (inboxOn.current) return setInbox(null);
       const inner = document.querySelector(".chat-panel .modal .mclose, .chat-ov .modal .mclose") || document.querySelector(".chat-panel .plan-menu-btn[aria-expanded=true], .chat-ov .plan-menu-btn[aria-expanded=true]");
       if (inner) return inner.click();

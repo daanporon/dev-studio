@@ -211,8 +211,12 @@ test("a bar still too wide folds accounts into +N, ok ones first; +N opens the t
     expect(t.$(".sb-accounts")).not.toBeNull();
     await t.click(more());
     expect(t.$(".chat-spop")).toBeNull();
-    await t.squeeze(1400, () => 900);
-    expect([more(), t.chips().length]).toEqual([null, 6]);
+    await t.squeeze(100, () => 900);
+    await t.click(more());
+    await t.squeeze(1400, () => 900);   // +N goes while its panel is open: Escape still closes only the panel
+    expect([more(), t.chips().length, !!t.$(".sb-accounts")]).toEqual([null, 6, true]);
+    await t.esc();
+    expect([!!t.$(".chat-spop"), !!t.$(".chat-modal")]).toEqual([false, true]);
     expect(t.r.errors).toEqual([]);
   } finally { await t.close(); }
 });
