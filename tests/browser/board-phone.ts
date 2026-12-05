@@ -458,6 +458,35 @@ for (const w of [375, 414]) {
   console.log(`ok   ${w}/long-project: title ${JSON.stringify(m.title)}`);
 }
 
+// project-header-hierarchy-links U2: on a phone the header is two rows: project, GitHub logo and 44 px icon buttons, then the
+// meta line. `dev-studio-public` is not cut with Feedback off at 375 and 414, nor with Feedback on at 414.
+const HEADER = `(() => { const h = document.querySelector(".hdr"), q = (s) => h.querySelector(s), shown = (e) => !!e && e.getBoundingClientRect().width > 0, n = q(".pname");
+  return { h: Math.round(h.getBoundingClientRect().height), crumb: shown(q(".crumb")), mcrumb: shown(q(".mcrumb")), cut: !n || n.scrollWidth > n.clientWidth,
+    btns: [...h.querySelectorAll(":scope > .btn")].filter(shown).map((e) => { const b = e.getBoundingClientRect(); return { label: e.getAttribute("aria-label"), w: Math.round(b.width), h: Math.round(b.height), top: Math.round(b.top), left: b.left, words: [...e.querySelectorAll(".hlbl")].some(shown), icon: getComputedStyle(e, "::before").content, fb: e.classList.contains("fb-btn") }; }),
+    logoRight: q(".plink").getBoundingClientRect().right,
+    top: Math.round(q(".htitle").getBoundingClientRect().top), docW: document.documentElement.scrollWidth, vw: document.documentElement.clientWidth }; })()`;
+for (const w of [375, 414]) for (const [name, project] of [["public", "dev-studio-public"], ["long", "a-much-longer-project-name-than-fits-a-phone"]]) for (const on of [false, true]) {
+  const ctx = await browser.newContext({ viewport: { width: w, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const p = await ctx.newPage(), key = `${w}/header-${name}-feedback-${on ? "on" : "off"}`;
+  await p.route("**/api/**", (r: any) => (r.request().method() === "GET" ? r.continue() : r.abort()));
+  await p.route("**/board.json*", async (r: any) => { const res = await r.fetch(), j = await res.json(); j.project = project; j.boards = [{ label: project, port: 1, running: true, current: true }, { label: "beta", port: 2, running: true, current: false }]; j.spent_total = { spent: 128400000, since: 1790000000 }; j.project_url = "https://github.com/example-owner/example-repo"; j.feedback = { ...j.feedback, on, review: on ? 3 : 0 }; j.studio = [{ label: project, wt: "w", adopted: true, working: true, reply_at: 2 }]; await r.fulfill({ response: res, json: j }); });
+  await p.addInitScript(`localStorage.setItem(${JSON.stringify("b:chat-seen:" + project + "/w")}, "1")`);
+  await p.goto(url!, { waitUntil: "networkidle" }); await p.waitForTimeout(1200);
+  const m: any = await p.evaluate(HEADER);
+  await p.screenshot({ path: join(OUT, `${key.replace("/", "-")}.png`), clip: { x: 0, y: 0, width: w, height: 140 } });
+  await ctx.close();
+  const need = (ok: boolean, why: string) => { if (!ok) breaks.push(`${key}: ${why} ${JSON.stringify(m)}`); };
+  need(m.h < 110, "the header is more than two rows");
+  need(!m.crumb && m.mcrumb, "the dev-studio crumb is not moved to the meta line");
+  need(m.btns.length === (on ? 3 : 2), "wrong header buttons");
+  need(m.btns.every((b: any) => b.w === 44 && b.h === 44 && b.label && Math.abs(b.top - m.top) <= 12), "a header button is not a labelled 44x44 box on the title row");
+  need(m.btns.every((b: any) => !b.words && (!b.fb || b.icon.includes("✎"))), "a header button is not icon only");
+  need(m.btns.every((b: any) => b.left >= m.logoRight - 0.5), "the GitHub logo overlaps a header button");
+  need(m.docW <= m.vw, "sticks out past the right edge");
+  if (name === "public" && (!on || w === 414)) need(!m.cut, "the project name is cut");
+  console.log(`ok   ${key}: height ${m.h} cut ${m.cut}`);
+}
+
 // The chat title keeps its leading "Chat ·" on one unbroken line at 390 and 320 px (a squad member's and the Studio's).
 const TITLE = `(() => { const lead = document.querySelector(".chat .mhd .chat-lead"); if (!lead) return null;
   const hd = lead.closest(".mhd"), cs = getComputedStyle(lead), r = (e) => e && e.getBoundingClientRect();
@@ -520,6 +549,48 @@ for (const kbh of [420, 280, 0]) {   // 280: too small for everything, so what i
   if (kbh) need(b.kb && b.lines >= 2 && b.lines <= 4, "keyboard up: the box is not capped at about 3 lines");
   else need(!b.kb && b.lines > 5.8 && b.lines < 6.8, "keyboard down: the box does not grow to 6 lines");
   console.log(`${b.send && b.attach ? "ok  " : "FAIL"} ${key}: ${JSON.stringify(b)}`);
+}
+
+// The question window's tab strip at 1280 (thing-wrong U1): seven cards, the sixth a long Linear proposal, set on board.json. The
+// strip is not squeezed by the long body, the open card's tab is inside it, a proposal tab names its ticket and no "·" dangles.
+{
+  const key = "1280/question-tabs";
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 });
+  const p = await ctx.newPage();
+  await p.route("**/api/**", (r: any) => (r.request().method() === "GET" ? r.continue() : r.abort()));
+  await p.route("**/board.json*", async (r: any) => {
+    const res = await r.fetch(), j = await res.json(), q = j.needs_you.find((n: any) => n.kind === "blocking"), prop = j.needs_you.find((n: any) => n.proposal);
+    const long = Array.from({ length: 60 }, (_, i) => `Line ${i + 1} of the ticket body.`).join("\n\n");
+    j.needs_you = Array.from({ length: 7 }, (_, i) => i < 4
+      ? { ...q, id: `tab${i}`, title: `A question with a title long enough to fill its tab, number ${i + 1}` }
+      : { ...prop, squad: "", from: "Linear", age_min: null, proposal_id: `p${i}`, title: `Start squad prd-2696${i - 3}?`, text: `Proposed squad: prd-2696${i - 3}`,
+          proposal: { ...prop.proposal, id: `p${i}`, from: "Linear", topic: `prd-2696${i - 3}`, framing: long } });
+    await r.fulfill({ response: res, json: j });
+  });
+  await p.goto(url!, { waitUntil: "networkidle" }); await p.waitForTimeout(1200);
+  const opened = (await click(p, ".qnote", /prd-26962/)) && (await p.locator(".mbox > .tabs").count()) > 0;
+  const read = () => p.evaluate(() => {
+    const strip = document.querySelector(".mbox > .tabs")!, tab = strip.querySelector(".tab.on")!, s = strip.getBoundingClientRect(), t = tab.getBoundingClientRect();
+    const meta = [...document.querySelectorAll(".qbody .top > span")].slice(0, -1).map((e) => e.textContent!.trim()).join(" ").trim();
+    return { ch: strip.clientHeight, sh: strip.scrollHeight, inside: t.left >= s.left - 1 && t.right <= s.right + 1 && t.top >= s.top - 1 && t.bottom <= s.bottom + 1, tab: tab.textContent!.trim(), title: tab.getAttribute("title"), meta, pageY: scrollY };
+  });
+  const m = opened ? await read() : null;
+  if (opened) await p.screenshot({ path: join(OUT, "1280-question-tabs.png") });
+  let first: any = null;
+  if (opened) { for (let i = 0; i < 5; i++) await p.keyboard.press("ArrowLeft"); await p.waitForTimeout(300); first = await read(); }
+  await ctx.close();
+  if (!m) breaks.push(`${key}: did not open`);
+  else {
+    const before = breaks.length;
+    const need = (ok: boolean, why: string) => { if (!ok) breaks.push(`${key}: ${why} ${JSON.stringify({ m, first })}`); };
+    need(m.ch >= m.sh, "the tab strip is squeezed");
+    need(m.inside, "the open card's tab is not inside the strip");
+    need(m.tab.endsWith("Linear: prd-26962") && !m.tab.includes("Start squad"), "the proposal tab does not name its ticket");
+    need(m.title === "Start squad prd-26962?", "the tab's title is not the full title");
+    need(!m.meta.endsWith("·"), "the header ends in a dangling ·");
+    need(first.inside && first.pageY === m.pageY, "going back to the first card does not bring its tab into view");
+    if (breaks.length === before) console.log(`ok   ${key}: strip ${m.ch}/${m.sh} tab "${m.tab}" meta "${m.meta}"`);
+  }
 }
 writeFileSync(join(OUT, "report.json"), JSON.stringify(report, null, 1));
 await browser.close(); fixture?.kill();

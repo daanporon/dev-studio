@@ -1,7 +1,7 @@
 // linear-proposals.test.ts — linear-watch U2: a project proposal for each Linear ticket someone else assigned you that
 // nothing covers yet (bin/loop/squad/linear-proposals.ts, reconcilers/ and fulfil/linear-proposals.ts), driven through a
 // real Loop and LoopActuator over observed_linear rows (the observer itself is linear-watch.test.ts). Covers filing,
-// the covered rules, dismiss, withdraw and refile, the cap, two projects on one team, and migration 0075.
+// the covered rules, dismiss, withdraw and refile, the cap, two projects on one team (shared-team U3), and migration 0075.
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -143,16 +143,67 @@ describe("filing", () => {
     expect(open()).toContain(`prd-${PROJECT_PROPOSALS_OPEN_MAX + 1}`);
     expect(open()).not.toContain(`prd-${PROJECT_PROPOSALS_OPEN_MAX + 2}`);
   });
+});
 
-  test("two projects watching one team: the first by label files it; an unwatched team files nothing", async () => {
-    const { s, tick } = rig(["realp", "alpha"]);
-    watch(s, "realp", "PRD");
-    watch(s, "alpha", "ops,prd");
-    seen(s, "PRD-1");
+describe("two projects watching one team", () => {
+  const shape = (s: Store, project: string) => proposals(s, project).map((p) => [p.id, p.slug, p.status]);
+  async function shared() {
+    const r = rig(["realp", "alpha"]);
+    watch(r.s, "realp", "PRD");
+    watch(r.s, "alpha", "ops,prd");
+    seen(r.s, "PRD-1");
+    await r.tick();
+    return r;
+  }
+
+  test("each files its own proposal; later polls file and withdraw nothing; an unwatched team files nothing", async () => {
+    const { s, tick } = await shared();
     seen(s, "WEB-1");
     await tick();
-    expect(proposals(s, "alpha").map((p) => p.slug)).toEqual(["prd-1"]);
-    expect(proposals(s, "realp")).toEqual([]);
+    await tick();
+    for (const p of ["realp", "alpha"]) expect(shape(s, p)).toEqual([["c1", "prd-1", "proposed"]]);
+    expect(events(s, "linear_proposed")).toHaveLength(2);
+    expect(events(s, "linear_withdrawn")).toEqual([]);
+  });
+
+  test("dismiss is per board, and dismissed on both it is never filed again", async () => {
+    const { s, tick } = await shared();
+    dismissProjectProposal(s, "alpha", "c1", "not here");
+    await tick();
+    await tick();
+    expect(shape(s, "alpha")).toEqual([["c1", "prd-1", "dismissed"]]);
+    expect(shape(s, "realp")).toEqual([["c1", "prd-1", "proposed"]]);
+    dismissProjectProposal(s, "realp", "c1", "nor here");
+    await tick();
+    gone(s, "PRD-1", T + 50_000);
+    await tick();
+    back(s, "PRD-1", T + 60_000);
+    await tick();
+    for (const p of ["realp", "alpha"]) expect(shape(s, p)).toEqual([["c1", "prd-1", "dismissed"]]);
+    expect(events(s, "linear_proposed")).toHaveLength(2);
+  });
+
+  for (const [how, start] of [
+    ["a spawned proposal", (s: Store) => s.db.run("UPDATE project_proposals SET status = 'spawned', spawned_as = 'export-fix' WHERE project = 'realp' AND id = 'c1'")],
+    ["a squad named after the ticket", (s: Store) => s.upsert("squads", { project: "realp", topic: "prd-1" }, { observed_at: T, updated_at: T, framing: "", doc: JSON.stringify({ topic: "prd-1" }) })],
+  ] as const) {
+    test(`a Start on one board, seen as ${how}, withdraws the other's card for good`, async () => {
+      const { s, tick } = await shared();
+      start(s);
+      await tick();
+      await tick();
+      expect(proposals(s, "alpha").map((p) => [p.status, p.why])).toEqual([["withdrawn", "PRD-1 is covered by a squad, a unit or another proposal now"]]);
+      expect(events(s, "linear_proposed")).toHaveLength(2);
+    });
+  }
+
+  test("another board's Linear card for a different ticket that names this one still covers it", () => {
+    const { s } = rig(["realp", "alpha"]);
+    expect("error" in fileProjectProposal(s, "realp", { framing: "Linear ticket PRD-1, follows PRD-2", slug: "prd-1" }, "linear")).toBe(false);
+    const c = coverage(s);
+    expect(covered(c, "PRD-1", { project: "alpha" })).toBe(false);
+    expect(covered(c, "PRD-1", { project: "realp" })).toBe(true);
+    expect(covered(c, "PRD-2", { project: "alpha" })).toBe(true);
   });
 });
 

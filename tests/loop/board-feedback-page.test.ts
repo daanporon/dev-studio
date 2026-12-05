@@ -37,7 +37,7 @@ function panel(reply: any, summary: any = { on: true, repo: "o/r", review: 1, no
 const click = async (root: any, marker: string) => { await attr(root, marker, "onClick")(); };
 
 test("the header button counts the drafts and reads off with no repo, between Studio and Settings", () => {
-  const i = page.indexOf("${studioBtns}"), f = page.indexOf("fb-btn", i), s = page.indexOf("⚙ Settings", i);
+  const i = page.indexOf("${studioBtns}"), f = page.indexOf("fb-btn", i), s = page.indexOf("set-open", f);
   expect(i > 0 && f > i && s > f).toBe(true);
   expect(page.slice(f, s)).toContain('" off"');
   expect(page.slice(f, s)).toContain("F.review");

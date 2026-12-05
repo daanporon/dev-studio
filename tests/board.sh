@@ -1309,7 +1309,7 @@ eq "web board: no event id on rows or in the pager" "$(grep -cE '#\$\{e\.id\}|"#
 eq "web board: units footer" "$(grep -cF 'unit_tokens.units} units' "$ROOT/web/board.html")" "1"
 eq "web board: crew footer names builders (all units)" "$(grep -cF 'builders (all units)' "$ROOT/web/board.html")" "1"
 # Settings is a full-window page (B6b; settings-screen-layout-redesign U1): header button, #settings opens it, a left menu, no inline section.
-eq "web board: settings button in the header" "$(grep -cF '⚙ Settings' "$ROOT/web/board.html")" "1"
+eq "web board: settings button in the header" "$(grep -cF '⚙<span class="hlbl"> Settings</span>' "$ROOT/web/board.html")" "1"
 eq "web board: #settings and #settings/<tab> open the page" "$(grep -cF '/^#settings(?:\/([a-z]+))?$/.exec(location.hash)' "$ROOT/web/board.html")" "1"
 eq "web board: settings Esc closes the drawer, then the search, then the page" "$(grep -cF 'if (open) setDrawer(false); else if (general && query) clearSearch(); else onClose();' "$ROOT/web/board.html")" "1"
 eq "web board: the settings page has no backdrop-click close" "$(grep -cF '<div class="modal" id="settings">' "$ROOT/web/board.html")" "1"
@@ -1485,7 +1485,7 @@ eq "U4 page: the account row links the billing page" "$(grep -cF 'href=${c.link}
 # claude-login-ended U3: a login-ended card (login-card.ts files it) is Needs-you at once, with its two
 # answers; resolving it takes it away.
 "$ROOT/bin/lib/alerts.sh" "$CRA" add loop-login.card_claude_work-x "work: login ended" \
-  "work: login ended — run /login in the Studio's terminal (or \`claude /login\`). Stuck on it: the Studio. Press Logged in once it works, or Switch it off to disable the account and restart them." \
+  "work: login ended — run \`ds account login work\` (or press Log in again on its Accounts row). Stuck on it: the Studio. A login made there ends this by itself; after a /login in a terminal press Logged in, or Switch it off to disable the account and restart them." \
   "" "" '{"kind":"login_ended","options":["Logged in","Switch it off"],"login":{"agent":"claude","account":"work"}}' >/dev/null
 HOSTST="$TMP/stcr" mkdb "$LBL"; render "$LBL" --json > "$TMP/lg.json"
 jt "login U3: one Needs-you card at once, no grace"   "$TMP/lg.json" '[.needs_you[] | select(.id=="loop-login.card_claude_work-x")] | length == 1 and (.[0].title == "work: login ended")'
