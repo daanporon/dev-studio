@@ -541,7 +541,7 @@ connection but adds no login: anyone on your tailnet can still open the board. W
 the boards keep running on plain HTTP and one Studio card names both fixes; it clears once a certificate is fetched or
 the setting is `off` again.
 
-The header title reads `dev-studio / <name> ▾` and the project name in it is a menu: it lists every project on this host, each a link to that project's own board on the host name you used; a project whose board is not running is greyed and names the `bin/board/board.sh <project> --serve` that starts it. Only the GitHub logo after the title opens GitHub.
+The header title reads `dev-studio / <name> ▾` and the project name in it is a menu: it lists every project on this host, each a link to that project's own board on the host name you used; a project whose board is not running is greyed and names the `bin/board/board.sh <project> --serve` that starts it. Only the GitHub logo after the title opens GitHub. On a phone (600 px wide or less) the header is two rows: the project name, the GitHub logo and icon-only Studio (💬), Feedback (✎) and Settings (⚙) buttons, then one small line that starts with `dev-studio ·`; the Feedback button is not shown there while feedback is off, and the all-projects board keeps `Studio · <name>` on its Studio buttons.
 
 ```sh
 bin/board/board.sh name:your-app --serve           # the wish; prints the 127.0.0.1 and tailnet URLs
