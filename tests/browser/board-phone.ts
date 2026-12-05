@@ -562,6 +562,42 @@ for (const kbh of [420, 280, 0]) {   // 280: too small for everything, so what i
   console.log(`${b.send && b.attach ? "ok  " : "FAIL"} ${key}: ${JSON.stringify(b)}`);
 }
 
+// chat-mode-squad-switching-fullscreen U22: while typing (keyboard up) the chat drops the tabs, "Chat ·", the agent text and Ask, the
+// title names the member and the folded question is one line; without the keyboard all of it is there and the title names no role.
+const COMPACT = `(() => { const box = document.querySelector(".mbox.chat"), hd = box.querySelector(".mhd"), B = box.getBoundingClientRect(), q = box.querySelector(".chat-dock.folded .chat-dtext");
+  const shown = (e) => !!e && getComputedStyle(e).display !== "none" && e.getBoundingClientRect().width > 0;
+  const send = box.querySelector(".chat-send").getBoundingClientRect();
+  return { tabs: shown(box.querySelector(".chat-tabs")), ntabs: box.querySelectorAll(".chat-tab").length, ask: shown(box.querySelector(".chat-askbtn")), lead: shown(hd.querySelector(".chat-lead")), sub: shown(hd.querySelector(".chat-sub")),
+    who: shown(hd.querySelector(".chat-who")), role: (hd.querySelector(".chat-who") || {}).textContent, member: (box.querySelector('.chat-tab[aria-selected="true"] .chat-swlabel') || {}).textContent,
+    close: shown(hd.querySelector(".mclose")), qlines: q ? q.getBoundingClientRect().height / parseFloat(getComputedStyle(q).lineHeight === "normal" ? 1.35 * parseFloat(getComputedStyle(q).fontSize) : getComputedStyle(q).lineHeight) : null,
+    log: Math.round(box.querySelector(".chat-wrap").getBoundingClientRect().height), title: hd.textContent, kb: document.documentElement.classList.contains("kb-open"),
+    send: send.height > 0 && send.top >= B.top - 1 && send.bottom <= Math.min(B.bottom, window.visualViewport ? window.visualViewport.height : innerHeight) + 1 && send.right <= innerWidth }; })()`;
+for (const kbh of [420, 0]) {
+  const ctx = await browser.newContext({ viewport: { width: 375, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  await ctx.addInitScript(KB_STUB);
+  const p = await ctx.newPage();
+  await p.route("**/api/**", (r: any) => (r.request().method() === "GET" ? r.continue() : r.abort()));
+  await p.goto(url!, { waitUntil: "networkidle" }); await p.waitForTimeout(1200);
+  const key = `375/compact-${kbh ? `kb-${kbh}` : "no-kb"}`;
+  if (!(await openChatOf("builder-platform")(p))) { breaks.push(`${key}: did not open`); await ctx.close(); continue; }
+  await p.locator(".chat-modal .chat-in").focus();
+  if (kbh) await p.evaluate((h: number) => (window as any).__kb(h), kbh);
+  await p.waitForTimeout(400);
+  const c: any = await p.evaluate(COMPACT);
+  await p.screenshot({ path: join(OUT, `${key.replace("/", "-")}.png`), clip: { x: 0, y: 0, width: 375, height: kbh || 812 } });
+  await ctx.close();
+  const before = breaks.length;
+  const need = (ok: boolean, why: string) => { if (!ok) breaks.push(`${key}: ${why} ${JSON.stringify(c)}`); };
+  need(c.ntabs >= 3 && c.qlines !== null, "not a chat with three member tabs and a folded question line");
+  need(c.send && c.close, "Send or ✕ is not on screen");
+  if (kbh) {
+    need(c.kb && !c.tabs && !c.ask && !c.lead && !c.sub, "typing: the tabs, Ask, Chat · or the agent text still show");
+    need(c.who && !!c.role && c.role.startsWith(String(c.member).replace("…", "")), "typing: the title does not name the shown member");
+    need(c.qlines <= 1.5, "typing: the folded question is more than one line");
+  } else need(!c.kb && c.tabs && c.ask && c.lead && !c.who, "keyboard down: the tabs and Ask show and the title names no role");
+  if (breaks.length === before) console.log(`ok   ${key}: ${JSON.stringify(c)}`);
+}
+
 // The question window's tab strip at 1280 (thing-wrong U1): seven cards, the sixth a long Linear proposal, set on board.json. The
 // strip is not squeezed by the long body, the open card's tab is inside it, a proposal tab names its ticket and no "·" dangles.
 {

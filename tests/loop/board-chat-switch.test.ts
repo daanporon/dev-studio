@@ -125,7 +125,7 @@ test("a phone shows the role tabs under the title, not a member dropdown: a tab 
     expect(t.doc.querySelector(".chat-swbtn")).toBeNull();
     expect(tabsOf(t.doc).map((x: any) => x.getAttribute("title"))).toEqual(["lead", "thinker", "builder-u6"]);
     expect(t.doc.querySelector(".chat-modal .mhd .chat-sqbtn")).not.toBeNull();
-    expect(t.doc.querySelector(".chat-modal .mhd .chat-who")).toBeNull();   // the shown member is the selected tab
+    expect(t.doc.querySelector(".chat-modal .mhd .chat-who").className).toContain("chat-who-typing");   // hidden: the selected tab shows the member
     await t.click(tabsOf(t.doc)[1]);
     await t.until(() => t.doc.querySelector(".chat-turn.agent")?.textContent.includes("thinker says hi"));
     expect(t.urls).toContain(key("wt-t"));
