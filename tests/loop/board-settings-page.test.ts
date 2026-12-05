@@ -194,3 +194,46 @@ run("a wide window opens with no drawer", {}, async (p) => {
   expect(p.$("#settings .set-burger").getAttribute("aria-expanded")).toBe("false");
   expect(p.$("#settings .set-main").hasAttribute("inert")).toBe(false);
 });
+
+// settings-screen-layout-redesign U3: the chat's ✕ at the right end of the header, on every width.
+for (const width of [1280, 375]) {
+  run(`at ${width}px the header ends in ✕, and it leaves through history like ← Back to board`, { width, hash: "" }, async (p) => {
+    const n = p.w.history.length;
+    await p.click(p.gear());
+    expect(p.w.history.length).toBe(n + 1);
+    if (width < 900) await p.click(p.$("#settings .set-dim"));
+    const x = p.$("#settings .set-top .set-close");
+    expect([x.textContent, x.getAttribute("aria-label"), x.title, x.className]).toEqual(["✕", "Close settings", "Close (Esc)", "btn sm mclose set-close"]);
+    // ☰, title, count, ✕ on the first row; under 900px the search follows on its own row, at 900px and up it stays in the menu.
+    const kids = [...p.$("#settings .set-top").children].map((e: any) => e.className.split(" ").pop());
+    expect(kids).toEqual(width < 900 ? ["set-burger", "set-title", "set-close", "set-search"] : ["set-burger", "set-title", "set-close"]);
+    expect(p.$("#settings nav .set-search") !== null).toBe(width >= 900);
+    await p.click(p.item("Doctor"));
+    await p.click(x);
+    expect(p.calls).toEqual(["pushState", "back"]);
+    expect(p.$("#settings")).toBeNull();
+    expect(p.doc.activeElement).toBe(p.gear());
+  });
+}
+
+run("opening the drawer focuses the current section, else the menu's ← Back to board, never the header ✕", { width: 375, hash: "#settings/pins" }, async (p) => {
+  await p.click(p.$("#settings .set-burger"));
+  expect(p.doc.activeElement).toBe(p.item("Pins"));
+  await p.click(p.$("#settings .set-dim"));
+  await p.type(p.$("#settings .set-top .set-search input"), "zzz");
+  await p.click(p.$("#settings .set-burger"));
+  expect(p.doc.activeElement).toBe(p.$("#settings nav .set-back"));
+  expect(p.doc.activeElement.textContent).toBe("← Back to board");
+});
+
+run("phone tidy-ups: dark number fields, General's groups as › rows, Doctor's all-checks a text link", {}, async (p) => {
+  const css = readFileSync(join(ROOT, "web/board.html"), "utf8");
+  expect(css).toContain(".lim input,.lim select{width:110px;font:inherit;padding:2px 6px;background:var(--bg);color:inherit;border:1px solid var(--line);border-radius:6px}");
+  expect(css).toContain(".set-top .set-search{flex:1 1 100%;min-width:0;margin-left:0}");
+  expect(css).toContain(".set-top .set-close{flex:none;margin-left:auto;min-width:36px}");
+  expect(css).toMatch(/\.mbox \.doc-h button\.lnk\{background:none;border:0;line-height:normal;[^}]*padding:14px 2px;margin:-14px 0/);
+  expect(css).not.toMatch(/\.set-groups a\{[^}]*font-weight/);
+  p.w.location.hash = "#settings/general"; await tick(80);
+  const a = p.$("#settings .set-groups a");
+  expect([...a.children].map((e: any) => [e.className, e.textContent])).toEqual([["set-gname", "Review"], ["set-gn", "1 setting"], ["set-go", "›"]]);
+});
