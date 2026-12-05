@@ -759,25 +759,28 @@ for (const standalone of [true, false]) {
   }
 }
 
-// U26, /?viewport: the readout shows the display mode and the heights, saves nothing and closes with ✕.
-{
-  const key = "402/viewport-readout";
+// U26, the readout, from /?viewport and from Settings' Show screen figures (the app has no address bar): it shows the display
+// mode and the heights, saves nothing and closes with ✕.
+for (const from of ["address", "settings"]) {
+  const key = `402/viewport-readout-${from}`;
   const ctx = await browser.newContext({ viewport: { width: 402, height: 874 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   await ctx.addInitScript(STANDALONE_STUB);
   const p = await ctx.newPage();
   await (await ctx.newCDPSession(p)).send("Emulation.setSafeAreaInsetsOverride", { insets: { bottom: 34 } });
   await p.route("**/api/**", (r: any) => (r.request().method() === "GET" ? r.continue() : r.abort()));
-  await p.goto(url! + "?viewport", { waitUntil: "networkidle" }); await p.waitForTimeout(1200);
+  await p.goto(url! + (from === "address" ? "?viewport" : ""), { waitUntil: "networkidle" }); await p.waitForTimeout(1200);
+  if (from === "settings" && (await openSection("General")(p))) { await click(p, "#settings .set-figures"); await click(p, "#settings .set-figures"); }
   const box = p.locator(".vp-readout");
   const text: string = (await box.count()) ? await box.innerText() : "";
-  if (text) await p.screenshot({ path: join(OUT, "402-viewport-readout.png") });
+  const shown = await box.count();   // a second click opens no second box
+  if (text) await p.screenshot({ path: join(OUT, `402-viewport-readout-${from}.png`) });
   if (text) await box.locator("button").click();
   const left = await box.count();
   await ctx.close();
   const want = ["display mode: standalone", "status bar style: black", "innerHeight: 874", "visualViewport: height 874, offsetTop 0", "screen: ", "100vh: 874", "100dvh: 874", "100svh: 874", "100lvh: 874",
-    "fixed top-to-bottom: 874", "safe area: top 0px, right 0px, bottom 34px, left 0px", "--vvh: not set", "user agent: Mozilla"];
+    "fixed top-to-bottom: 874", "safe area: top 0px, right 0px, bottom 34px, left 0px", from === "address" ? "--vvh: not set" : "--vvh: 874px", "user agent: Mozilla"];
   const missing = want.filter((w) => !text.includes(w));
-  if (missing.length || left) breaks.push(`${key}: missing ${JSON.stringify(missing)}, boxes after ✕ ${left}: ${text}`);
+  if (missing.length || shown !== 1 || left) breaks.push(`${key}: missing ${JSON.stringify(missing)}, boxes ${shown}, after ✕ ${left}: ${text}`);
   else console.log(`ok   ${key}: ${text.split("\n").slice(1, -1).join(" | ")}`);
 }
 writeFileSync(join(OUT, "report.json"), JSON.stringify(report, null, 1));
