@@ -315,6 +315,7 @@ test("crew-terminal-access U5, U19: the input wraps, a multi-line message keeps 
   p.render();
   const at = (attr: string) => attrAfter(p.render(), 'class="chat-in"', attr);
   expect(nodes(p.render()).some((n) => n.strings.includes('<textarea class="chat-in" rows="1"'))).toBe(true);
+  expect(nodes(p.render()).some((n) => n.strings.includes('class="chat-in"') && n.strings.includes('autocomplete="off"'))).toBe(true);   // no Safari AutoFill bar over the keyboard
   expect(String(at("title"))).toContain("Enter sends, Shift+Enter a new line");
   at("onInput")({ target: { value: "a\nb\r\n\tc\u0085d\re\u0007f\n" } });
   let prevented = 0;

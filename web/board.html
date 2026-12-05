@@ -464,7 +464,12 @@ html:has(.modal) #root{visibility:hidden}
 html:has(.modal) .modal,html:has(.modal) .toast{visibility:visible}
 .kb-open .mbox>.qfoot>.qsec,.kb-open .mbox>.qfoot>.chat-btn{display:none}
 .kb-open .mbox.chat>.qfoot>.chat-note{display:none}
-.kb-open .mbox.chat:not(.dock-full)>.chat-wrap{min-height:40px}
+/* Keyboard up: the composer (.qfoot is flex:none above) is never cut off. The box stops at about 22% of the sheet (2 to 6 lines)
+   and scrolls; the log gives way first, then the question card and the member tabs. */
+.kb-open .mbox.chat .chat-in{max-height:clamp(2 * 1.45em + 8px, var(--vvh,100dvh) * .22, 6 * 1.45em + 16px)}
+.kb-open .mbox.chat:not(.dock-full)>.chat-wrap{min-height:0;overflow:hidden}
+.kb-open .mbox.chat>.chat-dock{min-height:0}
+.kb-open .mbox.chat>.chat-tabs{flex-shrink:1;min-height:0}
 .kb-open .mbox.chat .chat-left:not(.low){display:none}
 }
 /* Phone, inside the sheets: Settings tabs scroll in one row, the General table stacks, footers wrap, every tap target is 44px. */
@@ -3841,7 +3846,7 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
             ? html`<span>${u.msg.length > 40 ? u.msg.slice(0, 39) + "…" : u.msg}</span><button type="button" class="chat-rm" aria-label="Dismiss" onClick=${() => setUps((l) => l.filter((x) => x.k !== u.k))}>✕</button>`
             : html`<span class="dot spin" role="status" aria-label="Uploading"></span>`}</div>`)}</div>`}
         <div class="chat-card">
-          <textarea class="chat-in" rows="1" ref=${input} enterkeyhint=${chatTouch() ? "enter" : "send"} value=${text} placeholder=${"Message " + shown.label} title=${"Typed into its terminal when it is idle; " + (chatTouch() ? "Send sends" : "Enter sends, Shift+Enter a new line")}
+          <textarea class="chat-in" rows="1" ref=${input} enterkeyhint=${chatTouch() ? "enter" : "send"} autocomplete="off" value=${text} placeholder=${"Message " + shown.label} title=${"Typed into its terminal when it is idle; " + (chatTouch() ? "Send sends" : "Enter sends, Shift+Enter a new line")}
           onInput=${(e) => { setText(e.target.value); grow(e.target); chatDraftSet(project, topic, shown.wt, e.target.value); }}
           onKeyDown=${(e) => { if (e.key === "Enter" && !e.isComposing && !e.shiftKey && !chatTouch()) { e.preventDefault(); if (!unitOn.current && !inboxOn.current) send(); } }} onPaste=${onPaste}></textarea>
           <div class="chat-row">

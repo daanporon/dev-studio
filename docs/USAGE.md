@@ -922,6 +922,8 @@ window (not the browser's own full screen); ⤡ brings back the box. The board r
 this browser, so the next chat and a reload open the same way. On a phone the panel already fills the
 screen, so there is no button. While the chat or another popup is open on a phone, the board behind it
 does not scroll; closing it puts you back at the same place.
+With the keyboard up on a phone, the message box stops at about a fifth of the visible screen (2 to 6
+lines, about 3 on a small one) and scrolls inside itself, so Send and the buttons under it stay on screen.
 
 **On a phone: add the board to the Home Screen.** Open the board in Safari and pick Share › Add to Home
 Screen. It is offered under the project's name with the dark `>_` icon, and opens as its own app, without
