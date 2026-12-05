@@ -30,13 +30,14 @@ const chat = (said: string) => ({ agent: "claude", source: "transcript", working
 async function open(over: any = {}, media: { phone?: boolean; wide?: boolean } = {}, full = true) {
   const b = board(over);
   // The bar's size, stubbed: `need` is what its content takes at each shrink step.
-  const size = { client: 1400, need: [0, 0, 0, 0, 0] }, observers: (() => void)[] = [];
+  const size: { client: number; need: number[]; fold?: (shown: number) => number } = { client: 1400, need: [0, 0, 0, 0, 0] }, observers: (() => void)[] = [];
   const r = await mount(b, false, { "board.json": b, ...Object.fromEntries(ALPHA.members.map((m) => ["api/chat?project=fixture&topic=alpha&wt=" + m.wt, chat("alpha " + m.label + " says hi")])) }, (w) => {
     if (full) w.localStorage.setItem("chat:full", "true");
     w.ResizeObserver = class { constructor(public cb: () => void) {} observe() { observers.push(this.cb); this.cb(); } unobserve() {} disconnect() {} };
     const bar = (el: any) => el.classList.contains("chat-sbar");
     Object.defineProperty(w.HTMLElement.prototype, "clientWidth", { configurable: true, get() { return bar(this) ? size.client : 0; } });
-    Object.defineProperty(w.HTMLElement.prototype, "scrollWidth", { configurable: true, get() { return bar(this) ? size.need[Number(this.dataset.step)] : 0; } });
+    Object.defineProperty(w.HTMLElement.prototype, "scrollWidth", { configurable: true, get() {
+      return !bar(this) ? 0 : size.fold ? size.fold(this.querySelectorAll(".sb-acc").length) : size.need[Number(this.dataset.step)]; } });
   });
   const w = r.window, d = w.document, wait = (ms = 40) => new Promise((x) => setTimeout(x, ms));
   const { phone = false, wide = true } = media;
@@ -59,7 +60,8 @@ async function open(over: any = {}, media: { phone?: boolean; wide?: boolean } =
   const chip = (name: string) => chips().find((x) => x.getAttribute("title").startsWith(name));
   const poll = async () => { for (const s of w.__streams) s.onmessage?.({ data: "{}" }); await wait(500); };
   const text = (el: any) => el.textContent.replace(/\s+/g, " ").trim();
-  return { r, w, d, $, all, wait, click, esc, resize, chips, chip, text, board: b, poll, close: () => w.happyDOM.close() };
+  const squeeze = (client: number, fold: (shown: number) => number) => { size.fold = fold; return resize(client, []); };
+  return { r, w, d, $, all, wait, click, esc, resize, squeeze, chips, chip, text, board: b, poll, close: () => w.happyDOM.close() };
 }
 
 test("full screen: a chip per strip account with what is left, the board's warnings, and the machine's figures", async () => {
@@ -185,4 +187,32 @@ test("a narrow bar drops one slot, then the ok machine figures, then the reset t
     await ok.resize(800, need);
     expect(ok.text(ok.$(".chat-sbar .sb-mach"))).toBe("machine ok");
   } finally { await ok.close(); }
+});
+
+test("a bar still too wide folds accounts into +N, ok ones first; +N opens the table with no row open", async () => {
+  const accounts = [account("a"), account("b"), account("c", { weekly_pct: 95 }), account("d"), account("e", { weekly_pct: 80 }), account("f")];
+  const t = await open({ accounts });
+  const names = () => t.chips().map((x) => x.getAttribute("title").split("@")[0]);
+  const more = () => t.$(".chat-sbar .sb-more");
+  try {
+    expect(more()).toBeNull();
+    await t.squeeze(500, (shown) => shown * 100 + 200);
+    expect(names()).toEqual(["a", "c", "e"]);
+    expect([t.text(more()), more().getAttribute("title"), t.$(".chat-sbar").dataset.step]).toEqual(["+3", "3 more accounts", "5"]);
+    expect(more().nextElementSibling.className).toBe("sp");
+    await t.squeeze(300, (shown) => shown * 100 + 200);
+    expect([names(), t.text(more())]).toEqual([["c"], "+5"]);
+    await t.squeeze(100, () => 900);
+    expect([names(), t.text(more()), !!t.$(".chat-sbar .sb-mach")]).toEqual([[], "+6", true]);
+    await t.click(more());
+    expect(more().getAttribute("aria-expanded")).toBe("true");
+    expect(t.all(".sb-accounts .acct-tbl .arow:not(.head)").map((x) => x.getAttribute("aria-expanded"))).toEqual(Array(6).fill("false"));
+    await t.poll();
+    expect(t.$(".sb-accounts")).not.toBeNull();
+    await t.click(more());
+    expect(t.$(".chat-spop")).toBeNull();
+    await t.squeeze(1400, () => 900);
+    expect([more(), t.chips().length]).toEqual([null, 6]);
+    expect(t.r.errors).toEqual([]);
+  } finally { await t.close(); }
 });

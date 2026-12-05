@@ -952,7 +952,9 @@ nearer reset, and the board's word (`login ended`, `limited`, …) in place of t
 at 25% left or less and red at 10% or less; hover it for the full figures. On the right are the machine's load,
 memory, swap and disk (with side hosts, the worst host) and when they were sampled. A narrow bar drops one
 limit slot, then the machine figures that are fine ("machine ok" when none is left), then the reset time,
-then the small bars and names. A click on an account opens the Accounts table above the bar with that row
+then the small bars and names. If it still does not fit, the account chips without room fold into one **+N**
+chip (ok accounts before amber or red ones; the machine never folds); a click on it opens the Accounts table.
+A click on an account opens the Accounts table above the bar with that row
 open; **Manage** goes to Settings → Accounts. A click on the machine opens its tiles and top consumers.
 Escape, a click outside or a second click closes the panel and keeps the chat. The boxed chat and the phone
 have no bar.
