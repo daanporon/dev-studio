@@ -491,7 +491,9 @@ for (const w of [390, 320]) for (const who of ["member", "studio"]) {
 // the box scrolls inside a smaller cap and attach and Send stay on screen. Without the keyboard it still grows to 6 lines.
 const BOX = `(() => { const box = document.querySelector(".mbox.chat"), t = box.querySelector(".chat-in"), lh = parseFloat(getComputedStyle(t).lineHeight), B = box.getBoundingClientRect(), vh = window.visualViewport ? window.visualViewport.height : innerHeight;
   const inside = (sel) => { const e = box.querySelector(sel).getBoundingClientRect(); return e.height > 0 && e.top >= B.top - 1 && e.bottom <= B.bottom + 1 && e.left >= 0 && e.right <= innerWidth && e.bottom <= vh + 1; };
-  return { lines: (t.clientHeight - 8) / lh, scrolls: t.scrollHeight > t.clientHeight, atCaret: t.scrollTop + t.clientHeight >= t.scrollHeight - lh / 2, gap: Math.round(t.scrollHeight - t.scrollTop - t.clientHeight), top: t.scrollTop, send: inside(".chat-send"), attach: inside(".chat-attach"),
+  // the log gives way by clipping: a tap in the middle of the folded line or of the open card's header lands on it
+  const q = box.querySelector(".chat-dline, .chat-dhd"), c = q.getBoundingClientRect(), tap = q.contains(document.elementFromPoint(c.left + c.width / 3, c.top + c.height / 2));
+  return { tap, lines: (t.clientHeight - 8) / lh, scrolls: t.scrollHeight > t.clientHeight, atCaret: t.scrollTop + t.clientHeight >= t.scrollHeight - lh / 2, gap: Math.round(t.scrollHeight - t.scrollTop - t.clientHeight), top: t.scrollTop, send: inside(".chat-send"), attach: inside(".chat-attach"),
     tabs: box.querySelectorAll(".chat-tab").length, folded: !!box.querySelector(".chat-dock.folded"), kb: document.documentElement.classList.contains("kb-open"), sheet: Math.round(B.height), sendBottom: Math.round(box.querySelector(".chat-send").getBoundingClientRect().bottom) }; })()`;
 for (const kbh of [420, 280, 0]) {   // 280: too small for everything, so what is above the composer gives way
   const ctx = await browser.newContext({ viewport: { width: 375, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
@@ -506,8 +508,12 @@ for (const kbh of [420, 280, 0]) {   // 280: too small for everything, so what i
   await p.keyboard.type(Array.from({ length: 12 }, (_, i) => `line ${i + 1}`).join("\n")); await p.waitForTimeout(400);   // Enter is a new line on touch
   const b: any = await p.evaluate(BOX);
   await p.screenshot({ path: join(OUT, `${key.replace("/", "-")}.png`), clip: { x: 0, y: 0, width: 375, height: kbh || 812 } });
+  // then the question card opened over the same crowded sheet: its header still takes the tap
+  const card: any = b.tap && (await click(p, ".chat-dline")) ? await p.evaluate(BOX) : null;
   await ctx.close();
   const need = (ok: boolean, why: string) => { if (!ok) breaks.push(`${key}: ${why} ${JSON.stringify(b)}`); };
+  need(b.tap, "the folded question line does not take its tap");
+  need(!!card && card.tap && card.send, `the open card's header or Send is covered ${JSON.stringify(card)}`);
   need(b.tabs >= 3 && b.folded, "not a chat with three member tabs and a folded question line");
   need(b.scrolls && b.atCaret, "the box does not scroll with the caret in view");
   need(b.send && b.attach, "Send or attach is not on screen");

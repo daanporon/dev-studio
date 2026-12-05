@@ -459,7 +459,7 @@ html:has(.modal) .modal,html:has(.modal) .toast{visibility:visible}
 /* Keyboard up: the composer (.qfoot is flex:none above) is never cut off. The box stops at about 22% of the sheet (2 to 6 lines)
    and scrolls; the log gives way first, then the question card and the member tabs. */
 .kb-open .mbox.chat .chat-in{max-height:clamp(2 * 1.45em + 8px, var(--vvh,100dvh) * .22, 6 * 1.45em + 16px)}
-.kb-open .mbox.chat:not(.dock-full)>.chat-wrap{min-height:0}
+.kb-open .mbox.chat:not(.dock-full)>.chat-wrap{min-height:0;overflow:hidden}
 .kb-open .mbox.chat>.chat-dock{min-height:0}
 .kb-open .mbox.chat>.chat-tabs{flex-shrink:1;min-height:0}
 .kb-open .mbox.chat .chat-left:not(.low){display:none}
