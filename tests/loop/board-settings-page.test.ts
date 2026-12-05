@@ -235,5 +235,5 @@ run("phone tidy-ups: dark number fields, General's groups as › rows, Doctor's 
   expect(css).not.toMatch(/\.set-groups a\{[^}]*font-weight/);
   p.w.location.hash = "#settings/general"; await tick(80);
   const a = p.$("#settings .set-groups a");
-  expect([...a.children].map((e: any) => [e.className, e.textContent])).toEqual([["set-gname", "Review"], ["set-gn", "1 setting"], ["set-go", "›"]]);
+  expect([...a.children].map((e: any) => [e.className, e.textContent])).toEqual([["set-gname", "Review"], ["set-gn", " 1 setting"], ["set-go", "›"]]);
 });

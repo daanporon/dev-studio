@@ -71,7 +71,7 @@ run("a cold #settings/prs opens PRs & merging once the groups load", async (p) =
 run("#settings/limits lands on General with a link to every group", async (p) => {
   expect(p.title()).toBe("General");
   expect(p.all("#settings .set-groups a").map((a) => [a.getAttribute("href"), a.textContent])).toEqual([
-    ["#settings/prs", "PRs & merging2 settings · 1 overridden›"], ["#settings/review", "Review1 setting›"], ["#settings/self-review", "Self-review1 setting›"]]);
+    ["#settings/prs", "PRs & merging 2 settings · 1 overridden›"], ["#settings/review", "Review 1 setting›"], ["#settings/self-review", "Self-review 1 setting›"]]);
   await p.click(p.$("#settings .set-groups a"));
   expect(p.title()).toBe("PRs & merging");
 }, { hash: "#settings/limits" });
