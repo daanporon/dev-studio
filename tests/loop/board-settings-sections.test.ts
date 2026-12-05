@@ -71,7 +71,7 @@ run("a cold #settings/prs opens PRs & merging once the groups load", async (p) =
 run("#settings/limits lands on General with a link to every group", async (p) => {
   expect(p.title()).toBe("General");
   expect(p.all("#settings .set-groups a").map((a) => [a.getAttribute("href"), a.textContent])).toEqual([
-    ["#settings/prs", "PRs & merging · 2 settings · 1 overridden"], ["#settings/review", "Review · 1 setting"], ["#settings/self-review", "Self-review · 1 setting"]]);
+    ["#settings/prs", "PRs & merging 2 settings · 1 overridden›"], ["#settings/review", "Review 1 setting›"], ["#settings/self-review", "Self-review 1 setting›"]]);
   await p.click(p.$("#settings .set-groups a"));
   expect(p.title()).toBe("PRs & merging");
 }, { hash: "#settings/limits" });
@@ -122,6 +122,7 @@ run("without edits, leaving asks nothing", async (p) => {
 
 for (const [way, leave] of [
   ["← Back to board", (p: Page) => p.click(p.$("#settings .mclose"))],
+  ["the header ✕", (p: Page) => p.click(p.$("#settings .set-close"))],
   ["Esc", (p: Page) => p.esc()],
   ["the browser's back button", (p: Page) => p.back()],
   ["a link out of Settings", (p: Page) => p.go("#questions")],

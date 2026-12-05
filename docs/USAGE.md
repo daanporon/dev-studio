@@ -769,9 +769,10 @@ window. The menu on the left has **← Back to board**, then these headings and 
 - **This machine**: Accounts, Hosts, Doctor, MCP
 - at the bottom: **Export**, **Import** (`#settings/import`) and **Danger zone**
 
-**← Back to board**, Esc and the browser's back button all return to the board, from any section. Esc closes an open
-dialog first, then the menu drawer, then clears the search. On a window narrower than 900px the menu is a drawer: **☰**
-opens it, and picking a section or tapping beside it closes it.
+**← Back to board**, the **✕** at the right end of the page's header (on every width, as in the chat), Esc and the
+browser's back button all return to the board, from any section. Esc closes an open dialog first, then the menu drawer,
+then clears the search. On a window narrower than 900px the menu is a drawer: **☰** opens it, and picking a section or
+tapping beside it closes it; the search box then sits on its own full-width line under the header.
 
 **Saving.** Once you change a value, a bar at the bottom shows how many changes are unsaved, with **Discard** and
 **Save**; one Save writes the edits of every page. Edits stay while you look at another section, and a dot marks the
