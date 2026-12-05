@@ -400,8 +400,8 @@ html{scrollbar-gutter:stable} html:has(.modal){overflow:hidden;overscroll-behavi
 .chat-acts{display:flex;flex:none;align-items:center;gap:8px;margin-left:8px} .mbox.chat>.mhd>.btn,.chat-askbtn{flex:none} .chat-panelbtn{flex:none} .mbox.chat .chat-panelbtn.on{background:var(--blue-bg);border-color:var(--blue);color:var(--blue)} .mbox.chat .chat-start{flex:none;color:var(--mut)}
 .chat-side .chat-mi>.chat-swlabel{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere;line-height:1.3}
 .mbox.chat.view>.chat-sizer{grid-column:2;grid-row:2/6;justify-self:start;z-index:2;width:8px;margin-left:-4px;cursor:col-resize;touch-action:none;user-select:none} .chat-sizer:hover,.chat-sizer:focus-visible{background:var(--blue);opacity:.5;outline:0}
-.chat-panel .box{margin:0} .chat-unit{display:flex;align-items:center;gap:6px;min-width:0} .chat-ubtn{flex:1 1 0;display:flex;gap:6px;align-items:baseline;min-width:0;padding-left:0;padding-right:0;text-align:left;border-color:transparent;background:transparent} .chat-unum{flex:none;min-width:3.5ch;font:11px var(--mono);color:var(--dim)} .chat-utitle{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis} .chat-unit>.prchip,.chat-unit>.ust{flex:none;margin:0;white-space:nowrap} .chat-unit.fin .chat-utitle{color:var(--mut)} .chat-units h3{flex-wrap:wrap;align-items:center} .chat-otherprs .prchip{margin:0 6px 4px 0} .chat-mailrow{display:flex;align-items:center;justify-content:space-between;width:100%;border-color:transparent;background:transparent} .chat-onboard{align-self:flex-start}
-.chat-over .modal,.modal.lifted{z-index:56} .mbox.chat.view>.chat-ov{grid-row:3/6;min-height:0;overflow:auto;overscroll-behavior:contain;padding:12px 16px 20px} .chat-ov .flow-sec{margin:0 0 14px} .chat-ov .detail{border:0;padding:0;background:none} .chat-over .mbox.chat>.mhd{flex-wrap:wrap} #ask-dialog{z-index:58}
+.chat-panel .box{margin:0} .chat-member{display:flex;flex-direction:column;gap:3px;font:11px var(--mono);color:var(--mut);overflow-wrap:anywhere} .chat-member h3{margin:0 0 4px;align-items:center} .chat-member .dot{flex:none} .chat-member .badge{margin-right:6px;font:10px var(--mono);padding:0 5px;border-radius:4px;background:#232833;color:var(--dim)} .chat-member .badge.at-prompt{background:#3a2e12;color:#e8b04a} .chat-member .wish{color:var(--amber)} .chat-member .tok.amber{color:var(--amber)} .chat-member .tok.red{color:var(--red)} .chat-member .warn{color:var(--red);margin-right:6px} .chat-unit{display:flex;align-items:center;gap:6px;min-width:0} .chat-ubtn{flex:1 1 0;display:flex;gap:6px;align-items:baseline;min-width:0;padding-left:0;padding-right:0;text-align:left;border-color:transparent;background:transparent} .chat-unum{flex:none;min-width:3.5ch;font:11px var(--mono);color:var(--dim)} .chat-utitle{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis} .chat-unit>.prchip,.chat-unit>.ust{flex:none;margin:0;white-space:nowrap} .chat-unit.fin .chat-utitle{color:var(--mut)} .chat-units h3{flex-wrap:wrap;align-items:center} .chat-otherprs .prchip{margin:0 6px 4px 0} .chat-mailrow{display:flex;align-items:center;justify-content:space-between;width:100%;border-color:transparent;background:transparent} .chat-onboard{align-self:flex-start}
+.chat-over .modal,.modal.lifted{z-index:56} .mbox.chat.view>.chat-ov{grid-row:3/6;min-height:0;overflow:auto;overscroll-behavior:contain;padding:12px 16px 20px} .chat-ov .flow-sec{margin:0 0 14px} .chat-ov .detail{border:0;padding:0;background:none} .chat-ov .needs-you h3 span{text-transform:none} .ny-member{display:flex;gap:10px;align-items:baseline;width:100%;text-align:left;font:12px var(--mono);border-color:transparent;background:transparent;padding:6px 4px} .ny-member>b{flex:none} .ny-member>span{min-width:0;color:var(--amber);overflow-wrap:anywhere} .ny-flags{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px} .chat-ov .box.past>summary>h3{display:inline-flex;margin:0} .chat-ov .box.past[open]>summary{margin-bottom:10px} .chat-over .mbox.chat>.mhd{flex-wrap:wrap} #ask-dialog{z-index:58}
 /* The full-screen view's accounts and machine bar (U19): the grid's last row, its detail panel above it. */
 .mbox.chat.view>.chat-status{grid-column:1/-1;grid-row:6;position:relative;min-width:0} .chat-sbar{display:flex;align-items:center;gap:6px;height:30px;padding:0 10px;border-top:1px solid var(--line);background:var(--panel);font:12px var(--mono);color:var(--mut);white-space:nowrap;overflow:hidden} .chat-sbar>*{flex:none} .chat-sbar>.sp{flex:1 0 0} .sb-lbl,.sb-k,.sb-asof{color:var(--dim)}
 .mbox .chat-chip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 7px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--mut);font:12px var(--mono);white-space:nowrap;cursor:pointer} .mbox .chat-chip:hover,.mbox .chat-chip[aria-expanded="true"]{border-color:var(--line);background:var(--panel2)} .chat-chip.off{opacity:.55}
@@ -1443,15 +1443,17 @@ const runsOn = (u) => {
   const done = u.status === "done" || u.state === "done", marks = [u.focus ? (done ? "★ focus squad" : "★ focus squad: goes first inside the limit") : null, u.urgent ? "⚡ urgent: starts next, even over the limit" : null, u.unlocks > 0 && !done ? "⬆ unlocks " + u.unlocks + (u.unlock === "on" ? ": goes first inside the limit" : ": waiting units, but not ranked first now") : null].filter(Boolean);
   return html`${out.join(" · ")}${marks.map((m) => html`<br key=${m} /><span class="ud-marks">${m}</span>`)}`;
 };
-function FlowCard({ card, typicalS, moved, onOpen, showProject, pos, now }) {
+// One squad's Flow (inSquad) says neither its name on a card nor the host's slot counts a queued card carries as its note.
+const SLOT_LINE = /^(normal \d+\/\d+|at max_builders )/;
+function FlowCard({ card, typicalS, moved, onOpen, showProject, pos, now, inSquad }) {
   const cls = "fcard " + card.stage + (card.stuck ? " stuck" : "") + (card.slow ? " slow" : "") + (card.needs_you ? " you" : "") + (card.paused ? " paused" : "") + (moved ? " moved" : "");
-  const meta = card.merged ? [flowDur(now - card.at) + " ago", "took " + flowDur(card.took_s)] : flowMeta(card, typicalS);
+  const meta = card.merged ? [flowDur(now - card.at) + " ago", "took " + flowDur(card.took_s)] : flowMeta(inSquad && SLOT_LINE.test(card.note || "") ? { ...card, note: null } : card, typicalS);
   const pr = card.merged ? (card.pr != null ? { num: card.pr, url: card.pr_url } : null) : card.pr;
   const act = () => onOpen(card);
   return html`<div class=${cls} data-key=${card.key} role="button" tabIndex=${0} aria-haspopup="dialog" onClick=${act}
     onKeyDown=${(e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); act(); } }} title=${card.key}>
     <div class="t">${pos != null && html`<b class="fpos">${ordinal(pos)}</b> `}<${UnitMarks} u=${card} /><span class="tn">${card.slug}</span>${card.host && html`<span class="bdg where host-chip" title=${"its Builder runs on side host " + card.host}>on ${card.host}</span>`}</div>
-    <div class="m"><span>${(showProject ? card.project + "/" : "") + card.squad}</span>${pr && (pr.url ? html`<a href=${pr.url} target="_blank" rel="noopener" onClick=${(e) => e.stopPropagation()}>#${pr.num}</a>` : html`<span>#${pr.num}</span>`)}
+    <div class="m">${!inSquad && html`<span>${(showProject ? card.project + "/" : "") + card.squad}</span>`}${pr && (pr.url ? html`<a href=${pr.url} target="_blank" rel="noopener" onClick=${(e) => e.stopPropagation()}>#${pr.num}</a>` : html`<span>#${pr.num}</span>`)}
       ${meta.map((m, i) => html`<span key=${i} class=${!card.merged && (card.stuck || card.slow) && i === meta.length - 1 ? "why" : ""}>${m}</span>`)}</div></div>`;
 }
 // The window for a card whose squad or unit is no longer on the board: only what the card itself carries.
@@ -1631,13 +1633,15 @@ function FlowSection({ flow, lstore, focus, onOpen, now, showProject, only }) { 
   const mergedAll = merged.filter((m) => m.at >= now - win_s && mine(m));
   const mergedShown = allMerged ? mergedAll : mergedAll.slice(0, 3);
   const typicalS = flow.typical_s || {};
-  const cardView = (c) => FlowCard({ card: c, typicalS, moved: moved.has(c.key), onOpen, showProject });
+  const inSquad = !!only;
+  const cardView = (c) => FlowCard({ card: c, typicalS, moved: moved.has(c.key), onOpen, showProject, inSquad });
   const column = (stage, title) => {
     const cs = cards.filter((c) => c.stage === stage && mine(c));
+    if (only && !(stage === "merged" ? mergedAll : cs).length) return null;   // one squad's Flow: only the lanes with a card
     if (stage === "merged") return FlowColumn({ stage, title, count: mergedAll.length, children: html`
       ${["24h", "7d"].map((w) => html`<button key=${w} class=${"fchip" + (win === w ? " on" : "")} onClick=${() => { setWin(w); lstore.set("b:flow:merged", w); }}>${w}</button>`)}
       <div style=${{ height: "6px" }}></div>
-      ${mergedShown.map((m) => FlowCard({ card: { ...m, stage: "merged", merged: true }, typicalS, onOpen, showProject, now }))}
+      ${mergedShown.map((m) => FlowCard({ card: { ...m, stage: "merged", merged: true }, typicalS, onOpen, showProject, now, inSquad }))}
       ${mergedAll.length > 3 && html`<button class="fmore" onClick=${() => setAllMerged(!allMerged)}>${allMerged ? "show latest 3" : "show all " + mergedAll.length}</button>`}` });
     if (stage === "queued") {
       const inLine = cs.filter((c) => c.queue_pos != null).sort((a, b) => a.queue_pos - b.queue_pos);
@@ -1647,7 +1651,7 @@ function FlowSection({ flow, lstore, focus, onOpen, now, showProject, only }) { 
       const nrOpen = lstore.get("b:flow:notready", false);
       const nextShown = allNext ? next : next.slice(0, 3);
       const sum = [next.length + hostHeld.length ? next.length + hostHeld.length + " next up" : "", not.length ? not.length + " not ready" : ""].filter(Boolean).join(" · ");
-      const nextCard = (c) => FlowCard({ card: c, typicalS, moved: moved.has(c.key), onOpen, showProject, pos: c.queue_pos });
+      const nextCard = (c) => FlowCard({ card: c, typicalS, moved: moved.has(c.key), onOpen, showProject, pos: c.queue_pos, inSquad });
       return FlowColumn({ stage, title, count: cs.length, children: html`
         <${BrakeBanner} br=${flow.brake} />
         ${sum && html`<div class="fsub">${sum}</div>`}
@@ -2094,11 +2098,11 @@ function mdToHtml(src, soft, slug) {
 }
 
 let mermaidP;
-function GraphBox({ s }) {
-  const key = "graph:" + s.label + "/" + s.topic;
+function GraphBox({ s, folded }) {   // folded: starts folded and remembers it apart from the board's (the chat's Overview)
+  const key = (folded ? "chatgraph:" : "graph:") + s.label + "/" + s.topic;
   const units = s.units || [];
   let saved = null; try { saved = localStorage.getItem(key); } catch (e) {}
-  const [open, setOpen] = useState(saved === null ? true : saved === "1");
+  const [open, setOpen] = useState(saved === null ? !folded : saved === "1");
   const toggle = () => { const n = !open; setOpen(n); try { localStorage.setItem(key, n ? "1" : "0"); } catch (e) {} };
   return html`<div class="box"><h3>Pipeline graph <button class="gtog" onClick=${toggle}>${open ? "hide graph" : "show graph (" + units.length + " units)"}</button></h3>
     ${open && html`<${Graph} text=${s.mermaid} id=${s.label + "-" + s.topic} />`}</div>`;
@@ -3276,8 +3280,20 @@ const byUnitNum = (units) => {
 const LEAD_TAGS = /^(\[(?:[A-Za-z][A-Za-z0-9_]*-[0-9]+|#?[0-9]+)\]\s*)+/;
 // The full-screen squad view's right panel (U4): the shown squad's other open PRs, the members with open mail, its
 // documents and its units (open ones, as the board's Work units box, with the same remembered toggle). `members` are
-// the chat's tabs (the crew); the Mail box names those with open mail, with no number.
-function ChatSquadPanel({ s, members, loaded, onUnit, onInbox, onBoard, onPlan, toast }) {
+// the chat's tabs (the crew); the Mail box names those with open mail, with no number. First comes the shown member's
+// box, with its Crew row's facts (none for a member that is not of this squad).
+function ChatMember({ s, m, prerequisites }) {
+  return html`<div class="box chat-member"><h3 title=${m.label}>${crewDotView(s, m)}<span>${m.label}</span>${m.host && html`<span class="bdg where host-chip" title=${"runs on side host " + m.host}>${m.host}</span>`}</h3>
+    <div><${CrewState} m=${m} />${m.phase && html`<span class="mut"> · ${m.phase}</span>`}</div>
+    ${m.tokens && html`<div title=${tokTip(m.tokens, true) + " · " + m.tokens.model}>context <span class=${"tok ctx " + (m.ctx_level || "")}>${m.tokens.ctx == null ? "?" : fmtTok(m.tokens.ctx)}</span></div>`}
+    <div><${CrewModel} m=${m} /></div>
+    <div><${CrewMach} m=${m} /></div>
+    ${m.tokens && m.tokens.spent ? html`<div>spent 7d <${CrewSpent} m=${m} /></div>` : null}
+    ${m.override && html`<div><${CrewPin} m=${m} /></div>`}
+    <${CrewActivity} m=${m} prerequisites=${prerequisites} />
+  </div>`;
+}
+function ChatSquadPanel({ s, shownWt, prerequisites, members, loaded, onUnit, onInbox, onBoard, onPlan, toast }) {
   const [showDone, toggle] = useUnitsDone(s);
   const units = s.units || [];
   const nDone = units.filter(finished).length;
@@ -3293,7 +3309,9 @@ function ChatSquadPanel({ s, members, loaded, onUnit, onInbox, onBoard, onPlan, 
   const unitPrs = new Set(units.filter((u) => u.pr).map((u) => u.pr.num));
   const otherPrs = (s.prs || []).filter((p) => !unitPrs.has(p.num) && p.status !== "merged" && p.status !== "closed");
   const mailed = members.filter((m) => m.unread + m.reply_due > 0);
+  const member = (s.members || []).find((m) => m.wt === shownWt);
   return html`<aside class="chat-panel" aria-label=${"Squad " + s.topic}>
+    ${member && html`<${ChatMember} s=${s} m=${member} prerequisites=${prerequisites} />`}
     ${otherPrs.length > 0 && html`<div class="box chat-otherprs"><h3>Other open PRs</h3>${otherPrs.map((p) => html`<${PrChip} key=${p.num} pr=${p} />`)}</div>`}
     <div class="box chat-mailbox"><h3>Mail</h3>${mailed.length ? mailed.map((m) => html`<button key=${m.wt} type="button" class="btn chat-mailrow" title=${chatMailTip(m)} onClick=${() => onInbox(m)}><span class="chat-swlabel">${m.label}</span></button>`) : html`<div class="mut">${loaded ? "No open mail" : "Loading…"}</div>`}</div>
     <${Docs} s=${s} onPlan=${onPlan} toast=${toast} closed=${s.status === "done"} atArchive=${true} />
@@ -3303,10 +3321,32 @@ function ChatSquadPanel({ s, members, loaded, onUnit, onInbox, onBoard, onPlan, 
   </aside>`;
 }
 // planOpen: the doc modal (onPlan) is stacked over this panel, so Esc closes the doc only.
-// The full-screen squad view's Overview tab: this squad's Flow over the board's squad page. A card or unit opens the
-// unit view over the chat. What the page opens at the App is lifted over the chat (onLift: the Questions page), or
-// the chat closes for it (onLeave: Settings, the event log).
-function ChatOverview({ s, flow, toast, onUnit, onLift, onLeave, detail }) {
+// What keeps a member from working, in words; none: nothing about it needs the operator.
+const memberTrouble = (m) => [m.limited && "usage limit: " + limitedNote(m),
+  m.pause && m.pause.state !== "active" && pauseLabel(m.pause.state) + (m.pause.reason ? " · " + m.pause.reason : ""),
+  m.ctx_level === "red" && "context" + (m.tokens && m.tokens.ctx != null ? " " + fmtTok(m.tokens.ctx) : "") + " is red",
+  m.terminals > 1 && m.terminals + " sessions in one worktree",
+  m.move && m.move.error && "move to main failed: " + m.move.error].filter(Boolean);
+// The Overview's first box: the open questions, the members in trouble (a click shows that member's tab), the squad's
+// pause and its flags.
+function NeedsYou({ s, setAsk, askKeys, prerequisites, onMember }) {
+  const asked = (s.questions || []).length > 0, flags = stateFlags(s), paused = pauseShows(s.pause);
+  const troubled = (s.members || []).map((m) => ({ m, why: memberTrouble(m) })).filter((x) => x.why.length);
+  if (!asked && !flags.length && !paused && !troubled.length) return html`<div class="box needs-you"><div class="mut">✓ nothing needs you</div></div>`;
+  return html`<div class="box needs-you"><h3>Needs you${asked && html` <span>click a question to answer</span>`}</h3>
+    <${QuestionRows} s=${s} setAsk=${setAsk} askKeys=${askKeys} />
+    ${troubled.map(({ m, why }) => html`<button key=${m.wt || m.label} type="button" class="btn ny-member" disabled=${!m.wt} title=${m.wt ? "Show " + m.label : null} onClick=${() => onMember(m)}><b>${m.label}</b><span>${why.join(" · ")}</span></button>`)}
+    <${PauseInfo} pause=${s.pause} prerequisites=${prerequisites} />
+    ${flags.length > 0 && html`<div class="ny-flags">${flags.map((f, i) => html`<span key=${i}>${f}</span>`)}</div>`}
+  </div>`;
+}
+// The full-screen squad view's Overview tab, in the operator's order: what needs them, this squad's Flow, the questions
+// they asked, the documents, then the rest the squad has. Crew and Work units stay on the board's squad page. A card
+// opens the unit view over the chat. What the page opens at the App is lifted over the chat (onLift: the Questions
+// page), or the chat closes for it (onLeave: Settings, the event log).
+function ChatOverview({ s, flow, toast, onUnit, onMember, onLift, onLeave, detail }) {
+  const { onStartProposal, onPlan, setAsk, askKeys, prerequisites, openChat, studio } = detail;
+  const [msgs, setMsgs] = useState(false);
   // Added once per mount: a listener re-added by a render during the hashchange misses it.
   const at = useRef(null); at.current = { onLift, onLeave };
   useEffect(() => {
@@ -3316,10 +3356,20 @@ function ChatOverview({ s, flow, toast, onUnit, onLift, onLeave, detail }) {
     if (location.hash.startsWith("#questions")) hash();   // set just before the mount; a leftover #settings may have opened nothing
     return () => { window.removeEventListener("hashchange", hash); window.removeEventListener("ds-evlog", leave); };
   }, []);
-  return html`<div class="chat-ov" role="tabpanel" aria-labelledby="chat-tab-ov">
+  return html`<div class="chat-ov" role="tabpanel" aria-labelledby="chat-tab-ov"><div class="detail">
+    ${msgs && html`<${MessagesPanel} project=${s.label} topic=${s.topic} wt=${null} label=${"squad " + s.topic} onClose=${() => setMsgs(false)} />`}
+    <${SquadChips} s=${s} flags=${talkFlags(s, () => setMsgs(true))} />
+    <${NeedsYou} s=${s} setAsk=${setAsk} askKeys=${askKeys} prerequisites=${prerequisites} onMember=${onMember} />
     ${flow && html`<${FlowSection} flow=${flow} lstore=${lstore} only=${s.label + "/" + s.topic} onOpen=${(c) => onUnit(c.slug, c)} now=${Date.now() / 1000} />`}
-    <${Detail} ...${detail} s=${s} flow=${flow} toast=${toast} onUnit=${onUnit} />
-  </div>`;
+    ${s.mermaid && html`<${GraphBox} s=${s} folded=${true} />`}
+    <${SquadQuestions} s=${s} />
+    <${PastAnswers} s=${s} />
+    <${Docs} s=${s} onPlan=${onPlan} toast=${toast} closed=${s.status === "done"} atArchive=${true} />
+    ${(s.leftovers || []).length > 0 && html`<${LeftoversBox} s=${s} toast=${toast} />`}
+    <${ProposalsBox} s=${s} studio=${studio} toast=${toast} openChat=${openChat} onStartProposal=${onStartProposal} />
+    <${OtherPrsBox} s=${s} />
+    <${ExposedList} items=${s.exposed} id=${"sqx-" + s.label + "/" + s.topic} />
+  </div></div>`;
 }
 // One squad's unseen answers (a read that marks nothing): the squad page's Questions box and the chat's Ask button.
 function useAskedNew(project, squad) {
@@ -3824,8 +3874,8 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
         aria-selected=${ov ? "true" : "false"} tabindex=${ov ? 0 : -1} title="Overview" onClick=${() => { setMenu(false); setOv(true); }}><span class="chat-swlabel">Overview</span></button>`}${members.map((m, i) => { const on = !ov && m.wt === shown.wt; return html`<button key=${m.wt} id=${tabId(i)} class=${"chat-tab" + (on ? " on" : "")} role="tab"
         aria-selected=${on ? "true" : "false"} tabindex=${on ? 0 : -1} title=${m.label} aria-label=${chatMemberAria(m, !on && chatNewReply(project, m))}
         onClick=${() => switchTo(m)}><span class="chat-swlabel">${m.label.length > 14 ? m.label.slice(0, 13) + "…" : m.label}</span>${ask(m)}${!on && dot(m)}</button>`; })}</div>`}
-      ${ov && html`<${ChatOverview} key=${project + "/" + topic} s=${squad} flow=${board.flow} toast=${toast} onUnit=${openUnit} onLift=${onLift} onLeave=${onClose}
-        detail=${{ onStartProposal: (p) => onStartProposal(squad, p), onPlan, planOpen, setAsk, askKeys, prerequisites: board.prerequisites, openChat, chatOpen: covered, studio: board.studio }} />`}
+      ${ov && html`<${ChatOverview} key=${project + "/" + topic} s=${squad} flow=${board.flow} toast=${toast} onUnit=${openUnit} onMember=${(m) => switchTo(members.find((x) => x.wt === m.wt) || { wt: m.wt, label: m.label })} onLift=${onLift} onLeave=${onClose}
+        detail=${{ onStartProposal: (p) => onStartProposal(squad, p), onPlan, setAsk, askKeys, prerequisites: board.prerequisites, openChat, studio: board.studio }} />`}
       ${!ov && html`<div class="chat-wrap"><div class="chat-log" ref=${log} onScroll=${onScroll} role=${tabbed ? "tabpanel" : undefined} aria-labelledby=${tabbed ? tabId(shownAt) : undefined}>${showScreen
         ? html`<pre class="chat-screen" aria-label="Live screen">${scr.tail || "(blank screen)"}</pre><span class="chat-time chat-screen-at">${scr.age_s == null ? "not read yet" : "read " + chatAge(scr.age_s) + " ago"}</span>`
         : rows.length ? rows.map((r, i) => chatTurn(r, data.source, i, (n) => chatImgUrl(project, topic, n), { project, reload: load, edit: editSend }, data.file_bytes))
@@ -3871,7 +3921,7 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
         </div>
         ${err && html`<span class="err">${err}</span>`}${note && html`<span class="info">${note}</span>`}
       </div>`}
-      ${panel && html`<${ChatSquadPanel} key=${project + "/" + topic} s=${squad} members=${members} loaded=${!!data} onUnit=${openUnit} onInbox=${openInbox} onBoard=${() => onBoard(project, topic)} onPlan=${onPlan} toast=${toast} />`}
+      ${panel && html`<${ChatSquadPanel} key=${project + "/" + topic} s=${squad} shownWt=${shown.wt} prerequisites=${board.prerequisites} members=${members} loaded=${!!data} onUnit=${openUnit} onInbox=${openInbox} onBoard=${() => onBoard(project, topic)} onPlan=${onPlan} toast=${toast} />`}
       ${view && html`<${ChatStatus} board=${board} toast=${toast} onLeave=${onClose} />`}
     </div>
     ${(unit || cardOnly || inbox) && html`<div class="chat-over" ref=${over}>${unit
@@ -4457,7 +4507,7 @@ function PauseControls({ target, pause, label, toast, wait, all = false }) {
   </span>`;
 }
 function PauseInfo({ pause, prerequisites }) {
-  if (!pause || (pause.state === "active" && !pause.checkpoint)) return null;
+  if (!pauseShows(pause)) return null;
   const refs = prerequisites || [];
   return html`<div class="pause-note"><b>${pauseLabel(pause.state)}</b>${pause.reason ? " · " + pause.reason : ""}
     ${pause.checkpoint && html`<div>Checkpoint: <span class="mono">${pause.checkpoint}</span></div>`}
@@ -4568,63 +4618,113 @@ function SquadMenu({ s, toast, onChat, onLeave }) {
       <button class="btn sm red" title="Finished for good: removes its worktrees and moves it to Archived (it can't be resumed; unmerged branches are kept)" onClick=${() => studio({ project: s.label, action: "close", topic: s.topic }, toast, closeConfirm(s))}>Archive squad</button>
     </div></span>`;
 }
-function Detail({ s, onStartProposal, onPlan, planOpen, toast, setAsk, askKeys, prerequisites, flow, openChat, chatOpen, onUnit, studio }) {
+// Pieces of the squad page that the full-screen chat's Overview and its member box share with Detail.
+const pauseShows = (p) => !!p && (p.state !== "active" || !!p.checkpoint);
+const limitedNote = (m) => m.limited.line + (m.limited.wait_label ? " · " + m.limited.wait_label : m.limited.switching ? " · restart on the next account requested" : "");
+// The flags about the squad itself, then those about its mail, gates and logged assumptions (onMail opens the mail).
+const stateFlags = (s) => [s.dup_terminals && html`<span class="flag">duplicate terminals</span>`,
+  s.still_active && html`<span class="flag">done but still active</span>`,
+  s.close_nudge && html`<span class="flag soft">done — close it</span>`].filter(Boolean);
+const talkFlags = (s, onMail) => [s.messages && (s.messages.unread || s.messages.reply_due) ? html`<button class="flag soft chip-btn" data-msg-chip title="Mail a running member can still act on: unread, and questions waiting for a reply. Click to open exactly those messages." onClick=${onMail}>✉ ${s.messages.unread} unread · ${s.messages.reply_due} waiting for a reply</button>` : null,
+  s.gates ? html`<span class="flag soft">⛳ ${s.gates} gates</span>` : null,
+  s.lfg_assumptions ? html`<span class="flag soft">lfg ${s.lfg_assumptions} assumptions</span>` : null].filter(Boolean);
+// The chip bar over a squad: what kind it is, then `flags`, then its backend. Nothing to say draws nothing.
+function SquadChips({ s, flags }) {
+  const ships = s.ship_mode && s.ship_mode !== "ce-pipeline" && s.ship_mode !== "?";
+  if (!(s.type === "testing" || s.autonomy === "lfg" || ships || flags.length > 0 || backendChip(s))) return null;
+  return html`<div class="dbar">
+    ${s.type === "testing" && html`<span class="chip" title="A testing squad">testing squad</span>`}
+    ${s.autonomy === "lfg" && html`<span class="chip" title="Runs on its own: decides, logs the assumption and continues">runs on its own (lfg)</span>`}
+    ${ships && html`<span class="chip" title="This project's ship mode is not the default (ce-pipeline)">ships via ${s.ship_mode}</span>`}
+    ${flags.map((f, i) => html`<span key=${i}>${f}</span>`)}
+    ${backendChip(s)}
+  </div>`;
+}
+// A squad's open questions as rows: the same row as the top inbox (kind chip, short title, asker, age). Clicking opens the
+// shared answer overlay; parked squads aren't in the inbox so their rows stay inert.
+function QuestionRows({ s, setAsk, askKeys }) {
+  return html`${(s.questions || []).map((q) => {
+    const k = q.id ? s.label + "/" + s.topic + "/" + q.id : null;
+    const openable = k && askKeys.has(k);
+    const ak = askingKey(k, q.since);
+    const title = html`<span class="t" style=${{ display: "block" }} title=${mdPlain(q.question)}>${linkedQ(q.title, s.repo_slug)}<${QPr} pr=${q.pr} /></span>`;
+    return html`<div key=${q.id || q.question} class=${"qrow" + (ak && sentQ.has(ak) ? " sent" : "")} onClick=${openable ? () => setAsk(k) : undefined}>
+      <span><span class=${"kind " + (q.blocking ? "blocking" : "question")}>${q.blocking ? "blocking" : "question"}</span></span>
+      ${(q.thread && q.thread.length > 0) || q.discussed_at ? html`<span>${title}<${QContinues} q=${q} slug=${s.repo_slug} /><${QDiscussed} q=${q} /></span>` : title}
+      <span class="fr">${ak && sentQ.has(ak) ? html`<span class="ok">✓ sent</span>` : "from " + q.asker}</span>
+      <span class=${"ag" + ((q.age_min || 0) > 24 * 60 ? " old" : "")}>${fmtAge(q.age_min)}</span></div>`; })}`;
+}
+function ProposalsBox({ s, studio, toast, openChat, onStartProposal }) {
   const [dismissing, setDismissing] = useState(null);
-  const [waitMember, setWaitMember] = useState(null);
-  const [msgWith, setMsgWith] = useState(null);
-  const flags = [];
-  (s.members || []).filter((m) => m.limited).forEach((m) => flags.push(html`<span class="flag">⏸ ${m.label}: ${m.limited.line}${m.limited.wait_label ? " · " + m.limited.wait_label : m.limited.switching ? " · restart on the next account requested" : ""}</span>`));
-  if (s.dup_terminals) flags.push(html`<span class="flag">duplicate terminals</span>`);
-  if (s.still_active) flags.push(html`<span class="flag">done but still active</span>`);
-  if (s.close_nudge) flags.push(html`<span class="flag soft">done — close it</span>`);
+  return html`${(s.proposals || []).length > 0 && html`<div class="box"><h3>Proposed squads</h3>${s.proposals.map((p) => { const a = proposalAction(p); return html`<div key=${p.id} class="prop">
+      <div class="prop-head"><b>${p.topic}</b><span class="mut">${p.id}</span><span class="sp"></span>
+        <${DiscussButton} project=${s.label} topic=${s.topic} p=${p} studio=${studio} toast=${toast} openChat=${openChat} cls="btn sm" />
+        <button class=${a.cls} disabled=${a.disabled} title=${a.key === "copy-command" ? p.command : null} onClick=${() => (a.key === "copy-command" ? copy(p.command, toast) : onStartProposal(p))}>${a.label}</button>
+        <button class="btn sm prop-dismiss" onClick=${() => setDismissing(p)}>Dismiss</button></div>
+      <${DiscussWhy} project=${s.label} p=${p} studio=${studio} />
+      <${ProposalBody} p=${p} squad=${s.topic} slug=${s.repo_slug} /></div>`; })}</div>`}
+  ${dismissing && html`<${DismissFix} project=${s.label} topic=${s.topic} id=${dismissing.id} name=${dismissing.id + ": " + dismissing.topic} toast=${toast} onClose=${() => setDismissing(null)} />`}`;
+}
+function OtherPrsBox({ s }) {
   const unitPrs = new Set((s.units || []).filter((u) => u.pr).map((u) => u.pr.num));
   const otherPrs = (s.prs || []).filter((p) => !unitPrs.has(p.num));
-  if (s.messages && (s.messages.unread || s.messages.reply_due)) flags.push(html`<button class="flag soft chip-btn" data-msg-chip title="Mail a running member can still act on: unread, and questions waiting for a reply. Click to open exactly those messages." onClick=${() => setMsgWith({ wt: null, label: "squad " + s.topic })}>✉ ${s.messages.unread} unread · ${s.messages.reply_due} waiting for a reply</button>`);
-  if (s.gates) flags.push(html`<span class="flag soft">⛳ ${s.gates} gates</span>`);
-  if (s.lfg_assumptions) flags.push(html`<span class="flag soft">lfg ${s.lfg_assumptions} assumptions</span>`);
+  return otherPrs.length > 0 && html`<div class="box"><h3>Other pull requests <span>not on a work unit</span></h3>${otherPrs.map((p) => html`<${PrChip} key=${p.num} pr=${p} />`)}</div>`;
+}
+// One crew member's facts, as a Crew row's cells and as the chat's member box.
+const crewDotView = (s, m) => { const d = crewDot(s, m); return html`<span class=${"dot " + d.cls} title=${d.why || undefined} aria-label=${d.why || undefined}></span>`; };
+function CrewState({ m }) {
+  return html`<span class="st" title=${[m.pause && m.pause.reason, wishText(m.wish)].filter(Boolean).join(" · ")}>${m.pause && m.pause.state !== "active" ? pauseLabel(m.pause.state) : m.state}${wishText(m.wish) ? html`<span class="wish"> · ${wishText(m.wish)}</span>` : ""}</span>`;
+}
+function CrewModel({ m }) {
+  const acct = m.account_real ? (m.account_real_label || m.account_real) : m.account ? (m.account_label || m.account) : m.account_label;
+  return html`<span class=${"acct" + (m.model_real == null && !m.account_real ? " cfgd" : "")} title=${m.model_mismatch || m.account_mismatch ? cfgText(m) : acct ? (m.account || m.account_real ? acct : "no account recorded: the agent's default login: " + acct) : ""}>${m.model_label ? html`<span>${m.model_label} </span>` : ""}${m.effort_label ? html`<span class=${m.effort_mismatch ? "warn" : ""} title=${m.effort_mismatch ? "running at " + m.effort_real + ", configured " + m.effort : m.effort_real ? "effort it runs at" : "configured effort"}>· ${m.effort_label} </span>` : ""}${acct ? html`<span class=${m.account || m.account_real ? "" : "dflt"}>@${acctEmail(acct)}</span>` : ""}${(m.account_real ? m.account_real_plan : m.account_plan) && html`<span class="badge acct-plan" title="the account's plan">${m.account_real ? m.account_real_plan : m.account_plan}</span>`}<${Mism} m=${m} />${(m.subs || []).map((s) => html`<span class="badge" title=${"a sub-agent this worker runs beside its own agent: " + s.agent + " on " + (s.account_label || s.account)}>+ sub: ${s.model_label || s.agent}${s.effort ? " · " + s.effort : ""} @${acctEmail(s.account_label || s.account)}${s.account_plan ? " (" + s.account_plan + ")" : ""}</span>`)}${!m.account && m.account_label && !m.account_real && html`<span class="badge" title="no account recorded: the agent's default login">default</span>`}${m.fallback && html`<span class="badge" title="running on a fallback model or account">fallback</span>`}${m.limited && html`<span class="warn" title=${m.limited.line}>usage limit</span>`}${m.at_prompt && html`<span class="badge at-prompt" title=${"Its turn ended at " + clockOf(m.at_prompt.since) + "; only a background command is running."}>at prompt ${Math.max(0, Math.round((Date.now() / 1000 - m.at_prompt.since) / 60))} min · background only · no PR</span>`}</span>`;
+}
+function CrewMach({ m }) {
+  return html`<span class="mach">${m.terminals > 1 && html`<span class="warn" title=${m.terminals + " live agent sessions in one worktree; the loop keeps the newest"}>⚠ ${m.terminals} sessions</span>`}${m.resources && html`<span class="badge" title=${"this member's process tree: " + m.resources.procs + " processes"}>RAM ${kbText(m.resources.rss_kb)} · CPU ${m.resources.cpu_pct == null ? "—" : Math.round(m.resources.cpu_pct) + "%"}</span>`}</span>`;
+}
+function CrewSpent({ m }) {
+  return html`<span class="num tok" title=${m.tokens ? tokTip(m.tokens) : ""}>${m.tokens && m.tokens.spent ? "≈" + fmtTok(m.tokens.spent) : ""}</span>`;
+}
+function CrewPin({ m }) {
+  return html`${m.override && html`<span class="badge pin" title=${(m.override.scope && m.override.scope !== "member" ? "pinned for " + ovWhat(m.override) + " until cleared" : "until done") + ", set by " + (m.override.set_by || "?")}>⚑ ${[[m.override.model, m.override.effort].filter(Boolean).join(" "), m.override.account ? "@" + acctEmail(m.override.account) : m.override.plan].filter(Boolean).join(" · ")}${m.override.scope && m.override.scope !== "member" ? " · from " + m.override.scope : ""}</span>`}`;
+}
+// What is going on with the member: its pause, a planned restart or a move to main.
+function CrewActivity({ m, prerequisites }) {
+  return html`${pauseShows(m.pause) && html`<span class="activity"><${PauseInfo} pause=${m.pause} prerequisites=${prerequisites} /></span>`}
+    ${m.stop_checkpoint && html`<span class="activity"><${StopCheckpointInfo} sc=${m.stop_checkpoint} /></span>`}
+    ${m.move && !m.stop_checkpoint && html`<span class="activity"><div class="pause-note">${m.move.error ? html`<b>Move to main failed</b> · ${m.move.error}` : html`<b>Move to main pending</b> · waiting for it to be idle`}</div></span>`}`;
+}
+function Detail({ s, onStartProposal, onPlan, planOpen, toast, setAsk, askKeys, prerequisites, flow, openChat, chatOpen, onUnit, studio }) {
+  const [waitMember, setWaitMember] = useState(null);
+  const [msgWith, setMsgWith] = useState(null);
+  const flags = [
+    ...(s.members || []).filter((m) => m.limited).map((m) => html`<span class="flag">⏸ ${m.label}: ${limitedNote(m)}</span>`),
+    ...stateFlags(s),
+    ...talkFlags(s, () => setMsgWith({ wt: null, label: "squad " + s.topic })),
+  ];
   return html`<div class="detail">
     ${msgWith && html`<${MessagesPanel} project=${s.label} topic=${s.topic} wt=${msgWith.wt} label=${msgWith.label} onClose=${() => setMsgWith(null)} />`}
     ${waitMember && html`<${DependencyWait} s=${s} m=${waitMember} prerequisites=${prerequisites} toast=${toast} close=${() => setWaitMember(null)} />`}
-    ${(s.type === "testing" || s.autonomy === "lfg" || (s.ship_mode && s.ship_mode !== "ce-pipeline" && s.ship_mode !== "?") || flags.length > 0 || backendChip(s)) && html`<div class="dbar">
-      ${s.type === "testing" && html`<span class="chip" title="A testing squad">testing squad</span>`}
-      ${s.autonomy === "lfg" && html`<span class="chip" title="Runs on its own: decides, logs the assumption and continues">runs on its own (lfg)</span>`}
-      ${s.ship_mode && s.ship_mode !== "ce-pipeline" && s.ship_mode !== "?" && html`<span class="chip" title="This project's ship mode is not the default (ce-pipeline)">ships via ${s.ship_mode}</span>`}
-      ${flags.map((f, i) => html`<span key=${i}>${f}</span>`)}
-      ${backendChip(s)}
-    </div>`}
+    <${SquadChips} s=${s} flags=${flags} />
     <div>
       ${s.explain && html`<div class="explain" title="what this state means, who set it, what you can do">${explainText(s)}</div>`}
       <${PauseInfo} pause=${s.pause} prerequisites=${prerequisites} />
       <${ExposedList} items=${s.exposed} id=${"sqx-" + s.label + "/" + s.topic} />
-      ${(s.questions || []).length > 0 && html`<div class="box"><h3>Questions <span>click one to answer</span></h3>${s.questions.map((q) => {
-        // Same row as the top inbox: kind chip, short title, asker, age. Clicking opens the
-        // shared answer overlay; parked squads aren't in the inbox so their rows stay inert.
-        const k = q.id ? s.label + "/" + s.topic + "/" + q.id : null;
-        const openable = k && askKeys.has(k);
-        const ak = askingKey(k, q.since);
-        const title = html`<span class="t" style=${{ display: "block" }} title=${mdPlain(q.question)}>${linkedQ(q.title, s.repo_slug)}<${QPr} pr=${q.pr} /></span>`;
-        return html`<div key=${q.id || q.question} class=${"qrow" + (ak && sentQ.has(ak) ? " sent" : "")} onClick=${openable ? () => setAsk(k) : undefined}>
-          <span><span class=${"kind " + (q.blocking ? "blocking" : "question")}>${q.blocking ? "blocking" : "question"}</span></span>
-          ${(q.thread && q.thread.length > 0) || q.discussed_at ? html`<span>${title}<${QContinues} q=${q} slug=${s.repo_slug} /><${QDiscussed} q=${q} /></span>` : title}
-          <span class="fr">${ak && sentQ.has(ak) ? html`<span class="ok">✓ sent</span>` : "from " + q.asker}</span>
-          <span class=${"ag" + ((q.age_min || 0) > 24 * 60 ? " old" : "")}>${fmtAge(q.age_min)}</span></div>`; })}</div>`}
+      ${(s.questions || []).length > 0 && html`<div class="box"><h3>Questions <span>click one to answer</span></h3><${QuestionRows} s=${s} setAsk=${setAsk} askKeys=${askKeys} /></div>`}
       ${s.override && html`<div class="box sqpin"><h3>Pinned for the squad <span>until cleared or the squad closes</span></h3><div><span class="badge pin">⚑ ${[[s.override.model, s.override.effort].filter(Boolean).join(" "), s.override.account ? "@" + acctEmail(s.override.account) : s.override.plan].filter(Boolean).join(" · ")}</span> <button class="btn sm ovr-clear" title="Clear the squad's pin: its next picks are automatic again" onClick=${() => override(s, { wt: null }, { scope: "squad", clear: true }, toast)}>Clear</button></div></div>`}
       ${(s.members || []).length > 0 && html`<div class=${"box crew" + (s.members.some((m) => m.override) ? " pinned" : "")}><h3 title=${s.limits ? "context amber from " + fmtTok(s.limits.context_warn) + ", red from " + fmtTok(s.limits.context_compact) + " (/ds-limits)" : ""}>Crew <span>context now</span></h3>
         <div class="m head"><span></span><span>Role</span><span>Phase</span><span class="num">Context</span><span>State</span><span>Model · Effort @ Account</span><span>Machine</span><span class="num">Spent 7d</span><span></span></div>
-        ${s.members.map((m) => { const acct = m.account_real ? (m.account_real_label || m.account_real) : m.account ? (m.account_label || m.account) : m.account_label;
-          return html`<div key=${m.wt || m.label} class="m" id=${m.wt ? crewRowId(s, m) : null}>
-          ${(() => { const d = crewDot(s, m); return html`<span class=${"dot " + d.cls} title=${d.why || undefined} aria-label=${d.why || undefined}></span>`; })()}<span class="nm" title=${m.label}>${m.label}${m.host && html`<span class="bdg where host-chip" title=${"runs on side host " + m.host}>${m.host}</span>`}${m.unread + m.reply_due > 0 && html`<span class="msg-badge" title=${m.unread + " unread · " + m.reply_due + " waiting for a reply"}>${m.unread + m.reply_due}</span>`}${(() => { const n = memberLinks(s, m).length; return n > 0 && html`<span class="link-chip" title=${n + " page" + (n === 1 ? "" : "s") + " this member shares: open them from its ⋯ menu"}>🔗 ${n}</span>`; })()}</span>
+        ${s.members.map((m) => html`<div key=${m.wt || m.label} class="m" id=${m.wt ? crewRowId(s, m) : null}>
+          ${crewDotView(s, m)}<span class="nm" title=${m.label}>${m.label}${m.host && html`<span class="bdg where host-chip" title=${"runs on side host " + m.host}>${m.host}</span>`}${m.unread + m.reply_due > 0 && html`<span class="msg-badge" title=${m.unread + " unread · " + m.reply_due + " waiting for a reply"}>${m.unread + m.reply_due}</span>`}${(() => { const n = memberLinks(s, m).length; return n > 0 && html`<span class="link-chip" title=${n + " page" + (n === 1 ? "" : "s") + " this member shares: open them from its ⋯ menu"}>🔗 ${n}</span>`; })()}</span>
           <span class="st" title="the loop's phase for this Builder">${m.phase || ""}</span>
           <span class=${"num tok ctx " + (m.ctx_level || "")} title=${m.tokens ? tokTip(m.tokens, true) + " · " + m.tokens.model : ""}>${m.tokens ? (m.tokens.ctx == null ? "?" : fmtTok(m.tokens.ctx)) : ""}</span>
-          <span class="st" title=${[m.pause && m.pause.reason, wishText(m.wish)].filter(Boolean).join(" · ")}>${m.pause && m.pause.state !== "active" ? pauseLabel(m.pause.state) : m.state}${wishText(m.wish) ? html`<span class="wish"> · ${wishText(m.wish)}</span>` : ""}</span>
-          <span class=${"acct" + (m.model_real == null && !m.account_real ? " cfgd" : "")} title=${m.model_mismatch || m.account_mismatch ? cfgText(m) : acct ? (m.account || m.account_real ? acct : "no account recorded: the agent's default login: " + acct) : ""}>${m.model_label ? html`<span>${m.model_label} </span>` : ""}${m.effort_label ? html`<span class=${m.effort_mismatch ? "warn" : ""} title=${m.effort_mismatch ? "running at " + m.effort_real + ", configured " + m.effort : m.effort_real ? "effort it runs at" : "configured effort"}>· ${m.effort_label} </span>` : ""}${acct ? html`<span class=${m.account || m.account_real ? "" : "dflt"}>@${acctEmail(acct)}</span>` : ""}${(m.account_real ? m.account_real_plan : m.account_plan) && html`<span class="badge acct-plan" title="the account's plan">${m.account_real ? m.account_real_plan : m.account_plan}</span>`}<${Mism} m=${m} />${(m.subs || []).map((s) => html`<span class="badge" title=${"a sub-agent this worker runs beside its own agent: " + s.agent + " on " + (s.account_label || s.account)}>+ sub: ${s.model_label || s.agent}${s.effort ? " · " + s.effort : ""} @${acctEmail(s.account_label || s.account)}${s.account_plan ? " (" + s.account_plan + ")" : ""}</span>`)}${!m.account && m.account_label && !m.account_real && html`<span class="badge" title="no account recorded: the agent's default login">default</span>`}${m.fallback && html`<span class="badge" title="running on a fallback model or account">fallback</span>`}${m.limited && html`<span class="warn" title=${m.limited.line}>usage limit</span>`}${m.at_prompt && html`<span class="badge at-prompt" title=${"Its turn ended at " + clockOf(m.at_prompt.since) + "; only a background command is running."}>at prompt ${Math.max(0, Math.round((Date.now() / 1000 - m.at_prompt.since) / 60))} min · background only · no PR</span>`}</span>
-          <span class="mach">${m.terminals > 1 && html`<span class="warn" title=${m.terminals + " live agent sessions in one worktree; the loop keeps the newest"}>⚠ ${m.terminals} sessions</span>`}${m.resources && html`<span class="badge" title=${"this member's process tree: " + m.resources.procs + " processes"}>RAM ${kbText(m.resources.rss_kb)} · CPU ${m.resources.cpu_pct == null ? "—" : Math.round(m.resources.cpu_pct) + "%"}</span>`}</span>
-          <span class="num tok" title=${m.tokens ? tokTip(m.tokens) : ""}>${m.tokens && m.tokens.spent ? "≈" + fmtTok(m.tokens.spent) : ""}</span>
-          <span class="ovr">${m.override && html`<span class="badge pin" title=${(m.override.scope && m.override.scope !== "member" ? "pinned for " + ovWhat(m.override) + " until cleared" : "until done") + ", set by " + (m.override.set_by || "?")}>⚑ ${[[m.override.model, m.override.effort].filter(Boolean).join(" "), m.override.account ? "@" + acctEmail(m.override.account) : m.override.plan].filter(Boolean).join(" · ")}${m.override.scope && m.override.scope !== "member" ? " · from " + m.override.scope : ""}</span>`}<${MemberActions} s=${s} m=${m} toast=${toast} onWait=${() => setWaitMember(m)} onChat=${() => openChat({ project: s.label, topic: s.topic, wt: m.wt, label: m.label })} onView=${() => setMsgWith(m)} onEvents=${() => openEvents({ project: s.label, squad: s.topic, member: m.wt })} /></span>
-          ${(m.pause && (m.pause.state !== "active" || m.pause.checkpoint)) && html`<span class="activity"><${PauseInfo} pause=${m.pause} prerequisites=${prerequisites} /></span>`}
-          ${m.stop_checkpoint && html`<span class="activity"><${StopCheckpointInfo} sc=${m.stop_checkpoint} /></span>`}
-          ${m.move && !m.stop_checkpoint && html`<span class="activity"><div class="pause-note">${m.move.error ? html`<b>Move to main failed</b> · ${m.move.error}` : html`<b>Move to main pending</b> · waiting for it to be idle`}</div></span>`}
-        </div>`; })}
+          <${CrewState} m=${m} />
+          <${CrewModel} m=${m} />
+          <${CrewMach} m=${m} />
+          <${CrewSpent} m=${m} />
+          <span class="ovr"><${CrewPin} m=${m} /><${MemberActions} s=${s} m=${m} toast=${toast} onWait=${() => setWaitMember(m)} onChat=${() => openChat({ project: s.label, topic: s.topic, wt: m.wt, label: m.label })} onView=${() => setMsgWith(m)} onEvents=${() => openEvents({ project: s.label, squad: s.topic, member: m.wt })} /></span>
+          <${CrewActivity} m=${m} prerequisites=${prerequisites} />
+        </div>`)}
         ${s.role_tokens && Object.values(s.role_tokens).some((v) => v) && html`<div class="tier" title="price-weighted tokens per role, 7 days">spent 7d · ${["lead", "thinker", "builders (all units)", "review", "other"].map((r) => r + " ≈" + fmtTok(s.role_tokens[r.split(" ")[0]])).join(" · ")}</div>`}</div>`}
       <${SquadQuestions} s=${s} />
       <${PastAnswers} s=${s} />
@@ -4632,15 +4732,8 @@ function Detail({ s, onStartProposal, onPlan, planOpen, toast, setAsk, askKeys, 
       ${s.mermaid && html`<${GraphBox} s=${s} />`}
       ${(s.units || []).length > 0 && html`<${UnitsBox} s=${s} flow=${flow} toast=${toast} onPlan=${onPlan} planOpen=${planOpen} openChat=${openChat} chatOpen=${chatOpen} onUnit=${onUnit} />`}
       ${(s.leftovers || []).length > 0 && html`<${LeftoversBox} s=${s} toast=${toast} />`}
-      ${(s.proposals || []).length > 0 && html`<div class="box"><h3>Proposed squads</h3>${s.proposals.map((p) => { const a = proposalAction(p); return html`<div key=${p.id} class="prop">
-          <div class="prop-head"><b>${p.topic}</b><span class="mut">${p.id}</span><span class="sp"></span>
-            <${DiscussButton} project=${s.label} topic=${s.topic} p=${p} studio=${studio} toast=${toast} openChat=${openChat} cls="btn sm" />
-            <button class=${a.cls} disabled=${a.disabled} title=${a.key === "copy-command" ? p.command : null} onClick=${() => (a.key === "copy-command" ? copy(p.command, toast) : onStartProposal(p))}>${a.label}</button>
-            <button class="btn sm prop-dismiss" onClick=${() => setDismissing(p)}>Dismiss</button></div>
-          <${DiscussWhy} project=${s.label} p=${p} studio=${studio} />
-          <${ProposalBody} p=${p} squad=${s.topic} slug=${s.repo_slug} /></div>`; })}</div>`}
-      ${dismissing && html`<${DismissFix} project=${s.label} topic=${s.topic} id=${dismissing.id} name=${dismissing.id + ": " + dismissing.topic} toast=${toast} onClose=${() => setDismissing(null)} />`}
-      ${otherPrs.length > 0 && html`<div class="box"><h3>Other pull requests <span>not on a work unit</span></h3>${otherPrs.map((p) => html`<${PrChip} key=${p.num} pr=${p} />`)}</div>`}
+      <${ProposalsBox} s=${s} studio=${studio} toast=${toast} openChat=${openChat} onStartProposal=${onStartProposal} />
+      <${OtherPrsBox} s=${s} />
     </div>
   </div>`;
 }
