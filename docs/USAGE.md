@@ -960,10 +960,15 @@ Escape, a click outside or a second click closes the panel and keeps the chat. T
 have no bar.
 
 **The Overview tab.** In the full-screen squad view the member tabs start with **Overview**, also for a
-squad with one member. It shows that squad's own Flow (its cards by stage, merged ones under Merged) over
-the squad page's boxes (Questions, Crew, documents, units and the rest), in place of the chat, the right
-panel and its **◨** button. A Flow card or a unit row opens the unit over the chat, and a question opens its
-answer window on top. A member tab brings the chat back. Opening a chat or switching squads lands on a
+squad with one member, in place of the chat, the right panel and its **◨** button. From the top it shows:
+**Needs you** (the open questions, one line per member that is limited, paused, over its context limit, running
+twice or failed to move, and the squad's pause and flags; a click on a member line shows that member's tab),
+the squad's own **Flow** (only the stages that have a card; merged ones under Merged), the pipeline graph
+(folded until you open it), Questions you asked and past answers, the documents, and, when there are any,
+leftovers, proposed squads, other pull requests and shared pages. The Crew table and Work units box stay on the
+board's squad page. A Flow card opens the unit over the chat, and a question opens its answer window on top.
+A member tab brings the chat back, and with the right panel open its first box shows that member: state,
+context, model and account, machine use, 7-day spend and any pin. Opening a chat or switching squads lands on a
 member, never on Overview. The boxed chat, the phone and the Studio have no Overview.
 
 **Attach files in the Chat panel.** The 📎 button (or a paste into the box, or a drop anywhere on the
