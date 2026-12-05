@@ -14,13 +14,15 @@ eq "web board: crew column headers" "$(grep -cF '<span>Role</span><span>Phase</s
 eq "web board: unit column headers" "$(grep -cF '<span>Unit</span><span>Tier</span><span class="num">Spent</span><span class="num" title="CPU-hours its Builders used, reaped child processes included">CPU-h</span><span>State</span><span>PR</span>' "$ROOT/web/board.html")" "1"
 eq "web board: blocked deps (incl. ext) in a title attribute" "$(grep -cF 'title=${u.state === "blocked" ? "waiting on: " + [...u.deps' "$ROOT/web/board.html")" "1"
 eq "web board: blocked state is short (N deps)" "$(grep -cF '"blocked · " + (u.deps.length + (u.ext_deps || []).length) + " dep"' "$ROOT/web/board.html")" "1"
-# Squad detail order (B4c): Questions, Crew, Documents (B4d), Pipeline graph, Work units; docs per type, newest first; graph open by default. The Archived detail reuses Docs, so it matches last. The first Docs is the full-screen chat panel's.
+# Squad detail order (B4c): Questions, Crew, Documents (B4d), Pipeline graph, Work units; docs per type, newest first; graph open by default. Read from Detail alone: the full-screen chat has its own order.
 # shellcheck disable=SC2016
-ord=$(grep -n 'class="box"><h3>Questions\|<${Docs} s=\|"box crew"\|<${GraphBox} s=\|<${UnitsBox} s=' "$ROOT/web/board.html" | sed -E 's/.*(Questions|Docs|box crew|GraphBox|UnitsBox).*/\1/' | tr '\n' ' ')
-eq "web board: squad boxes in order" "$ord" "Docs Questions box crew Docs GraphBox UnitsBox Docs "
+detail=$(sed -n '/^function Detail(/,/^}/p' "$ROOT/web/board.html")
+# shellcheck disable=SC2016
+ord=$(grep 'class="box"><h3>Questions\|<${Docs} s=\|"box crew"\|<${GraphBox} s=\|<${UnitsBox} s=' <<<"$detail" | sed -E 's/.*(Questions|Docs|box crew|GraphBox|UnitsBox).*/\1/' | tr '\n' ' ')
+eq "web board: squad boxes in order" "$ord" "Questions box crew Docs GraphBox UnitsBox "
 eq "web board: documents per type" "$(grep -cF 'label: "Plans"' "$ROOT/web/board.html")$(grep -cF 'label: "Review pages"' "$ROOT/web/board.html")" "11"
 eq "web board: documents newest first" "$(grep -cF 'byNew = (a, b) => (b.mtime || 0) - (a.mtime || 0)' "$ROOT/web/board.html")" "1"
-eq "web board: graph open by default" "$(grep -cF 'useState(saved === null ? true : saved === "1")' "$ROOT/web/board.html")" "1"
+eq "web board: graph open by default" "$(grep -cF 'useState(saved === null ? !folded : saved === "1")' "$ROOT/web/board.html")$(grep -cF '<${GraphBox} s=${s} />' <<<"$detail")" "11"
 eq "web board: squad table has a Spent header" "$(grep -cF '<span class="c-spent num"' "$ROOT/web/board.html" | awk '{print ($1>=2)}')" "1"
 eq "web board: spinner stays on working rows" "$(grep -cF '(u.busy ? " spin" : "")' "$ROOT/web/board.html")" "1"
 
@@ -335,7 +337,7 @@ rm -f "$SD/cx-sq.json"
 eq "web board: cancelled counts as finished" "$(grep -cF 'u.state === "cancelled" || (u.state === "done"' "$ROOT/web/board.html")" "1"
 eq "board-data: open units exclude cancelled" "$(grep -cF 'u.state !== "done" && u.state !== "cancelled"' "$ROOT/bin/board/board-data.ts")" "2"
 eq "web board: units total excludes cancelled" "$(grep -cF 'total: u.filter((x) => x.state !== "cancelled").length' "$ROOT/web/board.html")" "1"
-eq "web board: LeftoversBox under UnitsBox" "$(grep -cF "<\${LeftoversBox} s=" "$ROOT/web/board.html")" "1"
+eq "web board: LeftoversBox under UnitsBox" "$(grep -cF "<\${LeftoversBox} s=" <<<"$detail")" "1"
 eq "web board: leftover files in a title tooltip" "$(grep -cF '(c.differ || []).join("\n")' "$ROOT/web/board.html")" "1"
 eq "web board: cancelled dot + state styles" "$(grep -cF '.dot.cancelled' "$ROOT/web/board.html")$(grep -cF '.ust.cancelled' "$ROOT/web/board.html")" "11"
 

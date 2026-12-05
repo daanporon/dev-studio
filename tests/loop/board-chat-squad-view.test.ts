@@ -317,14 +317,10 @@ test("full screen, a squad's first tab is Overview: its Flow and squad page in p
     expect(slugs().sort()).toEqual(["u0-landed", "u1-first"]);
     expect(t.all(".chat-ov .flow-sec .fchip").map((x) => x.textContent)).not.toContain("All squads");
     expect(t.$(".chat-ov .mchart")).toBeNull();
-    expect(t.$(".chat-ov .detail .box.units")).not.toBeNull();
+    expect(t.$(".chat-ov .detail .box.units")).toBeNull();
     expect(t.$(".chat-ov .detail .docbox").textContent).toContain("alpha-plan.md");
     for (const gone of [".chat-panel", ".chat-panelbtn", ".chat-log", ".chat-modal .qfoot"]) expect(t.$(gone)).toBeNull();
     expect(t.w.localStorage.getItem("chat:panel")).toBeNull();
-    await t.click(t.$(".chat-ov .box.units .unit-open"));
-    expect(t.$(".chat-over .modal").textContent).toContain("U1: the first unit");
-    await t.key("Escape");
-    expect(t.$(".chat-over")).toBeNull();
     await t.click(t.all(".chat-ov .fcard").find((x) => x.textContent.includes("u1-first")));
     expect(t.$(".chat-over .modal").textContent).toContain("U1: the first unit");
     await t.key("Escape");
