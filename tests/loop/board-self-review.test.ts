@@ -1,4 +1,4 @@
-// board-self-review.test.ts — self-review U3: Settings → General's Self-review row on the real board page in
+// board-self-review.test.ts — self-review U3: Settings → Self-review's row on the real board page in
 // happy-dom: the off|on switch with its kind hint, the start button only while on, its states, and the 409 toast;
 // U4: the weekly card's review_time and review_days in that row, and both forms of the card under Needs-you.
 import { expect, test } from "bun:test";
@@ -22,8 +22,7 @@ async function settings(self_review: Record<string, unknown>, answer: (url: stri
   };
   const click = async (el: any) => { el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); await tick(); };
   await click([...doc.querySelectorAll("button")].find((b: any) => b.textContent.includes("Settings")));
-  const cat = doc.querySelector("#settings details.set-cat") as any;
-  cat.open = true; cat.dispatchEvent(new w.Event("toggle")); await tick();
+  await click([...doc.querySelectorAll("#settings .set-tab")].find((b: any) => b.textContent === "Self-review"));
   const el = (sel: string) => doc.querySelector("#settings " + sel) as any;
   return { r, w, doc, posts, click, el };
 }

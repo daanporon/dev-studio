@@ -56,7 +56,7 @@ run("the menu has the three headings and every section", { extra: { project: "de
   await p.click(p.gear());
   const nav = p.$("#settings nav");
   expect([...nav.querySelectorAll(".set-head")].map((e: any) => e.textContent)).toEqual(["demo", "Squads", "This machine"]);
-  expect([...nav.querySelectorAll(".set-tab")].map((e: any) => e.textContent)).toEqual(SECTIONS.map(([, l]) => l));
+  expect([...nav.querySelectorAll(".set-tab")].map((e: any) => e.textContent)).toEqual(["General", "Review", ...SECTIONS.slice(1).map(([, l]) => l)]);
   expect(p.$("#settings-export").getAttribute("href")).toBe("api/settings-export?project=demo");
   expect(p.$("#settings-export").className).toBe("set-link");
 });
@@ -110,32 +110,26 @@ run("a page loaded on a Settings address is left by clearing the hash", { hash: 
   expect(p.w.location.hash).toBe("");
 });
 
-run("a General draft survives a section switch", {}, async (p) => {
+run("a group page's draft survives a section switch", {}, async (p) => {
   await p.click(p.gear());
-  const d = p.$("#settings details.set-cat");
-  d.open = true; d.dispatchEvent(new p.w.Event("toggle")); await tick();
-  const input = () => p.$("#settings details.set-cat tbody input");
-  await p.type(input(), "7");
+  await p.click(p.item("Review"));
+  await p.type(p.$("#settings table.lim input"), "7");
   await p.click(p.item("Roles"));
-  expect(p.$("#settings .set-general").hidden).toBe(true);
-  expect(p.$('#settings input[aria-label="Search settings"]')).toBeNull();
-  await p.click(p.item("General"));
-  expect(p.$("#settings .set-general").hidden).toBe(false);
-  expect(input().value).toBe("7");
+  expect(p.$("#settings table.lim")).toBeNull();
+  await p.click(p.item("Review"));
+  expect(p.$("#settings table.lim input").value).toBe("7");
 });
 
-run("going back to General reads its rows again and keeps the unsaved edit", {}, async (p) => {
+run("going back to a group page reads its rows again and keeps the unsaved edit", {}, async (p) => {
   await p.click(p.gear());
-  const d = p.$("#settings details.set-cat");
-  d.open = true; d.dispatchEvent(new p.w.Event("toggle")); await tick();
-  const input = () => p.$("#settings details.set-cat tbody input");
-  await p.type(input(), "7");
+  await p.click(p.item("Review"));
+  await p.type(p.$("#settings table.lim input"), "7");
   await p.click(p.item("Roles"));
   const base = p.w.fetch;
   p.w.fetch = (url: string, init?: any) => (String(url).startsWith("api/limits") ? Promise.resolve({ ok: true, status: 200, json: async () => ({ limits: [...LIMITS, { ...LIMITS[0], key: "added_since" }], groups: ["Review"] }) }) : base(url, init));
-  await p.click(p.item("General"));
-  expect(p.$("#settings .set-general").textContent).toContain("added_since");
-  expect(input().value).toBe("7");
+  await p.click(p.item("Review"));
+  expect(p.$("#settings table.lim").textContent).toContain("added_since");
+  expect(p.$("#settings table.lim input").value).toBe("7");
 });
 
 run("Esc with another dialog over Settings leaves Settings open", {}, async (p) => {
