@@ -90,10 +90,11 @@
 //   /api/account {project, agent, account, enabled}  `account`: switch one account off/on for every pick
 //   /api/account-reset {project, agent, account, grant}  `account-reset`: use one free reset grant (usable now, none
 //                 open for that account: else 400/409); the server adds the idempotency key every try reuses
-//   /api/account-add {project, name, agent?, dir?}  `account-add` (issue #125, U6, U9): a new login of a kind that
+//   /api/account-add {project, name, agent?, dir?, relogin?}  `account-add` (issue #125, U6, U9): a new login of a kind that
 //                 keeps several (claude when no agent), its terminal beside the project's Studio
 //                 (fulfil/account-add.ts); `dir` adds a logged-in folder as it is; 400 for a bad or taken name, a
-//                 one-login agent or a folder with no login, 409 with one open for it
+//                 one-login agent or a folder with no login, 409 with one open for it; `relogin` logs the existing account `name`
+//                 in again (way-relogin-board U2): 400 unless it is not removed and its kind has a login command, no host/dir
 //   /api/account-move {agent, account, force?}  `account-move` (issue #125, U9): `ds account move`'s request, host-wide;
 //                 409 with moveProblem's reason or with one open for it
 //   /api/mcp-client-remove {name}   (U5: take an MCP client off the list)
@@ -141,7 +142,7 @@ import { newestPerRole, reloadTargets } from "../loop/squad/reload-targets.ts";
 import { squadDoc } from "../loop/db/export-json.ts";
 import { skillsJson } from "./skills-data.ts";
 import { findKind } from "../lib/account-kinds/index.ts";
-import { moveProblem } from "../loop/capacity/accounts.ts";
+import { moveProblem, reloginTarget } from "../loop/capacity/accounts.ts";
 import { nameProblem } from "../lib/account-folder.ts";
 import { dropLoginCode, loginCodeProblem } from "../lib/account-login-code.ts";
 import { lavishUp } from "../loop/io/lavish-up.ts";
@@ -1043,7 +1044,7 @@ async function accountResetPost(req: Request) {
 async function accountAddPost(req: Request) {
   const pr = await readPost(req);
   if ("r" in pr) return pr.r;
-  const { project, name } = pr.b;
+  const { project, name } = pr.b, relogin = pr.b.relogin === true;
   const agent = pr.b.agent ?? "claude", kind = typeof agent === "string" ? findKind(agent) : null;
   if (!NAME.test(project ?? "") || typeof name !== "string") return json(400, { error: "need project and name" });
   if (!kind) return json(400, { error: "no such agent" });
@@ -1052,6 +1053,7 @@ async function accountAddPost(req: Request) {
   if (host !== null && (typeof host !== "string" || !NAME.test(host))) return json(400, { error: "host must be a host name" });
   if (host && pr.b.dir) return json(400, { error: `the folder is a folder on main: leave it out to log in on ${host}` });
   let dir = pr.b.dir ?? "";
+  if (relogin && (host || dir)) return json(400, { error: "a login again is made on main, in a scratch folder: leave out host and dir" });
   if (typeof dir !== "string" || dir.length > 1024 || /[\x00-\x1f]/.test(dir)) return json(400, { error: "dir must be one folder path" });
   dir = dir.trim().replace(/^~(?=\/|$)/, process.env.HOME ?? "~");
   if (dir) {
@@ -1064,13 +1066,16 @@ async function accountAddPost(req: Request) {
   } else if (!kind.login) return json(400, { error: `${agent} has no login command` });
   return write((s) => {
     if (!one(s, "SELECT 1 FROM projects WHERE label = ?", project)) no(409, `no project ${project}`);
-    const bad = nameProblem(name, (s.db.query("SELECT account FROM accounts WHERE agent = ?").all(agent) as Row[]).map((r) => String(r.account)));
+    // A relogin names an account that is there already (reloginTarget says why it cannot), so no taken-name test.
+    const target = relogin ? reloginTarget(s, agent, name) : null;
+    const bad = target ? ("error" in target ? target.error : null)
+      : nameProblem(name, (s.db.query("SELECT account FROM accounts WHERE agent = ?").all(agent) as Row[]).map((r) => String(r.account)));
     if (bad) no(400, bad);
     const open = one(s, "SELECT id FROM requests WHERE kind = 'account-add' AND done_at IS NULL AND json_extract(payload, '$.agent') = ? AND json_extract(payload, '$.name') = ?", agent, name);
-    if (open) no(409, `an add of ${agent}:${name} is already in progress (request #${open.id})`);
+    if (open) no(409, `an add or login of ${agent}:${name} is already in progress (request #${open.id})`);
     const off = host ? addHostProblem(s, host) : null;
     if (off) no(409, off);
-    const row = board(s, "account-add", { agent, name, project, ...(dir ? { dir } : {}), ...(host ? { host } : {}), by: "board" }, { project });
+    const row = board(s, "account-add", { agent, name, project, ...(dir ? { dir } : {}), ...(host ? { host } : {}), ...(relogin ? { relogin: true } : {}), by: "board" }, { project });
     cache.at = 0; // the open add shows on the next board read, not ~2s later
     return paused(s, { project }) ? json(202, { ok: true, id: Number(row.id), queued: true }) : row;
   });

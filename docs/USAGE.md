@@ -547,7 +547,7 @@ connection but adds no login: anyone on your tailnet can still open the board. W
 the boards keep running on plain HTTP and one Studio card names both fixes; it clears once a certificate is fetched or
 the setting is `off` again.
 
-The header title reads `dev-studio / <name> ▾` and the project name in it is a menu: it lists every project on this host, each a link to that project's own board on the host name you used; a project whose board is not running is greyed and names the `bin/board/board.sh <project> --serve` that starts it. Only the GitHub logo after the title opens GitHub.
+The header title reads `dev-studio / <name> ▾` and the project name in it is a menu: it lists every project on this host, each a link to that project's own board on the host name you used; a project whose board is not running is greyed and names the `bin/board/board.sh <project> --serve` that starts it. Only the GitHub logo after the title opens GitHub. On a phone (600 px wide or less) the header is two rows: the project name, the GitHub logo and icon-only Studio (💬), Feedback (✎) and Settings (⚙) buttons, then one small line that starts with `dev-studio ·`; the Feedback button is not shown there while feedback is off, and the all-projects board keeps `Studio · <name>` on its Studio buttons.
 
 ```sh
 bin/board/board.sh name:your-app --serve           # the wish; prints the 127.0.0.1 and tailnet URLs
@@ -1185,7 +1185,12 @@ used (a removed one too) are refused. An add that is not logged in within 30 min
 On the board, **Add account** asks for the agent, a name and an optional existing folder.
 
 **Log an account in again.** When an account's login ends, its **login ended** card points here.
-`ds account login <account|label>` (`--agent <agent>` for a Codex account) opens the same login terminal as an
+On the board, press **Log in again** on its row: in the Accounts section (the full-screen chat's account panel
+too) or in the **State** column of **Settings → Accounts**. The steps show where Add account's do: open the
+link, paste the code, and the block ends `logged in again`. While it runs the button reads **logging in…** and
+jumps to those steps; after a failure it can be pressed again. The button shows for a login on main of an agent
+with a login command, on a project's board; elsewhere the row says to log in in a terminal.
+From a terminal, `ds account login <account|label>` (`--agent <agent>` for a Codex account) opens the same login terminal as an
 add and follows it the same way, but logs in in a scratch folder: the account's own folder changes only when the
 new login is that account's. Then the new credentials (and, for Claude, the `oauthAccount` entry of its
 `.claude.json`; for the `system` account, `~/.claude.json`) replace the old ones, the login-ended hold ends by
