@@ -178,12 +178,12 @@ test("a phone shows the squad switcher in the title and the role tabs under it, 
   } finally { await t.close(); }
 });
 
-test("on a computer the title starts with the squad switcher and names no role while the role tabs show it", async () => {
+test("on a computer the title starts with the squad switcher and shows no role while the role tabs show it", async () => {
   const t = await open(board(), pFix());
   try {
     await t.squadChat("alpha");
     await t.shows("alpha thinker says hi");
-    expect(t.d.querySelector(".chat-modal .mhd .chat-who")).toBeNull();
+    expect(t.d.querySelector(".chat-modal .mhd .chat-who").className).toBe("chat-who chat-who-typing");   // CSS shows it only while typing on a phone
     expect(t.d.querySelector(".chat-modal .mhd .chat-lead").nextElementSibling.className).toBe("chat-sw");
     expect(t.d.querySelector(".chat-modal .mhd").textContent).toStartWith("Chat · alpha ▾");
   } finally { await t.close(); }

@@ -913,7 +913,8 @@ back the chat. A list taller than the screen scrolls, with **+ Start squad** kep
 opens on the shown squad. Escape or a click elsewhere closes the list, not the panel.
 
 **Ask from the Chat panel.** For a squad (not the Studio, and not on the Overview tab, which has its own
-Questions box) the title has an **Ask** button right after the squad name and agent, boxed, full screen or on a phone. It opens the Questions page
+Questions box) the title has an **Ask** button right after the squad name and agent, in full screen and on a phone (the boxed
+chat on a computer has none). It opens the Questions page
 for that squad in front of the chat, with the ask box on top set to the member you were chatting with. A
 badge on the button counts the squad's answers you have not seen. Escape returns to the chat.
 
@@ -924,6 +925,8 @@ screen, so there is no button. While the chat or another popup is open on a phon
 does not scroll; closing it puts you back at the same place.
 With the keyboard up on a phone, the message box stops at about a fifth of the visible screen (2 to 6
 lines, about 3 on a small one) and scrolls inside itself, so Send and the buttons under it stay on screen.
+The chat is compact while you type: the member tabs, **Ask**, `Chat ·` and the agent name hide, the title reads
+`<squad> ▾ · <member>`, and a folded question line takes one line. Closing the keyboard brings them back.
 
 **On a phone: add the board to the Home Screen.** Open the board in Safari and pick Share › Add to Home
 Screen. It is offered under the project's name with the dark `>_` icon, and opens as its own app, without

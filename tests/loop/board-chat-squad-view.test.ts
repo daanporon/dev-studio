@@ -92,7 +92,7 @@ test("the title keeps the squad's actions by its name and the view buttons after
     const order = () => t.all(".chat-modal .mhd :is(.chat-swlabel, .chat-askbtn, .squad-menu, .sp, .chat-panelbtn, .chat-fullbtn, .mclose)")
       .filter((x) => !x.closest('[role="menu"]'))
       .map((x) => ["chat-swlabel", "chat-askbtn", "squad-menu", "sp", "chat-panelbtn", "chat-fullbtn", "mclose"].find((c) => x.classList.contains(c)));
-    expect(order()).toEqual(["chat-swlabel", "chat-askbtn", "sp", "chat-fullbtn", "mclose"]);   // windowed
+    expect(order()).toEqual(["chat-swlabel", "sp", "chat-fullbtn", "mclose"]);   // windowed: no Ask
     await t.click(t.$(".chat-fullbtn"));
     expect(order()).toEqual(["chat-swlabel", "chat-askbtn", "squad-menu", "sp", "chat-panelbtn", "chat-fullbtn", "mclose"]);
     expect(t.$(".chat-modal .mhd .chat-swlabel").getAttribute("title")).toBe("alpha");
@@ -676,6 +676,16 @@ test("Ask opens Questions for the shown squad over the chat with the shown membe
   } finally { await t.close(); }
 });
 
+test("Ask shows full screen and on a phone, not in the windowed chat on a computer", async () => {
+  for (const [media, full, has] of [[{}, false, false], [{}, true, true], [{ phone: true, wide: false }, false, true]] as const) {
+    const t = await open(media, { "chat:full": full });
+    try {
+      await t.squadChat("alpha");
+      expect(!!t.$(".chat-modal .chat-askbtn")).toBe(has);
+    } finally { await t.close(); }
+  }
+});
+
 test("Ask badges the shown squad's unseen answers until they are seen; the panel button is a ◨ toggle", async () => {
   const t = await open();
   try {
@@ -683,12 +693,12 @@ test("Ask badges the shown squad's unseen answers until they are seen; the panel
     let unseen = [{ id: 1 }];
     t.w.fetch = async (u: string, o: any) => String(u).startsWith("api/asked?") && String(u).includes("squad=alpha")
       ? { ok: true, status: 200, json: async () => ({ asked: unseen }) } : real(u, o);
-    await t.squadChat("alpha");   // the windowed chat has Ask too
+    await t.squadChat("alpha");
+    await t.click(t.$(".chat-fullbtn"));
     await t.until(() => t.$(".chat-askbtn .msg-badge")?.textContent === "1", "the badge");
     unseen = [];
     t.w.__streams[0].onmessage({ data: '{"kind":"asked_cleared","project":"fixture"}' });
     await t.until(() => !t.$(".chat-askbtn .msg-badge"), "the badge gone");
-    await t.click(t.$(".chat-fullbtn"));
     const fold = () => t.$(".chat-panelbtn");
     for (const shown of [true, false]) {
       expect(fold().textContent).toBe("◨");
