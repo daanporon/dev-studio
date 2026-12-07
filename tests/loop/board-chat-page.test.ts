@@ -310,6 +310,22 @@ test("crew-terminal-access U5: a send is shown once: pending at the bottom, then
   expect(p.mod.chatRows([{ role: "user", from: "operator", text: "next", at: T }], [{ id: 9, text: "next", at: T + 500, state: "sent" }]).map((r: any) => !!r.send)).toEqual([false, true]);
 });
 
+test("install-herdr U16: a cancelled or failed resend keeps its own row, with Edit", () => {
+  const turns = [{ role: "user", from: "operator", text: "next", at: T }];
+  const sent = { id: 1, text: "next", at: T - 30, state: "turn started", done_at: T, why: null };
+  for (const state of ["cancelled", "failed"]) {
+    const sends = [sent, { id: 2, text: "next", at: T - 10, state, done_at: T + 5, why: null }];
+    const p = panel(); p.render();
+    expect(p.mod.chatRows(turns, sends).map((r: any) => r.send ? r.send.id : "turn")).toEqual(["turn", 2]);
+    p.setData({ agent: "claude", source: "transcript", turns, sends, working: false });
+    const root = p.render();
+    expect(rowsOf(root)).toHaveLength(2);
+    const ctls = nodes(root).filter((m) => m.values.some((v: any) => typeof v === "function" && v.name === "ChatFailCtl"));
+    expect(ctls).toHaveLength(1);
+    expect(typeof ctls[0].values.at(-1)).toBe("function");   // its edit handler
+  }
+});
+
 test("install-herdr U12: a queued resend is not hidden by the turn of the copy that got through", () => {
   const p = panel();
   p.render();

@@ -3167,11 +3167,11 @@ function chatTools(t) {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 // The rows, oldest first: the turns, a date line where the day changes, and each send that is not yet an
-// operator turn, unless it is delivered or failed and older than the whole window (it scrolled out with its
-// turn). A queued send is never matched to a turn. Others are matched by text, each turn once, never one
-// more than 60 s before the send was typed (delivered) or made. A delivered send (sent, turn started, not taken)
-// sits among the turns at its typed time (done_at), before the first later turn; a queued or failed one,
-// or one typed after the newest turn, sits at the bottom.
+// operator turn, unless it is not queued and older than the whole window (it scrolled out). Only a delivered
+// send (sent, turn started, not taken) is matched to a turn: by text, each turn once, never one more than
+// 60 s before the send was typed. A queued, failed or cancelled one keeps its own row. A delivered send
+// sits among the turns at its typed time (done_at), before the first later turn; the others, and one typed
+// after the newest turn, sit at the bottom.
 function chatRows(turns, sends) {
   const norm = (s) => String(s ?? "").replace(/\s+/g, " ").trim(), used = new Set(), rows = [];
   // Newest send first, each taking the newest unclaimed operator turn with its text since then, so a
@@ -3180,11 +3180,11 @@ function chatRows(turns, sends) {
   const pair = new Map();
   const order = sends.map((x, k) => [x, k]).sort((p, q) => ((q[0].at ?? 0) - (p[0].at ?? 0)) || (q[1] - p[1])), left = new Set();
   const delivered = (x) => x.state === "sent" || x.state === "turn started" || x.state === "not taken";
-  const typedAt = (x) => (delivered(x) ? x.done_at : null) ?? x.at;
+  const typedAt = (x) => x.done_at ?? x.at;
   for (const [x] of order) {
     let i = -1;
     const since = typedAt(x);
-    for (let k = turns.length - 1; k >= 0 && x.state !== "queued"; k--) {
+    for (let k = turns.length - 1; k >= 0 && delivered(x); k--) {
       const t = turns[k];
       if (!used.has(k) && t.from === "operator" && t.via !== "terminal" && norm(t.text) === norm(x.text) && (t.at == null || since == null || t.at >= since - 60)) { i = k; break; }
     }
@@ -3193,7 +3193,7 @@ function chatRows(turns, sends) {
   const oldest = turns.find((t) => t.at != null)?.at;
   const pending = sends.filter((x) => left.has(x)).filter((x) => x.state === "queued" || oldest == null || typedAt(x) == null || typedAt(x) >= oldest);
   // A delivered send (sent, turn started, not taken) with no operator turn goes in at the time the loop typed it
-  // (done_at), before the first turn whose time is later; queued and failed ones, and any with no such time, stay at the bottom.
+  // (done_at), before the first turn whose time is later; queued, failed and cancelled ones, and any with no such time, stay at the bottom.
   const placed = pending.filter((x) => delivered(x) && x.done_at != null)
     .sort((p, q) => p.done_at - q.done_at);
   const rest = pending.filter((x) => !placed.includes(x));
