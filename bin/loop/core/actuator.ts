@@ -38,6 +38,7 @@ import { join } from "node:path";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { actionBlock, actionTargets, actionVersion, deferredMail, paused, version, resumeAction, startBlock, actionStartSent, gateBlock, type ActivityGate, removalStep } from "../pause/pause.ts";
 import { outside, sender } from "../messages/coordinator.ts";
+import { herdrIdle } from "../squad/contract-terminal.ts";
 import { driverModule } from "../drivers/index.ts";
 import { startIdentity } from "./whoami.ts";
 import { startedOn, type ContractSeat, type Driver, type Member, type Seat, type Squad, type StartMeta } from "../drivers/types.ts";
@@ -896,7 +897,7 @@ export class LoopActuator implements Actuator {
         // Before the launch only: a replay that found its own terminal is past it, as the fence (U35).
         const f0 = olds.length && !t ? fenced() : null;
         if (f0) return f0;
-        const busy = olds.length && !t && gone !== "1" ? await this.oldBusy(store, k, olds, o) : null;
+        const busy = olds.length && !t && gone !== "1" ? await this.oldBusy(store, k, req.env.DS_BACKEND, olds, o) : null;
         if (busy) {
           store.db.run("UPDATE orca_calls SET state = 'busy', result = ? WHERE retry_id = ?", [JSON.stringify({ busy }), retry]);
           return { ok: false, error: `agent_busy: ${busy}; refusing to start a second session`, busy: true };
@@ -936,16 +937,22 @@ export class LoopActuator implements Actuator {
   }
 
   // U37: why an old loop terminal in a start's folder may hold an agent mid-turn, or null when none may. With `state`
-  // native the backend's `agent.state` answers `working`; with `state` none the terminal printed within the loop's
+  // native the backend's `agent.state` answers `working` (herdr's `idle` is checked, herdrIdle); with `state` none the terminal printed within the loop's
   // quiet window (`chat_quiet_s`, as member-ready.ts reads busy). A read that fails counts as busy (fail closed), as
   // Orca's guard refuses on an unreadable ps; a terminal gone since the list (`not_found`) or back at its shell has none.
-  private async oldBusy(store: Store, k: Contracted, olds: Terminal[], o: CallAt): Promise<string | null> {
+  private async oldBusy(store: Store, k: Contracted, backend: string | undefined, olds: Terminal[], o: CallAt): Promise<string | null> {
     const quiet = limitInt(store, o.project, "chat_quiet_s", 10);
     for (const t of olds.filter((x) => x.at_shell !== true)) {
       if (k.caps.state === "native") {
         const s = await k.backend.call("agent.state", { id: t.id });
         if (!s.ok && s.error.code !== "not_found") return `could not read the agent state of terminal ${t.id} (${s.error.message})`;
         if (s.ok && s.state === "working") return `terminal ${t.id} in ${t.cwd} has an agent mid-turn`;
+        if (backend === "herdr" && s.ok && s.state === "idle") {
+          const lo = await k.backend.call("terminal.last_output", { id: t.id });
+          if (!lo.ok && lo.error.code !== "not_found") return `could not read the last output of terminal ${t.id} (${lo.error.message})`;
+          const screen = await k.backend.call("terminal.read", { id: t.id, screen: true });
+          if (herdrIdle(screen, lo.ok ? lo.at : null, o.at, quiet) === "working") return `terminal ${t.id} in ${t.cwd} may have an agent mid-turn`;
+        }
       } else {
         const lo = await k.backend.call("terminal.last_output", { id: t.id });
         if (!lo.ok && lo.error.code !== "not_found") return `could not read the last output of terminal ${t.id} (${lo.error.message})`;

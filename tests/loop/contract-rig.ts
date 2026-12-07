@@ -44,7 +44,8 @@ const reconcilers = await load<Reconciler>(DIRS.reconcilers);
 const system: Picker = async () => ({ agent: "claude", model: "opus", effort: null, account: "system" });
 
 export type Rig = Awaited<ReturnType<typeof rig>>;
-export async function rig(caps: Partial<Capabilities> = {}, o: { extra?: Reconciler[] } = {}) {
+export async function rig(caps: Partial<Capabilities> = {}, o: { extra?: Reconciler[]; backend?: string } = {}) {
+  const on = o.backend ?? "tmux";
   const d = mkdtempSync(join(tmpdir(), "zzcontract-")); temps.push(d);
   const state = join(d, "state"), repo = join(d, "repo"), home = join(d, "home");
   cpSync(FIXTURE, state, { recursive: true });
@@ -99,10 +100,10 @@ export async function rig(caps: Partial<Capabilities> = {}, o: { extra?: Reconci
   loop.boot(T);
   let at = T;
   const tick = async (n = 1, step = 5) => { for (let i = 0; i < n; i++) { at += step; await loop.tick(at); await act.drain(); } };
-  s.upsert("projects", { label: "fx" }, { doc: JSON.stringify({ ...JSON.parse(String(s.get("projects", { label: "fx" })?.doc ?? "{}")), studio_backend: "tmux" }), observed_at: T });   // U57: the Studio's backend
-  studioOn(s, "fx", "tmux", T);   // U54: one backend per project
+  s.upsert("projects", { label: "fx" }, { doc: JSON.stringify({ ...JSON.parse(String(s.get("projects", { label: "fx" })?.doc ?? "{}")), studio_backend: on }), observed_at: T });   // U57: the Studio's backend
+  studioOn(s, "fx", on, T);   // U54: one backend per project
   s.want("squad", `fx/${SQ}`, "running", { payload: { repo: `path:${repo}`, type: "feature" },
-    fill: { repo: `path:${repo}`, type: "feature", backend: "tmux", worktree_provider: "git" }, by: "test" });
+    fill: { repo: `path:${repo}`, type: "feature", backend: on, worktree_provider: "git" }, by: "test" });
   return { s, orca, fake, act, loop, tick, now: () => at, d, repo, killed, acted, walks: () => walks, orcaReads: () => reads,
     failWalk: (on: boolean) => { walkFails = on; } };
 }

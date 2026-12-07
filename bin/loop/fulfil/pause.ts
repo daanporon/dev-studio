@@ -140,7 +140,7 @@ async function contractSend(c: ContractSeat, id: string, text: string): Promise<
 async function contractClose(c: ContractSeat, wt: string, id: string, recorded: string[], quiet: number, now: number): Promise<Out> {
   const path = localPath(wt)?.replace(/\/+$/, "");
   if (!path) return said({ ok: false, error: `${wt} is no local worktree` });
-  const here = await folderNow(c, path);
+  const here = await folderNow(c, path, now, quiet);
   if ("error" in here) return said({ ok: false, error: here.error });
   // Stricter than the duplicate guard's busy (fulfil/duplicate.ts): any state but idle or done, as closeSafe.
   const busy = (t: TerminalNow) => t.state ? t.state !== "idle" && t.state !== "done" : t.out != null && now - t.out < quiet;

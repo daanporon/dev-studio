@@ -5,6 +5,9 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { walkReality } from "../../bin/loop/core/decide.ts";
 import { view } from "../../bin/loop/squad/member-state.ts";
 import { readState } from "../../bin/loop/observers/contract.ts";
+import { folderNow, herdrIdle } from "../../bin/loop/squad/contract-terminal.ts";
+import { fakeContract } from "../../bin/loop/fakes/contract.ts";
+import type { ContractSeat } from "../../bin/loop/drivers/types.ts";
 import { wake, type Wake } from "../../bin/loop/pause/wake.ts";
 import type { Row } from "../../bin/loop/core/store.ts";
 import type { Reconciler } from "../../bin/loop/core/plugins.ts";
@@ -29,6 +32,65 @@ describe("readState: what the loop reads for a terminal on a backend with no nat
     expect(readState({ ...base, tail: "❯ half a line" })).toBe("unknown");
     expect(readState({ ...base, tail: "$ " })).toBe("unknown");
     expect(readState({ ...base, walk: "unknown" })).toBe("unknown");
+  });
+});
+
+describe("readState: herdr's idle is checked, not final", () => {
+  const base = { native: "idle", out: 40, transcript: 40, tail: "❯ ", walk: "running", now: 100, quiet: 10 };
+  const busy = "✻ Thinking… (esc to interrupt)\n❯ ";
+  test("a working screen reads working on herdr, idle on orca-lite", () => {
+    expect(readState({ ...base, backend: "herdr", tail: busy })).toBe("working");
+    expect(readState({ ...base, backend: "orca-lite", tail: busy })).toBe("idle");
+  });
+  test("an ended turn reads done, fresh output working", () => {
+    expect(readState({ ...base, backend: "herdr", ended: true })).toBe("done");
+    expect(readState({ ...base, backend: "orca-lite", ended: true })).toBe("idle");
+    expect(readState({ ...base, backend: "herdr", out: 95 })).toBe("working");
+  });
+  test("with nothing against it the idle stands, never unknown", () => {
+    expect(readState({ ...base, backend: "herdr" })).toBe("idle");
+    expect(readState({ ...base, backend: "herdr", tail: "a screen nobody knows" })).toBe("idle");
+    expect(readState({ ...base, backend: "herdr", walk: "unknown" })).toBe("idle");
+  });
+  test("native working and waiting are returned at once on both", () => {
+    for (const backend of ["herdr", "orca-lite"]) {
+      expect(readState({ ...base, backend, native: "working", ended: true })).toBe("working");
+      expect(readState({ ...base, backend, native: "waiting" })).toBe("waiting");
+    }
+  });
+});
+
+describe("a herdr squad's idle is checked where the loop reads and closes", () => {
+  const MARK = "✻ Thinking… (esc to interrupt)";
+  test("the observer reads a member and a stray with a working screen as working", async () => {
+    const r = await rig({ state: "native" }, { backend: "herdr" });
+    await startLead(r);
+    const b = await startMember(r, "builder", "u8");
+    const own = term(r, b);
+    const made = await r.fake.call("terminal.create", { cwd: pathOf(b), label: "shell", env: {} });
+    if (!made.ok) throw new Error(made.error.message);
+    for (const x of [own, r.fake.terms.get(made.terminal.id)!]) { x.lines.push(MARK); x.state = "idle"; }
+    await r.tick();
+    expect(worker(r.s, b)?.state).toBe("working");
+    for (const handle of [own.t.id, made.terminal.id])
+      expect(JSON.parse(String(r.s.get("observed_terminals", { project: "fx", handle })?.doc)).state).toBe("working");
+  }, LONG);
+  test("the re-read before a close says working for it, idle only on a quiet screen", async () => {
+    const fake = fakeContract({ state: "native" }, { now: () => 40 });
+    const made = await fake.call("terminal.create", { cwd: "/w", label: "x", env: {} });
+    if (!made.ok) throw new Error(made.error.message);
+    const x = fake.terms.get(made.terminal.id)!;
+    x.state = "idle";
+    const seat = { backend: "herdr", caps: fake.caps, ask: fake.call.bind(fake) } as unknown as ContractSeat;
+    const state = async () => { const t = await folderNow(seat, "/w", 100, 10); return Array.isArray(t) ? t[0]?.state : t.error; };
+    expect(await state()).toBe("idle");
+    x.lines.push(MARK);
+    expect(await state()).toBe("working");
+  });
+  test("an unreadable screen is working, a gone terminal idle", () => {
+    expect(herdrIdle({ ok: false, error: { code: "failed", message: "no" } }, null, 100, 10)).toBe("working");
+    expect(herdrIdle({ ok: false, error: { code: "not_found", message: "no" } }, null, 100, 10)).toBe("idle");
+    expect(herdrIdle({ ok: true, text: "❯ " }, 95, 100, 10)).toBe("working");
   });
 });
 
