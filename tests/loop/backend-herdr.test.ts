@@ -14,7 +14,7 @@ import { dirname, join } from "node:path";
 import { KEYS, checked } from "../../bin/backend/contract.ts";
 import {
   HERDR_CAPS, HERDR_PROTOCOL, agentState, fetchHerdr, groupKey, herdrBackend, herdrConfig, herdrKey, metaTokens,
-  herdrBin, herdrPinnedDir, herdrSessionDir, linkHerdrSession, projectHerdr, rpc, startHerdr, tail, tokensMeta,
+  herdrBin, herdrPinnedDir, herdrSessionDir, linkHerdrSession, projectHerdr, rpc, startHerdr, stopHerdr, tail, tokensMeta,
 } from "../../bin/backend/herdr.ts";
 import { hasInputBox, inputBoxHolds } from "../../bin/backend/screen.ts";
 import { contracts } from "../../bin/loop/squad/contracts.ts";
@@ -498,7 +498,9 @@ if ("skip" in got) {
         const c = await again.call("terminal.create", { cwd: dir, label: "lead", group: "sq" });
         if (!c.ok) throw new Error(c.error.message);
         expect(again.server()).not.toBeNull();
-        await stopServer(again.server()!.handle);
+        // `ds up` stops a project's server by its state root, through herdr's own server.stop.
+        expect(await stopHerdr(stateRoot, project)).toBe(true);
+        expect(await again.call("terminal.list", {})).toEqual({ ok: true, terminals: [] });
       } finally { await stop().catch(() => {}); }
     }, 60_000);
 

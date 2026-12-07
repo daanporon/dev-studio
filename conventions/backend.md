@@ -267,6 +267,8 @@ runs a squad on it through `projectHerdr` (U16c, below), on a trial project only
   downloads it into `herdrPinnedDir()`, `$XDG_DATA_HOME` (else `~/.local/share`)`/dev-studio/herdr/<version>/herdr`,
   and touches nothing else (no PATH entry, no `herdr integration install`). The loop's binary is
   `herdrBin()` (`bin/backend/herdr-bin.ts`): `DS_HERDR_BIN`, else that install, else `herdr` on PATH.
+  `ds up` installs the pinned release when that would be a herdr on PATH, and stops a project's server of another
+  protocol (`stopHerdr`); `ds doctor` checks the binary's version and names such a server.
 - **Its server.** `startHerdr({bin, dir, name})` writes `<dir>/config.toml`, starts `herdr server` through
   `server-unit.ts` and waits for an answer on `<dir>/herdr.sock`. The server runs in its own session
   (`HERDR_SESSION=ds-<name>`, `HERDR_SOCKET_PATH`, `HERDR_CONFIG_PATH`), apart from any herdr the

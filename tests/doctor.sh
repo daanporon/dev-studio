@@ -36,9 +36,9 @@ answer() {
     const { Loop } = await import(root + "/bin/loop/core/tick.ts");
     const { FakeBackend } = await import(root + "/bin/loop/fakes/orca.ts");
     const { doctor } = await import(root + "/bin/loop/fulfil/doctor.ts");
-    const { defaultDeps } = await import(root + "/bin/lib/host-checks.ts");
+    const { bunRun, defaultDeps } = await import(root + "/bin/lib/host-checks.ts");
     const s = open(process.env.DS_STATE_ROOT);
-    const deps = { ...defaultDeps(), run: async () => ({ rc: 0, out: process.env.GH_OUT ?? "Logged in", err: "" }), disks: () => [{ path: "/", total_kb: 100, free_kb: 60 }] };
+    const deps = { ...defaultDeps(), run: async (cmd, o) => cmd[1] === "--version" ? bunRun(cmd, o) : { rc: 0, out: process.env.GH_OUT ?? "Logged in", err: "" }, disks: () => [{ path: "/", total_kb: 100, free_kb: 60 }] };
     const f = doctor({ deps, roots: [] });
     const act = new LoopActuator({ orca: new FakeBackend(), fulfillers: [f] });
     const loop = new Loop(s, { observers: [], reconcilers: [f] }, act, { projects: () => [] });
@@ -110,15 +110,24 @@ sql "UPDATE health SET pid = $$" >/dev/null
 # A main host whose only project is on herdr, with no orca on the loop's PATH: a herdr backend row, no orca row.
 NO="$S/looppath-noorca"; mkdir -p "$NO"
 for t in git bun gh jq crontab; do ln -s "$LP/$t" "$NO/$t"; done
-printf '#!/bin/sh\nexit 0\n' > "$NO/herdr"; chmod +x "$NO/herdr"
+printf '#!/bin/sh\necho herdr 0.8.0\n' > "$NO/herdr"; chmod +x "$NO/herdr"
+export XDG_DATA_HOME="$S/data"   # no pinned herdr install but the one made below
 sql "INSERT INTO projects (label, doc, observed_at) VALUES ('zzherd', '{\"studio_backend\":\"herdr\"}', 1)"
 ( doctor_cli --wait 30; echo "$rc" > "$S/rc5"; echo "$out" > "$S/out5" ) &
 cli=$!
 answer "$NO"
 wait "$cli"
-ck "herdr only: exit 0" "$(cat "$S/rc5")" "0"
-has "herdr only: a herdr row" "$(cat "$S/out5")" "herdr found"
-ck "herdr only: no orca row" "$(grep -ci 'orca' "$S/out5" || true)" "0"
+ck "another herdr: exit 1" "$(cat "$S/rc5")" "1"
+has "another herdr: names both versions" "$(cat "$S/out5")" "herdr 0.8.0 at $NO/herdr, dev-studio needs 0.9.5"
+has "another herdr: the install fix" "$(cat "$S/out5")" "fix: bun bin/backend/herdr.ts install"
+ck "herdr only: no orca row" "$(grep -cE 'orca (answers|is not|status|gave)' "$S/out5" || true)" "0"
+mkdir -p "$S/data/dev-studio/herdr/0.9.5"; cp "$NO/herdr" "$S/data/dev-studio/herdr/0.9.5/herdr"
+( doctor_cli --wait 30; echo "$rc" > "$S/rc6"; echo "$out" > "$S/out6" ) &
+cli=$!
+answer "$NO"
+wait "$cli"
+ck "pinned herdr: exit 0" "$(cat "$S/rc6")" "0"
+has "pinned herdr: the row passes" "$(cat "$S/out6")" "herdr 0.9.5 (the pinned release)"
 sql "DELETE FROM projects WHERE label = 'zzherd'"
 
 # U3 — main with an accepted side host whose link is down: one block for it, `link down`, and the command still answers.
