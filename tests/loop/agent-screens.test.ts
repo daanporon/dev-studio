@@ -2,7 +2,8 @@
 // The fixtures in tests/fixtures/screens are `tmux capture-pane` captures (escape codes stripped; ids and a
 // folder made generic): codex 0.167 and muse 1.4.25, 2026-12-01. Muse's working screen is not captured: its
 // login on this host answered a billing 402 before any work began, so Muse reads working from moved output
-// alone (readState's `chat_quiet_s` rule); a later capture adds it.
+// alone (readState's `chat_quiet_s` rule); a later capture adds it. claude-trust-folder and
+// claude-bypass-warning are the tmux backend's `terminal.read` of claude 2.1.337, 2026-12-07.
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -43,6 +44,10 @@ test("a menu: Codex's update notice is skipped and its trust prompt answered; Mu
   expect(menu(codex, "codex-trust-menu")).toBe("1");
   for (const n of ["codex-idle", "codex-working", "codex-limit", "muse-idle", "muse-billing", "shell-after-crash"]) expect(menu(codex, n)).toBeNull();
   for (const n of ["codex-update-menu", "codex-trust-menu", "muse-idle"]) { expect(menu(muse, n)).toBeNull(); expect(menu(claude, n)).toBeNull(); }
+});
+
+test("Claude's unnumbered folder-trust and Bypass Permissions screens get no answer", () => {
+  for (const n of ["claude-trust-folder", "claude-bypass-warning"]) expect([n, menu(claude, n)]).toEqual([n, null]);
 });
 
 test("a limit notice marks the account limited, only on its own agent's screen", () => {

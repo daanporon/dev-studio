@@ -88,6 +88,14 @@ describe("memberReady", () => {
     expect(why(dialog, "codex")).toBe("idle");
   });
 
+  test("Claude 2.1.337's folder-trust and Bypass Permissions screens hold the member", () => {
+    for (const n of ["claude-trust-folder", "claude-bypass-warning"]) {
+      const s = idle();
+      set(s, { tail: readFileSync(join(ROOT, "tests", "fixtures", "screens", `${n}.txt`), "utf8").trimEnd() });
+      expect([n, ready(s).why]).toEqual([n, "a dialog is open"]);
+    }
+  });
+
   test("a known menu with its option selected is named a menu, not a draft or a dialog", () => {
     for (const tail of [
       "What do you want to do?\n\n❯ 1. Stop and wait for limit to reset\n  2. Upgrade\n\nEnter to confirm · Esc to cancel\n",
