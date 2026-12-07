@@ -2,7 +2,8 @@
 // runs. compound-engineering once per owner of each Claude account's real plugins/, no-mistakes, the
 // optional lavish, the user-skill links per account, the Muse copies and the Codex wiring; --check reads
 // only. Same flags, output and writes as the shell version it replaced.
-import { lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync } from "node:fs";
+import { copyFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { ROOT, writeErr, writeOut } from "../lib/shared";
 import { accountSkillsCheck, accountSkillsScan, claudeSkillAccounts, ROLE_OPTIONAL_USER_SKILLS, ROLE_USER_SKILLS } from "../lib/account-skills";
@@ -259,6 +260,43 @@ async function curlSh(url: string): Promise<number> {
   return src !== 0 ? src : crc;
 }
 
+/** The installer ships only the binary: put its skill in ~/.claude/skills when missing, from `skill install`
+ *  (v1.110.0+) or else the installed release's SKILL.md. Never replaces one; a failure only warns. */
+async function installNmSkill(): Promise<void> {
+  const dest = join(HOME(), ".claude", "skills", "no-mistakes", "SKILL.md");
+  if (isFile(dest)) return;
+  const done = (how: string) => out(`-> no-mistakes skill: installed (${how})`);
+  const fail = (why: string) => err(`install-skills: no-mistakes skill not installed — ${why}; run 'no-mistakes init' in a repo, or copy skills/no-mistakes/ from https://github.com/kunchenguid/no-mistakes into ~/.claude/skills`);
+  const dir = process.env.NO_MISTAKES_INSTALL_DIR;
+  const bin = which("no-mistakes") ?? (dir ? which(join(dir, "no-mistakes")) : null) ?? which(join(HOME(), ".no-mistakes", "bin", "no-mistakes"));
+  if (bin === null) return fail("no 'no-mistakes' binary found");
+  // CLAUDE_CONFIG_DIR unset: the skill belongs in ~/.claude/skills, where the account links point.
+  await capture([bin, "skill", "install"], { env: { CLAUDE_CONFIG_DIR: undefined } });
+  if (isFile(dest)) return done("no-mistakes skill install");
+  const version = (await capture([bin, "--version"])).out.match(/\bv\d+\.\d+\.\d+/)?.[0];
+  if (!version) return fail("'no-mistakes --version' named no version");
+  const url = `https://raw.githubusercontent.com/kunchenguid/no-mistakes/${version}/skills/no-mistakes/SKILL.md`;
+  let tmp = "";
+  try {
+    tmp = mkdtempSync(join(tmpdir(), "nm-skill-"));
+    const got = join(tmp, "SKILL.md");
+    // --max-time: the side loop runs install-skills under a timeout.
+    const { rc } = await capture(["curl", "-fsSL", "--max-time", "60", "-o", got, url]);
+    if (rc !== 0 || !isFile(got)) return fail(`could not download ${url}`);
+    const front = readFileSync(got, "utf8").match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? "";
+    if (!/^name:[ \t]*no-mistakes[ \t\r]*$/m.test(front)) return fail(`${url} is not the no-mistakes skill`);
+    mkdirSync(dirname(dest), { recursive: true });
+    // Rename into place: a half-written SKILL.md would count as present and never be repaired.
+    copyFileSync(got, `${dest}.tmp`);
+    renameSync(`${dest}.tmp`, dest);
+    done(`downloaded ${version}`);
+  } catch (e) {
+    fail(`could not write ${dest} (${(e as Error).message})`);
+  } finally {
+    if (tmp !== "") rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
 export async function run(argv: string[]): Promise<number> {
   restoreBunEnv();
   let museOnly = false, codexOnly = false, check = false;
@@ -319,13 +357,14 @@ export async function run(argv: string[]): Promise<number> {
   if ((await curlSh(NM_INSTALLER)) !== 0) {
     err("install-skills: no-mistakes installer returned non-zero (often just a refused daemon restart while a pipeline runs — the binary usually installed). Re-run when idle if 'no-mistakes --version' fails.");
   }
+  await installNmSkill();
   // 3. lavish (optional): the Thinker's visual plan review; inline review works without it.
   out("-> lavish (optional, visual plan review)");
   if (which("npx") !== null) {
     if ((await inherit(["npx", "-y", "skills", "add", "kunchenguid/lavish-axi", "--skill", "lavish", "-g"])) !== 0) {
       err("install-skills: lavish skill install skipped (optional) — Thinker falls back to inline review");
     }
-  } else err("install-skills: 'npx' not found — skipping optional lavish (inline review still works)");
+  } else err("install-skills: 'npx' not found — skipping optional lavish (visual plan review; inline review still works). To add it, install Node.js (on a Mac: brew install node), then re-run bin/host/install-skills.sh");
 
   // 3b. Per account: enable compound-engineering (enabled state is per config dir) and link the user skills.
   out("-> Claude accounts");

@@ -265,5 +265,60 @@ rc=0; out="$(DS_STATE_ROOT="$TMP/codex-state" PATH="$STUB" BACKEND="$BACKEND_STU
 if [ "$rc" -eq 1 ]; then good; else bad "project Codex primary without CLI must fail: $out"; fi
 has "project override must be checked" "$out" "codex: CLI missing"
 
+# --- 9. a new machine: the no-mistakes skill lands in ~/.claude/skills ----------------------
+NSTUB="$TMP/nstub"; cp -a "$STUB" "$NSTUB"; rm -f "$NSTUB/curl" "$NSTUB/npx" "$NSTUB/no-mistakes"
+export NM_LOG="$TMP/nm.log" CURL_LOG="$TMP/curl.log" NM_SERVE="$TMP/served-skill.md"
+cat > "$NSTUB/curl" <<'EOF'
+#!/usr/bin/env bash
+echo "$*" >> "$CURL_LOG"
+dest=""; url=""
+while [ $# -gt 0 ]; do case "$1" in -o) dest="$2"; shift 2 ;; *) url="$1"; shift ;; esac; done
+case "$url" in */skills/no-mistakes/SKILL.md) [ -z "$dest" ] || cat "$NM_SERVE" > "$dest" ;; esac
+exit 0
+EOF
+cat > "$NSTUB/no-mistakes" <<'EOF'
+#!/usr/bin/env bash
+echo "${CLAUDE_CONFIG_DIR--unset-}|$*" >> "$NM_LOG"
+case "$*" in
+  --version) echo "no-mistakes version v1.106.1 (abc) 2026-01-01" ;;
+  "skill install")
+    [ -n "${NM_HAS_SKILL:-}" ] || { echo 'unknown command "skill"' >&2; exit 1; }
+    mkdir -p "$HOME/.claude/skills/no-mistakes"; echo from-binary > "$HOME/.claude/skills/no-mistakes/SKILL.md" ;;
+esac
+EOF
+chmod +x "$NSTUB/curl" "$NSTUB/no-mistakes"
+good_skill() { printf -- '---\nname: no-mistakes\ndescription: x\n---\nbody\n' > "$NM_SERVE"; }
+nm_run() { # <home name> [install-skills args…]
+  NH="$TMP/$1"; shift; mkdir -p "$NH/.claude"; NSKILL="$NH/.claude/skills/no-mistakes/SKILL.md"; : > "$NM_LOG"; : > "$CURL_LOG"
+  rc=0; out="$(CLAUDE_CONFIG_DIR="$TMP/elsewhere" DS_STATE_ROOT="$TMP/no-table" HOME="$NH" PATH="$NSTUB" BACKEND="$BACKEND_STUB" "$ROOT/bin/host/install-skills.sh" "$@" 2>&1)" || rc=$?
+}
+
+good_skill; nm_run nm-check --check
+has "new machine --check: repair is install-skills" "$(grep -A3 -F "skills: no-mistakes" <<<"$out")" "changes nothing): bin/host/install-skills.sh"
+hasnt "new machine --check: nothing to copy from" "$out" "copy each <name>/ directory"
+
+nm_run nm-download
+if [ "$rc" -eq 0 ]; then good; else bad "download: exits $rc, want 0: $out"; fi
+has "download: installed line" "$out" "-> no-mistakes skill: installed (downloaded v1.106.1)"
+if cmp -s "$NM_SERVE" "$NSKILL"; then good; else bad "download: SKILL.md not the served file"; fi
+has "download: the installed release's URL" "$(cat "$CURL_LOG")" "/no-mistakes/v1.106.1/skills/no-mistakes/SKILL.md"
+has "download: skill install runs without CLAUDE_CONFIG_DIR" "$(cat "$NM_LOG")" "-unset-|skill install"
+has "no npx: the Node line" "$out" "install Node.js (on a Mac: brew install node)"
+
+NM_HAS_SKILL=1 nm_run nm-binary
+has "skill install: installed line" "$out" "-> no-mistakes skill: installed (no-mistakes skill install)"
+hasnt "skill install: no download" "$(cat "$CURL_LOG")" "skills/no-mistakes/SKILL.md"
+
+echo '404: Not Found' > "$NM_SERVE"; nm_run nm-wrong
+if [ "$rc" -eq 0 ]; then good; else bad "wrong content: exits $rc, want 0: $out"; fi
+has "wrong content: not-installed line" "$out" "install-skills: no-mistakes skill not installed — "
+if [ ! -e "$NSKILL" ]; then good; else bad "wrong content: left a SKILL.md"; fi
+
+mkdir -p "$TMP/nm-present/.claude/skills/no-mistakes"; echo mine > "$TMP/nm-present/.claude/skills/no-mistakes/SKILL.md"
+good_skill; NM_HAS_SKILL=1 nm_run nm-present
+if [ "$(cat "$NSKILL")" = mine ]; then good; else bad "present skill was replaced"; fi
+hasnt "present skill: no skill step" "$out" "no-mistakes skill"
+if [ ! -s "$NM_LOG" ]; then good; else bad "present skill: binary was called: $(cat "$NM_LOG")"; fi
+
 echo "install-skills-accounts: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -96,6 +96,9 @@ Each project also picks a backend, and the host needs only what the backends in 
 - `tmux`: `tmux` on `PATH`.
 - `herdr`: its pinned release, installed with `bun bin/backend/herdr.ts install` in the clone.
 
+Optional: [Node.js](https://nodejs.org) (on a Mac: `brew install node`) for lavish, the visual plan
+review. Without it, plans are reviewed inline.
+
 ```sh
 git clone https://github.com/OWNER/dev-studio.git
 cd dev-studio
