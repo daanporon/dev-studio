@@ -1,5 +1,5 @@
 // screen.ts — a terminal screen read with its styles, as the plain text the backends that read one answer
-// (tmux's `capture-pane -e`, herdr's `pane.read` in `ansi` format).
+// (tmux's `capture-pane -e`, herdr's `pane.read` in `ansi` format), and the input box on such a screen.
 
 // U20b: a read without styles keeps Claude's grey prompt suggestion (`❯ mark the unit done`, drawn faint
 // with SGR 2), which then reads as typed text. Text drawn faint is dropped (a suggestion is not a draft)
@@ -28,4 +28,17 @@ export function plainScreen(raw: string): string {
 const MARKER_ROWS = 6;
 export function workingOnScreen(tail: string): boolean {
   return tail.replace(/\s+$/, "").split("\n").slice(-MARKER_ROWS).some((l) => /esc to interrupt/i.test(l));
+}
+
+const RULE = /^\s*[─━═-]{8,}\s*$/;
+const ruleRows = (lines: string[]): number[] => lines.flatMap((l, i) => (RULE.test(l) ? [i] : []));
+// U45b: whether the screen shows a program's input box (two rule lines); a shell does not.
+export const hasInputBox = (screen: string): boolean => ruleRows(screen.split("\n")).length >= 2;
+export function inputBoxHolds(screen: string, text: string): boolean {
+  const lines = screen.split("\n"), rules = ruleRows(lines);
+  if (rules.length < 2) return false;
+  const box = lines.slice(rules[rules.length - 2]! + 1, rules[rules.length - 1]!).join("\n");
+  if (/\[Pasted text #?\d*/.test(box)) return true;
+  const last = text.split("\n").map((l) => l.trim()).filter(Boolean).pop() ?? "";
+  return last !== "" && box.replace(/\s+/g, " ").includes(last.replace(/\s+/g, " ").slice(0, 60));
 }

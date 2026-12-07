@@ -290,9 +290,15 @@ runs a squad on it through `projectHerdr` (U16c, below), on a trial project only
   carries `ds_g`. Only panes with a `ds_id` are listed. Tokens are not restored after a herdr server
   restart, so the restored panes are not listed.
 - **Capabilities.** `parents: groups`, `state: native` (herdr's `agent_status`: `working` → working,
-  `blocked` → waiting, `idle` and `done` → idle, else unknown), `keys: native`, `turn_confirm: none`. A
-  send answers once herdr has taken the bytes. herdr's turn signal, `agent prompt --wait`, only works
-  for an agent herdr already recognises.
+  `blocked` → waiting, `idle` and `done` → idle, else unknown), `keys: native`, `turn_confirm: none`.
+  herdr's turn signal, `agent prompt --wait`, only works for an agent herdr already recognises.
+- **Submit.** On 0.9.5 `pane.send_text` writes raw bytes, so a newline in the text would submit it early,
+  while `pane.send_input` without `keys` sends a bracketed paste when the program asked for one. A submit
+  types with `send_input`, and so does a send without submit whose text holds a newline. `submit` then presses Enter (`pane.send_keys`) after the
+  screen settles (unchanged for a short interval, longer for long text). It then reads the input box (the
+  lines between the screen's last two rules): text still there gets one more Enter, and still there after
+  that fails with `typed but not submitted`. A send whose text already sits in the box presses Enter only.
+  A screen with no box (a shell, the launch line) gets a short pause before Enter and no checks.
 - **herdr's `idle` is checked.** It says idle for a screen it does not know, so the loop keeps that answer
   only when nothing else says otherwise: `esc to interrupt` on screen or output or transcript within
   `chat_quiet_s` reads working, a finished turn reads done (`readState`, `observers/contract.ts`). `working`
