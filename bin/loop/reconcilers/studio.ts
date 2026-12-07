@@ -14,7 +14,7 @@
 // board-actions-as-wishes U3: the Studio's skills after an update (reloadStudioSkills below). A Claude Studio is not
 // restarted by an update, so once an `update` request ends done with `skills` among its classes the loop types
 // `/reload-skills` into the adopted handle through wake() once studioReady() holds: one episode per request
-// (`reload-skills:<request id>`, cap 1), never while paused (wake's own rule), nothing for another agent or for a
+// (`reload-skills:<request id>`), never while paused (wake's own rule), nothing for another agent or for a
 // Studio session adopted after the request finished.
 //
 // studio-hung-agent-broken U2: the operator's Restart Studio (restartStudio below). The broken Studio's card
@@ -106,11 +106,11 @@ export function reloadStudioSkills(ctx: TickCtx): Action[] {
     if (res.ok !== true || !Array.isArray(res.classes) || !res.classes.includes("skills")) continue;
     if (adoptedAt(store, project, handle) > Number(r.done_at)) return [];
     if (!studioReady(store, project, now).ready) return [];
-    // A slash command has no ack to wait for: once its poke was made the request is served (wake's cap would
-    // otherwise raise an "unanswered" note for it).
+    // A slash command has no ack to wait for: once its poke was made the request is served. One held back
+    // (`unsent`) was not made, so it is asked again, up to wake()'s cap.
     const ep = store.get("episodes", { project, subject: v.wt, kind: "wake:reload-skills" });
-    if (ep?.episode_key === `reload-skills:${r.id}` && Number(ep.count ?? 0) >= 1) return [];
-    return wake(ctx, v.wt, "/reload-skills", "reload-skills", `reload-skills:${r.id}`, { handle, cap: 1 }).actions;
+    if (ep?.episode_key === `reload-skills:${r.id}` && ep.state !== "unsent") return [];
+    return wake(ctx, v.wt, "/reload-skills", "reload-skills", `reload-skills:${r.id}`, { handle }).actions;
   }
   return [];
 }
