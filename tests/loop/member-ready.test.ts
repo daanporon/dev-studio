@@ -42,6 +42,17 @@ describe("memberReady", () => {
     expect(ready(idle())).toEqual({ ready: true, why: "idle" });
   });
 
+  test("a terminal read by handle refuses while its state is working, and not without a state", () => {
+    const s = idle();
+    const term = (doc: Row) => s.upsert("observed_terminals", { project: "fx", handle: "h1" },
+      { wt: B, doc: { last_output_at: T - 600, unread: 0, ...doc }, tail: "│ ❯ │\n", tail_at: T - 30, gone_at: null, observed_at: T });
+    term({ state: "working" });
+    expect(ready(s, { handle: "h1" })).toEqual({ ready: false, why: "busy: working" });
+    expect(ready(s, { handle: "h1", interrupt: true }).ready).toBe(true);
+    term({});
+    expect(ready(s, { handle: "h1" })).toEqual({ ready: true, why: "idle" });
+  });
+
   test("each guard refuses with its own why", () => {
     const cases: [string, (s: Store) => void][] = [
       ["no live terminal", (s) => set(s, { gone_at: T - 5 })],

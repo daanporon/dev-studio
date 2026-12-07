@@ -299,6 +299,11 @@ runs a squad on it through `projectHerdr` (U16c, below), on a trial project only
   lines between the screen's last two rules): text still there gets one more Enter, and still there after
   that fails with `typed but not submitted`. A send whose text already sits in the box presses Enter only.
   A screen with no box (a shell, the launch line) gets a short pause before Enter and no checks.
+- **herdr's `idle` is checked.** It says idle for a screen it does not know, so the loop keeps that answer
+  only when nothing else says otherwise: `esc to interrupt` on screen or output or transcript within
+  `chat_quiet_s` reads working, a finished turn reads done (`readState`, `observers/contract.ts`). `working`
+  and `waiting` are taken at once. Before it closes a terminal (a stray, a second agent, a pause, a fresh
+  start's sweep) it asks the screen and the last output again. While the Studio off Orca reads working, the loop types nothing into it.
 - **`read`** is `pane.read` in `ansi` format. Text drawn faint is dropped and every other escape stripped
   (`bin/backend/screen.ts`, as on tmux), so Claude's grey prompt suggestion is not read as a draft.
 - **`last_output`** hashes the visible screen as `read` gives it and keeps the hash and the time it changed in pane tokens
