@@ -25,6 +25,7 @@
 //     `ds_oh`/`ds_oa`: the time is when a read first saw the change, not when the bytes arrived.
 // Tokens are not restored after a herdr server restart; the restored panes are new shells anyway
 // (`resume_agents_on_restore = false`), so they are not listed and the loop starts its members again.
+// projectHerdr closes them right after it starts a server (clearRestored), so a reboot leaves none behind.
 //
 // Capabilities: parents groups, state native (`agent_status`: working → working, blocked → waiting,
 // idle and done → idle, else unknown), keys native, turn_confirm none (a send answers when herdr took
@@ -39,7 +40,7 @@
 //
 // projectHerdr() is the loop's backend for a project (U16c): the server started on the first create.
 import { createHash, randomBytes } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -412,6 +413,57 @@ export async function linkHerdrSession(dir: string, session: string, env: Record
   } catch { /* best effort */ }
 }
 
+// herdr rebuilds the last layout when it starts, as new shells without our tokens: nothing lists them, so
+// nothing would close them. Close each such pane (its tab; only the pane where one of ours shares the tab),
+// then any workspace left with no pane. For a server just started only: on a running one an untokened pane
+// can be a create still writing its tokens. A failure goes to the server's log and fails nothing.
+export async function clearRestored(sock: string, dir: string): Promise<void> {
+  const note = (what: string, e: unknown): void => {
+    try { appendFileSync(join(dir, "server.log"), `ds: clearing restored shells: ${what}: ${e instanceof Error ? e.message : String(e)}\n`); }
+    catch { /* nowhere to say it */ }
+  };
+  const ask = async (method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> => {
+    const r = await rpc(sock, method, params);
+    if (r.error) throw new Error(`${r.error.code}: ${r.error.message}`);
+    return r.result ?? {};
+  };
+  const panes = async (): Promise<Pane[]> => ((await ask("pane.list")).panes ?? []) as Pane[];
+  try {
+    const all = await panes();
+    const ours = new Set(all.filter((p) => p.tokens?.ds_id).map((p) => p.tab_id));
+    const closed = new Set<string>();
+    for (const p of all) {
+      if (p.tokens?.ds_id || closed.has(p.tab_id)) continue;
+      const shared = ours.has(p.tab_id);
+      if (!shared) closed.add(p.tab_id);
+      await (shared ? ask("pane.close", { pane_id: p.pane_id }) : ask("tab.close", { tab_id: p.tab_id })).catch((e) => note(p.pane_id, e));
+    }
+    const used = new Set((await panes()).map((p) => p.workspace_id));
+    for (const w of ((await ask("workspace.list")).workspaces ?? []) as Space[]) {
+      if (!used.has(w.workspace_id)) await ask("workspace.close", { workspace_id: w.workspace_id }).catch((e) => note(w.workspace_id, e));
+    }
+  } catch (e) { note("listing", e); }
+}
+
+// The user's login shell as the system has it, else $SHELL unless that is /bin/sh, else undefined (herdr's
+// own choice). The server inherits the loop's environment, and under cron its SHELL is /bin/sh, which would
+// start every pane without the user's profile. A shell that only refuses a login does not count.
+export function loginShell(
+  platform: string = process.platform,
+  env: Record<string, string | undefined> = process.env,
+  run: (argv: string[]) => string = (argv) => Bun.spawnSync(argv, { timeout: 5000, stderr: "ignore" }).stdout.toString(),
+): string | undefined {
+  let found = "";
+  try {
+    const user = run(["id", "-un"]).trim();   // userInfo() reads $USER, which cron may not set
+    found = platform === "darwin"
+      ? /^UserShell:\s*(.+)$/m.exec(run(["dscl", ".", "-read", `/Users/${user}`, "UserShell"]))?.[1]?.trim() ?? ""
+      : run(["getent", "passwd", user]).split("\n")[0].split(":")[6]?.trim() ?? "";
+  } catch { /* no lookup tool: $SHELL */ }
+  if (found.startsWith("/") && !/\/(nologin|false)$/.test(found)) return found;
+  return env.SHELL && env.SHELL !== "/bin/sh" ? env.SHELL : undefined;
+}
+
 // ---- the loop's backend for a project (U16c) -------------------------------------------------------
 
 // `ensureServer` starts the server when none answers (null: one already did); `server` is the last one
@@ -435,8 +487,10 @@ export function herdrPlace(stateRoot: string, project: string): { dir: string; s
 // or in a short folder under the runtime dir when that socket path would pass 100 bytes. The server is
 // started on a terminal.create only, never by a read: with no server (herdrAbsent) a list is empty, a close closes
 // nothing and any other op on a terminal is not_found. A server a previous loop process started is
-// used as it is. The binary is `bin`, else herdrBin(); `home`, `shell` and `maxRuntimeS` are for tests.
-export function projectHerdr(project: string, o: { stateRoot: string; bin?: string; home?: string; shell?: string; timeoutMs?: number; maxRuntimeS?: number }): ProjectHerdr {
+// used as it is. A server this client starts runs the user's login shell (loginShell) and has the restored
+// shells cleared (clearRestored). The binary is `bin`, else herdrBin(); `home`, `shell`, `lookupShell` and
+// `maxRuntimeS` are for tests.
+export function projectHerdr(project: string, o: { stateRoot: string; bin?: string; home?: string; shell?: string; lookupShell?: () => string | undefined; timeoutMs?: number; maxRuntimeS?: number }): ProjectHerdr {
   const { dir, socket, session } = herdrPlace(o.stateRoot, project);
   const fresh = () => herdrBackend(socket, { timeoutMs: o.timeoutMs });   // checks the server's protocol again
   let inner = fresh();
@@ -452,7 +506,9 @@ export function projectHerdr(project: string, o: { stateRoot: string; bin?: stri
     }
     const bin = o.bin ?? herdrBin();
     if (!bin) throw new Error(`herdr: no herdr binary (DS_HERDR_BIN, the pinned ${HERDR_VERSION} install in ${herdrPinnedDir()} or herdr on PATH); install it with: bun bin/backend/herdr.ts install`);
-    const s = await startHerdr({ bin, dir, name: serverName(project), home: o.home, shell: o.shell, maxRuntimeS: o.maxRuntimeS, link: true });
+    const shell = o.shell ?? (o.lookupShell ?? loginShell)();
+    const s = await startHerdr({ bin, dir, name: serverName(project), home: o.home, shell, maxRuntimeS: o.maxRuntimeS, link: true });
+    await clearRestored(s.socket, dir);
     inner = fresh();
     return (last = s);
   }

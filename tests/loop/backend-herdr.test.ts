@@ -14,7 +14,7 @@ import { dirname, join } from "node:path";
 import { KEYS, checked } from "../../bin/backend/contract.ts";
 import {
   HERDR_CAPS, HERDR_PROTOCOL, agentState, fetchHerdr, groupKey, herdrBackend, herdrConfig, herdrKey, metaTokens,
-  herdrBin, herdrPinnedDir, herdrSessionDir, linkHerdrSession, projectHerdr, rpc, startHerdr, stopHerdr, tail, tokensMeta,
+  clearRestored, herdrBin, herdrPinnedDir, herdrSessionDir, linkHerdrSession, loginShell, projectHerdr, rpc, startHerdr, stopHerdr, tail, tokensMeta,
 } from "../../bin/backend/herdr.ts";
 import { contracts } from "../../bin/loop/squad/contracts.ts";
 import { makeBackend } from "../../bin/lib/contract-roles.ts";
@@ -67,6 +67,25 @@ describe("herdr mappings", () => {
     expect(c).toContain("[session]\nresume_agents_on_restore = false");
     expect(c).toContain("version_check = false\nmanifest_check = false");
     expect(c).toContain('default_shell = "/bin/bash"');
+  });
+});
+
+describe("the login shell a herdr server runs", () => {
+  const says = (out: string, seen: string[][] = []) => (argv: string[]) => { seen.push(argv); return argv[0] === "id" ? "me\n" : out; };
+
+  test("Linux reads the passwd entry, macOS reads dscl, whatever $SHELL says", () => {
+    const linux: string[][] = [], mac: string[][] = [];
+    expect(loginShell("linux", { SHELL: "/bin/sh" }, says("me:x:1000:1000:Me:/home/me:/usr/bin/zsh\n", linux))).toBe("/usr/bin/zsh");
+    expect(linux.at(-1)?.slice(0, 2)).toEqual(["getent", "passwd"]);
+    expect(loginShell("darwin", { SHELL: "/bin/sh" }, says("UserShell: /bin/zsh\n", mac))).toBe("/bin/zsh");
+    expect(mac.at(-1)?.slice(0, 3)).toEqual(["dscl", ".", "-read"]);
+  });
+
+  test("no answer, or a shell that refuses a login: $SHELL unless /bin/sh, else unset", () => {
+    const missing = () => { throw new Error("no such command"); };
+    expect(loginShell("linux", { SHELL: "/bin/bash" }, missing)).toBe("/bin/bash");
+    expect(loginShell("darwin", { SHELL: "/bin/sh" }, says(""))).toBeUndefined();
+    expect(loginShell("linux", {}, says("me:x:1:1::/:/usr/sbin/nologin\n"))).toBeUndefined();
   });
 });
 
@@ -375,6 +394,53 @@ if ("skip" in got) {
         expect(await again.call("terminal.list", {})).toEqual({ ok: true, terminals: [] });
       } finally { await stop().catch(() => {}); }
     }, 60_000);
+
+    test("a server this client starts runs the login shell and drops the shells herdr restored; one already up is left alone", async () => {
+      const project = `ghost-${process.pid}`, stateRoot = join(dir, "gstate"), shell = join(dir, "loginsh");
+      symlinkSync("/bin/bash", shell);
+      const opts = { stateRoot, bin, home, lookupShell: () => shell, maxRuntimeS: MAX_RUNTIME_S };
+      const b = projectHerdr(project, opts);
+      const handles: Parameters<typeof stopServer>[0][] = [];
+      process.on("exit", () => { for (const h of handles) stopServerSync(h); });
+      const all = async () => ((await rpc(b.socket, "pane.list")).result?.panes ?? []) as P[];
+      const wids = async () => (((await rpc(b.socket, "workspace.list")).result?.workspaces ?? []) as { workspace_id: string }[]).map((w) => w.workspace_id);
+      const make = async (group: string) => {
+        const a = await b.call("terminal.create", { cwd: dir, label: "lead", group });
+        if (!a.ok) throw new Error(a.error.message);
+        handles.push(b.server()!.handle);
+        return a.terminal.id;
+      };
+      try {
+        await make("one");
+        await make("two");
+        expect(readFileSync(join(b.dir, "config.toml"), "utf8")).toContain(`default_shell = ${JSON.stringify(shell)}`);
+        // herdr saves the layout on its own stop, and rebuilds it without our tokens on the next start.
+        expect(await stopHerdr(stateRoot, project)).toBe(true);
+        const id = await make("one");
+        expect((await all()).map((p) => p.tokens?.ds_id)).toEqual([id]);
+        expect(await wids()).toEqual([(await all())[0].workspace_id]);
+        // A server already up is not touched, whoever made its untokened pane.
+        await rpc(b.socket, "workspace.create", { cwd: dir, label: "mine", focus: false });
+        expect(await projectHerdr(project, opts).ensureServer()).toBeNull();
+        expect((await all()).length).toBe(2);
+        // Next to one of ours in the same tab, only the untokened pane goes.
+        await rpc(b.socket, "pane.split", { target_pane_id: (await all()).find((p) => p.tokens?.ds_id === id)!.pane_id, direction: "right", focus: false });
+        await clearRestored(b.socket, b.dir);
+        expect((await all()).map((p) => p.tokens?.ds_id)).toEqual([id]);
+        expect((await wids()).length).toBe(1);
+        expect(readFileSync(join(b.dir, "server.log"), "utf8")).not.toContain("clearing restored shells");
+      } finally {
+        await stopHerdr(stateRoot, project).catch(() => {});
+        for (const h of handles) await stopServer(h).catch(() => {});
+      }
+    }, 90_000);
+
+    test("a failed clear is written in the server's folder and throws nothing", async () => {
+      const at = join(dir, "noclear");
+      mkdirSync(at, { recursive: true });
+      await clearRestored(join(at, "herdr.sock"), at);
+      expect(readFileSync(join(at, "server.log"), "utf8")).toContain("ds: clearing restored shells: listing:");
+    });
 
     test("herdr --session <the server's session> reaches the server, not a new one (U33)", async () => {
       const sdir = herdrSessionDir(srv.session, { HOME: home });
