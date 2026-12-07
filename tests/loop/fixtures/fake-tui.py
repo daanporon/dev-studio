@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# A fake agent TUI for tests/loop/tmux-submit.test.ts: an input box between two rules, bracketed paste on.
+# A fake agent TUI for tests/loop/tmux-submit.test.ts and backend-herdr.test.ts: an input box between two rules, bracketed paste on.
 # After a paste ends it is busy for BUSY seconds and drops every key that comes in that time (a slow
 # TUI taking in a long paste); an Enter after that submits the box into the history above it.
 import os, sys, time, tty, select
