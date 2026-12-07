@@ -288,7 +288,13 @@ runs a squad on it through `projectHerdr` (U16c, below), on a trial project only
   over a server's life. cwd, label, group, gen and created_at are base64url JSON cut into 80-character
   tokens (`ds_n`, `ds_m0`…). Facts too long for 13 pieces answer `bad_request`. A group's workspace
   carries `ds_g`. Only panes with a `ds_id` are listed. Tokens are not restored after a herdr server
-  restart, so the restored panes are not listed.
+  restart, so the restored panes are not listed, and `projectHerdr` closes them right after it starts a
+  server (every pane with no `ds_id`, then every workspace left empty; a server already answering is not
+  touched; a failed close is logged in the server's `server.log` and the start goes on).
+- **The panes' shell.** A server `projectHerdr` starts gets `default_shell` = the user's login shell
+  (`dscl` on macOS, `getent passwd` on Linux), not the loop's `$SHELL`, which is `/bin/sh` under cron.
+  With no answer it is `$SHELL` unless that is `/bin/sh`, else herdr's own choice. A running server keeps
+  its shell until it is restarted.
 - **Capabilities.** `parents: groups`, `state: native` (herdr's `agent_status`: `working` → working,
   `blocked` → waiting, `idle` and `done` → idle, else unknown), `keys: native`, `turn_confirm: none`.
   herdr's turn signal, `agent prompt --wait`, only works for an agent herdr already recognises.
