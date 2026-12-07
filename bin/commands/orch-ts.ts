@@ -57,7 +57,8 @@ const HELP = [
 const LOOP_HELP = [
   "",
   "On this loop root (U276) send, send-worker, reply and ask are ds msg rows in loop.db, not Orca mail:",
-  "  send <run> goes to the Lead of the squad whose Run it names; send-worker <wt> to that member;",
+  "  send <run> goes to the Lead of the squad whose Run it names (a squad off Orca has no Run: pass its",
+  "  topic; its workers reach their own Lead when they name neither); send-worker <wt> to that member;",
   "  reply takes the row id (or a relayed question's msg_… id) — the same as ds msg reply; ask writes a",
   "  needs-reply row to your squad's Lead and blocks for its reply row; none within DS_ASK_WAIT_S (540)",
   "  exits 5 and the answer comes as mail (the loop pokes you; ds msg inbox, watch.sh --worktree).",
@@ -161,7 +162,7 @@ async function viaRows(op: string, a: string[]): Promise<number | null> {
     const me = senderAt(s, toplevel());
     const member = me.project && me.squad && me.member ? me as Sender & { project: string; squad: string; member: string } : null;
     if (op === "send" || op === "send-worker") {
-      const to: Addr | null = op === "send" ? lead(s, a[0]) : addr(memberAt(s, a[0]));
+      const to: Addr | null = op === "send" ? sendTarget(s, me, a[0]) : addr(memberAt(s, a[0]));
       if (!to) return null;
       const r = sendMessage(s, { to, from: me, subject: a[1], body: a[2] });
       printed({ created: r.created, id: r.message.id, to: `${to.squad}/${to.role}${to.suffix ? `-${to.suffix}` : ""}` });
@@ -184,6 +185,19 @@ async function viaRows(op: string, a: string[]): Promise<number | null> {
 function lead(s: Store, run: string): Addr | null {
   const q = squadOfRun(s, run);
   return q ? { ...q, role: "lead", suffix: "" } : null;
+}
+/** Where `send <target>` goes: the Lead of the Run's squad. A squad off Orca has no Run, so its topic names it too
+ *  (in the sender's project; with none, only when one open squad has that topic), and a worker of such a squad
+ *  that names neither reaches its own Lead: its start brief names no Run. null keeps the backend. */
+function sendTarget(s: Store, me: Sender, target: string): Addr | null {
+  const byRun = lead(s, target);
+  if (byRun) return byRun;
+  const named = (s.db.query("SELECT project FROM squads WHERE topic = ? AND run_id IS NULL AND COALESCE(status, '') NOT IN ('gone', 'closed', 'archived')").all(target) as { project: string }[])
+    .filter((q) => !me.project || q.project === me.project);
+  if (named.length === 1) return { project: named[0].project, squad: target, role: "lead", suffix: "" };
+  if (!me.member || !me.project || !me.squad || me.squad === "_studio" || me.role === "lead") return null;
+  const own = s.get("squads", { project: me.project, topic: me.squad });
+  return own && !own.run_id ? { project: me.project, squad: me.squad, role: "lead", suffix: "" } : null;
 }
 const addr = (m: Sender | null): Addr | null => (m?.project && m.squad ? { project: m.project, squad: m.squad, role: m.role, suffix: m.suffix } : null);
 

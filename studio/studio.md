@@ -160,7 +160,7 @@ as a message: a squad member's message to you is silently redirected to its own 
 (`conventions/escalation.md`). When you engage with one of those (an interactive turn, not a hook tick), present it with the **`AskUserQuestion` tool**
 — a blocking picker with the real options, not prose to retype (fold several into one picker,
 up to 4, if more than one cross-squad question is open) — then
-`send <squad-run> answer "msg_id=<id> <the pick>"` down to each owning Lead. The picker blocks
+`send <squad-run> answer "msg_id=<id> <the pick>"` down to each owning Lead (a squad off Orca has no Run: `<squad-run>` is its topic). The picker blocks
 your terminal, so it only works while you're attached; never reach for it during a hook tick.
 
 **Where you save things:** `squads/` holds only `<topic>.json` squad state files (written by `bin/role/squad-state.sh`) and `.md` plans and brainstorms; notes, reviews and experiment records go in `state/<project>/notes/` or as `.md` next to their plan, morning briefs go in `state/<project>/briefings/<date>.md`, and a JSON file in `squads/` that is not a squad is skipped with a warning. Lavish review pages and their files go in `state/<label>/pages/_studio/` (a squad's in `pages/<topic>/`), opened with `lavish-axi <path>`; the worktree's `.lavish/`, `.scratch/`, `<project>/docs/plans/` and the scratchpad are lost on close or suspend.
