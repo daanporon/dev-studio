@@ -4,8 +4,12 @@ import { ROOT } from "../core/store.ts";
 import { HOSTING_ROLES, RESTART_HOSTING_NOTE } from "../squad/handoff.ts";
 import { failed, keysVia, pokeVia, standingNote, startVia, stopVia, windowOf, type Driver, type DriverModule, type Seat } from "./types.ts";
 
-// Menus Claude Code stops on, and the key that answers each: the usage-limit dialog ("1. Stop and
-// wait" — the loop moves the session itself) and the folder-trust prompt ("1. Yes, proceed").
+// Menus Claude Code stops on that the loop knows, and the key each one takes: the usage-limit dialog
+// ("1. Stop and wait") and the older folder-trust prompt ("1. Yes, proceed"). The loop does not send
+// these keys: member-ready asks answerMenu only to say "a menu is open" and hold its typing.
+// Claude 2.1.337's folder-trust screen ("Quick safety check …") and its Bypass Permissions warning have
+// unnumbered options with "No, exit" selected, so they have no entry; member-ready holds them as "a
+// dialog is open". The launch marks the folder trusted, so the trust screen shows only when that fails.
 export const MENUS: [RegExp, string][] = [
   [/What do you want to do\?[\s\S]*1\. Stop and wait/, "1"],
   [/Do you trust the files in this folder\?[\s\S]*1\. Yes, proceed/, "1"],
