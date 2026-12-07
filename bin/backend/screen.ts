@@ -10,7 +10,8 @@ export function plainScreen(raw: string): string {
   for (let m: RegExpExecArray | null; (m = re.exec(raw)); ) {
     if (m[3] !== undefined) { if (!faint) out += m[3]; continue; }
     if (m[2] !== "m") continue;
-    const ps = m[1]!.split(/[;:]/).map((x) => (x === "" ? 0 : Number(x)));
+    // A ":" group (a 4:2 double underline, a 38:2::r:g:b colour) is whole in itself and never turns faint on or off.
+    const ps = m[1]!.split(";").filter((x) => !x.includes(":")).map(Number);
     for (let i = 0; i < ps.length; i++) {
       const c = ps[i]!;
       if (c === 38 || c === 48 || c === 58) i += ps[i + 1] === 5 ? 2 : ps[i + 1] === 2 ? 4 : 0; // a colour's own numbers

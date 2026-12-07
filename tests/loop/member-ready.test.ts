@@ -212,6 +212,7 @@ describe("a grey prompt suggestion on a tmux screen (U20b)", () => {
     expect(plainScreen(`${E}[1m${E}[38;5;2mhi${E}[0m ${E}[2;36mgrey${E}[0m ok${E}[?25h\n`)).toBe("hi  ok\n");
     expect(plainScreen(`${E}[2mfaint${E}[22m plain ${E}[0;2mfaint again${E}[0m`)).toBe(" plain ");
     expect(plainScreen(`${E}]0;title\x07x`)).toBe("x");
+    expect(plainScreen(`${E}[4:2munder${E}[0m ${E}[38:2::10:10:2mrgb${E}[0m`)).toBe("under rgb");
   });
   test("a prompt with a suggestion reads an empty draft and the member idle", () => {
     const tail = plainScreen(box(SUGGEST));
