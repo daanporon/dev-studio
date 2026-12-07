@@ -18,6 +18,7 @@
 import { driverModule } from "../drivers/index.ts";
 import type { Seat } from "../drivers/types.ts";
 import type { Row, Store } from "../core/store.ts";
+import { workingOnScreen } from "../../backend/screen.ts";
 import { turnEnded } from "../reconcilers/liveness.ts";
 
 export type Ready = { ready: boolean; why: string };
@@ -36,13 +37,7 @@ export type ReadyOpts = {
   interrupt?: boolean;
 };
 
-// Claude's working marker: `esc to interrupt` in the status row under its prompt box (or on the
-// spinner row just above it). Only the screen's last rows are read, so a reply quoting the words
-// higher up does not read as working.
-const MARKER_ROWS = 6;
-export function workingOnScreen(tail: string): boolean {
-  return tail.replace(/\s+$/, "").split("\n").slice(-MARKER_ROWS).some((l) => /esc to interrupt/i.test(l));
-}
+export { workingOnScreen };
 
 // The request kinds that type into a member's terminal.
 export const TYPED_KINDS = ["answer", "poke", "keys", "chat"] as const;

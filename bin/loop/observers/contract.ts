@@ -35,6 +35,7 @@ import { redact } from "../core/redact.ts";
 import type { Terminal } from "../../backend/contract.ts";
 import { contracts, sharedContracts, type MakeContract, type Contracted } from "../squad/contracts.ts";
 import { localPath } from "../drivers/contract.ts";
+import { herdrIdle } from "../squad/contract-terminal.ts";
 import { promptDraft, workingOnScreen } from "../squad/member-ready.ts";
 import { limitInt } from "../settings/limits.ts";
 import { mainAgents, subAgents, liveModel, mangle, shellAdapter, type LiveAccount, type SubAgent, type Walk } from "./orca.ts";
@@ -162,11 +163,7 @@ export function contractObserver(opts: ContractObserverOpts = {}): Observer {
               c.caps.state === "native" ? c.backend.call("agent.state", { id: o.id }) : Promise.resolve(null)]);
             const at = r.ok ? r.at : null;
             let state: string | null = os?.ok ? os.state : null;
-            if (state === "idle" && g.backend === "herdr") {
-              const sc = await c.backend.call("terminal.read", { id: o.id, screen: true });
-              // The walk is the member's agent, not this terminal's: unknown, so no `done` from it.
-              state = readState({ native: state, backend: g.backend, out: at, transcript: null, tail: sc.ok ? sc.text : "", walk: "unknown", now, quiet });
-            }
+            if (g.backend === "herdr" && state === "idle") state = herdrIdle(await c.backend.call("terminal.read", { id: o.id, screen: true }), at, now, quiet);
             return { out: at, state };
           }));
           return { out: out.ok ? out.at : null, tail: screen.ok ? redact(screen.text).trimEnd() : null, native: st?.ok ? st.state : null, others };
