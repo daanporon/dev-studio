@@ -310,6 +310,28 @@ test("crew-terminal-access U5: a send is shown once: pending at the bottom, then
   expect(p.mod.chatRows([{ role: "user", from: "operator", text: "next", at: T }], [{ id: 9, text: "next", at: T + 500, state: "sent" }]).map((r: any) => !!r.send)).toEqual([false, true]);
 });
 
+test("install-herdr U12: a queued resend is not hidden by the turn of the copy that got through", () => {
+  const p = panel();
+  p.render();
+  const turns = [{ role: "user", from: "operator", text: "next", at: T }];
+  const sends = [{ id: 1, text: "next", at: T - 30, state: "turn started", done_at: T, why: null },
+    { id: 2, text: "next", at: T - 10, state: "queued", done_at: null, why: "busy: working", first: true }];
+  expect(p.mod.chatRows(turns, sends).map((r: any) => r.send ? r.send.id : "turn")).toEqual(["turn", 2]);
+  // Alone, the queued one still does not pair with that turn.
+  expect(p.mod.chatRows(turns, sends.slice(1)).map((r: any) => r.send ? r.send.id : "turn")).toEqual(["turn", 2]);
+  // A delivered send typed well after the turn is not that turn, however early it was made.
+  const late = { id: 3, text: "next", at: T - 10, state: "sent", done_at: T + 300, why: null };
+  expect(p.mod.chatRows(turns, [late]).map((r: any) => r.send ? r.send.id : "turn")).toEqual(["turn", 3]);
+  p.setData({ agent: "claude", source: "transcript", turns, sends });
+  const rows = rowsOf(p.render());
+  expect(rows.map(cls)).toEqual(["chat-turn op", "chat-turn op wait"]);
+  const ctl = nodes(rows[1]).find((m) => m.values.some((v: any) => typeof v === "function" && v.name === "ChatCtl"))!;
+  const x = ctl.values.find((v: any) => v && typeof v === "object" && v.id === 2);
+  const btns = textOf(p.mod.ChatCtl({ x, project: "p", reload: () => {} }));
+  expect(btns).toContain("Cancel");
+  expect(btns).toContain("Send now");
+});
+
 test("crew-terminal-access U5, U19: the input wraps, a multi-line message keeps its line breaks, Shift+Enter is a new line, a 2000-character counter", async () => {
   const p = panel();
   p.render();

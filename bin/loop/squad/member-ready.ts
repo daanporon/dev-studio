@@ -119,8 +119,10 @@ export function memberReady(store: Store, project: string, wt: string, now: numb
   if (picker) return no("a picker is open");
   if (menuOn(o.agent, tail)) return no("a menu is open");
   const kinds = TYPED_KINDS.map(() => "?").join(", ");
-  if (store.db.query(`SELECT 1 FROM requests WHERE project = ? AND member = ? AND done_at IS NULL AND kind IN (${kinds}) AND (? IS NULL OR id < ?) LIMIT 1`)
-    .get(project, wt, ...TYPED_KINDS, o.before ?? null, o.before ?? null)) return no("an earlier message waits");
+  const first = store.db.query(`SELECT kind FROM requests WHERE project = ? AND member = ? AND done_at IS NULL AND kind IN (${kinds}) AND (? IS NULL OR id < ?) ORDER BY id LIMIT 1`)
+    .get(project, wt, ...TYPED_KINDS, o.before ?? null, o.before ?? null) as { kind: string } | null;
+  // The chat panel lists chats only, so a loop request that holds the queue is named.
+  if (first) return no(first.kind === "chat" ? "an earlier message waits" : `a loop message goes first (${first.kind})`);
   if (store.db.query("SELECT 1 FROM deliveries WHERE project = ? AND member = ? AND state = 'accepted' LIMIT 1").get(project, wt)) return no("an earlier message is not taken yet");
   return { ready: true, why: "idle" };
 }
