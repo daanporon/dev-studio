@@ -258,6 +258,21 @@ describe("wake", () => {
     expect(wake(ctx(s), LEAD, "hi", "r", "e").status).toBe("skipped:busy");
   });
 
+  test("a Claude member with a dialog open is busy; an empty prompt, or another agent, is not", () => {
+    const s = imported();
+    const screen = readFileSync(join(ROOT, "tests", "fixtures", "screens", "claude-auto-mode-dialog.txt"), "utf8");
+    const closed = screen.slice(screen.indexOf("Esc to cancel\n") + "Esc to cancel\n".length);
+    const show = (tail: string) => s.upsert("observed_workers", { project: "fx", wt: LEAD }, { state: "idle", tail, observed_at: T });
+    show(screen);
+    expect(wake(ctx(s), LEAD, "hi", "r", "e").status).toBe("skipped:busy");
+    expect(wake(ctx(s), LEAD, "hi", "r", "e", { allowWorking: true }).status).toBe("skipped:busy");
+    show(closed);
+    expect(wake(ctx(s), LEAD, "hi", "r", "e").status).toBe("sent");
+    show(screen);
+    s.db.run("UPDATE members SET agent = 'codex' WHERE wt = ?", [LEAD]);
+    expect(wake(ctx(s), LEAD, "hi", "r2", "e").status).toBe("sent");
+  });
+
   test("a limited member is skipped unless the poke is a limit-recovery one", () => {
     const s = imported();
     worker(s, LEAD, "idle", "1800000100\tusage limit");

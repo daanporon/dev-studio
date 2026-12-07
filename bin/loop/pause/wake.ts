@@ -9,17 +9,20 @@
 //                     limit-recovery pokes, which exist to poke limited members
 //   skipped:all_done  the reason is a PR or ready poke (`pr…`, `ready…`) and the squad is all done
 //   skipped:busy      the member is not idle or done, a limit dialog is on its screen (in its limit
-//                     row, or in its tail: an expired dialog has no row), or its state cannot be
-//                     read (no member row, no observed worker); opts.allowWorking lets
+//                     row, or in its tail: an expired dialog has no row), a Claude member's tail shows
+//                     a dialog its driver does not know (dialogOpen, member-ready.ts), or its state
+//                     cannot be read (no member row, no observed worker); opts.allowWorking lets
 //                     a `working` member through: the quiet nudge that asks it if it is stuck, and
 //                     (U148) the lifecycle's pr-stale / pr-news pokes to a Claude Builder, which
-//                     hears them at its next step; a limit dialog still skips them
+//                     hears them at its next step; a limit or other dialog still skips them
 //   skipped:tick      it was already poked this tick
 //   skipped:capped    the episode used its DS_LOOP_POKE_CAP attempts (default 5)
 //   skipped:backoff   the last attempt's gap has not run out
 // Attempts count in the episode's row (kind `wake:<reason>`, keyed by `episode`; a new episode
 // starts over). Attempt n waits DS_LOOP_POKE_GAP_S·2^(n-1) seconds (default 60) for an answer; the
 // call after the last attempt's gap marks the episode `capped` and returns one Studio alert.
+// An episode the poke fulfiller ended `unsent` (fulfil/poke.ts: nothing was typed) opens again on the
+// next call and is not capped on that attempt.
 // opts.cap / opts.gapS replace the cap and the doubling gap with a fixed one (the limit pokes).
 // opts.handle (U263, the Studio): `member` is the Studio's worktree and the poke goes to that one
 // terminal handle. The member is the `_studio` row holding that handle; its idleness is the caller's
@@ -35,6 +38,7 @@ import { paused } from "./pause.ts";
 import { stopping } from "../squad/cancel.ts";
 import { allDone as allDoneIn } from "../squad/retest.ts";
 import { STUDIO_SQUAD } from "../squad/studio.ts";
+import { dialogOpen } from "../squad/member-ready.ts";
 
 export type WakeStatus = "sent" | "skipped:gone" | "skipped:paused" | "skipped:limited" | "skipped:all_done" | "skipped:busy" | "skipped:tick" | "skipped:capped" | "skipped:backoff";
 export type Wake = { status: WakeStatus; actions: Action[] };
@@ -85,7 +89,8 @@ export function wake(ctx: TickCtx, member: string, text: string, reason: string,
   if (!opts.allowLimited && (Number(m?.limited_until ?? 0) > t || limit !== "")) return skip("skipped:limited");
   if (m && informational(reason) && allDone(store, String(m.project), String(m.squad))) return skip("skipped:all_done");
   if (!m || !w || ![...["idle", "done"], ...(opts.allowWorking ? ["working"] : [])].includes(String(w.state)) || limit.split("\t").includes("dialog")
-    || dialog(String(w.tail ?? "").replace(/\n$/, "").split("\n").slice(-WINDOW))) return skip("skipped:busy");
+    || dialog(String(w.tail ?? "").replace(/\n$/, "").split("\n").slice(-WINDOW))
+    || dialogOpen(m.agent as string | null, String(w.tail ?? ""))) return skip("skipped:busy");
   if (ctx.poked.has(member)) return skip("skipped:tick");
 
   const project = String(m.project), squad = String(m.squad);
@@ -96,7 +101,8 @@ export function wake(ctx: TickCtx, member: string, text: string, reason: string,
     const count = fresh ? 0 : Number(ep.count ?? 0);
     if (!fresh && ep.state === "capped") return skip("skipped:capped");
     if (!fresh && Number(ep.next_at ?? 0) > t) return skip("skipped:backoff");
-    if (count >= (opts.cap ?? pokeCap())) {
+    const unsent = !fresh && ep.state === "unsent";
+    if (!unsent && count >= (opts.cap ?? pokeCap())) {
       store.upsert("episodes", key, { state: "capped", ended_at: t, next_at: null, observed_at: t });
       return {
         status: "skipped:capped", actions: [{
@@ -116,7 +122,7 @@ export function wake(ctx: TickCtx, member: string, text: string, reason: string,
     }
     const n = count + 1;
     store.upsert("episodes", key, { squad, episode_key: episode, count: n, state: "poking", next_at: t + (opts.gapS ?? pokeGap() * 2 ** (n - 1)), source: "loop", observed_at: t,
-      ...(fresh ? { started_at: t, ended_at: null } : {}) });
+      ...(fresh ? { started_at: t, ended_at: null } : unsent ? { ended_at: null } : {}) });
     ctx.poked.add(member);
     return { status: "sent", actions: [{ project, squad, member, subject: member, kind: "poke", episode: `${reason}:${episode}#${n}`, payload: { ...opts.payload, text, reason, attempt: n, ...(opts.handle ? { handle: opts.handle } : {}) } }] } satisfies Wake;
   });

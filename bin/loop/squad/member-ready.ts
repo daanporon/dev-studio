@@ -72,7 +72,7 @@ function menuOn(agent: string | null | undefined, tail: string): boolean {
 // between it and the prompt, or when no prompt row follows it. A quoted footer higher up does not.
 const FOOTER_RE = /^\s*Enter to confirm · Esc to cancel\s*$/;
 const GAP_RE = /^[\s─━▔]*$/;
-function dialogOpen(agent: string | null | undefined, tail: string): boolean {
+export function dialogOpen(agent: string | null | undefined, tail: string): boolean {
   if ((agent || "claude") !== "claude") return false;
   const lines = tail.split("\n");
   const at = lines.findLastIndex((l) => FOOTER_RE.test(l));

@@ -11,6 +11,7 @@ import { FakeBackend as FakeOrca } from "../../bin/loop/fakes/orca.ts";
 import { DIRS, load, type Reconciler } from "../../bin/loop/core/plugins.ts";
 import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
 import { importJson } from "../../bin/loop/db/import-json.ts";
+import { wake } from "../../bin/loop/pause/wake.ts";
 import { Loop } from "../../bin/loop/core/tick.ts";
 import { cleanRigs, LONG, rig as contractRig, sends, startLead, term, type Rig } from "./contract-rig.ts";
 
@@ -165,5 +166,69 @@ describe("an accepted send on a backend off Orca (U20b)", () => {
     const { tick } = rig(s, { orca });
     await tick(T);
     expect((s.db.query("SELECT verify_at - at AS w FROM deliveries").get() as Row).w).toBe(1);
+  });
+});
+
+describe("a poke waits while a Claude dialog is open", () => {
+  const SCREEN = readFileSync(join(ROOT, "tests", "fixtures", "screens", "claude-auto-mode-dialog.txt"), "utf8");
+  const CLOSED = SCREEN.slice(SCREEN.indexOf("Esc to cancel\n") + "Esc to cancel\n".length);
+  const show = (s: Store, tail: string) => s.upsert("observed_workers", { project: "fx", wt: LEAD }, { state: "idle", tail, since: T - 600, observed_at: T });
+  const episode = (s: Store) => s.get("episodes", { project: "fx", subject: LEAD, kind: "wake:r" }) as Row;
+  // A wake() whose dialog opens only after it was asked, before the poke is typed.
+  const waker = (s: Store, cap: number): Reconciler => ({
+    name: "waker",
+    run: (ctx) => {
+      if (ctx.project !== "fx") return [];
+      const w = wake(ctx, LEAD, "hi", "r", "e", { cap, gapS: 0 });
+      if (ctx.now === T) show(s, SCREEN);
+      return w.actions;
+    },
+  });
+
+  test("a wake poke is not typed, its episode is unsent, and it goes once the dialog closes", async () => {
+    const s = imported(), orca = new FakeOrca();
+    show(s, CLOSED);
+    const { tick } = rig(s, { orca, extra: [waker(s, 1)] });
+    await tick(T);
+    expect(orca.of("poke").length).toBe(0);
+    expect(episode(s).state).toBe("unsent");
+    await tick(T + 5);
+    expect(orca.of("poke").length).toBe(0);
+    show(s, CLOSED);
+    await tick(T + 10);
+    expect(orca.of("poke").length).toBe(1);
+    expect(deliveryAlerts(s).length).toBe(0);
+  });
+
+  test("a requested poke stays open and is typed once the dialog closes", async () => {
+    const s = imported(), orca = new FakeOrca();
+    show(s, SCREEN);
+    const id = pokeReq(s, "ping");
+    const { tick } = rig(s, { orca });
+    await tick(T);
+    await tick(T + 5);
+    expect(orca.of("poke").length).toBe(0);
+    expect(s.get("requests", { id })?.done_at).toBeNull();
+    show(s, CLOSED);
+    await tick(T + 10);
+    expect(orca.of("poke").length).toBe(1);
+    expect(s.get("requests", { id })?.done_at).toBe(T + 10);
+  });
+
+  test("a resend stays accepted and goes once the dialog closes", async () => {
+    const s = imported(), orca = new FakeOrca();
+    orca.pokes.set(LEAD, [3, 3]);
+    show(s, CLOSED);
+    pokeReq(s, "ping");
+    const { tick } = rig(s, { orca });
+    await tick(T);
+    show(s, SCREEN);
+    await tick(T + 5);
+    await tick(T + 10);
+    expect(orca.of("poke").length).toBe(1);
+    expect(s.db.query("SELECT state, tries FROM deliveries").get()).toEqual({ state: "accepted", tries: 1 });
+    show(s, CLOSED);
+    await tick(T + 15);
+    expect(orca.of("poke").length).toBe(2);
   });
 });
