@@ -13,9 +13,9 @@ good() { pass=$((pass + 1)); }
 bad() { echo "FAIL: $1"; fail=$((fail + 1)); }
 check() { if [ "$2" = "$3" ]; then good; else bad "$1"; echo "  expected: $2"; echo "  actual:   $3"; fi; }
 has() { if grep -qF -- "$2" <<<"$3"; then good; else bad "$1"; echo "  wanted: $2"; echo "  in: $3"; fi; }
-state_root_on_exit 'rm -rf "$tmp" "$ROOT/repos/zzempty-main" "$ROOT/repos/zzempty-master"'
+state_root_on_exit 'rm -rf "$tmp" "$ROOT/repos/zzempty-main" "$ROOT/repos/zzempty-master" "$ROOT/repos/zzempty-dangling"'
 
-unset DS_MEMBER DS_WT DS_GEN ORCA_TERMINAL_HANDLE HOME_REPO
+unset DS_ROOT DS_MEMBER DS_WT DS_GEN ORCA_TERMINAL_HANDLE HOME_REPO
 export DS_WORKTREE_ROOT="$tmp/wts" DS_BIND=127.0.0.1 DS_BOARD_SERVE_WAIT=0 DS_UP_START_WAIT_S=1
 export DS_UP_INSTALL_CHECK=true DS_UP_LOOP=true BACKEND=true
 up() { "$ROOT/bin/ds" up-ts --no-doctor "$@" 2>&1; }
@@ -45,6 +45,16 @@ for branch in main master; do
   check "$branch, pushed: origin/HEAD set" "origin/$branch" "$(git -C "$ROOT/repos/$label" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null)"
   check "$branch, pushed: the setting" "git" "$(setting "$label")"
 done
+
+# origin has a commit, but its HEAD names a branch it does not have: no advice to push an empty commit.
+src="$tmp/src/dangling.git"
+git init -q --bare -b master "$src"
+git -C "$tmp/seed-main" push -q "$src" main
+out="$(up "$src" --backend tmux --label zzempty-dangling)"; rc=$?
+check "dangling HEAD: exit 2" "2" "$rc"
+has "dangling HEAD: says why" "has commits, but its default branch names none of them" "$out"
+check "dangling HEAD: no empty-commit advice" "no" "$(grep -q 'allow-empty' <<<"$out" && echo yes || echo no)"
+check "dangling HEAD: no project" "no" "$(made zzempty-dangling)"
 
 # A local repo with no origin: the commit alone.
 git init -q "$tmp/lonely"

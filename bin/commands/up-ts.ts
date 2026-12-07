@@ -81,8 +81,9 @@ async function needCommit(path: string, shown: string): Promise<number> {
   const git = (...args: string[]) => sh(["git", "-C", path, ...args]);
   if ((await git("rev-parse", "--git-dir")).rc !== 0 || (await git("rev-parse", "--verify", "-q", "HEAD")).rc === 0) return 0;
   const origin = (await git("remote", "get-url", "origin")).rc === 0;
+  const at = /^[\w./@:+-]+$/.test(path) ? path : `'${path.replaceAll("'", `'\\''`)}'`;
   if (origin) {
-    const ls = await git("ls-remote", "--symref", "origin", "HEAD");
+    const ls = await git("ls-remote", "--symref", "origin");
     if (ls.rc !== 0) { writeErr(`up: ${path} has no commits, and its origin could not be read:\n${ls.err}`); return 2; }
     const branch = /^ref: refs\/heads\/(\S+)\tHEAD$/m.exec(ls.out)?.[1];
     if (branch) {
@@ -93,8 +94,12 @@ async function needCommit(path: string, shown: string): Promise<number> {
       }
       return 0;
     }
+    // origin's HEAD names a branch it does not have: an empty first commit here would be an unrelated history.
+    if (ls.out.includes("\trefs/heads/")) {
+      writeErr(`up: ${shown} has commits, but its default branch names none of them. Set the default branch on the remote, or check one out, then re-run ds up:\n  git -C ${at} fetch && git -C ${at} checkout <branch>\n`);
+      return 2;
+    }
   }
-  const at = /^[\w./@:+-]+$/.test(path) ? path : `'${path.replaceAll("'", `'\\''`)}'`;
   const push = origin ? ` && git -C ${at} push -u origin HEAD` : "";
   writeErr(`up: ${shown} has no commits yet — dev-studio makes the Studio's and every squad's worktree from a commit. Push a first commit, then re-run ds up:\n  git -C ${at} commit --allow-empty -m "Initial commit"${push}\n`);
   return 2;
