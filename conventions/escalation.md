@@ -213,6 +213,7 @@ technical peer clarification, which has its own path (Peer clarification, below)
 sends the decision down with `send <squad-run> answer "msg_id=<id> <answer>"` (and, if it
 concerns another squad, `send <that-squad-run> …` to that squad's Lead), which wakes the
 Lead to `reply`. This is rare — almost everything is a squad question and resolves at its Lead.
+A squad off Orca (tmux, herdr, orca-lite) has no Run: its `<squad-run>` is the squad's topic.
 
 **Never message out of your own squad — except through `send-peer.sh`, for clarification**
 (Peer clarification, below). `send-worker` addresses `@worktree:<id>`, a group
