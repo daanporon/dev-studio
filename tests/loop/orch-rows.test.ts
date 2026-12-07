@@ -141,6 +141,26 @@ test("a squad with no Run: send <topic> reaches its Lead from outside, a worker'
   expect(readFileSync(log, "utf8").trim().split("\n")).toHaveLength(2);
 }, 60_000);
 
+test("send <topic> stays in the sender's project, picks neither of two same-named squads, and skips a closed one", () => {
+  const { state, wt, env } = setup();
+  const outside = join(wt, "..", "outside"), studio = join(wt, "..", "ds-fx-studio");
+  for (const d of [outside, studio]) Bun.spawnSync(["git", "init", "-q", d]);
+  const send = (cwd: string, target: string) => Bun.spawnSync([join(ROOT, "bin", "role", "orch.sh"), "send", target, `${target} from ${cwd.split("/").pop()}`, "b"], { cwd, env: { ...env, PWD: cwd } }).exitCode;
+  const s = open(state);
+  for (const topic of ["demo", "elsewhere"]) s.upsert("squads", { project: "other", topic }, { run_id: null, status: "running", observed_at: 1, updated_at: 1 });
+  s.close();
+  expect(send(outside, "demo")).not.toBe(0);
+  expect(send(studio, "elsewhere")).not.toBe(0);
+  expect(send(studio, "demo")).toBe(0);
+  expect(rows(state).map((r) => [r.project, r.squad])).toEqual([["fx", "demo"]]);
+
+  const c = open(state);
+  c.db.run("UPDATE squads SET status = 'closed' WHERE project = 'other' AND topic = 'elsewhere'");
+  c.close();
+  expect(send(outside, "elsewhere")).not.toBe(0);
+  expect(rows(state)).toHaveLength(1);
+}, 60_000);
+
 // No role doc or role-facing script reads messages through `orca orchestration check`: only the backend adapter
 // (bin/backend/) speaks Orca's inbox verbs, and the loop is its only caller for a Run's mail on a loop root.
 test("no role doc or script reads messages through orca orchestration check", () => {

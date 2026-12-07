@@ -58,7 +58,7 @@ const LOOP_HELP = [
   "",
   "On this loop root (U276) send, send-worker, reply and ask are ds msg rows in loop.db, not Orca mail:",
   "  send <run> goes to the Lead of the squad whose Run it names (a squad off Orca has no Run: pass its",
-  "  topic; its workers reach their own Lead whatever they pass); send-worker <wt> to that member;",
+  "  topic; its workers reach their own Lead when they name neither); send-worker <wt> to that member;",
   "  reply takes the row id (or a relayed question's msg_… id) — the same as ds msg reply; ask writes a",
   "  needs-reply row to your squad's Lead and blocks for its reply row; none within DS_ASK_WAIT_S (540)",
   "  exits 5 and the answer comes as mail (the loop pokes you; ds msg inbox, watch.sh --worktree).",
@@ -188,7 +188,7 @@ function lead(s: Store, run: string): Addr | null {
 }
 /** Where `send <target>` goes: the Lead of the Run's squad. A squad off Orca has no Run, so its topic names it too
  *  (in the sender's project; with none, only when one open squad has that topic), and a worker of such a squad
- *  reaches its own Lead whatever it passes: its start brief names no Run. null keeps the backend. */
+ *  that names neither reaches its own Lead: its start brief names no Run. null keeps the backend. */
 function sendTarget(s: Store, me: Sender, target: string): Addr | null {
   const byRun = lead(s, target);
   if (byRun) return byRun;
