@@ -176,20 +176,22 @@ export async function run(argv: string[]): Promise<number> {
   const found = (t: string) => (nixDropped > 0 ? Bun.which(t, { PATH: loopPath }) : which(t)) ?? null;
   const used = backendsUsed(stateRoot(), backend);
   const orca = !side && (used.length === 0 || used.some(needsOrca));
-  // `run` is only for the Orca row of backendChecks, which is asked below instead.
-  const deps = { env, which: (t: string) => found(t) !== null, herdr: () => herdrBin({ env, which: found }), run: async () => ({ rc: null, out: "", err: "" }) };
+  // `run` asks a herdr its version; the Orca row of backendChecks is asked below instead.
+  const deps = { env, which: (t: string) => found(t) !== null, herdr: () => herdrBin({ env, which: found }), run: (cmd: string[]) => capture(cmd) };
   // Bun is not asked for: install.sh already found it, perhaps only in ~/.bun/bin. A side host's tmux or
   // herdr is `ds join`'s to check.
   const checks = toolsCheck(deps, { side: false, agents: ["claude"], bun: false });
   if (!side) checks.push(...await backendChecks(deps, used.filter((b) => !needsOrca(b))));
   const misses = checks.filter((c) => c.status === "fail").map((c) => ({
     tool: c.detail.split(" ")[0]!,
+    // A tool that is there but wrong is said in the check's own words, not as "not found".
+    what: c.detail.includes("is not on the loop's PATH") ? "" : c.detail,
     // herdr's fix is a command to copy: nothing is added to it.
     fix: c.detail.startsWith("herdr ") ? c.fix : `${c.fix} and re-run`,
   }));
-  if (orca && found("orca") === null) misses.push({ tool: "orca", fix: "install Orca on this host first, then re-run (the loop needs it too)" });
+  if (orca && found("orca") === null) misses.push({ tool: "orca", what: "", fix: "install Orca on this host first, then re-run (the loop needs it too)" });
   if (misses.length > 0) {
-    for (const m of misses) err(`install: '${m.tool}' not found — ${m.fix}`);
+    for (const m of misses) err(`install: ${m.what || `'${m.tool}' not found`} — ${m.fix}`);
     const line = packageLine(misses.map((m) => m.tool));
     if (line !== "") err(`install: one line for this machine: ${line}`);
     return 1;

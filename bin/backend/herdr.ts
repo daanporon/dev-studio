@@ -39,7 +39,7 @@
 //
 // projectHerdr() is the loop's backend for a project (U16c): the server started on the first create.
 import { createHash, randomBytes } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readlinkSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -47,7 +47,7 @@ import {
   type AgentState, type Answer, type Backend, type Capabilities, type ErrorCode, type Key, type Op, type Request, type Terminal,
   fail, okAnswer,
 } from "./contract.ts";
-import { type ServerHandle, defaultEnv, startServer, stopServer } from "./server-unit.ts";
+import { type ServerHandle, defaultEnv, serverAlive, startServer, stopServer, unitName } from "./server-unit.ts";
 import { HERDR_VERSION, herdrBin, herdrPinnedDir } from "./herdr-bin.ts";
 import { plainScreen } from "./screen.ts";
 
@@ -311,6 +311,35 @@ export async function herdrUp(sock: string): Promise<boolean> {
   try { return !!(await rpc(sock, "ping", {}, 2000)).result; } catch { return false; }
 }
 
+// The server on the socket when it speaks another protocol than ours (every call to it is refused), else null.
+export async function herdrStray(sock: string): Promise<{ version: string; protocol: unknown } | null> {
+  if (!existsSync(sock)) return null;
+  try {
+    const p = (await rpc(sock, "ping", {}, 2000)).result;
+    return p && p.protocol !== HERDR_PROTOCOL ? { version: String(p.version), protocol: p.protocol } : null;
+  } catch { return null; }
+}
+
+// Stop a project's loop-owned server, whichever release it runs: herdr's own `server.stop` on its socket (a detached
+// server has no unit), then its server unit when it still listens. True once nothing listens.
+export async function stopHerdr(stateRoot: string, project: string): Promise<boolean> {
+  const { dir, socket } = herdrPlace(stateRoot, project);
+  const gone = async (): Promise<boolean> => {
+    for (let t = 0; t < 5000; t += 100) {
+      if (await herdrAbsent(socket)) return true;
+      await Bun.sleep(100);
+    }
+    return false;
+  };
+  await rpc(socket, "server.stop", {}, 5000).catch(() => {});
+  if (await gone()) return true;
+  const log = join(dir, "server.log");
+  let pid = 0;
+  try { pid = Number(readFileSync(`${log}.pid`, "utf8").trim()); } catch { /* not started as a unit */ }
+  if (pid > 0 && serverAlive(pid)) await stopServer({ pid, via: "systemd", unit: unitName(serverName(project)), log });
+  return gone();
+}
+
 // True only when no server listens on the socket: no socket file, or a connect refused or not found. A
 // server that accepts but is slow to answer is not absent (a failed call to it stays failed).
 export function herdrAbsent(sock: string, ms = 2000): Promise<boolean> {
@@ -389,6 +418,9 @@ export async function linkHerdrSession(dir: string, session: string, env: Record
 // this client started.
 export type ProjectHerdr = Backend & { dir: string; socket: string; ensureServer(): Promise<HerdrServer | null>; server(): HerdrServer | null };
 
+// A project's server name: its unit is ds-<this>.
+const serverName = (project: string): string => `herdr-${project.replace(/[^A-Za-z0-9_.-]/g, "-")}`;
+
 // Where a project's herdr server lives: its folder and socket (a short folder under the runtime dir when the socket
 // path would pass 100 bytes) and its session name, as startHerdr makes it. `ds up`'s attach line uses it too.
 export function herdrPlace(stateRoot: string, project: string): { dir: string; socket: string; session: string } {
@@ -405,7 +437,6 @@ export function herdrPlace(stateRoot: string, project: string): { dir: string; s
 // nothing and any other op on a terminal is not_found. A server a previous loop process started is
 // used as it is. The binary is `bin`, else herdrBin(); `home`, `shell` and `maxRuntimeS` are for tests.
 export function projectHerdr(project: string, o: { stateRoot: string; bin?: string; home?: string; shell?: string; timeoutMs?: number; maxRuntimeS?: number }): ProjectHerdr {
-  const safe = project.replace(/[^A-Za-z0-9_.-]/g, "-");
   const { dir, socket, session } = herdrPlace(o.stateRoot, project);
   const fresh = () => herdrBackend(socket, { timeoutMs: o.timeoutMs });   // checks the server's protocol again
   let inner = fresh();
@@ -421,7 +452,7 @@ export function projectHerdr(project: string, o: { stateRoot: string; bin?: stri
     }
     const bin = o.bin ?? herdrBin();
     if (!bin) throw new Error(`herdr: no herdr binary (DS_HERDR_BIN, the pinned ${HERDR_VERSION} install in ${herdrPinnedDir()} or herdr on PATH); install it with: bun bin/backend/herdr.ts install`);
-    const s = await startHerdr({ bin, dir, name: `herdr-${safe}`, home: o.home, shell: o.shell, maxRuntimeS: o.maxRuntimeS, link: true });
+    const s = await startHerdr({ bin, dir, name: serverName(project), home: o.home, shell: o.shell, maxRuntimeS: o.maxRuntimeS, link: true });
     inner = fresh();
     return (last = s);
   }

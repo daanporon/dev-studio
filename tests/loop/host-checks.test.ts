@@ -2,8 +2,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { createServer } from "node:net";
 import { join } from "node:path";
-import { backendChecks, bunRun, diskChecks, gitIdentityCheck, gitSigningCheck, githubCheck, loginChecks, linkCheck, repoChecks, runChecks, toolsCheck, type Deps, type Run } from "../../bin/lib/host-checks.ts";
+import { backendChecks, bunRun, diskChecks, gitIdentityCheck, gitSigningCheck, githubCheck, herdrServerChecks, loginChecks, linkCheck, repoChecks, runChecks, toolsCheck, type Deps, type Run } from "../../bin/lib/host-checks.ts";
+import { HERDR_VERSION, herdrPinnedBin } from "../../bin/backend/herdr-bin.ts";
+import { HERDR_PROTOCOL, herdrPlace } from "../../bin/backend/herdr.ts";
 import { open, type Store } from "../../bin/loop/core/store.ts";
 
 const temps: string[] = [], stores: Store[] = [];
@@ -37,6 +40,35 @@ describe("tools", () => {
   });
   test("a missing herdr backend names its install command", async () => {
     expect((await backendChecks(deps(), ["herdr"]))[0].fix).toBe("bun bin/backend/herdr.ts install");
+  });
+  test("herdr: the pinned install or its version passes; another fails, or warns when DS_HERDR_BIN names it", async () => {
+    const run = (v: string): Run => async () => ({ rc: 0, out: `herdr ${v}\n`, err: "" });
+    const one = async (d: Deps) => (await backendChecks(d, ["herdr"]))[0];
+    const pinned = herdrPinnedBin({ PATH: "/x" });
+    expect(await one(deps({ herdr: pinned, run: run("0.8.0") }))).toMatchObject({ status: "pass", detail: `herdr ${HERDR_VERSION} (the pinned release)` });
+    expect(await one(deps({ herdr: "/h/herdr", run: run(HERDR_VERSION) }))).toMatchObject({ status: "pass", detail: `herdr ${HERDR_VERSION} at /h/herdr` });
+    expect(await one(deps({ herdr: "/h/herdr", run: run("0.8.0") }))).toMatchObject({ status: "fail", detail: `herdr 0.8.0 at /h/herdr, dev-studio needs ${HERDR_VERSION}`, fix: "bun bin/backend/herdr.ts install" });
+    const named = { ...deps({ herdr: "/h/herdr", run: run("0.8.0") }), env: { DS_HERDR_BIN: "/h/herdr" } };
+    expect((await one(named)).status).toBe("warn");
+  });
+  test("a project's herdr server of another protocol is named with how to stop it", async () => {
+    const root = temp(), { dir, socket } = herdrPlace(root, "zzp");
+    mkdirSync(dir, { recursive: true });
+    let protocol = HERDR_PROTOCOL - 1;
+    const server = createServer((c) => c.on("data", (d) => {
+      const m = JSON.parse(String(d)) as { id: string };
+      c.write(`${JSON.stringify({ id: m.id, result: { protocol, version: "0.8.0" } })}\n`);
+    }));
+    await new Promise<void>((res) => server.listen(socket, () => res()));
+    try {
+      const [c] = await herdrServerChecks(deps({ herdr: "/h/herdr" }), root, ["zzp", "zznone"]);
+      expect(c).toMatchObject({ check: "backend", status: "fail" });
+      expect(c!.detail).toContain(`herdr server 0.8.0 (protocol ${HERDR_PROTOCOL - 1}) of zzp on ${socket}`);
+      expect(c!.fix).toContain("ds up zzp");
+      expect(c!.fix).toContain(`HERDR_SOCKET_PATH='${socket}' '/h/herdr' server stop`);
+      protocol = HERDR_PROTOCOL;
+      expect(await herdrServerChecks(deps(), root, ["zzp"])).toEqual([]);
+    } finally { server.close(); }
   });
   test("a side host also needs crontab and tmux or herdr", () => {
     const r = toolsCheck(deps({ have: ["git", "jq", "bun"] }), { side: true });
