@@ -39,8 +39,6 @@
 // hold ends (login.ts clearLogin, by `relogin`) and one forced accounts refresh runs: "logged in again: <label>".
 // Another login, or none readable, fails naming it and leaves the account's folder as it was. Every end of a relogin
 // removes its scratch folder (its marker names the request). Not with --host or --dir.
-import { existsSync } from "node:fs";
-import { join } from "node:path";
 import { finishRequest, requestActions, type Exec, type Fulfiller, type Result } from "../core/actuator.ts";
 import { payloadOf } from "../core/kinds.ts";
 import type { Action } from "../core/plugins.ts";
@@ -234,7 +232,7 @@ export function accountAdd(opts: { terminals?: Terminals; refresh?: (root: strin
         if (off) return fail(off);
         if (host && p.dir) return fail(`--dir names a folder on main: leave it out to log in on ${host}`);
         if (p.dir) {
-          if (!existsSync(join(p.dir, kind.credentialsFile))) return fail(`${p.dir} has no ${kind.credentialsFile}: it is not logged in (log in there first, or add without --dir)`);
+          if (kind.hasLogin(p.dir, env) === false) return fail(`${p.dir} has no ${kind.credentialsFile}: it is not logged in (log in there first, or add without --dir)`);
           return finish(p.dir);
         }
         if (!kind.login) return fail(`${kind.agent} has no login command yet`);

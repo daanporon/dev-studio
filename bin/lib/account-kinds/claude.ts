@@ -3,7 +3,12 @@
 // The login command (`ds account add`, U5) is `claude auth login --claudeai`: with BROWSER=true it prints the
 // authorize URL and waits at "Paste code here if prompted >" (the paste flow). It writes no onboarding keys, so
 // afterLogin copies the system login's, else the agent's first start in the folder asks the setup questions.
-import { readFileSync, writeFileSync } from "node:fs";
+// On macOS the login is in the login Keychain, not in `<folder>/.credentials.json`: claudeCredentials reads either.
+// It only ever reads the Keychain, and the secret never reaches a row, event, log or error text.
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { userInfo } from "node:os";
 import { join } from "node:path";
 import type { AccountKind, Env } from "./index.ts";
 
@@ -19,6 +24,71 @@ export function jsonField(file: string, path: string[]): string | null {
 /** A Claude folder's `.claude.json`: the system login's is in $HOME (DS_CLAUDE_SYSTEM_JSON_DIR in tests). */
 const claudeJson = (folder: string, system: boolean, env: Env): string =>
   join(system ? env.DS_CLAUDE_SYSTEM_JSON_DIR || env.HOME || "" : folder, ".claude.json");
+
+/** Where a folder's login is. `json` is the credentials document (a secret: never print or store it). `unknown`:
+ *  the Keychain could not be read (locked, not allowed, a timeout, not JSON); `code` is `security`'s exit code. */
+export type ClaudeCredentials =
+  | { state: "yes"; by: "file" | "keychain"; json: string }
+  | { state: "no" }
+  | { state: "unknown"; code: number | null };
+
+export const onMac = (env: Env): boolean => (env.DS_PLATFORM || process.platform) === "darwin";
+
+/** The Keychain entry of a login folder, as Claude Code names it (read from its 2.1.337 source): bare for the
+ *  system login (CLAUDE_CONFIG_DIR unset), else suffixed with a hash of the exact CLAUDE_CONFIG_DIR string. */
+export function keychainService(folder: string, env: Env): string {
+  const system = folder === join(env.HOME || "", ".claude") || folder === env.DS_CLAUDE_HOME;
+  return system ? "Claude Code-credentials"
+    : `Claude Code-credentials-${createHash("sha256").update(folder.normalize("NFC")).digest("hex").slice(0, 8)}`;
+}
+
+function keychainUser(env: Env): string {
+  let u = env.USER || "";
+  try { u ||= userInfo().username; } catch { /* no passwd entry */ }
+  return /^[a-zA-Z0-9._-]+$/.test(u) ? u : "claude-code-user";
+}
+
+const KEYCHAIN_MS = 5_000, KEYCHAIN_TTL_MS = 60_000, NOT_FOUND = 44;
+const cache = new Map<string, { at: number; got: ClaudeCredentials }>();
+/** Tests: drop what was read from the Keychain. */
+export const forgetKeychain = (): void => cache.clear();
+/** Tests: make every cached answer old, so the next call asks again but the last known one is still there. */
+export const expireKeychain = (): void => { for (const c of cache.values()) c.at = 0; };
+
+function readKeychain(service: string, user: string, env: Env): ClaudeCredentials {
+  // The keychain's path is given: a cron session does not search the login keychain.
+  const r = spawnSync("security", ["find-generic-password", "-s", service, "-a", user, "-w",
+    join(env.HOME || "", "Library", "Keychains", "login.keychain-db")],
+    { env: env as NodeJS.ProcessEnv, encoding: "utf8", timeout: KEYCHAIN_MS, stdio: ["ignore", "pipe", "ignore"] });
+  if (r.status === NOT_FOUND) return { state: "no" };
+  if (r.status === 0) {
+    const json = r.stdout.trim();
+    try {
+      const v: unknown = JSON.parse(json);
+      if (v && typeof v === "object" && !Array.isArray(v)) return { state: "yes", by: "keychain", json };
+    } catch { /* not JSON: unknown */ }
+  }
+  return { state: "unknown", code: r.status };
+}
+
+/** `folder`'s login: its credentials file, else on macOS its Keychain entry, asked at most once a minute unless
+ *  `fresh`. When the Keychain cannot be read, the last known answer of this process stands. */
+export function claudeCredentials(folder: string, env: Env, fresh = false): ClaudeCredentials {
+  const file = join(folder, ".credentials.json");
+  if (existsSync(file)) {
+    let json = "";
+    try { json = readFileSync(file, "utf8"); } catch { /* there, not readable */ }
+    return { state: "yes", by: "file", json };
+  }
+  if (!onMac(env)) return { state: "no" };
+  const service = keychainService(folder, env), user = keychainUser(env), key = `${env.HOME}\0${user}\0${service}`;
+  const was = cache.get(key);
+  if (was && !fresh && Date.now() - was.at < KEYCHAIN_TTL_MS) return was.got;
+  let got = readKeychain(service, user, env);
+  if (got.state === "unknown" && was && was.got.state !== "unknown") got = was.got;
+  cache.set(key, { at: Date.now(), got });
+  return got;
+}
 
 const AUTHORIZE = /^https:\/\/claude\.(ai|com)\/\S*oauth\/authorize/;
 const ONBOARDING = ["hasCompletedOnboarding", "lastOnboardingVersion"];
@@ -55,6 +125,13 @@ export const claude: AccountKind = {
   links: ["projects", "plugins", "skills", "commands", "hooks", "history.jsonl", "file-history", "paste-cache",
     "plans", "tasks", "todos", "transcripts", "shell-snapshots", "session-env", "context-mode"],
   credentialsFile: ".credentials.json",
+  hasLogin(folder: string, env: Env, fresh?: boolean) {
+    const c = claudeCredentials(folder, env, fresh);
+    return c.state === "unknown" ? null : c.state === "yes";
+  },
+  keychain(folder: string, env: Env) {
+    return onMac(env) && !existsSync(join(folder, ".credentials.json")) ? claudeCredentials(folder, env) : null;
+  },
   loginId: (folder: string, system: boolean, env: Env) => jsonField(claudeJson(folder, system, env), ["oauthAccount", "accountUuid"]),
   // `oauthAccount` is the login's identity (its id, email, organization): a terminal /login rewrites it.
   loginFile: { path: (folder, system, env) => claudeJson(folder, system, env), keys: ["oauthAccount"] },

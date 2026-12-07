@@ -202,7 +202,7 @@ export async function run(argv: string[]): Promise<number> {
   // The accounts are the table's; wrap-hooks.sh gets them through DS_WRAP_ACCOUNTS (it adds ~/.claude itself).
   const added = listAccounts(stateRoot(), "claude", env).filter((r) => r.account !== claude.systemId);
   const systemDir = claude.systemDir(env);
-  if (added.length === 0 && !isFile(join(systemDir, claude.credentialsFile)) && claude.loginId(systemDir, true, env) === null) {
+  if (added.length === 0 && claude.hasLogin(systemDir, env) === false && claude.loginId(systemDir, true, env) === null) {
     out(); out("⚠ no Claude login found — run 'claude login' so squads have an account to run on; continuing anyway.");
   }
   env.DS_WRAP_ACCOUNTS = added.map((r) => `${r.account}\t${accountFolder(r, env)}`).join("\n");

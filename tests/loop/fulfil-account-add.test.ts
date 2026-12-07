@@ -22,6 +22,7 @@ const temps: string[] = [], stores: Store[] = [];
 const device: AccountKind = {
   agent: "fakedev", systemId: "default", multi: true, envVar: "FAKEDEV_HOME", systemDir: (env) => join(env.HOME || "", ".fakedev"),
   links: [], credentialsFile: "auth.json",
+  hasLogin: (folder) => existsSync(join(folder, "auth.json")),
   loginId: (folder) => { try { return JSON.parse(readFileSync(join(folder, "auth.json"), "utf8")).id ?? null; } catch { return null; } },
   login: { command: ["fakedev", "login"], flow: "device", read: (screen) => {
     const url = screen.match(/https:\/\/\S+/)?.[0], code = screen.match(/\b[A-Z]{4}-[0-9]{4}\b/)?.[0];
