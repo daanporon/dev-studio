@@ -29,6 +29,7 @@ instead of growing Builders and plans per bug. Two issue streams feed it:
    finds, it never fixes (see `roles/tester.md`).
 2. **You, testing by hand.** Mention everything you see — send each observation
    to the squad's Run: `~/.dev-studio/bin/role/orch.sh send <squad-run> "<what you saw>" "<details>"`.
+   A squad off Orca (tmux, herdr, orca-lite) has no Run: `<squad-run>` is then the squad's topic.
    It reaches the Lead, who coordinates the Run (on a loop root as a loop.db message row, `ds msg`).
 
 The **Lead** routes each incoming issue (from either stream) to the **Thinker**, who
