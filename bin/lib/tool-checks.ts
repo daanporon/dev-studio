@@ -1,6 +1,7 @@
 // tool-checks.ts — the tools and backends a host must have, shared by the install's preflight, `ds doctor`
 // and `ds join` (lib/host-checks.ts re-exports them). Kept apart so the install loads none of the loop.
 import { BACKENDS } from "../backend/registry.ts";
+import { HERDR_VERSION, herdrPinnedBin } from "../backend/herdr-bin.ts";
 import type { Deps } from "./host-checks.ts";
 
 export type Status = "pass" | "warn" | "fail";
@@ -25,7 +26,22 @@ export function toolsCheck(d: Pick<Deps, "which" | "herdr">, o: { side: boolean;
   return out.length ? out : [row("tools", "pass", `${need.map(([t]) => t).join(" ")} found`)];
 }
 
-/** Each backend a project here uses: Orca answers, or tmux/herdr is on PATH. */
+/** herdr must be the pinned release (its protocol is the one the adapter speaks). Another version fails; one named by
+ *  DS_HERDR_BIN only warns, being a deliberate override. */
+async function herdrCheck(d: Pick<Deps, "herdr" | "run" | "env">): Promise<Check> {
+  const bin = d.herdr();
+  if (!bin) return row("backend", "fail", "herdr is not on the loop's PATH", BACKENDS.herdr.install!);
+  if (bin === herdrPinnedBin(d.env)) return row("backend", "pass", `herdr ${HERDR_VERSION} (the pinned release)`);
+  const r = await d.run([bin, "--version"], { env: d.env });
+  const version = r.rc === 0 ? /^herdr (\S+)/m.exec(r.out)?.[1] : undefined;
+  if (version === HERDR_VERSION) return row("backend", "pass", `herdr ${version} at ${bin}`);
+  const detail = `herdr ${version ?? "(unknown version)"} at ${bin}, dev-studio needs ${HERDR_VERSION}`;
+  return d.env.DS_HERDR_BIN
+    ? row("backend", "warn", `${detail} (named by DS_HERDR_BIN)`, `unset DS_HERDR_BIN, or point it at herdr ${HERDR_VERSION}`)
+    : row("backend", "fail", detail, BACKENDS.herdr.install!);
+}
+
+/** Each backend a project here uses: Orca answers, tmux is on PATH, or herdr is the pinned release. */
 export async function backendChecks(d: Pick<Deps, "which" | "herdr" | "run" | "env">, backends: string[]): Promise<Check[]> {
   const out: Check[] = [];
   for (const b of backends) {
@@ -36,7 +52,7 @@ export async function backendChecks(d: Pick<Deps, "which" | "herdr" | "run" | "e
     } else if (b === "tmux") {
       out.push(d.which("tmux") ? row("backend", "pass", "tmux found") : row("backend", "fail", "tmux is not on the loop's PATH", "install tmux"));
     } else if (b === "herdr") {
-      out.push(d.herdr() ? row("backend", "pass", "herdr found") : row("backend", "fail", "herdr is not on the loop's PATH", BACKENDS.herdr.install!));
+      out.push(await herdrCheck(d));
     }
   }
   return out.length ? out : [row("backend", "pass", "no backend to check")];

@@ -30,9 +30,9 @@ export async function installHost(who: string, opts: { skills?: boolean; force?:
 }
 
 /** The pinned herdr release, downloaded where `herdrBin` finds it (`bun bin/backend/herdr.ts install`).
- *  0, or the helper's exit code (it says why; so does `who`). */
-export async function installHerdr(who: string): Promise<number> {
-  writeOut(`${who}: herdr is not installed — installing the pinned release\n`);
+ *  0, or the helper's exit code (it says why; so does `who`). `other` is a herdr found that is not it. */
+export async function installHerdr(who: string, other: string | null = null): Promise<number> {
+  writeOut(`${who}: ${other ? `herdr at ${other} is not the pinned install` : "herdr is not installed"} — installing the pinned release\n`);
   const rc = await step("DS_UP_HERDR_INSTALL", [process.execPath, join(ROOT, "bin", "backend", "herdr.ts"), "install"]);
   if (rc !== 0) writeErr(`${who}: the herdr install failed (exit ${rc}); fix what it says and re-run\n`);
   return rc;

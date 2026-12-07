@@ -194,7 +194,30 @@ check "no herdr: installed before the install step" "first" "$(cat "$hlog")"
 has "no herdr: goes on to the Studio step" "only the loop can start a Studio on herdr" "$out"
 : > "$hlog"
 out="$(DS_UP_HERDR_INSTALL="$herdr_step" DS_UP_LOOP='exit 1' up "$src" --backend herdr --label zzup-herdr2)"
-check "herdr found: no herdr install" "" "$(cat "$hlog")"
+check "DS_HERDR_BIN found: no herdr install" "" "$(cat "$hlog")"
+
+# 8c. Without DS_HERDR_BIN: another herdr on PATH and no pinned install gets the pinned release; with the pinned one
+# there, nothing is installed. A server of another protocol on the project's socket is stopped.
+mkdir -p "$tmp/otherbin"; printf '#!/bin/sh\necho herdr 0.8.0\n' > "$tmp/otherbin/herdr"; chmod +x "$tmp/otherbin/herdr"
+pin="$tmp/data/dev-studio/herdr/0.9.5"
+pinned_up() { env -u DS_HERDR_BIN XDG_DATA_HOME="$tmp/data" PATH="$tmp/otherbin:$PATH" DS_UP_HERDR_INSTALL="$pin_step" DS_UP_LOOP='exit 1' "$ROOT/bin/ds" up-ts "$src" --backend herdr --label zzup-herdr2 2>&1; }
+pin_step="echo ran >> '$hlog'; mkdir -p '$pin' && cp '$tmp/herdr' '$pin/herdr'"
+: > "$hlog"
+out="$(pinned_up)"
+has "another herdr: says why it installs" "up: herdr at $tmp/otherbin/herdr is not the pinned install — installing the pinned release" "$out"
+check "another herdr: the install ran" "ran" "$(cat "$hlog")"
+: > "$hlog"
+sockdir="$DS_STATE_ROOT/zzup-herdr2/loop/herdr"
+sock="$(cd "$ROOT" && bun -e 'import { herdrPlace } from "./bin/backend/herdr.ts"; console.log(herdrPlace(process.argv[1], "zzup-herdr2").socket)' "$DS_STATE_ROOT")"
+mkdir -p "$(dirname "$sock")" "$sockdir"
+bun "$ROOT/tests/lib/old-herdr.ts" "$sock" & old_pid=$!
+for _ in $(seq 50); do [ -S "$sock" ] && break; sleep 0.1; done
+out="$(pinned_up)"
+check "pinned herdr there: no install" "" "$(cat "$hlog")"
+has "old server: says it stopped it" "up: stopped the herdr 0.8.0 server on $sock" "$out"
+for _ in $(seq 50); do kill -0 "$old_pid" 2>/dev/null || break; sleep 0.1; done
+check "old server: gone" "gone" "$(kill -0 "$old_pid" 2>/dev/null && echo running || echo gone)"
+kill "$old_pid" 2>/dev/null
 
 # 9. A bad --worktree for the backend is refused before anything is made.
 out="$(up "$src" --backend orca --worktree treehouse --label zzup-bad)"; rc=$?

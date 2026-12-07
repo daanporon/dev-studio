@@ -25,6 +25,9 @@ first. In short:
   `orca` and `orca-lite` need the `orca` CLI with a reachable runtime (`orca status` shows
   `runtimeReachable: true`); `tmux` needs `tmux` on PATH; `herdr` needs its pinned release, which
   `ds up --backend herdr` installs when it is missing (by hand: `bun bin/backend/herdr.ts install`).
+  The pinned release is used even when another herdr is on PATH (`brew install herdr`): `ds up` installs it
+  next to that one, and stops a project's herdr server left running from another release. `DS_HERDR_BIN`
+  names a binary of your own instead.
   The install checks the one you name with `--backend` and each project's own. `install.sh --check` with no project yet checks for Orca;
   `--check --backend herdr` checks for a host that will not use it.
 - **A Claude login on the host that runs the workers.** `claude` logged in there (`~/.claude`) is
@@ -354,8 +357,9 @@ host, and a host that already runs a main loop's project cannot join.
 
 `ds doctor [--json] [--wait <s>]` asks the running loop to check its own host and prints what it found: tools
 (`git jq bun crontab`, the agents' binaries; the install checks the same list), the `gh` login (a token kept in the system keyring fails, with the
-`--insecure-storage` fix), read access to each project's repo, each agent login folder, the backends the projects use (Orca answers, `tmux` or herdr is there; with no
-project yet, Orca only when it is installed),
+`--insecure-storage` fix), read access to each project's repo, each agent login folder, the backends the projects use (Orca answers, `tmux` is there, herdr is the pinned version; a `DS_HERDR_BIN` of
+another version only warns; with no project yet, Orca only when it is installed), a project's herdr server of
+another release,
 and free disk. Each line is `pass|WARN|FAIL  <check>  <detail>` in aligned columns (coloured on a terminal, plain when piped or `NO_COLOR` is set), under a host header with its counts, and a warn or fail adds a `fix:` line; with more than one host a summary line closes the output. The checks run
 inside the loop, so a tool that is on your shell's PATH but not the loop's shows as a fail. It exits 1 on any fail,
 and also when no loop runs (start it with `ds loop start`); it never checks from your shell. A second `ds doctor`

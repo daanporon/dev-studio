@@ -12,7 +12,8 @@ import { limitInt } from "../loop/settings/limits.ts";
 import { accountsRoot } from "./account-dirs.ts";
 import { findKind, KINDS } from "./account-kinds/index.ts";
 import { folderCheck } from "./account-folder.ts";
-import { herdrBin } from "../backend/herdr-bin.ts";
+import { HERDR_VERSION, herdrBin } from "../backend/herdr-bin.ts";
+import { herdrPlace, herdrStray } from "../backend/herdr.ts";
 import { backendChecks, row, toolsCheck, type Check, type Status } from "./tool-checks.ts";
 import { needsOrca } from "../backend/registry.ts";
 import { studioBackend } from "../loop/squad/studio.ts";
@@ -164,6 +165,17 @@ export async function gitSigningCheck(d: Deps): Promise<Check> {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
+/** A project's own herdr server of another release stays until stopped: the loop reuses any server that answers.
+ *  Asked of every project, since a squad can run on herdr under a Studio that does not. */
+export async function herdrServerChecks(d: Deps, root: string, labels: string[]): Promise<Check[]> {
+  const rows = await Promise.all(labels.map(async (label) => {
+    const { socket } = herdrPlace(root, label), s = await herdrStray(socket);
+    return s && row("backend", "fail", `herdr server ${s.version} (protocol ${String(s.protocol)}) of ${label} on ${socket} is not dev-studio's ${HERDR_VERSION}: every call to it is refused`,
+      `run \`ds up ${label}\` (it stops that server), or stop it: HERDR_SOCKET_PATH='${socket}' '${d.herdr() ?? "herdr"}' server stop`);
+  }));
+  return rows.filter((r): r is Check => r !== null);
+}
+
 /** One host's run is capped here, below the CLI's 60 s wait, so the answer is always written before the CLI gives up. */
 export const HOST_CAP_MS = 40_000;
 export type Opts = { side: boolean; deps?: Deps; repos?: string[]; roots?: string[]; capMs?: number; mainEmail?: string };
@@ -197,6 +209,7 @@ export async function runChecks(store: Store, o: Opts): Promise<Check[]> {
     capped("repo access", cap, repoChecks(d, repos)),
     capped("agent logins", cap, Promise.resolve().then(() => loginChecks(accts, d.env))),
     capped("backend", cap, backends.length ? backendChecks(d, backends) : Promise.resolve([])),
+    capped("herdr server", cap, herdrServerChecks(d, store.root, projects.map((p) => p.label))),
     capped("git identity", cap, gitIdentityCheck(d, o.side ? o.mainEmail : "").then((c) => [c])),
     capped("git signing", cap, gitSigningCheck(d).then((c) => [c])),
     capped("disk", cap, Promise.resolve().then(() => diskChecks(d, ["/", ...roots], limit))),
