@@ -140,7 +140,10 @@ export function accountSkillsScan(cfg: string): string[] {
   const umiss = ROLE_USER_SKILLS.filter((s) => !isFile(`${cfg}/skills/${s}/SKILL.md`)).map((s) => ` ${s}`).join("");
   const omiss = ROLE_OPTIONAL_USER_SKILLS.filter((s) => !isFile(`${cfg}/skills/${s}/SKILL.md`)).map((s) => ` ${s}`).join("");
   if (umiss) {
-    out.push(`broken\tuser skill(s) missing from ${cfg}/skills:${umiss}\t${cfg}/skills\tinstall the skill(s)${umiss} into ${cfg}/skills (copy each <name>/ directory from a config dir that has it)`);
+    // ~/.claude/skills is the one install-skills fills; any other dir gets links from it.
+    const fix = canon(`${cfg}/skills`) === canon(`${home()}/.claude/skills`) ? "bin/host/install-skills.sh"
+      : `install the skill(s)${umiss} into ${cfg}/skills (copy each <name>/ directory from a config dir that has it), or run bin/host/install-skills.sh, which links it from ~/.claude/skills`;
+    out.push(`broken\tuser skill(s) missing from ${cfg}/skills:${umiss}\t${cfg}/skills\t${fix}`);
     broken = true;
   }
   if (omiss) out.push(`warn\toptional user skill(s) missing from ${cfg}/skills:${omiss}\t${cfg}/skills\tbin/host/install-skills.sh`);

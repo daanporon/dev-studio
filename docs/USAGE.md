@@ -36,12 +36,12 @@ first. In short:
   plugin) and `no-mistakes`. Install them with `bin/host/install.sh --skills`
   (which runs `bin/host/install-skills.sh`: the `compound-engineering` plugin via
   `claude plugin` into every Claude account on dev-studio's list, and `no-mistakes` via its
-  official installer, linked into each account's `skills/`). Verify with
+  official installer; its skill is put in `~/.claude/skills` when missing and linked into each account's `skills/`). Verify with
   `bin/host/install-skills.sh --check` (one verdict per account; exit 1 when one is broken).
 - **Lavish (OPTIONAL)** — a visual HTML review surface the Thinker can offer for a plan
   (`roles/thinker.md`); the operator annotates the rendered plan instead of replying inline.
   Install the skill so agents discover it: `npx skills add kunchenguid/lavish-axi --skill
-  lavish -g` (also run by `bin/host/install-skills.sh`). No other setup — the CLI runs on demand
+  lavish -g` (also run by `bin/host/install-skills.sh`). It needs Node.js (on a Mac: `brew install node`). No other setup — the CLI runs on demand
   via `npx -y lavish-axi`, and **Lavish picks its own network binding**: loopback, or this
   machine's Tailscale address when it detects a tailnet (phone-ready MagicDNS link). It's
   optional — without it the Thinker just uses inline plan approval. A review page on the board
