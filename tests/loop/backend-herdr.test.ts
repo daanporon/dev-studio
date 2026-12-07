@@ -18,6 +18,7 @@ import {
 } from "../../bin/backend/herdr.ts";
 import { contracts } from "../../bin/loop/squad/contracts.ts";
 import { makeBackend } from "../../bin/lib/contract-roles.ts";
+import { promptDraft } from "../../bin/loop/squad/member-ready.ts";
 import type { Store } from "../../bin/loop/core/store.ts";
 import { stopServer, stopServerSync, unitName } from "../../bin/backend/server-unit.ts";
 import { conformance } from "./backend-conformance.ts";
@@ -86,6 +87,42 @@ describe("herdr protocol pin", () => {
     s.listen(sock);
     return s;
   }
+
+  test("a read asks for styles, drops faint text, and a grey suggestion is no output", async () => {
+    const sock = join(dir, "faint.sock"), E = "\x1b";
+    const tokens: Record<string, string> = { ...metaTokens({ id: "h-1", cwd: "/tmp", label: "l", group: null, gen: null, at: 1 })! };
+    const reads: Record<string, unknown>[] = [];
+    let screen = `out\r\n❯ `;
+    const s = createServer((c) => {
+      let buf = "";
+      c.setEncoding("utf8");
+      c.on("data", (d: string) => {
+        buf += d;
+        for (let i = buf.indexOf("\n"); i >= 0; i = buf.indexOf("\n")) {
+          const m = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1);
+          if (m.method === "pane.read") reads.push(m.params);
+          if (m.method === "pane.report_metadata") Object.assign(tokens, m.params.tokens);
+          const result = m.method === "ping" ? { protocol: HERDR_PROTOCOL, version: "0.9.5" }
+            : m.method === "pane.list" ? { panes: [{ pane_id: "w1:p1", tab_id: "w1:t1", workspace_id: "w1", tokens }] }
+            : m.method === "pane.read" ? { read: { text: screen } } : {};
+          c.write(`${JSON.stringify({ id: m.id, result })}\n`);
+        }
+      });
+    });
+    s.listen(sock);
+    try {
+      const b = herdrBackend(sock);
+      const at = async () => { const a = await b.call("terminal.last_output", { id: "h-1" }); if (!a.ok) throw new Error(a.error.message); return a.at; };
+      await at();
+      tokens.ds_oa = "5";
+      screen = `out\r\n❯ ${E}[0m${E}[2mLAN server${E}[0m`;
+      expect(await b.call("terminal.read", { id: "h-1", screen: true })).toEqual({ ok: true, text: "out\n❯" });
+      expect(reads.at(-1)).toMatchObject({ source: "visible", format: "ansi", strip_ansi: false });
+      expect(await at()).toBe(5);
+      screen = `out\r\n❯ LAN server`;
+      expect(await at()).toBeGreaterThan(5);
+    } finally { s.close(); }
+  });
 
   test("a server on another protocol is refused on every op", async () => {
     const sock = join(dir, "old.sock"), s = fakeHerdr(sock, { version: "0.9.0", protocol: HERDR_PROTOCOL - 1 });
@@ -244,6 +281,20 @@ if ("skip" in got) {
       stop: (r) => stopServer({ pid: r.pid, via: r.via as "systemd" | "detached", unit: r.via === "systemd" ? unitName(svName) : null, log: svLog }),
     },
   });
+
+  test("a faint prompt suggestion is not read as text (U20b)", async () => {
+    const b = checked(herdrBackend(srv.socket));
+    const t = await b.call("terminal.create", { cwd: dir, label: "faint", group: `sq-${process.pid}-faint` });
+    if (!t.ok) throw new Error(t.error.message);
+    const id = t.terminal.id;
+    await b.call("terminal.send", { id, text: "clear; printf '\\033[39m❯ \\033[2msuggest me\\033[22m\\033[0m\\ntyped\\n❯ kept\\n'", submit: true });
+    let text = "";
+    for (let i = 0; i < 100 && !/^❯ kept$/m.test(text); i++) { await Bun.sleep(100); const r = await b.call("terminal.read", { id, screen: true }); if (r.ok) text = r.text + "\n"; }
+    expect(text).toMatch(/^❯ \ntyped\n❯ kept$/m);
+    expect(text).not.toContain("\x1b");
+    expect(promptDraft(text.slice(0, text.indexOf("typed")))).toBe("");
+    await b.call("terminal.close", { id });
+  }, 30_000);
 
   describe("herdr layout B", () => {
     type P = { pane_id: string; tab_id: string; workspace_id: string; tokens?: Record<string, string> };

@@ -49,6 +49,7 @@ import {
 } from "./contract.ts";
 import { type ServerHandle, defaultEnv, startServer, stopServer } from "./server-unit.ts";
 import { HERDR_VERSION, herdrBin, herdrPinnedDir } from "./herdr-bin.ts";
+import { plainScreen } from "./screen.ts";
 
 export { HERDR_VERSION, herdrBin, herdrPinnedDir };
 export const HERDR_PROTOCOL = 22;
@@ -237,16 +238,22 @@ export function herdrBackend(sock: string, opts: { timeoutMs?: number } = {}): B
   async function read(req: Request<"terminal.read">): Promise<string> {
     const p = await find(req.id);
     const params = req.screen
-      ? { pane_id: p.pane_id, source: "visible", strip_ansi: true }
-      : { pane_id: p.pane_id, source: "recent", lines: Math.max(1, Math.min(req.lines ?? 200, 10_000)), strip_ansi: true };
-    const r = (await call("pane.read", params)).read as { text?: string } | undefined;
-    return tail(r?.text ?? "", req.lines);
+      ? { source: "visible" }
+      : { source: "recent", lines: Math.max(1, Math.min(req.lines ?? 200, 10_000)) };
+    return tail(await paneText(p.pane_id, params), req.lines);
+  }
+
+  // Read with styles (`format: "ansi"`; `strip_ansi: false` alone still answers plain text) so faint text
+  // can be dropped. herdr ends those rows with CRLF.
+  async function paneText(pane_id: string, params: Record<string, unknown>): Promise<string> {
+    const r = (await call("pane.read", { pane_id, ...params, format: "ansi", strip_ansi: false })).read as { text?: string } | undefined;
+    return plainScreen(r?.text ?? "").replace(/\r\n/g, "\n");
   }
 
   async function lastOutput(id: string): Promise<number | null> {
     const p = await find(id);
-    const r = (await call("pane.read", { pane_id: p.pane_id, source: "visible", strip_ansi: true })).read as { text?: string } | undefined;
-    const h = screenHash(tail(r?.text ?? ""));
+    // Hashed without trailing blanks on any row, so a grey suggestion appearing or going is no output.
+    const h = screenHash(tail(await paneText(p.pane_id, { source: "visible" })).replace(/[^\S\n]+$/gm, ""));
     if (p.tokens?.ds_oh !== h) {
       const at = now();
       await tokens(p.pane_id, { ds_oh: h, ds_oa: String(at) });
