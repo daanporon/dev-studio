@@ -20,7 +20,8 @@
 //   skipped:backoff   the last attempt's gap has not run out
 // Attempts count in the episode's row (kind `wake:<reason>`, keyed by `episode`; a new episode
 // starts over). Attempt n waits DS_LOOP_POKE_GAP_S·2^(n-1) seconds (default 60) for an answer; the
-// call after the last attempt's gap marks the episode `capped` and returns one Studio alert.
+// call after the last attempt's gap marks the episode `capped` and returns one Studio alert. An
+// attempt marked `unsent` (the Studio was not ready) counts too; the next one reopens the episode.
 // opts.cap / opts.gapS replace the cap and the doubling gap with a fixed one (the limit pokes).
 // opts.handle (U263, the Studio): `member` is the Studio's worktree and the poke goes to that one
 // terminal handle. The member is the `_studio` row holding that handle; its idleness is the caller's
@@ -123,7 +124,9 @@ export function wake(ctx: TickCtx, member: string, text: string, reason: string,
     }
     const n = count + 1;
     store.upsert("episodes", key, { squad, episode_key: episode, count: n, state: "poking", next_at: t + (opts.gapS ?? pokeGap() * 2 ** (n - 1)), source: "loop", observed_at: t,
-      ...(fresh ? { started_at: t, ended_at: null } : {}) });
+      // An attempt the Studio was not ready for ended the episode `unsent` (fulfil/poke.ts): reopen it,
+      // or this one is stale before it is typed. It still counts toward the cap.
+      ...(fresh ? { started_at: t, ended_at: null } : ep?.state === "unsent" ? { ended_at: null } : {}) });
     ctx.poked.add(member);
     return { status: "sent", actions: [{ project, squad, member, subject: wakeSubject(member, reason), kind: "poke", episode: `${reason}:${episode}#${n}`, payload: { ...opts.payload, text, reason, attempt: n, ...(opts.handle ? { handle: opts.handle } : {}), ...(opts.allowWorking ? { allowWorking: true } : {}) } }] } satisfies Wake;
   });

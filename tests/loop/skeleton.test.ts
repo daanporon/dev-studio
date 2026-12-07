@@ -305,6 +305,28 @@ describe("wake", () => {
     expect(b.actions).toEqual([]);
   });
 
+  test("an unsent episode is reopened after its gap, counts toward the cap, and ends in the alert", () => {
+    const s = imported();
+    worker(s, LEAD, "idle");
+    const ep = () => s.db.query("SELECT state, count, started_at, ended_at FROM episodes WHERE subject = ? AND kind = 'wake:r'").get(LEAD) as Row;
+    const unsent = (at: number) => s.db.run("UPDATE episodes SET state = 'unsent', ended_at = ? WHERE subject = ? AND kind = 'wake:r'", [at, LEAD]);
+    expect(wake(ctx(s, T), LEAD, "hi", "r", "e").status).toBe("sent");
+    unsent(T);
+    expect(wake(ctx(s, T + 30), LEAD, "hi", "r", "e").status).toBe("skipped:backoff");
+    expect(ep().ended_at).toBe(T);
+    expect(wake(ctx(s, T + 60), LEAD, "hi", "r", "e").status).toBe("sent");
+    expect(ep()).toMatchObject({ state: "poking", count: 2, started_at: T, ended_at: null });
+    let at = T + 60;
+    for (let n = 2; n < pokeCap(); n++) {
+      unsent(at);
+      at += 3600;
+      expect(wake(ctx(s, at), LEAD, "hi", "r", "e").status).toBe("sent");
+    }
+    unsent(at);
+    const last = wake(ctx(s, at + 3600), LEAD, "hi", "r", "e");
+    expect([last.status, last.actions.map((a) => a.kind)]).toEqual(["skipped:capped", ["alert"]]);
+  });
+
   test("CAP attempts with doubling gaps, then one alert, then nothing", () => {
     const s = imported();
     worker(s, LEAD, "idle");
