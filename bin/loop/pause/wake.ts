@@ -125,6 +125,6 @@ export function wake(ctx: TickCtx, member: string, text: string, reason: string,
     store.upsert("episodes", key, { squad, episode_key: episode, count: n, state: "poking", next_at: t + (opts.gapS ?? pokeGap() * 2 ** (n - 1)), source: "loop", observed_at: t,
       ...(fresh ? { started_at: t, ended_at: null } : {}) });
     ctx.poked.add(member);
-    return { status: "sent", actions: [{ project, squad, member, subject: wakeSubject(member, reason), kind: "poke", episode: `${reason}:${episode}#${n}`, payload: { ...opts.payload, text, reason, attempt: n, ...(opts.handle ? { handle: opts.handle } : {}) } }] } satisfies Wake;
+    return { status: "sent", actions: [{ project, squad, member, subject: wakeSubject(member, reason), kind: "poke", episode: `${reason}:${episode}#${n}`, payload: { ...opts.payload, text, reason, attempt: n, ...(opts.handle ? { handle: opts.handle } : {}), ...(opts.allowWorking ? { allowWorking: true } : {}) } }] } satisfies Wake;
   });
 }

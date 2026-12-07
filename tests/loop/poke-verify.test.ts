@@ -279,6 +279,42 @@ describe("a poke waits while a Claude dialog is open", () => {
     expect(typed(orca)).toEqual(["a 2"]);
   });
 
+  test("a held wake is not typed while the member works", async () => {
+    const s = imported(), orca = new FakeOrca();
+    const { tick } = rig(s, { orca, extra: [asks(s, [[T, "a", "1"]], true)] });
+    await tick(T);
+    s.upsert("observed_workers", { project: "fx", wt: LEAD }, { state: "working", tail: CLOSED });
+    await tick(T + 5);
+    expect(orca.of("poke").length).toBe(0);
+    show(s, CLOSED);
+    await tick(T + 10);
+    expect(typed(orca)).toEqual(["a 1"]);
+  });
+
+  test("with no free background slot a wake asked for once is kept pending", async () => {
+    const s = imported(), orca = new FakeOrca();
+    show(s, CLOSED);
+    const act = new LoopActuator({ orca, pick: picked(), fulfillers: fulfillers.filter((f) => f.kinds), bgSlots: 0 });
+    const loop = new Loop(s, { observers: [], reconcilers: [...fulfillers, asks(s, [[T, "a", "1"]], false)] }, act, { projects: () => ["fx"] });
+    loop.boot(T);
+    await loop.tick(T);
+    expect(pending(s)).toEqual([[`${LEAD}|wake:a`, "a:1#1"]]);
+    expect(orca.of("poke").length).toBe(0);
+  });
+
+  test("a second wake on one tick waits, though the first is already sent", async () => {
+    const s = imported(), orca = new FakeOrca();
+    show(s, CLOSED);
+    const act = new LoopActuator({ orca, pick: picked(), fulfillers: fulfillers.filter((f) => f.kinds) });
+    const poke = fulfillers.find((f) => f.name === "poke")!;
+    const run = (reason: string, tick: number) => poke.exec({ project: "fx", squad: "demo", member: LEAD, subject: `${LEAD}|wake:${reason}`, kind: "poke", episode: `${reason}:1#1`, payload: { text: reason, reason } },
+      { store: s, now: T, tick, act } as never);
+    expect(await run("a", 1)).toMatchObject({ done: true });
+    expect(await run("b", 1)).toHaveProperty("wait");
+    expect(await run("b", 2)).toMatchObject({ done: true });
+    expect(typed(orca)).toEqual(["a", "b"]);
+  });
+
   test("a wake left pending under the bare member, from before the upgrade, is still typed", async () => {
     const s = imported(), orca = new FakeOrca();
     const { tick } = rig(s, { orca, extra: [asks(s, [[T, "a", "1"]], true)] });

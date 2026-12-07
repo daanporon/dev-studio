@@ -140,8 +140,10 @@ const poke: Fulfiller = {
       return { retry: `poke-terminal ${p.handle}: not sent${err ? `: ${err}` : ""}` };
     }
     const m = memberAt(store, a, wt);
-    const w = store.db.query("SELECT tail FROM observed_workers WHERE project = ? AND wt = ? AND gone_at IS NULL").get(a.project, wt) as { tail: string | null } | null;
+    const w = store.db.query("SELECT state, tail FROM observed_workers WHERE project = ? AND wt = ? AND gone_at IS NULL").get(a.project, wt) as { state: string | null; tail: string | null } | null;
     if (dialogOpen(m.agent, w?.tail ?? "")) return { wait: "a dialog is open" };
+    // A held wake is acted again without wake()'s gate: it still waits for a member that takes it.
+    if (p.reason && w?.state && !["idle", "done", ...(p.allowWorking ? ["working"] : [])].includes(w.state)) return { wait: "the member is not idle" };
     if (p.reason && !takeTurn(store, a.project, wt, x.tick)) return { wait: ONE_A_TICK };
     const seat = x.act.seat(store, a.project, a.squad ?? m.squad, `${a.subject}:${a.episode}`, wt, at);
     // U45: a poke has no Orca retry id, so a message wake writes ahead on the rows themselves.
