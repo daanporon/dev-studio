@@ -90,7 +90,7 @@ test("crew-terminal-access U5: an operator row, a markdown reply, a tool line an
   expect(rows.filter((r) => cls(r) === "chat-turn op")).toHaveLength(1);
 });
 
-test("crew-terminal-access U7: a terminal line is in the operator box with a muted in Orca, line breaks and markup as text; an interrupt is a muted line", () => {
+test("crew-terminal-access U7: a terminal line is in the operator box with a muted in the terminal, line breaks and markup as text; an interrupt is a muted line", () => {
   const p = panel();
   p.render();
   p.setData({ agent: "claude", source: "transcript", sends: [], turns: [
@@ -99,10 +99,10 @@ test("crew-terminal-access U7: a terminal line is in the operator box with a mut
     { role: "user", from: "interrupted", text: "[Request interrupted by user]", at: T + 120 }] });
   const rows = rowsOf(p.render());
   expect(rows.map(cls)).toEqual(["chat-turn op", "chat-turn op", "chat-turn in"]);
-  expect(textOf(rows[0])).toContain("in Orca");
+  expect(textOf(rows[0])).toContain("in the terminal");
   expect(textOf(rows[0])).toContain(hhmm(T));
   expect(textOf(rows[0])).toContain("one\\n<script>x</script>");
-  expect(textOf(rows[1])).not.toContain("in Orca");
+  expect(textOf(rows[1])).not.toContain("in the terminal");
   expect(textOf(rows[2])).toContain("Interrupted");
   // A terminal line is never the board's send: the same text still leaves the send pending.
   expect(p.mod.chatRows([{ role: "user", from: "operator", via: "terminal", text: "next", at: T }], [{ id: 9, text: "next", at: T, state: "queued" }]).map((r: any) => !!r.send)).toEqual([false, true]);
