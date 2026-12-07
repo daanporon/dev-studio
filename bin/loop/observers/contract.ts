@@ -11,7 +11,8 @@
 //                       walk sees the agent process, else 0), which liveness's "exited" cause reads
 // The state: idle when the walk sees no agent process (a backend may still call a dead agent's pane
 // busy); else `agent.state` on a backend with `state: native`; on one with `state: none` (tmux), or when
-// the backend answers unknown, the loop reads it: working while the agent's transcript or the terminal's output
+// the backend answers unknown, or herdr answers idle (its guess from the screen: kept only when nothing below
+// says otherwise, strays too), the loop reads it: working while the agent's transcript or the terminal's output
 // moved within `chat_quiet_s`, or the screen says `esc to interrupt`; idle once the screen shows an empty
 // prompt and the agent process is alive; otherwise unknown. U43: `done` once the agent's transcript ends on an
 // assistant message (no tool call after it) and the walk sees the agent alive, unless the screen says it is
@@ -35,6 +36,7 @@ import type { Terminal } from "../../backend/contract.ts";
 import { contracts, sharedContracts, type MakeContract, type Contracted } from "../squad/contracts.ts";
 import { localPath } from "../drivers/contract.ts";
 import { inFolder, terminalFor } from "../squad/member-send.ts";
+import { herdrIdle } from "../squad/contract-terminal.ts";
 import { promptDraft, workingOnScreen } from "../squad/member-ready.ts";
 import { limitInt } from "../settings/limits.ts";
 import { mainAgents, subAgents, liveModel, mangle, shellAdapter, type LiveAccount, type SubAgent, type Walk } from "./orca.ts";
@@ -74,14 +76,16 @@ export function studioTerminal(ts: Terminal[], path: string, m: Row): Terminal |
 }
 
 // The state the loop reads for a terminal (see the header).
-export function readState(o: { native: string | null; out: number | null; transcript: number | null; tail: string; walk: string; now: number; quiet: number; ended?: boolean }): string {
+export function readState(o: { native: string | null; out: number | null; transcript: number | null; tail: string; walk: string; now: number; quiet: number; ended?: boolean; backend?: string }): string {
   if (o.walk === "none") return "idle";
-  if (o.native && o.native !== "unknown") return o.native;
+  // herdr reads its state off the screen and says idle for a screen it does not know: check that one.
+  const guess = o.backend === "herdr" && o.native === "idle";
+  if (o.native && o.native !== "unknown" && !guess) return o.native;
   if (workingOnScreen(o.tail)) return "working";
   if (o.ended && o.walk === "running") return "done";
   const moved = Math.max(o.out ?? 0, o.transcript ?? 0);
   if (moved > 0 && o.now - moved < o.quiet) return "working";
-  if (o.walk === "running" && promptDraft(o.tail) === "") return "idle";
+  if (guess || (o.walk === "running" && promptDraft(o.tail) === "")) return "idle";
   return "unknown";
 }
 
@@ -152,7 +156,10 @@ export function contractObserver(opts: ContractObserverOpts = {}): Observer {
           const others = await Promise.all(s.others.map(async (o) => {
             const [r, os] = await Promise.all([c.backend.call("terminal.last_output", { id: o.id }),
               c.caps.state === "native" ? c.backend.call("agent.state", { id: o.id }) : Promise.resolve(null)]);
-            return { out: r.ok ? r.at : null, state: os?.ok ? os.state : null };
+            const at = r.ok ? r.at : null;
+            let state: string | null = os?.ok ? os.state : null;
+            if (g.backend === "herdr" && state === "idle") state = herdrIdle(await c.backend.call("terminal.read", { id: o.id, screen: true }), at, now, quiet);
+            return { out: at, state };
           }));
           return { out: out.ok ? out.at : null, tail: screen.ok ? redact(screen.text).trimEnd() : null, native: st?.ok ? st.state : null, others };
         }));
@@ -163,7 +170,7 @@ export function contractObserver(opts: ContractObserverOpts = {}): Observer {
           return r.ok ? r.parent : undefined;   // no answer: the loop's own record stands
         }));
         store.tx(() => {
-          seen.forEach((s, i) => write(store, project, topic, s, reads[i], walks, procs === "failed", now, quiet, trees[i]));
+          seen.forEach((s, i) => write(store, project, topic, g.backend, s, reads[i], walks, procs === "failed", now, quiet, trees[i]));
           // U51: after a list that succeeded, as the Orca observer adopts an Orca Studio (observers/orca.ts).
           if (g.studio) adoptStudio(store, project, now);
         });
@@ -205,7 +212,7 @@ async function leftBehind(store: Store, project: string, now: number, read: Set<
   }
 }
 
-function write(store: Store, project: string, topic: string, s: Seen, r: { out: number | null; tail: string | null; native: string | null; others: { out: number | null; state: string | null }[] } | null,
+function write(store: Store, project: string, topic: string, backend: string, s: Seen, r: { out: number | null; tail: string | null; native: string | null; others: { out: number | null; state: string | null }[] } | null,
   walks: Walk2 | null, failed: boolean, now: number, quiet: number, shown?: string | null): void {
   const wt = String(s.m.wt), prev = store.get("observed_workers", { project, wt });
   const wtRow = store.db.query("SELECT branch, parent_path FROM worktrees WHERE host = 'local' AND path = ?").get(s.path) as Row | null;
@@ -235,12 +242,12 @@ function write(store: Store, project: string, topic: string, s: Seen, r: { out: 
   const tail = r.tail ?? String(prev?.tail ?? "");
   const tr = transcriptRead(store, project, wt);
   const lastOut = tr.at ?? r.out;   // U43: the transcript's newest entry; the window's activity only when none is found
-  const state = readState({ native: r.native, out: lastOut, transcript: tr.at, tail, walk, now, quiet, ended: tr.ended });
+  const state = readState({ native: r.native, out: lastOut, transcript: tr.at, tail, walk, now, quiet, ended: tr.ended, backend });
   const tokens = (store.db.query("SELECT SUM(output) AS n FROM observed_tokens WHERE worker = ?").get(mangle(s.path)) as { n: number | null }).n ?? null;
   store.upsert("observed_terminals", { project, handle: s.t.id }, { wt, title: `${topic}/${s.t.label}`,
     // A walk with no verdict leaves the flag unknown, not false: a pause (fulfil/pause.ts) then waits instead of
     // finding the agent absent and leaving it running (U17d).
-    doc: { agent: walk === "unknown" ? null : walk === "running", squad: topic, role: s.m.role, suffix: s.m.suffix ?? "", newest: true, gen: s.t.gen, last_output_at: lastOut, unread: 0 },
+    doc: { agent: walk === "unknown" ? null : walk === "running", squad: topic, role: s.m.role, suffix: s.m.suffix ?? "", newest: true, gen: s.t.gen, last_output_at: lastOut, state, unread: 0 },
     ...(r.tail != null ? { tail: r.tail, tail_at: now } : {}), observed_at: now, gone_at: null });
   // Every other terminal in the folder, as Orca lists them: one the loop started (a generation) counts
   // as an agent, one with none is a plain shell. `extra` marks it as not the member's own.

@@ -13,6 +13,7 @@ import { errOf } from "../io/orca.ts";
 import type { Action } from "../core/plugins.ts";
 import { parseShells, quiet, STRAY_KIND, STRAY_QUIET } from "../reconcilers/members.ts";
 import type { Store } from "../core/store.ts";
+import { limitInt } from "../settings/limits.ts";
 import { actionBlock } from "../pause/pause.ts";
 import { payloadOf, type ActionPayload } from "../core/kinds.ts";
 import type { ContractSeat } from "../drivers/types.ts";
@@ -68,7 +69,7 @@ const stray: Fulfiller = {
 async function contractStray(a: Action, x: Exec, t: { wt: string; handle: string }, c: ContractSeat): Promise<Result> {
   const path = localPath(t.wt);
   if (!path) return { failed: `${t.wt} is no local worktree` };
-  const ts = await folderNow(c, path);
+  const ts = await folderNow(c, path, x.now, limitInt(x.store, a.project, "chat_quiet_s", 10));
   if ("error" in ts) return { retry: ts.error };
   const now = ts.find((v) => v.id === t.handle);
   if (!now || now.gen != null) {

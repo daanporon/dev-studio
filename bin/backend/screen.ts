@@ -22,6 +22,14 @@ export function plainScreen(raw: string): string {
   return out;
 }
 
+// Claude's working marker: `esc to interrupt` in the status row under its prompt box (or on the
+// spinner row just above it). Only the screen's last rows are read, so a reply quoting the words
+// higher up does not read as working.
+const MARKER_ROWS = 6;
+export function workingOnScreen(tail: string): boolean {
+  return tail.replace(/\s+$/, "").split("\n").slice(-MARKER_ROWS).some((l) => /esc to interrupt/i.test(l));
+}
+
 const RULE = /^\s*[─━═-]{8,}\s*$/;
 const ruleRows = (lines: string[]): number[] => lines.flatMap((l, i) => (RULE.test(l) ? [i] : []));
 // U45b: whether the screen shows a program's input box (two rule lines); a shell does not.

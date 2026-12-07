@@ -115,7 +115,8 @@ async function closedOr(a: Action, x: Exec, t: { wt: string; handle: string }, t
 async function contractDuplicate(a: Action, x: Exec, p: P, t: { wt: string; handle: string }, c: ContractSeat): Promise<Result> {
   const path = localPath(t.wt);
   if (!path) return { failed: `${t.wt} is no local worktree` };
-  const ts = await folderNow(c, path);
+  const quiet = limitInt(x.store, a.project, "chat_quiet_s", 10);
+  const ts = await folderNow(c, path, x.now, quiet);
   if ("error" in ts) return { retry: ts.error };
   const now = ts.find((v) => v.id === t.handle);
   if (!now || now.gen == null || (p.newest && !ts.some((v) => v.id === p.newest))) {
@@ -123,7 +124,7 @@ async function contractDuplicate(a: Action, x: Exec, p: P, t: { wt: string; hand
     return { done: true, result: `${t.handle} is ${now ? "the only agent left" : "gone"}` };
   }
   const busy = now.state ? now.state === "working" || now.state === "waiting"
-    : now.out != null && x.now - now.out < limitInt(x.store, a.project, "chat_quiet_s", 10);
+    : now.out != null && x.now - now.out < quiet;
   const s = await settle(a, x, p, t, busy);
   if (s !== "close") return s;
   const closed = await c.close(path, t.handle);
