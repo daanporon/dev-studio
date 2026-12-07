@@ -59,3 +59,12 @@ test("orch.sh send <run> is a row to the Lead; orch.sh reply <row id> answers on
   expect(rows(state).find((r) => r.body === "Nobody answers this?")).toMatchObject({ needs_reply: 1, to_role: "lead" });
   expect(readFileSync(log, "utf8")).toBe("");
 }, 60_000);
+
+test("a squad with a Run is not found by its topic, and its worker's unknown target keeps the backend", () => {
+  const { state, wt, log, env } = setup();
+  for (const target of ["demo", "run_nobody"]) {
+    expect(Bun.spawnSync([join(ROOT, "bin", "role", "orch.sh"), "send", target, "s", "b"], { cwd: wt, env }).exitCode).not.toBe(0);
+  }
+  expect(rows(state)).toHaveLength(0);
+  expect(readFileSync(log, "utf8")).toContain("send demo s b");
+}, 60_000);
