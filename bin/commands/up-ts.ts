@@ -75,6 +75,37 @@ async function sameRepo(home: string, arg: string): Promise<boolean> {
   return true; // a name:/id: selector names the project by its label, not a repo
 }
 
+/** Every worktree is made from a commit, so a first bring-up needs one in the repo. A clone made while origin was
+ *  still empty takes the branch pushed since; with no commit anywhere this says how to push one and returns 2.
+ *  A folder that is no git repo is left to the steps after, which say so. */
+async function needCommit(path: string, shown: string): Promise<number> {
+  const git = (...args: string[]) => sh(["git", "-C", path, ...args]);
+  if ((await git("rev-parse", "--git-dir")).rc !== 0 || (await git("rev-parse", "--verify", "-q", "HEAD")).rc === 0) return 0;
+  const origin = (await git("remote", "get-url", "origin")).rc === 0;
+  const at = /^[\w./@:+-]+$/.test(path) ? path : `'${path.replaceAll("'", `'\\''`)}'`;
+  if (origin) {
+    const ls = await git("ls-remote", "--symref", "origin");
+    if (ls.rc !== 0) { writeErr(`up: ${path} has no commits, and its origin could not be read:\n${ls.err}`); return 2; }
+    const branch = /^ref: refs\/heads\/(\S+)\tHEAD$/m.exec(ls.out)?.[1];
+    if (branch) {
+      // A fetch never sets origin/HEAD, which the loop's tidy step reads (loop/io/tidy.ts).
+      for (const args of [["fetch", "-q", "origin"], ["remote", "set-head", "origin", "-a"], ["checkout", "-q", branch]]) {
+        const rc = await inherit(["git", "-C", path, ...args]);
+        if (rc !== 0) return rc;
+      }
+      return 0;
+    }
+    // origin's HEAD names a branch it does not have: an empty first commit here would be an unrelated history.
+    if (ls.out.includes("\trefs/heads/")) {
+      writeErr(`up: ${shown} has commits, but its default branch names none of them. Set the default branch on the remote, or check one out, then re-run ds up:\n  git -C ${at} fetch && git -C ${at} checkout <branch>\n`);
+      return 2;
+    }
+  }
+  const push = origin ? ` && git -C ${at} push -u origin HEAD` : "";
+  writeErr(`up: ${shown} has no commits yet — dev-studio makes the Studio's and every squad's worktree from a commit. Push a first commit, then re-run ds up:\n  git -C ${at} commit --allow-empty -m "Initial commit"${push}\n`);
+  return 2;
+}
+
 /** How to reach the Studio once it runs, by its backend. */
 export function reachLine(b: BackendName, label: string, root: string, wtName: string): string {
   if (b === "tmux") return `Attach to the Studio: tmux -L ds-${label.replace(/[^A-Za-z0-9_.-]/g, "-")} attach -t _studio`;
@@ -201,11 +232,6 @@ export async function run(argv: string[]): Promise<number> {
     const why = backendChangeProblem({ project: label, backend: b, provider: provider || "auto", roster: readRoster(label, settingsAt()) });
     if (why) { writeErr(`up: ${why}\n`); return 2; }
   }
-  if (worktree) {
-    const { changeSettings } = await import("../loop/settings/settings-migrate.ts");
-    const { set } = await import("../loop/settings/settings.ts");
-    if (changeSettings("up", (st) => { set(st, label, "limits.conf", "worktree_provider", worktree, "ds up", { backend: b }); return true; }) === null) return 2;
-  }
   let repo: string, repoPath = "";
   if (reconcile) {
     if (forceNew) writeErr(`up: --force-new no longer makes a separate project: '${label}' is reconciled (a separate one takes --label <name>)\n`);
@@ -225,6 +251,16 @@ export async function run(argv: string[]): Promise<number> {
   }
   // Orca registers repos by their real path; via the ~/.dev-studio symlink a path: selector would not match.
   if (repoPath !== "" && isDir(repoPath)) { repoPath = realpathSync(repoPath); repo = `path:${repoPath}`; }
+  // Before anything is saved. A reconciled project has its Studio worktree already.
+  if (!reconcile && repoPath !== "") {
+    const rc = await needCommit(repoPath, isUrl(arg) ? arg : repoPath);
+    if (rc !== 0) return rc;
+  }
+  if (worktree) {
+    const { changeSettings } = await import("../loop/settings/settings-migrate.ts");
+    const { set } = await import("../loop/settings/settings.ts");
+    if (changeSettings("up", (st) => { set(st, label, "limits.conf", "worktree_provider", worktree, "ds up", { backend: b }); return true; }) === null) return 2;
+  }
 
   mkdirSync(stateDir, { recursive: true });
 
