@@ -14,9 +14,8 @@
 // counts as no compaction and the reconciler tries again once the Studio is ready.
 //
 // A member's poke is not typed while its newest screen shows a Claude dialog its driver does not know
-// (dialogOpen): an Enter could pick an option. A wake() poke ends its episode `unsent`, and wake()
-// asks again once the dialog is gone. A request's poke or a resend waits instead (its action stays
-// pending): nothing would emit it again once it was done.
+// (dialogOpen): an Enter could pick an option. It waits instead (its action stays pending) and is typed
+// once the dialog is gone: some wake() callers ask only once, so a poke ended here would be lost.
 import { failRequest, finishRequest, memberAt, requestActions, type Exec, type Fulfiller } from "../core/actuator.ts";
 import { memberIn } from "../messages/cards.ts";
 import type { Action, TickCtx } from "../core/plugins.ts";
@@ -72,11 +71,6 @@ function setDelivery(store: Store, id: number, set: Row, kind: string, d: Row) {
 // The wake() episode a poke attempt belongs to: `<reason>:<episode>#<n>` minus reason and attempt.
 function wakeEpisode(a: Action, reason: string): string { return a.episode.slice(reason.length + 1).replace(/#\d+$/, ""); }
 
-// The wake() episode of a poke that was not typed: it counts as not sent (wake.ts opens it again).
-function endUnsent(store: Store, project: string, wt: string, reason: string, at: number): void {
-  store.db.run("UPDATE episodes SET state = 'unsent', ended_at = ?, observed_at = ? WHERE project = ? AND subject = ? AND kind = ?", [at, at, project, wt, `wake:${reason}`]);
-}
-
 function verify(ctx: TickCtx): Action[] {
   const { store, now: at } = ctx, out: Action[] = [];
   const due = store.db.query("SELECT * FROM deliveries WHERE state = 'accepted' AND verify_at <= ? ORDER BY id").all(at) as Row[];
@@ -121,7 +115,7 @@ const poke: Fulfiller = {
       const v = studioView(store, a.project), ready = studioReady(store, a.project, at, p.quietS ?? 120);
       const why = v?.member?.handle !== p.handle ? `${p.handle} is no longer the Studio's terminal` : ready.ready ? null : ready.why;
       if (why) {
-        if (p.reason) endUnsent(store, a.project, wt, p.reason, at);
+        if (p.reason) store.db.run("UPDATE episodes SET state = 'unsent', ended_at = ?, observed_at = ? WHERE project = ? AND subject = ? AND kind = ?", [at, at, a.project, wt, `wake:${p.reason}`]);
         return { done: true, result: `not sent: ${why}` };
       }
       const seat = x.act.seat(store, a.project, a.squad ?? null, `${a.subject}:${a.episode}`, wt, at);
@@ -133,11 +127,7 @@ const poke: Fulfiller = {
     }
     const m = memberAt(store, a, wt);
     const w = store.db.query("SELECT tail FROM observed_workers WHERE project = ? AND wt = ? AND gone_at IS NULL").get(a.project, wt) as { tail: string | null } | null;
-    if (dialogOpen(m.agent, w?.tail ?? "")) {
-      if (!p.reason) return { wait: "a dialog is open" };
-      endUnsent(store, a.project, wt, p.reason, at);
-      return { done: true, result: "not sent: a dialog is open" };
-    }
+    if (dialogOpen(m.agent, w?.tail ?? "")) return { wait: "a dialog is open" };
     const seat = x.act.seat(store, a.project, a.squad ?? m.squad, `${a.subject}:${a.episode}`, wt, at);
     // U45: a poke has no Orca retry id, so a message wake writes ahead on the rows themselves.
     const sending = p.messages?.length ? markSending(store, a.project, p.messages, wt, at) : [];

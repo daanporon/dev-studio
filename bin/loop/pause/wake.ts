@@ -21,8 +21,6 @@
 // Attempts count in the episode's row (kind `wake:<reason>`, keyed by `episode`; a new episode
 // starts over). Attempt n waits DS_LOOP_POKE_GAP_S·2^(n-1) seconds (default 60) for an answer; the
 // call after the last attempt's gap marks the episode `capped` and returns one Studio alert.
-// An episode the poke fulfiller ended `unsent` (fulfil/poke.ts: nothing was typed) opens again on the
-// next call and is not capped on that attempt.
 // opts.cap / opts.gapS replace the cap and the doubling gap with a fixed one (the limit pokes).
 // opts.handle (U263, the Studio): `member` is the Studio's worktree and the poke goes to that one
 // terminal handle. The member is the `_studio` row holding that handle; its idleness is the caller's
@@ -101,8 +99,7 @@ export function wake(ctx: TickCtx, member: string, text: string, reason: string,
     const count = fresh ? 0 : Number(ep.count ?? 0);
     if (!fresh && ep.state === "capped") return skip("skipped:capped");
     if (!fresh && Number(ep.next_at ?? 0) > t) return skip("skipped:backoff");
-    const unsent = !fresh && ep.state === "unsent";
-    if (!unsent && count >= (opts.cap ?? pokeCap())) {
+    if (count >= (opts.cap ?? pokeCap())) {
       store.upsert("episodes", key, { state: "capped", ended_at: t, next_at: null, observed_at: t });
       return {
         status: "skipped:capped", actions: [{
@@ -122,7 +119,7 @@ export function wake(ctx: TickCtx, member: string, text: string, reason: string,
     }
     const n = count + 1;
     store.upsert("episodes", key, { squad, episode_key: episode, count: n, state: "poking", next_at: t + (opts.gapS ?? pokeGap() * 2 ** (n - 1)), source: "loop", observed_at: t,
-      ...(fresh ? { started_at: t, ended_at: null } : unsent ? { ended_at: null } : {}) });
+      ...(fresh ? { started_at: t, ended_at: null } : {}) });
     ctx.poked.add(member);
     return { status: "sent", actions: [{ project, squad, member, subject: member, kind: "poke", episode: `${reason}:${episode}#${n}`, payload: { ...opts.payload, text, reason, attempt: n, ...(opts.handle ? { handle: opts.handle } : {}) } }] } satisfies Wake;
   });

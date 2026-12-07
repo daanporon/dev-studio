@@ -173,31 +173,28 @@ describe("a poke waits while a Claude dialog is open", () => {
   const SCREEN = readFileSync(join(ROOT, "tests", "fixtures", "screens", "claude-auto-mode-dialog.txt"), "utf8");
   const CLOSED = SCREEN.slice(SCREEN.indexOf("Esc to cancel\n") + "Esc to cancel\n".length);
   const show = (s: Store, tail: string) => s.upsert("observed_workers", { project: "fx", wt: LEAD }, { state: "idle", tail, since: T - 600, observed_at: T });
-  const episode = (s: Store) => s.get("episodes", { project: "fx", subject: LEAD, kind: "wake:r" }) as Row;
-  // A wake() whose dialog opens only after it was asked, before the poke is typed.
-  const waker = (s: Store, cap: number): Reconciler => ({
-    name: "waker",
+  // A caller that asks wake() only once, with the dialog opening before the poke is typed.
+  const once = (s: Store): Reconciler => ({
+    name: "once",
     run: (ctx) => {
-      if (ctx.project !== "fx") return [];
-      const w = wake(ctx, LEAD, "hi", "r", "e", { cap, gapS: 0 });
-      if (ctx.now === T) show(s, SCREEN);
+      if (ctx.project !== "fx" || ctx.now !== T) return [];
+      const w = wake(ctx, LEAD, "hi", "r", "e");
+      show(s, SCREEN);
       return w.actions;
     },
   });
 
-  test("a wake poke is not typed, its episode is unsent, and it goes once the dialog closes", async () => {
+  test("a wake poke waits, and is typed once when the dialog closes", async () => {
     const s = imported(), orca = new FakeOrca();
     show(s, CLOSED);
-    const { tick } = rig(s, { orca, extra: [waker(s, 1)] });
+    const { tick } = rig(s, { orca, extra: [once(s)] });
     await tick(T);
-    expect(orca.of("poke").length).toBe(0);
-    expect(episode(s).state).toBe("unsent");
     await tick(T + 5);
     expect(orca.of("poke").length).toBe(0);
     show(s, CLOSED);
     await tick(T + 10);
+    await tick(T + 15);
     expect(orca.of("poke").length).toBe(1);
-    expect(deliveryAlerts(s).length).toBe(0);
   });
 
   test("a requested poke stays open and is typed once the dialog closes", async () => {
