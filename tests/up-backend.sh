@@ -180,6 +180,22 @@ out="$(DS_UP_LOOP='exit 1' up "$src" --backend tmux --label zzup-down)"; rc=$?
 check "tmux, loop down: exit 1" "1" "$rc"
 has "tmux, loop down: says only the loop starts it" "only the loop can start a Studio on tmux" "$out"
 
+# 8b. `--backend herdr` with no herdr: the pinned release is installed before the install step; with one it is not;
+# a failing helper stops `ds up`. The loop is down, so each run that gets past stops at the Studio step.
+hlog="$tmp/herdr-install.log"; : > "$hlog"; : > "$tmp/check.args"
+out="$(DS_HERDR_BIN="$tmp/herdr-new" DS_UP_HERDR_INSTALL="echo 'zz no release' >&2; exit 7" up "$src" --backend herdr --label zzup-herdr)"; rc=$?
+check "herdr install fails: its exit code" "7" "$rc"
+has "herdr install fails: the helper's message" "zz no release" "$out"
+check "herdr install fails: no install check" "" "$(handed)"
+herdr_step="{ test -s '$tmp/check.args' && echo late || echo first; } >> '$hlog'; cp '$tmp/herdr' '$tmp/herdr-new'"
+out="$(DS_HERDR_BIN="$tmp/herdr-new" DS_UP_HERDR_INSTALL="$herdr_step" DS_UP_LOOP='exit 1' up "$src" --backend herdr --label zzup-herdr)"; rc=$?
+has "no herdr: says it installs it" "up: herdr is not installed — installing the pinned release" "$out"
+check "no herdr: installed before the install step" "first" "$(cat "$hlog")"
+has "no herdr: goes on to the Studio step" "only the loop can start a Studio on herdr" "$out"
+: > "$hlog"
+out="$(DS_UP_HERDR_INSTALL="$herdr_step" DS_UP_LOOP='exit 1' up "$src" --backend herdr --label zzup-herdr2)"
+check "herdr found: no herdr install" "" "$(cat "$hlog")"
+
 # 9. A bad --worktree for the backend is refused before anything is made.
 out="$(up "$src" --backend orca --worktree treehouse --label zzup-bad)"; rc=$?
 check "orca + treehouse: refused" "2" "$rc"

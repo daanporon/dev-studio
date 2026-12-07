@@ -13,11 +13,12 @@ import { accountsRoot } from "./account-dirs.ts";
 import { findKind, KINDS } from "./account-kinds/index.ts";
 import { folderCheck } from "./account-folder.ts";
 import { herdrBin } from "../backend/herdr-bin.ts";
+import { backendChecks, row, toolsCheck, type Check, type Status } from "./tool-checks.ts";
 import { needsOrca } from "../backend/registry.ts";
 import { studioBackend } from "../loop/squad/studio.ts";
 
-export type Status = "pass" | "warn" | "fail";
-export type Check = { check: string; status: Status; detail: string; fix: string };
+export { backendChecks, toolsCheck };
+export type { Check, Status };
 
 export type RunOut = { rc: number | null; out: string; err: string };
 /** A command with a timeout; rc null = did not start or timed out. */
@@ -65,23 +66,6 @@ export function defaultDeps(env: Record<string, string | undefined> = process.en
   };
 }
 
-const row = (check: string, status: Status, detail: string, fix = ""): Check => ({ check, status, detail, fix });
-
-/** One line per missing tool; join prints the same fix text. */
-export function toolsCheck(d: Deps, o: { side: boolean; agents?: string[]; bun?: boolean }): Check[] {
-  const need: [string, string][] = [["git", "install git"], ["jq", "install jq"]];
-  if (o.bun !== false) need.push(["bun", "install bun (https://bun.sh)"]);
-  for (const a of o.agents ?? []) {
-    if (a === "claude") need.push(["claude", "install Claude Code and run `claude login`"]);
-    else if (a === "codex") need.push(["codex", "install the Codex CLI and run `codex login`"]);
-    else if (a === "muse") need.push(["muse", "install Muse and log in"]);
-  }
-  if (o.side) need.push(["crontab", "install cron: its line keeps the side loop running"]);
-  const lacks = need.filter(([t]) => !d.which(t));
-  const out = lacks.map(([t, fix]) => row("tools", "fail", `${t} is not on the loop's PATH`, fix));
-  if (o.side && !d.which("tmux") && !d.herdr()) out.push(row("tools", "fail", "tmux (or herdr) is not on the loop's PATH", "install tmux (or herdr): a side host's agents run in it"));
-  return out.length ? out : [row("tools", "pass", `${need.map(([t]) => t).join(" ")} found`)];
-}
 
 export const KEYRING_FIX = "run `gh auth login --insecure-storage`";
 
@@ -126,23 +110,6 @@ export function loginChecks(logins: Login[], env: Record<string, string | undefi
       ? row("agent logins", "pass", `${name} has credentials`)
       : row("agent logins", "fail", `${name}: ${l.dir} holds no credentials (${kind.credentialsFile})`, fix);
   });
-}
-
-/** Each backend a project here uses: Orca answers, or tmux/herdr is on PATH. */
-export async function backendChecks(d: Deps, backends: string[]): Promise<Check[]> {
-  const out: Check[] = [];
-  for (const b of backends) {
-    if (b === "orca") {
-      if (!d.which("orca")) { out.push(row("backend", "fail", "orca is not on the loop's PATH", "install Orca and start it")); continue; }
-      const r = await d.run(["orca", "status"], { env: d.env });
-      out.push(r.rc === 0 ? row("backend", "pass", "orca answers") : row("backend", "fail", r.rc === null ? "orca gave no answer in time" : `orca status failed (exit ${r.rc})`, "start Orca (the app or its server) on this host"));
-    } else if (b === "tmux") {
-      out.push(d.which("tmux") ? row("backend", "pass", "tmux found") : row("backend", "fail", "tmux is not on the loop's PATH", "install tmux"));
-    } else if (b === "herdr") {
-      out.push(d.herdr() ? row("backend", "pass", "herdr found") : row("backend", "fail", "herdr is not on the loop's PATH", "install herdr"));
-    }
-  }
-  return out.length ? out : [row("backend", "pass", "no backend to check")];
 }
 
 /** Free space on each given path against the limit (a share of the disk, default 20). */

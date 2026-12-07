@@ -23,6 +23,8 @@ unset ORCA_USER_DATA_PATH
 # Orca's CLI dir (U54): an Orca terminal sets it, and the install would lead every unit's PATH with it.
 unset ORCA_CLI_BIN_DIR
 unset DS_ORCA_CLI_BIN_DIR
+# herdr is looked up in these too: the host's own install of it must never be found.
+unset DS_HERDR_BIN XDG_DATA_HOME
 
 # A fake checkout with the real bin/ (the install runs the real migration) and one ds-*.md command.
 REPO="$TMP/real/dev-studio"; mkdir -p "$REPO/.claude/commands"

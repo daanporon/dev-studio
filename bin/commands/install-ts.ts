@@ -2,7 +2,8 @@
 // Preflight, the ~/.dev-studio and command links, the migration to the loop, its systemd unit and cron
 // watchdog, the optional role skills and the hook unwrap; --check reads only. Same flags, output and
 // writes as the shell version it replaced (tests/parity-install.sh compares the two).
-// Orca is checked only when a backend in use runs on it (orcaWanted).
+// The preflight lists every missing tool at once, from the doctor's own checks (lib/tool-checks.ts). Orca,
+// tmux and herdr are checked only when a backend in use runs on them (backendsUsed).
 // On a side root (`ds join` wrote state/link/host.json) it installs a side host: no Orca needed, the unit
 // is ds-side-loop.service (the main one is removed), and `ds join` starts the loop once main accepted.
 import { mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
@@ -14,6 +15,8 @@ import { claude } from "../lib/account-kinds/claude.ts";
 import { run as wrapHooksRun } from "./wrap-hooks-ts";
 import { MAIN_UNIT, SIDE_UNIT, loopUnit } from "../lib/loop-unit.ts";
 import { BACKEND_NAMES, isBackend, backendInDoc, needsOrca } from "../backend/registry.ts";
+import { herdrBin } from "../backend/herdr-bin.ts";
+import { backendChecks, toolsCheck } from "../lib/tool-checks.ts";
 // A throw inside the port is a failed script (non-zero), as it was when wrap-hooks.sh was a child process.
 const wrapHooks = async (a: string[]): Promise<number> => { try { return await wrapHooksRun(a); } catch (e) { writeErr(`wrap-hooks: ${(e as Error).message}\n`); return 1; } };
 import {
@@ -78,14 +81,31 @@ function dropSweep(cur: string): string {
   return stripNl(cur.split("\n").filter((l) => !owned(l)).join("\n"));
 }
 
-/** Whether this install needs Orca: the backend handed in or any project here runs on it. With neither a
- *  backend nor a project, yes: a plain install on a fresh host asks for Orca, the default backend. */
-function orcaWanted(root: string, backend: string): boolean {
+/** The backends this install must serve: every project's own plus the one handed in. None of either (a
+ *  plain install on a fresh host) leaves it empty, and Orca, the default backend, is asked for. */
+function backendsUsed(root: string, backend: string): string[] {
   let names: string[] = [];
   try { names = readdirSync(root).filter((n) => !n.startsWith(".")); } catch { /* no state yet */ }
   const used = names.map((n) => readText(join(root, n, "dispatcher.json"))).filter((d) => d !== null).map((doc) => backendInDoc(doc));
   if (backend !== "") used.push(backend);
-  return used.length === 0 || used.some(needsOrca);
+  return [...new Set(used)];
+}
+
+/** The package managers the one-line install knows, first found wins. `cron` is crontab's package name;
+ *  null leaves it out (macOS has cron). */
+const MANAGERS: { bin: string; install: string; cron: string | null }[] = [
+  { bin: "apt-get", install: "sudo apt-get install", cron: "cron" },
+  { bin: "dnf", install: "sudo dnf install", cron: "cronie" },
+  { bin: "pacman", install: "sudo pacman -S", cron: "cronie" },
+  { bin: "brew", install: "brew install", cron: null },
+];
+
+/** One command that installs the missing system packages, or "" (none missing, or no known manager). */
+function packageLine(missing: string[]): string {
+  const m = MANAGERS.find((x) => which(x.bin) !== null);
+  if (!m) return "";
+  const pkgs = missing.filter((t) => ["git", "jq", "crontab", "tmux"].includes(t)).map((t) => (t === "crontab" ? m.cron : t)).filter((p) => p !== null);
+  return pkgs.length ? `${m.install} ${pkgs.join(" ")}` : "";
 }
 
 export async function run(argv: string[]): Promise<number> {
@@ -151,18 +171,29 @@ export async function run(argv: string[]): Promise<number> {
   }
   loopPath = kept.join(":");
 
-  // --- preflight, BEFORE any link: hard misses exit 1 with a one-line fix, soft ones warn ---
-  const fixes: Record<string, string> = {
-    git: "install git (https://git-scm.com/downloads) and re-run",
-    jq: "install jq (https://jqlang.github.io/jq/download/) and re-run",
-    claude: "install Claude Code on this host first, then re-run",
-    orca: "install Orca on this host first, then re-run (the loop needs it too)",
-  };
+  // --- preflight, BEFORE any link or write: every hard miss at once, each with its fix; soft ones warn ---
   // The loop runs on loopPath, so a tool only found in a dropped /nix/store folder is missing for it.
   const found = (t: string) => (nixDropped > 0 ? Bun.which(t, { PATH: loopPath }) : which(t)) ?? null;
-  const orca = !side && orcaWanted(stateRoot(), backend);
-  if (!orca) delete fixes.orca;
-  for (const t of Object.keys(fixes)) if (found(t) === null) { err(`install: '${t}' not found — ${fixes[t]}`); return 1; }
+  const used = backendsUsed(stateRoot(), backend);
+  const orca = !side && (used.length === 0 || used.some(needsOrca));
+  // `run` is only for the Orca row of backendChecks, which is asked below instead.
+  const deps = { env, which: (t: string) => found(t) !== null, herdr: () => herdrBin({ env, which: found }), run: async () => ({ rc: null, out: "", err: "" }) };
+  // Bun is not asked for: install.sh already found it, perhaps only in ~/.bun/bin. A side host's tmux or
+  // herdr is `ds join`'s to check.
+  const checks = toolsCheck(deps, { side: false, agents: ["claude"], bun: false });
+  if (!side) checks.push(...await backendChecks(deps, used.filter((b) => !needsOrca(b))));
+  const misses = checks.filter((c) => c.status === "fail").map((c) => ({
+    tool: c.detail.split(" ")[0]!,
+    // herdr's fix is a command to copy: nothing is added to it.
+    fix: c.detail.startsWith("herdr ") ? c.fix : `${c.fix} and re-run`,
+  }));
+  if (orca && found("orca") === null) misses.push({ tool: "orca", fix: "install Orca on this host first, then re-run (the loop needs it too)" });
+  if (misses.length > 0) {
+    for (const m of misses) err(`install: '${m.tool}' not found — ${m.fix}`);
+    const line = packageLine(misses.map((m) => m.tool));
+    if (line !== "") err(`install: one line for this machine: ${line}`);
+    return 1;
+  }
   out(`bun: ${Bun.version} (ok)`);
 
   if (orca && (await capture([BACKEND, "preflight"])).rc !== 0) { err("install: Orca runtime not reachable — start Orca on this host, then re-run"); return 1; }
@@ -227,7 +258,6 @@ export async function run(argv: string[]): Promise<number> {
   }
 
   const systemd = which("systemctl") !== null && (await inherit(["systemctl", "--user", "show-environment"], { out: "ignore", err: "ignore" })) === 0;
-  if (!hasCrontab) { err("install: crontab not found — the required loop watchdog cannot be installed; install cron, then re-run."); return 1; }
   const crash = (at: string) => {
     if (env.DS_SWITCH_CRASH !== at) return false;
     err(`install: crash injected after ${at}`); return true;

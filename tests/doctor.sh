@@ -22,7 +22,7 @@ sql() { "$bun" -e 'const { Database } = require("bun:sqlite"); const d = new Dat
 # The loop's PATH: git, bun and fake gh/orca, with or without jq. The shell's PATH (the CLI's) always has jq.
 LP="$S/looppath"; mkdir -p "$LP"
 ln -s "$(command -v git)" "$LP/git"; ln -s "$bun" "$LP/bun"
-for t in gh orca; do printf '#!/bin/sh\nexit 0\n' > "$LP/$t"; chmod +x "$LP/$t"; done
+for t in gh orca crontab; do printf '#!/bin/sh\nexit 0\n' > "$LP/$t"; chmod +x "$LP/$t"; done
 JQ="$(command -v jq)"
 
 # The loop answers one request: wait for the CLI's request, then tick once with PATH=$1.
@@ -77,6 +77,16 @@ ck "all pass: exit 0" "$(cat "$S/rc2")" "0"
 has "tools pass" "$(cat "$S/out2")" "pass  tools"
 ck "two requests, both done" "$(sql "SELECT COUNT(*) FROM requests WHERE kind = 'doctor' AND done_at IS NOT NULL")" "2"
 
+# A main host without crontab fails: the loop's watchdog runs from it.
+mv "$LP/crontab" "$S/crontab.off"
+( doctor_cli --wait 30; echo "$rc" > "$S/rc7"; echo "$out" > "$S/out7" ) &
+cli=$!
+answer "$LP"
+wait "$cli"
+ck "no crontab: exit 1" "$(cat "$S/rc7")" "1"
+has "no crontab: the fix" "$(cat "$S/out7")" "fix: install cron: the required loop watchdog runs from it"
+mv "$S/crontab.off" "$LP/crontab"
+
 # --json prints the result's hosts; a second ds doctor while one is open joins it.
 ( doctor_cli --json --wait 30; echo "$rc" > "$S/rc3"; echo "$out" > "$S/out3" ) &
 c1=$!
@@ -86,7 +96,7 @@ answer "$LP"
 wait "$c1" "$c2"
 ck "json: exit 0" "$(cat "$S/rc3")" "0"
 ck "json: host local" "$(jq -r '.hosts[0].host' "$S/out3")" "local"
-ck "joined: one request for both" "$(sql "SELECT COUNT(*) FROM requests WHERE kind = 'doctor'")" "3"
+ck "joined: one request for both" "$(sql "SELECT COUNT(*) FROM requests WHERE kind = 'doctor'")" "4"
 
 # m2 — a loop that was stopped just now (its health row is fresh, its pid gone) is reported at once, not after 12 ticks.
 sleep 0 & dead=$!; wait "$dead"
@@ -99,7 +109,7 @@ sql "UPDATE health SET pid = $$" >/dev/null
 
 # A main host whose only project is on herdr, with no orca on the loop's PATH: a herdr backend row, no orca row.
 NO="$S/looppath-noorca"; mkdir -p "$NO"
-for t in git bun gh jq; do ln -s "$LP/$t" "$NO/$t"; done
+for t in git bun gh jq crontab; do ln -s "$LP/$t" "$NO/$t"; done
 printf '#!/bin/sh\nexit 0\n' > "$NO/herdr"; chmod +x "$NO/herdr"
 sql "INSERT INTO projects (label, doc, observed_at) VALUES ('zzherd', '{\"studio_backend\":\"herdr\"}', 1)"
 ( doctor_cli --wait 30; echo "$rc" > "$S/rc5"; echo "$out" > "$S/out5" ) &
