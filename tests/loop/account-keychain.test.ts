@@ -92,6 +92,15 @@ test("account add's done step finishes once the Keychain answers, and reads fres
   expect(folderCheck(claude, folder, false, env)).toMatchObject({ creds: true, exit: 0 });
 });
 
+test("a Keychain that cannot be read once the login ended is unknown, not an earlier no", () => {
+  const { folder, env, answer } = rig();
+  answer(44);
+  expect(folderCheck(claude, folder, false, env)).toEqual({ creds: false, login_id: null, exit: null });
+  answer(36);
+  writeFileSync(join(folder, ".ds-login-exit"), "0\n");
+  expect(folderCheck(claude, folder, false, env)).toEqual({ creds: false, login_id: null, exit: 0, unknown: true });
+});
+
 test("a move and a relogin of a Keychain login are refused", () => {
   const { d, folder, env } = rig();
   const s = open(env.DS_STATE_ROOT);
@@ -107,6 +116,15 @@ test("a move and a relogin of a Keychain login are refused", () => {
 
 test("~/.claude with a Keychain login is listed", async () => {
   const { d, env } = rig();
+  mkdirSync(env.DS_STATE_ROOT, { recursive: true });
+  const list = await accountList(env.DS_STATE_ROOT, env);
+  expect(list!.some((l) => l.startsWith("claude\tsystem\t"))).toBe(true);
+  expect(readFileSync(join(env.DS_STATE_ROOT, "account-folders.tsv"), "utf8")).toContain(`claude\t${d}/home/.claude\t-\t1`);
+});
+
+test("a locked Keychain keeps ~/.claude listed and not logged out", async () => {
+  const { d, env, answer } = rig();
+  answer(36);
   mkdirSync(env.DS_STATE_ROOT, { recursive: true });
   const list = await accountList(env.DS_STATE_ROOT, env);
   expect(list!.some((l) => l.startsWith("claude\tsystem\t"))).toBe(true);

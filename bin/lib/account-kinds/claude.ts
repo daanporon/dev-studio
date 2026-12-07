@@ -72,7 +72,8 @@ function readKeychain(service: string, user: string, env: Env): ClaudeCredential
 }
 
 /** `folder`'s login: its credentials file, else on macOS its Keychain entry, asked at most once a minute unless
- *  `fresh`. When the Keychain cannot be read, the last known answer of this process stands. */
+ *  `fresh`. When the Keychain cannot be read, the last known answer of this process stands; on a `fresh` read only
+ *  a known login does (an earlier "no" may be from before a login that has just ended). */
 export function claudeCredentials(folder: string, env: Env, fresh = false): ClaudeCredentials {
   const file = join(folder, ".credentials.json");
   if (existsSync(file)) {
@@ -85,7 +86,7 @@ export function claudeCredentials(folder: string, env: Env, fresh = false): Clau
   const was = cache.get(key);
   if (was && !fresh && Date.now() - was.at < KEYCHAIN_TTL_MS) return was.got;
   let got = readKeychain(service, user, env);
-  if (got.state === "unknown" && was && was.got.state !== "unknown") got = was.got;
+  if (got.state === "unknown" && was && (was.got.state === "yes" || (!fresh && was.got.state === "no"))) got = was.got;
   cache.set(key, { at: Date.now(), got });
   return got;
 }

@@ -286,6 +286,8 @@ async function watch(x: Exec, id: number, kind: AccountKind, folder: string, rec
     try { done = await check(folder, true); } catch (e) { return unanswered(e); }
     return finish(folder, done.login_id);
   }
+  // The login command ended but the Keychain cannot be read: that is not a failed login. Ask again until the deadline.
+  if (c.exit != null && c.unknown && x.now - Number(rec.started_at ?? x.now) < DEADLINE_S) return { wait: "the Keychain cannot be read", at: x.now + CHECK_S };
   if (c.exit != null) return fail(unfinished("the login command ended"));
   if (x.now - Number(rec.started_at ?? x.now) >= DEADLINE_S) return fail(unfinished(null));
   if (rec.terminal && kind.login) {

@@ -105,15 +105,15 @@ export function loginExit(folder: string): number | null {
 }
 
 /** A login folder's state: logged in (kind.hasLogin), its login id (once there), the login command's exit. */
-export type FolderCheck = { creds: boolean; login_id: string | null; exit: number | null };
+export type FolderCheck = { creds: boolean; login_id: string | null; exit: number | null; unknown?: true };
 /** `folder`'s login as `kind` reads it; `after` runs the kind's afterLogin once the credentials are there. The
  *  account-add fulfiller reads main's folders with it and a side host answers `account.check` with it (U20). */
 export function folderCheck(kind: AccountKind, folder: string, after: boolean, env: Env = process.env): FolderCheck {
   // The exit first: once the login command has ended, a cached "no login" from before it must not count.
   const exit = loginExit(folder);
-  const creds = kind.hasLogin(folder, env, exit !== null) === true;
+  const has = kind.hasLogin(folder, env, exit !== null), creds = has === true;
   if (creds && after) kind.afterLogin?.(folder, env);
-  return { creds, login_id: creds ? kind.loginId(folder, false, env) : null, exit };
+  return { creds, login_id: creds ? kind.loginId(folder, false, env) : null, exit, ...(has === null ? { unknown: true as const } : {}) };
 }
 
 /** Why a login the Keychain holds cannot be moved or copied. */

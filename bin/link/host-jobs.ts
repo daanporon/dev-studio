@@ -510,7 +510,7 @@ export async function accountCheckOn(host: string, job: { agent: string; folder:
   if (!isObj(a) || typeof a.creds !== "boolean" || !(a.login_id === null || typeof a.login_id === "string") || !(a.exit === null || Number.isFinite(a.exit))) {
     return wrong(host, "account.check", "not {creds, login_id, exit}");
   }
-  return { creds: a.creds, login_id: a.login_id as string | null, exit: a.exit as number | null };
+  return { creds: a.creds, login_id: a.login_id as string | null, exit: a.exit as number | null, ...(a.unknown === true ? { unknown: true as const } : {}) };
 }
 
 /** The remove-safety probe of the tree at `path` on `host` (io/wt-probe.ts's output). */
