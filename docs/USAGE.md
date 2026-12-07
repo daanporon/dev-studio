@@ -250,6 +250,9 @@ bin/ds up <git-url|name:<repo>|<label>> [--label <name>] [--backend <orca|orca-l
 
 `bin/ds up --help` lists the same flags. A second run changes nothing.
 
+The repo needs at least one commit, because every worktree is made from one. On a repo with none, a first
+`bin/ds up` saves no project: it prints the `git` commands that push an empty first commit, and you run it again.
+
 **Moving it later.** `bin/ds up <label> --backend <x>` on a project that is already up moves it: the loop starts the
 Studio on `<x>` in a new worktree, closes the old one and switches the project. It is refused while any squad of the project
 is open (a paused one too), so close them first. The squads you start afterwards run on `<x>`; the Studio always follows
