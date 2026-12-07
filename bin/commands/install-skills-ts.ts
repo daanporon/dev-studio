@@ -265,8 +265,8 @@ async function curlSh(url: string): Promise<number> {
 async function installNmSkill(): Promise<void> {
   const dest = join(HOME(), ".claude", "skills", "no-mistakes", "SKILL.md");
   if (isFile(dest)) return;
-  const done = (how: string) => out(`-> no-mistakes skill: installed (${how})`);
-  const fail = (why: string) => err(`install-skills: no-mistakes skill not installed — ${why}; run 'no-mistakes init' in a repo, or copy skills/no-mistakes/ from https://github.com/kunchenguid/no-mistakes into ~/.claude/skills`);
+  const done = (how: string): void => { out(`-> no-mistakes skill: installed (${how})`); };
+  const fail = (why: string): void => { err(`install-skills: no-mistakes skill not installed — ${why}; run 'no-mistakes init' in a repo, or copy skills/no-mistakes/ from https://github.com/kunchenguid/no-mistakes into ~/.claude/skills`); };
   const dir = process.env.NO_MISTAKES_INSTALL_DIR;
   const bin = which("no-mistakes") ?? (dir ? which(join(dir, "no-mistakes")) : null) ?? which(join(HOME(), ".no-mistakes", "bin", "no-mistakes"));
   if (bin === null) return fail("no 'no-mistakes' binary found");
