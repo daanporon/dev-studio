@@ -21,7 +21,8 @@ import { join } from "node:path";
 import { ROOT, stateRoot, dsLabel, dsPrefix, hostBackendPath, chomp, readJson, run as sh, settingsAt, writeOut, writeErr } from "../lib/shared";
 import { inherit, isUrl } from "../lib/upkeep";
 import { ensureLoop, installHerdr, installHost } from "../lib/host-setup.ts";
-import { herdrBin } from "../backend/herdr-bin.ts";
+import { HERDR_VERSION, herdrBin, herdrPinnedBin } from "../backend/herdr-bin.ts";
+import { herdrPlace, herdrStray, stopHerdr } from "../backend/herdr.ts";
 import { readSideConfig } from "../lib/loop-unit.ts";
 import { compactWindowOf, roleRow, writeRoleFile } from "../lib/lib";
 import { BACKEND_WANTED, MOVE, openSquads, START_WANTED, STUDIO_SQUAD, studioCandidates, studioMember, studioPrompt, wantStudioBackend, wantStudioStart } from "../loop/squad/studio.ts";
@@ -186,9 +187,11 @@ export async function run(argv: string[]): Promise<number> {
   // 1. Install dev-studio on this host when its check fails (a fresh clone); the role skills only when asked.
   // The backend this run will use goes along, so a host without Orca is not asked for it.
   const using = backendFlag || (reconcile ? current : "orca");
-  // A herdr run with no herdr gets the pinned release first, so the install's backend check finds it.
-  if (using === "herdr" && herdrBin() === null) {
-    const herdrRc = await installHerdr("up");
+  // A herdr run without the pinned release gets it first, so the install's backend check finds it: another herdr on
+  // PATH may speak another protocol. DS_HERDR_BIN is the operator's own choice.
+  const herdr = using === "herdr" ? herdrBin() : null;
+  if (using === "herdr" && (herdr === null || (!process.env.DS_HERDR_BIN && herdr !== herdrPinnedBin()))) {
+    const herdrRc = await installHerdr("up", herdr);
     if (herdrRc !== 0) return herdrRc;
   }
   const installRc = await installHost("up", { skills, backend: using });
@@ -209,6 +212,16 @@ export async function run(argv: string[]): Promise<number> {
   if (reconcile && homeArg && homeArg !== label && !(await sameRepo(existingHome, arg))) {
     writeErr(`up: '${label}' is already up with ${existingHome}, not '${arg}': refused. Give the new project its own name with --label <name>.\n`);
     return 2;
+  }
+  // A server this project's loop started from another release stays and refuses every call: stop it, so the loop's
+  // next start uses the pinned one. Its agents are unreachable already.
+  const { socket } = herdrPlace(root, label), stray = await herdrStray(socket);
+  if (stray) {
+    if (!(await stopHerdr(root, label))) {
+      writeErr(`up: the herdr ${stray.version} server on ${socket} did not stop (dev-studio needs ${HERDR_VERSION}); stop it, then re-run ds up\n`);
+      return 1;
+    }
+    writeOut(`up: stopped the herdr ${stray.version} server on ${socket} (dev-studio needs ${HERDR_VERSION}); the loop starts a new one\n`);
   }
   // The backend: the project's own on a reconcile; on first bring-up `--backend` (default orca), checked with
   // the squads' rule against the worktree tool asked for.
