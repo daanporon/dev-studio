@@ -32,6 +32,31 @@ describe("readState: what the loop reads for a terminal on a backend with no nat
   });
 });
 
+describe("readState: herdr's idle is checked, not final", () => {
+  const base = { native: "idle", out: 40, transcript: 40, tail: "❯ ", walk: "running", now: 100, quiet: 10 };
+  const busy = "✻ Thinking… (esc to interrupt)\n❯ ";
+  test("a working screen reads working on herdr, idle on orca-lite", () => {
+    expect(readState({ ...base, backend: "herdr", tail: busy })).toBe("working");
+    expect(readState({ ...base, backend: "orca-lite", tail: busy })).toBe("idle");
+  });
+  test("an ended turn reads done, fresh output working", () => {
+    expect(readState({ ...base, backend: "herdr", ended: true })).toBe("done");
+    expect(readState({ ...base, backend: "orca-lite", ended: true })).toBe("idle");
+    expect(readState({ ...base, backend: "herdr", out: 95 })).toBe("working");
+  });
+  test("with nothing against it the idle stands, never unknown", () => {
+    expect(readState({ ...base, backend: "herdr" })).toBe("idle");
+    expect(readState({ ...base, backend: "herdr", tail: "a screen nobody knows" })).toBe("idle");
+    expect(readState({ ...base, backend: "herdr", walk: "unknown" })).toBe("idle");
+  });
+  test("native working and waiting are returned at once on both", () => {
+    for (const backend of ["herdr", "orca-lite"]) {
+      expect(readState({ ...base, backend, native: "working", ended: true })).toBe("working");
+      expect(readState({ ...base, backend, native: "waiting" })).toBe("waiting");
+    }
+  });
+});
+
 describe("readState: a finished turn (U43)", () => {
   const base = { native: null, out: 99, transcript: 40, tail: "❯ ", walk: "running", now: 100, quiet: 10, ended: true };
   test("a transcript that ends on an assistant message with the agent alive reads done, even with fresh window output", () => {
