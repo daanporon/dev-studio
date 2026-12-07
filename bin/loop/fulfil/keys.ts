@@ -57,7 +57,7 @@ const keys: Fulfiller = {
     if (Array.isArray(p.keys)) return press(a, x, p.keys);
     if (!a.member || !p.text) return { failed: "keys need a member and text" };
     const seat = x.act.seat(x.store, a.project, a.squad ?? null, `${a.subject}:${a.episode}`, a.member, x.now);
-    const o = await memberType(seat, a.member, p.text, !!p.enter);
+    const o = await memberType(seat, a.member, memberAt(x.store, a, a.member).gen, p.text, !!p.enter);
     // The text landed and only the Enter did not: typing it again would double it.
     if (o.code !== 0) return p.enter && /Enter failed/.test(o.err) ? { failed: `typed the text but not the Enter: ${errOf(o, "keys")}` }
       : o.final ? { failed: errOf(o, "keys") } : { retry: errOf(o, "keys") };

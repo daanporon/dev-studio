@@ -477,8 +477,33 @@ if ("skip" in got) {
     }, 30_000);
 
     // U32: the launch line execs the agent, so an agent that exits by itself (`/exit`) ends the pane's
-    // process: herdr closes the pane and its terminal leaves the list, read gone as after a kill. No shell
-    // is left behind to type into, so herdr needs no at_shell.
+    // process: herdr closes the pane and its terminal leaves the list, read gone as after a kill.
+    test("a pane at its shell lists at_shell and takes no agent_only send; a running program is not at_shell (U32)", async () => {
+      const b = checked(herdrBackend(srv.socket));
+      const a = await b.call("terminal.create", { cwd: dir, label: "shell", group: `sq-${process.pid}-shell` });
+      if (!a.ok) throw new Error(a.error.message);
+      const id = a.terminal.id;
+      const atShell = async () => { const l = await b.call("terminal.list", {}); return l.ok ? l.terminals.find((t) => t.id === id)?.at_shell === true : null; };
+      const screen = async () => { const r = await b.call("terminal.read", { id, screen: true }); return r.ok ? r.text : ""; };
+      const until = async (ok: () => Promise<boolean>) => { const end = Date.now() + 15_000; while (!await ok() && Date.now() < end) await Bun.sleep(100); };
+      // A bash prompt, its rc files run.
+      await until(async () => (await screen()).trim() !== "" && await atShell() === true);
+      expect(await atShell()).toBe(true);
+
+      const before = await screen();
+      for (const req of [{ text: "echo poked", submit: true }, { keys: ["Enter" as const] }]) {
+        const r = await b.call("terminal.send", { id, ...req, agent_only: true });
+        expect(r).toMatchObject({ ok: false, error: { code: "failed", message: `herdr ${id}: no agent in the pane (at a shell)` } });
+      }
+      await Bun.sleep(500);
+      expect(await screen()).toBe(before);
+
+      expect(await b.call("terminal.send", { id, text: "sleep 600", submit: true })).toMatchObject({ ok: true });
+      await until(async () => await atShell() === false);
+      expect(await atShell()).toBe(false);
+      await b.call("terminal.close", { id });
+    }, 60_000);
+
     test("a launch line that execs a program which exits by itself takes the terminal off the list (U32)", async () => {
       const b = checked(herdrBackend(srv.socket));
       const a = await b.call("terminal.create", { cwd: dir, label: "exits", group: `sq-${process.pid}-exit` });

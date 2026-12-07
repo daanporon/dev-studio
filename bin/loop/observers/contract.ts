@@ -35,6 +35,7 @@ import { redact } from "../core/redact.ts";
 import type { Terminal } from "../../backend/contract.ts";
 import { contracts, sharedContracts, type MakeContract, type Contracted } from "../squad/contracts.ts";
 import { localPath } from "../drivers/contract.ts";
+import { inFolder, terminalFor } from "../squad/member-send.ts";
 import { herdrIdle } from "../squad/contract-terminal.ts";
 import { promptDraft, workingOnScreen } from "../squad/member-ready.ts";
 import { limitInt } from "../settings/limits.ts";
@@ -54,12 +55,6 @@ export const backAtShell = (t: Terminal, now: number): boolean => t.at_shell ===
 type Group = { topic: string; backend: string; members: Row[]; studio?: boolean };
 type Walk2 = { main: Map<string, Walk>; subs: Map<string, SubAgent[]> };
 
-const inFolder = (ts: Terminal[], path: string) => ts.filter((t) => t.cwd.replace(/\/+$/, "") === path).sort((a, b) => b.created_at - a.created_at);
-// The member's terminal: of its own generation first, else the newest in its folder.
-export function terminalFor(ts: Terminal[], path: string, gen: unknown): Terminal | null {
-  const here = inFolder(ts, path);
-  return here.find((t) => gen != null && t.gen === String(gen)) ?? here[0] ?? null;
-}
 
 // U51: the project's Studio when it runs off Orca (studio_backend) in a `local::` folder, as one group of
 // squad `_studio`: its member row once adopted, else a stand-in, so its folder is read before the first adoption.

@@ -131,7 +131,7 @@ export const contract: DriverModule = {
         return launch(m, m.account, { launch: "continue", prompt: "", agent, model: m.model, effort: null, account: m.account }, resumeSpec(m.role, ""));
       },
       async poke(m, text): Promise<Poked> {
-        const path = pathOn(c, m.wt), id = path ? await terminalOf(c, path) : null;
+        const path = pathOn(c, m.wt), id = path ? await terminalOf(c, path, m.gen) : null;
         delete drv.pokeError;
         if (!id) { drv.pokeError = "no terminal"; return "failed"; }
         // U32: agent_only, so a pane back at its shell gets nothing typed and the poke fails with why.
@@ -141,7 +141,7 @@ export const contract: DriverModule = {
       },
       async keys(m, keys): Promise<Keyed> {
         if (c.caps.keys === "none") return { ok: false, error: `backend ${c.backend} cannot press keys` };
-        const path = pathOn(c, m.wt), id = path ? await terminalOf(c, path) : null;
+        const path = pathOn(c, m.wt), id = path ? await terminalOf(c, path, m.gen) : null;
         if (!id) return { ok: false, error: "no terminal" };
         const s = await c.ask("terminal.send", { id, keys, agent_only: true });
         return s.ok ? { ok: true } : { ok: false, error: s.error.message };

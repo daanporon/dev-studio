@@ -54,7 +54,7 @@ import {
 } from "./contract.ts";
 import { type ServerHandle, defaultEnv, serverAlive, startServer, stopServer, unitName } from "./server-unit.ts";
 import { HERDR_VERSION, herdrBin, herdrPinnedDir } from "./herdr-bin.ts";
-import { hasInputBox, inputBoxHolds, plainScreen } from "./screen.ts";
+import { hasInputBox, inputBoxHolds, isShell, plainScreen } from "./screen.ts";
 
 export { HERDR_VERSION, herdrBin, herdrPinnedDir };
 export const HERDR_PROTOCOL = 22;
@@ -160,7 +160,7 @@ export function tail(text: string, lines?: number): string {
 
 // ---- the backend -----------------------------------------------------------------------------------
 
-type Pane = { pane_id: string; tab_id: string; workspace_id: string; agent_status?: string; tokens?: Record<string, unknown> };
+type Pane = { pane_id: string; tab_id: string; workspace_id: string; agent?: string | null; agent_status?: string; tokens?: Record<string, unknown> };
 type Space = { workspace_id: string; tokens?: Record<string, unknown> };
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -228,10 +228,21 @@ export function herdrBackend(sock: string, opts: HerdrOptions = {}): Backend {
     return toTerminal(meta);
   }
 
+  // U32: no agent detected, and every foreground process is a shell, or there is none and no shell has started
+  // yet (U32b). A read that fails says no, so the pane is listed and typed into as one with an agent.
+  async function atShell(p: Pane): Promise<boolean> {
+    if (p.agent) return false;
+    try {
+      const i = (await call("pane.process_info", { pane_id: p.pane_id })).process_info as
+        { foreground_processes?: { name: string }[]; shell_pid?: number | null };
+      const fg = i.foreground_processes ?? [];
+      return fg.length ? fg.every((x) => isShell(x.name)) : i.shell_pid == null;
+    } catch { return false; }
+  }
+
   async function list(): Promise<Terminal[]> {
-    const out: Terminal[] = [];
-    for (const p of await panes()) { const m = tokensMeta(p.tokens); if (m) out.push(toTerminal(m)); }
-    return out;
+    const mine = (await panes()).flatMap((p) => { const m = tokensMeta(p.tokens); return m ? [{ p, m }] : []; });
+    return Promise.all(mine.map(async ({ p, m }) => ({ ...toTerminal(m), ...((await atShell(p)) ? { at_shell: true } : {}) })));
   }
 
   async function close(id: string): Promise<boolean> {
@@ -243,6 +254,7 @@ export function herdrBackend(sock: string, opts: HerdrOptions = {}): Backend {
 
   async function send(req: Request<"terminal.send">): Promise<void> {
     const p = await find(req.id);
+    if (req.agent_only && await atShell(p)) throw new Refused("failed", `herdr ${req.id}: no agent in the pane (at a shell)`);
     if (req.keys) await call("pane.send_keys", { pane_id: p.pane_id, keys: req.keys.map(herdrKey) });
     else if (req.submit && req.text) await submit(req.id, p.pane_id, req.text);
     else if (req.submit) await call("pane.send_keys", { pane_id: p.pane_id, keys: ["enter"] });
