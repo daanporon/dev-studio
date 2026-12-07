@@ -28,8 +28,12 @@
 // projectHerdr closes them right after it starts a server (clearRestored), so a reboot leaves none behind.
 //
 // Capabilities: parents groups, state native (`agent_status`: working → working, blocked → waiting,
-// idle and done → idle, else unknown), keys native, turn_confirm none (a send answers when herdr took
-// the bytes; herdr's turn signal, `agent.prompt --wait`, needs an agent it already recognises).
+// idle and done → idle, else unknown), keys native, turn_confirm none (herdr's turn signal,
+// `agent.prompt --wait`, needs an agent it already recognises; a submit checks the input box instead).
+//
+// Typing, on 0.9.5: `pane.send_text` writes raw bytes, so a newline in the text submits it early;
+// `pane.send_input` without `keys` sends it as a bracketed paste when the program asked for that. A submit
+// types with send_input; a send without submit does for multi-line text.
 //
 // `herdr integration install` is never run: state comes from herdr's own screen and process detection.
 //
@@ -50,7 +54,7 @@ import {
 } from "./contract.ts";
 import { type ServerHandle, defaultEnv, serverAlive, startServer, stopServer, unitName } from "./server-unit.ts";
 import { HERDR_VERSION, herdrBin, herdrPinnedDir } from "./herdr-bin.ts";
-import { plainScreen } from "./screen.ts";
+import { hasInputBox, inputBoxHolds, plainScreen } from "./screen.ts";
 
 export { HERDR_VERSION, herdrBin, herdrPinnedDir };
 export const HERDR_PROTOCOL = 22;
@@ -165,8 +169,16 @@ const toTerminal = (m: Meta): Terminal => ({ id: m.id, cwd: m.cwd, label: m.labe
 
 class Refused extends Error { constructor(readonly code: ErrorCode, msg: string) { super(msg); } }
 
-export function herdrBackend(sock: string, opts: { timeoutMs?: number } = {}): Backend {
-  const ms = opts.timeoutMs ?? 10_000;
+export type HerdrOptions = {
+  timeoutMs?: number;       // per socket call (default 10000)
+  submitDelayMs?: number;   // pause between the text and its Enter, for TUIs (default 100)
+  settleMs?: number;        // the screen counts as settled once it is unchanged this long (default 200; 0 turns the submit checks off)
+  settleCapMs?: number;     // the longest wait for a screen to settle (default 4000, scaled up for long text)
+};
+
+export function herdrBackend(sock: string, opts: HerdrOptions = {}): Backend {
+  const ms = opts.timeoutMs ?? 10_000, submitDelay = opts.submitDelayMs ?? 100;
+  const settleMs = opts.settleMs ?? 200, settleCap = opts.settleCapMs ?? 4000;
   let pinned: string | null = null;     // the server's version, once its protocol was checked
 
   const call = async (method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> => {
@@ -232,8 +244,47 @@ export function herdrBackend(sock: string, opts: { timeoutMs?: number } = {}): B
   async function send(req: Request<"terminal.send">): Promise<void> {
     const p = await find(req.id);
     if (req.keys) await call("pane.send_keys", { pane_id: p.pane_id, keys: req.keys.map(herdrKey) });
-    else if (req.submit) await call("pane.send_input", { pane_id: p.pane_id, text: req.text ?? "", keys: ["enter"] });
-    else await call("pane.send_text", { pane_id: p.pane_id, text: req.text ?? "" });
+    else if (req.submit && req.text) await submit(req.id, p.pane_id, req.text);
+    else if (req.submit) await call("pane.send_keys", { pane_id: p.pane_id, keys: ["enter"] });
+    else await type(p.pane_id, req.text ?? "");
+  }
+
+  // Multi-line text must go in as a paste, or its first newline submits it (see the header).
+  const type = (pane_id: string, text: string) =>
+    call(text.includes("\n") ? "pane.send_input" : "pane.send_text", { pane_id, text });
+
+  // tmux's submit steps (tmux.ts): an Enter sent together with the text arrives while a TUI is still taking
+  // the text in as a paste, and can be dropped. The settle and the checks run only when a program's input box
+  // shows before the text is typed; a shell (the start's launch line) gets the pause alone.
+  async function submit(id: string, pane_id: string, text: string): Promise<void> {
+    const screen = () => paneText(pane_id, { source: "visible" }).catch(() => null);
+    const holds = async () => inputBoxHolds((await screen()) ?? "", text);
+    const enter = () => call("pane.send_keys", { pane_id, keys: ["enter"] });
+    // The screen has not changed for one settle interval, or `cap` ms went by.
+    const settle = async (cap: number) => {
+      const end = Date.now() + cap, every = Math.min(settleMs + Math.floor(text.length / 3), Math.max(settleMs, cap / 2)); // long text: a longer quiet
+      let last = await screen();
+      while (last !== null && Date.now() < end) {
+        await Bun.sleep(every);
+        const now = await screen();
+        if (now === last) return;
+        last = now;
+      }
+    };
+    const before = settleMs > 0 ? await screen() : null;
+    const check = before !== null && hasInputBox(before);
+    // A retry whose text already sits in the input box presses Enter only, so it is never typed twice.
+    if (!(check && inputBoxHolds(before, text))) await call("pane.send_input", { pane_id, text }); // no keys: Enter comes after the settle
+    if (submitDelay > 0) await Bun.sleep(submitDelay);
+    if (check) await settle(Math.min(settleCap + text.length, 30_000)); // a long paste is still being taken in
+    await enter();
+    if (!check) return;
+    // The Enter may have come while the program was busy with the paste: look once, press again once.
+    await settle(settleCap);
+    if (!(await holds())) return;
+    await enter();
+    await settle(settleCap);
+    if (await holds()) throw new Refused("failed", `herdr ${id}: typed but not submitted`);
   }
 
   async function read(req: Request<"terminal.read">): Promise<string> {

@@ -16,6 +16,7 @@ import {
   HERDR_CAPS, HERDR_PROTOCOL, agentState, fetchHerdr, groupKey, herdrBackend, herdrConfig, herdrKey, metaTokens,
   clearRestored, herdrBin, herdrPinnedDir, herdrSessionDir, linkHerdrSession, loginShell, projectHerdr, rpc, startHerdr, stopHerdr, tail, tokensMeta,
 } from "../../bin/backend/herdr.ts";
+import { hasInputBox, inputBoxHolds } from "../../bin/backend/screen.ts";
 import { contracts } from "../../bin/loop/squad/contracts.ts";
 import { makeBackend } from "../../bin/lib/contract-roles.ts";
 import { promptDraft } from "../../bin/loop/squad/member-ready.ts";
@@ -141,6 +142,81 @@ describe("herdr protocol pin", () => {
       screen = `out\r\n❯ LAN server`;
       expect(await at()).toBeGreaterThan(5);
     } finally { s.close(); }
+  });
+
+  describe("submit", () => {
+    const rule = "─".repeat(20);
+    const box = (held: string) => `history\r\n${rule}\r\n> ${held}\r\n${rule}\r\n`;
+    // One send to a fake herdr whose pane.read answers `screen(enters so far)`; the calls it got.
+    async function sent(screen: (enters: number) => string, req: { text?: string; submit?: boolean; keys?: ["Escape"] }) {
+      const sock = join(dir, `sub-${Math.random().toString(36).slice(2, 8)}.sock`);
+      const calls: { method: string; params: Record<string, unknown> }[] = [];
+      let enters = 0;
+      const tokens = metaTokens({ id: "h-1", cwd: "/tmp", label: "l", group: null, gen: null, at: 1 })!;
+      const s = createServer((c) => {
+        let buf = "";
+        c.setEncoding("utf8");
+        c.on("data", (d: string) => {
+          buf += d;
+          for (let i = buf.indexOf("\n"); i >= 0; i = buf.indexOf("\n")) {
+            const m = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1);
+            if (m.method !== "ping" && m.method !== "pane.list") calls.push({ method: m.method, params: m.params });
+            if (m.method === "pane.send_keys" && m.params.keys[0] === "enter") enters++;
+            const result = m.method === "ping" ? { protocol: HERDR_PROTOCOL, version: "0.9.5" }
+              : m.method === "pane.list" ? { panes: [{ pane_id: "w1:p1", tab_id: "w1:t1", workspace_id: "w1", tokens }] }
+              : m.method === "pane.read" ? { read: { text: screen(enters) } } : {};
+            c.write(`${JSON.stringify({ id: m.id, result })}\n`);
+          }
+        });
+      });
+      await new Promise<void>((r) => s.listen(sock, r));
+      try {
+        const b = herdrBackend(sock, { submitDelayMs: 0, settleMs: 20, settleCapMs: 200 });
+        const answer = await b.call("terminal.send", { id: "h-1", ...req });
+        const of = (method: string) => calls.filter((c) => c.method === method).map((c) => c.params);
+        return { answer, calls, of };
+      } finally { s.close(); }
+    }
+    const enter = { pane_id: "w1:p1", keys: ["enter"] };
+
+    test("text still in the box after the first Enter gets a second one", async () => {
+      let typed = false;
+      const r = await sent((n) => { const s = box(typed && n < 2 ? "hello" : ""); typed = true; return s; }, { text: "hello", submit: true });
+      expect(r.answer).toEqual({ ok: true, delivery: "accepted" });
+      expect(r.of("pane.send_input")).toEqual([{ pane_id: "w1:p1", text: "hello" }]); // no keys with the text
+      expect(r.of("pane.send_keys")).toEqual([enter, enter]);
+    });
+
+    test("a box that keeps the text fails with 'typed but not submitted'", async () => {
+      let typed = false;
+      const r = await sent(() => { const s = box(typed ? "hello" : ""); typed = true; return s; }, { text: "hello", submit: true });
+      expect(r.answer.ok ? "ok" : r.answer.error).toMatchObject({ code: "failed", message: "herdr h-1: typed but not submitted" });
+      expect(r.of("pane.send_keys")).toEqual([enter, enter]);
+    });
+
+    test("a retry whose text is already in the box types nothing", async () => {
+      const r = await sent((n) => box(n ? "" : "hello"), { text: "hello", submit: true });
+      expect(r.answer.ok).toBe(true);
+      expect(r.of("pane.send_input")).toEqual([]);
+      expect(r.of("pane.send_keys")).toEqual([enter]);
+    });
+
+    test("a screen with no box gets one read, the text and one Enter", async () => {
+      const r = await sent(() => "$ ", { text: "exec claude", submit: true });
+      expect(r.answer.ok).toBe(true);
+      expect(r.calls.map((c) => c.method)).toEqual(["pane.read", "pane.send_input", "pane.send_keys"]);
+      expect(r.of("pane.send_keys")).toEqual([enter]);
+    });
+
+    test("without submit, only multi-line text goes in as a paste", async () => {
+      expect((await sent(() => "$ ", { text: "one" })).calls.map((c) => c.method)).toEqual(["pane.send_text"]);
+      expect((await sent(() => "$ ", { text: "one\ntwo" })).calls).toEqual([{ method: "pane.send_input", params: { pane_id: "w1:p1", text: "one\ntwo" } }]);
+    });
+
+    test("a keys send is one pane.send_keys call", async () => {
+      const r = await sent(() => box(""), { keys: ["Escape"] });
+      expect(r.calls).toEqual([{ method: "pane.send_keys", params: { pane_id: "w1:p1", keys: ["esc"] } }]);
+    });
   });
 
   test("a server on another protocol is refused on every op", async () => {
@@ -314,6 +390,58 @@ if ("skip" in got) {
     expect(promptDraft(text.slice(0, text.indexOf("typed")))).toBe("");
     await b.call("terminal.close", { id });
   }, 30_000);
+
+  // The four cases of tmux-submit.test.ts, with the same fake TUI in a herdr pane.
+  describe.skipIf(!Bun.which("python3"))("a long poke to a slow TUI", () => {
+    const tui = join(import.meta.dir, "fixtures", "fake-tui.py");
+    const b = checked(herdrBackend(srv.socket, { settleMs: 150, settleCapMs: 3000 }));
+    // Short enough for the box to fit a headless herdr pane: a box whose top rule scrolled off is not seen.
+    const text = Array.from({ length: 12 }, (_, i) => `line ${i} of a long multi-line poke`).join("\n");
+    const screen = async (id: string) => { const r = await b.call("terminal.read", { id, screen: true }); return r.ok ? r.text : ""; };
+    const start = async (busy: number, mode = "") => {
+      const t = await b.call("terminal.create", { cwd: dir, label: "tui", group: `sq-${process.pid}-tui` });
+      if (!t.ok) throw new Error(t.error.message);
+      const id = t.terminal.id;
+      await b.call("terminal.send", { id, text: `exec python3 ${tui} ${busy} ${mode}`, submit: true });
+      for (let i = 0; i < 100 && !hasInputBox(await screen(id)); i++) await Bun.sleep(100);
+      expect(hasInputBox(await screen(id))).toBe(true);
+      return id;
+    };
+    const submittedOnce = async (id: string) => {
+      const s = await screen(id);
+      expect(s.match(/submitted: /g)?.length).toBe(1);
+      expect(s).toContain(`submitted: ${text.length} chars`); // whole, not sent early at its first newline
+      await b.call("terminal.close", { id });
+    };
+
+    test("is submitted although the TUI is busy for a while after the paste", async () => {
+      const id = await start(0.5);
+      expect(await b.call("terminal.send", { id, text, submit: true })).toMatchObject({ ok: true });
+      await submittedOnce(id);
+    }, 30_000);
+
+    test("is submitted by a second Enter when the first was dropped", async () => {
+      const id = await start(0, "dropfirst");
+      expect(await b.call("terminal.send", { id, text, submit: true })).toMatchObject({ ok: true });
+      await submittedOnce(id);
+    }, 30_000);
+
+    test("a retry whose text is already in the box presses Enter only", async () => {
+      const id = await start(0.1);
+      await b.call("terminal.send", { id, text }); // typed, no Enter: the state a failed poke leaves
+      for (let i = 0; i < 100 && !inputBoxHolds(await screen(id), text); i++) await Bun.sleep(100);
+      await Bun.sleep(300); // past the TUI's busy time
+      expect(await b.call("terminal.send", { id, text, submit: true })).toMatchObject({ ok: true });
+      await submittedOnce(id);
+    }, 30_000);
+
+    test("fails with 'typed but not submitted' when the box never clears", async () => {
+      const id = await start(60); // busy for a minute: every Enter is dropped
+      const r = await b.call("terminal.send", { id, text: "line one\nline two", submit: true });
+      expect(r.ok ? "ok" : r.error.message).toContain("typed but not submitted");
+      await b.call("terminal.close", { id });
+    }, 30_000);
+  });
 
   describe("herdr layout B", () => {
     type P = { pane_id: string; tab_id: string; workspace_id: string; tokens?: Record<string, string> };
