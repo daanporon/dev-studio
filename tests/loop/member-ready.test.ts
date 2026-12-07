@@ -75,6 +75,30 @@ describe("memberReady", () => {
     }
   });
 
+  test("a Claude dialog the driver does not answer holds the member, though its prompt box is empty", () => {
+    const dialog = readFileSync(join(ROOT, "tests", "fixtures", "screens", "claude-auto-mode-dialog.txt"), "utf8").trimEnd();
+    const closed = dialog.slice(dialog.indexOf("Esc to cancel\n") + "Esc to cancel\n".length);
+    const why = (tail: string, agent = "claude") => { const s = idle(); set(s, { tail }); return ready(s, { agent }).why; };
+    expect(why(dialog)).toBe("a dialog is open");
+    expect(why(closed)).toBe("idle");
+    // No prompt box: the selected option is the last prompt row.
+    expect(why(dialog.slice(0, dialog.indexOf("Esc to cancel") + "Esc to cancel".length))).toBe("a dialog is open");
+    // The footer quoted in a reply, with more text before the prompt, is no dialog.
+    expect(why("  Enter to confirm · Esc to cancel\n\n● That is the footer.\n│ ❯ │\n")).toBe("idle");
+    expect(why(dialog, "codex")).toBe("idle");
+  });
+
+  test("a known menu with its option selected is named a menu, not a draft or a dialog", () => {
+    for (const tail of [
+      "What do you want to do?\n\n❯ 1. Stop and wait for limit to reset\n  2. Upgrade\n\nEnter to confirm · Esc to cancel\n",
+      "Do you trust the files in this folder?\n\n❯ 1. Yes, proceed\n  2. No, exit\n\nEnter to confirm · Esc to cancel\n",
+    ]) {
+      const s = idle();
+      set(s, { tail });
+      expect(ready(s).why).toBe("a menu is open");
+    }
+  });
+
   test("U19: `interrupt` (board keys) needs only a live terminal: every other guard lets it through", () => {
     const s = idle();
     set(s, { state: "working", last_output_at: T - 1, tail: "Running…\n  esc to interrupt\n", tail_at: T - 20, unread: 3 });
