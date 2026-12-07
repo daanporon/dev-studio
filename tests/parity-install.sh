@@ -25,6 +25,8 @@ unset XDG_CONFIG_HOME ORCA_USER_DATA_PATH ORCA_CLI_BIN_DIR DS_ORCA_CLI_BIN_DIR C
 
 for t in old new; do
   mkdir -p "$TMP/$t/dev-studio" "$TMP/$t/home"
+  # Seed the user skills: on an empty HOME only the new side would try to install no-mistakes' and name its repair.
+  for s in no-mistakes lavish; do mkdir -p "$TMP/$t/home/.claude/skills/$s"; : > "$TMP/$t/home/.claude/skills/$s/SKILL.md"; done
   # Only bin/ is under test: the old side's bin/ is the tree at BASE, everything else is today's.
   if [ "$t" = old ]; then git -C "$ROOT" archive "$BASE" bin | tar -x -C "$TMP/old/dev-studio"
   else cp -r "$ROOT/bin" "$TMP/new/dev-studio/"; fi

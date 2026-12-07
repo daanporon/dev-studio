@@ -100,6 +100,9 @@ Each project also picks a backend, and the host needs only what the backends in 
 The install lists everything missing at once, each with its fix, plus one line for your package manager
 (apt, dnf, pacman or Homebrew), and changes nothing until all of it is there.
 
+Optional: [Node.js](https://nodejs.org) (on a Mac: `brew install node`) for lavish, the visual plan
+review. Without it, plans are reviewed inline.
+
 ```sh
 git clone https://github.com/OWNER/dev-studio.git
 cd dev-studio
