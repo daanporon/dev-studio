@@ -26,8 +26,8 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { type Answer, type Backend, type Capabilities, type Failure, type Op, type Request, type Terminal, fail, okAnswer } from "./contract.ts";
 import { type ServerHandle, defaultEnv, startServer } from "./server-unit.ts";
-import { plainScreen } from "./screen.ts";
-export { plainScreen };
+import { hasInputBox, inputBoxHolds, plainScreen } from "./screen.ts";
+export { hasInputBox, inputBoxHolds, plainScreen };
 
 export const TMUX_CAPS: Capabilities = { parents: "groups", state: "none", turn_confirm: "none", keys: "native" };
 
@@ -76,19 +76,6 @@ const NOT_INHERITED = ["DS_MEMBER", "DS_WT", "DS_GEN", "DS_BACKEND", "TMUX", "TM
 export const tmuxArg = (a: string): string => (a.endsWith(";") ? `${a.slice(0, -1)}\\;` : a);
 // A session name tmux keeps as given (it turns "." and ":" into "_" itself).
 export const sessionName = (group: string): string => group.replace(/[^A-Za-z0-9_-]/g, "_") || DEFAULT_GROUP;
-
-const RULE = /^\s*[─━═-]{8,}\s*$/;
-const ruleRows = (lines: string[]): number[] => lines.flatMap((l, i) => (RULE.test(l) ? [i] : []));
-// U45b: whether the screen shows a program's input box (two rule lines); a shell does not.
-export const hasInputBox = (screen: string): boolean => ruleRows(screen.split("\n")).length >= 2;
-export function inputBoxHolds(screen: string, text: string): boolean {
-  const lines = screen.split("\n"), rules = ruleRows(lines);
-  if (rules.length < 2) return false;
-  const box = lines.slice(rules[rules.length - 2]! + 1, rules[rules.length - 1]!).join("\n");
-  if (/\[Pasted text #?\d*/.test(box)) return true;
-  const last = text.split("\n").map((l) => l.trim()).filter(Boolean).pop() ?? "";
-  return last !== "" && box.replace(/\s+/g, " ").includes(last.replace(/\s+/g, " ").slice(0, 60));
-}
 
 export function tmuxBackend(o: TmuxOptions): TmuxBackend {
   const bin = o.tmux ?? Bun.which("tmux") ?? "tmux";
