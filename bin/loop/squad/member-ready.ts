@@ -67,6 +67,21 @@ function menuOn(agent: string | null | undefined, tail: string): boolean {
   try { return driverModule(agent).make(NO_SEAT).answerMenu(tail) != null; } catch { return false; }
 }
 
+// A Claude dialog the driver does not answer. It can sit above an empty prompt box (the "Teach auto
+// mode" one does) while taking the keys, so its footer counts when only blank rows and rules lie
+// between it and the prompt, or when no prompt row follows it. A quoted footer higher up does not.
+const FOOTER_RE = /^\s*Enter to confirm · Esc to cancel\s*$/;
+const GAP_RE = /^[\s─━▔]*$/;
+function dialogOpen(agent: string | null | undefined, tail: string): boolean {
+  if ((agent || "claude") !== "claude") return false;
+  const lines = tail.split("\n");
+  const at = lines.findLastIndex((l) => FOOTER_RE.test(l));
+  if (at < 0) return false;
+  const after = lines.slice(at + 1);
+  const prompt = after.findIndex((l) => promptDraft(l) !== null);
+  return prompt < 0 || after.slice(0, prompt).every((l) => GAP_RE.test(l));
+}
+
 // studio-hung-agent-broken U4: a Claude member Orca still reads `working` after an Esc (no Stop hook
 // runs, so Orca keeps `working` until the next turn ends) is not working when its screen and transcript
 // agree: the newest screen read, taken since its last output, shows an empty prompt and no working
@@ -107,6 +122,9 @@ export function memberReady(store: Store, project: string, wt: string, now: numb
   if (tr.m != null && now - tr.m < o.quietS) return no("busy: transcript");
   if (tailAt == null || tailAt < out) return no("screen not read since its last output");
   if (noise && workingOnScreen(tail)) return no("busy: working on screen");
+  // Before the prompt checks: a dialog's selected option reads as a draft.
+  if (menuOn(o.agent, tail)) return no("a menu is open");
+  if (dialogOpen(o.agent, tail)) return no("a dialog is open");
   const draft = promptDraft(tail);
   if (draft === null) return no("no prompt on screen");
   if (draft) return no("text at the prompt");
@@ -117,7 +135,6 @@ export function memberReady(store: Store, project: string, wt: string, now: numb
       AND NOT EXISTS (SELECT 1 FROM observed_pickers p WHERE p.project = q.project AND p.id = q.id AND json_extract(p.doc, '$.closed') = 1) LIMIT 1`)
     .get(project, ...asker, wt);
   if (picker) return no("a picker is open");
-  if (menuOn(o.agent, tail)) return no("a menu is open");
   const kinds = TYPED_KINDS.map(() => "?").join(", ");
   const first = store.db.query(`SELECT kind FROM requests WHERE project = ? AND member = ? AND done_at IS NULL AND kind IN (${kinds}) AND (? IS NULL OR id < ?) ORDER BY id LIMIT 1`)
     .get(project, wt, ...TYPED_KINDS, o.before ?? null, o.before ?? null) as { kind: string } | null;
