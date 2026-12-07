@@ -13,6 +13,8 @@ import { accountsRoot } from "./account-dirs.ts";
 import { findKind, KINDS } from "./account-kinds/index.ts";
 import { folderCheck } from "./account-folder.ts";
 import { herdrBin } from "../backend/herdr-bin.ts";
+import { needsOrca } from "../backend/registry.ts";
+import { studioBackend } from "../loop/squad/studio.ts";
 
 export type Status = "pass" | "warn" | "fail";
 export type Check = { check: string; status: Status; detail: string; fix: string };
@@ -210,11 +212,14 @@ function capped(name: string, ms: number, p: Promise<Check[]>): Promise<Check[]>
 export async function runChecks(store: Store, o: Opts): Promise<Check[]> {
   const d = o.deps ?? defaultDeps();
   const accts = store.db.query("SELECT f.agent, f.account, f.dir FROM account_folders f JOIN accounts a ON a.agent = f.agent AND a.account = f.account WHERE f.host = 'local' AND f.dir IS NOT NULL AND COALESCE(a.state, 'active') = 'active'").all() as { agent: string; account: string; dir: string }[];
-  const projects = store.db.query("SELECT label, owner, name FROM projects").all() as { label: string; owner: string | null; name: string | null }[];
+  const projects = store.db.query("SELECT label, owner, name, doc FROM projects").all() as { label: string; owner: string | null; name: string | null; doc: string | null }[];
   // One check per repo: two projects on the same owner/name share a URL.
   const repos = o.repos ?? [...new Set(projects.filter((p) => p.owner && p.name).map((p) => `https://github.com/${p.owner}/${p.name}.git`))];
   const agents = [...new Set(accts.map((a) => a.agent))].filter((a) => KINDS.some((k) => k.agent === a));
-  const backends = o.side ? (d.which("tmux") || !d.herdr() ? ["tmux"] : ["herdr"]) : ["orca"];
+  // Main checks what its projects run on (orca-lite needs the same Orca); with no project, Orca only when it is here.
+  const used = [...new Set(projects.map((p) => studioBackend(p)).map((b) => (needsOrca(b) ? "orca" : b)))];
+  const backends = o.side ? (d.which("tmux") || !d.herdr() ? ["tmux"] : ["herdr"])
+    : projects.length ? used : d.which("orca") ? ["orca"] : [];
   // disk_card_free_pct is a [host] key: this host's value (env, `ds host set`, default) holds with no project, and the strictest wins with some (a higher free percentage is stricter).
   const limit = Math.max(limitInt(store, "", "disk_card_free_pct", 20), ...projects.map((p) => limitInt(store, p.label, "disk_card_free_pct", 20)));
   const roots = o.roots ?? [process.env.DS_STATE_ROOT ?? "/", accountsRoot(d.env)];
@@ -224,7 +229,7 @@ export async function runChecks(store: Store, o: Opts): Promise<Check[]> {
     capped("github login", cap, githubCheck(d).then((c) => [c])),
     capped("repo access", cap, repoChecks(d, repos)),
     capped("agent logins", cap, Promise.resolve().then(() => loginChecks(accts, d.env))),
-    capped("backend", cap, backendChecks(d, backends)),
+    capped("backend", cap, backends.length ? backendChecks(d, backends) : Promise.resolve([])),
     capped("git identity", cap, gitIdentityCheck(d, o.side ? o.mainEmail : "").then((c) => [c])),
     capped("git signing", cap, gitSigningCheck(d).then((c) => [c])),
     capped("disk", cap, Promise.resolve().then(() => diskChecks(d, ["/", ...roots], limit))),

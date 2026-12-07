@@ -162,5 +162,35 @@ n="$(wc -l < "$BUN_COUNT_LOG")"; echo "install-preflight: a repeat install start
 if [ "$n" -le 4 ]; then good; else bad "a repeat install should start at most 4 bun processes, started $n: $(cat "$BUN_COUNT_LOG")"; fi
 if grep -q 'backend\|claude-config-dir' <<<"$(grep -c . "$BUN_COUNT_LOG" >/dev/null; awk '{print $2}' "$BUN_COUNT_LOG" | sort | uniq -c | awk '$1>1')"; then bad "no backend verb runs twice in an install: $(cat "$BUN_COUNT_LOG")"; else good; fi
 
+# Orca is a requirement of the backends in use: a PATH with every stub but orca.
+STUB_NOORCA="$TMP/stub-noorca"; mkdir -p "$STUB_NOORCA"
+for t in "$STUB"/*; do [ "${t##*/}" = orca ] || ln -s "$t" "$STUB_NOORCA/${t##*/}"; done
+noorca() { rc=0; out="$(cd "$REPO" && PATH="$STUB_NOORCA" ./bin/host/install.sh "$@" 2>&1)" || rc=$?; }
+project_on() { # <label> <studio_backend, empty = orca>
+  mkdir -p "$REPO/state/$1"; printf '{"home_repo":"path:/x","studio_backend":"%s"}\n' "$2" > "$REPO/state/$1/dispatcher.json"
+}
+fresh_host
+noorca "$DEST"
+eq "no orca, no backend, no project: fails" "$rc" 1
+if grep -qF "install: 'orca' not found" <<<"$out"; then good; else bad "should name orca: $out"; fi
+noorca --backend orca-lite "$DEST"
+eq "no orca, --backend orca-lite: fails" "$rc" 1
+printf '{"nestedWorkerMaxDepth": 1}\n' > "$TMP/orca-depth1.json"   # a leftover Orca config must not be read
+DS_ORCA_DATA="$TMP/orca-depth1.json" noorca --backend herdr "$DEST"
+eq "no orca, --backend herdr: installs" "$rc" 0
+if grep -qE "'orca' not found|not reachable|Nested worker depth" <<<"$out"; then bad "a herdr install should say nothing about Orca: $out"; else good; fi
+noorca --check --backend herdr
+if grep -qF 'preflight: ok' <<<"$out" && ! grep -qF "'orca' not found" <<<"$out"; then good; else bad "--check --backend herdr should pass the preflight without orca: $out"; fi
+project_on zzherdr herdr
+noorca "$DEST"
+eq "no orca, only a herdr project, no flag: installs" "$rc" 0
+project_on zzorca ""
+noorca --backend herdr "$DEST"
+eq "no orca, an Orca project, --backend herdr: fails" "$rc" 1
+if grep -qF "install: 'orca' not found" <<<"$out"; then good; else bad "an Orca project should still need orca: $out"; fi
+noorca --backend herd "$DEST"
+eq "an unknown --backend: exit 2" "$rc" 2
+fresh_host
+
 echo "install-preflight: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

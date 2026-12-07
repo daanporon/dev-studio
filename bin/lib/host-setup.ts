@@ -7,20 +7,23 @@ import { inherit } from "./upkeep";
 
 const DS = () => join(ROOT, "bin", "ds");
 
-async function step(envName: string, cmd: string[]): Promise<number> {
+/** `cmd` plus `args`; a test's override command gets the same `args` as its positional parameters. */
+const stepCmd = (envName: string, cmd: string[], args: string[]): string[] => {
   const over = process.env[envName];
-  return inherit(over ? ["bash", "-c", over] : cmd);
-}
+  return over ? ["bash", "-c", over, envName, ...args] : [...cmd, ...args];
+};
+const step = (envName: string, cmd: string[], args: string[] = []): Promise<number> => inherit(stepCmd(envName, cmd, args));
 
 /** Install when `install --check` fails (a fresh clone), or always with `force`; the role skills only with
- *  `skills`. 0, or the failed install's exit code (said on stderr). */
-export async function installHost(who: string, opts: { skills?: boolean; force?: boolean } = {}): Promise<number> {
-  const checkCmd = process.env.DS_UP_INSTALL_CHECK;
-  const checked = opts.force ? 1 : (await sh(checkCmd ? ["bash", "-c", checkCmd] : [DS(), "install-ts", "--check"])).rc;
+ *  `skills`. `backend` is what the caller is about to use: it decides whether Orca is checked (install-ts).
+ *  0, or the failed install's exit code (said on stderr). */
+export async function installHost(who: string, opts: { skills?: boolean; force?: boolean; backend?: string } = {}): Promise<number> {
+  const backend = opts.backend ? ["--backend", opts.backend] : [];
+  const checked = opts.force ? 1 : (await sh(stepCmd("DS_UP_INSTALL_CHECK", [DS(), "install-ts", "--check"], backend))).rc;
   if (checked === 0 && !opts.skills) return 0;
   const why = opts.force ? "installing dev-studio on this host" : checked !== 0 ? "dev-studio is not installed on this host — installing it" : "installing the role skills";
   writeOut(`${who}: ${why}\n`);
-  const rc = await step("DS_UP_INSTALL", [DS(), "install-ts", ...(opts.skills ? ["--skills"] : [])]);
+  const rc = await step("DS_UP_INSTALL", [DS(), "install-ts"], [...(opts.skills ? ["--skills"] : []), ...backend]);
   if (rc !== 0) writeErr(`${who}: the install failed (exit ${rc}); fix what it says and re-run\n`);
   return rc;
 }

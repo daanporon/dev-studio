@@ -87,10 +87,14 @@ access is never a squad's call alone, even on `lfg`. In Claude role worktrees th
 
 ## Install
 
-On the Orca host you need `git`, `jq`, Claude Code, the `orca` CLI with a
-reachable runtime, and [Bun](https://bun.sh). `claude` must be logged in on the host (add more logins later
-with `bin/ds account add`, see [docs/USAGE.md](docs/USAGE.md#accounts)), and Orca's "Nested
-worker depth" must be 2 or more, or a squad's workers fail to start.
+Every host needs `git`, `jq`, [Bun](https://bun.sh) and Claude Code, with `claude` logged in on the
+host (add more logins later with `bin/ds account add`, see [docs/USAGE.md](docs/USAGE.md#accounts)).
+Each project also picks a backend, and the host needs only what the backends in use ask for:
+
+- `orca` (the default) and `orca-lite`: the `orca` CLI with a reachable runtime, and Orca's "Nested
+  worker depth" at 2 or more, or a squad's workers fail to start.
+- `tmux`: `tmux` on `PATH`.
+- `herdr`: its pinned release, installed with `bun bin/backend/herdr.ts install` in the clone.
 
 ```sh
 git clone https://github.com/OWNER/dev-studio.git
@@ -108,9 +112,17 @@ and fixes → [docs/USAGE.md](docs/USAGE.md#prerequisites).
 1. In a shell on the host, in the clone: `bin/ds up <git-url> --skills`. It installs
    dev-studio if needed, starts the loop, adds the project and brings up its Studio
    and board. Add `--label <name>` to name the project and `--backend
-   <orca|orca-lite|tmux|herdr>` to pick where it runs (default `orca`).
-2. Open the `ds-<project>-studio` worktree in the Orca UI (on another backend, see
-   [Start a project on a backend](docs/USAGE.md#start-a-project-on-a-backend)).
+   <orca|orca-lite|tmux|herdr>` to pick where it runs (default `orca`). Without Orca, for example
+   on herdr:
+
+   ```sh
+   bun bin/backend/herdr.ts install
+   bin/ds up <git-url> --backend herdr --skills
+   ```
+
+2. Open the Studio. On Orca it is the `ds-<project>-studio` worktree in the Orca UI. Off Orca, type
+   to it from the board's chat panel, or attach to its terminal as the backend's runbook says
+   ([herdr](docs/backends/trial-herdr.md), [tmux](docs/backends/trial-tmux.md)).
 3. In the Studio: `/ds-start-squad <topic>`. The loop creates the squad.
 4. Talk the topic through with the squad's Thinker, then approve its plan.
 5. Watch it on the board, and answer questions there or in the terminal.

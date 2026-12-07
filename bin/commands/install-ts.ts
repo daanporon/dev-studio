@@ -2,9 +2,10 @@
 // Preflight, the ~/.dev-studio and command links, the migration to the loop, its systemd unit and cron
 // watchdog, the optional role skills and the hook unwrap; --check reads only. Same flags, output and
 // writes as the shell version it replaced (tests/parity-install.sh compares the two).
+// Orca is checked only when a backend in use runs on it (orcaWanted).
 // On a side root (`ds join` wrote state/link/host.json) it installs a side host: no Orca needed, the unit
 // is ds-side-loop.service (the main one is removed), and `ds join` starts the loop once main accepted.
-import { mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { ROOT, stateRoot, writeErr, writeOut } from "../lib/shared";
 import { accountSkillsCheck } from "../lib/account-skills";
@@ -12,6 +13,7 @@ import { accountFolder, listAccounts } from "../lib/account-dirs.ts";
 import { claude } from "../lib/account-kinds/claude.ts";
 import { run as wrapHooksRun } from "./wrap-hooks-ts";
 import { MAIN_UNIT, SIDE_UNIT, loopUnit } from "../lib/loop-unit.ts";
+import { BACKEND_NAMES, isBackend, backendInDoc, needsOrca } from "../backend/registry.ts";
 // A throw inside the port is a failed script (non-zero), as it was when wrap-hooks.sh was a child process.
 const wrapHooks = async (a: string[]): Promise<number> => { try { return await wrapHooksRun(a); } catch (e) { writeErr(`wrap-hooks: ${(e as Error).message}\n`); return 1; } };
 import {
@@ -19,7 +21,7 @@ import {
   museSkillOn, restoreBunEnv, roleUses, which,
 } from "../lib/install";
 
-export const help = `[--check] [--skills] [--unwrap-hooks] [<commands dir>] — install dev-studio on this host (install.sh)`;
+export const help = `[--check] [--skills] [--unwrap-hooks] [--backend <${BACKEND_NAMES.join("|")}>] [<commands dir>] — install dev-studio on this host (install.sh)`;
 
 const out = (s = "") => writeOut(s + "\n");
 const err = (s: string) => writeErr(s + "\n");
@@ -76,6 +78,16 @@ function dropSweep(cur: string): string {
   return stripNl(cur.split("\n").filter((l) => !owned(l)).join("\n"));
 }
 
+/** Whether this install needs Orca: the backend handed in or any project here runs on it. With neither a
+ *  backend nor a project, yes: a plain install on a fresh host asks for Orca, the default backend. */
+function orcaWanted(root: string, backend: string): boolean {
+  let names: string[] = [];
+  try { names = readdirSync(root).filter((n) => !n.startsWith(".")); } catch { /* no state yet */ }
+  const used = names.map((n) => readText(join(root, n, "dispatcher.json"))).filter((d) => d !== null).map((doc) => backendInDoc(doc));
+  if (backend !== "") used.push(backend);
+  return used.length === 0 || used.some(needsOrca);
+}
+
 export async function run(argv: string[]): Promise<number> {
   const bunBin = process.env.DS_INSTALL_BUN || process.execPath;
   delete process.env.DS_INSTALL_BUN;
@@ -86,9 +98,13 @@ export async function run(argv: string[]): Promise<number> {
   const BACKEND = env.BACKEND || join(ROOT, "bin", "backend", "orca.sh");
   const UNIT = loopUnit(join(ROOT, "state")), side = UNIT === SIDE_UNIT;
   const LOOP_UNIT = join(xdg, "systemd", "user", UNIT);
-  let check = false, skills = false, dest = "";
-  for (const a of argv) {
-    if (a === "--check") check = true;
+  let check = false, skills = false, dest = "", backend = "";
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (a === "--backend") {
+      backend = argv[++i] ?? "";
+      if (!isBackend(backend)) { err(`install: --backend needs one of ${BACKEND_NAMES.join(", ")}`); return 2; }
+    } else if (a === "--check") check = true;
     else if (a === "--skills") skills = true;
     else if (a === "--unwrap-hooks") return wrapHooks(["--unwrap"]);
     else if (a.startsWith("--")) { err(`install: unsupported option ${a} — the loop is required`); return 2; }
@@ -144,11 +160,12 @@ export async function run(argv: string[]): Promise<number> {
   };
   // The loop runs on loopPath, so a tool only found in a dropped /nix/store folder is missing for it.
   const found = (t: string) => (nixDropped > 0 ? Bun.which(t, { PATH: loopPath }) : which(t)) ?? null;
-  if (side) delete fixes.orca;
+  const orca = !side && orcaWanted(stateRoot(), backend);
+  if (!orca) delete fixes.orca;
   for (const t of Object.keys(fixes)) if (found(t) === null) { err(`install: '${t}' not found — ${fixes[t]}`); return 1; }
   out(`bun: ${Bun.version} (ok)`);
 
-  if (!side && (await capture([BACKEND, "preflight"])).rc !== 0) { err("install: Orca runtime not reachable — start Orca on this host, then re-run"); return 1; }
+  if (orca && (await capture([BACKEND, "preflight"])).rc !== 0) { err("install: Orca runtime not reachable — start Orca on this host, then re-run"); return 1; }
   // The accounts are the table's; wrap-hooks.sh gets them through DS_WRAP_ACCOUNTS (it adds ~/.claude itself).
   const added = listAccounts(stateRoot(), "claude", env).filter((r) => r.account !== claude.systemId);
   const systemDir = claude.systemDir(env);
@@ -165,7 +182,7 @@ export async function run(argv: string[]): Promise<number> {
     orcaCfg = [...profiles(join(HOME, ".config", "orca", "profiles")), ...profiles(join(HOME, "Library", "Application Support", "orca", "profiles")),
       join(HOME, ".config", "orca", "orca-data.json")].find(isFile) ?? "";
   }
-  if (!side && orcaCfg !== "" && isFile(orcaCfg)) {
+  if (orca && orcaCfg !== "" && isFile(orcaCfg)) {
     const text = readText(orcaCfg) ?? "";
     let depth = "";
     for (const m of text.match(/"nestedWorkerMaxDepth"[: ]*[0-9]*/g) ?? []) { const d = m.match(/[0-9]+/); if (d) { depth = d[0]; break; } }
@@ -184,7 +201,7 @@ export async function run(argv: string[]): Promise<number> {
     }
   }
 
-  if (check) return checkHost({ LOOP_UNIT, LOOP_MARK, orcaCliDir, crontabL });
+  if (check) return checkHost({ LOOP_UNIT, LOOP_MARK, orcaCliDir: orca ? orcaCliDir : "", crontabL });
 
   mkdirSync(dest, { recursive: true });
   // 1. The stable home pointer the command files resolve scripts through. A checkout already at

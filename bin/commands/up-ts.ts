@@ -26,7 +26,7 @@ import { compactWindowOf, roleRow, writeRoleFile } from "../lib/lib";
 import { BACKEND_WANTED, MOVE, openSquads, START_WANTED, STUDIO_SQUAD, studioCandidates, studioMember, studioPrompt, wantStudioBackend, wantStudioStart } from "../loop/squad/studio.ts";
 import type { LiveTerminal } from "../loop/observers/orca.ts";
 import { parseMember, whoAmI } from "../loop/core/whoami.ts";
-import { chooseSquadBackend, type BackendName } from "../backend/registry.ts";
+import { BACKEND_NAMES, chooseSquadBackend, isBackend, type BackendName } from "../backend/registry.ts";
 import { herdrAttach } from "../lib/attach-line.ts";
 import { readGet, readRoster } from "../loop/settings/settings";
 import { dbPath, openReadOnly } from "../loop/core/store.ts";
@@ -137,8 +137,23 @@ export async function run(argv: string[]): Promise<number> {
     return 2;
   }
 
+  const arg = homeArg || process.env.HOME_REPO!;
+  const label = parsed.label || dsLabel(arg);
+  const root = stateRoot(), stateDir = join(root, label);
+  const dispState = join(stateDir, "dispatcher.json");
+  const prevDoc: any = readJson(dispState);
+  const existingHome = String(prevDoc?.home_repo || "");
+  const reconcile = existingHome !== "";
+  // The project's own backend on a reconcile (dispatcher.json studio_backend, empty meaning orca).
+  const current = String(prevDoc?.studio_backend ?? "").trim() || "orca";
+  if (backendFlag && !isBackend(backendFlag)) {
+    writeErr(`up: backend '${backendFlag}' (--backend) is not one of ${BACKEND_NAMES.join(", ")}\n`);
+    return 2;
+  }
+
   // 1. Install dev-studio on this host when its check fails (a fresh clone); the role skills only when asked.
-  const installRc = await installHost("up", { skills });
+  // The backend this run will use goes along, so a host without Orca is not asked for it.
+  const installRc = await installHost("up", { skills, backend: backendFlag || (reconcile ? current : "orca") });
   if (installRc !== 0) return installRc;
   // 2. The loop: started unless it runs. A loop that does not come up is not fatal yet (step 4 decides).
   const loopRc = await ensureLoop();
@@ -146,9 +161,6 @@ export async function run(argv: string[]): Promise<number> {
   if (!loopUp) writeErr(`up: the loop did not start (loop --ensure exit ${loopRc}, see above)\n`);
 
   // 3. The project.
-  const arg = homeArg || process.env.HOME_REPO!;
-  const label = parsed.label || dsLabel(arg);
-  const root = stateRoot(), stateDir = join(root, label);
   // remove-project KTD12: no project comes up under a label that is being removed.
   if (existsSync(dbPath(root))) {
     const ro = openReadOnly(root);
@@ -156,17 +168,12 @@ export async function run(argv: string[]): Promise<number> {
     try { removing = openRemoval(ro, label); } finally { ro.close(); }
     if (removing !== null) { writeErr(`up: '${label}' is being removed (request ${removing}); run ds up again once it finishes. Nothing changed.\n`); return 2; }
   }
-  const dispState = join(stateDir, "dispatcher.json");
-  const prevDoc: any = readJson(dispState);
-  const existingHome = String(prevDoc?.home_repo || "");
-  const reconcile = existingHome !== "";
   if (reconcile && homeArg && homeArg !== label && !(await sameRepo(existingHome, arg))) {
     writeErr(`up: '${label}' is already up with ${existingHome}, not '${arg}': refused. Give the new project its own name with --label <name>.\n`);
     return 2;
   }
-  // The backend: the project's own on a reconcile (dispatcher.json studio_backend, empty meaning orca); on first
-  // bring-up `--backend` (default orca), checked with the squads' rule against the worktree tool asked for.
-  const current = String(prevDoc?.studio_backend ?? "").trim() || "orca";
+  // The backend: the project's own on a reconcile; on first bring-up `--backend` (default orca), checked with
+  // the squads' rule against the worktree tool asked for.
   // The worktree tool: `--worktree`, else on a reconcile the project's stored `worktree_provider` (so a project first
   // brought up with treehouse keeps it), else the backend's default.
   const provider = worktree || (reconcile ? String(readGet(label, "limits.conf", "worktree_provider", settingsAt()).value ?? "").trim().split(/\s+/)[0] : "");

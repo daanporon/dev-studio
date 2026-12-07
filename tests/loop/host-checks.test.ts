@@ -128,6 +128,19 @@ describe("runChecks", () => {
     expect(by("disk")).toEqual(["fail"]);
   });
 
+  test("main checks the backends its projects use; with none, Orca only when it is here", async () => {
+    const rows = async (docs: string[], have: string[]) => {
+      const s = open(temp()); stores.push(s);
+      docs.forEach((doc, i) => s.db.run("INSERT INTO projects (label, doc, observed_at) VALUES (?, ?, 1)", [`p${i}`, doc]));
+      const r = await runChecks(s, { side: false, deps: deps({ have }), repos: [], roots: [] });
+      return r.filter((c) => c.check === "backend").map((c) => c.detail);
+    };
+    expect(await rows([], [])).toEqual([]);
+    expect(await rows([], ["orca"])).toEqual(["orca answers"]);
+    expect(await rows(['{"studio_backend":"tmux"}'], ["orca", "tmux"])).toEqual(["tmux found"]);
+    expect(await rows(["{}", '{"studio_backend":"orca-lite"}'], ["orca"])).toEqual(["orca answers"]);
+  });
+
   test("the repo check reads owner/name.git once per repo and skips a project without a name", async () => {
     const s = open(temp()); stores.push(s);
     const ins = (l: string, o: string | null, n: string | null) => s.db.run("INSERT INTO projects (label, owner, name, observed_at) VALUES (?, ?, ?, 1)", [l, o, n]);

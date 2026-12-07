@@ -15,6 +15,7 @@
 import { memberReady, type Ready } from "./member-ready.ts";
 import type { Row, Store } from "../core/store.ts";
 import { dirname } from "node:path";
+import { backendInDoc } from "../../backend/registry.ts";
 import { projectRulesNote } from "../../lib/project-rules.ts";
 
 export const STUDIO_SQUAD = "_studio";
@@ -54,7 +55,7 @@ export function studioAgent(proj: Row | null): string {
 
 // U50 (project-start): the Studio's backend: dispatcher.json's studio_backend, empty meaning orca.
 export function studioBackend(proj: Row | null): string {
-  return String(parse(proj?.doc).studio_backend ?? "").trim() || "orca";
+  return backendInDoc(proj?.doc);
 }
 
 // U54: the project's squads that are not closed, a paused one included (it would reopen its panes on the old
