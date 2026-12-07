@@ -97,6 +97,20 @@ if [ "$took" -lt 5 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "  
 ck "stopped loop: nothing filed" "$(sql "SELECT COUNT(*) FROM requests WHERE kind = 'doctor' AND done_at IS NULL")" "0"
 sql "UPDATE health SET pid = $$" >/dev/null
 
+# A main host whose only project is on herdr, with no orca on the loop's PATH: a herdr backend row, no orca row.
+NO="$S/looppath-noorca"; mkdir -p "$NO"
+for t in git bun gh jq; do ln -s "$LP/$t" "$NO/$t"; done
+printf '#!/bin/sh\nexit 0\n' > "$NO/herdr"; chmod +x "$NO/herdr"
+sql "INSERT INTO projects (label, doc, observed_at) VALUES ('zzherd', '{\"studio_backend\":\"herdr\"}', 1)"
+( doctor_cli --wait 30; echo "$rc" > "$S/rc5"; echo "$out" > "$S/out5" ) &
+cli=$!
+answer "$NO"
+wait "$cli"
+ck "herdr only: exit 0" "$(cat "$S/rc5")" "0"
+has "herdr only: a herdr row" "$(cat "$S/out5")" "herdr found"
+ck "herdr only: no orca row" "$(grep -ci 'orca' "$S/out5" || true)" "0"
+sql "DELETE FROM projects WHERE label = 'zzherd'"
+
 # U3 — main with an accepted side host whose link is down: one block for it, `link down`, and the command still answers.
 sql "INSERT INTO hosts (name, status, requested_at, public_key, fingerprint, last_seen_at, unreachable_since) VALUES ('mac', 'accepted', $now, 'k', 'f', $now, $now)"
 ( doctor_cli --wait 30; echo "$rc" > "$S/rc5"; echo "$out" > "$S/out5" ) &

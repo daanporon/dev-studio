@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # install.sh — make the /ds-* slash commands available in EVERY worktree, and keep them in sync
-# with this checkout: preflight (git, jq, claude, bun, a reachable Orca runtime), point
+# with this checkout: preflight (git, jq, claude, bun, and a reachable Orca runtime when Orca is used), point
 # ~/.dev-studio at this checkout, symlink the ds-*.md commands (pruning deleted links), import
 # state once and install the loop plus its watchdog, optionally install the role skills.
 # Idempotent: re-run after a pull that adds or removes a command, or after moving the checkout.
@@ -10,6 +10,7 @@
 #   bin/host/install.sh --check          # preflight only: verify everything, change nothing
 #   bin/host/install.sh --unwrap-hooks   # unwrap any settings.json an older install gated
 #   bin/host/install.sh --skills         # also install the role skills
+#   bin/host/install.sh --backend <b>    # the backend about to be used (orca, orca-lite, tmux, herdr)
 #
 # This file only finds bun; the install itself is `ds install-ts` (bin/commands/install-ts.ts).
 set -euo pipefail

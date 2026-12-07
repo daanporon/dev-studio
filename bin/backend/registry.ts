@@ -48,6 +48,8 @@ export const BACKENDS: Readonly<Record<BackendName, BackendEntry>> = {
 
 export const isBackend = (v: unknown): v is BackendName => typeof v === "string" && (BACKEND_NAMES as readonly string[]).includes(v);
 export const backendOf = (name: string): BackendEntry | null => (isBackend(name) ? BACKENDS[name] : null);
+/** Whether a backend runs on Orca: only those need Orca installed on the main host. */
+export const needsOrca = (name: string): boolean => name === "orca" || name === "orca-lite";
 export const defaultProvider = (b: BackendName): ProviderName => BACKENDS[b].providers[0];
 
 export type Choice = { backend: BackendName; host: string; provider: ProviderName; providerDefault: boolean };

@@ -47,7 +47,9 @@ export BACKEND="$stub" STUB_LOG="$ulog"
 
 # Not installed (the check fails), the install marks it installed; the loop "starts".
 installed="$tmp/installed"
-export DS_UP_INSTALL_CHECK="test -e '$installed'" DS_UP_INSTALL="echo installing >> '$tmp/install.log'; touch '$installed'" DS_UP_LOOP=true
+# Both record their arguments: the backend `ds up` hands the install step ($tmp/check.args is the last check's).
+export DS_UP_INSTALL_CHECK="echo \"\$*\" > '$tmp/check.args'; test -e '$installed'" DS_UP_INSTALL="echo \"installing \$*\" >> '$tmp/install.log'; touch '$installed'" DS_UP_LOOP=true
+handed() { cat "$tmp/check.args" 2>/dev/null; }
 up() { "$ROOT/bin/ds" up-ts --no-doctor "$@" 2>&1; }
 sql() { "$(command -v bun)" -e 'import { open } from "'"$ROOT"'/bin/loop/core/store.ts"; const s = open(); const r = s.db.query(process.argv[1]).all(); s.close(); for (const x of r) console.log(Object.values(x as object).join("|"));' "$1"; }
 up_doctor() { "$ROOT/bin/ds" up-ts "$@" 2>&1; }   # ds-doctor U4: the doctor step on
@@ -59,6 +61,7 @@ summary() { cat "$tmp/sum-$1" 2>/dev/null; }
 out="$(up "$src" --label zzup)"; rc=$?
 check "orca: exit 0" "0" "$rc"
 check "orca: installed once" "1" "$(grep -c installing "$tmp/install.log" 2>/dev/null)"
+check "orca: a new project with no flag hands the install orca" "installing --backend orca" "$(cat "$tmp/install.log")"
 check "orca: cloned into repos/<label>" "yes" "$([ -d "$ROOT/repos/zzup/.git" ] && echo yes || echo no)"
 check "orca: studio_wt recorded" "wt_zzup" "$(jq -r .studio_wt "$DS_STATE_ROOT/zzup/dispatcher.json")"
 check "orca: no studio_backend (Orca)" "null" "$(jq -r .studio_backend "$DS_STATE_ROOT/zzup/dispatcher.json")"
@@ -110,6 +113,7 @@ check "orca, loop down: studio_handle recorded" "term_direct" "$(jq -r .studio_h
 : > "$ulog"; start_loop zzup-tmux tmux
 out="$(up "$src" --backend tmux --label zzup-tmux)"; rc=$?
 check "tmux: exit 0" "0" "$rc"
+check "tmux: the install is handed --backend tmux" "--backend tmux" "$(handed)"
 check "tmux: its own clone" "yes" "$([ -d "$ROOT/repos/zzup-tmux/.git" ] && echo yes || echo no)"
 disp="$DS_STATE_ROOT/zzup-tmux/dispatcher.json"
 check "tmux: studio_backend tmux" "tmux" "$(jq -r .studio_backend "$disp")"
@@ -124,6 +128,7 @@ check "zzup is untouched" "wt_zzup" "$(jq -r .studio_wt "$DS_STATE_ROOT/zzup/dis
 # 7. tmux again: reconciled, no second Studio.
 out="$(up zzup-tmux)"; rc=$?
 check "tmux again: exit 0" "0" "$rc"
+check "tmux again: the project's own backend goes to the install" "--backend tmux" "$(handed)"
 sleep 1
 has "tmux again: still one Studio" "starts=1 live=1 " "$(summary zzup-tmux)"
 check "tmux again: the same worktree" "$wt" "$(jq -r .studio_wt "$disp")"
@@ -143,6 +148,7 @@ has "move, a paused squad: still one Studio on tmux" "live=1 handle=" "$(summary
 sql "UPDATE squads SET status = 'closed' WHERE project = 'zzup-tmux' AND topic = 'zzparked'" >/dev/null
 out="$(up zzup-tmux --backend herdr)"; rc=$?
 check "move: exit 0" "0" "$rc"
+check "move: the install is handed --backend herdr" "--backend herdr" "$(handed)"
 has "move: says it moved" "moved 'zzup-tmux' from tmux to herdr" "$out"
 check "move: studio_backend herdr" "herdr" "$(jq -r .studio_backend "$disp")"
 wt2="$(jq -r .studio_wt "$disp")"
@@ -166,6 +172,7 @@ check "tmux, stored treehouse: set" "treehouse" "$("$ROOT/bin/ds" config get zzu
 out="$(DS_TREEHOUSE_BIN="$tmp/no-treehouse" up zzup-tmux)"; rc=$?
 check "tmux, stored treehouse: refused" "2" "$rc"
 has "tmux, stored treehouse: the provider's reason" "worktree_provider treehouse needs 'treehouse'" "$out"
+check "a reconcile after the move hands the install herdr" "--backend herdr" "$(handed)"
 check "tmux, stored treehouse: the same worktree" "$wt" "$(jq -r .studio_wt "$disp")"
 
 # 8. Off Orca with the loop down: stops with the loop's error.
@@ -177,6 +184,13 @@ has "tmux, loop down: says only the loop starts it" "only the loop can start a S
 out="$(up "$src" --backend orca --worktree treehouse --label zzup-bad)"; rc=$?
 check "orca + treehouse: refused" "2" "$rc"
 check "orca + treehouse: no state" "no" "$([ -e "$DS_STATE_ROOT/zzup-bad/dispatcher.json" ] && echo yes || echo no)"
+
+# 9b. An unknown --backend is refused before the install step.
+: > "$tmp/check.args"
+out="$(up "$src" --backend herd --label zzup-bad)"; rc=$?
+check "unknown backend: exit 2" "2" "$rc"
+has "unknown backend: names the choices" "is not one of orca, orca-lite, tmux, herdr" "$out"
+check "unknown backend: no install check" "" "$(handed)"
 
 # 10. U56: a bare `ds up` prints usage, exits 2 and touches nothing (no install, no loop, no state, no backend call).
 before="$(find "$DS_STATE_ROOT" | sort | md5sum)"; : > "$ulog"; rm -f "$tmp/install.log"

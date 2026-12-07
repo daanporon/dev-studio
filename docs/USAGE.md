@@ -18,8 +18,12 @@ map of the system.
 `bin/host/install.sh --check` verifies all of these and changes nothing — run it
 first. In short:
 
-- An Orca host with the `orca` CLI (`orca status` shows `runtimeReachable: true`).
-- `git`, `jq`, and `claude` on PATH.
+- Every host: `git`, `jq`, [Bun](https://bun.sh) and `claude` on PATH.
+- Per backend, for the backends your projects use ([Which backend to pick](#which-backend-to-pick)):
+  `orca` and `orca-lite` need the `orca` CLI with a reachable runtime (`orca status` shows
+  `runtimeReachable: true`); `tmux` needs `tmux` on PATH; `herdr` needs its pinned release, installed
+  with `bun bin/backend/herdr.ts install`. `install.sh --check` with no project yet checks for Orca;
+  `--check --backend herdr` checks for a host that will not use it.
 - **A Claude login on the host that runs the workers.** `claude` logged in there (`~/.claude`) is
   enough to start: dev-studio lists that login as `system`. Add more with `ds account add`
   ([Accounts](#accounts)). You add nothing in Orca.
@@ -45,7 +49,7 @@ first. In short:
   Lavish server is **unauthenticated and can serve local files** to anyone on the tailnet, so
   keep the tailnet trusted, or set `LAVISH_AXI_HOST=127.0.0.1` to force loopback-only (view it
   over an SSH tunnel).
-- **Orca's "Nested worker depth" set to ≥ 2** (default is 1). A squad is
+- **On Orca only: "Nested worker depth" set to ≥ 2** (default is 1). A squad is
   Studio → Lead → Builder, and a Lead-dispatched Builder is **depth 2**, so with the
   default 1 every Builder start fails with `nested_worker_depth_exceeded`. `install.sh`
   checks and warns. To set it:
@@ -59,7 +63,7 @@ first. In short:
 
 ## Setup
 
-Clone this repo **onto the Orca host**, at an absolute path the squads' agents can
+Clone this repo **onto the host that runs the agents**, at an absolute path the squads' agents can
 read (they run in the *target* project's worktree, so their specs point back here
 by absolute path):
 
@@ -81,9 +85,14 @@ bin/host/install.sh --check    # verify prerequisites and required loop installa
 bin/host/install.sh --skills   # link commands, install role skills, and install the loop + watchdog
 ```
 
+On a host without Orca, add `--backend <tmux|herdr>` to both, or start straight away with
+`bin/ds up <git-url> --backend herdr`, which installs for you.
+
 `install.sh` first **preflights** the prerequisites: a missing `git`, `jq`,
-`claude`, or reachable Orca runtime stops it with a one-line fix, while a
-missing Claude login or low nested-worker depth only warns. It then
+`claude`, or, when Orca is used, reachable Orca runtime stops it with a one-line fix, while a
+missing Claude login or low nested-worker depth only warns. Orca is used when `--backend` is `orca`
+or `orca-lite`, when any project here runs on one of them, or when there is no `--backend` and no
+project yet. It then
 **symlinks** the commands (so they always reflect this checkout) and points
 `~/.dev-studio` at it (the stable path the commands resolve scripts through),
 **prunes** links for commands deleted since the last install (foreign files are
@@ -246,8 +255,8 @@ Studio on `<x>` in a new worktree, closes the old one and switches the project. 
 is open (a paused one too), so close them first. The squads you start afterwards run on `<x>`; the Studio always follows
 the project's backend (`conventions/backend.md`).
 
-**What still needs Orca.** The main host: `bin/host/install.sh` checks for a reachable Orca runtime there, whatever
-the backend. The agents do not: Claude, Codex and Muse have a launch line on all four backends. A
+**What still needs Orca.** The main host needs Orca only for projects on `orca` or `orca-lite`: `bin/host/install.sh`
+and `ds doctor` check it then. The agents do not: Claude, Codex and Muse have a launch line on all four backends. A
 [side host](#join-a-side-host) needs no Orca; it starts Claude and Muse, but no Codex. Accounts do not
 need Orca: the list, `ds account add` and the skills install (`bin/host/install-skills.sh`) work from loop.db
 ([Accounts](#accounts)). To try two backends
@@ -339,7 +348,8 @@ host, and a host that already runs a main loop's project cannot join.
 
 `ds doctor [--json] [--wait <s>]` asks the running loop to check its own host and prints what it found: tools
 (`git jq bun`, the agents' binaries), the `gh` login (a token kept in the system keyring fails, with the
-`--insecure-storage` fix), read access to each project's repo, each agent login folder, the backend (Orca answers),
+`--insecure-storage` fix), read access to each project's repo, each agent login folder, the backends the projects use (Orca answers, `tmux` or herdr is there; with no
+project yet, Orca only when it is installed),
 and free disk. Each line is `pass|WARN|FAIL  <check>  <detail>` in aligned columns (coloured on a terminal, plain when piped or `NO_COLOR` is set), under a host header with its counts, and a warn or fail adds a `fix:` line; with more than one host a summary line closes the output. The checks run
 inside the loop, so a tool that is on your shell's PATH but not the loop's shows as a fail. It exits 1 on any fail,
 and also when no loop runs (start it with `ds loop start`); it never checks from your shell. A second `ds doctor`
@@ -1584,8 +1594,8 @@ alternatives a project can start on, and each has a runbook with what its trial 
   project still holds is ignored. A settings import never copies `worktree_provider` to another project.
 - **Running squads.** A move touches new squads only, and is refused while any squad is open. Each running
   squad keeps its backend and worktree tool for life. To move a topic, close its squad and start it again.
-- **What still needs Orca.** On the main host `bin/host/install.sh` checks for a reachable Orca runtime,
-  whatever the backend. A side host needs no Orca; it starts Claude and Muse, but no Codex (Codex's
+- **What still needs Orca.** The main host needs Orca only for projects on `orca` or `orca-lite`;
+  `bin/host/install.sh` and `ds doctor` check it then. A side host needs no Orca; it starts Claude and Muse, but no Codex (Codex's
   folder-trust step runs on the main host only). The account list is dev-studio's own ([Accounts](#accounts)), so a project
   on another backend needs no Orca account.
 - **Worktree tool.** `worktree_provider` is `auto` (the default: Orca's own for `orca` and
