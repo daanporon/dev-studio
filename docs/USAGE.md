@@ -908,9 +908,9 @@ link and why, and **Rejected by the Thinker (n)** for the threads sent back to t
 **Chat with <asker>** open a Chat panel: that member's recent turns as the loop last read
 them (the newest 20, secrets redacted, tool calls as one muted line; a Muse member shows
 its screen tail) and your recent chats with where each one is: `queued` (with why, e.g.
-`working`), `sent`, `turn started`, `not taken` or `failed`. Type one line (at most 2000
-characters, no newlines) and Send: the loop types `dev-studio board, the operator says:
-<text>` into that member's own terminal once it sits idle at an empty prompt, never while
+`working`), `sent`, `turn started`, `not taken` or `failed`. Type your message (at most 2000
+characters; Shift+Enter starts a new line, as Enter does on a touch screen) and Send: the loop types
+`dev-studio board, the operator says: <text>`, all its lines whole, into that member's own terminal once it sits idle at an empty prompt, never while
 it is paused. A queued chat shows **Cancel** (it asks for an OK first; a cancelled chat's **Edit**
 puts its text back) and, on the member's oldest waiting chat, **Send now**. A chat to a Builder, Tester, Reviewer or Researcher also lands in the
 squad's `crew-chat.md`, so its Lead sees it on its next tick. The panel reads

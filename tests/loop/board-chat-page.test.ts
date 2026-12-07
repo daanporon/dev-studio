@@ -90,7 +90,7 @@ test("crew-terminal-access U5: an operator row, a markdown reply, a tool line an
   expect(rows.filter((r) => cls(r) === "chat-turn op")).toHaveLength(1);
 });
 
-test("crew-terminal-access U7: a terminal line is in the operator box with a muted in Orca, line breaks and markup as text; an interrupt is a muted line", () => {
+test("crew-terminal-access U7: a terminal line is in the operator box with a muted in the terminal, line breaks and markup as text; an interrupt is a muted line", () => {
   const p = panel();
   p.render();
   p.setData({ agent: "claude", source: "transcript", sends: [], turns: [
@@ -99,10 +99,10 @@ test("crew-terminal-access U7: a terminal line is in the operator box with a mut
     { role: "user", from: "interrupted", text: "[Request interrupted by user]", at: T + 120 }] });
   const rows = rowsOf(p.render());
   expect(rows.map(cls)).toEqual(["chat-turn op", "chat-turn op", "chat-turn in"]);
-  expect(textOf(rows[0])).toContain("in Orca");
+  expect(textOf(rows[0])).toContain("in the terminal");
   expect(textOf(rows[0])).toContain(hhmm(T));
   expect(textOf(rows[0])).toContain("one\\n<script>x</script>");
-  expect(textOf(rows[1])).not.toContain("in Orca");
+  expect(textOf(rows[1])).not.toContain("in the terminal");
   expect(textOf(rows[2])).toContain("Interrupted");
   // A terminal line is never the board's send: the same text still leaves the send pending.
   expect(p.mod.chatRows([{ role: "user", from: "operator", via: "terminal", text: "next", at: T }], [{ id: 9, text: "next", at: T, state: "queued" }]).map((r: any) => !!r.send)).toEqual([false, true]);
@@ -308,6 +308,22 @@ test("crew-terminal-access U5: a send is shown once: pending at the bottom, then
   expect(textOf(rows[2])).toContain(hhmm(T + 140));
   // A same text sent again later is its own row, not matched to the earlier turn.
   expect(p.mod.chatRows([{ role: "user", from: "operator", text: "next", at: T }], [{ id: 9, text: "next", at: T + 500, state: "sent" }]).map((r: any) => !!r.send)).toEqual([false, true]);
+});
+
+test("install-herdr U16: a cancelled or failed resend keeps its own row, with Edit", () => {
+  const turns = [{ role: "user", from: "operator", text: "next", at: T }];
+  const sent = { id: 1, text: "next", at: T - 30, state: "turn started", done_at: T, why: null };
+  for (const state of ["cancelled", "failed"]) {
+    const sends = [sent, { id: 2, text: "next", at: T - 10, state, done_at: T + 5, why: null }];
+    const p = panel(); p.render();
+    expect(p.mod.chatRows(turns, sends).map((r: any) => r.send ? r.send.id : "turn")).toEqual(["turn", 2]);
+    p.setData({ agent: "claude", source: "transcript", turns, sends, working: false });
+    const root = p.render();
+    expect(rowsOf(root)).toHaveLength(2);
+    const ctls = nodes(root).filter((m) => m.values.some((v: any) => typeof v === "function" && v.name === "ChatFailCtl"));
+    expect(ctls).toHaveLength(1);
+    expect(typeof ctls[0].values.at(-1)).toBe("function");   // its edit handler
+  }
 });
 
 test("install-herdr U12: a queued resend is not hidden by the turn of the copy that got through", () => {
