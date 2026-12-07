@@ -12,6 +12,10 @@
 // the handle must still be the Studio's and studioReady() must still hold (a turn may have started,
 // the operator may be typing); if not, nothing is sent and the wake episode is marked `unsent`, so it
 // counts as no compaction and the reconciler tries again once the Studio is ready.
+//
+// A member's poke is not typed while its newest screen shows a Claude dialog its driver does not know
+// (dialogOpen): an Enter could pick an option. It waits instead (its action stays pending) and is typed
+// once the dialog is gone: some wake() callers ask only once, so a poke ended here would be lost.
 import { failRequest, finishRequest, memberAt, requestActions, type Exec, type Fulfiller } from "../core/actuator.ts";
 import { memberIn } from "../messages/cards.ts";
 import type { Action, TickCtx } from "../core/plugins.ts";
@@ -21,6 +25,7 @@ import { paused } from "../pause/pause.ts";
 import { offOrca } from "../squad/backend.ts";
 import { studioReady, studioView } from "../squad/studio.ts";
 import { studioType } from "../squad/studio-send.ts";
+import { dialogOpen } from "../squad/member-ready.ts";
 import { STUDIO_MEMBER, sendFailed, sendOk } from "../squad/send-fail.ts";
 import { payloadOf, type ActionPayload } from "../core/kinds.ts";
 import { clearSending, markDelivered, markSending } from "../messages/messages.ts";
@@ -121,6 +126,8 @@ const poke: Fulfiller = {
       return { retry: `poke-terminal ${p.handle}: not sent${err ? `: ${err}` : ""}` };
     }
     const m = memberAt(store, a, wt);
+    const w = store.db.query("SELECT tail FROM observed_workers WHERE project = ? AND wt = ? AND gone_at IS NULL").get(a.project, wt) as { tail: string | null } | null;
+    if (dialogOpen(m.agent, w?.tail ?? "")) return { wait: "a dialog is open" };
     const seat = x.act.seat(store, a.project, a.squad ?? m.squad, `${a.subject}:${a.episode}`, wt, at);
     // U45: a poke has no Orca retry id, so a message wake writes ahead on the rows themselves.
     const sending = p.messages?.length ? markSending(store, a.project, p.messages, wt, at) : [];

@@ -9,11 +9,12 @@
 //                     limit-recovery pokes, which exist to poke limited members
 //   skipped:all_done  the reason is a PR or ready poke (`pr…`, `ready…`) and the squad is all done
 //   skipped:busy      the member is not idle or done, a limit dialog is on its screen (in its limit
-//                     row, or in its tail: an expired dialog has no row), or its state cannot be
-//                     read (no member row, no observed worker); opts.allowWorking lets
+//                     row, or in its tail: an expired dialog has no row), a Claude member's tail shows
+//                     a dialog its driver does not know (dialogOpen, member-ready.ts), or its state
+//                     cannot be read (no member row, no observed worker); opts.allowWorking lets
 //                     a `working` member through: the quiet nudge that asks it if it is stuck, and
 //                     (U148) the lifecycle's pr-stale / pr-news pokes to a Claude Builder, which
-//                     hears them at its next step; a limit dialog still skips them
+//                     hears them at its next step; a limit or other dialog still skips them
 //   skipped:tick      it was already poked this tick
 //   skipped:capped    the episode used its DS_LOOP_POKE_CAP attempts (default 5)
 //   skipped:backoff   the last attempt's gap has not run out
@@ -35,6 +36,7 @@ import { paused } from "./pause.ts";
 import { stopping } from "../squad/cancel.ts";
 import { allDone as allDoneIn } from "../squad/retest.ts";
 import { STUDIO_SQUAD } from "../squad/studio.ts";
+import { dialogOpen } from "../squad/member-ready.ts";
 
 export type WakeStatus = "sent" | "skipped:gone" | "skipped:paused" | "skipped:limited" | "skipped:all_done" | "skipped:busy" | "skipped:tick" | "skipped:capped" | "skipped:backoff";
 export type Wake = { status: WakeStatus; actions: Action[] };
@@ -85,7 +87,8 @@ export function wake(ctx: TickCtx, member: string, text: string, reason: string,
   if (!opts.allowLimited && (Number(m?.limited_until ?? 0) > t || limit !== "")) return skip("skipped:limited");
   if (m && informational(reason) && allDone(store, String(m.project), String(m.squad))) return skip("skipped:all_done");
   if (!m || !w || ![...["idle", "done"], ...(opts.allowWorking ? ["working"] : [])].includes(String(w.state)) || limit.split("\t").includes("dialog")
-    || dialog(String(w.tail ?? "").replace(/\n$/, "").split("\n").slice(-WINDOW))) return skip("skipped:busy");
+    || dialog(String(w.tail ?? "").replace(/\n$/, "").split("\n").slice(-WINDOW))
+    || dialogOpen(m.agent as string | null, String(w.tail ?? ""))) return skip("skipped:busy");
   if (ctx.poked.has(member)) return skip("skipped:tick");
 
   const project = String(m.project), squad = String(m.squad);
