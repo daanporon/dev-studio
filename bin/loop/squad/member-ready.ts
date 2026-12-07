@@ -18,6 +18,7 @@
 import { driverModule } from "../drivers/index.ts";
 import type { Seat } from "../drivers/types.ts";
 import type { Row, Store } from "../core/store.ts";
+import { workingOnScreen } from "../../backend/screen.ts";
 import { turnEnded } from "../reconcilers/liveness.ts";
 
 export type Ready = { ready: boolean; why: string };
@@ -36,13 +37,7 @@ export type ReadyOpts = {
   interrupt?: boolean;
 };
 
-// Claude's working marker: `esc to interrupt` in the status row under its prompt box (or on the
-// spinner row just above it). Only the screen's last rows are read, so a reply quoting the words
-// higher up does not read as working.
-const MARKER_ROWS = 6;
-export function workingOnScreen(tail: string): boolean {
-  return tail.replace(/\s+$/, "").split("\n").slice(-MARKER_ROWS).some((l) => /esc to interrupt/i.test(l));
-}
+export { workingOnScreen };
 
 // The request kinds that type into a member's terminal.
 export const TYPED_KINDS = ["answer", "poke", "keys", "chat"] as const;
@@ -97,6 +92,8 @@ export function memberReady(store: Store, project: string, wt: string, now: numb
     if (o.interrupt) return { ready: true, why: "live terminal" };
     const doc = parse(t.doc);
     out = Number(doc.last_output_at ?? 0); tail = String(t.tail ?? ""); tailAt = t.tail_at == null ? null : Number(t.tail_at); unread = Number(doc.unread ?? 0);
+    // Written by the contract observer only (a Studio off Orca): a long tool call leaves the output old.
+    if (doc.state === "working" && !stoppedAtPrompt(store, wt, o.agent, out, tail, tailAt)) return no("busy: working");
   } else {
     const w = store.db.query("SELECT state, last_output_at, tail, tail_at, unread, gone_at FROM observed_workers WHERE project = ? AND wt = ?").get(project, wt) as Row | null;
     if (!w || w.gone_at != null) return no("no live terminal");

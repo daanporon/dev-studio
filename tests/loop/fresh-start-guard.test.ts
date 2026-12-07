@@ -182,3 +182,20 @@ test("contractGoneEnv: the flag only on this host, only when the observed and th
   expect(await contractGoneEnv(f.store, orca as never, m())).toBeUndefined();
   expect(calls).toEqual(["agent-accounts", "agent-accounts"]);        // the side host and an unknown walk ask nothing
 });
+
+test("herdr says idle but the screen shows a turn running: refused agent_busy; started once the screen is quiet", async () => {
+  const f = fixture();
+  f.store.db.run("UPDATE squads SET backend = 'herdr'");
+  crashed(f);
+  const x = f.fake.terms.get(f.term)!;
+  x.state = "idle";
+  x.lines.push("✻ Thinking… (esc to interrupt)");
+  await f.tick(); await f.tick();
+  expect(f.closed()).toEqual([]);
+  expect(startCalls(f).map((c) => c.state)).toEqual(["busy"]);
+  x.lines.pop();
+  f.setNow(f.now() + 30);
+  await ticks(f, 4, () => f.starts.length > 0);
+  expect(f.closed()).toEqual([f.term]);
+  expect(f.starts).toHaveLength(1);
+});
