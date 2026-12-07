@@ -9,6 +9,7 @@
 // tool the agent runs inherits it (gh, git, `systemctl --user`, `ds`, and this file's systemDir), and linking
 // the rest of ~/.config into each account folder covers only what is there at that moment: a tool configured
 // later would save into one account's folder. A Muse that gets its own folder variable can switch `multi` on.
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { AccountKind, Env } from "./index.ts";
 
@@ -21,6 +22,7 @@ export const muse: AccountKind = {
   systemDir: (env: Env) => join(env.XDG_CONFIG_HOME || join(env.HOME || "", ".config"), "muse"),
   links: [],
   credentialsFile: "auth.json",
+  hasLogin: (folder, env) => existsSync(join(folder, "auth.json")),
   loginId: () => null,
   login: null,
   command: (model, effort) => ["muse", "--trust-workspace", "--yolo", ...(model ? ["--model", model] : []),

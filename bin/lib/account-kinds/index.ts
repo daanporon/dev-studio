@@ -4,7 +4,7 @@
 // reads the kind, so a new agent is one more file here plus its launch line's folder env and tests. These are
 // account kinds, not the request kinds of bin/loop/core/kinds.ts. No other file names an agent's folder env or
 // login command.
-import { claude } from "./claude.ts";
+import { claude, type ClaudeCredentials } from "./claude.ts";
 import { codex } from "./codex.ts";
 import { muse } from "./muse.ts";
 
@@ -34,6 +34,11 @@ export type AccountKind = {
   links: string[];
   /** The file in a folder that means "logged in". */
   credentialsFile: string;
+  /** Whether `folder` is logged in; null when it cannot be told now (a locked macOS Keychain): nothing may fail,
+   *  move or mark the account logged out on a null. `fresh` skips a cached answer. */
+  hasLogin(folder: string, env: Env, fresh?: boolean): boolean | null;
+  /** Claude on macOS, for a folder with no credentials file: what the Keychain holds for it. null elsewhere. */
+  keychain?(folder: string, env: Env): ClaudeCredentials | null;
   /** The folder's login id, or null when it has none; never a token. `system` reads the system login's. */
   loginId(folder: string, system: boolean, env: Env): string | null;
   /** The file beside the credentials that also holds the login (Claude: `.claude.json`, the system login's in $HOME)

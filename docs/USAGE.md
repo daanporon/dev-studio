@@ -1216,6 +1216,16 @@ bin/ds account move <account|label>               # copy a Claude account out of
 On the board, **Settings → Accounts** (`#settings/accounts`, or **Manage** in the Accounts section) lists the
 same accounts, with the adds in progress and each account's switch.
 
+**On a Mac, Claude's logins are read from the Keychain.** Claude Code keeps a login in the login Keychain, under
+a name made from the login folder's path, not in `<folder>/.credentials.json`. dev-studio reads that entry and
+never writes it. `ds doctor`'s **agent logins** rows say whether each Claude login was found by file, by Keychain,
+by neither, or is unknown (a locked Keychain, as after a reboot before you log in; the account is not counted as
+logged out for that). Because the entry belongs to the folder's path:
+
+- `ds account move` of such a login is refused: log in again in a new folder (`ds account add`);
+- `ds account login` and the board's **Log in again** are refused too: run the `claude auth login` line the
+  refusal prints, which logs in to the account's own folder.
+
 **Add a login.** The loop does the add, so it must be running. `ds account add <name>` makes the folder and
 opens a login terminal beside a project's Studio (`--project <label>` when more than one has a live Studio; if
 no terminal can be opened, it prints the line to run yourself). The command follows the add and prints where

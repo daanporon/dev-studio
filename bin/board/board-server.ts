@@ -1062,7 +1062,7 @@ async function accountAddPost(req: Request) {
     let isDir = false;
     try { isDir = statSync(dir).isDirectory(); } catch { /* not there */ }
     if (!isDir) return json(400, { error: `${dir} is not a folder` });
-    if (!existsSync(join(dir, kind.credentialsFile))) return json(400, { error: `${dir} has no ${kind.credentialsFile}: it is not logged in (log in there first, or add without a folder)` });
+    if (kind.hasLogin(dir, process.env) === false) return json(400, { error: `${dir} has no ${kind.credentialsFile}: it is not logged in (log in there first, or add without a folder)` });
   } else if (!kind.login) return json(400, { error: `${agent} has no login command` });
   return write((s) => {
     if (!one(s, "SELECT 1 FROM projects WHERE label = ?", project)) no(409, `no project ${project}`);

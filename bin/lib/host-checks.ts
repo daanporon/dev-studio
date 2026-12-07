@@ -12,6 +12,7 @@ import { limitInt } from "../loop/settings/limits.ts";
 import { accountsRoot } from "./account-dirs.ts";
 import { findKind, KINDS } from "./account-kinds/index.ts";
 import { folderCheck } from "./account-folder.ts";
+import { onMac } from "./account-kinds/claude.ts";
 import { HERDR_VERSION, herdrBin } from "../backend/herdr-bin.ts";
 import { herdrPlace, herdrStray } from "../backend/herdr.ts";
 import { backendChecks, row, toolsCheck, type Check, type Status } from "./tool-checks.ts";
@@ -97,7 +98,7 @@ export async function repoChecks(d: Deps, repos: string[]): Promise<Check[]> {
 
 export type Login = { agent: string; account: string; dir: string };
 
-/** Each enabled account's login folder exists and holds credentials; the agent itself is never called. */
+/** Each enabled account's login folder exists and holds a login; the agent itself is never called. */
 export function loginChecks(logins: Login[], env: Record<string, string | undefined> = process.env): Check[] {
   if (!logins.length) return [row("agent logins", "pass", "no account on this host")];
   return logins.map((l) => {
@@ -107,8 +108,14 @@ export function loginChecks(logins: Login[], env: Record<string, string | undefi
     let isDir = false;
     try { isDir = statSync(l.dir).isDirectory(); } catch { /* absent */ }
     if (!isDir) return row("agent logins", "fail", `${name}: login folder ${l.dir} does not exist`, fix);
+    // On macOS the row says where the login was found: the check runs in the loop's own process, as its reads do.
+    const kc = kind.keychain?.(l.dir, env);
+    if (kc?.state === "unknown") return row("agent logins", "warn", `${name}: unknown (locked): the Keychain could not be read (security exit ${kc.code ?? "none"})`, "unlock the login keychain (log in to the Mac once after a reboot)");
+    if (kc?.state === "yes") return row("agent logins", "pass", `${name} has credentials, by Keychain`);
+    if (kc) return row("agent logins", "fail", `${name}: no login for ${l.dir}, neither by file nor by Keychain`, fix);
+    const mac = kind.keychain && onMac(env);
     return folderCheck(kind, l.dir, false, env).creds
-      ? row("agent logins", "pass", `${name} has credentials`)
+      ? row("agent logins", "pass", `${name} has credentials${mac ? ", by file" : ""}`)
       : row("agent logins", "fail", `${name}: ${l.dir} holds no credentials (${kind.credentialsFile})`, fix);
   });
 }
