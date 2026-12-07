@@ -167,7 +167,7 @@ and as a server that outlives its caller. It also shows the checks catch an answ
   pane first and fails with `the pane is back at its shell (<shell>), its agent is gone: nothing typed`.
   For an instant after `new-window` the foreground is tmux's own child, not yet exec'd into the shell, and
   reads `tmux` (U32b): it counts as a shell, or an `agent_only` send would reach the shell that starts next.
-- `read` is `capture-pane`. `last_output` is the window's `window_activity`, because tmux 3.4 has no
+- `read` is `capture-pane -e`: text drawn faint is dropped and every other escape stripped. `last_output` is the window's `window_activity`, because tmux 3.4 has no
   `pane_activity` and each window holds one pane.
 - No server, or a server with no session left, lists no terminals and answers `not_found` for an id.
 
@@ -291,7 +291,9 @@ runs a squad on it through `projectHerdr` (U16c, below), on a trial project only
   `blocked` → waiting, `idle` and `done` → idle, else unknown), `keys: native`, `turn_confirm: none`. A
   send answers once herdr has taken the bytes. herdr's turn signal, `agent prompt --wait`, only works
   for an agent herdr already recognises.
-- **`last_output`** hashes the visible screen and keeps the hash and the time it changed in pane tokens
+- **`read`** is `pane.read` in `ansi` format. Text drawn faint is dropped and every other escape stripped
+  (`bin/backend/screen.ts`, as on tmux), so Claude's grey prompt suggestion is not read as a draft.
+- **`last_output`** hashes the visible screen as `read` gives it and keeps the hash and the time it changed in pane tokens
   (`ds_oh`, `ds_oa`). The time is when a read first saw the change.
 - **The loop's backend for a project (U16c).** `projectHerdr(project, {stateRoot})` is what
   `squad/contracts.ts` (the actuator and the contract observer) and `bin/lib/contract-roles.ts` (the role
