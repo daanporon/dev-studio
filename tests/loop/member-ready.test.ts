@@ -65,7 +65,7 @@ describe("memberReady", () => {
       ["unread mail", (s) => set(s, { unread: 2 })],
       ["a picker is open", (s) => s.db.run("INSERT INTO questions (id, project, squad, asker, status, doc) VALUES ('q1', 'fx', 'demo', ?, 'open', ?)", [B, JSON.stringify({ source: "picker", tool_use_id: "toolu_1" })])],
       ["a menu is open", (s) => set(s, { tail: "What do you want to do?\n  1. Stop and wait for limit to reset\n│ ❯ │\n" })],
-      ["an earlier message waits", (s) => s.request("poke", { text: "hi" }, { project: "fx", squad: "demo", member: B })],
+      ["a loop message goes first (poke)", (s) => s.request("poke", { text: "hi" }, { project: "fx", squad: "demo", member: B })],
       ["an earlier message is not taken yet", (s) => s.db.run("INSERT INTO deliveries (project, squad, member, kind, text, tries, state, at, verify_at) VALUES ('fx', 'demo', ?, 'chat', 'x', 1, 'accepted', ?, ?)", [B, T - 5, T - 4])],
     ];
     for (const [why, arrange] of cases) {
