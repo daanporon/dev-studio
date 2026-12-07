@@ -18,11 +18,14 @@ map of the system.
 `bin/host/install.sh --check` verifies all of these and changes nothing — run it
 first. In short:
 
-- Every host: `git`, `jq`, [Bun](https://bun.sh) and `claude` on PATH.
+- Every host: `git`, `jq`, `crontab` (cron runs the loop's watchdog), [Bun](https://bun.sh) and `claude` on PATH.
+  The install names every missing one at once, each with its fix, plus one install line for apt, dnf,
+  pacman or Homebrew, and writes nothing until they are all there.
 - Per backend, for the backends your projects use ([Which backend to pick](#which-backend-to-pick)):
   `orca` and `orca-lite` need the `orca` CLI with a reachable runtime (`orca status` shows
-  `runtimeReachable: true`); `tmux` needs `tmux` on PATH; `herdr` needs its pinned release, installed
-  with `bun bin/backend/herdr.ts install`. `install.sh --check` with no project yet checks for Orca;
+  `runtimeReachable: true`); `tmux` needs `tmux` on PATH; `herdr` needs its pinned release, which
+  `ds up --backend herdr` installs when it is missing (by hand: `bun bin/backend/herdr.ts install`).
+  The install checks the one you name with `--backend` and each project's own. `install.sh --check` with no project yet checks for Orca;
   `--check --backend herdr` checks for a host that will not use it.
 - **A Claude login on the host that runs the workers.** `claude` logged in there (`~/.claude`) is
   enough to start: dev-studio lists that login as `system`. Add more with `ds account add`
@@ -350,7 +353,7 @@ host, and a host that already runs a main loop's project cannot join.
 ## Is this host ready? `ds doctor`
 
 `ds doctor [--json] [--wait <s>]` asks the running loop to check its own host and prints what it found: tools
-(`git jq bun`, the agents' binaries), the `gh` login (a token kept in the system keyring fails, with the
+(`git jq bun crontab`, the agents' binaries; the install checks the same list), the `gh` login (a token kept in the system keyring fails, with the
 `--insecure-storage` fix), read access to each project's repo, each agent login folder, the backends the projects use (Orca answers, `tmux` or herdr is there; with no
 project yet, Orca only when it is installed),
 and free disk. Each line is `pass|WARN|FAIL  <check>  <detail>` in aligned columns (coloured on a terminal, plain when piped or `NO_COLOR` is set), under a host header with its counts, and a warn or fail adds a `fix:` line; with more than one host a summary line closes the output. The checks run

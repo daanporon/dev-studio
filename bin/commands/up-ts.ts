@@ -20,7 +20,8 @@ import { existsSync, mkdirSync, realpathSync, renameSync, statSync, writeFileSyn
 import { join } from "node:path";
 import { ROOT, stateRoot, dsLabel, dsPrefix, hostBackendPath, chomp, readJson, run as sh, settingsAt, writeOut, writeErr } from "../lib/shared";
 import { inherit, isUrl } from "../lib/upkeep";
-import { ensureLoop, installHost } from "../lib/host-setup.ts";
+import { ensureLoop, installHerdr, installHost } from "../lib/host-setup.ts";
+import { herdrBin } from "../backend/herdr-bin.ts";
 import { readSideConfig } from "../lib/loop-unit.ts";
 import { compactWindowOf, roleRow, writeRoleFile } from "../lib/lib";
 import { BACKEND_WANTED, MOVE, openSquads, START_WANTED, STUDIO_SQUAD, studioCandidates, studioMember, studioPrompt, wantStudioBackend, wantStudioStart } from "../loop/squad/studio.ts";
@@ -184,7 +185,13 @@ export async function run(argv: string[]): Promise<number> {
 
   // 1. Install dev-studio on this host when its check fails (a fresh clone); the role skills only when asked.
   // The backend this run will use goes along, so a host without Orca is not asked for it.
-  const installRc = await installHost("up", { skills, backend: backendFlag || (reconcile ? current : "orca") });
+  const using = backendFlag || (reconcile ? current : "orca");
+  // A herdr run with no herdr gets the pinned release first, so the install's backend check finds it.
+  if (using === "herdr" && herdrBin() === null) {
+    const herdrRc = await installHerdr("up");
+    if (herdrRc !== 0) return herdrRc;
+  }
+  const installRc = await installHost("up", { skills, backend: using });
   if (installRc !== 0) return installRc;
   // 2. The loop: started unless it runs. A loop that does not come up is not fatal yet (step 4 decides).
   const loopRc = await ensureLoop();

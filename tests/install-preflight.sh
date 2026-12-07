@@ -169,6 +169,7 @@ noorca() { rc=0; out="$(cd "$REPO" && PATH="$STUB_NOORCA" ./bin/host/install.sh 
 project_on() { # <label> <studio_backend, empty = orca>
   mkdir -p "$REPO/state/$1"; printf '{"home_repo":"path:/x","studio_backend":"%s"}\n' "$2" > "$REPO/state/$1/dispatcher.json"
 }
+printf '#!/bin/sh\nexit 0\n' > "$TMP/herdr"; chmod +x "$TMP/herdr"
 fresh_host
 noorca "$DEST"
 eq "no orca, no backend, no project: fails" "$rc" 1
@@ -176,6 +177,15 @@ if grep -qF "install: 'orca' not found" <<<"$out"; then good; else bad "should n
 noorca --backend orca-lite "$DEST"
 eq "no orca, --backend orca-lite: fails" "$rc" 1
 printf '{"nestedWorkerMaxDepth": 1}\n' > "$TMP/orca-depth1.json"   # a leftover Orca config must not be read
+noorca --backend herdr "$DEST"
+eq "no herdr, --backend herdr: fails" "$rc" 1
+if grep -qxF "install: 'herdr' not found — bun bin/backend/herdr.ts install" <<<"$out"; then good; else bad "should name the herdr install: $out"; fi
+noorca --check --backend herdr
+eq "no herdr, --check --backend herdr: fails" "$rc" 1
+noorca --backend tmux "$DEST"
+eq "no tmux, --backend tmux: fails" "$rc" 1
+if grep -qxF "install: 'tmux' not found — install tmux and re-run" <<<"$out"; then good; else bad "should name tmux: $out"; fi
+export DS_HERDR_BIN="$TMP/herdr"
 DS_ORCA_DATA="$TMP/orca-depth1.json" noorca --backend herdr "$DEST"
 eq "no orca, --backend herdr: installs" "$rc" 0
 if grep -qE "'orca' not found|not reachable|Nested worker depth" <<<"$out"; then bad "a herdr install should say nothing about Orca: $out"; else good; fi
@@ -190,6 +200,38 @@ eq "no orca, an Orca project, --backend herdr: fails" "$rc" 1
 if grep -qF "install: 'orca' not found" <<<"$out"; then good; else bad "an Orca project should still need orca: $out"; fi
 noorca --backend herd "$DEST"
 eq "an unknown --backend: exit 2" "$rc" 2
+unset DS_HERDR_BIN
+rm -rf "$REPO/state/zzorca"
+noorca "$DEST"
+eq "a herdr project, no herdr, no flag: fails" "$rc" 1
+if grep -qF "install: 'herdr' not found" <<<"$out"; then good; else bad "a herdr project should need herdr: $out"; fi
+fresh_host
+
+# Every miss at once, and nothing written: a PATH with neither jq nor crontab, on an empty HOME.
+STUB_MISS="$TMP/stub-miss"; mkdir -p "$STUB_MISS"
+for t in "$STUB"/*; do case "${t##*/}" in jq|crontab) ;; *) ln -s "$t" "$STUB_MISS/${t##*/}" ;; esac; done
+EMPTY_HOME="$TMP/home-empty"; mkdir -p "$EMPTY_HOME"
+miss() { rc=0; out="$(cd "$REPO" && HOME="$EMPTY_HOME" PATH="$STUB_MISS" ./bin/host/install.sh "$@" 2>&1)" || rc=$?; }
+has_line() { if grep -qxF "$2" <<<"$out"; then good; else bad "$1: no line [$2] in: $out"; fi; }
+miss
+eq "no jq, no crontab: fails" "$rc" 1
+has_line "jq" "install: 'jq' not found — install jq (https://jqlang.github.io/jq/download/) and re-run"
+has_line "crontab" "install: 'crontab' not found — install cron: the required loop watchdog runs from it and re-run"
+if grep -qF 'one line for this machine' <<<"$out"; then bad "no package manager, no package line: $out"; else good; fi
+if [ ! -e "$EMPTY_HOME/.dev-studio" ] && [ ! -e "$EMPTY_HOME/.claude" ] && [ ! -e "$EMPTY_HOME/.config" ] && [ ! -e "$REPO/state" ]; then good; else bad "a failed preflight writes nothing"; fi
+manager() { # <package manager> <the command it should print>
+  printf '#!/bin/sh\nexit 0\n' > "$STUB_MISS/$1"; chmod +x "$STUB_MISS/$1"
+  miss
+  has_line "$1" "install: one line for this machine: $2"
+  rm "$STUB_MISS/$1"
+}
+manager apt-get "sudo apt-get install jq cron"
+manager dnf "sudo dnf install jq cronie"
+manager pacman "sudo pacman -S jq cronie"
+manager brew "brew install jq"
+printf '#!/bin/sh\nexit 0\n' > "$STUB_MISS/apt-get"; chmod +x "$STUB_MISS/apt-get"
+miss --backend tmux
+has_line "tmux joins the package line" "install: one line for this machine: sudo apt-get install jq cron tmux"
 fresh_host
 
 echo "install-preflight: $pass passed, $fail failed"
