@@ -110,7 +110,7 @@ async function add(name: string, opt: Record<string, string>, wait: boolean): Pr
   if (host && opt.dir) return refuse(`--dir names a folder on main: leave it out to log in on ${host}`);
   const dir = opt.dir ? resolve(opt.dir) : undefined;
   if (dir && !(existsSync(dir) && statSync(dir).isDirectory())) return refuse(`${dir} is not a folder`);
-  if (dir && !existsSync(join(dir, kind.credentialsFile))) return refuse(`${dir} has no ${kind.credentialsFile}: it is not logged in (log in there first, or add without --dir)`);
+  if (dir && kind.hasLogin(dir, process.env) === false) return refuse(`${dir} has no ${kind.credentialsFile}: it is not logged in (log in there first, or add without --dir)`);
   if (!dir && !kind.login) return refuse(`${agent} has no login command yet`);
   const s = open();
   try {

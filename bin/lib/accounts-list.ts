@@ -11,7 +11,7 @@
 //                         without one, unreachable when it does not answer
 //   account-folders.tsv   `agent\tdir\tlogin_id\tlogged_in` per login folder found: Orca's claude-profiles/*/home,
 //                         <accounts root>/<agent>/* for a kind with more than one login, and each agent's own folder
-import { existsSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { accountFolder, accountsRoot, listFromRows, readAccountsTable, type AccountRow } from "./account-dirs.ts";
 import { KINDS, type AccountKind, type Env } from "./account-kinds/index.ts";
@@ -41,10 +41,10 @@ async function orcaProfiles(env: Env): Promise<Orca> {
   return { state: "here", lines };
 }
 
-/** One folder line: the kind's login id and whether its credentials file is there. */
+/** One folder line: the kind's login id and whether it is logged in. */
 function folderLine(kind: AccountKind, dir: string, system: boolean, env: Env): string {
   const id = kind.loginId(dir, system, env);
-  return [kind.agent, dir, id ? clean(id) : "-", existsSync(join(dir, kind.credentialsFile)) ? "1" : "0"].join("\t");
+  return [kind.agent, dir, id ? clean(id) : "-", kind.hasLogin(dir, env) !== false ? "1" : "0"].join("\t");
 }
 
 /** Every login folder on the host (account-folders.tsv's lines). */
@@ -108,7 +108,7 @@ export async function accountList(root: string, env: Env = process.env): Promise
   for (const kind of KINDS) {
     let list = listFromRows(rows, kind.agent, env);
     // The agent's own login is in the list whenever it is logged in, listed row or not.
-    if (!list.some((r) => r.account === kind.systemId) && existsSync(join(kind.systemDir(env), kind.credentialsFile)))
+    if (!list.some((r) => r.account === kind.systemId) && kind.hasLogin(kind.systemDir(env), env) !== false)
       list = [...list, { ...rows.find((r) => r.agent === kind.agent && r.account === kind.systemId) ?? {
         agent: kind.agent, account: kind.systemId, label: null, config_dir: null, source: "system" as const, login_id: null,
         orca_listed: 0, is_default: 0, removed_at: null } }];
