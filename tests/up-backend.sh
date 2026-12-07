@@ -19,9 +19,9 @@ has() { if grep -qF -- "$2" <<<"$3"; then good; else bad "$1"; echo "  wanted: $
 loop_pid=""
 stop_loop() { if [ -n "$loop_pid" ]; then kill "$loop_pid" 2>/dev/null; wait "$loop_pid" 2>/dev/null; loop_pid=""; fi; }
 # shellcheck disable=SC2016
-state_root_on_exit 'stop_loop; rm -rf "$tmp" "$ROOT/repos/zzup" "$ROOT/repos/zzup-tmux" "$ROOT/repos/zzup-down"'
+state_root_on_exit 'stop_loop; rm -rf "$tmp" "$ROOT/repos/zzup" "$ROOT/repos/zzup-tmux" "$ROOT/repos/zzup-down" "$ROOT/repos/zzup-herdr" "$ROOT/repos/zzup-herdr2"'
 
-unset DS_MEMBER DS_WT DS_GEN ORCA_TERMINAL_HANDLE HOME_REPO   # a Builder runs this: its identity must not reach `ds up`
+unset DS_ROOT DS_MEMBER DS_WT DS_GEN ORCA_TERMINAL_HANDLE HOME_REPO   # a Builder runs this: its identity must not reach `ds up`
 export DS_WORKTREE_ROOT="$tmp/wts" DS_BIND=127.0.0.1 DS_BOARD_SERVE_WAIT=0 DS_UP_START_WAIT_S=30 DS_LOOP_RETRY_S=1
 export DS_CLAUDE_SYSTEM_JSON_DIR="$tmp/home"; mkdir -p "$tmp/home"; printf '{"numStartups":3}\n' > "$tmp/home/.claude.json"
 
