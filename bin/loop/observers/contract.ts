@@ -35,7 +35,6 @@ import type { Terminal } from "../../backend/contract.ts";
 import { contracts, sharedContracts, type MakeContract, type Contracted } from "../squad/contracts.ts";
 import { localPath } from "../drivers/contract.ts";
 import { inFolder, terminalFor } from "../squad/member-send.ts";
-export { terminalFor };
 import { promptDraft, workingOnScreen } from "../squad/member-ready.ts";
 import { limitInt } from "../settings/limits.ts";
 import { mainAgents, subAgents, liveModel, mangle, shellAdapter, type LiveAccount, type SubAgent, type Walk } from "./orca.ts";
