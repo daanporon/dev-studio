@@ -13,7 +13,10 @@ import { FakeOrca } from "../../bin/loop/fakes/orca.ts";
 import { orcaObserver, type LiveTerminal } from "../../bin/loop/observers/orca.ts";
 import studioReconciler, { reloadStudio, reloadStudioSkills, studioReloadText } from "../../bin/loop/reconcilers/studio.ts";
 import { studioMember } from "../../bin/commands/update-squads-ts.ts";
-import type { TickCtx } from "../../bin/loop/core/plugins.ts";
+import type { Action, TickCtx } from "../../bin/loop/core/plugins.ts";
+import { LoopActuator } from "../../bin/loop/core/actuator.ts";
+import { FakeBackend } from "../../bin/loop/fakes/orca.ts";
+import pokeFulfiller from "../../bin/loop/fulfil/poke.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const FIXTURE = join(ROOT, "tests", "fixtures", "loop", "state");
@@ -142,6 +145,50 @@ describe("the Studio's reload", () => {
     s.wishOnce("fx/_studio/studio", "reload", { at: T + 100, by: "update-squads" });
     s.db.run("UPDATE members SET handle = NULL WHERE squad = '_studio'");
     expect(reloadStudio(ctxOf(s, T + 200))).toEqual([]);
+  });
+});
+
+describe("a Studio notice held back is tried again", () => {
+  // A draft appears between the decision and the typing, so the fulfiller's own guard holds the poke back.
+  async function held(s: Store, reconcile: (ctx: TickCtx) => Action[], reason: string) {
+    const prompt = (tail: string) => s.db.run("UPDATE observed_terminals SET tail = ? WHERE handle = 'term_s1'", [tail]);
+    const orca = new FakeBackend();
+    const act = new LoopActuator({ orca, fulfillers: [pokeFulfiller] });
+    let typing = true;
+    const loop = new Loop(s, { observers: [], reconcilers: [
+      { name: "studio", run: reconcile },
+      { name: "typing", run() { if (typing) prompt("│ ❯ wait │\n"); return []; } },
+    ] }, act, { projects: () => ["fx"] });
+    loop.boot(T + 150);
+    const tick = async (at: number) => { await loop.tick(at); await act.drain(); };
+    const state = () => (s.db.query("SELECT state FROM episodes WHERE project = 'fx' AND kind = ?").get(`wake:${reason}`) as Row).state;
+    const sent = () => orca.of("poke-terminal").map((c) => c.args);
+
+    await tick(T + 200);
+    expect(sent()).toEqual([]);
+    expect(state()).toBe("unsent");
+    typing = false;
+    prompt("│ ❯ │\n");
+    await tick(T + 270);
+    return { sent, state, tick };
+  }
+
+  test("the reload line is typed once the Studio is ready", async () => {
+    const s = await adopted();
+    s.wishOnce("fx/_studio/studio", "reload", { at: T + 100, by: "update-squads" });
+    const r = await held(s, reloadStudio, "reload");
+    expect(r.sent()).toEqual([["term_s1", studioReloadText(s, "fx")]]);
+    expect(r.state()).toBe("poking");
+  });
+
+  test("/reload-skills is typed once the Studio is ready, and only once", async () => {
+    const s = await adopted();
+    s.db.run("INSERT INTO requests (project, kind, payload, key, created_at, done_at, result) VALUES ('fx', 'update', '{}', 'k', ?, ?, ?)",
+      [T + 90, T + 100, JSON.stringify({ ok: true, classes: ["skills"] })]);
+    const r = await held(s, reloadStudioSkills, "reload-skills");
+    expect(r.sent()).toEqual([["term_s1", "/reload-skills"]]);
+    await r.tick(T + 4000);
+    expect(r.sent()).toEqual([["term_s1", "/reload-skills"]]);
   });
 });
 

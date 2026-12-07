@@ -10,8 +10,9 @@
 // A payload with `handle` (U263: wake() for the Studio) goes out through `poke-terminal <handle>` only,
 // never by worktree: the Studio's worktree also holds ds-loop panes and shells. Right before it types,
 // the handle must still be the Studio's and studioReady() must still hold (a turn may have started,
-// the operator may be typing); if not, nothing is sent and the wake episode is marked `unsent`, so it
-// counts as no compaction and the reconciler tries again once the Studio is ready.
+// the operator may be typing); if not, nothing is sent and the wake episode is marked `unsent` and
+// ended, so it counts as no compaction. The reconciler asks again once the Studio is ready: wake() with
+// the same episode key reopens it after the attempt's gap (a compaction uses a new key each time).
 //
 // A member's poke is not typed while its newest screen shows a Claude dialog its driver does not know
 // (dialogOpen): an Enter could pick an option. It waits instead (its action stays pending) and is typed
