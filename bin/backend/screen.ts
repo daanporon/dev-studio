@@ -34,3 +34,7 @@ export function inputBoxHolds(screen: string, text: string): boolean {
   const last = text.split("\n").map((l) => l.trim()).filter(Boolean).pop() ?? "";
   return last !== "" && box.replace(/\s+/g, " ").includes(last.replace(/\s+/g, " ").slice(0, 60));
 }
+
+// U32: the commands that are a shell when they are a pane's foreground (a login shell shows as "-bash").
+const SHELLS = new Set(["bash", "zsh", "sh", "dash", "ash", "fish", "ksh", "mksh", "tcsh", "csh", "nu", "elvish", "xonsh"]);
+export const isShell = (cmd: string): boolean => SHELLS.has(cmd.trim().replace(/^-/, "").replace(/^.*\//, ""));

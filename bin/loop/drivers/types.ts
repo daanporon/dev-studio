@@ -15,6 +15,7 @@ export type Member = {
   id: number; project: string; squad: string; wt: string | null; role: string; suffix: string;
   agent: string | null; model: string | null; effort: string | null; account: string | null;
   phase?: string | null; limited_until?: number | null;
+  gen?: string | null;    // members.gen: the DS_GEN of the terminal its agent was started in
   host?: string | null;   // side-loop-host U10: the host its worktree and terminal are on (members.host; null or `local` is main)
 };
 export type Squad = { project: string; topic: string; run_id: string | null; repo: string | null; lead_wt: string | null; studio_wt?: string | null };
@@ -139,6 +140,6 @@ export async function pokeVia(seat: Seat, m: Member, text: string): Promise<Poke
 // one send (`orca terminal send --text`, which hands control bytes to the terminal as they are).
 export async function keysVia(seat: Seat, m: Member, keys: string[]): Promise<Keyed> {
   if (!m.wt) return { ok: false, error: "no worktree" };
-  const o = await memberKeys(seat, m.wt, keys);
+  const o = await memberKeys(seat, m.wt, m.gen, keys);
   return o.code === 0 ? { ok: true } : { ok: false, error: errOf(o, "keys") };
 }

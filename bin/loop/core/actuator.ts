@@ -1002,7 +1002,7 @@ export function memberOf(store: Store, ref: { wt?: string | null; id?: number | 
   if (!r) return null;
   const s = (k: string) => (r[k] == null ? null : String(r[k]));
   return { id: Number(r.id), project: String(r.project), squad: String(r.squad), wt: s("wt"), role: String(r.role), suffix: String(r.suffix ?? ""),
-    agent: s("agent"), model: s("model"), effort: s("effort"), account: s("account"), phase: s("phase"), limited_until: r.limited_until == null ? null : Number(r.limited_until), host: s("host") };
+    agent: s("agent"), model: s("model"), effort: s("effort"), account: s("account"), phase: s("phase"), limited_until: r.limited_until == null ? null : Number(r.limited_until), host: s("host"), gen: s("gen") };
 }
 
 // memberOf by worktree, else a bare member of the action's squad (a Lead or Thinker poked by wt).

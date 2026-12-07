@@ -54,7 +54,8 @@ async function permission(a: Action, x: Parameters<Fulfiller["exec"]>[1], p: P, 
   };
   if (e.picker_answerable !== true || !p.tool_use_id || p.tool_use_id.startsWith("permission-")) return refuse("the board can't tie this prompt to its tool call");
   if (closed(p)) return refuse("the prompt is already answered (or its transcript is unreadable)");
-  const o = await memberScreen(seat, wt);
+  const { gen } = memberAt(x.store, a, wt);
+  const o = await memberScreen(seat, wt, gen);
   if (o.code !== 0) return refuse("the screen could not be read");
   // The call's own command (the screen shows it unredacted) and description, read back by its tool_use_id.
   const input = toolUseInput(p.transcript, p.tool_use_id) ?? {};
@@ -62,7 +63,7 @@ async function permission(a: Action, x: Parameters<Fulfiller["exec"]>[1], p: P, 
   const k = permissionKey(o.out, { tool: String(e.tool ?? ""), shown: String(e.shown ?? ""), command: str(input.command), description: str(input.description) }, p.answer);
   if ("why" in k) return refuse(k.why);
   if (closed(p)) return refuse("the prompt was answered meanwhile");
-  const r = await memberKeys(seat, wt, [String(k.digit)]);
+  const r = await memberKeys(seat, wt, gen, [String(k.digit)]);
   if (r.code !== 0) return { failed: `not pressed: ${(r.err || r.out).trim() || "keys failed"}` };
   if (cardFree(x.store, a, p.card_wt)) await seat.send("ping", [p.card_wt, ""]);
   finishRequest(x.store, a, { ok: true, picked: k.digit, option: p.answer }, x.now);
@@ -145,12 +146,13 @@ const answer: Fulfiller = {
     const i = labels.indexOf(ans), digit = i >= 0 ? i + 1 : labels.length + 1;
     if (digit > 9) return { failed: "the picker has too many options to answer by keystroke" };
     if (closed(p)) return { failed: "the picker is closed (or its transcript unreadable) — answer it in the terminal" };
-    const k = await memberKeys(seat, wt, [String(digit)]);
+    const { gen } = memberAt(x.store, a, wt);
+    const k = await memberKeys(seat, wt, gen, [String(digit)]);
     if (k.code !== 0) return k.final ? { failed: `not pressed: ${errOf(k, "keys")}` } : { retry: errOf(k, "keys") };
     if (i < 0) {
       await Bun.sleep(pickerTypeMs());   // let the picker open its text field before the text lands
       if (closed(p)) return { failed: "the picker closed before the text was typed" };
-      const t = await memberType(seat, wt, ans, true, { field: true });
+      const t = await memberType(seat, wt, gen, ans, true, { field: true });
       if (t.code !== 0) return { failed: `typed ${digit} but not the text: ${(t.err || t.out).trim()}` };
     }
     if (cardFree(x.store, a, p.card_wt)) await seat.send("ping", [p.card_wt, ""]);

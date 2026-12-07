@@ -279,9 +279,12 @@ runs a squad on it through `projectHerdr` (U16c, below), on a trial project only
   started with its own cwd and env. The group's first terminal makes the workspace and takes its first
   tab. A later one adds a tab. Closing the last tab closes the workspace. A terminal made without a
   group goes to one shared workspace.
-- **No `at_shell` (U32).** herdr exposes no foreground command, and needs none: the launch line `exec`s
-  the agent, so an agent that exits by itself (`/exit`) ends the pane's process, herdr closes the pane and
-  the terminal leaves the list, read gone as after a kill (`tests/loop/backend-herdr.test.ts`).
+- **`at_shell` (U32)**, as the tmux backend. The launch line `exec`s the agent, so an agent that exits by itself
+  (`/exit`) ends the pane's process, herdr closes the pane and the terminal leaves the list. A pane can still hold a
+  bare shell (a launch that never reached the agent, or a shell left behind), so a pane herdr detected no agent in
+  gets one `pane.process_info`: it lists `at_shell: true` when every foreground process is a shell, or when there is
+  none and no shell has started yet (`shell_pid` null, U32b). An `agent_only` send reads it again and fails, typing
+  nothing. A pane with an agent costs no extra call, and a `process_info` call that fails counts as not at a shell.
 - **Facts live in herdr.** Any client reads the same answers, so a new loop process, or a client after
   its caller is killed, sees the same terminals. The terminal id is the adapter's own (`h-<random>`),
   kept as the pane token `ds_id`, because herdr's pane ids (`w1:p2`) are positions that are not stable

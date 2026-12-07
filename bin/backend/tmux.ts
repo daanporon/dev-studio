@@ -26,8 +26,8 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { type Answer, type Backend, type Capabilities, type Failure, type Op, type Request, type Terminal, fail, okAnswer } from "./contract.ts";
 import { type ServerHandle, defaultEnv, startServer } from "./server-unit.ts";
-import { hasInputBox, inputBoxHolds, plainScreen } from "./screen.ts";
-export { hasInputBox, inputBoxHolds, plainScreen };
+import { hasInputBox, inputBoxHolds, isShell, plainScreen } from "./screen.ts";
+export { hasInputBox, inputBoxHolds, isShell, plainScreen };
 
 export const TMUX_CAPS: Capabilities = { parents: "groups", state: "none", turn_confirm: "none", keys: "native" };
 
@@ -59,9 +59,6 @@ const PANE_ID = /^%\d+$/;
 const NO_SERVER = /no server running|error connecting|server exited unexpectedly|lost server|no current target/i;
 const NOT_FOUND = /can't find (pane|window|session)/i;
 const DEFAULT_GROUP = "_ds";
-// U32: the commands that are a shell when they are a pane's foreground (a login shell shows as "-bash").
-const SHELLS = new Set(["bash", "zsh", "sh", "dash", "ash", "fish", "ksh", "mksh", "tcsh", "csh", "nu", "elvish", "xonsh"]);
-export const isShell = (cmd: string): boolean => SHELLS.has(cmd.trim().replace(/^-/, "").replace(/^.*\//, ""));
 // U32b: for an instant after new-window the pane's foreground is tmux's own child, not yet exec'd into the
 // shell (it reads "tmux"). No agent is there either: what is typed then reaches the shell that starts next.
 export const noAgent = (cmd: string): boolean => isShell(cmd) || cmd.trim() === "tmux";
