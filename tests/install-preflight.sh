@@ -175,9 +175,10 @@ eq "no orca, no backend, no project: fails" "$rc" 1
 if grep -qF "install: 'orca' not found" <<<"$out"; then good; else bad "should name orca: $out"; fi
 noorca --backend orca-lite "$DEST"
 eq "no orca, --backend orca-lite: fails" "$rc" 1
-noorca --backend herdr "$DEST"
+printf '{"nestedWorkerMaxDepth": 1}\n' > "$TMP/orca-depth1.json"   # a leftover Orca config must not be read
+DS_ORCA_DATA="$TMP/orca-depth1.json" noorca --backend herdr "$DEST"
 eq "no orca, --backend herdr: installs" "$rc" 0
-if grep -qi 'orca' <<<"$(grep -E "not found|not reachable|nested" <<<"$out")"; then bad "a herdr install should say nothing about Orca: $out"; else good; fi
+if grep -qE "'orca' not found|not reachable|Nested worker depth" <<<"$out"; then bad "a herdr install should say nothing about Orca: $out"; else good; fi
 noorca --check --backend herdr
 if grep -qF 'preflight: ok' <<<"$out" && ! grep -qF "'orca' not found" <<<"$out"; then good; else bad "--check --backend herdr should pass the preflight without orca: $out"; fi
 project_on zzherdr herdr

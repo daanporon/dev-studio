@@ -13,8 +13,7 @@ import { accountFolder, listAccounts } from "../lib/account-dirs.ts";
 import { claude } from "../lib/account-kinds/claude.ts";
 import { run as wrapHooksRun } from "./wrap-hooks-ts";
 import { MAIN_UNIT, SIDE_UNIT, loopUnit } from "../lib/loop-unit.ts";
-import { BACKEND_NAMES, isBackend, needsOrca } from "../backend/registry.ts";
-import { studioBackend } from "../loop/squad/studio.ts";
+import { BACKEND_NAMES, isBackend, backendInDoc, needsOrca } from "../backend/registry.ts";
 // A throw inside the port is a failed script (non-zero), as it was when wrap-hooks.sh was a child process.
 const wrapHooks = async (a: string[]): Promise<number> => { try { return await wrapHooksRun(a); } catch (e) { writeErr(`wrap-hooks: ${(e as Error).message}\n`); return 1; } };
 import {
@@ -84,7 +83,7 @@ function dropSweep(cur: string): string {
 function orcaWanted(root: string, backend: string): boolean {
   let names: string[] = [];
   try { names = readdirSync(root).filter((n) => !n.startsWith(".")); } catch { /* no state yet */ }
-  const used = names.map((n) => readText(join(root, n, "dispatcher.json"))).filter((d) => d !== null).map((doc) => studioBackend({ doc }));
+  const used = names.map((n) => readText(join(root, n, "dispatcher.json"))).filter((d) => d !== null).map((doc) => backendInDoc(doc));
   if (backend !== "") used.push(backend);
   return used.length === 0 || used.some(needsOrca);
 }

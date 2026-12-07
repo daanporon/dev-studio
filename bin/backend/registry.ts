@@ -48,6 +48,11 @@ export const BACKENDS: Readonly<Record<BackendName, BackendEntry>> = {
 
 export const isBackend = (v: unknown): v is BackendName => typeof v === "string" && (BACKEND_NAMES as readonly string[]).includes(v);
 export const backendOf = (name: string): BackendEntry | null => (isBackend(name) ? BACKENDS[name] : null);
+/** A project's backend from its dispatcher.json text (a `projects` row's doc): studio_backend; empty or unreadable means orca. */
+export function backendInDoc(doc: unknown): string {
+  try { return String((JSON.parse(String(doc ?? "")) as { studio_backend?: unknown } | null)?.studio_backend ?? "").trim() || "orca"; } catch { return "orca"; }
+}
+
 /** Whether a backend runs on Orca: only those need Orca installed on the main host. */
 export const needsOrca = (name: string): boolean => name === "orca" || name === "orca-lite";
 export const defaultProvider = (b: BackendName): ProviderName => BACKENDS[b].providers[0];
