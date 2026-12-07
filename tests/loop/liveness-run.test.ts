@@ -299,7 +299,7 @@ describe("U69: an idle Builder with an open unit", () => {
     t.s.db.run("UPDATE units SET pr = NULL, hold = NULL, doc = NULL WHERE builder_wt = ?", [B2]);
     t.s.db.run("INSERT INTO members (project, squad, wt, role, suffix, agent, status, since, observed_at, updated_at) VALUES ('fx', 'demo', ?, 'builder', 'u2', 'claude', 'running', ?, ?, ?)", [B2, new Date((T - 7200) * 1000).toISOString(), T, T]);
   };
-  const nudges = (t: ReturnType<typeof setup>) => t.pokes().filter((a) => a.subject === B2);
+  const nudges = (t: ReturnType<typeof setup>) => t.pokes().filter((a) => a.subject.split("|")[0] === B2);
 
   const RUN = "run_fixture01", DISPATCH = "ctx_builder_current";
   const current = () => {
@@ -347,7 +347,7 @@ describe("U69: an idle Builder with an open unit", () => {
     t.o.dispatches = async (run) => { t.o.calls.dispatches.push(run); throw new Error("dispatch read unavailable"); };
     return () => { t.o.dispatches = read; };
   };
-  const ownActions = (t: ReturnType<typeof observed>) => t.acted.filter((a) => a.subject === B2 || a.subject === "demo.builder-u2.idle");
+  const ownActions = (t: ReturnType<typeof observed>) => t.acted.filter((a) => a.subject.split("|")[0] === B2 || a.subject === "demo.builder-u2.idle");
 
   test("production observer: a new held-unit question stays quiet before the next periodic dispatch read", async () => {
     const t = observed(); await t.tick(T);
@@ -414,13 +414,13 @@ describe("U69: an idle Builder with an open unit", () => {
     question(t, "uncertain", { from_handle: "term_b2", seen_at: T + 30, payload: { dispatchId: "ctx_replacement" } });
     const read = t.o.dispatches.bind(t.o);
     t.o.dispatches = async (run) => { t.o.calls.dispatches.push(run); throw new Error("dispatch read unavailable"); };
-    const own = () => t.acted.filter((a) => a.subject === B2 || a.subject === "demo.builder-u2.idle");
+    const own = () => t.acted.filter((a) => a.subject.split("|")[0] === B2 || a.subject === "demo.builder-u2.idle");
     for (let i = 0; i < 100; i++) {
       await t.tick(T + (25 + 25 * i) * MIN);
       expect(own()).toEqual([]); expect(idleEpisode(t)).toBeNull();
       expect(t.s.get("observed_workers", { project: "fx", wt: B2 })?.dispatch_seen_at).toBe(T);
     }
-    expect(t.acted.filter((a) => a.kind === "poke" && a.subject === other)).toHaveLength(2);
+    expect(t.acted.filter((a) => a.kind === "poke" && a.subject.split("|")[0] === other)).toHaveLength(2);
     expect(t.acted.filter((a) => a.kind === "request.file" && a.member === "builder-u1-spike-loop-as-coordinator")).toHaveLength(1);
     expect(t.o.calls.dispatches).toHaveLength(101);
     t.o.dispatches = read; await t.tick(T + 2501 * MIN);
@@ -433,7 +433,7 @@ describe("U69: an idle Builder with an open unit", () => {
     question(t, "first-current", { from_handle: "term_b2", payload: { dispatchId: DISPATCH } });
     const read = t.o.dispatches.bind(t.o);
     t.o.dispatches = async (run) => { t.o.calls.dispatches.push(run); throw new Error("dispatch read unavailable"); };
-    const own = () => t.acted.filter((a) => a.subject === B2 || a.subject === "demo.builder-u2.idle");
+    const own = () => t.acted.filter((a) => a.subject.split("|")[0] === B2 || a.subject === "demo.builder-u2.idle");
     for (let i = 0; i < 100; i++) {
       await t.tick(T + (25 + 25 * i) * MIN);
       expect(own()).toEqual([]); expect(idleEpisode(t)).toBeNull();
@@ -449,7 +449,7 @@ describe("U69: an idle Builder with an open unit", () => {
     question(t, "first-old", { from_handle: "term_b2", payload: { dispatchId: "ctx_old" } });
     const read = t.o.dispatches.bind(t.o);
     t.o.dispatches = async (run) => { t.o.calls.dispatches.push(run); throw new Error("dispatch read unavailable"); };
-    const own = () => t.acted.filter((a) => a.subject === B2 || a.subject === "demo.builder-u2.idle");
+    const own = () => t.acted.filter((a) => a.subject.split("|")[0] === B2 || a.subject === "demo.builder-u2.idle");
     for (let i = 0; i < 100; i++) {
       await t.tick(T + (25 + 25 * i) * MIN);
       expect(own()).toEqual([]); expect(idleEpisode(t)).toBeNull();
@@ -553,7 +553,7 @@ describe("U69: an idle Builder with an open unit", () => {
       await t.tick(T + MIN);
       // Pausing already requests a binding read each tick, independently of U69.
       expect(t.o.calls.dispatches).toHaveLength(guard === "pause" ? 2 : 1);
-      expect(t.acted.filter((a) => a.subject === B2 || a.subject === "demo.builder-u2.idle")).toEqual([]);
+      expect(t.acted.filter((a) => a.subject.split("|")[0] === B2 || a.subject === "demo.builder-u2.idle")).toEqual([]);
     }
   });
 
@@ -727,7 +727,7 @@ describe("U267: a stalled Builder escalates on progress, not output", () => {
     const answer = (at: number) => t.world.set(B2, { ...t.world.get(B2), out: at + MIN });
     const stalls = () => (t.s.db.query("SELECT unit, member, payload FROM events WHERE kind = 'builder_stall' ORDER BY id").all() as Row[])
       .map((e) => ({ unit: e.unit, member: e.member, ...JSON.parse(String(e.payload)) }));
-    return { ...t, head, reads, answer, stalls, nudges: () => t.pokes().filter((a) => a.subject === B2) };
+    return { ...t, head, reads, answer, stalls, nudges: () => t.pokes().filter((a) => a.subject.split("|")[0] === B2) };
   };
   // The Builder's own worker_done, and its dispatch settled as Orca then reports it.
   const workerDone = (t: ReturnType<typeof setup>, facts: Row = {}) => {

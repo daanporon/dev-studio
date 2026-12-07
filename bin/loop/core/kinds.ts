@@ -84,7 +84,7 @@ export const REQUESTS = {
   "notify-squads": replay,
   override: obj({ model: opt(str), effort: opt(str), plan: opt(str), account: opt(str), clear: opt(bool), scope: opt(str), role: opt(str) }),
   picker: obj({ op: str, id: str, squad: opt(str), reason: opt(str) }),
-  poke: obj({ text: str, reason: opt(str), request: opt(num), delivery: opt(num), wt: opt(str), handle: opt(str), quietS: opt(num), messages: opt(arr(num)) }),
+  poke: obj({ text: str, reason: opt(str), request: opt(num), delivery: opt(num), wt: opt(str), handle: opt(str), quietS: opt(num), messages: opt(arr(num)), allowWorking: opt(bool) }),
   "reassert-roles": replay,
   reply: obj({ id: str, answer: str, run: opt(str), message: opt(num) }),
   "request-restart": obj({ target: opt(str), key: opt(str), who: opt(str), topic: opt(str), cause: opt(str), since: opt(num), what: opt(str), command: opt(str), path: opt(str), text: opt(str) }),

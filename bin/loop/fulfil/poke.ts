@@ -95,6 +95,19 @@ function verify(ctx: TickCtx): Action[] {
   return out;
 }
 
+// The tick each member last had a wake typed, per `<project>|<wt>`. Each wake reason is its own action,
+// so several can be due on one tick (a dialog closed): one is typed, the others wait.
+const typedAt = new WeakMap<Store, Map<string, number>>();
+// True when this wake may type now (and takes the member's turn for this tick).
+function takeTurn(store: Store, project: string, wt: string, tick: number): boolean {
+  const m = typedAt.get(store) ?? new Map<string, number>(), k = `${project}|${wt}`;
+  typedAt.set(store, m);
+  if (m.has(k) && m.get(k) === tick) return false;
+  m.set(k, tick);
+  return true;
+}
+const ONE_A_TICK = "another notice was typed to it this tick";
+
 const poke: Fulfiller = {
   name: "poke",
   scope: "host",
@@ -119,6 +132,7 @@ const poke: Fulfiller = {
         if (p.reason) store.db.run("UPDATE episodes SET state = 'unsent', ended_at = ?, observed_at = ? WHERE project = ? AND subject = ? AND kind = ?", [at, at, a.project, wt, `wake:${p.reason}`]);
         return { done: true, result: `not sent: ${why}` };
       }
+      if (p.reason && !takeTurn(store, a.project, wt, x.tick)) return { wait: ONE_A_TICK };
       const seat = x.act.seat(store, a.project, a.squad ?? null, `${a.subject}:${a.episode}`, wt, at);
       const r = await studioType(seat, p.handle, p.text);
       if (r.code === 0) { sendOk(x.store, a.project, STUDIO_MEMBER, at); return { done: true, result: "sent" }; }
@@ -127,8 +141,11 @@ const poke: Fulfiller = {
       return { retry: `poke-terminal ${p.handle}: not sent${err ? `: ${err}` : ""}` };
     }
     const m = memberAt(store, a, wt);
-    const w = store.db.query("SELECT tail FROM observed_workers WHERE project = ? AND wt = ? AND gone_at IS NULL").get(a.project, wt) as { tail: string | null } | null;
+    const w = store.db.query("SELECT state, tail FROM observed_workers WHERE project = ? AND wt = ? AND gone_at IS NULL").get(a.project, wt) as { state: string | null; tail: string | null } | null;
     if (dialogOpen(m.agent, w?.tail ?? "")) return { wait: "a dialog is open" };
+    // A held wake is acted again without wake()'s gate: it still waits for a member that takes it.
+    if (p.reason && w?.state && !["idle", "done", ...(p.allowWorking ? ["working"] : [])].includes(w.state)) return { wait: "the member is not idle" };
+    if (p.reason && !takeTurn(store, a.project, wt, x.tick)) return { wait: ONE_A_TICK };
     const seat = x.act.seat(store, a.project, a.squad ?? m.squad, `${a.subject}:${a.episode}`, wt, at);
     // U45: a poke has no Orca retry id, so a message wake writes ahead on the rows themselves.
     const sending = p.messages?.length ? markSending(store, a.project, p.messages, wt, at) : [];

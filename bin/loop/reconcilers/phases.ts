@@ -31,6 +31,7 @@ import { baseUpdate, num } from "./lifecycle.ts";
 import type { Action, Reconciler, TickCtx } from "../core/plugins.ts";
 import { ROOT, type Row, type Store } from "../core/store.ts";
 import { envInt } from "../core/tick.ts";
+import { wakeSubject } from "../pause/wake.ts";
 
 export const BABYSIT = "babysit";
 export const BUILD = "build";
@@ -106,9 +107,10 @@ export function prRow(store: Store, project: string, squad: Row, slug: string, n
 function undelivered(ctx: TickCtx, wt: string, w: Row): boolean {
   const { store, project } = ctx;
   if (ctx.poked.has(wt) || Number(w.unread ?? 0) > 0) return true;
-  const q = (sql: string) => (store.db.query(sql).get(project, wt) as { n: number }).n > 0;
+  const q = (sql: string, ...more: string[]) => (store.db.query(sql).get(project, wt, ...more) as { n: number }).n > 0;
   return q("SELECT COUNT(*) AS n FROM deliveries WHERE project = ? AND member = ? AND state = 'accepted'")
-    || q("SELECT COUNT(*) AS n FROM episodes WHERE project = ? AND subject = ? AND kind = 'action:poke' AND state IN ('pending', 'running')")
+    // A request poke's subject is the member; each wake reason's is wakeSubject(member, reason).
+    || q("SELECT COUNT(*) AS n FROM episodes WHERE project = ?1 AND (subject = ?2 OR (subject >= ?3 AND subject < ?4)) AND kind = 'action:poke' AND state IN ('pending', 'running')", wakeSubject(wt, ""), `${wt}|wake;`)
     || q("SELECT COUNT(*) AS n FROM requests WHERE project = ? AND member = ? AND kind = 'poke' AND done_at IS NULL");
 }
 

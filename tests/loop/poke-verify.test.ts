@@ -228,4 +228,100 @@ describe("a poke waits while a Claude dialog is open", () => {
     await tick(T + 15);
     expect(orca.of("poke").length).toBe(2);
   });
+
+  // U17: a caller per (time, reason, episode), each asking wake() once. `held`: the dialog opens before the poke is typed.
+  const asks = (s: Store, list: [number, string, string][], held: boolean): Reconciler => ({
+    name: "asks",
+    run: (ctx) => ctx.project !== "fx" ? [] : list.filter(([at]) => at === ctx.now).flatMap(([, reason, ep]) => {
+      show(s, CLOSED);
+      const w = wake(ctx, LEAD, `${reason} ${ep}`, reason, ep);
+      if (held) show(s, SCREEN);
+      return w.actions;
+    }),
+  });
+  const pending = (s: Store) => (s.db.query("SELECT subject, episode_key FROM episodes WHERE kind = 'action:poke' AND state = 'pending' ORDER BY subject").all() as Row[]).map((r) => [r.subject, r.episode_key]);
+  const typed = (orca: FakeOrca) => orca.of("poke").map((c) => c.args[1]).sort();
+
+  test("wakes of two reasons are two pending actions, then typed on different ticks, each once", async () => {
+    const s = imported(), orca = new FakeOrca();
+    const { tick } = rig(s, { orca, extra: [asks(s, [[T, "a", "1"], [T + 5, "b", "1"]], true)] });
+    await tick(T);
+    await tick(T + 5);
+    expect(pending(s)).toEqual([[`${LEAD}|wake:a`, "a:1#1"], [`${LEAD}|wake:b`, "b:1#1"]]);
+    show(s, CLOSED);
+    await tick(T + 10);
+    expect(orca.of("poke").length).toBe(1);
+    await tick(T + 15);
+    await tick(T + 20);
+    expect(typed(orca)).toEqual(["a 1", "b 1"]);
+  });
+
+  test("a new wake on the tick the dialog closes does not replace the waiting one", async () => {
+    const s = imported(), orca = new FakeOrca();
+    const { tick } = rig(s, { orca, extra: [asks(s, [[T, "a", "1"]], true), { ...asks(s, [[T + 10, "b", "1"]], false), name: "later" }] });
+    await tick(T);
+    await tick(T + 10);
+    expect(orca.of("poke").length).toBe(1);
+    await tick(T + 15);
+    await tick(T + 20);
+    expect(typed(orca)).toEqual(["a 1", "b 1"]);
+  });
+
+  test("a second wake of the same reason replaces its own pending one", async () => {
+    const s = imported(), orca = new FakeOrca();
+    const { tick } = rig(s, { orca, extra: [asks(s, [[T, "a", "1"], [T + 5, "a", "2"]], true)] });
+    await tick(T);
+    await tick(T + 5);
+    expect(pending(s)).toEqual([[`${LEAD}|wake:a`, "a:2#1"]]);
+    show(s, CLOSED);
+    await tick(T + 10);
+    await tick(T + 15);
+    expect(typed(orca)).toEqual(["a 2"]);
+  });
+
+  test("a held wake is not typed while the member works", async () => {
+    const s = imported(), orca = new FakeOrca();
+    const { tick } = rig(s, { orca, extra: [asks(s, [[T, "a", "1"]], true)] });
+    await tick(T);
+    s.upsert("observed_workers", { project: "fx", wt: LEAD }, { state: "working", tail: CLOSED });
+    await tick(T + 5);
+    expect(orca.of("poke").length).toBe(0);
+    show(s, CLOSED);
+    await tick(T + 10);
+    expect(typed(orca)).toEqual(["a 1"]);
+  });
+
+  test("with no free background slot a wake asked for once is kept pending", async () => {
+    const s = imported(), orca = new FakeOrca();
+    show(s, CLOSED);
+    const act = new LoopActuator({ orca, pick: picked(), fulfillers: fulfillers.filter((f) => f.kinds), bgSlots: 0 });
+    const loop = new Loop(s, { observers: [], reconcilers: [...fulfillers, asks(s, [[T, "a", "1"]], false)] }, act, { projects: () => ["fx"] });
+    loop.boot(T);
+    await loop.tick(T);
+    expect(pending(s)).toEqual([[`${LEAD}|wake:a`, "a:1#1"]]);
+    expect(orca.of("poke").length).toBe(0);
+  });
+
+  test("a second wake on one tick waits, though the first is already sent", async () => {
+    const s = imported(), orca = new FakeOrca();
+    show(s, CLOSED);
+    const act = new LoopActuator({ orca, pick: picked(), fulfillers: fulfillers.filter((f) => f.kinds) });
+    const poke = fulfillers.find((f) => f.name === "poke")!;
+    const run = (reason: string, tick: number) => poke.exec({ project: "fx", squad: "demo", member: LEAD, subject: `${LEAD}|wake:${reason}`, kind: "poke", episode: `${reason}:1#1`, payload: { text: reason, reason } },
+      { store: s, now: T, tick, act } as never);
+    expect(await run("a", 1)).toMatchObject({ done: true });
+    expect(await run("b", 1)).toHaveProperty("wait");
+    expect(await run("b", 2)).toMatchObject({ done: true });
+    expect(typed(orca)).toEqual(["a", "b"]);
+  });
+
+  test("a wake left pending under the bare member, from before the upgrade, is still typed", async () => {
+    const s = imported(), orca = new FakeOrca();
+    const { tick } = rig(s, { orca, extra: [asks(s, [[T, "a", "1"]], true)] });
+    await tick(T);
+    s.db.run("UPDATE episodes SET subject = ?1, action = json_set(action, '$.action.subject', ?1) WHERE kind = 'action:poke'", [LEAD]);
+    show(s, CLOSED);
+    await tick(T + 10);
+    expect(typed(orca)).toEqual(["a 1"]);
+  });
 });
