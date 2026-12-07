@@ -1,6 +1,7 @@
 // host-setup.ts — the host steps `ds up` and `ds join` share (side-loop-host U12): install dev-studio, then
 // start the loop unless it runs. Tests only: DS_UP_INSTALL_CHECK, DS_UP_INSTALL, DS_JOIN_SKILLS and
-// DS_UP_LOOP name commands run instead of `install --check`, install, install-skills.sh and `loop --ensure`.
+// DS_UP_LOOP name commands run instead of `install --check`, install, install-skills.sh and `loop --ensure`;
+// DS_UP_HERDR_INSTALL one run instead of `herdr.ts install`.
 import { join } from "node:path";
 import { ROOT, run as sh, writeErr, writeOut } from "./shared";
 import { inherit } from "./upkeep";
@@ -25,6 +26,15 @@ export async function installHost(who: string, opts: { skills?: boolean; force?:
   writeOut(`${who}: ${why}\n`);
   const rc = await step("DS_UP_INSTALL", [DS(), "install-ts"], [...(opts.skills ? ["--skills"] : []), ...backend]);
   if (rc !== 0) writeErr(`${who}: the install failed (exit ${rc}); fix what it says and re-run\n`);
+  return rc;
+}
+
+/** The pinned herdr release, downloaded where `herdrBin` finds it (`bun bin/backend/herdr.ts install`).
+ *  0, or the helper's exit code (it says why; so does `who`). */
+export async function installHerdr(who: string): Promise<number> {
+  writeOut(`${who}: herdr is not installed — installing the pinned release\n`);
+  const rc = await step("DS_UP_HERDR_INSTALL", [process.execPath, join(ROOT, "bin", "backend", "herdr.ts"), "install"]);
+  if (rc !== 0) writeErr(`${who}: the herdr install failed (exit ${rc}); fix what it says and re-run\n`);
   return rc;
 }
 

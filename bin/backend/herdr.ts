@@ -54,9 +54,11 @@ export { HERDR_VERSION, herdrBin, herdrPinnedDir };
 export const HERDR_PROTOCOL = 22;
 export const HERDR_CAPS: Capabilities = { parents: "groups", state: "native", turn_confirm: "none", keys: "native" };
 
-// The pinned release's Linux binaries and their sha256 (GitHub's asset digests for v0.9.5).
+// The pinned release's Linux and macOS binaries and their sha256 (GitHub's asset digests for v0.9.5).
 const RELEASE = `https://github.com/herdrdev/herdr/releases/download/v${HERDR_VERSION}`;
 const ASSETS: Record<string, { asset: string; sha256: string }> = {
+  "darwin-arm64": { asset: "herdr-macos-aarch64", sha256: "fb77c2232a05a8035421382c894392f4174e4e38a18e48af3dd0290157c3a7e2" },
+  "darwin-x64": { asset: "herdr-macos-x86_64", sha256: "5fb0a908ec7f6745e3e245738b06bfad56c46391c391ab3c0955fbead01f1369" },
   "linux-x64": { asset: "herdr-linux-x86_64", sha256: "14d9e8bc8b4a9e0118d77c32266f76d461f09b40342eb23752960bd89f59929d" },
   "linux-arm64": { asset: "herdr-linux-aarch64", sha256: "17d7536f2da50859523680ef279dffcac8e4a235f4e46fe8da6c2ec44141897c" },
 };

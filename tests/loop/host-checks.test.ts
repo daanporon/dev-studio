@@ -23,8 +23,20 @@ const deps = (o: { have?: string[]; run?: Run; disks?: Deps["disks"]; herdr?: st
 
 describe("tools", () => {
   test("a missing tool is one fail line with its fix", () => {
-    const r = toolsCheck(deps({ have: ["git", "bun"] }), { side: false });
-    expect(r).toEqual([{ check: "tools", status: "fail", detail: "jq is not on the loop's PATH", fix: "install jq" }]);
+    const r = toolsCheck(deps({ have: ["git", "bun", "crontab"] }), { side: false });
+    expect(r).toEqual([{ check: "tools", status: "fail", detail: "jq is not on the loop's PATH", fix: "install jq (https://jqlang.github.io/jq/download/)" }]);
+  });
+  test("a main host needs crontab too, and every fix says how", () => {
+    const r = toolsCheck(deps({ have: ["bun"] }), { side: false, agents: ["claude"] });
+    expect(r.map((c) => c.fix)).toEqual([
+      "install git (https://git-scm.com/downloads)",
+      "install jq (https://jqlang.github.io/jq/download/)",
+      "install Claude Code and run `claude login`",
+      "install cron: the required loop watchdog runs from it",
+    ]);
+  });
+  test("a missing herdr backend names its install command", async () => {
+    expect((await backendChecks(deps(), ["herdr"]))[0].fix).toBe("bun bin/backend/herdr.ts install");
   });
   test("a side host also needs crontab and tmux or herdr", () => {
     const r = toolsCheck(deps({ have: ["git", "jq", "bun"] }), { side: true });
@@ -32,7 +44,7 @@ describe("tools", () => {
     expect(toolsCheck(deps({ have: ["git", "jq", "bun", "crontab"], herdr: "/h" }), { side: true })[0].status).toBe("pass");
   });
   test("an agent kind with an account needs its binary", () => {
-    expect(toolsCheck(deps({ have: ["git", "jq", "bun"] }), { side: false, agents: ["codex"] })[0].detail).toContain("codex");
+    expect(toolsCheck(deps({ have: ["git", "jq", "bun", "crontab"] }), { side: false, agents: ["codex"] })[0].detail).toContain("codex");
   });
   test("all present passes", () => expect(toolsCheck(deps(), { side: true, agents: ["claude"] })[0].status).toBe("pass"));
 });
@@ -121,7 +133,7 @@ describe("disk", () => {
 describe("runChecks", () => {
   test("runs every check of a host through the deps", async () => {
     const s = open(temp()); stores.push(s);
-    const r = await runChecks(s, { side: false, deps: deps({ have: ["git", "bun"], disks: () => [{ path: "/", total_kb: 100, free_kb: 6 }] }), repos: [], roots: [] });
+    const r = await runChecks(s, { side: false, deps: deps({ have: ["git", "bun", "crontab"], disks: () => [{ path: "/", total_kb: 100, free_kb: 6 }] }), repos: [], roots: [] });
     const by = (n: string) => r.filter((c) => c.check === n).map((c) => c.status);
     expect(by("tools")).toEqual(["fail"]);
     expect(by("github login")).toEqual(["fail"]);
@@ -153,7 +165,7 @@ describe("runChecks", () => {
 
   test("a check that does not answer within the cap is one failed line, the rest still answer", async () => {
     const s = open(temp()); stores.push(s);
-    const d = deps({ have: ["git", "bun", "jq", "gh"], run: () => new Promise(() => {}) });
+    const d = deps({ have: ["git", "bun", "jq", "gh", "crontab"], run: () => new Promise(() => {}) });
     const r = await runChecks(s, { side: false, deps: d, repos: [], roots: [], capMs: 50 });
     expect(r.find((c) => c.check === "github login")).toMatchObject({ status: "fail", detail: expect.stringContaining("no answer in") });
     expect(r.find((c) => c.check === "tools")?.status).toBe("pass");

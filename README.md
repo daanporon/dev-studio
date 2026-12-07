@@ -87,14 +87,18 @@ access is never a squad's call alone, even on `lfg`. In Claude role worktrees th
 
 ## Install
 
-Every host needs `git`, `jq`, [Bun](https://bun.sh) and Claude Code, with `claude` logged in on the
-host (add more logins later with `bin/ds account add`, see [docs/USAGE.md](docs/USAGE.md#accounts)).
+Every host needs `git`, `jq`, cron (`crontab`), [Bun](https://bun.sh) and Claude Code, with `claude`
+logged in on the host (add more logins later with `bin/ds account add`, see [docs/USAGE.md](docs/USAGE.md#accounts)).
 Each project also picks a backend, and the host needs only what the backends in use ask for:
 
 - `orca` (the default) and `orca-lite`: the `orca` CLI with a reachable runtime, and Orca's "Nested
   worker depth" at 2 or more, or a squad's workers fail to start.
 - `tmux`: `tmux` on `PATH`.
-- `herdr`: its pinned release, installed with `bun bin/backend/herdr.ts install` in the clone.
+- `herdr`: its pinned release (Linux and macOS). `bin/ds up --backend herdr` installs it when it is
+  missing; by hand: `bun bin/backend/herdr.ts install` in the clone.
+
+The install lists everything missing at once, each with its fix, plus one line for your package manager
+(apt, dnf, pacman or Homebrew), and changes nothing until all of it is there.
 
 Optional: [Node.js](https://nodejs.org) (on a Mac: `brew install node`) for lavish, the visual plan
 review. Without it, plans are reviewed inline.
@@ -119,7 +123,6 @@ and fixes → [docs/USAGE.md](docs/USAGE.md#prerequisites).
    on herdr:
 
    ```sh
-   bun bin/backend/herdr.ts install
    bin/ds up <git-url> --backend herdr --skills
    ```
 

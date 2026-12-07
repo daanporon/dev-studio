@@ -16,5 +16,6 @@ install_ts_copy() {
   cp "$src/bin/lib/account-dirs.ts" "$dest/bin/lib/"; cp "$src/bin/lib/account-kinds/"*.ts "$dest/bin/lib/account-kinds/"   # the account list
   cp "$src/bin/loop/drivers/claude-launch.ts" "$dest/bin/loop/drivers/"
   mkdir -p "$dest/bin/backend"; cp "$src/bin/backend/registry.ts" "$src/bin/backend/herdr-bin.ts" "$dest/bin/backend/"   # install-ts.ts: which backends need Orca
+  cp "$src/bin/lib/tool-checks.ts" "$dest/bin/lib/"   # install-ts.ts: the preflight's list
   cp "$src/bin/lib/contract-here.ts" "$dest/bin/lib/"; cp "$src/bin/loop/core/whoami.ts" "$dest/bin/loop/core/"   # shared.ts imports them
 }
