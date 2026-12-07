@@ -675,7 +675,7 @@ describe("U69: an idle Builder with an open unit", () => {
     t.s.db.run("UPDATE units SET pr = NULL, hold = NULL, doc = NULL WHERE builder_wt = ?", [B2]);
     t.s.db.run("INSERT INTO members (project, squad, wt, role, suffix, agent, status, since, observed_at, updated_at) VALUES ('fx', 'demo', ?, 'builder', 'u2', 'claude', 'running', ?, ?, ?)", [B2, new Date((T - 7200) * 1000).toISOString(), T, T]);
   };
-  const nudges = (t: ReturnType<typeof setup>) => t.pokes().filter((a) => a.subject === B2);
+  const nudges = (t: ReturnType<typeof setup>) => t.pokes().filter((a) => a.subject.split("|")[0] === B2);
 
   test("idle 25 min: one nudge; 20 min later a second; 20 min after that one Lead request; later ticks file nothing new", async () => {
     const t = setup(); stale(t); t.world.set(B2, IDLE); t.sinceAll(T - 3600);
@@ -744,7 +744,7 @@ describe("U69: a nudge that cannot land", () => {
     const t = setup(); t.world.set(B2, { state: "idle", agents: 1, out: T, said: "x" }); t.sinceAll(T - 3600);
     t.s.db.run("UPDATE units SET pr = NULL, hold = NULL, doc = NULL WHERE builder_wt = ?", [B2]);
     await t.tick(T + 25 * MIN);
-    expect(t.pokes().filter((a) => a.subject === B2)).toEqual([]);
+    expect(t.pokes().filter((a) => a.subject.split("|")[0] === B2)).toEqual([]);
     await t.tick(T + 46 * MIN);
     expect(t.reqs("demo").length).toBe(1);
   });
@@ -763,7 +763,7 @@ describe("U267: a stalled Builder escalates on progress, not output", () => {
     const answer = (at: number) => t.world.set(B2, { ...t.world.get(B2), out: at + MIN });
     const stalls = () => (t.s.db.query("SELECT unit, member, payload FROM events WHERE kind = 'builder_stall' ORDER BY id").all() as Row[])
       .map((e) => ({ unit: e.unit, member: e.member, ...JSON.parse(String(e.payload)) }));
-    return { ...t, head, reads, answer, stalls, nudges: () => t.pokes().filter((a) => a.subject === B2) };
+    return { ...t, head, reads, answer, stalls, nudges: () => t.pokes().filter((a) => a.subject.split("|")[0] === B2) };
   };
 
   test("a Builder that answers every nudge without committing is nudged twice, then reported once", async () => {
@@ -837,7 +837,7 @@ describe("U1: a Builder at its prompt with only a background command", () => {
     t.world.set(B2, { state: "working", agents: 1, out: T });
     // The terminal's output keeps moving (the U4 case: no quiet poke, no hung verdict); the transcript does not.
     const at = (m: number) => { t.world.set(B2, { ...t.world.get(B2)!, out: T + m * MIN }); return t.tick(T + m * MIN); };
-    const nudges = () => t.pokes().filter((a) => a.subject === B2).map((a) => String((a.payload as Row).text));
+    const nudges = () => t.pokes().filter((a) => a.subject.split("|")[0] === B2).map((a) => String((a.payload as Row).text));
     const episode = () => t.s.get("episodes", { project: "fx", subject: "demo.builder-u2.prompt", kind: "at-prompt" });
     const stalls = () => t.s.db.query("SELECT payload FROM events WHERE kind = 'builder_stall' ORDER BY id").all().map((r) => JSON.parse(String((r as Row).payload)));
     return { ...t, path, at, nudges, episode, stalls };

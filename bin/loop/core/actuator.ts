@@ -240,7 +240,7 @@ export class LoopActuator implements Actuator {
   // whose facts changed lapses: its card is resolved and the episode it failed is freed, so the
   // claim takes the same episode again.
   async ready(a: Action, ctx: TickCtx): Promise<boolean> {
-    if (this.bgFull(a)) { this.deferred.set(a.kind, (this.deferred.get(a.kind) ?? 0) + 1); return false; }
+    if (this.bgFull(a) && !this.parks(a)) { this.deferred.set(a.kind, (this.deferred.get(a.kind) ?? 0) + 1); return false; }
     const f = (await this.fulfillers()).get(a.kind), x: Exec = { ...ctx, act: this };
     if (f) {
       const store = ctx.store, fp = this.fingerprintOf(f, a, x), stands = standing(store, a.project, a.subject, fp, ctx.now);
@@ -276,6 +276,12 @@ export class LoopActuator implements Actuator {
   private bgFull(a: Action): boolean {
     return BACKGROUND_KINDS.has(a.kind) && (this.bgCount >= (this.opts.bgSlots ?? bgSlots()) || this.bgKeys(a).some((k) => this.bgBusy.has(k)));
   }
+  // A wake poke held by another action of its member, or by no free slot, is claimed all the same and
+  // left `pending`: turned down unclaimed, a caller that asks wake() only once would lose it. Not while
+  // its own subject runs: claiming then would take the running action's row.
+  private parks(a: Action): boolean {
+    return a.kind === "poke" && !!(a.payload as { reason?: unknown } | undefined)?.reason && !this.bgBusy.has(`${a.project}|${a.subject}`) && this.bgFull(a);
+  }
   private bgCount = 0;
   private deferred = new Map<string, number>();   // U249: background actions ready() turned down this tick (slots or subject busy), by kind
   takeDeferred(): Map<string, number> { const d = this.deferred; this.deferred = new Map(); return d; }
@@ -308,6 +314,7 @@ export class LoopActuator implements Actuator {
       const skip: Result | null = row?.ended_at != null ? { dropped: "episode ended" } : block === "paused" ? { wait: "paused" }
         : block ? { dropped: block } : stale ? { dropped: typeof stale === "string" ? `stale: ${stale}` : "stale" } : null;
       if (skip) r = skip;
+      else if (this.parks(a)) r = { wait: "another action for it is running" };
       else if (BACKGROUND_KINDS.has(a.kind) && this.bgCount < (this.opts.bgSlots ?? bgSlots()) && !keys.some((k) => this.bgBusy.has(k))) {
         // The call starts on the next microtask, so even its synchronous part is not the tick's.
         this.bgCount++; keys.forEach((k) => this.bgBusy.add(k));

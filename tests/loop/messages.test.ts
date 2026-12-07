@@ -161,7 +161,7 @@ describe("messages (U45)", () => {
     // The crash: the poke action was still running (typed, not settled: its action kept, as the
     // actuator writes it while a background call runs) and the row sending.
     const ep = `msg:demo/builder-u1-spike-loop-as-coordinator:${id}#1`;
-    const a = { project: "fx", squad: "demo", member: BUILDER, subject: BUILDER, kind: "poke", episode: ep,
+    const a = { project: "fx", squad: "demo", member: BUILDER, subject: `${BUILDER}|wake:msg`, kind: "poke", episode: ep,
       payload: { messages: [id], text: wakeText([row(s, id) as Message]), reason: "msg", attempt: 1 } };
     const n = s.db.run("UPDATE episodes SET state = 'running', ended_at = NULL, result = NULL, action = ? WHERE kind = 'action:poke' AND episode_key = ?",
       [JSON.stringify({ action: a, tries: 0 }), ep]).changes;
@@ -171,7 +171,7 @@ describe("messages (U45)", () => {
     await again.act.boot(s, T);   // as main.ts does: the running action goes back to pending; the next tick replays it
     for (let t = T + 5; t < T + DOUBT_S; t += 5) await again.tick(t);
     expect(pokesTo(orca, BUILDER).length).toBe(1);
-    expect(s.get("episodes", { project: "fx", subject: BUILDER, kind: "action:poke", episode_key: ep })).toMatchObject({ state: "done", result: "delivered or being sent already" });
+    expect(s.get("episodes", { project: "fx", subject: `${BUILDER}|wake:msg`, kind: "action:poke", episode_key: ep })).toMatchObject({ state: "done", result: "delivered or being sent already" });
     expect(row(s, id)).toMatchObject({ delivered_at: null, sending_at: T });
     await again.tick(T + DOUBT_S);
     expect(row(s, id)).toMatchObject({ delivered_at: T + DOUBT_S, sending_at: null });

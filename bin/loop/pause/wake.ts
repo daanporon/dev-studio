@@ -27,6 +27,8 @@
 // studioReady(), not observed_workers (the worktree's state may be a ds-loop pane's), and the limit
 // dialog is looked for on that handle's own screen. The action's payload carries the handle.
 // opts.payload adds fields to the poke's payload (U45: the message ids the poke delivers).
+// The action's subject is wakeSubject(member, reason): one pending action per reason, so a wake never
+// replaces a waiting wake of another reason; the poke fulfiller types one of them per member per tick.
 import { memberIn } from "../messages/cards.ts";
 import type { Action, TickCtx } from "../core/plugins.ts";
 import type { Row, Store } from "../core/store.ts";
@@ -71,6 +73,8 @@ export function pokeAsk(reason: string): string {
   };
   return ask[reason] ?? (reason.startsWith("pr") ? "The poke told it about a change on its PR." : `The poke was a "${reason}" nudge from the loop.`);
 }
+export const wakeSubject = (member: string, reason: string): string => `${member}|wake:${reason}`;
+
 export function wake(ctx: TickCtx, member: string, text: string, reason: string, episode: string, opts: { allowLimited?: boolean; allowWorking?: boolean; cap?: number; gapS?: number; handle?: string; payload?: Record<string, unknown> } = {}): Wake {
   const { store, now: t } = ctx;
   const skip = (status: WakeStatus): Wake => ({ status, actions: [] });
@@ -121,6 +125,6 @@ export function wake(ctx: TickCtx, member: string, text: string, reason: string,
     store.upsert("episodes", key, { squad, episode_key: episode, count: n, state: "poking", next_at: t + (opts.gapS ?? pokeGap() * 2 ** (n - 1)), source: "loop", observed_at: t,
       ...(fresh ? { started_at: t, ended_at: null } : {}) });
     ctx.poked.add(member);
-    return { status: "sent", actions: [{ project, squad, member, subject: member, kind: "poke", episode: `${reason}:${episode}#${n}`, payload: { ...opts.payload, text, reason, attempt: n, ...(opts.handle ? { handle: opts.handle } : {}) } }] } satisfies Wake;
+    return { status: "sent", actions: [{ project, squad, member, subject: wakeSubject(member, reason), kind: "poke", episode: `${reason}:${episode}#${n}`, payload: { ...opts.payload, text, reason, attempt: n, ...(opts.handle ? { handle: opts.handle } : {}) } }] } satisfies Wake;
   });
 }

@@ -78,6 +78,8 @@ describe("phases", () => {
   test("a Builder idle for under the quiet window is not phased", () => none((s) => s.upsert("observed_workers", { project: "fx", wt: WT }, { since: T - 30 })));
   test("a Builder with an undelivered poke is not phased", () => none((s) =>
     s.db.run("INSERT INTO deliveries (project, squad, member, kind, text, tries, state, at) VALUES ('fx', 'demo', ?, 'poke', 'PR 93 has a failing check', 1, 'accepted', ?)", [WT, T - 5])));
+  test("a Builder with a pending wake poke is not phased", () => none((s) =>
+    s.upsert("episodes", { project: "fx", subject: `${WT}|wake:pr`, kind: "action:poke" }, { episode_key: "pr:1#1", state: "pending", next_at: T + 600, source: "loop", observed_at: T })));
   test("a Builder with an unread message is not phased", () => none((s) => s.upsert("observed_workers", { project: "fx", wt: WT }, { unread: 1 })));
   test("a unit with no PR is not phased", () => none((s) => s.db.run("UPDATE units SET pr = NULL WHERE project = 'fx' AND slug = ?", [U2])));
   test("a unit whose PR is not open is not phased", () => none((s) => s.upsert("observed_prs", { project: "fx", ref: `demo/${U2}` }, { state: "MERGED" })));

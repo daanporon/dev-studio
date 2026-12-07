@@ -78,7 +78,7 @@ import { stopping } from "../squad/cancel.ts";
 // is poked once; the hung restart waits HUNG_MIN more), so a truly stuck command is not hidden. A skip writes no event and no card.
 //
 // U11 reports a poke that never landed by setting the poke action's episodes row
-// (subject = the worktree, kind `action:poke`) to state `failed`; a failed not-responding poke
+// (subject = wakeSubject(worktree, reason), kind `action:poke`) to state `failed`; a failed not-responding poke
 // escalates to the request at once, as the sweep's did.
 import { statSync } from "node:fs";
 import { paused } from "../pause/pause.ts";
@@ -87,7 +87,7 @@ import type { Row, Store } from "../core/store.ts";
 import { tailOf } from "../observers/state.ts";
 import { redact } from "../core/redact.ts";
 import { INTERRUPTED } from "../chat/turns.ts";
-import { wake } from "../pause/wake.ts";
+import { wake, wakeSubject } from "../pause/wake.ts";
 import { settledDispatch } from "./members.ts";
 import { RESTART_STUDIO, STUDIO_CARD_TITLE, STUDIO_FINE, studioBackend, studioView } from "../squad/studio.ts";
 import { memo } from "../capacity/walk-memo.ts";
@@ -230,9 +230,12 @@ export function builderQuestions(store: Store, project: string, squad: string, w
 }
 
 // True when the actuator marked this poke action (by its episode) as never landed.
-export function pokeFailed(store: Store, project: string, member: string, episode: string): boolean {
-  const r = store.get("episodes", { project, subject: member, kind: "action:poke" });
-  return r?.episode_key === episode && r.state === "failed";
+export function pokeFailed(store: Store, project: string, member: string, reason: string, episode: string): boolean {
+  // The bare member is the subject a row from before wakeSubject() has.
+  return [wakeSubject(member, reason), member].some((subject) => {
+    const r = store.get("episodes", { project, subject, kind: "action:poke" });
+    return r?.episode_key === episode && r.state === "failed";
+  });
 }
 
 // The same episode as `prev` (a row's episode_key). A row the sweep wrote (import-markers) keys
@@ -673,7 +676,7 @@ class Pass {
     const row = this.store.get("episodes", k), same = this.same(row, ep);
     const n = same ? Number(row!.count ?? 0) : 0;
     if (same && (row!.state === "failed" || n === -1)) return false;
-    if (n > 0 && pokeFailed(this.store, this.project, wt, `${reason}:${ep}#${n}`)) {
+    if (n > 0 && pokeFailed(this.store, this.project, wt, reason, `${reason}:${ep}#${n}`)) {
       this.store.upsert("episodes", k, { state: "failed", observed_at: this.now });
       return false;
     }
