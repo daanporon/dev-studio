@@ -104,15 +104,20 @@ export function loginExit(folder: string): number | null {
   } catch { return null; }
 }
 
-/** A login folder's state: its credentials file there, its login id (once there), the login command's exit. */
-export type FolderCheck = { creds: boolean; login_id: string | null; exit: number | null };
+/** A login folder's state: logged in (kind.hasLogin), its login id (once there), the login command's exit. */
+export type FolderCheck = { creds: boolean; login_id: string | null; exit: number | null; unknown?: true };
 /** `folder`'s login as `kind` reads it; `after` runs the kind's afterLogin once the credentials are there. The
  *  account-add fulfiller reads main's folders with it and a side host answers `account.check` with it (U20). */
 export function folderCheck(kind: AccountKind, folder: string, after: boolean, env: Env = process.env): FolderCheck {
-  const creds = existsSync(join(folder, kind.credentialsFile));
+  // The exit first: once the login command has ended, a cached "no login" from before it must not count.
+  const exit = loginExit(folder);
+  const has = kind.hasLogin(folder, env, exit !== null), creds = has === true;
   if (creds && after) kind.afterLogin?.(folder, env);
-  return { creds, login_id: creds ? kind.loginId(folder, false, env) : null, exit: loginExit(folder) };
+  return { creds, login_id: creds ? kind.loginId(folder, false, env) : null, exit, ...(has === null ? { unknown: true as const } : {}) };
 }
+
+/** Why a login the Keychain holds cannot be moved or copied. */
+export const KEYCHAIN_MOVE = "on macOS this login is in the Keychain under the folder's path: log in again in the new folder (`ds account add`)";
 
 /** The file that records which `ds account move` request copied a folder in (U8). */
 export const MOVE_MARKER = ".ds-account-move";
@@ -150,6 +155,10 @@ export function removeMovedCopy(to: string, id: number | string): boolean {
   return true;
 }
 
+/** Why a relogin cannot swap a Keychain login into `folder`, and what to do instead. */
+export const keychainRelogin = (folder: string, system: boolean): string =>
+  `on macOS this login is in the Keychain under the folder's path: log in there directly (\`${system ? "" : `CLAUDE_CONFIG_DIR='${folder}' `}claude auth login\`)`;
+
 // Write `text` to `file` whole or not at all: a temp file beside it (mode 0600), then a rename. A link at `file` is
 // followed, so the file it names is replaced and the link stays.
 function writeAtomic(file: string, text: string): void {
@@ -176,6 +185,7 @@ const readObject = (file: string): Record<string, unknown> | null => {
  *  of that file kept. `from` is only read; a login file of `to` that is there but no JSON object throws before
  *  anything is written. The caller has checked that both are the same login. */
 export function swapLogin(kind: AccountKind, from: string, to: string, system: boolean, env: Env = process.env): void {
+  if (kind.keychain?.(from, env)) throw new Error(keychainRelogin(to, system));
   const creds = readFileSync(join(from, kind.credentialsFile), "utf8");
   let merged: { file: string; text: string } | null = null;
   const fresh = kind.loginFile ? readObject(kind.loginFile.path(from, false, env)) : null;

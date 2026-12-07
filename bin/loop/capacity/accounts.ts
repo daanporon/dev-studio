@@ -24,6 +24,7 @@
 // (credits.ts clearCredits, one `account_credits_cleared` event), even when it was not disabled. So does
 // a live login hold (claude-login-ended U2: login.ts clearLogin, one `account_login_cleared` event).
 import { existsSync } from "node:fs";
+import { KEYCHAIN_MOVE, keychainRelogin } from "../../lib/account-folder.ts";
 import { join } from "node:path";
 import { now, type FactRow, type Row, type Store } from "../core/store.ts";
 import { accountFolder, type AccountRow } from "../../lib/account-dirs.ts";
@@ -315,7 +316,10 @@ export function moveProblem(store: Store, agent: string, account: string, force:
   if (row.source === "ds") return `${agent}:${account} is already in dev-studio's folder (${accountFolder(row as AccountRow, env)})`;
   if (row.source !== "orca") return `${agent}:${account} is not in the list (no source yet: wait for the next accounts refresh)`;
   const folder = accountFolder(row as AccountRow, env);
-  if (!existsSync(join(folder, ".credentials.json"))) return `${folder} holds no .credentials.json: nothing logged in to move`;
+  if (!existsSync(join(folder, ".credentials.json"))) {
+    const kc = findKind(agent)?.keychain?.(folder, env);
+    return kc && kc.state !== "no" ? KEYCHAIN_MOVE : `${folder} holds no .credentials.json: nothing logged in to move`;
+  }
   const users = accountMembers(store, agent, account);
   if (users.length) return `${agent}:${account} is in use by ${users.join(", ")}; move it once they are off it (disable it, then wait for them to switch at their restart)`;
   if (row.orca_listed && !force) return `Orca still lists ${agent}:${account}: ${ROTATION}. Remove it in Orca first, or pass --force to keep both and accept that risk`;
@@ -364,6 +368,8 @@ export function reloginTarget(store: Store, agent: string, account: string, env:
   if (row?.removed_at != null) return { error: `${agent}:${account} was removed` };
   if (!system && !row?.source) return { error: `no ${agent} account '${account}' (ds account list)` };
   const folder = accountFolder((row ?? { agent, account, config_dir: null, source: "system" }) as AccountRow, env);
+  // The new login would land in the Keychain under the scratch folder's path, which the swap cannot move.
+  if (kind.keychain?.(folder, env)) return { error: keychainRelogin(folder, system) };
   const label = accountLabel(store, agent, account);
   const loginId = (row?.login_id ? String(row.login_id) : null) ?? kind.loginId(folder, system, env);
   if (!loginId) return { error: `cannot check which login this is: ${label} has no known login id` };

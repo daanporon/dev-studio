@@ -3,6 +3,7 @@
 // URL and a one-time code, waits for the approval and writes `auth.json` in the folder. The login id is
 // `auth.json`'s `tokens.account_id` (Codex's `TokenData`, codex-rs/login/src/token_data.rs: the ChatGPT account
 // id); nothing else is read from that file. An API-key login has no id.
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { jsonField } from "./claude.ts";
 import type { AccountKind, Env } from "./index.ts";
@@ -29,6 +30,7 @@ export const codex: AccountKind = {
   // ~/.codex/sessions for the rollout observer; auth.json and the sqlite state stay per folder.
   links: ["config.toml", "hooks.json", "skills", "prompts", "plugins", "rules", "sessions"],
   credentialsFile: "auth.json",
+  hasLogin: (folder, env) => existsSync(join(folder, "auth.json")),
   loginId: (folder) => jsonField(join(folder, "auth.json"), ["tokens", "account_id"]),
   login: {
     command: ["codex", "login", "--device-auth"],

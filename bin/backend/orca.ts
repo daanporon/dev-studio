@@ -15,6 +15,7 @@ import { agentLine, trustFolder } from "../loop/drivers/agent-launch.ts";
 import { bashQ, claudeLine, claudeModelArgs, claudeResumeArgs, claudeSettings, markTrusted, orcaData, systemJsonDir, utf8Locale, type ClaudeConfig, type LaunchLine } from "../loop/drivers/claude-launch.ts";
 import { defaultAccount, folderOf, knownFolders, listAccounts, type AccountRow } from "../lib/account-dirs.ts";
 import { jsonField } from "../lib/account-kinds/claude.ts";
+import { claudeCredentials } from "../lib/account-kinds/claude.ts";
 import { findKind, KINDS, kindEnv, kindOf } from "../lib/account-kinds/index.ts";
 import { darwinReader, isUnknown } from "../loop/io/proc.ts";
 import type { DarwinProc } from "../loop/io/proc-darwin.ts";
@@ -954,13 +955,14 @@ export function claudeLimits(d: unknown, now: number): Record<string, unknown> {
  *  token that has not expired by its own expiresAt is `refused` (the endpoint said no; the login is fine).
  *  `resets` and `limits` are the account's free-resets and usage-limits JSON from the same answer, or null
  *  when there was no readable answer (the last one read stays). */
-/** An account's OAuth access token and its expiresAt (ms, "" when absent) from `<home>/.credentials.json`;
- *  `tok` is "" when there is none. `ended` is true when Claude Code ended the login: `claudeAiOauth.loginEnded`
+/** An account's OAuth access token and its expiresAt (ms, "" when absent) from `<home>/.credentials.json`, or on
+ *  macOS its Keychain entry (claudeCredentials); `tok` is "" when there is none. `ended` is true when Claude Code ended the login: `claudeAiOauth.loginEnded`
  *  is a non-empty string, or `claudeAiOauth` is there with an empty access token and an empty refresh token.
  *  Only those three fields are read; the refresh token's value is never kept or printed. */
-function claudeToken(home: string): { tok: string; exp: string; ended: boolean } {
+export function claudeToken(home: string, env: Env): { tok: string; exp: string; ended: boolean } {
   let cred: any;
-  try { cred = docs(readFileSync(`${home}/.credentials.json`, "utf8"))[0]; } catch { cred = undefined; }
+  const c = claudeCredentials(home, env);
+  try { cred = c.state === "yes" ? docs(c.json)[0] : undefined; } catch { cred = undefined; }
   let tok = "", exp = "", ended = false;
   try { const t = idx(idx(cred, "claudeAiOauth"), "accessToken"); tok = truthy(t) ? raw(t) : ""; } catch { tok = ""; }
   try { const x = idx(idx(cred, "claudeAiOauth"), "expiresAt"); exp = truthy(x) ? raw(x) : ""; } catch { exp = ""; }
@@ -988,7 +990,7 @@ async function claudeCurl(ctx: Ctx, tok: string, url: string, extra: string[], s
 async function usageFetch(ctx: Ctx, home: string): Promise<{ row: string; resets: string | null; limits: string | null }> {
   const unknown = "-\t-\t-\t-", expired = "-\t-\t-\t-\texpired", refused = "-\t-\t-\t-\trefused", now = nowS(ctx.env);
   const only = (row: string) => ({ row, resets: null, limits: null });
-  const { tok, exp } = claudeToken(home);
+  const { tok, exp } = claudeToken(home, ctx.env);
   if (!tok) return only(unknown);
   if (tokenExpired(exp, now)) return only(expired);
   // `cedar_ember=1` adds the free-reset grants to the same answer (`skip_spend=1`: no spend figures); the
@@ -1258,7 +1260,7 @@ export async function accountUsage(ctx: Ctx): Promise<void> {
     const home = accountHome(env, id);
     // An ended login is read from the credentials file before the cache: it needs no usage call, replaces any
     // old figures, and a cached `login ended` row is dropped once the file has a token again.
-    if (claudeToken(home).ended) {
+    if (claudeToken(home, env).ended) {
       const ended = `-\t-\t-\t-\tlogin ended · ${id === "system" ? "default config" : `CLAUDE_CONFIG_DIR=${home}`}`;
       cache(f, ended);
       ctx.out(`claude\t${id}\t${ended}\n`);
@@ -1335,7 +1337,7 @@ function claudeOrg(env: Env, id: string, home: string): string {
  *  null = no answer (in doubt). */
 async function claudeResetUse(ctx: Ctx, id: string, grant: string, key: string): Promise<[ResetOutcome, string] | null> {
   const home = accountHome(ctx.env, id);
-  const { tok, exp } = claudeToken(home);
+  const { tok, exp } = claudeToken(home, ctx.env);
   if (!tok) return ["failed", "no login token"];
   if (tokenExpired(exp, nowS(ctx.env))) return ["failed", "login expired"];
   const org = claudeOrg(ctx.env, id, home);
