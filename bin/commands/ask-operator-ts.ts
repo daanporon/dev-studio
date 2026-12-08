@@ -10,9 +10,9 @@ import { linkWt } from "../link/split.ts";
 import { alt, interp, truthy } from "./watch-ts";
 import { LABEL_FORM, PLAIN_HEADING, PLAIN_LABELS, REVISION_LABELS, approvedCopyPath, planRevisions, plainSection } from "../lib/plan-plain";
 
-export const help = `<state-file> <id> <asker> <true|false> --title "<~8 words>" --question "<markdown>" --option "<label>" "<what happens>" … --recommend <n|label> --why "<why>" [--unit <slug>] [--pr <n>] [--doc <path>] [--follows <id> --because "<one line>" | --separate] — raise a question to the operator (ask-operator.sh)`;
+export const help = `<state-file> <id> <asker> <true|false> --title "<~8 words>" --question "<markdown>" --option "<label>" "<what happens>" … --recommend <n|label> --why "<why>" [--unit <slug>] [--pr <n> | --no-pr] [--doc <path>; a plan-* id with a *-plan.md doc asks for plan approval] [--follows <id> --because "<one line>" | --separate] — raise a question to the operator (ask-operator.sh)`;
 
-const USAGE = 'usage: ask-operator.sh <state-file> <id> <asker> <true|false> --title "<~8 words>" --question "<markdown>" --option "<label>" "<what happens>" --option … --recommend <n|label> --why "<why>" [--unit <slug>] [--pr <n>] [--doc <path>] [--follows <id> --because "<one line>" | --separate] [--picker <tool_use_id> <transcript_path> <true|false> [--permission <tool> <helper-agent|""> <shown-text> <cwd>]]';
+const USAGE = 'usage: ask-operator.sh <state-file> <id> <asker> <true|false> --title "<~8 words>" --question "<markdown>" --option "<label>" "<what happens>" --option … --recommend <n|label> --why "<why>" [--unit <slug>] [--pr <n> | --no-pr] [--doc <path>; plan approval: id plan-<short> and --doc <…-plan.md>] [--follows <id> --because "<one line>" | --separate] [--picker <tool_use_id> <transcript_path> <true|false> [--permission <tool> <helper-agent|""> <shown-text> <cwd>]]';
 
 const arr = (v: any): any[] => (Array.isArray(v) ? v : []);
 const isLeadOrBuilder = (a: string): boolean => a === "lead" || a === "builder" || a.startsWith("builder-");
@@ -47,7 +47,7 @@ async function main(argv: string[]): Promise<number> {
   const [STATE, ID, ASKER, BLOCKING] = argv;
   let rest = argv.slice(4);
   if (BLOCKING !== "true" && BLOCKING !== "false") bad(`blocking must be true or false, got '${BLOCKING}'`);
-  let TITLE = "", UNIT = "", PR = "", PR_EXPLICIT = false, PICKER_TID = "", PICKER_TPATH = "", PICKER_ANS = "", DOC = "";
+  let TITLE = "", UNIT = "", PR = "", PR_EXPLICIT = false, NO_PR = false, PICKER_TID = "", PICKER_TPATH = "", PICKER_ANS = "", DOC = "";
   let PERMISSION: Record<string, string> | null = null;
   const CHOICES: { label: string; does: string }[] = [];
   let Q = "", SUG = "", WHY = "", OPTS = "";
@@ -88,6 +88,7 @@ async function main(argv: string[]): Promise<number> {
         if (PR) bad(`one question per PR: a second --pr (${rest[1]}) is refused — ask about #${PR} here and raise ${rest[1]} as its own question`);
         PR = rest[1]; rest = rest.slice(2);
       }
+      else if (a === "--no-pr") { NO_PR = true; rest = rest.slice(1); }
       else if (a === "--doc") {
         if (!(rest.length >= 2 && rest[1] !== "")) bad("--doc needs a path");
         DOC = rest[1]; rest = rest.slice(2);
@@ -131,6 +132,7 @@ async function main(argv: string[]): Promise<number> {
     [Q, SUG, WHY] = rest; OPTS = rest[3] ?? "";
   }
   const HEAD = TITLE || Q; // what the card note, receipt and reply show
+  if (NO_PR && PR_EXPLICIT) bad("--pr and --no-pr together: a question is about a PR or it is not");
   if (FOLLOWS && SEPARATE) bad("--follows and --separate together: a question continues one or is separate");
   if (FOLLOWS && !BECAUSE) bad('--follows needs --because "<one line: what the operator said that moved it on>"');
   if (BECAUSE && !FOLLOWS) bad("--because goes with --follows");
@@ -160,7 +162,7 @@ async function main(argv: string[]): Promise<number> {
     const isBuilder = ASKER === "builder" || ASKER.startsWith("builder-");
     const fix = (why: string): string => isBuilder
       ? `${base}; #${pr} ${why} — fix it in your unit, and if the cause is outside your unit tell your Lead: ~/.dev-studio/bin/role/send-role.sh ${topic} lead "<subject>" "<body>"`
-      : `${base}; #${pr} ${why} — its Builder fixes it first: ~/.dev-studio/bin/role/send-role.sh ${topic} builder-${slug} "<subject>" "<body>"; if the operator must decide, ask about the unit with --unit ${slug} and no PR number in --title or --question`;
+      : `${base}; #${pr} ${why} — its Builder fixes it first: ~/.dev-studio/bin/role/send-role.sh ${topic} builder-${slug} "<subject>" "<body>"; if the operator must decide, ask about the unit with --unit ${slug} and no PR number in --title`;
     if (open) refuse(`${base}; #${pr} already has its question on the board as ${interp(open.id)} — nothing to post, the operator answers it there`);
     let msg = "";
     if (pr && unit && existsSync(STATE)) {
@@ -181,24 +183,23 @@ async function main(argv: string[]): Promise<number> {
     return arr(j?.units).some((u) => interp(u?.pr) === pr && alt(u?.status, "") !== "done" && alt(u?.status, "") !== "cancelled");
   };
 
-  if (!PR) {
-    // U86: a PR reference in the title or question (`#<n>` not glued to an identifier, or `/pull/<n>`).
+  if (!PR && !NO_PR) {
+    // U86: a PR reference in the title (`#<n>` not glued to an identifier, or `/pull/<n>`). The question body
+    // is context: a PR named there does not tie the question to it. The old form has no title: its question is the headline.
     const found: string[] = [];
-    for (const line of `${TITLE}\n${Q}`.split("\n")) {
-      for (const m of line.matchAll(/(^|[^A-Za-z0-9_.])#[0-9]+|\/pull\/[0-9]+/g)) found.push(...(m[0].match(/[0-9]+/g) ?? []));
-    }
+    for (const m of HEAD.matchAll(/(^|[^A-Za-z0-9_.])#[0-9]+|\/pull\/[0-9]+/g)) found.push(...(m[0].match(/[0-9]+/g) ?? []));
     const refs = [...new Set(found)].sort();
     if (refs.length === 1) PR = refs[0];
     else if (refs.length > 1 && !PICKER_TID) {
       // a mirrored picker is already open: not a PR question, however many it names
       if (isLeadOrBuilder(ASKER)) {
         if (refs.some((r) => isUnitPr(r))) await refuseLoopPr(refs);
-      } else bad(`one question per PR: this question names ${refs.map((r) => "#" + r).join(" ")} — ask about one PR per question (add --pr <n> to be explicit)`);
+      } else bad(`one question per PR: the title names ${refs.map((r) => "#" + r).join(" ")} — ask about one PR per question (--pr <n> to be explicit, --no-pr when it is about none)`);
     }
   }
 
   // The loop asks PR questions: an explicit --pr from a Builder or Lead is refused; a PR named in the
-  // text only when it is one of this squad's unit PRs.
+  // title only when it is one of this squad's unit PRs.
   if (PR && !PICKER_TID && isLeadOrBuilder(ASKER)) {
     if (PR_EXPLICIT || isUnitPr(PR)) await refuseLoopPr([PR]);
     PR = "";
@@ -268,15 +269,15 @@ async function main(argv: string[]): Promise<number> {
     threaded = { follows: FOLLOWS, thread: [...arr(old.thread), step].slice(-THREAD_MAX) };
   } else if (reasked?.follows) threaded = { follows: reasked.follows, thread: arr(reasked.thread) };
 
-  // U3: a linked document (--doc), or for a plan-* question the plan found by the id rule; a plan ask needs the plain section.
-  let DOC_PATH = "", plainLines: { label: string; text: string }[] = [], revLines: { label: string; text: string }[] = [], revNum = 0;
+  // U3: a linked document (--doc). A plan approval is a plan-* question whose --doc is a plan file (`*-plan.md`);
+  // it needs the plain section. The id alone makes no approval: `plan-shape` is an ordinary question.
+  let DOC_PATH = "", plainLines: { label: string; text: string }[] = [], revLines: { label: string; text: string }[] = [], revNum = 0, planApproval = false;
   {
     const real = realpathSync(STATE);
     const dir = dirname(real); // …/<label>/squads
     const label = basename(dirname(dir));
     const root = dirname(dirname(dir)); // the real state root
     const topic = basename(real, ".json");
-    const isPlan = ID.startsWith("plan-");
     let docFile = "";
     if (DOC) {
       let rp = "";
@@ -285,14 +286,15 @@ async function main(argv: string[]): Promise<number> {
       const okDir = dirname(rp) === join(realpathSync(root), label, "squads") || dirname(rp) === join(realpathSync(root), label, "archive");
       if (!(rp.endsWith(".md") && statSync(rp).isFile() && okDir)) refuse(`--doc must be an existing .md file directly in ${where} (got ${DOC})`);
       docFile = rp;
-    } else if (isPlan && ID.length > 5) {
+    } else if (ID.startsWith("plan-") && !PICKER_TID) {
+      // The id names a plan beside the state file: likely an approval ask that forgot --doc.
       const cand = join(dir, `${topic}-${ID.slice(5)}-plan.md`);
-      if (!existsSync(cand)) refuse(`${ID}: the plan is not found — expected ${cand} (<topic>-<short>-plan.md beside the state file), or pass --doc <plan-path>`);
-      docFile = cand;
+      if (existsSync(cand)) writeErr(`ask-operator: ${ID} is asked as an ordinary question — to ask for plan approval, ask it again with --doc ${cand}\n`);
     }
     if (docFile) {
       DOC_PATH = relative(realpathSync(root), docFile);
-      if (isPlan) {
+      if (ID.startsWith("plan-") && docFile.endsWith("-plan.md")) {
+        planApproval = true; // recorded on the entry: the board and ds review-input read it, not the id
         const sec = plainSection(readFileSync(docFile, "utf8"));
         if (!sec) return refuse(`${ID}: the plan ${basename(docFile)} has no "## ${PLAIN_HEADING}" section — add it near the top with the five lines ${PLAIN_LABELS.map((l) => `- **${l}:**`).join(" ")} (conventions/plan-shape.md), then ask again`);
         if (sec.missing.length) refuse(`${ID}: the "## ${PLAIN_HEADING}" section of ${basename(docFile)} is missing ${sec.missing.map((l) => `- **${l}:**`).join(", ")} — add them, one per line like ${LABEL_FORM("What you get")} (conventions/plan-shape.md), then ask again`);
@@ -327,6 +329,7 @@ async function main(argv: string[]): Promise<number> {
   if (PICKER_TID) picker = { source: "picker", tool_use_id: PICKER_TID, transcript_path: PICKER_TPATH, picker_answerable: PICKER_ANS === "true", ...PERMISSION };
   if (UNIT) picker = { ...picker, unit: UNIT };
   picker = { ...picker, ...threaded };
+  if (planApproval) picker = { ...picker, plan_approval: true };
   {
     const rc = await ss([STATE, "enqueue-question", ID, ASKER, BLOCKING, Q, wt, SUG, WHY, OPTS, TITLE, JSON.stringify(CHOICES), JSON.stringify(picker), PR, DOC_PATH]);
     if (rc !== 0) return rc; // wt: resolve clears its note

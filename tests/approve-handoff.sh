@@ -17,7 +17,7 @@ A="$ROOT/bin/role/approve-handoff.sh"
 pass=0; fail=0
 eq() { if [ "$2" = "$3" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "  FAIL: $1 (want $3, got $2)" >&2; fi; }
 
-mkstate() { printf '{"status":"waiting-on-you","waiting_on_you":[{"id":"plan-x","asker":"thinker","blocking":true,"question":"Approve?"}],"approved_plans":[],"units":[]}' > "$1"; }
+mkstate() { printf '{"status":"waiting-on-you","waiting_on_you":[{"id":"plan-x","asker":"thinker","blocking":true,"question":"Approve?","plan_approval":true}],"approved_plans":[],"units":[]}' > "$1"; }
 goodplan() { printf '# T\n\n- U1 -- alpha work -- deps: none -- Tier: standard\n- U2 -- beta work -- deps: U1 -- Tier: hard\n' > "$1"; }
 
 # Usage errors refuse without touching anything.

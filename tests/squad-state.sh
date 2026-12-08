@@ -1680,5 +1680,12 @@ check "..names the bad slug and what a slug is" "1" "$(grep -c "is not a unit sl
 check "good u<n> and ad-hoc slugs still add" "0 0 u1-ok,u3-good-slug,fix-flake" "$rc1 $rc2 $("$SS" "$g" get | jq -r '[.units[].slug]|join(",")')"
 check "usage has no <file> after a command" "0" "$("$SS" 2>&1 | grep -cE '^  [a-z-]+ +<file>')"
 
+# The resolve guard holds for a plan approval, not for every plan- id: the record, or an older plan-file doc_path.
+pg="$(mktemp -d)/pg.json"
+printf '{"status":"running","waiting_on_you":[{"id":"plan-shape","asker":"thinker","question":"Which shape?"},{"id":"plan-rec","asker":"thinker","question":"Approve?","plan_approval":true},{"id":"plan-old","asker":"thinker","question":"Approve?","doc_path":"p/squads/pg-old-plan.md"}]}' > "$pg"
+rcs=""; for id in plan-shape plan-rec plan-old; do DS_MEMBER=p/pg/lead "$SS" "$pg" resolve-question "$id" >/dev/null 2>&1; rcs="$rcs$? "; done
+check "the Lead resolves an ordinary plan- question, not an approval" "0 1 1 " "$rcs"
+check "..and both approvals stay open" "plan-rec,plan-old" "$(jq -r '[.waiting_on_you[].id]|join(",")' "$pg")"
+
 echo "squad-state: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

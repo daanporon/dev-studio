@@ -76,7 +76,7 @@ function seed(s: Store) {
   poke("shop", "beta", "lead-beta", "msg", 3, T - DAY);
   poke("tool", "alpha", "lead-alpha", "old", 9, PREV - DAY);
   const ask = (project: string, squad: string, id: string, asked: number, answered: number | null, via: string | null, blocking = 1) =>
-    ins("questions", { id, project, squad, question: id, blocking, asked_at: asked, status: answered ? "answered" : "open", answered_at: answered, answered_via: via });
+    ins("questions", { id, project, squad, question: id, doc: id.startsWith("plan-") ? { id, plan_approval: true } : { id }, blocking, asked_at: asked, status: answered ? "answered" : "open", answered_at: answered, answered_via: via });
   ask("tool", "alpha", "plan-alpha", T - DAY - H, T - DAY + H, "board");          // blocking, 2h
   ask("tool", "alpha", "q-open", T - DAY - 100, null, null);
   ask("tool", "alpha", "q-fast", T - 2 * DAY, T - 2 * DAY + 600, "terminal");     // blocking, 10min

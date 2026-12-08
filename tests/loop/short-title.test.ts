@@ -6,11 +6,11 @@ describe("shortTitle", () => {
   test("a plan question reads Approve plan: <x>?", () => {
     expect(shortTitle(
       "Plan ready for your approval: /home/x/state/acme/squads/u4-suspend-offboard-build-plan.md — Planning route: hard, first …",
-      "plan-build",
+      { id: "plan-build", doc_path: "acme/squads/u4-suspend-offboard-build-plan.md" },
     )).toBe("Approve plan: build?");
   });
   test("a plan id with dashes keeps the suffix", () => {
-    expect(shortTitle("Plan ready for your approval: /home/x/state/acme/squads/u4-offboard-plan.md …", "plan-u4-offboard")).toBe(
+    expect(shortTitle("Plan ready for your approval: /home/x/state/acme/squads/u4-offboard-plan.md …", { id: "plan-u4-offboard", plan_approval: true })).toBe(
       "Approve plan: u4-offboard?",
     );
   });
