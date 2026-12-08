@@ -20,7 +20,10 @@
 //           quiet for stale_repoke_min after the first poke (no check running, worktree under 5% CPU)
 //           gets the second; quiet is idle/done, or Orca's `working` that liveness's atPrompt reads as
 //           at its prompt (transcript still, only a background task open), timed from its last write
-//   U179    a unit PR waiting on required:<context> alone, none of them a human gate (isHumanGate /
+//   ds-feedback-triage-plan U9: a dispatched unit with a running hold (squad/running-hold.ts) is skipped like
+//           one waiting for a ruling: from step 9 on its episodes end and it gets no poke, Lead request,
+//           alert, merge or PR question until the hold is released
+//   U179   a unit PR waiting on required:<context> alone, none of them a human gate (isHumanGate /
 //           human_checks keep the pr-question path), unless the ship mode is local-only: once the wait
 //           is required_wait_min (15; 0 = off) old and the Builder has been idle that long, one
 //           required-wait poke (post it if your ship step does, else ask the Lead); required_wait_min
@@ -98,6 +101,7 @@ import { onContract } from "../squad/backend.ts";
 import { finishOf } from "../squad/finish-read.ts";
 import { UPDATE_FAILED } from "../fulfil/update-branch.ts";
 import { debriefOn } from "../squad/archive-debrief.ts";
+import { runningHold } from "../squad/running-hold.ts";
 
 const MERGE_TRIES = 3;
 // U249: GitHub's own word on the PR: the observer's autoMergeRequest is null (key present, value null).
@@ -332,7 +336,9 @@ export function run(ctx: TickCtx): Action[] {
     const contract = onContract(store, project, topic);
     const units = () => store.db.query("SELECT rowid AS _rowid, * FROM units WHERE project = ? AND squad = ? ORDER BY ord IS NULL, ord, id").all(project, topic) as Row[];
     // U160: `hold` keeps a planned unit quiet; a unit dispatched by hand despite it is only held back by a blocking question (U28/#273).
-    const waitingForRuling = (u: Row, questions = waiting(store, project, topic)) => (u.status !== "dispatched" && !!u.hold) || !!blockingForUnit(questions.map(entryOf), String(u.slug));
+    // ds-feedback-triage-plan U9: a running hold (set-unit-hold on a dispatched unit, squad/running-hold.ts) keeps it quiet too.
+    const waitingForRuling = (u: Row, questions = waiting(store, project, topic)) => (u.status !== "dispatched" && !!u.hold) || !!runningHold(u)
+      || !!blockingForUnit(questions.map(entryOf), String(u.slug));
     const end = (row: Row | null) => { if (row) store.db.run("DELETE FROM episodes WHERE id = ?", [Number(row.id)]); };
     const ev = (u: Row, payload: Row): Ctx => ({ project, squad: topic, unit: String(u.slug), member: (u.builder_wt as string) || null, payload });
     // The unit's Builder has finished (it ran finish-unit, sits in babysit, or stopped at its prompt).

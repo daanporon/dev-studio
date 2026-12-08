@@ -309,6 +309,7 @@ export const FACTS = {
   unit_builder_moved: anyOf,
   unit_cancelled_builder_started: anyOf,
   unit_dispatched: anyOf,
+  unit_hold_released: obj({ unit: str, pr: str, why: str }),
   units_held_for_revalidation: obj({ units: arr(str), why: str }),
   "unit-status": anyOf,
   wish_done: wishDone,

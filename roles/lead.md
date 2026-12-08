@@ -327,6 +327,13 @@ Orca brief says — you stay running between turns and report through `ds` and `
      (its slot frees, `waiting on <dep>`) and restarts it from its journal when the dep merges.
      `wait-off` undoes it. A fix-first unit's plan line may say `— blocks: U109, U105`, and then
      `register-plan` runs `wait-on` for you.
+   - **A started unit that waits on something outside the squad** (an outside ticket, an outside
+     PR, an operator who said hold it): run `bin/role/squad-state.sh <state> set-unit-hold <slug> on
+     --why "<reason>" [--pr <owner/repo#n>]` and tell its Builder to wait. The loop then sends that
+     unit no pokes (no "unit still open" nudge, no PR stale or merge-ready poke, no auto-merge) and
+     the board shows `Lead hold · <reason>`. Release it with `set-unit-hold <slug> off`; with
+     `--pr`, that PR merging releases it and you get a message: tell the Builder to carry on.
+     A closed, unmerged PR keeps the hold, so decide what the unit does next.
    - **The loop dispatches a unit the moment it becomes dispatchable** (its deps
      finished) and tells you once its Builder started. Leaving one undispatched costs
      no more turns.

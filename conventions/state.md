@@ -68,7 +68,8 @@ Carries only the gaps Orca leaves:
   withdraws a queued loop-filed Builder whose unit stops being ready or whose plan loses its approval,
   and checks once more right before a spawn (`bin/loop/squad/queued-builder.ts`, event
   `builder_wish_withdrawn`). A started Builder is never touched. Releasing the hold wishes a fresh one.
-  `on` requires a non-empty reason and refuses dispatched, done and cancelled units.
+  `on` requires a non-empty reason and refuses done and cancelled units (a dispatched unit gets
+  `running_hold` instead, below).
   Repeating the same reason changes nothing; a different reason refuses. Release it with
   `squad-state.sh <file> set-unit-hold <slug> off`, which clears the hold and removes
   `hold_reason`. Releasing an unheld unit changes nothing. `register-plan` preserves a
@@ -77,6 +78,15 @@ Carries only the gaps Orca leaves:
   marks them `revalidated: true` and the next `register-plan` releases them; `set-unit-hold …
   off` releases one directly (`roles/thinker.md`, "After a resume"). Each command targets one unit; a Lead loops over its own units
   to hold or release a freeze.
+- `units[].running_hold` — `{ why, pr? }`: a started unit waiting on something outside the squad (an
+  outside ticket, an outside PR, an operator hold), set with `squad-state.sh <file> set-unit-hold <slug>
+  on --why "<text>" [--pr <owner/repo#n | PR URL>]` on a dispatched unit. It is not `hold`: the unit stays
+  dispatched and its Builder sits idle by order. While it is set the loop sends the unit no pokes (no idle
+  nudge or Lead report, no PR stale, news, merge-ready or PR-question step, no auto-merge), and the board
+  reads `waiting · Lead hold · <why>`. Release it with `set-unit-hold <slug> off`; with `pr`, that PR merging
+  releases it too and the Lead gets a message (`bin/loop/reconcilers/unit-holds.ts`, event
+  `unit_hold_released`); a closed, unmerged PR keeps it. The same reason and PR again changes nothing,
+  another refuses until `off`. Dropped when the unit leaves dispatched.
 - `approved_plans` / `revoked_plans` — the plans the operator approved (`approve-plan <plan>`,
   canonical paths; the loop dispatches a unit only once its plan is in the list), and the
   approvals taken back: `revoke-plan <plan> --why "<text>" [--keep-started]` removes the plan from

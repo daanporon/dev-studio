@@ -60,6 +60,7 @@ import { envInt } from "../core/tick.ts";
 import { ROOT } from "../core/store.ts";
 import { feedbackRepo } from "../feedback/post.ts";
 import { budgetBackAt, budgetOf, budgetShare, hasBudget, isRateLimit, pace, RESET_GRACE_S, rateLimitedBody, restRateLimit, type Rest, type RestLimit } from "../io/github-budget.ts";
+import { runningHold } from "../squad/running-hold.ts";
 
 export type GhResult = { code: number; stdout: string; stderr: string };
 export type Gh = (query: string) => Promise<GhResult>;
@@ -575,23 +576,28 @@ export function targets(store: Store, at: number, resolve = repoOf): Target {
   // The PRs open dependency waits name (U119), whichever unit owns them or if none does: each is
   // asked once for how it ended, so a merge releases the wait. A final row, or one the open page
   // still lists, needs no ask.
+  const watchRef = (project: string, given: string) => {
+    const m = given.match(/^([^/#]+\/[^/#]+)#(\d+)$/);
+    if (!m) return;
+    const nwo = m[1] as Nwo, n = Number(m[2]), ref = `${nwo}#${n}`;
+    const row = store.get("observed_prs", { project, ref });
+    if (row && (row.detail === "missing" || row.state === "MERGED" || row.state === "CLOSED")) return;
+    add(nwo, project);
+    if (row && row.gone_at == null) return;
+    if (store.get("observed_github", { repo: nwo })?.ok_at == null) return;
+    t.lookup.add(`${project}|${ref}`);
+    if (!t.tracked.get(nwo)?.includes(n)) { if (!t.tracked.has(nwo)) t.tracked.set(nwo, []); t.tracked.get(nwo)!.push(n); }
+  };
   const waits = store.db.query("SELECT project, prerequisites FROM pause_intents WHERE source = 'dependency' AND cleared_at IS NULL AND prerequisites IS NOT NULL").all() as Row[];
   for (const w of waits) {
     let refs: { kind?: string; project?: string; ref?: string }[] = [];
     try { refs = JSON.parse(String(w.prerequisites)); } catch { continue; }
-    for (const p of refs) {
-      const m = p.kind === "pr" ? String(p.ref ?? "").match(/^([^/#]+\/[^/#]+)#(\d+)$/) : null;
-      if (!m) continue;
-      const project = String(p.project ?? w.project), nwo = m[1] as Nwo, n = Number(m[2]), ref = `${nwo}#${n}`;
-      const row = store.get("observed_prs", { project, ref });
-      if (row && (row.detail === "missing" || row.state === "MERGED" || row.state === "CLOSED")) continue;
-      add(nwo, project);
-      if (row && row.gone_at == null) continue;
-      if (store.get("observed_github", { repo: nwo })?.ok_at == null) continue;
-      t.lookup.add(`${project}|${ref}`);
-      if (!t.tracked.get(nwo)?.includes(n)) { if (!t.tracked.has(nwo)) t.tracked.set(nwo, []); t.tracked.get(nwo)!.push(n); }
-    }
+    for (const p of refs) if (p.kind === "pr") watchRef(String(p.project ?? w.project), String(p.ref ?? ""));
   }
+  // The outside PR a running hold waits on (ds-feedback-triage-plan U9, squad/running-hold.ts), the same way:
+  // its merge releases the hold (reconcilers/unit-holds.ts).
+  const held = store.db.query(`SELECT project, status, doc FROM units WHERE status = 'dispatched' AND doc LIKE '%"running_hold"%'`).all() as Row[];
+  for (const u of held) { const pr = runningHold(u)?.pr; if (pr) watchRef(String(u.project), pr); }
   const fb = feedbackIssues(store);
   if (fb) {
     // The feedback repo is read like any watched repo; with no squad on it, no project owns its PR rows.
