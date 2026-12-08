@@ -96,7 +96,7 @@ for bad in empty-list-labeled empty-selected-labeled empty-count-two empty-findi
   check "$bad retains review base" "$prior" "$(cat "$PB")"
 done
 # (U228: the roster is parsed in process, so the old jq-fault cases have no jq call left to fail.)
-for bad in swap-double-start swap-empty-dangling swap-no-dangling artifact-other-run wrong-scope-head missing-head-no-meta no-reviewers empty-roster missing-base wrong-base orphan-peer-mismatch orphan-peer-no-artifact orphan-dispatch-no-returns orphan-review-no-artifact orphan-review-empty-ts empty-no-input empty-selected verdicts-no-validate validator-infra-failure security-timeout security-bound security-silent security-fast-pass security-unrelated-peer security-prose-spoof learnings-unlisted learnings-missing-file learnings-empty-file learnings-wrong-file learnings-unreported learnings-cross-pair learnings-alias-empty learnings-alias-unreported agent-native-unlisted agent-native-missing-file agent-native-empty-file agent-native-outside-file agent-native-alias-outside agent-native-unreported structured-second-unreported folded-peer-unfolded folded-peer-wrong-provider folded-peer-missing-artifact folded-peer-unreported folded-peer-outside folded-peer-external-link folded-peer-lens-offroster folded-peer-lens-crossname folded-peer-lens-invalid-artifact roster-truncated roster-duplicate select-missing-count select-string-count abbrev-wrong-finish-head selected-blank selected-empty missing-failed-list null-failed-list string-failed-list missing-bound-list null-bound-list string-bound-list depth-mismatch metadata-head partial-cost missing-finish missing-validator malformed-log artifact-mismatch no-returns unselected-return unreported-return failed-returns bounded-returns missing-collection missing-returns malformed-returns wrong-finish-run wrong-finish-head focused-no-name focused-no-file focused-wrong-reviewer focused-no-findings focused-last-depth-mismatch focused-scope-full focused-scope-lite focused-mid-downgrade; do
+for bad in swap-double-start swap-empty-dangling swap-no-dangling artifact-other-run wrong-scope-head missing-head-no-meta no-reviewers empty-roster missing-base wrong-base orphan-peer-mismatch orphan-peer-no-artifact orphan-dispatch-no-returns orphan-review-no-artifact orphan-review-empty-ts empty-no-input empty-selected verdicts-no-validate validator-infra-failure security-timeout security-bound security-silent security-fast-pass security-unrelated-peer security-prose-spoof learnings-unlisted learnings-missing-file learnings-empty-file learnings-wrong-file learnings-unreported learnings-cross-pair learnings-alias-empty learnings-alias-unreported agent-native-unlisted agent-native-missing-file agent-native-empty-file agent-native-outside-file agent-native-alias-outside agent-native-unreported structured-second-unreported folded-peer-unfolded folded-peer-wrong-provider folded-peer-missing-artifact folded-peer-unreported folded-peer-outside folded-peer-external-link folded-peer-lens-offroster folded-peer-lens-crossname folded-peer-lens-invalid-artifact roster-truncated roster-duplicate select-string-count abbrev-wrong-finish-head selected-blank selected-empty missing-failed-list null-failed-list string-failed-list missing-bound-list null-bound-list string-bound-list depth-mismatch metadata-head partial-cost missing-finish missing-validator malformed-log artifact-mismatch no-returns unselected-return unreported-return failed-returns bounded-returns missing-collection missing-returns malformed-returns wrong-finish-run wrong-finish-head focused-no-name focused-no-file focused-wrong-reviewer focused-no-findings focused-last-depth-mismatch focused-scope-full focused-scope-lite focused-mid-downgrade; do
   rm -f "$PF"
   PROOF_CASE="$bad" proof_run trunk; rc=$?
   check "$bad fails proof" "4" "$rc"
@@ -120,7 +120,7 @@ for bad in swap-double-start swap-empty-dangling swap-no-dangling artifact-other
       has "$bad names failed collection" "$(cat "$TMP/err")" "failed or bound-exceeded reviewer" ;;
     folded-peer-lens-offroster)
       has "$bad names missing peer" "$(cat "$TMP/err")" "selected peer lacks a completed adversarial result" ;;
-    security-silent|security-fast-pass|security-unrelated-peer|security-prose-spoof|learnings-unlisted|learnings-missing-file|learnings-empty-file|learnings-wrong-file|learnings-unreported|learnings-cross-pair|learnings-alias-empty|learnings-alias-unreported|agent-native-unlisted|agent-native-missing-file|agent-native-empty-file|agent-native-outside-file|agent-native-alias-outside|agent-native-unreported|structured-second-unreported|folded-peer-unfolded|folded-peer-wrong-provider|folded-peer-missing-artifact|folded-peer-unreported|folded-peer-outside|folded-peer-external-link|folded-peer-lens-crossname|folded-peer-lens-invalid-artifact|roster-truncated|roster-duplicate|select-missing-count|select-string-count|selected-blank|selected-empty)
+    security-silent|security-fast-pass|security-unrelated-peer|security-prose-spoof|learnings-unlisted|learnings-missing-file|learnings-empty-file|learnings-wrong-file|learnings-unreported|learnings-cross-pair|learnings-alias-empty|learnings-alias-unreported|agent-native-unlisted|agent-native-missing-file|agent-native-empty-file|agent-native-outside-file|agent-native-alias-outside|agent-native-unreported|structured-second-unreported|folded-peer-unfolded|folded-peer-wrong-provider|folded-peer-missing-artifact|folded-peer-unreported|folded-peer-outside|folded-peer-external-link|folded-peer-lens-crossname|folded-peer-lens-invalid-artifact|roster-truncated|roster-duplicate|select-string-count|selected-blank|selected-empty)
       has "$bad names unaccounted selection" "$(cat "$TMP/err")" "selected reviewer lacks a completed return" ;;
     abbrev-wrong-finish-head)
       has "$bad names mismatched finish head" "$(cat "$TMP/err")" "finish-input.json" ;;
@@ -151,5 +151,47 @@ for slip in swap-last swap-start-only swap-end-start-end swap-other-dangling swa
   has   "$slip: the log carries the stage-log note" "$(cat "$RLOG")" "stage log:"
   lacks "$slip: no repair is claimed" "$(cat "$PF" 2>/dev/null)" "repaired="
 done
+# A roster the run selected is accepted without a select count, or with project-standards counted and left out.
+for good in select-missing-count standards-excluded; do
+  rm -f "$PF"; : > "$RLOG"
+  PROOF_CASE="$good" proof_run trunk; rc=$?
+  check "$good proof succeeds" "0" "$rc"
+  has "$good: the log says why" "$(cat "$RLOG")" "$([ "$good" = standards-excluded ] && echo 'project-standards was counted' || echo 'no reviewer count')"
+done
+for bad in select-missing-count-no-return standards-excluded-two; do
+  rm -f "$PF"
+  PROOF_CASE="$bad" proof_run trunk; rc=$?
+  check "$bad fails proof" "4" "$rc"
+  check "$bad writes no receipt" "absent" "$([ -e "$PF" ] && echo present || echo absent)"
+done
+# A focused review with no peer allowed (grok is no agent here, so the list is "none").
+rm -f "$PF"; : > "$RLOG"
+CROSS_MODEL_PEERS=grok PROOF_CASE=no-peer-focused proof_run trunk; rc=$?
+check "a focused review with no peer allowed passes" "0" "$rc"
+has "the log says the adversarial read did not run" "$(cat "$RLOG")" "without the adversarial read"
+for bad in no-peer-focused-named no-peer-focused-silent; do
+  rm -f "$PF"
+  CROSS_MODEL_PEERS=grok PROOF_CASE="$bad" proof_run trunk; rc=$?
+  check "$bad fails proof" "4" "$rc"
+  has "$bad names the missing result" "$(cat "$TMP/err")" "matching adversarial result file"
+done
+# With a peer allowed the same folder is refused (an account list with a usable codex is needed for that).
+rm -f "$PF"
+PROOF_CASE=no-peer-focused proof_run trunk; rc=$?
+peers_seen="$(grep '^peers:' "$CLAUDE_LOG" | tail -1)"
+[ "$peers_seen" = "peers:none" ] || check "a focused review without the read fails when a peer is allowed" "4" "$rc"
+# The recorded branch may lack the owner prefix, or carry it; another owner's branch is another branch.
+rm -f "$PF"
+PROOF_CASE=owner-branch proof_run trunk; rc=$?
+check "a run recorded with the owner prefix passes" "0" "$rc"
+gp checkout -q -b owner/feature
+rm -f "$PF"
+PROOF_CASE=bare-branch proof_run trunk; rc=$?
+check "a run recorded without the owner prefix passes" "0" "$rc"
+rm -f "$PF"
+PROOF_CASE=other-owner-branch proof_run trunk; rc=$?
+check "a run for another owner's branch is not used" "4" "$rc"
+check "another owner's branch writes no receipt" "absent" "$([ -e "$PF" ] && echo present || echo absent)"
+gp checkout -q feature; gp branch -q -D owner/feature
 echo "review-unit-proof-run: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
