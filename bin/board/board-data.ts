@@ -40,6 +40,7 @@ import { compareSquads } from "./squad-order.ts";
 import { archiveDebriefStep, type Step } from "../loop/squad/archive-debrief.ts";
 import { removeWaitS } from "../loop/squad/close-drift.ts";
 import { redact, redactDeep } from "../loop/chat/redact.ts";
+import { shownDraft } from "../loop/squad/member-ready.ts";
 import { isHidden } from "../loop/chat/permission.ts";
 import { planUnitFacts } from "../loop/squad/plan-lines.ts";
 import { blockingForUnit, discussedAt, entryOf, list, pressing, pressRefused, questionUnit, waiting as waitingQuestions } from "../loop/messages/questions.ts";
@@ -3993,7 +3994,12 @@ export function chatJson(o: { project: string; topic: string; wt: string }, root
     const t = o.topic === "_studio" ? db.one(`SELECT t.tail, t.tail_at FROM observed_terminals t JOIN members m ON m.project = t.project AND m.handle = t.handle
       WHERE t.project = ? AND t.gone_at IS NULL AND m.squad = '_studio' AND m.role = 'studio' ORDER BY m.id DESC`, o.project) : w?.gone_at == null ? w : null;
     const now = Math.floor(Date.now() / 1000), tailAt = t?.tail_at == null ? null : Number(t.tail_at);
+    // A send held (or failed) by text left at the prompt: the text, as the screen shows it now, for the Clear button.
+    const atPrompt = (x: { why?: unknown }) => String(x.why ?? "").endsWith("text at the prompt");
+    const held = sends.some((x) => x.state === "queued" && atPrompt(x)) || (sends.at(-1)?.state === "failed" && atPrompt(sends.at(-1)!));
+    const draft = held && t?.tail != null ? shownDraft(String(t.tail)) : "";
     return {
+      draft: draft || null,
       crew: chatCrew(db, o.project, o.topic),
       agent: (c?.agent as string | null) ?? (m.agent as string | null) ?? null, source: (c?.source as string | null) ?? null,
       turns, file_bytes, updated_at: c?.updated_at == null ? null : Number(c.updated_at),

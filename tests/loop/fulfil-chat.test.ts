@@ -435,6 +435,27 @@ describe("board keys", () => {
     expect(String(result(s, id).error)).toContain("no such terminal");
   });
 
+  test("Clear (a draft) presses C-c only while that text is still at the prompt of an idle member", async () => {
+    const s = imported(), { orca, tick } = rig(s);
+    const clear = async (at: number, draft: string) => {
+      const id = Number(s.request("keys", { keys: ["C-c"], via: "board", draft }, { project: "fx", squad: "demo", member: B }).row.id);
+      s.db.run("UPDATE requests SET created_at = ? WHERE id = ?", [at, id]);
+      await tick(at);
+      return result(s, id);
+    };
+    const at = (t: number, tail: string) => { idleAt(s, B, t); s.upsert("observed_workers", { project: "fx", wt: B }, { tail }); };
+    at(T, "│ ❯ something else │\n");
+    expect(await clear(T, "half typed")).toEqual({ ok: false, error: "not cleared: the text at the prompt changed" });
+    at(T + 1, "│ ❯ │\n");
+    expect(await clear(T + 1, "half typed")).toEqual({ ok: false, error: "not cleared: the prompt is empty" });
+    working(s, B, T + 2);
+    expect((await clear(T + 2, "half typed")).error).toStartWith("not cleared: ");
+    expect(orca.of("keys")).toHaveLength(0);
+    at(T + 3, "│ ❯ half typed │\n");
+    expect(await clear(T + 3, "half typed")).toMatchObject({ ok: true, state: "sent" });
+    expect(orca.of("keys").map((c) => c.args)).toEqual([[B, "\x03"]]);
+  });
+
   test("the Studio's keys go to its adopted handle, also while it works", async () => {
     const s = imported(), { orca, tick } = rig(s);
     s.db.run("UPDATE requests SET done_at = ? WHERE project = 'fx' AND key LIKE 'file:fx/_studio/%'", [T]);

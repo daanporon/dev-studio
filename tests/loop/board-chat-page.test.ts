@@ -1208,3 +1208,18 @@ test("U4: the free-text answer box is keyed by question id + since, so paging re
   expect(second).toContain("2026-11-25T11:00:00Z");
   expect(second).not.toBe(first);
 });
+
+test("text left at the prompt is shown with a Clear button, which presses C-c naming that text and says when it was refused", async () => {
+  const p = panel();
+  p.render();
+  p.setData({ agent: "claude", source: "transcript", turns: [], sends: [] });
+  expect(nodes(p.render()).some((n) => n.strings.includes("chat-draft"))).toBe(false);
+  p.setData({ agent: "claude", source: "transcript", turns: [], sends: [{ id: 1, text: "a", state: "queued", why: "text at the prompt" }], draft: "half typed" });
+  const root = p.render();
+  expect(textOf(nodes(root).find((n) => n.strings.includes("chat-draft")))).toContain("half typed");
+  p.loop.result = { ok: false, error: "not cleared: the text at the prompt changed" };
+  await attrAfter(root, "chat-clear", "onClick")();
+  await Bun.sleep(5);
+  expect(p.posts).toEqual([["api/keys", { project: "p", topic: "one", wt: "/w/b 1", keys: ["C-c"], draft: "half typed" }]]);
+  expect(textOf(p.render())).toContain("not cleared: the text at the prompt changed");
+});
