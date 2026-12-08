@@ -22,7 +22,7 @@ test("an edit marks the role, a required skill has no picker, and the page posts
   expect(page).toContain('post("api/skills", { project, role, ...body })');
   expect(page).toContain('it.required ? html`<span class="lock" title=${it.reason}>');
   expect(page).toContain('<span class="tag dirty">edited</span>');
-  expect(page).toContain("if (level === shown) delete mine[name]");
+  expect(page).toContain("if (level === shown && busy[x.role]?.[name] === undefined) delete mine[name]");
 });
 test("Save posts only the edited roles, each once", async () => {
   const draft: Record<string, Record<string, string>> = { builder: { run: "off" }, thinker: {} };
