@@ -244,8 +244,8 @@ function holdMerge(ctx: TickCtx, h: Hold): Action[] {
   const text = !builder
     ? `dev-studio loop: PR #${pr.pr} for unit ${slug} is merge-ready, but its Builder ${gate.why === "new-work" ? "was sent work after its last finish" : `never finished ${short} (no finish-unit.sh run on it)`} and is no longer a member, so the loop holds the merge. Start a Builder on the unit to finish it, or merge it by hand if ${short} is what should land.`
     : gate.why === "new-work"
-      ? `dev-studio loop: PR #${pr.pr} for your unit ${slug} is merge-ready, but you were sent work after your last finish (message #${gate.msg}), so the loop holds the merge. Do that work and push it; once the PR is merge-ready run: ${run} — if the message asks nothing of the PR, run it now. Then stop at your prompt.`
-      : `dev-studio loop: PR #${pr.pr} for your unit ${slug} is merge-ready, and the loop merges it only after you finish ${short}. Run: ${run} — then stop at your prompt.`;
+      ? `dev-studio loop: PR #${pr.pr} for your unit ${slug} is merge-ready, but you were sent work after your last finish (message #${gate.msg}), so the loop holds the merge. Do that work and push it; once the PR is merge-ready run: ${run} — if the message asks nothing of the PR, run it now (git pull --no-rebase first: the PR is at ${short}). Then stop at your prompt.`
+      : `dev-studio loop: PR #${pr.pr} for your unit ${slug} is merge-ready, and the loop merges it only after you finish ${short}. Run: git pull --no-rebase && ${run} — then stop at your prompt.`;
   const w = wake(ctx, to, text, "finish-hold", key);
   if (w.status === "sent") store.upsert("episodes", k, { count: 1, state: "poked", observed_at: t });
   return w.actions;

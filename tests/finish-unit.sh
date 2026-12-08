@@ -207,6 +207,19 @@ const s = open(); console.log(sendMessage(s, { to: { project: process.argv[2], s
 DS_GEN=gen-7 run_fu "$STATE" U1-widget
 eq "a re-run after new work writes a second ok row" "$(fin_count "outcome = 'ok'")" "2"
 has "its key carries the newest message" "$(fin_col key "outcome = 'ok'")" ":ok:m$mid"
+# A checkout behind the PR (the loop's base update on GitHub) is refused: its finish would name a head the PR left.
+export GH_JSON='[{"number":7,"state":"OPEN","headRefOid":"0123456789abcdef0123456789abcdef01234567"}]'; reset_calls
+DS_GEN=gen-7 run_fu "$STATE" U1-widget
+eq "a checkout that is not the PR head exits 1" "$rc" "1"
+has "the refusal says to pull" "$err" "is not the PR's head (0123456) — git pull --no-rebase"
+eq "the refusal writes no ok row" "$(fin_count "outcome = 'ok'")" "2"
+run_fu "$STATE" U1-widget --check
+has "--check reports it too" "$out" "is not the PR's head"
+wt_head="$(git -C "$TMP/wt" rev-parse HEAD)"
+export GH_JSON="[{\"number\":7,\"state\":\"OPEN\",\"headRefOid\":\"$wt_head\"}]"
+run_fu "$STATE" U1-widget --check
+eq "the PR's own head passes" "$rc" "0"
+export GH_JSON='[{"number":7,"state":"OPEN"}]'
 
 # --- required-only and zero checks pass -------------------------------------------
 health required-only.json; reset_calls; mkstate

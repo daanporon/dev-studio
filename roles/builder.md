@@ -176,6 +176,7 @@ board, "the orchestrator" or the ticket writer is your squad's Thinker, your "fi
       The loop merges only a head you finished, with no work sent to you since: after a new push, or a message
       from your Lead or the operator that came after your finish, it holds the merge and pokes you to run
       `finish-unit.sh` again once the PR is merge-ready (do the work first; if the message asks nothing of the PR, run it at once).
+      finish-unit.sh refuses when your checkout is not the PR's head (the loop or a bot pushed to it): `git pull --no-rebase`, then re-run.
    5. If a blocker isn't yours to fix (changes requested, a check broken on main), `orch.sh ask`
       the Lead instead of changing code, and stay at your prompt. A review thread you answered with
       a tagged reply (`<!-- ds:reply fixed -->` or `<!-- ds:reply disputed -->`) is not yours any more:
