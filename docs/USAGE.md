@@ -379,8 +379,9 @@ does not change. `--no-doctor` skips the step.
 The board shows the result in **Settings › Doctor** (`#settings/doctor`): each host's `FAIL` and `WARN` lines, their fixes, and
 `▸ all N checks` for the passes. It shows the newest stored result per host, with its own age (`just now`, `12 min ago`, `(old)`
 after a day); the board never runs a check when it loads or polls. While a host has a `FAIL`, the header's **⚙ Settings** button
-carries a red dot (amber for `WARN` only or a result older than a day), its tooltip names the checks, and a click opens the Doctor
-tab. **Check now** at the top of the tab files the same request as `ds doctor` and shows `checking…`
+carries a red dot (amber for `WARN` only or a result older than a day) and its tooltip names the checks. A click opens Settings on
+General, where the **Doctor** menu entry carries the same dot. **Check now** at the top of the tab files the same request
+as `ds doctor` and shows `checking…`
 until the loop answers (about a minute); with no answer after two minutes it says so and the button works again.
 
 ## Start a feature squad
@@ -781,7 +782,8 @@ back.
 ### Board settings tabs
 
 **⚙ Settings** in the board's header opens the Settings page (`#settings/<tab>` links to one section). It fills the
-window. The menu on the left has **← Back to board**, then these headings and sections:
+window and opens on General, also when Doctor has a warning (its dot is then on the **Doctor** menu entry). The menu on
+the left is one flat list, each entry with an icon, under these headings:
 
 - *your project*: General, then one page per settings group: Context & compaction, Accounts & model picking, Agents &
   nudges, PRs & merging, Review, Board & machine, Morning brief, Host tidy, Feedback, Self-review (and Other, when it
@@ -791,8 +793,8 @@ window. The menu on the left has **← Back to board**, then these headings and 
 - **This machine**: Accounts, Hosts, Doctor, MCP
 - at the bottom: **Export**, **Import** (`#settings/import`) and **Danger zone**
 
-**← Back to board**, the **✕** at the right end of the page's header (on every width, as in the chat), Esc and the
-browser's back button all return to the board, from any section. Esc closes an open dialog first, then the menu drawer,
+The **✕** at the right end of the page's header (on every width, as in the chat), Esc and the browser's back button all
+return to the board, from any section. Esc closes an open dialog first, then the menu drawer,
 then clears the search. On a window narrower than 900px the menu is a drawer: **☰** opens it, and picking a section or
 tapping beside it closes it; the search box then sits on its own full-width line under the header.
 
@@ -807,7 +809,7 @@ the rows it shows. Esc or ✕ clears it.
 
 | Tab | What you do there |
 |---|---|
-| General | The desktop notifications switch, the backend, and a link to every settings group |
+| General | The desktop notifications switch and the backend; under 900px also a link to every settings group |
 | A settings group | That group's limits |
 | Roles | Each role's agent, model, effort and fallbacks ([Configure roles and models](#configure-roles-and-models)) |
 | Skills | The skills and MCP servers each role loads; a change applies at that role's next start |
