@@ -1199,6 +1199,24 @@ eq "restart: a done squad's member is accepted" "$(br "{\"project\":\"$LBL\",\"t
 eq "restart: a done squad writes the restart wish" "$(dbq "SELECT restart_by AS v FROM members WHERE wt='wtBp' AND squad='board-builders-done' ORDER BY id DESC LIMIT 1" | jq -r '.[0].v')" "board"
 # This route test leaves the actual restart to the fulfiller tests.
 
+# Reload of one member: the wish only, refused where Restart is.
+BL="http://127.0.0.1:$PORT/api/member-reload"
+bl(){ post -H "$O" -H "$CT" -d "$1" "$BL"; }
+eq "member-reload: accepted"              "$(bl "{\"project\":\"$LBL\",\"topic\":\"ans\",\"wt\":\"wLd\"}")" "202"
+eq "member-reload: writes reload_at by the board" "$(dbq "SELECT (reload_at IS NOT NULL) || '/' || reload_by AS v FROM members WHERE wt='wLd' AND squad='ans' ORDER BY id DESC LIMIT 1" | jq -r '.[0].v')" "1/board"
+eq "member-reload: double click is refused" "$(bl "{\"project\":\"$LBL\",\"topic\":\"ans\",\"wt\":\"wLd\"}")" "409"
+has "member-reload: double click says why"  "$(cat "$TMP/post.out")" "already requested"
+eq "member-reload: a suspended squad is refused" "$(bl "{\"project\":\"$LBL\",\"topic\":\"board-builders-suspended\",\"wt\":\"wtBp\"}")" "409"
+has "member-reload: a suspended squad says why" "$(cat "$TMP/post.out")" "this squad is suspended"
+eq "member-reload: unknown member is refused" "$(bl "{\"project\":\"$LBL\",\"topic\":\"ans\",\"wt\":\"nope\"}")" "409"
+eq "member-reload: no worktree is 400"    "$(bl "{\"project\":\"$LBL\",\"topic\":\"ans\"}")" "400"
+eq "member-reload: foreign Origin is 403" "$(post -H 'Origin: http://evil.example' -H "$CT" -d "{\"project\":\"$LBL\",\"topic\":\"ans\",\"wt\":\"wTh\"}" "$BL")" "403"
+eq "member-reload: pause is accepted"     "$(post -H "$O" -H "$CT" -d "{\"scope\":\"member\",\"project\":\"$LBL\",\"topic\":\"ans\",\"wt\":\"wTh\"}" "http://127.0.0.1:$PORT/api/pause")" "200"
+eq "member-reload: a paused member is refused" "$(bl "{\"project\":\"$LBL\",\"topic\":\"ans\",\"wt\":\"wTh\"}")" "409"
+has "member-reload: a paused member explains Resume" "$(cat "$TMP/post.out")" "use Resume"
+eq "member-reload: resume is accepted"    "$(post -H "$O" -H "$CT" -d "{\"scope\":\"member\",\"project\":\"$LBL\",\"topic\":\"ans\",\"wt\":\"wTh\"}" "http://127.0.0.1:$PORT/api/resume")" "200"
+DS_STATE_ROOT="$DBR" bun -e 'import {open} from "'"$ROOT"'/bin/loop/core/store.ts"; const s=open(); s.db.run("UPDATE members SET reload_at=NULL, reload_by=NULL"); s.db.run("DELETE FROM pause_members"); s.close();'
+
 # POST /api/focus is gone (no jumps from the board).
 eq "focus: route is gone (POST -> 405)"       "$(post -H "$O" -H "$CT" -d "{\"project\":\"$LBL\",\"topic\":\"ans\",\"id\":\"q7\"}" "http://127.0.0.1:$PORT/api/focus")" "405"
 
