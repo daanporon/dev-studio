@@ -906,7 +906,8 @@ link and why, and **Rejected by the Thinker (n)** for the threads sent back to t
 
 **Chat with a member from the board.** A squad row's **💬** button (next to its ⋯; it opens the squad's Thinker, the Lead when no Thinker runs), a crew member's **⋯ → chat** and a question card's
 **Chat with <asker>** open a Chat panel: that member's recent turns as the loop last read
-them (the newest 20, secrets redacted, tool calls as one muted line; a Muse member shows
+them (the newest 20, secrets redacted, tool calls as one muted line, a finished background task
+as `background task <status>: <summary>`; a Muse member shows
 its screen tail) and your recent chats with where each one is: `queued` (with why, e.g.
 `working`), `sent`, `turn started`, `not taken` or `failed`. Type your message (at most 2000
 characters; Shift+Enter starts a new line, as Enter does on a touch screen) and Send: the loop types
