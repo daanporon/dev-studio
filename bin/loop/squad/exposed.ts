@@ -12,6 +12,7 @@ import { linkWt } from "../../link/split.ts";
 import { LOCAL_HOST } from "../../backend/registry.ts";
 import { onSide, wtHost } from "./backend.ts";
 import { hostLink } from "./host-reach.ts";
+import { heldOwner } from "./held-tester.ts";
 
 export const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}$/;
 export const NOTE_MAX = 200;
@@ -119,8 +120,12 @@ export function squadEnd(s: Store, project: string, squad: string): "squad-close
 }
 
 // `ds expose` refuses a squad that is done or closing: the next tick would end the entry and run its stop.
+// ds-feedback-triage-plan U20: a held Tester (squad/held-tester.ts) may expose on a done squad; its entries end when it stops.
 export function closingRefusal(s: Store, c: Caller): Refusal | null {
-  return squadEnd(s, c.project, c.squad) ? { error: `squad '${c.squad}' is done or closing; set it back to running to expose`, code: 1 } : null;
+  const end = squadEnd(s, c.project, c.squad);
+  if (!end || (end === "squad-done" && heldOwner(s, c.project, c.squad, c.owner_wt))) return null;
+  const held = end === "squad-done" && c.role === "tester" ? " (a Tester kept up for hand testing is requested with `ds request tester --hold`)" : "";
+  return { error: `squad '${c.squad}' is done or closing; set it back to running to expose${held}`, code: 1 };
 }
 
 const ctx = (c: { project: unknown; squad: unknown; owner_wt: unknown }, payload: Row) =>

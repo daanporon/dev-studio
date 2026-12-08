@@ -52,7 +52,9 @@ first. In short:
   opens the session while it is still there and the page itself otherwise, and "Open in Lavish" on
   that page starts the session again. Pages and their files live in
   `state/<label>/pages/<topic>/` (the Studio's in `pages/_studio/`), not the worktree, whose
-  `.lavish/` and `.scratch/` are lost on close. Security: a tailnet-bound
+  `.lavish/` and `.scratch/` are lost on close (they are rescued to `pages/<topic>/rescued/`). What a
+  role left in its Claude scratchpad is copied to `state/<label>/notes/<topic>/<role[-suffix]>/` when
+  its worktree is removed, so a closed Researcher's notes are kept. Security: a tailnet-bound
   Lavish server is **unauthenticated and can serve local files** to anyone on the tailnet, so
   keep the tailnet trusted, or set `LAVISH_AXI_HOST=127.0.0.1` to force loopback-only (view it
   over an SSH tunnel).
@@ -485,6 +487,14 @@ member and ends when it goes; `--squad` keeps it until the squad closes (use it 
 Every entry ends when its squad is done (`squad-done`) or closing (`squad-closed`), and `ds expose`
 refuses a squad that is done or closing. The loop probes each entry and ends one that stays down
 longer than `expose_down_min` (default 15 min). `set-devenv` keeps working.
+
+**Keep a Tester up for hand testing.** In a feature squad the loop closes a Tester once its pass
+ends. To keep its stack up for you, ask for a held one: `ds request tester --suffix <s> --hold`
+(the Lead, or you from the Studio; `--hold` on a Tester already running holds it without a restart).
+A held Tester is not closed after its pass, may `ds expose` on a done squad, and its entries stay on
+the board when the squad is done. It stays up until you stop it
+(`bin/commands/close-role.sh <project> <topic> tester-<s>`, or ask the Lead) or the squad closes; its entries then end
+and their stop commands run.
 
 `--stop "<cmd>"` registers how to stop what the entry hosts (one line, at most 500 characters; write
 it so it works from any folder, e.g. `docker compose -p <name> down`). When the entry ends with its
