@@ -1,8 +1,11 @@
 // unexposed.ts — the ports a squad's members listen on that no `ds expose` entry covers (exposed-cleanup U3).
 // Read by the unexposed reconciler (one message per new port) and, read-only, by the board. It reads only:
-// the squad, its live members (and its Lead's worktree), their observed_procs `listen` (observers/procs.ts)
-// and the squad's open `exposed` entries.
-// Covered: the port of every open entry's URL (any audience, `--self` included) and its `--ports`.
+// the squad, its live members (and its Lead's worktree), their observed_procs `listen` (observers/procs.ts),
+// the project's `exposed` entries, and the host's own services (`services`, `observed_sessions`).
+// Covered: the port of every open entry's URL (any audience, `--self` included) and its `--ports`, whichever
+// squad of the project owns it; the same ports of this squad's entries that ended `down` (their URL stopped
+// answering, the rest of what they declared may still listen); and the host-wide servers no role owns
+// (`hostPorts`: the Lavish review server and the loop's running boards).
 // Kept: a port of a live member's worktree, or the Lead's, not covered and listened on for `warnMin` minutes.
 // A done or closing squad has none.
 import type { Store } from "../core/store.ts";
@@ -16,10 +19,11 @@ export type Unexposed = {
   port: number; since: number; comm: string; addr: string; src: string; pid: number | null;
 };
 
-// The ports the squad's open entries cover.
+// The ports the project's open entries and this squad's `down` ones cover.
 export function coveredPorts(db: Db, project: string, squad: string): Set<number> {
   const out = new Set<number>();
-  const rows = db.query("SELECT url, ports FROM exposed WHERE project = ? AND squad = ? AND gone_at IS NULL").all(project, squad) as { url: string; ports: string | null }[];
+  const rows = db.query("SELECT url, ports FROM exposed WHERE project = ? AND (gone_at IS NULL OR (squad = ? AND gone_why = 'down'))")
+    .all(project, squad) as { url: string; ports: string | null }[];
   for (const r of rows) {
     const t = target(String(r.url));
     if (t) out.add(t.port);
@@ -27,6 +31,19 @@ export function coveredPorts(db: Db, project: string, squad: string): Set<number
     try { ps = JSON.parse(r.ports ?? "[]"); } catch { /* unreadable: none */ }
     for (const p of Array.isArray(ps) ? ps : []) if (Number.isInteger(Number(p))) out.add(Number(p));
   }
+  return out;
+}
+
+// The ports of the host-wide servers: a role's call may start one (`lavish-axi`), but it serves every
+// project, so no squad's entry may stop it. Lavish: its configured or default port, and the port of every
+// review page it recorded. Boards: the running `services` rows the loop started.
+export function hostPorts(db: Db): Set<number> {
+  const out = new Set<number>([Number(process.env.LAVISH_AXI_PORT) || 4387]);
+  for (const r of db.query("SELECT url FROM observed_sessions WHERE url IS NOT NULL").all() as { url: string }[]) {
+    const t = target(r.url);
+    if (t) out.add(t.port);
+  }
+  for (const r of db.query("SELECT port FROM services WHERE name = 'board' AND status = 'running' AND port IS NOT NULL").all() as { port: number }[]) out.add(r.port);
   return out;
 }
 
@@ -39,7 +56,7 @@ export function unexposedPorts(db: Db, project: string, squad: string, now: numb
   const members: { wt: string; role: string; suffix: string; member: number | null }[] = who.map((m) => ({ wt: m.wt, role: m.role, suffix: m.suffix ?? "", member: m.id }));
   if (sq.lead_wt && !who.some((m) => m.wt === sq.lead_wt)) members.push({ wt: sq.lead_wt, role: "lead", suffix: "", member: null });
   if (!members.length) return [];
-  const covered = coveredPorts(db, project, squad);
+  const covered = new Set([...coveredPorts(db, project, squad), ...hostPorts(db)]);
   const out: Unexposed[] = [];
   const q = db.query("SELECT listen FROM observed_procs WHERE project = ? AND wt = ?");
   for (const m of members) {
@@ -69,7 +86,7 @@ export function suggestName(comm: string, port: number): string {
 // The message body: the ports, then the command per port.
 export function warnBody(squad: string, role: string, ports: Unexposed[], warnMin: number): string {
   const squadFlag = role === "tester" ? " --squad" : "";
-  const lines = [`You have listened for ${warnMin}+ minutes on port${ports.length > 1 ? "s" : ""} that no \`ds expose\` entry of squad ${squad} covers:`];
+  const lines = [`You have listened for ${warnMin}+ minutes on port${ports.length > 1 ? "s" : ""} that no \`ds expose\` entry covers (squad ${squad}):`];
   for (const p of ports) lines.push(`- ${p.port}: ${p.src === "docker" ? `container ${p.comm}` : `${p.comm}${p.pid !== null ? ` (pid ${p.pid})` : ""}`}, ${p.addr === "loopback" ? "loopback only" : "all addresses"}`);
   lines.push("", "Register each so the board lists it and the loop stops it when you finish:");
   for (const p of ports) {
