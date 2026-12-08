@@ -44,6 +44,7 @@ import { startIdentity } from "./whoami.ts";
 import { startedOn, type ContractSeat, type Driver, type Member, type Seat, type Squad, type StartMeta } from "../drivers/types.ts";
 import { contract as contractDriver, localPath } from "../drivers/contract.ts";
 import { claudeSettings } from "../drivers/claude-launch.ts";
+import { armMember } from "../../commands/arm-picker-ts.ts";
 import type { Backend, Terminal } from "../../backend/contract.ts";
 import { contracts, sharedContracts, type Contracted, type MakeRemote, type Resolve } from "../squad/contracts.ts";
 import { createWorktree, git } from "../io/worktrees.ts";
@@ -919,6 +920,8 @@ export class LoopActuator implements Actuator {
       if (!t) {
         const f = fenced();
         if (f) return f;
+        // A side host's start arms its own folder (link/channels/contract.ts sideArm).
+        if (host === "local" && r0.env.DS_MEMBER) await armMember(r0.cwd, store.root, r0.env.DS_MEMBER, `local::${r0.cwd}`);
         const c = await b.call("terminal.create", { ...r0, env: { ...r0.env, DS_GEN: retry } });
         if (!c.ok) { this.settleCall(store, retry, "failed", JSON.stringify({ error: c.error.message }), o.at); return { ok: false, error: `terminal.create: ${c.error.message}` }; }
         t = c.terminal;
