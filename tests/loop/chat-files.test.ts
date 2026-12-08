@@ -89,3 +89,19 @@ test("chatJson gives a send's text file and PDF their size, and a turn's files f
   expect(r.sends[0].files.map((f: any) => [f.name, f.bytes])).toEqual([[md, 70], [pdf, 70], [png, undefined], [gone, undefined]]);
   expect(r.file_bytes).toEqual({ [md]: 70 });
 });
+
+test("chatJson passes a typed batch through, and drops a follower whose leader left the newest sends", () => {
+  const d = mkdtempSync(join(tmpdir(), "zzchatfiles-")); temps.push(d);
+  const s = open(d); stores.push(s);
+  const wt = "0a1b2c3d-0000-4000-8000-00000000d3a0::/w/ds-demo-builder-a";
+  s.db.run("INSERT INTO members (project, squad, wt, role, suffix, agent, status, observed_at, updated_at) VALUES ('demo', 'sq', ?, 'builder', '', 'claude', 'running', 1, 1)", [wt]);
+  const send = (text: string) => Number(s.request("chat", { text, via: "board" }, { project: "demo", squad: "sq", member: wt }).row.id);
+  const done = (id: number, result: object) => s.db.run("UPDATE requests SET done_at = 5, result = ? WHERE id = ?", [JSON.stringify(result), id]);
+  const one = send("first"), two = send("second"), sent = { ok: true, state: "sent", delivery: null };
+  done(one, { ...sent, batch: [one, two] });
+  done(two, { ...sent, with: one });
+  const read = () => (chatJson({ project: "demo", topic: "sq", wt }, d) as any).sends;
+  expect(read().map((x: any) => [x.id, x.state, x.batch, x.with])).toEqual([[one, "sent", [one, two], undefined], [two, "sent", undefined, one]]);
+  const newer = Array.from({ length: 9 }, (_, i) => send(`newer ${i}`));
+  expect(read().map((x: any) => x.id)).toEqual(newer);
+});

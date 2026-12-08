@@ -1324,8 +1324,9 @@ CX="http://127.0.0.1:$PORT/api/chat-cancel"; CN="http://127.0.0.1:$PORT/api/chat
 cid(){ jq -nc --arg p "$LBL" --argjson i "$1" '{project: $p, id: $i}'; }
 TK=$(dbq "SELECT id FROM requests WHERE kind = 'chat' AND member = 'wTh' AND done_at IS NULL ORDER BY id LIMIT 1" | jq '.[0].id')
 dbw "UPDATE requests SET created_at = CAST(strftime('%s','now') AS INTEGER) - 420, result = '{\"state\":\"queued\",\"why\":\"busy: working\",\"since\":'||(CAST(strftime('%s','now') AS INTEGER) - 400)||'}' WHERE id = $TK"
-jt "chat: a queued send has age, clock and first" <(cq ans wTh >/dev/null; cat "$TMP/chat.out") "(.sends[] | select(.id == $TK)) | .state == \"queued\" and .age_s >= 420 and .failing == false and .now == false and .first == true and (.gives_up_at > 0)"
-jt "chat: a queued send behind another has no clock and is not first" <(cq ans wTh >/dev/null; cat "$TMP/chat.out") "([.sends[] | select(.state == \"queued\" and .id != $TK)] | all(.first == false))"
+jt "chat: a queued send has age and clock" <(cq ans wTh >/dev/null; cat "$TMP/chat.out") "(.sends[] | select(.id == $TK)) | .state == \"queued\" and .age_s >= 420 and .failing == false and .now == false and (.gives_up_at > 0)"
+jt "chat: a queued send behind another has no clock" <(cq ans wTh >/dev/null; cat "$TMP/chat.out") "([.sends[] | select(.state == \"queued\" and .id != $TK)] | all(.gives_up_at == null))"
+jt "chat: only the newest queued send is last, with all when more wait" <(cq ans wTh >/dev/null; cat "$TMP/chat.out") "[.sends[] | select(.state == \"queued\")] | (.[-1].last == true) and (.[:-1] | all(.last == false)) and (.[-1].all == (length > 1))"
 NQ=$(dbq "SELECT COUNT(*) AS n FROM requests WHERE kind IN ('chat-cancel','chat-now')" | jq '.[0].n')
 eq "chat-now: an open chat is 202"      "$(post -H "$O" -H "$CT" -d "$(cid "$TK")" "$CN")" "202"
 eq "chat-now: its row names the chat"   "$(reqrow "$(rid)" | jq -c '[.kind, .member, .squad, .payload.chat]')" "[\"chat-now\",\"wTh\",\"ans\",$TK]"

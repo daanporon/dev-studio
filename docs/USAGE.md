@@ -938,7 +938,10 @@ its screen tail) and your recent chats with where each one is: `queued` (with wh
 characters; Shift+Enter starts a new line, as Enter does on a touch screen) and Send: the loop types
 `dev-studio board, the operator says: <text>`, all its lines whole, into that member's own terminal once it sits idle at an empty prompt, never while
 it is paused. A queued chat shows **Cancel** (it asks for an OK first; a cancelled chat's **Edit**
-puts its text back) and, on the member's oldest waiting chat, **Send now**. When a chat waits or failed because
+puts its text back). Chats waiting for one member are typed together, as one message, once it is free (a blank line
+between them, up to 2000 characters and 4 files; what does not fit, or was written after an answer or other loop
+message still waiting for the member, goes next), and show as one bubble. **Send now** sits on the member's newest
+waiting chat; with more than one waiting it reads **Send all now** and hurries them all. When a chat waits or failed because
 text is left at the member's prompt (an Enter that did not land, or something half typed there), the panel shows that
 text with a **Clear** button: it presses Ctrl-C there, only while the same text is still at the prompt. A chat to a Builder, Tester, Reviewer or Researcher also lands in the
 squad's `crew-chat.md`, so its Lead sees it on its next tick. The panel reads
