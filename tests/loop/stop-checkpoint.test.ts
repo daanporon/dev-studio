@@ -27,11 +27,11 @@ function fixture(): Store {
   return s;
 }
 // An idle Builder on unit u1 with its live agent; `set` adds member columns (a restart wish).
-function builder(s: Store, set: Row = {}, state = "idle"): Row {
-  s.upsert("units", { project: "p", squad: "one", slug: "u1" }, { status: "dispatched", builder_wt: "wt_b", observed_at: 1, updated_at: 1 });
+function builder(s: Store, set: Row = {}, state = "idle", wt = "wt_b"): Row {
+  s.upsert("units", { project: "p", squad: "one", slug: "u1" }, { status: "dispatched", builder_wt: wt, observed_at: 1, updated_at: 1 });
   s.upsert("members", { project: "p", squad: "one", role: "builder", suffix: "u1" },
-    { wt: "wt_b", status: "running", want: "running", placed_at: T - 3600, observed_at: 1, updated_at: 1, ...set });
-  s.upsert("observed_workers", { project: "p", wt: "wt_b" }, { presence: "running", walk: "running", account_at: T, state, started_at: T - 3600, observed_at: T });
+    { wt, status: "running", want: "running", placed_at: T - 3600, observed_at: 1, updated_at: 1, ...set });
+  s.upsert("observed_workers", { project: "p", wt }, { presence: "running", walk: "running", account_at: T, state, started_at: T - 3600, observed_at: T });
   return s.get("members", { project: "p", squad: "one", role: "builder", suffix: "u1" })!;
 }
 const restart = (mode = "idle") => ({ restart_at: T - 10, restart_mode: mode, restart_by: "operator" });
@@ -162,9 +162,10 @@ describe("compare: a checkpoint before the stop", () => {
 });
 
 describe("the agent side: pause-checkpoint.sh with a stop-… generation", () => {
-  const cli = (s: Store, args: string[], handle = "term_b") => {
+  // `id` is the caller's identity; the one this test process may itself carry is cleared first.
+  const cli = (s: Store, args: string[], handle = "term_b", id: Record<string, string> = {}) => {
     const r = Bun.spawnSync([join(ROOT, "bin/role/pause-checkpoint.sh"), ...args, "--commands-finished"],
-      { env: { ...process.env, DS_STATE_ROOT: s.root, ORCA_TERMINAL_HANDLE: handle }, stdout: "pipe", stderr: "pipe" });
+      { env: { ...process.env, DS_MEMBER: "", DS_GEN: "", DS_WT: "", DS_STATE_ROOT: s.root, ORCA_TERMINAL_HANDLE: handle, ...id }, stdout: "pipe", stderr: "pipe" });
     return { rc: r.exitCode, err: r.stderr.toString() };
   };
   test("writes the line the loop proves; a stale generation or another terminal writes nothing", () => {
@@ -187,5 +188,25 @@ describe("the agent side: pause-checkpoint.sh with a stop-… generation", () =>
     expect(brief.filter((l) => l.includes("[decision]")).length).toBe(30);
     expect(brief.at(-1)).toContain("newest checkpoint (continue from its next step; the 31 newer entries above came after it): ");
     expect(brief.at(-1)).toContain(`checkpoint ${gen}: done A; next step B`);
+  });
+  // Off Orca (tmux, herdr, orca-lite) the observer's handle is the backend's own and the member is its DS_GEN.
+  test.each([
+    ["no Orca handle", ""],
+    ["an Orca handle that is not this terminal", "term_inherited"],
+  ])("%s: the member identity is accepted and the loop restarts at once", (_n, handle) => {
+    const s = fixture(), wt = "local::/fake/wt_b", b = builder(s, restart(), "idle", wt);
+    s.upsert("observed_terminals", { project: "p", handle: "tmux_1" }, { wt, doc: JSON.stringify({ gen: "g1" }), observed_at: T });
+    acts(s);
+    const gen = String(latest(s, Number(b.id))!.generation);
+    const args = ["p", "one", "builder", "u1", gen, "done A"];
+    const me = { DS_MEMBER: "p/one/builder-u1", DS_GEN: "g1", DS_WT: "/fake/wt_b" };
+    for (const other of [{ ...me, DS_GEN: "g0" }, { ...me, DS_WT: "/fake/elsewhere" }]) {
+      const no = cli(s, args, handle, other);
+      expect(no.rc).toBe(1);
+      expect(no.err).toContain("live agent terminal");
+    }
+    expect(cli(s, args, handle, me)).toEqual({ rc: 0, err: "" });
+    expect(stops(acts(s, T + 30))).toEqual(["restart"]);
+    expect(latest(s, Number(b.id))!.state).toBe("verified");
   });
 });
