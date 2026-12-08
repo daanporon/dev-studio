@@ -60,6 +60,8 @@
 //                 else the Lead; a picker by keystroke). A Studio alert (topic _studio): `dismiss`,
 //                 even with an empty answer (one click); agent questions still need one.
 //   /api/restart  {project, topic, wt, role?}  a `restart_at` wish (mode now, by the board; U153)
+//   /api/member-reload {project, topic, wt}   a `reload_at` wish on that one member (by the board): it re-reads
+//                 its instructions once idle, no restart (409: already pending, paused, a parked or ended squad)
 //   /api/member-move {project, topic, wt}   move one side host member to main (a `member-move` request, U16)
 //   /api/pause, /api/resume {scope, project, topic?, wt?, role?, suffix?, prerequisites?}
 //                 shared activity state, answered 200; the loop owns checkpoint/close/start
@@ -338,6 +340,25 @@ async function restart(req: Request) {
     // U153: the Restart button writes restart_at (mode now, by the board); a pending one reads back.
     if (Number(m.restart_at ?? 0) > Number(m.placed_at ?? 0)) no(409, "already requested — waiting for the loop");
     const w = s.wishOnce(String(m.id), "restart", { by: "board", mode: "now", why: "board restart" });
+    return { id: w.row.id } as Row;
+  });
+}
+
+// Reload of one member: the wish the loop delivers once it is idle. Refused where restart() is.
+async function memberReload(req: Request) {
+  const pr = await readPost(req);
+  if ("r" in pr) return pr.r;
+  const { project, topic, wt } = pr.b;
+  if (!NAME.test(project ?? "") || !NAME.test(topic ?? "") || typeof wt !== "string" || !wt || wt.length > 1000)
+    return json(400, { error: "need project, topic and a member worktree" });
+  return write((s) => {
+    const st = String(squadRow(s, project, topic).status ?? "running");
+    if (["suspended", "on-hold", "closed", "gone"].includes(st)) no(409, `this squad is ${st}`);
+    const m = one(s, "SELECT * FROM members WHERE project = ? AND squad = ? AND wt = ? ORDER BY id DESC", project, topic, wt);
+    if (!m || !canRestartRole(m.role)) return no(409, "this member cannot be reloaded here");
+    if (paused(s, m as { project: string })) no(409, "this member is paused or resuming; use Resume before reloading");
+    if (pendingMember(m, "reload")) no(409, LOOP_WAIT);
+    const w = s.wishOnce(String(m.id), "reload", { by: "board", why: "board reload" });
     return { id: w.row.id } as Row;
   });
 }
@@ -1777,7 +1798,7 @@ async function get(req: Request, url: URL) {
 
 const POSTS: Record<string, (req: Request) => Promise<Response>> = {
   "/api/pause": (r) => activity(r, false), "/api/resume": (r) => activity(r, true),
-  "/api/restart": restart, "/api/member-move": memberMove, "/api/host-move-all": hostMoveAll, "/api/proposal": proposalPost, "/api/account-reset-skip": accountResetSkipPost, "/api/answer": answer, "/api/ask": askPost, "/api/asked-seen": askedSeenPost, "/api/asked-clear": askedClearPost, "/api/poke": poke, "/api/request": request, "/api/override": overridePost, "/api/account-move": accountMovePost, "/api/host": hostPost, "/api/mcp-client-remove": mcpClientRemovePost, "/api/account": accountPost, "/api/account-reset": accountResetPost, "/api/account-add": accountAddPost, "/api/account-login-code": accountLoginCodePost, "/api/leftover-remove": leftoverRemovePost, "/api/unit": unitPost, "/api/plan": planPost, "/api/lavish-reopen": lavishReopen,
+  "/api/restart": restart, "/api/member-reload": memberReload, "/api/member-move": memberMove, "/api/host-move-all": hostMoveAll, "/api/proposal": proposalPost, "/api/account-reset-skip": accountResetSkipPost, "/api/answer": answer, "/api/ask": askPost, "/api/asked-seen": askedSeenPost, "/api/asked-clear": askedClearPost, "/api/poke": poke, "/api/request": request, "/api/override": overridePost, "/api/account-move": accountMovePost, "/api/host": hostPost, "/api/mcp-client-remove": mcpClientRemovePost, "/api/account": accountPost, "/api/account-reset": accountResetPost, "/api/account-add": accountAddPost, "/api/account-login-code": accountLoginCodePost, "/api/leftover-remove": leftoverRemovePost, "/api/unit": unitPost, "/api/plan": planPost, "/api/lavish-reopen": lavishReopen,
   "/api/settings-import/preview": settingsImportPreview,
 };
 

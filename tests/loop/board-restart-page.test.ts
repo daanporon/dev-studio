@@ -6,10 +6,10 @@ const page = readFileSync(join(import.meta.dir, "..", "..", "web", "board.html")
 const cut = (name: string) => { const i = page.indexOf(`function ${name}(`); return page.slice(i, page.indexOf("\n}\n", i) + 2); };
 const squad = { label: "project", topic: "demo", status: "running" };
 const builder = { role: "builder", wt: "wt-builder", label: "builder-work", state: "working" };
-function control(accept = true) {
+function control(accept = true, name = "RestartMember") {
   const questions: string[] = [], posts: unknown[] = [], toasts: string[] = [];
   const html = (strings: TemplateStringsArray, ...values: unknown[]) => ({ strings, values });
-  const component = new Function("useState", "html", "confirm", "post", "setTimeout", "clearTimeout", `let toastTimer; ${cut("RestartMember")} return RestartMember;`)(
+  const component = new Function("useState", "html", "confirm", "post", "setTimeout", "clearTimeout", `let toastTimer; ${cut(name)} return ${name};`)(
     () => [false, () => {}], html, (q: string) => { questions.push(q); return accept; },
     async (...args: unknown[]) => { posts.push(args); return { id: 7 }; }, () => 0, () => {});
   const render = (m = builder, s = squad) => component({ s, m, toast: (t: string) => toasts.push(t) });
@@ -101,4 +101,29 @@ test("unregistered role has no Restart and the landing fallback is role neutral"
   expect(control().render({ ...builder, role: "unknown" })).toBeNull();
   const toastOf = new Function("mine", cut("toastOf") + "return toastOf;")(new Set([7]));
   expect(toastOf({ kind: "request_done", payload: { kind: "run-switch", id: 7, result: { ok: true } } })).toBe("Restarted");
+});
+
+test("Reload is enabled on a running squad and disabled with its reason where it cannot happen", () => {
+  const c = control(true, "ReloadMember");
+  expect(c.render().strings.join("")).toContain(">Reload</button>");
+  const why = (m: any, s: any = squad) => { const r = c.render(m, s); return r.values.includes(true) ? titleOf(r) : null; };
+  expect(why(builder)).toBeNull();
+  expect(why({ ...builder, wish: { pending: [{ wish: "restart" }] } })).toBeNull();
+  expect(why(builder, { ...squad, status: "suspended" })).toBe("squad is suspended: resume it first");
+  expect(why(builder, { ...squad, status: "closed" })).toBe("squad is closed");
+  expect(why({ ...builder, pause: { state: "paused" } })).toBe("role is paused: use Resume role");
+  expect(why({ ...builder, wish: { pending: [{ wish: "reload" }] } })).toBe("reload already pending");
+  expect(c.render({ ...builder, wt: "" })).toBeNull();
+});
+
+test("confirming Reload posts the member's worktree; cancelling sends nothing", async () => {
+  const press = (c: ReturnType<typeof control>) => c.render().values.find((v: unknown) => typeof v === "function")();
+  const yes = control(true, "ReloadMember");
+  await press(yes);
+  expect(yes.questions).toEqual(["Reload builder-work? It re-reads its instructions at its next idle moment; no restart."]);
+  expect(yes.posts).toEqual([["api/member-reload", { project: "project", topic: "demo", wt: "wt-builder" }]]);
+  expect(yes.toasts).toEqual(["reload requested (request #7)"]);
+  const no = control(false, "ReloadMember");
+  await press(no);
+  expect(no.posts).toEqual([]);
 });

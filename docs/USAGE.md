@@ -618,6 +618,9 @@ the page shows **stale since …** with the error instead of freezing silently. 
 The top bar puts **Pause all** beside **Reload all**, changing to **Resume all** while paused.
 Each crew row puts **Restart** and **Pause role** beside **pin**, including Leads, Thinkers
 and suffixed Builders, Testers, Reviewers and Researchers; a paused role shows **Resume role** and hides Restart.
+**Reload** sits after Restart: the member re-reads its instructions at its next idle moment, without a restart
+(`POST /api/member-reload` with `{project, topic, wt}`). It asks to confirm, and stays disabled while a reload is
+pending or the role or squad is paused or parked.
 Pause and Resume are also available at squad scope. Project checkpoint details appear
 while pausing, paused or resuming. These controls use `POST /api/pause` and `/api/resume` with
 `{scope, project, topic?, wt?}`; member scope uses the exact registered worktree, or `role` + `suffix` for an unplaced role. They
@@ -998,7 +1001,9 @@ the same entries as the squad switcher, one click to switch; it ends with the sa
 opens the proposal's card over the chat. A long squad name wraps to two lines (hover for the full
 name). Drag the column's right edge to make it wider or narrower (160–400 px; ← and → move a focused edge
 by 16 px), double-click it to go back to 240 px; this browser remembers the width. For a squad (not the Studio) a right panel shows its other
-open PRs, the members with open mail, its documents and its units, and ends with **Open on board ↗**;
+open PRs, the members with open mail, its documents and its units, and ends with **Open on board ↗**. On a member's
+tab it starts with that member's box (state, context, model, machine), which ends with **Restart**, **Reload** and
+**Pause role** (and **Move to main** for a member on a side host);
 **◨** in the title shows or hides it (lit while it shows), and the board remembers that. The units are the open ones, in number
 order (a click opens the unit over the chat; a leading ticket tag such as `[ABC-123]` or `[#12]` is left to the
 tooltip); **show N finished** adds the rest, and the board's Work units box shares that choice at once. The squad's ⋯ menu sits in the title too, after **Ask** (full screen above 600 px); the title's right

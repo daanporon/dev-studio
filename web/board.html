@@ -408,7 +408,7 @@ html{scrollbar-gutter:stable} html:has(.modal){overflow:hidden;overscroll-behavi
 .chat-proph{flex:none;padding:8px 8px 2px;font:600 11px var(--mono);color:var(--dim)} .mbox.chat .chat-prop{flex:none;border:1px dashed var(--line);color:var(--mut)} .chat-propstart{flex:none;margin-left:6px;color:var(--dim);font-weight:400}
 .chat-side .chat-mi>.chat-swlabel{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere;line-height:1.3}
 .mbox.chat.view>.chat-sizer{grid-column:2;grid-row:2/6;justify-self:start;z-index:2;width:8px;margin-left:-4px;cursor:col-resize;touch-action:none;user-select:none} .chat-sizer:hover,.chat-sizer:focus-visible{background:var(--blue);opacity:.5;outline:0}
-.chat-panel .box{margin:0} .chat-member{display:flex;flex-direction:column;gap:3px;font:11px var(--mono);color:var(--mut);overflow-wrap:anywhere} .chat-member h3{margin:0 0 4px;align-items:center} .chat-member .dot{flex:none} .chat-member .badge{margin-right:6px;font:10px var(--mono);padding:0 5px;border-radius:4px;background:#232833;color:var(--dim)} .chat-member .badge.at-prompt{background:#3a2e12;color:#e8b04a} .chat-member .wish{color:var(--amber)} .chat-member .tok.amber{color:var(--amber)} .chat-member .tok.red{color:var(--red)} .chat-member .warn{color:var(--red);margin-right:6px} .chat-unit{display:flex;align-items:center;gap:6px;min-width:0} .chat-ubtn{flex:1 1 0;display:flex;gap:6px;align-items:baseline;min-width:0;padding-left:0;padding-right:0;text-align:left;border-color:transparent;background:transparent} .chat-unum{flex:none;min-width:3.5ch;font:11px var(--mono);color:var(--dim)} .chat-utitle{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis} .chat-unit>.prchip,.chat-unit>.ust{flex:none;margin:0;white-space:nowrap} .chat-unit.fin .chat-utitle{color:var(--mut)} .chat-units h3{flex-wrap:wrap;align-items:center} .chat-otherprs .prchip{margin:0 6px 4px 0} .chat-mailrow{display:flex;align-items:center;justify-content:space-between;width:100%;border-color:transparent;background:transparent} .chat-onboard{align-self:flex-start}
+.chat-panel .box{margin:0} .chat-member{display:flex;flex-direction:column;gap:3px;font:11px var(--mono);color:var(--mut);overflow-wrap:anywhere} .chat-member h3{margin:0 0 4px;align-items:center} .chat-member .dot{flex:none} .chat-member .badge{margin-right:6px;font:10px var(--mono);padding:0 5px;border-radius:4px;background:#232833;color:var(--dim)} .chat-member .badge.at-prompt{background:#3a2e12;color:#e8b04a} .chat-member .wish{color:var(--amber)} .chat-member .tok.amber{color:var(--amber)} .chat-member .tok.red{color:var(--red)} .chat-member .warn{color:var(--red);margin-right:6px} .chat-macts{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;white-space:nowrap} .chat-macts .pause-ctl{display:contents} .chat-macts .btn:disabled{opacity:.5;cursor:default} .chat-macts .pause-note{white-space:normal} .chat-unit{display:flex;align-items:center;gap:6px;min-width:0} .chat-ubtn{flex:1 1 0;display:flex;gap:6px;align-items:baseline;min-width:0;padding-left:0;padding-right:0;text-align:left;border-color:transparent;background:transparent} .chat-unum{flex:none;min-width:3.5ch;font:11px var(--mono);color:var(--dim)} .chat-utitle{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis} .chat-unit>.prchip,.chat-unit>.ust{flex:none;margin:0;white-space:nowrap} .chat-unit.fin .chat-utitle{color:var(--mut)} .chat-units h3{flex-wrap:wrap;align-items:center} .chat-otherprs .prchip{margin:0 6px 4px 0} .chat-mailrow{display:flex;align-items:center;justify-content:space-between;width:100%;border-color:transparent;background:transparent} .chat-onboard{align-self:flex-start}
 .chat-over .modal,.modal.lifted{z-index:56} .mbox.chat.view>.chat-ov{grid-row:3/6;min-height:0;overflow:auto;overscroll-behavior:contain;padding:12px 16px 20px} .chat-ov .flow-sec{margin:0 0 14px} .chat-ov .detail{border:0;padding:0;background:none} .chat-ov .needs-you h3 span{text-transform:none} .ny-member{display:flex;gap:10px;align-items:baseline;width:100%;text-align:left;font:12px var(--mono);border-color:transparent;background:transparent;padding:6px 4px} .ny-member>b{flex:none} .ny-member>span{min-width:0;color:var(--amber);overflow-wrap:anywhere} .ny-flags{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px} .chat-ov .box.past>summary>h3{display:inline-flex;margin:0} .chat-ov .box.past[open]>summary{margin-bottom:10px} .chat-over .mbox.chat>.mhd{flex-wrap:wrap} #ask-dialog{z-index:58}
 /* The full-screen view's accounts and machine bar (U19): the grid's last row, its detail panel above it. */
 .mbox.chat.view>.chat-status{grid-column:1/-1;grid-row:6;position:relative;min-width:0} .chat-sbar{display:flex;align-items:center;gap:6px;height:30px;padding:0 10px;border-top:1px solid var(--line);background:var(--panel);font:12px var(--mono);color:var(--mut);white-space:nowrap;overflow:hidden} .chat-sbar>*{flex:none} .chat-sbar>.sp{flex:1 0 0} .sb-lbl,.sb-k,.sb-asof{color:var(--dim)}
@@ -3333,7 +3333,7 @@ const LEAD_TAGS = /^(\[(?:[A-Za-z][A-Za-z0-9_]*-[0-9]+|#?[0-9]+)\]\s*)+/;
 // documents and its units (open ones, as the board's Work units box, with the same remembered toggle). `members` are
 // the chat's tabs (the crew); the Mail box names those with open mail, with no number. First comes the shown member's
 // box, with its Crew row's facts (none for a member that is not of this squad).
-function ChatMember({ s, m, prerequisites }) {
+function ChatMember({ s, m, prerequisites, toast }) {
   return html`<div class="box chat-member"><h3 title=${m.label}>${crewDotView(s, m)}<span>${m.label}</span>${m.host && html`<span class="bdg where host-chip" title=${"runs on side host " + m.host}>${m.host}</span>`}</h3>
     <div><${CrewState} m=${m} />${m.phase && html`<span class="mut"> · ${m.phase}</span>`}</div>
     ${m.tokens && html`<div title=${tokTip(m.tokens, true) + " · " + m.tokens.model}>context <span class=${"tok ctx " + (m.ctx_level || "")}>${m.tokens.ctx == null ? "?" : fmtTok(m.tokens.ctx)}</span></div>`}
@@ -3342,6 +3342,7 @@ function ChatMember({ s, m, prerequisites }) {
     ${m.tokens && m.tokens.spent ? html`<div>spent 7d <${CrewSpent} m=${m} /></div>` : null}
     ${m.override && html`<div><${CrewPin} m=${m} /></div>`}
     <${CrewActivity} m=${m} prerequisites=${prerequisites} />
+    <div class="chat-macts"><${RestartMember} s=${s} m=${m} toast=${toast} /><${ReloadMember} s=${s} m=${m} toast=${toast} /><${MoveToMain} s=${s} m=${m} toast=${toast} />${!suspendedLike(s) && html`<${PauseControls} target=${{ scope: "member", project: s.label, topic: s.topic, ...(m.wt ? { wt: m.wt } : { role: m.role, suffix: m.suffix }) }} pause=${m.pause} label=${"role " + m.label + " in " + s.label + "/" + s.topic} toast=${toast} />`}</div>
   </div>`;
 }
 function ChatSquadPanel({ s, shownWt, prerequisites, members, loaded, onUnit, onInbox, onBoard, onPlan, toast }) {
@@ -3362,7 +3363,7 @@ function ChatSquadPanel({ s, shownWt, prerequisites, members, loaded, onUnit, on
   const mailed = members.filter((m) => m.unread + m.reply_due > 0);
   const member = (s.members || []).find((m) => m.wt === shownWt);
   return html`<aside class="chat-panel" aria-label=${"Squad " + s.topic}>
-    ${member && html`<${ChatMember} s=${s} m=${member} prerequisites=${prerequisites} />`}
+    ${member && html`<${ChatMember} s=${s} m=${member} prerequisites=${prerequisites} toast=${toast} />`}
     ${otherPrs.length > 0 && html`<div class="box chat-otherprs"><h3>Other open PRs</h3>${otherPrs.map((p) => html`<${PrChip} key=${p.num} pr=${p} />`)}</div>`}
     <div class="box chat-mailbox"><h3>Mail</h3>${mailed.length ? mailed.map((m) => html`<button key=${m.wt} type="button" class="btn chat-mailrow" title=${chatMailTip(m)} onClick=${() => onInbox(m)}><span class="chat-swlabel">${m.label}</span></button>`) : html`<div class="mut">${loaded ? "No open mail" : "Loading…"}</div>`}</div>
     <${Docs} s=${s} onPlan=${onPlan} toast=${toast} closed=${s.status === "done"} atArchive=${true} />
@@ -4175,6 +4176,27 @@ function RestartMember({ s, m, toast }) {
   return html`<button class="btn sm" disabled=${busy || !!why} title=${why || "Restart this member: the loop stops it and starts it fresh"} onClick=${restart}>Restart</button>`;
 }
 
+// One member re-reads its instructions at its next idle moment, without a restart.
+function ReloadMember({ s, m, toast }) {
+  const [busy, setBusy] = useState(false);
+  if (!["lead", "thinker", "builder", "tester", "reviewer", "researcher"].includes(m.role) || !m.wt) return null;
+  const why = ["suspended", "on-hold"].includes(s.status) ? "squad is " + s.status + ": resume it first"
+    : ["closed", "gone"].includes(s.status) ? "squad is " + s.status
+    : m.pause && m.pause.state !== "active" ? "role is " + m.pause.state + ": use Resume role"
+    : ((m.wish && m.wish.pending) || []).some((p) => p.wish === "reload") ? "reload already pending" : "";
+  const reload = async () => {
+    if (!confirm("Reload " + m.label + "? It re-reads its instructions at its next idle moment; no restart.")) return;
+    setBusy(true);
+    const say = (text) => { toast(text); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast(null), 6000); };
+    try {
+      const b = await post("api/member-reload", { project: s.label, topic: s.topic, wt: m.wt });
+      say("reload requested (request #" + b.id + ")");
+    } catch (e) { say("not sent: " + (e.message || e)); }
+    finally { setBusy(false); }
+  };
+  return html`<button class="btn sm" data-act="reload-member" disabled=${busy || !!why} title=${why || "Reload this member: it re-reads its instructions once idle, no restart"} onClick=${reload}>Reload</button>`;
+}
+
 // side-loop-host U16: a side host member's way back to main: checkpoint, push, close, start again on main.
 function MoveToMain({ s, m, toast }) {
   const [busy, setBusy] = useState(false);
@@ -4534,7 +4556,7 @@ function MemberActions({ s, m, toast, onWait, onChat, onView, onEvents }) {
       onClick=${(e) => { if (e.target.closest("button,a")) close(true); }}>
       ${links.map(({ e, href }) => html`<a key=${"l" + e.id + ":" + e.name} class="btn sm mlink-item" role="menuitem" href=${href} target="_blank" rel="noopener" title=${"Open " + e.name + " in a new tab"}>open ${e.name}</a>`)}${m.wt && onChat && html`<button class="btn sm chat-btn" title=${"Read " + m.label + "'s recent turns and type it one line"} onClick=${onChat}>chat</button>`}${m.wt && html`<button class="btn sm ask-btn" data-q="member-ask" title=${"Ask " + m.label + " a question without opening the chat"} onClick=${() => openAsk({ project: s.label, squad: s.topic, role: askRole(m) })}>ask…</button>`}${m.wt && onView && html`<button class="btn sm" title=${"Messages sent to " + m.label + ", newest first (view only: nothing is marked read)"} onClick=${onView}>Inbox${m.unread + m.reply_due > 0 ? " " + (m.unread + m.reply_due) : ""}</button>`}${m.wt && onEvents && html`<button class="btn sm" data-ev="member-events" title=${"The event log, filtered to " + m.label} onClick=${onEvents}>Events</button>`}${m.override && (m.override.scope || "member") === "member"
         ? html`<button class="btn sm" disabled=${!m.wt} title="Change the pinned model, effort and account" onClick=${() => setPinning(true)}>change pin</button><button class="btn sm" title="Clear the override: the next pick is automatic again" onClick=${() => override(s, m, { clear: true }, toast)}>auto</button>`
-        : html`<button class="btn sm" disabled=${!m.wt} title="Pin a model and/or account for this member until its work is done" onClick=${() => setPinning(true)}>pin</button>`}<${RestartMember} s=${s} m=${m} toast=${toast} /><${MoveToMain} s=${s} m=${m} toast=${toast} />${pausable && html`<${PauseControls} target=${{ scope: "member", project: s.label, topic: s.topic, ...(m.wt ? { wt: m.wt } : { role: m.role, suffix: m.suffix }) }} pause=${m.pause} label=${"role " + m.label + " in " + s.label + "/" + s.topic} toast=${toast} wait=${onWait} />`}
+        : html`<button class="btn sm" disabled=${!m.wt} title="Pin a model and/or account for this member until its work is done" onClick=${() => setPinning(true)}>pin</button>`}<${RestartMember} s=${s} m=${m} toast=${toast} /><${ReloadMember} s=${s} m=${m} toast=${toast} /><${MoveToMain} s=${s} m=${m} toast=${toast} />${pausable && html`<${PauseControls} target=${{ scope: "member", project: s.label, topic: s.topic, ...(m.wt ? { wt: m.wt } : { role: m.role, suffix: m.suffix }) }} pause=${m.pause} label=${"role " + m.label + " in " + s.label + "/" + s.topic} toast=${toast} wait=${onWait} />`}
     </div>${pinning && html`<${PinForm} s=${s} m=${m} toast=${toast} onClose=${() => setPinning(false)} />`}</span>`;
 }
 

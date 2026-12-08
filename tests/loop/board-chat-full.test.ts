@@ -18,10 +18,12 @@ const board = {
 };
 const chat = { agent: "claude", source: "transcript", working: false, updated_at: 1, turns: [{ role: "assistant", text: "hi", at: 1 }], sends: [], crew: [] };
 
-async function open(opts: { phone?: boolean; stored?: boolean } = {}) {
-  const r = await mount(board, false, { "api/chat?project=fixture&topic=sq&wt=wt-b": chat });
+const crewChat = { ...chat, crew: [{ wt: "wt-l", label: "lead", role: "lead", unread: 0, reply_due: 0, reply_at: null }, { wt: "wt-b", label: "builder-u6", role: "builder", unread: 0, reply_due: 0, reply_at: null }] };
+
+async function open(opts: { phone?: boolean; stored?: boolean; wide?: boolean; data?: any } = {}) {
+  const r = await mount(opts.data ?? board, false, { "api/chat?project=fixture&topic=sq&wt=wt-b": opts.data ? crewChat : chat, "api/chat?project=fixture&topic=sq&wt=wt-l": crewChat });
   const w = r.window, doc = w.document, wait = (ms: number) => new Promise((x) => setTimeout(x, ms));
-  w.matchMedia = (q: string) => ({ matches: !!opts.phone && /max-width:600px/.test(q), addEventListener: () => {}, removeEventListener: () => {} });
+  w.matchMedia = (q: string) => ({ matches: (!!opts.phone && /max-width:600px/.test(q)) || (!!opts.wide && /min-width:900px/.test(q)), addEventListener: () => {}, removeEventListener: () => {} });
   if (opts.stored !== undefined) w.localStorage.setItem("chat:full", JSON.stringify(opts.stored));
   const click = async (el: any) => { el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); await wait(40); };
   const until = async (f: () => any) => { for (let i = 0; i < 200 && !f(); i++) await wait(25); if (!f()) throw new Error("page never showed it"); return f(); };
@@ -29,7 +31,7 @@ async function open(opts: { phone?: boolean; stored?: boolean } = {}) {
   await click(await until(() => [...doc.querySelectorAll(".fcard")].find((c: any) => c.querySelector(".t").textContent.trim() === "u6")));
   const openChat = async () => { await click(await until(() => doc.querySelector(".ud-chat"))); await until(() => doc.querySelector(".chat-turn")); };
   await openChat();
-  return { r, w, doc, click, openChat, close: () => w.happyDOM.close() };
+  return { r, w, doc, click, until, openChat, close: () => w.happyDOM.close() };
 }
 const full = (doc: any) => doc.querySelector(".mbox.chat.full");
 const toggle = (doc: any) => doc.querySelector(".chat-modal .chat-fullbtn");
@@ -67,5 +69,30 @@ test("a phone-width page has no toggle", async () => {
   try {
     expect(t.doc.querySelector(".chat-modal .mclose")).not.toBeNull();
     expect(toggle(t.doc)).toBeNull();
+  } finally { await t.close(); }
+});
+
+const crew = { ...board, squads: [{ ...board.squads[0], members: [
+  { role: "lead", label: "lead", wt: "wt-l", state: "idle" },
+  { role: "builder", label: "builder-u6", wt: "wt-b", state: "working" },
+] }] };
+
+test("full screen: the open member's box ends with its actions; Overview has none and the squad menu no Reload", async () => {
+  const t = await open({ stored: true, wide: true, data: crew });
+  try {
+    const box = () => t.doc.querySelector(".chat-panel .chat-member");
+    const acts = () => [...box().querySelectorAll(".chat-macts button")].map((b: any) => b.textContent.trim());
+    const tab = (name: string) => [...t.doc.querySelectorAll(".chat-modal [role=tab]")].find((b: any) => b.textContent.includes(name)) as any;
+    await t.until(() => box());
+    expect(box().querySelector("h3").textContent).toContain("builder-u6");
+    expect(acts()).toEqual(["Restart", "Reload", "Pause role"]);
+    await t.click(tab("lead"));
+    expect(box().querySelector("h3").textContent).toContain("lead");
+    expect(acts()).toEqual(["Restart", "Reload", "Pause role"]);
+    const menu = t.doc.querySelector(".chat-modal .mhd .amenu");
+    expect(menu.textContent).toContain("Restart Lead");
+    expect([...menu.querySelectorAll("button")].map((b: any) => b.textContent.trim())).not.toContain("Reload");
+    await t.click(tab("Overview"));
+    expect(box()).toBeNull();
   } finally { await t.close(); }
 });
