@@ -7,6 +7,7 @@ import { shipMode } from "../lib/operator";
 import { open } from "../loop/core/store";
 import { toplevel } from "../loop/squad/exposed";
 import { parseMember, recordFinish, type Member, type Outcome } from "../loop/squad/finish";
+import { workMark } from "../loop/squad/finish-gate";
 import { factsOf, finishFacts, type FinishFacts } from "../link/split";
 
 export const help = `<state> <unit> [--check | --no-pr | --failed <why>] — end a Builder's unit: record its branch PR and its finish, journal, send worker_done (finish-unit.sh)`;
@@ -48,7 +49,7 @@ export async function run(raw: string[]): Promise<number> {
   if (!(Array.isArray(st.units) && st.units.some((u: any) => u?.slug === UNIT))) { writeErr(`finish-unit: unit '${UNIT}' is not in ${STATE}\n`); return 1; }
   const repo: string = st.repo ? String(st.repo) : "";
 
-  let PR = "", verdict = "", br = "", detail = "", reviewNote = "";
+  let PR = "", prHead = "", verdict = "", br = "", detail = "", reviewNote = "";
   const sd = dirname(STATE);
   const label = basename(sd) === "squads" ? basename(dirname(sd)) : "";
   // The worktree's git, read here or, on a side host, by bin/ds there (link/split.ts): main has no worktree.
@@ -60,12 +61,13 @@ export async function run(raw: string[]): Promise<number> {
     if (br === "main" || br === "master") { writeErr(`finish-unit: checked out on '${br}' — check out the unit branch first\n`); return 1; }
     const slug = await repoSlug(repo);
     if (!slug) { writeErr("finish-unit: no GitHub remote found for the squad repo — can't look up the PR\n"); return 1; }
-    const l = await runCmd([...GH, "pr", "list", "--repo", slug, "--head", br, "--state", "all", "--json", "number,state"]);
+    const l = await runCmd([...GH, "pr", "list", "--repo", slug, "--head", br, "--state", "all", "--json", "number,state,headRefOid"]);
     try {
       const prs: any[] = JSON.parse(l.out);
       const pick = (state: string) => prs.filter((p) => p.state === state).reduce((m: any, p) => (m === undefined || p.number > m.number ? p : m), undefined);
       const hit = pick("OPEN") ?? pick("MERGED");
       PR = hit?.number !== undefined && hit?.number !== null ? String(hit.number) : "";
+      prHead = typeof hit?.headRefOid === "string" ? hit.headRefOid : "";
     } catch { PR = ""; }
     if (!PR) { writeErr(`finish-unit: no PR for branch '${br}' (repo ${slug}) — push the branch and open the PR first, then re-run\n`); return 1; }
 
@@ -95,7 +97,11 @@ export async function run(raw: string[]): Promise<number> {
       default: detail = reasons;
     }
     let rRefuse = "";
-    if (verdict === "ready" && label) {
+    // ds-feedback-triage-plan U5: the loop merges only the head a finish names (squad/finish-gate.ts), and a finish
+    // names this checkout's HEAD: one behind the PR (a base update on GitHub, a bot's push) would finish a head the PR left.
+    if (verdict === "ready" && prHead && g.head && prHead !== g.head)
+      rRefuse = `your checkout (${g.head.slice(0, 7)}) is not the PR's head (${prHead.slice(0, 7)}) — git pull --no-rebase (or push what you have), then re-run`;
+    else if (verdict === "ready" && label) {
       const mode = shipMode(label, repo);
       if (mode === "ce-pipeline") {
         const c = (g.receipt ?? "").split("\t");
@@ -133,9 +139,17 @@ export async function run(raw: string[]): Promise<number> {
 
   const topic = basename(STATE, ".json");
   const head = g.head ?? "none";
+  // ds-feedback-triage-plan U5: the newest message the Builder had been sent when it finished (squad/finish-gate.ts):
+  // in the keys, so finishing again after new work writes a new finish row, and the merge gate sees what it covered.
+  const who = process.env.DS_MEMBER ? parseMember(process.env.DS_MEMBER) : null;
+  let mark = 0;
+  if (label && !NO_PR) {
+    try { const s = open(); try { mark = workMark(s, label, topic, who?.suffix || UNIT); } finally { s.close(); } } catch { /* no loop.db: no mark */ }
+  }
+  const tag = mark ? `:m${mark}` : "";
   // A forwarded call runs here, inline: the loop's replay would run without the side host's facts.
   if (dsLoopOn() && !forwarded) {
-    return dsLoopFront({ label, kind: "finish-unit", subject: topic, id: "", key: `finish-unit:${label || "?"}/${topic}/${UNIT}@${head}${FAILED ? ":failed" : ""}`, script, argv, wait: la.wait });
+    return dsLoopFront({ label, kind: "finish-unit", subject: topic, id: "", key: `finish-unit:${label || "?"}/${topic}/${UNIT}@${head}${FAILED ? ":failed" : ""}${tag}`, script, argv, wait: la.wait });
   }
 
   if (!NO_PR) {
@@ -166,14 +180,13 @@ export async function run(raw: string[]): Promise<number> {
   // A member on a side host is never on an Orca Run (side-loop-host U8): its finish row is its finish too.
   let squadOn = process.env.DS_BACKEND || "";
   if (label) {
-    const env = process.env.DS_MEMBER ? parseMember(process.env.DS_MEMBER) : null;
-    const member: Member = env ?? { project: label, squad: topic, role: "builder", suffix: UNIT };
+    const member: Member = who ?? { project: label, squad: topic, role: "builder", suffix: UNIT };
     const outcome: Outcome = FAILED ? "failed" : NO_PR ? "no-pr" : "ok";
     try {
       const s = open();
       try {
         recordFinish(s, { member, unit: UNIT, outcome, body, gen: process.env.DS_GEN || null, wt: toplevel(),
-          key: `finish-unit:${label}/${topic}/${UNIT}@${head}:${outcome}` });
+          key: `finish-unit:${label}/${topic}/${UNIT}@${head}:${outcome}${tag}` });
         squadOn ||= String(s.get("squads", { project: label, topic })?.backend ?? "");
         if (forwarded) squadOn = "a side host";
       } finally { s.close(); }

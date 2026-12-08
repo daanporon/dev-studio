@@ -61,8 +61,17 @@ function worker(s: Store, wt: string, state: string, limited: string | null = nu
 function agent(s: Store, wt: string, a: string) {
   s.db.query("UPDATE members SET agent = ? WHERE wt = ?").run(a, wt);
 }
-function pr(s: Store, n: number, set: Row) {
+// ds-feedback-triage-plan U5: the loop merges only a head its Builder finished, so a PR here comes with that
+// finish (of the units holding PR n, else the one its branch feat-<slug> names) unless `finished` is false.
+function pr(s: Store, n: number, set: Row, finished = true) {
   s.upsert("observed_prs", { project: "fx", ref: `${NWO}#${n}` }, { pr: n, repo: NWO, head: "feat-u1", state: "OPEN", verdict: "ready", reasons: JSON.stringify(""), observed_at: T, ...set });
+  const head = set.doc ? JSON.parse(String(set.doc)).headRefOid : null;
+  const units = (s.db.query("SELECT slug FROM units WHERE project = 'fx' AND squad = 'lc' AND CAST(pr AS TEXT) = ?").all(String(n)) as Row[]).map((u) => String(u.slug));
+  if (finished && head) for (const slug of units.length ? units : [String(set.head ?? "feat-u1").replace(/^feat-/, "")]) finish(s, slug, head);
+}
+function finish(s: Store, slug: string, head: string, mark = 0) {
+  s.db.query("INSERT OR IGNORE INTO finishes (key, project, squad, member, unit, gen, outcome, body, at) VALUES (?, 'fx', 'lc', ?, ?, NULL, 'ok', 'PR', ?)")
+    .run(`finish-unit:fx/lc/${slug}@${head}:ok${mark ? `:m${mark}` : ""}`, `fx/lc/builder-${slug}`, slug, T);
 }
 function loop(s: Store) {
   const got: Action[] = [];
@@ -248,6 +257,7 @@ describe("required:<context> (#160), from the fixtures through the observer", ()
     o.health("required-missing");
     expect(await o.tick(T)).toEqual([]);
     o.health("required-all-green");
+    finish(s, "u1", String(JSON.parse(String(row(s).doc)).headRefOid));   // its Builder finished that head
     expect(await o.tick(T + P)).toEqual([`poke merge-ready:${NWO}#7#1#1`]);
   });
 });
@@ -494,7 +504,7 @@ describe("9: stale PR", () => {
 });
 
 describe("KTD17: merge-ready Lead poke", () => {
-  const ready = (s: Store, set: Row = {}) => pr(s, 7, { base: "main", mergeable: "MERGEABLE", verdict: "ready", since: T, ...set });
+  const ready = (s: Store, set: Row = {}) => pr(s, 7, { base: "main", mergeable: "MERGEABLE", verdict: "ready", since: T, doc: JSON.stringify({ headRefOid: "aaa" }), ...set });
 
   test("one poke at merge-ready, a second after merge_ready_nudge_min, then one Studio alert, and nothing once merged", async () => {
     const { s } = squad([{ slug: "u1", pr: "7" }]);

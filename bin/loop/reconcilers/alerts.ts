@@ -39,6 +39,8 @@
 //   Archive                a card naming a squad (`squad`) whose newest row reads `closed` (or wants `gone` with a
 //            `done…` result) is gone, "its squad was archived"; not the `sweep-debrief-<topic>-…` card, a
 //            `questions_dropped` card or a `Stop command failed` card.
+//   Work left after retire (kind `work_left`, ds-feedback-triage-plan U5, fulfil/close.ts) is gone once its worktree
+//            (`wt`) is no longer among the squad doc's leftovers.
 //   Lifecycle failed       (squad form, "The loop could not make the <want> squad <topic>: …") is gone once the
 //            squad row is gone, its `want` is no longer the one named, or its `status` equals it.
 //   U67, Restart failed    one card per member (fulfil/request.ts giveUp, kind restart_failed, its member's
@@ -537,6 +539,13 @@ export function alertGone(store: Store, project: string, a: Row, now = Math.floo
     return sq?.want === "gone" ? false : "its squad is no longer closing";
   }
   if (a.kind === PERMISSION_KIND) return permissionGone(store, project, a);
+  // ds-feedback-triage-plan U5: Work left after retire (fulfil/close.ts) clears once its leftover left the squad doc.
+  if (a.kind === "work_left") {
+    const doc = store.db.query("SELECT doc FROM squads WHERE project = ? AND topic = ? ORDER BY id DESC").get(project, String(a.squad ?? "")) as { doc: string | null } | null;
+    let left: Row[] = [];
+    try { left = JSON.parse(String(doc?.doc ?? "{}")).leftovers ?? []; } catch { /* unreadable: keep the card */ return false; }
+    return Array.isArray(left) && left.some((l) => l?.wt === a.wt) ? false : "the leftover worktree is gone";
+  }
   // U4: the loop no longer raises Loop-stalled cards; the board's loop line shows restarts.
   if (/^loop-stall-\d+$/.test(id)) return "loop stalls are shown on the board's loop line now";
   // U232: a poke-capped card clears once the member did what the poke asked.

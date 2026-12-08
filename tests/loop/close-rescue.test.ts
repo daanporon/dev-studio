@@ -17,6 +17,7 @@ import { Loop } from "../../bin/loop/core/tick.ts";
 import { rescuePages } from "../../bin/loop/io/rescue.ts";
 import { oursLine, wtProbe } from "../../bin/loop/io/wt-probe.ts";
 import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
+import { alertGone } from "../../bin/loop/reconcilers/alerts.ts";
 
 const T = 1_800_000_000;
 const ENV = ["DS_CLOSE_ROLE", "BACKEND", "FAKE_LOG", "DS_CLAUDE_TMP_ROOT", "DS_TIDY_WAIT_MS", "DS_RESCUE_FOLDER_MB", "DS_RESCUE_SCRATCH_MB"];
@@ -314,5 +315,48 @@ describe("wtProbe and oursLine with secured paths (orca-worktree-cleanup U1)", (
     const got = await wtProbe(r.wt, 10_000, { secured: [".scratch/drill-1.txt", ".scratch/data/x.json"] });
     expect(got.out).toBe("1\t0\t2\n.scratch/other.txt\n");
     expect((await wtProbe(r.wt, 10_000, {})).out.split("\n")[0]).toBe("3\t0\t0");
+  });
+});
+
+// ds-feedback-triage-plan U5: a unit's Builder retired with work its PR does not hold gets a card and a Lead message,
+// not only the board's leftover; the worktree stays, and the card clears once the leftover is gone.
+describe("work left at retire raises a card (ds-feedback-triage-plan U5)", () => {
+  const cards = (S: string) => ((JSON.parse(readFileSync(join(S, "fx", "alerts.json"), "utf8")).alerts ?? []) as Row[]).filter((a) => a.kind === "work_left");
+  const leadMail = (s: Store) => s.db.query("SELECT subject, body, from_role FROM messages WHERE project = 'fx' AND squad = 't1' AND to_role = 'lead'").all() as Row[];
+
+  test("uncommitted files: the worktree is kept, one card and one Lead message name them", async () => {
+    const r = rig({ tracked: true, files: DRILL });
+    writeFileSync(join(r.wt, "README.md"), "changed\n");
+    await r.close();
+    expect(r.rmArgs()).toEqual([]);
+    expect(existsSync(r.wt)).toBe(true);
+    const c = cards(r.S);
+    expect(c).toHaveLength(1);
+    expect(c[0]).toMatchObject({ squad: "t1", unit: "u1", wt: "wtb" });
+    expect(String(c[0].question)).toContain("1 uncommitted file");
+    expect(String(c[0].question)).toContain("README.md");
+    const mail = leadMail(r.s);
+    expect(mail).toHaveLength(1);
+    expect(mail[0]).toMatchObject({ subject: "Work left after retire: u1", from_role: "loop" });
+    expect(alertGone(r.s, "fx", c[0])).toBe(false);
+    const doc = JSON.parse(String(r.s.get("squads", { project: "fx", topic: "t1" })!.doc));
+    r.s.db.query("UPDATE squads SET doc = ? WHERE project = 'fx' AND topic = 't1'").run(JSON.stringify({ ...doc, leftovers: [] }));
+    expect(alertGone(r.s, "fx", c[0])).toBe("the leftover worktree is gone");
+  });
+
+  test("an unpushed commit: the card says so", async () => {
+    const r = rig({ tracked: true, files: DRILL });
+    writeFileSync(join(r.wt, "README.md"), "changed\n"); gitIn(r.wt, "commit", "-qam", "local");
+    await r.close();
+    expect(r.rmArgs()).toEqual([]);
+    expect(String(cards(r.S)[0]?.question)).toContain("1 unpushed commit");
+  });
+
+  test("a clean, pushed worktree: removed, no card", async () => {
+    const r = rig({ tracked: true, files: DRILL });
+    await r.close();
+    expect(r.rmArgs()).toHaveLength(1);
+    expect(existsSync(join(r.S, "fx", "alerts.json")) ? cards(r.S) : []).toEqual([]);
+    expect(leadMail(r.s)).toEqual([]);
   });
 });
