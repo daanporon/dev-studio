@@ -131,6 +131,13 @@ describe("redact: passwords, login headers and URL credentials", () => {
     expect(redact('client_secret_token: "three short words"')).toBe(`client_secret_token: "${R}"`);
     expect(redact("API_TOKEN=zz1")).toBe(`API_TOKEN=${R}`);
   });
+  test.each([
+    ["--token zz1", `--token ${R}`], ["--token=zz1", `--token=${R}`], ["--auth-token short1", `--auth-token ${R}`],
+    ['--token "zz one two three"', `--token "${R}"`], ['--token="zz one two three"', `--token="${R}"`],
+  ])("a flag form is no prose: %s", (text, want) => expect(redact(text)).toBe(want));
+  test.each([
+    ["token: zzlongvalue", `token: ${R}`], ["a-token: abcdefgh", `a-token: ${R}`], ['"token": zzlongvalue', `"token": ${R}`],
+  ])("a long unquoted token value is hidden: %s", (text, want) => expect(redact(text)).toBe(want));
   test("redactDeep redacts a string under a secret's key, and keeps the others", () => {
     expect(redactDeep({ password: "zz1", env: { API_KEY: "zz2", Authorization: "Basic zz3" }, token_file: "/run/t", max_tokens: "10", pwd_ref: 3, note: "ok", secret: "" }))
       .toEqual({ password: R, env: { API_KEY: R, Authorization: R }, token_file: "/run/t", max_tokens: "10", pwd_ref: 3, note: "ok", secret: "" });
