@@ -1717,7 +1717,7 @@ const refillsOf = (g) => (g.refills || []).map((x) => REFILLS[x] || x).join(", "
 // account-reset request (POST /api/account-reset); the loop's answer comes back as a toast (toastOf).
 function resetOutcome(o) {
   return { used: "reset used, the limits refill", nothing_to_reset: "nothing to reset, the grant is kept", no_grant: "no grant left to use",
-    already_used: "this grant was already used", skipped: "skipped, the grant is kept", failed: "failed" }[o] || String(o || "?");
+    already_used: "this grant was already used", skipped: "skipped", failed: "failed" }[o] || String(o || "?");
 }
 async function useReset(a, g, project, toast) {
   const say = (t) => { toast(t); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast(null), 6000); };
@@ -1738,7 +1738,7 @@ const resetsSummary = (r) => r.count + (r.first_use_by != null ? " · first by "
 // U5: the row keeps one short line (summary + a marker for a use in the last hour); grants and Use live in AccountDetail.
 function ResetsCell({ a }) {
   const r = a.resets, st = r && r.state, last = a.reset_last, pend = a.reset_pending;
-  const mark = pend ? html`<span class="rlast" title=${pend.queued ? "queued: runs when the project resumes" : "a free reset is being used"}> · using…</span>` : last && html`<span class=${"rlast" + (last.outcome === "failed" ? " bad" : "")} title=${resetOutcome(last.outcome) + (last.detail ? " · " + last.detail : "")}> · ${last.outcome === "failed" ? "!" : "used " + clockOf(last.at)}</span>`;
+  const mark = pend ? html`<span class="rlast" title=${pend.queued ? "queued: runs when the project resumes" : "a free reset is being used"}> · using…</span>` : last && html`<span class=${"rlast" + (last.outcome === "failed" ? " bad" : "")} title=${resetOutcome(last.outcome) + (last.detail ? " · " + last.detail : "")}> · ${last.outcome === "failed" ? "!" : (last.outcome === "skipped" ? "skipped " : "used ") + clockOf(last.at)}</span>`;
   if (st === "not_reported") return html`<div class="frs unk" title="this provider does not report free resets">not reported${mark}</div>`;
   if (st !== "reported") return html`<div class="frs unk" title=${"free resets unknown" + (r && r.reason ? " (" + r.reason + ")" : "")}>?${mark}</div>`;
   if (!r.count) return html`<div class="frs" title="the provider reports no free resets">0${mark}</div>`;
@@ -1775,7 +1775,7 @@ function AccountDetail({ a, all, project, toast, isDefault }) {
       ${grants.map((g) => html`<div key=${g.id} class="ai-line grant"><span class="gl" title=${g.label}>${g.label}</span><span>${refillsOf(g)}</span><span>${g.left ?? "?"}/${g.total ?? "?"} left</span>
         <span>${g.use_by != null ? dayMonthOf(g.use_by) : "no date"}</span><span class="gplan">${planOf(g)}${(g.auto === "planned" || g.auto === "skipped") && html` <button class="rbtn" title=${g.auto === "skipped" ? "Let the loop use " + g.label + " before it expires" : "The loop does not use " + g.label + " before it expires"} onClick=${(e) => { e.stopPropagation(); skipReset(a, g, project, toast); }} onKeyDown=${keys}>${g.auto === "skipped" ? "Auto-use again" : "Skip"}</button>`}</span>${a.reset_pending ? html`<span class="rlast">use in progress</span>` : g.usable_now === true ? html`<button class="rbtn" title=${"Use " + g.label + " now (asks first)"} onClick=${(e) => { e.stopPropagation(); useReset(a, g, project, toast); }} onKeyDown=${keys}>Use</button>` : html`<span></span>`}</div>`)}
       ${a.reset_pending && html`<div class="rlast" title=${"request #" + a.reset_pending.id}>${a.reset_pending.queued ? "queued: runs when the project resumes" : "use in progress"} · since ${clockOf(a.reset_pending.at)}</div>`}
-      ${last && html`<div class=${"rlast" + (last.outcome === "failed" ? " bad" : "")} title=${last.detail || ""}>last use ${clockOf(last.at)} · ${resetOutcome(last.outcome)}</div>`}</div>`}
+      ${last && html`<div class=${"rlast" + (last.outcome === "failed" ? " bad" : "")} title=${last.detail || ""}>${last.outcome === "skipped" ? "last " : "last use "}${clockOf(last.at)} · ${resetOutcome(last.outcome)}</div>`}</div>`}
     ${g.roles > 0 && html`<div class="box"><h3>Roles<span>${g.roles} role${g.roles > 1 ? "s" : ""} · ${g.squads} squad${g.squads > 1 ? "s" : ""}</span></h3>
       <div class="m head"><span></span><span>Squad</span><span>Role</span><span>Phase</span><span class="num">Context</span><span>State</span><span>Model · Effort</span></div>
       ${g.groups.map((q) => q.items.map((it, i) => html`<div key=${q.squad + "/" + it.role} class=${"m" + (i === 0 ? " grp" : "")}>

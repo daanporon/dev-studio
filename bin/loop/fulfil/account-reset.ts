@@ -49,6 +49,7 @@ export function accountReset(opts: { refresh?: (root: string) => void } = {}): F
             const detail = "skipped by the operator";
             logUse(x, a, "skipped", detail);
             finishRequest(x.store, a, { ok: true, outcome: "skipped", detail }, x.now);
+            refresh(x.store.root);   // an earlier unanswered try may have used it
             return { done: true as const, result: "skipped" };
           }
           const o = await x.act.orca.run("account-reset-use", [p.agent, p.account, p.grant, p.key]);
