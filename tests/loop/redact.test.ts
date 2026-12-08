@@ -126,6 +126,7 @@ describe("redact: passwords, login headers and URL credentials", () => {
   });
   test("a one-word value or a surer name after a colon is still hidden", () => {
     expect(redact('a-token: "zzlongvalue123"')).toBe(`a-token: "${R}"`);
+    expect(redact('token: "zzFAKE0123456789 for staging"')).toBe(`token: "${R}"`);
     expect(redact('client_secret_token: "three short words"')).toBe(`client_secret_token: "${R}"`);
     expect(redact("API_TOKEN=zz1")).toBe(`API_TOKEN=${R}`);
   });

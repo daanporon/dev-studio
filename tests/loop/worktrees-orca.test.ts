@@ -100,7 +100,7 @@ describe("create", () => {
     await commitIn(side, "work.txt");
     await git(["-C", r.repo, "worktree", "remove", side]);
     await expect(createWorktree(r.s, "orca", spec(r, "a1"), 1000)).rejects.toThrow(/branch 'feat\/a1' already exists/);
-    expect(classify("orca: branch 'feat/a1' already exists (Orca makes a new branch only) and holds commits")).toBe("permanent");
+    expect(classify(await createWorktree(r.s, "orca", spec(r, "a1"), 1000).then(() => "", (e: Error) => e.message))).toBe("permanent");
     expect(fake.of("wt-make")).toHaveLength(0);
   });
 

@@ -64,7 +64,7 @@ function keepValue(name: string, v: string): boolean {
 // word is "token", `name: "three or more words"` and `name: short` are prose. `=` and `--flag` forms still hide.
 const SURE_KEY = new RegExp(KEY.replace("|token", ""), "i");
 function prose(name: string, sep: string, v: string): { open: string; inner: string; close: string } | null {
-  if (SURE_KEY.test(name) || !sep.includes(":") || sep.includes("=")) return null;
+  if (SURE_KEY.test(name) || !sep.includes(":") || sep.includes("=") || /\b(?=[A-Za-z]*\d)(?=\d*[A-Za-z])[A-Za-z0-9]{12,}\b/.test(v)) return null; // a long letters-and-digits word is no prose
   const open = /^(?:\\+"|["'])/.exec(v)?.[0] ?? "";
   const close = open && v.length > open.length && v.endsWith(open) ? open : "";
   const inner = v.slice(open.length, v.length - close.length);
