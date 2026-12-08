@@ -17,6 +17,8 @@ import { since } from "../../bin/loop/core/events.ts";
 import { alertGone } from "../../bin/loop/reconcilers/alerts.ts";
 import lifecycle from "../../bin/loop/reconcilers/lifecycle.ts";
 import merge, { forgetAutoMerge } from "../../bin/loop/fulfil/merge.ts";
+import { sendMessage } from "../../bin/loop/messages/messages.ts";
+import { finishGate, finishKeyParts, workMark } from "../../bin/loop/squad/finish-gate.ts";
 
 const FIXTURE = join(import.meta.dir, "..", "fixtures", "loop", "state");
 const T = 1_800_000_000;
@@ -61,8 +63,17 @@ function squad(units: Unit[], extra: Row = {}): { s: Store; root: string } {
 function worker(s: Store, wt: string, state: string) {
   s.upsert("observed_workers", { project: "fx", wt }, { state, since: null, observed_at: T });
 }
-function pr(s: Store, n: number, set: Row) {
+// ds-feedback-triage-plan U5: the loop merges only a head its Builder finished, so a PR here comes with that
+// finish (of the units holding PR n, else the one its branch feat-<slug> names) unless `finished` is false.
+function pr(s: Store, n: number, set: Row, finished = true) {
   s.upsert("observed_prs", { project: "fx", ref: `${NWO}#${n}` }, { pr: n, repo: NWO, head: "feat-u1", state: "OPEN", verdict: "ready", reasons: JSON.stringify(""), observed_at: T, ...set });
+  const head = set.doc ? JSON.parse(String(set.doc)).headRefOid : null;
+  const units = (s.db.query("SELECT slug FROM units WHERE project = 'fx' AND squad = 'lc' AND CAST(pr AS TEXT) = ?").all(String(n)) as Row[]).map((u) => String(u.slug));
+  if (finished && head) for (const slug of units.length ? units : [String(set.head ?? "feat-u1").replace(/^feat-/, "")]) finish(s, slug, head);
+}
+function finish(s: Store, slug: string, head: string, mark = 0) {
+  s.db.query("INSERT OR IGNORE INTO finishes (key, project, squad, member, unit, gen, outcome, body, at) VALUES (?, 'fx', 'lc', ?, ?, NULL, 'ok', 'PR', ?)")
+    .run(`finish-unit:fx/lc/${slug}@${head}:ok${mark ? `:m${mark}` : ""}`, `fx/lc/builder-${slug}`, slug, T);
 }
 function loop(s: Store) {
   const got: Action[] = [];
@@ -663,5 +674,89 @@ describe("merge cards clear themselves (U240)", () => {
     const { s } = squad([{ slug: "u1", pr: "7" }]);
     pr(s, 7, { state: "MERGED" });
     expect(gone(s, card({ title: "Merge-ready PR left open" }))).toBe("the PR merged");
+  });
+});
+
+// ds-feedback-triage-plan U5: the loop merges (or tells the Lead to) only a head its Builder finished, with no work
+// sent to it since; the loop's own base update carries a finish to the new head.
+describe("U5: the merge waits for the Builder's finish of the head", () => {
+  const ready = (s: Store, head: string, finished: boolean) =>
+    pr(s, 7, { base: "main", mergeable: "MERGEABLE", verdict: "ready", since: T, doc: JSON.stringify({ headRefOid: head }) }, finished);
+  const squash = (s: Store) => { s.upsert("config", { project: "fx", file: "limits.conf", key: "auto_merge" }, { value: "squash", observed_at: T }); worker(s, LEAD, "idle"); };
+  const toBuilder = (s: Store, role = "lead", suffix = "") => sendMessage(s, { to: { project: "fx", squad: "lc", role: "builder", suffix: "u1" },
+    from: { project: "fx", squad: "lc", role, suffix, member: null }, subject: "more", body: `also fix the typo (${role})` }, T).message.id;
+  const builderPokes = (a: Action[]) => a.filter((x) => x.member === B && x.kind === "poke");
+  const text = (a: Action) => String((a.payload as Row).text);
+
+  test("a finish key reads its head and mark; another key reads null", () => {
+    expect(finishKeyParts("finish-unit:fx/lc/u1@abc:ok")).toEqual({ head: "abc", mark: 0 });
+    expect(finishKeyParts("finish-unit:fx/lc/u1@abc:ok:m42")).toEqual({ head: "abc", mark: 42 });
+    expect(finishKeyParts("finish-unit:fx/lc/u1@abc:failed")).toBeNull();
+  });
+
+  test("no finish of the head: no merge; the Builder hears once, after merge_ready_nudge_min", async () => {
+    const { s } = squad([{ slug: "u1", pr: "7" }]); squash(s); ready(s, "aaa", false);
+    const l = loop(s);
+    const first = await l.tick(T);
+    expect(merges(first)).toEqual([]);
+    expect(builderPokes(first)).toEqual([]);
+    const later = await l.tick(T + 15 * 60);
+    expect(builderPokes(later)).toHaveLength(1);
+    expect(text(builderPokes(later)[0])).toContain("finish-unit.sh");
+    expect(builderPokes(await l.tick(T + 40 * 60))).toEqual([]);
+    finish(s, "u1", "aaa");
+    expect(merges(await l.tick(T + 41 * 60))).toHaveLength(1);
+  });
+
+  test("work sent after the finish holds the merge and tells the Builder at once; finishing again releases it", async () => {
+    const { s } = squad([{ slug: "u1", pr: "7" }]); squash(s); ready(s, "aaa", true);
+    const id = toBuilder(s);
+    expect(workMark(s, "fx", "lc", "u1")).toBe(id);
+    const l = loop(s);
+    const first = await l.tick(T);
+    expect(merges(first)).toEqual([]);
+    expect(builderPokes(first)).toHaveLength(1);
+    expect(text(builderPokes(first)[0])).toContain(`message #${id}`);
+    expect(builderPokes(await l.tick(T + 60))).toEqual([]);
+    finish(s, "u1", "aaa", id);
+    expect(merges(await l.tick(T + 120))).toHaveLength(1);
+  });
+
+  test("the loop's own message and the Builder's own are no work", async () => {
+    const { s } = squad([{ slug: "u1", pr: "7" }]); squash(s); ready(s, "aaa", true);
+    toBuilder(s, "loop"); toBuilder(s, "builder", "u1");
+    expect(workMark(s, "fx", "lc", "u1")).toBe(0);
+    expect(merges(await loop(s).tick(T))).toHaveLength(1);
+  });
+
+  test("the loop's base update carries the finish to the new head; a push of the Builder's own does not", async () => {
+    const { s } = squad([{ slug: "u1", pr: "7" }]); squash(s); ready(s, "aaa", true);
+    const l = loop(s);
+    expect(merges(await l.tick(T))).toHaveLength(1);
+    s.event("pr_branch_updated", { project: "fx", squad: "lc", unit: "u1", payload: { pr: 7, repo: NWO, base: "main", head: "aaa" } });
+    ready(s, "bbb", false);
+    expect(merges(await l.tick(T + 60))).toHaveLength(1);
+    expect(finishGate(s, "fx", "lc", "u1", "u1", s.get("observed_prs", { project: "fx", ref: `${NWO}#7` }) as Row, T + 61)).toMatchObject({ ok: true, why: "carried", head: "bbb" });
+    ready(s, "ccc", false);   // a new push: no update event names bbb
+    expect(merges(await l.tick(T + 120))).toEqual([]);
+  });
+
+  test("auto_merge off: no Lead merge poke before the finish", async () => {
+    const { s } = squad([{ slug: "u1", pr: "7" }]); worker(s, LEAD, "idle"); ready(s, "aaa", false);
+    const l = loop(s);
+    expect(leadPokes(await l.tick(T))).toEqual([]);
+    finish(s, "u1", "aaa");
+    const got = leadPokes(await l.tick(T + 60));
+    expect(got).toHaveLength(1);
+    expect(text(got[0])).toContain("merge-ready");
+  });
+
+  test("with no Builder member left, the Lead hears the hold at once", async () => {
+    const { s } = squad([{ slug: "u1", pr: "7" }]); squash(s); ready(s, "aaa", false);
+    s.db.query("UPDATE members SET status = 'gone' WHERE project = 'fx' AND wt = ?").run(B);
+    const got = await loop(s).tick(T);
+    expect(merges(got)).toEqual([]);
+    expect(leadPokes(got)).toHaveLength(1);
+    expect(text(leadPokes(got)[0])).toContain("holds the merge");
   });
 });

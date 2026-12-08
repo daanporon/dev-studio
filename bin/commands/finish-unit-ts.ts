@@ -7,6 +7,7 @@ import { shipMode } from "../lib/operator";
 import { open } from "../loop/core/store";
 import { toplevel } from "../loop/squad/exposed";
 import { parseMember, recordFinish, type Member, type Outcome } from "../loop/squad/finish";
+import { workMark } from "../loop/squad/finish-gate";
 import { factsOf, finishFacts, type FinishFacts } from "../link/split";
 
 export const help = `<state> <unit> [--check | --no-pr | --failed <why>] — end a Builder's unit: record its branch PR and its finish, journal, send worker_done (finish-unit.sh)`;
@@ -133,9 +134,17 @@ export async function run(raw: string[]): Promise<number> {
 
   const topic = basename(STATE, ".json");
   const head = g.head ?? "none";
+  // ds-feedback-triage-plan U5: the newest message the Builder had been sent when it finished (squad/finish-gate.ts):
+  // in the keys, so finishing again after new work writes a new finish row, and the merge gate sees what it covered.
+  const who = process.env.DS_MEMBER ? parseMember(process.env.DS_MEMBER) : null;
+  let mark = 0;
+  if (label && !NO_PR) {
+    try { const s = open(); try { mark = workMark(s, label, topic, who?.suffix || UNIT); } finally { s.close(); } } catch { /* no loop.db: no mark */ }
+  }
+  const tag = mark ? `:m${mark}` : "";
   // A forwarded call runs here, inline: the loop's replay would run without the side host's facts.
   if (dsLoopOn() && !forwarded) {
-    return dsLoopFront({ label, kind: "finish-unit", subject: topic, id: "", key: `finish-unit:${label || "?"}/${topic}/${UNIT}@${head}${FAILED ? ":failed" : ""}`, script, argv, wait: la.wait });
+    return dsLoopFront({ label, kind: "finish-unit", subject: topic, id: "", key: `finish-unit:${label || "?"}/${topic}/${UNIT}@${head}${FAILED ? ":failed" : ""}${tag}`, script, argv, wait: la.wait });
   }
 
   if (!NO_PR) {
@@ -166,14 +175,13 @@ export async function run(raw: string[]): Promise<number> {
   // A member on a side host is never on an Orca Run (side-loop-host U8): its finish row is its finish too.
   let squadOn = process.env.DS_BACKEND || "";
   if (label) {
-    const env = process.env.DS_MEMBER ? parseMember(process.env.DS_MEMBER) : null;
-    const member: Member = env ?? { project: label, squad: topic, role: "builder", suffix: UNIT };
+    const member: Member = who ?? { project: label, squad: topic, role: "builder", suffix: UNIT };
     const outcome: Outcome = FAILED ? "failed" : NO_PR ? "no-pr" : "ok";
     try {
       const s = open();
       try {
         recordFinish(s, { member, unit: UNIT, outcome, body, gen: process.env.DS_GEN || null, wt: toplevel(),
-          key: `finish-unit:${label}/${topic}/${UNIT}@${head}:${outcome}` });
+          key: `finish-unit:${label}/${topic}/${UNIT}@${head}:${outcome}${tag}` });
         squadOn ||= String(s.get("squads", { project: label, topic })?.backend ?? "");
         if (forwarded) squadOn = "a side host";
       } finally { s.close(); }

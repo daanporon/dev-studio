@@ -203,7 +203,7 @@ Two keys KTD16 named stay per project, because they are bound to a project:
 | `builder_host_brake` | A host key (U25): with `on`, no new Builder agent starts on that host, in any project, while the latest host sample (the board's machine panel) crosses a `machine_*_crit` line: load, memory, swap or pressure (U4; the same levels the board colours red). The start waits with `WAIT host: <metric> <value> ≥ crit <line>` and is asked again next tick. A missing or stale sample (older than 3 × `DS_LOOP_MACHINE_S`) never brakes; a running Builder, a live Builder replacing its own agent and every other role are never braked The board shows it while it holds (board-shows-host-brake U2): the Builders tile turns red with `⛔ host brake`, the queued lane opens with a banner naming the metric, its value, the crit line and key, how many queued units would start without it and this setting, those cards sit under `for the host`, and the text board prints a `BRAKE` line; with the brake off in this project but on in another, the same host sample shows as a muted note, never as holding. | off | `on` or `off` | `DS_LIMIT_BUILDER_HOST_BRAKE` |
 | `restart_rss_gb` | An idle agent whose resident memory (RSS, U149) passes this many GB is restarted once it is idle (U153), at most once per 60 minutes per member; a fresh start drops a Codex agent's retained heap. `-` turns it off | - (off) | positive number, or `-` | `DS_LIMIT_RESTART_RSS_GB` |
 | `expected_checks` | Checks a PR must have run before `finish-unit.sh` and the board read it ready; absent or only skipped reads `required:<context>` | - (none) | comma-separated context names, no spaces | `DS_LIMIT_EXPECTED_CHECKS` |
-| `auto_merge` | Merge method the loop arms GitHub auto-merge with on a merge-ready unit PR (U166): `off` keeps today's Lead merge poke (KTD17) | `off` | `off`, `squash`, `merge`, `rebase` | `DS_LOOP_AUTO_MERGE` |
+| `auto_merge` | Merge method the loop arms GitHub auto-merge with on a merge-ready unit PR (U166): `off` keeps today's Lead merge poke (KTD17). Either waits for the Builder's finish of the PR's head (ds-feedback-triage-plan U5) | `off` | `off`, `squash`, `merge`, `rebase` | `DS_LOOP_AUTO_MERGE` |
 | `base_update` | How a Builder brings a moved base into its unit branch (U182): `merge` never rewrites the pushed branch, so it is the default; a rebase needs an operator-approved force-push | `merge` | `merge`, `rebase` | `DS_LIMIT_BASE_UPDATE` |
 | `github_budget_share` | Share of the hourly GitHub GraphQL budget (5000 points) the PR observer may spend (U286): the next read waits `max(DS_LOOP_GITHUB_S, cost × 3600 / (share × limit))`, and for GitHub's reset when fewer than two reads' cost remain. Host-wide (one gh user): the smallest share any project sets wins | 0.5 | number above 0, at most 1 | `DS_LIMIT_GITHUB_BUDGET_SHARE` |
 | `pr_stale_min` | Minutes a blocked unit PR stays blocked before the loop flags it stale on the board | 0 | non-negative integer | `DS_LIMIT_PR_STALE_MIN` |
@@ -468,7 +468,8 @@ shown on the board. `lfg` skips plan approval; the loop's PR questions and the
 "Never decide alone" list in `conventions/escalation.md` (closing squads, force-push,
 scope/cost/secrets, merging or closing a PR) still apply. A merge-ready unit PR merges
 as [`auto_merge`](#limits-thresholds-the-board-and-loop-use) says: the loop arms or runs
-the merge, or with `off` it asks the Lead to. See `conventions/autonomy.md`.
+the merge, or with `off` it asks the Lead to, once the unit's Builder finished the PR's head with no work sent to it
+since (`finish-unit.sh`). See `conventions/autonomy.md`.
 
 ## Accounts: whose quota a role spends
 

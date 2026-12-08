@@ -199,6 +199,14 @@ eq "the ok row names the unit" "$(fin_col unit "outcome = 'ok'")" "U1-widget"
 has "the ok row's body is worker_done's" "$(fin_col body "outcome = 'ok'")" "PR #7 merge-ready"
 DS_GEN=gen-7 run_fu "$STATE" U1-widget
 eq "a re-run at the same HEAD writes no second ok row" "$(fin_count "outcome = 'ok'")" "1"
+# ds-feedback-triage-plan U5: work sent to the Builder after its finish moves the mark, so finishing again at the
+# same HEAD writes a new ok row whose key names that message (the loop's merge gate reads it, squad/finish-gate.ts).
+mid="$(bun -e 'const { open } = await import(process.argv[1] + "/bin/loop/core/store.ts"); const { sendMessage } = await import(process.argv[1] + "/bin/loop/messages/messages.ts");
+const s = open(); console.log(sendMessage(s, { to: { project: process.argv[2], squad: "regplan", role: "builder", suffix: "U1-widget" },
+  from: { project: process.argv[2], squad: "regplan", role: "lead", suffix: "", member: null }, subject: "more", body: "one more fix" }).message.id); s.close();' "$ROOT" "$LABEL")"
+DS_GEN=gen-7 run_fu "$STATE" U1-widget
+eq "a re-run after new work writes a second ok row" "$(fin_count "outcome = 'ok'")" "2"
+has "its key carries the newest message" "$(fin_col key "outcome = 'ok'")" ":ok:m$mid"
 
 # --- required-only and zero checks pass -------------------------------------------
 health required-only.json; reset_calls; mkstate
