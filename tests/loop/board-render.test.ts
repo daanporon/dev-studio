@@ -55,7 +55,7 @@ test("the board page renders and every openable row and details opens without an
 // ---- ds-doctor U13, doctor-settings-page U1: Doctor lives in Settings; a failing host puts a dot on the Settings button.
 const ck = (check: string, status: string, fix = "") => ({ check, status, detail: check + " " + status, fix });
 const settingsBtn = (r: Run) => [...r.root.querySelectorAll("button")].find((x: any) => /Settings/.test(x.textContent) && x.classList.contains("set-open"))! as any;
-test("Doctor is a Settings tab: no section or tile on the main page, a red dot opens Settings at Doctor with fails, fixes and all N checks", async () => {
+test("Doctor is a Settings tab: no section or tile on the main page, a red dot on ⚙ and the Doctor entry, which shows fails, fixes and all N checks", async () => {
   const db = { ...board, doctor: { open: null, stuck: null, hosts: [
     { host: "main", age_s: 5, request: 1, failed: null, checks: [ck("git", "pass"), ck("tmux", "warn", "install tmux")] },
     { host: "mac", age_s: 720, request: 1, failed: null, checks: [ck("disk", "fail", "free space: remove old worktrees"), ck("git", "pass")] },
@@ -69,7 +69,11 @@ test("Doctor is a Settings tab: no section or tile on the main page, a red dot o
     expect(btn.querySelector(".set-dot.crit")).not.toBeNull();
     expect(btn.getAttribute("title")).toContain("Doctor: mac disk failing");
     btn.click();
-    expect(r.window.location.hash).toBe("#settings/doctor");
+    expect(r.window.location.hash).toBe("#settings");
+    for (let k = 0; k < 40 && !r.window.document.querySelector("#settings .set-tab .set-dot"); k++) await new Promise((res) => setTimeout(res, 25));
+    const entry = r.window.document.querySelector("#settings .set-tab .set-dot.crit").parentElement;
+    expect(entry.textContent).toBe("Doctor");
+    entry.click();
     for (let k = 0; k < 40 && !r.window.document.querySelector("#settings .doc-pane"); k++) await new Promise((res) => setTimeout(res, 25));
     const tab = r.window.document.querySelector("#settings .set-tab.on");
     expect(tab.textContent).toBe("Doctor");
