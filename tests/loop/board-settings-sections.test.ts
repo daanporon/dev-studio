@@ -184,6 +184,7 @@ run("a per-host row has a tag, and the command is in its title and once above th
   expect(p.$("#settings table.lim").textContent).not.toContain("ds host set");
   expect(p.$("#settings .set-hostnote code").textContent).toBe("ds host set local <key> <value>");
   expect(p.$("#settings table.lim td.src").textContent).toBe("override");
+  expect(p.$("#settings .set-count").textContent).toBe("1 setting · 1 overridden");
 }, { api: HOST });
 
 const editRole = async (p: Page) => {
@@ -216,4 +217,12 @@ run("✕ counts the edited role and the edited setting together", async (p) => {
   spawn.value = "ondemand"; spawn.dispatchEvent(new p.w.Event("change", { bubbles: true })); await tick();
   await p.click(p.$("#settings .set-close"));
   expect(p.asked).toEqual(["Discard 2 unsaved changes?"]);
+});
+
+run("a role being saved is not offered for discard", async (p) => {
+  await editRole(p);
+  p.w.fetch = () => new Promise(() => {});   // the loop has not answered yet
+  await p.click(p.$("#settings .rt-save button"));
+  await p.click(p.$("#settings .set-close"));
+  expect([p.asked, p.$("#settings")]).toEqual([[], null]);
 });

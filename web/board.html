@@ -5256,7 +5256,7 @@ const groupSlug = (slugs, g) => slugs[g] || g.toLowerCase().replace(/[^a-z]+/g, 
 // A link to another section inside Settings: no new history entry, unsaved edits stay.
 const SetLink = ({ to, go, children }) => html`<a href=${"#settings/" + to} onClick=${(e) => { e.preventDefault(); go(to); }}>${children}</a>`;
 function groupCounts(rows) {
-  const n = rows.length, k = rows.filter((l) => l.source === "override").length;
+  const n = rows.length, k = rows.filter((l) => l.source === "override" || l.source === "host").length;
   return n + " setting" + (n === 1 ? "" : "s") + (k ? " · " + k + " overridden" : "");
 }
 // A reload or a closed tab gets the browser's own prompt while there are unsaved edits.
@@ -5591,7 +5591,7 @@ function settingMatch(query, ...texts) {
 // A group's line (the General page's link and a search heading): "<Name> · <n> settings" (while searching, "<Name> · <m> of <n> match"), then
 // only when non-zero overridden / unsaved / error. Env rows are never "unsaved" (the same filter as Save's dirtyKeys).
 function limitGroupSummary(name, rows, draft, msg, matched) {
-  const n = rows.length, k = rows.filter((l) => l.source === "override").length;
+  const n = rows.length, k = rows.filter((l) => l.source === "override" || l.source === "host").length;
   const j = rows.filter((l) => l.source !== "env" && !l.fileOnly && !l.host && draft[l.key] !== undefined && draft[l.key] !== l.value).length;
   const e = rows.some((l) => msg[l.key]);
   const size = matched === undefined ? n + " setting" + (n === 1 ? "" : "s") : matched + " of " + n + " match";
@@ -5814,7 +5814,7 @@ function RolesTab({ project, toast, dirtyRef }) {
   };
   useEffect(() => { load(); }, [project]);
   // Edited roles live here only, so App asks before this section or Settings is left (settings-screen-layout-redesign U5).
-  const unsaved = Object.keys(draft).length;
+  const unsaved = Object.keys(draft).filter((r) => !busy[r]).length;   // a row being saved is already filed
   if (dirtyRef) dirtyRef.current = unsaved;
   useEffect(() => () => { if (dirtyRef) dirtyRef.current = 0; }, []);
   useUnloadPrompt(unsaved > 0);
