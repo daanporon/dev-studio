@@ -2518,7 +2518,13 @@ const TERMINALS: Record<string, Verb> = {
     if (!need(ctx, a, 2)) { ctx.err(`orca adapter: poke: terminal send failed for ${a[0]}\n`); return 1; }
     // stderr kept out of the answer: a warning there would break the JSON parse below.
     const r = await orca(ctx, ["terminal", "send", "--terminal", h, "--text", a[1], "--enter", "--wait-submit", "10", "--json"], "drop");
-    if (r.code !== 0) { ctx.err(`orca adapter: poke: terminal send failed for ${a[0]}\n`); return 1; }
+    if (r.code !== 0) {
+      // Orca's own error, so a board chat can say why it did not go.
+      let why = "";
+      try { const e = JSON.parse(r.out).error; why = [e?.code, e?.message].filter(Boolean).join(": ").slice(0, 200); } catch { /* no JSON answer */ }
+      ctx.err(`orca adapter: poke: terminal send failed for ${a[0]}${why ? `: ${why}` : ""}\n`);
+      return 1;
+    }
     const j = jq(chomp(r.out), (d, emit) => emit(jqIndex(or(() => idx(idx(idx(idx(d, "result"), "send"), "prompt"), "stages"), () => []), "turn_started")));
     return jqE(j) === 0 ? 0 : 3;
   },

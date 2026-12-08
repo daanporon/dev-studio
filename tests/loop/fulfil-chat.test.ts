@@ -329,20 +329,20 @@ describe("chat fulfiller", () => {
     const { s, orca, tick, id } = studioFailing(1);
     await tick(T);
     expect(req(s, id).done_at).toBeNull();
-    expect(result(s, id)).toEqual({ state: "queued", why: "send failed: activity: paused", failing: true });
+    expect(result(s, id)).toEqual({ state: "queued", why: "send failed: activity: paused", failing: true, failed_since: T, retry_at: T + 30 });
     expect(orca.of("poke-terminal").length).toBe(1);
   });
 
   test("the third failed send in a row raises one card, and a send that works clears it", async () => {
     const { s, orca, tick, id } = studioFailing(3);
-    const H = 3600;
+    const H = 60;
     await tick(T); await tick(T + H);
     expect(cards(s).length).toBe(0);
     await tick(T + 2 * H);                       // the third refusal ends the tick; the reconciler sees it next tick
     await tick(T + 2 * H + 10);
     expect(cards(s).length).toBe(1);
     expect(String(cards(s)[0].title)).toBe("Can't type into _studio: activity: paused");
-    expect(result(s, id)).toEqual({ state: "queued", why: "send failed: activity: paused", failing: true });
+    expect(result(s, id)).toEqual({ state: "queued", why: "send failed: activity: paused", failing: true, failed_since: T, retry_at: T + 2 * H + 30 });
     await tick(T + 2 * H + 20);
     expect(cards(s).length).toBe(1);
     expect(alertGone(s, "fx", cards(s)[0], T + 2 * H + 20)).toBe(false);
@@ -358,7 +358,79 @@ describe("chat fulfiller", () => {
     idleAt(s, B, T);
     const id = chat(s, "ping");
     await tick(T);
-    expect(result(s, id)).toEqual({ state: "queued", why: "send failed", failing: true });
+    expect(result(s, id)).toEqual({ state: "queued", why: "send failed: terminal send failed", failing: true, failed_since: T, retry_at: T + 30 });
+  });
+
+  // A failed send (board-chat retry): the cause is kept, the next try is 30 s later, Send now brings it forward.
+  const refuse = (orca: FakeOrca, why: string, times = 1) => { for (let i = 0; i < times; i++) orca.fail("poke", { code: 1, out: "", err: `orca adapter: poke: terminal send failed for ${B}: ${why}` }); };
+  function failingRig(why: string, times = 1) {
+    const s = imported(), orca = new FakeOrca(), { tick } = rig(s, orca);
+    refuse(orca, why, times);
+    idleAt(s, B, T);
+    return { s, orca, tick, id: chat(s, "first") };
+  }
+
+  test("a failed send is tried again after 30 s, and its cause reaches the result", async () => {
+    const { s, orca, tick, id } = failingRig("runtime_error: pty write failed");
+    await tick(T);
+    expect(result(s, id)).toMatchObject({ why: "send failed: terminal send failed: runtime_error: pty write failed", retry_at: T + 30 });
+    await tick(T + 10);
+    expect(orca.of("poke").length).toBe(1);
+    await tick(T + 30);
+    expect(orca.of("poke").length).toBe(2);
+    expect(result(s, id)).toMatchObject({ ok: true });
+  });
+
+  test("Send all now on a later chat tries the failing one at once, and both are typed", async () => {
+    const { s, orca, tick, id } = failingRig("runtime_error: pty write failed");
+    await tick(T);
+    const two = chat(s, "second", B, T + 2);
+    await tick(T + 3);
+    s.request("chat-now", { chat: two }, { project: "fx", squad: "demo", member: B });
+    await tick(T + 5);
+    expect(typed(orca).at(-1)).toBe(`${SAYS}first\n\nsecond`);
+    expect(req(s, id).done_at).toBe(T + 5);
+    expect(req(s, two).done_at).toBe(T + 5);
+  });
+
+  test("a send still failing after chat_queue_min fails with its cause, and the next chat is typed", async () => {
+    const { s, orca, tick, id } = failingRig("runtime_error: gone", 2);
+    await tick(T);
+    const two = chat(s, "second", B, T + 2);
+    idleAt(s, B, T + 1800);
+    await tick(T + 1800);
+    expect(result(s, id)).toEqual({ ok: false, error: "never sent: terminal send failed: runtime_error: gone" });
+    await tick(T + 1801);
+    expect(typed(orca).at(-1)).toBe(`${SAYS}second`);
+    expect(req(s, two).done_at).toBe(T + 1801);
+  });
+
+  test("a long busy wait does not count toward the failing clock", async () => {
+    const s = imported(), orca = new FakeOrca(), { tick } = rig(s, orca);
+    working(s, B, T);
+    const id = chat(s, "first");
+    await tick(T);
+    refuse(orca, "runtime_error: gone");
+    idleAt(s, B, T + 1740);
+    await tick(T + 1740);
+    expect(req(s, id).done_at).toBeNull();
+    expect(result(s, id)).toMatchObject({ failing: true, since: T, failed_since: T + 1740 });
+  });
+
+  test("terminal_not_found (fixable) also gets the 30 s try", async () => {
+    const { s, tick, id } = failingRig("terminal_not_found: no terminal");
+    await tick(T);
+    expect(result(s, id).retry_at).toBe(T + 30);
+    expect(s.db.query("SELECT next_at FROM episodes WHERE kind = 'action:chat'").get()).toEqual({ next_at: T + 30 });
+  });
+
+  test("a permanent cause keeps the refusal path: no 30 s try", async () => {
+    const { s, orca, tick, id } = failingRig("recorded terminal no longer resolves");
+    await tick(T);
+    expect(result(s, id).ok).toBe(false);
+    expect(result(s, id).error).toContain("not sent: terminal send failed: recorded terminal no longer resolves");
+    await tick(T + 30);
+    expect(orca.of("poke").length).toBe(1);
   });
 
   test("a builder chat leaves one crew-chat line and no mail; a Lead chat leaves none", async () => {

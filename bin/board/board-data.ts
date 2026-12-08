@@ -3858,7 +3858,8 @@ export function chatMember(store: Store | Db, project: string, topic: string, wt
 // A send the agent only accepted is "sent" until poke.ts's verify settles its deliveries row.
 // A send's text is redacted as its transcript turn is, so the two match and no secret is shown back.
 // U4: a queued send also carries `age_s` (from created_at), `failing`, `now` (Send now asked), `gives_up_at`
-// (the result's `since` + chat_queue_min, null while no clock runs: paused or behind an earlier chat), `last`
+// (chat_queue_min after the result's `since`, or after its `failed_since` while failing; null while no clock runs:
+// paused or behind an earlier chat), `retry_at` and `retry_in_s` (a failing send's next try, null when none), `last`
 // (the member's newest queued send, the one that carries Send now) and `all` (on it, when more sends are queued, so
 // the button reads Send all now); both set by chatJson. A cancelled result is state `cancelled`.
 // A typed batch (fulfil/chat.ts) passes the result's `batch` (the leader: every id in it) and `with` (the others:
@@ -3879,9 +3880,12 @@ function chatSend(db: Db, r: Row, topic: string, root: string, now = Math.floor(
   const via = typeof p.via === "string" && /^mcp:[a-z0-9-]{1,40}$/.test(p.via) ? p.via : null;
   const base = { id: Number(r.id), text: redact(String(p.text ?? "")), files, ...(via ? { via } : {}), at: Number(r.created_at), done_at: r.done_at == null ? null : Number(r.done_at) };
   if (r.done_at == null) {
-    const since = res.state === "queued" && res.since != null ? Number(res.since) : null;
+    const from = res.failing === true ? res.failed_since ?? res.since : res.since;
+    const since = res.state === "queued" && from != null ? Number(from) : null;
+    const retry = res.state === "queued" && res.retry_at != null ? Number(res.retry_at) : null;
     return { ...base, state: "queued", why: res.state === "queued" ? String(res.why ?? "") : "waiting for the loop", age_s: Math.max(0, now - Number(r.created_at)),
       failing: res.failing === true, now: p.now === true, last: false, all: false,
+      retry_at: retry, retry_in_s: retry == null ? null : Math.max(0, retry - now),
       gives_up_at: since == null ? null : since + ((v) => (v !== null && /^\d+$/.test(v) ? Number(v) : 30))(limit(db.s, String(r.project ?? ""), "chat_queue_min")) * 60 };
   }
   if (res.state === "cancelled") return { ...base, state: "cancelled", why: null };
