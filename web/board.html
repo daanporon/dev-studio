@@ -5259,6 +5259,14 @@ function groupCounts(rows) {
   const n = rows.length, k = rows.filter((l) => l.source === "override").length;
   return n + " setting" + (n === 1 ? "" : "s") + (k ? " · " + k + " overridden" : "");
 }
+// A reload or a closed tab gets the browser's own prompt while there are unsaved edits.
+function useUnloadPrompt(on) {
+  useEffect(() => {
+    if (!on) return;
+    const h = (e) => { e.preventDefault(); e.returnValue = ""; };
+    addEventListener("beforeunload", h); return () => removeEventListener("beforeunload", h);
+  }, [on]);
+}
 function Settings({ notify, project, projects, accounts, folderOnly, adds, kinds, hosts, doctor, canRemove, removing, onRemove, onShow, at, onSection, toast, onClose, dirtyRef, rolesRef }) {
   const backend = ((projects || []).find((p) => p.label === project) || {}).studio_backend || "orca";
   const [rev, setRev] = useState(0);   // bumped by an applied import: the rows are read again, also when already on screen
@@ -5286,11 +5294,7 @@ function Settings({ notify, project, projects, accounts, folderOnly, adds, kinds
   const failedGroups = L.groups.filter((g) => failed.some((l) => l.group === g));
   dirtyRef.current = dirty.size;   // what App asks about before it leaves Settings
   useEffect(() => () => { dirtyRef.current = 0; }, []);
-  useEffect(() => {   // a reload or a closed tab gets the browser's own prompt
-    if (!dirty.size) return;
-    const h = (e) => { e.preventDefault(); e.returnValue = ""; };
-    addEventListener("beforeunload", h); return () => removeEventListener("beforeunload", h);
-  }, [dirty.size > 0]);
+  useUnloadPrompt(dirty.size > 0);
   useEffect(() => { const m = media(); if (!m) return; const h = () => { setNarrow(m.matches); if (!m.matches) setDrawer(false); }; m.addEventListener("change", h); return () => m.removeEventListener("change", h); }, []);
   const wasOpen = useRef(false);
   useEffect(() => {   // focus follows the drawer: into the menu, and back to ☰
@@ -5705,13 +5709,12 @@ function LimitsTable({ L, rows, project, onShow }) {
   const weekly = (L.rows || []).filter((l) => l.key === "review_time" || l.key === "review_days");
   const own = review && rows.some((l) => l.key === "self_review") ? rows.filter((l) => !weekly.some((w) => w.key === l.key)) : rows;
   return html`${own.some((l) => l.host) && html`<p class="set-note set-hostnote">A <b>per host</b> setting is set on main with <code>${"ds host set local <key> <value>"}</code>.</p>`}<table class="lim"><thead><tr><th>Key</th><th>Value</th><th>Source</th><th>Meaning</th></tr></thead><tbody>
-    ${own.map((l) => {
-      return html`<tr key=${l.key}>
+    ${own.map((l) => html`<tr key=${l.key}>
         <td><code>${l.key}</code></td>
         <td>${cell(l)}
           ${l.key === "self_review" && review && html`<${SelfReview} key=${project} project=${project} sr=${review} fields=${weekly} cell=${cell} load=${load} say=${say} onShow=${onShow} />`}</td>
         <td class=${"src " + (l.source === "host" ? "override" : l.source)}>${limitSource(l)}</td>
-        <td class="mean">${l.comment}${l.key.startsWith("auto_compact_") ? " (applies at the agent's next restart)" : ""}</td></tr>`; })}
+        <td class="mean">${l.comment}${l.key.startsWith("auto_compact_") ? " (applies at the agent's next restart)" : ""}</td></tr>`)}
     </tbody></table>`;
 }
 
@@ -5814,11 +5817,7 @@ function RolesTab({ project, toast, dirtyRef }) {
   const unsaved = Object.keys(draft).length;
   if (dirtyRef) dirtyRef.current = unsaved;
   useEffect(() => () => { if (dirtyRef) dirtyRef.current = 0; }, []);
-  useEffect(() => {
-    if (!unsaved) return;
-    const h = (e) => { e.preventDefault(); e.returnValue = ""; };
-    addEventListener("beforeunload", h); return () => removeEventListener("beforeunload", h);
-  }, [unsaved > 0]);
+  useUnloadPrompt(unsaved > 0);
   const rowOf = (x) => ({ agent: x.agent, model: x.model, effort: x.effort || "default", spawn: x.spawn, fallbacks: x.fallbacks, plan: x.plan || "", ...(draft[x.role] || {}) });
   const rowBad = (d) => !d.agent || !d.model || fbRows(d.fallbacks).some((r) => !r.model);
   const present = data ? data.roles : [];
