@@ -12,6 +12,7 @@ import type { Action, Actuator, TickCtx } from "../../bin/loop/core/plugins.ts";
 import { Loop } from "../../bin/loop/core/tick.ts";
 import liveness, { QUIET_POKE_TEXT, builderHead, foregroundOpen, leadVerdict, linesEnded, openCalls, stepOpen, turnEnded } from "../../bin/loop/reconcilers/liveness.ts";
 import ready from "../../bin/loop/reconcilers/ready.ts";
+import { alertGone } from "../../bin/loop/reconcilers/alerts.ts";
 
 const FIXTURE = join(import.meta.dir, "..", "fixtures", "loop", "state");
 const DIALOG = readFileSync(join(import.meta.dir, "..", "fixtures", "screens", "claude-auto-mode-dialog.txt"), "utf8");
@@ -228,6 +229,56 @@ describe("step 2: not responding", () => {
     expect(t.pokes()).toEqual([]);
     await t.tick(T + 36 * MIN);           // SILENT_MIN after the first tick without it
     expect(t.pokes().map((a) => (a.payload as Row).reason)).toEqual(["silent"]);
+  });
+
+  const dialogCards = (acted: Action[]) => acted.filter((a) => a.kind === "alert" && (a.payload as Row).card === "dialog_held");
+
+  test("U21: a dialog held past SILENT_MIN gives one alert, which ends when the dialog closes", async () => {
+    const t = setup();
+    t.world.set(LEAD, { state: "idle", unread: 1, tail: DIALOG });
+    await t.tick(T);
+    await t.tick(T + 9 * MIN);
+    expect(dialogCards(t.acted)).toEqual([]);
+    await t.tick(T + 10 * MIN);
+    await t.tick(T + 25 * MIN);
+    const cards = dialogCards(t.acted);
+    expect(cards.length).toBe(1);
+    expect(t.text(cards[0])).toBe("lead of demo is waiting on a Claude dialog: answer it in its terminal");
+    expect(t.pokes()).toEqual([]);
+    expect(leadVerdict(t.s, "fx", LEAD, T + 25 * MIN)).toBeNull();
+    const card = { kind: "dialog_held", wt: LEAD, asker: "sweep" };
+    expect(alertGone(t.s, "fx", card, T + 25 * MIN)).toBe(false);
+    t.world.set(LEAD, { state: "idle", unread: 1, tail: "❯ \n" });
+    await t.tick(T + 26 * MIN);
+    expect(alertGone(t.s, "fx", card, T + 26 * MIN)).toBe("the dialog closed");
+
+    // A second hold is its own alert.
+    t.world.set(LEAD, { state: "idle", unread: 1, tail: DIALOG });
+    await t.tick(T + 27 * MIN);
+    await t.tick(T + 37 * MIN);
+    expect(dialogCards(t.acted).length).toBe(2);
+  });
+
+  test("U21: a worker that went away ends the hold, so its next dialog gets its own alert", async () => {
+    const t = setup();
+    t.world.set(LEAD, { state: "idle", unread: 1, tail: DIALOG });
+    await t.tick(T);
+    await t.tick(T + 10 * MIN);
+    t.world.delete(LEAD);
+    await t.tick(T + 11 * MIN);
+    t.world.set(LEAD, { state: "idle", unread: 1, tail: DIALOG });
+    await t.tick(T + 20 * MIN);
+    await t.tick(T + 40 * MIN);
+    expect(dialogCards(t.acted).length).toBe(2);
+  });
+
+  test("U21: no dialog, no dialog alert", async () => {
+    const t = setup();
+    t.world.set(LEAD, { state: "idle", unread: 1 });
+    await t.tick(T);
+    await t.tick(T + 11 * MIN);
+    expect(dialogCards(t.acted)).toEqual([]);
+    expect(t.pokes().length).toBe(1);
   });
 
   test("U20: a dialog that opens on a running unread clock restarts it", async () => {
