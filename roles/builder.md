@@ -49,7 +49,9 @@ board, "the orchestrator" or the ticket writer is your squad's Thinker, your "fi
      stop at the PR; the loop pokes you on its changes. **Review** = run
      `~/.dev-studio/bin/review/review-unit.sh <project> origin/<default-branch>` **in the background**
      (keep polling your inbox, below), then apply its `blocking-findings.json` yourself.
-     Wait on the process id you saved (`kill -0 <pid>`) or on the command's own exit — never on
+     Wait on the command's own exit, or on the pid it prints (`review running, pid <n>` on stderr, also
+     field 4 of `$(git rev-parse --git-dir)/ds-review-start`) with `kill -0 <n>` — not on the `$!` of a
+     `setsid` launch, which exits at once, and never on
      `pgrep -f "<text>"` from a shell whose own command line holds that text: it matches itself and
      never ends. Once `finish-unit.sh` has filed its request, stop your own background waits before
      you stop at the prompt. Never run
@@ -125,6 +127,7 @@ board, "the orchestrator" or the ticket writer is your squad's Thinker, your "fi
    started before it starts you, and comments on it when you are paused, cancelled or fail. At start,
    check that the ticket is assigned and In Progress; if it is not, tell your Lead (`send-role.sh
    <topic> lead`). Never change it yourself.
+   **A file name in the repo** carries the ticket or a plain slug, never a plan unit number.
    **Update the docs before the PR.** When your change alters what a user sees or does (a command, a
    flag, a page, a setting, a default, a flow), update the project's docs that describe it in the same
    PR (its `AGENTS.md` or `CONTRIBUTING.md` may say which doc covers what). When no doc applies, write
@@ -164,7 +167,7 @@ board, "the orchestrator" or the ticket writer is your squad's Thinker, your "fi
       review, sign-off or waiver — finish your unit and stop (a refusal names the poster; a PR that is not ready is yours to fix, and a cause outside your unit goes to your Lead with `send-role.sh <topic> lead`); the loop asks, withdraws and routes
       those questions, and an operator answer arrives as a poke.
    3. On the merge-ready poke, run `finish-unit.sh <state> <unit>`. It refuses anything but merge-ready, so never
-      send `worker_done` by hand. Your worker_done means "merge-ready", not "unit done":
+      send `worker_done` by hand. If it says the unit is already done, nothing is left to send, `worker_done` included. Your worker_done means "merge-ready", not "unit done":
       the loop marks the unit done when the PR merges.
       If it says a required check is not reported yet (pr_health reason `required:<context>`),
       run the repo step that posts it (from the repo's AGENTS.md), or wait for the loop's poke. If the

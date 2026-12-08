@@ -463,6 +463,14 @@ eq "already-sent keeps the recorded PR" "$(pr_of)" "7"
 has "already-sent says nothing more to send" "$out" "worker_done was already sent for this dispatch"
 export BACKEND_FAIL=0 BACKEND_ERR=""
 
+# A unit already marked done: say plainly that nothing is left, and look up and send nothing.
+reset_calls; mkstate; jq '.units[0].status = "done"' "$STATE" > "$STATE.tmp" && mv "$STATE.tmp" "$STATE"
+run_fu "$STATE" U1-widget
+eq "done unit exits 0" "$rc" "0"
+has "done unit says nothing more is needed" "$out" "already done — nothing more to run or send (no worker_done either)"
+eq "done unit sends no worker_done" "$(wd_count)" "0"
+eq "done unit asks GitHub nothing" "$(wc -l < "$TMP/gh-calls" | tr -d ' ')" "0"
+
 # --- U11 (orca-backend-alternatives): a squad not on Orca sends no worker_done ----------
 # DS_BACKEND is on every terminal the loop makes for such a squad: the finish row is the finish.
 export GH_JSON='[{"number":7,"state":"OPEN"}]'; health ready.json; reset_calls; mkstate
