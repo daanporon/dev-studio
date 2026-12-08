@@ -119,6 +119,14 @@ export function foldedPeerOk(runDir: string, report: string, selected: string): 
       })));
 }
 
+/** The review's recorded branch is this branch: the same name, or one side without the owner prefix
+ *  (`owner/name` and `name`; the skill may record the worktree's name). Two different prefixes are
+ *  two branches. */
+export function sameBranch(a: string, b: string): boolean {
+  const bare = (x: string) => x.replace(/^[^/]+\//, "");
+  return a === b || (a !== "" && b !== "" && (bare(a) === b || bare(b) === a));
+}
+
 // ---- the proof --------------------------------------------------------------------------------
 
 /** rev_base_commit: a scope base resolved with local Git alone ("" when it does not resolve). */
@@ -157,7 +165,7 @@ const DEPTH_RANK: Record<string, number> = { pending: 0, lite: 1, focused: 2, fu
 
 /** The stages.jsonl program: "" when the stage log proves the run, else the problem. */
 function stagesProblem(file: string, depth: string, validatorOutcome: string, peerProof: number, adversarialProof: number, reviewProof: number,
-  outputsOk = false, slipNotes?: string[]): string {
+  outputsOk = false, slipNotes?: string[], noAdversarial = false): string {
   const ev0 = slurp(file);
   if (ev0 === null) throw new JqError("parse");
   const ended = (ev: any[], n: string) => any(ev, (e) => jeq(get(e, "stage"), n) && jeq(get(e, "phase"), "end"));
@@ -210,7 +218,10 @@ function stagesProblem(file: string, depth: string, validatorOutcome: string, pe
     if (need.some((n) => !done.includes(n))) return "full review stages did not finish";
   }
   if (depth === "focused" && !ended(ev, "review")) return "focused review stage did not finish";
-  if (depth === "focused" && adversarialProof !== 1) return "focused review lacks a matching adversarial result file";
+  if (depth === "focused" && adversarialProof !== 1) {
+    if (!noAdversarial) return "focused review lacks a matching adversarial result file";
+    slipNotes?.push("focused review ran without the adversarial read: no cross-model peer is allowed here");
+  }
   if (depth === "full" && !any(ev, (e) => typeof get(e, "reviewers") === "number" && get(e, "reviewers") > 0)) return "stages.jsonl shows zero reviewers";
   return "";
 }
@@ -311,7 +322,11 @@ export function proofChecks(rev: Rev): boolean {
   const outputsOk = found !== "" && (depth === "full"
     ? jqSE(`${runDir}/raw-returns.json`, (x) => x.length === 1 && Array.isArray(at(x, 0)) && any(at(x, 0), (e) => jtype(e) === "object" && jtype(get(e, "findings")) === "array"))
     : jqE(rev.out, (v) => { const r = get(v, "reviewers"); return Array.isArray(r) && (depth === "lite" || r.length > 0); }));
-  try { problem = stagesProblem(`${runDir}/stages.jsonl`, depth, validatorOutcome, peerProof, adversarialProof, reviewProof, outputsOk, slipNotes); }
+  // No peer is allowed and none ran: review-unit forbids a same-model stand-in too, so a focused
+  // review can hold no adversarial result. A report that still names one needs its file.
+  const noAdversarial = process.env.CROSS_MODEL_PEERS === "none" && advNames === ""
+    && str(rev.out, "peer", "outcome") === "not-run";
+  try { problem = stagesProblem(`${runDir}/stages.jsonl`, depth, validatorOutcome, peerProof, adversarialProof, reviewProof, outputsOk, slipNotes, noAdversarial); }
   catch { return fail("stages.jsonl is unreadable JSON"); }
   if (problem) return fail(problem);
   if (depth !== "lite" && !jqE(rev.out, (v) => { const r = get(v, "reviewers"); return Array.isArray(r) && r.length > 0; })) {
@@ -336,13 +351,16 @@ function fullChecks(rev: Rev, runDir: string, runId: string): boolean {
     return Array.isArray(be) && be.length === 0;
   })) return fail("finish-input.json has a failed or bound-exceeded reviewer");
   const stages = slurp(`${runDir}/stages.jsonl`);
-  let count: number;
+  // The roster is what the run selected; the select stage's count is a cross-check when it has one.
+  let count: number | null;
   try {
-    const sel = (stages ?? []).filter((e) => jeq(get(e, "stage"), "select") && jeq(get(e, "phase"), "end"));
-    const r = sel.length === 1 ? get(sel[0], "reviewers") : null;
-    if (stages === null || !(typeof r === "number" && r > 0)) throw new JqError("invalid select count");
-    count = r;
+    if (stages === null) throw new JqError("parse");
+    const stated = stages.filter((e) => jeq(get(e, "stage"), "select") && jeq(get(e, "phase"), "end"))
+      .map((e) => get(e, "reviewers")).filter((n) => n !== null);
+    if (!stated.every((n) => typeof n === "number" && n > 0)) throw new JqError("invalid select count");
+    count = stated.length ? stated[stated.length - 1] as number : null;
   } catch { return fail("selected reviewer lacks a completed return (select count invalid)"); }
+  if (count === null) rev.slipNotes?.push("stage log: select has no reviewer count; the roster in finish-input.json is used");
   const finS = slurp(fin);
   let names: string[];
   try {
@@ -350,8 +368,14 @@ function fullChecks(rev: Rev, runDir: string, runId: string): boolean {
     const sel = path(finS, 0, "roster", "selected");
     const okRoster = finS.length === 1 && Array.isArray(sel) && sel.length > 0
       && all(sel, (e) => typeof get(e, "reviewer") === "string" && /^[a-z][a-z0-9_-]*$/.test(get(e, "reviewer")))
-      && unique(sel.map((e: any) => get(e, "reviewer"))).length === sel.length && sel.length >= count;
+      && unique(sel.map((e: any) => get(e, "reviewer"))).length === sel.length;
     if (!okRoster) throw new JqError("invalid roster");
+    // The skill may count project-standards at select and then leave it out of the roster, saying why.
+    const why = get(get(path(finS, 0, "roster"), "standards"), "not_run_reason");
+    const excluded = typeof why === "string" && why !== ""
+      && !sel.some((e: any) => /^project-standards(-reviewer)?$/.test(get(e, "reviewer"))) ? 1 : 0;
+    if (count !== null && count > sel.length + excluded) throw new JqError("roster shorter than select count");
+    if (count !== null && count > sel.length) rev.slipNotes?.push(`project-standards was counted at select and not run: ${why}`);
     names = sel.map((e: any) => rawOut(get(e, "reviewer")));
   } catch { return fail("selected reviewer lacks a completed return (roster invalid or unreadable)"); }
   if (names.join("\n") === "") return fail("selected reviewer lacks a completed return (roster empty)");
