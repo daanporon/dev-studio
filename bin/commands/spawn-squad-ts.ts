@@ -1,5 +1,5 @@
 // ds spawn-squad-ts — spawn one topic squad (U263): what bin/commands/spawn-squad.sh runs. A wish writer.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { dsLabel, dsLoopArgs, readJson, settingsAt, stateRoot, writeErr } from "../lib/shared";
 import { dsExec, waitArgs } from "../lib/operator";
@@ -9,6 +9,7 @@ import { noLaunchLine } from "../backend/launch-lines";
 import { whoAmI } from "../loop/core/whoami.ts";
 import { squadWish } from "../loop/squad/squad-wish.ts";
 import { openRemoval } from "../loop/squad/project-removal.ts";
+import { hasWords, leakCheck } from "../loop/feedback/leak.ts";
 
 export const help = `--repo <selector> --topic <slug> [--type t] [--autonomy a] [--host h] [--backend b] [--framing f | --framing-file path] [--start s] — write a squad's running wish (spawn-squad.sh)`;
 
@@ -55,7 +56,27 @@ export async function run(raw: string[]): Promise<number> {
     placed: squadBackend(label, topic), worktreeProvider: word("worktree_provider"),
   });
   if ("error" in w) { writeErr(`spawn-squad: ${w.error}\n`); return 1; }
+  await warnLeakyTopic(w.topic, w.payload.repo);
   return dsExec(["want", "squad", `${w.label}/${w.topic}`, "running", "--payload", JSON.stringify(w.payload), "--fill", JSON.stringify(w.fill), "--by", "spawn-squad", ...waitArgs(la.wait)]);
+}
+
+/** A squad's branch names carry its topic, so a topic the leak guard refuses is published with the first push.
+ *  A warning only, silent when the repo is known not to be public. */
+async function warnLeakyTopic(topic: string, repo: string): Promise<void> {
+  if (!hasWords()) return;
+  const leak = await leakCheck(topic);
+  if (leak.ok || knownPrivate(repo)) return;
+  writeErr(`spawn-squad: warning: the leak guard refuses the topic (${leak.why}). The squad's branch names carry it: a push to a public repo publishes it, and a repo with the leak hooks refuses that push. Pick another topic.\n`);
+}
+
+/** gh's own answer for a `path:` repo; no answer (another selector, no gh, offline) is not "private". */
+function knownPrivate(repo: string): boolean {
+  const dir = repo.replace(/^path:/, "");
+  try {
+    if (!dir.startsWith("/") || !statSync(dir).isDirectory()) return false;
+    const p = Bun.spawnSync(["gh", "repo", "view", "--json", "visibility", "--jq", ".visibility"], { cwd: dir, env: process.env, stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: 10_000 });
+    return p.exitCode === 0 && ["PRIVATE", "INTERNAL"].includes(p.stdout.toString().trim());
+  } catch { return false; }
 }
 
 /** The backend of a squad that has started (its doc is written) and is not closed; null for a new one. */

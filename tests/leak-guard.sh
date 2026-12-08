@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# leak-guard.sh — keeps private words off the repo. Five modes, one set of rules:
+# leak-guard.sh — keeps private words off the repo. Six modes, one set of rules:
 #   (no argument)              every tracked file of the checkout, as it is on disk (what tests/ci.sh runs);
 #   --staged                   the staged blobs that differ from HEAD: the index git is committing, read from the
 #                              inherited GIT_INDEX_FILE (`index.lock` for `git commit -a`), so a pre-commit hook sees
@@ -7,7 +7,8 @@
 #   --commits <rev-list args>  every blob any commit in the range adds or changes, not only the tip, so a file added
 #                              then deleted inside the range still fails;
 #   --messages <rev-list args> the commit messages in the range;
-#   --text <file>              any text file (a PR body, a comment).
+#   --text <file>              any text file (a PR body, a comment);
+#   --ref <name>               a ref name a push creates (rules 1-4); the name is never printed.
 # The rules:
 #   1. a `@gmail.com` address;
 #   2. a `*.ts.net` host other than the example ones (`*.tail1234.ts.net`, `*.example.ts.net`);
@@ -17,8 +18,7 @@
 #      case-insensitively as plain text). The list is `$DS_LEAK_WORDS`, else
 #      `${XDG_CONFIG_HOME:-~/.config}/dev-studio/leak-words.txt`, outside every clone, so the operator's emails and
 #      names never reach the repo and every clone on the machine reads one list. While that file is missing, the
-#      old place `~/.dev-studio/state/leak-words.txt` is read, with one line asking for the move. In the four new
-#      modes a missing or empty list is itself a hit ("no host-local word list"), never a pass; the full scan only
+#      old place `~/.dev-studio/state/leak-words.txt` is read, with one line asking for the move. In every mode but the full scan a missing or empty list is itself a hit ("no host-local word list"), never a pass; the full scan only
 #      notes it, since GitHub CI has no list;
 #   5. a SQLite database or WAL file (the `SQLite format 3` header or the WAL magic 377f0682/377f0683, plain or
 #      inside gzip) always fails, whatever its name;
@@ -39,7 +39,7 @@ command -v python3 > /dev/null || { echo 'FAIL leak-guard: python3 is needed'; e
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 
 usage() {
-  echo 'usage: leak-guard.sh [--staged | --commits <rev-list args> | --messages <rev-list args> | --text <file>]' >&2
+  echo 'usage: leak-guard.sh [--staged | --commits <rev-list args> | --messages <rev-list args> | --text <file> | --ref <name>]' >&2
   exit 2
 }
 
@@ -277,6 +277,11 @@ def mode_messages():
         scan_text(f"commit {sha.strip()[:12]} message", body)
     return n
 
+def mode_ref():
+    for kind in dict.fromkeys(kinds_in(args[0])):
+        hits.append(f"the pushed ref name: {kind}")
+    return 1
+
 def mode_text():
     if len(args) != 1:
         raise ScanError("--text takes one file")
@@ -290,7 +295,7 @@ def mode_text():
 try:
     if mode != "full" and not WORDS:
         hits.append("no host-local word list: leak-words.txt is missing or empty (DS_LEAK_WORDS, else $XDG_CONFIG_HOME or ~/.config, then dev-studio/leak-words.txt)")
-    count = {"full": mode_full, "staged": mode_staged, "commits": mode_commits, "messages": mode_messages, "text": mode_text}[mode]()
+    count = {"full": mode_full, "staged": mode_staged, "commits": mode_commits, "messages": mode_messages, "text": mode_text, "ref": mode_ref}[mode]()
 except ScanError as e:
     print(f"FAIL leak-guard: the scan itself failed ({e})")
     sys.exit(1)
@@ -301,7 +306,7 @@ if hits:
 if mode == "full":
     print("leak-guard: clean (generic shapes + host-local list)" if WORDS else "leak-guard: clean (generic shapes; no host-local list)")
 else:
-    unit = {"staged": "staged files", "commits": "commits", "messages": "messages", "text": "file"}[mode]
+    unit = {"staged": "staged files", "commits": "commits", "messages": "messages", "text": "file", "ref": "ref name"}[mode]
     print(f"leak-guard --{mode}: clean ({count} {unit}, generic shapes + host-local list)")
 PYEOF
 
@@ -392,12 +397,15 @@ selftest() (
   echo 'a clean body' > "$t/clean.md" && want_pass "--text of a clean body" --text "$t/clean.md"
   echo "First.Plantedmail@Gmail"".COM" > "$t/mixed.md" && want_fail "--text mixed-case gmail address" "mixed.md:1: a gmail address" --text "$t/mixed.md"
   echo "plantedhost.TAIL9999.TS"".NET" > "$t/mixed.md" && want_fail "--text mixed-case ts.net host" "mixed.md:1: a ts.net host" --text "$t/mixed.md"
+  # --ref: a branch name holding a list word fails, and the name is not echoed.
+  want_fail "--ref list word" "the pushed ref name: a word of the host-local list" --ref refs/heads/x-PlantedWord-y
+  want_pass "--ref of a clean name" --ref refs/heads/feat
   # No word list (missing, or only comments): each new mode fails on clean input.
   printf '# only a comment\n' > "$t/empty.txt"
   # An empty temp HOME and XDG_CONFIG_HOME, never the machine's real list.
   mkdir -p "$t/nohome"
   for words in "" "$t/empty.txt"; do
-    for m in "--staged" "--commits HEAD~2..HEAD~1" "--messages $base..HEAD~1" "--text $t/clean.md"; do
+    for m in "--staged" "--commits HEAD~2..HEAD~1" "--messages $base..HEAD~1" "--text $t/clean.md" "--ref refs/heads/feat"; do
       # shellcheck disable=SC2086 # $m is a mode and its arguments
       SW="$words" HOME="$t/nohome" XDG_CONFIG_HOME="" want_fail "${m%% *} with no list" "no host-local word list" $m
     done
@@ -450,7 +458,7 @@ case "${1:-}" in
   '') ;;
   --staged) mode=staged; shift; [ $# -eq 0 ] || usage ;;
   --commits | --messages) mode="${1#--}"; shift; [ $# -gt 0 ] || usage ;;
-  --text) mode=text; shift; [ $# -eq 1 ] || usage ;;
+  --text | --ref) mode="${1#--}"; shift; [ $# -eq 1 ] || usage ;;
   *) usage ;;
 esac
 python3 -I -c "$PY" "$mode" "$HERE" "$@" || exit 1

@@ -232,6 +232,21 @@ out="$(cd "$W" && echo "refs/heads/feat $(git rev-parse feat) refs/heads/feat $z
 out="$(git -C "$W" push -q fresh feat 2>&1)"; rc=$?
 [ "$rc" = 0 ] && good || bad "a clean push to a fresh remote with no blocked roots was refused (rc $rc): $out"
 
+# A branch whose name holds a list word is refused, under its own name or as the push's target.
+git -C "$W" checkout -q -b squad-quuxlistword feat
+out="$(git -C "$W" push -q origin squad-quuxlistword 2>&1)"; rc=$?
+[ "$rc" != 0 ] && ! remote_has "$T/origin.git" squad-quuxlistword && good || bad "a push of a branch named with a list word was not refused (rc $rc): $out"
+grep -q 'the pushed ref name: a word of the host-local list' <<< "$out" && grep -q 'pre-push: refused' <<< "$out" && good || bad "the ref name refusal should say so: $out"
+no_value "pre-push ref name" "$out"
+out="$(git -C "$W" push -q origin feat:x-quuxlistword 2>&1)"; rc=$?
+[ "$rc" != 0 ] && ! remote_has "$T/origin.git" x-quuxlistword && good || bad "a push to a target ref with a list word was not refused (rc $rc): $out"
+no_value "pre-push target ref name" "$out"
+# A clean target for a badly named local branch sends no private name, and such a ref can be deleted.
+out="$(git -C "$W" push -q origin squad-quuxlistword:renamed 2>&1)"; rc=$?
+[ "$rc" = 0 ] && remote_has "$T/origin.git" renamed && good || bad "a push to a clean target ref was refused (rc $rc): $out"
+git --git-dir="$T/origin.git" update-ref refs/heads/old-quuxlistword refs/heads/renamed
+out="$(git -C "$W" push -q origin --delete old-quuxlistword 2>&1)"; rc=$?
+[ "$rc" = 0 ] && ! remote_has "$T/origin.git" old-quuxlistword && good || bad "deleting a badly named branch was refused (rc $rc): $out"
 # --- the other project behaves as before ---------------------------------------------------------------------
 echo "quuxlistword" > "$T/otherproj/w.txt"; git -C "$T/otherproj" add w.txt
 git -C "$T/otherproj" commit -qm "other" > /dev/null 2>&1 && good || bad "a commit there was refused: no hook should run there"

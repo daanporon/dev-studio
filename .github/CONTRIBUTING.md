@@ -35,7 +35,8 @@ named in `docs/USAGE.md`.
 ## Leak hooks
 
 Every commit and push runs `tests/leak-guard.sh`, which keeps private words, personal addresses, host names and
-home paths out of the repo. The hooks are in `githooks/`, and the repo turns them on itself: `bun install` and
+home paths out of the repo. A push checks the name of each branch or tag it creates or updates too: rename a
+refused one with `git branch -m`. The hooks are in `githooks/`, and the repo turns them on itself: `bun install` and
 every Claude session in the repo run `githooks/setup.sh`, which sets the clone's `core.hooksPath` to `githooks`.
 To turn them on by hand, run `sh githooks/setup.sh`.
 
