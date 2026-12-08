@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { feedbackJson, feedbackLine, feedbackSummary, limitsJson } from "../../bin/board/board-data.ts";
 import { importConfig } from "../../bin/loop/db/import-config.ts";
 import { open } from "../../bin/loop/core/store.ts";
+import { FEEDBACK_NOTE_STATES } from "../../bin/loop/core/kinds.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const roots: string[] = [];
@@ -54,5 +55,18 @@ test("per project: A's board reads on and B's reads off with A on; the select an
     expect([f.switch, f.on, sel(p)]).toEqual([want, want, want ? "on" : "off"]);
     expect(f.on).toBe(want);
   }
+  s.close();
+});
+
+test("U21: the open count and the FEEDBACK line hold new, drafted and planned; a planned note carries its squad", () => {
+  const { state, s } = rig();
+  FEEDBACK_NOTE_STATES.forEach((st, i) => s.upsert("feedback_notes", { key: `k${i}` }, { project: "p", text: st, source: "cli", state: st, planned_in: st === "planned" ? "triage" : null, at: 1, updated_at: 1 }));
+  const f = feedbackJson(state, "p")!;
+  expect(f.open).toBe(3);
+  expect(f.notes.length).toBe(FEEDBACK_NOTE_STATES.length);
+  expect(f.notes.map((n) => n.id)).toEqual(f.notes.map((n) => n.id).sort((a, b) => b - a));
+  expect(f.notes.find((n) => n.state === "planned")!.planned_in).toBe("triage");
+  expect(feedbackLine({ ...f, review: f.review.length, notes: f.notes.length }))
+    .toContain("notes: 3 open of 9 (1 new, 1 drafted, 1 planned, 1 project-only, 1 already fixed,");
   s.close();
 });

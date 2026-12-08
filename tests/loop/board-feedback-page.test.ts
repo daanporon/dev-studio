@@ -3,6 +3,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { FEEDBACK_NOTE_STATES, FEEDBACK_OPEN_STATES } from "../../bin/loop/core/kinds.ts";
 
 const page = readFileSync(join(import.meta.dir, "../../web/board.html"), "utf8");
 const src = (() => { const i = page.indexOf("const FB_TABS = "); const j = page.indexOf("function FeedbackPanel("); return page.slice(i, page.indexOf("\n}\n", j) + 2); })();
@@ -122,4 +123,20 @@ test("off with a filed note shows Filed", () => {
 test("on opens on To review with drafts, on Notes without, and shows all three", () => {
   const a = panel({}, { on: true, repo: "o/r", review: 2, notes: 0 }); a.render(); expect(a.h.states[0]).toBe("review");
   const b = loaded({ review: [], filed: [], notes: [] }, { on: true, repo: "o/r", review: 0, notes: 0 }); expect(b.h.states[0]).toBe("notes"); expect(tabs(b).length).toBe(3);
+});
+
+// U21: one note in each state. The default view and every "open" count hold new, drafted and planned only.
+test("the default view lists only open notes; All lists every one", () => {
+  const rows = FEEDBACK_NOTE_STATES.map((state, i) => note({ id: i + 1, state, text: `text-${state}.`, planned_in: state === "planned" ? "triage" : null }));
+  const reply = { review: [], filed: [], notes: rows, open: FEEDBACK_OPEN_STATES.length };
+  const p = loaded(reply, off);
+  const shownStates = () => { const s = JSON.stringify(p.render()); return FEEDBACK_NOTE_STATES.filter((st) => s.includes(`text-${st}.`)); };
+  expect(shownStates()).toEqual(["new", "drafted", "planned"]);
+  expect(JSON.stringify(p.render())).toContain("planned in triage");
+  expect(JSON.stringify(p.render())).toContain('"(3)"');
+  p.h.states[6] = "all";
+  expect(shownStates()).toEqual([...FEEDBACK_NOTE_STATES]);
+});
+test("the page's open states are the loop's", () => {
+  expect(page).toContain(`const FB_OPEN = [${FEEDBACK_OPEN_STATES.map((s) => `"${s}"`).join(", ")}];`);
 });
