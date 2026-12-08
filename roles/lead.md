@@ -271,7 +271,7 @@ Orca brief says — you stay running between turns and report through `ds` and `
    unit names the units it waits on (its `deps`). Its units are already registered — the
    handoff step ran `register-plan`, which recorded every unit's plan, deps (as slugs) and
    `Tier:`, so never copy those fields by hand. `add-unit` is only for **ad-hoc** units
-   (work with no plan line) and `--hold` follow-ups; pass `--about "<what the unit does>"` so the
+   (work with no plan line, such as a minor fix: it needs no approval and starts at once, so give it no plan file) and `--hold` follow-ups; pass `--about "<what the unit does>"` so the
    board's unit overlay has text for it (a plan unit gets its title, What, Done and Check from the plan). Then
    the loop **dispatches every unit whose deps are all done** — they run in parallel. As each unit merges,
    re-check: a dependent becomes dispatchable the **moment its own deps finish**, not when some

@@ -16,7 +16,9 @@
 # <short-name> comes from the canonical plan filename (<topic>-<short>-plan.md, the
 # <topic> read from the state filename), matching the plan-<short-name> id the Thinker
 # asked approval under. A plan that doesn't follow that shape falls back to its basename.
-# When no such question is open (a mismatched id, or lfg which never asks), the script
+# A re-ask under a new id (plan-<short>-2 with --doc <plan>) is found by the plan it links:
+# the newest open one is resolved. When none is open and none was answered (a mismatched
+# id; lfg never asks), the script
 # warns — outside lfg — and says so instead of claiming it resolved anything.
 set -euo pipefail
 # U192: the work runs in TypeScript (bin/commands/approve-handoff-ts.ts); this path stays for its callers.

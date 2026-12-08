@@ -22,7 +22,7 @@
 // wished gone that never got a worktree is settled gone (`builder_wish_settled`), so releasing its
 // unit wishes a fresh one.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { Action, Reconciler, TickCtx } from "../core/plugins.ts";
 import { alertId } from "../core/actuator.ts";
 import type { Row, Store } from "../core/store.ts";
@@ -31,7 +31,7 @@ import { queue, slot } from "../capacity/slot.ts";
 import { liveSquads } from "./liveness.ts";
 import { blockingForUnit, entryOf, waiting } from "../messages/questions.ts";
 import { settleWithdrawn, withdrawRefused } from "../squad/queued-builder.ts";
-import { approvedPlans, canonPath } from "../squad/plan-approved.ts";
+import { approvedPlans, canonPath, planQuestionId, planQuestions } from "../squad/plan-approved.ts";
 
 type Unit = { id: number; slug: string; status: string | null; deps: string | null; ext_deps: string | null; hold: number | null;
   wait_until: number | null; superseded_by: string | null; into_merged: number | null; tier: string | null; plan: string | null };
@@ -157,18 +157,20 @@ function ensureBuilder(store: Store, project: string, topic: string, u: Unit, no
 }
 
 // One `ready_unapproved` event per unit and plan (not one per tick): a ready unit held back
-// only by a missing plan approval is invisible otherwise — no Builder wish, no poke, no alert.
-function noteUnapproved(store: Store, project: string, topic: string, u: Unit): void {
+// only by a missing plan approval is invisible otherwise — no Builder wish, no poke. Returns when
+// the unit was first seen held, which times its card (unapprovedCards).
+function noteUnapproved(store: Store, project: string, topic: string, u: Unit, now: number): number {
   const plan = String(u.plan ?? "");
-  const rows = store.db.query("SELECT payload FROM events WHERE kind = 'ready_unapproved' AND project = ? AND squad = ?")
+  const rows = store.db.query("SELECT at, payload FROM events WHERE kind = 'ready_unapproved' AND project = ? AND squad = ?")
     .all(project, topic) as Row[];
   for (const r of rows) {
     try {
       const p = JSON.parse(String(r.payload ?? "{}"));
-      if (String(p.unit ?? "") === String(u.slug) && canonPath(store.root, String(p.plan ?? "")) === canonPath(store.root, plan)) return;
+      if (String(p.unit ?? "") === String(u.slug) && canonPath(store.root, String(p.plan ?? "")) === canonPath(store.root, plan)) return Number(r.at);
     } catch { /* a torn payload counts for nothing */ }
   }
   store.event("ready_unapproved", { project, squad: topic, unit: String(u.slug), payload: { unit: u.slug, plan } });
+  return now;
 }
 
 // U46: a ref in a unit's ext_deps that names no unit (live, or done in an archive) is a typo or a squad
@@ -181,33 +183,60 @@ function extMissing(store: Store, project: string, ref: string): boolean {
   const squad = ref.slice(0, i), slug = ref.slice(i + 1);
   return !store.db.query("SELECT 1 FROM units WHERE project = ? AND squad = ? AND slug = ?").get(project, squad, slug) && !archivedDone(store.root, project, squad, slug);
 }
-export function extDepCards(store: Store, project: string, now = 0): Action[] {
+type Card = { squad: string; key: string; payload: Record<string, unknown> };
+
+// The cards under one subject prefix, as wanted now: a new or changed `key` raises the card, one no
+// longer wanted clears it. A card is its subject's, not the tick's.
+function cards(store: Store, project: string, prefix: string, want: Map<string, Card>, now: number): Action[] {
   const actions: Action[] = [];
-  const want = new Map<string, { squad: string; slug: string; refs: string[] }>();
-  const rows = store.db.query("SELECT squad, slug, status, ext_deps FROM units WHERE project = ? AND ext_deps IS NOT NULL AND ext_deps != '[]'").all(project) as Row[];
-  for (const u of rows) {
-    if (String(u.status) !== "planned") continue;
-    const refs = list(u.ext_deps as string | null).filter((r) => extMissing(store, project, r));
-    if (refs.length) want.set(`${EXT_CARD}${u.squad}/${u.slug}`, { squad: String(u.squad), slug: String(u.slug), refs });
-  }
   const claim = (subject: string, kind: string) => store.get("episodes", { project, subject, kind: `action:${kind}` });
-  const subjects = (store.db.query("SELECT DISTINCT subject FROM episodes WHERE project = ? AND kind = 'action:alert' AND subject LIKE ?").all(project, `${EXT_CARD}%`) as Row[]).map((r) => String(r.subject));
+  const subjects = (store.db.query("SELECT DISTINCT subject FROM episodes WHERE project = ? AND kind = 'action:alert' AND subject LIKE ?").all(project, `${prefix}%`) as Row[]).map((r) => String(r.subject));
   for (const subject of new Set([...subjects, ...want.keys()])) {
     const sent = claim(subject, "alert")?.episode_key;
     const up = typeof sent === "string" && claim(subject, "alert-clear")?.episode_key !== `cleared@${sent}` ? sent : null;
     const w = want.get(subject);
-    const base = w ? `${subject}|${w.refs.join(",")}` : null;
+    const base = w ? `${subject}|${w.key}` : null;
     const ep = base ? (up && up.startsWith(`${base}@`) ? up : `${base}@${now}`) : null;
     if (up && up !== ep) actions.push({ project, squad: null, member: null, subject, kind: "alert-clear", episode: `cleared@${up}`, payload: { target: "project", id: alertId(subject, up) } });
-    if (w && ep && up !== ep) actions.push({ project, squad: w.squad, member: null, subject, kind: "alert", episode: ep, payload: {
-      title: `${w.squad}/${w.slug} waits on a unit that does not exist`, unit: w.slug,
-      text: `${w.slug} (${w.squad}) waits on ${w.refs.join(", ")}, which no squad has. Fix the ref (squad-state add-ext-dep) or drop it (drop-ext-dep ${w.slug} <ref>); the unit starts once its refs are done.`, card: "ext_dep_missing" } });
+    if (w && ep && up !== ep) actions.push({ project, squad: w.squad, member: null, subject, kind: "alert", episode: ep, payload: w.payload });
   }
   return actions;
 }
 
+export function extDepCards(store: Store, project: string, now = 0): Action[] {
+  const want = new Map<string, Card>();
+  const rows = store.db.query("SELECT squad, slug, status, ext_deps FROM units WHERE project = ? AND ext_deps IS NOT NULL AND ext_deps != '[]'").all(project) as Row[];
+  for (const u of rows) {
+    if (String(u.status) !== "planned") continue;
+    const refs = list(u.ext_deps as string | null).filter((r) => extMissing(store, project, r));
+    if (refs.length) want.set(`${EXT_CARD}${u.squad}/${u.slug}`, { squad: String(u.squad), key: refs.join(","), payload: {
+      title: `${u.squad}/${u.slug} waits on a unit that does not exist`, unit: u.slug,
+      text: `${u.slug} (${u.squad}) waits on ${refs.join(", ")}, which no squad has. Fix the ref (squad-state add-ext-dep) or drop it (drop-ext-dep ${u.slug} <ref>); the unit starts once its refs are done.`, card: "ext_dep_missing" } });
+  }
+  return cards(store, project, EXT_CARD, want, now);
+}
+
+// A ready unit held for its plan's approval with no approval question open is waiting on nobody the
+// operator can see: one card per plan names it. The wait covers the moment between adding the units
+// and asking.
+const PLAN_CARD = "plan.unapproved|";
+export const PLAN_CARD_AFTER_S = 5 * 60;
+type Held = { squad: string; plan: string; units: string[] };
+function unapprovedCards(store: Store, project: string, held: Held[], now: number): Action[] {
+  const want = new Map<string, Card>(held.map((h) => {
+    const names = h.units.join(", ");
+    return [`${PLAN_CARD}${h.squad}/${h.plan}`, { squad: h.squad, key: h.units.join(","), payload: {
+      title: `${h.squad}: ${names} cannot start, the plan is not approved`, unit: h.units[0],
+      text: `${names} (${h.squad}) would start now, but ${basename(h.plan)} is not approved and no approval question is open. ` +
+        `The Thinker asks for it (id ${planQuestionId(h.squad, h.plan)}); a fix that needs no approval is started by the Lead (ds request builder --unit <slug>).`,
+      card: "plan_unapproved" } }];
+  }));
+  return cards(store, project, PLAN_CARD, want, now);
+}
+
 export function ready(ctx: TickCtx): Action[] {
   const { store, project, now } = ctx;
+  const held = new Map<string, Held>();
   for (const sq of liveSquads(store, project)) {
     const topic = String(sq.topic);
     if ((sq.type ?? "feature") !== "feature") continue;
@@ -222,10 +251,17 @@ export function ready(ctx: TickCtx): Action[] {
     const questions = waiting(store, project, topic).map(entryOf);
     for (const u of readyUnits(store, project, units, now, questions)) {
       if (planApproved(store, sq, u.plan)) ensureBuilder(store, project, topic, u, now);
-      else noteUnapproved(store, project, topic, u);
+      else {
+        const since = noteUnapproved(store, project, topic, u, now);
+        const plan = canonPath(store.root, String(u.plan));
+        if (now - since < PLAN_CARD_AFTER_S || planQuestions(questions as unknown[], topic, plan).length) continue;
+        const h = held.get(`${topic}\0${plan}`) ?? { squad: topic, plan, units: [] };
+        h.units.push(u.slug);
+        held.set(`${topic}\0${plan}`, h);
+      }
     }
   }
-  return extDepCards(store, project, now);
+  return [...extDepCards(store, project, now), ...unapprovedCards(store, project, [...held.values()], now)];
 }
 
 export default { name: "ready", run: ready } satisfies Reconciler;
