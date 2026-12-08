@@ -141,9 +141,11 @@ function control(a: Action, store: Store, now: number): { done: true; result: st
   } else {
     // Every earlier open chat of the member too: the leader's flag is the one that skips the quiet window.
     const ahead = store.db.query("SELECT id, payload FROM requests WHERE done_at IS NULL AND kind = 'chat' AND project = ? AND member IS ? AND id <= ?").all(a.project, t.member as string | null, p.chat) as Row[];
-    for (const r of ahead) store.upsert("requests", { id: Number(r.id) }, { payload: JSON.stringify({ ...parse(r.payload), now: true }) });
-    // A send waiting for its next try (after a failure) is due at once.
-    for (const r of ahead) store.db.run("UPDATE episodes SET next_at = ? WHERE project = ? AND subject = ? AND kind = 'action:chat' AND state = 'pending'", [now, a.project, `req:${r.id}`]);
+    for (const r of ahead) {
+      store.upsert("requests", { id: Number(r.id) }, { payload: JSON.stringify({ ...parse(r.payload), now: true }) });
+      // A send waiting for its next try (after a failure) is due at once.
+      store.db.run("UPDATE episodes SET next_at = ? WHERE project = ? AND subject = ? AND kind = 'action:chat' AND state = 'pending'", [now, a.project, `req:${r.id}`]);
+    }
   }
   finishRequest(store, a, { ok: true, state: a.kind === "chat-cancel" ? "cancelled" : "now" }, now);
   return { done: true, result: a.kind };
