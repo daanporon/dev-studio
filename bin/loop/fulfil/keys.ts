@@ -29,9 +29,13 @@ type X = Parameters<Fulfiller["exec"]>[1];
 function changed(store: X["store"], a: Action, wt: string, now: number, handle: string | null, draft: string): string | null {
   const agent = handle ? studioView(store, a.project)?.member?.agent as string | null : memberAt(store, a, wt).agent;
   const r = memberReady(store, a.project, wt, now, { quietS: 0, handle, agent, screenNoise: "ignore" });
-  const row = (handle ? store.db.query("SELECT tail FROM observed_terminals WHERE project = ? AND handle = ?").get(a.project, handle)
-    : store.db.query("SELECT tail FROM observed_workers WHERE project = ? AND wt = ?").get(a.project, wt)) as { tail: string | null } | null;
+  const row = (handle ? store.db.query("SELECT tail, tail_at FROM observed_terminals WHERE project = ? AND handle = ?").get(a.project, handle)
+    : store.db.query("SELECT tail, tail_at FROM observed_workers WHERE project = ? AND wt = ?").get(a.project, wt)) as { tail: string | null; tail_at: number | null } | null;
   const tail = String(row?.tail ?? "");
+  // A screen read before the last Clear still shows its text: a second Ctrl-C would land in an empty box.
+  if (store.db.query(`SELECT 1 FROM requests WHERE project = ? AND member = ? AND kind = 'keys' AND done_at >= ?
+      AND json_extract(payload, '$.draft') IS NOT NULL AND json_extract(result, '$.ok') = 1 LIMIT 1`).get(a.project, wt, row?.tail_at ?? 0))
+    return "not cleared: the screen was not read since the last Clear";
   if (r.why === "text at the prompt") return shownDraft(tail) === draft ? null : "not cleared: the text at the prompt changed";
   // The refusals after the prompt check (mail, an earlier request, this one included) all mean an empty box.
   return `not cleared: ${promptDraft(tail) === "" && !r.why.startsWith("busy") ? "the prompt is empty" : r.why}`;

@@ -1210,7 +1210,8 @@ test("U4: the free-text answer box is keyed by question id + since, so paging re
 });
 
 test("text left at the prompt is shown with a Clear button, which presses C-c naming that text and says when it was refused", async () => {
-  const p = panel();
+  // The server still reads the old screen: every reload carries the same draft.
+  const p = panel({ agent: "claude", source: "transcript", turns: [], sends: [], draft: "half typed" });
   p.render();
   p.setData({ agent: "claude", source: "transcript", turns: [], sends: [] });
   expect(nodes(p.render()).some((n) => n.strings.includes("chat-draft"))).toBe(false);
@@ -1222,4 +1223,9 @@ test("text left at the prompt is shown with a Clear button, which presses C-c na
   await Bun.sleep(5);
   expect(p.posts).toEqual([["api/keys", { project: "p", topic: "one", wt: "/w/b 1", keys: ["C-c"], draft: "half typed" }]]);
   expect(textOf(p.render())).toContain("not cleared: the text at the prompt changed");
+  // A Clear that worked drops the row at once, before the next screen read.
+  p.loop.result = { ok: true, state: "sent" };
+  await attrAfter(p.render(), "chat-clear", "onClick")();
+  await Bun.sleep(5);
+  expect(nodes(p.render()).some((n) => n.strings.includes("chat-draft"))).toBe(false);
 });

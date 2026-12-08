@@ -150,9 +150,10 @@ Orca brief says — you stay running between turns and report through `ds` and `
    (`npx -y lavish-axi state/<label>/pages/<topic>/<artifact>.html`, i.e. `lavish-axi <path>`, or the `/lavish` skill) — it serves a review page
    and `poll` returns the operator's annotations; fold those into the plan and re-surface for
    approval. **The answer `lavish` closed the card, so ask again before you poll:** once the page is served, run the
-   same `plan-<short-name>` ask with the URL Lavish printed on the first line of `--question`
-   (`Start: review the plan at <url>, then answer here.`). The operator waits on the board, and a link only in your
-   terminal is one they never see. **Opt-in per plan and never required**: a plan the operator is happy to read
+   same `plan-<short-name>` ask with the URL Lavish printed in `--question`, below its `Start:` line
+   (`Review the plan at <url>, then answer here.`). The operator waits on the board, and a link only in your
+   terminal is one they never see. Run `poll` as a background job that notifies you and stop at your prompt, so the
+   card's answer can reach you too; once the card is answered, end the session (`lavish-axi end`). **Opt-in per plan and never required**: a plan the operator is happy to read
    inline needs no Lavish, and if the skill isn't installed, don't offer it — inline approval
    is the default and always works. Don't configure Lavish's network binding; it decides
    (loopback, or the tailnet when it detects one).

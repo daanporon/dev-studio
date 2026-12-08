@@ -3532,6 +3532,7 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   const [drag, setDrag] = useState(false);
   const [screenOn, setScreenOn] = useState(null);   // null: the live screen when the member has no transcript, else the conversation
   const [pressing, setPressing] = useState("");    // the worktree a key press is in flight for
+  const [cleared, setCleared] = useState("");      // worktree + text a Clear pressed: hidden until a read says otherwise
   const [qOn, setQOn] = useState(null);             // the operator's pick for the docked question card: {wt, dock: folded|open|full}; null is folded. It holds for the shown member until they change it, answer or switch
   const [qAt, setQAt] = useState(qid || 0);         // which open question the card shows: an index, or the id it was opened for
   const [, bump] = useState(0);
@@ -3553,6 +3554,7 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
       }
       if (!r.ok) return setErr(b.error || "HTTP " + r.status);
       setErr(""); setData(b);
+      setCleared((v) => (v === at + "\n" + b.draft ? v : ""));
       const seenAt = topic === "_studio" ? null : chatReplyAt(b.turns);
       if (seenAt != null && !ovOn.current) lstore.set(chatSeenKey(project, at), seenAt);   // the Overview shows no log: nothing is read there
     } catch (e) { if (cur.current === at) setErr(String(e.message || e)); }
@@ -3756,6 +3758,7 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
       const filed = await post("api/keys", { project, topic, wt: to, keys: ["C-c"], draft });
       const r = await awaitDone(filed.id);
       // A refusal goes in the note line: the 3 s refresh empties the error line.
+      if (r && r.ok !== false) setCleared(to + "\n" + draft);
       if (cur.current === to) { setNote(r && r.ok !== false ? "cleared the prompt" : r ? r.error || "not cleared: the loop refused it" : "not cleared: no answer from the loop"); load(); }
     }
     catch (e) { if (cur.current === to) setErr("not cleared: " + String(e.message || e)); }
@@ -3934,7 +3937,7 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
           ${ups.filter((u) => u.wt === shown.wt).map((u) => html`<div key=${"u" + u.k} class=${"chat-th" + (u.state === "bad" ? " bad" : "")} title=${u.msg || "uploading"}>${u.state === "bad"
             ? html`<span>${u.msg.length > 40 ? u.msg.slice(0, 39) + "…" : u.msg}</span><button type="button" class="chat-rm" aria-label="Dismiss" onClick=${() => setUps((l) => l.filter((x) => x.k !== u.k))}>✕</button>`
             : html`<span class="dot spin" role="status" aria-label="Uploading"></span>`}</div>`)}</div>`}
-        ${data && data.draft && html`<div class="chat-draft" role="alert"><span>Text left at ${shown.label}'s prompt holds your message: <code>${data.draft}</code></span><button type="button"
+        ${data && data.draft && cleared !== shown.wt + "\n" + data.draft && html`<div class="chat-draft" role="alert"><span>Text left at ${shown.label}'s prompt holds your message: <code>${data.draft}</code></span><button type="button"
           class="btn sm chat-clear" title="Press Ctrl-C there to empty the box; the text is not sent" disabled=${pressing === shown.wt} onClick=${() => clearPrompt(data.draft)}>Clear</button></div>`}
         <div class="chat-card">
           <textarea class="chat-in" rows="1" ref=${input} enterkeyhint=${chatTouch() ? "enter" : "send"} autocomplete="off" value=${text} placeholder=${"Message " + shown.label} title=${"Typed into its terminal when it is idle; " + (chatTouch() ? "Send sends" : "Enter sends, Shift+Enter a new line")}

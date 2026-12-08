@@ -448,11 +448,14 @@ describe("board keys", () => {
     expect(await clear(T, "half typed")).toEqual({ ok: false, error: "not cleared: the text at the prompt changed" });
     at(T + 1, "│ ❯ │\n");
     expect(await clear(T + 1, "half typed")).toEqual({ ok: false, error: "not cleared: the prompt is empty" });
-    working(s, B, T + 2);
-    expect((await clear(T + 2, "half typed")).error).toStartWith("not cleared: ");
+    at(T + 2, "│ ❯ half typed │\n");
+    s.upsert("observed_workers", { project: "fx", wt: B }, { state: "working" });
+    expect(await clear(T + 2, "half typed")).toEqual({ ok: false, error: "not cleared: busy: working" });
     expect(orca.of("keys")).toHaveLength(0);
     at(T + 3, "│ ❯ half typed │\n");
     expect(await clear(T + 3, "half typed")).toMatchObject({ ok: true, state: "sent" });
+    // The stored screen is still the one the first Clear was pressed on.
+    expect(await clear(T + 4, "half typed")).toEqual({ ok: false, error: "not cleared: the screen was not read since the last Clear" });
     expect(orca.of("keys").map((c) => c.args)).toEqual([[B, "\x03"]]);
   });
 
