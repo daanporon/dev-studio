@@ -15,7 +15,7 @@ import {
   readTab, readText, realpathF, repairCmd, reviewLens, effectiveRosterRows, sh, sha256File, skillProbe, skipLensesProblem,
   splitIfs, truthy, unitTier, writable, writeErrLine,
 } from "./review-lib";
-import { type Rev, metaOk, proofMatches, reviewJson, shaMatches } from "./review-proof";
+import { type Rev, metaOk, proofMatches, reviewJson, sameBranch, shaMatches } from "./review-proof";
 
 /** The shell's `exit <code>`. */
 export class Exit extends Error { constructor(public code: number) { super(`exit ${code}`); } }
@@ -608,7 +608,7 @@ export async function main(argv: string[]): Promise<number> {
         let hs = "";
         if (meta !== null) for (const v of parseStream(meta).values) { try { const x = get(v, "head_sha"); if (typeof x === "string" && truthy(x)) hs = hs ? `${hs}\n${x}` : x; } catch { /* next */ } }
         if (!shaMatches(rev, hs)) continue;
-        if (!jqELast(`${d}/metadata.json`, (v) => { const b = alt(() => get(v, "branch"), ""); return b === rev.branch; })) continue;
+        if (!jqELast(`${d}/metadata.json`, (v) => { const b = alt(() => get(v, "branch"), ""); return typeof b === "string" && sameBranch(b, rev.branch); })) continue;
         if (!reviewJson(`${d}/review.json`)) continue;
         if (!runDir || newer(d, runDir)) runDir = d;
       }
