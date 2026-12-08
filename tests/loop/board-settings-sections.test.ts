@@ -20,7 +20,9 @@ const SKILLS = { groups: ["g"], roles: [{ role: "builder", override: false, othe
 
 async function start({ hash = "", refuse = [] as string[], api = API as any } = {}) {
   const board = { ...JSON.parse(readFileSync(join(ROOT, "tests/fixtures/board-empty.json"), "utf8")), project: "p", page_version: "v1" };
+  let from = "";   // the address a Back started on: a browser fires no hashchange when it lands on the same one
   const r = await mount(board, false, { "api/limits": api, "api/roles": ROLES, "api/skills": SKILLS }, (w) => {
+    w.addEventListener("hashchange", (e: any) => { if (w.location.href === from) e.stopImmediatePropagation(); });
     if (hash) w.location.hash = hash;
     const f = w.fetch;
     w.fetch = (url: string, init?: any) => (String(url).startsWith("api/") && !/^api\/(limits|roles|skills|messages)/.test(String(url)) ? new Promise(() => {}) : f(url, init));
@@ -48,8 +50,9 @@ async function start({ hash = "", refuse = [] as string[], api = API as any } = 
   const title = () => $("#settings .set-title").textContent;
   const count = () => $("#settings .set-bar-n")?.textContent ?? null;
   const edit = async (page: string, value: string) => { await click(item(page)); await type(input(), value); };
-  const go = async (h: string) => { w.location.hash = h; await tick(80); };
-  const back = async () => { w.history.back(); await tick(80); };
+  // A typed address or a link, as a browser does it: a new entry with no state (happy-dom's hash setter keeps the old one).
+  const go = async (h: string) => { w.history.pushState(null, "", h); w.dispatchEvent(new w.PopStateEvent("popstate")); w.dispatchEvent(new w.HashChangeEvent("hashchange")); await tick(80); };
+  const back = async () => { from = w.location.href; w.history.back(); await tick(80); from = ""; };
   const esc = async () => { doc.body.focus(); doc.body.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await tick(80); };
   return { r, w, doc, posts, asked, answer, $, all, click, item, open, type, input, title, count, edit, go, back, esc };
 }
@@ -303,3 +306,77 @@ run("a refused save drops a level already changed back", async (p) => {
   await p.click(p.$("#settings .set-close"));
   expect([p.asked, p.$("#settings")]).toEqual([[], null]);
 });
+
+// U7: a role put back to its saved row is no longer edited, as on Skills.
+const CHANGE = { roles: [{ role: "builder", agent: "claude", model: "opus", effort: "", spawn: "always", fallbacks: "claude:sonnet", plan: "", source: "default", return: "", back_up: true }],
+  catalog: [{ agent: "claude", model: "opus", label: "Opus", efforts: ["high"] }, { agent: "claude", model: "sonnet", label: "Sonnet", efforts: ["high"] }], plans: {} };
+const choose = async (p: Page, sel: string, value: string) => {
+  const el = p.$("#settings " + sel);
+  el.value = value; el.dispatchEvent(new p.w.Event("change", { bubbles: true })); await tick();
+};
+run("a role changed and changed back asks nothing and offers no Save", async (p) => {
+  const base = p.w.fetch;
+  p.w.fetch = async (url: string, init?: any) => (String(url).startsWith("api/roles") ? { ok: true, status: 200, json: async () => CHANGE } : base(url, init));
+  await p.open(); await p.click(p.item("Roles"));
+  await p.click(p.$("#settings .role-name"));
+  const box = () => p.click(p.$("#settings .back-up-box input"));
+  const steps: [string, () => Promise<unknown>, () => Promise<unknown>][] = [
+    ["spawn", () => choose(p, ".role-head select", "ondemand"), () => choose(p, ".role-head select", "always")],
+    ["elevate", () => choose(p, ".role-head select", "elevate"), () => choose(p, ".role-head select", "always")],
+    ["model", () => choose(p, ".step .pick select", "claude|sonnet"), () => choose(p, ".step .pick select", "claude|opus")],
+    ["effort", () => choose(p, ".step .pick select + select", "high"), () => choose(p, ".step .pick select + select", "default")],
+    ["checkbox", box, box],
+  ];
+  for (const [what, change, back] of steps) {
+    await change();
+    expect([what, p.$("#settings .rt-save button")?.textContent]).toEqual([what, "Save 1 change"]);
+    await back();
+    expect([what, !!p.$("#settings .rt-save"), !!p.$("#settings .steps")]).toEqual([what, false, true]);
+  }
+  await p.click(p.$("#settings .set-close"));
+  expect([p.asked, !!p.$("#settings")]).toEqual([[], false]);
+});
+
+run("a role changed back while it saves still asks; a refusal then drops it", async (p) => {
+  await editRole(p);
+  const done = await holdSave(p);
+  await choose(p, ".role-head select", "always");
+  await p.click(p.$("#settings .set-close"));
+  await done("no");
+  await p.click(p.$("#settings .set-close"));
+  expect([p.asked, !!p.$("#settings")]).toEqual([[ASK], false]);
+});
+
+run("elevate sends no move-back-up value, and clears a row's own", async (p) => {
+  const base = p.w.fetch, own = { roles: [{ ...CHANGE.roles[0], return: "stay", back_up: false }, { ...CHANGE.roles[0], role: "thinker" }], catalog: CHANGE.catalog, plans: {} };
+  p.w.fetch = async (url: string, init?: any) => (!init?.method && String(url).startsWith("api/roles") ? { ok: true, status: 200, json: async () => own } : base(url, init));
+  await p.open(); await p.click(p.item("Roles"));
+  for (const el of p.all("#settings .role-head select")) { el.value = "elevate"; el.dispatchEvent(new p.w.Event("change", { bubbles: true })); await tick(); }
+  await p.click(p.$("#settings .rt-save button")); await tick(80);
+  expect(Object.fromEntries(p.posts.map((b) => [b.role, b.return]))).toEqual({ builder: "", thinker: undefined });
+});
+
+// U7: a cancelled hop leaves two history entries of one address; ✕ must still land on the board after Back between them.
+const landsOnBoard = async (p: Page) => {
+  p.answer.ok = true;
+  await p.click(p.$("#settings .set-close")); await tick(80);
+  expect([!!p.$("#settings"), p.w.location.hash, p.w.history.state]).toEqual([false, "", { dsUnder: true }]);
+};
+for (const [what, edit, to] of [
+  ["Roles", editRole, "#settings/general"],
+  ["Skills", editSkill, "#settings/general"],
+  ["General", async (p: Page) => { await p.open(); await p.edit("Review", "5"); }, "#elsewhere"],
+] as const) {
+  run(`${what}: a refused address, Back, then ✕ lands on the board`, async (p) => {
+    await edit(p);
+    await p.go(to);
+    expect(p.asked).toEqual([ASK]);
+    await p.back();
+    await landsOnBoard(p);
+  });
+  run(`${what}: a refused address, Back, the address again, then ✕ lands on the board`, async (p) => {
+    await edit(p);
+    await p.go(to); await p.back(); await p.go(to);
+    await landsOnBoard(p);
+  });
+}

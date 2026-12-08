@@ -171,7 +171,7 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 .roles-tab{max-width:100%} .roles-tab select{max-width:100%;font:inherit;padding:2px 6px} .roles-tab .err{color:#d33;font-size:12px} .roles-tab .pick{display:contents}
 .roles-tab .rt-help{margin:0 0 10px;font-size:12px;color:var(--mut)} .roles-tab .rt-help summary{cursor:pointer} .roles-tab .rt-help ul{margin:6px 0 0;padding-left:18px}
 .roles-tab .rt-grp{font-size:12px;font-weight:600;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;margin:14px 0 4px}
-.role-block{border-top:1px solid var(--line,#8883)} .role-block.dirty{box-shadow:inset 3px 0 var(--amber,#b7791f)}
+.role-block{border-top:1px solid var(--line,#8883);padding-left:8px} .role-block.dirty{box-shadow:inset 3px 0 var(--amber,#b7791f)}
 .role-head{display:grid;grid-template-columns:220px 100px minmax(0,1fr) auto;gap:8px;align-items:center;padding:5px 0}
 .role-name{background:none;border:0;padding:0;font:inherit;font-family:ui-monospace,monospace;color:inherit;cursor:pointer;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .role-name::before{content:"▸ ";color:var(--mut)} .role-name[aria-expanded=true]::before{content:"▾ "}
@@ -184,7 +184,7 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 .steps-foot{padding:0 0 8px 18px}
 .sk-grp{font-size:11px;font-weight:600;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;margin:10px 0 2px}
 .sk-table{display:grid;grid-template-columns:minmax(150px,1fr) minmax(0,2fr) 130px;gap:2px 8px;align-items:center;padding:0 0 8px 18px;font-size:12px}
-.sk-table .nm{font-family:ui-monospace,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .sk-table .ds{color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sk-table .nm{padding-left:6px;font-family:ui-monospace,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .sk-table .ds{color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sk-table .lock{color:var(--mut);font-size:11px} .sk-table .new{color:var(--amber,#b7791f);font-size:11px;margin-left:4px} .sk-table .ed{box-shadow:inset 3px 0 var(--amber,#b7791f)}
 .sk-top{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:2px 0 6px 18px;font-size:12px;color:var(--mut)}
 .acct-tbl .trow{grid-template-columns:minmax(52px,.6fr) minmax(100px,2fr) minmax(52px,.6fr) minmax(104px,1.2fr) minmax(104px,1.2fr) minmax(64px,.9fr) minmax(64px,.9fr) minmax(104px,1.4fr) 132px;gap:8px;padding:8px 0}.acct-folders .trow{grid-template-columns:minmax(56px,.6fr) minmax(200px,3fr) minmax(80px,1fr) auto}
@@ -5789,6 +5789,24 @@ function ModelPick({ catalog, agent, model, effort, onChange }) {
 }
 
 // A role's pipeline = its own model/effort/plan first, then the serialized fallbacks.
+// One role's draft minus what equals its saved row; null when nothing is left (settings-screen-layout-redesign U7).
+// Model, effort, plan and fallbacks are one pipeline, so they go together. `filed` is what a running save has
+// sent: going back to the shown value is then a new edit, as on Skills.
+function roleDraftLeft(x, draft, filed = {}) {
+  const keys = ["agent", "model", "effort", "plan", "fallbacks"];
+  const pipe = (r) => JSON.stringify(draftOfPipeline(normalizeSteps(pipelineOf(r))));
+  const left = { ...draft };
+  if (!keys.some((k) => k in filed) && pipe({ ...x, ...left }) === pipe(x)) for (const k of keys) delete left[k];
+  if (!("spawn" in filed) && left.spawn === x.spawn) delete left.spawn;
+  // a row with no value of its own: ticking the box as it already shows is no edit
+  if (!("return" in filed) && "return" in left && (x.return ? left.return === x.return : !left.return || (left.return === "up") === !!x.back_up)) delete left.return;
+  return Object.keys(left).length ? left : null;
+}
+// The row as the server has it once `filed` is saved.
+function roleSaved(x, filed) {
+  const ret = "return" in filed ? filed.return : filed.spawn === "elevate" ? "" : x.return || "";
+  return { ...x, ...filed, return: ret, back_up: ret ? ret === "up" : x.return ? !!x.default?.back_up : !!x.back_up };
+}
 function fbRows(s) { return (s || "").split(",").filter(Boolean).map((p) => { const [agent, model = "", effort = "default", plan = ""] = p.split(":"); return { agent, model, effort: effort === "-" ? "default" : effort, plan: plan === "-" ? "" : plan }; }); }
 function fbStr(rows) {
   return rows.map((r) => {
@@ -5858,7 +5876,12 @@ function RolesTab({ project, toast, dirtyRef }) {
   const anyBad = dirtyRoles.some((x) => rowBad(rowOf(x)));
   const say = (m) => { toast(m); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast(null), 4000); };
   const postOne = (role, body) => post("api/roles", { project, role, ...body });
-  const bodyOf = (d) => ({ ...d, effort: d.effort === "default" ? "" : d.effort });
+  // an elevate row never runs a terminal, so it has no move-back-up value: send none, and clear the row's own
+  const bodyOf = (x) => {
+    const d = rowOf(x), out = { ...d, effort: d.effort === "default" ? "" : d.effort };
+    if (draft[x.role]?.spawn === "elevate") { if (x.return) out.return = ""; else delete out.return; }
+    return out;
+  };
   const clearRow = (role) => { setDraft((o) => { const n = { ...o }; delete n[role]; return n; }); setMsg((o) => { const n = { ...o }; delete n[role]; return n; }); };
   const resetOne = async (role) => {
     try {
@@ -5880,7 +5903,7 @@ function RolesTab({ project, toast, dirtyRef }) {
   const saveAll = async () => {
     if (savingRef.current) return;
     savingRef.current = true; setSaving(true);
-    const rows = dirtyRoles.filter((x) => !rowBad(rowOf(x))).map((x) => ({ role: x.role, body: bodyOf(rowOf(x)) }));
+    const rows = dirtyRoles.filter((x) => !rowBad(rowOf(x))).map((x) => ({ role: x.role, body: bodyOf(x) }));
     const filed = Object.fromEntries(rows.map((r) => [r.role, draft[r.role]]));
     setBusy(filed);
     try {
@@ -5889,6 +5912,14 @@ function RolesTab({ project, toast, dirtyRef }) {
         if (err) setMsg((m) => ({ ...m, [role]: err }));
         else if (draftRef.current[role] === filed[role]) clearRow(role);
         else setMsg(({ [role]: _, ...m }) => m);   // edited again meanwhile: the newer draft stays, an old refusal goes
+        // Edited again meanwhile: drop what is now what the server has.
+        setDraft((o) => {
+          const { [role]: cur, ...rest } = o;
+          if (!cur || (!err && cur === filed[role])) return o;
+          const x = present.find((y) => y.role === role);
+          const left = roleDraftLeft(err ? x : roleSaved(x, filed[role]), cur);
+          return left ? { ...rest, [role]: left } : rest;
+        });
       });
       say(ok + " saved" + (failed.length ? ", failed: " + failed.join(", ") : " — applies at the next start"));
       load();
@@ -5900,13 +5931,17 @@ function RolesTab({ project, toast, dirtyRef }) {
   const roleBlock = (x, action) => {
     const d = rowOf(x);
     const steps = pipelineOf(d);
-    const setSteps = (next) => setDraft((o) => ({ ...o, [x.role]: { ...(o[x.role] || {}), ...draftOfPipeline(normalizeSteps(next)) } }));
-    const set = (k, v) => setDraft((o) => {
-      const n = { ...(o[x.role] || {}), [k]: v };
-      // an elevate row never runs a terminal, so it has no move-back-up value: drop the draft's, and clear the row's own
-      if (k === "spawn" && v === "elevate") { if (x.return) n.return = ""; else delete n.return; }
-      return { ...o, [x.role]: n };
+    const edit = (change) => setDraft((o) => {
+      const { [x.role]: cur, ...rest } = o;
+      const left = roleDraftLeft(x, { ...(cur || {}), ...change }, busy[x.role]);
+      return left ? { ...rest, [x.role]: left } : rest;
     });
+    // An edit made in an open block keeps it open when the row is clean again.
+    const keepOpen = () => setOpen((o) => ({ ...o, [x.role]: true }));
+    // `pick` is a change of step 1 itself: the other steps stay as written, so one with no effort of its own
+    // follows step 1 and going back leaves no trace.
+    const setSteps = (next, pick) => { keepOpen(); edit(draftOfPipeline(pick ? [next[0], ...fbRows(d.fallbacks)] : normalizeSteps(next))); };
+    const set = (k, v) => { if (k !== "spawn") keepOpen(); edit({ [k]: v }); };
     // configurable-role-elevation U2: "move back up", the row's own value (draft first) or what it inherits
     // U3: the studio row too; it moves through studio-move (a fresh tab from its journal) and follows studio_move
     const canBack = d.spawn === "always" || d.spawn === "ondemand";
@@ -5931,7 +5966,7 @@ function RolesTab({ project, toast, dirtyRef }) {
         ${steps.map((r, i) => {
           const plans = [...new Set([...(data.plans?.[r.agent] || []), ...(r.plan ? [r.plan] : [])])];
           return html`<div class="step" key=${i}><span class="n">${i + 1}</span>
-            <${ModelPick} catalog=${data.catalog} agent=${r.agent} model=${r.model} effort=${r.effort} onChange=${(v) => setSteps(steps.map((y, k) => k === i ? { ...y, ...v, plan: v.agent === y.agent ? y.plan : "" } : y))} />
+            <${ModelPick} catalog=${data.catalog} agent=${r.agent} model=${r.model} effort=${r.effort} onChange=${(v) => setSteps(steps.map((y, k) => k === i ? { ...y, ...v, plan: v.agent === y.agent ? y.plan : "" } : y), i === 0)} />
             <select title="account plan" value=${r.plan || ""} onChange=${(e) => planSet(i, e.target.value)}>
               <option value="">Any</option>${plans.map((p) => html`<option key=${p} value=${p}>${p}</option>`)}</select>
             <span class="acts">
@@ -6186,7 +6221,7 @@ function App() {
   // `dsUnder` marks a board entry, so a refused browser Back is told apart from a refused link.
   const markBoard = () => history.replaceState({ ...history.state, dsUnder: true }, "");
   const staySettings = () => {   // the address already left: put the section back
-    const under = !!history.state?.dsUnder, d = settingsDepth.current, next = under ? d : d > 0 ? d + 1 : 0;
+    const under = !!history.state?.dsUnder, d = settingsDepth.current, next = history.state?.dsSettings ?? (under ? d : d > 0 ? d + 1 : 0);
     history[under ? "pushState" : "replaceState"]({ dsSettings: next }, "", "#settings" + (settingsLast.current ? "/" + settingsLast.current : ""));
     settingsDepth.current = next;
   };
@@ -6205,6 +6240,10 @@ function App() {
     if (d === 1) history.back(); else if (d > 1) history.go(-d); else history.replaceState({ dsUnder: true }, "", location.pathname + location.search);
   };
   const dropSettings = () => { if (!mayLeave()) return false; settingsDepth.current = null; settingsRefocus.current = false; setSettingsAt(null); history.replaceState({ dsUnder: true }, "", location.pathname + location.search); return true; };   // on to something else on the board
+  // Back or forward between two entries of one address (a refused hop leaves such a pair) fires no hashchange.
+  useEffect(() => {
+    const h = () => { const d = history.state?.dsSettings; if (d != null && settingsDepth.current != null) settingsDepth.current = d; };
+    addEventListener("popstate", h); return () => removeEventListener("popstate", h); }, []);
   useEffect(() => {
     const h = () => {
       const at = settingsHash();
