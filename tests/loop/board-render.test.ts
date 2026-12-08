@@ -1590,3 +1590,12 @@ test("a starting proposal has Start… disabled; another repo's has a copy butto
     } finally { await d.w.happyDOM.close(); }
   }
 });
+
+test("a squad start that failed stays on the page with its reason", async () => {
+  const text = "starting a squad: tidy-up — failed: no account with room";
+  const r = await mount({ ...board, requests: [{ label: "fixture", file: "squad-start-9", text, error: "no account with room", age_min: 3 }] });
+  try {
+    expect(r.root.textContent).toContain(text);
+    expect(r.errors).toEqual([]);
+  } finally { await r.window.happyDOM.close(); }
+});
