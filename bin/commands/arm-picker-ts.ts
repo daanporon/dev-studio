@@ -2,9 +2,10 @@
 // AskUserQuestion pair and the PermissionRequest one, for safety-check prompts) and the
 // broad-kill Bash guard into a role worktree's .claude/settings.local.json. bin/hooks/arm-picker.sh
 // runs it (U193: the only body). Same arguments, output, exit codes and settings.
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { ROOT, writeErr, writeOut } from "../lib/shared";
-import { isDir, mergeSettings, setKey, worktreePath } from "../lib/lib";
+import { excludeFromGit, isDir, mergeSettings, setKey, worktreePath } from "../lib/lib";
+import { parseMember } from "../loop/squad/finish.ts";
 
 export const help = "arm-picker-ts <worktree_id> <state> <role> — arm the picker hooks (bin/hooks/arm-picker.sh)";
 
@@ -53,6 +54,22 @@ export function armPicker(path: string, STATE: string, ROLE: string, WT: string)
       { matcher: "*", hooks: [{ type: "command", command: permission, timeout: 15 }] }]));
   });
   return { rc, pre };
+}
+
+const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+/** A start's own arming, before its agent launches (Claude reads its hooks at start): the hooks of member `ident`
+ *  (`<project>/<squad>/<role[-suffix]>`) into the folder `cwd`, naming the squad's state file under `stateRoot`.
+ *  Nothing for the Studio, an ident that names no squad member or a folder that is not on this host. A failure is
+ *  logged and the start goes on: the agent then runs without the board mirror. */
+export async function armMember(cwd: string, stateRoot: string, ident: string, wt: string, log: (line: string) => void = console.log): Promise<void> {
+  const label = ident.split("/")[2] ?? "", m = parseMember(ident);
+  if (!m || m.squad === "_studio" || ![m.project, m.squad, label].every((x) => NAME.test(x)) || !isAbsolute(cwd) || !isDir(cwd)) return;
+  try {
+    const { rc } = armPicker(cwd, join(stateRoot, m.project, "squads", `${m.squad}.json`), label, wt);
+    if (rc !== 0) log(`could not arm picker hooks for ${ident} in ${cwd} (exit ${rc})`);
+    else await excludeFromGit(cwd, ".claude/settings.local.json");   // a dirty tree refuses a review
+  } catch (e) { log(`could not arm picker hooks for ${ident} in ${cwd}: ${(e as Error).message}`); }
 }
 
 export async function run(argv: string[]): Promise<number> {
