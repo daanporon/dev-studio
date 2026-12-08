@@ -416,7 +416,8 @@ export async function run(argv: string[]): Promise<number> {
     try {
       const cs = each(jget(j, "statusCheckRollup")).map((c) => alt(alt(jget(c, "conclusion"), jget(c, "state")), ""));
       const bad = ["FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"];
-      checks = cs.some((c) => bad.includes(c)) ? "checks failing"
+      // An empty rollup (no CI run posted, or an Actions outage) is not green (U3).
+      checks = cs.length === 0 ? "no checks reported" : cs.some((c) => bad.includes(c)) ? "checks failing"
         : cs.some((c) => c !== "SUCCESS" && c !== "SKIPPED" && c !== "NEUTRAL") ? "checks running" : "checks green";
     } catch { return undefined; }
     return `${sv}\tmergeable ${mg || "unknown"}, ${checks}`;

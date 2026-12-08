@@ -73,11 +73,11 @@ the unit to check). So a Builder waiting on a dependency stays pokeable in the S
 
 A second hook pair lives next to the rewake Stop hook in every squad role's worktree
 (`.claude/settings.local.json`): PreToolUse + PostToolUse with matcher `AskUserQuestion`,
-armed by `bin/hooks/arm-picker.sh <wt> <state> <role>`, which `reassert-roles.sh` runs for each live
-squad role (`/ds-update`, through the loop's `reassert-roles` request). The loop's member start does
-not run it, so a member started since the last reassert has neither this pair nor the guard below.
-A member on a side host is the exception: that host installs both at every start of its terminal
-(`bin/link/channels/contract.ts`).
+armed by `bin/hooks/arm-picker.sh <wt> <state> <role>`. Every member start and resume the loop makes
+arms them in the member's worktree before the agent launches (on Orca `bin/backend/orca.ts`, on the
+other backends `bin/loop/core/actuator.ts`, on a side host `bin/link/channels/contract.ts`), and
+`reassert-roles.sh` re-arms each live squad role (`/ds-update`, through the loop's `reassert-roles`
+request). A Codex or Muse that Orca launches itself on Orca is not armed at start.
 The Studio is not a squad role and is never armed. Both entries carry `timeout: 15`.
 
 - **Pre** (`bin/hooks/picker-hook.sh pre <state> <role> <wt>`) copies its hook JSON to a temp file,
@@ -119,9 +119,8 @@ A third hook lives next to the picker pair in every squad role's worktree
 `bin/hooks/no-broad-kill-hook.sh`. It blocks a command that runs `pkill`, `killall`, or
 `kill` fed by `pgrep`/`pidof` (not `kill <pid>` or `kill %job`) — exit 2 with a
 reason naming `ds stop-mine`, the worktree-scoped way to stop your own processes
-(`bin/commands/stop-mine.ts`). It is armed by `bin/hooks/arm-picker.sh`, which
-`reassert-roles.sh` runs on live squads (the loop's member start does not, above);
-the merge is idempotent and keeps foreign Bash entries.
+(`bin/commands/stop-mine.ts`). It is armed with the picker hooks (above: every member start and
+`reassert-roles.sh`); the merge is idempotent and keeps foreign Bash entries.
 Unlike the picker hooks it *does* block: exit 2 is the documented Claude Code
 PreToolUse refusal, and anything the guard cannot parse it allows (exit 0), so a
 guard failure never stops legitimate work.

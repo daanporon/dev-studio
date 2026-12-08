@@ -60,11 +60,13 @@ async function rig(caps: Partial<Capabilities> = {}, o: { extra?: Reconciler[] }
     s.upsert("config", { project: "fx", file: "roles.conf", key: role }, { value, observed_at: T });
   const orca = new FakeOrca(), fake = fakeContract(caps, { name: "tmux", now: () => at });
   // The folder trust as it stood when each terminal was made: it must be written before the first start.
-  const trustAtCreate: Record<string, boolean> = {};
+  const trustAtCreate: Record<string, boolean> = {}, hooksAtCreate: Record<string, string> = {};
   const call = fake.call.bind(fake);
   fake.call = (async (op: Op, req: unknown) => {
     if (op === "terminal.create") {
       const cwd = (req as { cwd: string }).cwd;
+      const settings = join(cwd, ".claude", "settings.local.json");
+      hooksAtCreate[cwd] = existsSync(settings) ? readFileSync(settings, "utf8") : "";
       trustAtCreate[cwd] = JSON.parse(readFileSync(join(home, ".claude.json"), "utf8")).projects?.[cwd]?.hasTrustDialogAccepted === true;
     }
     return call(op, req as never);
@@ -80,7 +82,7 @@ async function rig(caps: Partial<Capabilities> = {}, o: { extra?: Reconciler[] }
   studioOn(s, "fx", "tmux", T);   // U54: one backend per project
   s.want("squad", `fx/${SQ}`, "running", { payload: { repo: `path:${repo}`, type: "feature" },
     fill: { repo: `path:${repo}`, type: "feature", backend: "tmux", worktree_provider: "git" }, by: "test" });
-  return { s, orca, fake, act, loop, tick, now: () => at, d, repo, home, trustAtCreate, made };
+  return { s, orca, fake, act, loop, tick, now: () => at, d, repo, home, trustAtCreate, hooksAtCreate, made };
 }
 
 const members = (s: Store) => s.db.query("SELECT * FROM members WHERE project = 'fx' AND squad = ? AND COALESCE(status, '') != 'gone' ORDER BY id").all(SQ) as Row[];
@@ -131,6 +133,12 @@ describe("a squad on a contract backend (U11)", () => {
       const [cl, cb] = [creates(r.fake).find((c) => c.cwd === lp)!, creates(r.fake).find((c) => c.cwd === bp)!];
       expect(cl.label).toBe("lead");
       expect(cb.label).toBe("builder-u1");
+      // The picker hooks and the broad-kill guard are in each folder when its terminal is made.
+      for (const [path, m, label] of [[lp, l, "lead"], [bp, b, "builder-u1"]] as const) {
+        const armed = `picker-hook.sh pre ${join(r.s.root, "fx", "squads", `${SQ}.json`)} ${label} ${m.wt}`;
+        expect(r.hooksAtCreate[path]).toContain(armed);
+        expect(r.hooksAtCreate[path]).toContain("no-broad-kill-hook.sh");
+      }
       if (parents === "native") { expect(cb.parent).toBe(lp); expect(cb.group).toBeUndefined(); }
       if (parents === "groups") { expect(cb.group).toBe(SQ); expect(cb.parent).toBeUndefined(); }
       if (parents === "none") { expect(cb.group).toBeUndefined(); expect(cb.parent).toBeUndefined(); }

@@ -1499,6 +1499,19 @@ hasnt "a caller's own DS_MEMBER is not passed on" "$(cat "$ORCA_LOG")" "DS_MEMBE
 : > "$ORCA_LOG"; DS_START_MEMBER=fx/sq/builder-u1 DS_START_GEN=gen-7 "$ADAPTER" worker-start run_1 wtX spec muse muse-spark-1.3 - - default >/dev/null 2>&1 || true
 hasnt "Orca's own launch (muse) carries no identity" "$(cat "$ORCA_LOG")" "DS_MEMBER="
 
+# A loop start arms the member's picker hooks and broad-kill guard in its worktree before the claude tab.
+for op in worker-start worker-resume; do
+  AW="$TMP/armed-$op"; mkdir -p "$AW"
+  if [ "$op" = worker-start ]; then DS_START_MEMBER=fx/sq/tester DS_START_GEN=g1 "$ADAPTER" "$op" run_1 "repo1::$AW" spec claude opus - - system >/dev/null 2>&1 || true
+  else DS_START_MEMBER=fx/sq/tester DS_START_GEN=g2 "$ADAPTER" "$op" run_1 "repo1::$AW" spec opus system claude >/dev/null 2>&1 || true; fi
+  armed="$(cat "$AW/.claude/settings.local.json" 2>/dev/null)"
+  has "$op: the picker hooks name the squad, role and worktree" "$armed" "/fx/squads/sq.json tester repo1::$AW"
+  has "$op: the broad-kill guard is armed" "$armed" "no-broad-kill-hook.sh"
+done
+AW="$TMP/armed-none"; mkdir -p "$AW"
+"$ADAPTER" worker-start run_1 "repo1::$AW" spec claude opus - - system >/dev/null 2>&1 || true
+eq "a start the loop did not identify arms nothing" "$([ -e "$AW/.claude" ] && echo armed || echo none)" "none"
+
 # Another account: a claude tab under that account's config dir, then worker-start --terminal.
 : > "$ORCA_LOG"; rc=0; "$ADAPTER" role-start run_1 repo1 - spec claude opus nm - high acctB >/dev/null 2>&1 || rc=$?
 eq  "role-start on account B: ok"               "$rc" "0"
