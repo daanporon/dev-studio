@@ -22,13 +22,13 @@ import { rolePrompt } from "../reconcilers/requests.ts";
 import { startedOn, type Member } from "../drivers/types.ts";
 import { onContract, stopOp } from "../squad/backend.ts";
 import type { Action } from "../core/plugins.ts";
-import type { Row, Store } from "../core/store.ts";
+import { now, type Row, type Store } from "../core/store.ts";
 import { deliver } from "./poke.ts";
 import { actionBlock, ensureTransition, memberKey, startBlock, type Target } from "../pause/pause.ts";
 import { lastStart, lock, startEpisode, stopCallKey, view, walkedGone } from "../squad/member-state.ts";
 import { queuedWhy, withdraw } from "../squad/queued-builder.ts";
 import { limitStuck, switchFacts, SWITCH_WHYS } from "../capacity/switches.ts";
-import { limitNum, RESERVE, reservationOf, sameModel } from "../capacity/pick.ts";
+import { limitNum, overrideOf, RESERVE, reservationOf, sameModel } from "../capacity/pick.ts";
 import { phasePrompt, resumePrompt, revalidateNote } from "../reconcilers/pause-resume.ts";
 import { memberLabel } from "../core/whoami.ts";
 import { staleWorkingAt } from "../core/decide.ts";
@@ -95,6 +95,15 @@ async function pick(x: Exec, m: Member, w: Wish, why: Why): Promise<Pick> {
     agent: w.agent ?? null, model: w.model ?? null, effort: w.effort ?? null, account: w.account ?? null,
     limited: limitExclusion(x.store, m, x.now), at: x.now,
   });
+}
+
+// A pin set after the start's placement was chosen is still owed when the start lands elsewhere: the new
+// process began after the pin's restart wish, so the decider would read that wish as met. Ask again.
+function owePin(store: Store, id: number, on: { model: string | null; account: string | null }, pickedAt: number, placedAt: number): void {
+  const pin = overrideOf(store, store.get("members", { id }));
+  if (!pin || String(pin.scope) !== "member" || Number(pin.set_at ?? 0) < pickedAt) return;
+  const other = (!!pin.model && !(on.model && sameModel(String(pin.model), on.model))) || (!!pin.account && pin.account !== on.account);
+  if (other) store.wishOnce(String(id), "restart", { at: Math.max(now(), placedAt) + 1, by: (pin.set_by as string | null) ?? undefined, why: "pin set during start", mode: "idle" });
 }
 
 // While a limit holds this member's worktree, no start lands back on the limited account: the
@@ -282,6 +291,8 @@ const member: Fulfiller = {
     const fromHandoff = handoff(m, { why: placementWhy, model: p.model, account: p.account ?? null, ctx: why === "limit" ? ctxOf(store, m, w) : null, run: (store.get("squads", { project: m.project, topic: m.squad })?.run_id as string) ?? null, prompt });
     const h = { ...fromHandoff, model: p.model, account: p.account, ...(sent ? { launch: sent.launch, context: sent.prompt } : {}) };
     const agent = p.agent ?? m.agent ?? "claude", effort = p.effort ?? m.effort;
+    // When the placement this start runs was chosen: the stored pick may be older than this call.
+    const pickedAt = Math.min(at, Number(store.get("picks", { member: m.id })?.picked_at ?? at));
     const seat = x.act.seat(store, m.project, m.squad, key, m.wt, at, memberLabel(m), undefined, m.host), driver = x.act.driver(seat, agent);
 
     if (h.launch === "tell") {
@@ -355,6 +366,7 @@ const member: Fulfiller = {
             // U4: the generation this start's terminal carries as DS_GEN (none for a start Orca types itself).
             setMember(store, m, { status: "running", wt: r.wt, agent, model: h.model, effort, account: h.account, gen: used.gen?.() ?? null,
               ...(sameWish ? { want_result: h.launch } : {}), placed_at: Math.max(at, seen), ...(w.request ? { since: isoAt(at), doc: requestDoc(row, w) } : {}) }, "member_started", at);
+            owePin(store, id, { model: h.model, account: h.account }, pickedAt, Math.max(at, seen));
             // A start that is not the member's first: the decider's REBREAK_MIN reads it.
             if (Number(row.placed_at ?? 0) || row.started) store.upsert("episodes", { project: m.project, subject: `member:${m.id}`, kind: "restarted" },
               { squad: m.squad, started_at: at, state: "open", source: "loop", observed_at: at });

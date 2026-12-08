@@ -5,6 +5,7 @@
 // Orca is the in-memory FakeBackend (bin/loop/fakes/orca.ts), whose wt-make makes real git worktrees
 // in a temp repo; a temp state root.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { classify } from "../../bin/loop/io/refusals.ts";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -92,11 +93,23 @@ describe("create", () => {
     expect(out.row).toMatchObject({ orca_id: `R::${pathOf("a1")}`, gone_at: null });
   });
 
-  test("refuses an existing branch (Orca would make <branch>-2) and makes nothing", async () => {
+  test("refuses an existing branch with its own commits and makes nothing, at once and for good", async () => {
+    const r = await rig();
+    const side = join(pathOf("a1"), "..", "..", "side");
+    await git(["-C", r.repo, "worktree", "add", "-q", "-b", "feat/a1", side, "main"]);
+    await commitIn(side, "work.txt");
+    await git(["-C", r.repo, "worktree", "remove", side]);
+    await expect(createWorktree(r.s, "orca", spec(r, "a1"), 1000)).rejects.toThrow(/branch 'feat\/a1' already exists/);
+    expect(classify(await createWorktree(r.s, "orca", spec(r, "a1"), 1000).then(() => "", (e: Error) => e.message))).toBe("permanent");
+    expect(fake.of("wt-make")).toHaveLength(0);
+  });
+
+  // A role added again under the same name: Orca kept its first worktree's branch.
+  test("a leftover branch with no commit of its own is replaced", async () => {
     const r = await rig();
     await git(["-C", r.repo, "branch", "feat/a1"]);
-    await expect(createWorktree(r.s, "orca", spec(r, "a1"), 1000)).rejects.toThrow(/branch 'feat\/a1' already exists/);
-    expect(fake.of("wt-make")).toHaveLength(0);
+    expect((await createWorktree(r.s, "orca", spec(r, "a1"), 1000)).row).toMatchObject({ gone_at: null, branch: "feat/a1" });
+    expect((await git(["-C", pathOf("a1"), "branch", "--show-current"])).out.trim()).toBe("feat/a1");
   });
 
   test("a worktree Orca made under another path is removed again with its new branch, so a retry is not refused", async () => {
