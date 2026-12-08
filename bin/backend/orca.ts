@@ -3102,6 +3102,7 @@ async function claudeTab(ctx: Ctx, wt: string, acct: string, args: string[]): Pr
     claudeTrust(ctx, sys, wt);
     if (acct) config = { system: true };
   }
+  await armStart(ctx, wt);
   const cmd = claudeLine({ config, gates: gates(ctx.env), identity: identity(ctx, wt), args, utf8: utf8Locale(ctx.env) });
   const { h, created } = await openTab(ctx, wt, `claude${acct ? `@${[...acct].slice(0, 8).join("")}` : ""}`, cmd);
   const where = { wt, account: acct };
@@ -3129,8 +3130,17 @@ function identity(ctx: Ctx, wt: string): LaunchLine["identity"] {
   const member = ctx.env.DS_START_MEMBER;
   return member ? { member, wt: wtPath(wt), gen: ctx.env.DS_START_GEN || null } : null;
 }
+/** The picker hooks and the broad-kill guard of the member this start is for (DS_START_MEMBER), in its worktree
+ *  before claude launches there. */
+async function armStart(ctx: Ctx, wt: string): Promise<void> {
+  const id = wt.replace(/^id:/, "");
+  if (!ctx.env.DS_START_MEMBER) return;
+  const { armMember } = await import("../commands/arm-picker-ts.ts");   // only here: it loads far more than the adapter does
+  await armMember(wtPath(id), stateRootOf(ctx.env), ctx.env.DS_START_MEMBER, id, (line) => say(ctx, `orca adapter: ${line}`));
+}
 /** resume_tab: a tab running `claude --continue` on the default login. */
 async function resumeTab(ctx: Ctx, wt: string, model: string, args: string[]): Promise<string | null> {
+  await armStart(ctx, wt);
   const cmd = claudeLine({ config: null, gates: gates(ctx.env), identity: identity(ctx, wt), resume: model, args, utf8: utf8Locale(ctx.env) });
   const { h, created } = await openTab(ctx, wt, "resume", cmd);
   if (!h) return noTab(ctx, `worker-resume could not open a terminal in ${wt}`, { wt }, created);

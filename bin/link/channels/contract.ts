@@ -16,9 +16,7 @@ import { markTrusted, systemJsonDir } from "../../loop/drivers/claude-launch.ts"
 import { mainUrlFor } from "../relay.ts";
 import { CONTRACT_CHANNEL } from "../../backend/remote.ts";
 import { makeContract } from "../../loop/squad/contracts.ts";
-import { armPicker } from "../../commands/arm-picker-ts.ts";
-import { parseMember } from "../../loop/squad/finish.ts";
-import { excludeFromGit, isDir } from "../../lib/lib.ts";
+import { armMember } from "../../commands/arm-picker-ts.ts";
 import type { Channel } from "../protocol.ts";
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
@@ -46,14 +44,8 @@ export async function sideArm(envelope: Record<string, unknown>, root: string): 
   const req = envelope.req;
   if (envelope.op !== "terminal.create" || !isObj(req)) return;
   const cwd = req.cwd, ident = isObj(req.env) ? req.env.DS_MEMBER : null;
-  if (typeof ident !== "string" || typeof cwd !== "string" || !isAbsolute(cwd) || !isDir(cwd)) return;
-  const label = ident.split("/")[2] ?? "", m = parseMember(ident);
-  if (!m || ![m.project, m.squad, label].every((x) => NAME.test(x))) return;
-  try {
-    const { rc } = armPicker(cwd, join(root, m.project, "squads", `${m.squad}.json`), label, `local::${cwd}`);
-    if (rc !== 0) console.log(`contract: could not arm picker hooks for ${ident} in ${cwd} (exit ${rc})`);
-    else await excludeFromGit(cwd, ".claude/settings.local.json");   // a dirty tree refuses a review
-  } catch (e) { console.log(`contract: could not arm picker hooks for ${ident} in ${cwd}: ${(e as Error).message}`); }
+  if (typeof ident !== "string" || typeof cwd !== "string") return;
+  await armMember(cwd, root, ident, `local::${cwd}`, (line) => console.log(`contract: ${line}`));
 }
 
 /** U45: a failed `terminal.*` op is logged to the side's loop.log with the op, the terminal and the backend's error (text and keys are never logged). */
