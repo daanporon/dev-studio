@@ -142,8 +142,17 @@ function squadsByState(store: Store, label: string, disk: Map<string, Named>): {
 }
 
 // A pool slot goes back with `ds worktree rm` (the provider's `treehouse return`), never `git worktree remove`.
-const byHand = (path: string, n: Named) => n.recorded || n.pooled ? `ds worktree rm ${path}`
-  : `git worktree remove ${path}   (\`ds worktree rm\` cannot: the loop has no record of its repo; check it for unsaved work first)`;
+const byHand = (path: string, n: Pick<Named, "recorded" | "pooled">) => n.recorded || n.pooled ? `ds worktree rm ${path}`
+  : `git -C ${path} worktree remove ${path}   (\`ds worktree rm\` cannot: the loop has no record of its repo; check it for unsaved work first)`;
+
+// A closed squad's leftover is on no board page: remove it by hand.
+const closedAdvice = (path: string, n: Pick<Named, "recorded" | "pooled">) => `${byHand(path, n)}   (save what it holds first; --force removes a tree with changes)`;
+
+/** The same advice for one tree, from its `worktrees` rows (the leftover_stuck card, fulfil/worktree.ts). */
+export function closedLeftoverAdvice(store: Store, label: string, path: string): string {
+  const mine = store.db.query("SELECT provider, repo, gone_at, host FROM worktrees WHERE project = ? AND path = ?").all(label, path) as Row[];
+  return closedAdvice(path, { recorded: mine.some((r) => r.host === "local" && r.gone_at == null && !!r.repo), pooled: mine.some((r) => r.provider === "treehouse") });
+}
 
 // The member rows the decider still acts on (decide.ts members): the newest of its slot, on the roster.
 const actedOn = (store: Store, m: Row) => !["gone", "closed"].includes(String(m.status ?? ""))
@@ -171,9 +180,8 @@ export function removalBlockers(store: Store, label: string): Blocker[] {
   for (const [path, n] of [...disk].sort(([a], [b]) => a.localeCompare(b))) {
     const squads = [...n.squads];
     const squad = n.leftoverOf ?? squads.find((t) => openTopics.has(t)) ?? squads[0];
-    // The board lists no leftovers of a closed squad, so that one is removed by hand.
     const clear = n.leftoverOf && openTopics.has(n.leftoverOf) ? `the board's leftover Remove on squad '${n.leftoverOf}' (it saves the changes first)`
-      : n.leftoverOf ? `${byHand(path, n)}   (save what it holds first; --force removes a tree with changes)`
+      : n.leftoverOf ? closedAdvice(path, n)
       : squad && openTopics.has(squad) ? `closing squad '${squad}' removes it; if it stays: ${byHand(path, n)}`
       : byHand(path, n);
     out.push({ kind: "worktree", path, ...(squad ? { squad } : {}),

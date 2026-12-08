@@ -41,7 +41,7 @@ function rig() {
   return { s, root, dir, put, folder, wt, absent, studio, squad, member, worker, blockers };
 }
 
-const byGit = (p: string) => `git worktree remove ${p}   (\`ds worktree rm\` cannot: the loop has no record of its repo; check it for unsaved work first)`;
+const byGit = (p: string) => `git -C ${p} worktree remove ${p}   (\`ds worktree rm\` cannot: the loop has no record of its repo; check it for unsaved work first)`;
 
 describe("removalBlockers", () => {
   test("a running, a paused and a done squad with a live Lead each block and are named", () => {
@@ -156,7 +156,7 @@ describe("removalBlockers", () => {
     expect(r.blockers().map((b) => [b.kind, b.path, b.clear])).toEqual([["worktree", slotB, `ds worktree rm ${slotB}`]]);
     // No row of a pool slot ever suggests git.
     r.put("worktrees", { host: "local", path: plain, provider: "git", created_at: T, project: P, squad: "old", repo: r.dir });
-    expect(r.blockers().map((b) => b.clear).join("\n")).not.toContain("git worktree remove");
+    expect(r.blockers().map((b) => b.clear).join("\n")).not.toContain("worktree remove");
     expect(removalSummary(r.s, P).treehousePools).toEqual([join(r.dir, "pool")]);
   });
 

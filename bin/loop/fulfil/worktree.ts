@@ -34,6 +34,7 @@ import { actionBlock } from "../pause/pause.ts";
 import { closeTidy, fetchTarget, leftoverCheck, leftoverFingerprint, rescuedNote, type LeftoverCheck } from "../io/tidy.ts";
 import { NOTE_DIRS, rescuePages } from "../io/rescue.ts";
 import { removalHold } from "../squad/exposed.ts";
+import { closedLeftoverAdvice } from "../squad/project-removal.ts";
 import { payloadOf, type ActionPayload } from "../core/kinds.ts";
 import { byContract, contractCloseTerminals, contractRemoveTree } from "../squad/removal.ts";
 
@@ -222,9 +223,9 @@ async function stuckCard(a: Action, x: Exec, p: P, sig: string, why: string): Pr
   const noted = x.store.get("episodes", noteKey(a, wt));
   const checked = x.store.get("episodes", { project, subject: wt, kind: "leftover-check" });
   const differ = checked ? (JSON.parse(String(checked.result)).differ ?? []) as string[] : [];
-  const reason = noted && why === `left: ${noted.state}` ? String(noted.result) : `${why}${differ.length ? ` (${differ.slice(0, 5).join(", ")})` : ""}`;
+  const reason = noted?.result && why === `left: ${noted.state}` ? String(noted.result) : `${why}${differ.length ? ` (${differ.slice(0, 5).join(", ")})` : ""}`;
   const closed = x.store.get("squads", { project, topic })?.status === "closed";
-  const how = closed ? `Save what you want to keep, then remove it by hand: git -C ${path} worktree remove --force ${path}`
+  const how = closed ? `Remove it by hand: ${closedLeftoverAdvice(x.store, project, path)}`
     : "Save or land what it holds, or use the leftover's Remove on the board";
   const unit = p.unit ?? null;
   const o = await alert(x.store, project, `leftover-stuck.${topic}.${unit ?? "leftover"}`, `leftover-stuck:${wt}@${sig}`,

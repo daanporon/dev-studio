@@ -1408,7 +1408,7 @@ item with the way to clear it.
 |---|---|
 | The project is paused | `bin/ds resume project <label>` |
 | A squad that is not `closed` or `gone` (a `done`, `failed` or paused one counts) | [close it](#closing-a-squad) (`bin/ds close-squad <label> <topic>`); a squad with no state file takes `bin/ds want squad <label>/<topic> gone` |
-| A worktree folder of the project, other than the Studio's, is still on disk | for an open squad's leftover, the board's leftover **Remove** (it saves the changes first); else, a closed squad's leftover included, `bin/ds worktree rm <path>` (save what it holds first; `--force` removes a tree with changes). Where the loop has no record of the worktree's repo, check it for unsaved work, then `git worktree remove <path>` |
+| A worktree folder of the project, other than the Studio's, is still on disk | for an open squad's leftover, the board's leftover **Remove** (it saves the changes first); else, a closed squad's leftover included, `bin/ds worktree rm <path>` (save what it holds first; `--force` removes a tree with changes). Where the loop has no record of the worktree's repo, check it for unsaved work, then `git -C <path> worktree remove <path>` |
 | A member outside the Studio still has a live worker | the command the refusal prints for it |
 
 A squad that never started does not block, and neither do the old member rows of closed squads: both go with

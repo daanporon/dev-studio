@@ -257,6 +257,37 @@ describe("worktree.remove", () => {
     expect(alertGone(r.s, "fx", cards(r)[0]!)).toBe("the leftover worktree changed");
   });
 
+  test("a changed tree starts the count again", async () => {
+    const wt = repo(), r = rig(left(wt));
+    writeFileSync(join(wt, "new.txt"), "work");
+    for (const n of [1, 2]) await r.send(remove(wt, false, `leftover:wtx@${n}`));
+    writeFileSync(join(wt, "new.txt"), "more work");
+    for (const n of [3, 4]) await r.send(remove(wt, false, `leftover:wtx@${n}`));
+    expect(cards(r)).toEqual([]);
+    await r.send(remove(wt, false, "leftover:wtx@5"));
+    expect(cards(r)).toHaveLength(1);
+  });
+
+  test("no second card while the leftover's work_left card is open; the card comes once that one is gone", async () => {
+    const wt = repo(), r = rig(left(wt)), file = join(r.s.root, "fx", "alerts.json");
+    writeFileSync(join(wt, "new.txt"), "work");
+    mkdirSync(join(r.s.root, "fx"), { recursive: true });
+    writeFileSync(file, JSON.stringify({ alerts: [{ id: "w", kind: "work_left", wt: "wtx" }] }));
+    for (const n of [1, 2, 3]) await r.send(remove(wt, false, `leftover:wtx@${n}`));
+    expect(cards(r)).toEqual([]);
+    writeFileSync(file, JSON.stringify({ alerts: [] }));
+    await r.send(remove(wt, false, "leftover:wtx@4"));
+    expect(cards(r)).toHaveLength(1);
+  });
+
+  test("a note from before it kept its text still gives the card a reason", async () => {
+    const wt = repo(), r = rig(left(wt));
+    for (let i = 0; i < 3; i++) r.orca.fail("worktree-rm", { code: 1, out: "", err: "refused" });
+    r.s.upsert("episodes", { project: "fx", subject: "wtx", kind: "leftover-note" }, { state: "rm-refused", source: "loop", observed_at: 1 });
+    for (const n of [1, 2, 3]) await r.send(remove(wt, false, `leftover:wtx@${n}`));
+    expect(String(cards(r)[0]!.question)).toContain("in 3 tries: left: rm-refused.");
+  });
+
   test("a changed cause notes again", async () => {
     const wt = repo(), r = rig(left(wt));
     r.orca.fail("worktree-rm", { code: 1, out: "", err: "refused" });
