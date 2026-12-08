@@ -567,8 +567,9 @@ for (const kbh of [420, 280, 0]) {   // 280: too small for everything, so what i
   console.log(`${b.send && b.attach ? "ok  " : "FAIL"} ${key}: ${JSON.stringify(b)}`);
 }
 
-// chat-mode-squad-switching-fullscreen U22: while typing (keyboard up) the chat drops the tabs, "Chat ·", the agent text and Ask, the
+// chat-mode-squad-switching-fullscreen U22: while typing (keyboard up) the chat drops the tabs, "Chat ·", the screen-tail text and Ask, the
 // title names the member and the folded question is one line; without the keyboard all of it is there and the title names no role.
+// Without the keyboard Ask also stays on another member's tab, and neither title names an agent. (A phone has no Overview tab.)
 const COMPACT = `(() => { const box = document.querySelector(".mbox.chat"), hd = box.querySelector(".mhd"), B = box.getBoundingClientRect(), q = box.querySelector(".chat-dock.folded .chat-dtext");
   const shown = (e) => !!e && getComputedStyle(e).display !== "none" && e.getBoundingClientRect().width > 0;
   const send = box.querySelector(".chat-send").getBoundingClientRect();
@@ -590,16 +591,26 @@ for (const kbh of [420, 0]) {
   await p.waitForTimeout(400);
   const c: any = await p.evaluate(COMPACT);
   await p.screenshot({ path: join(OUT, `${key.replace("/", "-")}.png`), clip: { x: 0, y: 0, width: 375, height: kbh || 812 } });
+  let other: any = null;
+  if (!kbh) {
+    await p.locator('.chat-modal .chat-tab[aria-selected="false"]').first().click(); await p.waitForTimeout(800);
+    other = await p.evaluate(COMPACT);
+    await p.screenshot({ path: join(OUT, `${key.replace("/", "-")}-other-tab.png`), clip: { x: 0, y: 0, width: 375, height: 812 } });
+  }
   await ctx.close();
   const before = breaks.length;
   const need = (ok: boolean, why: string) => { if (!ok) breaks.push(`${key}: ${why} ${JSON.stringify(c)}`); };
   need(c.ntabs >= 3 && c.qlines !== null, "not a chat with three member tabs and a folded question line");
   need(c.send && c.close, "Send or ✕ is not on screen");
   if (kbh) {
-    need(c.kb && !c.tabs && !c.ask && !c.lead && !c.sub, "typing: the tabs, Ask, Chat · or the agent text still show");
+    need(c.kb && !c.tabs && !c.ask && !c.lead && !c.sub, "typing: the tabs, Ask, Chat · or the screen-tail text still show");
     need(c.who && !!c.role && c.role.startsWith(String(c.member).replace("…", "")), "typing: the title does not name the shown member");
     need(c.qlines <= 1.5, "typing: the folded question is more than one line");
-  } else need(!c.kb && c.tabs && c.ask && c.lead && !c.who, "keyboard down: the tabs and Ask show and the title names no role");
+  } else {
+    need(!c.kb && c.tabs && c.ask && c.lead && !c.who, "keyboard down: the tabs and Ask show and the title names no role");
+    need(other.ask && other.member !== c.member, `keyboard down: no Ask on another member's tab ${JSON.stringify(other)}`);
+    need(![c, other].some((x: any) => /· (claude|codex|muse)/.test(x.title)), `the title names an agent ${JSON.stringify(other)}`);
+  }
   if (breaks.length === before) console.log(`ok   ${key}: ${JSON.stringify(c)}`);
 }
 

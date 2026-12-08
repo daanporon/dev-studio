@@ -95,6 +95,11 @@ test("the title keeps the squad's actions by its name and the view buttons after
     expect(order()).toEqual(["chat-swlabel", "sp", "chat-fullbtn", "mclose"]);   // windowed: no Ask
     await t.click(t.$(".chat-fullbtn"));
     expect(order()).toEqual(["chat-swlabel", "chat-askbtn", "squad-menu", "sp", "chat-panelbtn", "chat-fullbtn", "mclose"]);
+    expect(t.$(".chat-modal .mhd").textContent).not.toMatch(/claude|codex|muse/);   // no agent name in the title
+    expect(t.$(".chat-modal .mhd .squad-ask")).toBeNull();   // one Ask: the title's button, none in the chat's ⋯
+    expect(t.$(".row.squad .c-menu .squad-ask")).not.toBeNull();   // the board row's ⋯ keeps it
+    await t.click(t.tabs()[0]);   // the Overview: the same pieces; only ◨ goes, as it has no panel to fold
+    expect(order()).toEqual(["chat-swlabel", "chat-askbtn", "squad-menu", "sp", "chat-fullbtn", "mclose"]);
     expect(t.$(".chat-modal .mhd .chat-swlabel").getAttribute("title")).toBe("alpha");
     const css = readFileSync(join(root, "web/board.html"), "utf8");
     expect(css).toContain(".chat-swlabel{min-width:0;overflow:hidden;text-overflow:ellipsis;");
@@ -664,11 +669,28 @@ test("Ask opens Questions for the shown squad over the chat with the shown membe
     await t.key("Escape");
     expect(t.$("#questions")).toBeNull();
     expect(t.$(".chat-modal")).not.toBeNull();
-    await t.click(t.tabs()[0]);   // the Overview has its own Questions box
-    expect(t.$(".chat-askbtn")).toBeNull();
+    await t.click(t.tabs()[0]);   // on the Overview, Ask goes to the Thinker
+    await t.click(t.$(".chat-askbtn"));
+    await t.until(() => t.$("#questions"), "the Questions page from the Overview");
+    expect(t.$("#questions .ask-member").value).toBe("thinker");
+    await t.key("Escape");
     await t.toColumn("Studio");
     await t.shows("studio says hi");
     expect(t.$(".chat-askbtn")).toBeNull();
+  } finally { await t.close(); }
+});
+
+test("on the Overview of a squad with no Thinker, Ask goes to the Lead", async () => {
+  const solo = squad("alpha", [member("builder", "wt-ab", { label: "builder-u1" }), member("lead", "wt-al")]);
+  const t = await open({}, { "chat:full": true }, { squads: [solo, BETA] });
+  try {
+    const sec = await t.until(() => t.d.getElementById("squads") as any, "the Squads section");
+    if (!sec.open) { sec.open = true; sec.dispatchEvent(new t.w.Event("toggle")); await t.wait(); }
+    await t.click(await t.until(() => t.$('.row.squad button.squad-chat'), "the 💬"));
+    await t.click(await t.until(() => t.tabs()[0], "the Overview tab"));
+    await t.click(t.$(".chat-askbtn"));
+    await t.until(() => t.$("#questions"), "the Questions page");
+    expect(t.$("#questions .ask-member").value).toBe("lead");
   } finally { await t.close(); }
 });
 
