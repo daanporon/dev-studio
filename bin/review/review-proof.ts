@@ -77,9 +77,10 @@ export function metaOk(meta: string, stages: string, id: string, slipNotes?: str
 
 // ---- peers ------------------------------------------------------------------------------------
 
-/** rev_no_peer_ok: no peer was allowed (CROSS_MODEL_PEERS=none) and none was folded. */
-export function noPeerOk(runDir: string): boolean {
-  if (process.env.CROSS_MODEL_PEERS !== "none") return false;
+/** rev_no_peer_ok: no peer was allowed (CROSS_MODEL_PEERS=none, from an account list that was read) and
+ *  none was folded. */
+export function noPeerOk(runDir: string, peersUnknown?: boolean): boolean {
+  if (process.env.CROSS_MODEL_PEERS !== "none" || peersUnknown) return false;
   return jqR(`${runDir}/finish-input.json`, (v) => [alt(() => path(v, "peer", "outcome"), undefined)].filter((x) => x !== undefined)) !== "folded";
 }
 
@@ -440,10 +441,10 @@ function fullChecks(rev: Rev, runDir: string, runId: string): boolean {
     }
     if (accounted) continue;
     if (isAdversarialLens(sel) && foldedPeerOk(runDir, rev.out, sel)) accounted = true;
-    if (!accounted && isAdversarialLens(sel) && noPeerOk(runDir)) accounted = true;
+    if (!accounted && isAdversarialLens(sel) && noPeerOk(runDir, rev.peersUnknown)) accounted = true;
     if (!accounted) return fail(`selected reviewer lacks a completed return: ${sel}`);
   }
-  if (jqE(fin, (v) => jeq(path(v, "peer", "selected"), true)) && localAdversarial === 0 && !foldedPeerOk(runDir, rev.out, "") && !noPeerOk(runDir)) {
+  if (jqE(fin, (v) => jeq(path(v, "peer", "selected"), true)) && localAdversarial === 0 && !foldedPeerOk(runDir, rev.out, "") && !noPeerOk(runDir, rev.peersUnknown)) {
     const note = peerNoOutputNote(runDir);
     if (note === null) return fail("selected peer lacks a completed adversarial result");
     writeErrLine(`review-unit: info: ${note}`);

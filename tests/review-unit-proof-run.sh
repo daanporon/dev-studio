@@ -189,6 +189,11 @@ for list in 'not json' '[]'; do
   has "account list [$list]: the missing result is named" "$(cat "$TMP/err")" "matching adversarial result file"
   lacks "account list [$list]: the reviewer may run its own adversarial read" "$(args)" "do not substitute a same-model"
 done
+# The same holds for a full review: its selected, unrun peer is not waived on an unread list.
+rm -f "$PF"
+FAKE_ACCOUNTS='not json' PROOF_CASE=peer-offroster-not-run proof_run trunk; rc=$?
+check "unread account list: a full review's unrun adversarial read fails" "4" "$rc"
+check "unread account list: no receipt" "absent" "$([ -e "$PF" ] && echo present || echo absent)"
 # The recorded branch may lack the owner prefix, or carry it; another owner's branch is another branch.
 gp config github.user owner
 rm -f "$PF"

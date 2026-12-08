@@ -1117,7 +1117,7 @@ export async function main(argv: string[]): Promise<number> {
       if (rev.kind === "delta" && !wide && !lensSkipped("adversarial")) preamble += " Also run the cross-model peer pass (CROSS_MODEL_PEERS limits which agents it may use).";
     } else {
       preamble += rev.peersUnknown
-        ? " No cross-model peer can be picked on this host: skip the cross-model pass; a focused review still runs its adversarial reviewer on this session's model."
+        ? " No cross-model peer can be picked on this host: skip the cross-model pass; an adversarial reviewer this review selects still runs, on this session's model."
         : " No cross-model peer is allowed on this host: skip the cross-model pass and do not substitute a same-model adversarial reviewer.";
       if (accountsEmpty) {
         writeErrLine("review-unit: info: this review has no cross-model peer (the account list is empty or unreadable); that is not an error");
