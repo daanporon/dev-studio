@@ -245,6 +245,8 @@ export const FACTS = {
   message_read: obj({ ids: arr(num), by: str }),
   // permission-prompt-needs-you: one per permission prompt a role waits on; via "hook" or "screen"; agent = a helper agent raised it.
   permission_asked: obj({ role: str, tool: opt(str), via: str, agent: opt(bool), text: str }),
+  // ds-feedback-triage-plan U4 (commands/retest.ts): a Lead's or Thinker's word on a due retest, for the PR set `key` names.
+  retest_decided: obj({ key: str, decision: str, why: str, units: arr(str), by: opt(str) }),
   // review-thread-gate-routing U2 (squad/thread-rulings.ts): a Thinker's ruling on an answered review thread.
   thread_ruled: obj({ id: num, repo: str, pr: num, thread: str, round: num, ruling: str, recommend: opt(str), why: str, head: str, replaced: opt(str) }),
   // review-thread-gate-routing U3 (squad/thread-route.ts): the loop routed a batch of answered threads to the Thinker, and
