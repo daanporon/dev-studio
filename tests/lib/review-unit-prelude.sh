@@ -350,6 +350,7 @@ if case.startswith("no-peer-focused"):
     events[1]["facts"] = dict(depth="focused")
 if case == "owner-branch": metadata["branch"] = "owner/" + fixture_branch
 if case == "bare-branch": metadata["branch"] = fixture_branch.split("/", 1)[-1]
+if case == "type-bare-branch": metadata["branch"] = fixture_branch.split("/", 1)[-1]
 if case == "other-owner-branch": metadata["branch"] = "other/" + fixture_branch.split("/", 1)[-1]
 if case in ("security-timeout", "security-bound", "security-silent", "security-fast-pass",
             "security-unrelated-peer", "security-prose-spoof", "learnings-omission", "learnings-unlisted",

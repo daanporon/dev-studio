@@ -94,6 +94,7 @@ commit six a.txt; : > "$ML"; rm -f "$TMP/stub-pid"
 rp=$!
 for _ in $(seq 1 300); do [ -s "$TMP/stub-pid" ] && break; sleep 0.1; done
 check "U4: while the engine runs the marker names the script's pid" "$rp" "$(cut -f4 "$MK" 2>/dev/null)"
+check "stderr names that pid for the caller to wait on" "1" "$(grep -c "review running, pid $rp " "$TMP/term-err")"
 kill -TERM "$rp"; wait "$rp"; rc=$?
 check "U4: TERM exits 143" "143" "$rc"
 gone  "U4: ...and the marker is gone"
