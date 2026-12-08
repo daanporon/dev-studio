@@ -11,13 +11,19 @@ import { addNote, fileLine, stamp, whoOf } from "../loop/feedback/notes.ts";
 
 export const help = `"<note>" — record a dev-studio (orchestrator) snag or idea as a loop.db feedback note the operator reviews (ds-feedback.sh); the host-local file when loop.db can't be opened`;
 
+const USAGE = 'usage: ds-feedback.sh "<the dev-studio snag or idea; prefix with your role + project>"\n';
 const TAIL = "for the next dev-studio session — this does not reach the operator. If it blocks you, tell your Lead.";
 
 export async function run(argv: string[]): Promise<number> {
   const sr = process.env.DS_STATE_ROOT || join(ROOT, "state");
   const LOG = process.env.DS_FEEDBACK_LOG || join(sr, "dev-studio-feedback");
-  if (argv.length < 1 || argv[0] === "") {
-    writeErr('usage: ds-feedback.sh "<the dev-studio snag or idea; prefix with your role + project>"\n'); return 2;
+  if (argv.length < 1 || argv[0] === "") { writeErr(USAGE); return 2; }
+  // A flag or a lone word (`--help`, `list`) is a mistyped command, not a note: store nothing.
+  const lone = argv.length === 1 && !/\s/.test(argv[0].trim());
+  if (argv[0].startsWith("-") || lone) {
+    const out = USAGE + "nothing was stored; a note is more than one word. Read the notes with: bin/ds feedback list\n";
+    if (argv[0] === "--help" || argv[0] === "-h") { writeOut(out); return 0; }
+    writeErr(out); return 2;
   }
   const text = argv.join(" "), at = now();
   let s: Store | null = null, why = "";
