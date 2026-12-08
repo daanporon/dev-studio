@@ -3042,12 +3042,13 @@ function CopyBtn({ text }) {
       : html`<rect x="5.5" y="5.5" width="8" height="8" rx="1.5" /><path d="M10.5 5.5V3.5a1.5 1.5 0 0 0-1.5-1.5H3.5A1.5 1.5 0 0 0 2 3.5V9a1.5 1.5 0 0 0 1.5 1.5h2" />`}</svg></button>`;
 }
 function chatTone(state, failing) { return state === "turn started" || state === "sent" ? "ok" : state === "queued" ? (failing ? "bad" : "wait") : state === "cancelled" ? "mut" : "bad"; }
-// A waiting send's status line (U4): how long it has waited and why; a failing one is red, a Send now one says it was asked.
+// A waiting send's status line (U4): how long it has waited and why; a failing one is red and says when it is tried
+// again, a Send now one says it was asked.
 function chatSendLine(x) {
   if (x.state === "cancelled") return "cancelled";
   if (x.state !== "queued") return x.state + (x.why ? " · " + x.why : "") + (x.via ? " · via " + x.via : "");
   const m = Math.floor((x.age_s || 0) / 60), age = m < 1 ? "<1 min" : m + " min";
-  return (x.failing ? "send failing " + age : x.now ? "send now asked" : "queued " + age) + (x.why ? " · " + x.why : "") + (x.via ? " · via " + x.via : "");
+  return (x.failing ? "send failing " + age : x.now ? "send now asked" : "queued " + age) + (x.why ? " · " + x.why : "") + (x.failing && x.retry_in_s != null ? x.retry_in_s > 0 ? " · next try in " + x.retry_in_s + " s" : " · trying again" : "") + (x.via ? " · via " + x.via : "");
 }
 // Cancel (every queued send) and Send now (once, on the member's newest queued send; it flags every earlier one too, and
 // reads Send all now when there are more, since they are typed together; it never jumps a loop message). Cancel asks
