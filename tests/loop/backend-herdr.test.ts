@@ -403,9 +403,15 @@ if ("skip" in got) {
       if (!t.ok) throw new Error(t.error.message);
       const id = t.terminal.id;
       await b.call("terminal.send", { id, text: `exec python3 ${tui} ${busy} ${mode}`, submit: true });
-      for (let i = 0; i < 100 && !hasInputBox(await screen(id)); i++) await Bun.sleep(100);
-      expect(hasInputBox(await screen(id))).toBe(true);
+      await shows(id, hasInputBox);
       return id;
+    };
+    // Waits for the screen itself, never a fixed time: a loaded runner is slow to draw.
+    const shows = async (id: string, ok: (s: string) => boolean) => {
+      const end = Date.now() + 15_000;
+      let s = await screen(id);
+      while (!ok(s) && Date.now() < end) { await Bun.sleep(100); s = await screen(id); }
+      expect(ok(s)).toBe(true);
     };
     const submittedOnce = async (id: string) => {
       const s = await screen(id);
@@ -427,10 +433,9 @@ if ("skip" in got) {
     }, 30_000);
 
     test("a retry whose text is already in the box presses Enter only", async () => {
-      const id = await start(0.1);
+      const id = await start(0.1, "mark");
       await b.call("terminal.send", { id, text }); // typed, no Enter: the state a failed poke leaves
-      for (let i = 0; i < 100 && !inputBoxHolds(await screen(id), text); i++) await Bun.sleep(100);
-      await Bun.sleep(300); // past the TUI's busy time
+      await shows(id, (s) => inputBoxHolds(s, text) && s.includes("ready for keys"));
       expect(await b.call("terminal.send", { id, text, submit: true })).toMatchObject({ ok: true });
       await submittedOnce(id);
     }, 30_000);
