@@ -892,6 +892,10 @@ in its terminal — your reply is a normal turn, no wake needed — and the Lead
 answer down to the asker (`orchestration reply`). Only a genuinely cross-squad question
 lands in the Studio's own inbox. See `conventions/escalation.md`.
 
+**A Claude dialog.** The loop types nothing into an agent while Claude shows a dialog. When an idle Lead
+with unread mail has sat on one for 10 minutes, a **Claude dialog open** card appears under **Needs you**:
+answer the dialog in that Lead's terminal. The card goes once the dialog is closed.
+
 **Answered review threads.** When a Builder has answered a review bot's thread on a unit PR (fixed, or
 disputed) and nothing else on the PR is left for it, the squad's Thinker rules first (`thinker_threads`, on by
 default, [`settings.md`](settings.md)). It agrees, and the loop replies on the thread as your `gh` login
