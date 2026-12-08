@@ -719,6 +719,14 @@ test("studio-chat-queued-busy U4: a waiting send shows its age, why, give-up tim
   expect(t[1]).toContain("queued <1 min");
   expect(t[1]).not.toContain("gives up at");
   expect(t[2]).toContain("send failing 7 min · send failed");
+  expect(t[2]).not.toContain("next try");
+  // a failed send names its next try (board-chat retry)
+  const line = (retry_in_s: number) => { p.setData({ agent: "claude", source: "transcript", turns: [], sends: [{ id: 6, ...q, failing: true, why: "send failed: no live agent terminal", retry_in_s }] }); return textOf(rowsOf(p.render())[0]); };
+  expect(line(12)).toContain("send failed: no live agent terminal · next try in 12 s");
+  expect(line(0)).toContain("send failed: no live agent terminal · trying again");
+  p.setData({ agent: "claude", source: "transcript", turns: [], sends: [
+    { id: 1, ...q, last: true }, { id: 2, ...q, why: "an earlier message waits", gives_up_at: null, age_s: 5 },
+    { id: 3, ...q, failing: true, why: "send failed" }, { id: 4, text: "d", state: "cancelled", why: null }, { id: 5, ...q, now: true, why: "busy: working" }] });
   expect(t[3]).toContain("cancelled");
   expect(t[3]).not.toContain("Cancel");
   expect(t[4]).toContain("send now asked · busy: working");

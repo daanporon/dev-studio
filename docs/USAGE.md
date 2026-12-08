@@ -944,7 +944,10 @@ it is paused. A queued chat shows **Cancel** (it asks for an OK first; a cancell
 puts its text back). Chats waiting for one member are typed together, as one message, once it is free (a blank line
 between them, up to 2000 characters and 4 files; what does not fit, or was written after an answer or other loop
 message still waiting for the member, goes next), and show as one bubble. **Send now** sits on the member's newest
-waiting chat; with more than one waiting it reads **Send all now** and hurries them all. When a chat waits or failed because
+waiting chat; with more than one waiting it reads **Send all now** and hurries them all. A send that fails turns
+red, says why and when it is tried again (about every 30 seconds); **Send now** tries it at once. One still failing
+`chat_queue_min` (30 minutes) after its first failure is marked failed with the reason, and your later chats go on
+without it. When a chat waits or failed because
 text is left at the member's prompt (an Enter that did not land, or something half typed there), the panel shows that
 text with a **Clear** button: it presses Ctrl-C there, only while the same text is still at the prompt. A chat to a Builder, Tester, Reviewer or Researcher also lands in the
 squad's `crew-chat.md`, so its Lead sees it on its next tick. The panel reads

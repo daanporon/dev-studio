@@ -9,9 +9,13 @@
 // file-reading tool: <abs path>, …]` for text files and PDFs; a missing file or a bad name fails and types nothing. Member and squad sit on the row. The loop types it; the board only files the row.
 //
 // The request's `result` (JSON) says where the message is, for the board's chat panel:
-//   {"state":"queued","why":…,"since"?:…}     not typed yet, and why; rewritten only when the why changes
-//   {"state":"queued","why":"send failed[: <err>]","failing":true,"since"?:…}   the send itself failed (the
-//                                               Studio's error text is kept; a member's driver says only "failed")
+//   {"state":"queued","why":…,"since"?:…,"failed_since"?:…}   not typed yet, and why; rewritten only when it changes
+//   {"state":"queued","why":"send failed[: <cause>]","failing":true,"failed_since":…,"retry_at"?:…,"since"?:…}
+//                                               the send itself failed; tried again at retry_at (CHAT_RETRY_S later,
+//                                               Send now sooner). No retry_at: the cause is one classify() calls
+//                                               permanent or a wait, which keeps the refusal path
+//   {"ok":false,"error":"never sent: <cause>"}  still failing chat_queue_min after the first failure (failed_since);
+//                                               the member's next chat then leads
 //   {"ok":true,"state":"sent"|"turn started",…} typed; `delivery` names the deliveries row of a send the
 //                                               agent only accepted, which poke.ts's verify turns into
 //                                               verified (turn started) or escalates
@@ -42,25 +46,43 @@ import { chatLine } from "../chat/turns.ts";
 import { CHAT_FILES_MAX, FILES_MARK, IMAGES_MARK, chatFileKind, chatFilePath } from "../chat/files.ts";
 import { redact } from "../chat/redact.ts";
 import { CHAT_MAX, chatProblem } from "../chat/limits.ts";
+import { classify } from "../io/refusals.ts";
 
 export { CHAT_MAX };
+// A chat is a message the operator watches, so a failed send is not left to the background retry clock (retryGap).
+export const CHAT_RETRY_S = 30;
 const HUB = new Set(["lead", "thinker", "studio"]);
 
 const parse = (s: unknown): Row => { try { const o = JSON.parse(String(s ?? "")); return o && typeof o === "object" ? o : {}; } catch { return {}; } };
 
-// The why a request was last queued with, "" when none.
-const lastWhy = (r: Row | null) => { const o = parse(r?.result); return o.state === "queued" ? String(o.why ?? "") : ""; };
-const lastFailing = (r: Row | null) => { const o = parse(r?.result); return o.state === "queued" && o.failing === true; };
+// The result a request was last queued with, {} when none.
+const queued = (r: Row | null): Row => { const o = parse(r?.result); return o.state === "queued" ? o : {}; };
 
 // `since` (exec only): when the member's own readiness started to be waited on. A chat held back by
 // a pause or an earlier chat (run()) has none, so its chat_queue_min starts once it is next in line.
-// `failing` (exec only): the send itself failed, so the why is `send failed[: <err>]`; `since` stays as it was.
-function queue(store: Store, id: number, why: string, since?: number, failing = false): void {
+// `failed_since` (exec only): the first failed send, kept across retries and readiness waits.
+// `failing` (exec only): the send itself failed; `retry_at` is its next try.
+type Queued = { since?: number; failed_since?: number; failing?: boolean; retry_at?: number };
+function queue(store: Store, id: number, why: string, q: Queued = {}): void {
   const r = store.get("requests", { id });
-  if (!r || r.done_at != null || (lastWhy(r) === why && lastFailing(r) === failing)) return;
-  store.upsert("requests", { id }, { result: JSON.stringify({ state: "queued", why, ...(failing ? { failing: true } : {}), ...(since != null ? { since } : {}) }) });
+  const last = queued(r);
+  if (!r || r.done_at != null || (last.why === why && (last.failing === true) === !!q.failing && last.retry_at === q.retry_at)) return;
+  store.upsert("requests", { id }, { result: JSON.stringify({ state: "queued", why, ...(q.failing ? { failing: true } : {}),
+    ...(q.since != null ? { since: q.since } : {}), ...(q.failed_since != null ? { failed_since: q.failed_since } : {}), ...(q.retry_at != null ? { retry_at: q.retry_at } : {}) }) });
 }
-const sinceOf = (store: Store, id: number): number | undefined => { const n = parse(store.get("requests", { id })?.result).since; return n == null ? undefined : Number(n); };
+const clock = (v: unknown): number | undefined => (v == null ? undefined : Number(v));
+
+// A send of chat `id` failed with `cause` ("" when the backend gave none). `refusal` is the text the actuator
+// classes: what it calls permanent or a wait goes that way; anything else is tried again in CHAT_RETRY_S
+// until chat_queue_min after the first failure. `fixable` too: its fix rebinds the loop's own pane, not the member's.
+function failedSend(store: Store, project: string, id: number, cause: string, refusal: string, now: number): { wait: string; at: number } | { retry: string } | { failed: string } {
+  const was = queued(store.get("requests", { id })), failed_since = clock(was.failed_since) ?? now;
+  if (now - failed_since >= limitInt(store, project, "chat_queue_min", 30) * 60) return { failed: `never sent: ${cause || "send failed"}` };
+  const why = cause ? `send failed: ${cause}` : "send failed";
+  const cls = classify(refusal), at = cls === "permanent" || cls === "wait" ? undefined : now + CHAT_RETRY_S;
+  queue(store, id, why, { failing: true, since: clock(was.since), failed_since, retry_at: at });
+  return at == null ? { retry: refusal } : { wait: why, at };
+}
 
 // The crew-chat.md line: `- <iso> operator → <topic>/<role[-suffix]>: <text, first 200 chars>`.
 function crewLog(store: Store, project: string, topic: string, role: string, suffix: string, text: string, at: number, images = 0, files = 0): void {
@@ -119,7 +141,11 @@ function control(a: Action, store: Store, now: number): { done: true; result: st
   } else {
     // Every earlier open chat of the member too: the leader's flag is the one that skips the quiet window.
     const ahead = store.db.query("SELECT id, payload FROM requests WHERE done_at IS NULL AND kind = 'chat' AND project = ? AND member IS ? AND id <= ?").all(a.project, t.member as string | null, p.chat) as Row[];
-    for (const r of ahead) store.upsert("requests", { id: Number(r.id) }, { payload: JSON.stringify({ ...parse(r.payload), now: true }) });
+    for (const r of ahead) {
+      store.upsert("requests", { id: Number(r.id) }, { payload: JSON.stringify({ ...parse(r.payload), now: true }) });
+      // A send waiting for its next try (after a failure) is due at once.
+      store.db.run("UPDATE episodes SET next_at = ? WHERE project = ? AND subject = ? AND kind = 'action:chat' AND state = 'pending'", [now, a.project, `req:${r.id}`]);
+    }
   }
   finishRequest(store, a, { ok: true, state: a.kind === "chat-cancel" ? "cancelled" : "now" }, now);
   return { done: true, result: a.kind };
@@ -173,9 +199,9 @@ const chat: Fulfiller = {
     const ready = studio ? studioReady(store, a.project, now, quietS, id, "ignore")
       : memberReady(store, a.project, wt, now, { quietS, agent: m!.agent, before: id, screenNoise: "ignore" });
     if (!ready.ready) {
-      const since = Number(parse(store.get("requests", { id })?.result).since ?? now);
+      const was = queued(store.get("requests", { id })), since = clock(was.since) ?? now;
       if (now - since >= limitInt(store, a.project, "chat_queue_min", 30) * 60) return { failed: `never ready: ${ready.why}` };
-      queue(store, id, ready.why, since);
+      queue(store, id, ready.why, { since, failed_since: clock(was.failed_since) });
       return { wait: `queued: ${ready.why}` };
     }
     // The member is ready: its later queued chats that fit go in the same line.
@@ -208,20 +234,27 @@ const chat: Fulfiller = {
       if (!h) return { retry: "no Studio terminal adopted" };
       const r = await whileTyping(() => studioType(seat, h, line));
       if (r.code !== 0) {
-        const err = (r.err || r.out || "").trim() || `poke-terminal exit ${r.code}`;
+        const err = redact((r.err || r.out || "").trim() || `poke-terminal exit ${r.code}`);
         sendFailed(store, a.project, STUDIO_MEMBER, err, now);
-        queue(store, id, `send failed: ${err}`, sinceOf(store, id), true);
-        return { retry: `poke-terminal ${h}: not sent: ${err}` };
+        return failedSend(store, a.project, id, err, `poke-terminal ${h}: not sent: ${err}`, now);
       }
       sendOk(store, a.project, STUDIO_MEMBER, now);
       finish({ ok: true, state: "sent", delivered: "sent" });
       return { done: true, result: "sent" };
     }
-    const r = await whileTyping(() => x.act.driver(seat, m!.agent).poke(m!, line));
+    // The cause: a contract driver names it (pokeError); the Orca drivers only answer failed, so the backend's
+    // own error is read off the send.
+    let sendErr = "";
+    const drv = x.act.driver({ ...seat, send: async (op, args, extra) => {
+      const o = await seat.send(op, args, extra);
+      if (o.code !== 0 && o.code !== 3) sendErr = (o.err || o.out || "").trim();
+      return o;
+    } }, m!.agent);
+    const r = await whileTyping(() => drv.poke(m!, line));
     if (r === "failed") {
-      sendFailed(store, a.project, wt, "send failed", now);
-      queue(store, id, "send failed", sinceOf(store, id), true);
-      return { retry: `chat ${wt}: not sent` };
+      const cause = redact(drv.pokeError ?? sendErr.replace(/^orca adapter: poke: /, "").replace(` for ${wt}`, ""));
+      sendFailed(store, a.project, wt, cause || "send failed", now);
+      return failedSend(store, a.project, id, cause, `chat ${wt}: not sent${cause ? `: ${cause}` : ""}`, now);
     }
     sendOk(store, a.project, wt, now);
     const delivery = r === "accepted" ? deliver(store, { project: a.project, squad: a.squad ?? m!.squad, member: wt, kind: "chat", text: line, request: id }, now) : null;
