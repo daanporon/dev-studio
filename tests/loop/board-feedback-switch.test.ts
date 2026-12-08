@@ -66,7 +66,7 @@ test("U21: the open count and the FEEDBACK line hold new, drafted and planned; a
   expect(f.notes.length).toBe(FEEDBACK_NOTE_STATES.length);
   expect(f.notes.map((n) => n.id)).toEqual(f.notes.map((n) => n.id).sort((a, b) => b - a));
   expect(f.notes.find((n) => n.state === "planned")!.planned_in).toBe("triage");
-  expect(feedbackLine(feedbackSummary({ s, one: (q: string) => s.db.query(q).get(), all: (q: string) => s.db.query(q).all() } as any, "p")))
+  expect(feedbackLine({ ...f, review: f.review.length, notes: f.notes.length }))
     .toContain("notes: 3 open of 9 (1 new, 1 drafted, 1 planned, 1 project-only, 1 already fixed,");
   s.close();
 });
