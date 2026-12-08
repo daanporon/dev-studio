@@ -58,6 +58,7 @@ test("a chat question carries its suggestion, why, repo slug and linked doc (nam
   const [plan, plain] = (chatJson({ project: "demo", topic: "sq", wt: LEAD }, d) as any).questions;
   expect(plan).toMatchObject({ suggestion: "Approve", why: "it is small", repo_slug: "acme/app" });
   expect(plan.doc).toEqual({ name: "sq-md-plan.md", markdown: "# Plan" });
+  expect([plan.plan_approval, plain.plan_approval]).toEqual([true, false]);
   expect(plan.plain).toBeUndefined();
   expect(plain).toMatchObject({ suggestion: null, why: null, doc: null });
 });

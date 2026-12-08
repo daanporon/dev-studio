@@ -2793,7 +2793,7 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
         suggestion: q.suggestion, why: q.why, options: q.options, age_min: q.age_min, command: null,
         source: q.source ?? null, picker_answerable: q.picker_answerable ?? null, picker_refused: q.picker_refused ?? null, ...shownFields(q), pending: q.pending === true,
         pr: q.pr ?? null, repo_slug: s.repo_slug ?? null, follows: q.follows, thread: q.thread, discussed_at: q.discussed_at,
-        doc: q.doc ?? null, plain: q.plain ?? null, plain_from: q.plain_from ?? null, facts: q.facts ?? null, revision: q.revision ?? null, changes: q.changes ?? null,
+        plan_approval: q.plan_approval === true, doc: q.doc ?? null, plain: q.plain ?? null, plain_from: q.plain_from ?? null, facts: q.facts ?? null, revision: q.revision ?? null, changes: q.changes ?? null,
       }))), ...squads.filter((s) => proposalsListed(s.status)).flatMap((s) => s.proposals.map((p: any) => ({
         squad: s.topic, label: s.label, kind: "approval", from: p.from ?? "thinker", text: `Proposed squad: ${p.topic}`,
         id: null, proposal_id: p.proposal_id ?? p.id ?? null, title: `Start squad ${p.topic}?`, titled: true, choices: [],
@@ -3946,7 +3946,7 @@ function chatQuestionsAll(db: Db, project: string, topic: string) {
       since: x.since ?? null, blocking: x.blocking === true, source: x.source ?? null, ...chatPicker(db, project, topic, x),
       // The suggestion is redacted as the labels are, so the Question view can match it to its option.
       suggestion: x.suggestion == null ? null : redact(String(x.suggestion)), why: x.why == null ? null : redact(String(x.why)),
-      repo_slug: slug, doc: linkedDoc(db, project, x),
+      repo_slug: slug, plan_approval: isPlanApproval(x), doc: linkedDoc(db, project, x),
       ...(typeof x.shown === "string" ? redactDeep({ ...shownFields(x), asker: String(x.asker ?? "") }) : {}),
     })).sort((a: any, b: any) => (a.blocking ? 0 : 1) - (b.blocking ? 0 : 1) || String(a.since ?? "").localeCompare(String(b.since ?? "")));
 }

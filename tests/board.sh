@@ -926,7 +926,7 @@ jt "plan U1: a non-plan question links its doc_path, no plain or facts" "$TMP/pl
 jt "plan U1: an ordinary plan- question beside a matching plan file is no approval" "$TMP/plq.json" "$PQ | select(.id==\"plan-shape\") | .plan_approval==false and .doc==null and .plain==null and .facts==null and .title==\"Which shape should the plan take?\""
 jt "plan U1: recorded and older approvals are marked" "$TMP/plq.json" "[$PQ | select(.plan_approval) | .id] | sort == [\"plan-bad\",\"plan-full\",\"plan-gone\",\"plan-old\"]"
 jt "plan U1: a doc_path with no document is null" "$TMP/plq.json" "$PQ | select(.id==\"qnodoc\") | .doc==null"
-jt "plan U1: needs_you items carry the same fields" "$TMP/plq.json" ".needs_you[] | select(.id==\"plan-full\") | .doc.name==\"plq-sq-full-plan.md\" and .plain_from==\"section\" and .facts.steps==3" 
+jt "plan U1: needs_you items carry the same fields" "$TMP/plq.json" ".needs_you[] | select(.id==\"plan-full\") | .plan_approval and .doc.name==\"plq-sq-full-plan.md\" and .plain_from==\"section\" and .facts.steps==3" 
 jt "plan U1: needs_you item without a document has nulls" "$TMP/plq.json" ".needs_you[] | select(.id==\"qplain\" or .id==\"qnodoc\") | .doc==null and .plain==null and .facts==null"
 
 # plan-revisions U2: a re-approval question carries the newest revision note and what changed against the saved copy
