@@ -1561,7 +1561,9 @@ works only on `new` or `planned` notes. When one named note is in another state,
 refusal names that note's state. A triaged note is never drafted.
 
 The board's **Feedback** panel in the header has the same notes, under **Notes**, **To review** and
-**Filed**. With `feedback on`, the Studio drafts GitHub issues from the notes. Nothing reaches GitHub until
+**Filed**. **Notes** opens on the **Open** filter: `new`, `drafted` and `planned` notes, a planned one with its
+squad until you mark it `fixed`. **All** shows the closed ones too, and **Dismissed** only those. The tab's
+count and the text board's `FEEDBACK` line count the same open notes. With `feedback on`, the Studio drafts GitHub issues from the notes. Nothing reaches GitHub until
 you press **Post** on a draft; you can also **Edit** or **Dismiss** it. A leak check can block a post, and
 it needs the host's leak word list. Settings (`feedback`, `feedback_repo`, `feedback_draft_batch`):
 [`settings.md`](settings.md#limits-thresholds-the-board-and-loop-use).
