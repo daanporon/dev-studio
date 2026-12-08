@@ -5805,7 +5805,7 @@ function roleDraftLeft(x, draft, filed = {}) {
 }
 // The row as the server has it once `filed` is saved.
 function roleSaved(x, filed) {
-  const ret = "return" in filed ? filed.return : filed.spawn === "elevate" ? "" : x.return || "";
+  const ret = filed.spawn === "elevate" ? "" : "return" in filed ? filed.return : x.return || "";
   return { ...x, ...filed, return: ret, back_up: ret ? ret === "up" : x.return ? !!x.default?.back_up : !!x.back_up };
 }
 function fbRows(s) { return (s || "").split(",").filter(Boolean).map((p) => { const [agent, model = "", effort = "default", plan = ""] = p.split(":"); return { agent, model, effort: effort === "-" ? "default" : effort, plan: plan === "-" ? "" : plan }; }); }
