@@ -106,7 +106,7 @@ export function requeue(store: Store, host: string, m: Row, l: Lookup | undefine
         [attempt, pushed?.branch ?? null, pushed?.sha ?? null, moved ? null : host, u.id as number]);
     }
     if (!again) return;
-    const payload = { why: "start", request: true, ...pick(old, ["prompt", "spec", "agent", "model", "effort", "account", "ctx"]), ...(slug ? { unit: slug } : {}), ...(moved ? { main_only: true } : {}) };
+    const payload = { why: "start", request: true, ...pick(old, ["prompt", "spec", "agent", "model", "effort", "account", "ctx", "hold"]), ...(slug ? { unit: slug } : {}), ...(moved ? { main_only: true } : {}) };
     const wanted = store.want("member", `${project}/${squad}/${role}/${suffix}`, "running", { payload, by: "loop", why }).row;
     store.db.run("DELETE FROM picks WHERE member = ?", [wanted.id as number]);
     store.fact("member_requested", [{ table: "members", key: { id: wanted.id }, set: {
