@@ -38,18 +38,17 @@ export function finishGate(store: Store, project: string, topic: string, slug: s
   const rows = store.db.query("SELECT key FROM finishes WHERE project = ? AND squad = ? AND unit = ? AND outcome = 'ok' ORDER BY id DESC")
     .all(project, topic, slug) as { key: string }[];
   const parts = rows.map((r) => finishKeyParts(String(r.key))).filter((p): p is { head: string; mark: number } => !!p);
-  const ek = { project, subject: `${topic}/${slug}`, kind: FINISH_HEAD };
+  const ek = { project, subject: `${topic}/${slug}`, kind: FINISH_HEAD }, ep = store.get("episodes", ek);
+  const was = String(ep?.episode_key ?? ""), wasMark = Number(ep?.result ?? 0);
   const keep = (h: string, m: number) => store.upsert("episodes", ek, { squad: topic, episode_key: h, state: "finished", result: String(m), source: "loop", started_at: at, observed_at: at });
   const judge = (m: number, why: "finished" | "carried"): Gate => m >= mark ? { ok: true, why, head, msg: mark } : { ok: false, why: "new-work", head, msg: mark };
   if (!head) { const p = parts[0]; return p ? judge(p.mark, "finished") : { ok: false, why: "no-finish", head, msg: mark }; }
   // The newest finish of this head counts: an earlier one with a lower mark is the one it replaced.
   const mine = parts.find((p) => p.head === head);
   if (mine) {
-    const ep = store.get("episodes", ek);
-    if (ep?.episode_key !== head || Number(ep.result ?? -1) !== mine.mark) keep(head, mine.mark);
+    if (was !== head || !ep || wasMark !== mine.mark) keep(head, mine.mark);
     return judge(mine.mark, "finished");
   }
-  const ep = store.get("episodes", ek), was = String(ep?.episode_key ?? ""), wasMark = Number(ep?.result ?? 0);
   if (was === head) return judge(wasMark, "carried");
   if (was && pr.pr != null && store.db.query(`SELECT 1 FROM events WHERE kind = 'pr_branch_updated' AND project = ?
       AND json_extract(payload, '$.pr') = ? AND json_extract(payload, '$.head') = ?`).get(project, Number(pr.pr), was)) {
