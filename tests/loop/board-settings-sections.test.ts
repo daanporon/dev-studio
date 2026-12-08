@@ -356,6 +356,57 @@ run("elevate sends no move-back-up value, and clears a row's own", async (p) => 
   expect(Object.fromEntries(p.posts.map((b) => [b.role, b.return]))).toEqual({ builder: "", thinker: undefined });
 });
 
+const serve = (p: Page, roles: any) => {
+  const base = p.w.fetch;
+  p.w.fetch = async (url: string, init?: any) => (!init?.method && String(url).startsWith("api/roles") ? { ok: true, status: 200, json: async () => roles } : base(url, init));
+};
+
+run("a role changed back while its save succeeds stays edited", async (p) => {
+  await editRole(p);
+  const done = await holdSave(p);
+  await choose(p, ".role-head select", "always");
+  serve(p, { ...ROLES, roles: [{ ...ROLES.roles[0], spawn: "ondemand" }] });
+  await done();
+  expect(p.$("#settings .rt-save button")?.textContent).toBe("Save 1 change");
+});
+
+run("a saved row is compared with what was saved while another row still saves", async (p) => {
+  serve(p, { ...CHANGE, roles: [CHANGE.roles[0], { ...CHANGE.roles[0], role: "thinker" }] });
+  await p.open(); await p.click(p.item("Roles"));
+  const set = async (i: number, value: string) => { const el = p.all("#settings .role-head select")[i]; el.value = value; el.dispatchEvent(new p.w.Event("change", { bubbles: true })); await tick(); };
+  await set(0, "ondemand"); await set(1, "ondemand");
+  const base = p.w.fetch;   // builder's save answers, thinker's is still on its way
+  p.w.fetch = (url: string, init?: any) => (init?.method === "POST" && JSON.parse(init.body).role === "thinker" ? new Promise(() => {}) : base(url, init));
+  await p.click(p.$("#settings .rt-save button")); await tick(80);
+  await set(0, "always");
+  await p.click(p.$("#settings .set-close"));
+  expect(p.asked).toEqual([ASK]);
+});
+
+for (const saved of ["always", "elevate"]) {
+  run(`a ticked move-back-up box is not sent with elevate, on a row saved as ${saved}`, async (p) => {
+    serve(p, { ...CHANGE, roles: [{ ...CHANGE.roles[0], spawn: saved, back_up: false }] });
+    await p.open(); await p.click(p.item("Roles"));
+    if (saved === "elevate") await choose(p, ".role-head select", "always");
+    else await p.click(p.$("#settings .role-name"));
+    await p.click(p.$("#settings .back-up-box input"));
+    await choose(p, ".role-head select", "elevate");
+    if (saved === "elevate") { expect(!!p.$("#settings .rt-save")).toBe(false); return; }
+    await p.click(p.$("#settings .rt-save button")); await tick(80);
+    expect(p.posts.map((b) => ["return" in b, b.spawn])).toEqual([[false, "elevate"]]);
+  });
+}
+
+run("a refused Back between two Settings sections still closes to the board", async (p) => {
+  await p.open(); await p.click(p.item("Roles"));
+  await p.go("#settings/skills");
+  await p.click(p.$("#settings .role-name"));
+  await level(p, "alpha", "off");
+  await p.back();
+  expect([p.asked, p.title()]).toEqual([[ASK], "Skills"]);
+  await landsOnBoard(p);
+});
+
 // U7: a cancelled hop leaves two history entries of one address; ✕ must still land on the board after Back between them.
 const landsOnBoard = async (p: Page) => {
   p.answer.ok = true;

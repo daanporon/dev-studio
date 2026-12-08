@@ -5799,6 +5799,8 @@ function roleDraftLeft(x, draft, filed = {}) {
   const left = { ...draft };
   if (!keys.some((k) => k in filed) && pipe({ ...x, ...left }) === pipe(x)) for (const k of keys) delete left[k];
   if (!("spawn" in filed) && left.spawn === x.spawn) delete left.spawn;
+  // an elevate row has no move-back-up value: one ticked on the way to another spawn and back goes with it
+  if (!("spawn" in filed) && x.spawn === "elevate" && !("spawn" in left)) delete left.return;
   // a row with no value of its own: ticking the box as it already shows is no edit
   if (!("return" in filed) && "return" in left && (x.return ? left.return === x.return : !left.return || (left.return === "up") === !!x.back_up)) delete left.return;
   return Object.keys(left).length ? left : null;
@@ -5880,7 +5882,7 @@ function RolesTab({ project, toast, dirtyRef }) {
   // an elevate row never runs a terminal, so it has no move-back-up value: send none, and clear the row's own
   const bodyOf = (x) => {
     const d = rowOf(x), out = { ...d, effort: d.effort === "default" ? "" : d.effort };
-    if (draft[x.role]?.spawn === "elevate") { if (x.return) out.return = ""; else delete out.return; }
+    if (d.spawn === "elevate") { if (x.return) out.return = ""; else delete out.return; }
     return out;
   };
   const clearRow = (role) => { setDraft((o) => { const n = { ...o }; delete n[role]; return n; }); setMsg((o) => { const n = { ...o }; delete n[role]; return n; }); };
@@ -5910,6 +5912,8 @@ function RolesTab({ project, toast, dirtyRef }) {
     try {
       const { ok, failed } = await saveRoleRows(rows, postOne, refusal, (role, err) => {
         setBusy((b) => { const n = { ...b }; delete n[role]; return n; });
+        // A saved row shows at once: a later edit is compared with it, not with the row before the save.
+        if (!err) setData((o) => o && { ...o, roles: o.roles.map((y) => y.role === role ? roleSaved(y, filed[role]) : y) });
         if (err) setMsg((m) => ({ ...m, [role]: err }));
         else if (draftRef.current[role] === filed[role]) clearRow(role);
         else setMsg(({ [role]: _, ...m }) => m);   // edited again meanwhile: the newer draft stays, an old refusal goes

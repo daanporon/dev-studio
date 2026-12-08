@@ -45,7 +45,7 @@ test("the Roles tab has a Move back up box per always/ondemand row (configurable
   // configurable-role-elevation U3: the studio row has the box too, with its own hint.
   expect(page).not.toContain('x.role !== "studio"');
   expect(page).toContain("closes the Studio tab and opens a fresh one from its journal, when idle; follows studio_move");
-  expect(page).toContain('if (draft[x.role]?.spawn === "elevate")');
+  expect(page).toContain('if (d.spawn === "elevate")');
   // return is no base field of a row, so an unrelated save never pins the inherited value
   expect(page.slice(page.indexOf("const rowOf = (x) => ({ agent: x.agent"), page.indexOf("const rowBad")).includes("return")).toBe(false);
 });
