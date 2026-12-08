@@ -12,6 +12,7 @@ echo "$*" >> "$STUB_LOG"
 STUB
 chmod +x "$TMP/stub"
 export STUB_LOG="$TMP/log" BACKEND="$TMP/stub" ORCH="$TMP/stub"
+unset DS_MEMBER
 A="$ROOT/bin/role/approve-handoff.sh"
 pass=0; fail=0
 eq() { if [ "$2" = "$3" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "  FAIL: $1 (want $3, got $2)" >&2; fi; }
@@ -99,6 +100,47 @@ jq -n --arg p "$TMP/v-x-plan.md" '{status:"running",waiting_on_you:[],approved_p
 "$A" "$TMP/v.json" "$TMP/v-x-plan.md" 'leadwt::/tmp/x' >/dev/null 2>&1; eq "revalidated plan exits 0" "$?" "0"
 eq "the hold waits for register-plan" "$(jq -r '.units[0] | "\(.hold) \(.hold_reason)"' "$TMP/v.json")" "true revalidate after resume"
 eq "approval marks it revalidated" "$(jq -r '.units[0].revalidated' "$TMP/v.json")" "true"
+
+# A re-ask under a new id links the plan: the newest open one is resolved, with no warning.
+jq -n '{status:"waiting-on-you",approved_plans:[],units:[],waiting_on_you:[
+  {id:"plan-x-2",asker:"thinker",blocking:true,question:"Approve?",doc_path:"fx/squads/n-x-plan.md"}]}' > "$TMP/n.json"
+goodplan "$TMP/n-x-plan.md"
+out="$("$A" "$TMP/n.json" "$TMP/n-x-plan.md" 'leadwt::/tmp/x' 2>&1)"; eq "re-ask exits 0" "$?" "0"
+eq "re-asked question resolved" "$(jq -r '.waiting_on_you | length' "$TMP/n.json")" "0"
+eq "re-ask warns nothing" "$(printf '%s' "$out" | grep -c 'warning:')" "0"
+eq "caller told which one" "$(printf '%s' "$out" | grep -c 'plan-x-2 resolved')" "1"
+
+# On a loop root the board's answer closes the question before the Thinker runs this: no warning.
+SS="$ROOT/bin/role/squad-state.sh"
+for case in "n-x-plan.md:0" "other-plan.md:1"; do
+  r="$TMP/root-${case##*:}"; mkdir -p "$r/fx/squads"; : > "$r/.loop-migrated"
+  printf '{"status":"running","waiting_on_you":[],"approved_plans":[],"units":[]}' > "$r/fx/squads/n.json"
+  goodplan "$r/fx/squads/n-x-plan.md"
+  export DS_STATE_ROOT="$r"
+  "$SS" "$r/fx/squads/n.json" enqueue-question plan-x-2 thinker true "Approve?" "" "" "" "" "" "" "" "" "fx/squads/${case%:*}" >/dev/null 2>&1
+  "$SS" "$r/fx/squads/n.json" resolve-question plan-x-2 --answer approved --via board >/dev/null 2>&1
+  out="$("$A" "$r/fx/squads/n.json" "$r/fx/squads/n-x-plan.md" 'leadwt::/tmp/x' 2>&1)"; eq "answered ${case%:*} exits 0" "$?" "0"
+  eq "answered ${case%:*}: warnings" "$(printf '%s' "$out" | grep -c 'warning:')" "${case##*:}"
+  eq "answered ${case%:*}: named only when it is this plan" "$(printf '%s' "$out" | grep -c 'plan-x-2 already answered')" "$((1 - ${case##*:}))"
+  unset DS_STATE_ROOT
+done
+
+# A plan approval question is its asker's and the operator's to close.
+RQ="$ROOT/bin/role/squad-state.sh"
+mkstate "$TMP/own.json"
+for who in p/own/lead p/own/builder-u1 p/elsewhere/thinker; do
+  DS_MEMBER="$who" "$RQ" "$TMP/own.json" resolve-question plan-x >/dev/null 2>&1; eq "$who cannot resolve a plan question" "$?" "1"
+done
+DS_MEMBER=p/own/lead "$RQ" "$TMP/own.json" resolve-question plan-x --via board >/dev/null 2>&1; eq "--via is no way round" "$?" "1"
+eq "the question stays open" "$(jq -r '.waiting_on_you[0].id' "$TMP/own.json")" "plan-x"
+mkdir "$TMP/leadwt"
+jq --arg w "id::$(cd "$TMP/leadwt" && pwd -P)" '.members=[{role:"lead",suffix:"",wt:$w}]' "$TMP/own.json" > "$TMP/own2.json" && mv "$TMP/own2.json" "$TMP/own.json"
+(cd "$TMP/leadwt" && "$RQ" "$TMP/own.json" resolve-question plan-x >/dev/null 2>&1); eq "a Lead without DS_MEMBER is known by its worktree" "$?" "1"
+DS_MEMBER=p/own/thinker "$RQ" "$TMP/own.json" resolve-question plan-x >/dev/null 2>&1; eq "the asker resolves it" "$?" "0"
+for who in p/_studio/studio ""; do
+  mkstate "$TMP/own.json"
+  DS_MEMBER="$who" "$RQ" "$TMP/own.json" resolve-question plan-x >/dev/null 2>&1; eq "studio or operator ('$who') resolves it" "$?" "0"
+done
 
 echo "approve-handoff: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

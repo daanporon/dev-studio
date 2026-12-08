@@ -577,7 +577,9 @@ export async function run(argv: string[]): Promise<number> {
         const id = interp(jget(q, "id"));
         writeOut(`  ⧖ ${id}  [${truthy(jget(q, "blocking")) ? "blocking" : "non-blocking"}] asked by ${interp(alt(jget(q, "asker"), "?"))}  (since ${interp(alt(jget(q, "since"), "?"))})`
           + "\n      " + (cps.length > 300 ? cps.slice(0, 300).join("") + " …" : one)
-          + `\n      ↳ if reality already answered it (PR merged, unit done), clear it: squad-state.sh <state> resolve-question ${id}\n`);
+          + (id.startsWith("plan-")
+            ? "\n      ↳ a plan approval: only its asker or the operator closes it\n"
+            : `\n      ↳ if reality already answered it (PR merged, unit done), clear it: squad-state.sh <state> resolve-question ${id}\n`));
       }
     } catch { /* the rows before the error */ }
   } else writeOut("  (none)\n");

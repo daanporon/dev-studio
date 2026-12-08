@@ -3,6 +3,7 @@ import { copyFileSync, existsSync, mkdtempSync, accessSync, constants, rmSync } 
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { ROOT, readJson, run as runCmd, writeErr, writeOut } from "../lib/shared";
+import { planQuestionId, planQuestions } from "../loop/squad/plan-approved";
 
 export const help = `<state> <plan> <lead_wt> — dry-run register-plan, approve the plan, resolve its question, hand it to the Lead (approve-handoff.sh)`;
 
@@ -34,21 +35,21 @@ export async function run(argv: string[]): Promise<number> {
     writeOut(ap.out); writeErr(ap.err);
     if (ap.rc !== 0) return ap.rc;
     const topic = basename(STATE, ".json");
-    let pbase = basename(PLAN);
-    pbase = pbase.replace(/\.md$/, "").replace(/-plan$/, "");
-    let short = pbase.startsWith(`${topic}-`) ? pbase.slice(topic.length + 1) : pbase;
-    if (!short) short = basename(PLAN, ".md");
-    const QID = `plan-${short}`;
     const st = readJson(STATE);
+    const QID = planQuestionId(topic, PLAN);
+    // The newest open one: a re-ask under a new id is the question the operator was answering.
+    const open = planQuestions<any>(st?.waiting_on_you ?? [], topic, PLAN).at(-1);
     let cleared: string;
-    if ((st?.waiting_on_you ?? []).some((q: any) => q?.id === QID)) {
-      const rq = await runCmd([SS, STATE, "resolve-question", QID, "--answer", "approved"]);
+    if (open) {
+      const rq = await runCmd([SS, STATE, "resolve-question", String(open.id), "--answer", "approved"]);
       writeOut(rq.out); writeErr(rq.err);
       if (rq.rc !== 0) return rq.rc;
-      cleared = `${QID} resolved`;
+      cleared = `${open.id} resolved`;
     } else {
-      if ((st?.autonomy ?? "checkpoints") !== "lfg") writeErr(`approve-handoff: warning: no open question '${QID}' in ${STATE} — queue left alone (was approval asked under a different id?)\n`);
-      cleared = `no open '${QID}' question to resolve`;
+      // The board's answer closes the question before the Thinker gets here: that is no mismatch.
+      const done = await answered(SS, STATE, topic, PLAN);
+      if (!done && (st?.autonomy ?? "checkpoints") !== "lfg") writeErr(`approve-handoff: warning: no open question '${QID}' in ${STATE} — queue left alone (was approval asked under a different id?)\n`);
+      cleared = `no open '${QID}' question to resolve${done ? `, ${done} already answered` : ""}`;
     }
     // U269: the approval widens the squad's framing — say so in the state (once per plan) and in the handoff.
     const date = new Date().toISOString().slice(0, 10);
@@ -68,6 +69,18 @@ export async function run(argv: string[]): Promise<number> {
     writeOut(`approve-handoff: ${PLAN} approved (${cleared}, ${nUnits} units) and handed off to ${LEAD_WT}\n`);
     return 0;
   } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
+// The id of an answered approval question for this plan, among the latest answers; "" when there is none.
+async function answered(ss: string, state: string, topic: string, plan: string): Promise<string> {
+  const list = await runCmd([ss, state, "answered-questions", "--limit", "20"]);
+  if (list.rc !== 0) return "";
+  for (const id of new Set(list.out.split("\n").map((l) => l.split("\t")[1] ?? "").filter((i) => i.startsWith("plan-")))) {
+    const q = await runCmd([ss, state, "question", id]);
+    if (q.rc !== 0) continue;
+    try { if (planQuestions([JSON.parse(q.out)], topic, plan).length) return id; } catch { /* not JSON: not a match */ }
+  }
+  return "";
 }
 
 function isFile(p: string): boolean { try { return require("node:fs").statSync(p).isFile(); } catch { return false; } }

@@ -34,6 +34,7 @@ import { fileProjectProposal, proposalTarget } from "./project-proposals.ts";
 import { PlanLineError, UNIT_LINE, leadingTicket, linksProblem, parsePlanLine, slugHasTicket, type PlanUnit, type UnitText } from "./plan-lines.ts";
 import { limit } from "../settings/limits.ts";
 import { holdOf, prRef } from "./running-hold.ts";
+import { parseMember, whoAmI } from "../core/whoami.ts";
 
 const DEFAULT = '{"task_id":null,"run_id":null,"lead_wt":null,"members":[],"worktrees":[],"units":[],"leftovers":[],"devenv":null,"cleanup":[],"assignments":[],"repo":null,"host":null,"framing":null,"start":null,"type":"feature","autonomy":"checkpoints","status":"running","waiting_on_you":[],"lfg_assumptions":[],"approved_plans":[],"proposed_squads":[]}';
 
@@ -597,6 +598,28 @@ function extStatus(file: string, b: Backend, ref: string): string {
 }
 const extDone = (file: string, b: Backend, doc: Doc): string[] => unique(unitsOf(doc).filter((u) => u?.status === "planned").flatMap((u) => arr(u.ext_deps)))
   .filter((r) => ["done", "closed-done"].includes(extStatus(file, b, r)));
+
+// An open plan approval question belongs to its asker and the operator: another role closing it takes
+// the card off the board while the plan stays unapproved. A role is known by DS_MEMBER, else by the
+// squad member whose worktree this runs in; the operator, the loop and the Studio have neither role.
+function refusePlanResolve(file: string, id: string, b: ReturnType<typeof backend>): void {
+  const q = b.asking(id);
+  if (q?.status !== "open") return;
+  const topic = basename(file, ".json");
+  let who = parseMember(whoAmI().member);
+  if (!who) {
+    const here = realpathSync(process.cwd());
+    const m = arr(b.load().members).find((x) => {
+      const path = String(x?.wt ?? "").split("::")[1];
+      return path && (here === path || here.startsWith(`${path}/`));
+    });
+    if (m) who = { project: "", squad: topic, role: String(m.role), suffix: String(m.suffix ?? "") };
+  }
+  if (!who || who.role === "studio") return;
+  const asker = String(q.asker ?? "");
+  if (who.squad === topic && who.role === asker.split("-")[0]) return;
+  die(1, `squad-state: resolve-question: '${id}' is the ${asker}'s plan approval question — only its asker or the operator closes it, so it stays open (you are the ${who.role} of ${who.squad}). Tell the ${asker} what you know (send-role.sh ${topic} ${asker.split("-")[0]} …).`);
+}
 
 // --- the command table -----------------------------------------------------------------------------
 function main(argv: string[]): void {
@@ -1255,6 +1278,7 @@ function main(argv: string[]): void {
           via = v as questions.Via;
         }
       }
+      if (id.startsWith("plan-")) refusePlanResolve(file, id, b);
       // The last answer also ends waiting-on-you (set by ask-operator.sh).
       const { wt, left } = b.update((d) => dropEntry(d, id), { id, text, via });
       // Answered: clear the asker's "NEEDS YOU" card note (set by ask-operator.sh) unless another open

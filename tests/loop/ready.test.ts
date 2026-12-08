@@ -241,6 +241,37 @@ describe("the loop dispatches a ready Builder (no poke)", () => {
     }
   });
 
+  test("a unit held for approval with no question open gets one card, which the approval clears", async () => {
+    const t = setup();
+    t.holdRest();
+    t.unit("u8-waits", "hold", 1);
+    const { abs } = forms(t.s);
+    addUnit(t, "u14-unapproved", abs);
+    const cards = () => t.acted.filter((a) => a.subject.startsWith("plan.unapproved|"));
+    await t.tick(T);
+    expect(cards()).toEqual([]);   // time to ask
+    await t.tick(T + 5 * MIN);
+    await t.tick(T + 6 * MIN);
+    expect(cards().map((a) => a.kind)).toEqual(["alert"]);
+    expect(cards()[0].payload).toMatchObject({ card: "plan_unapproved", unit: "u14-unapproved" });
+    approvePlan(t.s, abs);
+    await t.tick(T + 7 * MIN);
+    expect(cards().map((a) => a.kind)).toEqual(["alert", "alert-clear"]);
+    expect(t.wish("u14-unapproved")?.want).toBe("running");
+  });
+
+  test("an open approval question for the plan, under any plan id, is the card", async () => {
+    const t = setup();
+    t.holdRest();
+    t.unit("u8-waits", "hold", 1);
+    const { abs } = forms(t.s);
+    addUnit(t, "u14-asked", abs);
+    askOpen(t.s, "fx", "demo", { id: "plan-other-2", blocking: false, asker: "thinker", question: "Approve?", doc_path: "fx/squads/other-plan.md" });
+    await t.tick(T);
+    await t.tick(T + 10 * MIN);
+    expect(t.acted.filter((a) => a.subject.startsWith("plan.unapproved|"))).toEqual([]);
+  });
+
   test("a ready unit with no approval gets no wish and exactly one event over three ticks", async () => {
     const t = setup();
     t.holdRest();
