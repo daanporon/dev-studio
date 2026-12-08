@@ -17,6 +17,7 @@ import clear from "../../bin/loop/fulfil/clear.ts";
 import studio from "../../bin/loop/fulfil/studio.ts";
 import { dropAlerts } from "../../bin/loop/reconcilers/alerts.ts";
 import cards from "../../bin/loop/reconcilers/reset-card.ts";
+import expiry from "../../bin/loop/reconcilers/reset-expiry.ts";
 import { setHostKey } from "../../bin/loop/settings/host-settings.ts";
 
 const T = 1_800_000_000, H = 3600;
@@ -29,7 +30,7 @@ afterEach(() => {
 
 const grant = (o: object = {}) => ({ id: "g1", label: "monthly", left: 1, total: 1, use_by: T + 20 * H, refills: ["weekly"], usable_now: true, ...o });
 
-function rig(grants: object[] = [grant()]) {
+function rig(grants: object[] = [grant()], outcome = "used", extra: (typeof expiry)[] = []) {
   const d = mkdtempSync(join(process.env.XDG_RUNTIME_DIR || tmpdir(), "zzrc-"));
   temps.push(d);
   const s = open(d);
@@ -38,10 +39,10 @@ function rig(grants: object[] = [grant()]) {
     s.upsert("observed_accounts", { agent: "claude", account: "acc1" }, { label: "me@example.com", resets: JSON.stringify({ state, grants: g }), observed_at: T });
   report(grants);
   const orca = new FakeOrca();
-  orca.answer = (c) => c.op === "account-reset-use" ? { code: 0, out: "used\t\n", err: "" } : undefined;
+  orca.answer = (c) => c.op === "account-reset-use" ? { code: 0, out: `${outcome}\t\n`, err: "" } : undefined;
   const f = accountReset({ refresh: () => {} });
   const act = new LoopActuator({ orca, fulfillers: [alertFulfiller, clear, studio, f] });
-  const loop = new Loop(s, { observers: [], reconcilers: [cards, { name: "alerts-drop", run: dropAlerts }, studio, f] }, act, { projects: () => PROJECTS });
+  const loop = new Loop(s, { observers: [], reconcilers: [cards, { name: "alerts-drop", run: dropAlerts }, studio, f, ...extra] }, act, { projects: () => PROJECTS });
   loop.boot(T);
   const board = (p: string): Row[] => {
     const file = join(d, p, "alerts.json");
@@ -118,6 +119,18 @@ describe("reset card", () => {
     await r.tick();
     await r.answer("fx", USE_NOW, T, "mcp:hermes");
     expect(resets(r.s)[0]).toMatchObject({ requested_by: "mcp:hermes" });
+  });
+
+  test("a Use now that uses nothing does not stop the auto-use in its window", async () => {
+    const r = rig([grant()], "nothing_to_reset", [expiry]);
+    await r.tick();
+    await r.answer("fx", USE_NOW);
+    await r.tick(T + 60);
+    expect(r.orca.of("account-reset-use").length).toBe(1);
+    await r.tick(T + 17 * H + 60);
+    await r.tick(T + 17 * H + 120);
+    expect(resets(r.s).map((q) => q.requested_by)).toEqual(["board", "loop"]);
+    expect(r.count()).toEqual([0, 0]);
   });
 
   test("Use now is refused while a use is open", async () => {

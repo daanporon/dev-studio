@@ -81,6 +81,20 @@ describe("mcp tools", () => {
       .toMatchObject({ isError: true, content: [{ text: "a permission prompt is answered on the board or in the terminal" }] });
   });
 
+  test("answer: a reset card's Use now that cannot run is a refusal, and files nothing", () => {
+    const { root, s } = fx();
+    const useBy = Math.floor(Date.now() / 1000) + 20 * 3600;
+    const resets = (usable_now: boolean) => s.upsert("observed_accounts", { agent: "claude", account: "acc1" },
+      { resets: JSON.stringify({ state: "reported", grants: [{ id: "g1", label: "monthly", left: 1, total: 1, use_by: useBy, refills: ["weekly"], usable_now }] }), observed_at: useBy });
+    s.upsert("observed_alerts", { project: "demo", id: "reset-1" }, { doc: JSON.stringify({ id: "reset-1", reset: { agent: "claude", account: "acc1", grant: "g1", use_by: useBy } }), observed_at: useBy });
+    const use = () => call(root, "answer", { project: "demo", squad: "_studio", id: "reset-1", answer: "Use now" });
+    resets(false);
+    expect(use()).toMatchObject({ isError: true, content: [{ text: expect.stringContaining("free reset not used: ") }] });
+    expect(s.db.query("SELECT count(*) AS n FROM requests WHERE kind = 'dismiss'").get()).toEqual({ n: 0 });
+    resets(true);
+    expect(use().structuredContent).toMatchObject({ ok: true, via: VIA });
+  });
+
   test("chat: to the Studio, a Lead and a Thinker, as the board's chat request", () => {
     const { root, s } = fx();
     const to = (squad: string, role: string) => req(s, call(root, "chat", { project: "demo", squad, role, text: "hello" }).structuredContent.request);

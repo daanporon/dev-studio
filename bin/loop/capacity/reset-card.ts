@@ -63,6 +63,11 @@ export function cardGrant(doc: unknown): CardGrant | null {
     ? { agent: r.agent, account: r.account, grant: r.grant, use_by: r.use_by } : null;
 }
 
+/** Why a Use now on this card would be refused now, or null. The MCP `answer` asks before it files the answer. */
+export function useRefused(store: Store, c: CardGrant, now: number): string | null {
+  return unreadable(store, c, now) ?? over(grantOf(store, c.agent, c.account, c.grant), c, now) ?? canUse(store, c.agent, c.account, c.grant);
+}
+
 /** Acts on a card's answer for the board of `project`; `by` is who answered (`board`, `mcp:<client>`). The result goes into the dismiss request's (the board toasts it). */
 export function answerReset(store: Store, project: string, c: CardGrant, said: string, by: string, now: number): Record<string, unknown> {
   const use = said === USE_NOW.toLowerCase();
@@ -76,7 +81,7 @@ export function answerReset(store: Store, project: string, c: CardGrant, said: s
       setSkip(store, c.agent, c.account, c.grant, true, now, c.use_by);
       return { reset_skipped: c.grant };
     }
-    const why = gone ?? canUse(store, c.agent, c.account, c.grant);
+    const why = useRefused(store, c, now);
     if (why) return { reset_refused: why };
     const key = crypto.randomUUID();
     const { row } = store.requestAny("account-reset", { agent: c.agent, account: c.account, grant: c.grant, key }, { project, by, key });
