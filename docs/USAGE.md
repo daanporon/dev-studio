@@ -964,10 +964,10 @@ squad dialog in front of the chat (on a host-wide board for the shown squad's pr
 back the chat. A list taller than the screen scrolls, with **+ Start squad** kept in view at its bottom, and
 opens on the shown squad. Escape or a click elsewhere closes the list, not the panel.
 
-**Ask from the Chat panel.** For a squad (not the Studio, and not on the Overview tab, which has its own
-Questions box) the title has an **Ask** button right after the squad name and agent, in full screen and on a phone (the boxed
-chat on a computer has none). It opens the Questions page
-for that squad in front of the chat, with the ask box on top set to the member you were chatting with. A
+**Ask from the Chat panel.** For a squad (not the Studio) the title has an **Ask** button right after the squad
+name, on every tab, in full screen and on a phone (the boxed chat on a computer has none). It opens the Questions page
+for that squad in front of the chat, with the ask box on top set to the member you were chatting with; on the
+Overview tab it is set to the Thinker, or to the Lead when the squad has no Thinker. A
 badge on the button counts the squad's answers you have not seen. Escape returns to the chat.
 
 **Full-screen chat.** On a computer, the ⛶ button next to ✕ makes the Chat panel fill the board's
@@ -977,7 +977,7 @@ screen, so there is no button. While the chat or another popup is open on a phon
 does not scroll; closing it puts you back at the same place.
 With the keyboard up on a phone, the message box stops at about a fifth of the visible screen (2 to 6
 lines, about 3 on a small one) and scrolls inside itself, so Send and the buttons under it stay on screen.
-The chat is compact while you type: the member tabs, **Ask**, `Chat ·` and the agent name hide, the title reads
+The chat is compact while you type: the member tabs, **Ask** and `Chat ·` hide, the title reads
 `<squad> ▾ · <member>`, and a folded question line takes one line. Closing the keyboard brings them back.
 
 **On a phone: add the board to the Home Screen.** Open the board in Safari and pick Share › Add to Home
@@ -1089,8 +1089,8 @@ answer, a member that ended).
 The Questions page lists the questions **you** asked agents. Questions that squads ask you are under
 [Answer questions](#answer-questions).
 
-- **Quick Ask:** a squad's ⋯ menu has "Ask Thinker…" (the Lead when it has no Thinker), a crew member's ⋯ menu has
-  "ask…". A small box opens; type, send, and walk away. The question is at most 4000 characters.
+- **Quick Ask:** the ⋯ menu on a squad's row has "Ask Thinker…" (the Lead when it has no Thinker), a crew member's ⋯ menu
+  has "ask…" (in the chat, use the title's **Ask** button instead). A small box opens; type, send, and walk away. The question is at most 4000 characters.
 - **Questions:** the Questions button in the Squads row (`#questions`) lists every question you asked, across squads,
   latest activity first, 50 a page (`older ›` loads more), with its answer under it as markdown. Filter by state
   (waiting, new, answered), project and squad. Its top box asks too: pick the squad and member (the Thinker by default).
