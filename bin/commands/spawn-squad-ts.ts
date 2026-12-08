@@ -1,5 +1,5 @@
 // ds spawn-squad-ts — spawn one topic squad (U263): what bin/commands/spawn-squad.sh runs. A wish writer.
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { dsLabel, dsLoopArgs, readJson, settingsAt, stateRoot, writeErr } from "../lib/shared";
 import { dsExec, waitArgs } from "../lib/operator";
@@ -73,7 +73,7 @@ async function warnLeakyTopic(topic: string, repo: string): Promise<void> {
 function knownPrivate(repo: string): boolean {
   const dir = repo.replace(/^path:/, "");
   try {
-    if (!dir.startsWith("/") || !statSync(dir).isDirectory()) return false;
+    if (!dir.startsWith("/")) return false;
     const p = Bun.spawnSync(["gh", "repo", "view", "--json", "visibility", "--jq", ".visibility"], { cwd: dir, env: process.env, stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: 10_000 });
     return p.exitCode === 0 && ["PRIVATE", "INTERNAL"].includes(p.stdout.toString().trim());
   } catch { return false; }
