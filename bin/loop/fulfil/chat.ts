@@ -17,15 +17,19 @@
 //                                               verified (turn started) or escalates
 //   {"ok":false,"error":"never ready: …"}       failed with the last why after chat_queue_min of waiting
 //                                               on the member itself (not on a pause or an earlier chat)
-// One member's chats go oldest first, one at a time: a later one waits for the earlier to be typed and
-// taken. A paused member's chat stays queued and is never typed. A chat to a non-hub member (not Lead,
-// Thinker or Studio) also appends one line to state/<label>/crew-chat.md, which the squad Lead's next
+// One member's queued chats are typed together: the oldest (the leader) is the only action, and once the
+// member is ready the later ones join it, in id order, as one line (texts joined by a blank line, files in
+// one suffix) until one does not fit (batchOf). A typed batch finishes every chat in it with the same result;
+// the leader's adds `batch: [ids]`, each other one's `with: <leader id>`. A waiting chat that will join says
+// `goes with the earlier message`. chat-now flags the named chat and every earlier open one, so it reaches
+// the leader. A paused member's chat stays queued and is never typed. A chat to a non-hub member (not Lead,
+// Thinker or Studio) also appends one line per chat to state/<label>/crew-chat.md, which the squad Lead's next
 // watch tick shows under CREW CHAT: (bin/commands/watch-ts.ts) — a log line, never mail, so nothing wakes it.
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { failRequest, finishRequest, memberAt, requestActions, type Fulfiller } from "../core/actuator.ts";
 import { limitInt } from "../settings/limits.ts";
-import { memberReady } from "../squad/member-ready.ts";
+import { TYPED_KINDS, memberReady } from "../squad/member-ready.ts";
 import { paused } from "../pause/pause.ts";
 import type { Action } from "../core/plugins.ts";
 import type { Row, Store } from "../core/store.ts";
@@ -36,7 +40,6 @@ import { studioType } from "../squad/studio-send.ts";
 import { STUDIO_MEMBER, sendFailed, sendOk } from "../squad/send-fail.ts";
 import { chatLine } from "../chat/turns.ts";
 import { CHAT_FILES_MAX, FILES_MARK, IMAGES_MARK, chatFileKind, chatFilePath } from "../chat/files.ts";
-import { existsSync } from "node:fs";
 import { redact } from "../chat/redact.ts";
 import { CHAT_MAX, chatProblem } from "../chat/limits.ts";
 
@@ -67,6 +70,36 @@ function crewLog(store: Store, project: string, topic: string, role: string, suf
   appendFileSync(join(store.root, project, "crew-chat.md"), `- ${iso} operator → ${who}: ${Array.from(text.replace(/\s*\n\s*/g, " ↵ ")).slice(0, 200).join("")}${plus(images, "image")}${plus(files, "file")}\n`);
 }
 
+// What one chat request carries.
+const textOf = (p: Row) => String(p.text ?? "").trim();
+const filesOf = (p: Row): unknown[] => (Array.isArray(p.files) ? p.files : []);
+const joinTexts = (texts: string[]) => texts.filter(Boolean).join("\n\n");
+const LOOP_KINDS = TYPED_KINDS.filter((k) => k !== "chat");
+
+// The later open chats that are typed along with `lead`, oldest first. It stops at the first one that does
+// not fit, which waits for the next round: a loop request for the member was filed between the leader and it
+// (never jumped), it is not a sendable chat, or the joined text or file count passes a chat's limits.
+// `usable` (exec) also stops at a file that is not stored any more, so that chat fails on its own as leader.
+function batchOf(store: Store, lead: Row, usable: (name: unknown) => boolean = () => true): Row[] {
+  const out: Row[] = [], id = Number(lead.id), first = parse(lead.payload);
+  const later = store.db.query("SELECT * FROM requests WHERE done_at IS NULL AND kind = 'chat' AND project = ? AND member = ? AND id > ? ORDER BY id").all(lead.project as string, lead.member as string, id) as Row[];
+  if (!later.length) return out;
+  const loop = store.db.query(`SELECT MIN(id) AS id FROM requests WHERE project = ? AND member = ? AND done_at IS NULL AND kind IN (${LOOP_KINDS.map(() => "?").join(", ")}) AND id > ?`)
+    .get(lead.project as string, lead.member as string, ...LOOP_KINDS, id) as { id: number | null };
+  const texts = [textOf(first)];
+  let files = filesOf(first).length;
+  for (const r of later) {
+    const p = parse(r.payload), text = textOf(p), names = filesOf(p);
+    if (loop.id != null && Number(r.id) > loop.id) break;
+    if ((!text && !names.length) || chatProblem(joinTexts([...texts, text])) || files + names.length > CHAT_FILES_MAX || !names.every(usable)) break;
+    texts.push(text); files += names.length; out.push(r);
+  }
+  return out;
+}
+
+// The chat ids whose line is being typed right now. A cancel of one comes too late: its text is in that line.
+const typing = new WeakMap<Store, Set<number>>();
+
 // chat-cancel / chat-now (U4): act on the named chat request of the same project. A chat already done (typed,
 // failed or cancelled) is left alone; the control request says so in its result, and the board answers 409 first.
 function control(a: Action, store: Store, now: number): { done: true; result: string } | { failed: string } {
@@ -80,11 +113,13 @@ function control(a: Action, store: Store, now: number): { done: true; result: st
     finishRequest(store, a, { ok: true, state: "dismissed" }, now);
     return { done: true, result: "dismissed" };
   }
-  if (t.done_at != null) { finishRequest(store, a, { ok: true, state: "already done" }, now); return { done: true, result: "already done" }; }
+  if (t.done_at != null || (a.kind === "chat-cancel" && typing.get(store)?.has(p.chat))) { finishRequest(store, a, { ok: true, state: "already done" }, now); return { done: true, result: "already done" }; }
   if (a.kind === "chat-cancel") {
     finishRequest(store, { ...a, kind: "chat", payload: { request: p.chat } } as Action, { ok: false, state: "cancelled" }, now);
   } else {
-    store.upsert("requests", { id: p.chat }, { payload: JSON.stringify({ ...parse(t.payload), now: true }) });
+    // Every earlier open chat of the member too: the leader's flag is the one that skips the quiet window.
+    const ahead = store.db.query("SELECT id, payload FROM requests WHERE done_at IS NULL AND kind = 'chat' AND project = ? AND member IS ? AND id <= ?").all(a.project, t.member as string | null, p.chat) as Row[];
+    for (const r of ahead) store.upsert("requests", { id: Number(r.id) }, { payload: JSON.stringify({ ...parse(r.payload), now: true }) });
   }
   finishRequest(store, a, { ok: true, state: a.kind === "chat-cancel" ? "cancelled" : "now" }, now);
   return { done: true, result: a.kind };
@@ -96,13 +131,14 @@ const chat: Fulfiller = {
   kinds: ["chat", "chat-cancel", "chat-now", "chat-dismiss"],
 
   run(ctx) {
-    const { store } = ctx, out: Action[] = requestActions(ctx, ["chat-cancel", "chat-now", "chat-dismiss"]), first = new Set<string>();
+    const { store } = ctx, out: Action[] = requestActions(ctx, ["chat-cancel", "chat-now", "chat-dismiss"]), first = new Set<string>(), along = new Set<number>();
     const rows = store.db.query("SELECT * FROM requests WHERE done_at IS NULL AND kind = 'chat' ORDER BY id").all() as Row[];
     for (const r of rows) {
       const id = Number(r.id), project = String(r.project ?? ""), squad = (r.squad as string | null) ?? null, member = (r.member as string | null) ?? null;
       const k = `${project}|${member}`;
-      if (first.has(k)) { queue(store, id, "an earlier message waits"); continue; }
+      if (first.has(k)) { queue(store, id, along.has(id) ? "goes with the earlier message" : "an earlier message waits"); continue; }
       first.add(k);
+      for (const f of batchOf(store, r)) along.add(Number(f.id));
       if (member && squad !== STUDIO_SQUAD && paused(store, { project, squad, member })) { queue(store, id, "paused"); continue; }
       out.push({ project, squad, member, subject: `req:${id}`, kind: "chat", episode: `req:${id}`, payload: { ...parse(r.payload), text: redact(String(parse(r.payload).text ?? "")), request: id } });   // the action and its events never hold a raw secret; exec types the request row's text
     }
@@ -113,7 +149,8 @@ const chat: Fulfiller = {
     if (a.kind !== "chat") return control(a, x.store, x.now);
     const p = payloadOf<"chat">(a), wt = a.member, { store, now } = x, id = p.request ?? null;
     if (id != null && store.get("requests", { id })?.done_at != null) return { done: true, result: "already done" };   // cancelled (or finished) while this action waited
-    const row = parse(id == null ? null : store.get("requests", { id })?.payload);
+    const lead = id == null ? null : store.get("requests", { id });
+    const row = parse(lead?.payload);
     const text = String(row.text ?? p.text ?? "").trim();
     const names: unknown[] = Array.isArray(row.files) ? row.files : Array.isArray(p.files) ? p.files : [];
     if (!wt || (!text && !names.length) || id == null) return { failed: "a chat needs a member, text or files, and its request" };
@@ -141,14 +178,35 @@ const chat: Fulfiller = {
       queue(store, id, ready.why, since);
       return { wait: `queued: ${ready.why}` };
     }
+    // The member is ready: its later queued chats that fit go in the same line.
+    const stored = (n: unknown) => { const f = typeof n === "string" ? chatFilePath(store.root, a.project, a.squad ?? "", n) : null; return !!f && existsSync(f); };
+    const along = lead ? batchOf(store, lead, stored) : [];
+    const texts = [text];
+    for (const r of along) {
+      const q = parse(r.payload);
+      texts.push(textOf(q));
+      for (const n of filesOf(q) as string[]) (chatFileKind(n) === "image" ? paths : docs).push(chatFilePath(store.root, a.project, a.squad ?? "", n)!);
+    }
+    const joined = joinTexts(texts);
     const marks = [paths.length ? `${IMAGES_MARK}${paths.join(", ")}]` : "", docs.length ? `${FILES_MARK}${docs.join(", ")}]` : ""];
-    const line = chatLine([text, ...marks].filter(Boolean).join(" "));
+    const line = chatLine([joined, ...marks].filter(Boolean).join(" "));
+    // Every chat of the batch is done with the one result, in one transaction.
+    const finish = (result: Row) => store.tx(() => {
+      finishRequest(store, a, along.length ? { ...result, batch: [id, ...along.map((r) => Number(r.id))] } : result, now);
+      for (const r of along) finishRequest(store, { ...a, payload: { request: Number(r.id) } } as Action, { ...result, with: id }, now);
+    });
     const seat = x.act.seat(store, a.project, a.squad ?? m?.squad ?? null, `${a.subject}:${a.episode}`, wt, now);
+    const held = typing.get(store) ?? new Set<number>(), ids = [id, ...along.map((r) => Number(r.id))];
+    typing.set(store, held);
+    const whileTyping = async <R>(send: () => Promise<R>): Promise<R> => {
+      for (const i of ids) held.add(i);
+      try { return await send(); } finally { for (const i of ids) held.delete(i); }
+    };
     if (studio) {
       // The Studio's adopted handle only, as poke.ts does: its worktree also holds ds-loop panes and shells.
       const h = studioView(store, a.project)?.member?.handle as string | null;
       if (!h) return { retry: "no Studio terminal adopted" };
-      const r = await studioType(seat, h, line);
+      const r = await whileTyping(() => studioType(seat, h, line));
       if (r.code !== 0) {
         const err = (r.err || r.out || "").trim() || `poke-terminal exit ${r.code}`;
         sendFailed(store, a.project, STUDIO_MEMBER, err, now);
@@ -156,10 +214,10 @@ const chat: Fulfiller = {
         return { retry: `poke-terminal ${h}: not sent: ${err}` };
       }
       sendOk(store, a.project, STUDIO_MEMBER, now);
-      finishRequest(store, a, { ok: true, state: "sent", delivered: "sent" }, now);
+      finish({ ok: true, state: "sent", delivered: "sent" });
       return { done: true, result: "sent" };
     }
-    const r = await x.act.driver(seat, m!.agent).poke(m!, line);
+    const r = await whileTyping(() => x.act.driver(seat, m!.agent).poke(m!, line));
     if (r === "failed") {
       sendFailed(store, a.project, wt, "send failed", now);
       queue(store, id, "send failed", sinceOf(store, id), true);
@@ -167,9 +225,15 @@ const chat: Fulfiller = {
     }
     sendOk(store, a.project, wt, now);
     const delivery = r === "accepted" ? deliver(store, { project: a.project, squad: a.squad ?? m!.squad, member: wt, kind: "chat", text: line, request: id }, now) : null;
-    finishRequest(store, a, { ok: true, state: r === "started" ? "turn started" : "sent", delivered: r, delivery }, now);
+    finish({ ok: true, state: r === "started" ? "turn started" : "sent", delivered: r, delivery });
     if (m!.role && !HUB.has(m!.role)) {
-      try { crewLog(store, a.project, a.squad ?? m!.squad, m!.role, m!.suffix, text, now, paths.length, docs.length); }
+      // One line per chat, so the 200 characters of one never hide the next from the Lead.
+      try {
+        for (const [i, q] of [{ files: names }, ...along.map((r) => parse(r.payload))].entries()) {
+          const own = filesOf(q) as string[], images = own.filter((n) => chatFileKind(n) === "image").length;
+          crewLog(store, a.project, a.squad ?? m!.squad, m!.role, m!.suffix, texts[i], now, images, own.length - images);
+        }
+      }
       catch (e) { store.event("plugin_error", { project: a.project, payload: { plugin: "chat", error: `crew-chat.md: ${e instanceof Error ? e.message : String(e)}` } }); }
     }
     return { done: true, result: r };
