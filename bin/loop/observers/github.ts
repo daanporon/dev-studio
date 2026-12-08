@@ -227,8 +227,8 @@ export function prHealth(pr: any, expected: string[] = [], viewer: Viewer = null
 const judgedChecks = (ctx: any[], expected: string[], base: string[]): any[] => {
   const live = latestRuns(ctx);
   if (live.some((c) => c?.isRequired === true)) return live.filter((c) => c?.isRequired === true || expected.includes(c?.name ?? c?.context ?? ""));
-  const required = [...base, ...expected];
-  if (!required.length) return live;
+  const required = [...base, ...expected], landed = new Set(ctx.filter(notSkipped).map((c) => c?.name ?? c?.context));
+  if (required.every((n) => landed.has(n))) return live;
   return live.map((c) => (isCancelled(c) && !required.includes(c.name ?? "") ? { ...c, status: "PENDING", conclusion: null } : c));
 };
 const isFailed = (c: any): boolean => c?.__typename === "CheckRun"

@@ -208,6 +208,9 @@ describe("cancelled runs and an empty rollup", () => {
     expect(read(pr([run("gate", 1, "CANCELLED")], gate))).toBe("blocked\tchecks-failing\tred");
     expect(read(pr([run("tests", 1, "CANCELLED")], gate), ["tests"])).toBe("blocked\tchecks-failing,required:gate\tred");
     expect(read(pr([run("gate", 1, "CANCELLED", { isRequired: true }), run("other", 2, "CANCELLED")]))).toBe("blocked\tchecks-failing\tred");
+    // once every required and expected context has posted the window is over: a lone cancelled run is failing again
+    expect(read(pr([run("tests", 1, "SUCCESS"), run("PR Features", 2, "CANCELLED")]), ["tests"])).toBe("blocked\tchecks-failing\tred");
+    expect(read(pr([run("tests", 1, "SUCCESS"), run("PR Features", 2, "CANCELLED")]), ["tests", "gate"])).toBe("waiting\tchecks-running,required:gate\tpending");
     // with nothing required, there is no window to wait out: a lone cancelled run is failing as GitHub reads it
     expect(read(pr([run("PR Features", 1, "CANCELLED")]))).toBe("blocked\tchecks-failing\tred");
   });
