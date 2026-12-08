@@ -3031,7 +3031,8 @@ function chatSendLine(x) {
   const m = Math.floor((x.age_s || 0) / 60), age = m < 1 ? "<1 min" : m + " min";
   return (x.failing ? "send failing " + age : x.now ? "send now asked" : "queued " + age) + (x.why ? " · " + x.why : "") + (x.via ? " · via " + x.via : "");
 }
-// Cancel (every queued send) and Send now (the member's oldest queued send, once, never jumping the queue). Cancel asks
+// Cancel (every queued send) and Send now (once, on the member's newest queued send; it flags every earlier one too, and
+// reads Send all now when there are more, since they are typed together; it never jumps a loop message). Cancel asks
 // first. A press that posts disables both until the next load, which it asks for at once; a 409 means the loop already typed it.
 function ChatCtl({ x, project, reload }) {
   const [off, setOff] = useState(false), [msg, setMsg] = useState("");
@@ -3042,7 +3043,7 @@ function ChatCtl({ x, project, reload }) {
     catch (e) { if (e.status === 409) setMsg("already typed"); else { setMsg(String(e.message || e)); setOff(false); } }
     reload();
   };
-  return html`<div class="chat-ctl"><button type="button" class="chat-cbtn chat-cancel" disabled=${off} onClick=${() => go("cancel")}>Cancel</button>${x.first && !x.now ? html`<button type="button" class="chat-cbtn chat-now" disabled=${off} onClick=${() => go("now")}>Send now</button>` : null}${msg && html`<span class="chat-time">${msg}</span>`}</div>`;
+  return html`<div class="chat-ctl"><button type="button" class="chat-cbtn chat-cancel" disabled=${off} onClick=${() => go("cancel")}>Cancel</button>${x.last && !x.now ? html`<button type="button" class="chat-cbtn chat-now" disabled=${off} onClick=${() => go("now")}>${x.all ? "Send all now" : "Send now"}</button>` : null}${msg && html`<span class="chat-time">${msg}</span>`}</div>`;
 }
 // A failed or cancelled send (chat-multiline-send-fails U2): Edit puts its text (and images) back in the member's box;
 // Dismiss files `chat-dismiss`, after which the loop leaves the send out of GET api/chat, on every device.
@@ -3180,7 +3181,9 @@ function chatTools(t) {
 // send (sent, turn started, not taken) is matched to a turn: by text, each turn once, never one more than
 // 60 s before the send was typed. A queued, failed or cancelled one keeps its own row. A delivered send
 // sits among the turns at its typed time (done_at), before the first later turn; the others, and one typed
-// after the newest turn, sit at the bottom.
+// after the newest turn, sit at the bottom. A batch (queued chats typed together) is one turn: its leader
+// (`batch`: the ids) is matched by the joined texts and takes all their files, and the others (`with`) then
+// have no row; a leader that matches no turn leaves each of the batch its own row.
 function chatRows(turns, sends) {
   const norm = (s) => String(s ?? "").replace(/\s+/g, " ").trim(), used = new Set(), rows = [];
   // Newest send first, each taking the newest unclaimed operator turn with its text since then, so a
@@ -3190,14 +3193,18 @@ function chatRows(turns, sends) {
   const order = sends.map((x, k) => [x, k]).sort((p, q) => ((q[0].at ?? 0) - (p[0].at ?? 0)) || (q[1] - p[1])), left = new Set();
   const delivered = (x) => x.state === "sent" || x.state === "turn started" || x.state === "not taken";
   const typedAt = (x) => x.done_at ?? x.at;
+  const byId = new Map(sends.map((x) => [x.id, x]));
   for (const [x] of order) {
+    if (x.with != null && byId.get(x.with)?.batch) continue;   // handled with its leader
+    const group = x.batch ? x.batch.map((id) => byId.get(id)).filter(Boolean) : [x];
+    const text = norm(group.map((y) => y.text).join(" ")), files = group.flatMap((y) => y.files || []), via = group.find((y) => y.via)?.via || null;
     let i = -1;
     const since = typedAt(x);
     for (let k = turns.length - 1; k >= 0 && delivered(x); k--) {
       const t = turns[k];
-      if (!used.has(k) && t.from === "operator" && t.via !== "terminal" && norm(t.text) === norm(x.text) && (t.at == null || since == null || t.at >= since - 60)) { i = k; break; }
+      if (!used.has(k) && t.from === "operator" && t.via !== "terminal" && norm(t.text) === text && (t.at == null || since == null || t.at >= since - 60)) { i = k; break; }
     }
-    if (i >= 0) { used.add(i); if ((x.files && x.files.length) || x.via) pair.set(i, { files: x.files || [], via: x.via || null }); } else left.add(x);
+    if (i >= 0) { used.add(i); if (files.length || via) pair.set(i, { files, via }); } else for (const y of group) left.add(y);
   }
   const oldest = turns.find((t) => t.at != null)?.at;
   const pending = sends.filter((x) => left.has(x)).filter((x) => x.state === "queued" || oldest == null || typedAt(x) == null || typedAt(x) >= oldest);
@@ -3225,7 +3232,7 @@ function chatTurn(r, source, i, imgUrl, ctl, fileBytes) {
     const x = r.send;
     const pics = (x.files || []).filter((f) => !docKind(f.name)), docs = (x.files || []).filter((f) => docKind(f.name));
     return html`<div key=${"s" + x.id} class=${"chat-turn op " + chatTone(x.state, x.failing)}><div class="bubble">${x.text}${pics.length ? html`<${ChatImages} items=${pics} />` : null}${docs.length ? html`<${ChatFiles} items=${docs} />` : null}</div>
-      <span class="chat-time">${chatSendLine(x)}</span>${x.state === "queued" && x.gives_up_at != null ? html`<span class="chat-time chat-giveup">gives up at ${chatTime(x.gives_up_at)}</span>` : null}${x.state === "queued" && ctl ? html`<${ChatCtl} key=${x.id + ":" + (x.now ? 1 : 0) + ":" + (x.first ? 1 : 0)} x=${x} project=${ctl.project} reload=${ctl.reload} />` : null}${(x.state === "failed" || x.state === "cancelled") && ctl && ctl.edit ? html`<${ChatFailCtl} key=${"f" + x.id} x=${x} project=${ctl.project} reload=${ctl.reload} edit=${ctl.edit} />` : null}</div>`;
+      <span class="chat-time">${chatSendLine(x)}</span>${x.state === "queued" && x.gives_up_at != null ? html`<span class="chat-time chat-giveup">gives up at ${chatTime(x.gives_up_at)}</span>` : null}${x.state === "queued" && ctl ? html`<${ChatCtl} key=${x.id + ":" + (x.now ? 1 : 0) + ":" + (x.last ? 1 : 0)} x=${x} project=${ctl.project} reload=${ctl.reload} />` : null}${(x.state === "failed" || x.state === "cancelled") && ctl && ctl.edit ? html`<${ChatFailCtl} key=${"f" + x.id} x=${x} project=${ctl.project} reload=${ctl.reload} edit=${ctl.edit} />` : null}</div>`;
   }
   const t = r.turn, text = String(t.text ?? ""), time = chatTime(t.at);
   if (source === "screen" || t.role === "screen") return html`<div key=${i} class="chat-turn screen"><div class="txt">${text}</div>${time && html`<span class="chat-time">${time}</span>`}</div>`;

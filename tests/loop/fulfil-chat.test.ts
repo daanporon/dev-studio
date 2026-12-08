@@ -190,20 +190,62 @@ describe("chat fulfiller", () => {
     expect(orca.of("poke").length).toBe(0);
   });
 
-  test("two chats go out in order, one per ready window", async () => {
+  test("queued chats to one member are typed together, each done with the same state", async () => {
     const s = imported(), { orca, tick } = rig(s);
-    idleAt(s, B, T);
+    working(s, B, T);
     const one = chat(s, "first"), two = chat(s, "second");
     await tick(T);
-    expect(typed(orca)).toEqual([`${SAYS}first`]);
-    expect(result(s, two)).toEqual({ state: "queued", why: "an earlier message waits" });
-    expect(req(s, one).done_at).toBe(T);
-    working(s, B, T + 5);
-    await tick(T + 5);
-    expect(result(s, two)).toEqual({ state: "queued", why: "busy: working", since: T + 5 });
+    expect(result(s, one)).toEqual({ state: "queued", why: "busy: working", since: T });
+    expect(result(s, two)).toEqual({ state: "queued", why: "goes with the earlier message" });
     idleAt(s, B, T + 200);
     await tick(T + 200);
-    expect(typed(orca)).toEqual([`${SAYS}first`, `${SAYS}second`]);
+    expect(typed(orca)).toEqual([`${SAYS}first\n\nsecond`]);
+    expect([req(s, one).done_at, req(s, two).done_at]).toEqual([T + 200, T + 200]);
+    expect(result(s, one)).toEqual({ ok: true, state: "turn started", delivered: "started", delivery: null, batch: [one, two] });
+    expect(result(s, two)).toEqual({ ok: true, state: "turn started", delivered: "started", delivery: null, with: one });
+    expect(crewLog(s).trim().split("\n").length).toBe(1);
+    expect(crewLog(s)).toContain("first ↵ second");
+  });
+
+  test("three queued chats all go in one batch", async () => {
+    const s = imported(), { orca, tick } = rig(s);
+    idleAt(s, B, T);
+    const ids = [chat(s, "a"), chat(s, "b"), chat(s, "c")];
+    await tick(T);
+    expect(typed(orca)).toEqual([`${SAYS}a\n\nb\n\nc`]);
+    expect(result(s, ids[0]).batch).toEqual(ids);
+  });
+
+  test("a loop message filed between two chats is not jumped", async () => {
+    const s = imported(), { orca, tick } = rig(s);
+    working(s, B, T);
+    const one = chat(s, "first");
+    s.request("poke", { text: "loop says" }, { project: "fx", squad: "demo", member: B });
+    const two = chat(s, "second");
+    await tick(T);
+    expect(result(s, two)).toEqual({ state: "queued", why: "an earlier message waits" });
+    s.db.run("UPDATE requests SET done_at = NULL WHERE kind = 'poke'");   // still waiting when the member is next ready
+    idleAt(s, B, T + 200);
+    await tick(T + 200);
+    expect(typed(orca).filter((l) => String(l).startsWith(SAYS))).toEqual([`${SAYS}first`]);
+    expect(result(s, one).batch).toBeUndefined();
+    expect(req(s, two).done_at).toBeNull();
+  });
+
+  test("the batch stops before a chat that would pass 2000 characters", async () => {
+    const s = imported(), { orca, tick } = rig(s);
+    working(s, B, T);
+    chat(s, "x".repeat(1500));
+    const two = chat(s, "y".repeat(600)), three = chat(s, "short");
+    await tick(T);
+    expect(result(s, two).why).toBe("an earlier message waits");
+    expect(result(s, three).why).toBe("an earlier message waits");
+    idleAt(s, B, T + 200);
+    await tick(T + 200);
+    expect(typed(orca)).toEqual([`${SAYS}${"x".repeat(1500)}`]);
+    idleAt(s, B, T + 400);
+    await tick(T + 400);
+    expect(typed(orca)[1]).toBe(`${SAYS}${"y".repeat(600)}\n\nshort`);
   });
 
   test("a paused member's chat stays queued and is never typed", async () => {
@@ -252,6 +294,19 @@ describe("chat fulfiller", () => {
     expect(orca.of("poke").length).toBe(0);
     expect(result(s, id)).toMatchObject({ ok: true, state: "sent" });
     expect(crewLog(s)).toBe("");
+  });
+
+  test("queued Studio chats are typed together too", async () => {
+    const s = imported(), { orca, tick } = rig(s);
+    s.db.run("UPDATE requests SET done_at = ? WHERE project = 'fx' AND key LIKE 'file:fx/_studio/%'", [T]);
+    s.upsert("members", { project: "fx", squad: "_studio", wt: STUDIO }, { role: "studio", suffix: "", agent: "claude", handle: "term_s1", status: "running", observed_at: T, updated_at: T });
+    s.upsert("observed_terminals", { project: "fx", handle: "term_s1" },
+      { wt: STUDIO, title: "claude", tail: "│ ❯ │\n", tail_at: T - 20, doc: JSON.stringify({ agent: true, identity: "claude", last_output_at: T - 30, unread: 0 }), observed_at: T, gone_at: null });
+    const [one, two] = ["morning", "and the PRs?"].map((text) => Number(s.request("chat", { text, via: "board" }, { project: "fx", squad: "_studio", member: STUDIO }).row.id));
+    await tick(T);
+    expect(orca.of("poke-terminal").map((c) => c.args)).toEqual([["term_s1", `${SAYS}morning\n\nand the PRs?`]]);
+    expect(result(s, one)).toEqual({ ok: true, state: "sent", delivered: "sent", batch: [one, two] });
+    expect(result(s, two)).toEqual({ ok: true, state: "sent", delivered: "sent", with: one });
   });
 
   // A Studio seated and quiet for 10 s, its next poke-terminal calls refused with code 75 `activity: paused`.
@@ -550,6 +605,25 @@ describe("chat with images", () => {
     expect(String(result(s, gone).error)).toContain(`file ${P1} was removed before it was sent`);
   });
 
+  test("a batch carries every chat's files in one suffix and stops before more than 4 or a missing one", async () => {
+    const s = imported(), { orca, tick } = rig(s), p = put(s, N1, N2, M1);
+    working(s, B, T);
+    withFiles(s, "a", [M1, N1]);
+    withFiles(s, "", [N2]);
+    const over = withFiles(s, "c", [N1, N2]);
+    await tick(T);
+    expect(result(s, over).why).toBe("an earlier message waits");
+    idleAt(s, B, T + 100);
+    await tick(T + 100);
+    expect(typed(orca)).toEqual([`${SAYS}a ${MARK}${p(N1)}, ${p(N2)}] ${FMARK}${p(M1)}]`]);
+    expect(req(s, over).done_at).toBeNull();
+    const gone = withFiles(s, "d", [P1]);
+    idleAt(s, B, T + 200);
+    await tick(T + 200);
+    expect(typed(orca)[1]).toBe(`${SAYS}c ${MARK}${p(N1)}, ${p(N2)}]`);
+    expect(req(s, gone).done_at).toBeNull();
+  });
+
   // studio-chat-queued-busy U4: Cancel and Send now.
   const control = (s: Store, kind: "chat-cancel" | "chat-now", chatId: number) =>
     Number(s.request(kind, { chat: chatId }, { project: "fx", squad: "demo", member: B }).row.id);
@@ -606,6 +680,20 @@ describe("chat with images", () => {
     await tick(T + 1);
     await tick(T + 2);
     expect(typed(orca)).toEqual([`${SAYS}plain`]);
+  });
+
+  test("Send now on the newest flags the earlier ones, so the batch skips the quiet window", async () => {
+    const s = imported(), { orca, tick } = rig(s);
+    idleAt(s, B, T);
+    s.upsert("observed_transcripts", { path: "/x/b.jsonl" }, { project: "fx", wt: B, mtime: T - 6, observed_at: T });
+    const one = chat(s, "one"), two = chat(s, "two");
+    await tick(T);
+    expect(typed(orca)).toEqual([]);
+    control(s, "chat-now", two);
+    await tick(T + 1);
+    expect([one, two].map((id) => JSON.parse(String(req(s, id).payload)).now)).toEqual([true, true]);
+    await tick(T + 2);
+    expect(typed(orca)).toEqual([`${SAYS}one\n\ntwo`]);
   });
 
   test("Send now still waits for the screen read, the prompt and a working marker", async () => {
