@@ -807,11 +807,16 @@ The **✕** at the right end of the page's header (on every width, as in the cha
 return to the board, from any section. Esc closes an open dialog first, then the menu drawer,
 then clears the search. On a window narrower than 900px the menu is a drawer: **☰** opens it, and picking a section or
 tapping beside it closes it; the search box then sits on its own full-width line under the header.
+The drawer's top row has its own **✕**, which leaves Settings in one tap.
 
 **Saving.** Once you change a value, a bar at the bottom shows how many changes are unsaved, with **Discard** and
 **Save**; one Save writes the edits of every page. Edits stay while you look at another section, and a dot marks the
 menu entries that have them (red for a refused value, which also keeps its message and is linked from the bar).
-Leaving Settings with unsaved edits asks first, and so does reloading or closing the tab.
+Leaving Settings with unsaved edits asks first, and so does reloading or closing the tab. **Roles** has its own Save,
+shown while a role is edited; its edits also ask before you switch to another section.
+
+**Rows.** A row says **override** when its value is not the default, or names the env var that sets it. A setting tagged
+**per host** is the machine's own: set it on main with `ds host set local <key> <value>`.
 
 **Search.** The box in the menu (in the page header on a window narrower than 900px; `/` focuses it) finds General
 settings from every group by key, meaning, group, value or env var name, and sections by name. You can edit and save
