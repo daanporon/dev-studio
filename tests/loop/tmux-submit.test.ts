@@ -5,7 +5,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { inputBoxHolds, tmuxBackend } from "../../bin/backend/tmux.ts";
+import { hasInputBox, inputBoxHolds, tmuxBackend } from "../../bin/backend/tmux.ts";
 
 const TMUX = Bun.which("tmux"), PY = Bun.which("python3");
 const TUI = join(import.meta.dir, "fixtures", "fake-tui.py");
@@ -35,10 +35,17 @@ if (!TMUX || !PY) {
     if (!t.ok) throw new Error("create failed");
     const id = t.terminal.id;
     await b.call("terminal.send", { id, text: `exec python3 ${TUI} ${busy} ${mode}`, submit: true });
-    for (let i = 0; i < 50; i++) { const r = await b.call("terminal.read", { id, screen: true }); if (r.ok && r.text.includes("> ")) break; await Bun.sleep(100); }
+    await shows(id, hasInputBox);
     return id;
   };
   const screen = async (id: string) => { const r = await b.call("terminal.read", { id, screen: true }); return r.ok ? r.text : ""; };
+  // Waits for the screen itself, never a fixed time: a loaded runner is slow to draw.
+  const shows = async (id: string, ok: (s: string) => boolean) => {
+    const end = Date.now() + 15_000;
+    let s = await screen(id);
+    while (!ok(s) && Date.now() < end) { await Bun.sleep(100); s = await screen(id); }
+    expect(ok(s)).toBe(true);
+  };
 
   describe("a long poke to a slow TUI", () => {
     test("is submitted although the TUI is busy for a while after the paste", async () => {
@@ -58,8 +65,9 @@ if (!TMUX || !PY) {
     }, 30_000);
 
     test("a retry whose text is already in the box presses Enter only", async () => {
-      const id = await start(0.1);
+      const id = await start(0.1, "mark");
       await b.call("terminal.send", { id, text }); // typed, no Enter: the state a failed poke leaves
+      await shows(id, (s) => inputBoxHolds(s, text) && s.includes("ready for keys"));
       const r = await b.call("terminal.send", { id, text, submit: true });
       expect(r.ok).toBe(true);
       const s = await screen(id);
