@@ -435,12 +435,34 @@ check "released unit is ready again" "$hs" "$("$SS" "$h" ready-units)"
 before="$(cat "$h")"
 check "repeated release succeeds" "0" "$("$SS" "$h" set-unit-hold "$hs" off >/dev/null 2>&1; echo $?)"
 check "repeated release leaves JSON unchanged" "$before" "$(cat "$h")"
-for st in dispatched "done" cancelled; do
+check "--pr refuses a planned unit" "1" "$("$SS" "$h" set-unit-hold "$hs" on --why freeze --pr acme/widgets#5 >/dev/null 2>&1; echo $?)"
+for st in "done" cancelled; do
   hand "$h" --arg st "$st" '.units[0].status = $st'
   before="$(cat "$h")"
   check "on refuses $st unit" "1" "$("$SS" "$h" set-unit-hold "$hs" on --why freeze >/dev/null 2>&1; echo $?)"
   check "on refusal leaves $st unit unchanged" "$before" "$(cat "$h")"
 done
+
+# ds-feedback-triage-plan U9. A dispatched unit is held on something outside the squad: running_hold, not hold.
+hand "$h" '.units[0].status = "dispatched"'
+check "running hold needs a reason" "2" "$("$SS" "$h" set-unit-hold "$hs" on >/dev/null 2>&1; echo $?)"
+check "running hold refuses a bad --pr" "2" "$("$SS" "$h" set-unit-hold "$hs" on --why x --pr 'not a pr' >/dev/null 2>&1; echo $?)"
+check "off takes no --pr" "2" "$("$SS" "$h" set-unit-hold "$hs" off --pr acme/widgets#5 >/dev/null 2>&1; echo $?)"
+check "hold a dispatched unit succeeds" "0" "$("$SS" "$h" set-unit-hold "$hs" on --why 'waits on vendor ticket' >/dev/null 2>&1; echo $?)"
+check "running hold records its reason only" "dispatched false {\"why\":\"waits on vendor ticket\"}" "$("$SS" "$h" get | jq -c -r '.units[0] | "\(.status) \(.hold // false) \(.running_hold|tojson)"')"
+before="$(cat "$h")"
+check "same running hold is idempotent" "0" "$("$SS" "$h" set-unit-hold "$hs" on --why 'waits on vendor ticket' >/dev/null 2>&1; echo $?)"
+check "same running hold leaves JSON unchanged" "$before" "$(cat "$h")"
+check "another running hold refuses" "1" "$("$SS" "$h" set-unit-hold "$hs" on --why 'waits on vendor ticket' --pr acme/widgets#5 >/dev/null 2>&1; echo $?)"
+check "running hold refusal keeps the hold" "$before" "$(cat "$h")"
+check "release a running hold" "0" "$("$SS" "$h" set-unit-hold "$hs" off >/dev/null 2>&1; echo $?)"
+check "release drops running_hold" "false dispatched" "$("$SS" "$h" get | jq -r '.units[0] | "\(has("running_hold")) \(.status)"')"
+check "a PR URL is stored as owner/repo#n" "acme/widgets#17" "$("$SS" "$h" set-unit-hold "$hs" on --why 'upstream fix' --pr https://github.com/acme/widgets/pull/17 >/dev/null 2>&1; "$SS" "$h" get | jq -r '.units[0].running_hold.pr')"
+"$SS" "$h" set-unit-status "$hs" "done" --no-pr >/dev/null
+check "leaving dispatched drops the running hold" "false" "$("$SS" "$h" get | jq -r '.units[0] | has("running_hold")')"
+hand "$h" '.units[0].status = "dispatched" | .units[0].hold = true | .units[0].hold_reason = "operator freeze"'
+"$SS" "$h" set-unit-hold "$hs" on --why 'outside PR' --pr acme/widgets#9 >/dev/null 2>&1
+check "off on a dispatched unit releases the running hold first" "true false" "$("$SS" "$h" set-unit-hold "$hs" off >/dev/null 2>&1; "$SS" "$h" get | jq -r '.units[0] | "\(.hold) \(has("running_hold"))"')"
 "$SS" "$h" add-unit parked --hold >/dev/null 2>&1
 before="$(cat "$h")"
 check "on refuses parked hold" "1" "$("$SS" "$h" set-unit-hold parked on --why freeze >/dev/null 2>&1; echo $?)"
