@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { scan } from "../../bin/backend/orca.ts";
 
 /** The quadratic scan this replaced, kept as the reference for small inputs. */
@@ -35,9 +35,15 @@ test("scan reads ten 500KB documents in one pass", () => {
   const doc = JSON.stringify({ result: { workers: Array.from({ length: 5000 }, (_, i) => ({ dispatchId: `d${i}`, note: "x".repeat(80), q: '"{}' })) } });
   expect(doc.length).toBeGreaterThan(450_000);
   const text = Array(10).fill(doc).join("\n");
-  const t0 = performance.now();
-  const s = scan(text);
-  expect(performance.now() - t0).toBeLessThan(200);
+  // Work, not wall clock (a loaded runner is slow): one try at the whole text, then each document once.
+  // A scan that searches for each document's end by parsing makes far more calls than that.
+  const parse = JSON.parse;
+  let calls = 0, chars = 0;
+  const spy = spyOn(JSON, "parse").mockImplementation((t: string) => { calls++; chars += t.length; return parse(t); });
+  let s: ReturnType<typeof scan>;
+  try { s = scan(text); } finally { spy.mockRestore(); }
+  expect(calls).toBe(11);
+  expect(chars).toBeLessThanOrEqual(2 * text.length);
   expect(s.bad).toBe(false);
   expect(s.vals.length).toBe(10);
 });
