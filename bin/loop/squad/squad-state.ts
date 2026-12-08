@@ -33,6 +33,7 @@ import { proposalFieldError, topicOk } from "./start-rules.ts";
 import { fileProjectProposal, proposalTarget } from "./project-proposals.ts";
 import { PlanLineError, UNIT_LINE, leadingTicket, linksProblem, parsePlanLine, slugHasTicket, type PlanUnit, type UnitText } from "./plan-lines.ts";
 import { limit } from "../settings/limits.ts";
+import { holdOf, prRef } from "./running-hold.ts";
 import { parseMember, whoAmI } from "../core/whoami.ts";
 
 const DEFAULT = '{"task_id":null,"run_id":null,"lead_wt":null,"members":[],"worktrees":[],"units":[],"leftovers":[],"devenv":null,"cleanup":[],"assignments":[],"repo":null,"host":null,"framing":null,"start":null,"type":"feature","autonomy":"checkpoints","status":"running","waiting_on_you":[],"lfg_assumptions":[],"approved_plans":[],"proposed_squads":[]}';
@@ -64,7 +65,7 @@ const USAGE = `usage: squad-state.sh <file> <command> [args]
   unit-tier        <slug>    (prints the unit's Builder tier; untagged or unknown = hard)
   set-unit-tier    <slug> <standard|hard>    (standard -> hard also marks it escalated)
   ready-units         (planned, non-held units whose deps and ext deps are all satisfied and not waiting — dispatchable now; a dep on a cancelled unit counts when its work landed elsewhere, see cancel-unit)
-  set-unit-hold    <slug> on|off [--why <text>]    (on requires a reason and a planned unit; off releases only a reasoned hold)
+  set-unit-hold    <slug> on|off [--why <text>] [--pr <owner/repo#n>]    (on requires a reason; a planned unit is frozen, a dispatched one waits on something outside the squad and gets no pokes until off, or until --pr merges; off releases only a reasoned hold)
   set-unit-urgent  <slug> on|off [--why <text>]    (on marks a planned or dispatched unit urgent — its Builder starts next, even at max_builders; refused on done or cancelled; off releases it)
   set-unit-wait    <slug> <epoch>    (no account/model free: hold the unit until then; "" clears)
   set-unit-status  <slug> <planned|dispatched|done> [builder_worktree_id] [--no-pr]   (refuses done/dispatched on a cancelled unit — set it planned to revive it, which clears the cancel fields; refuses done without a recorded PR unless --no-pr, and on the loop's store refuses done while the recorded PR is not observed MERGED — the loop marks it done on the merge)
@@ -929,16 +930,33 @@ function main(argv: string[]): void {
       need(2);
       const mode = a[1];
       if (!["on", "off"].includes(mode)) die(2, "squad-state: set-unit-hold: want on|off");
-      let why = "";
+      let why = "", prArg = "";
       for (let i = 2; i < a.length; i++) {
-        if (a[i] !== "--why") usage();
-        why = value(i++, "squad-state: set-unit-hold: --why needs text");
+        if (a[i] === "--why") why = value(i++, "squad-state: set-unit-hold: --why needs text");
+        else if (a[i] === "--pr" && mode === "on") prArg = value(i++, "squad-state: set-unit-hold: --pr needs <owner/repo#n> or a PR URL");
+        else usage();
       }
       if (mode === "on" && !why.trim()) die(2, "squad-state: set-unit-hold on requires --why <text>");
+      const pr = prArg === "" ? null : prRef(prArg);
+      if (prArg !== "" && pr === null) die(2, `squad-state: set-unit-hold: --pr wants <owner/repo#n> or a GitHub PR URL (got '${prArg}')`);
       return set((d) => {
         const u = firstUnit(unitsOf(d), a[0]);
         if (!u) die(1, `squad-state: unit '${a[0]}' not found`);
-        if (mode === "on" && u.status !== "planned") die(1, `squad-state: set-unit-hold on requires a planned unit (slug '${a[0]}')`);
+        // U9: a started unit is held on something outside the squad (running-hold.ts): its own field, so a
+        // planned hold the Lead dispatched past keeps its meaning. off on a dispatched unit releases this hold
+        // first; one with only the planned flag falls through to the rules below.
+        const held = holdOf(u);
+        if (u.status === "dispatched" && (mode === "on" || held)) {
+          if (mode === "off") { units(d, (x) => { const n = { ...x }; delete n.running_hold; return n; }); return; }
+          if (held) {
+            if (held.why === why && (held.pr ?? null) === pr) die(0);
+            die(1, `squad-state: unit '${a[0]}' is already held (${interp(held.why)}) — set-unit-hold ${a[0]} off first`);
+          }
+          units(d, (x) => ({ ...x, running_hold: { why, ...(pr ? { pr } : {}) } }));
+          return;
+        }
+        if (pr !== null) die(1, `squad-state: set-unit-hold --pr is for a dispatched unit (slug '${a[0]}' is ${alt(u.status, "planned")})`);
+        if (mode === "on" && u.status !== "planned") die(1, `squad-state: set-unit-hold on requires a planned or dispatched unit (slug '${a[0]}')`);
         if (u.hold && !u.hold_reason) {
           if (mode === "off" && (u.hold_by === "plan" || (alt(u.hold_by, "") === "" && alt(u.plan_unit, "") !== ""))) die(1, `squad-state: '${a[0]}' is a plan hold — drop HELD from its line in ${alt(u.plan, "its plan")} and re-run register-plan after approval (approve-handoff.sh)`);
           die(1, "squad-state: hold has no reason — promote with set-unit-status … dispatched / add-role … builder at triage (conventions/state.md)");
@@ -1027,6 +1045,8 @@ function main(argv: string[]): void {
             if (m) clearCancellationWish(b.store, m, a[0]);
           }
           if (st === "dispatched") delete n.wait_until;
+          // U9: a running hold belongs to the dispatch it was put on: a unit leaving dispatched drops it.
+          if (st !== "dispatched" || u.status !== "dispatched") delete n.running_hold;
           if (st === "planned") for (const k of ["superseded_by", "cancel_reason", "cancelled_at", "into_merged"]) delete n[k];
           if (bwt !== "") n.builder_wt = bwt;
           return n;

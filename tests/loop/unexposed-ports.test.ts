@@ -1,6 +1,7 @@
-// unexposed-ports.test.ts — exposed-cleanup U3: a port a member listens on that no `ds expose` entry of its
-// squad covers, for expose_warn_min minutes, is named to that member once in a message row; covered ports
-// (an entry's URL port or its --ports), young ports, a done squad and expose_warn_min 0 give nothing.
+// unexposed-ports.test.ts — exposed-cleanup U3: a port a member listens on that no `ds expose` entry
+// covers, for expose_warn_min minutes, is named to that member once in a message row; covered ports
+// (the URL port or --ports of any open entry of the project, or the --ports of a `down` one of the squad;
+// the host's Lavish and board ports), young ports, a done squad and expose_warn_min 0 give nothing.
 import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -111,4 +112,42 @@ test("suggested names are names ds expose accepts", () => {
   expect(suggestName("node", 3000)).toBe("node-3000");
   expect(suggestName("(sd-pam)", 1)).toBe("sd-pam--1");
   expect(suggestName("", 9)).toBe("port-9");
+});
+
+test("another squad's open entry covers its ports; a down entry covers only its own squad's", () => {
+  const f = fixture();
+  f.member("r::/w/b", "builder", "u3");
+  f.listen("r::/w/b", [{ port: 25207, since: T0 }, { port: 25237, since: T0 }, { port: 6000, since: T0 }, { port: 6001, since: T0 }]);
+  const entry = (squad: string, port: number, ports: number[], gone_why: string | null) =>
+    f.s.upsert("exposed", { project: "p", squad, owner_wt: "r::/w/x", name: `e${port}`, gone_at: gone_why ? T0 : null },
+      { role: "builder", url: `http://127.0.0.1:${port}`, scope: "member", ports: JSON.stringify(ports), gone_why, updated_at: 1 });
+  entry("other", 7001, [25207], null);
+  entry("t", 7002, [25237], "down");
+  entry("other", 7003, [6000], "down");
+  entry("t", 7004, [6001], "unexposed");
+  f.listen("r::/w/b", [25207, 25237, 6000, 6001, 7002].map((port) => ({ port, since: T0 })));   // 7002: the down URL's own port
+  expect(unexposedPorts(f.s.db, "p", "t", T0 + 3600, 5).map((u) => u.port)).toEqual([6000, 6001, 7002]);
+});
+
+const lavishPort = process.env.LAVISH_AXI_PORT;
+afterEach(() => { if (lavishPort === undefined) delete process.env.LAVISH_AXI_PORT; else process.env.LAVISH_AXI_PORT = lavishPort; });
+
+test("LAVISH_AXI_PORT moves the Lavish port that is skipped", () => {
+  process.env.LAVISH_AXI_PORT = "5000";
+  const f = fixture();
+  f.member("r::/w/b", "thinker");
+  f.listen("r::/w/b", [{ port: 4387, since: T0 }, { port: 5000, since: T0 }]);
+  expect(unexposedPorts(f.s.db, "p", "t", T0 + 3600, 5).map((u) => u.port)).toEqual([4387]);
+});
+
+test("the host's Lavish server and running boards are nobody's to expose", () => {
+  delete process.env.LAVISH_AXI_PORT;
+  const f = fixture();
+  f.member("r::/w/b", "thinker");
+  f.listen("r::/w/b", [4387, 4999, 8100, 8101].map((port) => ({ port, since: T0 })));
+  f.s.upsert("observed_sessions", { project: "q", file: "/w/page.html" }, { url: "http://host.example:4999/session/a", status: "open", observed_at: 1 });
+  f.s.upsert("services", { name: "board", project: "", topic: "" }, { port: 8100, status: "running", observed_at: 1, updated_at: 1 });
+  f.s.upsert("services", { name: "board", project: "q", topic: "" }, { port: 8101, status: "stopped", observed_at: 1, updated_at: 1 });
+  f.run(T0 + 3600);
+  expect(f.msgs().map((m) => m.subject)).toEqual(["Not exposed: port 8101"]);
 });

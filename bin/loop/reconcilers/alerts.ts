@@ -41,6 +41,9 @@
 //            `questions_dropped` card or a `Stop command failed` card.
 //   Work left after retire (kind `work_left`, ds-feedback-triage-plan U5, fulfil/close.ts) is gone once its worktree
 //            (`wt`) is no longer among the squad doc's leftovers.
+//   Leftover cannot be removed (kind `leftover_stuck`, ds-feedback-triage-plan U15, fulfil/worktree.ts) is gone once its
+//            worktree left the squad doc's leftovers or changed (the `leftover-refused` row no longer holds its `sig`);
+//            a closed squad's stays.
 //   Lifecycle failed       (squad form, "The loop could not make the <want> squad <topic>: …") is gone once the
 //            squad row is gone, its `want` is no longer the one named, or its `status` equals it.
 //   U67, Restart failed    one card per member (fulfil/request.ts giveUp, kind restart_failed, its member's
@@ -491,7 +494,7 @@ function requestMoot(store: Store, project: string, subject: string): string | n
 // failed late stop, which stays because something may still be listening. A refusal card keeps its own rule, which also ends its refusals row.
 function archivedCard(store: Store, project: string, a: Row): boolean {
   const squad = typeof a.squad === "string" ? a.squad : "";
-  if (!squad || a.kind === REFUSAL_KIND || a.kind === "questions_dropped" || debriefTopic(a) !== null || /(^|[ :·])Stop command failed$/.test(String(a.title ?? ""))) return false;
+  if (!squad || a.kind === REFUSAL_KIND || a.kind === "questions_dropped" || a.kind === "leftover_stuck" || debriefTopic(a) !== null || /(^|[ :·])Stop command failed$/.test(String(a.title ?? ""))) return false;
   const sq = store.db.query("SELECT status, want, want_result FROM squads WHERE project = ? AND topic = ? ORDER BY id DESC").get(project, squad) as Row | null;
   return !!sq && (sq.status === "closed" || (sq.want === "gone" && String(sq.want_result ?? "").startsWith("done")));
 }
@@ -540,11 +543,13 @@ export function alertGone(store: Store, project: string, a: Row, now = Math.floo
   }
   if (a.kind === PERMISSION_KIND) return permissionGone(store, project, a);
   // ds-feedback-triage-plan U5: Work left after retire (fulfil/close.ts) clears once its leftover left the squad doc.
-  if (a.kind === "work_left") {
+  if (a.kind === "work_left" || a.kind === "leftover_stuck") {
     const doc = store.db.query("SELECT doc FROM squads WHERE project = ? AND topic = ? ORDER BY id DESC").get(project, String(a.squad ?? "")) as { doc: string | null } | null;
     let left: Row[] = [];
     try { left = JSON.parse(String(doc?.doc ?? "{}")).leftovers ?? []; } catch { /* unreadable: keep the card */ return false; }
-    return Array.isArray(left) && left.some((l) => l?.wt === a.wt) ? false : "the leftover worktree is gone";
+    if (!Array.isArray(left) || !left.some((l) => l?.wt === a.wt)) return "the leftover worktree is gone";
+    if (a.kind === "work_left") return false;
+    return store.get("episodes", { project, subject: String(a.wt), kind: "leftover-refused" })?.state === a.sig ? false : "the leftover worktree changed";
   }
   // U4: the loop no longer raises Loop-stalled cards; the board's loop line shows restarts.
   if (/^loop-stall-\d+$/.test(id)) return "loop stalls are shown on the board's loop line now";
