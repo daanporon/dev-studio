@@ -1514,6 +1514,15 @@ jt "U4: after a clear the account row is plain"       "$TMP/cr2.json" '.accounts
 jt "U4: after a clear the account is free again"      "$TMP/cr2.json" '.accounts_summary | .free == 2 and .credits == []'
 eq "U4 page: the account row links the billing page" "$(grep -cF 'href=${c.link} target="_blank"' "$ROOT/web/board.html")" "1"
 
+# expiring-reset-auto-use U2: the heads-up card of a reset (reconcilers/reset-card.ts files it) is Needs-you
+# at once, with Use now and Skip.
+"$ROOT/bin/lib/alerts.sh" "$CRA" add loop-reset.card_claude_work-x "work: free reset expires Thu 10 Dec 23:00" \
+  "The free reset \"monthly\" of claude account work, which refills weekly, expires Thu 10 Dec 23:00." \
+  "" "" '{"kind":"reset_expiring","options":["Use now","Skip"],"reset":{"agent":"claude","account":"work","grant":"g1","use_by":1796940000}}' >/dev/null
+HOSTST="$TMP/stcr" mkdb "$LBL"; render "$LBL" --json > "$TMP/rs.json"
+jt "reset U2: one Needs-you card at once"             "$TMP/rs.json" '[.needs_you[] | select(.id=="loop-reset.card_claude_work-x")] | length == 1 and (.[0].title == "work: free reset expires Thu 10 Dec 23:00")'
+jt "reset U2: the card offers Use now and Skip"       "$TMP/rs.json" '[.needs_you[] | select(.id=="loop-reset.card_claude_work-x")][0] | [.choices[].label] == ["Use now","Skip"]'
+"$ROOT/bin/lib/alerts.sh" "$CRA" resolve loop-reset.card_claude_work-x >/dev/null
 # claude-login-ended U3: a login-ended card (login-card.ts files it) is Needs-you at once, with its two
 # answers; resolving it takes it away.
 "$ROOT/bin/lib/alerts.sh" "$CRA" add loop-login.card_claude_work-x "work: login ended" \

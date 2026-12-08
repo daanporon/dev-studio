@@ -8,6 +8,7 @@
 // client list. An `mcp:*` via is refused what only the board may do: a safety-check (permission) prompt, an
 // `lfg` start, attached files and a backend choice.
 import type { Row, Store } from "../loop/core/store.ts";
+import { cardGrant, useRefused, USE_NOW } from "../loop/capacity/reset-card.ts";
 import { AUTONOMIES, SQUAD_TYPES, STARTS, TOPIC_RULE, briefError, topicOk } from "../loop/squad/start-rules.ts";
 import { answer as answerQuestion, operatorVia, pressRefused, type Via } from "../loop/messages/questions.ts";
 import { isHidden } from "../loop/chat/permission.ts";
@@ -86,6 +87,12 @@ export function answerCore(s: Store, b: any, via: string): Row {
   if (topic === "_studio") {
     if (!one(s, "SELECT 1 FROM observed_alerts WHERE project = ? AND id = ?", project, id) || pendingReq(s, "dismiss", project, null, "id", id))
       no(409, `alert ${id} is not open (already dismissed?)`);
+    // An MCP client sees no toast: a reset card's Use now that cannot run is refused here, and the card stays.
+    if (isMcp(via) && ans.trim().toLowerCase() === USE_NOW.toLowerCase()) {
+      const reset = cardGrant(JSON.parse(String(one(s, "SELECT doc FROM observed_alerts WHERE project = ? AND id = ?", project, id)?.doc ?? "{}")));
+      const why = reset && useRefused(s, reset, Math.floor(Date.now() / 1000));
+      if (why) no(409, `free reset not used: ${why}`);
+    }
     // U264: the answer goes along; only the card's own suggestion ("move it") approves a Studio move.
     return file(s, "dismiss", { id, ...(ans ? { answer: ans } : {}) }, via, { project });
   }
