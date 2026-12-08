@@ -175,7 +175,11 @@ board, "the orchestrator" or the ticket writer is your squad's Thinker, your "fi
       runs on another trigger and will never post), `orch.sh ask` the Lead instead of looping.
    4. Stay at your prompt until the merge. If the loop pokes you about a PR change or a stale PR, fix
       it, push, and stop at your prompt. Any new commit on the PR (including a base merge)
-      means re-running each repo step whose result is bound to the commit (and `review-unit.sh` after bringing in a moved base). Don't send worker_done again.
+      means re-running each repo step whose result is bound to the commit (and `review-unit.sh` after bringing in a moved base). Don't send worker_done by hand.
+      The loop merges only a head you finished, with no work sent to you since: after a new push, or a message
+      from your Lead or the operator that came after your finish, it holds the merge and pokes you to run
+      `finish-unit.sh` again once the PR is merge-ready (do the work first; if the message asks nothing of the PR, run it at once).
+      finish-unit.sh refuses when your checkout is not the PR's head (the loop or a bot pushed to it): `git pull --no-rebase`, then re-run.
    5. If a blocker isn't yours to fix (changes requested, a check broken on main), `orch.sh ask`
       the Lead instead of changing code, and stay at your prompt. A review thread you answered with
       a tagged reply (`<!-- ds:reply fixed -->` or `<!-- ds:reply disputed -->`) is not yours any more:

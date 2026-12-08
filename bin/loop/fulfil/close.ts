@@ -5,8 +5,9 @@
 //           member is never restarted.
 //   remove  (archived/suspended only) no agent (decide.ts reality() reads none) and a worktree: close its terminals, remove
 //           the worktree when clean and pushed, otherwise record a leftover in the squad
-//           doc (close-role.sh's mechanics); then prune the roster (status gone). The PR is
-//           never touched. A cancelled Builder is cancel.ts's, never this fulfiller's.
+//           doc (close-role.sh's mechanics); then prune the roster (status gone).
+//           ds-feedback-triage-plan U5: a unit Builder's tree kept for uncommitted or unpushed work also gets a
+//           `work_left` card and a loop message to its Lead (workLeft). The PR is never touched. A cancelled Builder is cancel.ts's, never this fulfiller's.
 //           Before any of that (lavish-docs-not-stored U3, io/rescue.ts) its review pages and working
 //           notes are copied to state/<label>/pages/<topic>/rescued/<role[-suffix]>/, kept or removed
 //           alike; a copy that fails keeps the worktree as a leftover (`rescue failed: <why>`).
@@ -19,7 +20,8 @@
 // finished unit's member that is `working` only through background tasks (its turn has ended: no
 // foreground tool call open): that one is closed. An unreadable transcript counts as busy.
 import { existsSync } from "node:fs";
-import { memberOf, type Exec, type Fulfiller, type Result } from "../core/actuator.ts";
+import { alert, memberOf, type Exec, type Fulfiller, type Result } from "../core/actuator.ts";
+import { sendMessage } from "../messages/messages.ts";
 import { effective } from "../pause/pause.ts";
 import { isCancel, reality } from "../core/decide.ts";
 import { view } from "../squad/member-state.ts";
@@ -91,6 +93,26 @@ function recordLeftover(store: Store, r: Row, wt: string, path: string, branch: 
   store.event("leftover_recorded", { project: String(r.project), squad: String(r.squad), member: wt, payload: { wt, path, branch, reason, waits_on: null, ...extra } });
 }
 
+// ds-feedback-triage-plan U5: a unit's Builder retired with work its PR does not hold (uncommitted files or commits on
+// no remote) gets a card and a message to the Lead, not only the board's leftover line: the Lead decides whether the
+// work goes in a follow-up unit. The worktree stays (the leftover above); the card (kind `work_left`) clears once the
+// leftover is gone from the squad doc (alerts.ts alertGone).
+export const WORK_LEFT = "work_left";
+async function workLeft(x: Exec, r: Row, wt: string, path: string, branch: string, files: string[], dirty: number, unpushed: number): Promise<void> {
+  const { store, now: at } = x, project = String(r.project), squad = String(r.squad);
+  const unit = r.role === "builder" && r.suffix ? store.get("units", { project, squad, slug: r.suffix }) : null;
+  if (!unit) return;
+  const slug = String(unit.slug), what = [dirty ? `${dirty} uncommitted file${dirty === 1 ? "" : "s"}` : "", unpushed ? `${unpushed} unpushed commit${unpushed === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ");
+  const list = files.slice(0, 10).join(", ") + (files.length > 10 ? `, and ${files.length - 10} more` : "");
+  const body = `The Builder of unit ${slug} (status ${unit.status ?? "?"}) was retired with ${what} its PR does not hold, in ${path}${branch ? ` (branch ${branch})` : ""}${list ? `: ${list}` : ""}. ` +
+    `The loop kept the worktree. Look at the work and open a follow-up unit for what should land, or drop it; the board's leftover goes once the worktree is removed.`;
+  sendMessage(store, { to: { project, squad, role: "lead", suffix: "" }, from: { project, squad, role: "loop", suffix: "", member: null },
+    subject: `Work left after retire: ${slug}`, body, key: `work-left:${squad}/${slug}:${wt}` }, at);
+  await alert(store, project, `work-left.${squad}.${slug}`, `work-left:${wt}`, body,
+    { title: "Work left after retire", option: "Seen", why: "the work is in no PR; the worktree stays until it is dealt with",
+      fields: { kind: WORK_LEFT, squad, unit: slug, wt }, who: { squad, member: wt, unit: slug } });
+}
+
 async function remove(a: Action, x: Exec, r: Row): Promise<Result> {
   const { store, now: at } = x, wt = String(r.wt ?? "");
   const suspended = view(store, r) === "suspended";
@@ -142,6 +164,7 @@ async function remove(a: Action, x: Exec, r: Row): Promise<Result> {
     if (dirty > 0 || unpushed > 0) {
       const reason = `kept: ${dirty} uncommitted, ${unpushed} unpushed`;
       recordLeftover(store, r, wt, path, branch || "unknown", tidied ? `${reason} (after cleanup_on_close)` : reason, files, dirty, unpushed, extra);
+      await workLeft(x, r, wt, path, branch, files, dirty, unpushed);
       finish("leftover kept");
       return { done: true, result: dirty > 0 ? "left: dirty" : "left: unpushed" };
     }
