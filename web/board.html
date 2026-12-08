@@ -1744,7 +1744,9 @@ const resetsSummary = (r) => r.count + (r.first_use_by != null ? " · first by "
 // U5: the row keeps one short line (summary + a marker for a use in the last hour); grants and Use live in AccountDetail.
 function ResetsCell({ a }) {
   const r = a.resets, st = r && r.state, last = a.reset_last, pend = a.reset_pending;
-  const mark = pend ? html`<span class="rlast" title=${pend.queued ? "queued: runs when the project resumes" : "a free reset is being used"}> · using…</span>` : last && html`<span class=${"rlast" + (last.outcome === "failed" ? " bad" : "")} title=${resetOutcome(last.outcome) + (last.detail ? " · " + last.detail : "")}> · ${last.outcome === "failed" ? "!" : (last.outcome === "skipped" ? "skipped " : "used ") + clockOf(last.at)}</span>`;
+  // a skipped use of a grant whose line below already reads "skipped" adds no marker.
+  const twice = st === "reported" && r.count > 0 && last && last.outcome === "skipped" && (r.grants || []).some((g) => g.id === last.grant && g.auto === "skipped");
+  const mark = pend ? html`<span class="rlast" title=${pend.queued ? "queued: runs when the project resumes" : "a free reset is being used"}> · using…</span>` : last && !twice && html`<span class=${"rlast" + (last.outcome === "failed" ? " bad" : "")} title=${resetOutcome(last.outcome) + (last.detail ? " · " + last.detail : "")}> · ${last.outcome === "failed" ? "!" : (last.outcome === "skipped" ? "skipped " : "used ") + clockOf(last.at)}</span>`;
   if (st === "not_reported") return html`<div class="frs unk" title="this provider does not report free resets">not reported${mark}</div>`;
   if (st !== "reported") return html`<div class="frs unk" title=${"free resets unknown" + (r && r.reason ? " (" + r.reason + ")" : "")}>?${mark}</div>`;
   if (!r.count) return html`<div class="frs" title="the provider reports no free resets">0${mark}</div>`;
