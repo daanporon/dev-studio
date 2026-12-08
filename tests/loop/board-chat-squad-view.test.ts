@@ -728,3 +728,30 @@ test("a long squad switch menu is capped and scrolls, + Start squad stays in vie
     expect(t.$(".chat-sqmenu").lastElementChild.textContent).toBe("+ Start squad");
   } finally { await t.close(); }
 });
+
+test("the column and the ▾ menu list a proposed squad; a click opens its card over the chat and keeps the shown squad", async () => {
+  const proposal = { proposal_id: 7, topic: "epsilon", from: "thinker", framing: "the epsilon brief", repo_ok: true };
+  const row = { squad: "beta", label: "fixture", kind: "approval", from: "thinker", id: null, proposal_id: 7, text: "Proposed squad: epsilon",
+    title: "Start squad epsilon?", titled: true, choices: [], options: [], command: null, proposal };
+  const t = await open({}, {}, { needs_you: [row] });
+  const card = () => t.$(".modal:not(.chat-modal) .tabs")?.closest(".mbox").querySelector(".prop-brief") ?? null;
+  try {
+    await t.squadChat("alpha");
+    await t.click(t.$(".chat-fullbtn"));
+    expect(t.$(".chat-side .chat-proph").textContent).toBe("Proposed");
+    expect(t.column().map((x) => x.querySelector(".chat-swlabel").textContent)).toEqual(["Studio", "alpha", "beta", "epsilon"]);
+    await t.click(t.$(".chat-side .chat-prop"));
+    expect((await t.until(() => card(), "the proposal card")).textContent).toContain("the epsilon brief");
+    expect(t.column().map((x) => x.getAttribute("aria-current"))).toEqual([null, "true", null, null]);
+    await t.key("Escape");
+    expect(card()).toBeNull();
+    await t.click(t.$(".chat-sqbtn"));
+    const items = t.all(".chat-sqmenu > button");
+    expect(items.map((x) => x.querySelector(".chat-swlabel").textContent)).toEqual(["Studio", "alpha", "beta", "epsilon", "+ Start squad"]);
+    expect(items[3].getAttribute("role")).toBe("menuitem");
+    await t.click(items[3]);
+    expect(t.$(".chat-sqmenu")).toBeNull();
+    expect(await t.until(() => card(), "the proposal card")).not.toBeNull();
+    expect(t.$(".chat-modal")).not.toBeNull();
+  } finally { await t.close(); }
+});
