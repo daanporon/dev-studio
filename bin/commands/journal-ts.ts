@@ -1,7 +1,8 @@
 // ds journal-ts — a standing agent's journal (U222): what bin/role/journal.sh runs.
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { ROOT, dsLabel, writeOut } from "../lib/shared";
+import { ROOT, dsLabel, writeErr, writeOut } from "../lib/shared";
+import { dbPath, openReadOnly } from "../loop/core/store.ts";
 
 export const help = `<project> <topic|studio> <role[-suffix]> add <decision|keep> "<text>" "<why>" | briefing | path — a standing agent's journal (journal.sh)`;
 
@@ -9,6 +10,36 @@ const USAGE = `usage: journal.sh <project> <topic|studio> <role[-suffix]> add <d
 
 export const journalFile = (stateRoot: string, label: string, topic: string, role: string): string =>
   join(stateRoot, label, "journals", topic === "studio" ? "studio.md" : `${topic}-${role}.md`);
+
+const ANSWERED_SHOWN = 5, ANSWER_MAX = 200;
+
+/** The role's own operator questions that are answered: the latest few, and every one answered after `since`
+ *  (its newest checkpoint, epoch seconds), so a journaled "raise this ask" step is seen to be stale. */
+export function answeredLines(stateRoot: string, label: string, topic: string, role: string, since: number | null): string[] {
+  if (!existsSync(dbPath(stateRoot))) return [];
+  try {
+    const s = openReadOnly(stateRoot);
+    try {
+      // Newest row per id: a re-asked id that is open again is not answered. Picker mirrors are no asks.
+      const rows = s.db.query(`SELECT id, title, answer, answered_via, answered_at, status, MAX(seq) FROM questions
+        WHERE project = ? AND squad = ? AND asker = ? AND id NOT LIKE 'picker-%' GROUP BY id ORDER BY answered_at DESC, seq DESC`)
+        .all(label, topic === "studio" ? "_studio" : topic, role) as Record<string, any>[];
+      const shown = rows.filter((r) => r.status === "answered").filter((r, i) => i < ANSWERED_SHOWN || (since != null && r.answered_at > since));
+      if (!shown.length) return [];
+      const fold = (v: unknown) => String(v ?? "").replace(/\s+/g, " ").trim();
+      return ["your operator questions that are already answered (a step that says to raise or await one is stale):",
+        ...shown.map((r) => {
+          const day = r.answered_at ? ` ${new Date(r.answered_at * 1000).toISOString().slice(0, 10)}` : "";
+          const fresh = since != null && r.answered_at > since ? " (since your last checkpoint)" : "";
+          const answer = fold(r.answer);
+          return `  ${r.id} answered${day}${r.answered_via ? ` via ${r.answered_via}` : ""}${fresh}: ${fold(r.title)} → ${answer.length > ANSWER_MAX ? `${answer.slice(0, ANSWER_MAX)}…` : answer}`;
+        })];
+    } finally { s.close(); }
+  } catch (e: any) {
+    writeErr(`journal: could not read your answered questions (${e?.message ?? e})\n`);
+    return [];
+  }
+}
 
 /** One entry line, newlines folded, on the end of the journal. */
 export function appendJournal(file: string, kind: "decision" | "keep", text: string, why: string): void {
@@ -39,7 +70,10 @@ export async function run(argv: string[]): Promise<number> {
       return 0;
     }
     case "briefing": {
-      if (!existsSync(F)) { writeOut(`(journal empty: ${F})\n`); return 0; }
+      if (!existsSync(F)) {
+        writeOut([`(journal empty: ${F})`, ...answeredLines(stateRoot, label, topic, role, null)].map((l) => l + "\n").join(""));
+        return 0;
+      }
       const lines = readFileSync(F, "utf8").split("\n");
       const keeps = lines.filter((l) => /^- [^ ]+ \[keep\] /.test(l));
       const decisions = lines.filter((l) => /^- [^ ]+ \[decision\] /.test(l)).slice(-30);
@@ -53,7 +87,10 @@ export async function run(argv: string[]): Promise<number> {
           ? `newest checkpoint failed (read the work tree and the PR before you go on): ${line.slice(2)}`
           : `newest checkpoint (continue from its next step${after ? `; the ${after} newer entries above came after it` : ""}): ${line.slice(2)}`);
       }
-      writeOut([...keeps, ...decisions, ...trailer].map((l) => l + "\n").join(""));
+      const done = lines.findLast((l) => /^- [^ ]+ \[keep\] checkpoint (?!failed )\S+: /.test(l));
+      const since = done ? Date.parse(done.split(" ")[1]) / 1000 : NaN;
+      const answered = answeredLines(stateRoot, label, topic, role, Number.isFinite(since) ? since : null);
+      writeOut([...keeps, ...decisions, ...answered, ...trailer].map((l) => l + "\n").join(""));
       return 0;
     }
     default: return usage();

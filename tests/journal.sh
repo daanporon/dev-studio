@@ -48,6 +48,27 @@ eq "nothing after it, no count" "$("$J" "$LBL" mt builder-u8 briefing | tail -1 
 printf -- '- 2027-01-15T08:00:00Z [keep] checkpoint failed stop-b: no checkpoint within 5 minutes — read the work tree\n' >> "$JD/mt-builder-u8.md"
 has "a failed one says so" "$("$J" "$LBL" mt builder-u8 briefing | tail -1)" "newest checkpoint failed (read the work tree and the PR before you go on): "
 
+# U16: the briefing lists the role's own answered operator questions, those after its checkpoint marked.
+# Before the checkpoint's time: old1..old6 (only the latest 5 show). After it: new1. Never: open, re-asked, picker, another asker.
+printf -- '- 2027-01-15T08:00:00Z [keep] checkpoint stop-q: next step: raise the new1 ask — x\n' >> "$JD/mt-builder-u7.md"
+(cd "$ROOT" && bun -e '
+const { open } = await import("./bin/loop/core/store.ts");
+const s = open(process.env.DS_STATE_ROOT), cp = Date.parse("2027-01-15T08:00:00Z") / 1000;
+const q = (id, at, o = {}) => s.db.run("INSERT INTO questions (id, project, squad, asker, title, answer, answered_via, answered_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  [id, process.argv[1], "mt", o.asker ?? "builder-u7", `title ${id}`, `yes\n${id}`, "board", at, o.status ?? "answered"]);
+for (let i = 1; i <= 6; i++) q(`old${i}`, cp - 100 + i);
+q("new1", cp + 60); q("still-open", null, { status: "open" }); q("picker-abc", cp + 70); q("theirs", cp + 80, { asker: "lead" });
+q("again", cp + 90); q("again", null, { status: "open" });
+s.close();
+' "$LBL")
+b="$("$J" "$LBL" mt builder-u7 briefing)"
+has "answered since the checkpoint" "$b" "  new1 answered 2027-01-15 via board (since your last checkpoint): title new1 → yes new1"
+has "an older one, unmarked" "$b" "  old6 answered 2027-01-15 via board: title old6 → yes old6"
+eq "latest 5 only"      "$(printf '%s\n' "$b" | grep -c ' answered 20')" "5"
+eq "open, picker and others left out" "$(printf '%s\n' "$b" | grep -cE '^  (still-open|picker-abc|theirs|again) ')" "0"
+has "checkpoint still closes it" "$(printf '%s\n' "$b" | tail -1)" "newest checkpoint (continue from its next step): "
+has "no journal file, still listed" "$("$J" "$LBL" mt lead-x briefing; rm -f "$JD/mt-lead.md"; "$J" "$LBL" mt lead briefing)" "  theirs answered "
+
 # Unknown kind -> exit 2, nothing written.
 set +e; "$J" "$LBL" mt nope add maybe "x" "y" >/dev/null 2>&1; rc=$?; set -e
 eq "unknown kind exits 2" "$rc" "2"
