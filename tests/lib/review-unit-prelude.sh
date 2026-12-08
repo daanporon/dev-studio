@@ -333,6 +333,24 @@ if case in ("select-missing-count", "select-string-count"):
     if case == "select-missing-count": selected.pop("reviewers")
     else: selected["reviewers"] = "2"
     next(e for e in events if e["stage"] == "dispatch" and e["phase"] == "end")["reviewers"] = 2
+if case == "select-missing-count-no-return":
+    next(e for e in events if e["stage"] == "select" and e["phase"] == "end").pop("reviewers")
+    next(e for e in events if e["stage"] == "dispatch" and e["phase"] == "end")["reviewers"] = 2
+    finish["roster"]["selected"].append(dict(reviewer="security"))
+if case.startswith("standards-excluded"):
+    # Like 20261202-185239: select counted project-standards, the roster left it out and says why.
+    next(e for e in events if e["stage"] == "select" and e["phase"] == "end")["reviewers"] = len(finish["roster"]["selected"]) + (2 if case == "standards-excluded-two" else 1)
+    finish["roster"]["standards"] = dict(not_run_reason="project-standards excluded by the invoking user")
+if case.startswith("no-peer-focused"):
+    # A focused review on a host with no peer: only the correctness read, no adversarial file.
+    report["coverage"]["depth"] = "focused"
+    report["reviewers"] = ["correctness", "adversarial"] if case == "no-peer-focused-named" else ["correctness"]
+    if case != "no-peer-focused-silent": report["peer"] = dict(outcome="not-run", coverage="no peer allowed")
+    events = [dict(stage=s, phase=p) for s in ("scope", "review", "receipt") for p in ("start", "end")]
+    events[1]["facts"] = dict(depth="focused")
+if case == "owner-branch": metadata["branch"] = "owner/" + fixture_branch
+if case == "bare-branch": metadata["branch"] = fixture_branch.split("/", 1)[-1]
+if case == "other-owner-branch": metadata["branch"] = "other/" + fixture_branch.split("/", 1)[-1]
 if case in ("security-timeout", "security-bound", "security-silent", "security-fast-pass",
             "security-unrelated-peer", "security-prose-spoof", "learnings-omission", "learnings-unlisted",
             "learnings-missing-file", "learnings-empty-file", "learnings-wrong-file", "learnings-unreported",
