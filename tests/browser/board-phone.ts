@@ -59,7 +59,7 @@ const MEASURE = `(() => {
   const hit = (e) => { const b = e.getBoundingClientRect(); if (!e.closest(".chat-card") || (b.width >= 44 && b.height >= 44)) return b.width >= 44 && b.height >= 44; const cx = b.left + b.width / 2, cy = b.top + b.height / 2; return [[-19, -19], [19, -19], [-19, 19], [19, 19], [0, 0]].every(([dx, dy]) => { const t = document.elementFromPoint(cx + dx, cy + dy); return t && (t === e || e.contains(t)); }); };
   const tiny = btns.filter((e) => !hit(e)).length;
   const out = [...root.querySelectorAll("*")].filter((e) => vis(e) && e.getBoundingClientRect().right > vw + 1 && !scrolls(e)).slice(0, 5).map((e) => e.tagName.toLowerCase() + "." + String(e.className).slice(0, 30));
-  // The Settings page: with its drawer shut (under 900px) the control on screen is ☰, and Back waits in the drawer.
+  // The Settings page: with its drawer shut (under 900px) the control on screen is ☰.
   const nav = box && box.querySelector(".set-nav"), burger = box && box.querySelector(".set-burger"), shut = !!nav && !vis(nav);
   const settings = nav ? { total: nav.querySelectorAll(".set-tab,.set-link").length, drawer: !shut, burger: vis(burger) ? r(burger) : null, nav: shut ? null : r(nav), items: shut ? [] : [...nav.querySelectorAll(".set-tab,.set-link")].filter(vis).map(r), body: r(box.querySelector(".set-body")), col: r(box.querySelector(".set-col")), wide: !!box.querySelector(".set-col.wide") } : null;
   const close = box && ((shut ? burger : box.querySelector(".mclose")) || [...box.querySelectorAll("button")].find((b) => b.textContent.trim() === "✕"));
