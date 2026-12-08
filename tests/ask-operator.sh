@@ -434,13 +434,14 @@ eq "... closing no open question on that PR" "$(jq '[.waiting_on_you[] | select(
 Q86 nopr-q lead true --title "Retry after #21223" --question "Q" --no-pr >/dev/null 2>&1
 eq "--no-pr unties a title that names a PR" "$?" "0"
 eq "... with no pr stored"                 "$(jq -r '.waiting_on_you[] | select(.id=="nopr-q") | has("pr")' "$SP")" "false"
-out="$("$A" "$SPU" old-q lead true "Please approve #21223?" approve why 2>&1)"; rc=$?
-eq "the old form naming a unit PR is still refused" "$rc" "1"
 out="$(Q86 both-q lead true --title T --question Q --pr 5 --no-pr 2>&1)"; rc=$?
 eq "--pr with --no-pr is refused"          "$rc" "2"
 SPU="$LQ/squ.json"; printf '{"status":"running","waiting_on_you":[],"units":[{"slug":"u1","status":"dispatched","pr":"21223"}]}' > "$SPU"
 out="$("$A" "$SPU" unit-q lead true --title "Approve #21223" --question "Please approve #21223." --option Alpha a --option Beta b --recommend 1 --why w 2>&1)"; rc=$?
 eq "a Lead naming its unit PR is refused (the loop asks)" "$rc" "1"
+eq "... with the loop message"             "$(printf '%s' "$out" | grep -c 'the loop asks PR questions; #')" "1"
+out="$("$A" "$SPU" old-q lead true "Please approve #21223?" approve why 2>&1)"; rc=$?
+eq "the old form naming a unit PR is still refused" "$rc" "1"
 eq "... with the loop message"             "$(printf '%s' "$out" | grep -c 'the loop asks PR questions; #')" "1"
 out="$("$A" "$SPU" unit2-q builder-u1 true --title "Approve #21223 and #13" --question "Which?" --option Alpha a --option Beta b --recommend 1 --why w 2>&1)"; rc=$?
 eq "a Builder naming its unit PR plus another is refused" "$rc" "1"
