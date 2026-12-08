@@ -64,9 +64,20 @@ RC="$TMP/resets-cell.mjs"
   echo 'show("NROPEN " + A({agent:"muse",account:"m",resets:{state:"not_reported"}}));'
   echo 'show("UNKOPEN " + A({agent:"codex",account:"c",resets:{state:"unknown"}}));'
   echo 'show("UNK " + ResetsCell({a:{resets:{state:"unknown"}}}));'
-  echo 'show("NONE " + ResetsCell({a:{}}));'; } > "$RC"
+  echo 'show("NONE " + ResetsCell({a:{}}));'
+  echo 'const pg = (id, auto, use_by, auto_at) => ({id,label:id,refills:["weekly"],use_by,left:1,total:1,usable_now:true,auto,auto_at});'
+  echo 'const three = [pg("planned","planned",1796940000,1796929200), pg("skip","skipped",1796940000,null), pg("nodate",null,null,null)];'
+  echo 'show("PLANROW " + ResetsCell({a:acc({}, three)}));'
+  echo 'show("PLANOPEN " + A(acc({}, three)));'
+  echo 'show("OFFPLAN " + A(acc({}, [pg("planned","off",1796940000,null)])));'; } > "$RC"
 cell="$(TZ=UTC bun "$RC" 2>&1)"
 line() { printf '%s\n' "$cell" | grep "^$1 "; }
+# expiring-reset-auto-use: three grants (planned, skipped, no use-by): the cell's lines, the panel's column and toggle.
+eq "web board: the cell names the planned and the skipped grant, nothing for no use-by" "$(line PLANROW | grep -o 'class="rs">[^<]*' | sed 's/.*>//' | tr '\n' '|')" 'auto-use 10 Dec 10:05|skipped|'
+eq "web board: the panel reads each grant's plan" "$(line PLANOPEN | grep -o 'class="gplan">[^<]*' | sed 's/.*>//; s/ *$//' | tr '\n' '|')" 'auto-use 10 Dec 10:05|skipped||'
+eq "web board: a planned grant gets Skip, a skipped one Auto-use again, no use-by neither" "$(line PLANOPEN | grep -o '>Skip</button>\|>Auto-use again</button>' | tr '\n' '|')" '>Skip</button>|>Auto-use again</button>|'
+has "web board: the setting at 0 reads auto-use off" "$(line OFFPLAN)" 'class="gplan">auto-use off</span>'
+eq "web board: ... with no toggle" "$(line OFFPLAN | grep -c '>Skip</button>\|>Auto-use again</button>' || true)" "0"
 has "web board: two grants render 2 · first by <date>" "$(line ROW)" '>2 · first by 10 Dec</span>'
 has "web board: the tooltip lists a grant's refills, use-by and left" "$(line ROW)" 'Sooner · refills 5-hour, 7-day · use by 10 Dec · 1/1 left'
 has "web board: a grant without a date says so" "$(line ROW)" 'Later · refills 7-day model · use by no date'
