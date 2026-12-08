@@ -79,6 +79,22 @@ describe("U238: a finished Tester closes in a feature squad", () => {
     await r.check(T + 5);
     expect(want(r).want ?? null).toBeNull();
   });
+
+  // ds-feedback-triage-plan U20: `ds request tester --hold` keeps it up for hand testing. The same started wish
+  // without the hold is closed, so the held case is not passing for another reason.
+  for (const hold of [true, false]) {
+    test(hold ? "a held Tester (hold in its wish) stays up after its pass until the operator closes it" : "the same started wish without the hold is closed", async () => {
+      const r = rig(), t = tester(r, "feature");
+      const payload = JSON.stringify({ why: "start", request: true, ...(hold ? { hold: true } : {}) });
+      r.s.db.run("UPDATE members SET want = 'running', want_payload = ?, want_result = 'done', want_at = ? WHERE wt = ?", [payload, T - 600, TESTER]);
+      verdict(r);
+      r.stop(t);
+      await r.check(T + 600);
+      await r.check(T + 605);
+      expect(want(r).want).toBe(hold ? "running" : "gone");
+      expect(done(r)).toHaveLength(hold ? 0 : 1);
+    });
+  }
 });
 
 describe("a stray shell in a member's folder", () => {

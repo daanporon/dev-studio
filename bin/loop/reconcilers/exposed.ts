@@ -3,7 +3,8 @@
 // gone_why with one `unexposed` event, bin/loop/squad/exposed.ts endExposed). Ending keeps the row; only `ds remove-project` deletes it, into the
 // project's archive:
 //   squad-closed      its squad's row says closed or gone, is wished gone, or there is no squad row
-//   squad-done        its squad's row says done (exposed-cleanup U2): a done squad hosts nothing
+//   squad-done        its squad's row says done (exposed-cleanup U2): a done squad hosts nothing, but a held
+//                     Tester's entries (ds-feedback-triage-plan U20, squad/held-tester.ts) stay until it stops
 //   owner-gone        scope member: no live members row has the owner's worktree (nor is it the squad's lead_wt)
 //   worktree-removed  scope member: the owner worktree's path no longer exists
 //   down              any scope: the probe (observers/exposed.ts) has seen it down for expose_down_min minutes
@@ -26,6 +27,7 @@
 import { existsSync } from "node:fs";
 import { endExposed, ownerHost, queueLateStops, settleStops, sideStopGate, sideTreeGone, squadEnd, stopGroups, STOP_FAILED, type GoneWhy } from "../squad/exposed.ts";
 import { onSide } from "../squad/backend.ts";
+import { heldOwner } from "../squad/held-tester.ts";
 import { limitInt } from "../settings/limits.ts";
 import { wtPath } from "../observers/orca.ts";
 import { alertAction } from "./alerts.ts";
@@ -50,8 +52,8 @@ function ownerGone(store: Store, e: Row): boolean {
 
 export function goneWhy(store: Store, e: Row, now: number, downMin: number): GoneWhy | null {
   const end = squadEnd(store, String(e.project), String(e.squad));
-  if (end) return end;
   const wt = String(e.owner_wt ?? "");
+  if (end && !(end === "squad-done" && heldOwner(store, String(e.project), String(e.squad), wt))) return end;
   if (e.scope === "member" && wt) {
     if (ownerGone(store, e)) return "owner-gone";
     const p = pathOf(wt), host = ownerHost(store, String(e.project), wt);

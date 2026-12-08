@@ -4,14 +4,18 @@
 // records the members and units rows, and reconcilers/requests.ts tells the Lead once it started.
 // Nothing free at or above the floor: the unfinished wish stays idle and re-picks every tick. Asking again for a live member is a no-op; asking again after its start
 // failed starts it afresh, and placement picks its side host again unless --host forced it.
+// ds-feedback-triage-plan U20: --hold (a Tester only) keeps it up for hand testing (squad/held-tester.ts): the loop
+// does not close it when its pass ends, and it may expose on a done squad. Asked for a Tester already running, the
+// hold is added to it in place.
 import { execFileSync } from "node:child_process";
 import { now, open, type Row, type Store } from "../loop/core/store.ts";
 import { parse, print, seconds, shape, waitFor } from "../loop/core/cli.ts";
 import { unknownRole } from "../loop/reconcilers/requests.ts";
 import { movable } from "../loop/capacity/place.ts";
 import { onSide } from "../loop/squad/backend.ts";
+import { holdTester } from "../loop/squad/held-tester.ts";
 
-export const help = `<role> [--unit <slug>] [--suffix <s>] [--tier standard|hard] [--spec <text>] [--squad <project>/<topic>] [--by <who>] [--wait <s>] — start a role in the squad: a builder takes --unit (its suffix), other roles --suffix; the squad defaults to the one this worktree belongs to; --host <name> starts it on that side host`;
+export const help = `<role> [--unit <slug>] [--suffix <s>] [--tier standard|hard] [--spec <text>] [--squad <project>/<topic>] [--by <who>] [--wait <s>] [--hold] — start a role in the squad: a builder takes --unit (its suffix), other roles --suffix; the squad defaults to the one this worktree belongs to; --host <name> starts it on that side host; --hold (a tester) keeps it up after its pass, until the operator closes it`;
 
 // The squad whose member (or Lead) worktree holds the current directory.
 function here(s: Store): { project: string; topic: string } | null {
@@ -38,14 +42,17 @@ function out(s: Store, row: Row, changed: boolean) {
 
 export async function run(args: string[]): Promise<number> {
   if (args.includes("--help") || args.includes("-h")) { console.log(`usage: ds request ${help}`); return 0; }
-  const { pos, opt } = parse(args, ["unit", "suffix", "tier", "spec", "squad", "by", "wait", "host"]);
-  const [role] = pos;
   const usage = (why: string) => { console.error(`ds request: ${why}\nusage: ds request ${help}`); return 2; };
+  let parsed: ReturnType<typeof parse>;
+  try { parsed = parse(args, ["unit", "suffix", "tier", "spec", "squad", "by", "wait", "host"], ["hold"]); } catch (e) { return usage((e as Error).message); }
+  const { pos, opt, flag } = parsed, hold = flag.has("hold");
+  const [role] = pos;
   if (!role || pos.length > 1) return usage("name one role");
   const bad = unknownRole(role);
   if (bad) return usage(bad);
   if (opt.tier !== undefined && !["standard", "hard"].includes(opt.tier)) return usage(`--tier is standard or hard, not '${opt.tier}'`);
   if (role === "builder" && !opt.unit) return usage("a builder works a unit: --unit <slug>");
+  if (hold && role !== "tester") return usage("--hold keeps a tester up; a " + role + " is not held");
   const wait = seconds(opt.wait);
   const s = open();
   try {
@@ -73,11 +80,14 @@ export async function run(args: string[]): Promise<number> {
     const live = s.db.query("SELECT * FROM members WHERE project = ? AND squad = ? AND role = ? AND suffix = ? AND COALESCE(status, '') != 'gone' ORDER BY id DESC")
       .get(sq.project, sq.topic, role, suffix) as Row | null;
     let row: Row, changed = false;
-    if (live && (live.status === "running" || (live.want === "running" && live.want_result == null))) row = live;
+    if (live && (live.status === "running" || (live.want === "running" && live.want_result == null))) {
+      row = live;
+      if (hold && live.want === "running" && holdTester(s, live, by)) { row = s.wish("member", Number(live.id)) ?? live; changed = true; }
+    }
     else if (opt.host !== undefined && live?.wt && String(live.host ?? "local") !== (host ?? "local")) {
       console.error(`ds request: ${role}/${suffix} has a worktree on ${live.host ?? "local"}; --host ${opt.host} can't move it`); return 1;
     } else {
-      const payload: Row = { why: "start", request: true, ...(unit && role === "builder" ? { unit } : {}), ...(opt.spec ? { spec: opt.spec } : {}) };
+      const payload: Row = { why: "start", request: true, ...(unit && role === "builder" ? { unit } : {}), ...(opt.spec ? { spec: opt.spec } : {}), ...(hold ? { hold: true } : {}) };
       row = s.tx(() => {
         // U11b: a side host placement chose (movable: no worktree, and the member's picks row still names it) is
         // cleared with that row, so the new start is placed again; left alone it would read as a --host pin.
@@ -88,7 +98,7 @@ export async function run(args: string[]): Promise<number> {
         // round-trip onto every other wt-less member. The fulfiller writes it with the worktree.
         s.fact("member_requested", [{ table: "members", key: { id: wanted.id }, set: {
           phase: "build", ...(opt.tier ? { tier: opt.tier } : {}), ...(opt.host !== undefined || repick ? { host } : {}), status: "wanted", updated_at: now(),
-        } }], { project: sq!.project, squad: sq!.topic, member: `${role}/${suffix}`, payload: { id: wanted.id, role, suffix, unit: unit ?? null, tier: opt.tier ?? null, by } });
+        } }], { project: sq!.project, squad: sq!.topic, member: `${role}/${suffix}`, payload: { id: wanted.id, role, suffix, unit: unit ?? null, tier: opt.tier ?? null, by, ...(hold ? { hold: true } : {}) } });
         return s.wish("member", Number(wanted.id))!;
       });
       changed = true;
