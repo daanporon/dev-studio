@@ -691,6 +691,10 @@ function toastOf(e) {
   if (e.kind === "request_done") {
     const r = p.result || {};
     if (p.kind === "account-reset" && r.outcome && mine.has(p.id)) return "free reset: " + resetOutcome(r.outcome) + (r.detail ? " (" + r.detail + ")" : "");
+    // A reset card's Use now (a dismiss) files the account-reset request: its outcome is this page's too.
+    if (p.kind === "dismiss" && mine.has(p.id) && r.reset_request) { mine.add(r.reset_request); return "free reset " + (r.reset_queued ? "queued: runs when the project resumes" : "requested") + " (#" + r.reset_request + ")"; }
+    if (p.kind === "dismiss" && mine.has(p.id) && r.reset_refused) return "free reset not used: " + r.reset_refused;
+    if (p.kind === "dismiss" && mine.has(p.id) && r.reset_skipped) return "free reset skipped: the loop will not use it";
     if (p.kind === "doctor" && mine.has(p.id)) return r.ok === false ? "check failed: " + (r.error || "no reason given") : "checked";
     if (r.ok === false) return "request #" + p.id + " (" + p.kind + ") failed: " + (r.error || "no reason given");
     if ((p.kind === "account-add" || p.kind === "account-move") && r.text && mine.has(p.id)) return r.text;   // "already there as …", a move's plugin paths

@@ -70,6 +70,7 @@ import type { Action, Reconciler, TickCtx } from "../core/plugins.ts";
 import type { Row, Store } from "../core/store.ts";
 import { limitInt } from "../settings/limits.ts";
 import { accountList } from "../capacity/pick.ts";
+import { cardGone, cardGrant, RESET_KIND } from "../capacity/reset-card.ts";
 import { mangle, wtPath } from "../observers/orca.ts";
 import { spentOf, type TokenRow } from "./tokens.ts";
 import { answer } from "../messages/questions.ts";
@@ -502,6 +503,8 @@ export function alertGone(store: Store, project: string, a: Row, now = Math.floo
   if (archivedCard(store, project, a)) return "its squad was archived";
   // Self-review U4: the weekly card waits for its answer or the next slot; only the switch going off ends it.
   if (a.kind === "self-review") return reviewOn(store, project) ? false : "self-review is switched off";
+  // expiring-reset-auto-use U2: a reset card stays, however old, until its grant is no longer worth asking about.
+  if (a.kind === RESET_KIND) { const c = cardGrant(a); return c ? cardGone(store, c, now) ?? false : null; }
   if (a.kind === "cancel_failed") {
     const u = store.get("units", { project, squad: a.squad, slug: a.unit });
     if (u?.status !== "cancelled") return "the unit is no longer cancelled";

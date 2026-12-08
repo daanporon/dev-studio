@@ -52,7 +52,7 @@ describe("the host keys", () => {
     for (const k of ["seats", "builder_host_brake", "restart_rss_gb", "machine_load_crit_pct", "machine_psi_crit", "host_tidy",
       "cleanup_tmp_globs", "cleanup_tmp_age_h", "disk_card_free_pct", "disk_watch_paths", "tick_alarm_ms", "tick_alarm_windows"]) expect([k, isHostKey(k)]).toEqual([k, true]);
     for (const k of ["cleanup_on_close", "worktree_provider", "max_builders", "auto_merge"]) expect([k, isHostKey(k)]).toEqual([k, false]);
-    expect(hostKeys().length).toBe(24);
+    expect(hostKeys().length).toBe(25);
   });
 
   test("lookup: env on the reading host, then the host override, then the default; a project row is never read", () => {
