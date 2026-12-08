@@ -210,7 +210,8 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 .arow .mark{flex:none;font-size:10px;padding:1px 5px;border-radius:4px;background:var(--blue-bg);color:var(--blue)}
 .arow .bdg{flex:none;font-size:10px;padding:1px 6px;border-radius:4px;background:#23272f;color:var(--mut)} .arow .bdg.plan{margin-left:6px} .arow .bdg.limited{background:var(--red-bg);color:var(--red)}
 .arow .lr{display:flex;justify-content:space-between} .arow .track{height:6px;border-radius:3px;background:#23272f;margin:3px 0;overflow:hidden} .arow .fill{height:100%;border-radius:3px}
-.adetail .ainfo{padding:2px 0 6px;color:var(--mut)} .adetail .ai-sec{padding:2px 0} .adetail .ai-h{font:500 10px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--dim);margin-bottom:2px} .adetail .ai-line{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1.2fr) 80px minmax(0,1fr) 60px;gap:10px;align-items:center;padding:2px 0} .adetail .ai-line:not(.grant){grid-template-columns:90px minmax(0,1fr) auto} .adetail .ai-line .gl{color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .adetail .rbtn{font-size:11px;padding:0 6px;cursor:pointer;background:#23272f;color:var(--fg);border:1px solid #333a45;border-radius:4px;justify-self:start} .adetail .abtn,.mrow .abtn,.arow .abtn{min-width:68px;white-space:nowrap;font-size:11px;padding:1px 8px;cursor:pointer;background:#23272f;color:var(--fg);border:1px solid #333a45;border-radius:4px} .adetail .rlast{font-size:11px;color:var(--dim)} .adetail .rlast.bad{color:var(--red)}
+.adetail .ainfo{padding:2px 0 6px;color:var(--mut)} .adetail .ai-sec{padding:2px 0} .adetail .ai-h{font:500 10px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--dim);margin-bottom:2px} .adetail .ai-line{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1.2fr) 80px minmax(0,.8fr) minmax(0,2fr) 60px;gap:10px;align-items:center;padding:2px 0} .adetail .ai-line:not(.grant){grid-template-columns:90px minmax(0,1fr) auto} .adetail .ai-line .gl{color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .adetail .rbtn{font-size:11px;padding:0 6px;cursor:pointer;background:#23272f;color:var(--fg);border:1px solid #333a45;border-radius:4px;justify-self:start} .adetail .abtn,.mrow .abtn,.arow .abtn{min-width:68px;white-space:nowrap;font-size:11px;padding:1px 8px;cursor:pointer;background:#23272f;color:var(--fg);border:1px solid #333a45;border-radius:4px} .adetail .rlast{font-size:11px;color:var(--dim)} .adetail .rlast.bad{color:var(--red)}
+@media (max-width:600px){.adetail .ai-line.grant{grid-template-columns:repeat(3,auto);justify-content:space-between;row-gap:2px;padding:6px 0} .adetail .ai-line.grant.head{display:none} .adetail .ai-line.grant .gl,.adetail .ai-line.grant .gplan{grid-column:1/-1} .adetail .ai-line.grant>span:nth-child(4)::before{content:"use by "}}
 .arow .frs{cursor:default} .arow .rlast{font-size:11px;color:var(--dim)} .arow .rlast.bad{color:var(--red)} .arow .rs{font-size:11px;color:var(--dim)} .arow .unk{color:var(--dim)} .arow .unk.wide{grid-column:span 2} .arow .lu{color:var(--red);font-size:11px} .arow .lu.stale{color:var(--amber)} .arow .bdg.sk{background:var(--amber-bg);color:var(--amber)} .arow .bdg.sk.broken{background:var(--red-bg);color:var(--red)}
 .mm{color:var(--amber);font-weight:600;margin-left:4px;cursor:help} .cfgd{opacity:.55}
 .adetail .ainfo .box{background:#1d232d} .adetail .ai-limit{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:10px;align-items:center;padding:4px 0} .adetail .ai-limit .gl{color:var(--fg);overflow-wrap:anywhere} .adetail .ainfo .box h3 .asof{margin-left:auto} .adetail .ainfo .dbar{margin:4px 0 10px} .adetail .ainfo .explain{margin-bottom:10px} .adetail .ai-line.head{font:500 10px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
@@ -691,6 +692,7 @@ function toastOf(e) {
   if (e.kind === "request_done") {
     const r = p.result || {};
     if (p.kind === "account-reset" && r.outcome && mine.has(p.id)) return "free reset: " + resetOutcome(r.outcome) + (r.detail ? " (" + r.detail + ")" : "");
+    if (p.kind === "account-reset-skip" && r.ok !== false && mine.has(p.id)) return r.skip ? "free reset skipped: the loop leaves it" : "free reset: auto-use on again";
     if (p.kind === "doctor" && mine.has(p.id)) return r.ok === false ? "check failed: " + (r.error || "no reason given") : "checked";
     if (r.ok === false) return "request #" + p.id + " (" + p.kind + ") failed: " + (r.error || "no reason given");
     if ((p.kind === "account-add" || p.kind === "account-move") && r.text && mine.has(p.id)) return r.text;   // "already there as …", a move's plugin paths
@@ -777,7 +779,7 @@ function evSentence(e) {
     case "account_disabled": return (p.by || "someone") + " disabled " + (p.agent || "?") + " account " + (p.account || "?") + ": no new role starts on it";
     case "account_enabled": return (p.by || "someone") + " enabled " + (p.agent || "?") + " account " + (p.account || "?");
     case "reset_auto_use": return "using a free reset on " + (p.agent || "?") + " account " + (p.account || "?") + " before it expires";
-    case "account_reset_used": return (p.by || "someone") + " used a free reset on " + (p.agent || "?") + " account " + (p.account || "?") + ": " + resetOutcome(p.outcome) + (p.detail ? " (" + p.detail + ")" : "");
+    case "account_reset_used": return (p.by || "someone") + (p.outcome === "skipped" ? " left a free reset on " : " used a free reset on ") + (p.agent || "?") + " account " + (p.account || "?") + ": " + resetOutcome(p.outcome) + (p.detail ? " (" + p.detail + ")" : "");
     case "limit_cleared": return to + "'s usage limit cleared";
     case "want": return (p.by || "someone") + " wants " + p.subject + " #" + p.id + " " + (p.want == null ? "gone" : p.want);
     case "wish": return (p.by || "someone") + " wants " + to + " to " + String(p.field || "").replace(/_at$/, "") + (p.mode ? " (" + p.mode + ")" : "") + (p.why ? ": " + p.why : "");
@@ -1715,7 +1717,7 @@ const refillsOf = (g) => (g.refills || []).map((x) => REFILLS[x] || x).join(", "
 // account-reset request (POST /api/account-reset); the loop's answer comes back as a toast (toastOf).
 function resetOutcome(o) {
   return { used: "reset used, the limits refill", nothing_to_reset: "nothing to reset, the grant is kept", no_grant: "no grant left to use",
-    already_used: "this grant was already used", failed: "failed" }[o] || String(o || "?");
+    already_used: "this grant was already used", skipped: "skipped", failed: "failed" }[o] || String(o || "?");
 }
 async function useReset(a, g, project, toast) {
   const say = (t) => { toast(t); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast(null), 6000); };
@@ -1724,17 +1726,25 @@ async function useReset(a, g, project, toast) {
   try { const b = await post("api/account-reset", { project, agent: a.agent, account: a.account, grant: g.id }); say(b.queued ? "queued: runs when the project resumes (#" + b.id + ")" : "free reset requested (#" + b.id + ")"); }
   catch (e) { say("not sent: " + (e.message || e)); }
 }
+// expiring-reset-auto-use: a grant's plan (`auto`/`auto_at` from board-data), and the Skip / Auto-use again toggle
+// (POST /api/account-reset-skip). A grant with no plan says nothing.
+const planOf = (g) => g.auto === "planned" ? "auto-use " + dayMonthOf(g.auto_at) + " " + clockOf(g.auto_at) : g.auto === "skipped" ? "skipped" : g.auto === "off" ? "auto-use off" : "";
+async function skipReset(a, g, project, toast) {
+  const say = (t) => { toast(t); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast(null), 6000); };
+  try { await post("api/account-reset-skip", { project, agent: a.agent, account: a.account, grant: g.id, skip: g.auto !== "skipped" }); }
+  catch (e) { say("not sent: " + (e.message || e)); }
+}
 const resetsSummary = (r) => r.count + (r.first_use_by != null ? " · first by " + dayMonthOf(r.first_use_by) : "");
 // U5: the row keeps one short line (summary + a marker for a use in the last hour); grants and Use live in AccountDetail.
 function ResetsCell({ a }) {
   const r = a.resets, st = r && r.state, last = a.reset_last, pend = a.reset_pending;
-  const mark = pend ? html`<span class="rlast" title=${pend.queued ? "queued: runs when the project resumes" : "a free reset is being used"}> · using…</span>` : last && html`<span class=${"rlast" + (last.outcome === "failed" ? " bad" : "")} title=${resetOutcome(last.outcome) + (last.detail ? " · " + last.detail : "")}> · ${last.outcome === "failed" ? "!" : "used " + clockOf(last.at)}</span>`;
+  const mark = pend ? html`<span class="rlast" title=${pend.queued ? "queued: runs when the project resumes" : "a free reset is being used"}> · using…</span>` : last && html`<span class=${"rlast" + (last.outcome === "failed" ? " bad" : "")} title=${resetOutcome(last.outcome) + (last.detail ? " · " + last.detail : "")}> · ${last.outcome === "failed" ? "!" : (last.outcome === "skipped" ? "skipped " : "used ") + clockOf(last.at)}</span>`;
   if (st === "not_reported") return html`<div class="frs unk" title="this provider does not report free resets">not reported${mark}</div>`;
   if (st !== "reported") return html`<div class="frs unk" title=${"free resets unknown" + (r && r.reason ? " (" + r.reason + ")" : "")}>?${mark}</div>`;
   if (!r.count) return html`<div class="frs" title="the provider reports no free resets">0${mark}</div>`;
   const tip = (r.grants || []).map((g) => g.label + " · refills " + refillsOf(g)
-    + " · use by " + (g.use_by != null ? dayMonthOf(g.use_by) : "no date") + " · " + (g.left ?? "?") + "/" + (g.total ?? "?") + " left").join("\n");
-  return html`<div class="frs"><span title=${tip}>${resetsSummary(r)}</span>${mark}</div>`;
+    + " · use by " + (g.use_by != null ? dayMonthOf(g.use_by) : "no date") + " · " + (g.left ?? "?") + "/" + (g.total ?? "?") + " left" + (planOf(g) ? " · " + planOf(g) : "")).join("\n");
+  return html`<div class="frs"><span title=${tip}>${resetsSummary(r)}</span>${mark}${(r.grants || []).filter(planOf).map((g) => html`<div key=${g.id} class="rs">${planOf(g)}</div>`)}</div>`;
 }
 // U8: the opened account is laid out like an opened squad: action bar, state line, then boxes (Limits, Free resets, Roles).
 // issue #125 U7: an account's on/off button and its login's warnings (the strip row, its detail and the Manage panel).
@@ -1761,11 +1771,11 @@ function AccountDetail({ a, all, project, toast, isDefault }) {
       ${limits.map((l) => html`<div key=${l.id} class="ai-limit"><span class="gl" title=${l.label}>${l.label}</span>${l.resets_at != null && l.resets_at <= Date.now() / 1000
         ? html`<div class="rs">reset since ${clockOf(l.resets_at)} · new figure on the next check</div>` : html`<${UsageCell} pct=${l.used_pct} reset=${l.resets_at} />`}</div>`)}</div>`}
     ${(grants.length > 0 || last || a.reset_pending) && html`<div class="box"><h3>Free resets<span>${summary}</span></h3>
-      ${grants.length > 0 && html`<div class="ai-line grant head"><span>Grant</span><span>Refills</span><span>Left</span><span>Use by</span><span></span></div>`}
+      ${grants.length > 0 && html`<div class="ai-line grant head"><span>Grant</span><span>Refills</span><span>Left</span><span>Use by</span><span>Auto-use</span><span></span></div>`}
       ${grants.map((g) => html`<div key=${g.id} class="ai-line grant"><span class="gl" title=${g.label}>${g.label}</span><span>${refillsOf(g)}</span><span>${g.left ?? "?"}/${g.total ?? "?"} left</span>
-        <span>${g.use_by != null ? dayMonthOf(g.use_by) : "no date"}</span>${a.reset_pending ? html`<span class="rlast">use in progress</span>` : g.usable_now === true ? html`<button class="rbtn" title=${"Use " + g.label + " now (asks first)"} onClick=${(e) => { e.stopPropagation(); useReset(a, g, project, toast); }} onKeyDown=${keys}>Use</button>` : html`<span></span>`}</div>`)}
+        <span>${g.use_by != null ? dayMonthOf(g.use_by) : "no date"}</span><span class="gplan">${planOf(g)}${(g.auto === "planned" || g.auto === "skipped") && html` <button class="rbtn" title=${g.auto === "skipped" ? "Let the loop use " + g.label + " before it expires" : "The loop does not use " + g.label + " before it expires"} onClick=${(e) => { e.stopPropagation(); skipReset(a, g, project, toast); }} onKeyDown=${keys}>${g.auto === "skipped" ? "Auto-use again" : "Skip"}</button>`}</span>${a.reset_pending ? html`<span class="rlast">use in progress</span>` : g.usable_now === true ? html`<button class="rbtn" title=${"Use " + g.label + " now (asks first)"} onClick=${(e) => { e.stopPropagation(); useReset(a, g, project, toast); }} onKeyDown=${keys}>Use</button>` : html`<span></span>`}</div>`)}
       ${a.reset_pending && html`<div class="rlast" title=${"request #" + a.reset_pending.id}>${a.reset_pending.queued ? "queued: runs when the project resumes" : "use in progress"} · since ${clockOf(a.reset_pending.at)}</div>`}
-      ${last && html`<div class=${"rlast" + (last.outcome === "failed" ? " bad" : "")} title=${last.detail || ""}>last use ${clockOf(last.at)} · ${resetOutcome(last.outcome)}</div>`}</div>`}
+      ${last && html`<div class=${"rlast" + (last.outcome === "failed" ? " bad" : "")} title=${last.detail || ""}>${last.outcome === "skipped" ? "last " : "last use "}${clockOf(last.at)} · ${resetOutcome(last.outcome)}</div>`}</div>`}
     ${g.roles > 0 && html`<div class="box"><h3>Roles<span>${g.roles} role${g.roles > 1 ? "s" : ""} · ${g.squads} squad${g.squads > 1 ? "s" : ""}</span></h3>
       <div class="m head"><span></span><span>Squad</span><span>Role</span><span>Phase</span><span class="num">Context</span><span>State</span><span>Model · Effort</span></div>
       ${g.groups.map((q) => q.items.map((it, i) => html`<div key=${q.squad + "/" + it.role} class=${"m" + (i === 0 ? " grp" : "")}>

@@ -4,7 +4,8 @@
 // nor does a Use press that a paused project is holding (the loop's request has its own key).
 // fulfil/account-reset.ts stays the only caller of the backend's redeem verb. A grant whose last use
 // finished under an hour ago waits: a `nothing_to_reset` or `failed` try is repeated hourly, and a grant read
-// before the accounts refresh caught up is not claimed twice.
+// before the accounts refresh caught up is not claimed twice. A request that ended `skipped` made no try, so
+// **Auto-use again** is not held by it.
 import { autoUseH, canUse, due, reportedGrants, skipped } from "../capacity/reset-expiry.ts";
 import type { Reconciler, TickCtx } from "../core/plugins.ts";
 
@@ -19,7 +20,7 @@ export function resetExpiry(ctx: TickCtx): void {
     // One transaction: a board press cannot file its own use between the check and the request.
     store.tx(() => {
       if (canUse(store, agent, account, grant.id, { pastHeld: true }) != null) return;
-      const recent = store.db.query("SELECT 1 FROM requests WHERE kind = 'account-reset' AND done_at > ? AND json_extract(payload, '$.agent') = ? AND json_extract(payload, '$.account') = ? AND json_extract(payload, '$.grant') = ?")
+      const recent = store.db.query("SELECT 1 FROM requests WHERE kind = 'account-reset' AND done_at > ? AND json_extract(payload, '$.agent') = ? AND json_extract(payload, '$.account') = ? AND json_extract(payload, '$.grant') = ? AND json_extract(result, '$.outcome') IS NOT 'skipped'")
         .get(now - RETRY_S, agent, account, grant.id);
       if (recent) return;
       const key = crypto.randomUUID();
