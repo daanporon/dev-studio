@@ -5301,7 +5301,7 @@ function Settings({ notify, project, projects, accounts, folderOnly, adds, kinds
     const word = bad ? "refused value" : "unsaved changes";
     return html`<span class=${"set-edit" + (bad ? " bad" : "")} role="img" aria-label=${word} title=${word}></span>`;
   };
-  const item = (k, extra = {}, label = settingsLabel(k), dot = null) => { const on = !searching && tab === k;
+  const item = (k, extra = {}, label = settingsLabel(k), dot = k === "doctor" ? docDot : null) => { const on = !searching && tab === k;
     return html`<button key=${k} class=${"set-tab" + (on ? " on" : "") + (k === "danger" ? " set-danger" : "")} aria-current=${on ? "page" : undefined} onClick=${() => go(k)} ...${extra}>${setIcon(k)}${label}${dot}</button>`; };
   const DD = doctorDot(doctor);
   const docDot = DD && html`<span class=${"set-dot " + DD.level} role="img" aria-label=${DD.title} title=${DD.title}></span>`;
@@ -5311,7 +5311,7 @@ function Settings({ notify, project, projects, accounts, folderOnly, adds, kinds
     <div class="mbox set-page" role="dialog" aria-label="Settings">
       <nav class=${"set-nav" + (open ? " open" : "")} id="set-nav" ref=${nav} aria-label="Settings sections">
         ${!narrow && search}
-        ${SETTINGS_MENU.map(([head, keys]) => html`<${React.Fragment} key=${head}><div class="set-head">${head || project}</div>${keys.map((k) => item(k, {}, settingsLabel(k), k === "doctor" ? docDot : null))}${!head && L.groups.map((g) => item(slugOf(g), {}, g, mark(g)))}<//>`)}
+        ${SETTINGS_MENU.map(([head, keys]) => html`<${React.Fragment} key=${head}><div class="set-head">${head || project}</div>${keys.map((k) => item(k))}${!head && L.groups.map((g) => item(slugOf(g), {}, g, mark(g)))}<//>`)}
         <div class="set-foot">
           <a class="set-link" id="settings-export" href=${"api/settings-export?project=" + encodeURIComponent(project)} download=${project + "-settings.txt"} title="Download this project's settings as a text file another project (or host) can import">${setIcon("export")}Export</a>
           ${item("import", { id: "settings-import", title: "Copy settings in from a file or another project, choosing row by row" })}
