@@ -8,8 +8,8 @@ in the squad state file, and shown on the board.
 
 The squad runs on its own and stops at natural checkpoints for the operator's
 nod. A checkpoint that needs the operator is a question on the board — the board is where
-they live, not the Lead's terminal — raised with `ask-operator.sh` (the id is the asker's own,
-e.g. `plan-<short-name>`):
+they live, not the Lead's terminal — raised with `ask-operator.sh` (the id is the asker's own;
+a plan approval uses `plan-<short-name>` and adds `--doc <plan-path>`):
 
 ```
 ~/.dev-studio/bin/role/ask-operator.sh <state> <id> <asker> true --title "<the decision>" --question "<how to resolve it>" --option … --recommend <n> --why "<why>"

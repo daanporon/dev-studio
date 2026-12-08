@@ -159,7 +159,7 @@ A plan carries `## In plain words` near the top, for the operator who approves i
 - **You are approving:** the one thing the operator agrees to by answering yes.
 
 Write it as simply as possible: short sentences and everyday words, so the operator understands it on the first
-read. No unit ids and no route, tier, deps or lane words. `ask-operator.sh` refuses a `plan-*` question whose plan lacks the
+read. No unit ids and no route, tier, deps or lane words. `ask-operator.sh` refuses a plan approval (a `plan-*` question with `--doc <…-plan.md>`) whose plan lacks the
 heading or any label (`bin/lib/plan-plain.ts` is the parser); the board shows these lines first on the question
 (`facts` counted from the unit lines beside them) and folds the technical text underneath.
 
@@ -184,6 +184,6 @@ When you change a plan the operator already approved and ask again, the plan car
 - `squad-state.sh approve-plan` saves a copy of the approved plan beside it as `<plan>.approved.md`.
   Register and approve the plan, never its copy: `register-plan`, `approve-plan` and `add-unit`'s plan argument refuse an `.approved.md` or
   `.revoked-<stamp>.md` path and name the plan to pass.
-  `ask-operator.sh` refuses a `plan-*` ask for an already approved plan unless its newest entry has all four lines and
+  `ask-operator.sh` refuses a plan approval ask for an already approved plan unless its newest entry has all four lines and
   its number is greater than the newest one in that copy (no copy: `Rev 2` or higher), and prints the note on a pass.
   `bin/lib/plan-plain.ts` (`planRevisions`, `approvedCopyPath`) is the parser; the board reads the same entry.

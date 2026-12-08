@@ -2946,7 +2946,7 @@ const CheckingLine = ({ who }) => html`<div class="pnote" data-perm-checking>Sen
 // AskOverlay: one question at a time, tabs for the rest of the inbox. Numbered options (the
 // recommended one pre-selected) plus free text; 1-9 picks, ←/→ switch tabs, Esc closes.
 // planOpen: the plan modal is stacked over this overlay, so every key belongs to it (Esc closes the plan only).
-const docLabel = (n) => /^plan-/.test(n.id || "") ? "Open plan" : "Open doc";
+const docLabel = (n) => n.plan_approval ? "Open plan" : "Open doc";
 // The answer list of one question, shared by the card (AskOverlay: a tap picks, Send sends) and the chat's docked question card
 // (a tap answers). termOnly: a terminal-only picker, shown read-only.
 function QOptions({ n, val, rec, termOnly, onPick, disabled }) {

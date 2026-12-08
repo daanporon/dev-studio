@@ -10,10 +10,14 @@ const arr = (v: unknown): any[] => (Array.isArray(v) ? v : []);
 // A PR number out of a `pr` value: "owner/repo#12", "#12", a url or a number.
 export const prNumber = (v: unknown): string => String(v).match(/(\d+)\/?$/)?.[1] ?? String(v).replace(/^#/, "");
 
+// Whether a question entry asks for a plan approval: ask-operator records `plan_approval`. An entry asked before
+// that record is one only when its id is plan-* and its doc_path is a plan file.
+export const isPlanApproval = (x: any): boolean =>
+  x?.plan_approval === true || (String(x?.id ?? "").startsWith("plan-") && String(x?.doc_path ?? "").endsWith("-plan.md"));
+
 // An untitled question's one-line row.
-export function shortTitle(q: string, id?: string | null): string {
-  const m = typeof id === "string" ? id.match(/^plan-(.+)$/) : null;
-  if (m && m[1]) return `Approve plan: ${m[1]}?`;
+export function shortTitle(q: string, entry?: any): string {
+  if (isPlanApproval(entry)) return `Approve plan: ${String(entry.id).slice(5)}?`;
   const t = q.replace(/\s+/g, " ").trim().replace(/(^|\s)~?\/\S*\/([^\s/]+)/g, "$1$2").split(/(?<=[.?!])\s/)[0];
   return t.length > 80 ? t.slice(0, 80).replace(/\s\S*$/, "") + "…" : t;
 }
@@ -38,7 +42,7 @@ export type QuestionItem = { id: string | null; asker: string | null; blocking: 
 export function questionItems(doc: any): QuestionItem[] {
   return arr(doc?.waiting_on_you).map((x) => ({
     id: x.id ?? null, asker: x.asker ?? null, blocking: x.blocking === true, question: x.question ?? null,
-    title: x.title ?? shortTitle(String(x.question ?? ""), x.id ?? null), titled: !!x.title, since: x.since ?? null,
+    title: x.title ?? shortTitle(String(x.question ?? ""), x), titled: !!x.title, since: x.since ?? null,
     pr: x?.pr == null || x.pr === false || String(x.pr) === "" ? null : { num: prNumber(x.pr) },
   }));
 }
