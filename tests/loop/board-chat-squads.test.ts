@@ -201,3 +201,40 @@ for (const phone of [false, true]) test("a one-member squad has no tabs, so the 
       .map((x: any) => x.textContent)).toEqual(["Chat · ", "solo", " · ", "lead", ""]);
   } finally { await t.close(); }
 });
+
+const proposed = (squad: string, id: number, topic: string | null, from: string, over: any = {}) => ({ squad, label: "fixture", kind: "approval", from,
+  id: null, proposal_id: id, text: "Proposed squad", title: "Start a new squad?", titled: true, choices: [], options: [], command: null,
+  proposal: { proposal_id: id, topic, from, framing: "the brief", repo_ok: true, ...over } });
+const entries = (t: any) => ([...t.d.querySelectorAll(".chat-sqmenu .chat-prop")] as any[]).map((x) => [x.getAttribute("aria-label"), x.textContent]);
+
+test("the switcher lists the proposed squads after the squads: a squad's and the project's own", async () => {
+  const t = await open(board({ needs_you: [proposed("alpha", 1, "epsilon", "thinker"), proposed("", 2, null, "helper", { starting: true })] }), pFix());
+  try {
+    await t.squadChat("alpha");
+    await t.shows("alpha thinker says hi");
+    await t.menu();
+    expect(entries(t)).toEqual([["Proposed squad epsilon, proposed by alpha's thinker", "epsilon"],
+      ["Proposed squad new squad, proposed by helper (MCP), starting", "new squadstarting…"]]);
+  } finally { await t.close(); }
+});
+
+test("on the all-projects board a proposal's name carries its project", async () => {
+  const t = await open(board({ project: "", needs_you: [proposed("", 2, "zeta", "helper")] }), pFix());
+  try {
+    await t.squadChat("alpha");
+    await t.shows("alpha thinker says hi");
+    await t.menu();
+    expect(entries(t)).toEqual([["Proposed squad zeta · fixture, proposed by helper (MCP)", "zeta · fixture"]]);
+  } finally { await t.close(); }
+});
+
+test("with no open proposal the switcher has no Proposed part", async () => {
+  const t = await open(board(), pFix());
+  try {
+    await t.squadChat("alpha");
+    await t.shows("alpha thinker says hi");
+    await t.menu();
+    expect(t.d.querySelector(".chat-sqmenu .chat-proph")).toBeNull();
+    expect(entries(t)).toEqual([]);
+  } finally { await t.close(); }
+});

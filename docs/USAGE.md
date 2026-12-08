@@ -955,7 +955,11 @@ button that lists the project's Studio (each project's on a host-wide board) and
 running Thinker or Lead (a suspended squad is left out), each with its members' mail count and a `?`
 for an open question; the button itself carries the other squads' total. Picking a squad shows the same
 role there (from a Thinker you land on its Thinker, from a Lead on its Lead), else its Thinker, else its
-Lead, with that squad's own member tabs. The list ends with **+ Start squad**, which opens the board's Start
+Lead, with that squad's own member tabs. After the squads, a **Proposed** part lists each proposed squad you have
+not started or dismissed (a Thinker's, another project's, an MCP client's or the Linear watch's), marked
+`starting…` while its start is pending. A click opens that proposal's card in front of the chat, as under Needs
+you (**Start…**, **Discuss**, **Dismiss**; **Copy command** for another repo's), without switching the chat;
+a started or dismissed one leaves the list on the next refresh. The list ends with **+ Start squad**, which opens the board's Start
 squad dialog in front of the chat (on a host-wide board for the shown squad's project); closing it brings
 back the chat. A list taller than the screen scrolls, with **+ Start squad** kept in view at its bottom, and
 opens on the shown squad. Escape or a click elsewhere closes the list, not the panel.
@@ -986,7 +990,8 @@ app Settings → General → **Show screen figures**: a box with the heights and
 reports, closed with ✕.
 
 **Full screen is the squad view.** On a window at least 900 px wide, a left column starts with **+ Start squad** and lists
-the same entries as the squad switcher, one click to switch. A long squad name wraps to two lines (hover for the full
+the same entries as the squad switcher, one click to switch; it ends with the same **Proposed** squads, where a click
+opens the proposal's card over the chat. A long squad name wraps to two lines (hover for the full
 name). Drag the column's right edge to make it wider or narrower (160–400 px; ← and → move a focused edge
 by 16 px), double-click it to go back to 240 px; this browser remembers the width. For a squad (not the Studio) a right panel shows its other
 open PRs, the members with open mail, its documents and its units, and ends with **Open on board ↗**;
