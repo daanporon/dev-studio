@@ -23,7 +23,7 @@
 // the leader's adds `batch: [ids]`, each other one's `with: <leader id>`. A waiting chat that will join says
 // `goes with the earlier message`. chat-now flags the named chat and every earlier open one, so it reaches
 // the leader. A paused member's chat stays queued and is never typed. A chat to a non-hub member (not Lead,
-// Thinker or Studio) also appends one line to state/<label>/crew-chat.md, which the squad Lead's next
+// Thinker or Studio) also appends one line per chat to state/<label>/crew-chat.md, which the squad Lead's next
 // watch tick shows under CREW CHAT: (bin/commands/watch-ts.ts) — a log line, never mail, so nothing wakes it.
 import { appendFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
@@ -97,6 +97,9 @@ function batchOf(store: Store, lead: Row, usable: (name: unknown) => boolean = (
   return out;
 }
 
+// The chat ids whose line is being typed right now. A cancel of one comes too late: its text is in that line.
+const typing = new WeakMap<Store, Set<number>>();
+
 // chat-cancel / chat-now (U4): act on the named chat request of the same project. A chat already done (typed,
 // failed or cancelled) is left alone; the control request says so in its result, and the board answers 409 first.
 function control(a: Action, store: Store, now: number): { done: true; result: string } | { failed: string } {
@@ -110,7 +113,7 @@ function control(a: Action, store: Store, now: number): { done: true; result: st
     finishRequest(store, a, { ok: true, state: "dismissed" }, now);
     return { done: true, result: "dismissed" };
   }
-  if (t.done_at != null) { finishRequest(store, a, { ok: true, state: "already done" }, now); return { done: true, result: "already done" }; }
+  if (t.done_at != null || (a.kind === "chat-cancel" && typing.get(store)?.has(p.chat))) { finishRequest(store, a, { ok: true, state: "already done" }, now); return { done: true, result: "already done" }; }
   if (a.kind === "chat-cancel") {
     finishRequest(store, { ...a, kind: "chat", payload: { request: p.chat } } as Action, { ok: false, state: "cancelled" }, now);
   } else {
@@ -193,11 +196,17 @@ const chat: Fulfiller = {
       for (const r of along) finishRequest(store, { ...a, payload: { request: Number(r.id) } } as Action, { ...result, with: id }, now);
     });
     const seat = x.act.seat(store, a.project, a.squad ?? m?.squad ?? null, `${a.subject}:${a.episode}`, wt, now);
+    const held = typing.get(store) ?? new Set<number>(), ids = [id, ...along.map((r) => Number(r.id))];
+    typing.set(store, held);
+    const whileTyping = async <R>(send: () => Promise<R>): Promise<R> => {
+      for (const i of ids) held.add(i);
+      try { return await send(); } finally { for (const i of ids) held.delete(i); }
+    };
     if (studio) {
       // The Studio's adopted handle only, as poke.ts does: its worktree also holds ds-loop panes and shells.
       const h = studioView(store, a.project)?.member?.handle as string | null;
       if (!h) return { retry: "no Studio terminal adopted" };
-      const r = await studioType(seat, h, line);
+      const r = await whileTyping(() => studioType(seat, h, line));
       if (r.code !== 0) {
         const err = (r.err || r.out || "").trim() || `poke-terminal exit ${r.code}`;
         sendFailed(store, a.project, STUDIO_MEMBER, err, now);
@@ -208,7 +217,7 @@ const chat: Fulfiller = {
       finish({ ok: true, state: "sent", delivered: "sent" });
       return { done: true, result: "sent" };
     }
-    const r = await x.act.driver(seat, m!.agent).poke(m!, line);
+    const r = await whileTyping(() => x.act.driver(seat, m!.agent).poke(m!, line));
     if (r === "failed") {
       sendFailed(store, a.project, wt, "send failed", now);
       queue(store, id, "send failed", sinceOf(store, id), true);
@@ -218,7 +227,13 @@ const chat: Fulfiller = {
     const delivery = r === "accepted" ? deliver(store, { project: a.project, squad: a.squad ?? m!.squad, member: wt, kind: "chat", text: line, request: id }, now) : null;
     finish({ ok: true, state: r === "started" ? "turn started" : "sent", delivered: r, delivery });
     if (m!.role && !HUB.has(m!.role)) {
-      try { crewLog(store, a.project, a.squad ?? m!.squad, m!.role, m!.suffix, joined, now, paths.length, docs.length); }
+      // One line per chat, so the 200 characters of one never hide the next from the Lead.
+      try {
+        for (const [i, q] of [{ files: names }, ...along.map((r) => parse(r.payload))].entries()) {
+          const own = filesOf(q) as string[], images = own.filter((n) => chatFileKind(n) === "image").length;
+          crewLog(store, a.project, a.squad ?? m!.squad, m!.role, m!.suffix, texts[i], now, images, own.length - images);
+        }
+      }
       catch (e) { store.event("plugin_error", { project: a.project, payload: { plugin: "chat", error: `crew-chat.md: ${e instanceof Error ? e.message : String(e)}` } }); }
     }
     return { done: true, result: r };

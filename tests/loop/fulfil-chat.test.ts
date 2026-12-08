@@ -203,8 +203,7 @@ describe("chat fulfiller", () => {
     expect([req(s, one).done_at, req(s, two).done_at]).toEqual([T + 200, T + 200]);
     expect(result(s, one)).toEqual({ ok: true, state: "turn started", delivered: "started", delivery: null, batch: [one, two] });
     expect(result(s, two)).toEqual({ ok: true, state: "turn started", delivered: "started", delivery: null, with: one });
-    expect(crewLog(s).trim().split("\n").length).toBe(1);
-    expect(crewLog(s)).toContain("first ↵ second");
+    expect(crewLog(s).trim().split("\n").map((l) => l.replace(/^.*: /, ""))).toEqual(["first", "second"]);
   });
 
   test("three queued chats all go in one batch", async () => {
@@ -649,6 +648,25 @@ describe("chat with images", () => {
     await tick(T + 102);
     expect(result(s, t)).toMatchObject({ ok: true, state: "turn started" });
     expect(result(s, c2)).toMatchObject({ state: "already done" });
+  });
+
+  test("Cancel while a batch is being typed answers already done and leaves the chats to finish as sent", async () => {
+    const s = imported(), orca = new FakeOrca(), { tick } = rig(s, orca);
+    idleAt(s, B, T);
+    const one = chat(s, "first"), two = chat(s, "second");
+    const run = orca.run.bind(orca);
+    let cancel = 0;
+    orca.run = async (op, args, via) => {
+      if (op === "poke") {
+        cancel = control(s, "chat-cancel", two);
+        const a = { project: "fx", squad: "demo", member: B, kind: "chat-cancel", payload: { chat: two, request: cancel } };
+        await fulfillers.find((f) => f.name === "chat")!.exec!(a as never, { store: s, now: T } as never);
+      }
+      return run(op, args, via);
+    };
+    await tick(T);
+    expect(result(s, cancel)).toMatchObject({ ok: true, state: "already done" });
+    expect(result(s, two)).toMatchObject({ ok: true, state: "turn started", with: one });
   });
 
   test("U2: Dismiss marks a failed or cancelled send dismissed and leaves a queued or sent one alone", async () => {
