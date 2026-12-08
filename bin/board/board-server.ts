@@ -90,6 +90,7 @@
 //   /api/account {project, agent, account, enabled}  `account`: switch one account off/on for every pick
 //   /api/account-reset {project, agent, account, grant}  `account-reset`: use one free reset grant (usable now, none
 //                 open for that account: else 400/409); the server adds the idempotency key every try reuses
+//   /api/account-reset-skip {project, agent, account, grant, skip}  `account-reset-skip`: skip one grant's auto-use, or undo it
 //   /api/account-add {project, name, agent?, dir?, relogin?}  `account-add` (issue #125, U6, U9): a new login of a kind that
 //                 keeps several (claude when no agent), its terminal beside the project's Studio
 //                 (fulfil/account-add.ts); `dir` adds a logged-in folder as it is; 400 for a bad or taken name, a
@@ -143,6 +144,7 @@ import { squadDoc } from "../loop/db/export-json.ts";
 import { skillsJson } from "./skills-data.ts";
 import { findKind } from "../lib/account-kinds/index.ts";
 import { moveProblem, reloginTarget } from "../loop/capacity/accounts.ts";
+import { reportedGrants } from "../loop/capacity/reset-expiry.ts";
 import { nameProblem } from "../lib/account-folder.ts";
 import { dropLoginCode, loginCodeProblem } from "../lib/account-login-code.ts";
 import { lavishUp } from "../loop/io/lavish-up.ts";
@@ -1016,6 +1018,9 @@ async function accountPost(req: Request) {
   });
 }
 
+// An account or grant id as the two reset routes take it: one short line.
+const resetId = (v: unknown) => typeof v === "string" && v.length > 0 && v.length <= 200 && !/[\x00-\x1f]/.test(v);
+
 // account-reset (account-free-resets U4): the Use button on one free reset grant. Only a grant the
 // account's stored resets (observed_accounts.resets) list as usable now, and only while no press of that
 // account is still open: a double click or a second tab files nothing. The server makes the press's
@@ -1024,8 +1029,7 @@ async function accountResetPost(req: Request) {
   const pr = await readPost(req);
   if ("r" in pr) return pr.r;
   const { project, agent, account, grant } = pr.b;
-  const line = (v: unknown) => typeof v === "string" && v.length > 0 && v.length <= 200 && !/[\x00-\x1f]/.test(v);
-  if (!NAME.test(project ?? "") || !WORD.test(agent ?? "") || !line(account) || account === "-" || !line(grant))
+  if (!NAME.test(project ?? "") || !WORD.test(agent ?? "") || !resetId(account) || account === "-" || !resetId(grant))
     return json(400, { error: "need project, agent, account and grant" });
   return write((s) => {
     const row = one(s, "SELECT resets FROM observed_accounts WHERE agent = ? AND account = ?", agent, account) ?? no(400, `no account ${agent}:${account}`);
@@ -1039,6 +1043,21 @@ async function accountResetPost(req: Request) {
     const row2 = board(s, "account-reset", { agent, account, grant, key: crypto.randomUUID() }, { project });
     // U7: a paused or pausing project holds the request until Resume; say so in the answer.
     return paused(s, { project }) ? json(202, { ok: true, id: Number(row2.id), queued: true }) : row2;
+  });
+}
+
+// account-reset-skip (expiring-reset-auto-use): the Skip / Auto-use again toggle on one grant. Only a grant the
+// account reports; the loop's fulfiller writes the skip. No pause holds it, as none holds the auto-use.
+async function accountResetSkipPost(req: Request) {
+  const pr = await readPost(req);
+  if ("r" in pr) return pr.r;
+  const { project, agent, account, grant, skip } = pr.b;
+  if (!NAME.test(project ?? "") || !WORD.test(agent ?? "") || !resetId(account) || account === "-" || !resetId(grant) || typeof skip !== "boolean")
+    return json(400, { error: "need project, agent, account, grant and skip (true or false)" });
+  return write((s) => {
+    if (!reportedGrants(s).some((g) => g.agent === agent && g.account === account && g.grant.id === grant))
+      no(400, `${agent}:${account} has no grant ${grant}`);
+    return board(s, "account-reset-skip", { agent, account, grant, skip }, { project });
   });
 }
 
@@ -1758,7 +1777,7 @@ async function get(req: Request, url: URL) {
 
 const POSTS: Record<string, (req: Request) => Promise<Response>> = {
   "/api/pause": (r) => activity(r, false), "/api/resume": (r) => activity(r, true),
-  "/api/restart": restart, "/api/member-move": memberMove, "/api/host-move-all": hostMoveAll, "/api/proposal": proposalPost, "/api/answer": answer, "/api/ask": askPost, "/api/asked-seen": askedSeenPost, "/api/asked-clear": askedClearPost, "/api/poke": poke, "/api/request": request, "/api/override": overridePost, "/api/account-move": accountMovePost, "/api/host": hostPost, "/api/mcp-client-remove": mcpClientRemovePost, "/api/account": accountPost, "/api/account-reset": accountResetPost, "/api/account-add": accountAddPost, "/api/account-login-code": accountLoginCodePost, "/api/leftover-remove": leftoverRemovePost, "/api/unit": unitPost, "/api/plan": planPost, "/api/lavish-reopen": lavishReopen,
+  "/api/restart": restart, "/api/member-move": memberMove, "/api/host-move-all": hostMoveAll, "/api/proposal": proposalPost, "/api/account-reset-skip": accountResetSkipPost, "/api/answer": answer, "/api/ask": askPost, "/api/asked-seen": askedSeenPost, "/api/asked-clear": askedClearPost, "/api/poke": poke, "/api/request": request, "/api/override": overridePost, "/api/account-move": accountMovePost, "/api/host": hostPost, "/api/mcp-client-remove": mcpClientRemovePost, "/api/account": accountPost, "/api/account-reset": accountResetPost, "/api/account-add": accountAddPost, "/api/account-login-code": accountLoginCodePost, "/api/leftover-remove": leftoverRemovePost, "/api/unit": unitPost, "/api/plan": planPost, "/api/lavish-reopen": lavishReopen,
   "/api/settings-import/preview": settingsImportPreview,
 };
 

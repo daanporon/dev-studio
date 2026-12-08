@@ -119,7 +119,7 @@ jt "resets: unknown keeps its reason, count null" "$TMP/acc13.json" "$(r13 unk '
 jt "resets: a - column reads unknown, never 0" "$TMP/acc13.json" "$(r13 dash '.state=="unknown" and .count==null')"
 jt "resets: malformed JSON reads unknown, never 0" "$TMP/acc13.json" "$(r13 bad '.state=="unknown" and .count==null')"
 jt "resets: an old 12-column file reads unknown" "$TMP/acc12.json" '[.accounts[].resets.state] | all(. == "unknown")'
-jt "resets: the text carries the count only when reported" "$TMP/acc13.json" '(.accounts[]|select(.account=="two")|.text|endswith("free resets 2")) and (.accounts[]|select(.account=="zero")|.text|endswith("free resets 0")) and ([.accounts[]|select(.account=="unk" or .account=="dash" or .account=="m")|.text|contains("free resets")]|all(.==false))'
+jt "resets: the text carries the count only when reported" "$TMP/acc13.json" '(.accounts[]|select(.account=="two")|.text|test("free resets 2( · auto-use [^·]+)?$")) and (.accounts[]|select(.account=="zero")|.text|endswith("free resets 0")) and ([.accounts[]|select(.account=="unk" or .account=="dash" or .account=="m")|.text|contains("free resets")]|all(.==false))'
 HOSTST="$TMP/st13" tb "$LBL" > "$TMP/acc13.txt" 2>&1 || true
 eq "text board: the ACCOUNTS line shows the free resets count" "$(grep '^ACCOUNTS' "$TMP/acc13.txt" | grep -cF "free resets 2")" "1"
 # account-free-resets U4: the last Use press of the hour per account -> `reset_last` (newest wins; older is null).
@@ -142,6 +142,27 @@ DS_STATE_ROOT="$DBR" bun -e 'import {open} from "'"$ROOT"'/bin/loop/core/store.t
 render "$LBL" --json > "$TMP/acc13p.json"
 jt "resets: a finished press is no longer pending" "$TMP/acc13p.json" '[.accounts[] | select(.account=="two") | .reset_pending] | .[0] == null'
 eq "text crew: @label (plan)" "$(grep -cF "@work@example.com (team_new_tier)" "$TMP/acc12.txt")" "1"
+# expiring-reset-auto-use: each grant's plan (planned, skipped, no use-by), the next planned use on the text
+# board, and `reset_auto_use_h` 0.
+mkdir -p "$TMP/stx"
+UB="$((NOW+864000))"
+XG="{\"state\":\"reported\",\"count\":3,\"grants\":[{\"id\":\"x-plan\",\"label\":\"P\",\"left\":1,\"total\":1,\"use_by\":$((UB+86400)),\"usable_now\":true},{\"id\":\"x-skip\",\"label\":\"S\",\"left\":1,\"total\":1,\"use_by\":$UB,\"usable_now\":true},{\"id\":\"x-nodate\",\"label\":\"N\",\"left\":1,\"total\":1,\"use_by\":null,\"usable_now\":true}]}"
+{ printf 'agent\taccount\tsession_pct\tsession_reset\tweekly_pct\tweekly_reset\tlimited_until\tupdated\tlabel\tnote\tskills\tplan\tresets\n'
+  printf 'claude\tx\t-\t-\t-\t-\t-\t%s\tx@example.com\t-\tok\t-\t%s\n' "$NOW" "$XG"; } > "$TMP/stx/accounts.tsv"
+HOSTST="$TMP/stx" board "$LBL" > /dev/null
+xskip(){ DS_STATE_ROOT="$DBR" bun -e 'import {open} from "'"$ROOT"'/bin/loop/core/store.ts"; import {setSkip} from "'"$ROOT"'/bin/loop/capacity/reset-expiry.ts"; const s=open(); setSkip(s,"claude","x","x-skip",process.argv[1]==="on",Math.floor(Date.now()/1000)); s.close();' "$1"; }
+xskip on
+render "$LBL" --json > "$TMP/accx.json"
+jt "reset plan: planned 3 h before its use-by, skipped, none without a use-by" "$TMP/accx.json" "[.accounts[] | select(.account==\"x\") | .resets.grants[] | [.auto, .auto_at]] == [[\"planned\",$((UB+86400-10800))],[\"skipped\",null],[null,null]]"
+jt "reset plan: the text names the next planned use, not the skipped one" "$TMP/accx.json" "[.accounts[] | select(.account==\"x\") | .text] | .[0] | endswith(\"free resets 3 · auto-use $(LC_ALL=C date -d "@$((UB+86400-10800))" '+%-d %b %H:%M')\")"
+xskip off
+render "$LBL" --json > "$TMP/accx.json"
+jt "reset plan: auto-use again plans it" "$TMP/accx.json" "[.accounts[] | select(.account==\"x\") | .resets.grants[1] | [.auto, .auto_at]] == [[\"planned\",$((UB-10800))]]"
+xhours(){ DS_STATE_ROOT="$DBR" bun -e 'import {open} from "'"$ROOT"'/bin/loop/core/store.ts"; import {setHostKey} from "'"$ROOT"'/bin/loop/settings/host-settings.ts"; const s=open(); setHostKey(s,"local","reset_auto_use_h",process.argv[1],"op"); s.close();' "$1"; }
+xhours 0
+render "$LBL" --json > "$TMP/accx.json"
+jt "reset plan: the setting at 0 reads off, with no auto-use in the text" "$TMP/accx.json" '[.accounts[] | select(.account=="x")] | .[0] | [.resets.grants[].auto] == ["off","off",null] and (.text | contains("auto-use") | not)'
+xhours 3
 jt "accounts: old 8-col file has note null" "$TMP/acc.json" '.accounts[1].note==null'
 jt "accounts: old 8-col file, label=id"   "$TMP/acc.json" '.accounts[0].label=="system" and .accounts[2].label=="c"'
 # U8 addendum: crew chip = account label (known id), id when unknown, default login label when none recorded.

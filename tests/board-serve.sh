@@ -827,6 +827,16 @@ has "account-reset: ... saying it is queued"          "$(cat "$TMP/post.out")" '
 eq "account-reset: ... and filed one more request"    "$(rr | jq length)" "2"
 eq "account-reset: a second press while paused is 409" "$(rp "{\"project\":\"$LBL\",\"agent\":\"claude\",\"account\":\"system\",\"grant\":\"g-ok\"}")" "409"
 DS_STATE_ROOT="$DBR" bun -e 'import {open} from "'"$ROOT"'/bin/loop/core/store.ts"; const s=open(); s.db.run("DELETE FROM pause_intents WHERE scope = ?", ["project"]); s.close();'
+# POST /api/account-reset-skip (expiring-reset-auto-use): Skip / Auto-use again on one reported grant.
+sp(){ post -H "$O" -H "$CT" -d "$1" "$RU-skip"; }
+sk(){ dbq "SELECT project, requested_by, payload FROM requests WHERE kind = 'account-reset-skip' ORDER BY id" | jq -c '[.[] | [.project, .requested_by, (.payload | fromjson | [.agent, .account, .grant, .skip])]]'; }
+SKB="\"project\":\"$LBL\",\"agent\":\"claude\",\"account\":\"system\""
+eq "account-reset-skip: an unknown grant is 400"   "$(sp "{$SKB,\"grant\":\"g-zz\",\"skip\":true}")" "400"
+eq "account-reset-skip: no skip value is 400"      "$(sp "{$SKB,\"grant\":\"g-ok\"}")" "400"
+eq "account-reset-skip: foreign Origin is 403"     "$(post -H 'Origin: http://evil.example' -H "$CT" -d "{$SKB,\"grant\":\"g-ok\",\"skip\":true}" "$RU-skip")" "403"
+eq "account-reset-skip: none of those filed"       "$(sk | jq length)" "0"
+eq "account-reset-skip: a reported grant is 202"   "$(sp "{$SKB,\"grant\":\"g-paused\",\"skip\":true}")" "202"
+eq "account-reset-skip: one request, by the board" "$(sk)" "[[\"$LBL\",\"board\",[\"claude\",\"system\",\"g-paused\",true]]]"
 eq "web board: the Use button posts api/account-reset after a confirm" "$(grep -cF 'post("api/account-reset"' "$ROOT/web/board.html")$(sed -n '/^async function useReset(/,/^}/p' "$ROOT/web/board.html" | grep -cF 'This cannot be undone.')" "11"
 
 # POST /api/account-add and /api/account-login-code (issue #125, U6): the board's Add files the `account-add` request

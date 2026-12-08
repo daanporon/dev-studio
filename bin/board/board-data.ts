@@ -48,6 +48,7 @@ import { promptTitle } from "../lib/permission-prompt.ts";
 import { DEFAULTS as BRIEFING_DEFAULTS, gaveUp as briefingGaveUp, localDate, nextSlot, parseDays, parseTime, scheduleSince } from "../loop/reconcilers/briefing.ts";
 import { limit, limitEnv } from "../loop/settings/limits.ts";
 import { ANSWERED, ANSWERED_BY, ENDED, HELD, RECEIVER_PAUSED, RECEIVER_RUNNING, UNREAD, WAITING } from "../loop/messages/messages.ts";
+import { autoUseAt, autoUseH, skipped } from "../loop/capacity/reset-expiry.ts";
 import { askedList, newAnswerCount, type AskState } from "../loop/messages/asked.ts";
 import { creditsNotice, liveHolds } from "../loop/capacity/credits.ts";
 import { LOGIN_ENDED, liveLoginHolds } from "../loop/capacity/login.ts";
@@ -1112,6 +1113,21 @@ function resetsOf(v: unknown) {
   return { state: "reported", count, first_use_by: uses.length ? Math.min(...uses) : null, grants, reason: null };
 }
 
+// expiring-reset-auto-use: each grant's plan as `auto` (planned|skipped|off, null when none applies: none left,
+// no use-by, or past it) and `auto_at`, when the loop uses a planned one (capacity/reset-expiry.ts).
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const dayClock = (epoch: number) => { const d = new Date(epoch * 1000); return `${d.getDate()} ${MONTHS[d.getMonth()]} ${clock(epoch)}`; };
+function planResets(s: Db["s"], agent: string, account: string, resets: ReturnType<typeof resetsOf>, now: number) {
+  let hours = 0;
+  try { hours = autoUseH(s); } catch { return resets; }
+  const grants = resets.grants.map((g: any) => {
+    if (!g.id || !(g.left > 0) || g.use_by == null || g.use_by <= now) return { ...g, auto: null, auto_at: null };
+    const auto = hours <= 0 ? "off" : skipped(s, agent, account, g.id, now) ? "skipped" : "planned";
+    return { ...g, auto, auto_at: auto === "planned" ? autoUseAt(g, hours) : null };
+  });
+  return { ...resets, grants };
+}
+
 // show-account-usage-limits U2: the Limits box's data from accounts.tsv's 14th column (observed_accounts.limits),
 // in the provider's order. A NULL, unparsable or unrecognised value reads `unknown`, never "no limits".
 export function limitsOf(v: unknown) {
@@ -1393,14 +1409,15 @@ function accounts(db: Db, now = NOW()) {
         weekly == null ? "" : `wk ${weekly}%`].filter(Boolean).join(" · ");
     // account-skills U3: `broken: …` / `warn: …` from accounts.tsv's 11th column; `ok` and unknown say nothing.
     const sk = dash(c.skills), skills = sk && sk !== "ok" ? sk : null;
-    const resets = resetsOf(c.resets), limits = limitsOf(c.limits);
+    const resets = planResets(db.s, agent, account, resetsOf(c.resets), now), limits = limitsOf(c.limits);
+    const autoAts = resets.grants.map((g: any) => g.auto_at).filter((x: unknown): x is number => typeof x === "number");
     return { disabled: off.has(`${agent}/${account}`), plan, resets, limits, reset_last: lastReset.get(`${agent}/${account}`) ?? null, reset_pending: pending.get(`${agent}/${account}`) ?? null, agent, account, session_pct: session, session_reset: reset, weekly_pct: weekly,
       weekly_reset: epochOf(c.weekly_reset), note: dash(c.note), label: dash(c.label) ?? account, limited_until: limited ? limitedUntil : null, limited, credits, login,
       tag: place.tag, hosts: place.hosts, host_folders: place.host_folders, folder: place.folder, source: place.source, login_short: place.login?.slice(0, 8) ?? null, dup_folders: place.dup_folders,
       folder_missing: place.missing, default: defaults.get(agent) === account,
       is_default: place.is_default, orca_listed: place.orca_listed, login_id: place.login, seq: place.seq,
       move: place.source === "orca" || moves.has(`${agent}/${account}`) ? moveOffer(db, agent, account, place.orca_listed, moves) : null,
-      skills, text: `${text}${resets.state === "reported" ? ` · free resets ${resets.count}` : ""}${skills ? ` · skills ${skills}` : ""}` };
+      skills, text: `${text}${resets.state === "reported" ? ` · free resets ${resets.count}` : ""}${autoAts.length ? ` · auto-use ${dayClock(Math.min(...autoAts))}` : ""}${skills ? ` · skills ${skills}` : ""}` };
   });
   return { accounts: out as any[], folderOnly: places.folderOnly };
 }

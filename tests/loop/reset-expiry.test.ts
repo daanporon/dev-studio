@@ -79,6 +79,43 @@ describe("reset-expiry", () => {
     expect(requests(r.s).map((q) => JSON.parse(String(q.payload)).grant)).toEqual(["g2", "g1"]);
   });
 
+  const ends = (s: Store) => (s.db.query("SELECT payload FROM events WHERE kind = 'account_reset_used' ORDER BY id").all() as Row[])
+    .map((e) => JSON.parse(String(e.payload))).map((p) => [p.by, p.outcome]);
+  const fileOwn = (s: Store) => expiry.run({ store: s, project: "", tick: 1, now: T, fired: [], poked: new Set() });
+
+  test("a skip after the loop filed its use ends it skipped, with no call; undone, it files again at once", async () => {
+    const r = rig();
+    fileOwn(r.s);
+    setSkip(r.s, "claude", "acc1", "g1", true, T);
+    await r.tick();
+    expect(r.uses()).toBe(0);
+    expect(ends(r.s)).toEqual([["loop", "skipped"]]);
+    expect(requests(r.s).length).toBe(1);
+    setSkip(r.s, "claude", "acc1", "g1", false, T);
+    await r.tick(T + 60);
+    expect(r.uses()).toBe(1);
+  });
+
+  test("a skip between two attempts stops the retry", async () => {
+    const r = rig();
+    r.orca.answer = (c) => c.op === "account-reset-use" ? { code: 1, out: "", err: "timed out" } : undefined;
+    await r.tick();
+    expect(r.uses()).toBe(1);
+    setSkip(r.s, "claude", "acc1", "g1", true, T);
+    for (const m of [10, 20, 30]) await r.tick(T + m * 60);
+    expect(r.uses()).toBe(1);
+    expect(ends(r.s)).toEqual([["loop", "skipped"]]);
+  });
+
+  test("a board press uses a skipped grant", async () => {
+    const r = rig();
+    setSkip(r.s, "claude", "acc1", "g1", true, T);
+    r.s.requestAny("account-reset", { agent: "claude", account: "acc1", grant: "g1", key: "press" }, { project: "fx", by: "board", key: "press" });
+    await r.tick();
+    expect(r.uses()).toBe(1);
+    expect(ends(r.s)).toEqual([["board", "used"]]);
+  });
+
   test("a skip ends with the skipped grant's use-by: a later grant under the same id is used", async () => {
     const r = rig();
     setSkip(r.s, "claude", "acc1", "g1", true, T);
