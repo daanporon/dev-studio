@@ -210,7 +210,7 @@ for (const width of [1280, 375]) {
     expect([x.textContent, x.getAttribute("aria-label"), x.title, x.className]).toEqual(["✕", "Close settings", "Close (Esc)", "btn sm mclose set-close"]);
     // ☰, title, count, ✕ on the first row; under 900px the search follows on its own row, at 900px and up it stays in the menu.
     const kids = [...p.$("#settings .set-top").children].map((e: any) => e.className.split(" ").pop());
-    expect(kids).toEqual(width < 900 ? ["set-burger", "set-title", "set-close", "set-search"] : ["set-burger", "set-title", "set-close"]);
+    expect(kids).toEqual(width < 900 ? ["set-burger", "set-heading", "set-close", "set-search"] : ["set-burger", "set-heading", "set-close"]);
     expect(p.$("#settings nav .set-search") !== null).toBe(width >= 900);
     await p.click(p.item("Doctor"));
     await p.click(x);
@@ -259,3 +259,19 @@ for (const [width, lists] of [[1280, 0], [375, 1]]) {
     expect(p.doc.querySelectorAll("#settings .set-general .set-groups").length).toBe(lists);
   });
 }
+
+run("the drawer's ✕ leaves Settings; the dim only closes the drawer", { width: 390 }, async (p) => {
+  await p.click(p.gear());
+  const open = () => p.$("#settings .set-nav").classList.contains("open");
+  expect([open(), p.$("#settings .set-drawer-top b").textContent]).toEqual([true, "Settings"]);
+  await p.click(p.$("#settings .set-dim"));
+  expect([open(), !!p.$("#settings")]).toEqual([false, true]);
+  await p.click(p.$("#settings .set-burger"));
+  await p.click(p.$('#settings .set-drawer-close[aria-label="Close settings"]'));
+  expect(p.$("#settings")).toBeNull();
+});
+
+run("a wide window has no drawer top row", {}, async (p) => {
+  await p.click(p.gear());
+  expect(p.$("#settings .set-drawer-top")).toBeNull();
+});

@@ -11,12 +11,15 @@ const row = (group: string, key: string, value = "1", extra: any = {}) => ({ gro
 const LIMITS = [row("PRs & merging", "auto_merge", "off"), row("PRs & merging", "pr_cap", "3", { source: "override" }), row("Review", "review_rounds", "3"), row("Self-review", "self_review", "off")];
 const API = { limits: LIMITS, groups: ["PRs & merging", "Review", "Self-review"], group_slugs: { "PRs & merging": "prs", Review: "review", "Self-review": "self-review" } };
 
-async function start({ hash = "", refuse = [] as string[] } = {}) {
+const ROLES = { roles: [{ role: "builder", agent: "claude", model: "opus", effort: "", spawn: "always", fallbacks: "", plan: "", source: "default" }],
+  catalog: [{ agent: "claude", model: "opus", label: "Opus", efforts: ["high"] }], plans: {} };
+
+async function start({ hash = "", refuse = [] as string[], api = API as any } = {}) {
   const board = { ...JSON.parse(readFileSync(join(ROOT, "tests/fixtures/board-empty.json"), "utf8")), project: "p", page_version: "v1" };
-  const r = await mount(board, false, { "api/limits": API }, (w) => {
+  const r = await mount(board, false, { "api/limits": api, "api/roles": ROLES }, (w) => {
     if (hash) w.location.hash = hash;
     const f = w.fetch;
-    w.fetch = (url: string, init?: any) => (String(url).startsWith("api/") && !/^api\/(limits|messages)/.test(String(url)) ? new Promise(() => {}) : f(url, init));
+    w.fetch = (url: string, init?: any) => (String(url).startsWith("api/") && !/^api\/(limits|roles|messages)/.test(String(url)) ? new Promise(() => {}) : f(url, init));
   });
   const w = r.window, doc = w.document, posts: any[] = [], asked: string[] = [], base = w.fetch;
   w.fetch = async (url: string, init?: any) => {
@@ -164,3 +167,53 @@ run("leaving a page loaded on a Settings address leaves a marked board entry", a
   await p.click(p.$("#settings .mclose"));
   expect(p.w.history.state).toEqual({ dsUnder: true });
 }, { hash: "#settings/prs" });
+
+run("a default row says nothing of its source; an override says so", async (p) => {
+  await p.open(); await p.click(p.item("PRs & merging"));
+  expect(p.all("#settings table.lim td.src").map((c) => c.textContent)).toEqual(["", "override"]);
+  expect(p.all("#settings table.lim tbody tr").some((r) => /default/.test(r.textContent))).toBe(false);
+  expect(p.$("#settings .set-hostnote")).toBeNull();
+  expect(p.$("#settings .set-col").classList.contains("tables")).toBe(true);
+});
+
+const HOST = { limits: [row("Review", "restart_rss_gb", "4", { host: true, source: "host" })], groups: ["Review"], group_slugs: { Review: "review" } };
+run("a per-host row has a tag, and the command is in its title and once above the table", async (p) => {
+  await p.open(); await p.click(p.item("Review"));
+  const tag = p.$("#settings table.lim .set-perhost");
+  expect([tag.textContent, tag.title]).toEqual(["per host", "ds host set local restart_rss_gb <value>"]);
+  expect(p.$("#settings table.lim").textContent).not.toContain("ds host set");
+  expect(p.$("#settings .set-hostnote code").textContent).toBe("ds host set local <key> <value>");
+  expect(p.$("#settings table.lim td.src").textContent).toBe("override");
+}, { api: HOST });
+
+const editRole = async (p: Page) => {
+  await p.open(); await p.click(p.item("Roles"));
+  expect(p.$("#settings .rt-save")).toBeNull();
+  const spawn = p.$("#settings .role-head select");
+  spawn.value = "ondemand"; spawn.dispatchEvent(new p.w.Event("change", { bubbles: true })); await tick();
+  expect(p.$("#settings .rt-save button").textContent).toBe("Save 1 change");
+};
+const ASK = "Discard 1 unsaved change?";
+
+run("an edited role asks before ✕, Esc, a section switch, the browser's back and a link", async (p) => {
+  await editRole(p);
+  for (const [i, leave] of [() => p.click(p.$("#settings .set-close")), p.esc, () => p.click(p.item("Pins")), p.back, () => p.go("#settings/pins")].entries()) {
+    await leave();
+    expect([i, p.asked.pop(), p.title(), p.w.location.hash, !!p.$("#settings .rt-save")]).toEqual([i, ASK, "Roles", "#settings/roles", true]);
+  }
+  expect(p.asked).toEqual([]);
+  p.answer.ok = true;
+  await p.click(p.item("Pins"));
+  expect([p.asked.pop(), p.title()]).toEqual([ASK, "Pins"]);
+  await p.click(p.$("#settings .set-close"));   // discarded: nothing left to ask about
+  expect([p.asked, p.$("#settings")]).toEqual([[], null]);
+});
+
+run("✕ counts the edited role and the edited setting together", async (p) => {
+  await p.open(); await p.edit("Review", "5");
+  await p.click(p.item("Roles"));
+  const spawn = p.$("#settings .role-head select");
+  spawn.value = "ondemand"; spawn.dispatchEvent(new p.w.Event("change", { bubbles: true })); await tick();
+  await p.click(p.$("#settings .set-close"));
+  expect(p.asked).toEqual(["Discard 2 unsaved changes?"]);
+});

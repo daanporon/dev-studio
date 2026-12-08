@@ -167,7 +167,7 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 .set-bar{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 16px max(10px,env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--panel2);font-size:13px} .set-bar-bad{color:var(--red)} .set-bar-bad a{color:inherit;text-decoration:underline} .set-bar .btn{min-height:36px}
 .set-tabs{display:flex;gap:4px;padding:8px 16px 0;border-bottom:1px solid var(--line)} .set-tab{background:none;border:0;border-bottom:2px solid transparent;color:var(--mut);font:600 13px var(--mono);padding:6px 10px;cursor:pointer} .set-tab.on{color:inherit;border-bottom-color:var(--blue)}
 .lim{width:100%;border-collapse:collapse;font-size:13px} .lim th{text-align:left;font-weight:500;color:var(--mut);font-size:11px;padding:4px 8px} .lim td{padding:5px 8px;border-top:1px solid var(--line,#8883);vertical-align:middle}
-.lim{table-layout:fixed} .lim th:nth-child(1){width:26%} .lim th:nth-child(2){width:150px} .lim th:nth-child(3){width:190px} .lim input,.lim select{width:110px;font:inherit;padding:2px 6px;background:var(--bg);color:inherit;border:1px solid var(--line);border-radius:6px} .lim .src{color:var(--mut);font-size:12px} .lim .src.override{color:var(--amber,#b7791f);font-weight:600} .lim .mean{color:var(--mut);font-size:12px} .set-h{font-size:13px;margin:18px 0 8px} .set-h small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px} .roles-tab .mean{margin-bottom:8px} .lim .err{color:#d33;font-size:12px} .sr-field{margin-top:6px} .sr-field code{display:block} .sr-field input{display:block;width:100%;box-sizing:border-box}
+.lim{table-layout:fixed} .lim th:nth-child(1){width:26%} .lim th:nth-child(2){width:150px} .lim th:nth-child(3){width:110px} .lim input,.lim select{width:110px;font:inherit;padding:2px 6px;background:var(--bg);color:inherit;border:1px solid var(--line);border-radius:6px} .lim .src{color:var(--mut);font-size:12px;overflow-wrap:anywhere} .set-perhost{display:inline-block;padding:0 6px;border:1px solid var(--line);border-radius:10px;font-size:11px;color:var(--mut);white-space:nowrap} .lim .src.override{color:var(--amber,#b7791f);font-weight:600} .lim .mean{color:var(--mut);font-size:12px} .set-h{font-size:13px;margin:18px 0 8px} .set-h small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px} .roles-tab .mean{margin-bottom:8px} .lim .err{color:#d33;font-size:12px} .sr-field{margin-top:6px} .sr-field code{display:block} .sr-field input{display:block;width:100%;box-sizing:border-box}
 .roles-tab{max-width:100%} .roles-tab select{max-width:100%;font:inherit;padding:2px 6px} .roles-tab .err{color:#d33;font-size:12px} .roles-tab .pick{display:contents}
 .roles-tab .rt-help{margin:0 0 10px;font-size:12px;color:var(--mut)} .roles-tab .rt-help summary{cursor:pointer} .roles-tab .rt-help ul{margin:6px 0 0;padding-left:18px}
 .roles-tab .rt-grp{font-size:12px;font-weight:600;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;margin:14px 0 4px}
@@ -262,9 +262,9 @@ html{scrollbar-gutter:stable} html:has(.modal){overflow:hidden;overscroll-behavi
 .set-nav .set-foot{margin-top:auto;padding-top:12px;display:flex;flex-direction:column;gap:2px} .set-nav .set-tab.set-danger{color:var(--red)}
 .set-main{flex:1 1 0;min-width:0;min-height:0;display:flex;flex-direction:column}
 .set-top{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;min-height:58px;padding:max(10px,env(safe-area-inset-top)) 16px 10px;border-bottom:1px solid var(--line)}
-.set-title{margin:0;font-size:15px;min-width:0;overflow-wrap:anywhere} .set-top .set-close{flex:none;margin-left:auto;min-width:36px}   /* the chat's ✕, at the right end on every width */ .set-top .set-search{flex:0 1 320px;min-width:180px;margin-left:auto}
+.set-heading{flex:1 1 0;min-width:0;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px} .set-title{margin:0;font-size:15px;min-width:0;overflow-wrap:anywhere} .set-top .set-close{flex:none;margin-left:auto;min-width:36px}   /* the chat's ✕, at the right end on every width */ .set-top .set-search{flex:0 1 320px;min-width:180px;margin-left:auto}
 .set-main>.set-body{flex:1 1 0;min-height:0;overscroll-behavior:contain;padding-bottom:max(16px,env(safe-area-inset-bottom))}
-.set-col{max-width:860px;margin:0 auto} .set-col.wide{width:fit-content;min-width:min(860px,100%);max-width:100%}
+.set-col{max-width:860px;margin:0 auto} .set-col.wide{width:fit-content;min-width:min(860px,100%);max-width:100%} .set-col.tables{max-width:1100px}
 .set-burger,.set-dim{display:none}
 @media (max-width:899px){
 .set-burger{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;font-size:18px}
@@ -272,6 +272,8 @@ html{scrollbar-gutter:stable} html:has(.modal){overflow:hidden;overscroll-behavi
 .set-nav.open{transform:none;visibility:visible;transition:transform .2s}
 .set-nav .set-tab,.set-nav .set-link{min-height:44px}
 .set-dim.open{display:block;position:absolute;inset:0;z-index:3;background:rgba(0,0,0,.6)}
+.set-drawer-top{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 0 0 10px;font-size:15px} .set-drawer-top .set-drawer-close{min-width:44px;min-height:44px}
+.set-heading{flex-direction:column;align-items:flex-start;gap:0} .set-heading .set-count{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .set-top{padding-left:12px;padding-right:12px}
 .set-top .set-search{flex:1 1 100%;min-width:0;margin-left:0}   /* its own full-width row under ☰, title, count, ✕ */
 }
@@ -494,7 +496,10 @@ html:has(.modal) .modal,html:has(.modal) .toast{visibility:visible}
 .set-search input{min-height:44px;font-size:16px}
 .lim,.lim tbody{display:block;width:100%} .lim thead{display:none} .lim tr{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;padding:8px 0;border-top:1px solid var(--line,#8883)} .lim td{display:block;border:0;padding:0;min-width:0;overflow-wrap:anywhere}
 .lim td:nth-child(3){order:2} .lim td:nth-child(4){order:1} .lim td:nth-child(2){order:3;display:flex;flex-wrap:wrap;gap:8px;align-items:center} .lim td:nth-child(2)>input,.lim td:nth-child(2)>select{flex:1 1 140px;width:auto;min-height:44px;min-width:0}
-.lim td:nth-child(2)>.err,.lim td:nth-child(2)>.set-note,.lim td:nth-child(2)>code{flex:1 1 100%}
+.lim td:nth-child(2)>.err,.lim td:nth-child(2)>.set-note{flex:1 1 100%} .lim td.src:empty{display:none}
+.lim tr:has(>td>input[type=number]){grid-template-columns:minmax(0,1fr) auto} .lim tr:has(>td>input[type=number])>td{grid-column:1/-1}
+.lim tr:has(>td>input[type=number])>td:first-child{grid-area:1/1;align-self:center} .lim tr:has(>td>input[type=number])>td:nth-child(2){display:contents}
+.lim td:nth-child(2)>input[type=number]{grid-area:1/2;width:8em;flex:none;box-sizing:border-box} .lim tr:has(>td>input[type=number])>td:nth-child(2)>:not(input){order:3;grid-column:1/-1;justify-self:start}
 .roles-tab select,.steps select,.model-free input,.sk-table select{min-height:44px}
 .rt-save{bottom:0;margin:12px -12px 0;padding:10px 12px max(10px,env(safe-area-inset-bottom));flex-wrap:wrap}
 .mbox .btn,.mbox button:not(.mclose),.mbox .opt,.mbox a.btn,.set-tab,.role-name{min-height:44px;min-width:44px}
@@ -5254,7 +5259,7 @@ function groupCounts(rows) {
   const n = rows.length, k = rows.filter((l) => l.source === "override").length;
   return n + " setting" + (n === 1 ? "" : "s") + (k ? " · " + k + " overridden" : "");
 }
-function Settings({ notify, project, projects, accounts, folderOnly, adds, kinds, hosts, doctor, canRemove, removing, onRemove, onShow, at, onSection, toast, onClose, dirtyRef }) {
+function Settings({ notify, project, projects, accounts, folderOnly, adds, kinds, hosts, doctor, canRemove, removing, onRemove, onShow, at, onSection, toast, onClose, dirtyRef, rolesRef }) {
   const backend = ((projects || []).find((p) => p.label === project) || {}).studio_backend || "orca";
   const [rev, setRev] = useState(0);   // bumped by an applied import: the rows are read again, also when already on screen
   const [query, setQuery] = useState("");   // the search box; not stored, so each opening starts empty
@@ -5327,6 +5332,7 @@ function Settings({ notify, project, projects, accounts, folderOnly, adds, kinds
   return html`<div class="modal" id="settings">
     <div class="mbox set-page" role="dialog" aria-label="Settings">
       <nav class=${"set-nav" + (open ? " open" : "")} id="set-nav" ref=${nav} aria-label="Settings sections">
+        ${narrow && html`<div class="set-drawer-top"><b>Settings</b><button class="btn sm set-drawer-close" aria-label="Close settings" title="Close settings" onClick=${onClose}>✕</button></div>`}
         ${!narrow && search}
         ${SETTINGS_MENU.map(([head, keys]) => html`<${React.Fragment} key=${head}><div class="set-head">${head || project}</div>${keys.map((k) => item(k))}${!head && L.groups.map((g) => item(slugOf(g), {}, g, mark(g)))}<//>`)}
         <div class="set-foot">
@@ -5337,11 +5343,11 @@ function Settings({ notify, project, projects, accounts, folderOnly, adds, kinds
       <div class=${"set-dim" + (open ? " open" : "")} onClick=${() => setDrawer(false)}></div>
       <div class="set-main" inert=${open ? "" : undefined}>
         <header class="set-top"><button class="btn set-burger" ref=${burger} aria-label="Settings menu" aria-controls="set-nav" aria-expanded=${open} onClick=${() => setDrawer(true)}>☰</button>
-          <h2 class="set-title">${title}</h2>
-          ${!searching && group && L.rows && html`<span class="set-count">${groupCounts(L.rows.filter((l) => l.group === group))}</span>`}
+          <div class="set-heading"><h2 class="set-title">${title}</h2>
+          ${!searching && group && L.rows && html`<span class="set-count">${groupCounts(L.rows.filter((l) => l.group === group))}</span>`}</div>
           <button class="btn sm mclose set-close" aria-label="Close settings" title="Close (Esc)" onClick=${onClose}>✕</button>
           ${narrow && search}</header>
-        <div class="set-body" ref=${body}><div class=${"set-col" + (!searching && (tab === "roles" || tab === "accounts" || tab === "hosts") ? " wide" : "")}>
+        <div class="set-body" ref=${body}><div class=${"set-col" + (searching || group ? " tables" : tab === "roles" || tab === "accounts" || tab === "hosts" ? " wide" : "")}>
           ${showsLimits && L.msg._ && html`<div class="err">${L.msg._}</div>`}
           ${searching && html`<${SettingsResults} L=${L} query=${query} project=${project} onShow=${onShow} onSection=${go} />`}
           ${!searching && waiting && html`<div class="set-note">loading…</div>`}
@@ -5351,7 +5357,7 @@ function Settings({ notify, project, projects, accounts, folderOnly, adds, kinds
             <div class="set-note">Phone layout looks wrong? <button type="button" class="btn sm set-figures" onClick=${() => viewportReadout(window)}>Show screen figures</button></div></div>`}
           ${!searching && group && L.rows && html`<${LimitsTable} key=${group} L=${L} rows=${L.rows.filter((l) => l.group === group)} project=${project} onShow=${onShow} />`}
           <div hidden=${searching}>
-          ${tab === "import" && html`<${ImportPane} project=${project} toast=${toast} onBack=${() => onSection("general")} onApplied=${() => setRev((n) => n + 1)} />`}${tab === "roles" && html`<${RolesTab} project=${project} toast=${toast} />`}${tab === "pins" && html`<${PinsTab} project=${project} toast=${toast} />`}${tab === "hosts" && html`<${HostsPane} project=${project} toast=${toast} />`}${tab === "doctor" && html`<${DoctorPane} D=${doctor} toast=${toast} />`}${tab === "mcp" && html`<${McpPane} toast=${toast} />`}${tab === "skills" && html`<${SkillsTab} project=${project} toast=${toast} />`}${tab === "accounts" && html`<${AccountsPane} accounts=${accounts} folderOnly=${folderOnly} adds=${adds} kinds=${kinds} hosts=${hosts} project=${project} toast=${toast} />`}${tab === "danger" && html`<${DangerPane} project=${project} canRemove=${canRemove} removing=${removing} onRemove=${onRemove} />`}
+          ${tab === "import" && html`<${ImportPane} project=${project} toast=${toast} onBack=${() => onSection("general")} onApplied=${() => setRev((n) => n + 1)} />`}${tab === "roles" && html`<${RolesTab} project=${project} toast=${toast} dirtyRef=${rolesRef} />`}${tab === "pins" && html`<${PinsTab} project=${project} toast=${toast} />`}${tab === "hosts" && html`<${HostsPane} project=${project} toast=${toast} />`}${tab === "doctor" && html`<${DoctorPane} D=${doctor} toast=${toast} />`}${tab === "mcp" && html`<${McpPane} toast=${toast} />`}${tab === "skills" && html`<${SkillsTab} project=${project} toast=${toast} />`}${tab === "accounts" && html`<${AccountsPane} accounts=${accounts} folderOnly=${folderOnly} adds=${adds} kinds=${kinds} hosts=${hosts} project=${project} toast=${toast} />`}${tab === "danger" && html`<${DangerPane} project=${project} canRemove=${canRemove} removing=${removing} onRemove=${onRemove} />`}
           </div>
         </div></div>
         ${(dirty.size > 0 || failed.length > 0) && html`<div class="set-bar" role="region" aria-label="Unsaved changes">
@@ -5607,7 +5613,7 @@ function SelfReview({ project, sr, fields, cell, load, say, onShow }) {
     ${sr.on && html`<button class="btn sm sr-start" disabled=${!!o || starting} title=${o ? o.project + "/" + o.topic : ""} onClick=${start}>${o ? "review open: " + o.topic : starting ? "starting…" : "Start a self-review now"}</button>`}
     ${sr.on && o && onShow && o.project === project && html` <button class="btn sm sr-show" onClick=${() => onShow(o.project, o.topic)}>Open squad ›</button>`}
     ${sr.on && o && o.project !== project && html`<span class="set-note"> in ${o.project}</span>`}
-    ${sr.on && fields.map((l) => html`<div class="sr-field" key=${l.key}><code>${l.key}</code> ${cell(l)} <span class="set-note">${l.source}</span></div>`)}
+    ${sr.on && fields.map((l) => html`<div class="sr-field" key=${l.key}><code>${l.key}</code> ${cell(l)} <span class="set-note">${limitSource(l)}</span></div>`)}
     ${sr.on && html`<div class="set-note sr-next">${sr.next == null ? "no weekly card" : sr.next * 1000 <= Date.now() ? "weekly card due now" : "next weekly card " + nextAt(sr.next)}</div>`}</div>`;
 }
 
@@ -5675,7 +5681,7 @@ function useLimits(project, toast, rev, shown) {
     const cur = draft[l.key] ?? l.value;
     return html`${env ? l.value
         : l.host
-          ? html`<code>${l.value || "-"}</code><div class="set-note">per host (main): <code>ds host set local ${l.key} …</code>${l.nowPerHost ? html` · this project's ${l.nowPerHost} is now per host, unread` : ""}</div>`
+          ? html`<code>${l.value || "-"}</code> <span class="set-perhost" title=${"ds host set local " + l.key + " <value>"}>per host</span>${l.nowPerHost && html`<div class="set-note">this project's ${l.nowPerHost} is now per host, unread</div>`}`
         : l.fileOnly
           ? html`<code>${l.value || "-"}</code><div class="set-note">${l.key === "feedback_repo" ? html`${l.hint}; an override, set with <code>ds config set</code> or the env` : "set with ds config export / import --project " + project}</div>`
         : l.allowed
@@ -5688,6 +5694,9 @@ function useLimits(project, toast, rev, shown) {
   return { rows, review, groups, slugs, draft, msg, loaded: rows !== null || !!msg._, dirtyKeys, saving, saveAll, discard, load, say, cell };
 }
 
+// What a row says about where its value comes from: an override or the env var that wins; nothing for a default.
+const limitSource = (l) => l.source === "env" ? "env — set by env var " + l.env : l.source === "override" || l.source === "host" ? "override" : null;
+
 // One group's rows, or a search's hits in one group.
 function LimitsTable({ L, rows, project, onShow }) {
   const { review, cell, load, say } = L;
@@ -5695,14 +5704,13 @@ function LimitsTable({ L, rows, project, onShow }) {
   // a search that hits only them keeps them as rows of their own.
   const weekly = (L.rows || []).filter((l) => l.key === "review_time" || l.key === "review_days");
   const own = review && rows.some((l) => l.key === "self_review") ? rows.filter((l) => !weekly.some((w) => w.key === l.key)) : rows;
-  return html`<table class="lim"><thead><tr><th>Key</th><th>Value</th><th>Source</th><th>Meaning</th></tr></thead><tbody>
+  return html`${own.some((l) => l.host) && html`<p class="set-note set-hostnote">A <b>per host</b> setting is set on main with <code>${"ds host set local <key> <value>"}</code>.</p>`}<table class="lim"><thead><tr><th>Key</th><th>Value</th><th>Source</th><th>Meaning</th></tr></thead><tbody>
     ${own.map((l) => {
-      const env = l.source === "env";
       return html`<tr key=${l.key}>
         <td><code>${l.key}</code></td>
         <td>${cell(l)}
           ${l.key === "self_review" && review && html`<${SelfReview} key=${project} project=${project} sr=${review} fields=${weekly} cell=${cell} load=${load} say=${say} onShow=${onShow} />`}</td>
-        <td class=${"src " + l.source}>${env ? "env — set by env var " + l.env : l.source}</td>
+        <td class=${"src " + (l.source === "host" ? "override" : l.source)}>${limitSource(l)}</td>
         <td class="mean">${l.comment}${l.key.startsWith("auto_compact_") ? " (applies at the agent's next restart)" : ""}</td></tr>`; })}
     </tbody></table>`;
 }
@@ -5786,7 +5794,7 @@ async function saveRoleRows(rows, postOne, refusal, onRow) {
 }
 
 const ROLE_GROUPS = [["Coordinate", ["studio", "lead"]], ["Think", ["thinker", "thinker-deep"]], ["Build", ["builder", "builder-standard", "builder-hard-babysit", "builder-standard-babysit"]], ["Review", ["builder-review", "builder-review-standard", "review-leaf", "reviewer"]], ["Test and research", ["tester", "researcher"]]];
-function RolesTab({ project, toast }) {
+function RolesTab({ project, toast, dirtyRef }) {
   const [data, setData] = useState(null);
   const [draft, setDraft] = useState({});     // role -> edited fields not yet saved
   const [msg, setMsg] = useState({});         // role -> error text
@@ -5802,6 +5810,15 @@ function RolesTab({ project, toast }) {
     } catch (e) { setData(null); setMsg({ _: String(e.message || e) }); }
   };
   useEffect(() => { load(); }, [project]);
+  // Edited roles live here only, so App asks before this section or Settings is left (settings-screen-layout-redesign U5).
+  const unsaved = Object.keys(draft).length;
+  if (dirtyRef) dirtyRef.current = unsaved;
+  useEffect(() => () => { if (dirtyRef) dirtyRef.current = 0; }, []);
+  useEffect(() => {
+    if (!unsaved) return;
+    const h = (e) => { e.preventDefault(); e.returnValue = ""; };
+    addEventListener("beforeunload", h); return () => removeEventListener("beforeunload", h);
+  }, [unsaved > 0]);
   const rowOf = (x) => ({ agent: x.agent, model: x.model, effort: x.effort || "default", spawn: x.spawn, fallbacks: x.fallbacks, plan: x.plan || "", ...(draft[x.role] || {}) });
   const rowBad = (d) => !d.agent || !d.model || fbRows(d.fallbacks).some((r) => !r.model);
   const present = data ? data.roles : [];
@@ -5914,8 +5931,8 @@ function RolesTab({ project, toast }) {
       <li><code>builder</code> = hard units, <code>builder-standard</code> = standard units.</li></ul></details>
     ${msg._ && html`<div class="err">${msg._}</div>`}
     ${data && html`<div>${grouped(present, resetBtn)}
-    <div class="rt-save"><button class="btn pri" disabled=${dirtyRoles.length === 0 || anyBad || saving} onClick=${saveAll}>${saving ? "Saving…" : dirtyRoles.length ? "Save " + dirtyRoles.length + " change" + (dirtyRoles.length > 1 ? "s" : "") : "Save"}</button>
-    ${anyBad && html`<span class="err">a step is invalid: every model needs an agent and a model</span>`}</div></div>`}</div>`;
+    ${dirtyRoles.length > 0 && html`<div class="rt-save"><button class="btn pri" disabled=${anyBad || saving} onClick=${saveAll}>${saving ? "Saving…" : "Save " + dirtyRoles.length + " change" + (dirtyRoles.length > 1 ? "s" : "")}</button>
+    ${anyBad && html`<span class="err">a step is invalid: every model needs an agent and a model</span>`}</div>`}</div>`}</div>`;
 }
 
 // Skills tab of Settings (GET/POST api/skills -> the `skills` request, U230). Same shape as the Roles
@@ -6105,10 +6122,16 @@ function App() {
   // Unsaved General edits (Settings keeps the count), and the section a refused leave goes back to.
   const settingsDirty = useRef(0), settingsLast = useRef("");
   if (settingsAt != null) settingsLast.current = settingsAt;
+  const settingsRoles = useRef(0);   // edited roles: lost with their section too, not only with Settings
+  const mayDiscard = (n) => !n || confirm("Discard " + n + " unsaved change" + (n === 1 ? "" : "s") + "?");
   const mayLeave = () => {
-    const n = settingsDirty.current;
-    if (n && !confirm("Discard " + n + " unsaved change" + (n === 1 ? "" : "s") + "?")) return false;
-    settingsDirty.current = 0; return true;
+    if (!mayDiscard(settingsDirty.current + settingsRoles.current)) return false;
+    settingsDirty.current = settingsRoles.current = 0; return true;
+  };
+  const mayLeaveSection = (to) => {
+    if (to === "roles") return true;
+    if (!mayDiscard(settingsRoles.current)) return false;
+    settingsRoles.current = 0; return true;
   };
   // `dsUnder` marks a board entry, so a refused browser Back is told apart from a refused link.
   const markBoard = () => history.replaceState({ ...history.state, dsUnder: true }, "");
@@ -6124,7 +6147,7 @@ function App() {
   };
   useEffect(() => { if (settingsAt != null) { settingsDepth.current = 0; markSettings(); } else markBoard(); }, []);
   const openSettings = () => { markBoard(); history.pushState({ dsSettings: 1 }, "", "#settings"); settingsDepth.current = 1; setSettingsAt(""); };
-  const setSection = (t) => { history.replaceState(history.state, "", "#settings/" + t); setSettingsAt(t); };   // adds no history entry
+  const setSection = (t) => { if (!mayLeaveSection(t)) return; history.replaceState(history.state, "", "#settings/" + t); setSettingsAt(t); };   // adds no history entry
   const closeSettings = () => {   // ✕ and Esc
     if (!mayLeave()) return;
     const d = settingsDepth.current;
@@ -6135,6 +6158,7 @@ function App() {
   useEffect(() => {
     const h = () => {
       const at = settingsHash();
+      if (at != null && settingsDepth.current != null && !mayLeaveSection(at)) { staySettings(); return; }
       if (at != null) markSettings();
       else if (settingsDepth.current != null) {   // the browser's back button, or a link out of Settings
         if (!mayLeave()) { staySettings(); return; }
@@ -6555,7 +6579,7 @@ function App() {
     ${questionsAt && html`<${QuestionsOverlay} lift=${lifted.questions} at=${questionsAt} squads=${data.squads || []} projects=${data.projects || []} onClose=${() => setQuestions(null)} onFilter=${(o) => setQuestions(o)} />`}
     ${askAt && html`<${AskDialog} at=${askAt} squads=${data.squads || []} toast=${setToast} onClose=${() => setAskAt(null)} />`}
     ${feedbackOpen && html`<${FeedbackPanel} summary=${data.feedback} project=${data.project} toast=${setToast} onClose=${() => setFeedbackOpen(false)} />`}
-    ${settingsOpen && data.project && html`<${Settings} notify=${notify} project=${data.project} projects=${data.projects} accounts=${data.accounts || []} folderOnly=${data.account_folders || []} adds=${data.account_adds || []} kinds=${data.account_kinds || []} hosts=${data.account_hosts || []} doctor=${data.doctor} canRemove=${data.project_controls} removing=${removing} onRemove=${() => { if (dropSettings()) setRemoveOpen(true); }} at=${settingsAt} onSection=${setSection} toast=${setToast} onShow=${(p, t) => { if (dropSettings()) show(p, t); }} onClose=${closeSettings} dirtyRef=${settingsDirty} />`}
+    ${settingsOpen && data.project && html`<${Settings} notify=${notify} project=${data.project} projects=${data.projects} accounts=${data.accounts || []} folderOnly=${data.account_folders || []} adds=${data.account_adds || []} kinds=${data.account_kinds || []} hosts=${data.account_hosts || []} doctor=${data.doctor} canRemove=${data.project_controls} removing=${removing} onRemove=${() => { if (dropSettings()) setRemoveOpen(true); }} at=${settingsAt} onSection=${setSection} toast=${setToast} onShow=${(p, t) => { if (dropSettings()) show(p, t); }} onClose=${closeSettings} dirtyRef=${settingsDirty} rolesRef=${settingsRoles} />`}
 
     ${ask && html`<${AskOverlay} cardActions=${cardActions} onAction=${runCardAction} data=${data} onDebrief=${openDebriefOf} items=${data.needs_you.filter((n) => n.kind !== "done")} at=${ask} setAt=${setAsk} onClose=${() => setAsk(null)} startOpen=${!!proposed} lift=${lifted.ask} onShow=${lifted.ask ? (p, t) => { closeChat(); show(p, t); } : show} toast=${setToast} onPlan=${setPlan} planOpen=${!!plan} openChat=${openChat} chatOpen=${!!chat && !lifted.ask} />`}
     ${plan && html`<div class="modal doc-modal" onClick=${(e) => { if (backdropHit(e)) setPlan(null); }}>
