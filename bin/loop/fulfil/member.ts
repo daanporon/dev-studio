@@ -291,8 +291,11 @@ const member: Fulfiller = {
     const fromHandoff = handoff(m, { why: placementWhy, model: p.model, account: p.account ?? null, ctx: why === "limit" ? ctxOf(store, m, w) : null, run: (store.get("squads", { project: m.project, topic: m.squad })?.run_id as string) ?? null, prompt });
     const h = { ...fromHandoff, model: p.model, account: p.account, ...(sent ? { launch: sent.launch, context: sent.prompt } : {}) };
     const agent = p.agent ?? m.agent ?? "claude", effort = p.effort ?? m.effort;
-    // When the placement this start runs was chosen: the stored pick may be older than this call.
-    const pickedAt = Math.min(at, Number(store.get("picks", { member: m.id })?.picked_at ?? at));
+    // When the placement this start runs was chosen: the stored pick may be older than this call. A retried
+    // start runs its first placement, so it keeps that time too: the picks row has moved on by then.
+    const pickKey = { project: m.project, subject: `member:${m.id}`, kind: "start-picked" };
+    const first = sent ? store.get("episodes", pickKey) : null;
+    const pickedAt = first?.episode_key === key ? Number(first.started_at) : Math.min(at, Number(store.get("picks", { member: m.id })?.picked_at ?? at));
     const seat = x.act.seat(store, m.project, m.squad, key, m.wt, at, memberLabel(m), undefined, m.host), driver = x.act.driver(seat, agent);
 
     if (h.launch === "tell") {
@@ -306,6 +309,7 @@ const member: Fulfiller = {
       if (resuming(store, row)) store.upsert("pause_members", memberKey(row as Target), { reason: "no free start slot; awaiting fresh placement" });
       return { wait: "no free start slot" };
     }
+    if (!sent) store.upsert("episodes", pickKey, { squad: m.squad, episode_key: key, started_at: pickedAt, state: "picked", source: "loop", observed_at: at });
     return {
       background: (async (): Promise<Result> => {
         try {
