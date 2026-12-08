@@ -194,7 +194,7 @@ eq "two arguments: skipped is still ready" "$out" "ready$TAB"
 out="$(DS_LIMIT_EXPECTED_CHECKS=tests pr_health acme/widgets 7)"
 eq "two arguments ignore the setting, even from the env" "$out" "ready$TAB"
 run_ph expected-cancelled-then-green.json
-eq "two arguments: every run still judged" "$out" "blocked${TAB}checks-failing"
+eq "two arguments: a cancelled run under a newer green is superseded (U3)" "$out" "ready$TAB"
 run_ph zero-checks.json
 out="$(DS_LIMIT_EXPECTED_CHECKS=lint pr_health acme/widgets 7 plain)"
 eq "the env var names the checks for a label" "$out" "waiting${TAB}required:lint"
