@@ -5,7 +5,8 @@
 # empty repo and works for a new branch. The tips come from `git ls-remote <url>` (the URL git pushes to, a
 # pushurl included), never from refs/remotes/<remote>: those can describe another repo after a set-url, a
 # pushurl or a recreated remote, and would hide the old history. No answer from the target refuses the push. It runs this worktree's guard twice, --commits (every blob
-# any of those commits adds or changes) and --messages, and refuses a range that holds a root commit listed in
+# any of those commits adds or changes) and --messages, plus --ref on the remote ref name (a branch name is public too; a ref it
+# refuses is shown as <ref withheld>), and refuses a range that holds a root commit listed in
 # githooks/blocked-roots: the old history must never reach the new repo. A push to a remote that already has
 # that history never meets those roots.
 # Turned on by githooks/setup.sh (core.hooksPath = the relative githooks). A refusal is fixed, never retried with
@@ -45,6 +46,10 @@ while read -r lref lsha rref _rsha; do
   [ -n "${lsha:-}" ] || continue
   # A delete sends nothing.
   if [[ "$lsha" =~ ^0+$ ]]; then continue; fi
+  # The name first: no later message may print a name the guard refuses.
+  if ! LEAK_GUARD_SELFTEST=0 bash "$guard" --ref "$rref" < /dev/null; then
+    rc=1; lref="<ref withheld>"; rref="<ref withheld>"
+  fi
   range=("$lsha" --not "${have[@]}")
   if ! roots="$(git rev-list --max-parents=0 "${range[@]}" 2>&1 < /dev/null)"; then
     echo "pre-push: refused — could not list the commits $lref sends ($roots)" >&2
@@ -62,6 +67,6 @@ while read -r lref lsha rref _rsha; do
   LEAK_GUARD_SELFTEST=0 bash "$guard" --messages "${range[@]}" < /dev/null || rc=1
 done
 if [ "$rc" != 0 ]; then
-  echo "pre-push: refused (above). Fix the commits (amend or rebase out the file or message) and push again; never --no-verify." >&2
+  echo "pre-push: refused (above). Fix the commits (amend or rebase out the file or message) or rename the ref (git branch -m) and push again; never --no-verify." >&2
 fi
 exit "$rc"
