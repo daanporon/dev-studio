@@ -49,7 +49,8 @@ run("the page has no dimmed backdrop, no backdrop-click close, and hides the boa
   expect(css).toContain(".modal#settings{padding:0;align-items:stretch;background:var(--bg)}");
   expect(css).toContain(".wrap.set-on>:not(#settings):not(.modal):not(.toast){visibility:hidden}");
   expect(p.$(".wrap").classList.contains("set-on")).toBe(true);
-  expect(p.$('#settings .mbox[role="dialog"] .mclose').textContent).toBe("← Back to board");
+  expect([...p.doc.querySelectorAll('#settings .mbox[role="dialog"] .mclose')].map((e: any) => e.textContent)).toEqual(["✕"]);
+  expect(p.$("#settings .set-back")).toBeNull();
 });
 
 run("the menu has the three headings and every section", { extra: { project: "demo" } }, async (p) => {
@@ -59,6 +60,9 @@ run("the menu has the three headings and every section", { extra: { project: "de
   expect([...nav.querySelectorAll(".set-tab")].map((e: any) => e.textContent)).toEqual(["General", "Review", ...SECTIONS.slice(1).map(([, l]) => l)]);
   expect(p.$("#settings-export").getAttribute("href")).toBe("api/settings-export?project=demo");
   expect(p.$("#settings-export").className).toBe("set-link");
+  expect(p.item("Review").className).toBe("set-tab");   // a group is an entry like any other
+  for (const e of nav.querySelectorAll(".set-tab,.set-link")) expect([e.textContent, e.firstElementChild?.matches("svg.set-ico"), e.querySelector("svg").innerHTML !== ""]).toEqual([e.textContent, true, true]);
+  expect(p.$("#settings nav .set-dot")).toBeNull();
 });
 
 run("each #settings/<tab> and import selects its section; an unknown name falls to General", {}, async (p) => {
@@ -72,7 +76,7 @@ run("each #settings/<tab> and import selects its section; an unknown name falls 
   expect(p.current()).toEqual(["General"]);
 });
 
-run("⚙ adds one history entry, section switches none, and Back to board goes back through it", {}, async (p) => {
+run("⚙ adds one history entry, section switches none, and ✕ goes back through it", {}, async (p) => {
   const n = p.w.history.length;
   await p.click(p.gear());
   expect(p.w.history.length).toBe(n + 1);
@@ -197,7 +201,7 @@ run("a wide window opens with no drawer", {}, async (p) => {
 
 // settings-screen-layout-redesign U3: the chat's ✕ at the right end of the header, on every width.
 for (const width of [1280, 375]) {
-  run(`at ${width}px the header ends in ✕, and it leaves through history like ← Back to board`, { width, hash: "" }, async (p) => {
+  run(`at ${width}px the header ends in ✕, and it leaves through history`, { width, hash: "" }, async (p) => {
     const n = p.w.history.length;
     await p.click(p.gear());
     expect(p.w.history.length).toBe(n + 1);
@@ -216,14 +220,13 @@ for (const width of [1280, 375]) {
   });
 }
 
-run("opening the drawer focuses the current section, else the menu's ← Back to board, never the header ✕", { width: 375, hash: "#settings/pins" }, async (p) => {
+run("opening the drawer focuses the current section, else the menu's first entry, never the header ✕", { width: 375, hash: "#settings/pins" }, async (p) => {
   await p.click(p.$("#settings .set-burger"));
   expect(p.doc.activeElement).toBe(p.item("Pins"));
   await p.click(p.$("#settings .set-dim"));
   await p.type(p.$("#settings .set-top .set-search input"), "zzz");
   await p.click(p.$("#settings .set-burger"));
-  expect(p.doc.activeElement).toBe(p.$("#settings nav .set-back"));
-  expect(p.doc.activeElement.textContent).toBe("← Back to board");
+  expect(p.doc.activeElement).toBe(p.item("General"));
 });
 
 run("phone tidy-ups: dark number fields, General's groups as › rows, Doctor's all-checks a text link", {}, async (p) => {
@@ -233,7 +236,26 @@ run("phone tidy-ups: dark number fields, General's groups as › rows, Doctor's 
   expect(css).toContain(".set-top .set-close{flex:none;margin-left:auto;min-width:36px}");
   expect(css).toMatch(/\.mbox \.doc-h button\.lnk\{background:none;border:0;line-height:normal;[^}]*padding:14px 2px;margin:-14px 0/);
   expect(css).not.toMatch(/\.set-groups a\{[^}]*font-weight/);
+  p.w.happyDOM.setViewport({ width: 375, height: 800 });
   p.w.location.hash = "#settings/general"; await tick(80);
   const a = p.$("#settings .set-groups a");
   expect([...a.children].map((e: any) => [e.className, e.textContent])).toEqual([["set-gname", "Review"], ["set-gn", " 1 setting"], ["set-go", "›"]]);
 });
+
+// settings-screen-layout-redesign U4: ⚙ opens General whatever Doctor says; the dot is on the Doctor entry.
+const DOCTOR = { open: null, stuck: null, hosts: [{ host: "main", age_s: 5, request: 1, failed: null, checks: [{ check: "tmux", status: "warn", detail: "", fix: "" }] }] };
+run("⚙ with a doctor dot opens General, and the Doctor entry has the dot", { extra: { doctor: DOCTOR } }, async (p) => {
+  await p.click(p.gear());
+  expect(p.w.location.hash).toBe("#settings");
+  expect(p.current()).toEqual(["General"]);
+  const dots = [...p.doc.querySelectorAll("#settings nav .set-dot")] as any[];
+  expect(dots.map((d) => [d.parentElement.textContent, d.className, d.title])).toEqual([["Doctor", "set-dot warn", "Doctor: main tmux warning"]]);
+});
+
+for (const [width, lists] of [[1280, 0], [375, 1]]) {
+  run(`at ${width}px General ${lists ? "lists" : "does not repeat"} the groups`, { width, hash: "#settings/general" }, async (p) => {
+    await tick(80);
+    expect(p.item("Review")).toBeTruthy();
+    expect(p.doc.querySelectorAll("#settings .set-general .set-groups").length).toBe(lists);
+  });
+}
