@@ -24,7 +24,9 @@ export function answeredLines(stateRoot: string, label: string, topic: string, r
       const rows = s.db.query(`SELECT id, title, answer, answered_via, answered_at, status, MAX(seq) FROM questions
         WHERE project = ? AND squad = ? AND asker = ? AND id NOT LIKE 'picker-%' GROUP BY id ORDER BY answered_at DESC, seq DESC`)
         .all(label, topic === "studio" ? "_studio" : topic, role) as Record<string, any>[];
-      const shown = rows.filter((r) => r.status === "answered").filter((r, i) => i < ANSWERED_SHOWN || (since != null && r.answered_at > since));
+      // Closed with no words, or by the machine (withdrawn, replaced, swept): the operator answered nothing.
+      const answeredRows = rows.filter((r) => r.status === "answered" && r.answer && !["reality", "sweep", "archive"].includes(r.answered_via));
+      const shown = answeredRows.filter((r, i) => i < ANSWERED_SHOWN || (since != null && r.answered_at > since));
       if (!shown.length) return [];
       const fold = (v: unknown) => String(v ?? "").replace(/\s+/g, " ").trim();
       return ["your operator questions that are already answered (a step that says to raise or await one is stale):",
