@@ -4,8 +4,11 @@
 // caller. An answer finishes the request with the outcome, logs `account_reset_used` and starts one
 // accounts refresh, so the board's figures and grants are read again. No answer (network, timeout:
 // exit 1, no outcome line) is a retry, and every retry passes the same key, so the provider sees one
-// claim however often it is tried. Given up, the request fails and a `failed` event is logged.
+// claim however often it is tried. Given up, the request fails and a `failed` event is logged. The
+// loop's own request for a grant the operator skipped since ends `skipped` with no call, on any attempt;
+// a board press is not checked (Use wins over Skip).
 import { join } from "node:path";
+import { skipped } from "../capacity/reset-expiry.ts";
 import { failRequest, finishRequest, requestActions, type Exec, type Fulfiller } from "../core/actuator.ts";
 import { payloadOf } from "../core/kinds.ts";
 import type { Action } from "../core/plugins.ts";
@@ -20,11 +23,15 @@ export function refreshAccounts(root: string): void {
     { env: { ...process.env, DS_STATE_ROOT: root }, stdin: "ignore", stdout: "ignore", stderr: "ignore" }).unref();
 }
 
+function requestedBy(x: Exec, a: Action): string | null {
+  const p = payloadOf<"account-reset">(a);
+  return p.request == null ? null
+    : (x.store.db.query("SELECT requested_by FROM requests WHERE id = ?").get(p.request) as { requested_by: string | null } | null)?.requested_by ?? null;
+}
+
 function logUse(x: Exec, a: Action, outcome: string, detail: string): void {
   const p = payloadOf<"account-reset">(a);
-  const by = p.request == null ? null
-    : (x.store.db.query("SELECT requested_by FROM requests WHERE id = ?").get(p.request) as { requested_by: string | null } | null)?.requested_by ?? null;
-  x.store.event("account_reset_used", { project: a.project || null, payload: { agent: p.agent, account: p.account, grant: p.grant, outcome, detail, by } });
+  x.store.event("account_reset_used", { project: a.project || null, payload: { agent: p.agent, account: p.account, grant: p.grant, outcome, detail, by: requestedBy(x, a) } });
 }
 
 export function accountReset(opts: { refresh?: (root: string) => void } = {}): Fulfiller {
@@ -38,6 +45,12 @@ export function accountReset(opts: { refresh?: (root: string) => void } = {}): F
       const p = payloadOf<"account-reset">(a);
       return {
         background: (async () => {
+          if (requestedBy(x, a) === "loop" && skipped(x.store, p.agent, p.account, p.grant, x.now)) {
+            const detail = "skipped by the operator";
+            logUse(x, a, "skipped", detail);
+            finishRequest(x.store, a, { ok: true, outcome: "skipped", detail }, x.now);
+            return { done: true as const, result: "skipped" };
+          }
           const o = await x.act.orca.run("account-reset-use", [p.agent, p.account, p.grant, p.key]);
           const [outcome, ...rest] = o.out.split("\n")[0].split("\t");
           if (o.code !== 0 || !OUTCOMES.has(outcome)) return { retry: `account-reset-use: ${errOf(o, "account-reset-use")}` };

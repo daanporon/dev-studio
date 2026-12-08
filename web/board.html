@@ -779,7 +779,7 @@ function evSentence(e) {
     case "account_disabled": return (p.by || "someone") + " disabled " + (p.agent || "?") + " account " + (p.account || "?") + ": no new role starts on it";
     case "account_enabled": return (p.by || "someone") + " enabled " + (p.agent || "?") + " account " + (p.account || "?");
     case "reset_auto_use": return "using a free reset on " + (p.agent || "?") + " account " + (p.account || "?") + " before it expires";
-    case "account_reset_used": return (p.by || "someone") + " used a free reset on " + (p.agent || "?") + " account " + (p.account || "?") + ": " + resetOutcome(p.outcome) + (p.detail ? " (" + p.detail + ")" : "");
+    case "account_reset_used": return (p.by || "someone") + (p.outcome === "skipped" ? " left a free reset on " : " used a free reset on ") + (p.agent || "?") + " account " + (p.account || "?") + ": " + resetOutcome(p.outcome) + (p.detail ? " (" + p.detail + ")" : "");
     case "limit_cleared": return to + "'s usage limit cleared";
     case "want": return (p.by || "someone") + " wants " + p.subject + " #" + p.id + " " + (p.want == null ? "gone" : p.want);
     case "wish": return (p.by || "someone") + " wants " + to + " to " + String(p.field || "").replace(/_at$/, "") + (p.mode ? " (" + p.mode + ")" : "") + (p.why ? ": " + p.why : "");
@@ -1717,7 +1717,7 @@ const refillsOf = (g) => (g.refills || []).map((x) => REFILLS[x] || x).join(", "
 // account-reset request (POST /api/account-reset); the loop's answer comes back as a toast (toastOf).
 function resetOutcome(o) {
   return { used: "reset used, the limits refill", nothing_to_reset: "nothing to reset, the grant is kept", no_grant: "no grant left to use",
-    already_used: "this grant was already used", failed: "failed" }[o] || String(o || "?");
+    already_used: "this grant was already used", skipped: "skipped, the grant is kept", failed: "failed" }[o] || String(o || "?");
 }
 async function useReset(a, g, project, toast) {
   const say = (t) => { toast(t); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast(null), 6000); };
