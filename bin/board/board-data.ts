@@ -2176,7 +2176,7 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
   const q = (x: string) => shq(x);
   const unitWaits = waitingQuestions(db.s, label, topic).map(entryOf);
   const ago = (s: number) => { const m = Math.max(0, Math.round((clockNow() - s) / 60)); return m < 90 ? `${m} min` : m < 2880 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`; };
-  const displayNote = retest ? `Retest due: ${retest.units.map((x) => (x.pr ? `${x.slug} #${x.pr}` : x.slug)).join(", ")} merged since the last test pass; the last one ${ago(retest.lastAt)} ago.` : null;
+  const displayNote = retest ? `Retest due: ${retest.units.map((x) => (x.pr ? `${x.slug} #${x.pr}` : x.slug)).join(", ")} merged since the last test pass; the last one ${ago(retest.lastAt)} ago.${retest.deferred !== undefined ? ` Deferred: ${retest.deferred}` : ""}` : null;
   const picks = builderPicks(db, label), repo = slug;
   const flowUnits: (FlowUnit & { order: number })[] = [];
   const parkRoots = new Set<string>(), notStarted = new Set<string>();
