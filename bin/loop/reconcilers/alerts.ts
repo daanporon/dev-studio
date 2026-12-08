@@ -83,6 +83,8 @@ import { debriefTopic } from "../../board/card-place.ts";
 import { permissionMenu } from "../chat/menu.ts";
 import { cancellationReality, cancellationRepository, sharedBuilder, sharedPr, prNumber } from "../squad/cancel.ts";
 import { reviewOn } from "../squad/self-review.ts";
+import { dialogOpen } from "../squad/member-ready.ts";
+import { DIALOG_KIND } from "./liveness.ts";
 
 const PICKER_STALE_S = 120;
 
@@ -513,6 +515,14 @@ export function alertGone(store: Store, project: string, a: Row, now = Math.floo
   const mergeCard = a.kind === MERGE_CARD || (!a.kind && /(Auto-merge not armed|Merge-ready PR left open)$/.test(String(a.title ?? "")));
   if (mergeCard) return mergeCardGone(store, project, a, text);
   if (a.kind === "pr_stale" || (!a.kind && /Red PR still blocked$/.test(String(a.title ?? "")))) return prStaleGone(store, project, a, text);
+  // Claude dialog open clears once its member's screen shows no dialog, or its worker is gone.
+  if (a.kind === DIALOG_KIND) {
+    const wt = String(a.wt ?? "");
+    const w = store.db.query("SELECT tail FROM observed_workers WHERE project = ? AND wt = ? AND gone_at IS NULL").get(project, wt) as { tail: string | null } | null;
+    if (!w) return "its member's terminal is gone";
+    const m = store.db.query("SELECT agent FROM members WHERE project = ? AND wt = ? AND COALESCE(status, '') != 'gone' ORDER BY id DESC").get(project, wt) as { agent: string | null } | null;
+    return dialogOpen(m?.agent, String(w.tail ?? "")) ? false : "the dialog closed";
+  }
   // U4: Agent broke again clears once its member runs again, like agent_broken.
   if (a.kind === "agent_rebroke") {
     const m = store.db.query("SELECT * FROM members WHERE project = ? AND wt = ? ORDER BY id DESC").get(project, String(a.member ?? "")) as Row | null;
