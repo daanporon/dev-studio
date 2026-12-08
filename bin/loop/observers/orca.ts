@@ -26,6 +26,7 @@ import { adoptStudio, STUDIO_SQUAD, studioAgent } from "../squad/studio.ts";
 import { loopProjects } from "../settings/projects.ts";
 import { offOrca, studioContract, wtHost } from "../squad/backend.ts";
 import { KEYS_STALE_S } from "../chat/keys.ts";
+import { runningHold } from "../squad/running-hold.ts";
 
 export type PsAgent = { state?: string; stateStartedAt?: number; lastAssistantMessage?: string };
 export type PsWorktree = { worktreeId: string; path?: string; branch?: string; displayName?: string; lastOutputAt?: number;
@@ -145,6 +146,7 @@ export function dispatchRuns(store: Store, project: string, now: number): { run:
         .all(project, String(sq.topic), m.wt) as { slug: string; pr: string | null; hold: number | null; doc: string | null }[];
       return units.some((u) => {
         try { if (JSON.parse(u.doc ?? "{}")?.waiting_on) return false; } catch { /* a torn doc: not waiting */ }
+        if (runningHold({ status: "dispatched", doc: u.doc })) return false;   // U9: liveness leaves it alone
         return idleBuilderDue(store, project, m.wt, now, { ...u, squad: String(sq.topic) }, w);
       });
     });
