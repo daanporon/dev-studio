@@ -4,8 +4,9 @@
 // (`wt-make`, `wt-show`, `wt-list`, `worktree-rm`; bin/backend/orca.ts) by the loop's Orca runner.
 //   pathFor  <DS_ORCA_WORKSPACES, else ~/orca/workspaces>/<the repo's folder name>/<name>: where Orca puts it
 //   create   a worktree Orca shows at the path on the branch is adopted (its id recorded); one on another
-//            branch, a folder Orca does not know, a branch checked out elsewhere or a branch that already
-//            exists is refused (Orca would make `<branch>-2`). Else `wt-make` nested under the parent (or
+//            branch, a folder Orca does not know, a branch checked out elsewhere or an existing branch with
+//            commits the base lacks is refused (Orca would make `<branch>-2`); an existing branch with none
+//            is deleted and made anew. Else `wt-make` nested under the parent (or
 //            top-level), and a worktree Orca made under another path or branch is removed again (its new branch
 //            too) and refused.
 //   remove   refuses a tree with changes other than dev-studio's own files unless forced, then
@@ -21,7 +22,7 @@ import { basename, join, resolve } from "node:path";
 import type { Row } from "../../core/store.ts";
 import { shell, type Orca, type Out } from "../orca.ts";
 import { git, lastLine, WorktreeError, type Gone, type Listed, type Made, type Provider, type RemoveOpts, type Spec } from "../worktrees.ts";
-import { branchAfter, changes, hasBranch, listed as gitListed } from "./git.ts";
+import { branchAfter, changes, listed as gitListed } from "./git.ts";
 
 /** A worktree as the adapter prints it (one JSON line per worktree). */
 export type OrcaWt = { id: string; path: string; branch: string | null; head: string | null; parentWorktreeId: string | null };
@@ -82,7 +83,10 @@ const provider: Provider = {
     }
     const other = (await gitListed(spec.repo)).find((l) => l.branch === spec.branch);
     if (other) throw new WorktreeError(`orca: branch '${spec.branch}' is checked out in ${other.path}`);
-    if (await hasBranch(spec.repo, spec.branch)) throw new WorktreeError(`orca: branch '${spec.branch}' already exists (Orca makes a new branch only)`);
+    // Orca keeps a removed worktree's branch, so a role added again under the same name finds it. One with
+    // no commit of its own (the base holds them all) is deleted and made anew; one with commits stays.
+    if (await branchAfter(spec.repo, spec.branch, { deleteBranch: true, base: spec.base }) === "kept")
+      throw new WorktreeError(`orca: branch '${spec.branch}' already exists (Orca makes a new branch only) and holds commits ${spec.base} does not; merge or delete it`);
     const o = await run("wt-make", [spec.repo, spec.name, spec.branch, spec.base, spec.parent ?? ""]);
     if (o.code !== 0) throw new WorktreeError(`orca: worktree create ${spec.name} failed: ${lastLine(o)}`);
     const made = parse(o)[0];

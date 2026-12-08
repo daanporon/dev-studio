@@ -109,6 +109,9 @@ const KEPT = [
   "grep 'password=' app.log && rm -rf ./build",
   'grep "token=" app.log; echo "done"',
   "see bin/lib/token.ts: 12 lines",
+  'Researcher zz-token-study: "List the colours of the demo kite"',
+  "two specs, a-token: 'paint the demo kite' and b-token-2: \"then fold it again\"",
+  "zz-token-study-3: done",
 ];
 
 describe("redact: passwords, login headers and URL credentials", () => {
@@ -117,6 +120,15 @@ describe("redact: passwords, login headers and URL credentials", () => {
     expect(redact(want)).toBe(want); // a second pass changes nothing
   });
   test.each(KEPT)("left alone: %s", (text) => expect(redact(text)).toBe(text));
+  test("a secret quoted inside prose after a token-named label is still hidden", () => {
+    expect(redact('a-token: "log in with password=zzpass and retry"')).toBe(`a-token: "log in with password=${R} and retry"`);
+    expect(redact('a-token: "then set password: zzpass and retry"')).toBe(`a-token: "then set password: ${R} and retry"`);
+  });
+  test("a one-word value or a surer name after a colon is still hidden", () => {
+    expect(redact('a-token: "zzlongvalue123"')).toBe(`a-token: "${R}"`);
+    expect(redact('client_secret_token: "three short words"')).toBe(`client_secret_token: "${R}"`);
+    expect(redact("API_TOKEN=zz1")).toBe(`API_TOKEN=${R}`);
+  });
   test("redactDeep redacts a string under a secret's key, and keeps the others", () => {
     expect(redactDeep({ password: "zz1", env: { API_KEY: "zz2", Authorization: "Basic zz3" }, token_file: "/run/t", max_tokens: "10", pwd_ref: 3, note: "ok", secret: "" }))
       .toEqual({ password: R, env: { API_KEY: R, Authorization: R }, token_file: "/run/t", max_tokens: "10", pwd_ref: 3, note: "ok", secret: "" });

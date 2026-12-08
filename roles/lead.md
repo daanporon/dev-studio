@@ -146,7 +146,8 @@ Orca brief says — you stay running between turns and report through `ds` and `
         alert** -> it has **exited/settled**. A standing role is always-on: it should read
         `working` or `waiting` (idle at its prompt). `done` with an open dispatch reads as
         `waiting` — that is an idle role, not a settled one (Orca reports `done` after
-        every turn of a `--keep-open` role): **never restart it for that**. A dead Thinker
+        every turn of a `--keep-open` role), and so does one whose dispatch is over while
+        its agent still runs: **never restart it for that**. A dead Thinker
         silently **strands every routed question** until it's back, so
         **check it each reconcile** and restart it in place:
         `bin/commands/restart-role.sh <project> <topic> thinker`. It returns a fresh agent but re-reads

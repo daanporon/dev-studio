@@ -33,7 +33,7 @@ import { githubView, githubLine, budgetCard, dropLeadMergeCopies } from "./githu
 import { squadDoc } from "../loop/db/export-json.ts";
 import { mangle } from "../loop/observers/orca.ts";
 import { spentOf } from "../loop/reconcilers/tokens.ts";
-import { dispatchVerdict, leadVerdict } from "../loop/reconcilers/liveness.ts";
+import { leadVerdict, shownVerdict } from "../loop/reconcilers/liveness.ts";
 import { planPlain, planRevisions, approvedCopyPath } from "../lib/plan-plain.ts";
 import { planChanges } from "./plan-changes.ts";
 import { compareSquads } from "./squad-order.ts";
@@ -959,7 +959,7 @@ const depList = (u: any) => (Array.isArray(u.deps ?? []) ? (u.deps ?? []) : [u.d
 // Orca's view of the workers (observed_workers): each worktree's state, "gone" once its row has
 // gone_at, and whether the Orca observer's rows are current at all. loopDown: the Leads' beat rows
 // stopped moving with the loop, so a beat's age says nothing about the Lead.
-// The loop's own dispatch verdict per member (U100: liveness.ts dispatchVerdict, read through
+// The loop's own dispatch verdict per member (U100: liveness.ts shownVerdict, read through
 // the member's squad) — so an idle standing role is not shown as settled, a rebound-settled one
 // is not restarted on, and a stale read keeps the agent state.
 /** `backendOk`: the Orca observer's rows are current. `contractOk`: the projects whose contract observer rows are
@@ -982,7 +982,7 @@ function memberState(db: Db, label: string, topic: string, m: any, base: string)
   if (!m.wt) return "unplaced";
   if (base !== "done" || m?.role === "lead" || m?.role === "builder") return base;
   if (!db.memo("dispatch_seen_at", () => db.s.columns("observed_workers").has("dispatch_seen_at"))) return base;
-  const v = dispatchVerdict(db.s, label, topic, String(m?.wt ?? ""), NOW());
+  const v = shownVerdict(db.s, label, topic, String(m?.wt ?? ""), NOW());
   if (v === "settled") return "⚠ settled";
   if (v === "open" || v === "rebound") return "waiting";
   return base;
@@ -1856,11 +1856,11 @@ function acctChip(m: any, accts: any[]) {
 
 // --- real model + account (observed_workers.account, observed_transcripts.last_model) ---------------
 
-// `claude-opus-5-5` -> `opus-5.5`; anything else as-is. The one place a label is derived; the page uses it.
+// `claude-opus-5-5` -> `opus-5.5`, `claude-sonnet-5[1m]` -> `sonnet-5[1m]`; anything else as-is. The one place a label is derived; the page uses it.
 export function modelShort(m: unknown): string | null {
   if (typeof m !== "string" || !m) return null;
-  const r = /^claude-([a-z]+)-(\d+)-(\d+)(?:-\d{8})?$/.exec(m);
-  return r ? `${r[1]}-${r[2]}.${r[3]}` : m;
+  const r = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(\[[^\]]*\])?$/.exec(m);
+  return r ? `${r[1]}-${r[2]}${r[3] ? `.${r[3]}` : ""}${r[4] ?? ""}` : m;
 }
 
 // Does the real model match the configured one? Lowercase, a trailing [...] stripped; equal, or a
