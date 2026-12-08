@@ -36,6 +36,7 @@ need roles/thinker.md "is two units; if you keep one, the plan says why."
 need roles/lead.md "never \"build it all as one PR\"."
 need roles/builder.md "Add a note (\`~/.dev-studio/bin/role/notes.sh <project> builder add"
 need roles/thinker.md "notes.sh <project> thinker print"
+need roles/thinker.md "closed the card, so ask again before you poll"
 need conventions/thinker-routing.md "the text of the Thinker's notes for this project"
 # These compatibility names remain live loop settings. Listing them only under
 # historical variables tells operators their configured thresholds are ignored.

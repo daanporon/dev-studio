@@ -19,6 +19,7 @@ import { driverModule } from "../drivers/index.ts";
 import type { Seat } from "../drivers/types.ts";
 import type { Row, Store } from "../core/store.ts";
 import { workingOnScreen } from "../../backend/screen.ts";
+import { redact } from "../core/redact.ts";
 import { turnEnded } from "../reconcilers/liveness.ts";
 
 export type Ready = { ready: boolean; why: string };
@@ -55,6 +56,13 @@ export function promptDraft(tail: string): string | null {
     if (m) { const t = (m[1] ?? "").trim(); return PLACEHOLDER_RE.test(t) ? "" : t; }
   }
   return null;
+}
+
+// The prompt's text as the board shows it, and as a Clear press names it back (fulfil/keys.ts): redacted and
+// cut to 200 characters; "" when there is none. Only the prompt's own row: later rows of a long draft are not read.
+export function shownDraft(tail: string): string {
+  const d = Array.from(redact(promptDraft(tail) ?? ""));
+  return d.length > 200 ? `${d.slice(0, 200).join("")}…` : d.join("");
 }
 
 // answerMenu reads only the screen; the driver is built on a seat that is never called.
