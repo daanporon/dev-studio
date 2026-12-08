@@ -5289,7 +5289,7 @@ function useUnloadPrompt(on) {
     addEventListener("beforeunload", h); return () => removeEventListener("beforeunload", h);
   }, [on]);
 }
-function Settings({ notify, project, projects, accounts, folderOnly, adds, kinds, hosts, doctor, canRemove, removing, onRemove, onShow, at, onSection, toast, onClose, dirtyRef, rolesRef }) {
+function Settings({ notify, project, projects, accounts, folderOnly, adds, kinds, hosts, doctor, canRemove, removing, onRemove, onShow, at, onSection, toast, onClose, dirtyRef, tabRef }) {
   const backend = ((projects || []).find((p) => p.label === project) || {}).studio_backend || "orca";
   const [rev, setRev] = useState(0);   // bumped by an applied import: the rows are read again, also when already on screen
   const [query, setQuery] = useState("");   // the search box; not stored, so each opening starts empty
@@ -5383,7 +5383,7 @@ function Settings({ notify, project, projects, accounts, folderOnly, adds, kinds
             <div class="set-note">Phone layout looks wrong? <button type="button" class="btn sm set-figures" onClick=${() => viewportReadout(window)}>Show screen figures</button></div></div>`}
           ${!searching && group && L.rows && html`<${LimitsTable} key=${group} L=${L} rows=${L.rows.filter((l) => l.group === group)} project=${project} onShow=${onShow} />`}
           <div hidden=${searching}>
-          ${tab === "import" && html`<${ImportPane} project=${project} toast=${toast} onBack=${() => onSection("general")} onApplied=${() => setRev((n) => n + 1)} />`}${tab === "roles" && html`<${RolesTab} project=${project} toast=${toast} dirtyRef=${rolesRef} />`}${tab === "pins" && html`<${PinsTab} project=${project} toast=${toast} />`}${tab === "hosts" && html`<${HostsPane} project=${project} toast=${toast} />`}${tab === "doctor" && html`<${DoctorPane} D=${doctor} toast=${toast} />`}${tab === "mcp" && html`<${McpPane} toast=${toast} />`}${tab === "skills" && html`<${SkillsTab} project=${project} toast=${toast} />`}${tab === "accounts" && html`<${AccountsPane} accounts=${accounts} folderOnly=${folderOnly} adds=${adds} kinds=${kinds} hosts=${hosts} project=${project} toast=${toast} />`}${tab === "danger" && html`<${DangerPane} project=${project} canRemove=${canRemove} removing=${removing} onRemove=${onRemove} />`}
+          ${tab === "import" && html`<${ImportPane} project=${project} toast=${toast} onBack=${() => onSection("general")} onApplied=${() => setRev((n) => n + 1)} />`}${tab === "roles" && html`<${RolesTab} project=${project} toast=${toast} dirtyRef=${tabRef} />`}${tab === "pins" && html`<${PinsTab} project=${project} toast=${toast} />`}${tab === "hosts" && html`<${HostsPane} project=${project} toast=${toast} />`}${tab === "doctor" && html`<${DoctorPane} D=${doctor} toast=${toast} />`}${tab === "mcp" && html`<${McpPane} toast=${toast} />`}${tab === "skills" && html`<${SkillsTab} project=${project} toast=${toast} dirtyRef=${tabRef} />`}${tab === "accounts" && html`<${AccountsPane} accounts=${accounts} folderOnly=${folderOnly} adds=${adds} kinds=${kinds} hosts=${hosts} project=${project} toast=${toast} />`}${tab === "danger" && html`<${DangerPane} project=${project} canRemove=${canRemove} removing=${removing} onRemove=${onRemove} />`}
           </div>
         </div></div>
         ${(dirty.size > 0 || failed.length > 0) && html`<div class="set-bar" role="region" aria-label="Unsaved changes">
@@ -5977,12 +5977,12 @@ function skillSetOf(role, draft) {
   return set;
 }
 const SKILL_ROLE_GROUPS = [["Coordinate", ["lead", "studio"]], ["Think", ["thinker"]], ["Build", ["builder"]], ["Review", ["reviewer", "review"]], ["Test and research", ["tester", "researcher"]]];
-function SkillsTab({ project, toast }) {
+function SkillsTab({ project, toast, dirtyRef }) {
   const [data, setData] = useState(null);
   const [members, setMembers] = useState([]);
   const [draft, setDraft] = useState({});     // role -> {name: level} not yet saved
   const [msg, setMsg] = useState({});
-  const [busy, setBusy] = useState({});
+  const [busy, setBusy] = useState({});       // role -> the {name: level} being saved, while it waits on the loop
   const [open, setOpen] = useState({});
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
@@ -6000,13 +6000,19 @@ function SkillsTab({ project, toast }) {
     } catch { setMembers([]); }
   };
   useEffect(() => { load(); }, [project]);
+  // Reported like RolesTab's edits; a level a save has filed is not at risk, a newer one is.
+  const unsaved = Object.keys(draft).filter((r) => Object.entries(draft[r]).some(([name, level]) => busy[r]?.[name] !== level)).length;
+  if (dirtyRef) dirtyRef.current = unsaved;
+  useEffect(() => () => { if (dirtyRef) dirtyRef.current = 0; }, []);
+  useUnloadPrompt(unsaved > 0);
   const say = (m) => { toast(m); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast(null), 4000); };
   const postOne = (role, body) => post("api/skills", { project, role, ...body });
   const clearRow = (role) => { setDraft((o) => { const n = { ...o }; delete n[role]; return n; }); setMsg((o) => { const n = { ...o }; delete n[role]; return n; }); };
   const dirtyRoles = data ? data.roles.filter((x) => draft[x.role] && Object.keys(draft[x.role]).length) : [];
   const setLevel = (x, name, shown, level) => setDraft((o) => {
     const mine = { ...(o[x.role] || {}) };
-    if (level === shown) delete mine[name]; else mine[name] = level;
+    // while this name is being saved, going back to the shown level is a new edit
+    if (level === shown && busy[x.role]?.[name] === undefined) delete mine[name]; else mine[name] = level;
     const n = { ...o };
     if (Object.keys(mine).length) n[x.role] = mine; else delete n[x.role];
     return n;
@@ -6022,11 +6028,20 @@ function SkillsTab({ project, toast }) {
     if (savingRef.current) return;
     savingRef.current = true; setSaving(true);
     const rows = dirtyRoles.map((x) => ({ role: x.role, body: { set: skillSetOf(x.role, draft[x.role]) } }));
-    setBusy(Object.fromEntries(rows.map((r) => [r.role, true])));
+    const filed = Object.fromEntries(rows.map((r) => [r.role, r.body.set]));
+    const before = Object.fromEntries(dirtyRoles.map((x) => [x.role, Object.fromEntries([...x.skills, ...x.hooks, ...(x.mcp || []), { name: "*", level: x.other.level }].map((it) => [it.name, it.level]))]));
+    setBusy(filed);
     try {
       const { ok, failed } = await saveRoleRows(rows, postOne, refusal, (role, err) => {
         setBusy((b) => { const n = { ...b }; delete n[role]; return n; });
-        if (err) setMsg((m) => ({ ...m, [role]: err })); else clearRow(role);
+        // Drop only what is now what the server has: the filed level, or after a refusal the old one.
+        const has = err ? before[role] : filed[role];
+        setDraft((o) => {
+          const { [role]: cur, ...rest } = o;
+          const left = Object.entries(cur || {}).filter(([name, level]) => !(name in filed[role]) || has[name] !== level);
+          return left.length ? { ...rest, [role]: Object.fromEntries(left) } : rest;
+        });
+        setMsg(({ [role]: _, ...m }) => (err ? { ...m, [role]: err } : m));
       });
       say(ok + " saved" + (failed.length ? ", failed: " + failed.join(", ") : " — applies at the next start"));
       load();
@@ -6148,16 +6163,16 @@ function App() {
   // Unsaved General edits (Settings keeps the count), and the section a refused leave goes back to.
   const settingsDirty = useRef(0), settingsLast = useRef("");
   if (settingsAt != null) settingsLast.current = settingsAt;
-  const settingsRoles = useRef(0);   // edited roles: lost with their section too, not only with Settings
+  const settingsTabEdits = useRef(0);   // roles edited on Roles or Skills: lost with their section too, not only with Settings
   const mayDiscard = (n) => !n || confirm("Discard " + n + " unsaved change" + (n === 1 ? "" : "s") + "?");
   const mayLeave = () => {
-    if (!mayDiscard(settingsDirty.current + settingsRoles.current)) return false;
-    settingsDirty.current = settingsRoles.current = 0; return true;
+    if (!mayDiscard(settingsDirty.current + settingsTabEdits.current)) return false;
+    settingsDirty.current = settingsTabEdits.current = 0; return true;
   };
   const mayLeaveSection = (to) => {
-    if (to === "roles") return true;
-    if (!mayDiscard(settingsRoles.current)) return false;
-    settingsRoles.current = 0; return true;
+    if (to === settingsLast.current) return true;
+    if (!mayDiscard(settingsTabEdits.current)) return false;
+    settingsTabEdits.current = 0; return true;
   };
   // `dsUnder` marks a board entry, so a refused browser Back is told apart from a refused link.
   const markBoard = () => history.replaceState({ ...history.state, dsUnder: true }, "");
@@ -6605,7 +6620,7 @@ function App() {
     ${questionsAt && html`<${QuestionsOverlay} lift=${lifted.questions} at=${questionsAt} squads=${data.squads || []} projects=${data.projects || []} onClose=${() => setQuestions(null)} onFilter=${(o) => setQuestions(o)} />`}
     ${askAt && html`<${AskDialog} at=${askAt} squads=${data.squads || []} toast=${setToast} onClose=${() => setAskAt(null)} />`}
     ${feedbackOpen && html`<${FeedbackPanel} summary=${data.feedback} project=${data.project} toast=${setToast} onClose=${() => setFeedbackOpen(false)} />`}
-    ${settingsOpen && data.project && html`<${Settings} notify=${notify} project=${data.project} projects=${data.projects} accounts=${data.accounts || []} folderOnly=${data.account_folders || []} adds=${data.account_adds || []} kinds=${data.account_kinds || []} hosts=${data.account_hosts || []} doctor=${data.doctor} canRemove=${data.project_controls} removing=${removing} onRemove=${() => { if (dropSettings()) setRemoveOpen(true); }} at=${settingsAt} onSection=${setSection} toast=${setToast} onShow=${(p, t) => { if (dropSettings()) show(p, t); }} onClose=${closeSettings} dirtyRef=${settingsDirty} rolesRef=${settingsRoles} />`}
+    ${settingsOpen && data.project && html`<${Settings} notify=${notify} project=${data.project} projects=${data.projects} accounts=${data.accounts || []} folderOnly=${data.account_folders || []} adds=${data.account_adds || []} kinds=${data.account_kinds || []} hosts=${data.account_hosts || []} doctor=${data.doctor} canRemove=${data.project_controls} removing=${removing} onRemove=${() => { if (dropSettings()) setRemoveOpen(true); }} at=${settingsAt} onSection=${setSection} toast=${setToast} onShow=${(p, t) => { if (dropSettings()) show(p, t); }} onClose=${closeSettings} dirtyRef=${settingsDirty} tabRef=${settingsTabEdits} />`}
 
     ${ask && html`<${AskOverlay} cardActions=${cardActions} onAction=${runCardAction} data=${data} onDebrief=${openDebriefOf} items=${data.needs_you.filter((n) => n.kind !== "done")} at=${ask} setAt=${setAsk} onClose=${() => setAsk(null)} startOpen=${!!proposed} lift=${lifted.ask} onShow=${lifted.ask ? (p, t) => { closeChat(); show(p, t); } : show} toast=${setToast} onPlan=${setPlan} planOpen=${!!plan} openChat=${openChat} chatOpen=${!!chat && !lifted.ask} />`}
     ${plan && html`<div class="modal doc-modal" onClick=${(e) => { if (backdropHit(e)) setPlan(null); }}>
