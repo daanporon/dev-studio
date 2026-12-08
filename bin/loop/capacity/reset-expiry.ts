@@ -30,7 +30,7 @@ export function reportedGrants(store: Store): AccountGrant[] {
 const grantOf = (store: Store, agent: string, account: string, id: string) =>
   grantsIn(store.get("observed_accounts", { agent, account })?.resets).find((g) => g.id === id);
 
-/** `reset_auto_use_h`, host-wide: hours before its use-by a grant is used; 0 = never. */
+/** `reset_auto_use_h`, a [host] key (accounts are the host's, not a project's): hours before its use-by a grant is used; 0 = never. */
 export const autoUseH = (store: Store): number => limitInt(store, "", "reset_auto_use_h", 3);
 
 /** When the loop uses the grant (epoch s); null when it never does (no use-by, or the setting at 0). */

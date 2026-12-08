@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { canUse, setSkip } from "../../bin/loop/capacity/reset-expiry.ts";
 import { LoopActuator } from "../../bin/loop/core/actuator.ts";
 import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
+import { setHostKey } from "../../bin/loop/settings/host-settings.ts";
 import { Loop } from "../../bin/loop/core/tick.ts";
 import { FakeBackend as FakeOrca } from "../../bin/loop/fakes/orca.ts";
 import { accountReset } from "../../bin/loop/fulfil/account-reset.ts";
@@ -38,7 +39,7 @@ function rig(grants: object[] = [grant()], outcome = "used") {
   return { s, orca, tick, uses };
 }
 const requests = (s: Store) => s.db.query("SELECT project, requested_by, key, payload FROM requests WHERE kind = 'account-reset' ORDER BY id").all() as Row[];
-const conf = (s: Store, value: string) => s.upsert("config", { project: "", file: "limits.conf", key: "reset_auto_use_h" }, { value, observed_at: T });
+const conf = (s: Store, value: string) => setHostKey(s, "local", "reset_auto_use_h", value, "op", T);
 
 describe("reset-expiry", () => {
   test("a due grant is used once, by the loop, with no project, and logged", async () => {
