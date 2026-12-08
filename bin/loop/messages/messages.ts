@@ -149,7 +149,9 @@ export function reply(s: Store, me: Addr & { member: string | null }, id: number
     return { error: `message ${id} is not in your inbox` };
   }
   const msgId = relayedId(orig), relayed = msgId ? s.get("relayed", { msg_id: msgId }) : null;
-  const member = !!(orig.from_squad && orig.from_project && orig.from_role && splitRole(String(orig.from_role)));
+  // A peer row stored before scriptSend filled it in has no from_project: that peer is in this project.
+  const fromProject = orig.from_project ?? (orig.kind === "peer" ? orig.project : null);
+  const member = !!(orig.from_squad && fromProject && orig.from_role && splitRole(String(orig.from_role)));
   const asked = isOperatorQuestion(orig);
   if (!member && !relayed && !asked)
     return { error: `message ${id} came from ${orig.from_role ?? "nobody"}, not a squad member: it takes no reply through ds msg` };
@@ -161,7 +163,7 @@ export function reply(s: Store, me: Addr & { member: string | null }, id: number
     const to: Addr = { project: String(orig.project), squad: String(orig.squad), role: OPERATOR, suffix: "" };
     out = sendMessage(s, { to, from: { project: me.project, squad: me.squad, role: me.role, suffix: me.suffix, member: me.member }, subject: /^re: /i.test(orig.subject) ? orig.subject : `re: ${orig.subject}`, body, kind: "reply", replyTo: id, key: `reply:${id}:${hash}` }, at);
   } else if (member) {
-    const to: Addr = { project: String(orig.from_project), squad: String(orig.from_squad), role: String(orig.from_role), suffix: String(orig.from_suffix ?? "") };
+    const to: Addr = { project: String(fromProject), squad: String(orig.from_squad), role: String(orig.from_role), suffix: String(orig.from_suffix ?? "") };
     const subject = /^re: /i.test(orig.subject) ? orig.subject : `re: ${orig.subject}`;
     out = sendMessage(s, { to, from: { project: me.project, squad: me.squad, role: me.role, suffix: me.suffix, member: me.member }, subject, body, kind: "reply", replyTo: id, key: `reply:${id}:${hash}` }, at);
   }
@@ -293,6 +295,8 @@ export function scriptSend(s: Store, o: { project?: string; squad: string; want:
     if (ps.length !== 1) return { error: "can't tell the project — pass --project <label>" };
     project = String(ps[0].project);
   }
-  const out = sendMessage(s, { to: { project, squad: o.squad, ...r }, from, subject: o.subject, body: o.body, kind: o.kind }, at);
-  return { ...out, from };
+  // `send-peer.sh --from` with no --project names no sender project; the peer is in the target's, and a reply needs it.
+  const sender = o.kind === "peer" && !from.project ? { ...from, project } : from;
+  const out = sendMessage(s, { to: { project, squad: o.squad, ...r }, from: sender, subject: o.subject, body: o.body, kind: o.kind }, at);
+  return { ...out, from: sender };
 }

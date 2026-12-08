@@ -217,6 +217,24 @@ describe("messages (U45)", () => {
     expect(ack(s, toBuilder, "all", T + 3)).toEqual([]);
   });
 
+  test("a reply to a peer message reaches the peer, with or without a sender project on the row", () => {
+    const s = imported();
+    const thinker = { project: "fx", squad: "demo", role: "thinker", suffix: "", member: THINKER };
+    // send-peer.sh --from with no --project: the sender names no project.
+    const from: Sender = { project: null, squad: "other", role: "thinker", suffix: "", member: null };
+    const sent = scriptSend(s, { squad: "demo", want: "thinker", subject: "q", body: "b", kind: "peer", from, top: null }, T);
+    if ("error" in sent) throw new Error(sent.error);
+    expect(row(s, sent.message.id).from_project).toBe("fx");
+    // A row stored before that was filled in.
+    const old = sendMessage(s, { to: thinker, from, subject: "old", body: "b", kind: "peer" }, T).message;
+    for (const id of [sent.message.id, old.id]) {
+      const r = reply(s, thinker, id, `answer ${id}`, T + 1);
+      if ("error" in r) throw new Error(r.error);
+      expect(r.message).toMatchObject({ project: "fx", squad: "other", to_role: "thinker", kind: "reply", reply_to: id });
+    }
+    expect(inbox(s, { project: "fx", squad: "other", role: "thinker", suffix: "" }).length).toBe(2);
+  });
+
   test("the same send twice in one window is one row", () => {
     const s = imported();
     const one = sendMessage(s, { to: toBuilder, from: lead, subject: "s", body: "b" }, T);

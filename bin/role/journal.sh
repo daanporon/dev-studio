@@ -3,6 +3,7 @@
 #
 #   journal.sh <project> <topic|studio> <role[-suffix]> add <decision|keep> "<text>" "<why>"
 #   journal.sh <project> <topic|studio> <role[-suffix]> briefing   every keep + the latest 30 decisions
+#                                                                + the role's answered operator questions
 #   journal.sh <project> <topic|studio> <role[-suffix]> path
 #
 # File: state/<label>/journals/<topic>-<role>[-<suffix>].md (the Studio: journals/studio.md).
