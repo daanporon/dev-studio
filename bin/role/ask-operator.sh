@@ -25,17 +25,19 @@
 # the loop (a question is already on the board, or it posts once only human gates remain), or, when
 # the PR is not ready, its Builder fixes it first; a Lead asks about the unit with --unit <slug> and
 # no PR number. A --unit that is not a unit slug exits 2 with one line listing the squad's slugs.
-# With no --pr, PR references in --title and --question (`#<n>` or `.../pull/<n>`) count the same:
-# one distinct PR acts as --pr <n>; two or more are refused like a second --pr (U86). A plan path,
-# an issue key such as PRD-18424 or a U<n> is not a PR reference.
+# With no --pr, PR references in --title (`#<n>` or `.../pull/<n>`) count the same: one distinct PR
+# acts as --pr <n>; two or more are refused like a second --pr (U86). A PR named only in --question is
+# context and ties nothing. --no-pr: the question is about no PR, whatever the title names (not with
+# --pr). A plan path, an issue key such as PRD-18424 or a U<n> is not a PR reference.
 # --follows / --separate: an asker with a question open on this squad under another id (open --picker
 # mirrors don't count) is refused (exit 1) until it says which this is: --follows <id> --because "…"
 # continues that one (open or answered; the new entry carries `follows` and `thread`, an open
 # predecessor closes with "continued in <new id>: …"), re-asking an id replaces it, --separate keeps
 # both. --follows with --separate or without --because, or an unknown --follows id, exits 2.
 # --doc <path>: link one .md directly in state/<label>/squads/ or archive/ (stored as doc_path, relative to the state root);
-# a plan-* question links its plan by the id rule (plan-<short> -> <topic>-<short>-plan.md) and is refused unless the plan
-# carries `## In plain words` with its five labels (bin/lib/plan-plain.ts); a passing plan ask prints the five lines.
+# A plan approval is a plan-<short> question whose --doc is a plan file (<topic>-<short>-plan.md): it is refused unless the
+# plan carries `## In plain words` with its five labels (bin/lib/plan-plain.ts); a passing plan ask prints the five lines.
+# Any other plan-* id is an ordinary question (when a plan matches the id and --doc is missing, a stderr line says so).
 # --unit <slug>: this question blocks that unit when blocking=true. This is routing
 # metadata, not a PR review question, so it can be raised while the PR needs repairs.
 # Before it enqueues, the PR's observed row (else one `gh` read) must show only human gates left; a
