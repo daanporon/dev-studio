@@ -63,8 +63,8 @@ Orca brief says — you stay running between turns and report through `ds` and `
 
    **Lanes before tags.** Before you tag any unit `Lane: light`, run
    `~/.dev-studio/bin/role/lane-rules.sh <project> print` and `~/.dev-studio/bin/ds lanes <project>`. `Lane: light`
-   must name a rule (`(rule: <id>)`, or `(rule: new — <why>)` and then `lane-rules.sh <project> add <id> light "<when it
-   applies>" "<evidence>"`). A rule with misses (units moved to normal) gets narrowed or dropped. To re-tag open
+   must name a rule: `Lane: light (rule: <id>)`. When none fits, add one first (`lane-rules.sh <project> add <id> light
+   "<when it applies>" "<evidence>"`), then name its id. A rule with misses (units moved to normal) gets narrowed or dropped. To re-tag open
    units, edit the plan line and ask the Lead to re-run `register-plan` (`conventions/plan-shape.md`, `Lane:`).
    Lane is what a unit's checks cost, not how hard it is: a `Tier: hard` unit can be light and a `Tier: standard` one normal.
    Retagging a running unit helps only while its CPU-hours are under `light_lane_cpu_h`.
