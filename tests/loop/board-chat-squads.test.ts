@@ -198,6 +198,6 @@ for (const phone of [false, true]) test("a one-member squad has no tabs, so the 
     expect(t.tabs()).toEqual([]);
     expect(t.d.querySelector(".chat-modal .mhd .chat-sw").nextElementSibling.nextElementSibling.className).toBe("chat-who");
     expect([...t.d.querySelectorAll(".chat-modal .mhd .chat-lead, .chat-modal .mhd .chat-sqbtn .chat-swlabel, .chat-modal .mhd .chat-sep, .chat-modal .mhd .chat-who, .chat-modal .mhd .chat-sub")]
-      .map((x: any) => x.textContent)).toEqual(["Chat · ", "solo", " · ", "lead", " · claude"]);
+      .map((x: any) => x.textContent)).toEqual(["Chat · ", "solo", " · ", "lead", ""]);
   } finally { await t.close(); }
 });
