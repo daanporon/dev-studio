@@ -8,7 +8,8 @@
 //   removeGuarded lstat, never follow a link, this uid, the expected parent, not in use, past the age
 //                 floor (KTD15)
 //   closeTidy     the close-time order around a caller's worktree-rm (KTD10): before = the project's
-//                 cleanup_on_close, then stop what is left; after = remove the Claude temp dir.
+//                 cleanup_on_close, then stop what is left; after = keep the session scratchpads in state
+//                 (ds-feedback-triage-plan U20, rescue.ts keepScratchpads), then remove the Claude temp dir.
 //   removeGlobBatch  one capped, guarded pass over a cleanup_tmp_globs entry (KTD9, host_tidy apply)
 //   trimGlobBatch    the same inside each folder a cleanup_trim_globs entry matches, the folder kept
 // Every root is a parameter so tests run on fixture trees; signalling needs the real /proc or an
@@ -25,10 +26,10 @@ import { limitLine } from "../settings/limits.ts";
 import { mangle } from "../observers/orca.ts";
 import { bootTime, CLK_TCK, darwinHeld, darwinStats, isDarwin, isUnknown, PAGE_KB, parseStat, pidCwd, pidStat, readFdTargets, readText, readUid,
   startRoundS, type PidStat, type Unknown } from "./proc.ts";
-import type { Store } from "../core/store.ts";
+import type { Row, Store } from "../core/store.ts";
 import { spawn } from "./orca.ts";
 import { OURS, wtProbe } from "./wt-probe.ts";
-import { NOTE_DIRS } from "./rescue.ts";
+import { keepScratchpads, NOTE_DIRS, scratchNotesDest } from "./rescue.ts";
 
 export type TProc = { pid: number; ppid: number; pgrp: number; start: number; state: string; rss_kb: number };
 export type Agent = { pid: number; started_at: number | null };
@@ -324,6 +325,16 @@ export function liveAgents(store: Store): Agent[] {
 }
 
 export type TidyNote = { spared: number[] };
+
+// The squad and `role[-suffix]` a closed worktree's scratch notes are kept under: its newest members row (a gone one
+// too) by the action's member or the path, else the action's squad and the folder's name.
+function notesOwner(store: Store, a: Action, path: string): { squad: string; label: string } {
+  const tail = `::${path}`;
+  const m = store.db.query(`SELECT squad, role, suffix FROM members WHERE project = ? AND (wt = ? OR wt = ? OR substr(wt, -?) = ?)
+    ORDER BY id DESC LIMIT 1`).get(a.project, String(a.member ?? ""), path, tail.length, tail) as Row | null;
+  const squad = String(m?.squad ?? a.squad ?? "") || "_unknown";
+  return { squad, label: m ? (m.suffix ? `${m.role}-${m.suffix}` : String(m.role)) : basename(path) };
+}
 // KTD10 around a caller's worktree-rm. `before` never stops the removal: a failed or timed-out command
 // writes its event and the caller goes on (and probes again). `after` runs only once worktree-rm succeeded.
 export const closeTidy = {
@@ -353,6 +364,12 @@ export const closeTidy = {
     const ctx = { project: a.project, squad: a.squad ?? null, member: a.member ?? null };
     const root = claudeTmpRoot(), dir = claudeTmpDir(path, root);
     try { await lstat(dir); } catch { return; }   // no session temp: nothing to do, no event
+    // U20: the scratchpads first; a copy that fails keeps the whole dir (claude_tmp_kept says why).
+    const who = notesOwner(x.store, a, path);
+    const kept = await keepScratchpads(dir, scratchNotesDest(x.store.root, a.project, who.squad, who.label));
+    if (kept.count || kept.capped) x.store.event("scratch_kept", { ...ctx, payload: { path: dir, dest: kept.dest, count: kept.count, bytes: kept.bytes,
+      same: kept.same, capped: kept.capped, files: kept.files.slice(0, 20) } });
+    if (!kept.ok) { x.store.event("claude_tmp_kept", { ...ctx, payload: { path: dir, reason: `scratch copy failed: ${kept.why}` } }); return; }
     const r: Removal = note?.spared.length ? { removed: false, reason: `live agent pid ${note.spared[0]}` } : await removeGuarded(dir, { root, ageFloorS: null });
     if (r.removed) x.store.event("claude_tmp_removed", { ...ctx, payload: { path: dir, kb: r.kb } });
     else if (r.reason !== "gone") x.store.event("claude_tmp_kept", { ...ctx, payload: { path: dir, reason: r.reason } });
