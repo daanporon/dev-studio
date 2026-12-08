@@ -242,6 +242,9 @@ policy, and anything on the "Never decide alone" list still go Lead → operator
   its Run — and prefixes the subject `peer:<from squad>/<role>` so the receiver sees who is
   asking. Only Thinker/Lead targets are accepted; anything else exits 2 ("ask your
   Lead"). Exit 3 means the peer isn't live: ask your Lead, who raises it to the Studio.
+- Answer a peer message like any other, `ds msg reply <id> "<answer>"`: the reply goes back to the
+  sending role. A reply is not written to `cross-squad.md`; send an answer both squads must follow
+  with `send-peer.sh … --ruling`.
 - Every send is logged: one line per message in `state/<label>/cross-squad.md`, and each
   Lead's tick shows the last 24 h naming its squad (`CROSS-SQUAD:`). An answer both
   squads must follow is sent with `--ruling`: the log line carries the body and both
