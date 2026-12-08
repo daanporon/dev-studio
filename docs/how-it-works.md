@@ -108,6 +108,10 @@ Models are configuration, not code: `../conventions/roles.conf` holds the shared
   `builder-<tier>-babysit` row (sonnet), with a prompt naming the unit, branch, PR and journal.
   The babysitter makes checks green, answers review threads, rebases, re-runs the review after
   each fix and runs `finish-unit.sh` at merge-ready. A Builder is babysat once per unit.
+- **The merge waits for the Builder's finish.** The loop merges a unit PR (or asks the Lead to) only
+  once its Builder ran `finish-unit.sh` on the PR's current head, and no one sent it work since; a
+  later message or push holds the merge until it finishes again. A Builder retired after the merge
+  with uncommitted or unpushed work keeps its worktree and raises a card, and its Lead hears of it.
 - **Accounts.** For every start the loop's picker (`bin/ds pick` prints its answer) tries the
   role's own model on each account of its agent, the one resetting soonest with room first, then
   each fallback in order. An account is skipped when it is switched off, a limit is still running,

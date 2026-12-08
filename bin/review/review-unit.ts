@@ -571,6 +571,8 @@ export async function main(argv: string[]): Promise<number> {
         return rs.length === 0 || rs.some((r) => get(r, "state") !== "disabled" && untilNum(r) <= t);
       } catch { return false; }
     };
+    // An operator's own "none" is a real answer; an unread account list is not.
+    rev.peersUnknown = accountsEmpty && operatorPeers !== "none";
     const peers = (own: string): string => {
       if (accountsEmpty) return "none";
       let o: string[] = ["codex", "claude"].filter((a) => a !== own && agentUsable(a));
@@ -1114,7 +1116,9 @@ export async function main(argv: string[]): Promise<number> {
     if (peers(agent) !== "none") {
       if (rev.kind === "delta" && !wide && !lensSkipped("adversarial")) preamble += " Also run the cross-model peer pass (CROSS_MODEL_PEERS limits which agents it may use).";
     } else {
-      preamble += " No cross-model peer is allowed on this host: skip the cross-model pass and do not substitute a same-model adversarial reviewer.";
+      preamble += rev.peersUnknown
+        ? " No cross-model peer can be picked on this host: skip the cross-model pass; an adversarial reviewer this review selects still runs, on this session's model."
+        : " No cross-model peer is allowed on this host: skip the cross-model pass and do not substitute a same-model adversarial reviewer.";
       if (accountsEmpty) {
         writeErrLine("review-unit: info: this review has no cross-model peer (the account list is empty or unreadable); that is not an error");
         rev.logReason = `${rev.logReason}; no cross-model peer (empty or unreadable account list)`;
@@ -1202,6 +1206,7 @@ export async function main(argv: string[]): Promise<number> {
     // U4: the review is under way. Only the loop's reviews observer reads this (no gate does); a
     // failed write changes nothing, and the cleanup above removes it on every exit.
     if (gdir && writeOk(`${gdir}/ds-review-start`, `${now()}\t${rev.sha || "-"}\t${logKind}\t${process.pid}\n`)) startFile = `${gdir}/ds-review-start`;
+    writeErrLine(`review-unit: review running, pid ${process.pid} — wait on this pid (kill -0 ${process.pid}) or on this command's own exit`);
     revAgent = agent; engine = `${agent}:${model}`; limitMatch = "";
     let agentModel = model, agentEffort = effort;
     rc = await runReview(agent, model, effort);

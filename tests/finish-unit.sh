@@ -199,6 +199,27 @@ eq "the ok row names the unit" "$(fin_col unit "outcome = 'ok'")" "U1-widget"
 has "the ok row's body is worker_done's" "$(fin_col body "outcome = 'ok'")" "PR #7 merge-ready"
 DS_GEN=gen-7 run_fu "$STATE" U1-widget
 eq "a re-run at the same HEAD writes no second ok row" "$(fin_count "outcome = 'ok'")" "1"
+# ds-feedback-triage-plan U5: work sent to the Builder after its finish moves the mark, so finishing again at the
+# same HEAD writes a new ok row whose key names that message (the loop's merge gate reads it, squad/finish-gate.ts).
+mid="$(bun -e 'const { open } = await import(process.argv[1] + "/bin/loop/core/store.ts"); const { sendMessage } = await import(process.argv[1] + "/bin/loop/messages/messages.ts");
+const s = open(); console.log(sendMessage(s, { to: { project: process.argv[2], squad: "regplan", role: "builder", suffix: "U1-widget" },
+  from: { project: process.argv[2], squad: "regplan", role: "lead", suffix: "", member: null }, subject: "more", body: "one more fix" }).message.id); s.close();' "$ROOT" "$LABEL")"
+DS_GEN=gen-7 run_fu "$STATE" U1-widget
+eq "a re-run after new work writes a second ok row" "$(fin_count "outcome = 'ok'")" "2"
+has "its key carries the newest message" "$(fin_col key "outcome = 'ok'")" ":ok:m$mid"
+# A checkout behind the PR (the loop's base update on GitHub) is refused: its finish would name a head the PR left.
+export GH_JSON='[{"number":7,"state":"OPEN","headRefOid":"0123456789abcdef0123456789abcdef01234567"}]'; reset_calls
+DS_GEN=gen-7 run_fu "$STATE" U1-widget
+eq "a checkout that is not the PR head exits 1" "$rc" "1"
+has "the refusal says to pull" "$err" "is not the PR's head (0123456) — git pull --no-rebase"
+eq "the refusal writes no ok row" "$(fin_count "outcome = 'ok'")" "2"
+run_fu "$STATE" U1-widget --check
+has "--check reports it too" "$out" "is not the PR's head"
+wt_head="$(git -C "$TMP/wt" rev-parse HEAD)"
+export GH_JSON="[{\"number\":7,\"state\":\"OPEN\",\"headRefOid\":\"$wt_head\"}]"
+run_fu "$STATE" U1-widget --check
+eq "the PR's own head passes" "$rc" "0"
+export GH_JSON='[{"number":7,"state":"OPEN"}]'
 
 # --- required-only and zero checks pass -------------------------------------------
 health required-only.json; reset_calls; mkstate
@@ -441,6 +462,14 @@ eq "already-sent exits 0" "$rc" "0"
 eq "already-sent keeps the recorded PR" "$(pr_of)" "7"
 has "already-sent says nothing more to send" "$out" "worker_done was already sent for this dispatch"
 export BACKEND_FAIL=0 BACKEND_ERR=""
+
+# A unit already marked done: say plainly that nothing is left, and look up and send nothing.
+reset_calls; mkstate; jq '.units[0].status = "done"' "$STATE" > "$STATE.tmp" && mv "$STATE.tmp" "$STATE"
+run_fu "$STATE" U1-widget
+eq "done unit exits 0" "$rc" "0"
+has "done unit says nothing more is needed" "$out" "already done — nothing more to run or send (no worker_done either)"
+eq "done unit sends no worker_done" "$(wd_count)" "0"
+eq "done unit asks GitHub nothing" "$(wc -l < "$TMP/gh-calls" | tr -d ' ')" "0"
 
 # --- U11 (orca-backend-alternatives): a squad not on Orca sends no worker_done ----------
 # DS_BACKEND is on every terminal the loop makes for such a squad: the finish row is the finish.
