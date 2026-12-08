@@ -11,6 +11,7 @@ import { stopping } from "../squad/cancel.ts";
 //   exited          not working and no agent left in its worktree (outside the spawn grace)
 //                                                                             exited|<wt>
 //   not responding  a Lead idle or done with Run mail unread for SILENT_MIN   silent|<wt>|<first unread>
+//                   (an open Claude dialog restarts that clock: unreadSince)
 // A dead or exited member (outside the Studio) is the decider's (decide.ts, U152): its standing wish
 // starts it again, so here it gets only the `req` marker that held pokes wait on.
 // Not responding gets POKES pokes RECHECK_MIN apart first; hung, and a Lead the pokes did not
@@ -89,6 +90,7 @@ import { redact } from "../core/redact.ts";
 import { INTERRUPTED } from "../chat/turns.ts";
 import { wake, wakeSubject } from "../pause/wake.ts";
 import { settledDispatch } from "./members.ts";
+import { dialogOpen } from "../squad/member-ready.ts";
 import { RESTART_STUDIO, STUDIO_CARD_TITLE, STUDIO_FINE, studioBackend, studioView } from "../squad/studio.ts";
 import { memo } from "../capacity/walk-memo.ts";
 import { onContract, wtHost } from "../squad/backend.ts";
@@ -496,17 +498,24 @@ class Pass {
   // falls (the member read some); a turn that leaves the same mail unread keeps the clock (the
   // sweep keys the episode on the oldest unread message, which a turn does not change).
   // U12b: off Orca the count is the member's unread `messages` rows (rowsUnread).
+  // While a dialog is open wake() types nothing, so the member could not be told: the clock does not
+  // start, and an open one is moved to now, giving the full SILENT_MIN once the dialog closes.
   unreadSince(wt: string, w: Row, rows: number | null = null): number | null {
     const key = { project: this.project, subject: wt, kind: "unread" };
     const row = this.store.get("episodes", key), unread = rows ?? Number(w.unread ?? 0);
     const open = row && row.ended_at == null && row.started_at != null;
-    if (open && (unread === 0 || unread < Number(row!.count ?? 0))) {
+    const read = open && (unread === 0 || unread < Number(row!.count ?? 0));
+    if (read) {
       this.store.upsert("episodes", key, { ended_at: this.now, state: "read", observed_at: this.now });
-    } else if (open) {
+    }
+    const agent = () => (this.store.db.query("SELECT agent FROM members WHERE wt = ? AND COALESCE(status, '') != 'gone' ORDER BY id DESC").get(wt) as { agent: string | null } | null)?.agent;
+    const held = unread > 0 && dialogOpen(agent(), String(w.tail ?? ""));
+    if (open && !read) {
+      if (held) { this.store.upsert("episodes", key, { started_at: this.now, count: unread, observed_at: this.now }); return null; }
       if (unread !== Number(row!.count ?? 0)) this.store.upsert("episodes", key, { count: unread, observed_at: this.now });
       return w.state === "idle" || w.state === "done" ? Number(row!.started_at) : null;
     }
-    if (unread > 0 && (w.state === "idle" || w.state === "done")) {
+    if (!held && unread > 0 && (w.state === "idle" || w.state === "done")) {
       this.store.upsert("episodes", key, { started_at: this.now, ended_at: null, count: unread, state: "unread", source: "loop", observed_at: this.now });
       return this.now;
     }
