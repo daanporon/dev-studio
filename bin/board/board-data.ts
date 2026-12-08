@@ -3841,8 +3841,11 @@ export function chatMember(store: Store | Db, project: string, topic: string, wt
 // A send the agent only accepted is "sent" until poke.ts's verify settles its deliveries row.
 // A send's text is redacted as its transcript turn is, so the two match and no secret is shown back.
 // U4: a queued send also carries `age_s` (from created_at), `failing`, `now` (Send now asked), `gives_up_at`
-// (the result's `since` + chat_queue_min, null while no clock runs: paused or behind an earlier chat) and `first`
-// (the member's oldest queued send, the only one Send now applies to; set by chatJson). A cancelled result is state `cancelled`.
+// (the result's `since` + chat_queue_min, null while no clock runs: paused or behind an earlier chat), `last`
+// (the member's newest queued send, the one that carries Send now) and `all` (on it, when more sends are queued, so
+// the button reads Send all now); both set by chatJson. A cancelled result is state `cancelled`.
+// A typed batch (fulfil/chat.ts) passes the result's `batch` (the leader: every id in it) and `with` (the others:
+// the leader's id) through, so the panel shows it as one operator turn.
 // A text file or PDF entry also carries `bytes`, the stored file's size (left out when the file is gone; pictures get none).
 function chatFileBytes(root: string, project: string, topic: string, name: string): number | null {
   if (chatFileKind(name) === "image") return null;
@@ -3861,15 +3864,16 @@ function chatSend(db: Db, r: Row, topic: string, root: string, now = Math.floor(
   if (r.done_at == null) {
     const since = res.state === "queued" && res.since != null ? Number(res.since) : null;
     return { ...base, state: "queued", why: res.state === "queued" ? String(res.why ?? "") : "waiting for the loop", age_s: Math.max(0, now - Number(r.created_at)),
-      failing: res.failing === true, now: p.now === true, first: false,
+      failing: res.failing === true, now: p.now === true, last: false, all: false,
       gives_up_at: since == null ? null : since + ((v) => (v !== null && /^\d+$/.test(v) ? Number(v) : 30))(limit(db.s, String(r.project ?? ""), "chat_queue_min")) * 60 };
   }
   if (res.state === "cancelled") return { ...base, state: "cancelled", why: null };
   if (res.ok === false) return { ...base, state: "failed", why: String(res.error ?? "the loop refused it") };
-  if (res.state === "turn started") return { ...base, state: "turn started", why: null };
+  const batched = { ...(Array.isArray(res.batch) ? { batch: res.batch.map(Number) } : {}), ...(res.with != null ? { with: Number(res.with) } : {}) };
+  if (res.state === "turn started") return { ...base, state: "turn started", why: null, ...batched };
   const d = res.delivery == null ? null : db.one("SELECT state FROM deliveries WHERE id = ?", Number(res.delivery));
   const state = d?.state === "verified" ? "turn started" : d?.state === "escalated" ? "not taken" : "sent";
-  return { ...base, state, why: state === "not taken" ? "typed, but no turn started" : null };
+  return { ...base, state, why: state === "not taken" ? "typed, but no turn started" : null, ...batched };
 }
 
 // The chat panel's member switcher (chat-role-switcher U1): the squad's live members `chatMember` accepts, in the
@@ -3978,9 +3982,11 @@ export function chatJson(o: { project: string; topic: string; wt: string }, root
     catch { /* loop.db before migration 0044: no turns yet */ }
     // chat-multiline-send-fails U2: a dismissed send (`dismissed_at` in its result, set by fulfil/chat.ts) is left out, so it is gone on every device
     const sends = db.all("SELECT id, project, payload, result, created_at, done_at FROM requests WHERE kind = 'chat' AND project = ? AND member = ? AND COALESCE(json_extract(CASE WHEN json_valid(result) THEN result END, '$.dismissed_at'), 0) = 0 ORDER BY id DESC LIMIT 10",
-      o.project, o.wt).reverse().map((r) => chatSend(db, r, o.topic, root) as ReturnType<typeof chatSend> & { first?: boolean });
-    const firstQueued = sends.find((x) => x.state === "queued");
-    if (firstQueued) firstQueued.first = true;
+      o.project, o.wt).reverse().map((r) => chatSend(db, r, o.topic, root) as ReturnType<typeof chatSend> & { last?: boolean; all?: boolean; with?: number })
+      // A batch whose leader fell out of the 10 sends went with it.
+      .filter((x, _, all) => x.with == null || all.some((y) => y.id === x.with));
+    const queued = sends.filter((x) => x.state === "queued"), newest = queued.at(-1);
+    if (newest) { newest.last = true; newest.all = queued.length > 1; }
     // The size of each text file or PDF the operator's turns name, by stored name, so a reloaded chip shows it.
     const turns: any[] = c && c.gone_at == null ? (parse(String(c.turns ?? "[]")) ?? []) : [];
     const file_bytes: Record<string, number> = {};

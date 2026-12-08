@@ -331,7 +331,7 @@ test("install-herdr U12: a queued resend is not hidden by the turn of the copy t
   p.render();
   const turns = [{ role: "user", from: "operator", text: "next", at: T }];
   const sends = [{ id: 1, text: "next", at: T - 30, state: "turn started", done_at: T, why: null },
-    { id: 2, text: "next", at: T - 10, state: "queued", done_at: null, why: "busy: working", first: true }];
+    { id: 2, text: "next", at: T - 10, state: "queued", done_at: null, why: "busy: working", last: true }];
   expect(p.mod.chatRows(turns, sends).map((r: any) => r.send ? r.send.id : "turn")).toEqual(["turn", 2]);
   // Alone, the queued one still does not pair with that turn.
   expect(p.mod.chatRows(turns, sends.slice(1)).map((r: any) => r.send ? r.send.id : "turn")).toEqual(["turn", 2]);
@@ -704,9 +704,9 @@ test("chat-with-studio U1: the Studio chat titles itself, marks the newest reply
 test("studio-chat-queued-busy U4: a waiting send shows its age, why, give-up time and tone, and Cancel / Send now on the right ones", async () => {
   const p = panel();
   p.render();
-  const q = { text: "a", state: "queued", failing: false, now: false, first: false, why: "busy: working", age_s: 420, gives_up_at: T + 600 };
+  const q = { text: "a", state: "queued", failing: false, now: false, last: false, why: "busy: working", age_s: 420, gives_up_at: T + 600 };
   p.setData({ agent: "claude", source: "transcript", turns: [], sends: [
-    { id: 1, ...q, first: true },                                                              // plain queued, oldest
+    { id: 1, ...q, last: true },                                                              // plain queued, oldest
     { id: 2, ...q, why: "an earlier message waits", gives_up_at: null, age_s: 5 },             // behind an earlier chat: no clock
     { id: 3, ...q, failing: true, why: "send failed" },                                         // failing: red
     { id: 4, text: "d", state: "cancelled", why: null },
@@ -726,10 +726,10 @@ test("studio-chat-queued-busy U4: a waiting send shows its age, why, give-up tim
   const ctls = (n: any) => nodes(n).filter((m) => m.values.some((v: any) => typeof v === "function" && v.name === "ChatCtl")).length;
   expect(rows.map(ctls)).toEqual([1, 1, 1, 0, 1]);
   const btns = (x: any) => [textOf(p.mod.ChatCtl({ x, project: "p", reload: () => {} }))];
-  expect(btns({ id: 1, first: true, now: false }).join()).toContain("Send now");
-  expect(btns({ id: 2, first: false, now: false }).join()).not.toContain("Send now");
-  expect(btns({ id: 5, first: true, now: true }).join()).not.toContain("Send now");
-  expect(btns({ id: 5, first: true, now: true }).join()).toContain("Cancel");
+  expect(btns({ id: 1, last: true, now: false }).join()).toContain("Send now");
+  expect(btns({ id: 2, last: false, now: false }).join()).not.toContain("Send now");
+  expect(btns({ id: 5, last: true, now: true }).join()).not.toContain("Send now");
+  expect(btns({ id: 5, last: true, now: true }).join()).toContain("Cancel");
 });
 
 test("studio-chat-queued-busy U4: a press posts once, disables both buttons and reloads; a 409 says already typed", async () => {
@@ -739,12 +739,12 @@ test("studio-chat-queued-busy U4: a press posts once, disables both buttons and 
     const src = (post: any) => new Function("useState", "html", "post", "confirm", `${chatSrc} return { ChatCtl };`)(p.h.useState, html, post, () => true).ChatCtl;
     const Ctl = src(async (...a: any[]) => { posts.push(a); if (status) throw Object.assign(new Error("already typed"), { status }); return {}; });
     p.h.reset();
-    const btn = nodes(Ctl({ x: { id: 8, first: true, now: false }, project: "p", reload: () => { reloads++; } })).find((n) => n.strings.includes('chat-now'))!;
+    const btn = nodes(Ctl({ x: { id: 8, last: true, now: false }, project: "p", reload: () => { reloads++; } })).find((n) => n.strings.includes('chat-now'))!;
     await fnIn(btn)();
     expect(posts).toEqual([["api/chat-now", { project: "p", id: 8 }]]);
     expect(reloads).toBe(1);
     p.h.reset();
-    const after = nodes(Ctl({ x: { id: 8, first: true, now: false }, project: "p", reload: () => {} }));
+    const after = nodes(Ctl({ x: { id: 8, last: true, now: false }, project: "p", reload: () => {} }));
     expect(after.filter((n) => n.strings.includes("<button")).every((n) => n.values.includes(true))).toBe(true);
     expect(textOf(after)).toContain(msg);
   }
@@ -756,7 +756,7 @@ test("cancel-confirmation-dialog U1: Cancel asks first; a no posts nothing, a ye
     const posts: any[] = [], asked: string[] = [];
     const Ctl = new Function("useState", "html", "post", "confirm", `${chatSrc} return { ChatCtl };`)(
       p.h.useState, html, async (...a: any[]) => { posts.push(a); return {}; }, (text: string) => { asked.push(text); return ok; }).ChatCtl;
-    const render = () => { p.h.reset(); return nodes(Ctl({ x: { id: 8, first: true, now: false }, project: "p", reload: () => { reloads++; } })); };
+    const render = () => { p.h.reset(); return nodes(Ctl({ x: { id: 8, last: true, now: false }, project: "p", reload: () => { reloads++; } })); };
     await fnIn(render().find((n) => n.strings.includes("chat-cancel"))!)();
     expect(asked).toEqual(["Cancel this message? It will not be sent. You can get its text back with Edit."]);
     expect(posts).toEqual(ok ? [["api/chat-cancel", { project: "p", id: 8 }]] : []);
@@ -1228,4 +1228,24 @@ test("text left at the prompt is shown with a Clear button, which presses C-c na
   await attrAfter(p.render(), "chat-clear", "onClick")();
   await Bun.sleep(5);
   expect(nodes(p.render()).some((n) => n.strings.includes("chat-draft"))).toBe(false);
+});
+
+test("send-queued-questions-together U1: the newest queued send carries Send now, Send all now with more", () => {
+  const p = panel();
+  const Ctl = new Function("useState", "html", "post", "confirm", `${chatSrc} return { ChatCtl };`)(p.h.useState, html, async () => ({}), () => true).ChatCtl;
+  const label = (x: any) => { p.h.reset(); return textOf(Ctl({ x, project: "p", reload: () => {} })); };
+  expect(label({ id: 1, last: true, all: false, now: false })).toContain("Send now");
+  expect(label({ id: 2, last: true, all: true, now: false })).toContain("Send all now");
+  expect(label({ id: 1, last: false, all: false, now: false })).not.toMatch(/Send (all )?now/);
+});
+test("send-queued-questions-together U1: a typed batch is one operator turn with its files; unmatched, each keeps its row", () => {
+  const p = panel(), f = (name: string) => ({ name, kind: "image", url: name });
+  const sends = [
+    { id: 1, text: "first", at: T, done_at: T + 10, state: "sent", batch: [1, 2], files: [f("a.png")] },
+    { id: 2, text: "second", at: T + 2, done_at: T + 10, state: "sent", with: 1, files: [f("b.png")] }];
+  const turn = { role: "user", from: "operator", text: "first\n\nsecond", at: T + 11 };
+  const rows = p.mod.chatRows([turn], sends);
+  expect(rows.map((r: any) => r.send ? r.send.id : "turn")).toEqual(["turn"]);
+  expect(rows[0].files.map((x: any) => x.name)).toEqual(["a.png", "b.png"]);
+  expect(p.mod.chatRows([], sends).map((r: any) => r.send?.id)).toEqual([1, 2]);
 });
