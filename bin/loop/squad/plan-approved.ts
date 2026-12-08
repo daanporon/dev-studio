@@ -43,3 +43,19 @@ export function approvedPlans(root: string, approved: unknown, plan: string | nu
   const plans = Array.isArray(approved) ? approved : [];
   return plans.some((a) => canonPath(root, String(a)) === canonPath(root, plan));
 }
+
+// A plan's approval questions among `questions` (kept in their order, so the last is the newest): the
+// id the filename gives (<topic>-<short>-plan.md -> plan-<short>), or any plan-* one that links the file,
+// which is how a re-ask under a new id (plan-<short>-2 with --doc) is found.
+export function planQuestionId(topic: string, plan: string): string {
+  const base = basename(plan).replace(/\.md$/, "").replace(/-plan$/, "");
+  const short = base.startsWith(`${topic}-`) ? base.slice(topic.length + 1) : base;
+  return `plan-${short || basename(plan, ".md")}`;
+}
+export function planQuestions<T>(questions: T[], topic: string, plan: string): T[] {
+  const id = planQuestionId(topic, plan);
+  return questions.filter((q) => {
+    const e = q as { id?: unknown; doc_path?: unknown } | null;
+    return e?.id === id || (String(e?.id ?? "").startsWith("plan-") && basename(String(e?.doc_path ?? "")) === basename(plan));
+  });
+}
