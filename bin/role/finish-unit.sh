@@ -14,7 +14,8 @@
 # record it with set-unit-pr, add a journal keep, and send worker_done saying the PR
 # is merge-ready — the loop marks the unit done when the PR merges. --check prints
 # the verdict and exits 0/1 without writing or sending anything (the babysit exit
-# test). --no-pr (local-only mode or a no-code unit) skips the lookup, the gate and
+# test). On a unit the state file already marks done it says so and exits 0: nothing is left to
+# record or send, worker_done included. --no-pr (local-only mode or a no-code unit) skips the lookup, the gate and
 # the recording, and says so in the note and body. --failed <why> ends a unit that cannot be built:
 # no lookup or gate, and worker_done goes out with --outcome failed. Every finish (PR, --no-pr,
 # --failed) first writes one `finishes` row in loop.db (`ds finish list`; U3 of orca-backend-alternatives),

@@ -175,12 +175,27 @@ for bad in no-peer-focused-named no-peer-focused-silent; do
   check "$bad fails proof" "4" "$rc"
   has "$bad names the missing result" "$(cat "$TMP/err")" "matching adversarial result file"
 done
-# With a peer allowed the same folder is refused (an account list with a usable codex is needed for that).
+# With a peer allowed the same folder is refused. The test brings its own account list and allowlist.
+allowed='[{"agent":"codex","account":"cx1","state":"enabled"},{"agent":"claude","account":"cl1","state":"enabled"}]'
 rm -f "$PF"
-PROOF_CASE=no-peer-focused proof_run trunk; rc=$?
-peers_seen="$(grep '^peers:' "$CLAUDE_LOG" | tail -1)"
-[ "$peers_seen" = "peers:none" ] || check "a focused review without the read fails when a peer is allowed" "4" "$rc"
+CROSS_MODEL_PEERS=codex FAKE_ACCOUNTS="$allowed" PROOF_CASE=no-peer-focused proof_run trunk; rc=$?
+check "the peer-allowed case has its peer" "peers:codex" "$(grep '^peers:' "$CLAUDE_LOG" | tail -1)"
+check "a focused review without the read fails when a peer is allowed" "4" "$rc"
+# A failed or empty account lookup is not "no peer allowed": the read stays required.
+for list in 'not json' '[]'; do
+  rm -f "$PF"
+  FAKE_ACCOUNTS="$list" PROOF_CASE=no-peer-focused proof_run trunk; rc=$?
+  check "account list [$list]: a focused review without the read fails" "4" "$rc"
+  has "account list [$list]: the missing result is named" "$(cat "$TMP/err")" "matching adversarial result file"
+  lacks "account list [$list]: the reviewer may run its own adversarial read" "$(args)" "do not substitute a same-model"
+done
+# The same holds for a full review: its selected, unrun peer is not waived on an unread list.
+rm -f "$PF"
+FAKE_ACCOUNTS='not json' PROOF_CASE=peer-offroster-not-run proof_run trunk; rc=$?
+check "unread account list: a full review's unrun adversarial read fails" "4" "$rc"
+check "unread account list: no receipt" "absent" "$([ -e "$PF" ] && echo present || echo absent)"
 # The recorded branch may lack the owner prefix, or carry it; another owner's branch is another branch.
+gp config github.user owner
 rm -f "$PF"
 PROOF_CASE=owner-branch proof_run trunk; rc=$?
 check "a run recorded with the owner prefix passes" "0" "$rc"
@@ -193,5 +208,12 @@ PROOF_CASE=other-owner-branch proof_run trunk; rc=$?
 check "a run for another owner's branch is not used" "4" "$rc"
 check "another owner's branch writes no receipt" "absent" "$([ -e "$PF" ] && echo present || echo absent)"
 gp checkout -q feature; gp branch -q -D owner/feature
+# `feat/` is no owner: a review of `login` is not this branch's review.
+gp checkout -q -b feat/login
+rm -f "$PF"
+PROOF_CASE=type-bare-branch proof_run trunk; rc=$?
+check "a run for 'login' is not used on feat/login" "4" "$rc"
+check "a run for 'login' writes no receipt" "absent" "$([ -e "$PF" ] && echo present || echo absent)"
+gp checkout -q feature; gp branch -q -D feat/login; gp config --unset github.user
 echo "review-unit-proof-run: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

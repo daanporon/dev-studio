@@ -100,8 +100,8 @@ ck "close-role: archived wish, no replay" "$(sql "SELECT want, want_by, json_ext
 run bin/commands/close-squad.sh fx t1 >/dev/null 2>"$TMP/err" || ck "close-squad: exits 0" "$?: $(cat "$TMP/err")" "0"
 ck "close-squad: no backend call" "$(cat "$FAKE_LOG")" ""
 ck "close-squad: archived wish, no replay" "$(sql "SELECT want, want_by, json_extract(want_payload, '\$.argv') IS NULL FROM squads WHERE topic = 't1'")" "gone	close-squad	1"
-wish "finish-unit --no-pr" requests "kind = 'finish-unit'" - "finish-unit:fx/t1/u1@none" '["state/fx/squads/t1.json","u1","--no-pr"]' \
-  -- env GIT_DIR=/nonexistent bin/role/finish-unit.sh state/fx/squads/t1.json u1 --no-pr
+wish "finish-unit --no-pr" requests "kind = 'finish-unit'" - "finish-unit:fx/t1/u2@none" '["state/fx/squads/t1.json","u2","--no-pr"]' \
+  -- env GIT_DIR=/nonexistent bin/role/finish-unit.sh state/fx/squads/t1.json u2 --no-pr
 # U45: send-peer and send-role write a message row, no request and no backend call.
 msg() { # msg <label> <kind> <from> -- <script args…>
   local label="$1" kind="$2" from="$3"; shift 4

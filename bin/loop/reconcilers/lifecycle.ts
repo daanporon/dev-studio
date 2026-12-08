@@ -44,6 +44,11 @@
 //           while any is pending, routed or returned (not settling); it closes once the Thinker settled every one.
 //   KTD17   a dispatched unit's PR into its repo's default branch that is ready and mergeable: a "merge it" poke to the
 //           Lead, a second after merge_ready_nudge_min (15) if still open, then one Studio alert
+//   U5      (ds-feedback-triage-plan) the merge (auto_merge on) or KTD17's poke waits for the Builder's finish of the
+//           PR's head with no work sent to it since (squad/finish-gate.ts; the loop's own base update carries a finish
+//           to the new head). A held PR gets one `finish-hold` poke per head and reason (holdMerge): the Builder at once
+//           when it was sent work, after merge_ready_nudge_min when it never finished the head, the Lead when no
+//           Builder is left. The operator can still merge by hand on GitHub.
 //   U249    the auto-merge episode follows the actuator's claim (action:merge row of the PR, subject = the PR ref), not this
 //           reconciler's own emit: the merge is emitted every tick until claimed (count 0), and a settled merge GitHub still shows
 //           without autoMergeRequest is sent again (up to 3 rounds). The stuck card says never-started / not armed / armed.
@@ -99,6 +104,7 @@ import { allDone as allDoneIn, retestDue, settleIn } from "../squad/retest.ts";
 import { paused } from "../pause/pause.ts";
 import { onContract } from "../squad/backend.ts";
 import { finishOf } from "../squad/finish-read.ts";
+import { finishGate, type Gate } from "../squad/finish-gate.ts";
 import { UPDATE_FAILED } from "../fulfil/update-branch.ts";
 import { debriefOn } from "../squad/archive-debrief.ts";
 import { runningHold } from "../squad/running-hold.ts";
@@ -217,6 +223,36 @@ function tell(store: Store, project: string, topic: string, slug: string, pr: Ro
   const told: Told = { since: pr.since == null ? null : Number(pr.since), head: now.head, sent: [...new Set([...(old?.sent ?? []), ...now.sent])], threads: Math.max(old?.threads ?? 0, now.threads), at: t,
     runs: [...new Set([...(old?.runs ?? []), ...now.runs])], repeats };
   store.upsert("episodes", k, { squad: topic, ...(key !== null ? { episode_key: key } : {}), count: 1, state: "poked", source: "loop", started_at: t, observed_at: t, result: JSON.stringify(told) });
+}
+
+// ds-feedback-triage-plan U5: a merge-ready unit PR whose Builder has not finished its head (or was sent work since)
+// is held. One poke per hold (episode `lifecycle:finish-hold`, key `<ref>|<head>|<why>|<newest message>`): sent work
+// tells the Builder at once to finish again; a head it never finished waits merge_ready_nudge_min first (the pr-news
+// merge-ready poke already told it to run finish-unit.sh); with no Builder left the Lead hears it at once.
+type Hold = { topic: string; slug: string; pr: Row; gate: Gate; builder: string; lead: string; sf: string; gap: number; hr: Row | null };
+function holdMerge(ctx: TickCtx, h: Hold): Action[] {
+  const { store, project, now: t } = ctx, { topic, slug, pr, gate, builder, lead } = h;
+  const k = { project, subject: `${topic}/${slug}`, kind: "lifecycle:finish-hold" };
+  const key = `${pr.ref}|${gate.head}|${gate.why}|${gate.msg}`;
+  let cur = h.hr?.episode_key === key ? h.hr : null;
+  if (!cur) {
+    const due = gate.why === "no-finish" && builder ? t + h.gap : t;
+    store.upsert("episodes", k, { squad: topic, episode_key: key, count: 0, state: "held", next_at: due, result: null, source: "loop", started_at: t, observed_at: t, ended_at: null });
+    cur = store.get("episodes", k) as Row;
+  }
+  if (Number(cur.count ?? 0) > 0 || t < Number(cur.next_at ?? 0)) return [];
+  const to = builder || lead;
+  if (!to) return [];
+  const short = gate.head ? gate.head.slice(0, 7) : "its head";
+  const run = `~/.dev-studio/bin/role/finish-unit.sh ${h.sf} ${slug}`;
+  const text = !builder
+    ? `dev-studio loop: PR #${pr.pr} for unit ${slug} is merge-ready, but its Builder ${gate.why === "new-work" ? "was sent work after its last finish" : `never finished ${short} (no finish-unit.sh run on it)`} and is no longer a member, so the loop holds the merge. Start a Builder on the unit to finish it, or merge it by hand if ${short} is what should land.`
+    : gate.why === "new-work"
+      ? `dev-studio loop: PR #${pr.pr} for your unit ${slug} is merge-ready, but you were sent work after your last finish (message #${gate.msg}), so the loop holds the merge. Do that work and push it; once the PR is merge-ready run: ${run} — if the message asks nothing of the PR, run it now (git pull --no-rebase first: the PR is at ${short}). Then stop at your prompt.`
+      : `dev-studio loop: PR #${pr.pr} for your unit ${slug} is merge-ready, and the loop merges it only after you finish ${short}. Run: git pull --no-rebase && ${run} — then stop at your prompt.`;
+  const w = wake(ctx, to, text, "finish-hold", key);
+  if (w.status === "sent") store.upsert("episodes", k, { count: 1, state: "poked", observed_at: t });
+  return w.actions;
 }
 
 // U77: what a watched PR's Builder should hear. Null while nothing is news: a local-only squad, a PR
@@ -416,9 +452,10 @@ export function run(ctx: TickCtx): Action[] {
       const sl = { project, subject: `${topic}/${slug}`, kind: "lifecycle:stale-lead" }, slr = store.get("episodes", sl);
       const nk = { project, subject: `${topic}/${slug}`, kind: "lifecycle:news" }, nr = store.get("episodes", nk);
       const rk = { project, subject: `${topic}/${slug}`, kind: "lifecycle:required-wait" }, rwr = store.get("episodes", rk);
-      if (!open || !pr) { end(row); end(mr); end(slr); end(nr); end(rwr); continue; }
+      const hk = { project, subject: `${topic}/${slug}`, kind: "lifecycle:finish-hold" }, hr = store.get("episodes", hk);
+      if (!open || !pr) { end(row); end(mr); end(slr); end(nr); end(rwr); end(hr); continue; }
       if (waitingForRuling(u)) {
-        end(row); end(mr); end(slr); end(nr); end(rwr);
+        end(row); end(mr); end(slr); end(nr); end(rwr); end(hr);
         continue;
       }
       const updating = loopUpdates(store, project, pr, u, dflt);
@@ -568,13 +605,20 @@ export function run(ctx: TickCtx): Action[] {
       // U166: with the project's auto_merge set, the loop arms GitHub auto-merge once per PR head
       // instead of poking the Lead; the stuck alert still fires when the PR stays open.
       const ready = u.status === "dispatched" && !!dflt && pr.base === dflt && pr.verdict === "ready" && pr.mergeable === "MERGEABLE";
+      const gap = envOr(store, project, "DS_LOOP_MERGE_READY_NUDGE_MIN", "merge_ready_nudge_min", 15) * 60;
+      // ds-feedback-triage-plan U5: neither the loop's merge nor the Lead's merge poke goes out before the Builder
+      // finished the PR's head with no work sent to it since (squad/finish-gate.ts). The gate is read on every open
+      // unit PR, so a finished head is on record when the loop's own base update moves it on.
+      const gate = u.status === "dispatched" ? finishGate(store, project, topic, slug, m?.suffix ? String(m.suffix) : slug, pr, t) : null;
+      const held = ready && !!gate && !gate.ok;
+      if (held) out.push(...holdMerge(ctx, { topic, slug, pr, gate: gate!, builder: m ? bwt : "", lead: lead ?? "", sf: stateFile(store, project, topic), gap, hr }));
+      else if (!rereading) end(hr);
       // GitHub re-reading mergeability is not the PR going unready: keep the episode (and a
       // merge-failed state) across the flap, as the pr-news episode does.
-      if (!ready) { if (!rereading) end(mr); }
+      if (!ready || held) { if (!rereading) end(mr); }
       else if (lead) {
         const ref = String(pr.ref), head = headOf(pr), key = head ? `${ref}|${head}` : ref;
         const method = autoMerge(store, project);
-        const gap = envOr(store, project, "DS_LOOP_MERGE_READY_NUDGE_MIN", "merge_ready_nudge_min", 15) * 60;
         if (method !== "off") {
           const n = mr?.episode_key === key ? Number(mr.count ?? 0) : 0;
           // U249: the episode follows the actuator's claim, not this reconciler's own emit. The action is
