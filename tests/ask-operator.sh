@@ -45,9 +45,11 @@ PLAIN='## In plain words
 - **You are approving:** the thing.
 '
 contract_squad "$SR" proj topic b c r
+# A plan approval ask: <state> plan-<short> <plan file> [question].
+PL() { "$A" "$1" "$2" thinker true --title "Approve plan?" --question "${4:-Approve?}" --option approve "builds" --option changes "revise" --recommend 1 --why "tests green" --doc "$3"; }
 printf '# X plan\n\n%s\n## Rest\n' "$PLAIN" > "$SQD/topic-x-plan.md"
 S="$SQD/topic.json"; printf '{"status":"running","waiting_on_you":[]}' > "$S"; : > "$STUB_LOG"
-out="$("$A" "$S" plan-x thinker true "Approve plan X?" "approve" "tests green" 2>&1)"; rc=$?
+out="$(PL "$S" plan-x "$SQD/topic-x-plan.md" "Approve plan X?" 2>&1)"; rc=$?
 eq "happy path exits 0"                      "$rc" "0"
 eq "sets the squad waiting-on-you"           "$(jq -r .status "$S")" "waiting-on-you"
 eq "queues the question"                     "$(jq -r '.waiting_on_you[0].question' "$S")" "Approve plan X?"
@@ -55,14 +57,14 @@ eq "records which card it pinged"           "$(jq -r '.waiting_on_you[0].card_wt
 eq "pings the caller's own worktree"         "$(grep -c '^ping wt_me NEEDS YOU' "$STUB_LOG")" "1"
 eq "prints the board receipt"                "$(printf '%s' "$out" | grep -c 'ON BOARD: plan-x')" "1"
 eq "tells the agent to offer /ds-q"          "$(printf '%s' "$out" | grep -c '/ds-q')" "1"
-eq "a plan ask links its plan by the id rule" "$(jq -r '.waiting_on_you[0].doc_path' "$S")" "proj/squads/topic-x-plan.md"
+eq "a plan ask links its plan by --doc"       "$(jq -r '.waiting_on_you[0].doc_path' "$S")" "proj/squads/topic-x-plan.md"
 eq "a plan ask prints the five lines"        "$(printf '%s' "$out" | grep -c -E '^  (What you get|Steps|Risky or can.t be undone|Cost and time|You are approving): ')" "5"
 
 # --doc: stored relative to the real state root, also through a symlinked root.
 ln -s "$SR" "$TMP/link"
 "$A" "$S" plan-x thinker true --title "t" --question q --option alpha b --option gamma d --recommend 1 --why w --doc "$TMP/link/proj/squads/topic-x-plan.md" >/dev/null 2>&1
 eq "--doc through a symlinked root is stored the same" "$(jq -r '.waiting_on_you[0].doc_path' "$S")" "proj/squads/topic-x-plan.md"
-"$A" "$TMP/link/proj/squads/topic.json" plan-x thinker true --title "t" --question q --option alpha b --option gamma d --recommend 1 --why w >/dev/null 2>&1
+"$A" "$TMP/link/proj/squads/topic.json" plan-x thinker true --title "t" --question q --option alpha b --option gamma d --recommend 1 --why w --doc "$SQD/topic-x-plan.md" >/dev/null 2>&1
 eq "a symlinked state path resolves the same" "$(jq -r '.waiting_on_you[0].doc_path' "$S")" "proj/squads/topic-x-plan.md"
 printf 'x' > "$TMP/outside.md"; printf 'x' > "$SR/proj/archive/old.md"; printf 'x' > "$SQD/notes.txt"
 SB="$SQD/b.json"; printf '{"status":"running","waiting_on_you":[]}' > "$SB"
@@ -73,24 +75,38 @@ eq "a non-.md doc is refused"                "$(bad_doc "$SQD/notes.txt")" "1:0:
 eq "a doc in archive/ is accepted"           "$(bad_doc "$SR/proj/archive/old.md")" "0:1:waiting-on-you"
 eq "..and stored as archive path"            "$(jq -r '.waiting_on_you[0].doc_path' "$SB")" "proj/archive/old.md"
 
-# A plan ask must find its plan and the section; nothing is written otherwise.
+# The id alone makes no plan approval: only a plan-* question with a *-plan.md --doc does.
 SC="$SQD/c.json"; printf '{"status":"running","waiting_on_you":[]}' > "$SC"
-out="$("$A" "$SC" plan-nope thinker true "Approve?" "approve" "why" 2>&1)"; rc=$?
-eq "plan with no plan file is refused"       "$rc" "1"
-eq "..naming the expected path"              "$(printf '%s' "$out" | grep -c 'c-nope-plan.md')" "1"
-eq "..and writes nothing"                    "$(jq -c '[.status, (.waiting_on_you|length)]' "$SC")" '["running",0]'
+out="$("$A" "$SC" plan-shape thinker false "Which shape?" "flat" "why" 2>&1)"; rc=$?
+eq "an ordinary plan-* question is asked"     "$rc" "0"
+eq "..with no linked doc and no approval record" "$(jq -r '.waiting_on_you[0] | has("doc_path") or has("plan_approval")' "$SC")" "false"
+eq "..and no hint when no plan matches"       "$(printf '%s' "$out" | grep -c 'for plan approval')" "0"
+printf '# P\n' > "$SQD/c-hint-plan.md"
+out="$("$A" "$SC" plan-hint thinker false "Which part?" "one" "why" --separate 2>&1)"; rc=$?
+eq "a matching plan without --doc is still asked" "$rc" "0"
+eq "..saying how to ask for approval"         "$(printf '%s' "$out" | grep -c -- '--doc .*c-hint-plan.md')" "1"
+printf '{"status":"running","waiting_on_you":[]}' > "$SC"
 printf '# P\n\n**PROBLEM:** p\n' > "$SQD/c-bare-plan.md"
-out="$("$A" "$SC" plan-bare thinker true "Approve?" "approve" "why" 2>&1)"; rc=$?
+out="$(PL "$SC" plan-bare "$SQD/c-bare-plan.md" 2>&1)"; rc=$?
 eq "plan without the section is refused"     "$rc" "1"
 eq "..naming the heading"                    "$(printf '%s' "$out" | grep -c 'In plain words')" "1"
 eq "..state unchanged"                       "$(jq -c '[.status, (.waiting_on_you|length)]' "$SC")" '["running",0]'
 printf '# P\n\n## In plain words\n\n- **What you get:** a\n- **Steps:** b\n' > "$SQD/c-part-plan.md"
-out="$("$A" "$SC" plan-part thinker true "Approve?" "approve" "why" 2>&1)"; rc=$?
+out="$(PL "$SC" plan-part "$SQD/c-part-plan.md" 2>&1)"; rc=$?
 eq "plan missing labels is refused"          "$rc" "1"
 eq "..naming a missing label"                "$(printf '%s' "$out" | grep -c 'Cost and time')" "1"
 # A non-plan question with --doc and no section passes.
 "$A" "$SC" fu-1 thinker false --title t --question q --option alpha b --option gamma d --recommend 1 --why w --doc "$SQD/c-bare-plan.md" >/dev/null 2>&1
 eq "a non-plan question with --doc and no section passes" "$(jq -r '.waiting_on_you[0].doc_path' "$SC")" "proj/squads/c-bare-plan.md"
+
+printf 'x' > "$SQD/c-notes.md"
+"$A" "$SC" plan-notes thinker false --title t --question q --option alpha b --option gamma d --recommend 1 --why w --doc "$SQD/c-notes.md" --separate >/dev/null 2>&1
+eq "a plan-* question with a non-plan --doc is ordinary" "$?" "0"
+eq "..without an approval record"             "$(jq -r '.waiting_on_you[] | select(.id=="plan-notes") | has("plan_approval")' "$SC")" "false"
+printf '# P\n\n## In plain words\n\n- **What you get:** a\n- **Steps:** b\n- **Risky or can'"'"'t be undone:** c\n- **Cost and time:** d\n- **You are approving:** e\n' > "$SQD/c-good-plan.md"
+printf '{"status":"running","waiting_on_you":[]}' > "$SC"
+PL "$SC" plan-good "$SQD/c-good-plan.md" >/dev/null 2>&1
+eq "a plan approval is recorded on the question" "$(jq -r '.waiting_on_you[] | select(.id=="plan-good") | .plan_approval' "$SC")" "true"
 
 # R5/R6: a plan already approved needs a complete revision note, newer than the saved approved copy's.
 export DS_STATE_ROOT="$SR"
@@ -100,52 +116,52 @@ rev() { # <rev number> <body lines...>: the plan with a revisions section
 }
 FULL=$'### Rev 2 — 2026-11-17 — fix\n- **What changed:** a.\n- **Why:** b.\n- **Steps touched:** c.\n- **Stays as approved:** d.\n'
 printf '# R plan\n\n%s\n## Rest\n' "$PLAIN" > "$SQD/r-x-plan.md"
-out="$("$A" "$SR5" plan-x thinker true "Approve?" "approve" "why" 2>&1)"; rc=$?
+out="$(PL "$SR5" plan-x "$SQD/r-x-plan.md" 2>&1)"; rc=$?
 eq "a first approval is unchanged"           "$rc" "0"
 : > /dev/null; printf '{"status":"running","waiting_on_you":[],"approved_plans":[]}' > "$SR5"
 "$ROOT/bin/role/squad-state.sh" "$SR5" approve-plan "$SQD/r-x-plan.md" >/dev/null 2>&1
 eq "approve-plan wrote the copy"             "$(cmp -s "$SQD/r-x-plan.md" "$SQD/r-x-plan.approved.md" && echo same)" "same"
-out="$("$A" "$SR5" plan-x thinker true "Approve?" "approve" "why" 2>&1)"; rc=$?
+out="$(PL "$SR5" plan-x "$SQD/r-x-plan.md" 2>&1)"; rc=$?
 eq "re-approval without ## Revisions refused" "$rc" "1"
 eq "..says what to add"                      "$(printf '%s' "$out" | grep -c 'Rev 2')" "1"
 eq "..state unchanged"                       "$(jq -c '[.status, (.waiting_on_you|length)]' "$SR5")" '["running",0]'
 rev $'### Rev 2 — 2026-11-17 — fix\n- **What changed:** a.\n- **Why:** b.\n- **Steps touched:** c.\n'
-out="$("$A" "$SR5" plan-x thinker true "Approve?" "approve" "why" 2>&1)"; rc=$?
+out="$(PL "$SR5" plan-x "$SQD/r-x-plan.md" 2>&1)"; rc=$?
 eq "an entry missing a line is refused"      "$rc" "1"
 eq "..naming the line"                       "$(printf '%s' "$out" | grep -c 'Stays as approved')" "1"
 eq "..showing the exact line form"           "$(printf '%s' "$out" | grep -cF -- '- **Stays as approved:**')" "1"
 eq "..and the form of a line to copy"        "$(printf '%s' "$out" | grep -cF -- '- **What changed:** …')" "1"
 rev "${FULL//Rev 2/Rev 1}"
-out="$("$A" "$SR5" plan-x thinker true "Approve?" "approve" "why" 2>&1)"; rc=$?
+out="$(PL "$SR5" plan-x "$SQD/r-x-plan.md" 2>&1)"; rc=$?
 eq "an entry not newer than the copy is refused" "$rc" "1"
 rev "$FULL"
-out="$("$A" "$SR5" plan-x thinker true "Approve?" "approve" "why" 2>&1)"; rc=$?
+out="$(PL "$SR5" plan-x "$SQD/r-x-plan.md" 2>&1)"; rc=$?
 eq "a newer complete entry passes"           "$rc" "0"
 eq "..and prints the four lines"             "$(printf '%s' "$out" | grep -c -E '^    (What changed|Why|Steps touched|Stays as approved): ')" "4"
 rev "$(printf '%s' "$FULL" | sed 's/^- \*\*/**/')"
-out="$("$A" "$SR5" plan-x thinker true "Approve?" "approve" "why" 2>&1)"; rc=$?
+out="$(PL "$SR5" plan-x "$SQD/r-x-plan.md" 2>&1)"; rc=$?
 eq "an unbulleted complete entry passes"     "$rc" "0"
 rev "${FULL/- **What changed:** a./- **What changed:** a.$'\n'"  **Note:** more"}"
-out="$("$A" "$SR5" plan-x thinker true "Approve?" "approve" "why" 2>&1)"; rc=$?
+out="$(PL "$SR5" plan-x "$SQD/r-x-plan.md" 2>&1)"; rc=$?
 eq "a bold continuation line passes"         "$rc" "0"
 eq "..and prints the full line"              "$(printf '%s' "$out" | grep -cF -- 'a. **Note:** more')" "1"
 rev "$FULL"
 cp "$SQD/r-x-plan.md" "$SQD/r-x-plan.approved.md"
-out="$("$A" "$SR5" plan-x thinker true "Approve?" "approve" "why" 2>&1)"; rc=$?
+out="$(PL "$SR5" plan-x "$SQD/r-x-plan.md" 2>&1)"; rc=$?
 eq "a copy with the same Rev refuses it"     "$rc" "1"
 rm -f "$SQD/r-x-plan.approved.md"
-out="$("$A" "$SR5" plan-x thinker true "Approve?" "approve" "why" 2>&1)"; rc=$?
+out="$(PL "$SR5" plan-x "$SQD/r-x-plan.md" 2>&1)"; rc=$?
 eq "approved with no copy: Rev 2 passes"     "$rc" "0"
 # hold-cancels-queue-undo-approval U2: revoke-plan takes the approval back, so the plan reads as never
 # approved again — a fresh plan-* ask needs no revision note.
 printf '# R plan\n\n%s\n## Rest\n' "$PLAIN" > "$SQD/r-x-plan.md"
 "$ROOT/bin/role/squad-state.sh" "$SR5" approve-plan "$SQD/r-x-plan.md" >/dev/null 2>&1
-out="$("$A" "$SR5" plan-x thinker true "Approve?" "approve" "why" 2>&1)"; rc=$?
+out="$(PL "$SR5" plan-x "$SQD/r-x-plan.md" 2>&1)"; rc=$?
 eq "approved again: no revision note refused" "$rc" "1"
 "$ROOT/bin/role/squad-state.sh" "$SR5" revoke-plan "$SQD/r-x-plan.md" --why "approved by mistake" >/dev/null 2>&1
 kept=("$SQD"/r-x-plan.revoked-*.md)
 eq "revoke-plan moved the copy aside"        "$(test -f "$SQD/r-x-plan.approved.md" || printf '%s\n' "${kept[@]}" | grep -c 'revoked-[0-9]\{8\}-[0-9]\{6\}\.md$')" "1"
-out="$("$A" "$SR5" plan-x thinker true "Approve?" "approve" "why" 2>&1)"; rc=$?
+out="$(PL "$SR5" plan-x "$SQD/r-x-plan.md" 2>&1)"; rc=$?
 eq "after revoke-plan a fresh plan ask passes" "$rc" "0"
 unset DS_STATE_ROOT
 
@@ -411,18 +427,28 @@ eq "... with no pr stored (not a loop PR question)" "$(jq -r '.waiting_on_you[] 
 out="$(Q86 ship-q lead true --title "Approve #21223" --question "Please approve #21223." 2>&1)"; rc=$?
 eq "the same PR enqueues once only human gates remain" "$rc" "0"
 eq "... stored with pr"                    "$(jq -r '.waiting_on_you[] | select(.id=="ship-q") | .pr' "$SP")" "21223"
-out="$(Q86 two-q lead true --title "Pick one" --question "Approve #20350 and #20473?" 2>&1)"; rc=$?
+out="$(Q86 two-q lead true --title "Approve #20350 and #20473" --question "Which?" 2>&1)"; rc=$?
 eq "two distinct PRs in one question are refused" "$rc" "2"
 eq "... saying one question per PR"        "$(printf '%s' "$out" | grep -c 'one question per PR')" "1"
 eq "... naming both PRs"                  "$(printf '%s' "$out" | grep -c '#20350 #20473')" "1"
 eq "... and write nothing"                 "$(jq '[.waiting_on_you[] | select(.id=="two-q")] | length' "$SP")" "0"
-out="$(Q86 split-q lead true --title "About #20350" --question "And what of #20473?" 2>&1)"; rc=$?
-eq "one PR in the title and one in the question are refused too" "$rc" "2"
+Q86 body-q lead true --title "Pick one" --question "The flake hit #21223 (see https://github.com/o/r/pull/51); also #13." >/dev/null 2>&1
+eq "PRs named only in the question enqueue" "$?" "0"
+eq "... tied to no PR"                     "$(jq -r '.waiting_on_you[] | select(.id=="body-q") | has("pr")' "$SP")" "false"
+eq "... closing no open question on that PR" "$(jq '[.waiting_on_you[] | select(.id=="ship-q")] | length' "$SP")" "1"
+Q86 nopr-q lead true --title "Retry after #21223" --question "Q" --no-pr >/dev/null 2>&1
+eq "--no-pr unties a title that names a PR" "$?" "0"
+eq "... with no pr stored"                 "$(jq -r '.waiting_on_you[] | select(.id=="nopr-q") | has("pr")' "$SP")" "false"
+out="$(Q86 both-q lead true --title T --question Q --pr 5 --no-pr 2>&1)"; rc=$?
+eq "--pr with --no-pr is refused"          "$rc" "2"
 SPU="$LQ/squ.json"; printf '{"status":"running","waiting_on_you":[],"units":[{"slug":"u1","status":"dispatched","pr":"21223"}]}' > "$SPU"
 out="$("$A" "$SPU" unit-q lead true --title "Approve #21223" --question "Please approve #21223." --option Alpha a --option Beta b --recommend 1 --why w 2>&1)"; rc=$?
 eq "a Lead naming its unit PR is refused (the loop asks)" "$rc" "1"
 eq "... with the loop message"             "$(printf '%s' "$out" | grep -c 'the loop asks PR questions; #')" "1"
-out="$("$A" "$SPU" unit2-q builder-u1 true --title "T" --question "Approve #21223 and #13?" --option Alpha a --option Beta b --recommend 1 --why w 2>&1)"; rc=$?
+out="$("$A" "$SPU" old-q lead true "Please approve #21223?" approve why 2>&1)"; rc=$?
+eq "the old form naming a unit PR is still refused" "$rc" "1"
+eq "... with the loop message"             "$(printf '%s' "$out" | grep -c 'the loop asks PR questions; #')" "1"
+out="$("$A" "$SPU" unit2-q builder-u1 true --title "Approve #21223 and #13" --question "Which?" --option Alpha a --option Beta b --recommend 1 --why w 2>&1)"; rc=$?
 eq "a Builder naming its unit PR plus another is refused" "$rc" "1"
 eq "... with the loop message"             "$(printf '%s' "$out" | grep -c 'the loop asks PR questions; #')" "1"
 # the refusal names its poster: (a) an open loop question, (b) only human gates, (c) not ready, (d) unread.
@@ -469,23 +495,23 @@ eq "an explicit --pr that is no unit's: exit 1 with the general rule" "$rc" "1"
 eq "... starts with the loop rule" "$(cnt '^ask-operator: the loop asks PR questions; #77 is not one of this squad')" "1"
 eq "every refusal writes nothing" "$(nw)" "1"
 eq "... nor changes the status" "$(jq -r .status "$SPR")" "running"
-out="$("$A" "$SP" two-mention lead true --title "T" --question "Close #12 and #13?" --option Alpha a --option Beta b --recommend 1 --why w --separate 2>&1)"; rc=$?
+out="$("$A" "$SP" two-mention lead true --title "Close #12 and #13" --question "Which?" --option Alpha a --option Beta b --recommend 1 --why w --separate 2>&1)"; rc=$?
 eq "a Lead mentioning two non-unit numbers enqueues" "$rc" "0"
 Q86 issu-q lead true --title "T" --question "PRD-18424 for U6?" >/dev/null 2>&1
 eq "an issue key and a unit enqueue without a PR check" "$?" "0"
 eq "... with no pr on the entry"           "$(jq -r '.waiting_on_you[] | select(.id=="issu-q") | has("pr")' "$SP")" "false"
-Q86 glued-q lead true --title "Migrate C#2" --question "Like acme#45 does?" >/dev/null 2>&1
+Q86 glued-q lead true --title "Migrate C#2 like acme#45" --question "Q" >/dev/null 2>&1
 eq "a # glued to an identifier is not a PR ref" "$?" "0"
 eq "... with no pr on the entry"           "$(jq -r '.waiting_on_you[] | select(.id=="glued-q") | has("pr")' "$SP")" "false"
 Q86 paren-q lead true --title "Approve (#21197)" --question "Please sign off." >/dev/null 2>&1
 eq "a parenthesised ref still names the PR" "$?" "0"
 eq "... stored with pr"                    "$(jq -r '.waiting_on_you[] | select(.id=="paren-q") | .pr' "$SP")" "21197"
-out="$(Q86 slash-q lead true --title "T" --question "Ship #1/#2 together?" 2>&1)"; rc=$?
+out="$(Q86 slash-q lead true --title "Ship #1/#2 together" --question "Q" 2>&1)"; rc=$?
 eq "'#1/#2' still reads as two PRs"        "$rc" "2"
-eq "... saying one question per PR"        "$(printf '%s' "$out" | grep -c 'one question per PR: this question names #1 #2')" "1"
+eq "... saying one question per PR"        "$(printf '%s' "$out" | grep -c 'one question per PR: the title names #1 #2')" "1"
 Q86 first-21196 lead true --title "Review #21196" --question "Please review #21196." >/dev/null 2>&1
 eq "a first question on #21196 enqueues"   "$?" "0"
-out="$(Q86 second-21196 lead true --title "Sign off #21196" --question "Sign off https://github.com/o/r/pull/21196?" 2>&1)"
+out="$(Q86 second-21196 lead true --title "Sign off https://github.com/o/r/pull/21196" --question "Q" 2>&1)"
 eq "a second question on #21196 enqueues"  "$?" "0"
 eq "... with pr stored"                    "$(jq -r '.waiting_on_you[] | select(.id=="second-21196") | .pr' "$SP")" "21196"
 eq "... not calling the closed one separate" "$(printf '%s' "$out" | grep '^SEPARATE from:' | grep -c 'first-21196')" "0"
