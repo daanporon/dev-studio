@@ -518,7 +518,7 @@ class Pass {
     const hk = { project: this.project, subject: wt, kind: "dialog" }, hold = this.store.get("episodes", hk);
     const holding = !!hold && hold.ended_at == null;
     if (held && !holding) this.store.upsert("episodes", hk, { started_at: this.now, ended_at: null, state: "held", source: "loop", observed_at: this.now });
-    if (!held && holding) this.store.upsert("episodes", hk, { ended_at: this.now, state: "closed", observed_at: this.now });
+    if (!held) this.endHold(wt);
     if (open && !read) {
       if (held) { this.store.upsert("episodes", key, { started_at: this.now, count: unread, observed_at: this.now }); return null; }
       if (unread !== Number(row!.count ?? 0)) this.store.upsert("episodes", key, { count: unread, observed_at: this.now });
@@ -565,6 +565,12 @@ class Pass {
     this.store.upsert("episodes", k, { squad, started_at: this.now, episode_key: ep, count: seen.length, state: JSON.stringify(seen), source: "loop", observed_at: this.now });
     this.actions.push({ project: this.project, squad, subject: key, kind: "alert", episode: ep,
       payload: { title: card.title ?? "Agent broken", card: card.kind ?? "agent_broken", text, option, why, to, ...(card.fields ? { fields: card.fields } : {}) } });
+  }
+
+  // A member that is not being read (gone, paused, limited, crashed) holds nothing: the next dialog is a new hold.
+  endHold(wt: string): void {
+    const k = { project: this.project, subject: wt, kind: "dialog" }, hold = this.store.get("episodes", k);
+    if (hold && hold.ended_at == null) this.store.upsert("episodes", k, { ended_at: this.now, state: "closed", observed_at: this.now });
   }
 
   // A dialog has held an idle member's unread mail for SILENT_MIN: nothing is typed and the silent
@@ -723,12 +729,13 @@ class Pass {
   // check_agent: true when the member cannot act on requests now (restart requested, being poked,
   // usage-limited), so what sits below it goes one level up.
   check(squad: string, key: string, above: string, member: string, wt: string, run: string | null = null, standing = false): { cannot: boolean; parked: boolean } {
-    if (paused(this.store, { project: this.project, squad, member: wt })) return { cannot: true, parked: true };
+    if (paused(this.store, { project: this.project, squad, member: wt })) { this.endHold(wt); return { cannot: true, parked: true }; }
     // side-loop-host U13: a member on an unreachable side host is unknown, never dead, hung or idle: left alone.
     if (hostUnreachable(this.store, wtHost(this.store, wt))) return { cannot: true, parked: true };
     const w = this.worker(wt);
+    if (!w || this.limited(wt, w)) this.endHold(wt);
     if (this.limited(wt, w)) return { cannot: true, parked: true };
-    if (standing && above !== "_operator" && this.crash(squad, key, above, member, wt)) return { cannot: true, parked: false };
+    if (standing && above !== "_operator" && this.crash(squad, key, above, member, wt)) { this.endHold(wt); return { cannot: true, parked: false }; }
     const b = this.broken(wt, run, true);
     this.dialogAlert(squad, key, member, wt);
     if (!b) {

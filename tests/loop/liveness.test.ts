@@ -259,6 +259,19 @@ describe("step 2: not responding", () => {
     expect(dialogCards(t.acted).length).toBe(2);
   });
 
+  test("U21: a worker that went away ends the hold, so its next dialog gets its own alert", async () => {
+    const t = setup();
+    t.world.set(LEAD, { state: "idle", unread: 1, tail: DIALOG });
+    await t.tick(T);
+    await t.tick(T + 10 * MIN);
+    t.world.delete(LEAD);
+    await t.tick(T + 11 * MIN);
+    t.world.set(LEAD, { state: "idle", unread: 1, tail: DIALOG });
+    await t.tick(T + 20 * MIN);
+    await t.tick(T + 40 * MIN);
+    expect(dialogCards(t.acted).length).toBe(2);
+  });
+
   test("U21: no dialog, no dialog alert", async () => {
     const t = setup();
     t.world.set(LEAD, { state: "idle", unread: 1 });
