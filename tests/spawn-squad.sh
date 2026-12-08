@@ -79,5 +79,20 @@ for b in orca herdr; do
 done
 ck "orca project, --backend orca: starts on orca" "$(run bin/commands/spawn-squad.sh --repo fx --topic o1 --backend orca >/dev/null 2>&1; sql "SELECT backend FROM squads WHERE topic = 'o1'")" "orca"
 
+# A topic the leak guard refuses: a warning (never a refusal), silent when gh says the repo is private.
+printf 'quuxlistword\n' > "$TMP/words.txt"
+mkdir -p "$TMP/ghbin" "$TMP/fx-repo"
+printf '#!/usr/bin/env bash\necho "${FAKE_VIS:-PUBLIC}"\n' > "$TMP/ghbin/gh"; chmod +x "$TMP/ghbin/gh"
+echo "{\"home_repo\":\"path:$TMP/fx-repo\"}" > "$S/fx/dispatcher.json"
+leak() { run env PATH="$TMP/ghbin:$PATH" DS_LEAK_WORDS="$TMP/words.txt" DS_LEAK_GUARD="$ROOT/tests/leak-guard.sh" FAKE_VIS="$1" bin/commands/spawn-squad.sh --repo fx --topic "$2" >/dev/null 2>"$TMP/err" || cat "$TMP/err" >&2; }
+leak PUBLIC a-quuxlistword
+ck "leaky topic, public repo: warns" "$(grep -c 'warning: the leak guard refuses the topic (a word of the host-local list)' "$TMP/err")" "1"
+ck "leaky topic: the warning does not echo the word" "$(grep -c quuxlistword "$TMP/err" || true)" "0"
+ck "leaky topic: the squad is still wished" "$(sql "SELECT want FROM squads WHERE topic = 'a-quuxlistword'")" "running"
+leak PRIVATE b-quuxlistword
+ck "leaky topic, private repo: silent" "$(grep -c warning "$TMP/err" || true)" "0"
+leak PUBLIC clean-topic
+ck "clean topic: silent" "$(grep -c warning "$TMP/err" || true)" "0"
+
 echo "spawn-squad: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
