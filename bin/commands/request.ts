@@ -82,7 +82,8 @@ export async function run(args: string[]): Promise<number> {
     let row: Row, changed = false;
     if (live && (live.status === "running" || (live.want === "running" && live.want_result == null))) {
       row = live;
-      if (hold && live.want === "running" && holdTester(s, live, by)) { row = s.wish("member", Number(live.id)) ?? live; changed = true; }
+      if (hold && live.want !== "running") { console.error(`ds request: ${role}/${suffix} is being closed; --hold can't keep it, request it again once it is gone`); return 1; }
+      if (hold && holdTester(s, live, by)) { row = s.wish("member", Number(live.id)) ?? live; changed = true; }
     }
     else if (opt.host !== undefined && live?.wt && String(live.host ?? "local") !== (host ?? "local")) {
       console.error(`ds request: ${role}/${suffix} has a worktree on ${live.host ?? "local"}; --host ${opt.host} can't move it`); return 1;

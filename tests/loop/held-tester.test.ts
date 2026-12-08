@@ -48,6 +48,16 @@ test("--hold on a Tester already wished running patches its payload once, withou
   expect(JSON.parse(String(facts(r)[0].payload))).toMatchObject({ id: Number(before.id), suffix: "h2", by: "test" });
 });
 
+test("--hold on a Tester already being closed exits 1 and leaves it unheld", async () => {
+  const r = seed();
+  expect((await request(r.s.root, ["tester", "--suffix", "h3"])).code).toBe(0);
+  r.s.db.run("UPDATE members SET want = 'gone', status = 'running' WHERE id = ?", [tester(r, "h3").id]);
+  const got = await request(r.s.root, ["tester", "--suffix", "h3", "--hold"]);
+  expect(got.code).toBe(1);
+  expect(got.err).toContain("is being closed");
+  expect(heldTester(tester(r, "h3"))).toBe(false);
+});
+
 test("--hold on another role (a researcher) is refused and writes nothing", async () => {
   const r = seed();
   const got = await request(r.s.root, ["researcher", "--suffix", "u9", "--hold"]);
