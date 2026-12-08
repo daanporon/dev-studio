@@ -61,7 +61,9 @@
 //           pr-news poke; a failed update (`update-branch-failed` for the head, or a failed or dropped claim)
 //           drops it from the line, so the usual "merge the base in" message goes out
 //   10      a feature squad all done (retest.ts; U238 a retest due instead, episode `retest|<topic>|<slug#pr,…>`): all_done_at, and one all-done nudge to an
-//           idle Lead quiet for DS_SWEEP_DONE_IDLE_MIN, episode `done|<topic>|<slug#pr,…>`
+//           idle Lead quiet for DS_SWEEP_DONE_IDLE_MIN, episode `done|<topic>|<slug#pr,…>`. ds-feedback-triage-plan U4:
+//           the all-done, retest-due and parked pokes wait while the squad has an open blocking question, and a
+//           retest the Lead or Thinker answered with `ds retest none|defer` (retest.ts) is poked no more
 // worktree.remove is sent again every DS_LOOP_LIFECYCLE_RETRY_S (600) while it still
 // applies (the episode carries the period), as the sweep re-tried it every run.
 // Facts are one setIf plus one event in one transaction, so the same tick's export and U7 see them.
@@ -814,9 +816,15 @@ export function run(ctx: TickCtx): Action[] {
     if (parked?.state !== "held-only" && ((!all && !retest) || s.status === "done")) continue;
     const quiet = Number(worker(lead)?.since ?? t);
     if (!lead || t - quiet < envOr(store, project, "DS_SWEEP_DONE_IDLE_MIN", "done_idle_min", 5) * 60) continue;
+    // ds-feedback-triage-plan U4: while a blocking question is open (a plan revision, a retest question; answered
+    // from the board but not yet delivered counts too), or the Thinker's testability question `test-<topic>`
+    // (roles/thinker.md asks it non-blocking), none of the three wrap-up pokes goes: its answer may add work or
+    // settle the retest. The episode waits as it is and goes on once it is answered.
+    if (waiting(store, project, topic).some((q) => q.blocking === 1 || q.id === `test-${topic}`)) continue;
     if (retest) {
+      if (retest.deferred !== undefined) continue;
       const names = retest.units.map((x) => (x.pr ? `${x.slug} #${x.pr}` : x.slug)).join(", ");
-      const text = `dev-studio loop: the fixes since the last test pass are all merged (${names}). Ask your Thinker for the retest scope, then \`ds request tester --suffix <scope> --spec …\`. The retest Tester starts from a new worktree on current main; its first step is to stop the squad's existing env with the registered stop command and bring up a fresh one, then report the new address and stop command, and you replace the old ones in the squad state (\`squad-state.sh <state> add-cleanup\`) so there is one env, never a stale one. If no retest is planned, wrap up as usual.`;
+      const text = `dev-studio loop: the fixes since the last test pass are all merged (${names}). Ask your Thinker for the retest scope, then \`ds request tester --suffix <scope> --spec …\`. The retest Tester starts from a new worktree on current main; its first step is to stop the squad's existing env with the registered stop command and bring up a fresh one, then report the new address and stop command, and you replace the old ones in the squad state (\`squad-state.sh <state> add-cleanup\`) so there is one env, never a stale one. If you and the Thinker decide on no retest for these fixes, run \`ds retest none ${project} ${topic} "<why>"\` and wrap up as usual; to hold it (say, for a fix round still waiting on approval), \`ds retest defer ${project} ${topic} "<why>"\`. Either one stops this message until another fix merges.`;
       out.push(...wake(ctx, lead, text, "retest-due", retest.key).actions);
       continue;
     }

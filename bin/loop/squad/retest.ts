@@ -9,7 +9,8 @@
 //              the unit went done (its observed_at is older than PR_FRESH_S).
 //   retestDue  a Tester pass ended in the squad (event `tester_pass_done`, written when the loop closes a
 //              finished Tester), a unit reached `done` after it, and settle() says `wrapping-up` or
-//              `held-only` (held units don't hold a retest back; a Tester up does).
+//              `held-only` (held units don't hold a retest back; a Tester up does), unless the Lead or
+//              Thinker recorded `ds retest none` for that set (below); `ds retest defer` keeps it due.
 import type { Database } from "bun:sqlite";
 import { settle, type Finish } from "./squad-finish.ts";
 
@@ -53,9 +54,34 @@ export function allDone(db: Database, project: string, squad: string, at = Math.
   return settleIn(db, project, squad, at)?.state === "wrapping-up";
 }
 
-export type Retest = { passAt: number; units: { slug: string; pr: number | null; at: number }[]; lastAt: number; key: string };
+// `deferred` is the why of a `ds retest defer` on this set: still due, but the loop does not poke for it.
+export type Retest = { passAt: number; units: { slug: string; pr: number | null; at: number }[]; lastAt: number; key: string; deferred?: string };
 
+// ds-feedback-triage-plan U4: a Lead's or Thinker's word on one due retest (`ds retest none|defer`), one episodes
+// row per squad (subject the squad, kind `retest:decision`) keyed by the Retest key it was given for. A fix
+// merged after it makes a new key, so the word no longer applies and the retest is due again.
+//   none      no retest for this set: retestDue reads null, and the squad wraps up as usual
+//   deferred  still due (the board says so), but the loop sends no retest poke for this set
+export const RETEST_DECISION = "retest:decision";
+export const RETEST_WORDS = { none: "none", defer: "deferred" } as const;
+export type RetestWord = { key: string; decision: "none" | "deferred"; why: string; at: number };
+
+export function retestWord(db: Database, project: string, squad: string): RetestWord | null {
+  const r = db.query("SELECT episode_key, state, result, started_at FROM episodes WHERE project = ? AND subject = ? AND kind = ?").get(project, squad, RETEST_DECISION) as Row | null;
+  if (!r || (r.state !== "none" && r.state !== "deferred")) return null;
+  return { key: String(r.episode_key ?? ""), decision: r.state as RetestWord["decision"], why: String(r.result ?? ""), at: Number(r.started_at ?? 0) };
+}
+
+// The retest the fixes since the last test pass call for, with the recorded word on it applied.
 export function retestDue(db: Database, project: string, squad: string, at = Math.floor(Date.now() / 1000)): Retest | null {
+  const due = retestRound(db, project, squad, at);
+  const word = due ? retestWord(db, project, squad) : null;
+  if (!due || word?.key !== due.key) return due;
+  return word.decision === "none" ? null : { ...due, deferred: word.why };
+}
+
+// The retest due by the units alone, whatever word was recorded on it (`ds retest` records against its key).
+export function retestRound(db: Database, project: string, squad: string, at = Math.floor(Date.now() / 1000)): Retest | null {
   const fin = settleIn(db, project, squad, at);
   if (fin?.state !== "wrapping-up" && fin?.state !== "held-only") return null;
   const done = db.query("SELECT slug, pr FROM units WHERE project = ? AND squad = ? AND status = 'done'").all(project, squad) as Row[];
