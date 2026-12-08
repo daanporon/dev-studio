@@ -67,7 +67,7 @@ Your memory across restarts is a journal file, not your conversation:
 unit and a fresh Builder on it inherits it).
 
 - **At session start** (and after a restart) read it: `… briefing` — every `keep` plus
-  the latest 30 decisions.
+  the latest 30 decisions, and your operator questions that are already answered.
 - **`add decision "<what>" "<why>"`** for each non-trivial call: an answer you gave, an
   approach you picked, a unit re-tiered, a Builder restarted, an operator decision received.
 - **`add keep "<what>" "<why>"`** for what must never be missed: operator instructions and
