@@ -61,7 +61,7 @@ const MEASURE = `(() => {
   const out = [...root.querySelectorAll("*")].filter((e) => vis(e) && e.getBoundingClientRect().right > vw + 1 && !scrolls(e)).slice(0, 5).map((e) => e.tagName.toLowerCase() + "." + String(e.className).slice(0, 30));
   // The Settings page: with its drawer shut (under 900px) the control on screen is ☰.
   const nav = box && box.querySelector(".set-nav"), burger = box && box.querySelector(".set-burger"), shut = !!nav && !vis(nav);
-  const settings = nav ? { total: nav.querySelectorAll(".set-tab,.set-link").length, drawer: !shut, burger: vis(burger) ? r(burger) : null, nav: shut ? null : r(nav), items: shut ? [] : [...nav.querySelectorAll(".set-tab,.set-link")].filter(vis).map(r), body: r(box.querySelector(".set-body")), col: r(box.querySelector(".set-col")), wide: !!box.querySelector(".set-col.wide") } : null;
+  const settings = nav ? { total: nav.querySelectorAll(".set-tab,.set-link").length, drawer: !shut, burger: vis(burger) ? r(burger) : null, nav: shut ? null : r(nav), items: shut ? [] : [...nav.querySelectorAll(".set-tab,.set-link")].filter(vis).map(r), body: r(box.querySelector(".set-body")), col: r(box.querySelector(".set-col")), wide: !!box.querySelector(".set-col.wide"), tables: !!box.querySelector(".set-col.tables"), x: r(box.querySelector(".set-top .set-close")), drawerX: r([...box.querySelectorAll(".set-drawer-close")].filter(vis)[0]) } : null;
   const close = box && ((shut ? burger : box.querySelector(".mclose")) || [...box.querySelectorAll("button")].find((b) => b.textContent.trim() === "✕"));
   const foot = box && [...box.children].filter((c) => /qfoot|mhd/.test(c.className)).pop();
   const prim = box && [...box.querySelectorAll(".qfoot .btn.pri, .mhd .btn.pri")].filter(vis).pop();
@@ -241,6 +241,9 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   // ☰ on an open section: the drawer over the page; and the dim closes it again.
   // One group's page, and a search with an edited value (settings-screen-layout-redesign U2): the Save bar is up.
   { name: "settings-group", strict: true, open: openSection("PRs & merging") },
+  // The longest titles with a count, and the per-host rows (U5).
+  { name: "settings-group-agents", strict: true, open: openSection("Agents & nudges") },
+  { name: "settings-group-machine", strict: true, open: openSection("Board & machine") },
   { name: "settings-search", strict: true, open: async (p) => {
     if (!(await openSection("General")(p))) return false;
     await p.locator('#settings input[aria-label="Search settings"]').fill("auto_merge");
@@ -426,6 +429,8 @@ for (const { size, v } of RUNS) {
     if (m.settings) {
       const s = m.settings, out = v.name === "settings" || v.name === "settings-drawer";
       need(s.drawer === out, `the drawer is ${s.drawer ? "out" : "shut"}`);
+      if (!out) need(Math.abs((s.x.y + s.x.h / 2) - (s.burger.y + s.burger.h / 2)) <= 4, `✕ ${JSON.stringify(s.x)} is not on ☰'s row ${JSON.stringify(s.burger)}`);
+      if (out) need(!!s.drawerX && onScreen(s.drawerX) && s.drawerX.w >= 44 && s.drawerX.h >= 44, `the drawer's ✕ ${JSON.stringify(s.drawerX)} is not on screen at 44 px`);
       if (out) { need(s.total > 11 && s.items.length === s.total, `${s.items.length} of ${s.total} menu items in the drawer (11 are not groups)`); for (const b of s.items) need(b.x >= 0 && b.x + b.w <= m.vw && b.h >= 44, `a drawer item ${JSON.stringify(b)} is off the side or under 44 px`); }   // the menu scrolls
       else need(onScreen(s.burger) && s.burger.h >= 44 && s.body.x === 0 && s.body.w === m.vw, `the page is not shown whole: ☰ ${JSON.stringify(s.burger)} body ${JSON.stringify(s.body)}`);
     }
@@ -439,7 +444,7 @@ for (const { size, v } of RUNS) {
     need(!!s && s.drawer && !s.burger && s.nav.x === 0 && s.nav.h === m.vh && s.total > 11 && s.items.length === s.total, `the menu is not on the left: ${JSON.stringify(s && { nav: s.nav, burger: s.burger, items: s.items.length })}`);
     need(!!s && s.items.every((b: any) => b.x >= 0 && b.x + b.w <= s.nav.w), "a menu item sticks out of the menu");   // the menu scrolls
     need(!!s && s.body.x === s.nav.w && s.body.x + s.body.w === m.vw && m.out.length === 0, `the section is not beside the menu: ${JSON.stringify(s && s.body)} ${m.out}`);
-    need(!!s && (s.wide || s.col.w <= 860) && Math.abs((s.col.x - s.body.x) - (s.body.x + s.body.w - s.col.x - s.col.w)) <= 16, `the column is not centred: ${JSON.stringify(s && { col: s.col, body: s.body })}`);
+    need(!!s && (s.wide || s.col.w <= (s.tables ? 1100 : 860)) && Math.abs((s.col.x - s.body.x) - (s.body.x + s.body.w - s.col.x - s.col.w)) <= 16, `the column is not centred: ${JSON.stringify(s && { col: s.col, body: s.body })}`);
   }
   if (!size.phone && !/^(chat|settings)/.test(v.name) && v.name !== "long-name-chat") {
     const b = await shoot(size, v.name, true); report[`${key}@base`] = b;
