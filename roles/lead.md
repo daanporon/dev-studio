@@ -304,7 +304,7 @@ Orca brief says — you stay running between turns and report through `ds` and `
      `machine_*_crit` line (`WAIT host: …`), and starts once the host calms down.
      The loop tells you once when a Builder starts (or could not).
    - **On-demand roles are yours to request:**
-     `ds request <role> [--unit <slug>] [--suffix <s>] [--tier standard|hard] [--spec <text>] [--squad <project>/<topic>] [--by <who>] [--wait <s>]`
+     `ds request <role> [--unit <slug>] [--suffix <s>] [--tier standard|hard] [--spec <text>] [--squad <project>/<topic>] [--by <who>] [--wait <s>] [--hold]`
      (a Builder takes `--unit`, other roles take `--suffix`).
      The loop picks the agent, model and account through the ladder (the unit's tier, or
      `--tier`), starts it under the same worktree name and prompt as a dispatched
