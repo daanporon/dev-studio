@@ -243,9 +243,9 @@ and **throughout any long operation**, not only when idle:
   (or `kill $(pgrep …)`, `killall`) matches other squads' Builders and kills their work — a
   host-wide kill takes down every board on the host. Stop a process by a PID you recorded, or
   with `ds stop-mine <pattern> [--dry-run]` (signals only matches under your own worktree, plus
-  their descendants, and reports what it left alone elsewhere). A role worktree that
-  `reassert-roles.sh` has armed also carries a guard hook that blocks
-  `pkill`/`killall`/`kill`-fed-by-`pgrep` outright; a freshly started one may not have it yet, so
+  their descendants, and reports what it left alone elsewhere). A Claude role's worktree
+  also carries a guard hook that blocks
+  `pkill`/`killall`/`kill`-fed-by-`pgrep` outright; other agents have none, so
   the rule is yours either way. In tests, stop only
   the PIDs your own test started (`stop_own` in `tests/lib.sh`).
 
