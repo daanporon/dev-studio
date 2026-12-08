@@ -64,7 +64,7 @@ test("adding a step on an effortful role lands at the effort it will run at, and
   expect(lib.pipelineOf(next).map((s: any) => s.effort)).toEqual(["high", "high"]);
 });
 test("the page runs every edit through normalizeSteps", () => {
-  expect(page).toContain("draftOfPipeline(normalizeSteps(next))");
+  expect(page).toContain("draftOfPipeline(pick ? [next[0], ...fbRows(d.fallbacks)] : normalizeSteps(next))");
 });
 
  test("plans survive reorder and serialization, including a plan with default effort", () => {

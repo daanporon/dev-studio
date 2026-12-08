@@ -815,6 +815,7 @@ The drawer's top row has its own **✕**, which leaves Settings in one tap.
 menu entries that have them (red for a refused value, which also keeps its message and is linked from the bar).
 Leaving Settings with unsaved edits asks first, and so does reloading or closing the tab. **Roles** and **Skills** each have their
 own Save; their unsaved edits also ask before you switch to another section.
+A value put back to what is saved no longer counts as an edit.
 
 **Rows.** A row says **override** when its value is not the default, or names the env var that sets it. A setting tagged
 **per host** is the machine's own: set it on main with `ds host set local <key> <value>`.
