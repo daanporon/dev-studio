@@ -1018,6 +1018,9 @@ async function accountPost(req: Request) {
   });
 }
 
+// An account or grant id as the two reset routes take it: one short line.
+const resetId = (v: unknown) => typeof v === "string" && v.length > 0 && v.length <= 200 && !/[\x00-\x1f]/.test(v);
+
 // account-reset (account-free-resets U4): the Use button on one free reset grant. Only a grant the
 // account's stored resets (observed_accounts.resets) list as usable now, and only while no press of that
 // account is still open: a double click or a second tab files nothing. The server makes the press's
@@ -1026,8 +1029,7 @@ async function accountResetPost(req: Request) {
   const pr = await readPost(req);
   if ("r" in pr) return pr.r;
   const { project, agent, account, grant } = pr.b;
-  const line = (v: unknown) => typeof v === "string" && v.length > 0 && v.length <= 200 && !/[\x00-\x1f]/.test(v);
-  if (!NAME.test(project ?? "") || !WORD.test(agent ?? "") || !line(account) || account === "-" || !line(grant))
+  if (!NAME.test(project ?? "") || !WORD.test(agent ?? "") || !resetId(account) || account === "-" || !resetId(grant))
     return json(400, { error: "need project, agent, account and grant" });
   return write((s) => {
     const row = one(s, "SELECT resets FROM observed_accounts WHERE agent = ? AND account = ?", agent, account) ?? no(400, `no account ${agent}:${account}`);
@@ -1050,8 +1052,7 @@ async function accountResetSkipPost(req: Request) {
   const pr = await readPost(req);
   if ("r" in pr) return pr.r;
   const { project, agent, account, grant, skip } = pr.b;
-  const line = (v: unknown) => typeof v === "string" && v.length > 0 && v.length <= 200 && !/[\x00-\x1f]/.test(v);
-  if (!NAME.test(project ?? "") || !WORD.test(agent ?? "") || !line(account) || account === "-" || !line(grant) || typeof skip !== "boolean")
+  if (!NAME.test(project ?? "") || !WORD.test(agent ?? "") || !resetId(account) || account === "-" || !resetId(grant) || typeof skip !== "boolean")
     return json(400, { error: "need project, agent, account, grant and skip (true or false)" });
   return write((s) => {
     if (!reportedGrants(s).some((g) => g.agent === agent && g.account === account && g.grant.id === grant))
