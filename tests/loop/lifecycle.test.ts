@@ -17,6 +17,7 @@ import { open as askOpen, answer } from "../../bin/loop/messages/questions.ts";
 import { queue } from "../../bin/loop/capacity/slot.ts";
 import { readyLine } from "../../bin/loop/reconcilers/ready.ts";
 import lifecycle from "../../bin/loop/reconcilers/lifecycle.ts";
+import { run as retestCmd } from "../../bin/commands/retest.ts";
 import { fakeGithub, fromFixture } from "../../bin/loop/fakes/github.ts";
 import { githubObserver } from "../../bin/loop/observers/github.ts";
 
@@ -1712,5 +1713,101 @@ describe("squad-done-definition U3: a parked squad's Lead is asked once per held
     const got = eps(await loop(s).tick(T));
     expect(parkedEps(got)).toEqual([]);
     expect(got).toEqual(["poke retest-due:retest|lc|u1#7#1"]);
+  });
+});
+
+describe("ds-feedback-triage-plan U4: wrap-up pokes wait for a blocking question; ds retest none|defer", () => {
+  const PASS = T - 10_000;
+  // u1 merged (after a Tester pass when `retest`), and u2 held when `held`; the Lead idle for an hour.
+  const wrapped = (o: { held?: boolean; retest?: boolean } = {}) => {
+    const r = squad([{ slug: "u1", pr: "7", status: "done" }, ...(o.held ? [{ slug: "u2", status: "planned", hold: true, builder_wt: "" }] : [])],
+      { members: [{ role: "lead", suffix: "", wt: LEAD }] });
+    pr(r.s, 7, { state: "MERGED", verdict: "merged" });
+    if (o.retest) {
+      r.s.db.run("INSERT INTO events (at, project, squad, unit, kind) VALUES (?, 'fx', 'lc', 'u1', 'unit_done')", [PASS + 100]);
+      r.s.db.run("INSERT INTO events (at, project, squad, member, kind, payload) VALUES (?, 'fx', 'lc', 'wt-t', 'tester_pass_done', '{}')", [PASS]);
+    }
+    worker(r.s, LEAD, "idle", null, T - 3600);
+    return r;
+  };
+  const ask = (s: Store, blocking: boolean) => askOpen(s, "fx", "lc", { id: "plan-x", asker: "thinker", blocking, question: "Add a unit for the bug the Tester found?" });
+  const mergeFix = (s: Store) => {
+    s.db.run("INSERT INTO units (project, squad, slug, status, pr, observed_at, updated_at) VALUES ('fx', 'lc', 'u3', 'done', '9', ?, ?)", [T, T]);
+    pr(s, 9, { state: "MERGED", verdict: "merged" });
+    s.db.run("INSERT INTO events (at, project, squad, unit, kind) VALUES (?, 'fx', 'lc', 'u3', 'unit_done')", [T - 50]);
+  };
+  async function cli(s: Store, args: string[]) {
+    const was = process.env.DS_STATE_ROOT, log = console.log, err = console.error, out: string[] = [];
+    process.env.DS_STATE_ROOT = s.root;
+    console.log = (...a: unknown[]) => { out.push(a.join(" ")); };
+    console.error = (...a: unknown[]) => { out.push(a.join(" ")); };
+    try { return { rc: await retestCmd(args), text: out.join("\n") }; }
+    finally {
+      console.log = log; console.error = err;
+      if (was === undefined) delete process.env.DS_STATE_ROOT; else process.env.DS_STATE_ROOT = was;
+    }
+  }
+
+  for (const [name, o, ep] of [
+    ["all-done", {}, "poke all-done:done|lc|u1#7#1"],
+    ["retest-due", { retest: true }, "poke retest-due:retest|lc|u1#7#1"],
+    ["parked", { held: true }, "poke parked:parked|lc|u2#1"],
+  ] as const) {
+    test(`the ${name} poke waits while a blocking question is open, and goes once it is answered`, async () => {
+      const { s } = wrapped(o), l = loop(s);
+      ask(s, true);
+      for (const dt of [0, 70, 4000]) expect(eps(await l.tick(T + dt))).toEqual([]);
+      expect(sq(s).all_done_at ?? null).toBe(name === "all-done" ? T : null); // the fact is kept; only the poke waits
+      answer(s, "fx", "lc", "plan-x", "approved", "terminal");
+      expect(eps(await l.tick(T + 5000))).toEqual([ep]);
+    });
+
+    test(`a non-blocking question does not hold the ${name} poke; the Thinker's non-blocking test-<topic> question does`, async () => {
+      const { s } = wrapped(o), l = loop(s);
+      askOpen(s, "fx", "lc", { id: "test-lc", asker: "thinker", blocking: false, question: "Test lc?" });
+      expect(eps(await l.tick(T))).toEqual([]);
+      answer(s, "fx", "lc", "test-lc", "skip", "terminal");
+      ask(s, false);
+      expect(eps(await l.tick(T + 5))).toEqual([ep]);
+    });
+  }
+
+  test("ds retest none: the retest is not due for that set, the squad wraps up; a fix merged later is due again", async () => {
+    const { s } = wrapped({ retest: true }), l = loop(s);
+    const r = await cli(s, ["none", "fx", "lc", "the fix only renamed a label"]);
+    expect(r).toEqual({ rc: 0, text: "no retest for u1#7: the squad wraps up as usual; a fix merged later is due again" });
+    expect(retestDue(s.db, "fx", "lc")).toBeNull();
+    expect(JSON.parse(String(events(s, "retest_decided")[0].payload))).toEqual({ key: "retest|lc|u1#7", decision: "none", why: "the fix only renamed a label", units: ["u1#7"] });
+    expect(eps(await l.tick(T))).toEqual(["poke all-done:done|lc|u1#7#1"]);
+    mergeFix(s);
+    expect(retestDue(s.db, "fx", "lc")?.key).toBe("retest|lc|u1#7,u3#9");
+    expect(eps(await l.tick(T + 10))).toEqual(["poke retest-due:retest|lc|u1#7,u3#9#1"]);
+  });
+
+  test("ds retest defer: still due with its why, never poked for that set, and its capped card settles", async () => {
+    const { s } = wrapped({ retest: true }), l = loop(s);
+    const card = { kind: "poke_unanswered", member: LEAD, squad: "lc", reason: "retest-due", pokeEpisode: "retest|lc|u1#7" } as Row;
+    expect(pokeSettled(s, "fx", card)).toBe(false);
+    expect((await cli(s, ["defer", "fx", "lc", "waits for the fix round in plan-fix-r3"])).rc).toBe(0);
+    expect(retestDue(s.db, "fx", "lc")).toMatchObject({ key: "retest|lc|u1#7", deferred: "waits for the fix round in plan-fix-r3" });
+    for (const dt of [0, 70, 4000]) expect(eps(await l.tick(T + dt))).toEqual([]);
+    expect(sq(s).all_done_at ?? null).toBeNull();
+    expect(pokeSettled(s, "fx", card)).toBe("the retest was deferred");
+    mergeFix(s);
+    expect(eps(await l.tick(T + 5000))).toEqual(["poke retest-due:retest|lc|u1#7,u3#9#1"]);
+  });
+
+  test("ds retest refuses with no retest due, an empty why or an unknown squad, and writes nothing; show prints the set and the word", async () => {
+    const { s } = wrapped();
+    expect(await cli(s, ["none", "fx", "lc", "x"])).toMatchObject({ rc: 1, text: expect.stringContaining("no retest is due in fx/lc") });
+    const r = wrapped({ retest: true }).s;
+    expect((await cli(r, ["defer", "fx", "lc", "  "])).rc).toBe(2);
+    expect((await cli(r, ["none", "fx", "nope", "why"])).text).toBe("ds retest: no squad nope in project fx");
+    expect((await cli(r, ["skip", "fx", "lc", "why"])).rc).toBe(2);
+    expect(events(r, "retest_decided")).toEqual([]);
+    await cli(r, ["defer", "fx", "lc", "later"]);
+    const shown = JSON.parse((await cli(r, ["show", "fx", "lc"])).text);
+    expect(shown.due.key).toBe("retest|lc|u1#7");
+    expect(shown.word).toMatchObject({ key: "retest|lc|u1#7", decision: "deferred", why: "later" });
   });
 });

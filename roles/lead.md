@@ -431,7 +431,14 @@ Orca brief says — you stay running between turns and report through `ds` and `
      last pass are merged), get the scope from the Thinker and request a new Tester. The retest
      Tester stops the squad's old env first and brings up a fresh one and exposes it with its
      stop command (`ds expose … --squad --stop`); on its report, replace the old address in the
-     squad state, so there is one env.
+     squad state, so there is one env. When you and the Thinker settle that these fixes need no
+     retest, run `~/.dev-studio/bin/ds retest none <project> <topic> "<why>"` and wrap up as usual; when the
+     retest waits (say, for a fix round the operator has yet to approve), run `ds retest defer
+     <project> <topic> "<why>"`. Either one stops the retest message for that set of PRs; a fix
+     merged later makes the retest due again.
+     The loop holds its wrap-up messages (every unit done, retest due, only held work left) while
+     the squad has an open blocking question or the Thinker's `test-<topic>` question, and sends
+     them once it is answered.
    See `conventions/models.md` for each role's model, `conventions/sequencing.md`
    for ordering.
 3. **Honor the autonomy level** (`conventions/autonomy.md`). Default
