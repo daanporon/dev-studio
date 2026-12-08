@@ -9,13 +9,18 @@ PASS=0
 FAIL=0
 check() { if [ "$2" = "$3" ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); printf 'FAIL: %s\n  expected: %s\n  actual:   %s\n' "$1" "$2" "$3" >&2; fi; }
 
-# 1. Only the adapter may invoke `orca`. Top-level bin/*.sh must not call it
+# 1. Only the adapter may invoke `orca`. No script outside bin/backend/ may call it
 #    (an `orca ` command, space-separated; the adapter path `orca.sh` is not a call).
-hits=0
-for f in "$ROOT"/bin/*.sh; do
-  if grep -vE '^[[:space:]]*#' "$f" | grep -qE 'orca[[:space:]]'; then hits=$((hits + 1)); fi
+# No `grep … | grep -q` here or below: under pipefail the early exit of `grep -q` SIGPIPEs the writer and
+# the pipeline reads as no hit. A process substitution's status is not part of the answer.
+hits=0 scanned=0
+for f in "$ROOT"/bin/*/*.sh; do
+  case "$f" in "$ROOT"/bin/backend/*) continue ;; esac
+  scanned=$((scanned + 1))
+  if grep -qE 'orca[[:space:]]' <(grep -vE '^[[:space:]]*#' "$f"); then hits=$((hits + 1)); fi
 done
-check "no direct orca call in top-level bin scripts" "0" "$hits"
+check "the direct-orca scan found scripts to read" yes "$([ "$scanned" -gt 0 ] && echo yes || echo no)"
+check "no direct orca call in bin scripts outside the adapter" "0" "$hits"
 
 # A test fake must override adapter discovery before the adapter can see the live host CLI.
 for f in "$ROOT"/tests/*.sh; do
@@ -293,7 +298,7 @@ check "fallback roster thinker is opus" "opus" "$(awk '$1=="thinker"{print $3}' 
 # A project's own roster rows (U256: loop.db rows, read through the export).
 ownroles() { "$ROOT/bin/ds" --state "$DS_STATE_ROOT" config export --project _rolestest | awk '/^#== /{s=($2=="roles.conf");next} s&&NF'; }
 "$ROOT/bin/commands/roles.sh" set _rolestest thinker claude fable always >/dev/null 2>&1
-check "roles set creates a per-project override" "yes" "$(ownroles | grep -q '^thinker ' && echo yes || echo no)"
+check "roles set creates a per-project override" "yes" "$(grep -q '^thinker ' <(ownroles) && echo yes || echo no)"
 check "override records the new thinker model" "fable" "$(ownroles | grep -E '^thinker ' | awk '{print $3}')"
 check "repo default is untouched" "opus" "$(grep -E '^thinker ' "$ROOT/conventions/roles.conf" | awk '{print $3}')"
 "$ROOT/bin/commands/roles.sh" set _rolestest thinker-deep claude opus elevate >/dev/null 2>&1
