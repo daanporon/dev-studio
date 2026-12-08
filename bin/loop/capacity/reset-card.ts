@@ -32,6 +32,12 @@ function over(g: Grant | undefined, c: CardGrant, now: number): string | null {
   return g.use_by === c.use_by ? null : "the reset it asked about was replaced";
 }
 
+/** Why the grant cannot be checked now (the last read of the account failed), or null. Its card stays up. */
+export function unreadable(store: Store, c: CardGrant, now: number): string | null {
+  const row = store.get("observed_accounts", { agent: c.agent, account: c.account });
+  return row && now < c.use_by && !reported(row.resets) ? "the account's resets cannot be read now" : null;
+}
+
 /** Why no card should ask about this grant now, or null while one should. */
 export function cardGone(store: Store, c: CardGrant, now: number): string | null {
   const auto = autoUseH(store), heads = headsUpH(store);
@@ -39,7 +45,7 @@ export function cardGone(store: Store, c: CardGrant, now: number): string | null
   if (heads <= 0) return "the heads-up is off";
   const row = store.get("observed_accounts", { agent: c.agent, account: c.account });
   if (!row) return "the account is no longer listed";
-  if (now < c.use_by && !reported(row.resets)) return null;
+  if (unreadable(store, c, now)) return null;
   const g = grantOf(store, c.agent, c.account, c.grant);
   const gone = over(g, c, now);
   if (gone) return gone;
@@ -62,10 +68,12 @@ export function answerReset(store: Store, project: string, c: CardGrant, said: s
   const use = said === USE_NOW.toLowerCase();
   if (!use && said !== SKIP.toLowerCase()) return {};
   return store.tx(() => {
-    const gone = over(grantOf(store, c.agent, c.account, c.grant), c, now);
+    // A Skip must hold through a failed read: it is kept until the use-by the card named.
+    const blind = unreadable(store, c, now);
+    const gone = blind ?? over(grantOf(store, c.agent, c.account, c.grant), c, now);
     if (!use) {
-      if (gone) return {};
-      setSkip(store, c.agent, c.account, c.grant, true, now);
+      if (gone && !blind) return {};
+      setSkip(store, c.agent, c.account, c.grant, true, now, c.use_by);
       return { reset_skipped: c.grant };
     }
     const why = gone ?? canUse(store, c.agent, c.account, c.grant);

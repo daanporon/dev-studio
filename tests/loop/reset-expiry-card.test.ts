@@ -133,6 +133,21 @@ describe("reset card", () => {
     expect(resets(r.s)).toEqual([]);
   });
 
+  test("while the resets cannot be read, Use now keeps the card and Skip still holds", async () => {
+    const r = rig();
+    await r.tick();
+    r.report([], "unknown");
+    expect(String((await r.answer("fx", USE_NOW)).reset_refused)).toContain("cannot be read");
+    expect(r.count()).toEqual([1, 1]);
+    expect(await r.answer("fx", SKIP, T + 60)).toMatchObject({ reset_skipped: "g1" });
+    r.report([grant()]);
+    await r.tick(T + 120);
+    expect(skipped(r.s, "claude", "acc1", "g1", T + 120)).toBe(true);
+    expect(skipped(r.s, "claude", "acc1", "g1", T + 20 * H)).toBe(false);
+    expect(r.count()).toEqual([0, 0]);
+    expect(resets(r.s)).toEqual([]);
+  });
+
   test("Dismiss clears only that card, which stays away", async () => {
     const r = rig();
     await r.tick();

@@ -52,8 +52,8 @@ function marked(store: Store, agent: string, account: string, grant: string, kin
   return ep.episode_key == null || now < Number(ep.episode_key);
 }
 
-function setMark(store: Store, agent: string, account: string, grant: string, kind: string, on: boolean, now: number): void {
-  const useBy = grantOf(store, agent, account, grant)?.use_by;
+function setMark(store: Store, agent: string, account: string, grant: string, kind: string, on: boolean, now: number, until?: number): void {
+  const useBy = until ?? grantOf(store, agent, account, grant)?.use_by;
   store.upsert("episodes", markKey(agent, account, grant, kind), on
     ? { state: "open", started_at: now, ended_at: null, episode_key: useBy == null ? null : String(useBy), source: "loop", observed_at: now }
     : { state: "closed", ended_at: now, source: "loop", observed_at: now });
@@ -61,8 +61,8 @@ function setMark(store: Store, agent: string, account: string, grant: string, ki
 
 export const skipped = (store: Store, agent: string, account: string, grant: string, now: number): boolean =>
   marked(store, agent, account, grant, SKIP, now);
-export const setSkip = (store: Store, agent: string, account: string, grant: string, on: boolean, now: number): void =>
-  setMark(store, agent, account, grant, SKIP, on, now);
+export const setSkip = (store: Store, agent: string, account: string, grant: string, on: boolean, now: number, until?: number): void =>
+  setMark(store, agent, account, grant, SKIP, on, now, until);
 export const pressed = (store: Store, agent: string, account: string, grant: string, now: number): boolean =>
   marked(store, agent, account, grant, PRESSED, now);
 export const setPressed = (store: Store, agent: string, account: string, grant: string, now: number): void =>

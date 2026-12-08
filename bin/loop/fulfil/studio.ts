@@ -46,7 +46,7 @@ import { reviewBlock, reviewStart } from "../squad/self-review.ts";
 import { setAccountEnabled } from "../capacity/accounts.ts";
 import { FIXED, SWITCH_OFF } from "../capacity/credits-card.ts";
 import { LOGGED_IN } from "../capacity/login-card.ts";
-import { answerReset, cardGrant, type CardGrant } from "../capacity/reset-card.ts";
+import { answerReset, cardGrant, unreadable, USE_NOW, type CardGrant } from "../capacity/reset-card.ts";
 import { clearLogin } from "../capacity/login.ts";
 import { BACKEND_WANTED, MOVE, openSquads, RESTART_APPROVED, RESTART_STUDIO, START_WANTED, STUDIO_SQUAD, studioBackend, studioCandidates, studioMember, studioPrompt, studioReady, studioTerms,
   studioRestartCmd, studioView } from "../squad/studio.ts";
@@ -410,6 +410,12 @@ const studio: Fulfiller = {
           else if (said === SWITCH_OFF.toLowerCase()) credits = { agent: l.agent, account: l.account, enabled: false };
         }
       } catch { /* not a move card */ }
+      // A Use now that cannot be checked leaves the card up, to answer again.
+      const blind = reset && said === USE_NOW.toLowerCase() ? unreadable(store, reset, at) : null;
+      if (blind) {
+        finishRequest(store, a, { ok: true, reset_refused: blind }, at);
+        return { done: true };
+      }
       const o = await spawn([join(ROOT, "bin", "lib", "alerts.sh"), join(store.root, a.project, "alerts.json"), "resolve", p.id], {}, 30_000);
       if (o.code !== 0) return { retry: errOf(o, "alerts.sh") };
       store.db.run("DELETE FROM observed_alerts WHERE project = ? AND id = ?", [a.project, p.id]);
