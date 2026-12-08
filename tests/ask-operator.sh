@@ -99,6 +99,10 @@ eq "..naming a missing label"                "$(printf '%s' "$out" | grep -c 'Co
 "$A" "$SC" fu-1 thinker false --title t --question q --option alpha b --option gamma d --recommend 1 --why w --doc "$SQD/c-bare-plan.md" >/dev/null 2>&1
 eq "a non-plan question with --doc and no section passes" "$(jq -r '.waiting_on_you[0].doc_path' "$SC")" "proj/squads/c-bare-plan.md"
 
+printf 'x' > "$SQD/c-notes.md"
+"$A" "$SC" plan-notes thinker false --title t --question q --option alpha b --option gamma d --recommend 1 --why w --doc "$SQD/c-notes.md" --separate >/dev/null 2>&1
+eq "a plan-* question with a non-plan --doc is ordinary" "$?" "0"
+
 # R5/R6: a plan already approved needs a complete revision note, newer than the saved approved copy's.
 export DS_STATE_ROOT="$SR"
 SR5="$SQD/r.json"; printf '{"status":"running","waiting_on_you":[],"approved_plans":[]}' > "$SR5"
@@ -430,6 +434,8 @@ eq "... closing no open question on that PR" "$(jq '[.waiting_on_you[] | select(
 Q86 nopr-q lead true --title "Retry after #21223" --question "Q" --no-pr >/dev/null 2>&1
 eq "--no-pr unties a title that names a PR" "$?" "0"
 eq "... with no pr stored"                 "$(jq -r '.waiting_on_you[] | select(.id=="nopr-q") | has("pr")' "$SP")" "false"
+out="$("$A" "$SPU" old-q lead true "Please approve #21223?" approve why 2>&1)"; rc=$?
+eq "the old form naming a unit PR is still refused" "$rc" "1"
 out="$(Q86 both-q lead true --title T --question Q --pr 5 --no-pr 2>&1)"; rc=$?
 eq "--pr with --no-pr is refused"          "$rc" "2"
 SPU="$LQ/squ.json"; printf '{"status":"running","waiting_on_you":[],"units":[{"slug":"u1","status":"dispatched","pr":"21223"}]}' > "$SPU"

@@ -27,7 +27,7 @@
 # no PR number. A --unit that is not a unit slug exits 2 with one line listing the squad's slugs.
 # With no --pr, PR references in --title (`#<n>` or `.../pull/<n>`) count the same: one distinct PR
 # acts as --pr <n>; two or more are refused like a second --pr (U86). A PR named only in --question is
-# context and ties nothing. --no-pr: the question is about no PR, whatever the title names (not with
+# context and ties nothing (the old form has no title, so its question is read as one). --no-pr: the question is about no PR, whatever the title names (not with
 # --pr). A plan path, an issue key such as PRD-18424 or a U<n> is not a PR reference.
 # --follows / --separate: an asker with a question open on this squad under another id (open --picker
 # mirrors don't count) is refused (exit 1) until it says which this is: --follows <id> --because "…"

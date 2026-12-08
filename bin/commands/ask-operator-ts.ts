@@ -185,9 +185,9 @@ async function main(argv: string[]): Promise<number> {
 
   if (!PR && !NO_PR) {
     // U86: a PR reference in the title (`#<n>` not glued to an identifier, or `/pull/<n>`). The question body
-    // is context: a PR named there does not tie the question to it.
+    // is context: a PR named there does not tie the question to it. The old form has no title: its question is the headline.
     const found: string[] = [];
-    for (const m of TITLE.matchAll(/(^|[^A-Za-z0-9_.])#[0-9]+|\/pull\/[0-9]+/g)) found.push(...(m[0].match(/[0-9]+/g) ?? []));
+    for (const m of HEAD.matchAll(/(^|[^A-Za-z0-9_.])#[0-9]+|\/pull\/[0-9]+/g)) found.push(...(m[0].match(/[0-9]+/g) ?? []));
     const refs = [...new Set(found)].sort();
     if (refs.length === 1) PR = refs[0];
     else if (refs.length > 1 && !PICKER_TID) {
