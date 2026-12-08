@@ -16,6 +16,7 @@ import { parseMember, whoAmI } from "../loop/core/whoami.ts";
 import { instructionFilesFor } from "../lib/update-classes";
 import { projectRulesFiles, rulesList } from "../lib/project-rules.ts";
 import { factsOf } from "../link/split.ts";
+import { isPlanApproval } from "../board/needs-rules.ts";
 
 /** U276: whose message rows this tick reads on a loop root — `me`, else this worktree's member; null when
  *  loop.db can't tell (no db, no member: the Orca read stays). */
@@ -577,7 +578,7 @@ export async function run(argv: string[]): Promise<number> {
         const id = interp(jget(q, "id"));
         writeOut(`  ⧖ ${id}  [${truthy(jget(q, "blocking")) ? "blocking" : "non-blocking"}] asked by ${interp(alt(jget(q, "asker"), "?"))}  (since ${interp(alt(jget(q, "since"), "?"))})`
           + "\n      " + (cps.length > 300 ? cps.slice(0, 300).join("") + " …" : one)
-          + (id.startsWith("plan-")
+          + (isPlanApproval(q)
             ? "\n      ↳ a plan approval: only its asker or the operator closes it\n"
             : `\n      ↳ if reality already answered it (PR merged, unit done), clear it: squad-state.sh <state> resolve-question ${id}\n`));
       }

@@ -28,7 +28,7 @@ import { intents, pause, type Prerequisite } from "../pause/pause.ts";
 import { senderAt, sendMessage } from "../messages/messages.ts";
 import { rowsMayBeBehind } from "../db/reconcile-mark.ts";
 import { approvedCopyPath } from "../../lib/plan-plain.ts";
-import { openProposal } from "../../board/needs-rules.ts";
+import { isPlanApproval, openProposal } from "../../board/needs-rules.ts";
 import { proposalFieldError, topicOk } from "./start-rules.ts";
 import { fileProjectProposal, proposalTarget } from "./project-proposals.ts";
 import { PlanLineError, UNIT_LINE, leadingTicket, linksProblem, parsePlanLine, slugHasTicket, type PlanUnit, type UnitText } from "./plan-lines.ts";
@@ -604,7 +604,7 @@ const extDone = (file: string, b: Backend, doc: Doc): string[] => unique(unitsOf
 // squad member whose worktree this runs in; the operator, the loop and the Studio have neither role.
 function refusePlanResolve(file: string, id: string, b: ReturnType<typeof backend>): void {
   const q = b.asking(id);
-  if (q?.status !== "open") return;
+  if (q?.status !== "open" || !isPlanApproval(q)) return;
   const topic = basename(file, ".json");
   let who = parseMember(whoAmI().member);
   if (!who) {

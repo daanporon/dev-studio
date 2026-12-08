@@ -126,8 +126,9 @@ can't continue without the answer (e.g. a scope cut that removes the thing you'r
    add `--separate` ("How to write the question"). Then run
    `~/.dev-studio/bin/role/ask-operator.sh <state> <id> <asker> true --title "<~8 words>" --question "<markdown>" --option "<label>" "<what happens>" --option "<label>" "<what happens>" --recommend <n> --why "<one line>"` (status + queue + card-note ping +
    an `ON BOARD` receipt; add `--doc <path>` to link one `.md` in `state/<label>/squads/` or `archive/` so the board
-   offers Open doc — a `plan-*` question links its plan by the id rule or `--doc`, and the plan must carry
-   `## In plain words`, see `conventions/plan-shape.md`) and **end the turn** — never `AskUserQuestion` (it holds the turn open so the rewake
+   offers Open doc — a plan approval is a `plan-<short>` question with `--doc <…-plan.md>`, and that plan must carry
+   `## In plain words`, see `conventions/plan-shape.md`; a PR named in `--title` ties the question to it, one named
+   only in `--question` does not, and `--no-pr` unties a title) and **end the turn** — never `AskUserQuestion` (it holds the turn open so the rewake
    hook never arms and other messages rot). The operator answers you **in your own
    terminal** (a user turn needs no wake), or from the web board, which types
    `dev-studio board: the operator answered question <id>: …` into your terminal; either way
@@ -170,7 +171,7 @@ with the Thinker or back with the Builder (not while the loop resolves an agreed
 thread, an operator ruling, a second reject (both sides shown), a thread the Thinker did not rule on, or the
 Builder did not answer, within `thinker_rule_min` (default 60), and every thread when routing is off or the squad
 has no Thinker. A new comment on a thread (a new reply, a bot's rebuttal) voids its round and routes it again. A Builder or Lead never asks the operator
-about a PR: `ask-operator.sh --pr <n>`, and a question naming one of the squad's unit PRs, is
+about a PR: `ask-operator.sh --pr <n>`, and a question whose title names one of the squad's unit PRs, is
 refused for them with "the loop asks PR questions" and a line naming who posts it: (a) the loop, its
 question is already on the board as `<id>`; (b) the loop, once the Builder has finished, because only human
 gates are left; (c) nobody yet, because the PR is not ready: the Builder fixes it (a Lead sends it

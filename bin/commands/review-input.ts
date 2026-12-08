@@ -14,6 +14,7 @@ import { parse } from "../loop/core/cli.ts";
 import { unitSpend, weightedSpend } from "../loop/reconcilers/alerts.ts";
 import { KINDS, previousRound, roundKind, windowStart, type RoundKind } from "../loop/squad/review-window.ts";
 import { mask, tokens } from "./briefing-input.ts";
+import { isPlanApproval } from "../board/needs-rules.ts";
 
 export const help = "<label> [--scope dev-studio|project] [--since <epoch>] [--until <epoch>] [--json] — the facts for a self-review round (read-only)";
 
@@ -185,7 +186,8 @@ export function collect(s: Store, w: Window): Facts {
   }
   dear.sort((a, b) => b.tokens - a.tokens);
 
-  // The operator's question load, per project. A plan approval is a `plan-<name>` question.
+  // The operator's question load, per project.
+  const entryOf = (r: Row): any => { try { return JSON.parse(String(r.doc)); } catch { return null; } };
   const asked: Asked[] = [];
   const rows = scoped(q("SELECT * FROM questions WHERE asked_at >= ? AND asked_at <= ?", since, until));
   for (const project of projects) {
@@ -193,7 +195,7 @@ export function collect(s: Store, w: Window): Facts {
     if (!of.length) continue;
     const waits = of.filter((r) => r.blocking && r.status === "answered" && r.answered_at && Number(r.answered_at) <= until && !MACHINE_CLOSED.has(String(r.answered_via ?? "")))
       .map((r) => Number(r.answered_at) - Number(r.asked_at));
-    asked.push({ project, asked: of.length, plan_approvals: of.filter((r) => String(r.id).startsWith("plan-")).length, blocking_answered: waits.length, median_blocking_answer_s: median(waits) });
+    asked.push({ project, asked: of.length, plan_approvals: of.filter((r) => isPlanApproval(entryOf(r))).length, blocking_answered: waits.length, median_blocking_answer_s: median(waits) });
   }
   asked.sort((a, b) => b.asked - a.asked);
 
