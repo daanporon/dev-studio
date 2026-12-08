@@ -1311,7 +1311,7 @@ export async function accountList(ctx: Ctx): Promise<string[]> {
 
 // --- account-reset-use (account-free-resets U4) -----------------------------------------------------
 // Uses one free reset grant. Only the loop's account-reset fulfiller calls it, for an operator's press on
-// the board; nothing else may (tests/loop/fulfil-account-reset.test.ts greps for callers).
+// the board or the loop's own use before a grant expires; nothing else may (tests/loop/fulfil-account-reset.test.ts greps for callers).
 type ResetOutcome = "used" | "nothing_to_reset" | "no_grant" | "already_used" | "failed";
 /** Claude's redeem `result` -> the generic outcome (the CLI's own words, read from claude 2.1.326). */
 const CLAUDE_RESET: Record<string, ResetOutcome> = { reset: "used", already_used: "already_used", not_limited: "nothing_to_reset", unavailable: "no_grant" };

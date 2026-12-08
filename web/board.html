@@ -776,6 +776,7 @@ function evSentence(e) {
     case "limited": return to + " hit a usage limit" + (p.notice ? ": " + p.notice : "") + (p.until ? " (until " + hhmmss(new Date(p.until * 1000)).slice(0, 5) + ")" : "");
     case "account_disabled": return (p.by || "someone") + " disabled " + (p.agent || "?") + " account " + (p.account || "?") + ": no new role starts on it";
     case "account_enabled": return (p.by || "someone") + " enabled " + (p.agent || "?") + " account " + (p.account || "?");
+    case "reset_auto_use": return "using a free reset on " + (p.agent || "?") + " account " + (p.account || "?") + " before it expires";
     case "account_reset_used": return (p.by || "someone") + " used a free reset on " + (p.agent || "?") + " account " + (p.account || "?") + ": " + resetOutcome(p.outcome) + (p.detail ? " (" + p.detail + ")" : "");
     case "limit_cleared": return to + "'s usage limit cleared";
     case "want": return (p.by || "someone") + " wants " + p.subject + " #" + p.id + " " + (p.want == null ? "gone" : p.want);
