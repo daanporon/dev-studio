@@ -10,7 +10,6 @@ git init -q -b trunk "$RP"; echo base > "$RP/file"; gp add file; gp commit -q -m
 gp checkout -q -b feature; echo unit >> "$RP/file"; gp commit -q -am unit
 # U267: a project roster overrides per role, so each one below sets builder-review-standard to its
 # builder-review row too (sed), or an untiered unit would review on the default's standard row.
-printf 'builder-review claude opus elevate\n' | sed '/^builder-review /{p;s//builder-review-standard /;}' > "$SD/roles.conf"
 mkdir -p "$SD"
 printf 'builder-review claude opus elevate\n' | sed '/^builder-review /{p;s//builder-review-standard /;}' > "$SD/roles.conf"
 mbase="$(gp merge-base trunk HEAD)"

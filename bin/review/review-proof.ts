@@ -11,6 +11,8 @@ import {
 /** What the proof reads from the run and writes back (the shell's rev_* globals). */
 export interface Rev {
   sha: string; branch: string; base: string; kind: string; deltaBase: string;
+  /** The account list was not read, so "no peer" is not known and waives no focused adversarial read. */
+  peersUnknown?: boolean;
   out: string; logReason: string; proofError: string; outRunDir: string;
   /** U250: the run folder review-unit found (or saved) for this HEAD; "" = repair nothing, as before. */
   foundRunDir?: string;
@@ -119,12 +121,24 @@ export function foldedPeerOk(runDir: string, report: string, selected: string): 
       })));
 }
 
+/** The names this checkout's owner may prefix a branch with: `github.user`, the git user name, the
+ *  email's local part and origin's repository owner. */
+function branchOwners(): string[] {
+  const conf = (k: string): string => { const [v, ok] = gitTry("config", "--get", k); return ok ? v : ""; };
+  const name = conf("user.name");
+  const origin = /[:/]([^/:]+)\/[^/]+\/?$/.exec(conf("remote.origin.url"))?.[1] ?? "";
+  return [conf("github.user"), name.replace(/\s+/g, ""), name.replace(/\s+/g, "-"), conf("user.email").split("@")[0], origin]
+    .filter(Boolean).map((x) => x.toLowerCase());
+}
+
 /** The review's recorded branch is this branch: the same name, or one side without the owner prefix
- *  (`owner/name` and `name`; the skill may record the worktree's name). Two different prefixes are
- *  two branches. */
+ *  (`owner/name` and `name`; the skill may record the worktree's name). Any other first segment
+ *  (`feat/name`) is part of the name. */
 export function sameBranch(a: string, b: string): boolean {
-  const bare = (x: string) => x.replace(/^[^/]+\//, "");
-  return a === b || (a !== "" && b !== "" && (bare(a) === b || bare(b) === a));
+  if (a === b) return true;
+  if (a === "" || b === "") return false;
+  const [long, short] = a.length > b.length ? [a, b] : [b, a];
+  return long.endsWith(`/${short}`) && branchOwners().includes(long.slice(0, -short.length - 1).toLowerCase());
 }
 
 // ---- the proof --------------------------------------------------------------------------------
@@ -324,7 +338,7 @@ export function proofChecks(rev: Rev): boolean {
     : jqE(rev.out, (v) => { const r = get(v, "reviewers"); return Array.isArray(r) && (depth === "lite" || r.length > 0); }));
   // No peer is allowed and none ran: review-unit forbids a same-model stand-in too, so a focused
   // review can hold no adversarial result. A report that still names one needs its file.
-  const noAdversarial = process.env.CROSS_MODEL_PEERS === "none" && advNames === ""
+  const noAdversarial = process.env.CROSS_MODEL_PEERS === "none" && !rev.peersUnknown && advNames === ""
     && str(rev.out, "peer", "outcome") === "not-run";
   try { problem = stagesProblem(`${runDir}/stages.jsonl`, depth, validatorOutcome, peerProof, adversarialProof, reviewProof, outputsOk, slipNotes, noAdversarial); }
   catch { return fail("stages.jsonl is unreadable JSON"); }

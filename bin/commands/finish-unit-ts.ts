@@ -45,7 +45,12 @@ export async function run(raw: string[]): Promise<number> {
   if (!isFile) { writeErr(`finish-unit: state file '${STATE}' not found\n`); return 1; }
   const st = readJson(STATE);
   if (st === undefined || st === null) { writeErr(`finish-unit: state file '${STATE}' is not valid JSON\n`); return 1; }
-  if (!(Array.isArray(st.units) && st.units.some((u: any) => u?.slug === UNIT))) { writeErr(`finish-unit: unit '${UNIT}' is not in ${STATE}\n`); return 1; }
+  const unit: any = Array.isArray(st.units) ? st.units.find((u: any) => u?.slug === UNIT) : undefined;
+  if (!unit) { writeErr(`finish-unit: unit '${UNIT}' is not in ${STATE}\n`); return 1; }
+  if (!CHECK && !FAILED && unit.status === "done") {
+    writeOut(`finish-unit: unit '${UNIT}' is already done — nothing more to run or send (no worker_done either); stop at your prompt\n`);
+    return 0;
+  }
   const repo: string = st.repo ? String(st.repo) : "";
 
   let PR = "", verdict = "", br = "", detail = "", reviewNote = "";

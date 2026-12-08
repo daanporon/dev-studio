@@ -87,6 +87,8 @@
 # `<epoch>\t<head sha>\t<kind>\t<pid>`, written just before the engine starts (a carried run, a
 # re-check of a saved run and an exit-6 stop write none) and removed on every exit. Only the loop's
 # reviews observer reads it, for the board's "reviewing"; no gate does, and a failed write is ignored.
+# stderr names the same pid (`review running, pid <n>`) for the caller to wait on: the `$!` of a `setsid`
+# launch is not it, and exits at once.
 #
 # Exit codes — 0 ⇔ a receipt was written; anything else means NO receipt, so read stderr:
 #   0  review done, receipt written        2  usage / unsupported review agent
