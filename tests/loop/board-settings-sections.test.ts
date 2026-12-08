@@ -14,12 +14,16 @@ const API = { limits: LIMITS, groups: ["PRs & merging", "Review", "Self-review"]
 const ROLES = { roles: [{ role: "builder", agent: "claude", model: "opus", effort: "", spawn: "always", fallbacks: "", plan: "", source: "default" }],
   catalog: [{ agent: "claude", model: "opus", label: "Opus", efforts: ["high"] }], plans: {} };
 
+const SKILLS = { groups: ["g"], roles: [{ role: "builder", override: false, other: { level: "on" }, hooks: [], mcp: [],
+  skills: [{ name: "alpha", group: "g", level: "on" }, { name: "beta", group: "g", level: "on" }],
+  summary: { required: 0, on: 2, name_only: 0, off: 0, user_invocable_only: 0, saved_tokens: 0 } }] };
+
 async function start({ hash = "", refuse = [] as string[], api = API as any } = {}) {
   const board = { ...JSON.parse(readFileSync(join(ROOT, "tests/fixtures/board-empty.json"), "utf8")), project: "p", page_version: "v1" };
-  const r = await mount(board, false, { "api/limits": api, "api/roles": ROLES }, (w) => {
+  const r = await mount(board, false, { "api/limits": api, "api/roles": ROLES, "api/skills": SKILLS }, (w) => {
     if (hash) w.location.hash = hash;
     const f = w.fetch;
-    w.fetch = (url: string, init?: any) => (String(url).startsWith("api/") && !/^api\/(limits|roles|messages)/.test(String(url)) ? new Promise(() => {}) : f(url, init));
+    w.fetch = (url: string, init?: any) => (String(url).startsWith("api/") && !/^api\/(limits|roles|skills|messages)/.test(String(url)) ? new Promise(() => {}) : f(url, init));
   });
   const w = r.window, doc = w.document, posts: any[] = [], asked: string[] = [], base = w.fetch;
   w.fetch = async (url: string, init?: any) => {
@@ -235,4 +239,67 @@ run("an edit made while a role saves still asks", async (p) => {
   spawn.value = "elevate"; spawn.dispatchEvent(new p.w.Event("change", { bubbles: true })); await tick();
   await p.click(p.$("#settings .set-close"));
   expect([p.asked, !!p.$("#settings")]).toEqual([[ASK], true]);
+});
+
+// U6: the Skills tab reports its unsaved levels the same way.
+const level = async (p: Page, name: string, value: string) => {
+  const el = p.$(`#settings select[aria-label="${name} level"]`);
+  el.value = value; el.dispatchEvent(new p.w.Event("change", { bubbles: true })); await tick();
+};
+const editSkill = async (p: Page) => {
+  await p.open(); await p.click(p.item("Skills"));
+  await p.click(p.$("#settings .role-name"));
+  await level(p, "alpha", "off");
+};
+// Holds the save's POST until the test answers it.
+const holdSave = async (p: Page) => {
+  const base = p.w.fetch;
+  let answer = (_: any) => {};
+  p.w.fetch = (url: string, init?: any) => (init?.method === "POST" ? new Promise((r) => { answer = r; }) : base(url, init));
+  await p.click(p.$("#settings .rt-save button"));
+  return async (error = "") => { answer({ ok: !error, status: error ? 400 : 200, json: async () => (error ? { error } : { ok: true }) }); await tick(80); };
+};
+
+run("an edited skill level asks before ✕, Esc, a section switch, the browser's back and a link", async (p) => {
+  await editSkill(p);
+  for (const [i, leave] of [() => p.click(p.$("#settings .set-close")), p.esc, () => p.click(p.item("Roles")), p.back, () => p.go("#settings/pins")].entries()) {
+    await leave();
+    expect([i, p.asked.pop(), p.title(), p.w.location.hash]).toEqual([i, ASK, "Skills", "#settings/skills"]);
+  }
+  const unload = new p.w.Event("beforeunload", { cancelable: true });
+  p.w.dispatchEvent(unload);
+  expect([p.asked, unload.defaultPrevented]).toEqual([[], true]);
+  p.answer.ok = true;
+  await p.click(p.item("Pins"));
+  await p.click(p.$("#settings .set-close"));
+  expect([p.asked, p.$("#settings")]).toEqual([[ASK], null]);
+});
+
+run("a saved skill level asks nothing", async (p) => {
+  await editSkill(p);
+  const done = await holdSave(p);
+  await done();
+  await p.click(p.$("#settings .set-close"));
+  expect([p.asked, p.$("#settings")]).toEqual([[], null]);
+});
+
+for (const [what, name, value] of [["another skill", "beta", "off"], ["the same skill changed back", "alpha", "on"]]) {
+  run(`${what} edited while Skills saves still asks, before and after the answer`, async (p) => {
+    await editSkill(p);
+    const done = await holdSave(p);
+    await level(p, name, value);
+    await p.click(p.$("#settings .set-close"));
+    await done();
+    await p.click(p.$("#settings .set-close"));
+    expect([p.asked, p.$("#settings .rt-save button").textContent]).toEqual([[ASK, ASK], "Save 1 change"]);
+  });
+}
+
+run("a refused save drops a level already changed back", async (p) => {
+  await editSkill(p);
+  const done = await holdSave(p);
+  await level(p, "alpha", "on");
+  await done("no such skill");
+  await p.click(p.$("#settings .set-close"));
+  expect([p.asked, p.$("#settings")]).toEqual([[], null]);
 });
