@@ -664,7 +664,10 @@ export function pokeSettled(store: Store, project: string, a: Row): string | fal
   const m = store.db.query("SELECT * FROM members WHERE project = ? AND wt = ? ORDER BY id DESC").get(project, wt) as Row | null;
   if (!m || ["gone", "closed"].includes(String(m.status ?? "")) || m.want === "gone") return "its member no longer exists";
   const reason = String(a.reason ?? "");
-  if (reason === "retest-due") return retestDue(store.db, project, String(a.squad ?? m.squad)) ? false : "no retest is due any more";
+  if (reason === "retest-due") {
+    const due = retestDue(store.db, project, String(a.squad ?? m.squad));
+    return !due ? "no retest is due any more" : due.deferred !== undefined ? "the retest was deferred" : false;
+  }
   if (reason === "all-done") {
     if (!allDone(store, project, String(a.squad ?? m.squad))) return "the squad is no longer all done";
     const ep = store.get("episodes", { project, subject: wt, kind: "wake:all-done" });

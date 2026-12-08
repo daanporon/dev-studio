@@ -1522,7 +1522,8 @@ Thinker/Studio. New squads started after an update are fine.
 ## ds-feedback notes: snags in dev-studio itself
 
 When dev-studio itself gets in a role's way (not the project's code), the role jots a note with
-`bin/role/ds-feedback.sh "<what>"`. It reaches nobody at once; you read the notes later:
+`bin/role/ds-feedback.sh "<what>"`. A first argument that starts with `-`, or a single word such as `list`,
+prints the usage and stores nothing. A note reaches nobody at once; you read the notes later:
 
 ```sh
 bin/ds feedback list                 # --status, --project, --limit, --json
