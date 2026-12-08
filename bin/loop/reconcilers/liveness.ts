@@ -56,7 +56,8 @@ import { stopping } from "../squad/cancel.ts";
 // answering a nudge is output, not progress, so it does not start over; a commit does. Kind `idle`,
 // subject <topic>.<who>.idle, state nudged (count = nudges)|reported|waiting. A Builder with an
 // unresolved current question or a unit `waiting_on` is only marked `waiting` (the board lists it);
-// a held unit's Builder gets the report at once, with no nudge. A Builder whose current dispatch ended
+// a held unit's Builder gets the report at once, with no nudge. A unit the Lead held while it runs
+// (set-unit-hold on a dispatched unit, squad/running-hold.ts) gets neither: its Builder waits by order. A Builder whose current dispatch ended
 // with its own worker_done while the unit has no PR is never nudged: two minutes on, its Lead gets one
 // `failed report` request (`report with no PR` for any other outcome) carrying the first lines of that
 // body (episode `failed|<slug>|<dispatch>`, state failed_report, which the board shows as the unit
@@ -99,6 +100,7 @@ import { hostUnreachable } from "../squad/host-reach.ts";
 import { finishOf } from "../squad/finish-read.ts";
 import { UNREAD } from "../messages/messages.ts";
 import { hostLine, isHostKey, SELF } from "../../lib/host-settings.ts";
+import { runningHold } from "../squad/running-hold.ts";
 
 export const POKE_TEXT = "dev-studio loop: you went quiet with unread messages. Check your inbox now and carry on with your work.";
 export const QUIET_POKE_TEXT = "dev-studio loop: you have been working with no output for a while — are you stuck? If you are, ask your Lead; if not, carry on with your work.";
@@ -784,6 +786,8 @@ class Pass {
     }
     // A failed report is over once a new dispatch (or a PR) replaced the one it named.
     if (row?.state === "failed_report" && row.ended_at == null) this.store.upsert("episodes", k, { ended_at: this.now, state: "cleared", observed_at: this.now });
+    // U9: the Lead held the unit on something outside the squad: its Builder sits idle by order.
+    if (runningHold({ status: "dispatched", doc: u.doc })) return;
     const due = idleBuilderState(this.store, this.project, wt, this.now, { ...u, squad }, w);
     if (!due) return;
     const prompt = due.prompt, idle = this.now - due.since, held = !!u.hold;

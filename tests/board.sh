@@ -198,6 +198,10 @@ jt "a done unit with hold set reads done" "$TMP/held-board.json" "$S | .units[] 
 eq "text view prints the held label" "$(tb "$LBL" 2>/dev/null | grep -c '○ d.*(held)')" "1"
 jt "a reasoned hold shows its reason" "$TMP/held-board.json" "$S | .units[] | select(.slug==\"f\") | .state==\"held\" and .wait_label==\"held · operator freeze\""
 eq "text view prints reasoned hold" "$(tb "$LBL" 2>/dev/null | grep -c '○ f.*(held · operator freeze)')" "1"
+# ds-feedback-triage-plan U9: a dispatched unit held on something outside the squad (running_hold) reads the Lead hold with its reason.
+jq '.units += [{"slug":"g","status":"dispatched","running_hold":{"why":"vendor ticket","pr":"acme/up#3"}}]' "$TMP/unlinked.json" > "$SD/manual-testing.json"
+board "$LBL" > "$TMP/running-hold-board.json"
+jt "a running hold reads waiting · Lead hold · reason" "$TMP/running-hold-board.json" "$S | .units[] | select(.slug==\"g\") | .state==\"waiting\" and .wait_label==\"waiting · Lead hold · vendor ticket (until acme/up#3 merges)\""
 mv "$TMP/unlinked.json" "$SD/manual-testing.json"
 # U181: a dep-ready planned unit whose plan the operator has not approved reads
 # `ready, plan not approved` instead of plain planned (the loop logs a ready_unapproved event).

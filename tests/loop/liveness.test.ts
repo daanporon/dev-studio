@@ -785,6 +785,18 @@ describe("U69: an idle Builder with an open unit", () => {
     expect(nudges(t)).toEqual([]); expect(t.reqs("demo")).toEqual([]);
   });
 
+  // ds-feedback-triage-plan U9: the Lead held the started unit on something outside the squad.
+  test("a running hold gets no nudge and no Lead report; released, the nudges start again", async () => {
+    const t = setup(); stale(t); t.world.set(B2, IDLE); t.sinceAll(T - 3600);
+    t.s.db.run("UPDATE units SET doc = ? WHERE builder_wt = ?", [JSON.stringify({ running_hold: { why: "waits on vendor ticket" } }), B2]);
+    for (const at of [T + MIN, T + 25 * MIN, T + 46 * MIN, T + 66 * MIN, T + 120 * MIN]) await t.tick(at);
+    expect(nudges(t)).toEqual([]); expect(t.reqs("demo")).toEqual([]);
+    t.s.db.run("UPDATE units SET doc = NULL WHERE builder_wt = ?", [B2]);
+    t.world.set(B2, { ...IDLE, out: T + 120 * MIN }); t.sinceAll(T + 120 * MIN);
+    await t.tick(T + 150 * MIN);
+    expect(nudges(t).length).toBe(1);
+  });
+
   test("U3: a Builder out of credits (its 402 row and a day's hold) gets no nudge, and its Lead no poke or report", async () => {
     const t = setup(); stale(t); t.sinceAll(T - 3600);
     t.world.set(B2, { ...IDLE, limited: "-\t◆ model failed: API error 402\t-\tcredits" });
