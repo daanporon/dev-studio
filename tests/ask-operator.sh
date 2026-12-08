@@ -79,7 +79,7 @@ eq "..and stored as archive path"            "$(jq -r '.waiting_on_you[0].doc_pa
 SC="$SQD/c.json"; printf '{"status":"running","waiting_on_you":[]}' > "$SC"
 out="$("$A" "$SC" plan-shape thinker false "Which shape?" "flat" "why" 2>&1)"; rc=$?
 eq "an ordinary plan-* question is asked"     "$rc" "0"
-eq "..with no linked doc"                     "$(jq -r '.waiting_on_you[0] | has("doc_path")' "$SC")" "false"
+eq "..with no linked doc and no approval record" "$(jq -r '.waiting_on_you[0] | has("doc_path") or has("plan_approval")' "$SC")" "false"
 eq "..and no hint when no plan matches"       "$(printf '%s' "$out" | grep -c 'for plan approval')" "0"
 printf '# P\n' > "$SQD/c-hint-plan.md"
 out="$("$A" "$SC" plan-hint thinker false "Which part?" "one" "why" --separate 2>&1)"; rc=$?
@@ -102,6 +102,11 @@ eq "a non-plan question with --doc and no section passes" "$(jq -r '.waiting_on_
 printf 'x' > "$SQD/c-notes.md"
 "$A" "$SC" plan-notes thinker false --title t --question q --option alpha b --option gamma d --recommend 1 --why w --doc "$SQD/c-notes.md" --separate >/dev/null 2>&1
 eq "a plan-* question with a non-plan --doc is ordinary" "$?" "0"
+eq "..without an approval record"             "$(jq -r '.waiting_on_you[] | select(.id=="plan-notes") | has("plan_approval")' "$SC")" "false"
+printf '# P\n\n## In plain words\n\n- **What you get:** a\n- **Steps:** b\n- **Risky or can'"'"'t be undone:** c\n- **Cost and time:** d\n- **You are approving:** e\n' > "$SQD/c-good-plan.md"
+printf '{"status":"running","waiting_on_you":[]}' > "$SC"
+PL "$SC" plan-good "$SQD/c-good-plan.md" >/dev/null 2>&1
+eq "a plan approval is recorded on the question" "$(jq -r '.waiting_on_you[] | select(.id=="plan-good") | .plan_approval' "$SC")" "true"
 
 # R5/R6: a plan already approved needs a complete revision note, newer than the saved approved copy's.
 export DS_STATE_ROOT="$SR"

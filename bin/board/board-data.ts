@@ -26,7 +26,7 @@ import { ticketLink, unitLinks } from "./unit-links.ts";
 import { archiveHint, otherBoards, removalRecordCmd } from "../loop/squad/project-removal.ts";
 import { isTestProject } from "../loop/settings/projects.ts";
 import { debriefTopic } from "./card-place.ts";
-import { openProposal, sameRepo, placeAlert, questionsCount, proposalsListed, shownStatus, doneWaits, shortTitle, prNumber } from "./needs-rules.ts";
+import { openProposal, sameRepo, placeAlert, questionsCount, proposalsListed, shownStatus, doneWaits, shortTitle, isPlanApproval, prNumber } from "./needs-rules.ts";
 import { startingProposal } from "../loop/squad/proposals.ts";
 import { LINEAR_NAME, listedProjectProposals, proposerName } from "../loop/squad/project-proposals.ts";
 import { githubView, githubLine, budgetCard, dropLeadMergeCopies } from "./github-view.ts";
@@ -586,28 +586,25 @@ function revisionOf(db: Db, label: string, path: string, markdown: string, units
 }
 
 // R6: the document a question links, from the documents rows: its `doc_path` (relative to the state root, as the
-// rows are keyed), else for a `plan-<short>` id the plan `<topic>-<short>-plan.md` beside the squad's state.
-function docPath(label: string, topic: string, x: any): string {
-  const id = String(x?.id ?? "");
-  return typeof x?.doc_path === "string" && x.doc_path ? x.doc_path : id.startsWith("plan-") && id.length > 5 ? `${label}/squads/${topic}-${id.slice(5)}-plan.md` : "";
-}
-function linkedDoc(db: Db, label: string, topic: string, x: any): { name: string; markdown: string } | null {
+// rows are keyed).
+const docPath = (x: any): string => (typeof x?.doc_path === "string" ? x.doc_path : "");
+function linkedDoc(db: Db, label: string, x: any): { name: string; markdown: string } | null {
   try {
-    const path = docPath(label, topic, x);
+    const path = docPath(x);
     if (!path) return null;
     const row = db.one("SELECT body FROM documents WHERE project = ? AND path = ?", label, path);
     return row ? { name: basename(path), markdown: String(row.body ?? "") } : null;
   } catch { return null; }
 }
-// `plain`, `plain_from` and `facts` are for plan-* questions only; each is null when it cannot be made, never an error.
-function questionDoc(db: Db, label: string, topic: string, x: any, units: any[] = []) {
-  const none = { doc: null, plain: null, plain_from: null, facts: null, revision: null, changes: null };
+// `plain`, `plain_from` and `facts` are for plan approvals only; each is null when it cannot be made, never an error.
+function questionDoc(db: Db, label: string, x: any, units: any[] = []) {
+  const none = { plan_approval: isPlanApproval(x), doc: null, plain: null, plain_from: null, facts: null, revision: null, changes: null };
   try {
-    const doc = linkedDoc(db, label, topic, x);
+    const doc = linkedDoc(db, label, x);
     if (!doc) return none;
-    if (!String(x?.id ?? "").startsWith("plan-")) return { ...none, doc };
+    if (!none.plan_approval) return { ...none, doc };
     const markdown = doc.markdown;
-    return { doc, ...planPlain(markdown), facts: planUnitFacts(markdown), ...revisionOf(db, label, docPath(label, topic, x), markdown, units) };
+    return { ...none, doc, ...planPlain(markdown), facts: planUnitFacts(markdown), ...revisionOf(db, label, docPath(x), markdown, units) };
   } catch { return none; }
 }
 
@@ -2219,7 +2216,7 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
       chat_wt: (typeof x.card_wt === "string" && x.card_wt) || (typeof st.lead_wt === "string" && st.lead_wt) || leadWt || null,
       chat_label: typeof x.card_wt === "string" && x.card_wt ? String(x.asker ?? "the asker") : "the Lead",
       // titled: the asker wrote the one-line title; an older question gets its first sentence.
-      title: permTitle(x) ?? x.title ?? shortTitle(String(x.question ?? ""), x.id ?? null), titled: !!x.title,
+      title: permTitle(x) ?? x.title ?? shortTitle(String(x.question ?? ""), x), titled: !!x.title,
       suggestion: x.suggestion ?? null, why: x.why ?? null, options: arr(x.options),
       choices: arr(x.choices).length ? arr(x.choices)
         : (arr(x.options).length ? arr(x.options) : x.suggestion ? [x.suggestion] : []).map((l) => ({ label: String(l), does: null })),
@@ -2230,7 +2227,7 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
       pr: qpr(x?.pr),
       ...threadFields(x),
       discussed_at: discussed(db, label, x),
-      ...questionDoc(db, label, topic, x, u),
+      ...questionDoc(db, label, x, u),
     })).sort((a, b) => (a.blocking ? 0 : 1) - (b.blocking ? 0 : 1) || (b.age_min ?? 0) - (a.age_min ?? 0)),
     override: squadOverride(db, label, topic),
     messages: msgTotals(db, label, topic),
@@ -2696,7 +2693,7 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
     const acts = alertActs(x);
     return {
       debrief: dTopic, repo_slug: aslug, pr: cardPr(db, l, x.ref, aslug), act: cardAct(x.act),
-      project: l, id: x.id ?? null, from: typeof x.asker === "string" && x.asker !== "sweep" ? x.asker : null, text, title: x.title ?? shortTitle(text, x.id ?? null),
+      project: l, id: x.id ?? null, from: typeof x.asker === "string" && x.asker !== "sweep" ? x.asker : null, text, title: x.title ?? shortTitle(text, x),
       card: typeof x.kind === "string" ? x.kind : typeof x.card === "string" ? x.card : null, reason: typeof x.reason === "string" ? x.reason : null,
       squad: typeof x.squad === "string" ? x.squad : null, unit: typeof x.unit === "string" ? x.unit : null,
       // A card about one member (a permission prompt) names whose chat it opens.
@@ -3943,13 +3940,13 @@ function chatQuestionsAll(db: Db, project: string, topic: string) {
   const slug = repoSlug(db, project, String(st.repo ?? "")) || null;
   return arr(st.waiting_on_you).map((x: any) => ({
       wt: (typeof x.card_wt === "string" && x.card_wt) || (typeof st.lead_wt === "string" && st.lead_wt) || leadWt || null,
-      id: x.id ?? null, title: String(permTitle(x) ?? x.title ?? shortTitle(String(x.question ?? ""), x.id ?? null)), question: redact(String(x.question ?? "")),
+      id: x.id ?? null, title: String(permTitle(x) ?? x.title ?? shortTitle(String(x.question ?? ""), x)), question: redact(String(x.question ?? "")),
       choices: (arr(x.choices).length ? arr(x.choices) : (arr(x.options).length ? arr(x.options) : x.suggestion ? [x.suggestion] : []).map((l: any) => ({ label: String(l), does: null })))
         .map((c: any) => ({ label: redact(String(c?.label ?? "")), does: c?.does ? redact(String(c.does)) : null })),
       since: x.since ?? null, blocking: x.blocking === true, source: x.source ?? null, ...chatPicker(db, project, topic, x),
       // The suggestion is redacted as the labels are, so the Question view can match it to its option.
       suggestion: x.suggestion == null ? null : redact(String(x.suggestion)), why: x.why == null ? null : redact(String(x.why)),
-      repo_slug: slug, doc: linkedDoc(db, project, topic, x),
+      repo_slug: slug, doc: linkedDoc(db, project, x),
       ...(typeof x.shown === "string" ? redactDeep({ ...shownFields(x), asker: String(x.asker ?? "") }) : {}),
     })).sort((a: any, b: any) => (a.blocking ? 0 : 1) - (b.blocking ? 0 : 1) || String(a.since ?? "").localeCompare(String(b.since ?? "")));
 }

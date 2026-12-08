@@ -271,7 +271,7 @@ async function main(argv: string[]): Promise<number> {
 
   // U3: a linked document (--doc). A plan approval is a plan-* question whose --doc is a plan file (`*-plan.md`);
   // it needs the plain section. The id alone makes no approval: `plan-shape` is an ordinary question.
-  let DOC_PATH = "", plainLines: { label: string; text: string }[] = [], revLines: { label: string; text: string }[] = [], revNum = 0;
+  let DOC_PATH = "", plainLines: { label: string; text: string }[] = [], revLines: { label: string; text: string }[] = [], revNum = 0, planApproval = false;
   {
     const real = realpathSync(STATE);
     const dir = dirname(real); // …/<label>/squads
@@ -294,6 +294,7 @@ async function main(argv: string[]): Promise<number> {
     if (docFile) {
       DOC_PATH = relative(realpathSync(root), docFile);
       if (ID.startsWith("plan-") && docFile.endsWith("-plan.md")) {
+        planApproval = true; // recorded on the entry: the board and ds review-input read it, not the id
         const sec = plainSection(readFileSync(docFile, "utf8"));
         if (!sec) return refuse(`${ID}: the plan ${basename(docFile)} has no "## ${PLAIN_HEADING}" section — add it near the top with the five lines ${PLAIN_LABELS.map((l) => `- **${l}:**`).join(" ")} (conventions/plan-shape.md), then ask again`);
         if (sec.missing.length) refuse(`${ID}: the "## ${PLAIN_HEADING}" section of ${basename(docFile)} is missing ${sec.missing.map((l) => `- **${l}:**`).join(", ")} — add them, one per line like ${LABEL_FORM("What you get")} (conventions/plan-shape.md), then ask again`);
@@ -328,6 +329,7 @@ async function main(argv: string[]): Promise<number> {
   if (PICKER_TID) picker = { source: "picker", tool_use_id: PICKER_TID, transcript_path: PICKER_TPATH, picker_answerable: PICKER_ANS === "true", ...PERMISSION };
   if (UNIT) picker = { ...picker, unit: UNIT };
   picker = { ...picker, ...threaded };
+  if (planApproval) picker = { ...picker, plan_approval: true };
   {
     const rc = await ss([STATE, "enqueue-question", ID, ASKER, BLOCKING, Q, wt, SUG, WHY, OPTS, TITLE, JSON.stringify(CHOICES), JSON.stringify(picker), PR, DOC_PATH]);
     if (rc !== 0) return rc; // wt: resolve clears its note

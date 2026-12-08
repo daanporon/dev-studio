@@ -48,7 +48,7 @@ test("chatJson lists the open questions of the member whose card opens its chat,
 
 test("a chat question carries its suggestion, why, repo slug and linked doc (name and markdown only)", () => {
   const d = seed([
-    { id: "plan-md", asker: "thinker", question: "Approve?", blocking: true, since: "2026-11-25T10:00:00Z", options: ["Approve", "Change"], suggestion: "Approve", why: "it is small" },
+    { id: "plan-md", doc_path: "demo/squads/sq-md-plan.md", asker: "thinker", question: "Approve?", blocking: true, since: "2026-11-25T10:00:00Z", options: ["Approve", "Change"], suggestion: "Approve", why: "it is small" },
     { id: "q-plain", asker: "thinker", question: "Which?", blocking: false, since: "2026-11-25T11:00:00Z" },
   ]);
   const s = open(d); stores.push(s);
