@@ -393,8 +393,7 @@ export const SETTLED = new Set(["completed", "succeeded", "failed", "canceled", 
 // open), `settled` (any other dispatch in SETTLED), `rebound` (the newest dispatch is one the loop
 // settled itself during a U89 rebind — the bind taking, not a crash), or `unknown` (no row, no
 // dispatch on it, or the last read older than 2 × DISPATCH_READ_MIN — the display then keeps the
-// agent state, as before U96). The crash check uses it, and the display reads it through
-// `bin/ds members`.
+// agent state, as before U96). The crash check uses it; the display reads shownVerdict (below).
 export type DispatchVerdict = "open" | "settled" | "rebound" | "unknown";
 export function dispatchVerdict(store: Store, project: string, squad: string, wt: string, now: number): DispatchVerdict {
   const w = store.db.query("SELECT dispatch, dispatch_id, dispatch_seen_at FROM observed_workers WHERE project = ? AND wt = ? AND gone_at IS NULL")
@@ -404,6 +403,16 @@ export function dispatchVerdict(store: Store, project: string, squad: string, wt
   if (!Number.isFinite(seen) || now - seen > 2 * knob(store, project, "DISPATCH_READ_MIN", 5) * 60) return "unknown";
   if (w.dispatch_id != null && w.dispatch_id !== "" && settledDispatch(store, project, squad, wt, String(w.dispatch_id))) return "rebound";
   return SETTLED.has(String(w.dispatch)) ? "settled" : "open";
+}
+
+// The verdict as the board and watch.sh show it. A dispatch can be over while the agent still sits at its
+// prompt (a Thinker parked on an operator question): the process walk found it, so it has not exited and
+// reads `open`, not `settled`. The crash check keeps dispatchVerdict.
+export function shownVerdict(store: Store, project: string, squad: string, wt: string, now: number): DispatchVerdict {
+  const v = dispatchVerdict(store, project, squad, wt, now);
+  if (v !== "settled") return v;
+  const w = store.db.query("SELECT walk FROM observed_workers WHERE project = ? AND wt = ? AND gone_at IS NULL").get(project, wt) as Row | null;
+  return w?.walk === "running" ? "open" : v;
 }
 
 export function workerLimited(store: Store, project: string, wt: string, w: Row | null, now: number): boolean {
