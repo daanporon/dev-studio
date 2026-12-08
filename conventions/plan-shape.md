@@ -55,7 +55,8 @@ Lead's move-up: `set-unit-tier <slug> hard` after a second wedge or two failed f
 `U<n> — <title> — deps: … — Tier: standard|hard`, with an optional trailing `— HELD` to
 hold the unit at registration. Dropping HELD from an approved plan's line releases the
 hold on the next `register-plan`; adding HELD later does not re-hold:
-- **Id** is `U` + digits + an optional lowercase letter (`U1`, `U24b`). A line that
+- **Id** is `U` + digits + an optional lowercase letter (`U1`, `U24b`). Ids are per squad, not per project:
+  unique across one squad's plans, and a new squad's first plan starts at `U1` whatever other squads used. A line that
   starts — after an optional `- `/`* ` marker — with a unit id and a dash (`—` or `--`)
   is read as a unit line and must parse exactly (one space after the marker, spaces
   around the dash), or the whole plan is refused; only headings (`### U1. Title`) and
@@ -68,7 +69,7 @@ hold on the next `register-plan`; adding HELD later does not re-hold:
   plan's unit resolves through the squad state, but never put an `E1`-shaped id or the
   word `external` there — another squad's unit goes in the separate `ext-deps:` field (below). An id this plan also uses
   always means this plan's own unit, and an id two other plans share refuses — so number
-  a follow-on plan's units after the earlier plan's (U21 depending on U19), never restart
+  the same squad's follow-on plan's units after the earlier plan's (U21 depending on U19), never restart
   at U1. A line missing `Tier:`, or with any other first word, **fails the handoff** —
   `register-plan` refuses the whole plan and the Lead sends it back to the Thinker.
 - **`Lane:`** (optional, after the title like the others) is `Lane: light` or `Lane: normal`, with an optional
@@ -82,9 +83,9 @@ hold on the next `register-plan`; adding HELD later does not re-hold:
   **Before tagging a unit light, read the evidence:** run `~/.dev-studio/bin/role/lane-rules.sh <project> print` (the
   project's shared rules, `state/<label>/lanes.md`) and `~/.dev-studio/bin/ds lanes <project>` (each rule's finished
   units, how many were **moved** to normal because they passed `light_lane_cpu_h` — its misses — and the median
-  CPU-hours, plus the median CPU-hours per top-level folder for unmarked units). `Lane: light` must name a rule
-  (`(rule: <id>)`), or `(rule: new — <why>)` and then add that rule with `lane-rules.sh <project> add <id> light "<when it
-  applies>" "<evidence>"`. A rule with misses gets narrowed (`drop`, then `add` the tighter one) or dropped.
+  CPU-hours, plus the median CPU-hours per top-level folder for unmarked units). `Lane: light` must name a rule:
+  `Lane: light (rule: <id>)`. When no rule fits, add one first with `lane-rules.sh <project> add <id> light "<when it
+  applies>" "<evidence>"` (that is where the reason goes), then name its id on the line. A rule with misses gets narrowed (`drop`, then `add` the tighter one) or dropped.
   **Re-tagging open units:** edit the unit's plan line, then ask the Lead to re-run `register-plan` (the lane lands
   as `updated`; a dispatched unit counts the new lane from the next slot check). Retagging a dispatched unit helps only while its
   CPU-hours (`ds lanes`, the board's CPU-h column) are under `light_lane_cpu_h`; past it the unit counts as normal anyway.
