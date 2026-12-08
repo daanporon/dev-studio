@@ -4,8 +4,8 @@
 //   fixable    a cause the loop knows (causeOf: its pane gone, the Run not bound to it, Orca seeing
 //              it as a worker): the loop fixes the cause and tries once more, no try spent
 //   permanent  no managed account, a terminal that already has an active dispatch, a recorded
-//              terminal that no longer resolves: one row, one card, no further try while the
-//              fingerprint is unchanged
+//              terminal that no longer resolves, a branch with commits of its own where Orca must make
+//              the worktree: one row, one card, no further try while the fingerprint is unchanged
 //   launch     a Claude launch that failed (U270: "never came up", "could not open a terminal"): tried
 //              again after 60 s plus 0–30 s per subject and try (launchRetryAt), so starts that failed
 //              together don't come back together; the first LAUNCH_TRIES such tries are not counted,
@@ -51,7 +51,7 @@ export function causeOf(text: string): { cause: string; next: string } | null {
   return CAUSES.find((c) => c.re.test(text)) ?? null;
 }
 
-const PERMANENT = /no managed account|already has an active dispatch|recorded terminal no longer resolves/i;
+const PERMANENT = /no managed account|already has an active dispatch|recorded terminal no longer resolves|\(Orca makes a new branch only\)/i;
 const WAITS = /\bagent_busy\b|no room|still pending|no free start slot/i;
 // U270: the adapter's two texts for a Claude tab that did not come up (bin/backend/orca.ts claudeTab, resumeTab).
 const LAUNCH = /never came up|could not open a terminal/i;

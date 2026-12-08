@@ -60,14 +60,15 @@ eq    "holder unknown -> the Run inbox"        "$(cat "$GOT")" "inbox-peek"
 # after its own rebind) prints `waiting`; a Thinker whose dispatch read is stale and one
 # with no dispatch on record keep `done`; a Builder reading `done` still prints `done`.
 # The word is the loop's own verdict via `bin/ds members`, never a new Orca call.
-printf '{"run_id":"r96","members":[{"role":"lead","wt":"wL"},{"role":"thinker","suffix":"open","wt":"wTopen"},{"role":"thinker","suffix":"shut","wt":"wTshut"},{"role":"thinker","suffix":"reb","wt":"wTreb"},{"role":"thinker","suffix":"stale","wt":"wTstale"},{"role":"builder","suffix":"b","wt":"wB"},{"role":"thinker","suffix":"unk","wt":"wTunk"}],"units":[]}' > "$SD/u96.json"
+printf '{"run_id":"r96","members":[{"role":"lead","wt":"wL"},{"role":"thinker","suffix":"open","wt":"wTopen"},{"role":"thinker","suffix":"shut","wt":"wTshut"},{"role":"thinker","suffix":"reb","wt":"wTreb"},{"role":"thinker","suffix":"stale","wt":"wTstale"},{"role":"builder","suffix":"b","wt":"wB"},{"role":"thinker","suffix":"unk","wt":"wTunk"},{"role":"thinker","suffix":"alive","wt":"wTalive"}],"units":[]}' > "$SD/u96.json"
 { printf 'wL\tworking\tL\n'
   printf 'wTopen\tdone\tT\n'
   printf 'wTshut\tdone\tT\n'
   printf 'wTreb\tdone\tT\n'
   printf 'wTstale\tdone\tT\n'
   printf 'wB\tdone\tB\n'
-  printf 'wTunk\tdone\tT\n'; } > "$TMP/states96"
+  printf 'wTunk\tdone\tT\n'
+  printf 'wTalive\tdone\tT\n'; } > "$TMP/states96"
 ST96="$TMP/ds96"; rm -rf "$ST96"; mkdir -p "$ST96/$LBL/squads"
 cp "$SD/u96.json" "$ST96/$LBL/squads/u96.json"
 DS_STATE_ROOT="$ST96" "$ROOT/bin/ds" import >/dev/null
@@ -78,6 +79,8 @@ for (const [wt, d] of [["wTopen", "dispatched"], ["wTshut", "succeeded"], ["wTre
   s.upsert("observed_workers", { project: "$LBL", wt }, { state: "done", dispatch: d, dispatch_seen_at: at, observed_at: at });
 s.upsert("observed_workers", { project: "$LBL", wt: "wTreb" }, { dispatch_id: "ctx_r" });
 s.upsert("observed_workers", { project: "$LBL", wt: "wTstale" }, { state: "done", dispatch: "succeeded", dispatch_seen_at: at - 3600, observed_at: at });
+// A dispatch that is over while the process walk still finds the agent: it has not exited.
+s.upsert("observed_workers", { project: "$LBL", wt: "wTalive" }, { state: "done", dispatch: "failed", walk: "running", dispatch_seen_at: at, observed_at: at });
 s.db.run("INSERT INTO events (at, project, squad, member, kind, payload) VALUES (?, ?, ?, ?, ?, ?)",
   [at, "$LBL", "u96", "wTreb", "member_rebound_settled", JSON.stringify({ dispatch: "ctx_r" })]);
 s.close();
@@ -89,6 +92,7 @@ has   "open dispatch reads waiting, not done" "$t96" $'waiting\tthinker-open'
 hasnt "the idle thinker keeps no done row"    "$t96" $'done\tthinker-open'
 has   "settled dispatch reads settled"        "$t96" $'⚠ settled\tthinker-shut'
 has   "the settled row names the verdict"     "$t96" "(dispatch settled"
+has   "a live agent with a closed dispatch reads waiting" "$t96" $'waiting\tthinker-alive'
 has   "rebound-settled reads waiting"         "$t96" $'waiting\tthinker-reb'
 has   "stale dispatch read keeps done"        "$t96" $'done\tthinker-stale'
 has   "a done Builder still reads done"       "$t96" $'done\tbuilder-b'

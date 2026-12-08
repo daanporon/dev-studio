@@ -1,7 +1,7 @@
 // redact.ts — secret-shaped strings out of text before it is written to loop.db (KTD3: redaction at write
 // time, so loop.db never holds an unredacted copy): observed_chat, screen tails, last replies, relayed mail,
 // permission cards. Only the secret becomes `[redacted]`: a `Bearer` or another scheme word, a header's or a
-// flag's name and a URL's user stay. A PEM private-key block with no END line (cut text) is redacted to the end,
+// flag's name and a URL's user stay, and so does prose after a name that only says "token". A PEM private-key block with no END line (cut text) is redacted to the end,
 // and an END line whose BEGIN was cut off (a screen's top) is redacted from the start. Not covered, on purpose:
 // `mysql -pSECRET` and other one-letter flags, an unquoted value with spaces around `=` (an INI file's), and a
 // secret with no name or shape around it.
@@ -59,6 +59,17 @@ function keepValue(name: string, v: string): boolean {
   // `max_tokens: 4096` is a count.
   return isRef(v) || PLAIN.test(v) || (/tokens/i.test(name) && /^["']?\d+["',]*$/.test(v));
 }
+// "token" is also an ordinary word, in a name followed by a colon: a Researcher called `zz-token-study: "…"`,
+// a unit `token-count: 3`. No token holds spaces or is a handful of characters, so under a name whose only key
+// word is "token", `name: "three or more words"` and `name: short` are prose. `=` and `--flag` forms still hide.
+const SURE_KEY = new RegExp(KEY.replace("|token", ""), "i");
+function prose(name: string, sep: string, v: string): { open: string; inner: string; close: string } | null {
+  if (SURE_KEY.test(name) || !sep.includes(":") || sep.includes("=") || /(?<![A-Za-z0-9])(?=[A-Za-z]*\d)(?=\d*[A-Za-z])[A-Za-z0-9]{12,}/.test(v)) return null; // a long letters-and-digits word is no prose
+  const open = /^(?:\\+"|["'])/.exec(v)?.[0] ?? "";
+  const close = open && v.length > open.length && v.endsWith(open) ? open : "";
+  const inner = v.slice(open.length, v.length - close.length);
+  return (open ? inner.trim().split(/\s+/).length >= 3 : inner.length < 8) ? { open, inner, close } : null;
+}
 const NAME = `(?<![\\w.-])(?=[\\w.-]*?${KEY})([\\w.-]+)`;
 // `NAME=value` and `--name=value`; `name: value`, `"name": "value"` (JSON); `--name value`. With spaces around the
 // sign, a quoted key or a type between (`password = "x"`, `'password' => 'x'`, `apiKey: string = "x"`) only a
@@ -110,7 +121,12 @@ export function redact(text: string): string {
     });
   }
   for (const re of ASSIGNS) {
-    out = out.replace(re, (all, name, sep, value) => (!secretName(name) || keepValue(name, value) ? all : `${name}${sep}${hide(value)}`));
+    out = out.replace(re, (all, name, sep, value) => {
+      if (!secretName(name) || keepValue(name, value)) return all;
+      // Prose is kept, but what it quotes is still looked through.
+      const p = prose(name, sep, value);
+      return p ? `${name}${sep}${p.open}${redact(p.inner)}${p.close}` : `${name}${sep}${hide(value)}`;
+    });
   }
   return out.replace(/\b(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, `$1${REDACTED}`);
 }

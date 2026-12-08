@@ -93,3 +93,38 @@ describe("U39: a re-added member on a gone member's worktree path", () => {
     expect(member(s0.s, s0.newId).status).not.toBe("running");
   });
 });
+
+// A pin written while a start is out: the new process is younger than the pin's restart wish.
+describe("a pin set while a start is in flight", () => {
+  // One start of a new Builder, `during` run after the loop chose its placement, before the start lands.
+  const started = async (during: (s: Store, id: string) => void) => {
+    const r = seed({ caps: { turn_confirm: "native" } });
+    startable(r);
+    r.s.db.run("INSERT INTO members (project, squad, role, suffix, observed_at, updated_at) VALUES ('fx', 'demo', 'builder', 'new', ?, ?)", [T, T]);
+    const id = Number((r.s.db.query("SELECT id FROM members WHERE suffix = 'new'").get() as Row).id);
+    r.s.want("member", String(id), "running", { payload: { why: "phase", prompt: "build" } });
+    let done = false;
+    r.hooks.before = (op) => {
+      if (op !== "terminal.create" || done) return;
+      done = true;
+      process.env.DS_NOW = String(T + 3);
+      during(r.s, String(id));
+      process.env.DS_NOW = String(T + 27);   // the new process begins here, after the write
+    };
+    const was = process.env.DS_NOW;
+    try { await r.loop([decider, ...fulfillers], fulfillers).tick(T); }
+    finally { if (was === undefined) delete process.env.DS_NOW; else process.env.DS_NOW = was; }
+    expect(done).toBe(true);
+    return member(r.s, id);
+  };
+  test("a pin naming another model still asks for a restart after the start", async () => {
+    const m = await started((s, id) => s.pin(id, { model: "zzother" }, { by: "lead" }));
+    expect(m.status).toBe("running");
+    expect(m.model).not.toBe("zzother");
+    expect(Number(m.restart_at)).toBeGreaterThan(T + 27);
+    expect(m.restart_mode).toBe("idle");
+  });
+  test("no pin: no restart wish", async () => {
+    expect((await started(() => {})).restart_at).toBeNull();
+  });
+});
