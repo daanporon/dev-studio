@@ -5856,7 +5856,8 @@ function RolesTab({ project, toast, dirtyRef }) {
       const { ok, failed } = await saveRoleRows(rows, postOne, refusal, (role, err) => {
         setBusy((b) => { const n = { ...b }; delete n[role]; return n; });
         if (err) setMsg((m) => ({ ...m, [role]: err }));
-        else if (draftRef.current[role] === filed[role]) clearRow(role);   // edited again meanwhile: the newer draft stays
+        else if (draftRef.current[role] === filed[role]) clearRow(role);
+        else setMsg(({ [role]: _, ...m }) => m);   // edited again meanwhile: the newer draft stays, an old refusal goes
       });
       say(ok + " saved" + (failed.length ? ", failed: " + failed.join(", ") : " — applies at the next start"));
       load();
