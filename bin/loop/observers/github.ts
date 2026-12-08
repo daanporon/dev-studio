@@ -87,7 +87,7 @@ export function ghCli(timeoutMs = 60_000): Gh {
 
 // --- pr_health, ported -----------------------------------------------------------------------
 
-export type Health = { verdict: "ready" | "waiting" | "blocked" | "merged" | "closed"; reasons: string[]; ci: "green" | "red" | "pending" };
+export type Health = { verdict: "ready" | "waiting" | "blocked" | "merged" | "closed"; reasons: string[]; ci: "green" | "red" | "pending" | "none" };
 const FAILED_RUN = ["FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"];
 const truthy = (v: unknown) => v !== false && v !== null && v !== undefined; // jq's truthiness
 const openThreads = (t: any): any[] => (Array.isArray(t?.nodes) ? t.nodes : []).filter((x: any) => x?.isResolved !== true);
@@ -154,37 +154,46 @@ function expectedMissing(ctx: any[], expected: string[]): string[] {
   const landed = new Set(ctx.filter(notSkipped).map((c) => c?.name ?? c?.context));
   return expected.filter((c) => !landed.has(c));
 }
-// A head keeps every run of a check (a retarget adds one, and may cancel the older), so for an expected
-// check only the newest run that did not skip is judged.
-function latestRuns(ctx: any[], expected: string[]): any[] {
-  const runs = ctx.filter((c) => c?.__typename === "CheckRun" && c.databaseId != null && expected.includes(c.name ?? "") && notSkipped(c));
-  return ctx.filter((c) => !runs.some((r) => r.name === c?.name && r.databaseId > (c?.databaseId ?? 0)));
+// A head keeps every run of a check (a rerun or a retarget adds one, and a workflow's concurrency group
+// cancels the older), so per check name only the newest run that did not skip is judged, and a CANCELLED
+// run with any newer run of its name (a skipped one too) is superseded and not judged at all (U3).
+// GitHub matches a required check by its name alone, so the name is the key here too.
+function latestRuns(ctx: any[]): any[] {
+  const runs = ctx.filter((c) => c?.__typename === "CheckRun" && c.databaseId != null);
+  const newer = (c: any, which: (r: any) => boolean) => runs.some((r) => r.name === c?.name && r.databaseId > (c?.databaseId ?? 0) && which(r));
+  return ctx.filter((c) => !newer(c, notSkipped) && !(isCancelled(c) && newer(c, () => true)));
 }
-// A status check the base branch requires (rulesets plus classic protection's refUpdateRule) that
-// the head's rollup does not carry at all: required:<context>, one per name, sorted, a comma as ";".
+const isCancelled = (c: any) => c?.__typename === "CheckRun" && c.status === "COMPLETED" && c.conclusion === "CANCELLED";
+// The contexts the base branch requires: rulesets plus classic protection's refUpdateRule.
+function baseRequired(pr: any): string[] {
+  const rules = (pr.baseRef?.rules?.nodes ?? []).filter((r: any) => r?.type === "REQUIRED_STATUS_CHECKS")
+    .flatMap((r: any) => (r.parameters?.requiredStatusChecks ?? []).map((c: any) => c?.context));
+  return [...rules, ...(pr.baseRef?.refUpdateRule?.requiredStatusCheckContexts ?? [])].filter((c): c is string => typeof c === "string" && c !== "");
+}
+// A status check the base branch requires that the head's rollup does not carry at all:
+// required:<context>, one per name, sorted, a comma as ";".
 // An expected check the rollup has not at all, or only as SKIPPED or NEUTRAL, reads the same.
 function missingRequired(pr: any, ctx: any[], expected: string[]): string[] {
   const posted = new Set(ctx.map((c) => c?.name ?? c?.context));
-  const rules = (pr.baseRef?.rules?.nodes ?? []).filter((r: any) => r?.type === "REQUIRED_STATUS_CHECKS")
-    .flatMap((r: any) => (r.parameters?.requiredStatusChecks ?? []).map((c: any) => c?.context));
-  const names = [...rules, ...(pr.baseRef?.refUpdateRule?.requiredStatusCheckContexts ?? [])]
-    .filter((c): c is string => typeof c === "string" && c !== "" && !posted.has(c));
+  const names = baseRequired(pr).filter((c) => !posted.has(c));
   return [...new Set([...names, ...expectedMissing(ctx, expected)])].sort().map((c) => `required:${c.replace(/,/g, ";").replace(/[\t\n\r]/g, " ")}`);
 }
 
 // prHealthLine (bin/lib/lib.ts) over one PR node. A full node carries `commits(last: 1)` contexts with
-// isRequired (checks judge only the required ones when any is, else all; zero checks is green);
-// a light node has only `statusCheckRollup.state`, no mergeability and no base rules, so `expected`
-// (the project's expected_checks) judges only a full node. Null when the node is.
+// isRequired (checks judge only the required ones when any is, else all; zero checks is ci "none", no
+// checks reported, not green, U3); a light node has only `statusCheckRollup.state` (null with no checks),
+// no mergeability and no base rules, so `expected` (the project's expected_checks) judges only a full
+// node. Null when the node is.
 export function prHealth(pr: any, expected: string[] = [], viewer: Viewer = null): Health | null {
   if (!pr || typeof pr !== "object") return null;
   if (pr.state === "MERGED") return { verdict: "merged", reasons: [], ci: "green" };
   if (pr.state === "CLOSED") return { verdict: "closed", reasons: [], ci: "green" };
   const done = answered(pr.reviewThreads, viewer), threads = unresolved(pr.reviewThreads) - done;
-  let failing: boolean, running: boolean, noResult = false, missing: string[] = [];
+  let failing: boolean, running: boolean, noResult = false, none: boolean, missing: string[] = [];
   if (pr.commits !== undefined) {
     const ctx: any[] = (pr.commits?.nodes ?? [])[0]?.commit?.statusCheckRollup?.contexts?.nodes ?? [];
-    const judged = judgedChecks(ctx, expected);
+    const judged = judgedChecks(ctx, expected, baseRequired(pr));
+    none = ctx.length === 0;
     failing = judged.some(isFailed);
     running = judged.some((c) => c?.__typename === "CheckRun" ? (c.status ?? "") !== "COMPLETED" : ["EXPECTED", "PENDING"].includes(c?.state ?? ""));
     missing = missingRequired(pr, ctx, expected);
@@ -193,6 +202,7 @@ export function prHealth(pr: any, expected: string[] = [], viewer: Viewer = null
     const s = pr.statusCheckRollup?.state ?? "";
     failing = s === "FAILURE" || s === "ERROR";
     running = s === "PENDING" || s === "EXPECTED";
+    none = pr.statusCheckRollup == null;
   }
   const reasons = [
     truthy(pr.isDraft) && "draft",
@@ -207,13 +217,19 @@ export function prHealth(pr: any, expected: string[] = [], viewer: Viewer = null
     pr.reviewDecision === "CHANGES_REQUESTED" && "changes-requested",
   ].filter((r): r is string => typeof r === "string");
   const blocked = reasons.some(blocking);
-  return { verdict: blocked ? "blocked" : reasons.length ? "waiting" : "ready", reasons, ci: failing ? "red" : running || noResult ? "pending" : "green" };
+  return { verdict: blocked ? "blocked" : reasons.length ? "waiting" : "ready", reasons, ci: failing ? "red" : running || noResult ? "pending" : none ? "none" : "green" };
 }
 
-const judgedChecks = (ctx: any[], expected: string[]): any[] => {
-  const live = latestRuns(ctx, expected);
-  return live.some((c) => c?.isRequired === true)
-    ? live.filter((c) => c?.isRequired === true || expected.includes(c?.name ?? c?.context ?? "")) : live;
+// While no posted check reads isRequired, every check is judged; when the base requires contexts (or
+// the project expects some) that have not posted yet, a check outside them whose newest run was
+// CANCELLED reads as not finished, not failed (U3): GitHub cancels a run whose replacement waits in the
+// workflow's concurrency group, and that replacement is not in the rollup until it starts.
+const judgedChecks = (ctx: any[], expected: string[], base: string[]): any[] => {
+  const live = latestRuns(ctx);
+  if (live.some((c) => c?.isRequired === true)) return live.filter((c) => c?.isRequired === true || expected.includes(c?.name ?? c?.context ?? ""));
+  const required = [...base, ...expected];
+  if (!required.length) return live;
+  return live.map((c) => (isCancelled(c) && !required.includes(c.name ?? "") ? { ...c, status: "PENDING", conclusion: null } : c));
 };
 const isFailed = (c: any): boolean => c?.__typename === "CheckRun"
   ? c.status === "COMPLETED" && FAILED_RUN.includes(c.conclusion ?? "")
@@ -225,14 +241,15 @@ const runOf = (c: any): string => String(c?.databaseId ?? c?.createdAt ?? "");
 const nodeCtx = (node: any): any[] => (node?.commits?.nodes ?? [])[0]?.commit?.statusCheckRollup?.contexts?.nodes ?? [];
 const asFailed = (c: any) => ({ name: String(c.name ?? c.context ?? "?"), id: c.databaseId ?? null, run: runOf(c) });
 export function failedChecks(node: any, expected: string[] = []): { name: string; id: number | null; run: string }[] {
-  return judgedChecks(nodeCtx(node), expected).filter(isFailed).map(asFailed);
+  return judgedChecks(nodeCtx(node), expected, baseRequired(node ?? {})).filter(isFailed).map(asFailed);
 }
 // U214: when a required check is what the PR is judged on, the other checks of the head's latest runs
 // that failed (the lanes behind it). Shown in the poke, never news by themselves.
 export function failedLanes(node: any, expected: string[] = []): { name: string; id: number | null; run: string }[] {
-  const ctx = nodeCtx(node), judged = judgedChecks(ctx, expected);
-  if (!latestRuns(ctx, expected).some((c) => c?.isRequired === true)) return [];
-  return latestRuns(ctx, expected).filter((c) => !judged.includes(c) && isFailed(c)).map(asFailed);
+  const ctx = nodeCtx(node), live = latestRuns(ctx);
+  if (!live.some((c) => c?.isRequired === true)) return [];
+  const judged = judgedChecks(ctx, expected, []);
+  return live.filter((c) => !judged.includes(c) && isFailed(c)).map(asFailed);
 }
 
 // The sweep's problem_key: the blocking reasons, `threads:<n>` as `threads`, `answered:<m>` as `answered`.

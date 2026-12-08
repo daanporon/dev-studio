@@ -1,0 +1,79 @@
+{
+  "data": {
+    "repository": {
+      "pullRequest": {
+        "baseRef": {
+          "rules": {
+            "nodes": [
+              {
+                "type": "REQUIRED_STATUS_CHECKS",
+                "parameters": {
+                  "requiredStatusChecks": [
+                    {
+                      "context": "gate"
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "refUpdateRule": null
+        },
+        "commits": {
+          "nodes": [
+            {
+              "commit": {
+                "statusCheckRollup": {
+                  "contexts": {
+                    "nodes": [
+                      {
+                        "__typename": "CheckRun",
+                        "name": "PR Features",
+                        "databaseId": 11,
+                        "status": "COMPLETED",
+                        "conclusion": "CANCELLED",
+                        "isRequired": false
+                      },
+                      {
+                        "__typename": "CheckRun",
+                        "name": "PR Features",
+                        "databaseId": 12,
+                        "status": "COMPLETED",
+                        "conclusion": "SUCCESS",
+                        "isRequired": false
+                      },
+                      {
+                        "__typename": "CheckRun",
+                        "name": "Fix Routing Gate",
+                        "databaseId": 13,
+                        "status": "COMPLETED",
+                        "conclusion": "CANCELLED",
+                        "isRequired": false
+                      },
+                      {
+                        "__typename": "CheckRun",
+                        "name": "Fix Routing Gate",
+                        "databaseId": 14,
+                        "status": "COMPLETED",
+                        "conclusion": "SKIPPED",
+                        "isRequired": false
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "isDraft": false,
+        "mergeStateStatus": "BLOCKED",
+        "mergeable": "MERGEABLE",
+        "reviewDecision": null,
+        "reviewThreads": {
+          "nodes": []
+        },
+        "state": "OPEN"
+      }
+    }
+  }
+}

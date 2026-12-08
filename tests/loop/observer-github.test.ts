@@ -15,7 +15,7 @@ import { repoOf } from "../../bin/loop/settings/projects.ts";
 import * as timers from "../../bin/loop/core/timers.ts";
 import { since } from "../../bin/loop/core/events.ts";
 import { fakeGithub, fromFixture, loadPrs, type FakeGithub } from "../../bin/loop/fakes/github.ts";
-import { buildQuery, carrySince, expectedChecks, FULL_PER_POST, githubObserver, prHealth, problemKey, MAX_INTERVAL_S, MERGE_BACKFILL_S, poll, type Gh, storedDoc } from "../../bin/loop/observers/github.ts";
+import { buildQuery, carrySince, expectedChecks, failedChecks, FULL_PER_POST, githubObserver, prHealth, problemKey, MAX_INTERVAL_S, MERGE_BACKFILL_S, poll, type Gh, storedDoc } from "../../bin/loop/observers/github.ts";
 import { prHealthLine } from "../../bin/lib/lib.ts";
 import type { RestLimit } from "../../bin/loop/io/github-budget.ts";
 
@@ -148,8 +148,8 @@ describe("expected checks", () => {
   });
 
   test("no setting changes nothing, and a light node is not judged", () => {
-    for (const f of ["zero-checks", "expected-skipped", "expected-other-only"]) expect(prHealth(node(f))).toMatchObject({ verdict: "ready", reasons: [], ci: "green" });
-    expect(prHealth(node("expected-cancelled-then-green"))).toMatchObject({ verdict: "blocked", reasons: ["checks-failing"] });
+    for (const f of ["expected-skipped", "expected-other-only"]) expect(prHealth(node(f))).toMatchObject({ verdict: "ready", reasons: [], ci: "green" });
+    expect(prHealth(node("zero-checks"))).toMatchObject({ verdict: "ready", reasons: [], ci: "none" });
     expect(prHealth({ number: 1, state: "OPEN", statusCheckRollup: { state: "SUCCESS" } }, ["tests"])).toMatchObject({ verdict: "ready", reasons: [] });
   });
 
@@ -168,6 +168,57 @@ describe("expected checks", () => {
     expect(reasons(pr(s, "acme/lib#7"))).toBe("required:tests");
     expect(expectedChecks(s, "fx")).toEqual(["tests"]);
     expect(expectedChecks(s, "nope")).toEqual([]);
+  });
+});
+
+// U3: a run GitHub cancelled (a concurrency group, a superseded run) is not a failure to fix, and a PR
+// with no checks reported does not read green.
+describe("cancelled runs and an empty rollup", () => {
+  const node = (f: string) => JSON.parse(readFileSync(join(PR_HEALTH, `${f}.json`), "utf8")).data.repository.pullRequest;
+  const read = (n: any, exp: string[] = []) => { const h = prHealth(n, exp)!; return `${h.verdict}\t${h.reasons.join(",")}\t${h.ci}`; };
+  const run = (name: string, databaseId: number, conclusion: string | null, extra: object = {}) =>
+    ({ __typename: "CheckRun", name, databaseId, status: conclusion ? "COMPLETED" : "IN_PROGRESS", conclusion, isRequired: false, ...extra });
+  const pr = (runs: object[], base: object | null = null) => ({ state: "OPEN", isDraft: false, mergeable: "MERGEABLE", mergeStateStatus: "CLEAN",
+    reviewDecision: null, reviewThreads: { nodes: [] }, baseRef: base, commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes: runs } } } }] } });
+
+  test("cancelled then green of any check, expected or not, is not checks-failing, and no failed check is named", () => {
+    expect(read(node("expected-cancelled-then-green"))).toBe("ready\t\tgreen");
+    expect(failedChecks(node("expected-cancelled-then-green"))).toEqual([]);
+    expect(read(pr([run("PR Features", 1, "CANCELLED"), run("PR Features", 2, "SUCCESS")]))).toBe("ready\t\tgreen");
+    // a newer run still going, or one skipped, supersedes the cancelled one too
+    expect(read(pr([run("PR Features", 1, "CANCELLED"), run("PR Features", 2, null)]))).toBe("waiting\tchecks-running\tpending");
+    expect(read(pr([run("PR Features", 1, "CANCELLED"), run("PR Features", 2, "SKIPPED")]))).toBe("ready\t\tgreen");
+    // the newest run alone is judged: an older failure under a newer green is gone, a newer failure is not
+    expect(read(pr([run("lint", 1, "FAILURE"), run("lint", 2, "SUCCESS")]))).toBe("ready\t\tgreen");
+    expect(read(pr([run("lint", 1, "SUCCESS"), run("lint", 2, "FAILURE")]))).toBe("blocked\tchecks-failing\tred");
+  });
+
+  test("while the required context has not posted, superseded cancelled runs of other checks are not failing (notes 36, 85, 88)", () => {
+    expect(read(node("cancelled-then-green-gate-missing"))).toBe("waiting\trequired:gate\tgreen");
+    expect(failedChecks(node("cancelled-then-green-gate-missing"))).toEqual([]);
+  });
+
+  test("a lone cancelled run of a check the base does not require reads not finished while the required context has not posted", () => {
+    expect(read(node("cancelled-only-gate-missing"))).toBe("waiting\tchecks-running,required:gate\tpending");
+    expect(failedChecks(node("cancelled-only-gate-missing"))).toEqual([]);
+    // a real failure of such a check still reads failing in that window
+    expect(read(node("failing-gate-missing"))).toBe("blocked\tchecks-failing,required:gate\tred");
+    // a lone cancelled run of a required or expected check stays failing: GitHub blocks on it too
+    const gate = { rules: { nodes: [{ type: "REQUIRED_STATUS_CHECKS", parameters: { requiredStatusChecks: [{ context: "gate" }] } }] }, refUpdateRule: null };
+    expect(read(pr([run("gate", 1, "CANCELLED")], gate))).toBe("blocked\tchecks-failing\tred");
+    expect(read(pr([run("tests", 1, "CANCELLED")], gate), ["tests"])).toBe("blocked\tchecks-failing,required:gate\tred");
+    expect(read(pr([run("gate", 1, "CANCELLED", { isRequired: true }), run("other", 2, "CANCELLED")]))).toBe("blocked\tchecks-failing\tred");
+    // with nothing required, there is no window to wait out: a lone cancelled run is failing as GitHub reads it
+    expect(read(pr([run("PR Features", 1, "CANCELLED")]))).toBe("blocked\tchecks-failing\tred");
+  });
+
+  test("an empty rollup is no checks reported (ci none), on a full and a light node, not green", () => {
+    expect(read(node("zero-checks"))).toBe("ready\t\tnone");
+    expect(read(pr([]))).toBe("ready\t\tnone");
+    expect(prHealth({ number: 1, state: "OPEN", statusCheckRollup: null })).toMatchObject({ verdict: "ready", ci: "none" });
+    expect(prHealth({ number: 1, state: "OPEN", statusCheckRollup: { state: "SUCCESS" } })).toMatchObject({ ci: "green" });
+    // with a required context missing it still waits on it
+    expect(read(node("zero-checks"), ["tests"])).toBe("waiting\trequired:tests\tpending");
   });
 });
 

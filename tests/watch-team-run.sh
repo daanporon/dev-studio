@@ -150,6 +150,7 @@ LQR="$TMP/lqrepo"; git init -q "$LQR"; git -C "$LQR" remote add origin https://g
 # a PR line that changes (live gh path: checks go red) re-lists its unit
 cat > "$TMP/ghq" <<'FAKE'
 #!/usr/bin/env bash
+if [ "$GHC" = EMPTY ]; then printf '{"state":"%s","mergeable":"MERGEABLE","statusCheckRollup":[]}' "$GHS"; exit 0; fi
 printf '{"state":"%s","mergeable":"MERGEABLE","statusCheckRollup":[{"conclusion":"%s"}]}' "$GHS" "$GHC"
 FAKE
 chmod +x "$TMP/ghq"
@@ -159,6 +160,9 @@ pq() { GHC="$1" GHS="${2:-OPEN}" DS_GH="$TMP/ghq" HOLDER=term_loop ORCA_TERMINAL
 pq SUCCESS >/dev/null
 has   "unchanged PR: unit counted, not listed"  "$(pq SUCCESS)" "(1 workers, 1 units unchanged"
 has   "checks went red: the unit is listed"     "$(pq FAILURE)" "checks failing"
+emptyq="$(pq EMPTY)"
+has   "an empty rollup: no checks reported (U3)" "$emptyq" "mergeable MERGEABLE, no checks reported (live)"
+hasnt "an empty rollup is not green"            "$emptyq" "checks green"
 printf 'wL\tworking\tL\nwA\tidle\tA\t%s\n' "$(( ($(date +%s) - 1200) * 1000 ))" > "$TMP/states"
 mergedq="$(pq SUCCESS MERGED)"
 has   "live merged PR gets its action row"     "$mergedq" $'‼ merged\tw1\twA\tPR #7 MERGED\tthe loop has not marked it done yet: it does on its next PR read; if this stays after a tick, mark it done (refused until the loop has read the merge), and it retires the Builder'
