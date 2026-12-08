@@ -226,3 +226,13 @@ run("a role being saved is not offered for discard", async (p) => {
   await p.click(p.$("#settings .set-close"));
   expect([p.asked, p.$("#settings")]).toEqual([[], null]);
 });
+
+run("an edit made while a role saves still asks", async (p) => {
+  await editRole(p);
+  p.w.fetch = () => new Promise(() => {});
+  await p.click(p.$("#settings .rt-save button"));
+  const spawn = p.$("#settings .role-head select");
+  spawn.value = "elevate"; spawn.dispatchEvent(new p.w.Event("change", { bubbles: true })); await tick();
+  await p.click(p.$("#settings .set-close"));
+  expect([p.asked, !!p.$("#settings")]).toEqual([[ASK], true]);
+});

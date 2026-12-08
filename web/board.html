@@ -5801,9 +5801,11 @@ function RolesTab({ project, toast, dirtyRef }) {
   const [data, setData] = useState(null);
   const [draft, setDraft] = useState({});     // role -> edited fields not yet saved
   const [msg, setMsg] = useState({});         // role -> error text
-  const [busy, setBusy] = useState({});       // role -> true while its save waits on the loop
+  const [busy, setBusy] = useState({});       // role -> the draft being saved, while it waits on the loop
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
+  const draftRef = useRef(draft);   // the latest draft, for a save that answers later
+  draftRef.current = draft;
   const load = async () => {
     try {
       const r = await fetch("api/roles?project=" + encodeURIComponent(project), { cache: "no-store" });
@@ -5814,7 +5816,7 @@ function RolesTab({ project, toast, dirtyRef }) {
   };
   useEffect(() => { load(); }, [project]);
   // Edited roles live here only, so App asks before this section or Settings is left (settings-screen-layout-redesign U5).
-  const unsaved = Object.keys(draft).filter((r) => !busy[r]).length;   // a row being saved is already filed
+  const unsaved = Object.keys(draft).filter((r) => busy[r] !== draft[r]).length;   // what a save has filed is not at risk; a newer edit is
   if (dirtyRef) dirtyRef.current = unsaved;
   useEffect(() => () => { if (dirtyRef) dirtyRef.current = 0; }, []);
   useUnloadPrompt(unsaved > 0);
@@ -5848,11 +5850,13 @@ function RolesTab({ project, toast, dirtyRef }) {
     if (savingRef.current) return;
     savingRef.current = true; setSaving(true);
     const rows = dirtyRoles.filter((x) => !rowBad(rowOf(x))).map((x) => ({ role: x.role, body: bodyOf(rowOf(x)) }));
-    setBusy(Object.fromEntries(rows.map((r) => [r.role, true])));
+    const filed = Object.fromEntries(rows.map((r) => [r.role, draft[r.role]]));
+    setBusy(filed);
     try {
       const { ok, failed } = await saveRoleRows(rows, postOne, refusal, (role, err) => {
         setBusy((b) => { const n = { ...b }; delete n[role]; return n; });
-        if (err) setMsg((m) => ({ ...m, [role]: err })); else clearRow(role);
+        if (err) setMsg((m) => ({ ...m, [role]: err }));
+        else if (draftRef.current[role] === filed[role]) clearRow(role);   // edited again meanwhile: the newer draft stays
       });
       say(ok + " saved" + (failed.length ? ", failed: " + failed.join(", ") : " — applies at the next start"));
       load();
