@@ -26,7 +26,7 @@ export function coveredPorts(db: Db, project: string, squad: string): Set<number
     .all(project, squad) as { url: string; ports: string | null; gone_at: number | null }[];
   for (const r of rows) {
     const t = target(String(r.url));
-    // A `down` row's URL port is what stopped answering: a server back on it is told again, unless `--ports` lists it.
+    // A `down` row's URL port is what stopped answering, so only `--ports` still covers it (once per member still holds).
     if (t && r.gone_at === null) out.add(t.port);
     let ps: unknown = [];
     try { ps = JSON.parse(r.ports ?? "[]"); } catch { /* unreadable: none */ }
