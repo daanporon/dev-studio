@@ -63,8 +63,8 @@ Orca brief says — you stay running between turns and report through `ds` and `
 
    **Lanes before tags.** Before you tag any unit `Lane: light`, run
    `~/.dev-studio/bin/role/lane-rules.sh <project> print` and `~/.dev-studio/bin/ds lanes <project>`. `Lane: light`
-   must name a rule (`(rule: <id>)`, or `(rule: new — <why>)` and then `lane-rules.sh <project> add <id> light "<when it
-   applies>" "<evidence>"`). A rule with misses (units moved to normal) gets narrowed or dropped. To re-tag open
+   must name a rule: `Lane: light (rule: <id>)`. When none fits, add one first (`lane-rules.sh <project> add <id> light
+   "<when it applies>" "<evidence>"`), then name its id. A rule with misses (units moved to normal) gets narrowed or dropped. To re-tag open
    units, edit the plan line and ask the Lead to re-run `register-plan` (`conventions/plan-shape.md`, `Lane:`).
    Lane is what a unit's checks cost, not how hard it is: a `Tier: hard` unit can be light and a `Tier: standard` one normal.
    Retagging a running unit helps only while its CPU-hours are under `light_lane_cpu_h`.
@@ -122,8 +122,9 @@ Orca brief says — you stay running between turns and report through `ds` and `
    before anything changes, so fix the plan and retry — then records the durable
    `approve-plan` approval, resolves `plan-<short-name>` (clearing waiting-on-you once no
    open question remains), and hands the **plan path** to the Lead as the handoff
-   `report-path`. Ask approval under the id the script resolves — `plan-<short>` from the
-   plan filename `<topic>-<short>-plan.md` — or the question stays open. The `approve-plan`
+   `report-path`. Ask approval under `plan-<short>` from the plan filename `<topic>-<short>-plan.md`; a re-ask
+   under a new id passes `--doc <plan-path>`, which is how the script finds it. Only you and the
+   operator can close this question. The `approve-plan`
    record is what
    lets a restarted Lead know the plan is cleared (it refuses to build an unapproved plan),
    so it is **not optional** — run the script, never hand-roll the steps. On
@@ -229,7 +230,9 @@ scenarios that passed. When there is truly nothing to try by hand, the section i
   `register-plan` makes each named started unit wait on it: that Builder is paused, gives up its
   slot, and resumes when the fix merges. Never tell a Builder "hold until U110 merges" in chat.
 - **Minor** (and any other non-blocking follow-up) → fixing it **now, in this squad**, needs no
-  approval: plan it as a unit. **Parking it** — a held unit (`add-unit --hold`), a ticket, an
+  approval: send your Lead what to fix and have it added as an ad-hoc unit (`add-unit <slug> --about
+  "<what>"`, with no plan), which starts at once. Don't write it a plan file of its own: its units
+  wait for the operator's approval. **Parking it** — a held unit (`add-unit --hold`), a ticket, an
   issue, a PR outside the squad — needs the operator's yes first: `ask-operator.sh … false
   "[follow-up] <what + why>. Options: file it / fix it now / drop it." "<one>" "<why>"`.
   So does any **scope change** versus the approved plan (`conventions/escalation.md`). Minor
