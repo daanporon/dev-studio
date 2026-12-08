@@ -68,7 +68,7 @@ export const REQUESTS = {
   "finish-unit": replay,
   // `text` (+ `enter`): typed as is (a digit answers a picker). `keys` (board chat U19): named keys pressed
   // with no Enter added, even while the member works (an Escape stops it); `via` "board".
-  keys: obj({ text: opt(str), enter: opt(bool), keys: opt(arr(str)), via: opt(str) }),
+  keys: obj({ text: opt(str), enter: opt(bool), keys: opt(arr(str)), via: opt(str), draft: opt(str) }),
   lavish: obj({ port: either(num, str) }),
   "config-undo": obj({ file: str, key: str, history: num }),
   "settings-import": obj({ text: opt(str), from: opt(str), name: opt(str), picks: arr(any) }),

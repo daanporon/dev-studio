@@ -490,6 +490,7 @@ async function feedbackPost(req: Request) {
 // (contract.ts KEYS, or one digit or lowercase letter) in the member's terminal with no Enter added; the
 // loop presses them even while the member works (fulfil/keys.ts), so Escape stops a turn and Up/Down/Enter
 // or a digit picks in a menu. 409 for a paused member and while an earlier press for it is still open.
+// With `draft` (the chat's Clear button, one C-c) the loop presses only while that text is still at the prompt.
 async function keysPost(req: Request) {
   const pr = await readPost(req);
   if ("r" in pr) return pr.r;
@@ -498,11 +499,14 @@ async function keysPost(req: Request) {
   const keys = pr.b.keys;
   if (!Array.isArray(keys) || !keys.length || keys.length > KEYS_MAX || !keys.every(keyOk))
     return json(400, { error: `keys: 1 to ${KEYS_MAX} of ${KEYS.join(", ")}, or one digit or lowercase letter` });
+  const draft = pr.b.draft;
+  if (draft !== undefined && (typeof draft !== "string" || !draft || draft.length > 500 || keys.join() !== "C-c"))
+    return json(400, { error: "draft: the text at the prompt, with keys [\"C-c\"] only" });
   return write((s) => {
     const m = chatMember(s, t.project, t.topic, t.wt) ?? no(404, noMember(t));
     if (t.topic !== "_studio" && paused(s, m as { project: string })) no(409, "this member is paused or resuming");
     if (one(s, "SELECT id FROM requests WHERE kind = 'keys' AND project = ? AND member = ? AND done_at IS NULL", t.project, t.wt)) no(409, "an earlier key press is still on its way");
-    return board(s, "keys", { keys, via: "board" }, { project: t.project, squad: t.topic, member: t.wt });
+    return board(s, "keys", { keys, via: "board", ...(draft === undefined ? {} : { draft }) }, { project: t.project, squad: t.topic, member: t.wt });
   });
 }
 

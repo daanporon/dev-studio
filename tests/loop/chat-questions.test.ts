@@ -84,3 +84,21 @@ test("chatJson's screen carries the menu's prompt and options beside the count",
   const b = chatJson({ project: "demo", topic: "sq", wt: BUILDER }, d) as any;
   expect(b.screen).toMatchObject({ menu: 2, prompt: ["Do you want to proceed?"], options: ["Yes", "No"] });
 });
+
+test("chatJson shows the text left at the prompt while a send waits or the newest one failed on it", () => {
+  const d = seed([]);
+  const s = open(d); stores.push(s);
+  s.db.run("INSERT INTO observed_workers (project, wt, state, tail, observed_at) VALUES ('demo', ?, 'idle', ?, 1)", [BUILDER, "│ ❯ half typed │\n"]);
+  const draft = () => (chatJson({ project: "demo", topic: "sq", wt: BUILDER }, d) as any).draft;
+  const send = (result: object, done: number | null) => {
+    const id = Number(s.request("chat", { text: "hi", via: "board" }, { project: "demo", squad: "sq", member: BUILDER }).row.id);
+    s.db.run("UPDATE requests SET result = ?, done_at = ? WHERE id = ?", [JSON.stringify(result), done, id]);
+  };
+  expect(draft()).toBeNull();
+  send({ state: "queued", why: "text at the prompt" }, null);
+  expect(draft()).toBe("half typed");
+  s.db.run("UPDATE requests SET result = ?, done_at = 2", [JSON.stringify({ ok: false, error: "never ready: text at the prompt" })]);
+  expect(draft()).toBe("half typed");
+  send({ state: "queued", why: "working" }, null);
+  expect(draft()).toBeNull();
+});

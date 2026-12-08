@@ -1365,6 +1365,16 @@ eq "keys: an unknown member is 404"    "$(post -H "$O" -H "$CT" -d "$(kbody nope
 eq "keys: a paused member is 409"      "$(post -H "$O" -H "$CT" -d "$(kbody wResearcher '["Escape"]')" "$K")" "409"
 eq "keys: foreign Origin is 403"       "$(post -H 'Origin: http://evil.example' -H "$CT" -d "$(kbody wTh '["Escape"]')" "$K")" "403"
 eq "keys: no refused POST wrote a row" "$(krows)$((K0 + 3))" "$K1$K1"
+dbody(){ kbody wTh "$1" | jq -c --argjson d "$2" '. + {draft: $d}'; }
+eq "keys: a Clear (C-c with a draft) is 202" "$(post -H "$O" -H "$CT" -d "$(dbody '["C-c"]' '"half typed"')" "$K")" "202"
+eq "keys: its row carries the draft"   "$(reqrow "$(rid)" | jq -r '.payload.draft')" "half typed"
+dbw "UPDATE requests SET done_at = 1 WHERE kind = 'keys' AND done_at IS NULL"
+K2=$(krows)
+eq "keys: a draft with another key is 400" "$(post -H "$O" -H "$CT" -d "$(dbody '["Escape"]' '"x"')" "$K")" "400"
+eq "keys: an empty draft is 400"       "$(post -H "$O" -H "$CT" -d "$(dbody '["C-c"]' '""')" "$K")" "400"
+eq "keys: a numeric draft is 400"      "$(post -H "$O" -H "$CT" -d "$(dbody '["C-c"]' '5')" "$K")" "400"
+eq "keys: a 501-character draft is 400" "$(post -H "$O" -H "$CT" -d "$(dbody '["C-c"]' "\"$(printf '%0501d' 0)\"")" "$K")" "400"
+eq "keys: no refused draft wrote a row" "$(krows)" "$K2"
 eq "chat: no screen read yet is null"  "$(cq ans wTh)$(jq -c '.screen' "$TMP/chat.out")" "200null"
 dbw "UPDATE observed_workers SET tail = 'Pick one:' || char(10) || '❯ 1. Yes', tail_at = CAST(strftime('%s','now') AS INTEGER) - 3 WHERE project = '$LBL' AND wt = 'wTh'"
 jt "chat: the screen read with its age" <(cq ans wTh >/dev/null; cat "$TMP/chat.out") '.screen.tail == "Pick one:\n❯ 1. Yes" and .screen.age_s >= 3 and .screen.age_s < 60 and .screen.at > 0'

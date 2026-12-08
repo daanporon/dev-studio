@@ -47,7 +47,8 @@ first. In short:
   lavish -g` (also run by `bin/host/install-skills.sh`). It needs Node.js (on a Mac: `brew install node`). No other setup — the CLI runs on demand
   via `npx -y lavish-axi`, and **Lavish picks its own network binding**: loopback, or this
   machine's Tailscale address when it detects a tailnet (phone-ready MagicDNS link). It's
-  optional — without it the Thinker just uses inline plan approval. A review page on the board
+  optional — without it the Thinker just uses inline plan approval. Answer a plan question `lavish`
+  and the Thinker asks it again once the page is ready, with its link on the card. A review page on the board
   opens the session while it is still there and the page itself otherwise, and "Open in Lavish" on
   that page starts the session again. Pages and their files live in
   `state/<label>/pages/<topic>/` (the Studio's in `pages/_studio/`), not the worktree, whose
@@ -936,7 +937,9 @@ its screen tail) and your recent chats with where each one is: `queued` (with wh
 characters; Shift+Enter starts a new line, as Enter does on a touch screen) and Send: the loop types
 `dev-studio board, the operator says: <text>`, all its lines whole, into that member's own terminal once it sits idle at an empty prompt, never while
 it is paused. A queued chat shows **Cancel** (it asks for an OK first; a cancelled chat's **Edit**
-puts its text back) and, on the member's oldest waiting chat, **Send now**. A chat to a Builder, Tester, Reviewer or Researcher also lands in the
+puts its text back) and, on the member's oldest waiting chat, **Send now**. When a chat waits or failed because
+text is left at the member's prompt (an Enter that did not land, or something half typed there), the panel shows that
+text with a **Clear** button: it presses Ctrl-C there, only while the same text is still at the prompt. A chat to a Builder, Tester, Reviewer or Researcher also lands in the
 squad's `crew-chat.md`, so its Lead sees it on its next tick. The panel reads
 `GET /api/chat` every 3 s while open; `board.json` carries no turns.
 
