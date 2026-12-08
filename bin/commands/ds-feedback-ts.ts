@@ -21,7 +21,7 @@ export async function run(argv: string[]): Promise<number> {
   // A flag or a lone word (`--help`, `list`) is a mistyped command, not a note: store nothing.
   const lone = argv.length === 1 && !/\s/.test(argv[0].trim());
   if (argv[0].startsWith("-") || lone) {
-    const out = USAGE + "nothing was stored; a note is more than one word. Read the notes with: bin/ds feedback list\n";
+    const out = USAGE + "nothing was stored; a note is more than one word and does not start with `-`. Read the notes with: bin/ds feedback list\n";
     if (argv[0] === "--help" || argv[0] === "-h") { writeOut(out); return 0; }
     writeErr(out); return 2;
   }
