@@ -55,8 +55,8 @@ function rig(grants: object[] = [grant()]) {
     }
   };
   const tick = async (at = T) => { observe(); await loop.tick(at); await act.drain(); };
-  const answer = async (p: string, said: string, at = T) => {
-    const { row } = s.requestAny("dismiss", { id: String(board(p)[0].id), answer: said }, { project: p, by: "board" });
+  const answer = async (p: string, said: string, at = T, by = "board") => {
+    const { row } = s.requestAny("dismiss", { id: String(board(p)[0].id), answer: said }, { project: p, by });
     await tick(at);
     return JSON.parse(String((s.db.query("SELECT result FROM requests WHERE id = ?").get(row.id) as Row).result)) as Row;
   };
@@ -113,6 +113,13 @@ describe("reset card", () => {
     expect(r.count()).toEqual([0, 0]);
   });
 
+  test("a Use now answered over MCP is recorded as that client", async () => {
+    const r = rig();
+    await r.tick();
+    await r.answer("fx", USE_NOW, T, "mcp:hermes");
+    expect(resets(r.s)[0]).toMatchObject({ requested_by: "mcp:hermes" });
+  });
+
   test("Use now is refused while a use is open", async () => {
     const r = rig();
     await r.tick();
@@ -137,7 +144,9 @@ describe("reset card", () => {
     const r = rig();
     await r.tick();
     r.report([], "unknown");
-    expect(String((await r.answer("fx", USE_NOW)).reset_refused)).toContain("cannot be read");
+    const out = await r.answer("fx", USE_NOW);
+    expect(String(out.reset_refused)).toContain("cannot be read");
+    expect(out.kept).toBe(r.board("fx")[0].id);
     expect(r.count()).toEqual([1, 1]);
     expect(await r.answer("fx", SKIP, T + 60)).toMatchObject({ reset_skipped: "g1" });
     r.report([grant()]);

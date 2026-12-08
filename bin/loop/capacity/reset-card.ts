@@ -63,8 +63,8 @@ export function cardGrant(doc: unknown): CardGrant | null {
     ? { agent: r.agent, account: r.account, grant: r.grant, use_by: r.use_by } : null;
 }
 
-/** Acts on a card's answer for the board of `project`; the result goes into the dismiss request's (the board toasts it). */
-export function answerReset(store: Store, project: string, c: CardGrant, said: string, now: number): Record<string, unknown> {
+/** Acts on a card's answer for the board of `project`; `by` is who answered (`board`, `mcp:<client>`). The result goes into the dismiss request's (the board toasts it). */
+export function answerReset(store: Store, project: string, c: CardGrant, said: string, by: string, now: number): Record<string, unknown> {
   const use = said === USE_NOW.toLowerCase();
   if (!use && said !== SKIP.toLowerCase()) return {};
   return store.tx(() => {
@@ -79,7 +79,7 @@ export function answerReset(store: Store, project: string, c: CardGrant, said: s
     const why = gone ?? canUse(store, c.agent, c.account, c.grant);
     if (why) return { reset_refused: why };
     const key = crypto.randomUUID();
-    const { row } = store.requestAny("account-reset", { agent: c.agent, account: c.account, grant: c.grant, key }, { project, by: "board", key });
+    const { row } = store.requestAny("account-reset", { agent: c.agent, account: c.account, grant: c.grant, key }, { project, by, key });
     setPressed(store, c.agent, c.account, c.grant, now);
     return { reset_request: Number(row.id), ...(paused(store, { project }) ? { reset_queued: true } : {}) };
   });

@@ -413,7 +413,7 @@ const studio: Fulfiller = {
       // A Use now that cannot be checked leaves the card up, to answer again.
       const blind = reset && said === USE_NOW.toLowerCase() ? unreadable(store, reset, at) : null;
       if (blind) {
-        finishRequest(store, a, { ok: true, reset_refused: blind }, at);
+        finishRequest(store, a, { ok: true, reset_refused: blind, kept: p.id }, at);
         return { done: true };
       }
       const o = await spawn([join(ROOT, "bin", "lib", "alerts.sh"), join(store.root, a.project, "alerts.json"), "resolve", p.id], {}, 30_000);
@@ -422,7 +422,8 @@ const studio: Fulfiller = {
       const acct = credits ? setAccountEnabled(store, { ...credits, by: "board" }, at) : null;
       if (loggedIn) clearLogin(store, loggedIn.agent, loggedIn.account, "board", at);
       // expiring-reset-auto-use U2: a reset card answered Use now or Skip (reset-card.ts).
-      const resetDone = reset ? answerReset(store, a.project, reset, said, at) : {};
+      const answeredBy = reset ? String(store.get("requests", { id: p.request })?.requested_by || "board") : "board";
+      const resetDone = reset ? answerReset(store, a.project, reset, said, answeredBy, at) : {};
       // U3: the move-up card (fields.move_up, limits.ts backUp) records its own approval, so neither path clears the other's.
       if (askMove) store.fact("studio_move_approved", [{ table: "episodes", key: { project: a.project, subject: MOVE, kind: moveUp ? "studio:up-approved" : "studio:approved" },
         set: { episode_key: p.id, state: "approved", started_at: at, ended_at: null, source: "board", observed_at: at } }], { project: a.project, squad: "_studio", payload: { alert: p.id, ...(moveUp ? { why: "back-up" } : {}) } });
