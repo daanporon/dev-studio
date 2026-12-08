@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { canUse, setSkip } from "../../bin/loop/capacity/reset-expiry.ts";
 import { LoopActuator } from "../../bin/loop/core/actuator.ts";
 import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
+import { pause } from "../../bin/loop/pause/pause.ts";
 import { setHostKey } from "../../bin/loop/settings/host-settings.ts";
 import { Loop } from "../../bin/loop/core/tick.ts";
 import { FakeBackend as FakeOrca } from "../../bin/loop/fakes/orca.ts";
@@ -92,6 +93,26 @@ describe("reset-expiry", () => {
     expect(canUse(r.s, "claude", "acc1", "g1")).toContain("already in progress");
     expiry.run({ store: r.s, project: "", tick: 1, now: T, fired: [], poked: new Set() });
     expect(requests(r.s).length).toBe(1);
+  });
+
+  test("a press held by a paused project does not hold the auto-use; one on a running project does", async () => {
+    const press = (s: Store) => s.requestAny("account-reset", { agent: "claude", account: "acc1", grant: "g1", key: "held" }, { project: "fx", by: "board", key: "held" });
+    const held = rig();
+    press(held.s);
+    held.s.upsert("projects", { label: "fx" }, { observed_at: T });
+    pause(held.s, { scope: "project", project: "fx" }, {}, T);
+    await held.tick();
+    await held.tick(T + 60);
+    const loop = requests(held.s).filter((q) => q.requested_by === "loop");
+    expect(loop.length).toBe(1);
+    expect(loop[0].key).not.toBe("held");
+    expect(held.uses()).toBe(1);   // the loop's own; the held press waits for Resume
+    expect(canUse(held.s, "claude", "acc1", "g1")).toContain("already in progress");   // the button's rules are unchanged
+
+    const running = rig();
+    press(running.s);
+    expiry.run({ store: running.s, project: "", tick: 1, now: T, fired: [], poked: new Set() });
+    expect(requests(running.s).map((q) => q.requested_by)).toEqual(["board"]);
   });
 
   test("the setting at 0 turns it off, and a larger one widens the window", async () => {

@@ -3,6 +3,7 @@
 // loop uses one (`use_by − reset_auto_use_h`), the operator's per-grant skip, and the Use button's rules
 // (`canUse`). The loop's side is reconcilers/reset-expiry.ts.
 import type { Store } from "../core/store.ts";
+import { paused } from "../pause/pause.ts";
 import { limitInt } from "../settings/limits.ts";
 
 export type Grant = { id: string; label: string; left: number; use_by: number | null; usable_now: boolean };
@@ -56,13 +57,15 @@ export function setSkip(store: Store, agent: string, account: string, grant: str
     : { state: "closed", ended_at: now, source: "loop", observed_at: now });
 }
 
-/** The Use button's rules (board-server.ts accountResetPost): why this grant cannot be used now, or null. */
-export function canUse(store: Store, agent: string, account: string, grant: string): string | null {
+/** The Use button's rules (board-server.ts accountResetPost): why this grant cannot be used now, or null.
+ *  `pastHeld` (the auto-use): a press a paused project holds does not count, as it may outlast the grant. */
+export function canUse(store: Store, agent: string, account: string, grant: string, opts: { pastHeld?: boolean } = {}): string | null {
   const g = grantOf(store, agent, account, grant);
   if (!g) return `${agent}:${account} has no grant ${grant}`;
   if (g.left <= 0) return `grant ${grant} of ${agent}:${account} has none left`;
   if (!g.usable_now) return `grant ${grant} of ${agent}:${account} is not usable now`;
-  const open = store.db.query("SELECT id FROM requests WHERE kind = 'account-reset' AND done_at IS NULL AND json_extract(payload, '$.agent') = ? AND json_extract(payload, '$.account') = ?")
-    .get(agent, account) as { id: number } | null;
+  const rows = store.db.query("SELECT id, project FROM requests WHERE kind = 'account-reset' AND done_at IS NULL AND json_extract(payload, '$.agent') = ? AND json_extract(payload, '$.account') = ?")
+    .all(agent, account) as { id: number; project: string | null }[];
+  const open = rows.find((r) => !(opts.pastHeld && r.project && paused(store, { project: r.project })));
   return open ? `a reset of ${agent}:${account} is already in progress (request #${open.id})` : null;
 }
