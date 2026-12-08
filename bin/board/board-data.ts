@@ -67,6 +67,7 @@ import { LVL, levelOf, machineCadence, machineLevels, machineStale, sampleState,
 import { CAT_SQL, NOISE, catList, catWhere, sqlList as kindList } from "./event-cats.ts";
 import { CHAT_FILE_NAME, chatFileKind, chatFilePath, chatFileUrl } from "../loop/chat/files.ts";
 import { feedbackOn, feedbackRepo } from "../loop/feedback/post.ts";
+import { FEEDBACK_OPEN_STATES } from "../loop/core/kinds.ts";
 import { reviewOn, reviewState } from "../loop/squad/self-review.ts";
 import { SCHEDULE_EVENT as REVIEW_SCHEDULE_EVENT, settings as reviewSettings } from "../loop/reconcilers/self-review.ts";
 import { DEFAULT_BACKEND, PROVIDER_SETTINGS, defaultProvider, isBackend } from "../backend/registry.ts";
@@ -3026,7 +3027,7 @@ export function brakeText(br: any): string | null {
 // the drafts waiting for review (`blocked` of them with a leak hit) and the notes by state. Host-wide, so a
 // project board shows the same numbers; an older loop.db without the tables reads as none.
 export function feedbackSummary(db: Db | null, project = "") {
-  const none = { on: false, switch: false, repo: null as string | null, review: 0, blocked: 0, notes: 0, new: 0, drafted: 0, filed: 0, fixed: 0, closed: 0, dismissed: 0 };
+  const none = { on: false, switch: false, repo: null as string | null, review: 0, blocked: 0, notes: 0, open: 0, new: 0, drafted: 0, planned: 0, project_only: 0, already_fixed: 0, filed: 0, fixed: 0, closed: 0, dismissed: 0 };
   if (!db) return none;
   try {
     const repo = feedbackRepo(db.s), sw = feedbackOn(db.s, project);
@@ -3034,7 +3035,8 @@ export function feedbackSummary(db: Db | null, project = "") {
     const by: Record<string, number> = {};
     for (const r of db.all("SELECT state, COUNT(*) AS n FROM feedback_notes GROUP BY state")) by[String(r.state)] = Number(r.n);
     const sum = Object.values(by).reduce((a, b) => a + b, 0);
-    return { on: sw && repo != null, switch: sw, repo, review: Number(d?.n ?? 0), blocked: Number(d?.b ?? 0), notes: sum, new: by.new ?? 0, drafted: by.drafted ?? 0,
+    return { on: sw && repo != null, switch: sw, repo, review: Number(d?.n ?? 0), blocked: Number(d?.b ?? 0), notes: sum, open: FEEDBACK_OPEN_STATES.reduce((a, s) => a + (by[s] ?? 0), 0),
+      new: by.new ?? 0, drafted: by.drafted ?? 0, planned: by.planned ?? 0, project_only: by["project-only"] ?? 0, already_fixed: by["already-fixed"] ?? 0,
       filed: by.filed ?? 0, fixed: by.fixed ?? 0, closed: by.closed ?? 0, dismissed: by.dismissed ?? 0 };
   } catch { return none; }
 }
@@ -3042,19 +3044,20 @@ export function feedbackLine(f: ReturnType<typeof feedbackSummary> | undefined):
   if (!f || (!f.on && f.notes === 0)) return null;
   const head = f.on ? `${f.review} draft${f.review === 1 ? "" : "s"} to review${f.blocked ? ` (${f.blocked} blocked by the leak check)` : ""}`
     : f.switch ? "on, but this checkout's origin is not a GitHub repo (set feedback_repo with ds config)" : "off (turn Feedback on in Settings → Feedback)";
-  return `FEEDBACK  ${head} · notes: ${f.notes} (${f.new} new, ${f.drafted} drafted, ${f.filed} filed, ${f.fixed} fixed, ${f.closed} closed, ${f.dismissed} dismissed)`;
+  return `FEEDBACK  ${head} · notes: ${f.open} open of ${f.notes} (${f.new} new, ${f.drafted} drafted, ${f.planned} planned, ${f.project_only} project-only, ${f.already_fixed} already fixed, ${f.filed} filed, ${f.fixed} fixed, ${f.closed} closed, ${f.dismissed} dismissed)`;
 }
 
 // GET /api/feedback: what the Feedback panel shows. `review` = drafts in review (or posting) with the notes they
-// came from, `filed` = drafts already sent (newest 100), `notes` = every note, newest first (at most 500), each
-// with its draft's issue when it has one. null: no loop.db.
+// came from, `filed` = drafts already sent (newest 100), `notes` = every note, newest first (at most 500, open ones
+// kept before closed ones), each with its draft's issue when it has one. null: no loop.db.
 export function feedbackJson(root = stateRoot(), project = "") {
   return withDb((db) => {
-    const notes = db.all(`SELECT n.id, n.project, n.squad, n.role, n.text, n.source, n.state, n.draft_id, n.evidence, n.reason, n.at,
-        d.issue, d.url, d.fix_pr, d.fix_here FROM feedback_notes n LEFT JOIN feedback_drafts d ON d.id = n.draft_id ORDER BY n.id DESC LIMIT 500`)
+    const notes = db.all(`SELECT n.*, d.issue, d.url, d.fix_pr, d.fix_here FROM feedback_notes n LEFT JOIN feedback_drafts d ON d.id = n.draft_id
+        ORDER BY n.state IN (${FEEDBACK_OPEN_STATES.map((s) => `'${s}'`).join(", ")}) DESC, n.id DESC LIMIT 500`)
       .map((r) => ({ id: Number(r.id), project: String(r.project), squad: r.squad as string | null, role: r.role as string | null, text: String(r.text), source: String(r.source),
-        state: String(r.state), draft: r.draft_id == null ? null : Number(r.draft_id), evidence: r.evidence as string | null, reason: r.reason as string | null, at: Number(r.at),
-        issue: r.issue == null ? null : Number(r.issue), url: r.url as string | null, fix_pr: r.fix_pr == null ? null : Number(r.fix_pr), fix_here: r.fix_here === 1 }));
+        state: String(r.state), draft: r.draft_id == null ? null : Number(r.draft_id), evidence: r.evidence as string | null, reason: r.reason as string | null, planned_in: (r.planned_in ?? null) as string | null, at: Number(r.at),
+        issue: r.issue == null ? null : Number(r.issue), url: r.url as string | null, fix_pr: r.fix_pr == null ? null : Number(r.fix_pr), fix_here: r.fix_here === 1 }))
+      .sort((a, b) => b.id - a.id);
     const draft = (r: Row) => ({ id: Number(r.id), kind: String(r.kind), title: r.title as string | null, body: String(r.body), area: r.area as string | null, label: r.label as string | null,
       target: r.target == null ? null : Number(r.target), evidence: r.evidence as string | null, checked_at: r.checked_at as string | null, leak: String(r.leak), leak_why: r.leak_why as string | null,
       state: String(r.state), reason: r.reason as string | null, repo: r.repo as string | null, issue: r.issue == null ? null : Number(r.issue), url: r.url as string | null,

@@ -170,6 +170,8 @@ export function payloadOf<K extends ActionKind>(a: { kind: string; payload?: unk
 // A ds-feedback note's states (feedback_notes.state) and a draft's (feedback_drafts.state); the
 // tables' CHECKs list the same words.
 export const FEEDBACK_NOTE_STATES = ["new", "drafted", "project-only", "already-fixed", "planned", "filed", "fixed", "closed", "dismissed"] as const;
+// The notes still waiting for work: what the board's Feedback panel and FEEDBACK line call open.
+export const FEEDBACK_OPEN_STATES = ["new", "drafted", "planned"] as const;
 // dev-studio-self-improvement-loop U2: the verdicts `ds feedback triage --as` writes (migration 0072 adds `planned`).
 export const FEEDBACK_TRIAGE_STATES = ["already-fixed", "project-only", "planned", "fixed", "dismissed"] as const;
 export type FeedbackTriageState = (typeof FEEDBACK_TRIAGE_STATES)[number];

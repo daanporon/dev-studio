@@ -5120,10 +5120,12 @@ function ChangeNote({ c, busy, onUndo }) {
 // with the notes it came from, local text marked "not sent"), every note with its state, and the filed issues.
 // Each button files one request through POST api/feedback; nothing reaches GitHub until Post is pressed.
 const FB_TABS = [["notes", "Notes"], ["review", "To review"], ["filed", "Filed"]];
-const FB_FILTERS = [["all", "All"], ["open", "Not filed"], ["dismissed", "Dismissed"]];
+const FB_FILTERS = [["open", "Open"], ["all", "All"], ["dismissed", "Dismissed"]];
+const FB_OPEN = ["new", "drafted", "planned"];   // kinds.ts FEEDBACK_OPEN_STATES
 function fbNoteState(n) {
   if (n.state === "filed") return "filed" + (n.issue != null ? " #" + n.issue : "");
   if (n.state === "fixed") return "fixed" + (n.fix_pr != null ? " in #" + n.fix_pr : "") + (n.fix_here ? " · in your version" : "");
+  if (n.state === "planned") return "planned" + (n.planned_in ? " in " + n.planned_in : "");
   return n.state === "already-fixed" ? "already fixed" : n.state;
 }
 const fbLeak = (d) => d.leak === "blocked" ? "leak check: blocked" + (d.leak_why ? " (" + d.leak_why + ")" : "") : d.leak === "ok" ? "leak check: passed" : "leak check: not run yet";
@@ -5135,7 +5137,7 @@ function FeedbackPanel({ summary, project, toast, onClose }) {
   const [edit, setEdit] = useState(null);         // {id, title, body}: the draft being edited
   const [target, setTarget] = useState({});       // draft id -> the issue number typed for Add to #N
   const [why, setWhy] = useState({});             // note id -> the optional dismiss reason
-  const [filter, setFilter] = useState("all");
+  const [filter, setFilter] = useState("open");
   const [busy, setBusy] = useState("");
   const load = () => fetch("api/feedback").then((r) => r.json().then((b) => { if (!r.ok) throw new Error(b.error || "HTTP " + r.status); setData(b); setErr(""); })).catch((e) => setErr(String(e.message || e)));
   useEffect(() => { load(); const t = setInterval(load, 5000); return () => clearInterval(t); }, []);
@@ -5168,7 +5170,7 @@ function FeedbackPanel({ summary, project, toast, onClose }) {
         <button class="btn sm fb-addto" disabled=${!!busy || !on || !/^#?\d+$/.test(target[d.id] || "")} title="Post this as a comment on that open issue instead"
           onClick=${() => act("add" + d.id, { action: "add-to", draft: d.id, target: Number(String(target[d.id]).replace("#", "")) }, "adding draft " + d.id + " to #" + String(target[d.id]).replace("#", ""))}>Add to #N</button></div>`}
   </div>`;
-  const notes = (data && data.notes || []).filter((n) => filter === "all" || (filter === "dismissed" ? n.state === "dismissed" : !["filed", "fixed", "closed", "dismissed"].includes(n.state)));
+  const notes = (data && data.notes || []).filter((n) => filter === "all" || (filter === "dismissed" ? n.state === "dismissed" : FB_OPEN.includes(n.state)));
   const noteRow = (n) => html`<div class="fb-note-row" key=${n.id}>
     <span class="fb-state mut">${fbNoteState(n)}</span> <span class="mut">#${n.id} · ${n.project}</span> <span class="fb-note-text">${n.text}</span>
     ${n.state === "dismissed" ? html`<span class="fb-actions"><button class="btn sm fb-restore" disabled=${!!busy} onClick=${() => act("restore" + n.id, { action: "restore", note: n.id }, "restoring note " + n.id)}>Restore</button></span>`
@@ -5177,7 +5179,7 @@ function FeedbackPanel({ summary, project, toast, onClose }) {
         <button class="btn sm fb-dismiss-note" disabled=${!!busy} onClick=${() => act("dismissn" + n.id, { action: "dismiss", note: n.id, ...(why[n.id] && why[n.id].trim() ? { why: why[n.id].trim() } : {}) }, "dismissed note " + n.id)}>Dismiss</button></span>`}
     ${n.reason && html`<div class="mut fb-reason">${n.reason}</div>`}
   </div>`;
-  const counts = { review: data ? data.review.length : (summary && summary.review) || 0, notes: data ? data.notes.length : (summary && summary.notes) || 0, filed: data ? data.filed.length : 0 };
+  const counts = { review: data ? data.review.length : (summary && summary.review) || 0, notes: (data ? data.open : summary && summary.open) || 0, filed: data ? data.filed.length : 0 };
   // Flow order. A tab shows while the project is on, for Notes always, and while it still holds something (a draft waiting after
   // the switch went off, a filed issue); a hidden chosen tab falls back to Notes.
   const shown = FB_TABS.filter(([k]) => on || k === "notes" || counts[k] > 0);
