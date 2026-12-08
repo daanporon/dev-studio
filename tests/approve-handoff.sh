@@ -110,6 +110,21 @@ eq "re-asked question resolved" "$(jq -r '.waiting_on_you | length' "$TMP/n.json
 eq "re-ask warns nothing" "$(printf '%s' "$out" | grep -c 'warning:')" "0"
 eq "caller told which one" "$(printf '%s' "$out" | grep -c 'plan-x-2 resolved')" "1"
 
+# On a loop root the board's answer closes the question before the Thinker runs this: no warning.
+SS="$ROOT/bin/role/squad-state.sh"
+for case in "n-x-plan.md:0" "other-plan.md:1"; do
+  r="$TMP/root-${case##*:}"; mkdir -p "$r/fx/squads"; : > "$r/.loop-migrated"
+  printf '{"status":"running","waiting_on_you":[],"approved_plans":[],"units":[]}' > "$r/fx/squads/n.json"
+  goodplan "$r/fx/squads/n-x-plan.md"
+  export DS_STATE_ROOT="$r"
+  "$SS" "$r/fx/squads/n.json" enqueue-question plan-x-2 thinker true "Approve?" "" "" "" "" "" "" "" "" "fx/squads/${case%:*}" >/dev/null 2>&1
+  "$SS" "$r/fx/squads/n.json" resolve-question plan-x-2 --answer approved --via board >/dev/null 2>&1
+  out="$("$A" "$r/fx/squads/n.json" "$r/fx/squads/n-x-plan.md" 'leadwt::/tmp/x' 2>&1)"; eq "answered ${case%:*} exits 0" "$?" "0"
+  eq "answered ${case%:*}: warnings" "$(printf '%s' "$out" | grep -c 'warning:')" "${case##*:}"
+  eq "answered ${case%:*}: named only when it is this plan" "$(printf '%s' "$out" | grep -c 'plan-x-2 already answered')" "$((1 - ${case##*:}))"
+  unset DS_STATE_ROOT
+done
+
 # A plan approval question is its asker's and the operator's to close.
 RQ="$ROOT/bin/role/squad-state.sh"
 mkstate "$TMP/own.json"

@@ -228,7 +228,7 @@ function unapprovedCards(store: Store, project: string, held: Held[], now: numbe
     return [`${PLAN_CARD}${h.squad}/${h.plan}`, { squad: h.squad, key: h.units.join(","), payload: {
       title: `${h.squad}: ${names} cannot start, the plan is not approved`, unit: h.units[0],
       text: `${names} (${h.squad}) would start now, but ${basename(h.plan)} is not approved and no approval question is open. ` +
-        `The Thinker asks for it (id ${planQuestionId(h.squad, h.plan)}); a fix that needs no approval is started by the Lead (ds request builder --unit <slug>).`,
+        `The Thinker asks for it (id ${planQuestionId(h.squad, h.plan)}); a minor fix needs no plan: the Lead adds it as its own unit (add-unit <slug> --about "<what>"), which starts at once.`,
       card: "plan_unapproved" } }];
   }));
   return cards(store, project, PLAN_CARD, want, now);
