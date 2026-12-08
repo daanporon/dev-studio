@@ -1145,8 +1145,8 @@ function resetsUsed(db: Db, now: number): Map<string, ResetUse> {
   return out;
 }
 
-// account-free-resets U7: each account's open `account-reset` request (the Use button's press the loop has not
-// finished) as {id, at, project, queued}; `queued` = that project is paused or pausing, so the loop holds it until Resume.
+// account-free-resets U7: each account's open `account-reset` request (the Use button's press, or the loop's own
+// before an expiry, not yet finished) as {id, at, project, queued}; `queued` = that project is paused or pausing, so the loop holds it until Resume.
 type ResetPending = { id: number; at: number; project: string; queued: boolean };
 function resetsPending(db: Db): Map<string, ResetPending> {
   const out = new Map<string, ResetPending>();
@@ -1156,8 +1156,8 @@ function resetsPending(db: Db): Map<string, ResetPending> {
       try { p = JSON.parse(String(r.payload)); } catch { continue; }
       if (!p || typeof p.agent !== "string" || typeof p.account !== "string") continue;
       let queued = false;
-      try { queued = paused(db.s, { project: String(r.project) }); } catch { /* unknown pause state: not queued */ }
-      out.set(`${p.agent}/${p.account}`, { id: Number(r.id), at: Number(r.at), project: String(r.project), queued });
+      try { if (r.project != null) queued = paused(db.s, { project: String(r.project) }); } catch { /* unknown pause state: not queued */ }
+      out.set(`${p.agent}/${p.account}`, { id: Number(r.id), at: Number(r.at), project: String(r.project ?? ""), queued });
     }
   } catch { /* an older loop.db: nothing pending */ }
   return out;
@@ -3241,7 +3241,7 @@ function withDb<T>(fn: (db: Db) => T, root = stateRoot()): T | null {
 // `prefixes` claim the rest. A key nobody placed is "Other" (tests/loop/board-limits-groups.test.ts fails on one).
 export const LIMIT_GROUPS: { name: string; slug: string; keys?: string[]; prefixes?: string[] }[] = [
   { name: "Context & compaction", slug: "context", keys: ["studio_move"], prefixes: ["context_", "compact_", "auto_compact_"] },
-  { name: "Accounts & model picking", slug: "models", keys: ["limit_pct", "limit_wait_max", "credits_hold_h", "fallback_return_min"], prefixes: ["pick_"] },
+  { name: "Accounts & model picking", slug: "models", keys: ["limit_pct", "limit_wait_max", "credits_hold_h", "reset_auto_use_h", "fallback_return_min"], prefixes: ["pick_"] },
   { name: "Agents & nudges", slug: "agents", keys: ["quiet_nudge_min", "long_step_min", "max_builders", "max_light_builders", "light_lane_cpu_h", "focus_squad", "unblock_first", "seats", "builder_host_brake", "worktree_provider", "restart_rss_gb", "crash_window_min", "unit_token_x", "unit_spend_max", "unit_spend_stop_x", "stale_min", "prompt_wait_min", "gone_min", "stale_lead_min", "stale_alert_min", "chat_quiet_s", "chat_queue_min", "chat_files_keep_d", "msg_chase_min", "msg_reply_alert_min", "debrief", "archive_debrief_min", "notes_cap"] },
   { name: "PRs & merging", slug: "prs", keys: ["expected_checks", "auto_merge", "base_update", "github_budget_share", "pr_stale_min", "stale_repoke_min", "required_wait_min", "red_repoke_min", "thinker_threads", "thinker_rule_min"] },
   { name: "Review", slug: "review", prefixes: ["review_"] },

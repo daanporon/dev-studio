@@ -299,6 +299,7 @@ export const FACTS = {
   service_starting: obj({ ...svc, pid: opt(num) }),
   service_stopped: obj({ ...svc, gone: opt(bool) }),
   account_credits_held: obj({ agent: str, account: str, until: opt(num), from: opt(str), notice: opt(str), link: opt(str) }),
+  reset_auto_use: obj({ agent: str, account: str, grant: str, use_by: opt(num) }),
   account_login_ended: obj({ agent: str, account: str, from: opt(str), notice: opt(str) }),
   spend: obj({ squads: opt(num) }),
   squad_run: obj({ id: num, run_id: str }),

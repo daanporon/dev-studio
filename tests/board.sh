@@ -1310,7 +1310,7 @@ eq "web board: each event kind gets the colour the rule says" "$sevs" "unit_pr_b
 action=- action_done=ok action_pending=wait action_failed=bad action_dropped=wait action_unhandled=bad member_requested=- member_started=ok member_account=- member_record=- pick=- pick=- pick=- \
 limited=wait limit_cleared=ok want=- wish_done=ok wish_failed=bad wish_given_up=bad request=- request_done=ok question_answered=ok service_starting=- service_started=ok \
 service_restarted=ok service_failed=bad coordinator=- delivery_sent=- delivery_verified=ok ready_deferred=wait squad_all_done=ok squad_state=- spend=- github_error=bad \
-plugin_error=bad toast=bad host_migrated=- fallback_missed=wait request_done=bad pick=wait toast=- unit_pr_blocked=ok action=- brand_new_kind=-"
+plugin_error=bad toast=bad host_migrated=- reset_auto_use=- fallback_missed=wait request_done=bad pick=wait toast=- unit_pr_blocked=ok action=- brand_new_kind=-"
 # A member is named by its folder minus ds-<project>-, so dev-studio's own lead is not "studio-lead".
 eq "web board: a dev-studio member reads as its role" "$(bun -e 'const fs = require("fs"), h = fs.readFileSync(process.argv[1], "utf8"), i = h.indexOf("function evSentence(");
   const evSentence = new Function("hhmmss", h.slice(i, h.indexOf("\n}\n", i) + 2) + "return evSentence;")(() => "");

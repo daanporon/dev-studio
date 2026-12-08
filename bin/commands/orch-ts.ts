@@ -70,7 +70,7 @@ const LIFECYCLE = new Set(["adopt", "run-create", "task-create", "lead-start", "
 /** Backend verbs only one loop fulfiller may run, for an operator's press on the board (account-free-resets
  *  U4: using a free reset grant spends it for good). An agent never runs them. */
 const OPERATOR_ONLY: Record<string, string> = {
-  "account-reset-use": "uses a free reset grant — only the loop does that, for an operator's Use press on the board",
+  "account-reset-use": "uses a free reset grant — only the loop does that, for an operator's Use press on the board or before a grant expires",
 };
 
 /** The squad state file (`<state>/<label>/squads/<topic>.json`) whose run_id is `run`, first in glob order. */

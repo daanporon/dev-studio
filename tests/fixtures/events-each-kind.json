@@ -43,5 +43,6 @@
   {"kind":"plugin_error","project":"acme","payload":{"plugin":"orca","error":"kaput"}},
   {"kind":"toast","squad":"s","payload":{"level":"error","text":"add-role.sh exit 1: boom"}},
   {"kind":"host_migrated","payload":{"json":1330,"markers":571}},
+  {"kind":"reset_auto_use","payload":{"agent":"claude","account":"system","grant":"g1","use_by":1796940000}},
   {"kind":"fallback_missed","squad":"s","member":"wt-thinker","payload":{"id":7,"aimed":"claude:opus@9fece591","landed":"codex:gpt-6.1-sol","why":"thinker rung 2 codex:gpt-6.1-sol: 9fece591 full; no fallback move for this member until fallback_return_min passes"}}
 ]

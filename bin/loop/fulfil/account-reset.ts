@@ -1,6 +1,6 @@
 // fulfil/account-reset.ts — kind `account-reset` (account-free-resets U4): use one free reset grant, for
-// an operator's press of the board's Use button (POST /api/account-reset files the request with its
-// idempotency key). The backend's `account-reset-use` runs in the background; this module is its only
+// an operator's press of the board's Use button (POST /api/account-reset) or the loop's own request before a
+// grant expires (reconcilers/reset-expiry.ts); each files the request with its idempotency key. The backend's `account-reset-use` runs in the background; this module is its only
 // caller. An answer finishes the request with the outcome, logs `account_reset_used` and starts one
 // accounts refresh, so the board's figures and grants are read again. No answer (network, timeout:
 // exit 1, no outcome line) is a retry, and every retry passes the same key, so the provider sees one

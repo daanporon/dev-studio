@@ -121,7 +121,7 @@ key's source.
 A key whose comment in `conventions/limits.conf` starts with `[host]` is about a
 machine: `seats`, `builder_host_brake`, `restart_rss_gb`, the `machine_*` lines,
 `host_tidy` and the `cleanup_tmp_*`/`cleanup_trim_globs` thresholds,
-`disk_card_free_pct`, `disk_watch_paths` and `tick_alarm_*` (side-loop-host U25,
+`disk_card_free_pct`, `disk_watch_paths`, `tick_alarm_*` and `reset_auto_use_h` (side-loop-host U25,
 KTD16). Its order is **env var on the host that reads it** beats **that host's
 override** beats **repo default**. A project's own row of a host key is never
 read: an old one stays in place, and the board's Settings marks it "now per
@@ -177,6 +177,7 @@ Two keys KTD16 named stay per project, because they are bound to a project:
 | `auto_compact_other` | Same, for every other role | 400000 | same | `DS_LIMIT_AUTO_COMPACT_OTHER` |
 | `limit_pct` | Account usage % treated as the limit | 100 | non-negative integer | `DS_SWEEP_LIMIT_PCT` |
 | `limit_wait_max` | Minutes: a limited Lead, Thinker or Builder whose limit reset is known and at most this far away is parked until the reset (one `limit_wait` event, a poke after the reset) instead of being switched to another account; a later or unknown reset switches. 0 = always switch | 30 | non-negative integer | `DS_LIMIT_LIMIT_WAIT_MAX` |
+| `reset_auto_use_h` | Hours before a free limit reset expires that the loop uses it on its own (a grant with a use-by that is usable now and has one left; after `nothing to reset` or a failure it tries again hourly until the use-by). 0 = never. A [host key](#host-keys-set-per-machine-not-per-project): main's value counts, `ds host set local reset_auto_use_h 0` turns it off | 3 | non-negative integer | `DS_LIMIT_RESET_AUTO_USE_H` |
 | `pick_session_max` | Picker skips an account at or above this session % | 95 | non-negative integer | `DS_PICK_SESSION_MAX` |
 | `pick_weekly_max` | Picker skips an account at or above this weekly % (opus/fable models) | 95 | non-negative integer | `DS_PICK_WEEKLY_MAX` |
 | `pick_room_pct` | Loop picker: an account has room while its real session % + the load of members placed on it in the last `pick_ttl_s` + the new member's stays under this. Members running longer are already in the real %, so they add nothing | 95 | non-negative integer | `DS_LIMIT_PICK_ROOM_PCT` |
