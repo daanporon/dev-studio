@@ -25,7 +25,7 @@ export const RESTART_MODES = ["now", "idle"] as const;
 export const WISH_PAYLOADS = {
   squad: obj({ from: opt(str), id: opt(num), backend: opt(str), backend_host: opt(str), worktree_provider: opt(str) }),   // backend…: U9, chosen once at spawn
   member: obj({ why: opt(str), prompt: opt(str), agent: opt(str), model: opt(str), effort: opt(str), account: opt(str), ctx: opt(num),
-    request: opt(bool), unit: opt(str), spec: opt(str), pauseResume: opt(str), main_only: opt(bool) }),
+    request: opt(bool), unit: opt(str), spec: opt(str), pauseResume: opt(str), main_only: opt(bool), hold: opt(bool) }),
   service: obj({ bind: opt(str), hosts: opt(str) }),
 } as const;
 export type WishPayload<S extends keyof typeof WISH_PAYLOADS> = Val<(typeof WISH_PAYLOADS)[S]>;
@@ -281,7 +281,8 @@ export const FACTS = {
   builder_wish_withdrawn: obj({ id: num, unit: str, why: str, by: str, reason: opt(str) }),
   member_drift_cleared: obj({ id: opt(num), path: opt(str), status: opt(str) }),
   member_placed: obj({}),
-  member_requested: obj({ by: opt(str), id: opt(num), role: opt(str), suffix: opt(str), tier: opt(str), unit: opt(str) }),
+  member_requested: obj({ by: opt(str), id: opt(num), role: opt(str), suffix: opt(str), tier: opt(str), unit: opt(str), hold: opt(bool) }),
+  tester_held: obj({ id: num, suffix: str, by: str }),   // ds-feedback-triage-plan U20 (squad/held-tester.ts)
   member_start_failed: anyOf,
   member_started: anyOf,
   member_suspended: obj({ id: opt(num), result: opt(str), rescued: opt(str) }),

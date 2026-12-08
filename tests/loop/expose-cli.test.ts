@@ -6,6 +6,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MIGRATIONS, open, type Row } from "../../bin/loop/core/store.ts";
+import { goneWhy } from "../../bin/loop/reconcilers/exposed.ts";
 
 const DS = join(import.meta.dir, "../../bin/ds");
 const roots: string[] = [];
@@ -215,6 +216,32 @@ test("ds expose refuses a squad that is done or closing, from a member worktree 
     }
   }
   expect(f.rows()).toEqual([]);
+});
+
+// ds-feedback-triage-plan U20: a Tester requested with --hold stays up for hand testing, so it may expose on a done
+// squad and its entries end when it stops, not when the squad is done. A closing squad still refuses it.
+test("a held Tester exposes on a done squad and its entry outlives the done squad until the Tester stops", () => {
+  const f = fixture();
+  const set = (sql: string) => { const s = open(f.state); try { s.db.run(sql); } finally { s.close(); } };
+  set("UPDATE squads SET status = 'done' WHERE topic = 't'");
+  const refused = f.ds(f.wt.tester, ["expose", "stack", "http://localhost:1"]);
+  expect(refused.code).toBe(1);
+  expect(refused.err).toContain("ds request tester --hold");
+  set(`UPDATE members SET want = 'running', want_payload = '{"why":"start","request":true,"hold":true}' WHERE role = 'tester'`);
+  const r = f.ds(f.wt.tester, ["expose", "stack", "http://localhost:1"]);
+  expect(r.code).toBe(0);
+  const s = open(f.state);
+  try {
+    const row = () => s.db.query("SELECT * FROM exposed WHERE name = 'stack'").get() as Row;
+    expect(goneWhy(s, row(), 2_000_000_000, 10)).toBeNull();
+    s.db.run("UPDATE members SET want = 'gone' WHERE role = 'tester'");   // the operator closed it
+    expect(goneWhy(s, row(), 2_000_000_000, 10)).toBe("squad-done");
+  } finally { s.close(); }
+  set("UPDATE members SET want = 'running' WHERE role = 'tester'");
+  set("UPDATE squads SET status = 'running', want = 'gone' WHERE topic = 't'");
+  const closing = f.ds(f.wt.tester, ["expose", "stack2", "http://localhost:2"]);
+  expect(closing.code).toBe(1);
+  expect(closing.err).toContain("is done or closing");
 });
 
 test("ds expose --remove <name> is ds unexpose <name>, and never runs or queues the stop", () => {

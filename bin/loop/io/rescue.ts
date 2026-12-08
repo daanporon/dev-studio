@@ -18,7 +18,7 @@
 // written as `<name>.<n>.<ext>` (through a temp file and a hard link, so a replay never sees half a file).
 // A failed copy (no space, permission) is `ok: false` with the why; a failed git listing is not: the
 // session files are still copied and the probe that follows decides the worktree's fate.
-import { link, lstat, mkdir, readFile, unlink, writeFile } from "node:fs/promises";
+import { link, lstat, mkdir, readdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { dirname, extname, join } from "node:path";
 import { spawn } from "./orca.ts";
@@ -158,6 +158,60 @@ export async function rescuePages(store: Store, project: string, squad: string, 
     }
     out.count++; out.bytes += size; out.files.push(rel);
     if (securable(rel)) out.secured.push(rel);
+  }
+  return out;
+}
+
+// ds-feedback-triage-plan U20: a role's Claude session temp dir (tidy.ts claudeTmpDir, removed by closeTidy.after once
+// its worktree is gone) holds one folder per session, and a session's scratchpad (`<session>/scratchpad/`) may hold
+// the role's working notes (a researcher's findings). Before that removal they are copied to
+// `<state root>/<label>/notes/<topic>/<role[-suffix]>/<session>/<path inside the scratchpad>`. Only the scratchpads:
+// a session's `tasks/` (background command output) and other folders are logs, not notes. Same rules as the
+// worktree rescue: regular files only (no symlinks), node_modules, `.env*` and `CLAUDE.local.md` left out, nothing
+// overwritten (a different file of the same name is written as `<name>.<n>.<ext>`), one budget of
+// `DS_RESCUE_SCRATCH_MB` (64) for the whole dir, a file over it counted in `capped`.
+export const scratchNotesDest = (root: string, project: string, squad: string, label: string): string =>
+  join(root, project, "notes", squad, label);
+
+export type ScratchKept = { ok: boolean; why?: string; dest: string; count: number; bytes: number; same: number; capped: number; files: string[] };
+
+const skipName = (name: string, dir: boolean): boolean =>
+  dir ? name === "node_modules" : name === ".env" || name.startsWith(".env.") || name === "CLAUDE.local.md";
+
+/** The regular files under `dir`, as paths relative to it, sorted; symlinks and skipped names left out. */
+async function filesUnder(dir: string, rel = ""): Promise<string[]> {
+  let entries;
+  try { entries = await readdir(join(dir, rel), { withFileTypes: true }); } catch { return []; }
+  const out: string[] = [];
+  for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+    const r = rel ? `${rel}/${e.name}` : e.name;
+    if (e.isDirectory()) { if (!skipName(e.name, true)) out.push(...await filesUnder(dir, r)); }
+    else if (e.isFile() && !skipName(e.name, false)) out.push(r);
+  }
+  return out;
+}
+
+export async function keepScratchpads(tmpDir: string, dest: string): Promise<ScratchKept> {
+  const out: ScratchKept = { ok: true, dest, count: 0, bytes: 0, same: 0, capped: 0, files: [] };
+  let budget = scratchBytes();
+  let sessions;
+  try { sessions = (await readdir(tmpDir, { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => e.name).sort(); } catch { return out; }
+  for (const session of sessions) {
+    const pad = join(tmpDir, session, "scratchpad");
+    try { if (!(await lstat(pad)).isDirectory()) continue; } catch { continue; }
+    for (const f of await filesUnder(pad)) {
+      const rel = `${session}/${f}`, size = await sizeOf(join(pad, f));
+      if (size === null) continue;   // gone or no longer a regular file since the listing
+      if (size > budget) { out.capped++; continue; }
+      try {
+        if (await place(join(pad, f), join(dest, rel)) === "same") { out.same++; continue; }
+      } catch (e) {
+        const err = e as NodeJS.ErrnoException;
+        if (err.code === "ENOENT" && !existsSync(join(pad, f))) continue;
+        return { ...out, ok: false, why: `${err.code ?? "error"} on ${rel}: ${String(err.message ?? e).split("\n")[0]}`.slice(0, 200) };
+      }
+      budget -= size; out.count++; out.bytes += size; out.files.push(rel);
+    }
   }
   return out;
 }

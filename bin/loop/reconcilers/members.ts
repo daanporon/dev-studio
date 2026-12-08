@@ -38,6 +38,7 @@ import type { Action, Reconciler, TickCtx } from "../core/plugins.ts";
 import type { Row, Store } from "../core/store.ts";
 import { noteRunWorkers } from "../squad/run-reads.ts";
 import { limitInt } from "../settings/limits.ts";
+import { heldTester } from "../squad/held-tester.ts";
 
 export type Worker = { wt: string; live: boolean; dispatch: string | null; handle: string | null; task: string | null; status: string | null; reported?: boolean };
 // busy: the agent-handles 4th column (`busy` mid-turn, `idle` at its prompt); null when the backend
@@ -234,6 +235,7 @@ function held(store: Store, project: string): Row[] {
 // U12: the squads off Orca. They have no Run to read, so only the Tester retire applies: a feature
 // squad's Tester whose pass ended (a verdict finish row of its generation, no agent process left in its
 // worktree) is closed like a done Builder. Rebinds are Orca's; strays and duplicates are contractGuards'.
+// ds-feedback-triage-plan U20: a held Tester (squad/held-tester.ts) stays up for hand testing until the operator closes it.
 function contractTesters(ctx: TickCtx): void {
   const { store, project } = ctx;
   const squads = store.db.query(`SELECT topic FROM squads WHERE project = ? AND COALESCE(backend, 'orca') != 'orca' AND COALESCE(type, 'feature') = 'feature'
@@ -244,7 +246,7 @@ function contractTesters(ctx: TickCtx): void {
         AND COALESCE(status, '') != 'gone' AND COALESCE(want, '') != 'gone' ORDER BY id`).all(project, squad) as Row[];
     for (const m of testers) {
       const wt = String(m.wt);
-      if (stopping(store, project, wt) || paused(store, m as { project: string }) || starting(m, ctx.now, store)) continue;
+      if (stopping(store, project, wt) || paused(store, m as { project: string }) || starting(m, ctx.now, store) || heldTester(m)) continue;
       if (finishOf(store, m)?.outcome !== "verdict") continue;
       const w = store.get("observed_workers", { project, wt });
       if (w && w.gone_at == null && w.walk !== "none") continue;
@@ -347,8 +349,9 @@ async function orcaMembers(ctx: TickCtx, orca: Orca): Promise<Action[]> {
       if (stopping(store, project, String(m.wt)) || paused(store, m as { project: string })) continue;
       const wt = String(m.wt), mine = agentsOf(agents, wt, panes);
       // U238: a feature squad's Tester whose pass ended through its own worker_done (no open dispatch, the
-      // newest one reported) is closed like a done Builder; a testing squad's Tester is standing and stays.
-      if (m.role === "tester" && m.want !== "gone" && squadType === "feature" && !starting(m, ctx.now, ctx.store)) {
+      // newest one reported) is closed like a done Builder; a testing squad's Tester is standing and stays, and
+      // so does a held one (ds-feedback-triage-plan U20, squad/held-tester.ts) until the operator closes it.
+      if (m.role === "tester" && m.want !== "gone" && squadType === "feature" && !starting(m, ctx.now, ctx.store) && !heldTester(m)) {
         const tw = workers.find((x) => x.wt === wt);
         if (tw && !tw.live && !tw.dispatch && tw.reported === true) {
           if (store.want("member", String(m.id), "gone", { by: "loop", why: "tester pass finished" }).changed)
