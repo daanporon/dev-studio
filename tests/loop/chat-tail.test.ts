@@ -468,6 +468,8 @@ test("a background task's notice is one plain line and stays a machine turn", ()
   expect(textTurn("user", `${done}\n${block("<status>killed</status>")}`, 4)!.text).toBe(`${line}\nbackground task killed`);
   const quoting = block("<status>completed</status>\n<result>saw <task-notification><status>failed</status></task-notification></result>");
   expect(textTurn("user", quoting, 5)!.text).toBe("background task completed");
+  const escaped = block("<status>completed</status>\n<summary>run &gt; log 2&gt;&amp;1 &amp;lt;</summary>");
+  expect(textTurn("user", escaped, 7)!.text).toBe("background task completed: run > log 2>&1 &lt;");
   const typed = "why does <task-notification> show raw?";
   expect(textTurn("user", typed, 6)).toEqual({ role: "user", text: typed, at: 6, from: "operator", via: "terminal" });
 });

@@ -66,12 +66,15 @@ export const epoch = (t: unknown): number | null => {
   return Number.isFinite(ms) ? Math.floor(ms / 1000) : null;
 };
 
+const ENTITIES: Record<string, string> = { lt: "<", gt: ">", quot: '"', apos: "'", amp: "&" };
+
 // Claude's <task-notification> blocks as one plain line each. A <result> is the task's own output and may
 // quote these tags, so it is dropped before they are read.
 function taskNotice(text: string): string {
   const blocks = text.replace(/<result>[\s\S]*?<\/result>/g, "").matchAll(/<task-notification>([\s\S]*?)(?:<\/task-notification>|$)/g);
   return [...blocks].map(([, b]) => {
-    const tag = (name: string) => oneLine(new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(b)?.[1] ?? "");
+    const tag = (name: string) => oneLine(new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(b)?.[1] ?? "")
+      .replace(/&(lt|gt|quot|apos|amp);/g, (_, e) => ENTITIES[e]);   // Claude escapes the text inside a tag
     const status = tag("status"), summary = tag("summary");
     const head = `background task ${status || (summary ? "" : "finished")}`.trim();
     return summary ? `${head}: ${summary}` : head;
