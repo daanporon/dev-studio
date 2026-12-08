@@ -53,6 +53,7 @@ import { LOGIN_ENDED, liveLoginHolds } from "../loop/capacity/login.ts";
 import { approvedPlans, readyLine } from "../loop/reconcilers/ready.ts";
 import { canonPath } from "../loop/squad/plan-approved.ts";
 import { unitWishes } from "../loop/squad/queued-builder.ts";
+import { holdOf } from "../loop/squad/running-hold.ts";
 import { now as clockNow, openReadOnly, pendingWishes, stateRoot, type Pending, type Row, type Store } from "../loop/core/store.ts";
 import { effective, memberKey, paused, projection } from "../loop/pause/pause.ts";
 import { laneNow, placeOf, queue, seatable, seats, unblockFirst, unlocksOf, type Unlocks } from "../loop/capacity/slot.ts";
@@ -1699,7 +1700,8 @@ function machineView(db: Db, label: string, squads: any[], usedKb: number | null
 
 // Why a Flow card is paused and since when (paused-in-swimlanes U1): `pausing` / `resuming` while the
 // pause is in flight, else its sources (you, a dependency wait, a taken-back plan), else the Lead's hold.
-export function pausedFacts(db: { s: any }, label: string, topic: string, bm: any, pause: any, hold: boolean): { paused_at: number | null; paused_why: string | null } {
+// `hold`: a Lead hold on a started unit, true or the text it reads as (default "Lead hold").
+export function pausedFacts(db: { s: any }, label: string, topic: string, bm: any, pause: any, hold: boolean | string): { paused_at: number | null; paused_why: string | null } {
   const sources: any[] = pause && pause.state !== "active" ? pause.sources ?? [] : [];
   const at = sources.map((x) => Number(x.requested_at)).filter((n) => Number.isFinite(n) && n > 0);
   let row: any = null;
@@ -1716,7 +1718,7 @@ export function pausedFacts(db: { s: any }, label: string, topic: string, bm: an
     const rem = (dep.remaining ?? []).map((r: string) => r.replace(/^[^:]*:\s*/, ""));
     return { paused_at, paused_why: rem.length ? `waits on ${rem.join(", ")}` : "waits on another unit" };
   }
-  return { paused_at, paused_why: hold ? "Lead hold" : pause && pause.state !== "active" ? "paused" : null };
+  return { paused_at, paused_why: typeof hold === "string" ? hold : hold ? "Lead hold" : pause && pause.state !== "active" ? "paused" : null };
 }
 
 // The squads the header and the Flow count: not done, failed, suspended, on hold or paused. A squad whose
@@ -2273,8 +2275,12 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
       // A planned held unit is not running anything: it reads `held` (an approved plan or the Lead holds
       // it back). Only a dispatched one is a paused Builder, so only that reads "Lead hold".
       const heldPlanned = us === "planned" && !!x.hold && !waiting;
+      // U9: a started unit the Lead held on something outside the squad (squad/running-hold.ts) reads the same, with its reason.
+      const rhold = us === "dispatched" ? holdOf({ ...x, status: us }) : null;
+      const leadHold = us === "dispatched" && (!!x.hold || !!rhold);
+      const holdTitle = rhold ? `Lead hold · ${rhold.why}${rhold.pr ? ` (until ${rhold.pr} merges)` : ""}` : "Lead hold";
       const waitTitle = waiting ? String(waiting.title || waiting.question || waiting.id)
-        : us === "dispatched" && x.hold ? "Lead hold"
+        : leadHold ? holdTitle
         : us === "dispatched" && !pr && failedReport(db, label, topic, slug, x?.builder_wt) ? "Lead · ended with no PR" : null;
       const depReady = deps.every((d) => satisfied(d, slug)) && !extOpen;
       // A dep-ready planned unit whose plan the operator has not approved reads `ready, plan not
@@ -2303,8 +2309,8 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
           hold: !!x?.hold, hold_reason: x?.hold_reason ?? null, plan_blocked: planBlocked,
           // `resuming` is a member waiting for a seat, not a pause (it queues like any unit)
           resuming: !inactive && bm?.pause?.state === "resuming",
-          paused: (!inactive && !!bm?.pause && bm.pause.state !== "active" && bm.pause.state !== "resuming") || (us === "dispatched" && !!x?.hold),
-          ...pausedFacts(db, label, topic, bm, !inactive ? bm?.pause : null, us === "dispatched" && !!x?.hold),
+          paused: (!inactive && !!bm?.pause && bm.pause.state !== "active" && bm.pause.state !== "resuming") || leadHold,
+          ...pausedFacts(db, label, topic, bm, !inactive ? bm?.pause : null, leadHold && holdTitle),
           blocked_by: [...deps.filter((d) => !satisfied(d, slug)).map(blockedNote), ...extDeps.filter((d) => d.status !== "done" && d.status !== "closed-done").map((d) => d.ref)],
           deps, pick: picks.get(`${topic}/${slug}`) ?? null,
           question: ask ? { id: ask.id == null ? null : String(ask.id), since: Number.isFinite(askAt) ? Math.floor(askAt / 1000) : null } : null,

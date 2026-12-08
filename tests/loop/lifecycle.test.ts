@@ -123,6 +123,23 @@ describe("Builders waiting for a ruling", () => {
     expect(await loop(s).tick(T)).toEqual([]);
   });
 
+  // ds-feedback-triage-plan U9: a running hold (set-unit-hold on a dispatched unit) silences the unit's PR pokes until released.
+  test("a running hold keeps a red PR and a merge-ready one quiet; releasing it brings the pokes back", async () => {
+    const { s } = squad([{ slug: "u1", pr: "7", running_hold: { why: "waits on vendor ticket", pr: "acme/up#3" } }]);
+    pr(s, 7, { verdict: "blocked", reasons: JSON.stringify("conflicting"), problem: "conflicting", since: T, detail: "full", doc: JSON.stringify({ headRefOid: "aaa" }) });
+    worker(s, LEAD, "idle");
+    const l = loop(s);
+    expect(await l.tick(T)).toEqual([]);
+    expect(await l.tick(T + 3 * 3600)).toEqual([]);
+    readyPr(s);
+    expect(await l.tick(T + 3 * 3600 + 30)).toEqual([]);
+    pr(s, 7, { verdict: "blocked", reasons: JSON.stringify("conflicting"), problem: "conflicting", since: T + 4 * 3600, detail: "full", doc: JSON.stringify({ headRefOid: "aaa" }) });
+    const doc = JSON.parse(String(unit(s, "u1").doc));
+    delete doc.running_hold;
+    s.db.run("UPDATE units SET doc = ? WHERE slug = 'u1'", [JSON.stringify(doc)]);
+    expect((await l.tick(T + 4 * 3600 + 60)).some((a) => a.member === B && a.kind === "poke")).toBe(true);
+  });
+
   test("a dispatched unit with a blocking question stays quiet, held or not", async () => {
     for (const hold of [false, true]) {
       const { s } = squad([{ slug: "u1", pr: "7", hold }]);
