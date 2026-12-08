@@ -117,6 +117,12 @@ describe("removalBlockers", () => {
     }
   });
 
+  test("an open squad's leftover points at the board's Remove", () => {
+    const r = rig(), left = r.folder("left");
+    r.squad("live", { status: "active", doc: JSON.stringify({ leftovers: [{ wt: r.wt(left), path: left }] }) });
+    expect(r.blockers().find((b) => b.kind === "worktree")?.clear).toBe("the board's leftover Remove on squad 'live' (it saves the changes first)");
+  });
+
   test("a leftover folder blocks with its path until it is gone", () => {
     const r = rig();
     const left = r.folder("left"), plain = r.folder("plain"), unrecorded = r.folder("unrecorded");
@@ -129,7 +135,8 @@ describe("removalBlockers", () => {
     r.put("worktrees", { host: "local", path: synced, provider: "orca", created_at: T, project: P, squad: "old" });
     r.member("old", "builder", { wt: r.wt(unrecorded), status: "gone", want: "gone" });
     expect(r.blockers().map((b) => [b.kind, b.path, b.squad, b.clear])).toEqual([
-      ["worktree", left, "old", "the board's leftover Remove on squad 'old' (it saves the changes first)"],
+      // A closed squad's leftover: the board does not list it, so the advice is the by-hand command.
+      ["worktree", left, "old", `${byGit(left)}   (save what it holds first; --force removes a tree with changes)`],
       ["worktree", plain, "old", `ds worktree rm ${plain}`],
       ["worktree", synced, "old", byGit(synced)],
       ["worktree", unrecorded, "old", byGit(unrecorded)],

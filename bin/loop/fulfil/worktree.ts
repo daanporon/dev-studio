@@ -20,11 +20,14 @@
 // Leaving it is a done action, not a failure: the reconciler's next episode tries again. The note
 // (event `leftover_note`) is once per cause, as the sweep's leftover_note: the episodes row
 // (kind `leftover-note`) holds the last cause noted and goes when the worktree does.
+// ds-feedback-triage-plan U15: after TRIES refusals of an unchanged tree the loop raises one card (kind
+// `leftover_stuck`) and stops attempting the removal: later episodes only run the check, until what it says or the
+// tree's fingerprint changes. The episodes row (kind `leftover-refused`) holds that signature (`state`) and the count.
 // It runs in the background: a removal deletes a whole tree and must not hold up the tick.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Action } from "../core/plugins.ts";
-import type { Exec, Fulfiller, Result } from "../core/actuator.ts";
+import { alert, type Exec, type Fulfiller, type Result } from "../core/actuator.ts";
 import { spawn } from "../io/orca.ts";
 import { ROOT } from "../core/store.ts";
 import { actionBlock } from "../pause/pause.ts";
@@ -40,10 +43,19 @@ export type P = ActionPayload<"worktree.remove">;
 export const ALLOWED = new Set(["node_modules/", ".devenv/", ".direnv/", "dist/", "build/", "target/", ".turbo/", ".next/", "CLAUDE.local.md", ".claude/"]);
 const noteKey = (a: Action, wt: string) => ({ project: a.project, subject: wt, kind: "leftover-note" });
 
+export const TRIES = 3;
+export const STUCK_KIND = "leftover_stuck";
+export const REFUSED = "leftover-refused";
+// The episode rows a leftover has; they go with its tree.
+const ROWS = ["leftover-note", "leftover-check", REFUSED];
+const forget = (x: Exec, project: string, wt: string) => {
+  for (const kind of ROWS) x.store.db.run("DELETE FROM episodes WHERE project = ? AND subject = ? AND kind = ?", [project, wt, kind]);
+};
+
 export function note(a: Action, x: Exec, p: P, cause: string, text: string): Result {
   const key = noteKey(a, p.wt!);
   if (x.store.get("episodes", key)?.state !== cause) {
-    x.store.upsert("episodes", key, { squad: a.squad ?? null, state: cause, source: "loop", observed_at: x.now });
+    x.store.upsert("episodes", key, { squad: a.squad ?? null, state: cause, result: text, source: "loop", observed_at: x.now });
     x.store.event("leftover_note", { project: a.project, squad: a.squad, unit: p.unit ?? null, payload: { wt: p.wt, path: p.path, cause, text } });
   }
   return { done: true, result: `left: ${cause}` };
@@ -159,7 +171,7 @@ export async function removeLeftover(a: Action, x: Exec, p: P, gate: (path: stri
   const rm = contract ? await contractRemoveTree(a, x, w, true) : await x.act.orca.run("worktree-rm", [`id:${wt}`, "force"], { env: x.act.childActivity(x.store, a) });
   if (rm.code !== 0) return note(a, x, p, "rm-refused", `leftover ${path} still refused by worktree-rm — left as is`);
   await closeTidy.after(a, x, path, tidy);
-  for (const kind of ["leftover-note", "leftover-check"]) x.store.db.run("DELETE FROM episodes WHERE project = ? AND subject = ? AND kind = ?", [a.project, wt, kind]);
+  forget(x, a.project!, wt);
   // The tree is gone either way: a record this could not drop, the reconciler drops as gone.
   await dropRecord(x, a.project, p.topic!, wt);
   return { removed: again.check };
@@ -169,14 +181,57 @@ async function remove(a: Action, x: Exec, p: P): Promise<Result> {
   const { wt, path } = p as { wt: string; path: string };
   // The reconciler saw the folder gone: only the state file still names it.
   if (p.gone && !existsSync(path)) {
-    x.store.db.run("DELETE FROM episodes WHERE project = ? AND subject = ? AND kind = ?", [a.project, wt, "leftover-note"]);
+    forget(x, a.project!, wt);
     await dropRecord(x, a.project, p.topic!, wt);
     return { done: true, result: "dropped: folder gone" };
   }
   const fetched = await fetchTarget(path, x.now);
   if (fetched.error) x.store.event("leftover_fetch_failed", { project: a.project, squad: a.squad, unit: p.unit ?? null, payload: { wt, path, error: fetched.error } });
-  const r = await removeLeftover(a, x, p, (path) => safe(a, x, p, path));
-  return "removed" in r ? { done: true, result: "removed: all on main" } : r;
+  const key = { project: a.project, subject: wt, kind: REFUSED };
+  const old = x.store.get("episodes", key);
+  const before = old ? JSON.parse(String(old.result)) as Refused : null;
+  let sig: string | null = null, held = false;
+  const r = await removeLeftover(a, x, p, async (path) => {
+    const got = await safe(a, x, p, path);
+    if (sig != null) return got;
+    // The first check, before anything is touched: what it says and the tree's fingerprint.
+    const fp = x.store.get("episodes", { project: a.project, subject: wt, kind: "leftover-check" })?.episode_key ?? "";
+    sig = `${"check" in got ? "safe" : (got as { result?: string }).result}|${fp}`;
+    held = !!before && old!.state === sig && before.tries >= TRIES;
+    return held ? { done: true, result: before!.why } : got;
+  });
+  if ("removed" in r) return { done: true, result: "removed: all on main" };
+  // A wait or a drop is no refusal.
+  if (!("done" in r) || sig == null) return r;
+  const now: Refused = held ? before! : { tries: before && old!.state === sig ? before.tries + 1 : 1, carded: false, why: String(r.result) };
+  const write = () => x.store.upsert("episodes", key, { squad: a.squad ?? null, state: sig, result: JSON.stringify(now), source: "loop", observed_at: x.now });
+  write();
+  if (now.tries >= TRIES && !now.carded && await stuckCard(a, x, p, sig, now.why)) { now.carded = true; write(); }
+  return r;
+}
+
+type Refused = { tries: number; carded: boolean; why: string };
+
+// The one card of a leftover the loop gave up on. false: not raised now (its `work_left` card is still open, or
+// alerts.sh failed), so a later episode asks again. alerts.ts alertGone clears it.
+async function stuckCard(a: Action, x: Exec, p: P, sig: string, why: string): Promise<boolean> {
+  const { wt, path } = p as { wt: string; path: string }, project = a.project!, topic = p.topic!;
+  let cards: { kind?: string; wt?: string }[] = [];
+  try { cards = JSON.parse(readFileSync(join(x.store.root, project, "alerts.json"), "utf8")).alerts ?? []; } catch { /* no cards yet */ }
+  if (cards.some((c) => c.kind === "work_left" && c.wt === wt)) return false;
+  const noted = x.store.get("episodes", noteKey(a, wt));
+  const checked = x.store.get("episodes", { project, subject: wt, kind: "leftover-check" });
+  const differ = checked ? (JSON.parse(String(checked.result)).differ ?? []) as string[] : [];
+  const reason = noted && why === `left: ${noted.state}` ? String(noted.result) : `${why}${differ.length ? ` (${differ.slice(0, 5).join(", ")})` : ""}`;
+  const closed = x.store.get("squads", { project, topic })?.status === "closed";
+  const how = closed ? `Save what you want to keep, then remove it by hand: git -C ${path} worktree remove --force ${path}`
+    : "Save or land what it holds, or use the leftover's Remove on the board";
+  const unit = p.unit ?? null;
+  const o = await alert(x.store, project, `leftover-stuck.${topic}.${unit ?? "leftover"}`, `leftover-stuck:${wt}@${sig}`,
+    `The loop could not remove the leftover worktree ${path} of squad ${topic} in ${TRIES} tries: ${reason}. It stops trying until the tree changes. ${how}.`,
+    { title: "Leftover worktree cannot be removed", option: "Seen", why: "the worktree stays on disk until it is dealt with",
+      fields: { kind: STUCK_KIND, squad: topic, wt, sig, ...(unit ? { unit } : {}) }, who: { squad: topic, member: wt, unit } });
+  return o.code === 0;
 }
 
 const worktree: Fulfiller = {

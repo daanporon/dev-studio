@@ -171,7 +171,9 @@ export function removalBlockers(store: Store, label: string): Blocker[] {
   for (const [path, n] of [...disk].sort(([a], [b]) => a.localeCompare(b))) {
     const squads = [...n.squads];
     const squad = n.leftoverOf ?? squads.find((t) => openTopics.has(t)) ?? squads[0];
-    const clear = n.leftoverOf ? `the board's leftover Remove on squad '${n.leftoverOf}' (it saves the changes first)`
+    // The board lists no leftovers of a closed squad, so that one is removed by hand.
+    const clear = n.leftoverOf && openTopics.has(n.leftoverOf) ? `the board's leftover Remove on squad '${n.leftoverOf}' (it saves the changes first)`
+      : n.leftoverOf ? `${byHand(path, n)}   (save what it holds first; --force removes a tree with changes)`
       : squad && openTopics.has(squad) ? `closing squad '${squad}' removes it; if it stays: ${byHand(path, n)}`
       : byHand(path, n);
     out.push({ kind: "worktree", path, ...(squad ? { squad } : {}),
