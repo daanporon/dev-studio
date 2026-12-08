@@ -402,7 +402,7 @@ export function actionBlock(store: Store, a: Action): "paused" | "generation cha
   if (a.kind === "pause-control") return pauseControlBlock(store, a) ? "generation changed" : null;
   // U232: matched on the payload's stable `card`, never on the display title.
   const card = (a.payload as Row | null)?.card;
-  const activityAlert = a.kind === "alert" && ["agent_broken", "poke_unanswered", "poke_not_taken"].includes(String(card));
+  const activityAlert = a.kind === "alert" && ["agent_broken", "dialog_held", "poke_unanswered", "poke_not_taken"].includes(String(card));
   if (controls.has(a.kind) && !activityAlert) return null;
   const targets = actionTargets(store, a);
   const retiring = (a.kind === "role" && store.get("members", { id: (a.payload as Row | undefined)?.id })?.want === "gone")

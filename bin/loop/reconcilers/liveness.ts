@@ -11,7 +11,8 @@ import { stopping } from "../squad/cancel.ts";
 //   exited          not working and no agent left in its worktree (outside the spawn grace)
 //                                                                             exited|<wt>
 //   not responding  a Lead idle or done with Run mail unread for SILENT_MIN   silent|<wt>|<first unread>
-//                   (an open Claude dialog restarts that clock: unreadSince)
+//                   (an open Claude dialog restarts that clock: unreadSince; one that holds an idle
+//                   member with unread mail for SILENT_MIN gives one alert: dialogAlert)
 // A dead or exited member (outside the Studio) is the decider's (decide.ts, U152): its standing wish
 // starts it again, so here it gets only the `req` marker that held pokes wait on.
 // Not responding gets POKES pokes RECHECK_MIN apart first; hung, and a Lead the pokes did not
@@ -456,6 +457,9 @@ export function leadVerdict(store: Store, project: string, wt: string, now: numb
   return now - since >= silent ? { verdict: "not responding", since } : null;
 }
 
+// The card kind of dialogAlert (alerts.ts clears it, card-place.ts puts it in Needs you).
+export const DIALOG_KIND = "dialog_held";
+
 // broken()'s `run` for a Lead off Orca: its mail is its `messages` rows (U12b).
 const ROWS = "\u0000rows";
 
@@ -500,6 +504,7 @@ class Pass {
   // U12b: off Orca the count is the member's unread `messages` rows (rowsUnread).
   // While a dialog is open wake() types nothing, so the member could not be told: the clock does not
   // start, and an open one is moved to now, giving the full SILENT_MIN once the dialog closes.
+  // The `dialog` episode dates that hold from its first tick, for dialogAlert.
   unreadSince(wt: string, w: Row, rows: number | null = null): number | null {
     const key = { project: this.project, subject: wt, kind: "unread" };
     const row = this.store.get("episodes", key), unread = rows ?? Number(w.unread ?? 0);
@@ -510,6 +515,10 @@ class Pass {
     }
     const agent = () => (this.store.db.query("SELECT agent FROM members WHERE wt = ? AND COALESCE(status, '') != 'gone' ORDER BY id DESC").get(wt) as { agent: string | null } | null)?.agent;
     const held = unread > 0 && dialogOpen(agent(), String(w.tail ?? ""));
+    const hk = { project: this.project, subject: wt, kind: "dialog" }, hold = this.store.get("episodes", hk);
+    const holding = !!hold && hold.ended_at == null;
+    if (held && !holding) this.store.upsert("episodes", hk, { started_at: this.now, ended_at: null, state: "held", source: "loop", observed_at: this.now });
+    if (!held) this.endHold(wt);
     if (open && !read) {
       if (held) { this.store.upsert("episodes", key, { started_at: this.now, count: unread, observed_at: this.now }); return null; }
       if (unread !== Number(row!.count ?? 0)) this.store.upsert("episodes", key, { count: unread, observed_at: this.now });
@@ -546,7 +555,7 @@ class Pass {
 
   alert(squad: string | null, key: string, ep: string, text: string, to: "squad" | "@project",
     option = "look at it, then restart it by hand (restart-role.sh)", why = "the loop does not restart an agent twice in a row or one that did not come back",
-    card: { title?: string; fields?: Record<string, unknown> } = {}): void {
+    card: { title?: string; kind?: string; fields?: Record<string, unknown> } = {}): void {
     const k = { project: this.project, subject: key, kind: "alerted" };
     const row = this.store.get("episodes", k);
     let seen: string[] = [];
@@ -555,7 +564,24 @@ class Pass {
     seen.push(ep);
     this.store.upsert("episodes", k, { squad, started_at: this.now, episode_key: ep, count: seen.length, state: JSON.stringify(seen), source: "loop", observed_at: this.now });
     this.actions.push({ project: this.project, squad, subject: key, kind: "alert", episode: ep,
-      payload: { title: card.title ?? "Agent broken", card: "agent_broken", text, option, why, to, ...(card.fields ? { fields: card.fields } : {}) } });
+      payload: { title: card.title ?? "Agent broken", card: card.kind ?? "agent_broken", text, option, why, to, ...(card.fields ? { fields: card.fields } : {}) } });
+  }
+
+  // A member that is not being read (gone, paused, limited, crashed) holds nothing: the next dialog is a new hold.
+  endHold(wt: string): void {
+    const k = { project: this.project, subject: wt, kind: "dialog" }, hold = this.store.get("episodes", k);
+    if (hold && hold.ended_at == null) this.store.upsert("episodes", k, { ended_at: this.now, state: "closed", observed_at: this.now });
+  }
+
+  // A dialog has held an idle member's unread mail for SILENT_MIN: nothing is typed and the silent
+  // clock stands still, so this card is the only signal. One per hold; alerts.ts clears it.
+  dialogAlert(squad: string, key: string, member: string, wt: string): void {
+    const hold = this.store.get("episodes", { project: this.project, subject: wt, kind: "dialog" }), w = this.worker(wt);
+    if (!hold || hold.ended_at != null || !w || (w.state !== "idle" && w.state !== "done") || this.agents(wt) === 0) return;
+    const since = Number(hold.started_at);
+    if (this.now - since < this.k.silent * 60) return;
+    this.alert(squad, key, `dialog|${wt}|${since}`, `${member} of ${squad} is waiting on a Claude dialog: answer it in its terminal`, "squad",
+      "", "the loop types nothing while a dialog is open", { title: "Claude dialog open", kind: DIALOG_KIND, fields: { wt } });
   }
 
   // studio-hung-agent-broken U2: the Studio's own card. It names the project's Studio terminal and, with an
@@ -703,13 +729,15 @@ class Pass {
   // check_agent: true when the member cannot act on requests now (restart requested, being poked,
   // usage-limited), so what sits below it goes one level up.
   check(squad: string, key: string, above: string, member: string, wt: string, run: string | null = null, standing = false): { cannot: boolean; parked: boolean } {
-    if (paused(this.store, { project: this.project, squad, member: wt })) return { cannot: true, parked: true };
+    if (paused(this.store, { project: this.project, squad, member: wt })) { this.endHold(wt); return { cannot: true, parked: true }; }
     // side-loop-host U13: a member on an unreachable side host is unknown, never dead, hung or idle: left alone.
     if (hostUnreachable(this.store, wtHost(this.store, wt))) return { cannot: true, parked: true };
     const w = this.worker(wt);
+    if (!w || this.limited(wt, w)) this.endHold(wt);
     if (this.limited(wt, w)) return { cannot: true, parked: true };
-    if (standing && above !== "_operator" && this.crash(squad, key, above, member, wt)) return { cannot: true, parked: false };
+    if (standing && above !== "_operator" && this.crash(squad, key, above, member, wt)) { this.endHold(wt); return { cannot: true, parked: false }; }
     const b = this.broken(wt, run, true);
+    this.dialogAlert(squad, key, member, wt);
     if (!b) {
       if (w?.state === "working") {
         const out = Number(w.last_output_at ?? 0);
