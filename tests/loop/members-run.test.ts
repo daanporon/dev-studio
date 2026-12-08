@@ -156,6 +156,18 @@ describe("a member the Run doesn't count gets one rebind", () => {
       await check();
       expect(want(s, wt).want ?? null).toBeNull();
     });
+
+    // ds-feedback-triage-plan U20: a Tester requested with --hold stays up for hand testing after it reported.
+    test("a held Tester (hold in its wish) is not closed after its report, and nothing else acts on it", async () => {
+      const { s, orca, check } = await rig(), wt = tester(s, "feature");
+      s.db.run("UPDATE members SET want = 'running', want_payload = ?, want_result = 'done', want_at = ? WHERE wt = ?",
+        [JSON.stringify({ why: "start", request: true, hold: true }), T - 600, wt]);
+      orca.dispatched(RUN, wt, "term_t", { status: "failed", provenance: "worker_report" });
+      orca.agent(wt, "term_t");
+      expect(await check()).toEqual([]);   // no close, and no rebind of the pass it finished
+      expect(want(s, wt).want).toBe("running");
+      expect(s.db.query("SELECT 1 FROM events WHERE kind = 'tester_pass_done'").get()).toBeNull();
+    });
   });
 
   test("U215: a Lead whose dispatch failed by a worker report is still rebound (standing)", async () => {

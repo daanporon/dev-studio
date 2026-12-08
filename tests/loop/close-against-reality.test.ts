@@ -308,6 +308,32 @@ describe("close tidies the worktree (host-disk-cleanup U1)", () => {
     expect(existsSync(r.temp)).toBe(false);
   });
 
+  // ds-feedback-triage-plan U20: what a role left in its scratchpad outlives its close, in state/<label>/notes/<topic>/.
+  test("a closed role's scratchpad files are kept in state notes/<topic>/<role-suffix>/<session>/ before the temp dir goes", async () => {
+    const r = tidyRig(null);
+    const pad = join(r.temp, "sess-1", "scratchpad");
+    mkdirSync(join(pad, "deep"), { recursive: true }); mkdirSync(join(pad, "node_modules"));
+    writeFileSync(join(pad, "findings.md"), "# what I found\n"); writeFileSync(join(pad, "deep", "data.json"), "{}");
+    writeFileSync(join(pad, ".env"), "SECRET=1"); writeFileSync(join(pad, "node_modules", "x.js"), "x");
+    await r.close();
+    const dest = join(r.s.root, "fx", "notes", "t1", "builder-u1", "sess-1");
+    expect(readFileSync(join(dest, "findings.md"), "utf8")).toBe("# what I found\n");
+    expect(readFileSync(join(dest, "deep", "data.json"), "utf8")).toBe("{}");
+    expect(existsSync(join(dest, ".env"))).toBe(false);
+    expect(existsSync(join(dest, "node_modules"))).toBe(false);
+    expect(existsSync(join(r.temp, "tasks"))).toBe(false);   // only the scratchpad is kept
+    expect(r.kinds()).toEqual(["claude_tmp_removed"]);
+    expect(events(r.s, "scratch_kept")[0]).toMatchObject({ path: r.temp, dest: join(r.s.root, "fx", "notes", "t1", "builder-u1"), count: 2 });
+    expect(existsSync(r.temp)).toBe(false);
+  });
+
+  test("a close with nothing in a scratchpad writes no notes folder and no scratch_kept", async () => {
+    const r = tidyRig(null);
+    await r.close();
+    expect(existsSync(join(r.s.root, "fx", "notes", "t1"))).toBe(false);
+    expect(events(r.s, "scratch_kept")).toEqual([]);
+  });
+
   test("exposed-cleanup U2: a close waits for the member's stop command, which runs once in the tree, then removes it", async () => {
     const r = tidyRig(null), out = join(r.t, "stopped.txt");
     r.s.upsert("exposed", { project: "fx", squad: "t1", owner_wt: "wtb", name: "stack", gone_at: null },

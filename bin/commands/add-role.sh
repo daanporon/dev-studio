@@ -5,7 +5,7 @@
 # calls this for a Builder. Manual/operator use for one extra worker:
 #
 #   add-role.sh <project> <topic> builder <unit-slug> [--spec <text>]
-#   add-role.sh <project> <topic> <role> <suffix> [--spec <text>]
+#   add-role.sh <project> <topic> <role> <suffix> [--spec <text>] [--hold]   (--hold: a tester kept up for hand testing)
 #
 # It checks its arguments as before, then writes the same member wish `ds request` would
 # (running, payload request:true) and returns: the loop picks the agent, model and account

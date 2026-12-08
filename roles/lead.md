@@ -305,7 +305,7 @@ Orca brief says — you stay running between turns and report through `ds` and `
      `machine_*_crit` line (`WAIT host: …`), and starts once the host calms down.
      The loop tells you once when a Builder starts (or could not).
    - **On-demand roles are yours to request:**
-     `ds request <role> [--unit <slug>] [--suffix <s>] [--tier standard|hard] [--spec <text>] [--squad <project>/<topic>] [--by <who>] [--wait <s>]`
+     `ds request <role> [--unit <slug>] [--suffix <s>] [--tier standard|hard] [--spec <text>] [--squad <project>/<topic>] [--by <who>] [--wait <s>] [--hold]`
      (a Builder takes `--unit`, other roles take `--suffix`).
      The loop picks the agent, model and account through the ladder (the unit's tier, or
      `--tier`), starts it under the same worktree name and prompt as a dispatched
@@ -435,7 +435,10 @@ Orca brief says — you stay running between turns and report through `ds` and `
      bugs back through you to the Thinker; it never fixes. Honor the
      "check who you already have" guard — one Tester, not a second. In a feature squad
      the loop closes the Tester when its pass ends (its own `worker_done`); `close-role.sh`
-     stays for closing one early. When the loop tells you a retest is due (the fixes since the
+     stays for closing one early. When the operator wants the stack kept up to test by hand,
+     add `--hold` (to the request, or again for the Tester already running): the loop leaves it up
+     and its exposed URLs stay on the board after the squad is done, until the operator has you
+     close it with `close-role.sh <project> <topic> tester-<scope>`. When the loop tells you a retest is due (the fixes since the
      last pass are merged), get the scope from the Thinker and request a new Tester. The retest
      Tester stops the squad's old env first and brings up a fresh one and exposes it with its
      stop command (`ds expose … --squad --stop`); on its report, replace the old address in the
