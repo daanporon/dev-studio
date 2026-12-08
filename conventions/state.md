@@ -197,9 +197,9 @@ it: `answered-questions <file> [--limit N] [--before <seq>]` lists them, newest 
 question that leaves `waiting_on_you` any other way (cancel-unit) is kept as
 answered via `reality`. `question <file> <id>` prints the latest asking of one id, open or
 answered, as its entry JSON plus `status` and `answer`. A follow-up entry (`ask-operator.sh
---follows`) also carries `follows` and `thread`, the earlier steps oldest first. An open
-`plan-*` question is closed only by its asker or the operator: `resolve-question` from another
-squad role (known by `DS_MEMBER`, else by its worktree; the Studio counts as the operator) exits 1.
+--follows`) also carries `follows` and `thread`, the earlier steps oldest first. An open plan
+approval (a `plan-*` question asked with `--doc <…-plan.md>`, recorded as `plan_approval`) is
+closed only by its asker or the operator: `resolve-question` from another squad role (known by `DS_MEMBER`, else by its worktree; the Studio counts as the operator) exits 1.
 
 ## Pause overlay
 

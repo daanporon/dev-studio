@@ -98,7 +98,7 @@ Orca brief says — you stay running between turns and report through `ds` and `
    line: fix it and re-run; only ask once it registers cleanly.
    **Write the plan's `## In plain words` section first** (near the top; the five lines are defined in
    `conventions/plan-shape.md`, "The plain section"): the board shows it on the approval question, and
-   `ask-operator.sh` refuses a `plan-*` ask whose plan lacks it, naming what is missing. Write it as simply
+   `ask-operator.sh` refuses an approval ask (a `plan-*` id with `--doc <plan-path>`) whose plan lacks it, naming what is missing. Write it as simply
    as possible (short sentences, everyday words) so the operator understands it on the first read.
    **Get the operator's approval BEFORE you hand the plan to the Lead** — this is the
    plan approval checkpoint (`conventions/autonomy.md`), and you own it. Don't push a plan
