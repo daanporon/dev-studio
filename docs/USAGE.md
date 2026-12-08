@@ -496,7 +496,8 @@ things nobody exposed; one that already ran as a stop command is skipped.
 
 The loop also watches which TCP ports each member's worktree listens on (its own processes, never the
 agent CLI itself, and the host ports its containers publish). A port no open entry of the project covers
-(by its URL's port or `--ports`; an entry of the squad that ended as down still counts), and that is not
+(by its URL's port or `--ports`; the `--ports` of an entry of the squad
+that ended as down still count), and that is not
 the host's own Lavish server or board, for `expose_warn_min` minutes (default 5, `0` turns it off) gets one
 message to that member with the `ds expose … --stop "…"` command to run (`--squad` for a Tester).
 Each port is named once per member. A container on the host network publishes no ports, so the loop

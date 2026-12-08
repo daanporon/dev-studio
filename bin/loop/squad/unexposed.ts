@@ -3,8 +3,8 @@
 // the squad, its live members (and its Lead's worktree), their observed_procs `listen` (observers/procs.ts),
 // the project's `exposed` entries, and the host's own services (`services`, `observed_sessions`).
 // Covered: the port of every open entry's URL (any audience, `--self` included) and its `--ports`, whichever
-// squad of the project owns it; the same ports of this squad's entries that ended `down` (their URL stopped
-// answering, the rest of what they declared may still listen); and the host-wide servers no role owns
+// squad of the project owns it; the `--ports` of this squad's entries that ended `down` (their URL stopped
+// answering, so not that port; the rest of what they declared may still listen); and the host-wide servers no role owns
 // (`hostPorts`: the Lavish review server and the loop's running boards).
 // Kept: a port of a live member's worktree, or the Lead's, not covered and listened on for `warnMin` minutes.
 // A done or closing squad has none.
@@ -19,14 +19,15 @@ export type Unexposed = {
   port: number; since: number; comm: string; addr: string; src: string; pid: number | null;
 };
 
-// The ports the project's open entries and this squad's `down` ones cover.
+// The ports the project's open entries cover, and the `--ports` of this squad's `down` ones.
 export function coveredPorts(db: Db, project: string, squad: string): Set<number> {
   const out = new Set<number>();
-  const rows = db.query("SELECT url, ports FROM exposed WHERE project = ? AND (gone_at IS NULL OR (squad = ? AND gone_why = 'down'))")
-    .all(project, squad) as { url: string; ports: string | null }[];
+  const rows = db.query("SELECT url, ports, gone_at FROM exposed WHERE project = ? AND (gone_at IS NULL OR (squad = ? AND gone_why = 'down'))")
+    .all(project, squad) as { url: string; ports: string | null; gone_at: number | null }[];
   for (const r of rows) {
     const t = target(String(r.url));
-    if (t) out.add(t.port);
+    // A `down` row's URL port is what stopped answering: a server back on it is told again, unless `--ports` lists it.
+    if (t && r.gone_at === null) out.add(t.port);
     let ps: unknown = [];
     try { ps = JSON.parse(r.ports ?? "[]"); } catch { /* unreadable: none */ }
     for (const p of Array.isArray(ps) ? ps : []) if (Number.isInteger(Number(p))) out.add(Number(p));

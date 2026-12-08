@@ -1,6 +1,6 @@
 // unexposed-ports.test.ts — exposed-cleanup U3: a port a member listens on that no `ds expose` entry
 // covers, for expose_warn_min minutes, is named to that member once in a message row; covered ports
-// (the URL port or --ports of any open entry of the project, or of a `down` one of the squad;
+// (the URL port or --ports of any open entry of the project, or the --ports of a `down` one of the squad;
 // the host's Lavish and board ports), young ports, a done squad and expose_warn_min 0 give nothing.
 import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -125,10 +125,23 @@ test("another squad's open entry covers its ports; a down entry covers only its 
   entry("t", 7002, [25237], "down");
   entry("other", 7003, [6000], "down");
   entry("t", 7004, [6001], "unexposed");
-  expect(unexposedPorts(f.s.db, "p", "t", T0 + 3600, 5).map((u) => u.port)).toEqual([6000, 6001]);
+  f.listen("r::/w/b", [25207, 25237, 6000, 6001, 7002].map((port) => ({ port, since: T0 })));   // 7002: the down URL's own port
+  expect(unexposedPorts(f.s.db, "p", "t", T0 + 3600, 5).map((u) => u.port)).toEqual([6000, 6001, 7002]);
+});
+
+const lavishPort = process.env.LAVISH_AXI_PORT;
+afterEach(() => { if (lavishPort === undefined) delete process.env.LAVISH_AXI_PORT; else process.env.LAVISH_AXI_PORT = lavishPort; });
+
+test("LAVISH_AXI_PORT moves the Lavish port that is skipped", () => {
+  process.env.LAVISH_AXI_PORT = "5000";
+  const f = fixture();
+  f.member("r::/w/b", "thinker");
+  f.listen("r::/w/b", [{ port: 4387, since: T0 }, { port: 5000, since: T0 }]);
+  expect(unexposedPorts(f.s.db, "p", "t", T0 + 3600, 5).map((u) => u.port)).toEqual([4387]);
 });
 
 test("the host's Lavish server and running boards are nobody's to expose", () => {
+  delete process.env.LAVISH_AXI_PORT;
   const f = fixture();
   f.member("r::/w/b", "thinker");
   f.listen("r::/w/b", [4387, 4999, 8100, 8101].map((port) => ({ port, since: T0 })));
