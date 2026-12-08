@@ -14,6 +14,7 @@ export type Turn = {
   via?: "terminal";                    // with from "operator": typed in the member's terminal, not on the board
   images?: (string | null)[];          // a board line's attached images: a stored file name, or null (a native attachment)
   files?: (string | null)[];           // a board line's attached text files and PDFs: a stored file name, or null
+  notice?: true;                       // a background task's notice, rewritten to plain words: a machine turn
 };
 
 export const MAX_TURNS = 20;           // messages, not tool calls
@@ -49,7 +50,7 @@ export function userSource(text: string): UserSource {
 // already marked, an assistant or screen turn, and a machine line are returned as they were.
 export function remark(turns: Turn[]): Turn[] {
   return turns.map((t) => {
-    if (t.role !== "user" || t.from || t.tool) return t;
+    if (t.role !== "user" || t.from || t.tool || t.notice) return t;
     const src = userSource(t.text);
     if (src === "operator-terminal") return { ...t, from: "operator", via: "terminal" };
     if (src === "interrupted") return { ...t, from: "interrupted" };
@@ -64,6 +65,21 @@ export const epoch = (t: unknown): number | null => {
   const ms = typeof t === "string" ? Date.parse(t) : NaN;
   return Number.isFinite(ms) ? Math.floor(ms / 1000) : null;
 };
+
+const ENTITIES: Record<string, string> = { lt: "<", gt: ">", quot: '"', apos: "'", amp: "&" };
+
+// Claude's <task-notification> blocks as one plain line each. A <result> is the task's own output and may
+// quote these tags, so it is dropped before they are read.
+function taskNotice(text: string): string {
+  const blocks = text.replace(/<result>[\s\S]*?<\/result>/g, "").matchAll(/<task-notification>([\s\S]*?)(?:<\/task-notification>|$)/g);
+  return [...blocks].map(([, b]) => {
+    const tag = (name: string) => oneLine(new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(b)?.[1] ?? "")
+      .replace(/&(lt|gt|quot|apos|amp);/g, (_, e) => ENTITIES[e]);   // Claude escapes the text inside a tag
+    const status = tag("status"), summary = tag("summary");
+    const head = `background task ${status || (summary ? "" : "finished")}`.trim();
+    return summary ? `${head}: ${summary}` : head;
+  }).join("\n");
+}
 
 // A text turn: redacted, then cut; empty text gives none. A user turn is marked by userSource: a board line
 // (CHAT_PREFIX, stored without it) `from: "operator"`, a typed one also `via: "terminal"`.
@@ -89,6 +105,8 @@ export function textTurn(role: Turn["role"], text: string, at: number | null): T
     files = mark(FILES_MARK);
     images = mark(IMAGES_MARK);
   }
+  const notice = src === "machine" && t.startsWith("<task-notification>");
+  if (notice) t = taskNotice(t);
   let max = MAX_TEXT;
   if (src === "operator-terminal") {
     const p = PASTED.exec(t);
@@ -99,6 +117,7 @@ export function textTurn(role: Turn["role"], text: string, at: number | null): T
   if (src === "operator-board") { turn.from = "operator"; if (images) turn.images = images; if (files) turn.files = files; }
   else if (src === "operator-terminal") { turn.from = "operator"; turn.via = "terminal"; }
   else if (src === "interrupted") turn.from = "interrupted";
+  else if (notice) turn.notice = true;
   return turn;
 }
 

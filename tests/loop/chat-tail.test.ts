@@ -455,3 +455,21 @@ test("markdown-file-upload-support U1 (D6): a board line's files and images mark
   expect(imagesOnly?.files).toBeUndefined();
   expect(imagesOnly?.images).toEqual(["0123456789abcdef.png"]);
 });
+
+test("a background task's notice is one plain line and stays a machine turn", () => {
+  const block = (inner: string) => `<task-notification>\n<task-id>b1</task-id>\n<tool-use-id>toolu_1</tool-use-id>\n<output-file>/tmp/x/b1.output</output-file>\n${inner}\n</task-notification>`;
+  const done = block(`<status>completed</status>\n<summary>Background command "bash build.sh" completed (exit code 0)</summary>`);
+  const line = `background task completed: Background command "bash build.sh" completed (exit code 0)`;
+  const turn = textTurn("user", done, 1)!;
+  expect(turn).toEqual({ role: "user", text: line, at: 1, notice: true });
+  expect(remark([turn])).toEqual([turn]);       // the next tick does not take it for a typed line
+  expect(textTurn("user", block("<status>failed</status>"), 2)!.text).toBe("background task failed");
+  expect(textTurn("user", block(""), 3)!.text).toBe("background task finished");
+  expect(textTurn("user", `${done}\n${block("<status>killed</status>")}`, 4)!.text).toBe(`${line}\nbackground task killed`);
+  const quoting = block("<status>completed</status>\n<result>saw <task-notification><status>failed</status></task-notification></result>");
+  expect(textTurn("user", quoting, 5)!.text).toBe("background task completed");
+  const escaped = block("<status>completed</status>\n<summary>run &gt; log 2&gt;&amp;1 &amp;lt;</summary>");
+  expect(textTurn("user", escaped, 7)!.text).toBe("background task completed: run > log 2>&1 &lt;");
+  const typed = "why does <task-notification> show raw?";
+  expect(textTurn("user", typed, 6)).toEqual({ role: "user", text: typed, at: 6, from: "operator", via: "terminal" });
+});
