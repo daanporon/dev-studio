@@ -3,7 +3,7 @@
 // U2) and parked re-evaluation (U7). Each runs the real tick on a copy of tests/fixtures/loop/state
 // with a world observer standing in for Orca and the clock injected per tick (DS_NOW-style).
 import { afterEach, describe, expect, test } from "bun:test";
-import { copyFileSync, cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
@@ -14,6 +14,7 @@ import liveness, { QUIET_POKE_TEXT, builderHead, foregroundOpen, leadVerdict, li
 import ready from "../../bin/loop/reconcilers/ready.ts";
 
 const FIXTURE = join(import.meta.dir, "..", "fixtures", "loop", "state");
+const DIALOG = readFileSync(join(import.meta.dir, "..", "fixtures", "screens", "claude-auto-mode-dialog.txt"), "utf8");
 const T = 1_800_000_000;
 const MIN = 60;
 const W = "0a1b2c3d-0000-4000-8000-00000000d3a0::/home/user/orca/workspaces/demo/";
@@ -21,7 +22,7 @@ const STUDIO = `${W}ds-fx-studio`, LEAD = `${W}ds-dev-studio-lead-demo`, THINKER
 const B2 = `${W}ds-dev-studio-builder-u2-sqlite-store-migrations-and-demo`; // u2's Builder (dispatched, not in members)
 const B2NAME = "builder-u2-sqlite-store-migrations-and";
 
-type Seen = { state?: string; out?: number; agents?: number; unread?: number; limited?: string | null; said?: string; terminals?: string[] };
+type Seen = { state?: string; out?: number; agents?: number; unread?: number; limited?: string | null; said?: string; terminals?: string[]; tail?: string };
 const temps: string[] = [], stores: Store[] = [];
 const readHead = builderHead.read;
 afterEach(() => {
@@ -74,7 +75,7 @@ function setup() {
     c.store.db.run("UPDATE observed_terminals SET gone_at = ? WHERE project = ?", [c.now, c.project]);
     for (const [wt, w] of world) {
       c.store.upsert("observed_workers", { project: c.project, wt }, { state: w.state ?? "idle", last_output_at: w.out ?? null, unread: w.unread ?? 0,
-        limited: w.limited ?? null, said: w.said ?? null, observed_at: c.now, gone_at: null });
+        limited: w.limited ?? null, said: w.said ?? null, tail: w.tail ?? null, observed_at: c.now, gone_at: null });
       mail(wt, w.unread ?? 0, c.now);
       c.store.upsert("observed_worktrees", { project: c.project, wt }, { doc: { agents: w.agents ?? 1 }, observed_at: c.now, gone_at: null });
       for (const [i, handle] of (w.terminals ?? []).entries()) c.store.upsert("observed_terminals", { project: c.project, handle }, {
@@ -211,6 +212,36 @@ describe("step 2: not responding", () => {
     t.world.set(LEAD, { state: "idle", unread: 1 });
     await t.tick(T + 12 * MIN);
     expect(t.pokes()).toEqual([]);
+  });
+
+  test("U20: an open dialog is not silence; SILENT_MIN counts from when it closed", async () => {
+    const t = setup();
+    t.world.set(LEAD, { state: "idle", unread: 1, tail: DIALOG });
+    await t.tick(T);
+    await t.tick(T + 11 * MIN);
+    await t.tick(T + 25 * MIN);
+    expect(t.pokes()).toEqual([]);
+    expect(leadVerdict(t.s, "fx", LEAD, T + 25 * MIN)).toBeNull();
+    t.world.set(LEAD, { state: "idle", unread: 1, tail: "❯ \n" });
+    await t.tick(T + 26 * MIN);
+    await t.tick(T + 35 * MIN);
+    expect(t.pokes()).toEqual([]);
+    await t.tick(T + 36 * MIN);           // SILENT_MIN after the first tick without it
+    expect(t.pokes().map((a) => (a.payload as Row).reason)).toEqual(["silent"]);
+  });
+
+  test("U20: a dialog that opens on a running unread clock restarts it", async () => {
+    const t = setup();
+    t.world.set(LEAD, { state: "idle", unread: 1 });
+    await t.tick(T);
+    t.world.set(LEAD, { state: "idle", unread: 1, tail: DIALOG });
+    await t.tick(T + 9 * MIN);
+    await t.tick(T + 12 * MIN);
+    t.world.set(LEAD, { state: "idle", unread: 1 });
+    await t.tick(T + 21 * MIN);
+    expect(t.pokes()).toEqual([]);
+    await t.tick(T + 22 * MIN);
+    expect(t.pokes().length).toBe(1);
   });
 });
 
