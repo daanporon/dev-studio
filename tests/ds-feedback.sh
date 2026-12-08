@@ -23,6 +23,19 @@ rows(){ "$DS" feedback list --json | grep -c '"key"' || true; }
 eq "no args refused" "$(rc "$F")" "2"
 [ -e "$DS_STATE_ROOT/loop.db" ] && r=written || r=none; eq "refusal opens no loop.db" "$r" "none"
 
+# a flag or a lone word is not a note: the usage line and where to read the notes, no row.
+before="$(rows)"
+for a in --help -h list --json; do
+  out="$("$F" "$a" 2>&1 || true)"
+  has "$a prints usage" "$out" "usage: ds-feedback.sh"
+  has "$a points at ds feedback list" "$out" "ds feedback list"
+done
+eq "--help exits 0" "$(rc "$F" --help)" "0"
+eq "-h exits 0" "$(rc "$F" -h)" "0"
+eq "list refused" "$(rc "$F" list)" "2"
+eq "a flag before more words is refused" "$(rc "$F" --note "some text here")" "2"
+eq "no row added" "$(rows)" "$before"
+
 # the note is one row, state new, project - outside a member; the file is untouched.
 out="$("$F" "builder on zz: retry backoff is in-context, lost on restart")"
 eq "note exits 0" "$?" "0"

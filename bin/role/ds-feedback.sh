@@ -13,6 +13,8 @@
 #
 #   bin/role/ds-feedback.sh "fix-loop round count is in-context, lost on restart"
 #
+# A first argument starting with `-`, or a single word (`list`), prints the usage and stores nothing.
+#
 # Review them with:  bin/ds feedback list   (bin/ds feedback import reads the old file in once)
 #
 # This reaches NO ONE until the operator's next dev-studio session: it only writes a host-local
