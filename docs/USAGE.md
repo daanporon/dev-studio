@@ -1397,7 +1397,11 @@ bin/ds rename <project>/<topic> ""                # back to the slug
 The name is one line of at most 60 characters. The command refuses a longer or multi-line name, `_studio`, an unknown or closed
 squad, a squad that is being closed, and a squad whose last rename the loop has not applied yet. It prints the request id; the loop
 applies it on its next tick (it runs `squad-state.sh <state> set-name`) and the text board then shows `▣ Squad rename (rename-squads-option)`
-(`board.sh --json` carries the squad's `name`). The board's Rename… button is a later change; it posts the same request.
+(`board.sh --json` carries the squad's `name`). 
+On the web board, a squad's **⋯** menu has **Rename…**: a small dialog with one field (the slug as its placeholder; Enter or Save sends it,
+an empty field goes back to the slug). A refusal shows as `not sent: <reason>` and the dialog stays open with your text. Once the loop applies
+the name, the squad card, the archived row, the chat title and squad switcher, the chat's squad panel and the squad name on Needs-you and
+Questions rows show it, with the slug beside it or in its tooltip. A squad without a name looks as before.
 
 ## Closing a squad
 
