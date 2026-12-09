@@ -39,6 +39,7 @@ RC="$TMP/resets-cell.mjs"
   echo 'const html = (s, ...v) => s.map((x, i) => x + (i < v.length ? part(v[i]) : "")).join("");'
   echo 'const clockOf = () => "10:05";'
   printf '%s\n' 'const show = (t) => console.log(t.replace(/\n\s*/g, " "));   // one line per render'
+  sed -n '/^function evSentence(/,/^}/p' "$W"   # the event line of a free reset (cancelled use)
   echo 'const tokTip = () => "", fmtTok = (n) => String(n);'
   sed -n '/^function groupUsers(/,/^}/p' "$W"
   sed -n '/^const MONTHS/,/^function UsageCell/p' "$W" | sed '$d'
@@ -71,6 +72,9 @@ RC="$TMP/resets-cell.mjs"
   echo 'show("PLANROW " + ResetsCell({a:acc({}, three)}));'
   echo 'show("PLANOPEN " + A(acc({}, three)));'
   echo 'show("SKIPTWICE " + ResetsCell({a:acc({reset_last:{at:1, outcome:"skipped", grant:"skip"}}, three)}));'
+  echo 'show("CANCELROW " + ResetsCell({a:acc({reset_last:{at:1796940300,outcome:"cancelled",grant:"g1"}})}));'
+  echo 'show("CANCELOPEN " + A(acc({reset_last:{at:1796940300,outcome:"cancelled",grant:"g1"}})));'
+  echo 'show("CANCELEV " + evSentence({kind:"account_reset_used",payload:{by:"me",agent:"claude",account:"two",outcome:"cancelled"}}));'
   echo 'show("SKIPAGAIN " + ResetsCell({a:acc({reset_last:{at:1796940300, outcome:"skipped", grant:"planned"}}, three)}));'
   echo 'show("OFFPLAN " + A(acc({}, [pg("planned","off",1796940000,null)])));'; } > "$RC"
 cell="$(TZ=UTC bun "$RC" 2>&1)"
@@ -93,6 +97,9 @@ has "web board: the tooltip lists a grant's refills, use-by and left" "$(line RO
 has "web board: a grant without a date says so" "$(line ROW)" 'Later · refills 7-day model · use by no date'
 eq "web board: the closed row has no button and no grant label text" "$(line ROW | sed 's/title=[^>]*>//' | grep -c '<button\|Sooner')" "0"
 has "web board: a failed use marks the row with !" "$(line ROWLAST)" '> · !</span>'
+has "web board: a cancelled use reads cancelled, never used" "$(line CANCELROW)" '> · cancelled 10:05</span>'
+has "web board: the panel says a cancelled use kept the grant" "$(line CANCELOPEN)" '>last 10:05 · cancelled, the grant is kept</div>'
+has "web board: the event line says cancelled a free reset" "$(line CANCELEV)" 'me cancelled a free reset on claude account two: cancelled, the grant is kept'
 has "web board: a finished use marks the row with its time" "$(line ROWUSED)" '> · used 10:05</span>'
 eq "web board: the panel has no Use button on the grant that is not usable; one on the usable one" "$(line OPEN | grep -o '<button[^>]*>[^<]*</button>' | grep -c '>Use</button>')" "1"
 eq "web board: two usable grants give two Use buttons in the panel" "$(line BOTH | grep -o '>Use</button>' | wc -l | tr -d ' ')" "2"
