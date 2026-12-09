@@ -1732,6 +1732,12 @@ async function useReset(a, g, project, toast) {
   try { const b = await post("api/account-reset", { project, agent: a.agent, account: a.account, grant: g.id }); say(b.queued ? "queued: runs when the project resumes (#" + b.id + ")" : "free reset requested (#" + b.id + ")"); }
   catch (e) { say("not sent: " + (e.message || e)); }
 }
+// The Cancel button on the pending line (POST /api/account-reset-cancel): the loop ends a waiting press; a try that runs settles first.
+async function cancelReset(a, project, toast) {
+  const say = (t) => { toast(t); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast(null), 6000); };
+  try { await post("api/account-reset-cancel", { project, agent: a.agent, account: a.account }); say("cancel requested"); }
+  catch (e) { say("not sent: " + (e.message || e)); }
+}
 // expiring-reset-auto-use: a grant's plan (`auto`/`auto_at` from board-data), and the Skip / Auto-use again toggle
 // (POST /api/account-reset-skip). A grant with no plan says nothing.
 const planOf = (g) => g.auto === "planned" ? "auto-use " + dayMonthOf(g.auto_at) + " " + clockOf(g.auto_at) : g.auto === "skipped" ? "skipped" : g.auto === "off" ? "auto-use off" : "";
@@ -1782,7 +1788,7 @@ function AccountDetail({ a, all, project, toast, isDefault }) {
       ${grants.length > 0 && html`<div class="ai-line grant head"><span>Grant</span><span>Refills</span><span>Left</span><span>Use by</span><span>Auto-use</span><span></span></div>`}
       ${grants.map((g) => html`<div key=${g.id} class="ai-line grant"><span class="gl" title=${g.label}>${g.label}</span><span>${refillsOf(g)}</span><span>${g.left ?? "?"}/${g.total ?? "?"} left</span>
         <span>${g.use_by != null ? dayMonthOf(g.use_by) : "no date"}</span><span class="gplan">${planOf(g)}${(g.auto === "planned" || g.auto === "skipped") && html` <button class="rbtn" title=${g.auto === "skipped" ? "Let the loop use " + g.label + " before it expires" : "The loop does not use " + g.label + " before it expires"} onClick=${(e) => { e.stopPropagation(); skipReset(a, g, project, toast); }} onKeyDown=${keys}>${g.auto === "skipped" ? "Auto-use again" : "Skip"}</button>`}</span>${a.reset_pending ? html`<span class="rlast">use in progress</span>` : g.usable_now === true ? html`<button class="rbtn" title=${"Use " + g.label + " now (asks first)"} onClick=${(e) => { e.stopPropagation(); useReset(a, g, project, toast); }} onKeyDown=${keys}>Use</button>` : html`<span></span>`}</div>`)}
-      ${a.reset_pending && html`<div class="rlast" title=${"request #" + a.reset_pending.id}>${a.reset_pending.queued ? "queued: runs when the project resumes" : "use in progress"} · since ${clockOf(a.reset_pending.at)}</div>`}
+      ${a.reset_pending && html`<div class="rlast" title=${"request #" + a.reset_pending.id}>${a.reset_pending.queued ? "queued: runs when the project resumes" : a.reset_pending.waiting ? "waiting: " + a.reset_pending.waiting.text + (a.reset_pending.waiting.next_at != null ? " · next try " + clockOf(a.reset_pending.waiting.next_at) : "") : "use in progress"} · since ${clockOf(a.reset_pending.at)} <button class="rbtn" title="Stop this press; a try already running finishes first" onClick=${(e) => { e.stopPropagation(); cancelReset(a, project, toast); }} onKeyDown=${keys}>Cancel</button></div>`}
       ${last && html`<div class=${"rlast" + (last.outcome === "failed" ? " bad" : "")} title=${last.detail || ""}>${last.outcome === "skipped" ? "last " : "last use "}${clockOf(last.at)} · ${resetOutcome(last.outcome)}</div>`}</div>`}
     ${g.roles > 0 && html`<div class="box"><h3>Roles<span>${g.roles} role${g.roles > 1 ? "s" : ""} · ${g.squads} squad${g.squads > 1 ? "s" : ""}</span></h3>
       <div class="m head"><span></span><span>Squad</span><span>Role</span><span>Phase</span><span class="num">Context</span><span>State</span><span>Model · Effort</span></div>
