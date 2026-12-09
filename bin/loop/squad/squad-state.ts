@@ -30,6 +30,7 @@ import { rowsMayBeBehind } from "../db/reconcile-mark.ts";
 import { approvedCopyPath } from "../../lib/plan-plain.ts";
 import { isPlanApproval, openProposal } from "../../board/needs-rules.ts";
 import { proposalFieldError, topicOk } from "./start-rules.ts";
+import { squadName } from "./display-name.ts";
 import { fileProjectProposal, proposalTarget } from "./project-proposals.ts";
 import { PlanLineError, UNIT_LINE, leadingTicket, linksProblem, parsePlanLine, slugHasTicket, type PlanUnit, type UnitText } from "./plan-lines.ts";
 import { limit } from "../settings/limits.ts";
@@ -88,6 +89,7 @@ const USAGE = `usage: squad-state.sh <file> <command> [args]
   set-repo         <repo-selector>
   set-host         <saved-env-or-empty>
   set-framing      <framing-text>
+  set-name         <name>   (the squad's display name, at most 60 characters; "" clears it; a closed squad is refused)
   set-debrief      <text> | --file <path>   (the squad's debrief — six parts, the sixth "Try it" from the approved plan — the Lead writes it when the loop asks at archive; empty is refused; also records debrief_at and debrief_units)
   set-spawn        <repo> <host> <framing>   (all three at once)
   set-type         <feature|testing>
@@ -229,6 +231,7 @@ interface Backend {
   sibling(squad: string): Doc | null;                   // another squad of the same label dir
   answered(opts: { limit?: number; before?: number }): Doc[];
   asking(id: string): Doc | null;                       // the latest asking of an id: entry + status + answer
+  live(): boolean;                                      // the squad has a doc to change (not yet written or closed: no)
 }
 
 function fileText(file: string): string | null {   // null: missing or empty -> a first write
@@ -273,6 +276,7 @@ class JsonBackend implements Backend {
     return r;
   }
   sibling(squad: string) { return siblingDoc(this.file, squad); }
+  live() { return existsSync(this.file); }
   answered() { return []; }
   asking(id: string) { return openAsking(this.load(), id); }
 }
@@ -307,6 +311,7 @@ class StoreBackend implements Backend {
   sibling(squad: string) {
     return this.row(squad) ?? siblingDoc(this.file, squad);
   }
+  live() { return this.row() !== null; }
   answered(opts: { limit?: number; before?: number }) { return questions.list(this.store, this.project, this.topic, opts); }
   asking(id: string) {
     const r = questions.latest(this.store, this.project, this.topic, id);
@@ -767,6 +772,15 @@ function main(argv: string[]): void {
     case "set-repo": need(1); return set((d) => { d.repo = a[0]; });
     case "set-host": need(1); return set((d) => { d.host = a[0] === "" ? null : a[0]; });
     case "set-framing": need(1); return set((d) => { d.framing = a[0]; });
+    case "set-name": {
+      // rename-squads-option U1: the squad's display name (squad-name.ts is the one rule). "" takes it back. A squad with no live
+      // doc (never written, or closed) is refused before `set`, which would write the default doc and bring a closed squad back.
+      need(1);
+      const n = squadName(a[0]);
+      if (!n.ok) die(1, `squad-state: set-name: ${n.error}`);
+      if (!b.live()) die(1, `squad-state: set-name: ${basename(file, ".json")} has no live squad (closed or never started)`);
+      return set((d) => { if (n.name === "") delete d.name; else d.name = n.name; });
+    }
     case "set-debrief": {
       // The squad's debrief (set out to do / shipped / learned / still open / cost): the loop asks for it at archive; set-status done does not. It rides in the doc, so the archive keeps it with the squad.
       need(1);

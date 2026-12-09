@@ -739,6 +739,20 @@ curl -s "http://127.0.0.1:$PORT/board.json" > "$TMP/pact.json"
 jt "plan: board.json says which plan is approved" "$TMP/pact.json" '.squads[] | select(.topic=="uact") | (.plans | map({(.name): .approved}) | add) == {"uact-x-plan.md": true, "uact-y-plan.md": false}'
 jt "plan: and what taking it back would touch" "$TMP/pact.json" '.squads[] | select(.topic=="uact") | .plans[] | select(.name=="uact-x-plan.md") | .queued == 0 and .started == 0'
 
+# POST /api/squad-name (rename-squads-option U1): a squad's display name. One `squad-rename` request per squad; the CLI's rule.
+SN="http://127.0.0.1:$PORT/api/squad-name"
+snp(){ post -H "$O" -H "$CT" -d "$1" "$SN"; }
+sn_rows(){ dbq "SELECT payload FROM requests WHERE kind = 'squad-rename' ORDER BY id" | jq -c '[.[] | .payload | fromjson | .name]'; }
+eq "squad-name: no name is 400"            "$(snp "{\"project\":\"$LBL\",\"topic\":\"uact\"}")" "400"
+eq "squad-name: a 61-character name is 400" "$(snp "{\"project\":\"$LBL\",\"topic\":\"uact\",\"name\":\"$(printf 'x%.0s' $(seq 61))\"}")" "400"
+eq "squad-name: a line break is 400"      "$(snp "{\"project\":\"$LBL\",\"topic\":\"uact\",\"name\":\"a\\nb\"}")" "400"
+eq "squad-name: _studio is refused (400)"   "$(snp "{\"project\":\"$LBL\",\"topic\":\"_studio\",\"name\":\"Hi\"}")" "400"
+eq "squad-name: an unknown squad is 409"  "$(snp "{\"project\":\"$LBL\",\"topic\":\"nope\",\"name\":\"Hi\"}")" "409"
+eq "squad-name: the refused calls wrote no request" "$(sn_rows)" "[]"
+eq "squad-name: a name is 202"            "$(snp "{\"project\":\"$LBL\",\"topic\":\"uact\",\"name\":\"  Plan fixes \"}")" "202"
+eq "squad-name: a second one is 409"      "$(snp "{\"project\":\"$LBL\",\"topic\":\"uact\",\"name\":\"Other\"}")" "409"
+eq "squad-name: one request row, trimmed" "$(sn_rows)" '["Plan fixes"]'
+
 # POST /api/proposal (dismiss-proposed-fixes U2): Dismiss on a proposed fix. One `proposal-dismiss` request per open proposal.
 PD="http://127.0.0.1:$PORT/api/proposal"
 pdp(){ post -H "$O" -H "$CT" -d "$1" "$PD"; }

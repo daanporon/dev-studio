@@ -87,6 +87,7 @@ Carries only the gaps Orca leaves:
   releases it too and the Lead gets a message (`bin/loop/reconcilers/unit-holds.ts`, event
   `unit_hold_released`); a closed, unmerged PR keeps it. The same reason and PR again changes nothing,
   another refuses until `off`. Dropped when the unit leaves dispatched.
+- `name` — the squad's display name (rename-squads-option): one line of at most 60 characters, set with `squad-state.sh <file> set-name "<name>"` (trimmed; `""` removes it; refused for a squad with no live doc or a closed one) or `ds rename <project>/<topic> "<name>"`. The board shows it beside the topic slug, which stays the key everywhere; absent = the slug.
 - `approved_plans` / `revoked_plans` — the plans the operator approved (`approve-plan <plan>`,
   canonical paths; the loop dispatches a unit only once its plan is in the list), and the
   approvals taken back: `revoke-plan <plan> --why "<text>" [--keep-started]` removes the plan from

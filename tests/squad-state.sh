@@ -723,6 +723,22 @@ check "framing recorded" "manual testing" "$("$SS" "$f" get | jq -r '.framing')"
 "$SS" "$f" set-host "" >/dev/null
 check "empty host -> null" "null" "$("$SS" "$f" get | jq -r '.host')"
 
+# 5g2. set-name (rename-squads-option U1): a display name, trimmed; "" clears; a bad name or a squad with no doc is refused and writes nothing.
+"$SS" "$f" set-name "  Squad rename  " >/dev/null
+check "set-name stores the trimmed name" "Squad rename" "$("$SS" "$f" get | jq -r '.name')"
+check "set-name leaves the framing" "manual testing" "$("$SS" "$f" get | jq -r '.framing')"
+"$SS" "$f" set-name "$(printf 'x%.0s' $(seq 60))" >/dev/null; check "a 60-character name is kept" "60" "$("$SS" "$f" get | jq -r '.name | length')"
+"$SS" "$f" set-name "$(printf 'x%.0s' $(seq 61))" >/dev/null 2>&1; check "a 61-character name is refused (exit 1)" "1" "$?"
+check "the refused name left the old one" "60" "$("$SS" "$f" get | jq -r '.name | length')"
+"$SS" "$f" set-name "two
+lines" >/dev/null 2>&1; check "a multi-line name is refused (exit 1)" "1" "$?"
+"$SS" "$f" set-name "$(printf 'a\tb')" >/dev/null 2>&1; check "a name with a control character is refused (exit 1)" "1" "$?"
+"$SS" "$f" set-name "" >/dev/null
+check "an empty name clears it" "null" "$("$SS" "$f" get | jq -r '.name // "null"')"
+fn="$(tmp)"; rm -f "$fn"
+"$SS" "$fn" set-name "Ghost" >/dev/null 2>&1; check "set-name on a squad with no doc is refused (exit 1)" "1" "$?"
+check "and writes no default doc" "no" "$([ -e "$fn" ] && echo yes || echo no)"
+
 # 5h2. cleanup commands append (unique) for teardown.
 f="$(tmp)"; rm -f "$f"
 check "cleanup defaults empty" "0" "$("$SS" "$f" get | jq '.cleanup | length')"
