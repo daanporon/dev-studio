@@ -503,4 +503,45 @@ describe("one project per worktree", () => {
     expect(term("fx")).toBeTruthy();
     expect((s.db.query("SELECT COUNT(*) AS n FROM observed_terminals WHERE project = 'fx' AND gone_at IS NULL").get() as Row).n).toBe(4);
   });
+
+  // elsewhere-no-other-work U3: a project with nothing on Orca costs the host no Orca call.
+  describe("a project with nothing on Orca", () => {
+    function herdr(squadBackend: string | null) {
+      const s = imported(), o = FakeOrca.recorded(RECORDED);
+      s.db.query("DELETE FROM squads WHERE project = 'fx'").run();
+      s.db.query("DELETE FROM members WHERE project = 'fx'").run();
+      s.upsert("projects", { label: "fx" }, { doc: JSON.stringify({ studio_backend: "herdr" }) });
+      if (squadBackend) s.upsert("squads", { project: "fx", topic: "demo" }, { backend: squadBackend, observed_at: T, updated_at: T });
+      return { s, o };
+    }
+    test("only herdr squads and a herdr Studio: no ps, directory, inbox or screen call, no error, nothing written", async () => {
+      const { s, o } = herdr("herdr");
+      const l = loopOf(s, o);
+      for (const n of [0, 1, 2]) await l.tick(T + n);
+      expect(o.calls.ps).toBe(0);
+      expect(o.calls.unread).toBe(0);
+      expect(o.calls.directory).toEqual([]);
+      expect(o.calls.screenTail).toEqual([]);
+      expect(errors(s)).toEqual([]);
+      expect((s.db.query("SELECT COUNT(*) AS n FROM observed_workers WHERE project = 'fx'").get() as Row).n).toBe(0);
+    });
+    test("a project with no squad and a herdr Studio is skipped too", async () => {
+      const { s, o } = herdr(null);
+      await loopOf(s, o).tick(T);
+      expect(o.calls.ps).toBe(0);
+      expect(errors(s)).toEqual([]);
+    });
+    test("one squad on Orca reads the project as before", async () => {
+      const { s, o } = herdr("orca");
+      await loopOf(s, o).tick(T);
+      expect(o.calls.ps).toBe(1);
+      expect(o.calls.directory).toEqual(["fx"]);
+    });
+    test("a Studio on Orca with no squad is still read", async () => {
+      const { s, o } = herdr(null);
+      s.upsert("projects", { label: "fx" }, { doc: JSON.stringify({}) });
+      await loopOf(s, o).tick(T);
+      expect(o.calls.ps).toBe(1);
+    });
+  });
 });
