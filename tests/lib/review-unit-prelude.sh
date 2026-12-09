@@ -37,6 +37,18 @@ if [ "${1:-}" = plugin ]; then
   else printf '[{"id":"compound-engineering@compound-engineering-plugin","scope":"user","enabled":true,"installPath":"%s"}]\n' "$PLUG_HEALTHY"; fi
   exit 0
 fi
+# U25: STUB_PULL_FLAG moves the checkout before the skill reads HEAD, on the first call only (the flag
+# file marks it done), as a Builder's `git pull` of an identical tree did during a delta review.
+# STUB_FOREIGN_RUN is another worktree's review under way in the shared run root: a skill folder at
+# dispatch with no metadata.json yet (the skill writes it last).
+if [ -n "${STUB_PULL_FLAG:-}" ] && [ ! -e "$STUB_PULL_FLAG" ]; then
+  : > "$STUB_PULL_FLAG"; git -c user.email=t@t -c user.name=t commit -q --allow-empty -m "pulled mid-review"
+fi
+if [ -n "${STUB_FOREIGN_RUN:-}" ]; then
+  foreign="$REVIEW_FIXTURES/$(date +%Y%m%d-%H%M%S)-f0e1d2c3"; mkdir -p "$foreign"
+  printf '%s\n' '{"stage":"scope","phase":"start"}' '{"stage":"scope","phase":"end"}' '{"stage":"select","phase":"start"}' \
+    '{"stage":"select","phase":"end"}' '{"stage":"dispatch","phase":"start"}' > "$foreign/stages.jsonl"
+fi
 export FIXTURE_PROMPT="$*" FIXTURE_HEAD="$(git rev-parse HEAD)"
 printf 'args:%s\n' "$*" >> "$CLAUDE_LOG"
 printf 'peers:%s\n' "${CROSS_MODEL_PEERS-unset}" >> "$CLAUDE_LOG"
@@ -161,13 +173,16 @@ if leave and not (leave_flag and os.path.exists(leave_flag)):
     import time
     ts = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime())
     own = dict(report, run_id="hand-made", scope=dict(report.get("scope", {}), head_sha=head, base=base))
+    # A real reviewer's transcript names each folder it makes or writes (the skill prints its run
+    # directory; a tool call names the file): review-unit takes a folder with no HEAD as this call's only then (U25).
+    wrote = None
     if leave == "scope":
-        stalled = skill_run_dir()
+        stalled = wrote = skill_run_dir()
         with open(os.path.join(stalled, "stages.jsonl"), "w") as f:
             f.write(json.dumps(dict(phase="start", stage="scope", ts=ts)) + "\n")
     elif leave in ("delta", "delta-branch"):
         # delta-branch: the hand-made metadata also records the branch, so only its name tells it apart.
-        d = skill_run_dir("delta")
+        d = wrote = skill_run_dir("delta")
         meta = dict(run_id=os.path.basename(d), head_sha=head, verdict="Ready to merge")
         if leave == "delta-branch": meta["branch"] = git("branch", "--show-current")
         with open(os.path.join(d, "metadata.json"), "w") as f:
@@ -175,9 +190,10 @@ if leave and not (leave_flag and os.path.exists(leave_flag)):
         with open(os.path.join(d, "review.json"), "w") as f:
             json.dump(dict(own, run_id=os.path.basename(d), artifact_path=d), f)
     elif leave == "rewrite":
-        old = os.environ["REVIEW_LEAVE_REWRITE"]
+        old = wrote = os.environ["REVIEW_LEAVE_REWRITE"]
         with open(os.path.join(old, "review.json"), "w") as f:
             json.dump(dict(own, run_id=os.path.basename(old), artifact_path=old, intent="rewritten by hand"), f)
+    if wrote: print(f"Run directory: {wrote}")
     print("I reviewed the diff myself and wrote the result; no issues found.")
     sys.exit(0)
 run = skill_run_dir()

@@ -569,5 +569,33 @@ check "U2: a complete run passes" "0" "$rc"
 check "U2: ...with one reviewer call" "1" "$(grep -c '^args:' "$CLAUDE_LOG")"
 lacks "U2: ...and no retry" "$(cat "$TMP/err")" "left ce-code-review"
 
+# --- U25 (ds-feedback note 98): a HEAD that moved before the skill read it is not an off-script reviewer ---
+# The Builder pulled an identical tree while its delta review ran, so the skill reviewed the new HEAD and
+# no run named the HEAD the review started on. Another worktree's review was under way in the shared run
+# root (a skill folder at dispatch, no metadata.json yet), and review-unit took it for this reviewer
+# leaving the skill: "left ce-code-review at stage dispatch", a retry, an off-script count.
+rm -f "$PF" "$RP/.git/ds-review-stop" "$TMP/pulled"; : > "$CLAUDE_LOG"
+STUB_PULL_FLAG="$TMP/pulled" STUB_FOREIGN_RUN=1 proof_run trunk; rc=$?
+check "U25: a HEAD moved before the skill read it exits 4" "4" "$rc"
+check "U25: ...writing no receipt" "absent" "$([ -e "$PF" ] && echo present || echo absent)"
+check "U25: ...with no retry" "1" "$(grep -c '^args:' "$CLAUDE_LOG")"
+has "U25: ...naming the moved HEAD" "$(cat "$TMP/err")" "HEAD changed during the review"
+lacks "U25: ...not blaming the reviewer" "$(cat "$TMP/err")" "left ce-code-review"
+check "U25: ...counting nothing" "absent" "$([ -e "$RP/.git/ds-review-stop" ] && echo present || echo absent)"
+# Another worktree's review in flight is not this reviewer's run: a reviewer that answered without the
+# skill beside one is still that, retried once and counted off-script.
+rm -f "$RP/.git/ds-review-stop"; : > "$CLAUDE_LOG"
+STUB_OUT='not json at all' STUB_FOREIGN_RUN=1 run_nostop194 trunk; rc=$?
+check "U25: an answer without the skill beside another worktree's review exits 4" "4" "$rc"
+check "U25: ...after one retry" "2" "$(grep -c '^args:' "$CLAUDE_LOG")"
+has "U25: ...as an answer without the skill" "$(cat "$TMP/err")" "reviewer answered without running ce-code-review"
+lacks "U25: ...not as leaving it at the other review's stage" "$(cat "$TMP/err")" "left ce-code-review"
+check "U25: ...counted off-script" "1	off-script" "$(cut -f1,5 "$RP/.git/ds-review-stop")"
+rm -f "$RP/.git/ds-review-stop"
+# A clean run beside another worktree's review passes as it is.
+: > "$CLAUDE_LOG"; STUB_FOREIGN_RUN=1 proof_run trunk; rc=$?
+check "U25: a complete run beside another worktree's review passes" "0" "$rc"
+check "U25: ...with one reviewer call" "1" "$(grep -c '^args:' "$CLAUDE_LOG")"
+
 echo "review-unit-stop: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
