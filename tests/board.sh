@@ -138,6 +138,14 @@ render "$LBL" --json > "$TMP/acc13p.json"
 jt "resets: an open press is reset_pending with its id, time and project" "$TMP/acc13p.json" '[.accounts[] | select(.account=="two") | .reset_pending] | .[0] | (.id|type)=="number" and (.at|type)=="number" and .project!=null and (.queued|type)=="boolean"'
 jt "resets: an account with no open press has reset_pending null" "$TMP/acc13p.json" '[.accounts[] | select(.account=="zero") | .reset_pending] | .[0] == null'
 jt "resets: queued is the project's pause" "$TMP/acc13p.json" '([.projects[0].pause.state] | .[0] != "active") as $p | [.accounts[] | select(.account=="two") | .reset_pending.queued] | .[0] == $p'
+jt "resets: a press with no episode is not waiting" "$TMP/acc13p.json" '[.accounts[] | select(.account=="two") | .reset_pending.waiting] | .[0] == null'
+# board-says-why: a pending action episode with a refusal row is `waiting` {text, next_at}; a running one is not.
+DS_STATE_ROOT="$DBR" bun -e 'import {open} from "'"$ROOT"'/bin/loop/core/store.ts"; const s=open(); const r:any=s.db.query("SELECT id, project FROM requests WHERE kind = ?").get("account-reset"); const sub="req:"+r.id; s.db.run("INSERT INTO episodes (project, subject, kind, state, episode_key, source, observed_at) VALUES (?, ?, ?, ?, ?, ?, ?)", [r.project, sub, "action:account-reset", "pending", sub, "loop", 1]); s.db.run("INSERT INTO refusals (project, subject, fingerprint, kind, class, text, first_at, last_at, count, next_at) VALUES (?, ?, ?, ?, ?, ?, 1, 2, 1, 4102444800)", [r.project, sub, "fp", "account-reset", "transient", "no answer from claude\nsecond line"]); s.close();'
+render "$LBL" --json > "$TMP/acc13w.json"
+jt "resets: a pending episode with a refusal is waiting, text one line, next try" "$TMP/acc13w.json" '[.accounts[] | select(.account=="two") | .reset_pending.waiting] | .[0] | .text=="no answer from claude" and .next_at==4102444800'
+DS_STATE_ROOT="$DBR" bun -e 'import {open} from "'"$ROOT"'/bin/loop/core/store.ts"; const s=open(); s.db.run("UPDATE episodes SET state = ? WHERE kind = ?", ["running", "action:account-reset"]); s.close();'
+render "$LBL" --json > "$TMP/acc13w.json"
+jt "resets: a running try is not waiting" "$TMP/acc13w.json" '[.accounts[] | select(.account=="two") | .reset_pending.waiting] | .[0] == null'
 DS_STATE_ROOT="$DBR" bun -e 'import {open} from "'"$ROOT"'/bin/loop/core/store.ts"; const s=open(); s.db.run("UPDATE requests SET done_at = 1 WHERE kind = ?", ["account-reset"]); s.close();'
 render "$LBL" --json > "$TMP/acc13p.json"
 jt "resets: a finished press is no longer pending" "$TMP/acc13p.json" '[.accounts[] | select(.account=="two") | .reset_pending] | .[0] == null'
