@@ -288,6 +288,23 @@ test("chat-missing-replies U2: a delivered send with no operator turn sits among
   expect(p.mod.chatRows(turns, sends.slice(0, 1)).map((r: any) => r.day ? "day" : r.send ? "send" : "turn")).toEqual(["turn", "send", "turn"]);
 });
 
+test("chat-duplicate-messages-glitch U2: a marker turn is a divider; sends stay in place around it and never count as a turn", () => {
+  const p = panel();
+  p.render();
+  const turns = [{ role: "assistant", text: "old reply", at: T - 600 }, { role: "marker", text: "new session", at: T },
+    { role: "user", from: "operator", text: "fresh", at: T + 5 }];
+  p.setData({ agent: "claude", source: "transcript", turns, sends: [] });
+  const rows = rowsOf(p.render());
+  expect(rows.map(cls)).toEqual(["chat-turn agent", "chat-day chat-marker", "chat-turn op"]);
+  expect(textOf(rows[1])).toContain("new session");
+  // A send typed after the oldest real turn stays in place; one delivered before the marker sits above it.
+  const sends = [{ id: 1, text: "typed", at: T - 100, done_at: T - 90, state: "turn started", why: null },
+    { id: 2, text: "later", at: T + 50, done_at: null, state: "queued", why: "busy" }];
+  expect(p.mod.chatRows(turns, sends).map((r: any) => r.day ? "day" : r.send ? "send" + r.send.id : r.turn.role)).toEqual(["assistant", "send1", "marker", "user", "send2"]);
+  const oldOnly = [{ role: "marker", text: "new session", at: T + 1000 }, { role: "assistant", text: "x", at: T + 1001 }];
+  expect(p.mod.chatRows(oldOnly, [{ id: 3, text: "q", at: T, state: "queued", why: "busy" }]).map((r: any) => r.send ? "send" : "turn")).toEqual(["turn", "turn", "send"]);
+});
+
 test("crew-terminal-access U5: a send is shown once: pending at the bottom, then as its timed operator turn", () => {
   const p = panel();
   p.render();
