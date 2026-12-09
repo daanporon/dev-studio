@@ -13,7 +13,7 @@
 //             with yet (`wait`: no free start slot, Orca busy; not counted). The action is kept in
 //             the row and acted again from the tick at next_at (fulfil/pending.ts).
 //   running   a start in the background; it holds one of DS_LOOP_START_SLOTS slots (default 4), or a
-//             BACKGROUND_KINDS action (U239) holding one of DS_LOOP_BG_SLOTS (6)
+//             BACKGROUND_KINDS action (U239) holding one of DS_LOOP_BG_SLOTS (6), shared out by bgShares
 //   dropped   its episode ended before it was acted, or the fulfiller says it is stale
 //   failed    given up (`failed`, or a refusal that is permanent: its `refusals` row, one card
 //             unless the fulfiller's giveUp told someone itself, and no claim of the subject while its
@@ -95,7 +95,12 @@ export type Fulfiller = Reconciler & {
   // The facts a refusal of this action depends on (refusals.ts fingerprint); default its episode
   // and payload (the wish). A fulfiller whose episode flips with no change in reality names its own.
   fingerprint?(a: Action, x: Exec): unknown;
+  // A background action ready() turned down before its claim (message-delivery-status-mismatch U3): `slots` when no
+  // loop slot is free for its kind, `busy` when another action of its subject or worktree runs. For the fulfiller to
+  // say so where its owner looks (chat.ts: the request's queued why); it must not touch a why it did not write.
+  heldBack?(a: Action, x: Exec, why: Held): unknown;
 };
+export type Held = "slots" | "busy";
 
 export type Pick = { agent: string; model: string; effort: string | null; account: string | null } | { wait: number | null; slot?: string } | { error: string };   // slot: WAIT slot: … (U145)
 export type PickOpts = { agent?: string | null; model?: string | null; effort?: string | null; account?: string | null; limited?: string | null; fresh?: boolean; at?: number };
@@ -117,6 +122,15 @@ const startSlots = () => envInt("DS_LOOP_START_SLOTS", 4);
 // a call that has not ended after DS_LOOP_BG_TIMEOUT_S (120) settles as a retry and frees its subject.
 export const BACKGROUND_KINDS = new Set(["poke", "chat", "send-role", "send-peer", "member.close", "worktree.remove", "rebind", "unbind", "merge", "update-branch", "finish-unit", "studio-move", "expose.stop", "tracker.comment", "feedback.draft", "squad-start", "side.update", "board_cert", "thread-resolve"]);
 const bgSlots = () => envInt("DS_LOOP_BG_SLOTS", 6);
+// message-delivery-status-mismatch U3: the slots are shared so a clean-up can never hold up messages. A message kind
+// may take any free slot; every other kind together takes at most `other` (slots − floor(slots / 3)), and of those
+// the clean-up kinds at most `close` (max(1, floor(slots / 2))). With 6: 4 and 3, so 2 slots stay for messages and
+// 1 for other work (a squad start, a merge) whatever the clean-up's size.
+export const MESSAGE_KINDS = new Set(["chat", "poke", "send-role", "send-peer"]);
+export const CLEANUP_KINDS = new Set(["member.close", "worktree.remove"]);
+export const bgShares = (slots: number) => ({ other: slots - Math.floor(slots / 3), close: Math.max(1, Math.floor(slots / 2)) });
+// The wait an action held for room settles on (act()), by why.
+const HELD_WAIT: Record<Held, string> = { busy: "another action for it is running", slots: "no free loop slot; it goes when one is free" };
 // A kind whose call runs longer than the default gets its own limit (the drafter's headless call ends
 // itself at DS_FEEDBACK_DRAFT_S; this is that plus a minute, so the loop never frees its subject first).
 const BG_TIMEOUT_S: Record<string, () => number> = { "feedback.draft": () => envInt("DS_FEEDBACK_DRAFT_S", 900) + 60,
@@ -241,7 +255,12 @@ export class LoopActuator implements Actuator {
   // whose facts changed lapses: its card is resolved and the episode it failed is freed, so the
   // claim takes the same episode again.
   async ready(a: Action, ctx: TickCtx): Promise<boolean> {
-    if (this.bgFull(a) && !this.parks(a)) { this.deferred.set(a.kind, (this.deferred.get(a.kind) ?? 0) + 1); return false; }
+    const held = this.bgHeld(a);
+    if (held && !this.parks(a)) {
+      this.deferred.set(a.kind, (this.deferred.get(a.kind) ?? 0) + 1);
+      await (await this.fulfillers()).get(a.kind)?.heldBack?.(a, { ...ctx, act: this }, held);
+      return false;
+    }
     const f = (await this.fulfillers()).get(a.kind), x: Exec = { ...ctx, act: this };
     if (f) {
       const store = ctx.store, fp = this.fingerprintOf(f, a, x), stands = standing(store, a.project, a.subject, fp, ctx.now);
@@ -274,9 +293,18 @@ export class LoopActuator implements Actuator {
     // U249: a merge's subject is its PR, and it holds no worktree: two PRs of one Lead merge side by side (an update-branch too).
     return [`${a.project}|${a.subject}`, ...(a.kind !== "merge" && a.kind !== "update-branch" && typeof wt === "string" && wt ? [`${a.project}|wt|${wt}`] : [])];
   }
-  private bgFull(a: Action): boolean {
-    return BACKGROUND_KINDS.has(a.kind) && (this.bgCount >= (this.opts.bgSlots ?? bgSlots()) || this.bgKeys(a).some((k) => this.bgBusy.has(k)));
+  // Why a background action may not start now, or null when it may: `busy` while its subject or worktree has one
+  // running; `slots` when all slots are taken, or its kind's share (bgShares) is. The one rule for ready() and act().
+  private bgHeld(a: Action): Held | null {
+    if (!BACKGROUND_KINDS.has(a.kind)) return null;
+    if (this.bgKeys(a).some((k) => this.bgBusy.has(k))) return "busy";
+    const slots = this.opts.bgSlots ?? bgSlots();
+    if (this.bgCount >= slots) return "slots";
+    if (MESSAGE_KINDS.has(a.kind)) return null;
+    const share = bgShares(slots);
+    return this.bgOther >= share.other || (CLEANUP_KINDS.has(a.kind) && this.bgCleanup >= share.close) ? "slots" : null;
   }
+  private bgFull(a: Action): boolean { return this.bgHeld(a) != null; }
   // A wake poke held by another action of its member, or by no free slot, is claimed all the same and
   // left `pending`: turned down unclaimed, a caller that asks wake() only once would lose it. Not while
   // its own subject runs: claiming then would take the running action's row.
@@ -284,6 +312,8 @@ export class LoopActuator implements Actuator {
     return a.kind === "poke" && !!(a.payload as { reason?: unknown } | undefined)?.reason && !this.bgBusy.has(`${a.project}|${a.subject}`) && this.bgFull(a);
   }
   private bgCount = 0;
+  private bgOther = 0;     // of bgCount: the non-message kinds running
+  private bgCleanup = 0;   // of bgOther: the clean-up kinds (CLEANUP_KINDS) running
   private deferred = new Map<string, number>();   // U249: background actions ready() turned down this tick (slots or subject busy), by kind
   takeDeferred(): Map<string, number> { const d = this.deferred; this.deferred = new Map(); return d; }
 
@@ -308,21 +338,23 @@ export class LoopActuator implements Actuator {
     // The facts as the action found them: a refusal is kept against these, not what its own try changed.
     const fp = this.fingerprintOf(f, a, x);
     let r: Result;
-    const t0 = performance.now(), keys = this.bgKeys(a);
+    const t0 = performance.now(), keys = this.bgKeys(a), held = this.bgHeld(a);
     try {
       const block = startBlock(store, a);
       const stale = row?.ended_at != null || block ? false : f.stale?.(a, x);
       const skip: Result | null = row?.ended_at != null ? { dropped: "episode ended" } : block === "paused" ? { wait: "paused" }
         : block ? { dropped: block } : stale ? { dropped: typeof stale === "string" ? `stale: ${stale}` : "stale" } : null;
       if (skip) r = skip;
-      else if (this.parks(a)) r = { wait: "another action for it is running" };
-      else if (BACKGROUND_KINDS.has(a.kind) && this.bgCount < (this.opts.bgSlots ?? bgSlots()) && !keys.some((k) => this.bgBusy.has(k))) {
+      // A background kind with no room (a parked wake poke too) waits for a later tick; run inline it would hold up the tick.
+      else if (held) r = { wait: HELD_WAIT[held] };
+      else if (BACKGROUND_KINDS.has(a.kind)) {
         // The call starts on the next microtask, so even its synchronous part is not the tick's.
-        this.bgCount++; keys.forEach((k) => this.bgBusy.add(k));
+        const other = !MESSAGE_KINDS.has(a.kind), cleanup = CLEANUP_KINDS.has(a.kind);
+        this.bgCount++; if (other) this.bgOther++; if (cleanup) this.bgCleanup++; keys.forEach((k) => this.bgBusy.add(k));
         const run = this.activity.run(a, () => Promise.resolve().then(() => f.exec(a, x)).then((res) => ("background" in res ? res.background : res)));
         let timer: ReturnType<typeof setTimeout>;
         const limit = new Promise<Result>((ok) => { const ms = this.opts.bgTimeoutMs ?? bgTimeoutMs(a.kind); timer = setTimeout(() => ok({ retry: `timed out after ${ms / 1000}s` }), ms); timer.unref?.(); });
-        const free = () => { clearTimeout(timer); this.bgCount--; keys.forEach((k) => this.bgBusy.delete(k)); this.timed(a.kind, t0, true); };
+        const free = () => { clearTimeout(timer); this.bgCount--; if (other) this.bgOther--; if (cleanup) this.bgCleanup--; keys.forEach((k) => this.bgBusy.delete(k)); this.timed(a.kind, t0, true); };
         r = { background: Promise.race([run, limit]).finally(free) };
       } else r = await this.activity.run(a, () => f.exec(a, x));
     } catch (e) { r = { retry: errText(e) }; }

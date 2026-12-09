@@ -16,6 +16,8 @@ import { Loop } from "../../bin/loop/core/tick.ts";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { alertGone } from "../../bin/loop/reconcilers/alerts.ts";
 import { pause, resume } from "../../bin/loop/pause/pause.ts";
+import { chatJson } from "../../bin/board/board-data.ts";
+import { HELD_WHY } from "../../bin/loop/fulfil/chat.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const FIXTURE = join(ROOT, "tests", "fixtures", "loop", "state");
@@ -44,8 +46,8 @@ function imported(): Store {
 const fulfillers = await load<Fulfiller & Reconciler>(DIRS.fulfil);
 const reconcilers = [(await import("../../bin/loop/reconcilers/send-fail.ts")).default as Reconciler, ...fulfillers];
 const picked: Picker = async () => ({ agent: "claude", model: "opus", effort: null, account: "acct-b" });
-function rig(s: Store, orca = new FakeOrca()) {
-  const act = new LoopActuator({ orca, pick: picked, fulfillers: fulfillers.filter((f) => f.kinds) });
+function rig(s: Store, orca = new FakeOrca(), bgSlots?: number) {
+  const act = new LoopActuator({ orca, pick: picked, fulfillers: fulfillers.filter((f) => f.kinds), bgSlots });
   const loop = new Loop(s, { observers: [], reconcilers }, act, { projects: () => ["fx"] });
   loop.boot(T);
   const tick = async (at: number) => { const r = await loop.tick(at); await act.drain(); return r; };
@@ -1028,5 +1030,49 @@ describe("Add to turn", () => {
     const again = control(s, "chat-live", two);
     await tick(T + 3);
     expect(result(s, again)).toMatchObject({ state: "already done" });
+  });
+});
+
+// message-delivery-status-mismatch U3: a chat the loop holds back for a slot before its first try says why.
+describe("a chat held back for a loop slot", () => {
+  const SLOTS = "the loop is busy; this goes when a slot is free";
+
+  test("a never-tried chat shows the busy why with no give-up clock, on its row and in the board's chat panel", async () => {
+    const s = imported(), { orca, tick } = rig(s, new FakeOrca(), 0);
+    idleAt(s, B, T);
+    const id = chat(s, "hello");
+    await tick(T);
+    expect(typed(orca)).toEqual([]);
+    expect(result(s, id)).toEqual({ state: "queued", why: SLOTS });
+    expect(HELD_WHY.slots).toBe(SLOTS);
+    const send = (chatJson({ project: "fx", topic: "demo", wt: B }, s.root) as any).sends.find((x: Row) => x.id === id);
+    expect(send).toMatchObject({ state: "queued", why: SLOTS, gives_up_at: null });
+  });
+
+  test("its own agent's running action is the other why; once a slot is free it is typed", async () => {
+    const s = imported(), orca = new FakeOrca();
+    idleAt(s, B, T);
+    const id = chat(s, "hello");
+    const chatF = fulfillers.find((f) => f.name === "chat")!;
+    await chatF.heldBack!({ project: "fx", squad: "demo", member: B, subject: `req:${id}`, kind: "chat", episode: `req:${id}`, payload: { text: "hello", request: id } },
+      { store: s, now: T, tick: 1, project: "", fired: [], poked: new Set(), act: null as never }, "busy");
+    expect(result(s, id)).toEqual({ state: "queued", why: "another action for this agent is running" });
+    const { tick } = rig(s, orca);
+    await tick(T + 1);
+    expect(typed(orca)).toEqual([`${SAYS}hello`]);
+  });
+
+  test("a chat already queued with a since, failing or typing is left exactly as it was", async () => {
+    const s = imported(), { orca, tick } = rig(s, new FakeOrca(), 0);
+    idleAt(s, B, T);
+    const was = [
+      { state: "queued", why: "agent is working", since: T - 100 },
+      { state: "queued", why: "send failed: pty write failed", failing: true, failed_since: T - 50, retry_at: T + 30 },
+      { state: "typing", at: T - 5, since: T - 200 },
+    ];
+    const ids = was.map((r, i) => { const id = chat(s, `m${i}`, [B, LEAD, STUDIO][i]); s.upsert("requests", { id }, { result: JSON.stringify(r) }); return id; });
+    await tick(T);
+    expect(typed(orca)).toEqual([]);
+    ids.forEach((id, i) => expect(result(s, id)).toEqual(was[i]));
   });
 });
