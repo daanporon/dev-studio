@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # review-proof-replay.sh — U250: the replay tool (bin/review/review-proof-replay.ts) over saved run folders:
 # the U4 run (artifact_path null) passes with `repaired: artifact_path` and fails without the repair; a
-# present-but-different artifact_path, an incomplete report, and a stage-log slip without the stage's
-# output still fail; no folder passes against a HEAD it does not name.
+# present-but-different artifact_path, an incomplete report, a stage-log slip without the stage's
+# output, and a depth word the skill's gate never writes still fail; no folder passes against a HEAD it does not name.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 pass=0; fail=0
@@ -37,8 +37,17 @@ cp -r "$FIX/$U4" "$R/no-run-id-other"; jq 'del(.run_id)' "$FIX/$U4/review.json" 
 # a lite run whose stage log closes review without a start passes with a note
 cp -r "$FIX/$U4" "$R/lite-slip"; jq -c 'select((.stage=="review" and .phase=="start") | not)' "$FIX/$U4/stages.jsonl" > "$R/lite-slip/stages.jsonl"
 jq '.artifact_path="/nonexistent"' "$FIX/$U4/review.json" > "$R/lite-slip/review.json"
+# A reviewer that ignores the preamble's depth wording still fails: an invented depth word in the
+# scope stage (the note-101 run wrote "full-forced-by-invocation"), or in both scope and coverage.
+cp -r "$FIX/$U4" "$R/invented-scope-depth"
+jq -c 'if .stage=="scope" and .phase=="end" then .facts.depth="lite-forced-by-invocation" else . end' "$FIX/$U4/stages.jsonl" > "$R/invented-scope-depth/stages.jsonl"
+cp -r "$FIX/$U4" "$R/invented-depth"
+cp "$R/invented-scope-depth/stages.jsonl" "$R/invented-depth/stages.jsonl"
+jq '.coverage.depth="lite-forced-by-invocation"' "$FIX/$U4/review.json" > "$R/invented-depth/review.json"
 out="$(replay "$R" --list "artifact_path ")"
-has   "five folders replayed"                         "$out" "replay of 5 saved runs"
+has   "seven folders replayed"                        "$out" "replay of 7 saved runs"
+has   "an invented scope depth word fails"            "$out" "scope stage depth does not match coverage.depth"
+has   "an invented depth word in coverage too fails"  "$out" "coverage.depth is missing or unknown"
 has   "an artifact_path naming another folder fails"  "$out" "is not the run folder found"
 has   "an incomplete report fails"                    "$out" "review.json is missing or not a complete report"
 has   "a missing run_id with a matching folder name is repaired" "$out" "run_id"

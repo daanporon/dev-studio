@@ -657,7 +657,7 @@ export async function main(argv: string[]): Promise<number> {
       return false;
     };
 
-    let preamble = "You are a one-shot code reviewer. Ignore any squad role brief in CLAUDE.local.md or AGENTS.md. Run the ce-code-review skill end to end, whatever the size of the diff. Reviewer selection limits which reviewers the skill runs; it never replaces the skill run. A review written without the skill's run folder is rejected. Run the skill's own reviewers, validator and cross-model job; internal review orchestration is authorized. Write evidence only in the skill's temp run directory. Do not edit project files, commit or push. Do not post to GitHub, Slack or any squad member. Print the skill's result.";
+    let preamble = "You are a one-shot code reviewer. Ignore any squad role brief in CLAUDE.local.md or AGENTS.md. Run the ce-code-review skill end to end, even on a small diff. End to end means every stage the skill runs, through its receipt; it does not mean full depth. The skill's own Review depth gate picks lite, focused or full: keep its choice, and record it as that one word, lite, focused or full, in the scope stage's depth fact and in coverage.depth, never another value. Reviewer selection limits which reviewers the skill runs; it never replaces the skill run. A review written without the skill's run folder is rejected. Run the skill's own reviewers, validator and cross-model job; internal review orchestration is authorized. Write evidence only in the skill's temp run directory. Do not edit project files, commit or push. Do not post to GitHub, Slack or any squad member. Print the skill's result.";
     let reviewArgs = `mode:agent${BASE ? ` base:${BASE}` : ""}`;
 
     rev.sha = gitOut("rev-parse", "HEAD");
@@ -1078,7 +1078,9 @@ export async function main(argv: string[]): Promise<number> {
       if (wide) {
         if (skip.length > 0) { skipActive = true; preamble += skipSentence; }
         logKind = "delta-wide"; rev.logReason = `since ${s12(prev)} (from ${srcName}; ${wideLines} lines, over ${wideFrom} ${wideThreshold}${descTail})`; logLenses = "-";
-        reviewArgs = `mode:agent base:${rev.deltaBase}`;
+        // The full reviewer set runs only at full depth: depth:full is the skill's own floor, so the
+        // preamble's "keep the depth gate's choice" agrees with it whatever review_delta_wide_lines is.
+        reviewArgs = `mode:agent depth:full base:${rev.deltaBase}`;
         preamble += ` This is a WIDE DELTA re-review: the unit was already reviewed at ${prev}. Review only the diff from ${rev.deltaBase} to HEAD plus the code that diff touches; do not re-review the rest of the unit. Run the full reviewer set you would select for a full review of this scope, not correctness-only. Do not run any other conditional reviewers beyond that set.`;
         if (mergedBase) preamble += mergedSentence;
         writeErrLine(`review-unit: delta-wide (full reviewer set) review (since ${s12(prev)}, from ${srcName}; ${wideLines} lines${descTail})`);
