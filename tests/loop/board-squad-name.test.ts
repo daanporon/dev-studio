@@ -130,3 +130,42 @@ test("Enter saves, and a refused post says not sent: <reason> and keeps the dial
     expect(still.value).toBe("Typed");
   } finally { t.close(); }
 });
+
+test("the Archive confirm names the squad the way the card does: name with the slug in parentheses, the slug alone without a name", async () => {
+  const t = await open();
+  try {
+    const asks: string[] = [];
+    t.w.confirm = (m: string) => { asks.push(m); return false; };
+    for (const slug of ["Squad rename", "plain"]) {
+      const row = t.rowOf(slug);
+      await t.click(row.querySelector("button.squad-menu"));
+      const arch = [...row.querySelectorAll("button")].find((b: any) => b.textContent.trim() === "Archive squad");
+      await t.click(arch);
+    }
+    expect(asks[0].startsWith("Archive Squad rename (named)? ")).toBe(true);
+    expect(asks[1].startsWith("Archive plain? ")).toBe(true);
+  } finally { t.close(); }
+});
+
+test("the Questions squad filter lists display names but keeps the slug as the value; a slug in two projects stays plain", async () => {
+  const t = await open();
+  try {
+    await t.click(t.doc.querySelector("button.q-btn"));
+    const sel = await t.until(() => t.doc.querySelector("select.qf-squad")) as any;
+    const opts = [...sel.querySelectorAll("option")].map((o: any) => [o.value, o.textContent]);
+    expect(opts).toContainEqual(["named", "Squad rename"]);
+    expect(opts).toContainEqual(["plain", "plain"]);
+  } finally { t.close(); }
+  const d = board(true) as any;
+  d.projects = [{ label: "fixture" }, { label: "other" }];
+  d.squads.push({ ...sq("named", "Other name"), label: "other" });
+  const r = await mount(d, false, { "api/chat?": chat, "api/asked?": asked });
+  try {
+    const doc = r.window.document, wait = (ms: number) => new Promise((x) => setTimeout(x, ms));
+    for (let i = 0; i < 100 && !doc.querySelector("button.q-btn"); i++) await wait(25);
+    doc.querySelector("button.q-btn").dispatchEvent(new r.window.MouseEvent("click", { bubbles: true }));
+    for (let i = 0; i < 100 && !doc.querySelector("select.qf-squad"); i++) await wait(25);
+    const opts = [...doc.querySelectorAll("select.qf-squad option")].map((o: any) => [o.value, o.textContent]);
+    expect(opts).toContainEqual(["named", "named"]);
+  } finally { r.window.happyDOM.close(); }
+});
