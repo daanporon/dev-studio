@@ -441,9 +441,10 @@ describe("U82: no quiet poke during a long step", () => {
     await done.tick(T); await done.tick(T + MIN);
     expect(done.pokes().map((a) => (a.payload as Row).text)).toEqual([QUIET_POKE_TEXT]);
   });
-  test("u24: no operator wait for another background task, a lavish-axi serve, or a foreground call left open beside the poll", async () => {
-    const bg = (cmd: string) => [use("a", { run_in_background: true, command: cmd }), res("a", "Command running in background with ID: lp1")];
-    for (const lines of [bg("sleep 9000"), bg("npx -y lavish-axi state/fx/pages/demo/plan.html"), [...bg("lavish-axi poll"), use("c")]]) {
+  test("u24: no operator wait for another background task, a lavish-axi serve or poll-* command, a foreground call or a second background task beside the poll", async () => {
+    const bg = (cmd: string, id = "a", bid = "lp1") => [use(id, { run_in_background: true, command: cmd }), res(id, `Command running in background with ID: ${bid}`)];
+    const cases = [bg("sleep 9000"), bg("npx -y lavish-axi state/fx/pages/demo/plan.html"), bg("lavish-axi poll-status"), [...bg("lavish-axi poll"), use("c")], [...bg("lavish-axi poll"), ...bg("sleep 9000", "c", "bx2")]];
+    for (const lines of cases) {
       const t = member(lines, 61);
       expect(operatorWait(t.s, B2)).toBe(false);
       await t.tick(T); await t.tick(T + MIN);

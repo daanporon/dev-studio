@@ -272,13 +272,13 @@ export function stepOpen(store: Store, wt: string): boolean {
 }
 // A background task that waits on the operator: a `lavish-axi poll` (also `npx -y lavish-axi@<v> poll`), which
 // returns the operator's annotations on a review page and which the Thinker's role tells it to leave running.
-export const OPERATOR_WAIT = /\blavish-axi(?:@\S+)?\s+poll\b/;
-// u24: is the member waiting on the operator, not working? No foreground call is open and an open background
-// task is an OPERATOR_WAIT. While it holds the member gets no quiet poke and no hung verdict, however long the
+export const OPERATOR_WAIT = /\blavish-axi(?:@\S+)?\s+poll(?![\w-])/;
+// u24: is the member waiting on the operator, not working? No foreground call is open and every open background
+// task is an OPERATOR_WAIT (another one beside it is work, which keeps the long_step_min cap). While it holds the member gets no quiet poke and no hung verdict, however long the
 // operator takes (no long_step_min cap: nothing in it can hang that the operator would not see first).
 export function operatorWait(store: Store, wt: string): boolean {
   const c = openCalls(store, wt);
-  return !!c && !c.foreground && c.background.some((b) => OPERATOR_WAIT.test(b.command));
+  return !!c && !c.foreground && c.background.length > 0 && c.background.every((b) => OPERATOR_WAIT.test(b.command));
 }
 // U203: only the foreground part: is the last tool_use of the newest transcript without a result?
 // Background tasks do not count. null when no transcript can be read (callers treat it as busy).
