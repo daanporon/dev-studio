@@ -53,6 +53,7 @@ RC="$TMP/resets-cell.mjs"
   echo 'show("OPENLAST " + A(acc({reset_last:{at:1796940300,outcome:"failed",detail:"HTTP 500",grant:"g1"}})));'
   echo 'show("PEND " + A(acc({reset_pending:{id:7,at:1796940300,project:"p",queued:false}})));'
   echo 'show("PENDROW " + ResetsCell({a:acc({reset_pending:{id:7,at:1796940300,project:"p",queued:false}})}));'
+  echo 'show("WAITING " + A(acc({reset_pending:{id:7,at:1796940300,project:"p",queued:false,waiting:{text:"no answer from claude; the claim is in doubt",next_at:1796941200}}})));'
   echo 'show("QUEUED " + A(acc({reset_pending:{id:7,at:1796940300,project:"p",queued:true}})));'
   echo 'const us = [{project:"p",squad:"sq1",role:"builder",label:"Builder",model_label:"Sonnet",state:"working"}];'
   echo 'show("ROLES " + A({...acc({}), users:us, plan:"Ultra"}));'
@@ -100,9 +101,12 @@ has "web board: ... and a grant without a date" "$(line OPEN)" 'Later</span><spa
 has "web board: the Use button's title names the grant" "$(line OPEN)" 'title=Use Sooner now (asks first)'
 has "web board: the panel shows the last use's outcome" "$(line OPENLAST)" '>last use 10:05 · failed</div>'
 eq "web board: a pending use shows no Use button in the panel" "$(line PEND | grep -c '>Use</button>' || true)" "0"
-has "web board: ... but use in progress with its time" "$(line PEND)" '>use in progress · since 10:05</div>'
+has "web board: ... but use in progress with its time" "$(line PEND)" '>use in progress · since 10:05 '
+has "web board: ... and a Cancel button on that line" "$(line PEND)" '>Cancel</button></div>'
+has "web board: a waiting press says why and when it tries next" "$(line WAITING)" '>waiting: no answer from claude; the claim is in doubt · next try 10:05 · since 10:05 '
+eq "web board: a running try shows no waiting line" "$(line PEND | grep -c 'waiting:' || true)" "0"
 has "web board: ... and the closed row reads using…" "$(line PENDROW)" ' · using…</span>'
-has "web board: a pending use while paused says it is queued" "$(line QUEUED)" '>queued: runs when the project resumes · since 10:05</div>'
+has "web board: a pending use while paused says it is queued" "$(line QUEUED)" '>queued: runs when the project resumes · since 10:05 '
 eq "web board: Use renders without a pending use" "$(line OPEN | grep -c '>Use</button>')" "1"
 has "web board: an enabled account shows Disable in the panel" "$(line OPEN)" '>Disable</button>'
 has "web board: a disabled account shows Enable in the panel" "$(line OFF)" '>Enable</button>'

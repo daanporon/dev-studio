@@ -7,6 +7,7 @@ import { join, relative } from "node:path";
 import { LoopActuator } from "../../bin/loop/core/actuator.ts";
 import { FakeBackend as FakeOrca } from "../../bin/loop/fakes/orca.ts";
 import { accountReset } from "../../bin/loop/fulfil/account-reset.ts";
+import accountResetCancel from "../../bin/loop/fulfil/account-reset-cancel.ts";
 import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
 import { Loop } from "../../bin/loop/core/tick.ts";
 
@@ -29,8 +30,8 @@ function rig(answers: Answer[]) {
   orca.answer = (c) => c.op === "account-reset-use" ? { err: "", ...answers[Math.min(n++, answers.length - 1)] } : undefined;
   const refreshed: string[] = [];
   const f = accountReset({ refresh: (root) => refreshed.push(root) });
-  const act = new LoopActuator({ orca, fulfillers: [f] });
-  const loop = new Loop(s, { observers: [], reconcilers: [f] }, act, { projects: () => ["fx"] });
+  const act = new LoopActuator({ orca, fulfillers: [f, accountResetCancel] });
+  const loop = new Loop(s, { observers: [], reconcilers: [f, accountResetCancel] }, act, { projects: () => ["fx"] });
   loop.boot(T);
   const tick = async (at = T) => { await loop.tick(at); await act.drain(); };
   return { s, orca, refreshed, tick };
@@ -100,6 +101,53 @@ describe("account-reset fulfiller", () => {
     expect(used(r.s).map((e) => [e.outcome, e.grant])).toEqual([["failed", "g1"]]);
     expect(r.refreshed).toEqual([]);
     expect(new Set(r.orca.of("account-reset-use").map((c) => c.args[3]))).toEqual(new Set(["k-123"]));
+  });
+
+  // board-says-why: Cancel on a press.
+  const cancel = (s: Store) => Number(s.requestAny("account-reset-cancel", { agent: "claude", account: "acc1" }, { project: "fx", by: "board" }).row.id);
+  const episode = (s: Store, id: number) => s.db.query("SELECT state, next_at, action FROM episodes WHERE subject = ? AND kind = 'action:account-reset'").get(`req:${id}`) as Row | null;
+  const refusals = (s: Store, id: number) => (s.db.query("SELECT count(*) AS n FROM refusals WHERE subject = ?").get(`req:${id}`) as Row).n;
+  const WAIT = { code: 1, out: "", err: "account-reset-use: no answer from claude; the claim is in doubt, retry with the same key" };
+
+  test("a cancel of a waiting press finishes it cancelled and the use is never called again", async () => {
+    const r = rig([WAIT]);
+    const id = press(r.s);
+    await r.tick();
+    expect(episode(r.s, id)?.state).toBe("pending");
+    expect(request(r.s, id).done).toBe(false);
+    const c = cancel(r.s);
+    await r.tick(T + 1);
+    expect(request(r.s, id)).toMatchObject({ done: true, ok: false, outcome: "cancelled" });
+    expect(request(r.s, c)).toMatchObject({ done: true, ok: true, outcome: "cancelled" });
+    expect(used(r.s).map((e) => [e.outcome, e.by])).toEqual([["cancelled", "board"]]);
+    expect(episode(r.s, id)).toMatchObject({ state: "dropped", next_at: null, action: null });
+    expect(refusals(r.s, id)).toBe(0);
+    const n = r.orca.of("account-reset-use").length;
+    for (let i = 1; i <= 5; i++) await r.tick(T + i * 4000);
+    expect(r.orca.of("account-reset-use").length).toBe(n);
+  });
+
+  test("a cancel while a try runs leaves that try's outcome", async () => {
+    const r = rig([{ code: 0, out: "used\tnone\n" }]);
+    const id = press(r.s);
+    r.s.db.run("INSERT INTO episodes (project, subject, kind, state, episode_key, source, observed_at) VALUES ('fx', ?, 'action:account-reset', 'running', ?, 'loop', ?)", [`req:${id}`, `req:${id}`, T]);
+    const c = cancel(r.s);
+    await r.tick(T + 1);
+    expect(request(r.s, c).done).toBe(false);   // waits for the try
+    expect(request(r.s, id).done).toBe(false);
+    r.s.db.run("DELETE FROM episodes WHERE subject = ?", [`req:${id}`]);
+    r.s.db.run("UPDATE requests SET done_at = ?, result = ? WHERE id = ?", [T + 2, JSON.stringify({ ok: true, outcome: "used" }), id]);
+    await r.tick(T + 3);
+    expect(request(r.s, id)).toMatchObject({ outcome: "used" });
+    expect(request(r.s, c)).toMatchObject({ done: true, ok: true, outcome: "nothing_open" });
+    expect(used(r.s)).toEqual([]);
+  });
+
+  test("a cancel with no open press finishes with nothing to stop", async () => {
+    const r = rig([WAIT]);
+    const c = cancel(r.s);
+    await r.tick();
+    expect(request(r.s, c)).toMatchObject({ done: true, ok: true, outcome: "nothing_open" });
   });
 
   test("only the fulfiller calls account-reset-use", () => {
