@@ -93,3 +93,11 @@ Per-project, per-role tips for the next role on the same project, in
 - **Cap and prune:** at most `notes_cap` notes per role per project (the per-project setting, default 20, 1-100: the operator's call, and a higher cap costs context at every start), note plus why at most 300 characters;
   `add` refuses at the cap. Drop a note on sight when it proved wrong or stale, or was promoted
   to the repo. At the cap, drop or merge one before adding.
+- **Shared notes:** a tip that holds for every project (a tool quirk, not one repo's know-how) goes in the
+  role's shared file, `state/_shared/notes/<role>.md`, with `notes.sh <project> <role> add "<note>" "<why>" --shared`
+  (`drop … --shared` removes one; `path --shared` prints the file). Same format, lock and cap (`notes_cap`). `print`
+  shows the project's notes, then the shared ones under a "shared across projects" line. A role's own
+  project notes win over a shared one. A plain `add` whose text matches the same role's notes in another
+  project prints `notes: the same tip is in <project> — consider --shared` and still adds; a tip already
+  in the shared file is refused ("already shared"). Existing duplicates are not moved: that is the operator's call.
+  A side host may `print` the shared notes, not write them.
