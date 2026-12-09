@@ -107,6 +107,10 @@ describe("mcp tools", () => {
     expect(call(root, "chat", { project: "demo", squad: "_studio", role: "lead", text: "x" })).toMatchObject({ isError: true });
     expect(call(root, "chat", { project: "other", squad: "_studio", role: "studio", text: "x" })).toMatchObject({ isError: true });
     expect(BUILDER).toBeTruthy();
+    // Add to turn (message-delivery-status-mismatch U1): live true files it; a non-boolean is refused.
+    const live = call(root, "chat", { project: "demo", squad: "sq", role: "lead", text: "and this", live: true });
+    expect(JSON.parse(String(req(s, live.structuredContent.request).payload))).toEqual({ text: "and this", via: VIA, live: true });
+    expect(call(root, "chat", { project: "demo", squad: "sq", role: "lead", text: "x", live: "yes" })).toMatchObject({ isError: true });
   });
 
   test("start_squad: a squad-start request by mcp:hermes that overview lists as starting; lfg refused", () => {

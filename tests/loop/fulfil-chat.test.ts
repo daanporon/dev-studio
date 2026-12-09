@@ -856,3 +856,177 @@ describe("chat with images", () => {
     });
   });
 });
+
+// message-delivery-status-mismatch U1: Add to turn (`live`) types into a working Claude member's running turn.
+describe("Add to turn", () => {
+  const control = (s: Store, kind: "chat-now" | "chat-live", chatId: number) =>
+    Number(s.request(kind, { chat: chatId }, { project: "fx", squad: "demo", member: B }).row.id);
+  const WORKING = readFileSync(join(ROOT, "tests", "fixtures", "member-ready", "claude-working.txt"), "utf8");
+  // A Claude member mid-turn, its screen read `ago` s before `at`: the working marker above an empty prompt.
+  const midTurn = (s: Store, at: number, ago = 2) =>
+    s.upsert("observed_workers", { project: "fx", wt: B }, { state: "working", last_output_at: at - 1, tail: WORKING, tail_at: at - ago, unread: 0, gone_at: null, observed_at: at });
+  function liveChat(s: Store, text: string, at = T): number {
+    const id = chat(s, text, B, at);
+    s.upsert("requests", { id }, { payload: JSON.stringify({ text, via: "board", live: true }) });
+    return id;
+  }
+  // The member's transcript: `lines` as JSON records.
+  function transcript(s: Store, lines: Row[], mtime: number) {
+    const f = join(s.root, "b.jsonl");
+    writeFileSync(f, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+    s.upsert("observed_transcripts", { path: f }, { project: "fx", wt: B, mtime, observed_at: mtime });
+  }
+  const iso = (t: number) => new Date(t * 1000).toISOString();
+  const delivery = (s: Store) => s.db.query("SELECT kind, state FROM deliveries").get() as Row;
+
+  test("a live chat to a working Claude member on Orca with a fresh screen is typed and reads added to turn", async () => {
+    const s = imported(), { orca, tick } = rig(s);
+    orca.pokes.set(B, [3]);
+    midTurn(s, T);
+    const id = liveChat(s, "also check the docs");
+    await tick(T);
+    expect(typed(orca)).toEqual([`${SAYS}also check the docs`]);
+    expect(result(s, id)).toMatchObject({ ok: true, state: "added to turn", live: true });
+    expect(delivery(s)).toEqual({ kind: "chat-live", state: "accepted" });
+    // A plain chat to the same member waits.
+    const plain = chat(s, "plain", B, T + 1);
+    midTurn(s, T + 1);
+    await tick(T + 1);
+    expect(result(s, plain)).toMatchObject({ state: "queued", why: "busy: working" });
+  });
+
+  test("a stale screen or text at the prompt keeps it queued with that why", async () => {
+    const s = imported(), { orca, tick } = rig(s);
+    midTurn(s, T, 20);
+    const id = liveChat(s, "later");
+    await tick(T);
+    expect(result(s, id)).toMatchObject({ state: "queued", why: "screen not read in the last 8 s" });
+    s.upsert("observed_workers", { project: "fx", wt: B }, { tail: WORKING.replace(/^❯ *$/m, "❯ half typed"), tail_at: T + 1 });
+    await tick(T + 2);
+    expect(result(s, id)).toMatchObject({ state: "queued", why: "text at the prompt" });
+    expect(typed(orca)).toEqual([]);
+  });
+
+  test("a Codex member, or a Claude member on tmux, waits like a plain chat and says why", async () => {
+    const s = imported(), { orca, tick } = rig(s);
+    midTurn(s, T);
+    s.db.run("UPDATE members SET agent = 'codex' WHERE project = 'fx' AND wt = ?", [B]);
+    const id = liveChat(s, "codex");
+    await tick(T);
+    expect(result(s, id)).toMatchObject({ state: "queued", why: "busy: working · add to turn reaches only a Claude member, not codex" });
+    // Idle but printed 5 s ago: a Codex member keeps the plain chat's quiet window.
+    s.upsert("observed_workers", { project: "fx", wt: B }, { state: "idle", last_output_at: T - 5, tail: "│ ❯ │\n", tail_at: T - 2 });
+    await tick(T + 1);
+    expect(result(s, id).why).toBe("busy: terminal output · add to turn reaches only a Claude member, not codex");
+    s.db.run("UPDATE members SET agent = 'claude' WHERE project = 'fx' AND wt = ?", [B]);
+    // A started squad's backend is written once (migration 0054): close it to move it, as a respawn would.
+    const status = (s.db.query("SELECT status FROM squads WHERE project = 'fx' AND topic = 'demo'").get() as Row).status;
+    s.db.run("UPDATE squads SET status = 'closed' WHERE project = 'fx' AND topic = 'demo'");
+    s.db.run("UPDATE squads SET backend = 'tmux' WHERE project = 'fx' AND topic = 'demo'");
+    s.db.run("UPDATE squads SET status = ? WHERE project = 'fx' AND topic = 'demo'", [status]);
+    midTurn(s, T + 2);
+    await tick(T + 2);
+    expect(result(s, id).why).toBe("busy: working · add to turn reaches only a member on Orca");
+    expect(typed(orca)).toEqual([]);
+  });
+
+  test("a live chat to the Studio waits like a plain one and says why", async () => {
+    const s = imported(), { orca, tick } = rig(s);
+    s.db.run("UPDATE requests SET done_at = ? WHERE project = 'fx' AND key LIKE 'file:fx/_studio/%'", [T]);
+    s.upsert("members", { project: "fx", squad: "_studio", wt: STUDIO }, { role: "studio", suffix: "", agent: "claude", handle: "term_s1", status: "running", observed_at: T, updated_at: T });
+    s.upsert("observed_terminals", { project: "fx", handle: "term_s1" }, { wt: STUDIO, title: "claude", tail: "│ ❯ │\n  ⏵⏵ bypass permissions on · esc to interrupt\n", tail_at: T - 1,
+      doc: JSON.stringify({ agent: true, identity: "claude", last_output_at: T - 2, unread: 0 }), observed_at: T, gone_at: null });
+    const id = Number(s.request("chat", { text: "morning", via: "board", live: true }, { project: "fx", squad: "_studio", member: STUDIO }).row.id);
+    s.db.run("UPDATE requests SET created_at = ? WHERE id = ?", [T, id]);
+    await tick(T);
+    expect(result(s, id)).toMatchObject({ state: "queued", why: "busy: working on screen · add to turn does not reach the Studio" });
+    expect(orca.of("poke-terminal").length).toBe(0);
+  });
+
+  test("a queued_command carrying the line in the transcript turns the result taken", async () => {
+    const s = imported(), { orca, tick } = rig(s);
+    orca.pokes.set(B, [3]);
+    midTurn(s, T);
+    const id = liveChat(s, "look at\nthe docs");
+    await tick(T);
+    expect(result(s, id).state).toBe("added to turn");
+    transcript(s, [
+      { type: "queue-operation", operation: "enqueue", content: `${SAYS}look at\nthe docs`, timestamp: iso(T + 1) },
+    ], T + 1);
+    await tick(T + 5);
+    expect(delivery(s).state).toBe("accepted");
+    transcript(s, [
+      { type: "attachment", attachment: { type: "queued_command", prompt: `❯ ${SAYS}look at\nthe  docs`, commandMode: "prompt" }, timestamp: iso(T + 6) },
+    ], T + 6);
+    await tick(T + 10);
+    expect(delivery(s)).toEqual({ kind: "chat-live", state: "verified" });
+    expect(result(s, id)).toMatchObject({ state: "taken", live: true });
+    expect(alerts(s)).toEqual([]);
+  });
+
+  test("not taken: no alert while the member is still in its turn; one after CHAT_TAKE_S once the turn ends, never a resend", async () => {
+    const s = imported(), { orca, tick } = rig(s);
+    orca.pokes.set(B, [3, 3]);
+    midTurn(s, T);
+    liveChat(s, "ping");
+    await tick(T);
+    // A long model step: Orca reads it working, nothing new in the transcript.
+    for (let t = T + 10; t <= T + 90; t += 10) await tick(t);
+    expect([delivery(s).state, alerts(s)]).toEqual(["accepted", []]);
+    // Orca's state lags at idle but a Bash call has no result yet: still in the turn.
+    const call = { type: "assistant", message: { content: [{ type: "tool_use", id: "toolu_1", name: "Bash", input: { command: "make" } }] }, timestamp: iso(T + 1) };
+    transcript(s, [call], T + 1);
+    s.upsert("observed_workers", { project: "fx", wt: B }, { state: "idle", since: T + 95 });
+    await tick(T + 100);
+    expect([delivery(s).state, alerts(s)]).toEqual(["accepted", []]);
+    // The call ended and the turn with it, with no take: one alert.
+    transcript(s, [call, { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "toolu_1", content: "ok" }] }, timestamp: iso(T + 105) }], T + 105);
+    await tick(T + 110);
+    expect(delivery(s).state).toBe("escalated");
+    expect(alerts(s)).toHaveLength(1);
+    expect(JSON.stringify(alerts(s))).toContain("Chat not taken");
+    expect(orca.of("poke").length).toBe(1);
+  });
+
+  test("a live chat flags the member's earlier plain and Send now chats, typed in one line, oldest first", async () => {
+    const s = imported(), { orca, tick } = rig(s);
+    orca.pokes.set(B, [3]);
+    working(s, B, T);
+    const one = chat(s, "one", B, T - 20), two = chat(s, "two", B, T - 10);
+    control(s, "chat-now", two);
+    await tick(T);
+    expect(typed(orca)).toEqual([]);
+    midTurn(s, T + 1);
+    const three = liveChat(s, "three", T + 1);
+    await tick(T + 1);
+    await tick(T + 2);
+    expect([one, two, three].map((id) => JSON.parse(String(req(s, id).payload)).live)).toEqual([true, true, true]);
+    expect(typed(orca)).toEqual([`${SAYS}one\n\ntwo\n\nthree`]);
+    expect([one, two, three].map((id) => result(s, id).state)).toEqual(["added to turn", "added to turn", "added to turn"]);
+    // Taken: the one chat-live delivery (the leader's) turns every chat of its batch taken.
+    expect((s.db.query("SELECT COUNT(*) AS n FROM deliveries WHERE kind = 'chat-live'").get() as Row).n).toBe(1);
+    transcript(s, [{ type: "attachment", attachment: { type: "queued_command", prompt: `${SAYS}one\n\ntwo\n\nthree` }, timestamp: iso(T + 4) }], T + 4);
+    await tick(T + 8);
+    expect(delivery(s)).toEqual({ kind: "chat-live", state: "verified" });
+    expect([one, two, three].map((id) => result(s, id).state)).toEqual(["taken", "taken", "taken"]);
+  });
+
+  test("chat-live on a waiting chat, with no new text, does the same; one already typed answers already done", async () => {
+    const s = imported(), { orca, tick } = rig(s);
+    orca.pokes.set(B, [3]);
+    midTurn(s, T);
+    const one = chat(s, "one", B, T - 20), two = chat(s, "two", B, T - 10);
+    await tick(T);
+    expect(typed(orca)).toEqual([]);
+    const c = control(s, "chat-live", two);
+    await tick(T + 1);
+    midTurn(s, T + 2);
+    await tick(T + 2);
+    expect(typed(orca)).toEqual([`${SAYS}one\n\ntwo`]);
+    expect(result(s, c)).toMatchObject({ ok: true });
+    expect(result(s, one).state).toBe("added to turn");
+    const again = control(s, "chat-live", two);
+    await tick(T + 3);
+    expect(result(s, again)).toMatchObject({ state: "already done" });
+  });
+});

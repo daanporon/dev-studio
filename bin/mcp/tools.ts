@@ -6,7 +6,7 @@
 //   questions    {project?, squad?}                  the open questions, with `answerable`
 //   squad        {project, squad}                    units, plans, open questions, open proposals, the last 20 messages
 //   answer       {project, squad, id, answer, since?}  answerCore; squad `_studio` for a Studio alert
-//   chat         {project, squad, role, text}        chatCore to the Studio (`_studio`, role studio) or a Lead or Thinker
+//   chat         {project, squad, role, text, live?} chatCore to the Studio (`_studio`, role studio) or a Lead or Thinker
 //   start_squad  {project, text, slug?, type?, start?, autonomy?, proposal?}  startCore: a `squad-start` request, checkpoints only
 //   propose_squad {project, text, slug?, type?, start?}  fileProjectProposal: the client's suggestion, waiting on the board for the operator
 //   ask          {project, squad, role?, text}        askCore: a question to a squad member (the Thinker by default), kept as a message row
@@ -107,6 +107,8 @@ export const TOOLS: Tool[] = [
     inputSchema: obj({
       project: PROJECT, squad: str("the squad's topic, or _studio for the Studio"),
       role: str("studio (with squad _studio), lead or thinker", { enum: ["studio", "lead", "thinker"] }), text: str("the operator's message"),
+      live: { type: "boolean", description: "true: add it to the agent's running turn (a Claude Lead or Thinker on Orca reads it between two steps); "
+        + "otherwise, and for the Studio, it waits until the agent's turn ends" },
     }, ["project", "squad", "role", "text"]),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
@@ -335,7 +337,7 @@ function chat(a: Record<string, unknown>, c: ToolCtx, root: string) {
   const project = checkName(a.project, "project")!;
   const topic = a.squad === "_studio" ? "_studio" : checkName(a.squad, "squad")!;
   const wt = chatWt(project, topic, String(a.role), root);
-  const r = write(root, (s) => chatCore(s, { project, topic, wt, text: a.text }, c.via));
+  const r = write(root, (s) => chatCore(s, { project, topic, wt, text: a.text, live: a.live }, c.via));
   return { ok: true, request: Number(r.id), to: topic === "_studio" ? "studio" : `${topic} ${a.role}`, via: c.via };
 }
 
