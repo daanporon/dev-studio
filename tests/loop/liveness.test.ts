@@ -10,7 +10,7 @@ import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
 import { importJson } from "../../bin/loop/db/import-json.ts";
 import type { Action, Actuator, TickCtx } from "../../bin/loop/core/plugins.ts";
 import { Loop } from "../../bin/loop/core/tick.ts";
-import liveness, { QUIET_POKE_TEXT, builderHead, foregroundOpen, leadVerdict, linesEnded, openCalls, stepOpen, turnEnded } from "../../bin/loop/reconcilers/liveness.ts";
+import liveness, { QUIET_POKE_TEXT, builderHead, foregroundOpen, leadVerdict, linesEnded, longStepOpen, openCalls, operatorWait, stepOpen, turnEnded } from "../../bin/loop/reconcilers/liveness.ts";
 import ready from "../../bin/loop/reconcilers/ready.ts";
 import { alertGone } from "../../bin/loop/reconcilers/alerts.ts";
 
@@ -425,6 +425,41 @@ describe("U82: no quiet poke during a long step", () => {
     await t.tick(T + MIN);
     expect(t.pokes().map((a) => (a.payload as Row).text)).toEqual([QUIET_POKE_TEXT]);
     expect(t.reqs("demo")).toEqual([]);
+  });
+  test("u24: a background lavish-axi poll waits on the operator: no quiet poke and not hung past long_step_min + HUNG_MIN; once it returns: poked", async () => {
+    const poll = (cmd: string) => [use("a", { run_in_background: true, command: cmd }), res("a", "Command running in background with ID: lp1"), use("b"), res("b")];
+    for (const cmd of ["lavish-axi poll", "cd state/fx && npx -y lavish-axi@1.4.0 poll --json"]) {
+      const t = member(poll(cmd), 120);
+      expect(operatorWait(t.s, B2)).toBe(true);
+      expect(longStepOpen(t.s, "fx", B2, T, T - 120 * MIN)).toBe(true);
+      await t.tick(T); await t.tick(T + MIN);
+      expect(t.pokes()).toEqual([]);
+      expect(t.reqs("demo")).toEqual([]);
+    }
+    const done = member([...poll("lavish-axi poll"), note("lp1", "completed")], 13);
+    expect(operatorWait(done.s, B2)).toBe(false);
+    await done.tick(T); await done.tick(T + MIN);
+    expect(done.pokes().map((a) => (a.payload as Row).text)).toEqual([QUIET_POKE_TEXT]);
+  });
+  test("u24: no operator wait for another background task, a lavish-axi serve or poll-* command, a foreground call or a second background task beside the poll", async () => {
+    const bg = (cmd: string, id = "a", bid = "lp1") => [use(id, { run_in_background: true, command: cmd }), res(id, `Command running in background with ID: ${bid}`)];
+    const cases = [bg("sleep 9000"), bg("npx -y lavish-axi state/fx/pages/demo/plan.html"), bg("lavish-axi poll-status"), [...bg("lavish-axi poll"), use("c")], [...bg("lavish-axi poll"), ...bg("sleep 9000", "c", "bx2")]];
+    for (const lines of cases) {
+      const t = member(lines, 61);
+      expect(operatorWait(t.s, B2)).toBe(false);
+      await t.tick(T); await t.tick(T + MIN);
+      expect(t.pokes().map((a) => (a.payload as Row).text)).toEqual([QUIET_POKE_TEXT]);
+    }
+  });
+  test("u24: leadVerdict: a Lead quiet 120 min on a lavish-axi poll is not hung", async () => {
+    const t = setup();
+    const path = join(temps[temps.length - 1], "lead.jsonl");
+    writeFileSync(path, [use("a", { run_in_background: true, command: "lavish-axi poll" }), res("a", "Command running in background with ID: lp1"), use("b"), res("b")].join("\n") + "\n");
+    t.s.upsert("observed_transcripts", { path }, { project: "fx", wt: LEAD, mtime: T, size: 1, observed_at: T });
+    t.world.set(LEAD, { state: "working", out: T - 120 * MIN });
+    await t.tick(T);
+    expect(leadVerdict(t.s, "fx", LEAD, T)).toBeNull();
+    expect(t.pokes()).toEqual([]);
   });
 });
 
