@@ -952,6 +952,7 @@ text is left at the member's prompt (an Enter that did not land, or something ha
 text with a **Clear** button: it presses Ctrl-C there, only while the same text is still at the prompt. A chat to a Builder, Tester, Reviewer or Researcher also lands in the
 squad's `crew-chat.md`, so its Lead sees it on its next tick. The panel reads
 `GET /api/chat` every 3 s while open; `board.json` carries no turns.
+A member's restart or new session shows as a "new session" line; earlier messages stay.
 
 **Switch members inside the Chat panel.** With two or more live members in the squad, the panel
 shows a tab per member under its title (lead, thinker, each builder, …) in the Crew box's order, each

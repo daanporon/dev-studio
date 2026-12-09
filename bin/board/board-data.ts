@@ -4017,7 +4017,7 @@ export function chatJson(o: { project: string; topic: string; wt: string }, root
     const queued = sends.filter((x) => x.state === "queued"), newest = queued.at(-1);
     if (newest) { newest.last = true; newest.all = queued.length > 1; }
     // The size of each text file or PDF the operator's turns name, by stored name, so a reloaded chip shows it.
-    const turns: any[] = c && c.gone_at == null ? (parse(String(c.turns ?? "[]")) ?? []) : [];
+    const turns: any[] = c ? (parse(String(c.turns ?? "[]")) ?? []) : [];
     const file_bytes: Record<string, number> = {};
     for (const t of turns) if (t?.role === "user" && t.from === "operator") for (const n of arr(t.files)) {
       if (typeof n !== "string" || n in file_bytes) continue;

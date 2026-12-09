@@ -383,11 +383,93 @@ describe("incremental reads", () => {
   });
 });
 
+describe("history across sessions and gone blips (chat-duplicate-messages-glitch U2)", () => {
+  const resets = (f: Fx) => (f.s.db.query("SELECT payload FROM events WHERE kind = 'chat_reset' ORDER BY id").all() as { payload: string }[]).map((e) => JSON.parse(e.payload));
+
+  test("a new transcript path keeps the old turns, adds a marker and writes one chat_reset", () => {
+    const f = setup(); tick(f);
+    const before = turns(f, f.claudeWt);
+    const pathB = join(f.d, "claude-b.jsonl");
+    writeFileSync(pathB, userLine("hello again", "2026-11-18T08:00:00Z") + `${JSON.stringify({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "hi back" }] }, timestamp: "2026-11-18T08:00:05Z" })}\n`);
+    f.s.upsert("observed_transcripts", { path: pathB }, { project: P, wt: f.claudeWt, mtime: T + 100, size: statSync(pathB).size, entrypoint: "cli", observed_at: T + 100 });
+    tick(f, T + 100);
+    const ts = turns(f, f.claudeWt), mi = ts.findIndex((t) => t.role === "marker");
+    expect(row(f, f.claudeWt).path).toBe(pathB);
+    expect(ts.slice(0, mi).map((t) => t.text)).toEqual(before.map((t) => t.text));
+    expect(ts[mi]).toMatchObject({ text: "new session", at: Math.floor(Date.parse("2026-11-18T08:00:00Z") / 1000) });
+    expect(ts.slice(mi + 1).map((t) => t.text)).toEqual(["hello again", "hi back"]);
+    tick(f, T + 101); tick(f, T + 102);
+    expect(resets(f)).toEqual([{ reason: "new-session", from: "claude.jsonl", to: "claude-b.jsonl", kept: before.length }]);
+    expect(turns(f, f.claudeWt)).toHaveLength(ts.length);
+  });
+
+  test("a member absent for one pass keeps its turns and, back on the same path, follows on without duplicates", () => {
+    const f = setup(); tick(f);
+    const before = turns(f, f.claudeWt);
+    f.s.upsert("observed_workers", { project: P, wt: f.claudeWt }, { gone_at: T + 5 });
+    tick(f, T + 10);
+    expect(row(f, f.claudeWt).gone_at).toBe(T + 10);
+    expect(turns(f, f.claudeWt)).toEqual(before);
+    tick(f, T + 11);
+    f.s.upsert("observed_workers", { project: P, wt: f.claudeWt }, { gone_at: null });
+    appendFileSync(f.claudePath, userLine("one more", "2026-11-18T09:00:00Z"));
+    f.s.upsert("observed_transcripts", { path: f.claudePath }, { size: statSync(f.claudePath).size });
+    tick(f, T + 20);
+    expect(row(f, f.claudeWt).gone_at).toBeNull();
+    expect(turns(f, f.claudeWt).map((t) => t.text)).toEqual([...before.map((t) => t.text), "one more"]);
+    tick(f, T + 21);
+    expect(resets(f).map((r) => r.reason)).toEqual(["gone", "back"]);
+    expect(resets(f)[0].kept).toBe(before.length);
+  });
+
+  test("back with nothing appended clears gone_at and keeps the turns", () => {
+    const f = setup(); tick(f);
+    const before = String(row(f, f.claudeWt).turns);
+    f.s.upsert("observed_workers", { project: P, wt: f.claudeWt }, { gone_at: T + 5 });
+    tick(f, T + 10);
+    f.s.upsert("observed_workers", { project: P, wt: f.claudeWt }, { gone_at: null });
+    tick(f, T + 20);
+    expect(row(f, f.claudeWt).gone_at).toBeNull();
+    expect(String(row(f, f.claudeWt).turns)).toBe(before);
+  });
+
+  test("turns of a worktree gone from the live set stay while a live members row remains, and empty once the member is gone", () => {
+    const f = setup(); tick(f);
+    f.s.upsert("observed_workers", { project: P, wt: f.claudeWt }, { gone_at: T + 5 });
+    tick(f, T + 10); tick(f, T + 11);
+    expect(turns(f, f.claudeWt).length).toBeGreaterThan(0);
+    f.s.db.run("UPDATE members SET status = 'gone' WHERE wt = ?", [f.claudeWt]);
+    tick(f, T + 12);
+    expect(row(f, f.claudeWt).turns).toBe("[]");
+    expect(row(f, f.claudeWt).gone_at).toBe(T + 10);
+  });
+
+  test("a member wanted gone has its turns emptied at once", () => {
+    const f = setup(); tick(f);
+    f.s.upsert("observed_workers", { project: P, wt: f.claudeWt }, { gone_at: T + 5 });
+    f.s.db.run("UPDATE members SET want = 'gone' WHERE wt = ?", [f.claudeWt]);
+    tick(f, T + 10);
+    expect(row(f, f.claudeWt).turns).toBe("[]");
+  });
+
+  test("capTurns: a marker is not a message; it stays inside the window and is dropped when first", () => {
+    const msgs = (n: number, from = 0): Turn[] => Array.from({ length: n }, (_, i) => ({ role: "assistant" as const, text: `m${from + i}`, at: from + i }));
+    const mk: Turn = { role: "marker", text: "new session", at: 1000 };
+    const inside = capTurns([...msgs(12), mk, ...msgs(13, 12)]);
+    expect(inside.filter((t) => t.role !== "marker")).toHaveLength(20);
+    expect(inside.some((t) => t.role === "marker")).toBe(true);
+    const first = capTurns([...msgs(5), mk, ...msgs(20, 5)]);
+    expect(first.filter((t) => t.role !== "marker")).toHaveLength(20);
+    expect(first[0].role).not.toBe("marker");
+    expect(remark([mk])).toEqual([mk]);
+  });
+});
+
 describe("ended members", () => {
   test("an ended member's row gets gone_at and its turns emptied; it is not deleted", () => {
     const f = setup(); tick(f);
     f.s.upsert("observed_workers", { project: P, wt: f.codexWt }, { gone_at: T + 5 });
-    f.s.db.run("UPDATE members SET status = 'gone' WHERE wt = ?", [f.museWt]);
+    f.s.db.run("UPDATE members SET status = 'gone' WHERE wt IN (?, ?)", [f.museWt, f.codexWt]);
     tick(f, T + 10);
     for (const wt of [f.codexWt, f.museWt]) {
       expect(row(f, wt).gone_at).toBe(T + 10);
@@ -396,6 +478,7 @@ describe("ended members", () => {
     expect(turns(f, f.claudeWt).length).toBeGreaterThan(0);
     // A member that comes back reads its transcript again from the window.
     f.s.upsert("observed_workers", { project: P, wt: f.codexWt }, { gone_at: null });
+    f.s.db.run("UPDATE members SET status = 'running' WHERE wt = ?", [f.codexWt]);
     tick(f, T + 20);
     expect(row(f, f.codexWt).gone_at).toBeNull();
     expect(turns(f, f.codexWt)).toHaveLength(4);
