@@ -5,6 +5,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:f
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { LoopActuator } from "../../bin/loop/core/actuator.ts";
+import { runAccount } from "../../bin/lib/accounts-provider.ts";
 import { FakeBackend as FakeOrca } from "../../bin/loop/fakes/orca.ts";
 import { accountReset } from "../../bin/loop/fulfil/account-reset.ts";
 import accountResetCancel from "../../bin/loop/fulfil/account-reset-cancel.ts";
@@ -27,14 +28,15 @@ function rig(answers: Answer[]) {
   stores.push(s);
   const orca = new FakeOrca();
   let n = 0;
-  orca.answer = (c) => c.op === "account-reset-use" ? { err: "", ...answers[Math.min(n++, answers.length - 1)] } : undefined;
+  const calls: string[][] = [];
+  const use = async (args: string[]) => { calls.push(args); return { err: "", ...answers[Math.min(n++, answers.length - 1)] }; };
   const refreshed: string[] = [];
-  const f = accountReset({ refresh: (root) => refreshed.push(root) });
+  const f = accountReset({ refresh: (root) => refreshed.push(root), use });
   const act = new LoopActuator({ orca, fulfillers: [f, accountResetCancel] });
   const loop = new Loop(s, { observers: [], reconcilers: [f, accountResetCancel] }, act, { projects: () => ["fx"] });
   loop.boot(T);
   const tick = async (at = T) => { await loop.tick(at); await act.drain(); };
-  return { s, orca, refreshed, tick };
+  return { s, orca, calls, refreshed, tick };
 }
 const press = (s: Store, key = "k-123") =>
   Number(s.requestAny("account-reset", { agent: "claude", account: "acc1", grant: "g1", key }, { project: "fx", by: "board" }).row.id);
@@ -50,13 +52,12 @@ describe("account-reset fulfiller", () => {
     const r = rig([{ code: 0, out: "used\tnone · resets left 1\n" }]);
     const id = press(r.s);
     await r.tick();
-    const calls = r.orca.of("account-reset-use");
-    expect(calls.map((c) => c.args)).toEqual([["claude", "acc1", "g1", "k-123"]]);
+    expect(r.calls).toEqual([["claude", "acc1", "g1", "k-123"]]);
     expect(request(r.s, id)).toMatchObject({ done: true, ok: true, outcome: "used", detail: "none · resets left 1" });
     expect(used(r.s)).toEqual([{ project: "fx", agent: "claude", account: "acc1", grant: "g1", outcome: "used", detail: "none · resets left 1", by: "board" }]);
     expect(r.refreshed).toEqual([r.s.root]);
     await r.tick(T + 60);   // done: never claimed again
-    expect(r.orca.of("account-reset-use").length).toBe(1);
+    expect(r.calls.length).toBe(1);
   });
 
   test.each(["nothing_to_reset", "no_grant", "already_used"])("%s finishes ok with that outcome", async (o) => {
@@ -74,7 +75,7 @@ describe("account-reset fulfiller", () => {
     expect(request(r.s, id)).toMatchObject({ done: true, ok: false, outcome: "failed", error: "HTTP 403: forbidden" });
     expect(used(r.s).map((e) => e.outcome)).toEqual(["failed"]);
     await r.tick(T + 3600);
-    expect(r.orca.of("account-reset-use").length).toBe(1);
+    expect(r.calls.length).toBe(1);
   });
 
   test("no answer keeps the request open and the retry passes the same key", async () => {
@@ -85,7 +86,7 @@ describe("account-reset fulfiller", () => {
     expect(used(r.s)).toEqual([]);
     expect(r.refreshed).toEqual([]);
     for (let i = 1; i <= 4 && !request(r.s, id).done; i++) await r.tick(T + i * 1000);
-    const keys = r.orca.of("account-reset-use").map((c) => c.args[3]);
+    const keys = r.calls.map((c) => c[3]);
     expect(keys.length).toBe(2);
     expect(new Set(keys)).toEqual(new Set(["k-123"]));
     expect(request(r.s, id)).toMatchObject({ done: true, ok: true, outcome: "already_used" });
@@ -100,7 +101,7 @@ describe("account-reset fulfiller", () => {
     expect(String(res.error)).toContain("no answer from claude");
     expect(used(r.s).map((e) => [e.outcome, e.grant])).toEqual([["failed", "g1"]]);
     expect(r.refreshed).toEqual([]);
-    expect(new Set(r.orca.of("account-reset-use").map((c) => c.args[3]))).toEqual(new Set(["k-123"]));
+    expect(new Set(r.calls.map((c) => c[3]))).toEqual(new Set(["k-123"]));
   });
 
   // board-says-why: Cancel on a press.
@@ -152,7 +153,7 @@ describe("account-reset fulfiller", () => {
 
   test("only the fulfiller calls account-reset-use", () => {
     // orch-ts.ts names the verb only to refuse it (an agent never uses a grant).
-    const allowed = new Set(["bin/backend/orca.ts", "bin/loop/fulfil/account-reset.ts", "bin/commands/orch-ts.ts"]);
+    const allowed = new Set(["bin/backend/orca.ts", "bin/lib/accounts-provider.ts", "bin/loop/fulfil/account-reset.ts", "bin/commands/orch-ts.ts"]);
     const hits: string[] = [];
     const walk = (dir: string) => {
       for (const f of readdirSync(dir)) {
@@ -167,5 +168,36 @@ describe("account-reset fulfiller", () => {
     walk(join(ROOT, "bin"));
     walk(join(ROOT, "web"));
     expect(hits).toEqual([]);
+  });
+
+  test("the loop and the commands never run an account verb through the backend", () => {
+    // The five account verbs stay on the adapter for `orca.sh account-…` by hand; code under bin/loop and
+    // bin/commands calls bin/lib/accounts-provider.ts (runAccount) instead, so a host without Orca works.
+    // orch-ts.ts only lists the verb's help line.
+    const verb = /(\.run\(|\bout\(\[|\brunCmd\(\[|orca\.sh["'` ,\]]+)\s*["'`]?account-(list|usage|resets|limits|reset-use)\b/;
+    const hits: string[] = [];
+    const walk = (dir: string) => {
+      for (const f of readdirSync(dir)) {
+        const p = join(dir, f);
+        if (statSync(p).isDirectory()) { if (f !== "node_modules") walk(p); continue; }
+        const rel = relative(ROOT, p);
+        if (/\.(ts|sh)$/.test(f) && rel !== "bin/commands/orch-ts.ts" && verb.test(readFileSync(p, "utf8"))) hits.push(rel);
+      }
+    };
+    walk(join(ROOT, "bin", "loop"));
+    walk(join(ROOT, "bin", "commands"));
+    expect(hits).toEqual([]);
+  });
+
+  test("on a host with no orca CLI the provider still answers a bad grant id, without a retry", async () => {
+    const empty = mkdtempSync(join(process.env.XDG_RUNTIME_DIR || tmpdir(), "zzar-nocli-"));
+    temps.push(empty);
+    const env = { ...process.env, DS_ORCA_CLI_BIN_DIR: empty, DS_STATE_ROOT: empty, DS_USAGE_CACHE: join(empty, "usage") };
+    const o = await runAccount("account-reset-use", ["claude", "system", "bad grant!", "k"], env);
+    expect(o).toEqual({ code: 0, out: "failed\tbad grant id\n", err: "" });
+    const r = rig([{ code: 0, out: o.out }]);
+    const id = press(r.s);
+    await r.tick();
+    expect(request(r.s, id)).toMatchObject({ done: true, outcome: "failed" });
   });
 });

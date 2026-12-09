@@ -39,8 +39,9 @@ function rig(grants: object[] = [grant()], outcome = "used", extra: (typeof expi
     s.upsert("observed_accounts", { agent: "claude", account: "acc1" }, { label: "me@example.com", resets: JSON.stringify({ state, grants: g }), observed_at: T });
   report(grants);
   const orca = new FakeOrca();
-  orca.answer = (c) => c.op === "account-reset-use" ? { code: 0, out: `${outcome}\t\n`, err: "" } : undefined;
-  const f = accountReset({ refresh: () => {} });
+  // The provider is faked at the fulfiller's seam: `fake.reply` is its answer, `fake.calls` the grants it was asked to use.
+  const fake = { calls: [] as string[][], reply: { code: 0, out: `${outcome}\t\n`, err: "" } };
+  const f = accountReset({ refresh: () => {}, use: async (args) => { fake.calls.push(args); return fake.reply; } });
   const act = new LoopActuator({ orca, fulfillers: [alertFulfiller, clear, studio, f] });
   const loop = new Loop(s, { observers: [], reconcilers: [cards, { name: "alerts-drop", run: dropAlerts }, studio, f, ...extra] }, act, { projects: () => PROJECTS });
   loop.boot(T);
@@ -62,7 +63,7 @@ function rig(grants: object[] = [grant()], outcome = "used", extra: (typeof expi
     return JSON.parse(String((s.db.query("SELECT result FROM requests WHERE id = ?").get(row.id) as Row).result)) as Row;
   };
   const count = () => PROJECTS.map((p) => board(p).length);
-  return { s, orca, tick, board, answer, count, report };
+  return { s, orca, fake, tick, board, answer, count, report };
 }
 const resets = (s: Store) => s.db.query("SELECT project, requested_by, payload FROM requests WHERE kind = 'account-reset' ORDER BY id").all() as Row[];
 const conf = (s: Store, key: string, value: string) => setHostKey(s, "local", key, value, "op", T);
@@ -110,7 +111,7 @@ describe("reset card", () => {
     expect(q).toMatchObject({ project: "fx", requested_by: "board" });
     await r.tick(T + 60);
     await r.tick(T + 120);
-    expect(r.orca.of("account-reset-use").length).toBe(1);
+    expect(r.fake.calls.length).toBe(1);
     expect(r.count()).toEqual([0, 0]);
   });
 
@@ -126,7 +127,7 @@ describe("reset card", () => {
     await r.tick();
     await r.answer("fx", USE_NOW);
     await r.tick(T + 60);
-    expect(r.orca.of("account-reset-use").length).toBe(1);
+    expect(r.fake.calls.length).toBe(1);
     await r.tick(T + 17 * H + 60);
     await r.tick(T + 17 * H + 120);
     expect(resets(r.s).map((q) => q.requested_by)).toEqual(["board", "loop"]);
