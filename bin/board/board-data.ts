@@ -93,6 +93,8 @@ const SQUAD_ROLE = /-(lead|thinker|builder|reviewer|tester|researcher)(-|$)/;
 // --- small helpers ------------------------------------------------------------------------------
 
 const arr = (v: unknown): any[] => (Array.isArray(v) ? v : []);
+// A squad's display name (rename-squads-option U1): the doc's `name`, or null when it has none (the page then shows the slug).
+const displayName = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
 const parse = (s: unknown): any => { try { return JSON.parse(String(s)); } catch { return null; } };
 // Epoch seconds; DS_NOW pins it (the tests age the loop's health row against it).
 const NOW = () => clockNow();
@@ -2218,7 +2220,7 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
     topic, label, status, display_status: phase.status, display_key: displayKey, explain: waitingNote(explainState(String(phase.status === shown ? displayKey : phase.status), !debriefOnDb(db, label)), displayKey === "held-only" ? fin?.waiting.length ?? 0 : 0), held: heldN, phase_note: phase.note ?? displayNote, phase_stuck: phase.stuck,
     pause: { ...activity, descendants_paused: !inactive && members.some((m) => ["pausing", "paused"].includes(m.pause?.state)) },
     type: st.type ?? "feature", autonomy: st.autonomy ?? "checkpoints", ship_mode: shipMode(db, label, String(st.repo ?? "")),
-    task_id: st.task_id ?? null, run_id: st.run_id ?? null, framing: st.framing ?? null,
+    task_id: st.task_id ?? null, run_id: st.run_id ?? null, framing: st.framing ?? null, name: displayName(st.name),
     // U9: written once at spawn. The page shows a chip only off `orca`, the tool only when not the default.
     ...squadBackend(db, label, topic),
     // The focus squad (squad-priority U2): `focus` = this squad is the one that counts now; `focus_squad` = the
@@ -2652,7 +2654,7 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
     const st = a.st, t = String(st.topic ?? "?");
     return {
       label: l, spent_since: squadSpentFor(db, l).get(t) ?? null,
-      topic: st.topic ?? "?", closed_at: st.closed_at ?? null, type: st.type ?? "feature",
+      topic: st.topic ?? "?", name: displayName(st.name), closed_at: st.closed_at ?? null, type: st.type ?? "feature",
       framing: String(st.framing ?? "").slice(0, 160), progress: progress(arr(st.units)),
       debrief: typeof st.debrief === "string" && st.debrief.trim() ? st.debrief : null,
       prs: squadPrs(db, l, st, repoSlug(db, l, String(st.repo ?? ""))), plans: plans(db, l, `${l}/archive/${t}`),
@@ -3164,7 +3166,7 @@ export function renderText(b: Board): string {
     if (s.still_active) live += " ⚠still-active";
     if (s.lead.verdict === "unreachable") live += " ⚠LEAD-UNREACHABLE";
     else if (s.lead.verdict) live += ` ⚠LEAD-${s.lead.verdict === "hung" ? "HUNG" : "NOT-RESPONDING"}(${Math.floor((s.lead.since_s ?? 0) / 60)}m)`;
-    o.push("", `▣ ${s.type === "testing" ? "🧪 " : ""}${(s as any).focus ? "★ " : ""}${s.topic}  [${s.display_status}${s.phase_stuck ? " ⚠stuck" : ""}]${s.held && s.display_key !== "held-only" ? ` ${s.held} held` : ""}  ${s.type}/${s.autonomy} · ship:${s.ship_mode}${s.backend && s.backend !== "orca" ? ` · on:${s.backend}${s.provider_default ? "" : `/${s.worktree_provider}`}` : ""}${live}${s.exposed_summary && s.exposed_summary.open ? `  open:${s.exposed_summary.open}` : ""}${s.exposed_summary && s.exposed_summary.down ? ` (${s.exposed_summary.down} down)` : ""}`);
+    o.push("", `▣ ${s.type === "testing" ? "🧪 " : ""}${(s as any).focus ? "★ " : ""}${(s as any).name ? `${(s as any).name} (${s.topic})` : s.topic}  [${s.display_status}${s.phase_stuck ? " ⚠stuck" : ""}]${s.held && s.display_key !== "held-only" ? ` ${s.held} held` : ""}  ${s.type}/${s.autonomy} · ship:${s.ship_mode}${s.backend && s.backend !== "orca" ? ` · on:${s.backend}${s.provider_default ? "" : `/${s.worktree_provider}`}` : ""}${live}${s.exposed_summary && s.exposed_summary.open ? `  open:${s.exposed_summary.open}` : ""}${s.exposed_summary && s.exposed_summary.down ? ` (${s.exposed_summary.down} down)` : ""}`);
     if ("error" in s) o.push(`   ${s.framing}`);
     else {
       if (s.explain) o.push(`   ${s.display_status}: ${s.explain.means} (set by ${s.explain.set_by}). You can: ${s.explain.you_can}.`);

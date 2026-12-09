@@ -88,6 +88,7 @@
 //   /api/roles    {project, role, agent, model, effort, spawn, fallbacks | reset:true}  `roles`
 //   /api/unit    {project, topic, slug, action: release|cancel, why?}  `unit-action`: a Work units ⋯ menu choice
 //   /api/plan    {project, topic, plan, why, keep_started?}  `plan-revoke`: take back an approved plan (Plans list ⋯ menu)
+//   /api/squad-name {project, topic, name}  `squad-rename`: a squad's display name ("" clears it); 400 a bad name or `_studio`, 409 a squad that is not live or is closing, or a rename still waiting
 //   /api/proposal {project, topic, id, why?}  `proposal-dismiss`: dismiss a squad's proposal (Proposed squads box, Needs you card); topic "" the project's own (U10)
 //   /api/account {project, agent, account, enabled}  `account`: switch one account off/on for every pick
 //   /api/account-reset {project, agent, account, grant}  `account-reset`: use one free reset grant (usable now, none
@@ -152,6 +153,7 @@ import { nameProblem } from "../lib/account-folder.ts";
 import { dropLoginCode, loginCodeProblem } from "../lib/account-login-code.ts";
 import { lavishUp } from "../loop/io/lavish-up.ts";
 import { servePage, serveReview } from "./saved-pages.ts";
+import { openRename, renameRefusal, squadName } from "../loop/squad/display-name.ts";
 import { MAX_BODY, NAME, OperatorRefusal, answerCore, answerFields, askCore, askFields, seenCore, seenFields, clearCore, clearFields, chatCore, chatFields, chatTarget as coreChatTarget, noMember, oneLine, reviewCore, reviewFields, startCore, startFields, type ChatTarget } from "./operator-writes.ts";
 import { dbPath, open, openReadOnly, stateRoot, type Row, type Store } from "../loop/core/store.ts";
 import { checkExportText, exportTransfer, IMPORT_FILES, planImport, readGet, SettingsError, type ImportSource } from "../loop/settings/settings.ts";
@@ -1284,6 +1286,24 @@ async function unitPost(req: Request) {
   });
 }
 
+// squad-name: the board's Rename… (rename-squads-option U1). One `squad-rename` request; the loop's fulfiller
+// (fulfil/squad-rename.ts) runs squad-state set-name. A live squad (not `_studio`, no close in flight), one rename
+// waiting at a time, the name rule of squad/display-name.ts (the CLI's too). "" takes the name back.
+async function squadNamePost(req: Request) {
+  const pr = await readPost(req);
+  if ("r" in pr) return pr.r;
+  const { project, topic } = pr.b;
+  if (!NAME.test(project ?? "") || !NAME.test(topic ?? "") || typeof pr.b.name !== "string") return json(400, { error: "need project, topic and a name (empty to clear)" });
+  const n = squadName(pr.b.name);
+  if (!n.ok) return json(400, { error: n.error });
+  return write((s) => {
+    const why = renameRefusal(s, project, topic);
+    if (why) no(409, why);
+    if (openRename(s, project, topic)) no(409, LOOP_WAIT);
+    return board(s, "squad-rename", { name: n.name }, { project, squad: topic });
+  });
+}
+
 // plan: "Take back approval" on the squad's Plans list (hold-cancels-queue-undo-approval U3). One `plan-revoke`
 // request; the loop's fulfiller (fulfil/plan-revoke.ts) runs squad-state revoke-plan. The plan must be one of
 // this squad's plan files and still approved; one request may wait per plan; a reason is required.
@@ -1814,7 +1834,7 @@ async function get(req: Request, url: URL) {
 
 const POSTS: Record<string, (req: Request) => Promise<Response>> = {
   "/api/pause": (r) => activity(r, false), "/api/resume": (r) => activity(r, true),
-  "/api/restart": restart, "/api/member-reload": memberReload, "/api/member-move": memberMove, "/api/host-move-all": hostMoveAll, "/api/proposal": proposalPost, "/api/account-reset-cancel": accountResetCancelPost, "/api/account-reset-skip": accountResetSkipPost, "/api/answer": answer, "/api/ask": askPost, "/api/asked-seen": askedSeenPost, "/api/asked-clear": askedClearPost, "/api/poke": poke, "/api/request": request, "/api/override": overridePost, "/api/account-move": accountMovePost, "/api/host": hostPost, "/api/mcp-client-remove": mcpClientRemovePost, "/api/account": accountPost, "/api/account-reset": accountResetPost, "/api/account-add": accountAddPost, "/api/account-login-code": accountLoginCodePost, "/api/leftover-remove": leftoverRemovePost, "/api/unit": unitPost, "/api/plan": planPost, "/api/lavish-reopen": lavishReopen,
+  "/api/restart": restart, "/api/member-reload": memberReload, "/api/member-move": memberMove, "/api/host-move-all": hostMoveAll, "/api/proposal": proposalPost, "/api/account-reset-cancel": accountResetCancelPost, "/api/account-reset-skip": accountResetSkipPost, "/api/answer": answer, "/api/ask": askPost, "/api/asked-seen": askedSeenPost, "/api/asked-clear": askedClearPost, "/api/poke": poke, "/api/request": request, "/api/override": overridePost, "/api/account-move": accountMovePost, "/api/host": hostPost, "/api/mcp-client-remove": mcpClientRemovePost, "/api/account": accountPost, "/api/account-reset": accountResetPost, "/api/account-add": accountAddPost, "/api/account-login-code": accountLoginCodePost, "/api/leftover-remove": leftoverRemovePost, "/api/unit": unitPost, "/api/plan": planPost, "/api/squad-name": squadNamePost, "/api/lavish-reopen": lavishReopen,
   "/api/settings-import/preview": settingsImportPreview,
 };
 

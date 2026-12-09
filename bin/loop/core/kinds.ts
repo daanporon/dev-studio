@@ -104,6 +104,7 @@ export const REQUESTS = {
   withdraw: obj({ of: opt(str), key: opt(str), episode: opt(str) }),
   "worktree.remove": obj({ label: opt(str), topic: opt(str), wt: opt(str), path: opt(str), unit: opt(str), merged: opt(bool), gone: opt(bool) }),
   "plan-revoke": obj({ plan: str, why: str, keep_started: opt(bool) }),
+  "squad-rename": obj({ name: str }),
   "proposal-dismiss": obj({ id: str, why: str }),
   "unit-action": obj({ action: str, slug: str, why: opt(str) }),
   // board-actions-as-wishes U1: `ds update <project>` (fulfil/update.ts): pull, reinstall, restart the loop and
