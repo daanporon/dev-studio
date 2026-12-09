@@ -391,6 +391,19 @@ describe("decide", () => {
     expect(stops(null)).toEqual(["hung"]);
   });
 
+  test("u3b: the hung stop counts from quietSince: a fresh work start or delivery holds it off; both old still stops", () => {
+    const stops = (since: number, deliveredAt: number | null) => {
+      const s = fixture();
+      const b = member(s, "builder", { want: "running", placed_at: T - 7200 }, { unit: "dispatched", presence: "running", walkAt: T });
+      s.upsert("observed_workers", { project: "p", wt: b.wt }, { state: "working", last_output_at: T - 35 * 60, since, started_at: T - 7200, observed_at: T });
+      if (deliveredAt !== null) s.db.run("INSERT INTO deliveries (project, squad, member, kind, text, tries, state, at) VALUES ('p', ?, ?, 'poke', 'hi', 1, 'verified', ?)", [String(b.squad ?? "sq"), b.wt, deliveredAt]);
+      return decide(ctx(s)).filter((a) => (a.payload as Row).stop).map((a) => (a.payload as Row).why);
+    };
+    expect(stops(T - 3, null)).toEqual([]);
+    expect(stops(T - 35 * 60, T - 3)).toEqual([]);
+    expect(stops(T - 35 * 60, null)).toEqual(["hung"]);
+  });
+
   test("U153: hung -> stop; loop restart expiring; RSS idle-only and throttled; fresh session meets reload+clear", () => {
     const s = fixture();
     const b = member(s, "builder", { want: "running", placed_at: T - 7200 }, { unit: "dispatched", presence: "running", walkAt: T });
