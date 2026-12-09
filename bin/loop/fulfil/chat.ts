@@ -9,6 +9,11 @@
 // file-reading tool: <abs path>, …]` for text files and PDFs; a missing file or a bad name fails and types nothing. Member and squad sit on the row. The loop types it; the board only files the row.
 //
 // The request's `result` (JSON) says where the message is, for the board's chat panel:
+//   {"state":"typing","at":…,"since"?:…,"failed_since"?:…,"batch"?:[ids],"with"?:<leader id>}
+//                                               the line is being typed right now (written before the poke, on the
+//                                               leader and every chat of its batch); carries the queued clocks. The board
+//                                               shows it as "typing…" for 60 s, then as a stalled queued send. A poke that
+//                                               throws writes every chat of the batch back to queued, so Cancel returns
 //   {"state":"queued","why":…,"since"?:…,"failed_since"?:…}   not typed yet, and why; rewritten only when it changes
 //   {"state":"queued","why":"send failed[: <cause>]","failing":true,"failed_since":…,"retry_at"?:…,"since"?:…}
 //                                               the send itself failed; tried again at retry_at (CHAT_RETRY_S later,
@@ -71,16 +76,21 @@ function queue(store: Store, id: number, why: string, q: Queued = {}): void {
     ...(q.since != null ? { since: q.since } : {}), ...(q.failed_since != null ? { failed_since: q.failed_since } : {}), ...(q.retry_at != null ? { retry_at: q.retry_at } : {}) }) });
 }
 const clock = (v: unknown): number | undefined => (v == null ? undefined : Number(v));
+// The `since` / `failed_since` clocks of a request, from its queued or its typing result.
+function clocks(r: Row | null): { since?: number; failed_since?: number } {
+  const o = parse(r?.result), c = o.state === "queued" || o.state === "typing" ? o : {};
+  return { since: clock(c.since), failed_since: clock(c.failed_since) };
+}
 
 // A send of chat `id` failed with `cause` ("" when the backend gave none). `refusal` is the text the actuator
 // classes: what it calls permanent or a wait goes that way; anything else is tried again in CHAT_RETRY_S
 // until chat_queue_min after the first failure. `fixable` too: its fix rebinds the loop's own pane, not the member's.
 function failedSend(store: Store, project: string, id: number, cause: string, refusal: string, now: number): { wait: string; at: number } | { retry: string } | { failed: string } {
-  const was = queued(store.get("requests", { id })), failed_since = clock(was.failed_since) ?? now;
+  const was = clocks(store.get("requests", { id })), failed_since = was.failed_since ?? now;
   if (now - failed_since >= limitInt(store, project, "chat_queue_min", 30) * 60) return { failed: `never sent: ${cause || "send failed"}` };
   const why = cause ? `send failed: ${cause}` : "send failed";
   const cls = classify(refusal), at = cls === "permanent" || cls === "wait" ? undefined : now + CHAT_RETRY_S;
-  queue(store, id, why, { failing: true, since: clock(was.since), failed_since, retry_at: at });
+  queue(store, id, why, { failing: true, since: was.since, failed_since, retry_at: at });
   return at == null ? { retry: refusal } : { wait: why, at };
 }
 
@@ -162,7 +172,7 @@ const chat: Fulfiller = {
     for (const r of rows) {
       const id = Number(r.id), project = String(r.project ?? ""), squad = (r.squad as string | null) ?? null, member = (r.member as string | null) ?? null;
       const k = `${project}|${member}`;
-      if (first.has(k)) { queue(store, id, along.has(id) ? "goes with the earlier message" : "an earlier message waits"); continue; }
+      if (first.has(k)) { if (typing.get(store)?.has(id)) continue; queue(store, id, along.has(id) ? "goes with the earlier message" : "an earlier message waits"); continue; }
       first.add(k);
       for (const f of batchOf(store, r)) along.add(Number(f.id));
       if (member && squad !== STUDIO_SQUAD && paused(store, { project, squad, member })) { queue(store, id, "paused"); continue; }
@@ -199,9 +209,9 @@ const chat: Fulfiller = {
     const ready = studio ? studioReady(store, a.project, now, quietS, id, "ignore")
       : memberReady(store, a.project, wt, now, { quietS, agent: m!.agent, before: id, screenNoise: "ignore" });
     if (!ready.ready) {
-      const was = queued(store.get("requests", { id })), since = clock(was.since) ?? now;
+      const was = clocks(store.get("requests", { id })), since = was.since ?? now;
       if (now - since >= limitInt(store, a.project, "chat_queue_min", 30) * 60) return { failed: `never ready: ${ready.why}` };
-      queue(store, id, ready.why, { since, failed_since: clock(was.failed_since) });
+      queue(store, id, ready.why, { since, failed_since: was.failed_since });
       return { wait: `queued: ${ready.why}` };
     }
     // The member is ready: its later queued chats that fit go in the same line.
@@ -224,9 +234,22 @@ const chat: Fulfiller = {
     const seat = x.act.seat(store, a.project, a.squad ?? m?.squad ?? null, `${a.subject}:${a.episode}`, wt, now);
     const held = typing.get(store) ?? new Set<number>(), ids = [id, ...along.map((r) => Number(r.id))];
     typing.set(store, held);
+    // The board sees "typing" while the poke is awaited (outside any transaction); a poke that throws puts every chat back to queued.
     const whileTyping = async <R>(send: () => Promise<R>): Promise<R> => {
-      for (const i of ids) held.add(i);
-      try { return await send(); } finally { for (const i of ids) held.delete(i); }
+      const own = new Map(ids.map((i) => [i, clocks(store.get("requests", { id: i }))] as const));
+      for (const i of ids) {
+        held.add(i);
+        const c = own.get(i)!;
+        store.upsert("requests", { id: i }, { result: JSON.stringify({ state: "typing", at: now, ...(c.since != null ? { since: c.since } : {}), ...(c.failed_since != null ? { failed_since: c.failed_since } : {}),
+          ...(i === id ? (along.length ? { batch: ids } : {}) : { with: id }) }) });
+      }
+      try { return await send(); }
+      catch (e) {
+        const err = redact(e instanceof Error ? e.message : String(e));
+        for (const i of ids) { const c = own.get(i)!; queue(store, i, `send failed: ${err}`, { failing: true, since: c.since, failed_since: c.failed_since ?? now }); }
+        throw e;
+      }
+      finally { for (const i of ids) held.delete(i); }
     };
     if (studio) {
       // The Studio's adopted handle only, as poke.ts does: its worktree also holds ds-loop panes and shells.

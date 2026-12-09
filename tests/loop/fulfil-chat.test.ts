@@ -802,4 +802,57 @@ describe("chat with images", () => {
     await tick(T + 10);
     expect(typed(orca)).toEqual([`${SAYS}now please`]);
   });
+  // chat-duplicate-messages-glitch U1: the request says "typing" while the poke is awaited.
+  describe("typing state", () => {
+    const midPoke = (orca: FakeOrca, s: Store, ids: number[], during?: () => Promise<unknown>) => {
+      const seen: any[] = [];
+      orca.answer = async (c: any) => {
+        if (c.op !== "poke") return undefined;
+        seen.push(ids.map((i) => result(s, i)));
+        await during?.();
+        if (seen.length > 1) return undefined;
+        seen.push(ids.map((i) => result(s, i)));
+        return undefined;
+      };
+      return seen;
+    };
+
+    test("a leader and a batched follower read typing during the poke, and a tick leaves the follower alone", async () => {
+      const s = imported(), orca = new FakeOrca(), { tick } = rig(s, orca);
+      working(s, B, T);
+      const one = chat(s, "first"), two = chat(s, "second");
+      await tick(T);
+      idleAt(s, B, T + 200);
+      const chatRun = fulfillers.find((f) => f.name === "chat")!, seen = midPoke(orca, s, [one, two], async () => { chatRun.run!({ store: s, now: T + 201 } as any); });
+      await tick(T + 200);
+      expect(seen[0][0]).toMatchObject({ state: "typing", at: T + 200, since: T, batch: [one, two] });
+      expect(seen[0][1]).toEqual({ state: "typing", at: T + 200, with: one });
+      expect(seen[1][1]).toEqual({ state: "typing", at: T + 200, with: one });   // the tick during the poke did not rewrite it
+      expect(result(s, two)).toMatchObject({ with: one, ok: true });
+    });
+
+    test("a failed poke puts the row back to queued, failing, and the failing clock survives two failures", async () => {
+      const s = imported(), orca = new FakeOrca(), { tick } = rig(s, orca);
+      idleAt(s, B, T);
+      for (let i = 0; i < 2; i++) orca.fail("poke", { code: 1, out: "", err: `orca adapter: poke: terminal send failed for ${B}: runtime_error: gone` });
+      const id = chat(s, "first");
+      const seen = midPoke(orca, s, [id]);
+      await tick(T);
+      expect(seen[0][0]).toMatchObject({ state: "typing" });
+      expect(result(s, id)).toMatchObject({ state: "queued", failing: true, failed_since: T });
+      idleAt(s, B, T + 1800);
+      await tick(T + 1800);
+      expect(result(s, id)).toEqual({ ok: false, error: "never sent: terminal send failed: runtime_error: gone" });
+    });
+
+    test("a poke that throws leaves the chat queued, not typing", async () => {
+      const s = imported(), orca = new FakeOrca(), { tick } = rig(s, orca);
+      idleAt(s, B, T);
+      const id = chat(s, "first");
+      orca.answer = async (c: any) => { if (c.op === "poke") throw new Error("boom"); return undefined; };
+      await tick(T);
+      expect(result(s, id)).toMatchObject({ state: "queued", failing: true });
+      expect(String(result(s, id).why)).toContain("boom");
+    });
+  });
 });

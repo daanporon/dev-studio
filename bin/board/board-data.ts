@@ -3862,6 +3862,8 @@ export function chatMember(store: Store | Db, project: string, topic: string, wt
 // paused or behind an earlier chat), `retry_at` and `retry_in_s` (a failing send's next try, null when none), `last`
 // (the member's newest queued send, the one that carries Send now) and `all` (on it, when more sends are queued, so
 // the button reads Send all now); both set by chatJson. A cancelled result is state `cancelled`.
+// A result `typing` (the loop is typing it, written at `at`) comes back as state `typing` for 60 s, with no clocks or buttons
+// and not counted in `last`/`all`; an older one (the loop died or stalled) comes back as queued, why "typing stalled".
 // A typed batch (fulfil/chat.ts) passes the result's `batch` (the leader: every id in it) and `with` (the others:
 // the leader's id) through, so the panel shows it as one operator turn.
 // A text file or PDF entry also carries `bytes`, the stored file's size (left out when the file is gone; pictures get none).
@@ -3879,11 +3881,17 @@ function chatSend(db: Db, r: Row, topic: string, root: string, now = Math.floor(
   // `via` (hermes-dev-studio-mcp U5): who typed it when it was not the board, e.g. "mcp:hermes"; only that form shows, never free text.
   const via = typeof p.via === "string" && /^mcp:[a-z0-9-]{1,40}$/.test(p.via) ? p.via : null;
   const base = { id: Number(r.id), text: redact(String(p.text ?? "")), files, ...(via ? { via } : {}), at: Number(r.created_at), done_at: r.done_at == null ? null : Number(r.done_at) };
+  if (r.done_at == null && res.state === "typing" && res.at != null && now - Number(res.at) <= 60) {
+    // The loop is typing it right now (fulfil/chat.ts): no Cancel, Send now or give-up clock, and not counted as queued.
+    return { ...base, state: "typing", why: null, age_s: Math.max(0, now - Number(r.created_at)),
+      ...(Array.isArray(res.batch) ? { batch: res.batch.map(Number) } : {}), ...(res.with != null ? { with: Number(res.with) } : {}) };
+  }
   if (r.done_at == null) {
+    const stalled = res.state === "typing";
     const from = res.failing === true ? res.failed_since ?? res.since : res.since;
-    const since = res.state === "queued" && from != null ? Number(from) : null;
+    const since = (res.state === "queued" || stalled) && from != null ? Number(from) : null;
     const retry = res.state === "queued" && res.retry_at != null ? Number(res.retry_at) : null;
-    return { ...base, state: "queued", why: res.state === "queued" ? String(res.why ?? "") : "waiting for the loop", age_s: Math.max(0, now - Number(r.created_at)),
+    return { ...base, state: "queued", why: res.state === "queued" ? String(res.why ?? "") : stalled ? "typing stalled" : "waiting for the loop", age_s: Math.max(0, now - Number(r.created_at)),
       failing: res.failing === true, now: p.now === true, last: false, all: false,
       retry_at: retry, retry_in_s: retry == null ? null : Math.max(0, retry - now),
       gives_up_at: since == null ? null : since + ((v) => (v !== null && /^\d+$/.test(v) ? Number(v) : 30))(limit(db.s, String(r.project ?? ""), "chat_queue_min")) * 60 };
