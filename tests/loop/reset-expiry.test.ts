@@ -30,14 +30,15 @@ function rig(grants: object[] = [grant()], outcome = "used") {
   stores.push(s);
   s.upsert("observed_accounts", { agent: "claude", account: "acc1" }, { resets: JSON.stringify({ state: "reported", count: grants.length, grants }), observed_at: T });
   const orca = new FakeOrca();
-  orca.answer = (c) => c.op === "account-reset-use" ? { code: 0, out: `${outcome}\t\n`, err: "" } : undefined;
-  const f = accountReset({ refresh: () => {} });
+  // The provider is faked at the fulfiller's seam: `fake.reply` is its answer, `fake.calls` the grants it was asked to use.
+  const fake = { calls: [] as string[][], reply: { code: 0, out: `${outcome}\t\n`, err: "" } };
+  const f = accountReset({ refresh: () => {}, use: async (args) => { fake.calls.push(args); return fake.reply; } });
   const act = new LoopActuator({ orca, fulfillers: [f] });
   const loop = new Loop(s, { observers: [], reconcilers: [expiry, f] }, act, { projects: () => ["fx"] });
   loop.boot(T);
   const tick = async (at = T) => { await loop.tick(at); await act.drain(); };
-  const uses = () => orca.of("account-reset-use").length;
-  return { s, orca, tick, uses };
+  const uses = () => fake.calls.length;
+  return { s, orca, fake, tick, uses };
 }
 const requests = (s: Store) => s.db.query("SELECT project, requested_by, key, payload FROM requests WHERE kind = 'account-reset' ORDER BY id").all() as Row[];
 const conf = (s: Store, value: string) => setHostKey(s, "local", "reset_auto_use_h", value, "op", T);
@@ -98,7 +99,7 @@ describe("reset-expiry", () => {
 
   test("a skip between two attempts stops the retry", async () => {
     const r = rig();
-    r.orca.answer = (c) => c.op === "account-reset-use" ? { code: 1, out: "", err: "timed out" } : undefined;
+    r.fake.reply = { code: 1, out: "", err: "timed out" };
     await r.tick();
     expect(r.uses()).toBe(1);
     setSkip(r.s, "claude", "acc1", "g1", true, T);

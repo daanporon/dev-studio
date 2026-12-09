@@ -42,7 +42,7 @@ case "$1" in
 esac
 FAKE
 chmod +x "$TMP/backend"
-export AR="$TMP" BACKEND="$TMP/backend" DS_STATE_ROOT="$TMP/state"
+export AR="$TMP" BACKEND="$TMP/backend" DS_ACCOUNTS_PROVIDER_CMD="$TMP/backend" DS_STATE_ROOT="$TMP/state"
 S="$TMP/state"; OUT="$S/accounts.tsv"; LOCK="$S/.accounts-refresh.lock"
 seed "$S" "claude:a1:ds:$TMP/acct/a1"
 
@@ -107,7 +107,7 @@ exit 0
 FAKE
 chmod +x "$TMP/sk-backend"
 seed "$TMP/sk-state" "claude:system:system:-" "claude:brk:ds:$TMP/brk" "claude:nodir:ds:$TMP/nodir" "codex:cx:ds:$TMP/cx"
-BACKEND="$TMP/sk-backend" DS_STATE_ROOT="$TMP/sk-state" bash "$ROOT/bin/lib/accounts-refresh.sh" >/dev/null 2>&1
+BACKEND="$TMP/sk-backend" DS_ACCOUNTS_PROVIDER_CMD="$TMP/sk-backend" DS_STATE_ROOT="$TMP/sk-state" bash "$ROOT/bin/lib/accounts-refresh.sh" >/dev/null 2>&1
 SKT="$TMP/sk-state/accounts.tsv"
 col() { awk -F'\t' -v a="$1" '$2==a{print $'"$2"'}' "$SKT"; }
 eq "skills: the header gains the 11th column" "$(head -1 "$SKT" | cut -f10,11)" "note	skills"
@@ -124,7 +124,7 @@ eq "plan: the header ends with plan" "$(head -1 "$SKT" | cut -f12)" "plan"
 eq "plan: no .claude.json is no plan" "$(col system 12)" "-"
 printf '{"oauthAccount":{"organizationRateLimitTier":"default_claude_max_5x"},"accessToken":"SECRET-TOKEN-1"}' > "$HOME/.claude.json"
 printf '{"oauthAccount":{"organizationRateLimitTier":"default_claude_max_20x"}}' > "$TMP/brk/.claude.json"
-refresh() { BACKEND="$TMP/sk-backend" DS_STATE_ROOT="$TMP/sk-state" bash "$ROOT/bin/lib/accounts-refresh.sh" >/dev/null 2>&1; }
+refresh() { BACKEND="$TMP/sk-backend" DS_ACCOUNTS_PROVIDER_CMD="$TMP/sk-backend" DS_STATE_ROOT="$TMP/sk-state" bash "$ROOT/bin/lib/accounts-refresh.sh" >/dev/null 2>&1; }
 refresh
 eq "plan: default_claude_max_5x is Max (system reads ~/.claude.json)" "$(col system 12)" "Max"
 eq "plan: default_claude_max_20x is Ultra" "$(col brk 12)" "Ultra"
@@ -156,7 +156,7 @@ chmod +x "$TMP/lim-backend"
 cat > "$TMP/lim-state/p/squads/s.json" <<'J'
 {"members":[{"wt":"wt-noacct","agent":"claude"},{"wt":"wt-acct","agent":"claude","account":"acctB"}]}
 J
-export BACKEND="$TMP/lim-backend" DS_STATE_ROOT="$TMP/lim-state" DS_NOW=1000000
+export BACKEND="$TMP/lim-backend" DS_ACCOUNTS_PROVIDER_CMD="$TMP/lim-backend" DS_STATE_ROOT="$TMP/lim-state" DS_NOW=1000000
 
 # lim <rows...>: refresh from a fresh episode file; prints limited_until of acctA, acctB
 lim() {
@@ -215,7 +215,7 @@ case "$1" in
 esac
 FAKE
 chmod +x "$TMP/rs-backend"
-BACKEND="$TMP/rs-backend" DS_STATE_ROOT="$TMP/rs-state" bash "$ROOT/bin/lib/accounts-refresh.sh" >/dev/null 2>&1
+BACKEND="$TMP/rs-backend" DS_ACCOUNTS_PROVIDER_CMD="$TMP/rs-backend" DS_STATE_ROOT="$TMP/rs-state" bash "$ROOT/bin/lib/accounts-refresh.sh" >/dev/null 2>&1
 RST="$TMP/rs-state/accounts.tsv"
 rcol() { awk -F'\t' -v a="$1" '$2==a{print $13}' "$RST"; }
 eq "resets: the account's JSON lands in column 13" "$(rcol acctA)" '{"state":"reported","count":1,"grants":[{"id":"g1","label":"One reset","left":1,"total":1,"use_by":1796940000,"refills":["session"],"usable_now":true}]}'
@@ -234,7 +234,7 @@ case "$1" in
 esac
 FAKE
 chmod +x "$TMP/lm-backend"
-BACKEND="$TMP/lm-backend" DS_STATE_ROOT="$TMP/rs-state" bash "$ROOT/bin/lib/accounts-refresh.sh" >/dev/null 2>&1
+BACKEND="$TMP/lm-backend" DS_ACCOUNTS_PROVIDER_CMD="$TMP/lm-backend" DS_STATE_ROOT="$TMP/rs-state" bash "$ROOT/bin/lib/accounts-refresh.sh" >/dev/null 2>&1
 lcol() { awk -F'\t' -v a="$1" '$2==a{print $14}' "$RST"; }
 eq "limits: the account's JSON lands in column 14" "$(lcol acctA)" '{"state":"reported","limits":[{"id":"weekly_all","label":"7-day · all models","window":"weekly","used_pct":55,"resets_at":1796940000}],"at":1796930000}'
 eq "limits: Muse is not_reported" "$(lcol m1)" '{"state":"not_reported"}'
@@ -254,7 +254,7 @@ mkdir -p "$OD/claude-profiles/prof-a/home" "$OD/claude-profiles/prof-b/home" "$O
 printf '{"oauthAccount":{"accountUuid":"uuid-a"}}' > "$OD/claude-profiles/prof-a/home/.claude.json"
 : > "$OD/claude-profiles/prof-a/home/.credentials.json"
 seed "$OS" "claude:old:-:-"
-orx() { DS_ORCA_CLI_BIN_DIR="$OB" DS_ORCA_DATA="$OD" OR="$TMP" BACKEND="$TMP/backend" DS_STATE_ROOT="$OS" bash "$ROOT/bin/lib/accounts-refresh.sh" 2>"$TMP/or-err"; }
+orx() { DS_ORCA_CLI_BIN_DIR="$OB" DS_ORCA_DATA="$OD" OR="$TMP" BACKEND="$TMP/backend" DS_ACCOUNTS_PROVIDER_CMD="$TMP/backend" DS_STATE_ROOT="$OS" bash "$ROOT/bin/lib/accounts-refresh.sh" 2>"$TMP/or-err"; }
 orx
 OT="$OS/accounts.tsv"
 eq "orca import under another BACKEND: accounts-orca.tsv says here" "$(head -1 "$OS/accounts-orca.tsv")" "orca: here"
@@ -276,7 +276,7 @@ rm -f "$HOME/.claude/.credentials.json" "$HOME/.claude.json"
 printf '1' > "$TMP/orca.rc"; orx
 eq "orca not answering: unreachable" "$(cat "$OS/accounts-orca.tsv")" "orca: unreachable"
 rm -f "$TMP/orca.rc"
-DS_ORCA_DATA="$OD" OR="$TMP" BACKEND="$TMP/backend" DS_STATE_ROOT="$OS" bash "$ROOT/bin/lib/accounts-refresh.sh" 2>/dev/null
+DS_ORCA_DATA="$OD" OR="$TMP" BACKEND="$TMP/backend" DS_ACCOUNTS_PROVIDER_CMD="$TMP/backend" DS_STATE_ROOT="$OS" bash "$ROOT/bin/lib/accounts-refresh.sh" 2>/dev/null
 eq "no orca CLI: absent" "$(cat "$OS/accounts-orca.tsv")" "orca: absent"
 
 # A table that cannot be read keeps last run's files: a pre-0059 loop.db, then a corrupt one.
@@ -290,6 +290,19 @@ eq "a pre-0059 table: accounts-orca.tsv kept" "$(cat "$OS/accounts-orca.tsv")" "
 eq "a pre-0059 table: one line says why" "$(grep -c 'unreadable' "$TMP/or-err")" "1"
 rm -f "$OS"/loop.db*; printf 'not a database, just text long enough to be a file' > "$OS/loop.db"; orx
 eq "a corrupt loop.db: accounts.tsv kept" "$(cat "$OT")" "$before"
+
+# --- no Orca on this host: the provider is called in process, so rows come from the usage cache with no orca CLI ---
+# (DS_ORCA_CLI_BIN_DIR is an empty dir; only `limited` goes through the backend, and the fake answers none.)
+seed "$TMP/np-state" "claude:np1:ds:$TMP/acct/np1"
+mkdir -p "$TMP/np-cache"
+printf '10\t2000000\t16\t2000000\n' > "$TMP/np-cache/claude-np1.tsv"
+printf '{"state":"reported","count":0,"grants":[]}' > "$TMP/np-cache/claude-np1.resets.json"
+( unset DS_ACCOUNTS_PROVIDER_CMD; DS_USAGE_CACHE="$TMP/np-cache" DS_NOW=1000000 BACKEND="$TMP/backend" DS_STATE_ROOT="$TMP/np-state" \
+  bash "$ROOT/bin/lib/accounts-refresh.sh" >/dev/null 2>&1 ) || true
+np_row="$(grep -P '^claude\tnp1\t' "$TMP/np-state/accounts.tsv" 2>/dev/null | cut -f3-6 || true)"
+eq "no orca CLI: accounts.tsv takes the account's usage from the provider's cache" "$np_row" "$(printf '10\t2000000\t16\t2000000')"
+np_resets="$(grep -P '^claude\tnp1\t' "$TMP/np-state/accounts.tsv" 2>/dev/null | grep -c '"state":"reported"' || true)"
+eq "no orca CLI: the account's resets report is in its row" "$np_resets" "1"
 
 echo "accounts-refresh: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
