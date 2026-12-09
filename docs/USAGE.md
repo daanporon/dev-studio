@@ -1391,6 +1391,21 @@ and `accounts.tsv` (so `accounts-refresh.sh` does not restore it) and on its mem
 `account_limit_lifted` event. A new real notice blocks the account again as before; so does the same notice while it is still on
 screen, so lift after it has gone.
 
+## Rename a squad
+
+A squad's topic slug (`rename-squads-option`) is picked at spawn and is its key for files, branches, worktrees and the
+loop, so it never changes. You can give the squad a display name on top of it, at any time, with one command:
+
+```
+bin/ds rename <project>/<topic> "Squad rename"
+bin/ds rename <project>/<topic> ""                # back to the slug
+```
+
+The name is one line of at most 60 characters. The command refuses a longer or multi-line name, `_studio`, an unknown or closed
+squad, a squad that is being closed, and a squad whose last rename the loop has not applied yet. It prints the request id; the loop
+applies it on its next tick (it runs `squad-state.sh <state> set-name`) and the text board then shows `▣ Squad rename (rename-squads-option)`
+(`board.sh --json` carries the squad's `name`). The board's Rename… button is a later change; it posts the same request.
+
 ## Closing a squad
 
 When a squad is done (or you want to abandon it), press **Close squad** on the board
