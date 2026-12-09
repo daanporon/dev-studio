@@ -336,14 +336,15 @@ describe("a Studio off Orca (U51)", () => {
     const studio = await create(fake, "g1");
     fake.terms.get(studio)!.lines.push("✻ Thinking… (esc to interrupt)");
     fake.terms.get(studio)!.last = T - 40 * 60;
-    const now = T + 5;
-    await both(s, o, fake, () => claude(T - 3 * 3600)).tick(now);
+    const now = T + 5, l = both(s, o, fake, () => claude(T - 3 * 3600));
+    await l.tick(T - 35 * 60);   // u3: the clock runs from when it turned working, so it was seen working 35 min ago
+    await l.tick(now);
     expect(member(s)[0]?.handle).toBe(studio);
     const cards = liveness({ store: s, project: "fx", tick: 1, now, fired: [], poked: new Set() }).filter((a) => a.kind === "alert");
     expect(cards).toHaveLength(1);
     const p = cards[0]!.payload as Row;
     expect(p.title).toBe(STUDIO_CARD_TITLE);
-    expect(String(p.text)).toMatch(/has shown no output for 40 min while tmux reads it as working$/);
+    expect(String(p.text)).toMatch(/has shown no output for 35 min while tmux reads it as working$/);
     expect(String(p.text)).not.toContain("Orca");
   });
 
