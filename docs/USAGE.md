@@ -955,7 +955,14 @@ it is paused. A queued chat shows **Cancel** (it asks for an OK first; a cancell
 puts its text back). Chats waiting for one member are typed together, as one message, once it is free (a blank line
 between them, up to 2000 characters and 4 files; what does not fit, or was written after an answer or other loop
 message still waiting for the member, goes next), and show as one bubble. **Send now** sits on the member's newest
-waiting chat; with more than one waiting it reads **Send all now** and hurries them all. A send that fails turns
+waiting chat; with more than one waiting it reads **Send all now** and hurries them all. It skips the wait after the
+turn ends and does not interrupt the turn; the chat's line reads `sends when the turn ends`. While a Claude member on
+Orca works and one of your chats still waits, the one Send button reads **Add to turn** (never a second button): it
+types your text, with the waiting chats ahead of it, into the running turn, which the agent reads between two steps and
+is not stopped; with an empty box it does the same for the waiting chats. Enter stays a plain Send, so Add to turn is
+always a click. An idle member, a Codex member and one off Orca keep Send. A chat added to a turn reads `added to turn`,
+then `taken` once the agent's transcript shows it (or `not taken`); one the loop could not type yet reads
+`not typed yet: <why> · sends when the turn ends`. **■** stops the turn. A send that fails turns
 red, says why and when it is tried again (about every 30 seconds); **Send now** tries it at once. One still failing
 `chat_queue_min` (30 minutes) after its first failure is marked failed with the reason, and your later chats go on
 without it. When a chat waits or failed because

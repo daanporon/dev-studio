@@ -746,7 +746,7 @@ test("studio-chat-queued-busy U4: a waiting send shows its age, why, give-up tim
     { id: 3, ...q, failing: true, why: "send failed" }, { id: 4, text: "d", state: "cancelled", why: null }, { id: 5, ...q, now: true, why: "busy: working" }] });
   expect(t[3]).toContain("cancelled");
   expect(t[3]).not.toContain("Cancel");
-  expect(t[4]).toContain("send now asked · busy: working");
+  expect(t[4]).toContain("sends when the turn ends · busy: working");
   // the control row: one component per queued send, none on the cancelled one
   const ctls = (n: any) => nodes(n).filter((m) => m.values.some((v: any) => typeof v === "function" && v.name === "ChatCtl")).length;
   expect(rows.map(ctls)).toEqual([1, 1, 1, 0, 1]);
@@ -1310,5 +1310,76 @@ describe("typing sends", () => {
     answers[0]({ agent: "claude", source: "transcript", turns: [], sends: [], marker: "old" });
     await Bun.sleep(0);
     expect(p.h.states[0].marker).toBe("new");
+  });
+});
+
+describe("message-delivery-status-mismatch U2: the Send button steps up to Add to turn", () => {
+  const q = (id: number, more: any = {}) => ({ id, text: "a", state: "queued", failing: false, now: false, last: false, why: "busy: working", age_s: 10, gives_up_at: null, ...more });
+  const view = (extra: any, sends: any[]) => ({ agent: "claude", source: "transcript", turns: [], working: true, live_ok: true, sends, ...extra });
+  const btn = (p: any, attr: string) => attrAfter(p.render(), 'class="btn pri chat-round chat-send"', attr);
+  const typeIn = (p: any, v: string) => attrAfter(p.render(), 'class="chat-in"', "onInput")({ target: { value: v } });
+
+  test("a working Claude Orca member with no waiting chat keeps Send; with one it reads Add to turn", () => {
+    const p = panel();
+    p.render();
+    p.setData(view({}, []));
+    expect(btn(p, "aria-label")).toBe("Send");
+    p.setData(view({}, [q(1, { last: true })]));
+    expect(btn(p, "aria-label")).toBe("Add to turn");
+    expect(btn(p, "title")).toContain("into the running turn");
+    expect(btn(p, "title")).toContain("not stopped");
+    expect(btn(p, "disabled")).toBe(false);   // an empty box can still press it
+  });
+
+  test("an idle member, a Codex member or one off Orca stays Send", () => {
+    const p = panel();
+    p.render();
+    for (const extra of [{ working: false }, { live_ok: false }, { agent: "codex", live_ok: false }]) {
+      p.setData(view(extra, [q(1)]));
+      expect(btn(p, "aria-label")).toBe("Send");
+    }
+  });
+
+  test("pressed with text it posts live: true; Enter posts a plain chat", async () => {
+    const p = panel();
+    p.render();
+    p.setData(view({}, [q(1)]));
+    typeIn(p, "go on");
+    await btn(p, "onClick")();
+    expect(p.posts).toEqual([["api/chat", { project: "p", topic: "one", wt: "/w/b 1", text: "go on", live: true }]]);
+    p.posts.length = 0;
+    typeIn(p, "again");
+    await attrAfter(p.render(), 'class="chat-in"', "onKeyDown")({ key: "Enter", preventDefault: () => {} });
+    expect(p.posts).toEqual([["api/chat", { project: "p", topic: "one", wt: "/w/b 1", text: "again" }]]);
+  });
+
+  test("pressed with an empty box it posts api/chat-live on the newest waiting chat", async () => {
+    const p = panel();
+    p.render();
+    p.setData(view({}, [q(1), q(2), { id: 3, text: "d", state: "sent", why: null }, q(4, { last: true })]));
+    await btn(p, "onClick")();
+    expect(p.posts).toEqual([["api/chat-live", { project: "p", id: 4 }]]);
+  });
+
+  test("the label goes back to Send once nothing waits; the typed text stays", () => {
+    const p = panel();
+    p.render();
+    p.setData(view({}, [q(1)]));
+    typeIn(p, "keep me");
+    expect(btn(p, "aria-label")).toBe("Add to turn");
+    p.setData(view({}, [{ id: 1, text: "a", state: "added to turn", why: null }]));
+    expect(btn(p, "aria-label")).toBe("Send");
+    expect(p.h.states[2]).toBe("keep me");
+  });
+
+  test("a waiting live chat reads not typed yet; added to turn and taken are delivered and ok", () => {
+    const p = panel();
+    p.render();
+    p.setData(view({}, [q(1, { live: true, why: "a menu is open" }), { id: 2, text: "b", state: "added to turn", why: null }, { id: 3, text: "c", state: "taken", why: null }]));
+    const rows = rowsOf(p.render());
+    expect(textOf(rows[0])).toContain("not typed yet: a menu is open · sends when the turn ends");
+    expect(rows.map(cls).slice(1)).toEqual(["chat-turn op ok", "chat-turn op ok"]);
+    expect(textOf(rows[1])).toContain("added to turn");
+    expect(textOf(rows[2])).toContain("taken");
   });
 });

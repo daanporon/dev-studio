@@ -1333,6 +1333,14 @@ dbw "UPDATE requests SET done_at = 2, result = '{\"ok\":true,\"state\":\"sent\",
 eq "chat: then sent"                   "$(cq ans wTh)$(jq -r '.sends[0].state' "$TMP/chat.out")" "200sent"
 dbw "UPDATE deliveries SET state = 'verified' WHERE id = 9001"
 eq "chat: then turn started once the delivery is verified" "$(cq ans wTh)$(jq -r '.sends[0].state' "$TMP/chat.out")" "200turn started"
+# message-delivery-status-mismatch U2: a chat typed into a running turn reads added to turn, then taken or not taken.
+dbw "UPDATE deliveries SET state = 'accepted' WHERE id = 9001"
+dbw "UPDATE requests SET result = '{\"ok\":true,\"state\":\"added to turn\",\"live\":true,\"delivery\":9001}' WHERE id = $CH"
+eq "chat: a live chat reads added to turn" "$(cq ans wTh)$(jq -r '.sends[0].state' "$TMP/chat.out")" "200added to turn"
+dbw "UPDATE deliveries SET state = 'verified' WHERE id = 9001"
+eq "chat: a live chat reads taken once verified" "$(cq ans wTh)$(jq -r '.sends[0].state' "$TMP/chat.out")" "200taken"
+dbw "UPDATE deliveries SET state = 'escalated' WHERE id = 9001"
+eq "chat: a live chat reads not taken once escalated" "$(cq ans wTh)$(jq -r '.sends[0].state' "$TMP/chat.out")" "200not taken"
 # crew-terminal-access U5: a send's text is redacted as its transcript turn is (built here, never committed).
 tok="ghp_$(printf 'Ab1%.0s' {1..12})"
 eq "chat: POST with a token is 202"   "$(post -H "$O" -H "$CT" -d "$(cbody wTh "the token is $tok")" "$C")" "202"
