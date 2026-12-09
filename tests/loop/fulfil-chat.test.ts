@@ -17,7 +17,6 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { alertGone } from "../../bin/loop/reconcilers/alerts.ts";
 import { pause, resume } from "../../bin/loop/pause/pause.ts";
 import { chatJson } from "../../bin/board/board-data.ts";
-import { HELD_WHY } from "../../bin/loop/fulfil/chat.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const FIXTURE = join(ROOT, "tests", "fixtures", "loop", "state");
@@ -1044,7 +1043,6 @@ describe("a chat held back for a loop slot", () => {
     await tick(T);
     expect(typed(orca)).toEqual([]);
     expect(result(s, id)).toEqual({ state: "queued", why: SLOTS });
-    expect(HELD_WHY.slots).toBe(SLOTS);
     const send = (chatJson({ project: "fx", topic: "demo", wt: B }, s.root) as any).sends.find((x: Row) => x.id === id);
     expect(send).toMatchObject({ state: "queued", why: SLOTS, gives_up_at: null });
   });

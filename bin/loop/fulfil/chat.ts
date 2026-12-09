@@ -95,7 +95,7 @@ function queue(store: Store, id: number, why: string, q: Queued = {}): void {
 // Held back before its first try (message-delivery-status-mismatch U3): the loop had no free slot, or its member had
 // another action running. Written only over no result or one of these, so a readiness why, a failing or typing result
 // and the give-up clock (`since`) stay as they are.
-export const HELD_WHY: Record<Held, string> = { slots: "the loop is busy; this goes when a slot is free", busy: "another action for this agent is running" };
+const HELD_WHY: Record<Held, string> = { slots: "the loop is busy; this goes when a slot is free", busy: "another action for this agent is running" };
 const HELD_WHYS = new Set(Object.values(HELD_WHY));
 function heldBack(store: Store, id: number, held: Held): void {
   const r = store.get("requests", { id });

@@ -126,9 +126,9 @@ const bgSlots = () => envInt("DS_LOOP_BG_SLOTS", 6);
 // may take any free slot; every other kind together takes at most `other` (slots − floor(slots / 3)), and of those
 // the clean-up kinds at most `close` (max(1, floor(slots / 2))). With 6: 4 and 3, so 2 slots stay for messages and
 // 1 for other work (a squad start, a merge) whatever the clean-up's size.
-export const MESSAGE_KINDS = new Set(["chat", "poke", "send-role", "send-peer"]);
-export const CLEANUP_KINDS = new Set(["member.close", "worktree.remove"]);
-export const bgShares = (slots: number) => ({ other: slots - Math.floor(slots / 3), close: Math.max(1, Math.floor(slots / 2)) });
+const MESSAGE_KINDS = new Set(["chat", "poke", "send-role", "send-peer"]);
+const CLEANUP_KINDS = new Set(["member.close", "worktree.remove"]);
+const bgShares = (slots: number) => ({ other: slots - Math.floor(slots / 3), close: Math.max(1, Math.floor(slots / 2)) });
 // The wait an action held for room settles on (act()), by why.
 const HELD_WAIT: Record<Held, string> = { busy: "another action for it is running", slots: "no free loop slot; it goes when one is free" };
 // A kind whose call runs longer than the default gets its own limit (the drafter's headless call ends
@@ -255,13 +255,12 @@ export class LoopActuator implements Actuator {
   // whose facts changed lapses: its card is resolved and the episode it failed is freed, so the
   // claim takes the same episode again.
   async ready(a: Action, ctx: TickCtx): Promise<boolean> {
-    const held = this.bgHeld(a);
+    const f = (await this.fulfillers()).get(a.kind), x: Exec = { ...ctx, act: this }, held = this.bgHeld(a);
     if (held && !this.parks(a)) {
       this.deferred.set(a.kind, (this.deferred.get(a.kind) ?? 0) + 1);
-      await (await this.fulfillers()).get(a.kind)?.heldBack?.(a, { ...ctx, act: this }, held);
+      await f?.heldBack?.(a, x, held);
       return false;
     }
-    const f = (await this.fulfillers()).get(a.kind), x: Exec = { ...ctx, act: this };
     if (f) {
       const store = ctx.store, fp = this.fingerprintOf(f, a, x), stands = standing(store, a.project, a.subject, fp, ctx.now);
       if (stands) {
