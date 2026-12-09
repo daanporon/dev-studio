@@ -391,6 +391,24 @@ describe("decide", () => {
     expect(stops(null)).toEqual(["hung"]);
   });
 
+  test("u24: no hung stop while the only open job is a background lavish-axi poll waiting on the operator; another background task past the long cap still stops", () => {
+    const stops = (cmd: string) => {
+      const s = fixture();
+      const b = member(s, "builder", { want: "running", placed_at: T - 7200 }, { unit: "dispatched", presence: "running", walkAt: T });
+      s.upsert("observed_workers", { project: "p", wt: b.wt }, { state: "working", last_output_at: T - 120 * 60, started_at: T - 7200, observed_at: T });
+      const root = mkdtempSync(join(tmpdir(), "decide-u24-")); roots.push(root);
+      const path = join(root, "t.jsonl");
+      writeFileSync(path, [
+        { type: "assistant", message: { content: [{ type: "tool_use", id: "a", name: "Bash", input: { run_in_background: true, command: cmd } }] } },
+        { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "a", content: "Command running in background with ID: lp1" }] } },
+      ].map((x) => JSON.stringify(x)).join("\n") + "\n");
+      s.upsert("observed_transcripts", { path }, { project: "p", wt: b.wt, mtime: T - 120 * 60, size: 1, observed_at: T });
+      return decide(ctx(s)).filter((a) => (a.payload as Row).stop).map((a) => (a.payload as Row).why);
+    };
+    expect(stops("npx -y lavish-axi poll")).toEqual([]);
+    expect(stops("sleep 9000")).toEqual(["hung"]);
+  });
+
   test("u3b: the hung stop counts from quietSince: a fresh work start or delivery holds it off; both old still stops", () => {
     const stops = (since: number, deliveredAt: number | null) => {
       const s = fixture();

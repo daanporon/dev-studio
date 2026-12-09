@@ -80,6 +80,8 @@ import { stopping } from "../squad/cancel.ts";
 // quiet-poked nor called hung while that step has been quiet for less than long_step_min (a
 // limits.conf row, default 60; 0 = off). Past it, the quiet poke goes out once (an output episode
 // is poked once; the hung restart waits HUNG_MIN more), so a truly stuck command is not hidden. A skip writes no event and no card.
+// u24: a member whose only open job is a background task waiting on the operator (a `lavish-axi poll`,
+// operatorWait) is waiting, not quiet: no quiet poke and no hung verdict while it runs, past long_step_min too.
 //
 // U11 reports a poke that never landed by setting the poke action's episodes row
 // (subject = wakeSubject(worktree, reason), kind `action:poke`) to state `failed`; a failed not-responding poke
@@ -268,6 +270,16 @@ export function stepOpen(store: Store, wt: string): boolean {
   const c = openCalls(store, wt);
   return !!c && (c.foreground || c.background.length > 0);
 }
+// A background task that waits on the operator: a `lavish-axi poll` (also `npx -y lavish-axi@<v> poll`), which
+// returns the operator's annotations on a review page and which the Thinker's role tells it to leave running.
+export const OPERATOR_WAIT = /\blavish-axi(?:@\S+)?\s+poll\b/;
+// u24: is the member waiting on the operator, not working? No foreground call is open and an open background
+// task is an OPERATOR_WAIT. While it holds the member gets no quiet poke and no hung verdict, however long the
+// operator takes (no long_step_min cap: nothing in it can hang that the operator would not see first).
+export function operatorWait(store: Store, wt: string): boolean {
+  const c = openCalls(store, wt);
+  return !!c && !c.foreground && c.background.some((b) => OPERATOR_WAIT.test(b.command));
+}
 // U203: only the foreground part: is the last tool_use of the newest transcript without a result?
 // Background tasks do not count. null when no transcript can be read (callers treat it as busy).
 export function foregroundOpen(store: Store, wt: string): boolean | null {
@@ -440,9 +452,10 @@ export function quietSince(store: Store, project: string, wt: string, w: Row): n
 }
 // U82: a command is running and has been quiet for less than the long cap.
 // `extra` seconds past the cap still count (the hung restart waits that much longer than the one poke).
+// u24: a member waiting on the operator (operatorWait) counts at any age, whatever the cap.
 export function longStepOpen(store: Store, project: string, wt: string, now: number, out: number, extra = 0): boolean {
   const cap = int(limit(store, project, "long_step_min")) ?? 60;
-  return cap > 0 && now - out < cap * 60 + extra && stepOpen(store, wt);
+  return (cap > 0 && now - out < cap * 60 + extra && stepOpen(store, wt)) || operatorWait(store, wt);
 }
 
 // U12b: the unread mail of a member of a squad off Orca (no Run, no inbox count on its worker row): its
