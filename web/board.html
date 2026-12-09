@@ -2945,7 +2945,16 @@ function LoopNotes({ notes, open, setOpen, sq, setSq, toast, onShow }) {
   </div>`;
 }
 
-const sqName = (n) => n.squad === "_studio" ? "Studio" : proposer(n.squad, n.from);
+// A squad's display name (rename-squads-option U2): `name` from the board data, else the slug. Keys, URLs, data-* and API calls keep
+// the slug. Rows that carry only a slug (Needs you, Questions) look the name up in the last board data (noteSquadNames).
+let SQUAD_NAMES = new Map();
+const noteSquadNames = (b) => { SQUAD_NAMES = new Map(((b && b.squads) || []).filter((x) => x.name).map((x) => [x.label + "/" + x.topic, x.name])); };
+const squadName = (s) => s.name || s.topic;
+const nameOf = (label, topic) => SQUAD_NAMES.get(label + "/" + topic) || topic;
+const nameTip = (s) => (s.name ? s.name + " · " + s.topic : s.topic);
+const slugOf = (n) => (n.squad && n.squad !== "_studio" && nameOf(n.label, n.squad) !== n.squad ? n.squad : "");
+const SlugTag = ({ s }) => (s.name ? html`<span class="dim sqslug" style=${{ fontWeight: 400, fontSize: "12px" }}> ${s.topic}</span>` : null);
+const sqName = (n) => n.squad === "_studio" ? "Studio" : n.squad !== "" ? nameOf(n.label, n.squad) : proposer(n.squad, n.from);
 // nkey names a question (id only): where the overlay is, what opens it. akey names one asking of it (id + since):
 // what a sent mark, a draft and the Send guards belong to.
 const nkey = (n) => n.id ? n.label + "/" + n.squad + "/" + n.id : "appr:" + n.label + "/" + n.squad + "/" + (n.proposal_id ?? n.text);
@@ -3318,7 +3327,7 @@ const chatSquads = (board, project, topic) => {
     wt: st.wt, name: multi ? "Studio · " + st.label : "Studio", ask: false, fresh: chatNewReply(st.label, st) }));
   for (const s of board.squads || []) {
     if (!here(s.label, s.topic) && (suspendedLike(s) || !squadLanding(s))) continue;
-    out.push({ key: s.label + "/" + s.topic, project: s.label, topic: s.topic, name: s.topic + (multi ? " · " + s.label : ""), s,
+    out.push({ key: s.label + "/" + s.topic, project: s.label, topic: s.topic, name: squadName(s) + (multi ? " · " + s.label : ""), tip: nameTip(s) + (multi ? " · " + s.label : ""), s,
       ask: (s.questions || []).length > 0, fresh: false });
   }
   if (!out.some((e) => here(e.project, e.topic))) out.push({ key: project + "/" + topic, project, topic, name: topic === "_studio" ? (multi ? "Studio · " + project : "Studio") : topic, ask: false, fresh: false });
@@ -3373,7 +3382,7 @@ function ChatSquadPanel({ s, shownWt, prerequisites, members, loaded, onUnit, on
   const otherPrs = (s.prs || []).filter((p) => !unitPrs.has(p.num) && p.status !== "merged" && p.status !== "closed");
   const mailed = members.filter((m) => m.unread + m.reply_due > 0);
   const member = (s.members || []).find((m) => m.wt === shownWt);
-  return html`<aside class="chat-panel" aria-label=${"Squad " + s.topic}>
+  return html`<aside class="chat-panel" aria-label=${"Squad " + squadName(s)} title=${s.name ? nameTip(s) : undefined}>
     ${member && html`<${ChatMember} s=${s} m=${member} prerequisites=${prerequisites} toast=${toast} />`}
     ${otherPrs.length > 0 && html`<div class="box chat-otherprs"><h3>Other open PRs</h3>${otherPrs.map((p) => html`<${PrChip} key=${p.num} pr=${p} />`)}</div>`}
     <div class="box chat-mailbox"><h3>Mail</h3>${mailed.length ? mailed.map((m) => html`<button key=${m.wt} type="button" class="btn chat-mailrow" title=${chatMailTip(m)} onClick=${() => onInbox(m)}><span class="chat-swlabel">${m.label}</span></button>`) : html`<div class="mut">${loaded ? "No open mail" : "Loading…"}</div>`}</div>
@@ -3928,6 +3937,7 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   const sqs = board ? chatSquads(board, project, topic) : [], sqHere = sqs.find((e) => e.project === project && e.topic === topic);
   const sqOthers = sqs.filter((e) => e !== sqHere), sqAsk = sqOthers.some((e) => e.ask);
   const sqName = sqHere ? sqHere.name : topic === "_studio" ? "Studio · " + project : topic;
+  const sqTip = sqHere && sqHere.tip ? sqHere.tip : sqName;
   const sqAria = (e) => e.name + (e.ask ? ", open question" : "") + (e.fresh ? ", new reply" : "");
   const sqMarks = (e) => html`<span class="chat-swlabel">${e.name}</span>${e.ask && html`<span class="chat-ask" title="Has an open question" aria-label="open question">?</span>`}${e !== sqHere && e.fresh && html`<span class="chat-new" title="New reply" aria-hidden="true"></span>`}`;
   const proposals = board ? chatProposals(board) : [];
@@ -3963,11 +3973,11 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
       <div class="mhd"><span class="chat-lead">Chat · </span>${board
         ? html`<span class="chat-sw"><button class="btn chat-sqbtn" ref=${swBtn} aria-haspopup="menu" aria-expanded=${menu ? "true" : "false"} title="Switch squad"
             aria-label=${"Switch squad, shown " + sqName + (sqAsk ? ", open question elsewhere" : "")}
-            onClick=${() => setMenu(!menu)}><span class="chat-swlabel" title=${sqName}>${sqName}</span> ▾${sqAsk && html`<span class="chat-ask" title="Another squad has an open question" aria-label="open question elsewhere">?</span>`}</button>
+            onClick=${() => setMenu(!menu)}><span class="chat-swlabel" title=${sqTip}>${sqName}</span> ▾${sqAsk && html`<span class="chat-ask" title="Another squad has an open question" aria-label="open question elsewhere">?</span>`}</button>
           ${menu && html`<div class="chat-menu chat-sqmenu" role="menu" aria-label="Squads">${sqs.map((e) => html`<button key=${e.key} class="btn chat-mi" role="menuitemradio" aria-checked=${e === sqHere ? "true" : "false"}
-            aria-label=${sqAria(e)} onClick=${() => switchSquad(e)}>${sqMarks(e)}</button>`)}${propList("menuitem")}${startBtn("menuitem")}</div>`}</span>`
-        : html`<span class="chat-swlabel" title=${sqName}>${sqName}</span>`}${topic !== "_studio" && html`<span class=${"chat-sep" + (tabbed ? " chat-who-typing" : "")}> · </span><span class=${"chat-who" + (tabbed ? " chat-who-typing" : "")}>${shown.label}</span>`}<span class="mut chat-sub">${!ov && data && data.source === "screen" ? " · screen tail" : ""}</span>${squad && (full || phone) && html`<span class="chat-acts"><button type="button" class="btn sm chat-askbtn" title="Ask this squad a question, and read the answers" onClick=${askHere}>Ask${answers > 0 && html`<span class="msg-badge" title="answers you have not seen">${answers}</span>`}</button>${full && !phone && html`<${SquadMenu} key=${project + "/" + topic} s=${squad} noAsk=${true} toast=${toast} onChat=${(c) => openChat({ ...c, focus: true })} onLeave=${onClose} />`}</span>`}<span class="sp"></span>${view && squad && !ov && html`<button type="button" class=${"btn sm chat-panelbtn" + (panelOn ? " on" : "")} aria-expanded=${panelOn ? "true" : "false"} title="Units and mail beside the chat" aria-label=${(panelOn ? "Hide" : "Show") + " units and mail beside the chat"} onClick=${togglePanel}>◨</button>`}${!phone && html`<button type="button" class="btn sm chat-fullbtn" aria-pressed=${full ? "true" : "false"} title=${full ? "Leave full screen" : "Full screen"} aria-label=${full ? "Leave full screen" : "Full screen"} onClick=${toggleFull}>${full ? "⤡" : "⛶"}</button>`}<button class="btn sm mclose" onClick=${onClose}>✕</button></div>
-      ${view && html`<nav class="chat-side" aria-label="Squads">${startBtn()}${sqs.map((e) => html`<button key=${e.key} type="button" class="btn chat-mi" aria-current=${e === sqHere ? "true" : undefined} aria-label=${sqAria(e)} title=${e.name} onClick=${() => switchSquad(e)}>${sqMarks(e)}</button>`)}${propList()}</nav>`}
+            aria-label=${sqAria(e)} title=${e.tip || e.name} onClick=${() => switchSquad(e)}>${sqMarks(e)}</button>`)}${propList("menuitem")}${startBtn("menuitem")}</div>`}</span>`
+        : html`<span class="chat-swlabel" title=${sqTip}>${sqName}</span>`}${topic !== "_studio" && html`<span class=${"chat-sep" + (tabbed ? " chat-who-typing" : "")}> · </span><span class=${"chat-who" + (tabbed ? " chat-who-typing" : "")}>${shown.label}</span>`}<span class="mut chat-sub">${!ov && data && data.source === "screen" ? " · screen tail" : ""}</span>${squad && (full || phone) && html`<span class="chat-acts"><button type="button" class="btn sm chat-askbtn" title="Ask this squad a question, and read the answers" onClick=${askHere}>Ask${answers > 0 && html`<span class="msg-badge" title="answers you have not seen">${answers}</span>`}</button>${full && !phone && html`<${SquadMenu} key=${project + "/" + topic} s=${squad} noAsk=${true} toast=${toast} onChat=${(c) => openChat({ ...c, focus: true })} onLeave=${onClose} />`}</span>`}<span class="sp"></span>${view && squad && !ov && html`<button type="button" class=${"btn sm chat-panelbtn" + (panelOn ? " on" : "")} aria-expanded=${panelOn ? "true" : "false"} title="Units and mail beside the chat" aria-label=${(panelOn ? "Hide" : "Show") + " units and mail beside the chat"} onClick=${togglePanel}>◨</button>`}${!phone && html`<button type="button" class="btn sm chat-fullbtn" aria-pressed=${full ? "true" : "false"} title=${full ? "Leave full screen" : "Full screen"} aria-label=${full ? "Leave full screen" : "Full screen"} onClick=${toggleFull}>${full ? "⤡" : "⛶"}</button>`}<button class="btn sm mclose" onClick=${onClose}>✕</button></div>
+      ${view && html`<nav class="chat-side" aria-label="Squads">${startBtn()}${sqs.map((e) => html`<button key=${e.key} type="button" class="btn chat-mi" aria-current=${e === sqHere ? "true" : undefined} aria-label=${sqAria(e)} title=${e.tip || e.name} onClick=${() => switchSquad(e)}>${sqMarks(e)}</button>`)}${propList()}</nav>`}
       ${view && html`<div class="chat-sizer" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Squad list width" aria-valuenow=${sideW} aria-valuemin="160" aria-valuemax="400" title="Drag to resize; double-click to reset"
         onPointerDown=${sideDown} onPointerMove=${sideMove} onPointerUp=${sideUp} onPointerCancel=${sideUp} onLostPointerCapture=${sideUp} onKeyDown=${sideKey} onDoubleClick=${() => resizeSide(240)}></div>`}
       ${tabbed && html`<div class="chat-tabs" role="tablist" aria-label="Members of this squad" ref=${tabs} onKeyDown=${tabKey}>${view && squad && html`<button key="ov" type="button" id="chat-tab-ov" class=${"chat-tab" + (ov ? " on" : "")} role="tab"
@@ -4717,6 +4727,7 @@ function SquadMenu({ s, toast, onChat, onLeave, noAsk }) {
       say(why ? "not set: " + why : value == null ? "focus cleared" : s.topic + " is the focus squad");
     } catch (e) { say("not sent: " + (e.message || e)); }
   };
+  const [renaming, setRenaming] = useState(false);
   const parked = suspendedLike(s), label = "Actions for squad " + s.topic;
   const others = s.focus_squad && s.focus_squad !== s.topic ? s.focus_squad : null;
   // Ask goes to the member the row's 💬 opens.
@@ -4730,6 +4741,7 @@ function SquadMenu({ s, toast, onChat, onLeave, noAsk }) {
         onClick=${() => openAsk({ project: s.label, squad: s.topic, role: askRole(mate) })}>Ask ${mateName}…</button>`}
       ${!parked && html`<${PauseControls} target=${{ scope: "squad", project: s.label, topic: s.topic }} pause=${s.pause} label=${"squad " + s.label + "/" + s.topic} toast=${toast} />`}
       ${parked && html`<button class="btn sm" title="Recreate its worktrees on the same branches and restart every role with its conversation" onClick=${() => studio({ project: s.label, action: "resume", topic: s.topic }, toast)}>Resume squad</button>`}
+      <button class="btn sm squad-rename" data-q="squad-rename" title="Give this squad a name to read on the board; the slug stays its key" onClick=${() => setRenaming(true)}>Rename…</button>
       <button class="btn sm" data-ev="squad-events" title="The event log, filtered to this squad" onClick=${() => { if (onLeave) onLeave(); openEvents({ project: s.label, squad: s.topic }); }}>Events</button>
       ${!parked && (s.focus
         ? html`<button class="btn sm squad-focus-clear" title="Stop giving this squad's Builders the first free seat" onClick=${() => setFocus(null)}>Unfocus squad</button>`
@@ -4739,7 +4751,31 @@ function SquadMenu({ s, toast, onChat, onLeave, noAsk }) {
       <button class="btn sm" title="Remove its worktrees to free terminal slots; branches, state and conversations are kept for Resume" onClick=${() => studio({ project: s.label, action: "suspend", topic: s.topic }, toast, "Suspend " + s.topic + "? Its worktrees are removed (branches, state and conversations are kept). Resume brings it back.")}>Suspend squad</button>`}
       <div class="sep" role="separator"></div>
       <button class="btn sm red" title="Finished for good: removes its worktrees and moves it to Archived (it can't be resumed; unmerged branches are kept)" onClick=${() => studio({ project: s.label, action: "close", topic: s.topic }, toast, closeConfirm(s))}>Archive squad</button>
-    </div></span>`;
+    </div>${renaming && html`<${RenameSquad} s=${s} toast=${toast} onClose=${() => setRenaming(false)} />`}</span>`;
+}
+// Rename…: one text field (the name, the slug as placeholder). Posts api/squad-name; "" takes the name back. A refusal
+// reads in a toast and keeps the dialog open with the typed text.
+function RenameSquad({ s, toast, onClose }) {
+  const [name, setName] = useState(s.name || ""), [sending, setSending] = useState(false), field = useRef(null);
+  useEffect(() => { if (field.current) field.current.focus(); }, []);
+  const go = async () => {
+    if (sending) return;
+    setSending(true);
+    const say = (t) => { toast(t); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast(null), 4000); };
+    try { await post("api/squad-name", { project: s.label, topic: s.topic, name: name.trim() }); say("renamed — the loop applies it"); onClose(); }
+    catch (e) { say("not sent: " + (e.message || e)); setSending(false); }
+  };
+  return html`<div class="modal" onClick=${(e) => { if (backdropHit(e)) onClose(); }}>
+    <div class="mbox" style=${{ width: "min(420px,100%)" }} role="dialog" aria-label=${"Rename squad " + s.topic}>
+      <div class="mhd">Rename squad<span class="sp"></span><button class="btn sm mclose" onClick=${onClose}>✕</button></div>
+      <div class="md renameform">
+        <label><b>Name</b> <span class="mut">(empty goes back to ${s.topic})</span></label><br/>
+        <input ref=${field} class="rename-name" type="text" style=${{ width: "100%" }} value=${name} maxlength="60" placeholder=${s.topic}
+          onInput=${(e) => setName(e.target.value)} onKeyDown=${(e) => { if (e.key === "Enter") { e.preventDefault(); go(); } else if (e.key === "Escape") onClose(); }} />
+      </div>
+      <div class="mhd" style=${{ borderTop: "1px solid var(--line)", borderBottom: 0 }}><span class="sp"></span>
+        <button class="btn sm" onClick=${onClose}>Cancel</button> <button class="btn sm rename-go" disabled=${sending} onClick=${go}>Save</button></div>
+    </div></div>`;
 }
 // Pieces of the squad page that the full-screen chat's Overview and its member box share with Detail.
 const pauseShows = (p) => !!p && (p.state !== "active" || !!p.checkpoint);
@@ -5029,7 +5065,7 @@ function QuestionRow({ q, mark, open, onToggle, onAsked, cleared, onClear }) {
   const waitLine = (st) => html`<div class=${"mut qa-wait " + st} data-q="fu-waiting">${st === "ended" ? "agent ended — no answer" : "waiting for " + q.to}</div>`;
   return html`<div class=${"qa " + mark + (open ? " open" : " folded")} data-q=${"qa-" + q.id}>
     <div class="qa-hd"><button class="qa-tog" data-q="fold" aria-expanded=${open ? "true" : "false"} aria-controls=${"qa-body-" + q.id} onClick=${onToggle}>
-      <span class="qa-chev" aria-hidden="true">${open ? "▾" : "▸"}</span><span class="mono qa-who">${q.squad} / ${q.to}</span><span class="mut qa-when">${age}${tail}</span>
+      <span class="qa-chev" aria-hidden="true">${open ? "▾" : "▸"}</span><span class="mono qa-who" title=${nameOf(q.project, q.squad) !== q.squad ? q.squad : undefined}>${nameOf(q.project, q.squad)} / ${q.to}</span><span class="mut qa-when">${age}${tail}</span>
       ${ups.length > 0 && html`<span class="mut qa-fun" data-q="fu-count">+${ups.length} follow-up${ups.length > 1 ? "s" : ""}</span>`}
       <span class=${"qa-mark " + mark} data-q="mark">${QSTATE[mark] || mark}</span></button>
       ${q.state === "ended" && html`<button class="btn sm qa-again" data-q="again" onClick=${() => askAgain(q)}>Ask again</button>`}
@@ -6404,7 +6440,7 @@ function App() {
           if (rm && rm.state === "removing") removalSeen.current = rm;
           // An older failed request (a cached render) does not end the one just filed.
           else if (rm && rm.state === "failed" && seen && rm.id >= seen.id) removalSeen.current = null;
-          if (alive) { setData(body); setErr(null); setLastOk(new Date()); }
+          if (alive) { noteSquadNames(body); setData(body); setErr(null); setLastOk(new Date()); }
           // The server's page code changed since this tab loaded it: offer a reload (never drop what is typed).
           const mv = document.querySelector('meta[name="page-version"]');
           if (alive && mv && body.page_version && mv.content && body.page_version !== mv.content) setStale(true);
@@ -6636,7 +6672,7 @@ function App() {
       const who = debrief ? "Debrief · " + dTopic : brief ? "Brief" : sqName(n) + (n.about ? " · " + n.about : "");
       const asker = !brief && n.from && !who.includes(n.from) ? " · from " + n.from : "";
       return html`<div key=${nkey(n)} class="qnote" onClick=${() => openNeed(n)}>
-        <div class="l1">${!brief && !debrief && html`<span class=${"kind " + n.kind}>${n.kind}</span>`}<span class="sq"><span class="sqn" title=${who}>${who}</span>${asker && html`<span class="sqx"> · from ${n.from}</span>`}${fmtAge(n.age_min) && html`<span class="sqx"> · <span class=${"ag" + ((n.age_min || 0) > 24 * 60 ? " old" : "")}>${fmtAge(n.age_min)}</span></span>`}</span><span class="sp"></span>
+        <div class="l1">${!brief && !debrief && html`<span class=${"kind " + n.kind}>${n.kind}</span>`}<span class="sq"><span class="sqn" title=${who + (slugOf(n) ? " · " + slugOf(n) : "")}>${who}</span>${slugOf(n) && html`<span class="sqx"> · ${slugOf(n)}</span>`}${asker && html`<span class="sqx"> · from ${n.from}</span>`}${fmtAge(n.age_min) && html`<span class="sqx"> · <span class=${"ag" + ((n.age_min || 0) > 24 * 60 ? " old" : "")}>${fmtAge(n.age_min)}</span></span>`}</span><span class="sp"></span>
           ${n.pr && html`<${QPr} pr=${n.pr} />`}
           ${n.proposal && html`<${DiscussButton} project=${n.label} topic=${n.squad} p=${n.proposal} studio=${data.studio} toast=${setToast} openChat=${openChat} cls="btn sm" />`}
           ${cardActions(n, data).filter((a) => a.card !== false).map((a) => html`<button key=${a.key} class=${a.cls} data-ev=${a.key === "mark-read" || a.key === "open-debrief" || a.key === "open-doc" ? a.key : null} disabled=${a.disabled} title=${a.key === "copy-command" ? n.command : null} onClick=${(e) => { e.stopPropagation(); runCardAction(n, a); }}>${a.label}</button>`)}</div>
@@ -6675,7 +6711,7 @@ function App() {
         return html`<${React.Fragment} key=${k}>
           <div id=${"sq-" + k} class=${"row squad" + (x.needs ? " need" : "") + (isOpen ? " open" : "") + (suspendedLike(s) ? " held" : "")} onClick=${() => toggle(k)}>
             <span class="caret">›</span>
-            <div style=${{ minWidth: 0 }}><div class="topic">${s.live && s.live.working > 0 && !suspendedLike(s) ? html`<span class="dot spin" title=${s.live.working + " agent(s) working"}></span>` : ""}${s.focus && html`<span class="umark focus sqfocus" title="Focus squad: its queued Builders take the next free seat, after urgent and unblocking work">★ </span>`}${s.type === "testing" ? "🧪 " : ""}${s.topic}${backendChip(s) && html` ${backendChip(s)}`}${(s.notes || []).length > 0 && html`<span class="sqnotes" title="loop notes on this squad — open them" onClick=${(e) => { e.stopPropagation(); setNotesSq(s.topic); lstore.set("b:notes-sq", s.topic); setNotesOpen(true); lstore.set("b:notes", true); }}>${s.notes.length}</span>`}${!data.project ? html` <span class="dim" style=${{ fontWeight: 400 }}>${s.label}</span>` : ""}</div><div class="sub" title=${sub.length > 240 ? sub.slice(0, 240) + "…" : sub}>${sub}</div></div>
+            <div style=${{ minWidth: 0 }}><div class="topic">${s.live && s.live.working > 0 && !suspendedLike(s) ? html`<span class="dot spin" title=${s.live.working + " agent(s) working"}></span>` : ""}${s.focus && html`<span class="umark focus sqfocus" title="Focus squad: its queued Builders take the next free seat, after urgent and unblocking work">★ </span>`}${s.type === "testing" ? "🧪 " : ""}${squadName(s)}<${SlugTag} s=${s} />${backendChip(s) && html` ${backendChip(s)}`}${(s.notes || []).length > 0 && html`<span class="sqnotes" title="loop notes on this squad — open them" onClick=${(e) => { e.stopPropagation(); setNotesSq(s.topic); lstore.set("b:notes-sq", s.topic); setNotesOpen(true); lstore.set("b:notes", true); }}>${s.notes.length}</span>`}${!data.project ? html` <span class="dim" style=${{ fontWeight: 400 }}>${s.label}</span>` : ""}</div><div class="sub" title=${sub.length > 240 ? sub.slice(0, 240) + "…" : sub}>${sub}</div></div>
             <span><span class=${"pill " + (s.display_key || s.display_status) + (s.phase_stuck ? " stuck" : "")} title=${[explainText(s), s.phase_note].filter(Boolean).join(" ")}>${["pausing", "paused", "resuming"].includes(s.display_status) ? pauseLabel(s.display_status) : s.display_status.replace(/-/g, " ")}</span>${s.held > 0 && s.display_key !== "held-only" && html`<span class="ust held" title=${s.held + " held unit(s): click to expand the squad"} style=${{ marginLeft: "6px" }}>${s.held} held</span>`}${(s.limited || []).length > 0 && html`<div style=${{ marginTop: "4px" }}><span class="flag" style=${{ whiteSpace: "nowrap" }} title=${s.limited.join(", ")}>usage limit</span></div>`}<${LeadFlag} s=${s} /></span>
             <span class="c-units"><${UnitsCell} st=${x} /></span>
             <span class="c-prs"><${PrsCell} s=${s} st=${x} /></span>
@@ -6727,7 +6763,7 @@ function App() {
           return html`<${React.Fragment} key=${k}>
             <div class=${"row squad" + (isOpen ? " open" : "")} onClick=${() => toggle(k)}>
               <span class="caret">›</span>
-              <div style=${{ minWidth: 0 }}><div class="topic">${a.type === "testing" ? "🧪 " : ""}${a.topic}</div><div class="sub" title=${a.framing}>${a.framing}</div></div>
+              <div style=${{ minWidth: 0 }}><div class="topic">${a.type === "testing" ? "🧪 " : ""}${squadName(a)}<${SlugTag} s=${a} /></div><div class="sub" title=${a.framing}>${a.framing}</div></div>
               <span><span class="pill">archived</span><div class="dim" style=${{ marginTop: "4px", fontSize: "12px" }}>${a.closed_at ? "closed " + a.closed_at.slice(0, 10) : "—"}</div></span>
               <span class="c-units"><${UnitsCell} st=${{ total: a.progress.total, merged: a.progress.done }} /></span>
               <span class="c-prs prs">${a.prs.length ? merged + "/" + a.prs.length + " merged" : "—"}</span>
