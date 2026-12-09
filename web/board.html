@@ -278,7 +278,8 @@ html{scrollbar-gutter:stable} html:has(.modal){overflow:hidden;overscroll-behavi
 .set-top{padding-left:12px;padding-right:12px}
 .set-top .set-search{flex:1 1 100%;min-width:0;margin-left:0}   /* its own full-width row under ☰, title, count, ✕ */
 }
-.md{padding:16px 20px;overflow:auto} .md h3,.md h4,.md h5,.md h6{margin:14px 0 6px} .md p{margin:6px 0}
+.md{padding:16px 20px;overflow:auto}
+.renameform{text-align:left} .renameform label{display:block;text-align:left;margin-bottom:6px} .renameform .rename-name{box-sizing:border-box;width:100%;font:inherit;padding:6px 8px;background:var(--bg);color:inherit;border:1px solid var(--line);border-radius:6px;text-align:left} .renameform .rename-name:focus{outline:2px solid var(--accent,#6aa3ff);outline-offset:1px} .md h3,.md h4,.md h5,.md h6{margin:14px 0 6px} .md p{margin:6px 0}
 .md code{background:#0f1218;padding:1px 5px;border-radius:4px;font:12px var(--mono)} .md pre{background:#0f1218;border:1px solid var(--line);border-radius:6px;padding:10px 12px;overflow:auto}
 .md pre code{background:none;padding:0}
 .md blockquote{margin:6px 0;padding-left:10px;border-left:3px solid var(--line);color:var(--dim)}
@@ -2424,7 +2425,7 @@ function closeConfirm(s) {
   const open = (s.units || []).filter((u) => u.status === "planned" || u.status === "dispatched");
   const warn = open.length === 0 ? "" : open.length === 1 ? (s.held > 0 ? " 1 unit is still held and will be archived with it." : " 1 unit is still open and will be archived with it.")
     : " " + open.length + " units are still held or planned and will be archived with them.";
-  return "Archive " + s.topic + "? Its worktrees are removed and it moves to Archived — it can't be resumed. Unmerged branches are kept." + warn;
+  return "Archive " + (s.name ? s.name + " (" + s.topic + ")" : s.topic) + "? Its worktrees are removed and it moves to Archived — it can't be resumed. Unmerged branches are kept." + warn;
 }
 
 // "2 squads · 2 working · 1 stopped · 6 parked · 1 queued": the open units by group, non-zero only.
@@ -4769,7 +4770,7 @@ function RenameSquad({ s, toast, onClose }) {
     <div class="mbox" style=${{ width: "min(420px,100%)" }} role="dialog" aria-label=${"Rename squad " + s.topic}>
       <div class="mhd">Rename squad<span class="sp"></span><button class="btn sm mclose" onClick=${onClose}>✕</button></div>
       <div class="md renameform">
-        <label><b>Name</b> <span class="mut">(empty goes back to ${s.topic})</span></label><br/>
+        <label><b>Name</b> <span class="mut">(empty goes back to ${s.topic})</span></label>
         <input ref=${field} class="rename-name" type="text" style=${{ width: "100%" }} value=${name} maxlength="60" placeholder=${s.topic}
           onInput=${(e) => setName(e.target.value)} onKeyDown=${(e) => { if (e.key === "Enter") { e.preventDefault(); go(); } else if (e.key === "Escape") onClose(); }} />
       </div>
@@ -5182,13 +5183,15 @@ function QuestionsOverlay({ at, squads, projects, onClose, onFilter, lift }) {
   const state = at.state || "all", project = at.project || "", squad = at.squad || "", role = at.role || "";
   const mine = (squads || []).filter((x) => !project || x.label === project);
   const names = [...new Set(mine.map((x) => x.topic))].sort();
+  // Option text is the display name; a slug living in two projects (none chosen) stays the plain slug.
+  const optText = (n) => { const m = mine.filter((x) => x.topic === n); return m.length === 1 && m[0].name ? m[0].name : n; };
   return html`<div class=${"modal" + (lift ? " lifted" : "")} id="questions" onClick=${(e) => { if (backdropHit(e)) onClose(); }}>
     <div class="mbox q-box" role="dialog" aria-label="Questions"><div class="mhd"><span>Questions you asked</span><span class="sp"></span>
       <button class="btn sm mclose" title="Close (Esc)" onClick=${onClose}>✕</button></div>
       <div class="q-filters">
         ${QFILTERS.map(([k, l]) => html`<button key=${k} class=${"btn sm qf" + (state === k ? " on" : "")} data-q=${"state-" + k} onClick=${() => onFilter({ ...at, state: k === "all" ? "" : k })}>${l}</button>`)}
         ${(projects || []).length > 1 && html`<select class="qf-project" value=${project} onChange=${(e) => onFilter({ ...at, project: e.target.value, squad: "", role: "" })}><option value="">all projects</option>${projects.map((p) => html`<option key=${p.label} value=${p.label}>${p.label}</option>`)}</select>`}
-        <select class="qf-squad" value=${squad} onChange=${(e) => onFilter({ ...at, squad: e.target.value, role: "" })}><option value="">every squad</option>${names.map((n) => html`<option key=${n} value=${n}>${n}</option>`)}</select>
+        <select class="qf-squad" value=${squad} onChange=${(e) => onFilter({ ...at, squad: e.target.value, role: "" })}><option value="">every squad</option>${names.map((n) => html`<option key=${n} value=${n}>${optText(n)}</option>`)}</select>
         ${(squad || project || state !== "all") && html`<button class="btn sm" data-q="clear" onClick=${() => onFilter({})}>clear filters</button>`}</div>
       <div class="q-body"><${QuestionList} key=${state + "|" + project + "|" + squad + "|" + role} project=${project} squad=${squad} role=${role} state=${state} squads=${squads} /></div></div></div>`;
 }
