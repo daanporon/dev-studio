@@ -1335,6 +1335,8 @@ dbw "UPDATE members SET want = 'gone' WHERE project = '$LBL' AND wt = 'wReviewer
 eq "chat: a gone member is 404"        "$(post -H "$O" -H "$CT" -d "$(cbody wReviewer hi)" "$C")" "404"
 eq "chat: pause the researcher"        "$(post -H "$O" -H "$CT" -d "{\"scope\":\"member\",\"project\":\"$LBL\",\"topic\":\"ans\",\"wt\":\"wResearcher\"}" "http://127.0.0.1:$PORT/api/pause")" "200"
 eq "chat: a paused member is 409"      "$(post -H "$O" -H "$CT" -d "$(cbody wResearcher hi)" "$C")" "409"
+lbody(){ jq -nc --arg p "$LBL" --argjson l "$1" '{project: $p, topic: "ans", wt: "wTh", text: "hi", live: $l}'; }
+eq "chat: live not a boolean is 400"   "$(post -H "$O" -H "$CT" -d "$(lbody '"yes"')" "$C")" "400"
 eq "chat: no refused POST wrote a row" "$(crows)" "$N1"
 eq "chat: rows written: three, the 2000-char one and the multi-line one" "$((N1 - N0))" "5"
 # studio-chat-queued-busy U4: /api/chat-cancel and /api/chat-now name an open chat request; a send carries its age and clock.
@@ -1520,6 +1522,15 @@ eq "chat-file: a name twice is 400"     "$(post -H "$O" -H "$CT" -d "$(fbody hi 
 eq "chat-file: files not a list is 400" "$(post -H "$O" -H "$CT" -d "$(fbody hi '"x"')" "$C")" "400"
 eq "chat-file: no text and no files is still 400" "$(post -H "$O" -H "$CT" -d "$(fbody '' '[]')" "$C")" "400"
 eq "chat-file: no refused send wrote a row" "$(crows)" "$N3"
+# message-delivery-status-mismatch U1: Add to turn files `live: true`; false or absent files no key.
+eq "chat: an Add to turn send is 202 with live" "$(post -H "$O" -H "$CT" -d "$(lbody true)" "$C")$(reqrow "$(rid)" | jq -c '.payload.live')" "202true"
+LV=$(rid)
+eq "chat: live false files no live key" "$(post -H "$O" -H "$CT" -d "$(lbody false)" "$C")$(reqrow "$(rid)" | jq -c '.payload | has("live")')" "202false"
+CL="http://127.0.0.1:$PORT/api/chat-live"
+eq "chat-live: an open chat is 202"     "$(post -H "$O" -H "$CT" -d "$(cid "$LV")" "$CL")" "202"
+eq "chat-live: its row names the chat"  "$(reqrow "$(rid)" | jq -c '[.kind, .member, .squad, .payload.chat]')" "[\"chat-live\",\"wTh\",\"ans\",$LV]"
+eq "chat-live: a typed chat is 409"     "$(post -H "$O" -H "$CT" -d "$(cid "$CH")" "$CL")" "409"
+eq "chat-live: foreign Origin is 403"   "$(post -H 'Origin: http://evil.example' -H "$CT" -d "$(cid "$LV")" "$CL")" "403"
 # Only the upload may send a big body: a 200 KiB JSON post is still 413.
 head -c $((200 * 1024)) /dev/zero | tr '\0' x | jq -Rc --arg p "$LBL" '{project: $p, topic: "ans", wt: "wTh", text: .}' > "$TMP/big.json"
 eq "chat-file: a 200 KiB JSON chat is 413" "$(post -H "$O" -H "$CT" --data-binary "@$TMP/big.json" "$C")" "413"

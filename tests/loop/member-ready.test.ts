@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { plainScreen } from "../../bin/backend/tmux.ts";
 import { readState } from "../../bin/loop/observers/contract.ts";
-import { memberReady, promptDraft, workingOnScreen, type ReadyOpts } from "../../bin/loop/squad/member-ready.ts";
+import { LIVE_SCREEN_S, memberReady, promptDraft, workingOnScreen, type ReadyOpts } from "../../bin/loop/squad/member-ready.ts";
 import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
 import { importJson } from "../../bin/loop/db/import-json.ts";
 
@@ -266,5 +266,52 @@ describe("a grey prompt suggestion on a tmux screen (U20b)", () => {
     const tail = plainScreen(box(TYPED));
     expect(promptDraft(tail)).toBe("mark the unit done");
     expect(readState({ ...base, tail })).toBe("unknown");
+  });
+});
+
+describe("memberReady live (Add to turn)", () => {
+  const SHOT = (n: string) => readFileSync(join(ROOT, "tests", "fixtures", "member-ready", n), "utf8");
+  const WORKING = SHOT("claude-working.txt");
+  // A Claude member mid-turn: state working, output a second ago, transcript just written, mail waiting,
+  // the marker above an empty prompt read 2 s ago.
+  function midTurn(): Store {
+    const s = idle();
+    set(s, { state: "working", last_output_at: T - 1, tail: WORKING, tail_at: T - 2, unread: 1 });
+    s.upsert("observed_transcripts", { path: "/x/b.jsonl" }, { project: "fx", wt: B, mtime: T - 1, observed_at: T });
+    return s;
+  }
+  const live = (s: Store, o: Partial<ReadyOpts> = {}) => ready(s, { live: true, ...o });
+
+  test("a working Claude member with a fresh screen and an empty prompt is ready, marked working", () => {
+    expect(live(midTurn())).toEqual({ ready: true, why: "working", working: true });
+    // Without live the same member is busy.
+    expect(ready(midTurn()).ready).toBe(false);
+    // An idle member read since its output is ready as before, not working.
+    expect(live(idle(), {})).toEqual({ ready: false, why: `screen not read in the last ${LIVE_SCREEN_S} s` });
+    const s = idle();
+    set(s, { tail_at: T - 3 });
+    expect(live(s)).toEqual({ ready: true, why: "idle" });
+  });
+
+  test("a stale screen, a menu, a dialog, text at the prompt, a picker or a loop request ahead still hold it", () => {
+    const dialog = readFileSync(join(ROOT, "tests", "fixtures", "screens", "claude-auto-mode-dialog.txt"), "utf8").trimEnd();
+    const cases: [string, (s: Store) => void][] = [
+      [`screen not read in the last ${LIVE_SCREEN_S} s`, (s) => set(s, { tail_at: T - LIVE_SCREEN_S - 1 })],
+      ["a menu is open", (s) => set(s, { tail: "What do you want to do?\n  1. Stop and wait for limit to reset\n│ ❯ │\n" })],
+      ["a dialog is open", (s) => set(s, { tail: dialog })],
+      ["text at the prompt", (s) => set(s, { tail: WORKING.replace(/^❯ *$/m, "❯ half a thought") })],
+      ["no live terminal", (s) => set(s, { gone_at: T - 5 })],
+      ["a loop message goes first (poke)", (s) => s.request("poke", { text: "hi" }, { project: "fx", squad: "demo", member: B })],
+      ["a picker is open", (s) => s.db.run("INSERT INTO questions (id, project, squad, asker, status, doc) VALUES ('q1', 'fx', 'demo', ?, 'open', ?)", [B, JSON.stringify({ source: "picker", tool_use_id: "toolu_1" })])],
+    ];
+    for (const [why, arrange] of cases) {
+      const s = midTurn();
+      arrange(s);
+      expect([why, live(s)]).toEqual([why, { ready: false, why }]);
+    }
+  });
+
+  test("live reaches only a Claude member: a Codex one is held as without it", () => {
+    expect(live(midTurn(), { agent: "codex" })).toEqual({ ready: false, why: "busy: working" });
   });
 });

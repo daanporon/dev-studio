@@ -24,6 +24,10 @@
 //   {"ok":true,"state":"sent"|"turn started",…} typed; `delivery` names the deliveries row of a send the
 //                                               agent only accepted, which poke.ts's verify turns into
 //                                               verified (turn started) or escalates
+//   {"ok":true,"state":"added to turn","live":true,"delivery":…,…}
+//                                               typed into a running turn (Add to turn, below); its `chat-live`
+//                                               delivery's verify rewrites the state to "taken" once the member's
+//                                               transcript shows the line (chat/taken.ts), or escalates
 //   {"ok":false,"error":"never ready: …"}       failed with the last why after chat_queue_min of waiting
 //                                               on the member itself (not on a pause or an earlier chat)
 // One member's queued chats are typed together: the oldest (the leader) is the only action, and once the
@@ -34,6 +38,17 @@
 // the leader. A paused member's chat stays queued and is never typed. A chat to a non-hub member (not Lead,
 // Thinker or Studio) also appends one line per chat to state/<label>/crew-chat.md, which the squad Lead's next
 // watch tick shows under CREW CHAT: (bin/commands/watch-ts.ts) — a log line, never mail, so nothing wakes it.
+//
+// Add to turn (message-delivery-status-mismatch U1): a chat whose payload has `live: true` (the board's or MCP's
+// chat, or a `chat-live` control on a waiting one) goes into a working Claude member's running turn, as text typed
+// into Claude Code while it works: Claude reads it between two of its steps. memberReady's `live` lets the member's
+// working, output, transcript and unread mail through, but not a menu, a dialog, a draft or a stale screen (it keeps
+// trying each tick, and goes at the turn's end at the latest). Only a Claude member on Orca: a Codex or Muse
+// member, the Studio or a member on tmux or herdr waits for the turn as a plain chat, and its why says so. A live
+// chat also skips the quiet window, as Send now does. Its earlier open chats are flagged live at the next run(),
+// so they go first in the same line, oldest first (a live chat never jumps them). Typed while the member worked,
+// its result is `added to turn` with a `chat-live` delivery, whatever the poke answered (a turn that ended just
+// before still reads `turn started`); poke.ts's verify reads the transcript for the take.
 import { appendFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { failRequest, finishRequest, memberAt, requestActions, type Fulfiller } from "../core/actuator.ts";
@@ -52,6 +67,7 @@ import { CHAT_FILES_MAX, FILES_MARK, IMAGES_MARK, chatFileKind, chatFilePath } f
 import { redact } from "../chat/redact.ts";
 import { CHAT_MAX, chatProblem } from "../chat/limits.ts";
 import { classify } from "../io/refusals.ts";
+import { offOrca } from "../squad/backend.ts";
 
 export { CHAT_MAX };
 // A chat is a message the operator watches, so a failed send is not left to the background retry clock (retryGap).
@@ -132,7 +148,7 @@ function batchOf(store: Store, lead: Row, usable: (name: unknown) => boolean = (
 // The chat ids whose line is being typed right now. A cancel of one comes too late: its text is in that line.
 const typing = new WeakMap<Store, Set<number>>();
 
-// chat-cancel / chat-now (U4): act on the named chat request of the same project. A chat already done (typed,
+// chat-cancel / chat-now (U4) / chat-live (Add to turn): act on the named chat request of the same project. A chat already done (typed,
 // failed or cancelled) is left alone; the control request says so in its result, and the board answers 409 first.
 function control(a: Action, store: Store, now: number): { done: true; result: string } | { failed: string } {
   const p = payloadOf<"chat-cancel">(a), t = store.get("requests", { id: p.chat });
@@ -151,24 +167,32 @@ function control(a: Action, store: Store, now: number): { done: true; result: st
   } else {
     // Every earlier open chat of the member too: the leader's flag is the one that skips the quiet window.
     const ahead = store.db.query("SELECT id, payload FROM requests WHERE done_at IS NULL AND kind = 'chat' AND project = ? AND member IS ? AND id <= ?").all(a.project, t.member as string | null, p.chat) as Row[];
+    const flag = a.kind === "chat-live" ? { live: true } : { now: true };
     for (const r of ahead) {
-      store.upsert("requests", { id: Number(r.id) }, { payload: JSON.stringify({ ...parse(r.payload), now: true }) });
+      store.upsert("requests", { id: Number(r.id) }, { payload: JSON.stringify({ ...parse(r.payload), ...flag }) });
       // A send waiting for its next try (after a failure) is due at once.
       store.db.run("UPDATE episodes SET next_at = ? WHERE project = ? AND subject = ? AND kind = 'action:chat' AND state = 'pending'", [now, a.project, `req:${r.id}`]);
     }
   }
-  finishRequest(store, a, { ok: true, state: a.kind === "chat-cancel" ? "cancelled" : "now" }, now);
+  finishRequest(store, a, { ok: true, state: a.kind === "chat-cancel" ? "cancelled" : a.kind === "chat-now" ? "now" : "live" }, now);
   return { done: true, result: a.kind };
 }
 
 const chat: Fulfiller = {
   name: "chat",
   scope: "host",
-  kinds: ["chat", "chat-cancel", "chat-now", "chat-dismiss"],
+  kinds: ["chat", "chat-cancel", "chat-now", "chat-live", "chat-dismiss"],
 
   run(ctx) {
-    const { store } = ctx, out: Action[] = requestActions(ctx, ["chat-cancel", "chat-now", "chat-dismiss"]), first = new Set<string>(), along = new Set<number>();
+    const { store } = ctx, out: Action[] = requestActions(ctx, ["chat-cancel", "chat-now", "chat-live", "chat-dismiss"]), first = new Set<string>(), along = new Set<number>();
     const rows = store.db.query("SELECT * FROM requests WHERE done_at IS NULL AND kind = 'chat' ORDER BY id").all() as Row[];
+    // A live chat flags every earlier open chat of its member live, as chat-live does, so they go in its line.
+    const live = new Set<string>();
+    for (const r of [...rows].reverse()) {
+      const k = `${r.project}|${r.member}`, p = parse(r.payload);
+      if (p.live === true) live.add(k);
+      else if (live.has(k)) { r.payload = JSON.stringify({ ...p, live: true }); store.upsert("requests", { id: Number(r.id) }, { payload: r.payload }); }
+    }
     for (const r of rows) {
       const id = Number(r.id), project = String(r.project ?? ""), squad = (r.squad as string | null) ?? null, member = (r.member as string | null) ?? null;
       const k = `${project}|${member}`;
@@ -205,14 +229,20 @@ const chat: Fulfiller = {
     const m = studio ? null : memberAt(store, a, wt);
     // Screen noise alone never holds a chat to a Claude member (memberReady's screenNoise); other agents keep the quiet window.
     // Send now (U4): the operator asked to skip the quiet windows only; the screen read, the prompt, picker and earlier-request checks stay.
-    const quietS = row.now === true ? 0 : limitInt(store, a.project, "chat_quiet_s", 10);
+    const quietS = row.now === true || row.live === true ? 0 : limitInt(store, a.project, "chat_quiet_s", 10);
+    // Add to turn: only a Claude member on Orca; anyone else waits for the turn, and the why says so.
+    const offLive = row.live !== true ? null : studio ? "add to turn does not reach the Studio"
+      : (m!.agent || "claude") !== "claude" ? `add to turn reaches only a Claude member, not ${m!.agent}`
+      : offOrca(store, a.project).wts.has(wt) ? "add to turn reaches only a member on Orca" : null;
+    const live = row.live === true && offLive == null;
     const ready = studio ? studioReady(store, a.project, now, quietS, id, "ignore")
-      : memberReady(store, a.project, wt, now, { quietS, agent: m!.agent, before: id, screenNoise: "ignore" });
+      : memberReady(store, a.project, wt, now, { quietS, agent: m!.agent, before: id, screenNoise: "ignore", live });
     if (!ready.ready) {
       const was = clocks(store.get("requests", { id })), since = was.since ?? now;
-      if (now - since >= limitInt(store, a.project, "chat_queue_min", 30) * 60) return { failed: `never ready: ${ready.why}` };
-      queue(store, id, ready.why, { since, failed_since: was.failed_since });
-      return { wait: `queued: ${ready.why}` };
+      const why = offLive ? `${ready.why} · ${offLive}` : ready.why;
+      if (now - since >= limitInt(store, a.project, "chat_queue_min", 30) * 60) return { failed: `never ready: ${why}` };
+      queue(store, id, why, { since, failed_since: was.failed_since });
+      return { wait: `queued: ${why}` };
     }
     // The member is ready: its later queued chats that fit go in the same line.
     const stored = (n: unknown) => { const f = typeof n === "string" ? chatFilePath(store.root, a.project, a.squad ?? "", n) : null; return !!f && existsSync(f); };
@@ -280,8 +310,11 @@ const chat: Fulfiller = {
       return failedSend(store, a.project, id, cause, `chat ${wt}: not sent${cause ? `: ${cause}` : ""}`, now);
     }
     sendOk(store, a.project, wt, now);
-    const delivery = r === "accepted" ? deliver(store, { project: a.project, squad: a.squad ?? m!.squad, member: wt, kind: "chat", text: line, request: id }, now) : null;
-    finish({ ok: true, state: r === "started" ? "turn started" : "sent", delivered: r, delivery });
+    // Typed into a running turn: no turn starts for it, so its proof is the transcript (poke.ts, chat-live).
+    const midTurn = ready.working === true;
+    const delivery = midTurn || r === "accepted"
+      ? deliver(store, { project: a.project, squad: a.squad ?? m!.squad, member: wt, kind: midTurn ? "chat-live" : "chat", text: line, request: id }, now) : null;
+    finish({ ok: true, state: r === "started" ? "turn started" : midTurn ? "added to turn" : "sent", ...(midTurn ? { live: true } : {}), delivered: r, delivery });
     if (m!.role && !HUB.has(m!.role)) {
       // One line per chat, so the 200 characters of one never hide the next from the Lead.
       try {

@@ -71,6 +71,7 @@
 //   /api/keys     {project, topic, wt, keys}  `keys`: 1-8 named keys pressed in the member's terminal, even while it works (409: paused, or a press still open)
 //   /api/chat-dismiss  {project, id}  `chat-dismiss` of a failed or cancelled send: it leaves the chat (409: still queued or sent)
 //   /api/chat-cancel, /api/chat-now  {project, id}  `chat-cancel`/`chat-now` of an open chat request (409: already typed)
+//   /api/chat-live  {project, id}  `chat-live` (Add to turn) of an open chat request and every earlier one (409: already typed)
 //   /api/chat     {project, topic, wt, text, files?}  `chat`: a message of at most 2000 characters, line breaks and
 //                 tabs allowed (CR LF read as LF; no other control character, U19) the loop types into that live, unpaused member's terminal once it is ready;
 //                 `files` names up to 4 stored chat images (text may then be empty; a gone one is 409)
@@ -446,7 +447,7 @@ function chatGet(url: URL) {
   return "missing" in r ? json(404, { error: noMember(t) }) : json(200, r);
 }
 
-// POST /api/chat {project, topic, wt, text}: one `chat` request; the loop types
+// POST /api/chat {project, topic, wt, text, files?, live?}: one `chat` request (`live: true`: Add to turn); the loop types
 // `dev-studio board, the operator says: <text>` into the member's own agent terminal once it is ready
 // (fulfil/chat.ts). U19: the text may span lines (CR LF and CR become LF, tabs kept; the backend pastes
 // it as one message); any other control character is refused, never flattened.
@@ -535,7 +536,8 @@ async function keysPost(req: Request) {
 
 // POST /api/chat-cancel and /api/chat-now {project, id} (studio-chat-queued-busy U4): one `chat-cancel` or
 // `chat-now` request naming a chat request that is still open; 409 once it is done or typed (or never was a chat).
-async function chatControl(req: Request, kind: "chat-cancel" | "chat-now" | "chat-dismiss") {
+// POST /api/chat-live {project, id} (Add to turn with no new text): the same for a `chat-live` request.
+async function chatControl(req: Request, kind: "chat-cancel" | "chat-now" | "chat-live" | "chat-dismiss") {
   const pr = await readPost(req);
   if ("r" in pr) return pr.r;
   const project = pr.b.project, id = pr.b.id;
@@ -1822,6 +1824,7 @@ async function handle(req: Request) {
   if (path === "/api/keys" && req.method === "POST") return keysPost(req);
   if (path === "/api/chat-cancel" && req.method === "POST") return chatControl(req, "chat-cancel");
   if (path === "/api/chat-now" && req.method === "POST") return chatControl(req, "chat-now");
+  if (path === "/api/chat-live" && req.method === "POST") return chatControl(req, "chat-live");
   if (path === "/api/chat-dismiss" && req.method === "POST") return chatControl(req, "chat-dismiss");
   if (req.method !== "GET" && req.method !== "HEAD") return text(405, "GET only\n");
   return get(req, url);

@@ -400,6 +400,10 @@ export function orcaObserver(adapter: OrcaAdapter = shellAdapter()): Observer {
       const watched = new Set((store.db.query(`SELECT member AS wt FROM requests WHERE project = ? AND kind = 'keys' AND member IS NOT NULL AND created_at >= ?
         UNION SELECT wt FROM observed_chat WHERE project = ? AND source = 'screen' AND gone_at IS NULL
         UNION SELECT subject FROM episodes WHERE project = ? AND kind = 'permission-screen'`).all(project, now - KEYS_STALE_S, project, project) as Row[]).map((r) => String(r.wt)));
+      // Add to turn (fulfil/chat.ts): a member with an open live chat is re-read every SCREEN_EVERY_S even when its
+      // output did not move (a long tool step), since memberReady's live rule wants a screen at most LIVE_SCREEN_S old.
+      const liveChat = new Set((store.db.query(`SELECT DISTINCT member AS wt FROM requests WHERE project = ? AND kind = 'chat' AND done_at IS NULL
+        AND member IS NOT NULL AND json_extract(payload, '$.live') = 1`).all(project) as Row[]).map((r) => String(r.wt)));
       store.tx(() => {
         for (const w of mine) {
           const path = pathOf(w), d = byWt.get(w.worktreeId), state = workerState(w);
@@ -416,7 +420,8 @@ export function orcaObserver(adapter: OrcaAdapter = shellAdapter()): Observer {
             // Output moved past the last read and then rested STUDIO_SETTLE_S: the screen it settled on. A board
             // chat needs it for memberReady(), and a permission prompt can come with no state or token change.
             || (out >= Number(prev.tail_at) && now - out >= STUDIO_SETTLE_S)
-            || (watched.has(w.worktreeId) && out > Number(prev.tail_at) && now - Number(prev.tail_at) >= SCREEN_EVERY_S)) tails.push(w.worktreeId);
+            || (watched.has(w.worktreeId) && out > Number(prev.tail_at) && now - Number(prev.tail_at) >= SCREEN_EVERY_S)
+            || (liveChat.has(w.worktreeId) && now - Number(prev.tail_at) >= SCREEN_EVERY_S)) tails.push(w.worktreeId);
           // The main agent (U149) and its sub-agents refresh on the walk's cadence and are kept when a
           // read fails; sub_agents is NULL once none are live, so a sub line never overwrites `account`.
           let ran: Row = procs === "failed" ? { walk: "unknown" } : {};
