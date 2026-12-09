@@ -141,6 +141,7 @@
         }
       }
     },
+    "keep_researchers": { "type": "boolean", "description": "Set with `squad-state.sh <state> keep-researchers on` (off removes the field): the loop keeps this squad's finished Researchers and their worktrees until the squad closes or suspends. Absent (the default): a Researcher that finished and whose agent is gone is retired, its notes rescued and its worktree removed (bin/loop/reconcilers/members.ts)." },
     "autonomy": {
       "type": "string",
       "enum": ["checkpoints", "lfg"],

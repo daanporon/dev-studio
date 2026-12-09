@@ -29,7 +29,9 @@ import { stopping } from "../squad/cancel.ts";
 // one card (kind stray_terminal). A busy `Setup` tab is Orca's worktree setup, not a stray yet; a
 // pane the loop owns is never one. A card is cleared once its terminal is gone (a close clears its own).
 import { paused } from "../pause/pause.ts";
-import { lock } from "../squad/member-state.ts";
+import { lock, view } from "../squad/member-state.ts";
+import { reality } from "../core/reality.ts";
+import { squadDoc } from "../db/export-json.ts";
 import { finishOf } from "../squad/finish-read.ts";
 import { STANDING } from "../drivers/types.ts";
 import { shell, type Orca, type Out } from "../io/orca.ts";
@@ -256,6 +258,27 @@ function contractTesters(ctx: TickCtx): void {
   }
 }
 
+// researcher-retire U1: a finished Researcher is retired, on Orca and off it, in every squad type. One the
+// operator wants running whose one-shot ended (view stopped: a completed dispatch, or off Orca a finish row of its
+// generation) and whose agent is gone (reality none: never unknown, an unreachable side host) gets want = gone;
+// the decider's close then rescues its notes and removes its worktree, or keeps a dirty one as a leftover. A
+// squad with `keep_researchers` (squad-state.sh keep-researchers on) keeps them until it closes or suspends.
+function retireResearchers(ctx: TickCtx): void {
+  const { store, project } = ctx;
+  const rows = store.db.query(`SELECT m.* FROM members m JOIN squads s ON s.project = m.project AND s.topic = m.squad
+      WHERE m.project = ? AND m.role = 'researcher' AND m.wt IS NOT NULL AND m.want = 'running' AND COALESCE(m.status, '') != 'gone'
+      AND COALESCE(s.status, '') NOT IN ('suspended', 'closed', 'gone') ORDER BY m.id`).all(project) as Row[];
+  const keeps = new Map<string, boolean>();
+  for (const m of rows) {
+    const squad = String(m.squad);
+    if (stopping(store, project, String(m.wt)) || paused(store, m as { project: string }) || starting(m, ctx.now, store)) continue;
+    if (view(store, m) !== "stopped" || reality(store, m, ctx.now) !== "none") continue;
+    if (!keeps.has(squad)) keeps.set(squad, squadDoc(store, project, squad)?.keep_researchers === true);
+    if (keeps.get(squad)) continue;
+    store.want("member", String(m.id), "gone", { by: "loop", why: "researcher pass finished" });
+  }
+}
+
 // U12b: strays and duplicate agents off Orca, from what the contract observer lists in an up member's
 // folder (observed_terminals rows marked `extra`: every terminal there but the member's own). One with no
 // generation (no DS_GEN: no terminal the loop started) is a plain shell, a stray once it is quiet; one with
@@ -319,6 +342,7 @@ function strayCards(store: Store, project: string, contract = true): { id: strin
 
 export async function reconcile(ctx: TickCtx, orca: Orca): Promise<Action[]> {
   contractTesters(ctx);
+  retireResearchers(ctx);
   const guards = contractGuards(ctx);
   return [...guards, ...await orcaMembers(ctx, orca)];
 }

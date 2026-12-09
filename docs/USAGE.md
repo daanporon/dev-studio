@@ -496,6 +496,17 @@ the board when the squad is done. It stays up until you stop it
 (`bin/commands/close-role.sh <project> <topic> tester-<s>`, or ask the Lead) or the squad closes; its entries then end
 and their stop commands run.
 
+**Keep finished Researchers.** A Researcher that finished (its task completed on Orca, or a
+`ds finish` row off Orca) and whose agent stopped is retired by the loop within a few minutes, in
+every squad type: its review pages and notes are copied to `state/<project>/pages/<squad>/rescued/`
+and its worktree is removed; its branch stays, and a worktree with uncommitted or unpushed work is
+kept as a leftover. A follow-up question then needs a new Researcher. One that is working, starting,
+paused, being cancelled or that you stopped is left alone, and so is one whose Orca task failed (it
+goes when the squad closes). To keep a squad's finished Researchers, run
+`bin/role/squad-state.sh state/<project>/squads/<topic>.json keep-researchers on` (or ask the
+Lead); `off`, the default, retires them again from the next tick. Closing or suspending the squad
+still removes them.
+
 `--stop "<cmd>"` registers how to stop what the entry hosts (one line, at most 500 characters; write
 it so it works from any folder, e.g. `docker compose -p <name> down`). When the entry ends with its
 squad or its owner (not when it is only down, and never on `ds unexpose`), the loop runs the command

@@ -4,7 +4,7 @@
 // loop started there is a duplicate (U97, U12b). Every case also checks that nothing went to Orca. The cases
 // that need a Run or Orca's own lists are in members-run.test.ts.
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Fulfiller } from "../../bin/loop/core/actuator.ts";
 import { DIRS, load, type Reconciler } from "../../bin/loop/core/plugins.ts";
@@ -95,6 +95,84 @@ describe("U238: a finished Tester closes in a feature squad", () => {
       expect(done(r)).toHaveLength(hold ? 0 : 1);
     });
   }
+});
+
+// researcher-retire U1: a finished Researcher (a finish row of its generation, its agent gone) is retired:
+// want = gone, which the decider's close turns into a removal (contract-removal.test.ts runs that close).
+describe("a finished Researcher is retired", () => {
+  const RES = "local::/home/user/orca/workspaces/demo/ds-dev-studio-researcher-demo";
+  const SS = join(import.meta.dir, "..", "..", "bin", "loop", "squad", "squad-state.ts");
+  // A Researcher the Lead asked for (want running), up in its own terminal.
+  const researcher = (r: Seed, squadType = "feature") => {
+    r.s.db.run("UPDATE squads SET type = ? WHERE project = 'fx' AND topic = 'demo'", [squadType]);
+    r.s.db.run(`INSERT INTO members (project, squad, wt, role, suffix, status, want, want_by, want_at, want_result, updated_at, observed_at)
+      VALUES ('fx', 'demo', ?, 'researcher', 'r1', 'running', 'running', 'lead', ?, 'done', ?, ?)`, [RES, T - 600, T, T]);
+    return r.up("researcher", "g-res");
+  };
+  const finish = (r: Seed) => r.s.db.run(`INSERT INTO finishes (key, project, squad, member, wt, unit, gen, outcome, body, at)
+    VALUES ('k-res', 'fx', 'demo', 'fx/demo/researcher-r1', ?, 'r1', 'g-res', 'verdict', 'report filed', ?)`, [RES.replace("local::", ""), T]);
+  const want = (r: Seed) => r.s.db.query("SELECT want, want_by, want_at FROM members WHERE wt = ?").get(RES) as Row;
+  // squad-state.sh as a Lead runs it, on the seed's loop.db (the migrated mark makes it write the squad's row).
+  const keep = (r: Seed, value: string) => {
+    writeFileSync(join(r.d, ".loop-migrated"), "");
+    return Bun.spawnSync(["bun", SS, join(r.d, "fx", "squads", "demo.json"), "keep-researchers", value], { env: { ...process.env, DS_STATE_ROOT: r.d }, stderr: "pipe" });
+  };
+  const doc = (r: Seed) => String(r.s.db.query("SELECT doc FROM squads WHERE project = 'fx' AND topic = 'demo'").get()!.doc);
+
+  for (const squadType of ["feature", "testing"]) {
+    test(`in a ${squadType} squad: not while its agent runs; once it finished and its agent is gone, want = gone, and a second tick changes nothing`, async () => {
+      const r = rig(), t = researcher(r, squadType);
+      finish(r);
+      await r.check(T + 5);
+      expect(want(r).want).toBe("running");      // its agent still runs: never stopped mid-turn by a gone wish
+      r.stop(t);
+      await r.check(T + 10);
+      const first = want(r);
+      expect(first).toMatchObject({ want: "gone", want_by: "loop" });
+      await r.check(T + 15);
+      expect(want(r)).toEqual(first);
+      // The want event records the retire (no event of its own, KTD5), once.
+      expect(r.events("want").filter((e) => e.new === "gone").map((e) => [e.by, e.why])).toEqual([["loop", "researcher pass finished"]]);
+      expect(r.refused).toEqual([]);
+    });
+  }
+
+  test("not without a finish of its generation, with want stopped, or while its side host is unreachable", async () => {
+    for (const c of ["no finish", "stopped", "unreachable"]) {
+      const r = rig(), t = researcher(r);
+      if (c !== "no finish") finish(r);
+      if (c === "stopped") r.s.db.run("UPDATE members SET want = 'stopped', want_by = 'operator' WHERE wt = ?", [RES]);
+      r.stop(t);
+      if (c === "unreachable") r.s.db.run("UPDATE members SET host = 'side-a' WHERE wt = ?", [RES]);   // no hosts row: its link is down
+      await r.check(T + 5);
+      await r.check(T + 10);
+      expect([c, want(r).want]).toEqual([c, c === "stopped" ? "stopped" : "running"]);
+    }
+  });
+
+  test("keep_researchers on keeps it; turned off again, it is retired on the next tick", async () => {
+    const r = rig(), t = researcher(r);
+    expect(keep(r, "on").exitCode).toBe(0);
+    expect(JSON.parse(doc(r)).keep_researchers).toBe(true);
+    finish(r);
+    r.stop(t);
+    await r.check(T + 5);
+    await r.check(T + 10);
+    expect(want(r).want).toBe("running");
+    expect(keep(r, "off").exitCode).toBe(0);
+    expect(JSON.parse(doc(r)).keep_researchers).toBeUndefined();
+    await r.check(T + 15);
+    expect(want(r)).toMatchObject({ want: "gone", want_by: "loop" });
+  });
+
+  test("keep-researchers maybe exits 2 and writes nothing", () => {
+    const r = rig();
+    const before = doc(r);
+    const p = keep(r, "maybe");
+    expect(p.exitCode).toBe(2);
+    expect(p.stderr.toString()).toContain("want on|off");
+    expect(doc(r)).toBe(before);
+  });
 });
 
 describe("a stray shell in a member's folder", () => {
