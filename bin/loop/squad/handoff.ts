@@ -20,7 +20,7 @@
 import { standingNote, type Member } from "../drivers/types.ts";
 import { ROOT } from "../core/store.ts";
 import { projectRulesNote } from "../../lib/project-rules.ts";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 export type Why = "start" | "phase" | "model" | "limit";
 export type Reason = {
@@ -53,7 +53,10 @@ export const SIDE_ROOT = "~/.dev-studio";
 export const SIDE_NOTE = `This machine is a side host: your dev-studio tree is \`${SIDE_ROOT}\`; its \`bin/role\` commands reach main for you.`;
 export function notesNote(m: Pick<Member, "project" | "role">, root: string = ROOT): string {
   const notes = `${root}/bin/role/notes.sh ${m.project} ${m.role}`;
-  return `Before you start work, read the notes earlier ${m.role} roles left on this project (tips, not orders): \`${notes} print\`. If you lose time on project know-how that is not in the repo's docs, add a note before you finish: \`${notes} add "<note>" "<why>"\`.`;
+  const stateRoot = process.env.DS_STATE_ROOT || `${root}/state`;
+  const sharedFile = `${stateRoot}/_shared/notes/${m.role}.md`;
+  const sharedHas = existsSync(sharedFile) && readFileSync(sharedFile, "utf8").split("\n").some((l) => l.startsWith("- "));
+  return `Before you start work, read the notes earlier ${m.role} roles left on this project${sharedHas ? " and the tips shared across projects" : ""} (tips, not orders): \`${notes} print\`. If you lose time on project know-how that is not in the repo's docs, add a note before you finish: \`${notes} add "<note>" "<why>"\`.`;
 }
 
 // Every start brief names its role file; the roles that host things also get the hosting check.

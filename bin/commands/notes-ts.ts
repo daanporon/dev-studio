@@ -1,10 +1,10 @@
 // ds notes-ts — per-project, per-role notes (U222): what bin/role/notes.sh runs.
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, appendFileSync, writeFileSync, openSync, closeSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, appendFileSync, writeFileSync, openSync, closeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ROOT, dsLabel, writeOut, writeErr } from "../lib/shared";
 import { dsLimit } from "../lib/lib";
 
-export const help = `<project> <role> [print] | add "<note>" "<why>" | drop "<fragment>" | path — per-project, per-role notes (notes.sh)`;
+export const help = `<project> <role> [print] | add "<note>" "<why>" | drop "<fragment>" | path [--shared] — per-project, per-role notes (notes.sh)`;
 
 const DEFAULT_CAP = 20, MAX_CHARS = 300;
 // The project's notes_cap (limits: env > project row > shipped default), a whole number 1-100, else 20.
@@ -12,25 +12,50 @@ const notesCap = (label: string): number => {
   const v = dsLimit(label, "notes_cap");
   return /^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 100 ? Number(v) : DEFAULT_CAP;
 };
-const USAGE = `usage: notes.sh <project> <role> [print] | add "<note>" "<why>" | drop "<fragment>" | path`;
+const USAGE = `usage: notes.sh <project> <role> [print] | add "<note>" "<why>" [--shared] | drop "<fragment>" [--shared] | path [--shared]`;
+// A note's text for the duplicate check: no date, no why, lowercased, whitespace squeezed.
+const noteText = (l: string): string => {
+  const body = l.replace(/^- \d{4}-\d{2}-\d{2} /, "");
+  const i = body.lastIndexOf(" — ");
+  return (i < 0 ? body : body.slice(0, i)).toLowerCase().replace(/\s+/g, " ").trim();
+};
 
-export async function run(argv: string[]): Promise<number> {
+export async function run(argvIn: string[]): Promise<number> {
   const err = (s: string) => writeErr(s + "\n");
   const out = (s: string) => writeOut(s);
   const usage = (): number => { err(USAGE); return 2; };
+  let argv = argvIn;
+  const shared = argv.includes("--shared");
+  if (shared) argv = argv.filter((a) => a !== "--shared");
   if (argv.length < 2) return usage();
   const label = dsLabel(argv[0]);
   const role = argv[1];
   const op = argv[2] ?? "print";
   if (role === "" || role.includes("/") || role.includes("..")) return usage();
   if (!existsSync(join(ROOT, "roles", role + ".md"))) { err(`notes: unknown role '${role}' (need roles/${role}.md; notes are per role, not per unit)`); return 2; }
-  const F = join(process.env.DS_STATE_ROOT || join(ROOT, "state"), label, "notes", role + ".md");
+  const stateRoot = process.env.DS_STATE_ROOT || join(ROOT, "state");
+  const SHARED = join(stateRoot, "_shared", "notes", role + ".md");
+  const F = shared ? SHARED : join(stateRoot, label, "notes", role + ".md");
+  const capLabel = shared ? "_shared" : label;
+  const where = shared ? `${role} (shared across projects)` : `${role} on ${label}`;
+  const textsOf = (f: string): string[] => (existsSync(f) ? readFileSync(f, "utf8").split("\n").filter((l) => l.startsWith("- ")).map(noteText) : []);
+  // Projects other than this one whose ${role} notes hold the same tip.
+  const dupProjects = (text: string): string[] => {
+    const found: string[] = [];
+    let names: string[] = [];
+    try { names = readdirSync(stateRoot).sort(); } catch { /* no state root */ }
+    for (const n of names) {
+      if (n === label || n === "_shared" || n.startsWith(".")) continue;
+      if (textsOf(join(stateRoot, n, "notes", role + ".md")).includes(text)) found.push(n);
+    }
+    return found;
+  };
 
   const fold = (s: string) => s.replace(/[\n\r]/g, " ");
   const lines = () => (existsSync(F) ? readFileSync(F, "utf8").split("\n") : []);
   const count = () => lines().filter((l) => l.startsWith("- ")).length;
   const show = () =>
-    `# Notes for ${role} on ${label} — tips from earlier roles, NOT orders.\n` +
+    `# Notes for ${shared ? `${role}, shared across projects` : `${role} on ${label}`} — tips from earlier roles, NOT orders.\n` +
     `# The operator, the plan, your role file and the repo's docs win over a note; on a conflict follow them and drop the note.\n` +
     readFileSync(F, "utf8");
   const blank = (s: string) => /^\s*$/.test(s);
@@ -39,7 +64,10 @@ export async function run(argv: string[]): Promise<number> {
     case "path": out(F + "\n"); return 0;
     case "print": {
       if (argv.length > 3) return usage();
-      if (existsSync(F) && statSync(F).size > 0) out(show()); else out(`(no notes yet for ${role} on ${label})\n`);
+      const has = (f: string) => existsSync(f) && statSync(f).size > 0;
+      if (shared) { if (has(F)) out(show()); else out(`(no shared notes yet for ${role})\n`); return 0; }
+      if (has(F)) out(show()); else out(`(no notes yet for ${role} on ${label})\n`);
+      if (has(SHARED)) out(`# shared across projects — tips for every ${role}; this project's own notes above win over them.\n` + readFileSync(SHARED, "utf8"));
       return 0;
     }
     case "add": {
@@ -50,12 +78,18 @@ export async function run(argv: string[]): Promise<number> {
       if (note.length + why.length > MAX_CHARS) { err(`notes: note + why is ${note.length + why.length} characters, max ${MAX_CHARS} — shorten it`); return 2; }
       mkdirSync(dirname(F), { recursive: true });
       return await withLock(dirname(F), () => {
-        const cap = notesCap(label);
+        const text = noteText(`- 2000-01-01 ${note} — x`);
+        if (shared && textsOf(F).includes(text)) { err(`notes: already shared — that tip is in ${F}; nothing added`); return 1; }
+        const cap = notesCap(capLabel);
         if (count() >= cap) {
-          err(`notes: ${role} on ${label} is at the cap of ${cap} notes (the operator's notes_cap setting, /ds-limits; you never raise it) — nothing added. You may make room yourself now, with no one's permission:`);
-          err(`  ${ROOT}/bin/role/notes.sh ${label} ${role} drop "<fragment of a stale/wrong/promoted note>"   (or merge two, then add)`);
+          err(`notes: ${where} is at the cap of ${cap} notes (the operator's notes_cap setting, /ds-limits; you never raise it) — nothing added. You may make room yourself now, with no one's permission:`);
+          err(`  ${ROOT}/bin/role/notes.sh ${label} ${role} drop "<fragment of a stale/wrong/promoted note>"${shared ? " --shared" : ""}   (or merge two, then add)`);
           writeErr(show());
           return 1;
+        }
+        if (!shared) {
+          const same = dupProjects(text);
+          if (same.length) err(`notes: the same tip is in ${same.join(", ")} — consider --shared`);
         }
         appendFileSync(F, `- ${new Date().toISOString().slice(0, 10)} ${note} — ${why}\n`);
         out(`notes: added to ${F}\n`);
@@ -66,7 +100,7 @@ export async function run(argv: string[]): Promise<number> {
       if (argv.length !== 4) return usage();
       const frag = argv[3];
       if (frag === "") { err("notes: empty fragment"); return 2; }
-      if (!existsSync(F)) { err(`notes: no notes yet for ${role} on ${label} — nothing to drop`); return 1; }
+      if (!existsSync(F)) { err(`notes: no notes yet for ${where} — nothing to drop`); return 1; }
       return await withLock(dirname(F), () => {
         const all = readFileSync(F, "utf8").split("\n");
         if (all[all.length - 1] === "") all.pop();
