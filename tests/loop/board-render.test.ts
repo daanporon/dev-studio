@@ -1549,6 +1549,7 @@ test("Start… opens the Start squad dialog filled from the proposal, over its c
     await d.click(d.btn(d.doc.querySelector(".qfoot"), "Start…"));
     d.refuse("already starting proposal s1");
     await d.click(d.dialog().querySelector(".start-go"));
+    for (let k = 0; k < 80 && !d.doc.querySelector(".toast"); k++) await d.wait(25); // a loaded host shows the refusal late
     expect(d.dialog()).not.toBeNull();
     expect((d.doc.querySelector(".toast") as any).textContent).toContain("already starting proposal s1");
     d.refuse(null);
