@@ -43,7 +43,7 @@ function panel(reply: any = { agent: "claude", source: "transcript", turns: [], 
   const answers: any[] = [], sentQ = new Map<string, string>(), pressedQ = new Set<string>(), askingKey = (k: string, since: string) => (k && since ? k + "@" + since : k);
   const marks = new Map<string, any>(), lstoreStub = { get: (k: string, d: any) => marks.has(k) ? marks.get(k) : d, set: (k: string, v: any) => { marks.set(k, v); } };
   const drafts = new Map<string, any>(), storeStub = { get: (k: string, d: any) => drafts.has(k) ? JSON.parse(drafts.get(k)) : d, set: (k: string, v: any) => { drafts.set(k, JSON.stringify(v)); }, del: (k: string) => { drafts.delete(k); } };
-  const fetchStub = async (url: string) => { fetches.push(url); return { ok: !goneUrls.has(url), status: goneUrls.has(url) ? 404 : 200, json: async () => reply }; };
+  const fetchStub = async (url: string) => { fetches.push(url); return { ok: !goneUrls.has(url), status: goneUrls.has(url) ? 404 : 200, json: async () => typeof reply === "function" ? reply() : reply }; };
   const doc = { querySelector: () => null, addEventListener: (k: string, f: any) => listeners.set(k, f), removeEventListener: (k: string, f: any) => { if (listeners.get(k) === f) listeners.delete(k); } };
   const make = new Function("useState", "useEffect", "useRef", "html", "mdToHtml", "post", "fetch", "setInterval", "clearInterval", "document", "lstore", "store", "sendAnswer", "sentQ", "askingKey", "pressedQ", "awaitDone",
     `${cut("urlTail")} ${cut("linkedQ")} ${cut("QMd")} ${cut("QOptions")} ${cut("ShownText")} ${cut("PermWhy")} ${lineOf("const promptWhere = ")} const docLabel = () => "Open doc"; ${chatSrc} return { QOptions, PermWhy, ChatPanel, ChatCtl, ChatFailCtl, chatCount, chatSendLine, chatTone, chatTools, chatRows, CHAT_MAX, chatSeenKey, chatDraftKey };`);
@@ -1256,4 +1256,42 @@ test("send-queued-questions-together U1: a typed batch is one operator turn with
   expect(rows.map((r: any) => r.send ? r.send.id : "turn")).toEqual(["turn"]);
   expect(rows[0].files.map((x: any) => x.name)).toEqual(["a.png", "b.png"]);
   expect(p.mod.chatRows([], sends).map((r: any) => r.send?.id)).toEqual([1, 2]);
+});
+
+// chat-duplicate-messages-glitch U1: a send the loop is typing right now.
+describe("typing sends", () => {
+  const turn = { role: "user", from: "operator", text: "is the report done?", at: T };
+  const typing = (o: any = {}) => ({ id: 1, text: "is the report done?", at: T - 3, state: "typing", why: null, done_at: null, ...o });
+  test("a typing send whose turn is already read is one row, and one without a turn shows typing… with no controls", () => {
+    const p = panel(); p.render();
+    expect(p.mod.chatRows([turn], [typing()]).map((r: any) => (r.send ? "send" : "turn"))).toEqual(["turn"]);
+    const rows = p.mod.chatRows([], [typing()]);
+    expect(rows.map((r: any) => (r.send ? "send" : "turn"))).toEqual(["send"]);
+    expect(p.mod.chatSendLine(rows[0].send)).toBe("typing…");
+    expect(p.mod.chatTone("typing", false)).toBe("ok");
+    p.setData({ agent: "claude", source: "transcript", turns: [], sends: [typing()], working: false });
+    const root = p.render();
+    expect(nodes(root).some((m) => m.values.some((v: any) => typeof v === "function" && (v.name === "ChatCtl" || v.name === "ChatFailCtl")))).toBe(false);
+  });
+  test("a typing batch leader and its follower against one joined turn give one row", () => {
+    const p = panel(); p.render();
+    const joined = { ...turn, text: "first second" };
+    const sends = [typing({ id: 1, text: "first", batch: [1, 2] }), typing({ id: 2, text: "second", with: 1 })];
+    expect(p.mod.chatRows([joined], sends).map((r: any) => (r.send ? "send" : "turn"))).toEqual(["turn"]);
+  });
+  test("a slower, older answer never replaces a newer one", async () => {
+    const answers: any[] = [];
+    const p = panel(() => new Promise((res) => answers.push(res)));
+    p.render();
+    p.h.effects[0]();
+    await Promise.resolve();
+    p.timers[0].f();
+    await Promise.resolve();
+    expect(answers).toHaveLength(2);
+    answers[1]({ agent: "claude", source: "transcript", turns: [], sends: [], marker: "new" });
+    await Bun.sleep(0);
+    answers[0]({ agent: "claude", source: "transcript", turns: [], sends: [], marker: "old" });
+    await Bun.sleep(0);
+    expect(p.h.states[0].marker).toBe("new");
+  });
 });

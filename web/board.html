@@ -3041,11 +3041,12 @@ function CopyBtn({ text }) {
       ? html`<path d=${path} />`
       : html`<rect x="5.5" y="5.5" width="8" height="8" rx="1.5" /><path d="M10.5 5.5V3.5a1.5 1.5 0 0 0-1.5-1.5H3.5A1.5 1.5 0 0 0 2 3.5V9a1.5 1.5 0 0 0 1.5 1.5h2" />`}</svg></button>`;
 }
-function chatTone(state, failing) { return state === "turn started" || state === "sent" ? "ok" : state === "queued" ? (failing ? "bad" : "wait") : state === "cancelled" ? "mut" : "bad"; }
+function chatTone(state, failing) { return state === "turn started" || state === "sent" || state === "typing" ? "ok" : state === "queued" ? (failing ? "bad" : "wait") : state === "cancelled" ? "mut" : "bad"; }
 // A waiting send's status line (U4): how long it has waited and why; a failing one is red and says when it is tried
 // again, a Send now one says it was asked.
 function chatSendLine(x) {
   if (x.state === "cancelled") return "cancelled";
+  if (x.state === "typing") return "typing…" + (x.via ? " · via " + x.via : "");
   if (x.state !== "queued") return x.state + (x.why ? " · " + x.why : "") + (x.via ? " · via " + x.via : "");
   const m = Math.floor((x.age_s || 0) / 60), age = m < 1 ? "<1 min" : m + " min";
   return (x.failing ? "send failing " + age : x.now ? "send now asked" : "queued " + age) + (x.why ? " · " + x.why : "") + (x.failing && x.retry_in_s != null ? x.retry_in_s > 0 ? " · next try in " + x.retry_in_s + " s" : " · trying again" : "") + (x.via ? " · via " + x.via : "");
@@ -3197,7 +3198,7 @@ function chatTools(t) {
 }
 // The rows, oldest first: the turns, a date line where the day changes, and each send that is not yet an
 // operator turn, unless it is not queued and older than the whole window (it scrolled out). Only a delivered
-// send (sent, turn started, not taken) is matched to a turn: by text, each turn once, never one more than
+// send (sent, turn started, not taken) or one being typed right now (typing) is matched to a turn: by text, each turn once, never one more than
 // 60 s before the send was typed. A queued, failed or cancelled one keeps its own row. A delivered send
 // sits among the turns at its typed time (done_at), before the first later turn; the others, and one typed
 // after the newest turn, sit at the bottom. A batch (queued chats typed together) is one turn: its leader
@@ -3210,7 +3211,7 @@ function chatRows(turns, sends) {
   // the later send that takes it (the earlier one scrolled out with its turn).
   const pair = new Map();
   const order = sends.map((x, k) => [x, k]).sort((p, q) => ((q[0].at ?? 0) - (p[0].at ?? 0)) || (q[1] - p[1])), left = new Set();
-  const delivered = (x) => x.state === "sent" || x.state === "turn started" || x.state === "not taken";
+  const delivered = (x) => x.state === "sent" || x.state === "turn started" || x.state === "not taken" || x.state === "typing";
   const typedAt = (x) => x.done_at ?? x.at;
   const byId = new Map(sends.map((x) => [x.id, x]));
   for (const [x] of order) {
@@ -3582,12 +3583,15 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   cur.current = shown.wt; menuOn.current = menu; planOn.current = !!planOpen;
   const { project, topic } = shown;   // everything below reads the shown squad, never the opening props
   const url = "api/chat?project=" + encodeURIComponent(project) + "&topic=" + encodeURIComponent(topic) + "&wt=" + encodeURIComponent(shown.wt);
+  const loadNo = useRef({ n: 0, applied: 0 });
   const load = async () => {
-    const at = shown.wt;
+    const at = shown.wt, no = ++loadNo.current.n;
     try {
       const r = await fetch(url, { cache: "no-store" });
       const b = await r.json().catch(() => ({}));
-      if (cur.current !== at) return;   // a slow answer for a member no longer shown (its crew too: after a squad switch it is the old squad's)
+      if (cur.current !== at) return;
+      if (no < loadNo.current.applied) return;   // a slower, older answer never replaces a newer one
+      loadNo.current.applied = no;   // a slow answer for a member no longer shown (its crew too: after a squad switch it is the old squad's)
       if (r.ok && Array.isArray(b.crew)) {
         for (const m of b.crew) if (lstore.get(chatSeenKey(project, m.wt), null) == null) lstore.set(chatSeenKey(project, m.wt), m.reply_at == null ? 0 : m.reply_at);
         setCrew(b.crew);

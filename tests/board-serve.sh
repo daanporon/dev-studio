@@ -1344,6 +1344,13 @@ TK=$(dbq "SELECT id FROM requests WHERE kind = 'chat' AND member = 'wTh' AND don
 dbw "UPDATE requests SET created_at = CAST(strftime('%s','now') AS INTEGER) - 420, result = '{\"state\":\"queued\",\"why\":\"busy: working\",\"since\":'||(CAST(strftime('%s','now') AS INTEGER) - 400)||'}' WHERE id = $TK"
 jt "chat: a queued send has age and clock" <(cq ans wTh >/dev/null; cat "$TMP/chat.out") "(.sends[] | select(.id == $TK)) | .state == \"queued\" and .age_s >= 420 and .failing == false and .now == false and (.gives_up_at > 0)"
 jt "chat: a queued send behind another has no clock" <(cq ans wTh >/dev/null; cat "$TMP/chat.out") "([.sends[] | select(.state == \"queued\" and .id != $TK)] | all(.gives_up_at == null))"
+# chat-duplicate-messages-glitch U1: a send the loop is typing reads "typing" for 60 s, then queued again with Cancel.
+SAVED=$(dbq "SELECT result FROM requests WHERE id = $TK" | jq -r '.[0].result')
+dbw "UPDATE requests SET result = '{\"state\":\"typing\",\"at\":'||CAST(strftime('%s','now') AS INTEGER)||'}' WHERE id = $TK"
+jt "chat: a typing send is typing, with no clock" <(cq ans wTh >/dev/null; cat "$TMP/chat.out") "(.sends[] | select(.id == $TK)) | .state == \"typing\" and .why == null and .gives_up_at == null"
+dbw "UPDATE requests SET result = '{\"state\":\"typing\",\"at\":'||(CAST(strftime('%s','now') AS INTEGER) - 61)||'}' WHERE id = $TK"
+jt "chat: a typing send older than 60 s is queued again" <(cq ans wTh >/dev/null; cat "$TMP/chat.out") "(.sends[] | select(.id == $TK)) | .state == \"queued\" and .why == \"typing stalled\""
+dbw "UPDATE requests SET result = '$(printf %s "$SAVED" | sed "s/'/''/g")' WHERE id = $TK"
 jt "chat: only the newest queued send is last, with all when more wait" <(cq ans wTh >/dev/null; cat "$TMP/chat.out") "[.sends[] | select(.state == \"queued\")] | (.[-1].last == true) and (.[:-1] | all(.last == false)) and (.[-1].all == (length > 1))"
 NQ=$(dbq "SELECT COUNT(*) AS n FROM requests WHERE kind IN ('chat-cancel','chat-now')" | jq '.[0].n')
 eq "chat-now: an open chat is 202"      "$(post -H "$O" -H "$CT" -d "$(cid "$TK")" "$CN")" "202"
