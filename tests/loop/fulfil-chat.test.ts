@@ -930,6 +930,19 @@ describe("Add to turn", () => {
     expect(typed(orca)).toEqual([]);
   });
 
+  test("a live chat to the Studio waits like a plain one and says why", async () => {
+    const s = imported(), { orca, tick } = rig(s);
+    s.db.run("UPDATE requests SET done_at = ? WHERE project = 'fx' AND key LIKE 'file:fx/_studio/%'", [T]);
+    s.upsert("members", { project: "fx", squad: "_studio", wt: STUDIO }, { role: "studio", suffix: "", agent: "claude", handle: "term_s1", status: "running", observed_at: T, updated_at: T });
+    s.upsert("observed_terminals", { project: "fx", handle: "term_s1" }, { wt: STUDIO, title: "claude", tail: "│ ❯ │\n  ⏵⏵ bypass permissions on · esc to interrupt\n", tail_at: T - 1,
+      doc: JSON.stringify({ agent: true, identity: "claude", last_output_at: T - 2, unread: 0 }), observed_at: T, gone_at: null });
+    const id = Number(s.request("chat", { text: "morning", via: "board", live: true }, { project: "fx", squad: "_studio", member: STUDIO }).row.id);
+    s.db.run("UPDATE requests SET created_at = ? WHERE id = ?", [T, id]);
+    await tick(T);
+    expect(result(s, id)).toMatchObject({ state: "queued", why: "busy: working on screen · add to turn does not reach the Studio" });
+    expect(orca.of("poke-terminal").length).toBe(0);
+  });
+
   test("a queued_command carrying the line in the transcript turns the result taken", async () => {
     const s = imported(), { orca, tick } = rig(s);
     orca.pokes.set(B, [3]);
@@ -988,6 +1001,12 @@ describe("Add to turn", () => {
     expect([one, two, three].map((id) => JSON.parse(String(req(s, id).payload)).live)).toEqual([true, true, true]);
     expect(typed(orca)).toEqual([`${SAYS}one\n\ntwo\n\nthree`]);
     expect([one, two, three].map((id) => result(s, id).state)).toEqual(["added to turn", "added to turn", "added to turn"]);
+    // Taken: the one chat-live delivery (the leader's) turns every chat of its batch taken.
+    expect((s.db.query("SELECT COUNT(*) AS n FROM deliveries WHERE kind = 'chat-live'").get() as Row).n).toBe(1);
+    transcript(s, [{ type: "attachment", attachment: { type: "queued_command", prompt: `${SAYS}one\n\ntwo\n\nthree` }, timestamp: iso(T + 4) }], T + 4);
+    await tick(T + 8);
+    expect(delivery(s)).toEqual({ kind: "chat-live", state: "verified" });
+    expect([one, two, three].map((id) => result(s, id).state)).toEqual(["taken", "taken", "taken"]);
   });
 
   test("chat-live on a waiting chat, with no new text, does the same; one already typed answers already done", async () => {

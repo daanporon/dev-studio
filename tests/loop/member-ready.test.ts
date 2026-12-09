@@ -291,6 +291,9 @@ describe("memberReady live (Add to turn)", () => {
     const s = idle();
     set(s, { tail_at: T - 3 });
     expect(live(s)).toEqual({ ready: true, why: "idle" });
+    // Idle, read 3 s ago but it printed 2 s ago: an idle member keeps the since-its-output rule.
+    set(s, { last_output_at: T - 2 });
+    expect(live(s)).toEqual({ ready: false, why: "screen not read since its last output" });
   });
 
   test("a stale screen, a menu, a dialog, text at the prompt, a picker or a loop request ahead still hold it", () => {
