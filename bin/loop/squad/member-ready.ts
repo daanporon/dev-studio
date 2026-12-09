@@ -10,6 +10,8 @@
 // fresh transcript or Claude's working marker on a screen read since that output.
 // A Claude member Orca reads `working` whose last turn ended or was interrupted (Esc) and whose screen
 // shows an empty prompt with no working marker is not working (stoppedAtPrompt, U4).
+// A board chat sent with Add to turn passes `live` (fulfil/chat.ts, a Claude member on Orca only): a working
+// member is ready too, as long as a screen read within LIVE_SCREEN_S shows no menu, dialog or draft.
 //
 // A member is read by worktree (observed_workers: the worktree's agent terminal, the one the backend's
 // poke types into). The Studio is read by its adopted handle only (observed_terminals), since its
@@ -22,7 +24,8 @@ import { workingOnScreen } from "../../backend/screen.ts";
 import { redact } from "../core/redact.ts";
 import { turnEnded } from "../reconcilers/liveness.ts";
 
-export type Ready = { ready: boolean; why: string };
+// `working` (live only): a check that holds a plain chat was let through, so the text goes into a running turn.
+export type Ready = { ready: boolean; why: string; working?: boolean };
 export type ReadyOpts = {
   quietS: number;
   handle?: string | null;   // read this terminal (the Studio's adopted one) instead of the worktree's
@@ -36,7 +39,17 @@ export type ReadyOpts = {
   // menu, so only a live terminal is needed; working, output, a draft, a picker, a menu, mail and earlier
   // requests do not hold it.
   interrupt?: boolean;
+  // Add to turn (message-delivery-status-mismatch U1, fulfil/chat.ts): Claude takes text typed during its turn
+  // between two of its steps, so for a Claude agent `busy: working`, `busy: terminal output`, `busy: transcript`,
+  // `busy: working on screen` and unread mail do not hold the chat. In place of "screen read since its last
+  // output" the newest screen read must be at most LIVE_SCREEN_S old (the Orca observer re-reads a member with
+  // an open live chat every SCREEN_EVERY_S); an idle member also keeps the since-its-output rule. No live
+  // terminal, a menu, a dialog, a picker, no prompt row, text at the prompt, an earlier request and a delivery not
+  // yet taken still refuse. The caller checks the member is on Orca; any other agent keeps every rule.
+  live?: boolean;
 };
+// How old the screen read may be for a live chat: SCREEN_EVERY_S (observers/orca.ts, 3 s) plus one 5 s tick.
+export const LIVE_SCREEN_S = 8;
 
 export { workingOnScreen };
 
@@ -108,7 +121,8 @@ function stoppedAtPrompt(store: Store, wt: string, agent: string | null | undefi
 
 export function memberReady(store: Store, project: string, wt: string, now: number, o: ReadyOpts): Ready {
   const no = (why: string): Ready => ({ ready: false, why });
-  let out: number, tail: string, tailAt: number | null, unread: number;
+  const claude = (o.agent || "claude") === "claude", live = !!o.live && claude;
+  let out: number, tail: string, tailAt: number | null, unread: number, busy = false;
   if (o.handle) {
     const t = store.db.query("SELECT tail, tail_at, doc FROM observed_terminals WHERE project = ? AND handle = ? AND gone_at IS NULL").get(project, o.handle) as Row | null;
     if (!t) return no(`terminal ${o.handle} is gone`);
@@ -116,27 +130,33 @@ export function memberReady(store: Store, project: string, wt: string, now: numb
     const doc = parse(t.doc);
     out = Number(doc.last_output_at ?? 0); tail = String(t.tail ?? ""); tailAt = t.tail_at == null ? null : Number(t.tail_at); unread = Number(doc.unread ?? 0);
     // Written by the contract observer only (a Studio off Orca): a long tool call leaves the output old.
-    if (doc.state === "working" && !stoppedAtPrompt(store, wt, o.agent, out, tail, tailAt)) return no("busy: working");
+    if (doc.state === "working" && !stoppedAtPrompt(store, wt, o.agent, out, tail, tailAt)) { if (!live) return no("busy: working"); busy = true; }
   } else {
     const w = store.db.query("SELECT state, last_output_at, tail, tail_at, unread, gone_at FROM observed_workers WHERE project = ? AND wt = ?").get(project, wt) as Row | null;
     if (!w || w.gone_at != null) return no("no live terminal");
     if (o.interrupt) return { ready: true, why: "live terminal" };
     out = Number(w.last_output_at ?? 0); tail = String(w.tail ?? ""); tailAt = w.tail_at == null ? null : Number(w.tail_at); unread = Number(w.unread ?? 0);
-    if (w.state === "working" && !stoppedAtPrompt(store, wt, o.agent, out, tail, tailAt)) return no("busy: working");
+    if (w.state === "working" && !stoppedAtPrompt(store, wt, o.agent, out, tail, tailAt)) { if (!live) return no("busy: working"); busy = true; }
   }
-  const noise = o.screenNoise === "ignore" && (o.agent || "claude") === "claude";
+  const noise = (o.screenNoise === "ignore" || live) && claude;
   if (!noise && now - out < o.quietS) return no("busy: terminal output");
   const tr = store.db.query("SELECT MAX(mtime) AS m FROM observed_transcripts WHERE project = ? AND wt = ? AND COALESCE(entrypoint, '') != 'sdk-cli'").get(project, wt) as { m: number | null };
-  if (tr.m != null && now - tr.m < o.quietS) return no("busy: transcript");
-  if (tailAt == null || tailAt < out) return no("screen not read since its last output");
-  if (noise && workingOnScreen(tail)) return no("busy: working on screen");
+  if (tr.m != null && now - tr.m < o.quietS) { if (!live) return no("busy: transcript"); busy = true; }
+  if (live) {
+    if (tailAt == null || now - tailAt > LIVE_SCREEN_S) return no(`screen not read in the last ${LIVE_SCREEN_S} s`);
+    if (workingOnScreen(tail)) busy = true;
+    if (!busy && tailAt < out) return no("screen not read since its last output");
+  } else {
+    if (tailAt == null || tailAt < out) return no("screen not read since its last output");
+    if (noise && workingOnScreen(tail)) return no("busy: working on screen");
+  }
   // Before the prompt checks: a dialog's selected option reads as a draft.
   if (menuOn(o.agent, tail)) return no("a menu is open");
   if (dialogOpen(o.agent, tail)) return no("a dialog is open");
   const draft = promptDraft(tail);
   if (draft === null) return no("no prompt on screen");
   if (draft) return no("text at the prompt");
-  if (unread > 0) return no("unread mail");
+  if (unread > 0 && !live) return no("unread mail");
   const asker = [wt, ...(o.handle ? [o.handle] : [])];
   const picker = store.db.query(`SELECT 1 FROM questions q WHERE q.project = ? AND q.status = 'open' AND json_extract(q.doc, '$.tool_use_id') IS NOT NULL
       AND (q.asker IN (${asker.map(() => "?").join(", ")}) OR q.card_wt = ?)
@@ -149,5 +169,5 @@ export function memberReady(store: Store, project: string, wt: string, now: numb
   // The chat panel lists chats only, so a loop request that holds the queue is named.
   if (first) return no(first.kind === "chat" ? "an earlier message waits" : `a loop message goes first (${first.kind})`);
   if (store.db.query("SELECT 1 FROM deliveries WHERE project = ? AND member = ? AND state = 'accepted' LIMIT 1").get(project, wt)) return no("an earlier message is not taken yet");
-  return { ready: true, why: "idle" };
+  return busy ? { ready: true, why: "working", working: true } : { ready: true, why: "idle" };
 }

@@ -136,9 +136,10 @@ export function answerCore(s: Store, b: any, via: string): Row {
 }
 
 // --- chat --------------------------------------------------------------------------------------------------
-// {project, topic, wt, text, files?}: topic is a squad, or `_studio` for the project's Studio; wt is the member's
+// {project, topic, wt, text, files?, live?}: topic is a squad, or `_studio` for the project's Studio; wt is the member's
 // worktree. The loop types `dev-studio board, the operator says: <text>` into the member's own agent terminal
-// (fulfil/chat.ts). U19: the text may span lines (CR LF and CR become LF, tabs kept); any other control character
+// (fulfil/chat.ts). `live: true` (Add to turn) asks for it to go into the member's running turn; any other value
+// than a boolean is refused. U19: the text may span lines (CR LF and CR become LF, tabs kept); any other control character
 // is refused, never flattened.
 export type ChatTarget = { project: string; topic: string; wt: string };
 export function chatTarget(project: unknown, topic: unknown, wt: unknown): ChatTarget {
@@ -149,26 +150,27 @@ export function chatTarget(project: unknown, topic: unknown, wt: unknown): ChatT
 }
 export const noMember = (t: ChatTarget) => `no live member ${t.wt} in ${t.project}/${t.topic}`;
 
-export type ChatInput = ChatTarget & { text: string; files: string[] };
+export type ChatInput = ChatTarget & { text: string; files: string[]; live: boolean };
 // The target is checked by the caller first (the board adds its scope between the two).
 export function chatFields(t: ChatTarget, b: any, via: string, o: WriteOpts = {}): ChatInput {
   checkVia(via);
   if (typeof b?.text !== "string") no(400, "text must be a string");
+  if (b.live != null && typeof b.live !== "boolean") no(400, "live must be true or false");
   const raw = b.text.replace(/\r\n?/g, "\n"), why = chatProblem(raw);
   if (why) no(400, why);
   const files = checkFiles(b.files, CHAT_FILES_MAX, via, o);
   const text = raw.trim();
   if (!text && !files.length) no(400, "say something");
   checkFilesThere(files, t.project, t.topic, o);
-  return { ...t, text, files };
+  return { ...t, text, files, live: b.live === true };
 }
 
 export function chatCore(s: Store, b: any, via: string, o: WriteOpts = {}): Row {
   const t = chatTarget(b?.project, b?.topic, b?.wt);
-  const { text, files } = chatFields(t, b, via, o);
+  const { text, files, live } = chatFields(t, b, via, o);
   const m = chatMember(s, t.project, t.topic, t.wt) ?? no(404, noMember(t));
   if (t.topic !== "_studio" && paused(s, m as { project: string })) no(409, "this member is paused or resuming; use Resume before chatting");
-  return file(s, "chat", { text, via, ...(files.length ? { files } : {}) }, via, { project: t.project, squad: t.topic, member: t.wt });
+  return file(s, "chat", { text, via, ...(files.length ? { files } : {}), ...(live ? { live } : {}) }, via, { project: t.project, squad: t.topic, member: t.wt });
 }
 
 // --- ask --------------------------------------------------------------------------------------------------
