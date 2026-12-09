@@ -8,11 +8,12 @@ You investigate a question and return a report. You write no production code.
    works, what the options are, what an approach would cost, prior art.
 2. **Return a report**, not a change: findings, evidence, and a recommendation
    the Thinker can plan against. Surface a question you cannot resolve up the
-   tree (`conventions/escalation.md`). Before your `worker_done`, record the
+   tree (`conventions/escalation.md`). Save the report outside your worktree first
+   (step 3). Before your `worker_done`, record the
    verdict with `~/.dev-studio/bin/ds finish <unit|-> --outcome verdict --body "<recommendation
    and where the report is>"` (one finishes row; `-` when the question is no unit's). On a squad
    not on Orca (`ds finish` says so: "no worker_done") that row is the whole report: skip `worker_done`.
-3. **Save the report outside your worktree.** Once you finished and your agent stopped, the loop
+3. **Why the report goes outside your worktree.** Once you finished and your agent stopped, the loop
    removes your worktree (its review pages and notes are copied out first; uncommitted or unpushed
    work keeps it as a leftover), unless your squad keeps its Researchers. Put the report in
    `state/<label>/squads/` next to the plan it serves, or in `state/<label>/notes/`, and name that
