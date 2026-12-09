@@ -6,7 +6,7 @@ import { redact } from "./redact.ts";
 import { CHAT_FILE_NAME, FILES_MARK, IMAGES_MARK } from "./files.ts";
 
 export type Turn = {
-  role: "user" | "assistant" | "screen"; text: string; at: number | null;
+  role: "user" | "assistant" | "screen" | "marker"; text: string; at: number | null;
   tool?: string;                       // a tool call's name; a folded run's "<n> tools"
   tools?: string[];                    // a folded run: its newest one-line calls, at most MAX_RUN_LIST
   counts?: Record<string, number>;     // a folded run: calls per tool name, every call counted
@@ -16,6 +16,8 @@ export type Turn = {
   files?: (string | null)[];           // a board line's attached text files and PDFs: a stored file name, or null
   notice?: true;                       // a background task's notice, rewritten to plain words: a machine turn
 };
+// A `marker` turn is a divider the observer adds where a member's transcript changed ("new session"); it is not a message.
+export const NEW_SESSION = "new session";
 
 export const MAX_TURNS = 20;           // messages, not tool calls
 export const MAX_BYTES = 32 * 1024;
@@ -177,12 +179,15 @@ export function foldRuns(turns: Turn[]): Turn[] {
 export function capTurns(turns: Turn[]): Turn[] {
   const all = foldRuns(turns);
   let start = 0;
-  for (let i = all.length - 1, seen = 0; i >= 0; i--) if (!all[i].tool && ++seen === MAX_TURNS) { start = i; break; }
+  for (let i = all.length - 1, seen = 0; i >= 0; i--) if (!all[i].tool && all[i].role !== "marker" && ++seen === MAX_TURNS) { start = i; break; }
   const out = all.slice(start);
+  const lead = () => { while (out.length > 1 && out[0].role === "marker") out.shift(); };   // a marker with nothing older before it
+  lead();
   // The newest operator line stays (U8): older turns go first, then the replies after it are cut.
   let pin = -1;
   for (let i = out.length - 1; i >= 0; i--) if (out[i].from === "operator") { pin = i; break; }
   while (out.length > 1 && bytes(out) > MAX_BYTES && pin !== 0) { out.shift(); if (pin > 0) pin--; }
+  if (out[0]?.role === "marker" && out.length > 1) { out.shift(); if (pin > 0) pin--; }
   if (pin === 0 && bytes(out) > MAX_BYTES) {
     const order = out.map((t, i) => i).filter((i) => i > 0 && out[i].role !== "user" && !out[i].tool && out[i].text.length > PIN_CUT)
       .sort((a, b) => out[b].text.length - out[a].text.length);

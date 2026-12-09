@@ -14,12 +14,19 @@
 // READ_WINDOW before the end, never at byte 0, and drops the cut first line; a half-written last line
 // is held back until it completes. Text is redacted
 // before it is written (chat/redact.ts) and capped to 20 turns / 16 KB (chat/turns.ts).
-// A member that ended keeps its row with gone_at set and turns emptied (only `ds remove-project` deletes it).
+// History survives a new session and a gone blip (chat-duplicate-messages-glitch U2). A new transcript path
+// for a member that has turns carries them over: the old turns, a `marker` turn "new session" at the first
+// new turn's time, then the new file's turns, and one `chat_reset` event (reason `new-session`). A member that
+// leaves the live set keeps its turns with gone_at set while a members row for its worktree is still live (the
+// Orca pass missed it for a moment: event `gone`); on return from the same path the read follows on from
+// read_to, so no turn repeats (event `back`). A member that really ended keeps its row with gone_at set and turns
+// emptied, on the tick its members row is marked gone (only `ds remove-project` deletes it).
 import { closeSync, openSync, readSync, statSync } from "node:fs";
 import * as claude from "../chat/claude.ts";
 import * as codex from "../chat/codex.ts";
 import { screenTurns } from "../chat/screen.ts";
-import { capTurns, remark, type Turn } from "../chat/turns.ts";
+import { basename } from "node:path";
+import { capTurns, NEW_SESSION, remark, type Turn } from "../chat/turns.ts";
 import type { Observer, TickCtx } from "../core/plugins.ts";
 import type { Row, Store } from "../core/store.ts";
 
@@ -42,6 +49,12 @@ const parseTurns = (s: unknown): Turn[] => {
 };
 
 type Live = { wt: string; agent: string | null; worker: Row };
+
+const squadOf = (store: Store, project: string, wt: string) =>
+  (store.db.query("SELECT squad FROM members WHERE project = ? AND wt = ? ORDER BY id DESC LIMIT 1").get(project, wt) as { squad: string | null } | null)?.squad ?? null;
+// A members row for the worktree that is not gone and not wanted gone: the member is still there to come back.
+const stillMember = (store: Store, project: string, wt: string) =>
+  !!store.db.query("SELECT 1 FROM members WHERE project = ? AND wt = ? AND COALESCE(status, '') != 'gone' AND COALESCE(want, '') != 'gone' LIMIT 1").get(project, wt);
 
 function liveMembers(store: Store, project: string): Live[] {
   const rs = store.db.query(`SELECT DISTINCT m.wt AS wt, COALESCE(w.agent, m.agent) AS agent FROM members m
@@ -68,13 +81,15 @@ export function chatObserver(opts: { log?: (line: string) => void; followMax?: n
   function transcript(store: Store, project: string, m: Live, reader: Reader, path: string, prev: Row | null, at: number) {
     let size: number;
     try { size = statSync(path).size; } catch (e) { return fail(path, e); }
-    const same = prev != null && prev.gone_at == null && prev.source === "transcript" && prev.path === path;
-    if (same && Number(prev.size) === size) {          // nothing new: stat only, no transcript read
-      const old = parseTurns(prev.turns), fixed = remark(old);   // a row from before U7: mark its typed lines once
-      if (fixed.some((t, i) => t !== old[i])) write(store, project, m.wt, prev, at, { agent: m.agent, source: "transcript", path, size, read_to: prev.read_to, turns: fixed });
+    // A row back from gone_at with turns left follows on like a live one; a really closed row has none.
+    const kept = prev != null && prev.source === "transcript" && parseTurns(prev.turns).length > 0;
+    const same = prev != null && prev.source === "transcript" && prev.path === path && (prev.gone_at == null || kept);
+    if (same && Number(prev!.size) === size) {          // nothing new: stat only, no transcript read
+      const old = parseTurns(prev!.turns), fixed = remark(old);   // a row from before U7: mark its typed lines once
+      if (prev!.gone_at != null || fixed.some((t, i) => t !== old[i])) write(store, project, m.wt, prev, at, { agent: m.agent, source: "transcript", path, size, read_to: prev.read_to, turns: fixed });
       return;
     }
-    const readTo = same ? Number(prev.read_to ?? 0) : 0;
+    const readTo = same ? Number(prev!.read_to ?? 0) : 0;
     const follow = same && readTo <= size && size - readTo <= followMax;
     if (follow) {
       jumped.delete(path);
@@ -105,9 +120,16 @@ export function chatObserver(opts: { log?: (line: string) => void; followMax?: n
     const nl = buf.indexOf(0x0a), skip = from > 0 ? (nl < 0 ? buf.length : nl + 1) : 0;
     const end = buf.lastIndexOf(0x0a) + 1;           // a half-written last line waits for its newline
     const text = end > skip ? buf.subarray(skip, end).toString("utf8") : "";
-    const base = same && size >= readTo ? remark(parseTurns(prev.turns)) : [];
+    const fresh = reader.parse(text);
+    let base = same && size >= readTo ? remark(parseTurns(prev!.turns)) : [];
+    if (kept && !same && prev!.path && prev!.path !== path) {   // a new file: the old turns, a marker, the new turns
+      const old = remark(parseTurns(prev!.turns));
+      base = [...old, { role: "marker", text: NEW_SESSION, at: fresh.find((t) => t.at != null)?.at ?? at }];
+      store.event("chat_reset", { project, squad: squadOf(store, project, m.wt), member: m.wt,
+        payload: { reason: "new-session", from: basename(String(prev!.path)), to: basename(path), kept: old.length } });
+    }
     write(store, project, m.wt, prev, at, { agent: m.agent, source: "transcript", path, size,
-      read_to: end > skip ? from + end : Math.max(from + skip, readTo), turns: capTurns([...base, ...reader.parse(text)]) });
+      read_to: end > skip ? from + end : Math.max(from + skip, readTo), turns: capTurns([...base, ...fresh]) });
   }
 
   function fail(path: string, e: unknown) {
@@ -128,10 +150,20 @@ export function chatObserver(opts: { log?: (line: string) => void; followMax?: n
           const path = reader?.pathFor(store, project, m.wt) ?? null;
           if (reader && path) transcript(store, project, m, reader, path, prev, at);
           else write(store, project, m.wt, prev, at, { agent: m.agent, source: "screen", path: null, size: null, read_to: null, turns: screenTurns(m.worker) });
+          const n = prev && prev.gone_at != null ? parseTurns(prev.turns).length : 0;   // back from a blip: once, when the row is written again
+          if (n && store.get("observed_chat", { project, wt: m.wt })?.gone_at == null)
+            store.event("chat_reset", { project, squad: squadOf(store, project, m.wt), member: m.wt, payload: { reason: "back", kept: n } });
         }
         const keep = new Set(live.map((m) => m.wt));
-        const ended = store.db.query("SELECT wt FROM observed_chat WHERE project = ? AND gone_at IS NULL AND host = 'local'").all(project) as { wt: string }[];
-        for (const { wt } of ended) if (!keep.has(wt)) store.upsert("observed_chat", { project, wt }, { gone_at: at, turns: "[]" });
+        const ended = store.db.query("SELECT wt, gone_at, turns FROM observed_chat WHERE project = ? AND host = 'local' AND (gone_at IS NULL OR turns != '[]')").all(project) as { wt: string; gone_at: number | null; turns: string }[];
+        for (const { wt, gone_at, turns } of ended) {
+          if (keep.has(wt)) continue;
+          const n = parseTurns(turns).length, stays = stillMember(store, project, wt);
+          if (gone_at == null) {
+            store.upsert("observed_chat", { project, wt }, { gone_at: at, ...(stays ? {} : { turns: "[]" }) });
+            if (n) store.event("chat_reset", { project, squad: squadOf(store, project, wt), member: wt, payload: { reason: "gone", kept: stays ? n : 0 } });
+          } else if (!stays) store.upsert("observed_chat", { project, wt }, { turns: "[]" });
+        }
       });
     },
   };
