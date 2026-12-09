@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { claudeToken } from "../../bin/backend/orca.ts";
+import { claudeToken } from "../../bin/lib/accounts-provider.ts";
 import { folderCheck, swapLogin } from "../../bin/lib/account-folder.ts";
 import { claude, claudeCredentials, expireKeychain, forgetKeychain, keychainService } from "../../bin/lib/account-kinds/claude.ts";
 import { accountList } from "../../bin/lib/accounts-list.ts";

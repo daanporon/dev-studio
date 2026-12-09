@@ -11,6 +11,7 @@ import { accountSkillsCheck, claudePlan, skillsCell } from "../lib/account-skill
 import { hostBackendPath, globJson, readIfs, run as runCmd, stateRoot, writeErr } from "../lib/shared";
 import { globNames } from "../lib/install";
 import { accountList } from "../lib/accounts-list";
+import { runAccount } from "../lib/accounts-provider";
 import { claude } from "../lib/account-kinds/claude.ts";
 import { systemJsonDir } from "../loop/drivers/claude-launch.ts";
 import { dbPath, open } from "../loop/core/store.ts";
@@ -76,18 +77,19 @@ export async function run(argv: string[]): Promise<number> {
   if (existsSync(LOCK) && Math.floor(Date.now() / 1000) - mtime(LOCK) > 600) { try { rmdirSync(LOCK); } catch { /* taken */ } }
   try { mkdirSync(LOCK); } catch { return 0; }
   try {
-    const be = hostBackendPath();
-    const out = async (args: string[]) => stripNl((await runCmd([be, ...args])).out);
+    // The accounts provider is called in process: it never needs the Orca CLI, so this works on a host without Orca.
+    const provider = async (verb: "account-usage" | "account-resets" | "account-limits") => stripNl((await runAccount(verb)).out);
+    const out = async (args: string[]) => stripNl((await runCmd([hostBackendPath(), ...args])).out);
     // Issue #125: the list is loop.db's accounts table plus this run's Orca profiles, never the backend's
     // account-list. A table that cannot be read keeps last run's files.
     const listed = await accountList(root);
     if (!listed) return 0;
     const LIST = listed.join("\n");
-    const USAGE = await out(["account-usage"]);
+    const USAGE = await provider("account-usage");
     // account-free-resets U3: each account's free resets (`<agent>\t<account>\t<json>`); a failed call is `-` for every row.
-    const RESETS = await out(["account-resets"]);
+    const RESETS = await provider("account-resets");
     // show-account-usage-limits U2: every usage limit per account, in the same shape; a failed call is `-` too.
-    const LIMITS = await out(["account-limits"]);
+    const LIMITS = await provider("account-limits");
     let LIM: string;
     if (limitedFile) { try { LIM = stripNl(readFileSync(limitedFile, "utf8")); } catch { LIM = ""; } }
     else {

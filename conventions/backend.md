@@ -586,8 +586,11 @@ and install preserves an explicit CLI directory across reinstalls in its systemd
 unit and cron command. Tests that
 fake `orca` must pin their fake directory with `DS_ORCA_CLI_BIN_DIR`.
 The local `claude-config-dir`, `agent-accounts`, `account-list`, `account-usage`,
-`account-resets` and `account-limits` lookups, plus `pr-close`,
-still work while the CLI is unavailable; operations that use Orca fail before a
+`account-resets`, `account-limits` and `account-reset-use` lookups, plus `pr-close`,
+still work while the CLI is unavailable (the five `account-*` verbs are one-line delegates to
+`bin/lib/accounts-provider.ts`, which talks only to the providers and local files; the loop and the accounts
+refresh call that module in process, never a backend verb, so account data and free resets work on a host with no Orca;
+`tests/loop/fulfil-account-reset.test.ts` fails when code under `bin/loop/` or `bin/commands/` runs one of them through a backend); operations that use Orca fail before a
 best-effort read can hide a missing pin.
 
 Inbox checks retain `--full` and fail with Orca's error code and message on
