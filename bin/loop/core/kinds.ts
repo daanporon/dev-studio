@@ -55,9 +55,10 @@ export const REQUESTS = {
   "alert-clear": obj({ prefix: opt(str), id: opt(str) }),
   answer: obj({ id: str, answer: str, seq: opt(num), card_wt: opt(str), choices: opt(arr(any)), transcript: opt(str), tool_use_id: opt(str), via: opt(str) }),
   board: obj({ file: str, text: str }),
-  chat: obj({ text: str, via: opt(str), request: opt(num), files: opt(arr(str)) }),
+  chat: obj({ text: str, via: opt(str), request: opt(num), files: opt(arr(str)), now: opt(bool), live: opt(bool) }),
   "chat-cancel": obj({ chat: num, request: opt(num) }),
   "chat-now": obj({ chat: num, request: opt(num) }),
+  "chat-live": obj({ chat: num, request: opt(num) }),   // Add to turn on a waiting chat (fulfil/chat.ts)
   "chat-dismiss": obj({ chat: num, request: opt(num) }),
   dismiss: obj({ id: str, answer: opt(str) }),
   duplicate: obj({ wt: opt(str), handle: opt(str), newest: opt(str), runHandle: opt(str), mismatch: opt(bool), first: opt(num) }),

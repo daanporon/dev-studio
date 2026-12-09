@@ -245,6 +245,23 @@ describe("orca observer", () => {
     expect(await at(T + 40, T + 39)).toEqual([LEAD]);
   });
 
+  test("Add to turn: a member with an open live chat is re-read every SCREEN_EVERY_S, even with no new output", async () => {
+    const s = imported(), o = FakeOrca.recorded(RECORDED), l = loopOf(s, o);
+    await l.tick(T);
+    const lead = () => o.worktrees.find((w) => w.worktreeId === LEAD)!;
+    const at = async (now: number) => { o.reset(); lead().lastOutputAt = (T - 100) * 1000; await l.tick(now); return o.calls.screenTail; };
+    expect(await at(T + 5)).toEqual([]);
+    // A plain chat does not make it watched; a live one does, until it is done.
+    const plain = Number(s.request("chat", { text: "plain", via: "board" }, { project: "fx", squad: "demo", member: LEAD }).row.id);
+    expect(await at(T + 10)).toEqual([]);
+    s.upsert("requests", { id: plain }, { payload: JSON.stringify({ text: "plain", via: "board", live: true }) });
+    expect(await at(T + 15)).toEqual([LEAD]);
+    expect(await at(T + 17)).toEqual([]);
+    expect(await at(T + 20)).toEqual([LEAD]);
+    s.upsert("requests", { id: plain }, { done_at: T + 20 });
+    expect(await at(T + 25)).toEqual([]);
+  });
+
   test("a screen read that fails after a state change is tried again next tick", async () => {
     const s = imported(), o = FakeOrca.recorded(RECORDED), l = loopOf(s, o);
     await l.tick(T);
