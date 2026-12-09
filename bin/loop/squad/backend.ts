@@ -66,3 +66,16 @@ export function studioContract(store: Store, project: string): { backend: string
 // A seat for the Studio: squad `_studio`, or no squad with the Studio's worktree as the member (fulfil/studio.ts).
 export const studioSeat = (squad: string | null, member: string | null, studioWt: string | null): boolean =>
   squad === STUDIO_SQUAD || (squad === null && member !== null && member === studioWt);
+
+// A project the Orca observer must read: its Studio is on Orca, or a squad, a member or a live observed worker of it is.
+// False only when everything it has is off Orca (herdr, tmux, orca-lite, a side host): the observer then makes no Orca
+// call for it, so a host without the `orca` CLI gets no `plugin_error` per tick. A project with nothing at all and a
+// Studio on Orca (the default) is read, as before.
+export function projectOnOrca(store: Store, project: string): boolean {
+  if (!studioContract(store, project)) return true;
+  if (store.db.query("SELECT 1 FROM squads WHERE project = ? AND COALESCE(backend, 'orca') = 'orca' LIMIT 1").get(project)) return true;
+  const off = offOrca(store, project).wts;
+  const rows = store.db.query(`SELECT wt FROM members WHERE project = ? AND wt IS NOT NULL
+      UNION SELECT wt FROM observed_workers WHERE project = ? AND gone_at IS NULL`).all(project, project) as { wt: string }[];
+  return rows.some((r) => !off.has(r.wt) && !r.wt.startsWith("local::") && wtHost(store, r.wt) === "local");
+}
