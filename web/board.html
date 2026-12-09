@@ -3056,7 +3056,7 @@ function CopyBtn({ text }) {
       ? html`<path d=${path} />`
       : html`<rect x="5.5" y="5.5" width="8" height="8" rx="1.5" /><path d="M10.5 5.5V3.5a1.5 1.5 0 0 0-1.5-1.5H3.5A1.5 1.5 0 0 0 2 3.5V9a1.5 1.5 0 0 0 1.5 1.5h2" />`}</svg></button>`;
 }
-function chatTone(state, failing) { return state === "turn started" || state === "sent" || state === "typing" ? "ok" : state === "queued" ? (failing ? "bad" : "wait") : state === "cancelled" ? "mut" : "bad"; }
+function chatTone(state, failing) { return state === "turn started" || state === "sent" || state === "typing" || state === "added to turn" || state === "taken" ? "ok" : state === "queued" ? (failing ? "bad" : "wait") : state === "cancelled" ? "mut" : "bad"; }
 // A waiting send's status line (U4): how long it has waited and why; a failing one is red and says when it is tried
 // again, a Send now one says it was asked.
 function chatSendLine(x) {
@@ -3064,7 +3064,9 @@ function chatSendLine(x) {
   if (x.state === "typing") return "typing…" + (x.via ? " · via " + x.via : "");
   if (x.state !== "queued") return x.state + (x.why ? " · " + x.why : "") + (x.via ? " · via " + x.via : "");
   const m = Math.floor((x.age_s || 0) / 60), age = m < 1 ? "<1 min" : m + " min";
-  return (x.failing ? "send failing " + age : x.now ? "send now asked" : "queued " + age) + (x.why ? " · " + x.why : "") + (x.failing && x.retry_in_s != null ? x.retry_in_s > 0 ? " · next try in " + x.retry_in_s + " s" : " · trying again" : "") + (x.via ? " · via " + x.via : "");
+  // Add to turn (message-delivery-status-mismatch U2): a live chat that is not typed yet says so; a Send now one says when it goes.
+  if (!x.failing && x.live) return "not typed yet" + (x.why ? ": " + x.why : "") + " · sends when the turn ends" + (x.via ? " · via " + x.via : "");
+  return (x.failing ? "send failing " + age : x.now ? "sends when the turn ends" : "queued " + age) + (x.why ? " · " + x.why : "") + (x.failing && x.retry_in_s != null ? x.retry_in_s > 0 ? " · next try in " + x.retry_in_s + " s" : " · trying again" : "") + (x.via ? " · via " + x.via : "");
 }
 // Cancel (every queued send) and Send now (once, on the member's newest queued send; it flags every earlier one too, and
 // reads Send all now when there are more, since they are typed together; it never jumps a loop message). Cancel asks
@@ -3078,7 +3080,7 @@ function ChatCtl({ x, project, reload }) {
     catch (e) { if (e.status === 409) setMsg("already typed"); else { setMsg(String(e.message || e)); setOff(false); } }
     reload();
   };
-  return html`<div class="chat-ctl"><button type="button" class="chat-cbtn chat-cancel" disabled=${off} onClick=${() => go("cancel")}>Cancel</button>${x.last && !x.now ? html`<button type="button" class="chat-cbtn chat-now" disabled=${off} onClick=${() => go("now")}>${x.all ? "Send all now" : "Send now"}</button>` : null}${msg && html`<span class="chat-time">${msg}</span>`}</div>`;
+  return html`<div class="chat-ctl"><button type="button" class="chat-cbtn chat-cancel" disabled=${off} onClick=${() => go("cancel")}>Cancel</button>${x.last && !x.now ? html`<button type="button" class="chat-cbtn chat-now" title="Skips the wait after the turn ends, but does not interrupt the turn." disabled=${off} onClick=${() => go("now")}>${x.all ? "Send all now" : "Send now"}</button>` : null}${msg && html`<span class="chat-time">${msg}</span>`}</div>`;
 }
 // A failed or cancelled send (chat-multiline-send-fails U2): Edit puts its text (and images) back in the member's box;
 // Dismiss files `chat-dismiss`, after which the loop leaves the send out of GET api/chat, on every device.
@@ -3226,7 +3228,7 @@ function chatRows(turns, sends) {
   // the later send that takes it (the earlier one scrolled out with its turn).
   const pair = new Map();
   const order = sends.map((x, k) => [x, k]).sort((p, q) => ((q[0].at ?? 0) - (p[0].at ?? 0)) || (q[1] - p[1])), left = new Set();
-  const delivered = (x) => x.state === "sent" || x.state === "turn started" || x.state === "not taken" || x.state === "typing";
+  const delivered = (x) => x.state === "sent" || x.state === "turn started" || x.state === "not taken" || x.state === "typing" || x.state === "added to turn" || x.state === "taken";
   const typedAt = (x) => x.done_at ?? x.at;
   const byId = new Map(sends.map((x) => [x.id, x]));
   for (const [x] of order) {
@@ -3738,17 +3740,30 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
     attach(got);
   };
   const dragHas = (e) => Array.from((e.dataTransfer && e.dataTransfer.types) || []).includes("Files");
-  const send = async () => {
+  // Add to turn (message-delivery-status-mismatch U2): the one Send button steps up while a Claude member on Orca works and a chat
+  // of it still waits. Enter never does; a live send is always a click.
+  const waiting = data && Array.isArray(data.sends) ? data.sends.filter((x) => x.state === "queued") : [];
+  const addToTurn = !!(data && data.working && data.live_ok && waiting.length);
+  const send = async (live) => {
     const t = chatText(text);
     const wt = shown.wt, to = wt;   // the member this line is for (shadows the opening member)
     const ids = heldOf(to).map((f) => f.id);
+    const asLive = live === true && addToTurn;
+    if (asLive && !t && !ids.length) {   // nothing new to say: put the waiting messages into the turn
+      if (busy === to) return;
+      setBusy(to); setErr("");
+      try { await post("api/chat-live", { project, id: waiting[waiting.length - 1].id }); if (cur.current === to) load(); }
+      catch (e) { if (cur.current === to && e.status !== 409) setErr("not sent: " + String(e.message || e)); else if (cur.current === to) load(); }
+      finally { setBusy((v) => (v === to ? "" : v)); }
+      return;
+    }
     if ((!t && !ids.length) || busy === to || uploading) return;
     const n = chatCount(text);
     if (n > CHAT_MAX) { setErr("not sent: " + n + " characters, the limit is " + CHAT_MAX); return; }   // the text stays in the box
     const raw = text;   // the box as it was sent
     setBusy(to); setErr("");
     try {
-      await post("api/chat", ids.length ? { project, topic, wt, text: t, files: ids } : { project, topic, wt, text: t });
+      await post("api/chat", { project, topic, wt, text: t, ...(ids.length ? { files: ids } : {}), ...(asLive ? { live: true } : {}) });
       // Only what was sent leaves: text typed and images attached while the post was pending stay. An edit to the sent text keeps it all.
       const now = cur.current === to && input.current ? String(input.current.value) : String(chatDraft(project, topic, to).text || "");
       const rest = now.startsWith(raw) ? now.slice(raw.length) : now;
@@ -4013,7 +4028,7 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
             <button type="button" class="btn chat-round chat-attach" title="Attach pictures, text files or PDFs (up to 4) — sent as they are, not checked for secrets" aria-label="Attach files" onClick=${() => pick.current && pick.current.click()}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9"/></svg></button>${scr && html`<button type="button" class="btn chat-round chat-scrtog" aria-label=${showScreen ? "Back to the chat" : "Show the live screen"} title=${showScreen ? "Back to the chat" : "Show the live screen"} onClick=${() => setScreenOn(!showScreen)}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${showScreen ? "M21 11.5a8.4 8.4 0 0 1-12.2 7.5L3 21l2-5.8A8.4 8.4 0 1 1 21 11.5z" : "M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM12 17v4M8 21h8"}/></svg></button>`}<span class="sp"></span>
             <span class=${"chat-left" + (left < 100 ? " low" : "")}>${left < 0 ? `${-left} over` : `${left} left`}</span>
             ${data && data.working && html`<button type="button" class="btn chat-round chat-stop" title="Press Esc: stops a working agent, closes a menu" aria-label="Stop" disabled=${pressing === shown.wt} onClick=${() => press(["Escape"], "Esc")}>■</button>`}
-            <button class="btn pri chat-round chat-send" aria-label="Send" title=${busy === shown.wt ? "Sending…" : uploading ? "Uploading…" : "Send"} disabled=${busy === shown.wt || uploading || (!chatText(text) && !files.length)} onClick=${send}>${busy === shown.wt || uploading ? "…" : "↑"}</button>
+            <button class="btn pri chat-round chat-send" aria-label=${addToTurn ? "Add to turn" : "Send"} title=${busy === shown.wt ? "Sending…" : uploading ? "Uploading…" : addToTurn ? "Add to turn: the waiting messages go into the running turn. The agent reads them between two steps and is not stopped. Enter sends as usual." : "Send"} disabled=${busy === shown.wt || uploading || (!addToTurn && !chatText(text) && !files.length)} onClick=${() => send(true)}>${busy === shown.wt || uploading ? "…" : addToTurn ? "↳" : "↑"}</button>
           </div>
         </div>
         ${err && html`<span class="err">${err}</span>`}${note && html`<span class="info">${note}</span>`}
