@@ -556,7 +556,7 @@ The loop also reads the `DS_SWEEP_*` settings listed below under their compatibi
 | `DS_TOKEN_DAYS` | Days of session logs token scans cover | 7 |
 | `DS_SWEEP_SPAWN_GRACE_MIN` | Minutes after spawn during which the loop never reports a member dead or exited | 5 |
 | `DS_SWEEP_SILENT_MIN` | Minutes quiet before the loop pokes an agent with unread messages; also the usage-limit quiet threshold | 10 |
-| `DS_SWEEP_HUNG_MIN` | Minutes without output before the loop reports a worktree hung | 30 (a member whose command is still running waits `long_step_min` more) |
+| `DS_SWEEP_HUNG_MIN` | Minutes without output before the loop reports a worktree hung | 30 (a member whose command is still running waits `long_step_min` more; one whose only open job is a background `lavish-axi poll` waiting on the operator is never hung) |
 | `DS_SWEEP_GONE_MIN` | Minutes every process walk may find no agent in a member's worktree, while Orca still reads it working, before the loop reads it gone and restarts it (limits `gone_min`) | 3 |
 | `DS_SWEEP_RECHECK_MIN` | Minutes between liveness pokes and before checking restart or usage-limit recovery | 5 |
 | `DS_SWEEP_REBREAK_MIN` | Window in which a second break stops the loop from restarting a member automatically | 30 |
