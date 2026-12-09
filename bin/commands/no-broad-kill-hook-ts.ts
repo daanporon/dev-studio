@@ -1,13 +1,17 @@
 // no-broad-kill-hook-ts.ts — bin/hooks/no-broad-kill-hook.sh, ported (U274): the PreToolUse guard (matcher
-// Bash) that blocks host-wide process kills from a role terminal. The shell hook runs it (U193: the only body).
+// Bash) that blocks, from a role terminal, host-wide process kills and skipping git hooks (--no-verify,
+// commit -n, a core.hooksPath override). The shell hook runs it (U193: the only body).
 // Same stdin, same block/allow result, reason text and exit codes (2 to block, 0 to allow),
 // and it fails open: input it does not understand exits 0.
 import { writeErr } from "../lib/shared";
 
-export const help = "no-broad-kill-hook-ts — the kill guard PreToolUse hook (bin/hooks/no-broad-kill-hook.sh); hook JSON on stdin";
+export const help = "no-broad-kill-hook-ts — the kill and git-hook-skip guard PreToolUse hook (bin/hooks/no-broad-kill-hook.sh); hook JSON on stdin";
 
 const reason = (name: string): string =>
   `Blocked: host-wide process kill (${name}) — every squad shares this host, so pkill/killall (or kill fed by pgrep/pidof) can take down other Builders' work. Stop only processes you started: ds stop-mine <pattern> [--dry-run] (scope: your worktree), or kill <PID> for a PID you recorded.`;
+
+const skipReason = (what: string): string =>
+  `Blocked: skipping git hooks (${what}) — the hooks are this project's checks. Fix what the hook reports, or ask your Lead; the operator can run the command themselves.`;
 
 /** `jq -r '<path> // empty'` over one value: a string as is, null/false/missing as "", anything else as jq prints it. */
 function jqRawOrEmpty(v: unknown): string {
@@ -18,12 +22,18 @@ function jqRawOrEmpty(v: unknown): string {
 
 /** The shell body's split_segments: quote-aware shell segments, one per line. Single-quoted text is
  *  dropped, double quotes become blanks, $(…) and backticks stay inline as " $( ". */
-function splitSegments(cmd: string): string[] {
+function splitSegments(cmd: string, keepQuoted = false): string[] {
   const out: string[] = [];
   let inS = false, inD = false, seg = "", depth = 0;
   const line = cmd + "\n";
   for (let i = 0; i < line.length; i++) {
     const c = line[i], nxt = line[i + 1] ?? "";
+    if (keepQuoted) { // a quoted word stays one word with its quotes removed: "--no-verify" is --no-verify
+      if (inS) { if (c === "'") inS = false; else seg += c === " " || c === "\t" ? "\u0001" : c; continue; }
+      if (c === "'" && !inD) { inS = true; if (nxt === "'") seg += "\u0002"; continue; }
+      if (c === '"') { inD = !inD; if (inD && nxt === '"') seg += "\u0002"; continue; }
+      if (inD && c !== "$" && c !== "`") { seg += c === " " || c === "\t" ? "\u0001" : c; continue; }
+    }
     if (inS) { if (c === "'") inS = false; continue; }
     if (c === "'" && !inD) { inS = true; continue; }
     if (c === '"') { inD = !inD; seg += " "; continue; }
@@ -77,6 +87,47 @@ function blockedName(cmd: string): string | null {
   return null;
 }
 
+const GIT_HOOKED = new Set(["commit", "push", "merge", "rebase", "am", "cherry-pick", "revert"]);
+
+/** What makes `cmd` skip git hooks (outside quotes), or null when it is allowed. */
+function blockedHookSkip(cmd: string): string | null {
+  for (const seg of splitSegments(cmd, true)) {
+    const t = seg.split(/[ \t\n]+/).filter((f) => f !== "");
+    while (t.length && (t[0] === "sudo" || t[0] === "command" || t[0] === "builtin" || /^[A-Za-z_][A-Za-z0-9_]*=/.test(t[0]))) t.shift();
+    if (!t.length || t[0].slice(t[0].lastIndexOf("/") + 1) !== "git") continue;
+    let i = 1;
+    for (; i < t.length && t[i].startsWith("-"); i++) { // git options before the subcommand
+      if (t[i] === "-C" || t[i] === "--git-dir" || t[i] === "--work-tree" || t[i] === "--namespace") i++;
+      else if (t[i] === "-c") {
+        const kv = t[++i] ?? "";
+        if (/^core\.hookspath(=|$)/i.test(kv)) return "git -c core.hooksPath";
+      } else if (/^-c.+/.test(t[i]) && /^-ccore\.hookspath/i.test(t[i])) return "git -c core.hooksPath";
+    }
+    const sub = t[i];
+    if (!sub) continue;
+    const args = t.slice(i + 1);
+    if (GIT_HOOKED.has(sub)) {
+      if (args.includes("--no-verify")) return `git ${sub} --no-verify`;
+      if (sub === "commit") {
+        for (let j = 0; j < args.length; j++) {
+          const a = args[j];
+          if (a === "--") break;
+          if (a === "-m" || a === "-F" || a === "-C" || a === "-c" || a === "--message") { j++; continue; }
+          if (!/^-[A-Za-z]+$/.test(a)) continue;
+          for (const ch of a.slice(1)) {
+            if (ch === "n") return "git commit -n";
+            if ("mFCctSu".includes(ch)) break; // the rest of the cluster is that option's value
+          }
+        }
+      }
+    } else if (sub === "config") {
+      const k = args.findIndex((a) => a.toLowerCase() === "core.hookspath");
+      if (k >= 0 && args[k + 1] !== undefined && !args[k + 1].startsWith("-")) return "git config core.hooksPath";
+    }
+  }
+  return null;
+}
+
 export async function run(_argv: string[]): Promise<number> {
   let payload = "";
   try { payload = await Bun.stdin.text(); } catch { return 0; }
@@ -90,7 +141,8 @@ export async function run(_argv: string[]): Promise<number> {
   const cmd = jqRawOrEmpty((input as Record<string, unknown> | null | undefined)?.command).replace(/\n+$/, "");
   if (!cmd) return 0;
   const name = blockedName(cmd);
-  if (name === null) return 0;
-  writeErr(reason(name) + "\n");
-  return 2;
+  if (name !== null) { writeErr(reason(name) + "\n"); return 2; }
+  const skip = blockedHookSkip(cmd);
+  if (skip !== null) { writeErr(skipReason(skip) + "\n"); return 2; }
+  return 0;
 }

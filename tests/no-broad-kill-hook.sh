@@ -59,6 +59,21 @@ for p in 'not json' '' '[1,2]' '{"tool_name":"Read","tool_input":{"command":"x"}
   both "$p" "$p"; eq "fails open on junk: $p" "$RC" "0"
 done
 
+# Skipping git hooks: blocked with the hook-skip reason, and the look-alikes allowed.
+for c in 'git commit --no-verify -m x' 'git commit -nm x' 'git push --no-verify' 'git -c core.hooksPath=/dev/null commit' \
+  'git config core.hooksPath x' 'git config --local core.hooksPath x' 'git -C /x commit -a --no-verify' 'FOO=1 git rebase --no-verify main' \
+  'git commit -m x -n' 'git merge --no-verify topic' 'git config --global core.hooksPath /dev/null' 'echo a && git push origin x --no-verify' \
+  'git commit "--no-verify" -m x' "git commit '--no-verify'" 'git "-c" core.hooksPath=x commit' 'git config "core.hooksPath" x' 'git config core.hooksPath ""' \
+  'git -ccore.hooksPath=x commit' 'sudo git push --no-verify' '/usr/bin/git commit --no-verify' 'git cherry-pick --no-verify x' 'git am --no-verify' 'git revert --no-verify x' \
+  'git commit -an' 'git -C x -c CORE.HOOKSPATH=y commit' 'git commit -m a -nm b'; do
+  r="$(run "$c")"; eq "hook skip blocked: $c" "${r%% *}" "2"
+  eq "hook skip reason: $c" "$(printf '%s' "$r" | grep -c 'skipping git hooks')" "1"
+done
+for c in 'git commit -m "use --no-verify"' 'git config --get core.hooksPath' 'git config core.hooksPath' 'git log -n 5' 'echo --no-verify' \
+  'git commit -m x' 'git commit -am "n"' 'git push origin main' 'git push -n' 'git status -n' 'git commit -m -n' 'git commit -- -n' 'git commit -m "a -n"' "git commit -m 'git -c core.hooksPath=x'"; do
+  eq "hook skip allowed: $c" "$(run "$c")" "0 "
+done
+
 # The wrapper: it execs bin/ds no-broad-kill-hook-ts with DS_ROOT and passes stdin and the exit code on.
 mkdir -p "$TMP/co/bin/hooks"
 cp "$HOOK" "$TMP/co/bin/hooks/"
