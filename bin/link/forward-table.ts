@@ -158,6 +158,8 @@ export function checkCall(s: Store, host: string, call: Call): Checked {
   } else if (cmd === "notes-ts") {
     const [p, r] = pos;
     if (p !== undefined && (dsLabel(p) !== project || r !== role)) return refuse(`notes from a side host are only ${project} ${role}`);
+    // The shared file belongs to every project: a side host may read it (print), never write it.
+    if (args.includes("--shared") && (pos[2] === "add" || pos[2] === "drop")) return refuse("shared notes are read-only from a side host");
   } else if (cmd === "rules-ts") {
     const [p, r] = pos;
     if (p !== undefined && (dsLabel(p) !== project || r !== role)) return refuse(`rules from a side host are only ${project} ${role}`);

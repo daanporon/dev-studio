@@ -114,6 +114,28 @@ if command -v flock >/dev/null 2>&1; then
   eq "racing drops lose no added note" "$(grep -c -- '- .* r[0-9]* — w$' "$ND/reviewer.md")" "10"
 fi
 
+# Shared notes (--shared): one file per role across projects.
+LB2="zznt2_$$"; SH="$DS_STATE_ROOT/_shared/notes"
+state_root_on_exit 'rm -rf "$DS_STATE_ROOT/$LBL" "$DS_STATE_ROOT/$LB2" "$DS_STATE_ROOT/_shared"'
+eq "path --shared" "$("$N" "$LBL" builder path --shared)" "$SH/builder.md"
+"$N" "$LBL" builder add "use the shared tip" "it helps everywhere" --shared >/dev/null
+out="$("$N" "$LB2" builder print)"
+has "second project sees the shared tip" "$out" "use the shared tip"
+has "shared tip sits under its own header" "$out" "shared across projects"
+has "project print still shows own notes" "$("$N" "$LBL" builder print)" "start devenv before e2e"
+# A shared duplicate is refused with exit 1.
+eq "shared duplicate refused" "$(rc "$N" "$LB2" builder add "  Use the SHARED tip " "again" --shared)" "1"
+eq "shared file kept one line" "$(grep -c '^- ' "$SH/builder.md")" "1"
+# A cross-project duplicate hints on stderr, exits 0 and still adds.
+set +e; err="$("$N" "$LB2" builder add "Start devenv before  e2e" "same tip" 2>&1 >/dev/null)"; r=$?; set -e
+eq "duplicate hint exits 0" "$r" "0"
+has "hint names the other project" "$err" "the same tip is in $LBL — consider --shared"
+has "duplicate still added" "$(cat "$DS_STATE_ROOT/$LB2/notes/builder.md")" "same tip"
+# drop --shared removes only the shared line.
+"$N" "$LBL" builder drop "shared tip" --shared >/dev/null
+eq "shared file emptied" "$(grep -c '^- ' "$SH/builder.md" || true)" "0"
+has "project note survives drop --shared" "$(cat "$ND/builder.md")" "start devenv before e2e"
+
 # gitignored.
 eq "notes path is git-ignored" "$(rc git -C "$ROOT" check-ignore -q "$ROOT/state/$LBL/notes/builder.md")" "0"
 
