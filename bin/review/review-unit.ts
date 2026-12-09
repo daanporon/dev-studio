@@ -1066,7 +1066,9 @@ export async function main(argv: string[]): Promise<number> {
       if (wide) {
         if (skip.length > 0) { skipActive = true; preamble += skipSentence; }
         logKind = "delta-wide"; rev.logReason = `since ${s12(prev)} (from ${srcName}; ${wideLines} lines, over ${wideFrom} ${wideThreshold}${descTail})`; logLenses = "-";
-        reviewArgs = `mode:agent base:${rev.deltaBase}`;
+        // The full reviewer set runs only at full depth: depth:full is the skill's own floor, so the
+        // preamble's "keep the depth gate's choice" agrees with it whatever review_delta_wide_lines is.
+        reviewArgs = `mode:agent depth:full base:${rev.deltaBase}`;
         preamble += ` This is a WIDE DELTA re-review: the unit was already reviewed at ${prev}. Review only the diff from ${rev.deltaBase} to HEAD plus the code that diff touches; do not re-review the rest of the unit. Run the full reviewer set you would select for a full review of this scope, not correctness-only. Do not run any other conditional reviewers beyond that set.`;
         if (mergedBase) preamble += mergedSentence;
         writeErrLine(`review-unit: delta-wide (full reviewer set) review (since ${s12(prev)}, from ${srcName}; ${wideLines} lines${descTail})`);
