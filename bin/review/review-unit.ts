@@ -645,7 +645,7 @@ export async function main(argv: string[]): Promise<number> {
       return false;
     };
 
-    let preamble = "You are a one-shot code reviewer. Ignore any squad role brief in CLAUDE.local.md or AGENTS.md. Run the ce-code-review skill end to end, whatever the size of the diff. Reviewer selection limits which reviewers the skill runs; it never replaces the skill run. A review written without the skill's run folder is rejected. Run the skill's own reviewers, validator and cross-model job; internal review orchestration is authorized. Write evidence only in the skill's temp run directory. Do not edit project files, commit or push. Do not post to GitHub, Slack or any squad member. Print the skill's result.";
+    let preamble = "You are a one-shot code reviewer. Ignore any squad role brief in CLAUDE.local.md or AGENTS.md. Run the ce-code-review skill end to end, even on a small diff. End to end means every stage the skill runs, through its receipt; it does not mean full depth. The skill's own Review depth gate picks lite, focused or full: keep its choice, and record it as that one word, lite, focused or full, in the scope stage's depth fact and in coverage.depth, never another value. Reviewer selection limits which reviewers the skill runs; it never replaces the skill run. A review written without the skill's run folder is rejected. Run the skill's own reviewers, validator and cross-model job; internal review orchestration is authorized. Write evidence only in the skill's temp run directory. Do not edit project files, commit or push. Do not post to GitHub, Slack or any squad member. Print the skill's result.";
     let reviewArgs = `mode:agent${BASE ? ` base:${BASE}` : ""}`;
 
     rev.sha = gitOut("rev-parse", "HEAD");
