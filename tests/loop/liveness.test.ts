@@ -23,7 +23,7 @@ const STUDIO = `${W}ds-fx-studio`, LEAD = `${W}ds-dev-studio-lead-demo`, THINKER
 const B2 = `${W}ds-dev-studio-builder-u2-sqlite-store-migrations-and-demo`; // u2's Builder (dispatched, not in members)
 const B2NAME = "builder-u2-sqlite-store-migrations-and";
 
-type Seen = { state?: string; out?: number; agents?: number; unread?: number; limited?: string | null; said?: string; terminals?: string[]; tail?: string };
+type Seen = { state?: string; out?: number; since?: number; agents?: number; unread?: number; limited?: string | null; said?: string; terminals?: string[]; tail?: string };
 const temps: string[] = [], stores: Store[] = [];
 const readHead = builderHead.read;
 afterEach(() => {
@@ -75,7 +75,7 @@ function setup() {
     c.store.db.run("UPDATE observed_workers SET gone_at = ? WHERE project = ?", [c.now, c.project]);
     c.store.db.run("UPDATE observed_terminals SET gone_at = ? WHERE project = ?", [c.now, c.project]);
     for (const [wt, w] of world) {
-      c.store.upsert("observed_workers", { project: c.project, wt }, { state: w.state ?? "idle", last_output_at: w.out ?? null, unread: w.unread ?? 0,
+      c.store.upsert("observed_workers", { project: c.project, wt }, { state: w.state ?? "idle", last_output_at: w.out ?? null, since: w.since ?? null, unread: w.unread ?? 0,
         limited: w.limited ?? null, said: w.said ?? null, tail: w.tail ?? null, observed_at: c.now, gone_at: null });
       mail(wt, w.unread ?? 0, c.now);
       c.store.upsert("observed_worktrees", { project: c.project, wt }, { doc: { agents: w.agents ?? 1 }, observed_at: c.now, gone_at: null });
@@ -332,6 +332,27 @@ describe("leadVerdict: the board's read of a Lead agrees with the reconciler", (
     await t.tick(T);
     expect(verdict(t, T)).toEqual({ verdict: "hung", since: T - 35 * MIN });
     expect(verdict(t, T - 10 * MIN)).toBeNull();
+  });
+  test("u3: turned working a moment ago after a long idle: not hung; hung HUNG_MIN after it turned working", async () => {
+    const t = setup();
+    t.world.set(LEAD, { state: "working", out: T - 35 * MIN, since: T - 3 });
+    await t.tick(T);
+    expect(verdict(t, T)).toBeNull();
+    expect(verdict(t, T - 3 + 30 * MIN)).toEqual({ verdict: "hung", since: T - 3 });
+  });
+  test("u3: a message typed into it a moment ago: not hung; hung HUNG_MIN after it", async () => {
+    const t = setup();
+    t.world.set(LEAD, { state: "working", out: T - 35 * MIN, since: T - 35 * MIN });
+    t.s.db.run("INSERT INTO deliveries (project, squad, member, kind, text, tries, state, at) VALUES ('fx', 'demo', ?, 'poke', 'hi', 1, 'verified', ?)", [LEAD, T - 3]);
+    await t.tick(T);
+    expect(verdict(t, T)).toBeNull();
+    expect(verdict(t, T - 3 + 30 * MIN)).toEqual({ verdict: "hung", since: T - 3 });
+  });
+  test("u3: working 35 min with no output, no recent state change or delivery: still hung", async () => {
+    const t = setup();
+    t.world.set(LEAD, { state: "working", out: T - 35 * MIN, since: T - 35 * MIN });
+    await t.tick(T);
+    expect(verdict(t, T)).toEqual({ verdict: "hung", since: T - 35 * MIN });
   });
 });
 

@@ -664,7 +664,7 @@ units from the squad state's `units[]`, each with a live status: `✓ done`,
 yet). The two warning states are the dropped-handoff failures made impossible to
 miss. The web board flags Lead trouble under the squad's Phase pill and the text board marks it, only when
 the loop's own liveness check says it is stuck, never for being idle: `⚠LEAD-NOT-RESPONDING(Nm)` (idle with Run mail unread for `DS_SWEEP_SILENT_MIN`, 10 minutes; the loop pokes it
-twice and then asks for a restart), `⚠LEAD-HUNG(Nm)` (working with no output for `DS_SWEEP_HUNG_MIN`, 30 minutes, no long
+twice and then asks for a restart), `⚠LEAD-HUNG(Nm)` (working with no output for `DS_SWEEP_HUNG_MIN`, 30 minutes, counted from the latest of its last output, when it last turned working, or from the newest message typed into it, no long
 step open, and its last turn neither ended nor stopped with Esc) and `⚠LEAD-UNREACHABLE` (Run mail the loop cannot deliver to it). The web board shows the
 same words in a red flag (`Lead hung 34m`); it also flags a Lead that is gone (red) or paused while its squad
 is not (amber). A Lead that is idle with nothing waiting shows nothing however long it has been idle.
