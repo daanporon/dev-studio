@@ -65,21 +65,29 @@ const runStages = (d: string): { stage: string; ended: boolean } => {
   return { stage, ended };
 };
 
+/** U25: is run folder `n` this engine call's? Its metadata names HEAD `head`; or, with no metadata
+ *  yet (the skill writes it last), `heard` (the call's transcript) names the folder. The run root
+ *  is shared by every worktree: another one's review under way has no metadata either, and its
+ *  folder is not in this call's transcript. */
+function ownRun(d: string, n: string, head: string, heard: string): boolean {
+  const h = runHead(d);
+  return h ? !head || h === head : heard.includes(n);
+}
+
 /** U2: did the reviewer leave the skill part-way and write its own result? Against `before` (the
  *  folders when the call started): a new skill folder whose stage log never ended, a new folder
- *  outside the skill's name shape, or an older folder whose review.json changed. A folder whose
- *  metadata names another HEAD is another worktree's review and is skipped. `folder` is the
- *  hand-made or rewritten folder when there is one, else the stalled one; `stage` is where the
- *  stalled skill run stopped ("none" when no skill run of this call started). */
-export function leftSkill(runs: string, before: RunSnap, head: string): { stage: string; folder: string } | null {
+ *  outside the skill's name shape, or an older folder whose review.json changed. Only this call's
+ *  folders count (ownRun): another worktree's review is skipped. `folder` is the hand-made or
+ *  rewritten folder when there is one, else the stalled one; `stage` is where the stalled skill
+ *  run stopped ("none" when no skill run of this call started). */
+export function leftSkill(runs: string, before: RunSnap, head: string, heard: string): { stage: string; folder: string } | null {
   let stalled = "", stage = "none", own = "";
   for (const n of runNames(runs)) {
     const d = join(runs, n);
     if (!isDir(d)) continue;
     const was = before.get(n);
     if (was !== undefined && (was === "" || reviewStamp(d) === was)) continue; // older and untouched
-    const h = runHead(d);
-    if (h && head && h !== head) continue;
+    if (!ownRun(d, n, head, heard)) continue;
     if (was === undefined && SKILL_RUN_RE.test(n)) {
       const s = runStages(d);
       if (!s.ended && !stalled) { stalled = d; stage = s.stage; }
@@ -595,6 +603,8 @@ export async function main(argv: string[]): Promise<number> {
     const runsDir = (): string => `${process.env.REVIEW_UNIT_SCRATCH_ROOT || skillRunRoot()}/ce-code-review`;
     // U2: the run folders as the engine call starts; a folder already there is never this call's run.
     let snap: RunSnap = new Map();
+    // U25: what the engine call wrote (its transcript and answer): it names the run folders it made.
+    let heard = "";
     const findRun = (): boolean => {
       runDir = ""; foundAny = false; rev.foundRunDir = "";
       const runs = runsDir();
@@ -605,10 +615,12 @@ export async function main(argv: string[]): Promise<number> {
         // U2: only a folder the skill made in this call (its name shape) is a run; a hand-made one
         // is the reviewer leaving the skill, which leftSkill names.
         if (snap.has(n) || !SKILL_RUN_RE.test(n) || !newer(d, marker)) continue;
-        foundAny = true;
         const meta = readText(`${d}/metadata.json`);
         let hs = "";
         if (meta !== null) for (const v of parseStream(meta).values) { try { const x = get(v, "head_sha"); if (typeof x === "string" && truthy(x)) hs = hs ? `${hs}\n${x}` : x; } catch { /* next */ } }
+        // U25: a folder with no metadata yet may be another worktree's review under way: it is a
+        // run of this call only when the call's transcript names it.
+        if (hs || heard.includes(n)) foundAny = true;
         if (!shaMatches(rev, hs)) continue;
         if (!jqELast(`${d}/metadata.json`, (v) => { const b = alt(() => get(v, "branch"), ""); return typeof b === "string" && sameBranch(b, rev.branch); })) continue;
         if (!reviewJson(`${d}/review.json`)) continue;
@@ -1177,7 +1189,8 @@ export async function main(argv: string[]): Promise<number> {
     };
     const runReview = async (eng: string, selected: string, reasoning: string): Promise<number> => {
       writeOk(rev.out, ""); writeOk(errFile, "");
-      snap = runSnap(runsDir());
+      snap = runSnap(runsDir()); heard = "";
+      const hear = (...files: string[]): void => { heard = files.map((f) => readText(f) ?? "").join("\n"); };
       process.env.CROSS_MODEL_PEERS = peers(eng);
       if (eng === "claude") {
         skillCopy = `${claudeCfg()}/plugins (ce-code-review)`;
@@ -1187,6 +1200,7 @@ export async function main(argv: string[]): Promise<number> {
         const code = await runEngine(["claude", ...opts, "--setting-sources", "user,project", "--append-system-prompt", preamble,
           "--permission-mode", "bypassPermissions", "--output-format", "stream-json", "--verbose",
           "-p", `/compound-engineering:ce-code-review ${reviewArgs}`], stream, errFile);
+        hear(stream, errFile);
         writeOk(rev.out, streamText(stream)); rmF(stream);
         return code;
       }
@@ -1194,14 +1208,18 @@ export async function main(argv: string[]): Promise<number> {
         skillCopy = `${process.env.CODEX_HOME || `${home}/.codex`} (ce-code-review via ~/.agents/skills or plugins)`;
         if (isFile(`${home}/.agents/skills/ce-code-review/SKILL.md`)) skillCopy = realpathF(`${home}/.agents/skills/ce-code-review`);
         const opts = ["--model", selected, ...(reasoning ? ["--config", `model_reasoning_effort=${reasoning}`] : [])];
-        return runEngine(["codex", "--dangerously-bypass-approvals-and-sandbox", "exec", ...opts, "--output-last-message", rev.out,
+        const code = await runEngine(["codex", "--dangerously-bypass-approvals-and-sandbox", "exec", ...opts, "--output-last-message", rev.out,
           `${preamble} Run the ce-code-review skill with arguments: ${reviewArgs}`], log, null);
+        hear(log, rev.out);
+        return code;
       }
       if (eng === "muse") {
         skillCopy = `${process.env.XDG_CONFIG_HOME || `${home}/.config`}/muse/skills/ce-code-review`;
         const opts = reasoning ? ["--reasoning-effort", reasoning] : [];
-        return runEngine(["muse", "exec", "--yolo", "--disable-approval", "--disable-sandbox", "--model", selected, "--workspace", pwdL(), ...opts,
+        const code = await runEngine(["muse", "exec", "--yolo", "--disable-approval", "--disable-sandbox", "--model", selected, "--workspace", pwdL(), ...opts,
           `${preamble} Run the ce-code-review skill with arguments: ${reviewArgs}`], rev.out, errFile);
+        hear(rev.out, errFile);
+        return code;
       }
       return 0;
     };
@@ -1245,6 +1263,10 @@ export async function main(argv: string[]): Promise<number> {
       if (clean && (headNow !== rev.sha || !treeClean())) clean = false;
       countable = true;
       let ready = false, offScript = false;
+      // U25: HEAD moved before the skill read it (a pull mid-review): no run names the HEAD the review
+      // started on, and that is the Builder's own cause, not a reviewer leaving the skill.
+      let movedTo = "";
+      const headMoved = (): boolean => { const h = gitOut("rev-parse", "HEAD"); if (rev.sha && h !== rev.sha) movedTo = h || "none"; return Boolean(movedTo); };
       // U2: one model step up for the retry of a run that left the skill: builder-review (its
       // first usable agent) for a run that started on builder-review-standard, else the same row.
       const stepUp = (): string => {
@@ -1258,8 +1280,8 @@ export async function main(argv: string[]): Promise<number> {
         return ` (${rowName} has no usable agent: staying on ${engine})`;
       };
       if (findRun()) ready = true;
-      else {
-        const left = leftSkill(runsDir(), snap, rev.sha);
+      else if (!headMoved()) {
+        const left = leftSkill(runsDir(), snap, rev.sha, heard);
         if (left || !foundAny) {
           if (left) {
             writeErrLine(`review-unit: the reviewer left ce-code-review at stage ${left.stage} and wrote its own result (${left.folder}) — retrying once in a fresh session${stepUp()}`);
@@ -1276,16 +1298,20 @@ export async function main(argv: string[]): Promise<number> {
           if (rc === 0 && findRun()) {
             ready = true;
             rev.logReason = `${rev.logReason ? `${rev.logReason}; ` : ""}retried: ${left ? "left the skill" : "answered without a skill run"}`;
-          } else if (rc === 0) {
+          } else if (rc === 0 && !headMoved()) {
             // Off-script again counts toward the off-script stop; any other miss stays a tooling one.
-            const again = leftSkill(runsDir(), snap, rev.sha);
+            const again = leftSkill(runsDir(), snap, rev.sha, heard);
             if (again) rev.proofError = `reviewer left ce-code-review at stage ${again.stage} and wrote its own result (${again.folder}), after one retry`;
             else if (!foundAny) rev.proofError = `reviewer answered without running ce-code-review (no run folder for HEAD ${rev.sha} since ${callStarted}, after one stricter retry)`;
             offScript = Boolean(again) || !foundAny;
           }
         }
       }
-      if (!ready && rc === 0) {
+      if (!ready && rc === 0 && movedTo) {
+        countable = false;
+        rev.proofError = "HEAD changed during the review";
+        writeErrLine(`review-unit: HEAD changed during the review (${rev.sha.slice(0, 8)} → ${movedTo.slice(0, 8)}) before the skill read it, so no run reviewed ${rev.sha.slice(0, 8)} — no receipt written; re-run review-unit.sh`);
+      } else if (!ready && rc === 0) {
         stopRecord(offScript ? "off-script" : "tooling");
         writeErrLine(`review-unit: ${rev.proofError} — no receipt written (${stopNote})`);
       } else if (ready && !proofMatches(rev)) {

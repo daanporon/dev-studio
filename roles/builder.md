@@ -87,7 +87,7 @@ board, "the orchestrator" or the ticket writer is your squad's Thinker, your "fi
      missing for your config dir — raise the printed repair to the Lead, don't retry; 4 = it ran but
      left no receipt (including failed artifact proof, dirty tree, moved HEAD or no report) — for a
      proof failure run again only while stderr says failures are left before reviews stop;
-     a dirty tree or moved HEAD is yours — fix it and run again; failed proof can never be re-stamped.
+     a dirty tree or moved HEAD (a pull or commit while it runs) is yours — fix it and run again; failed proof can never be re-stamped.
      6 = reviews stopped (2 tooling failures in a row, or 3 where the reviewer left the skill): stop
      and tell the Lead, never retry. (Lead: pass
      `review-unit.sh <project> <base> --retry "<reason>"` only after the cause is fixed or the
