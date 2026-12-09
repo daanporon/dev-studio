@@ -11,6 +11,7 @@
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { run as runCmd } from "../lib/shared";
+import { weakenedFacts } from "../lib/weakened";
 
 export type Facts = Record<string, unknown>;
 /** The most facts one call carries, as JSON. */
@@ -25,6 +26,8 @@ export type FinishFacts = {
   ancestor: boolean | null;     // the receipt's sha is on HEAD's history (null: no receipt sha)
   since: string | null;         // commits from the receipt's sha to HEAD
   short: string | null;         // the receipt's sha, short
+  weak: string[] | null;        // file:line hits of a weakened test, lint or type check vs origin's default branch (null: no base)
+  weak_in_commits: boolean;     // a commit message on the branch names the Weakened checks section
 };
 
 const chomp = (s: string) => s.replace(/\n+$/, "");
@@ -47,7 +50,9 @@ export async function finishFacts(cwd?: string): Promise<FinishFacts> {
     if (ancestor) since = await git(["rev-list", "--count", `${rsha}..HEAD`], cwd);
     short = await git(["rev-parse", "--short", rsha], cwd);
   }
-  return { branch, head, receipt, origin_head, ancestor, since, short };
+  const base = origin_head && (await git(["rev-parse", "--verify", "-q", origin_head], cwd)) ? origin_head : null;
+  const w = await weakenedFacts(base, cwd);
+  return { branch, head, receipt, origin_head, ancestor, since, short, weak: w.hits, weak_in_commits: w.in_commits };
 }
 
 const TOOL_ID = /^[A-Za-z0-9_-]{0,200}$/;
@@ -57,6 +62,8 @@ const CHECKS: Record<string, (f: Facts) => string | null> = {
   "finish-unit-ts": (f) => {
     for (const k of ["branch", "head", "receipt", "origin_head", "since", "short"]) if (!strOrNull(f[k])) return `${k} is not a short string or null`;
     if (!(f.ancestor === null || typeof f.ancestor === "boolean")) return "ancestor is not a boolean or null";
+    if (!(f.weak === null || f.weak === undefined || (Array.isArray(f.weak) && f.weak.length <= 40 && f.weak.every((h) => typeof h === "string" && h.length <= 400)))) return "weak is not a short list of strings or null";
+    if (!(f.weak_in_commits === undefined || typeof f.weak_in_commits === "boolean")) return "weak_in_commits is not a boolean";
     return null;
   },
   "watch-ts": (f) => (f.instr === null || f.instr === "changed" || f.instr === "unchanged" ? null : "instr is not changed, unchanged or null"),
