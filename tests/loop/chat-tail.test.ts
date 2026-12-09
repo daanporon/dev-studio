@@ -465,6 +465,67 @@ describe("history across sessions and gone blips (chat-duplicate-messages-glitch
   });
 });
 
+describe("the chat only moves forward to a newer session (chat-duplicate-messages-glitch U4)", () => {
+  const resets = (f: Fx) => (f.s.db.query("SELECT payload FROM events WHERE kind = 'chat_reset' ORDER BY id").all() as { payload: string }[]).map((e) => JSON.parse(e.payload));
+  const texts = (f: Fx) => turns(f, f.claudeWt).map((t) => t.text);
+  const pick = (f: Fx, path: string, now: number) => {
+    f.s.upsert("observed_transcripts", { path }, { project: P, wt: f.claudeWt, mtime: now, size: statSync(path).size, entrypoint: "cli", observed_at: now });
+    for (const r of f.s.db.query("SELECT path, mtime FROM observed_transcripts WHERE wt = ? AND path != ?").all(f.claudeWt, path) as { path: string; mtime: number }[]) if (r.mtime >= now) f.s.upsert("observed_transcripts", { path: r.path }, { mtime: now - 1 });
+  };
+  const tsOf = (m: number) => `2026-11-18T11:${String(m).padStart(2, "0")}:00Z`;
+
+  test("A, B, A, B with both growing: one marker, each turn once, one chat_reset", () => {
+    const f = setup();
+    const A = join(f.d, "a.jsonl"), B = join(f.d, "b.jsonl");
+    writeFileSync(A, userLine("a1", tsOf(0))); writeFileSync(B, userLine("b1", tsOf(21)));
+    f.s.upsert("observed_transcripts", { path: f.claudePath }, { mtime: 1 });
+    pick(f, A, T); tick(f, T);
+    expect(texts(f)).toEqual(["a1"]);
+    pick(f, B, T + 10); tick(f, T + 10);
+    expect(row(f, f.claudeWt).path).toBe(B);
+    appendFileSync(A, userLine("a2", tsOf(22))); pick(f, A, T + 20); tick(f, T + 20);
+    expect(row(f, f.claudeWt).path).toBe(B);       // A started first: never replaces B
+    appendFileSync(B, userLine("b2", tsOf(23))); pick(f, B, T + 30); tick(f, T + 30);
+    appendFileSync(A, userLine("a3", tsOf(24))); pick(f, A, T + 40); tick(f, T + 40);
+    appendFileSync(B, userLine("b3", tsOf(25))); pick(f, B, T + 50); tick(f, T + 50);
+    expect(texts(f)).toEqual(["a1", "new session", "b1", "b2", "b3"]);
+    expect(resets(f)).toEqual([{ reason: "new-session", from: "a.jsonl", to: "b.jsonl", kept: 1 }]);
+  });
+
+  test("a followed file keeps being read from read_to when a never-newer file is picked", () => {
+    const f = setup();
+    const A = join(f.d, "a.jsonl"), B = join(f.d, "b.jsonl");
+    writeFileSync(A, userLine("a1", tsOf(0))); writeFileSync(B, userLine("b1", tsOf(21)));
+    f.s.upsert("observed_transcripts", { path: f.claudePath }, { mtime: 1 });
+    pick(f, B, T); tick(f, T);
+    appendFileSync(B, userLine("b2", tsOf(22)));
+    pick(f, A, T + 10); tick(f, T + 10);            // older start, newer mtime
+    expect(row(f, f.claudeWt).path).toBe(B);
+    expect(texts(f)).toEqual(["b1", "b2"]);
+    expect(resets(f)).toEqual([]);
+  });
+
+  test("a carry drops a new-window turn equal to a carried one", () => {
+    const f = setup(); tick(f);
+    const before = turns(f, f.claudeWt), dup = before.find((t) => t.at != null)!;
+    const B = join(f.d, "b.jsonl");
+    writeFileSync(B, JSON.stringify({ type: "user", message: { role: "user", content: dup.text }, timestamp: new Date(dup.at! * 1000).toISOString() }) + "\n" + userLine("brand new", "2026-11-19T08:00:00Z"));
+    pick(f, B, T + 100); tick(f, T + 100);
+    const ts = turns(f, f.claudeWt);
+    expect(ts.filter((t) => t.text === dup.text && t.at === dup.at)).toHaveLength(1);
+    expect(texts(f).at(-1)).toBe("brand new");
+  });
+
+  test("an unreadable first record falls back to the newer mtime", () => {
+    const f = setup(); tick(f);
+    const B = join(f.d, "b.jsonl");
+    writeFileSync(B, "not json\n" + `${JSON.stringify({ type: "user", message: { role: "user", content: "no stamp" } })}\n`);
+    pick(f, B, T + 100); tick(f, T + 100);
+    expect(row(f, f.claudeWt).path).toBe(B);
+    expect(resets(f).map((r) => r.reason)).toEqual(["new-session"]);
+  });
+});
+
 describe("ended members", () => {
   test("an ended member's row gets gone_at and its turns emptied; it is not deleted", () => {
     const f = setup(); tick(f);
