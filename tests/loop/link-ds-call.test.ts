@@ -224,6 +224,7 @@ describe("refusals", () => {
     expect(why(["journal-ts", "realp", "sq", "builder-u3", "add", "keep", "x", "y"])).toContain("only realp sq builder-u1");
     expect(why(["journal-ts", "realp", "sq", "lead", "briefing"])).toContain("only realp sq builder-u1");
     expect(why(["journal-ts", "otherp", "quiet", "builder-u1", "briefing"])).toContain("only realp sq builder-u1");
+    expect(why(["notes-ts", "realp", "builder", "add", "tip", "why", "--shared"])).toContain("read-only from a side host");
     expect(why(["notes-ts", "realp", "lead", "add", "x", "y"])).toContain("only realp builder");
     expect(why(["notes-ts", "otherp", "builder", "print"])).toContain("only realp builder");
     expect(why(["rules-ts", "realp", "lead", "print"])).toContain("only realp builder");

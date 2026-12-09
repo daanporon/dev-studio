@@ -11,7 +11,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 LBL="zzns_$$"; OTHER="zzno_$$"; SD="$DS_STATE_ROOT/$LBL"
 # shellcheck disable=SC2034  # TMP is read by the exit command below
 TMP="$(mktemp -d)"
-state_root_on_exit 'rm -rf "$SD" "$DS_STATE_ROOT/$OTHER" "$TMP"'
+state_root_on_exit 'rm -rf "$DS_STATE_ROOT/_shared" "$SD" "$DS_STATE_ROOT/$OTHER" "$TMP"'
 mkdir -p "$SD/squads" "$DS_STATE_ROOT/$OTHER"
 printf '{"home_repo":"path:/x"}' > "$SD/dispatcher.json"
 printf '{"lead_wt":"wt_lead","status":"running"}' > "$SD/squads/nt.json"
@@ -47,6 +47,11 @@ has "tester spec carries the write trigger" "$spec" "add a note before you finis
 # The sentence itself: label and role are what the caller passed.
 s="$(ds_notes_note foo lead)"
 has "lead sentence names label and role" "$s" "notes.sh foo lead print"
+
+# The shared tips are named in the spec once the shared file has any.
+hasnt "no shared mention before any shared tip" "$(ds_notes_note foo builder)" "shared across projects"
+"$ROOT/bin/role/notes.sh" "$LBL" builder add "a shared tip" "all projects" --shared >/dev/null
+has "spec mentions shared tips" "$(ds_notes_note foo builder)" "shared across projects"
 
 echo "notes-start: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
