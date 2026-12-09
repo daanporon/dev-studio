@@ -8,6 +8,7 @@ import { open } from "../loop/core/store";
 import { toplevel } from "../loop/squad/exposed";
 import { parseMember, recordFinish, type Member, type Outcome } from "../loop/squad/finish";
 import { workMark } from "../loop/squad/finish-gate";
+import { SECTION_RE } from "../lib/weakened";
 import { factsOf, finishFacts, type FinishFacts } from "../link/split";
 
 export const help = `<state> <unit> [--check | --no-pr | --failed <why>] — end a Builder's unit: record its branch PR and its finish, journal, send worker_done (finish-unit.sh)`;
@@ -54,27 +55,48 @@ export async function run(raw: string[]): Promise<number> {
   }
   const repo: string = st.repo ? String(st.repo) : "";
 
-  let PR = "", prHead = "", verdict = "", br = "", detail = "", reviewNote = "";
+  let PR = "", prHead = "", prBody = "", verdict = "", br = "", detail = "", reviewNote = "";
   const sd = dirname(STATE);
   const label = basename(sd) === "squads" ? basename(dirname(sd)) : "";
   // The worktree's git, read here or, on a side host, by bin/ds there (link/split.ts): main has no worktree.
   const forwarded = factsOf<FinishFacts>();
   const g = forwarded ?? await finishFacts();
+  if (NO_PR && !FAILED && g.weak?.length && !g.weak_in_commits) {
+    // No PR to read: a commit message on the branch carries the section.
+    const list = g.weak.map((h) => `  ${h}`).join("\n");
+    if (CHECK) writeOut(`weakened checks without a 'Weakened checks' line in a commit message:\n${list}\n`);
+    else {
+      writeErr(`finish-unit: this diff weakens a test or a check and no commit message has a 'Weakened checks' line:\n${list}\nAdd a **Weakened checks** line to a commit message that names each one and why, or undo it, then re-run\n`);
+      return 1;
+    }
+  }
   if (!NO_PR) {
     br = g.branch ?? "";
     if (br === "" || br === "HEAD") { writeErr("finish-unit: not on a branch — check out the unit branch first\n"); return 1; }
     if (br === "main" || br === "master") { writeErr(`finish-unit: checked out on '${br}' — check out the unit branch first\n`); return 1; }
     const slug = await repoSlug(repo);
     if (!slug) { writeErr("finish-unit: no GitHub remote found for the squad repo — can't look up the PR\n"); return 1; }
-    const l = await runCmd([...GH, "pr", "list", "--repo", slug, "--head", br, "--state", "all", "--json", "number,state,headRefOid"]);
+    const l = await runCmd([...GH, "pr", "list", "--repo", slug, "--head", br, "--state", "all", "--json", "number,state,headRefOid,body"]);
     try {
       const prs: any[] = JSON.parse(l.out);
       const pick = (state: string) => prs.filter((p) => p.state === state).reduce((m: any, p) => (m === undefined || p.number > m.number ? p : m), undefined);
       const hit = pick("OPEN") ?? pick("MERGED");
       PR = hit?.number !== undefined && hit?.number !== null ? String(hit.number) : "";
       prHead = typeof hit?.headRefOid === "string" ? hit.headRefOid : "";
+      prBody = typeof hit?.body === "string" ? hit.body : "";
     } catch { PR = ""; }
     if (!PR) { writeErr(`finish-unit: no PR for branch '${br}' (repo ${slug}) — push the branch and open the PR first, then re-run\n`); return 1; }
+
+    // A diff that deletes, skips or loosens a test, lint or type check needs its reason in the PR body (roles/builder.md step 3).
+    const hits = g.weak ?? [];
+    if (hits.length && !SECTION_RE.test(prBody) && !g.weak_in_commits) {
+      const list = hits.map((h) => `  ${h}`).join("\n");
+      if (CHECK) writeOut(`PR #${PR}: weakened checks without a 'Weakened checks' section:\n${list}\n`);
+      else {
+        writeErr(`finish-unit: this diff weakens a test or a check and the PR body has no 'Weakened checks' section:\n${list}\nAdd a **Weakened checks** heading or line to the PR body that names each one and why (edit the PR), or undo it, then re-run\n`);
+        return 1;
+      }
+    }
 
     const ph = await prHealthLine(slug, PR, label);
     let reasons = "";

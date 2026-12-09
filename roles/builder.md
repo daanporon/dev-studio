@@ -113,6 +113,11 @@ board, "the orchestrator" or the ticket writer is your squad's Thinker, your "fi
    merge-gating step gets the mode's steps only; `local-only` has no PR, so none apply.
    - **`no-mistakes`**: run that external pipeline as the gate. **`direct-PR`**: push + open PR
      and stop at the PR (the loop pokes you). **`local-only`**: commit, no push.
+   **Do not weaken a check to get green.** Never delete, skip or loosen a test, lint or type check to
+   pass. If you must, list each one under a **Weakened checks** heading in the PR body (a commit message
+   line for `--no-pr`) with why. `finish-unit.sh` scans the diff against the default branch (a deleted test
+   file, an added skip, `eslint-disable`, `@ts-ignore` and the like: `bin/lib/weakened.ts`) and refuses, naming
+   file:line, until that section is there; `--check` only reports. A renamed test file is not flagged.
    **Prove your unit's Done:** run its **Check** from the plan (`conventions/plan-shape.md`,
    move e) and paste the real output in the PR description. A unit whose Check you couldn't
    run, or that failed, is not merge-ready — say why in the PR and tell your Lead.
