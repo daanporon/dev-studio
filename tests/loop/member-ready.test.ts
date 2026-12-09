@@ -287,7 +287,7 @@ describe("memberReady live (Add to turn)", () => {
     // Without live the same member is busy.
     expect(ready(midTurn()).ready).toBe(false);
     // An idle member read since its output is ready as before, not working.
-    expect(live(idle(), {})).toEqual({ ready: false, why: `screen not read in the last ${LIVE_SCREEN_S} s` });
+    expect(live(idle())).toEqual({ ready: false, why: `screen not read in the last ${LIVE_SCREEN_S} s` });
     const s = idle();
     set(s, { tail_at: T - 3 });
     expect(live(s)).toEqual({ ready: true, why: "idle" });

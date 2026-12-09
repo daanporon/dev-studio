@@ -229,12 +229,12 @@ const chat: Fulfiller = {
     const m = studio ? null : memberAt(store, a, wt);
     // Screen noise alone never holds a chat to a Claude member (memberReady's screenNoise); other agents keep the quiet window.
     // Send now (U4): the operator asked to skip the quiet windows only; the screen read, the prompt, picker and earlier-request checks stay.
-    const quietS = row.now === true || row.live === true ? 0 : limitInt(store, a.project, "chat_quiet_s", 10);
-    // Add to turn: only a Claude member on Orca; anyone else waits for the turn, and the why says so.
+    // Add to turn: only a Claude member on Orca; anyone else waits as for a plain chat, and the why says so.
     const offLive = row.live !== true ? null : studio ? "add to turn does not reach the Studio"
       : (m!.agent || "claude") !== "claude" ? `add to turn reaches only a Claude member, not ${m!.agent}`
       : offOrca(store, a.project).wts.has(wt) ? "add to turn reaches only a member on Orca" : null;
     const live = row.live === true && offLive == null;
+    const quietS = row.now === true || live ? 0 : limitInt(store, a.project, "chat_quiet_s", 10);
     const ready = studio ? studioReady(store, a.project, now, quietS, id, "ignore")
       : memberReady(store, a.project, wt, now, { quietS, agent: m!.agent, before: id, screenNoise: "ignore", live });
     if (!ready.ready) {

@@ -914,14 +914,18 @@ describe("Add to turn", () => {
     const id = liveChat(s, "codex");
     await tick(T);
     expect(result(s, id)).toMatchObject({ state: "queued", why: "busy: working · add to turn reaches only a Claude member, not codex" });
+    // Idle but printed 5 s ago: a Codex member keeps the plain chat's quiet window.
+    s.upsert("observed_workers", { project: "fx", wt: B }, { state: "idle", last_output_at: T - 5, tail: "│ ❯ │\n", tail_at: T - 2 });
+    await tick(T + 1);
+    expect(result(s, id).why).toBe("busy: terminal output · add to turn reaches only a Claude member, not codex");
     s.db.run("UPDATE members SET agent = 'claude' WHERE project = 'fx' AND wt = ?", [B]);
     // A started squad's backend is written once (migration 0054): close it to move it, as a respawn would.
     const status = (s.db.query("SELECT status FROM squads WHERE project = 'fx' AND topic = 'demo'").get() as Row).status;
     s.db.run("UPDATE squads SET status = 'closed' WHERE project = 'fx' AND topic = 'demo'");
     s.db.run("UPDATE squads SET backend = 'tmux' WHERE project = 'fx' AND topic = 'demo'");
     s.db.run("UPDATE squads SET status = ? WHERE project = 'fx' AND topic = 'demo'", [status]);
-    midTurn(s, T + 1);
-    await tick(T + 1);
+    midTurn(s, T + 2);
+    await tick(T + 2);
     expect(result(s, id).why).toBe("busy: working · add to turn reaches only a member on Orca");
     expect(typed(orca)).toEqual([]);
   });

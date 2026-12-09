@@ -101,23 +101,23 @@ function verify(ctx: TickCtx): Action[] {
         store.tx(() => { setDelivery(store, id, { state: "verified", settled_at: at }, "delivery_verified", d); chatTaken(store, d); });
         continue;
       }
-      if (paused(store, { project, squad, member }) || at < Number(d.at) + CHAT_TAKE_S || openCalls(store, member)?.foreground) continue;
     } else if (working(store, d)) { setDelivery(store, id, { state: "verified", settled_at: at }, "delivery_verified", d); continue; }
     if (paused(store, { project, squad, member })) continue;
     const tries = Number(d.tries);
     // A board chat (fulfil/chat.ts) is never resent: a second copy would be typed past its ready guard.
-    // It gets CHAT_TAKE_S to start a turn, then the same one alert.
-    if (d.kind === "chat") { if (at < Number(d.at) + CHAT_TAKE_S) continue; }
-    else if (d.kind !== "chat-live" && tries < verifyTries()) {
+    // It gets CHAT_TAKE_S to start a turn (a chat-live one: to be taken, and longer while a foreground call is open),
+    // then the same one alert.
+    const live = d.kind === "chat-live";
+    if (d.kind === "chat" || live) { if (at < Number(d.at) + CHAT_TAKE_S || (live && openCalls(store, member)?.foreground)) continue; }
+    else if (tries < verifyTries()) {
       out.push({ project, squad, member, subject: `deliver:${id}`, kind: "poke", episode: `deliver:${id}#${tries + 1}`, payload: { text: d.text, delivery: id } });
       continue;
     }
     setDelivery(store, id, { state: "escalated", settled_at: at }, "delivery_escalated", d);
-    const live = d.kind === "chat-live", what = live ? "chat" : d.kind;
     out.push({ project, squad, member, subject: `deliver:${id}`, kind: "alert", episode: "escalated",
-      payload: { title: what === "chat" ? "Chat not taken" : "Poke not taken", card: "poke_not_taken", option: "looked at it", why: live ? "the agent never read the chat added to its turn" : "the agent never started on the poke",
+      payload: { title: live || d.kind === "chat" ? "Chat not taken" : "Poke not taken", card: "poke_not_taken", option: "looked at it", why: live ? "the agent never read the chat added to its turn" : "the agent never started on the poke",
         text: live ? `${memberIn(store, project, member, squad)} had a chat added to its running turn and has not read it since. What you can do: open its terminal and check.`
-          : `${memberIn(store, project, member, squad)} was sent its ${what} ${tries === 1 ? "once" : `${tries} times`} and never started working on it. What you can do: open its terminal and check.` } });
+          : `${memberIn(store, project, member, squad)} was sent its ${d.kind} ${tries === 1 ? "once" : `${tries} times`} and never started working on it. What you can do: open its terminal and check.` } });
   }
   return out;
 }
