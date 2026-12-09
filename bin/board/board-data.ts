@@ -1162,8 +1162,22 @@ function resetsUsed(db: Db, now: number): Map<string, ResetUse> {
 }
 
 // account-free-resets U7: each account's open `account-reset` request (the Use button's press, or the loop's own
-// before an expiry, not yet finished) as {id, at, project, queued}; `queued` = that project is paused or pausing, so the loop holds it until Resume.
-type ResetPending = { id: number; at: number; project: string; queued: boolean };
+// before an expiry, not yet finished) as {id, at, project, queued, waiting}; `queued` = that project is paused or pausing, so the loop holds it until Resume.
+// `waiting` = its action episode (`action:account-reset`, subject `req:<id>`) is pending with a refusal row: {text, next_at} (the
+// refusal's one line and the next try, epoch seconds), so the page can say why it waits; a running try has none ("use in progress").
+type ResetPending = { id: number; at: number; project: string; queued: boolean; waiting: { text: string; next_at: number | null } | null };
+function resetWaiting(db: Db, project: string, id: number): ResetPending["waiting"] {
+  try {
+    const subject = `req:${id}`;
+    const ep = db.all("SELECT state, next_at FROM episodes WHERE project = ? AND subject = ? AND kind = 'action:account-reset'", project, subject)[0];
+    if (ep?.state !== "pending") return null;
+    const f = db.all("SELECT text, next_at FROM refusals WHERE project = ? AND subject = ? AND kind = 'account-reset' ORDER BY last_at DESC LIMIT 1", project, subject)[0];
+    if (!f) return null;
+    const text = String(f.text ?? "").split("\n")[0].trim().slice(0, 120);
+    const next = f.next_at ?? ep.next_at;
+    return { text, next_at: next == null ? null : Number(next) };
+  } catch { return null; }
+}
 function resetsPending(db: Db): Map<string, ResetPending> {
   const out = new Map<string, ResetPending>();
   try {
@@ -1173,7 +1187,7 @@ function resetsPending(db: Db): Map<string, ResetPending> {
       if (!p || typeof p.agent !== "string" || typeof p.account !== "string") continue;
       let queued = false;
       try { if (r.project != null) queued = paused(db.s, { project: String(r.project) }); } catch { /* unknown pause state: not queued */ }
-      out.set(`${p.agent}/${p.account}`, { id: Number(r.id), at: Number(r.at), project: String(r.project ?? ""), queued });
+      out.set(`${p.agent}/${p.account}`, { id: Number(r.id), at: Number(r.at), project: String(r.project ?? ""), queued, waiting: resetWaiting(db, String(r.project ?? ""), Number(r.id)) });
     }
   } catch { /* an older loop.db: nothing pending */ }
   return out;

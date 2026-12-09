@@ -41,6 +41,8 @@ export const REQUESTS = {
   "account-reset": obj({ agent: str, account: str, grant: str, key: str, ...THROUGH }),
   // expiring-reset-auto-use: the board's Skip (`skip: true`) / Auto-use again toggle on one grant.
   "account-reset-skip": obj({ agent: str, account: str, grant: str, skip: bool, ...THROUGH }),
+  // The board's Cancel on an account's open `account-reset` press that waits (fulfil/account-reset-cancel.ts).
+  "account-reset-cancel": obj({ agent: str, account: str, ...THROUGH }),
   // `ds account add` (issue #125, U5): a new login folder and its login terminal, or a logged-in --dir folder.
   "account-add": obj({ agent: str, name: str, project: opt(str), dir: opt(str), host: opt(str), relogin: opt(bool), by: opt(str), ...THROUGH }),
   // `ds account move` (issue #125, U8): copy an Orca-folder account into the accounts root and repoint its row.
