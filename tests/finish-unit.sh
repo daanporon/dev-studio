@@ -492,5 +492,56 @@ eq "journal failure still exits 0" "$rc" "0"
 eq "journal failure still sends worker_done" "$(wd_count)" "1"
 has "journal failure warns" "$err" "warning"
 
+# --- a diff that weakens a test or a check needs a 'Weakened checks' reason (learn-from-ecc U3) ---
+rm -rf "$SD/journals"
+G() { git -C "$TMP/wt" -c user.email=t@t -c user.name=t "$@"; }
+G update-ref refs/remotes/origin/main "$(G rev-parse HEAD)"
+G symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+mkdir -p "$TMP/wt/tests" "$TMP/wt/src"
+printf 'echo a\n' > "$TMP/wt/tests/x.sh"; printf 'ok\n' > "$TMP/wt/tests/y.sh"
+G add -A; G commit -q -m "add tests"; G update-ref refs/remotes/origin/main "$(G rev-parse HEAD)"
+health ready.json
+wk_pr() { GH_JSON="$(jq -cn --arg b "$1" '[{number:7,state:"OPEN",body:$b}]')"; export GH_JSON; }
+
+# an added skip with a stub body: refused, names file:line
+printf 'a\nit.skip("x", () => {});\n' > "$TMP/wt/src/a.test.ts"
+G add -A; G commit -q -m "add a skip"; mkstate; reset_calls; wk_pr "Summary only"
+run_fu "$STATE" U1-widget
+eq "added skip without the section exits 1" "$rc" "1"
+has "added skip names file:line" "$err" "src/a.test.ts:2"
+eq "added skip sends no worker_done" "$(wd_count)" "0"
+# the same with the section
+wk_pr $'## Weakened checks\n- src/a.test.ts:2 skipped while the fixture lands'; reset_calls; mkstate
+run_fu "$STATE" U1-widget
+eq "added skip with the section exits 0" "$rc" "0"
+eq "added skip with the section sends worker_done" "$(wd_count)" "1"
+# --check reports the hit without refusing
+wk_pr "Summary only"; run_fu "$STATE" U1-widget --check
+eq "--check does not refuse on a hit" "$rc" "0"
+has "--check lists the hit" "$out" "src/a.test.ts:2"
+# a silenced lint
+printf 'x\n// eslint-disable-next-line\n' > "$TMP/wt/src/b.ts"; G add -A; G commit -q -m "lint off"
+mkstate; run_fu "$STATE" U1-widget; has "added eslint-disable is flagged" "$err" "src/b.ts:2"
+# --no-pr: the section in a commit message passes
+mkstate; run_fu "$STATE" U1-widget --no-pr
+eq "--no-pr with hits and no commit section exits 1" "$rc" "1"
+G commit -q --allow-empty -m $'note\n\nWeakened checks: skip and eslint-disable above, tracked in the plan'
+mkstate; reset_calls; run_fu "$STATE" U1-widget --no-pr
+eq "--no-pr with the section in a commit message exits 0" "$rc" "0"
+# a deleted test file is flagged; a rename is not
+G reset -q --hard refs/remotes/origin/main
+G rm -q tests/x.sh; G commit -q -m "drop x"
+mkstate; wk_pr "Summary only"; run_fu "$STATE" U1-widget
+eq "deleted test file exits 1" "$rc" "1"; has "deleted test file is named" "$err" "tests/x.sh: deleted test file"
+G reset -q --hard refs/remotes/origin/main
+G mv tests/x.sh tests/z.sh; G commit -q -m "rename x"
+mkstate; reset_calls; run_fu "$STATE" U1-widget
+eq "a renamed test file is not flagged" "$rc" "0"
+# a branch with no hits finishes as before
+G reset -q --hard refs/remotes/origin/main
+mkdir -p "$TMP/wt/src"; printf 'c\n' > "$TMP/wt/src/c.ts"; G add -A; G commit -q -m "plain"
+mkstate; reset_calls; run_fu "$STATE" U1-widget
+eq "no hits finishes" "$rc" "0"
+
 echo "finish-unit: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
