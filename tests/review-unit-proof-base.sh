@@ -141,7 +141,12 @@ for engine in claude codex muse; do
   fi
   prompt="$(grep '^args:' "$log" | tail -1)"
   has "$engine allows internal reviewers" "$prompt" "Run the skill's own reviewers, validator and cross-model job"
-  has "$engine runs the skill whatever the diff" "$prompt" "Run the ce-code-review skill end to end, whatever the size of the diff"
+  has "$engine runs the skill even on a small diff" "$prompt" "Run the ce-code-review skill end to end, even on a small diff"
+  # "End to end" once read as "full depth": a reviewer recorded an invented depth word and the proof failed.
+  has "$engine says end to end is not full depth" "$prompt" "End to end means every stage the skill runs, through its receipt; it does not mean full depth"
+  has "$engine keeps the skill's depth gate" "$prompt" "The skill's own Review depth gate picks lite, focused or full: keep its choice"
+  has "$engine records only the gate's word" "$prompt" "record it as that one word, lite, focused or full, in the scope stage's depth fact and in coverage.depth, never another value"
+  case "$prompt" in *"whatever the size of the diff"*) check "$engine drops the old full-depth wording" "absent" "present" ;; esac
   has "$engine never replaces the skill run" "$prompt" "it never replaces the skill run"
   has "$engine rejects a review without the run folder" "$prompt" "A review written without the skill's run folder is rejected"
   has "$engine permits temp evidence" "$prompt" "temp run directory"
@@ -153,7 +158,8 @@ for engine in claude codex muse; do
   prompt="$(grep '^args:' "$log" | tail -1)"
   has "$engine delta preserves internal workflow permission" "$prompt" "Run the skill's own reviewers, validator and cross-model job"
   has "$engine delta keeps the delta scope" "$prompt" "DELTA re-review"
-  has "$engine delta still requires the skill run" "$prompt" "Run the ce-code-review skill end to end, whatever the size of the diff"
+  has "$engine delta still requires the skill run" "$prompt" "Run the ce-code-review skill end to end, even on a small diff"
+  has "$engine delta keeps the skill's depth gate" "$prompt" "it does not mean full depth"
 done
 
 echo "review-unit-proof-base: $pass passed, $fail failed"
