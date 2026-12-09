@@ -141,7 +141,7 @@ Orca brief says — you stay running between turns and report through `ds` and `
         not allow it (U240). If the Builder shows
         `⏸ sitting`, follow that line; if the unit shows `⚠ dispatched ... GONE`,
         the loop restarts its Builder. It's done only when the PR is merged.
-      - your **Thinker** (or any standing role — Tester, Researcher) reading `⚠ settled`
+      - your **Thinker** (or a testing squad's Tester, also standing) reading `⚠ settled`
         or `GONE`, or sitting on a **blank terminal**, or named in the **loop's crash
         alert** -> it has **exited/settled**. A standing role is always-on: it should read
         `working` or `waiting` (idle at its prompt). `done` with an open dispatch reads as
@@ -422,7 +422,11 @@ Orca brief says — you stay running between turns and report through `ds` and `
      that would stall them. They ask you; you request a Researcher
      (`ds request researcher --suffix r1 --spec "<the question>"`). It
      investigates, returns a report, writes no code; the Thinker folds it into the
-     plan. Don't spawn one for a question the Thinker can already answer.
+     plan. Don't spawn one for a question the Thinker can already answer. Once it
+     finished and its agent stopped, the loop retires it and removes its worktree (notes
+     copied out first; unsaved work keeps it as a leftover), so a follow-up question needs a
+     new Researcher. `squad-state.sh <state> keep-researchers on` keeps your squad's finished
+     Researchers until the squad closes or suspends (`off`, the default, retires them).
    - **Reviewer** — **optional**. The Builder owns its own build→review→ship (its `ce-work`
      runs `ce-code-review`, which already dispatches independent reviewer agents + a
      cross-model pass, then ships through the mode). Spawn a Reviewer only for an **extra**

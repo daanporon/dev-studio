@@ -170,6 +170,41 @@ describe("a member the Run doesn't count gets one rebind", () => {
     });
   });
 
+  // researcher-retire U1: on Orca a Researcher has finished when its dispatch completed (observed_workers), and
+  // its agent is gone when nothing presents in its worktree. A failed task is not a finish (the plan's scope).
+  describe("a finished Researcher is retired", () => {
+    const RES = "wt-res::/ws/ds-researcher-demo";
+    const researcher = (s: Store, worker: Row) => {
+      s.db.run(`INSERT INTO members (project, squad, wt, role, suffix, status, want, want_by, want_at, want_result, updated_at, observed_at)
+        VALUES ('fx', 'demo', ?, 'researcher', 'r1', 'running', 'running', 'lead', ?, 'done', ?, ?)`, [RES, T - 600, T, T]);
+      s.upsert("observed_workers", { project: "fx", wt: RES }, { state: "idle", walk: "none", gone_at: null, observed_at: T, ...worker });
+    };
+    const want = (s: Store) => (s.db.query("SELECT want, want_by FROM members WHERE wt = ?").get(RES) as Row);
+
+    test("its dispatch completed and no agent is left: want = gone, and a second tick changes nothing", async () => {
+      const { s, check } = await rig();
+      researcher(s, { dispatch: "completed", presence: "none" });
+      expect(await check()).toEqual([]);
+      expect(want(s)).toMatchObject({ want: "gone", want_by: "loop" });
+      const at = (s.db.query("SELECT want_at FROM members WHERE wt = ?").get(RES) as Row).want_at;
+      await check();
+      expect((s.db.query("SELECT want_at FROM members WHERE wt = ?").get(RES) as Row).want_at).toBe(at);
+    });
+
+    for (const [why, worker] of [
+      ["its agent still presents", { dispatch: "completed", presence: "running", walk: "running", account_at: T }],
+      ["its task failed", { dispatch: "failed", presence: "none" }],
+      ["its task is still dispatched", { dispatch: "dispatched", presence: "none" }],
+    ] as const) {
+      test(`not retired while ${why}`, async () => {
+        const { s, check } = await rig();
+        researcher(s, worker);
+        await check();
+        expect(want(s).want).toBe("running");
+      });
+    }
+  });
+
   test("U215: a Lead whose dispatch failed by a worker report is still rebound (standing)", async () => {
     const { orca, wt, check } = await rig();
     orca.dispatched(RUN, wt("lead"), "term_lead", { status: "failed", provenance: "worker_report" });

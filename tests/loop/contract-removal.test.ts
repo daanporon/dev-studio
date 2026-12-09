@@ -97,10 +97,10 @@ const backendLog = (r: Rig) => existsSync(r.log) ? readFileSync(r.log, "utf8").s
 const closes = (r: Rig, path: string) => r.s.db.query("SELECT * FROM orca_calls WHERE op = 'terminal.close' AND payload LIKE ?").all(`%${path}%`) as Row[];
 const branchKept = async (r: Rig, branch: string) => expect(await sh(r.repo, "rev-parse", "--verify", "-q", `refs/heads/${branch}`)).toMatch(/^[0-9a-f]{40}$/);
 
-async function startBuilder(r: Rig): Promise<{ b: Row; path: string; branch: string }> {
+async function startBuilder(r: Rig, role = "builder"): Promise<{ b: Row; path: string; branch: string }> {
   for (let i = 0; i < 10 && !(r.s.db.query("SELECT 1 FROM members WHERE squad = ? AND role = 'lead' AND wt LIKE 'local::%'").get(SQ)); i++) await r.tick();
   running(r, r.s.db.query("SELECT * FROM members WHERE squad = ? AND role = 'lead'").get(SQ) as Row);
-  r.s.db.run("INSERT INTO members (project, squad, role, suffix, agent, model, account, observed_at, updated_at) VALUES ('fx', ?, 'builder', 'u1', 'claude', 'opus', 'system', ?, ?)", [SQ, T, T]);
+  r.s.db.run("INSERT INTO members (project, squad, role, suffix, agent, model, account, observed_at, updated_at) VALUES ('fx', ?, ?, 'u1', 'claude', 'opus', 'system', ?, ?)", [SQ, role, T, T]);
   const id = Number((r.s.db.query("SELECT id FROM members WHERE squad = ? AND suffix = 'u1'").get(SQ) as Row).id);
   r.s.want("member", String(id), "running", { payload: { prompt: "build u1" } });
   for (let i = 0; i < 10 && !String(member(r.s, id).wt ?? "").startsWith("local::"); i++) await r.tick();
@@ -155,6 +155,31 @@ describe("a squad on a contract backend removes through its provider (U11c)", ()
     expect((doc.leftovers ?? []).map((l: Row) => l.path)).toContain(path);
     expect(orcaFor(r)).toEqual([]);
   });
+
+  // researcher-retire U1: nothing wishes a finished Researcher gone but the members reconciler: its finish row,
+  // then its agent gone, and the decider's close removes its clean worktree or keeps a dirty one as a leftover.
+  for (const dirty of [false, true]) {
+    test(dirty ? "retire: a finished Researcher with uncommitted work keeps its worktree as a leftover"
+      : "retire: a finished Researcher whose agent is gone has its worktree removed, its branch kept", async () => {
+      const r = await rig();
+      const { b, path, branch } = await startBuilder(r, "researcher");
+      if (dirty) writeFileSync(join(path, "draft.txt"), "not committed\n");
+      r.s.db.run(`INSERT INTO finishes (key, project, squad, member, wt, unit, gen, outcome, body, at) VALUES ('k-res', 'fx', ?, ?, ?, 'u1', ?, 'verdict', 'report filed', ?)`,
+        [SQ, `fx/${SQ}/researcher-u1`, path, String(member(r.s, Number(b.id)).gen), r.now()]);
+      for (let i = 0; i < 5 && live(r.contract, path).length; i++) await r.tick();
+      expect(live(r.contract, path)).toEqual([]);   // the one-shot ended: the loop stopped its agent
+      expect(member(r.s, Number(b.id)).want).toBe("running");   // not wished gone while its agent ran
+      ended(r, b);
+      for (let i = 0; i < 10 && member(r.s, Number(b.id)).status !== "gone"; i++) await r.tick();
+      expect(member(r.s, Number(b.id))).toMatchObject({ status: "gone", want: "gone", want_by: "loop" });
+      if (dirty) {
+        expect(existsSync(join(path, "draft.txt"))).toBe(true);
+        const doc = JSON.parse(String(r.s.get("squads", { project: "fx", topic: SQ })!.doc));
+        expect((doc.leftovers ?? []).map((l: Row) => l.path)).toContain(path);
+        expect(orcaFor(r)).toEqual([]);
+      } else await removedByProvider(r, path, branch);
+    });
+  }
 
   test("cancel: a cancelled Builder's terminals close, then its dirty worktree is removed, forced", async () => {
     const r = await rig();

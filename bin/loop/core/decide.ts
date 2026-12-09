@@ -32,8 +32,7 @@ import { onSide } from "../squad/backend.ts";
 import { openMove } from "../squad/move.ts";
 import { existsSync } from "node:fs";
 import { reconcile } from "../capacity/picks.ts";
-import { graceS } from "../capacity/slot.ts";
-import { crashCapped, lastStart, lastStopSent, lock, startEpisode, view, walkedGone, type View } from "../squad/member-state.ts";
+import { crashCapped, lastStart, lock, startEpisode, view, type View } from "../squad/member-state.ts";
 import { effective, memberKey, intents, quote, type Target } from "../pause/pause.ts";
 import { resumeGate } from "../reconcilers/pause-resume.ts";
 import { knob, limit, operatorWait, quietSince, stepOpen, turnEnded } from "../reconcilers/liveness.ts";
@@ -49,14 +48,14 @@ import { seed } from "../db/seed.ts";
 import { STANDING } from "../drivers/types.ts";
 import { onContract } from "../squad/backend.ts";
 import { hostUnreachable } from "../squad/host-reach.ts";
-import { finishOf } from "../squad/finish-read.ts";
 
 import type { Action, Reconciler, TickCtx } from "./plugins.ts";
 import { ROOT, type Row, type Store } from "./store.ts";
 import { withDecideMemo } from "../capacity/walk-memo.ts";
 import { projectRulesFiles, rulesList } from "../../lib/project-rules.ts";
 
-export type Reality = "none" | "starting" | "running" | "unknown";
+import { reality, type Reality } from "./reality.ts";
+export { goneMinS, noAgentSince, reality, staleWorkingAt, walkReality, type Reality } from "./reality.ts";
 export type Facts = {
   view: View; lock: boolean; reality: Reality;
   hold?: boolean;          // the squad archives and its Lead writes the final debrief (effective() why archive-debrief)
@@ -133,74 +132,6 @@ export function compare(f: Facts): Act {
   return f.room ? { act: "start" } : null;
 }
 
-// Reality as the decider reads it: running, none or unknown from presence (U149). A member the loop
-// placed that no walk has read since (no worker row yet, or one older than the start) is "starting"
-// for the spawn grace (DS_SWEEP_SPAWN_GRACE_MIN), then unknown: never a second start beside it.
-// U12: a squad off Orca has no dispatch, so its reality is the process walk alone (walkReality).
-// side-loop-host U13: a member on a side host whose link is down is unknown, whatever its last uploaded rows say.
-export function reality(store: Store, m: Row, now: number): Reality {
-  if (hostUnreachable(store, m.host)) return "unknown";
-  if (onContract(store, String(m.project), String(m.squad), m.host)) return walkReality(store, m, now);
-  const w = m.wt ? store.get("observed_workers", { project: m.project, wt: m.wt }) : null, placed = lastStart(m);
-  const unread = !w || w.gone_at != null || Number(w.account_at ?? 0) <= placed;
-  // account-move-slow U2: the loop stopped it and a walk read since found no agent, while Orca's
-  // dispatch for the old agent still holds presence at running: it is gone, so its start goes now.
-  // Only a stop since the last start counts; a start placed after it takes the paths below.
-  if (w && w.gone_at == null && w.walk === "none" && w.presence === "running") {
-    const sent = lastStopSent(store, m);
-    if (sent > placed && walkedGone(w, sent)) return "none";
-    if (sent <= placed && deadUnderOrca(store, m, w, placed, now)) return "none";
-  }
-  if (w && w.gone_at == null && w.presence === "running") return "running";
-  // U231: the worker went away after the last start: that is a fact, not "started, not seen yet".
-  if (w && w.gone_at != null && Number(w.gone_at) > placed) return "none";
-  if (placed && unread) return now - placed < graceS() ? "starting" : "unknown";
-  if (!w || w.gone_at != null || w.presence === "none") return "none";
-  return "unknown";
-}
-
-// U21a: after a KILL Orca can keep a member `working` (presence running) while no agent runs in its
-// worktree. noAgentSince() is, for a member with a generation, when every successful walk since a time after its last start began finding
-// no agent (walk_none_at, kept by the Orca observer: a failed or split walk keeps it, a walk that finds the
-// agent clears it), while its transcript has not grown since and it has no finish row of its generation;
-// null otherwise. It is gone once that held for GONE_MIN. The caller checks the loop did not stop it (a
-// loop stop is walkedGone's).
-export function noAgentSince(store: Store, m: Row, w: Row, placed: number): number | null {
-  const since = Number(w.walk_none_at ?? 0);
-  // Only a start that carries a generation: a Codex, Muse or `--on` start has none, and an `--on` one runs
-  // on another host, where this host's walk never sees its agent (the shadow leaves them out too).
-  if (!m.gen || w.walk !== "none" || !(since > placed)) return null;
-  const t = store.db.query("SELECT MAX(mtime) AS t FROM observed_transcripts WHERE wt = ?").get(String(m.wt)) as { t: number | null } | null;
-  if (Number(t?.t ?? 0) > since) return null;
-  return finishOf(store, m) ? null : since;
-}
-export const goneMinS = (store: Store, project: string) => knob(store, project, "GONE_MIN", 3) * 60;
-function deadUnderOrca(store: Store, m: Row, w: Row, placed: number, now: number): boolean {
-  const since = noAgentSince(store, m, w, placed);
-  return since != null && now - since >= goneMinS(store, String(m.project));
-}
-// U21c: when reality() reads (or will read) an Orca member's `running` presence as none by U21a's rule
-// (no loop stop since its last start, noAgentSince held for GONE_MIN): that time, else null.
-export function staleWorkingAt(store: Store, m: Row): number | null {
-  if (!m.wt || onContract(store, String(m.project), String(m.squad), m.host)) return null;
-  const w = store.get("observed_workers", { project: m.project, wt: m.wt }), placed = lastStart(m);
-  if (!w || w.gone_at != null || w.walk !== "none" || w.presence !== "running" || lastStopSent(store, m) > placed) return null;
-  const since = noAgentSince(store, m, w, placed);
-  return since == null ? null : since + goneMinS(store, String(m.project));
-}
-
-// Reality from the process walk alone (U10's new input, U12's for a squad off Orca): an agent process
-// in the member's worktree is running, none is none, a failed or split walk unknown; a start no walk
-// has read since is starting for the spawn grace, then unknown. A shell left open is no agent.
-export function walkReality(store: Store, m: Row, now: number): Reality {
-  const w = m.wt ? store.get("observed_workers", { project: m.project, wt: m.wt }) : null, placed = lastStart(m);
-  const unread = !w || w.gone_at != null || Number(w.account_at ?? 0) <= placed;
-  if (w && w.gone_at == null && w.walk === "running") return "running";
-  if (w && w.gone_at != null && Number(w.gone_at) > placed) return "none";
-  if (placed && unread) return now - placed < graceS() ? "starting" : "unknown";
-  if (!w || w.gone_at != null || w.walk === "none") return "none";
-  return "unknown";
-}
 
 const payloadOf = (m: Row): Row => { try { return JSON.parse(String(m.want_payload ?? "{}")) ?? {}; } catch { return {}; } };
 const ACTED = ["start", undefined];

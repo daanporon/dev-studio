@@ -739,6 +739,21 @@ fn="$(tmp)"; rm -f "$fn"
 "$SS" "$fn" set-name "Ghost" >/dev/null 2>&1; check "set-name on a squad with no doc is refused (exit 1)" "1" "$?"
 check "and writes no default doc" "no" "$([ -e "$fn" ] && echo yes || echo no)"
 
+# 5g3. keep-researchers (researcher-retire U1): on sets keep_researchers, off removes it; any other value exits 2 and writes nothing.
+f="$(tmp)"; rm -f "$f"
+"$SS" "$f" set-autonomy checkpoints >/dev/null
+check "keep_researchers is absent by default" "null" "$("$SS" "$f" get | jq -r '.keep_researchers // "null"')"
+"$SS" "$f" keep-researchers on >/dev/null
+check "keep-researchers on sets it" "true" "$("$SS" "$f" get | jq -r '.keep_researchers')"
+before="$(cat "$f")"
+"$SS" "$f" keep-researchers maybe >/dev/null 2>&1; check "keep-researchers maybe is refused (exit 2)" "2" "$?"
+check "and writes nothing" "$before" "$(cat "$f")"
+"$SS" "$f" keep-researchers off >/dev/null
+check "keep-researchers off removes it" "null" "$("$SS" "$f" get | jq -r '.keep_researchers // "null"')"
+fn="$(tmp)"; rm -f "$fn"
+"$SS" "$fn" keep-researchers on >/dev/null 2>&1; check "keep-researchers on a squad with no doc is refused (exit 1)" "1" "$?"
+check "and writes no default doc" "no" "$([ -e "$fn" ] && echo yes || echo no)"
+
 # 5h2. cleanup commands append (unique) for teardown.
 f="$(tmp)"; rm -f "$f"
 check "cleanup defaults empty" "0" "$("$SS" "$f" get | jq '.cleanup | length')"

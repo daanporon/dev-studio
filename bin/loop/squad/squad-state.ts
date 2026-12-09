@@ -93,6 +93,7 @@ const USAGE = `usage: squad-state.sh <file> <command> [args]
   set-debrief      <text> | --file <path>   (the squad's debrief — six parts, the sixth "Try it" from the approved plan — the Lead writes it when the loop asks at archive; empty is refused; also records debrief_at and debrief_units)
   set-spawn        <repo> <host> <framing>   (all three at once)
   set-type         <feature|testing>
+  keep-researchers <on|off>   (on: the loop keeps the squad's finished Researchers and their worktrees until it closes or suspends; off, the default: it retires them)
   set-autonomy     <checkpoints|lfg>
   set-status       <running|blocked|waiting-on-you|suspended|done|failed>   (done refuses while a feature squad has a unit dispatched, planned or held — a unit is done when its PR merges)
   enqueue-question <id> <asker> <blocking:true|false> <question> [card_wt] [suggestion] [why] [options A|B|C] [title] [choices JSON [{label,does}]] [picker JSON {source,tool_use_id,transcript_path,picker_answerable}] [pr number] [doc_path]
@@ -1205,6 +1206,12 @@ function main(argv: string[]): void {
       need(1);
       if (a[0] !== "checkpoints" && a[0] !== "lfg") die(2, `squad-state: invalid autonomy '${a[0]}'`);
       return set((d) => { d.autonomy = a[0]; });
+    case "keep-researchers":
+      // researcher-retire U1: on keeps the squad's finished Researchers (reconcilers/members.ts retires them by default).
+      need(1);
+      if (a[0] !== "on" && a[0] !== "off") die(2, `squad-state: keep-researchers: want on|off (got '${a[0]}')`);
+      if (!b.live()) die(1, `squad-state: keep-researchers: ${basename(file, ".json")} has no live squad (closed or never started)`);
+      return set((d) => { if (a[0] === "on") d.keep_researchers = true; else delete d.keep_researchers; });
     case "set-type":
       need(1);
       if (a[0] !== "feature" && a[0] !== "testing") die(2, `squad-state: invalid type '${a[0]}'`);
