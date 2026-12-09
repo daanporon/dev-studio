@@ -6,7 +6,8 @@ import { stopping } from "../squad/cancel.ts";
 //
 // A member is broken when it is
 //   dead            no observed worker (outside the spawn grace)              episode gone|<wt>
-//   hung            working with no output for HUNG_MIN                       hung|<wt>|<last output>
+//   hung            working with no output for HUNG_MIN since it last turned working, or since the newest
+//                   message typed into it (quietSince)                        hung|<wt>|<quiet since>
 //                   (not when its transcript's last turn ended or was interrupted: turnEnded)
 //   exited          not working and no agent left in its worktree (outside the spawn grace)
 //                                                                             exited|<wt>
@@ -430,6 +431,13 @@ export function spawnGrace(store: Store, project: string, wt: string, now: numbe
   const t = m?.since ? Date.parse(String(m.since)) / 1000 : NaN;
   return Number.isFinite(t) && t > now - grace * 60;
 }
+// The clock of a working member's quiet: the latest of its last output, the moment the observer saw it
+// turn working, and the newest message typed into it (a `deliveries` row, any kind), ignoring any that is
+// missing or 0. A member idle for an hour that a chat just woke is not hung on its old output time.
+export function quietSince(store: Store, project: string, wt: string, w: Row): number {
+  const d = store.db.query("SELECT MAX(at) AS at FROM deliveries WHERE project = ? AND member = ?").get(project, wt) as { at: number | null } | null;
+  return Math.max(Number(w.last_output_at ?? 0) || 0, w.state === "working" ? Number(w.since ?? 0) || 0 : 0, Number(d?.at ?? 0) || 0);
+}
 // U82: a command is running and has been quiet for less than the long cap.
 // `extra` seconds past the cap still count (the hung restart waits that much longer than the one poke).
 export function longStepOpen(store: Store, project: string, wt: string, now: number, out: number, extra = 0): boolean {
@@ -457,7 +465,7 @@ export function leadVerdict(store: Store, project: string, wt: string, now: numb
   if (!w || spawnGrace(store, project, wt, now) || workerLimited(store, project, wt, w, now)) return null;
   const hung = knob(store, project, "HUNG_MIN", 30) * 60, silent = knob(store, project, "SILENT_MIN", 10) * 60;
   if (w.state === "working") {
-    const out = Number(w.last_output_at ?? 0);
+    const out = quietSince(store, project, wt, w);
     if (out > 0 && now - out >= hung && !longStepOpen(store, project, wt, now, out, hung) && !turnEnded(store, wt)) return { verdict: "hung", since: out };
     return null;
   }
@@ -549,7 +557,7 @@ class Pass {
     const first = w && run && (run !== ROWS || rows != null) ? this.unreadSince(wt, w, rows) : null;
     if (!w) return grace && this.inGrace(wt) ? null : { cause: "dead", since: n, ep: `gone|${wt}` };
     if (w.state === "working") {
-      const out = Number(w.last_output_at ?? 0);
+      const out = quietSince(this.store, this.project, wt, w);
       if (!(out > 0 && n - out >= this.k.hung * 60)) return null;
       if (this.longStep(wt, out, this.k.hung * 60)) return null;
       // U1: Esc (or a turn end Orca has not caught up with) leaves the member at its prompt, not hung.
