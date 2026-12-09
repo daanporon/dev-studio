@@ -13,7 +13,7 @@ install_ts_copy() {
   cp "$src/bin/lib/shared.ts" "$src/bin/lib/install.ts" "$src/bin/lib/account-skills.ts" "$src/bin/lib/loop-unit.ts" "$dest/bin/lib/"
   cp "$src/bin/lib/accounts-list.ts" "$src/bin/lib/orca-missing.ts" "$dest/bin/lib/"   # account-skills.ts imports them
   mkdir -p "$dest/bin/lib/account-kinds" "$dest/bin/loop/drivers"
-  cp "$src/bin/lib/account-dirs.ts" "$dest/bin/lib/"; cp "$src/bin/lib/account-kinds/"*.ts "$dest/bin/lib/account-kinds/"   # the account list
+  cp "$src/bin/lib/account-dirs.ts" "$src/bin/lib/accounts-provider.ts" "$src/bin/lib/jq-compat.ts" "$dest/bin/lib/"; cp "$src/bin/lib/account-kinds/"*.ts "$dest/bin/lib/account-kinds/"   # the account list
   cp "$src/bin/loop/drivers/claude-launch.ts" "$dest/bin/loop/drivers/"
   mkdir -p "$dest/bin/backend"; cp "$src/bin/backend/registry.ts" "$src/bin/backend/herdr-bin.ts" "$dest/bin/backend/"   # install-ts.ts: which backends need Orca
   cp "$src/bin/lib/tool-checks.ts" "$dest/bin/lib/"   # install-ts.ts: the preflight's list

@@ -837,6 +837,15 @@ eq "account-reset-skip: foreign Origin is 403"     "$(post -H 'Origin: http://ev
 eq "account-reset-skip: none of those filed"       "$(sk | jq length)" "0"
 eq "account-reset-skip: a reported grant is 202"   "$(sp "{$SKB,\"grant\":\"g-paused\",\"skip\":true}")" "202"
 eq "account-reset-skip: one request, by the board" "$(sk)" "[[\"$LBL\",\"board\",[\"claude\",\"system\",\"g-paused\",true]]]"
+# POST /api/account-reset-cancel (board-says-why): the Cancel button on the account's open press.
+cp2(){ post -H "$O" -H "$CT" -d "$1" "$RU-cancel"; }
+cn(){ dbq "SELECT project, requested_by, payload FROM requests WHERE kind = 'account-reset-cancel' ORDER BY id" | jq -c '[.[] | [.project, .requested_by, (.payload | fromjson | [.agent, .account])]]'; }
+eq "account-reset-cancel: no account is 400"           "$(cp2 "{\"project\":\"$LBL\",\"agent\":\"claude\"}")" "400"
+eq "account-reset-cancel: no open press is 409"        "$(cp2 "{\"project\":\"$LBL\",\"agent\":\"claude\",\"account\":\"nobody\"}")" "409"
+eq "account-reset-cancel: foreign Origin is 403"       "$(post -H 'Origin: http://evil.example' -H "$CT" -d "{$SKB}" "$RU-cancel")" "403"
+eq "account-reset-cancel: none of those filed"         "$(cn | jq length)" "0"
+eq "account-reset-cancel: an open press is 202"        "$(cp2 "{$SKB}")" "202"
+eq "account-reset-cancel: one request, by the board"   "$(cn)" "[[\"$LBL\",\"board\",[\"claude\",\"system\"]]]"
 eq "web board: the Use button posts api/account-reset after a confirm" "$(grep -cF 'post("api/account-reset"' "$ROOT/web/board.html")$(sed -n '/^async function useReset(/,/^}/p' "$ROOT/web/board.html" | grep -cF 'This cannot be undone.')" "11"
 
 # POST /api/account-add and /api/account-login-code (issue #125, U6): the board's Add files the `account-add` request

@@ -93,6 +93,7 @@
 //   /api/account {project, agent, account, enabled}  `account`: switch one account off/on for every pick
 //   /api/account-reset {project, agent, account, grant}  `account-reset`: use one free reset grant (usable now, none
 //                 open for that account: else 400/409); the server adds the idempotency key every try reuses
+//   /api/account-reset-cancel {project, agent, account}  `account-reset-cancel`: stop the account's open press (409 when none)
 //   /api/account-reset-skip {project, agent, account, grant, skip}  `account-reset-skip`: skip one grant's auto-use, or undo it
 //   /api/account-add {project, name, agent?, dir?, relogin?}  `account-add` (issue #125, U6, U9): a new login of a kind that
 //                 keeps several (claude when no agent), its terminal beside the project's Studio
@@ -1069,6 +1070,21 @@ async function accountResetPost(req: Request) {
   });
 }
 
+// account-reset-cancel: the Cancel button on an account's open press. 409 when none is open; the loop's
+// fulfiller ends a waiting press and leaves a running try's outcome. No pause holds it, so a queued press can be cancelled.
+async function accountResetCancelPost(req: Request) {
+  const pr = await readPost(req);
+  if ("r" in pr) return pr.r;
+  const { project, agent, account } = pr.b;
+  if (!NAME.test(project ?? "") || !WORD.test(agent ?? "") || !resetId(account) || account === "-")
+    return json(400, { error: "need project, agent and account" });
+  return write((s) => {
+    if (!one(s, "SELECT id FROM requests WHERE kind = 'account-reset' AND done_at IS NULL AND json_extract(payload, '$.agent') = ? AND json_extract(payload, '$.account') = ?", agent, account))
+      no(409, `no reset of ${agent}:${account} is in progress`);
+    return board(s, "account-reset-cancel", { agent, account }, { project });
+  });
+}
+
 // account-reset-skip (expiring-reset-auto-use): the Skip / Auto-use again toggle on one grant. Only a grant the
 // account reports; the loop's fulfiller writes the skip. No pause holds it, as none holds the auto-use.
 async function accountResetSkipPost(req: Request) {
@@ -1800,7 +1816,7 @@ async function get(req: Request, url: URL) {
 
 const POSTS: Record<string, (req: Request) => Promise<Response>> = {
   "/api/pause": (r) => activity(r, false), "/api/resume": (r) => activity(r, true),
-  "/api/restart": restart, "/api/member-reload": memberReload, "/api/member-move": memberMove, "/api/host-move-all": hostMoveAll, "/api/proposal": proposalPost, "/api/account-reset-skip": accountResetSkipPost, "/api/answer": answer, "/api/ask": askPost, "/api/asked-seen": askedSeenPost, "/api/asked-clear": askedClearPost, "/api/poke": poke, "/api/request": request, "/api/override": overridePost, "/api/account-move": accountMovePost, "/api/host": hostPost, "/api/mcp-client-remove": mcpClientRemovePost, "/api/account": accountPost, "/api/account-reset": accountResetPost, "/api/account-add": accountAddPost, "/api/account-login-code": accountLoginCodePost, "/api/leftover-remove": leftoverRemovePost, "/api/unit": unitPost, "/api/plan": planPost, "/api/lavish-reopen": lavishReopen,
+  "/api/restart": restart, "/api/member-reload": memberReload, "/api/member-move": memberMove, "/api/host-move-all": hostMoveAll, "/api/proposal": proposalPost, "/api/account-reset-cancel": accountResetCancelPost, "/api/account-reset-skip": accountResetSkipPost, "/api/answer": answer, "/api/ask": askPost, "/api/asked-seen": askedSeenPost, "/api/asked-clear": askedClearPost, "/api/poke": poke, "/api/request": request, "/api/override": overridePost, "/api/account-move": accountMovePost, "/api/host": hostPost, "/api/mcp-client-remove": mcpClientRemovePost, "/api/account": accountPost, "/api/account-reset": accountResetPost, "/api/account-add": accountAddPost, "/api/account-login-code": accountLoginCodePost, "/api/leftover-remove": leftoverRemovePost, "/api/unit": unitPost, "/api/plan": planPost, "/api/lavish-reopen": lavishReopen,
   "/api/settings-import/preview": settingsImportPreview,
 };
 
