@@ -18,7 +18,8 @@
 // for it, so `working()` and the done/idle-since check prove nothing. Its member's transcript carrying the line
 // (chat/taken.ts) is the take: the delivery is verified and the chats it carried turn from `added to turn` to
 // `taken`. Like a chat it is never resent; it raises the same Chat not taken alert once CHAT_TAKE_S passed with no
-// take and no foreground tool call open (liveness.ts openCalls): Claude reads queued text only at its next step.
+// take while the member is no longer in its turn (Orca reads it working, or liveness.ts openCalls has a foreground call
+// open): Claude reads queued text at its next step, or starts a new turn with it as the turn ends.
 //
 // A member's poke is not typed while its newest screen shows a Claude dialog its driver does not know
 // (dialogOpen): an Enter could pick an option. It waits instead (its action stays pending) and is typed
@@ -67,6 +68,14 @@ function working(store: Store, d: Row): boolean {
   return (w.state === "done" || w.state === "idle") && w.since != null && Number(w.since) >= Number(d.at);
 }
 
+// A chat-live delivery's member is still in the turn it was typed into: Orca reads it working, or a foreground tool
+// call is open. Claude reads queued text at its next step or starts a new turn with it as the turn ends, so a long
+// step (thinking, a big write, a long tool call) is no miss; the alert waits for the turn to end untaken.
+function stillInTurn(store: Store, d: Row): boolean {
+  const w = store.db.query("SELECT state FROM observed_workers WHERE project = ? AND wt = ? AND gone_at IS NULL").get(String(d.project), String(d.member)) as Row | null;
+  return w?.state === "working" || openCalls(store, String(d.member))?.foreground === true;
+}
+
 export function deliver(store: Store, d: { project: string; squad: string | null; member: string; kind: string; text: string; request?: number | null }, at: number): number {
   const r = store.db.run("INSERT INTO deliveries (project, squad, member, kind, text, request, tries, state, at, verify_at) VALUES (?, ?, ?, ?, ?, ?, 1, 'accepted', ?, ?)",
     [d.project, d.squad, d.member, d.kind, d.text, d.request ?? null, at, verifyAfter(store, d.project, d.member, at)]);
@@ -108,7 +117,7 @@ function verify(ctx: TickCtx): Action[] {
     // It gets CHAT_TAKE_S to start a turn (a chat-live one: to be taken, and longer while a foreground call is open),
     // then the same one alert.
     const live = d.kind === "chat-live";
-    if (d.kind === "chat" || live) { if (at < Number(d.at) + CHAT_TAKE_S || (live && openCalls(store, member)?.foreground)) continue; }
+    if (d.kind === "chat" || live) { if (at < Number(d.at) + CHAT_TAKE_S || (live && stillInTurn(store, d))) continue; }
     else if (tries < verifyTries()) {
       out.push({ project, squad, member, subject: `deliver:${id}`, kind: "poke", episode: `deliver:${id}#${tries + 1}`, payload: { text: d.text, delivery: id } });
       continue;

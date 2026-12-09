@@ -964,24 +964,26 @@ describe("Add to turn", () => {
     expect(alerts(s)).toEqual([]);
   });
 
-  test("not taken: one alert after CHAT_TAKE_S, not while a foreground call is open, never a resend", async () => {
+  test("not taken: no alert while the member is still in its turn; one after CHAT_TAKE_S once the turn ends, never a resend", async () => {
     const s = imported(), { orca, tick } = rig(s);
     orca.pokes.set(B, [3, 3]);
     midTurn(s, T);
     liveChat(s, "ping");
     await tick(T);
-    // A long tool step: the Bash call has no result yet.
-    transcript(s, [{ type: "assistant", message: { content: [{ type: "tool_use", id: "toolu_1", name: "Bash", input: { command: "make" } }] }, timestamp: iso(T + 1) }], T + 1);
+    // A long model step: Orca reads it working, nothing new in the transcript.
     for (let t = T + 10; t <= T + 90; t += 10) await tick(t);
-    expect(delivery(s).state).toBe("accepted");
-    expect(alerts(s)).toEqual([]);
-    transcript(s, [
-      { type: "assistant", message: { content: [{ type: "tool_use", id: "toolu_1", name: "Bash", input: { command: "make" } }] }, timestamp: iso(T + 1) },
-      { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "toolu_1", content: "ok" }] }, timestamp: iso(T + 95) },
-    ], T + 95);
+    expect([delivery(s).state, alerts(s)]).toEqual(["accepted", []]);
+    // Orca's state lags at idle but a Bash call has no result yet: still in the turn.
+    const call = { type: "assistant", message: { content: [{ type: "tool_use", id: "toolu_1", name: "Bash", input: { command: "make" } }] }, timestamp: iso(T + 1) };
+    transcript(s, [call], T + 1);
+    s.upsert("observed_workers", { project: "fx", wt: B }, { state: "idle", since: T + 95 });
     await tick(T + 100);
+    expect([delivery(s).state, alerts(s)]).toEqual(["accepted", []]);
+    // The call ended and the turn with it, with no take: one alert.
+    transcript(s, [call, { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "toolu_1", content: "ok" }] }, timestamp: iso(T + 105) }], T + 105);
+    await tick(T + 110);
     expect(delivery(s).state).toBe("escalated");
-    expect(alerts(s).map((a) => a.title ?? a.text)).toHaveLength(1);
+    expect(alerts(s)).toHaveLength(1);
     expect(JSON.stringify(alerts(s))).toContain("Chat not taken");
     expect(orca.of("poke").length).toBe(1);
   });
