@@ -22,15 +22,20 @@ function jqRawOrEmpty(v: unknown): string {
 
 /** The shell body's split_segments: quote-aware shell segments, one per line. Single-quoted text is
  *  dropped, double quotes become blanks, $(…) and backticks stay inline as " $( ". */
-function splitSegments(cmd: string, dropDouble = false): string[] {
+function splitSegments(cmd: string, keepQuoted = false): string[] {
   const out: string[] = [];
   let inS = false, inD = false, seg = "", depth = 0;
   const line = cmd + "\n";
   for (let i = 0; i < line.length; i++) {
     const c = line[i], nxt = line[i + 1] ?? "";
+    if (keepQuoted) { // a quoted word stays one word with its quotes removed: "--no-verify" is --no-verify
+      if (inS) { if (c === "'") inS = false; else seg += c === " " || c === "\t" ? "\u0001" : c; continue; }
+      if (c === "'" && !inD) { inS = true; if (nxt === "'") seg += "\u0002"; continue; }
+      if (c === '"') { inD = !inD; if (inD && nxt === '"') seg += "\u0002"; continue; }
+      if (inD && c !== "$" && c !== "`") { seg += c === " " || c === "\t" ? "\u0001" : c; continue; }
+    }
     if (inS) { if (c === "'") inS = false; continue; }
     if (c === "'" && !inD) { inS = true; continue; }
-    if (dropDouble && inD && c !== '"') continue; // double-quoted text is data: keep a blank for the word
     if (c === '"') { inD = !inD; seg += " "; continue; }
     if (c === "$" && nxt === "(") { depth++; seg += " $( "; i++; continue; }
     if (c === "`") { if (depth > 0) depth--; else depth++; seg += " $( "; continue; }
@@ -104,8 +109,10 @@ function blockedHookSkip(cmd: string): string | null {
     if (GIT_HOOKED.has(sub)) {
       if (args.includes("--no-verify")) return `git ${sub} --no-verify`;
       if (sub === "commit") {
-        for (const a of args) {
+        for (let j = 0; j < args.length; j++) {
+          const a = args[j];
           if (a === "--") break;
+          if (a === "-m" || a === "-F" || a === "-C" || a === "-c" || a === "--message") { j++; continue; }
           if (!/^-[A-Za-z]+$/.test(a)) continue;
           for (const ch of a.slice(1)) {
             if (ch === "n") return "git commit -n";
