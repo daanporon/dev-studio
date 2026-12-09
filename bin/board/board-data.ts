@@ -3906,7 +3906,7 @@ function chatSend(db: Db, r: Row, topic: string, root: string, now = Math.floor(
     const since = (res.state === "queued" || stalled) && from != null ? Number(from) : null;
     const retry = res.state === "queued" && res.retry_at != null ? Number(res.retry_at) : null;
     return { ...base, state: "queued", why: res.state === "queued" ? String(res.why ?? "") : stalled ? "typing stalled" : "waiting for the loop", age_s: Math.max(0, now - Number(r.created_at)),
-      failing: res.failing === true, now: p.now === true, last: false, all: false,
+      failing: res.failing === true, now: p.now === true, live: p.live === true, last: false, all: false,
       retry_at: retry, retry_in_s: retry == null ? null : Math.max(0, retry - now),
       gives_up_at: since == null ? null : since + ((v) => (v !== null && /^\d+$/.test(v) ? Number(v) : 30))(limit(db.s, String(r.project ?? ""), "chat_queue_min")) * 60 };
   }
@@ -3914,6 +3914,13 @@ function chatSend(db: Db, r: Row, topic: string, root: string, now = Math.floor(
   if (res.ok === false) return { ...base, state: "failed", why: String(res.error ?? "the loop refused it") };
   const batched = { ...(Array.isArray(res.batch) ? { batch: res.batch.map(Number) } : {}), ...(res.with != null ? { with: Number(res.with) } : {}) };
   if (res.state === "turn started") return { ...base, state: "turn started", why: null, ...batched };
+  // Add to turn (U1): typed into a running turn, so no turn starts for it. `taken` once the transcript shows the line
+  // (the result says so, or its chat-live delivery is verified); `not taken` when that delivery escalated.
+  if (res.live === true || res.state === "added to turn" || res.state === "taken") {
+    const ld = res.delivery == null ? null : db.one("SELECT state FROM deliveries WHERE id = ?", Number(res.delivery));
+    const ls = res.state === "taken" || ld?.state === "verified" ? "taken" : ld?.state === "escalated" ? "not taken" : "added to turn";
+    return { ...base, state: ls, why: ls === "not taken" ? "typed into the turn, but the agent did not take it" : null, ...batched };
+  }
   const d = res.delivery == null ? null : db.one("SELECT state FROM deliveries WHERE id = ?", Number(res.delivery));
   const state = d?.state === "verified" ? "turn started" : d?.state === "escalated" ? "not taken" : "sent";
   return { ...base, state, why: state === "not taken" ? "typed, but no turn started" : null, ...batched };
@@ -4052,7 +4059,9 @@ export function chatJson(o: { project: string; topic: string; wt: string }, root
       crew: chatCrew(db, o.project, o.topic),
       agent: (c?.agent as string | null) ?? (m.agent as string | null) ?? null, source: (c?.source as string | null) ?? null,
       turns, file_bytes, updated_at: c?.updated_at == null ? null : Number(c.updated_at),
-      working: w?.gone_at == null && w?.state === "working", sends, questions: chatQuestions(db, o.project, o.topic, o.wt),
+      working: w?.gone_at == null && w?.state === "working",
+      // Add to turn (message-delivery-status-mismatch U2): the member can take a live chat, a Claude agent on Orca (not the Studio, not a side host).
+      live_ok: o.topic !== "_studio" && String(m.agent ?? c?.agent ?? "claude") === "claude" && squadBackend(db, o.project, o.topic).backend === "orca" && ["", "local"].includes(String(m.host ?? "local")), sends, questions: chatQuestions(db, o.project, o.topic, o.wt),
       screen: t && t.tail != null ? { tail: String(t.tail), ...((x) => ({ menu: x.count, prompt: x.prompt, options: x.options }))(menuText(String(t.tail))), at: tailAt, age_s: tailAt == null ? null : Math.max(0, now - tailAt) } : null,
     };
   }, root);
