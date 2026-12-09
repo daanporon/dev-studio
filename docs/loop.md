@@ -273,7 +273,16 @@ stateDiagram-v2
 - **Acted.** The episode state is `acted`, and an `action` event carries the
   whole action.
 - **Running.** The episode state is `running`. A slow action (a merge, a
-  cleanup) runs in the background, up to `DS_LOOP_BG_SLOTS` at once.
+  cleanup) runs in the background, up to `DS_LOOP_BG_SLOTS` (6) at once. The
+  slots are shared so a clean-up never holds up messages: a message (`chat`,
+  `poke`, `send-role`, `send-peer`) may take any free slot; all other kinds
+  together take at most slots − floor(slots / 3) (4 of 6); and of those, agent
+  closes and worktree removals (`member.close`, `worktree.remove`) take at most
+  max(1, floor(slots / 2)) (3 of 6). So 2 slots stay free for messages and 1
+  for other work, such as a squad start or a merge. An action with no room
+  waits for a later tick, and a board chat held back before its first try says
+  why on its row: "the loop is busy; this goes when a slot is free", or
+  "another action for this agent is running".
 - **Pending.** The episode state is `pending` and `next_at` says when it goes
   again. An `action_pending` event gives the reason: a failed send, "no free start
   slot", a pause, an agent still busy. When the decider already sees there is no

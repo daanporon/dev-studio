@@ -15,6 +15,7 @@
 //                                               shows it as "typing…" for 60 s, then as a stalled queued send. A poke that
 //                                               throws writes every chat of the batch back to queued, so Cancel returns
 //   {"state":"queued","why":…,"since"?:…,"failed_since"?:…}   not typed yet, and why; rewritten only when it changes
+//                                               (a chat the loop held back for a slot before its first try: HELD_WHY)
 //   {"state":"queued","why":"send failed[: <cause>]","failing":true,"failed_since":…,"retry_at"?:…,"since"?:…}
 //                                               the send itself failed; tried again at retry_at (CHAT_RETRY_S later,
 //                                               Send now sooner). No retry_at: the cause is one classify() calls
@@ -51,7 +52,7 @@
 // before still reads `turn started`); poke.ts's verify reads the transcript for the take.
 import { appendFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { failRequest, finishRequest, memberAt, requestActions, type Fulfiller } from "../core/actuator.ts";
+import { failRequest, finishRequest, memberAt, requestActions, type Fulfiller, type Held } from "../core/actuator.ts";
 import { limitInt } from "../settings/limits.ts";
 import { TYPED_KINDS, memberReady } from "../squad/member-ready.ts";
 import { paused } from "../pause/pause.ts";
@@ -90,6 +91,17 @@ function queue(store: Store, id: number, why: string, q: Queued = {}): void {
   if (!r || r.done_at != null || (last.why === why && (last.failing === true) === !!q.failing && last.retry_at === q.retry_at)) return;
   store.upsert("requests", { id }, { result: JSON.stringify({ state: "queued", why, ...(q.failing ? { failing: true } : {}),
     ...(q.since != null ? { since: q.since } : {}), ...(q.failed_since != null ? { failed_since: q.failed_since } : {}), ...(q.retry_at != null ? { retry_at: q.retry_at } : {}) }) });
+}
+// Held back before its first try (message-delivery-status-mismatch U3): the loop had no free slot, or its member had
+// another action running. Written only over no result or one of these, so a readiness why, a failing or typing result
+// and the give-up clock (`since`) stay as they are.
+const HELD_WHY: Record<Held, string> = { slots: "the loop is busy; this goes when a slot is free", busy: "another action for this agent is running" };
+const HELD_WHYS = new Set(Object.values(HELD_WHY));
+function heldBack(store: Store, id: number, held: Held): void {
+  const r = store.get("requests", { id });
+  if (!r || r.done_at != null) return;
+  if (r.result != null && String(r.result) !== "" && !HELD_WHYS.has(String(queued(r).why))) return;
+  queue(store, id, HELD_WHY[held]);
 }
 const clock = (v: unknown): number | undefined => (v == null ? undefined : Number(v));
 // The `since` / `failed_since` clocks of a request, from its queued or its typing result.
@@ -203,6 +215,11 @@ const chat: Fulfiller = {
       out.push({ project, squad, member, subject: `req:${id}`, kind: "chat", episode: `req:${id}`, payload: { ...parse(r.payload), text: redact(String(parse(r.payload).text ?? "")), request: id } });   // the action and its events never hold a raw secret; exec types the request row's text
     }
     return out;
+  },
+
+  heldBack(a, x, held) {
+    const id = a.kind === "chat" ? payloadOf<"chat">(a).request : null;
+    if (id != null) heldBack(x.store, id, held);
   },
 
   async exec(a, x) {

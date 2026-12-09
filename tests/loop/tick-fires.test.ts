@@ -32,19 +32,27 @@ function imported(): Store {
 const claim = (s: Store, subject: string) => s.get("episodes", { project: "fx", subject, kind: "action:poke" });
 const pokeAction = (n: number, member = `wt-${n}`, episode = "e1"): Action => ({ project: "fx", squad: "demo", member, subject: `req:${n}`, kind: "poke", episode, payload: { wt: member } });
 
-// A poke fulfiller that takes `ms` and logs what it started; `outcome` decides how it ends.
-function rig(actions: () => Action[], o: { ms?: number; outcome?: (a: Action) => Result | Promise<Result>; bgTimeoutMs?: number; bgSlots?: number } = {}) {
-  const s = imported(), started: string[] = [];
-  const f: Fulfiller = { name: "poke", kinds: ["poke"], run: () => [], exec: async (a) => {
+// A fulfiller of `kinds` (default poke) that takes `ms` (a number, or one per action) and logs what it started;
+// `outcome` decides how it ends. `peak` is the most actions of each kind that ran at once. `projects` are the
+// tick's projects, in order; `actions` gets each one and returns its actions.
+function rig(actions: (project: string) => Action[], o: { ms?: number | ((a: Action) => number); kinds?: string[]; projects?: string[];
+  outcome?: (a: Action) => Result | Promise<Result>; bgTimeoutMs?: number; bgSlots?: number } = {}) {
+  const s = imported(), started: string[] = [], running = new Map<string, number>(), peak = new Map<string, number>();
+  const f: Fulfiller = { name: "poke", kinds: o.kinds ?? ["poke"], run: () => [], exec: async (a) => {
     started.push(a.subject);
-    if (o.ms) await Bun.sleep(o.ms);
-    return o.outcome ? o.outcome(a) : { done: true };
+    running.set(a.kind, (running.get(a.kind) ?? 0) + 1);
+    peak.set(a.kind, Math.max(peak.get(a.kind) ?? 0, running.get(a.kind)!));
+    const ms = typeof o.ms === "function" ? o.ms(a) : o.ms;
+    try {
+      if (ms) await Bun.sleep(ms);
+      return o.outcome ? await o.outcome(a) : { done: true };
+    } finally { running.set(a.kind, running.get(a.kind)! - 1); }
   } };
   const act = new LoopActuator({ orca: new FakeBackend(), fulfillers: [f], bgTimeoutMs: o.bgTimeoutMs, bgSlots: o.bgSlots });
-  const r: Reconciler = { name: "r", run: () => actions() };
-  const loop = new Loop(s, { observers: [], reconcilers: [r] }, act, { projects: () => ["fx"] });
+  const r: Reconciler = { name: "r", run: (c) => actions(c.project) };
+  const loop = new Loop(s, { observers: [], reconcilers: [r] }, act, { projects: () => o.projects ?? ["fx"] });
   loop.boot(T);
-  return { s, started, act, loop };
+  return { s, started, act, loop, peak };
 }
 
 describe("actions fire without the tick waiting", () => {
@@ -168,5 +176,77 @@ describe("actions fire without the tick waiting", () => {
     expect(top).not.toContain("bg:poke");
     expect(top).not.toContain("actuator:poke");
     expect(bg.find((b) => b.step === "bg:poke")!.avg_ms).toBeGreaterThan(100);
+  });
+});
+
+// message-delivery-status-mismatch U3: the slots are shared, so a clean-up can never hold up messages.
+describe("background slots are shared by kind", () => {
+  const ALL = ["poke", "chat", "send-role", "send-peer", "member.close", "worktree.remove", "merge", "squad-start"];
+  const of = (project: string, kind: string, n: number | string): Action => ({ project, squad: "demo", member: `wt-${kind}-${n}`, subject: `${kind}:${n}`, kind, episode: "e1", payload: { wt: `wt-${kind}-${n}` } });
+  const range = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
+  const ctx = (s: Store, now: number) => ({ store: s, project: "fx", tick: 1, now, fired: [], poked: new Set<string>() });
+
+  test("20 slow closes of an early project run at most 3 at once; a later project's chat and squad start run on the first tick", async () => {
+    const actions = (p: string) => (p === "fa" ? range(20).map((n) => of(p, "member.close", n)) : [of(p, "chat", 1), of(p, "squad-start", 1)]);
+    const { started, act, loop, peak } = rig(actions, { kinds: ALL, projects: ["fa", "fb"], ms: (a) => (a.kind === "member.close" ? 120 : 20), bgSlots: 6 });
+    await loop.tick(T);
+    expect(started).toContain("chat:1");
+    expect(started).toContain("squad-start:1");
+    expect(started.filter((x) => x.startsWith("member.close:")).length).toBe(3);
+    for (let i = 1; i <= 6; i++) { await Bun.sleep(70); await loop.tick(T + i); }
+    await act.drain();
+    expect(peak.get("member.close")).toBe(3);
+    expect(started.filter((x) => x.startsWith("member.close:")).length).toBeGreaterThan(3);
+  });
+
+  test("six message actions run at once when nothing else does", async () => {
+    const msgs = (p: string) => ["poke", "chat", "send-role", "send-peer", "poke", "chat"].map((k, i) => of(p, k, i));
+    const { started, act, loop } = rig(msgs, { kinds: ALL, ms: 60, bgSlots: 6 });
+    await loop.tick(T);
+    expect(started.length).toBe(6);
+    await act.drain();
+  });
+
+  test("four slow other actions hold 4 slots, a fifth waits, and a poke still runs at once", async () => {
+    let round = 0;
+    const acts = (p: string) => (round++ === 0 ? range(4).map((n) => of(p, "merge", n)) : [of(p, "squad-start", 1), of(p, "poke", 1)]);
+    const { started, act, loop } = rig(acts, { kinds: ALL, ms: (a) => (a.kind === "merge" ? 150 : 10), bgSlots: 6 });
+    await loop.tick(T);
+    expect(started.length).toBe(4);
+    await loop.tick(T + 1);
+    expect(started).toContain("poke:1");
+    expect(started).not.toContain("squad-start:1");
+    await act.drain();
+    await loop.tick(T + 2);
+    await act.drain();
+    expect(started).toContain("squad-start:1");
+  });
+
+  test("a direct act() of a close whose share is full does not run it and settles as a wait", async () => {
+    const { s, started, act, loop } = rig((p) => range(3).map((n) => of(p, "member.close", n)), { kinds: ALL, ms: 150, bgSlots: 6 });
+    await loop.tick(T);
+    expect(started.length).toBe(3);
+    const fourth = of("fx", "member.close", 4);
+    s.upsert("episodes", { project: "fx", subject: fourth.subject, kind: "action:member.close" }, { episode_key: "e1", state: "acted", source: "loop", observed_at: T });
+    const r = await act.act(fourth, ctx(s, T));
+    expect(started).not.toContain(fourth.subject);
+    expect(r).toEqual({ wait: "no free loop slot; it goes when one is free" });
+    expect(s.get("episodes", { project: "fx", subject: fourth.subject, kind: "action:member.close" })!.state).toBe("pending");
+    await act.drain();
+  });
+
+  test("bgSlots 1 runs one action of any kind at a time; bgSlots 2 runs two merges side by side but not two closes", async () => {
+    const one = rig((p) => [of(p, "poke", 1), of(p, "merge", 1), of(p, "member.close", 1)], { kinds: ALL, ms: 60, bgSlots: 1 });
+    await one.loop.tick(T);
+    expect(one.started.length).toBe(1);
+    await one.act.drain();
+    const merges = rig((p) => [of(p, "merge", 1), of(p, "merge", 2)], { kinds: ALL, ms: 60, bgSlots: 2 });
+    await merges.loop.tick(T);
+    expect(merges.started.length).toBe(2);
+    await merges.act.drain();
+    const closes = rig((p) => [of(p, "member.close", 1), of(p, "member.close", 2)], { kinds: ALL, ms: 60, bgSlots: 2 });
+    await closes.loop.tick(T);
+    expect(closes.started.length).toBe(1);
+    await closes.act.drain();
   });
 });
