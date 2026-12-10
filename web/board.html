@@ -1137,7 +1137,7 @@ function EventLog({ tick, toast }) {
     const on = (e) => {
       const o = (e && e.detail) || {};
       setType(""); setKind(""); setNoise(false); setQIn(""); setQs(""); setDay(""); setSq(o.squad ? (o.project || "") + "/" + o.squad : ""); setMember(o.squad && o.member ? o.member : ""); top(); setLogOpen(true);
-      setTimeout(() => { const el = document.getElementById("events"); if (el) { el.open = true; if (el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" }); } }, 0);
+      scrollSoon("events", { ms: 0, open: true });
     };
     window.addEventListener("ds-evlog", on);
     return () => window.removeEventListener("ds-evlog", on);
@@ -1206,6 +1206,20 @@ function EventLog({ tick, toast }) {
 }
 
 let toastTimer;
+// The one way to show a pop-up message: it replaces the one shown and clears itself after `ms`.
+function sayFor(toast, ms = 6000) {
+  return (t) => { toast(t); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast(null), ms); };
+}
+// The one way to scroll to an element a render is about to show. `open` unfolds a <details> first.
+function scrollSoon(id, { block = "start", behavior = "smooth", ms = 50, open = false, then } = {}) {
+  setTimeout(() => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (open) el.open = true;
+    if (el.scrollIntoView) el.scrollIntoView(behavior ? { behavior, block } : { block });
+    if (then) then(el);
+  }, ms);
+}
 // One account card: label + badge, then a bar per limit showing what is LEFT (100 - used).
 const clockOf = (e) => new Date(e * 1000).toTimeString().slice(0, 5);
 const inWords = (e) => { const m = Math.max(0, Math.round((e - Date.now() / 1000) / 60)); return m < 60 ? "in " + m + " min" : m < 2880 ? "in " + Math.round(m / 60) + " h" : "in " + Math.round(m / 1440) + " days"; };
@@ -1646,7 +1660,7 @@ function FlowSection({ flow, lstore, focus, onOpen, now, showProject, only }) { 
   useEffect(() => {
     if (!focus) return;
     setOpen(true); lstore.set("b:flow", true);
-    setTimeout(() => { const el = document.getElementById("flow-col-" + focus.stage); if (el) el.scrollIntoView({ behavior: "smooth", block: "nearest" }); }, 50);
+    scrollSoon("flow-col-" + focus.stage, { block: "nearest" });
   }, [focus]);
   const foldKey = (stage, g) => "b:flow:fold:" + stage + ":" + g;
   const folded = (stage, g) => lstore.get(foldKey(stage, g), g === "paused");   // a paused group starts folded
@@ -1727,7 +1741,7 @@ function resetOutcome(o) {
     already_used: "this grant was already used", skipped: "skipped", cancelled: "cancelled, the grant is kept", failed: "failed" }[o] || String(o || "?");
 }
 async function useReset(a, g, project, toast) {
-  const say = (t) => { toast(t); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast(null), 6000); };
+  const say = sayFor(toast);
   if (!confirm("Use a free reset on " + a.agent + " account " + (a.label || a.account) + "?\n\nGrant: " + g.label + " · refills " + refillsOf(g)
     + (g.use_by != null ? " · use by " + dayMonthOf(g.use_by) : "") + "\n\nThis cannot be undone.")) return;
   try { const b = await post("api/account-reset", { project, agent: a.agent, account: a.account, grant: g.id }); say(b.queued ? "queued: runs when the project resumes (#" + b.id + ")" : "free reset requested (#" + b.id + ")"); }
@@ -1735,7 +1749,7 @@ async function useReset(a, g, project, toast) {
 }
 // The Cancel button on the pending line (POST /api/account-reset-cancel): the loop ends a waiting press; a try that runs settles first.
 async function cancelReset(a, project, toast) {
-  const say = (t) => { toast(t); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast(null), 6000); };
+  const say = sayFor(toast);
   try { await post("api/account-reset-cancel", { project, agent: a.agent, account: a.account }); say("cancel requested"); }
   catch (e) { say("not sent: " + (e.message || e)); }
 }
@@ -1743,7 +1757,7 @@ async function cancelReset(a, project, toast) {
 // (POST /api/account-reset-skip). A grant with no plan says nothing.
 const planOf = (g) => g.auto === "planned" ? "auto-use " + dayMonthOf(g.auto_at) + " " + clockOf(g.auto_at) : g.auto === "skipped" ? "skipped" : g.auto === "off" ? "auto-use off" : "";
 async function skipReset(a, g, project, toast) {
-  const say = (t) => { toast(t); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast(null), 6000); };
+  const say = sayFor(toast);
   try { await post("api/account-reset-skip", { project, agent: a.agent, account: a.account, grant: g.id, skip: g.auto !== "skipped" }); }
   catch (e) { say("not sent: " + (e.message || e)); }
 }
@@ -1817,7 +1831,7 @@ function UsageCell({ pct, reset, none }) {
 // plan "disable" U3: switch one account off/on for every pick (POST /api/account). Disabling an agent's
 // last enabled account asks first: nothing new can start on that agent until one is enabled.
 async function switchAccount(a, all, project, toast) {
-  const say = (t) => { toast(t); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast(null), 4000); };
+  const say = sayFor(toast);
   const enabled = !!a.disabled;
   if (!enabled && !all.some((x) => x.agent === a.agent && x !== a && !x.disabled)
     && !confirm("Disable " + (a.label || a.account) + "? It is the last enabled " + a.agent + " account: nothing new can start on " + a.agent + " until one is enabled.")) return;
@@ -1944,7 +1958,6 @@ function AccountsPane({ accounts, folderOnly, adds, kinds, hosts, project, toast
     ${adding && html`<${AddAccountDialog} start=${adding} kinds=${kinds} hosts=${hosts || []} project=${project} toast=${toast} onClose=${() => setAdding(null)} />`}
   </div>`;
 }
-const sayFor = (toast) => (t) => { toast(t); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast(null), 4000); };
 // `ds account move` from the board: the confirm carries the rotation warning; `force` goes only while Orca still lists it.
 function MoveButton({ a, toast }) {
   const [busy, setBusy] = useState(false);
@@ -2044,7 +2057,7 @@ function copyText(text) {
   return fallbackCopy(text);
 }
 function copy(text, setToast) {
-  copyText(text).then(() => { setToast("copied: " + text); clearTimeout(toastTimer); toastTimer = setTimeout(() => setToast(null), 2200); }, () => {});
+  copyText(text).then(() => { sayFor(setToast, 2200)("copied: " + text); }, () => {});
 }
 // Over plain http on a tailnet IP the async clipboard API is unavailable; use a hidden textarea.
 function fallbackCopy(text) {
@@ -2158,12 +2171,7 @@ const finished = (u) => u.state === "cancelled" || (u.state === "done" && (!u.pr
 // Scroll to a member's crew row in its open squad and mark it for a few seconds.
 const crewRowId = (s, m) => "cr-" + s.label + "/" + s.topic + "/" + m.wt;
 function markCrewRow(s, m) {
-  setTimeout(() => {
-    const el = document.getElementById(crewRowId(s, m));
-    if (!el) return;
-    el.scrollIntoView({ behavior: "smooth", block: "center" });
-    el.classList.add("hl"); setTimeout(() => el.classList.remove("hl"), 4000);
-  }, 120);
+  scrollSoon(crewRowId(s, m), { block: "center", ms: 120, then: (el) => { el.classList.add("hl"); setTimeout(() => el.classList.remove("hl"), 4000); } });
 }
 function showCrewRow(s, m) { bus.dispatchEvent(new CustomEvent("show-crew", { detail: { s, m } })); }
 // Whether a squad's finished units show: one remembered choice, shared live by every mounted box of that squad.
@@ -2211,7 +2219,7 @@ function leftoverOutcome(m) {
 function LeftoversBox({ s, toast }) {
   const ago = (sec) => sec == null ? "" : sec >= 3600 ? Math.floor(sec / 3600) + "h" : Math.max(1, Math.floor(sec / 60)) + "m";
   const [ask, setAsk] = useState(null), [sent, setSent] = useState({});
-  const say = (t) => { if (!toast) return; toast(t); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast(null), 6000); };
+  const say = (t) => { if (toast) sayFor(toast)(t); };
   const go = async (l) => {
     setAsk(null);
     const fp = l.check && l.check.fingerprint;
@@ -2296,7 +2304,7 @@ function RevokePlan({ s, p, toast, onClose }) {
   const q = p.queued || 0, st = p.started || 0;
   const go = async () => {
     setSending(true);
-    const say = (t) => { toast(t); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast(null), 4000); };
+    const say = sayFor(toast);
     try { const b = await post("api/plan", { project: s.label, topic: s.topic, plan: p.name, why: why.trim(), ...(keep ? { keep_started: true } : {}) }); say("take back " + p.name + " requested (#" + b.id + ")"); onClose(); }
     catch (e) { say("not sent: " + (e.message || e)); setSending(false); }
   };
@@ -2363,7 +2371,7 @@ function DiscussButton({ project, topic, p, studio, toast, openChat, cls }) {
       await post("api/chat", { project, topic: "_studio", wt, text: discussText(project, topic, p) });
       discussedQ.set(k, hhmmss(new Date()).slice(0, 5));
       openChat({ project, topic: "_studio", wt, label: "Studio" });
-    } catch (err) { toast("not sent: " + (err.message || err)); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast(null), 4000); }
+    } catch (err) { sayFor(toast)("not sent: " + (err.message || err)); }
     finally { discussing.delete(k); changed(); }
   };
   return html`<button class=${cls + " prop-discuss"} disabled=${busy || !!off} onClick=${go}
@@ -2386,7 +2394,7 @@ function DismissFix({ project, topic, id, name, client, toast, onClose }) {
   const [why, setWhy] = useState(""), [sending, setSending] = useState(false);
   const go = async () => {
     setSending(true);
-    const say = (t) => { toast(t); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast(null), 4000); };
+    const say = sayFor(toast);
     try { const b = await post("api/proposal", { project, topic, id, ...(why.trim() ? { why: why.trim() } : {}) }); say("dismiss " + by + " requested (#" + b.id + ")"); onClose(); }
     catch (e) { say("not sent: " + (e.message || e)); setSending(false); }
   };
@@ -2646,7 +2654,7 @@ function QThread({ q, slug }) {
 // The page runs nothing itself.
 async function studio(body, toast, ask) {
   if (ask && !confirm(ask)) return false;
-  const say = (m) => { toast(m); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast(null), 4000); };
+  const say = sayFor(toast);
   try {
     const b = await post("api/request", body);
     const n = b.wishes, plural = (w, k) => k + " " + w + (k === 1 ? "" : "s");
@@ -2907,7 +2915,7 @@ function ActBtn({ n, toast }) {
 function openBriefs() {
   lstore.set("b:briefs", true);
   // Later: a phone sheet open at the click keeps the page pinned until it is gone.
-  setTimeout(() => { const el = document.getElementById("briefs"); if (el) { el.open = true; el.scrollIntoView({ behavior: "smooth", block: "start" }); } }, 50);
+  scrollSoon("briefs", { open: true });
 }
 // Open the event log filtered on a squad (and one crew member): EventLog listens for `ds-evlog`.
 function openEvents(o) {
@@ -4207,7 +4215,7 @@ function RestartMember({ s, m, toast }) {
     const ask = "Restart " + m.label + "?" + (m.state === "working" ? " The start waits for its turn to end." : "");
     if (!confirm(ask)) return;
     setBusy(true);
-    const say = (text) => { toast(text); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast(null), 6000); };
+    const say = sayFor(toast);
     try {
       const b = await post("api/restart", { project: s.label, topic: s.topic, wt: m.wt, role: m.role });
       say("restart requested (request #" + b.id + ")");
@@ -4228,7 +4236,7 @@ function ReloadMember({ s, m, toast }) {
   const reload = async () => {
     if (!confirm("Reload " + m.label + "? It re-reads its instructions at its next idle moment; no restart.")) return;
     setBusy(true);
-    const say = (text) => { toast(text); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast(null), 6000); };
+    const say = sayFor(toast);
     try {
       const b = await post("api/member-reload", { project: s.label, topic: s.topic, wt: m.wt });
       say("reload requested (request #" + b.id + ")");
@@ -4248,7 +4256,7 @@ function MoveToMain({ s, m, toast }) {
   const move = async () => {
     if (!confirm("Move " + m.label + " from " + m.host + " to main? Once it is idle it writes a journal checkpoint, its commits are pushed, its session there closes and it starts again on main.")) return;
     setBusy(true);
-    const say = (text) => { toast(text); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast(null), 6000); };
+    const say = sayFor(toast);
     try {
       const b = await post("api/member-move", { project: s.label, topic: s.topic, wt: m.wt });
       say("move requested (request #" + b.id + ")");
@@ -4465,7 +4473,7 @@ function StartSquad({ project, projects, initial, toast, onClose, lift }) {
   const labels = (projects || []).map((p) => p.label);
   if (!labels.includes(project)) labels.unshift(project);
   const lines = text ? text.replace(/\r\n?/g, "\n").split("\n").length : 0, bytes = new TextEncoder().encode(text).length;
-  const say = (m) => { toast(m); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast(null), 4000); };
+  const say = sayFor(toast);
   // Asked only when something would be lost: any text typed, or from a proposal a text that differs from the filled-in one.
   const edited = initial ? text.replace(/\r\n?/g, "\n") !== initial.text.replace(/\r\n?/g, "\n") : !!text.trim();
   const tryClose = () => { if (edited && !discard) setDiscard(true); else onClose(); };
@@ -4546,7 +4554,7 @@ function CancelUnit({ s, u, toast, onClose }) {
     </div></div>`;
 }
 async function unitAction(s, u, action, why, toast) {
-  const say = (t) => { toast(t); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast(null), 4000); };
+  const say = sayFor(toast);
   try { const b = await post("api/unit", { project: s.label, topic: s.topic, slug: u.slug, action, ...(why ? { why } : {}) }); say(action + " " + u.slug + " requested (#" + b.id + ")"); }
   catch (e) { say("not sent: " + (e.message || e)); }
 }
@@ -4631,9 +4639,9 @@ function PauseControls({ target, pause, label, toast, wait, all = false }) {
     setBusy(true);
     try {
       const b = await post(resume ? "api/resume" : "api/pause", target);
-      toast(pauseLabel(b.pause.state) + ": " + label + (b.pause.reason ? " · " + b.pause.reason : ""));
-    } catch (e) { toast("not sent: " + (e.message || e)); }
-    finally { setBusy(false); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast(null), 6000); }
+      sayFor(toast)(pauseLabel(b.pause.state) + ": " + label + (b.pause.reason ? " · " + b.pause.reason : ""));
+    } catch (e) { sayFor(toast)("not sent: " + (e.message || e)); }
+    finally { setBusy(false); }
   };
   return html`<span class="pause-ctl">
     ${(state === "active" || state === "resuming") && html`<button class="btn sm" disabled=${busy} title=${"Pause " + label + "; retain worktrees"} onClick=${() => act(false)}>Pause ${all ? "all" : target.scope === "member" ? "role" : target.scope}</button>`}
@@ -4676,8 +4684,7 @@ function DependencyWait({ s, m, prerequisites, toast, close }) {
     const prerequisites = [...selected.values()].map((p) => p.kind === "unit" ? { kind: p.kind, project: p.project, squad: p.squad, slug: p.slug } : { kind: p.kind, project: p.project, ref: p.ref });
     try {
       const b = await post("api/pause", { scope: "member", project: s.label, topic: s.topic, ...(m.wt ? { wt: m.wt } : { role: m.role, suffix: m.suffix }), prerequisites });
-      toast(pauseLabel(b.pause.state) + ": " + m.label + " · dependency wait recorded"); close();
-      clearTimeout(toastTimer); toastTimer = setTimeout(() => toast(null), 6000);
+      sayFor(toast)(pauseLabel(b.pause.state) + ": " + m.label + " · dependency wait recorded"); close();
     } catch (e) { setError(e.message || String(e)); } finally { setBusy(false); }
   };
   return html`<div class="modal" onClick=${(e) => { if (backdropHit(e) && !busy) close(); }}><div class="mbox" role="dialog" aria-modal="true" aria-label=${"Dependency wait for " + m.label}>
@@ -4722,7 +4729,7 @@ function SquadMenu({ s, toast, onChat, onLeave, noAsk }) {
     window.addEventListener("resize", place); window.addEventListener("scroll", place, true);
     return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", key); window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); };
   }, [open]);
-  const say = (m) => { toast(m); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast(null), 4000); };
+  const say = sayFor(toast);
   // Make or clear the focus: the same /api/limits write the Settings tab makes; a refusal reads in the toast.
   const setFocus = async (value) => {
     try {
@@ -4765,7 +4772,7 @@ function RenameSquad({ s, toast, onClose }) {
   const go = async () => {
     if (sending) return;
     setSending(true);
-    const say = (t) => { toast(t); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast(null), 4000); };
+    const say = sayFor(toast);
     try { await post("api/squad-name", { project: s.label, topic: s.topic, name: name.trim() }); say("renamed — the loop applies it"); onClose(); }
     catch (e) { say("not sent: " + (e.message || e)); setSending(false); }
   };
@@ -4908,7 +4915,7 @@ function ovWhat(o) {
 }
 // A member's model/account override "until done" (POST /api/override), or back to auto (clear).
 async function override(s, m, body, toast) {
-  const say = (t) => { toast(t); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast(null), 4000); };
+  const say = sayFor(toast);
   try { const b = await post("api/override", { project: s.label, topic: s.topic, wt: m.wt, ...body }); say("override requested (#" + b.id + ")"); }
   catch (e) { say("not sent: " + (e.message || e)); }
 }
@@ -5788,7 +5795,7 @@ function useLimits(project, toast, rev, shown) {
     } catch (e) { setMsg((m) => ({ ...m, _: String(e.message || e) })); }   // rows already read stay, with their drafts
   };
   useEffect(() => { if (shown) load(); }, [project, shown, rev]);   // read again each time it is shown; unsaved edits are in draft
-  const say = (m) => { toast(m); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast(null), 4000); };
+  const say = sayFor(toast);
   const saveOne = (key, value) => post("api/limits", { project, key, value });
   const save = async (key, value) => {
     try {
@@ -5994,7 +6001,7 @@ function RolesTab({ project, toast, dirtyRef }) {
   const present = data ? data.roles : [];
   const dirtyRoles = present.filter((x) => draft[x.role]);
   const anyBad = dirtyRoles.some((x) => rowBad(rowOf(x)));
-  const say = (m) => { toast(m); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast(null), 4000); };
+  const say = sayFor(toast);
   const postOne = (role, body) => post("api/roles", { project, role, ...body });
   // an elevate row never runs a terminal, so it has no move-back-up value: send none, and clear the row's own
   const bodyOf = (x) => {
@@ -6171,7 +6178,7 @@ function SkillsTab({ project, toast, dirtyRef }) {
   if (dirtyRef) dirtyRef.current = unsaved;
   useEffect(() => () => { if (dirtyRef) dirtyRef.current = 0; }, []);
   useUnloadPrompt(unsaved > 0);
-  const say = (m) => { toast(m); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast(null), 4000); };
+  const say = sayFor(toast);
   const postOne = (role, body) => post("api/skills", { project, role, ...body });
   const clearRow = (role) => { setDraft((o) => { const n = { ...o }; delete n[role]; return n; }); setMsg((o) => { const n = { ...o }; delete n[role]; return n; }); };
   const dirtyRoles = data ? data.roles.filter((x) => draft[x.role] && Object.keys(draft[x.role]).length) : [];
@@ -6465,7 +6472,7 @@ function App() {
       let e; try { e = JSON.parse(m.data); } catch { return; }
       bus.dispatchEvent(new CustomEvent("ev", { detail: e }));
       const t = toastOf(e);
-      if (t) { setToast(t); clearTimeout(toastTimer); toastTimer = setTimeout(() => setToast(null), 6000); }
+      if (t) sayFor(setToast)(t);
       clearTimeout(soon); soon = setTimeout(tick, 300);
     };
     return () => { alive = false; clearTimeout(timer); clearTimeout(soon); es.close(); document.removeEventListener("visibilitychange", vis); };
@@ -6486,7 +6493,7 @@ function App() {
     const k = label + "/" + topic;
     setOpen((o) => new Set(o).add(k));
     setSqOpen(true); lstore.set("b:squads", true);
-    setTimeout(() => { const el = document.getElementById("sq-" + k); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 50);
+    scrollSoon("sq-" + k);
   };
 
   // The Flow card's unit details window: the squad and unit are looked up in the live board on every render.
@@ -6531,7 +6538,7 @@ function App() {
   // The Needs-you items still to show: one acted on (answered, marked read, close accepted) is gone at once.
   const needsShown = data.needs_you.filter((n) => !cardGone(n));
   const newAnswers = seenN != null ? seenN : data.new_answers || 0;
-  const say = (t) => { setToast(t); clearTimeout(toastTimer); toastTimer = setTimeout(() => setToast(null), 4000); };
+  const say = sayFor(setToast);
   // Open an item's debrief window: the archived squad's debrief (a debrief card) or the done squad's own; `card` is
   // the item, so the window's footer has the card's actions.
   const openDebriefOf = (n) => {
@@ -6599,7 +6606,7 @@ function App() {
       title=${st.adopted ? "Chat with this project's Studio" : STUDIO_NOT_ADOPTED}
       onClick=${() => openChat({ project: st.label, topic: "_studio", wt: st.wt, label: "Studio" })}>💬${data.project ? html`<span class="hlbl"> Studio</span>` : " " + name}${dot && html`<span class="studio-dot" title="new reply" aria-label="new reply"></span>`}${st.working && html`<span class="mut studio-work"> working</span>`}</button>`;
   });
-  const openMachine = () => { setMachOpen(true); lstore.set("b:machine", true); setTimeout(() => { const el = document.getElementById("machine"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 50); };
+  const openMachine = () => { setMachOpen(true); lstore.set("b:machine", true); scrollSoon("machine"); };
   const DD = doctorDot(data.doctor);
   // The title reads "dev-studio / <project>"; a phone hides that crumb and starts the meta line with "dev-studio" instead.
   const crumbed = !!(data.project || (data.boards || []).some((b) => !b.current));
@@ -6608,15 +6615,14 @@ function App() {
     !M && data.capacity && data.capacity.count + " " + data.capacity.label,
     data.spent_total && html`<span title="price-weighted tokens, all squads of the project, archived included">spent ≈${fmtTok(data.spent_total.spent)} since ${dayOf(data.spent_total.since)}</span>`,
     !data.gh.ok && html`<span class="stale-dot" title="the loop's GitHub observer has no PR rows yet">no PR status yet</span>`].filter(Boolean);
-  const openAccounts = () => { setAccOpen(true); lstore.set("b:accts", true); setTimeout(() => { const el = document.getElementById("accounts"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 50); };
+  const openAccounts = () => { setAccOpen(true); lstore.set("b:accts", true); scrollSoon("accounts"); };
   const GHT = githubTile(data.github);
   const FT = flowTiles(data.flow), openFlow = (stage) => setFlowFocus({ stage, n: Date.now() });
   // Ping = type a wake-up line into each stuck Lead (an inbox message would sit unread).
   const pingAll = async () => {
     const res = await Promise.all(quiet.map((s) => post("api/poke", { project: s.label, topic: s.topic }).then(() => true, () => false)));
     const ok = res.filter(Boolean).length;
-    setToast(`asked the loop to ping ${ok} of ${quiet.length} stuck Leads` + (ok < quiet.length ? " — the rest have no Lead to ping" : ""));
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => setToast(null), 4000);
+    sayFor(setToast)(`asked the loop to ping ${ok} of ${quiet.length} stuck Leads` + (ok < quiet.length ? " — the rest have no Lead to ping" : ""));
   };
 
   return html`<div class=${"wrap" + (settingsOpen && data.project ? " set-on" : "")}>
@@ -6721,7 +6727,7 @@ function App() {
             <span><span class=${"pill " + (s.display_key || s.display_status) + (s.phase_stuck ? " stuck" : "")} title=${[explainText(s), s.phase_note].filter(Boolean).join(" ")}>${["pausing", "paused", "resuming"].includes(s.display_status) ? pauseLabel(s.display_status) : s.display_status.replace(/-/g, " ")}</span>${s.held > 0 && s.display_key !== "held-only" && html`<span class="ust held" title=${s.held + " held unit(s): click to expand the squad"} style=${{ marginLeft: "6px" }}>${s.held} held</span>`}${(s.limited || []).length > 0 && html`<div style=${{ marginTop: "4px" }}><span class="flag" style=${{ whiteSpace: "nowrap" }} title=${s.limited.join(", ")}>usage limit</span></div>`}<${LeadFlag} s=${s} /></span>
             <span class="c-units"><${UnitsCell} st=${x} /></span>
             <span class="c-prs"><${PrsCell} s=${s} st=${x} /></span>
-            <${OpenCell} s=${s} onGo=${() => { if (!isOpen) toggle(k); setTimeout(() => { const el = document.getElementById("sqx-" + k); if (el && el.scrollIntoView) el.scrollIntoView({ block: "nearest" }); }, 60); }} />
+            <${OpenCell} s=${s} onGo=${() => { if (!isOpen) toggle(k); scrollSoon("sqx-" + k, { block: "nearest", behavior: null, ms: 60 }); }} />
             <${SpentCell} r=${s.spent_since} />
             <span class="c-menu"><${SquadChat} s=${s} onChat=${(c) => openChat({ ...c, focus: true })} /><${SquadMenu} s=${s} toast=${setToast} /></span>
           </div>
