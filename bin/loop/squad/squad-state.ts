@@ -1285,10 +1285,10 @@ function main(argv: string[]): void {
       // The store enforces the AFK rules itself (conventions/afk.md), whoever calls it: a spell is on, the caller is
       // this squad's Thinker deciding its own question, and a plan approval is only ever medium and `approved`.
       if (!afkSpell(b.store, b.project, now())) die(1, `squad-state: decide-question: AFK is off for ${b.project}; ask the operator`);
+      // By role, as refusePlanResolve: a scoped Thinker (thinker-<scope>) asking as `thinker` is still this squad's Thinker.
       const who = callerMember(b.topic, b);
-      const label = who ? `${who.role}${who.suffix ? `-${who.suffix}` : ""}` : "";
-      if (!who || who.role !== "thinker" || who.squad !== b.topic || (who.project !== "" && who.project !== b.project) || label !== asker)
-        die(1, `squad-state: decide-question: only the ${b.topic} Thinker decides its own question while AFK (you are ${who ? `the ${label} of ${who.squad}` : "unknown"}, the asker is ${asker})`);
+      if (!who || who.role !== "thinker" || who.squad !== b.topic || (who.project !== "" && who.project !== b.project) || asker.split("-")[0] !== "thinker")
+        die(1, `squad-state: decide-question: only the ${b.topic} Thinker decides its own question while AFK (you are ${who ? `the ${who.role} of ${who.squad}` : "unknown"}, the asker is ${asker})`);
       if (isPlanApproval(entry) && (dec.risk !== "medium" || sug !== "approved"))
         die(1, "squad-state: decide-question: a plan approval is decided only as medium with the suggestion approved");
       const { wt: card, left } = b.update((d) => {

@@ -113,7 +113,7 @@ test("a Lead's low, any rating from a Builder, and a plan approval as low are re
 test("the store checks who decides: a Lead naming the Thinker as asker, another squad's Thinker, or no identity is refused", () => {
   const f = setup(); f.afkOn();
   const low = ["--afk-risk", "low", "--risk-why", "x"];
-  for (const member of ["p/t/lead", "p/other/thinker", "p/t/thinker-2", "q/t/thinker"]) {
+  for (const member of ["p/t/lead", "p/other/thinker", "q/t/thinker"]) {
     const r = f.runAs(member, "q1", "thinker", ...low);
     expect(r.code).toBe(1);
     expect(r.err).toContain("only the t Thinker decides its own question while AFK");
@@ -129,6 +129,12 @@ test("the store checks who decides: a Lead naming the Thinker as asker, another 
   expect(sq("p/t/thinker", "q1", "fast", "low").code).toBe(0);
   expect(f.ds(["afk", "p", "off"]).code).toBe(0);
   expect(sq("p/t/thinker", "q2", "fast", "low").err).toContain("AFK is off");
+  expect(f.decisions().map((d) => d.question)).toEqual(["q1"]);
+});
+
+test("a scoped Thinker asking as thinker decides, as it closes its own plan approval", () => {
+  const f = setup(); f.afkOn();
+  expect(f.runAs("p/t/thinker-auth", "q1", "thinker", "--afk-risk", "low", "--risk-why", "x").code).toBe(0);
   expect(f.decisions().map((d) => d.question)).toEqual(["q1"]);
 });
 
