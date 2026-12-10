@@ -94,7 +94,7 @@ test("Change asks for a line of text and posts it", async () => {
   input.dispatchEvent(new t.r.window.Event("input", { bubbles: true }));
   await new Promise((x) => setTimeout(x, 40));
   await t.click(t.$("#away .aw-change .btn.pri"));
-  expect(t.posts).toEqual([["api/afk-review", { project: "p", squad: "sq", id: "big", verdict: "change", text: "two columns" }]]);
+  expect(t.posts).toEqual([["api/afk-review", { project: "p", squad: "sq", id: "big", row: t.away[0].decisions[0].row, verdict: "change", text: "two columns" }]]);
 });
 
 test("Keep all posts a keep per open decision, and the row is gone after it", async () => {
@@ -158,4 +158,18 @@ test("a merge the loop gave up on is listed; a verdict finish recovers nothing",
     { squad: "sq", what: "u1 failed: broke", recovered: false },
     { squad: "sq", what: "PR #8 could not be merged: not allowed", recovered: false },
   ]);
+});
+
+test("a list that cannot be read says so; a loop.db without the AFK tables stays silent", async () => {
+  const s = rig();
+  decide(s, "small", "low", "Fix the typo?", "u1");
+  s.db.run("ALTER TABLE events RENAME TO events_gone");   // any query of the list failing
+  const t = await board(s);
+  expect(t.away.map((a) => [a.project, a.error?.includes("events")])).toEqual([["p", true]]);
+  expect(t.$(".aw-row").textContent).toContain("The list could not be read");
+  await t.click(t.$(".aw-row"));
+  expect(t.$("#away").textContent).toContain("The list could not be read");
+  expect(t.$("#away").textContent).not.toContain("Nothing yet");
+  s.db.run("DROP TABLE afk_decisions");
+  expect(awayViews(s, ["p"], T + 100)).toEqual([]);
 });
