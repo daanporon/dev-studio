@@ -13,6 +13,7 @@
 // marks nothing failed and raises no card. A merge-failed episode keeps gh's reason in `result`.
 import { alert, memberAt } from "../core/actuator.ts";
 import { headOf } from "../squad/pr-ready.ts";
+import { AFK_HOLD, holdWhy, mergeHolds } from "../squad/afk.ts";
 import { errOf, spawn } from "../io/orca.ts";
 import type { Exec, Fulfiller } from "../core/actuator.ts";
 import type { Action } from "../core/plugins.ts";
@@ -58,13 +59,17 @@ const merge: Fulfiller = {
   kinds: ["merge"],
   run: () => [],
 
-  // The PR left the open state meanwhile (merged, closed, gone): nothing to arm.
+  // The PR left the open state meanwhile (merged, closed, gone): nothing to arm. afk-merge-hold: nor while an AFK
+  // decision that landed after the emit holds the unit (squad/afk.ts); the lifecycle sends it again after Keep.
   stale(a: Action, x: Exec) {
     const p = payloadOf<"merge">(a).ref;
     if (!p) return false;
     const row = x.store.get("observed_prs", { project: a.project, ref: p });
     const head = payloadOf<"merge">(a).head, now = row ? headOf(row) : "";
-    return row?.state !== "OPEN" || (!!head && !!now && now !== head);
+    if (row?.state !== "OPEN" || (!!head && !!now && now !== head)) return true;
+    const { topic, unit } = payloadOf<"merge">(a);
+    const holds = topic && unit ? mergeHolds(x.store, a.project, topic, unit) : [];
+    return holds.length ? `${AFK_HOLD}: ${holdWhy(holds)}` : false;
   },
 
   async exec(a: Action, x: Exec) {

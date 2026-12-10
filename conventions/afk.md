@@ -82,3 +82,20 @@ a new change on top), then say it is done:
 The question row is not reopened: a decision answered via `afk` stays answered, and the change is a new instruction.
 A decision via `afk` never counts as the operator's own answer (`ds review-input` counts decided, kept and changed
 per risk level apart from the operator's questions).
+
+## Held merges
+
+A unit PR whose work rests on a **medium** decision the operator has not kept, or on **any** decision they changed
+that its Thinker has not settled, is not merged. The loop neither merges it nor pokes the Lead to merge it, with
+`auto_merge` on or off, and pokes nobody about the hold. On the first tick after the Keep (or the settle) it merges
+as usual. The hold reads the decisions, not the switch, so it stays after AFK ends.
+
+- **What a decision holds:** the unit it names (`--unit`), every unit of the plan it names (`--doc`), and with
+  neither every unit of the squad that is not done. Over-holding is the safe miss. A unit that depends on a held one
+  waits too, since a dependency counts once it merged. A low decision holds nothing until it is changed.
+- **Lead: never merge held work by hand,** a PR into another base than the default branch included (that one is
+  yours to merge, and the loop does not check it). Before a hand merge, run `~/.dev-studio/bin/ds afk <project>`:
+  each `merge held: <squad>/<unit> — waits on <id> …` line is a unit to leave alone until it is gone.
+- A merge GitHub had already armed before the decision is not taken back. A Change on work that already merged
+  becomes a new change on top.
+- `lfg` squads decide for themselves: their merges are never held.
