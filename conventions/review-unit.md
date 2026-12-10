@@ -21,7 +21,7 @@ The script leaves a receipt for HEAD, so commit first. `finish-unit.sh` checks t
 | `full` | The first review of a PR; a change touching `review_risk_paths`; `--full "<reason>"`. |
 | `delta` | After a fix commit: only what changed since the last receipt. |
 | delta, run wide | A delta over `review_delta_wide_lines`: the full reviewer set on the delta's scope. |
-| `carried` | Only the base was brought in and your code did not change. A base bring-in that changed your code is `full` again. |
+| `carried` | Only the base was brought in and your code did not change. A rebase that changed the unit's code is `full` again; a base merge that changed it stays `delta`. |
 | `budget` | Past `review_unit_max` reviews, a narrow delta off the risk paths is **not reviewed**. The receipt still lets you finish. |
 
 Bring in a moved base with a merge, unless the project's `base_update` is `rebase`. Stderr
@@ -46,6 +46,7 @@ change in a file you already touched; a note alone never triggers another review
 |---|---|---|
 | 3 | The review skill is missing for your config dir. | Send the printed repair to your Lead. Do not retry. |
 | 4 | It ran but left no receipt: failed artifact proof, a dirty tree, a moved HEAD, or no report. | A dirty tree or a moved HEAD (a pull or commit while it ran) is yours: fix it and run again. For a proof failure, run again only while stderr says failures are left before reviews stop. A failed proof can never be re-stamped. |
+| 5 | No usable review account (every candidate disabled or limited), so nothing ran. | Tell your Lead. |
 | 6 | Reviews stopped for this unit: 2 tooling failures in a row, or 3 where the reviewer left the skill. | Stop and tell your Lead. Never retry. |
 
 **Lead:** allow one more run with `review-unit.sh <project> <base> --retry "<reason>"` only
