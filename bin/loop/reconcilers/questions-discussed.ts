@@ -5,16 +5,13 @@
 // is no substitute: it keeps one episode per member and reason, so two questions would reset each other, and a card
 // rightly left open would end in a "Poke unanswered" alert. A skipped poke writes nothing: a busy role gets it idle.
 import { join } from "node:path";
-import { discussedAt, entryOf, isObj } from "../messages/questions.ts";
+import { discussedAt, entryOf, isObj, shortTitle } from "../messages/questions.ts";
 import { wake } from "../pause/wake.ts";
 import type { Action, Reconciler } from "../core/plugins.ts";
 import type { Row, Store } from "../core/store.ts";
 
 const KIND = "question-discussed";
 type Open = { id: string; title: string; asked: number };
-
-const oneLine = (v: unknown) => String(v ?? "").replace(/\s+/g, " ").trim();
-const title = (q: Row) => { const t = oneLine(q.title || q.question); return t.length > 100 ? `${t.slice(0, 99)}…` : t; };
 
 function text(store: Store, project: string, squad: string, qs: Open[]): string {
   const sf = join(store.root, project, "squads", `${squad}.json`), one = qs.length === 1;
@@ -38,7 +35,7 @@ const questionsDiscussed: Reconciler = {
       const squad = String(r.squad), id = String(r.id), wt = String(q.card_wt);
       if (store.get("episodes", { project, subject: `${squad}/${id}`, kind: KIND })?.episode_key === String(r.asked_at)) continue;
       const key = `${squad}\n${wt}`, card = cards.get(key) ?? { squad, wt, qs: [] };
-      card.qs.push({ id, title: title(q), asked: Number(r.asked_at) });
+      card.qs.push({ id, title: shortTitle(q), asked: Number(r.asked_at) });
       cards.set(key, card);
     }
     for (const { squad, wt, qs } of cards.values()) {

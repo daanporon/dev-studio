@@ -36,6 +36,12 @@ export function blockingForUnit(entries: unknown[], unit: string): Row | null {
   return entries.find((e): e is Row => isObj(e) && e.blocking === true && questionUnit(e) === unit) ?? null;
 }
 
+// A question's title on one line, cut at 100 characters, as the loop's reminders name it.
+export function shortTitle(q: Row): string {
+  const t = String(q.title || q.question || "").replace(/\s+/g, " ").trim();
+  return t.length > 100 ? `${t.slice(0, 99)}…` : t;
+}
+
 const jsonOrNull = (v: unknown): string | null => (v === undefined || v === null ? null : JSON.stringify(v));
 const idOf = (e: unknown): string => (isObj(e) && e.id !== undefined && e.id !== null ? String(e.id) : "");
 
