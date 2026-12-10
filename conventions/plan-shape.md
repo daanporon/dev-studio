@@ -16,6 +16,16 @@ or a trivial one-liner that just adds PR/CI overhead) and **not too big** (if it
 reviewed or its CI can't go green as one change, it's two units). One logical capability per
 unit. A unit that touches more than about 40 files, or moves one flow across many modules, is
 two units (example: a unit of about 100 files for one bust flow tied to the old approvals table).
+Three rules for where to cut:
+- **Cut by behaviour, not by layer.** A unit delivers one thing that works from end to end and
+  can be shown when it merges, not a layer that only works once a later unit lands.
+- **Tidy first.** When existing code makes the change awkward, an early unit reshapes it without
+  changing behaviour, and the units that need it depend on it. Skip this when the tidy-up is
+  small enough to sit in the same PR.
+- **Add, move, remove.** For a change with many callers: one unit adds the new way beside the
+  old, the next ones move callers over in batches that can run at the same time, and the last
+  one removes the old way. This is how a wide change stays within the size limit and keeps deps
+  few.
 
 **b. Give each unit its MINIMAL dependencies.** For each unit, name only the units it
 genuinely needs merged first (its `deps`). Keep the list minimal — a unit that depends only on
