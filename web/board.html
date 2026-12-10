@@ -69,6 +69,9 @@ a.btn{text-decoration:none;color:inherit} .btn{border:1px solid var(--line);back
 .btn:hover{border-color:#3a4458} .btn.pri{background:var(--amber);border-color:var(--amber);color:#1a1405;font-weight:600}
 .btn.red{background:var(--red);border-color:var(--red);color:#1d0b09;font-weight:600} .btn.blue{background:var(--blue);border-color:var(--blue);color:#0a1424;font-weight:600}
 .btn.sm{padding:3px 9px;font-size:12px}
+.afk-btn.on{background:var(--blue-bg);border-color:var(--blue);color:var(--blue)} .afk-line .t{overflow-wrap:anywhere}
+.afk-spans,.afk-field{display:flex;flex-direction:column;gap:4px} .afk-spans label{display:flex;align-items:center;gap:8px;min-height:32px;cursor:pointer} .afk-field{margin-top:12px} .afk-field input,.afk-field textarea{width:100%;box-sizing:border-box;font:inherit;color:var(--fg);background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+@media (max-width:600px){.bhdr>.meta:has(~.afk-btn){flex:1 1 calc(100% - 48px);min-width:0} .bhdr>.btn.afk-btn{order:2} .afk-spans label{min-height:44px} .afk-field input{min-height:44px}}
 h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px}
 .kind{font:600 11px var(--mono);letter-spacing:.06em;padding:2px 7px;border-radius:4px;text-transform:uppercase}
 .kind.blocking{background:var(--red-bg);color:var(--red)} .kind.approval{background:var(--amber-bg);color:var(--amber)} .kind.question{background:#23272f;color:var(--fg)} .kind.studio{background:var(--blue-bg,#1d2b3f);color:var(--blue)}
@@ -669,6 +672,57 @@ function Dialog({ id, cls, box, width, label, modal, title, tools, esc, busy, on
       <div class="mhd">${title}<span class="sp"></span>${tools}<button type=${onSubmit ? "button" : undefined} class=${"btn sm mclose" + (closeClass ? " " + closeClass : "")} title=${closeTitle} autofocus=${focusClose || undefined} disabled=${!!busy} onClick=${onClose}>${closeText || "✕"}</button></div>
       ${children}
     </${Box}>${after}</div>`;
+}
+
+// The operator's AFK switch (GET board.json `afk`, POST api/afk): when it ends, as the button and the line say it.
+const afkWhen = (sec) => {
+  const d = new Date(sec * 1000), at = d.toTimeString().slice(0, 5);
+  return d.toDateString() === new Date().toDateString() ? at : d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }) + " " + at;
+};
+// Switch AFK and wait for the loop; the toast says why when it was not done.
+async function setAfk(body, toast) {
+  const say = sayFor(toast);
+  try {
+    const why = await refusal(await post("api/afk", body));
+    if (why) { say("AFK not changed: " + why); return false; }
+    return true;
+  } catch (e) { say("AFK not changed: " + (e.message || e)); return false; }
+}
+const AFK_SPANS = [["8h", "8 hours"], ["tomorrow", "Until 09:00 tomorrow"], ["date", "Until a date"], ["back", "Until I'm back"]];
+function AfkDialog({ project, afk, toast, onClose }) {
+  const [span, setSpan] = useState(afk.on ? "keep" : "8h");
+  const [date, setDate] = useState("");
+  const [note, setNote] = useState(afk.note || "");
+  const [busy, setBusy] = useState(false);
+  const first = new Date(Date.now() + 86400000);   // a date means the start of that day, so today is already past
+  const min = [first.getFullYear(), first.getMonth() + 1, first.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+  const send = async (body) => {
+    setBusy(true);
+    const ok = await setAfk({ project, ...body }, toast);
+    setBusy(false);
+    if (ok) onClose();
+  };
+  const submit = (e) => {
+    e.preventDefault();
+    send({ on: true, note, ...(span === "8h" ? { for: "8h" } : { until: span === "date" ? date : span }) });
+  };
+  return html`<${Dialog} id="afk" label="AFK" width="420px" title=${html`<span>${afk.on ? "You are AFK" : "Go AFK"} · ${project}</span>`} closeTitle="Close" busy=${busy} onClose=${onClose} onSubmit=${submit}>
+    <div class="qbody">
+      <div class="afk-spans" role="radiogroup" aria-label="For how long">${(afk.on ? [["keep", "Keep the current end"], ...AFK_SPANS] : AFK_SPANS).map(([v, text]) => html`<label key=${v}><input type="radio" name="afk-span" value=${v} checked=${span === v} onChange=${() => setSpan(v)} /> ${text}</label>`)}</div>
+      ${span === "date" && html`<label class="afk-field">Date (ends when that day starts)<input type="date" class="afk-date" required min=${min} value=${date} onInput=${(e) => setDate(e.currentTarget.value)} /></label>`}
+      <label class="afk-field">Note for the squads (optional)<textarea class="afk-note" rows="3" maxLength="500" value=${note} onInput=${(e) => setNote(e.currentTarget.value)}></textarea></label>
+    </div>
+    <div class="qfoot"><span class="sp"></span>
+      ${afk.on && html`<button type="button" class="btn afk-off" disabled=${busy} onClick=${() => send({ on: false })}>I'm back</button>`}
+      <button type="submit" class="btn pri" disabled=${busy}>${afk.on ? "Save" : "Go AFK"}</button>
+    </div>
+  </${Dialog}>`;
+}
+// The line above the tiles while AFK is on.
+function AfkLine({ project, afk, toast }) {
+  const [busy, setBusy] = useState(false);
+  return html`<div class="banner info afk-line" role="status"><div class="t"><b>You are AFK ${afk.until == null ? "since " + afkWhen(afk.since) + ", until you are back" : "until " + afkWhen(afk.until)}.</b>${afk.note && html` <span class="afk-said">${afk.note}</span>`}</div>
+    <button class="btn sm afk-back" disabled=${busy} onClick=${async () => { setBusy(true); await setAfk({ project, on: false }, toast); setBusy(false); }}>I'm back</button></div>`;
 }
 
 const store = {
@@ -6528,6 +6582,7 @@ function App() {
 
   // The Flow card's unit details window: the squad and unit are looked up in the live board on every render.
   const [feedbackOpen, setFeedbackOpen] = useState(false);   // the header Feedback panel
+  const [afkOpen, setAfkOpen] = useState(false);
   // The board's one chat ({project, topic, wt, label, qid?}): every "Chat with…" opens it through openChat, so it outlives
   // the card, unit view or squad row that opened it; opening another replaces it. `n` goes up on every open, so the
   // panel's key always changes and it remounts on the new member. bumpSeen re-renders the header Studio button's dot.
@@ -6662,6 +6717,8 @@ function App() {
       </div>
       <span class="meta">${crumbed && html`<span class="mcrumb">dev-studio${metaItems.length ? " · " : ""}</span>`}${metaItems.map((x, k) => html`<${React.Fragment} key=${k}>${k ? " · " : ""}${x}</${React.Fragment}>`)}</span>
       <span class="sp"></span>
+      ${data.afk && html`<button class=${"btn sm afk-btn ico" + (data.afk.on ? " on" : "")} aria-label=${data.afk.on ? "AFK is on" + (data.afk.until == null ? "" : " until " + afkWhen(data.afk.until)) : "AFK"} aria-pressed=${data.afk.on ? "true" : "false"}
+        title=${data.afk.on ? "You are AFK: change the end time or the note, or come back" : "Say you are away"} onClick=${() => setAfkOpen(true)}>🌙<span class="hlbl"> AFK${data.afk.on && data.afk.until != null ? " until " + afkWhen(data.afk.until) : ""}</span></button>`}
       ${studioBtns}
       ${(() => { const F = data.feedback || {}; return html`<button class=${"btn sm fb-btn ico" + (F.on ? "" : " off")} aria-label=${"Feedback" + (!F.on ? " off" : F.review > 0 ? ", " + F.review + " drafts to review" : "")} title=${F.on ? "Review the drafted GitHub issues for dev-studio (" + F.repo + ")" : "Feedback is off: turn it on in Settings → Feedback; the notes are still kept"}
         onClick=${() => setFeedbackOpen(true)}><span class="hlbl">Feedback</span>${F.on ? (F.review > 0 ? html`<span class="msg-badge" title=${F.review + " drafts to review"}>${F.review}</span>` : "") : " off"}</button>`; })()}
@@ -6679,6 +6736,8 @@ function App() {
     ${nstate === "default" && !notifyLater && html`<div class="banner info notifybar" role="status"><div class="t">Get a desktop notification when something needs you.</div><button class="btn sm" onClick=${notify.turnOn}>Turn on</button><button class="btn sm" onClick=${notify.later}>Not now</button></div>`}
     ${stale && html`<div class="banner err reloadbar" role="status"><span>⚠</span><div class="t"><b>The board page was updated.</b> Reload to get the new version.</div><button class="btn sm" onClick=${() => location.reload()}>Reload</button></div>`}
 
+
+    ${data.afk && data.afk.on && html`<${AfkLine} project=${data.project} afk=${data.afk} toast=${setToast} />`}
 
     <div class="tiles">
       <${Tile} label="Needs you" value=${H.needs || 0} level=${(H.needs || 0) === 0 ? "" : H.blocking > 0 ? "crit" : "warn"} on=${needsShown.length > 0 ? () => document.getElementById("needs").scrollIntoView({ behavior: "smooth", block: "start" }) : undefined} title="Jump to the questions that need you"
@@ -6824,6 +6883,7 @@ function App() {
       covered=${!!((lifted.ask && ask) || (startLifted && proposed) || (lifted.start && startOpen) || (lifted.questions && questionsAt))} />`}
     ${questionsAt && html`<${QuestionsOverlay} lift=${lifted.questions} at=${questionsAt} squads=${data.squads || []} projects=${data.projects || []} onClose=${() => setQuestions(null)} onFilter=${(o) => setQuestions(o)} />`}
     ${askAt && html`<${AskDialog} at=${askAt} squads=${data.squads || []} toast=${setToast} onClose=${() => setAskAt(null)} />`}
+    ${afkOpen && data.afk && html`<${AfkDialog} project=${data.project} afk=${data.afk} toast=${setToast} onClose=${() => setAfkOpen(false)} />`}
     ${feedbackOpen && html`<${FeedbackPanel} summary=${data.feedback} project=${data.project} toast=${setToast} onClose=${() => setFeedbackOpen(false)} />`}
     ${settingsOpen && data.project && html`<${Settings} notify=${notify} project=${data.project} projects=${data.projects} accounts=${data.accounts || []} folderOnly=${data.account_folders || []} adds=${data.account_adds || []} kinds=${data.account_kinds || []} hosts=${data.account_hosts || []} doctor=${data.doctor} canRemove=${data.project_controls} removing=${removing} onRemove=${() => { if (dropSettings()) setRemoveOpen(true); }} at=${settingsAt} onSection=${setSection} toast=${setToast} onShow=${(p, t) => { if (dropSettings()) show(p, t); }} onClose=${closeSettings} dirtyRef=${settingsDirty} tabRef=${settingsTabEdits} />`}
 

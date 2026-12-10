@@ -1,6 +1,6 @@
 ---
 description: Switch a project's AFK on or off (the operator is away), or show it
-argument-hint: [<project>] [on [--for 8h|3d | --until 08:00|2026-12-14|back] [--note "<text>"] | off]
+argument-hint: [<project>] [on [--for 8h|3d | --until 08:00|2026-12-14|tomorrow|back] [--note "<text>"] | off]
 allowed-tools: Bash(~/.dev-studio/bin/ds:*)
 ---
 Run `~/.dev-studio/bin/ds afk <project> …` and show its output verbatim.

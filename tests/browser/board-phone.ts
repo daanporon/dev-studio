@@ -309,6 +309,8 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   // A phone header hides the Feedback button, so it is pressed from the page.
   { name: "feedback", strict: true, open: async (p) => { await p.evaluate(() => (document.querySelector(".fb-btn") as HTMLElement | null)?.click()); await p.waitForTimeout(800); return (await p.locator("#feedback").count()) > 0; } },
   { name: "add-account", strict: true, open: async (p) => (await openSection("Accounts")(p)) && (await click(p, "#settings .acct-add")) },
+  { name: "afk", strict: true, open: async (p) => click(p, ".afk-btn") },
+  { name: "afk-date", strict: true, open: async (p) => (await click(p, ".afk-btn")) && (await click(p, "#afk .afk-spans label", /date/)) },
   { name: "remove-project", strict: true, open: async (p) => (await openSection("Danger zone")(p)) && (await click(p, "#settings button", /^Remove project…$/)) },
 ];
 
@@ -521,10 +523,11 @@ for (const w of [375, 414]) {
 }
 
 // project-header-hierarchy-links U2: on a phone the header is two rows: project, GitHub logo and 44 px icon buttons, then the
-// meta line. `dev-studio-public` is not cut with Feedback off at 375 and 414, nor with Feedback on at 414.
+// meta line with the AFK button. `dev-studio-public` is not cut with Feedback off at 375 and 414, nor with Feedback on at 414.
 const HEADER = `(() => { const h = document.querySelector(".hdr"), q = (s) => h.querySelector(s), shown = (e) => !!e && e.getBoundingClientRect().width > 0, n = q(".pname");
   return { h: Math.round(h.getBoundingClientRect().height), crumb: shown(q(".crumb")), mcrumb: shown(q(".mcrumb")), cut: !n || n.scrollWidth > n.clientWidth,
-    btns: [...h.querySelectorAll(":scope > .btn")].filter(shown).map((e) => { const b = e.getBoundingClientRect(); return { label: e.getAttribute("aria-label"), w: Math.round(b.width), h: Math.round(b.height), top: Math.round(b.top), left: b.left, words: [...e.querySelectorAll(".hlbl")].some(shown), icon: getComputedStyle(e, "::before").content, fb: e.classList.contains("fb-btn") }; }),
+    afk: (() => { const e = q(":scope > .afk-btn"), m = q(".meta").getBoundingClientRect(); if (!shown(e)) return null; const b = e.getBoundingClientRect(); return { label: e.getAttribute("aria-label"), w: Math.round(b.width), h: Math.round(b.height), left: b.left, right: b.right, top: b.top, bottom: b.bottom, metaTop: m.top, metaBottom: m.bottom, metaRight: m.right }; })(),
+    btns: [...h.querySelectorAll(":scope > .btn:not(.afk-btn)")].filter(shown).map((e) => { const b = e.getBoundingClientRect(); return { label: e.getAttribute("aria-label"), w: Math.round(b.width), h: Math.round(b.height), top: Math.round(b.top), left: b.left, words: [...e.querySelectorAll(".hlbl")].some(shown), icon: getComputedStyle(e, "::before").content, fb: e.classList.contains("fb-btn") }; }),
     logoRight: q(".plink").getBoundingClientRect().right,
     top: Math.round(q(".htitle").getBoundingClientRect().top), docW: document.documentElement.scrollWidth, vw: document.documentElement.clientWidth }; })()`;
 for (const w of [375, 414]) for (const [name, project] of [["public", "dev-studio-public"], ["long", "a-much-longer-project-name-than-fits-a-phone"]]) for (const on of [false, true]) {
@@ -541,6 +544,9 @@ for (const w of [375, 414]) for (const [name, project] of [["public", "dev-studi
   need(m.h < 110, "the header is more than two rows");
   need(!m.crumb && m.mcrumb, "the dev-studio crumb is not moved to the meta line");
   need(m.btns.length === (on ? 3 : 2), "wrong header buttons");
+  const a = m.afk, titleBottom = Math.max(...m.btns.map((b: any) => b.top + b.h));
+  need(!!a && a.w === 44 && a.h === 44 && !!a.label, "AFK is not a labelled 44x44 button");
+  need(!!a && a.top >= titleBottom && a.top < a.metaBottom && a.bottom > a.metaTop && a.left >= a.metaRight - 0.5 && a.right <= m.vw, "AFK is not on the meta row, inside the screen");
   need(m.btns.every((b: any) => b.w === 44 && b.h === 44 && b.label && Math.abs(b.top - m.top) <= 12), "a header button is not a labelled 44x44 box on the title row");
   need(m.btns.every((b: any) => !b.words && (!b.fb || b.icon.includes("✎"))), "a header button is not icon only");
   need(m.btns.every((b: any) => b.left >= m.logoRight - 0.5), "the GitHub logo overlaps a header button");
