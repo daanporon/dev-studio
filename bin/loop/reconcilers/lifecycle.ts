@@ -108,6 +108,7 @@ import { finishGate, type Gate } from "../squad/finish-gate.ts";
 import { UPDATE_FAILED } from "../fulfil/update-branch.ts";
 import { debriefOn } from "../squad/archive-debrief.ts";
 import { runningHold } from "../squad/running-hold.ts";
+import { AFK_HOLD, mergeHolds } from "../squad/afk.ts";
 
 const MERGE_TRIES = 3;
 // U249: GitHub's own word on the PR: the observer's autoMergeRequest is null (key present, value null).
@@ -613,9 +614,13 @@ export function run(ctx: TickCtx): Action[] {
       const held = ready && !!gate && !gate.ok;
       if (held) out.push(...holdMerge(ctx, { topic, slug, pr, gate: gate!, builder: m ? bwt : "", lead: lead ?? "", sf: stateFile(store, project, topic), gap, hr }));
       else if (!rereading) end(hr);
+      // afk-merge-hold: a ready PR whose work rests on a medium AFK decision with no Keep, or on a changed one its
+      // Thinker has not settled (squad/afk.ts mergeHolds), gets neither the merge action nor the Lead's poke, and
+      // nobody is poked about the hold: the operator's Keep (or the Thinker's settle) lets the next tick merge it.
+      const afkHeld = ready && !held && mergeHolds(store, project, topic, slug).length > 0;
       // GitHub re-reading mergeability is not the PR going unready: keep the episode (and a
       // merge-failed state) across the flap, as the pr-news episode does.
-      if (!ready || held) { if (!rereading) end(mr); }
+      if (!ready || held || afkHeld) { if (!rereading) end(mr); }
       else if (lead) {
         const ref = String(pr.ref), head = headOf(pr), key = head ? `${ref}|${head}` : ref;
         const method = autoMerge(store, project);
@@ -632,8 +637,11 @@ export function run(ctx: TickCtx): Action[] {
           const claimed = (!!mine && ["acted", "running", "done", "pending"].includes(String(mine.state))) || tried || mr?.state === "merge-failed";
           const send = (ep: string) => out.push({ project, squad: topic, member: lead, subject: ref, kind: "merge", episode: ep,
             payload: { n: pr.pr, repo: nwo, method, unit: slug, topic, base: dflt, ref, head, ep: key } });
+          // afk-merge-hold: an action fulfil/merge.ts dropped for a hold that landed after the emit is never acted
+          // again under its own key, so the merge after Keep goes out as the next round.
+          const afkDropped = !!mine && mine.state === "dropped" && String(mine.result ?? "").startsWith(`stale: ${AFK_HOLD}`);
           if (!claimed) {
-            send(base);
+            send(afkDropped ? `${base}#r${round + 1}` : base);
             if (!mr || mr.episode_key !== key) store.upsert("episodes", mk, { squad: topic, episode_key: key, count: 0, state: "merge-unclaimed", next_at: t + 2 * gap, source: "loop", started_at: t, observed_at: t, ended_at: null });
             else if (n === 0 && mr.state === "merge-unclaimed" && t >= Number(mr.next_at ?? 0)) {
               out.push({ project, squad: topic, member: lead, subject: lead, kind: "alert", episode: `merge-ready:${ref}`,

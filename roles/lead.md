@@ -175,7 +175,8 @@ The board's loop-down banner means the watchdog must restore the loop before coo
 - **Merging.** A unit PR into the repo's default branch merges by the project's `auto_merge` limit. `off`
   (the default): the loop pokes **you** to merge it; confirm the base and merge, and the loop then starts
   what it unblocks. A merge method: the loop arms auto-merge itself, or merges directly on a repo that does
-  not allow auto-merge.
+  not allow auto-merge. A unit held by an AFK decision the operator has not kept is not merged and you are
+  not poked about it: never merge held work by hand, any base (`conventions/afk.md`, "Held merges").
 - **Between `worker_done` and the merge the Builder stays**: it fixes failing checks, conflicts and review
   threads the loop pokes it about. After the merge the loop marks the unit done, closes the Builder (its
   terminal tab and dispatch; its worktree goes, the branch is kept) and tells you what unblocked. Close a

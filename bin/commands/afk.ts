@@ -14,9 +14,9 @@ import { now, open, type Store } from "../loop/core/store.ts";
 import { parseMember, whoAmI } from "../loop/core/whoami.ts";
 import { senderAt } from "../loop/messages/messages.ts";
 import { toplevel } from "../loop/squad/exposed.ts";
-import { AfkError, afkChange, afkKeep, afkLine, afkOff, afkOn, afkSettled, afkUntil, decisionOf, knownProject } from "../loop/squad/afk.ts";
+import { AfkError, afkChange, afkKeep, afkLine, afkOff, afkOn, afkSettled, afkUntil, decisionOf, heldUnits, knownProject } from "../loop/squad/afk.ts";
 
-export const help = "<project> [on [--for 8h|3d | --until HH:MM|YYYY-MM-DD|back] [--note <text>] | off] — the operator's AFK switch; no `on`/`off` shows it. "
+export const help = "<project> [on [--for 8h|3d | --until HH:MM|YYYY-MM-DD|back] [--note <text>] | off] — the operator's AFK switch; no `on`/`off` shows it, and the units whose merge waits on a decision. "
   + "`keep|change <project> <squad> <id> [\"<text>\"]` — the operator's verdict on what a Thinker decided while they were away; `settled <project> <squad> <id>` — that Thinker reworked a change";
 const VERDICTS = ["keep", "change", "settled"];
 
@@ -50,6 +50,8 @@ export async function run(args: string[]): Promise<number> {
       else afkOn(s, project, { until: afkUntil(s, project, { for: opt.for, until: opt.until }, at), note: opt.note, by: "ds" }, at);
     } else knownProject(s, project);
     process.stdout.write(`${afkLine(s, project, at) || "AFK: off"}\n`);
+    // afk-merge-hold: the units whose merge waits on a decision, also after AFK ended (a Lead checks before a hand merge).
+    for (const h of heldUnits(s, project)) process.stdout.write(`merge held: ${h.squad}/${h.slug} — waits on ${h.why}\n`);
     return 0;
   } catch (e) {
     if (!(e instanceof AfkError)) throw e;

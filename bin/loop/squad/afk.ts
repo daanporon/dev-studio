@@ -1,8 +1,9 @@
 // afk.ts — the operator's AFK switch per project, the `afk_spells` table, and what Thinkers decided while it
 // was on, the `afk_decisions` table. The one place that reads and writes them: `ds afk`, the `afk` and
-// `afk-review` requests (fulfil/afk.ts, fulfil/afk-review.ts), the expiry reconciler, the watch tick and
-// ask-operator.sh all come here. A spell is on while it is open and its end time (if it has one) is still
+// `afk-review` requests (fulfil/afk.ts, fulfil/afk-review.ts), the expiry reconciler, the watch tick,
+// ask-operator.sh and the merge hold (reconcilers/lifecycle.ts, fulfil/merge.ts) all come here. A spell is on while it is open and its end time (if it has one) is still
 // ahead, checked on read.
+import { basename } from "node:path";
 import type { Row, Store } from "../core/store.ts";
 import { limitInt } from "../settings/limits.ts";
 import { OPERATOR, sendMessage, splitRole } from "../messages/messages.ts";
@@ -193,6 +194,57 @@ export function afkSettled(s: Store, project: string, squad: string, question: s
     }
     return mustFind(s, project, squad, question);
   });
+}
+
+// ---------------------------------------------------------------- merge hold (afk-merge-hold)
+// A unit's merge waits on a medium decision the operator has not kept, and on any decision they changed that its
+// Thinker has not settled. The lifecycle reconciler holds the merge (no merge action, no Lead poke, no Builder poke)
+// and fulfil/merge.ts drops one that was emitted before the hold landed. The hold reads the decision rows only, so
+// it outlives the spell. A re-asked question counts by its newest row (the one Keep and Change act on).
+/** The reason fulfil/merge.ts drops a merge for (`stale: afk hold: …`); the lifecycle re-sends it by this prefix. */
+export const AFK_HOLD = "afk hold";
+const holding = (d: Decision): boolean => (d.risk === "medium" && d.verdict == null) || (d.verdict === "change" && d.settled_at == null);
+// ask-operator.sh stores `--doc` relative to the state root and a unit its plan's absolute path: the file name decides,
+// and a plan's approved copy (`<plan>.approved.md`) is that plan.
+const planName = (p: string): string => basename(p).replace(/\.approved\.md$/, ".md");
+const samePlan = (a: string, b: string): boolean => a === b || planName(a) === planName(b);
+
+/** The decisions unit `slug`'s merge waits on, oldest first; [] when it may merge. A decision holds the unit it names
+ *  (`--unit`), every unit of the plan it names (`--doc`), and with neither (or a `--doc` that is no unit's plan) every
+ *  unit of the squad. An lfg squad
+ *  decides for itself: nothing holds its merges. */
+export function mergeHolds(s: Store, project: string, squad: string, slug: string): Decision[] {
+  const sq = s.db.query("SELECT autonomy FROM squads WHERE project = ? AND topic = ?").get(project, squad) as Row | null;
+  if (sq?.autonomy === "lfg") return [];
+  const rows = (s.db.query(`SELECT * FROM afk_decisions WHERE project = ? AND squad = ?
+    AND id IN (SELECT MAX(id) FROM afk_decisions WHERE project = ? AND squad = ? GROUP BY question) ORDER BY id`)
+    .all(project, squad, project, squad) as Decision[]).filter(holding);
+  if (!rows.length) return [];
+  const units = s.db.query("SELECT slug, plan FROM units WHERE project = ? AND squad = ?").all(project, squad) as Row[];
+  const plans = units.map((u) => String(u.plan ?? "")).filter(Boolean);
+  const plan = String(units.find((u) => u.slug === slug)?.plan ?? "");
+  // A `--doc` that is no unit's plan (a brainstorm, a note) names no units: it holds the squad, as naming nothing does.
+  const squadWide = (d: Decision): boolean => !d.unit && (!d.plan || !plans.some((p) => samePlan(d.plan!, p)));
+  return rows.filter((d) => squadWide(d) || d.unit === slug || (!!d.plan && !!plan && samePlan(d.plan, plan)));
+}
+
+/** One line for a held merge: what it waits on. */
+export const holdWhy = (ds: Decision[]): string => ds.map((d) =>
+  `${d.question} (${d.verdict === "change" ? "changed, not settled" : `${d.risk}, not kept`})`).join(", ");
+
+/** The project's units that are not done and whose merge waits on a decision, for `ds afk <project>`. */
+export function heldUnits(s: Store, project: string): { squad: string; slug: string; why: string }[] {
+  const squads = s.db.query("SELECT DISTINCT squad FROM afk_decisions WHERE project = ?").all(project) as Row[];
+  const out: { squad: string; slug: string; why: string }[] = [];
+  for (const { squad } of squads) {
+    const units = s.db.query("SELECT slug FROM units WHERE project = ? AND squad = ? AND COALESCE(status, '') NOT IN ('done', 'cancelled') ORDER BY slug")
+      .all(project, String(squad)) as Row[];
+    for (const { slug } of units) {
+      const ds = mergeHolds(s, project, String(squad), String(slug));
+      if (ds.length) out.push({ squad: String(squad), slug: String(slug), why: holdWhy(ds) });
+    }
+  }
+  return out;
 }
 
 /** The rules a refused ask prints (conventions/afk.md, "The rules while AFK is on", in short). */
