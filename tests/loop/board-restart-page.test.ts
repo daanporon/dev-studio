@@ -9,7 +9,7 @@ const builder = { role: "builder", wt: "wt-builder", label: "builder-work", stat
 function control(accept = true, name = "RestartMember") {
   const questions: string[] = [], posts: unknown[] = [], toasts: string[] = [];
   const html = (strings: TemplateStringsArray, ...values: unknown[]) => ({ strings, values });
-  const component = new Function("useState", "html", "confirm", "post", "setTimeout", "clearTimeout", `let toastTimer; ${cut(name)} return ${name};`)(
+  const component = new Function("useState", "html", "confirm", "post", "setTimeout", "clearTimeout", `let toastTimer; ${cut("sayFor")} ${cut(name)} return ${name};`)(
     () => [false, () => {}], html, (q: string) => { questions.push(q); return accept; },
     async (...args: unknown[]) => { posts.push(args); return { id: 7 }; }, () => 0, () => {});
   const render = (m = builder, s = squad) => component({ s, m, toast: (t: string) => toasts.push(t) });
@@ -81,7 +81,7 @@ for (const state of ["active", "paused"]) {
     const posts: unknown[] = [], questions: string[] = [];
     const html = (strings: TemplateStringsArray, ...values: unknown[]) => ({ strings, values });
     const component = new Function("useState", "html", "confirm", "post", "setTimeout", "clearTimeout",
-      `let toastTimer; ${cut("pauseLabel")} ${cut("pauseParent")} ${cut("PauseControls")} return PauseControls;`)(
+      `let toastTimer; ${cut("sayFor")} ${cut("pauseLabel")} ${cut("pauseParent")} ${cut("PauseControls")} return PauseControls;`)(
       () => [false, () => {}], html, (q: string) => { questions.push(q); return true; },
       async (...args: unknown[]) => { posts.push(args); return { pause: { state: "paused" } }; }, () => 0, () => {});
     const target = { scope: "project", project: "project" };
