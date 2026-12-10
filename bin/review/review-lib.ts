@@ -8,6 +8,8 @@ import { accessSync, constants, existsSync, lstatSync, readFileSync, readdirSync
 import { basename, dirname, join } from "node:path";
 import { ROOT, settingsAt, stateRoot, writeErr } from "../lib/shared";
 import { readGet, readRoster } from "../loop/settings/settings";
+import { UNIT_LINE, unitParts } from "../loop/squad/plan-lines";
+import { approvedCopyPath } from "../lib/plan-plain";
 import { ceRepairCmd } from "../lib/account-skills";
 
 export const writeErrLine = (s: string): void => { writeErr(s + "\n"); };
@@ -432,6 +434,56 @@ function tierFromFiles(dir: string, here: string): string {
     }
   }
   return "";
+}
+
+// ---- the brief a full review checks the unit against ---------------------------------------------
+
+type BriefUnit = { slug?: unknown; title?: unknown; about?: unknown; done?: unknown; plan?: unknown; plan_unit?: unknown };
+const oneLine = (v: unknown): string => (typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "");
+const isMine = (wt: unknown, here: string): boolean => typeof wt === "string" && wt.replace(/^[\s\S]*::/, "") === here;
+
+/** This worktree's unit, found as unitTier finds it: loop.db, else the squad files. */
+function myUnit(label: string, here: string): BriefUnit | null {
+  const db = loopDb();
+  if (db) {
+    try {
+      const rows = db.query("SELECT squad, builder_wt, plan, plan_unit, doc FROM units WHERE project = ? ORDER BY ord, id").all(label) as Record<string, string | null>[];
+      const mine = rows.filter((r) => isMine(r.builder_wt, here)).sort((a, b) => (`${a.squad}.json` < `${b.squad}.json` ? -1 : 1))[0];
+      if (mine) return { ...JSON.parse(mine.doc ?? "{}"), plan: mine.plan, plan_unit: mine.plan_unit };
+    } catch { /* the files below */ } finally { db.close(); }
+  }
+  const dir = join(ROOT, "state", label, "squads");
+  let files: string[] = [];
+  try { files = readdirSync(dir).filter((f) => f.endsWith(".json")).sort(); } catch { return null; }
+  for (const f of files) {
+    try {
+      const u = JSON.parse(readFileSync(join(dir, f), "utf8")).units?.find((x: { builder_wt?: unknown }) => isMine(x?.builder_wt, here));
+      if (u) return u;
+    } catch { /* not a squad file */ }
+  }
+  return null;
+}
+
+/** The unit's block in the plan's approved copy, whole: the stored Done is cut short. A side host
+ *  holds main's plans under its own state root. */
+function approvedText(label: string, plan: string, id: string): { about: string; done: string } {
+  const copy = approvedCopyPath(plan);
+  const text = readText(copy) ?? readText(join(stateRoot(), label, "squads", basename(copy)));
+  const lines = (text ?? "").split("\n");
+  const at = lines.findIndex((l) => UNIT_LINE.test(l) && l.match(/U[0-9]+[a-z]?/)?.[0] === id);
+  const parts = at < 0 ? {} as Record<string, string[]> : unitParts(lines, at);
+  return { about: oneLine(parts.what?.join(" ")), done: oneLine(parts.done?.join(" ")) };
+}
+
+/** A plan holding only this worktree's unit, in the shape ce-code-review reads; `why` when there is none. */
+export function unitBrief(label: string, here: string): { text: string } | { why: string } {
+  const u = myUnit(label, here);
+  if (!u) return { why: "no unit for this worktree" };
+  const approved = typeof u.plan === "string" && typeof u.plan_unit === "string" ? approvedText(label, u.plan, u.plan_unit) : null;
+  const done = approved?.done || oneLine(u.done);
+  if (!done) return { why: "the unit has no Done" };
+  const title = oneLine(u.title) || oneLine(u.slug), about = approved?.about || oneLine(u.about);
+  return { text: [`# ${title}`, "## Requirements", `- R1. ${done}`, "## Implementation Units", `### U1. ${title}`, ...(about ? [about] : []), "Requirements: R1"].join("\n\n") + "\n" };
 }
 
 // ---- engines' skill copies ---------------------------------------------------------------------

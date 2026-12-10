@@ -13,7 +13,7 @@ import {
   alt, awkFields, chompAll, childEnv, each, exists, flat, get, git, gitOut, gitTry, globRe, isDir, isExec, isFile, isLink,
   jtype, limit, limitSrc, museResolve, newer, now, onPath, out, owned, parseStream, path, probeRead, rawOut, readSep,
   readTab, readText, realpathF, repairCmd, reviewLens, effectiveRosterRows, sh, sha256File, skillProbe, skipLensesProblem,
-  splitIfs, truthy, unitTier, writable, writeErrLine,
+  splitIfs, truthy, unitBrief, unitTier, writable, writeErrLine,
 } from "./review-lib";
 import { type Rev, metaOk, proofMatches, reviewJson, sameBranch, shaMatches } from "./review-proof";
 
@@ -1118,6 +1118,19 @@ export async function main(argv: string[]): Promise<number> {
       if (!found) { writeErrLine(`review-unit: no usable review agent on ${rowName} (${agent} and every fallback disabled or limited)`); throw new Exit(5); }
     }
     logEngine = `${agent}:${model}`;
+    // A full review checks the unit's Done: a brief in the git dir passes it as the skill's plan.
+    if (rev.kind === "full") {
+      try {
+        const brief = unitBrief(LABEL, realpathF(process.cwd()));
+        if ("why" in brief) writeErrLine(`review-unit: ${brief.why} — reviewing without a plan brief`);
+        else {
+          const file = `${resolve(gdir)}/ds-review-brief.md`;
+          writeFileSync(file, brief.text);
+          reviewArgs += ` plan:${file}`;
+          preamble += " The plan: file is a brief holding this unit's Done. A goal in it that can only be shown by running the product, or only after the merge, is a testing gap, not a missing part: judge it by whether the code for it is in the diff.";
+        }
+      } catch (e) { writeErrLine(`review-unit: could not write the plan brief (${(e as Error).message}) — reviewing without it`); }
+    }
     // U282: the merge, report and validator steps run on the `review-leaf` row's Claude model.
     if (agent === "claude" && rows.has("review-leaf")) {
       const lr = rows.get("review-leaf")!;
