@@ -1036,7 +1036,8 @@ the topmost layer.
 **Accounts and machine bar.** The full-screen squad view has a thin bar along its bottom, with the same
 numbers and warnings as the board's Accounts and Machine sections. On the left is one chip per account the
 Accounts section lists: what is **left** of its 5-hour and 7-day limits ("—" when unknown), the time to the
-nearer reset, and the board's word (`login ended`, `limited`, …) in place of the figures. A chip turns amber
+nearer reset, and the board's word (`login ended`, `limited`, …) in place of the figures. An account with
+no 5-hour limit shows only the 7-day figure. A chip turns amber
 at 25% left or less and red at 10% or less; hover it for the full figures. On the right are the machine's load,
 memory, swap and disk (with side hosts, the worst host) and when they were sampled. A narrow bar drops one
 limit slot, then the machine figures that are fine ("machine ok" when none is left), then the reset time,
