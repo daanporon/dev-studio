@@ -65,8 +65,10 @@ export type LinearTracker = Tracker & TicketSource & { assigned(teams: string[])
 
 // The event reads. Comments: the asked tickets in aliased batches of 20, each ticket's comments after the cursor
 // 50 a page (a ticket with more is read on alone, page by page). Mentions: the viewer's issueMention and
-// issueCommentMention notifications after the cursor, 50 a page. Either past MAX_PAGES pages is a failed read.
-const BATCH = 20, COMMENTS = 50, NOTES = 50;
+// issueCommentMention notifications after the cursor, 50 a page, archived ones included (one the operator
+// archived in Linear's inbox before the read is still a mention). Either past MAX_PAGES pages is a failed read.
+// Team keys: every team the key's user can see, 50 a page, read once before the comment batches.
+const BATCH = 20, COMMENTS = 50, NOTES = 50, TEAMS = 50;
 const COMMENT_FIELDS = "id body url createdAt user { id name } externalUser { id } botActor { id }";
 const TICKET_FIELDS = "identifier title url team { key }";
 const comments = (since: string, after: string) =>
@@ -75,12 +77,13 @@ const commentsBatch = (n: number, since: string) =>
   `query(${Array.from({ length: n }, (_, i) => `$i${i}: String!`).join(", ")}) { ${Array.from({ length: n }, (_, i) =>
     `t${i}: issue(id: $i${i}) { ${TICKET_FIELDS} ${comments(since, "")} }`).join(" ")} }`;
 const commentsOne = (since: string) => `query($id: String!, $after: String) { issue(id: $id) { ${TICKET_FIELDS} ${comments(since, ", after: $after")} } }`;
-const MENTIONS = (since: string) => `query($after: String) { notifications(first: ${NOTES}, after: $after, filter: {
+const MENTIONS = (since: string) => `query($after: String) { notifications(first: ${NOTES}, after: $after, includeArchived: true, filter: {
   type: { in: ["issueMention", "issueCommentMention"] }, createdAt: { gt: ${JSON.stringify(since)} } }) {
   nodes { id type createdAt ... on IssueNotification { actor { id name } botActor { id } comment { ${COMMENT_FIELDS} }
     issue { ${TICKET_FIELDS} description } } }
   pageInfo { hasNextPage endCursor } } }`;
 const VIEWER_NAME = `query { viewer { id name } }`;
+const TEAM_KEYS = `query($after: String) { teams(first: ${TEAMS}, after: $after) { nodes { key } pageInfo { hasNextPage endCursor } } }`;
 
 type CommentNode = { id: string; body: string | null; url: string | null; createdAt: string; user: Who; externalUser: { id: string } | null; botActor: { id: string } | null };
 type Conn<T> = { nodes: T[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } };
@@ -211,12 +214,31 @@ export function linear(opts: LinearOpts = {}): LinearTracker {
     }
     const iso = new Date(since * 1000).toISOString(), byId = new Map<string, TicketEvent>();
     const keep = (e: TicketEvent | null) => { if (e && e.at > since) byId.set(e.id, e); };
-    for (let i = 0; i < ids.length; i += BATCH) {
-      for (const t of await commentBatch(ids.slice(i, i + BATCH), iso)) for (const c of t.comments) keep(commentEvent(t.ticket, c, viewer.id, "comment"));
+    // A ticket-shaped token whose prefix is no team's key (APPROVE-409 in a framing) never reaches a batch: one
+    // such id fails the whole batch and turns it into one call per ticket.
+    const known = ids.length ? await teamKeys() : new Set<string>();
+    const real = ids.filter((id) => id.includes("-") && known.has(id.slice(0, id.lastIndexOf("-"))));
+    for (let i = 0; i < real.length; i += BATCH) {
+      for (const t of await commentBatch(real.slice(i, i + BATCH), iso)) for (const c of t.comments) keep(commentEvent(t.ticket, c, viewer.id, "comment"));
     }
     if (want.has("mentions")) for (const n of await mentionNotes(iso)) keep(mentionEvent(n, viewer.id));
     const events = [...byId.values()].sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
     return { viewer, ...(assigned ? { assigned } : {}), events };
+  }
+
+  // The keys of every team the key's user can see, every page to the end.
+  async function teamKeys(): Promise<Set<string>> {
+    const out = new Set<string>();
+    let after: string | null = null;
+    for (let pages = 0; ; pages++) {
+      if (pages >= MAX_PAGES) throw new Error(`more than ${MAX_PAGES * TEAMS} teams`);
+      const t: Conn<{ key: string }> | undefined = (await gql<{ teams: Conn<{ key: string }> }>(TEAM_KEYS, { after })).teams;
+      if (!t?.nodes) throw new Error("Linear answered without the teams");
+      for (const n of t.nodes) if (n?.key) out.add(String(n.key).toUpperCase());
+      if (!t.pageInfo?.hasNextPage) return out;
+      if (!t.pageInfo.endCursor) throw new Error("Linear said there is a next page but gave no cursor");
+      after = t.pageInfo.endCursor;
+    }
   }
 
   // One batch of tickets' comments. A batch Linear refuses (a ticket it does not know fails the whole query) is
@@ -290,11 +312,16 @@ function commentEvent(t: TicketNode | NonNullable<NoteNode["issue"]>, c: Comment
 }
 
 // A mention notification as an event: a mention in a comment is that comment (its id, so a comment read of the
-// same ticket gives the same row); one in a description is the notification, with the description as its text.
+// same ticket gives the same row, and a comment row already stored is not sent twice), at the later of the
+// comment's and the notification's time, so a mention added by editing an older comment passes the cursor; one in
+// a description is the notification, with the description as its text.
 // A bot's or an external user's mention (no workspace actor) is left out, and so is the viewer's own.
 function mentionEvent(n: NoteNode, viewer: string): TicketEvent | null {
   if (!n.issue?.identifier || n.botActor) return null;
-  if (n.comment) return commentEvent(n.issue, n.comment, viewer, "mention");
+  if (n.comment) {
+    const e = commentEvent(n.issue, n.comment, viewer, "mention"), noted = epoch(n.createdAt);
+    return e && noted !== null && noted > e.at ? { ...e, at: noted } : e;
+  }
   if (n.type !== "issueMention" || !n.actor?.id || n.actor.id === viewer) return null;
   const at = epoch(n.createdAt);
   if (at === null || !n.id) return null;
