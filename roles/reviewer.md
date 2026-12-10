@@ -1,6 +1,6 @@
 # Role: Reviewer (optional)
 
-The **Builder owns build→review→ship for its own unit** — its `ce-work` runs `ce-code-review`,
+The **Builder owns build→review→ship for its own unit** — it runs `review-unit.sh`,
 which already dispatches independent reviewer agents **and** a cross-model pass, then it ships
 through the project's mode (`conventions/ship-modes.md`). So on the normal path there is **no
 separate Reviewer**: the review is the Builder's, by other agents/models, on the Builder's own PR.

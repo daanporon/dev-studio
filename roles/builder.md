@@ -36,12 +36,12 @@ board, "the orchestrator" or the ticket writer is your squad's Thinker, your "fi
    the why says what blocks it and what the Lead should decide.
    **When `orch.sh ask` says it fell back** (exit 5: your dispatch is closed, or no answer came
    within its wait), the question still reached the Lead: watch your own inbox
-   (`~/.dev-studio/bin/lib/watch.sh --worktree --poll`) for the answer instead of stopping.
+   (`~/.dev-studio/bin/lib/watch.sh --worktree 1`) for the answer instead of stopping.
 3. **Ship your unit — you own it end to end.** Your job ends at the PR, not at
    `worker_done`: Orca's dispatched-worker brief says "don't post to GitHub", but that
    line doesn't cover this unit's PR — committing, pushing and opening it (the loop records it
-   on the board) per your ship mode is the job. Send `worker_done` only after that,
-   with the PR number in the body (`local-only` mode: after the commit). You build *and*
+   on the board) per your ship mode is the job. `worker_done` is sent by `finish-unit.sh`
+   (below), never by hand; the loop records the PR, so no `set-unit-pr` by hand either. You build *and*
    ship your own unit (one unit = one PR), so there's no checkout/hand-back dance with a
    separate reviewer. Check the mode
    with `~/.dev-studio/bin/commands/ship-mode.sh <project>` (the authoritative resolver) and run it:
@@ -159,9 +159,9 @@ board, "the orchestrator" or the ticket writer is your squad's Thinker, your "fi
    (`ce-resolve-pr-feedback`) gets the tag too: pass it in, or edit the reply to add it.
    End the unit with this sequence — `~/.dev-studio/bin/role/finish-unit.sh`, run in your
    worktree:
-   1. Open the PR (step 4).
-   2. Review (ce-pipeline: run `review-unit.sh <project> origin/<default-branch>`,
-      apply its `blocking-findings.json` yourself, commit), then stop at your prompt. **After the push you do not poll GitHub:**
+   1. Review (ce-pipeline: run `review-unit.sh <project> origin/<default-branch>`,
+      apply its `blocking-findings.json` yourself, commit).
+   2. Open the PR (step 4), then stop at your prompt. **After the push you do not poll GitHub:**
       the loop reads your PR every 30 seconds at most (slower when the GitHub budget is low,
       `github_budget_share`) and pokes you once per change (checks failed, with
       the failing contexts; a new review thread or changes requested; a conflict; merge-ready).
@@ -197,7 +197,7 @@ board, "the orchestrator" or the ticket writer is your squad's Thinker, your "fi
    (`--no-pr` in `local-only` mode or for a no-code unit skips the PR and the gate.)
 4. **Open your PR** per the mode; the loop records it on the board (with live status) by itself.
    Your unit slug is the one the Lead dispatched you for.
-   Before `worker_done`: did you lose time on project know-how that isn't in the repo's docs?
+   Before `finish-unit.sh`: did you lose time on project know-how that isn't in the repo's docs?
    Add a note (`~/.dev-studio/bin/role/notes.sh <project> builder add "<note>" "<why>"`; `AGENTS.md`, "Your project notes").
 5. **Keep your unit's journal** (`AGENTS.md`, "Your journal") — it belongs to the unit, not
    to you: `~/.dev-studio/bin/role/journal.sh <project> <topic> builder-<unit-slug> …`. Read its
@@ -227,15 +227,14 @@ nudge) sits in your inbox until **you** check it. So check your inbox at every c
 and **throughout any long operation**, not only when idle:
 
 - Run a long step (the e2e/browser proof, a long build/test, or a no-mistakes
-  pipeline) **in the background**, then between cycles do a **non-blocking** inbox check:
-  `~/.dev-studio/bin/lib/watch.sh --worktree --poll` — note: **no `<project> <topic>`**, just
-  `--poll` (on a loop root it lists your loop.db message rows, `ds msg`; answer one with
-  `~/.dev-studio/bin/ds msg reply <id> "<answer>"`); `--worktree` watches **your own** inbox and `--poll` returns immediately (it holds
-  **no** long-poll slot, so you don't eat into Orca's 16-slot budget while you work). It prints
+  pipeline) **in the background**, then between cycles check your inbox:
+  `~/.dev-studio/bin/lib/watch.sh --worktree 1` — note: **no `<project> <topic>`**, just
+  the ms (on a loop root it lists your loop.db message rows, `ds msg`; answer one with
+  `~/.dev-studio/bin/ds msg reply <id> "<answer>"`); `--worktree` watches **your own** inbox,
+  `1` returns at once, and it prints the `INSTRUCTIONS: changed` line, which `--poll` hides. It prints
   any waiting message; **ack what you handle** (`watch.sh --worktree 1 --ack <ACK-ID>`, or `ds msg ack <id>`), then check whether your background
   step finished, and continue. (While you're mid-step Orca can't push-wake you — you're busy — so
-  this non-blocking check is how you catch an abort/redirect; don't use a blocking `watch.sh`
-  with a timeout, which would hold a slot for its whole wait.)
+  this check is how you catch an abort/redirect.)
 - A Lead message **supersedes** your current work: if it says abort / base-update / redirect, do
   that first, then resume. (A stacked PR's base merging, so you must rebase onto main, is
   exactly this — catch it within a cycle, not 20 minutes later.)

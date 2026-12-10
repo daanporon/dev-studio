@@ -97,16 +97,17 @@ and the repo's docs win (`conventions/learnings.md`, "Notes").
 Messages do **not** interrupt a terminal — they sit in your inbox until you look. So two rules keep nothing buried:
 
 - **How standing agents wake** (`conventions/wake.md`). The **Lead**, **Thinker(s)**,
-  and **Studio** *receive routed/async work*, so each is armed at spawn with a **rewake
-  Stop hook** that wakes it the moment a message lands in its inbox. They do not run a
-  forever foreground loop and do not rely on a clock: on each wake, do one tick (pull via
-  `watch.sh … 4000`, handle, ack) and stop; the hook wakes you on the next message.
+  and **Studio** *receive routed/async work*. On a loop root the loop's poke wakes squad
+  members and only the Studio has a **rewake Stop hook** (a squad the loop does not run arms
+  its members with it too). They do not run a forever foreground loop and do not rely on a
+  clock: on each wake, do one tick (pull via `watch.sh … 4000`, handle, ack) and stop; the
+  next message wakes you again.
   **Builders, Testers, and Researchers** mostly *send*: use a blocking `ask` when you need
   an answer (it waits for you), and check your inbox before going idle.
-- **During long work, poll your own inbox — don't go dark.** The rewake hook wakes an
+- **During long work, poll your own inbox — don't go dark.** A poke or the rewake hook wakes an
   **idle** worker, but a worker busy in a long step (a pipeline, a long build/test) is not
   idle and won't be interrupted. So run the long step **in the background** and loop on
-  `watch.sh --worktree 60000` (your own inbox — **no `<project> <topic>`, just the ms**) each
+  `watch.sh --worktree 1` (your own inbox — **no `<project> <topic>`, just the ms**) each
   cycle, acting on a Lead message
   (abort / base-update / redirect / nudge) **before** continuing — a redirect supersedes the work
   in flight. Never hand-roll a heartbeat-only loop that skips the inbox, and never call
@@ -166,8 +167,8 @@ exists with `test -f <path>` on its own, because context-mode can cut a combined
   the board is ground truth. `squads/` holds only `<topic>.json` squad state files (written by `bin/role/squad-state.sh`) and `.md` plans and brainstorms, and the approved copy of each plan (`<plan>.approved.md`); notes, reviews and experiment records go in `state/<project>/notes/` or as `.md` next to their plan, and a JSON file in `squads/` that is not a squad is skipped with a warning. Lavish review pages and their files go in `state/<project>/pages/<topic>/` (the Studio: `pages/_studio/`), opened with `lavish-axi <path>`; the worktree's `.lavish/`, `.scratch/`, `<project>/docs/plans/` and the scratchpad are lost on close or suspend. Each `ds up <project>` is a per-project instance
   (`ds-<project>-studio`, state under `state/<project>/`).
 - **Escalation** (`conventions/escalation.md`) — a squad question flows role → Lead, and
-  the Lead decides: answer it, ask the Thinker, or **ping the operator** (a card note on
-  its worktree). Nothing gets buried.
+  the Lead decides: answer it, ask the Thinker, or **ping the operator** (`ask-operator.sh`,
+  a question on the board). Nothing gets buried.
 - **Autonomy** (`conventions/autonomy.md`) — squads run to checkpoints by default
   (a checkpoint is an `ask-operator.sh` question on the board; the loop asks the PR
   questions itself); `lfg` is fire-and-forget (decide, log the assumption, continue).

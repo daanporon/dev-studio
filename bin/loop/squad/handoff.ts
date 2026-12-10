@@ -46,7 +46,7 @@ function jrole(m: Member): string { return `${m.role}${m.suffix ? `-${m.suffix}`
 // The same words as a role's start spec (roleSpec, bin/loop/reconcilers/requests.ts) (and
 // standingNote, in drivers/types.ts);
 // tests/loop/actuator.test.ts fails if they drift.
-export const PR_NOTE = "Orca's \"don't post to GitHub\" line doesn't cover this unit's PR; committing, pushing, opening and recording the PR (set-unit-pr) per the ship mode in roles/builder.md is the job; send worker_done only after that, with the PR number in the body (local-only mode: after the commit).";
+export const PR_NOTE = "Orca's \"don't post to GitHub\" line doesn't cover this unit's PR; committing, pushing and opening the PR per the ship mode in roles/builder.md is the job (the loop records it: no set-unit-pr by hand). bin/role/finish-unit.sh sends worker_done: never send it by hand.";
 export const NO_HEARTBEAT_NOTE = "Do not send heartbeats: the loop tracks liveness — message the Run only on transitions that need the Lead.";
 /** U42: a side host's own dev-studio tree, which its `bin/role` commands reach main from. */
 export const SIDE_ROOT = "~/.dev-studio";
