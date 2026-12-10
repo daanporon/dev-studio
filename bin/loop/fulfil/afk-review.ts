@@ -1,6 +1,7 @@
 // fulfil/afk-review.ts — kind `afk-review`: the board's Keep or Change on a question a Thinker decided while the
 // operator was away, the same writes as `ds afk keep|change` (bin/loop/squad/afk.ts). A refused verdict (no such
-// decision, a Keep after a Change, a Change with no text) fails the request with the reason.
+// decision, a question decided again since the
+// operator read it, a Keep after a Change, a Change with no text) fails the request with the reason.
 import { failRequest, finishRequest, requestActions, type Exec, type Fulfiller } from "../core/actuator.ts";
 import type { Action } from "../core/plugins.ts";
 import { payloadOf } from "../core/kinds.ts";
@@ -19,8 +20,8 @@ const afkReviewFulfiller: Fulfiller = {
     return x.store.tx(() => {
       const by = p.by || "board", at = x.now;
       try {
-        if (p.verdict === "keep") afkKeep(x.store, a.project, p.squad, p.id, by, at);
-        else afkChange(x.store, a.project, p.squad, p.id, p.text ?? "", by, at);
+        if (p.verdict === "keep") afkKeep(x.store, a.project, p.squad, p.id, by, at, p.row);
+        else afkChange(x.store, a.project, p.squad, p.id, p.text ?? "", by, at, p.row);
       } catch (e) {
         if (!(e instanceof AfkError)) throw e;
         failRequest(a, x, e.message);
