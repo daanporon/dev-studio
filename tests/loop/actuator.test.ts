@@ -583,7 +583,7 @@ describe("handoff (§5b)", () => {
     expect(spec(role)).toContain(v.trim());
     return v;
   };
-  const prNote = () => carried(PR_NOTE, "(set-unit-pr) per the ship mode in roles/builder.md", "builder");
+  const prNote = () => carried(PR_NOTE, "per the ship mode in roles/builder.md", "builder");
   const beatNote = (role: string) => carried(NO_HEARTBEAT_NOTE, "Do not send heartbeats: the loop tracks liveness", role);
   const notesFor = (role: string) => carried(notesNote({ project: "fx", role }), `notes.sh fx ${role} print`, role);
   const briefs = (mem: Member) => [
