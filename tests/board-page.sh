@@ -88,7 +88,7 @@ eq "web board: ... with no toggle" "$(line OFFPLAN | grep -c '>Skip</button>\|>A
 has "web board: a skipped use reads skipped, never used" "$(line SKIPAGAIN)" '> · skipped 10:05</span>'
 eq "web board: a skipped use of a still skipped grant reads skipped once" "$(line SKIPTWICE | sed 's/title="[^"]*"//g' | grep -o '>[^<]*skipped[^<]*' | tr '\n' '|')" '>skipped|'
 SENT="$(cd "$ROOT" && bun -e 'const W = require("node:fs").readFileSync("web/board.html", "utf8"); const i = W.indexOf("\nasync function skipReset");
-const sent = []; const skipReset = new Function("post", W.slice(i, W.indexOf("\n}", i) + 2) + "; return skipReset;")(async (u, b) => { sent.push(u + " " + JSON.stringify(b)); });
+const sent = []; const skipReset = new Function("post", "sayFor", W.slice(i, W.indexOf("\n}", i) + 2) + "; return skipReset;")(async (u, b) => { sent.push(u + " " + JSON.stringify(b)); }, () => () => {});
 for (const auto of ["planned", "skipped"]) await skipReset({ agent: "claude", account: "x" }, { id: "g", auto }, "p", () => {});
 console.log(sent.join("|"));')"
 eq "web board: Skip sends skip=true, Auto-use again skip=false" "$SENT" 'api/account-reset-skip {"project":"p","agent":"claude","account":"x","grant":"g","skip":true}|api/account-reset-skip {"project":"p","agent":"claude","account":"x","grant":"g","skip":false}' 
