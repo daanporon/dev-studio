@@ -25,7 +25,8 @@ with "showing" is capped; say what you did not read.
 ### 2. Dig only where the facts point
 
 Open transcripts, `git log` or loop.db only for: an outlier unit (dearest, runaway or far above
-the median), a theme with 3 or more notes, a repeated poke, or an item from the last round whose
+the median), a theme with 3 or more notes, a repeated poke, a file under "Fixes in the window"
+that several fixes touched, or an item from the last round whose
 outcome the facts do not show. Never crawl every transcript.
 
 ### 3. Write the findings
@@ -40,7 +41,10 @@ spec names as `state=`. The next round looks for exactly that name. Sections:
 - **Last round:** each item it planned or proposed, with its status now (landed with the PR, in
   progress, or not started), and how many rounds an unpicked item has stayed unpicked.
 - **Ranked improvements:** most valuable first. Each item gives the **problem**, its **evidence**,
-  its **size** and the **shape of the fix**.
+  its **size** and the **shape of the fix**. A problem that repeats gets an end, not another fix:
+  name **what would end it**, trying the strongest first: one shared way to do it, then a type,
+  then a lint whose error names the fix, then a test, and text last, with the reason nothing
+  stronger works. The check you name must fail on a real past case: name that commit or incident.
 
 ### 4. Ask the direction question
 
