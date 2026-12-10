@@ -1096,8 +1096,9 @@ const pctOf = (v: unknown) => (typeof v === "string" && /^[0-9]+(\.[0-9]+)?$/.te
 
 // account-free-resets U3: the Free resets cell's data from accounts.tsv's 13th column (observed_accounts.resets).
 // `state` is reported|not_reported|unknown; a NULL, unparsable or unrecognised value reads `unknown`, never 0.
-// `count` and `first_use_by` (the earliest grant expiry) are set when reported; `grants` keeps each grant.
-function resetsOf(v: unknown) {
+// Only grants that can still be used are kept: none left or a use-by at or before `now` drops one. `count` is
+// the provider's count less what the dropped ones had left; `first_use_by` is the kept grants' earliest expiry.
+function resetsOf(v: unknown, now: number) {
   const unknown = { state: "unknown", count: null as number | null, first_use_by: null as number | null, grants: [] as any[], reason: null as string | null };
   if (typeof v !== "string" || !v || v === "-") return unknown;
   let j: any;
@@ -1107,10 +1108,14 @@ function resetsOf(v: unknown) {
   if (j.state === "unknown") return { ...unknown, reason: typeof j.reason === "string" ? j.reason : null };
   if (j.state !== "reported" || !Array.isArray(j.grants)) return unknown;
   const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : null);
-  const grants = j.grants.filter((g: any) => g && typeof g === "object").map((g: any) => ({
+  const all = j.grants.filter((g: any) => g && typeof g === "object").map((g: any) => ({
     id: String(g.id ?? ""), label: String(g.label ?? ""), left: num(g.left), total: num(g.total), use_by: num(g.use_by),
     refills: Array.isArray(g.refills) ? g.refills.map(String) : [], usable_now: g.usable_now === true }));
-  const count = num(j.count) ?? grants.length;
+  const dead = (g: any) => (g.left != null && g.left <= 0) || (g.use_by != null && g.use_by <= now);
+  const grants = all.filter((g: any) => !dead(g));
+  // Not a re-sum of the kept grants: a provider's list can be empty or capped below its count (Codex).
+  const lost = all.filter(dead).reduce((n: number, g: any) => n + (g.left ?? 0), 0);
+  const count = Math.max(0, (num(j.count) ?? all.length) - lost);
   const uses = grants.map((g: any) => g.use_by).filter((x: number | null): x is number => x != null);
   return { state: "reported", count, first_use_by: uses.length ? Math.min(...uses) : null, grants, reason: null };
 }
@@ -1425,7 +1430,7 @@ function accounts(db: Db, now = NOW()) {
         weekly == null ? "" : `wk ${weekly}%`].filter(Boolean).join(" · ");
     // account-skills U3: `broken: …` / `warn: …` from accounts.tsv's 11th column; `ok` and unknown say nothing.
     const sk = dash(c.skills), skills = sk && sk !== "ok" ? sk : null;
-    const resets = planResets(db.s, agent, account, resetsOf(c.resets), now), limits = limitsOf(c.limits);
+    const resets = planResets(db.s, agent, account, resetsOf(c.resets, now), now), limits = limitsOf(c.limits);
     const autoAts = resets.grants.map((g: any) => g.auto_at).filter((x: unknown): x is number => typeof x === "number");
     return { disabled: off.has(`${agent}/${account}`), plan, resets, limits, reset_last: lastReset.get(`${agent}/${account}`) ?? null, reset_pending: pending.get(`${agent}/${account}`) ?? null, agent, account, session_pct: session, session_reset: reset, weekly_pct: weekly,
       weekly_reset: epochOf(c.weekly_reset), note: dash(c.note), label: dash(c.label) ?? account, limited_until: limited ? limitedUntil : null, limited, credits, login,
