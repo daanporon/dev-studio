@@ -964,7 +964,7 @@ bin/ds afk your-app                         # is it on, until when, and the note
 bin/ds afk your-app off
 ```
 
-On a project's board it is the **🌙 AFK** button in the header (the icon alone on a phone). Pick 8 hours, until
+On a project's board it is the **🌙 AFK** button in the header (on a phone the icon alone, on the second header line). Pick 8 hours, until
 09:00 tomorrow, a date (AFK ends when that day starts) or until you're back, add a note if you want, and press
 **Go AFK**. While it is on, the button is highlighted and shows the end time, and a line above the tiles says until
 when (or since when) with your note and **I'm back**. Press the button again to move the end or change the note (**Keep the current end** is

@@ -71,7 +71,7 @@ a.btn{text-decoration:none;color:inherit} .btn{border:1px solid var(--line);back
 .btn.sm{padding:3px 9px;font-size:12px}
 .afk-btn.on{background:var(--blue-bg);border-color:var(--blue);color:var(--blue)} .afk-line .t{overflow-wrap:anywhere}
 .afk-spans,.afk-field{display:flex;flex-direction:column;gap:4px} .afk-spans label{display:flex;align-items:center;gap:8px;min-height:32px;cursor:pointer} .afk-field{margin-top:12px} .afk-field input,.afk-field textarea{width:100%;box-sizing:border-box;font:inherit;color:var(--fg);background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
-@media (max-width:600px){.afk-spans label{min-height:44px} .afk-field input{min-height:44px}}
+@media (max-width:600px){.bhdr>.meta:has(~.afk-btn){flex:1 1 calc(100% - 48px);min-width:0} .bhdr>.btn.afk-btn{order:2} .afk-spans label{min-height:44px} .afk-field input{min-height:44px}}
 h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px}
 .kind{font:600 11px var(--mono);letter-spacing:.06em;padding:2px 7px;border-radius:4px;text-transform:uppercase}
 .kind.blocking{background:var(--red-bg);color:var(--red)} .kind.approval{background:var(--amber-bg);color:var(--amber)} .kind.question{background:#23272f;color:var(--fg)} .kind.studio{background:var(--blue-bg,#1d2b3f);color:var(--blue)}
