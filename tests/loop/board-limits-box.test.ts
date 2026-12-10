@@ -62,3 +62,14 @@ test("limitsOf reads a bad value as unknown, never as no limits", () => {
   for (const v of [undefined, null, "-", "{", "7", '{"state":"reported"}', '{"state":"reported","limits":[1]}', '{"state":"other"}']) expect(limitsOf(v).state).toBe("unknown");
   expect(limitsOf('{"state":"unknown","reason":"malformed"}').reason).toBe("malformed");
 });
+
+test("Settings: the 5-hour cell reads no 5-hour limit for an Ultra-shaped row, not for a Max-shaped one", async () => {
+  const r = await mount(board(account("ultra", { limits: ULTRA }), account("max", { plan: "Max", limits: MAX })));
+  try {
+    r.root.querySelector("#accounts")!.querySelector(".amanage")!.dispatchEvent(new r.window.MouseEvent("click", { bubbles: true }));
+    await new Promise((res) => setTimeout(res, 60));
+    const cells = [...r.root.querySelectorAll('.acct-pane [data-l="5-hour"]')].map((c: any) => c.textContent);
+    expect(cells).toEqual(["no 5-hour limit", "usage unknown"]);
+    expect(r.errors).toEqual([]);
+  } finally { await r.window.happyDOM.close(); }
+});

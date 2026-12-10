@@ -1868,6 +1868,8 @@ function LoginAgain({ a, adds, project, toast }) {
   };
   return html`<button ref=${btn} class="abtn acct-relogin" disabled=${busy} title="Log this account in again: open the link, paste the code" onClick=${go} onKeyDown=${(e) => { if (e.key !== "Escape") e.stopPropagation(); }}>${open ? "logging in…" : "Log in again"}</button>`;
 }
+// The provider reported its limits and none is a 5-hour window.
+const noSessionLimit = (a) => !!(a.limits && a.limits.state === "reported" && Array.isArray(a.limits.limits) && !a.limits.limits.some((l) => l.window === "session"));
 function AccountRow({ a, all, isDefault, project, open, onToggle, toast, adds, kinds }) {
   const g = groupUsers(a.users, project), can = true, isOpen = open, oth = a.users_other || 0;
   const othTip = oth + " role" + (oth > 1 ? "s" : "") + " of other projects also run" + (oth > 1 ? "" : "s") + " on this account";
@@ -1875,8 +1877,7 @@ function AccountRow({ a, all, isDefault, project, open, onToggle, toast, adds, k
   const stale = /^(refused|stale)@(\d+)$/.exec(a.note || ""), refusedNote = a.note === "refused" || (stale && stale[1] === "refused");
   const unk = a.note === "expired" ? "login expired — refreshes the next time Claude runs on it" : a.note === "no usage yet in this window" ? a.note : refusedNote ? "usage check refused (401), retrying" : "usage unknown";
   const staleNote = stale ? (refusedNote ? "usage check refused (401), retrying" : "usage check failed, retrying") + " · as of " + clockOf(Number(stale[2])) : null;
-  // the provider reported its limits and none is a 5-hour window: the empty cell says so instead of "usage unknown"
-  const noSession = a.limits && a.limits.state === "reported" && !a.limits.limits.some((l) => l.window === "session") ? "no 5-hour limit" : null;
+  const noSession = noSessionLimit(a) ? "no 5-hour limit" : null;
   const key = (e) => { if (can && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onToggle(); } };
   return html`<${React.Fragment}>
     <div class=${"arow" + (can ? " users" : "") + (isOpen ? " open" : "") + (a.limited || a.credits || a.login ? " limited" : "") + (a.disabled ? " off" : "")} role=${can ? "button" : undefined} tabindex=${can ? 0 : undefined} aria-expanded=${can ? isOpen : undefined} onClick=${can ? onToggle : undefined} onKeyDown=${key}>
@@ -1928,7 +1929,7 @@ function AccountsTable({ rows, accounts, adds, kinds, project, toast, label }) {
           <div data-l="Account"><div class="al"><span class="t" title=${a.account}>${a.label || a.account}</span></div>
             ${lu && html`<div class="lu">${lu}</div>`}${acctWarnings(a)}${a.merged_into && html`<div class="lu">same login as ${a.merged_into}: the Accounts section shows them as one row</div>`}</div>
           <span data-l="Plan" class="tplan">${a.plan || "—"}</span>
-          ${!a.login && !a.credits && (known || a.limited) ? html`<div data-l="5-hour"><${UsageCell} pct=${a.session_pct} reset=${a.session_reset} /></div><div data-l="7-day"><${UsageCell} pct=${a.weekly_pct} reset=${a.weekly_reset} /></div>`
+          ${!a.login && !a.credits && (known || a.limited) ? html`<div data-l="5-hour"><${UsageCell} pct=${a.session_pct} reset=${a.session_reset} none=${noSessionLimit(a) ? "no 5-hour limit" : null} /></div><div data-l="7-day"><${UsageCell} pct=${a.weekly_pct} reset=${a.weekly_reset} /></div>`
             : html`<div class="unk usage-none" data-l="Usage">${none}${a.credits && html`<${CreditsNote} c=${a.credits} />`}</div>`}
           <div data-l="Free resets"><${ResetsCell} a=${a} /></div>
           <span data-l="Hosts">${hs.map((h) => html`<span key=${h} class=${"bdg where" + (h === "main" ? "" : " side")} title=${hf[h] || undefined}>${h}</span>`)}</span>
@@ -3503,20 +3504,22 @@ const sbFolded = (chips, n) => new Set([...chips].reverse().sort((a, b) => !!a.l
 const sbDur = (s) => { const m = Math.max(0, Math.round(s / 60)); return m < 60 ? m + "m" : m < 1440 ? Math.floor(m / 60) + "h " + (m % 60) + "m" : Math.floor(m / 1440) + "d " + Math.floor((m % 1440) / 60) + "h"; };
 function sbChip(a, near) {
   const f = accFlag({ ...a, disabled: false }), flag = f && f[0] !== "skills broken" ? f[0] : null, now = Date.now() / 1000;
+  const noFive = noSessionLimit(a);
   const slots = [["5h", "5-hour", a.session_pct, a.session_reset], ["7d", "7-day", a.weekly_pct, a.weekly_reset]]
-    .map(([short, long, pct, reset]) => ({ short, long, reset, left: pct == null ? null : Math.max(0, Math.min(100, 100 - pct)) }));
+    .slice(noFive ? 1 : 0).map(([short, long, pct, reset]) => ({ short, long, reset, left: pct == null ? null : Math.max(0, Math.min(100, 100 - pct)) }));
   const known = slots.filter((x) => x.left != null), low = known.length ? Math.min(...known.map((x) => x.left)) : null;
   const level = flag ? (flag === "login ended" ? "warn" : "crit") : a.disabled ? "" : low != null && low <= 10 ? "crit" : near || (low != null && low <= 25) ? "warn" : "";
   // The slot a narrow bar keeps: the one nearer its limit, the 7-day when neither is.
-  const [five, week] = slots, keep = five.left != null && (week.left == null || five.left < week.left) ? five : week;
+  const week = slots[slots.length - 1], five = noFive ? null : slots[0];
+  const keep = five && five.left != null && (week.left == null || five.left < week.left) ? five : week;
   const until = (...rs) => { const left = rs.filter((r) => r != null && r > now); return left.length ? sbDur(Math.min(...left) - now) : ""; };
   const label = a.label || a.account;
-  const title = [label + " (" + a.agent + ")" + (a.disabled ? " · disabled" : ""), flag,
+  const title = [label + " (" + a.agent + ")" + (a.disabled ? " · disabled" : ""), flag, noFive && "5-hour: no limit",
     ...slots.map((x) => x.long + ": " + (x.left == null ? "—" : x.left + "% left") + (x.reset != null && x.reset > now ? " · resets " + clockOf(x.reset) + " " + inWords(x.reset) : "")),
     flag === "limited" && a.limited_until > now && "limited until " + clockOf(a.limited_until) + " " + inWords(a.limited_until),
     /^broken/.test(a.skills || "") && "skills broken"].filter(Boolean).join("\n");
   return { key: accKey(a), agent: a.agent, name: label.split("@")[0] || label, off: !!a.disabled, flag, level, slots, keep, unknown: !known.length, title,
-    reset: flag ? until(flag === "limited" ? a.limited_until : null) : until(five.reset, week.reset), keptReset: flag ? until(flag === "limited" ? a.limited_until : null) : until(keep.reset) };
+    reset: flag ? until(flag === "limited" ? a.limited_until : null) : until(...slots.map((x) => x.reset)), keptReset: flag ? until(flag === "limited" ? a.limited_until : null) : until(keep.reset) };
 }
 function ChatStatus({ board, toast, onLeave }) {
   const [open, setOpen] = useState(null);   // the clicked chip: an account's key, or "machine"
