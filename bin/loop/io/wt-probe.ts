@@ -5,6 +5,7 @@
 // orca-worktree-cleanup U1: with `opts.secured` (the paths rescue.ts holds a byte-for-byte copy of) an untracked
 // file under `.scratch/` or `.lavish/` named there counts as ours too, and the first line gains a third field,
 // `<dirty>\t<unpushed>\t<secured>`, the number of lines it dropped that way. With no `opts` the output is unchanged.
+// `opts.skipAgentDirs` (the archive warning) instead leaves out every untracked file under those folders, no third field.
 import { spawn, type Out } from "./orca.ts";
 
 /** Porcelain lines that are dev-studio's own per-worktree files (the role brief, the role settings). */
@@ -21,7 +22,12 @@ export function oursLine(line: string, secured?: ReadonlySet<string>): boolean {
   return !rel.startsWith('"') && SECURED_DIRS.some((d) => rel.startsWith(d)) && secured.has(rel);
 }
 
-export async function wtProbe(path: string, timeoutMs: number, opts?: { secured?: Iterable<string> }): Promise<Out> {
+/** An untracked file under a secured folder, whether or not rescue.ts has copied it yet (git may quote the name). */
+const inAgentDir = (line: string): boolean => line.startsWith("?? ") && SECURED_DIRS.some((d) => line.slice(3).replace(/^"/, "").startsWith(d));
+
+export type ProbeOpts = { secured?: Iterable<string>; skipAgentDirs?: boolean };
+
+export async function wtProbe(path: string, timeoutMs: number, opts?: ProbeOpts): Promise<Out> {
   const failed: Out = { code: 1, out: "", err: "" };
   // Both reads at once; a failed status still wins, as when they ran one after the other.
   const [st, up] = await Promise.all([
@@ -31,10 +37,11 @@ export async function wtProbe(path: string, timeoutMs: number, opts?: { secured?
   if (st.code !== 0) return failed;
   const unpushed = up.out.replace(/\n+$/, "");
   if (up.code !== 0 || !/^[0-9]+$/.test(unpushed)) return failed;
-  const secured = opts ? new Set(opts.secured ?? []) : undefined;
-  const all = st.out.replace(/\n+$/, "").split("\n").filter((l) => l !== "" && !OURS.test(l));
+  const tallied = !!opts && !opts.skipAgentDirs;
+  const secured = tallied ? new Set(opts!.secured ?? []) : undefined;
+  const all = st.out.replace(/\n+$/, "").split("\n").filter((l) => l !== "" && !OURS.test(l) && !(opts?.skipAgentDirs && inAgentDir(l)));
   const kept = all.filter((l) => !oursLine(l, secured));
-  const tail = opts ? `\t${all.length - kept.length}` : "";
+  const tail = tallied ? `\t${all.length - kept.length}` : "";
   const names = kept.map((l) => l.slice(3)).join("\n").replace(/\n+$/, "");
   if (names === "") return { code: 0, out: `0\t${unpushed}${tail}\n`, err: "" };
   const lines = names.split("\n");

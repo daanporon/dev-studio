@@ -2678,7 +2678,25 @@ function QThread({ q, slug }) {
 // studio(): a board action button (POST /api/request). close, restart, suspend, resume and reload write
 // the loop's wishes themselves and answer {action, wishes}; update and start file the loop's own requests.
 // The page runs nothing itself.
+// An Archive press first asks the board which Builder folders hold uncommitted edits, and adds them to the confirm.
+const closeChecks = new Set();
+async function closeWarning(project, topic) {
+  let lines;
+  try {
+    const r = await fetch("api/close-check?" + new URLSearchParams({ project, topic }), { cache: "no-store" });
+    const b = await r.json();
+    if (!r.ok || !Array.isArray(b.warnings)) throw new Error(b.error || "HTTP " + r.status);
+    lines = b.warnings;
+  } catch (e) { lines = ["could not check " + topic + " for uncommitted edits"]; }
+  return lines.length ? "\n\nUncommitted edits in Builder folders:\n" + lines.join("\n") : "";
+}
 async function studio(body, toast, ask) {
+  if (ask && body.action === "close") {
+    const key = body.project + "/" + body.topic;
+    if (closeChecks.has(key)) return false;
+    closeChecks.add(key);
+    try { ask += await closeWarning(body.project, body.topic); } finally { closeChecks.delete(key); }
+  }
   if (ask && !confirm(ask)) return false;
   const say = sayFor(toast);
   try {

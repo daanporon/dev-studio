@@ -802,6 +802,9 @@ means that board never proposes it again. When the ticket is reassigned, closed 
 leaves the board by itself, and comes back if the ticket is assigned to you again. A project has at most 10 open
 proposals from Linear; the rest wait for room.
 
+If the read fails three times in a row (a missing key file, Linear down), each watching project gets a **Ticket watch
+failed** card that says why; tickets keep what the last good read saw, and the card clears on the next good read.
+
 When two or more projects watch the same team, each of them gets the proposal. **Dismiss** is per board: the other
 boards keep theirs. **Start…** on one board takes the proposal off the others at their next check (within 10
 minutes), because a squad now carries the ticket. A ticket dismissed on every board that watches it does not come
@@ -1438,6 +1441,13 @@ bin/commands/close-squad.sh name:your-app add-login   # remove worktrees, ARCHIV
 The board's button writes the loop's close wish itself, so it works while the Studio is
 busy or stopped; the squad shows `archiving` on the next refresh. `/ds-close-squad` and the
 script write the same wish and return at once.
+
+**Uncommitted edits are named first.** When a Builder's folder (a live one, or one kept after it
+was retired) holds uncommitted edits, the board's confirm lists each such unit with its number of
+changed files and whether its PR is merged. Untracked files under `.scratch/` and `.lavish/` do not
+count, because the archive copies them out. A folder that cannot be checked is listed as "could not
+check <unit> for uncommitted edits". The script prints the same lines and archives nothing; add
+`--discard` to archive anyway. With nothing to list, both behave as before.
 
 The loop removes exactly this squad's recorded worktrees (Lead + roles + any fanned-out
 Builders — tracked in the state file, so a sibling topic with a shared name prefix is

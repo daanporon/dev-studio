@@ -852,5 +852,20 @@ eq "U9 page: the picker's agents come from the board data, never named in the pa
 # chat-mode-squad-switching-fullscreen U26: the Home Screen app starts below a black status bar.
 eq "U26 page: the status bar is black" "$(grep -cF '<meta name="apple-mobile-web-app-status-bar-style" content="black">' "$ROOT/web/board.html")" "1"
 
+# The Archive confirm of a squad with a dirty Builder names it (api/close-check); with no warning it reads as before.
+CONFIRM="$(cd "$ROOT" && bun -e 'const W = require("node:fs").readFileSync("web/board.html", "utf8");
+const cut = (head) => { const i = W.indexOf("\n" + head); return W.slice(i, W.indexOf("\n}", i) + 2); };
+const make = new Function("confirm", "fetch", "sayFor", "post", "const closeChecks = new Set();" + cut("function closeConfirm") + cut("async function closeWarning") + cut("async function studio") + "; return [closeConfirm, studio];");
+const squad = { topic: "t1", units: [], held: 0 };
+for (const warnings of [["u1-dirty: 2 uncommitted files (PR not merged)"], [], null]) {
+  let asked = "";
+  const [closeConfirm, studio] = make((q) => { asked = q; return false; }, async () => { if (!warnings) throw new Error("down"); return { ok: true, json: async () => ({ warnings }) }; }, () => () => {}, async () => {});
+  await studio({ project: "p", action: "close", topic: "t1" }, null, closeConfirm(squad));
+  console.log(JSON.stringify(asked.slice(closeConfirm(squad).length)));
+}')"
+eq "archive confirm: a dirty Builder, none, and a failed check" "$CONFIRM" '"\n\nUncommitted edits in Builder folders:\nu1-dirty: 2 uncommitted files (PR not merged)"
+""
+"\n\nUncommitted edits in Builder folders:\ncould not check t1 for uncommitted edits"'
+
 echo "board-page: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

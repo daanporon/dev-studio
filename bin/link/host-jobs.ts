@@ -5,7 +5,7 @@
 //                                                                          <DS_SIDE_CLONE_ROOT, else ~/dev-studio-repos>/<project>)
 //   worktree.add     {provider, spec}               → Made + {repo}      the provider's `create` (io/worktrees.ts)
 //   worktree.remove  {provider, path, repo, branch, opts} → Gone         the provider's `remove`
-//   probe            {path, timeout_ms, secured?}   → Out                the remove-safety probe (io/wt-probe.ts)
+//   probe            {path, timeout_ms, secured?, skip_agent_dirs?} → Out                the remove-safety probe (io/wt-probe.ts)
 //   rescue           {path, project, squad, label}  → {listed, capped, files, kept_dest, kept}
 //                                                                         the rescue plan (io/rescue.ts); files up to the
 //                                                                          upload cap travel as base64, the rest are copied
@@ -46,7 +46,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { now as nowS, open, stateRoot, type Row, type Store } from "../loop/core/store.ts";
 import { spawn, type Out } from "../loop/io/orca.ts";
-import { wtProbe } from "../loop/io/wt-probe.ts";
+import { wtProbe, type ProbeOpts } from "../loop/io/wt-probe.ts";
 import { canon, createWorktree, fetchBranch, git, lastLine, provider, removeWorktree, WorktreeError, type Gone, type Made, type RemoveOpts, type Spec } from "../loop/io/worktrees.ts";
 import { placeBody, planRescue, rescueDest, rescuePages, securable, sessionFiles, type Rescued } from "../loop/io/rescue.ts";
 import { writeLaunch } from "../loop/squad/launch-file.ts";
@@ -68,7 +68,7 @@ export type HostJob =
   | { job: "clone"; project: string; url: string; dest?: string }
   | { job: "worktree.add"; provider: string; spec: Spec }
   | { job: "worktree.remove"; provider: string; path: string; repo: string; branch: string | null; opts: RemoveOpts }
-  | { job: "probe"; path: string; timeout_ms: number; secured?: string[] }
+  | { job: "probe"; path: string; timeout_ms: number; secured?: string[]; skip_agent_dirs?: boolean }
   | { job: "rescue"; path: string; project: string; squad: string; label: string }
   | { job: "ref.read"; path: string; ref: string }
   | { job: "ref.set"; path: string; ref: string; sha: string; no_deref?: boolean }
@@ -191,7 +191,7 @@ export function checkJob(v: unknown): HostJob {
         if (!Array.isArray(v.secured) || v.secured.some((s) => relProblem(s) !== null)) bad("secured is a list of relative paths");
         secured = (v.secured as string[]).slice();
       }
-      return { job: "probe", path: absPath(v.path, "the worktree"), timeout_ms: t as number, ...(secured ? { secured } : {}) };
+      return { job: "probe", path: absPath(v.path, "the worktree"), timeout_ms: t as number, ...(secured ? { secured } : {}), ...(v.skip_agent_dirs === true ? { skip_agent_dirs: true } : {}) };
     }
     case "rescue":
       return { job: "rescue", path: absPath(v.path, "the worktree"), project: name(v.project, "the project"), squad: name(v.squad, "the squad"), label: name(v.label, "the label") };
@@ -369,7 +369,7 @@ export async function runHere(job: unknown, ctx: { root: string; store?: Store; 
     case "clone": return cloneHere(j);
     case "worktree.add": return addHere(j);
     case "worktree.remove": return (await provider(j.provider)).remove({ path: j.path, repo: j.repo, branch: j.branch } as Row, j.opts);
-    case "probe": return wtProbe(j.path, j.timeout_ms, j.secured ? { secured: j.secured } : undefined);
+    case "probe": return wtProbe(j.path, j.timeout_ms, j.skip_agent_dirs ? { skipAgentDirs: true } : j.secured ? { secured: j.secured } : undefined);
     case "rescue": return collectHere(j, ctx.root, ctx.store);
     case "ref.read": return refRead(j.path, j.ref);
     case "ref.set": return refSet(j.path, j.ref, j.sha, !!j.no_deref);
@@ -514,10 +514,10 @@ export async function accountCheckOn(host: string, job: { agent: string; folder:
 }
 
 /** The remove-safety probe of the tree at `path` on `host` (io/wt-probe.ts's output). */
-export async function probeOn(host: string, path: string, timeoutMs: number, opts?: { secured?: Iterable<string> }, o: JobOpts = {}): Promise<Out> {
+export async function probeOn(host: string, path: string, timeoutMs: number, opts?: ProbeOpts, o: JobOpts = {}): Promise<Out> {
   if (host === LOCAL_HOST) return wtProbe(path, timeoutMs, opts);
-  const secured = opts ? [...(opts.secured ?? [])] : undefined;
-  return outOf(await sendJob(host, { job: "probe", path, timeout_ms: Math.min(Math.max(1, Math.round(timeoutMs)), 600_000), ...(secured ? { secured } : {}) }, o), host, "probe");
+  const secured = opts && !opts.skipAgentDirs ? [...(opts.secured ?? [])] : undefined;
+  return outOf(await sendJob(host, { job: "probe", path, timeout_ms: Math.min(Math.max(1, Math.round(timeoutMs)), 600_000), ...(secured ? { secured } : {}), ...(opts?.skipAgentDirs ? { skip_agent_dirs: true } : {}) }, o), host, "probe");
 }
 
 /** Where a rescued file from a side host would be written under `dest`, or why it is refused (relProblem, then

@@ -14,6 +14,10 @@ show that list to the operator, and **ask which one to close** (`AskUserQuestion
 run it again with the chosen topic. Closing is destructive, so a blank invocation always
 becomes a pick-from-list, never a guess.
 
+**If the script lists uncommitted edits in Builder folders** (or a folder it could not check), it
+archived nothing. Show the lines to the operator and ask whether to archive anyway; only on a yes,
+run it again with `--discard`.
+
 The loop removes exactly this squad's recorded worktrees (Lead + roles + any fanned-out
 Builders) and **archives** its state (+ plans) to `state/<label>/archive/`, so it leaves the
 live board but stays viewable in the board's collapsed **Archived** section (`/ds-board`).
