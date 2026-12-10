@@ -63,6 +63,14 @@ test("a chat question carries its suggestion, why, repo slug and linked doc (nam
   expect(plain).toMatchObject({ suggestion: null, why: null, doc: null });
 });
 
+test("only a card rated high carries why it was rated high", () => {
+  const d = seed([
+    { id: "q-high", asker: "thinker", question: "Drop it?", blocking: true, since: "2026-11-25T10:00:00Z", afk_risk: "high", risk_why: "it cannot be undone" },
+    { id: "q-plain", asker: "thinker", question: "Which?", blocking: false, since: "2026-11-25T11:00:00Z" },
+  ]);
+  expect((chatJson({ project: "demo", topic: "sq", wt: LEAD }, d) as any).questions.map((q: any) => q.high_why)).toEqual(["it cannot be undone", null]);
+});
+
 test("no waiting question: an empty list", () => {
   expect((chatJson({ project: "demo", topic: "sq", wt: BUILDER }, seed([])) as any).questions).toEqual([]);
 });

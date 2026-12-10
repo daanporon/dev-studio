@@ -982,7 +982,8 @@ low and medium ones and leaves the high ones for you. Pickers, permission prompt
 **What squads do while you are away.** A Thinker rates each question it would ask you (`conventions/afk.md`). A
 low or medium one it decides itself: the question is answered at once with its recommendation (via `afk`, in the
 board's question history) and the work goes on; nothing lands under **Needs you**. A high one waits on the board as
-always, with the reason it rated it high. A Lead only asks high ones. Questions about a PR, pickers and permission
+always; its card (the question window, the chat's question card and `ds board`) shows a **Rated high risk:** line with
+the reason. A Lead only asks high ones. Questions about a PR, pickers and permission
 prompts, and `lfg` squads, are not affected. When you are back, keep or change each decision:
 
 ```bash
