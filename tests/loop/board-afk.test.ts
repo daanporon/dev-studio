@@ -64,7 +64,29 @@ test("the popup: 8 hours by default, and each span posts what `ds afk` takes", a
   expect(t.$("#afk .afk-date")).toBeNull();
   expect(t.$("#afk .afk-off")).toBeNull();
   await t.click(t.$('#afk input[value="date"]'));
-  expect(t.$("#afk .afk-date").getAttribute("min") > new Date().toISOString().slice(0, 10)).toBe(true);
+  expect(t.r.errors).toEqual([]);
+});
+
+test("a date and time: 09:00 filled in, today pickable, a past moment refused in the popup, the picked moment sent", async () => {
+  const t = await rig(off);
+  const day = (d: Date) => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+  const type = async (q: string, value: string) => { t.$(q).value = value; t.$(q).dispatchEvent(new t.w.Event("input", { bubbles: true })); await new Promise((x) => setTimeout(x, 40)); };
+  await t.click(t.$(".afk-btn"));
+  await t.click(t.$('#afk input[value="date"]'));
+  expect(t.$("#afk .afk-time").value).toBe("09:00");
+  expect(t.$("#afk .afk-date").getAttribute("min")).toBe(day(new Date()));
+  await type("#afk .afk-date", day(new Date()));
+  await type("#afk .afk-time", "00:00");
+  await t.click(t.$("#afk .btn.pri"));
+  expect(t.$("#afk .afk-past").textContent).toContain("already passed");
+  expect(t.posts).toEqual([]);
+  const later = new Date(Date.now() + 3 * 86400000);
+  later.setHours(17, 45, 0, 0);
+  await type("#afk .afk-date", day(later));
+  await type("#afk .afk-time", "17:45");
+  expect(t.$("#afk .afk-past")).toBeNull();
+  await t.click(t.$("#afk .btn.pri"));
+  expect(t.posts).toEqual([["api/afk", { project: "fixture", on: true, note: "", until: later.toISOString() }]]);
   expect(t.r.errors).toEqual([]);
 });
 
