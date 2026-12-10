@@ -98,6 +98,9 @@ const click = async (p: any, sel: string, text?: RegExp) => { const l = text ? p
 const openSettings: Open = async (p) => { await p.evaluate(() => { location.hash = "#settings"; }); await p.waitForTimeout(800); return (await p.locator("#settings").count()) > 0; };
 // A section, picked in the menu: under 900px a plain #settings opens on the drawer, and the pick closes it.
 const openSection = (name: string): Open => async (p) => (await openSettings(p)) && (await click(p, "#settings .set-nav .set-tab", new RegExp("^" + name + "$")));
+// An item of the first squad's ⋯ menu, and of its first crew member's ⋯ menu.
+const squadMenu = (item: RegExp): Open => async (p) => (await click(p, ".row.squad")) && (await click(p, ".row.squad .squad-menu")) && (await click(p, "button", item));
+const crewItem = (item: RegExp): Open => async (p) => (await click(p, ".row.squad")) && (await click(p, ".detail button", /^⋯$/)) && (await click(p, ".detail button:not([disabled])", item));
 // The chat of another squad member: open the Lead's chat from the question card, then its tab (a phone has the tab row too).
 const openChat: Open = async (p) => (await click(p, ".qrow, .qnote")) && (await click(p, ".modal .chat-btn"));
 // The question card starts folded: a click on its line opens it (the base page may have opened it already).
@@ -267,6 +270,18 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   { name: "kb-chat-paste", strict: true, kind: "keyboard", field: ".chat-modal .chat-in", paste: true, open: async (p) => (await click(p, ".qrow, .qnote")) && (await click(p, ".modal .chat-btn")) },
   { name: "kb-chat-paste-question", strict: true, kind: "keyboard", field: ".chat-modal .chat-in", paste: true, open: longQuestion(true) },
   { name: "event-data", strict: true, open: async (p) => { await p.evaluate(() => { const d = document.querySelector("#events") as any; if (d) d.open = true; }); await p.waitForTimeout(500); return click(p, '#events .ev[role="button"], #events .evmore'); } },
+  // Every dialog on the shared Dialog part that the fixture opens (flow-card, unit-details and event-data above too).
+  { name: "rename", strict: true, open: squadMenu(/^Rename…$/) },
+  { name: "ask-dialog", strict: true, open: squadMenu(/^Ask (Lead|Thinker)…$/) },
+  { name: "pin", strict: true, open: crewItem(/^pin$/) },
+  { name: "dependency-wait", strict: true, open: crewItem(/^Wait for dependencies$/) },
+  { name: "cancel-unit", strict: true, open: async (p) => (await click(p, ".row.squad")) && (await click(p, ".units button", /^⋯$/)) && (await click(p, ".units .unit-cancel")) },
+  { name: "dismiss-fix", strict: true, open: async (p) => (await click(p, ".row.squad")) && (await click(p, ".detail button", /^Dismiss$/)) },
+  { name: "questions", strict: true, open: async (p) => { await p.evaluate(() => { location.hash = "#questions"; }); await p.waitForTimeout(800); return (await p.locator("#questions").count()) > 0; } },
+  // A phone header hides the Feedback button, so it is pressed from the page.
+  { name: "feedback", strict: true, open: async (p) => { await p.evaluate(() => (document.querySelector(".fb-btn") as HTMLElement | null)?.click()); await p.waitForTimeout(800); return (await p.locator("#feedback").count()) > 0; } },
+  { name: "add-account", strict: true, open: async (p) => (await openSection("Accounts")(p)) && (await click(p, "#settings .acct-add")) },
+  { name: "remove-project", strict: true, open: async (p) => (await openSection("Danger zone")(p)) && (await click(p, "#settings button", /^Remove project…$/)) },
 ];
 
 // The keyboard stub: a visualViewport whose height __kb(h) sets (null = the window's) and announces with a resize, as iOS does.

@@ -213,7 +213,7 @@ test("Esc closes the Ask dialog and leaves the overlay behind it open", async ()
     t.w.location.hash = "#questions?squad=other"; await t.until(() => t.rows().length);
     await t.click(t.q(`#questions [data-q="qa-${ids.e1}"] [data-q="again"]`));
     expect(t.q("#ask-dialog")).not.toBeNull();
-    t.w.dispatchEvent(new t.w.KeyboardEvent("keydown", { key: "Escape" })); await t.wait(60);
+    t.doc.body.dispatchEvent(new t.w.KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await t.wait(60);
     expect(t.q("#ask-dialog")).toBeNull();
     expect(t.q("#questions")).not.toBeNull();
   } finally { await t.close(); }
