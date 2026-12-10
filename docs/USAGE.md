@@ -964,7 +964,7 @@ bin/ds afk your-app on --until back         # until you switch it off
 bin/ds afk your-app                         # is it on, until when, the note, and the merges held for your Keep
 bin/ds afk your-app off
 bin/ds afk all on --for 3d --note "on holiday"   # every project: the same end and note
-bin/ds afk all                              # one line per project
+bin/ds afk all                              # one line per project, then the merges held for your Keep
 bin/ds afk all off
 ```
 
