@@ -968,6 +968,9 @@ bin/ds afk your-app off
 the note unless you give a new one (`--note ""` clears it). The loop ends a spell at its time; there is no longest
 time. Times are the host's local time. Only you and the Studio can switch it: a squad role is refused.
 
+Questions already open when you switch it on get a second look: their Thinker (a Lead passes its own on) decides the
+low and medium ones and leaves the high ones for you. Pickers, permission prompts and PR questions stay as they are.
+
 **What squads do while you are away.** A Thinker rates each question it would ask you (`conventions/afk.md`). A
 low or medium one it decides itself: the question is answered at once with its recommendation (via `afk`, in the
 board's question history) and the work goes on; nothing lands under **Needs you**. A high one waits on the board as
