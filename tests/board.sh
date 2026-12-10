@@ -101,7 +101,8 @@ eq "text board: the plan on the ACCOUNTS line and crew" "$(grep -cF "system (Max
 # account-free-resets U3: the 13th column -> `resets` in the JSON (state, count, earliest use-by, grants), `free resets <n>`
 # in the text strip; 0, not_reported, unknown, NULL (12 columns / `-`) and a malformed value read as their state.
 mkdir -p "$TMP/st13"
-GJ='{"state":"reported","count":2,"grants":[{"id":"g2","label":"Later","left":1,"total":1,"use_by":1800000000,"refills":["weekly_model"],"usable_now":false},{"id":"g1","label":"Sooner","left":1,"total":1,"use_by":1796940000,"refills":["session","weekly"],"usable_now":true}]}'
+G1="$((NOW+86400))"
+GJ="{\"state\":\"reported\",\"count\":2,\"grants\":[{\"id\":\"g2\",\"label\":\"Later\",\"left\":1,\"total\":1,\"use_by\":$((NOW+3000000)),\"refills\":[\"weekly_model\"],\"usable_now\":false},{\"id\":\"g1\",\"label\":\"Sooner\",\"left\":1,\"total\":1,\"use_by\":$G1,\"refills\":[\"session\",\"weekly\"],\"usable_now\":true}]}"
 { printf 'agent\taccount\tsession_pct\tsession_reset\tweekly_pct\tweekly_reset\tlimited_until\tupdated\tlabel\tnote\tskills\tplan\tresets\n'
   printf 'claude\ttwo\t-\t-\t-\t-\t-\t%s\ttwo@example.com\t-\tok\t-\t%s\n' "$NOW" "$GJ"
   printf 'claude\tzero\t-\t-\t-\t-\t-\t%s\tzero@example.com\t-\tok\t-\t{"state":"reported","count":0,"grants":[]}\n' "$NOW"
@@ -111,7 +112,7 @@ GJ='{"state":"reported","count":2,"grants":[{"id":"g2","label":"Later","left":1,
   printf 'claude\tbad\t-\t-\t-\t-\t-\t%s\tbad@example.com\t-\tok\t-\t{not json\n' "$NOW"; } > "$TMP/st13/accounts.tsv"
 HOSTST="$TMP/st13" board "$LBL" > "$TMP/acc13.json"
 r13() { echo "[.accounts[] | select(.account==\"$1\") | .resets] | .[0] | $2"; }
-jt "resets: two grants -> reported, count 2, earliest use-by" "$TMP/acc13.json" "$(r13 two '.state=="reported" and .count==2 and .first_use_by==1796940000 and (.grants|length)==2')"
+jt "resets: two grants -> reported, count 2, earliest use-by" "$TMP/acc13.json" "$(r13 two '.state=="reported" and .count==2 and .first_use_by=='"$G1"' and (.grants|length)==2')"
 jt "resets: a grant keeps label, refills, left/total, usable" "$TMP/acc13.json" "$(r13 two '.grants[1] | .label=="Sooner" and .refills==["session","weekly"] and .left==1 and .total==1 and .usable_now==true')"
 jt "resets: count 0 is reported with no date" "$TMP/acc13.json" "$(r13 zero '.state=="reported" and .count==0 and .first_use_by==null')"
 jt "resets: Muse is not_reported" "$TMP/acc13.json" "$(r13 m '.state=="not_reported"')"
@@ -150,6 +151,26 @@ DS_STATE_ROOT="$DBR" bun -e 'import {open} from "'"$ROOT"'/bin/loop/core/store.t
 render "$LBL" --json > "$TMP/acc13p.json"
 jt "resets: a finished press is no longer pending" "$TMP/acc13p.json" '[.accounts[] | select(.account=="two") | .reset_pending] | .[0] == null'
 eq "text crew: @label (plan)" "$(grep -cF "@work@example.com (team_new_tier)" "$TMP/acc12.txt")" "1"
+# Used-up and expired grants are not shown; `count` is the provider's less what the dropped ones had left.
+mkdir -p "$TMP/stu"
+rg(){ printf '{"id":"%s","label":"%s","left":%s,"total":1,"use_by":%s,"refills":["weekly"],"usable_now":true}' "$1" "$1" "$2" "$3"; }
+rj(){ printf '{"state":"reported","count":%s,"grants":[%s]}' "$1" "$2"; }
+LIVE="$((NOW+172800))" PAST="$((NOW-60))" SOON="$((NOW+86400))"
+{ printf 'agent\taccount\tsession_pct\tsession_reset\tweekly_pct\tweekly_reset\tlimited_until\tupdated\tlabel\tnote\tskills\tplan\tresets\n'
+  for r in "used $(rj 1 "$(rg u 0 "$SOON"),$(rg live 1 "$LIVE")")" "expired $(rj 2 "$(rg e 1 "$PAST"),$(rg live 1 "$LIVE")")" \
+    "dead $(rj 1 "$(rg u 0 "$SOON"),$(rg e 1 "$PAST")")" "codex $(rj 3 "")" "capped $(rj 2 "$(rg live 1 "$LIVE"),$(rg e 1 "$PAST")")" \
+    "nodate $(rj 1 "$(rg n null null)")"; do
+    printf 'claude\t%s\t-\t-\t-\t-\t-\t%s\t%s@example.com\t-\tok\t-\t%s\n' "${r%% *}" "$NOW" "${r%% *}" "${r#* }"
+  done; } > "$TMP/stu/accounts.tsv"
+HOSTST="$TMP/stu" board "$LBL" > "$TMP/accu.json"
+ru(){ echo "[.accounts[] | select(.account==\"$1\") | .resets] | .[0] | $2"; }
+jt "resets: a used-up grant is not shown, nor its date" "$TMP/accu.json" "$(ru used ".count==1 and .first_use_by==$LIVE and [.grants[].id]==[\"live\"]")"
+jt "resets: an expired grant is not shown or counted" "$TMP/accu.json" "$(ru expired ".count==1 and .first_use_by==$LIVE and [.grants[].id]==[\"live\"]")"
+jt "resets: only used and expired grants read 0" "$TMP/accu.json" "$(ru dead '.state=="reported" and .count==0 and .first_use_by==null and .grants==[]')"
+jt "resets: a count with no grant rows is kept" "$TMP/accu.json" "$(ru codex '.count==3 and .grants==[]')"
+jt "resets: the provider's count loses only what a dropped grant had left" "$TMP/accu.json" "$(ru capped '.count==1 and (.grants|length)==1')"
+jt "resets: unknown left and no use-by are kept" "$TMP/accu.json" "$(ru nodate '.count==1 and (.grants|length)==1')"
+jt "resets: the account text counts the live grants" "$TMP/accu.json" '[.accounts[] | select(.account=="used") | .text] | .[0] | test("free resets 1( · auto-use [^·]+)?$")'
 # expiring-reset-auto-use: each grant's plan (planned, skipped, no use-by), the next planned use on the text
 # board, and `reset_auto_use_h` 0.
 mkdir -p "$TMP/stx"
