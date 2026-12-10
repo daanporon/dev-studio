@@ -149,6 +149,7 @@ import { newestPerRole, reloadTargets } from "../loop/squad/reload-targets.ts";
 import { squadDoc } from "../loop/db/export-json.ts";
 import { archiveWarnings } from "../loop/squad/archive-warns.ts";
 import { skillsJson } from "./skills-data.ts";
+import { AfkError, afkUntil, knownProject } from "../loop/squad/afk.ts";
 import { findKind } from "../lib/account-kinds/index.ts";
 import { moveProblem, reloginTarget } from "../loop/capacity/accounts.ts";
 import { reportedGrants } from "../loop/capacity/reset-expiry.ts";
@@ -158,7 +159,7 @@ import { lavishUp } from "../loop/io/lavish-up.ts";
 import { servePage, serveReview } from "./saved-pages.ts";
 import { openRename, renameRefusal, squadName } from "../loop/squad/display-name.ts";
 import { MAX_BODY, NAME, OperatorRefusal, answerCore, answerFields, askCore, askFields, seenCore, seenFields, clearCore, clearFields, chatCore, chatFields, chatTarget as coreChatTarget, noMember, oneLine, reviewCore, reviewFields, startCore, startFields, type ChatTarget } from "./operator-writes.ts";
-import { dbPath, open, openReadOnly, stateRoot, type Row, type Store } from "../loop/core/store.ts";
+import { dbPath, now, open, openReadOnly, stateRoot, type Row, type Store } from "../loop/core/store.ts";
 import { checkExportText, exportTransfer, IMPORT_FILES, planImport, readGet, SettingsError, type ImportSource } from "../loop/settings/settings.ts";
 import { canRestartRole } from "../loop/pause/restart-roles.ts";
 import { paused, type PauseTarget, type Prerequisite } from "../loop/pause/pause.ts";
@@ -817,6 +818,24 @@ async function selfReviewPost(req: Request) {
   const pr = await readPost(req);
   if ("r" in pr) return pr.r;
   return refused(() => reviewFields(pr.b, "board")) ?? write((s) => reviewCore(s, pr.b, "board"));
+}
+
+// POST /api/afk {project, on, for?, until?, note?}: the header's AFK switch. A time `ds afk` would refuse is a 400
+// here and files nothing; the loop's `afk` request does the switching (fulfil/afk.ts).
+async function afkPost(req: Request) {
+  const pr = await readPost(req);
+  if ("r" in pr) return pr.r;
+  const { project, on, for: span, until, note } = pr.b;
+  if (!NAME.test(project ?? "") || typeof on !== "boolean") return json(400, { error: "need project and on" });
+  if ([span, until, note].some((v) => v !== undefined && typeof v !== "string")) return json(400, { error: "for, until and note are text" });
+  if ((note?.length ?? 0) > 500) return json(400, { error: "the note is at most 500 characters" });
+  return write((s) => {
+    try {
+      knownProject(s, project);
+      if (on) afkUntil(s, project, { for: span, until }, now());
+    } catch (e) { if (e instanceof AfkError) no(400, e.message); throw e; }
+    return board(s, "afk", { on, ...(on ? { for: span, until, note } : {}), by: "board" }, { project });
+  });
 }
 
 async function limitsPost(req: Request) {
@@ -1869,6 +1888,7 @@ async function handle(req: Request) {
   // These paths are GET routes too (the read block), so they are not in POSTS.
   if (path === "/api/limits" && req.method === "POST") return limitsPost(req);
   if (path === "/api/self-review" && req.method === "POST") return selfReviewPost(req);
+  if (path === "/api/afk" && req.method === "POST") return afkPost(req);
   if (path === "/api/roles" && req.method === "POST") return rolesPost(req);
   if (path === "/api/skills" && req.method === "POST") return skillsPost(req);
   if (path === "/api/settings-import" && req.method === "POST") return settingsImportPost(req);

@@ -296,6 +296,8 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   // A phone header hides the Feedback button, so it is pressed from the page.
   { name: "feedback", strict: true, open: async (p) => { await p.evaluate(() => (document.querySelector(".fb-btn") as HTMLElement | null)?.click()); await p.waitForTimeout(800); return (await p.locator("#feedback").count()) > 0; } },
   { name: "add-account", strict: true, open: async (p) => (await openSection("Accounts")(p)) && (await click(p, "#settings .acct-add")) },
+  { name: "afk", strict: true, open: async (p) => click(p, ".afk-btn") },
+  { name: "afk-date", strict: true, open: async (p) => (await click(p, ".afk-btn")) && (await click(p, "#afk .afk-spans label", /date/)) },
   { name: "remove-project", strict: true, open: async (p) => (await openSection("Danger zone")(p)) && (await click(p, "#settings button", /^Remove project…$/)) },
 ];
 

@@ -1,6 +1,6 @@
 // ds afk — the operator's AFK switch for a project (bin/loop/squad/afk.ts):
 //   ds afk <project>                  on or off, until when, and the note
-//   ds afk <project> on [--for 8h|3d | --until 08:00|2026-12-14|back] [--note "<text>"]
+//   ds afk <project> on [--for 8h|3d | --until 08:00|2026-12-14|tomorrow|back] [--note "<text>"]   (tomorrow: 09:00)
 //   ds afk <project> off
 // Switching is the operator's or the Studio's, never a squad role's: a role that could switch AFK on would
 // be giving itself the authority. A refused switch exits 2.
@@ -12,7 +12,7 @@ import { senderAt } from "../loop/messages/messages.ts";
 import { toplevel } from "../loop/squad/exposed.ts";
 import { AfkError, afkLine, afkOff, afkOn, afkUntil, knownProject } from "../loop/squad/afk.ts";
 
-export const help = "<project> [on [--for 8h|3d | --until HH:MM|YYYY-MM-DD|back] [--note <text>] | off] — the operator's AFK switch; no `on`/`off` shows it";
+export const help = "<project> [on [--for 8h|3d | --until HH:MM|YYYY-MM-DD|tomorrow|back] [--note <text>] | off] — the operator's AFK switch; no `on`/`off` shows it";
 
 const USAGE = `usage: ds afk ${help}\n`;
 

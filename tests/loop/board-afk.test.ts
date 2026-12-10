@@ -1,0 +1,91 @@
+// board-afk.test.ts — the header's AFK button, its popup and the line above the tiles. The real page in
+// happy-dom (board-mount); the end-time rules are afk-switch.test.ts's, the POST board-serve.sh's.
+import { afterEach, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { mount } from "./board-mount";
+
+const empty = JSON.parse(readFileSync(join(import.meta.dir, "../fixtures/board-empty.json"), "utf8"));
+const now = Math.floor(Date.now() / 1000);
+const off = { on: false, since: null, until: null, note: "" };
+const board = (afk?: unknown) => ({ ...empty, project: "fixture", ...(afk ? { afk } : {}) });
+
+const windows: any[] = [];
+afterEach(async () => { for (const w of windows.splice(0)) await w.happyDOM.close(); });
+
+async function rig(afk?: unknown) {
+  const r = await mount(board(afk), false);
+  const w = r.window, doc = w.document;
+  windows.push(w);
+  const posts: any[] = [], read = w.fetch;
+  // The POST answers without an id, so the page waits for no request_done.
+  w.fetch = async (url: string, o?: any) => {
+    if (o?.method !== "POST") return read(url, o);
+    posts.push([String(url), JSON.parse(o.body)]);
+    return { ok: true, status: 202, json: async () => ({ ok: true }) };
+  };
+  const wait = () => new Promise((x) => setTimeout(x, 40));
+  const $ = (q: string) => doc.querySelector(q) as any;
+  const click = async (el: any) => { el.click(); await wait(); };
+  return { r, w, doc, $, click, posts };
+}
+
+test("AFK off: the button is first of the header's right buttons, there is no line", async () => {
+  const t = await rig(off);
+  const b = t.$(".hdr .afk-btn");
+  expect(b.classList.contains("ico")).toBe(true);
+  expect(b.classList.contains("on")).toBe(false);
+  expect(t.$(".hdr .sp").nextElementSibling).toBe(b);
+  expect(t.$(".afk-line")).toBeNull();
+  expect(t.r.errors).toEqual([]);
+});
+
+test("a board without `afk` (all projects, an older loop.db) has no button", async () => {
+  const t = await rig();
+  expect(t.$(".afk-btn")).toBeNull();
+});
+
+test("the popup: 8 hours by default, and each span posts what `ds afk` takes", async () => {
+  const t = await rig(off);
+  const send = async (value: string | null) => {
+    await t.click(t.$(".afk-btn"));
+    if (value) await t.click(t.$(`#afk input[value="${value}"]`));
+    await t.click(t.$("#afk .btn.pri"));
+    expect(t.$("#afk")).toBeNull();
+    return t.posts.pop();
+  };
+  expect(await send(null)).toEqual(["api/afk", { project: "fixture", on: true, note: "", for: "8h" }]);
+  expect((await send("tomorrow"))[1].until).toBe("tomorrow");
+  expect((await send("back"))[1].until).toBe("back");
+  await t.click(t.$(".afk-btn"));
+  expect(t.$("#afk .afk-date")).toBeNull();
+  expect(t.$("#afk .afk-off")).toBeNull();
+  await t.click(t.$('#afk input[value="date"]'));
+  expect(t.$("#afk .afk-date").getAttribute("min") > new Date().toISOString().slice(0, 10)).toBe(true);
+  expect(t.r.errors).toEqual([]);
+});
+
+test("AFK on with an end: the button is highlighted with the time, the line has the note and I'm back", async () => {
+  const until = now + 3 * 86400, at = new Date(until * 1000).toTimeString().slice(0, 5);
+  const t = await rig({ on: true, since: now - 60, until, note: "ship the notes" });
+  const b = t.$(".afk-btn");
+  expect(b.classList.contains("on")).toBe(true);
+  expect(b.textContent).toContain("until");
+  expect(b.textContent).toContain(at);
+  const line = t.$(".afk-line");
+  expect(line.textContent).toContain("until");
+  expect(line.textContent).toContain(at);
+  expect(line.textContent).toContain("ship the notes");
+  expect(line.compareDocumentPosition(t.$(".tiles")) & 4).toBe(4);   // the line comes before the tiles
+  await t.click(t.$(".afk-back"));
+  expect(t.posts.pop()).toEqual(["api/afk", { project: "fixture", on: false }]);
+  await t.click(t.$(".afk-btn"));
+  expect(t.$("#afk .afk-note").value).toBe("ship the notes");
+  expect(t.$("#afk .afk-off")).not.toBeNull();
+});
+
+test("AFK on with no end: the line says since when, the button shows no time", async () => {
+  const t = await rig({ on: true, since: now, until: null, note: "" });
+  expect(t.$(".afk-line").textContent).toContain("since " + new Date(now * 1000).toTimeString().slice(0, 5));
+  expect(t.$(".afk-btn").textContent).not.toContain("until");
+});

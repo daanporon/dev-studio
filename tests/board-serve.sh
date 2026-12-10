@@ -408,6 +408,24 @@ eq "U5: a path-like date is 400" "$(curl -s -o /dev/null -w '%{http_code}' "$BU?
 eq "U5: no project is 400" "$(curl -s -o /dev/null -w '%{http_code}' "$BU?date=2026-11-05")" "400"
 rm -rf "$BD"; resync
 
+# afk-switch: the header's AFK button files an `afk` request; the loop switches, and board.json says so.
+AU="http://127.0.0.1:$PORT/api/afk"
+afkb(){ curl -s "http://127.0.0.1:$PORT/board.json" | jq -c "$1"; }
+# The server rebuilds board.json a moment after a write: wait (5 s) for the wanted value.
+afkw(){ local _; for _ in $(seq 50); do [ "$(afkb "$1")" = "$2" ] && break; sleep 0.1; done; afkb "$1"; }
+eq "afk: board.json reads off"       "$(afkb '[.afk.on, .afk.until]')" '[false,null]'
+eq "afk: a foreign Origin is 403"    "$(post -H 'Origin: http://evil.example' -H "$CT" -d "{\"project\":\"$LBL\",\"on\":true}" "$AU")" "403"
+eq "afk: a past date is 400"         "$(post -H "$O" -H "$CT" -d "{\"project\":\"$LBL\",\"on\":true,\"until\":\"2020-01-01\"}" "$AU")" "400"
+has "afk: ... and says why"          "$(cat "$TMP/post.out")" "in the past"
+eq "afk: an unknown project is 400"  "$(post -H "$O" -H "$CT" -d '{"project":"zznone","on":false}' "$AU")" "400"
+eq "afk: no refused POST wrote a row" "$(dbq "SELECT COUNT(*) AS n FROM requests WHERE kind = 'afk'" | jq '.[0].n')" "0"
+eq "afk: on is 202"                  "$(post -H "$O" -H "$CT" -d "{\"project\":\"$LBL\",\"on\":true,\"until\":\"back\",\"note\":\"ship it\"}" "$AU")" "202"
+ff
+eq "afk: board.json reads on"        "$(afkw '[.afk.on, .afk.until, .afk.note, (.afk.since > 0)]' '[true,null,"ship it",true]')" '[true,null,"ship it",true]'
+eq "afk: off is 202"                 "$(post -H "$O" -H "$CT" -d "{\"project\":\"$LBL\",\"on\":false}" "$AU")" "202"
+ff
+eq "afk: board.json reads off again" "$(afkw '[.afk.on, .afk.until]' '[false,null]')" '[false,null]'
+
 SQSUM="$(cat "$DS_STATE_ROOT/$LBL/squads"/*.json | cksum)"
 # /api/limits (B6): GET lists every key; POST files a `limits` request, and the loop sets/drops it
 # through limits.sh (only <state root>/<label>/limits.conf changes, never squad state).

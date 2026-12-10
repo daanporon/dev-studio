@@ -29,6 +29,12 @@ export function afkUntil(s: Store, project: string, o: { for?: string; until?: s
   if (o.for != null && o.until != null) throw new AfkError("give --for or --until, not both");
   if (o.until != null) {
     if (o.until === "back") return null;
+    if (o.until === "tomorrow") {
+      const d = new Date(at * 1000);
+      d.setDate(d.getDate() + 1);
+      d.setHours(9, 0, 0, 0);
+      return Math.floor(d.getTime() / 1000);
+    }
     const clock = /^([01]?[0-9]|2[0-3]):([0-5][0-9])$/.exec(o.until);
     if (clock) {
       const d = new Date(at * 1000);
@@ -39,7 +45,7 @@ export function afkUntil(s: Store, project: string, o: { for?: string; until?: s
     const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(o.until);
     const d = day ? new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3])) : null;
     if (!day || !d || d.getMonth() !== Number(day[2]) - 1 || d.getDate() !== Number(day[3]))
-      throw new AfkError(`--until takes HH:MM, YYYY-MM-DD or back (got '${o.until}')`);
+      throw new AfkError(`--until takes HH:MM, YYYY-MM-DD, tomorrow or back (got '${o.until}')`);
     const end = Math.floor(d.getTime() / 1000);
     if (end <= at) throw new AfkError(`--until ${o.until} is in the past (a date means the start of that day)`);
     return end;
