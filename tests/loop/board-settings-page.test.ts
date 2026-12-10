@@ -277,7 +277,7 @@ run("a wide window has no drawer top row", {}, async (p) => {
 });
 
 // ticket_watch_events is one checkbox per value; a change saves the comma list in canonical order.
-const EVENTS = { group: "Review", key: "ticket_watch_events", comment: "what the watch hands on", value: "mentions", source: "default", env: "", multi: ["assigned", "comments", "mentions"] };
+const EVENTS = { group: "Review", key: "ticket_watch_events", comment: "what the watch hands on", value: "mentions", source: "default", env: "", multi: ["assigned", "comments", "mentions"], ticked: ["mentions"] };
 
 test("a multi-choice setting draws checkboxes and saves the ticked values in canonical order", async () => {
   const p = await start({ extra: {} });
@@ -298,5 +298,47 @@ test("a multi-choice setting draws checkboxes and saves the ticked values in can
     await p.click(save);
     expect(posts.map((b) => [b.key, b.value])).toEqual([["ticket_watch_events", "assigned,mentions"]]);
     expect(p.r.errors).toEqual([]);
+  } finally { await p.w.happyDOM.close(); }
+});
+
+// The day keys are weekday checkboxes: any saved spelling shows as boxes, a change saves the canonical form.
+const WEEK = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+const DAYS = { group: "Review", key: "briefing_days", comment: "days the brief is sent", value: "mon-wed,fri", source: "default", env: "", multi: WEEK, week: true, ticked: ["mon", "tue", "wed", "fri"] };
+
+test("a day setting shows its range as ticked days and saves daily, mon-fri or a list", async () => {
+  const p = await start({ extra: {} });
+  const posts: any[] = [];
+  const f = p.w.fetch;
+  p.w.fetch = (url: string, init?: any) => {
+    if (init?.method === "POST" && String(url) === "api/limits") {
+      const body = JSON.parse(init.body);
+      posts.push(body);
+      if (body.value === "") return Promise.resolve({ ok: false, status: 400, json: async () => ({ error: "briefing_days must be daily, or days" }) });
+      return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
+    }
+    return String(url).startsWith("api/limits?") ? Promise.resolve({ ok: true, status: 200, json: async () => ({ limits: [DAYS], groups: ["Review"] }) }) : f(url, init);
+  };
+  try {
+    await p.click(p.gear());
+    await p.click(p.item("Review"));
+    const boxes = () => [...p.doc.querySelectorAll('#settings [aria-label="briefing_days"] input[type=checkbox]')] as any[];
+    const ticked = () => boxes().filter((b) => b.checked).map((b) => b.parentElement.textContent.trim());
+    const toggle = async (...days: string[]) => { for (const d of days) await p.click(boxes()[WEEK.indexOf(d)]); };
+    const save = () => [...p.doc.querySelectorAll("#settings button")].find((b: any) => /^Save/.test(b.textContent)) as any;
+    const saved = async () => { await p.click(save()); return posts.at(-1).value; };
+    expect(ticked()).toEqual(["mon", "tue", "wed", "fri"]);
+    await toggle("sat"); await toggle("sat");
+    expect(save()).toBeFalsy();   // back to what is saved: nothing to save
+    await toggle("thu", "sat", "sun");
+    expect(await saved()).toBe("daily");
+    await toggle("sat");   // the saved mock row is unchanged, so each case starts from it
+    await toggle("sat", "thu");
+    expect(await saved()).toBe("mon-fri");
+    await toggle("sun");
+    expect(await saved()).toBe("mon,tue,wed,fri,sun");
+    await toggle("mon", "tue", "wed", "fri");
+    expect(ticked()).toEqual([]);
+    expect(await saved()).toBe("");
+    expect(p.$("#settings .lim .err").textContent).toContain("briefing_days must be daily");
   } finally { await p.w.happyDOM.close(); }
 });

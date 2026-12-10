@@ -489,6 +489,12 @@ has "limits: ... says why" "$(cat "$TMP/post.out")" "unknown provider"
 eq "limits: an unknown watch event is 400" "$(post -H "$O" -H "$CT" -d "{\"project\":\"$LBL\",\"key\":\"ticket_watch_events\",\"value\":\"foo\"}" "$LU")" "400"
 eq "limits: no watch event ticked is 400" "$(post -H "$O" -H "$CT" -d "{\"project\":\"$LBL\",\"key\":\"ticket_watch_events\",\"value\":\"\"}" "$LU")" "400"
 jt "limits: watch events are a multi-choice" "$TMP/lim.json" '.limits[] | select(.key=="ticket_watch_events") | .multi==["assigned","comments","mentions"] and .hint==null'
+jt "limits: day keys are weekday checkboxes" "$TMP/lim.json" 'INDEX(.limits[]; .key) as $k | $k.review_days.ticked==["mon"] and $k.briefing_days.ticked==["mon","tue","wed","thu","fri"] and $k.briefing_days.week and ($k.review_days.multi|length)==7'
+eq "limits: no day ticked is 400" "$(post -H "$O" -H "$CT" -d "{\"project\":\"$LBL\",\"key\":\"briefing_days\",\"value\":\"\"}" "$LU")" "400"
+eq "limits: a wrapping day range is accepted" "$(post -H "$O" -H "$CT" -d "{\"project\":\"$LBL\",\"key\":\"review_days\",\"value\":\"fri-mon\"}" "$LU")" "202"
+ff
+curl -s -o "$TMP/lim-days.json" "$LU?project=$LBL"
+jt "limits: ... and ticks the days it covers" "$TMP/lim-days.json" '.limits[] | select(.key=="review_days") | .value=="fri-mon" and .ticked==["mon","fri","sat","sun"]'
 jt "limits: skipped lenses use text input" "$TMP/lim.json" '.limits[] | select(.key=="review_skip_lenses") | .list==true and .value=="-"'
 eq "limits: skipped lenses accepted" "$(post -H "$O" -H "$CT" -d "{\"project\":\"$LBL\",\"key\":\"review_skip_lenses\",\"value\":\"security,learnings\"}" "$LU")" "202"
 ff

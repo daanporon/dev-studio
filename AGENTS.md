@@ -148,7 +148,7 @@ Messages do **not** interrupt a terminal — they sit in your inbox until you lo
 Every squad's agents share the host: never `pkill`/`killall`/`kill $(pgrep …)` — stop
 only processes you started, by a PID you recorded or with `ds stop-mine <pattern>`
 (signals only matches under your own worktree). A guard hook in each role worktree that
-`reassert-roles.sh` has armed blocks the broad forms, and skipping git hooks (`--no-verify`, `git commit -n`, a `core.hooksPath` override); see `roles/builder.md` and `conventions/wake.md`.
+`reassert-roles.sh` has armed blocks the broad forms, skipping git hooks (`--no-verify`, `git commit -n`, a `core.hooksPath` override) and moving the host checkout (`git pull`, `reset`, `checkout` and the like on `~/.dev-studio`); see `roles/builder.md` and `conventions/wake.md`.
 
 **No safety-check prompts:** write commands bash and zsh read the same way. A command that removes anything takes
 literal paths only (no `$(…)`, backticks, `eval` or computed paths), holds one removal, and stays out of a long

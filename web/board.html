@@ -167,7 +167,7 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 .set-bar{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 16px max(10px,env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--panel2);font-size:13px} .set-bar-bad{color:var(--red)} .set-bar-bad a{color:inherit;text-decoration:underline} .set-bar .btn{min-height:36px}
 .set-tabs{display:flex;gap:4px;padding:8px 16px 0;border-bottom:1px solid var(--line)} .set-tab{background:none;border:0;border-bottom:2px solid transparent;color:var(--mut);font:600 13px var(--mono);padding:6px 10px;cursor:pointer} .set-tab.on{color:inherit;border-bottom-color:var(--blue)}
 .lim{width:100%;border-collapse:collapse;font-size:13px} .lim th{text-align:left;font-weight:500;color:var(--mut);font-size:11px;padding:4px 8px} .lim td{padding:5px 8px;border-top:1px solid var(--line,#8883);vertical-align:middle}
-.lim{table-layout:fixed} .lim th:nth-child(1){width:26%} .lim th:nth-child(2){width:150px} .lim th:nth-child(3){width:110px} .lim input,.lim select{width:110px;font:inherit;padding:2px 6px;background:var(--bg);color:inherit;border:1px solid var(--line);border-radius:6px} .lim .src{color:var(--mut);font-size:12px;overflow-wrap:anywhere} .set-perhost{display:inline-block;padding:0 6px;border:1px solid var(--line);border-radius:10px;font-size:11px;color:var(--mut);white-space:nowrap} .lim .src.override{color:var(--amber,#b7791f);font-weight:600} .lim .mean{color:var(--mut);font-size:12px} .set-h{font-size:13px;margin:18px 0 8px} .set-h small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px} .roles-tab .mean{margin-bottom:8px} .lim .err{color:#d33;font-size:12px} .sr-field{margin-top:6px} .sr-field code{display:block} .sr-field input{display:block;width:100%;box-sizing:border-box} .lim-multi{display:inline-flex;flex-direction:column;gap:4px;vertical-align:top;margin-right:6px} .lim .lim-multi input{width:auto;margin:0 4px 0 0;vertical-align:middle}
+.lim{table-layout:fixed} .lim th:nth-child(1){width:26%} .lim th:nth-child(2){width:150px} .lim th:nth-child(3){width:110px} .lim input,.lim select{width:110px;font:inherit;padding:2px 6px;background:var(--bg);color:inherit;border:1px solid var(--line);border-radius:6px} .lim .src{color:var(--mut);font-size:12px;overflow-wrap:anywhere} .set-perhost{display:inline-block;padding:0 6px;border:1px solid var(--line);border-radius:10px;font-size:11px;color:var(--mut);white-space:nowrap} .lim .src.override{color:var(--amber,#b7791f);font-weight:600} .lim .mean{color:var(--mut);font-size:12px} .set-h{font-size:13px;margin:18px 0 8px} .set-h small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px} .roles-tab .mean{margin-bottom:8px} .lim .err{color:#d33;font-size:12px} .sr-field{margin-top:6px} .sr-field code{display:block} .sr-field input:not([type=checkbox]){display:block;width:100%;box-sizing:border-box} .lim-multi{display:inline-flex;flex-direction:column;gap:4px;vertical-align:top;margin-right:6px} .lim .lim-multi input{width:auto;margin:0 4px 0 0;vertical-align:middle}
 .roles-tab{max-width:100%} .roles-tab select{max-width:100%;font:inherit;padding:2px 6px} .roles-tab .err{color:#d33;font-size:12px} .roles-tab .pick{display:contents}
 .roles-tab .rt-help{margin:0 0 10px;font-size:12px;color:var(--mut)} .roles-tab .rt-help summary{cursor:pointer} .roles-tab .rt-help ul{margin:6px 0 0;padding-left:18px}
 .roles-tab .rt-grp{font-size:12px;font-weight:600;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;margin:14px 0 4px}
@@ -5853,6 +5853,16 @@ function useLimits(project, toast, rev, shown) {
     load();
   };
   const discard = () => { setDraft({}); setMsg((m) => (m._ ? { _: m._ } : {})); };
+  // A checkbox setting's ticks. The saved value may be written any way (mon-wed,fri), so the server parses
+  // it into `ticked`; a typed value is the form tick() writes. Ticking back to what is saved drops the edit.
+  const ticks = (l, v) => v === l.value ? l.ticked : l.week && v === "daily" ? l.multi : l.week && v === "mon-fri" ? l.multi.slice(0, 5) : v.split(",");
+  const tick = (l, a, on) => setDraft((d) => {
+    const have = ticks(l, d[l.key] ?? l.value);
+    const want = l.multi.filter((x) => x === a ? on : have.includes(x)), list = want.join(",");
+    if (list === l.ticked.join(",")) { const { [l.key]: _, ...rest } = d; return rest; }
+    const value = l.week && want.length === 7 ? "daily" : l.week && list === "mon,tue,wed,thu,fri" ? "mon-fri" : list;
+    return { ...d, [l.key]: value };
+  });
   // One key's value, its reset, last change and refusal: a table cell, or a line of the Self-review row.
   const cell = (l) => {
     const env = l.source === "env";
@@ -5863,7 +5873,7 @@ function useLimits(project, toast, rev, shown) {
         : l.fileOnly
           ? html`<code>${l.value || "-"}</code><div class="set-note">${l.key === "feedback_repo" ? html`${l.hint}; an override, set with <code>ds config set</code> or the env` : "set with ds config export / import --project " + project}</div>`
         : l.multi
-          ? html`<span class="lim-multi" role="group" aria-label=${l.key}>${l.multi.map((a) => html`<label key=${a}><input type="checkbox" checked=${cur.split(",").includes(a)} onChange=${(e) => { const on = e.target.checked; setDraft((d) => { const have = (d[l.key] ?? l.value).split(","); return { ...d, [l.key]: l.multi.filter((x) => x === a ? on : have.includes(x)).join(",") }; }); }} /> ${a}</label>`)}</span>`
+          ? html`<span class="lim-multi" role="group" aria-label=${l.key}>${l.multi.map((a) => html`<label key=${a}><input type="checkbox" checked=${ticks(l, cur).includes(a)} onChange=${(e) => tick(l, a, e.target.checked)} /> ${a}</label>`)}</span>`
         : l.allowed
           ? html`<select aria-label=${l.key} value=${cur} onChange=${(e) => setDraft((d) => ({ ...d, [l.key]: e.target.value }))}>${l.allowed.map((a) => html`<option key=${a}>${a}</option>`)}</select>`
           : html`<input aria-label=${l.key} type=${!l.list && !l.hint && /^-?\d+(\.\d+)?$/.test(l.value) ? "number" : "text"} placeholder=${l.hint || ""} min="0" step="1" value=${cur} onInput=${(e) => setDraft((d) => ({ ...d, [l.key]: e.target.value }))} onKeyDown=${(e) => { if (e.key === "Enter") save(l.key, e.target.value); }} />`}
