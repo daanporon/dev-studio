@@ -91,7 +91,7 @@ describe("the page", () => {
     expect(t.net.posts).toEqual([]);
     await t.type("acme");
     expect(t.$(".rm-go").disabled).toBe(false);
-    t.w.dispatchEvent(new t.w.KeyboardEvent("keydown", { key: "Escape" })); await t.wait();
+    t.doc.body.dispatchEvent(new t.w.KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await t.wait();
     expect(t.$("form.rmproj")).toBeNull();
     expect(t.net.posts).toEqual([]);
     expect(t.r.errors).toEqual([]);

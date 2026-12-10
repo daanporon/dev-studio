@@ -1,4 +1,4 @@
-// web/board.html has one pop-up message helper (sayFor) and one delayed-scroll helper (scrollSoon).
+// web/board.html has one pop-up message helper (sayFor), one delayed-scroll helper (scrollSoon) and one dialog part (Dialog).
 // A new hand-written copy fails here, with the line and the helper to use.
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -56,4 +56,22 @@ test("scrollSoon finds the element after the delay, opens it when asked, scrolls
   scrollSoon("here", { open: true, then: (found: unknown) => seen.push(found === el) });
   expect(el.open).toBe(true);
   expect(seen).toEqual([50, 60, { block: "nearest" }, 50, { behavior: "smooth", block: "start" }, true]);
+});
+
+// The windows still built by hand: the chat pop-ups, the question window, Settings, Start squad and the plan viewer each
+// keep their own Escape; RevokePlan and UpdateCommits are ones the phone check's fixture cannot open. Only ever shorten it.
+const HAND_BUILT = ["App", "AskOverlay", "ChatPanel", "MessagesPanel", "RevokePlan", "Settings", "StartSquad", "UpdateCommits"];
+
+test("a dialog is drawn with the shared Dialog part, not a hand-built .modal", () => {
+  const lines = page.split("\n");
+  let fn = "";
+  const built = lines.flatMap((l, i) => {
+    const m = /^function (\w+)\(/.exec(l);
+    if (m) fn = m[1];
+    return /class=(?:"modal[" ]|\$\{"modal[" ])/.test(l) ? [{ fn, line: i + 1 }] : [];
+  });
+  const stray = built.filter((b) => b.fn !== "Dialog" && !HAND_BUILT.includes(b.fn)).map((b) => `web/board.html:${b.line}: ${b.fn} builds its own .modal; use <\${Dialog}>`);
+  expect(stray).toEqual([]);
+  // Each name on the list still builds one, so a moved one leaves the list.
+  expect(HAND_BUILT.filter((n) => !built.some((b) => b.fn === n))).toEqual([]);
 });
