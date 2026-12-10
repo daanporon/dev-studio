@@ -86,7 +86,7 @@ describe("auto_merge squash", () => {
 
   test("a plan decided as medium holds its units: no merge, no poke; Keep lets the next tick merge them", async () => {
     const s = squad("squash");
-    decide(s, "plan-x", "medium", { plan: "/elsewhere/lc-x-plan.md" });   // the plan by another path, same file
+    decide(s, "plan-x", "medium", { plan: "fx/squads/lc-x-plan.md" });   // as ask-operator.sh stores it: state-root relative
     const tick = loop(s);
     for (const at of [T, T + 60]) {
       const got = await tick(at);
@@ -119,6 +119,19 @@ describe("auto_merge squash", () => {
     afkKeep(s, "fx", "lc", "q-all", "ds", T + 30);
     expect(mergeHolds(s, "fx", "lc", "u2")).toEqual([]);
     expect(mergeHolds(s, "fx", "lc", "u1").map((d) => d.question)).toEqual(["q-unit"]);
+  });
+
+  test("a --doc that is no unit's plan holds the whole squad; a plan's approved copy holds that plan's units", () => {
+    const s = squad("squash");
+    decide(s, "q-note", "medium", { plan: "fx/squads/lc-notes.md" });
+    expect(heldUnits(s, "fx").map((h) => h.slug)).toEqual(["u1", "u2"]);
+    afkKeep(s, "fx", "lc", "q-note", "ds", T);
+    decide(s, "plan-y", "medium", { plan: "fx/squads/lc-x-plan.approved.md" });
+    decide(s, "plan-z", "medium", { plan: "fx/squads/lc-x-plan.approved.md", unit: "u9" });   // both named: both hold
+    expect(mergeHolds(s, "fx", "lc", "u1").map((d) => d.question)).toEqual(["plan-y", "plan-z"]);
+    afkKeep(s, "fx", "lc", "plan-y", "ds", T);
+    afkKeep(s, "fx", "lc", "plan-z", "ds", T);
+    expect(heldUnits(s, "fx")).toEqual([]);
   });
 
   test("the hold outlives the spell, and a re-asked question counts by its newest row", async () => {

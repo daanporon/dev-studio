@@ -204,10 +204,14 @@ export function afkSettled(s: Store, project: string, squad: string, question: s
 /** The reason fulfil/merge.ts drops a merge for (`stale: afk hold: …`); the lifecycle re-sends it by this prefix. */
 export const AFK_HOLD = "afk hold";
 const holding = (d: Decision): boolean => (d.risk === "medium" && d.verdict == null) || (d.verdict === "change" && d.settled_at == null);
-const samePlan = (a: string, b: string): boolean => a === b || basename(a) === basename(b);
+// ask-operator.sh stores `--doc` relative to the state root and a unit its plan's absolute path: the file name decides,
+// and a plan's approved copy (`<plan>.approved.md`) is that plan.
+const planName = (p: string): string => basename(p).replace(/\.approved\.md$/, ".md");
+const samePlan = (a: string, b: string): boolean => a === b || planName(a) === planName(b);
 
 /** The decisions unit `slug`'s merge waits on, oldest first; [] when it may merge. A decision holds the unit it names
- *  (`--unit`), every unit of the plan it names (`--doc`), and with neither every unit of the squad. An lfg squad
+ *  (`--unit`), every unit of the plan it names (`--doc`), and with neither (or a `--doc` that is no unit's plan) every
+ *  unit of the squad. An lfg squad
  *  decides for itself: nothing holds its merges. */
 export function mergeHolds(s: Store, project: string, squad: string, slug: string): Decision[] {
   const sq = s.db.query("SELECT autonomy FROM squads WHERE project = ? AND topic = ?").get(project, squad) as Row | null;
@@ -216,9 +220,12 @@ export function mergeHolds(s: Store, project: string, squad: string, slug: strin
     AND id IN (SELECT MAX(id) FROM afk_decisions WHERE project = ? AND squad = ? GROUP BY question) ORDER BY id`)
     .all(project, squad, project, squad) as Decision[]).filter(holding);
   if (!rows.length) return [];
-  const u = s.db.query("SELECT plan FROM units WHERE project = ? AND squad = ? AND slug = ?").get(project, squad, slug) as Row | null;
-  const plan = u?.plan ? String(u.plan) : "";
-  return rows.filter((d) => (!d.unit && !d.plan) || d.unit === slug || (!!d.plan && !!plan && samePlan(d.plan, plan)));
+  const units = s.db.query("SELECT slug, plan FROM units WHERE project = ? AND squad = ?").all(project, squad) as Row[];
+  const plans = units.map((u) => String(u.plan ?? "")).filter(Boolean);
+  const plan = String(units.find((u) => u.slug === slug)?.plan ?? "");
+  // A `--doc` that is no unit's plan (a brainstorm, a note) names no units: it holds the squad, as naming nothing does.
+  const squadWide = (d: Decision): boolean => !d.unit && (!d.plan || !plans.some((p) => samePlan(d.plan!, p)));
+  return rows.filter((d) => squadWide(d) || d.unit === slug || (!!d.plan && !!plan && samePlan(d.plan, plan)));
 }
 
 /** One line for a held merge: what it waits on. */

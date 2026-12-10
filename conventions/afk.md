@@ -90,8 +90,9 @@ that its Thinker has not settled, is not merged. The loop neither merges it nor 
 `auto_merge` on or off, and pokes nobody about the hold. On the first tick after the Keep (or the settle) it merges
 as usual. The hold reads the decisions, not the switch, so it stays after AFK ends.
 
-- **What a decision holds:** the unit it names (`--unit`), every unit of the plan it names (`--doc`), and with
-  neither every unit of the squad that is not done. Over-holding is the safe miss. A unit that depends on a held one
+- **What a decision holds:** the unit it names (`--unit`), every unit of the plan it names (`--doc`; its approved
+  copy counts as the plan; both named, both), and with neither, or with a `--doc` that is no unit's plan, every unit
+  of the squad that is not done. Over-holding is the safe miss. A unit that depends on a held one
   waits too, since a dependency counts once it merged. A low decision holds nothing until it is changed.
 - **Lead: never merge held work by hand,** a PR into another base than the default branch included (that one is
   yours to merge, and the loop does not check it). Before a hand merge, run `~/.dev-studio/bin/ds afk <project>`:

@@ -986,7 +986,7 @@ counts as your own answer: `ds review-input` lists decided, kept and changed per
 you changed that its Thinker has not settled, is not merged: the loop neither merges it nor tells the Lead to, with
 `auto_merge` on or off, and nobody is poked about it. On the first tick after your Keep (or the Thinker's settle) it
 merges as usual. The hold stays after AFK ends. A decision holds the unit it names, every unit of the plan it names,
-or, naming neither, every unit of its squad that is not done; a unit that depends on a held one waits for it as
+or, naming neither (or a document that is no unit's plan), every unit of its squad that is not done; a unit that depends on a held one waits for it as
 always. `ds afk your-app` lists the held units (`merge held: <squad>/<unit> — waits on <id> …`). Low decisions, and
 `lfg` squads, merge as today; a merge GitHub had already armed before the decision is not taken back.
 
