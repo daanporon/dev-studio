@@ -817,7 +817,7 @@ eq "account: the loop switched it on" "$(ff; dbq "SELECT COALESCE(state, 'on') A
 # resets list as usable now, only one open press per account; the server adds the idempotency key. No ff
 # here: the fulfiller's runs are tests/loop/fulfil-account-reset.test.ts (and no test reaches a provider).
 mkdir -p "$TMP/st13"
-RS_A='{"state":"reported","count":2,"grants":[{"id":"g-ok","label":"One full reset","left":1,"total":1,"use_by":1796940000,"refills":["session","weekly"],"usable_now":true},{"id":"g-paused","label":"Paused","left":1,"total":1,"use_by":null,"refills":["weekly_model"],"usable_now":false}]}'
+RS_A='{"state":"reported","count":2,"grants":[{"id":"g-ok","label":"One full reset","left":1,"total":1,"use_by":4102444800,"refills":["session","weekly"],"usable_now":true},{"id":"g-paused","label":"Paused","left":1,"total":1,"use_by":null,"refills":["weekly_model"],"usable_now":false}]}'
 { printf 'agent\taccount\tsession_pct\tsession_reset\tweekly_pct\tweekly_reset\tlimited_until\tupdated\tlabel\tnote\tskills\tplan\tresets\n'
   printf 'claude\tsystem\t72\t-\t41\t-\t-\t%s\tme@example.com\t-\tok\tmax\t%s\n' "$NOW" "$RS_A"
   printf 'claude\tb\t-\t-\t-\t-\t-\t%s\tb@example.com\t-\tok\t-\t-\n' "$NOW"; } > "$TMP/st13/accounts.tsv"
