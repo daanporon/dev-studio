@@ -4,9 +4,12 @@
 // read is refused). The key is sent only as the Authorization header and never logged or returned in an error.
 // Besides the tracker calls, assigned(teams) reads the open tickets assigned to the key's user in those teams
 // for the Linear watch (bin/loop/observers/linear-watch.ts, linear-watch U1), page by page to the end.
+// read() is the Linear ticket source (source.ts, watch-ticket-mentions U2): that same assigned read, then the
+// comments on the asked tickets, then the viewer's mentions, each only when `want` asks for it (see readEvents).
 import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import type { AssignedTicket, ReadArgs, ReadResult, TicketEvent, TicketSource, Who } from "./source.ts";
 import type { Tracker, TrackerResult } from "./tracker.ts";
 
 const API = "https://api.linear.app/graphql";
@@ -46,21 +49,54 @@ export const ASSIGNED = `query($teams: [String!], $after: String) { viewer { id 
       history(first: ${HISTORY}) { nodes { createdAt actor { id name } toAssignee { id } } pageInfo { hasNextPage } } }
     pageInfo { hasNextPage endCursor } } } }`;
 
-type Who = { id: string; name: string } | null;
 type Node = { identifier: string; title: string; url: string; description: string | null; priority: number | null; createdAt: string;
   state: { name: string; type: string } | null; team: { key: string } | null; creator: Who;
   history: { nodes: { createdAt: string; actor: Who; toAssignee: { id: string } | null }[]; pageInfo: { hasNextPage: boolean } } | null };
 type Page = { viewer: { id: string; name: string; assignedIssues: { nodes: Node[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } } };
 
-/** One ticket of the watch read; times are epoch seconds, `history` newest first. */
-export type WatchedIssue = { ticket: string; team: string; title: string; url: string; description: string; priority: number | null;
-  state: string | null; stateType: string | null; createdAt: number | null; creator: Who;
-  history: { at: number | null; actor: Who; to: string | null }[]; historyComplete: boolean };
+/** One ticket of the watch read (source.ts's AssignedTicket). */
+export type WatchedIssue = AssignedTicket;
 /** The whole answer, or an error: a read that did not reach the last page is an error. `complexity`: the
  *  largest query complexity Linear reported for one page (its x-complexity header), when it did. */
 export type AssignedRead = { ok: true; viewer: { id: string; name: string }; issues: WatchedIssue[]; pages: number; complexity: number | null }
   | { ok: false; error: string };
-export type LinearTracker = Tracker & { assigned(teams: string[]): Promise<AssignedRead> };
+export type LinearTracker = Tracker & TicketSource & { assigned(teams: string[]): Promise<AssignedRead> };
+
+// The event reads. Comments: the asked tickets in aliased batches of 20, each ticket's comments after the cursor
+// 50 a page (a ticket with more is read on alone, page by page). Mentions: the viewer's issueMention and
+// issueCommentMention notifications after the cursor, 50 a page. Either past MAX_PAGES pages is a failed read.
+const BATCH = 20, COMMENTS = 50, NOTES = 50;
+const COMMENT_FIELDS = "id body url createdAt user { id name } externalUser { id } botActor { id }";
+const TICKET_FIELDS = "identifier title url team { key }";
+const comments = (since: string, after: string) =>
+  `comments(first: ${COMMENTS}${after}, filter: { createdAt: { gt: ${JSON.stringify(since)} } }) { nodes { ${COMMENT_FIELDS} } pageInfo { hasNextPage endCursor } }`;
+export const commentsBatch = (n: number, since: string) =>
+  `query(${Array.from({ length: n }, (_, i) => `$i${i}: String!`).join(", ")}) { ${Array.from({ length: n }, (_, i) =>
+    `t${i}: issue(id: $i${i}) { ${TICKET_FIELDS} ${comments(since, "")} }`).join(" ")} }`;
+export const commentsOne = (since: string) => `query($id: String!, $after: String) { issue(id: $id) { ${TICKET_FIELDS} ${comments(since, ", after: $after")} } }`;
+export const MENTIONS = (since: string) => `query($after: String) { notifications(first: ${NOTES}, after: $after, filter: {
+  type: { in: ["issueMention", "issueCommentMention"] }, createdAt: { gt: ${JSON.stringify(since)} } }) {
+  nodes { id type createdAt ... on IssueNotification { actor { id name } botActor { id } comment { ${COMMENT_FIELDS} }
+    issue { ${TICKET_FIELDS} description } } }
+  pageInfo { hasNextPage endCursor } } }`;
+const VIEWER_NAME = `query { viewer { id name } }`;
+
+type CommentNode = { id: string; body: string | null; url: string | null; createdAt: string; user: Who; externalUser: { id: string } | null; botActor: { id: string } | null };
+type Conn<T> = { nodes: T[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } };
+type TicketNode = { identifier: string; title: string | null; url: string | null; team: { key: string } | null; comments: Conn<CommentNode> };
+type NoteNode = { id: string; type: string; createdAt: string; actor?: Who; botActor?: { id: string } | null; comment?: CommentNode | null;
+  issue?: { identifier: string; title: string | null; url: string | null; description: string | null; team: { key: string } | null } | null };
+
+/** A GraphQL `errors` answer: its messages and codes, kept so a caller can tell "no such ticket" from a failure. */
+export class LinearError extends Error {
+  constructor(readonly errors: { message?: string; extensions?: { code?: string; type?: string } }[]) {
+    super(`Linear: ${errors.map((e) => e.message ?? "error").join("; ")}`);
+  }
+}
+// A ticket Linear does not have, or the key's user cannot see: framings carry ticket-shaped tokens (APPROVE-409).
+const NOT_FOUND = /not found|could not find|not accessible|no access|does not exist/i;
+export const notFound = (e: unknown): boolean => e instanceof LinearError && e.errors.length > 0
+  && e.errors.every((x) => NOT_FOUND.test(String(x.message ?? "")) || ["ENTITY_NOT_FOUND", "NOT_FOUND", "FORBIDDEN"].includes(String(x.extensions?.code ?? "")));
 
 const epoch = (iso: string | null | undefined): number | null => { const t = Date.parse(String(iso ?? "")); return Number.isFinite(t) ? Math.floor(t / 1000) : null; };
 const who = (w: Who): Who => (w && typeof w.id === "string" ? { id: w.id, name: String(w.name ?? "") } : null);
@@ -75,9 +111,10 @@ function watched(n: Node): WatchedIssue {
 
 export function linear(opts: LinearOpts = {}): LinearTracker {
   const send = opts.fetch ?? ((url, init) => fetch(url, init));
-  let complexity: number | null = null;
+  let complexity: number | null = null, calls = 0;
   async function gql<T>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
     const key = readKey(opts.keyFile ?? keyFile());
+    calls++;
     let res: Response;
     try {
       res = await send(API, { method: "POST", headers: { "Content-Type": "application/json", Authorization: key },
@@ -87,7 +124,7 @@ export function linear(opts: LinearOpts = {}): LinearTracker {
     if (Number.isFinite(c)) complexity = Math.max(complexity ?? 0, c);
     let body: { data?: T; errors?: { message?: string }[] } = {};
     try { body = await res.json() as typeof body; } catch { /* not JSON: the status says it */ }
-    if (body.errors?.length) throw new Error(`Linear: ${body.errors.map((e) => e.message ?? "error").join("; ")}`);
+    if (body.errors?.length) throw new LinearError(body.errors);
     if (!res.ok || !body.data) throw new Error(`Linear answered HTTP ${res.status}`);
     return body.data;
   }
@@ -127,22 +164,139 @@ export function linear(opts: LinearOpts = {}): LinearTracker {
     assigned: async (teams) => {
       try {
         complexity = null;
-        const issues: WatchedIssue[] = [];
-        let after: string | null = null, viewer = { id: "", name: "" }, pages = 0;
-        for (;;) {
-          if (pages >= MAX_PAGES) throw new Error(`more than ${MAX_PAGES * PAGE} open tickets are assigned to you in ${teams.join(",")}`);
-          const v: Page["viewer"] | undefined = (await gql<Page>(ASSIGNED, { teams, after })).viewer;
-          if (!v?.id || !v.assignedIssues) throw new Error("Linear answered without the viewer's tickets");
-          pages++;
-          viewer = { id: v.id, name: String(v.name ?? "") };
-          issues.push(...v.assignedIssues.nodes.map(watched));
-          const info: Page["viewer"]["assignedIssues"]["pageInfo"] | undefined = v.assignedIssues.pageInfo;
-          if (!info?.hasNextPage) break;
-          if (!info.endCursor) throw new Error("Linear said there is a next page but gave no cursor");
-          after = info.endCursor;
-        }
-        return { ok: true, viewer, issues, pages, complexity };
+        return { ok: true, ...await assignedHalf(teams), complexity };
+      } catch (e) { return { ok: false, error: (e as Error).message.slice(0, 300) }; }
+    },
+    read: async (args) => {
+      try {
+        complexity = null; calls = 0;
+        return { ok: true, ...await readAll(args), calls, complexity };
       } catch (e) { return { ok: false, error: (e as Error).message.slice(0, 300) }; }
     },
   };
+
+  // The open tickets assigned to the viewer in `teams`, every page to the end.
+  async function assignedHalf(teams: string[]): Promise<{ viewer: { id: string; name: string }; issues: WatchedIssue[]; pages: number }> {
+    const issues: WatchedIssue[] = [];
+    let after: string | null = null, viewer = { id: "", name: "" }, pages = 0;
+    for (;;) {
+      if (pages >= MAX_PAGES) throw new Error(`more than ${MAX_PAGES * PAGE} open tickets are assigned to you in ${teams.join(",")}`);
+      const v: Page["viewer"] | undefined = (await gql<Page>(ASSIGNED, { teams, after })).viewer;
+      if (!v?.id || !v.assignedIssues) throw new Error("Linear answered without the viewer's tickets");
+      pages++;
+      viewer = { id: v.id, name: String(v.name ?? "") };
+      issues.push(...v.assignedIssues.nodes.map(watched));
+      const info: Page["viewer"]["assignedIssues"]["pageInfo"] | undefined = v.assignedIssues.pageInfo;
+      if (!info?.hasNextPage) break;
+      if (!info.endCursor) throw new Error("Linear said there is a next page but gave no cursor");
+      after = info.endCursor;
+    }
+    return { viewer, issues, pages };
+  }
+
+  // The source read: each half `want` asks for, throwing on the first that cannot be completed.
+  async function readAll({ scope, tickets, since, want }: ReadArgs): Promise<Omit<Extract<ReadResult, { ok: true }>, "ok" | "calls" | "complexity">> {
+    const teams = [...new Set(scope.map((t) => t.trim().toUpperCase()).filter(Boolean))];
+    const ids = want.has("comments") ? [...new Set(tickets.map((t) => t.trim().toUpperCase()).filter(Boolean))] : [];
+    let viewer: { id: string; name: string } | null = null, assigned: AssignedTicket[] | undefined;
+    if (want.has("assigned")) {
+      if (teams.length) { const a = await assignedHalf(teams); viewer = a.viewer; assigned = a.issues; } else assigned = [];
+    }
+    if (!ids.length && !want.has("mentions")) return { viewer, ...(assigned ? { assigned } : {}), events: [] };
+    if (!viewer) {
+      const v = (await gql<{ viewer: { id: string; name: string } | null }>(VIEWER_NAME)).viewer;
+      if (!v?.id) throw new Error("Linear answered without the viewer");
+      viewer = { id: v.id, name: String(v.name ?? "") };
+    }
+    const iso = new Date(since * 1000).toISOString(), byId = new Map<string, TicketEvent>();
+    const keep = (e: TicketEvent | null) => { if (e && e.at > since) byId.set(e.id, e); };
+    for (let i = 0; i < ids.length; i += BATCH) {
+      for (const t of await commentBatch(ids.slice(i, i + BATCH), iso)) for (const c of t.comments) keep(commentEvent(t.ticket, c, viewer.id, "comment"));
+    }
+    if (want.has("mentions")) for (const n of await mentionNotes(iso)) keep(mentionEvent(n, viewer.id));
+    const events = [...byId.values()].sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
+    return { viewer, ...(assigned ? { assigned } : {}), events };
+  }
+
+  // One batch of tickets' comments. A batch Linear refuses (a ticket it does not know fails the whole query) is
+  // read again one ticket at a time, and a ticket it answers as not found or not accessible has no comments.
+  async function commentBatch(ids: string[], iso: string): Promise<{ ticket: TicketNode; comments: CommentNode[] }[]> {
+    let data: Record<string, TicketNode | null>;
+    try {
+      data = await gql<Record<string, TicketNode | null>>(commentsBatch(ids.length, iso), Object.fromEntries(ids.map((id, i) => [`i${i}`, id])));
+    } catch (e) {
+      if (!(e instanceof LinearError)) throw e;
+      const out: { ticket: TicketNode; comments: CommentNode[] }[] = [];
+      for (const id of ids) {
+        try { const t = await commentPages(id, iso, null, []); if (t) out.push(t); } catch (one) { if (!notFound(one)) throw one; }
+      }
+      return out;
+    }
+    const out: { ticket: TicketNode; comments: CommentNode[] }[] = [];
+    for (let i = 0; i < ids.length; i++) {
+      const t = data[`t${i}`];
+      if (!t) continue;
+      const nodes = [...(t.comments?.nodes ?? [])];
+      if (t.comments?.pageInfo?.hasNextPage) {
+        if (!t.comments.pageInfo.endCursor) throw new Error("Linear said there is a next page but gave no cursor");
+        const rest = await commentPages(ids[i], iso, t.comments.pageInfo.endCursor, nodes);
+        if (rest) out.push(rest);
+        continue;
+      }
+      out.push({ ticket: t, comments: nodes });
+    }
+    return out;
+  }
+
+  // One ticket's comments, page by page from `after`, added to `got`; null when Linear has no such ticket.
+  async function commentPages(id: string, iso: string, after: string | null, got: CommentNode[]): Promise<{ ticket: TicketNode; comments: CommentNode[] } | null> {
+    for (let pages = 0; ; pages++) {
+      if (pages >= MAX_PAGES) throw new Error(`more than ${MAX_PAGES * COMMENTS} new comments on ${id}`);
+      const t = (await gql<{ issue: TicketNode | null }>(commentsOne(iso), { id, after })).issue;
+      if (!t) return null;
+      got.push(...(t.comments?.nodes ?? []));
+      const info = t.comments?.pageInfo;
+      if (!info?.hasNextPage) return { ticket: t, comments: got };
+      if (!info.endCursor) throw new Error("Linear said there is a next page but gave no cursor");
+      after = info.endCursor;
+    }
+  }
+
+  // The viewer's mention notifications after the cursor, every page to the end.
+  async function mentionNotes(iso: string): Promise<NoteNode[]> {
+    const out: NoteNode[] = [];
+    let after: string | null = null;
+    for (let pages = 0; ; pages++) {
+      if (pages >= MAX_PAGES) throw new Error(`more than ${MAX_PAGES * NOTES} new mentions`);
+      const n: Conn<NoteNode> | undefined = (await gql<{ notifications: Conn<NoteNode> }>(MENTIONS(iso), { after })).notifications;
+      if (!n?.nodes) throw new Error("Linear answered without the notifications");
+      out.push(...n.nodes);
+      if (!n.pageInfo?.hasNextPage) return out;
+      if (!n.pageInfo.endCursor) throw new Error("Linear said there is a next page but gave no cursor");
+      after = n.pageInfo.endCursor;
+    }
+  }
+}
+
+// A comment as an event, or null for one the watch leaves out: the viewer's own (and so the loop's tracker
+// comments, which post as the key's user), a bot's, an external user's (Slack-synced people), or one with no author.
+function commentEvent(t: TicketNode | NonNullable<NoteNode["issue"]>, c: CommentNode, viewer: string, kind: TicketEvent["kind"]): TicketEvent | null {
+  if (c.botActor || c.externalUser || !c.user?.id || c.user.id === viewer) return null;
+  const at = epoch(c.createdAt);
+  if (at === null || !c.id) return null;
+  return { source: "linear", id: c.id, ticket: t.identifier, team: t.team?.key ?? "", title: t.title ?? "", url: c.url ?? t.url ?? "",
+    kind, author: String(c.user.name ?? ""), at, body: c.body ?? "" };
+}
+
+// A mention notification as an event: a mention in a comment is that comment (its id, so a comment read of the
+// same ticket gives the same row); one in a description is the notification, with the description as its text.
+// A bot's or an external user's mention (no workspace actor) is left out, and so is the viewer's own.
+function mentionEvent(n: NoteNode, viewer: string): TicketEvent | null {
+  if (!n.issue?.identifier || n.botActor) return null;
+  if (n.comment) return commentEvent(n.issue, n.comment, viewer, "mention");
+  if (n.type !== "issueMention" || !n.actor?.id || n.actor.id === viewer) return null;
+  const at = epoch(n.createdAt);
+  if (at === null || !n.id) return null;
+  return { source: "linear", id: n.id, ticket: n.issue.identifier, team: n.issue.team?.key ?? "", title: n.issue.title ?? "",
+    url: n.issue.url ?? "", kind: "mention", author: String(n.actor.name ?? ""), at, body: n.issue.description ?? "" };
 }

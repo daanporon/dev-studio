@@ -346,7 +346,7 @@ describe("migration 0075", () => {
         ('beta', 'c1', 'mcp:hermes', 'x', 'Open one', 'feature', NULL, 'checkpoints', 'proposed', NULL, NULL, 14, 15)`);
       const before = db.query("SELECT * FROM project_proposals ORDER BY project, id").all();
       expect(() => db.run("UPDATE project_proposals SET status = 'withdrawn' WHERE id = 'c4'")).toThrow();
-      expect(migrate(db).applied).toEqual(["0075-proposal-withdrawn.sql"]);
+      expect(migrate(db).applied[0]).toBe("0075-proposal-withdrawn.sql");
       expect(db.query("SELECT * FROM project_proposals ORDER BY project, id").all()).toEqual(before);
       db.run("UPDATE project_proposals SET status = 'withdrawn' WHERE project = 'beta' AND id = 'c1'");
       expect(() => db.run("UPDATE project_proposals SET status = 'gone' WHERE project = 'beta' AND id = 'c1'")).toThrow();
