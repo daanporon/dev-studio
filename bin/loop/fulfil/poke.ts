@@ -170,8 +170,18 @@ const poke: Fulfiller = {
       }
       if (p.reason && !takeTurn(store, a.project, wt, x.tick)) return { wait: ONE_A_TICK };
       const seat = x.act.seat(store, a.project, a.squad ?? null, `${a.subject}:${a.episode}`, wt, at);
-      const r = await studioType(seat, p.handle, p.text);
-      if (r.code === 0) { sendOk(x.store, a.project, STUDIO_MEMBER, at); return { done: true, result: "sent" }; }
+      // U45 for the Studio's message wake: the same write-ahead on its rows as a member's below.
+      const sending = p.messages?.length ? markSending(store, a.project, p.messages, wt, at) : [];
+      if (p.messages?.length && !sending.length) return { done: true, result: "delivered or being sent already" };
+      let r: Awaited<ReturnType<typeof studioType>>;
+      try { r = await studioType(seat, p.handle, p.text); }
+      catch (e) { clearSending(store, sending); throw e; }
+      if (r.code === 0) {
+        if (sending.length) markDelivered(store, a.project, sending, wt, at);
+        sendOk(x.store, a.project, STUDIO_MEMBER, at);
+        return { done: true, result: "sent" };
+      }
+      clearSending(store, sending);
       const err = (r.err || r.out || "").trim();
       sendFailed(x.store, a.project, STUDIO_MEMBER, err || `poke-terminal exit ${r.code}`, at);
       return { retry: `poke-terminal ${p.handle}: not sent${err ? `: ${err}` : ""}` };
