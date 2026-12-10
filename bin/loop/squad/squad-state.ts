@@ -32,7 +32,7 @@ import { isPlanApproval, openProposal } from "../../board/needs-rules.ts";
 import { proposalFieldError, topicOk } from "./start-rules.ts";
 import { squadName } from "./display-name.ts";
 import { fileProjectProposal, proposalTarget } from "./project-proposals.ts";
-import { PlanLineError, UNIT_LINE, leadingTicket, linksProblem, parsePlanLine, slugHasTicket, type PlanUnit, type UnitText } from "./plan-lines.ts";
+import { PlanLineError, UNIT_LINE, leadingTicket, linksProblem, parsePlanLine, slugHasTicket, unitParts, type PlanUnit, type UnitText } from "./plan-lines.ts";
 import { limit } from "../settings/limits.ts";
 import { holdOf, prRef } from "./running-hold.ts";
 import { parseMember, whoAmI } from "../core/whoami.ts";
@@ -432,37 +432,13 @@ function ticketProject(b: Backend, ...paths: string[]): string | null {
 
 // --- register-plan ---------------------------------------------------------------------------------
 const squash = (t: string, cap: number) => { const x = t.replace(/\s+/g, " ").trim(); return x.length > cap ? x.slice(0, cap - 1) + "…" : x; };
-// A unit's text is its block: the lines after the unit line up to the next unit line, a heading or `---`.
-// A label may be indented, flush or a bullet, bold or plain (`  Done: x`, `Done: x`, `- **Done:** x`, `**Done:** x`).
-// What/Goal/What it does fill about (the first wins), Done and Check fill theirs, every Link adds to links (URLs
-// split on spaces or commas; anything else refuses the plan); any other label ends the current one and is not stored. A label's continuation lines run until a blank line, another label or bullet.
-const LABEL = /^\s*(?:[-*]\s+)?(?:\*\*)?([A-Z][A-Za-z0-9\/-]*(?: [A-Za-z0-9\/-]+){0,5}?)(?::\*\*|\*\*:|:)\s?(.*)$/;
 function unitText(lines: string[], at: number): UnitText {
-  const parts: Record<string, string[]> = {};
   const links: string[] = [];
-  const addLinks = (n: number, text: string) => {
+  const parts = unitParts(lines, at, (n, text) => {
     for (const x of text.split(/[\s,]+/).filter(Boolean)) if (!links.includes(x)) links.push(x);
     const bad = linksProblem(links);
     if (bad) planError(`line ${n}: ${bad}`);
-  };
-  let cur: string | null = null;
-  for (let i = at + 1; i < lines.length; i++) {
-    const l = lines[i];
-    if (UNIT_LINE.test(l) || /^#{1,6}\s/.test(l) || /^\s*---+\s*$/.test(l)) break;
-    if (l.trim() === "") { cur = null; continue; }
-    const m = l.match(LABEL);
-    if (m) {
-      const k = m[1].toLowerCase();
-      const key = k === "what" || k === "goal" || k === "what it does" ? "what" : k === "done" || k === "check" || k === "link" ? k : null;
-      if (key === null || (key === "what" && parts.what)) { cur = null; continue; }
-      cur = key;
-      const rest = m[2].replace(/^\*\*\s*/, "");
-      if (cur === "link") addLinks(i + 1, rest);
-      else (parts[cur] ??= []).push(rest);
-    } else if (/^\s*[-*]\s+/.test(l)) cur = null;
-    else if (cur === "link") addLinks(i + 1, l);
-    else if (cur) parts[cur].push(l);
-  }
+  });
   const t: UnitText = {};
   if (parts.what) t.about = squash(parts.what.join(" "), 1200);
   if (parts.done) t.done = squash(parts.done.join(" "), 400);

@@ -108,11 +108,13 @@ export function skillOverrides(skills: string[], role: string, shipped: Rule[], 
 // context-mode) and a claude.ai connector ("claude.ai Claude Docs"). --strict-mcp-config drops all servers,
 // ENABLE_CLAUDEAI_MCP_SERVERS=false drops every connector, and enabledPlugins=false also drops the plugin's
 // skills and hooks: all coarser, so none is used. A bare name or a name no session lists denies nothing.
+// "claude-artifacts" was probed 2026-12-10 on 2.1.341 in interactive sessions (`claude -p` does not load it).
 export const MCP_SERVERS: Record<string, string[]> = {
   "linear-server": ["linear-server"],
   "claude-docs": ["claude.ai Claude Docs"],
   "context-mode": ["plugin:context-mode:context-mode"],
   "easel": ["plugin:easel:easel", "plugin:cc-plugin-easel:easel", "easel"],
+  "claude-artifacts": ["claude-artifacts"],
 };
 export const MCP_LEVELS = ["on", "off"] as const;
 export const isMcpName = (n: string) => n.startsWith("mcp:");
