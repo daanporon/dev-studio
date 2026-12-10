@@ -30,8 +30,8 @@ const note = (o: any = {}) => ({ id: 21, project: "p", squad: null, role: null, 
 function panel(reply: any, summary: any = { on: true, repo: "o/r", review: 1, notes: 1 }, project: string | undefined = "p") {
   const h = hooks(), posts: any[] = [], toasts: string[] = [];
   const fetchStub = async () => ({ ok: true, status: 200, json: async () => reply });
-  const mod = new Function("useState", "useEffect", "html", "post", "fetch", "setInterval", "clearInterval", "document", `${src} return { FeedbackPanel, fbNoteState };`)(
-    h.useState, h.useEffect, html, async (...a: any[]) => { posts.push(a); return { ok: true, id: 1 }; }, fetchStub, () => 1, () => {}, { addEventListener() {}, removeEventListener() {} });
+  const mod = new Function("useState", "useEffect", "html", "post", "fetch", "setInterval", "clearInterval", "document", "Dialog", `${src} return { FeedbackPanel, fbNoteState };`)(
+    h.useState, h.useEffect, html, async (...a: any[]) => { posts.push(a); return { ok: true, id: 1 }; }, fetchStub, () => 1, () => {}, { addEventListener() {}, removeEventListener() {} }, function Dialog() {});
   const props = { summary, project, toast: (t: string) => toasts.push(t), onClose: () => {} };
   return { h, posts, toasts, mod, render: () => { h.reset(); return mod.FeedbackPanel(props); }, setData: (d: any) => { h.states[1] = d; } };
 }

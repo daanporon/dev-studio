@@ -262,7 +262,7 @@ for f in ud-title ud-slug ud-status ud-about ud-done ud-check ud-links ud-waits 
   eq "unit details: the window has $f" "$(printf '%s' "$ud_fn" | grep -cF "$f" | sed 's/^[1-9][0-9]*$/ok/')" "ok"
 done
 eq "unit details: no 'not stored' text and no add-unit hint" "$(printf '%s' "$ud_fn" | grep -cF 'not stored')$(printf '%s' "$ud_fn" | grep -cF 'add-unit')" "00"
-eq "unit details: Escape and the backdrop close it" "$(printf '%s' "$ud_fn" | grep -cF 'e.key === "Escape"')$(printf '%s' "$ud_fn" | grep -cF 'backdropHit(e)')" "11"
+eq "unit details: the shared dialog, with Escape on unless a chat is open" "$(printf '%s' "$ud_fn" | grep -cF '<${Dialog}')$(printf '%s' "$ud_fn" | grep -cF 'esc=${!chatOpen}')" "11"
 ub_fn=$(sed -n '/^function UnitsBox(/,/^}/p' "$ROOT/web/board.html")
 eq "unit details: a row click opens it, a button, link or the menu does not" "$(printf '%s' "$ub_fn" | grep -cF 'e.target.closest("a,button,.acts")')" "1"
 eq "unit details: the slug is a keyboard-reachable button, and the menu has Details" "$(printf '%s' "$ub_fn" | grep -cF 'class="unit-open"')$(sed -n '/^function UnitActions(/,/^}/p' "$ROOT/web/board.html" | grep -cF 'unit-details')" "11"

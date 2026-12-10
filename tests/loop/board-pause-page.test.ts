@@ -63,7 +63,7 @@ test("a dependency selection survives inserted and removed prerequisites on a bo
   let slot = 0;
   const html = (strings: TemplateStringsArray, ...values: any[]) => ({ strings: strings.join(""), values });
   const component = new Function("useState", "useEffect", "html", "post", "setTimeout", "clearTimeout",
-    `let toastTimer; ${cut("sayFor")} ${cut("pauseLabel")} ${cut("prerequisiteKey")} ${cut("DependencyWait")} return DependencyWait;`)(
+    `let toastTimer; ${cut("sayFor")} ${cut("pauseLabel")} ${cut("prerequisiteKey")} ${cut("Dialog")} ${cut("DependencyWait")} return DependencyWait;`)(
     (initial: any) => { const i = slot++; if (!(i in states)) states[i] = initial; return [states[i], (value: any) => { states[i] = typeof value === "function" ? value(states[i]) : value; }]; },
     () => {}, html, async (...args: any[]) => { posts.push(args); return { pause: { state: "pausing" } }; }, () => 0, () => {});
   const unit = { kind: "unit", project: "p", squad: "one", slug: "prereq", label: "prereq" };
@@ -78,7 +78,7 @@ test("a dependency selection survives inserted and removed prerequisites on a bo
     const selected = refreshed.filter((v) => v.strings.includes('class="wait-option"') && v.values[2] === true);
     expect(selected).toHaveLength(1);
     expect(selected[0].values).toContain("PR12");
-    const send = refreshed.find((v) => v.strings.includes('class="qfoot"'))!.values.findLast((v: any) => typeof v === "function");
+    const send = refreshed.find((v) => v.strings.includes('class="qfoot"'))!.values.find((v: any) => typeof v === "function" && v.name === "send");
     await send();
     expect(posts.at(-1)[1].prerequisites).toEqual([{ kind: "pr", project: "p", ref: "owner/repo#12" }]);
   }
