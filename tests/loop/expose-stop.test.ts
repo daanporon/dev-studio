@@ -203,6 +203,46 @@ test("a mixed group (one down, one owner-gone) raises one card", async () => {
   expect(alerts(f.run(2_001))).toHaveLength(1);
 });
 
+// An already-stopped process: no card, whatever ended the entry, unless a port of the group still listens.
+async function stopped(f: ReturnType<typeof fixture>, cmd: string, more: Row = {}) {
+  const id = f.entry(f.w.tester, "member", cmd, { url: "http://localhost:4321", ...more });
+  f.s.db.run("UPDATE members SET status = 'gone' WHERE wt = ?", [f.w.tester]);
+  f.run(1_000);
+  expect(f.row(id).gone_why).toBe("owner-gone");
+  await f.exec(stops(f.run(1_001))[0]);
+  return id;
+}
+const NO_PROCESS = "echo 'kill: (4242) - No such process' >&2; exit 1";
+
+test("a stop that failed with 'No such process' and nothing listening raises no card, whatever ended the entry", async () => {
+  const f = fixture();
+  const id = await stopped(f, NO_PROCESS);
+  expect(f.row(id).stop_state).toBe("failed");
+  expect(alerts(f.run(1_002))).toHaveLength(0);
+});
+
+test("'No such process' with a port of the group still listening raises a card", async () => {
+  const f = fixture();
+  await stopped(f, NO_PROCESS, { ports: "[5555]" });
+  f.s.upsert("observed_procs", { project: "p", wt: f.w.lead }, { observed_at: 1, listen: JSON.stringify([{ port: 5555, since: 1, comm: "x", addr: "any", src: "proc" }]) });
+  expect(alerts(f.run(1_002))).toHaveLength(1);
+});
+
+test("'No such process' beside another error raises a card", async () => {
+  const f = fixture();
+  await stopped(f, "echo 'kill: (4242) - No such process' >&2; echo 'compose down failed' >&2; exit 1");
+  expect(alerts(f.run(1_002))).toHaveLength(1);
+});
+
+test("a lost or timed-out stop still raises a card when its output says 'No such process'", async () => {
+  for (const state of ["lost", "timeout"]) {
+    const f = fixture();
+    const id = await stopped(f, NO_PROCESS);
+    f.s.db.run("UPDATE exposed SET stop_state = ? WHERE id = ?", [state, id]);
+    expect(alerts(f.run(1_002))).toHaveLength(1);
+  }
+});
+
 test("the alert shows a secret in the stop command redacted", async () => {
   const f = fixture();
   f.entry(f.w.tester, "squad", "curl -H 'Authorization: Bearer abcdefghijklmnopqrstuvwxyz123456' http://localhost:1/stop; exit 1");
