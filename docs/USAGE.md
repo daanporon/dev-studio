@@ -976,6 +976,20 @@ The all-projects board has no switch. `afk_hours` is in Settings → Agents & nu
 the note unless you give a new one (`--note ""` clears it). The loop ends a spell at its time; there is no longest
 time. Times are the host's local time. Only you and the Studio can switch it: a squad role is refused.
 
+**What squads do while you are away.** A Thinker rates each question it would ask you (`conventions/afk.md`). A
+low or medium one it decides itself: the question is answered at once with its recommendation (via `afk`, in the
+board's question history) and the work goes on; nothing lands under **Needs you**. A high one waits on the board as
+always, with the reason it rated it high. A Lead only asks high ones. Questions about a PR, pickers and permission
+prompts, and `lfg` squads, are not affected. When you are back, keep or change each decision:
+
+```bash
+bin/ds afk keep your-app my-squad q-port                          # fine as decided
+bin/ds afk change your-app my-squad q-port "use the careful way"  # the Thinker gets your text as your message
+```
+
+The Thinker reworks a changed one and says so with `ds afk settled your-app my-squad q-port`. A decision never
+counts as your own answer: `ds review-input` lists decided, kept and changed per risk level apart from your questions.
+
 ## Answer questions
 
 A squad's question is answered **at its Lead**: the Lead pings you (`ask-operator.sh`,

@@ -9,6 +9,8 @@ import { squadContract } from "../lib/contract-roles.ts";
 import { linkWt } from "../link/split.ts";
 import { alt, interp, truthy } from "./watch-ts";
 import { LABEL_FORM, PLAIN_HEADING, PLAIN_LABELS, REVISION_LABELS, approvedCopyPath, planRevisions, plainSection } from "../lib/plan-plain";
+import { dbPath, now, openReadOnly } from "../loop/core/store.ts";
+import { AFK_RULES, RISKS, afkLine } from "../loop/squad/afk.ts";
 
 export const help = `<state-file> <id> <asker> <true|false> --title "<~8 words>" --question "<markdown>" --option "<label>" "<what happens>" … --recommend <n|label> --why "<why>" [--unit <slug>] [--pr <n> | --no-pr] [--doc <path>; a plan-* id with a *-plan.md doc asks for plan approval] [--follows <id> --because "<one line>" | --separate] — raise a question to the operator (ask-operator.sh)`;
 
@@ -16,6 +18,15 @@ const USAGE = 'usage: ask-operator.sh <state-file> <id> <asker> <true|false> --t
 
 const arr = (v: any): any[] => (Array.isArray(v) ? v : []);
 const isLeadOrBuilder = (a: string): boolean => a === "lead" || a === "builder" || a.startsWith("builder-");
+const isThinker = (a: string): boolean => a === "thinker" || a.startsWith("thinker-");
+// afk-decide: the project's `AFK:` line when the operator is away, "" when not (or not a loop root: AFK is a loop.db spell).
+const afkNow = (root: string, label: string): string => {
+  if (!existsSync(join(root, ".loop-migrated")) || !existsSync(dbPath(root))) return "";
+  try {
+    const s = openReadOnly(root);
+    try { return afkLine(s, label, now()); } finally { s.close(); }
+  } catch (e: any) { writeErr(`ask-operator: could not read whether AFK is on (${e?.message ?? e}) — asking as with AFK off\n`); return ""; }
+};
 const codepoints = (s: string): number => Array.from(s).length;
 const THREAD_FLAGS = ["--follows", "--because", "--separate"];
 const THREAD_MAX = 10;
@@ -52,6 +63,7 @@ async function main(argv: string[]): Promise<number> {
   const CHOICES: { label: string; does: string }[] = [];
   let Q = "", SUG = "", WHY = "", OPTS = "";
   let FOLLOWS = "", BECAUSE = "", SEPARATE = false;
+  let AFK_RISK = "", RISK_WHY = ""; // afk-decide (conventions/afk.md): the asker's rating while the operator is away
   // --follows/--because/--separate, in either form: consumes the flag at the head of `rest`.
   const threadFlag = (): void => {
     const a = rest[0];
@@ -103,6 +115,8 @@ async function main(argv: string[]): Promise<number> {
         PERMISSION = { picker_kind: "permission", tool: rest[1], agent: rest[2], shown: rest[3], cwd: rest[4] }; rest = rest.slice(5);
       }
       else if (THREAD_FLAGS.includes(a)) threadFlag();
+      else if (a === "--afk-risk") { if (rest.length < 2) bad("--afk-risk needs low, medium or high"); AFK_RISK = rest[1]; rest = rest.slice(2); }
+      else if (a === "--risk-why") { if (!(rest.length >= 2 && rest[1].trim() !== "")) bad("--risk-why needs one line"); RISK_WHY = rest[1].replace(/\s+/g, " ").trim(); rest = rest.slice(2); }
       else bad(`unknown argument '${a}'`);
     }
     if (!(TITLE !== "" && codepoints(TITLE) <= 80)) bad("--title is required, 80 characters at most (it is the board's one-line row)");
@@ -137,10 +151,17 @@ async function main(argv: string[]): Promise<number> {
   if (FOLLOWS && !BECAUSE) bad('--follows needs --because "<one line: what the operator said that moved it on>"');
   if (BECAUSE && !FOLLOWS) bad("--because goes with --follows");
   if (FOLLOWS === ID) bad(`--follows ${FOLLOWS} is this question's own id: re-ask under it without --follows`);
+  // afk-decide (conventions/afk.md): the rating goes with its one-line why, on an ordinary question.
+  if (AFK_RISK && !RISK_WHY) bad('--afk-risk needs --risk-why "<one line: why this level>"');
+  if (RISK_WHY && !AFK_RISK) bad("--risk-why goes with --afk-risk");
+  if (AFK_RISK && !(RISKS as readonly string[]).includes(AFK_RISK)) bad(`--afk-risk is low, medium or high, got '${AFK_RISK}'`);
+  if (AFK_RISK && (PR_EXPLICIT || PICKER_TID)) bad(`--afk-risk and ${PICKER_TID ? "--picker" : "--pr"} together: a ${PICKER_TID ? "picker" : "PR question"} is asked as it always is, AFK or not`);
+  const DECIDE = AFK_RISK === "low" || AFK_RISK === "medium";
 
   // A bad --unit is checked first (before any PR check or gh read): its own line, exit 2, no usage, and the
   // squad's real unit slugs so the agent can retry.
-  if (UNIT && existsSync(STATE)) {
+  // A rated question may name a unit the plan has not added yet (conventions/afk.md).
+  if (UNIT && !AFK_RISK && existsSync(STATE)) {
     const units = arr(readJson(STATE)?.units);
     if (!units.some((u) => u?.slug === UNIT)) {
       const list = units.map((u) => interp(u?.slug) + (u?.plan_unit ? ` (${interp(u.plan_unit)})` : "")).filter((s) => s.trim());
@@ -205,6 +226,7 @@ async function main(argv: string[]): Promise<number> {
     PR = "";
   }
   if (PICKER_TID) PR = "";
+  if (AFK_RISK && PR) bad(`--afk-risk on a question about PR #${PR} (its title names it): a PR question is asked as it always is — drop --afk-risk and --risk-why, or give --no-pr when it is not about that PR`);
 
   // U70: a question about a PR waits for the PR to be ready for a human.
   if (PR && existsSync(STATE)) {
@@ -241,13 +263,27 @@ async function main(argv: string[]): Promise<number> {
     && squadContract(dirname(dirname(sqDir)), basename(dirname(sqDir)), basename(STATE, ".json")) !== null;
   if ((!truthy(runId) || runId === "") && !offOrca)
     refuse(`NOT on the board — ${STATE} has no run_id (not a live squad's state file)`);
+  // afk-decide: while the operator is away a Lead's or Thinker's question is rated first; a Thinker decides a low or
+  // medium one itself. A PR question, a picker and an lfg squad's question pass as always (conventions/afk.md).
+  {
+    const real = realpathSync(STATE), label = basename(dirname(dirname(real)));
+    const away = afkNow(dirname(dirname(dirname(real))), label);
+    if (!away && AFK_RISK) bad(`--afk-risk: AFK is off for ${label} — ask as usual, without --afk-risk and --risk-why`);
+    const rater = ASKER === "lead" || isThinker(ASKER);
+    if (away && rater && !AFK_RISK && !PICKER_TID && !PR && alt(st?.autonomy, "") !== "lfg")
+      refuse([`NOT on the board — the operator is away: rate the question first (${ASKER === "lead" ? "a Lead only says high; a low or medium one is its Thinker's to decide" : "a low or medium one you decide yourself"}).`,
+        away, ...AFK_RULES,
+        `Ask again with the new form plus --afk-risk <low|medium|high> --risk-why "<one line: why this level>"; a medium one names its work with --unit <slug> or --doc <plan>.`].join("\n"));
+    if (DECIDE && !isThinker(ASKER))
+      refuse(`NOT on the board — --afk-risk ${AFK_RISK} is a Thinker's to decide: ${ASKER === "lead" ? "ask your Thinker to rate and decide it, or ask with --afk-risk high" : "only --afk-risk high puts it on the board"}`);
+  }
   // A role with a question open says whether a new one continues it or is a separate decision. A re-ask of
   // an open id and a mirrored picker pass; open mirrors don't count.
   const waiting = arr(st?.waiting_on_you);
   const reasked = waiting.find((q) => q?.id === ID);
   const mine = waiting.filter((q) => q?.id !== ID && q?.asker === ASKER && q?.source !== "picker");
   const nameOf = (q: any): string => truthy(q?.title) && interp(q.title) ? interp(q.title) : shortQuestion(interp(q?.question));
-  if (!FOLLOWS && !SEPARATE && !PICKER_TID && !reasked && mine.length)
+  if (!FOLLOWS && !SEPARATE && !PICKER_TID && !DECIDE && !reasked && mine.length)
     refuse(`NOT on the board — you already have ${mine.length === 1 ? "an open question" : `${mine.length} open questions`} on this squad:\n${mine.map((q) => `  ${interp(q.id)}: ${nameOf(q)}`).join("\n")}\nAsk again with one of: --follows <id> --because "<what the operator said that moved it on>" (continues it; that card closes), the same <id> as above (replaces it), or --separate (a separate decision; both stay open).`);
   // The thread: the followed question's own steps plus one for it. A re-ask of an open id keeps its thread.
   let threaded: Record<string, any> = {}, closes = "";
@@ -319,6 +355,12 @@ async function main(argv: string[]): Promise<number> {
     }
   }
 
+  if (DECIDE && planApproval && AFK_RISK === "low")
+    refuse(`NOT decided — ${ID}: a plan approval is never low: rate it medium (after you reviewed your own plan once more) with --recommend approved, or high`);
+  if (DECIDE && planApproval && SUG !== "approved")
+    refuse(`NOT decided — ${ID}: a plan approval decided as medium takes the option \`approved\` (--recommend approved); anything else waits for the operator as high`);
+  if (DECIDE) return decide();
+
   // side-loop-host u8b: a side member's picker hook runs this on main (picker-hook-ts, a split call), where the
   // backend's `current` would name main's view of the side path: the card is the member row's `<host>::<path>` id.
   const linked = linkWt();
@@ -330,6 +372,7 @@ async function main(argv: string[]): Promise<number> {
   if (UNIT) picker = { ...picker, unit: UNIT };
   picker = { ...picker, ...threaded };
   if (planApproval) picker = { ...picker, plan_approval: true };
+  if (AFK_RISK) picker = { ...picker, afk_risk: AFK_RISK, risk_why: RISK_WHY };
   {
     const rc = await ss([STATE, "enqueue-question", ID, ASKER, BLOCKING, Q, wt, SUG, WHY, OPTS, TITLE, JSON.stringify(CHOICES), JSON.stringify(picker), PR, DOC_PATH]);
     if (rc !== 0) return rc; // wt: resolve clears its note
@@ -372,4 +415,27 @@ async function main(argv: string[]): Promise<number> {
   // What the agent pastes into its own terminal reply, so the operator sees it where they read.
   writeOut(`\nPut this in your reply, then stop:\n  NEEDS YOU: ${HEAD}\n  Suggested: ${SUG} — ${WHY}\n  Answer here, or run /ds-q for the picker.\n${revLines.length ? `  Revision (Rev ${revNum}):\n${revLines.map((l) => `    ${l.label}: ${l.text}\n`).join("")}` : ""}${plainLines.map((l) => `  ${l.label}: ${l.text}\n`).join("")}`);
   return rc;
+
+  // afk-decide: the question answered at once with the recommendation via afk, never on the board (squad-state.sh
+  // decide-question); a re-asked open card closes with it.
+  async function decide(): Promise<number> {
+    let extras: Record<string, any> = { afk_risk: AFK_RISK, risk_why: RISK_WHY, ...threaded };
+    if (UNIT) extras = { ...extras, unit: UNIT };
+    if (planApproval) extras = { ...extras, plan_approval: true };
+    const dec = { risk: AFK_RISK, why: RISK_WHY, unit: UNIT, plan: DOC_PATH };
+    const rc = await ss([STATE, "decide-question", ID, ASKER, BLOCKING, Q, "", SUG, WHY, OPTS, TITLE, JSON.stringify(CHOICES), JSON.stringify(extras), "", DOC_PATH, JSON.stringify(dec)]);
+    if (rc !== 0) return rc;
+    const r = await runCmd([SS, STATE, "question", ID]);
+    const got = r.rc === 0 ? JSON.parse(r.out) : null;
+    if (got?.status !== "answered") refuse(`NOT decided — '${ID}' is not answered in the loop's store after decide-question`);
+    if (closes && (await ss([STATE, "resolve-question", closes, "--answer", `continued in ${ID}: ${BECAUSE}`, "--via", "reality"])) !== 0)
+      writeErr(`ask-operator: ${ID} is decided, but ${closes} could not be closed — close it: ${SS} ${STATE} resolve-question ${closes} --answer "continued in ${ID}"\n`);
+    writeOut(`DECIDED: ${ID} (afk, ${AFK_RISK}) — ${HEAD}\n  Taken: ${SUG} — ${WHY}\n`);
+    writeOut(AFK_RISK === "medium"
+      ? "Carry on as if the operator had answered it; the PR of this work waits for the operator's Keep once they are back.\n"
+      : "Carry on as if the operator had answered it; the PR merges as usual.\n");
+    if (planApproval) writeOut(`The plan counts as approved: hand it over as for the operator's nod (~/.dev-studio/bin/role/approve-handoff.sh <state> ${DOC} <lead_wt>).\n`);
+    writeOut("Say in your reply what you decided and why; the operator keeps or changes it later.\n");
+    return 0;
+  }
 }

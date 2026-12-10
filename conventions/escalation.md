@@ -18,6 +18,9 @@ it is reached on its own worktree inbox (below).
 
 ## The path (R12–R15)
 
+While the project's AFK is on, a Lead or Thinker rates each operator question first and a Thinker decides the low
+and medium ones itself (`conventions/afk.md`); only a high one reaches the board as below.
+
 1. A role with a question runs `~/.dev-studio/bin/role/orch.sh ask <squad-run> "<q>"`
    (reaches the Run the Lead coordinates). A blocking `ask` waits until answered.
    **On a loop root (U276) every step below is a loop.db message row** (`ds msg`): the `ask` is a
