@@ -10,6 +10,8 @@
 // fresh transcript or Claude's working marker on a screen read since that output.
 // A Claude member Orca reads `working` whose last turn ended or was interrupted (Esc) and whose screen
 // shows an empty prompt with no working marker is not working (stoppedAtPrompt, U4).
+// With `endedTurn` (board chat only) such a Claude member's transcript is quiet from the record that ended its
+// turn, not from the file's mtime: Claude Code goes on writing bookkeeping lines there while its subagents run.
 // A board chat sent with Add to turn passes `live` (fulfil/chat.ts, a Claude member on Orca only): a working
 // member is ready too, as long as a screen read within LIVE_SCREEN_S shows no menu, dialog or draft.
 //
@@ -22,7 +24,7 @@ import type { Seat } from "../drivers/types.ts";
 import type { Row, Store } from "../core/store.ts";
 import { workingOnScreen } from "../../backend/screen.ts";
 import { redact } from "../core/redact.ts";
-import { turnEnded } from "../reconcilers/liveness.ts";
+import { openCalls, turnEnded } from "../reconcilers/liveness.ts";
 
 // `working` (live only): a check that holds a plain chat was let through, so the text goes into a running turn.
 export type Ready = { ready: boolean; why: string; working?: boolean };
@@ -47,6 +49,9 @@ export type ReadyOpts = {
   // terminal, a menu, a dialog, a picker, no prompt row, text at the prompt, an earlier request and a delivery not
   // yet taken still refuse. The caller checks the member is on Orca; any other agent keeps every rule.
   live?: boolean;
+  // Board chat only (fulfil/chat.ts): after an ended turn the transcript wait counts from that turn's end, though
+  // subagents still run. Moves, reloads and compaction leave it off: they close or rewrite the session under them.
+  endedTurn?: boolean;
 };
 // How old the screen read may be for a live chat: SCREEN_EVERY_S (observers/orca.ts, 3 s) plus one 5 s tick.
 export const LIVE_SCREEN_S = 8;
@@ -141,7 +146,9 @@ export function memberReady(store: Store, project: string, wt: string, now: numb
   const noise = (o.screenNoise === "ignore" || live) && claude;
   if (!noise && now - out < o.quietS) return no("busy: terminal output");
   const tr = store.db.query("SELECT MAX(mtime) AS m FROM observed_transcripts WHERE project = ? AND wt = ? AND COALESCE(entrypoint, '') != 'sdk-cli'").get(project, wt) as { m: number | null };
-  if (tr.m != null && now - tr.m < o.quietS) { if (!live) return no("busy: transcript"); busy = true; }
+  let wrote = tr.m;
+  if (wrote != null && now - wrote < o.quietS && o.endedTurn && stoppedAtPrompt(store, wt, o.agent, out, tail, tailAt)) wrote = openCalls(store, wt)?.endedAt ?? wrote;
+  if (wrote != null && now - wrote < o.quietS) { if (!live) return no("busy: transcript"); busy = true; }
   if (live) {
     if (tailAt == null || now - tailAt > LIVE_SCREEN_S) return no(`screen not read in the last ${LIVE_SCREEN_S} s`);
     if (workingOnScreen(tail)) busy = true;

@@ -78,6 +78,16 @@ describe("messages (U45)", () => {
     expect(String(pokesTo(orca, BUILDER)[1].args[1])).not.toContain(`#${id} `);
   });
 
+  test("a working receiver is poked too: both gates let a message through", async () => {
+    const s = imported();
+    s.upsert("observed_workers", { project: "fx", wt: BUILDER }, { state: "working", since: T - 600, observed_at: T });
+    const id = send(s, "base moved");
+    const { orca, tick } = rig(s);
+    await tick(T);
+    expect(pokesTo(orca, BUILDER).length).toBe(1);
+    expect(row(s, id).delivered_at).toBe(T);
+  });
+
   test("two messages before the tick are one poke", async () => {
     const s = imported();
     asleep(s, BUILDER);

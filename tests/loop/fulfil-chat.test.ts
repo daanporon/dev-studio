@@ -296,6 +296,26 @@ describe("chat fulfiller", () => {
     expect(crewLog(s)).toBe("");
   });
 
+  test("a chat is typed after an ended turn while subagents still write the transcript, member and Studio", async () => {
+    const s = imported(), { orca, tick } = rig(s);
+    // ended-bookkeeping.jsonl: the turn ended at T-60; the mtime is inside chat_quiet_s.
+    const path = join(ROOT, "tests", "fixtures", "liveness", "ended-bookkeeping.jsonl");
+    const writing = (wt: string) => s.upsert("observed_transcripts", { path }, { project: "fx", wt, mtime: T - 2, entrypoint: "cli", observed_at: T });
+    idleAt(s, B, T);
+    writing(B);
+    chat(s, "still there?");
+    await tick(T);
+    expect(typed(orca)).toEqual([`${SAYS}still there?`]);
+    s.db.run("UPDATE requests SET done_at = ? WHERE project = 'fx' AND key LIKE 'file:fx/_studio/%'", [T]);
+    s.upsert("members", { project: "fx", squad: "_studio", wt: STUDIO }, { role: "studio", suffix: "", agent: "claude", handle: "term_s1", status: "running", observed_at: T, updated_at: T });
+    s.upsert("observed_terminals", { project: "fx", handle: "term_s1" },
+      { wt: STUDIO, title: "claude", tail: "│ ❯ │\n", tail_at: T - 20, doc: JSON.stringify({ agent: true, identity: "claude", last_output_at: T - 30, unread: 0 }), observed_at: T, gone_at: null });
+    writing(STUDIO);
+    s.request("chat", { text: "morning", via: "board" }, { project: "fx", squad: "_studio", member: STUDIO });
+    await tick(T + 1);
+    expect(orca.of("poke-terminal").map((c) => c.args)).toEqual([["term_s1", `${SAYS}morning`]]);
+  });
+
   test("queued Studio chats are typed together too", async () => {
     const s = imported(), { orca, tick } = rig(s);
     s.db.run("UPDATE requests SET done_at = ? WHERE project = 'fx' AND key LIKE 'file:fx/_studio/%'", [T]);
