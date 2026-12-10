@@ -65,6 +65,14 @@ forbid() { # <file> <fixed string>
 }
 forbid bin/lib/watch.sh "skip it for docs-only"
 forbid roles/lead.md "skip it for docs-only"
+forbid AGENTS.md "watch.sh --worktree 60000"
+forbid roles/builder.md "would hold a slot"
+forbid roles/builder.md "Send \`worker_done\` only after that"
+forbid bin/loop/squad/handoff.ts "(set-unit-pr)"
+forbid bin/loop/squad/handoff.ts "send worker_done only after that"
+forbid roles/lead.md "runs \`ce-code-review\`, which already"
+forbid AGENTS.md "a card note on"
+forbid roles/lead.md "raise its error to the Lead"
 need AGENTS.md "A unit documents its scripts, tables and events in \`docs/scripts.md\`."
 agents_bytes="$(wc -c < "$ROOT/AGENTS.md")"
 if [ "$agents_bytes" -gt 40000 ]; then echo "FAIL AGENTS.md is $agents_bytes bytes (limit 40000): move the detail to docs/scripts.md and keep one index line"; fail=1; else echo "ok   AGENTS.md is $agents_bytes bytes (limit 40000)"; fi
