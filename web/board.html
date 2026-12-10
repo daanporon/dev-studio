@@ -733,7 +733,12 @@ const awayLine = (a) => {
   const open = a.decisions.filter((d) => d.verdict == null), held = open.filter((d) => d.held.length).length;
   return open.length + (open.length === 1 ? " decision" : " decisions") + " to keep or change" + (held ? " · " + held + (held === 1 ? " holds a merge" : " hold a merge") : "");
 };
-function AwayDialog({ away, waiting, squadName, slugFor, toast, onOpen, onClose }) {
+function AwayDialog({ project, away: now, waiting, squadName, slugFor, toast, onOpen, onClose }) {
+  // The last Keep takes this project out of board.json: keep drawing what was read, with what was just sent on it.
+  const last = useRef({ project, long: false, decisions: [], merged: [], wrong: [] });
+  if (now) last.current = now;
+  const away = last.current;
+  const [sent, setSent] = useState({});
   const [busy, setBusy] = useState(false);
   const [changing, setChanging] = useState("");   // the decision whose line of text is being typed
   const [text, setText] = useState("");
@@ -741,6 +746,7 @@ function AwayDialog({ away, waiting, squadName, slugFor, toast, onOpen, onClose 
   const review = async (d, verdict, words) => {
     const why = await refusal(await post("api/afk-review", { project: away.project, squad: d.squad, id: d.id, verdict, ...(words ? { text: words } : {}) }));
     if (why) throw new Error(why);
+    setSent((s) => ({ ...s, [key(d)]: { verdict, verdict_text: words || null } }));
   };
   const run = async (list, verdict, words) => {
     setBusy(true);
@@ -748,7 +754,8 @@ function AwayDialog({ away, waiting, squadName, slugFor, toast, onOpen, onClose 
     catch (e) { sayFor(toast)("Not recorded: " + (e.message || e)); }
     setBusy(false);
   };
-  const open = away.decisions.filter((d) => d.verdict == null);
+  const decisions = away.decisions.map((d) => (d.verdict == null && sent[key(d)] ? { ...d, ...sent[key(d)] } : d));
+  const open = decisions.filter((d) => d.verdict == null);
   const decision = (d) => html`<div key=${key(d)} class="aw-item aw-decided">
     <div class="aw-title"><span class=${"aw-risk " + d.risk}>${d.risk}</span> ${linkedQ(mdPlain(d.title), slugFor(d.squad))}${!away.long && html`<span class="mut"> · ${squadName(d.squad)}</span>`}</div>
     <div>Picked: <b>${d.picked}</b></div>
@@ -766,7 +773,7 @@ function AwayDialog({ away, waiting, squadName, slugFor, toast, onOpen, onClose 
   const askSquad = (n) => n["card_squad"] || n.squad;   // a Studio card names the squad it is about
   const group = (squad) => {
     const mine = (list, of) => (squad == null ? list : list.filter((x) => of(x) === squad));
-    const asks = mine(waiting, askSquad), made = mine(away.decisions, (d) => d.squad);
+    const asks = mine(waiting, askSquad), made = mine(decisions, (d) => d.squad);
     const merged = mine(away.merged, (m) => m.squad), wrong = mine(away.wrong, (w) => w.squad);
     const named = (x) => (away.long ? "" : squadName(x.squad) + " · ");
     return html`${asks.length > 0 && html`<section class="aw-sec aw-waits"><h4>Waits for you</h4>${asks.map((n) => html`<button type="button" key=${nkey(n)} class="aw-item aw-ask" onClick=${() => onOpen(n)}>${mdPlain(n.title)}${!away.long && html`<span class="mut"> · ${sqName(n)}</span>`}</button>`)}</section>`}
@@ -6952,7 +6959,7 @@ function App() {
       covered=${!!((lifted.ask && ask) || (startLifted && proposed) || (lifted.start && startOpen) || (lifted.questions && questionsAt))} />`}
     ${questionsAt && html`<${QuestionsOverlay} lift=${lifted.questions} at=${questionsAt} squads=${data.squads || []} projects=${data.projects || []} onClose=${() => setQuestions(null)} onFilter=${(o) => setQuestions(o)} />`}
     ${askAt && html`<${AskDialog} at=${askAt} squads=${data.squads || []} toast=${setToast} onClose=${() => setAskAt(null)} />`}
-    ${awayAt && html`<${AwayDialog} away=${awayList || { project: awayAt, long: false, decisions: [], merged: [], wrong: [] }} waiting=${needsShown.filter((n) => n.label === awayAt)}
+    ${awayAt && html`<${AwayDialog} project=${awayAt} away=${awayList} waiting=${needsShown.filter((n) => n.label === awayAt)}
       squadName=${awaySquad(awayAt)} slugFor=${awaySlug(awayAt)} toast=${setToast} onOpen=${(n) => { setAwayAt(""); openNeed(n); }} onClose=${() => setAwayAt("")} />`}
     ${afkOpen && data.afk && html`<${AfkDialog} project=${data.project} afk=${data.afk} toast=${setToast} onClose=${() => setAfkOpen(false)} />`}
     ${feedbackOpen && html`<${FeedbackPanel} summary=${data.feedback} project=${data.project} toast=${setToast} onClose=${() => setFeedbackOpen(false)} />`}

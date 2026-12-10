@@ -38,10 +38,15 @@ function wrongOf(s: Store, project: string, from: number, during: (t: number) =>
   const add = (r: Row, what: string, recovered: boolean) => found.push({ at: Number(r.at), squad: String(r.squad ?? ""), what, recovered });
   for (const f of finishes.filter((r) => r.outcome === "failed")) {
     add(f, `${f.unit || String(f.member).split("/")[2]} failed: ${line(f.body)}`,
-      unitDone(Number(f.at), f.squad, f.unit) || later(finishes, Number(f.at), (r) => r.outcome !== "failed" && r.squad === f.squad && (f.unit ? r.unit === f.unit : r.member === f.member)));
+      unitDone(Number(f.at), f.squad, f.unit) || later(finishes, Number(f.at), (r) => (r.outcome === "ok" || r.outcome === "no-pr") && r.squad === f.squad && (f.unit ? r.unit === f.unit : r.member === f.member)));
   }
   for (const e of events("member_start_failed"))
     add(e, `${String(e.member ?? "a member").split("/").pop()} did not start`, later(started, Number(e.at), (r) => r.squad === e.squad && r.member === e.member));
+  // fulfil/merge.ts gave up arming it: no event, only the unit's episode.
+  for (const m of rows("SELECT observed_at AS at, subject, result FROM episodes WHERE project = ? AND kind = 'lifecycle:merge-ready' AND state = 'merge-failed' AND observed_at >= ?")) {
+    const [squad, unit] = String(m.subject).split("/");
+    add({ at: m.at, squad }, `${unit} could not be merged: ${line(m.result)}`, unitDone(Number(m.at), squad, unit));
+  }
   for (const e of events("auto_merge_poke_failed"))
     add(e, `the Lead was not told that PR #${json(e.payload).pr} was merging`, unitDone(Number(e.at), e.squad, e.unit));
   for (const e of events("pr_branch_update_failed"))
