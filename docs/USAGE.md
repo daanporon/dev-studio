@@ -958,6 +958,7 @@ To arm an already-running worktree by hand (a squad the loop does not run, or th
 bin/ds afk your-app on                      # for afk_hours (12) from now
 bin/ds afk your-app on --for 3d --note "ship the release notes without me"
 bin/ds afk your-app on --until 08:00        # the next 08:00; or a date, 2026-12-14 (the start of that day)
+bin/ds afk your-app on --until 2026-12-14T09:00   # that day at 09:00, the host's time
 bin/ds afk your-app on --until tomorrow     # 09:00 tomorrow
 bin/ds afk your-app on --until back         # until you switch it off
 bin/ds afk your-app                         # is it on, until when, the note, and the merges held for your Keep
@@ -965,7 +966,7 @@ bin/ds afk your-app off
 ```
 
 On a project's board it is the **🌙 AFK** button in the header (on a phone the icon alone, on the second header line). Pick 8 hours, until
-09:00 tomorrow, a date (AFK ends when that day starts) or until you're back, add a note if you want, and press
+09:00 tomorrow, a date and time (your device's time, 09:00 filled in; today works too, a moment that has passed is refused) or until you're back, add a note if you want, and press
 **Go AFK**. While it is on, the button is highlighted and shows the end time, and a line above the tiles says until
 when (or since when) with your note and **I'm back**. Press the button again to move the end or change the note (**Keep the current end** is
 picked, so saving a note leaves the end alone).
