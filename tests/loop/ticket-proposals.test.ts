@@ -1,7 +1,8 @@
-// linear-proposals.test.ts — linear-watch U2: a project proposal for each Linear ticket someone else assigned you that
-// nothing covers yet (bin/loop/squad/linear-proposals.ts, reconcilers/ and fulfil/linear-proposals.ts), driven through a
-// real Loop and LoopActuator over observed_linear rows (the observer itself is linear-watch.test.ts). Covers filing,
-// the covered rules, dismiss, withdraw and refile, the cap, two projects on one team (shared-team U3), and migration 0075.
+// ticket-proposals.test.ts — linear-watch U2: a project proposal for each Linear ticket someone else assigned you that
+// nothing covers yet (bin/loop/squad/ticket-proposals.ts, reconcilers/ and fulfil/ticket-proposals.ts), driven through a
+// real Loop and LoopActuator over observed_tickets rows (the observer itself is ticket-watch.test.ts). Covers filing,
+// the covered rules, dismiss, withdraw and refile, the cap, two projects on one team (shared-team U3), migration 0075,
+// and migration 0078 (watch-ticket-mentions U3: observed_linear's rows move to observed_tickets).
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -11,18 +12,18 @@ import { LoopActuator } from "../../bin/loop/core/actuator.ts";
 import { FakeBackend as FakeOrca } from "../../bin/loop/fakes/orca.ts";
 import { Loop } from "../../bin/loop/core/tick.ts";
 import { MIGRATIONS, migrate, open, type Row, type Store } from "../../bin/loop/core/store.ts";
-import linearReconciler from "../../bin/loop/reconcilers/linear-proposals.ts";
-import linearFulfiller from "../../bin/loop/fulfil/linear-proposals.ts";
-import { coverage, covered, linearActions, linearBrief, namesTicket, type Observed } from "../../bin/loop/squad/linear-proposals.ts";
+import linearReconciler from "../../bin/loop/reconcilers/ticket-proposals.ts";
+import linearFulfiller from "../../bin/loop/fulfil/ticket-proposals.ts";
+import { coverage, covered, linearActions, linearBrief, namesTicket, type Observed } from "../../bin/loop/squad/ticket-proposals.ts";
 import {
   PROJECT_PROPOSALS_OPEN_MAX, dismissProjectProposal, fileProjectProposal, listedProjectProposals, projectProposal, proposerLabel, proposerName,
   withdrawProjectProposal,
 } from "../../bin/loop/squad/project-proposals.ts";
 
 const T = 1_800_000_000, DAY = 86400;
-const ENV = ["DS_LIMIT_TICKET_WATCH", "DS_LIMIT_TICKET_WATCH_EVENTS", "DS_LOOP_LINEAR_S", "DS_NOW"] as const;
+const ENV = ["DS_LIMIT_TICKET_WATCH", "DS_LIMIT_TICKET_WATCH_EVENTS", "DS_LOOP_TICKET_S", "DS_NOW"] as const;
 const saved: Record<string, string | undefined> = {};
-beforeAll(() => { for (const k of ENV) saved[k] = process.env[k]; delete process.env.DS_LIMIT_TICKET_WATCH; delete process.env.DS_LIMIT_TICKET_WATCH_EVENTS; delete process.env.DS_NOW; process.env.DS_LOOP_LINEAR_S = "600"; });
+beforeAll(() => { for (const k of ENV) saved[k] = process.env[k]; delete process.env.DS_LIMIT_TICKET_WATCH; delete process.env.DS_LIMIT_TICKET_WATCH_EVENTS; delete process.env.DS_NOW; process.env.DS_LOOP_TICKET_S = "600"; });
 afterAll(() => { for (const k of ENV) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; } });
 
 const temps: string[] = [], stores: Store[] = [];
@@ -41,19 +42,19 @@ function rig(labels = ["realp", "other"]) {
   const loop = new Loop(s, { observers: [], reconcilers: [linearReconciler, linearFulfiller] }, act, { projects: () => labels });
   loop.boot(T);
   let at = T;
-  // Each poll is a new DS_LOOP_LINEAR_S window, as the observer's are.
+  // Each poll is a new DS_LOOP_TICKET_S window, as the observer's are.
   const tick = async (when = (at += 600)) => { await loop.tick(when); await act.drain(); };
   return { s, tick };
 }
 const watch = (s: Store, project: string, value: string) => s.upsert("config", { project, file: "limits.conf", key: "ticket_watch" }, { value, observed_at: T });
-// One observed_linear row, as the observer writes it: a colleague assigned it an hour before it was first seen.
+// One observed_tickets row, as the observer writes it: a colleague assigned it an hour before it was first seen.
 function seen(s: Store, ticket: string, o: Partial<Observed> = {}) {
-  s.upsert("observed_linear", { ticket }, { team: ticket.split("-")[0], title: `Fix the ${ticket} export`, url: `https://linear.example/issue/${ticket}/fix`,
+  s.upsert("observed_tickets", { source: "linear", ticket }, { team: ticket.split("-")[0], title: `Fix the ${ticket} export`, url: `https://linear.example/issue/${ticket}/fix`,
     description: `The export of ${ticket} drops a column.`, priority: 2, state: "Todo", state_type: "unstarted", assigned_by: "Jan Colleague",
     assigned_at: T - 3600, by_other: 1, first_seen_at: T, seen_at: T, gone_at: null, observed_at: T, ...o });
 }
-const gone = (s: Store, ticket: string, at: number) => s.db.run("UPDATE observed_linear SET gone_at = ?, observed_at = ? WHERE ticket = ?", [at, at, ticket]);
-const back = (s: Store, ticket: string, at: number) => s.db.run("UPDATE observed_linear SET gone_at = NULL, seen_at = ?, observed_at = ? WHERE ticket = ?", [at, at, ticket]);
+const gone = (s: Store, ticket: string, at: number) => s.db.run("UPDATE observed_tickets SET gone_at = ?, observed_at = ? WHERE ticket = ?", [at, at, ticket]);
+const back = (s: Store, ticket: string, at: number) => s.db.run("UPDATE observed_tickets SET gone_at = NULL, seen_at = ?, observed_at = ? WHERE ticket = ?", [at, at, ticket]);
 const proposals = (s: Store, project = "realp") =>
   s.db.query(`SELECT id, "from", slug, status, why FROM project_proposals WHERE project = ? ORDER BY CAST(substr(id, 2) AS INTEGER)`).all(project) as Row[];
 const events = (s: Store, kind: string) => (s.db.query("SELECT project, payload FROM events WHERE kind = ? ORDER BY id").all(kind) as Row[])
@@ -234,7 +235,7 @@ describe("withdraw", () => {
     seen(s, "PRD-1"); seen(s, "PRD-2"); seen(s, "OPS-3");
     await tick();
     expect(proposals(s).map((p) => p.status)).toEqual(["proposed", "proposed", "proposed"]);
-    s.db.run("UPDATE observed_linear SET by_other = 0, observed_at = ? WHERE ticket = 'PRD-1'", [T + 10]);
+    s.db.run("UPDATE observed_tickets SET by_other = 0, observed_at = ? WHERE ticket = 'PRD-1'", [T + 10]);
     s.upsert("squads", { project: "realp", topic: "picked" }, { observed_at: T, updated_at: T, framing: "Fix PRD-2.", doc: JSON.stringify({ topic: "picked" }) });
     watch(s, "realp", "linear:PRD");
     await tick();
@@ -308,9 +309,9 @@ describe("rules", () => {
     const at = T + 100 * 600;
     expect(run(at)).toHaveLength(1);
     expect(run(at + 1)).toEqual([]);
-    expect(run(at + 600)).toHaveLength(1);                     // a new DS_LOOP_LINEAR_S window
+    expect(run(at + 600)).toHaveLength(1);                     // a new DS_LOOP_TICKET_S window
     expect(run(at + 601)).toEqual([]);
-    s.db.run("UPDATE observed_linear SET observed_at = ?", [at]);
+    s.db.run("UPDATE observed_tickets SET observed_at = ?", [at]);
     expect(run(at + 602)).toHaveLength(1);                     // a poll restamped the rows
     fileProjectProposal(s, "realp", { framing: "other work" }, "mcp:hermes");
     expect(run(at + 603)).toHaveLength(1);                     // project_proposals moved
@@ -351,6 +352,29 @@ describe("migration 0075", () => {
       db.run("UPDATE project_proposals SET status = 'withdrawn' WHERE project = 'beta' AND id = 'c1'");
       expect(() => db.run("UPDATE project_proposals SET status = 'gone' WHERE project = 'beta' AND id = 'c1'")).toThrow();
       expect(db.query("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'project_proposals' AND name NOT LIKE 'sqlite_%'").all()).toEqual([{ name: "project_proposals_from" }]);
+    } finally { db.close(); }
+  });
+});
+
+describe("migration 0078", () => {
+  test("observed_linear's rows move to observed_tickets as source linear, first_seen_at and gone_at kept", () => {
+    const dir = temp("zzlinprop-mig-");
+    for (const f of readdirSync(MIGRATIONS)) if (f.endsWith(".sql") && f < "0078") copyFileSync(join(MIGRATIONS, f), join(dir, f));
+    const dbDir = temp("zzlinprop-db-");
+    const db = new Database(join(dbDir, "loop.db"));
+    try {
+      db.run("PRAGMA foreign_keys = ON");
+      migrate(db, dir);
+      db.run(`INSERT INTO observed_linear (ticket, team, title, url, description, priority, state, state_type, assigned_by, assigned_at, by_other,
+          first_seen_at, seen_at, gone_at, observed_at) VALUES
+        ('PRD-1', 'PRD', 'Fix the export', 'https://linear.example/issue/PRD-1', 'The export drops a column.', 2, 'Todo', 'unstarted', 'Jan Colleague', ${T - 3600}, 1, ${T}, ${T + 600}, NULL, ${T + 600}),
+        ('OPS-7', 'OPS', 'Rotate the logs', NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, ${T - DAY}, ${T - DAY}, ${T}, ${T})`);
+      const before = db.query("SELECT * FROM observed_linear ORDER BY ticket").all() as Row[];
+      expect(migrate(db).applied[0]).toBe("0078-observed-tickets.sql");
+      expect(db.query("SELECT * FROM observed_tickets ORDER BY ticket").all()).toEqual(before.map((r) => ({ source: "linear", ...r })));
+      expect(db.query("SELECT name FROM sqlite_master WHERE name = 'observed_linear'").all()).toEqual([]);
+      expect(() => db.run(`INSERT INTO observed_tickets (source, ticket, team, title, first_seen_at, seen_at, observed_at) VALUES ('linear', 'PRD-1', 'PRD', 't', 1, 1, 1)`)).toThrow();
+      db.run(`INSERT INTO observed_tickets (source, ticket, team, title, first_seen_at, seen_at, observed_at) VALUES ('github', 'PRD-1', 'PRD', 't', 1, 1, 1)`);
     } finally { db.close(); }
   });
 });

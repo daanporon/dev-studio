@@ -1,7 +1,8 @@
-// linear-proposals.ts — a project proposal for each Linear ticket someone else assigned you that nothing covers yet
-// (linear-watch U2), read from the rows observers/linear-watch.ts keeps in observed_linear. The reconciler
-// (reconcilers/linear-proposals.ts) turns these into actions; the fulfiller (fulfil/linear-proposals.ts) checks them
-// again when it acts and files or withdraws the proposal (squad/project-proposals.ts, `from` = `linear`).
+// ticket-proposals.ts — a project proposal for each Linear ticket someone else assigned you that nothing covers yet
+// (linear-watch U2; renamed from linear-proposals.ts by watch-ticket-mentions U3), read from the `linear` rows
+// observers/ticket-watch.ts keeps in observed_tickets. The reconciler (reconcilers/ticket-proposals.ts) turns these
+// into actions; the fulfiller (fulfil/ticket-proposals.ts) checks them again when it acts and files or withdraws the
+// proposal (squad/project-proposals.ts, `from` = `linear`). The action kinds and events keep their linear names.
 //   watchers(store)                    the Linear teams each project watches for `assigned` (ticket-watch-config.ts)
 //   watches(watching, project, team)   whether the project's `ticket_watch` names the Linear team
 //   coverage(store) · covered(...)     what already covers a ticket
@@ -122,7 +123,9 @@ export function linearBrief(r: Observed): string {
     .filter((l) => l !== null).join("\n");
 }
 
-const rowOf = (store: Store, ticket: string) => store.get("observed_linear", { ticket }) as Observed | null;
+// The source of the rows this file reads: the Linear tickets the watch keeps (observed_tickets.source).
+const SOURCE = "linear";
+const rowOf = (store: Store, ticket: string) => store.get("observed_tickets", { source: SOURCE, ticket }) as Observed | null;
 const openLinear = (store: Store, project: string) =>
   store.db.query(`SELECT id, slug FROM project_proposals WHERE project = ? AND "from" = ? AND status = 'proposed' ORDER BY CAST(substr(id, 2) AS INTEGER)`)
     .all(project, LINEAR_FROM) as { id: string; slug: string | null }[];
@@ -163,8 +166,8 @@ export function linearActions(store: Store, project: string): Action[] {
   }
   if (!teams.length) return out;
   const marks = teams.map(() => "?").join(", ");
-  const rows = store.db.query(`SELECT * FROM observed_linear WHERE gone_at IS NULL AND by_other = 1 AND team IN (${marks}) ORDER BY first_seen_at, ticket`)
-    .all(...teams) as Observed[];
+  const rows = store.db.query(`SELECT * FROM observed_tickets WHERE gone_at IS NULL AND source = ? AND by_other = 1 AND team IN (${marks}) ORDER BY first_seen_at, ticket`)
+    .all(SOURCE, ...teams) as Observed[];
   const openSlugs = new Set(open.map((p) => p.slug));
   let room = PROJECT_PROPOSALS_OPEN_MAX - open.length;
   for (const r of rows) {
