@@ -155,7 +155,7 @@ the board on real squad state and look at the affected rows — unit tests alone
 Example: `Check: tests/board.sh renders the board on a fixture squad and asserts the
 \`wrapping up\` row`.
 
-The dep graph is what lets the Lead dispatch every currently-unblocked unit at once and
+The dep graph is what lets the loop dispatch every currently-unblocked unit at once and
 unblock each dependent the instant its own prerequisites finish (`roles/lead.md`,
 `conventions/sequencing.md`).
 

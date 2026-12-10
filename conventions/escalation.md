@@ -40,7 +40,7 @@ it is reached on its own worktree inbox (below).
    - Forward: `orch.sh send-worker <thinker-wt> question "msg_id=<id> <q>"`. It must be
      `send-worker` (`@worktree:`), **never** `send <squad-run>` — a Run group excludes
      its own coordinator, so `send run:<own>` loops back to the Lead's inbox.
-   - The Thinker (woken by its rewake hook, watching `watch.sh --worktree`) answers
+   - The Thinker (woken by the loop's poke, watching `watch.sh --worktree`) answers
      back: `orch.sh send-worker <lead-wt> answer "msg_id=<id> <answer>"`.
    - The Lead then `reply <id> <squad-run> "<answer>"` and `resolve-question <id> --answer "<answer>"`.
    - **More than one Thinker:** a Builder is spawned under one Thinker's scope (names
@@ -52,7 +52,7 @@ it is reached on its own worktree inbox (below).
      `blocking` or `minor` (`roles/tester.md`), and a Builder's discovered follow-up
      comes the same way. Carry the tag in `<q>` so the Thinker can loop blocking bugs
      (at most two fix→retest rounds, then it pings the operator) and record minor ones
-     as held follow-up units — the Thinker plans the fix, the Lead dispatches it.
+     as held follow-up units — the Thinker plans the fix, the loop dispatches it.
 
 **Ask the operator before parking work or changing scope.** Fixing a bug or gap inside this
 squad's work needs no approval — just fix it. But two things go on the board first, and wait
