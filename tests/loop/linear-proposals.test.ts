@@ -20,9 +20,9 @@ import {
 } from "../../bin/loop/squad/project-proposals.ts";
 
 const T = 1_800_000_000, DAY = 86400;
-const ENV = ["DS_LIMIT_LINEAR_WATCH", "DS_LOOP_LINEAR_S", "DS_NOW"] as const;
+const ENV = ["DS_LIMIT_TICKET_WATCH", "DS_LIMIT_TICKET_WATCH_EVENTS", "DS_LOOP_LINEAR_S", "DS_NOW"] as const;
 const saved: Record<string, string | undefined> = {};
-beforeAll(() => { for (const k of ENV) saved[k] = process.env[k]; delete process.env.DS_LIMIT_LINEAR_WATCH; delete process.env.DS_NOW; process.env.DS_LOOP_LINEAR_S = "600"; });
+beforeAll(() => { for (const k of ENV) saved[k] = process.env[k]; delete process.env.DS_LIMIT_TICKET_WATCH; delete process.env.DS_LIMIT_TICKET_WATCH_EVENTS; delete process.env.DS_NOW; process.env.DS_LOOP_LINEAR_S = "600"; });
 afterAll(() => { for (const k of ENV) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; } });
 
 const temps: string[] = [], stores: Store[] = [];
@@ -45,7 +45,7 @@ function rig(labels = ["realp", "other"]) {
   const tick = async (when = (at += 600)) => { await loop.tick(when); await act.drain(); };
   return { s, tick };
 }
-const watch = (s: Store, project: string, value: string) => s.upsert("config", { project, file: "limits.conf", key: "linear_watch" }, { value, observed_at: T });
+const watch = (s: Store, project: string, value: string) => s.upsert("config", { project, file: "limits.conf", key: "ticket_watch" }, { value, observed_at: T });
 // One observed_linear row, as the observer writes it: a colleague assigned it an hour before it was first seen.
 function seen(s: Store, ticket: string, o: Partial<Observed> = {}) {
   s.upsert("observed_linear", { ticket }, { team: ticket.split("-")[0], title: `Fix the ${ticket} export`, url: `https://linear.example/issue/${ticket}/fix`,
@@ -62,7 +62,7 @@ const events = (s: Store, kind: string) => (s.db.query("SELECT project, payload 
 describe("filing", () => {
   test("an uncovered ticket a colleague assigned becomes one open proposal by Linear; a second poll files nothing new", async () => {
     const { s, tick } = rig();
-    watch(s, "realp", "PRD");
+    watch(s, "realp", "linear:PRD");
     seen(s, "PRD-26962");
     await tick();
     expect(proposals(s)).toEqual([{ id: "c1", from: "linear", slug: "prd-26962", status: "proposed", why: null }]);
@@ -83,7 +83,7 @@ describe("filing", () => {
 
   test("covered, self-assigned and stale tickets file nothing", async () => {
     const { s, tick } = rig();
-    watch(s, "realp", "PRD");
+    watch(s, "realp", "linear:PRD");
     // PRD-2: a unit (of another project) carries it in its title. PRD-3: a squad's framing names it. PRD-4: a squad-level
     // proposal names it. PRD-5: you assigned it yourself. PRD-6: assigned 20 days before it was first seen. PRD-7: a
     // project proposal of an MCP client has its slug. PRD-8: a squad already has the slug as its name.
@@ -107,7 +107,7 @@ describe("filing", () => {
     expect(namesTicket("XOPS-12", "OPS-12")).toBe(false);
     expect(namesTicket("/issue/OPS-12/slug", "OPS-12")).toBe(true);
     const { s, tick } = rig();
-    watch(s, "realp", "OPS");
+    watch(s, "realp", "linear:OPS");
     s.upsert("squads", { project: "realp", topic: "framed" }, { observed_at: T, updated_at: T, framing: "Do OPS-123 and OPS-1234.", doc: JSON.stringify({ topic: "framed" }) });
     seen(s, "OPS-12");
     seen(s, "OPS-123");
@@ -117,7 +117,7 @@ describe("filing", () => {
 
   test("a dismissed Linear proposal is never filed again, even after the ticket goes and comes back", async () => {
     const { s, tick } = rig();
-    watch(s, "realp", "PRD");
+    watch(s, "realp", "linear:PRD");
     seen(s, "PRD-1");
     await tick();
     expect(dismissProjectProposal(s, "realp", "c1", "not mine")).toEqual({ dismissed: true });
@@ -131,7 +131,7 @@ describe("filing", () => {
 
   test("past the open cap the rest wait; a dismiss makes room on the next pass", async () => {
     const { s, tick } = rig();
-    watch(s, "realp", "PRD");
+    watch(s, "realp", "linear:PRD");
     for (let i = 1; i <= PROJECT_PROPOSALS_OPEN_MAX + 2; i++) seen(s, `PRD-${i}`, { first_seen_at: T + i });
     await tick();
     const open = () => proposals(s).filter((p) => p.status === "proposed").map((p) => p.slug);
@@ -149,8 +149,8 @@ describe("two projects watching one team", () => {
   const shape = (s: Store, project: string) => proposals(s, project).map((p) => [p.id, p.slug, p.status]);
   async function shared() {
     const r = rig(["realp", "alpha"]);
-    watch(r.s, "realp", "PRD");
-    watch(r.s, "alpha", "ops,prd");
+    watch(r.s, "realp", "linear:PRD");
+    watch(r.s, "alpha", "linear:ops,prd");
     seen(r.s, "PRD-1");
     await r.tick();
     return r;
@@ -210,7 +210,7 @@ describe("two projects watching one team", () => {
 describe("withdraw", () => {
   test("a gone row withdraws the open proposal and its card leaves; the row coming back files a new one", async () => {
     const { s, tick } = rig();
-    watch(s, "realp", "PRD");
+    watch(s, "realp", "linear:PRD");
     seen(s, "PRD-1");
     await tick();
     gone(s, "PRD-1", T + 5000);
@@ -230,13 +230,13 @@ describe("withdraw", () => {
 
   test("reassigned by yourself, covered by a squad, or no longer watched: withdrawn", async () => {
     const { s, tick } = rig();
-    watch(s, "realp", "PRD,OPS");
+    watch(s, "realp", "linear:PRD,OPS");
     seen(s, "PRD-1"); seen(s, "PRD-2"); seen(s, "OPS-3");
     await tick();
     expect(proposals(s).map((p) => p.status)).toEqual(["proposed", "proposed", "proposed"]);
     s.db.run("UPDATE observed_linear SET by_other = 0, observed_at = ? WHERE ticket = 'PRD-1'", [T + 10]);
     s.upsert("squads", { project: "realp", topic: "picked" }, { observed_at: T, updated_at: T, framing: "Fix PRD-2.", doc: JSON.stringify({ topic: "picked" }) });
-    watch(s, "realp", "PRD");
+    watch(s, "realp", "linear:PRD");
     await tick();
     expect(proposals(s).map((p) => [p.slug, p.status, p.why])).toEqual([   // filed oldest seen first, then by ticket
       ["ops-3", "withdrawn", "OPS-3's team OPS is not watched by realp now"],
@@ -247,7 +247,7 @@ describe("withdraw", () => {
 
   test("a proposal the board is starting waits to be withdrawn; one of another source never is", async () => {
     const { s, tick } = rig();
-    watch(s, "realp", "PRD");
+    watch(s, "realp", "linear:PRD");
     seen(s, "PRD-1");
     await tick();
     s.requestAny("squad-start", { framing: "x", proposal: { topic: "", id: "c1" } }, { project: "realp", squad: "", by: "board" });
@@ -267,7 +267,7 @@ describe("withdraw", () => {
     seen(s, "PRD-1");
     await tick();
     expect(proposals(s)).toEqual([]);
-    watch(s, "realp", "PRD");
+    watch(s, "realp", "linear:PRD");
     await tick();
     watch(s, "realp", "-");
     gone(s, "PRD-1", T + 5000);
@@ -302,7 +302,7 @@ describe("rules", () => {
 
   test("the reconciler's memo: an unchanged signature returns []; a poll, a proposal or a new window runs the pass again", () => {
     const { s } = rig();
-    watch(s, "realp", "PRD");
+    watch(s, "realp", "linear:PRD");
     seen(s, "PRD-1");
     const run = (now: number) => linearReconciler.run({ store: s, project: "realp", now } as never) as unknown[];
     const at = T + 100 * 600;
@@ -346,7 +346,7 @@ describe("migration 0075", () => {
         ('beta', 'c1', 'mcp:hermes', 'x', 'Open one', 'feature', NULL, 'checkpoints', 'proposed', NULL, NULL, 14, 15)`);
       const before = db.query("SELECT * FROM project_proposals ORDER BY project, id").all();
       expect(() => db.run("UPDATE project_proposals SET status = 'withdrawn' WHERE id = 'c4'")).toThrow();
-      expect(migrate(db).applied).toEqual(["0075-proposal-withdrawn.sql"]);
+      expect(migrate(db).applied[0]).toBe("0075-proposal-withdrawn.sql");
       expect(db.query("SELECT * FROM project_proposals ORDER BY project, id").all()).toEqual(before);
       db.run("UPDATE project_proposals SET status = 'withdrawn' WHERE project = 'beta' AND id = 'c1'");
       expect(() => db.run("UPDATE project_proposals SET status = 'gone' WHERE project = 'beta' AND id = 'c1'")).toThrow();

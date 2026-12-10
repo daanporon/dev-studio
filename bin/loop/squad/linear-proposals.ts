@@ -2,7 +2,8 @@
 // (linear-watch U2), read from the rows observers/linear-watch.ts keeps in observed_linear. The reconciler
 // (reconcilers/linear-proposals.ts) turns these into actions; the fulfiller (fulfil/linear-proposals.ts) checks them
 // again when it acts and files or withdraws the proposal (squad/project-proposals.ts, `from` = `linear`).
-//   watches(watching, project, team)   whether the project's `linear_watch` names the team
+//   watchers(store)                    the Linear teams each project watches for `assigned` (ticket-watch-config.ts)
+//   watches(watching, project, team)   whether the project's `ticket_watch` names the Linear team
 //   coverage(store) · covered(...)     what already covers a ticket
 //   linearBrief(row)                   the proposal's briefing
 //   linearActions(store, project)      the `linear.propose` and `linear.withdraw` actions the rows ask for now
@@ -10,7 +11,8 @@
 //
 // A ticket gets a proposal when its row has by_other 1, no gone_at, assigned_at at most 14 days before first_seen_at
 // (switching the watch on does not flood the board; a ticket held back by the cap or seen again later stays
-// eligible), and a team this project's `linear_watch` names (every project that names it gets its own proposal); and
+// eligible), and a Linear team this project's `ticket_watch` names while its `ticket_watch_events` has `assigned` (every
+// project that names it gets its own proposal); and
 // when nothing covers it for that project. Covered: it is the ticketOf of a unit of any project; a squad of that name
 // exists; a squad's framing names it; a squad doc's proposed_squads entry (any status) has the slug as topic or names it
 // in its framing; a project proposal of any project (any status but withdrawn) has the slug or names it. Two kinds of
@@ -25,7 +27,7 @@
 import type { Action } from "../core/plugins.ts";
 import type { Row, Store } from "../core/store.ts";
 import { ticketOf } from "../../tracker/tracker.ts";
-import { watchers } from "../observers/linear-watch.ts";
+import { watching as watchingFor } from "./ticket-watch-config.ts";
 import {
   LINEAR_FROM, PROJECT_PROPOSALS_OPEN_MAX, fileProjectProposal, projectProposal, proposalPending, withdrawProjectProposal, type ProjectProposal,
 } from "./project-proposals.ts";
@@ -40,7 +42,10 @@ export type Observed = {
   first_seen_at: number; seen_at: number; gone_at: number | null;
 };
 
-/** True when the project's `linear_watch` names the team. */
+/** The Linear teams of each project whose `ticket_watch_events` has `assigned`, by label. */
+export const watchers = (store: Store): Map<string, string[]> => watchingFor(store, "linear", "assigned");
+
+/** True when the project's `ticket_watch` names the Linear team. */
 export function watches(watching: Map<string, string[]>, project: string, team: string): boolean {
   return watching.get(project)?.includes(team.toUpperCase()) ?? false;
 }

@@ -5,13 +5,13 @@
 // proposal (episode its id). fulfil/linear-proposals.ts acts them.
 //
 // The pass reads every unit and squad to know what covers a ticket, so it runs only when its inputs may have moved:
-// observed_linear (a poll restamps observed_at), project_proposals, the projects' `linear_watch`, or a new
-// DS_LOOP_LINEAR_S window (a squad or unit that came to cover a ticket is seen by the next one).
+// observed_linear (a poll restamps observed_at), project_proposals, the projects' `ticket_watch` and
+// `ticket_watch_events`, or a new DS_LOOP_LINEAR_S window (a squad or unit that came to cover a ticket is seen by the
+// next one).
 import type { Reconciler } from "../core/plugins.ts";
 import type { Store } from "../core/store.ts";
 import { envInt } from "../core/tick.ts";
-import { watchers } from "../observers/linear-watch.ts";
-import { linearActions } from "../squad/linear-proposals.ts";
+import { linearActions, watchers } from "../squad/linear-proposals.ts";
 
 const seen = new WeakMap<Store, Map<string, string>>();
 

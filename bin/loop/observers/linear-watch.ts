@@ -1,6 +1,7 @@
 // linear-watch.ts — the Linear watch (linear-watch U1): the open Linear tickets assigned to the API key's user
-// (Linear's `viewer`, not tracker_assignee) in the teams any project's `linear_watch` names, into observed_linear
-// (migration 0074), with who assigned each one. Host scope: one read covers the union of every project's teams.
+// (Linear's `viewer`, not tracker_assignee) in the Linear teams any project's `ticket_watch` names, for projects whose
+// `ticket_watch_events` has `assigned` (squad/ticket-watch-config.ts), into observed_linear (migration 0074), with who
+// assigned each one. Host scope: one read covers the union of every project's teams.
 //
 // A read runs every DS_LOOP_LINEAR_S (600) seconds at most, through tracker/linear.ts's assigned() (its key file,
 // gql and timeout), and never blocks a tick for more than a moment: a slow answer is applied on the tick it lands
@@ -25,8 +26,7 @@ import { errOf, type Out } from "../io/orca.ts";
 import type { Observer, TickCtx } from "../core/plugins.ts";
 import type { Row, Store } from "../core/store.ts";
 import { envInt } from "../core/tick.ts";
-import { limitLine } from "../settings/limits.ts";
-import { isTestProject } from "../settings/projects.ts";
+import { watching } from "../squad/ticket-watch-config.ts";
 import { linear, type AssignedRead, type LinearOpts, type WatchedIssue } from "../../tracker/linear.ts";
 
 export const KIND = "linear-watch";
@@ -34,26 +34,6 @@ export const EPISODE = { project: "", subject: KIND, kind: KIND };
 const FAILS_TO_ALERT = 3;
 const DESCRIPTION_MAX = 8192;
 const interval = () => envInt("DS_LOOP_LINEAR_S", 600);
-
-// A Linear team key: letters first, then letters and digits (PRD, OPS2).
-const TEAM_KEY = /^[A-Za-z][A-Za-z0-9]*$/;
-
-/** The team keys of one `linear_watch` value, upper case; none for `-` or unset. */
-export function parseTeams(v: string | null): string[] {
-  if (!v || v.trim() === "-") return [];
-  return [...new Set(v.split(",").map((t) => t.trim().toUpperCase()).filter((t) => TEAM_KEY.test(t)))];
-}
-
-/** The projects that watch a Linear team, with their teams, by label. */
-export function watchers(store: Store): Map<string, string[]> {
-  const out = new Map<string, string[]>();
-  for (const { label } of store.db.query("SELECT label FROM projects ORDER BY label").all() as { label: string }[]) {
-    if (isTestProject(label)) continue;
-    const teams = parseTeams(limitLine(store, label, "linear_watch"));
-    if (teams.length) out.set(label, teams);
-  }
-  return out;
-}
 
 export type Assigner = { by: string | null; at: number | null; byOther: boolean };
 
@@ -170,7 +150,7 @@ export function linearWatchObserver(opts: Opts = {}): Observer {
       const { store, now } = ctx;
       if (flight && !flight.done) return;
       if (flight) return settle(store, now);
-      const w = watchers(store);
+      const w = watching(store, "linear", "assigned");
       if (!w.size) {
         markAllGone(store, now);
         await recover(store, now);
