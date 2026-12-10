@@ -20,7 +20,7 @@
 //     group already stopped after it was registered, is `skipped`; each other group is one `expose.stop`
 //     action (fulfil/expose-stop.ts), subject and episode `expose-stop:<lowest id>`,
 //   - raises one Studio alert per failed, timed-out or lost group, unless there was nothing to stop (every entry ended
-//     `down`, or the stop said "No such process") and none of its ports listens.
+//     `down`, or the stop said only "No such process") and none of its ports listens.
 // side-loop-host u8b, an owner on a side host: main cannot look at its folder, so `worktree-removed` comes from main's
 // `worktrees (host, path)` row (gone_at), never existsSync. Its group's action names the host (the fulfiller runs it
 // there as a host job); while the host is unreachable the group is held (no action), and once the host is gone or
@@ -102,12 +102,18 @@ function listening(store: Store, project: string): Set<number> {
   return out;
 }
 
+// Did the stop say only that its processes were already gone? Any other line may be a step that failed.
+function onlyNoProcess(tail: string): boolean {
+  const lines = tail.split("\n").filter((l) => l.trim());
+  return lines.length > 0 && lines.every((l) => /no such process/i.test(l));
+}
+
 // Was there nothing to stop? Either the probe saw the stack down before the stop ran (every entry ended `down`),
-// or the stop failed with "No such process"; in both cases only when none of the group's ports listens. A lost
+// or the stop failed saying only "No such process"; in both cases only when none of the group's ports listens. A lost
 // stop always alerts, and so does a timed-out one unless the group ended `down`.
 function nothingToStop(store: Store, project: string, group: Row[]): boolean {
   if (group.some((x) => x.stop_state === "lost")) return false;
-  const noProcess = group.every((x) => x.stop_state === "failed" && /no such process/i.test(String(stopResult(x).tail ?? "")));
+  const noProcess = group.every((x) => x.stop_state === "failed" && onlyNoProcess(String(stopResult(x).tail ?? "")));
   if (!noProcess && group.some((x) => x.gone_why !== "down")) return false;
   const live = listening(store, project);
   return !groupPorts(group).some((p) => live.has(p));

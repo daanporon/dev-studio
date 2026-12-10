@@ -228,6 +228,12 @@ test("'No such process' with a port of the group still listening raises a card",
   expect(alerts(f.run(1_002))).toHaveLength(1);
 });
 
+test("'No such process' beside another error raises a card", async () => {
+  const f = fixture();
+  await stopped(f, "echo 'kill: (4242) - No such process' >&2; echo 'compose down failed' >&2; exit 1");
+  expect(alerts(f.run(1_002))).toHaveLength(1);
+});
+
 test("a lost or timed-out stop still raises a card when its output says 'No such process'", async () => {
   for (const state of ["lost", "timeout"]) {
     const f = fixture();
