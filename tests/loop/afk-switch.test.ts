@@ -8,7 +8,7 @@ import { LoopActuator, type Fulfiller } from "../../bin/loop/core/actuator.ts";
 import { DIRS, load, type Reconciler } from "../../bin/loop/core/plugins.ts";
 import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
 import { Loop } from "../../bin/loop/core/tick.ts";
-import { afkOthers } from "../../bin/loop/squad/afk.ts";
+import { afkOthers, recordDecision } from "../../bin/loop/squad/afk.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const DAY = 86400, HOUR = 3600;
@@ -162,7 +162,9 @@ test("ds afk all: every project gets the same end and note, one already on keeps
     ({ project, started_at: project === "r" ? T : T + 60, until_at: T + 60 + 3 * DAY, note: "trip", ended_at: null, ended_by: null })));
   expect(f.ds(["afk", "q", "off"], T + 90).code).toBe(0);
   expect([afkOthers(f.store, "p", T + 100), afkOthers(f.store, "q", T + 100), afkOthers(f.store, "p", T + 4 * DAY)]).toEqual([1, 2, 0]);   // board.json afk.others
-  expect(f.ds(["afk", "all", "off"], T + 120).out).toBe("p: AFK: off\nq: AFK: off\nr: AFK: off");
+  f.store.upsert("units", { project: "q", squad: "one", slug: "u1" }, { status: "dispatched", observed_at: T, updated_at: T });
+  recordDecision(f.store, { project: "q", squad: "one", question: "q-x", seq: null, asker: "thinker", risk: "medium", why: "a test", unit: "u1" }, T + 100);
+  expect(f.ds(["afk", "all", "off"], T + 120).out).toBe("p: AFK: off\nq: AFK: off\nr: AFK: off\nmerge held: q/one/u1 — waits on q-x (medium, not kept)");
   expect(byProject(f).map((s) => [s.project, s.ended_at, s.ended_by])).toEqual([["p", T + 120, "off"], ["q", T + 90, "off"], ["r", T + 120, "off"]]);
 });
 

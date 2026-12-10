@@ -52,15 +52,19 @@ export async function run(args: string[]): Promise<number> {
       else if (o) afkOn(s, project, o, at);
       else afkOff(s, project, "ds", at);
     } else if (!all) knownProject(s, project);
+    // afk-merge-hold: the units whose merge waits on a decision, also after AFK ended (a Lead checks before a hand merge).
+    const held = (p: string, prefix: string) => {
+      for (const h of heldUnits(s, p)) process.stdout.write(`merge held: ${prefix}${h.squad}/${h.slug} — waits on ${h.why}\n`);
+    };
     if (all) {
       const ps = afkProjects(s);
       for (const p of ps) process.stdout.write(`${p}: ${afkLine(s, p, at) || "AFK: off"}\n`);
+      for (const p of ps) held(p, `${p}/`);
       if (!ps.length) process.stdout.write("no projects\n");
       return 0;
     }
     process.stdout.write(`${afkLine(s, project, at) || "AFK: off"}\n`);
-    // afk-merge-hold: the units whose merge waits on a decision, also after AFK ended (a Lead checks before a hand merge).
-    for (const h of heldUnits(s, project)) process.stdout.write(`merge held: ${h.squad}/${h.slug} — waits on ${h.why}\n`);
+    held(project, "");
     return 0;
   } catch (e) {
     if (!(e instanceof AfkError)) throw e;
