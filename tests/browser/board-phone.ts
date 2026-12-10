@@ -153,6 +153,15 @@ const longQuestion = (choices: boolean, turns = 0): Open => async (p) => {
   });
   return (await openChatOf("builder-platform")(p)) && (await openCard(p));
 };
+// A working member with one waiting chat (set on the api/chat reply): Send now under it, and a plain Send button.
+const openSendNow: Open = async (p) => {
+  await p.route("**/api/chat?*", async (r: any) => {
+    const res = await r.fetch(), j = await res.json();
+    Object.assign(j, { working: true, live_ok: true, sends: [{ id: 900001, text: "a message still waiting", at: Math.floor(Date.now() / 1000), state: "queued", why: "busy: working", failing: false, now: false, live: false, last: true, all: false, age_s: 20, gives_up_at: null }] });
+    await r.fulfill({ response: res, json: j });
+  });
+  return openChat(p);
+};
 // The long card at its open size, then ⤢: the body scrolls on its own, ✕ and Send stay on screen, and ⤢ fills the panel.
 const LONG_CARD = `(() => { const q = (s) => document.querySelector(".chat " + s) || document.querySelector(".mbox.chat" + s), bad = [];
   const box = document.querySelector(".mbox.chat"), body = box.querySelector(".chat-dbody"), dock = box.querySelector(".chat-dock"), wrap = box.querySelector(".chat-wrap");
@@ -186,7 +195,7 @@ const CHAT_CHECK = (want: string) => `((want) => { const q = (s) => document.que
   const card = q(".chat-card"), vis = (e) => e && e.getBoundingClientRect().width > 0;
   if (!card) bad.push("no .chat-card"); else {
     const kids = [...card.querySelectorAll("button:not(.chat-scrtog)")].map((b) => b.className.replace(/btn |chat-round /g, "").trim());
-    const okKids = want === "long" || want === "long-menu" || want === "working" || want === "menu" || want === "screen" || want === "question" ? ["chat-attach", "chat-stop", "chat-send pri"] : ["chat-attach", "chat-send pri"];
+    const okKids = want === "long" || want === "long-menu" || want === "working" || want === "menu" || want === "screen" || want === "question" || want === "send-now" ? ["chat-attach", "chat-stop", "chat-send pri"] : ["chat-attach", "chat-send pri"];
     if (JSON.stringify(kids.map((k) => k.replace("pri chat-send", "chat-send pri"))) !== JSON.stringify(okKids)) bad.push("card buttons " + kids);
     const r = card.getBoundingClientRect(); if (r.height > 200) bad.push("card is " + Math.round(r.height) + " px tall");
     if (parseFloat(getComputedStyle(card).borderTopLeftRadius) < 16) bad.push("card radius");
@@ -208,8 +217,13 @@ const CHAT_CHECK = (want: string) => `((want) => { const q = (s) => document.que
       for (const it of m.querySelectorAll(".chat-mi")) { const x = it.getBoundingClientRect(), l = it.querySelector(".chat-swlabel"); if (x.height < 44) bad.push("menu row " + Math.round(x.height) + " px tall"); if (x.right > b.right + 1 || l.getBoundingClientRect().right > x.right + 1) bad.push("menu row sticks out: " + l.textContent); if (l.scrollWidth > l.clientWidth && getComputedStyle(l).textOverflow !== "ellipsis") bad.push("cut without an ellipsis: " + l.textContent); }
     }
   }
+  if (want === "send-now") {
+    const now = q(".chat-turn .chat-ctl .chat-now"), send = q(".chat-send");
+    if (!vis(now) || now.textContent !== "Send now") bad.push("no Send now under the waiting chat");
+    if (!send || send.getAttribute("aria-label") !== "Send" || send.textContent !== "↑") bad.push("the Send button does not read Send");
+  }
   // chat-view-switcher U1: Screen sits in .chat-row, never in the header and never as a row of its own.
-  if (want !== "working" && !scr) bad.push("Screen toggle is not in .chat-row");
+  if (want !== "working" && want !== "send-now" && !scr) bad.push("Screen toggle is not in .chat-row");
   if (q(".mhd .chat-scrtog, .mhd .chat-scr, .mhd .chat-seg")) bad.push("a view switch is in the header");
   if (scr) { const a = q(".chat-row .chat-attach").getBoundingClientRect(), t = scr.getBoundingClientRect(); if (Math.abs((a.top + a.bottom) - (t.top + t.bottom)) > 4) bad.push("Screen toggle is on a row of its own"); }
   // mobile-chat-close-hidden U1: on a phone the header is one row with ✕ on screen and never overflows.
@@ -226,6 +240,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   { name: "question", strict: true, open: (p) => click(p, ".qrow, .qnote") },
   { name: "chat", strict: true, open: async (p) => (await click(p, ".qrow, .qnote")) && (await click(p, ".modal .chat-btn")) },
   { name: "chat-working", strict: true, chat: "working", open: openChat },
+  { name: "chat-send-now", strict: true, chat: "send-now", open: openSendNow },
   { name: "chat-idle", strict: true, chat: "idle", open: openChatOf("tester") },
   // On this page the card must already be folded; a base page that opened it is folded for the 1280 comparison.
   { name: "chat-menu", strict: true, chat: "menu", open: async (p, base) => { if (!(await openChatOf("builder-platform")(p))) return false; if (base) await click(p, ".chat-dfold"); return true; } },
