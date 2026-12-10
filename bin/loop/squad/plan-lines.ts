@@ -75,6 +75,34 @@ export function parsePlanLine(n: number, line: string): PlanUnit {
   return { n, id, title, deps: ids, ext, tier: tw, held: f.held || /\(held\)/i.test(f.tier), blocks: bids, lane, laneRule, text: {} };
 }
 
+// A unit's text is its block: the lines after the unit line up to the next unit line, a heading or `---`.
+// A label may be indented, flush or a bullet, bold or plain (`  Done: x`, `Done: x`, `- **Done:** x`, `**Done:** x`).
+// What/Goal/What it does fill about (the first wins), Done and Check fill theirs, every Link adds to links (URLs
+// split on spaces or commas; anything else refuses the plan); any other label ends the current one and is not stored. A label's continuation lines run until a blank line, another label or bullet.
+const LABEL = /^\s*(?:[-*]\s+)?(?:\*\*)?([A-Z][A-Za-z0-9\/-]*(?: [A-Za-z0-9\/-]+){0,5}?)(?::\*\*|\*\*:|:)\s?(.*)$/;
+export function unitParts(lines: string[], at: number, onLink: (line: number, text: string) => void = () => {}): Record<string, string[]> {
+  const parts: Record<string, string[]> = {};
+  let cur: string | null = null;
+  for (let i = at + 1; i < lines.length; i++) {
+    const l = lines[i];
+    if (UNIT_LINE.test(l) || /^#{1,6}\s/.test(l) || /^\s*---+\s*$/.test(l)) break;
+    if (l.trim() === "") { cur = null; continue; }
+    const m = l.match(LABEL);
+    if (m) {
+      const k = m[1].toLowerCase();
+      const key = k === "what" || k === "goal" || k === "what it does" ? "what" : k === "done" || k === "check" || k === "link" ? k : null;
+      if (key === null || (key === "what" && parts.what)) { cur = null; continue; }
+      cur = key;
+      const rest = m[2].replace(/^\*\*\s*/, "");
+      if (cur === "link") onLink(i + 1, rest);
+      else (parts[cur] ??= []).push(rest);
+    } else if (/^\s*[-*]\s+/.test(l)) cur = null;
+    else if (cur === "link") onLink(i + 1, l);
+    else if (cur) parts[cur].push(l);
+  }
+  return parts;
+}
+
 // {steps, hard, start_now} counted from a plan's unit lines; null when there are none or any line does not parse.
 // start_now = units with no deps that are not held (the ready-units rule).
 export function planUnitFacts(text: string): { steps: number; hard: number; start_now: number } | null {
