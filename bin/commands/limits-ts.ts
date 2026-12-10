@@ -9,6 +9,7 @@ import { isHostKey } from "../lib/host-settings.ts";
 import { backendChangeNote, rm, set } from "../loop/settings/settings.ts";
 import { PROVIDER_SETTINGS } from "../backend/registry.ts";
 import { changeSettings } from "../loop/settings/settings-migrate.ts";
+import { EVENTS_HINT, WATCH_HINT } from "../loop/squad/ticket-watch-config.ts";
 
 export const help = `show [--json] [<project>] | set <project> <key> <value> | rm <project> <key> — view or set the limits (limits.sh)`;
 
@@ -47,7 +48,7 @@ export async function run(argv: string[]): Promise<number> {
     if (json) {
       const limits = rows.map(({ key, comment }) => {
         const [value, source] = limitSrc(label, key);
-        const hint = key === "ticket_url" ? "https://tracker.example/issue/{id}, or -" : key === "tracker_assignee" ? "a Linear email or display name, or -" : key === "linear_watch" ? "Linear team keys, comma-separated, e.g. PRD or PRD,OPS, or -" : key === "briefing_time" || key === "review_time" ? "off or HH:MM (24h), e.g. 08:30" : key === "briefing_days" || key === "review_days" ? "daily, mon-fri, or mon,wed,fri" : null;
+        const hint = key === "ticket_url" ? "https://tracker.example/issue/{id}, or -" : key === "tracker_assignee" ? "a Linear email or display name, or -" : key === "ticket_watch" ? WATCH_HINT : key === "ticket_watch_events" ? EVENTS_HINT : key === "briefing_time" || key === "review_time" ? "off or HH:MM (24h), e.g. 08:30" : key === "briefing_days" || key === "review_days" ? "daily, mon-fri, or mon,wed,fri" : null;
         return { key, value, source, env: limitEnvName(key), comment, allowed: allowedFor(key), hint, host: isHostKey(key),
           list: key === "expected_checks" || key === "review_risk_paths" || key === "review_skip_lenses" };
       });
