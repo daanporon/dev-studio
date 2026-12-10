@@ -6,6 +6,7 @@
 # `pgrep … | xargs kill`). Allowed: `kill <pid>`, `kill %job`, `kill -l`, plain
 # `ps`/`grep`/`echo` (even mentioning pkill), and anything where pkill only appears
 # inside a quoted string. The reason names the safe replacement: `ds stop-mine`.
+# The same port also blocks skipping git hooks and moving the host checkout (~/.dev-studio).
 #
 # Reads the Claude hook JSON from stdin, exits 2 with the reason on stderr to block,
 # exits 0 (silent) to allow — and always exits 0 when the input is not a Bash
