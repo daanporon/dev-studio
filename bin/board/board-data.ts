@@ -62,7 +62,7 @@ import { effective, memberKey, paused, projection } from "../loop/pause/pause.ts
 import { laneNow, placeOf, queue, seatable, seats, unblockFirst, unlocksOf, type Unlocks } from "../loop/capacity/slot.ts";
 import { brakeView } from "../loop/capacity/pick.ts";
 import { focusSquad, focusValue, NO_FOCUS } from "../loop/squad/focus.ts";
-import { afkSpell } from "../loop/squad/afk.ts";
+import { afkOthers, afkSpell } from "../loop/squad/afk.ts";
 import { awayViews } from "./away-view.ts";
 import { threadCard } from "../loop/squad/pr-ready.ts";
 import { flowLine, flowOf, type FlowEvent, type FlowPick, type FlowReview, type FlowUnit } from "./flow.ts";
@@ -2882,11 +2882,12 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
 }
 
 // A project board's AFK switch (afk-switch): none on the all-projects board, or on a loop.db an older loop has not migrated.
-function afkView(db: Db | null, label: string): { on: boolean; since: number | null; until: number | null; note: string } | null {
+// `others`: how many other projects are AFK, so I'm back asks This project / All projects only then (afk-all-projects).
+function afkView(db: Db | null, label: string): { on: boolean; since: number | null; until: number | null; note: string; others: number } | null {
   if (!db || !label) return null;
   try {
-    const sp = afkSpell(db.s, label, NOW());
-    return { on: !!sp, since: sp?.started_at ?? null, until: sp?.until_at ?? null, note: sp?.note ?? "" };
+    const at = NOW(), sp = afkSpell(db.s, label, at);
+    return { on: !!sp, since: sp?.started_at ?? null, until: sp?.until_at ?? null, note: sp?.note ?? "", others: afkOthers(db.s, label, at) };
   } catch { return null; }
 }
 

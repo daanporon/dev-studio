@@ -8,6 +8,7 @@ import { LoopActuator, type Fulfiller } from "../../bin/loop/core/actuator.ts";
 import { DIRS, load, type Reconciler } from "../../bin/loop/core/plugins.ts";
 import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
 import { Loop } from "../../bin/loop/core/tick.ts";
+import { afkOthers } from "../../bin/loop/squad/afk.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const DAY = 86400, HOUR = 3600;
@@ -143,4 +144,57 @@ test("a Lead's and a Thinker's tick print one AFK line while it is on, a Builder
   expect(lines("thinker")).toEqual(["AFK: the operator is away with no end time (since Thu 2026-12-10 18:00) — note: one two"]);
   expect(lines("lead").length).toBe(1);
   expect(lines("builder-x")).toEqual([]);
+});
+
+// afk-all-projects: `all` is the same switch on every project, in one transaction, with no spell of its own.
+const byProject = (f: ReturnType<typeof setup>) =>
+  f.store.db.query("SELECT project, started_at, until_at, note, ended_at, ended_by FROM afk_spells ORDER BY project, id").all() as Row[];
+
+test("ds afk all: every project gets the same end and note, one already on keeps its spell; off ends them all", () => {
+  const f = setup();
+  for (const p of ["q", "r"]) f.store.upsert("projects", { label: p }, { observed_at: 1 });
+  expect(f.ds(["afk", "all"])).toMatchObject({ code: 0, out: "p: AFK: off\nq: AFK: off\nr: AFK: off" });
+  f.ds(["afk", "r", "on", "--for", "8h", "--note", "old"]);
+  const on = f.ds(["afk", "all", "on", "--for", "3d", "--note", "trip"], T + 60);
+  expect(on.code).toBe(0);
+  expect(on.out.split("\n")).toEqual(["p", "q", "r"].map((p) => `${p}: AFK: the operator is away until Sun 2026-12-13 18:01 — note: trip`));
+  expect(byProject(f)).toEqual(["p", "q", "r"].map((project) =>
+    ({ project, started_at: project === "r" ? T : T + 60, until_at: T + 60 + 3 * DAY, note: "trip", ended_at: null, ended_by: null })));
+  expect(f.ds(["afk", "q", "off"], T + 90).code).toBe(0);
+  expect([afkOthers(f.store, "p", T + 100), afkOthers(f.store, "q", T + 100), afkOthers(f.store, "p", T + 4 * DAY)]).toEqual([1, 2, 0]);   // board.json afk.others
+  expect(f.ds(["afk", "all", "off"], T + 120).out).toBe("p: AFK: off\nq: AFK: off\nr: AFK: off");
+  expect(byProject(f).map((s) => [s.project, s.ended_at, s.ended_by])).toEqual([["p", T + 120, "off"], ["q", T + 90, "off"], ["r", T + 120, "off"]]);
+});
+
+test("ds afk all: a past date, keeping one end or a squad role changes no project; 'all' is no project label", () => {
+  const f = setup();
+  f.store.upsert("projects", { label: "q" }, { observed_at: 1 });
+  f.ds(["afk", "q", "on", "--until", "back"]);
+  const before = byProject(f);
+  for (const bad of [["--until", "2026-12-01"], ["--until", "keep"], ["--for", "0h"]])
+    expect(f.ds(["afk", "all", "on", ...bad])).toMatchObject({ code: 2, out: "" });
+  for (const a of [["on"], ["off"]]) {
+    const r = f.ds(["afk", "all", ...a], T, { DS_MEMBER: "p/one/thinker" });
+    expect(r.code).toBe(2);
+    expect(r.err).toContain("squad role");
+  }
+  expect(byProject(f)).toEqual(before);
+  f.store.upsert("projects", { label: "all" }, { observed_at: 1 });   // a project that is called that is never switched by name
+  expect(f.ds(["afk", "all", "on", "--for", "1h"]).out.split("\n").map((l) => l.split(":")[0])).toEqual(["p", "q"]);
+  expect(byProject(f).map((s) => s.project)).toEqual(["p", "q"]);
+});
+
+test("the board's `afk` request with scope all switches every project, and a refused one none", async () => {
+  const f = setup(), tick = await f.loop();
+  f.store.upsert("projects", { label: "q" }, { observed_at: 1 });
+  const bad = f.store.request("afk", { on: true, until: "2026-12-01", scope: "all" }, { project: "p", by: "board" }).row.id;
+  await tick(T);
+  expect(JSON.parse(String(f.store.get("requests", { id: bad })!.result))).toMatchObject({ ok: false, error: expect.stringContaining("in the past") });
+  expect(byProject(f)).toEqual([]);
+  f.store.request("afk", { on: true, until: "back", note: "away", scope: "all" }, { project: "p", by: "board" });
+  await tick(T + 1);
+  expect(byProject(f).map((s) => [s.project, s.until_at, s.note, s.ended_at])).toEqual([["p", null, "away", null], ["q", null, "away", null]]);
+  f.store.request("afk", { on: false, scope: "all" }, { project: "p", by: "board" });
+  await tick(T + 2);
+  expect(byProject(f).map((s) => [s.project, s.ended_at])).toEqual([["p", T + 2], ["q", T + 2]]);
 });

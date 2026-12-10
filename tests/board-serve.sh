@@ -418,6 +418,8 @@ eq "afk: a foreign Origin is 403"    "$(post -H 'Origin: http://evil.example' -H
 eq "afk: a past date is 400"         "$(post -H "$O" -H "$CT" -d "{\"project\":\"$LBL\",\"on\":true,\"until\":\"2020-01-01\"}" "$AU")" "400"
 has "afk: ... and says why"          "$(cat "$TMP/post.out")" "in the past"
 eq "afk: an unknown project is 400"  "$(post -H "$O" -H "$CT" -d '{"project":"zznone","on":false}' "$AU")" "400"
+eq "afk: a scope other than project or all is 400" "$(post -H "$O" -H "$CT" -d "{\"project\":\"$LBL\",\"on\":false,\"scope\":\"some\"}" "$AU")" "400"
+eq "afk: all projects cannot keep one end" "$(post -H "$O" -H "$CT" -d "{\"project\":\"$LBL\",\"on\":true,\"until\":\"keep\",\"scope\":\"all\"}" "$AU")" "400"
 eq "afk: no refused POST wrote a row" "$(dbq "SELECT COUNT(*) AS n FROM requests WHERE kind = 'afk'" | jq '.[0].n')" "0"
 eq "afk: on is 202"                  "$(post -H "$O" -H "$CT" -d "{\"project\":\"$LBL\",\"on\":true,\"until\":\"back\",\"note\":\"ship it\"}" "$AU")" "202"
 ff

@@ -149,7 +149,7 @@ import { newestPerRole, reloadTargets } from "../loop/squad/reload-targets.ts";
 import { squadDoc } from "../loop/db/export-json.ts";
 import { archiveWarnings } from "../loop/squad/archive-warns.ts";
 import { skillsJson } from "./skills-data.ts";
-import { AfkError, afkUntil, decisionOf, knownProject } from "../loop/squad/afk.ts";
+import { ALL, AfkError, afkUntil, decisionOf, knownProject } from "../loop/squad/afk.ts";
 import { findKind } from "../lib/account-kinds/index.ts";
 import { moveProblem, reloginTarget } from "../loop/capacity/accounts.ts";
 import { reportedGrants } from "../loop/capacity/reset-expiry.ts";
@@ -839,21 +839,24 @@ async function afkReviewPost(req: Request) {
     return board(s, "afk-review", { squad, id, row, verdict, ...(verdict === "change" ? { text } : {}), by: "board" }, { project, squad });
   });
 }
-// POST /api/afk {project, on, for?, until?, note?}: the header's AFK switch. A time `ds afk` would refuse is a 400
-// here and files nothing; the loop's `afk` request does the switching (fulfil/afk.ts).
+// POST /api/afk {project, on, for?, until?, note?, scope?}: the header's AFK switch; scope `all` switches every project
+// (afk-all-projects). A time `ds afk` would refuse is a 400 here and files nothing; the loop's `afk` request does the
+// switching (fulfil/afk.ts).
 async function afkPost(req: Request) {
   const pr = await readPost(req);
   if ("r" in pr) return pr.r;
-  const { project, on, for: span, until, note } = pr.b;
+  const { project, on, for: span, until, note, scope } = pr.b;
   if (!NAME.test(project ?? "") || typeof on !== "boolean") return json(400, { error: "need project and on" });
   if ([span, until, note].some((v) => v !== undefined && typeof v !== "string")) return json(400, { error: "for, until and note are text" });
+  if (scope !== undefined && scope !== "project" && scope !== "all") return json(400, { error: "scope is project or all" });
   if ((note?.length ?? 0) > 500) return json(400, { error: "the note is at most 500 characters" });
+  const all = scope === "all";
   return write((s) => {
     try {
       knownProject(s, project);
-      if (on) afkUntil(s, project, { for: span, until }, now());
+      if (on) afkUntil(s, all ? ALL : project, { for: span, until }, now());
     } catch (e) { if (e instanceof AfkError) no(400, e.message); throw e; }
-    return board(s, "afk", { on, ...(on ? { for: span, until, note } : {}), by: "board" }, { project });
+    return board(s, "afk", { on, ...(on ? { for: span, until, note } : {}), ...(all ? { scope } : {}), by: "board" }, { project });
   });
 }
 

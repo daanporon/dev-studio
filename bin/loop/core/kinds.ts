@@ -70,8 +70,9 @@ export const REQUESTS = {
   "feedback-restore": obj({ note: num, ...THROUGH }),
   // dev-studio-self-improvement-loop U3: a hand start of a self-review round (fulfil/review-start.ts).
   "review-start": obj({ by: opt(str), ...THROUGH }),
-  // afk-switch: the operator's AFK switch from the board (fulfil/afk.ts). `for` and `until` as `ds afk` takes them.
-  afk: obj({ on: bool, for: opt(str), until: opt(str), note: opt(str), by: opt(str), ...THROUGH }),
+  // afk-switch: the operator's AFK switch from the board (fulfil/afk.ts). `for` and `until` as `ds afk` takes them;
+  // scope `all` switches every project (afk-all-projects), absent or `project` the request's own.
+  afk: obj({ on: bool, for: opt(str), until: opt(str), note: opt(str), by: opt(str), scope: opt(lit("project", "all")), ...THROUGH }),
   // afk-decide: the board's Keep or Change on one AFK decision (fulfil/afk-review.ts), as `ds afk keep|change` take them.
   "afk-review": obj({ squad: str, id: str, row: num, verdict: lit("keep", "change"), text: opt(str), by: opt(str), ...THROUGH }),
   "finish-unit": replay,
