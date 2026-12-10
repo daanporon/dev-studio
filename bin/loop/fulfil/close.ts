@@ -27,8 +27,8 @@ import { isCancel, reality } from "../core/decide.ts";
 import { view } from "../squad/member-state.ts";
 import { closeBusy } from "../squad/close-busy.ts";
 import { actionBlock, removalStep } from "../pause/pause.ts";
-import { closeTidy } from "../io/tidy.ts";
-import { removalHold } from "../squad/exposed.ts";
+import { closeTidy, COMMITS_MAX, fetchTarget, leftoverCheck } from "../io/tidy.ts";
+import { removalHold, squadEnd } from "../squad/exposed.ts";
 import { probeOn, rescueOn } from "../../link/host-jobs.ts";
 import type { Row, Store } from "../core/store.ts";
 import type { Action } from "../core/plugins.ts";
@@ -80,6 +80,15 @@ function suspendPrune(store: Store, r: Row, at: number, result: string, extra: R
   if (r.role === "lead") store.db.run("UPDATE squads SET lead_wt = NULL WHERE project = ? AND topic = ? AND lead_wt = ?", [String(r.project), String(r.squad), String(r.wt)]);
 }
 
+// Do the unpushed commits hold nothing: no file changed, or only files already equal to main? A failed or
+// incomplete check says no, so the card is raised.
+async function commitsHoldNothing(path: string, unpushed: number): Promise<boolean> {
+  if (unpushed > COMMITS_MAX) return false;
+  await fetchTarget(path);
+  const left = await leftoverCheck(path);
+  return left != null && left.commits.length === 0;
+}
+
 // Record a leftover the way close-role.sh did: an entry in the squad doc's leftovers, so
 // lifecycle step 1d keeps trying to remove it once provably safe.
 function recordLeftover(store: Store, r: Row, wt: string, path: string, branch: string, reason: string, files: string[], n: number, unpushed: number, extra: Rescue = {}): void {
@@ -96,7 +105,7 @@ function recordLeftover(store: Store, r: Row, wt: string, path: string, branch: 
 // ds-feedback-triage-plan U5: a unit's Builder retired with work its PR does not hold (uncommitted files or commits on
 // no remote) gets a card and a message to the Lead, not only the board's leftover line: the Lead decides whether the
 // work goes in a follow-up unit. The worktree stays (the leftover above); the card (kind `work_left`) clears once the
-// leftover is gone from the squad doc (alerts.ts alertGone).
+// leftover is gone from the squad doc (alerts.ts alertGone). Nothing is raised while the squad is being archived.
 export const WORK_LEFT = "work_left";
 async function workLeft(x: Exec, r: Row, wt: string, path: string, branch: string, files: string[], dirty: number, unpushed: number): Promise<void> {
   const { store, now: at } = x, project = String(r.project), squad = String(r.squad);
@@ -164,7 +173,9 @@ async function remove(a: Action, x: Exec, r: Row): Promise<Result> {
     if (dirty > 0 || unpushed > 0) {
       const reason = `kept: ${dirty} uncommitted, ${unpushed} unpushed`;
       recordLeftover(store, r, wt, path, branch || "unknown", tidied ? `${reason} (after cleanup_on_close)` : reason, files, dirty, unpushed, extra);
-      await workLeft(x, r, wt, path, branch, files, dirty, unpushed);
+      // A side host's folder cannot be compared with main from here: it keeps its card.
+      const quiet = squadEnd(store, String(r.project), String(r.squad)) === "squad-closed" || (!side && !dirty && await commitsHoldNothing(path, unpushed));
+      if (!quiet) await workLeft(x, r, wt, path, branch, files, dirty, unpushed);
       finish("leftover kept");
       return { done: true, result: dirty > 0 ? "left: dirty" : "left: unpushed" };
     }
