@@ -11,7 +11,7 @@
 // does not know. Both functions read the same per-squad set, so they always agree.
 import type { Row, Store } from "../core/store.ts";
 import { ticketOf } from "../../tracker/tracker.ts";
-import { namesTicket } from "./linear-proposals.ts";
+import { namesTicket } from "./ticket-proposals.ts";
 
 export type Covering = { project: string; squad: string };
 

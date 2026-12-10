@@ -1,7 +1,7 @@
 // project-proposals.ts — a proposal that belongs to the project, not to a squad (squad-proposal-handoff U10): a
 // `project_proposals` row (migration 0071). Its ref is {topic: "", id}. Its source (`from`) is an MCP client, which has
 // no squad doc (`mcp:<client>`), a role of a squad in another project (`squad:<project>/<topic>:<role>`, proposal-home U2),
-// or the loop's Linear watch (`linear`, linear-watch U2: squad/linear-proposals.ts files and withdraws those).
+// or the loop's Linear watch (`linear`, linear-watch U2: squad/ticket-proposals.ts files and withdraws those).
 //   fileProjectProposal(store, project, fields, from)   file one, or replace the source's open one with the same slug
 //   proposalTarget(db, own, repo, named)                 the project a role's propose-squad belongs to, or null: its own squad
 //   squadSource(from) · proposerName(from)               a squad source's parts · the source as the cards name it
@@ -170,7 +170,7 @@ export function dismissProjectProposal(store: Store, project: string, id: string
   });
 }
 
-// The loop takes back an open proposal whose reason went away (the Linear watch, squad/linear-proposals.ts): its card
+// The loop takes back an open proposal whose reason went away (the Linear watch, squad/ticket-proposals.ts): its card
 // leaves the board. Refused while the board's Start or Dismiss for it waits on the loop, and for one no longer open.
 export function withdrawProjectProposal(store: Store, project: string, id: string, why: string): { error: string } | { withdrawn: true } {
   return store.tx(() => {

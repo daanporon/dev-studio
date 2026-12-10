@@ -802,6 +802,9 @@ means that board never proposes it again. When the ticket is reassigned, closed 
 leaves the board by itself, and comes back if the ticket is assigned to you again. A project has at most 10 open
 proposals from Linear; the rest wait for room.
 
+If the read fails three times in a row (a missing key file, Linear down), each watching project gets a **Ticket watch
+failed** card that says why; tickets keep what the last good read saw, and the card clears on the next good read.
+
 When two or more projects watch the same team, each of them gets the proposal. **Dismiss** is per board: the other
 boards keep theirs. **Start…** on one board takes the proposal off the others at their next check (within 10
 minutes), because a squad now carries the ticket. A ticket dismissed on every board that watches it does not come
