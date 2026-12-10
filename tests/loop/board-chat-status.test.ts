@@ -220,3 +220,21 @@ test("a bar still too wide folds accounts into +N, ok ones first; +N opens the t
     expect(t.r.errors).toEqual([]);
   } finally { await t.close(); }
 });
+
+test("an account with no 5-hour limit shows only the 7-day slot", async () => {
+  const limits = (...windows: string[]) => ({ state: "reported", limits: windows.map((window) => ({ id: window, label: window, window, used_pct: 4, resets_at: null })) });
+  const none = { session_pct: null, session_reset: null, weekly_pct: 4 };
+  const t = await open({ accounts: [account("ultra", { ...none, limits: limits("weekly") }), account("cx", { ...none, agent: "codex", limits: limits("weekly") }),
+    account("max", { limits: limits("session", "weekly") }), account("quiet", { ...none, limits: { state: "not_reported" } })] });
+  try {
+    const slots = (name: string) => [...t.chip(name).querySelectorAll(".sb-slot")].map((x: any) => t.text(x));
+    for (const name of ["ultra@", "cx@"]) {
+      expect(slots(name)).toEqual(["7d96%"]);
+      expect(t.chip(name).getAttribute("title")).toContain("5-hour: no limit\n7-day: 96% left");
+    }
+    expect(slots("max@")).toEqual(["5h80%", "7d60%"]);
+    expect(slots("quiet@")).toEqual(["5h—", "7d96%"]);
+    await t.resize(1200, [1300, 1100, 900, 700, 500]);
+    expect(slots("ultra@")).toEqual(["7d96%"]);
+  } finally { await t.close(); }
+});
