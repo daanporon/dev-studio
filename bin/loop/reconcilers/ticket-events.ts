@@ -6,8 +6,8 @@
 //              ticket_watch names the event's source and whose ticket_watch_events has `comments` (a
 //              comment, or a mention in one) or `mentions` (a mention): its newest Thinker not gone or closed (a suspended
 //              one too, so the message waits for it), else its Lead.
-//              A mention no such squad takes (none covers the ticket, or each covering squad's project takes
-//              neither) goes to the Studio of every project with `mentions` whose scope names the event's team.
+//              A mention no such squad takes (none covers the ticket, or no covering squad's project takes it)
+//              goes to the Studio of every project with `mentions` whose scope names the event's team.
 //              With no receiver the row is routed to nobody (`[]`).
 //   framing    the text is someone else's: it goes in a fenced block labelled as data, the author's name
 //              cleaned and cut, followed by what the receiver may do with it.

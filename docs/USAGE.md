@@ -827,8 +827,8 @@ ticket and comment links, and the title and text quoted as data:
   squad's Thinker gets it, or its Lead when the squad has no Thinker. A suspended Thinker reads it after it
   resumes. Every covering squad gets its own copy, if its project takes that kind of event.
 - **A mention in a comment** also counts as a comment, so a squad that takes only `comments` gets it.
-- **A mention no squad takes** (no squad covers the ticket, or each covering squad's project takes neither
-  `comments` nor `mentions`): the Studio of each project with `mentions` that watches the ticket's team. The
+- **A mention no squad takes** (no squad covers the ticket, or no covering squad's project takes it: one
+  in the description needs `mentions`): the Studio of each project with `mentions` that watches the ticket's team. The
   line is typed in once the Studio sits idle.
 - **Skipped**: your own comments, bots, external users, comments on a ticket no squad covers, and mentions in a
   team no project watches.
