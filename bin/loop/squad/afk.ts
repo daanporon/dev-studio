@@ -29,6 +29,11 @@ export function afkUntil(s: Store, project: string, o: { for?: string; until?: s
   if (o.for != null && o.until != null) throw new AfkError("give --for or --until, not both");
   if (o.until != null) {
     if (o.until === "back") return null;
+    if (o.until === "keep") {   // the board's note-only save: the end the open spell already has
+      const sp = afkSpell(s, project, at);
+      if (!sp) throw new AfkError("AFK is off: there is no end to keep");
+      return sp.until_at;
+    }
     if (o.until === "tomorrow") {
       const d = new Date(at * 1000);
       d.setDate(d.getDate() + 1);

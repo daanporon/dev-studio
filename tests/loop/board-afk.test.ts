@@ -82,6 +82,8 @@ test("AFK on with an end: the button is highlighted with the time, the line has 
   await t.click(t.$(".afk-btn"));
   expect(t.$("#afk .afk-note").value).toBe("ship the notes");
   expect(t.$("#afk .afk-off")).not.toBeNull();
+  await t.click(t.$("#afk .btn.pri"));   // saving as it opens keeps the end
+  expect(t.posts.pop()).toEqual(["api/afk", { project: "fixture", on: true, note: "ship the notes", until: "keep" }]);
 });
 
 test("AFK on with no end: the line says since when, the button shows no time", async () => {

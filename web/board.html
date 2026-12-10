@@ -690,7 +690,7 @@ async function setAfk(body, toast) {
 }
 const AFK_SPANS = [["8h", "8 hours"], ["tomorrow", "Until 09:00 tomorrow"], ["date", "Until a date"], ["back", "Until I'm back"]];
 function AfkDialog({ project, afk, toast, onClose }) {
-  const [span, setSpan] = useState("8h");
+  const [span, setSpan] = useState(afk.on ? "keep" : "8h");
   const [date, setDate] = useState("");
   const [note, setNote] = useState(afk.note || "");
   const [busy, setBusy] = useState(false);
@@ -708,7 +708,7 @@ function AfkDialog({ project, afk, toast, onClose }) {
   };
   return html`<${Dialog} id="afk" label="AFK" width="420px" title=${html`<span>${afk.on ? "You are AFK" : "Go AFK"} · ${project}</span>`} closeTitle="Close" busy=${busy} onClose=${onClose} onSubmit=${submit}>
     <div class="qbody">
-      <div class="afk-spans" role="radiogroup" aria-label="For how long">${AFK_SPANS.map(([v, text]) => html`<label key=${v}><input type="radio" name="afk-span" value=${v} checked=${span === v} onChange=${() => setSpan(v)} /> ${text}</label>`)}</div>
+      <div class="afk-spans" role="radiogroup" aria-label="For how long">${(afk.on ? [["keep", "Keep the current end"], ...AFK_SPANS] : AFK_SPANS).map(([v, text]) => html`<label key=${v}><input type="radio" name="afk-span" value=${v} checked=${span === v} onChange=${() => setSpan(v)} /> ${text}</label>`)}</div>
       ${span === "date" && html`<label class="afk-field">Date (ends when that day starts)<input type="date" class="afk-date" required min=${min} value=${date} onInput=${(e) => setDate(e.currentTarget.value)} /></label>`}
       <label class="afk-field">Note for the squads (optional)<textarea class="afk-note" rows="3" maxLength="500" value=${note} onInput=${(e) => setNote(e.currentTarget.value)}></textarea></label>
     </div>

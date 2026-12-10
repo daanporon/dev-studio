@@ -63,6 +63,7 @@ test("the end time: afk_hours, a clock time, a date, back; a past date and a wro
   expect(until("--until", "2026-12-14")).toBe(Date.UTC(2026, 11, 14) / 1000);
   expect(until("--until", "tomorrow")).toBe(T + 15 * HOUR);
   expect(until("--until", "back")).toBeNull();
+  expect(until("--until", "keep")).toBeNull();   // the end the spell has: until back
   for (const bad of [["--until", "2026-12-01"], ["--until", "2026-12-10"], ["--until", "2026-13-01"], ["--until", "soon"], ["--for", "0h"], ["--for", "1d", "--until", "back"]])
     expect(f.ds(["afk", "p", "on", ...bad])).toMatchObject({ code: 2, out: "" });
   expect(f.ds(["afk", "p", "off", "--for", "1h"]).code).toBe(2);
