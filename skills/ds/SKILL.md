@@ -1,6 +1,6 @@
 ---
 name: ds
-description: dev-studio cockpit commands (ds-accounts, ds-approve-fix, ds-board, ds-close-squad, ds-dismiss-fix, ds-limits, ds-mode, ds-pause, ds-q, ds-reclaim, ds-reload, ds-restart, ds-resume, ds-review, ds-roles, ds-start-squad, ds-suspend, ds-team, ds-update). Use when the user invokes any /ds-* command or asks for the dev-studio board, squads, or studio operations.
+description: dev-studio cockpit commands (ds-accounts, ds-afk, ds-approve-fix, ds-board, ds-close-squad, ds-dismiss-fix, ds-limits, ds-mode, ds-pause, ds-q, ds-reclaim, ds-reload, ds-restart, ds-resume, ds-review, ds-roles, ds-start-squad, ds-suspend, ds-team, ds-update). Use when the user invokes any /ds-* command or asks for the dev-studio board, squads, or studio operations.
 ---
 
 # dev-studio commands (`ds-*`) on Muse and Codex
@@ -26,6 +26,7 @@ follow that file verbatim.
 The commands:
 
 - `ds-accounts` — List the accounts agents run on, or disable/enable one so no pick uses it
+- `ds-afk` — Switch a project's AFK on or off (the operator is away), or show it
 - `ds-approve-fix` — Start a squad's proposed squad from a terminal, as an independent squad
 - `ds-board` — Render the squad overview board (text, live --watch, or a live web page via --serve)
 - `ds-close-squad` — Close a squad — remove its worktrees and archive it off the live board

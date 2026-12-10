@@ -3,6 +3,7 @@
 // until the loop marks it done and exits 1 when it does not in time, or when the loop gave up on it.
 import { open } from "../loop/core/store.ts";
 import { parse, print, seconds, shape, waitFor } from "../loop/core/cli.ts";
+import { squadRoleHere } from "./afk.ts";
 
 export const help = "<kind> --json <payload> [--key <k>] [--project <label>] [--squad <topic>] [--member <wt>] [--tier <t>] [--by <who>] [--wait <s>]";
 export async function run(args: string[]): Promise<number> {
@@ -12,6 +13,8 @@ export async function run(args: string[]): Promise<number> {
   const payload = JSON.parse(opt.json);
   const s = open();
   try {
+    // The AFK switch is the operator's (ds afk): a squad role may not file it around that refusal.
+    if (pos[0] === "afk" && squadRoleHere(s)) { console.error("ds nudge: refused — a squad role cannot switch AFK"); return 2; }
     const { row, created } = s.requestAny(pos[0], payload, { key: opt.key ?? null, project: opt.project ?? null, squad: opt.squad ?? null,
       member: opt.member ?? null, tier: opt.tier ?? null, by: opt.by ?? process.env.DS_WHO ?? "ds" });
     if (wait === null) { print({ ...shape(row), created }); return 0; }
