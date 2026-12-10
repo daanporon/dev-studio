@@ -2,9 +2,10 @@
 // GraphQL API. The API key is read on each call from a host file outside the repo and loop.db:
 // $DS_LINEAR_KEY_FILE, else ${XDG_CONFIG_HOME:-~/.config}/dev-studio/linear-key, mode 0600 (a file others can
 // read is refused). The key is sent only as the Authorization header and never logged or returned in an error.
-// Besides the tracker calls, assigned(teams) reads the open tickets assigned to the key's user in those teams
-// for the Linear watch (bin/loop/observers/linear-watch.ts, linear-watch U1), page by page to the end.
-// read() is the Linear ticket source (source.ts, watch-ticket-mentions U2): that same assigned read, then the
+// Besides the tracker calls, assigned(teams) reads the open tickets assigned to the key's user in those teams,
+// page by page to the end (linear-watch U1).
+// read() is the Linear ticket source (source.ts, watch-ticket-mentions U2) the ticket watch calls
+// (bin/loop/observers/ticket-watch.ts): that same assigned read, then the
 // comments on the asked tickets, then the viewer's mentions, each only when `want` asks for it (see readEvents).
 import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";

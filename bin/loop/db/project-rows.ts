@@ -54,7 +54,7 @@ export const KEPT: Record<string, string> = {
   observed_github: "per repo, shared by every project on the repo",
   observed_host_procs: "host-wide process groups",
   observed_machine: "host-wide machine load",
-  observed_linear: "per Linear ticket assigned to the key's user, shared by every project that watches its team",
+  observed_tickets: "per ticket of a source assigned to the key's user, shared by every project that watches its team",
   observed_ticket_events: "per ticket comment or mention, routed to squads and Studios of any project",
   observed_merges: "per repo, shared by every project on the repo",
   observed_rollouts: "per transcript file, rebuilt from disk",
