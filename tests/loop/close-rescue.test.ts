@@ -352,6 +352,48 @@ describe("work left at retire raises a card (ds-feedback-triage-plan U5)", () =>
     expect(String(cards(r.S)[0]?.question)).toContain("1 unpushed commit");
   });
 
+  // The work is kept as a leftover in each, but nothing is raised.
+  const quiet = (r: ReturnType<typeof rig>) => {
+    expect(r.rmArgs()).toEqual([]);
+    expect(r.leftovers()).toHaveLength(1);
+    expect(existsSync(join(r.S, "fx", "alerts.json")) ? cards(r.S) : []).toEqual([]);
+    expect(leadMail(r.s)).toEqual([]);
+  };
+
+  test("only an empty unpushed commit: no card, no Lead message", async () => {
+    const r = rig({ tracked: true, files: DRILL });
+    gitIn(r.wt, "commit", "-q", "--allow-empty", "-m", "rerun the check");
+    await r.close();
+    quiet(r);
+  });
+
+  test("an unpushed commit whose files equal main: no card, no Lead message", async () => {
+    const r = rig({ tracked: true, files: DRILL });
+    writeFileSync(join(r.wt, "README.md"), "changed\n"); gitIn(r.wt, "commit", "-qam", "local");
+    const squashed = gitIn(r.wt, "commit-tree", "HEAD^{tree}", "-p", "HEAD^", "-m", "squashed").trim();
+    gitIn(r.wt, "push", "-q", "origin", `${squashed}:refs/heads/main`);
+    gitIn(r.wt, "update-ref", "-d", "refs/remotes/origin/main");
+    await r.close();
+    quiet(r);
+  });
+
+  test("an empty commit beside an uncommitted file: the card is raised", async () => {
+    const r = rig({ tracked: true, files: DRILL });
+    gitIn(r.wt, "commit", "-q", "--allow-empty", "-m", "rerun the check");
+    writeFileSync(join(r.wt, "README.md"), "changed\n");
+    await r.close();
+    expect(cards(r.S)).toHaveLength(1);
+  });
+
+  test("the squad is being archived: uncommitted files and real commits raise nothing", async () => {
+    const r = rig({ tracked: true, files: DRILL });
+    writeFileSync(join(r.wt, "README.md"), "changed\n"); gitIn(r.wt, "commit", "-qam", "local");
+    writeFileSync(join(r.wt, "new.txt"), "new\n");
+    r.s.upsert("squads", { project: "fx", topic: "t1" }, { want: "gone" });
+    await r.close();
+    quiet(r);
+  });
+
   test("a clean, pushed worktree: removed, no card", async () => {
     const r = rig({ tracked: true, files: DRILL });
     await r.close();
