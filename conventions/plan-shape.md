@@ -19,6 +19,8 @@ two units (example: a unit of about 100 files for one bust flow tied to the old 
 Three rules for where to cut:
 - **Cut by behaviour, not by layer.** A unit delivers one thing that works from end to end and
   can be shown when it merges, not a layer that only works once a later unit lands.
+  The tidy-up and add or remove units below are the exceptions: each merges safely on its own,
+  with nothing new to show.
 - **Tidy first.** When existing code makes the change awkward, an early unit reshapes it without
   changing behaviour, and the units that need it depend on it. Skip this when the tidy-up is
   small enough to sit in the same PR.
