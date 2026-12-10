@@ -35,6 +35,7 @@ function idle(): Store {
 }
 const ready = (s: Store, o: Partial<ReadyOpts> = {}, now = T) =>
   memberReady(s, "fx", B, now, { quietS: 10, agent: "claude", ...o });
+const chat = (s: Store, o: Partial<ReadyOpts> = {}) => ready(s, { endedTurn: true, ...o });
 const set = (s: Store, row: Row) => s.upsert("observed_workers", { project: "fx", wt: B }, row);
 
 describe("memberReady", () => {
@@ -86,10 +87,11 @@ describe("memberReady", () => {
       const s = idle();
       set(s, { state });
       transcript(s);
-      expect([state, ready(s)]).toEqual([state, { ready: true, why: "idle" }]);
-      expect(ready(s, { quietS: 120, screenNoise: "ignore" }).why).toBe("busy: transcript"); // the turn ended 60 s ago
+      expect([state, chat(s)]).toEqual([state, { ready: true, why: "idle" }]);
+      expect(chat(s, { quietS: 120, screenNoise: "ignore" }).why).toBe("busy: transcript"); // the turn ended 60 s ago
+      expect(ready(s).why).toBe("busy: transcript"); // not a chat: the mtime holds
       set(s, { tail_at: T - 5 }); // a live chat needs a screen at most LIVE_SCREEN_S old
-      expect(ready(s, { screenNoise: "ignore", live: true })).toEqual({ ready: true, why: "idle" });
+      expect(chat(s, { screenNoise: "ignore", live: true })).toEqual({ ready: true, why: "idle" });
     }
     const held: [string, string, (s: Store) => void][] = [
       ["open turn", "busy: transcript", (s) => copy(s, text + '{"type":"user","timestamp":"2027-01-15T07:59:30.000Z","message":{"content":"go on"}}\n')],
@@ -103,12 +105,12 @@ describe("memberReady", () => {
       const s = idle();
       transcript(s);
       arrange(s);
-      expect([name, ready(s).why]).toEqual([name, why]);
+      expect([name, chat(s).why]).toEqual([name, why]);
     }
     for (const agent of ["codex", "muse"]) {
       const s = idle();
       transcript(s);
-      expect([agent, ready(s, { agent }).why]).toEqual([agent, "busy: transcript"]);
+      expect([agent, chat(s, { agent }).why]).toEqual([agent, "busy: transcript"]);
     }
   });
 

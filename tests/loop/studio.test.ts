@@ -229,6 +229,15 @@ describe("studioReady", () => {
     expect(studioReady(s, "fx", T + 60, 10, null, "ignore")).toEqual({ ready: false, why: "busy: working on screen" });
   });
 
+  test("an ended turn with subagents still writing: ready for a chat, not for a move or a compaction", async () => {
+    const { s } = await adopted();
+    // ended-bookkeeping.jsonl: the turn ended at 07:59:00Z (1799999940), then data-flow-records lines.
+    s.upsert("observed_transcripts", { path: join(ROOT, "tests", "fixtures", "liveness", "ended-bookkeeping.jsonl") }, { project: "fx", wt: STUDIO, mtime: T + 55, entrypoint: "cli", observed_at: T });
+    expect(studioReady(s, "fx", T + 60, 10, null, "ignore", true)).toEqual({ ready: true, why: "idle" });
+    // Moves, reloads and compaction ask with the defaults.
+    expect(studioReady(s, "fx", T + 60)).toEqual({ ready: false, why: "busy: transcript" });
+  });
+
   test("promptDraft reads the last prompt row, boxed or not", () => {
     expect(promptDraft("> \n")).toBe("");
     expect(promptDraft("│ > draft text   │\n│ footer │")).toBe("draft text");
