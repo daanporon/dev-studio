@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # close-squad.sh — tear down one squad (U158: a wish writer).
 #
-#   close-squad.sh <project> <topic> [--force] [--keep-state] [--purge]
+#   close-squad.sh <project> <topic> [--discard] [--force] [--keep-state] [--purge]
+#
+# A Builder folder with uncommitted edits (or one that could not be checked) is listed and nothing is archived,
+# unless --discard is given.
 #
 # It writes the squad's archived wish (`ds want squad … gone`) and returns at once; no
 # backend call is made here on any path. The loop closes every member's agent, removes
