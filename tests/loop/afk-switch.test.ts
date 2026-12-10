@@ -1,0 +1,130 @@
+// afk-switch.test.ts — the AFK switch per project (`ds afk`, the `afk` request, the expiry reconciler, the
+// watch tick's `AFK:` line): one open spell per project, ended at its time, never switched by a squad role.
+import { afterEach, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { LoopActuator, type Fulfiller } from "../../bin/loop/core/actuator.ts";
+import { DIRS, load, type Reconciler } from "../../bin/loop/core/plugins.ts";
+import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
+import { Loop } from "../../bin/loop/core/tick.ts";
+
+const ROOT = join(import.meta.dir, "..", "..");
+const DAY = 86400, HOUR = 3600;
+const T = Date.UTC(2026, 11, 10, 18) / 1000;   // `--until` reads the host's local time: the runs below pin TZ=UTC
+const roots: string[] = [], stores: Store[] = [];
+afterEach(() => {
+  for (const s of stores.splice(0)) { try { s.close(); } catch { /* closed */ } }
+  for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true });
+});
+
+function setup() {
+  const root = mkdtempSync(join(process.env.XDG_RUNTIME_DIR || tmpdir(), "afk-")); roots.push(root);
+  const store = open(root); stores.push(store);
+  writeFileSync(join(root, ".loop-migrated"), "");   // a loop root: the tick reads loop.db rows
+  store.upsert("projects", { label: "p" }, { observed_at: 1 });
+  const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(DS_|ORCA_)/.test(k)));
+  const run = (cmd: string[], at: number, env: Record<string, string> = {}) => {
+    const r = Bun.spawnSync(cmd, { cwd: root, env: { ...clean, PWD: root, TZ: "UTC", DS_STATE_ROOT: root, DS_NOW: String(at), ...env } });
+    return { code: r.exitCode, out: r.stdout.toString().trim(), err: r.stderr.toString().trim() };
+  };
+  const ds = (a: string[], at = T, env?: Record<string, string>) => run([join(ROOT, "bin", "ds"), ...a], at, env);
+  const spells = () => store.db.query("SELECT started_at, until_at, note, ended_at, ended_by FROM afk_spells ORDER BY id").all() as Row[];
+  const loop = async () => {
+    const all = await load<Fulfiller & Reconciler>(DIRS.fulfil);
+    const fulfillers = all.filter((x) => x.kinds);
+    const expiry = (await load<Reconciler>(DIRS.reconcilers)).filter((r) => r.name === "afk");
+    const act = new LoopActuator({ orca: undefined as never, fulfillers });
+    const l = new Loop(store, { observers: [], reconcilers: [...expiry, ...fulfillers] }, act, { projects: () => ["p"] });
+    l.boot(T);
+    return async (at: number) => { await l.tick(at); await act.drain(); };
+  };
+  return { root, store, ds, run, spells, loop };
+}
+
+test("on twice keeps one open spell with the new end time; the note stays unless given", () => {
+  const f = setup();
+  expect(f.ds(["afk", "p"])).toMatchObject({ code: 0, out: "AFK: off" });
+  expect(f.ds(["afk", "p", "on", "--note", "ship the notes"]).out).toBe("AFK: the operator is away until Fri 2026-12-11 06:00 — note: ship the notes");
+  expect(f.ds(["afk", "p", "on", "--for", "3d"], T + 60).code).toBe(0);
+  expect(f.spells()).toEqual([{ started_at: T, until_at: T + 60 + 3 * DAY, note: "ship the notes", ended_at: null, ended_by: null }]);
+  expect(f.ds(["afk", "p", "off"], T + 120).out).toBe("AFK: off");
+  expect(f.spells()[0]).toMatchObject({ ended_at: T + 120, ended_by: "off" });
+});
+
+test("the end time: afk_hours, a clock time, a date, back; a past date and a wrong word are refused", () => {
+  const f = setup();
+  const until = (...a: string[]) => { expect(f.ds(["afk", "p", "on", ...a]).code).toBe(0); return f.spells().at(-1)!.until_at; };
+  expect(until()).toBe(T + 12 * HOUR);
+  f.store.upsert("config", { project: "p", file: "limits.conf", key: "afk_hours" }, { value: "2", observed_at: T });
+  expect(until()).toBe(T + 2 * HOUR);
+  expect(until("--until", "19:00")).toBe(T + HOUR);
+  expect(until("--until", "08:00")).toBe(T + 14 * HOUR);
+  expect(until("--until", "2026-12-14")).toBe(Date.UTC(2026, 11, 14) / 1000);
+  expect(until("--until", "back")).toBeNull();
+  for (const bad of [["--until", "2026-12-01"], ["--until", "2026-12-10"], ["--until", "2026-13-01"], ["--until", "soon"], ["--for", "0h"], ["--for", "1d", "--until", "back"]])
+    expect(f.ds(["afk", "p", "on", ...bad])).toMatchObject({ code: 2, out: "" });
+  expect(f.ds(["afk", "p", "off", "--for", "1h"]).code).toBe(2);
+  expect(f.ds(["afk", "nope", "on"]).code).toBe(2);
+  expect(f.spells().length).toBe(1);
+});
+
+test("one tick closes a spell past its end; a 5-day spell and one until back stay on after four days", async () => {
+  const f = setup(), tick = await f.loop();
+  f.ds(["afk", "p", "on", "--for", "8h"]);
+  await tick(T + 8 * HOUR);
+  expect(f.spells()[0]).toMatchObject({ ended_at: T + 8 * HOUR, ended_by: "time" });
+  expect(f.ds(["afk", "p"], T + 9 * HOUR).out).toBe("AFK: off");
+  for (const how of [["--for", "5d"], ["--until", "back"]]) {
+    f.ds(["afk", "p", "on", ...how], T + 9 * HOUR);
+    await tick(T + 9 * HOUR + 4 * DAY);
+    expect(f.spells().at(-1)).toMatchObject({ ended_at: null });
+    expect(f.ds(["afk", "p"], T + 9 * HOUR + 4 * DAY).out).toStartWith("AFK: the operator is away ");
+    f.ds(["afk", "p", "off"], T + 9 * HOUR + 4 * DAY);
+  }
+});
+
+test("a spell past its end reads off before any tick, and a new `on` starts a new spell", () => {
+  const f = setup();
+  f.ds(["afk", "p", "on", "--for", "1h"]);
+  expect(f.ds(["afk", "p"], T + HOUR).out).toBe("AFK: off");
+  f.ds(["afk", "p", "on", "--for", "1h"], T + 2 * HOUR);
+  expect(f.spells().map((s) => s.ended_by)).toEqual(["time", null]);
+});
+
+test("a squad role is refused, through ds nudge too; the Studio passes", () => {
+  const f = setup();
+  const builder = { DS_MEMBER: "p/one/builder-x" };
+  for (const a of [["afk", "p", "on"], ["afk", "p", "off"], ["nudge", "afk", "--project", "p", "--json", '{"on":true}']]) {
+    const r = f.ds(a, T, builder);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain("squad role");
+  }
+  expect(f.spells()).toEqual([]);
+  expect(f.ds(["afk", "p"], T, builder).code).toBe(0);
+  expect(f.ds(["afk", "p", "on"], T, { DS_MEMBER: "p/_studio/studio" }).code).toBe(0);
+});
+
+test("the board's `afk` request switches it on and off", async () => {
+  const f = setup(), tick = await f.loop();
+  f.store.request("afk", { on: true, until: "back", note: "away" }, { project: "p", by: "board" });
+  await tick(T);
+  expect(f.spells()).toEqual([{ started_at: T, until_at: null, note: "away", ended_at: null, ended_by: null }]);
+  f.store.request("afk", { on: false }, { project: "p", by: "board" });
+  await tick(T + 1);
+  expect(f.spells()[0]).toMatchObject({ ended_at: T + 1, ended_by: "off" });
+});
+
+test("a Lead's and a Thinker's tick print one AFK line while it is on, a Builder's none", () => {
+  const f = setup();
+  f.store.upsert("squads", { project: "p", topic: "one" }, { status: "running", repo: "path:/fake", lead_wt: "wt_lead", observed_at: 1, updated_at: 1 });
+  for (const [role, suffix] of [["lead", ""], ["thinker", ""], ["builder", "x"]])
+    f.store.upsert("members", { project: "p", squad: "one", role, suffix }, { wt: `wt_${role}`, status: "running", observed_at: 1, updated_at: 1 });
+  const tick = (role: string) => f.run([join(ROOT, "bin", "lib", "watch.sh"), "--worktree", "1"], T + 60, { DS_MEMBER: `p/one/${role}` }).out;
+  const lines = (role: string) => tick(role).split("\n").filter((l) => l.startsWith("AFK:"));
+  expect(lines("thinker")).toEqual([]);
+  f.ds(["afk", "p", "on", "--until", "back", "--note", "one\ntwo"]);
+  expect(lines("thinker")).toEqual(["AFK: the operator is away with no end time (since Thu 2026-12-10 18:00) — note: one two"]);
+  expect(lines("lead").length).toBe(1);
+  expect(lines("builder-x")).toEqual([]);
+});

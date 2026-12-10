@@ -8,7 +8,8 @@ import { ROOT, backendPath, chomp, dsLabel, dsLoopOn, readJson, run as runCmd, s
 import { repoSlug } from "../lib/lib";
 import { cksum } from "./rewake-hook-ts";
 import { settle } from "../loop/squad/squad-finish.ts";
-import { open, openReadOnly } from "../loop/core/store.ts";
+import { now, open, openReadOnly } from "../loop/core/store.ts";
+import { afkLine } from "../loop/squad/afk.ts";
 import { debriefOn } from "../loop/squad/archive-debrief.ts";
 import { toplevel } from "../loop/squad/exposed.ts";
 import { ack, inbox, line, senderAt, waitingFor, waitingLines, type Addr, type Message } from "../loop/messages/messages.ts";
@@ -159,6 +160,13 @@ export function instructionsSeen(SR = stateRoot()): "changed" | "unchanged" {
   return "changed";
 }
 
+/** The `AFK:` line of this seat's project; "" when off, for any other role, or with no loop.db. */
+function afkSeen(SR: string): string {
+  const me = mySeat();
+  if (!me.project || (me.role !== "lead" && me.role !== "thinker")) return "";
+  try { const s = openReadOnly(SR); try { return afkLine(s, me.project, now()); } finally { s.close(); } } catch { return ""; }
+}
+
 function requestHint(line: string): string {
   if (line.startsWith("board:")) return "run that command (the operator asked from the board), then";
   if (line.startsWith("switch:") && line.includes("(early, while idle")) return "historical early move: run that exact command ONLY if the agent is still idle; otherwise clear it with done-request.sh, then";
@@ -285,6 +293,9 @@ export async function run(argv: string[]): Promise<number> {
       const rules = side || seen === "unchanged" ? [] : myRules(SR); // a side host cannot read main's rules files
       writeOut(seen === "unchanged" ? "INSTRUCTIONS: unchanged since your last read — no need to re-read them\n"
         : `INSTRUCTIONS: changed (or first tick here) — re-read ~/.dev-studio/AGENTS.md + your role file${rules.length ? ` + your project's rules (${rulesList(rules)})` : ""} now\n`);
+      // afk-switch: a Lead and a Thinker hear on every tick that the operator is away; nothing when off.
+      const away = afkSeen(SR);
+      if (away) writeOut(`${away}\n`);
     }
     writeOut("MESSAGES:\n");
     let list: any = null, any = false;
