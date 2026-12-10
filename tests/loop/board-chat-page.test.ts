@@ -1313,63 +1313,71 @@ describe("typing sends", () => {
   });
 });
 
-describe("message-delivery-status-mismatch U2: the Send button steps up to Add to turn", () => {
-  const q = (id: number, more: any = {}) => ({ id, text: "a", state: "queued", failing: false, now: false, last: false, why: "busy: working", age_s: 10, gives_up_at: null, ...more });
+describe("Send now puts a waiting chat into the running turn; Send is always Send", () => {
+  const q = (id: number, more: any = {}) => ({ id, text: "a", state: "queued", failing: false, now: false, live: false, last: false, all: false, why: "busy: working", age_s: 10, gives_up_at: null, ...more });
   const view = (extra: any, sends: any[]) => ({ agent: "claude", source: "transcript", turns: [], working: true, live_ok: true, sends, ...extra });
   const btn = (p: any, attr: string) => attrAfter(p.render(), 'class="btn pri chat-round chat-send"', attr);
   const typeIn = (p: any, v: string) => attrAfter(p.render(), 'class="chat-in"', "onInput")({ target: { value: v } });
+  // One waiting chat's controls, with the posts its button makes.
+  const ctl = (x: any, member: any) => {
+    const p = panel(), posts: any[] = [];
+    const Ctl = new Function("useState", "html", "post", "confirm", `${chatSrc} return { ChatCtl };`)(p.h.useState, html, async (...a: any[]) => { posts.push(a); return {}; }, () => true).ChatCtl;
+    const root = Ctl({ x, project: "p", reload: () => {}, ...member });
+    const shown = /Send (all )?now/.test(textOf(root));
+    return { shown, posts, title: () => attrAfter(root, 'class="chat-cbtn chat-now"', "title"), press: () => attrAfter(root, 'class="chat-cbtn chat-now"', "onClick")() };
+  };
 
-  test("a working Claude Orca member with no waiting chat keeps Send; with one it reads Add to turn", () => {
+  test("the Send button stays Send beside a waiting chat, off on an empty box, and neither it nor Enter posts live", async () => {
     const p = panel();
     p.render();
-    p.setData(view({}, []));
-    expect(btn(p, "aria-label")).toBe("Send");
     p.setData(view({}, [q(1, { last: true })]));
-    expect(btn(p, "aria-label")).toBe("Add to turn");
-    expect(btn(p, "title")).toContain("into the running turn");
-    expect(btn(p, "title")).toContain("not stopped");
-    expect(btn(p, "disabled")).toBe(false);   // an empty box can still press it
+    expect(nodes(p.render()).some((n) => n.strings.includes('class="btn pri chat-round chat-send" aria-label="Send"'))).toBe(true);
+    expect(btn(p, "disabled")).toBe(true);
+    typeIn(p, "go on");
+    await btn(p, "onClick")();
+    typeIn(p, "again");
+    await attrAfter(p.render(), 'class="chat-in"', "onKeyDown")({ key: "Enter", preventDefault: () => {} });
+    expect(p.posts).toEqual([["api/chat", { project: "p", topic: "one", wt: "/w/b 1", text: "go on" }], ["api/chat", { project: "p", topic: "one", wt: "/w/b 1", text: "again" }]]);
   });
 
-  test("an idle member, a Codex member or one off Orca stays Send", () => {
-    const p = panel();
-    p.render();
-    for (const extra of [{ working: false }, { live_ok: false }, { agent: "codex", live_ok: false }]) {
-      p.setData(view(extra, [q(1)]));
-      expect(btn(p, "aria-label")).toBe("Send");
+  test("with live_ok it posts api/chat-live on the newest waiting chat, working or idle, also when asked now", async () => {
+    for (const [working, now] of [[true, false], [false, false], [true, true]]) {
+      const c = ctl(q(4, { last: true, now }), { live_ok: true, working });
+      expect(c.shown).toBe(true);
+      expect(c.title()).toContain("into the running turn");
+      expect(c.title()).toContain("not stopped");
+      await c.press();
+      expect(c.posts).toEqual([["api/chat-live", { project: "p", id: 4 }]]);
     }
   });
 
-  test("pressed with text it posts live: true; Enter posts a plain chat", async () => {
-    const p = panel();
-    p.render();
-    p.setData(view({}, [q(1)]));
-    typeIn(p, "go on");
-    await btn(p, "onClick")();
-    expect(p.posts).toEqual([["api/chat", { project: "p", topic: "one", wt: "/w/b 1", text: "go on", live: true }]]);
-    p.posts.length = 0;
-    typeIn(p, "again");
-    await attrAfter(p.render(), 'class="chat-in"', "onKeyDown")({ key: "Enter", preventDefault: () => {} });
-    expect(p.posts).toEqual([["api/chat", { project: "p", topic: "one", wt: "/w/b 1", text: "again" }]]);
+  test("no button once the chat is live, nor on an older one", () => {
+    expect(ctl(q(1, { last: true, live: true }), { live_ok: true, working: true }).shown).toBe(false);
+    expect(ctl(q(1), { live_ok: true, working: true }).shown).toBe(false);
   });
 
-  test("pressed with an empty box it posts api/chat-live on the newest waiting chat", async () => {
-    const p = panel();
-    p.render();
-    p.setData(view({}, [q(1), q(2), { id: 3, text: "d", state: "sent", why: null }, q(4, { last: true })]));
-    await btn(p, "onClick")();
-    expect(p.posts).toEqual([["api/chat-live", { project: "p", id: 4 }]]);
+  test("without live_ok there is none while the member works, and idle it posts api/chat-now", async () => {
+    expect(ctl(q(1, { last: true }), { live_ok: false, working: true }).shown).toBe(false);
+    expect(ctl(q(1, { last: true, now: true }), { live_ok: false, working: false }).shown).toBe(false);
+    const c = ctl(q(1, { last: true }), { live_ok: false, working: false });
+    await c.press();
+    expect(c.posts).toEqual([["api/chat-now", { project: "p", id: 1 }]]);
   });
 
-  test("the label goes back to Send once nothing waits; the typed text stays", () => {
+  test("a failing chat always has it", async () => {
+    for (const [live_ok, kind] of [[true, "chat-live"], [false, "chat-now"]] as const) {
+      const c = ctl(q(2, { failing: true, live: true, now: true }), { live_ok, working: true });
+      expect(c.shown).toBe(true);
+      await c.press();
+      expect(c.posts).toEqual([["api/" + kind, { project: "p", id: 2 }]]);
+    }
+  });
+
+  test("a working member that cannot take it mid-turn reads sends when the turn ends", () => {
     const p = panel();
     p.render();
-    p.setData(view({}, [q(1)]));
-    typeIn(p, "keep me");
-    expect(btn(p, "aria-label")).toBe("Add to turn");
-    p.setData(view({}, [{ id: 1, text: "a", state: "added to turn", why: null }]));
-    expect(btn(p, "aria-label")).toBe("Send");
-    expect(p.h.states[2]).toBe("keep me");
+    p.setData(view({ live_ok: false }, [q(1, { last: true, why: "busy: working" })]));
+    expect(textOf(rowsOf(p.render())[0])).toContain("sends when the turn ends · busy: working");
   });
 
   test("a waiting live chat reads not typed yet; added to turn and taken are delivered and ok", () => {
@@ -1377,7 +1385,7 @@ describe("message-delivery-status-mismatch U2: the Send button steps up to Add t
     p.render();
     p.setData(view({}, [q(1, { live: true, why: "a menu is open" }), { id: 2, text: "b", state: "added to turn", why: null }, { id: 3, text: "c", state: "taken", why: null }]));
     const rows = rowsOf(p.render());
-    expect(textOf(rows[0])).toContain("not typed yet: a menu is open · sends when the turn ends");
+    expect(textOf(rows[0])).toContain("not typed yet: a menu is open · goes in as soon as it can");
     expect(rows.map(cls).slice(1)).toEqual(["chat-turn op ok", "chat-turn op ok"]);
     expect(textOf(rows[1])).toContain("added to turn");
     expect(textOf(rows[2])).toContain("taken");
