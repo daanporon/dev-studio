@@ -8,13 +8,25 @@ import { run } from "../../bin/commands/skills.ts";
 const shipped = shippedRules();
 const lv = (role: string, project = "") => mcpLevels(role, shipped, parseRules(project, true));
 
-test("builder loads context-mode only; linear, claude-docs and easel are off", () => {
-  expect(lv("builder")).toEqual({ "claude-docs": "off", "context-mode": "on", easel: "off", "linear-server": "off" });
+test("builder loads context-mode only; the other servers are off", () => {
+  expect(lv("builder")).toEqual({ "claude-artifacts": "off", "claude-docs": "off", "context-mode": "on", easel: "off", "linear-server": "off" });
 });
 test("thinker and studio keep linear; studio's own `*  on` does not bring the connectors back", () => {
   expect(lv("thinker")["linear-server"]).toBe("on");
   expect(lv("thinker")["claude-docs"]).toBe("off");
-  expect(lv("studio")).toEqual({ "claude-docs": "off", "context-mode": "on", easel: "off", "linear-server": "on" });
+  expect(lv("studio")).toEqual({ "claude-artifacts": "off", "claude-docs": "off", "context-mode": "on", easel: "off", "linear-server": "on" });
+});
+test("claude-artifacts is off and denied for every role and the Studio", () => {
+  for (const role of ["builder", "lead", "thinker", "tester", "researcher", "reviewer", "studio"]) {
+    expect(lv(role)["claude-artifacts"]).toBe("off");
+    expect(deniedMcpServers(lv(role)).map((d) => d.serverName)).toContain("claude-artifacts");
+  }
+});
+test("a project row turns claude-artifacts back on for that role only", () => {
+  const row = "thinker mcp:claude-artifacts on";
+  expect(lv("thinker", row)["claude-artifacts"]).toBe("on");
+  expect(deniedMcpServers(lv("thinker", row)).map((d) => d.serverName)).not.toContain("claude-artifacts");
+  expect(lv("lead", row)["claude-artifacts"]).toBe("off");
 });
 test("review (`*  off`) loads no server: context-mode is off with its whole plugin", () => {
   expect(lv("review")["context-mode"]).toBe("off");
