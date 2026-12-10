@@ -4,7 +4,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chatJson, menuText } from "../../bin/board/board-data.ts";
+import { buildBoard, chatJson, menuText, renderText } from "../../bin/board/board-data.ts";
 import { open, type Store } from "../../bin/loop/core/store.ts";
 import { open as openQuestion } from "../../bin/loop/messages/questions.ts";
 
@@ -69,6 +69,14 @@ test("only a card rated high carries why it was rated high", () => {
     { id: "q-plain", asker: "thinker", question: "Which?", blocking: false, since: "2026-11-25T11:00:00Z" },
   ]);
   expect((chatJson({ project: "demo", topic: "sq", wt: LEAD }, d) as any).questions.map((q: any) => q.high_why)).toEqual(["it cannot be undone", null]);
+});
+
+test("the board lists and the text board carry why a card was rated high", () => {
+  const d = seed([{ id: "q-high", asker: "thinker", question: "Drop it?", blocking: true, since: "2026-11-25T10:00:00Z", afk_risk: "high", risk_why: "it cannot be undone" }]);
+  const b = buildBoard("demo", "", d, false) as any;
+  expect(b.needs_you.find((n: any) => n.id === "q-high")?.high_why).toBe("it cannot be undone");
+  expect(b.squads[0].questions[0].high_why).toBe("it cannot be undone");
+  expect(renderText(b)).toContain("rated high risk: it cannot be undone");
 });
 
 test("no waiting question: an empty list", () => {

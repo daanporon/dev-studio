@@ -3204,7 +3204,7 @@ export function renderText(b: Board): string {
         : q.source === "picker" ? `answer it in ${q.asker}'s terminal${q.picker_answerable === true ? " or on the web board" : ""}${q.picker_refused ? ` (the board did not press it: ${q.picker_refused})` : ""}` : `answer at the ${s.topic} Lead`;
       o.push(`   ${q.blocking ? "‼ BLOCKING" : "❗"} ${q.asker}: ${text.length > 100 ? text.slice(0, 100) + "…" : text} (${ag}) — ${where}`);
       if (q.shown) o.push(...String(q.shown).split("\n").map((l) => `      │ ${l}`));
-      if (q.high_why) o.push(`      rated high: ${q.high_why}`.replace(/[\t\n]/g, " "));
+      if (q.high_why) o.push(`      rated high risk: ${q.high_why}`.replace(/[\t\n]/g, " "));
       if (q.suggestion && q.source !== "picker") o.push(`      suggested: ${q.suggestion}${q.why ? " — " + q.why : ""}`.replace(/[\t\n]/g, " "));
     }
     for (const p of s.proposals) o.push(proposalLine(s.label, s.topic, p));
