@@ -10,7 +10,7 @@ import { now, open, type Store } from "../loop/core/store.ts";
 import { parseMember, whoAmI } from "../loop/core/whoami.ts";
 import { senderAt } from "../loop/messages/messages.ts";
 import { toplevel } from "../loop/squad/exposed.ts";
-import { AfkError, afkLine, afkOff, afkOn, afkUntil } from "../loop/squad/afk.ts";
+import { AfkError, afkLine, afkOff, afkOn, afkUntil, knownProject } from "../loop/squad/afk.ts";
 
 export const help = "<project> [on [--for 8h|3d | --until HH:MM|YYYY-MM-DD|back] [--note <text>] | off] — the operator's AFK switch; no `on`/`off` shows it";
 
@@ -41,7 +41,7 @@ export async function run(args: string[]): Promise<number> {
       }
       if (verb === "off") afkOff(s, project, "ds", at);
       else afkOn(s, project, { until: afkUntil(s, project, { for: opt.for, until: opt.until }, at), note: opt.note, by: "ds" }, at);
-    } else if (!s.db.query("SELECT 1 FROM projects WHERE label = ?").get(project)) throw new AfkError(`no project '${project}'`);
+    } else knownProject(s, project);
     process.stdout.write(`${afkLine(s, project, at) || "AFK: off"}\n`);
     return 0;
   } catch (e) {

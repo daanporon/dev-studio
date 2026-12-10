@@ -12,6 +12,11 @@ const openSpell = (s: Store, project: string): Spell | null =>
   s.db.query("SELECT id, project, started_at, until_at, note FROM afk_spells WHERE project = ? AND ended_at IS NULL").get(project) as Spell | null;
 const over = (sp: Spell, at: number): boolean => sp.until_at != null && sp.until_at <= at;
 
+/** Refuses a label no project has: a mistyped `off` must not read as done. */
+export function knownProject(s: Store, project: string): void {
+  if (!s.db.query("SELECT 1 FROM projects WHERE label = ?").get(project)) throw new AfkError(`no project '${project}'`);
+}
+
 /** The spell the project is in now; null when AFK is off. */
 export function afkSpell(s: Store, project: string, at: number): Spell | null {
   const sp = openSpell(s, project);
@@ -64,7 +69,7 @@ export function afkExpire(s: Store, project: string, at: number): void {
  *  given (an empty one clears it). */
 export function afkOn(s: Store, project: string, o: { until: Until; note?: string; by: string }, at: number): void {
   s.tx(() => {
-    if (!s.db.query("SELECT 1 FROM projects WHERE label = ?").get(project)) throw new AfkError(`no project '${project}'`);
+    knownProject(s, project);
     afkExpire(s, project, at);
     const note = o.note == null ? undefined : o.note.trim() || null;
     const sp = openSpell(s, project);
@@ -79,6 +84,7 @@ export function afkOn(s: Store, project: string, o: { until: Until; note?: strin
 /** AFK off; false when it was not on. */
 export function afkOff(s: Store, project: string, by: string, at: number): boolean {
   return s.tx(() => {
+    knownProject(s, project);
     afkExpire(s, project, at);
     const sp = openSpell(s, project);
     if (sp) end(s, sp, "off", by, at);

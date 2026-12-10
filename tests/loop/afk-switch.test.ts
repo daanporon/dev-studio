@@ -23,7 +23,7 @@ function setup() {
   const store = open(root); stores.push(store);
   writeFileSync(join(root, ".loop-migrated"), "");   // a loop root: the tick reads loop.db rows
   store.upsert("projects", { label: "p" }, { observed_at: 1 });
-  const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(DS_|ORCA_)/.test(k)));
+  const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(DS_|ORCA_|CLAUDE_PROJECT_DIR)/.test(k)));
   const run = (cmd: string[], at: number, env: Record<string, string> = {}) => {
     const r = Bun.spawnSync(cmd, { cwd: root, env: { ...clean, PWD: root, TZ: "UTC", DS_STATE_ROOT: root, DS_NOW: String(at), ...env } });
     return { code: r.exitCode, out: r.stdout.toString().trim(), err: r.stderr.toString().trim() };
@@ -65,7 +65,7 @@ test("the end time: afk_hours, a clock time, a date, back; a past date and a wro
   for (const bad of [["--until", "2026-12-01"], ["--until", "2026-12-10"], ["--until", "2026-13-01"], ["--until", "soon"], ["--for", "0h"], ["--for", "1d", "--until", "back"]])
     expect(f.ds(["afk", "p", "on", ...bad])).toMatchObject({ code: 2, out: "" });
   expect(f.ds(["afk", "p", "off", "--for", "1h"]).code).toBe(2);
-  expect(f.ds(["afk", "nope", "on"]).code).toBe(2);
+  for (const a of [["on"], ["off"], []]) expect(f.ds(["afk", "nope", ...a]).code).toBe(2);
   expect(f.spells().length).toBe(1);
 });
 
@@ -103,6 +103,14 @@ test("a squad role is refused, through ds nudge too; the Studio passes", () => {
   expect(f.spells()).toEqual([]);
   expect(f.ds(["afk", "p"], T, builder).code).toBe(0);
   expect(f.ds(["afk", "p", "on"], T, { DS_MEMBER: "p/_studio/studio" }).code).toBe(0);
+});
+
+test("a role known only by its worktree is refused too", () => {
+  const f = setup();
+  f.store.upsert("squads", { project: "p", topic: "one" }, { status: "running", repo: "path:/fake", lead_wt: "wt_lead", observed_at: 1, updated_at: 1 });
+  f.store.upsert("members", { project: "p", squad: "one", role: "builder", suffix: "x" }, { wt: f.root, status: "running", observed_at: 1, updated_at: 1 });
+  expect(f.ds(["afk", "p", "on"], T, { CLAUDE_PROJECT_DIR: f.root }).code).toBe(2);   // no DS_MEMBER: the session folder names the role
+  expect(f.spells()).toEqual([]);
 });
 
 test("the board's `afk` request switches it on and off", async () => {
