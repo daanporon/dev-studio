@@ -9,6 +9,7 @@ import { confWord, textWord } from "./lib";
 import { ownHostLine, ownText } from "./settings-rows.ts";
 import { isHostKey } from "./host-settings.ts";
 import { ticketUrlProblem } from "../loop/squad/plan-lines.ts";
+import { ticketWatchEventsProblem, ticketWatchProblem } from "../loop/squad/ticket-watch-config.ts";
 
 /** `exec "$ROOT/bin/ds" --state "$STATE" <args>`: the loop's CLI with this process's stdio; returns its exit code. */
 export async function dsExec(args: string[]): Promise<number> {
@@ -135,9 +136,13 @@ export function limitValueProblem(key: string, val: string): string {
   } else if (key === "ticket_url") {
     const why = ticketUrlProblem(val);
     if (why) return why;
-  } else if (key === "linear_watch") {
-    // linear-watch U1: the Linear team keys whose tickets assigned to you the loop watches, comma-separated, or -.
-    if (val !== "-" && !/^[A-Za-z][A-Za-z0-9]*(,[A-Za-z][A-Za-z0-9]*)*$/.test(val)) return `linear_watch must be comma-separated Linear team keys such as PRD or PRD,OPS, or - (got '${val}')`;
+  } else if (key === "ticket_watch") {
+    // ticket-watch U1: where the ticket watch reads, `<provider>:<scope>` entries (linear:PRD,OPS), or -.
+    const why = ticketWatchProblem(val);
+    if (why) return why;
+  } else if (key === "ticket_watch_events") {
+    const why = ticketWatchEventsProblem(val);
+    if (why) return why;
   } else if (key === "tracker_assignee") {
     if (val !== "-" && !/^[A-Za-z0-9._+@-]+$/.test(val)) return `tracker_assignee must be a Linear email or display name without spaces, or - (got '${val}')`;
   } else {
