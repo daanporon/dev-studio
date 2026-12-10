@@ -2659,7 +2659,7 @@ async function closeWarning(project, topic) {
   try {
     const r = await fetch("api/close-check?" + new URLSearchParams({ project, topic }), { cache: "no-store" });
     const b = await r.json();
-    if (!r.ok) throw new Error(b.error || "HTTP " + r.status);
+    if (!r.ok || !Array.isArray(b.warnings)) throw new Error(b.error || "HTTP " + r.status);
     lines = b.warnings;
   } catch (e) { lines = ["could not check " + topic + " for uncommitted edits"]; }
   return lines.length ? "\n\nUncommitted edits in Builder folders:\n" + lines.join("\n") : "";
