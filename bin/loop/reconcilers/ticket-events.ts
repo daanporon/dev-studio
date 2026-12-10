@@ -6,8 +6,9 @@
 //              ticket_watch names the event's source and whose ticket_watch_events has `comments` (a
 //              comment, or a mention in one) or `mentions` (a mention): its newest Thinker not gone or closed (a suspended
 //              one too, so the message waits for it), else its Lead.
-//              A mention no such squad covers goes to the Studio of every project with `mentions` whose scope
-//              names the event's team. With no receiver the row is routed to nobody (`[]`).
+//              A mention no such squad takes (none covers the ticket, or each covering squad's project takes
+//              neither) goes to the Studio of every project with `mentions` whose scope names the event's team.
+//              With no receiver the row is routed to nobody (`[]`).
 //   framing    the text is someone else's: it goes in a fenced block labelled as data, the author's name
 //              cleaned and cut, followed by what the receiver may do with it.
 //
@@ -64,10 +65,14 @@ function receivers(store: Store, config: Map<string, WatchConfig>, e: Row): Addr
   // A mention in a comment is one event of kind mention, so `comments` takes it too.
   const inComment = !mention || String(e.url ?? "").includes("#comment-");
   const takes = (c: WatchConfig) => (mention && c.events.has("mentions")) || (inComment && c.events.has("comments"));
-  // Only a project that watches the source covers a ticket: another's squad must not swallow a mention.
-  const covering = coveringSquads(store, String(e.ticket)).filter((s) => config.get(s.project)?.sources.has(source));
-  // A covered ticket's events are its squads' alone; only an uncovered mention is the Studio's.
-  if (covering.length || !mention) return covering.filter((s) => takes(config.get(s.project)!)).map((s) => squadReceiver(store, s.project, s.squad));
+  // Only a project that watches the source and takes the event covers a ticket: another's squad must not
+  // swallow a mention.
+  const covering = coveringSquads(store, String(e.ticket)).filter((s) => {
+    const c = config.get(s.project);
+    return !!c?.sources.has(source) && takes(c);
+  });
+  // A covered ticket's events are its squads' alone; only a mention no squad takes is the Studio's.
+  if (covering.length || !mention) return covering.map((s) => squadReceiver(store, s.project, s.squad));
   const team = String(e.team).toUpperCase();
   return [...config].filter(([, c]) => c.events.has("mentions") && c.sources.get(source)?.includes(team))
     .map(([project]) => ({ project, squad: STUDIO_SQUAD, role: "studio", suffix: "" }));

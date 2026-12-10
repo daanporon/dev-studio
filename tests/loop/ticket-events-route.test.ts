@@ -127,6 +127,40 @@ describe("ticket event router", () => {
     expect(routedTo(s, "m2")).toEqual(["pb/_studio/studio"]);
   });
 
+  test("a mention covered only by a squad whose project takes neither comments nor mentions reaches the Studio", () => {
+    const s = root();
+    config(s, "pa", "linear:PRD", "assigned");
+    config(s, "pb", "linear:PRD", "mentions");
+    squad(s, "pa", "export", "PRD-12");
+    member(s, "pa", "export", "thinker");
+    event(s, "m1", { kind: "mention" });
+    route(s);
+    expect(routedTo(s, "m1")).toEqual(["pb/_studio/studio"]);
+    expect(to(s)).toEqual(["pb/_studio/studio"]);
+  });
+
+  test("a mention also covered by a squad whose project takes mentions goes to that squad only", () => {
+    const s = root();
+    config(s, "pa", "linear:PRD", "assigned");
+    config(s, "pb", "linear:PRD", "mentions");
+    squad(s, "pa", "export", "PRD-12");
+    squad(s, "pb", "import", "PRD-12");
+    event(s, "m1", { kind: "mention" });
+    route(s);
+    expect(routedTo(s, "m1")).toEqual(["pb/import/lead"]);
+  });
+
+  test("a plain comment covered only by a squad whose project takes no comments goes to nobody", () => {
+    const s = root();
+    config(s, "pa", "linear:PRD", "assigned");
+    config(s, "pb", "linear:PRD", "mentions");
+    squad(s, "pa", "export", "PRD-12");
+    event(s, "c1");
+    route(s);
+    expect(routedTo(s, "c1")).toEqual([]);
+    expect(sent(s)).toHaveLength(0);
+  });
+
   test("quoted text cannot close the fence or leave it", () => {
     const s = root();
     config(s, "pa", "linear:PRD", "comments");
