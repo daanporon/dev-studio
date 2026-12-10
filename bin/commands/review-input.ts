@@ -15,12 +15,18 @@ import { unitSpend, weightedSpend } from "../loop/reconcilers/alerts.ts";
 import { KINDS, previousRound, roundKind, windowStart, type RoundKind } from "../loop/squad/review-window.ts";
 import { mask, tokens } from "./briefing-input.ts";
 import { isPlanApproval } from "../board/needs-rules.ts";
+import { targetRef } from "../loop/io/tidy.ts";
+import { spawn } from "../loop/io/orca.ts";
 
 export const help = "<label> [--scope dev-studio|project] [--since <epoch>] [--until <epoch>] [--json] — the facts for a self-review round (read-only)";
 
 export const CAP = { notes: 200, pokes: 40, refusals: 30, failed: 20, runaway: 30, dearest: 10, questions: 20, debriefs: 30, debrief: 14,
-  journal: 60, proposals: 20, planned: 100, roleNotes: 40, cpu: 30 } as const;
+  journal: 60, fixFiles: 10, proposals: 20, planned: 100, roleNotes: 40, cpu: 30 } as const;
 const ROLES = join(import.meta.dir, "../../roles");
+const CHECKOUT = join(import.meta.dir, "../..");
+// Conventional-commit titles. Tests and docs are left out of the files a fix touched.
+const TITLED = /^(feat|fix|docs|refactor|perf|test|build|ci|chore|style|revert)(\([^)]*\))?!?:/i;
+const TEST_OR_DOC = /(^|\/)(tests?|__tests__|specs?|docs?)\/|[._](test|spec)\.[^./]+$|(^|\/)test_[^/]*\.py$|\.(md|mdx|rst|adoc)$/i;
 export const POKE_MIN = 3;
 const JOURNAL_MATCH = /tried|fails|failed|workaround|broke/i;
 // Closures the loop makes itself, not an answer someone gave.
@@ -46,6 +52,11 @@ type Previous = {
 };
 type RoleNotes = { role: string; total: number; lines: string[] };
 type Heavy = { role: string; squad: string; unit: string; cpu_h: number; median_cpu_h: number };
+// `unavailable` says why there are no figures; `newest` is the date of the ref's newest commit.
+export type Fixes = {
+  ref?: string; newest?: string; commits: number; fixes: number;
+  files: Section<{ file: string; fixes: number }>; unavailable?: string;
+};
 export type Facts = Window & {
   notes: Section<Note>;
   pokes: Section<Poke>;
@@ -57,6 +68,7 @@ export type Facts = Window & {
   debriefs: Section<Debrief>;
   journals: Section<Line>;
   previous: Previous | null;
+  fixes?: Fixes;
   // Project scope only.
   role_notes?: Section<RoleNotes>;
   heavy_units?: Section<Heavy>;
@@ -249,6 +261,36 @@ export function collect(s: Store, w: Window): Facts {
   return facts;
 }
 
+// The repo a round's fixes are counted in: this checkout for a dev-studio round, else the project's
+// home repo.
+export function fixRepo(s: Store, w: Window): string {
+  if (w.scope === "dev-studio") return CHECKOUT;
+  return String(s.get("projects", { label: w.label })?.home_repo ?? "").replace(/^path:/, "");
+}
+
+// Commits titled `fix` on the default branch as last fetched (local checkouts can be weeks behind),
+// and the files they touched most. Never fetches.
+export async function fixesOf(repo: string, since: number, until: number): Promise<Fixes> {
+  const none = (unavailable: string, at: Partial<Fixes> = {}): Fixes => ({ commits: 0, fixes: 0, files: section([], 0), ...at, unavailable });
+  if (!repo || !existsSync(repo)) return none("the repo is not readable on this host");
+  const git = (...args: string[]) => spawn(["git", "-C", repo, "-c", "core.quotePath=false", ...args], {}, 60_000);
+  const ref = await targetRef(repo) ?? "HEAD";
+  const tip = await git("log", "-1", "--format=%ct", ref, "--");
+  if (tip.code !== 0) return none("the repo is not readable on this host");
+  const at = { ref, newest: day(Number(tip.out.trim())) };
+  const log = await git("log", "--no-merges", "--no-renames", "--name-only", `--since=@${since}`, `--until=@${until}`, "--format=%x01%s", ref, "--");
+  if (log.code !== 0) return none("git could not list its commits", at);
+  const commits = log.out.split("\x01").filter(Boolean).map((b) => b.split("\n"));
+  if (commits.length && !commits.some(([title]) => TITLED.test(title))) return none("its commit titles follow no `fix:` convention", { ...at, commits: commits.length });
+  const fixed = commits.filter(([title]) => TITLED.exec(title)?.[1].toLowerCase() === "fix");
+  const touched = new Map<string, number>();
+  for (const [, ...files] of fixed) {
+    for (const f of files) if (f && !TEST_OR_DOC.test(f)) touched.set(f, (touched.get(f) ?? 0) + 1);
+  }
+  const files = [...touched].map(([file, fixes]) => ({ file, fixes })).sort((a, b) => b.fixes - a.fixes || (a.file < b.file ? -1 : 1));
+  return { ...at, commits: commits.length, fixes: fixed.length, files: section(files, CAP.fixFiles) };
+}
+
 // Units that ran over twice the project's median CPU-h. unit_cpu only counts a unit's Builders, so
 // the builder is the one role with a figure.
 function heavyUnits(s: Store, w: Window): Heavy[] {
@@ -302,6 +344,15 @@ export function render(f: Facts): string[] {
     "  Learned:", ...(d.learned.length ? d.learned : ["(no such part)"]).map((l) => `  > ${l}`),
     "  Still open:", ...(d.still_open.length ? d.still_open : ["(no such part)"]).map((l) => `  > ${l}`)]);
   part("Journal lines about failures", f.journals, (j) => `- ${minute(j.at)} ${j.journal} [${j.kind}] ${j.text}`);
+  if (f.fixes) {
+    const x = f.fixes, where = x.ref ? ` on ${x.ref}, newest commit ${x.newest}` : "";
+    if (x.unavailable) L.push("## Fixes in the window", `- not counted${where}: ${x.unavailable}`, "");
+    else {
+      L.push(`## Fixes in the window (${x.fixes} of ${x.commits} commits titled fix)`, `- counted${where}`);
+      L.push(`Files those fixes touched most, tests and docs left out (${x.files.total}${x.files.total > x.files.items.length ? `, showing ${x.files.items.length}` : ""}):`);
+      L.push(...(x.files.items.length ? x.files.items.map((i) => `- ${i.file}: ${i.fixes}`) : ["- none"]), "");
+    }
+  }
   L.push("## Previous round");
   if (!f.previous) L.push("- none", "");
   else {
@@ -324,7 +375,9 @@ export async function run(args: string[]): Promise<number> {
     try { p = parse(args, ["scope", "since", "until"], ["json"]); } catch (e) { throw new Usage((e as Error).message); }
     if (p.pos.length !== 1) throw new Usage("one <label>");
     s = openReadOnly();
-    const facts = collect(s, windowOf(s, p.pos[0], p.opt));
+    const w = windowOf(s, p.pos[0], p.opt);
+    const facts = collect(s, w);
+    facts.fixes = await fixesOf(fixRepo(s, w), w.since, w.until);
     if (p.flag.has("json")) console.log(mask(JSON.stringify(facts, null, 2)));
     else console.log(render(facts).join("\n"));
     return 0;

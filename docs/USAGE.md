@@ -1648,7 +1648,9 @@ dev-studio): the dev-studio snags a project round notes with ds-feedback then re
 round the same week.
 
 The squad's Thinker follows [`conventions/self-review.md`](../conventions/self-review.md): it reads the
-facts, writes a ranked list to `state/<label>/squads/<topic>-findings.md` and asks one
+facts (the files that needed the most `fix` commits in the window among them), writes a ranked list to
+`state/<label>/squads/<topic>-findings.md`, names for each repeated problem the automatic check or shared
+part that would end it, and asks one
 `direction-review` question: plan the top items in this squad, propose them as separate squads, or
 nothing this week. A dev-studio round also marks the feedback notes it read (`ds feedback triage`) and
 fixes dev-studio. A project round fixes only its own project and never triages notes.
