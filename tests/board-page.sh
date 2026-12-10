@@ -370,6 +370,10 @@ eq "board-data: open units exclude cancelled" "$(grep -cF 'u.state !== "done" &&
 eq "web board: units total excludes cancelled" "$(grep -cF 'total: u.filter((x) => x.state !== "cancelled").length' "$ROOT/web/board.html")" "1"
 eq "web board: LeftoversBox under UnitsBox" "$(grep -cF "<\${LeftoversBox} s=" <<<"$detail")" "1"
 eq "web board: leftover files in a title tooltip" "$(grep -cF '(c.differ || []).join("\n")' "$ROOT/web/board.html")" "1"
+# A leftover's Remove saves nothing: its confirm says uncommitted edits are lost and names no saved copy
+# (tests/loop/board-render.test.ts renders it).
+eq "web board: leftover Remove confirm says edits are lost" "$(grep -cF '<div class="lo-save">uncommitted edits are lost; commits stay on branch ${l.branch}</div>' "$ROOT/web/board.html")" "1"
+eq "web board: leftover Remove confirm names no saved copy" "$(grep -cE 'saved to a patch|changes are saved' "$ROOT/web/board.html")" "0"
 eq "web board: cancelled dot + state styles" "$(grep -cF '.dot.cancelled' "$ROOT/web/board.html")$(grep -cF '.ust.cancelled' "$ROOT/web/board.html")" "11"
 
 # The loop's health row: a fresh tick -> no banner; older than board_stale_ticks (12) ticks of

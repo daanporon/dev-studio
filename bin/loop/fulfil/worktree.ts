@@ -1,36 +1,41 @@
-// fulfil/worktree.ts — kind `worktree.remove`: the removed sweep step 1d, a leftover worktree is removed
-// only when that is provably safe, never by force. Ported from the removed sweep and the old shell lib at
-// origin/main 898381d; archive-leftovers U1 replaced its rule.
+// fulfil/worktree.ts — kind `worktree.remove`: the removed sweep step 1d, a leftover worktree is removed, never
+// by force without a rule that allows it. Ported from the removed sweep and the old shell lib at origin/main
+// 898381d; archive-leftovers U1 replaced its rule, fix-recurring-loop-notes U2 the rule below.
 //
-//   the default branch fetched (tidy.ts fetchTarget: once per repo per DS_LOOP_LIFECYCLE_RETRY_S, never fatal)
-//   the check (tidy.ts leftoverCheck) fails                                   left, with a note
-//   a path the tree changes (commits on no remote, tracked changes, untracked
-//   files) differs from the same path on the default branch                   left: N commits, M files not on main
-//   an ignored file outside the sweep's allowed top-level dirs (.env)         left
-//   (whether its PR merged plays no part: a squash merge leaves commits on the branch that main may not hold)
-//   the worktree's exposed entries end and their stop commands run (squad/exposed.ts removalHold: waits)
-//   (a failed fetch is one `leftover_fetch_failed` event; the stale local ref only keeps more trees)
-//   then terminal-close-worktree, the close-time tidy (tidy.ts closeTidy.before: cleanup_on_close and
-//   leftover processes), the same check again, the close's rescue of its pages and notes (io/rescue.ts;
-//   a failed or capped copy leaves it), worktree-rm, forced since the check
-//   proved everything it drops is on main or rebuildable                    refused: left, with a note
-//   and on success the Claude temp dir (closeTidy.after) and drop-leftover
+// The gate, run before anything is touched and again right before the removal (it re-reads the rows and never
+// trusts the payload):
+//   a member of any squad of the project, not gone, is on the folder              dropped (the next episode looks again)
+//   the squad is archived (its row `closed` and its wish `gone`; an import prune's
+//   `closed` alone keeps the live rule)                                           removed, whatever it holds, nothing saved
+//   a live squad's tree whose every change is on the default branch (tidy.ts
+//   leftoverCheck, the default branch fetched once per repo per DS_LOOP_LIFECYCLE_RETRY_S;
+//   an ignored file outside the sweep's allowed top-level dirs, as .env, keeps it) removed
+//   a live squad's tree with no uncommitted or untracked file (wt-probe.ts, dev-studio's
+//   own files and the copied-out agent folders aside) whose PR merged                removed; its branch stays
+//   else                                                                           left, with no note and no card
+// Then: the worktree's exposed entries end and their stop commands run (squad/exposed.ts removalHold: waits),
+// terminal-close-worktree, the close-time tidy (tidy.ts closeTidy.before: cleanup_on_close and leftover
+// processes), the gate again, the close's rescue of its pages and notes (io/rescue.ts; a failed or capped copy
+// leaves a live squad's tree, never an archived one's), `refs/ds-leftovers/<folder>` set to HEAD (so a detached
+// HEAD's commits survive), worktree-rm, forced (the branch is kept), and on success the Claude temp dir
+// (closeTidy.after) and drop-leftover.
 //   (U11c: a squad on a contract backend: the contract's terminal.close and its provider's removal, by path)
 //
-// Leaving it is a done action, not a failure: the reconciler's next episode tries again. The note
-// (event `leftover_note`) is once per cause, as the sweep's leftover_note: the episodes row
-// (kind `leftover-note`) holds the last cause noted and goes when the worktree does.
-// ds-feedback-triage-plan U15: after TRIES refusals of an unchanged tree the loop raises one card (kind
-// `leftover_stuck`) and stops attempting the removal: later episodes only run the check, until what it says or the
-// tree's fingerprint changes. The episodes row (kind `leftover-refused`) holds that signature (`state`) and the count.
+// Leaving a tree is a done action, not a failure: the reconciler's next episode tries again. A note (event
+// `leftover_note`) is once per cause: the episodes row (kind `leftover-note`) holds the last cause noted and goes
+// with the worktree. Only an archived squad's removal that itself fails counts: after TRIES of them the loop raises
+// one card (kind `leftover_stuck`) and keeps trying; the episodes row (kind `leftover-refused`) holds the count, and
+// alerts.ts alertGone clears the card once the folder goes. A live squad's leftover raises none.
 // It runs in the background: a removal deletes a whole tree and must not hold up the tick.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { Action } from "../core/plugins.ts";
 import { alert, type Exec, type Fulfiller, type Result } from "../core/actuator.ts";
 import { spawn } from "../io/orca.ts";
-import { ROOT } from "../core/store.ts";
+import { ROOT, type Row, type Store } from "../core/store.ts";
 import { actionBlock } from "../pause/pause.ts";
+import { mergedUnit } from "../pause/pause-conditions.ts";
+import { wtProbe } from "../io/wt-probe.ts";
 import { closeTidy, fetchTarget, leftoverCheck, leftoverFingerprint, rescuedNote, type LeftoverCheck } from "../io/tidy.ts";
 import { NOTE_DIRS, rescuePages } from "../io/rescue.ts";
 import { removalHold } from "../squad/exposed.ts";
@@ -108,6 +113,51 @@ async function safe(a: Action, x: Exec, p: P, path: string): Promise<Result | { 
   return { check };
 }
 
+/** Archived: the squad's row reads `closed` and its wish is `gone` (an import prune's `closed` alone is not). */
+export function archivedSquad(store: Store, project: string, topic: string): boolean {
+  const s = store.get("squads", { project, topic });
+  return s?.status === "closed" && s?.want === "gone";
+}
+
+/** A member of any squad of the project, not gone, on this folder (by its worktree id or its path): who, or null. */
+export function memberOn(store: Store, project: string, wt: string, path: string): string | null {
+  const m = store.db.query(`SELECT squad, role, suffix FROM members WHERE project = ? AND COALESCE(status, '') != 'gone'
+    AND (wt = ? OR (instr(wt, '::') > 0 AND substr(wt, instr(wt, '::') + 2) = ?)) ORDER BY id DESC LIMIT 1`).get(project, wt, path) as Row | null;
+  return m ? `${m.role}${m.suffix ? `-${m.suffix}` : ""} of squad ${m.squad}` : null;
+}
+
+/** The leftover's PR merged: its unit's PR, or a PR from its branch. */
+function prMerged(store: Store, project: string, topic: string, p: P): boolean {
+  const u = p.unit ? store.get("units", { project, squad: topic, slug: p.unit }) : null;
+  if (u?.pr && mergedUnit(store, u)) return true;
+  const branch = String(p.branch ?? ""), sq = store.get("squads", { project, topic });
+  const nwo = store.get("config", { project, file: "github", key: `repo:${sq?.repo}` })?.value;
+  return !!branch && branch !== "HEAD" && !!nwo
+    && !!store.db.query("SELECT 1 FROM observed_prs WHERE project = ? AND repo = ? AND head = ? AND state = 'MERGED' AND gone_at IS NULL").get(project, String(nwo), branch);
+}
+
+// fix-recurring-loop-notes U2: the rule (see the top of this file). `archived` marks the archived squad's pass.
+export async function gate(a: Action, x: Exec, p: P, path: string): Promise<Checked> {
+  const on = memberOn(x.store, a.project!, p.wt!, path);
+  if (on) return { dropped: `${on} is on the folder` };
+  if (archivedSquad(x.store, a.project!, p.topic!)) return { check: null, how: "squad archived", archived: true };
+  const got = await safe(a, x, p, path);
+  if ("check" in got) return { ...got, how: "all on main" };
+  if (!prMerged(x.store, a.project!, p.topic!, p)) return got;
+  const probe = await wtProbe(path, 120_000, { skipAgentDirs: true });
+  if (probe.code !== 0 || probe.out.split("\t")[0] !== "0") return got;
+  return { check: null, how: "PR merged" };
+}
+
+/** `refs/ds-leftovers/<folder>` set to HEAD before a removal, so its commits outlive the branch (a detached HEAD's
+ *  too; a worktree id holds `::` and is no ref name). Why it failed, or null (a tree with no commit has none). */
+export async function keepRef(path: string): Promise<string | null> {
+  const head = await spawn(["git", "-C", path, "rev-parse", "-q", "--verify", "HEAD"], {}, 30_000);
+  if (head.code !== 0) return null;
+  const ref = await spawn(["git", "-C", path, "update-ref", `refs/ds-leftovers/${basename(path)}`, head.out.trim()], {}, 30_000);
+  return ref.code === 0 ? null : `update-ref: ${ref.err.trim() || `exit ${ref.code}`}`;
+}
+
 // The state file a squad's leftover record lives in: the live `squads/<topic>.json`, else (a closed squad) the newest
 // `archive/<topic>-<stamp>.json` that still names the tree.
 function recordFile(root: string, project: string, topic: string, wt: string): string | null {
@@ -127,13 +177,16 @@ async function dropRecord(x: Exec, project: string, topic: string, wt: string): 
   if (state) await spawn([join(ROOT, "bin", "role", "squad-state.sh"), state, "drop-leftover", wt], { DS_STATE_ROOT: x.store.root }, 30_000);
 }
 
-export type Checked = Result | { check: LeftoverCheck };
+// The gate's pass: the check it removed on (null when the rule needs none), how it passed, and whether the squad is
+// archived (then a failed or capped rescue does not keep the tree).
+export type Pass = { check: LeftoverCheck | null; how?: string; archived?: boolean };
+export type Checked = Result | Pass;
 // archive-leftovers U4: the removal's steps after the fetch, shared with the board's Remove (fulfil/leftover-remove.ts).
 // `gate` is the check run before anything is touched and again after the tidy (it returns why to leave the tree, or
 // the check); `save` runs after the rescue, right before the removal, and returns why it failed (nothing is removed).
-// Returns the check the tree was removed on, or the Result that left it.
+// Returns the gate's pass the tree was removed on, or the Result that left it.
 export async function removeLeftover(a: Action, x: Exec, p: P, gate: (path: string) => Promise<Checked>,
-  save?: (path: string, check: LeftoverCheck) => Promise<string | null>): Promise<Result | { removed: LeftoverCheck }> {
+  save?: (path: string, check: LeftoverCheck | null) => Promise<string | null>): Promise<Result | { removed: Pass }> {
   const { wt, path } = p as { wt: string; path: string };
   const first = await gate(path);
   if (!("check" in first)) return first;
@@ -160,22 +213,27 @@ export async function removeLeftover(a: Action, x: Exec, p: P, gate: (path: stri
   const saved = await rescuePages(x.store, a.project, p.topic!, label, path);
   if (saved.count > 0) x.store.event("pages_rescued", { project: a.project, squad: p.topic!, member: wt,
     payload: { wt, path, dest: saved.dest, count: saved.count, bytes: saved.bytes, same: saved.same, capped: saved.capped, listed: saved.listed, files: saved.files.slice(0, 20) } });
-  if (!saved.ok) return note(a, x, p, "rescue-failed", `leftover ${path}: its pages could not be copied out (${saved.why}) — left as is`);
-  if (!saved.listed || saved.capped > 0) return note(a, x, p, "rescue-incomplete", `leftover ${path}: not every page could be copied out — left as is`);
+  // An archived squad's tree goes whatever the rescue managed (the operator archived it: nothing is saved).
+  if (!again.archived) {
+    if (!saved.ok) return note(a, x, p, "rescue-failed", `leftover ${path}: its pages could not be copied out (${saved.why}) — left as is`);
+    if (!saved.listed || saved.capped > 0) return note(a, x, p, "rescue-incomplete", `leftover ${path}: not every page could be copied out — left as is`);
+  }
   if (save) {
     const failed = await save(path, again.check);
     if (failed) return { done: true, result: `left: save failed: ${failed}` };
   }
   if (actionBlock(x.store, a)) return { wait: "activity changed before removal" };
-  // Forced: the gate just proved every change it would drop is on main (index, mode and untracked files
-  // included) and every ignored file rebuildable, or saved; a non-forced removal refuses any dirty tree.
+  const kept = await keepRef(path);
+  if (kept) return note(a, x, p, "ref-failed", `leftover ${path}: its commits could not be kept under refs/ds-leftovers (${kept}) — left as is`);
+  // Forced: the gate just allowed it (everything on main, a merged PR with nothing uncommitted, an archived
+  // squad, or the board's Remove of the very tree the operator looked at); a non-forced removal refuses any dirty tree.
   const rm = contract ? await contractRemoveTree(a, x, w, true) : await x.act.orca.run("worktree-rm", [`id:${wt}`, "force"], { env: x.act.childActivity(x.store, a) });
   if (rm.code !== 0) return note(a, x, p, "rm-refused", `leftover ${path} still refused by worktree-rm — left as is`);
   await closeTidy.after(a, x, path, tidy);
   forget(x, a.project!, wt);
   // The tree is gone either way: a record this could not drop, the reconciler drops as gone.
   await dropRecord(x, a.project, p.topic!, wt);
-  return { removed: again.check };
+  return { removed: again };
 }
 
 async function remove(a: Action, x: Exec, p: P): Promise<Result> {
@@ -186,52 +244,55 @@ async function remove(a: Action, x: Exec, p: P): Promise<Result> {
     await dropRecord(x, a.project, p.topic!, wt);
     return { done: true, result: "dropped: folder gone" };
   }
-  const fetched = await fetchTarget(path, x.now);
-  if (fetched.error) x.store.event("leftover_fetch_failed", { project: a.project, squad: a.squad, unit: p.unit ?? null, payload: { wt, path, error: fetched.error } });
-  const key = { project: a.project, subject: wt, kind: REFUSED };
-  const old = x.store.get("episodes", key);
-  const before = old ? JSON.parse(String(old.result)) as Refused : null;
-  let sig: string | null = null, held = false;
+  // The live rule compares with the default branch; an archived squad's tree needs no fetch.
+  if (!archivedSquad(x.store, a.project!, p.topic!)) {
+    const fetched = await fetchTarget(path, x.now);
+    if (fetched.error) x.store.event("leftover_fetch_failed", { project: a.project, squad: a.squad, unit: p.unit ?? null, payload: { wt, path, error: fetched.error } });
+  }
+  let archived = false;
   const r = await removeLeftover(a, x, p, async (path) => {
-    const got = await safe(a, x, p, path);
-    if (sig != null) return got;
-    // The first check, before anything is touched: what it says and the tree's fingerprint.
-    const fp = x.store.get("episodes", { project: a.project, subject: wt, kind: "leftover-check" })?.episode_key ?? "";
-    sig = `${"check" in got ? "safe" : (got as { result?: string }).result}|${fp}`;
-    held = !!before && old!.state === sig && before.tries >= TRIES;
-    return held ? { done: true, result: before!.why } : got;
+    const g = await gate(a, x, p, path);
+    archived = "check" in g && !!g.archived;
+    return g;
   });
-  if ("removed" in r) return { done: true, result: "removed: all on main" };
-  // A wait or a drop is no refusal.
-  if (!("done" in r) || sig == null) return r;
-  const now: Refused = held ? before! : { tries: before && old!.state === sig ? before.tries + 1 : 1, carded: false, why: String(r.result) };
-  const write = () => x.store.upsert("episodes", key, { squad: a.squad ?? null, state: sig, result: JSON.stringify(now), source: "loop", observed_at: x.now });
+  if ("removed" in r) return { done: true, result: `removed: ${r.removed.how}` };
+  const key = { project: a.project, subject: wt, kind: REFUSED };
+  // A live squad's leftover is kept with no count and no card (a card raised before clears: alerts.ts alertGone).
+  if (!archived) {
+    x.store.db.run("DELETE FROM episodes WHERE project = ? AND subject = ? AND kind = ?", [a.project, wt, REFUSED]);
+    return r;
+  }
+  // A wait or a drop is no refusal; anything else after an archived squad's gate is the removal itself failing.
+  if (!("done" in r)) return r;
+  const old = x.store.get("episodes", key), before = old?.state === ARCHIVED ? JSON.parse(String(old.result)) as Refused : null;
+  const now: Refused = { tries: (before?.tries ?? 0) + 1, carded: !!before?.carded, why: String(r.result) };
+  const write = () => x.store.upsert("episodes", key, { squad: a.squad ?? null, state: ARCHIVED, result: JSON.stringify(now), source: "loop", observed_at: x.now });
   write();
-  if (now.tries >= TRIES && !now.carded && await stuckCard(a, x, p, sig, now.why)) { now.carded = true; write(); }
+  if (now.tries >= TRIES && !now.carded && await stuckCard(a, x, p, now.why)) { now.carded = true; write(); }
   return r;
 }
 
+// The `leftover-refused` row's state for an archived squad's tree: one signature, so a moved main or another
+// cause of failure raises no second card.
+const ARCHIVED = "archived";
+
 type Refused = { tries: number; carded: boolean; why: string };
 
-// The one card of a leftover the loop gave up on. false: not raised now (its `work_left` card is still open, or
-// alerts.sh failed), so a later episode asks again. alerts.ts alertGone clears it.
-async function stuckCard(a: Action, x: Exec, p: P, sig: string, why: string): Promise<boolean> {
+// The one card of an archived squad's leftover whose removal failed TRIES times; the loop keeps trying. false: not
+// raised now (its `work_left` card is still open, or alerts.sh failed), so a later episode asks again. alerts.ts
+// alertGone clears it once the folder goes.
+async function stuckCard(a: Action, x: Exec, p: P, why: string): Promise<boolean> {
   const { wt, path } = p as { wt: string; path: string }, project = a.project!, topic = p.topic!;
   let cards: { kind?: string; wt?: string }[] = [];
   try { cards = JSON.parse(readFileSync(join(x.store.root, project, "alerts.json"), "utf8")).alerts ?? []; } catch { /* no cards yet */ }
   if (cards.some((c) => c.kind === "work_left" && c.wt === wt)) return false;
   const noted = x.store.get("episodes", noteKey(a, wt));
-  const checked = x.store.get("episodes", { project, subject: wt, kind: "leftover-check" });
-  const differ = checked ? (JSON.parse(String(checked.result)).differ ?? []) as string[] : [];
-  const reason = noted?.result && why === `left: ${noted.state}` ? String(noted.result) : `${why}${differ.length ? ` (${differ.slice(0, 5).join(", ")})` : ""}`;
-  const closed = x.store.get("squads", { project, topic })?.status === "closed";
-  const how = closed ? `Remove it by hand: ${closedLeftoverAdvice(x.store, project, path)}`
-    : "Save or land what it holds, or use the leftover's Remove on the board";
+  const reason = noted?.result && why === `left: ${noted.state}` ? String(noted.result) : why;
   const unit = p.unit ?? null;
-  const o = await alert(x.store, project, `leftover-stuck.${topic}.${unit ?? "leftover"}`, `leftover-stuck:${wt}@${sig}`,
-    `The loop could not remove the leftover worktree ${path} of squad ${topic} in ${TRIES} tries: ${reason}. It stops trying until the tree changes. ${how}.`,
-    { title: "Leftover worktree cannot be removed", option: "Seen", why: "the worktree stays on disk until it is dealt with",
-      fields: { kind: STUCK_KIND, squad: topic, wt, sig, ...(unit ? { unit } : {}) }, who: { squad: topic, member: wt, unit } });
+  const o = await alert(x.store, project, `leftover-stuck.${topic}.${unit ?? "leftover"}`, `leftover-stuck:${wt}@${ARCHIVED}`,
+    `The loop could not remove the leftover worktree ${path} of archived squad ${topic} in ${TRIES} tries: ${reason}. It keeps trying. To remove it by hand: ${closedLeftoverAdvice(x.store, project, path)}.`,
+    { title: "Leftover worktree cannot be removed", option: "Seen", why: "the worktree stays on disk until the removal works",
+      fields: { kind: STUCK_KIND, squad: topic, wt, sig: ARCHIVED, ...(unit ? { unit } : {}) }, who: { squad: topic, member: wt, unit } });
   return o.code === 0;
 }
 
