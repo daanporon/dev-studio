@@ -40,19 +40,20 @@ function setup(o: { autonomy?: string } = {}) {
     return { code: r.exitCode, out: r.stdout.toString().trim(), err: r.stderr.toString().trim() };
   };
   const ds = (a: string[], at = T, env?: Record<string, string>) => run([join(ROOT, "bin", "ds"), ...a], at, env);
-  // A structured ask: <id> <asker> [extra flags…].
-  const ask = (id: string, asker: string, ...extra: string[]) => run([join(ROOT, "bin", "role", "ask-operator.sh"), state, id, asker, "true",
+  // A structured ask: <id> <asker> [extra flags…], run as that asker (DS_MEMBER), as a role terminal is.
+  const ask = (id: string, asker: string, ...extra: string[]) => runAs(`p/t/${asker}`, id, asker, ...extra);
+  const runAs = (member: string, id: string, asker: string, ...extra: string[]) => run([join(ROOT, "bin", "role", "ask-operator.sh"), state, id, asker, "true",
     "--title", `Pick for ${id}`, "--question", "Which way?", "--option", "fast", "the quick way", "--option", "slow", "the careful way",
-    "--recommend", "1", "--why", "it is enough", ...extra]);
+    "--recommend", "1", "--why", "it is enough", ...extra], T, { DS_MEMBER: member });
   const plan = (id: string, rec: string, ...extra: string[]) => run([join(ROOT, "bin", "role", "ask-operator.sh"), state, id, "thinker", "true",
     "--title", "Approve plan?", "--question", "Approve?", "--option", "approved", "builds", "--option", "changes", "revise",
-    "--recommend", rec, "--why", "tests green", "--doc", join(sq, "t-x-plan.md"), ...extra]);
+    "--recommend", rec, "--why", "tests green", "--doc", join(sq, "t-x-plan.md"), ...extra], T, { DS_MEMBER: "p/t/thinker" });
   const board = () => JSON.parse(readFileSync(state, "utf8"));
   const pings = () => { try { return readFileSync(log, "utf8").split("\n").filter((l) => l.startsWith("ping ")); } catch { return []; } };
   const rows = (id: string) => store.db.query("SELECT status, answer, answered_via FROM questions WHERE project = 'p' AND squad = 't' AND id = ? ORDER BY seq").all(id) as Row[];
   const decisions = () => store.db.query("SELECT question, asker, risk, why, unit, plan, spell, verdict, verdict_text, settled_at FROM afk_decisions ORDER BY id").all() as Row[];
   const afkOn = (note?: string) => expect(ds(["afk", "p", "on", ...(note ? ["--note", note] : [])]).code).toBe(0);
-  return { root, store, state, ds, run, ask, plan, board, pings, rows, decisions, afkOn };
+  return { root, store, state, ds, run, ask, runAs, plan, board, pings, rows, decisions, afkOn };
 }
 
 test("AFK on: a Lead's and a Thinker's plain ask is refused with the rules and the note; nothing is on the board", () => {
@@ -107,6 +108,28 @@ test("a Lead's low, any rating from a Builder, and a plan approval as low are re
   expect(f.plan("plan-x", "changes", "--afk-risk", "medium", "--risk-why", "x").err).toContain("--recommend approved");
   expect(f.board().waiting_on_you).toEqual([]);
   expect(f.decisions()).toEqual([]);
+});
+
+test("the store checks who decides: a Lead naming the Thinker as asker, another squad's Thinker, or no identity is refused", () => {
+  const f = setup(); f.afkOn();
+  const low = ["--afk-risk", "low", "--risk-why", "x"];
+  for (const member of ["p/t/lead", "p/other/thinker", "p/t/thinker-2", "q/t/thinker"]) {
+    const r = f.runAs(member, "q1", "thinker", ...low);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("only the t Thinker decides its own question while AFK");
+  }
+  expect(f.runAs("", "q1", "thinker", ...low).code).toBe(1);
+  // squad-state.sh straight: the same rules, and a plan approval only as medium approved.
+  const sq = (member: string, id: string, sug: string, risk: string, docPath = "") => f.run([join(ROOT, "bin", "role", "squad-state.sh"), f.state,
+    "decide-question", id, "thinker", "true", "Q?", "", sug, "why", "", "", "[]", "{}", "", docPath, JSON.stringify({ risk, why: "x" })], T, { DS_MEMBER: member });
+  expect(sq("p/t/lead", "q1", "fast", "low").code).toBe(1);
+  expect(sq("p/t/thinker", "plan-x", "approved", "low", join(f.root, "p", "squads", "t-x-plan.md")).err).toContain("only as medium with the suggestion approved");
+  expect(sq("p/t/thinker", "plan-x", "changes", "medium", join(f.root, "p", "squads", "t-x-plan.md")).code).toBe(1);
+  expect(f.decisions()).toEqual([]);
+  expect(sq("p/t/thinker", "q1", "fast", "low").code).toBe(0);
+  expect(f.ds(["afk", "p", "off"]).code).toBe(0);
+  expect(sq("p/t/thinker", "q2", "fast", "low").err).toContain("AFK is off");
+  expect(f.decisions().map((d) => d.question)).toEqual(["q1"]);
 });
 
 test("a plan approval as medium is decided and linked to its plan", () => {

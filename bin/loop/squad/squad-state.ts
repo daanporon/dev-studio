@@ -35,8 +35,8 @@ import { fileProjectProposal, proposalTarget } from "./project-proposals.ts";
 import { PlanLineError, UNIT_LINE, leadingTicket, linksProblem, parsePlanLine, slugHasTicket, unitParts, type PlanUnit, type UnitText } from "./plan-lines.ts";
 import { limit } from "../settings/limits.ts";
 import { holdOf, prRef } from "./running-hold.ts";
-import { parseMember, whoAmI } from "../core/whoami.ts";
-import { recordDecision } from "./afk.ts";
+import { type MemberId, parseMember, whoAmI } from "../core/whoami.ts";
+import { afkSpell, recordDecision } from "./afk.ts";
 
 // Clears a card's "NEEDS YOU" note (set by ask-operator.sh) once no open question still sits on it. Best-effort:
 // the board is already right. A worktree off Orca (`local::`, U11b) has no card note: the question was the card.
@@ -594,19 +594,23 @@ const extDone = (file: string, b: Backend, doc: Doc): string[] => unique(unitsOf
 // An open plan approval question belongs to its asker and the operator: another role closing it takes
 // the card off the board while the plan stays unapproved. A role is known by DS_MEMBER, else by the
 // squad member whose worktree this runs in; the operator, the loop and the Studio have neither role.
+// Who runs this command: DS_MEMBER, else the member whose worktree holds the cwd (project "" then). Null when unknown.
+function callerMember(topic: string, b: ReturnType<typeof backend>): MemberId | null {
+  const who = parseMember(whoAmI().member);
+  if (who) return who;
+  const here = realpathSync(process.cwd());
+  const m = arr(b.load().members).find((x) => {
+    const path = String(x?.wt ?? "").split("::")[1];
+    return path && (here === path || here.startsWith(`${path}/`));
+  });
+  return m ? { project: "", squad: topic, role: String(m.role), suffix: String(m.suffix ?? "") } : null;
+}
+
 function refusePlanResolve(file: string, id: string, b: ReturnType<typeof backend>): void {
   const q = b.asking(id);
   if (q?.status !== "open" || !isPlanApproval(q)) return;
   const topic = basename(file, ".json");
-  let who = parseMember(whoAmI().member);
-  if (!who) {
-    const here = realpathSync(process.cwd());
-    const m = arr(b.load().members).find((x) => {
-      const path = String(x?.wt ?? "").split("::")[1];
-      return path && (here === path || here.startsWith(`${path}/`));
-    });
-    if (m) who = { project: "", squad: topic, role: String(m.role), suffix: String(m.suffix ?? "") };
-  }
+  const who = callerMember(topic, b);
   if (!who || who.role === "studio") return;
   const asker = String(q.asker ?? "");
   if (who.squad === topic && who.role === asker.split("-")[0]) return;
@@ -1278,6 +1282,15 @@ function main(argv: string[]): void {
       if (!sug) die(2, "squad-state: decide-question: the suggestion is the decision, and it is empty");
       const dec = parse(a[13] || "{}");
       if (!["low", "medium"].includes(dec?.risk) || typeof dec?.why !== "string" || !dec.why) die(2, "squad-state: decide-question: the decision JSON needs risk low|medium and why");
+      // The store enforces the AFK rules itself (conventions/afk.md), whoever calls it: a spell is on, the caller is
+      // this squad's Thinker deciding its own question, and a plan approval is only ever medium and `approved`.
+      if (!afkSpell(b.store, b.project, now())) die(1, `squad-state: decide-question: AFK is off for ${b.project}; ask the operator`);
+      const who = callerMember(b.topic, b);
+      const label = who ? `${who.role}${who.suffix ? `-${who.suffix}` : ""}` : "";
+      if (!who || who.role !== "thinker" || who.squad !== b.topic || (who.project !== "" && who.project !== b.project) || label !== asker)
+        die(1, `squad-state: decide-question: only the ${b.topic} Thinker decides its own question while AFK (you are ${who ? `the ${label} of ${who.squad}` : "unknown"}, the asker is ${asker})`);
+      if (isPlanApproval(entry) && (dec.risk !== "medium" || sug !== "approved"))
+        die(1, "squad-state: decide-question: a plan approval is decided only as medium with the suggestion approved");
       const { wt: card, left } = b.update((d) => {
         const gone = dropEntry(d, id);
         questions.open(b.store, b.project, b.topic, entry);

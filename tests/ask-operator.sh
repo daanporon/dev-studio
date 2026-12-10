@@ -575,10 +575,11 @@ err="$(DS_STATE_ROOT="$SRA" ask "$SA" k1 lead "Pick a port")"; rc=$?
 eq "AFK on: a Lead's plain ask is refused"   "$rc" "1"
 eq "..showing the note and the flag"         "$(printf '%s' "$err" | grep -c -e 'note: only the release waits' -e '--afk-risk <low|medium|high>')" "2"
 eq "..and nothing is on the board"           "$(ids "$SA"):$(wc -l < "$STUB_LOG" | tr -d ' ')" ":0"
-DS_STATE_ROOT="$SRA" ask "$SA" k1 thinker "Pick a port" --afk-risk low --risk-why "a technical question" >/dev/null; rc=$?
+DS_STATE_ROOT="$SRA" DS_MEMBER=proj/a/thinker ask "$SA" k1 thinker "Pick a port" --afk-risk low --risk-why "a technical question" >/dev/null; rc=$?
 eq "a Thinker's low is decided"              "$rc:$(ids "$SA")" "0:"
 eq "..answered via afk with its suggestion"  "$(DS_STATE_ROOT="$SRA" "$ROOT/bin/role/squad-state.sh" "$SA" question k1 | jq -c '[.status,.answer]')" '["answered","Alpha"]'
 DS_STATE_ROOT="$SRA" ask "$SA" k2 lead "Pick a port" --afk-risk low --risk-why "x" >/dev/null 2>&1; eq "a Lead's low is refused" "$?" "1"
+DS_STATE_ROOT="$SRA" DS_MEMBER=proj/a/lead ask "$SA" k2 thinker "Pick a port" --afk-risk low --risk-why "x" >/dev/null 2>&1; eq "a Lead naming the Thinker as asker is refused" "$?:$(ids "$SA")" "1:"
 DS_STATE_ROOT="$SRA" ask "$SA" k3 lead "Drop their ticket" --afk-risk high --risk-why "another team's ticket" >/dev/null; rc=$?
 eq "high goes on the board"                  "$rc:$(ids "$SA"):$(jq -r '.waiting_on_you[0].risk_why' "$SA")" "0:k3:another team's ticket"
 

@@ -58,6 +58,10 @@ It refuses `--afk-risk` when AFK is off, without `--risk-why`, with `--pr` (or a
 picker, and with any word but low, medium or high. Questions about a PR, terminal pickers and permission prompts
 pass unchanged, AFK or not.
 
+The store checks the same rules itself (`squad-state.sh decide-question`), whoever calls it: AFK is on, the caller
+is this squad's Thinker (its `DS_MEMBER`, else the member whose worktree holds the cwd) and is the question's
+asker, and a plan approval is `medium` with `approved`.
+
 ## When the operator is back
 
 The operator reads each decision and keeps or changes it (the board's Keep and Change send the same verdict as an

@@ -131,7 +131,9 @@ r="$TMP/root-afk"; mkdir -p "$r/fx/squads"; : > "$r/.loop-migrated"
 printf '{"status":"running","waiting_on_you":[],"approved_plans":[],"units":[]}' > "$r/fx/squads/n.json"
 goodplan "$r/fx/squads/n-x-plan.md"; : > "$STUB_LOG"
 export DS_STATE_ROOT="$r"
-"$SS" "$r/fx/squads/n.json" decide-question plan-x-2 thinker true "Approve?" "" approved "tests green" "approved|changes" "Approve plan?" "" \
+bun -e 'const { open } = await import(process.argv[1]); const s = open(process.env.DS_STATE_ROOT); s.upsert("projects", { label: "fx" }, { observed_at: 1 }); s.close();' "$ROOT/bin/loop/core/store.ts"
+"$ROOT/bin/ds" afk fx on >/dev/null
+DS_MEMBER=fx/n/thinker "$SS" "$r/fx/squads/n.json" decide-question plan-x-2 thinker true "Approve?" "" approved "tests green" "approved|changes" "Approve plan?" "" \
   '{"plan_approval":true,"afk_risk":"medium","risk_why":"reviewed once more"}' "" "fx/squads/n-x-plan.md" '{"risk":"medium","why":"reviewed once more","plan":"fx/squads/n-x-plan.md"}' >/dev/null 2>&1
 eq "an AFK plan decision is answered via afk" "$("$SS" "$r/fx/squads/n.json" question plan-x-2 | jq -c '[.status,.answer]')" '["answered","approved"]'
 out="$("$A" "$r/fx/squads/n.json" "$r/fx/squads/n-x-plan.md" 'leadwt::/tmp/x' 2>&1)"; eq "a plan decided via afk hands over" "$?" "0"
