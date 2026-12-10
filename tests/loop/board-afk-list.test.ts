@@ -153,9 +153,9 @@ test("a merge the loop gave up on is listed; a verdict finish recovers nothing",
   decide(s, "small", "low", "Fix the typo?", "u1");
   failed(s, "u1", "broke", T + 40);
   s.db.run("INSERT INTO finishes (key, project, squad, member, unit, outcome, body, at) VALUES ('v', 'p', 'sq', 'p/sq/tester', 'u1', 'verdict', 'FAIL', ?)", [T + 50]);
-  s.db.run("INSERT INTO episodes (project, subject, kind, squad, state, result, source, observed_at) VALUES ('p', 'sq/u2', 'lifecycle:merge-ready', 'sq', 'merge-failed', 'not allowed', 'loop', ?)", [T + 60]);
+  event(s, "auto_merge_failed", "u2", { pr: 8, error: "not allowed" }, T + 60);
   expect(awayViews(s, ["p"], T + 100)[0].wrong).toEqual([
     { squad: "sq", what: "u1 failed: broke", recovered: false },
-    { squad: "sq", what: "u2 could not be merged: not allowed", recovered: false },
+    { squad: "sq", what: "PR #8 could not be merged: not allowed", recovered: false },
   ]);
 });

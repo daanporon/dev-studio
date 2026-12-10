@@ -481,6 +481,7 @@ describe("merge fulfiller", () => {
     expect(String(r.result)).toContain("not armed for aaa");
     // U286: the failure keeps gh's reason, so a rate-limited one can be told apart.
     expect(s.get("episodes", { project: "fx", subject: "lc/u1", kind: "lifecycle:merge-ready" })).toMatchObject({ state: "merge-failed", result: expect.stringContaining("enableAutoMerge") });
+    expect(s.db.query("SELECT unit, payload FROM events WHERE kind = 'auto_merge_failed'").all()).toEqual([{ unit: "u1", payload: expect.stringContaining("enableAutoMerge") }]);
     const bad = alertRows(s).filter((x) => x.title === "Auto-merge not armed");
     expect(bad).toHaveLength(1);
     expect(String(bad[0].question)).toContain("could not arm auto-merge (squash)");

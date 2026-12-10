@@ -742,7 +742,7 @@ function AwayDialog({ project, away: now, waiting, squadName, slugFor, toast, on
   const [busy, setBusy] = useState(false);
   const [changing, setChanging] = useState("");   // the decision whose line of text is being typed
   const [text, setText] = useState("");
-  const key = (d) => d.squad + "/" + d.id;
+  const key = (d) => d.squad + "/" + d.id + "/" + d.row;   // a question decided again is a new row
   const review = async (d, verdict, words) => {
     const why = await refusal(await post("api/afk-review", { project: away.project, squad: d.squad, id: d.id, verdict, ...(words ? { text: words } : {}) }));
     if (why) throw new Error(why);

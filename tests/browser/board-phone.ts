@@ -312,13 +312,15 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   // The "While you were away" list: the fixture has no spell, so board.json gets one here.
   { name: "away", strict: true, open: async (p) => {
     await p.route("**/board.json*", async (route) => {
-      const res = await route.fetch(), data = await res.json();
-      const decision = { squad: "demo", verdict: null, verdict_text: null, settled: false, unit: "u1" };
+      // A poll still in flight when the page closes must not end the run.
+      const res = await route.fetch().catch(() => null), data = res && await res.json().catch(() => null);
+      if (!data) return;
+      const decision = { row: 1, squad: "demo", verdict: null, verdict_text: null, settled: false, unit: "u1" };
       data.away = [{ project: data.project, on: false, since: 0, long: true, open: 2, decisions: [
         { ...decision, id: "q-a", title: "Which layout should the settings page use on a narrow screen?", picked: "One column, with the long labels wrapped", risk: "medium", why: "Easy to change later, but every later page copies it", held: ["u1-settings-page"] },
         { ...decision, id: "q-b", title: "Fix the typo in the empty state?", picked: "Yes", risk: "low", why: "One word", held: [] },
       ], merged: [{ squad: "demo", unit: "u2-empty-state", pr: "12" }], wrong: [{ squad: "demo", what: "u3-export failed: a_very_long_unbroken_test_name_that_has_to_wrap_on_a_phone", recovered: true }] }];
-      await route.fulfill({ response: res, json: data });
+      await route.fulfill({ response: res!, json: data }).catch(() => {});
     });
     await p.reload();
     await p.waitForSelector(".aw-row", { timeout: 5000 }).catch(() => {});

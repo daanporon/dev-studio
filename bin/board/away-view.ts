@@ -9,7 +9,7 @@ import { afkSpell, mergeHolds, type Decision } from "../loop/squad/afk.ts";
 const LONG_S = 24 * 3600;
 
 export type AwayDecision = {
-  squad: string; id: string; title: string; picked: string; risk: string; why: string;
+  row: number; squad: string; id: string; title: string; picked: string; risk: string; why: string;
   verdict: string | null; verdict_text: string | null; settled: boolean; unit: string | null; held: string[];
 };
 export type Away = {
@@ -42,11 +42,8 @@ function wrongOf(s: Store, project: string, from: number, during: (t: number) =>
   }
   for (const e of events("member_start_failed"))
     add(e, `${String(e.member ?? "a member").split("/").pop()} did not start`, later(started, Number(e.at), (r) => r.squad === e.squad && r.member === e.member));
-  // fulfil/merge.ts gave up arming it: no event, only the unit's episode.
-  for (const m of rows("SELECT observed_at AS at, subject, result FROM episodes WHERE project = ? AND kind = 'lifecycle:merge-ready' AND state = 'merge-failed' AND observed_at >= ?")) {
-    const [squad, unit] = String(m.subject).split("/");
-    add({ at: m.at, squad }, `${unit} could not be merged: ${line(m.result)}`, unitDone(Number(m.at), squad, unit));
-  }
+  for (const e of events("auto_merge_failed"))
+    add(e, `PR #${json(e.payload).pr} could not be merged: ${line(json(e.payload).error)}`, unitDone(Number(e.at), e.squad, e.unit));
   for (const e of events("auto_merge_poke_failed"))
     add(e, `the Lead was not told that PR #${json(e.payload).pr} was merging`, unitDone(Number(e.at), e.squad, e.unit));
   for (const e of events("pr_branch_update_failed"))
@@ -84,7 +81,7 @@ function awayOf(s: Store, project: string, at: number): Away | null {
     .map((d): AwayDecision => {
       const q = (d.seq == null ? null : s.db.query("SELECT title, question, answer FROM questions WHERE seq = ?").get(d.seq)) as Row | null;
       return {
-        squad: d.squad, id: d.question, title: line(q?.title || q?.question) || d.question, picked: String(q?.answer ?? ""),
+        row: d.id, squad: d.squad, id: d.question, title: line(q?.title || q?.question) || d.question, picked: String(q?.answer ?? ""),
         risk: d.risk, why: d.why, verdict: d.verdict, verdict_text: d.verdict_text, settled: d.settled_at != null,
         unit: d.unit, held: holds.get(d.id) ?? [],
       };
