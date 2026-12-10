@@ -42,8 +42,8 @@
 //   Work left after retire (kind `work_left`, ds-feedback-triage-plan U5, fulfil/close.ts) is gone once its worktree
 //            (`wt`) is no longer among the squad doc's leftovers.
 //   Leftover cannot be removed (kind `leftover_stuck`, ds-feedback-triage-plan U15, fulfil/worktree.ts) is gone once its
-//            worktree left the squad doc's leftovers or changed (the `leftover-refused` row no longer holds its `sig`);
-//            a closed squad's stays.
+//            worktree left the squad doc's leftovers, its squad is not archived (fix-recurring-loop-notes U2: a live
+//            squad's leftover raises none), or its `leftover-refused` row no longer holds its `sig`.
 //   Lifecycle failed       (squad form, "The loop could not make the <want> squad <topic>: …") is gone once the
 //            squad row is gone, its `want` is no longer the one named, or its `status` equals it.
 //   U67, Restart failed    one card per member (fulfil/request.ts giveUp, kind restart_failed, its member's
@@ -552,6 +552,9 @@ export function alertGone(store: Store, project: string, a: Row, now = Math.floo
     try { left = JSON.parse(String(doc?.doc ?? "{}")).leftovers ?? []; } catch { /* unreadable: keep the card */ return false; }
     if (!Array.isArray(left) || !left.some((l) => l?.wt === a.wt)) return "the leftover worktree is gone";
     if (a.kind === "work_left") return false;
+    // fix-recurring-loop-notes U2: a live squad's leftover raises no card; only an archived squad's failing removal does.
+    const sq = store.db.query("SELECT status, want FROM squads WHERE project = ? AND topic = ? ORDER BY id DESC").get(project, String(a.squad ?? "")) as Row | null;
+    if (!(sq?.status === "closed" && sq?.want === "gone")) return "its squad is live: the loop keeps its leftover without a card";
     return store.get("episodes", { project, subject: String(a.wt), kind: "leftover-refused" })?.state === a.sig ? false : "the leftover worktree changed";
   }
   // U4: the loop no longer raises Loop-stalled cards; the board's loop line shows restarts.

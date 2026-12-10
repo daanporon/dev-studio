@@ -850,7 +850,7 @@ test("Remove on a leftover: look first confirms with the commits and posts the f
     const ask = doc.querySelector(".lo-confirm") as any;
     expect(ask.textContent).toContain("first change");
     expect(ask.textContent).toContain("src/only-here.ts");
-    expect(ask.querySelector(".lo-save").textContent).toBe("uncommitted changes are saved to a patch; commits stay on branch work-look");
+    expect(ask.querySelector(".lo-save").textContent).toBe("uncommitted edits are lost; commits stay on branch work-look");
     await click(ask.querySelector(".lo-go"));
     expect(posts).toEqual([{ project: "fixture", topic: "one", wt: "look", fingerprint: "0123456789abcdef01234567" }]);
     expect(doc.querySelector(".lo-confirm")).toBeNull();

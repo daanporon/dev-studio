@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { LoopActuator, type Fulfiller } from "../../bin/loop/core/actuator.ts";
 import { FakeBackend as FakeOrca } from "../../bin/loop/fakes/orca.ts";
 import { importJson } from "../../bin/loop/db/import-json.ts";
@@ -14,6 +14,7 @@ import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
 import { Loop } from "../../bin/loop/core/tick.ts";
 import lifecycle from "../../bin/loop/reconcilers/lifecycle.ts";
 import { actionBlock, gateBlock } from "../../bin/loop/pause/pause.ts";
+import { alertGone } from "../../bin/loop/reconcilers/alerts.ts";
 
 const REPO = join(import.meta.dir, "..", "..");
 const T = 1_800_000_000;
@@ -28,8 +29,9 @@ afterEach(() => {
 const tmp = () => { const d = mkdtempSync(join(tmpdir(), "zzleftover-")); temps.push(d); return d; };
 const fulfillers = await load<Fulfiller & Reconciler>(DIRS.fulfil);
 
-// Squad t1 of project fx: a Lead and Builder u1 (wtb, unit done), with one leftover.
-function rig(wt: string, path: string, opts: { closed?: boolean; lifecycle?: boolean } = {}) {
+// Squad t1 of project fx: a Lead and Builder u1 (wtb; its PR 7 open, or with `merged` the unit done), with one leftover.
+// `closed` archives it as the loop does (row closed, file in archive/); `archived` also sets its wish `gone`.
+function rig(wt: string, path: string, opts: { closed?: boolean; archived?: boolean; merged?: boolean; lifecycle?: boolean } = {}) {
   const t = tmp(), S = join(t, "state");
   for (const f of ["bin", "conventions", "roles", "AGENTS.md"]) symlinkSync(join(REPO, f), join(t, f));
   mkdirSync(join(S, "fx", "squads"), { recursive: true });
@@ -37,7 +39,7 @@ function rig(wt: string, path: string, opts: { closed?: boolean; lifecycle?: boo
   writeFileSync(join(S, "fx", "squads", "t1.json"), JSON.stringify({
     topic: "t1", repo: "fx", type: "feature", status: "running", lead_wt: "wtl", worktrees: ["wtl", "wtb"],
     members: [{ role: "lead", wt: "wtl" }, { role: "builder", suffix: "u1", wt: "wtb" }],
-    units: [{ slug: "u1", status: "done", tier: "hard", builder_wt: "wtb", pr: "7" }], leftovers: [{ wt, path, branch: "work", unit: "u1" }],
+    units: [{ slug: "u1", status: opts.merged ? "done" : "dispatched", tier: "hard", builder_wt: "wtb", pr: "7" }], leftovers: [{ wt, path, branch: "work", unit: "u1" }],
   }));
   const s = open(S);
   stores.push(s);
@@ -45,12 +47,12 @@ function rig(wt: string, path: string, opts: { closed?: boolean; lifecycle?: boo
   writeFileSync(join(S, ".loop-migrated"), "");
   // A closed squad: its row reads closed and its state file lives in archive/ (what fulfil/squad.ts archive leaves).
   const archived = join(S, "fx", "archive", "t1-20261120-101500.json");
-  if (opts.closed) {
+  if (opts.closed || opts.archived) {
     mkdirSync(join(S, "fx", "archive"), { recursive: true });
     const live = join(S, "fx", "squads", "t1.json"), doc = JSON.parse(readFileSync(live, "utf8"));
     writeFileSync(archived, JSON.stringify({ ...doc, status: "closed" }));
     rmSync(live);
-    s.db.run("UPDATE squads SET status = 'closed' WHERE project = 'fx' AND topic = 't1'");
+    s.db.run(`UPDATE squads SET status = 'closed'${opts.archived ? ", want = 'gone'" : ""} WHERE project = 'fx' AND topic = 't1'`);
   }
   const fake = join(t, "fakeb");
   writeFileSync(fake, `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> "$FAKE_LOG"\ncase "$1" in current) echo wt-elsewhere ;; ps) echo '{"result":{"worktrees":[]}}' ;; *) echo '{}' ;; esac\n`);
@@ -63,7 +65,7 @@ function rig(wt: string, path: string, opts: { closed?: boolean; lifecycle?: boo
   loop.boot(T);
   let at = T;
   const action: Action = { project: "fx", squad: "t1", subject: wt, kind: "worktree.remove", episode: `leftover:${wt}@1`,
-    payload: { label: "fx", topic: "t1", wt, path, branch: "work", unit: "u1", merged: true } };
+    payload: { label: "fx", topic: "t1", wt, path, branch: "work", unit: "u1", merged: !!opts.merged } };
   const send = async () => { queue.push({ ...action }); at += 1; await loop.tick(at); await act.drain(); };
   const tick = async () => { at += 1; await loop.tick(at); await act.drain(); };
   return { s, orca, send, tick, action, archived, live: join(S, "fx", "squads", "t1.json") };
@@ -119,7 +121,7 @@ describe("leftover rule (archive-leftovers U1)", () => {
     expect(leftovers(r.s)).toHaveLength(1);
   };
 
-  test("(a) an unpushed commit with a line not on main is kept, its PR merged or not", async () => {
+  test("(a) an unpushed commit with a line not on main is kept while its PR is open (archive rule e)", async () => {
     const g = repos(), r = rig("wtx", g.wt);
     g.commit({ "a.txt": "base\nmine\n" });
     await r.send();
@@ -337,7 +339,8 @@ describe("archived squads' leftovers (archive-leftovers U2)", () => {
     expect(leftovers(r.s)).toEqual([]);
   });
 
-  test("a closed squad's leftover with work stays, in the file and the row", async () => {
+  // An import prune marks a squad closed without the wish gone: not archived, so the live rule holds (archive rule l).
+  test("a closed squad's leftover with work stays, in the file and the row, when its wish is not gone", async () => {
     const g = repos(), r = rig("wtx", g.wt, { closed: true, lifecycle: true });
     g.commit({ "a.txt": "base\nmine\n" });
     await r.tick();
@@ -363,5 +366,163 @@ describe("archived squads' leftovers (archive-leftovers U2)", () => {
     expect(results(r.s)).toEqual(["dropped: folder gone"]);
     expect(inFile(r.live)).toEqual([]);
     expect(leftovers(r.s)).toEqual([]);
+  });
+});
+
+// The rule by the squad's state: an archived squad's leftover is removed whatever it holds; a live squad's goes when
+// everything equals main, or when its PR merged and nothing is uncommitted or untracked; else it stays, with no card.
+describe("leftovers by squad state", () => {
+  const gone = (r: ReturnType<typeof rig>, how: string) => {
+    expect(r.orca.of("worktree-rm").map((c) => c.args)).toEqual([["id:wtx", "force"]]);
+    expect(results(r.s).at(-1)).toBe(`removed: ${how}`);
+    // An archived squad's record goes from its archive file; the row's, once the reconciler sees the folder gone.
+    if (existsSync(r.archived)) expect(JSON.parse(readFileSync(r.archived, "utf8")).leftovers).toEqual([]);
+    else expect(leftovers(r.s)).toEqual([]);
+  };
+  const cards = (r: ReturnType<typeof rig>) => {
+    const f = join(r.s.root, "fx", "alerts.json");
+    return (existsSync(f) ? JSON.parse(readFileSync(f, "utf8")).alerts as Row[] : []).filter((c) => c.kind === "leftover_stuck");
+  };
+  const refused = (r: ReturnType<typeof rig>) => r.s.get("episodes", { project: "fx", subject: "wtx", kind: "leftover-refused" });
+  const ref = (wt: string) => git(wt, "rev-parse", `refs/ds-leftovers/${basename(wt)}`).trim();
+  const retry = async (r: ReturnType<typeof rig>, n: number) => { r.action.episode = `leftover:wtx@${n}`; await r.send(); };
+
+  test("(a) archived with uncommitted edits: removed, no patch or tar written", async () => {
+    const g = repos(), r = rig("wtx", g.wt, { archived: true });
+    writeFileSync(join(g.wt, "a.txt"), "base\nmine\n");
+    writeFileSync(join(g.wt, "new.txt"), "new\n");
+    await r.send();
+    gone(r, "squad archived");
+    expect(existsSync(join(r.s.root, "fx", "pages", "t1", "leftovers"))).toBe(false);
+    expect(ref(g.wt)).toBe(git(g.wt, "rev-parse", "HEAD").trim());
+  });
+
+  test("(b) archived with a .env and a nested node_modules: removed", async () => {
+    const g = repos(), r = rig("wtx", g.wt, { archived: true });
+    writeFileSync(join(g.wt, ".env"), "SECRET=1\n");
+    mkdirSync(join(g.wt, "pkg", "node_modules", "x"), { recursive: true });
+    writeFileSync(join(g.wt, "pkg", "node_modules", "x", "i.js"), "");
+    await r.send();
+    gone(r, "squad archived");
+  });
+
+  test("(c) live and dirty: kept through five retries, with no card and no count", async () => {
+    const g = repos(), r = rig("wtx", g.wt, { merged: true });
+    writeFileSync(join(g.wt, "new.txt"), "work\n");
+    for (const n of [1, 2, 3, 4, 5]) await retry(r, n);
+    expect(r.orca.of("worktree-rm")).toEqual([]);
+    expect(results(r.s)).toEqual(Array(5).fill("left: 0 commits, 1 file not on main"));
+    expect(leftovers(r.s)).toHaveLength(1);
+    expect(cards(r)).toEqual([]);
+    expect(refused(r)).toBeNull();
+  });
+
+  test("(d) live, commits only, its PR merged: removed, the branch and the ref kept", async () => {
+    const g = repos(), r = rig("wtx", g.wt, { merged: true });
+    g.commit({ "a.txt": "base\nmine\n" });
+    const head = git(g.wt, "rev-parse", "HEAD").trim();
+    await r.send();
+    gone(r, "PR merged");
+    expect(ref(g.wt)).toBe(head);
+    expect(git(g.wt, "rev-parse", "--verify", "refs/heads/work").trim()).toBe(head);
+  });
+
+  test("(d) live, its PR merged, an untracked file: kept", async () => {
+    const g = repos(), r = rig("wtx", g.wt, { merged: true });
+    g.commit({ "a.txt": "base\nmine\n" });
+    writeFileSync(join(g.wt, "new.txt"), "new\n");
+    await r.send();
+    expect(r.orca.of("worktree-rm")).toEqual([]);
+    expect(results(r.s)).toEqual(["left: 1 commit, 2 files not on main"]);
+  });
+
+  test("(e) live, commits only, its PR open: kept", async () => {
+    const g = repos(), r = rig("wtx", g.wt);
+    g.commit({ "a.txt": "base\nmine\n" });
+    await r.send();
+    expect(r.orca.of("worktree-rm")).toEqual([]);
+    expect(results(r.s)).toEqual(["left: 1 commit, 1 file not on main"]);
+  });
+
+  test("(f) archived on a detached HEAD: the ref holds its commit", async () => {
+    const g = repos(), r = rig("wtx", g.wt, { archived: true });
+    git(g.wt, "checkout", "-q", "--detach");
+    g.commit({ "b.txt": "detached\n" });
+    const head = git(g.wt, "rev-parse", "HEAD").trim();
+    await r.send();
+    gone(r, "squad archived");
+    expect(ref(g.wt)).toBe(head);
+  });
+
+  test("(g) archived, and a member of another squad works in the folder: kept", async () => {
+    const g = repos(), r = rig("wtx", g.wt, { archived: true });
+    r.s.db.run("INSERT INTO members (project, squad, wt, role, suffix, status, want, observed_at, updated_at) VALUES ('fx', 't2', 'wtx', 'builder', 'u5', 'running', 'running', 1, 1)");
+    await r.send();
+    expect(r.orca.of("worktree-rm")).toEqual([]);
+    expect(r.orca.of("terminal-close-worktree")).toEqual([]);
+    expect(r.s.get("episodes", { project: "fx", subject: "wtx", kind: "action:worktree.remove" })!.state).toBe("dropped");
+    expect(leftovers(r.s)).toHaveLength(1);
+  });
+
+  test("(g) the folder's path names the member too", async () => {
+    const g = repos(), r = rig("wtx", g.wt, { archived: true });
+    r.s.db.run("INSERT INTO members (project, squad, wt, role, status, want, observed_at, updated_at) VALUES ('fx', 't2', ?, 'lead', 'running', 'running', 1, 1)", [`repo::${g.wt}`]);
+    await r.send();
+    expect(r.orca.of("worktree-rm")).toEqual([]);
+  });
+
+  test("(h) archived in a paused project: kept", async () => {
+    const g = repos(), r = rig("wtx", g.wt, { archived: true });
+    r.s.db.run("INSERT INTO pause_intents (scope, project, squad, role, suffix, source, generation, requested_at) VALUES ('project', 'fx', '', '', '', 'manual', 'g1', 1)");
+    await r.send();
+    expect(r.orca.of("worktree-rm")).toEqual([]);
+    expect(results(r.s)).toEqual([]);   // held, not done
+    expect(leftovers(r.s)).toHaveLength(1);
+  });
+
+  test("(i) a removal that keeps failing raises one card, and a moved main raises no second", async () => {
+    const g = repos(), r = rig("wtx", g.wt, { archived: true });
+    for (let i = 0; i < 5; i++) r.orca.fail("worktree-rm", { code: 1, out: "", err: "refused" });
+    for (const n of [1, 2, 3]) await retry(r, n);
+    expect(cards(r)).toHaveLength(1);
+    g.land({ "c.txt": "moved\n" });
+    git(g.wt, "fetch", "-q", "origin");
+    for (const n of [4, 5]) await retry(r, n);
+    expect(r.orca.of("worktree-rm")).toHaveLength(5);
+    expect(cards(r)).toHaveLength(1);
+    expect(alertGone(r.s, "fx", cards(r)[0]!)).toBe(false);
+  });
+
+  test("(j) an open card of a live squad clears", async () => {
+    const g = repos(), r = rig("wtx", g.wt);
+    const card = { id: "leftover-stuck.t1.u1", kind: "leftover_stuck", squad: "t1", wt: "wtx", sig: "abc" };
+    expect(alertGone(r.s, "fx", card)).toBe("its squad is live: the loop keeps its leftover without a card");
+  });
+
+  test("(k) archived, its notes over the rescue's limit: removed", async () => {
+    const g = repos(), r = rig("wtx", g.wt, { archived: true });
+    process.env.DS_RESCUE_SCRATCH_MB = "0.0001";
+    try {
+      mkdirSync(join(g.wt, ".scratch"));
+      writeFileSync(join(g.wt, ".scratch", "big.md"), "x".repeat(4096));
+      await r.send();
+    } finally { delete process.env.DS_RESCUE_SCRATCH_MB; }
+    gone(r, "squad archived");
+  });
+
+  test("(m) archived, with three refusals and an open card from before: removed and its card cleared", async () => {
+    const g = repos(), r = rig("wtx", g.wt, { archived: true });
+    g.commit({ "a.txt": "base\nmine\n" });
+    writeFileSync(join(g.wt, "new.txt"), "new\n");
+    r.s.upsert("episodes", { project: "fx", subject: "wtx", kind: "leftover-refused" },
+      { squad: "t1", state: "fp1", result: JSON.stringify({ tries: 3, carded: true, why: "left: 1 commit, 2 files not on main" }), source: "loop", observed_at: 1 });
+    const card = { id: "leftover-stuck.t1.u1", kind: "leftover_stuck", squad: "t1", wt: "wtx", sig: "fp1" };
+    mkdirSync(join(r.s.root, "fx"), { recursive: true });
+    writeFileSync(join(r.s.root, "fx", "alerts.json"), JSON.stringify({ alerts: [card] }));
+    expect(alertGone(r.s, "fx", card)).toBe(false);
+    await r.send();
+    gone(r, "squad archived");
+    expect(refused(r)).toBeNull();
+    expect(alertGone(r.s, "fx", card)).not.toBe(false);   // cleared now; "gone" once the reconciler drops the row's record
   });
 });

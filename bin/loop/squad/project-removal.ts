@@ -180,7 +180,7 @@ export function removalBlockers(store: Store, label: string): Blocker[] {
   for (const [path, n] of [...disk].sort(([a], [b]) => a.localeCompare(b))) {
     const squads = [...n.squads];
     const squad = n.leftoverOf ?? squads.find((t) => openTopics.has(t)) ?? squads[0];
-    const clear = n.leftoverOf && openTopics.has(n.leftoverOf) ? `the board's leftover Remove on squad '${n.leftoverOf}' (it saves the changes first)`
+    const clear = n.leftoverOf && openTopics.has(n.leftoverOf) ? `the board's leftover Remove on squad '${n.leftoverOf}' (its uncommitted edits are lost; commits stay on its branch)`
       : n.leftoverOf ? closedAdvice(path, n)
       : squad && openTopics.has(squad) ? `closing squad '${squad}' removes it; if it stays: ${byHand(path, n)}`
       : byHand(path, n);

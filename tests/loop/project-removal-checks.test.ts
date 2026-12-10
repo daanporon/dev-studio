@@ -120,7 +120,7 @@ describe("removalBlockers", () => {
   test("an open squad's leftover points at the board's Remove", () => {
     const r = rig(), left = r.folder("left");
     r.squad("live", { status: "active", doc: JSON.stringify({ leftovers: [{ wt: r.wt(left), path: left }] }) });
-    expect(r.blockers().find((b) => b.kind === "worktree")?.clear).toBe("the board's leftover Remove on squad 'live' (it saves the changes first)");
+    expect(r.blockers().find((b) => b.kind === "worktree")?.clear).toBe("the board's leftover Remove on squad 'live' (its uncommitted edits are lost; commits stay on its branch)");
   });
 
   test("a leftover folder blocks with its path until it is gone", () => {
