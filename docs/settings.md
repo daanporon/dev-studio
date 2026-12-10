@@ -357,9 +357,11 @@ actionable findings and retains its existing format.
 project (`config` rows, file `skills.conf`). Skill rows set `skillOverrides`; `hook:<name>` rows (level `on` or `off`)
 gate start hooks; **`mcp:<server>` rows (level `on` or `off`, globs as for skills) set which MCP servers a session
 loads** (U283). Servers: `linear-server` (a user server in `~/.claude.json`), `claude-docs` (the claude.ai connector
-"claude.ai Claude Docs"), `context-mode` (plugin server, on for every role but `review`: a `required` row) and
-`easel` (plugin). Shipped: all off except context-mode; `thinker` and `studio` keep Linear. A project turns one on for a role with a
-row such as `lead mcp:linear-server on`, or in the Skills tab's "MCP servers" group, which takes effect at that
+"claude.ai Claude Docs"), `context-mode` (plugin server, on for every role but `review`: a `required` row),
+`easel` (plugin) and `claude-artifacts` (built into Claude Code, loaded by interactive sessions; off by default for
+every role and the Studio, probed on Claude Code 2.1.341). Shipped: all off except context-mode; `thinker` and
+`studio` keep Linear. A project turns one on for a role with a row such as `lead mcp:linear-server on` or
+`thinker mcp:claude-artifacts on`, or in the Skills tab's "MCP servers" group, which takes effect at that
 role's next start.
 
 **`plugin:<plugin id>` rows (level `on` or `off`) turn a whole plugin off** for a role's sessions (review-unit-no-receipt
