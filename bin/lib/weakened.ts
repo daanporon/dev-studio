@@ -1,5 +1,5 @@
 // weakened.ts — what finish-unit.sh reads a unit's diff for: a test, lint or type check made weaker to get green.
-// One list, shared by the scan, the tests and the docs (docs/scripts.md, "finish-unit.sh"; roles/builder.md step 3).
+// One list, shared by the scan, the tests and the docs (docs/scripts.md, "finish-unit.sh"; roles/builder.md, "Before you ship").
 import { run as runCmd } from "./shared";
 
 /** A deleted file on one of these paths is a deleted test. */

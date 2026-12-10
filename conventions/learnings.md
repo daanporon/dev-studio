@@ -69,7 +69,7 @@ Pick by audience:
 
 1. **Everyone on the repo** goes in the worked repo, through a normal squad PR: `AGENTS.md`
    for a standing instruction, `docs/solutions/` (`ce-compound`) for a solved problem's
-   reasoning. Outside your unit's scope, raise it as a follow-up (`roles/builder.md` step 2),
+   reasoning. Outside your unit's scope, raise it as a follow-up (`roles/builder.md`, "Questions, follow-ups and scope"),
    never as a direct write.
 2. **dev-studio roles on that project** go in notes (below).
 3. **How dev-studio works** goes in this repo's `docs/solutions/`. A role on the host jots it

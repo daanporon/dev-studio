@@ -87,7 +87,7 @@ export async function run(raw: string[]): Promise<number> {
     } catch { PR = ""; }
     if (!PR) { writeErr(`finish-unit: no PR for branch '${br}' (repo ${slug}) — push the branch and open the PR first, then re-run\n`); return 1; }
 
-    // A diff that deletes, skips or loosens a test, lint or type check needs its reason in the PR body (roles/builder.md step 3).
+    // A diff that deletes, skips or loosens a test, lint or type check needs its reason in the PR body (roles/builder.md, "Before you ship").
     const hits = g.weak ?? [];
     if (hits.length && !SECTION_RE.test(prBody) && !g.weak_in_commits) {
       const list = hits.map((h) => `  ${h}`).join("\n");
