@@ -249,6 +249,8 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   // The longest titles with a count, and the per-host rows (U5).
   { name: "settings-group-agents", strict: true, open: openSection("Agents & nudges") },
   { name: "settings-group-machine", strict: true, open: openSection("Board & machine") },
+  // The weekday checkboxes of briefing_days.
+  { name: "settings-group-brief", strict: true, open: openSection("Morning brief") },
   { name: "settings-search", strict: true, open: async (p) => {
     if (!(await openSection("General")(p))) return false;
     await p.locator('#settings input[aria-label="Search settings"]').fill("auto_merge");

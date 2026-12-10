@@ -3316,6 +3316,18 @@ function hostLastChange(db: Db, host: string, key: string) {
   } catch { return null; }
 }
 
+// A setting drawn as checkboxes: the choices (`multi`) and which are ticked. The day keys take ranges
+// (mon-wed,fri) and `daily`, so their ticks come from the schedule's own parser; `week` makes the page
+// save them back in canonical form.
+const WEEK = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+function multiChoice(key: string, value: string) {
+  if (key === "briefing_days" || key === "review_days") {
+    const on = parseDays(value);
+    return { multi: WEEK, week: true, ticked: WEEK.filter((_, i) => on?.has((i + 1) % 7)) };
+  }
+  return key === "ticket_watch_events" ? { multi: [...WATCH_EVENTS], ticked: value.split(",") } : { multi: null };
+}
+
 // GET /api/limits: what the limits script's `show --json` prints, from the limits.conf config rows — every key
 // of conventions/limits.conf with its value and source (env | override | default | unset).
 // Limits the board shows as read-only text: globs and a command run in worktrees are edited in
@@ -3340,7 +3352,7 @@ export function limitsJson(project: string, root = stateRoot()) {
       const nowPerHost = host && first(own?.value) ? first(own?.value) : null;
       const hint = key === "feedback_repo" ? `in use: ${feedbackRepo(db.s) ?? (feedbackOn(db.s, project) ? "none (the checkout's origin is not a GitHub repo)" : "none (Feedback is off)")}` : key === "ticket_url" ? "https://tracker.example/issue/{id}, or -" : key === "ticket_watch" ? WATCH_HINT : key === "briefing_time" || key === "review_time" ? "off or HH:MM (24h), e.g. 08:30" : key === "briefing_days" || key === "review_days" ? "daily, mon-fri, or mon,wed,fri" : null;
       const changed = source === "override" ? lastChange(db, project, "limits.conf", key) : source === "host" ? hostLastChange(db, SELF, key) : null;
-      return { key, value, source, env, changed, hint, comment: String(d.comment ?? ""), allowed: allowedValues(key), multi: key === "ticket_watch_events" ? [...WATCH_EVENTS] : null, fileOnly, host, nowPerHost, list: key === "expected_checks" || key === "review_risk_paths" || key === "review_skip_lenses", group: limitGroup(key) };
+      return { key, value, source, env, changed, hint, comment: String(d.comment ?? ""), allowed: allowedValues(key), ...multiChoice(key, value), fileOnly, host, nowPerHost, list: key === "expected_checks" || key === "review_risk_paths" || key === "review_skip_lenses", group: limitGroup(key) };
     });
     const used = new Set(limits.map((l) => l.group));
     const shown = [...LIMIT_GROUPS, { name: "Other", slug: "other" }].filter((g) => used.has(g.name));
