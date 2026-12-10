@@ -125,6 +125,22 @@ for case in "n-x-plan.md:0" "other-plan.md:1"; do
   unset DS_STATE_ROOT
 done
 
+# afk-decide: a plan a Thinker decided itself while the operator was away (answered via afk, conventions/afk.md)
+# hands over as one the operator approved.
+r="$TMP/root-afk"; mkdir -p "$r/fx/squads"; : > "$r/.loop-migrated"
+printf '{"status":"running","waiting_on_you":[],"approved_plans":[],"units":[]}' > "$r/fx/squads/n.json"
+goodplan "$r/fx/squads/n-x-plan.md"; : > "$STUB_LOG"
+export DS_STATE_ROOT="$r"
+bun -e 'const { open } = await import(process.argv[1]); const s = open(process.env.DS_STATE_ROOT); s.upsert("projects", { label: "fx" }, { observed_at: 1 }); s.close();' "$ROOT/bin/loop/core/store.ts"
+"$ROOT/bin/ds" afk fx on >/dev/null
+DS_MEMBER=fx/n/thinker "$SS" "$r/fx/squads/n.json" decide-question plan-x-2 thinker true "Approve?" "" approved "tests green" "approved|changes" "Approve plan?" "" \
+  '{"plan_approval":true,"afk_risk":"medium","risk_why":"reviewed once more"}' "" "fx/squads/n-x-plan.md" '{"risk":"medium","why":"reviewed once more","plan":"fx/squads/n-x-plan.md"}' >/dev/null 2>&1
+eq "an AFK plan decision is answered via afk" "$("$SS" "$r/fx/squads/n.json" question plan-x-2 | jq -c '[.status,.answer]')" '["answered","approved"]'
+out="$("$A" "$r/fx/squads/n.json" "$r/fx/squads/n-x-plan.md" 'leadwt::/tmp/x' 2>&1)"; eq "a plan decided via afk hands over" "$?" "0"
+eq "..with no warning"                     "$(printf '%s' "$out" | grep -c 'warning:')" "0"
+eq "..and is approved"                     "$(jq -r '.approved_plans | length' "$r/fx/squads/n.json")" "1"
+unset DS_STATE_ROOT
+
 # A plan approval question is its asker's and the operator's to close.
 RQ="$ROOT/bin/role/squad-state.sh"
 mkstate "$TMP/own.json"

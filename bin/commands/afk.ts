@@ -2,17 +2,23 @@
 //   ds afk <project>                  on or off, until when, and the note
 //   ds afk <project> on [--for 8h|3d | --until 08:00|2026-12-14|back] [--note "<text>"]
 //   ds afk <project> off
-// Switching is the operator's or the Studio's, never a squad role's: a role that could switch AFK on would
-// be giving itself the authority. A refused switch exits 2.
+//   ds afk keep <project> <squad> <id>             the operator keeps what a Thinker decided while they were away
+//   ds afk change <project> <squad> <id> "<text>"  … or changes it: the text reaches that Thinker as their message
+//   ds afk settled <project> <squad> <id>          the Thinker reworked a changed decision
+// Switching, keeping and changing are the operator's or the Studio's, never a squad role's: a role that could
+// switch AFK on would be giving itself the authority. Settling is the deciding Thinker's (or the operator's).
+// A refused call exits 2.
 import { dsLabel } from "../lib/shared";
 import { parse } from "../loop/core/cli.ts";
 import { now, open, type Store } from "../loop/core/store.ts";
 import { parseMember, whoAmI } from "../loop/core/whoami.ts";
 import { senderAt } from "../loop/messages/messages.ts";
 import { toplevel } from "../loop/squad/exposed.ts";
-import { AfkError, afkLine, afkOff, afkOn, afkUntil, knownProject } from "../loop/squad/afk.ts";
+import { AfkError, afkChange, afkKeep, afkLine, afkOff, afkOn, afkSettled, afkUntil, decisionOf, knownProject } from "../loop/squad/afk.ts";
 
-export const help = "<project> [on [--for 8h|3d | --until HH:MM|YYYY-MM-DD|back] [--note <text>] | off] — the operator's AFK switch; no `on`/`off` shows it";
+export const help = "<project> [on [--for 8h|3d | --until HH:MM|YYYY-MM-DD|back] [--note <text>] | off] — the operator's AFK switch; no `on`/`off` shows it. "
+  + "`keep|change <project> <squad> <id> [\"<text>\"]` — the operator's verdict on what a Thinker decided while they were away; `settled <project> <squad> <id>` — that Thinker reworked a change";
+const VERDICTS = ["keep", "change", "settled"];
 
 const USAGE = `usage: ds afk ${help}\n`;
 
@@ -25,6 +31,7 @@ export function squadRoleHere(s: Store): string {
 }
 
 export async function run(args: string[]): Promise<number> {
+  if (VERDICTS.includes(args[0])) return verdict(args);
   const { pos, opt } = parse(args, ["for", "until", "note"]);
   const [label, verb] = pos;
   const switching = opt.for !== undefined || opt.until !== undefined || opt.note !== undefined;
@@ -43,6 +50,41 @@ export async function run(args: string[]): Promise<number> {
       else afkOn(s, project, { until: afkUntil(s, project, { for: opt.for, until: opt.until }, at), note: opt.note, by: "ds" }, at);
     } else knownProject(s, project);
     process.stdout.write(`${afkLine(s, project, at) || "AFK: off"}\n`);
+    return 0;
+  } catch (e) {
+    if (!(e instanceof AfkError)) throw e;
+    process.stderr.write(`ds afk: ${e.message}\n`);
+    return 2;
+  } finally { s.close(); }
+}
+
+// ds afk keep|change|settled: one AFK decision (afk_decisions), by its question id in a squad.
+async function verdict(args: string[]): Promise<number> {
+  const [verb, label, squad, id, text] = args;
+  if (!label || !squad || !id || args.length > (verb === "change" ? 5 : 4) || (verb === "change" && !text?.trim())) { process.stderr.write(USAGE); return 2; }
+  const project = dsLabel(label);
+  const s = open();
+  try {
+    const at = now(), role = squadRoleHere(s);
+    if (role && verb !== "settled") {
+      process.stderr.write(`ds afk: refused — ${role} is a squad role; only the operator or the Studio keeps or changes a decision\n`);
+      return 2;
+    }
+    if (role) {
+      const me = parseMember(role), d = decisionOf(s, project, squad, id);
+      const mine = me && me.project === project && me.squad === squad && me.role === "thinker" && d && (d.asker ?? "thinker") === (me.suffix ? `thinker-${me.suffix}` : "thinker");
+      if (!mine) {
+        process.stderr.write(`ds afk: refused — ${role} did not decide '${id}' in ${project}/${squad}; only the Thinker that decided it says it is settled\n`);
+        return 2;
+      }
+    }
+    const by = role || "ds";
+    const d = verb === "keep" ? afkKeep(s, project, squad, id, by, at)
+      : verb === "change" ? afkChange(s, project, squad, id, text, by, at)
+      : afkSettled(s, project, squad, id, by, at);
+    process.stdout.write(verb === "keep" ? `AFK decision ${id}: kept (${d.risk})\n`
+      : verb === "change" ? `AFK decision ${id}: changed — sent to ${project}/${squad}/${d.asker ?? "thinker"}\n`
+      : `AFK decision ${id}: settled\n`);
     return 0;
   } catch (e) {
     if (!(e instanceof AfkError)) throw e;

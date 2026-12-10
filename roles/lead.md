@@ -270,6 +270,9 @@ board does not read them), and never a decision left only in your terminal.
 - **How to write it:** `conventions/escalation.md`, "How to write the question". Markdown, blank line
   between blocks: a `Start:` line if any, one plain sentence, 2–5 context bullets, the ask in bold. It
   lands on the board, pings and prints an `ON BOARD` receipt; no receipt = not raised.
+- **While the operator is away (AFK on, your tick shows `AFK:`):** rate the question first (`conventions/afk.md`).
+  A Lead only says `--afk-risk high --risk-why "<one line>"`; a question that rates low or medium is your Thinker's
+  to decide, so send it there. A plain ask is refused while AFK is on (not in an `lfg` squad).
 - With a question of yours already open, add `--follows <id> --because "<what the operator said>"` when
   this one grows out of it, or `--separate`. An answer given in your terminal is resolved in that same
   turn, `--via terminal`.

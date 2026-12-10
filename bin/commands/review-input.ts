@@ -29,8 +29,8 @@ const TITLED = /^(feat|fix|docs|refactor|perf|test|build|ci|chore|style|revert)(
 const TEST_OR_DOC = /(^|\/)(tests?|__tests__|specs?|docs?)\/|[._](test|spec)\.[^./]+$|(^|\/)test_[^/]*\.py$|\.(md|mdx|rst|adoc)$/i;
 export const POKE_MIN = 3;
 const JOURNAL_MATCH = /tried|fails|failed|workaround|broke/i;
-// Closures the loop makes itself, not an answer someone gave.
-const MACHINE_CLOSED = new Set(["reality", "sweep", "archive"]);
+// Closures the loop makes itself, not an answer someone gave; `afk` is a Thinker's own decision while the operator was away.
+const MACHINE_CLOSED = new Set(["reality", "sweep", "archive", "afk"]);
 
 export type Window = { label: string; scope: RoundKind; since: number; until: number };
 // `total` is the count before the cap; `since` is set on an events-based section whose window starts
@@ -42,7 +42,10 @@ type Refusal = { project: string; kind: string; class: string; reason: string; c
 type Failed = { kind: string; count: number; projects: string[] };
 type Runaway = { project: string; squad: string | null; unit: string; at: number; times: number };
 type Dear = { project: string; squad: string; unit: string; tier: string | null; status: string | null; tokens: number; partial: boolean };
-type Asked = { project: string; asked: number; plan_approvals: number; blocking_answered: number; median_blocking_answer_s: number | null };
+// afk-decide: what Thinkers decided while the operator was away, per risk level, and the operator's verdicts so far.
+type AfkCount = { decided: number; kept: number; changed: number };
+type Asked = { project: string; asked: number; plan_approvals: number; blocking_answered: number; median_blocking_answer_s: number | null;
+  afk?: { low?: AfkCount; medium?: AfkCount } };
 type Debrief = { project: string; squad: string; at: number; learned: string[]; still_open: string[] };
 type Line = { journal: string; at: number; kind: string; text: string };
 type Previous = {
@@ -201,13 +204,21 @@ export function collect(s: Store, w: Window): Facts {
   // The operator's question load, per project.
   const entryOf = (r: Row): any => { try { return JSON.parse(String(r.doc)); } catch { return null; } };
   const asked: Asked[] = [];
-  const rows = scoped(q("SELECT * FROM questions WHERE asked_at >= ? AND asked_at <= ?", since, until));
+  // A Thinker's AFK decision was never asked of the operator: it counts under `afk`, not as asked.
+  const rows = scoped(q("SELECT * FROM questions WHERE asked_at >= ? AND asked_at <= ?", since, until)).filter((r) => r.answered_via !== "afk");
+  const decisions = scoped(q("SELECT project, risk, verdict FROM afk_decisions WHERE decided_at >= ? AND decided_at <= ?", since, until));
   for (const project of projects) {
     const of = rows.filter((r) => r.project === project);
-    if (!of.length) continue;
+    const ours = decisions.filter((d) => d.project === project);
+    if (!of.length && !ours.length) continue;
+    let afk: Asked["afk"];
+    for (const risk of ["low", "medium"] as const) {
+      const at = ours.filter((d) => d.risk === risk);
+      if (at.length) afk = { ...afk, [risk]: { decided: at.length, kept: at.filter((d) => d.verdict === "keep").length, changed: at.filter((d) => d.verdict === "change").length } };
+    }
     const waits = of.filter((r) => r.blocking && r.status === "answered" && r.answered_at && Number(r.answered_at) <= until && !MACHINE_CLOSED.has(String(r.answered_via ?? "")))
       .map((r) => Number(r.answered_at) - Number(r.asked_at));
-    asked.push({ project, asked: of.length, plan_approvals: of.filter((r) => isPlanApproval(entryOf(r))).length, blocking_answered: waits.length, median_blocking_answer_s: median(waits) });
+    asked.push({ project, asked: of.length, plan_approvals: of.filter((r) => isPlanApproval(entryOf(r))).length, blocking_answered: waits.length, median_blocking_answer_s: median(waits), ...(afk ? { afk } : {}) });
   }
   asked.sort((a, b) => b.asked - a.asked);
 
@@ -338,8 +349,10 @@ export function render(f: Facts): string[] {
   part("Runaway episodes", f.runaway, (r) => `- ${r.project}/${r.squad ?? "-"} ${r.unit}: ${minute(r.at)}, raised ${r.times}×`);
   part("Dearest units by weighted spend", f.dearest,
     (u) => `- ${u.project}/${u.squad} ${u.unit} (${u.tier ?? "untiered"}, ${u.status ?? "?"}): ${tokens(u.tokens)}${u.partial ? " at least (not all of its session logs are held)" : ""}`);
+  const afkPart = (afk: Asked["afk"]): string => (["low", "medium"] as const).filter((r) => afk?.[r])
+    .map((r) => `; AFK ${r}: ${afk![r]!.decided} decided, ${afk![r]!.kept} kept, ${afk![r]!.changed} changed`).join("");
   part("Operator questions by project", f.questions,
-    (a) => `- ${a.project}: ${a.asked} asked, ${a.plan_approvals} plan approvals, median blocking answer ${a.median_blocking_answer_s === null ? "unknown" : hours(a.median_blocking_answer_s)} (${a.blocking_answered} answered)`);
+    (a) => `- ${a.project}: ${a.asked} asked, ${a.plan_approvals} plan approvals, median blocking answer ${a.median_blocking_answer_s === null ? "unknown" : hours(a.median_blocking_answer_s)} (${a.blocking_answered} answered)${afkPart(a.afk)}`);
   part("Debriefs written in the window", f.debriefs, (d) => [`- ${d.project}/${d.squad} (${day(d.at)})`,
     "  Learned:", ...(d.learned.length ? d.learned : ["(no such part)"]).map((l) => `  > ${l}`),
     "  Still open:", ...(d.still_open.length ? d.still_open : ["(no such part)"]).map((l) => `  > ${l}`)]);

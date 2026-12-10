@@ -14,7 +14,9 @@ import type { Turn } from "../chat/turns.ts";
 import type { Row, Store } from "../core/store.ts";
 import { json, now } from "../core/store.ts";
 
-export const VIAS = ["terminal", "picker", "board", "reality"] as const;
+// afk-decide: `afk` is a Thinker taking its own recommendation while the operator is away (ask-operator.sh --afk-risk),
+// never the operator's own answer and never reopened (reopen() takes back only board and mcp: answers).
+export const VIAS = ["terminal", "picker", "board", "reality", "afk"] as const;
 // hermes-dev-studio-mcp U1 (KTD2): an MCP client answers as `mcp:<client>`, the operator relaying their own words.
 export type Via = (typeof VIAS)[number] | `mcp:${string}`;
 // The operator answered it from a front (the board, or an MCP client): the loop delivers it, holds the unit

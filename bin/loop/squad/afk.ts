@@ -1,8 +1,11 @@
-// afk.ts — the operator's AFK switch per project, the `afk_spells` table. The one place that reads and
-// writes it: `ds afk`, the `afk` request (fulfil/afk.ts), the expiry reconciler and the watch tick all come
-// here. A spell is on while it is open and its end time (if it has one) is still ahead, checked on read.
-import type { Store } from "../core/store.ts";
+// afk.ts — the operator's AFK switch per project, the `afk_spells` table, and what Thinkers decided while it
+// was on, the `afk_decisions` table. The one place that reads and writes them: `ds afk`, the `afk` and
+// `afk-review` requests (fulfil/afk.ts, fulfil/afk-review.ts), the expiry reconciler, the watch tick and
+// ask-operator.sh all come here. A spell is on while it is open and its end time (if it has one) is still
+// ahead, checked on read.
+import type { Row, Store } from "../core/store.ts";
 import { limitInt } from "../settings/limits.ts";
+import { OPERATOR, sendMessage, splitRole } from "../messages/messages.ts";
 
 export type Spell = { id: number; project: string; started_at: number; until_at: number | null; note: string | null };
 export type Until = number | null;   // epoch seconds; null = until the operator is back
@@ -104,3 +107,99 @@ export function afkLine(s: Store, project: string, at: number): string {
   const till = sp.until_at == null ? `with no end time (since ${when(sp.started_at)})` : `until ${when(sp.until_at)}`;
   return `AFK: the operator is away ${till}${sp.note ? ` — note: ${sp.note.replace(/\s*[\r\n]+\s*/g, " ")}` : ""}`;
 }
+
+// ---------------------------------------------------------------- decisions (afk-decide)
+// A Thinker's low or medium question while AFK is on is answered at once with its own recommendation via `afk`
+// (ask-operator.sh `--afk-risk`); `afk_decisions` links it to its unit or plan and holds the operator's verdict:
+// `keep`, or `change` with their text, which the Thinker reworks and then settles.
+export const RISKS = ["low", "medium", "high"] as const;
+export type Risk = (typeof RISKS)[number];
+export type Decision = {
+  id: number; project: string; squad: string; question: string; seq: number | null; spell: number | null; asker: string | null;
+  risk: string; why: string; unit: string | null; plan: string | null; decided_at: number;
+  verdict: string | null; verdict_text: string | null; verdict_at: number | null; verdict_by: string | null; settled_at: number | null;
+};
+
+/** One decision row, in the caller's transaction (squad-state.sh decide-question). */
+export function recordDecision(s: Store, d: { project: string; squad: string; question: string; seq: number | null; asker: string; risk: Risk;
+  why: string; unit?: string; plan?: string }, at: number): number {
+  const spell = afkSpell(s, d.project, at)?.id ?? null;
+  const id = Number(s.db.run(`INSERT INTO afk_decisions (project, squad, question, seq, spell, asker, risk, why, unit, plan, decided_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [d.project, d.squad, d.question, d.seq, spell, d.asker, d.risk, d.why, d.unit || null, d.plan || null, at]).lastInsertRowid);
+  s.event("afk_decided", { project: d.project, squad: d.squad, payload: { id, question: d.question, risk: d.risk, ...(d.unit ? { unit: d.unit } : {}), ...(d.plan ? { plan: d.plan } : {}) } });
+  return id;
+}
+
+/** The newest decision on question `question` in a squad, or null. */
+export function decisionOf(s: Store, project: string, squad: string, question: string): Decision | null {
+  return s.db.query("SELECT * FROM afk_decisions WHERE project = ? AND squad = ? AND question = ? ORDER BY id DESC LIMIT 1")
+    .get(project, squad, question) as Decision | null;
+}
+
+const mustFind = (s: Store, project: string, squad: string, question: string): Decision => {
+  const d = decisionOf(s, project, squad, question);
+  if (!d) throw new AfkError(`no AFK decision '${question}' in ${project}/${squad}`);
+  return d;
+};
+const questionOf = (s: Store, d: Decision): { title: string; answer: string } => {
+  const q = (d.seq == null ? null : s.db.query("SELECT title, question, answer FROM questions WHERE seq = ?").get(d.seq)) as Row | null;
+  return { title: String(q?.title || q?.question || ""), answer: String(q?.answer ?? "") };
+};
+
+/** The operator keeps a decision. Kept twice is the same; a decision already changed is refused. */
+export function afkKeep(s: Store, project: string, squad: string, question: string, by: string, at: number): Decision {
+  return s.tx(() => {
+    const d = mustFind(s, project, squad, question);
+    if (d.verdict === "change") throw new AfkError(`'${question}' was already changed — its Thinker reworks it`);
+    if (d.verdict !== "keep") {
+      s.db.run("UPDATE afk_decisions SET verdict = 'keep', verdict_text = NULL, verdict_at = ?, verdict_by = ? WHERE id = ?", [at, by, d.id]);
+      s.event("afk_verdict", { project, squad, payload: { id: d.id, question, verdict: "keep", by } });
+    }
+    return mustFind(s, project, squad, question);
+  });
+}
+
+/** The operator changes a decision: the verdict and their text are recorded, and the text reaches the Thinker
+ *  that decided it as the operator's message. A newer change replaces the text and is unsettled again. */
+export function afkChange(s: Store, project: string, squad: string, question: string, text: string, by: string, at: number): Decision {
+  const t = text.trim();
+  if (!t) throw new AfkError("a change needs the operator's text: what to do instead");
+  return s.tx(() => {
+    const d = mustFind(s, project, squad, question);
+    s.db.run("UPDATE afk_decisions SET verdict = 'change', verdict_text = ?, verdict_at = ?, verdict_by = ?, settled_at = NULL WHERE id = ?", [t, at, by, d.id]);
+    s.event("afk_verdict", { project, squad, payload: { id: d.id, question, verdict: "change", by } });
+    const to = splitRole(d.asker || "thinker") ?? { role: "thinker", suffix: "" };
+    const q = questionOf(s, d);
+    sendMessage(s, {
+      to: { project, squad, ...to }, from: { project, squad: null, role: OPERATOR, suffix: "", member: null },
+      subject: `Change your AFK decision ${question}`,
+      body: `The operator changed what you decided while they were away on ${question}${q.title ? ` ("${q.title}")` : ""}`
+        + `${q.answer ? `, where you took "${q.answer}"` : ""}:\n\n${t}\n\nRework it as they say (a change on work that already merged is a new change on top), `
+        + `then say it is done: ~/.dev-studio/bin/ds afk settled ${project} ${squad} ${question}`,
+      kind: "message", key: `afk-change:${d.id}:${at}`, via: by,
+    }, at);
+    return mustFind(s, project, squad, question);
+  });
+}
+
+/** The Thinker reworked a changed decision. Only a change is settled; settled twice is the same. */
+export function afkSettled(s: Store, project: string, squad: string, question: string, by: string, at: number): Decision {
+  return s.tx(() => {
+    const d = mustFind(s, project, squad, question);
+    if (d.verdict !== "change") throw new AfkError(`'${question}' has no change to settle (${d.verdict ? `it was kept` : "the operator has not answered it yet"})`);
+    if (d.settled_at == null) {
+      s.db.run("UPDATE afk_decisions SET settled_at = ? WHERE id = ?", [at, d.id]);
+      s.event("afk_verdict", { project, squad, payload: { id: d.id, question, verdict: "settled", by } });
+    }
+    return mustFind(s, project, squad, question);
+  });
+}
+
+/** The rules a refused ask prints (conventions/afk.md, "The rules while AFK is on", in short). */
+export const AFK_RULES = [
+  "Rate the question before you ask it (conventions/afk.md); the first level that fits decides:",
+  "  high — waits for the operator: it cannot be undone or is on \"Never decide alone\"; it touches other people (their ticket, their work, a post, who does it, which release); it changes who may do what; it starts a new squad; the operator said they want to choose it or already declined it; it adds something nobody asked for or reverses a deliberate choice; it is the third round on the same problem; redoing it would cost more than about one unit.",
+  "  medium — the Thinker decides, the PR waits for the operator's Keep: a plan, after you reviewed it once more; an approach, or how something looks or works, redone in about one unit; a fix in code for security, roles, stored data or contracts.",
+  "  low — the Thinker decides, the PR merges as usual: a fix that restores what was meant to work or finishes the approved plan (bug confirmed, built in this squad, undone by a revert); a swap or drop of a step not started, the goal unchanged; a technical or test question.",
+  "  Between two levels take the higher; one level up when the operator's last answer in this squad went against the recommendation. The note may raise a level, never lower a high.",
+];
