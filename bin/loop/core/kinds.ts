@@ -72,6 +72,8 @@ export const REQUESTS = {
   "review-start": obj({ by: opt(str), ...THROUGH }),
   // afk-switch: the operator's AFK switch from the board (fulfil/afk.ts). `for` and `until` as `ds afk` takes them.
   afk: obj({ on: bool, for: opt(str), until: opt(str), note: opt(str), by: opt(str), ...THROUGH }),
+  // afk-decide: the board's Keep or Change on one AFK decision (fulfil/afk-review.ts), as `ds afk keep|change` take them.
+  "afk-review": obj({ squad: str, id: str, verdict: lit("keep", "change"), text: opt(str), by: opt(str), ...THROUGH }),
   "finish-unit": replay,
   // `text` (+ `enter`): typed as is (a digit answers a picker). `keys` (board chat U19): named keys pressed
   // with no Enter added, even while the member works (an Escape stops it); `via` "board".
@@ -217,6 +219,10 @@ export const FACTS = {
   // afk-switch: a spell switched on or given a new end (until absent = until the operator is back), and its end.
   afk_on: obj({ id: num, by: str, until: opt(num) }),
   afk_off: obj({ id: num, how: str, by: str }),
+  // afk-decide: a Thinker decided a question itself while AFK was on (afk_decisions row `id`), and the
+  // operator's verdict on it: keep, change, or settled (the Thinker reworked a change).
+  afk_decided: obj({ id: num, question: str, risk: str, unit: opt(str), plan: opt(str) }),
+  afk_verdict: obj({ id: num, question: str, verdict: str, by: str }),
   // side-loop-host U1 (bin/link/host-keys.ts): a side host's join request, its expiry, the operator's answer.
   host_join_requested: obj({ name: str, fingerprint: str }),
   host_join_expired: obj({ name: str, fingerprint: opt(str) }),

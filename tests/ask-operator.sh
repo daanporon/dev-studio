@@ -561,5 +561,26 @@ eq "named labels are accepted"               "$rc" "0"
 eq "a long multi-line question does not warn" "$(printf '%s' "$err" | grep -c 'write it as markdown')" "0"
 eq "newlines reach the state file intact"    "$(jq -r '.waiting_on_you[] | select(.id=="w-md") | .question' "$SW")" "$MD"
 
+# afk-decide (conventions/afk.md): with the project's AFK on, a Lead's or Thinker's ask is rated first; a Thinker's
+# low or medium one is decided at once via afk and never reaches the board. AFK is a loop.db spell (a loop root).
+SRA="$TMP/afk"; mkdir -p "$SRA/proj/squads"; : > "$SRA/.loop-migrated"
+contract_squad "$SRA" proj a
+SA="$SRA/proj/squads/a.json"; printf '%s' "$EMPTY" > "$SA"
+err="$(DS_STATE_ROOT="$SRA" ask "$SA" k1 lead "Pick a port" --afk-risk high --risk-why "x" 2>&1)"; rc=$?
+eq "AFK off: --afk-risk is refused"          "$rc:$(printf '%s' "$err" | grep -c 'AFK is off')" "2:1"
+DS_STATE_ROOT="$SRA" bun -e 'const { open } = await import(process.argv[1]); const s = open(process.env.DS_STATE_ROOT); s.upsert("projects", { label: "proj" }, { observed_at: 1 }); s.close();' "$ROOT/bin/loop/core/store.ts"
+DS_STATE_ROOT="$SRA" "$ROOT/bin/ds" afk proj on --note "only the release waits" >/dev/null
+: > "$STUB_LOG"
+err="$(DS_STATE_ROOT="$SRA" ask "$SA" k1 lead "Pick a port")"; rc=$?
+eq "AFK on: a Lead's plain ask is refused"   "$rc" "1"
+eq "..showing the note and the flag"         "$(printf '%s' "$err" | grep -c -e 'note: only the release waits' -e '--afk-risk <low|medium|high>')" "2"
+eq "..and nothing is on the board"           "$(ids "$SA"):$(wc -l < "$STUB_LOG" | tr -d ' ')" ":0"
+DS_STATE_ROOT="$SRA" ask "$SA" k1 thinker "Pick a port" --afk-risk low --risk-why "a technical question" >/dev/null; rc=$?
+eq "a Thinker's low is decided"              "$rc:$(ids "$SA")" "0:"
+eq "..answered via afk with its suggestion"  "$(DS_STATE_ROOT="$SRA" "$ROOT/bin/role/squad-state.sh" "$SA" question k1 | jq -c '[.status,.answer]')" '["answered","Alpha"]'
+DS_STATE_ROOT="$SRA" ask "$SA" k2 lead "Pick a port" --afk-risk low --risk-why "x" >/dev/null 2>&1; eq "a Lead's low is refused" "$?" "1"
+DS_STATE_ROOT="$SRA" ask "$SA" k3 lead "Drop their ticket" --afk-risk high --risk-why "another team's ticket" >/dev/null; rc=$?
+eq "high goes on the board"                  "$rc:$(ids "$SA"):$(jq -r '.waiting_on_you[0].risk_why' "$SA")" "0:k3:another team's ticket"
+
 echo "ask-operator: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

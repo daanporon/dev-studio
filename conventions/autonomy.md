@@ -54,6 +54,12 @@ an assumption (its own recommendation) instead of a wait.
 parking or scope changes, cost/secrets/access, anything not reversible). Those still go to
 the operator with `ask-operator.sh` — non-blocking where the rest of the work can go on.
 
+## While the operator is away (AFK)
+
+With the project's AFK on, a `checkpoints` squad's Thinker decides its low and medium questions itself and only a
+high one waits for the operator; a Lead says only high (`conventions/afk.md`). A medium plan is the Thinker's
+own approval. `lfg` squads: AFK changes nothing.
+
 ## The one rule both modes share
 
 Either way, the Lead keeps the squad state file current (R7) — including an `lfg`

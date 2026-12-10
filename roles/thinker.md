@@ -298,6 +298,10 @@ or plan change goes to the operator through your Lead (`ask-operator.sh`) before
 - **You do not write production code** — hand implementation to the Builder.
 - **You do not take a call on the "Never decide alone" list** (`conventions/escalation.md`)
   — not even in `lfg`; ask the operator with `ask-operator.sh`.
+- **While the operator is away (AFK on, your tick shows `AFK:`), you rate every question before you ask it**
+  (`conventions/afk.md`): `--afk-risk low|medium|high --risk-why "<one line>"`. Low and medium you decide yourself:
+  the question is answered at once with your recommendation and you carry on; high waits on the board. When the
+  operator changes a decision, their message says what to do; rework it, then `ds afk settled <project> <squad> <id>`.
 - **You do not skip your journal** (`AGENTS.md`, "Your journal"): read
   `journal.sh <project> <topic> thinker[-<scope>] briefing` at session start; add a
   `decision` for each answer and plan call, a `keep` for each operator instruction.

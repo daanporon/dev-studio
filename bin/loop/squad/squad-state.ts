@@ -36,6 +36,15 @@ import { PlanLineError, UNIT_LINE, leadingTicket, linksProblem, parsePlanLine, s
 import { limit } from "../settings/limits.ts";
 import { holdOf, prRef } from "./running-hold.ts";
 import { parseMember, whoAmI } from "../core/whoami.ts";
+import { recordDecision } from "./afk.ts";
+
+// Clears a card's "NEEDS YOU" note (set by ask-operator.sh) once no open question still sits on it. Best-effort:
+// the board is already right. A worktree off Orca (`local::`, U11b) has no card note: the question was the card.
+function clearCardNote(wt: string, left: number, done: "answered" | "decided"): void {
+  if (wt === "" || left !== 0 || wt.startsWith("local::")) return;
+  const r = spawnSync(process.env.BACKEND || join(dirname(dirname(import.meta.dir)), "backend", "orca.sh"), ["ping", wt, ""], { stdio: "ignore" });
+  if (r.status !== 0) warn(`squad-state: ${done}, but could not clear the NEEDS YOU note on ${wt}`);
+}
 
 const DEFAULT = '{"task_id":null,"run_id":null,"lead_wt":null,"members":[],"worktrees":[],"units":[],"leftovers":[],"devenv":null,"cleanup":[],"assignments":[],"repo":null,"host":null,"framing":null,"start":null,"type":"feature","autonomy":"checkpoints","status":"running","waiting_on_you":[],"lfg_assumptions":[],"approved_plans":[],"proposed_squads":[]}';
 
@@ -97,8 +106,9 @@ const USAGE = `usage: squad-state.sh <file> <command> [args]
   set-autonomy     <checkpoints|lfg>
   set-status       <running|blocked|waiting-on-you|suspended|done|failed>   (done refuses while a feature squad has a unit dispatched, planned or held — a unit is done when its PR merges)
   enqueue-question <id> <asker> <blocking:true|false> <question> [card_wt] [suggestion] [why] [options A|B|C] [title] [choices JSON [{label,does}]] [picker JSON {source,tool_use_id,transcript_path,picker_answerable}] [pr number] [doc_path]
+  decide-question  <same arguments as enqueue-question> <decision JSON {risk,why,unit,plan}>   (afk-decide: the asking answered at once with its suggestion via afk and an afk_decisions row, in one write; never on the board; a loop root only)
   question         <id>    (prints the latest asking of <id> as JSON: its entry plus status open|answered and answer; exit 1 if there is none)
-  resolve-question <id> [--answer <text>] [--via terminal|picker|board|reality]   (clears card_wt's NEEDS YOU note once no open question uses it; the loop's store keeps the answer)
+  resolve-question <id> [--answer <text>] [--via terminal|picker|board|reality|afk]   (clears card_wt's NEEDS YOU note once no open question uses it; the loop's store keeps the answer)
   answered-questions [--limit N] [--before <seq>]   (answered questions, newest first: seq\\tid\\tanswered_at\\tvia\\ttitle\\tanswer; none before the loop's switch)
   log-assumption   <decision> <rationale>`;
 
@@ -1242,7 +1252,8 @@ function main(argv: string[]): void {
       }
       return;
     }
-    case "enqueue-question": {
+    case "enqueue-question":
+    case "decide-question": {
       need(4);
       if (a[2] !== "true" && a[2] !== "false") die(2, "squad-state: blocking must be true|false");
       // A bad choices/picker JSON fails as jq's --argjson did.
@@ -1254,14 +1265,30 @@ function main(argv: string[]): void {
       };
       const [id, asker, , q, wt = "", sug = "", why = "", opts = "", title = "", , , pr = "", docPath = ""] = a;
       const choices = parse(a[9] || "[]"), picker = parse(a[10] || "{}");
-      return set((d) => {
-        d.waiting_on_you = [...arr(d.waiting_on_you).filter((e) => e?.id !== id), {
-          id, asker, blocking: a[2] === "true", question: q, since: nowDate(),
-          ...(wt === "" ? {} : { card_wt: wt }), ...(sug === "" ? {} : { suggestion: sug }), ...(why === "" ? {} : { why }),
-          ...(opts === "" ? {} : { options: opts.split("|").filter((x) => x !== "") }), ...(title === "" ? {} : { title }),
-          ...(eq(choices, []) ? {} : { choices }), ...(/^[0-9]+$/.test(pr) ? { pr: Number(pr) } : {}), ...(docPath === "" ? {} : { doc_path: docPath }),
-          ...Object.fromEntries(Object.entries(picker ?? {}).filter(([, v]) => v !== null && v !== "")) }];
-      });
+      const entry = {
+        id, asker, blocking: a[2] === "true", question: q, since: nowDate(),
+        ...(wt === "" ? {} : { card_wt: wt }), ...(sug === "" ? {} : { suggestion: sug }), ...(why === "" ? {} : { why }),
+        ...(opts === "" ? {} : { options: opts.split("|").filter((x) => x !== "") }), ...(title === "" ? {} : { title }),
+        ...(eq(choices, []) ? {} : { choices }), ...(/^[0-9]+$/.test(pr) ? { pr: Number(pr) } : {}), ...(docPath === "" ? {} : { doc_path: docPath }),
+        ...Object.fromEntries(Object.entries(picker ?? {}).filter(([, v]) => v !== null && v !== "")) };
+      if (cmd === "enqueue-question") return set((d) => { d.waiting_on_you = [...arr(d.waiting_on_you).filter((e) => e?.id !== id), entry]; });
+      // afk-decide: the asking is a row answered at once via afk, in the same write as its afk_decisions row, so no
+      // reader ever sees it open. An open asking of the same id closes with it; the squad never waits on it.
+      if (!(b instanceof StoreBackend)) die(1, "squad-state: decide-question: an AFK decision needs the loop's store (a loop root)");
+      if (!sug) die(2, "squad-state: decide-question: the suggestion is the decision, and it is empty");
+      const dec = parse(a[13] || "{}");
+      if (!["low", "medium"].includes(dec?.risk) || typeof dec?.why !== "string" || !dec.why) die(2, "squad-state: decide-question: the decision JSON needs risk low|medium and why");
+      const { wt: card, left } = b.update((d) => {
+        const gone = dropEntry(d, id);
+        questions.open(b.store, b.project, b.topic, entry);
+        const row = questions.latest(b.store, b.project, b.topic, id);
+        recordDecision(b.store, { project: b.project, squad: b.topic, question: id, seq: row ? Number(row.seq) : null, asker,
+          risk: dec.risk, why: dec.why, unit: dec.unit || undefined, plan: dec.plan || undefined }, now());
+        return gone;
+      }, { id, text: sug, via: "afk" });
+      // A re-asked open card closed: clear its NEEDS YOU note as resolve-question does.
+      clearCardNote(card, left, "decided");
+      return;
     }
     case "resolve-question": {
       need(1);
@@ -1270,8 +1297,8 @@ function main(argv: string[]): void {
       for (let i = 1; i < a.length; i++) {
         if (a[i] === "--answer") text = value(i++, "squad-state: resolve-question: --answer needs a value");
         else if (a[i] === "--via") {
-          const v = value(i++, "squad-state: resolve-question: --via needs a value (terminal|picker|board|reality)");
-          if (!(questions.VIAS as readonly string[]).includes(v)) die(2, `squad-state: resolve-question: invalid --via '${v}' (terminal|picker|board|reality)`);
+          const v = value(i++, "squad-state: resolve-question: --via needs a value (terminal|picker|board|reality|afk)");
+          if (!(questions.VIAS as readonly string[]).includes(v)) die(2, `squad-state: resolve-question: invalid --via '${v}' (terminal|picker|board|reality|afk)`);
           via = v as questions.Via;
         }
       }
@@ -1280,11 +1307,7 @@ function main(argv: string[]): void {
       const { wt, left } = b.update((d) => dropEntry(d, id), { id, text, via });
       // Answered: clear the asker's "NEEDS YOU" card note (set by ask-operator.sh) unless another open
       // question still sits on that card. Best-effort — the board is already right.
-      // A worktree off Orca (`local::`, U11b) has no card note: the question was the card, and it is gone.
-      if (wt !== "" && left === 0 && !wt.startsWith("local::")) {
-        const r = spawnSync(process.env.BACKEND || join(dirname(dirname(import.meta.dir)), "backend", "orca.sh"), ["ping", wt, ""], { stdio: "ignore" });
-        if (r.status !== 0) warn(`squad-state: answered, but could not clear the NEEDS YOU note on ${wt}`);
-      }
+      clearCardNote(wt, left, "answered");
       return;
     }
     case "question": {
