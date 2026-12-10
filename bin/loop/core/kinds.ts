@@ -73,7 +73,7 @@ export const REQUESTS = {
   // afk-switch: the operator's AFK switch from the board (fulfil/afk.ts). `for` and `until` as `ds afk` takes them.
   afk: obj({ on: bool, for: opt(str), until: opt(str), note: opt(str), by: opt(str), ...THROUGH }),
   // afk-decide: the board's Keep or Change on one AFK decision (fulfil/afk-review.ts), as `ds afk keep|change` take them.
-  "afk-review": obj({ squad: str, id: str, verdict: lit("keep", "change"), text: opt(str), by: opt(str), ...THROUGH }),
+  "afk-review": obj({ squad: str, id: str, row: num, verdict: lit("keep", "change"), text: opt(str), by: opt(str), ...THROUGH }),
   "finish-unit": replay,
   // `text` (+ `enter`): typed as is (a digit answers a picker). `keys` (board chat U19): named keys pressed
   // with no Enter added, even while the member works (an Escape stops it); `via` "board".

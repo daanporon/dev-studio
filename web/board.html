@@ -695,6 +695,7 @@ function AfkDialog({ project, afk, toast, onClose }) {
   const [date, setDate] = useState("");
   const [note, setNote] = useState(afk.note || "");
   const [busy, setBusy] = useState(false);
+  const picked = span === "keep" && !afk.on ? "8h" : span;   // AFK ended while open: there is no end to keep
   const first = new Date(Date.now() + 86400000);   // a date means the start of that day, so today is already past
   const min = [first.getFullYear(), first.getMonth() + 1, first.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
   const send = async (body) => {
@@ -705,12 +706,12 @@ function AfkDialog({ project, afk, toast, onClose }) {
   };
   const submit = (e) => {
     e.preventDefault();
-    send({ on: true, note, ...(span === "8h" ? { for: "8h" } : { until: span === "date" ? date : span }) });
+    send({ on: true, note, ...(picked === "8h" ? { for: "8h" } : { until: picked === "date" ? date : picked }) });
   };
   return html`<${Dialog} id="afk" label="AFK" width="420px" title=${html`<span>${afk.on ? "You are AFK" : "Go AFK"} · ${project}</span>`} closeTitle="Close" busy=${busy} onClose=${onClose} onSubmit=${submit}>
     <div class="qbody">
-      <div class="afk-spans" role="radiogroup" aria-label="For how long">${(afk.on ? [["keep", "Keep the current end"], ...AFK_SPANS] : AFK_SPANS).map(([v, text]) => html`<label key=${v}><input type="radio" name="afk-span" value=${v} checked=${span === v} onChange=${() => setSpan(v)} /> ${text}</label>`)}</div>
-      ${span === "date" && html`<label class="afk-field">Date (ends when that day starts)<input type="date" class="afk-date" required min=${min} value=${date} onInput=${(e) => setDate(e.currentTarget.value)} /></label>`}
+      <div class="afk-spans" role="radiogroup" aria-label="For how long">${(afk.on ? [["keep", "Keep the current end"], ...AFK_SPANS] : AFK_SPANS).map(([v, text]) => html`<label key=${v}><input type="radio" name="afk-span" value=${v} checked=${picked === v} onChange=${() => setSpan(v)} /> ${text}</label>`)}</div>
+      ${picked === "date" && html`<label class="afk-field">Date (ends when that day starts)<input type="date" class="afk-date" required min=${min} value=${date} onInput=${(e) => setDate(e.currentTarget.value)} /></label>`}
       <label class="afk-field">Note for the squads (optional)<textarea class="afk-note" rows="3" maxLength="500" value=${note} onInput=${(e) => setNote(e.currentTarget.value)}></textarea></label>
     </div>
     <div class="qfoot"><span class="sp"></span>
@@ -730,6 +731,7 @@ function AfkLine({ project, afk, toast, onList }) {
 // "While you were away" (GET board.json `away`, bin/board/away-view.ts): the row it has in Needs you, and the list
 // behind it. A Keep or Change goes through POST api/afk-review; the loop records it as `ds afk keep|change` do.
 const awayLine = (a) => {
+  if (a.error) return "The list could not be read: " + a.error;
   const open = a.decisions.filter((d) => d.verdict == null), held = open.filter((d) => d.held.length).length;
   return open.length + (open.length === 1 ? " decision" : " decisions") + " to keep or change" + (held ? " · " + held + (held === 1 ? " holds a merge" : " hold a merge") : "");
 };
@@ -744,7 +746,7 @@ function AwayDialog({ project, away: now, waiting, squadName, slugFor, toast, on
   const [text, setText] = useState("");
   const key = (d) => d.squad + "/" + d.id + "/" + d.row;   // a question decided again is a new row
   const review = async (d, verdict, words) => {
-    const why = await refusal(await post("api/afk-review", { project: away.project, squad: d.squad, id: d.id, verdict, ...(words ? { text: words } : {}) }));
+    const why = await refusal(await post("api/afk-review", { project: away.project, squad: d.squad, id: d.id, row: d.row, verdict, ...(words ? { text: words } : {}) }));
     if (why) throw new Error(why);
     setSent((s) => ({ ...s, [key(d)]: { verdict, verdict_text: words || null } }));
   };
@@ -785,7 +787,7 @@ function AwayDialog({ project, away: now, waiting, squadName, slugFor, toast, on
   const empty = !waiting.length && !away.decisions.length && !away.merged.length && !away.wrong.length;
   return html`<${Dialog} id="away" label="While you were away" width="640px" title=${html`<span>While you were away · ${away.project}</span>`} closeTitle="Close" esc=${!changing} onClose=${onClose}>
     <div class="qbody">
-      ${empty && html`<p class="mut">Nothing yet.</p>`}
+      ${away.error ? html`<p class="aw-held" role="alert">${awayLine(away)}</p>` : empty && html`<p class="mut">Nothing yet.</p>`}
       ${squads.map((sq) => (sq == null ? html`<div key="all">${group(null)}</div>` : html`<div key=${sq} class="aw-squad"><h3>${squadName(sq)}</h3>${group(sq)}</div>`))}
     </div>
     ${open.length > 0 && html`<div class="qfoot"><span class="sp"></span><button class="btn pri aw-all" disabled=${busy} onClick=${() => run(open, "keep")}>Keep all (${open.length})</button></div>`}
@@ -6691,7 +6693,7 @@ function App() {
   // The Needs-you items still to show: one acted on (answered, marked read, close accepted) is gone at once.
   const needsShown = data.needs_you.filter((n) => !cardGone(n));
   // One row per project that is back and still owes a Keep or Change; it counts like any other Needs-you item.
-  const awayRows = (data.away || []).filter((a) => !a.on && a.open > 0);
+  const awayRows = (data.away || []).filter((a) => a.error || (!a.on && a.open > 0));
   const awayList = (data.away || []).find((a) => a.project === awayAt);
   const awaySquad = (project) => (topic) => (topic === "_studio" ? "Studio" : nameOf(project, topic));
   const awaySlug = (project) => (topic) => ((data.squads || []).find((s) => s.label === project && s.topic === topic) || {}).repo_slug;

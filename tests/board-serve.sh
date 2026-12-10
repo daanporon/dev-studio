@@ -439,11 +439,15 @@ s.close();
 TS
 ROOT="$ROOT" bun "$TMP/decided.ts" "$DBR/loop.db" "$LBL"
 rev(){ post -H "$O" -H "$CT" -d "{\"project\":\"$LBL\",\"squad\":\"zzsq\",$1}" "$VU"; }
-eq "afk-review: a change with no text is 400" "$(rev '"id":"q-change","verdict":"change"')" "400"
-eq "afk-review: an unknown decision is 404"   "$(rev '"id":"q-none","verdict":"keep"')" "404"
+row(){ dbq "SELECT MAX(id) AS id FROM afk_decisions WHERE question = '$1'" | jq '.[0].id'; }
+KEEP_ROW="$(row q-keep)" CHANGE_ROW="$(row q-change)"
+eq "afk-review: a change with no text is 400" "$(rev '"id":"q-change","row":'"$CHANGE_ROW"',"verdict":"change"')" "400"
+eq "afk-review: an unknown decision is 404"   "$(rev '"id":"q-none","row":1,"verdict":"keep"')" "404"
+eq "afk-review: no row is 400"               "$(rev '"id":"q-keep","verdict":"keep"')" "400"
+eq "afk-review: an older row is 409"         "$(rev '"id":"q-keep","row":'"$((KEEP_ROW - 1))"',"verdict":"keep"')" "409"
 eq "afk-review: a foreign Origin is 403"      "$(post -H 'Origin: http://evil.example' -H "$CT" -d '{}' "$VU")" "403"
-eq "afk-review: keep is 202"                  "$(rev '"id":"q-keep","verdict":"keep"')" "202"
-eq "afk-review: change is 202"                "$(rev '"id":"q-change","verdict":"change","text":"use the careful way"')" "202"
+eq "afk-review: keep is 202"                  "$(rev '"id":"q-keep","row":'"$KEEP_ROW"',"verdict":"keep"')" "202"
+eq "afk-review: change is 202"                "$(rev '"id":"q-change","row":'"$CHANGE_ROW"',"verdict":"change","text":"use the careful way"')" "202"
 ff
 eq "afk-review: both verdicts are recorded" \
   "$(dbq "SELECT question, verdict, verdict_text, verdict_by FROM afk_decisions ORDER BY question" | jq -c 'map([.question, .verdict, .verdict_text, .verdict_by])')" \
