@@ -78,6 +78,14 @@ never a plan unit number.
 - **Prove your unit's Done.** Run its **Check** from the plan and paste the real output in the
   PR description. If you could not run the Check, or it failed, the unit is not merge-ready: say
   why in the PR and tell your Lead.
+- **Prove each new behaviour with a test that can fail:** each thing your unit's Done promises,
+  and each new refusal or error. Commit first, take the new code out in the working tree only
+  (never `git stash`: worktrees share one stash) and see each named test fail on its own assertion
+  (a compile error or missing import does not count), then restore it, see it pass and end with
+  `git status` clean. A test seen failing before its code was written counts. Run only the named
+  tests, never the full suite; take out several behaviours at once only when each test still fails
+  for its own reason. List them under **Proof tests** in the PR body, one line per behaviour; one
+  you cannot run here is "not proven" and why. No new behaviour (docs, pure refactor): `Proof tests: none — <why>`.
 - **Update the docs before the PR.** When your change alters what a user sees or does (a
   command, a flag, a page, a setting, a default, a flow), update the project's docs that
   describe it in the same PR. When no doc applies, write
@@ -120,7 +128,7 @@ sign-off or proof posted on the PR) come on top in every mode that opens a PR.
 - **`local-only`**: commit, no push, then `finish-unit.sh <state> <unit> --no-pr` (also for a no-code unit).
 
 **The PR body** follows the repo's PR template and rules, plus: the Check output, the test
-commands with their summary lines, `Docs: none — <why>` when it applies, and the **Review
+commands with their summary lines, the **Proof tests** section, `Docs: none — <why>` when it applies, and the **Review
 notes (not fixed)**, **Not reviewed (review budget)** and **Weakened checks** sections when
 you have any. A PR that fixes a ds-feedback issue named in your unit says `Fixes #N`.
 
