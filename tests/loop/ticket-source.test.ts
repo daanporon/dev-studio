@@ -2,8 +2,9 @@
 // adapter's read() (bin/tracker/linear.ts) over a stubbed Linear (a fake fetch that answers by query). The read
 // returns the assigned list as assigned() does, plus comments and mentions in one shape, leaving out the viewer's
 // own, bots', external users' and pre-cursor items; `want` without assigned makes no assigned query; a failed later
-// page fails the read; a ticket-shaped token Linear does not know does not fail it. Authors, workspace and text are
-// made up.
+// page fails the read; a ticket-shaped token Linear does not know does not fail it, and one whose prefix is no team's
+// key never reaches a batch. A mention added by editing an older comment counts at the notification's time, and the
+// mentions query reads archived notifications too. Authors, workspace and text are made up.
 import { describe, expect, test } from "bun:test";
 import { chmodSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -71,10 +72,17 @@ const NOTES: N[] = [
   { id: "n-9", at: T - 10, on: "OPS-10", comment: { id: "c-botm", at: T - 10, bot: true } }, // a bot's comment
 ];
 
-// The usual Linear: answers each query kind; `batch` decides a comments batch, `one` a single ticket.
-function linearAnswers(o: { batch?: Answer; one?: Answer; mentions?: Answer } = {}): Answer {
+const teamsPage = (keys: string[], next: string | null = null) =>
+  ({ data: { teams: { nodes: keys.map((key) => ({ key })), pageInfo: { hasNextPage: !!next, endCursor: next } } } });
+const kind = (s: Sent) => s.query.includes("assignedIssues") ? "assigned" : s.query.includes("teams(") ? "teams"
+  : s.query.includes("notifications(") ? "mentions" : s.query.includes("$i0") ? "batch" : s.query.includes("issue(id: $id)") ? "one" : "other";
+
+// The usual Linear: answers each query kind; `batch` decides a comments batch, `one` a single ticket, `teams` the
+// team keys (PRD and OPS).
+function linearAnswers(o: { batch?: Answer; one?: Answer; mentions?: Answer; teams?: Answer } = {}): Answer {
   return (q, v) => {
     if (q.includes("assignedIssues")) return assignedPage;
+    if (q.includes("teams(")) return (o.teams ?? (() => teamsPage(["PRD", "OPS"])))(q, v);
     if (q.includes("notifications(")) return (o.mentions ?? (() => notes(NOTES)))(q, v);
     if (q.includes("$i0")) return (o.batch ?? (() => ({ data: { t0: ticket("PRD-12", PRD12) } })))(q, v);
     if (q.includes("issue(id: $id)")) return (o.one ?? (() => ({ data: { issue: ticket(String(v.id), []) } })))(q, v);
@@ -105,12 +113,11 @@ describe("linear read()", () => {
       { source: "linear", id: "n-2", ticket: "OPS-3", team: "OPS", title: "Title of OPS-3", url: URL_OF("OPS-3"),
         kind: "mention", author: "Jan Colleague", at: T - 50, body: "hey @me, look at this" },
     ]);
-    // The viewer came with the assigned read: no second viewer query. One batch, one mentions page.
-    expect(sent.map((s) => s.query.includes("assignedIssues") ? "assigned" : s.query.includes("notifications(") ? "mentions" : s.query.includes("$i0") ? "batch" : "other"))
-      .toEqual(["assigned", "batch", "mentions"]);
-    expect(sent[1].variables).toEqual({ i0: "PRD-12" });
-    expect(sent[1].query).toContain(`createdAt: { gt: "${iso(SINCE)}" }`);
-    expect(r.calls).toBe(3);
+    // The viewer came with the assigned read: no second viewer query. The team keys, one batch, one mentions page.
+    expect(sent.map(kind)).toEqual(["assigned", "teams", "batch", "mentions"]);
+    expect(sent[2].variables).toEqual({ i0: "PRD-12" });
+    expect(sent[2].query).toContain(`createdAt: { gt: "${iso(SINCE)}" }`);
+    expect(r.calls).toBe(4);
     expect(r.complexity).toBe(321);
   });
 
@@ -156,15 +163,55 @@ describe("linear read()", () => {
     expect(sent.at(-1)!.variables).toEqual({ id: "PRD-12", after: "cur-c" });
   });
 
-  test("a framing token Linear does not know (APPROVE-409) next to PRD-12 still returns PRD-12's comments", async () => {
+  test("a ticket of a real team Linear does not have (PRD-999) next to PRD-12 still returns PRD-12's comments", async () => {
     const sent: Sent[] = [];
     const r = await source(linearAnswers({
       batch: () => ({ errors: [{ message: "Entity not found: Issue", extensions: { code: "INPUT_ERROR" } }], data: null }),
-      one: (_q, v) => (v.id === "APPROVE-409" ? { errors: [{ message: "Entity not found: Issue - Could not find referenced Issue." }], data: null }
+      one: (_q, v) => (v.id === "PRD-999" ? { errors: [{ message: "Entity not found: Issue - Could not find referenced Issue." }], data: null }
         : { data: { issue: ticket("PRD-12", PRD12) } }),
-    }), sent).read(args(["comments"], { tickets: ["approve-409", "PRD-12"] }));
+    }), sent).read(args(["comments"], { tickets: ["prd-999", "PRD-12"] }));
     expect(r.ok && r.events.map((e) => e.id)).toEqual(["c-jan"]);
-    expect(sent.filter((s) => s.query.includes("issue(id: $id)")).map((s) => s.variables.id)).toEqual(["APPROVE-409", "PRD-12"]);
+    expect(sent.filter((s) => kind(s) === "one").map((s) => s.variables.id)).toEqual(["PRD-999", "PRD-12"]);
+  });
+
+  test("tokens whose prefix is no team's key (APPROVE-409, AUTH-80) never reach a batch: team keys plus batches", async () => {
+    const sent: Sent[] = [];
+    const tickets = ["APPROVE-409", "auth-80", "NOPE", "PRD-12", "OPS-3", "X-Y-1"];
+    const r = await source(linearAnswers({
+      batch: (_q, v) => ({ data: Object.fromEntries(Object.entries(v).map(([k, id]) => [`t${k.slice(1)}`, ticket(String(id), id === "PRD-12" ? PRD12 : [])])) }),
+    }), sent).read(args(["comments"], { tickets }));
+    expect(r.ok && r.events.map((e) => e.id)).toEqual(["c-jan"]);
+    expect(sent.map(kind)).toEqual(["other", "teams", "batch"]);              // the viewer, the team keys, one batch
+    expect(sent[2].variables).toEqual({ i0: "PRD-12", i1: "OPS-3" });
+    expect(r.ok && r.calls).toBe(3);
+  });
+
+  test("team keys are read every page to the end, and a ticket of a later page's team is kept", async () => {
+    const sent: Sent[] = [];
+    const r = await source(linearAnswers({
+      teams: (_q, v) => (v.after ? teamsPage(["OPS"]) : teamsPage(["PRD"], "cur-t")),
+      batch: (_q, v) => ({ data: Object.fromEntries(Object.entries(v).map(([k, id]) => [`t${k.slice(1)}`, ticket(String(id), [])])) }),
+    }), sent).read(args(["comments"], { tickets: ["OPS-3", "APPROVE-409"] }));
+    expect(r.ok).toBe(true);
+    expect(sent.filter((s) => kind(s) === "teams").map((s) => s.variables.after ?? null)).toEqual([null, "cur-t"]);
+    expect(sent.find((s) => kind(s) === "batch")!.variables).toEqual({ i0: "OPS-3" });
+    const failed = await source(linearAnswers({ teams: (_q, v) => (v.after ? new Response("{}", { status: 502 }) : teamsPage(["PRD"], "cur-t")) }), [])
+      .read(args(["comments"]));
+    expect(failed).toEqual({ ok: false, error: "Linear answered HTTP 502" });
+  });
+
+  test("a mention added by editing an older comment counts at the notification's time: one event, the comment's id", async () => {
+    const r = await source(linearAnswers({
+      mentions: () => notes([{ id: "n-edit", at: T - 5, on: "OPS-3", comment: { id: "c-older", at: SINCE - 3000, body: "now @me" } }]),
+    }), []).read(args(["mentions"]));
+    expect(r.ok && r.events).toEqual([{ source: "linear", id: "c-older", ticket: "OPS-3", team: "OPS", title: "Title of OPS-3",
+      url: `${URL_OF("PRD-12")}#comment-c-older`, kind: "mention", author: "Jan Colleague", at: T - 5, body: "now @me" }]);
+  });
+
+  test("the mentions query reads archived notifications too", async () => {
+    const sent: Sent[] = [];
+    await source(linearAnswers(), sent).read(args(["mentions"]));
+    expect(sent.find((s) => kind(s) === "mentions")!.query).toContain("includeArchived: true");
   });
 
   test("any other error on a single ticket still fails the read", async () => {
