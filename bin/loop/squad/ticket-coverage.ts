@@ -33,12 +33,13 @@ function squadTickets(squad: Row, units: Row[]): Set<string> {
 
 /** Each live squad (of `projects`, or of every project) with the tickets it covers. */
 function liveSquads(store: Store, projects?: string[]): { project: string; squad: string; tickets: Set<string> }[] {
-  const only = projects ? ` AND project IN (${projects.map(() => "?").join(", ") || "NULL"})` : "";
-  const squads = store.db.query(`SELECT project, topic, framing FROM squads WHERE COALESCE(status, '') NOT IN ${ENDED}${only} ORDER BY project, topic`)
-    .all(...(projects ?? [])) as Row[];
+  const only = projects ? ` AND s.project IN (${projects.map(() => "?").join(", ") || "NULL"})` : "";
+  const args = projects ?? [];
+  const squads = store.db.query(`SELECT s.project, s.topic, s.framing FROM squads s WHERE COALESCE(s.status, '') NOT IN ${ENDED}${only} ORDER BY s.project, s.topic`)
+    .all(...args) as Row[];
   const units = new Map<string, Row[]>();
   for (const u of store.db.query(`SELECT u.project, u.squad, u.doc FROM units u JOIN squads s ON s.project = u.project AND s.topic = u.squad
-      WHERE u.doc IS NOT NULL AND COALESCE(s.status, '') NOT IN ${ENDED}`).all() as Row[]) {
+      WHERE u.doc IS NOT NULL AND COALESCE(s.status, '') NOT IN ${ENDED}${only}`).all(...args) as Row[]) {
     const k = `${u.project}\0${u.squad}`;
     units.set(k, [...(units.get(k) ?? []), u]);
   }

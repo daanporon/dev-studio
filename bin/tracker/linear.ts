@@ -70,11 +70,11 @@ const COMMENT_FIELDS = "id body url createdAt user { id name } externalUser { id
 const TICKET_FIELDS = "identifier title url team { key }";
 const comments = (since: string, after: string) =>
   `comments(first: ${COMMENTS}${after}, filter: { createdAt: { gt: ${JSON.stringify(since)} } }) { nodes { ${COMMENT_FIELDS} } pageInfo { hasNextPage endCursor } }`;
-export const commentsBatch = (n: number, since: string) =>
+const commentsBatch = (n: number, since: string) =>
   `query(${Array.from({ length: n }, (_, i) => `$i${i}: String!`).join(", ")}) { ${Array.from({ length: n }, (_, i) =>
     `t${i}: issue(id: $i${i}) { ${TICKET_FIELDS} ${comments(since, "")} }`).join(" ")} }`;
-export const commentsOne = (since: string) => `query($id: String!, $after: String) { issue(id: $id) { ${TICKET_FIELDS} ${comments(since, ", after: $after")} } }`;
-export const MENTIONS = (since: string) => `query($after: String) { notifications(first: ${NOTES}, after: $after, filter: {
+const commentsOne = (since: string) => `query($id: String!, $after: String) { issue(id: $id) { ${TICKET_FIELDS} ${comments(since, ", after: $after")} } }`;
+const MENTIONS = (since: string) => `query($after: String) { notifications(first: ${NOTES}, after: $after, filter: {
   type: { in: ["issueMention", "issueCommentMention"] }, createdAt: { gt: ${JSON.stringify(since)} } }) {
   nodes { id type createdAt ... on IssueNotification { actor { id name } botActor { id } comment { ${COMMENT_FIELDS} }
     issue { ${TICKET_FIELDS} description } } }
@@ -88,14 +88,14 @@ type NoteNode = { id: string; type: string; createdAt: string; actor?: Who; botA
   issue?: { identifier: string; title: string | null; url: string | null; description: string | null; team: { key: string } | null } | null };
 
 /** A GraphQL `errors` answer: its messages and codes, kept so a caller can tell "no such ticket" from a failure. */
-export class LinearError extends Error {
+class LinearError extends Error {
   constructor(readonly errors: { message?: string; extensions?: { code?: string; type?: string } }[]) {
     super(`Linear: ${errors.map((e) => e.message ?? "error").join("; ")}`);
   }
 }
 // A ticket Linear does not have, or the key's user cannot see: framings carry ticket-shaped tokens (APPROVE-409).
 const NOT_FOUND = /not found|could not find|not accessible|no access|does not exist/i;
-export const notFound = (e: unknown): boolean => e instanceof LinearError && e.errors.length > 0
+const notFound = (e: unknown): boolean => e instanceof LinearError && e.errors.length > 0
   && e.errors.every((x) => NOT_FOUND.test(String(x.message ?? "")) || ["ENTITY_NOT_FOUND", "NOT_FOUND", "FORBIDDEN"].includes(String(x.extensions?.code ?? "")));
 
 const epoch = (iso: string | null | undefined): number | null => { const t = Date.parse(String(iso ?? "")); return Number.isFinite(t) ? Math.floor(t / 1000) : null; };
