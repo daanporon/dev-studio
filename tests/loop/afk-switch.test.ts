@@ -61,10 +61,16 @@ test("the end time: afk_hours, a clock time, a date, back; a past date and a wro
   expect(until("--until", "19:00")).toBe(T + HOUR);
   expect(until("--until", "08:00")).toBe(T + 14 * HOUR);
   expect(until("--until", "2026-12-14")).toBe(Date.UTC(2026, 11, 14) / 1000);
+  expect(until("--until", "2026-12-14T09:30")).toBe(Date.UTC(2026, 11, 14, 9, 30) / 1000);
+  expect(until("--until", "2026-12-10T18:01")).toBe(T + 60);   // later today
+  expect(until("--until", "2026-12-14T09:30:00.000Z")).toBe(Date.UTC(2026, 11, 14, 9, 30) / 1000);
+  expect(until("--until", "2026-12-14T09:30+02:00")).toBe(Date.UTC(2026, 11, 14, 7, 30) / 1000);
+  expect(f.ds(["afk", "p", "on", "--until", "2026-12-14T09:00"], T, { TZ: "Europe/Brussels" }).code).toBe(0);   // no zone: the host's
+  expect(f.spells().at(-1)!.until_at).toBe(Date.UTC(2026, 11, 14, 8) / 1000);
   expect(until("--until", "tomorrow")).toBe(T + 15 * HOUR);
   expect(until("--until", "back")).toBeNull();
   expect(until("--until", "keep")).toBeNull();   // the end the spell has: until back
-  for (const bad of [["--until", "2026-12-01"], ["--until", "2026-12-10"], ["--until", "2026-13-01"], ["--until", "soon"], ["--for", "0h"], ["--for", "1d", "--until", "back"]])
+  for (const bad of [["--until", "2026-12-01"], ["--until", "2026-12-10"], ["--until", "2026-13-01"], ["--until", "soon"], ["--until", "2026-12-10T18:00"], ["--until", "2026-12-10T19:00+02:00"], ["--until", "2026-12-14T24:00"], ["--until", "2026-12-32T09:00Z"], ["--until", "2027-02-30T09:00"], ["--until", "2026-12-14T9:00"], ["--for", "0h"], ["--for", "1d", "--until", "back"]])
     expect(f.ds(["afk", "p", "on", ...bad])).toMatchObject({ code: 2, out: "" });
   expect(f.ds(["afk", "p", "off", "--for", "1h"]).code).toBe(2);
   for (const a of [["on"], ["off"], []]) expect(f.ds(["afk", "nope", ...a]).code).toBe(2);

@@ -71,7 +71,7 @@ a.btn{text-decoration:none;color:inherit} .btn{border:1px solid var(--line);back
 .btn.sm{padding:3px 9px;font-size:12px}
 .afk-btn.on{background:var(--blue-bg);border-color:var(--blue);color:var(--blue)} .afk-line .t{overflow-wrap:anywhere}
 .aw-squad>h3{margin:4px 0 0;font-size:15px} .aw-sec{margin-top:8px} .aw-sec h4{margin:0 0 4px;font:11px var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--mut)} .aw-item{padding:8px 0;border-top:1px solid var(--line);font-size:13px;line-height:1.5;overflow-wrap:anywhere} .aw-title{font-weight:600} .aw-ask{display:block;width:100%;text-align:left;background:transparent;border-width:1px 0 0;border-radius:0;color:var(--fg);cursor:pointer} .aw-risk{font:11px var(--mono);border:1px solid var(--line);border-radius:4px;padding:0 5px;color:var(--mut)} .aw-risk.medium{color:var(--amber);border-color:var(--amber)} .aw-held{color:var(--amber)} .aw-done{color:var(--mut);font-style:italic} .aw-acts,.aw-change{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px} .aw-change input{flex:1 1 200px;min-width:0;font:inherit;color:var(--fg);background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:6px 8px} @media (max-width:600px){.aw-acts .btn,.aw-change .btn,.aw-change input{min-height:44px} .aw-ask{min-height:44px}}
-.afk-spans,.afk-field{display:flex;flex-direction:column;gap:4px} .afk-spans label{display:flex;align-items:center;gap:8px;min-height:32px;cursor:pointer} .afk-field{margin-top:12px} .afk-field input,.afk-field textarea{width:100%;box-sizing:border-box;font:inherit;color:var(--fg);background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+.afk-spans,.afk-field{display:flex;flex-direction:column;gap:4px} .afk-spans label{display:flex;align-items:center;gap:8px;min-height:32px;cursor:pointer} .afk-field{margin-top:12px} .afk-when{display:flex;gap:8px} .afk-when .afk-field{flex:1;min-width:0} .afk-past{color:var(--red);margin-top:6px} .afk-field input,.afk-field textarea{width:100%;box-sizing:border-box;font:inherit;color:var(--fg);background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
 @media (max-width:600px){.afk-spans label{min-height:44px} .afk-field input{min-height:44px}}
 h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px}
 .kind{font:600 11px var(--mono);letter-spacing:.06em;padding:2px 7px;border-radius:4px;text-transform:uppercase}
@@ -689,14 +689,16 @@ async function setAfk(body, toast) {
     return true;
   } catch (e) { say("AFK not changed: " + (e.message || e)); return false; }
 }
-const AFK_SPANS = [["8h", "8 hours"], ["tomorrow", "Until 09:00 tomorrow"], ["date", "Until a date"], ["back", "Until I'm back"]];
+const AFK_SPANS = [["8h", "8 hours"], ["tomorrow", "Until 09:00 tomorrow"], ["date", "Until a date and time"], ["back", "Until I'm back"]];
 function AfkDialog({ project, afk, toast, onClose }) {
   const [span, setSpan] = useState(afk.on ? "keep" : "8h");
   const [date, setDate] = useState("");
+  const [time, setTime] = useState("09:00");
+  const [past, setPast] = useState(false);
   const [note, setNote] = useState(afk.note || "");
   const [busy, setBusy] = useState(false);
   const picked = span === "keep" && !afk.on ? "8h" : span;   // AFK ended while open: there is no end to keep
-  const first = new Date(Date.now() + 86400000);   // a date means the start of that day, so today is already past
+  const first = new Date();
   const min = [first.getFullYear(), first.getMonth() + 1, first.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
   const send = async (body) => {
     setBusy(true);
@@ -706,12 +708,22 @@ function AfkDialog({ project, afk, toast, onClose }) {
   };
   const submit = (e) => {
     e.preventDefault();
-    send({ on: true, note, ...(picked === "8h" ? { for: "8h" } : { until: picked === "date" ? date : picked }) });
+    let until = picked;
+    if (picked === "date") {
+      const at = new Date(date + "T" + time);   // the operator's device time; sent as that moment, so any host zone reads it
+      if (!(at > Date.now())) return setPast(true);
+      until = at.toISOString();
+    }
+    send({ on: true, note, ...(picked === "8h" ? { for: "8h" } : { until }) });
   };
   return html`<${Dialog} id="afk" label="AFK" width="420px" title=${html`<span>${afk.on ? "You are AFK" : "Go AFK"} · ${project}</span>`} closeTitle="Close" busy=${busy} onClose=${onClose} onSubmit=${submit}>
     <div class="qbody">
-      <div class="afk-spans" role="radiogroup" aria-label="For how long">${(afk.on ? [["keep", "Keep the current end"], ...AFK_SPANS] : AFK_SPANS).map(([v, text]) => html`<label key=${v}><input type="radio" name="afk-span" value=${v} checked=${picked === v} onChange=${() => setSpan(v)} /> ${text}</label>`)}</div>
-      ${picked === "date" && html`<label class="afk-field">Date (ends when that day starts)<input type="date" class="afk-date" required min=${min} value=${date} onInput=${(e) => setDate(e.currentTarget.value)} /></label>`}
+      <div class="afk-spans" role="radiogroup" aria-label="For how long">${(afk.on ? [["keep", "Keep the current end"], ...AFK_SPANS] : AFK_SPANS).map(([v, text]) => html`<label key=${v}><input type="radio" name="afk-span" value=${v} checked=${picked === v} onChange=${() => { setSpan(v); setPast(false); }} /> ${text}</label>`)}</div>
+      ${picked === "date" && html`<div class="afk-when">
+        <label class="afk-field">Date<input type="date" class="afk-date" required min=${min} value=${date} onInput=${(e) => { setDate(e.currentTarget.value); setPast(false); }} /></label>
+        <label class="afk-field">Time<input type="time" class="afk-time" required value=${time} onInput=${(e) => { setTime(e.currentTarget.value); setPast(false); }} /></label>
+      </div>`}
+      ${picked === "date" && past && html`<div class="afk-past" role="alert">That time has already passed. Pick a later one.</div>`}
       <label class="afk-field">Note for the squads (optional)<textarea class="afk-note" rows="3" maxLength="500" value=${note} onInput=${(e) => setNote(e.currentTarget.value)}></textarea></label>
     </div>
     <div class="qfoot"><span class="sp"></span>

@@ -28,7 +28,8 @@ export function afkSpell(s: Store, project: string, at: number): Spell | null {
 }
 
 /** The end time `--for` / `--until` mean at `at`, in the host's local time; neither given means
- *  `afk_hours` from now. A clock time is its next occurrence, a date is the start of that day. */
+ *  `afk_hours` from now. A clock time is its next occurrence, a date is the start of that day, a date with a time is
+ *  that moment: in the zone it names (`Z`, `+01:00`; the board sends one), else the host's. */
 export function afkUntil(s: Store, project: string, o: { for?: string; until?: string }, at: number): Until {
   if (o.for != null && o.until != null) throw new AfkError("give --for or --until, not both");
   if (o.until != null) {
@@ -51,12 +52,12 @@ export function afkUntil(s: Store, project: string, o: { for?: string; until?: s
       if (d.getTime() / 1000 <= at) d.setDate(d.getDate() + 1);
       return Math.floor(d.getTime() / 1000);
     }
-    const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(o.until);
-    const d = day ? new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3])) : null;
-    if (!day || !d || d.getMonth() !== Number(day[2]) - 1 || d.getDate() !== Number(day[3]))
-      throw new AfkError(`--until takes HH:MM, YYYY-MM-DD, tomorrow or back (got '${o.until}')`);
-    const end = Math.floor(d.getTime() / 1000);
-    if (end <= at) throw new AfkError(`--until ${o.until} is in the past (a date means the start of that day)`);
+    const m = /^(\d{4})-(\d{2})-(\d{2})(?:T([01]\d|2[0-3]):([0-5]\d)(?:(?::[0-5]\d(?:\.\d+)?)?(Z|[+-](?:[01]\d|2[0-3]):[0-5]\d))?)?$/.exec(o.until);
+    const d = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4] ?? 0), Number(m[5] ?? 0)) : null;
+    if (!m || !d || d.getMonth() !== Number(m[2]) - 1 || d.getDate() !== Number(m[3]))
+      throw new AfkError(`--until takes HH:MM, YYYY-MM-DD, YYYY-MM-DDTHH:MM, tomorrow or back (got '${o.until}')`);
+    const end = Math.floor((m[6] ? Date.parse(o.until) : d.getTime()) / 1000);
+    if (end <= at) throw new AfkError(`--until ${o.until} is in the past${m[4] ? "" : " (a date means the start of that day)"}`);
     return end;
   }
   if (o.for != null) {

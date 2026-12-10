@@ -1,6 +1,6 @@
 // ds afk — the operator's AFK switch for a project (bin/loop/squad/afk.ts):
 //   ds afk <project>                  on or off, until when, and the note
-//   ds afk <project> on [--for 8h|3d | --until 08:00|2026-12-14|tomorrow|back] [--note "<text>"]   (tomorrow: 09:00)
+//   ds afk <project> on [--for 8h|3d | --until 08:00|2026-12-14|2026-12-14T09:00|tomorrow|back] [--note "<text>"]   (tomorrow: 09:00)
 //   ds afk <project> off
 //   ds afk keep <project> <squad> <id>             the operator keeps what a Thinker decided while they were away
 //   ds afk change <project> <squad> <id> "<text>"  … or changes it: the text reaches that Thinker as their message
@@ -16,7 +16,7 @@ import { senderAt } from "../loop/messages/messages.ts";
 import { toplevel } from "../loop/squad/exposed.ts";
 import { AfkError, afkChange, afkKeep, afkLine, afkOff, afkOn, afkSettled, afkUntil, decisionOf, heldUnits, knownProject } from "../loop/squad/afk.ts";
 
-export const help = "<project> [on [--for 8h|3d | --until HH:MM|YYYY-MM-DD|tomorrow|back] [--note <text>] | off] — the operator's AFK switch; no `on`/`off` shows it, and the units whose merge waits on a decision. "
+export const help = "<project> [on [--for 8h|3d | --until HH:MM|YYYY-MM-DD[THH:MM]|tomorrow|back] [--note <text>] | off] — the operator's AFK switch; no `on`/`off` shows it, and the units whose merge waits on a decision. "
   + "`keep|change <project> <squad> <id> [\"<text>\"]` — the operator's verdict on what a Thinker decided while they were away; `settled <project> <squad> <id>` — that Thinker reworked a change";
 const VERDICTS = ["keep", "change", "settled"];
 
