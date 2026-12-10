@@ -14,7 +14,8 @@ const windows: any[] = [];
 afterEach(async () => { for (const w of windows.splice(0)) await w.happyDOM.close(); });
 
 async function rig(afk?: unknown) {
-  const r = await mount(board(afk), false);
+  const fixtures: Record<string, any> = {};
+  const r = await mount(board(afk), false, fixtures);
   const w = r.window, doc = w.document;
   windows.push(w);
   const posts: any[] = [], read = w.fetch;
@@ -27,7 +28,9 @@ async function rig(afk?: unknown) {
   const wait = () => new Promise((x) => setTimeout(x, 40));
   const $ = (q: string) => doc.querySelector(q) as any;
   const click = async (el: any) => { el.click(); await wait(); };
-  return { r, w, doc, $, click, posts };
+  // The next poll reads a board with this `afk`.
+  const serve = async (next: unknown) => { fixtures["board.json"] = board(next); for (const s of w.__streams) s.onmessage?.({ data: '{"kind":"zz"}' }); await new Promise((x) => setTimeout(x, 800)); };
+  return { r, w, doc, $, click, posts, serve };
 }
 
 test("AFK off: the button is first of the header's right buttons, there is no line", async () => {
@@ -90,4 +93,15 @@ test("AFK on with no end: the line says since when, the button shows no time", a
   const t = await rig({ on: true, since: now, until: null, note: "" });
   expect(t.$(".afk-line").textContent).toContain("since " + new Date(now * 1000).toTimeString().slice(0, 5));
   expect(t.$(".afk-btn").textContent).not.toContain("until");
+});
+
+test("AFK ends while the popup is open: it falls back from keeping the current end to 8 hours", async () => {
+  const t = await rig({ on: true, since: now - 60, until: now + 86400, note: "" });
+  await t.click(t.$(".afk-btn"));
+  expect(t.$('#afk input[value="keep"]').checked).toBe(true);
+  await t.serve(off);
+  expect(t.$('#afk input[value="keep"]')).toBeNull();
+  expect(t.$('#afk input[value="8h"]').checked).toBe(true);
+  await t.click(t.$("#afk .btn.pri"));
+  expect(t.posts.pop()).toEqual(["api/afk", { project: "fixture", on: true, note: "", for: "8h" }]);
 });
