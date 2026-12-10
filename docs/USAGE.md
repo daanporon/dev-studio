@@ -1219,7 +1219,7 @@ bin/ds config set your-app limits.conf briefing_time 08:30
 A **New morning brief** alert appears under Needs you (**Mark read** dismisses it). Read the brief in the
 board's **Briefs** section, above the Event log. There is one per date, kept in
 `state/<project>/briefings/`. The Studio must be running to write it. Settings (`briefing_time`,
-`briefing_days`, `briefing_merges_lag_min`): [`settings.md`](settings.md#limits-thresholds-the-board-and-loop-use).
+`briefing_days` as weekday checkboxes on the board, `briefing_merges_lag_min`): [`settings.md`](settings.md#limits-thresholds-the-board-and-loop-use).
 
 ## Connect an MCP client
 
@@ -1729,7 +1729,7 @@ fixes dev-studio. A project round fixes only its own project and never triages n
 ### The weekly card
 
 Set `review_time` (`HH:MM`, host clock; default `off`) and `review_days` (default `mon`) in the
-Self-review row while the switch is on; the row shows the next slot. A time set after today's slot waits
+Self-review row while the switch is on (the days as one checkbox per weekday); the row shows the next slot. A time set after today's slot waits
 for the next allowed day. At the slot the board's Needs-you list gets one card:
 
 - **Self-review due**, with the window, the count of new feedback notes and how many of last round's notes

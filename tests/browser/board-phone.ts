@@ -264,6 +264,8 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   // The longest titles with a count, and the per-host rows (U5).
   { name: "settings-group-agents", strict: true, open: openSection("Agents & nudges") },
   { name: "settings-group-machine", strict: true, open: openSection("Board & machine") },
+  // The weekday checkboxes of briefing_days.
+  { name: "settings-group-brief", strict: true, open: openSection("Morning brief") },
   { name: "settings-search", strict: true, open: async (p) => {
     if (!(await openSection("General")(p))) return false;
     await p.locator('#settings input[aria-label="Search settings"]').fill("auto_merge");
@@ -272,6 +274,17 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
     else await field.fill("squash");
     await p.waitForTimeout(300);
     return (await p.locator("#settings .set-bar").count()) > 0;
+  } },
+  // The Self-review row with its switch on: the review_days checkboxes inside the row, each box beside its day.
+  { name: "settings-self-review", strict: true, open: async (p) => {
+    await p.route("**/api/limits?*", async (r: any) => { const res = await r.fetch(), j = await res.json(); j.self_review = { ...j.self_review, on: true }; await r.fulfill({ response: res, json: j }); });
+    if (!(await openSection("Self-review")(p))) return false;
+    const box = p.locator('#settings .sr-field input[type="checkbox"]').first();
+    return (await box.count()) > 0 && (await box.evaluate((e: Element) => {
+      const text = document.createRange(); text.selectNodeContents(e.parentElement!.lastChild!);
+      const mid = (r: DOMRect) => r.top + r.height / 2;
+      return Math.abs(mid(text.getBoundingClientRect()) - mid(e.getBoundingClientRect())) < 8;
+    }));
   } },
   { name: "settings-drawer", strict: true, open: async (p) => (await openSection("Roles")(p)) && ((await p.evaluate(() => innerWidth)) >= 900 || (await click(p, "#settings .set-burger"))) },
   { name: "settings-drawer-shut", strict: true, open: async (p) => { if (!(await openSettings(p))) return false; if ((await p.evaluate(() => innerWidth)) < 900) { await p.mouse.click((await p.evaluate(() => innerWidth)) - 10, 400); await p.waitForTimeout(500); } return true; } },
