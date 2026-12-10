@@ -28,7 +28,7 @@ import { isTestProject } from "../loop/settings/projects.ts";
 import { debriefTopic } from "./card-place.ts";
 import { openProposal, sameRepo, placeAlert, questionsCount, proposalsListed, shownStatus, doneWaits, shortTitle, isPlanApproval, prNumber } from "./needs-rules.ts";
 import { startingProposal } from "../loop/squad/proposals.ts";
-import { EVENTS_HINT, WATCH_HINT } from "../loop/squad/ticket-watch-config.ts";
+import { WATCH_HINT, WATCH_EVENTS } from "../loop/squad/ticket-watch-config.ts";
 import { LINEAR_NAME, listedProjectProposals, proposerName } from "../loop/squad/project-proposals.ts";
 import { githubView, githubLine, budgetCard, dropLeadMergeCopies } from "./github-view.ts";
 import { squadDoc } from "../loop/db/export-json.ts";
@@ -3338,9 +3338,9 @@ export function limitsJson(project: string, root = stateRoot()) {
         : process.env[env] ? [process.env[env]!, "env"]
         : first(own?.value) ? [first(own?.value), "override"] : first(d.value) ? [first(d.value), "default"] : ["", "unset"];
       const nowPerHost = host && first(own?.value) ? first(own?.value) : null;
-      const hint = key === "feedback_repo" ? `in use: ${feedbackRepo(db.s) ?? (feedbackOn(db.s, project) ? "none (the checkout's origin is not a GitHub repo)" : "none (Feedback is off)")}` : key === "ticket_url" ? "https://tracker.example/issue/{id}, or -" : key === "ticket_watch" ? WATCH_HINT : key === "ticket_watch_events" ? EVENTS_HINT : key === "briefing_time" || key === "review_time" ? "off or HH:MM (24h), e.g. 08:30" : key === "briefing_days" || key === "review_days" ? "daily, mon-fri, or mon,wed,fri" : null;
+      const hint = key === "feedback_repo" ? `in use: ${feedbackRepo(db.s) ?? (feedbackOn(db.s, project) ? "none (the checkout's origin is not a GitHub repo)" : "none (Feedback is off)")}` : key === "ticket_url" ? "https://tracker.example/issue/{id}, or -" : key === "ticket_watch" ? WATCH_HINT : key === "briefing_time" || key === "review_time" ? "off or HH:MM (24h), e.g. 08:30" : key === "briefing_days" || key === "review_days" ? "daily, mon-fri, or mon,wed,fri" : null;
       const changed = source === "override" ? lastChange(db, project, "limits.conf", key) : source === "host" ? hostLastChange(db, SELF, key) : null;
-      return { key, value, source, env, changed, hint, comment: String(d.comment ?? ""), allowed: allowedValues(key), fileOnly, host, nowPerHost, list: key === "expected_checks" || key === "review_risk_paths" || key === "review_skip_lenses", group: limitGroup(key) };
+      return { key, value, source, env, changed, hint, comment: String(d.comment ?? ""), allowed: allowedValues(key), multi: key === "ticket_watch_events" ? [...WATCH_EVENTS] : null, fileOnly, host, nowPerHost, list: key === "expected_checks" || key === "review_risk_paths" || key === "review_skip_lenses", group: limitGroup(key) };
     });
     const used = new Set(limits.map((l) => l.group));
     const shown = [...LIMIT_GROUPS, { name: "Other", slug: "other" }].filter((g) => used.has(g.name));

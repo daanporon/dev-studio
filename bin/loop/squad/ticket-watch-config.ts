@@ -9,7 +9,7 @@
 //   parseWatch(v) / parseEvents(v)     one value, lenient (a bad entry is skipped)
 //   ticketWatchProblem(v) / ticketWatchEventsProblem(v)   why a value is refused, for limitValueProblem
 //   retireLinearWatch(rows)            an old export's `linear_watch` row as migration 0076 rewrites it
-//   WATCH_HINT / EVENTS_HINT           the two text fields' hints
+//   WATCH_HINT / EVENTS_HINT           the hints of the two values (the board draws events as checkboxes)
 //
 // A provider names its scope's shape here; adding one (GitHub) is one PROVIDERS entry plus its source adapter.
 import type { FactRow, Store } from "../core/store.ts";
@@ -32,7 +32,7 @@ const PROVIDERS: Record<string, { items: (scope: string) => string[] | null; sha
 };
 export const WATCH_PROVIDERS = Object.keys(PROVIDERS);
 
-// The text fields' hints on the board and in `limits.sh show --json` (no allowed values: a select could not hold a list).
+// The hints in `limits.sh show --json` and, for ticket_watch, on the board's text field (no allowed values: a list).
 export const WATCH_HINT = "linear:PRD,OPS, space-separated per provider, or -";
 export const EVENTS_HINT = "assigned, comments, mentions, comma-separated";
 

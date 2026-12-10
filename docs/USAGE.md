@@ -820,7 +820,8 @@ bin/ds config set your-app limits.conf ticket_watch_events assigned,comments,men
 ```
 
 `comments` is a comment on a ticket one of your squads works on; `mentions` is a mention of you. Leave out what
-you do not want (`assigned` is the proposals above). Each arrives as a `ticket` message with the author, the
+you do not want (`assigned` is the proposals above); on the board, Settings → Board & machine shows
+`ticket_watch_events` as one checkbox per value, at least one of them ticked. Each arrives as a `ticket` message with the author, the
 ticket and comment links, and the title and text quoted as data:
 
 - **A squad covers the ticket** (a unit carries it, the squad's name is its id, or its framing names it): that
