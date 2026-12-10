@@ -1,0 +1,58 @@
+# The board at phone size, on every PR into main. Not a required check: a Builder who changes the board reads its result.
+# The job always runs and always reports, and finishes early when the PR leaves the board alone: a job a `paths` filter
+# skips never reports, so it could never become required.
+name: board-phone
+
+# No `edited` trigger, for the reason in tests.yml.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [main]
+
+concurrency:
+  group: board-phone-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  board-phone:
+    name: board-phone
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      # The checkout is the PR merged into its base, so HEAD^1 is the base: depth 2 is all the history needed.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Does the PR change the board?
+        id: changed
+        run: |
+          files="$(git diff --name-only --no-renames HEAD^1 HEAD)"
+          if grep -E '^(web/board\.html$|bin/board/|tests/browser/|tests/lib/board-setup\.sh$)' <<<"$files"; then
+            echo "board=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "This PR changes no board file: nothing to check."
+          fi
+      - uses: oven-sh/setup-bun@v2
+        if: steps.changed.outputs.board == 'true'
+        with:
+          bun-version: 1.4.4
+      - name: Install dependencies and Chromium
+        if: steps.changed.outputs.board == 'true'
+        run: |
+          bun install --frozen-lockfile
+          bun node_modules/playwright-core/cli.js install --with-deps --only-shell chromium
+      # Its own time limit, below the job's: a step that times out fails, so the screenshots are still uploaded.
+      - name: Check the phone rules
+        if: steps.changed.outputs.board == 'true'
+        timeout-minutes: 20
+        run: bun tests/browser/board-phone.ts --base HEAD^1 --desktop-report --out "$RUNNER_TEMP/board-phone"
+      - name: Upload the screenshots
+        if: failure() && steps.changed.outputs.board == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: board-phone
+          path: ${{ runner.temp }}/board-phone
+          if-no-files-found: ignore

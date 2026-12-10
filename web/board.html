@@ -4284,7 +4284,7 @@ function UnitActions({ s, u, toast, onDetails }) {
     if (r.bottom < 0 || r.top > vh) { close(false); return; }
     const right = Math.max(8, vw - r.right), h = el.offsetHeight;
     const up = r.bottom + 4 + h > vh - 8 && r.top - 4 - h >= 8;
-    const next = { top: up ? r.top - 4 - h : r.bottom + 4, right, maxWidth: vw - right - 8 };
+    const next = { top: up ? r.top - 4 - h : Math.max(8, Math.min(r.bottom + 4, vh - 8 - h)), right, maxWidth: vw - right - 8 };
     setPos((p) => (p && p.top === next.top && p.right === next.right && p.maxWidth === next.maxWidth ? p : next));
   };
   useLayoutEffect(() => { if (!open || !menu.current) return; menu.current.querySelectorAll("button").forEach((b) => b.setAttribute("role", "menuitem")); place(); });
@@ -4570,7 +4570,7 @@ function MemberActions({ s, m, toast, onWait, onChat, onView, onEvents }) {
     if (r.bottom < 0 || r.top > vh) { close(false); return; } // the trigger scrolled out of view
     const right = Math.max(8, vw - r.right), h = el.offsetHeight;
     const up = r.bottom + 4 + h > vh - 8 && r.top - 4 - h >= 8;
-    const next = { top: up ? r.top - 4 - h : r.bottom + 4, right, maxWidth: vw - right - 8 };
+    const next = { top: up ? r.top - 4 - h : Math.max(8, Math.min(r.bottom + 4, vh - 8 - h)), right, maxWidth: vw - right - 8 };
     setPos((p) => (p && p.top === next.top && p.right === next.right && p.maxWidth === next.maxWidth ? p : next)); // unchanged: no re-render
   };
   useLayoutEffect(() => { // after every render while open, before paint: a poll can add a button or move the row
@@ -4716,7 +4716,7 @@ function SquadMenu({ s, toast, onChat, onLeave, noAsk }) {
     const right = Math.max(8, vw - r.right), h = el.offsetHeight;
     const up = r.bottom + 4 + h > vh - 8 && r.top - 4 - h >= 8;
     const flip = r.right - 8 < el.offsetWidth, left = Math.max(8, r.left);   // no room left of the button: open rightwards
-    const next = { top: up ? r.top - 4 - h : r.bottom + 4, ...(flip ? { left, maxWidth: vw - left - 8 } : { right, maxWidth: vw - right - 8 }) };
+    const next = { top: up ? r.top - 4 - h : Math.max(8, Math.min(r.bottom + 4, vh - 8 - h)), ...(flip ? { left, maxWidth: vw - left - 8 } : { right, maxWidth: vw - right - 8 }) };
     setPos((p) => (p && p.top === next.top && p.left === next.left && p.right === next.right && p.maxWidth === next.maxWidth ? p : next));
   };
   useLayoutEffect(() => { if (!open || !menu.current) return; menu.current.querySelectorAll("button").forEach((b) => b.setAttribute("role", "menuitem")); place(); });

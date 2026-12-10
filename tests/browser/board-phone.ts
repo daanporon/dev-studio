@@ -1,14 +1,15 @@
 // board-phone.ts — the phone proof for the web board: opens each popup at 375x812 and 414x896 (touch) and at 1280x800 on the
 // tests/lib/board-setup.sh fixture board and checks the phone rules. Not part of tests/ci.sh (no browser there).
 //
-//   bun tests/browser/board-phone.ts [--out <dir>] [--base <git ref, default origin/main>] [--url <running board>]
+//   bun tests/browser/board-phone.ts [--out <dir>] [--base <git ref, default origin/main>] [--url <running board>] [--desktop-report]
 //
 // Strict at 375/414: the popup box is the viewport, its close ✕ and primary button are on screen and >= 44 px, every input is
 // >= 16 px, nothing sticks out past the right edge. The keyboard views (phone only) stub window.visualViewport 300 px shorter, as an
 // iPhone keyboard leaves it, focus the question's text box / the chat input and need the sheet to fit above it with Send and the
 // field inside and kb-open set, then the full sheet back once the stub's height is restored. Under an open sheet the page must have
 // nothing to scroll; the paste views fill the chat box with 30 lines first. At 1280 each view's measures must equal the same page from the base ref
-// (the base html is served through a route). Every non-GET /api call is aborted: nothing is sent. Needs playwright-core and a
+// (the base html is served through a route);
+// a difference is a break, or with --desktop-report only printed (an intended desktop change, as on the board-phone CI check). Every non-GET /api call is aborted: nothing is sent. Needs playwright-core and a
 // Chromium (PLAYWRIGHT_CORE=<path to playwright-core/index.mjs>, else the bunx cache or node_modules). Exit 1 on a break.
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
@@ -20,6 +21,7 @@ const ROOT = resolve(import.meta.dir, "../..");
 const arg = (k: string, d = "") => { const i = process.argv.indexOf(k); return i >= 0 ? process.argv[i + 1] : d; };
 const OUT = resolve(arg("--out", join(ROOT, ".scratch/board-phone")));
 const BASE = arg("--base", "origin/main");
+const DESKTOP_REPORT = process.argv.includes("--desktop-report");
 mkdirSync(OUT, { recursive: true });
 
 async function loadPlaywright() {
@@ -450,7 +452,8 @@ for (const { size, v } of RUNS) {
     const b = await shoot(size, v.name, true); report[`${key}@base`] = b;
     const pick = (x: any) => x.m && { popup: x.m.popup, fonts: x.m.fonts, btns: x.m.btns, flowLefts: x.m.flowLefts, units: x.m.units, evs: x.m.evs, menu: x.m.menu, close: x.m.close && { w: x.m.close.w, h: x.m.close.h }, foot: x.m.foot && { h: x.m.foot.h }, docW: x.m.docW, tiles: x.m.tiles, lnrow: x.m.lnrow, sqrows: x.m.sqrows, detail: x.m.detail, crew: x.m.crew, docrows: x.m.docrows && x.m.docrows.map((d: any) => d.box), needs: x.m.needs && x.m.needs.map((q: any) => ({ h: q.h, l1: q.l1, lineTop: q.lineTop, textBottom: q.textBottom, btnTops: q.btnTops, btnHs: q.btnHs })) };
     const a = JSON.stringify(pick({ m })), c = JSON.stringify(pick(b));
-    if (a !== c) breaks.push(`${key}: desktop differs from ${BASE}\n    now  ${a}\n    base ${c}`);
+    const differs = `${key}: desktop differs from ${BASE}\n    now  ${a}\n    base ${c}`;
+    if (a !== c) DESKTOP_REPORT ? console.log(`diff ${differs}`) : breaks.push(differs);
   }
 }
 
