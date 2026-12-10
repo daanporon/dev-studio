@@ -46,5 +46,21 @@ set +e; out="$(run bin/commands/close-squad.sh fx 2>&1)"; rc=$?; set -e
 ck "no topic: exit 2" "$rc" "2"
 has "no topic: lists the squad" "$out" "t1"
 
+# A Builder folder with uncommitted edits: listed and nothing archived, unless --discard.
+repo="$TMP/builder"; mkdir -p "$repo"
+git -C "$repo" init -q
+git -C "$repo" -c user.email=t@example.com -c user.name=t commit -q --allow-empty -m start
+echo x > "$repo/edit.txt"
+printf '{"topic":"t2","repo":"fx","type":"feature","status":"running","lead_wt":"wtl2","worktrees":["wtl2","r::%s"],"members":[{"role":"lead","wt":"wtl2"},{"role":"builder","suffix":"u1-dirty","wt":"r::%s"}],"units":[]}\n' "$repo" "$repo" > "$S/fx/squads/t2.json"
+run bin/ds import >/dev/null
+set +e; out="$(run bin/commands/close-squad.sh fx t2 2>&1)"; rc=$?; set -e
+ck "dirty Builder: refused" "$rc" "1"
+has "dirty Builder: named" "$out" "u1-dirty: 1 uncommitted file (no PR)"
+has "dirty Builder: names --discard" "$out" "--discard"
+ck "dirty Builder: no wish" "$(sql "SELECT COALESCE(want, 'none') = 'gone' FROM squads WHERE topic = 't2'")" "0"
+out="$(run bin/commands/close-squad.sh fx t2 --discard 2>&1)" || ck "--discard: exits 0" "$?: $out" "0"
+has "--discard: still prints the lines" "$out" "u1-dirty: 1 uncommitted file"
+ck "--discard: wish written" "$(sql "SELECT want FROM squads WHERE topic = 't2'")" "gone"
+
 echo "close-squad: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

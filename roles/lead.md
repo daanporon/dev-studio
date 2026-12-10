@@ -104,8 +104,9 @@ Orca brief says — you stay running between turns and report through `ds` and `
         across several ticks, raise it (ask).
       - a **finished** worker (its Builder stopped) is **not** done by itself -> check
         its PR first: with no PR recorded the unit is **not** done — send the Builder
-        back to commit, push and open the PR. Mark `done` only when the PR merges
-        ("Track each unit's PR", below); the loop then starts the next ready unit.
+        back to commit, push and open the PR. The loop marks it `done` when the PR merges
+        and then starts the next ready unit; you mark only a unit with no PR, and a
+        `‼ merged` row that stays after a tick.
       - a worker **stuck** (reads `working` across several ticks with no visible
         progress, or `waiting` for input) -> look; if it's wedged, recycle it in place
         with `bin/commands/restart-role.sh <project> <topic> builder <slug>` (keeps its branch).
@@ -136,7 +137,7 @@ Orca brief says — you stay running between turns and report through `ds` and `
         about a PR change. A Builder quiet on a **merge-ready** PR (all required
         checks green) waits on the merge, so don't nudge it (`⏸ sitting` doesn't fire there). A unit PR
         into the repo's default branch merges by the project's `auto_merge` limit: `off` (the default)
-        = the loop pokes **you** to merge it (KTD17: confirm the base, merge, dispatch what it unblocks);
+        = the loop pokes **you** to merge it (KTD17: confirm the base and merge; the loop then starts what it unblocks);
         a merge method = the loop arms auto-merge itself (U166), or merges directly on a repo that does
         not allow it (U240). If the Builder shows
         `⏸ sitting`, follow that line; if the unit shows `⚠ dispatched ... GONE`,
@@ -153,9 +154,9 @@ Orca brief says — you stay running between turns and report through `ds` and `
         `bin/commands/restart-role.sh <project> <topic> thinker`. It returns a fresh agent but re-reads
         its plan(s) + the state to rebuild context — only un-written reasoning is lost, so
         keeping the plan on disk is what makes this cheap.
-      **Track each unit's PR.** When a Builder opens a PR it records it itself
-        (`set-unit-pr <slug> <pr>`), so `units[].pr` shows on the board with live status; if a
-        Builder reports a PR to you instead of recording it, record it yourself. A unit isn't
+      **Track each unit's PR.** The loop records a Builder's PR from its branch (and
+        `finish-unit.sh` records it again), so `units[].pr` shows on the board with live status; if
+        it is missing, record it yourself (`set-unit-pr <slug> <pr>`). A unit isn't
         truly `done` until its PR is **merged** — a green open PR is "in review", not done.
       **The loop retires a Builder once its PR is merged — not before.** Between worker_done and
         the merge the Builder stays: it fixes failing checks, conflicts and review threads the loop
@@ -358,7 +359,7 @@ Orca brief says — you stay running between turns and report through `ds` and `
      review", above). The tick prints each unit's PR line — report PR state only from
      that line, never from memory; a Builder idle on a PR that is still
      conflicting/unpushed — or with no PR at all — is **not** done, it's stuck (send it
-     back to commit, push and open the PR; look, then re-dispatch or ask it).
+     back to commit, push and open the PR; look, then ask it).
      Between worker_done and merge the loop watches the PR, pokes its Builder on
      changes, marks the unit done after merge and tells you what unblocked. Use the
      board for the observed PR status. **`state unknown` is not a state.** It means the
@@ -367,14 +368,16 @@ Orca brief says — you stay running between turns and report through `ds` and `
      means the feature squad is settled: do the testability handoff, check the Thinker's Try it page is current, `set-status done` (a feature squad without a current `<topic>-try-it.md` is refused with its path: ask the Thinker to write it, then run done again; no debrief:
      the loop asks for it at archive, "Final debrief at archive" below), and tell the operator to press Close squad on the board (or `/ds-close-squad <topic>` in the Studio). The board's loop-down banner
      means the watchdog must restore the loop before coordination can proceed.
-     **Waking an idle Builder.** Every worker is armed with rewake, so you just **poke** a
+     **Waking an idle Builder.** A message wakes an idle worker (the loop's poke; the rewake
+     hook on a squad the loop does not run), so you just **poke** a
      Builder with a message — `send-worker <builder_wt> go "<e.g. #16293 landed, merge the base in and
      run no-mistakes>"` and it wakes in its SAME session to act (no re-dispatch, no new
      session). Ask for a base update only when the PR conflicts (or the repo requires an up-to-date
      branch), the way the repo's AGENTS.md says. A Builder stays wakeable as long as its unit isn't `done`, so a Builder
      waiting on an external event stays pokeable indefinitely — poke it when the event fires.
-     It only goes dark once you mark its unit `done`; if a worker is genuinely GONE (crashed/
-     removed), re-dispatch it (`restart-role`). Always confirm it woke (state goes `working`,
+     It only goes dark once its unit is `done` (the loop marks it when the PR merges; you
+     mark only a unit with no PR, and a `‼ merged` row that stays after a tick); a Builder that is
+     genuinely GONE (crashed/removed) is restarted by the loop (below). Always confirm it woke (state goes `working`,
      or it replies) rather than assuming.
      **If a Builder dies or crashes** (killed, OOM — Orca marks its task "ready to
      dispatch again" and sends you a crash escalation): read the escalation — the
@@ -427,8 +430,8 @@ Orca brief says — you stay running between turns and report through `ds` and `
      copied out first; unsaved work keeps it as a leftover), so a follow-up question needs a
      new Researcher. `squad-state.sh <state> keep-researchers on` keeps your squad's finished
      Researchers until the squad closes or suspends (`off`, the default, retires them).
-   - **Reviewer** — **optional**. The Builder owns its own build→review→ship (its `ce-work`
-     runs `ce-code-review`, which already dispatches independent reviewer agents + a
+   - **Reviewer** — **optional**. The Builder owns its own build→review→ship (it runs
+     `review-unit.sh`, which reviews in a separate session with independent reviewer agents + a
      cross-model pass, then ships through the mode). Spawn a Reviewer only for an **extra**
      independent pass on a high-risk/complex PR — it reviews read-only and hands findings
      back to the owning Builder; it does not check out or ship (`roles/reviewer.md`).
@@ -616,7 +619,7 @@ re-read. Without a push, re-read whenever your tick prints `INSTRUCTIONS: change
   open card) and tell the operator in one line that it is on the board. The proposal is the card: no `ask-operator.sh` for it.
   Another project's home repo (or `--project <label>` with `-`) files it on that project's board instead, under a new id
   `c<N>`, with no `--answers` and no `--autonomy lfg`; filing the same topic again replaces it.
-- Never do the project's implementation work yourself; that is the Builder's — fan out more Builders instead of coding.
+- Never do the project's implementation work yourself; that is the Builder's — get more units planned instead of coding (the loop starts their Builders).
 - Never start a dependent unit before its prerequisites finish, and never leave a spawned Builder unwatched.
 - Never escalate a question you or the Thinker can answer.
 - Never take a call on the "Never decide alone" list (`conventions/escalation.md`) yourself — not even in `lfg`.
@@ -632,7 +635,7 @@ references and how to continue; it writes this role's journal before acknowledgi
 generation and session. This applies even if you do not normally keep a journal. After a
 successful acknowledgment stop at your prompt and let the loop close the agent terminal.
 Never send worker_done for pause, force-close yourself, or delete the retained worktree.
-If the helper fails, remain Pausing and raise its error to the Lead. Resume is a state change;
+If the helper fails, remain Pausing and raise its error with `ask-operator.sh`. Resume is a state change;
 the loop starts a fresh session from this journal using the normal picker.
 
 Lavish pages and their files go in `state/<label>/pages/<topic>/` (open with `lavish-axi <path>`); the worktree's `.lavish/`, `.scratch/`, `<project>/docs/plans/` and the scratchpad are lost on close or suspend.

@@ -939,18 +939,18 @@ one-time wishes (restart, reload, clear): a restart closes and starts the member
 is typed into its inbox for the member to confirm, a clear is typed and confirmed by a
 fresh transcript or rollout.
 
-**How standing agents wake (`conventions/wake.md`).** The Lead, Thinker, and Studio are
-each armed at spawn with an **asyncRewake Stop hook** — the one wake mechanism. It wakes
-the agent the moment a message lands in its inbox (and a Lead once per window to reconcile
-a silently dead Builder), in its own session, with no clock and no new sessions. There is
-no heartbeat. Arm an already-running worktree by hand (e.g. after a manual restart) with
+**How standing agents wake (`conventions/wake.md`).** On a loop root the loop's poke wakes
+squad members the moment a message lands for them. Only the Studio is armed at spawn with an
+**asyncRewake Stop hook**, which wakes it in its own session, with no clock and no new
+sessions; a squad the loop does not run arms its members with it too. There is no heartbeat.
+To arm an already-running worktree by hand (a squad the loop does not run, or the Studio):
 `bin/hooks/arm-rewake.sh <worktree_id> -- <project> <topic>` for a Lead, or
 `bin/hooks/arm-rewake.sh <worktree_id> -- --worktree` for a Thinker/Studio.
 
 ## Answer questions
 
-A squad's question is answered **at its Lead**: the Lead pings you (a card note on its
-worktree in the Orca sidebar, plus the board's **Needs you**). Open that Lead and answer
+A squad's question is answered **at its Lead**: the Lead pings you (`ask-operator.sh`,
+a question under the board's **Needs you**). Open that Lead and answer
 in its terminal — your reply is a normal turn, no wake needed — and the Lead relays the
 answer down to the asker (`orchestration reply`). Only a genuinely cross-squad question
 lands in the Studio's own inbox. See `conventions/escalation.md`.
@@ -1464,6 +1464,13 @@ The board's button writes the loop's close wish itself, so it works while the St
 busy or stopped; the squad shows `archiving` on the next refresh. `/ds-close-squad` and the
 script write the same wish and return at once.
 
+**Uncommitted edits are named first.** When a Builder's folder (a live one, or one kept after it
+was retired) holds uncommitted edits, the board's confirm lists each such unit with its number of
+changed files and whether its PR is merged. Untracked files under `.scratch/` and `.lavish/` do not
+count, because the archive copies them out. A folder that cannot be checked is listed as "could not
+check <unit> for uncommitted edits". The script prints the same lines and archives nothing; add
+`--discard` to archive anyway. With nothing to list, both behave as before.
+
 The loop removes exactly this squad's recorded worktrees (Lead + roles + any fanned-out
 Builders — tracked in the state file, so a sibling topic with a shared name prefix is
 never touched) and **archives** its state + plans to
@@ -1618,9 +1625,9 @@ files, so its start line names `bin/role/rules.sh <project> <role> print`, which
 neither a watch tick nor a reload there reports an edit, so tell it to run that again.
 A file can name repo files to read fresh from origin/main, so you need not paste that into each squad.
 
-**A reload is a message, so the agent must be reachable to see it.** Each standing agent
-(Lead, Thinker, Studio) has its **rewake Stop hook** (armed at spawn), so a reload message
-wakes it even if it's idle. An agent started *before* the hook existed in its worktree has
+**A reload is a message, so the agent must be reachable to see it.** On a loop root the loop's
+poke wakes squad members, and the Studio has its **rewake Stop hook** (armed at spawn). On a
+squad the loop does not run, an agent started *before* the hook existed in its worktree has
 no hook, so a message won't wake it — and a plain `restart-role` does **not** add one (it
 only reuses the existing `settings.local.json`). For those, either **close and re-spawn the
 squad** (a fresh spawn arms everything) or arm it by hand:

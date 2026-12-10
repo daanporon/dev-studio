@@ -179,7 +179,8 @@ Orca brief says — you stay running between turns and report through `ds` and `
    yourself.** An architecture-wide call, "is this still worth doing," a conflict with
    another squad — send it back to the Lead (`send-worker <lead_wt> …`); the Lead decides
    whether to ping the operator or raise it cross-squad to the Studio
-   (`conventions/escalation.md`). You route through the Lead, never upward yourself.
+   (`conventions/escalation.md`). Cross-squad and scope calls go through the Lead, never upward yourself; your own questions
+   to the operator go through `ask-operator.sh`.
    **Peer clarification goes direct:** a technical question for another squad's Thinker or
    Lead (what a unit exposes, a field name, a merge order) — send it yourself with
    `~/.dev-studio/bin/role/send-peer.sh <squad> <role> "<subject>" "<body>"`; it is logged in
@@ -218,8 +219,8 @@ scenarios that passed. When there is truly nothing to try by hand, the section i
 
 **When the Tester files bugs** (each tagged `blocking` or `minor`, routed to you via the Lead):
 
-- **Blocking** → plan each fix as a unit and hand it to the Lead to dispatch, exactly like a
-  plan handoff (a trivial fix can be a one-line unit) — you plan, the Lead dispatches (R8,
+- **Blocking** → plan each fix as a unit and hand it to the Lead to register, exactly like a
+  plan handoff (a trivial fix can be a one-line unit) — you plan, the loop dispatches (R8,
   R11). Score each fix like a topic (`conventions/thinker-routing.md`): a hard fix gets a
   fresh `ce-plan` call on the `thinker-deep` model; an easy one you plan yourself. Run **at most two** fix→retest rounds; if blockers remain after the second, **stop
   looping** and escalate to the operator (`~/.dev-studio/bin/role/ask-operator.sh`) rather than a third round (R9). You hold the round count yourself — there is no

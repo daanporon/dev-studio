@@ -151,8 +151,8 @@ Rules:
 
 ## Answering
 
-A squad's question is answered **at its Lead** — the Lead pings you (a card note on its
-worktree in the Orca sidebar, plus the board's **Needs you**), you answer on the board, or open that Lead and
+A squad's question is answered **at its Lead** — the Lead pings you (`ask-operator.sh`,
+a question under the board's **Needs you**), you answer on the board, or open that Lead and
 answer in its terminal, and it relays the answer down (`conventions/escalation.md`). You do
 **not** pull a squad's questions up here — each Lead owns its own. A **cross-squad**
 escalation reaches you on the **board** (a **Needs you** item tagged `[cross-squad]`), never

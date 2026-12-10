@@ -132,7 +132,7 @@ check "add-role refuses an unknown unit" "2" "$?"
 spec() { ds_role_spec dummy "$1" _arttopic run_x "$DS_STATE_ROOT/dummy/squads/_arttopic.json" "${2:-}"; }
 check "builder --spec gets the PR-in-scope sentence" "1" "$(spec builder "unit work" | grep -c "doesn't cover this unit's PR")"
 check "builder default spec gets it too" "1" "$(spec builder | grep -c "doesn't cover this unit's PR")"
-check "builder brief says worker_done comes after the PR" "1" "$(spec builder "unit work" | grep -c 'worker_done only after that')"
+check "builder brief says finish-unit.sh sends worker_done" "1" "$(spec builder "unit work" | grep -c 'finish-unit.sh sends worker_done')"
 check "tester does not get the sentence" "0" "$(spec tester "test work" | grep -c "doesn't cover this unit's PR")"
 # U2: every role SPEC (explicit or default, any role) carries the no-heartbeat line.
 check "builder --spec says no heartbeats" "1" "$(spec builder "unit work" | grep -c 'Do not send heartbeats')"
