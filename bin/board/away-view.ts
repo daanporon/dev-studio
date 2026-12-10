@@ -17,6 +17,8 @@ export type Away = {
   decisions: AwayDecision[];
   merged: { squad: string; unit: string; pr: string | null }[];
   wrong: { squad: string; what: string; recovered: boolean }[];
+  /** Set when the list could not be read: the entry then holds nothing else. */
+  error?: string;
 };
 
 type Spell = { id: number; started_at: number; ended_at: number | null };
@@ -102,9 +104,16 @@ function awayOf(s: Store, project: string, at: number): Away | null {
   };
 }
 
-/** One entry per project that has something to show; none on a loop.db an older loop has not migrated. */
+const migrated = (s: Store): boolean =>
+  (s.db.query("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('afk_spells', 'afk_decisions')").get() as Row).n === 2;
+
+/** One entry per project that has something to show; none on a loop.db an older loop has not migrated. A project
+ *  whose list cannot be read says so: an empty board would read as "nothing was decided". */
 export function awayViews(s: Store, projects: string[], at: number): Away[] {
   return projects.flatMap((p) => {
-    try { return awayOf(s, p, at) ?? []; } catch { return []; }
+    try { return migrated(s) ? awayOf(s, p, at) ?? [] : []; }
+    catch (e) {
+      return { project: p, on: false, since: 0, long: false, open: 0, decisions: [], merged: [], wrong: [], error: line((e as Error).message) };
+    }
   });
 }

@@ -213,14 +213,19 @@ test("keep, change and settled: the operator's verdict, the Thinker's message, a
   expect(f.decisions()[1].settled_at).toBe(T + 60);
   // The board's request does the same as ds afk keep.
   expect(f.ask("q3", "thinker", "--afk-risk", "low", "--risk-why", "a test").code).toBe(0);
-  const req = Number(f.store.db.run("INSERT INTO requests (project, kind, payload, created_at) VALUES ('p', 'afk-review', ?, ?)",
-    [JSON.stringify({ squad: "t", id: "q3", verdict: "keep", by: "board" }), T]).lastInsertRowid);
+  const row = (f.store.db.query("SELECT MAX(id) AS id FROM afk_decisions WHERE question = 'q3'").get() as Row).id as number;
+  const file = (seen: number, verdict: string) => Number(f.store.db.run("INSERT INTO requests (project, kind, payload, created_at) VALUES ('p', 'afk-review', ?, ?)",
+    [JSON.stringify({ squad: "t", id: "q3", row: seen, verdict, text: "no", by: "board" }), T]).lastInsertRowid);
+  // A verdict on a row the operator saw before the question was decided again is refused, Keep and Change alike.
+  const stale = [file(row - 1, "keep"), file(row - 1, "change")];
+  const req = file(row, "keep");
   const all = await load<Fulfiller & Reconciler>(DIRS.fulfil);
   const fulfillers = all.filter((x) => x.kinds);
   const act = new LoopActuator({ orca: undefined as never, fulfillers });
   const l = new Loop(f.store, { observers: [], reconcilers: fulfillers }, act, { projects: () => ["p"] });
   l.boot(T); await l.tick(T + 120); await act.drain();
   expect(f.store.get("requests", { id: req })?.done_at).not.toBeNull();
+  for (const id of stale) expect(String(f.store.get("requests", { id })?.result)).toContain("decided again, look again");
   expect(f.decisions()[2]).toMatchObject({ question: "q3", verdict: "keep" });
 });
 
