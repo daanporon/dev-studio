@@ -3,17 +3,14 @@
 //
 //   the leftover is not on the squad's state, or its folder is gone       failed, nothing touched
 //   the check (tidy.ts leftoverCheck) says safe and no ignored file would be lost   removed as worktree.remove does
-//   else the request's fingerprint is the fresh one (tidy.ts leftoverFingerprint)  saved, then removed
+//   else the request's fingerprint is the fresh one (tidy.ts leftoverFingerprint)  removed: its uncommitted edits are lost
 //   else                                                                   refused: the tree changed since you looked
 //
-// The save, after the stops, the tidy and the rescue and right before the removal: `git diff --binary HEAD` as
-// `changes.patch` and a tar of the untracked files (ignored ones too, the rebuildable dirs and dev-studio's own
-// files left out) as `untracked.tar` in `state/<label>/pages/<topic>/leftovers/<worktree>/`, and
-// `refs/ds-leftovers/<worktree folder name>` set to HEAD in the repo (a worktree id holds `::` and is no ref
-// name), so its commits outlive the branch. A save that fails removes nothing. The removal itself is
-// worktree.ts's (removeLeftover): the stops, the tidy, the fingerprint checked again, then `worktree-rm`
-// (forced, branch kept) or the contract removal. One `leftover_removed` event; the request's result says what
-// came of it. A paused squad holds it (pause.ts actionBlock).
+// fix-recurring-loop-notes U2: the Remove saves no patch and no tar. The removal itself is worktree.ts's
+// (removeLeftover): the stops, the tidy, the fingerprint checked again, `refs/ds-leftovers/<worktree folder name>`
+// set to HEAD (so its commits outlive the branch), then `worktree-rm` (forced, branch kept) or the contract
+// removal. One `leftover_removed` event; the request's result says what came of it. A paused squad holds it
+// (pause.ts actionBlock). `save` and `saveDir` stay for remove-project.ts's Studio folder.
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { failRequest, finishRequest, requestActions, type Exec, type Fulfiller, type Result } from "../core/actuator.ts";
@@ -21,7 +18,7 @@ import { payloadOf } from "../core/kinds.ts";
 import type { Action } from "../core/plugins.ts";
 import { spawn } from "../io/orca.ts";
 import { OURS } from "../io/wt-probe.ts";
-import { fetchTarget, leftoverCheck, leftoverFingerprint, type LeftoverCheck } from "../io/tidy.ts";
+import { fetchTarget, leftoverCheck, leftoverFingerprint } from "../io/tidy.ts";
 import { ALLOWED, leftText, note, record, removeLeftover, stray, type Checked, type P } from "./worktree.ts";
 
 export const CHANGED = "refused: the tree changed since you looked";
@@ -83,7 +80,7 @@ async function remove(a: Action, x: Exec): Promise<Result> {
   const fetched = await fetchTarget(l.path, x.now);
   if (fetched.error) x.store.event("leftover_fetch_failed", { project: a.project, squad: a.squad, unit: p.unit ?? null, payload: { wt: r.wt, path: l.path, error: fetched.error } });
 
-  // Safe as U1 reads it, or the very tree the operator looked at (then it is saved first).
+  // Safe as U1 reads it, or the very tree the operator looked at.
   let keep = false;
   const gate = async (path: string): Promise<Checked> => {
     const check = await leftoverCheck(path);
@@ -99,26 +96,19 @@ async function remove(a: Action, x: Exec): Promise<Result> {
     keep = true;
     return { check };
   };
-  const dir = saveDir(x.store.root, a.project, a.squad!, r.wt);
-  let saved: string | null = null;
-  const out = await removeLeftover(a, x, p, gate, async (path) => {
-    if (!keep) return null;
-    const why = await save(path, dir);
-    if (!why) saved = dir;
-    return why;
-  });
+  const out = await removeLeftover(a, x, p, gate);
   if (!("removed" in out)) {
     if ("wait" in out) return out;
     const text = "done" in out ? String(out.result) : "dropped" in out ? `dropped: ${out.dropped}` : "failed" in out ? String(out.failed) : "left";
     finishRequest(x.store, a, { ok: false, state: text.startsWith("refused") ? "refused" : "left", error: text }, x.now);
     return "done" in out ? out : { done: true, result: text };
   }
-  const check: LeftoverCheck = out.removed, ref = saved ? `refs/ds-leftovers/${basename(l.path)}` : null;
+  const check = out.removed.check!, ref = `refs/ds-leftovers/${basename(l.path)}`;
   x.store.event("leftover_removed", { project: a.project, squad: a.squad, unit: p.unit ?? null,
     payload: { wt: r.wt, path: l.path, branch: l.branch ?? null, by, safe: !keep, commits: check.commits.length, n_differ: check.n_differ,
-      differ: check.differ.slice(0, 20), saved, ref } });
-  return end({ ok: true, state: "removed", saved, ref },
-    saved ? `removed: saved to ${saved}` : "removed: all on main");
+      differ: check.differ.slice(0, 20), saved: null, ref } });
+  return end({ ok: true, state: "removed", saved: null, ref },
+    keep ? "removed: work not on main dropped, commits kept" : "removed: all on main");
 }
 
 const leftoverRemove: Fulfiller = {

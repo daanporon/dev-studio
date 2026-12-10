@@ -2232,7 +2232,7 @@ function LeftoversBox({ s, toast }) {
       setSent((o) => ({ ...o, [l.wt]: "not sent: " + (e.message || e) })); say("not sent: " + (e.message || e));
     }
   };
-  return html`<div class="box"><h3>Leftovers <span>kept because they hold work not on main</span></h3>
+  return html`<div class="box"><h3>Leftovers <span>kept while the squad is live: they hold work not on main; archiving the squad removes them</span></h3>
     ${(s.leftovers || []).map((l) => {
       const c = l.check, plural = (n, w) => n + " " + w + (n === 1 ? "" : "s");
       const done = l.remove && l.remove.result, outcome = (done ? null : sent[l.wt]) || leftoverOutcome(l.remove);
@@ -2255,7 +2255,7 @@ function LeftoversBox({ s, toast }) {
           <div><b>Remove ${l.path}?</b> ${c ? "It holds work not on main:" : "It has not been checked yet; the loop checks it again first."}</div>
           ${c && c.commits.length > 0 && html`<div>${plural(c.commits.length, "commit")}: ${c.commits.map((k) => html`<div class="mut" key=${k.sha}>${k.sha.slice(0, 8)} ${k.title}</div>`)}</div>`}
           ${c && c.n_differ > 0 && html`<div>${plural(c.n_differ, "file")}: <span class="mut">${(c.differ || []).join(", ")}${c.n_differ > (c.differ || []).length ? ", …" : ""}</span></div>`}
-          <div class="lo-save">uncommitted changes are saved to a patch; commits stay on branch ${l.branch}</div>
+          <div class="lo-save">uncommitted edits are lost; commits stay on branch ${l.branch}</div>
           <div><button class="lo-go" onClick=${() => go(l)}>Remove</button> <button class="lo-cancel" onClick=${() => setAsk(null)}>Cancel</button></div></div>`}</div>`;
     })}</div>`;
 }

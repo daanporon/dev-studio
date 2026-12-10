@@ -1453,11 +1453,18 @@ never touched) and **archives** its state + plans to
 the **Archived** section at the bottom of the board, under the Event log, closed until you
 open it (its units, PRs and plan are still there).
 Removing a worktree stops its worker. Branches and PRs are kept, and a worktree that is
-dirty or unpushed is recorded as a leftover, never force-deleted. `--force`,
-`--keep-state` and `--purge` are still accepted and ignored. The squad's lightweight Run
-is left as-is.
-When the loop refused to remove a leftover three times and nothing in it changed, one card says why and the
-loop stops trying until the tree changes.
+dirty or unpushed is recorded as a leftover at first. `--force`, `--keep-state` and `--purge` are
+still accepted and ignored. The squad's lightweight Run is left as-is.
+
+**Leftovers of an archived squad are removed.** The loop retries a leftover every 10 minutes. Once its
+squad is archived, the retry removes the folder whatever it holds: uncommitted edits are lost and
+nothing is saved. Before each removal the loop sets `refs/ds-leftovers/<folder>` to the folder's HEAD,
+so its commits stay in the repo (a detached HEAD's too), and the branch stays. Nothing is removed while
+a member of any squad still works in that folder, or while the project or squad is paused. A live
+squad's leftover goes when everything in it equals `main`, or when it has no uncommitted or untracked
+file and its PR is merged; otherwise it stays under **Leftovers** on the board, with no card. Only
+when an archived squad's removal itself fails three times does one card, "Leftover worktree cannot be
+removed", say why; the loop keeps trying, and the card goes with the folder.
 
 **A Lead doesn't close its own squad**: closing stays your call. When a squad finishes,
 its Lead marks it `done` and **pings you**; you press Close squad on the board (or run
@@ -1494,7 +1501,7 @@ item with the way to clear it.
 |---|---|
 | The project is paused | `bin/ds resume project <label>` |
 | A squad that is not `closed` or `gone` (a `done`, `failed` or paused one counts) | [close it](#closing-a-squad) (`bin/ds close-squad <label> <topic>`); a squad with no state file takes `bin/ds want squad <label>/<topic> gone` |
-| A worktree folder of the project, other than the Studio's, is still on disk | for an open squad's leftover, the board's leftover **Remove** (it saves the changes first); else, a closed squad's leftover included, `bin/ds worktree rm <path>` (save what it holds first; `--force` removes a tree with changes). Where the loop has no record of the worktree's repo, check it for unsaved work, then `git -C <path> worktree remove <path>` |
+| A worktree folder of the project, other than the Studio's, is still on disk | for an open squad's leftover, the board's leftover **Remove** (its uncommitted edits are lost; commits stay on its branch); else, a closed squad's leftover included, `bin/ds worktree rm <path>` (save what it holds first; `--force` removes a tree with changes). Where the loop has no record of the worktree's repo, check it for unsaved work, then `git -C <path> worktree remove <path>` |
 | A member outside the Studio still has a live worker | the command the refusal prints for it |
 
 A squad that never started does not block, and neither do the old member rows of closed squads: both go with

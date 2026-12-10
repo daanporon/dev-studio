@@ -182,7 +182,7 @@ describe("worktree.remove", () => {
     kept(r, "left: 0 commits, 1 file not on main");
   });
 
-  test("left when unpushed, even with its PR merged", async () => {
+  test("left when unpushed and its PR not merged", async () => {
     const wt = repo(), r = rig(left(wt));
     writeFileSync(join(wt, "a.txt"), "work");
     git(wt, "add", "a.txt");
@@ -226,51 +226,45 @@ describe("worktree.remove", () => {
     return (existsSync(f) ? JSON.parse(readFileSync(f, "utf8")).alerts as Row[] : []).filter((c) => c.kind === "leftover_stuck");
   };
 
-  test("three refusals of an unchanged tree raise one card and stop the removal until the tree changes", async () => {
+  // The squad archived: its row closed with the wish gone.
+  const archive = (r: ReturnType<typeof rig>) => r.s.db.run("UPDATE squads SET status = 'closed', want = 'gone' WHERE project = 'fx' AND topic = 't1'");
+
+  test("an archived squad's removal that fails three times raises one card; the loop keeps trying and the card goes with the tree", async () => {
     const wt = repo(), r = rig(left(wt));
-    for (let i = 0; i < 3; i++) r.orca.fail("worktree-rm", { code: 1, out: "", err: "refused" });
+    archive(r);
+    for (let i = 0; i < 6; i++) r.orca.fail("worktree-rm", { code: 1, out: "", err: "refused" });
     for (const n of [1, 2]) await r.send(remove(wt, false, `leftover:wtx@${n}`));
     expect(cards(r)).toEqual([]);
     for (const n of [3, 4, 5]) await r.send(remove(wt, false, `leftover:wtx@${n}`));
-    expect(r.orca.of("worktree-rm")).toHaveLength(3);
-    expect(r.orca.of("terminal-close-worktree")).toHaveLength(3);
+    expect(r.orca.of("worktree-rm")).toHaveLength(5);
     expect(cards(r)).toHaveLength(1);
+    expect(String(cards(r)[0]!.question)).toContain("of archived squad t1 in 3 tries");
     expect(String(cards(r)[0]!.question)).toContain("still refused by worktree-rm");
+    expect(String(cards(r)[0]!.question)).toContain("It keeps trying.");
     expect(alertGone(r.s, "fx", cards(r)[0]!)).toBe(false);
-    // The card of a closed squad's leftover stays: nothing else shows that tree.
-    r.s.upsert("squads", { project: "fx", topic: "t1" }, { status: "closed" });
-    expect(alertGone(r.s, "fx", cards(r)[0]!)).toBe(false);
+    // Another commit (as a moved main or new work would change the tree) raises no second card.
     git(wt, "commit", "-qm", "empty", "--allow-empty");
     await r.send(remove(wt, false, "leftover:wtx@6"));
+    expect(cards(r)).toHaveLength(1);
+    expect(alertGone(r.s, "fx", cards(r)[0]!)).toBe(false);
+    await r.send(remove(wt, false, "leftover:wtx@7"));
+    expect(doneResult(r.s, "worktree.remove").at(-1)).toBe("removed: squad archived");
     expect(leftovers(r.s)).toEqual([]);
     expect(alertGone(r.s, "fx", cards(r)[0]!)).toBe("the leftover worktree is gone");
   });
 
-  test("a tree with files left gets the card with the files, which a change clears", async () => {
+  test("a live squad's kept leftover counts no tries and raises no card", async () => {
     const wt = repo(), r = rig(left(wt));
     writeFileSync(join(wt, "new.txt"), "work");
-    for (const n of [1, 2, 3, 4]) await r.send(remove(wt, false, `leftover:wtx@${n}`));
-    expect(cards(r)).toHaveLength(1);
-    expect(String(cards(r)[0]!.question)).toContain("1 file not on main (new.txt)");
-    writeFileSync(join(wt, "new.txt"), "more work");
-    await r.send(remove(wt, false, "leftover:wtx@5"));
-    expect(alertGone(r.s, "fx", cards(r)[0]!)).toBe("the leftover worktree changed");
-  });
-
-  test("a changed tree starts the count again", async () => {
-    const wt = repo(), r = rig(left(wt));
-    writeFileSync(join(wt, "new.txt"), "work");
-    for (const n of [1, 2]) await r.send(remove(wt, false, `leftover:wtx@${n}`));
-    writeFileSync(join(wt, "new.txt"), "more work");
-    for (const n of [3, 4]) await r.send(remove(wt, false, `leftover:wtx@${n}`));
+    for (const n of [1, 2, 3, 4, 5]) await r.send(remove(wt, false, `leftover:wtx@${n}`));
     expect(cards(r)).toEqual([]);
-    await r.send(remove(wt, false, "leftover:wtx@5"));
-    expect(cards(r)).toHaveLength(1);
+    expect(r.s.get("episodes", { project: "fx", subject: "wtx", kind: "leftover-refused" })).toBeNull();
   });
 
   test("no second card while the leftover's work_left card is open; the card comes once that one is gone", async () => {
     const wt = repo(), r = rig(left(wt)), file = join(r.s.root, "fx", "alerts.json");
-    writeFileSync(join(wt, "new.txt"), "work");
+    archive(r);
+    for (let i = 0; i < 4; i++) r.orca.fail("worktree-rm", { code: 1, out: "", err: "refused" });
     mkdirSync(join(r.s.root, "fx"), { recursive: true });
     writeFileSync(file, JSON.stringify({ alerts: [{ id: "w", kind: "work_left", wt: "wtx" }] }));
     for (const n of [1, 2, 3]) await r.send(remove(wt, false, `leftover:wtx@${n}`));
@@ -282,6 +276,7 @@ describe("worktree.remove", () => {
 
   test("a note from before it kept its text still gives the card a reason", async () => {
     const wt = repo(), r = rig(left(wt));
+    archive(r);
     for (let i = 0; i < 3; i++) r.orca.fail("worktree-rm", { code: 1, out: "", err: "refused" });
     r.s.upsert("episodes", { project: "fx", subject: "wtx", kind: "leftover-note" }, { state: "rm-refused", source: "loop", observed_at: 1 });
     for (const n of [1, 2, 3]) await r.send(remove(wt, false, `leftover:wtx@${n}`));

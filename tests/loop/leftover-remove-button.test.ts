@@ -100,28 +100,19 @@ function lookFirst(wt: string) {
 }
 
 describe("the board's Remove of a leftover (archive-leftovers U4)", () => {
-  test("a look-first tree with the current fingerprint is saved, then removed", async () => {
+  test("a look-first tree with the current fingerprint is removed, nothing saved, its HEAD kept in a ref", async () => {
     const g = repos(), r = rig(g.wt);
     lookFirst(g.wt);
     const head = git(g.wt, "rev-parse", "HEAD").trim();
     const res = await r.press(await fp(g.wt));
-    const dir = saveDir(r.S, "fx", "t1", "wtx");
-    expect(res).toEqual({ ok: true, state: "removed", saved: dir, ref: `refs/ds-leftovers/${basename(g.wt)}` });
+    expect(res).toEqual({ ok: true, state: "removed", saved: null, ref: `refs/ds-leftovers/${basename(g.wt)}` });
     expect(r.orca.of("worktree-rm").map((c) => c.args)).toEqual([["id:wtx", "force"]]);
     expect(leftovers(r.s)).toEqual([]);
-    // The ref holds the old HEAD; the patch applies to a fresh checkout of it; the tar holds the untracked files.
     expect(git(g.wt, "rev-parse", `refs/ds-leftovers/${basename(g.wt)}`).trim()).toBe(head);
-    const fresh = join(g.d, "fresh");
-    Bun.spawnSync(["git", "clone", "-q", g.wt, fresh]);
-    git(fresh, "checkout", "-q", head);
-    git(fresh, "apply", "--check", join(dir, "changes.patch"));
-    git(fresh, "apply", join(dir, "changes.patch"));
-    expect(readFileSync(join(fresh, "a.txt"), "utf8")).toBe("base\nmine\nmore\n");
-    const list = Bun.spawnSync(["tar", "-tf", join(dir, "untracked.tar")]).stdout.toString().split("\n").filter(Boolean).sort();
-    expect(list).toEqual([".env", "build/release.sh", "new.txt"]);
+    expect(existsSync(saveDir(r.S, "fx", "t1", "wtx"))).toBe(false);
     const ev = events(r.s, "leftover_removed");
     expect(ev).toHaveLength(1);
-    expect(ev[0]).toMatchObject({ wt: "wtx", by: "board", safe: false, commits: 1, saved: dir });
+    expect(ev[0]).toMatchObject({ wt: "wtx", by: "board", safe: false, commits: 1, saved: null });
   });
 
   test("a stale fingerprint is refused and the tree is untouched", async () => {
@@ -142,7 +133,7 @@ describe("the board's Remove of a leftover (archive-leftovers U4)", () => {
   test("a safe tree is removed with no fingerprint and nothing saved", async () => {
     const g = repos(), r = rig(g.wt);
     const res = await r.press();
-    expect(res).toEqual({ ok: true, state: "removed", saved: null, ref: null });
+    expect(res).toEqual({ ok: true, state: "removed", saved: null, ref: `refs/ds-leftovers/${basename(g.wt)}` });
     expect(r.orca.of("worktree-rm").map((c) => c.args)).toEqual([["id:wtx", "force"]]);
     expect(leftovers(r.s)).toEqual([]);
     expect(existsSync(saveDir(r.S, "fx", "t1", "wtx"))).toBe(false);
@@ -155,23 +146,6 @@ describe("the board's Remove of a leftover (archive-leftovers U4)", () => {
     expect(res.ok).toBe(false);
     expect(res.state).toBe("refused");
     expect(r.orca.of("worktree-rm")).toEqual([]);
-  });
-
-  test("a failed patch write removes nothing", async () => {
-    const g = repos(), r = rig(g.wt);
-    lookFirst(g.wt);
-    // The save folder's parent cannot be written: no patch, so no removal.
-    const parent = join(r.S, "fx", "pages", "t1");
-    mkdirSync(parent, { recursive: true });
-    chmodSync(parent, 0o500);
-    try {
-      const res = await r.press(await fp(g.wt));
-      expect(res.ok).toBe(false);
-      expect(res.error).toMatch(/^left: save failed: /);
-      expect(r.orca.of("worktree-rm")).toEqual([]);
-      expect(leftovers(r.s)).toHaveLength(1);
-      expect(git(g.wt, "for-each-ref", "refs/ds-leftovers/")).toBe("");
-    } finally { chmodSync(parent, 0o755); }
   });
 
   test("a press for no such leftover fails and touches nothing", async () => {
