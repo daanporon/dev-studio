@@ -5,7 +5,7 @@
 -- row (that one is kept); a `-` or empty row becomes nothing. Then every project's `linear_watch` row goes. Each
 -- change gets a config_history row by actor `migration`. The project '' rows follow conventions/limits.conf through
 -- the config observer, and an old export's `linear_watch` row is rewritten the same way on import
--- (bin/loop/squad/ticket-watch-config.ts, retiredLimitRows).
+-- (bin/loop/squad/ticket-watch-config.ts, retireLinearWatch).
 INSERT INTO config_history (project, file, key, old_value, new_value, actor, at)
   SELECT project, 'limits.conf', 'ticket_watch', NULL, 'linear:' || UPPER(REPLACE(TRIM(value), ' ', '')), 'migration',
          CAST(strftime('%s', 'now') AS INTEGER)

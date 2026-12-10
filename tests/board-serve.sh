@@ -479,6 +479,14 @@ ff
 eq "limits: loop writes the ticket address" "$(lim ticket_url)" 'https://tracker.example/issue/{id} override'
 eq "limits: a ticket address without {id} is 400" "$(post -H "$O" -H "$CT" -d "{\"project\":\"$LBL\",\"key\":\"ticket_url\",\"value\":\"https://tracker.example/issue/\"}" "$LU")" "400"
 has "limits: ... says why" "$(cat "$TMP/post.out")" "holding {id}"
+# ticket-watch U1: the watch's two text fields save from the board, checked like `ds config set`
+eq "limits: a ticket watch is accepted" "$(post -H "$O" -H "$CT" -d "{\"project\":\"$LBL\",\"key\":\"ticket_watch\",\"value\":\"linear:PRD,OPS\"}" "$LU")" "202"
+eq "limits: ticket watch events are accepted" "$(post -H "$O" -H "$CT" -d "{\"project\":\"$LBL\",\"key\":\"ticket_watch_events\",\"value\":\"assigned,comments\"}" "$LU")" "202"
+ff
+eq "limits: loop writes the ticket watch" "$(lim ticket_watch)/$(lim ticket_watch_events)" 'linear:PRD,OPS override/assigned,comments override'
+eq "limits: an unknown watch provider is 400" "$(post -H "$O" -H "$CT" -d "{\"project\":\"$LBL\",\"key\":\"ticket_watch\",\"value\":\"jira:X\"}" "$LU")" "400"
+has "limits: ... says why" "$(cat "$TMP/post.out")" "unknown provider"
+eq "limits: an unknown watch event is 400" "$(post -H "$O" -H "$CT" -d "{\"project\":\"$LBL\",\"key\":\"ticket_watch_events\",\"value\":\"foo\"}" "$LU")" "400"
 jt "limits: skipped lenses use text input" "$TMP/lim.json" '.limits[] | select(.key=="review_skip_lenses") | .list==true and .value=="-"'
 eq "limits: skipped lenses accepted" "$(post -H "$O" -H "$CT" -d "{\"project\":\"$LBL\",\"key\":\"review_skip_lenses\",\"value\":\"security,learnings\"}" "$LU")" "202"
 ff

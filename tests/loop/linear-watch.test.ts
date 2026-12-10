@@ -203,6 +203,8 @@ describe("the read", () => {
     const { sent, run } = rig(s, [], join(tempRoot("zzlinear-nokey-"), "absent"));
     await run(T + 60);
     expect(sent).toHaveLength(0);
+    // a watched project with no key file would record a failed read: none means nothing was watched
+    expect(s.db.query("SELECT COUNT(*) AS n FROM events WHERE kind LIKE 'linear_watch_%'").get()).toEqual({ n: 0 });
   });
 });
 
