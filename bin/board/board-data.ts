@@ -2262,7 +2262,7 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
       chat_label: typeof x.card_wt === "string" && x.card_wt ? String(x.asker ?? "the asker") : "the Lead",
       // titled: the asker wrote the one-line title; an older question gets its first sentence.
       title: permTitle(x) ?? x.title ?? shortTitle(String(x.question ?? ""), x), titled: !!x.title,
-      suggestion: x.suggestion ?? null, why: x.why ?? null, options: arr(x.options),
+      suggestion: x.suggestion ?? null, why: x.why ?? null, high_why: highWhy(x), options: arr(x.options),
       choices: arr(x.choices).length ? arr(x.choices)
         : (arr(x.options).length ? arr(x.options) : x.suggestion ? [x.suggestion] : []).map((l) => ({ label: String(l), does: null })),
       since: x.since ?? null, age_min: ageMin(x.since),
@@ -2839,7 +2839,7 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
       s.questions.map((q: any) => ({
         squad: s.topic, label: s.label, kind: q.blocking ? "blocking" : "question", id: q.id, since: q.since ?? null, from: q.asker, chat_wt: q.chat_wt ?? null, chat_label: q.chat_label ?? null,
         text: q.question, title: q.title, titled: q.titled, choices: q.choices,
-        suggestion: q.suggestion, why: q.why, options: q.options, age_min: q.age_min, command: null,
+        suggestion: q.suggestion, why: q.why, high_why: q.high_why, options: q.options, age_min: q.age_min, command: null,
         source: q.source ?? null, picker_answerable: q.picker_answerable ?? null, picker_refused: q.picker_refused ?? null, ...shownFields(q), pending: q.pending === true,
         pr: q.pr ?? null, repo_slug: s.repo_slug ?? null, follows: q.follows, thread: q.thread, discussed_at: q.discussed_at,
         plan_approval: q.plan_approval === true, doc: q.doc ?? null, plain: q.plain ?? null, plain_from: q.plain_from ?? null, facts: q.facts ?? null, revision: q.revision ?? null, changes: q.changes ?? null,
@@ -3205,6 +3205,7 @@ export function renderText(b: Board): string {
         : q.source === "picker" ? `answer it in ${q.asker}'s terminal${q.picker_answerable === true ? " or on the web board" : ""}${q.picker_refused ? ` (the board did not press it: ${q.picker_refused})` : ""}` : `answer at the ${s.topic} Lead`;
       o.push(`   ${q.blocking ? "‼ BLOCKING" : "❗"} ${q.asker}: ${text.length > 100 ? text.slice(0, 100) + "…" : text} (${ag}) — ${where}`);
       if (q.shown) o.push(...String(q.shown).split("\n").map((l) => `      │ ${l}`));
+      if (q.high_why) o.push(`      rated high risk: ${q.high_why}`.replace(/[\t\n]/g, " "));
       if (q.suggestion && q.source !== "picker") o.push(`      suggested: ${q.suggestion}${q.why ? " — " + q.why : ""}`.replace(/[\t\n]/g, " "));
     }
     for (const p of s.proposals) o.push(proposalLine(s.label, s.topic, p));
@@ -3994,6 +3995,8 @@ export { menuOptions, menuText };
 
 // What a prompt in a terminal is about, on the entries that carry it (picker-hook.sh permission): the
 // text a card draws as a code block, where it runs and which helper agent asks. Absent fields are left out.
+// Why a card asked while AFK was on was rated high (`ask-operator.sh --afk-risk high --risk-why`), else null.
+const highWhy = (x: any): string | null => (x?.afk_risk === "high" && x.risk_why ? String(x.risk_why) : null);
 function shownFields(x: any): Record<string, string> {
   return Object.fromEntries(["picker_kind", "shown", "agent", "cwd"].filter((k) => typeof x?.[k] === "string" && x[k]).map((k) => [k, x[k]]));
 }
@@ -4045,6 +4048,7 @@ function chatQuestionsAll(db: Db, project: string, topic: string) {
       since: x.since ?? null, blocking: x.blocking === true, source: x.source ?? null, ...chatPicker(db, project, topic, x),
       // The suggestion is redacted as the labels are, so the Question view can match it to its option.
       suggestion: x.suggestion == null ? null : redact(String(x.suggestion)), why: x.why == null ? null : redact(String(x.why)),
+      high_why: highWhy(x) && redact(highWhy(x)!),
       repo_slug: slug, plan_approval: isPlanApproval(x), doc: linkedDoc(db, project, x),
       ...(typeof x.shown === "string" ? redactDeep({ ...shownFields(x), asker: String(x.asker ?? "") }) : {}),
     })).sort((a: any, b: any) => (a.blocking ? 0 : 1) - (b.blocking ? 0 : 1) || String(a.since ?? "").localeCompare(String(b.since ?? "")));

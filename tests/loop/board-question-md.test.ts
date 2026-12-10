@@ -164,3 +164,19 @@ test("the docked question card numbers a list 1, 2, 3, bullets under 3, then 4",
     expect(t.r.errors).toEqual([]);
   } finally { await t.r.window.happyDOM.close(); }
 }, 30000);
+
+test("a card rated high says why, on the Needs-you card and the docked card; another card has no such line", async () => {
+  const high = { high_why: "it cannot be undone" };
+  const t = await open([need("q-high", high)], [chatQ("q-high", high)]);
+  await t.click(t.row);
+  const line = await t.until(() => t.d.querySelector('.qbody [data-ev="high-why"]') as any, "the reason on the card");
+  expect(line.textContent).toBe("Rated high risk: it cannot be undone");
+  await t.click(t.d.querySelector(".chat-btn"));
+  expect((await t.dock()).querySelector('[data-ev="high-why"]')?.textContent).toBe("Rated high risk: it cannot be undone");
+  await t.r.window.happyDOM.close();
+  const plain = await open([need("q-plain")], [chatQ("q-plain")]);
+  await plain.click(plain.row);
+  await plain.until(() => plain.d.querySelector(".qbody") as any, "the card");
+  expect(plain.d.querySelector('[data-ev="high-why"]')).toBeNull();
+  await plain.r.window.happyDOM.close();
+}, 30000);

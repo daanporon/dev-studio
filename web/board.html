@@ -307,7 +307,7 @@ html{scrollbar-gutter:stable} html:has(.modal){overflow:hidden;overscroll-behavi
 .qnote:first-child{border-top:0} .qnote:hover{background:var(--panel2)}
 .qnote .l1{display:flex;align-items:center;gap:8px;flex-wrap:wrap} .qnote .sp{flex:1}
 .qnote .sq{font:12px var(--mono);color:var(--mut)} .qnote .ag{color:var(--amber)} .qnote .ag.old{color:var(--red)} .qnote .l2{margin-top:3px;font-size:13px}
-.qrev{margin:8px 0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#1b2029} .qrev .qline{font-size:13px;margin:4px 0} .qrev .warn{color:var(--amber,#e0a030)} .qrev b{color:var(--mut);font-weight:600;margin-right:6px}
+.qrev{margin:8px 0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#1b2029} .qrev .qline{font-size:13px;margin:4px 0} .qbody>.qline.warn,.chat-q>.qline.warn{color:var(--amber,#e0a030);font-size:13px;margin:4px 0;overflow-wrap:anywhere} .qrev .warn{color:var(--amber,#e0a030)} .qrev b{color:var(--mut);font-weight:600;margin-right:6px}
 .pdiff h4{margin:10px 0 4px;font-size:13px} .pdiff .dl{font-family:ui-monospace,monospace;font-size:12px;white-space:pre-wrap;padding:0 6px} .pdiff .dl.add{background:rgba(60,160,90,.18)} .pdiff .dl.del{background:rgba(200,70,70,.16);text-decoration:line-through;color:var(--mut)}
 .qplain{margin:8px 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:5px} .qplain li{font-size:13px} .qplain b{color:var(--mut);font-weight:600;margin-right:6px}
 .qfacts{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0} .qfact{font-size:12px;padding:2px 10px;border-radius:999px;border:1px solid var(--line);background:#1b2029;color:var(--fg)}
@@ -4195,7 +4195,7 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
           ${qCur.menu ? html`<div class="chat-qprompt">${qCur.prompt.join("\n") || shown.label + "'s screen shows a menu"}</div>
             ${qCur.options.map((o, i) => html`<button key=${i} type="button" class="btn chat-qopt" disabled=${pressing === shown.wt} onClick=${() => pressOpt(i)}>${i + 1}. ${o}</button>`)}
             <button type="button" class="chat-qesc" disabled=${pressing === shown.wt} onClick=${() => pressMenu(["Escape"], "Esc")}>Esc · leave the menu</button>`
-          : html`<h3>${linkedQ(qCur.title, qCur.repo_slug)}</h3>${qCur.doc && onPlan && html`<div><button type="button" class="btn sm" data-ev="open-doc" onClick=${() => onPlan(qCur.doc)}>${docLabel(qCur)}</button></div>`}
+          : html`<h3>${linkedQ(qCur.title, qCur.repo_slug)}</h3>${qCur.high_why && html`<div class="qline warn" data-ev="high-why"><b>Rated high risk:</b> ${linkedQ(qCur.high_why, qCur.repo_slug)}</div>`}${qCur.doc && onPlan && html`<div><button type="button" class="btn sm" data-ev="open-doc" onClick=${() => onPlan(qCur.doc)}>${docLabel(qCur)}</button></div>`}
             ${qCur.shown ? html`<${ShownText} n=${qCur} />${qCur.picker_kind === "permission" && !qCur.answerable && html`<${PermWhy} n=${qCur} who=${qCur.asker || shown.label} cls="chat-qprompt" />`}` : qCur.question && qCur.question !== qCur.title && html`<${QMd} cls="chat-qprompt" text=${qCur.question} slug=${qCur.repo_slug} />`}
             ${qCur.answerable
               ? html`<${QOptions} n=${qCur} rec=${qRec} onPick=${(l) => answerQ(qCur, l)} />
@@ -4312,6 +4312,7 @@ function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen
         ${askedAgain && html`<div class="qline warn" data-ev="asked-again">asked again ${askedAgain} — read it before sending</div>`}
         ${n.pr && html`<div class="prline"><${QPr} pr=${n.pr} /><span class="mut"> — opens the PR on GitHub</span></div>`}
         ${n.titled && html`<h3>${linkedQ(n.title, n.repo_slug)}</h3>`}
+        ${n.high_why && html`<div class="qline warn" data-ev="high-why"><b>Rated high risk:</b> ${linkedQ(n.high_why, n.repo_slug)}</div>`}
         ${n.doc && !n.revision && html`<div><button class="btn sm" data-ev="open-doc" onClick=${() => onPlan(n.doc)}>${docLabel(n)}</button></div>`}
         ${n.revision && html`<div class="qrev" data-ev="revision"><ul class="qplain">${n.revision.lines.map((l) => html`<li key=${l.label}><b>${l.label}</b>${l.text}</li>`)}</ul>
           ${n.changes && n.changes.steps.length > 0 && html`<div class="qline"><b>Steps changed</b>${n.changes.steps.map((c) => c.title + " (" + c.state + ")").join(", ")}</div>`}
