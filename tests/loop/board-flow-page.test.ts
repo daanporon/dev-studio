@@ -9,6 +9,7 @@ import { FX_NOW, flowFixture } from "./flow-fixture.ts";
 const page = readFileSync(join(import.meta.dir, "../../web/board.html"), "utf8");
 const a = page.indexOf("// ---- Flow section (U2)"), b = page.indexOf("// The users of one account", a);
 const src = page.slice(a, b);
+const s0 = page.indexOf("\nfunction scrollSoon("), scrollSoon = page.slice(s0, page.indexOf("\n}\n", s0) + 2);
 const html = (strings: TemplateStringsArray, ...values: any[]) => ({ str: strings.join("\u0000"), values });
 
 function lstoreOf(init: Record<string, any> = {}) {
@@ -128,7 +129,7 @@ test("7. squad filter narrows the columns; the summary numbers stay", () => {
   let i = 0;
   const stateful = (init: any) => { const k = i++; if (!(k in states)) states[k] = typeof init === "function" ? init() : init; return [states[k], (v: any) => { states[k] = typeof v === "function" ? v(states[k]) : v; }]; };
   const h = hooks();
-  const lib2: any = new Function("useState", "useEffect", "useMemo", "useRef", "html", "document", "setTimeout", `${src} return { FlowSection };`);
+  const lib2: any = new Function("useState", "useEffect", "useMemo", "useRef", "html", "document", "setTimeout", `${scrollSoon} ${src} return { FlowSection };`);
   const draw = () => { i = 0; return lib2(stateful, h.args[1], h.args[2], h.args[3], html, h.args[5], h.args[6]).FlowSection({ flow, lstore: lstoreOf(), focus: null, onAsk: () => {}, now: FX_NOW, showProject: true }); };
   const first = draw();
   const chips = nodes(first).filter((n) => /^fchip/.test(String(n.values[1] ?? ""))), mineChip = chips.find((n) => n.values[n.values.length - 1] === "flow");
@@ -154,7 +155,7 @@ test("8. movedKeys: a stage change is returned; a group change and the first pay
   // the section marks that card
   const l = L();
   const draw = (prevMap: any) => { const h = hooks(); h.args[3] = () => ({ current: prevMap });
-    return new Function("useState", "useEffect", "useMemo", "useRef", "html", "document", "setTimeout", `${src} return { FlowSection };`)(...h.args).FlowSection({ flow: { ...flow, cards: [{ ...flow.cards.find((c: any) => c.stage === "building"), key: "k" }] }, lstore: lstoreOf(), focus: null, onAsk: () => {}, now: FX_NOW }); };
+    return new Function("useState", "useEffect", "useMemo", "useRef", "html", "document", "setTimeout", `${scrollSoon} ${src} return { FlowSection };`)(...h.args).FlowSection({ flow: { ...flow, cards: [{ ...flow.cards.find((c: any) => c.stage === "building"), key: "k" }] }, lstore: lstoreOf(), focus: null, onAsk: () => {}, now: FX_NOW }); };
   expect(text(draw(new Map([["k", "queued"]])))).toContain("moved");
   expect(text(draw(new Map([["k", "building"]])))).not.toContain(" moved");
   expect(l.movedKeys).toBeTruthy();
@@ -178,7 +179,7 @@ test("9. tiles take the Flow's counts, and a click targets the column", () => {
   const h = hooks();
   h.args[5] = { getElementById: (id: string) => ({ scrollIntoView: () => scrolled.push(id) }) };
   h.args[6] = (f: () => void) => f();
-  const l = new Function("useState", "useEffect", "useMemo", "useRef", "html", "document", "setTimeout", `${src} return { FlowSection };`)(...h.args);
+  const l = new Function("useState", "useEffect", "useMemo", "useRef", "html", "document", "setTimeout", `${scrollSoon} ${src} return { FlowSection };`)(...h.args);
   l.FlowSection({ flow, lstore: store, focus: { stage: "pr_open", n: 1 }, onAsk: () => {}, now: FX_NOW });
   h.effects.forEach((f) => f());
   expect(store.writes).toContainEqual(["b:flow", true]);
