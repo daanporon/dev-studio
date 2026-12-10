@@ -147,6 +147,7 @@ import { projectProposal } from "../loop/squad/project-proposals.ts";
 import { approvedPlans } from "../loop/squad/plan-approved.ts";
 import { newestPerRole, reloadTargets } from "../loop/squad/reload-targets.ts";
 import { squadDoc } from "../loop/db/export-json.ts";
+import { archiveWarnings } from "../loop/squad/archive-warns.ts";
 import { skillsJson } from "./skills-data.ts";
 import { findKind } from "../lib/account-kinds/index.ts";
 import { moveProblem, reloginTarget } from "../loop/capacity/accounts.ts";
@@ -1784,6 +1785,18 @@ function removalGet(url: URL): Response {
   } catch (e) { return json(503, { error: `loop.db: ${e}` }); }
   finally { s?.close(); }
 }
+// What the Archive confirm warns about (squad/archive-warns.ts). Read-only.
+async function closeCheckGet(url: URL): Promise<Response> {
+  const project = url.searchParams.get("project") ?? "", topic = url.searchParams.get("topic") ?? "";
+  if (!NAME.test(project) || !NAME.test(topic)) return json(400, { error: "bad project or topic" });
+  if (!existsSync(dbPath())) return json(503, NO_DB);
+  let s: Store | null = null;
+  try {
+    s = openReadOnly();
+    return json(200, { warnings: await archiveWarnings(s, project, topic) });
+  } catch (e) { return json(503, { error: `loop.db: ${e}` }); }
+  finally { s?.close(); }
+}
 async function removalPost(req: Request): Promise<Response> {
   const p = await readPost(req);
   if ("r" in p) return p.r;
@@ -1812,6 +1825,7 @@ async function get(req: Request, url: URL) {
   if (path === "/api/settings-import") return settingsImportGet(url);
   if (path === "/api/briefing") return briefingGet(url);
   if (path === "/api/remove-project") return removalGet(url);
+  if (path === "/api/close-check") return closeCheckGet(url);
   if (path === "/api/events") return eventsGet(url);
   if (path === "/api/events/lists") return eventsListsGet(url);
   if (path === "/api/chat") return chatGet(url);

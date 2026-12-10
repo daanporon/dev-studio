@@ -1439,6 +1439,13 @@ The board's button writes the loop's close wish itself, so it works while the St
 busy or stopped; the squad shows `archiving` on the next refresh. `/ds-close-squad` and the
 script write the same wish and return at once.
 
+**Uncommitted edits are named first.** When a Builder's folder (a live one, or one kept after it
+was retired) holds uncommitted edits, the board's confirm lists each such unit with its number of
+changed files and whether its PR is merged. Untracked files under `.scratch/` and `.lavish/` do not
+count, because the archive copies them out. A folder that cannot be checked is listed as "could not
+check <unit> for uncommitted edits". The script prints the same lines and archives nothing; add
+`--discard` to archive anyway. With nothing to list, both behave as before.
+
 The loop removes exactly this squad's recorded worktrees (Lead + roles + any fanned-out
 Builders — tracked in the state file, so a sibling topic with a shared name prefix is
 never touched) and **archives** its state + plans to
