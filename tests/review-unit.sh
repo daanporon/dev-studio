@@ -587,5 +587,44 @@ STUB_OUT="{\"status\":\"complete\",\"scope\":{\"head_sha\":\"${H:0:3}\"},\"actio
 check "a too-short sha writes no receipt" "absent" "$([ -e "$RFILE" ] && echo present || echo absent)"
 
 
+# A full review of a unit with a Done passes a brief as the skill's plan:; nothing else changes.
+git -C "$TMP/repo" checkout -q -- . ; git -C "$TMP/repo" clean -qfd
+BRIEF="$(cd "$TMP/repo" && cd "$(git rev-parse --git-dir)" && pwd -P)/ds-review-brief.md"
+REPO_REAL="$(cd "$TMP/repo" && pwd -P)"
+mkdir -p "$SD/squads"
+LONG="$(printf 'goal %.0s' {1..120})the-last-goal"
+printf 'U1 — Mine — deps: none — Tier: standard\n  What it does: does mine.\n  Done: %s\nU2 — Theirs — deps: none — Tier: standard\n  Done: other-goal.\n' "$LONG" > "$SD/squads/p.md"
+cp "$SD/squads/p.md" "$SD/squads/p.approved.md"
+squad() { # <builder_wt> <done> <plan>
+  jq -n --arg wt "$1" --arg d "$2" --arg p "$3" '{units:[{slug:"u1-mine",title:"Mine",builder_wt:("id::"+$wt),done:$d,plan:$p,plan_unit:"U1"},
+    {slug:"u2-theirs",title:"Theirs",builder_wt:"id::/elsewhere",done:"other-goal",plan:$p,plan_unit:"U2"}]}' > "$SD/squads/z.json"
+}
+full_run() { rm -f "$RFILE" "$BRIEF"; : > "$CLAUDE_LOG"; run_ru "$LBL" origin/main >/dev/null 2>"$TMP/err"; }
+
+squad "$REPO_REAL" "cut short…" "$SD/squads/p.md"; full_run
+has   "a full review passes the brief as plan:"       "$(args)" "mode:agent base:origin/main plan:$BRIEF"
+has   "a Done over 400 characters arrives whole"      "$(cat "$BRIEF")" "- R1. $LONG"
+has   "the brief carries what the unit does"          "$(cat "$BRIEF")" "does mine."
+lacks "the brief holds no other unit"                 "$(cat "$BRIEF")" "other-goal"
+has   "the reviewer is told what is a testing gap"    "$(cat "$CLAUDE_LOG")" "is a testing gap, not a missing part"
+check "the worktree stays clean"                      "" "$(git -C "$TMP/repo" status --porcelain)"
+
+git -C "$TMP/repo" -c user.email=t@t -c user.name=t commit -q --allow-empty -m "after the full review"
+: > "$CLAUDE_LOG"; run_ru "$LBL" origin/main >/dev/null 2>"$TMP/err"
+has   "the second run is a delta"                     "$(cat "$TMP/err")" "delta"
+lacks "a delta review gets no plan:"                  "$(cat "$CLAUDE_LOG")" "plan:"
+
+squad "$REPO_REAL" "stored-goal" "$SD/squads/gone.md"; full_run
+has   "no approved copy: the stored Done is used"     "$(cat "$BRIEF")" "- R1. stored-goal"
+
+squad "$REPO_REAL" "" "$SD/squads/gone.md"; full_run
+lacks "a unit with no Done gets no plan:"             "$(args)" "plan:"
+has   "no Done is said on stderr"                     "$(cat "$TMP/err")" "the unit has no Done — reviewing without a plan brief"
+
+squad /elsewhere "stored-goal" ""; full_run
+lacks "no unit gets no plan:"                         "$(args)" "plan:"
+has   "no unit is said on stderr"                     "$(cat "$TMP/err")" "no unit for this worktree"
+rm -rf "$SD/squads"
+
 echo "review-unit: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
