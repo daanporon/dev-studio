@@ -73,6 +73,8 @@ board, "the orchestrator" or the ticket writer is your squad's Thinker, your "fi
      **not reviewed**: stderr says so and the log kind is `budget`. The receipt still lets you finish.
      List each such commit in the PR body under **Not reviewed (review budget)**, and tell your Lead
      once (`send-role.sh <topic> lead`). Don't pass `--full` just to get around the budget.
+     A full review also checks your unit's Done: build a part it reports missing. If the plan changed or
+     the finding is wrong, ask your Lead (`orch.sh ask`) rather than dismissing it.
      Fix only the blocking findings: the project sets `review_block_severity` (default P1,
      so P0/P1 block); files matching `review_risk_paths` use `review_block_severity_risky`
      (default P2). Missing or unknown severities block. The script prints counts and paths
