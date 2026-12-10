@@ -1842,6 +1842,9 @@ eq "remove-project: again while it runs is 409" "$(rm_post zzrm zzrm)" "409"
 has "remove-project: says it is already removing" "$(jq -r .error "$TMP/post.out")" "already removing"
 dbw "UPDATE requests SET done_at = 2, result = '{\"ok\":false,\"error\":\"x\"}' WHERE id = $RMID"
 eq "remove-project: after a failed one it files again" "$(rm_post zzrm zzrm)" "202"
+CC="http://127.0.0.1:$PORT/api/close-check"
+jt "close-check: a squad with no Builder folder warns about nothing" <(curl -s "$CC?project=zzrm&topic=nosquad") '.warnings == []'
+eq "close-check: a bad name is 400" "$(curl -s -o /dev/null -w '%{http_code}' "$CC?project=../x&topic=t")" "400"
 stop_own "$SPID"; SPID=""
 
 # U11: the gh log never names the real repo (the guard test in fulfil-feedback-post.test.ts covers a post with no origin).
