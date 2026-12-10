@@ -960,7 +960,7 @@ bin/ds afk your-app on --for 3d --note "ship the release notes without me"
 bin/ds afk your-app on --until 08:00        # the next 08:00; or a date, 2026-12-14 (the start of that day)
 bin/ds afk your-app on --until tomorrow     # 09:00 tomorrow
 bin/ds afk your-app on --until back         # until you switch it off
-bin/ds afk your-app                         # is it on, until when, and the note
+bin/ds afk your-app                         # is it on, until when, the note, and the merges held for your Keep
 bin/ds afk your-app off
 ```
 
@@ -992,6 +992,14 @@ bin/ds afk change your-app my-squad q-port "use the careful way"  # the Thinker 
 
 The Thinker reworks a changed one and says so with `ds afk settled your-app my-squad q-port`. A decision never
 counts as your own answer: `ds review-input` lists decided, kept and changed per risk level apart from your questions.
+
+**Merges wait for your Keep.** A unit PR whose work rests on a medium decision you have not kept, or on any decision
+you changed that its Thinker has not settled, is not merged: the loop neither merges it nor tells the Lead to, with
+`auto_merge` on or off, and nobody is poked about it. On the first tick after your Keep (or the Thinker's settle) it
+merges as usual. The hold stays after AFK ends. A decision holds the unit it names, every unit of the plan it names,
+or, naming neither (or a document that is no unit's plan), every unit of its squad that is not done; a unit that depends on a held one waits for it as
+always. `ds afk your-app` lists the held units (`merge held: <squad>/<unit> — waits on <id> …`). Low decisions, and
+`lfg` squads, merge as today; a merge GitHub had already armed before the decision is not taken back.
 
 ## Answer questions
 
