@@ -74,6 +74,48 @@ for c in 'git commit -m "use --no-verify"' 'git config --get core.hooksPath' 'gi
   eq "hook skip allowed: $c" "$(run "$c")" "0 "
 done
 
+# Moving the host checkout: HOME is a temp folder whose .dev-studio links to a temp repo.
+H="$TMP/home"; REPO="$TMP/hostrepo"; OTHER="$TMP/other"
+mkdir -p "$H" "$REPO/bin" "$OTHER"
+git -C "$REPO" init -q; git -C "$OTHER" init -q
+ln -s "$REPO" "$H/.dev-studio"
+REAL="$(cd "$REPO" && pwd -P)"
+# at <cwd> <command> — like run, with the payload's cwd.
+at() {
+  local err rc
+  err="$(jq -nc --arg c "$2" --arg d "$1" '{tool_name:"Bash",cwd:$d,tool_input:{command:$c}}' \
+    | HOME="$H" bash "$HOOK" 2>&1 >/dev/null)"; rc=$?
+  printf '%s %s' "$rc" "$err"
+}
+moved() { # <name> <cwd> <command> — blocked, and the reason names /ds-update
+  local r; r="$(at "$2" "$3")"; eq "host move blocked: $1" "${r%% *}" "2"
+  eq "host move reason: $1" "$(printf '%s' "$r" | grep -c '/ds-update')" "1"
+}
+kept() { eq "host move allowed: $1" "$(at "$2" "$3")" "0 "; }
+
+for v in pull reset checkout switch merge rebase restore clean stash; do
+  moved "$v" "$OTHER" "git -C ~/.dev-studio $v"
+done
+for c in 'git -C ~/.dev-studio reset --hard origin/main' 'git -C $HOME/.dev-studio pull' 'git -C "$HOME/.dev-studio" pull' \
+  'git -C ${HOME}/.dev-studio pull' 'git -C "${HOME}/.dev-studio" pull' "git -C $REAL pull" "git -C \"$REAL/bin\" clean -fd" \
+  'git -C ~ -C .dev-studio pull' 'git -c a.b=1 -C ~/.dev-studio checkout main' 'cd ~/.dev-studio && git pull' \
+  'cd "$HOME/.dev-studio"; git fetch -q; git reset --hard origin/main' "cd $REAL && git switch main" 'pushd ~/.dev-studio && git pull' \
+  '(cd ~/.dev-studio && git pull)' 'if true; then git -C ~/.dev-studio pull; fi' 'ls && git -C ~/.dev-studio stash pop'; do
+  moved "$c" "$OTHER" "$c"
+done
+moved "bare reset in the host" "$H/.dev-studio" 'git reset --hard'
+moved "bare pull below the host" "$REAL/bin" 'git pull'
+for c in 'git -C ~/.dev-studio fetch -q' 'git -C ~/.dev-studio show origin/main:AGENTS.md' 'git -C ~/.dev-studio log --oneline -3' \
+  'git -C ~/.dev-studio diff origin/main' 'git -C ~/.dev-studio status' "git -C $OTHER reset --hard" 'git reset --hard' \
+  'cd ~/.dev-studio && git log -1' "cd ~/.dev-studio && cd $OTHER && git pull" '(cd ~/.dev-studio && git log -1); git reset --hard' \
+  'echo "git -C ~/.dev-studio pull"' 'git -C "$WT" reset --hard'; do
+  kept "$c" "$OTHER" "$c"
+done
+kept "cd out of the host" "$REAL" "cd $OTHER && git reset --hard"
+kept "-C out of the host" "$REAL" "git -C $OTHER reset --hard"
+git -C "$REPO/bin" init -q
+kept "a repo of its own inside the host" "$REAL/bin" 'git reset --hard'
+
 # The wrapper: it execs bin/ds no-broad-kill-hook-ts with DS_ROOT and passes stdin and the exit code on.
 mkdir -p "$TMP/co/bin/hooks"
 cp "$HOOK" "$TMP/co/bin/hooks/"

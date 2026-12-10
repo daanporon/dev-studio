@@ -1,17 +1,23 @@
 // no-broad-kill-hook-ts.ts — bin/hooks/no-broad-kill-hook.sh, ported (U274): the PreToolUse guard (matcher
 // Bash) that blocks, from a role terminal, host-wide process kills and skipping git hooks (--no-verify,
-// commit -n, a core.hooksPath override). The shell hook runs it (U193: the only body).
+// commit -n, a core.hooksPath override), and moving the host's dev-studio checkout (the real path of
+// ~/.dev-studio: pull, reset, checkout, …). The shell hook runs it (U193: the only body).
 // Same stdin, same block/allow result, reason text and exit codes (2 to block, 0 to allow),
 // and it fails open: input it does not understand exits 0.
+import { existsSync, realpathSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { writeErr } from "../lib/shared";
 
-export const help = "no-broad-kill-hook-ts — the kill and git-hook-skip guard PreToolUse hook (bin/hooks/no-broad-kill-hook.sh); hook JSON on stdin";
+export const help = "no-broad-kill-hook-ts — the kill, git-hook-skip and host-checkout guard PreToolUse hook (bin/hooks/no-broad-kill-hook.sh); hook JSON on stdin";
 
 const reason = (name: string): string =>
   `Blocked: host-wide process kill (${name}) — every squad shares this host, so pkill/killall (or kill fed by pgrep/pidof) can take down other Builders' work. Stop only processes you started: ds stop-mine <pattern> [--dry-run] (scope: your worktree), or kill <PID> for a PID you recorded.`;
 
 const skipReason = (what: string): string =>
   `Blocked: skipping git hooks (${what}) — the hooks are this project's checks. Fix what the hook reports, or ask your Lead; the operator can run the command themselves.`;
+
+const moveReason = (verb: string): string =>
+  `Blocked: moving the host's dev-studio checkout (${verb}) — it is shared by every squad. Only /ds-update moves it; to read newer code use git -C ~/.dev-studio fetch -q and git -C ~/.dev-studio show origin/main:<path>.`;
 
 /** `jq -r '<path> // empty'` over one value: a string as is, null/false/missing as "", anything else as jq prints it. */
 function jqRawOrEmpty(v: unknown): string {
@@ -45,7 +51,11 @@ function splitSegments(cmd: string, keepQuoted = false): string[] {
       seg += c;
       continue;
     }
-    if (!inD && ";&|(){}\n".includes(c)) { out.push(seg); seg = ""; continue; }
+    if (!inD && ";&|(){}\n".includes(c)) {
+      out.push(seg); seg = "";
+      if (keepQuoted && (c === "(" || c === ")")) out.push(c); // a subshell's bounds: its cd ends with it
+      continue;
+    }
     seg += c;
   }
   out.push(seg);
@@ -128,6 +138,59 @@ function blockedHookSkip(cmd: string): string | null {
   return null;
 }
 
+const MOVES = new Set(["pull", "reset", "checkout", "switch", "merge", "rebase", "restore", "clean", "stash"]);
+
+/** `word` as a directory seen from `from`, or null when the hook cannot know it (a variable, `cd -`). */
+function dirOf(word: string, from: string | null, home: string): string | null {
+  const w = word.replace(/\u0001/g, " ").replace(/\u0002/g, "").replace(/^(~|\$HOME)(?=\/|$)/, () => home);
+  if (w === "-" || /[$`]/.test(w)) return null;
+  if (w.startsWith("/")) return resolve(w);
+  return from === null || w.startsWith("~") ? null : resolve(from, w);
+}
+
+/** The checkout `dir` is in: the nearest folder at or above its real path that holds `.git`. */
+function checkoutOf(dir: string): string | null {
+  let d: string;
+  try { d = realpathSync(dir); } catch { return null; } // no such folder: git would not run there
+  for (;;) {
+    if (existsSync(join(d, ".git"))) return d;
+    if (dirname(d) === d) return null;
+    d = dirname(d);
+  }
+}
+
+/** The git subcommand in `cmd` that moves the host checkout, or null. `cwd` is where the command starts. */
+function blockedHostMove(cmd: string, cwd: string | null): string | null {
+  const home = process.env.HOME;
+  if (!home) return null;
+  let host: string;
+  try { host = realpathSync(join(home, ".dev-studio")); } catch { return null; }
+  let dir = cwd;
+  const outer: (string | null)[] = []; // the folder around each open subshell
+  // ${HOME} unquoted would split at its braces.
+  for (const seg of splitSegments(cmd.replaceAll("${HOME}", "$HOME"), true)) {
+    if (seg === "(") { outer.push(dir); continue; }
+    if (seg === ")") { if (outer.length) dir = outer.pop()!; continue; }
+    const t = seg.split(/[ \t\n]+/).filter((f) => f !== "");
+    while (t.length && (["sudo", "command", "builtin", "if", "then", "else", "do", "!", "time"].includes(t[0]) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(t[0]))) t.shift();
+    if (!t.length) continue;
+    if (t[0] === "cd" || t[0] === "pushd") {
+      const to = t.slice(1).find((a) => a === "-" || !a.startsWith("-"));
+      dir = dirOf(to ?? home, dir, home);
+      continue;
+    }
+    if (t[0].slice(t[0].lastIndexOf("/") + 1) !== "git") continue;
+    let at = dir, i = 1;
+    for (; i < t.length && t[i].startsWith("-"); i++) { // git options before the subcommand
+      if (t[i] === "-C") at = dirOf(t[++i] ?? "", at, home);
+      else if (t[i] === "-c" || t[i] === "--git-dir" || t[i] === "--work-tree" || t[i] === "--namespace") i++;
+    }
+    const verb = t[i];
+    if (verb && MOVES.has(verb) && at !== null && checkoutOf(at) === host) return `git ${verb}`;
+  }
+  return null;
+}
+
 export async function run(_argv: string[]): Promise<number> {
   let payload = "";
   try { payload = await Bun.stdin.text(); } catch { return 0; }
@@ -144,5 +207,7 @@ export async function run(_argv: string[]): Promise<number> {
   if (name !== null) { writeErr(reason(name) + "\n"); return 2; }
   const skip = blockedHookSkip(cmd);
   if (skip !== null) { writeErr(skipReason(skip) + "\n"); return 2; }
+  const move = blockedHostMove(cmd, jqRawOrEmpty(d.cwd) || null);
+  if (move !== null) { writeErr(moveReason(move) + "\n"); return 2; }
   return 0;
 }
