@@ -139,6 +139,7 @@ import { CHAT_FILE_MAX_ANY, CHAT_FILE_NAME, KIND_EXTS, KIND_MAX, START_TOPIC, ch
   chatFileKind, chatFileShown, storedChatName, type ChatFileKind } from "../loop/chat/files.ts";
 import { isCat } from "./event-cats.ts";
 import { ticketUrlProblem } from "../loop/squad/plan-lines.ts";
+import { ticketWatchEventsProblem, ticketWatchProblem } from "../loop/squad/ticket-watch-config.ts";
 import { KEYS, KEYS_MAX, keyOk } from "../loop/chat/keys.ts";
 import { openProposal } from "./needs-rules.ts";
 import { startingProposal } from "../loop/squad/proposals.ts";
@@ -856,6 +857,9 @@ async function limitsPost(req: Request) {
       if (!/^[A-Za-z0-9._-]{1,100}$/.test(v)) return json(400, { error: `${key} must be a squad name, or - for none` });
     } else if (key === "ticket_url") {
       const why = ticketUrlProblem(v);
+      if (why) return json(400, { error: why });
+    } else if (key === "ticket_watch" || key === "ticket_watch_events") {
+      const why = key === "ticket_watch" ? ticketWatchProblem(v) : ticketWatchEventsProblem(v);
       if (why) return json(400, { error: why });
     } else if (key === "briefing_time" || key === "review_time") {
       if (!/^(off|([01][0-9]|2[0-3]):[0-5][0-9])$/.test(v)) return json(400, { error: `${key} must be off or HH:MM, 24h (00:00-23:59)` });

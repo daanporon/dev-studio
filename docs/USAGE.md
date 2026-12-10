@@ -783,11 +783,14 @@ A Builder checks at start that its ticket is assigned and In Progress, and tells
 #### Tickets assigned to you
 
 The loop can also watch the Linear tickets other people assign to you, and propose a squad for each one. Say
-which Linear teams to watch (it needs the same API key as step 1; `tracker` can stay `none`):
+which Linear teams to watch in `ticket_watch`, as `linear:` and the team keys (it needs the same API key as step 1;
+`tracker` can stay `none`):
 
 ```sh
-bin/ds config set your-app limits.conf linear_watch PRD,OPS
+bin/ds config set your-app limits.conf ticket_watch linear:PRD,OPS
 ```
+
+`ticket_watch_events` says what the watch hands on; its default, `assigned`, is the proposals below.
 
 Every 10 minutes the loop reads your open tickets in those teams. A ticket that someone else assigned you, no
 more than 14 days before the loop first saw it, becomes a proposed squad on the project's board, by `Linear`.
