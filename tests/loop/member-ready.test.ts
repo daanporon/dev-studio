@@ -3,7 +3,7 @@
 // empty prompt read since its last output is ready; a board chat to a Claude member is not held by
 // output alone (screenNoise). (The Studio's handle path: studio.test.ts.)
 import { afterEach, describe, expect, test } from "bun:test";
-import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { plainScreen } from "../../bin/backend/tmux.ts";
@@ -72,6 +72,43 @@ describe("memberReady", () => {
       const s = idle();
       arrange(s);
       expect([why, ready(s)]).toEqual([why, { ready: false, why }]);
+    }
+  });
+
+  test("an ended turn is ready while subagent bookkeeping still moves the transcript's mtime", () => {
+    // ended-bookkeeping.jsonl: the turn ended at T-60, then data-flow-records lines with no timestamp.
+    const fixture = join(ROOT, "tests", "fixtures", "liveness", "ended-bookkeeping.jsonl");
+    const text = readFileSync(fixture, "utf8");
+    const transcript = (s: Store, path = fixture, entrypoint = "cli", mtime = T - 2) =>
+      s.upsert("observed_transcripts", { path }, { project: "fx", wt: B, mtime, entrypoint, observed_at: T });
+    const copy = (s: Store, body: string) => { const p = join(s.root, "t.jsonl"); writeFileSync(p, body); transcript(s, p, "cli", T - 1); };
+    for (const state of ["working", "done", "idle"]) {
+      const s = idle();
+      set(s, { state });
+      transcript(s);
+      expect([state, ready(s)]).toEqual([state, { ready: true, why: "idle" }]);
+      expect(ready(s, { quietS: 120, screenNoise: "ignore" }).why).toBe("busy: transcript"); // the turn ended 60 s ago
+      set(s, { tail_at: T - 5 }); // a live chat needs a screen at most LIVE_SCREEN_S old
+      expect(ready(s, { screenNoise: "ignore", live: true })).toEqual({ ready: true, why: "idle" });
+    }
+    const held: [string, string, (s: Store) => void][] = [
+      ["open turn", "busy: transcript", (s) => copy(s, text + '{"type":"user","timestamp":"2027-01-15T07:59:30.000Z","message":{"content":"go on"}}\n')],
+      ["no record time", "busy: transcript", (s) => copy(s, text.replace(/"timestamp":"[^"]*",/g, ""))],
+      ["working marker", "busy: transcript", (s) => set(s, { tail: "✻ Working… (esc to interrupt)\n│ ❯ │\n" })],
+      ["draft", "busy: transcript", (s) => set(s, { tail: "│ ❯ half typed │\n" })],
+      ["old screen", "busy: transcript", (s) => set(s, { tail_at: T - 90 })],
+      ["headless newest", "busy: transcript", (s) => transcript(s, "/x/review.jsonl", "sdk-cli", T - 1)],
+    ];
+    for (const [name, why, arrange] of held) {
+      const s = idle();
+      transcript(s);
+      arrange(s);
+      expect([name, ready(s).why]).toEqual([name, why]);
+    }
+    for (const agent of ["codex", "muse"]) {
+      const s = idle();
+      transcript(s);
+      expect([agent, ready(s, { agent }).why]).toEqual([agent, "busy: transcript"]);
     }
   });
 

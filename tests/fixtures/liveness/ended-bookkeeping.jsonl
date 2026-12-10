@@ -1,0 +1,5 @@
+{"type":"user","timestamp":"2027-01-15T07:58:00.000Z","message":{"role":"user","content":"check the three modules"}}
+{"type":"assistant","timestamp":"2027-01-15T07:59:00.000Z","message":{"role":"assistant","content":[{"type":"text","text":"Three agents are looking; I will report when they finish."}]}}
+{"type":"system","subtype":"turn_duration","timestamp":"2027-01-15T07:59:00.000Z","durationMs":60000}
+{"type":"data-flow-records","records":[{"id":"made-up-1"}]}
+{"type":"data-flow-records","records":[{"id":"made-up-2"}]}
