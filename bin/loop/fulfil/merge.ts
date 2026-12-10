@@ -123,6 +123,11 @@ const merge: Fulfiller = {
         const row = x.store.get("episodes", k);
         if (row && row.episode_key === p.ep) x.store.upsert("episodes", k, { state: "merge-failed", result: why, observed_at: x.now });
       }
+      // The episode above is rewritten by later ticks: this is the record the board's away list reads.
+      x.store.event("auto_merge_failed", {
+        project: a.project, squad: a.squad ?? null, unit: (p.unit ?? null) as string | null, member: lead,
+        payload: { pr: n, head: p.head ?? null, error: why },
+      });
       return { done: true, result: `not armed for ${p.head || "this head"}: ${why}` };
     }
     x.store.event("auto_merge_armed", {

@@ -167,7 +167,7 @@ test("lists crew: the squad's members by short name, gone marked, a second name 
 // Every kind on the live log when the plan was written (127, plus two seen since) and every FACTS
 // key has a category: a new kind must be placed in event-cats.ts, not left in Other.
 const LIVE_KINDS = `account_credits_held account_disabled account_enabled account_limit_corrected account_limit_lifted action action_done
-action_dropped action_failed action_pending action_unhandled auto_merge_armed auto_merge_poke_failed briefing_schedule claude_tmp_kept
+action_dropped action_failed action_pending action_unhandled auto_merge_armed auto_merge_failed auto_merge_poke_failed briefing_schedule claude_tmp_kept
 claude_tmp_removed cleanup_removed cleanup_stopped cleared coordinator coordinator_rebound delivery_escalated delivery_sent delivery_verified
 dependency_wait_released duplicate_agent_closed exposed github_error github_rate_limited host_migrated leftover_dropped leftover_procs_stopped
 leftover_recorded limit_cleared limit_wait limited loop_exit loop_restart member_account member_avoid member_closed member_drift_cleared
@@ -183,7 +183,7 @@ unit_builder_moved unit_dispatched unit_done unit_into_merged unit_pr unit_pr_bl
 verification_wait want wish wish_done wish_dropped wish_failed wish_given_up wish_reopened wish_seeded worker_stopped wt_parent_set`.split(/\s+/);
 
 test("every live kind and every FACTS key has a category other than other", () => {
-  expect(LIVE_KINDS.length).toBe(129);
+  expect(LIVE_KINDS.length).toBe(130);
   const unplaced = [...LIVE_KINDS, ...Object.keys(FACTS)].filter((k) => catOf(k) === OTHER);
   expect(unplaced).toEqual([]);
 });

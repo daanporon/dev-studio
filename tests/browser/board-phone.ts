@@ -309,6 +309,23 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   // A phone header hides the Feedback button, so it is pressed from the page.
   { name: "feedback", strict: true, open: async (p) => { await p.evaluate(() => (document.querySelector(".fb-btn") as HTMLElement | null)?.click()); await p.waitForTimeout(800); return (await p.locator("#feedback").count()) > 0; } },
   { name: "add-account", strict: true, open: async (p) => (await openSection("Accounts")(p)) && (await click(p, "#settings .acct-add")) },
+  // The "While you were away" list: the fixture has no spell, so board.json gets one here.
+  { name: "away", strict: true, open: async (p) => {
+    await p.route("**/board.json*", async (route) => {
+      // A poll still in flight when the page closes must not end the run.
+      const res = await route.fetch().catch(() => null), data = res && await res.json().catch(() => null);
+      if (!data) return;
+      const decision = { row: 1, squad: "demo", verdict: null, verdict_text: null, settled: false, unit: "u1" };
+      data.away = [{ project: data.project, on: false, since: 0, long: true, open: 2, decisions: [
+        { ...decision, id: "q-a", title: "Which layout should the settings page use on a narrow screen?", picked: "One column, with the long labels wrapped", risk: "medium", why: "Easy to change later, but every later page copies it", held: ["u1-settings-page"] },
+        { ...decision, id: "q-b", title: "Fix the typo in the empty state?", picked: "Yes", risk: "low", why: "One word", held: [] },
+      ], merged: [{ squad: "demo", unit: "u2-empty-state", pr: "12" }], wrong: [{ squad: "demo", what: "u3-export failed: a_very_long_unbroken_test_name_that_has_to_wrap_on_a_phone", recovered: true }] }];
+      await route.fulfill({ response: res!, json: data }).catch(() => {});
+    });
+    await p.reload();
+    await p.waitForSelector(".aw-row", { timeout: 5000 }).catch(() => {});
+    return (await click(p, ".aw-row")) && (await click(p, "#away .aw-edit"));
+  } },
   { name: "afk", strict: true, open: async (p) => click(p, ".afk-btn") },
   { name: "afk-date", strict: true, open: async (p) => (await click(p, ".afk-btn")) && (await click(p, "#afk .afk-spans label", /date/)) },
   { name: "remove-project", strict: true, open: async (p) => (await openSection("Danger zone")(p)) && (await click(p, "#settings button", /^Remove project…$/)) },

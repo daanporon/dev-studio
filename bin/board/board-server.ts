@@ -149,7 +149,7 @@ import { newestPerRole, reloadTargets } from "../loop/squad/reload-targets.ts";
 import { squadDoc } from "../loop/db/export-json.ts";
 import { archiveWarnings } from "../loop/squad/archive-warns.ts";
 import { skillsJson } from "./skills-data.ts";
-import { AfkError, afkUntil, knownProject } from "../loop/squad/afk.ts";
+import { AfkError, afkUntil, decisionOf, knownProject } from "../loop/squad/afk.ts";
 import { findKind } from "../lib/account-kinds/index.ts";
 import { moveProblem, reloginTarget } from "../loop/capacity/accounts.ts";
 import { reportedGrants } from "../loop/capacity/reset-expiry.ts";
@@ -820,6 +820,22 @@ async function selfReviewPost(req: Request) {
   return refused(() => reviewFields(pr.b, "board")) ?? write((s) => reviewCore(s, pr.b, "board"));
 }
 
+// POST /api/afk-review {project, squad, id, verdict: keep|change, text?}: Keep or Change in the "While you were
+// away" list. The loop's `afk-review` request records it (fulfil/afk-review.ts), as `ds afk keep|change` do.
+async function afkReviewPost(req: Request) {
+  const pr = await readPost(req);
+  if ("r" in pr) return pr.r;
+  const { project, squad, id, verdict, text } = pr.b;
+  if (![project, squad, id].every((v) => typeof v === "string" && NAME.test(v)) || (verdict !== "keep" && verdict !== "change"))
+    return json(400, { error: "need project, squad, id and verdict keep or change" });
+  if (text !== undefined && typeof text !== "string") return json(400, { error: "text is text" });
+  if (verdict === "change" && !text?.trim()) return json(400, { error: "a change needs a line of text: what to do instead" });
+  if ((text?.length ?? 0) > 2000) return json(400, { error: "the text is at most 2000 characters" });
+  return write((s) => {
+    if (!decisionOf(s, project, squad, id)) no(404, `no AFK decision '${id}' in ${project}/${squad}`);
+    return board(s, "afk-review", { squad, id, verdict, ...(verdict === "change" ? { text } : {}), by: "board" }, { project, squad });
+  });
+}
 // POST /api/afk {project, on, for?, until?, note?}: the header's AFK switch. A time `ds afk` would refuse is a 400
 // here and files nothing; the loop's `afk` request does the switching (fulfil/afk.ts).
 async function afkPost(req: Request) {
@@ -1889,6 +1905,7 @@ async function handle(req: Request) {
   if (path === "/api/limits" && req.method === "POST") return limitsPost(req);
   if (path === "/api/self-review" && req.method === "POST") return selfReviewPost(req);
   if (path === "/api/afk" && req.method === "POST") return afkPost(req);
+  if (path === "/api/afk-review" && req.method === "POST") return afkReviewPost(req);
   if (path === "/api/roles" && req.method === "POST") return rolesPost(req);
   if (path === "/api/skills" && req.method === "POST") return skillsPost(req);
   if (path === "/api/settings-import" && req.method === "POST") return settingsImportPost(req);

@@ -63,6 +63,7 @@ import { laneNow, placeOf, queue, seatable, seats, unblockFirst, unlocksOf, type
 import { brakeView } from "../loop/capacity/pick.ts";
 import { focusSquad, focusValue, NO_FOCUS } from "../loop/squad/focus.ts";
 import { afkSpell } from "../loop/squad/afk.ts";
+import { awayViews } from "./away-view.ts";
 import { threadCard } from "../loop/squad/pr-ready.ts";
 import { flowLine, flowOf, type FlowEvent, type FlowPick, type FlowReview, type FlowUnit } from "./flow.ts";
 import { retestDue, openPrUnits, type Retest } from "../loop/squad/retest.ts";
@@ -2876,7 +2877,8 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
   const disk = diskSummary(db, label);
   const header = headerSummary(db, label, squads, out.needs_you, loop);
   const afk = afkView(db, label);
-  return { ...out, ...(afk ? { afk } : {}), doctor, ...(update ? { update } : {}), ...(disk.length ? { disk } : {}), feedback: feedbackSummary(db, label), accounts_summary: accountsSummary(db, label, accts), header, flow: { ...flowFor(db, labels, squads), brake: header.brake ?? null }, ...(machine ? { machine, as_of: { ...out.as_of, machine: machine.observed_at } } : {}) };
+  const away = db ? awayViews(db.s, labels, NOW()) : [];
+  return { ...out, ...(afk ? { afk } : {}), ...(away.length ? { away } : {}), doctor, ...(update ? { update } : {}), ...(disk.length ? { disk } : {}), feedback: feedbackSummary(db, label), accounts_summary: accountsSummary(db, label, accts), header, flow: { ...flowFor(db, labels, squads), brake: header.brake ?? null }, ...(machine ? { machine, as_of: { ...out.as_of, machine: machine.observed_at } } : {}) };
 }
 
 // A project board's AFK switch (afk-switch): none on the all-projects board, or on a loop.db an older loop has not migrated.
