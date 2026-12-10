@@ -50,8 +50,8 @@ const ticket = (id: string, cs: C[], next: string | null = null) => ({ identifie
 const PRD12 = [
   { id: "c-jan", at: T - 100 },
   { id: "c-me", at: T - 90, user: ME },
-  { id: "c-bot", at: T - 80, user: null, bot: true },
-  { id: "c-ext", at: T - 70, user: null, external: true },
+  { id: "c-bot", at: T - 80, bot: true },                                     // a workspace user's name, but a bot posted it
+  { id: "c-ext", at: T - 70, external: true },                                // synced from an external user
   { id: "c-old", at: SINCE - 1 },
 ];
 type N = { id: string; at: number; type?: string; comment?: C; actor?: typeof ME | null; bot?: boolean; on?: string };
@@ -63,9 +63,12 @@ const NOTES: N[] = [
   { id: "n-1", at: T - 100, comment: { id: "c-jan", at: T - 100 } },              // the same comment as a mention: one row, kind mention
   { id: "n-2", at: T - 50, on: "OPS-3" },                                            // a mention in a description
   { id: "n-3", at: T - 40, on: "OPS-4", bot: true, actor: null },                   // a bot's
-  { id: "n-4", at: T - 30, on: "OPS-5", comment: { id: "c-x", at: T - 30, user: null, external: true }, actor: null }, // an external user's
+  { id: "n-4", at: T - 30, on: "OPS-5", comment: { id: "c-x", at: T - 30, external: true } }, // an external user's comment
   { id: "n-5", at: T - 20, on: "OPS-6", actor: null },                              // no workspace actor
   { id: "n-6", at: SINCE - 5, on: "OPS-7" },                                         // before the cursor
+  { id: "n-7", at: T - 15, on: "OPS-8", actor: ME },                                 // the viewer's own, in a description
+  { id: "n-8", at: T - 12, on: "OPS-9", comment: { id: "c-mine", at: T - 12, user: ME } }, // the viewer's own, in a comment
+  { id: "n-9", at: T - 10, on: "OPS-10", comment: { id: "c-botm", at: T - 10, bot: true } }, // a bot's comment
 ];
 
 // The usual Linear: answers each query kind; `batch` decides a comments batch, `one` a single ticket.
