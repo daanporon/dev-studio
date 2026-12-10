@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { open, openReadOnly, type Store } from "../../bin/loop/core/store.ts";
-import { collect, debriefParts, render, windowOf, type Facts } from "../../bin/commands/review-input.ts";
+import { collect, debriefParts, fixesOf, render, windowOf, type Facts } from "../../bin/commands/review-input.ts";
 import { roundKind } from "../../bin/loop/squad/review-window.ts";
 
 const DS = join(import.meta.dir, "..", "..", "bin", "ds");
@@ -227,7 +227,9 @@ describe("the command", () => {
     const r = ds("tool", "--json");
     expect(r.code).toBe(0);
     const j = JSON.parse(r.out) as Facts;
-    expect({ ...j, notes: j.notes.total }).toEqual({ ...facts("tool"), notes: 3 });
+    const { fixes, ...rest } = j;
+    expect(fixes).toBeDefined();
+    expect({ ...rest, notes: j.notes.total }).toEqual({ ...facts("tool"), notes: 3 });
     expect(r.out).not.toContain(EMAIL);
     expect(statSync(join(dir, "loop.db")).mtimeMs).toBe(before);
   });
@@ -239,6 +241,62 @@ describe("the command", () => {
     expect(ds("tool", "--scope", "all").code).toBe(2);
     expect(ds("tool", "--since", "yesterday").code).toBe(2);
     expect(ds("tool", "--since", String(T), "--until", String(T)).code).toBe(2);
+  });
+});
+
+describe("fixes in the window", () => {
+  const git = (cwd: string, args: string[], at = T) => {
+    const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t",
+      GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t", GIT_AUTHOR_DATE: `@${at} +0000`, GIT_COMMITTER_DATE: `@${at} +0000` };
+    for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]) delete (env as Record<string, string | undefined>)[k];
+    const p = Bun.spawnSync(["git", "-C", cwd, ...args], { env });
+    if (p.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${p.stderr.toString()}`);
+  };
+  function repo(name: string, commits: [string, number, string[]][]) {
+    const path = join(dir, "git", name);
+    mkdirSync(path, { recursive: true });
+    git(path, ["init", "-q", "-b", "main"]);
+    commits.forEach(([title, at, files], i) => {
+      for (const f of files) file(join(path, f), `${i}\n`);
+      git(path, ["add", "--", ...files], at);
+      git(path, ["commit", "-q", "-m", title], at);
+    });
+    return path;
+  }
+
+  test("counts on origin/main, past a HEAD that is behind, with the files in order", async () => {
+    const path = repo("known", [
+      ["fix: before the window", T - 9 * DAY, ["src/old.ts"]],
+      ["feat: a thing", T - 6 * DAY, ["src/a.ts", "src/b.ts"]],
+      ["fix(board): one", T - 5 * DAY, ["src/b.ts", "src/c.ts", "tests/b.sh", "docs/x.ts", "README.md", "src/b.test.ts"]],
+      ["fix!: two", T - 4 * DAY, ["src/b.ts", "src/a.ts"]],
+      ["fix: three", T - 2 * DAY, ["src/c.ts", "src/b.ts"]],
+    ]);
+    git(path, ["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    git(path, ["reset", "-q", "--hard", "HEAD~2"]);
+    const f = await fixesOf(path, T - 7 * DAY, T);
+    expect(f).toEqual({ ref: "origin/main", newest: "2026-11-18", commits: 4, fixes: 3,
+      files: { total: 3, items: [{ file: "src/b.ts", fixes: 3 }, { file: "src/c.ts", fixes: 2 }, { file: "src/a.ts", fixes: 1 }] } });
+    const out = render({ ...facts("shop"), fixes: f }).join("\n");
+    expect(out).toContain("## Fixes in the window (3 of 4 commits titled fix)\n- counted on origin/main, newest commit 2026-11-18\n");
+    expect(out).toContain("- src/b.ts: 3\n- src/c.ts: 2\n- src/a.ts: 1\n");
+  });
+
+  test("with no remote it reads HEAD, and lists at most ten files", async () => {
+    const path = repo("local", [["fix: many", T - DAY, Array.from({ length: 12 }, (_, i) => `f${String(i).padStart(2, "0")}.ts`)]]);
+    const f = await fixesOf(path, T - 7 * DAY, T);
+    expect([f.ref, f.fixes, f.files.total, f.files.items.length, f.files.items[0].file]).toEqual(["HEAD", 1, 12, 10, "f00.ts"]);
+  });
+
+  test("says why nothing was counted", async () => {
+    const free = await fixesOf(repo("free", [["Add the thing", T - DAY, ["a.ts"]]]), T - 7 * DAY, T);
+    expect([free.commits, free.unavailable]).toEqual([1, "its commit titles follow no `fix:` convention"]);
+    for (const path of [join(dir, "no-such-repo"), join(dir, "repos/shop"), ""]) {
+      expect((await fixesOf(path, T - 7 * DAY, T)).unavailable).toBe("the repo is not readable on this host");
+    }
+    const r = ds("shop");
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("## Fixes in the window\n- not counted: the repo is not readable on this host\n");
   });
 });
 
