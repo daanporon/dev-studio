@@ -22,8 +22,8 @@ export const help = "<label> [--scope dev-studio|project] [--since <epoch>] [--u
 
 export const CAP = { notes: 200, pokes: 40, refusals: 30, failed: 20, runaway: 30, dearest: 10, questions: 20, debriefs: 30, debrief: 14,
   journal: 60, fixFiles: 10, proposals: 20, planned: 100, roleNotes: 40, cpu: 30 } as const;
-const ROLES = join(import.meta.dir, "../../roles");
 const CHECKOUT = join(import.meta.dir, "../..");
+const ROLES = join(CHECKOUT, "roles");
 // Conventional-commit titles. Tests and docs are left out of the files a fix touched.
 const TITLED = /^(feat|fix|docs|refactor|perf|test|build|ci|chore|style|revert)(\([^)]*\))?!?:/i;
 const TEST_OR_DOC = /(^|\/)(tests?|__tests__|specs?|docs?)\/|[._](test|spec)\.[^./]+$|(^|\/)test_[^/]*\.py$|\.(md|mdx|rst|adoc)$/i;
