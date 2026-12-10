@@ -158,10 +158,18 @@ const questionOf = (s: Store, d: Decision): { title: string; answer: string } =>
   return { title: String(q?.title || q?.question || ""), answer: String(q?.answer ?? "") };
 };
 
+/** The decision the operator's verdict is for: the newest one on the question. `row` is the one they saw (the
+ *  board's); a question decided again since then is refused, so a verdict never lands on a pick they did not read. */
+function verdictOn(s: Store, project: string, squad: string, question: string, row?: number): Decision {
+  const d = mustFind(s, project, squad, question);
+  if (row != null && d.id !== row) throw new AfkError(`'${question}' was decided again, look again: nothing was recorded`);
+  return d;
+}
+
 /** The operator keeps a decision. Kept twice is the same; a decision already changed is refused. */
-export function afkKeep(s: Store, project: string, squad: string, question: string, by: string, at: number): Decision {
+export function afkKeep(s: Store, project: string, squad: string, question: string, by: string, at: number, row?: number): Decision {
   return s.tx(() => {
-    const d = mustFind(s, project, squad, question);
+    const d = verdictOn(s, project, squad, question, row);
     if (d.verdict === "change") throw new AfkError(`'${question}' was already changed — its Thinker reworks it`);
     if (d.verdict !== "keep") {
       s.db.run("UPDATE afk_decisions SET verdict = 'keep', verdict_text = NULL, verdict_at = ?, verdict_by = ? WHERE id = ?", [at, by, d.id]);
@@ -173,11 +181,11 @@ export function afkKeep(s: Store, project: string, squad: string, question: stri
 
 /** The operator changes a decision: the verdict and their text are recorded, and the text reaches the Thinker
  *  that decided it as the operator's message. A newer change replaces the text and is unsettled again. */
-export function afkChange(s: Store, project: string, squad: string, question: string, text: string, by: string, at: number): Decision {
+export function afkChange(s: Store, project: string, squad: string, question: string, text: string, by: string, at: number, row?: number): Decision {
   const t = text.trim();
   if (!t) throw new AfkError("a change needs the operator's text: what to do instead");
   return s.tx(() => {
-    const d = mustFind(s, project, squad, question);
+    const d = verdictOn(s, project, squad, question, row);
     s.db.run("UPDATE afk_decisions SET verdict = 'change', verdict_text = ?, verdict_at = ?, verdict_by = ?, settled_at = NULL WHERE id = ?", [t, at, by, d.id]);
     s.event("afk_verdict", { project, squad, payload: { id: d.id, question, verdict: "change", by } });
     const to = splitRole(d.asker || "thinker") ?? { role: "thinker", suffix: "" };
