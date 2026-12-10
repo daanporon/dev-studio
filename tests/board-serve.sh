@@ -487,6 +487,8 @@ eq "limits: loop writes the ticket watch" "$(lim ticket_watch)/$(lim ticket_watc
 eq "limits: an unknown watch provider is 400" "$(post -H "$O" -H "$CT" -d "{\"project\":\"$LBL\",\"key\":\"ticket_watch\",\"value\":\"jira:X\"}" "$LU")" "400"
 has "limits: ... says why" "$(cat "$TMP/post.out")" "unknown provider"
 eq "limits: an unknown watch event is 400" "$(post -H "$O" -H "$CT" -d "{\"project\":\"$LBL\",\"key\":\"ticket_watch_events\",\"value\":\"foo\"}" "$LU")" "400"
+eq "limits: no watch event ticked is 400" "$(post -H "$O" -H "$CT" -d "{\"project\":\"$LBL\",\"key\":\"ticket_watch_events\",\"value\":\"\"}" "$LU")" "400"
+jt "limits: watch events are a multi-choice" "$TMP/lim.json" '.limits[] | select(.key=="ticket_watch_events") | .multi==["assigned","comments","mentions"] and .hint==null'
 jt "limits: skipped lenses use text input" "$TMP/lim.json" '.limits[] | select(.key=="review_skip_lenses") | .list==true and .value=="-"'
 eq "limits: skipped lenses accepted" "$(post -H "$O" -H "$CT" -d "{\"project\":\"$LBL\",\"key\":\"review_skip_lenses\",\"value\":\"security,learnings\"}" "$LU")" "202"
 ff

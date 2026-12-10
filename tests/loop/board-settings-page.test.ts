@@ -275,3 +275,28 @@ run("a wide window has no drawer top row", {}, async (p) => {
   await p.click(p.gear());
   expect(p.$("#settings .set-drawer-top")).toBeNull();
 });
+
+// ticket_watch_events is one checkbox per value; a change saves the comma list in canonical order.
+const EVENTS = { group: "Review", key: "ticket_watch_events", comment: "what the watch hands on", value: "mentions", source: "default", env: "", multi: ["assigned", "comments", "mentions"] };
+
+test("a multi-choice setting draws checkboxes and saves the ticked values in canonical order", async () => {
+  const p = await start({ extra: {} });
+  const posts: any[] = [];
+  const f = p.w.fetch;
+  p.w.fetch = (url: string, init?: any) => {
+    if (init?.method === "POST" && String(url) === "api/limits") posts.push(JSON.parse(init.body));
+    return String(url).startsWith("api/limits?") ? Promise.resolve({ ok: true, status: 200, json: async () => ({ limits: [EVENTS], groups: ["Review"] }) }) : f(url, init);
+  };
+  try {
+    await p.click(p.gear());
+    await p.click(p.item("Review"));
+    const boxes = () => [...p.doc.querySelectorAll('#settings [aria-label="ticket_watch_events"] input[type=checkbox]')] as any[];
+    expect(boxes().map((b) => [b.parentElement.textContent.trim(), b.checked])).toEqual([["assigned", false], ["comments", false], ["mentions", true]]);
+    await p.click(boxes()[0]);
+    expect(boxes().map((b) => b.checked)).toEqual([true, false, true]);
+    const save = [...p.doc.querySelectorAll("#settings button")].find((b: any) => /^Save/.test(b.textContent)) as any;
+    await p.click(save);
+    expect(posts.map((b) => [b.key, b.value])).toEqual([["ticket_watch_events", "assigned,mentions"]]);
+    expect(p.r.errors).toEqual([]);
+  } finally { await p.w.happyDOM.close(); }
+});
