@@ -11,11 +11,21 @@
 import type { Action, Reconciler, TickCtx } from "../core/plugins.ts";
 import { isOperatorQuestion, line, markDelivered, receiverWt, roleName, WAITING, type Message } from "../messages/messages.ts";
 import { wake } from "../pause/wake.ts";
+import { STUDIO_SQUAD, studioReady, studioView } from "../squad/studio.ts";
 import { alertId } from "../core/actuator.ts";
 import { limitInt } from "../settings/limits.ts";
 
 const SHOWN = 3;
 export const DOUBT_S = 120;
+
+// The Studio (`_studio`) is typed into only through its adopted handle and only while it sits idle, as its
+// reload is (reconcilers/studio.ts): its worktree also holds ds-loop panes and shells. `{}` for anyone else;
+// null while the Studio cannot take a line, so its rows wait for a later tick.
+function typedAt({ store, project, now }: TickCtx, squad: string): { handle?: string } | null {
+  if (squad !== STUDIO_SQUAD) return {};
+  const handle = studioView(store, project)?.member?.handle as string | null | undefined;
+  return handle && studioReady(store, project, now).ready ? { handle } : null;
+}
 
 // agent-question-inbox U1: the operator reads only the reply row, never the terminal.
 export function answerHint(ms: Message[]): string {
@@ -48,15 +58,15 @@ function chase(ctx: TickCtx): Action[] {
   }
   for (const ms of by.values()) {
     const m0 = ms[0], to = { project, squad: String(m0.squad), role: String(m0.to_role), suffix: String(m0.to_suffix) };
-    const wt = receiverWt(store, to);
-    if (!wt) continue;
+    const wt = receiverWt(store, to), via = wt ? typedAt(ctx, to.squad) : null;
+    if (!wt || !via) continue;
     const episode = `${to.squad}/${roleName(to.role, to.suffix)}:${m0.id}`;
     // One chase per episode: a recorded one is never asked again (wake's own cap would raise an alert instead).
     const ep = store.get("episodes", { project, subject: wt, kind: `wake:${CHASE_REASON}` });
     if (ep && ep.episode_key === episode) continue;
     const text = `dev-studio: ${ms.length} message${ms.length === 1 ? "" : "s"} for you ${ms.length === 1 ? "is" : "are"} still unread (${ms.slice(0, SHOWN).map(line).join("; ")}${ms.length > SHOWN ? `; and ${ms.length - SHOWN} more` : ""}). ` +
       "Read them with ~/.dev-studio/bin/ds msg inbox and ack each with ~/.dev-studio/bin/ds msg ack <id> once handled." + answerHint(ms);
-    out.push(...wake(ctx, wt, text, CHASE_REASON, episode, { cap: 1, gapS: 0 }).actions);
+    out.push(...wake(ctx, wt, text, CHASE_REASON, episode, { cap: 1, gapS: 0, ...via }).actions);
   }
   return out;
 }
@@ -105,10 +115,10 @@ function deliver(ctx: TickCtx): Action[] {
   }
   for (const ms of by.values()) {
     const m0 = ms[0], to = { project, squad: String(m0.squad), role: String(m0.to_role), suffix: String(m0.to_suffix) };
-    const wt = receiverWt(store, to);
-    if (!wt) continue;
+    const wt = receiverWt(store, to), via = wt ? typedAt(ctx, to.squad) : null;
+    if (!wt || !via) continue;
     const ids = ms.map((m) => m.id);
-    const w = wake(ctx, wt, wakeText(ms), "msg", `${to.squad}/${roleName(to.role, to.suffix)}:${ids[ids.length - 1]}`, { allowWorking: true, payload: { messages: ids } });
+    const w = wake(ctx, wt, wakeText(ms), "msg", `${to.squad}/${roleName(to.role, to.suffix)}:${ids[ids.length - 1]}`, { allowWorking: true, ...via, payload: { messages: ids } });
     out.push(...w.actions);
   }
   return out;

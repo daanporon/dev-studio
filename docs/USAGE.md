@@ -810,6 +810,31 @@ boards keep theirs. **Start…** on one board takes the proposal off the others 
 minutes), because a squad now carries the ticket. A ticket dismissed on every board that watches it does not come
 back.
 
+#### Comments and mentions
+
+The watch can also hand your squads what other people write on their Linear tickets. Turn it on per project:
+
+```sh
+bin/ds config set your-app limits.conf ticket_watch linear:PRD,OPS
+bin/ds config set your-app limits.conf ticket_watch_events assigned,comments,mentions
+```
+
+`comments` is a comment on a ticket one of your squads works on; `mentions` is a mention of you. Leave out what
+you do not want (`assigned` is the proposals above). Each arrives as a `ticket` message with the author, the
+ticket and comment links, and the title and text quoted as data:
+
+- **A squad covers the ticket** (a unit carries it, the squad's name is its id, or its framing names it): that
+  squad's Thinker gets it, or its Lead when the squad has no Thinker. A suspended Thinker reads it after it
+  resumes. Every covering squad gets its own copy, if its project takes that kind of event.
+- **A mention in a comment** also counts as a comment, so a squad that takes only `comments` gets it.
+- **A mention on a ticket no squad covers**: the Studio of each project with `mentions` that watches the
+  ticket's team. The line is typed in once the Studio sits idle.
+- **Skipped**: your own comments, bots, external users, comments on a ticket no squad covers, and mentions in a
+  team no project watches.
+
+A squad acts on added information by itself and asks you before a comment changes its scope or plan, also under
+`lfg`. Nothing is written back to Linear: replies are yours.
+
 ### Board settings tabs
 
 **⚙ Settings** in the board's header opens the Settings page (`#settings/<tab>` links to one section). It fills the

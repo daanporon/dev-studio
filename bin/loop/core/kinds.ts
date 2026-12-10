@@ -268,6 +268,7 @@ export const FACTS = {
   thread_void: obj({ id: num, repo: str, pr: num, thread: str, round: num, error: str }),
   thread_resolve_failed: obj({ id: num, repo: str, pr: num, thread: str, round: num, error: str, tries: num, final: bool }),
   message_replied: obj({ id: num, reply: opt(num), request: opt(num) }),
+  ticket_routed: obj({ source: str, id: str, ticket: str, kind: str, to: arr(str) }),
   message_sent: obj({ key: str, to: str, from: str, kind: str, subject: str, via: opt(str) }),
   // agent-question-inbox U1: the operator saw the answers to these questions (asked.ts markSeen).
   answers_seen: obj({ questions: arr(num), answers: arr(num) }),
