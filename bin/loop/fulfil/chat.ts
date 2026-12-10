@@ -252,8 +252,8 @@ const chat: Fulfiller = {
       : offOrca(store, a.project).wts.has(wt) ? "add to turn reaches only a member on Orca" : null;
     const live = row.live === true && offLive == null;
     const quietS = row.now === true || live ? 0 : limitInt(store, a.project, "chat_quiet_s", 10);
-    const ready = studio ? studioReady(store, a.project, now, quietS, id, "ignore")
-      : memberReady(store, a.project, wt, now, { quietS, agent: m!.agent, before: id, screenNoise: "ignore", live });
+    const ready = studio ? studioReady(store, a.project, now, quietS, id, "ignore", true)
+      : memberReady(store, a.project, wt, now, { quietS, agent: m!.agent, before: id, screenNoise: "ignore", live, endedTurn: true });
     if (!ready.ready) {
       const was = clocks(store.get("requests", { id })), since = was.since ?? now;
       const why = offLive ? `${ready.why} · ${offLive}` : ready.why;

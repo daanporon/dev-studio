@@ -1081,7 +1081,7 @@ describe("U1: a Builder at its prompt with only a background command", () => {
 
   test("openCalls: one parse gives the foreground call and the open background tasks; stepOpen and foregroundOpen keep their answers", () => {
     const t = prompt();
-    expect(openCalls(t.s, B2)).toEqual({ foreground: false, background: [{ id: "btp4sj13h", command: CMD }], ended: false });
+    expect(openCalls(t.s, B2)).toEqual({ foreground: false, background: [{ id: "btp4sj13h", command: CMD }], ended: false, endedAt: null });
     expect(stepOpen(t.s, B2)).toBe(true);
     expect(foregroundOpen(t.s, B2)).toBe(false);
     writeFileSync(t.path, [...U4, use("c")].join("\n") + "\n");

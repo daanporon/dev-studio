@@ -297,32 +297,36 @@ export function foregroundOpen(store: Store, wt: string): boolean | null {
 // types (attachments, snapshots, queue operations). Read from the end, so it stops at the first such record.
 const LOCAL_OUTPUT = /^\s*<local-command-/;
 export function linesEnded(lines: string[]): boolean {
+  return endingRecord(lines) !== null;
+}
+// The record that ended or interrupted the last turn; null while it is open.
+function endingRecord(lines: string[]): Row | null {
   for (let i = lines.length - 1; i >= 0; i--) {
     const line = lines[i];
     if (!line.includes('"assistant"') && !line.includes('"user"') && !line.includes('"system"')) continue;
     let j: Row;
     try { j = JSON.parse(line); } catch { continue; } // the cut first line, a half-written last one
-    if (j?.type === "assistant") return false;
+    if (j?.type === "assistant") return null;
     if (j?.type === "system") {
-      if (j.subtype === "stop_hook_summary" || j.subtype === "turn_duration") return true;
+      if (j.subtype === "stop_hook_summary" || j.subtype === "turn_duration") return j;
       continue;
     }
     if (j?.type !== "user" || j.isMeta === true || j.isCompactSummary === true) continue;
     const c = (j.message as Row | undefined)?.content;
     const texts = typeof c === "string" ? [c] : Array.isArray(c) ? (c as Row[]).filter((x) => x?.type === "text").map((x) => String(x.text ?? "")) : [];
-    if (texts.some((s) => INTERRUPTED.test(s))) return true;
-    if (Array.isArray(c) && (c as Row[]).some((x) => x?.type === "tool_result")) return false;
+    if (texts.some((s) => INTERRUPTED.test(s))) return j;
+    if (Array.isArray(c) && (c as Row[]).some((x) => x?.type === "tool_result")) return null;
     if (texts.length && texts.every((s) => LOCAL_OUTPUT.test(s))) continue;
-    return false;
+    return null;
   }
-  return false;
+  return null;
 }
 
 // One parse of the newest transcript's last MB: is a foreground tool call open, which background tasks it
 // started have not reported done (oldest first, with the command each ran), and did its last turn end
-// (`linesEnded`). null with no transcript row. One decide parses each worktree's transcript once (walk-memo.ts
+// (`linesEnded`) and when (that record's own time, epoch seconds). null with no transcript row. One decide parses each worktree's transcript once (walk-memo.ts
 // withDecideMemo: its look() asks up to three times per member, through the switch and stop checks).
-export type OpenCalls = { foreground: boolean; background: { id: string; command: string }[]; ended: boolean };
+export type OpenCalls = { foreground: boolean; background: { id: string; command: string }[]; ended: boolean; endedAt: number | null };
 export function openCalls(store: Store, wt: string): OpenCalls | null {
   return memo(store, null, "open-calls", wt, () => openCallsRead(store, wt));
 }
@@ -330,7 +334,7 @@ function openCallsRead(store: Store, wt: string): OpenCalls | null {
   const t = store.db.query("SELECT path FROM observed_transcripts WHERE wt = ? ORDER BY mtime DESC").get(wt) as { path: string } | null;
   if (!t) return null;
   const lines = tailOf(t.path, 1024 * 1024).split("\n");
-  const ended = linesEnded(lines);
+  const end = endingRecord(lines), endMs = Date.parse(String(end?.timestamp ?? ""));
   const results = new Set<string>(), bg = new Map<string, string>(), bgIds = new Map<string, string>();
   let last: string | null = null;
   for (const line of lines) {
@@ -361,7 +365,7 @@ function openCallsRead(store: Store, wt: string): OpenCalls | null {
       }
     }
   }
-  return { foreground: last !== null && !results.has(last), background: [...bgIds].map(([id, use]) => ({ id, command: bg.get(use) ?? "" })), ended };
+  return { foreground: last !== null && !results.has(last), background: [...bgIds].map(([id, use]) => ({ id, command: bg.get(use) ?? "" })), ended: end !== null, endedAt: Number.isNaN(endMs) ? null : endMs / 1000 };
 }
 
 // studio-hung-agent-broken U1: is a Claude member Orca reads `working` really at its prompt? Its newest
