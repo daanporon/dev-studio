@@ -3,7 +3,8 @@
 // the colleague's name, a self-assigned one with 0; a ticket missing from the next answer gets gone_at; a ticket
 // on page two stays; a read that fails on page two changes no row; the third failed read raises the card on every
 // watching project and the next good read clears it; with nobody watching no fetch is made, the key file is not
-// opened, and every open row gets gone_at. Plus the linear_watch value check and assignerOf's cases.
+// opened, and every open row gets gone_at; a project whose ticket_watch_events lacks `assigned` is not watched. Plus
+// assignerOf's cases. The ticket_watch values themselves: ticket-watch-config.test.ts.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -11,19 +12,19 @@ import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
 import { importConfig } from "../../bin/loop/db/import-config.ts";
 import { alertId } from "../../bin/loop/core/actuator.ts";
 import { onTestEnd, tempRoot } from "./temp-roots.ts";
-import { assignerOf, cutBytes, EPISODE, KIND, linearWatchObserver, parseTeams } from "../../bin/loop/observers/linear-watch.ts";
+import { assignerOf, cutBytes, EPISODE, KIND, linearWatchObserver } from "../../bin/loop/observers/linear-watch.ts";
 import { ASSIGNED, linear, type WatchedIssue } from "../../bin/tracker/linear.ts";
-import { limitValueProblem } from "../../bin/lib/operator.ts";
 import type { TickCtx } from "../../bin/loop/core/plugins.ts";
 
 const KEY = "lin_api_testkeyBBBBBBBBBBBBBBBBBBBBBBBB";
 const T = 1_800_000_000;
 const ME = { id: "u-me", name: "Me Myself" }, JAN = { id: "u-jan", name: "Jan Colleague" };
-const found = { s: process.env.DS_LOOP_LINEAR_S, w: process.env.DS_LIMIT_LINEAR_WATCH };
-beforeAll(() => { process.env.DS_LOOP_LINEAR_S = "600"; delete process.env.DS_LIMIT_LINEAR_WATCH; });
+const found = { s: process.env.DS_LOOP_LINEAR_S, w: process.env.DS_LIMIT_TICKET_WATCH, e: process.env.DS_LIMIT_TICKET_WATCH_EVENTS };
+beforeAll(() => { process.env.DS_LOOP_LINEAR_S = "600"; delete process.env.DS_LIMIT_TICKET_WATCH; delete process.env.DS_LIMIT_TICKET_WATCH_EVENTS; });
 afterAll(() => {
   if (found.s === undefined) delete process.env.DS_LOOP_LINEAR_S; else process.env.DS_LOOP_LINEAR_S = found.s;
-  if (found.w === undefined) delete process.env.DS_LIMIT_LINEAR_WATCH; else process.env.DS_LIMIT_LINEAR_WATCH = found.w;
+  if (found.w === undefined) delete process.env.DS_LIMIT_TICKET_WATCH; else process.env.DS_LIMIT_TICKET_WATCH = found.w;
+  if (found.e === undefined) delete process.env.DS_LIMIT_TICKET_WATCH_EVENTS; else process.env.DS_LIMIT_TICKET_WATCH_EVENTS = found.e;
 });
 
 function root(projects = ["pa", "pb"]): Store {
@@ -35,7 +36,7 @@ function root(projects = ["pa", "pb"]): Store {
   for (const p of projects) s.upsert("projects", { label: p }, { observed_at: T });
   return s;
 }
-const watch = (s: Store, project: string, value: string) => s.upsert("config", { project, file: "limits.conf", key: "linear_watch" }, { value, observed_at: T });
+const watch = (s: Store, project: string, value: string) => s.upsert("config", { project, file: "limits.conf", key: "ticket_watch" }, { value, observed_at: T });
 function keyFile(mode = 0o600): string {
   const file = join(tempRoot("zzlinear-key-"), "linear-key");
   writeFileSync(file, `${KEY}\n`); chmodSync(file, mode);
@@ -78,7 +79,7 @@ function rig(s: Store, answers: (() => unknown)[], file = keyFile()) {
 describe("the read", () => {
   test("a colleague's assignment is by_other with their name; a self-assignment is not; the key only in the header", async () => {
     const s = root();
-    watch(s, "pa", "PRD");
+    watch(s, "pa", "linear:PRD");
     const { sent, run } = rig(s, [() => page([
       node("PRD-1", { history: [{ at: T - 100, actor: JAN, to: ME.id }] }),
       node("PRD-2", { history: [{ at: T - 100, actor: ME, to: ME.id }], creator: JAN }),
@@ -99,7 +100,7 @@ describe("the read", () => {
 
   test("teams of every project together, one read per DS_LOOP_LINEAR_S", async () => {
     const s = root();
-    watch(s, "pa", "PRD"); watch(s, "pb", "ops,PRD");
+    watch(s, "pa", "linear:PRD"); watch(s, "pb", "linear:ops,PRD");
     const { sent, run } = rig(s, [() => page([]), () => page([])]);
     await run(T);
     expect(sent[0].variables.teams).toEqual(["OPS", "PRD"]);
@@ -111,7 +112,7 @@ describe("the read", () => {
 
   test("a ticket missing from the next answer gets gone_at, and loses it when it comes back with first_seen_at kept", async () => {
     const s = root();
-    watch(s, "pa", "PRD");
+    watch(s, "pa", "linear:PRD");
     const a = node("PRD-1", { history: [{ at: T - 100, actor: JAN, to: ME.id }] });
     const { run } = rig(s, [() => page([a]), () => page([]), () => page([a])]);
     await run(T);
@@ -123,7 +124,7 @@ describe("the read", () => {
 
   test("two pages: the ticket on page two stays; a read failing on page two changes no row", async () => {
     const s = root();
-    watch(s, "pa", "PRD");
+    watch(s, "pa", "linear:PRD");
     const one = node("PRD-1", { history: [{ at: T - 100, actor: JAN, to: ME.id }] }), two = node("PRD-2", { history: [{ at: T - 50, actor: JAN, to: ME.id }] });
     const { sent, run } = rig(s, [
       () => page([one], "cur-1"), () => page([two]),
@@ -144,7 +145,7 @@ describe("the read", () => {
 
   test("three failed reads raise the card on each watching project; the next good read clears it", async () => {
     const s = root(["pa", "pb", "pc"]);
-    watch(s, "pa", "PRD"); watch(s, "pb", "OPS");
+    watch(s, "pa", "linear:PRD"); watch(s, "pb", "linear:OPS");
     const a = node("PRD-1", { history: [{ at: T - 100, actor: JAN, to: ME.id }] });
     const fail = () => ({ errors: [{ message: "Authentication required" }] });
     const { run } = rig(s, [() => page([a]), fail, fail, fail, fail, () => page([a])]);
@@ -173,7 +174,7 @@ describe("the read", () => {
 
   test("a key file others can read is a failed read whose card names the file and the docs", async () => {
     const s = root();
-    watch(s, "pa", "PRD");
+    watch(s, "pa", "linear:PRD");
     const file = keyFile(0o644);
     const { sent, run } = rig(s, [], file);
     for (let i = 0; i < 3; i++) await run(T + 600 * i);
@@ -193,6 +194,15 @@ describe("the read", () => {
     expect(sent).toHaveLength(0);
     expect(rows(s).map((r) => [r.ticket, r.gone_at])).toEqual([["PRD-1", T + 60], ["PRD-2", T - 10]]);
     expect(s.db.query("SELECT COUNT(*) AS n FROM events WHERE kind LIKE 'linear_watch_%'").get()).toEqual({ n: 0 });
+  });
+
+  test("a project whose ticket_watch_events lacks assigned is not watched for assignments", async () => {
+    const s = root();
+    watch(s, "pa", "linear:PRD");
+    s.upsert("config", { project: "pa", file: "limits.conf", key: "ticket_watch_events" }, { value: "comments,mentions", observed_at: T });
+    const { sent, run } = rig(s, [], join(tempRoot("zzlinear-nokey-"), "absent"));
+    await run(T + 60);
+    expect(sent).toHaveLength(0);
   });
 });
 
@@ -223,15 +233,6 @@ describe("who assigned it", () => {
 });
 
 describe("values", () => {
-  test("linear_watch: team keys, comma-separated, or -", () => {
-    expect(limitValueProblem("linear_watch", "PRD")).toBe("");
-    expect(limitValueProblem("linear_watch", "PRD,OPS")).toBe("");
-    expect(limitValueProblem("linear_watch", "-")).toBe("");
-    expect(limitValueProblem("linear_watch", "two words")).toContain("linear_watch");
-    expect(limitValueProblem("linear_watch", "PRD,")).toContain("linear_watch");
-    expect(parseTeams("prd, OPS,prd")).toEqual(["PRD", "OPS"]);
-    expect(parseTeams("-")).toEqual([]);
-  });
   test("a description is cut to 8 KiB without breaking a character", () => {
     const cut = cutBytes("é".repeat(5000));
     expect(Buffer.byteLength(cut)).toBe(8192);

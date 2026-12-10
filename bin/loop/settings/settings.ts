@@ -22,6 +22,7 @@ import { confRows, confText } from "../db/import-config.ts";
 import { limitEnv } from "./limits.ts";
 import { hostLine, isHostKey, SELF } from "../../lib/host-settings.ts";
 import { FOCUS_KEY, focusProblem, NO_FOCUS } from "../squad/focus.ts";
+import { retireLinearWatch } from "../squad/ticket-watch-config.ts";
 import { studioBackend } from "../squad/studio.ts";
 import { levelOf, PROJECT_PATTERN, ROLES, shippedRules, skillRuleProblem } from "./skills.ts";
 import { RETURNS } from "./roster.ts";
@@ -268,6 +269,11 @@ export function reset(store: Store, project: string, file: string, key: string |
   return done(store, project, store.tx(() => rowsOf(store, project, f).map((r) => write(store, project, f, r.key, null, null, actor, at)).filter((c): c is Change => c !== null)));
 }
 
+// The rows of one file of an export's text, a retired key written as today's (ticket-watch U1,
+// retireLinearWatch), so an old export imports, previews and copies as migration 0076 left the stored rows.
+const textRows = (project: string, f: ImportFile, text: string, at: number) =>
+  f === "limits.conf" ? retireLinearWatch(confText(project, f, text, at)) : confText(project, f, text, at);
+
 // A project's rows of one file replaced by the rows of a conf text, unchecked (the values were already
 // in force): the cut-over's import and `ds config import`. A row the text lacks goes. With `record`, a
 // key the text keeps as it is still gets one history row by `actor` (the migration's "imported" mark),
@@ -275,7 +281,7 @@ export function reset(store: Store, project: string, file: string, key: string |
 export function importText(store: Store, project: string, file: string, text: string, actor: string, o: Opts & { record?: boolean } = {}): Change[] {
   checkProject(project);
   const f = checkImportFile(file), at = o.now ?? clock();
-  const want = new Map(confText(project, f, text, at).map((r) => [String(r.key.key), { value: String(r.set.value ?? ""), comment: (r.set.comment as string | null) ?? null }]));
+  const want = new Map(textRows(project, f, text, at).map((r) => [String(r.key.key), { value: String(r.set.value ?? ""), comment: (r.set.comment as string | null) ?? null }]));
   return done(store, project, store.tx(() => {
     const out: Change[] = [];
     for (const r of rowsOf(store, project, f)) if (!want.has(r.key)) out.push(...one(write(store, project, f, r.key, null, null, actor, at)));
@@ -299,7 +305,7 @@ export function importText(store: Store, project: string, file: string, text: st
 export function previewText(store: Store, project: string, file: string, text: string, o: Opts = {}): Change[] {
   checkProject(project);
   const f = checkImportFile(file);
-  const want = new Map(confText(project, f, text, o.now ?? clock()).map((r) => [String(r.key.key), String(r.set.value ?? "")]));
+  const want = new Map(textRows(project, f, text, o.now ?? clock()).map((r) => [String(r.key.key), String(r.set.value ?? "")]));
   const out: Change[] = [];
   for (const r of rowsOf(store, project, f)) if (!want.has(r.key)) out.push({ project, file: f, key: r.key, old: r.value, new: null });
   for (const [key, value] of want) {
@@ -405,7 +411,7 @@ export function writeExport(store: Store, project: string): string {
 // target as `set` would store it, and only the picked rows are written.
 
 // Keys that fit one project only: planned as `skip: project-specific`, unpicked, but can be picked.
-export const PROJECT_SPECIFIC_LIMITS = ["ticket_url", "ticket_required", "tracker", "tracker_assignee", "linear_watch", "worktree_provider", "auto_merge", "expected_checks", "focus_squad", "review_risk_paths", "cleanup_tmp_globs", "cleanup_trim_globs", "cleanup_on_close", "disk_watch_paths", "feedback_repo"] as const;
+export const PROJECT_SPECIFIC_LIMITS = ["ticket_url", "ticket_required", "tracker", "tracker_assignee", "ticket_watch", "ticket_watch_events", "worktree_provider", "auto_merge", "expected_checks", "focus_squad", "review_risk_paths", "cleanup_tmp_globs", "cleanup_trim_globs", "cleanup_on_close", "disk_watch_paths", "feedback_repo"] as const;
 // limits.conf keys the board never writes (a command the loop runs, absolute paths it clears; board-data's
 // FILE_ONLY_LIMITS): a board plan skips them as `shell only`, and only the shell imports them.
 export const SHELL_ONLY_LIMITS = ["cleanup_tmp_globs", "cleanup_trim_globs", "cleanup_on_close", "disk_watch_paths", "feedback_repo"] as const;
@@ -463,7 +469,7 @@ function sourceRows(store: Store, target: string, src: ImportSource): { files: M
     return { files, full: new Set(IMPORT_FILES) };
   }
   const parsed = checkExportText(src.text);
-  for (const f of IMPORT_FILES) files.set(f, confText(target, f, parsed.files[f] ?? "", 0).map((r) => ({ key: String(r.key.key), value: String(r.set.value ?? ""), comment: (r.set.comment as string | null) ?? null })));
+  for (const f of IMPORT_FILES) files.set(f, textRows(target, f, parsed.files[f] ?? "", 0).map((r) => ({ key: String(r.key.key), value: String(r.set.value ?? ""), comment: (r.set.comment as string | null) ?? null })));
   const full = new Set<ImportFile>(SETTINGS_FILES);
   if (parsed.header || parsed.files["skills.conf"] !== undefined) full.add("skills.conf");
   return { files, full };

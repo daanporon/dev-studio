@@ -28,6 +28,7 @@ import { isTestProject } from "../loop/settings/projects.ts";
 import { debriefTopic } from "./card-place.ts";
 import { openProposal, sameRepo, placeAlert, questionsCount, proposalsListed, shownStatus, doneWaits, shortTitle, isPlanApproval, prNumber } from "./needs-rules.ts";
 import { startingProposal } from "../loop/squad/proposals.ts";
+import { EVENTS_HINT, WATCH_HINT } from "../loop/squad/ticket-watch-config.ts";
 import { LINEAR_NAME, listedProjectProposals, proposerName } from "../loop/squad/project-proposals.ts";
 import { githubView, githubLine, budgetCard, dropLeadMergeCopies } from "./github-view.ts";
 import { squadDoc } from "../loop/db/export-json.ts";
@@ -3278,7 +3279,7 @@ export const LIMIT_GROUPS: { name: string; slug: string; keys?: string[]; prefix
   { name: "Agents & nudges", slug: "agents", keys: ["quiet_nudge_min", "long_step_min", "max_builders", "max_light_builders", "light_lane_cpu_h", "focus_squad", "unblock_first", "seats", "builder_host_brake", "worktree_provider", "restart_rss_gb", "crash_window_min", "unit_token_x", "unit_spend_max", "unit_spend_stop_x", "stale_min", "prompt_wait_min", "gone_min", "stale_lead_min", "stale_alert_min", "chat_quiet_s", "chat_queue_min", "chat_files_keep_d", "msg_chase_min", "msg_reply_alert_min", "debrief", "archive_debrief_min", "notes_cap"] },
   { name: "PRs & merging", slug: "prs", keys: ["expected_checks", "auto_merge", "base_update", "github_budget_share", "pr_stale_min", "stale_repoke_min", "required_wait_min", "red_repoke_min", "thinker_threads", "thinker_rule_min"] },
   { name: "Review", slug: "review", prefixes: ["review_"] },
-  { name: "Board & machine", slug: "board", keys: ["link_listen", "board_https", "host_grace_min", "ticket_url", "ticket_required", "tracker", "tracker_assignee", "linear_watch", "update_run_max_min", "board_stale_ticks", "flow_stuck_floor_min", "flow_quiet_min", "needs_grace_min", "refusal_needs_min", "loop_stall_banner_n", "loop_stall_banner_min", "tick_alarm_ms", "tick_alarm_windows", "expose_down_min", "expose_stop_s", "expose_warn_min"], prefixes: ["machine_", "link_"] },
+  { name: "Board & machine", slug: "board", keys: ["link_listen", "board_https", "host_grace_min", "ticket_url", "ticket_required", "tracker", "tracker_assignee", "ticket_watch", "ticket_watch_events", "update_run_max_min", "board_stale_ticks", "flow_stuck_floor_min", "flow_quiet_min", "needs_grace_min", "refusal_needs_min", "loop_stall_banner_n", "loop_stall_banner_min", "tick_alarm_ms", "tick_alarm_windows", "expose_down_min", "expose_stop_s", "expose_warn_min"], prefixes: ["machine_", "link_"] },
   { name: "Morning brief", slug: "brief", prefixes: ["briefing_"] },
   { name: "Host tidy", slug: "tidy", keys: ["host_tidy"], prefixes: ["cleanup_", "disk_"] },
   { name: "Feedback", slug: "feedback", keys: ["feedback"], prefixes: ["feedback_"] },
@@ -3323,15 +3324,16 @@ export function limitsJson(project: string, root = stateRoot()) {
       const key = String(d.key), env = LIMIT_ENV[key] ?? "DS_LIMIT_" + key.toUpperCase();
       const own = db.one("SELECT value FROM config WHERE project = ? AND file = 'limits.conf' AND key = ?", project, key);
       const fileOnly = FILE_ONLY_LIMITS.has(key);
-      // A file-only value is shown whole (a glob list may be space-separated); the rest keep their first token.
-      const first = (v: unknown) => fileOnly ? String(v ?? "").trim() : String(v ?? "").trim().split(/\s+/)[0] ?? "";
+      // A file-only value is shown whole (a glob list may be space-separated), and so is ticket_watch (one entry per
+      // provider); the rest keep their first token.
+      const first = (v: unknown) => fileOnly || key === "ticket_watch" ? String(v ?? "").trim() : String(v ?? "").trim().split(/\s+/)[0] ?? "";
       // U25, KTD16: a `[host]` key is main's own (env, main's override, the default); a project row of it stays, unread.
       const host = isHostKey(key), hl = host ? hostLine(db.s.db, SELF, key, env) : null;
       const [value, source] = hl ? [first(hl.value), hl.value === null ? "unset" : hl.source === "host" ? "host" : hl.source!]
         : process.env[env] ? [process.env[env]!, "env"]
         : first(own?.value) ? [first(own?.value), "override"] : first(d.value) ? [first(d.value), "default"] : ["", "unset"];
       const nowPerHost = host && first(own?.value) ? first(own?.value) : null;
-      const hint = key === "feedback_repo" ? `in use: ${feedbackRepo(db.s) ?? (feedbackOn(db.s, project) ? "none (the checkout's origin is not a GitHub repo)" : "none (Feedback is off)")}` : key === "ticket_url" ? "https://tracker.example/issue/{id}, or -" : key === "briefing_time" || key === "review_time" ? "off or HH:MM (24h), e.g. 08:30" : key === "briefing_days" || key === "review_days" ? "daily, mon-fri, or mon,wed,fri" : null;
+      const hint = key === "feedback_repo" ? `in use: ${feedbackRepo(db.s) ?? (feedbackOn(db.s, project) ? "none (the checkout's origin is not a GitHub repo)" : "none (Feedback is off)")}` : key === "ticket_url" ? "https://tracker.example/issue/{id}, or -" : key === "ticket_watch" ? WATCH_HINT : key === "ticket_watch_events" ? EVENTS_HINT : key === "briefing_time" || key === "review_time" ? "off or HH:MM (24h), e.g. 08:30" : key === "briefing_days" || key === "review_days" ? "daily, mon-fri, or mon,wed,fri" : null;
       const changed = source === "override" ? lastChange(db, project, "limits.conf", key) : source === "host" ? hostLastChange(db, SELF, key) : null;
       return { key, value, source, env, changed, hint, comment: String(d.comment ?? ""), allowed: allowedValues(key), fileOnly, host, nowPerHost, list: key === "expected_checks" || key === "review_risk_paths" || key === "review_skip_lenses", group: limitGroup(key) };
     });
