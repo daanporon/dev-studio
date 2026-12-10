@@ -426,6 +426,29 @@ eq "afk: off is 202"                 "$(post -H "$O" -H "$CT" -d "{\"project\":\
 ff
 eq "afk: board.json reads off again" "$(afkw '[.afk.on, .afk.until]' '[false,null]')" '[false,null]'
 
+# afk-review: Keep and Change on the "While you were away" list file an `afk-review` request each.
+VU="http://127.0.0.1:$PORT/api/afk-review"
+cat > "$TMP/decided.ts" <<'TS'
+const { open } = await import(`${process.env.ROOT}/bin/loop/core/store.ts`);
+const { recordDecision } = await import(`${process.env.ROOT}/bin/loop/squad/afk.ts`);
+const [db, project] = process.argv.slice(2);
+const s = open(db.replace(/\/loop\.db$/, ""));
+for (const question of ["q-keep", "q-change"])
+  recordDecision(s, { project, squad: "zzsq", question, seq: null, asker: "thinker", risk: "medium", why: "a test" }, 1_800_000_000);
+s.close();
+TS
+ROOT="$ROOT" bun "$TMP/decided.ts" "$DBR/loop.db" "$LBL"
+rev(){ post -H "$O" -H "$CT" -d "{\"project\":\"$LBL\",\"squad\":\"zzsq\",$1}" "$VU"; }
+eq "afk-review: a change with no text is 400" "$(rev '"id":"q-change","verdict":"change"')" "400"
+eq "afk-review: an unknown decision is 404"   "$(rev '"id":"q-none","verdict":"keep"')" "404"
+eq "afk-review: a foreign Origin is 403"      "$(post -H 'Origin: http://evil.example' -H "$CT" -d '{}' "$VU")" "403"
+eq "afk-review: keep is 202"                  "$(rev '"id":"q-keep","verdict":"keep"')" "202"
+eq "afk-review: change is 202"                "$(rev '"id":"q-change","verdict":"change","text":"use the careful way"')" "202"
+ff
+eq "afk-review: both verdicts are recorded" \
+  "$(dbq "SELECT question, verdict, verdict_text, verdict_by FROM afk_decisions ORDER BY question" | jq -c 'map([.question, .verdict, .verdict_text, .verdict_by])')" \
+  '[["q-change","change","use the careful way","board"],["q-keep","keep",null,"board"]]'
+
 SQSUM="$(cat "$DS_STATE_ROOT/$LBL/squads"/*.json | cksum)"
 # /api/limits (B6): GET lists every key; POST files a `limits` request, and the loop sets/drops it
 # through limits.sh (only <state root>/<label>/limits.conf changes, never squad state).

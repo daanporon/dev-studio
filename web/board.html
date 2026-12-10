@@ -70,6 +70,7 @@ a.btn{text-decoration:none;color:inherit} .btn{border:1px solid var(--line);back
 .btn.red{background:var(--red);border-color:var(--red);color:#1d0b09;font-weight:600} .btn.blue{background:var(--blue);border-color:var(--blue);color:#0a1424;font-weight:600}
 .btn.sm{padding:3px 9px;font-size:12px}
 .afk-btn.on{background:var(--blue-bg);border-color:var(--blue);color:var(--blue)} .afk-line .t{overflow-wrap:anywhere}
+.aw-squad>h3{margin:4px 0 0;font-size:15px} .aw-sec{margin-top:8px} .aw-sec h4{margin:0 0 4px;font:11px var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--mut)} .aw-item{padding:8px 0;border-top:1px solid var(--line);font-size:13px;line-height:1.5;overflow-wrap:anywhere} .aw-title{font-weight:600} .aw-ask{display:block;width:100%;text-align:left;background:transparent;border-width:1px 0 0;border-radius:0;color:var(--fg);cursor:pointer} .aw-risk{font:11px var(--mono);border:1px solid var(--line);border-radius:4px;padding:0 5px;color:var(--mut)} .aw-risk.medium{color:var(--amber);border-color:var(--amber)} .aw-held{color:var(--amber)} .aw-done{color:var(--mut);font-style:italic} .aw-acts,.aw-change{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px} .aw-change input{flex:1 1 200px;min-width:0;font:inherit;color:var(--fg);background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:6px 8px} @media (max-width:600px){.aw-acts .btn,.aw-change .btn,.aw-change input{min-height:44px} .aw-ask{min-height:44px}}
 .afk-spans,.afk-field{display:flex;flex-direction:column;gap:4px} .afk-spans label{display:flex;align-items:center;gap:8px;min-height:32px;cursor:pointer} .afk-field{margin-top:12px} .afk-field input,.afk-field textarea{width:100%;box-sizing:border-box;font:inherit;color:var(--fg);background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
 @media (max-width:600px){.bhdr>.meta:has(~.afk-btn){flex:1 1 calc(100% - 48px);min-width:0} .bhdr>.btn.afk-btn{order:2} .afk-spans label{min-height:44px} .afk-field input{min-height:44px}}
 h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px}
@@ -719,10 +720,69 @@ function AfkDialog({ project, afk, toast, onClose }) {
   </${Dialog}>`;
 }
 // The line above the tiles while AFK is on.
-function AfkLine({ project, afk, toast }) {
+function AfkLine({ project, afk, toast, onList }) {
   const [busy, setBusy] = useState(false);
   return html`<div class="banner info afk-line" role="status"><div class="t"><b>You are AFK ${afk.until == null ? "since " + afkWhen(afk.since) + ", until you are back" : "until " + afkWhen(afk.until)}.</b>${afk.note && html` <span class="afk-said">${afk.note}</span>`}</div>
+    ${onList && html`<button class="btn sm afk-list" onClick=${onList}>What happened</button>`}
     <button class="btn sm afk-back" disabled=${busy} onClick=${async () => { setBusy(true); await setAfk({ project, on: false }, toast); setBusy(false); }}>I'm back</button></div>`;
+}
+
+// "While you were away" (GET board.json `away`, bin/board/away-view.ts): the row it has in Needs you, and the list
+// behind it. A Keep or Change goes through POST api/afk-review; the loop records it as `ds afk keep|change` do.
+const awayLine = (a) => {
+  const open = a.decisions.filter((d) => d.verdict == null), held = open.filter((d) => d.held.length).length;
+  return open.length + (open.length === 1 ? " decision" : " decisions") + " to keep or change" + (held ? " · " + held + (held === 1 ? " holds a merge" : " hold a merge") : "");
+};
+function AwayDialog({ away, waiting, squadName, slugFor, toast, onOpen, onClose }) {
+  const [busy, setBusy] = useState(false);
+  const [changing, setChanging] = useState("");   // the decision whose line of text is being typed
+  const [text, setText] = useState("");
+  const key = (d) => d.squad + "/" + d.id;
+  const review = async (d, verdict, words) => {
+    const why = await refusal(await post("api/afk-review", { project: away.project, squad: d.squad, id: d.id, verdict, ...(words ? { text: words } : {}) }));
+    if (why) throw new Error(why);
+  };
+  const run = async (list, verdict, words) => {
+    setBusy(true);
+    try { await Promise.all(list.map((d) => review(d, verdict, words))); setChanging(""); setText(""); }
+    catch (e) { sayFor(toast)("Not recorded: " + (e.message || e)); }
+    setBusy(false);
+  };
+  const open = away.decisions.filter((d) => d.verdict == null);
+  const decision = (d) => html`<div key=${key(d)} class="aw-item aw-decided">
+    <div class="aw-title"><span class=${"aw-risk " + d.risk}>${d.risk}</span> ${linkedQ(mdPlain(d.title), slugFor(d.squad))}${!away.long && html`<span class="mut"> · ${squadName(d.squad)}</span>`}</div>
+    <div>Picked: <b>${d.picked}</b></div>
+    <div class="mut">Why ${d.risk}: ${linkedQ(mdPlain(d.why), slugFor(d.squad))}</div>
+    <div class=${d.held.length ? "aw-held" : "mut"}>${d.held.length ? "A merge waits on this: " + d.held.join(", ") : "No merge waits on this"}</div>
+    ${d.verdict === "keep" ? html`<div class="aw-done">Kept</div>`
+      : d.verdict === "change" ? html`<div class="aw-done">Changed: ${d.verdict_text}${d.settled ? " (reworked)" : ""}</div>`
+      : changing === key(d) ? html`<form class="aw-change" onSubmit=${(e) => { e.preventDefault(); run([d], "change", text.trim()); }}>
+          <input type="text" required maxLength="2000" aria-label="What to do instead" placeholder="What to do instead" value=${text} onInput=${(e) => setText(e.currentTarget.value)} />
+          <button type="submit" class="btn sm pri" disabled=${busy || !text.trim()}>Send</button>
+          <button type="button" class="btn sm" onClick=${() => setChanging("")}>Cancel</button></form>`
+      : html`<div class="aw-acts"><button class="btn sm aw-keep" disabled=${busy} onClick=${() => run([d], "keep")}>Keep</button>
+          <button class="btn sm aw-edit" disabled=${busy} onClick=${() => { setChanging(key(d)); setText(""); }}>Change</button></div>`}
+  </div>`;
+  const askSquad = (n) => n["card_squad"] || n.squad;   // a Studio card names the squad it is about
+  const group = (squad) => {
+    const mine = (list, of) => (squad == null ? list : list.filter((x) => of(x) === squad));
+    const asks = mine(waiting, askSquad), made = mine(away.decisions, (d) => d.squad);
+    const merged = mine(away.merged, (m) => m.squad), wrong = mine(away.wrong, (w) => w.squad);
+    const named = (x) => (away.long ? "" : squadName(x.squad) + " · ");
+    return html`${asks.length > 0 && html`<section class="aw-sec aw-waits"><h4>Waits for you</h4>${asks.map((n) => html`<button type="button" key=${nkey(n)} class="aw-item aw-ask" onClick=${() => onOpen(n)}>${mdPlain(n.title)}${!away.long && html`<span class="mut"> · ${sqName(n)}</span>`}</button>`)}</section>`}
+      ${made.length > 0 && html`<section class="aw-sec aw-made"><h4>Decided for you</h4>${made.map(decision)}</section>`}
+      ${merged.length > 0 && html`<section class="aw-sec aw-merged"><h4>Merged</h4>${merged.map((m) => html`<div key=${m.squad + "/" + m.unit} class="aw-item">${named(m)}${m.unit}${m.pr && html` ${linkedQ("#" + m.pr, slugFor(m.squad))}`}</div>`)}</section>`}
+      ${wrong.length > 0 && html`<section class="aw-sec aw-wrong"><h4>Went wrong</h4>${wrong.map((w, i) => html`<div key=${i} class="aw-item">${w.squad && named(w)}${w.what}${w.recovered && html` <span class="aw-done">recovered</span>`}</div>`)}</section>`}`;
+  };
+  const squads = away.long ? [...new Set([...waiting.map(askSquad), ...away.decisions.map((d) => d.squad), ...away.merged.map((m) => m.squad), ...away.wrong.map((w) => w.squad)])] : [null];
+  const empty = !waiting.length && !away.decisions.length && !away.merged.length && !away.wrong.length;
+  return html`<${Dialog} id="away" label="While you were away" width="640px" title=${html`<span>While you were away · ${away.project}</span>`} closeTitle="Close" esc=${!changing} onClose=${onClose}>
+    <div class="qbody">
+      ${empty && html`<p class="mut">Nothing yet.</p>`}
+      ${squads.map((sq) => (sq == null ? html`<div key="all">${group(null)}</div>` : html`<div key=${sq} class="aw-squad"><h3>${squadName(sq)}</h3>${group(sq)}</div>`))}
+    </div>
+    ${open.length > 0 && html`<div class="qfoot"><span class="sp"></span><button class="btn pri aw-all" disabled=${busy} onClick=${() => run(open, "keep")}>Keep all (${open.length})</button></div>`}
+  </${Dialog}>`;
 }
 
 const store = {
@@ -6583,6 +6643,7 @@ function App() {
   // The Flow card's unit details window: the squad and unit are looked up in the live board on every render.
   const [feedbackOpen, setFeedbackOpen] = useState(false);   // the header Feedback panel
   const [afkOpen, setAfkOpen] = useState(false);
+  const [awayAt, setAwayAt] = useState("");       // the project whose "While you were away" list is open
   // The board's one chat ({project, topic, wt, label, qid?}): every "Chat with…" opens it through openChat, so it outlives
   // the card, unit view or squad row that opened it; opening another replaces it. `n` goes up on every open, so the
   // panel's key always changes and it remounts on the new member. bumpSeen re-renders the header Studio button's dot.
@@ -6621,6 +6682,11 @@ function App() {
 
   // The Needs-you items still to show: one acted on (answered, marked read, close accepted) is gone at once.
   const needsShown = data.needs_you.filter((n) => !cardGone(n));
+  // One row per project that is back and still owes a Keep or Change; it counts like any other Needs-you item.
+  const awayRows = (data.away || []).filter((a) => !a.on && a.open > 0);
+  const awayList = (data.away || []).find((a) => a.project === awayAt);
+  const awaySquad = (project) => (topic) => (topic === "_studio" ? "Studio" : nameOf(project, topic));
+  const awaySlug = (project) => (topic) => ((data.squads || []).find((s) => s.label === project && s.topic === topic) || {}).repo_slug;
   const newAnswers = seenN != null ? seenN : data.new_answers || 0;
   const say = sayFor(setToast);
   // Open an item's debrief window: the archived squad's debrief (a debrief card) or the done squad's own; `card` is
@@ -6737,10 +6803,10 @@ function App() {
     ${stale && html`<div class="banner err reloadbar" role="status"><span>⚠</span><div class="t"><b>The board page was updated.</b> Reload to get the new version.</div><button class="btn sm" onClick=${() => location.reload()}>Reload</button></div>`}
 
 
-    ${data.afk && data.afk.on && html`<${AfkLine} project=${data.project} afk=${data.afk} toast=${setToast} />`}
+    ${data.afk && data.afk.on && html`<${AfkLine} project=${data.project} afk=${data.afk} toast=${setToast} onList=${() => setAwayAt(data.project)} />`}
 
     <div class="tiles">
-      <${Tile} label="Needs you" value=${H.needs || 0} level=${(H.needs || 0) === 0 ? "" : H.blocking > 0 ? "crit" : "warn"} on=${needsShown.length > 0 ? () => document.getElementById("needs").scrollIntoView({ behavior: "smooth", block: "start" }) : undefined} title="Jump to the questions that need you"
+      <${Tile} label="Needs you" value=${(H.needs || 0) + awayRows.length} level=${(H.needs || 0) + awayRows.length === 0 ? "" : H.blocking > 0 ? "crit" : "warn"} on=${needsShown.length + awayRows.length > 0 ? () => document.getElementById("needs").scrollIntoView({ behavior: "smooth", block: "start" }) : undefined} title="Jump to the questions that need you"
         detail=${H.quiet > 0 ? html`<span class="red">${H.quiet} Leads stuck</span>` : (H.blocking > 0 ? H.blocking + " blocking" : "")} />
       <${Tile} label="Builders" value=${H.builders_total != null ? buildersValue(H) : FT ? FT.builders : H.builders_working || 0} level=${H.brake && H.brake.holding ? "crit" : H.brake && H.brake.on ? "warn" : FT && FT.stuckBuilding > 0 ? "warn" : ""} on=${FT ? () => openFlow("building") : undefined} title=${(FT ? "Open the Flow at Building" : "Builders working") + (H.builders_total != null ? ". " + buildersTip(H, FT ? FT.builders : null) : "")}
         detail=${H.builders_total != null ? (H.brake && H.brake.holding ? "⛔ host brake · " : "") + [buildersDetail(H)].concat(sideParts(H)).join(" · ") + (FT ? " · " + FT.stuckBuilding + " stuck" : "") : H.builders_light_of > 0 ? "normal " + H.builders_normal + "/" + H.builders_of + " · light " + H.builders_light + "/" + H.builders_light_of + (FT ? " · " + FT.stuckBuilding + " stuck" : "") : FT ? FT.stuckBuilding + " stuck" : H.builders_of_kind === "max" ? "of " + H.builders_of + " max" : "of " + H.builders_of + " ready units"} />
@@ -6762,8 +6828,11 @@ function App() {
 
     ${data.live_waiting.length > 0 && html`<div class="live-list">Waiting for input, not yet enqueued (poke the Lead): ${data.live_waiting.join(", ")}</div>`}
 
-    ${(needsShown.length > 0 || (data.loop_notes || []).length > 0) && html`<h2 id="needs" style=${{ marginTop: 0 }}>Needs you<small>${needsShown.length > 0 ? "blocking first, then oldest — click one to answer" : "nothing needs you"}</small></h2>`}
-    ${needsShown.length > 0 && html`<div class="qlist">${needsShown.map((n) => {
+    ${(needsShown.length + awayRows.length > 0 || (data.loop_notes || []).length > 0) && html`<h2 id="needs" style=${{ marginTop: 0 }}>Needs you<small>${needsShown.length + awayRows.length > 0 ? "blocking first, then oldest — click one to answer" : "nothing needs you"}</small></h2>`}
+    ${needsShown.length + awayRows.length > 0 && html`<div class="qlist">${awayRows.map((a) => html`<div key=${"away/" + a.project} class="qnote aw-row" onClick=${() => setAwayAt(a.project)}>
+        <div class="l1"><span class="sq">${a.project}</span><span class="sp"></span><button class="btn sm" onClick=${(e) => { e.stopPropagation(); setAwayAt(a.project); }}>Open</button></div>
+        <div class="l2">While you were away</div>
+        <div class="lndet">${awayLine(a)}</div></div>`)}${needsShown.map((n) => {
       // U10: every Needs-you item is one block shape: who · age and the buttons, the title, the text.
       const brief = /^brief-/.test(n.id || "");
       const debrief = !!n.debrief; // debrief-on-archive U2: the archived squad's final debrief
@@ -6883,6 +6952,8 @@ function App() {
       covered=${!!((lifted.ask && ask) || (startLifted && proposed) || (lifted.start && startOpen) || (lifted.questions && questionsAt))} />`}
     ${questionsAt && html`<${QuestionsOverlay} lift=${lifted.questions} at=${questionsAt} squads=${data.squads || []} projects=${data.projects || []} onClose=${() => setQuestions(null)} onFilter=${(o) => setQuestions(o)} />`}
     ${askAt && html`<${AskDialog} at=${askAt} squads=${data.squads || []} toast=${setToast} onClose=${() => setAskAt(null)} />`}
+    ${awayAt && html`<${AwayDialog} away=${awayList || { project: awayAt, long: false, decisions: [], merged: [], wrong: [] }} waiting=${needsShown.filter((n) => n.label === awayAt)}
+      squadName=${awaySquad(awayAt)} slugFor=${awaySlug(awayAt)} toast=${setToast} onOpen=${(n) => { setAwayAt(""); openNeed(n); }} onClose=${() => setAwayAt("")} />`}
     ${afkOpen && data.afk && html`<${AfkDialog} project=${data.project} afk=${data.afk} toast=${setToast} onClose=${() => setAfkOpen(false)} />`}
     ${feedbackOpen && html`<${FeedbackPanel} summary=${data.feedback} project=${data.project} toast=${setToast} onClose=${() => setFeedbackOpen(false)} />`}
     ${settingsOpen && data.project && html`<${Settings} notify=${notify} project=${data.project} projects=${data.projects} accounts=${data.accounts || []} folderOnly=${data.account_folders || []} adds=${data.account_adds || []} kinds=${data.account_kinds || []} hosts=${data.account_hosts || []} doctor=${data.doctor} canRemove=${data.project_controls} removing=${removing} onRemove=${() => { if (dropSettings()) setRemoveOpen(true); }} at=${settingsAt} onSection=${setSection} toast=${setToast} onShow=${(p, t) => { if (dropSettings()) show(p, t); }} onClose=${closeSettings} dirtyRef=${settingsDirty} tabRef=${settingsTabEdits} />`}

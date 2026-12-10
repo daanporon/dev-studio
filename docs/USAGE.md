@@ -1001,6 +1001,14 @@ or, naming neither (or a document that is no unit's plan), every unit of its squ
 always. `ds afk your-app` lists the held units (`merge held: <squad>/<unit> — waits on <id> …`). Low decisions, and
 `lfg` squads, merge as today; a merge GitHub had already armed before the decision is not taken back.
 
+**The list for when you are back.** Once AFK is off, a **While you were away** row sits under **Needs you** until every
+decision has a Keep or a Change. It opens a list: what waits for you, what was decided (the question, what was picked,
+the risk and why, and the merges waiting on it; medium before low), what merged and what went wrong. **Keep** records a
+decision as fine, **Change** asks for a line of text that goes to the Thinker, and **Keep all** keeps every one still
+open. A spell of 24 hours or more is grouped per squad. Something that failed and was done after all shows as
+*recovered*. While AFK is on, **What happened** on the AFK line opens the same list. A spell that decided nothing leaves
+no row.
+
 ## Answer questions
 
 A squad's question is answered **at its Lead**: the Lead pings you (`ask-operator.sh`,
