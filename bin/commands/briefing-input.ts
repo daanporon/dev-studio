@@ -7,6 +7,7 @@
 // <agent>:<account>, never by label (accounts.tsv's label holds email addresses, KTD9), and any
 // email address left in free text is masked.
 import { readFileSync } from "node:fs";
+import { afkSpell, heldUnits } from "../loop/squad/afk.ts";
 import { now, openReadOnly, type Row, type Store } from "../loop/core/store.ts";
 import { parse } from "../loop/core/cli.ts";
 import { limitInt } from "../loop/settings/limits.ts";
@@ -229,7 +230,8 @@ export function collect(s: Store, w: Window): Facts {
     ...squadRows.filter((q) => proposalsListed(q.status)).flatMap((q) => proposalsOf(docOf(q)).map((p) => ({ squad: String(q.topic), topic: p.topic }))),
     ...listedProjectProposals(s.db, label).map((p) => ({ squad: "", topic: p.slug, by: proposerLabel(p.from) })),
   ];
-  const done = squadRows.filter((q) => doneWaits(q.status, q.want === "gone" && !String(q.want_result ?? "").startsWith("done") ? "archiving" : q.status, false)).map((q) => String(q.topic));
+  // afk-quieter: as on the board, a done squad is not a Needs-you item while the operator is away.
+  const done = afkSpell(s, label, now()) ? [] : squadRows.filter((q) => doneWaits(q.status, q.want === "gone" && !String(q.want_result ?? "").startsWith("done") ? "archiving" : q.status, false)).map((q) => String(q.topic));
   // A squad stored as waiting-on-you with nothing queued shows as running on the board: only `blocked` gets its own line.
   const needSquads = squadRows.filter((q) => shownStatus(String(q.status), questionItems(queueOf(q)).length) === "blocked").map((q) => ({ squad: String(q.topic), status: "blocked" }));
   const disabled = new Set((s.db.query("SELECT agent, account FROM accounts WHERE state = 'disabled'").all() as Row[]).map((r) => `${r.agent}:${r.account}`));
@@ -382,6 +384,9 @@ export function collect(s: Store, w: Window): Facts {
     if (before) restarts.set(String(e.squad), (restarts.get(String(e.squad)) ?? 0) + 1);
   }
 
+  // The board's held-merges row (afk-quieter), listed and counted here too.
+  const held = heldUnits(s, label).length;
+  if (held) alerts.push({ id: "held-merges", title: held === 1 ? "1 merge waits on you" : `${held} merges wait on you`, text: "You changed a decision and its Thinker has not settled it yet.", age: null, new: false, ref: undefined, place: "needs", card: undefined });
   return {
     label, date: w.date, since, until, ...(debriefOn(s, label) ? {} : { debrief_off: true }),
     needs: { count: questions.length + alerts.length + done.length, notes, proposals, done, questions, alerts, squads: needSquads, accounts },

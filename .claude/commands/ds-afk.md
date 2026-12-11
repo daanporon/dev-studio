@@ -13,7 +13,6 @@ says all projects (`$ARGUMENTS` starts with `all`), pass `all` in its place: it 
 - On: `~/.dev-studio/bin/ds afk <project> on`, with `--for`, `--until` (`back` = until the operator is back) and
   `--note` as the operator gave them. With neither time it lasts `afk_hours` (12).
 - Off: `~/.dev-studio/bin/ds afk <project> off`.
-- Keep or change what a Thinker decided while the operator was away: `~/.dev-studio/bin/ds afk keep <project> <squad> <id>`,
-  `~/.dev-studio/bin/ds afk change <project> <squad> <id> "<text>"` (`conventions/afk.md`).
+- Change what a Thinker decided while the operator was away (nothing needs a Keep): `~/.dev-studio/bin/ds afk change <project> <squad> <id> "<text>"` (`conventions/afk.md`).
 
 Only switch it on or off when the operator asks. A squad role is refused.

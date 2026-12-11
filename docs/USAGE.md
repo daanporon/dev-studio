@@ -961,10 +961,10 @@ bin/ds afk your-app on --until 08:00        # the next 08:00; or a date, 2026-12
 bin/ds afk your-app on --until 2026-12-14T09:00   # that day at 09:00, the host's time
 bin/ds afk your-app on --until tomorrow     # 09:00 tomorrow
 bin/ds afk your-app on --until back         # until you switch it off
-bin/ds afk your-app                         # is it on, until when, the note, and the merges held for your Keep
+bin/ds afk your-app                         # is it on, until when, the note, and the merges held on a change of yours
 bin/ds afk your-app off
 bin/ds afk all on --for 3d --note "on holiday"   # every project: the same end and note
-bin/ds afk all                              # one line per project, then the merges held for your Keep
+bin/ds afk all                              # one line per project, then the held merges
 bin/ds afk all off
 ```
 
@@ -995,33 +995,37 @@ low and medium ones and leaves the high ones for you. Pickers, permission prompt
 low or medium one it decides itself: the question is answered at once with its recommendation (via `afk`, in the
 board's question history) and the work goes on; nothing lands under **Needs you**. A high one waits on the board as
 always, and the work that rests on it waits too; its card (the question window, the chat's question card and `ds board`) shows a **Rated high risk** line with
-the reason. A Lead only asks high ones. Questions about a PR, pickers and permission
-prompts, and `lfg` squads, are not affected. When you are back, keep or change each decision:
+the reason. A Lead only asks high ones. A squad also does not ask what its approved plan or your earlier answers in it
+already settle: it acts and tells you (say "ask me again about X" to be asked again). While AFK is on, a done squad
+and the morning brief leave **Needs you** (its count and ping too) and wait under **What happened** in the AFK line;
+they are back under Needs you when AFK ends. Questions about a PR, pickers and permission
+prompts, and `lfg` squads, are not affected. When you are back, nothing needs a Keep; change what you want different:
 
 ```bash
-bin/ds afk keep your-app my-squad q-port                          # fine as decided
 bin/ds afk change your-app my-squad q-port "use the careful way"  # the Thinker gets your text as your message
 ```
 
 The Thinker reworks a changed one and says so with `ds afk settled your-app my-squad q-port`. A decision never
 counts as your own answer: `ds review-input` lists decided, kept and changed per risk level apart from your questions.
 
-**Merges wait for your Keep.** A unit PR whose work rests on a medium decision you have not kept, or on any decision
-you changed that its Thinker has not settled, is not merged: the loop neither merges it nor tells the Lead to, with
-`auto_merge` on or off, and nobody is poked about it. On the first tick after your Keep (or the Thinker's settle) it
-merges as usual. The hold stays after AFK ends. A decision holds the unit it names, every unit of the plan it names,
-or, naming neither (or a document that is no unit's plan), every unit of its squad that is not done; a unit that depends on a held one waits for it as
-always. `ds afk your-app` lists the held units (`merge held: <squad>/<unit> — waits on <id> …`). Low decisions, and
-`lfg` squads, merge as today; a merge GitHub had already armed before the decision is not taken back.
+**What holds a merge.** Only two things stop work: a high question (the work resting on it) and a decision you changed
+that its Thinker has not settled. A medium decision merges after the usual review. A unit PR resting on a changed,
+unsettled decision is not merged: the loop neither merges it nor tells the Lead to, with `auto_merge` on or off, and
+nobody is poked about it. A held merge is never silent: **Needs you** shows one row, **N merges wait on you**, and the
+AFK line links to the same list. On the first tick after the Thinker's settle it merges as usual. The hold stays after
+AFK ends. A decision holds the unit it names, every unit of the plan it names, or, naming neither (or a document that is
+no unit's plan), every unit of its squad that is not done; a unit that depends on a held one waits for it as always.
+`ds afk your-app` lists the held units (`merge held: <squad>/<unit> — waits on <id> …`). `lfg` squads merge as today; a
+merge GitHub had already armed before the change is not taken back.
 
-**The list for when you are back.** Once AFK is off, a **While you were away** row sits under **Needs you** until every
-decision has a Keep or a Change. It opens a list: what waits for you, what was decided (the question, what was picked,
-the risk and why, and the merges waiting on it; medium before low), what merged and what went wrong. **Keep** records a
-decision as fine, **Change** asks for a line of text that goes to the Thinker, and **Keep all** keeps every one still
-open. A Keep or Change counts only for the decision you saw: a question decided again since is refused with "decided
-again, look again". A list that cannot be read shows as a row that says so. A spell of 24 hours or more is grouped per squad. Something that failed and was done after all shows as
-*recovered*. While AFK is on, **What happened** on the AFK line opens the same list. A spell that decided nothing leaves
-no row.
+**What happened.** The list is a report, not a to-do list. It shows what waits for you, what was decided (the question,
+what was picked, the risk and why; medium before low), what merged and what went wrong. A plan made for something you
+asked for while away quotes your request. Each decision has a **Change** button: type what you want instead and its
+Thinker reworks it on top. A Change counts only for the decision you saw: a question decided again since is refused
+with "decided again, look again". Once AFK is off, a **While you were away** row sits under **Needs you** until you
+press **Seen** in the list; it is not counted as waiting. A list that cannot be read shows as a row that says so. A
+spell of 24 hours or more is grouped per squad. Something that failed and was done after all shows as *recovered*.
+While AFK is on, **What happened** on the AFK line opens the same list. A spell that decided nothing leaves no row.
 
 ## Answer questions
 

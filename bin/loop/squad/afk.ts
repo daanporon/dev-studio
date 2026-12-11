@@ -165,15 +165,15 @@ export type Risk = (typeof RISKS)[number];
 export type Decision = {
   id: number; project: string; squad: string; question: string; seq: number | null; spell: number | null; asker: string | null;
   risk: string; why: string; unit: string | null; plan: string | null; decided_at: number;
-  verdict: string | null; verdict_text: string | null; verdict_at: number | null; verdict_by: string | null; settled_at: number | null;
+  verdict: string | null; verdict_text: string | null; verdict_at: number | null; verdict_by: string | null; settled_at: number | null; seen_at?: number | null; asked?: string | null;
 };
 
 /** One decision row, in the caller's transaction (squad-state.sh decide-question). */
 export function recordDecision(s: Store, d: { project: string; squad: string; question: string; seq: number | null; asker: string; risk: Risk;
-  why: string; unit?: string; plan?: string }, at: number): number {
+  why: string; unit?: string; plan?: string; asked?: string }, at: number): number {
   const spell = afkSpell(s, d.project, at)?.id ?? null;
-  const id = Number(s.db.run(`INSERT INTO afk_decisions (project, squad, question, seq, spell, asker, risk, why, unit, plan, decided_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [d.project, d.squad, d.question, d.seq, spell, d.asker, d.risk, d.why, d.unit || null, d.plan || null, at]).lastInsertRowid);
+  const id = Number(s.db.run(`INSERT INTO afk_decisions (project, squad, question, seq, spell, asker, risk, why, unit, plan, decided_at, asked)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [d.project, d.squad, d.question, d.seq, spell, d.asker, d.risk, d.why, d.unit || null, d.plan || null, at, d.asked || null]).lastInsertRowid);
   s.event("afk_decided", { project: d.project, squad: d.squad, payload: { id, question: d.question, risk: d.risk, ...(d.unit ? { unit: d.unit } : {}), ...(d.plan ? { plan: d.plan } : {}) } });
   return id;
 }
@@ -200,6 +200,11 @@ function verdictOn(s: Store, project: string, squad: string, question: string, r
   const d = mustFind(s, project, squad, question);
   if (row != null && d.id !== row) throw new AfkError(`'${question}' was decided again, look again: nothing was recorded`);
   return d;
+}
+
+/** The operator read the away list (its Seen button): every decision up to the newest one it showed, `row`. */
+export function afkSeen(s: Store, project: string, row: number, at: number): void {
+  s.db.run("UPDATE afk_decisions SET seen_at = ? WHERE project = ? AND id <= ? AND seen_at IS NULL", [at, project, row]);
 }
 
 /** The operator keeps a decision. Kept twice is the same; a decision already changed is refused. */
@@ -252,13 +257,12 @@ export function afkSettled(s: Store, project: string, squad: string, question: s
 }
 
 // ---------------------------------------------------------------- merge hold (afk-merge-hold)
-// A unit's merge waits on a medium decision the operator has not kept, and on any decision they changed that its
-// Thinker has not settled. The lifecycle reconciler holds the merge (no merge action, no Lead poke, no Builder poke)
-// and fulfil/merge.ts drops one that was emitted before the hold landed. The hold reads the decision rows only, so
-// it outlives the spell. A re-asked question counts by its newest row (the one Keep and Change act on).
+// A unit's merge waits on a decision the operator changed that its Thinker has not settled; a medium one holds nothing.
+// The lifecycle reconciler holds the merge (no merge action, no Lead poke, no Builder poke) and fulfil/merge.ts drops
+// one that was emitted before the hold landed. The hold reads the decision rows only, so it outlives the spell. A re-asked question counts by its newest row (the one Change acts on).
 /** The reason fulfil/merge.ts drops a merge for (`stale: afk hold: …`); the lifecycle re-sends it by this prefix. */
 export const AFK_HOLD = "afk hold";
-const holding = (d: Decision): boolean => (d.risk === "medium" && d.verdict == null) || (d.verdict === "change" && d.settled_at == null);
+const holding = (d: Decision): boolean => d.verdict === "change" && d.settled_at == null;
 // ask-operator.sh stores `--doc` relative to the state root and a unit its plan's absolute path: the file name decides,
 // and a plan's approved copy (`<plan>.approved.md`) is that plan.
 const planName = (p: string): string => basename(p).replace(/\.approved\.md$/, ".md");
@@ -284,8 +288,7 @@ export function mergeHolds(s: Store, project: string, squad: string, slug: strin
 }
 
 /** One line for a held merge: what it waits on. */
-export const holdWhy = (ds: Decision[]): string => ds.map((d) =>
-  `${d.question} (${d.verdict === "change" ? "changed, not settled" : `${d.risk}, not kept`})`).join(", ");
+export const holdWhy = (ds: Decision[]): string => ds.map((d) => `${d.question} (changed, not settled)`).join(", ");
 
 /** The project's units that are not done and whose merge waits on a decision, for `ds afk <project>`. */
 export function heldUnits(s: Store, project: string): { squad: string; slug: string; why: string }[] {
@@ -304,11 +307,12 @@ export function heldUnits(s: Store, project: string): { squad: string; slug: str
 
 /** The rules a refused ask prints (conventions/afk.md, "The rules while AFK is on", in short). */
 export const AFK_RULES = [
+  "First: what the approved plan or the operator's earlier answers in this squad settle (same kind, same limits) is not a question: act and report it (conventions/escalation.md).",
   "Rate the question before you ask it (conventions/afk.md); the first level that fits decides:",
-  "  high — waits for the operator: it cannot be undone or is on \"Never decide alone\"; it touches other people (their ticket, their work, a post, who does it, which release); it changes who may do what; it starts a new squad; the operator said they want to choose it or already declined it; it adds something nobody asked for or reverses a deliberate choice; it is the third round on the same problem; redoing it would cost more than about one unit.",
-  "  medium — the Thinker decides, the PR waits for the operator's Keep: a plan, after you reviewed it once more; an approach, or how something looks or works, redone in about one unit; a fix in code for security, roles, stored data or contracts.",
+  "  high — waits for the operator: it cannot be undone (a real effect: a deploy, a sent post, a live chain transaction; not merging code a revert undoes) or is on \"Never decide alone\"; it touches other people (their ticket, their work, a post, who does it, which release; new work on or widening a colleague's ticket does, a pick that keeps the plan and leaves their ticket alone does not); it changes who may do what (roles and signing rules included); it starts a new squad; the operator said they want to choose it or already declined it; it adds something nobody asked for or reverses a deliberate choice; it is the third round on the same problem; redoing it would cost more than about one unit.",
+  "  medium — the Thinker decides, the PR merges after the usual review and the operator can change it later: a plan, after you reviewed it once more; an approach, or how something looks or works, redone in about one unit; a fix in code for security, roles, stored data or contracts.",
   "  low — the Thinker decides, the PR merges as usual: a fix that restores what was meant to work or finishes the approved plan (bug confirmed, built in this squad, undone by a revert); a swap or drop of a step not started, the goal unchanged; a technical or test question.",
   "  Rate what happens if your recommended option is taken, not the options you reject.",
-  "  A high question stops the work that rests on it. If you would carry on with your pick before the answer, it is not a question: when the rules allow medium, decide it as medium with --unit (or --doc), so its PR waits for Keep (a Lead sends it to its Thinker); when they do not, it stays high and that work waits. Never high plus going ahead.",
+  "  A high question stops the work that rests on it. If you would carry on with your pick before the answer, it is not a question: when the rules allow medium, decide it as medium with --unit (or --doc), so the operator can still change it (a Lead sends it to its Thinker); when they do not, it stays high and that work waits. Never high plus going ahead.",
   "  Between two levels take the higher; one level up when the operator's last answer in this squad went against the recommendation. The note may raise a level, never lower a high.",
 ];

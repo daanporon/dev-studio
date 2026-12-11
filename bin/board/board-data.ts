@@ -2792,6 +2792,13 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
   const projectProposals = db ? projectProposalRows(db, labels) : [];
   // A current observer, Orca's or a contract's (U58): the host-wide worktree and terminal counts are read.
   const seen = live.backendOk || (live.contractOk?.size ?? 0) > 0;
+  // afk-quieter: while a project is AFK its done-squad and morning-brief rows are not Needs-you (no count, no
+  // ping): they wait in its away list. A list that could not be read keeps them here.
+  const away = db ? awayViews(db.s, labels, NOW()) : [];
+  const awayOn = new Set(away.filter((a) => a.on).map((a) => a.project));
+  const parked = (project: unknown, kind: string, id: unknown): boolean =>
+    awayOn.has(String(project)) && (kind === "done" || (kind === "studio" && /^brief-/.test(String(id ?? ""))));
+  const alertsNow = studioAlerts.filter((a) => !parked(a.project, "studio", a.id));
   const out = {
     generated_at: new Date(NOW() * 1000).toISOString().replace(/\.\d+Z$/, "Z"),
     backend_ok: live.backendOk,
@@ -2823,8 +2830,9 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
     spent_total: spentTotal,
     // agent-question-inbox U1: questions the operator asked whose answer they have not seen (the Questions chip).
     new_answers: db ? safeCount(() => newAnswerCount(db.s, label ? { project: label } : {})) : 0,
-    needs_count: active.reduce((n, s) => n + s.questions.length, 0) + studioAlerts.length + doneRows.length,
-    studio_alerts: studioAlerts,
+    needs_count: active.reduce((n, s) => n + s.questions.length, 0) + alertsNow.length
+      + doneRows.filter((r) => !parked(r.label, r.kind, r.id)).length,
+    studio_alerts: alertsNow,
     project_proposals: projectProposals,
     studio: db ? labels.flatMap((l) => studioOf(db, l, accts) ?? []) : [],
     loop_notes: loopNotes,
@@ -2875,9 +2883,18 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
   const update = updateSummary(db, label);
   const doctor = doctorSummary(db);
   const disk = diskSummary(db, label);
+  for (const a of away.filter((x) => x.on)) a.cards = out.needs_you.filter((n: any) => n.label === a.project && parked(n.label, n.kind, n.id));
+  out.needs_you = out.needs_you.filter((n: any) => !parked(n.label, n.kind, n.id));
+  // afk-quieter: a held merge is never silent: one Needs-you row per project, whether or not AFK is still on.
+  const heldRows = away.filter((a) => a.held > 0).map((a) => {
+    const title = a.held === 1 ? "1 merge waits on you" : `${a.held} merges wait on you`;
+    return { squad: "_studio", label: a.project, kind: "held", id: null, from: null, title, titled: true,
+      text: "You changed a decision and its Thinker has not settled it yet.", choices: [], suggestion: null, why: null, options: [], age_min: null, command: null };
+  });
+  out.needs_you = [...heldRows, ...out.needs_you] as typeof out.needs_you;
+  out.needs_count += heldRows.length;
   const header = headerSummary(db, label, squads, out.needs_you, loop);
   const afk = afkView(db, label);
-  const away = db ? awayViews(db.s, labels, NOW()) : [];
   return { ...out, ...(afk ? { afk } : {}), ...(away.length ? { away } : {}), doctor, ...(update ? { update } : {}), ...(disk.length ? { disk } : {}), feedback: feedbackSummary(db, label), accounts_summary: accountsSummary(db, label, accts), header, flow: { ...flowFor(db, labels, squads), brake: header.brake ?? null }, ...(machine ? { machine, as_of: { ...out.as_of, machine: machine.observed_at } } : {}) };
 }
 
@@ -3164,6 +3181,7 @@ export function renderText(b: Board): string {
   if (b.live_waiting.length) {
     o.push("LIVE — waiting for input (not yet enqueued; poke the Lead to route it):", ...b.live_waiting.map((l) => `  ⚠ ${l}`), RULE);
   }
+  for (const n of b.needs_you as any[]) if (n.kind === "held") o.push(`HELD  ${n.label}: ${n.title} — ds afk ${n.label}`, RULE);
   for (const a of b.studio_alerts) {
     const ag = a.age_min == null || a.age_min < 0 ? "?" : a.age_min >= 60 ? `${Math.floor(a.age_min / 60)}h` : `${a.age_min}m`;
     o.push(`studio: ${(a.debrief ? a.text.split("\n")[0] : a.text).replace(/[\t\n]/g, " ")} (${ag}) — then ${a.card === "host-join" ? "accept or reject it" : a.card === "host-update" ? "press Update" : a.card === "self-review" ? `answer it ${(a.options ?? []).join(" or ")}` : "dismiss it"} on the web board${a.suggestion ? ` ("${a.suggestion}")` : ""}`);

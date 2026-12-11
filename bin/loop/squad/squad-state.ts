@@ -36,7 +36,7 @@ import { PlanLineError, UNIT_LINE, leadingTicket, linksProblem, parsePlanLine, s
 import { limit } from "../settings/limits.ts";
 import { holdOf, prRef } from "./running-hold.ts";
 import { type MemberId, parseMember, whoAmI } from "../core/whoami.ts";
-import { afkSpell, recordDecision } from "./afk.ts";
+import { RISKS, afkSpell, recordDecision } from "./afk.ts";
 
 // Clears a card's "NEEDS YOU" note (set by ask-operator.sh) once no open question still sits on it. Best-effort:
 // the board is already right. A worktree off Orca (`local::`, U11b) has no card note: the question was the card.
@@ -1275,7 +1275,16 @@ function main(argv: string[]): void {
         ...(opts === "" ? {} : { options: opts.split("|").filter((x) => x !== "") }), ...(title === "" ? {} : { title }),
         ...(eq(choices, []) ? {} : { choices }), ...(/^[0-9]+$/.test(pr) ? { pr: Number(pr) } : {}), ...(docPath === "" ? {} : { doc_path: docPath }),
         ...Object.fromEntries(Object.entries(picker ?? {}).filter(([, v]) => v !== null && v !== "")) };
-      if (cmd === "enqueue-question") return set((d) => { d.waiting_on_you = [...arr(d.waiting_on_you).filter((e) => e?.id !== id), entry]; });
+      if (cmd === "enqueue-question") {
+        // afk-quieter: while the operator is away a Lead's or Thinker's ordinary question comes rated
+        // (conventions/afk.md), whoever calls this: the rule ask-operator.sh applies, with its exemptions.
+        const e = entry as Record<string, unknown>;
+        const rater = asker === "lead" || asker === "thinker" || asker.startsWith("thinker-");
+        if (b instanceof StoreBackend && rater && !(RISKS as readonly unknown[]).includes(e.afk_risk) && e.source !== "picker" && !e.pr
+          && afkSpell(b.store, b.project, now()) && b.load().autonomy !== "lfg")
+          die(1, `squad-state: enqueue-question: the operator is away (AFK is on for ${b.project}): ask with ask-operator.sh and rate it (--afk-risk low|medium|high --risk-why "<why>", conventions/afk.md)`);
+        return set((d) => { d.waiting_on_you = [...arr(d.waiting_on_you).filter((x) => x?.id !== id), entry]; });
+      }
       // afk-decide: the asking is a row answered at once via afk, in the same write as its afk_decisions row, so no
       // reader ever sees it open. An open asking of the same id closes with it; the squad never waits on it.
       if (!(b instanceof StoreBackend)) die(1, "squad-state: decide-question: an AFK decision needs the loop's store (a loop root)");
@@ -1291,12 +1300,13 @@ function main(argv: string[]): void {
         die(1, `squad-state: decide-question: only the ${b.topic} Thinker decides its own question while AFK (you are ${who ? `the ${who.role} of ${who.squad}` : "unknown"}, the asker is ${asker})`);
       if (isPlanApproval(entry) && (dec.risk !== "medium" || sug !== "approved"))
         die(1, "squad-state: decide-question: a plan approval is decided only as medium with the suggestion approved");
+      if (dec.asked && !isPlanApproval(entry)) die(1, "squad-state: decide-question: only a plan approval is marked as asked for by the operator");
       const { wt: card, left } = b.update((d) => {
         const gone = dropEntry(d, id);
         questions.open(b.store, b.project, b.topic, entry);
         const row = questions.latest(b.store, b.project, b.topic, id);
         recordDecision(b.store, { project: b.project, squad: b.topic, question: id, seq: row ? Number(row.seq) : null, asker,
-          risk: dec.risk, why: dec.why, unit: dec.unit || undefined, plan: dec.plan || undefined }, now());
+          risk: dec.risk, why: dec.why, unit: dec.unit || undefined, plan: dec.plan || undefined, asked: dec.asked || undefined }, now());
         return gone;
       }, { id, text: sug, via: "afk" });
       // A re-asked open card closed: clear its NEEDS YOU note as resolve-question does.

@@ -241,3 +241,26 @@ test("ds review-input counts AFK decisions per risk apart from the operator's ow
   const q = JSON.parse(r.out).questions.items.find((x: any) => x.project === "p");
   expect(q).toMatchObject({ asked: 0, blocking_answered: 0, afk: { low: { decided: 1, kept: 0, changed: 0 }, medium: { decided: 1, kept: 0, changed: 1 } } });
 });
+
+test("the store itself refuses an unrated Lead or Thinker question while AFK is on, as ask-operator does", () => {
+  const f = setup(); f.afkOn();
+  const enqueue = (member: string, asker: string) => f.run([join(ROOT, "bin", "role", "squad-state.sh"), f.state,
+    "enqueue-question", "q1", asker, "true", "Which way?"], T, { DS_MEMBER: member });
+  for (const asker of ["lead", "thinker"]) {
+    const r = enqueue(`p/t/${asker}`, asker);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("the operator is away");
+  }
+  expect(f.rows("q1")).toEqual([]);
+  expect(f.ds(["afk", "p", "off"]).code).toBe(0);
+  expect(enqueue("p/t/lead", "lead").code).toBe(0);
+});
+
+test("a plan for what the operator asked for while away keeps their request on the decision row", () => {
+  const f = setup(); f.afkOn();
+  const r = f.plan("plan-x", "approved", "--afk-risk", "medium", "--risk-why", "reviewed", "--asked", "add a dark mode");
+  expect(r.code).toBe(0);
+  expect(f.store.db.query("SELECT asked, verdict FROM afk_decisions").all() as Row[]).toEqual([{ asked: "add a dark mode", verdict: null }]);
+  expect(f.run([join(ROOT, "bin", "role", "ask-operator.sh"), f.state, "q2", "thinker", "true", "--title", "T", "--question", "Q?",
+    "--option", "a", "x", "--option", "b", "y", "--recommend", "1", "--why", "w", "--afk-risk", "low", "--risk-why", "x", "--asked", "z"], T, { DS_MEMBER: "p/t/thinker" }).code).toBe(2);
+});
