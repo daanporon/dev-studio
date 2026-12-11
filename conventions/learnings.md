@@ -93,6 +93,11 @@ Per-project, per-role tips for the next role on the same project, in
 - **Cap and prune:** at most `notes_cap` notes per role per project (the per-project setting, default 20, 1-100: the operator's call, and a higher cap costs context at every start), note plus why at most 300 characters;
   `add` refuses at the cap. Drop a note on sight when it proved wrong or stale, or was promoted
   to the repo. At the cap, drop or merge one before adding.
+- **Stale citations:** `print` adds a mark after a note whose cited file is gone (`(stale: <file> gone)`) or
+  whose `(symbol, file ~N)` / `file symbol ~N` anchor is off by more than 30 lines (`(moved: <symbol> now ~<line>)`,
+  or `(stale: <symbol> not in <file>)`). Paths resolve against your checkout and `~/.dev-studio`; absolute and
+  `state/` paths and ambiguous bare names are never marked. The file is not changed: drop or fix a marked note.
+  `add` warns (and still adds) when the new note cites a file that does not exist.
 - **Shared notes:** a tip that holds for every project (a tool quirk, not one repo's know-how) goes in the
   role's shared file, `state/_shared/notes/<role>.md`, with `notes.sh <project> <role> add "<note>" "<why>" --shared`
   (`drop … --shared` removes one; `path --shared` prints the file). Same format, lock and cap (`notes_cap`). `print`

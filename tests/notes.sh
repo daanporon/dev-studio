@@ -136,6 +136,38 @@ has "duplicate still added" "$(cat "$DS_STATE_ROOT/$LB2/notes/builder.md")" "sam
 eq "shared file emptied" "$(grep -c '^- ' "$SH/builder.md" || true)" "0"
 has "project note survives drop --shared" "$(cat "$ND/builder.md")" "start devenv before e2e"
 
+# Citation marks (U2): a temp git repo is the caller's checkout; print marks stale citations, never edits the file.
+CR="$(mktemp -d)"; state_root_on_exit 'rm -rf "$DS_STATE_ROOT/$LBL" "$DS_STATE_ROOT/$LB2" "$DS_STATE_ROOT/_shared" "$CR"'
+mkdir -p "$CR/src"; git -C "$CR" init -q
+{ for i in $(seq 1 200); do echo "// filler $i"; done; echo "function alphaSym() {}"; } > "$CR/src/mod.ts"
+{ echo "function betaSym() {}"; } > "$CR/src/ok.ts"
+git -C "$CR" add -A; git -C "$CR" -c user.name=t -c user.email=t@t commit -qm init
+CN="$DS_STATE_ROOT/$LBL/notes/tester.md"
+cat > "$CN" <<'EOF2'
+- 2026-01-01 exists see src/ok.ts here — why
+- 2026-01-01 gone see src/missing.ts here — why
+- 2026-01-01 anchor right (betaSym, src/ok.ts ~1) — why
+- 2026-01-01 anchor off (alphaSym, src/mod.ts ~1) — why
+- 2026-01-01 symbol absent (nosuchSym, src/ok.ts ~1) — why
+- 2026-01-01 no citation at all — why
+- 2026-01-01 absolute /home/x/gone.ts and state/foo/gone.md skipped — why
+EOF2
+cp "$CN" "$CR/before.md"
+out="$(cd "$CR" && "$N" "$LBL" tester print)"
+has "gone file marked" "$out" "gone see src/missing.ts here — why (stale: src/missing.ts gone)"
+has "moved anchor marked" "$out" "(moved: alphaSym now ~201)"
+has "absent symbol marked" "$out" "(stale: nosuchSym not in src/ok.ts)"
+eq "existing file unmarked" "$(grep -c 'exists see src/ok.ts here — why$' <<<"$out")" "1"
+eq "right anchor unmarked" "$(grep -c 'src/ok.ts ~1) — why$' <<<"$out")" "1"
+eq "no citation unmarked" "$(grep -c 'no citation at all — why$' <<<"$out")" "1"
+eq "absolute/state unmarked" "$(grep -c 'skipped — why$' <<<"$out")" "1"
+eq "print leaves the notes file untouched" "$(cmp -s "$CN" "$CR/before.md" && echo same)" "same"
+set +e; err="$(cd "$CR" && "$N" "$LBL" tester add "see src/nowhere.ts" "w" 2>&1 >/dev/null)"; r=$?; set -e
+eq "add with a missing file exits 0" "$r" "0"
+has "add warns about the missing file" "$err" "src/nowhere.ts"
+has "add still adds" "$(cat "$CN")" "see src/nowhere.ts"
+out="$(cd /; "$N" "$LBL" tester print)"; has "outside a repo still prints" "$out" "no citation at all"
+
 # gitignored.
 eq "notes path is git-ignored" "$(rc git -C "$ROOT" check-ignore -q "$ROOT/state/$LBL/notes/builder.md")" "0"
 
