@@ -186,10 +186,10 @@ if [ "$(readlink "$LK/skills")" = "$SYS/skills" ] && [ ! -e "$SYS/skills/skills"
 has "line: system reinstalled" "$out" "claude[system]: installed"
 has "line: linked shares ~/.claude" "$out" "claude[linked]: shares $SYS (installed)"
 has "line: complete" "$out" "claude[complete]: already ok"
-has "line: bare installed + linked" "$out" "claude[bare]: installed (linked no-mistakes lavish)"
-has "line: dangling" "$out" "claude[dangling]: installed (linked lavish)"
+has "line: bare installed + linked" "$out" "claude[bare]: installed (linked no-mistakes lavish archify)"
+has "line: dangling" "$out" "claude[dangling]: installed (linked lavish archify)"
 has "line: noskill" "$out" "claude[noskill]: installed (linked lavish)"
-has "line: thru shares own" "$out" "claude[thru]: shares $O (installed; linked no-mistakes lavish)"
+has "line: thru shares own" "$out" "claude[thru]: shares $O (installed; linked no-mistakes lavish archify)"
 has "line: noenable enabled" "$out" "claude[noenable]: installed (enabled)"
 has "line: an account whose login folder is missing is skipped" "$out" "⚠ claude[gone]: its login folder $PROF/gone/home is missing"
 if [ -e "$BACKEND_LOG" ] && grep -qE '^(status|account-list|claude-config-dir)' "$BACKEND_LOG"; then bad "the backend was asked for accounts: $(cat "$BACKEND_LOG")"; else good; fi
@@ -218,7 +218,7 @@ accts blocked; rm -f "$CLAUDE_LOG"
 run
 has "blocked: warned, not replaced" "$out" "$B2/skills/no-mistakes exists, is not a link and has no SKILL.md — not replaced"
 if [ -d "$B2/skills/no-mistakes" ] && [ ! -L "$B2/skills/no-mistakes" ] && [ -f "$B2/skills/no-mistakes/README" ]; then good; else bad "blocked: the non-link entry was replaced"; fi
-has "blocked: lavish still linked" "$out" "claude[blocked]: installed (linked lavish)"
+has "blocked: lavish still linked" "$out" "claude[blocked]: installed (linked lavish archify)"
 has "blocked: the verdict names the missing skill" "$out" "⚠ claude[blocked]: user skill(s) missing"
 
 # --- 5. no accounts table -> the system login only --------------------------------------------
