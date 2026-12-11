@@ -1,12 +1,12 @@
 // board-afk-list.test.ts — the "While you were away" row and list: bin/board/away-view.ts over a real store, drawn
 // by the real board page in happy-dom (board-mount). The POST is board-serve.sh's; here it runs the same writes.
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { awayViews } from "../../bin/board/away-view.ts";
-import { open, type Store } from "../../bin/loop/core/store.ts";
-import { afkKeep, afkOff, afkOn, recordDecision, type Risk } from "../../bin/loop/squad/afk.ts";
+import { MIGRATIONS, open, Store } from "../../bin/loop/core/store.ts";
+import { afkOff, afkOn, recordDecision, type Risk, afkChange, afkKeep, afkSeen, afkSettled } from "../../bin/loop/squad/afk.ts";
 import { mount } from "./board-mount";
 
 const empty = JSON.parse(readFileSync(join(import.meta.dir, "../fixtures/board-empty.json"), "utf8"));
@@ -66,7 +66,7 @@ test("a spell with one waiting, two decided and one merged: the row, and the lis
   afkOff(s, "p", "test", T + 100);
   const t = await board(s);
   expect(t.$(".aw-row").textContent).toContain("While you were away");
-  expect(t.$(".aw-row").textContent).toContain("2 decisions to keep or change · 1 holds a merge");
+  expect(t.$(".aw-row").textContent).toContain("2 decisions made for you");
   await t.click(t.$(".aw-row"));
   const list = t.$("#away"), text = list.textContent;
   const order = ["Delete the old table?", "Which layout?", "Fix the typo?", "u2", "the build broke"].map((x) => text.indexOf(x));
@@ -75,8 +75,9 @@ test("a spell with one waiting, two decided and one merged: the row, and the lis
   const [medium, low] = [...t.doc.querySelectorAll("#away .aw-decided")].map((e: any) => e.textContent);
   expect(medium).toContain("Picked: take big");
   expect(medium).toContain("Why medium: why big");
-  expect(medium).toContain("A merge waits on this: u1");
-  expect(low).toContain("No merge waits on this");
+  expect(medium).not.toContain("A merge waits on this");
+  expect(low).not.toContain("Keep");
+  expect(t.$("#away .aw-keep") || t.$("#away .aw-all")).toBeNull();
   expect(t.$("#away .aw-squad")).toBeNull();   // a short spell is one flat list
   expect(t.r.errors).toEqual([]);
 });
@@ -97,22 +98,78 @@ test("Change asks for a line of text and posts it", async () => {
   expect(t.posts).toEqual([["api/afk-review", { project: "p", squad: "sq", id: "big", row: t.away[0].decisions[0].row, verdict: "change", text: "two columns" }]]);
 });
 
-test("Keep all posts a keep per open decision, and the row is gone after it", async () => {
+test("Seen posts the newest row shown, and the row is gone after it with no Keep", async () => {
   const s = rig();
   decide(s, "small", "low", "Fix the typo?", "u1");
   decide(s, "big", "medium", "Which layout?", "u1");
   afkOff(s, "p", "test", T + 100);
   const t = await board(s);
   await t.click(t.$(".aw-row"));
-  await t.click(t.$("#away .aw-all"));
-  expect(t.posts.map(([url, b]) => [url, b.id, b.verdict]).sort()).toEqual([["api/afk-review", "big", "keep"], ["api/afk-review", "small", "keep"]]);
-  // The open list keeps what it showed, now kept, with nothing left to press.
-  expect(t.doc.querySelectorAll("#away .aw-done").length).toBe(2);
-  expect(t.$("#away .aw-keep") || t.$("#away .aw-all")).toBeNull();
-  for (const [, b] of t.posts) afkKeep(s, "p", b.squad, b.id, "board", T + 200);
+  const row = Math.max(...t.away[0].decisions.map((d) => d.row));
+  await t.click(t.$("#away .aw-seen"));
+  expect(t.posts).toEqual([["api/afk-review", { project: "p", row, verdict: "seen" }]]);
+  afkSeen(s, "p", row, T + 200);
   const after = await board(s);
   expect(after.away).toEqual([]);
   expect(after.$(".aw-row")).toBeNull();
+});
+
+test("Seen covers only what the list showed, and keep marks a decision read", async () => {
+  const s = rig();
+  decide(s, "shown", "low", "Fix the typo?", "u1");
+  const row = Math.max(...awayViews(s, ["p"], T + 100)[0].decisions.map((d) => d.row));
+  decide(s, "later", "medium", "Which layout?", "u1");
+  afkOff(s, "p", "test", T + 100);
+  afkSeen(s, "p", row, T + 200);
+  expect(awayViews(s, ["p"], T + 300)[0].unseen).toBe(1);
+  afkKeep(s, "p", "sq", "later", "ds", T + 300);
+  expect(awayViews(s, ["p"], T + 400)).toEqual([]);
+});
+
+test("a change stays on the list until its Thinker settles it, then needs no Seen", () => {
+  const s = rig();
+  decide(s, "big", "medium", "Which layout?", "u1");
+  afkOff(s, "p", "test", T + 100);
+  afkChange(s, "p", "sq", "big", "two columns", "ds", T + 200);
+  expect(awayViews(s, ["p"], T + 300)[0].unseen).toBe(1);
+  afkSettled(s, "p", "sq", "big", "thinker", T + 400);
+  expect(awayViews(s, ["p"], T + 500)).toEqual([]);
+});
+
+test("an upgrade does not bring back decisions already answered", () => {
+  const root = mkdtempSync(join(tmpdir(), "zzaway-")); temps.push(root);
+  const before = mkdtempSync(join(tmpdir(), "zzaway-")); temps.push(before);
+  for (const f of readdirSync(MIGRATIONS)) if (f < "0081") copyFileSync(join(MIGRATIONS, f), join(before, f));
+  const old = new Store(root, { migrations: before });
+  for (const [id, verdict] of [["answered", "keep"], ["open", null]])
+    old.db.run("INSERT INTO afk_decisions (project, squad, question, risk, why, decided_at, verdict) VALUES ('p', 'sq', ?, 'low', 'w', ?, ?)", [id!, T, verdict!]);
+  old.close();
+  const s = open(root); stores.push(s);
+  expect(awayViews(s, ["p"], T + 100)[0].decisions.map((d) => d.id)).toEqual(["open"]);
+});
+
+test("a changed decision holds its merge until settled: listed, counted on the AFK line, and Seen does not drop it", async () => {
+  const s = rig();
+  unit(s, "u1", "dispatched"); unit(s, "u2", "dispatched");
+  decide(s, "big", "medium", "Which layout?", "u1");
+  afkChange(s, "p", "sq", "big", "two columns", "board", T + 20);
+  afkSeen(s, "p", 1_000, T + 30);
+  const away = awayViews(s, ["p"], T + 100);
+  expect([away[0].held, away[0].unseen]).toEqual([1, 0]);
+  expect(away[0].decisions[0].held).toEqual(["u1"]);
+  const r = await mount({ ...empty, project: "p", away, afk: { on: true, since: T, until: null, note: "" } }, false);
+  windows.push(r.window);
+  expect((r.window.document.querySelector(".afk-held") as any)?.textContent).toBe("1 merge waits on you");
+  (r.window.document.querySelector(".afk-held") as any).click();
+  await new Promise((x) => setTimeout(x, 40));
+  expect((r.window.document.querySelector("#away") as any).textContent).toContain("A merge waits on this: u1");
+});
+
+test("a plan made for something the operator asked for while away quotes the request", async () => {
+  const s = rig();
+  recordDecision(s, { project: "p", squad: "sq", question: "plan-a", seq: null, asker: "thinker", risk: "medium", why: "a test", asked: "add a dark mode" }, T + 10);
+  const away = awayViews(s, ["p"], T + 100);
+  expect(away[0].decisions[0].asked).toBe("add a dark mode");
 });
 
 test("nothing decided: no row", async () => {
@@ -172,4 +229,29 @@ test("a list that cannot be read says so; a loop.db without the AFK tables stays
   expect(t.$("#away").textContent).not.toContain("Nothing yet");
   s.db.run("DROP TABLE afk_decisions");
   expect(awayViews(s, ["p"], T + 100)).toEqual([]);
+});
+
+test("board.json: a done squad leaves Needs you while AFK is on, and a held merge is one row in it", () => {
+  const s = rig();
+  s.upsert("squads", { project: "p", topic: "fin" }, { status: "done", want: "running", observed_at: T, updated_at: T,
+    doc: JSON.stringify({ topic: "fin", status: "done", debrief: "- **What was delivered:** a thing." }) });
+  const json = () => {
+    const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(DS_|ORCA_|BACKEND)/.test(k)));
+    const r = Bun.spawnSync([join(import.meta.dir, "..", "..", "bin", "board", "board.sh"), "--json"], { env: { ...env, DS_STATE_ROOT: s.root } });
+    expect(r.exitCode).toBe(0);
+    return JSON.parse(r.stdout.toString());
+  };
+  const kinds = (b: any) => b.needs_you.map((n: any) => n.kind);
+  let b = json();
+  expect(kinds(b)).toEqual([]);
+  expect(b.needs_count).toBe(0);
+  expect(b.away[0].cards.map((n: any) => n.kind)).toEqual(["done"]);
+  unit(s, "u1", "dispatched");
+  decide(s, "big", "medium", "Which layout?", "u1");
+  afkChange(s, "p", "sq", "big", "two columns", "board", T + 20);
+  b = json();
+  expect(kinds(b)).toEqual(["held"]);
+  expect([b.needs_count, b.needs_you[0].title]).toEqual([1, "1 merge waits on you"]);
+  afkOff(s, "p", "test", T + 100);
+  expect(kinds(json())).toEqual(["held", "done"]);
 });

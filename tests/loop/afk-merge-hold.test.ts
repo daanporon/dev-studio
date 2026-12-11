@@ -1,5 +1,5 @@
-// afk-merge-hold.test.ts — a merge-ready unit PR whose work rests on a medium AFK decision with no Keep, or on a
-// changed one its Thinker has not settled, is neither merged by the loop nor handed to the Lead (squad/afk.ts
+// afk-merge-hold.test.ts — a merge-ready unit PR whose work rests on an AFK decision the operator changed that its
+// Thinker has not settled is neither merged by the loop nor handed to the Lead; a medium decision holds nothing (squad/afk.ts
 // mergeHolds, read by reconcilers/lifecycle.ts and fulfil/merge.ts stale()). Real ticks over a hermetic state root
 // holding one squad (lc), as auto-merge.test.ts does; no Orca and no network.
 import { afterEach, describe, expect, test } from "bun:test";
@@ -14,7 +14,7 @@ import type { Exec } from "../../bin/loop/core/actuator.ts";
 import { Loop } from "../../bin/loop/core/tick.ts";
 import lifecycle from "../../bin/loop/reconcilers/lifecycle.ts";
 import merge from "../../bin/loop/fulfil/merge.ts";
-import { afkChange, afkKeep, afkOff, afkOn, afkSettled, heldUnits, mergeHolds, recordDecision, type Risk } from "../../bin/loop/squad/afk.ts";
+import { afkChange, afkOff, afkOn, afkSettled, heldUnits, mergeHolds, recordDecision, type Risk } from "../../bin/loop/squad/afk.ts";
 
 const FIXTURE = join(import.meta.dir, "..", "fixtures", "loop", "state");
 const T = 1_800_000_000;
@@ -77,46 +77,55 @@ const merged = (a: Action[]) => a.filter((x) => x.kind === "merge").map((x) => S
 const leadPoked = (a: Action[]) => a.filter((x) => x.kind === "poke" && x.member === LEAD).map((x) => String(x.episode)).sort();
 const pokes = (a: Action[]) => a.filter((x) => x.kind === "poke");
 
+// The operator changes a decision (a hold) and its Thinker settles it (the hold lifts).
+const change = (s: Store, question: string, at = T) => afkChange(s, "fx", "lc", question, "do it the other way", "ds", at);
+const settle = (s: Store, question: string, at = T) => afkSettled(s, "fx", "lc", question, "fx/lc/thinker", at);
+
 describe("auto_merge squash", () => {
-  test("a low decision holds nothing: both PRs merge", async () => {
+  test("a low or medium decision holds nothing, a security fix included: both PRs merge", async () => {
     const s = squad("squash");
     decide(s, "q-low", "low", { unit: "u1" });
+    decide(s, "q-security", "medium", { plan: "fx/squads/lc-x-plan.md" });
+    expect(heldUnits(s, "fx")).toEqual([]);
     expect(merged(await loop(s)(T))).toEqual(["u1", "u2"]);
   });
 
-  test("a plan decided as medium holds its units: no merge, no poke; Keep lets the next tick merge them", async () => {
+  test("a changed plan holds its units until settled: no merge, no poke", async () => {
     const s = squad("squash");
     decide(s, "plan-x", "medium", { plan: "fx/squads/lc-x-plan.md" });   // as ask-operator.sh stores it: state-root relative
+    change(s, "plan-x");
     const tick = loop(s);
     for (const at of [T, T + 60]) {
       const got = await tick(at);
       expect(merged(got)).toEqual([]);
       expect(pokes(got)).toEqual([]);
     }
-    afkKeep(s, "fx", "lc", "plan-x", "ds", T + 90);
+    settle(s, "plan-x", T + 90);
     expect(merged(await tick(T + 120))).toEqual(["u1", "u2"]);
   });
 
   test("a change holds even a low decision until its Thinker settles it", async () => {
     const s = squad("squash");
     decide(s, "q-fix", "low", { unit: "u1" });
-    afkChange(s, "fx", "lc", "q-fix", "do it the other way", "ds", T);
+    change(s, "q-fix");
     const tick = loop(s);
     expect(merged(await tick(T))).toEqual(["u2"]);
     expect(merged(await tick(T + 60))).toEqual([]);   // u2's episode was acted already; u1 still waits
-    afkSettled(s, "fx", "lc", "q-fix", "fx/lc/thinker", T + 90);
+    settle(s, "q-fix", T + 90);
     expect(merged(await tick(T + 120))).toEqual(["u1"]);
   });
 
-  test("a medium decision naming one unit leaves the squad's other units merging; one naming nothing holds all", async () => {
+  test("a changed decision naming one unit leaves the squad's other units merging; one naming nothing holds all", async () => {
     const s = squad("squash");
     decide(s, "q-unit", "medium", { unit: "u1" });
+    change(s, "q-unit");
     const tick = loop(s);
     expect(merged(await tick(T))).toEqual(["u2"]);
     decide(s, "q-all", "medium");
+    change(s, "q-all");
     expect(mergeHolds(s, "fx", "lc", "u2").map((d) => d.question)).toEqual(["q-all"]);
-    expect(heldUnits(s, "fx").map((h) => `${h.slug}: ${h.why}`)).toEqual(["u1: q-unit (medium, not kept), q-all (medium, not kept)", "u2: q-all (medium, not kept)"]);
-    afkKeep(s, "fx", "lc", "q-all", "ds", T + 30);
+    expect(heldUnits(s, "fx").map((h) => `${h.slug}: ${h.why}`)).toEqual(["u1: q-unit (changed, not settled), q-all (changed, not settled)", "u2: q-all (changed, not settled)"]);
+    settle(s, "q-all", T + 30);
     expect(mergeHolds(s, "fx", "lc", "u2")).toEqual([]);
     expect(mergeHolds(s, "fx", "lc", "u1").map((d) => d.question)).toEqual(["q-unit"]);
   });
@@ -124,13 +133,16 @@ describe("auto_merge squash", () => {
   test("a --doc that is no unit's plan holds the whole squad; a plan's approved copy holds that plan's units", () => {
     const s = squad("squash");
     decide(s, "q-note", "medium", { plan: "fx/squads/lc-notes.md" });
+    change(s, "q-note");
     expect(heldUnits(s, "fx").map((h) => h.slug)).toEqual(["u1", "u2"]);
-    afkKeep(s, "fx", "lc", "q-note", "ds", T);
+    settle(s, "q-note");
     decide(s, "plan-y", "medium", { plan: "fx/squads/lc-x-plan.approved.md" });
     decide(s, "plan-z", "medium", { plan: "fx/squads/lc-x-plan.approved.md", unit: "u9" });   // both named: both hold
+    change(s, "plan-y");
+    change(s, "plan-z");
     expect(mergeHolds(s, "fx", "lc", "u1").map((d) => d.question)).toEqual(["plan-y", "plan-z"]);
-    afkKeep(s, "fx", "lc", "plan-y", "ds", T);
-    afkKeep(s, "fx", "lc", "plan-z", "ds", T);
+    settle(s, "plan-y");
+    settle(s, "plan-z");
     expect(heldUnits(s, "fx")).toEqual([]);
   });
 
@@ -139,20 +151,22 @@ describe("auto_merge squash", () => {
     afkOn(s, "fx", { until: null, by: "ds" }, T - 10);
     decide(s, "q1", "medium", { unit: "u1" }, T - 5);
     decide(s, "q1", "medium", { unit: "u1" }, T - 4);   // asked again under the same id
+    change(s, "q1", T - 3);                             // changes the newest row
     afkOff(s, "fx", "ds", T - 1);
     const tick = loop(s);
     expect(merged(await tick(T))).toEqual(["u2"]);
-    afkKeep(s, "fx", "lc", "q1", "ds", T + 30);   // keeps the newest row
+    settle(s, "q1", T + 30);
     expect(merged(await tick(T + 60))).toEqual(["u1"]);
   });
 
   test("an lfg squad's merges are not held", async () => {
     const s = squad("squash", { autonomy: "lfg" });
     decide(s, "q-all", "medium");
+    change(s, "q-all");
     expect(merged(await loop(s)(T))).toEqual(["u1", "u2"]);
   });
 
-  test("a decision that lands between emit and run drops the merge; after Keep it goes out as the next round", async () => {
+  test("a change that lands between emit and run drops the merge; after the settle it goes out as the next round", async () => {
     const s = squad("squash");
     const tick = loop(s);
     const got = (await tick(T)).filter((a) => a.kind === "merge" && (a.payload as Row).unit === "u1");
@@ -160,27 +174,30 @@ describe("auto_merge squash", () => {
     const x = { store: s } as unknown as Exec;
     expect(merge.stale!(got[0], x)).toBe(false);
     decide(s, "q-late", "medium", { unit: "u1" }, T + 1);
-    expect(merge.stale!(got[0], x)).toBe("afk hold: q-late (medium, not kept)");
+    expect(merge.stale!(got[0], x)).toBe(false);
+    change(s, "q-late", T + 1);
+    expect(merge.stale!(got[0], x)).toBe("afk hold: q-late (changed, not settled)");
     // The actuator settles it dropped under its own key, which it never acts again.
     s.upsert("episodes", { project: "fx", subject: `${NWO}#7`, kind: "action:merge" },
-      { squad: "lc", episode_key: got[0].episode, state: "dropped", result: `stale: afk hold: q-late (medium, not kept)`, source: "loop", started_at: T, observed_at: T + 1, ended_at: T + 1 });
+      { squad: "lc", episode_key: got[0].episode, state: "dropped", result: `stale: afk hold: q-late (changed, not settled)`, source: "loop", started_at: T, observed_at: T + 1, ended_at: T + 1 });
     expect(merged(await tick(T + 60))).toEqual([]);   // held, and u2's episode was acted already
-    afkKeep(s, "fx", "lc", "q-late", "ds", T + 90);
+    settle(s, "q-late", T + 90);
     const again = (await tick(T + 120)).filter((a) => a.kind === "merge");
     expect(again.map((a) => a.episode)).toContain(`${got[0].episode}#r2`);
   });
 });
 
 describe("auto_merge off", () => {
-  test("a held unit gets no Lead poke and no other poke; Keep lets the next tick poke the Lead", async () => {
+  test("a held unit gets no Lead poke and no other poke; the settle lets the next tick poke the Lead", async () => {
     const s = squad("off");
     decide(s, "q-unit", "medium", { unit: "u1" });
+    change(s, "q-unit");
     const tick = loop(s);
     const got = await tick(T);
     expect(merged(got)).toEqual([]);
     expect(leadPoked(got)).toEqual([`merge-ready:${NWO}#8#1#1`]);   // u2 only
     expect(pokes(await tick(T + 60))).toEqual([]);
-    afkKeep(s, "fx", "lc", "q-unit", "ds", T + 90);
+    settle(s, "q-unit", T + 90);
     expect(leadPoked(await tick(T + 120))).toEqual([`merge-ready:${NWO}#7#1#1`]);
   });
 });

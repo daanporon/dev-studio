@@ -63,6 +63,7 @@ async function main(argv: string[]): Promise<number> {
   const CHOICES: { label: string; does: string }[] = [];
   let Q = "", SUG = "", WHY = "", OPTS = "";
   let FOLLOWS = "", BECAUSE = "", SEPARATE = false;
+  let ASKED = ""; // afk-quieter: the operator's request a plan decided while they are away was written for
   let AFK_RISK = "", RISK_WHY = ""; // afk-decide (conventions/afk.md): the asker's rating while the operator is away
   // --follows/--because/--separate, in either form: consumes the flag at the head of `rest`.
   const threadFlag = (): void => {
@@ -116,6 +117,7 @@ async function main(argv: string[]): Promise<number> {
       }
       else if (THREAD_FLAGS.includes(a)) threadFlag();
       else if (a === "--afk-risk") { if (rest.length < 2) bad("--afk-risk needs low, medium or high"); AFK_RISK = rest[1]; rest = rest.slice(2); }
+      else if (a === "--asked") { if (!(rest.length >= 2 && rest[1].trim() !== "")) bad("--asked needs the operator's request in one line"); ASKED = rest[1].replace(/\s+/g, " ").trim(); rest = rest.slice(2); }
       else if (a === "--risk-why") { if (!(rest.length >= 2 && rest[1].trim() !== "")) bad("--risk-why needs one line"); RISK_WHY = rest[1].replace(/\s+/g, " ").trim(); rest = rest.slice(2); }
       else bad(`unknown argument '${a}'`);
     }
@@ -355,6 +357,8 @@ async function main(argv: string[]): Promise<number> {
     }
   }
 
+  if (ASKED && !(DECIDE && planApproval))
+    bad("--asked goes with a plan approval decided while the operator is away (a plan-* id, --doc <…-plan.md>, --afk-risk medium)");
   if (DECIDE && planApproval && AFK_RISK === "low")
     refuse(`NOT decided — ${ID}: a plan approval is never low: rate it medium (after you reviewed your own plan once more) with --recommend approved, or high`);
   if (DECIDE && planApproval && SUG !== "approved")
@@ -422,7 +426,7 @@ async function main(argv: string[]): Promise<number> {
     let extras: Record<string, any> = { afk_risk: AFK_RISK, risk_why: RISK_WHY, ...threaded };
     if (UNIT) extras = { ...extras, unit: UNIT };
     if (planApproval) extras = { ...extras, plan_approval: true };
-    const dec = { risk: AFK_RISK, why: RISK_WHY, unit: UNIT, plan: DOC_PATH };
+    const dec = { risk: AFK_RISK, why: RISK_WHY, unit: UNIT, plan: DOC_PATH, asked: ASKED };
     const rc = await ss([STATE, "decide-question", ID, ASKER, BLOCKING, Q, "", SUG, WHY, OPTS, TITLE, JSON.stringify(CHOICES), JSON.stringify(extras), "", DOC_PATH, JSON.stringify(dec)]);
     if (rc !== 0) return rc;
     const r = await runCmd([SS, STATE, "question", ID]);
@@ -431,11 +435,9 @@ async function main(argv: string[]): Promise<number> {
     if (closes && (await ss([STATE, "resolve-question", closes, "--answer", `continued in ${ID}: ${BECAUSE}`, "--via", "reality"])) !== 0)
       writeErr(`ask-operator: ${ID} is decided, but ${closes} could not be closed — close it: ${SS} ${STATE} resolve-question ${closes} --answer "continued in ${ID}"\n`);
     writeOut(`DECIDED: ${ID} (afk, ${AFK_RISK}) — ${HEAD}\n  Taken: ${SUG} — ${WHY}\n`);
-    writeOut(AFK_RISK === "medium"
-      ? "Carry on as if the operator had answered it; the PR of this work waits for the operator's Keep once they are back.\n"
-      : "Carry on as if the operator had answered it; the PR merges as usual.\n");
+    writeOut("Carry on as if the operator had answered it; the PR merges as usual.\n");
     if (planApproval) writeOut(`The plan counts as approved: hand it over as for the operator's nod (~/.dev-studio/bin/role/approve-handoff.sh <state> ${DOC} <lead_wt>).\n`);
-    writeOut("Say in your reply what you decided and why; the operator keeps or changes it later.\n");
+    writeOut("Say in your reply what you decided and why; the operator can change it later.\n");
     return 0;
   }
 }

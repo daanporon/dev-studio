@@ -456,6 +456,12 @@ ff
 eq "afk-review: both verdicts are recorded" \
   "$(dbq "SELECT question, verdict, verdict_text, verdict_by FROM afk_decisions ORDER BY question" | jq -c 'map([.question, .verdict, .verdict_text, .verdict_by])')" \
   '[["q-change","change","use the careful way","board"],["q-keep","keep",null,"board"]]'
+seen(){ post -H "$O" -H "$CT" -d "{\"project\":\"$LBL\",\"verdict\":\"seen\"$1}" "$VU"; }
+eq "afk-review: seen with no row is 400" "$(seen '')" "400"
+eq "afk-review: seen is 202"             "$(seen ",\"row\":$CHANGE_ROW")" "202"
+ff
+eq "afk-review: seen marks every decision up to the row" \
+  "$(dbq "SELECT COUNT(*) AS n FROM afk_decisions WHERE seen_at IS NULL" | jq '.[0].n')" "0"
 
 SQSUM="$(cat "$DS_STATE_ROOT/$LBL/squads"/*.json | cksum)"
 # /api/limits (B6): GET lists every key; POST files a `limits` request, and the loop sets/drops it

@@ -175,8 +175,8 @@ The board's loop-down banner means the watchdog must restore the loop before coo
 - **Merging.** A unit PR into the repo's default branch merges by the project's `auto_merge` limit. `off`
   (the default): the loop pokes **you** to merge it; confirm the base and merge, and the loop then starts
   what it unblocks. A merge method: the loop arms auto-merge itself, or merges directly on a repo that does
-  not allow auto-merge. A unit held by an AFK decision the operator has not kept is not merged and you are
-  not poked about it: never merge held work by hand, any base (`conventions/afk.md`, "Held merges").
+  not allow auto-merge. A unit held by an AFK decision the operator changed that its Thinker has not settled is
+  not merged and you are not poked about it: never merge held work by hand, any base (`conventions/afk.md`, "Held merges").
 - **Between `worker_done` and the merge the Builder stays**: it fixes failing checks, conflicts and review
   threads the loop pokes it about. After the merge the loop marks the unit done, closes the Builder (its
   terminal tab and dispatch; its worktree goes, the branch is kept) and tells you what unblocked. Close a
@@ -271,6 +271,8 @@ board does not read them), and never a decision left only in your terminal.
 - **How to write it:** `conventions/escalation.md`, "How to write the question". Markdown, blank line
   between blocks: a `Start:` line if any, one plain sentence, 2–5 context bullets, the ask in bold. It
   lands on the board, pings and prints an `ON BOARD` receipt; no receipt = not raised.
+- **Already answered is not a question:** what the approved plan or the operator's earlier answers in this squad
+  settle, you do and report (`conventions/escalation.md`).
 - **While the operator is away (AFK on, your tick shows `AFK:`):** rate the question first (`conventions/afk.md`).
   A Lead only says `--afk-risk high --risk-why "<one line>"`; a question that rates low or medium is your Thinker's
   to decide, so send it there. A plain ask is refused while AFK is on (not in an `lfg` squad).

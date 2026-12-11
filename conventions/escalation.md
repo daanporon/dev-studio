@@ -190,6 +190,17 @@ its worktree under 5% CPU, no check running. Pokes about open review threads nam
 Builder's second poke, the Lead gets one request naming the PR, its reasons and the Builder's
 state, and decides: look, re-dispatch or ask.
 
+## Already answered is not a question
+
+Every role, AFK or not. When the approved plan or the operator's earlier answers in the same squad settle what you
+were about to ask (the same kind of choice, within the same limits), do not ask it: act, and report what you did.
+While AFK is on the Thinker records it as a `low` decision (`conventions/afk.md`: nothing reaches the board and it is
+listed under What happened while AFK; another role sends it to its Thinker). Otherwise it is a line in your next squad
+update. A new kind of choice, or wider limits, is a new question. The operator saying "ask me again about X" ends this
+for X in that squad. The list below is covered too: an earlier yes that settles the action is the operator's yes.
+Example: the plan says "strict, with tickets" and the operator already chose File all for the gaps found, so a later
+gap of the same kind is filed and reported, not asked.
+
 ## Never decide alone
 
 Some calls are the operator's, in every mode — `lfg` included. Ask with

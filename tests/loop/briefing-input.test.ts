@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { afkChange, afkOn, recordDecision } from "../../bin/loop/squad/afk.ts";
 import { open, openReadOnly, type Store } from "../../bin/loop/core/store.ts";
 import { collect, MAX_LINES, planTryIt, render, tryItOf, tryItPage, windowOf } from "../../bin/commands/briefing-input.ts";
 
@@ -575,6 +576,21 @@ describe("the brief's Needs-you matches the board's", () => {
       expect(f.needs.questions.map((x) => x.id)).toEqual(["q1"]);   // the Lead's merge copy (q2) is dropped for the Studio's card
       expect(f.needs.squads.map((x) => x.squad)).toEqual(["stopped"]);   // blocked only; `stale` shows as running
       expect(f.needs.notes).toEqual([{ title: "Stop command failed", count: 13 }]);
+      // afk-quieter: while the operator is away the done squad leaves both, and a held merge joins both.
+      const w = open(d);
+      insert(w, "units", { project: P, squad: "live", slug: "u1", status: "dispatched", ...at });
+      afkOn(w, P, { until: null, by: "ds" }, T - H);
+      recordDecision(w, { project: P, squad: "live", question: "q-h", seq: null, asker: "thinker", risk: "medium", why: "a test", unit: "u1" }, T - H);
+      afkChange(w, P, "live", "q-h", "the other way", "ds", T - H);
+      w.close();
+      const away = await buildBoard(P);
+      const ro2 = openReadOnly(d);
+      const f2 = collect(ro2, windowOf(ro2, P, { date: "2026-11-10" }, T));
+      ro2.close();
+      expect(away.needs_you.map((n: any) => n.kind)).not.toContain("done");
+      expect(f2.needs.done).toEqual([]);
+      expect(f2.needs.alerts.map((x) => x.id)).toContain("held-merges");
+      expect(f2.needs.count).toBe(away.needs_count);
       const md = render(f).join("\n");
       expect(md).toContain(`Needs you: ${board.needs_count}`);
       expect(md).toContain("- proposed squad by other/sq thinker: from-squad (listed on the board, not in its count)");

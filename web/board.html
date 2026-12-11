@@ -746,8 +746,8 @@ function AfkDialog({ project, afk, saving, onSwitch, onClose }) {
   </${Dialog}>`;
 }
 // The line above the tiles while AFK is on.
-function AfkLine({ project, afk, saving, onSwitch, onList }) {
-  return html`<div class="banner info afk-line" role="status"><div class="t"><b>You are AFK ${afk.until == null ? "since " + afkWhen(afk.since) + ", until you are back" : "until " + afkWhen(afk.until)}.</b>${afk.note && html` <span class="afk-said">${afk.note}</span>`}</div>
+function AfkLine({ project, afk, saving, onSwitch, onList, held }) {
+  return html`<div class="banner info afk-line" role="status"><div class="t"><b>You are AFK ${afk.until == null ? "since " + afkWhen(afk.since) + ", until you are back" : "until " + afkWhen(afk.until)}.</b>${afk.note && html` <span class="afk-said">${afk.note}</span>`}${held > 0 && onList && html` <a href="#" class="afk-held" onClick=${(e) => { e.preventDefault(); onList(); }}>${mergesWait(held)}</a>`}</div>
     ${onList && html`<button class="btn sm afk-list" onClick=${onList}>What happened</button>`}
     <${AfkBack} afk=${afk} busy=${saving} cls="btn sm afk-back" onBack=${(every) => onSwitch({ project, on: false, ...afkScope(every) })} /></div>`;
 }
@@ -756,9 +756,10 @@ function AfkLine({ project, afk, saving, onSwitch, onList }) {
 // behind it. A Keep or Change goes through POST api/afk-review; the loop records it as `ds afk keep|change` do.
 const awayLine = (a) => {
   if (a.error) return "The list could not be read: " + a.error;
-  const open = a.decisions.filter((d) => d.verdict == null), held = open.filter((d) => d.held.length).length;
-  return open.length + (open.length === 1 ? " decision" : " decisions") + " to keep or change" + (held ? " · " + held + (held === 1 ? " holds a merge" : " hold a merge") : "");
+  const n = a.decisions.length;
+  return n + (n === 1 ? " decision" : " decisions") + " made for you" + (a.held ? " · " + mergesWait(a.held) : "");
 };
+const mergesWait = (n) => n === 1 ? "1 merge waits on you" : n + " merges wait on you";
 function AwayDialog({ project, away: now, waiting, squadName, slugFor, toast, onOpen, onClose }) {
   // The last Keep takes this project out of board.json: keep drawing what was read, with what was just sent on it.
   const last = useRef({ project, long: false, decisions: [], merged: [], wrong: [] });
@@ -774,27 +775,35 @@ function AwayDialog({ project, away: now, waiting, squadName, slugFor, toast, on
     if (why) throw new Error(why);
     setSent((s) => ({ ...s, [key(d)]: { verdict, verdict_text: words || null } }));
   };
-  const run = async (list, verdict, words) => {
+  const run = async (d, words) => {
     setBusy(true);
-    try { await Promise.all(list.map((d) => review(d, verdict, words))); setChanging(""); setText(""); }
+    try { await review(d, "change", words); setChanging(""); setText(""); }
     catch (e) { sayFor(toast)("Not recorded: " + (e.message || e)); }
     setBusy(false);
   };
   const decisions = away.decisions.map((d) => (d.verdict == null && sent[key(d)] ? { ...d, ...sent[key(d)] } : d));
-  const open = decisions.filter((d) => d.verdict == null);
+  const seen = async () => {
+    setBusy(true);
+    try {
+      const why = await refusal(await post("api/afk-review", { project: away.project, row: away.last_row, verdict: "seen" }));
+      if (why) throw new Error(why);
+      onClose();
+    } catch (e) { sayFor(toast)("Not recorded: " + (e.message || e)); }
+    setBusy(false);
+  };
   const decision = (d) => html`<div key=${key(d)} class="aw-item aw-decided">
     <div class="aw-title"><span class=${"aw-risk " + d.risk}>${d.risk}</span> ${linkedQ(mdPlain(d.title), slugFor(d.squad))}${!away.long && html`<span class="mut"> · ${squadName(d.squad)}</span>`}</div>
     <div>Picked: <b>${d.picked}</b></div>
     <div class="mut">Why ${d.risk}: ${linkedQ(mdPlain(d.why), slugFor(d.squad))}</div>
-    <div class=${d.held.length ? "aw-held" : "mut"}>${d.held.length ? "A merge waits on this: " + d.held.join(", ") : "No merge waits on this"}</div>
+    ${d.asked && html`<div class="mut aw-asked">You asked: “${d.asked}”</div>`}
+    ${d.held.length > 0 && html`<div class="aw-held">A merge waits on this: ${d.held.join(", ")}</div>`}
     ${d.verdict === "keep" ? html`<div class="aw-done">Kept</div>`
       : d.verdict === "change" ? html`<div class="aw-done">Changed: ${d.verdict_text}${d.settled ? " (reworked)" : ""}</div>`
-      : changing === key(d) ? html`<form class="aw-change" onSubmit=${(e) => { e.preventDefault(); run([d], "change", text.trim()); }}>
+      : changing === key(d) ? html`<form class="aw-change" onSubmit=${(e) => { e.preventDefault(); run(d, text.trim()); }}>
           <input type="text" required maxLength="2000" aria-label="What to do instead" placeholder="What to do instead" value=${text} onInput=${(e) => setText(e.currentTarget.value)} />
           <button type="submit" class="btn sm pri" disabled=${busy || !text.trim()}>Send</button>
           <button type="button" class="btn sm" onClick=${() => setChanging("")}>Cancel</button></form>`
-      : html`<div class="aw-acts"><button class="btn sm aw-keep" disabled=${busy} onClick=${() => run([d], "keep")}>Keep</button>
-          <button class="btn sm aw-edit" disabled=${busy} onClick=${() => { setChanging(key(d)); setText(""); }}>Change</button></div>`}
+      : html`<div class="aw-acts"><button class="btn sm aw-edit" disabled=${busy} onClick=${() => { setChanging(key(d)); setText(""); }}>Change</button></div>`}
   </div>`;
   const askSquad = (n) => n["card_squad"] || n.squad;   // a Studio card names the squad it is about
   const group = (squad) => {
@@ -814,7 +823,7 @@ function AwayDialog({ project, away: now, waiting, squadName, slugFor, toast, on
       ${away.error ? html`<p class="aw-held" role="alert">${awayLine(away)}</p>` : empty && html`<p class="mut">Nothing yet.</p>`}
       ${squads.map((sq) => (sq == null ? html`<div key="all">${group(null)}</div>` : html`<div key=${sq} class="aw-squad"><h3>${squadName(sq)}</h3>${group(sq)}</div>`))}
     </div>
-    ${open.length > 0 && html`<div class="qfoot"><span class="sp"></span><button class="btn pri aw-all" disabled=${busy} onClick=${() => run(open, "keep")}>Keep all (${open.length})</button></div>`}
+    ${!away.on && away.unseen > 0 && html`<div class="qfoot"><span class="sp"></span><button class="btn pri aw-seen" disabled=${busy} onClick=${seen}>Seen</button></div>`}
   </${Dialog}>`;
 }
 
@@ -3013,17 +3022,20 @@ const closeKey = (n) => n.label + "/" + n.squad;
 // proposal; the mark goes when the proposal leaves the board data.
 const discussedQ = new Map();
 const discussKey = (project, topic, id) => project + "/" + topic + "/" + id;
-const pruneSent = (data) => { // drop the marks of askings no longer on the board (Needs-you items and loop notes)
+// The done-squad and morning-brief rows an AFK project keeps in its away list instead of Needs you.
+const awayCards = (data) => (data.away || []).flatMap((a) => a.cards || []);
+const pruneSent = (data) => { // drop the marks of askings no longer on the board (Needs-you, away lists and loop notes)
+  const rows0 = [...(data.needs_you || []), ...awayCards(data)];
   // U5: a safety-check card whose press was refused is live again, terminal-only: its mark goes, so nothing says "pressed".
-  const live = new Set([...(data.needs_you || []).filter((n) => !(n.source === "picker" && n.picker_kind === "permission" && n.picker_answerable !== true)).map(akey),
+  const live = new Set([...rows0.filter((n) => !(n.source === "picker" && n.picker_kind === "permission" && n.picker_answerable !== true)).map(akey),
     ...(data.loop_notes || []).map((n) => n.project + "/_studio/" + n.id)]);
   for (const k of [...sentQ.keys()]) if (!live.has(k)) sentQ.delete(k);
-  const listed = new Set((data.needs_you || []).map(akey));
+  const listed = new Set(rows0.map(akey));
   for (const k of [...pressedQ]) if (!listed.has(k)) pressedQ.delete(k);
   const props = new Set([...(data.needs_you || []).filter((n) => n.proposal).map((n) => discussKey(n.label, n.squad, n.proposal.id)),
     ...(data.squads || []).flatMap((s) => (s.proposals || []).map((p) => discussKey(s.label, s.topic, p.id)))]);
   for (const k of [...discussedQ.keys()]) if (!props.has(k)) discussedQ.delete(k);
-  const rows = new Set((data.needs_you || []).filter((n) => n.kind === "done").map(closeKey));
+  const rows = new Set(rows0.filter((n) => n.kind === "done").map(closeKey));
   for (const k of [...closingQ]) if (!rows.has(k)) closingQ.delete(k);
 };
 // A Needs-you item the operator already acted on is hidden at once (before the loop has acted and the next refresh).
@@ -3045,6 +3057,7 @@ function cardActions(n, data) {
     if (n.act) out.push({ key: "act", label: n.act.label, cls: "btn" + (n.act.action === "close" ? " red" : ""), act: n.act });
     return out;
   }
+  if (n.kind === "held") return [];   // the row itself opens the away list
   if (n.proposal) return [proposalAction(n.proposal), ...(n.squad ? [{ key: "show", label: "Show squad", cls: "btn qsec", card: false }] : [])];
   if (n.card === "host-join") return [{ key: "host-accept", label: "Accept", cls: "btn sm pri" }, { key: "host-reject", label: "Reject", cls: "btn sm" }];
   if (n.card === "host-update") return [{ key: "host-update", label: "Update", cls: "btn sm pri" }];   // side-loop-host U24
@@ -6587,6 +6600,7 @@ function App() {
   };
   // What a click on a Needs-you row does, from the list and from a notification alike.
   const openNeed = (n) => {
+    if (n.kind === "held") return setAwayAt(n.label);
     const first = n.kind === "done" ? cardActions(n, data).find((a) => a.opens) : null;
     if (/^brief-/.test(n.id || "") || n.debrief) runCardAction(n, cardActions(n, data)[0]);
     else if (n.kind === "done") runCardAction(n, first);
@@ -6732,7 +6746,7 @@ function App() {
   // The Needs-you items still to show: one acted on (answered, marked read, close accepted) is gone at once.
   const needsShown = data.needs_you.filter((n) => !cardGone(n));
   // One row per project that is back and still owes a Keep or Change; it counts like any other Needs-you item.
-  const awayRows = (data.away || []).filter((a) => a.error || (!a.on && a.open > 0));
+  const awayRows = (data.away || []).filter((a) => a.error || (!a.on && a.unseen > 0));
   const awayList = (data.away || []).find((a) => a.project === awayAt);
   const awaySquad = (project) => (topic) => (topic === "_studio" ? "Studio" : nameOf(project, topic));
   const awaySlug = (project) => (topic) => ((data.squads || []).find((s) => s.label === project && s.topic === topic) || {}).repo_slug;
@@ -6783,7 +6797,7 @@ function App() {
     setPlan(null); qbump((v) => v + 1);
   };
   // The card behind the open doc window: the one that opened it, or (the squad's Documents box) a done squad's row.
-  const planCard = plan && (plan.card || data.needs_you.find((n) => n.kind === "done" && !cardGone(n) && plan.name === n.squad + " — debrief"));
+  const planCard = plan && (plan.card || [...data.needs_you, ...awayCards(data)].find((n) => n.kind === "done" && !cardGone(n) && plan.name === n.squad + " — debrief"));
 
   const active = squads.filter((s) => s.status !== "done" && s.status !== "failed" && !suspendedLike(s) && (!s.pause || (s.pause.state !== "pausing" && s.pause.state !== "paused")));  // a member resuming makes the squad read `resuming`: not a pause of the squad
   const quiet = squads.filter((s) => s.lead && s.lead.verdict);
@@ -6852,10 +6866,10 @@ function App() {
     ${stale && html`<div class="banner err reloadbar" role="status"><span>⚠</span><div class="t"><b>The board page was updated.</b> Reload to get the new version.</div><button class="btn sm" onClick=${() => location.reload()}>Reload</button></div>`}
 
 
-    ${data.afk && data.afk.on && html`<${AfkLine} project=${data.project} afk=${data.afk} saving=${afkSaving} onSwitch=${switchAfk} onList=${() => setAwayAt(data.project)} />`}
+    ${data.afk && data.afk.on && html`<${AfkLine} project=${data.project} held=${((data.away || []).find((a) => a.project === data.project) || {}).held} afk=${data.afk} saving=${afkSaving} onSwitch=${switchAfk} onList=${() => setAwayAt(data.project)} />`}
 
     <div class="tiles">
-      <${Tile} label="Needs you" value=${(H.needs || 0) + awayRows.length} level=${(H.needs || 0) + awayRows.length === 0 ? "" : H.blocking > 0 ? "crit" : "warn"} on=${needsShown.length + awayRows.length > 0 ? () => document.getElementById("needs").scrollIntoView({ behavior: "smooth", block: "start" }) : undefined} title="Jump to the questions that need you"
+      <${Tile} label="Needs you" value=${H.needs || 0} level=${!H.needs ? "" : H.blocking > 0 ? "crit" : "warn"} on=${needsShown.length + awayRows.length > 0 ? () => document.getElementById("needs").scrollIntoView({ behavior: "smooth", block: "start" }) : undefined} title="Jump to the questions that need you"
         detail=${H.quiet > 0 ? html`<span class="red">${H.quiet} Leads stuck</span>` : (H.blocking > 0 ? H.blocking + " blocking" : "")} />
       <${Tile} label="Builders" value=${H.builders_total != null ? buildersValue(H) : FT ? FT.builders : H.builders_working || 0} level=${H.brake && H.brake.holding ? "crit" : H.brake && H.brake.on ? "warn" : FT && FT.stuckBuilding > 0 ? "warn" : ""} on=${FT ? () => openFlow("building") : undefined} title=${(FT ? "Open the Flow at Building" : "Builders working") + (H.builders_total != null ? ". " + buildersTip(H, FT ? FT.builders : null) : "")}
         detail=${H.builders_total != null ? (H.brake && H.brake.holding ? "⛔ host brake · " : "") + [buildersDetail(H)].concat(sideParts(H)).join(" · ") + (FT ? " · " + FT.stuckBuilding + " stuck" : "") : H.builders_light_of > 0 ? "normal " + H.builders_normal + "/" + H.builders_of + " · light " + H.builders_light + "/" + H.builders_light_of + (FT ? " · " + FT.stuckBuilding + " stuck" : "") : FT ? FT.stuckBuilding + " stuck" : H.builders_of_kind === "max" ? "of " + H.builders_of + " max" : "of " + H.builders_of + " ready units"} />
@@ -7001,13 +7015,13 @@ function App() {
       covered=${!!((lifted.ask && ask) || (startLifted && proposed) || (lifted.start && startOpen) || (lifted.questions && questionsAt))} />`}
     ${questionsAt && html`<${QuestionsOverlay} lift=${lifted.questions} at=${questionsAt} squads=${data.squads || []} projects=${data.projects || []} onClose=${() => setQuestions(null)} onFilter=${(o) => setQuestions(o)} />`}
     ${askAt && html`<${AskDialog} at=${askAt} squads=${data.squads || []} toast=${setToast} onClose=${() => setAskAt(null)} />`}
-    ${awayAt && html`<${AwayDialog} project=${awayAt} away=${awayList} waiting=${needsShown.filter((n) => n.label === awayAt)}
+    ${awayAt && html`<${AwayDialog} project=${awayAt} away=${awayList} waiting=${[...needsShown.filter((n) => n.label === awayAt && n.kind !== "held"), ...((awayList && awayList.cards) || []).filter((n) => !cardGone(n))]}
       squadName=${awaySquad(awayAt)} slugFor=${awaySlug(awayAt)} toast=${setToast} onOpen=${(n) => { setAwayAt(""); openNeed(n); }} onClose=${() => setAwayAt("")} />`}
     ${afkOpen && data.afk && html`<${AfkDialog} project=${data.project} afk=${data.afk} saving=${afkSaving} onSwitch=${switchAfk} onClose=${() => setAfkOpen(false)} />`}
     ${feedbackOpen && html`<${FeedbackPanel} summary=${data.feedback} project=${data.project} toast=${setToast} onClose=${() => setFeedbackOpen(false)} />`}
     ${settingsOpen && data.project && html`<${Settings} notify=${notify} project=${data.project} projects=${data.projects} accounts=${data.accounts || []} folderOnly=${data.account_folders || []} adds=${data.account_adds || []} kinds=${data.account_kinds || []} hosts=${data.account_hosts || []} doctor=${data.doctor} canRemove=${data.project_controls} removing=${removing} onRemove=${() => { if (dropSettings()) setRemoveOpen(true); }} at=${settingsAt} onSection=${setSection} toast=${setToast} onShow=${(p, t) => { if (dropSettings()) show(p, t); }} onClose=${closeSettings} dirtyRef=${settingsDirty} tabRef=${settingsTabEdits} />`}
 
-    ${ask && html`<${AskOverlay} cardActions=${cardActions} onAction=${runCardAction} data=${data} onDebrief=${openDebriefOf} items=${data.needs_you.filter((n) => n.kind !== "done")} at=${ask} setAt=${setAsk} onClose=${() => setAsk(null)} startOpen=${!!proposed} lift=${lifted.ask} onShow=${lifted.ask ? (p, t) => { closeChat(); show(p, t); } : show} toast=${setToast} onPlan=${setPlan} planOpen=${!!plan} openChat=${openChat} chatOpen=${!!chat && !lifted.ask} />`}
+    ${ask && html`<${AskOverlay} cardActions=${cardActions} onAction=${runCardAction} data=${data} onDebrief=${openDebriefOf} items=${data.needs_you.filter((n) => n.kind !== "done" && n.kind !== "held")} at=${ask} setAt=${setAsk} onClose=${() => setAsk(null)} startOpen=${!!proposed} lift=${lifted.ask} onShow=${lifted.ask ? (p, t) => { closeChat(); show(p, t); } : show} toast=${setToast} onPlan=${setPlan} planOpen=${!!plan} openChat=${openChat} chatOpen=${!!chat && !lifted.ask} />`}
     ${plan && html`<div class="modal doc-modal" onClick=${(e) => { if (backdropHit(e)) setPlan(null); }}>
       <div class="mbox"><div class="mhd"><span>${plan.name}</span><span class="sp"></span>${plan.changes && html`<button class="btn sm" data-ev="plan-switch" onClick=${() => setPlan({ ...plan, view: plan.view === "changes" ? "full" : "changes" })}>${plan.view === "changes" ? "Show full plan" : "What changed"}</button> `}<button class="btn sm mclose" onClick=${() => setPlan(null)}>✕</button></div>
         ${plan.changes && plan.view === "changes"

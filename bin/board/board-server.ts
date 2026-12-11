@@ -820,12 +820,18 @@ async function selfReviewPost(req: Request) {
   return refused(() => reviewFields(pr.b, "board")) ?? write((s) => reviewCore(s, pr.b, "board"));
 }
 
-// POST /api/afk-review {project, squad, id, row, verdict: keep|change, text?}: Keep or Change in the "While you were
-// away" list. The loop's `afk-review` request records it (fulfil/afk-review.ts), as `ds afk keep|change` do.
+// POST /api/afk-review {project, squad, id, row, verdict: keep|change, text?} or {project, row, verdict: seen}: Change
+// (or the whole list's Seen) in the "While you were away" list. The loop's `afk-review` request records it
+// (fulfil/afk-review.ts), as `ds afk keep|change` do.
 async function afkReviewPost(req: Request) {
   const pr = await readPost(req);
   if ("r" in pr) return pr.r;
   const { project, squad, id, row, verdict, text } = pr.b;
+  // Seen is the whole list's: no squad or question, only the newest decision row it showed.
+  if (verdict === "seen") {
+    if (typeof project !== "string" || !NAME.test(project) || !Number.isInteger(row)) return json(400, { error: "need project and the newest row you saw" });
+    return write((s) => board(s, "afk-review", { squad: "", id: "", row, verdict, by: "board" }, { project }));
+  }
   if (![project, squad, id].every((v) => typeof v === "string" && NAME.test(v)) || (verdict !== "keep" && verdict !== "change"))
     return json(400, { error: "need project, squad, id and verdict keep or change" });
   if (!Number.isInteger(row)) return json(400, { error: "need the row of the decision you saw: reload the board" });
