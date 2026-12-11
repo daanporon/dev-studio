@@ -61,8 +61,8 @@ export function adoptCard(ctx: TickCtx): Action[] {
 
 // post-reboot-system-check U3: a project whose Studio is not running gets one "Studio not running" card (START_CARD)
 // on Needs you once that has held for START_WAIT_S. Not running: no candidate terminal in the Studio worktree (with
-// none, adoptStudio holds no handle either) and no live worker there (that is adoptCard's). Nothing is raised while a start, restart or backend move is wished or a
-// Studio move is claimed, or while the project is being removed. The down spell is an episode (subject START_CARD,
+// none, adoptStudio holds no handle either) and no live worker there (that is adoptCard's). Nothing is raised while a
+// start, restart or backend move is wished or a Studio move is claimed, or while the project is being removed. The down spell is an episode (subject START_CARD,
 // kind `studio-down`) that starts on the first tick it holds and ends on the first it does not, so the card comes
 // once per spell (a dismissed one stays dismissed); a spell broken by a start that did not bring the Studio back is
 // a new one. With the worktree's folder on disk the card offers Start Studio (fulfil/studio.ts files START_WANTED);
