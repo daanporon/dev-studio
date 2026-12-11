@@ -461,6 +461,19 @@ describe("limits reconciler (the removed sweep tests step 3)", () => {
     expect(String(d[0].episode)).toMatch(/^stop:limit:claude\/\S+\|You've hit your weekly limit · resets Oct 31, 8pm \(Europe\/Berlin\)@\d+$/);   // U200: @<limit episode start>
   });
 
+  test("a done squad's idle limited Lead is moved; a suspended squad's is left alone", async () => {
+    for (const [status, moved] of [["done", 1], ["suspended", 0]] as const) {
+      const s = imported();
+      s.db.run("UPDATE squads SET status = ? WHERE project = 'fx' AND topic = 'demo'", [status]);
+      // Seeded long ago, as a live project is: the one-time wish seed would stop a done squad's members.
+      s.upsert("episodes", { project: "fx", subject: "seed", kind: "wish_seed" }, { started_at: T, state: "done", source: "loop", observed_at: T });
+      worker(s, LEAD, "idle", { tail: screen("weekly-notice.txt") });
+      live(s, LEAD);
+      await reconcile(s, picker(OTHER));
+      expect(stops(decided(s)).map((d) => d.member)).toEqual(moved ? [LEAD] : []);
+    }
+  });
+
   test("U101: a limit stop keeps the member's tier and phase (the babysit row, not the base row)", async () => {
     const s = imported();
     // A standard babysitter: the tier from its unit, the phase from its member row.
