@@ -1115,6 +1115,22 @@ describe("post-reboot-system-check U3: the Studio not running card and its Start
     expect(r.orca.of("studio-start")).toHaveLength(1);
   });
 
+  test("(d) a Studio started by hand while the card stands clears it; a claude terminal with no worker row never gets one", async () => {
+    const r = down();
+    await r.tick(T);
+    await r.tick(T + 130);
+    expect(cards(r.s)).toHaveLength(1);
+    seen(r.s, r.wt, "term_h");
+    await r.tick(T + 160);
+    await r.tick(T + 900);
+    expect(cards(r.s)).toEqual([]);
+    const q = down();
+    seen(q.s, q.wt, "term_q");
+    for (const at of [T, T + 130, T + 600]) await q.tick(at);
+    expect(cards(q.s)).toEqual([]);
+    expect(q.orca.of("studio-start")).toEqual([]);
+  });
+
   test("Not now only clears the card: no start, and no card again until the Studio is lost anew", async () => {
     const r = down();
     await r.tick(T);
