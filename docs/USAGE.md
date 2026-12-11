@@ -58,6 +58,13 @@ first. In short:
   Lavish server is **unauthenticated and can serve local files** to anyone on the tailnet, so
   keep the tailnet trusted, or set `LAVISH_AXI_HOST=127.0.0.1` to force loopback-only (view it
   over an SSH tunnel).
+- **Archify (OPTIONAL)** — a diagram maker the Thinker and the Studio can use on the review pages they show you
+  (`roles/thinker.md`, `studio/studio.md`): a flow, a unit graph, a sequence, a data model or a timeline as a checked,
+  interactive diagram, added next to the full text (never instead of it). Lavish stays the review surface; comment on the
+  text around a diagram, because a click on a diagram box opens Archify's own detail panel. Only the Thinker and the
+  Studio get the skill. Install: `npx skills add tt-a1i/archify --skill archify -g` (also run by
+  `bin/host/install-skills.sh`; needs Node.js); `bin/host/install-skills.sh --check` reports it, a warning and not a
+  failure when it is absent. Without it the pages carry on without diagrams.
 - **On Orca only: "Nested worker depth" set to ≥ 2** (default is 1). A squad is
   Studio → Lead → Builder, and a Lead-dispatched Builder is **depth 2**, so with the
   default 1 every Builder start fails with `nested_worker_depth_exceeded`. `install.sh`
