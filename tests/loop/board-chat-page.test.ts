@@ -632,6 +632,42 @@ test("crew-terminal-access U5: the log follows the newest row, stays put once sc
   expect(nodes(p.render()).some((n) => n.strings.includes("chat-down"))).toBe(false);
 });
 
+test("chat-log-follows-growth U1: the log is a polite live region, and a tab row's panel is the wrapper around it", () => {
+  const p = panel();
+  p.render();
+  p.setData({ agent: "claude", source: "transcript", sends: [], turns: [{ role: "assistant", text: "hi", at: T }] });
+  const root = p.render();
+  const log = nodes(root).find((n) => n.strings.includes('class="chat-log"'))!;
+  expect(log.strings).toContain('role="log"');
+  expect(log.strings).toContain('aria-live="polite"');
+  expect(log.strings).toContain('class="chat-wrap"');
+});
+
+test("chat-log-follows-growth U1: without ResizeObserver the follow effect does nothing; with it, growth follows while pinned only", () => {
+  const p = panel();
+  p.render();
+  p.setData({ agent: "claude", source: "transcript", sends: [], turns: [{ role: "assistant", text: "hi", at: T }] });
+  p.render();
+  const handlers = new Map<string, any>();
+  const el: any = { scrollTop: 0, scrollHeight: 1000, clientHeight: 300, children: [{}], addEventListener: (k: string, f: any) => handlers.set(k, f), removeEventListener: () => {} };
+  p.h.refs[0].current = el;
+  const follow = () => p.h.effects.find((f) => String(f).includes("ResizeObserver"))!;
+  const g: any = globalThis;
+  delete g.ResizeObserver;
+  expect(follow()()).toBeUndefined();
+  expect(handlers.size).toBe(0);
+  let fire: any = null;
+  g.ResizeObserver = class { constructor(f: any) { fire = f; } observe() {} disconnect() {} };
+  try {
+    follow()();
+    el.scrollHeight = 1400; fire();
+    expect(el.scrollTop).toBe(1400);   // pinned: the growth is followed
+    handlers.get("wheel")({ deltaY: -40 });   // a move up leaves the bottom
+    el.scrollHeight = 1800; fire();
+    expect(el.scrollTop).toBe(1400);
+  } finally { delete g.ResizeObserver; }
+});
+
 test("a squad question card opens the board's chat on the member its answer goes to; a Studio alert has none", () => {
   const h = hooks();
   const ChatPanel = () => null;
