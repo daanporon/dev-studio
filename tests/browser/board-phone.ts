@@ -236,10 +236,44 @@ const CHAT_CHECK = (want: string) => `((want) => { const q = (s) => document.que
   }
   const lab = q('.chat-tab[title="tester"] .chat-swlabel'); if (lab && lab.textContent === "tester" && lab.scrollWidth > lab.clientWidth) bad.push("the short label tester is cut");
   return bad; })(${JSON.stringify(want)})`;
+// chat quote: select the first line of the newest reply in the chat log (a real range on its text), so the Quote button shows;
+// `press` also taps it and needs the box to hold `> <line>` and a blank line. The base page has no button: it only opens the chat.
+const quoteView = (press: boolean): Open => async (p, base) => {
+  await p.route("**/api/chat?*", async (r: any) => {
+    const res = await r.fetch(), j = await res.json();
+    j.turns = [...(j.turns ?? []), { role: "assistant", text: "A reply line to quote back, long enough to wrap on a phone screen.\n\nA second paragraph.", at: Math.floor(Date.now() / 1000) }];
+    await r.fulfill({ response: res, json: j });
+  });
+  if (!(await openChat(p))) return false;
+  await p.waitForTimeout(800);
+  if (base) return true;
+  const picked = await p.evaluate(() => {
+    const md = [...document.querySelectorAll(".chat-log .chat-turn.agent .md")].pop() as HTMLElement | undefined;
+    if (!md) return "";
+    const w = document.createTreeWalker(md, NodeFilter.SHOW_TEXT); let n = w.nextNode() as Text | null;
+    while (n && !(n.textContent || "").trim()) n = w.nextNode() as Text | null;
+    if (!n) return "";
+    const line = (n.textContent || "").split("\n")[0].trim(), at = (n.textContent || "").indexOf(line), g = document.createRange();
+    g.setStart(n, at); g.setEnd(n, at + line.length);
+    const s = getSelection()!; s.removeAllRanges(); s.addRange(g);
+    return line;
+  });
+  if (!picked) return false;
+  await p.waitForTimeout(600);   // the button waits for the selection to settle
+  const b = p.locator(".chat-quote"), box = (await b.count()) ? await b.boundingBox() : null, vp = p.viewportSize();
+  if (!box || box.width < 44 || box.height < 44 || box.x < 0 || box.y < 0 || box.x + box.width > vp.width || box.y + box.height > vp.height) { console.log(`  chat-quote: the Quote button is missing, under 44 px or off screen (${JSON.stringify(box)})`); return false; }
+  if (!press) return true;
+  await b.click(); await p.waitForTimeout(300);
+  const got = await p.locator(".chat-in").first().inputValue();
+  if (got !== "> " + picked + "\n\n") { console.log(`  chat-quote: the box holds ${JSON.stringify(got)}, not the quoted line`); return false; }
+  return (await p.locator(".chat-quote").count()) === 0;
+};
 const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; chat?: string; paste?: boolean; open: Open }[] = [
   { name: "question", strict: true, open: (p) => click(p, ".qrow, .qnote") },
   { name: "chat", strict: true, open: async (p) => (await click(p, ".qrow, .qnote")) && (await click(p, ".modal .chat-btn")) },
   { name: "chat-working", strict: true, chat: "working", open: openChat },
+  { name: "chat-quote", strict: true, open: quoteView(false) },
+  { name: "chat-quote-filled", strict: true, open: quoteView(true) },
   { name: "chat-send-now", strict: true, chat: "send-now", open: openSendNow },
   { name: "chat-idle", strict: true, chat: "idle", open: openChatOf("tester") },
   // On this page the card must already be folded; a base page that opened it is folded for the 1280 comparison.
