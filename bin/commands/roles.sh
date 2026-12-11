@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# roles.sh — view and configure the squad role roster (agent + model per role).
+# roles.sh — list [--json] [<project>] | set | rm | reset: view and configure the squad role roster (agent + model per role).
 #
 #   roles.sh list [--json] [<project>]             show the effective roster (--json: with source per row)
 #   roles.sh set  <project> <role> <agent> <model> [always|ondemand|elevate] [effort] [fallbacks] [plan] [up|stay]  upsert a role's row

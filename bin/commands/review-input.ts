@@ -17,6 +17,7 @@ import { mask, tokens } from "./briefing-input.ts";
 import { isPlanApproval } from "../board/needs-rules.ts";
 import { targetRef } from "../loop/io/tidy.ts";
 import { spawn } from "../loop/io/orca.ts";
+import { auditFacts, auditLines, type AuditFacts } from "../loop/squad/audit-record.ts";
 
 export const help = "<label> [--scope dev-studio|project] [--since <epoch>] [--until <epoch>] [--json] — the facts for a self-review round (read-only)";
 
@@ -72,6 +73,8 @@ export type Facts = Window & {
   journals: Section<Line>;
   previous: Previous | null;
   fixes?: Fixes;
+  // Dev-studio scope only.
+  audit?: AuditFacts;
   // Project scope only.
   role_notes?: Section<RoleNotes>;
   heavy_units?: Section<Heavy>;
@@ -374,6 +377,7 @@ export function render(f: Facts): string[] {
     part("Squads it proposed", p.proposed, (x) => `- ${x.topic}: ${x.status}${x.squad_status ? ` (squad ${x.squad_status})` : ""}`);
     part("Its notes still planned", p.planned, (n) => `- #${n.id} ${n.project}: ${n.text}`);
   }
+  if (f.audit) L.push(...auditLines(f.audit));
   if (f.role_notes) part("Role notes", f.role_notes, (r) => [`- ${r.role} (${r.total} lines${r.total > r.lines.length ? `, newest ${r.lines.length}` : ""})`, ...r.lines.map((l) => `  > ${l}`)]);
   if (f.heavy_units) part("Units over twice the median CPU-h, per role", f.heavy_units,
     (u) => `- ${u.role}: ${u.squad} ${u.unit}: ${u.cpu_h.toFixed(1)} CPU-h (median ${u.median_cpu_h.toFixed(1)})`);
@@ -391,6 +395,7 @@ export async function run(args: string[]): Promise<number> {
     const w = windowOf(s, p.pos[0], p.opt);
     const facts = collect(s, w);
     facts.fixes = await fixesOf(fixRepo(s, w), w.since, w.until);
+    if (w.scope === "dev-studio") facts.audit = await auditFacts(s, w.label);
     if (p.flag.has("json")) console.log(mask(JSON.stringify(facts, null, 2)));
     else console.log(render(facts).join("\n"));
     return 0;

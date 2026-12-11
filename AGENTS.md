@@ -200,7 +200,7 @@ A unit documents its scripts, tables and events in `docs/scripts.md`. AGENTS.md 
 - `bin/role/rules.sh <project> <role> print` — your project's rules files, for a worker on a side host.
 - `bin/role/ds-feedback.sh "<what>"` — jot a dev-studio snag for the operator; never edit dev-studio.
 - `bin/ds afk <project> [on|off]` — the operator's or Studio's AFK switch, never a squad role's (`docs/USAGE.md`, "Say you are away"); while it is on a Thinker decides low and medium questions itself (`conventions/afk.md`).
-- `bin/ds review start <label>` — the operator's or Studio's hand start of a self-review round (`/ds-review`), never a squad role's; `bin/ds review-input <label>` — the read-only facts a round reads (`conventions/self-review.md`).
+- `bin/ds review start <label>` — the operator's or Studio's hand start of a self-review round (`/ds-review`), never a squad role's; `bin/ds review audited <label>` — a dev-studio round Thinker records the audits it ran; `bin/ds review-input <label>` — the read-only facts a round reads (`conventions/self-review.md`).
 - `bin/ds finish <unit|-> --outcome … --body …` — the finish record a worker writes when its work ends.
 - `bin/ds update <project>` — the operator's or Studio's update, never a squad role's: the loop pulls, reinstalls, restarts itself and refreshes the project's squads, no Studio turn.
 - `bin/ds doctor [--json]` — the operator's check that this host is ready for work: the loop runs its host checks in its own process and the command prints them.

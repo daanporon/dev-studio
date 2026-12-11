@@ -1,13 +1,14 @@
 // review-input.test.ts — self-review U1: `ds review-input`, the read-only facts behind a self-review
 // round, on a seeded store with a pinned clock (DS_NOW). Project "tool" holds conventions/self-review.md
 // (a dev-studio round), project "shop" does not (a project round).
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { open, openReadOnly, type Store } from "../../bin/loop/core/store.ts";
 import { collect, debriefParts, fixesOf, render, windowOf, type Facts } from "../../bin/commands/review-input.ts";
 import { roundKind } from "../../bin/loop/squad/review-window.ts";
+import { auditFacts, auditLines, recordAudit, recordPath, roleModels, type AuditDeps } from "../../bin/loop/squad/audit-record.ts";
 
 const DS = join(import.meta.dir, "..", "..", "bin", "ds");
 const H = 3600, DAY = 86_400;
@@ -227,8 +228,9 @@ describe("the command", () => {
     const r = ds("tool", "--json");
     expect(r.code).toBe(0);
     const j = JSON.parse(r.out) as Facts;
-    const { fixes, ...rest } = j;
+    const { fixes, audit, ...rest } = j;
     expect(fixes).toBeDefined();
+    expect(audit?.fired).toEqual(["no audit recorded"]);
     expect({ ...rest, notes: j.notes.total }).toEqual({ ...facts("tool"), notes: 3 });
     expect(r.out).not.toContain(EMAIL);
     expect(statSync(join(dir, "loop.db")).mtimeMs).toBe(before);
@@ -303,4 +305,167 @@ describe("fixes in the window", () => {
 test("debrief parts: only Learned and Still open, in the heading forms debriefs use", () => {
   expect(debriefParts("Shipped: x\nLearned: a\nStill open:\n- b\nTry it: c")).toEqual({ learned: ["a"], still_open: ["- b"] });
   expect(debriefParts("2. **Shipped:** x\n3. **Learned:** a\nmore\n## 5. Cost\nb")).toEqual({ learned: ["a", "more"], still_open: [] });
+});
+
+describe("audit triggers", () => {
+  // The real upstream commits: prompt-audit.md on 1 Dec, and after Anthropic's 4 Dec update (#2335).
+  const DEC1 = "6e83444ffa", DEC4 = "c82f95bc9d";
+  const full = (short: string) => short.padEnd(40, "0");
+  let repo = "", findings = "", commit = "", upstream: Record<string, string> = {}, models: Record<string, string> = {};
+  let s: Store;
+  const deps = (): AuditDeps => ({ checkout: repo, upstream: async (a) => upstream[a], models: () => ({ ...models }) });
+  const git = (...args: string[]) => {
+    const r = Bun.spawnSync(["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args]);
+    expect(r.exitCode).toBe(0);
+    return r.stdout.toString().trim();
+  };
+  const numbered = (from: number, n: number) => Array.from({ length: n }, (_, i) => `line ${from + i}\n`).join("");
+  // Of the 100 instruction lines at the recorded commit, replace `n`: 2n changed lines, a churn of n%.
+  const rewrite = (n: number) => {
+    git("reset", "-q", "--hard", commit);
+    writeFileSync(join(repo, "AGENTS.md"), numbered(1000, n) + numbered(n, 50 - n));
+    writeFileSync(join(repo, "outside.md"), numbered(5000, 500));   // not instruction text
+    git("add", "-A");
+    git("commit", "-qm", "rewrite");
+  };
+  const lines = async () => auditLines(await auditFacts(s, "tool", deps()));
+
+  beforeAll(() => {
+    repo = join(dir, "checkout");
+    mkdirSync(repo);
+    git("init", "-qb", "main");
+    file(join(repo, "AGENTS.md"), numbered(0, 50));
+    file(join(repo, "roles/builder.md"), numbered(0, 50));
+    git("add", "-A");
+    git("commit", "-qm", "base");
+    commit = git("rev-parse", "HEAD");
+    findings = join(dir, "tool/squads/audit-picks.md");
+    file(findings, "picks\n");
+    s = openReadOnly(dir);
+  });
+  afterAll(() => s.close());
+  beforeEach(async () => {
+    rmSync(join(recordPath(s, "tool"), ".."), { recursive: true, force: true });
+    git("reset", "-q", "--hard", commit);
+    upstream = { "prompt-audit": full(DEC4), "harness-audit": full("aaaa") };
+    models = { builder: "opus", "builder fallbacks": "claude:sonnet" };
+  });
+  const record = (at = T - 10 * DAY) => recordAudit(s, "tool", { commit: commit.slice(0, 8), findings, at }, deps());
+
+  test("no record fires `no audit recorded`", async () => {
+    expect(await lines()).toEqual(["## Audit triggers", "- fired: no audit recorded", ""]);
+  });
+
+  test("the record the command writes is what the next facts read: nothing fired", async () => {
+    const { record: written } = await record();
+    // Under the state root's folder, the findings path is kept relative to it.
+    expect(written).toEqual({ at: T - 10 * DAY, commit, findings: join(dir.split("/").pop()!, "tool/squads/audit-picks.md"), models, upstream });
+    expect(await lines()).toEqual(["## Audit triggers",
+      `- last audit: ${iso(T - 10 * DAY).slice(0, 10)} on ${commit.slice(0, 8)} — findings ${written.findings}`,
+      `- instruction churn since ${commit.slice(0, 8)}: 0% (under 25%)`, "- none fired", ""]);
+  });
+
+  test("prompt-audit's 1 Dec commit against the 4 Dec one fires the upstream trigger", async () => {
+    upstream["prompt-audit"] = full(DEC1);
+    await record();
+    upstream["prompt-audit"] = full(DEC4);
+    const out = await lines();
+    expect(out).toContain(`- fired: upstream prompt-audit ${DEC1} → ${DEC4}`);
+    expect(out.join("\n")).not.toContain("upstream harness-audit");
+    expect(out).not.toContain("- none fired");
+  });
+
+  test("a changed Builder model, and a changed fallback, fire the model trigger", async () => {
+    await record();
+    models = { builder: "sonnet", "builder fallbacks": "claude:haiku", tester: "opus" };
+    expect((await auditFacts(s, "tool", deps())).fired).toEqual(["model builder opus → sonnet", "model builder fallbacks claude:sonnet → claude:haiku", "model tester (none) → opus"]);
+  });
+
+  test("churn of 30% fires and 10% does not, the percent shown either way", async () => {
+    await record();
+    rewrite(30);
+    let a = await auditFacts(s, "tool", deps());
+    expect([a.churn_pct, a.fired]).toEqual([30, ["instruction churn 30%"]]);
+    expect(auditLines(a)).toContain(`- instruction churn since ${commit.slice(0, 8)}: 30% (at or over 25%)`);
+    rewrite(10);
+    a = await auditFacts(s, "tool", deps());
+    expect([a.churn_pct, a.fired]).toEqual([10, []]);
+    expect(auditLines(a)).toContain(`- instruction churn since ${commit.slice(0, 8)}: 10% (under 25%)`);
+    rewrite(25);
+    expect((await auditFacts(s, "tool", deps())).fired).toEqual(["instruction churn 25%"]);
+  });
+
+  test("a failed lookup prints `not checked` and fires no trigger", async () => {
+    await record();
+    const a = await auditFacts(s, "tool", { ...deps(), upstream: async () => { throw new Error("no network"); } });
+    expect(a.fired).toEqual([]);
+    expect(auditLines(a)).toContain("- upstream: not checked: no network");
+    expect(auditLines(a)).toContain("- none fired");
+  });
+
+  test("a recorded commit git cannot find prints `churn: not counted`", async () => {
+    const { record: written } = await record();
+    writeFileSync(recordPath(s, "tool"), JSON.stringify({ ...written, commit: "0".repeat(40) }));
+    const a = await auditFacts(s, "tool", deps());
+    expect([a.churn_pct, a.fired]).toEqual([null, []]);
+    expect(a.unavailable).toEqual([`churn: not counted: git cannot find commit ${"0".repeat(40)}`]);
+  });
+
+  test("an unreadable record counts as none, and says so", async () => {
+    file(recordPath(s, "tool"), "{");
+    const a = await auditFacts(s, "tool", deps());
+    expect(a.fired).toEqual(["no audit recorded"]);
+    expect(a.unavailable[0]).toStartWith("record: not read: ");
+  });
+
+  test("a record is refused for a commit outside the history, a missing findings file or a failed lookup", async () => {
+    git("checkout", "-qb", "side");
+    git("commit", "-qm", "side", "--allow-empty");
+    const side = git("rev-parse", "HEAD");
+    git("checkout", "-q", "main");
+    const run = (over: object, d = deps()) => recordAudit(s, "tool", { commit, findings, at: T, ...over }, d);
+    await expect(run({ commit: side })).rejects.toThrow(`commit '${side}' is not in the history of`);
+    await expect(run({ commit: "beef" })).rejects.toThrow("commit 'beef' is not in the history of");
+    await expect(run({ findings: "nowhere.md" })).rejects.toThrow("no findings file at 'nowhere.md'");
+    await expect(run({}, { ...deps(), upstream: async () => { throw new Error("no network"); } })).rejects.toThrow("was not looked up: no network");
+    expect(existsSync(recordPath(s, "tool"))).toBe(false);
+  });
+
+  test("the models are the rows `ds roles list` prints: the project's over the defaults, with fallbacks", () => {
+    const m = roleModels(s, "tool");
+    const listed = JSON.parse(Bun.spawnSync([DS, "roles-ts", "list", "--json", "tool"], { env: { ...process.env, DS_STATE_ROOT: dir, CODEX_HOME: dir } }).stdout.toString()) as
+      { roles: { role: string; agent: string; model: string; fallbacks: string }[] };
+    expect(listed.roles.length).toBeGreaterThan(3);
+    for (const r of listed.roles) {
+      expect(m[r.role]).toBe(r.agent === "claude" ? r.model : `${r.agent}:${r.model}`);
+      expect(m[`${r.role} fallbacks`]).toBe(r.fallbacks && r.fallbacks !== "-" ? r.fallbacks : undefined);
+    }
+  });
+
+  test("`ds review audited` writes the record `ds review-input` reads; a project round has no section", () => {
+    // A fake gh: the command and the facts look the upstream commits up through it.
+    const gh = join(dir, "fake-gh");
+    writeFileSync(gh, `#!/bin/sh\necho ${full(DEC4)}\n`, { mode: 0o755 });
+    const env = { ...process.env, DS_STATE_ROOT: dir, DS_NOW: String(T), DS_GH: gh };
+    const ds = (...args: string[]) => {
+      const r = Bun.spawnSync([DS, ...args], { env });
+      return { code: r.exitCode, out: r.stdout.toString(), err: r.stderr.toString() };
+    };
+    const head = Bun.spawnSync(["git", "-C", import.meta.dir, "rev-parse", "HEAD"]).stdout.toString().trim();
+    const done = ds("review", "audited", "tool", "--commit", head, "--findings", findings, "--at", "2026-11-12");
+    expect([done.code, done.err]).toEqual([0, ""]);
+    const facts = ds("review-input", "tool", "--scope", "dev-studio");
+    expect(facts.out).toContain(`## Audit triggers\n- last audit: 2026-11-12 on ${head.slice(0, 8)}`);
+    expect(JSON.parse(ds("review-input", "tool", "--scope", "dev-studio", "--json").out).audit.last.commit).toBe(head);
+    const project = ds("review-input", "tool", "--scope", "project");
+    expect(project.code).toBe(0);
+    expect(project.out).not.toContain("Audit triggers");
+    expect(ds("review-input", "tool", "--scope", "project", "--json").out).not.toContain('"audit"');
+    for (const [args, said] of [[["tool", "--commit", head], "--commit and --findings"], [["nope", "--commit", head, "--findings", findings], "no project 'nope'"],
+      [["tool", "--commit", head, "--findings", findings, "--at", "yesterday"], "--at takes a date"]] as const) {
+      const bad = ds("review", "audited", ...args);
+      expect(bad.code).toBe(2);
+      expect(bad.err).toContain(said);
+    }
+  });
 });

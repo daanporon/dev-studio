@@ -1780,6 +1780,13 @@ part that would end it, and asks one
 nothing this week. A dev-studio round also marks the feedback notes it read (`ds feedback triage`) and
 fixes dev-studio. A project round fixes only its own project and never triages notes.
 
+A dev-studio round also runs Anthropic's prompt-audit and harness-audit, report only, but only when the
+facts' **Audit triggers** section says something changed since the last audit: no audit is recorded, a role
+or fallback model differs, Anthropic updated one of the two checklists, or 25% or more of the instruction
+text changed. What they find goes into the findings as `audit hypothesis` items, below the ones the week's
+facts back up. After running them the Thinker records it with `bin/ds review audited <label> --commit <sha>
+--findings <path>`. A project round never runs them.
+
 ### The weekly card
 
 Set `review_time` (`HH:MM`, host clock; default `off`) and `review_days` (default `mon`) in the
