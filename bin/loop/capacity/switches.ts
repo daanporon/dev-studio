@@ -32,7 +32,7 @@
 //             rung -> stop when idle. A live rung differing from an older pin or from the
 //             record is adopted (record.ts), no act.
 import { liveAccount, liveOf } from "../reconcilers/record.ts";
-import { stepOpen } from "../reconcilers/liveness.ts";
+import { liveSquads, stepOpen } from "../reconcilers/liveness.ts";
 import { worker, type Worker } from "../reconcilers/limits.ts";
 import { envInt } from "../core/tick.ts";
 import { BABYSIT } from "../reconcilers/phases.ts";
@@ -79,11 +79,8 @@ function tierPhase(store: Store, project: string, m: Row): { tier: string | null
   return { tier: (m.tier as string | null) ?? unit?.tier ?? null, phase: (m.phase as string | null) ?? "build" };
 }
 
-// A `done` squad's members still run, so a limit or an account switched off moves them too
-// (unlike liveSquads, which the sweeps walk).
 const liveSquad = (store: Store, m: Row): boolean =>
-  !!store.db.query("SELECT 1 FROM squads WHERE project = ? AND topic = ? AND COALESCE(status, 'running') NOT IN ('suspended', 'on-hold', 'failed', 'closed', 'gone')")
-    .get(String(m.project), String(m.squad));
+  liveSquads(store, String(m.project)).some((s) => s.topic === m.squad);
 
 // The rung the member really runs on (the live main's, else the record's), or null when neither
 // places it on the ladder. On another agent than the record with its model unknown it is on no rung.
