@@ -36,6 +36,7 @@
   {"kind":"delivery_sent","squad":"s","member":"x::/w/acme/ds-acme-builder-u8-s","payload":{"delivery":7,"tries":2}},
   {"kind":"delivery_verified","squad":"s","member":"x::/w/acme/ds-acme-builder-u8-s","payload":{"delivery":7,"state":"verified"}},
   {"kind":"ready_deferred","squad":"s","payload":{"unit":"u61","why":"skipped:busy"}},
+  {"kind":"squad_at_rest","squad":"s","payload":{"episode":"rest|s|u1:planned:","units":[{"slug":"u1","status":"planned","why":"dep u0 (cancelled)"}]}},
   {"kind":"squad_all_done","squad":"s","payload":{"all_done":true}},
   {"kind":"squad_state","squad":"s","payload":{"cmd":"set-unit-pr","args":["u8","21080"]}},
   {"kind":"spend","payload":{"squads":4}},

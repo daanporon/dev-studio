@@ -996,6 +996,7 @@ function evSentence(e) {
     case "delivery_sent": return "sent delivery " + p.delivery + " to " + to + (p.tries > 1 ? " (try " + p.tries + ")" : "");
     case "delivery_verified": return "delivery " + p.delivery + " to " + to + " " + (p.state || "verified");
     case "ready_deferred": return "held back the ready poke for " + (p.unit || to) + err(p.why);
+    case "squad_at_rest": return (e.squad || "?") + " is at rest: " + ((p.units || []).map((x) => x.slug).join(", ") || "?") + " cannot move";
     case "squad_all_done": return "every unit of " + (e.squad || "?") + " is done";
     case "squad_state": return (e.squad || "?") + ": " + p.cmd + " " + (p.args || []).join(" ");
     case "spend": return "recorded spend for " + p.squads + " squad" + (p.squads === 1 ? "" : "s");
