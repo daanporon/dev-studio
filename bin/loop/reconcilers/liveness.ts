@@ -634,6 +634,9 @@ class Pass {
       : b.cause === "exited" ? "has no agent running in its worktree" : b.cause === "dead" ? `is no longer listed by ${on === "orca" ? "Orca" : on}` : `is ${b.cause}`;
     const text = `${what} — the ${this.project} Studio (${where}) ${state}`;
     const why = "The loop never restarts the Studio on its own.";
+    // post-reboot-system-check U3: no handle and no Studio terminal at all is the "Studio not running" card's
+    // (reconcilers/studio.ts startCard, which offers Start Studio), never a second card here.
+    if (!handle && v && v.candidates.length === 0) return;
     // No handle, nothing to restart through: the one acknowledgement, as before.
     if (!handle) { this.alert(null, key, b.ep, text, "@project", "look at it, then restart it by hand", why, { title: STUDIO_CARD_TITLE }); return; }
     this.alert(null, key, b.ep, text, "@project", "", why,

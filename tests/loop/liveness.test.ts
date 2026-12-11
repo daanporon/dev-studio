@@ -80,7 +80,7 @@ function setup() {
       mail(wt, w.unread ?? 0, c.now);
       c.store.upsert("observed_worktrees", { project: c.project, wt }, { doc: { agents: w.agents ?? 1 }, observed_at: c.now, gone_at: null });
       for (const [i, handle] of (w.terminals ?? []).entries()) c.store.upsert("observed_terminals", { project: c.project, handle }, {
-        wt, doc: { newest: i === 0 }, observed_at: c.now, gone_at: null,
+        wt, doc: { newest: i === 0, identity: "claude" }, observed_at: c.now, gone_at: null,
       });
     }
   } };
@@ -111,16 +111,25 @@ describe("step 2: dead", () => {
     expect(t.acted).toEqual([]);
   });
 
-  test("Studio GONE: one operator alert, never a request", async () => {
+  test("Studio GONE with no terminal left: no liveness card and no request (post-reboot-system-check U3: startCard's)", async () => {
     const t = setup();
     t.world.delete(STUDIO);
     await t.tick(T);
     await t.tick(T + MIN);
-    // studio-hung-agent-broken U2: the Studio's own card; with no adopted handle there is nothing to restart through.
-    expect(t.alerts().map((a) => [t.text(a), (a.payload as Row).to])).toEqual([[expect.stringMatching(/^studio \(dead since .*\) — the fx Studio \(your cockpit terminal; the loop has adopted none\) is no longer listed by Orca$/), "@project"]]);
-    expect(t.alerts()[0]!.payload).toMatchObject({ title: "Studio not responding", card: "agent_broken", option: "look at it, then restart it by hand", why: "The loop never restarts the Studio on its own." });
-    expect((t.alerts()[0]!.payload as Row).fields).toBeUndefined();
+    // A Studio with no handle and no terminal is "Studio not running" (reconcilers/studio.ts startCard), not this card.
+    expect(t.alerts()).toEqual([]);
     expect(t.acted.filter((a) => a.kind === "request.file")).toEqual([]);
+  });
+
+  test("studio-hung-agent-broken U2: a hung Studio no handle was adopted for: the one acknowledgement, no Restart Studio", async () => {
+    const t = setup();
+    t.world.set(STUDIO, { state: "working", out: T - 35 * MIN, terminals: ["term_s", "term_t"] });
+    await t.tick(T);
+    await t.tick(T + MIN);
+    const cards = t.alerts().filter((a) => a.subject === "_studio");
+    expect(cards.map(t.text)).toEqual([expect.stringMatching(/^studio \(hung since .*\) — the fx Studio \(your cockpit terminal; the loop has adopted none\) has shown no output/)]);
+    expect(cards[0]!.payload).toMatchObject({ title: "Studio not responding", card: "agent_broken", option: "look at it, then restart it by hand", why: "The loop never restarts the Studio on its own." });
+    expect((cards[0]!.payload as Row).fields).toBeUndefined();
   });
 
   test("studio-hung-agent-broken U2: a hung Studio with an adopted handle: Studio not responding, Restart Studio / It's fine, the terminal named", async () => {
@@ -138,11 +147,11 @@ describe("step 2: dead", () => {
     expect(t.acted.filter((a) => a.kind === "studio-move" || a.kind === "request.file")).toEqual([]);
   });
 
-  test("Lead + Studio GONE: only the Studio's alert", async () => {
+  test("Lead + Studio GONE: no Lead alert (the Studio is the problem; startCard cards it, post-reboot-system-check U3)", async () => {
     const t = setup();
     t.world.delete(STUDIO); t.world.delete(LEAD);
     await t.tick(T);
-    expect(t.alerts().map(t.text)).toEqual([expect.stringContaining("studio (")]);
+    expect(t.alerts()).toEqual([]);
   });
   test("Builder GONE, its unit open or done: no request (the decider starts an unfinished one)", async () => {
     const t = setup();
@@ -474,7 +483,8 @@ describe("studio-hung-agent-broken U1: an agent at its prompt after Esc is not h
       const path = join(temps[temps.length - 1], `t${i}-${fixture}`);
       copyFileSync(join(FX, fixture), path);
       t.s.upsert("observed_transcripts", { path }, { project: "fx", wt, mtime: T - 40 * MIN, size: 1, observed_at: T });
-      t.world.set(wt, { state: "working", out: T - 40 * MIN });
+      // post-reboot-system-check U3: the Studio's own terminal, so it is a hung Studio, not one that is not running.
+      t.world.set(wt, { state: "working", out: T - 40 * MIN, ...(wt === STUDIO ? { terminals: ["term_s"] } : {}) });
     }
     return t;
   }

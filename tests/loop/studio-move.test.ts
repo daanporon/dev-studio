@@ -1039,3 +1039,161 @@ describe("U53: ds up's first start of the Studio (why start)", () => {
     expect(r.orca.of("terminal-close")).toEqual([]);
   });
 });
+
+describe("post-reboot-system-check U3: the Studio not running card and its Start Studio", () => {
+  // The fixture project after a reboot: its Studio member gone with no handle, no terminal and no worker left in the
+  // Studio worktree, which is a real folder (a temp dir) unless `folder: false`. The studio roster row picks opus, high.
+  function down(o: { folder?: boolean } = {}) {
+    const s = rig({ handle: null });
+    const dir = mkdtempSync(join(tmpdir(), "zzstudiowt-")); temps.push(dir);
+    const path = o.folder === false ? join(dir, "gone") : dir;
+    const wt = `0a1b2c3d-0000-4000-8000-00000000d3a0::${path}`;
+    s.db.run("UPDATE projects SET studio_wt = ? WHERE label = 'fx'", [wt]);
+    s.db.run("UPDATE members SET wt = ?, status = 'gone' WHERE project = 'fx' AND squad = '_studio'", [wt]);
+    s.upsert("observed_workers", { project: "fx", wt }, { state: "idle", gone_at: T - 3600, observed_at: T });
+    s.upsert("config", { project: "fx", file: "roles.conf", key: "studio" }, { value: "claude opus ondemand high", observed_at: T });
+    const orca = new FakeBackend();
+    const act = new LoopActuator({ orca });
+    const loop = new Loop(s, { observers: [], reconcilers: [studioRec] }, act, { projects: () => ["fx"] });
+    return { s, wt, path, orca, tick: async (at: number) => { await loop.tick(at); await act.drain(); } };
+  }
+  type Card = { id: string; title: string; question: string; start?: boolean; options?: string[]; kind?: string };
+  const cards = (s: Store): Card[] => {
+    const f = join(s.root, "fx", "alerts.json");
+    return existsSync(f) ? (JSON.parse(readFileSync(f, "utf8")).alerts as Card[]).filter((a) => a.id.startsWith("sweep-studio.start-")) : [];
+  };
+  // Stands the card in observed_alerts as the observer keeps it, then answers it the way the board does.
+  const press = (s: Store, card: Card, said: string) => {
+    s.upsert("observed_alerts", { project: "fx", id: card.id }, { doc: JSON.stringify(card), observed_at: T });
+    return studio.exec({ project: "fx", squad: null, member: null, subject: "req:1", kind: "dismiss", episode: "req:1", payload: { id: card.id, answer: said } },
+      { store: s, project: "fx", tick: 1, now: T + 200, fired: [], poked: new Set<string>(), act: new LoopActuator({ orca: new FakeBackend() }) });
+  };
+  const wish = (s: Store) => s.get("episodes", { project: "fx", subject: MOVE, kind: START_WANTED });
+  // What the observer sees once the start opened its tab: a claude terminal in the Studio worktree.
+  const seen = (s: Store, wt: string, handle: string) => s.upsert("observed_terminals", { project: "fx", handle },
+    { wt, title: "claude", doc: JSON.stringify({ identity: "claude" }), gone_at: null, observed_at: T });
+
+  test("(a) a gone Studio gets one Studio not running card after the wait, none before it, never a second", async () => {
+    const r = down();
+    await r.tick(T);
+    await r.tick(T + 60);
+    expect(cards(r.s)).toEqual([]);
+    await r.tick(T + 130);
+    const c = cards(r.s);
+    expect(c).toHaveLength(1);
+    expect(c[0]).toMatchObject({ title: "Studio not running", kind: "studio_start", start: true, options: ["Start Studio", "Not now"] });
+    expect(c[0]!.question).toContain("The fx Studio is not running (last seen ");
+    await r.tick(T + 200);
+    await r.tick(T + 900);
+    expect(cards(r.s).map((x) => x.id)).toEqual([c[0]!.id]);
+  });
+
+  test("(b)+(d) Start Studio files one board start and one studio-move why start in its worktree; the adopted Studio clears the card", async () => {
+    const r = down();
+    await r.tick(T);
+    await r.tick(T + 130);
+    const [c] = cards(r.s);
+    expect(await press(r.s, c!, "Start Studio")).toMatchObject({ done: true });
+    expect(wish(r.s)).toMatchObject({ state: "wanted", ended_at: null, source: "board", result: JSON.stringify({ model: "opus", effort: "high" }) });
+    expect(payloads(r.s, "studio_start_wanted")).toEqual([{ alert: c!.id, episode: `start@${T + 200}`, wt: r.wt }]);
+    // A second press (the card is already resolved) files nothing more.
+    await press(r.s, c!, "Start Studio");
+    expect(r.s.db.query("SELECT COUNT(*) AS n FROM episodes WHERE project = 'fx' AND subject = ? AND kind = ?").get(MOVE, START_WANTED)).toEqual({ n: 1 });
+    await r.tick(T + 210);
+    const start = r.orca.of("studio-start");
+    expect(start).toHaveLength(1);
+    expect(start[0]!.args.slice(0, 4)).toEqual([r.wt, "-", "opus", "high"]);
+    expect(start[0]!.args[5]).toContain("the operator started it from the board (it was not running)");
+    expect(r.orca.of("terminal-close")).toEqual([]);
+    const handle = String(studioMember(r.s).handle);
+    expect(payloads(r.s, "studio_moved")).toMatchObject([{ handle, previous: null, why: "start" }]);
+    expect(wish(r.s)).toMatchObject({ state: "ended" });
+    seen(r.s, r.wt, handle);
+    await r.tick(T + 240);
+    await r.tick(T + 600);
+    expect(cards(r.s)).toEqual([]);
+    expect(r.orca.of("studio-start")).toHaveLength(1);
+  });
+
+  test("(d) a Studio started by hand while the card stands clears it; a claude terminal with no worker row never gets one", async () => {
+    const r = down();
+    await r.tick(T);
+    await r.tick(T + 130);
+    expect(cards(r.s)).toHaveLength(1);
+    seen(r.s, r.wt, "term_h");
+    await r.tick(T + 160);
+    await r.tick(T + 900);
+    expect(cards(r.s)).toEqual([]);
+    const q = down();
+    seen(q.s, q.wt, "term_q");
+    for (const at of [T, T + 130, T + 600]) await q.tick(at);
+    expect(cards(q.s)).toEqual([]);
+    expect(q.orca.of("studio-start")).toEqual([]);
+  });
+
+  test("Not now only clears the card: no start, and no card again until the Studio is lost anew", async () => {
+    const r = down();
+    await r.tick(T);
+    await r.tick(T + 130);
+    await press(r.s, cards(r.s)[0]!, "Not now");
+    expect(wish(r.s)).toBeNull();
+    await r.tick(T + 400);
+    await r.tick(T + 900);
+    expect(cards(r.s)).toEqual([]);
+    expect(r.orca.of("studio-start")).toEqual([]);
+  });
+
+  test("(c) a running Studio, or a project being removed, gets no card", async () => {
+    const run = rig(), o = new FakeBackend(), act = new LoopActuator({ orca: o });
+    const loop = new Loop(run, { observers: [], reconcilers: [studioRec] }, act, { projects: () => ["fx"] });
+    for (const at of [T, T + 130, T + 600]) { await loop.tick(at); await act.drain(); }
+    expect(cards(run)).toEqual([]);
+    const r = down();
+    r.s.db.run("INSERT INTO requests (key, kind, payload, created_at) VALUES ('rm-fx', 'remove-project', ?, ?)", [JSON.stringify({ label: "fx" }), T]);
+    for (const at of [T, T + 130, T + 600]) await r.tick(at);
+    expect(cards(r.s)).toEqual([]);
+  });
+
+  test("a missing worktree: the card has no Start Studio, names ds up, and files nothing", async () => {
+    const r = down({ folder: false });
+    await r.tick(T);
+    await r.tick(T + 130);
+    const c = cards(r.s);
+    expect(c).toHaveLength(1);
+    expect(c[0]!.title).toBe("Studio not running");
+    expect(c[0]!.question).toContain(`its worktree ${r.path} is gone. Run ds up fx on the host`);
+    expect(c[0]!.options ?? []).toEqual([]);
+    expect(c[0]!.start).toBeUndefined();
+    await press(r.s, c[0]!, "Start Studio");
+    expect(wish(r.s)).toBeNull();
+    await r.tick(T + 400);
+    expect(r.orca.of("studio-start")).toEqual([]);
+  });
+
+  test("a board start whose worktree went before startStudio ran: no studio-move, the wish ended as no worktree", async () => {
+    const r = down();
+    wantStudioStart(r.s, "fx", {}, T, "board");
+    rmSync(r.path, { recursive: true, force: true });
+    await r.tick(T + 10);
+    expect(r.orca.of("studio-start")).toEqual([]);
+    expect(wish(r.s)).toMatchObject({ state: "no worktree", ended_at: T + 10 });
+    expect(payloads(r.s, "studio_start_refused")).toEqual([{ episode: `start@${T}`, why: "the Studio worktree is gone", path: r.path }]);
+  });
+
+  test("the worktree gone between the card and the press: no START_WANTED, studio_start_refused, the card again without its button", async () => {
+    const r = down();
+    await r.tick(T);
+    await r.tick(T + 130);
+    const [c] = cards(r.s);
+    rmSync(r.path, { recursive: true, force: true });
+    expect(await press(r.s, c!, "Start Studio")).toMatchObject({ done: true });
+    expect(wish(r.s)).toBeNull();
+    expect(payloads(r.s, "studio_start_refused")).toEqual([{ why: "the Studio worktree is gone", path: r.path }]);
+    for (const at of [T + 210, T + 220, T + 230]) await r.tick(at);
+    const again = cards(r.s);
+    expect(again).toHaveLength(1);
+    expect(again[0]!.question).toContain("Run ds up fx on the host");
+    expect(again[0]!.options ?? []).toEqual([]);
+    expect(r.orca.of("studio-start")).toEqual([]);
+  });
+});

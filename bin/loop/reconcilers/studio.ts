@@ -27,7 +27,9 @@ import type { Action, Reconciler, TickCtx } from "../core/plugins.ts";
 import { ROOT, type Row, type Store } from "../core/store.ts";
 import { quote } from "../pause/pause.ts";
 import { wake } from "../pause/wake.ts";
-import { BACKEND_WANTED, MOVE, RESTART_APPROVED, START_WANTED, STUDIO_SQUAD, studioReady, studioView, type BackendTarget, type StartPick } from "../squad/studio.ts";
+import { BACKEND_WANTED, MOVE, RESTART_APPROVED, START_CARD, START_CARD_TITLE, START_LATER, START_STUDIO, START_WANTED, STUDIO_SQUAD, studioFolder, studioFolderThere,
+  studioReady, studioView, type BackendTarget, type StartPick, type StudioView } from "../squad/studio.ts";
+import { openRemoval } from "../squad/project-removal.ts";
 import { alertAction } from "./alerts.ts";
 import { projectRulesFiles, rulesList } from "../../lib/project-rules.ts";
 
@@ -55,6 +57,72 @@ export function adoptCard(ctx: TickCtx): Action[] {
     : `No ${v.agent} terminal outside a ds-loop pane in the Studio worktree${v.terms.length ? ` (terminals: ${v.terms.map(name).join(", ")})` : " (no terminals)"} — the loop has no Studio terminal to track; start the Studio there`;
   return alertAction(store, { project, squad: null, key: KEY, episode, title: "Studio terminal not adopted", text,
     option: "done — one Studio terminal runs", why: "the loop only tracks the one Studio terminal it can tell apart" });
+}
+
+// post-reboot-system-check U3: a project whose Studio is not running gets one "Studio not running" card (START_CARD)
+// on Needs you once that has held for START_WAIT_S. Not running: no candidate terminal in the Studio worktree (with
+// none, adoptStudio holds no handle either) and no live worker there (that is adoptCard's). Nothing is raised while a
+// start, restart or backend move is wished or a Studio move is claimed, or while the project is being removed. The down spell is an episode (subject START_CARD,
+// kind `studio-down`) that starts on the first tick it holds and ends on the first it does not, so the card comes
+// once per spell (a dismissed one stays dismissed); a spell broken by a start that did not bring the Studio back is
+// a new one. With the worktree's folder on disk the card offers Start Studio (fulfil/studio.ts files START_WANTED);
+// with it gone it offers nothing and names `ds up <label>`, which makes the worktree again. A Studio adopted again
+// clears the card.
+export const START_WAIT_S = 120;
+const DOWN = "studio-down";
+
+function studioDown(store: Store, project: string, v: StudioView): boolean {
+  if (v.candidates.length > 0) return false;
+  // A live worker with no terminal to tell apart is adoptCard's "Studio terminal not adopted".
+  if (store.db.query("SELECT 1 FROM observed_workers WHERE project = ? AND wt = ? AND gone_at IS NULL").get(project, v.wt)) return false;
+  for (const kind of [START_WANTED, RESTART_APPROVED, BACKEND_WANTED]) {
+    const w = store.get("episodes", { project, subject: MOVE, kind });
+    if (w && w.ended_at == null) return false;
+  }
+  const claim = store.get("episodes", { project, subject: MOVE, kind: "action:studio-move" });
+  if (claim && claim.ended_at == null && ["pending", "acted", "running"].includes(String(claim.state))) return false;
+  return openRemoval(store, project) == null;
+}
+
+// When the loop last saw the Studio: its release (studio_released) or its worktree's worker going, the later one.
+function lastSeen(store: Store, project: string, wt: string): number | null {
+  const rel = store.db.query("SELECT MAX(at) AS at FROM events WHERE kind = 'studio_released' AND project = ? AND squad = ?").get(project, STUDIO_SQUAD) as { at: number | null } | null;
+  const ow = store.db.query("SELECT gone_at FROM observed_workers WHERE project = ? AND wt = ?").get(project, wt) as { gone_at: number | null } | null;
+  const t = Math.max(Number(rel?.at ?? 0), Number(ow?.gone_at ?? 0));
+  return t > 0 ? t : null;
+}
+
+const stamp = (t: number) => { const d = new Date(t * 1000), p = (n: number) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+
+export function startCard(ctx: TickCtx): Action[] {
+  const { store, project, now } = ctx;
+  const v = studioView(store, project);
+  const dk = { project, subject: START_CARD, kind: DOWN }, spell = store.get("episodes", dk);
+  const open = !!spell && spell.ended_at == null;
+  const sent = store.get("episodes", { project, subject: START_CARD, kind: "action:alert" });
+  const done = store.get("episodes", { project, subject: START_CARD, kind: "action:alert-clear" });
+  const standing = typeof sent?.episode_key === "string" && done?.episode_key !== `cleared@${sent.episode_key}`;
+  const clear = (): Action[] => [{ project, squad: null, member: v?.wt ?? null, subject: START_CARD, kind: "alert-clear", episode: `cleared@${sent!.episode_key}`,
+    payload: { target: "project", prefix: `sweep-${START_CARD}-` } }];
+  if (!v || !studioDown(store, project, v)) {
+    if (open) store.upsert("episodes", dk, { ended_at: now, state: "up", observed_at: now });
+    // Only a Studio that runs again clears the card: a start in flight leaves it to its own answer.
+    return !standing || (v && v.candidates.length === 0) ? [] : clear();
+  }
+  if (!open) { store.upsert("episodes", dk, { episode_key: `down@${now}`, state: "down", started_at: now, ended_at: null, source: "loop", observed_at: now }); return []; }
+  const since = Number(spell!.started_at);
+  if (now - since < START_WAIT_S) return [];
+  const there = studioFolderThere(v.wt), episode = `${there ? "start" : "nowt"}|${v.wt}|${since}`;
+  if (standing && sent!.episode_key === episode) return [];
+  // Another card of ours still stands (an earlier spell, or the worktree came or went): it goes first, this one next tick.
+  if (standing) return clear();
+  const seen = lastSeen(store, project, v.wt), when = seen ? `last seen ${stamp(seen)}` : "not seen by the loop";
+  const text = there
+    ? `The ${project} Studio is not running (${when}): no ${v.agent} terminal in its worktree. Start Studio has the loop start it there, as ds up would.`
+    : `The ${project} Studio is not running (${when}) and its worktree ${studioFolder(v.wt) ?? v.wt} is gone. Run ds up ${project} on the host: it makes the worktree and starts the Studio.`;
+  return alertAction(store, { project, squad: null, key: START_CARD, episode, title: START_CARD_TITLE, text, option: "",
+    why: "the loop never starts the Studio on its own", card: "studio_start",
+    ...(there ? { fields: { start: true, wt: v.wt, options: [START_STUDIO, START_LATER] } } : { fields: { wt: v.wt } }) });
 }
 
 // The reload line typed into the Studio: its own two instruction files (no roles/studio.md, no role
@@ -156,11 +224,19 @@ export function startStudio(ctx: TickCtx): Action[] {
     store.upsert("episodes", key, { ended_at: now, state: running ? "running" : "ended", observed_at: now });
     return [];
   }
+  // post-reboot-system-check U3: the board's start (source `board`) needs the worktree `ds up` made; one gone since the
+  // card was answered ends the wish here, and startCard raises the card again without its button.
+  const board = w.source === "board";
+  if (board && !studioFolderThere(v.wt)) {
+    store.fact("studio_start_refused", [{ table: "episodes", key, set: { ended_at: now, state: "no worktree", observed_at: now } }],
+      { project, squad: STUDIO_SQUAD, member: v.wt, payload: { episode, why: "the Studio worktree is gone", path: studioFolder(v.wt) } });
+    return [];
+  }
   let pick: StartPick = {};
   try { const o = JSON.parse(String(w.result ?? "{}")); if (o && typeof o === "object") pick = o; } catch { /* no pick: the defaults */ }
   const agent = v.agent, account = pick.account || "-";
   return [{ project, squad: null, member: v.wt, subject: MOVE, kind: "studio-move", episode,
-    payload: { agent, account, model: pick.model || "-", effort: pick.effort || "-", from: `${agent}:${account}`, why: "start" } }];
+    payload: { agent, account, model: pick.model || "-", effort: pick.effort || "-", from: `${agent}:${account}`, why: "start", ...(board ? { by: "board" } : {}) } }];
 }
 
 // U54 (project-start): `ds up <label> --backend <x>`'s move (BACKEND_WANTED, squad/studio.ts wantStudioBackend) becomes
@@ -190,4 +266,4 @@ export function backendStudio(ctx: TickCtx): Action[] {
       from: `${agent}:${account}`, why: "backend", backend: t.backend, provider: t.provider ?? "", wt: t.wt } }];
 }
 
-export default { name: "studio", run: (ctx: TickCtx) => [...adoptCard(ctx), ...reloadStudio(ctx), ...reloadStudioSkills(ctx), ...restartStudio(ctx), ...startStudio(ctx), ...backendStudio(ctx)] } satisfies Reconciler;
+export default { name: "studio", run: (ctx: TickCtx) => [...adoptCard(ctx), ...startCard(ctx), ...reloadStudio(ctx), ...reloadStudioSkills(ctx), ...restartStudio(ctx), ...startStudio(ctx), ...backendStudio(ctx)] } satisfies Reconciler;
