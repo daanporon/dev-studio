@@ -51,7 +51,9 @@ describe("pause fences on Run mail", () => {
     s.pause({ scope: "member", project: "p", squad: "one", role: "lead" });
     const act = new LoopActuator({ orca, fulfillers: [] });
     for (let i = 0; i < 100; i++) await relay(act, s, { project: "p", squad: "one", run: "run_one", handle: "term_control", lead: "wt-one-lead", at: T + i * 600 });
-    expect(s.get("relayed", { msg_id: message })).toMatchObject({ forwarded_at: null, tries: 0, error: null });
+    expect(s.get("relayed", { msg_id: message })).toBeNull();   // not peeked while paused: the mail stays unread in the Run
+    expect(orca.unread("run_one")).toHaveLength(1);
+    expect(orca.of("run-inbox-peek")).toHaveLength(0);
     expect(orca.of("send-run-worker")).toHaveLength(0);
     expect(orca.of("dispatch")).toHaveLength(0);
     expect(s.db.query("SELECT COUNT(*) AS n FROM episodes WHERE kind = 'relay-stuck'").get()).toEqual({ n: 0 });

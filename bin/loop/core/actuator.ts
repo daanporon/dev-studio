@@ -792,8 +792,10 @@ export class LoopActuator implements Actuator {
 
   // A plugin_error for a squad's failing step, once per distinct error until it clears.
   private once(seen: Map<string, string>, k: string, store: Store, project: string, squad: string, error: string): void {
-    if (seen.get(k) === error) return;
-    seen.set(k, error);
+    // Orca's error names a new request id on each call: ids are stripped before the comparison.
+    const same = error.replace(/\b(request[_ -]?id|req)[=:_ ]*[\w-]+/gi, "$1 #");
+    if (seen.get(k) === same) return;
+    seen.set(k, same);
     store.event("plugin_error", { project, squad, payload: { plugin: "actuator", error } });
   }
 
