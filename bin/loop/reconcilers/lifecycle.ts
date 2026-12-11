@@ -71,7 +71,8 @@
 //   10      a feature squad all done (retest.ts; U238 a retest due instead, episode `retest|<topic>|<slug#pr,…>`): all_done_at, and one all-done nudge to an
 //           idle Lead quiet for DS_SWEEP_DONE_IDLE_MIN, episode `done|<topic>|<slug#pr,…>`. ds-feedback-triage-plan U4:
 //           the all-done, retest-due and parked pokes wait while the squad has an open blocking question, and a
-//           retest the Lead or Thinker answered with `ds retest none|defer` (retest.ts) is poked no more
+//           retest the Lead or Thinker answered with `ds retest none|defer` (retest.ts) is poked no more. A done squad
+//           reopened on an operator chat (squad/chat-reopen.ts) gets none of the three and is set done again once quiet
 // worktree.remove is sent again every DS_LOOP_LIFECYCLE_RETRY_S (600) while it still
 // applies (the episode carries the period), as the sweep re-tried it every run.
 // Facts are one setIf plus one event in one transaction, so the same tick's export and U7 see them.
@@ -101,6 +102,7 @@ import { envInt } from "../core/tick.ts";
 import { wake } from "../pause/wake.ts";
 import { atPrompt } from "./liveness.ts";
 import { allDone as allDoneIn, retestDue, settleIn } from "../squad/retest.ts";
+import { chatReopened } from "../squad/chat-reopen.ts";
 import { paused } from "../pause/pause.ts";
 import { onContract } from "../squad/backend.ts";
 import { finishOf } from "../squad/finish-read.ts";
@@ -869,6 +871,8 @@ export function run(ctx: TickCtx): Action[] {
     const all = !retest && allDoneIn(store.db, project, topic, t);
     const at = s.all_done_at ?? null;
     if (all !== (at !== null)) fact(store, "squads", Number(s.id), "all_done_at", all ? t : null, at, "squad_all_done", { project, squad: topic, payload: { all_done: all } });
+    // A done squad the operator chatted (squad/chat-reopen.ts): no wrap-up poke, the loop sets it done again once quiet.
+    if (chatReopened(store, project, topic, t)) continue;
     // squad-done-definition U3: only held work is left (no retest due): one poke per held set, never a repeat.
     const parked = !all && !retest && s.status !== "done" ? settleIn(store.db, project, topic, t) : null;
     if (parked?.state !== "held-only" && ((!all && !retest) || s.status === "done")) continue;
