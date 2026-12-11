@@ -751,6 +751,13 @@ A unit can link to your tracker in two ways:
   bin/ds config set your-app limits.conf ticket_url 'https://tracker.example/issue/{id}'
   ```
 
+- **Ticket ids in text**: with no new setting, the board also links a project's own ticket ids in chat replies,
+  plans and docs, and in unit-title chips, by the tracker the project already names. A project on Linear (`tracker`
+  `linear`, or `ticket_watch` naming `linear:PRD`) links `PRD-12` for its own team keys; the address is `ticket_url`,
+  else the workspace of a ticket the watch has seen. A `ticket_url` of `https://github.com/<owner>/<repo>/issues/{id}`
+  links `#12` and `owner/repo#12`. Any other `ticket_url` links the keys of the `[ID]` tags on the project's units.
+  Only those ids link, never a bare `ABC-123`, and never inside code, a link or a URL.
+
 - **`Link:`**: a line under a unit in the plan, with up to five `http://` or `https://` addresses
   (`conventions/plan-shape.md`). Only these lines reach the Builder.
 

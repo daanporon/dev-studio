@@ -213,3 +213,23 @@ test("the real page: a member reply's table and links in the chat panel, a plan'
     expect(r.errors).toEqual([]);
   } finally { await w.happyDOM.close(); await win.happyDOM.close(); }
 }, 30000);
+
+// ticket-links U3: a project's own ticket ids link in plain text, by its tracker's rule.
+const withRule = (src: string, tickets: unknown) => (new Function("markdownit", `${cut("esc")} ${cut("codeBlock")} ${cut("mdEngine")} ${cut("mdToHtml")} return mdToHtml;`)(markdownit) as any)(src, false, null, tickets) as string;
+const LIN = { kind: "linear", keys: ["PRD"], url: "https://linear.app/acme/issue/{id}" };
+const GH = { kind: "github", keys: [], url: "https://github.com/acme/app/issues/{id}", repo: "acme/app" };
+const OTH = { kind: "other", keys: ["PRJ"], url: "https://acme.atlassian.net/browse/{id}" };
+
+test("ticket links: Linear keys link; other prefixes, code, links and URLs stay plain", () => {
+  expect(withRule("see PRD-12 and prd-3.", LIN)).toBe(p(`see ${A("https://linear.app/acme/issue/PRD-12", "PRD-12")} and ${A("https://linear.app/acme/issue/PRD-3", "prd-3")}.`));
+  expect(withRule("WEB-12 INV-3 XPRD-4 PRD-", LIN)).toBe(p("WEB-12 INV-3 XPRD-4 PRD-"));
+  expect(withRule("`PRD-12` and [PRD-13](https://x.example/a)", LIN)).toBe(p(`<code>PRD-12</code> and ${A("https://x.example/a", "PRD-13")}`));
+  expect(withRule("https://x.example/PRD-14", LIN)).not.toContain("linear.app");
+  expect(withRule("PRD-12", null)).toBe(p("PRD-12"));
+});
+
+test("ticket links: GitHub #n and owner/repo#n; another tracker by its keys", () => {
+  expect(withRule("fix #12 and other/lib#7", GH)).toBe(p(`fix ${A("https://github.com/acme/app/issues/12", "#12")} and ${A("https://github.com/other/lib/issues/7", "other/lib#7")}`));
+  expect(withRule("a#12 `#13`", GH)).toBe(p("a#12 <code>#13</code>"));
+  expect(withRule("PRJ-5 and ABC-6", OTH)).toBe(p(`${A("https://acme.atlassian.net/browse/PRJ-5", "PRJ-5")} and ABC-6`));
+});

@@ -23,6 +23,7 @@ import { accountFolder } from "../lib/account-dirs.ts";
 import { findKind, KINDS } from "../lib/account-kinds/index.ts";
 import { accountLabel, moveProblem, ROTATION } from "../loop/capacity/accounts.ts";
 import { ticketLink, unitLinks } from "./unit-links.ts";
+import { ticketRule } from "./ticket-rule.ts";
 import { archiveHint, otherBoards, removalRecordCmd } from "../loop/squad/project-removal.ts";
 import { isTestProject } from "../loop/settings/projects.ts";
 import { debriefTopic } from "./card-place.ts";
@@ -47,7 +48,7 @@ import { planUnitFacts } from "../loop/squad/plan-lines.ts";
 import { blockingForUnit, discussedAt, entryOf, list, pressing, pressRefused, questionUnit, waiting as waitingQuestions } from "../loop/messages/questions.ts";
 import { promptTitle } from "../lib/permission-prompt.ts";
 import { DEFAULTS as BRIEFING_DEFAULTS, gaveUp as briefingGaveUp, localDate, nextSlot, parseDays, parseTime, scheduleSince } from "../loop/reconcilers/briefing.ts";
-import { limit, limitEnv } from "../loop/settings/limits.ts";
+import { limit, limitEnv, limitLine } from "../loop/settings/limits.ts";
 import { ANSWERED, ANSWERED_BY, ENDED, HELD, RECEIVER_PAUSED, RECEIVER_RUNNING, UNREAD, WAITING } from "../loop/messages/messages.ts";
 import { autoUseAt, autoUseH, skipped } from "../loop/capacity/reset-expiry.ts";
 import { askedList, newAnswerCount, type AskState } from "../loop/messages/asked.ts";
@@ -2176,6 +2177,11 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
   const health = prHealthFor(db, label);
   const ticketUrl = limit(db.s, label, "ticket_url");
   const u = arr(st.units);
+  const tickets = ticketRule({
+    tracker: limit(db.s, label, "tracker"), watch: limitLine(db.s, label, "ticket_watch"), ticketUrl,
+    seenUrls: db.all("SELECT url FROM observed_tickets WHERE url IS NOT NULL ORDER BY seen_at DESC LIMIT 5").map((r: any) => String(r.url)),
+    unitTitles: u.map((x: any) => String(x?.title ?? "")),
+  });
   const members = arr(st.members);
   // U1's dep rule, mirrored (squad-state.sh ready-units `satisfied`): a dep counts when done,
   // or cancelled with its work landed elsewhere — folded into this unit, into a done unit via a
@@ -2243,6 +2249,7 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
     can_focus: (st.type ?? "feature") === "feature" && !["suspended", "on-hold", "done", "failed", "closed", "gone"].includes(String(status)),
     debrief: typeof st.debrief === "string" && st.debrief.trim() ? st.debrief : null,
     repo_slug: slug || null,
+    tickets,
     devenv: env ? { url: env.split(" ")[0], note: env.split(" ").slice(1).join(" ") } : null,
     exposed, exposed_summary: exposedSummary(exposed),
     live: { working, waiting },
@@ -2389,7 +2396,7 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
         parked: null as "held" | "behind" | null,
         // U6: what the details overlay shows. The text comes from the plan's unit block (register-plan) or add-unit --about.
         title: x?.title ?? null, about: x?.about ?? null, done_text: x?.done ?? null, check_text: x?.check ?? null,
-        links: unitLinks(x?.links, ticketLink(x?.title, ticketUrl)),
+        links: unitLinks(x?.links, ticketLink(x?.title, tickets?.url ?? ticketUrl)),
         plan: x?.plan ? String(x.plan) : null, plan_unit: x?.plan_unit ?? null,
         // When the loop marked the unit done on its PR's merge (units.done_at); the window's `merged <age>`.
         done_at: us === "done" ? ((db.s.get("units", { project: label, squad: topic, slug }) as any)?.done_at ?? null) : null,
