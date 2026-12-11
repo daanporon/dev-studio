@@ -10,10 +10,10 @@
 //   ENTRY_RE   a later transcript entry (⏺/●) or the "Usage limit reset" recovery line: a notice
 //              followed by one no longer counts (the agent wrote on since).
 //   dialog()   the "What do you want to do?" limit dialog: header, then ≥ 2 numbered options in
-//              order (option 3 under any name: it has been "Add funds" and "Switch to usage
-//              credits"; the loop never answers it, it spends money), then only blank lines or the
-//              "Enter to confirm · Esc to cancel" footer. A narrow pane wraps an option: the rest
-//              of it sits indented deeper than the option.
+//              order (option 3 and later under any name: 3 has been "Add funds" and "Switch to usage
+//              credits", 4 "Upgrade your plan"; the loop never answers it, it spends money), then only
+//              blank lines or the "Enter to confirm · Esc to cancel" footer, in any case. A narrow pane
+//              wraps an option: the rest of it sits indented deeper than the option.
 //   limitReset(notice, anchor, noroll) -> epoch s of the reset the notice names, or null.
 //   scan(tail, gate) -> { reset, notice, dialog } | null — the backend's `limited` row for one worker.
 
@@ -50,9 +50,10 @@ export function dialog(lines: string[]): boolean {
   for (const line of lines) {
     const raw = line.replace(/[ \t]+$/, ""), l = raw.replace(/^[ \t]*[^A-Za-z0-9]*[ \t]*/, "");
     if (l === "What do you want to do?") { hdr = true; n = 0; prev = 0; last = false; bad = false; continue; }
-    const num = !hdr ? 0 : /^1\. Stop and wait/.test(l) ? 1 : /^2\. Wait here/.test(l) ? 2 : n === 2 && prev === 2 && /^3\. /.test(l) ? 3 : 0;
+    const next = prev >= 2 && n === prev && l.startsWith(`${prev + 1}. `) ? prev + 1 : 0;
+    const num = !hdr ? 0 : /^1\. Stop and wait/.test(l) ? 1 : /^2\. Wait here/.test(l) ? 2 : next;
     if (num > prev) { n++; prev = num; last = true; at = indent(raw); continue; }
-    if (last && /[^ \t]/.test(raw) && !/^(Enter to confirm|Esc to cancel)/.test(l) && indent(raw) <= at) bad = true;
+    if (last && /[^ \t]/.test(raw) && !/^(Enter to confirm|Esc to cancel)/i.test(l) && indent(raw) <= at) bad = true;
   }
   return hdr && n >= 2 && !bad;
 }
