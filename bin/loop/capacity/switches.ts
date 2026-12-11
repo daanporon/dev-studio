@@ -261,9 +261,9 @@ export function limitStuck(store: Store, m: Row, now: number): boolean {
   const w = workerRow(store, m, now);
   if (w?.state === "waiting") return !!w.ow.limited && dialog(w.tail.replace(/\n$/, "").split("\n").slice(-WINDOW));
   if (w?.state !== "working") return false;
-  const flagged = String(w.ow.limited ?? "").split("\t").includes("dialog");
+  const onDialog = String(w.ow.limited ?? "").split("\t").includes("dialog");
   const silent = w.lastOutput !== null && now - w.lastOutput >= envInt("DS_SWEEP_SILENT_MIN", 10) * 60;
-  return flagged || silent;
+  return onDialog || silent;
 }
 
 // The tell key's wake row already told it: the tell went out once (`reason` credits-ok: U3's; login-ok:
