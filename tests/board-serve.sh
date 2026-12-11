@@ -425,7 +425,9 @@ eq "afk: on is 202"                  "$(post -H "$O" -H "$CT" -d "{\"project\":\
 ff
 eq "afk: board.json reads on"        "$(afkw '[.afk.on, .afk.until, .afk.note, (.afk.since > 0)]' '[true,null,"ship it",true]')" '[true,null,"ship it",true]'
 eq "afk: off is 202"                 "$(post -H "$O" -H "$CT" -d "{\"project\":\"$LBL\",\"on\":false}" "$AU")" "202"
+afkb '.afk.on' >/dev/null   # fills the ~2s cache with "on"
 ff
+eq "afk: ?fresh=1 renders past the cache" "$(curl -s "http://127.0.0.1:$PORT/board.json?fresh=1" | jq -c '.afk.on')" "false"
 eq "afk: board.json reads off again" "$(afkw '[.afk.on, .afk.until]' '[false,null]')" '[false,null]'
 
 # afk-review: Keep and Change on the "While you were away" list file an `afk-review` request each.

@@ -39,7 +39,7 @@ a{color:var(--blue)} button{font:inherit;color:inherit}
 /* Phone header, two rows: project, GitHub logo and icon buttons, then the meta line, which takes over the "dev-studio" of the title. */
 .hdr .mcrumb{display:none}
 @media (max-width:600px){.bhdr{column-gap:4px;row-gap:2px} .bhdr .crumb,.bhdr>.sp,.bhdr>.ico .hlbl{display:none} .bhdr>.htitle{flex:1 1 auto} .bhdr.one>.htitle{flex:1 1 0} .bhdr .plink{margin:-10px -4px -10px -10px} .bhdr>.meta{order:1;flex:0 0 100%} .bhdr .mcrumb{display:inline}
-.bhdr>.btn.sm.ico{position:relative;display:inline-flex;flex:none;align-items:center;justify-content:center;width:44px;height:44px;padding:0;font-size:16px} .bhdr>.fb-btn::before{content:"✎"} .bhdr>.btn.sm.ico.off{display:none}
+.bhdr>.btn.sm.ico{position:relative;display:inline-flex;flex:none;align-items:center;justify-content:center;width:44px;height:44px;padding:0;font-size:16px} .bhdr>.fb-btn::before{content:"✎"} .bhdr>.btn.sm.ico.off{display:none} .bhdr>.btn.sm.ico.afk-btn:disabled{width:auto;padding:0 8px;font-size:12px}
 .bhdr>.ico .studio-dot,.bhdr>.ico .set-dot,.bhdr>.ico .msg-badge{position:absolute;top:2px;right:2px;margin:0} .bhdr>.ico .studio-work{position:absolute;right:4px;bottom:4px;width:7px;height:7px;overflow:hidden;border-radius:50%;background:var(--blue);font-size:0}}
 .sq-sec{margin:22px 0 0} .sq-sec>summary{cursor:pointer;font-size:15px;font-weight:600;margin-bottom:10px} .sq-sec>summary small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px}
 .sqhead{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 14px;margin:22px 0 10px} .sqhead h2{margin:0}
@@ -680,7 +680,8 @@ const afkWhen = (sec) => {
   const d = new Date(sec * 1000), at = d.toTimeString().slice(0, 5);
   return d.toDateString() === new Date().toDateString() ? at : d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }) + " " + at;
 };
-// Switch AFK and wait for the loop; the toast says why when it was not done.
+// Switch AFK and wait for the loop; the toast says why when it was not done. App's switchAfk also holds the AFK
+// buttons until the board is read again.
 async function setAfk(body, toast) {
   const say = sayFor(toast);
   try {
@@ -695,13 +696,15 @@ const afkScope = (all) => (all ? { scope: "all" } : {});
 // I'm back: asks This project / All projects only when another project is AFK too (board.json afk.others).
 function AfkBack({ afk, busy, cls, onBack }) {
   const [asking, setAsking] = useState(false);
+  useEffect(() => { if (busy) setAsking(false); }, [busy]);
+  if (busy) return html`<button type="button" class=${cls} disabled>Saving…</button>`;
   if (!asking || !(afk.others > 0))
     return html`<button type="button" class=${cls} disabled=${busy} onClick=${() => (afk.others > 0 ? setAsking(true) : onBack(false))}>I'm back</button>`;
   return html`<span class="afk-ask" role="group" aria-label="I'm back for"><span>I'm back for</span>
     <button type="button" class=${cls + " afk-back-one"} disabled=${busy} onClick=${() => onBack(false)}>This project</button>
     <button type="button" class=${cls + " afk-back-all"} disabled=${busy} onClick=${() => onBack(true)}>All projects</button></span>`;
 }
-function AfkDialog({ project, afk, toast, onClose }) {
+function AfkDialog({ project, afk, saving, onSwitch, onClose }) {
   const [scope, setScope] = useState("project");
   const all = scope === "all";
   const [span, setSpan] = useState(afk.on ? "keep" : "8h");
@@ -709,15 +712,11 @@ function AfkDialog({ project, afk, toast, onClose }) {
   const [time, setTime] = useState("09:00");
   const [past, setPast] = useState(false);
   const [note, setNote] = useState(afk.note || "");
-  const [busy, setBusy] = useState(false);
   const picked = span === "keep" && (!afk.on || all) ? "8h" : span;   // AFK ended while open, or all projects: there is no end to keep
   const first = new Date();
   const min = [first.getFullYear(), first.getMonth() + 1, first.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
   const send = async (body) => {
-    setBusy(true);
-    const ok = await setAfk({ project, ...body }, toast);
-    setBusy(false);
-    if (ok) onClose();
+    if (await onSwitch({ project, ...body })) onClose();
   };
   const submit = (e) => {
     e.preventDefault();
@@ -729,7 +728,7 @@ function AfkDialog({ project, afk, toast, onClose }) {
     }
     send({ on: true, note, ...afkScope(all), ...(picked === "8h" ? { for: "8h" } : { until }) });
   };
-  return html`<${Dialog} id="afk" label="AFK" width="420px" title=${html`<span>${afk.on ? "You are AFK" : "Go AFK"} · ${all ? "all projects" : project}</span>`} closeTitle="Close" busy=${busy} onClose=${onClose} onSubmit=${submit}>
+  return html`<${Dialog} id="afk" label="AFK" width="420px" title=${html`<span>${afk.on ? "You are AFK" : "Go AFK"} · ${all ? "all projects" : project}</span>`} closeTitle="Close" busy=${saving} onClose=${onClose} onSubmit=${submit}>
     <div class="qbody">
       <div class="afk-spans afk-scope" role="radiogroup" aria-label="Which projects">${AFK_SCOPES.map(([v, text]) => html`<label key=${v}><input type="radio" name="afk-scope" value=${v} checked=${scope === v} onChange=${() => setScope(v)} /> ${text}</label>`)}</div>
       <div class="afk-spans" role="radiogroup" aria-label="For how long">${(afk.on && !all ? [["keep", "Keep the current end"], ...AFK_SPANS] : AFK_SPANS).map(([v, text]) => html`<label key=${v}><input type="radio" name="afk-span" value=${v} checked=${picked === v} onChange=${() => { setSpan(v); setPast(false); }} /> ${text}</label>`)}</div>
@@ -741,17 +740,16 @@ function AfkDialog({ project, afk, toast, onClose }) {
       <label class="afk-field">Note for the squads (optional)<textarea class="afk-note" rows="3" maxLength="500" value=${note} onInput=${(e) => setNote(e.currentTarget.value)}></textarea></label>
     </div>
     <div class="qfoot"><span class="sp"></span>
-      ${afk.on && html`<${AfkBack} afk=${afk} busy=${busy} cls="btn afk-off" onBack=${(every) => send({ on: false, ...afkScope(every) })} />`}
-      <button type="submit" class="btn pri" disabled=${busy}>${afk.on ? "Save" : "Go AFK"}</button>
+      ${afk.on && html`<${AfkBack} afk=${afk} busy=${saving} cls="btn afk-off" onBack=${(every) => send({ on: false, ...afkScope(every) })} />`}
+      <button type="submit" class="btn pri" disabled=${saving}>${saving ? "Saving…" : afk.on ? "Save" : "Go AFK"}</button>
     </div>
   </${Dialog}>`;
 }
 // The line above the tiles while AFK is on.
-function AfkLine({ project, afk, toast, onList }) {
-  const [busy, setBusy] = useState(false);
+function AfkLine({ project, afk, saving, onSwitch, onList }) {
   return html`<div class="banner info afk-line" role="status"><div class="t"><b>You are AFK ${afk.until == null ? "since " + afkWhen(afk.since) + ", until you are back" : "until " + afkWhen(afk.until)}.</b>${afk.note && html` <span class="afk-said">${afk.note}</span>`}</div>
     ${onList && html`<button class="btn sm afk-list" onClick=${onList}>What happened</button>`}
-    <${AfkBack} afk=${afk} busy=${busy} cls="btn sm afk-back" onBack=${async (every) => { setBusy(true); await setAfk({ project, on: false, ...afkScope(every) }, toast); setBusy(false); }} /></div>`;
+    <${AfkBack} afk=${afk} busy=${saving} cls="btn sm afk-back" onBack=${(every) => onSwitch({ project, on: false, ...afkScope(every) })} /></div>`;
 }
 
 // "While you were away" (GET board.json `away`, bin/board/away-view.ts): the row it has in Needs you, and the list
@@ -6615,6 +6613,8 @@ function App() {
   useEffect(() => {
     // One poll chain: a tick asked for while one is in flight (the stream's refetch) runs right after it.
     let alive = true, timer, busy = false, again = false;
+    const waiting = [];   // readFresh callers: answered by the next read that starts, not by one already in flight
+    readFresh.current = () => new Promise((res) => { waiting.push(res); tick(true); });
     // A hidden tab polls only on its own slow timer (so a new Needs-you row can notify), never on the stream's nudge.
     const tick = async (own) => {
       if (busy) { again = true; return; }
@@ -6622,8 +6622,10 @@ function App() {
       busy = true; clearTimeout(timer);
       {
         let answered = false;
+        const wanted = waiting.splice(0);
         try {
-          const r = await fetch("board.json", { cache: "no-store" });
+          // `fresh`: past the server's ~2s cache, which may hold a render from before the request was done.
+          const r = await fetch(wanted.length ? "board.json?fresh=1" : "board.json", { cache: "no-store" });
           answered = true;
           const body = await r.json().catch(() => ({ error: "bad JSON (HTTP " + r.status + ")" }));
           if (!r.ok || body.error) throw new Error(body.error || "HTTP " + r.status);
@@ -6634,10 +6636,11 @@ function App() {
           // An older failed request (a cached render) does not end the one just filed.
           else if (rm && rm.state === "failed" && seen && rm.id >= seen.id) removalSeen.current = null;
           if (alive) { noteSquadNames(body); setData(body); setErr(null); setLastOk(new Date()); }
+          wanted.forEach((res) => res());
           // The server's page code changed since this tab loaded it: offer a reload (never drop what is typed).
           const mv = document.querySelector('meta[name="page-version"]');
           if (alive && mv && body.page_version && mv.content && body.page_version !== mv.content) setStale(true);
-        } catch (e) { if (alive) setErr((prev) => ({ msg: String(e.message || e).trim(), since: prev ? prev.since : new Date(), lost: !answered })); }
+        } catch (e) { waiting.push(...wanted); if (alive) setErr((prev) => ({ msg: String(e.message || e).trim(), since: prev ? prev.since : new Date(), lost: !answered })); }
       }
       busy = false;
       if (!alive) return;
@@ -6679,6 +6682,16 @@ function App() {
   // The Flow card's unit details window: the squad and unit are looked up in the live board on every render.
   const [feedbackOpen, setFeedbackOpen] = useState(false);   // the header Feedback panel
   const [afkOpen, setAfkOpen] = useState(false);
+  // From an AFK request until the board is read again: I'm back would ask from the old `afk.others`.
+  const [afkSaving, setAfkSaving] = useState(false);
+  const readFresh = useRef(null);   // () => resolves once a board.json asked for from now on is shown
+  const switchAfk = async (body) => {
+    setAfkSaving(true);
+    const ok = await setAfk(body, setToast);
+    if (ok) await readFresh.current();
+    setAfkSaving(false);
+    return ok;
+  };
   const [awayAt, setAwayAt] = useState("");       // the project whose "While you were away" list is open
   // The board's one chat ({project, topic, wt, label, qid?}): every "Chat with…" opens it through openChat, so it outlives
   // the card, unit view or squad row that opened it; opening another replaces it. `n` goes up on every open, so the
@@ -6820,7 +6833,7 @@ function App() {
       <span class="meta">${crumbed && html`<span class="mcrumb">dev-studio${metaItems.length ? " · " : ""}</span>`}${metaItems.map((x, k) => html`<${React.Fragment} key=${k}>${k ? " · " : ""}${x}</${React.Fragment}>`)}</span>
       <span class="sp"></span>
       ${data.afk && html`<button class=${"btn sm afk-btn ico" + (data.afk.on ? " on" : "")} aria-label=${data.afk.on ? "AFK is on" + (data.afk.until == null ? "" : " until " + afkWhen(data.afk.until)) : "AFK"} aria-pressed=${data.afk.on ? "true" : "false"}
-        title=${data.afk.on ? "You are AFK: change the end time or the note, or come back" : "Say you are away"} onClick=${() => setAfkOpen(true)}>🌙<span class="hlbl"> AFK${data.afk.on && data.afk.until != null ? " until " + afkWhen(data.afk.until) : ""}</span></button>`}
+        title=${data.afk.on ? "You are AFK: change the end time or the note, or come back" : "Say you are away"} disabled=${afkSaving} onClick=${() => setAfkOpen(true)}>${afkSaving ? "Saving…" : html`🌙<span class="hlbl"> AFK${data.afk.on && data.afk.until != null ? " until " + afkWhen(data.afk.until) : ""}</span>`}</button>`}
       ${studioBtns}
       ${(() => { const F = data.feedback || {}; return html`<button class=${"btn sm fb-btn ico" + (F.on ? "" : " off")} aria-label=${"Feedback" + (!F.on ? " off" : F.review > 0 ? ", " + F.review + " drafts to review" : "")} title=${F.on ? "Review the drafted GitHub issues for dev-studio (" + F.repo + ")" : "Feedback is off: turn it on in Settings → Feedback; the notes are still kept"}
         onClick=${() => setFeedbackOpen(true)}><span class="hlbl">Feedback</span>${F.on ? (F.review > 0 ? html`<span class="msg-badge" title=${F.review + " drafts to review"}>${F.review}</span>` : "") : " off"}</button>`; })()}
@@ -6839,7 +6852,7 @@ function App() {
     ${stale && html`<div class="banner err reloadbar" role="status"><span>⚠</span><div class="t"><b>The board page was updated.</b> Reload to get the new version.</div><button class="btn sm" onClick=${() => location.reload()}>Reload</button></div>`}
 
 
-    ${data.afk && data.afk.on && html`<${AfkLine} project=${data.project} afk=${data.afk} toast=${setToast} onList=${() => setAwayAt(data.project)} />`}
+    ${data.afk && data.afk.on && html`<${AfkLine} project=${data.project} afk=${data.afk} saving=${afkSaving} onSwitch=${switchAfk} onList=${() => setAwayAt(data.project)} />`}
 
     <div class="tiles">
       <${Tile} label="Needs you" value=${(H.needs || 0) + awayRows.length} level=${(H.needs || 0) + awayRows.length === 0 ? "" : H.blocking > 0 ? "crit" : "warn"} on=${needsShown.length + awayRows.length > 0 ? () => document.getElementById("needs").scrollIntoView({ behavior: "smooth", block: "start" }) : undefined} title="Jump to the questions that need you"
@@ -6990,7 +7003,7 @@ function App() {
     ${askAt && html`<${AskDialog} at=${askAt} squads=${data.squads || []} toast=${setToast} onClose=${() => setAskAt(null)} />`}
     ${awayAt && html`<${AwayDialog} project=${awayAt} away=${awayList} waiting=${needsShown.filter((n) => n.label === awayAt)}
       squadName=${awaySquad(awayAt)} slugFor=${awaySlug(awayAt)} toast=${setToast} onOpen=${(n) => { setAwayAt(""); openNeed(n); }} onClose=${() => setAwayAt("")} />`}
-    ${afkOpen && data.afk && html`<${AfkDialog} project=${data.project} afk=${data.afk} toast=${setToast} onClose=${() => setAfkOpen(false)} />`}
+    ${afkOpen && data.afk && html`<${AfkDialog} project=${data.project} afk=${data.afk} saving=${afkSaving} onSwitch=${switchAfk} onClose=${() => setAfkOpen(false)} />`}
     ${feedbackOpen && html`<${FeedbackPanel} summary=${data.feedback} project=${data.project} toast=${setToast} onClose=${() => setFeedbackOpen(false)} />`}
     ${settingsOpen && data.project && html`<${Settings} notify=${notify} project=${data.project} projects=${data.projects} accounts=${data.accounts || []} folderOnly=${data.account_folders || []} adds=${data.account_adds || []} kinds=${data.account_kinds || []} hosts=${data.account_hosts || []} doctor=${data.doctor} canRemove=${data.project_controls} removing=${removing} onRemove=${() => { if (dropSettings()) setRemoveOpen(true); }} at=${settingsAt} onSection=${setSection} toast=${setToast} onShow=${(p, t) => { if (dropSettings()) show(p, t); }} onClose=${closeSettings} dirtyRef=${settingsDirty} tabRef=${settingsTabEdits} />`}
 

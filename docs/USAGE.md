@@ -975,6 +975,7 @@ when (or since when) with your note and **I'm back**. Press the button again to 
 picked, so saving a note leaves the end alone). The popup also asks **This project** (the default) or **All projects**;
 all projects get the end and note you picked, and keeping the current end is for this project only. When another
 project is AFK too, **I'm back** asks the same: this project or all of them.
+After a switch the AFK button and **I'm back** read **Saving…** until it is done and the board has read the new state.
 The all-projects board has no switch. `afk_hours` is in Settings → Agents & nudges.
 
 **All projects** is the same switch on each project there is now, in one go: each project gets its own spell (one
