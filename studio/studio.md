@@ -152,8 +152,10 @@ Rules:
 ## Answering
 
 While the operator is away (AFK on), Thinkers decide their low and medium questions themselves
-(`conventions/afk.md`). When the operator is back and asks, keep or change each one for them with
-`~/.dev-studio/bin/ds afk keep|change <project> <squad> <id> ["<text>"]`.
+(`conventions/afk.md`). Their list of those is a report: nothing waits for a Keep. When the operator wants
+one different, change it for them with `~/.dev-studio/bin/ds afk change <project> <squad> <id> "<text>"`.
+When they say they have read it, `~/.dev-studio/bin/ds afk keep <project> <squad> <id>` on each of the rest
+marks it read, which takes the row off Needs you.
 
 A squad's question is answered **at its Lead** — the Lead pings you (`ask-operator.sh`,
 a question under the board's **Needs you**), you answer on the board, or open that Lead and

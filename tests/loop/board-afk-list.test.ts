@@ -1,12 +1,12 @@
 // board-afk-list.test.ts — the "While you were away" row and list: bin/board/away-view.ts over a real store, drawn
 // by the real board page in happy-dom (board-mount). The POST is board-serve.sh's; here it runs the same writes.
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { awayViews } from "../../bin/board/away-view.ts";
-import { open, type Store } from "../../bin/loop/core/store.ts";
-import { afkOff, afkOn, recordDecision, type Risk, afkChange, afkSeen } from "../../bin/loop/squad/afk.ts";
+import { MIGRATIONS, open, Store } from "../../bin/loop/core/store.ts";
+import { afkOff, afkOn, recordDecision, type Risk, afkChange, afkKeep, afkSeen } from "../../bin/loop/squad/afk.ts";
 import { mount } from "./board-mount";
 
 const empty = JSON.parse(readFileSync(join(import.meta.dir, "../fixtures/board-empty.json"), "utf8"));
@@ -112,6 +112,30 @@ test("Seen posts the newest row shown, and the row is gone after it with no Keep
   const after = await board(s);
   expect(after.away).toEqual([]);
   expect(after.$(".aw-row")).toBeNull();
+});
+
+test("Seen covers only what the list showed, and keep marks a decision read", async () => {
+  const s = rig();
+  decide(s, "shown", "low", "Fix the typo?", "u1");
+  const row = Math.max(...awayViews(s, ["p"], T + 100)[0].decisions.map((d) => d.row));
+  decide(s, "later", "medium", "Which layout?", "u1");
+  afkOff(s, "p", "test", T + 100);
+  afkSeen(s, "p", row, T + 200);
+  expect(awayViews(s, ["p"], T + 300)[0].unseen).toBe(1);
+  afkKeep(s, "p", "sq", "later", "ds", T + 300);
+  expect(awayViews(s, ["p"], T + 400)).toEqual([]);
+});
+
+test("an upgrade does not bring back decisions already answered", () => {
+  const root = mkdtempSync(join(tmpdir(), "zzaway-")); temps.push(root);
+  const before = mkdtempSync(join(tmpdir(), "zzaway-")); temps.push(before);
+  for (const f of readdirSync(MIGRATIONS)) if (f < "0081") copyFileSync(join(MIGRATIONS, f), join(before, f));
+  const old = new Store(root, { migrations: before });
+  for (const [id, verdict] of [["answered", "keep"], ["open", null]])
+    old.db.run("INSERT INTO afk_decisions (project, squad, question, risk, why, decided_at, verdict) VALUES ('p', 'sq', ?, 'low', 'w', ?, ?)", [id!, T, verdict!]);
+  old.close();
+  const s = open(root); stores.push(s);
+  expect(awayViews(s, ["p"], T + 100)[0].decisions.map((d) => d.id)).toEqual(["open"]);
 });
 
 test("a changed decision holds its merge until settled: listed, counted on the AFK line, and Seen does not drop it", async () => {

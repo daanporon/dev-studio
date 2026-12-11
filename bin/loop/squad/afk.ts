@@ -207,13 +207,13 @@ export function afkSeen(s: Store, project: string, row: number, at: number): voi
   s.db.run("UPDATE afk_decisions SET seen_at = ? WHERE project = ? AND id <= ? AND seen_at IS NULL", [at, project, row]);
 }
 
-/** The operator keeps a decision. Kept twice is the same; a decision already changed is refused. */
+/** The operator keeps a decision, which also marks it read. Kept twice is the same; a changed one is refused. */
 export function afkKeep(s: Store, project: string, squad: string, question: string, by: string, at: number, row?: number): Decision {
   return s.tx(() => {
     const d = verdictOn(s, project, squad, question, row);
     if (d.verdict === "change") throw new AfkError(`'${question}' was already changed — its Thinker reworks it`);
     if (d.verdict !== "keep") {
-      s.db.run("UPDATE afk_decisions SET verdict = 'keep', verdict_text = NULL, verdict_at = ?, verdict_by = ? WHERE id = ?", [at, by, d.id]);
+      s.db.run("UPDATE afk_decisions SET verdict = 'keep', verdict_text = NULL, verdict_at = ?, verdict_by = ?, seen_at = COALESCE(seen_at, ?) WHERE id = ?", [at, by, at, d.id]);
       s.event("afk_verdict", { project, squad, payload: { id: d.id, question, verdict: "keep", by } });
     }
     return mustFind(s, project, squad, question);
