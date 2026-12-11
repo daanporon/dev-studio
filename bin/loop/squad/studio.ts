@@ -14,7 +14,9 @@
 // studioReady() is the guard every typing path into the Studio must pass first.
 import { memberReady, type Ready } from "./member-ready.ts";
 import type { Row, Store } from "../core/store.ts";
+import { existsSync } from "node:fs";
 import { dirname } from "node:path";
+import { effectiveRoster } from "../settings/roster.ts";
 import { backendInDoc } from "../../backend/registry.ts";
 import { projectRulesNote } from "../../lib/project-rules.ts";
 
@@ -33,12 +35,40 @@ export const RESTART_APPROVED = "studio:restart-approved";
 export const START_WANTED = "studio:start-wanted";
 export type StartPick = { account?: string; model?: string; effort?: string };
 
-/** File the Studio's first start for the loop (`ds up`): one open START_WANTED episode, keyed `start@<at>`. */
-export function wantStudioStart(store: Store, project: string, pick: StartPick, at: number): string {
+/** File the Studio's start for the loop (`ds up`, or the board's Start Studio with source `board`): one open
+ *  START_WANTED episode, keyed `start@<at>`. */
+export function wantStudioStart(store: Store, project: string, pick: StartPick, at: number, source: "up" | "board" = "up"): string {
   const episode = `start@${at}`;
   store.upsert("episodes", { project, subject: MOVE, kind: START_WANTED }, { episode_key: episode, state: "wanted", started_at: at, ended_at: null,
-    result: JSON.stringify(pick), source: "up", observed_at: at });
+    result: JSON.stringify(pick), source, observed_at: at });
   return episode;
+}
+
+// post-reboot-system-check U3: the card for a project whose Studio is not running (reconcilers/studio.ts startCard).
+// Answered Start Studio (fulfil/studio.ts dismiss), it files START_WANTED with source `board`; startStudio does the rest.
+export const START_CARD = "studio.start";
+export const START_CARD_TITLE = "Studio not running";
+export const START_STUDIO = "Start Studio";
+export const START_LATER = "Not now";
+
+/** The Studio worktree's folder on this host (`<uuid>::<path>`, `local::<path>`), or null when the id names none. */
+export function studioFolder(wt: string): string | null {
+  const i = wt.indexOf("::"), p = i >= 0 ? wt.slice(i + 2) : "";
+  return p.startsWith("/") ? p : null;
+}
+
+/** Is the Studio worktree's folder on disk? */
+export function studioFolderThere(wt: string): boolean {
+  const p = studioFolder(wt);
+  return !!p && existsSync(p);
+}
+
+/** The Studio's model and effort from the project's effective `studio` roster row, as `ds up` picks them; the
+ *  account is left to the loop. A row naming another agent than the Studio's gives none. */
+export function studioRosterPick(store: Store, project: string, agent: string): StartPick {
+  const [a, model, , effort] = String(effectiveRoster(store, project).get("studio") ?? "").trim().split(/\s+/);
+  if (a !== agent) return {};
+  return { ...(model && model !== "-" ? { model } : {}), ...(effort && effort !== "-" ? { effort } : {}) };
 }
 
 export type StudioTerm = { handle: string; title: string | null; identity: string | null; gen?: string | null };

@@ -39,7 +39,7 @@ import { writeStartFraming } from "../squad/start-framing.ts";
 import { alert, failRequest, finishRequest, requestActions, type Exec, type Fulfiller, type Result } from "../core/actuator.ts";
 import type { Action } from "../core/plugins.ts";
 import { errOf, spawn, type Out } from "../io/orca.ts";
-import { ROOT, type Row } from "../core/store.ts";
+import { ROOT, type Row, type Store } from "../core/store.ts";
 import { envInt } from "../core/tick.ts";
 import { CARD_ID, CARD_KIND, CARD_TITLE, CARD_WHY, reviewCard, START } from "../reconcilers/self-review.ts";
 import { reviewBlock, reviewStart } from "../squad/self-review.ts";
@@ -48,16 +48,34 @@ import { FIXED, SWITCH_OFF } from "../capacity/credits-card.ts";
 import { LOGGED_IN } from "../capacity/login-card.ts";
 import { answerReset, cardGrant, unreadable, USE_NOW, type CardGrant } from "../capacity/reset-card.ts";
 import { clearLogin } from "../capacity/login.ts";
-import { BACKEND_WANTED, MOVE, openSquads, RESTART_APPROVED, RESTART_STUDIO, START_WANTED, STUDIO_SQUAD, studioBackend, studioCandidates, studioMember, studioPrompt, studioReady, studioTerms,
+import { BACKEND_WANTED, MOVE, openSquads, RESTART_APPROVED, RESTART_STUDIO, START_STUDIO, START_WANTED, STUDIO_SQUAD, studioBackend, studioFolder, studioFolderThere, studioRosterPick, wantStudioStart, studioCandidates, studioMember, studioPrompt, studioReady, studioTerms,
   studioRestartCmd, studioView } from "../squad/studio.ts";
 import { defaultProvider, isBackend } from "../../backend/registry.ts";
 import { localPath } from "../drivers/contract.ts";
 import type { ContractSeat, Member, Seat } from "../drivers/types.ts";
 import { memberLabel, startIdentity } from "../core/whoami.ts";
 
+// post-reboot-system-check U3: Start Studio files the start `ds up` would (START_WANTED, source `board`, the studio roster
+// row's model and effort; the account is the loop's pick), and startStudio runs it. The worktree is checked again
+// here: one gone since the card was raised files nothing and records studio_start_refused (startCard then raises the
+// card again, without its button). A start already wished, or a Studio running meanwhile, files nothing either.
+function boardStart(store: Store, project: string, alertId: string, wt: string, at: number): string {
+  const v = studioView(store, project);
+  if (!v || v.wt !== wt) return "moved";
+  if (!studioFolderThere(wt)) {
+    store.fact("studio_start_refused", [], { project, squad: STUDIO_SQUAD, member: wt, payload: { why: "the Studio worktree is gone", path: studioFolder(wt) } });
+    return "no worktree";
+  }
+  const w = store.get("episodes", { project, subject: MOVE, kind: START_WANTED });
+  if ((w && w.ended_at == null) || v.candidates.length > 0) return "already";
+  const episode = wantStudioStart(store, project, studioRosterPick(store, project, v.agent), at, "board");
+  store.fact("studio_start_wanted", [], { project, squad: STUDIO_SQUAD, member: wt, payload: { alert: alertId, episode, wt } });
+  return "wanted";
+}
+
 type P = { action?: string; topic?: string; line?: string; framing?: string; files?: string[]; id?: string; answer?: string; request?: number };
 
-type Move = { handle?: string; agent?: string; account?: string; model?: string; effort?: string; from?: string; why?: string; backend?: string; provider?: string; wt?: string };
+type Move = { handle?: string; agent?: string; account?: string; model?: string; effort?: string; from?: string; why?: string; backend?: string; provider?: string; wt?: string; by?: string };
 
 // How long a replay that finds the "starting" step waits for that start's terminal before starting again:
 // above the background timeout and studio-start's own wait for the new tab to settle.
@@ -179,7 +197,7 @@ async function move(a: Action, x: Exec): Promise<Result> {
   if (!handle) {
     store.upsert("episodes", key, { episode_key: a.episode, state: "starting", source: "loop", observed_at: at, result: gen });
     const proj = store.get("projects", { label: P });
-    const reason = start ? `the operator started the project with \`ds up\`, on ${to}` : restart ? `the operator restarted it from the board (it was not responding), on ${to}` : up ? `moved back up from ${p.from ?? "a fallback"} to ${to}` : `${p.from ?? "its account"} hit its limit, now on ${to}`;
+    const reason = start ? (p.by === "board" ? `the operator started it from the board (it was not running), on ${to}` : `the operator started the project with \`ds up\`, on ${to}`) : restart ? `the operator restarted it from the board (it was not responding), on ${to}` : up ? `moved back up from ${p.from ?? "a fallback"} to ${to}` : `${p.from ?? "its account"} hit its limit, now on ${to}`;
     const prompt = studioPrompt(ROOT, P, String(proj?.home_repo ?? ""), join(store.root, P), reason);
     s = seat.contract ? await startOff(x, seat, v.wt, p, prompt)
       : await seat.send("studio-start", [v.wt, p.account, p.model || "-", p.effort || "-", seat.window("studio") || "-", prompt],
@@ -387,7 +405,7 @@ const studio: Fulfiller = {
       const card = store.db.query("SELECT doc FROM observed_alerts WHERE project = ? AND id = ?").get(a.project, p.id) as Row | null;
       // A move card (studio_move ask) approves the move only when answered with its own suggestion
       // ("move it"); Dismiss (an empty answer) or any other text, e.g. after restarting it by hand, only clears it.
-      let askMove = false, moveUp = false, restart: string | null = null, credits: { agent: string; account: string; enabled: boolean } | null = null, loggedIn: { agent: string; account: string } | null = null, reset: CardGrant | null = null;
+      let askMove = false, moveUp = false, restart: string | null = null, start: string | null = null, credits: { agent: string; account: string; enabled: boolean } | null = null, loggedIn: { agent: string; account: string } | null = null, reset: CardGrant | null = null;
       const said = (p.answer ?? "").trim().toLowerCase();
       // Self-review U4: the weekly card answered Start review. Any other answer (Skip) only clears it.
       const reviewDate = CARD_ID.exec(p.id)?.[1];
@@ -398,6 +416,8 @@ const studio: Fulfiller = {
         moveUp = doc?.move_up === true;
         // U2: the broken Studio's card answered Restart Studio approves a restart of the terminal it named.
         if (doc?.restart === true && said === RESTART_STUDIO.toLowerCase()) restart = typeof doc.handle === "string" ? doc.handle : "";
+        // post-reboot-system-check U3: the Studio not running card (reconcilers/studio.ts startCard) answered Start Studio.
+        if (doc?.start === true && said === START_STUDIO.toLowerCase() && typeof doc.wt === "string") start = doc.wt;
         // U4: an account out of credits (credits-card.ts) answered Fixed ends the hold, Switch it off disables it.
         const c = doc?.credits, fixed = said === FIXED.toLowerCase();
         if (c && typeof c.agent === "string" && typeof c.account === "string" && (fixed || said === SWITCH_OFF.toLowerCase()))
@@ -427,10 +447,12 @@ const studio: Fulfiller = {
       // U3: the move-up card (fields.move_up, limits.ts backUp) records its own approval, so neither path clears the other's.
       if (askMove) store.fact("studio_move_approved", [{ table: "episodes", key: { project: a.project, subject: MOVE, kind: moveUp ? "studio:up-approved" : "studio:approved" },
         set: { episode_key: p.id, state: "approved", started_at: at, ended_at: null, source: "board", observed_at: at } }], { project: a.project, squad: "_studio", payload: { alert: p.id, ...(moveUp ? { why: "back-up" } : {}) } });
+      const started = start !== null ? boardStart(store, a.project, p.id, start, at) : null;
       if (restart !== null) store.fact("studio_move_approved", [{ table: "episodes", key: { project: a.project, subject: MOVE, kind: RESTART_APPROVED },
         set: { episode_key: p.id, state: "approved", started_at: at, ended_at: null, result: restart || null, source: "board", observed_at: at } }],
         { project: a.project, squad: "_studio", payload: { alert: p.id, why: "restart", ...(restart ? { handle: restart } : {}) } });
       finishRequest(store, a, { ok: true, dismissed: p.id, ...resetDone, ...(askMove ? { move: "approved" } : {}), ...(restart !== null ? { restart: "approved" } : {}),
+        ...(started ? { start: started } : {}),
         ...(credits && acct ? { account: `${credits.agent}/${credits.account}`, enabled: credits.enabled, cleared: acct.cleared === true } : {}) }, at);
       return { done: true };
     }
