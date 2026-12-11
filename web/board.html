@@ -3814,7 +3814,7 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   const [qOn, setQOn] = useState(null);             // the operator's pick for the docked question card: {wt, dock: folded|open|full}; null is folded. It holds for the shown member until they change it, answer or switch
   const [qAt, setQAt] = useState(qid || 0);         // which open question the card shows: an index, or the id it was opened for
   const [, bump] = useState(0);
-  const log = useRef(null), input = useRef(null), cur = useRef(wt), tabs = useRef(null), menuOn = useRef(false), swBtn = useRef(null);
+  const log = useRef(null), input = useRef(null), cur = useRef(wt), tabs = useRef(null), menuOn = useRef(false), swBtn = useRef(null), pinRef = useRef(true);
   const pick = useRef(null), held = useRef({}), slots = useRef({}), seq = useRef(0), planOn = useRef(false);
   const qText = useRef(null);   // held: wt -> its attachments; slots: wt -> uploads in flight
   cur.current = shown.wt; menuOn.current = menu; planOn.current = !!planOpen;
@@ -3860,6 +3860,7 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
     return () => { clearInterval(t); document.removeEventListener("keydown", key); };
   }, [url]);
   // After each render: follow the newest row while pinned; once scrolled up, stay put.
+  pinRef.current = pinned;
   useEffect(() => { const el = log.current; if (el && pinned) el.scrollTop = el.scrollHeight; });
   // The Studio chat (header button): while open, its newest reply counts as read (the shared seen mark, chatSeenKey).
   useEffect(() => {
@@ -3894,8 +3895,8 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
     const el = tabs.current && tabs.current.querySelector && tabs.current.querySelector('[aria-selected="true"]');
     if (el && el.scrollIntoView) el.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [shown.wt, crew.length > 1]);
-  const onScroll = (e) => { const el = e.currentTarget, end = el.scrollHeight - el.scrollTop - el.clientHeight < 24; if (end !== pinned) setPinned(end); };
-  const toEnd = () => { const el = log.current; if (el) el.scrollTop = el.scrollHeight; setPinned(true); };
+  const onScroll = (e) => { const el = e.currentTarget, end = el.scrollHeight - el.scrollTop - el.clientHeight < 24; pinRef.current = end; if (end !== pinned) setPinned(end); };
+  const toEnd = () => { const el = log.current; if (el) el.scrollTop = el.scrollHeight; pinRef.current = true; setPinned(true); };
   // The input grows with its text to about six lines (CSS max-height), then scrolls.
   const grow = (el) => { if (el && el.style) { el.style.height = "auto"; el.style.height = el.scrollHeight + 2 + "px"; } };
   const regrow = () => { if (input.current && input.current.style) setTimeout(() => grow(input.current), 0); };   // after a width change
@@ -4100,6 +4101,27 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
     return () => { if (from && from.isConnected && from.focus) from.focus(); };
   }, [!!unitAt, !!inbox]);
   const answers = useAskedNew(project, board && topic !== "_studio" ? topic : null);   // the Ask button's badge
+  // The log grows after a render too (an image loads, a row's text is replaced): while pinned it follows, and a wheel or touch move
+  // upward leaves the bottom at once, so a growth that lands while the operator scrolls up never pulls the view down.
+  useEffect(() => {
+    const el = log.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const follow = () => { if (pinRef.current) el.scrollTop = el.scrollHeight; };
+    const ro = new ResizeObserver(follow), seen = new Set();
+    const watch = () => { for (const k of el.children) if (!seen.has(k)) { seen.add(k); ro.observe(k); } };
+    watch();
+    const mo = typeof MutationObserver === "undefined" ? null : new MutationObserver(() => { watch(); follow(); });
+    if (mo) mo.observe(el, { childList: true });
+    const leave = () => { if (el.scrollHeight > el.clientHeight) { pinRef.current = false; setPinned(false); } };
+    let y0 = 0;
+    const wheel = (e) => { if (e.deltaY < 0) leave(); };
+    const tstart = (e) => { y0 = e.touches && e.touches[0] ? e.touches[0].clientY : 0; };
+    const tmove = (e) => { const y = e.touches && e.touches[0] ? e.touches[0].clientY : 0; if (y > y0) leave(); y0 = y; };
+    el.addEventListener("wheel", wheel, { passive: true });
+    el.addEventListener("touchstart", tstart, { passive: true });
+    el.addEventListener("touchmove", tmove, { passive: true });
+    return () => { ro.disconnect(); if (mo) mo.disconnect(); el.removeEventListener("wheel", wheel); el.removeEventListener("touchstart", tstart); el.removeEventListener("touchmove", tmove); };
+  }, [ovPick, !!log.current]);
   useEffect(() => { grow(input.current); }, [ovPick, full]);   // the composer is drawn anew after the Overview: its draft needs its height back
   useEffect(() => { if (data && !qItems.length) { setQOn(null); setQAt(0); } }, [!!data, qItems.length]);   // nothing left to ask, however it was answered: the next one starts folded, at the first
   const showScreen = !!scr && (screenOn == null ? data.source === "screen" : screenOn);
@@ -4192,7 +4214,7 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
         onClick=${() => switchTo(m)}><span class="chat-swlabel">${m.label.length > 14 ? m.label.slice(0, 13) + "…" : m.label}</span>${ask(m)}${!on && dot(m)}</button>`; })}</div>`}
       ${ov && html`<${ChatOverview} key=${project + "/" + topic} s=${squad} flow=${board.flow} toast=${toast} onUnit=${openUnit} onMember=${(m) => switchTo(members.find((x) => x.wt === m.wt) || { wt: m.wt, label: m.label })} onLift=${onLift} onLeave=${onClose}
         detail=${{ onStartProposal: (p) => onStartProposal(squad, p), onPlan, setAsk, askKeys, prerequisites: board.prerequisites, openChat, studio: board.studio }} />`}
-      ${!ov && html`<div class="chat-wrap"><div class="chat-log" ref=${log} onScroll=${onScroll} role=${tabbed ? "tabpanel" : undefined} aria-labelledby=${tabbed ? tabId(shownAt) : undefined}>${showScreen
+      ${!ov && html`<div class="chat-wrap" role=${tabbed ? "tabpanel" : undefined} aria-labelledby=${tabbed ? tabId(shownAt) : undefined}><div class="chat-log" ref=${log} onScroll=${onScroll} role="log" aria-live="polite">${showScreen
         ? html`<pre class="chat-screen" aria-label="Live screen">${scr.tail || "(blank screen)"}</pre><span class="chat-time chat-screen-at">${scr.age_s == null ? "not read yet" : "read " + chatAge(scr.age_s) + " ago"}</span>`
         : rows.length ? rows.map((r, i) => chatTurn(r, data.source, i, (n) => chatImgUrl(project, topic, n), { project, reload: load, edit: editSend, live_ok: !!data.live_ok, working: !!data.working }, data.file_bytes))
         : html`<div class="empty">${data ? "Nothing read from this member yet." : "Loading…"}</div>`}
