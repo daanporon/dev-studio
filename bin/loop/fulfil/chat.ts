@@ -55,6 +55,7 @@ import { join } from "node:path";
 import { failRequest, finishRequest, memberAt, requestActions, type Fulfiller, type Held } from "../core/actuator.ts";
 import { limitInt } from "../settings/limits.ts";
 import { TYPED_KINDS, memberReady } from "../squad/member-ready.ts";
+import { reopenOnChat } from "../squad/chat-reopen.ts";
 import { paused } from "../pause/pause.ts";
 import type { Action } from "../core/plugins.ts";
 import type { Row, Store } from "../core/store.ts";
@@ -244,6 +245,9 @@ const chat: Fulfiller = {
     }
     const studio = a.squad === STUDIO_SQUAD;
     const m = studio ? null : memberAt(store, a, wt);
+    // Before the ready check: a member sitting in Claude's limit menu is never ready, and only a running squad's
+    // member is moved off the limited account.
+    if (m && a.squad) reopenOnChat(store, a.project, a.squad, m.role, now);
     // Screen noise alone never holds a chat to a Claude member (memberReady's screenNoise); other agents keep the quiet window.
     // Send now (U4): the operator asked to skip the quiet windows only; the screen read, the prompt, picker and earlier-request checks stay.
     // Add to turn: only a Claude member on Orca; anyone else waits as for a plain chat, and the why says so.
