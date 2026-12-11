@@ -44,7 +44,9 @@ function openCards({ store, project }: TickCtx, since: number): Card[] {
 function text({ store, project, now }: TickCtx, c: Card): string {
   const head = `dev-studio loop: ${afkLine(store, project, now)}. Still open from before: ${c.named.join(", ")}. ` +
     "Look at each again with the rules in ~/.dev-studio/conventions/afk.md: a high one (cannot be undone, security or access, " +
-    "other people, a new squad, something nobody asked for, the operator wants to choose) stays on the board, leave it. ";
+    "other people, a new squad, something nobody asked for, the operator wants to choose) stays on the board, leave it. " +
+    "Rate what happens if your recommended option is taken; a high one stops the work that rests on it, and if you would carry on " +
+    "with your pick anyway, decide it as medium (--unit or --doc) when the rules allow, else that work waits. ";
   if (c.role === "lead") {
     return head + "A Lead only says high: send each low or medium one to your Thinker to decide, with its id, options and your " +
       `recommendation: ~/.dev-studio/bin/role/send-role.sh ${c.squad} thinker "<subject>" "<body>".`;
