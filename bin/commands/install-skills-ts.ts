@@ -366,6 +366,14 @@ export async function run(argv: string[]): Promise<number> {
     }
   } else err("install-skills: 'npx' not found — skipping optional lavish (visual plan review; inline review still works). To add it, install Node.js (on a Mac: brew install node), then re-run bin/host/install-skills.sh");
 
+  // 3a. archify (optional): the Thinker's and Studio's diagrams on review pages; pages work without it.
+  out("-> archify (optional, diagrams on review pages)");
+  if (which("npx") !== null) {
+    if ((await inherit(["npx", "-y", "skills", "add", "tt-a1i/archify", "--skill", "archify", "-g"])) !== 0) {
+      err("install-skills: archify skill install skipped (optional) — pages carry on without diagrams");
+    }
+  } else err("install-skills: 'npx' not found — skipping optional archify (diagrams on review pages; pages work without it). To add it, install Node.js, then re-run bin/host/install-skills.sh");
+
   // 3b. Per account: enable compound-engineering (enabled state is per config dir) and link the user skills.
   out("-> Claude accounts");
   await finishAccounts(st, accts, ownersDone);
@@ -376,7 +384,7 @@ export async function run(argv: string[]): Promise<number> {
   // 5. Per-agent verification: a broken account prints its block; the verdict alone keeps exit 0.
   await verifyAgents(st, false);
   out("== done ==");
-  out("Verify:  bin/host/install-skills.sh --check   (lavish optional: npx -y lavish-axi --version; muse copy: muse skills list)");
+  out("Verify:  bin/host/install-skills.sh --check   (lavish optional: npx -y lavish-axi --version; archify optional: --check lists it; muse copy: muse skills list)");
   // A `claude plugin` command that failed is a failed install.
   return st.installFailed ? 1 : 0;
 }
