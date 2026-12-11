@@ -15,10 +15,26 @@ import { codeRev } from "../../link/client.ts";
 import { doctorOn, type DoctorAnswer, type JobOpts } from "../../link/host-jobs.ts";
 import { readSideStatus } from "../../link/side.ts";
 import { hostLink } from "../squad/host-reach.ts";
+import { isTestProject } from "../settings/projects.ts";
+import { studioView, pickHandle, STUDIO_SQUAD } from "../squad/studio.ts";
 
 type Block = { host: string; checks: Check[] };
 const line = (check: string, status: Check["status"], detail: string, fix: string): Check => ({ check, status, detail, fix });
 const when = (t: number | null) => (t ? new Date(t * 1000).toISOString().slice(0, 16).replace("T", " ") + "Z" : "an unknown time");
+
+/** The `studio` check of main's local block: a warn "no Studio running for <label> since <time>" for each project on this host
+ *  (test-named ones left out) with no adopted Studio, and no line for one whose Studio runs. The time is the Studio's last
+ *  release, else its member row's last change. */
+export function studioChecks(store: Store): Check[] {
+  const labels = (store.db.query("SELECT label FROM projects ORDER BY label").all() as { label: string }[]).map((p) => p.label).filter((l) => !isTestProject(l));
+  return labels.flatMap((label): Check[] => {
+    const v = studioView(store, label);
+    if (v && pickHandle(v)) return [];
+    const ev = store.db.query("SELECT MAX(at) AS at FROM events WHERE kind = 'studio_released' AND project = ? AND squad = ?").get(label, STUDIO_SQUAD) as { at: number | null } | null;
+    const since = ev?.at ?? (v?.member?.updated_at as number | null | undefined) ?? null;
+    return [line("studio", "warn", `no Studio running for ${label} since ${when(since ? Number(since) : null)}`, `press Start Studio on the board's Needs you card, or run \`ds up ${label}\``)];
+  });
+}
 
 const LINK_CLOSED = /ECONNRESET|socket connection was closed|socket (?:was )?(?:closed|reset)|closed the link|link (?:was )?(?:closed|reset)/i;
 /** The first line of an error, its `host <h>: doctor: ` prefix gone, cut at a word boundary under 200 characters. */
@@ -86,6 +102,7 @@ export function doctor(opts: Pick<Opts, "deps" | "repos" | "roots" | "capMs"> = 
               runChecks(x.store, { side: false, ...opts }).then((checks): Block => ({ host: "local", checks })),
               ...names.map((n) => hostBlock(x.store, n, rev, jobs, cap, doctorOn, 3000, email)),
             ]);
+            local.checks.push(...studioChecks(x.store));
             hosts.push(local, ...sides);
           }
           finishRequest(x.store, a, { ok: true, hosts }, x.now);

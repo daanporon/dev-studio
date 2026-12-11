@@ -97,6 +97,13 @@ describe("shipped skills.conf", () => {
     expect(levelOf("anthropic-skills:docx", "studio", s, [])).toBe("on");
     expect(levelOf("hook:lavish-axi", "studio", s, [])).toBe("on");
   });
+  test("only the Thinker and the Studio get archify; archify-pr is off for the Thinker", () => {
+    expect(levelOf("archify", "thinker", s, [])).toBe("on");
+    expect(levelOf("archify", "studio", s, [])).toBe("on");
+    expect(levelOf("archify", "builder", s, [])).toBe("off");
+    expect(levelOf("archify", "lead", s, [])).toBe("off");
+    expect(levelOf("archify-pr", "thinker", s, [])).toBe("off");
+  });
   test("review is off except ce-code-review, and has the context-mode plugin off", () => {
     expect(levelOf("dataviz", "review", s, [])).toBe("off");
     expect(levelOf("compound-engineering:ce-code-review", "review", s, [])).toBe("on");

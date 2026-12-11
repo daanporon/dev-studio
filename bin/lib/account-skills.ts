@@ -19,7 +19,7 @@ export const ROLE_CE_SKILLS = ["ce-code-review", "ce-work", "ce-plan", "ce-brain
 /** User skills under <config dir>/skills: missing = broken. */
 export const ROLE_USER_SKILLS = ["no-mistakes"];
 /** Missing only warns. */
-export const ROLE_OPTIONAL_USER_SKILLS = ["lavish"];
+export const ROLE_OPTIONAL_USER_SKILLS = ["lavish", "archify"];
 
 export const CE_ID = "compound-engineering@compound-engineering-plugin";
 const home = (): string => process.env.HOME ?? "";
