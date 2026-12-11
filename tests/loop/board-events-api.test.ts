@@ -177,13 +177,13 @@ override_cleared override_set owner_dependency_resolved parked pause_checkpoint 
 pause_resume_finished pause_resumed pick plugin_error pr_question_asked question_answered question_reopened question_replied
 question_reply_refused question_unit_linked queued_given_up ready_deferred ready_unapproved refusal reload_ack replay_path_moved request
 request_done request_settled run_mail_given_up run_mail_relayed run_mail_resent run_mail_superseded service_failed service_restarted
-service_started service_starting service_stopped settings_migrated spend squad_all_done squad_reimported squad_run squad_state
+service_started service_starting service_stopped settings_migrated spend squad_all_done squad_at_rest squad_reimported squad_run squad_state
 squad_suspended squad_task stop_checkpoint stray_terminal_closed studio_adopted tester_pass_done tick_slow toast unexposed
 unit_builder_moved unit_dispatched unit_done unit_into_merged unit_pr unit_pr_blocked unit_waiting verification_admission
 verification_wait want wish wish_done wish_dropped wish_failed wish_given_up wish_reopened wish_seeded worker_stopped wt_parent_set`.split(/\s+/);
 
 test("every live kind and every FACTS key has a category other than other", () => {
-  expect(LIVE_KINDS.length).toBe(130);
+  expect(LIVE_KINDS.length).toBe(131);
   const unplaced = [...LIVE_KINDS, ...Object.keys(FACTS)].filter((k) => catOf(k) === OTHER);
   expect(unplaced).toEqual([]);
 });

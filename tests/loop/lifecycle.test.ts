@@ -1838,3 +1838,55 @@ describe("ds-feedback-triage-plan U4: wrap-up pokes wait for a blocking question
     expect(shown.word).toMatchObject({ key: "retest|lc|u1#7", decision: "deferred", why: "later" });
   });
 });
+
+describe("stall-checks U1: a squad at rest", () => {
+  // u2 waits on u1, which was cancelled; the Lead and every member sit idle for an hour.
+  const rest = (extra: Row = {}, u2: Row = {}) => {
+    const r = squad([{ slug: "u1", status: "cancelled" }, { slug: "u2", status: "planned", deps: ["u1"], builder_wt: null, ...u2 }], { members: [{ role: "lead", suffix: "", wt: LEAD }], ...extra });
+    worker(r.s, LEAD, "idle", null, T - 3600);
+    return r;
+  };
+  const at = (a: Action[]) => a.filter((x) => x.kind === "poke" && String(x.episode).startsWith("at-rest:"));
+
+  test("one poke after rest_min naming the unit and its cancelled dep, none on the next ticks, a new episode on a change", async () => {
+    const { s } = rest(), l = loop(s);
+    const first = at(await l.tick(T));
+    expect(first.length).toBe(1);
+    expect(first[0].member).toBe(LEAD);
+    expect(String((first[0].payload as Row).text)).toContain("u2 (planned): dep u1 (cancelled)");
+    expect(String((first[0].payload as Row).reason)).toBe("at-rest");
+    expect(events(s, "squad_at_rest").length).toBe(1);
+    expect(at(await l.tick(T + 5))).toEqual([]);
+    expect(at(await l.tick(T + 30))).toEqual([]); // still backing off, not a second stop
+    s.db.run("UPDATE units SET status = 'dispatched' WHERE squad = 'lc' AND slug = 'u2'");
+    worker(s, LEAD, "idle", null, T - 3600);
+    expect(at(await l.tick(T + 700)).length).toBe(1); // a status change is a new episode
+  });
+
+  test("a Lead that turned working after the poke has answered it: no second poke for the same stop", async () => {
+    const { s } = rest(), l = loop(s);
+    expect(at(await l.tick(T)).length).toBe(1);
+    worker(s, LEAD, "idle", null, T + 100); // worked, then idle again
+    expect(at(await l.tick(T + 100 + 3600))).toEqual([]);
+    expect(s.get("episodes", { project: "fx", subject: "lc", kind: "lifecycle:at-rest" })?.state).toBe("answered");
+    expect(at(await l.tick(T + 100 + 4000))).toEqual([]);
+  });
+
+  test("a working member, an open question, an open unit PR, a future wait_until, a pause, an idle episode or rest_min 0: no poke", async () => {
+    const a = rest(); worker(a.s, LEAD, "working"); expect(at(await loop(a.s).tick(T))).toEqual([]);
+    const b = rest(); askOpen(b.s, "fx", "lc", { id: "q", blocking: false, question: "?", asker: "lead" }); expect(at(await loop(b.s).tick(T))).toEqual([]);
+    const c = rest(); c.s.db.run("UPDATE units SET status = 'dispatched', pr = '7', builder_wt = ? WHERE slug = 'u2'", [B]); pr(c.s, 7, { state: "OPEN", verdict: "waiting" }); expect(at(await loop(c.s).tick(T))).toEqual([]);
+    const d = rest({}, { wait_until: T + 9999 }); expect(at(await loop(d.s).tick(T))).toEqual([]);
+    const e = rest(); e.s.db.run("UPDATE squads SET status = 'suspended' WHERE topic = 'lc'"); expect(at(await loop(e.s).tick(T))).toEqual([]);
+    const f = rest(); f.s.upsert("episodes", { project: "fx", subject: "lc.u1.idle", kind: "idle" }, { squad: "lc", state: "poked", source: "loop", started_at: T, observed_at: T }); expect(at(await loop(f.s).tick(T))).toEqual([]);
+    const g = rest(); g.s.upsert("config", { project: "fx", file: "limits.conf", key: "rest_min" }, { value: "0", observed_at: T }); expect(at(await loop(g.s).tick(T))).toEqual([]);
+    const h = rest(); worker(h.s, LEAD, "idle", null, T - 600); expect(at(await loop(h.s).tick(T))).toEqual([]); // idle for less than rest_min
+  });
+
+  test("an unanswered stop caps into the Squad at rest card", async () => {
+    const { s } = rest(), l = loop(s), got: string[] = [];
+    let n = 0;
+    for (let i = 0; i < pokeCap() + 3; i++) { const a = await l.tick(T + n); got.push(...a.filter((x) => x.kind === "alert").map((x) => String((x.payload as Row).title))); n += pokeGap() * 2 ** i + 1; }
+    expect(got).toEqual(["Squad at rest: Lead did not answer"]);
+  });
+});

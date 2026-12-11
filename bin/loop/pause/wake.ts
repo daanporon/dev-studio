@@ -58,6 +58,7 @@ export const POKE_UNANSWERED = "poke_unanswered";
 export function pokeAsk(reason: string): string {
   const ask: Record<string, string> = {
     "all-done": "The poke was the loop asking the Lead to wrap up, because every unit looked done.",
+    "at-rest": "The poke was the loop asking the Lead to move, hold or cancel the open units of a squad that stopped with work left.",
     parked: "The poke was the loop asking the Lead to ask the operator once what to do with the squad's held units.",
     "retest-due": "The poke was the loop asking the Lead to request the retest, because the fixes since the last test pass are merged.",
     compact: "The poke asked it to compact its context.",
@@ -115,7 +116,12 @@ export function wake(ctx: TickCtx, member: string, text: string, reason: string,
               text: `Every unit of ${squad} is done or cancelled and nothing is held. The loop asked its Lead ${count} times to do the test check and mark it done, and got no answer. ` +
                 `If ${squad} is finished, press Close squad; if more work is coming, give its Lead the next task.`,
               option: "looked at it", why: "the loop stopped poking it" }
-            : { title: "Poke unanswered", card: POKE_UNANSWERED, reason, episode, fields: { pokeEpisode: episode },
+            : reason === "at-rest"
+              ? { title: "Squad at rest: Lead did not answer", card: POKE_UNANSWERED, reason, episode, fields: { pokeEpisode: episode },
+                text: `${squad} stopped with open units that cannot move (${episode.split("|").slice(2).join("|").split(",").map((x) => x.split(":").slice(0, 2).join(" ")).join(", ")}). The loop asked its Lead ${count} times to move, hold or cancel them, and got no answer. ` +
+                  "What you can do: give its Lead the next step, or close the squad if it is finished.",
+                option: "looked at it", why: "the loop stopped poking it" }
+              : { title: "Poke unanswered", card: POKE_UNANSWERED, reason, episode, fields: { pokeEpisode: episode },
               text: `${count} pokes went unanswered; the loop stopped poking ${memberIn(store, project, member, squad)}. ${pokeAsk(reason)} ` +
                 "What you can do: its Lead can look at it; this note goes when the agent answers.",
               option: "looked at it", why: "the loop stopped poking it" },
