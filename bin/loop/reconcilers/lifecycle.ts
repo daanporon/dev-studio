@@ -68,6 +68,9 @@
 //           (3600) after its last update. While the loop will update a PR its Builder gets no pr-stale or
 //           pr-news poke; a failed update (`update-branch-failed` for the head, or a failed or dropped claim)
 //           drops it from the line, so the usual "merge the base in" message goes out
+//   stall-checks U1  a running feature squad with open units that none can move, every member idle rest_min (30; 0 = off), no open question,
+//           PR or idle-Builder episode: one `at-rest` poke to its Lead per stop (squad/at-rest.ts, episode `lifecycle:at-rest`, event squad_at_rest);
+//           once the Lead turned working after it the stop is answered; wake() capped raises the "Squad at rest" card
 //   10      a feature squad all done (retest.ts; U238 a retest due instead, episode `retest|<topic>|<slug#pr,…>`): all_done_at, and one all-done nudge to an
 //           idle Lead quiet for DS_SWEEP_DONE_IDLE_MIN, episode `done|<topic>|<slug#pr,…>`. ds-feedback-triage-plan U4:
 //           the all-done, retest-due and parked pokes wait while the squad has an open blocking question, and a
@@ -103,6 +106,7 @@ import { wake } from "../pause/wake.ts";
 import { atPrompt } from "./liveness.ts";
 import { allDone as allDoneIn, retestDue, settleIn } from "../squad/retest.ts";
 import { chatReopened } from "../squad/chat-reopen.ts";
+import { answered, AT_REST, restKey, restText, restUnits } from "../squad/at-rest.ts";
 import { paused } from "../pause/pause.ts";
 import { onContract } from "../squad/backend.ts";
 import { finishOf } from "../squad/finish-read.ts";
@@ -875,6 +879,36 @@ export function run(ctx: TickCtx): Action[] {
     if (chatReopened(store, project, topic, t)) continue;
     // squad-done-definition U3: only held work is left (no retest due): one poke per held set, never a repeat.
     const parked = !all && !retest && s.status !== "done" ? settleIn(store.db, project, topic, t) : null;
+    // stall-checks U1: open units, none can move, every member idle for rest_min: one poke per stop (squad/at-rest.ts).
+    if (parked?.state === "active" && lead) {
+      const restS = envOr(store, project, "DS_LIMIT_REST_MIN", "rest_min", 30) * 60;
+      const live = (store.db.query("SELECT wt FROM members WHERE project = ? AND squad = ? AND COALESCE(status, '') != 'gone' AND COALESCE(want, '') != 'gone'").all(project, topic) as Row[]);
+      const quiet = live.every((m) => {
+        if (!m.wt) return false; // a start still on its way
+        const w = worker(m.wt);
+        return !w || (["idle", "done"].includes(String(w.state)) && w.since != null && t - Number(w.since) >= restS);
+      });
+      if (restS > 0 && String(s.type ?? "feature") === "feature" && s.status === "running" && !["archived", "suspended", "closed"].includes(String(s.want ?? ""))
+        && !paused(store, { project, squad: topic }) && quiet && !waiting(store, project, topic).length
+        && !store.db.query("SELECT 1 FROM episodes WHERE project = ? AND squad = ? AND kind IN ('idle', 'at-prompt') AND ended_at IS NULL").get(project, topic)) {
+        const prOpen = (u: Row): boolean => { const r = u.pr ? prRow(u.pr, String(u.slug)) : null; return !!r && r.state === "OPEN" && r.gone_at == null; };
+        const rest = restUnits(store, s, us, t, prOpen);
+        if (rest.length) {
+          const key = restKey(topic, rest), row = store.get("episodes", { project, subject: topic, kind: AT_REST });
+          const same = row?.episode_key === key;
+          if (same && row?.state === "poked" && answered(store, project, topic, lead, Number(row.observed_at ?? 0)))
+            store.upsert("episodes", { project, subject: topic, kind: AT_REST }, { state: "answered", ended_at: t, observed_at: t });
+          else if (!(same && row?.state === "answered")) {
+            const w = wake(ctx, lead, restText(topic, rest), "at-rest", key);
+            out.push(...w.actions);
+            if (w.status === "sent") {
+              store.upsert("episodes", { project, subject: topic, kind: AT_REST }, { squad: topic, episode_key: key, state: "poked", started_at: same ? row?.started_at ?? t : t, ended_at: null, source: "loop", observed_at: t });
+              store.event("squad_at_rest", { project, squad: topic, payload: { episode: key, units: rest.map((u) => ({ slug: u.slug, status: u.status, why: u.why })) } });
+            }
+          }
+        }
+      }
+    }
     if (parked?.state !== "held-only" && ((!all && !retest) || s.status === "done")) continue;
     const quiet = Number(worker(lead)?.since ?? t);
     if (!lead || t - quiet < envOr(store, project, "DS_SWEEP_DONE_IDLE_MIN", "done_idle_min", 5) * 60) continue;
