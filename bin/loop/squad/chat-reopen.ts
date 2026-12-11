@@ -75,14 +75,15 @@ function hubsIdle(store: Store, project: string, topic: string, now: number, idl
   });
 }
 
-// The squad is still the one a chat reopened: not set `done` since, no unit open, the same units and plans.
+// The squad is still the one a chat reopened: not set `done` since, not being closed (a squad spawned under
+// the same topic later must not inherit the mark), no unit open, the same units and plans.
 // The board shows it as `thinking` while this holds.
 export function reopened(store: Store, project: string, topic: string): boolean {
   const mark = markOf(store, project, topic);
   if (!mark) return false;
   const s = squadRow(store, project, topic);
   const open = unitsOf(store, project, topic).some((u) => u.status !== "done" && u.status !== "cancelled");
-  return !!s && s.status !== "done" && !open && fingerprint(store, project, topic) === mark.episode_key;
+  return !!s && s.status !== "done" && s.want !== "gone" && !open && fingerprint(store, project, topic) === mark.episode_key;
 }
 
 // Step 10 for one squad: true while it is reopened on a chat, so no wrap-up poke goes to it. Sets it `done`
@@ -94,7 +95,7 @@ export function chatReopened(store: Store, project: string, topic: string, now: 
   if (!reopened(store, project, topic)) { end(store, mark); return false; }
   const s = squadRow(store, project, topic)!;
   const idleS = limitInt(store, project, "reopen_idle_min", 60) * 60;
-  if (s.status !== "running" || s.want === "gone" || now - Number(mark.started_at) < idleS) return true;
+  if (s.status !== "running" || now - Number(mark.started_at) < idleS) return true;
   if (!nothingOpen(store, s, now) || waiting(store, project, topic).length || !hubsIdle(store, project, topic, now, idleS)) return true;
   if (store.db.query(`SELECT 1 FROM messages m WHERE m.project = ? AND m.squad = ? AND m.to_role IN ('lead', 'thinker') AND ${UNREAD} LIMIT 1`).get(project, topic)
     || store.db.query("SELECT 1 FROM requests r JOIN members m ON m.project = r.project AND m.wt = r.member WHERE r.project = ? AND r.squad = ? AND r.kind = 'chat' AND r.done_at IS NULL AND m.role IN ('lead', 'thinker') LIMIT 1").get(project, topic)) return true;

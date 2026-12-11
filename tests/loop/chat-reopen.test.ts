@@ -182,6 +182,13 @@ describe("the loop sets it done again once quiet", () => {
     expect(shown(s)[0]).not.toBe("thinking");
   });
 
+  test("closing it ends the mark, so a later squad under the topic never inherits it", async () => {
+    const s = await reopened();
+    s.db.run("UPDATE squads SET want = 'gone' WHERE project = 'fx' AND topic = 'lc'");
+    await step(s, T + 60);
+    expect(s.get("episodes", { project: "fx", subject: "lc", kind: "squad:chat-reopen" })).toBeNull();
+  });
+
   test("a squad its Lead is still wrapping up is never set done by the loop", async () => {
     const s = squad();
     s.db.run("UPDATE squads SET status = 'running', doc = json_set(doc, '$.status', 'running') WHERE project = 'fx' AND topic = 'lc'");
