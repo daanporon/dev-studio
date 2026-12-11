@@ -11,6 +11,7 @@ import type { Fulfiller } from "../../bin/loop/core/actuator.ts";
 import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
 import { importJson } from "../../bin/loop/db/import-json.ts";
 import { FakeBackend } from "../../bin/loop/fakes/orca.ts";
+import { accountBlock } from "../../bin/loop/capacity/pick.ts";
 import { walkOne } from "../../bin/loop/squad/old-gone.ts";
 import { seed, startable, T } from "./contract-seed.ts";
 
@@ -91,6 +92,23 @@ describe("U39: a re-added member on a gone member's worktree path", () => {
     expect(s0.s.db.query("SELECT 1 FROM events WHERE kind = 'member_wt_released'").all()).toHaveLength(0);
     expect(member(s0.s, s0.oldId).wt).toBe(s0.W);
     expect(member(s0.s, s0.newId).status).not.toBe("running");
+  });
+});
+
+// A moved member's old limit must not follow it: the pick reads members.limited_until against the account it is on now.
+describe("a start clears the member's old limit", () => {
+  test("the account it started on stays pickable for the next limited member", async () => {
+    const r = seed({ caps: { turn_confirm: "native" } });
+    startable(r);
+    r.s.db.run("INSERT INTO members (project, squad, role, suffix, limited_until, observed_at, updated_at) VALUES ('fx', 'demo', 'builder', 'new', ?, ?, ?)", [T + 3600, T, T]);
+    const id = Number((r.s.db.query("SELECT id FROM members WHERE suffix = 'new'").get() as Row).id);
+    r.s.want("member", String(id), "running", { payload: { why: "limit", prompt: "build" } });
+    await r.loop([decider, ...fulfillers], fulfillers).tick(T);
+    const m = member(r.s, id);
+    expect(m.status).toBe("running");
+    expect(m.account).toBeTruthy();
+    expect(m.limited_until).toBeNull();
+    expect(accountBlock(r.s, String(m.agent), String(m.account), T, [], "fx")).toBeNull();
   });
 });
 
