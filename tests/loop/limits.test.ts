@@ -21,6 +21,7 @@ import { FakeBackend } from "../../bin/loop/fakes/orca.ts";
 import { wake } from "../../bin/loop/pause/wake.ts";
 import { since } from "../../bin/loop/core/events.ts";
 import { dialog, LIMIT_RE, limitReset, scan, type Gate } from "../../bin/loop/capacity/fingerprints.ts";
+import memberFulfiller from "../../bin/loop/fulfil/member.ts";
 import pending, { retireCapacityFacts } from "../../bin/loop/fulfil/pending.ts";
 import request from "../../bin/loop/fulfil/request.ts";
 import { accountBlock, pick as pickAccount } from "../../bin/loop/capacity/pick.ts";
@@ -150,6 +151,13 @@ describe("fingerprints (tests/orca-adapter.sh limited)", () => {
     expect(limitReset("resets Oct 31, 8pm (Nowhere/Atlantis)", T)).toBeNull();
     expect(limitReset("resets 3pm", T + 86400 * 400, true)).toBeLessThanOrEqual(T + 86400 * 401);
     expect(dialog(["What do you want to do?", "❯ 1. Stop and wait for limit to reset", "  2. Wait here, then continue", ""])).toBe(true);
+  });
+  test("dialog(): a fourth option and a lowercase footer still read as the menu; other text under it does not", () => {
+    const menu = screen("dialog-upgrade-option.txt");
+    expect(dialog(menu.split("\n"))).toBe(true);
+    expect(dialog(menu.replace("  enter to confirm · esc to cancel", "  Press any key to continue").split("\n"))).toBe(false);
+    expect(dialog(menu.replace("    4. Upgrade your plan", "    9. Upgrade your plan").split("\n"))).toBe(false);
+    expect(dialog(`${menu}  some later output`.split("\n"))).toBe(false);
   });
 });
 
@@ -416,6 +424,37 @@ describe("limits reconciler (the removed sweep tests step 3)", () => {
     const d = stops(decided(s));
     expect(d).toHaveLength(1);
     expect(d[0]).toMatchObject({ member: BUILDER, payload: { stop: true, why: "limit" } });
+  });
+
+  test("a waiting member on the limit menu, limited and with a free account, is stopped to move", async () => {
+    const s = imported();
+    usage(s, "100", "40");
+    worker(s, BUILDER, "waiting", { tail: screen("dialog-upgrade-option.txt") });
+    live(s, BUILDER, "waiting");
+    expect(await reconcile(s, picker(OTHER))).toEqual([]);
+    const d = stops(decided(s));
+    expect(d.map((x) => x.member)).toEqual([BUILDER]);
+    expect(d[0]).toMatchObject({ payload: { stop: true, why: "limit" } });
+    // The fulfiller's re-read of the same facts keeps it: the stop is not dropped as stale.
+    expect(await memberFulfiller.stale(d[0] as never, { store: s, now: T } as never)).toBe(false);
+  });
+
+  test("a waiting member on another prompt, or on the menu with no limit row, is left alone", async () => {
+    const prompt = imported();
+    usage(prompt, "100", "40");
+    worker(prompt, BUILDER, "waiting", { tail: "Do you want to proceed?\n❯ 1. Yes\n  2. No\n\n  Esc to cancel" });
+    live(prompt, BUILDER, "waiting");
+    expect(await reconcile(prompt, picker(OTHER))).toEqual([]);
+    expect(prompt.get("observed_workers", { project: "fx", wt: BUILDER })!.limited).not.toBeNull();
+    expect(stops(decided(prompt))).toEqual([]);
+
+    const unlimited = imported();
+    usage(unlimited, "100", "40");
+    worker(unlimited, BUILDER, "waiting", { tail: screen("dialog-upgrade-option.txt") });
+    live(unlimited, BUILDER, "waiting");
+    expect(await reconcile(unlimited, picker(OTHER))).toEqual([]);
+    unlimited.upsert("observed_workers", { project: "fx", wt: BUILDER }, { limited: null });
+    expect(stops(decided(unlimited))).toEqual([]);
   });
 
   test("U11: a dialog that sits there gets no poke even on its own account", async () => {

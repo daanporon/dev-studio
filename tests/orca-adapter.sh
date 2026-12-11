@@ -1339,6 +1339,8 @@ eq  "limited: U40 no state time, last output long ago -> dialog row" "$(lim idle
 ORCA_ACT_MS=$(( (LN - 60) * 1000 )) ; export ORCA_ACT_MS
 ORCA_SCREEN="$(cat "$ROOT/tests/fixtures/loop/screens/dialog-weekly-credits-wrapped.txt")" ; export ORCA_SCREEN
 eq  "limited: U40 wrapped in a narrow pane, recent output -> the same reset" "$(lim working $since | cut -f2,4)" "$(printf '%s\tdialog' "$want_six")"
+ORCA_SCREEN="$(cat "$ROOT/tests/fixtures/loop/screens/dialog-upgrade-option.txt")" ; export ORCA_SCREEN
+eq  "limited: a fourth option and a lowercase footer -> dialog row" "$(lim working $since | cut -f4)" "dialog"
 ORCA_TERM_PANES="$(no_act)" ; export ORCA_TERM_PANES
 ORCA_SCREEN="$(cat "$ROOT/tests/fixtures/limit-dialog-u69.txt")" ; export ORCA_SCREEN
 eq  "limited: U40 old wording, no state time -> dialog row" "$(lim idle null)" "$(printf 'repo1::/p/lead\t%s\t%s\tdialog' "$want_wk" "$WK")"
