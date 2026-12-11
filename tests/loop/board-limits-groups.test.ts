@@ -21,7 +21,7 @@ test("the ten categories hold the planned counts", () => {
   const n: Record<string, number> = {};
   for (const k of keys) n[limitGroup(k)] = (n[limitGroup(k)] ?? 0) + 1;
   expect(LIMIT_GROUPS[0].name).toBe("Context & compaction");
-  expect(LIMIT_GROUPS.map((g) => n[g.name])).toEqual([18, 17, 30, 10, 6, 35, 3, 7, 3, 3]);
+  expect(LIMIT_GROUPS.map((g) => n[g.name])).toEqual([18, 17, 31, 10, 6, 35, 3, 7, 3, 3]);
 });
 test("every category has its own page address", () => {
   const slugs = LIMIT_GROUPS.map((g) => g.slug);
