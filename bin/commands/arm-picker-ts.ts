@@ -40,6 +40,7 @@ export function armPicker(path: string, STATE: string, ROLE: string, WT: string)
   const pre = `${self} pre ${STATE} ${ROLE} ${WT}`, post = `${self} post ${STATE} ${ROLE} ${WT}`;
   const permission = `${self} permission ${STATE} ${ROLE} ${WT}`;
   const guard = join(ROOT, "bin", "hooks", "no-broad-kill-hook.sh");
+  const reread = join(ROOT, "bin", "hooks", "compact-reread-hook.sh");
   const mine = [self, join(ROOT, "bin", "picker-hook.sh")], guards = [guard, join(ROOT, "bin", "no-broad-kill-hook.sh")];
   const rc = mergeSettings(path, (s) => {
     const preHooks = strip(strip(or(get(get(s, "hooks"), "PreToolUse"), []), mine), guards);
@@ -50,8 +51,12 @@ export function armPicker(path: string, STATE: string, ROLE: string, WT: string)
     s = setKey(s, "hooks", setKey(s.hooks, "PostToolUse", [...postHooks,
       { matcher: "AskUserQuestion", hooks: [{ type: "command", command: post, timeout: 15 }] }]));
     const askHooks = strip(or(get(s.hooks, "PermissionRequest"), []), mine);
-    return setKey(s, "hooks", setKey(s.hooks, "PermissionRequest", [...askHooks,
+    s = setKey(s, "hooks", setKey(s.hooks, "PermissionRequest", [...askHooks,
       { matcher: "*", hooks: [{ type: "command", command: permission, timeout: 15 }] }]));
+    // After a compaction Claude re-reads nothing: tell the agent to (compact-reread-hook.sh). A /clear is not matched.
+    const startHooks = strip(or(get(s.hooks, "SessionStart"), []), [reread]);
+    return setKey(s, "hooks", setKey(s.hooks, "SessionStart", [...startHooks,
+      { matcher: "compact", hooks: [{ type: "command", command: `${reread} ${ROLE}`, timeout: 10 }] }]));
   });
   return { rc, pre };
 }

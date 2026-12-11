@@ -58,6 +58,14 @@ eq "re-arm keeps one guard entry" \
 eq "re-arm keeps the AskUserQuestion pair" \
   "$(jq -r '[.hooks.PostToolUse[] | select(.matcher=="AskUserQuestion") | .hooks[].command | select(contains("picker-hook.sh"))] | length' "$SET")" "1"
 
+# The compaction hook: one SessionStart entry, matcher compact, replaced in place on re-arm, foreign ones kept.
+eq "adds one compact SessionStart hook with the role" \
+  "$(jq -r '.hooks.SessionStart[] | select(.matcher=="compact") | .hooks[0].command' "$SET")" "$ROOT/bin/hooks/compact-reread-hook.sh thinker-auth"
+jq '.hooks.SessionStart += [{"matcher":"startup","hooks":[{"type":"command","command":"/other/start.sh"}]}]' "$SET" > "$SET.new" && mv "$SET.new" "$SET"
+"$ARM" wt1 /tmp/st2/squads/t.json thinker-auth >/dev/null 2>&1
+eq "re-arm keeps one compact entry and the foreign SessionStart one" \
+  "$(jq -r '[.hooks.SessionStart[] | if .matcher=="compact" then "own" else .hooks[0].command end] | sort | join(",")' "$SET")" "/other/start.sh,own"
+
 # A flat (non-git) worktree with no settings at all still arms.
 mkdir -p "$TMP/bare"
 cat > "$TMP/fakeps2" <<FAKE

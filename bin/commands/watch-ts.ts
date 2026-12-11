@@ -1,7 +1,7 @@
 // ds watch-ts — one coordination tick (U260): what bin/lib/watch.sh runs. Same arguments, backend
 // calls (the inbox read with its --ack), output blocks, instruction fingerprint, watch-seen snapshot,
 // beat file and exit codes as the shell body.
-import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { contractStates, squadContract } from "../lib/contract-roles.ts";
 import { ROOT, backendPath, chomp, dsLabel, dsLoopOn, readJson, run as runCmd, stateRoot, writeErr, writeOut } from "../lib/shared";
@@ -152,13 +152,44 @@ function instrHash(SR: string): string {
 const readText = (f: string): string | undefined => { try { return readFileSync(f, "utf8"); } catch { return undefined; } };
 const isFile = (f: string): boolean => { try { return statSync(f).isFile(); } catch { return false; } };
 
-/** Whether this worktree's instruction files changed since it last read them, marking them read now. */
-export function instructionsSeen(SR = stateRoot()): "changed" | "unchanged" {
+/** This worktree's `_instr-seen` record: keyed on the worktree root (the git toplevel of `dir`, else `dir`), so the
+ *  watch tick, which may run in a subfolder, and the compaction hook, which runs at the session's folder, share it. */
+function seenFile(SR: string, dir?: string): string {
+  const d = dir ?? (process.env.PWD || process.cwd());
+  return join(process.env.DS_INSTR_SEEN || join(SR, "_instr-seen"), cksum(toplevel(d) ?? d));
+}
+/** Forget that this worktree read its instructions: the next tick says `changed` (a compaction, `compact-reread-hook-ts`). */
+export function clearInstructionsSeen(SR = stateRoot(), dir?: string): void {
+  try { rmSync(seenFile(SR, dir), { force: true }); } catch { /* best effort */ }
+}
+/** The loop's own `wake:compact` for this worktree is newer than the seen record at `mtime` (seconds): for an agent
+ *  with no compaction hook. A `wake:clear` is another episode kind and does not count. No loop.db: false. */
+function compactedSince(SR: string, mtime: number): boolean {
+  const top = toplevel(process.env.PWD || process.cwd());
+  if (!top || !dsLoopOn()) return false;
+  let s: ReturnType<typeof openReadOnly> | null = null;
+  try {
+    s = openReadOnly(SR);
+    const like = `%::${top.replace(/[\\%_]/g, "\\$&")}`;
+    const r = s.db.query("SELECT MAX(started_at) AS t FROM episodes WHERE kind = 'wake:compact' AND COALESCE(state, '') != 'unsent' AND (subject = ? OR subject LIKE ? ESCAPE '\\')").get(top, like) as { t: number | null } | null;
+    return (r?.t ?? 0) > mtime;
+  } catch { return false; } finally { s?.close(); }
+}
+
+/** Whether this worktree's instruction files changed since it last read them, marking them read now. A
+ *  compaction since the last read (`compacted`) counts as changed too. */
+export function instructionsSeen(SR = stateRoot()): "changed" | "compacted" | "unchanged" {
   const ihash = instrHash(SR);
-  const iseen = join(process.env.DS_INSTR_SEEN || join(SR, "_instr-seen"), cksum(process.env.PWD || process.cwd()));
-  if (chomp(readText(iseen) ?? "") === ihash) return "unchanged";
+  const iseen = seenFile(SR);
+  let compacted = false;
+  if (chomp(readText(iseen) ?? "") === ihash) {
+    let m = 0;
+    try { m = Math.floor(statSync(iseen).mtimeMs / 1000); } catch { /* gone */ }
+    if (!compactedSince(SR, m)) return "unchanged";
+    compacted = true;
+  }
   try { mkdirSync(dirname(iseen), { recursive: true }); writeFileSync(iseen, `${ihash}\n`); } catch { /* best effort */ }
-  return "changed";
+  return compacted ? "compacted" : "changed";
 }
 
 /** The `AFK:` line of this seat's project; "" when off, for any other role, or with no loop.db. */
@@ -293,7 +324,7 @@ export async function run(argv: string[]): Promise<number> {
       const seen = side ?? instructionsSeen(SR);
       const rules = side || seen === "unchanged" ? [] : myRules(SR); // a side host cannot read main's rules files
       writeOut(seen === "unchanged" ? "INSTRUCTIONS: unchanged since your last read — no need to re-read them\n"
-        : `INSTRUCTIONS: changed (or first tick here) — re-read ~/.dev-studio/AGENTS.md + your role file${rules.length ? ` + your project's rules (${rulesList(rules)})` : ""} now\n`);
+        : `INSTRUCTIONS: changed${seen === "compacted" ? " (context compacted)" : " (or first tick here)"} — re-read ~/.dev-studio/AGENTS.md + your role file${rules.length ? ` + your project's rules (${rulesList(rules)})` : ""} now\n`);
       // afk-switch: a Lead and a Thinker hear on every tick that the operator is away; nothing when off.
       const away = afkSeen(SR);
       if (away) writeOut(`${away}\n`);
