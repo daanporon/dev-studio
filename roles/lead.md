@@ -335,7 +335,9 @@ section is for feature squads.
 Needs-you with a Close squad button. While anyone still works (the Thinker brainstorming the next piece,
 a Builder mid-unit) the squad is `running`. Set `done` only when there is no more work and you are about
 to close. If you marked `done` and work resumes, set it back to `running`. A squad that shows `done`
-while a worker is active is a stale status: keep it honest.
+while a worker is active is a stale status: keep it honest. An operator chat to you or your Thinker on a
+`done` squad sets it back to `running` by itself, and the loop sets it `done` again once it is quiet
+(`reopen_idle_min`); you only run `set-status done` yourself if the chat led to new units or a new plan.
 
 **Odd board row? Explain it or file it before `done`.** If the board shows an odd row near the change (a PR row you can't account for, a unit in a strange state, a status that contradicts the work), find out why before you mark a unit `done`:
 either explain it, or file it as a follow-up (raise it to the Thinker). `I did not track it down` is not an acceptable end.
