@@ -34,6 +34,7 @@
 import { liveAccount, liveOf } from "../reconcilers/record.ts";
 import { liveSquads, stepOpen } from "../reconcilers/liveness.ts";
 import { worker, type Worker } from "../reconcilers/limits.ts";
+import { dialog, WINDOW } from "./fingerprints.ts";
 import { envInt } from "../core/tick.ts";
 import { BABYSIT } from "../reconcilers/phases.ts";
 import { agentOf, ladder, limit, overrideOf, pick, placeRung, sameModel, workDone } from "./pick.ts";
@@ -252,16 +253,17 @@ export function switchFacts(store: Store, m: Row, now: number): Facts {
   };
 }
 
-// A working member stuck on its limit switches like an idle one: the dialog sits on its screen,
+// A member stuck on its limit switches like an idle one. Working: the dialog sits on its screen,
 // or it has been silent past SILENT_MIN (the usage path only limits working members that far
-// gone). The old run-switch moved any state except waiting; waiting members still wait.
+// gone). Waiting: only with a limit row and the limit menu on screen; on any other prompt it waits.
 export function limitStuck(store: Store, m: Row, now: number): boolean {
   if (switchFacts(store, m, now).stop?.why !== "limit") return false;
   const w = workerRow(store, m, now);
-  if (!w || w.state !== "working") return false;
-  const dialog = String(w.ow.limited ?? "").split("\t").includes("dialog");
+  if (w?.state === "waiting") return !!w.ow.limited && dialog(w.tail.replace(/\n$/, "").split("\n").slice(-WINDOW));
+  if (w?.state !== "working") return false;
+  const flagged = String(w.ow.limited ?? "").split("\t").includes("dialog");
   const silent = w.lastOutput !== null && now - w.lastOutput >= envInt("DS_SWEEP_SILENT_MIN", 10) * 60;
-  return dialog || silent;
+  return flagged || silent;
 }
 
 // The tell key's wake row already told it: the tell went out once (`reason` credits-ok: U3's; login-ok:
