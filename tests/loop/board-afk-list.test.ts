@@ -125,7 +125,7 @@ test("a changed decision holds its merge until settled: listed, counted on the A
   expect(away[0].decisions[0].held).toEqual(["u1"]);
   const r = await mount({ ...empty, project: "p", away, afk: { on: true, since: T, until: null, note: "" } }, false);
   windows.push(r.window);
-  expect((r.window.document.querySelector(".afk-held") as any).textContent).toBe("1 merge waits on you");
+  expect((r.window.document.querySelector(".afk-held") as any)?.textContent).toBe("1 merge waits on you");
   (r.window.document.querySelector(".afk-held") as any).click();
   await new Promise((x) => setTimeout(x, 40));
   expect((r.window.document.querySelector("#away") as any).textContent).toContain("A merge waits on this: u1");
