@@ -3536,7 +3536,7 @@ export const sevSql = (hasMessages: boolean) => `(CASE${hasMessages ? `
   WHEN kind IN (${sqlList("action_failed action_unhandled wish_failed wish_given_up service_failed github_error plugin_error delivery_escalated")}) THEN 'bad'
   WHEN kind = 'request_done' THEN CASE WHEN ${jx("$.result.ok")} = 0 THEN 'bad' ELSE 'ok' END
   WHEN kind = 'toast' THEN CASE WHEN ${jx("$.level")} = 'error' THEN 'bad' END
-  WHEN kind IN (${sqlList("action_pending action_dropped limited ready_deferred tick_slow worker_stopped stray_terminal_closed fallback_missed")}) THEN 'wait'
+  WHEN kind IN (${sqlList("action_pending action_dropped limited ready_deferred squad_at_rest tick_slow worker_stopped stray_terminal_closed fallback_missed")}) THEN 'wait'
   WHEN kind = 'unit_pr_blocked' THEN CASE WHEN COALESCE(${jx("$.reasons")}, '') <> '' THEN 'wait' ELSE 'ok' END
   WHEN kind = 'pick' THEN CASE WHEN COALESCE(${jx("$.wait")}, '') NOT IN ('', 0) THEN 'wait' END
   WHEN kind IN (${sqlList("action_done wish_done unit_done unit_pr unit_into_merged unit_dispatched squad_all_done member_started service_started service_restarted delivery_verified limit_cleared question_answered question_replied")}) THEN 'ok'
