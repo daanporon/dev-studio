@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { awayViews } from "../../bin/board/away-view.ts";
 import { MIGRATIONS, open, Store } from "../../bin/loop/core/store.ts";
-import { afkOff, afkOn, recordDecision, type Risk, afkChange, afkKeep, afkSeen } from "../../bin/loop/squad/afk.ts";
+import { afkOff, afkOn, recordDecision, type Risk, afkChange, afkKeep, afkSeen, afkSettled } from "../../bin/loop/squad/afk.ts";
 import { mount } from "./board-mount";
 
 const empty = JSON.parse(readFileSync(join(import.meta.dir, "../fixtures/board-empty.json"), "utf8"));
@@ -124,6 +124,16 @@ test("Seen covers only what the list showed, and keep marks a decision read", as
   expect(awayViews(s, ["p"], T + 300)[0].unseen).toBe(1);
   afkKeep(s, "p", "sq", "later", "ds", T + 300);
   expect(awayViews(s, ["p"], T + 400)).toEqual([]);
+});
+
+test("a change stays on the list until its Thinker settles it, then needs no Seen", () => {
+  const s = rig();
+  decide(s, "big", "medium", "Which layout?", "u1");
+  afkOff(s, "p", "test", T + 100);
+  afkChange(s, "p", "sq", "big", "two columns", "ds", T + 200);
+  expect(awayViews(s, ["p"], T + 300)[0].unseen).toBe(1);
+  afkSettled(s, "p", "sq", "big", "thinker", T + 400);
+  expect(awayViews(s, ["p"], T + 500)).toEqual([]);
 });
 
 test("an upgrade does not bring back decisions already answered", () => {

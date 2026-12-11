@@ -249,7 +249,7 @@ export function afkSettled(s: Store, project: string, squad: string, question: s
     const d = mustFind(s, project, squad, question);
     if (d.verdict !== "change") throw new AfkError(`'${question}' has no change to settle (${d.verdict ? `it was kept` : "the operator has not answered it yet"})`);
     if (d.settled_at == null) {
-      s.db.run("UPDATE afk_decisions SET settled_at = ? WHERE id = ?", [at, d.id]);
+      s.db.run("UPDATE afk_decisions SET settled_at = ?, seen_at = COALESCE(seen_at, ?) WHERE id = ?", [at, at, d.id]);
       s.event("afk_verdict", { project, squad, payload: { id: d.id, question, verdict: "settled", by } });
     }
     return mustFind(s, project, squad, question);
