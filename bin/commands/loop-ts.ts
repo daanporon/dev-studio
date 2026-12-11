@@ -12,7 +12,7 @@
 // $DS_STATE_ROOT/loop.pid itself once it holds the state root's lock.
 // On a side root (`ds join` wrote <root>/link/host.json) the loop is `main.ts --role side`, its unit
 // ds-side-loop.service.
-import { existsSync, mkdirSync, openSync, closeSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, openSync, closeSync, readFileSync, writeSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT, chomp, readJson, run as sh, stateRoot, writeErr, writeOut } from "../lib/shared";
 import { inherit } from "../lib/upkeep";
@@ -25,6 +25,8 @@ const USAGE = `# loop.sh — start, watch and stop the loop daemon (bin/loop/mai
 #                      last tick is older than DS_LOOP_STALE_TICKS ticks (default 12) is stopped and
 #                      started again and a loop_restart event recorded (bin/loop/core/watchdog.ts). No Studio
 #                      card: the board shows the restarts on its loop line and a keeps-stalling banner.
+#                      One ensure runs at a time (lock: <state root>/loop/ensure.lock); another prints
+#                      "loop: another ensure is running" and exits 0.
 #   loop.sh --status   whether it runs, and its health row; exits 3 when it does not run
 `;
 
@@ -127,6 +129,27 @@ export function skippedLine(names: string[]): string | undefined {
   return `skipped test projects (not ticked): ${names.length}: ${names.slice(0, 5).join(", ")}${names.length > 5 ? ", …" : ""}`;
 }
 
+/** Take the --ensure lock: an O_EXCL file holding our pid. A file whose pid is gone is taken over. Returns a release, or undefined when a live ensure holds it. */
+export function takeEnsureLock(file: string): (() => void) | undefined {
+  mkdirSync(join(file, ".."), { recursive: true });
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const fd = openSync(file, "wx");
+      try { writeSync(fd, `${process.pid}\n`); } finally { closeSync(fd); }
+      return () => { try { if (chomp(readFileSync(file, "utf8")) === String(process.pid)) unlinkSync(file); } catch { /* gone */ } };
+    } catch (e: any) {
+      if (e?.code !== "EEXIST") throw e;
+    }
+    let raw = "";
+    try { raw = chomp(readFileSync(file, "utf8")); } catch { continue; }
+    if (/^[0-9]+$/.test(raw) && alive(Number(raw))) return undefined;
+    // A holder that is dead (or a half-written file): take over by removing the file once more, then retry.
+    if (raw === "" && attempt === 0) { Bun.sleepSync(50); continue; }
+    try { unlinkSync(file); } catch { /* another ensure took it over first */ }
+  }
+  return undefined;
+}
+
 export async function run(argv: string[]): Promise<number> {
   const STATE_ROOT = stateRoot();
   const UNIT = loopUnit(STATE_ROOT);
@@ -202,6 +225,12 @@ export async function run(argv: string[]): Promise<number> {
   };
 
   const ensure = async (): Promise<number> => {
+    // One ensure at a time: a second cron run while one is stopping/starting would stop the same pid again.
+    const release = takeEnsureLock(join(STATE_ROOT, "loop", "ensure.lock"));
+    if (release === undefined) { writeOut("loop: another ensure is running\n"); return 0; }
+    try { return await ensureLocked(); } finally { release(); }
+  };
+  const ensureLocked = async (): Promise<number> => {
     const pid = await loopPid();
     if (pid === undefined) return start();
     const w = Bun.spawn([bun, join(ROOT, "bin", "loop", "core", "watchdog.ts")], { stdin: "ignore", stdout: "pipe", stderr: "inherit" });
