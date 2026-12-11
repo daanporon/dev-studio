@@ -37,7 +37,7 @@ function heal(cfg: string) {
   put(join(cfg, "plugins", "installed_plugins.json"),
     JSON.stringify({ plugins: { "compound-engineering@compound-engineering-plugin": [{ scope: "user", installPath: ce }] } }));
   put(join(cfg, "settings.json"), JSON.stringify({ enabledPlugins: { "compound-engineering@compound-engineering-plugin": true } }));
-  for (const s of ["no-mistakes", "lavish"]) put(join(cfg, "skills", s, "SKILL.md"));
+  for (const s of ["no-mistakes", "lavish", "archify"]) put(join(cfg, "skills", s, "SKILL.md"));
 }
 const folder = () => { const d = join(temp(), "cfg"); mkdirSync(d); return d; };
 const line = (dir: string, login: string) => `claude\t${dir}\t${login}\t${login === "-" ? 0 : 1}`;

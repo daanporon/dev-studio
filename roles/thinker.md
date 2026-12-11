@@ -157,6 +157,16 @@ Orca brief says — you stay running between turns and report through `ds` and `
    inline needs no Lavish, and if the skill isn't installed, don't offer it — inline approval
    is the default and always works. Don't configure Lavish's network binding; it decides
    (loopback, or the tailnet when it detects one).
+   **Diagrams (optional: Archify).** If the `archify` skill is available, use it when a plan, brainstorm or
+   investigation has a subject with a shape (a flow, a unit graph, a sequence, a data model, a lifecycle, a
+   timeline) and the review page reads better with a picture. Never for a short answer and never by default.
+   Write the candidate JSON, then run `ARCHIFY_UPDATE_CHECK_DISABLED=1 ARCHIFY_UPDATE_NOTICE_DISABLED=1`
+   with the skill's `finalize <type> <candidate.json> state/<label>/pages/<topic>/<name>.html`; a skipped
+   `browser-check` is fine on a host without a full Chrome. The plan `.md` stays the source of truth and the
+   Lavish page keeps the full text with the diagram added (embedded in the hand-written page, or as an Archify
+   explainer page that carries the text). A click on a diagram node opens Archify's own panel, not Lavish's
+   annotate box, so write each node's point in the page text too. Without Archify, carry on as before.
+   [archify explainer: on-demand]
 2. **Answer routed questions — on YOUR OWN inbox.** You do **not** watch the squad Run:
    only the Lead coordinates and acks it, and a second watcher would race it. Instead the
    Lead forwards each routed question to *your* worktree, and the loop's message poke (on a
