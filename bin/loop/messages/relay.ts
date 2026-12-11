@@ -62,8 +62,9 @@ function supersede(store: Store, o: { project: string; squad: string; at: number
 
 // U244: whether the Run's inbox needs a peek this pass: a stored message is not yet forwarded (its take after
 // the forward needs this pass's peek), or `peek` says Orca has something (an unread message this tick).
+// A frozen row (a paused squad's, `paused_at` set) is not due: nothing is worked until the resume thaws it.
 export function relayWork(store: Store, o: { project: string; squad: string; at: number }): boolean {
-  return !!store.db.query("SELECT 1 FROM relayed WHERE project = ? AND squad = ? AND forwarded_at IS NULL LIMIT 1").get(o.project, o.squad);
+  return !!store.db.query("SELECT 1 FROM relayed WHERE project = ? AND squad = ? AND forwarded_at IS NULL AND paused_at IS NULL LIMIT 1").get(o.project, o.squad);
 }
 
 // One relay pass for a squad whose Run `handle` holds. Returns an error to log, or null.
@@ -72,6 +73,9 @@ export function relayWork(store: Store, o: { project: string; squad: string; at:
 export async function relay(act: LoopActuator, store: Store, o: { project: string; squad: string; run: string; handle: string; lead: string | null; at: number; peek?: boolean }): Promise<string | null> {
   const { project, squad, run, handle, at } = o;
   if (!o.lead) return null;
+  // A paused Lead's squad freezes its stored rows and makes no Orca call: its mail stays unread in the Run and
+  // the first pass after the resume peeks it (the coordinator pane may be gone while it is paused).
+  if (paused(store, { project, squad, member: o.lead })) { freezeRelay(store, project, squad, at); return null; }
   let seen: Mail[] = [];
   if (o.peek !== false) {
     const peek = await act.orca.run("run-inbox-peek", [run], { from: handle });
@@ -80,7 +84,6 @@ export async function relay(act: LoopActuator, store: Store, o: { project: strin
     keep(store, o, seen);
   }
 
-  if (paused(store, { project, squad, member: o.lead })) { freezeRelay(store, project, squad, at); return null; }
   thawRelay(store, project, squad, at);
 
   const lead = o.lead, panes = loopPanes(store, project);

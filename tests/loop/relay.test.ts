@@ -97,6 +97,35 @@ describe("U244: Orca is read when something can have changed", () => {
   });
 });
 
+// A paused squad's relay makes no Orca call, so a gone coordinator pane writes no plugin_error; an error that
+// differs only by Orca's request id is one event.
+describe("a paused squad is not peeked", () => {
+  const lead = { scope: "member" as const, project: "fx", squad: "demo", role: "lead" };
+  const errors = (s: Store) => events(s, "plugin_error").filter((e) => /relay peek/.test(String(e.payload?.error ?? e.error ?? "")));
+  test("over 3 passes a paused squad has zero peeks and zero plugin_error; resume then forwards the frozen row", async () => {
+    const { s, orca, tick } = await rig();
+    const id = "msg_frozen";
+    s.upsert("relayed", { msg_id: id }, { project: "fx", squad: "demo", run_id: RUN, type: "status", from_handle: BUILDER, subject: "hi", body: "b", seen_at: T });
+    s.pause(lead);
+    const before = orca.of("run-inbox-peek").length;
+    for (const dt of [5, 10, 15]) await tick(T + dt);
+    expect(orca.of("run-inbox-peek").length).toBe(before);
+    expect(errors(s)).toEqual([]);
+    s.resume(lead);
+    await tick(T + 20);
+    await tick(T + 25);
+    expect(s.get("relayed", { msg_id: id })?.forwarded_at).not.toBeNull();
+  });
+  test("two peek errors that differ only in request id give one plugin_error", async () => {
+    const { s, orca, tick } = await rig();
+    orca.fail("run-inbox-peek", { code: 1, out: "", err: "stable_pane_required request_id=req_1" });
+    orca.fail("run-inbox-peek", { code: 1, out: "", err: "stable_pane_required request_id=req_2" });
+    await tick(T + 5);
+    await tick(T + 10);
+    expect(errors(s)).toHaveLength(1);
+  });
+});
+
 // U264: the unread read is the relay's signal. A Run with no unread mail for its coordinator and no due stored
 // message is not peeked: not on the loop's first sight of it, not every minute, not every tick after a failed peek.
 describe("U264: a Run with no unread mail and nothing due is not peeked", () => {
