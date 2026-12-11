@@ -127,3 +127,34 @@ test("AFK ends while the popup is open: it falls back from keeping the current e
   await t.click(t.$("#afk .btn.pri"));
   expect(t.posts.pop()).toEqual(["api/afk", { project: "fixture", on: true, note: "", for: "8h" }]);
 });
+
+// afk-all-projects: Go AFK picks This project (the default) or All projects; I'm back asks only when another project is AFK.
+test("Go AFK: This project by default, All projects posts scope all and has no current end to keep", async () => {
+  const t = await rig({ on: true, since: now - 60, until: now + 86400, note: "", others: 0 });
+  await t.click(t.$(".afk-btn"));
+  const scopes = [...t.doc.querySelectorAll('#afk input[name="afk-scope"]')].map((i: any) => [i.value, i.checked]);
+  expect(scopes).toEqual([["project", true], ["all", false]]);
+  expect(t.$('#afk input[value="keep"]').checked).toBe(true);
+  await t.click(t.$('#afk input[value="all"]'));
+  expect(t.$('#afk input[value="keep"]')).toBeNull();
+  expect(t.$('#afk input[value="8h"]').checked).toBe(true);
+  expect(t.$("#afk").textContent).toContain("all projects");
+  await t.click(t.$('#afk input[value="back"]'));
+  await t.click(t.$("#afk .btn.pri"));
+  expect(t.posts.pop()).toEqual(["api/afk", { project: "fixture", on: true, note: "", scope: "all", until: "back" }]);
+  expect(t.r.errors).toEqual([]);
+});
+
+test("I'm back asks This project or All projects only when another project is AFK too", async () => {
+  const t = await rig({ on: true, since: now - 60, until: null, note: "", others: 1 });
+  await t.click(t.$(".afk-line .afk-back"));
+  expect(t.posts).toEqual([]);
+  await t.click(t.$(".afk-line .afk-back-all"));
+  expect(t.posts.pop()).toEqual(["api/afk", { project: "fixture", on: false, scope: "all" }]);
+  await t.click(t.$(".afk-btn"));
+  await t.click(t.$("#afk .afk-off"));
+  expect(t.posts).toEqual([]);
+  await t.click(t.$("#afk .afk-back-one"));
+  expect(t.posts.pop()).toEqual(["api/afk", { project: "fixture", on: false }]);
+  expect(t.r.errors).toEqual([]);
+});

@@ -12,12 +12,17 @@ export type Spell = { id: number; project: string; started_at: number; until_at:
 export type Until = number | null;   // epoch seconds; null = until the operator is back
 export class AfkError extends Error {}
 
+const SPELL = "SELECT id, project, started_at, until_at, note FROM afk_spells";
 const openSpell = (s: Store, project: string): Spell | null =>
-  s.db.query("SELECT id, project, started_at, until_at, note FROM afk_spells WHERE project = ? AND ended_at IS NULL").get(project) as Spell | null;
+  s.db.query(`${SPELL} WHERE project = ? AND ended_at IS NULL`).get(project) as Spell | null;
 const over = (sp: Spell, at: number): boolean => sp.until_at != null && sp.until_at <= at;
+
+/** The word `ds afk` and the board's `scope` use for every project (afk-all-projects); never a project's label. */
+export const ALL = "all";
 
 /** Refuses a label no project has: a mistyped `off` must not read as done. */
 export function knownProject(s: Store, project: string): void {
+  if (project === ALL) throw new AfkError(`'${ALL}' means every project, not a project label`);
   if (!s.db.query("SELECT 1 FROM projects WHERE label = ?").get(project)) throw new AfkError(`no project '${project}'`);
 }
 
@@ -35,6 +40,7 @@ export function afkUntil(s: Store, project: string, o: { for?: string; until?: s
   if (o.until != null) {
     if (o.until === "back") return null;
     if (o.until === "keep") {   // the board's note-only save: the end the open spell already has
+      if (project === ALL) throw new AfkError("the current end is one project's: give all projects a new end");
       const sp = afkSpell(s, project, at);
       if (!sp) throw new AfkError("AFK is off: there is no end to keep");
       return sp.until_at;
@@ -65,7 +71,7 @@ export function afkUntil(s: Store, project: string, o: { for?: string; until?: s
     if (!m) throw new AfkError(`--for takes whole hours or days, like 8h or 3d (got '${o.for}')`);
     return at + Number(m[1]) * (m[2] === "h" ? 3600 : 86400);
   }
-  return at + limitInt(s, project, "afk_hours", 12) * 3600;
+  return at + limitInt(s, project === ALL ? "" : project, "afk_hours", 12) * 3600;   // all: the host's afk_hours
 }
 
 const end = (s: Store, sp: Spell, how: "off" | "time", by: string, at: number): void => {
@@ -106,6 +112,35 @@ export function afkOff(s: Store, project: string, by: string, at: number): boole
     if (sp) end(s, sp, "off", by, at);
     return !!sp;
   });
+}
+
+// ---------------------------------------------------------------- all projects (afk-all-projects)
+// The same switch on every project in one transaction: one spell per project, no spell of its own, so everything
+// that reads a project's spell stays per project. A project added later is not covered.
+
+/** Every project's label, in order. */
+export const afkProjects = (s: Store): string[] =>
+  (s.db.query("SELECT label FROM projects WHERE label != ? ORDER BY label").all(ALL) as { label: string }[]).map((r) => r.label);
+
+/** AFK on for every project, the same end and note on each; a project already on keeps its spell with the new end.
+ *  A refused end is refused before this (afkUntil), so no project changes. The projects it switched. */
+export function afkOnAll(s: Store, o: { until: Until; note?: string; by: string }, at: number): string[] {
+  return s.tx(() => {
+    const ps = afkProjects(s);
+    for (const p of ps) afkOn(s, p, o, at);
+    return ps;
+  });
+}
+
+/** AFK off for every project; the projects that were on. */
+export function afkOffAll(s: Store, by: string, at: number): string[] {
+  return s.tx(() => afkProjects(s).filter((p) => afkOff(s, p, by, at)));
+}
+
+/** How many projects other than `project` are AFK now: the board's I'm back asks This project / All projects only then. */
+export function afkOthers(s: Store, project: string, at: number): number {
+  return (s.db.query(`${SPELL} WHERE project != ? AND ended_at IS NULL`).all(project) as Spell[])
+    .filter((sp) => !over(sp, at)).length;
 }
 
 const when = (sec: number): string => {

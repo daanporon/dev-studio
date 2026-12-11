@@ -1,7 +1,7 @@
 # While the operator is away (AFK)
 
 The operator switches AFK on per project (`ds afk <project> on`, `/ds-afk`, the board; `docs/USAGE.md`, "Say you are
-away"). While it is on, every Lead's and Thinker's `watch.sh` tick prints one line:
+away"), or on every project at once (`ds afk all on`, the board's All projects), which still gives each project its own spell. While it is on, every Lead's and Thinker's `watch.sh` tick prints one line:
 `AFK: the operator is away until <when> — note: <their note>`. The note is shown word for word.
 
 While AFK is on, a squad does not stop at every question. The Thinker rates each question it would ask and decides

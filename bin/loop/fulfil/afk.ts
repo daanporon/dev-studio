@@ -1,9 +1,10 @@
 // fulfil/afk.ts — kind `afk`: the board's AFK switch, the same writes as `ds afk` (bin/loop/squad/afk.ts).
-// A refused switch (a past date, an unknown project) fails the request with the reason.
+// Scope `all` does it on every project in one transaction (afkOnAll / afkOffAll). A refused switch (a past date, an
+// unknown project) fails the request with the reason and changes no project.
 import { failRequest, finishRequest, requestActions, type Exec, type Fulfiller } from "../core/actuator.ts";
 import type { Action } from "../core/plugins.ts";
 import { payloadOf } from "../core/kinds.ts";
-import { AfkError, afkOff, afkOn, afkUntil } from "../squad/afk.ts";
+import { ALL, AfkError, afkOff, afkOffAll, afkOn, afkOnAll, afkUntil } from "../squad/afk.ts";
 
 const afkFulfiller: Fulfiller = {
   name: "afk",
@@ -18,7 +19,11 @@ const afkFulfiller: Fulfiller = {
     return x.store.tx(() => {
       const by = p.by || "board", at = x.now;
       try {
-        if (p.on) afkOn(x.store, a.project, { until: afkUntil(x.store, a.project, { for: p.for, until: p.until }, at), note: p.note, by }, at);
+        const all = p.scope === "all";
+        if (p.on) {
+          const o = { until: afkUntil(x.store, all ? ALL : a.project, { for: p.for, until: p.until }, at), note: p.note, by };
+          if (all) afkOnAll(x.store, o, at); else afkOn(x.store, a.project, o, at);
+        } else if (all) afkOffAll(x.store, by, at);
         else afkOff(x.store, a.project, by, at);
       } catch (e) {
         if (!(e instanceof AfkError)) throw e;

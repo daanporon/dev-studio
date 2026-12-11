@@ -963,14 +963,24 @@ bin/ds afk your-app on --until tomorrow     # 09:00 tomorrow
 bin/ds afk your-app on --until back         # until you switch it off
 bin/ds afk your-app                         # is it on, until when, the note, and the merges held for your Keep
 bin/ds afk your-app off
+bin/ds afk all on --for 3d --note "on holiday"   # every project: the same end and note
+bin/ds afk all                              # one line per project, then the merges held for your Keep
+bin/ds afk all off
 ```
 
 On a project's board it is the **🌙 AFK** button in the header (on a phone the icon alone, first of the buttons beside the project name). Pick 8 hours, until
 09:00 tomorrow, a date and time (your device's time, 09:00 filled in; today works too, a moment that has passed is refused) or until you're back, add a note if you want, and press
 **Go AFK**. While it is on, the button is highlighted and shows the end time, and a line above the tiles says until
 when (or since when) with your note and **I'm back**. Press the button again to move the end or change the note (**Keep the current end** is
-picked, so saving a note leaves the end alone).
+picked, so saving a note leaves the end alone). The popup also asks **This project** (the default) or **All projects**;
+all projects get the end and note you picked, and keeping the current end is for this project only. When another
+project is AFK too, **I'm back** asks the same: this project or all of them.
 The all-projects board has no switch. `afk_hours` is in Settings → Agents & nudges.
+
+**All projects** is the same switch on each project there is now, in one go: each project gets its own spell (one
+already on keeps its spell with the new end), so the `AFK:` line, the merge holds and the away list stay per project.
+A refused end time changes no project. A project added later is not covered: switch it on by name. `all` is never
+read as a project label.
 
 `/ds-afk` does the same from the Studio. While it is on, every Lead's and Thinker's `watch.sh` tick prints one
 `AFK:` line with the end time and your note. Switching it on again moves the end time of the same spell and keeps
