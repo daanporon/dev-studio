@@ -806,11 +806,11 @@ export function limitReset(env: Env, text: string, anchor: number, noroll: boole
   return cand;
 }
 
-/** The limit dialog: its header on its own line, then at least two numbered options in order (option 3
- *  under any name after 1 and 2 — it has been "Add funds" and "Switch to usage credits"; the loop never
+/** The limit dialog: its header on its own line, then at least two numbered options in order (3 and
+ *  later under any name after 1 and 2 — 3 has been "Add funds" and "Switch to usage credits"; the loop never
  *  answers it, it spends money; a narrow pane wraps an option, the rest indented deeper), and after the last
  *  option only lines that were blank before stripping or the prompt footer ("Enter to confirm · Esc to
- *  cancel"); any other line kills it (a stuck dialog ends the screen; quoted/diff text is followed by prompts
+ *  cancel", in any case); any other line kills it (a stuck dialog ends the screen; quoted/diff text is followed by prompts
  *  or output). Options match by prefix ("2. Wait here, then continue automatically at Oct 31, 9pm" embeds
  *  the reset). Leading decoration (the ❯ cursor) is stripped per line. */
 function isDialog(tail: string[]): boolean {
@@ -824,9 +824,9 @@ function isDialog(tail: string[]): boolean {
     let num = 0;
     if (hdr && /^1\. Stop and wait/.test(l)) num = 1;
     else if (hdr && /^2\. Wait here/.test(l)) num = 2;
-    else if (hdr && n === 2 && prev === 2 && /^3\. /.test(l)) num = 3;
+    else if (hdr && prev >= 2 && n === prev && l.startsWith(`${prev + 1}. `)) num = prev + 1;
     if (num > prev) { n++; prev = num; last = NR; at = ind; return; }
-    if (last && /[^ \t]/.test(rawl) && !/^(Enter to confirm|Esc to cancel)/.test(l) && ind <= at) bad = true;
+    if (last && /[^ \t]/.test(rawl) && !/^(Enter to confirm|Esc to cancel)/i.test(l) && ind <= at) bad = true;
   });
   return !!hdr && n >= 2 && !bad;
 }

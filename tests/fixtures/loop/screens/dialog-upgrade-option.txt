@@ -1,0 +1,11 @@
+  ⎿  You've hit your weekly limit · resets Oct 31, 9pm (Europe/Berlin)
+
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  What do you want to do?
+
+  ❯ 1. Stop and wait for limit to reset
+    2. Wait here, then continue automatically at Oct 31, 9pm
+    3. Switch to usage credits
+    4. Upgrade your plan
+
+  enter to confirm · esc to cancel
