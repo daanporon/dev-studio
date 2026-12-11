@@ -11,7 +11,6 @@ import { UNREAD } from "../messages/messages.ts";
 import { limitInt } from "../settings/limits.ts";
 import type { Row, Store } from "../core/store.ts";
 import { writeSquadDoc } from "./proposals.ts";
-import { allDone } from "./retest.ts";
 
 export const REOPEN_KIND = "squad:chat-reopen";
 const HUBS = ["lead", "thinker"];
@@ -23,7 +22,11 @@ const squadRow = (store: Store, project: string, topic: string): Row | null =>
   store.db.query("SELECT * FROM squads WHERE project = ? AND topic = ? AND doc IS NOT NULL").get(project, topic) as Row | null;
 
 const unitsOf = (store: Store, project: string, topic: string): Row[] =>
-  store.db.query("SELECT slug, status, plan FROM units WHERE project = ? AND squad = ? ORDER BY slug").all(project, topic) as Row[];
+  store.db.query("SELECT slug, status, plan, hold FROM units WHERE project = ? AND squad = ? ORDER BY slug").all(project, topic) as Row[];
+// A held planned unit is not open: it leaves a done squad done (reopenDone, squad-state.ts).
+const isOpen = (u: Row): boolean => u.status !== "done" && u.status !== "cancelled" && !((u.status ?? "planned") === "planned" && u.hold);
+const testerUp = (store: Store, project: string, topic: string): boolean =>
+  !!store.db.query("SELECT 1 FROM members WHERE project = ? AND squad = ? AND role = 'tester' AND COALESCE(status, '') != 'gone' AND COALESCE(want, '') != 'gone'").get(project, topic);
 
 function fingerprint(store: Store, project: string, topic: string): string {
   const approved = squadDoc(store, project, topic)?.approved_plans;
@@ -55,15 +58,6 @@ export function reopenOnChat(store: Store, project: string, topic: string, role:
   });
 }
 
-// No unit is open: a feature squad by step 10's rule (allDone), a testing squad or one without units when
-// every unit is done or cancelled and no Tester is up (allDone never holds for those).
-function nothingOpen(store: Store, s: Row, now: number): boolean {
-  const project = String(s.project), topic = String(s.topic);
-  if (allDone(store.db, project, topic, now)) return true;
-  if (String(s.type ?? "feature") === "feature" && unitsOf(store, project, topic).length) return false;
-  return !store.db.query("SELECT 1 FROM members WHERE project = ? AND squad = ? AND role = 'tester' AND COALESCE(status, '') != 'gone' AND COALESCE(want, '') != 'gone'").get(project, topic);
-}
-
 // The Lead and every Thinker that is still a member sits idle for `idleS`.
 function hubsIdle(store: Store, project: string, topic: string, now: number, idleS: number): boolean {
   const hubs = store.db.query(`SELECT role, wt FROM members WHERE project = ? AND squad = ? AND role IN ('lead', 'thinker')
@@ -82,12 +76,11 @@ export function reopened(store: Store, project: string, topic: string): boolean 
   const mark = markOf(store, project, topic);
   if (!mark) return false;
   const s = squadRow(store, project, topic);
-  const open = unitsOf(store, project, topic).some((u) => u.status !== "done" && u.status !== "cancelled");
-  return !!s && s.status !== "done" && s.want !== "gone" && !open && fingerprint(store, project, topic) === mark.episode_key;
+  return !!s && s.status !== "done" && s.want !== "gone" && !unitsOf(store, project, topic).some(isOpen) && fingerprint(store, project, topic) === mark.episode_key;
 }
 
 // Step 10 for one squad: true while it is reopened on a chat, so no wrap-up poke goes to it. Sets it `done`
-// again once every unit is still done, no question is open, nothing waits for the Lead or a Thinker, and
+// again once no unit is open and no Tester is up, no question is open, nothing waits for the Lead or a Thinker, and
 // both have been idle for reopen_idle_min.
 export function chatReopened(store: Store, project: string, topic: string, now: number): boolean {
   const mark = markOf(store, project, topic);
@@ -96,7 +89,7 @@ export function chatReopened(store: Store, project: string, topic: string, now: 
   const s = squadRow(store, project, topic)!;
   const idleS = limitInt(store, project, "reopen_idle_min", 60) * 60;
   if (s.status !== "running" || now - Number(mark.started_at) < idleS) return true;
-  if (!nothingOpen(store, s, now) || waiting(store, project, topic).length || !hubsIdle(store, project, topic, now, idleS)) return true;
+  if (testerUp(store, project, topic) || waiting(store, project, topic).length || !hubsIdle(store, project, topic, now, idleS)) return true;
   if (store.db.query(`SELECT 1 FROM messages m WHERE m.project = ? AND m.squad = ? AND m.to_role IN ('lead', 'thinker') AND ${UNREAD} LIMIT 1`).get(project, topic)
     || store.db.query("SELECT 1 FROM requests r JOIN members m ON m.project = r.project AND m.wt = r.member WHERE r.project = ? AND r.squad = ? AND r.kind = 'chat' AND r.done_at IS NULL AND m.role IN ('lead', 'thinker') LIMIT 1").get(project, topic)) return true;
   store.tx(() => {

@@ -203,6 +203,13 @@ describe("the loop sets it done again once quiet", () => {
     expect(status(s)).toEqual(["done", "done"]);
   });
 
+  test("a held follow-up does not count as open: thinking, then done again", async () => {
+    const s = await reopened({ units: [{ slug: "u1", status: "done", deps: [], hold: false }, { slug: "u2", status: "planned", deps: [], hold: true }] });
+    expect(shown(s)[0]).toBe("thinking");
+    expect(wrapUps(await step(s, T + HOUR))).toEqual([]);
+    expect(status(s)).toEqual(["done", "done"]);
+  });
+
   test("a testing squad with a Tester up stays running", async () => {
     const s = await reopened({ type: "testing", members: [{ role: "lead", suffix: "", wt: LEAD }, { role: "thinker", suffix: "", wt: THINKER }, { role: "tester", suffix: "e2e", wt: B }] });
     await step(s, T + 2 * HOUR);
