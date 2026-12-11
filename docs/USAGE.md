@@ -231,7 +231,7 @@ saying when the loop last saw it:
   `bin/ds up <project>`, which makes the worktree and starts the Studio. The worktree is checked again when you press
   Start Studio: if it went in between, nothing starts and the card comes back in this form.
 
-The card comes once per loss: dismissed, it stays away until the Studio has run again and been lost again. A start
+The card comes once per loss: dismissed, it stays away until the Studio has run again and been lost again, or until its worktree appears or goes (the card then changes to the other text). A start
 that fails shows "Studio start failed" with the command to start it by hand; a hung Studio that still has its
 terminal is the other card, "Studio not responding" (Restart Studio).
 
