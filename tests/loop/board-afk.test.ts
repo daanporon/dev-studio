@@ -158,3 +158,58 @@ test("I'm back asks This project or All projects only when another project is AF
   expect(t.posts.pop()).toEqual(["api/afk", { project: "fixture", on: false }]);
   expect(t.r.errors).toEqual([]);
 });
+// fix-afk-scope-stale: from an AFK request until the board is read again, I'm back would ask from old data.
+async function saving(result: unknown) {
+  const t = await rig({ on: true, since: now - 60, until: null, note: "", others: 0 });
+  const read = t.w.fetch;
+  let release = () => {}, gate: Promise<void> | null = null;
+  t.w.fetch = async (url: string, o?: any) => {
+    if (o?.method === "POST") { t.posts.push([String(url), JSON.parse(o.body)]); return { ok: true, status: 202, json: async () => ({ id: 7 }) }; }
+    if (String(url).startsWith("board.json") && gate) await gate;
+    return read(url, o);
+  };
+  await t.click(t.$(".afk-btn"));
+  await t.click(t.$('#afk input[value="all"]'));
+  await t.click(t.$("#afk .btn.pri"));
+  expect(t.posts.splice(0).map((p) => p[1].scope)).toEqual(["all"]);
+  const done = async () => {
+    gate = new Promise((x) => { release = x; });
+    for (const s of t.w.__streams) s.onmessage?.({ data: JSON.stringify({ kind: "request_done", payload: { id: 7, kind: "afk", result } }) });
+    await new Promise((x) => setTimeout(x, 40));
+  };
+  const held = async () => {
+    for (const q of [".afk-btn", ".afk-line .afk-back", "#afk .afk-off", "#afk .btn.pri"]) {
+      expect(t.$(q).disabled).toBe(true);
+      expect(t.$(q).textContent).toContain("Saving…");
+      await t.click(t.$(q));
+    }
+    expect(t.posts).toEqual([]);
+  };
+  return { ...t, done, held, release: async () => { release(); gate = null; await new Promise((x) => setTimeout(x, 100)); } };
+}
+
+test("after saving All projects, I'm back waits for the new data and then asks this project or all", async () => {
+  const t = await saving({ ok: true });
+  await t.held();
+  await t.serve({ on: true, since: now - 60, until: null, note: "", others: 0 });   // a poll before the request is done enables nothing
+  await t.held();
+  await t.done();
+  await t.held();   // done, but the board is not read again yet
+  const next = t.serve({ on: true, since: now - 60, until: null, note: "", others: 1 });
+  await t.release();
+  await next;
+  expect(t.$("#afk")).toBeNull();
+  expect(t.$(".afk-btn").disabled).toBe(false);
+  await t.click(t.$(".afk-line .afk-back"));
+  expect(t.posts).toEqual([]);
+  expect(t.$(".afk-line .afk-back-all")).not.toBeNull();
+  expect(t.r.errors).toEqual([]);
+});
+
+test("a failed AFK request enables the buttons again and says why", async () => {
+  const t = await saving({ ok: false, error: "no such project" });
+  await t.done();
+  await t.release();
+  expect(t.doc.body.textContent).toContain("AFK not changed: no such project");
+  for (const q of [".afk-btn", ".afk-line .afk-back", "#afk .afk-off", "#afk .btn.pri"]) expect(t.$(q).disabled).toBe(false);
+});
