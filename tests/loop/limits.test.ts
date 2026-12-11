@@ -461,8 +461,8 @@ describe("limits reconciler (the removed sweep tests step 3)", () => {
     expect(String(d[0].episode)).toMatch(/^stop:limit:claude\/\S+\|You've hit your weekly limit · resets Oct 31, 8pm \(Europe\/Berlin\)@\d+$/);   // U200: @<limit episode start>
   });
 
-  test("a done squad's idle limited Lead is moved; a suspended squad's is left alone", async () => {
-    for (const [status, moved] of [["done", 1], ["suspended", 0]] as const) {
+  test("a done squad's idle limited Lead is moved; a suspended or on-hold squad's is left alone", async () => {
+    for (const [status, moved] of [["done", 1], ["suspended", 0], ["on-hold", 0]] as const) {
       const s = imported();
       s.db.run("UPDATE squads SET status = ? WHERE project = 'fx' AND topic = 'demo'", [status]);
       // Seeded long ago, as a live project is: the one-time wish seed would stop a done squad's members.
