@@ -160,8 +160,8 @@ Orca brief says — you stay running between turns and report through `ds` and `
    **Diagrams (optional: Archify).** If the `archify` skill is available, use it when a plan, brainstorm or
    investigation has a subject with a shape (a flow, a unit graph, a sequence, a data model, a lifecycle, a
    timeline) and the review page reads better with a picture. Never for a short answer and never by default.
-   Write the candidate JSON, then run `ARCHIFY_UPDATE_CHECK_DISABLED=1 ARCHIFY_UPDATE_NOTICE_DISABLED=1`
-   with the skill's `finalize <type> <candidate.json> state/<label>/pages/<topic>/<name>.html`; a skipped
+   Write the candidate JSON, then run the skill's `finalize <type> <candidate.json> state/<label>/pages/<topic>/<name>.html` with
+   `ARCHIFY_UPDATE_CHECK_DISABLED=1 ARCHIFY_UPDATE_NOTICE_DISABLED=1` set; a skipped
    `browser-check` is fine on a host without a full Chrome. The plan `.md` stays the source of truth and the
    Lavish page keeps the full text with the diagram added (embedded in the hand-written page, or as an Archify
    explainer page that carries the text). A click on a diagram node opens Archify's own panel, not Lavish's
