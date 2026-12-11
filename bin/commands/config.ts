@@ -27,7 +27,7 @@ import {
 } from "../loop/settings/settings.ts";
 import { openSettings } from "../loop/settings/settings-migrate.ts";
 
-export const help = "[--project <label>] [--file <file>] | get|set|rm|reset <project> <file> <key> [<value>] | copy <from> <to> | prune <project> | export|history|import --project <label> — config rows and a project's settings (bin/loop/settings/settings.ts)";
+export const help = "[--project <label>] [--file <file>] | get|set|rm|reset <project> <file> <key> [<value>] | copy <from> <to> | prune <project> | export --project <label> | history|import --project <label> — config rows and a project's settings (bin/loop/settings/settings.ts)";
 
 const USAGE = "usage: ds config [--project <label>] [--file <file>] | get <project> <file> <key> | set <project> <file> <key> <value…> | rm <project> <file> <key> | reset <project> <file> [<key>] | export --project <label> | history --project <label> [--file <file>] [--key <key>] | import --project <label> <path> [--file <file>] [--dry-run] | copy <from> <to> [--apply] [--only <file>] [--skip <key>] [--include <key>] [--replace] [--json] | prune <project> [--apply] [--json]\n";
 
