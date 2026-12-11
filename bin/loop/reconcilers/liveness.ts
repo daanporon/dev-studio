@@ -75,6 +75,16 @@ import { stopping } from "../squad/cancel.ts";
 // transcript moves, the Builder stops working, the unit gets a PR or is no longer dispatched. While
 // it is open the Builder gets no U82 quiet poke.
 //
+// A question left in a terminal (stall-checks U2): a Builder, Tester or Researcher idle or done for
+// empty_turn_min minutes (a limits.conf row, default 3; 0 = off) whose observed_chat window ends with an
+// assistant text turn that asks something (its last paragraph ends in "?", or lists numbered or lettered
+// options) and has no newer user turn gets one `terminal-question` poke: ask your Lead with orch.sh ask, or
+// carry on. The episode is the turn (`tq|<wt>|<turn at>`, kind `terminal-question`, subject <topic>.<who>.question),
+// so a turn is nudged once. A second such turn within an hour also files one request to its Lead. Quiet while
+// the newest user turn before the question is the operator's, and for a member with an open ask, unread mail, an
+// open dialog, a usage limit, a finish record on its dispatch, or an idle or at-prompt ladder open. Each step writes a
+// `terminal_question` event (step poked|reported).
+//
 // A long step (U82): a working member whose transcript ends in a tool_use with no result yet, or
 // that has a background task still running, is running a command, not stuck. It is neither
 // quiet-poked nor called hung while that step has been quiet for less than long_step_min (a
@@ -92,7 +102,7 @@ import type { Action, Reconciler, TickCtx } from "../core/plugins.ts";
 import type { Row, Store } from "../core/store.ts";
 import { tailOf } from "../observers/state.ts";
 import { redact } from "../core/redact.ts";
-import { INTERRUPTED } from "../chat/turns.ts";
+import { INTERRUPTED, type Turn } from "../chat/turns.ts";
 import { wake, wakeSubject } from "../pause/wake.ts";
 import { settledDispatch } from "./members.ts";
 import { dialogOpen } from "../squad/member-ready.ts";
@@ -101,11 +111,12 @@ import { memo } from "../capacity/walk-memo.ts";
 import { onContract, wtHost } from "../squad/backend.ts";
 import { hostUnreachable } from "../squad/host-reach.ts";
 import { finishOf } from "../squad/finish-read.ts";
-import { UNREAD } from "../messages/messages.ts";
+import { UNREAD, WAITING } from "../messages/messages.ts";
 import { hostLine, isHostKey, SELF } from "../../lib/host-settings.ts";
 import { runningHold } from "../squad/running-hold.ts";
 
 export const POKE_TEXT = "dev-studio loop: you went quiet with unread messages. Check your inbox now and carry on with your work.";
+export const TERMINAL_QUESTION_TEXT = "dev-studio loop: you ended your turn with a question in your terminal, and nobody reads it. If you need an answer, ask your Lead with `~/.dev-studio/bin/role/orch.sh ask <squad-run> \"<question>\"`; if not, carry on with your work.";
 export const QUIET_POKE_TEXT = "dev-studio loop: you have been working with no output for a while — are you stuck? If you are, ask your Lead; if not, carry on with your work.";
 
 // A limits.conf value: the project's row over the conventions' one. A `[host]` key (restart_rss_gb, U25) is this
@@ -260,6 +271,16 @@ export function sameEp(prev: Row | null | undefined, ep: string, key = prev?.epi
   if (recheck(String(key)) !== recheck(ep) || k[0] !== e[0] || k[1] !== e[1]) return false;
   if (e[0] === "hung" || e[0] === "quiet") return /^\d+$/.test(k[2] ?? "") && String(Math.floor(Number(k[2]) / 1000)) === e[2];
   return e[0] === "silent" && Number(prev.started_at ?? 0) >= spell;
+}
+// The text of a turn that asks something: its last paragraph ends in "?" (closing quotes, brackets and emphasis
+// aside) or lists at least two numbered or lettered options. Null for anything else.
+const OPTION = /^\s*(?:[-*]\s+)?(?:\(?[1-9][.)]|\(?[A-Ca-c][.)]|option\s+[A-C1-9]\b)/i;
+export function askedQuestion(text: string): string | null {
+  const paras = text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  const last = paras[paras.length - 1];
+  if (!last) return null;
+  if (/\?[\s"'`)\]*_>]*$/.test(last) || last.split("\n").filter((l) => OPTION.test(l)).length >= 2) return text.trim();
+  return null;
 }
 const hhmm = (t: number) => { const d = new Date(t * 1000); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
 const who = (m: { role: string; suffix?: string | null }) => m.role + (m.suffix ? `-${m.suffix}` : "");
@@ -869,6 +890,63 @@ class Pass {
     if (r.status !== "skipped:tick") { mark("nudged", r.status === "sent" ? pokes + 1 : 2); stall("poked", head); }
   }
 
+  // Stall checks U2: see the header. `above` is whoever the member's requests go to (its Lead, or the one above).
+  terminalQuestion(squad: string, key: string, above: string, member: string, wt: string, unit: string | null, hold: unknown): void {
+    const min = knob(this.store, this.project, "EMPTY_TURN_MIN", 3), w = this.worker(wt);
+    if (!min || !w || (w.state !== "idle" && w.state !== "done") || hold) return;
+    const chat = this.store.get("observed_chat", { project: this.project, wt });
+    if (!chat || chat.gone_at != null) return;
+    let turns: Turn[] = [];
+    try { turns = JSON.parse(String(chat.turns ?? "[]")); } catch { return; }
+    const last = turns[turns.length - 1];
+    if (!last || last.role !== "assistant" || last.tool) return;
+    const asked = askedQuestion(String(last.text ?? ""));
+    if (!asked) return;
+    // The operator's reply to a board line is read on the board, not in the terminal.
+    const prior = [...turns].reverse().find((t) => t.role === "user");
+    if (prior?.from === "operator") return;
+    const at = Number(last.at ?? 0), out = Math.max(Number(w.last_output_at ?? 0), at);
+    if (!out || this.now - out < min * 60) return;
+    if (spawnGrace(this.store, this.project, wt, this.now) || workerLimited(this.store, this.project, wt, w, this.now)) return;
+    if ((rowsUnread(this.store, this.project, wt) ?? Number(w.unread ?? 0)) > 0 || dialogOpen(w.agent as string | null, String(w.tail ?? ""))) return;
+    // The idle and at-prompt ladders keep their own nudges.
+    const ladder = this.store.get("episodes", { project: this.project, subject: `${key}.idle`, kind: "idle" });
+    if ((ladder && ladder.ended_at == null && (ladder.state === "nudged" || ladder.state === "reported")) || this.promptOpen(key)) return;
+    const k = { project: this.project, subject: `${key}.question`, kind: "terminal-question" };
+    const row = this.store.get("episodes", k), ep = `tq|${wt}|${at}`;
+    if (row?.episode_key === ep) return;
+    const m = this.store.db.query("SELECT * FROM members WHERE project = ? AND squad = ? AND wt = ? ORDER BY id DESC LIMIT 1").get(this.project, squad, wt) as Row | null;
+    // A finish record (ds finish, or the Orca worker_done) on its current dispatch: the Lead already has its report.
+    if (onContract(this.store, this.project, squad, m?.host) ? !!m && !!finishOf(this.store, m) : !!workerDone(this.store, this.project, squad, w.dispatch_id, this.now)) return;
+    if (this.openAsk(squad, wt, m, w)) return;
+    const r = wake(this.ctx, wt, TERMINAL_QUESTION_TEXT, "terminal-question", ep);
+    this.actions.push(...r.actions);
+    if (r.status !== "sent") return;
+    const repeat = !!row && this.now - Number(row.started_at ?? 0) < 3600;
+    const event = (step: string) => this.store.event("terminal_question", { project: this.project, squad, unit, member: wt, payload: { step, name: member, at } });
+    event("poked");
+    let state = "nudged";
+    if (repeat) {
+      state = "reported";
+      if (row!.state !== "reported") {
+        event("reported");
+        const first = redact(asked.split("\n").find((l) => l.trim()) ?? "").trim().slice(0, 200);
+        this.actions.push({ project: this.project, squad, member, subject: `${key}.question`, kind: "request.file", episode: `${ep}|report`,
+          payload: { target: above, path: `requests/${above}/${key}.question-${this.now}.txt`,
+            text: `question in a terminal: ${member} of ${squad}${unit ? ` (unit ${unit})` : ""} ended a second turn within the hour on a question typed in its own terminal, where nobody reads it. First line: ${first}. The loop told it to ask you with orch.sh ask. Answer it, or tell it what to do.\n` } });
+      }
+    }
+    this.store.upsert("episodes", k, { squad, started_at: this.now, ended_at: null, count: repeat ? Number(row!.count ?? 1) + 1 : 1, episode_key: ep, state, source: "loop", observed_at: this.now });
+  }
+  // An ask of this member nobody answered: a messages row on the loop's own rows, or an Orca question of a Builder.
+  openAsk(squad: string, wt: string, m: Row | null, w: Row): boolean {
+    const asked = this.store.db.query(`SELECT 1 FROM messages m WHERE m.project = ? AND m.needs_reply = 1 AND m.from_member = ? AND ${WAITING} LIMIT 1`).get(this.project, wt);
+    if (asked) return true;
+    if (m?.role !== "builder") return false;
+    const q = builderQuestions(this.store, this.project, squad, wt, this.now);
+    return q.current || (q.candidate && w.dispatch_seen_at !== this.now);
+  }
+
   // The at-prompt episode (see the header): opened on the first tick atPrompt holds, ended by endPrompts.
   // Written only when it opens or ends.
   openPrompt(squad: string, key: string, slug: string, wt: string, since: number): void {
@@ -934,7 +1012,13 @@ class Pass {
         const c = this.check(topic, key, aboveBuilder, name, u.builder_wt);
         // U92 (6): held pokes go out once a restarted Builder is back.
         if (!c.cannot) this.heldPokes(topic, key, u.builder_wt);
+        if (!c.cannot && !c.parked) this.terminalQuestion(topic, key, aboveBuilder, name, u.builder_wt, u.slug, runningHold({ status: "dispatched", doc: u.doc }) || u.hold);
         if (!c.cannot && !c.parked) this.idleBuilder(topic, key, aboveBuilder, name, u.builder_wt, { slug: u.slug, pr: u.pr, hold: u.hold, doc: u.doc });
+      }
+      // Testers and Researchers have no unit: the same terminal-question check.
+      for (const m of members.filter((x) => x.role === "tester" || x.role === "researcher")) {
+        if (stopping(store, project, m.wt) || paused(store, { project, squad: topic, member: m.wt })) continue;
+        this.terminalQuestion(topic, `${topic}.${who(m)}`, aboveBuilder, who(m), m.wt, null, null);
       }
     }
     return this.actions;
