@@ -74,7 +74,10 @@ Every answer goes back through the Lead. Messages don't interrupt anyone: a mess
 in `loop.db`, and the loop pokes the receiver once per batch when it is idle (for a squad the
 loop does not run, Orca's push-on-idle and a rewake hook that peeks every 20 s do the same). The
 loop also nudges a Builder that sits idle with an open unit and no PR (after 20 minutes,
-`stale_min`), and then tells its Lead. It also notices a squad at rest: open units that none can move
+`stale_min`), and then tells its Lead. A Builder, Tester or Researcher that ends its turn on a question
+typed in its own terminal, where nobody reads it, is told within 3 minutes (`empty_turn_min`) to ask its Lead
+instead, once per turn; a second such turn within the hour also tells its Lead.
+It also notices a squad at rest: open units that none can move
 (one waits on a cancelled unit, a Builder start failed, a plan lost its approval), every member idle for
 `rest_min` (30 minutes), no question open and no PR on its way. The Lead gets one poke per stop; if it
 never answers, a "Squad at rest: Lead did not answer" card goes to you.
