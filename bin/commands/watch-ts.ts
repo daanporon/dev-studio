@@ -14,6 +14,7 @@ import { debriefOn } from "../loop/squad/archive-debrief.ts";
 import { toplevel } from "../loop/squad/exposed.ts";
 import { ack, inbox, line, senderAt, waitingFor, waitingLines, type Addr, type Message } from "../loop/messages/messages.ts";
 import { parseMember, whoAmI } from "../loop/core/whoami.ts";
+import { reopened } from "../loop/squad/chat-reopen.ts";
 import { instructionFilesFor } from "../lib/update-classes";
 import { projectRulesFiles, rulesList } from "../lib/project-rules.ts";
 import { factsOf } from "../link/split.ts";
@@ -565,7 +566,8 @@ export async function run(argv: string[]): Promise<number> {
   // ★ finished: a running feature squad whose every unit is done or cancelled (none held) and that has
   // no Tester (squad-finish.ts: wrapping up). The token
   // changes with each finish, so the rewake hook wakes the Lead once per finish. Shows on --poll too.
-  if (finishable(st)) {
+  // A done squad the operator chatted owes no wrap-up (loop/squad/chat-reopen.ts).
+  if (finishable(st) && !chatted(SR, LABEL, TOPIC)) {
     let tok = "";
     try {
       const slugs = join_(jqSort(each(jget(st, "units")).map((u) => jget(u, "slug"))), ",");
@@ -614,6 +616,9 @@ function strOrEmpty(st: any, k: string): string {
 /** `jq -r '.worktrees[]? // empty'`. */
 function worktrees(st: any): string[] {
   try { return each(jget(st, "worktrees")).filter(truthy).flatMap((w) => interp(w).split("\n")); } catch { return []; }
+}
+function chatted(root: string, label: string, topic: string): boolean {
+  try { const w = openReadOnly(root); try { return reopened(w, label, topic); } finally { w.close(); } } catch { return false; }
 }
 // squad-finish.ts' settle() over the squad JSON (no PRs here: a done unit's PR is merged): a held unit
 // is open work, so a squad whose only open units are held gets no line.

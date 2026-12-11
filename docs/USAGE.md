@@ -1571,7 +1571,7 @@ its Lead marks it `done` and **pings you**; you press Close squad on the board (
 `/ds-close-squad <topic>` in the Studio).
 
 **Chat a finished squad and it is running again.** A chat from the board (or MCP) to the Lead or Thinker of a
-`done` squad sets it back to `running`, so it gets what a running squad gets, including a move off an account
+`done` squad sets it back to `running` (the board shows it as `thinking`), so it gets what a running squad gets, including a move off an account
 that hit its limit. A squad being closed stays as it is, and so does one you paused. The loop sets it `done` again by
 itself once nothing is open (no unit, question, message or Tester) and the Lead and Thinker have been idle for
 [`reopen_idle_min`](settings.md) minutes (default 60). If the chat leads to a new unit or plan, the squad stays

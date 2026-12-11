@@ -67,6 +67,7 @@ import { awayViews } from "./away-view.ts";
 import { threadCard } from "../loop/squad/pr-ready.ts";
 import { flowLine, flowOf, type FlowEvent, type FlowPick, type FlowReview, type FlowUnit } from "./flow.ts";
 import { retestDue, openPrUnits, type Retest } from "../loop/squad/retest.ts";
+import { reopened } from "../loop/squad/chat-reopen.ts";
 import { settle, type Finish } from "../loop/squad/squad-finish.ts";
 import { LVL, levelOf, machineCadence, machineLevels, machineStale, sampleState, worst, worstHost, type CritHit } from "../loop/capacity/machine-level.ts";
 import { CAT_SQL, NOISE, catList, catWhere, sqlList as kindList } from "./event-cats.ts";
@@ -790,6 +791,8 @@ const EXPLAIN: Record<string, StateExplain> = {
     you_can: "release the held units, cancel them, suspend the squad, or leave it parked" },
   "wrapping-up": { means: "every unit is done or cancelled with no open PR and no Tester; the Lead owes the test check and the debrief",
     set_by: "the loop (computed)", you_can: "nothing; a \"Wrap-up stalled\" card comes only if the Lead stops answering" },
+  thinking: { means: "you chatted this done squad, so it runs again; no unit is open", set_by: "the loop (your chat)",
+    you_can: "keep chatting; it reads done again once quiet" },
   done: { means: "finished; the Lead marked it done and the squad waits only for you", set_by: "the Lead", you_can: "try it out (Documents → Try it), then Close squad; the Lead writes the debrief when you close it" },
   pausing: { means: "its agents are being stopped", set_by: "you (Pause)", you_can: "Resume" },
   paused: { means: "its agents are stopped; its worktrees are kept", set_by: "you (Pause)", you_can: "Resume" },
@@ -822,10 +825,12 @@ const heldOnly = (fin: Finish | null): boolean => fin?.state === "held-only";
 // has one, so it keeps planning→implementing. Every other stored status shows as-is. A running
 // squad meeting the finished condition shows `wrapping up` (only while `status` is `running`,
 // so `done` still shows only once the stored status is no longer `running`).
-function displayStatus(st: any, status: string, retest: Retest | null = null, fin: Finish | null = null): string {
+function displayStatus(st: any, status: string, retest: Retest | null = null, fin: Finish | null = null, thinking = false): string {
   // waiting-on-you with nothing queued (state from before resolve-question reset it) is running.
   status = shownStatus(status, arr(st.waiting_on_you).length);
   if (status !== "running") return status;
+  // A done squad the operator chatted (loop/squad/chat-reopen.ts): nothing is owed, it is only talking.
+  if (thinking) return "thinking";
   // U238: fixes merged after a Tester pass ended, nothing dispatched, no Tester up: the retest is owed.
   if (retest) return "retest due";
   if (allUnitsDone(fin)) return "wrapping up";
@@ -2205,7 +2210,7 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
   const ready = u.some((x) => (x?.status ?? "planned") === "planned" && !(x?.hold ?? x?.held) && depList(x).every((d: string) => satisfied(d, String(x?.slug ?? ""))));
   const retest = retestDue(db.s.db, label, topic, NOW());
   const fin = finishOf(db, label, topic, st);
-  const shown = activity.state !== "active" ? activity.state : displayStatus(st, status, retest, fin);
+  const shown = activity.state !== "active" ? activity.state : displayStatus(st, status, retest, fin, reopened(db.s, label, topic));
   const heldN = fin ? fin.held.length : 0;
   const displayKey = String(shown).startsWith("parked · ") ? "held-only" : shown === "wrapping up" ? "wrapping-up" : shown;
   const phase = activity.state !== "active" ? { status: shown, note: null, stuck: false } : phaseFact(db, label, topic, st, status, shown, ready);

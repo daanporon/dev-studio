@@ -12,7 +12,10 @@ import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
 import { importJson } from "../../bin/loop/db/import-json.ts";
 import { Loop } from "../../bin/loop/core/tick.ts";
 import { sendMessage } from "../../bin/loop/messages/messages.ts";
+import { exportJson } from "../../bin/loop/db/export-json.ts";
+import { reopenOnChat } from "../../bin/loop/squad/chat-reopen.ts";
 import lifecycle from "../../bin/loop/reconcilers/lifecycle.ts";
+import { buildBoard } from "../../bin/board/board-data.ts";
 
 const FIXTURE = join(import.meta.dir, "..", "fixtures", "loop", "state");
 const T = 1_800_000_000, HOUR = 3600;
@@ -31,7 +34,7 @@ function squad(o: { type?: string; units?: Row[]; members?: Row[] } = {}): Store
   rmSync(join(root, "fx", "squads", "demo.json"));
   rmSync(join(root, "fx", "sweep", "pr-health.json"));
   writeFileSync(join(root, "fx", "squads", "lc.json"), JSON.stringify({
-    type: o.type ?? "feature", status: "done", repo: "path:/x/repo", lead_wt: LEAD,
+    type: o.type ?? "feature", status: "done", run_id: "run_lc", repo: "path:/x/repo", lead_wt: LEAD,
     members: o.members ?? [{ role: "lead", suffix: "", wt: LEAD }, { role: "thinker", suffix: "", wt: THINKER }],
     units: o.units ?? [{ slug: "u1", status: "done", deps: [], hold: false }], leftovers: [],
   }, null, 2) + "\n");
@@ -45,6 +48,7 @@ const idle = (s: Store, wt: string, since: number) =>
   s.upsert("observed_workers", { project: "fx", wt }, { state: "idle", since, last_output_at: since, tail: "│ ❯ │\n", tail_at: T + 10 * HOUR, unread: 0, gone_at: null, observed_at: since });
 const sq = (s: Store) => s.get("squads", { project: "fx", topic: "lc" }) as Row;
 const status = (s: Store) => [sq(s).status, JSON.parse(String(sq(s).doc)).status];
+const shown = (s: Store) => { const q = (buildBoard("fx", "lc", s.root, false) as any).squads[0]; return [q.display_status, q.status]; };
 const journal = (s: Store) => { try { return readFileSync(join(s.root, "fx", "journals", "lc-lead.md"), "utf8"); } catch { return ""; } };
 
 const fulfillers = await load<Fulfiller & Reconciler>(DIRS.fulfil);
@@ -75,6 +79,7 @@ describe("an operator chat reopens a done squad", () => {
     expect(orca.of("poke").length).toBe(1);
     expect(status(s)).toEqual(["running", "running"]);
     expect(journal(s)).toContain("squad set back to running");
+    expect(shown(s)).toEqual(["thinking", "running"]);
   });
 
   test("a member sitting in the limit menu is never ready, yet the squad runs again", async () => {
@@ -106,6 +111,23 @@ describe("an operator chat reopens a done squad", () => {
     await act.drain();
     expect(status(s)).toEqual(["done", "done"]);
   });
+});
+
+test("watch.sh asks the Lead of a reopened squad for no wrap-up", async () => {
+  // On a loop root the Lead's tick reads loop.db rows, so it needs no backend.
+  const s = squad();
+  reopenOnChat(s, "fx", "lc", "lead", T);
+  exportJson(s);
+  writeFileSync(join(s.root, ".loop-migrated"), "");
+  const watch = () => Bun.spawnSync(["bash", join(import.meta.dir, "..", "..", "bin", "lib", "watch.sh"), "fx", "lc", "1", "--poll"],
+    { env: { ...process.env, DS_STATE_ROOT: s.root, DS_MEMBER: "" } });
+  const text = () => watch().stdout.toString();
+  expect(readFileSync(join(s.root, "fx", "squads", "lc.json"), "utf8")).toContain('"status": "running"');
+  const out = text();
+  expect(out).toContain("OPEN QUESTIONS:");
+  expect(out).not.toContain("★ finished");
+  s.db.run("DELETE FROM episodes WHERE kind = 'squad:chat-reopen'");
+  expect(text()).toContain("★ finished");
 });
 
 describe("the loop sets it done again once quiet", () => {
@@ -157,6 +179,7 @@ describe("the loop sets it done again once quiet", () => {
     const acted = await step(s, T + 2 * HOUR);
     expect(status(s)).toEqual(["running", "running"]);
     expect(wrapUps(acted).length).toBe(1);
+    expect(shown(s)[0]).not.toBe("thinking");
   });
 
   test("a squad its Lead is still wrapping up is never set done by the loop", async () => {

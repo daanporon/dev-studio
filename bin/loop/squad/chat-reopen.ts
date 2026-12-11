@@ -75,15 +75,24 @@ function hubsIdle(store: Store, project: string, topic: string, now: number, idl
   });
 }
 
+// The squad is still the one a chat reopened: not set `done` since, no unit open, the same units and plans.
+// The board shows it as `thinking` while this holds.
+export function reopened(store: Store, project: string, topic: string): boolean {
+  const mark = markOf(store, project, topic);
+  if (!mark) return false;
+  const s = squadRow(store, project, topic);
+  const open = unitsOf(store, project, topic).some((u) => u.status !== "done" && u.status !== "cancelled");
+  return !!s && s.status !== "done" && !open && fingerprint(store, project, topic) === mark.episode_key;
+}
+
 // Step 10 for one squad: true while it is reopened on a chat, so no wrap-up poke goes to it. Sets it `done`
 // again once every unit is still done, no question is open, nothing waits for the Lead or a Thinker, and
 // both have been idle for reopen_idle_min.
 export function chatReopened(store: Store, project: string, topic: string, now: number): boolean {
   const mark = markOf(store, project, topic);
   if (!mark) return false;
-  const s = squadRow(store, project, topic);
-  const open = unitsOf(store, project, topic).some((u) => u.status !== "done" && u.status !== "cancelled");
-  if (!s || s.status === "done" || open || fingerprint(store, project, topic) !== mark.episode_key) { end(store, mark); return false; }
+  if (!reopened(store, project, topic)) { end(store, mark); return false; }
+  const s = squadRow(store, project, topic)!;
   const idleS = limitInt(store, project, "reopen_idle_min", 60) * 60;
   if (s.status !== "running" || s.want === "gone" || now - Number(mark.started_at) < idleS) return true;
   if (!nothingOpen(store, s, now) || waiting(store, project, topic).length || !hubsIdle(store, project, topic, now, idleS)) return true;
