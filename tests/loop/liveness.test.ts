@@ -889,6 +889,93 @@ describe("U69: an idle Builder with an open unit", () => {
   });
 });
 
+describe("stall-checks U2: a question left in a terminal", () => {
+  const Q = "I have two ways to do this.\n\nShall I go ahead with option B?";
+  const stale = (t: ReturnType<typeof setup>) => {
+    t.s.db.run("UPDATE units SET pr = NULL, hold = NULL, doc = NULL WHERE builder_wt = ?", [B2]);
+    t.s.db.run("INSERT INTO members (project, squad, wt, role, suffix, agent, status, since, observed_at, updated_at) VALUES ('fx', 'demo', ?, 'builder', 'u2', 'claude', 'running', ?, ?, ?)", [B2, new Date((T - 7200) * 1000).toISOString(), T, T]);
+  };
+  const chat = (t: ReturnType<typeof setup>, turns: Row[], wt = B2) => t.s.upsert("observed_chat", { project: "fx", wt }, { turns: JSON.stringify(turns), gone_at: null, updated_at: T });
+  const ask = (text = Q, at = T) => [{ role: "user", text: "dev-studio brief", at: T - 600 }, { role: "assistant", text, at }];
+  const nudges = (t: ReturnType<typeof setup>) => t.pokes().filter((a) => a.subject.split("|")[0] === B2 && String((a.payload as Row).text).includes("question in your terminal"));
+  const idle = (out = T) => ({ state: "idle", agents: 1, out, said: "x" }) as Seen;
+  const run = async (t: ReturnType<typeof setup>, turns: Row[], opts: { world?: Seen } = {}) => {
+    stale(t); t.world.set(B2, opts.world ?? idle()); t.sinceAll(T - 3600); chat(t, turns);
+    await t.tick(T + 4 * MIN);
+  };
+
+  test("a question turn gets one poke after empty_turn_min and none on later ticks", async () => {
+    const t = setup(); stale(t); t.world.set(B2, idle()); t.sinceAll(T - 3600); chat(t, ask());
+    await t.tick(T + 2 * MIN);
+    expect(nudges(t)).toEqual([]);
+    await t.tick(T + 4 * MIN);
+    expect(nudges(t).length).toBe(1);
+    expect(t.pokes().filter((a) => a.kind === "poke").length).toBe(1);
+    await t.tick(T + 5 * MIN); await t.tick(T + 10 * MIN);
+    expect(nudges(t).length).toBe(1);
+    expect(t.reqs("demo")).toEqual([]);
+    expect(t.s.db.query("SELECT payload FROM events WHERE kind = 'terminal_question'").all().length).toBe(1);
+  });
+
+  test("lettered options at the end of the turn count as a question", async () => {
+    const t = setup();
+    await run(t, ask("Which way?\n\nA) rebase\nB) merge"));
+    expect(nudges(t).length).toBe(1);
+  });
+
+  test("a statement, a Lead, a newer user turn or a tool run at the end gets nothing", async () => {
+    for (const turns of [ask("All done, the PR is open."), [...ask(), { role: "user", text: "go on", at: T + 60 }], [...ask(), { role: "assistant", text: "", tool: "3 tools", at: T + 30 }]]) {
+      const t = setup(); await run(t, turns);
+      expect(nudges(t)).toEqual([]);
+    }
+    const t = setup(); stale(t); t.world.set(LEAD, idle()); t.world.set(B2, idle()); t.sinceAll(T - 3600); chat(t, ask(), LEAD);
+    await t.tick(T + 4 * MIN);
+    expect(t.pokes().filter((a) => a.subject.split("|")[0] === LEAD)).toEqual([]);
+  });
+
+  test("a reply to the operator's board line gets nothing", async () => {
+    const t = setup();
+    await run(t, [{ role: "user", text: "why?", at: T - 60, from: "operator" }, { role: "assistant", text: Q, at: T }]);
+    expect(nudges(t)).toEqual([]);
+  });
+
+  test("an open ask, unread mail, a working member and empty_turn_min 0 get nothing", async () => {
+    let t = setup(); stale(t);
+    t.s.db.run("INSERT INTO messages (project, squad, to_role, to_suffix, from_role, from_suffix, from_squad, from_project, from_member, subject, body, sent_at, key, kind, needs_reply) VALUES ('fx', 'demo', 'lead', '', 'builder', 'u2', 'demo', 'fx', ?, 'q', 'q', ?, 'ask-1', 'question', 1)", [B2, T]);
+    t.s.db.run("INSERT OR IGNORE INTO members (project, squad, wt, role, suffix, agent, status, since, observed_at, updated_at) VALUES ('fx', 'demo', ?, 'lead', '', 'claude', 'running', ?, ?, ?)", [LEAD, new Date((T - 7200) * 1000).toISOString(), T, T]);
+    t.world.set(B2, idle()); t.sinceAll(T - 3600); chat(t, ask());
+    await t.tick(T + 4 * MIN);
+    expect(nudges(t)).toEqual([]);
+    t = setup(); await run(t, ask(), { world: { ...idle(), unread: 1 } });
+    expect(nudges(t)).toEqual([]);
+    t = setup(); await run(t, ask(), { world: { state: "working", agents: 1, out: T } });
+    expect(nudges(t)).toEqual([]);
+    t = setup(); process.env.DS_SWEEP_EMPTY_TURN_MIN = "0";
+    try { await run(t, ask()); } finally { delete process.env.DS_SWEEP_EMPTY_TURN_MIN; }
+    expect(nudges(t)).toEqual([]);
+  });
+
+  test("a second question turn within the hour sends the Lead one request", async () => {
+    const t = setup(); await run(t, ask());
+    expect(nudges(t).length).toBe(1);
+    chat(t, [...ask(), { role: "user", text: "dev-studio loop poke", at: T + 5 * MIN }, { role: "assistant", text: "Still unsure: should I use B?", at: T + 8 * MIN }]);
+    t.world.set(B2, idle(T + 8 * MIN));
+    await t.tick(T + 12 * MIN);
+    expect(nudges(t).length).toBe(2);
+    expect(t.reqs("demo").map(t.text)).toEqual([expect.stringMatching(/^question in a terminal: builder-u2.* of demo .*First line: Still unsure: should I use B\?/)]);
+    await t.tick(T + 13 * MIN);
+    expect(t.reqs("demo").length).toBe(1);
+  });
+
+  test("a Tester's question turn is nudged too", async () => {
+    const t = setup(); const TT = `${W}ds-dev-studio-tester-demo`;
+    t.s.db.run("INSERT INTO members (project, squad, wt, role, suffix, agent, status, since, observed_at, updated_at) VALUES ('fx', 'demo', ?, 'tester', '', 'claude', 'running', ?, ?, ?)", [TT, new Date((T - 7200) * 1000).toISOString(), T, T]);
+    t.world.set(TT, idle()); t.sinceAll(T - 3600); chat(t, ask(), TT);
+    await t.tick(T + 4 * MIN);
+    expect(t.pokes().filter((a) => a.subject.split("|")[0] === TT).length).toBe(1);
+  });
+});
+
 describe("U69: a nudge that cannot land", () => {
   test("a Builder with no member row is still reported stale_min later", async () => {
     const t = setup(); t.world.set(B2, { state: "idle", agents: 1, out: T, said: "x" }); t.sinceAll(T - 3600);
