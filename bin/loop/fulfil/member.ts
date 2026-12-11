@@ -368,7 +368,7 @@ const member: Fulfiller = {
               store.fact("member_wt_released", [{ table: "members", key: { id: Number(o.id) }, set: { wt: null, updated_at: at } }],
                 { project: m.project, squad: m.squad, member: r.wt, payload: { old_member: Number(o.id), new_member: m.id, wt: r.wt } });
             // U4: the generation this start's terminal carries as DS_GEN (none for a start Orca types itself).
-            setMember(store, m, { status: "running", wt: r.wt, agent, model: h.model, effort, account: h.account, gen: used.gen?.() ?? null,
+            setMember(store, m, { status: "running", wt: r.wt, agent, model: h.model, effort, account: h.account, limited_until: null, gen: used.gen?.() ?? null,
               ...(sameWish ? { want_result: h.launch } : {}), placed_at: Math.max(at, seen), ...(w.request ? { since: isoAt(at), doc: requestDoc(row, w) } : {}) }, "member_started", at);
             owePin(store, id, { model: h.model, account: h.account }, pickedAt, Math.max(at, seen));
             // A start that is not the member's first: the decider's REBREAK_MIN reads it.
