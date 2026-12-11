@@ -1105,6 +1105,12 @@ squad's `crew-chat.md`, so its Lead sees it on its next tick. The panel reads
 `GET /api/chat` every 3 s while open; `board.json` carries no turns.
 A member's restart or new session shows as a "new session" line; earlier messages stay.
 
+**Quote a line in the reply.** Select text inside one of a member's replies in the chat log (not across two replies, and not in the
+box) and a small **Quote** button shows next to the selection (on a touch screen, above it, once the selection settles). Quote adds
+the selected text to the shown member's box as markdown quote lines, `> ` on each, followed by a blank line, puts the cursor after it, keeps
+what you had already typed and clears the selection. The quote counts toward the box's 2000-character send limit: a longer
+selection is cut to fit, and a full box takes none.
+
 **Switch members inside the Chat panel.** With two or more live members in the squad, the panel
 shows a tab per member under its title (lead, thinker, each builder, …) in the Crew box's order, each
 with the box's mail count and a dot when that member wrote a reply you have not seen in this browser;
