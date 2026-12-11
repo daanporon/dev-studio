@@ -363,7 +363,9 @@ host, and a host that already runs a main loop's project cannot join.
 `--insecure-storage` fix), read access to each project's repo, each agent login folder, the backends the projects use (Orca answers, `tmux` is there, herdr is the pinned version; a `DS_HERDR_BIN` of
 another version only warns; with no project yet, Orca only when it is installed), a project's herdr server of
 another release,
-and free disk. Each line is `pass|WARN|FAIL  <check>  <detail>` in aligned columns (coloured on a terminal, plain when piped or `NO_COLOR` is set), under a host header with its counts, and a warn or fail adds a `fix:` line; with more than one host a summary line closes the output. The checks run
+and free disk. Main's own block adds one `WARN  studio  no Studio running for <label> since <time>` line for each project whose Studio is
+not adopted (fix: press Start Studio on the board's Needs you card, or run `ds up <label>`); a project whose Studio runs has no line,
+and test-named projects are left out. Each line is `pass|WARN|FAIL  <check>  <detail>` in aligned columns (coloured on a terminal, plain when piped or `NO_COLOR` is set), under a host header with its counts, and a warn or fail adds a `fix:` line; with more than one host a summary line closes the output. The checks run
 inside the loop, so a tool that is on your shell's PATH but not the loop's shows as a fail. It exits 1 on any fail,
 and also when no loop runs (start it with `ds loop start`); it never checks from your shell. A second `ds doctor`
 while one runs shares its answer. On main it prints one block per accepted side host after main's own, each run by
