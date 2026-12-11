@@ -18,6 +18,7 @@ The Thinker rates every question it would ask, before asking it. Start at the to
 | **Medium** | A plan, after the Thinker reviewed its own plan once more. An approach, or how something looks or works, that is redone in about one unit. A fix in code for security, roles, stored data or contracts | The Thinker decides; the PR waits for Keep |
 | **Low** | **A fix** that restores what was meant to work or finishes the approved plan: bug confirmed (reproduced, or the cause found with file and line), built in this squad, undone by a revert; how hard it is does not matter. **A swap or drop** of a step that has not started, because somebody already built it or a real bug covers it better, with the goal unchanged (another person's ticket is left alone). A technical or test question | The Thinker decides; the PR merges as usual |
 
+- Rate what happens if your recommended option is taken, not the options you reject.
 - Between two levels, take the higher one. If the operator's last answer in this squad went against the
   recommendation, go one level up.
 - "Fix it now or file it?" is answered with fix it, when the fix rates low or medium.
@@ -45,7 +46,10 @@ Ask as always (`conventions/escalation.md`), in the structured form, and add the
 - **A plan approval** (a `plan-*` id with `--doc <…-plan.md>`) is never low. As medium it takes the option
   `approved` (`--recommend approved`), after you reviewed your own plan once more; then hand it over with
   `approve-handoff.sh` as for the operator's nod. Anything else about a plan waits as high.
-- **High (any role).** The card goes on the board as today, with your risk why on it.
+- **High (any role).** The card goes on the board as today, with your risk why on it. It stops the work that rests on it
+  until the operator answers. If you would carry on with your pick before the answer, it is not a question: when the
+  rules allow medium, decide it as medium with `--unit` (or `--doc`), so its PR waits for Keep; when they do not, it
+  stays high and that work waits. Never high plus going ahead.
 - **A Lead only says high.** A Lead's question that rates low or medium is its Thinker's to decide: send it there.
 
 `ask-operator.sh` refuses, while AFK is on:

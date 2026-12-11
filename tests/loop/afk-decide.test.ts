@@ -65,6 +65,8 @@ test("AFK on: a Lead's and a Thinker's plain ask is refused with the rules and t
     expect(r.err).toContain("note: ship the notes");
     expect(r.err).toContain("--afk-risk <low|medium|high>");
     expect(r.err).toContain("conventions/afk.md");
+    expect(r.err).toContain("Rate what happens if your recommended option is taken");
+    expect(r.err).toContain("Never high plus going ahead.");
   }
   expect(f.board()).toMatchObject({ status: "running", waiting_on_you: [] });
   expect(f.rows("q1")).toEqual([]);

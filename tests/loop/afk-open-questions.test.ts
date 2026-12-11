@@ -45,6 +45,8 @@ test("two open cards of one Thinker give one poke, a second tick none, a new spe
   expect(line).toContain('a ("Title a"), b ("Title b")');
   expect(line).toContain("conventions/afk.md");
   expect(line).toContain("--afk-risk low|medium");
+  expect(line).toContain("Rate what happens if your recommended option is taken");
+  expect(line).toContain("when the rules allow, else that work waits");
   expect(line).not.toContain("\n");
   expect(run()).toEqual([]);
   on(ON + 900); // a new end time on the same spell
