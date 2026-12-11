@@ -1601,6 +1601,9 @@ OLDC="$(date -u -d "@$((NOWC-1200))" +%Y-%m-%dT%H:%M:%SZ)"
 "$ROOT/bin/lib/alerts.sh" "$CRA" add na-two "Two answers" "Pick one" "" "" '{"kind":"out_of_credits","options":["Fixed","Switch it off"]}' >/dev/null
 # studio-hung-agent-broken U2: the broken Studio's card as liveness.ts files it (no option, two answers in fields).
 "$ROOT/bin/lib/alerts.sh" "$CRA" add na-studio "Studio not responding" "studio (hung since 09:00) — the $LBL Studio (your cockpit terminal claude, term_s) has shown no output for 35 min while Orca reads it as working" "" "The loop never restarts the Studio on its own." '{"kind":"agent_broken","restart":true,"handle":"term_s","options":["Restart Studio","It'"'"'s fine"]}' >/dev/null
+# post-reboot-system-check U3: the Studio not running card as reconcilers/studio.ts startCard files it, and its no-worktree twin.
+"$ROOT/bin/lib/alerts.sh" "$CRA" add sweep-studio.start-1 "Studio not running" "The $LBL Studio is not running (last seen 2026-01-01 09:00): no claude terminal in its worktree." "" "the loop never starts the Studio on its own" '{"kind":"studio_start","start":true,"wt":"local::/x","options":["Start Studio","Not now"]}' >/dev/null
+"$ROOT/bin/lib/alerts.sh" "$CRA" add sweep-studio.start-2 "Studio not running" "The $LBL Studio is not running (not seen by the loop) and its worktree /x is gone. Run ds up $LBL on the host: it makes the worktree and starts the Studio." "" "the loop never starts the Studio on its own" '{"kind":"studio_start","wt":"local::/x"}' >/dev/null
 jq --arg t "$OLDC" '.alerts |= map(.since = $t)' "$CRA" > "$CRA.t" && mv "$CRA.t" "$CRA"
 HOSTST="$TMP/stcr" mkdb "$LBL"; render "$LBL" --json > "$TMP/na.json"
 NA='.needs_you[] | select(.id=="%s")'
@@ -1609,6 +1612,8 @@ jt "dismiss-only: a lone non-acting option is when" "$TMP/na.json" "[${NA/\%s/na
 jt "dismiss-only: a lone acting option is a choice" "$TMP/na.json" "[${NA/\%s/na-acts}] | .[0] | [.choices[].label] == [\"move it\"] and .when == null and .acts_on_answer == true"
 jt "dismiss-only: two options stay choices"        "$TMP/na.json" "[${NA/\%s/na-two}] | .[0] | [.choices[].label] == [\"Fixed\",\"Switch it off\"] and .when == null"
 jt "studio-hung-agent-broken U2: the Studio card in Needs-you offers Restart Studio and It's fine" "$TMP/na.json" "[${NA/\%s/na-studio}] | .[0] | .title == \"Studio not responding\" and ([.choices[].label] == [\"Restart Studio\",\"It's fine\"]) and .when == null"
+jt "post-reboot-system-check U3: Studio not running in Needs-you offers Start Studio and Not now" "$TMP/na.json" "[${NA/\%s/sweep-studio.start-1}] | .[0] | .title == \"Studio not running\" and ([.choices[].label] == [\"Start Studio\",\"Not now\"]) and .when == null"
+jt "post-reboot-system-check U3: with its worktree gone it is in Needs-you with no Start Studio" "$TMP/na.json" "[${NA/\%s/sweep-studio.start-2}] | .[0] | .title == \"Studio not running\" and .choices == [] and (.question // .text | test(\"Run ds up\"))"
 rm -f "$CRA"
 
 S2='.squads[] | select(.topic=="ov-sq")'

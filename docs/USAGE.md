@@ -219,6 +219,22 @@ never comes up, the board shows a "Studio start failed" card with the command to
 already running in the worktree is left alone. With the loop down, an Orca project's Studio is started directly
 (the loop adopts it once it runs, from `studio_handle` in `state/<project>/dispatcher.json`).
 
+**Bringing a project back after a reboot.** The loop comes back by itself (systemd, or the cron watchdog), but it
+never starts a Studio on its own. A project whose Studio has no terminal in its worktree for about 2 minutes, with no
+start, restart or backend move under way and no removal open, gets one **"Studio not running"** card on Needs you
+saying when the loop last saw it:
+
+- Its worktree is still on disk: the card offers **Start Studio** (and **Not now**). Start Studio has the loop start
+  the Studio there as `up` would (the `studio` row's model and effort, the loop's account pick, the project's
+  backend); the card clears once the loop adopts the new terminal. Not now only clears it.
+- Its worktree is gone: the same title, no button, and the text says the worktree is gone and to run
+  `bin/ds up <project>`, which makes the worktree and starts the Studio. The worktree is checked again when you press
+  Start Studio: if it went in between, nothing starts and the card comes back in this form.
+
+The card comes once per loss: dismissed, it stays away until the Studio has run again and been lost again. A start
+that fails shows "Studio start failed" with the command to start it by hand; a hung Studio that still has its
+terminal is the other card, "Studio not responding" (Restart Studio).
+
 The project's name is the repo's, or `--label <name>`; a second project from the same repo takes its own
 label (its own clone in `repos/<label>/`, state and Studio). A label already up with another repo is refused.
 `--backend <orca|orca-lite|tmux|herdr>` picks where the project runs, checked as a squad's backend is: on
