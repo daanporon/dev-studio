@@ -273,12 +273,40 @@ const quoteView = (press: boolean): Open => async (p, base) => {
   if (!f.box || !f.end) { console.log(`  chat-quote: after the tap the compose box is not focused with the cursor at the end (${JSON.stringify(f)})`); return false; }
   return (await p.locator(".chat-quote").count()) === 0;
 };
+// chat follows the keyboard: a log pinned to the newest message stays there when the viewport shrinks by ~300 px (keyboard up) and
+// grows back; a log scrolled up stays where it is. The base page only opens the chat.
+const keyboardView = (up: boolean): Open => async (p, base) => {
+  await p.route("**/api/chat?*", async (r: any) => {
+    const res = await r.fetch(), j = await res.json();
+    const t = Math.floor(Date.now() / 1000);
+    j.turns = [...(j.turns ?? []), ...Array.from({ length: 14 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", text: `Message ${i} with enough words to take a couple of lines on a phone screen.`, at: t }))];
+    await r.fulfill({ response: res, json: j });
+  });
+  if (!(await openChat(p))) return false;
+  await p.waitForTimeout(800);
+  if (base) return true;
+  const vp = p.viewportSize()!;
+  const lastShown = () => p.evaluate(() => { const l = document.querySelector(".chat-log") as HTMLElement, k = l.lastElementChild as HTMLElement; const a = l.getBoundingClientRect(), b = k.getBoundingClientRect(); return b.bottom <= a.bottom + 2 && b.bottom > a.top; });
+  await p.evaluate((u: boolean) => { const l = document.querySelector(".chat-log") as HTMLElement; l.scrollTop = u ? 0 : l.scrollHeight; }, up);
+  await p.waitForTimeout(300);
+  const top0 = await p.evaluate(() => (document.querySelector(".chat-log") as HTMLElement).scrollTop);
+  await p.setViewportSize({ width: vp.width, height: vp.height - 300 }); await p.waitForTimeout(500);
+  if (up) {
+    const t = await p.evaluate(() => (document.querySelector(".chat-log") as HTMLElement).scrollTop);
+    if (t !== top0) { console.log(`  chat-keyboard: a log scrolled up moved (${top0} to ${t})`); return false; }
+  } else if (!(await lastShown())) { console.log("  chat-keyboard: the newest message left the view when the viewport shrank"); return false; }
+  await p.setViewportSize(vp); await p.waitForTimeout(500);
+  if (!up && !(await lastShown())) { console.log("  chat-keyboard: the newest message left the view when the viewport grew back"); return false; }
+  return true;
+};
 const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; chat?: string; paste?: boolean; open: Open }[] = [
   { name: "question", strict: true, open: (p) => click(p, ".qrow, .qnote") },
   { name: "chat", strict: true, open: async (p) => (await click(p, ".qrow, .qnote")) && (await click(p, ".modal .chat-btn")) },
   { name: "chat-working", strict: true, chat: "working", open: openChat },
   { name: "chat-quote", strict: true, open: quoteView(false) },
   { name: "chat-quote-filled", strict: true, open: quoteView(true) },
+  { name: "chat-keyboard", strict: true, open: keyboardView(false) },
+  { name: "chat-keyboard-scrolled-up", strict: true, open: keyboardView(true) },
   { name: "chat-send-now", strict: true, chat: "send-now", open: openSendNow },
   { name: "chat-idle", strict: true, chat: "idle", open: openChatOf("tester") },
   // On this page the card must already be folded; a base page that opened it is folded for the 1280 comparison.

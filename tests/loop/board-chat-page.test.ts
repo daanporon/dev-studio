@@ -657,9 +657,11 @@ test("chat-log-follows-growth U1: without ResizeObserver the follow effect does 
   expect(follow()()).toBeUndefined();
   expect(handlers.size).toBe(0);
   let fire: any = null;
-  g.ResizeObserver = class { constructor(f: any) { fire = f; } observe() {} disconnect() {} };
+  const seen: any[] = [];
+  g.ResizeObserver = class { constructor(f: any) { fire = f; } observe(n: any) { seen.push(n); } disconnect() {} };
   try {
     follow()();
+    expect(seen).toContain(el);   // the log itself is observed, so a resize of the log (keyboard) follows too
     el.scrollHeight = 1400; fire();
     expect(el.scrollTop).toBe(1400);   // pinned: the growth is followed
     handlers.get("wheel")({ deltaY: -40 });   // a move up leaves the bottom
