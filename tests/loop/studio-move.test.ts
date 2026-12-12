@@ -1131,6 +1131,25 @@ describe("post-reboot-system-check U3: the Studio not running card and its Start
     expect(q.orca.of("studio-start")).toEqual([]);
   });
 
+  test("an Orca leftover worker row with no terminals gets one start card, no adopt card; Start Studio files one start", async () => {
+    const r = down();
+    r.s.upsert("observed_workers", { project: "fx", wt: r.wt }, { state: "done", gone_at: null, observed_at: T });
+    const adopt = () => (existsSync(join(r.s.root, "fx", "alerts.json")) ? (JSON.parse(readFileSync(join(r.s.root, "fx", "alerts.json"), "utf8")).alerts as Card[]) : []).filter((a) => a.id.startsWith("sweep-studio.adopt-"));
+    await r.tick(T);
+    await r.tick(T + 60);
+    expect(cards(r.s)).toEqual([]);
+    await r.tick(T + 130);
+    await r.tick(T + 900);
+    const c = cards(r.s);
+    expect(c).toHaveLength(1);
+    expect(c[0]).toMatchObject({ title: "Studio not running", start: true, options: ["Start Studio", "Not now"] });
+    expect(adopt()).toEqual([]);
+    await press(r.s, c[0]!, "Start Studio");
+    expect(wish(r.s)).toMatchObject({ state: "wanted", source: "board" });
+    await r.tick(T + 210);
+    expect(r.orca.of("studio-start")).toHaveLength(1);
+  });
+
   test("Not now only clears the card: no start, and no card again until the Studio is lost anew", async () => {
     const r = down();
     await r.tick(T);

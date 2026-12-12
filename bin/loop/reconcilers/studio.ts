@@ -41,7 +41,8 @@ export function adoptCard(ctx: TickCtx): Action[] {
   const sent = store.get("episodes", { project, subject: KEY, kind: "action:alert" });
   const done = store.get("episodes", { project, subject: KEY, kind: "action:alert-clear" });
   const standing = typeof sent?.episode_key === "string" && done?.episode_key !== `cleared@${sent.episode_key}`;
-  const live = !!v && !!store.db.query("SELECT 1 FROM observed_workers WHERE project = ? AND wt = ? AND gone_at IS NULL").get(project, v.wt);
+  // A worker row with no terminal at all (an Orca leftover after a reboot) is not live here: startCard owns that case.
+  const live = !!v && v.terms.length > 0 && !!store.db.query("SELECT 1 FROM observed_workers WHERE project = ? AND wt = ? AND gone_at IS NULL").get(project, v.wt);
   const held = !!v?.member?.handle && v.candidates.some((t) => t.handle === v.member!.handle);
   if (!v || !live || held) {
     if (!standing) return [];
@@ -73,8 +74,9 @@ const DOWN = "studio-down";
 
 function studioDown(store: Store, project: string, v: StudioView): boolean {
   if (v.candidates.length > 0) return false;
-  // A live worker with no terminal to tell apart is adoptCard's "Studio terminal not adopted".
-  if (store.db.query("SELECT 1 FROM observed_workers WHERE project = ? AND wt = ? AND gone_at IS NULL").get(project, v.wt)) return false;
+  // A live worker with terminals we cannot tell apart is adoptCard's "Studio terminal not adopted"; one with no
+  // terminals at all (an Orca leftover row after a reboot) is down.
+  if (v.terms.length > 0 && store.db.query("SELECT 1 FROM observed_workers WHERE project = ? AND wt = ? AND gone_at IS NULL").get(project, v.wt)) return false;
   for (const kind of [START_WANTED, RESTART_APPROVED, BACKEND_WANTED]) {
     const w = store.get("episodes", { project, subject: MOVE, kind });
     if (w && w.ended_at == null) return false;
