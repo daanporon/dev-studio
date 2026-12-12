@@ -112,6 +112,17 @@ entry once the call has a result or the role stops waiting (`docs/scripts.md`).
 Like rewake, the hooks always exit 0 and print nothing to the agent: a hook failure must
 never block the picker. Detached-run output goes to `state/<label>/picker-hook.log`.
 
+## After a compaction (re-read hook)
+
+A compaction leaves an agent's role rules as a summary, so every squad role's worktree also carries a
+`SessionStart` hook with matcher `compact` (`bin/hooks/compact-reread-hook.sh <role>`, armed by `arm-picker.sh` with
+the picker hooks). Right after Claude compacts, from the loop's `/compact` or its own auto-compaction, the hook
+prints a line telling the agent to re-read `~/.dev-studio/AGENTS.md`, its role file and its project's rules files
+(and its journal briefing), and clears the worktree's `_instr-seen` record, so the next `watch.sh` tick says
+`INSTRUCTIONS: changed (context compacted) — re-read …` instead of `unchanged`. A `/clear` is not matched: the brief is
+sent again after one. An agent without the hook (a Muse fallback) gets the same tick line when the loop's own
+`wake:compact` episode for its worktree is newer than the record. The Studio is not armed.
+
 ## The broad-kill guard (Claude only)
 
 A third hook lives next to the picker pair in every squad role's worktree
