@@ -3957,7 +3957,8 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
     if (!got) { setNote(""); setErr("not quoted: the box has no room left under the " + CHAT_MAX + " character limit"); return; }
     setText(got.text); setErr(""); setNote(got.cut ? "Quote cut to fit the " + CHAT_MAX + " character limit" : "");
     chatDraftSet(project, topic, shown.wt, got.text);
-    setTimeout(() => { const el = input.current; if (!el) return; grow(el); el.focus && el.focus(); if (el.setSelectionRange) el.setSelectionRange(got.text.length, got.text.length); el.scrollTop = el.scrollHeight; }, 0);
+    { const el = input.current; if (el && el.focus) el.focus(); }   // inside the tap itself: iOS raises the keyboard only for a focus made there
+    setTimeout(() => { const el = input.current; if (!el) return; grow(el); if (el.setSelectionRange) el.setSelectionRange(got.text.length, got.text.length); el.scrollTop = el.scrollHeight; }, 0);
   };
   // The phone layout follows the screen width live (a rotate redraws).
   useEffect(() => {

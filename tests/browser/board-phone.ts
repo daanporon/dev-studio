@@ -269,6 +269,8 @@ const quoteView = (press: boolean): Open => async (p, base) => {
   await b.click(); await p.waitForTimeout(300);
   const got = await p.locator(".chat-in").first().inputValue();
   if (got !== "> " + picked + "\n\n") { console.log(`  chat-quote: the box holds ${JSON.stringify(got)}, not the quoted line`); return false; }
+  const f = await p.evaluate(() => { const e = document.activeElement as HTMLTextAreaElement | null; return { box: !!e && e.classList.contains("chat-in"), end: !!e && e.selectionStart === e.value.length }; });
+  if (!f.box || !f.end) { console.log(`  chat-quote: after the tap the compose box is not focused with the cursor at the end (${JSON.stringify(f)})`); return false; }
   return (await p.locator(".chat-quote").count()) === 0;
 };
 const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; chat?: string; paste?: boolean; open: Open }[] = [

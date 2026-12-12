@@ -55,7 +55,11 @@ test("a selection inside one reply shows Quote; pressing it puts `> line` and a 
     expect(t.quote()).toBeNull();
     await t.select(t.textOf(0));
     expect(t.quote()).not.toBeNull();
-    await t.click(t.quote());
+    let focusedAtClick = false;   // iOS raises the keyboard only for a focus made inside the tap itself
+    t.box().addEventListener("focus", () => { focusedAtClick = true; });
+    t.quote().dispatchEvent(new t.w.MouseEvent("click", { bubbles: true }));
+    expect(focusedAtClick).toBe(true);
+    await t.wait(30);
     expect(t.box().value).toBe("> first reply line\n\n");
     expect(t.quote()).toBeNull();
     expect(t.doc.getSelection().isCollapsed).toBe(true);
