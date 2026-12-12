@@ -2328,15 +2328,60 @@ function mdEngine(soft) {
       });
     }
   });
+  // With a project's ticket rule (env.tickets, from the board data), its ids in plain text link to its tracker:
+  // `PRD-12` for Linear and the other trackers' keys, `#12` and `owner/repo#12` for GitHub. Never inside a link or
+  // code, and never a bare ABC-123: only the project's own keys.
+  md.core.ruler.push("board_ticket_links", (state) => {
+    const rule = state.env.tickets;
+    if (!rule || !rule.url) return;
+    const keys = (rule.keys || []).filter((k) => /^[A-Za-z][A-Za-z0-9_]*$/.test(k));
+    const gh = rule.kind === "github" && /^[^/\s]+\/[^/\s]+$/.test(rule.repo || "");
+    if (!gh && !keys.length) return;
+    const re = gh ? /(?<![A-Za-z0-9_.\/-])((?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?)#(\d+)\b/g
+      : new RegExp("(?<![A-Za-z0-9_.\\/-])((?:" + keys.join("|") + ")-\\d+)\\b", "gi");
+    const upKeys = keys.map((k) => k.toUpperCase());
+    const token = (type, nesting, content) => Object.assign(new state.Token(type, type === "text" ? "" : "a", nesting), { content });
+    for (const block of state.tokens) {
+      if (block.type !== "inline") continue;
+      let inLink = 0;
+      block.children = block.children.flatMap((t) => {
+        if (t.type === "link_open") inLink++; else if (t.type === "link_close") inLink--;
+        if (t.type !== "text" || inLink) return [t];
+        const out = []; let at = 0;
+        for (const m of t.content.matchAll(re)) {
+          let href;
+          if (gh) {
+            const repo = m[1] || rule.repo;
+            href = rule.url.replace(/^(https:\/\/github\.com\/)[^/]+\/[^/]+(\/issues\/)\{id\}.*$/i, "$1" + repo + "$2" + m[2]);
+          } else {
+            const id = m[1].toUpperCase();
+            if (!upKeys.includes(id.slice(0, id.lastIndexOf("-")))) continue;
+            href = rule.url.replace("{id}", encodeURIComponent(id));
+          }
+          if (!/^https?:\/\//i.test(href)) continue;
+          if (m.index > at) out.push(token("text", 0, t.content.slice(at, m.index)));
+          const open = token("link_open", 1, ""); open.attrSet("href", href);
+          out.push(open, token("text", 0, m[0]), token("link_close", -1, ""));
+          at = m.index + m[0].length;
+        }
+        if (!out.length) return [t];
+        if (at < t.content.length) out.push(token("text", 0, t.content.slice(at)));
+        return out;
+      });
+    }
+  });
   return md;
 }
+// Each project's ticket rule (a squad's `tickets` in the board data), by project label; set on every App render.
+const TICKET_RULES = {};
+const ticketsFor = (project) => TICKET_RULES[project] || null;
 // slug (a question card) links #NN to that repo's PR. Without the library the text still shows, unformatted.
-function mdToHtml(src, soft, slug) {
+function mdToHtml(src, soft, slug, tickets) {
   const text = String(src ?? "").replace(/\u0000/g, "");
   if (typeof markdownit !== "function") return text.split(/\r?\n/).map((ln) => "<p>" + esc(ln) + "</p>").join("\n");
   const made = mdToHtml.made || (mdToHtml.made = {});
   const md = made[!!soft] || (made[!!soft] = mdEngine(!!soft));
-  return md.render(text, { slug: slug && String(slug) }).replace(/\n+$/, "");
+  return md.render(text, { slug: slug && String(slug), tickets: tickets || null }).replace(/\n+$/, "");
 }
 
 let mermaidP;
@@ -2470,12 +2515,12 @@ function Docs({ s, onPlan, closed, toast, atArchive }) {
       return html`<div key=${g.id} class="docs" data-docs=${g.id}><span class="dl">${g.label}</span>
         ${shown.map((i, n) => { const label = (count[i.name] > 1 && i.dir ? i.dir + "/" : "") + i.name;
           if (i.kind === "none") return html`<span key="d0" class="mut nodebrief">${i.name}</span>`;
-          if (i.kind === "debrief") return html`<div key="d1" class="plan" title="the squad's debrief" onClick=${() => onPlan({ name: s.topic + " — debrief", markdown: s.debrief })}>📝 debrief</div>`;
-          if (i.kind === "tryit") return html`<div key="t1" class="plan" title=${"steps to test it by hand" + (i.mtime ? " · " + docWhen(i.mtime) : "")} onClick=${() => onPlan({ name: s.topic + " — try it", markdown: s.try_it.markdown })}>🧪 try it ${html`<span class="mut dage">${docAge(i.mtime)}</span>`}</div>`;
+          if (i.kind === "debrief") return html`<div key="d1" class="plan" title="the squad's debrief" onClick=${() => onPlan({ project: s.label, name: s.topic + " — debrief", markdown: s.debrief })}>📝 debrief</div>`;
+          if (i.kind === "tryit") return html`<div key="t1" class="plan" title=${"steps to test it by hand" + (i.mtime ? " · " + docWhen(i.mtime) : "")} onClick=${() => onPlan({ project: s.label, name: s.topic + " — try it", markdown: s.try_it.markdown })}>🧪 try it ${html`<span class="mut dage">${docAge(i.mtime)}</span>`}</div>`;
           const age = html`<span class="mut dage">${docAge(i.mtime)}</span>`;
           const tip = (i.kind === "plan" ? i.name : i.l.url || i.name) + (i.mtime ? " · " + docWhen(i.mtime) : "");
           return i.kind === "plan"
-            ? html`<div key=${"p" + n} class="plan" title=${tip} onClick=${() => onPlan(i.p)}><span class="pl">📄 ${label}</span> ${age}${i.p.approved === true && html` <span class="chip plan-approved" title="You approved this plan">approved</span>`}${i.p.approved === false && i.p.revoked_at && html` <span class="mut plan-revoked" title=${"approval taken back " + i.p.revoked_at}>approval taken back</span>`}
+            ? html`<div key=${"p" + n} class="plan" title=${tip} onClick=${() => onPlan({ ...i.p, project: s.label })}><span class="pl">📄 ${label}</span> ${age}${i.p.approved === true && html` <span class="chip plan-approved" title="You approved this plan">approved</span>`}${i.p.approved === false && i.p.revoked_at && html` <span class="mut plan-revoked" title=${"approval taken back " + i.p.revoked_at}>approval taken back</span>`}
               ${i.p.approved === true && toast && html`<span class="acts plan-acts" onClick=${(e) => e.stopPropagation()}>
                 <button class="btn sm acts-btn plan-menu-btn" aria-haspopup="menu" aria-expanded=${menu === i.p.name ? "true" : "false"} aria-label=${"Actions for " + i.p.name} title="Actions" onClick=${() => setMenu(menu === i.p.name ? null : i.p.name)}>⋯</button>
                 ${menu === i.p.name && html`<div class="amenu plan-amenu" role="menu" style=${{ position: "absolute", marginTop: "24px" }}><button class="btn sm plan-revoke" role="menuitem" title="Undo the approval: queued Builders are dropped, started ones paused" onClick=${() => { setMenu(null); setRevoking(i.p); }}>Take back approval…</button></div>`}</span>`}</div>`
@@ -3512,7 +3557,7 @@ function chatTurn(r, source, i, imgUrl, ctl, fileBytes) {
   }
   if (t.role === "user" && t.from === "interrupted") return html`<div key=${i} class="chat-turn in"><span>⏹ Interrupted${time ? " · " + time : ""}</span></div>`;
   if (t.role === "user") return html`<div key=${i} class="chat-turn in" title=${text}><span>in${time ? " · " + time : ""}</span><span class="txt">${text}</span></div>`;
-  return html`<div key=${i} class="chat-turn agent"><div class="md" dangerouslySetInnerHTML=${{ __html: mdToHtml(text) }}></div><span class="chat-time">${time}<${CopyBtn} key=${text} text=${text} /></span></div>`;
+  return html`<div key=${i} class="chat-turn agent"><div class="md" dangerouslySetInnerHTML=${{ __html: mdToHtml(text, false, null, ticketsFor(ctl && ctl.project)) }}></div><span class="chat-time">${time}<${CopyBtn} key=${text} text=${text} /></span></div>`;
 }
 // The seen mark of a chat (local storage, per browser): the `at` of the newest assistant text turn the operator has had open.
 // One key and one meaning for every feature that shows a "new reply" dot.
@@ -5294,7 +5339,7 @@ function AskBox({ squads, squad, role, text: text0, dialog, onSent, onCancel }) 
 // One answer: today's markdown with the left border, its time, and `new` while unseen.
 const QAnswer = ({ a, later }) => html`<div class=${"qa-a" + (later ? " later" : "")} data-q="answer">
   <div class="mut qa-at">answered ${qclock(a.answered_at)}${!a.seen ? html` <span class="qa-mark new" data-q="answer-new">new</span>` : ""}</div>
-  <div class="md" dangerouslySetInnerHTML=${{ __html: mdToHtml(a.body, true) }}></div></div>`;
+  <div class="md" dangerouslySetInnerHTML=${{ __html: mdToHtml(a.body, true, null, ticketsFor(a.project)) }}></div></div>`;
 // agent-question-inbox U5: a follow-up under a thread's newest answer, to the same member (POST api/ask with
 // `follow_up`: the answer's id). A refusal or network error reads in the box with the text kept; a sent one hands back.
 function FollowUpBox({ q, answer, onSent }) {
@@ -6567,6 +6612,8 @@ function RepoLink({ data }) {
 
 function App() {
   const [data, setData] = useState(null);
+  for (const k of Object.keys(TICKET_RULES)) delete TICKET_RULES[k];
+  for (const sq of (data && data.squads) || []) if (sq.tickets && !TICKET_RULES[sq.label]) TICKET_RULES[sq.label] = sq.tickets;
   const [err, setErr] = useState(null);         // {msg, since, lost} while /board.json fails; lost: no answer at all
   // The removal this page saw of its own project (its own 202, or board.json's open one): losing the server after that is expected.
   const removalSeen = useRef(null), [removeOpen, setRemoveOpen] = useState(false);
@@ -7094,7 +7141,7 @@ function App() {
         ${plan.changes && plan.view === "changes"
           ? html`<div class="md pdiff" data-ev="plan-diff">${plan.changes.diff.length ? plan.changes.diff.map((d, di, all) => html`<div key=${di}>${(di === 0 || all[di - 1].heading !== d.heading) && html`<h4>${d.heading}</h4>`}${d.unit && html`<h5 class="pdiff-unit" data-ev="plan-diff-unit">${d.unit}</h5>`}${d.lines.map((l, k) => html`<div key=${k} class=${"dl " + (l.t === "+" ? "add" : "del")}>${(l.t === "+" ? "+ " : "- ") + l.text}</div>`)}</div>`) : html`<p class="mut">No lines differ from the approved copy.</p>`}
             ${plan.changes.truncated && html`<p class="mut">Showing the first ${plan.changes.diff.reduce((a, d) => a + d.lines.length, 0)} of ${plan.changes.changed_lines} changed lines.</p>`}</div>`
-          : html`<div class="md" dangerouslySetInnerHTML=${{ __html: mdToHtml(plan.markdown, true) }}></div>`}
+          : html`<div class="md" dangerouslySetInnerHTML=${{ __html: mdToHtml(plan.markdown, true, null, ticketsFor(plan.project || (plan.card && (plan.card.project || plan.card.label)))) }}></div>`}
         ${planCard && windowActions(planCard, data).length > 0 && html`<div class="qfoot" data-ev="plan-foot"><span class="sp"></span>${windowActions(planCard, data).map((a) => html`<button key=${a.key} class=${a.cls.replace(" sm", "") + (a.key === "mark-read" ? " pri" : "")} data-ev=${a.key} onClick=${() => runCardAction(planCard, a)}>${a.label}</button>`)}</div>`}</div></div>`}
     ${proposed && html`<${StartSquad} key=${proposed.project + "/" + proposed.proposal.topic + "/" + proposed.proposal.id} project=${proposed.project} projects=${data.projects} initial=${proposed} lift=${startLifted} toast=${setToast} onClose=${() => setProposed(null)} />`}
     ${toastMsg && html`<div class="toast">${toastMsg}</div>`}
