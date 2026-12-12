@@ -282,7 +282,7 @@ const keyboardView = (up: boolean): Open => async (p, base) => {
   if (base) return true;
   const vp = p.viewportSize()!;
   const lastShown = () => p.evaluate(() => { const l = document.querySelector(".chat-log") as HTMLElement, k = l.lastElementChild as HTMLElement; const a = l.getBoundingClientRect(), b = k.getBoundingClientRect(); return b.bottom <= a.bottom + 2 && b.bottom > a.top; });
-  await p.evaluate(() => { const l = document.querySelector(".chat-log") as HTMLElement; l.scrollTop = up ? 0 : l.scrollHeight; });
+  await p.evaluate((u: boolean) => { const l = document.querySelector(".chat-log") as HTMLElement; l.scrollTop = u ? 0 : l.scrollHeight; }, up);
   await p.waitForTimeout(300);
   const top0 = await p.evaluate(() => (document.querySelector(".chat-log") as HTMLElement).scrollTop);
   await p.setViewportSize({ width: vp.width, height: vp.height - 300 }); await p.waitForTimeout(500);
