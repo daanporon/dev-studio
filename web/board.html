@@ -3925,7 +3925,7 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
     if (at != null) { lstore.set(chatSeenKey(project, shown.wt), at); if (onSeen) onSeen(); }
   }, [data]);
   // The Quote button follows the selection: it shows when the selection lies inside one reply bubble of the log (not across
-  // bubbles, not in the box), below it on a computer and above it on a touch screen once the selection settles.
+  // bubbles, not in the box), below it on a computer and docked at the bottom of the log on a touch screen once the selection settles.
   useEffect(() => {
     if (typeof document.getSelection !== "function") return;
     let t = null;
@@ -3938,7 +3938,10 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
       const text = sel.toString().trim();
       if (!text) return hide();
       const r = sel.getRangeAt(0).getBoundingClientRect(), touch = chatTouch(), w = window.innerWidth || 360, h = window.innerHeight || 640;
-      const x = Math.max(8, Math.min(w - 52, touch ? r.left : r.right)), y = touch ? (r.top >= 64 ? r.top - 52 : r.bottom + 8) : Math.min(h - 52, r.bottom + 6);
+      // Touch: docked at the log's bottom-left (clear of the ↓ button at its right), where the phone's own selection menu never reaches.
+      const lr = el.getBoundingClientRect();
+      const x = touch ? Math.max(8, Math.min(w - 52, lr.left + 12)) : Math.max(8, Math.min(w - 52, r.right));
+      const y = touch ? Math.max(8, Math.min(h - 52, lr.bottom - 56)) : Math.min(h - 52, r.bottom + 6);
       setQuote({ text, x, y });
     };
     const on = () => { clearTimeout(t); t = setTimeout(settle, chatTouch() ? 350 : 80); };
