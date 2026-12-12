@@ -4197,6 +4197,7 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
     const follow = () => { if (pinRef.current) el.scrollTop = el.scrollHeight; };
     const ro = new ResizeObserver(follow), seen = new Set();
     const watch = () => { for (const k of el.children) if (!seen.has(k)) { seen.add(k); ro.observe(k); } };
+    ro.observe(el);   // the log itself resizes too (phone keyboard shows or hides, window resize): a pinned log stays on the newest message
     watch();
     const mo = typeof MutationObserver === "undefined" ? null : new MutationObserver(() => { watch(); follow(); });
     if (mo) mo.observe(el, { childList: true });
@@ -4205,10 +4206,13 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
     const wheel = (e) => { if (e.deltaY < 0) leave(); };
     const tstart = (e) => { y0 = e.touches && e.touches[0] ? e.touches[0].clientY : 0; };
     const tmove = (e) => { const y = e.touches && e.touches[0] ? e.touches[0].clientY : 0; if (y > y0) leave(); y0 = y; };
+    const vv = typeof window !== "undefined" ? window.visualViewport : null;
+    const vvFollow = () => { if (typeof requestAnimationFrame === "function") requestAnimationFrame(follow); else follow(); };
+    if (vv && vv.addEventListener) vv.addEventListener("resize", vvFollow);
     el.addEventListener("wheel", wheel, { passive: true });
     el.addEventListener("touchstart", tstart, { passive: true });
     el.addEventListener("touchmove", tmove, { passive: true });
-    return () => { ro.disconnect(); if (mo) mo.disconnect(); el.removeEventListener("wheel", wheel); el.removeEventListener("touchstart", tstart); el.removeEventListener("touchmove", tmove); };
+    return () => { ro.disconnect(); if (mo) mo.disconnect(); if (vv && vv.removeEventListener) vv.removeEventListener("resize", vvFollow); el.removeEventListener("wheel", wheel); el.removeEventListener("touchstart", tstart); el.removeEventListener("touchmove", tmove); };
   }, [ovPick, !!log.current]);
   useEffect(() => { grow(input.current); }, [ovPick, full]);   // the composer is drawn anew after the Overview: its draft needs its height back
   useEffect(() => { if (data && !qItems.length) { setQOn(null); setQAt(0); } }, [!!data, qItems.length]);   // nothing left to ask, however it was answered: the next one starts folded, at the first
