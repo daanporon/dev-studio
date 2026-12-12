@@ -121,6 +121,14 @@ test("mdToHtml: with a slug a #NN links that repo's PR, never inside code or a l
   expect(unsafe(link("#12", false, 'a"onmouseover="x/y'))).toEqual([]);
 });
 
+test("mdToHtml: a GitHub ticket rule and a slug together never nest a link; no slug, no PR link", () => {
+  const both = (new Function("markdownit", `${cut("esc")} ${cut("codeBlock")} ${cut("mdEngine")} ${cut("mdToHtml")} return mdToHtml;`)(markdownit) as any);
+  const gh = { kind: "github", keys: [], url: "https://github.com/acme/app/issues/{id}", repo: "acme/app" };
+  const out = both("fix #12 and other/lib#7", false, "acme/app", gh) as string;
+  expect(out).toBe(`<p>fix ${A("https://github.com/acme/app/pull/12", "#12")} and ${A("https://github.com/other/lib/issues/7", "other/lib#7")}</p>`);
+  expect(both("fix #12", false, null, null)).toBe("<p>fix #12</p>");
+});
+
 test("mdToHtml: without the library the text shows escaped, one line each", () => {
   const bare = new Function("markdownit", `${cut("esc")} ${cut("mdToHtml")} return mdToHtml;`)(undefined);
   expect(bare("**a** <b>\n1. c")).toBe("<p>**a** &lt;b&gt;</p>\n<p>1. c</p>");
@@ -148,6 +156,7 @@ const reply = [
   "| u1 | **done** | [#12](https://example.test/pull/12) |",
   "| u2 \\| u3 | waiting |",
   "",
+  "Shipped in #34.",
   "Docs at https://example.test/a?b=1&c=2, see <https://example.test> and [docs](https://example.test/d).",
   "Not links: [x](javascript:alert(1)) [y](data:text/html,hi) [z](//evil.test) <img src=x onerror=alert(1)>",
 ].join("\n");
@@ -155,8 +164,8 @@ const boardJson = {
   ...JSON.parse(readFileSync(join(root, "tests/fixtures/board-empty.json"), "utf8")),
   project: "fixture", page_version: "v1",
   squads: [{
-    label: "fixture", topic: "sq", status: "running", display_status: "running", topic_plan: null,
-    plans: [{ name: "sq-plan.md", mtime: now - 3600, markdown: "# plan\n\n| Unit | Tier |\n|---|---|\n| U1 | hard |\n\nSee https://example.test/plan." }],
+    label: "fixture", topic: "sq", repo_slug: "acme/app", status: "running", display_status: "running", topic_plan: null,
+    plans: [{ name: "sq-plan.md", mtime: now - 3600, markdown: "# plan\n\n| Unit | Tier |\n|---|---|\n| U1 | hard |\n\nSee https://example.test/plan and #56." }],
     members: [{ role: "builder", label: "builder-u1", wt: "wt-b", state: "working" }],
     units: [{ slug: "u1-md", state: "working", title: "Markdown unit", about: null, done_text: null, check_text: null, plan: "/p/sq-plan.md", plan_unit: "U1",
       deps: [], dependents: [], ext_deps: [], builder_wt: "wt-b", builder: null, tier: "hard", pr: null, held: false }],
@@ -192,6 +201,7 @@ test("the real page: a member reply's table and links in the chat panel, a plan'
     const L = (t: string, h: string) => [t, h, "_blank", "noopener noreferrer"];
     expect(links).toEqual([
       L("#12", "https://example.test/pull/12"),
+      L("#34", "https://github.com/acme/app/pull/34"),
       L("https://example.test/a?b=1&c=2", "https://example.test/a?b=1&c=2"),
       L("https://example.test", "https://example.test"),
       L("docs", "https://example.test/d"),
@@ -209,7 +219,7 @@ test("the real page: a member reply's table and links in the chat panel, a plan'
     const plan = (await until(() => doc.querySelector(".mbox .md-table"), "the plan's table")).closest(".md") as any;
     expect([...plan.querySelectorAll(".md-table th")].map((e: any) => e.textContent)).toEqual(["Unit", "Tier"]);
     expect([...plan.querySelectorAll(".md-table td")].map((e: any) => e.textContent)).toEqual(["U1", "hard"]);
-    expect([...plan.querySelectorAll("a")].map((a: any) => a.getAttribute("href"))).toEqual(["https://example.test/plan"]);
+    expect([...plan.querySelectorAll("a")].map((a: any) => a.getAttribute("href"))).toEqual(["https://example.test/plan", "https://github.com/acme/app/pull/56"]);
     expect(r.errors).toEqual([]);
   } finally { await w.happyDOM.close(); await win.happyDOM.close(); }
 }, 30000);
