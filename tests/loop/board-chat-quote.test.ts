@@ -55,7 +55,11 @@ test("a selection inside one reply shows Quote; pressing it puts `> line` and a 
     expect(t.quote()).toBeNull();
     await t.select(t.textOf(0));
     expect(t.quote()).not.toBeNull();
-    await t.click(t.quote());
+    let focusedAtClick = false;   // iOS raises the keyboard only for a focus made inside the tap itself
+    t.box().addEventListener("focus", () => { focusedAtClick = true; });
+    t.quote().dispatchEvent(new t.w.MouseEvent("click", { bubbles: true }));
+    expect(focusedAtClick).toBe(true);
+    await t.wait(30);
     expect(t.box().value).toBe("> first reply line\n\n");
     expect(t.quote()).toBeNull();
     expect(t.doc.getSelection().isCollapsed).toBe(true);
@@ -133,4 +137,35 @@ test("the send limit counts the quote: a long selection is cut to fit, a full bo
     expect(doc.body.textContent).toContain("not quoted");
     expect(r.errors).toEqual([]);
   } finally { await w.happyDOM.close(); }
+});
+
+// Placement: on a touch screen the button is docked at the bottom-left of the log (clear of the phone's own selection menu);
+// on a computer it stays by the selection.
+async function placed(coarse: boolean) {
+  const t = await open();
+  try {
+    const mm = (q: string) => ({ matches: coarse && /pointer:coarse/.test(q), addEventListener: () => {}, removeEventListener: () => {} });
+    (globalThis as any).matchMedia = mm; (t.w as any).matchMedia = mm;
+    const log = t.doc.querySelector(".chat-log") as any;
+    log.getBoundingClientRect = () => ({ left: 20, right: 380, top: 100, bottom: 500, width: 360, height: 400 });
+    const bubble = t.doc.querySelectorAll(".chat-turn.agent")[0] as any;
+    bubble.querySelector(".md p").getBoundingClientRect = () => ({ left: 30, right: 150, top: 200, bottom: 220, width: 120, height: 20 });
+    await t.select(t.textOf(0));
+    await t.wait(300);   // a touch screen waits for the selection to settle
+    const q = t.quote() as any;
+    return q ? { left: q.style.left, top: q.style.top } : null;
+  } finally { await t.w.happyDOM.close(); }
+}
+
+test("on a touch screen the Quote button sits at the bottom-left of the log, not by the selection", async () => {
+  const p = await placed(true);
+  expect(p).not.toBeNull();
+  expect(p!.left).toBe("32px");   // the log's left edge + 12
+  expect(p!.top).toBe("444px");   // the log's bottom - 56
+});
+
+test("on a computer the Quote button stays by the selection", async () => {
+  const p = await placed(false);
+  expect(p).not.toBeNull();
+  expect(p!.top).not.toBe("444px");
 });
