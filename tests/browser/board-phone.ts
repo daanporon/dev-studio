@@ -259,12 +259,20 @@ const quoteView = (press: boolean): Open => async (p, base) => {
     return line;
   });
   if (!picked) return false;
+  const touch = await p.evaluate(() => matchMedia("(pointer:coarse)").matches);
+  const sel = await p.evaluate(() => { const r = getSelection()!.getRangeAt(0).getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
   await p.waitForTimeout(600);   // the button waits for the selection to settle
   const b = p.locator(".chat-quote"), box = (await b.count()) ? await b.boundingBox() : null, vp = p.viewportSize();
   if (!box || box.width < 44 || box.height < 44 || box.x < 0 || box.y < 0 || box.x + box.width > vp.width || box.y + box.height > vp.height) { console.log(`  chat-quote: the Quote button is missing, under 44 px or off screen (${JSON.stringify(box)})`); return false; }
+  if (!touch) {
+    // A mouse context keeps the button by the selection (below its end or above its start), not docked at the log's bottom.
+    const near = box.x + box.width >= sel.x - 80 && box.x <= sel.x + sel.w + 80 && box.y + box.height >= sel.y - 80 && box.y <= sel.y + sel.h + 80;
+    if (!near) { console.log(`  chat-quote: on a pointer device the Quote button is not next to the selection (${JSON.stringify({ box, sel })})`); return false; }
+  } else {
   // Docked: inside the log's bottom strip, clear of the ↓ button, so the phone's own selection menu cannot cover it.
   const lg = await p.locator(".chat-log").boundingBox(), dn = (await p.locator(".chat-down").count()) ? await p.locator(".chat-down").boundingBox() : null;
   if (!lg || box.y + box.height < lg.y + lg.height - 70 || box.y + box.height > lg.y + lg.height || (dn && box.x < dn.x + dn.width && box.x + box.width > dn.x && box.y < dn.y + dn.height && box.y + box.height > dn.y)) { console.log(`  chat-quote: the Quote button is not docked at the log's bottom (${JSON.stringify({ box, lg, dn })})`); return false; }
+  }
   if (!press) return true;
   await b.click(); await p.waitForTimeout(300);
   const got = await p.locator(".chat-in").first().inputValue();
