@@ -11,6 +11,7 @@ import { open, type Store } from "../../bin/loop/core/store.ts";
 
 const base = mkdtempSync(join(tmpdir(), "ds-compact-"));
 const state = join(base, "state"), wt = join(base, "wt"), sub = join(wt, "src", "deep");
+const cwd0 = process.cwd();
 const keep: Record<string, string | undefined> = {};
 const ENV = ["DS_STATE_ROOT", "DS_MEMBER", "DS_INSTR_SEEN", "DS_INSTR_ROOT", "DS_INSTR_FILES", "PWD", "DS_LOOP_CHILD"];
 let store: Store;
@@ -34,7 +35,7 @@ beforeAll(() => {
 });
 afterAll(() => {
   for (const k of ENV) { if (keep[k] === undefined) delete process.env[k]; else process.env[k] = keep[k]; }
-  store.close(); rmSync(base, { recursive: true, force: true });
+  process.chdir(cwd0); store.close(); rmSync(base, { recursive: true, force: true });
 });
 
 describe("the compaction hook", () => {
