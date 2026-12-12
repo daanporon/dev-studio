@@ -1,7 +1,7 @@
 // ds watch-ts — one coordination tick (U260): what bin/lib/watch.sh runs. Same arguments, backend
 // calls (the inbox read with its --ack), output blocks, instruction fingerprint, watch-seen snapshot,
 // beat file and exit codes as the shell body.
-import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { contractStates, squadContract } from "../lib/contract-roles.ts";
 import { ROOT, backendPath, chomp, dsLabel, dsLoopOn, readJson, run as runCmd, stateRoot, writeErr, writeOut } from "../lib/shared";
@@ -160,7 +160,8 @@ function seenFile(SR: string, dir?: string): string {
 }
 /** Forget that this worktree read its instructions: the next tick says `changed` (a compaction, `compact-reread-hook-ts`). */
 export function clearInstructionsSeen(SR = stateRoot(), dir?: string): void {
-  try { rmSync(seenFile(SR, dir), { force: true }); } catch { /* best effort */ }
+  const f = seenFile(SR, dir);   // a marker, not a removal: the next tick then says it was a compaction
+  try { mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, "compacted\n"); } catch { /* best effort */ }
 }
 /** The loop's own `wake:compact` for this worktree is newer than the seen record at `mtime` (seconds): for an agent
  *  with no compaction hook. A `wake:clear` is another episode kind and does not count. No loop.db: false. */
@@ -181,8 +182,9 @@ function compactedSince(SR: string, mtime: number): boolean {
 export function instructionsSeen(SR = stateRoot()): "changed" | "compacted" | "unchanged" {
   const ihash = instrHash(SR);
   const iseen = seenFile(SR);
-  let compacted = false;
-  if (chomp(readText(iseen) ?? "") === ihash) {
+  const was = chomp(readText(iseen) ?? "");
+  let compacted = was === "compacted";
+  if (was === ihash) {
     let m = 0;
     try { m = Math.floor(statSync(iseen).mtimeMs / 1000); } catch { /* gone */ }
     if (!compactedSince(SR, m)) return "unchanged";

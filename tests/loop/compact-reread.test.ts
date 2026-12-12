@@ -46,7 +46,7 @@ describe("the compaction hook", () => {
     const out = execFileSync(hook, ["thinker-x"], { input: JSON.stringify({ hook_event_name: "SessionStart", source: "compact", cwd: wt }),
       env: { ...process.env, DS_STATE_ROOT: state, DS_INSTR_SEEN: join(base, "seen") }, encoding: "utf8" });
     expect(out).toContain("re-read ~/.dev-studio/AGENTS.md, ~/.dev-studio/roles/thinker.md");
-    expect(instructionsSeen(state)).toBe("changed");
+    expect(instructionsSeen(state)).toBe("compacted");
     expect(instructionsSeen(state)).toBe("unchanged");
   });
   test("the line names the Studio's file and a journal for the roles that keep one", () => {
