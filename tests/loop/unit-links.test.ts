@@ -77,3 +77,24 @@ test("the board: a project's ticket_url links its [ID] titles; a project without
     expect(links("q")).toEqual([[], []]);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+import { ticketRule } from "../../bin/board/ticket-rule.ts";
+
+const base = { tracker: null, watch: null, ticketUrl: null, seenUrls: [], unitTitles: [] };
+
+test("ticketRule: Linear by the project's own team keys, address from ticket_url or a seen ticket", () => {
+  const seen = ["https://linear.app/acme/issue/PRD-1/some-title"];
+  expect(ticketRule({ ...base, watch: "linear:PRD,ops", seenUrls: seen })).toEqual({ kind: "linear", keys: ["PRD", "OPS"], url: "https://linear.app/acme/issue/{id}" });
+  expect(ticketRule({ ...base, tracker: "linear", ticketUrl: "https://linear.app/acme/issue/{id}", unitTitles: ["[ABC-4] x", "plain"] }))
+    .toEqual({ kind: "linear", keys: ["ABC"], url: "https://linear.app/acme/issue/{id}" });
+  expect(ticketRule({ ...base, watch: "linear:PRD" })).toBeNull(); // no address known
+  expect(ticketRule({ ...base, tracker: "linear", ticketUrl: "https://jira.example/browse/{id}", unitTitles: ["[ABC-4] x"] })).toBeNull();
+});
+
+test("ticketRule: GitHub issues, another tracker by [ID] tags, and nothing", () => {
+  expect(ticketRule({ ...base, ticketUrl: "https://github.com/acme/app/issues/{id}" })).toEqual({ kind: "github", keys: [], url: "https://github.com/acme/app/issues/{id}", repo: "acme/app" });
+  expect(ticketRule({ ...base, ticketUrl: "https://acme.atlassian.net/browse/{id}", unitTitles: ["x [PRJ-12]", "[PRJ-3] y"] }))
+    .toEqual({ kind: "other", keys: ["PRJ"], url: "https://acme.atlassian.net/browse/{id}" });
+  expect(ticketRule({ ...base, ticketUrl: "https://acme.atlassian.net/browse/{id}" })).toBeNull();
+  expect(ticketRule(base)).toBeNull();
+});
