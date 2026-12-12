@@ -2375,6 +2375,10 @@ function mdEngine(soft) {
 // Each project's ticket rule (a squad's `tickets` in the board data), by project label; set on every App render.
 const TICKET_RULES = {};
 const ticketsFor = (project) => TICKET_RULES[project] || null;
+// Each project's GitHub repo ("owner/repo", a squad's `repo_slug`), by project label: a #NN in its chat replies,
+// Studio answers and plan view links to that repo's PR. No slug, no link.
+const REPO_SLUGS = {};
+const slugFor = (project) => REPO_SLUGS[project] || null;
 // slug (a question card) links #NN to that repo's PR. Without the library the text still shows, unformatted.
 function mdToHtml(src, soft, slug, tickets) {
   const text = String(src ?? "").replace(/\u0000/g, "");
@@ -3557,7 +3561,7 @@ function chatTurn(r, source, i, imgUrl, ctl, fileBytes) {
   }
   if (t.role === "user" && t.from === "interrupted") return html`<div key=${i} class="chat-turn in"><span>⏹ Interrupted${time ? " · " + time : ""}</span></div>`;
   if (t.role === "user") return html`<div key=${i} class="chat-turn in" title=${text}><span>in${time ? " · " + time : ""}</span><span class="txt">${text}</span></div>`;
-  return html`<div key=${i} class="chat-turn agent"><div class="md" dangerouslySetInnerHTML=${{ __html: mdToHtml(text, false, null, ticketsFor(ctl && ctl.project)) }}></div><span class="chat-time">${time}<${CopyBtn} key=${text} text=${text} /></span></div>`;
+  return html`<div key=${i} class="chat-turn agent"><div class="md" dangerouslySetInnerHTML=${{ __html: mdToHtml(text, false, slugFor(ctl && ctl.project), ticketsFor(ctl && ctl.project)) }}></div><span class="chat-time">${time}<${CopyBtn} key=${text} text=${text} /></span></div>`;
 }
 // The seen mark of a chat (local storage, per browser): the `at` of the newest assistant text turn the operator has had open.
 // One key and one meaning for every feature that shows a "new reply" dot.
@@ -4669,7 +4673,7 @@ function UnitDetails({ s, u, toast, onClose, ask, onAsk, onShow, onPlan, planOpe
   const depLine = (d) => html`<li key=${d.slug} title=${d.slug}>${isDone(d) ? html`<span class="ok">✓</span> ` : ""}${d.title}${!isDone(d) && d.state ? html` <span class="mut">· ${d.state}</span>` : ""}</li>`;
   const b = u.builder, tierName = (u.tier || "").replace(/ ⚠\S+$/, "").split("·")[0].replace(/^std$/, "standard").replace(/↑$/, ""), model = b && b.model_label;
   const planFile = u.plan ? String(u.plan).split("/").pop() : null;
-  const planDoc = planFile && (s.plans || []).find((p) => p.name === planFile);
+  const planDoc = planFile && (s.plans || []).map((p) => ({ ...p, project: s.label })).find((p) => p.name === planFile);
   const machine = unitMachine(u, bm, open, done);
   const rows = [
     u.about && ["ud-about", done ? "What it did" : "What it does", u.about],
@@ -5339,7 +5343,7 @@ function AskBox({ squads, squad, role, text: text0, dialog, onSent, onCancel }) 
 // One answer: today's markdown with the left border, its time, and `new` while unseen.
 const QAnswer = ({ a, later }) => html`<div class=${"qa-a" + (later ? " later" : "")} data-q="answer">
   <div class="mut qa-at">answered ${qclock(a.answered_at)}${!a.seen ? html` <span class="qa-mark new" data-q="answer-new">new</span>` : ""}</div>
-  <div class="md" dangerouslySetInnerHTML=${{ __html: mdToHtml(a.body, true, null, ticketsFor(a.project)) }}></div></div>`;
+  <div class="md" dangerouslySetInnerHTML=${{ __html: mdToHtml(a.body, true, slugFor(a.project), ticketsFor(a.project)) }}></div></div>`;
 // agent-question-inbox U5: a follow-up under a thread's newest answer, to the same member (POST api/ask with
 // `follow_up`: the answer's id). A refusal or network error reads in the box with the text kept; a sent one hands back.
 function FollowUpBox({ q, answer, onSent }) {
@@ -6613,6 +6617,8 @@ function RepoLink({ data }) {
 function App() {
   const [data, setData] = useState(null);
   for (const k of Object.keys(TICKET_RULES)) delete TICKET_RULES[k];
+  for (const k of Object.keys(REPO_SLUGS)) delete REPO_SLUGS[k];
+  for (const sq of (data && data.squads) || []) if (sq.repo_slug && !REPO_SLUGS[sq.label]) REPO_SLUGS[sq.label] = sq.repo_slug;
   for (const sq of (data && data.squads) || []) if (sq.tickets && !TICKET_RULES[sq.label]) TICKET_RULES[sq.label] = sq.tickets;
   const [err, setErr] = useState(null);         // {msg, since, lost} while /board.json fails; lost: no answer at all
   // The removal this page saw of its own project (its own 202, or board.json's open one): losing the server after that is expected.
@@ -7141,7 +7147,7 @@ function App() {
         ${plan.changes && plan.view === "changes"
           ? html`<div class="md pdiff" data-ev="plan-diff">${plan.changes.diff.length ? plan.changes.diff.map((d, di, all) => html`<div key=${di}>${(di === 0 || all[di - 1].heading !== d.heading) && html`<h4>${d.heading}</h4>`}${d.unit && html`<h5 class="pdiff-unit" data-ev="plan-diff-unit">${d.unit}</h5>`}${d.lines.map((l, k) => html`<div key=${k} class=${"dl " + (l.t === "+" ? "add" : "del")}>${(l.t === "+" ? "+ " : "- ") + l.text}</div>`)}</div>`) : html`<p class="mut">No lines differ from the approved copy.</p>`}
             ${plan.changes.truncated && html`<p class="mut">Showing the first ${plan.changes.diff.reduce((a, d) => a + d.lines.length, 0)} of ${plan.changes.changed_lines} changed lines.</p>`}</div>`
-          : html`<div class="md" dangerouslySetInnerHTML=${{ __html: mdToHtml(plan.markdown, true, null, ticketsFor(plan.project || (plan.card && (plan.card.project || plan.card.label)))) }}></div>`}
+          : html`<div class="md" dangerouslySetInnerHTML=${{ __html: mdToHtml(plan.markdown, true, slugFor(plan.project || (plan.card && (plan.card.project || plan.card.label))), ticketsFor(plan.project || (plan.card && (plan.card.project || plan.card.label)))) }}></div>`}
         ${planCard && windowActions(planCard, data).length > 0 && html`<div class="qfoot" data-ev="plan-foot"><span class="sp"></span>${windowActions(planCard, data).map((a) => html`<button key=${a.key} class=${a.cls.replace(" sm", "") + (a.key === "mark-read" ? " pri" : "")} data-ev=${a.key} onClick=${() => runCardAction(planCard, a)}>${a.label}</button>`)}</div>`}</div></div>`}
     ${proposed && html`<${StartSquad} key=${proposed.project + "/" + proposed.proposal.topic + "/" + proposed.proposal.id} project=${proposed.project} projects=${data.projects} initial=${proposed} lift=${startLifted} toast=${setToast} onClose=${() => setProposed(null)} />`}
     ${toastMsg && html`<div class="toast">${toastMsg}</div>`}
