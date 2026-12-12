@@ -757,6 +757,10 @@ A unit can link to your tracker in two ways:
   else the workspace of a ticket the watch has seen. A `ticket_url` of `https://github.com/<owner>/<repo>/issues/{id}`
   links `#12` and `owner/repo#12`. Any other `ticket_url` links the keys of the `[ID]` tags on the project's units.
   Only those ids link, never a bare `ABC-123`, and never inside code, a link or a URL.
+- **PR numbers in text**: a `#12` of two or more digits in chat replies, Studio answers and the plan or doc view
+  links to that pull request in the project's own GitHub repo, the same rule question cards use. A project with no
+  GitHub repo gets no link. A `#12` that names an issue rather than a PR still links to `/pull/12`, which GitHub
+  redirects to the issue.
 
 - **`Link:`**: a line under a unit in the plan, with up to five `http://` or `https://` addresses
   (`conventions/plan-shape.md`). Only these lines reach the Builder.
