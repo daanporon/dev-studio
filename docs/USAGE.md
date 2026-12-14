@@ -708,7 +708,7 @@ is not (amber). A Lead that is idle with nothing waiting shows nothing however l
 
 **Flow cards.** The web board's Flow draws one card per open unit. A red card counts in the header's **stuck** number and means
 nobody is moving the unit; an amber one counts as **slow**. A card well past the typical time for its stage is stuck when its
-Builder has shown no sign of work for `flow_quiet_min` (20 minutes), else slow; a ready PR still waiting for `finish-unit.sh` past
+Builder has shown no sign of work for `flow_quiet_min` (20 minutes), else slow; a ready PR still waiting for `finish-unit.sh`, or on the Lead to merge it (`auto_merge` off), past
 `flow_stuck_floor_min` is stuck. A PR that is blocked (red checks, review threads, conflicts, behind, draft) is judged by its
 Builder instead, and the card says which it is: `fixing · <reasons> · output 3m ago` while the Builder works (a normal card);
 `slow fix · red 20h · output 1m ago` (amber) once it has been red longer than the larger of twice the typical time and
