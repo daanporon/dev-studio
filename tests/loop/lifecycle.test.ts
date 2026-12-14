@@ -534,10 +534,40 @@ describe("KTD17: merge-ready Lead poke", () => {
     expect(await l.tick(at(5))).toEqual([]);
     expect(eps(await l.tick(at(15)))).toEqual([`poke merge-ready:${NWO}#7#2#1`]);
     expect(await l.tick(at(20))).toEqual([]);
-    expect(eps(await l.tick(at(30)))).toEqual([`alert merge-ready:${NWO}#7`]);
+    const alert = await l.tick(at(30));
+    expect(eps(alert)).toEqual([`alert merge-ready:${NWO}#7`]);
+    expect(String((alert[0].payload as Row).text)).toContain("It waits on the Lead");
     expect(await l.tick(at(60))).toEqual([]);
     ready(s, { state: "MERGED", verdict: "merged" });
     expect(eps(await l.tick(at(61)))).toEqual(["poke all-done:done|lc|u1#7#1"]); // the merge made the squad all done; its Builder's wish is archived instead
+  });
+
+  test("auto_merge off: after the alert the Lead is poked every merge_ready_repoke_min while the PR stays open", async () => {
+    const { s } = squad([{ slug: "u1", pr: "7" }]);
+    worker(s, LEAD, "idle", null, T - 3600);
+    ready(s);
+    const l = loop(s), at = (m: number) => T + m * 60;
+    for (const m of [0, 15, 30]) await l.tick(at(m));
+    expect(await l.tick(at(89))).toEqual([]);
+    const third = await l.tick(at(90));
+    expect(eps(third)).toEqual([`poke merge-ready:${NWO}#7#4#1`]);
+    expect(String((third[0].payload as Row).text)).toContain("still merge-ready into main");
+    expect(String((third[0].payload as Row).text)).toContain("It waits on you");
+    expect(await l.tick(at(149))).toEqual([]);
+    expect(eps(await l.tick(at(150)))).toEqual([`poke merge-ready:${NWO}#7#5#1`]);
+    ready(s, { state: "MERGED", verdict: "merged" });
+    expect(eps(await l.tick(at(240))).filter((e) => e.includes("merge-ready"))).toEqual([]);
+  });
+
+  test("merge_ready_repoke_min 0: nothing after the alert", async () => {
+    const { s } = squad([{ slug: "u1", pr: "7" }]);
+    s.upsert("config", { project: "fx", file: "limits.conf", key: "merge_ready_repoke_min" }, { value: "0", observed_at: T });
+    worker(s, LEAD, "idle", null, T - 3600);
+    ready(s);
+    const l = loop(s), at = (m: number) => T + m * 60;
+    for (const m of [0, 15]) await l.tick(at(m));
+    expect(String((( await l.tick(at(30)))[0].payload as Row).text)).not.toContain("again every");
+    expect(await l.tick(at(600))).toEqual([]);
   });
 
   test("no poke for a PR whose base is not the default branch, or that is not mergeable", async () => {

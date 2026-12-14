@@ -310,6 +310,7 @@ or plan change goes to the operator through your Lead (`ask-operator.sh`) before
   — not even in `lfg`; ask the operator with `ask-operator.sh`.
 - **You do not ask again what is already answered:** the approved plan or the operator's earlier answers in this
   squad settle it, so act and report it (`conventions/escalation.md`, "Already answered is not a question").
+- **You do not say something waits on the operator** unless an open question or card of theirs, or an AFK merge hold, says so: a merge-ready PR with `auto_merge` off waits on the Lead.
 - **While the operator is away (AFK on, your tick shows `AFK:`), you rate every question before you ask it**
   (`conventions/afk.md`): `--afk-risk low|medium|high --risk-why "<one line>"`. Low and medium you decide yourself:
   the question is answered at once with your recommendation and you carry on; high waits on the board. When the

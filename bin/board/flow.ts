@@ -40,6 +40,7 @@ export type FlowUnit = {
   pick: FlowPick | null;                // its Builder's picks row
   question: { id: string | null; since: number | null } | null;   // the open question naming it or its PR
   pr: FlowPr | null;
+  lead_merge?: boolean;                 // auto_merge is off and the loop told the Lead to merge the ready PR
   verdict: string | null;               // PR health verdict (ready | blocked | …)
   reasons: string | null;
   pr_red: boolean;                      // its PR health verdict is blocked
@@ -151,6 +152,7 @@ function redWhy(c: { noBuilder: boolean; stuck: boolean; slow: boolean; reasons:
   return parts.filter(Boolean).join(" · ");
 }
 
+const FINISH_WAIT = "ready · waiting for finish-unit", LEAD_WAIT = "ready · waiting on the Lead";
 const OPEN_PR = (s: string | null | undefined) => s !== "merged" && s !== "closed";
 
 // One open unit's stage, group, entry time and note.
@@ -176,11 +178,12 @@ export function unitStage(u: FlowUnit, t: Times = NO_TIMES, depsDoneAt: number |
   const firstPr = first(t.pr), lastPr = last(t.pr);
   const armed = firstPr != null && t.armed.some((a) => a >= firstPr);
   if ((prOpen && (u.verdict === "ready" || armed)) || u.pr?.status === "merged") {
-    // Ready but never armed: the loop told the Builder to run finish-unit.sh and nothing merges until it does.
+    // Ready but never armed: with auto_merge off and the Lead told, it waits on the Lead; else the loop told the
+    // Builder to run finish-unit.sh and nothing merges until it does.
     // No event records when the verdict turned ready, so the wait counts from the PR's last GitHub update
     // (else its latest unit_pr); never observed_prs.since, which restarts on every ready observation.
     const waiting = prOpen && u.verdict === "ready" && !armed;
-    if (waiting) return { stage: "merging", group: null, since: u.pr?.updated_at ?? lastPr, note: paused ?? "ready · waiting for finish-unit", open_pr: true };
+    if (waiting) return { stage: "merging", group: null, since: u.pr?.updated_at ?? lastPr, note: paused ?? (u.lead_merge ? LEAD_WAIT : FINISH_WAIT), open_pr: true };
     return { stage: "merging", group: null, since: firstFrom(t.armed, lastPr), note: paused, open_pr: prOpen };
   }
   if (prOpen) return { stage: "pr_open", group: prGroup(u), since: firstPr, note: paused, open_pr: true };
@@ -317,8 +320,8 @@ export function flowOf(input: FlowInput) {
     const st = s.stage === "building" || s.stage === "pr_open" || s.stage === "merging" ? s.stage : null;
     const typ = st ? ((u.tier_key ?? u.tier) ? typical[u.project]?.tiers?.[(u.tier_key ?? u.tier)!]?.[st] : null) ?? typical[u.project]?.[st] ?? null : null;
     const floor = (input.floor_min[u.project] ?? 10) * 60;
-    // A ready PR waiting for its Builder has no typical time: the floor alone.
-    const readyWait = s.stage === "merging" && s.note === "ready · waiting for finish-unit";
+    // A ready PR waiting for its Builder or Lead has no typical time: the floor alone.
+    const readyWait = s.stage === "merging" && (s.note === FINISH_WAIT || s.note === LEAD_WAIT);
     const late = inStage != null && (readyWait ? inStage > floor : typ != null && inStage > Math.max(2 * typ, floor));
     // A paused building, pr_open or merging card moves to the lane's `paused` group (unitStage keeps its stage and group);
     // its note says why and its time is the pause's, while since / in_stage_s stay the stage's.
