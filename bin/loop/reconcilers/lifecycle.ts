@@ -43,7 +43,8 @@
 //           thinker_threads, thinker_rule_min): the gate counts only the operator's threads, and the question waits
 //           while any is pending, routed or returned (not settling); it closes once the Thinker settled every one.
 //   KTD17   a dispatched unit's PR into its repo's default branch that is ready and mergeable: a "merge it" poke to the
-//           Lead, a second after merge_ready_nudge_min (15) if still open, then one Studio alert
+//           Lead, a second after merge_ready_nudge_min (15) if still open, then one Studio alert and, with auto_merge
+//           off, a poke to the Lead every merge_ready_repoke_min (60; 0 = never) while the PR stays open
 //   U5      (ds-feedback-triage-plan) the merge (auto_merge on) or KTD17's poke waits for the Builder's finish of the
 //           PR's head with no work sent to it since (squad/finish-gate.ts; the loop's own base update carries a finish
 //           to the new head). A held PR gets one `finish-hold` poke per head and reason (holdMerge): the Builder at once
@@ -683,15 +684,25 @@ export function run(ctx: TickCtx): Action[] {
           }
         } else {
           const n = mr?.episode_key === ref ? Number(mr.count ?? 0) : 0;
-          const text = `dev-studio loop: PR #${pr.pr} for unit ${slug} is merge-ready into ${dflt} (checks green, no open review threads, mergeable). Merge it (KTD17): confirm its base is ${dflt}, merge it, then dispatch what the merge unblocked.`;
-          if (n === 0 || (n === 1 && t >= Number(mr!.next_at ?? 0))) {
+          // With auto_merge off only the Lead merges: after the alert it hears again every repoke gap, so a PR it
+          // held for a check of its own is not left waiting.
+          const repoke = envOr(store, project, "DS_LOOP_MERGE_READY_REPOKE_MIN", "merge_ready_repoke_min", 60) * 60;
+          const again = n >= 3 && repoke > 0 && t >= Number(mr!.next_at ?? 0);
+          const text = `dev-studio loop: PR #${pr.pr} for unit ${slug} is ${again ? "still " : ""}merge-ready into ${dflt} (checks green, no open review threads, mergeable). Merge it (KTD17): confirm its base is ${dflt}, merge it, then dispatch what the merge unblocked.`
+            + (again ? " It waits on you. If you are holding it for a check of your own, look at that check now." : "");
+          if (again) {
+            const w = wake(ctx, lead, text, "merge-ready", `${ref}#${n + 1}`);
+            out.push(...w.actions);
+            if (w.status === "sent") store.upsert("episodes", mk, { count: n + 1, state: "lead-alerted", next_at: t + repoke, observed_at: t });
+          } else if (n === 0 || (n === 1 && t >= Number(mr!.next_at ?? 0))) {
             const w = wake(ctx, lead, text, "merge-ready", `${ref}#${n + 1}`);
             out.push(...w.actions);
             if (w.status === "sent") store.upsert("episodes", mk, { squad: topic, episode_key: ref, count: n + 1, state: "poked", next_at: t + gap, source: "loop", started_at: n ? mr!.started_at : t, observed_at: t });
           } else if (n === 2 && t >= Number(mr!.next_at ?? 0)) {
             out.push({ project, squad: topic, member: lead, subject: lead, kind: "alert", episode: `merge-ready:${ref}`,
-              payload: { title: "Merge-ready PR left open", text: `PR #${pr.pr} (${topic}/${slug}) is merge-ready into ${dflt} and still open after two pokes to the Lead.` } });
-            store.upsert("episodes", mk, { count: 3, state: "alerted", next_at: null, ended_at: t, observed_at: t });
+              payload: { title: "Merge-ready PR left open", text: `PR #${pr.pr} (${topic}/${slug}) is merge-ready into ${dflt} and still open after two pokes to the Lead. It waits on the Lead: auto_merge is off.`
+                + (repoke ? ` The loop pokes the Lead again every ${repoke / 60} min while it stays open.` : "") } });
+            store.upsert("episodes", mk, { count: 3, state: "lead-alerted", next_at: t + repoke, ended_at: t, observed_at: t });
           }
         }
       }

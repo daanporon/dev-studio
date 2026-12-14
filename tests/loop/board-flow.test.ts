@@ -225,6 +225,7 @@ describe("flow.ts", () => {
 
   test("Merging: a ready verdict without armed (no since); armed only counts after the first unit_pr", () => {
     expect(one(unit("u", { pr: pr("1"), verdict: "ready" }), [ev("u", "unit_pr", 500)])).toMatchObject({ stage: "merging", since: N - 500, note: "ready · waiting for finish-unit" });
+    expect(one(unit("u", { pr: pr("1"), verdict: "ready", lead_merge: true }), [ev("u", "unit_pr", 500)])).toMatchObject({ stage: "merging", note: "ready · waiting on the Lead" });
     expect(one(unit("u", { pr: pr("1") }), [ev("u", "auto_merge_armed", 900), ev("u", "unit_pr", 500)]).stage).toBe("pr_open");
     expect(one(unit("u", { pr: pr("1"), question: { id: "q", since: N - 30 } }), [ev("u", "unit_pr", 500)]))
       .toMatchObject({ stage: "needs_you", since: N - 30, ask: `${P}/${S}/q` });
