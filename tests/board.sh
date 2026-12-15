@@ -1024,7 +1024,7 @@ eq "U87: the unit stays text" "$(printf '%s' "$qp" | sed -n 1p | grep -cF 'and U
 eq "U87: text without a PR ref renders unchanged" "$(printf '%s' "$qp" | sed -n 2p)" 'plain one'
 eq "U87: no slug means no links" "$(printf '%s' "$qp" | sed -n 3p)" 'Is PR #21196 good?'
 eq "U87: the question chip maps state and stops the overlay" "$(grep -cF 'pr=${{ num: pr.num, status: pr.state, url: pr.url }}' "$ROOT/web/board.html")" "1"
-eq "U87: question rows show the PR chip" "$(grep -cF '<${QPr}' "$ROOT/web/board.html")" "5"
+eq "U87: question rows show the PR chip" "$(grep -cF '<${QPr}' "$ROOT/web/board.html")" "6"
 
 # Ported from main (text board + JSON): tiers, suggested answers, stale waiting-on-you.
 has(){ if printf '%s' "$2" | grep -F -- "$3" >/dev/null; then pass=$((pass+1)); else fail=$((fail+1)); echo "  FAIL: $1 — missing [$3]" >&2; fi; }

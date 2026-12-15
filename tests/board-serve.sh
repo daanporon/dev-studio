@@ -58,8 +58,8 @@ jq --arg t "$T" --argjson a "$(pk qp2 toolu_1 "$T" true)" --argjson b "$(pk qp3 
   '(.waiting_on_you[] | select(.id=="qp1") | .transcript_path) = $t | .waiting_on_you += [$a,$b,$c,$d,$e,$u,$p1,$p2,$p3,
     {"id":"qc","asker":"lead","blocking":false,"question":"c?","since":"2026-10-08T09:00:00Z"},
     {"id":"qr","asker":"lead","blocking":false,"question":"r?","since":"2026-10-08T09:00:00Z"},
-    {"id":"qa1","asker":"lead","blocking":false,"title":"Pick a name","question":"name?","since":"2026-10-08T09:00:00Z"},
-    {"id":"qa2","asker":"lead","blocking":false,"title":"Ship it","question":"ship?","since":"2026-10-08T09:01:00Z"}]' "$SD/ans.json" > "$TMP/ans2" && mv "$TMP/ans2" "$SD/ans.json"
+    {"id":"qa1","asker":"lead","blocking":false,"title":"Pick a name","question":"name?","since":"2026-10-08T09:00:00Z","choices":[{"label":"Lumen","does":"the bright one"},{"label":"Pixel","does":"the small one"}],"suggestion":"Lumen","why":"it is short","doc_path":"state/ans/squads/ans-plan.md"},
+    {"id":"qa2","asker":"lead","blocking":false,"title":"Ship it","question":"ship?","since":"2026-10-08T09:01:00Z","options":["yes, ship","not yet"]}]' "$SD/ans.json" > "$TMP/ans2" && mv "$TMP/ans2" "$SD/ans.json"
 jq '.waiting_on_you = []' "$SD/ans.json" > "$SD/ans-2.json"
 printf '{"status":"running","members":[{"role":"lead","wt":"wLRestart"},{"role":"builder","suffix":"platform","wt":"wtBp"}],"units":[]}' > "$SD/board-builders.json"
 jq '.status="suspended"' "$SD/board-builders.json" > "$SD/board-builders-suspended.json"
@@ -395,6 +395,9 @@ jt "terminal answer: gone from the inbox" "$TMP/qa.json" '[.needs_you[] | select
 QA="http://127.0.0.1:$PORT/api/questions"
 curl -s "$QA?squad=ans&status=answered&limit=50" > "$TMP/qa1.json"
 jt "past answers: newest first, with answer and via" "$TMP/qa1.json" '[.questions[] | select(.id=="qa1" or .id=="qa2") | [.title, .answer, .via]] == [["Ship it","yes, ship","terminal"],["Pick a name","Lumen","terminal"]]'
+jt "past answers: choices, suggestion, why and doc_path for the window" "$TMP/qa1.json" '[.questions[] | select(.id=="qa1") | [.choices, .suggestion, .why, .doc_path]] == [[[{"label":"Lumen","does":"the bright one"},{"label":"Pixel","does":"the small one"}],"Lumen","it is short","state/ans/squads/ans-plan.md"]]'
+jt "past answers: options alone become choices" "$TMP/qa1.json" '[.questions[] | select(.id=="qa2") | .choices] == [[{"label":"yes, ship","does":null},{"label":"not yet","does":null}]]'
+jt "past answers: none of them is []/null" "$TMP/qa1.json" '[.questions[] | select(.id=="qc") | [.choices, .suggestion, .why, .doc_path]] == [[[],null,null,null]]'
 jt "past answers: the board's answers too" "$TMP/qa1.json" '[.questions[] | select(.id=="qc") | .via] == ["board"]'
 curl -s "$QA?squad=ans&status=answered&limit=1" > "$TMP/qa2.json"
 jt "past answers: a page of 1 has an older cursor" "$TMP/qa2.json" '(.questions | length) == 1 and .older != null'

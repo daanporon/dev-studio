@@ -718,7 +718,7 @@ still work from its chat or a terminal. Settings
 (`/api/limits`, `/api/roles`) go through `limits.sh` / `roles.sh` on the loop's side, and a
 crew row's **pin** / **auto** (`POST /api/override`) sets a member's model or account until its
 work is done, or clears it. Each squad lists its **past answers**
-(`GET /api/questions?squad=<slug>&status=answered`), and the event log shows each answered
+(`GET /api/questions?squad=<slug>&status=answered`); a click, tap or Enter on a row opens the question in full (options, the answer, the PR and the plan it asked about), read-only, and the event log shows each answered
 question as title, answer and where it was answered. If a render fails,
 the page shows **stale since …** with the error instead of freezing silently. Stop it with
 `--stop`. `board.sh --json` prints the same data the page renders.
