@@ -620,6 +620,17 @@ function refusePrResolve(file: string, id: string, b: ReturnType<typeof backend>
   die(1, `squad-state: resolve-question: '${id}' is the loop's PR question — only the operator answers it on the board, so it stays open (you are the ${who.role} of ${who.squad}).`);
 }
 
+// feedback-fixes-plan U1: nor may a role write one. A question with the loop's id or asker would replace the loop's own
+// entry, and the picker JSON cannot set who asked or the loop's gates and head (fulfil/answer.ts reads the head it
+// releases from the loop's episode, never from the question).
+const LOOP_KEYS = new Set(["id", "asker", "gates", "head"]);
+function refusePrQuestion(cmd: string, file: string, id: string, asker: string, b: ReturnType<typeof backend>): void {
+  if (!/^pr-\d+$/.test(id) && asker !== "loop") return;
+  const who = callerMember(basename(file, ".json"), b);
+  if (!who || who.role === "studio") return;
+  die(1, `squad-state: ${cmd}: '${id}' (asker ${asker}) is the loop's PR question — only the loop asks it (you are the ${who.role} of ${who.squad}).`);
+}
+
 function refusePlanResolve(file: string, id: string, b: ReturnType<typeof backend>): void {
   const q = b.asking(id);
   if (q?.status !== "open" || !isPlanApproval(q)) return;
@@ -1306,7 +1317,8 @@ function main(argv: string[]): void {
         ...(wt === "" ? {} : { card_wt: wt }), ...(sug === "" ? {} : { suggestion: sug }), ...(why === "" ? {} : { why }),
         ...(opts === "" ? {} : { options: opts.split("|").filter((x) => x !== "") }), ...(title === "" ? {} : { title }),
         ...(eq(choices, []) ? {} : { choices }), ...(/^[0-9]+$/.test(pr) ? { pr: Number(pr) } : {}), ...(docPath === "" ? {} : { doc_path: docPath }),
-        ...Object.fromEntries(Object.entries(picker ?? {}).filter(([, v]) => v !== null && v !== "")) };
+        ...Object.fromEntries(Object.entries(picker ?? {}).filter(([k, v]) => v !== null && v !== "" && !LOOP_KEYS.has(k))) };
+      refusePrQuestion(cmd, file, id, asker, b);
       if (cmd === "enqueue-question") {
         // afk-quieter: while the operator is away a Lead's or Thinker's ordinary question comes rated
         // (conventions/afk.md), whoever calls this: the rule ask-operator.sh applies, with its exemptions.

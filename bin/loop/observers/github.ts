@@ -293,10 +293,11 @@ const THREAD_NODE = "id isResolved isOutdated path line comments(first: 1) { nod
 const THREAD_LIGHT = "isResolved isOutdated path line";
 const threadsSel = (first: number, node = THREAD_NODE) => `reviewThreads(first: ${first}) { totalCount pageInfo { hasNextPage endCursor } nodes { ${node} } }`;
 // A unit's PR: what pr_health asks, isRequired bound to the PR's own number; and who opened it (U1: their own
-// approval never counts).
+// approval never counts), and its head commit's parents and signature (U1: a release carries across the loop's base
+// update only to GitHub's merge of the base into the approved head, squad/approval.ts baseMergeOn).
 const full = (n: number) => `${LIGHT} author { login } files(first: 100) { nodes { path } } headRefOid mergeable mergeStateStatus autoMergeRequest { enabledAt } ${threadsSel(100)} `
   + `baseRef { rules(first: 50) { nodes { type parameters { ... on RequiredStatusChecksParameters { requiredStatusChecks { context } } } } } refUpdateRule { requiredStatusCheckContexts } } `
-  + `commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes { __typename `
+  + `commits(last: 1) { nodes { commit { oid parents(first: 2) { nodes { oid } } signature { wasSignedByGitHub } statusCheckRollup { contexts(first: 100) { nodes { __typename `
   + `... on CheckRun { name databaseId status conclusion isRequired(pullRequestNumber: ${n}) } `
   + `... on StatusContext { context state createdAt isRequired(pullRequestNumber: ${n}) } } } } } } }`;
 const q = (s: string) => JSON.stringify(s);

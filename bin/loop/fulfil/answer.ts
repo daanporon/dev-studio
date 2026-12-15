@@ -12,7 +12,7 @@ import { pickerClosed } from "../observers/state.ts";
 import type { Action } from "../core/plugins.ts";
 import { askState, expectedChecks, headOf, humanCheckNames, isDoneAnswer, prQuestionKey, threadGatesFor } from "../squad/pr-ready.ts";
 import { operatorVia, reopen } from "../messages/questions.ts";
-import { APPROVAL_GATE, APPROVE, recordRelease, releaseOf, rowMark } from "../squad/approval.ts";
+import { APPROVAL_GATE, APPROVE, approvalHolds, prNum, releasePr } from "../squad/approval.ts";
 import { permissionKey } from "../chat/permission.ts";
 import { toolUseInput } from "../../lib/permission-prompt.ts";
 import { memberKeys, memberScreen, memberType } from "../squad/member-send.ts";
@@ -101,12 +101,17 @@ const answer: Fulfiller = {
           ?? x.store.db.query("SELECT * FROM observed_prs WHERE project = ? AND pr = ? AND gone_at IS NULL ORDER BY observed_at DESC").get(a.project, prN) as Row | null;
         // feedback-fixes-plan U1: Approve on a question asked with the approval gate releases the head it was
         // asked for (the operator's own answer: the board or an MCP client), then hands the PR back to the loop like Done.
-        const approve = ans.trim() === APPROVE && Array.isArray(entry.gates) && entry.gates.includes(APPROVAL_GATE);
-        const mark = rowMark(unit);
-        if (approve && mark && operatorVia(p.via) && typeof entry.head === "string" && entry.head)
-          recordRelease(x.store, a.project, a.squad, slug, entry.head, "operator", String(p.via), x.now);
+        // The head and the gates come from the loop's own episode (`<pr>|<head>|<gates>`) of the unit that records this
+        // PR, never from the question's doc, which a role can write; the release covers every marked unit of the PR.
+        const qe = slug ? x.store.get("episodes", { project: a.project, subject: `${a.squad}/${slug}`, kind: "lifecycle:pr-question" }) : null;
+        const [askedPr = "", askedHead = "", askedGates = ""] = String(qe?.episode_key ?? "").split("|");
+        const asked = ["asked", "reminded", "alerted"].includes(String(qe?.state ?? "")) && Number(askedPr) === prN && !!askedHead
+          && askedGates.split(",").includes(APPROVAL_GATE) && prNum(unit?.pr) === prN;
+        const approve = ans.trim() === APPROVE && asked;
+        const self = { topic: a.squad, slug };
+        if (approve && row && operatorVia(p.via)) releasePr(x.store, a.project, row, askedHead, "operator", String(p.via), x.now, self);
         // Whether the approval gate still stands, as the lifecycle reads it, so its question key and this one cannot drift.
-        const needs = !!mark && !!row && !releaseOf(x.store, a.project, a.squad, slug, row, x.now);
+        const needs = !!row && approvalHolds(x.store, a.project, row, x.now, self).length > 0;
         // Either Done option ("Done — I cleared the gates", or "Done — I resolved the threads / cleared the
         // gates" when answered review threads are among the gates), a bare "done", or Approve.
         if (isDoneAnswer(ans) || approve) {

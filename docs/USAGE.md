@@ -1319,7 +1319,9 @@ board's **Briefs** section, above the Event log. There is one per date, kept in
 
 An MCP client (Hermes, Claude Code, Cursor, …) can read the board and act for you through
 `ds mcp --client <name>`, a stdio MCP server. List the client first; the name is the record of
-who had access:
+who had access. Both are yours or the Studio's: a squad role's `ds mcp --client`, `client add` and
+`client rotate` are refused, because a client answers for you (its Approve releases a unit that needs
+your approval):
 
 ```sh
 ~/.dev-studio/bin/ds mcp client add hermes              # answer, chat, ask, start and propose squads too
@@ -1413,7 +1415,8 @@ you** says why it needs you and offers **Approve** first: it approves the PR's c
 other answers stay as they were: **Done — I cleared the gates** is no approval, and **Send back to the Builder** sends it
 back. An approving GitHub review of that head counts too, from someone with write access (owner, member or
 collaborator) who did not open the PR; a bot's does not, and a later "changes requested" from the same person takes it
-back. A new push by the Builder needs a new approval; the loop's own merge of the base into the PR keeps it. An
+back. The approval belongs to the PR: another unit pointed at the same PR waits on it too. A new push by the Builder
+needs a new approval; the loop's own merge of the base into the PR (GitHub's merge commit on the approved head) keeps it. An
 auto-merge someone armed on such a PR is turned off until it is approved. No role can answer that question for you, and
 nothing takes the mark off a unit: a running hold is a different thing and does not stand in for it.
 

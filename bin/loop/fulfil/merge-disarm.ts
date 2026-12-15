@@ -8,7 +8,7 @@ import type { Exec, Fulfiller } from "../core/actuator.ts";
 import type { Action } from "../core/plugins.ts";
 import { payloadOf } from "../core/kinds.ts";
 import { headOf } from "../squad/pr-ready.ts";
-import { releaseOf, unitMark } from "../squad/approval.ts";
+import { approvalHolds } from "../squad/approval.ts";
 import { isRateLimit, resetWaitAt } from "../io/github-budget.ts";
 
 const retryS = () => { const v = Number(process.env.DS_LOOP_MERGE_RETRY_S); return Number.isFinite(v) && v > 0 ? v : 180; };
@@ -24,7 +24,7 @@ const mergeDisarm: Fulfiller = {
     const row = x.store.get("observed_prs", { project: a.project, ref: p.ref });
     const now = row ? headOf(row) : "";
     if (row?.state !== "OPEN" || (!!p.head && !!now && now !== p.head)) return true;
-    return !unitMark(x.store, a.project, p.topic, p.unit) || !!releaseOf(x.store, a.project, p.topic, p.unit, row, x.now);
+    return !approvalHolds(x.store, a.project, row, x.now, { topic: p.topic, slug: p.unit }).length;
   },
 
   async exec(a: Action, x: Exec) {

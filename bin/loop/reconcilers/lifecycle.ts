@@ -116,7 +116,7 @@ import { UPDATE_FAILED } from "../fulfil/update-branch.ts";
 import { debriefOn } from "../squad/archive-debrief.ts";
 import { runningHold } from "../squad/running-hold.ts";
 import { AFK_HOLD, mergeHolds } from "../squad/afk.ts";
-import { APPROVAL_GATE, APPROVAL_HOLD, APPROVE, releaseOf, rowMark } from "../squad/approval.ts";
+import { APPROVAL_GATE, APPROVAL_HOLD, APPROVE, approvalHolds } from "../squad/approval.ts";
 
 const MERGE_TRIES = 3;
 // U249: GitHub's own word on the PR: the observer's autoMergeRequest is null (key present, value null).
@@ -483,9 +483,10 @@ export function run(ctx: TickCtx): Action[] {
       const rk = { project, subject: `${topic}/${slug}`, kind: "lifecycle:required-wait" }, rwr = store.get("episodes", rk);
       const hk = { project, subject: `${topic}/${slug}`, kind: "lifecycle:finish-hold" }, hr = store.get("episodes", hk);
       if (!open || !pr) { end(row); end(mr); end(slr); end(nr); end(rwr); end(hr); continue; }
-      // feedback-fixes-plan U1: a unit marked for a person's approval (squad/approval.ts) waits on a release of the
-      // PR's head. Until then an auto-merge armed on it (before the mark, or by hand) is turned off, whatever else holds it.
-      const approval = !!rowMark(u) && !releaseOf(store, project, topic, slug, pr, t);
+      // feedback-fixes-plan U1: a PR that a unit marked for a person's approval records (squad/approval.ts) waits on a
+      // release of its head, whichever unit reaches it. Until then an auto-merge armed on it (before the mark, or by
+      // hand) is turned off, whatever else holds it.
+      const approval = approvalHolds(store, project, pr, t, { topic, slug }).length > 0;
       if (approval && autoOn(pr) && nwo) out.push(...disarm(store, project, topic, slug, pr, nwo, lead ?? null));
       if (waitingForRuling(u)) {
         end(row); end(mr); end(slr); end(nr); end(rwr); end(hr);
@@ -751,7 +752,7 @@ export function run(ctx: TickCtx): Action[] {
       // review-thread-gate-routing U3: the answered threads by where each waits (KTD3), computed once.
       const threads = threadGatesFor(store, project, topic, pr, t);
       // feedback-fixes-plan U1: a marked unit's PR asks for a person's approval of its head until one is given.
-      const mark = rowMark(u), needs = !!mark && !releaseOf(store, project, topic, slug, pr, t);
+      const holds = approvalHolds(store, project, pr, t, { topic, slug }), mark = holds[0]?.mark ?? null, needs = holds.length > 0;
       const ask = askState(pr, extraGates, expected, threads, needs), head = headOf(pr);
       // A new push withdraws the open question (the not-ready withdraw is in the U70 loop below).
       if (loopQ && qe?.episode_key && head) {

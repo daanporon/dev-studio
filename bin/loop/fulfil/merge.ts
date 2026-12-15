@@ -14,7 +14,7 @@
 import { alert, memberAt } from "../core/actuator.ts";
 import { headOf } from "../squad/pr-ready.ts";
 import { AFK_HOLD, holdWhy, mergeHolds } from "../squad/afk.ts";
-import { APPROVAL_HOLD, releaseOf, unitMark } from "../squad/approval.ts";
+import { APPROVAL_HOLD, approvalHolds } from "../squad/approval.ts";
 import { errOf, spawn } from "../io/orca.ts";
 import type { Exec, Fulfiller } from "../core/actuator.ts";
 import type { Action } from "../core/plugins.ts";
@@ -62,7 +62,7 @@ const merge: Fulfiller = {
 
   // The PR left the open state meanwhile (merged, closed, gone): nothing to arm. afk-merge-hold: nor while an AFK
   // decision that landed after the emit holds the unit (squad/afk.ts); the lifecycle sends it again after Keep.
-  // feedback-fixes-plan U1: nor while the unit, marked after the emit, waits on a person's approval of this head.
+  // feedback-fixes-plan U1: nor while a unit that records this PR, marked after the emit, waits on a person's approval of this head.
   stale(a: Action, x: Exec) {
     const p = payloadOf<"merge">(a).ref;
     if (!p) return false;
@@ -72,8 +72,8 @@ const merge: Fulfiller = {
     const { topic, unit } = payloadOf<"merge">(a);
     const holds = topic && unit ? mergeHolds(x.store, a.project, topic, unit) : [];
     if (holds.length) return `${AFK_HOLD}: ${holdWhy(holds)}`;
-    const mark = topic && unit ? unitMark(x.store, a.project, topic, unit) : null;
-    return mark && !releaseOf(x.store, a.project, topic!, unit!, row, x.now) ? `${APPROVAL_HOLD}: ${mark.why}` : false;
+    const wait = approvalHolds(x.store, a.project, row, x.now, topic && unit ? { topic, slug: unit } : undefined);
+    return wait.length ? `${APPROVAL_HOLD}: ${wait[0].mark.why}` : false;
   },
 
   async exec(a: Action, x: Exec) {
