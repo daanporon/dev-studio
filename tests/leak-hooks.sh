@@ -247,6 +247,46 @@ out="$(git -C "$W" push -q origin squad-quuxlistword:renamed 2>&1)"; rc=$?
 git --git-dir="$T/origin.git" update-ref refs/heads/old-quuxlistword refs/heads/renamed
 out="$(git -C "$W" push -q origin --delete old-quuxlistword 2>&1)"; rc=$?
 [ "$rc" = 0 ] && ! remote_has "$T/origin.git" old-quuxlistword && good || bad "deleting a badly named branch was refused (rc $rc): $out"
+# bin/README.md must be what the pushed commit's own `bin/ds help --markdown` prints (a stale one failed CI five
+# times in one week). A planted bin/ds.ts prints "# scripts" (or "# main" when DS_MAIN_URL is set, which the hook unsets).
+git -C "$W" checkout -q -b readme feat
+mkdir -p "$W/bin"
+printf '%s\n' 'const a = process.argv.slice(2).join(" ");' \
+  'if (a === "help --markdown") process.stdout.write(process.env.DS_MAIN_URL ? "# main\n" : "# scripts\n");' > "$W/bin/ds.ts"
+printf '# old scripts\n' > "$W/bin/README.md"
+git -C "$W" add bin && git -C "$W" commit -qm "bin with a stale readme" > /dev/null 2>&1 || bad "the bin commit was refused"
+if command -v bun > /dev/null; then
+  out="$(DS_MAIN_URL=http://127.0.0.1:9 git -C "$W" push -q origin readme 2>&1)"; rc=$?
+  [ "$rc" != 0 ] && ! remote_has "$T/origin.git" readme && good || bad "a push of a stale bin/README.md was not refused (rc $rc)"
+  grep -q 'bin/ds help --markdown > bin/README.md' <<< "$out" && grep -q 'pre-push: refused' <<< "$out" && good || bad "the stale refusal should print the fix: $out"
+  # A fixed README in the working tree only does not pass: the hook reads the commit.
+  printf '# scripts\n' > "$W/bin/README.md"
+  out="$(git -C "$W" push -q origin readme 2>&1)"; rc=$?
+  [ "$rc" != 0 ] && ! remote_has "$T/origin.git" readme && good || bad "a stale commit with a fixed working tree was pushed (rc $rc)"
+  # Committed, it goes through (and DS_MAIN_URL in the pusher's environment is not used).
+  git -C "$W" commit -qam "regenerate bin/README.md" > /dev/null 2>&1 || bad "the README fix commit was refused"
+  out="$(DS_MAIN_URL=http://127.0.0.1:9 git -C "$W" push -q origin readme 2>&1)"; rc=$?
+  [ "$rc" = 0 ] && remote_has "$T/origin.git" readme && good || bad "a push with a fixed bin/README.md was refused (rc $rc): $out"
+  # A stale new commit on top is refused again; deleting the branch sends nothing and passes.
+  printf '# older\n' > "$W/bin/README.md"; git -C "$W" commit -qam "stale again" > /dev/null 2>&1
+  out="$(git -C "$W" push -q origin readme 2>&1)"; rc=$?
+  [ "$rc" != 0 ] && grep -q 'bin/README.md' <<< "$out" && good || bad "a second stale push was not refused (rc $rc): $out"
+  out="$(git -C "$W" push -q origin --delete readme 2>&1)"; rc=$?
+  [ "$rc" = 0 ] && ! remote_has "$T/origin.git" readme && good || bad "deleting a branch was refused by the README check (rc $rc): $out"
+else
+  echo "  (bun missing: the stale README cases are skipped)"
+fi
+# No bun on the host: one warning line, and the push goes (CI still checks).
+if ! PATH=/usr/bin:/bin command -v bun > /dev/null; then
+  printf '# older\n' > "$W/bin/README.md"; git -C "$W" commit -qam "stale, no bun" > /dev/null 2>&1
+  out="$(PATH=/usr/bin:/bin git -C "$W" push -q origin readme 2>&1)"; rc=$?
+  [ "$rc" = 0 ] && remote_has "$T/origin.git" readme && good || bad "a push with no bun was refused (rc $rc): $out"
+  eq "no bun warns once" "$(grep -c 'bun is not installed' <<< "$out")" 1
+else
+  echo "  (bun is on the minimal PATH: the no-bun case is skipped)"
+fi
+git -C "$W" checkout -q -f feat
+
 # --- the other project behaves as before ---------------------------------------------------------------------
 echo "quuxlistword" > "$T/otherproj/w.txt"; git -C "$T/otherproj" add w.txt
 git -C "$T/otherproj" commit -qm "other" > /dev/null 2>&1 && good || bad "a commit there was refused: no hook should run there"

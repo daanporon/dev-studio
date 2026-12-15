@@ -40,6 +40,11 @@ refused one with `git branch -m`. The hooks are in `githooks/`, and the repo tur
 every Claude session in the repo run `githooks/setup.sh`, which sets the clone's `core.hooksPath` to `githooks`.
 To turn them on by hand, run `sh githooks/setup.sh`.
 
+A push also refuses a commit whose `bin/README.md` is out of date: the hook compares it with what that commit's own
+`bin/ds help --markdown` prints. Fix it with `bin/ds help --markdown > bin/README.md`, commit, and push again. It
+reads the commit, so an uncommitted fix does not pass. Without bun on the host it warns and lets the push go; CI
+still checks.
+
 The guard also checks each word of your own private list, one per line, in
 `~/.config/dev-studio/leak-words.txt` (or `$XDG_CONFIG_HOME/dev-studio/leak-words.txt`, or the file
 `DS_LEAK_WORDS` names). The list is never committed. With no list, every commit and push is refused.
