@@ -276,8 +276,11 @@ const epoch = (iso: unknown) => (typeof iso === "string" && iso ? Math.floor(Dat
 
 // --- the query -------------------------------------------------------------------------------
 
+// feedback-fixes-plan U1: each review names its author's type, their association with the repo and the commit
+// it reviewed, so an approval of a unit marked for a person's approval counts only from a person with write access on
+// the PR's head (squad/approval.ts githubApprover).
 const LIGHT = "number url title headRefName baseRefName isDraft state reviewDecision mergedAt updatedAt "
-  + "statusCheckRollup { state } reviews(last: 20) { nodes { state author { login } submittedAt body } }";
+  + "statusCheckRollup { state } reviews(last: 20) { nodes { state author { login __typename } authorAssociation commit { oid } submittedAt body } }";
 // U275: each thread also names where it is (path, line) and who opened it (first comment: author, url).
 // review-thread-gate-routing U1: and the thread's node id and the opener's type (a bot or a person).
 // review-comment-escalation-gap U1: and its last three comments, aliased (two unaliased `comments` with
@@ -289,8 +292,9 @@ const THREAD_NODE = "id isResolved isOutdated path line comments(first: 1) { nod
 // threads on 100 PRs was 50 of the ~52 points a repo's page cost.
 const THREAD_LIGHT = "isResolved isOutdated path line";
 const threadsSel = (first: number, node = THREAD_NODE) => `reviewThreads(first: ${first}) { totalCount pageInfo { hasNextPage endCursor } nodes { ${node} } }`;
-// A unit's PR: what pr_health asks, isRequired bound to the PR's own number.
-const full = (n: number) => `${LIGHT} files(first: 100) { nodes { path } } headRefOid mergeable mergeStateStatus autoMergeRequest { enabledAt } ${threadsSel(100)} `
+// A unit's PR: what pr_health asks, isRequired bound to the PR's own number; and who opened it (U1: their own
+// approval never counts).
+const full = (n: number) => `${LIGHT} author { login } files(first: 100) { nodes { path } } headRefOid mergeable mergeStateStatus autoMergeRequest { enabledAt } ${threadsSel(100)} `
   + `baseRef { rules(first: 50) { nodes { type parameters { ... on RequiredStatusChecksParameters { requiredStatusChecks { context } } } } } refUpdateRule { requiredStatusCheckContexts } } `
   + `commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes { __typename `
   + `... on CheckRun { name databaseId status conclusion isRequired(pullRequestNumber: ${n}) } `

@@ -116,11 +116,15 @@ import { UPDATE_FAILED } from "../fulfil/update-branch.ts";
 import { debriefOn } from "../squad/archive-debrief.ts";
 import { runningHold } from "../squad/running-hold.ts";
 import { AFK_HOLD, mergeHolds } from "../squad/afk.ts";
+import { APPROVAL_GATE, APPROVAL_HOLD, APPROVE, releaseOf, rowMark } from "../squad/approval.ts";
 
 const MERGE_TRIES = 3;
 // U249: GitHub's own word on the PR: the observer's autoMergeRequest is null (key present, value null).
 const autoOn = (pr: Row): boolean => { try { return (JSON.parse(String(pr.doc ?? "{}")) as Row).autoMergeRequest != null; } catch { return false; } };
 const noAuto = (pr: Row): boolean => { try { const d = JSON.parse(String(pr.doc ?? "{}")) as Row; return "autoMergeRequest" in d && d.autoMergeRequest == null; } catch { return false; } };
+
+// The gates a loop PR question was asked with (its entry's `gates`, U1); none on one asked before them.
+const gatesOf = (q: Row): unknown[] => { try { const g = (JSON.parse(String(q.doc)) as Row).gates; return Array.isArray(g) ? g : []; } catch { return []; } };
 
 export const num = (pr: unknown): number | null => { const m = String(pr ?? "").match(/(\d+)\/?$/); return m ? Number(m[1]) : null; };
 
@@ -263,19 +267,36 @@ function holdMerge(ctx: TickCtx, h: Hold): Action[] {
   return w.actions;
 }
 
+// feedback-fixes-plan U1: turn off the auto-merge armed on a PR whose unit waits on a person's approval
+// (fulfil/merge-disarm.ts). One action per head; one GitHub still shows armed when it read the PR after the action
+// settled goes out again as the next round, up to MERGE_TRIES rounds.
+function disarm(store: Store, project: string, topic: string, slug: string, pr: Row, nwo: string, lead: string | null): Action[] {
+  const ref = String(pr.ref), head = headOf(pr), base = `merge-disarm:${ref}|${head}`;
+  const claim = store.get("episodes", { project, subject: ref, kind: "action:merge-disarm" });
+  const ck = String(claim?.episode_key ?? ""), round = ck === base ? 1 : ck.startsWith(`${base}#r`) ? Number(ck.slice(base.length + 2)) || 0 : 0;
+  const settled = round > 0 && ["done", "dropped"].includes(String(claim!.state)) && Number(pr.observed_at ?? 0) > Number(claim!.observed_at ?? 0);
+  if (round > 0 && !(settled && round < MERGE_TRIES)) return [];
+  return [{ project, squad: topic, ...(lead ? { member: lead } : {}), subject: ref, kind: "merge-disarm", episode: round ? `${base}#r${round + 1}` : base,
+    payload: { n: Number(pr.pr), repo: nwo, ref, unit: slug, topic, head } }];
+}
+
 // U77: what a watched PR's Builder should hear. Null while nothing is news: a local-only squad, a PR
 // not read in full, a verdict that is only waiting (checks still running), or merged/closed. The key is
 // `pr-news|<head sha>|<verdict>|<reasons>`; on a blocked PR, U178's `fresh` decides whether it is news.
 // U182: a conflicting or behind PR is told to merge the base in (never rebase), the way the repo's
 // AGENTS.md says; only a project with `base_update rebase` keeps the rebase wording.
-function prNews(store: Store, project: string, pr: Row, u: Row, applies: boolean, sf: string, dflt: string | null): { key: string; text: string } | null {
+function prNews(store: Store, project: string, pr: Row, u: Row, applies: boolean, sf: string, dflt: string | null, approval = false): { key: string; text: string } | null {
   if (!applies || pr.detail !== "full" || (pr.verdict !== "blocked" && pr.verdict !== "ready")) return null;
   const doc = docOf(pr), list = blockingOf(pr), reasons = list.join(",");
   const failed = list.includes("checks-failing") ? failedChecks(doc, expectedChecks(store, project)) : [];
   // U214: the failed runs are in the key, so a repeat is a poke of its own, not a retry counted toward the cap.
   const digest = failed.length ? `|${createHash("sha1").update(failed.map((c) => `${c.name}#${c.run}`).sort().join(",")).digest("hex").slice(0, 8)}` : "";
   const key = `pr-news|${doc.headRefOid ?? ""}|${pr.verdict}|${reasons}${digest}`, slug = String(u.slug), head = `dev-studio loop: PR #${pr.pr} for your unit ${slug}`;
-  if (pr.verdict === "ready") return { key, text: `${head} is merge-ready (checks green, no open review threads, mergeable). Run: ~/.dev-studio/bin/role/finish-unit.sh ${sf} ${slug} — then stop at your prompt.` };
+  if (pr.verdict === "ready") {
+    // U1: a unit marked for a person's approval merges only once a person approved this head.
+    const person = approval ? ", but the unit needs a person's approval of this head before it merges: the PR waits on a person (the operator's Approve on the board, or an approval on GitHub from a person with write access), not on you" : "";
+    return { key, text: `${head} is merge-ready (checks green, no open review threads, mergeable)${person}. Run: ~/.dev-studio/bin/role/finish-unit.sh ${sf} ${slug} — then stop at your prompt.${approval ? " A new push asks the person again." : ""}` };
+  }
   const to: string[] = [];
   if (list.includes("checks-failing")) {
     const f = failed, lanes = failedLanes(doc, expectedChecks(store, project));
@@ -462,6 +483,10 @@ export function run(ctx: TickCtx): Action[] {
       const rk = { project, subject: `${topic}/${slug}`, kind: "lifecycle:required-wait" }, rwr = store.get("episodes", rk);
       const hk = { project, subject: `${topic}/${slug}`, kind: "lifecycle:finish-hold" }, hr = store.get("episodes", hk);
       if (!open || !pr) { end(row); end(mr); end(slr); end(nr); end(rwr); end(hr); continue; }
+      // feedback-fixes-plan U1: a unit marked for a person's approval (squad/approval.ts) waits on a release of the
+      // PR's head. Until then an auto-merge armed on it (before the mark, or by hand) is turned off, whatever else holds it.
+      const approval = !!rowMark(u) && !releaseOf(store, project, topic, slug, pr, t);
+      if (approval && autoOn(pr) && nwo) out.push(...disarm(store, project, topic, slug, pr, nwo, lead ?? null));
       if (waitingForRuling(u)) {
         end(row); end(mr); end(slr); end(nr); end(rwr); end(hr);
         continue;
@@ -592,7 +617,7 @@ export function run(ctx: TickCtx): Action[] {
       }
       // U77, after step 9's pr-stale poke (a Builder poked this tick hears the news at its next step if it is a working Claude, else once it is idle): one poke when the
       // PR turns ready, or (U178) when a blocked one shows a new head or a blocking reason not yet sent in this stretch.
-      const news = gateFailOnly || updating ? null : prNews(store, project, pr, u, u.status === "dispatched" && babysits && !!m && !!tree(bwt), stateFile(store, project, topic), dflt);
+      const news = gateFailOnly || updating ? null : prNews(store, project, pr, u, u.status === "dispatched" && babysits && !!m && !!tree(bwt), stateFile(store, project, topic), dflt, approval);
       const nrow = store.get("episodes", nk), told = toldOf(nrow, pr.since);
       const nowHeard = pr.verdict === "blocked" && told ? heard(store, project, pr) : null;
       // U214: a repeat (a failed check ran again) is not fresh news, so it keeps to the wait, an idle Builder and two a head.
@@ -625,9 +650,11 @@ export function run(ctx: TickCtx): Action[] {
       // Thinker has not settled (squad/afk.ts mergeHolds), gets neither the merge action nor the Lead's poke, and
       // nobody is poked about the hold: the operator's Keep (or the Thinker's settle) lets the next tick merge it.
       const afkHeld = ready && !held && mergeHolds(store, project, topic, slug).length > 0;
+      // U1: nor one whose unit waits on a person's approval of this head; the loop's PR question asks for it.
+      const approvalHeld = ready && !held && !afkHeld && approval;
       // GitHub re-reading mergeability is not the PR going unready: keep the episode (and a
       // merge-failed state) across the flap, as the pr-news episode does.
-      if (!ready || held || afkHeld) { if (!rereading) end(mr); }
+      if (!ready || held || afkHeld || approvalHeld) { if (!rereading) end(mr); }
       else if (lead) {
         const ref = String(pr.ref), head = headOf(pr), key = head ? `${ref}|${head}` : ref;
         const method = autoMerge(store, project);
@@ -645,8 +672,8 @@ export function run(ctx: TickCtx): Action[] {
           const send = (ep: string) => out.push({ project, squad: topic, member: lead, subject: ref, kind: "merge", episode: ep,
             payload: { n: pr.pr, repo: nwo, method, unit: slug, topic, base: dflt, ref, head, ep: key } });
           // afk-merge-hold: an action fulfil/merge.ts dropped for a hold that landed after the emit is never acted
-          // again under its own key, so the merge after Keep goes out as the next round.
-          const afkDropped = !!mine && mine.state === "dropped" && String(mine.result ?? "").startsWith(`stale: ${AFK_HOLD}`);
+          // again under its own key, so the merge after Keep (or U1: after the approval) goes out as the next round.
+          const afkDropped = !!mine && mine.state === "dropped" && [AFK_HOLD, APPROVAL_HOLD].some((h) => String(mine.result ?? "").startsWith(`stale: ${h}`));
           if (!claimed) {
             send(afkDropped ? `${base}#r${round + 1}` : base);
             if (!mr || mr.episode_key !== key) store.upsert("episodes", mk, { squad: topic, episode_key: key, count: 0, state: "merge-unclaimed", next_at: t + 2 * gap, source: "loop", started_at: t, observed_at: t, ended_at: null });
@@ -723,7 +750,9 @@ export function run(ctx: TickCtx): Action[] {
       const loopQ = openQs.find((q) => { try { return String((JSON.parse(String(q.doc)) as Row).asker) === "loop"; } catch { return false; } });
       // review-thread-gate-routing U3: the answered threads by where each waits (KTD3), computed once.
       const threads = threadGatesFor(store, project, topic, pr, t);
-      const ask = askState(pr, extraGates, expected, threads), head = headOf(pr);
+      // feedback-fixes-plan U1: a marked unit's PR asks for a person's approval of its head until one is given.
+      const mark = rowMark(u), needs = !!mark && !releaseOf(store, project, topic, slug, pr, t);
+      const ask = askState(pr, extraGates, expected, threads, needs), head = headOf(pr);
       // A new push withdraws the open question (the not-ready withdraw is in the U70 loop below).
       if (loopQ && qe?.episode_key && head) {
         const askedHead = String(qe.episode_key).split("|")[1] ?? "";
@@ -736,6 +765,19 @@ export function run(ctx: TickCtx): Action[] {
           }
           continue;
         }
+      }
+      // U1: the open question's Approve no longer matches the gate. One asked before the mark offers no Approve: it is
+      // withdrawn and asked again with it. One that asked for the approval a person since gave on GitHub is closed (an
+      // open loop question holds the merge); any gate left is asked again without Approve.
+      if (loopQ && needs !== gatesOf(loopQ).includes(APPROVAL_GATE)) {
+        const rest = needs ? "" : (ask?.gates ?? []).join(", ");
+        const msg = needs ? `PR #${pr.pr} now needs a person's approval; question withdrawn and asked again with Approve`
+          : `PR #${pr.pr}: a person approved head ${head.slice(0, 7)}; question closed${rest ? ` (still waits on: ${rest})` : ""}`;
+        if (answer(store, project, topic, String(loopQ.id), msg, "reality")) {
+          store.upsert("episodes", qk, { squad: topic, state: needs || rest ? "withdrawn" : "closed", source: "loop", observed_at: t });
+          if (s.status === "waiting-on-you" && !pending(store, project, topic).length) store.setIf("squads", Number(s.id), "status", "running", "waiting-on-you");
+        }
+        continue;
       }
       if (held) continue;
       if (ask) out.push(...threadSteps(ctx, { topic, slug, u, pr, bwt, lead, threads, route: !ask.blockers.length && builderFinished(u, bwt), ev }));
@@ -771,7 +813,8 @@ export function run(ctx: TickCtx): Action[] {
           out.push({ project, squad: topic, member: lead ?? bwt, subject: `${topic}/${slug}`, kind: "alert", episode: `pr-question-answer:${pr.pr}`,
             payload: { title: "PR answer without text", text: `The PR #${pr.pr} question (${topic}/${slug}) was answered in a terminal with no answer text, so the loop cannot tell Done from Send back; it follows the quiet-day path.` } });
         }
-        if (!isDoneAnswer(ans) && ans) {
+        // U1: an Approve typed in a terminal is no approval (only the board's or MCP's is) and nothing for the Builder.
+        if (!isDoneAnswer(ans) && ans && ans.trim() !== APPROVE) {
           const target = bwt && member(bwt) ? bwt : lead;
           if (target) {
             const w = wake(ctx, target, `dev-studio loop: the operator answered the PR #${pr.pr} question (${topic}/${slug}): ${ans} — act on it and stop at your prompt; the loop pokes you when the PR changes.`, "pr-question", `${pr.pr}|${head}|sent-back`);
@@ -812,14 +855,22 @@ export function run(ctx: TickCtx): Action[] {
       const threadGate = ask.gates.includes(answeredGate(threads.operator.length + threads.unread));
       const thinkerAsks = threads.operator.some((x) => x.why === "operator");
       const done = threadGate ? DONE_THREADS : DONE_GATES;
+      // U1: Approve is offered only while the approval gate stands; it releases this head alone.
+      const approve = ask.gates.includes(APPROVAL_GATE);
+      const choices = [
+        ...(approve ? [{ label: APPROVE, does: `you approve head ${head.slice(0, 7)} for merge (a later push by the Builder asks again); the loop merges once nothing else holds it` }] : []),
+        { label: done, does: approve ? "the loop reads the PR again and acts on it; this is no approval" : "the loop reads the PR again and acts on it" },
+        { label: "Send back to the Builder", does: "your words are poked to the unit's Builder" },
+      ];
       const entry: Row = {
-        id: `pr-${pr.pr}`, asker: "loop", blocking: true, pr: Number(pr.pr), unit: slug,
+        id: `pr-${pr.pr}`, asker: "loop", blocking: true, pr: Number(pr.pr), unit: slug, gates: ask.gates, head,
         title: `PR #${pr.pr} waits on: ${gates}`,
-        question: `PR #${pr.pr} (${topic}/${slug}) waits on: ${gates}${pr.url ? `\n${pr.url}` : ""}${threadGate ? answeredText(pr, threads) : ""}${note ? `\nLatest review: "${note}"` : ""}`,
-        options: [done, "Send back to the Builder"],
-        choices: [{ label: done, does: "the loop reads the PR again and acts on it" }, { label: "Send back to the Builder", does: "your words are poked to the unit's Builder" }],
+        question: `PR #${pr.pr} (${topic}/${slug}) waits on: ${gates}${pr.url ? `\n${pr.url}` : ""}${approve && mark ? `\nThis unit needs a person's approval before it merges: ${mark.why}` : ""}${threadGate ? answeredText(pr, threads) : ""}${note ? `\nLatest review: "${note}"` : ""}`,
+        options: choices.map((c) => c.label),
+        choices,
         suggestion: done, why: thinkerAsks ? "only human gates remain on this PR: the squad Thinker asks you to settle review threads it would not rule on"
-          : threadGate ? "only human gates remain on this PR: the Builder answered its open review threads, and only you may resolve them" : "only human gates remain on this PR",
+          : threadGate ? "only human gates remain on this PR: the Builder answered its open review threads, and only you may resolve them"
+          : approve ? "only human gates remain on this PR, and its unit needs a person's approval of the PR's head before it merges" : "only human gates remain on this PR",
         since: new Date(t * 1000).toISOString(),
         ...(lead ? { card_wt: lead } : {}),
       };

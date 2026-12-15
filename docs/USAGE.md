@@ -1404,6 +1404,19 @@ Each project ships via `ce-pipeline` (default), `no-mistakes`, `direct-PR`, or
 [<mode>]`. See `conventions/ship-modes.md` — and [`settings.md`](settings.md)
 for where the mode lives.
 
+### A unit that needs your approval
+
+A unit whose plan line ends with `Merge: person` (the Thinker adds it when the project's rules want a person to approve
+the change), or that its Lead marked with `squad-state.sh <state> set-unit-approval <slug> --why "<text>"`, is never
+merged by the loop on its own, with `auto_merge` on or off. Once its PR is ready, the loop's PR question under **Needs
+you** says why it needs you and offers **Approve** first: it approves the PR's current head and the loop merges it. The
+other answers stay as they were: **Done — I cleared the gates** is no approval, and **Send back to the Builder** sends it
+back. An approving GitHub review of that head counts too, from someone with write access (owner, member or
+collaborator) who did not open the PR; a bot's does not, and a later "changes requested" from the same person takes it
+back. A new push by the Builder needs a new approval; the loop's own merge of the base into the PR keeps it. An
+auto-merge someone armed on such a PR is turned off until it is approved. No role can answer that question for you, and
+nothing takes the mark off a unit: a running hold is a different thing and does not stand in for it.
+
 ## Accounts
 
 dev-studio keeps **one account list for the whole host**, for every agent, in loop.db. Every project picks

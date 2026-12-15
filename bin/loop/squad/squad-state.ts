@@ -35,6 +35,7 @@ import { fileProjectProposal, proposalTarget } from "./project-proposals.ts";
 import { PlanLineError, UNIT_LINE, leadingTicket, linksProblem, parsePlanLine, slugHasTicket, unitParts, type PlanUnit, type UnitText } from "./plan-lines.ts";
 import { limit } from "../settings/limits.ts";
 import { holdOf, prRef } from "./running-hold.ts";
+import { approvalOf } from "./approval.ts";
 import { type MemberId, parseMember, whoAmI } from "../core/whoami.ts";
 import { RISKS, afkSpell, recordDecision } from "./afk.ts";
 
@@ -76,6 +77,7 @@ const USAGE = `usage: squad-state.sh <file> <command> [args]
   set-unit-tier    <slug> <standard|hard>    (standard -> hard also marks it escalated)
   ready-units         (planned, non-held units whose deps and ext deps are all satisfied and not waiting — dispatchable now; a dep on a cancelled unit counts when its work landed elsewhere, see cancel-unit)
   set-unit-hold    <slug> on|off [--why <text>] [--pr <owner/repo#n>]    (on requires a reason; a planned unit is frozen, a dispatched one waits on something outside the squad and gets no pokes until off, or until --pr merges; off releases only a reasoned hold)
+  set-unit-approval <slug> --why <text>    (its PR merges only once a person approved its head: the operator's Approve on the board, or a GitHub approval from a person with write access; never taken off)
   set-unit-urgent  <slug> on|off [--why <text>]    (on marks a planned or dispatched unit urgent — its Builder starts next, even at max_builders; refused on done or cancelled; off releases it)
   set-unit-wait    <slug> <epoch>    (no account/model free: hold the unit until then; "" clears)
   set-unit-status  <slug> <planned|dispatched|done> [builder_worktree_id] [--no-pr]   (refuses done/dispatched on a cancelled unit — set it planned to revive it, which clears the cancel fields; refuses done without a recorded PR unless --no-pr, and on the loop's store refuses done while the recorded PR is not observed MERGED — the loop marks it done on the merge)
@@ -543,6 +545,8 @@ function registerPlan(st: Doc, planText: string, P: string, ticketFor: string | 
         nu.hold = false; delete nu.hold_reason; delete nu.revalidated; released.push(`note: released the "${REVALIDATE_WHY}" hold on ${interp(p.slug)} (${P} approved again)`);
       }
     }
+    // feedback-fixes-plan U1: `Merge: person` marks the unit; a re-run never clears a mark (squad/approval.ts).
+    if (p.person && !approvalOf(nu)) nu.merge_approval = { why: `Merge: person in ${basename(P)}`, by: "plan", at: nowDate() };
     return { p, old, nu, status: old === null ? "added" : p.how === "adopted" ? "adopted" : eq(old, nu) ? "unchanged" : "updated" };
   });
   const repl = new Map(out.filter((o) => o.p.idx !== null).map((o) => [o.p.idx as number, o.nu]));
@@ -604,6 +608,16 @@ function callerMember(topic: string, b: ReturnType<typeof backend>): MemberId | 
     return path && (here === path || here.startsWith(`${path}/`));
   });
   return m ? { project: "", squad: topic, role: String(m.role), suffix: String(m.suffix ?? "") } : null;
+}
+
+// feedback-fixes-plan U1: the loop's PR question (`pr-<n>`) is the operator's: its Approve releases a unit
+// marked for a person's approval, and a role closing it would take the question off the board. The Studio and the
+// operator (no role) still may.
+function refusePrResolve(file: string, id: string, b: ReturnType<typeof backend>): void {
+  if (!/^pr-\d+$/.test(id)) return;
+  const who = callerMember(basename(file, ".json"), b);
+  if (!who || who.role === "studio") return;
+  die(1, `squad-state: resolve-question: '${id}' is the loop's PR question — only the operator answers it on the board, so it stays open (you are the ${who.role} of ${who.squad}).`);
 }
 
 function refusePlanResolve(file: string, id: string, b: ReturnType<typeof backend>): void {
@@ -978,6 +992,24 @@ function main(argv: string[]): void {
           for (const m of unitWishes(b.store, b.project, b.topic, String(u.slug))) withdraw(b.store, m, "held", "set-unit-hold", why);
       });
     }
+    case "set-unit-approval": {
+      // feedback-fixes-plan U1: the unit's PR merges only once a person approved its head (squad/approval.ts).
+      // A mark is never taken off: there is no off form, and a re-run of register-plan keeps it.
+      need(1);
+      let why = "";
+      for (let i = 1; i < a.length; i++) {
+        if (a[i] === "--why") why = value(i++, "squad-state: set-unit-approval: --why needs text");
+        else usage();
+      }
+      if (!why.trim()) die(2, "squad-state: set-unit-approval requires --why <text>");
+      const who = callerMember(basename(file, ".json"), b);
+      return set((d) => {
+        const u = firstUnit(unitsOf(d), a[0]);
+        if (!u) die(1, `squad-state: unit '${a[0]}' not found`);
+        if (approvalOf(u)) die(0);
+        units(d, (x) => ({ ...x, merge_approval: { why, by: who ? `${who.role}${who.suffix ? `-${who.suffix}` : ""}` : "operator", at: nowDate() } }));
+      });
+    }
     case "set-unit-urgent": {
       // A unit the operator needs first (U168): its Builder ranks ahead of every non-urgent
       // candidate and starts even at max_builders. Lives on the unit like hold, doc-only (no
@@ -1326,6 +1358,7 @@ function main(argv: string[]): void {
         }
       }
       if (id.startsWith("plan-")) refusePlanResolve(file, id, b);
+      refusePrResolve(file, id, b);
       // The last answer also ends waiting-on-you (set by ask-operator.sh).
       const { wt, left } = b.update((d) => dropEntry(d, id), { id, text, via });
       // Answered: clear the asker's "NEEDS YOU" card note (set by ask-operator.sh) unless another open

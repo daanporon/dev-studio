@@ -19,6 +19,11 @@ import { headOf } from "./pr-ready.ts";
 export type Gate = { ok: boolean; why: "finished" | "carried" | "new-work" | "no-finish"; head: string; msg: number };
 export const FINISH_HEAD = "lifecycle:finish-head";
 
+/** The loop merged the base into PR `n` at head `was` on GitHub (fulfil/update-branch.ts): its own update, not a push. */
+export const baseUpdated = (store: Store, project: string, n: number, was: string): boolean =>
+  !!store.db.query(`SELECT 1 FROM events WHERE kind = 'pr_branch_updated' AND project = ?
+      AND json_extract(payload, '$.pr') = ? AND json_extract(payload, '$.head') = ?`).get(project, n, was);
+
 /** The newest message to this Builder that is work: not the loop's own, not its own. 0 when none. */
 export function workMark(store: Store, project: string, squad: string, suffix: string): number {
   const r = store.db.query(`SELECT MAX(id) AS id FROM messages WHERE project = ? AND squad = ? AND to_role = 'builder' AND to_suffix = ?
@@ -50,8 +55,7 @@ export function finishGate(store: Store, project: string, topic: string, slug: s
     return judge(mine.mark, "finished");
   }
   if (was === head) return judge(wasMark, "carried");
-  if (was && pr.pr != null && store.db.query(`SELECT 1 FROM events WHERE kind = 'pr_branch_updated' AND project = ?
-      AND json_extract(payload, '$.pr') = ? AND json_extract(payload, '$.head') = ?`).get(project, Number(pr.pr), was)) {
+  if (was && pr.pr != null && baseUpdated(store, project, Number(pr.pr), was)) {
     keep(head, wasMark);
     return judge(wasMark, "carried");
   }
