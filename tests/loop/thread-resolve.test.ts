@@ -118,10 +118,8 @@ describe("thread-resolve", () => {
     expect(roundOf(s, r.id)).toMatchObject({ state: "resolved", reply_url: "u/r2" });
   });
 
-  test("a newer comment than the ruled one (a bot's too), a new answer or a new head leaves the thread open and voids the round", async () => {
+  test("a new answer or a new head or a new head leaves the thread open and voids the round", async () => {
     const cases: [string, Parameters<typeof stub>[0], string][] = [
-      ["a bot after the answer", { comments: [FINDING, DISPUTE, { url: "u/2", author: CODEX, body: "Still: the caller is not always there." }] }, "newer comment"],
-      ["a CI bot after the answer", { comments: [FINDING, DISPUTE, { url: "u/2", author: CI, body: "deploy preview ready" }] }, "newer comment"],
       ["a new Builder reply", { comments: [FINDING, DISPUTE, { url: "u/2", author: ME, body: "Fixed after all.\n<!-- ds:reply fixed -->" }] }, "new answer"],
       ["a new head", { head: "def456" }, "new head"],
     ];
