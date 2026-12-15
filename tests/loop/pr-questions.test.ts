@@ -615,7 +615,7 @@ describe("the Thinker rules on answered bot threads (review-thread-gate-routing 
     expect(String(entry(openQs(s)[0]).question)).toContain("(the Builder did not answer the Thinker's reject)");
   });
 
-  test("a bot comment after the reply voids the round and routes the thread again", async () => {
+  test("a bot comment after the reply keeps the round: the Builder's answer is still the thread's answer", async () => {
     const { s } = squad([THINKER]);
     observe(s, [BOTS[0]]);
     const l = loop(s);
@@ -623,8 +623,8 @@ describe("the Thinker rules on answered bot threads (review-thread-gate-routing 
     observe(s, [{ ...BOTS[0], rebuttal: true }]);
     await l.tick(T + 10);
     expect(roundsOf(s, "T1").map((r) => [r.round, r.state, r.last_url])).toEqual([
-      [1, "void", "https://github.com/o/r/pull/7#discussion_r200"], [2, "routed", "https://github.com/o/r/pull/7#discussion_r400"]]);
-    expect(batches(s).map((m) => m.key)).toEqual(["threads:o/r#7:T1@1", "threads:o/r#7:T1@2"]);
+      [1, "routed", "https://github.com/o/r/pull/7#discussion_r200"]]);
+    expect(batches(s).map((m) => m.key)).toEqual(["threads:o/r#7:T1@1"]);
   });
 
   test.each([["thinker_threads off", true], ["no Thinker in the squad", false]])("%s: the loop asks the operator at once", async (_, withThinker) => {
