@@ -99,10 +99,15 @@ export async function startLinkServer(opts: { root?: string; binds: string; port
     store.db.run("UPDATE hosts SET last_seen_at = ?, link_version = ?, up_migration = ?, code_rev = ?, env = ?, unreachable_since = NULL WHERE name = ?",
       [at, String(f.link_version ?? ""), String(f.up_migration ?? "") || null, String(f.code_rev ?? "") || null, reportedEnv(f.env), name]);
     // U15: the host fenced itself while the link was down (its push and close are done): main fences it too, now.
+    // A time main already cleared (`host.return` keeps the newest in fence_cleared_at) is not a new fence: the host
+    // reports it again until its own link is up, and a second fence under a done `host.return` episode never clears.
     const fenced = Number(f.fenced_at);
     if (Number.isInteger(fenced) && fenced > 0 && fenced <= at + 60) {
-      store.db.run("UPDATE hosts SET fenced_at = COALESCE(fenced_at, ?) WHERE name = ?", [fenced, name]);
-      fact("host_reported_fence", { name, fenced_at: fenced });
+      const cleared = Number(store.get("hosts", { name })?.fence_cleared_at ?? 0);
+      if (fenced > cleared) {
+        store.db.run("UPDATE hosts SET fenced_at = COALESCE(fenced_at, ?) WHERE name = ?", [fenced, name]);
+        fact("host_reported_fence", { name, fenced_at: fenced });
+      } else fact("host_fence_report_ignored", { name, fenced_at: fenced, cleared_at: cleared });
     }
     ws.data.phase = "up";
     ws.data.peer = new Peer((fr) => sendTo(ws, fr), channels, { host: name, end: "main", root, store }, "m", frameLog((l) => console.error(`${name}: ${l}`)));

@@ -19,7 +19,7 @@ import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
 import { Loop } from "../../bin/loop/core/tick.ts";
 import { git } from "../../bin/loop/io/worktrees.ts";
 import { runHere, type HostJob, type Send } from "../../bin/link/host-jobs.ts";
-import { accept, ensureHostKey, requestJoin, pinMainKey } from "../../bin/link/host-keys.ts";
+import { accept, ensureHostKey, hostLine, requestJoin, pinMainKey } from "../../bin/link/host-keys.ts";
 import { LinkClient } from "../../bin/link/client.ts";
 import { startLinkServer, type LinkServer } from "../../bin/link/server.ts";
 import { fenceDueAt, hostFence } from "../../bin/loop/reconcilers/host-fence.ts";
@@ -269,6 +269,52 @@ describe("after a main restart, or when the host fenced itself", () => {
     for (let i = 0; i < 40; i++) { try { await again.start(); break; } catch { await Bun.sleep(50); } }
     expect(store.get("hosts", { name: HOST })!.fenced_at).toBeNull();
   }, 30_000);
+
+  test("a fence time main already cleared is ignored when the host reports it again; a newer one fences and clears again", async () => {
+    process.env.DS_LINK_PING_MS = "150"; process.env.DS_LINK_DEAD_MS = "600";
+    const root = temp("zzrequeue-repeat-"), store = open(root); stores.push(store);
+    const srv = await startLinkServer({ root, store, binds: "127.0.0.1", port: 0 }); servers.push(srv);
+    const sroot = temp("zzrequeue-repeat-side-"), k = ensureHostKey(sroot);
+    expect(requestJoin(store, { name: HOST, public_key: k.publicKey }).ok).toBe(true);
+    expect(accept(store, HOST).ok).toBe(true);
+    pinMainKey(sroot, srv.mainKey.publicKey);
+    const connect = async (fencedAt: number) => {
+      const c = new LinkClient({ main: `ws://127.0.0.1:${srv.port}`, root: sroot, name: HOST, fenced: () => fencedAt }); clients.push(c);
+      for (let i = 0; i < 40; i++) { try { await c.start(); break; } catch { await Bun.sleep(50); } }
+      c.stop();
+    };
+    const count = (kind: string) => (store.db.query("SELECT COUNT(*) AS n FROM events WHERE kind = ?").get(kind) as { n: number }).n;
+    const T = Math.floor(Date.now() / 1000) - 100;
+    await connect(T);
+    expect(Number(store.get("hosts", { name: HOST })!.fenced_at)).toBe(T);
+    // host.return (fulfil/host-fence.ts) clears the fence and keeps T as the newest time cleared.
+    store.db.run("UPDATE hosts SET fence_cleared_at = MAX(COALESCE(fence_cleared_at, 0), ?), fenced_at = NULL WHERE name = ?", [T, HOST]);
+    await connect(T);
+    expect(store.get("hosts", { name: HOST })!.fenced_at).toBeNull();
+    expect(count("host_reported_fence")).toBe(1);
+    expect(count("host_fence_report_ignored")).toBe(1);
+    expect(JSON.parse(String((store.db.query("SELECT payload FROM events WHERE kind = 'host_fence_report_ignored'").get() as { payload: string }).payload)))
+      .toEqual({ name: HOST, fenced_at: T, cleared_at: T });
+    await connect(T + 50);
+    expect(Number(store.get("hosts", { name: HOST })!.fenced_at)).toBe(T + 50);
+    expect(count("host_reported_fence")).toBe(2);
+  }, 30_000);
+
+  test("host.return keeps the fence time it cleared in fence_cleared_at", async () => {
+    const r = await rig();
+    await onSide(r);
+    const at = r.now() - 100;
+    r.s.db.run("UPDATE hosts SET fenced_at = ?, last_seen_at = ? WHERE name = ?", [at, r.now(), HOST]);
+    await r.tick(2);
+    expect(r.s.get("hosts", { name: HOST })!.fenced_at).toBeNull();
+    expect(Number(r.s.get("hosts", { name: HOST })!.fence_cleared_at)).toBe(at);
+  }, 30_000);
+
+  test("ds host list names a fenced host", () => {
+    const base = { name: HOST, status: "accepted", fingerprint: "ab", seats: 2, drain: 0, last_seen_at: 1000 };
+    expect(hostLine({ ...base, fenced_at: null }, 1100)).not.toContain("fenced");
+    expect(hostLine({ ...base, fenced_at: 1000 }, 1100)).toContain("fenced 100s");
+  });
 
   test("a reported fence requeues the host's members even while it is online", async () => {
     const r = await rig();

@@ -42,7 +42,8 @@ const hostFence: Fulfiller = {
     }
     if (failed.length) return { retry: `closing terminals on ${host}: ${failed.join("; ").slice(0, 400)}` };
     const was = store.get("hosts", { name: host }) as Row;
-    store.db.run("UPDATE hosts SET fenced_at = NULL WHERE name = ?", [host]);
+    // The newest fence time cleared stays on the row: the link server ignores a report that is not newer.
+    store.db.run("UPDATE hosts SET fence_cleared_at = MAX(COALESCE(fence_cleared_at, 0), ?), fenced_at = NULL WHERE name = ?", [Number(was.fenced_at ?? 0), host]);
     store.fact("host_returned", [], { payload: { name: host, fenced_at: Number(was.fenced_at ?? 0) } });
     return { done: true };
   },
