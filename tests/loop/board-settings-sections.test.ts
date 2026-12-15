@@ -1,8 +1,12 @@
 // board-settings-sections.test.ts — settings-screen-layout-redesign U2: one page per settings group, one Save bar for
 // all of them, and a question before unsaved edits are left behind. The real page runs in happy-dom.
-import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { afterAll, expect, test } from "bun:test";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { limitsJson } from "../../bin/board/board-data.ts";
+import { importConfig } from "../../bin/loop/db/import-config.ts";
+import { open as openStore } from "../../bin/loop/core/store.ts";
 import { mount, until } from "./board-mount";
 
 const ROOT = join(import.meta.dir, "..", "..");
@@ -455,3 +459,24 @@ run("on a herdr project the Notifications page has no Orca line, and General no 
   await until(() => p.title() === "General");
   expect(p.$("#set-notify")).toBeNull();
 }, { hash: "#settings/notifications", api: NOTIFY_API, backend: "herdr" });
+// sound-message-settings U2: herdr_sound is an on/off dropdown, not a free text box. Its row comes from the real
+// limitsJson over the repo's conventions, so the test fails when the key leaves the picker's on|off list.
+const temps: string[] = [];
+afterAll(() => { for (const d of temps) rmSync(d, { recursive: true, force: true }); });
+function realLimitRow(key: string) {
+  const d = mkdtempSync(join(tmpdir(), "setsec-")); temps.push(d);
+  const state = join(d, "state"), conv = join(d, "conv");
+  mkdirSync(join(state, "p", "squads"), { recursive: true });
+  cpSync(join(ROOT, "conventions"), conv, { recursive: true });
+  importConfig(openStore(state), state, conv);
+  return (limitsJson("p", state)!.limits as any[]).find((l) => l.key === key);
+}
+const SOUND = realLimitRow("herdr_sound");
+test("limitsJson: herdr_sound offers on and off", () => expect(SOUND).toMatchObject({ value: "on", allowed: ["on", "off"] }));
+run("the Notifications page shows herdr_sound as a select with on and off", async (p) => {
+  await until(() => p.all("#settings table.lim tbody tr").length > 0);
+  expect(p.$('#settings table.lim input[aria-label="herdr_sound"]')).toBeNull();
+  const sel = p.$('#settings table.lim select[aria-label="herdr_sound"]');
+  expect([...sel.querySelectorAll("option")].map((o: any) => o.textContent)).toEqual(["on", "off"]);
+  expect(sel.value).toBe("on");
+}, { hash: "#settings/notifications", api: { ...NOTIFY_API, limits: [...LIMITS, { ...SOUND, group: "Notifications" }] }, backend: "herdr" });
