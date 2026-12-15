@@ -211,7 +211,7 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 .sk-table .lock{color:var(--mut);font-size:11px} .sk-table .new{color:var(--amber,#b7791f);font-size:11px;margin-left:4px} .sk-table .ed{box-shadow:inset 3px 0 var(--amber,#b7791f)}
 .sk-top{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:2px 0 6px 18px;font-size:12px;color:var(--mut)}
 @media (max-width:600px){.sk-table{grid-template-columns:minmax(0,1fr) 120px} .sk-table .ds{display:none}}
-.rt-save{position:sticky;bottom:-16px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:12px -16px 0;padding:10px 16px;background:var(--panel2);border-top:1px solid var(--line);font-size:13px;z-index:2} .rt-save .btn{margin-left:auto;min-height:36px}
+.rt-save{position:sticky;bottom:calc(-1 * max(16px,env(safe-area-inset-bottom)));display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:12px -16px 0;padding:10px 16px;background:var(--panel2);border-top:1px solid var(--line);font-size:13px;z-index:2} .rt-save .btn{margin-left:auto;min-height:36px}
 @media (max-width:600px){.role-head{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"n a" "s s" "p p"} .role-head>.role-name{grid-area:n} .role-head>.role-act{grid-area:a} .role-head>.sp{grid-area:s} .role-head>.role-sum{grid-area:p;white-space:normal}
  .steps{grid-template-columns:20px minmax(0,1fr) minmax(0,1fr);padding-left:0} .steps .hd{display:none} .step{display:grid;grid-column:1/-1;grid-template-columns:20px minmax(0,1fr) minmax(0,1fr);gap:4px 8px;padding:4px 0} .step .n{grid-column:1;grid-row:1/4} .step .pick>select:first-child,.step .model-free{grid-column:2/4} .step select[title=effort]{grid-column:2} .step select[title="account plan"]{grid-column:3} .steps .acts{grid-column:2/4;justify-content:flex-start}}
 /* Accounts: Settings → Accounts' tables and the pending-login blocks (also on the board's own Add flow). Each pane's
@@ -555,7 +555,7 @@ html:has(.modal) .modal,html:has(.modal) .toast{visibility:visible}
 .srow-ctl>.lim-multi,.srow-ctl>.set-note{flex:1 1 100%} .lim-multi label{display:flex;align-items:center;gap:6px;min-height:44px}
 .pane-tab{min-height:44px} .scope-warn select{min-height:44px}
 .roles-tab select,.steps select,.model-free input,.sk-table select{min-height:44px}
-.rt-save{bottom:0;margin:12px -12px 0;padding:10px 12px max(10px,env(safe-area-inset-bottom));flex-wrap:wrap}
+.rt-save{margin:12px -12px 0;padding:10px 12px max(10px,env(safe-area-inset-bottom));flex-wrap:wrap}
 .mbox .btn,.mbox button:not(.mclose),.mbox .opt,.mbox a.btn,.set-tab,.role-name{min-height:44px;min-width:44px}
 .chat-row{gap:10px} .chat-round{font-size:15px} .chat-round::after{inset:-5px} .chat-send{font-size:17px} :is(.chat-attach,.chat-scrtog) svg{width:18px;height:18px} .mbox .chat-card .chat-round{width:34px;height:34px;min-width:34px;min-height:34px} /* the 44px tap target is the ::after, not the drawn circle */
 .mbox .opt{width:100%} .mbox .link-chip,.mbox .chip-btn{min-height:44px;display:inline-flex;align-items:center}
