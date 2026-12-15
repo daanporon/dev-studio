@@ -79,6 +79,15 @@ const HUB = new Set(["lead", "thinker", "studio"]);
 const parse = (s: unknown): Row => { try { const o = JSON.parse(String(s ?? "")); return o && typeof o === "object" ? o : {}; } catch { return {}; } };
 
 // The result a request was last queued with, {} when none.
+// Usage-limit kinds only: pool, gone, disabled, credits and login keep the ready check's own path.
+const LIMIT_KINDS = new Set(["dialog", "notice", "weekly", "usage"]);
+// "HH:MM" of the end of the member's open usage-limit episode, else null.
+function limitHold(store: Store, project: string, wt: string, now: number): string | null {
+  const ep = store.get("episodes", { project, subject: wt, kind: "limited" });
+  if (!ep || !LIMIT_KINDS.has(String(ep.state)) || Number(ep.ended_at ?? 0) <= now) return null;
+  const d = new Date(Number(ep.ended_at) * 1000);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
 const queued = (r: Row | null): Row => { const o = parse(r?.result); return o.state === "queued" ? o : {}; };
 
 // `since` (exec only): when the member's own readiness started to be waited on. A chat held back by
@@ -248,6 +257,14 @@ const chat: Fulfiller = {
     // Before the ready check: a member sitting in Claude's limit menu is never ready, and only a running squad's
     // member is moved off the limited account.
     if (m && a.squad) reopenOnChat(store, a.project, a.squad, m.role, now);
+    // A member at its usage limit cannot answer: the chat waits for the limit to end, and chat_queue_min starts after it.
+    const resets = m ? limitHold(store, a.project, wt, now) : null;
+    if (resets) {
+      const why = `waiting for the usage limit (resets ${resets})`;
+      const r = store.get("requests", { id });
+      if (queued(r).why !== why || queued(r).since != null) store.upsert("requests", { id }, { result: JSON.stringify({ state: "queued", why }) });
+      return { wait: `queued: ${why}` };
+    }
     // Screen noise alone never holds a chat to a Claude member (memberReady's screenNoise); other agents keep the quiet window.
     // Send now (U4): the operator asked to skip the quiet windows only; the screen read, the prompt, picker and earlier-request checks stay.
     // Add to turn: only a Claude member on Orca; anyone else waits as for a plain chat, and the why says so.

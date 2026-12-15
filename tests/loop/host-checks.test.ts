@@ -195,6 +195,19 @@ describe("runChecks", () => {
     expect(asked.sort()).toEqual(["https://github.com/acme/widgets.git", "https://github.com/example/gadgets.git"]);
   });
 
+  test("a side host reads the repos main names, never the stale projects of its own loop.db", async () => {
+    const s = open(temp()); stores.push(s);
+    s.db.run("INSERT INTO projects (label, owner, name, observed_at) VALUES ('old', 'stale', 'oldrepo', 1)");
+    const asked: string[] = [];
+    const run: Run = async (cmd) => { if (cmd[1] === "ls-remote") asked.push(cmd[2]!); return { rc: 0, out: "", err: "" }; };
+    await runChecks(s, { side: true, deps: deps({ run }), roots: [], repos: ["https://github.com/acme/fresh.git"] });
+    expect(asked).toEqual(["https://github.com/acme/fresh.git"]);
+    asked.length = 0;
+    const r = await runChecks(s, { side: true, deps: deps({ run }), roots: [] });
+    expect(asked).toEqual([]);
+    expect(r.find((c) => c.check === "repo access")?.status).toBe("pass");
+  });
+
   test("a check that does not answer within the cap is one failed line, the rest still answer", async () => {
     const s = open(temp()); stores.push(s);
     const d = deps({ have: ["git", "bun", "jq", "gh", "crontab"], run: () => new Promise(() => {}) });

@@ -23,6 +23,25 @@ PROOF_CASE=base-ref PROOF_BASE_REF=trunk proof_run trunk; rc=$?
 check "a ref tip resolves a moved requested base" "0" "$rc"
 PROOF_CASE=base-ref PROOF_BASE_REF=feature proof_run trunk; rc=$?
 check "a ref resolving to the wrong commit refuses" "4" "$rc"
+# U10 (feedback 127): after origin/main is merged into the unit branch, a review that scoped from the branch's old fork point is accepted;
+# any other ancestor (a unit commit in the middle, HEAD) and a non-ancestor still refuse.
+oldfork="$(gp merge-base trunk HEAD)"
+gp checkout -q -b merged-main
+echo unit2 >> "$RP/file"; gp commit -q -am unit2
+gp merge -q --no-edit trunk
+echo unit3 >> "$RP/file"; gp commit -q -am unit3
+mid="$(gp rev-parse HEAD~2)"
+rm -f "$PF" "$PB"
+PROOF_CASE=base-ref PROOF_BASE_REF="$oldfork" proof_run trunk; rc=$?
+check "U10: the old fork point after a main merge writes a receipt" "0" "$rc"
+PROOF_CASE=base-ref PROOF_BASE_REF="$mid" proof_run trunk; rc=$?
+check "U10: a unit commit in the middle is not the base" "4" "$rc"
+PROOF_CASE=base-ref PROOF_BASE_REF="$(gp rev-parse trunk)" proof_run trunk; rc=$?
+check "U10: the requested base itself still writes a receipt" "0" "$rc"
+PROOF_CASE=base-ref PROOF_BASE_REF="$(gp rev-parse HEAD)" proof_run trunk; rc=$?
+check "U10: HEAD is not the base" "4" "$rc"
+gp checkout -q feature; gp branch -q -D merged-main
+rm -f "$PF" "$PB"
 # The skill's annotated form "<sha> (merge-base of HEAD and trunk)" (the U144 run) is the sha alone.
 mbase="$(gp merge-base trunk HEAD)"
 PROOF_CASE=base-ref PROOF_BASE_REF="$mbase" PROOF_BASE_NOTE=" (merge-base of HEAD and trunk)" proof_run trunk; rc=$?

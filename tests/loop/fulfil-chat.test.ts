@@ -177,6 +177,58 @@ describe("chat fulfiller", () => {
     expect(alerts(s).length).toBe(1);
   });
 
+  describe("a usage limit holds the chat (role-limit-restart U3)", () => {
+    const limited = (s: Store, until: number, state = "dialog") =>
+      s.upsert("episodes", { project: "fx", subject: B, kind: "limited" }, { squad: "demo", started_at: T - 60, ended_at: until, count: 1, state, episode_key: "claude/acct-a|limit", source: "loop", observed_at: T });
+    const hhmm = (at: number) => { const d = new Date(at * 1000); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+
+    test("is queued with the reset in its why and not typed", async () => {
+      const s = imported(), { orca, tick } = rig(s);
+      idleAt(s, B, T); limited(s, T + 3600);
+      const id = chat(s, "carry on");
+      await tick(T);
+      expect(result(s, id)).toEqual({ state: "queued", why: `waiting for the usage limit (resets ${hhmm(T + 3600)})` });
+      expect(typed(orca)).toEqual([]);
+    });
+
+    test("stays queued past chat_queue_min while the limit holds, then is typed after it ends with a fresh clock", async () => {
+      const s = imported(), { orca, tick } = rig(s);
+      limited(s, T + 3 * 3600, "weekly");
+      const id = chat(s, "carry on");
+      idleAt(s, B, T); await tick(T);
+      idleAt(s, B, T + 3000); await tick(T + 3000);
+      expect(req(s, id).done_at).toBeNull();
+      expect(result(s, id).why).toContain("waiting for the usage limit");
+      // limit_cleared: the episode closes. A busy member then waits chat_queue_min from now, not from the first tick.
+      s.upsert("episodes", { project: "fx", subject: B, kind: "limited" }, { state: "closed" });
+      working(s, B, T + 4 * 3600); await tick(T + 4 * 3600);
+      expect(result(s, id)).toMatchObject({ state: "queued", since: T + 4 * 3600 });
+      expect(req(s, id).done_at).toBeNull();
+      idleAt(s, B, T + 4 * 3600 + 120); await tick(T + 4 * 3600 + 120);
+      expect(typed(orca).length).toBe(1);
+      expect(req(s, id).done_at).not.toBeNull();
+    });
+
+    test("a member moved to another account (episode closed) gets it at once", async () => {
+      const s = imported(), { orca, tick } = rig(s);
+      limited(s, T + 3600); s.upsert("episodes", { project: "fx", subject: B, kind: "limited" }, { state: "closed" });
+      idleAt(s, B, T);
+      chat(s, "hello");
+      await tick(T);
+      expect(typed(orca).length).toBe(1);
+    });
+
+    test("pool and credits episodes keep the ready check's path", async () => {
+      for (const state of ["pool", "credits"]) {
+        const s = imported(), { orca, tick } = rig(s);
+        limited(s, T + 3600, state); idleAt(s, B, T);
+        chat(s, "hello");
+        await tick(T);
+        expect(typed(orca).length).toBe(1);
+      }
+    });
+  });
+
   test("never ready: fails after chat_queue_min with the last why", async () => {
     const s = imported(), { orca, tick } = rig(s);
     working(s, B, T);

@@ -402,12 +402,12 @@ that host's own loop (the `doctor` host job), plus a `version` line (warn when i
 no live link is one `WARN  link  link down since <t>` line (an offline laptop is normal; nothing new goes to it),
 an older dev-studio is one `runs an older dev-studio` line, and a silent host is `no answer in 40s`; none hangs the
 command. On a side host, `ds doctor` asks that host's own loop and
-prints its checks and a `link` check (up to main, or down since when and why).
+prints its checks and a `link` check (up to main, or down since when and why). Its `repo access` lines are the repos main's projects run on (main sends them with the check), never projects left in the side's own earlier loop.db; a side host with no agent account yet shows `agent logins` as a pass that says so.
 
 `ds doctor --host local` asks main for its own block only (no side host is asked). `ds join` and `ds up` run the doctor
 themselves as their last step, once the loop runs: `ds join` prints the side host's block, `ds up` main's (`--host local`).
 A fail prints its fix and a closing line (`joined, but work will fail here until this is fixed`, `up is done, but …`); no
-answer in 45 s (`DS_JOIN_DOCTOR_WAIT_S`, `DS_UP_DOCTOR_WAIT_S`) prints `doctor: no answer yet, run ds doctor`. The exit code
+answer in 45 s (`DS_JOIN_DOCTOR_WAIT_S`, `DS_UP_DOCTOR_WAIT_S`) prints `doctor: the host check has not answered yet (normal while the loop starts); run ds doctor in a minute`. The exit code
 does not change. `--no-doctor` skips the step.
 
 The board shows the result in **Settings › Doctor** (`#settings/doctor`): each host's `FAIL` and `WARN` lines, their fixes, and
@@ -1203,7 +1203,8 @@ Codex or Muse member and one off Orca or on a side host cannot take a message mi
 send something new into a running turn, press Send, then Send now. **■** stops the turn. A send that fails turns
 red, says why and when it is tried again (about every 30 seconds); **Send now** tries it at once. One still failing
 `chat_queue_min` (30 minutes) after its first failure is marked failed with the reason, and your later chats go on
-without it. When a chat waits or failed because
+without it. A chat to a role at its usage limit waits, reading `waiting for the usage limit (resets HH:MM)`: the role cannot answer
+before then, and `chat_queue_min` starts only once the limit has ended (**Send now** does not skip this; a role moved to another account takes it at once). When a chat waits or failed because
 text is left at the member's prompt (an Enter that did not land, or something half typed there), the panel shows that
 text with a **Clear** button: it presses Ctrl-C there, only while the same text is still at the prompt. A chat to a Builder, Tester, Reviewer or Researcher also lands in the
 squad's `crew-chat.md`, so its Lead sees it on its next tick. The panel reads
