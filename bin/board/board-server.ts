@@ -684,8 +684,10 @@ async function chatFilePost(req: Request, url: URL) {
     if (!original || original.length > 255) return json(400, { error: `name: ${KIND_WORD[kind]} needs its own file name (at most 255 characters)` });
     const dot = original.lastIndexOf(".");
     ext = dot >= 0 ? original.slice(dot + 1).toLowerCase() : "";
-    if (!KIND_EXTS[kind].includes(ext))
-      return json(415, { error: `${original} is not ${KIND_WORD[kind]}: want ${kind === "pdf" ? ".pdf" : `one of .${KIND_EXTS.text.join(" .")}`}` });
+    // A text file may carry any name: one without a listed text extension is stored as `<name>.txt`, so it is served as
+    // text only (an SVG sent as text is `x.svg.txt` and never runs). `checkNamed` still decides whether it is text.
+    if (kind === "text" && !KIND_EXTS.text.includes(ext)) { original += ".txt"; ext = "txt"; }
+    if (!KIND_EXTS[kind].includes(ext)) return json(415, { error: `${original} is not ${KIND_WORD[kind]}: want .pdf` });
   }
   const start = q.get("topic") === START_TOPIC;
   const st = start ? startTarget(q.get("project"), q.has("wt")) : null;
