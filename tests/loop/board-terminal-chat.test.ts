@@ -12,7 +12,7 @@ const now = Math.floor(Date.now() / 1000);
 const empty = JSON.parse(readFileSync(join(root, "tests/fixtures/board-empty.json"), "utf8"));
 const member = (role: string, wt: string) => ({ role, suffix: "", label: role, wt, state: "idle", unread: 0, reply_due: 0 });
 const squad = (topic: string, wts: [string, string]) => ({ label: "fixture", topic, status: "running", display_status: "running", topic_plan: null,
-  units: [], prs: [], questions: [], plans: [], members: [member("lead", wts[0]), member("thinker", wts[1])] });
+  units: [{ slug: "u1-x", title: "Unit one", state: "planned", deps: [] }], prs: [], questions: [], plans: [], members: [member("lead", wts[0]), member("thinker", wts[1])] });
 const END_ASK = "End the session? The shell and what runs in its foreground stop; jobs started with nohup keep running.";
 const CODE = "```\ngit status\n```";
 
@@ -226,6 +226,22 @@ test("a code block's Terminal button switches the chat to the frame; a frame alr
     await t.click(box.querySelector(".md-code-term"));
     expect(calls.take).toBe(1);
     expect(t.w.sessionStorage.getItem("ds-term-handoff")).toBe("pwd");
+    expect(t.went).toEqual([]);
+  } finally { await t.close(); }
+});
+
+test("a code block's Terminal button in a unit drawn over the chat closes it, so the frame shows", async () => {
+  const t = await open();
+  try {
+    await t.click(await t.until(() => t.$(".chat-panel .chat-ubtn"), "the unit row"));
+    const over = await t.until(() => t.$(".chat-modal .chat-over"), "the unit over the chat");
+    const box = t.d.createElement("div");
+    box.className = "md-code";
+    box.innerHTML = "<pre><code>pwd</code></pre><button type=\"button\" class=\"md-code-term\"></button>";
+    over.appendChild(box);
+    await t.click(box.querySelector(".md-code-term"));
+    expect(t.$(".chat-modal .chat-over")).toBeNull();
+    await t.until(t.frame, "the frame");
     expect(t.went).toEqual([]);
   } finally { await t.close(); }
 });

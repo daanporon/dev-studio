@@ -4460,9 +4460,9 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   const embed = () => { try { const w = frame.current && frame.current.contentWindow; return (w && w.dsTermEmbed) || null; } catch (e) { return null; } };
   const focusFrame = () => { if (frame.current && frame.current.focus) frame.current.focus(); };   // the keys go back to the shell, not the board's Escape
   // Picked in the column, or a code block's Terminal button (handed): a frame already showing takes the stored text now,
-  // a new one reads it on load as the own page does (KTD22).
+  // a new one reads it on load as the own page does (KTD22). A unit or inbox drawn over the chat closes, or it would hide the frame.
   const pickTerm = (handed) => {
-    setMenu(false);
+    setMenu(false); setUnitAt(""); setInbox(null);
     if (!term) { setOv(false); setTerm(true); return; }
     const e = handed && embed();
     if (e) e.take();
