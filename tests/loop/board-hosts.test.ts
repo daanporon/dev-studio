@@ -158,6 +158,7 @@ test("Settings → Hosts: rows; a row's Settings opens its keys in the Host tabs
     expect(row.querySelector(".host-state").textContent).toBe("online");
     if (codeRev()) expect([...row.querySelectorAll(".host-head .host-state")].map((e: any) => e.textContent)).toContain("behind");
     expect(value("box-a", "Commit")).toContain("000000000000");
+    if (codeRev()) expect(value("box-a", "Commit")).not.toContain("(main");
     expect(value("box-a", "Seats")).toBe("0 used, 3 free of 3");
     expect(value("box-a", "Load")).toBe("1 (13% of 8 cores)");
     expect(value("box-a", "Last seen")).toEndWith("ago");
