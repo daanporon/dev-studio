@@ -67,8 +67,8 @@ test("a row reads as a title, its key, and its meaning without plan or unit name
   } finally { await p.w.happyDOM.close(); }
 });
 
-test("the old table is gone: the only lim class left is the multi-value control inside a row", () => {
+test("the old table is gone: no lim class is left", () => {
   const page = readFileSync(join(ROOT, "web/board.html"), "utf8");
   const used = new Set([...page.matchAll(/(?:\.|class=["'`][^"'`]*?\b)(lim(?:-[a-z]+)?)\b/g)].map((m) => m[1]));
-  expect([...used].sort()).toEqual(["lim-multi"]);
+  expect([...used]).toEqual([]);
 });

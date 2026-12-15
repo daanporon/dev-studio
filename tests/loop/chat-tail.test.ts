@@ -181,6 +181,10 @@ test("U19: a multi-line board chat is the operator's line with its breaks, also 
   expect(textTurn("user", `<pasted_content>\n${line}\n</pasted_content>`, 2)).toEqual({ role: "user", text: "first\nsecond\n\tthird", at: 2, from: "operator" });
   // A paste the operator made in the terminal stays a terminal line.
   expect(textTurn("user", "<pasted_content>\nsome log\n</pasted_content>", 3)).toMatchObject({ from: "operator", via: "terminal", text: "some log" });
+  // A loop poke typed with its messages' text (reduce-token-spend U1) spans lines too: wrapped or not, it is a machine line.
+  const poke = "dev-studio: 1 new message for you, in full below\n#3 [msg] from demo/lead — x\n| body\n(end of the 1 message)";
+  expect(textTurn("user", poke, 4)).toEqual({ role: "user", text: poke, at: 4 });
+  expect(textTurn("user", `<pasted_content id="a">\n${poke}\n</pasted_content id="a">`, 5)).toEqual({ role: "user", text: poke, at: 5 });
 });
 
 describe("crew-terminal-access U5: a conversation, not a tool log", () => {
