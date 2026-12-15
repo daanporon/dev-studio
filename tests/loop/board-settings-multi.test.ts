@@ -1,13 +1,15 @@
-// board-settings-multi.test.ts — a setting with a set of values (ticket_watch_events, the day keys) draws one checkbox
-// per value and saves the ticked ones in canonical form. Split from board-settings-page.test.ts (the settings rows plan,
+// board-settings-multi.test.ts — a setting with a set of values (ticket_watch_events, the day keys) draws one toggle chip
+// per value and saves the pressed ones in canonical form. Split from board-settings-page.test.ts (the settings rows plan,
 // KTD7) so the unit that rebuilds these controls owns its own file. The real page runs in happy-dom.
 import { expect, test } from "bun:test";
 import { row, settingsPage as start } from "./board-settings-dom";
 
-// ticket_watch_events is one checkbox per value; a change saves the comma list in canonical order.
+const pressed = (b: any) => b.getAttribute("aria-pressed") === "true";
+
+// ticket_watch_events is one chip per value; a change saves the comma list in canonical order.
 const EVENTS = { group: "Review", key: "ticket_watch_events", comment: "what the watch hands on", value: "mentions", source: "default", env: "", multi: ["assigned", "comments", "mentions"], ticked: ["mentions"] };
 
-test("a multi-choice setting draws checkboxes and saves the ticked values in canonical order", async () => {
+test("a multi-choice setting draws chips and saves the ticked values in canonical order", async () => {
   const p = await start({ extra: {} });
   const posts: any[] = [];
   const f = p.w.fetch;
@@ -18,10 +20,10 @@ test("a multi-choice setting draws checkboxes and saves the ticked values in can
   try {
     await p.click(() => p.gear());
     await p.click(() => p.item("Review"));
-    const boxes = () => [...p.doc.querySelectorAll('#settings [aria-label="ticket_watch_events"] input[type=checkbox]')] as any[];
-    expect(boxes().map((b) => [b.parentElement.textContent.trim(), b.checked])).toEqual([["assigned", false], ["comments", false], ["mentions", true]]);
+    const boxes = () => [...p.doc.querySelectorAll('#settings .set-chips[aria-label="ticket_watch_events"] button.chip')] as any[];
+    expect(boxes().map((b) => [b.textContent.trim(), pressed(b)])).toEqual([["assigned", false], ["comments", false], ["mentions", true]]);
     await p.click(boxes()[0]);
-    expect(boxes().map((b) => b.checked)).toEqual([true, false, true]);
+    expect(boxes().map(pressed)).toEqual([true, false, true]);
     const save = [...p.doc.querySelectorAll("#settings button")].find((b: any) => /^Save/.test(b.textContent)) as any;
     await p.click(save);
     expect(posts.map((b) => [b.key, b.value])).toEqual([["ticket_watch_events", "assigned,mentions"]]);
@@ -29,7 +31,7 @@ test("a multi-choice setting draws checkboxes and saves the ticked values in can
   } finally { await p.w.happyDOM.close(); }
 });
 
-// The day keys are weekday checkboxes: any saved spelling shows as boxes, a change saves the canonical form.
+// The day keys are weekday chips: any saved spelling shows as pressed chips, a change saves the canonical form.
 const WEEK = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 const DAYS = { group: "Review", key: "briefing_days", comment: "days the brief is sent", value: "mon-wed,fri", source: "default", env: "", multi: WEEK, week: true, ticked: ["mon", "tue", "wed", "fri"] };
 
@@ -49,8 +51,9 @@ test("a day setting shows its range as ticked days and saves daily, mon-fri or a
   try {
     await p.click(() => p.gear());
     await p.click(() => p.item("Review"));
-    const boxes = () => [...p.doc.querySelectorAll('#settings [aria-label="briefing_days"] input[type=checkbox]')] as any[];
-    const ticked = () => boxes().filter((b) => b.checked).map((b) => b.parentElement.textContent.trim());
+    const boxes = () => [...p.doc.querySelectorAll('#settings .set-chips[aria-label="briefing_days"] button.chip')] as any[];
+    const ticked = () => boxes().filter(pressed).map((b) => b.textContent.trim().toLowerCase());
+    expect(boxes().map((b) => b.textContent)).toEqual(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]);
     const toggle = async (...days: string[]) => { for (const d of days) await p.click(boxes()[WEEK.indexOf(d)]); };
     const save = () => [...p.doc.querySelectorAll("#settings button")].find((b: any) => /^Save/.test(b.textContent)) as any;
     const saved = async () => { await p.click(save()); return posts.at(-1).value; };

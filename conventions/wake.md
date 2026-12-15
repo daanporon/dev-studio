@@ -171,12 +171,25 @@ accepted). To re-read an already-consumed message, add `--all` to any `watch.sh`
 
 On a root the loop owns, `send-role.sh` and `send-peer.sh` write one `messages` row in loop.db
 (U45), not Orca mail. The `messages` reconciler wakes the receiver's live worktree with one
-`wake()` poke per batch of new rows ("N new messages for you … ds msg inbox"), under wake()'s
+`wake()` poke per batch of new rows ("N new messages for you", with their text when short), under wake()'s
 rules: a busy Claude member is still poked, a gone, paused or limited one is not and its rows
 wait. The rows are written `sending_at` before the poke and `delivered_at` after it; a poke Orca
 refused is retried on wake()'s doubling gap, and a row a loop crash left sending is settled
 delivered after `DOUBT_S` (120 s) rather than poked again. The receiver reads with `ds msg inbox`
 (also listed by `watch.sh --worktree`) and acks with `ds msg ack <id>`; acking does not wake anyone.
+
+**Short messages arrive with their text** (reduce-token-spend U1). When the whole poke fits 2,500
+characters, it carries every message in full, so the receiver starts on them without a read call:
+a sender line (`#<id> [<kind>] from <squad>/<role> — <subject>`) above each body, and every body
+line starting with `| ` (the text of the sender named above it; the operator only for an operator question),
+so no body line can read as the operator's board line
+(`dev-studio board, the operator says: …`); control characters are stripped. A longer batch, or
+one holding a `ticket` or `threads` message (those quote people from outside), keeps the listing
+that points to `ds msg inbox`. Either way the rows stay unread until the receiver acks or answers
+them (`ds msg reply` marks the message read), so the chase below still works; the poke says to
+reply or ack in the same turn as the first action on a message. `ds msg inbox --ack` prints the
+unread messages and marks exactly those read, never a row that landed while they printed. The
+chase (`msg_chase_min`) is built by the same text builder, so it carries the bodies too.
 
 ## The loop and watchdog
 
