@@ -7,7 +7,7 @@
 //   phase     members.phase changed (U22)             fresh      new        picked     the babysit brief
 //   model     running on the wrong model              fresh      expected   picked     the handoff
 //   limit     limited, moved to another account       fresh      same       new        the handoff
-//   limit     limited, nowhere to move                tell       same       same       "carry on"
+//   limit     limited, nowhere to move                tell       same       same       "carry on", once the limit ended (limit-chat U1)
 //   limit     out of credits, nowhere to move (U3)    nothing    same       same       -
 //   limit     out of credits, its hold cleared (U3)   tell       same       same       worksAgain()
 //   limit     login ended, nowhere to move            nothing    same       same       -
@@ -35,7 +35,8 @@ export type Reason = {
 // retry id — handoff() itself never returns it.
 export type Handoff = { launch: "fresh" | "continue" | "tell"; model: string; account: string | null; context: string };
 
-export const TELL = "dev-studio loop: your usage limit is over and there is no other account to move to — carry on where you left off.";
+// limit-chat U1: typed once the limit ended (switches.ts carryOnKey), never while it holds.
+export const TELL = "dev-studio loop: your usage limit has reset — carry on where you left off.";
 // U3: an account out of credits has no "over" until its hold is cleared; then this, once (decide.ts).
 export const worksAgain = (agent: string, account: string) => `dev-studio loop: the ${agent}/${account} account works again — carry on where you left off.`;
 // claude-login-ended U2: the same once an ended login's hold is cleared (login.ts clearLogin).

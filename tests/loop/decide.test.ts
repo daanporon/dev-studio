@@ -85,7 +85,8 @@ describe("compare: the act table", () => {
     ["running, clear due but no signal, muse (U156)", { reality: "running", clearDue: true, clearCmd: null, idleOK: true }, null],
     ["running, restart stop beats reload (U156)", { reality: "running", stopDue: "now", stopWhy: "restart", room: true, reloadDue: true, idleOK: true }, { act: "stop", why: "restart" }],
     ["running, an unconfirmed reload never wedges a switch start (U156)", { reality: "running", reloadDue: true, idleOK: true, switchDue: true, room: true }, { act: "start" }],
-    ["running, an unconfirmed reload never wedges a tell (U156)", { reality: "running", tellLimit: "k", room: false, reloadDue: true, idleOK: true }, { act: "tell", why: "limit" }],
+    // limit-chat U1: the carry-on key exists only once the limit ended, and the tell needs no room (it was `!room` while the limit held).
+    ["running, an unconfirmed reload never wedges a carry-on tell, room or not (U156, limit-chat U1)", { reality: "running", tellLimit: "k", room: true, reloadDue: true, idleOK: true }, { act: "tell", why: "limit" }],
     ["running, out of credits with nowhere to go: no tell (U3)", { reality: "running", tellLimit: null, tellOk: null, room: false }, null],
     ["running, its credits hold cleared: one works-again tell, room or not (U3)", { reality: "running", tellOk: "credits-ok|k", room: false }, { act: "tell", why: "credits-ok" }],
     ["running, its login hold cleared: one login-ok tell (claude-login-ended U2)", { reality: "running", tellOk: "login-ok|k", room: false }, { act: "tell", why: "login-ok" }],
