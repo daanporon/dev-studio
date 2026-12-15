@@ -99,6 +99,15 @@ const click = async (p: any, sel: string, text?: RegExp) => { const l = text ? p
 const openSettings: Open = async (p) => { await p.evaluate(() => { location.hash = "#settings"; }); await p.waitForTimeout(800); return (await p.locator("#settings").count()) > 0; };
 // A section, picked in the menu: under 900px a plain #settings opens on the drawer, and the pick closes it.
 const openSection = (name: string): Open => async (p) => (await openSettings(p)) && (await click(p, "#settings .set-nav .set-tab", new RegExp("^" + name + "$")));
+// The fixture has main only: api/hosts gets a draining, behind side host with long values beside it.
+const withSideHost = (p: any) => p.route("**/api/hosts?*", async (r: any) => {
+  const res = await r.fetch(), j = await res.json(), main = j.hosts.find((h: any) => h.main);
+  j.hosts.push({ ...main, name: "build-box-with-a-long-name", main: false, online: true, drain: true, fenced: false, movable: 2, last_seen_s: 5,
+    commit: "0123456789ab", main_commit: "ba9876543210", behind: "it runs 0123456789ab; main runs ba9876543210 and takes no new starts there", seats: { used: 2, free: 1, total: 3 },
+    logins: { scan_age_s: 30, entries: [{ agent: "claude", state: "account", account: "system" }, { agent: "codex", state: "unlisted" }, { agent: "muse", state: "none" }] },
+    moves: [{ member: "p/a-long-squad-name/builder-a-long-unit-name", state: "waiting" }] });
+  await r.fulfill({ response: res, json: j });
+});
 // An item of the first squad's ⋯ menu, and of its first crew member's ⋯ menu.
 const squadMenu = (item: RegExp): Open => async (p) => (await click(p, ".row.squad")) && (await click(p, ".row.squad .squad-menu")) && (await click(p, "button", item));
 const crewItem = (item: RegExp): Open => async (p) => (await click(p, ".row.squad")) && (await click(p, ".detail button", /^⋯$/)) && (await click(p, ".detail button:not([disabled])", item));
@@ -360,7 +369,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   // Accounts.
   { name: "settings-accounts", strict: true, open: openSection("Accounts") },
   // Hosts.
-  { name: "settings-hosts", strict: true, open: openSection("Hosts") },
+  { name: "settings-hosts", strict: true, open: async (p) => { await withSideHost(p); return openSection("Hosts")(p); } },
   // Doctor, with Show screen figures.
   { name: "settings-doctor", strict: true, open: openSection("Doctor") },
   // MCP.
@@ -376,6 +385,13 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   { name: "settings-group-agents", strict: true, open: openSection("Agents & nudges") },
   // The Host tab of Agents & nudges: the line that names main, and main's working hours as a full-width row.
   { name: "settings-host-agents", strict: true, open: async (p) => (await openSection("Agents & nudges")(p)) && (await click(p, "#settings .pane-tab", /^Host/)) },
+  // The same tab with the side host picked: the warning line's picker, and that host's keys.
+  { name: "settings-host-agents-side", strict: true, open: async (p) => {
+    await withSideHost(p);
+    if (!(await openSection("Agents & nudges")(p)) || !(await click(p, "#settings .pane-tab", /^Host/))) return false;
+    await p.selectOption("#settings .scope-host", "build-box-with-a-long-name");
+    return !!(await p.waitForSelector('#settings .host-group[data-host="build-box-with-a-long-name"] .srow'));
+  } },
   // An overridden row: its status line (override, who changed it, undo and reset) under the field, at every width.
   { name: "settings-row-override", strict: true, open: async (p) => {
     await p.route("**/api/limits?*", async (r: any) => {
