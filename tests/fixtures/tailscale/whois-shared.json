@@ -1,0 +1,16 @@
+{
+  "Node": {
+    "ID": 1005,
+    "StableID": "nSharedExample5",
+    "Name": "friend-box.example.ts.net.",
+    "User": 31415926535,
+    "Sharer": 16180339887,
+    "Addresses": ["203.0.113.50/32"],
+    "Hostinfo": { "OS": "linux", "Hostname": "friend-box" },
+    "Online": true,
+    "ComputedName": "friend-box",
+    "ComputedNameWithHost": "friend-box"
+  },
+  "UserProfile": { "ID": 31415926535, "LoginName": "owner@example.com", "DisplayName": "Owner Example" },
+  "CapMap": null
+}
