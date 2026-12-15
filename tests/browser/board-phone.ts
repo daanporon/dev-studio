@@ -1009,9 +1009,19 @@ const TERM_MEASURE = `(() => {
   const box = document.getElementById("tbox");
   return { vw: innerWidth, vh: innerHeight, docW: document.documentElement.scrollWidth, docH: document.documentElement.scrollHeight, scrollY: scrollY,
     keys: [...document.querySelectorAll("[data-key]")].map(r), send: r(document.getElementById("tsend")), type: r(document.getElementById("ttype")), box: r(box), boxFont: box ? parseFloat(getComputedStyle(box).fontSize) : 0,
-    term: r(document.getElementById("term")), hdrBtns: [...document.querySelectorAll(".thdr .tbtn")].filter(vis).map(r), phoneShown: vis(document.getElementById("phone")),
+    term: r(document.getElementById("term")), title: document.getElementById("title").textContent, docTitle: document.title, hdrText: document.querySelector(".thdr").textContent, x: r(document.getElementById("board-link")), xLabel: document.getElementById("board-link").getAttribute("aria-label"), copyBtn: r(document.getElementById("copy")), endBtn: r(document.getElementById("end")), hdr: r(document.querySelector(".thdr")), hdrBtns: [...document.querySelectorAll(".thdr .tbtn")].filter(vis).map(r), phoneShown: vis(document.getElementById("phone")),
     out: [...document.body.querySelectorAll("*")].filter((e) => vis(e) && e.getBoundingClientRect().right > innerWidth + 1 && !e.closest(".xterm")).slice(0, 5).map((e) => e.tagName.toLowerCase() + "." + String(e.className).slice(0, 20)) };
 })()`;
+// web-terminal-server-access U7: the header reads like the chat's: "Terminal · <host>", Copy and End, and a × at the top right.
+const termHeader = (m: any, touch: boolean): string => {
+  if (m.title !== "Terminal · " + new URL(url!).hostname || m.docTitle !== m.title) return "the header title is " + JSON.stringify(m.title);
+  if (m.hdrText.includes("← Board")) return "the ← Board link is still there";
+  if (m.xLabel !== "Close" || !m.x || !m.copyBtn || !m.endBtn) return "the Copy, End or × button is missing";
+  if (!(m.copyBtn.r <= m.endBtn.x && m.endBtn.r <= m.x.x && m.x.r >= m.hdr.r - 16 && m.x.y < m.hdr.b)) return "the buttons are not Copy, End, × left to right with the × at the top right";
+  if (touch && !(m.x.w >= 44 && m.x.h >= 44)) return "the × is under 44 px on a touch screen";
+  if (!touch && !(m.x.h < 44 && m.copyBtn.h < 44)) return "the buttons are not the chat's small size with a mouse";
+  return "";
+};
 for (const size of [{ w: 375, h: 812 }, { w: 414, h: 896 }]) {
   const key = `${size.w}/terminal-phone`;
   const { ctx, p } = await termPage(size, true);
@@ -1037,6 +1047,7 @@ for (const size of [{ w: 375, h: 812 }, { w: 414, h: 896 }]) {
   const before = breaks.length;
   const need = (ok: boolean, why: string) => { if (!ok) breaks.push(`${key}: ${why} ${JSON.stringify({ m, kb, sent, sheet })}`); };
   need(m.phoneShown && m.keys.length === 7, "the key row is missing on a touch screen");
+  need(!termHeader(m, true), termHeader(m, true));
   need(m.keys.every((k: any) => k.w >= 44 && k.h >= 44) && m.send.w >= 44 && m.send.h >= 44 && m.type.w >= 44 && m.type.h >= 44 && m.hdrBtns.every((k: any) => k.w >= 44 && k.h >= 44), "a key or button is under 44 px");
   need(m.boxFont >= 16 && m.box.h >= 44, "the text box is under 16 px or 44 px high");
   need(m.out.length === 0 && m.docW <= m.vw && m.docH <= m.vh && m.scrollY === 0, "something sticks out to the right or the page scrolls");
@@ -1051,7 +1062,8 @@ for (const size of [{ w: 375, h: 812 }, { w: 414, h: 896 }]) {
   const { ctx, p } = await termPage({ w: 1280, h: 800 }, false);
   const m: any = await p.evaluate(TERM_MEASURE);
   await ctx.close();
-  if (m.phoneShown) breaks.push(`${key}: the phone input shows with a mouse ${JSON.stringify(m)}`); else console.log(`ok   ${key}: no text box or key row`);
+  if (termHeader(m, false)) breaks.push(`${key}: ${termHeader(m, false)} ${JSON.stringify(m)}`);
+  else if (m.phoneShown) breaks.push(`${key}: the phone input shows with a mouse ${JSON.stringify(m)}`); else console.log(`ok   ${key}: no text box or key row`);
 }
 {
   // Phone landscape (touch, 812x375) is the phone layout; a narrow window with a mouse (375 wide) is the laptop layout.
@@ -1098,6 +1110,21 @@ for (const w of [375, 414]) {
   else if (!big(m.copy) || !big(m.term)) breaks.push(`${key}: Copy and Terminal are not both shown at 44 px inside the screen ${JSON.stringify(m)}`);
   else if (went !== "/terminal" || stored !== "git status") breaks.push(`${key}: the tap went to ${went} with ${JSON.stringify(stored)} stored`);
   else console.log(`ok   ${key}: copy ${m.copy.w}x${m.copy.h} terminal ${m.term.w}x${m.term.h}, handed over`);
+}
+// web-terminal-server-access U7: the terminal page's × returns to the board, and a chat named in ds-term-return reopens once.
+for (const w of [375, 1280]) {
+  const key = `${w}/terminal-return`;
+  const ctx = await browser.newContext({ viewport: { width: w, height: 812 }, deviceScaleFactor: 1 });
+  const p = await ctx.newPage();
+  await p.goto(url!, { waitUntil: "networkidle" }); await p.waitForTimeout(800);
+  await p.evaluate(() => sessionStorage.setItem("ds-term-return", JSON.stringify({ project: "x", topic: "y", wt: "z", label: "Lead" })));
+  await p.reload({ waitUntil: "networkidle" }); await p.waitForTimeout(800);
+  const open1 = await p.evaluate(() => !!document.querySelector(".chat-modal")), left = await p.evaluate(() => sessionStorage.getItem("ds-term-return"));
+  await p.reload({ waitUntil: "networkidle" }); await p.waitForTimeout(800);
+  const open2 = await p.evaluate(() => !!document.querySelector(".chat-modal"));
+  await ctx.close();
+  if (!open1 || left !== null || open2) breaks.push(`${key}: reopened=${open1} key left=${left} reopened again=${open2}`);
+  else console.log(`ok   ${key}: the chat in ds-term-return reopens once`);
 }
 writeFileSync(join(OUT, "report.json"), JSON.stringify(report, null, 1));
 await browser.close(); fixture?.kill();
