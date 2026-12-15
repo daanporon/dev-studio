@@ -53,8 +53,11 @@ function clock() {
 
 const settle = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
 
-async function load(storedId?: string) {
-  const w = new Window({ url: "http://laptop.tail.example:8080/terminal" });
+async function load(storedId?: string, opts: { url?: string; referrer?: string; back?: () => void; assign?: (u: string) => void; length?: number } = {}) {
+  const w = new Window({ url: opts.url ?? "http://laptop.tail.example:8080/terminal" });
+  if (opts.referrer) Object.defineProperty(w.document, "referrer", { value: opts.referrer });
+  if (opts.assign) (w.location as any).assign = opts.assign;
+  const history = { length: opts.length ?? 2, back: opts.back ?? (() => {}) };
   w.document.body.innerHTML = BODY;
   if (storedId) w.sessionStorage.setItem("ds-term-attach", storedId);
   const sockets: FakeSocket[] = [];
@@ -69,9 +72,9 @@ async function load(storedId?: string) {
   const FitAddon = { FitAddon: class { fit() {} } };
   const fetch = () => Promise.resolve({ ok: true, json: () => Promise.resolve({ on: true, access: { ok: true, reason: "" }, session: true }) });
   const run = new Function("window", "document", "location", "sessionStorage", "navigator", "fetch", "WebSocket", "Terminal", "FitAddon",
-    "confirm", "setTimeout", "clearTimeout", "setInterval", "clearInterval", "requestAnimationFrame", "cancelAnimationFrame", SCRIPT);
+    "confirm", "setTimeout", "clearTimeout", "setInterval", "clearInterval", "requestAnimationFrame", "cancelAnimationFrame", "history", SCRIPT);
   run(w, w.document, w.location, w.sessionStorage, w.navigator, fetch, Socket, Terminal, FitAddon,
-    () => true, c.setTimeout, c.clear, c.setInterval, c.clear, () => 0, () => {});
+    () => true, c.setTimeout, c.clear, c.setInterval, c.clear, () => 0, () => {}, history);
   await settle();
   const $ = (id: string) => w.document.getElementById(id) as any;
   const page = {
@@ -184,4 +187,39 @@ test("a pong in time keeps the attach", async () => {
   p.clock.advance(15000);
   expect(p.strip()).toBeNull();
   expect(p.sockets.length).toBe(1);
+});
+
+// web-terminal-server-access U7: the header reads like the chat's and the × goes back.
+test("the header reads Terminal · host, with a DNS name and with an IP literal", async () => {
+  const a = await load();
+  expect(a.$("title").textContent).toBe("Terminal · laptop.tail.example");
+  expect(a.w.document.title).toBe("Terminal · laptop.tail.example");
+  const b = await load(undefined, { url: "http://100.64.0.7:8080/terminal" });
+  expect(b.$("title").textContent).toBe("Terminal · 100.64.0.7");
+});
+
+test("the header has Copy, End and a × (aria-label Close) at the right end, and no ← Board link", async () => {
+  const p = await load();
+  const hdr = p.w.document.querySelector(".thdr")!;
+  const ids = [...hdr.querySelectorAll("button")].map((b: any) => b.id);
+  expect(ids).toEqual(["copy", "end", "board-link"]);
+  expect(p.$("board-link").getAttribute("aria-label")).toBe("Close");
+  expect(p.$("board-link").textContent).toBe("×");
+  expect(hdr.textContent).not.toContain("← Board");
+});
+
+test("× with a referrer from this origin goes back; with none or another origin it goes to ./", async () => {
+  const log: string[] = [];
+  const mk = (referrer?: string, length = 2) => load(undefined, { referrer, length, back: () => log.push("back"), assign: (u) => log.push("assign " + u) });
+  for (const [ref, len, want] of [
+    ["http://laptop.tail.example:8080/", 2, "back"],
+    [undefined, 2, "assign ./"],
+    ["http://evil.example/", 2, "assign ./"],
+    ["http://laptop.tail.example:8080/", 1, "assign ./"],
+  ] as const) {
+    log.length = 0;
+    const p = await mk(ref, len);
+    p.$("board-link").click();
+    expect(log).toEqual([want]);
+  }
 });
