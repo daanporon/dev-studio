@@ -403,6 +403,20 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
     return (await click(p, ".aw-row")) && (await click(p, "#away .aw-edit"));
   } },
   { name: "afk", strict: true, open: async (p) => click(p, ".afk-btn") },
+  // The working-hours part of the popup, with every line it can say at once (hours set by env, a long variable name,
+  // a bad value, AFK already on), so a phone-wide overflow shows in `strict`.
+  { name: "afk-hours", strict: true, open: async (p) => {
+    await p.route("**/board.json*", async (route) => {
+      const res = await route.fetch().catch(() => null), data = res && await res.json().catch(() => null);
+      if (!data) return;
+      const at = Math.floor(Date.now() / 1000);
+      data.afk = { on: true, since: at - 60, until: at + 3600, note: "", others: 0, schedule: false, hours: { value: "mon,tue,wed,thu,fri,sat,sun@09:00-18:00", env: "DS_LIMIT_AFK_WORKING_HOURS", bad: null, next: at + 7200 } };
+      await route.fulfill({ response: res!, json: data }).catch(() => {});
+    });
+    await p.reload();
+    await p.waitForSelector(".afk-btn", { timeout: 5000 }).catch(() => {});
+    return (await click(p, ".afk-btn")) && (await p.locator("#afk .afk-hours").count()) > 0;
+  } },
   { name: "afk-date", strict: true, open: async (p) => (await click(p, ".afk-btn")) && (await click(p, "#afk .afk-spans label", /date/)) },
   { name: "remove-project", strict: true, open: async (p) => (await openSection("Danger zone")(p)) && (await click(p, "#settings button", /^Remove project…$/)) },
 ];

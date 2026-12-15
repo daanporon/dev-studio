@@ -72,7 +72,7 @@ a.btn{text-decoration:none;color:inherit} .btn{border:1px solid var(--line);back
 .afk-btn.on{background:var(--blue-bg);border-color:var(--blue);color:var(--blue)} .afk-line .t{overflow-wrap:anywhere}
 .aw-squad>h3{margin:4px 0 0;font-size:15px} .aw-sec{margin-top:8px} .aw-sec h4{margin:0 0 4px;font:11px var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--mut)} .aw-item{padding:8px 0;border-top:1px solid var(--line);font-size:13px;line-height:1.5;overflow-wrap:anywhere} .aw-title{font-weight:600} .aw-ask{display:block;width:100%;text-align:left;background:transparent;border-width:1px 0 0;border-radius:0;color:var(--fg);cursor:pointer} .aw-risk{font:11px var(--mono);border:1px solid var(--line);border-radius:4px;padding:0 5px;color:var(--mut)} .aw-risk.medium{color:var(--amber);border-color:var(--amber)} .aw-held{color:var(--amber)} .aw-done{color:var(--mut);font-style:italic} .aw-acts,.aw-change{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px} .aw-change input{flex:1 1 200px;min-width:0;font:inherit;color:var(--fg);background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:6px 8px} @media (max-width:600px){.aw-acts .btn,.aw-change .btn,.aw-change input{min-height:44px} .aw-ask{min-height:44px}}
 .afk-spans,.afk-field{display:flex;flex-direction:column;gap:4px} .afk-spans label{display:flex;align-items:center;gap:8px;min-height:32px;cursor:pointer} .afk-spans.afk-scope{flex-direction:row;flex-wrap:wrap;column-gap:16px;margin-bottom:8px;padding-bottom:8px;border-bottom:1px solid var(--line)} .afk-ask{display:inline-flex;align-items:center;flex-wrap:wrap;gap:6px} .afk-field{margin-top:12px} .afk-when{display:flex;gap:8px} .afk-when .afk-field{flex:1;min-width:0} .afk-past{color:var(--red);margin-top:6px} .afk-field input,.afk-field textarea{width:100%;box-sizing:border-box;font:inherit;color:var(--fg);background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
-@media (max-width:600px){.afk-spans label{min-height:44px} .afk-field input{min-height:44px}}
+.afk-hours{margin:14px 0 0;padding:8px 10px 10px;border:1px solid var(--line);border-radius:6px;min-width:0} .afk-hours legend{padding:0 6px;font-weight:600} .afk-hours-on{display:flex;align-items:center;gap:8px;min-height:32px} .afk-hours-times{display:flex;gap:8px} .afk-hours-times .afk-field{flex:1;min-width:0;margin-top:8px} .afk-hours-days{display:flex;gap:4px;margin-top:10px} .afk-hours-day{flex:1;min-width:0;padding-left:0;padding-right:0;text-align:center} .afk-hours-day.on{background:var(--blue-bg);border-color:var(--blue);color:var(--blue)} .afk-hours-say{margin-top:8px;color:var(--mut)} .afk-hours-foot{display:flex;align-items:center;gap:10px;margin-top:10px} .afk-hours-saved{color:var(--green)} .afk-hours input:disabled,.afk-hours-day:disabled{opacity:.5} @media (max-width:600px){.afk-hours-on{min-height:44px} .afk-hours-day{min-height:44px}} @media (max-width:600px){.afk-spans label{min-height:44px} .afk-field input{min-height:44px}}
 h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px}
 .kind{font:600 11px var(--mono);letter-spacing:.06em;padding:2px 7px;border-radius:4px;text-transform:uppercase}
 .kind.blocking{background:var(--red-bg);color:var(--red)} .kind.approval{background:var(--amber-bg);color:var(--amber)} .kind.question{background:#23272f;color:var(--fg)} .kind.studio{background:var(--blue-bg,#1d2b3f);color:var(--blue)}
@@ -705,7 +705,55 @@ function AfkBack({ afk, busy, cls, onBack }) {
     <button type="button" class=${cls + " afk-back-one"} disabled=${busy} onClick=${() => onBack(false)}>This project</button>
     <button type="button" class=${cls + " afk-back-all"} disabled=${busy} onClick=${() => onBack(true)}>All projects</button></span>`;
 }
-function AfkDialog({ project, afk, saving, onSwitch, onClose }) {
+// Working hours (afk_working_hours, automatic-afk-working-hours): one form, in the Go AFK popup and as the Settings row.
+// Its Save hours writes through POST api/host (main's own `[host]` key) and never touches AFK; Go AFK never touches the hours.
+const HOUR_DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+const hoursOf = (v) => {   // "off" or days@HH:MM-HH:MM -> the form's fields; off keeps the usual hours to start from
+  const m = /^([a-z,-]+)@(\d\d:\d\d)-(\d\d:\d\d)$/.exec(String(v || ""));
+  if (!m) return { on: false, days: [0, 1, 2, 3, 4], start: "09:00", end: "18:00" };
+  const days = new Set();
+  for (const part of m[1] === "daily" ? ["mon-sun"] : m[1].split(",")) {
+    const [a, b] = part.split("-"), i = HOUR_DAYS.indexOf(a), j = b === undefined ? i : HOUR_DAYS.indexOf(b);
+    if (i < 0 || j < 0) continue;
+    for (let k = i; ; k = (k + 1) % 7) { days.add(k); if (k === j) break; }
+  }
+  return { on: true, days: [...days].sort(), start: m[2], end: m[3] };
+};
+const hoursValue = (h) => !h.on ? "off" : (h.days.length === 7 ? "daily" : h.days.join() === "0,1,2,3,4" ? "mon-fri" : h.days.map((d) => HOUR_DAYS[d]).join(",")) + "@" + h.start + "-" + h.end;
+const hoursProblem = (h) => !h.on ? "" : !h.days.length ? "Pick at least one day." : !h.start || !h.end ? "Set a start and an end time." : h.start >= h.end ? "The start must be before the end, on the same day. Hours that cross midnight are not supported." : "";
+function AfkHours({ value, env, bad, next, afkOn, onSaved }) {
+  const [draft, setDraft] = useState(null), [busy, setBusy] = useState(false), [err, setErr] = useState(""), [saved, setSaved] = useState(false);
+  const [pending, setPending] = useState(null);   // what was just saved, shown until the page reads it back
+  useEffect(() => { setPending(null); }, [value]);
+  const base = hoursOf(pending ?? value), f = draft ?? base, problem = hoursProblem(f);
+  const dirty = draft !== null && hoursValue(draft) !== hoursValue(base), canSave = dirty && !problem && !busy && !env;
+  const edit = (patch) => { setDraft({ ...f, ...patch }); setSaved(false); setErr(""); };
+  const save = async () => {
+    if (!canSave) return;
+    const v = hoursValue(f);
+    setBusy(true); setErr("");
+    try {
+      const why = await refusal(await post("api/host", { host: "local", key: "afk_working_hours", action: "set", value: v }));
+      if (why) setErr(why);
+      else { setPending(v); setDraft(null); setSaved(true); if (onSaved) await onSaved(); }
+    } catch (e) { setErr(e.message || String(e)); }
+    setBusy(false);
+  };
+  const locked = busy || !!env;
+  const inUse = bad ? "Not used: " + bad : base.on ? "In use: " + hoursValue(base) + ". For all projects, on this host's clock." : "Not set. AFK only goes on when you press Go AFK.";
+  return html`<fieldset class="afk-hours" onKeyDown=${(e) => { if (e.key === "Enter" && e.target.tagName === "INPUT") { e.preventDefault(); save(); } }}>
+    <legend>Go AFK outside my working hours</legend>
+    <label class="afk-hours-on"><input type="checkbox" class="afk-hours-tick" checked=${f.on} disabled=${locked} onChange=${(e) => edit({ on: e.target.checked })} /> Switch AFK on by itself outside these hours</label>
+    <div class="afk-hours-times"><label class="afk-field">From<input type="time" class="afk-hours-from" value=${f.start} disabled=${locked || !f.on} onInput=${(e) => edit({ start: e.target.value })} /></label>
+      <label class="afk-field">To<input type="time" class="afk-hours-to" value=${f.end} disabled=${locked || !f.on} onInput=${(e) => edit({ end: e.target.value })} /></label></div>
+    <div class="afk-hours-days" role="group" aria-label="Working days">${HOUR_DAYS.map((d, i) => html`<button key=${d} type="button" class=${"btn sm afk-hours-day" + (f.days.includes(i) ? " on" : "")} aria-pressed=${f.days.includes(i) ? "true" : "false"} disabled=${locked || !f.on} onClick=${() => edit({ days: f.days.includes(i) ? f.days.filter((x) => x !== i) : [...f.days, i].sort() })}>${d[0].toUpperCase() + d.slice(1)}</button>`)}</div>
+    <div class="afk-hours-say" role="status">${inUse}${next != null && !bad ? " AFK next comes on " + afkWhen(next) + "." : next == null && base.on && !bad && afkOn ? " This spell has no end time, so the hours never end it." : ""}${afkOn && !bad ? " AFK is already on and keeps its end." : ""}${env ? " Set by " + env + " in the loop's environment: change it there." : ""}</div>
+    ${problem && html`<div class="afk-past afk-hours-problem" role="alert">${problem}</div>`}
+    ${err && html`<div class="afk-past afk-hours-err" role="alert">${err}</div>`}
+    <div class="afk-hours-foot"><button type="button" class="btn afk-hours-save" disabled=${!canSave} onClick=${save}>${busy ? "Saving hours…" : "Save hours"}</button>${saved && !dirty && !busy && html`<span class="afk-hours-saved" role="status">Saved</span>`}</div>
+  </fieldset>`;
+}
+function AfkDialog({ project, afk, saving, onSwitch, onClose, onHours }) {
   const [scope, setScope] = useState("project");
   const all = scope === "all";
   const [span, setSpan] = useState(afk.on ? "keep" : "8h");
@@ -739,6 +787,7 @@ function AfkDialog({ project, afk, saving, onSwitch, onClose }) {
       </div>`}
       ${picked === "date" && past && html`<div class="afk-past" role="alert">That time has already passed. Pick a later one.</div>`}
       <label class="afk-field">Note for the squads (optional)<textarea class="afk-note" rows="3" maxLength="500" value=${note} onInput=${(e) => setNote(e.currentTarget.value)}></textarea></label>
+      ${afk.hours && html`<${AfkHours} value=${afk.hours.value} env=${afk.hours.env} bad=${afk.hours.bad} next=${afk.hours.next} afkOn=${afk.on} onSaved=${onHours} />`}
     </div>
     <div class="qfoot"><span class="sp"></span>
       ${afk.on && html`<${AfkBack} afk=${afk} busy=${saving} cls="btn afk-off" onBack=${(every) => send({ on: false, ...afkScope(every) })} />`}
@@ -6186,7 +6235,8 @@ function useLimits(project, toast, rev, shown) {
   const cell = (l) => {
     const env = l.source === "env";
     const cur = draft[l.key] ?? l.value;
-    return html`${env ? l.value
+    return html`${l.key === "afk_working_hours" ? html`<${AfkHours} value=${l.value} env=${env ? l.env : null} onSaved=${load} />`
+        : env ? l.value
         : l.host
           ? html`<code>${l.value || "-"}</code> <span class="set-perhost" title=${"ds host set local " + l.key + " <value>"}>per host</span>${l.nowPerHost && html`<div class="set-note">this project's ${l.nowPerHost} is now per host, unread</div>`}`
         : l.fileOnly
@@ -7184,7 +7234,7 @@ function App() {
     ${askAt && html`<${AskDialog} at=${askAt} squads=${data.squads || []} toast=${setToast} onClose=${() => setAskAt(null)} />`}
     ${awayAt && html`<${AwayDialog} project=${awayAt} away=${awayList} waiting=${[...needsShown.filter((n) => n.label === awayAt && n.kind !== "held"), ...((awayList && awayList.cards) || []).filter((n) => !cardGone(n))]}
       squadName=${awaySquad(awayAt)} slugFor=${awaySlug(awayAt)} toast=${setToast} onOpen=${(n) => { setAwayAt(""); openNeed(n); }} onClose=${() => setAwayAt("")} />`}
-    ${afkOpen && data.afk && html`<${AfkDialog} project=${data.project} afk=${data.afk} saving=${afkSaving} onSwitch=${switchAfk} onClose=${() => setAfkOpen(false)} />`}
+    ${afkOpen && data.afk && html`<${AfkDialog} project=${data.project} afk=${data.afk} saving=${afkSaving} onSwitch=${switchAfk} onHours=${() => readFresh.current()} onClose=${() => setAfkOpen(false)} />`}
     ${feedbackOpen && html`<${FeedbackPanel} summary=${data.feedback} project=${data.project} toast=${setToast} onClose=${() => setFeedbackOpen(false)} />`}
     ${settingsOpen && data.project && html`<${Settings} notify=${notify} project=${data.project} projects=${data.projects} accounts=${data.accounts || []} folderOnly=${data.account_folders || []} adds=${data.account_adds || []} kinds=${data.account_kinds || []} hosts=${data.account_hosts || []} doctor=${data.doctor} canRemove=${data.project_controls} removing=${removing} onRemove=${() => { if (dropSettings()) setRemoveOpen(true); }} at=${settingsAt} onSection=${setSection} toast=${setToast} onShow=${(p, t) => { if (dropSettings()) show(p, t); }} onClose=${closeSettings} dirtyRef=${settingsDirty} tabRef=${settingsTabEdits} />`}
 
