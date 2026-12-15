@@ -131,8 +131,8 @@ describe("the session holder", () => {
 
   test("the replay is at most the ring and starts at a line start", async () => {
     const { a, sock } = await attached();
-    a.type("seq 1 70000; echo $((500+55))\r");
-    await a.waitOut(/\b555\b/, 4000);
+    a.type("seq 1 70000; echo end-$((500+55))\r");
+    await a.waitOut(/end-555/, 4000);
     const b = await Client.open(sock);
     b.hello();
     await until(() => !!b.firstBinary, 3000, "the replay");
