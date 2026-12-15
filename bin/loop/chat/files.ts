@@ -6,31 +6,34 @@
 // from here.
 import { join } from "node:path";
 
-// Three kinds share one store. The extension decides a stored file's kind; SVG, office files and archives are
-// never one (an SVG can carry script).
-export type ChatFileKind = "image" | "text" | "pdf";
+// Four kinds share one store. The extension decides a stored file's kind; SVG and office files are never one (an
+// SVG can carry script). An archive is only stored and offered as a download: nothing ever unpacks it.
+export type ChatFileKind = "image" | "text" | "pdf" | "archive";
 export const IMAGE_EXTS = ["png", "jpg", "webp", "gif"] as const;
 export const TEXT_EXTS = ["md", "markdown", "txt", "log", "csv", "tsv", "json", "jsonl", "yaml", "yml", "toml", "ini", "conf",
   "xml", "html", "htm", "css", "js", "mjs", "cjs", "ts", "tsx", "jsx", "py", "rb", "go", "rs", "java", "kt", "c", "h", "cpp",
   "hpp", "sh", "bash", "zsh", "sql", "diff", "patch"] as const;
 export const PDF_EXTS = ["pdf"] as const;
-export const KIND_EXTS: Record<ChatFileKind, readonly string[]> = { image: IMAGE_EXTS, text: TEXT_EXTS, pdf: PDF_EXTS };
+export const ARCHIVE_EXTS = ["gz", "tgz", "tar", "zip"] as const;
+export const KIND_EXTS: Record<ChatFileKind, readonly string[]> = { image: IMAGE_EXTS, text: TEXT_EXTS, pdf: PDF_EXTS, archive: ARCHIVE_EXTS };
 // The largest stored file of each kind, in bytes.
-export const KIND_MAX: Record<ChatFileKind, number> = { image: 5 * 1024 * 1024, text: 10 * 1024 * 1024, pdf: 10 * 1024 * 1024 };
+export const KIND_MAX: Record<ChatFileKind, number> = { image: 5 * 1024 * 1024, text: 10 * 1024 * 1024, pdf: 10 * 1024 * 1024,
+  archive: 10 * 1024 * 1024 };
 export const CHAT_FILE_MAX_ANY = Math.max(...Object.values(KIND_MAX));
 
 // The first 16 hex characters of the file's sha256, then the extension: an image's of its sniffed type (JPEG:
-// .jpg), a text file's or PDF's lowercased from its own name. Only a text file or a PDF carries `-<stem>` (its
+// .jpg), a text file's, PDF's or archive's lowercased from its own name. Only a text file, PDF or archive carries `-<stem>` (its
 // own name, cleaned: see storedChatName). The extension is the rule's only group.
 const STEM = "-[A-Za-z0-9][A-Za-z0-9._-]{0,47}";
-const NAMED = [...TEXT_EXTS, ...PDF_EXTS].join("|");
+const NAMED = [...TEXT_EXTS, ...PDF_EXTS, ...ARCHIVE_EXTS].join("|");
 export const CHAT_FILE_NAME = new RegExp(`^[0-9a-f]{16}(?:${STEM}(?=\\.(?:${NAMED})$))?\\.(${[...IMAGE_EXTS, NAMED].join("|")})$`);
 
 // The kind a stored name says, or null for a name that fails the rule.
 export function chatFileKind(name: string): ChatFileKind | null {
   const ext = CHAT_FILE_NAME.exec(name)?.[1];
   if (!ext) return null;
-  return (IMAGE_EXTS as readonly string[]).includes(ext) ? "image" : ext === "pdf" ? "pdf" : "text";
+  if ((IMAGE_EXTS as readonly string[]).includes(ext)) return "image";
+  return ext === "pdf" ? "pdf" : (ARCHIVE_EXTS as readonly string[]).includes(ext) ? "archive" : "text";
 }
 // The stored name's extension (the rule's group), or null.
 export const chatFileExt = (name: string): string | null => CHAT_FILE_NAME.exec(name)?.[1] ?? null;
@@ -40,7 +43,7 @@ export function chatFileShown(name: string): string {
   return m && chatFileKind(name) ? m[1] : name;
 }
 
-// A text file's or PDF's stored name from its hash and the name it was uploaded under: `<hash16>-<stem>.<ext>`.
+// A text file's, PDF's or archive's stored name from its hash and the name it was uploaded under: `<hash16>-<stem>.<ext>`.
 // The stem is the name without its extension, each character outside [A-Za-z0-9._-] made `-`, runs of `-` made
 // one, leading characters outside [A-Za-z0-9] and trailing `-` trimmed, cut to 48 and trimmed again. A stem that
 // ends up empty, or a name the rule would still refuse, gives `<hash16>.<ext>`: nothing is ever stored that the
@@ -56,7 +59,7 @@ export function storedChatName(hash16: string, ext: string, original = ""): stri
 }
 
 export const CHAT_FILES_MAX = 4;
-// What the loop types after the text: the images mark, then the files mark (text files and PDFs). The transcript
+// What the loop types after the text: the images mark, then the files mark (text files, PDFs and archives). The transcript
 // reader looks for them to split the attachments off again.
 export const IMAGES_MARK = "[images attached; open each with your file-reading tool: ";
 export const FILES_MARK = "[files attached; read each with your file-reading tool: ";

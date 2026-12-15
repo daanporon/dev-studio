@@ -443,12 +443,12 @@ alone; when that call fails or answers something that is not a name, the brief's
 name, with `-2`, `-3` … when it is taken. While it starts the board lists "starting a squad: …" under
 Waiting, and a failed start shows its error there. A second Start with the same brief while one is
 open is refused. A text pasted into the brief that would take it over 32 KiB goes as a `pasted-<HHMM>.txt` attachment instead, and the box keeps its text. A start can carry up to 8 attachments (pictures: PNG, JPEG, WebP or GIF, at most
-5 MiB each; text files, at most 10 MiB each; PDFs, at most 10 MiB each; the kinds are listed under
+5 MiB each; text files, at most 10 MiB each; PDFs and archives (`.tar.gz`, `.tgz`, `.tar`, `.gz`, `.zip`), at most 10 MiB each; the kinds are listed under
 "Attach files in the Chat panel"), uploaded while the dialog is open to `state/<project>/chat-files/_start/` (pruned after
 `chat_files_keep_d` days, like chat images). When the loop starts the squad they are copied to
 `state/<project>/framings/board-start-<request>/` and kept with the brief, never pruned, and the
 brief ends with an `## Attached images` section for the pictures and an `## Attached files` section for
-the text files and PDFs, each listing absolute paths, so every role that reads the brief can open them.
+the text files, PDFs and archives, each listing absolute paths, so every role that reads the brief can open them.
 A file is never pasted into the brief. Some roles (Codex, Muse) may not read PDFs; the dialog does not
 warn about it. Attachments are not checked for secrets.
 
@@ -1288,7 +1288,7 @@ context, model and account, machine use, 7-day spend and any pin. Opening a chat
 member, never on Overview. The boxed chat, the phone and the Studio have no Overview.
 
 **Attach files in the Chat panel.** The 📎 button (or a paste into the box, or a drop anywhere on the
-panel) attaches up to 4 files, each uploaded at once. Three kinds are taken:
+panel) attaches up to 4 files, each uploaded at once. Four kinds are taken:
 
 - **Pictures**, shown as a 56 px thumbnail with ✕. One over 3.5 MiB, with a long side over 2000 px, or of
   a type the server refuses (an iPhone HEIC) is redrawn in the page as a JPEG with its long side at most
@@ -1296,14 +1296,16 @@ panel) attaches up to 4 files, each uploaded at once. Three kinds are taken:
 - **Text files** (UTF-8, at most 10 MiB), under any name: `app.log`, `build.out`, `stderr`. A name without a
   text extension (`build.out`, `.env`, `a.svg`) is stored with `.txt` added (`build.out.txt`) and is only ever shown as text.
 - **PDFs** (at most 10 MiB).
+- **Archives** (`.tar.gz`, `.tgz`, `.tar`, `.gz`, `.zip`, at most 10 MiB): checked by their first bytes (a text file renamed `fake.tar.gz` is refused as `fake.tar.gz: not an archive (no gzip header)`), kept as they are and only ever offered as a download. Nothing opens them on the server: the member unpacks one with its own shell (`tar -xzf <path>`). The chip shows 📦, the name and the size, and downloads the file.
 
 **Share a big log.** Paste it into the Chat box (a squad's or the Studio's) or the Start squad box, or attach the file with 📎. A paste that would take the box over its limit (2000 characters in Chat, 32 KiB in Start) is attached as `pasted-<HHMM>.txt` (your local time) and the box keeps what it held; the note under the box says so. Send or Start then hands the member the stored path, which it reads in parts. The file is stored on the server for 14 days from the paste, also when you remove the chip before sending, and it is not checked for secrets. Text you type past the limit is still refused at Send.
 
-A text file or PDF goes up as it is and shows as a chip with its name and size (the name cleaned to
-letters, digits, `.`, `_` and `-`). Clicking it opens a text file in a new tab and downloads a PDF; the
-same chip sits in your bubble (its size only in the browser tab that uploaded it). A file that is not a picture or a PDF is taken as text; a binary one (an
-archive, an office file) is refused by name on its chip, for example `a.zip: not a text file (it holds a NUL byte)`. A text file or PDF over its limit is not uploaded, here or in the
-Start dialog: `<name>: a PDF is at most 10 MiB` (or `a text file is at most 10 MiB`). Send works with attachments and no text; the typed line then
+A text file, PDF or archive goes up as it is and shows as a chip with its name and size (the name cleaned to
+letters, digits, `.`, `_` and `-`). Clicking it opens a text file in a new tab and downloads a PDF or an archive; the
+same chip sits in your bubble (its size only in the browser tab that uploaded it). A file that is not a picture, a PDF or an archive is taken as text; a binary one under an unknown name is
+refused by the server under its own name on its chip, for example `blob.bin: not a text file (it holds a NUL byte)`. A well-known binary kind (an office file such as `a.docx`, an executable, or
+another archive such as `.7z` or `.rar`) is refused in the page before any upload: `a.docx: only pictures, text files, PDFs and archives`. A file over its limit is not uploaded, here or in the
+Start dialog: `<name>: a PDF is at most 10 MiB` (or `an archive is at most 10 MiB`, `a text file is at most 10 MiB`); a big file with an unknown name says `<name>: only pictures, text files, PDFs and archives (a text file is at most 10 MiB)`. Send works with attachments and no text; the typed line then
 ends with the stored paths, which the member opens with its file-reading tool. Attachments are kept 14 days
 (an older picture says `image removed`; an older file's link answers that it is gone) and are not checked
 for secrets. A Codex or Muse member or a screen-only chat shows `this member may not read PDFs` on a PDF's
