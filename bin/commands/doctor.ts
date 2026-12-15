@@ -71,7 +71,8 @@ export async function askDoctor(s: Store, wait: number, host?: string): Promise<
   // Check and file in one write transaction, so two commands at once share one request.
   const by = process.env.DS_WHO ?? "ds";
   const id = s.tx(() => {
-    const open = s.db.query("SELECT id, payload FROM requests WHERE kind = 'doctor' AND done_at IS NULL ORDER BY id").all() as { id: number; payload: string | null }[];
+    // An open request older than this wait is not joined: one lost to a restart cannot hold every later ask.
+    const open = s.db.query("SELECT id, payload FROM requests WHERE kind = 'doctor' AND done_at IS NULL AND created_at > ? ORDER BY id").all(Math.floor(Date.now() / 1000) - wait) as { id: number; payload: string | null }[];
     const same = open.find((r) => (r.payload ? (JSON.parse(r.payload) as { host?: string }).host : undefined) === host);
     return same ? Number(same.id) : Number(s.request("doctor", host ? { by, host } : { by }, { by }).row.id);
   });

@@ -49,7 +49,8 @@ export type SideDeps = {
 
 type Fenced = { down_since: number; pushed: string[]; push_failed: string[]; closed: number; close_failed: string[] };
 
-export function makeSideActuator(deps: SideDeps = {}): Actuator {
+export type SideActuator = Actuator & { boot(store: Store, at: number): void };
+export function makeSideActuator(deps: SideDeps = {}): SideActuator {
   const push = deps.push ?? pushAhead, backend = deps.backend ?? sideBackendOf, install = deps.skills ?? runInstallSkills;
   let installing = false;
 
@@ -123,6 +124,11 @@ export function makeSideActuator(deps: SideDeps = {}): Actuator {
   }
 
   return {
+    /** After a restart: a `doctor` run lives only in this process, so one the restart cut off sits `acted` with its request
+     *  open. Put it back to pending and the next tick answers it again (the other side kinds settle themselves). */
+    boot(store: Store, at: number): void {
+      store.db.run("UPDATE episodes SET state = 'pending', next_at = ? WHERE kind = 'action:doctor' AND state IN ('acted', 'running') AND ended_at IS NULL AND action IS NOT NULL", [at]);
+    },
     async act(a, ctx) {
       if (a.kind === "doctor") return sideDoctor(a, ctx);
       if (a.kind === "side.push") return sidePush(a, ctx);
@@ -133,4 +139,4 @@ export function makeSideActuator(deps: SideDeps = {}): Actuator {
   };
 }
 
-export const sideActuator: Actuator = makeSideActuator();
+export const sideActuator: SideActuator = makeSideActuator();
