@@ -172,7 +172,7 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 .set-tabs{display:flex;gap:4px;padding:8px 16px 0;border-bottom:1px solid var(--line)} .set-tab{background:none;border:0;border-bottom:2px solid transparent;color:var(--mut);font:600 13px var(--mono);padding:6px 10px;cursor:pointer} .set-tab.on{color:inherit;border-bottom-color:var(--blue)}
 /* Setting rows (DESIGN.md, "Setting row"): title, key and meaning on the left; control, one status line and a refusal on the right. */
 .srows{display:flex;flex-direction:column}
-.srows+.srows{border-top:1px solid var(--line)} .srows-sub{margin:20px 0 0;padding-bottom:6px;font-size:12px;font-weight:600;color:var(--mut);border-bottom:1px solid var(--line)}
+.srows+.srows{border-top:1px solid var(--line)} .srows-sub{margin:28px 0 0;padding-bottom:6px;font-size:12px;font-weight:600;color:var(--mut);border-bottom:1px solid var(--line)}
 .srow{display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,40%);gap:6px 28px;padding:12px 0;border-top:1px solid var(--line)} .srow:first-child{border-top:0}
 .srow.block{grid-template-columns:minmax(0,1fr)} .srow.block>.srow-side{align-items:stretch} .srow.block .srow-ctl>*{flex:1 1 100%;min-width:0}
 .srow-info,.srow-side{min-width:0} .srow-title{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;font-weight:600;font-size:14px}
@@ -6596,7 +6596,8 @@ function SettingRows({ L, rows, project, onShow, onSection }) {
   // One list per sub-heading, the rows without one first; host rows (the search's last section) take none.
   const subOf = (l) => (!l.host && l.sub) || "";
   const subs = [...new Set(own.map(subOf))].sort((a, b) => !!a - !!b);
-  return html`${subs.map((s) => html`<div key=${s}>${s && html`<h4 class="srows-sub">${s}</h4>`}<div class="srows" role="list">${own.filter((l) => subOf(l) === s).map(draw)}</div></div>`)}`;
+  const list = (s) => html`<div key=${s} class="srows" role="list">${own.filter((l) => subOf(l) === s).map(draw)}</div>`;
+  return html`${subs.map((s) => s ? html`<div key=${s}><h4 class="srows-sub">${s}</h4>${list(s)}</div>` : list(s))}`;
 }
 // The address of the page that edits a category's host keys: its Host tab, or its own page when it has no project keys.
 const hostAddress = (L, g) => (L.rows || []).some((l) => l.group === g && !l.host) ? "host-" + groupSlug(L.slugs, g) : groupSlug(L.slugs, g);
