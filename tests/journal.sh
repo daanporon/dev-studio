@@ -136,6 +136,14 @@ b="$("$J" "$LBL" mt fat briefing)"
 has "the small keep shows beside a fat one" "$b" "small-keep"
 has "the fat one is with the rest" "$("$J" "$LBL" mt fat rest)" "fat-keep"
 
+# A newest decision that no longer fits beside the keeps never gives way to an older one.
+for i in $(seq 101 111); do "$J" "$LBL" mt tight add keep "t-$i $pad" "w" >/dev/null; done
+"$J" "$LBL" mt tight add decision "old-small" "w" >/dev/null
+"$J" "$LBL" mt tight add decision "new-long $pad$pad$pad$pad$pad$pad$pad$pad" "w" >/dev/null
+b="$("$J" "$LBL" mt tight briefing)"
+eq "every keep still shows" "$(grep -c ' t-1' <<<"$b")" "11"
+eq "no older decision in the newest one's place" "$(grep -c 'old-small' <<<"$b" || true)" "0"
+
 # Over the limit, the answered operator questions still show, shortened when there are many.
 mkdir -p "$JD"
 DS_ROOT="$ROOT" bun -e '

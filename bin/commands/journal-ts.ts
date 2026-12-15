@@ -57,12 +57,12 @@ const size = (ls: string[]): number => ls.reduce((n, l) => n + bytes(l) + 1, 0);
 const clip = (l: string, max: number): string => (bytes(l) <= max ? l : `${headBytes(l, max - 3)}…`);
 /** The newest lines that fit in `room` bytes, in their own order. A line too long to ever fit is passed
  *  over, so it does not hide the others; `cut` says an older line was dropped for lack of room. */
-const newest = (ls: string[], room: number): { shown: string[]; cut: boolean } => {
+const newest = (ls: string[], room: number, ever = room): { shown: string[]; cut: boolean } => {
   const shown: string[] = [];
   let free = room;
   for (let i = ls.length - 1; i >= 0; i--) {
     const n = bytes(ls[i]) + 1;
-    if (n > room) continue;
+    if (n > ever) continue;
     if (n > free) return { shown, cut: true };
     free -= n;
     shown.unshift(ls[i]);
@@ -115,7 +115,7 @@ export function briefing(journal: string, stateRoot: string, label: string, topi
   const pool = at >= 0 ? keeps.filter((l) => l !== lines[at]) : keeps;
   const room = PRINT_MAX - NOTICE_ROOM - size(answered) - size(end);
   const k = newest(pool, room);
-  const d = k.cut ? [] : newest(decisions, room - size(k.shown)).shown;
+  const d = k.cut ? [] : newest(decisions, room - size(k.shown), room).shown;
   const shortened = at >= 0 && end[0] !== trailer[0] ? [lines[at]] : [];
   const leftKeeps = [...pool.filter((l) => !k.shown.includes(l)), ...shortened];
   const leftDecisions = decisions.filter((l) => !d.includes(l));
