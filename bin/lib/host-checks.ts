@@ -82,7 +82,7 @@ export async function githubCheck(d: Deps, loop = "loop"): Promise<Check> {
 
 /** `git ls-remote <repo> HEAD` per repo: a read the loop must be able to do, never a prompt. */
 export async function repoChecks(d: Deps, repos: string[]): Promise<Check[]> {
-  if (!repos.length) return [row("repo access", "pass", "no project repo to read")];
+  if (!repos.length) return [row("repo access", "pass", "no project repo to read here (a side host reads the repos main names)")];
   if (!d.which("git")) return [row("repo access", "fail", "git is not on PATH", "install git")];
   const env = { ...d.env, GIT_TERMINAL_PROMPT: "0", GIT_SSH_COMMAND: d.env.GIT_SSH_COMMAND || "ssh -oBatchMode=yes" };
   const dir = mkdtempSync(join(tmpdir(), "ds-doctor-"));
@@ -100,7 +100,7 @@ export type Login = { agent: string; account: string; dir: string };
 
 /** Each enabled account's login folder exists and holds a login; the agent itself is never called. */
 export function loginChecks(logins: Login[], env: Record<string, string | undefined> = process.env): Check[] {
-  if (!logins.length) return [row("agent logins", "pass", "no account on this host")];
+  if (!logins.length) return [row("agent logins", "pass", "no agent account here yet: this host runs no agent until one is added")];
   return logins.map((l) => {
     const kind = findKind(l.agent), name = `${l.agent}/${l.account}`;
     if (!kind) return row("agent logins", "warn", `${name}: unknown agent kind`, "");
@@ -185,6 +185,11 @@ export async function herdrServerChecks(d: Deps, root: string, labels: string[])
 
 /** One host's run is capped here, below the CLI's 60 s wait, so the answer is always written before the CLI gives up. */
 export const HOST_CAP_MS = 40_000;
+/** The repo URLs of the projects main runs: what main asks a side host to read. */
+export function mainRepos(store: Store): string[] {
+  const rows = store.db.query("SELECT owner, name FROM projects").all() as { owner: string | null; name: string | null }[];
+  return [...new Set(rows.filter((p) => p.owner && p.name).map((p) => `https://github.com/${p.owner}/${p.name}.git`))];
+}
 export type Opts = { side: boolean; deps?: Deps; repos?: string[]; roots?: string[]; capMs?: number; mainEmail?: string };
 
 // A check that has not answered by the cap shows as one failed line, not as a hole in the answer.
@@ -200,7 +205,8 @@ export async function runChecks(store: Store, o: Opts): Promise<Check[]> {
   const accts = store.db.query("SELECT f.agent, f.account, f.dir FROM account_folders f JOIN accounts a ON a.agent = f.agent AND a.account = f.account WHERE f.host = 'local' AND f.dir IS NOT NULL AND COALESCE(a.state, 'active') = 'active'").all() as { agent: string; account: string; dir: string }[];
   const projects = store.db.query("SELECT label, owner, name, doc FROM projects").all() as { label: string; owner: string | null; name: string | null; doc: string | null }[];
   // One check per repo: two projects on the same owner/name share a URL.
-  const repos = o.repos ?? [...new Set(projects.filter((p) => p.owner && p.name).map((p) => `https://github.com/${p.owner}/${p.name}.git`))];
+  // A side host's own loop.db can hold projects of an earlier join: it checks the repos main names (or none), never those.
+  const repos = o.repos ?? (o.side ? [] : [...new Set(projects.filter((p) => p.owner && p.name).map((p) => `https://github.com/${p.owner}/${p.name}.git`))]);
   const agents = [...new Set(accts.map((a) => a.agent))].filter((a) => KINDS.some((k) => k.agent === a));
   // Main checks what its projects run on (orca-lite needs the same Orca); with no project, Orca only when it is here.
   const used = [...new Set(projects.map((p) => studioBackend(p)).map((b) => (needsOrca(b) ? "orca" : b)))];
