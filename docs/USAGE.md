@@ -648,6 +648,9 @@ the shell and what runs in its foreground; a job started with `nohup` or `setsid
 after 12 hours without input (`DS_TERM_IDLE_S`). Turning the setting off closes every open terminal and ends the
 session within 15 s. To copy, select and press Cmd-C or Ctrl-Shift-C, or use **Copy**. The event log (Loop & host)
 shows each start, open, close, end and refusal; what you type and what the shell prints is in no log.
+The page's header looks like the chat's: **Terminal · <host>** (the name you opened the board by), small **Copy** and **End**
+buttons and a **×** at the top right (44 px on a touch screen). **×** goes back to the board; when you opened the terminal
+from a chat's code block, the board opens that chat again, once.
 
 *On a phone* (any touch screen, in either orientation) the page has a text box at the bottom with **Send** and **Type**,
 and above it a row of **Esc**, **Tab**, **Ctrl** and the four arrow keys. Write in the box, where autocorrect and

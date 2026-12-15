@@ -129,3 +129,60 @@ test("over 8 KB: nothing stored, the board stays, and the button says to use Cop
     expect(btn.textContent).toBe("");
   } finally { await p.w.happyDOM.close(); }
 }, 30000);
+
+// web-terminal-server-access U7: a Terminal tap inside the chat leaves ds-term-return, and the board reopens that chat once.
+const RET = "ds-term-return";
+test("a tap inside the chat leaves ds-term-return; a tap on a question card leaves none", async () => {
+  const p = await open(true);
+  try {
+    const box = await p.card();
+    await p.until(() => p.on(), "term-on");
+    await p.click(box.querySelector(".md-code-term") as any);
+    expect(p.w.sessionStorage.getItem(RET)).toBeNull();
+    (await p.until(() => p.d.getElementById("flow"), "#flow") as any).open = true;
+    await p.click(await p.until(() => [...p.d.querySelectorAll(".fcard")].find((c: any) => c.querySelector(".t")?.textContent.trim() === "u1-md") as any, "the flow card"));
+    await p.click(await p.until(() => p.d.querySelector(".ud-chat") as any, ".ud-chat"));
+    await p.click(await p.until(() => p.d.querySelector(".chat-turn.agent .md-code-term") as any, "the reply's button"));
+    expect(JSON.parse(p.w.sessionStorage.getItem(RET)!)).toEqual({ project: "fixture", topic: "sq", wt: "wt-b", label: "builder-u1" });
+  } finally { await p.w.happyDOM.close(); }
+}, 30000);
+
+async function openWithReturn(value: string | null) {
+  const { board, chat } = fixture(true);
+  const r = await mount(board, false, { "api/chat": chat }, (w) => {
+    w.happyDOM.setURL("http://laptop.tail.example:8080/");
+    if (value != null) w.sessionStorage.setItem(RET, value);
+  });
+  return r;
+}
+
+test("the board reopens the chat named in ds-term-return once, and deletes the key", async () => {
+  const r = await openWithReturn(JSON.stringify({ project: "fixture", topic: "sq", wt: "wt-b", label: "builder-u1" }));
+  const w = r.window, d = w.document;
+  try {
+    for (let k = 0; k < 200 && !d.querySelector(".chat-modal"); k++) await new Promise((x) => setTimeout(x, 30));
+    expect(d.querySelector(".chat-modal")).toBeTruthy();
+    expect(w.sessionStorage.getItem(RET)).toBeNull();
+  } finally { await w.happyDOM.close(); }
+}, 30000);
+
+test("no key, a malformed key: no chat opens; a pageshow with persisted deletes the key and opens nothing", async () => {
+  for (const v of [null, "not json", JSON.stringify({ project: 1 })]) {
+    const r = await openWithReturn(v);
+    try {
+      await new Promise((x) => setTimeout(x, 300));
+      expect(r.window.document.querySelector(".chat-modal")).toBeNull();
+      expect(r.window.sessionStorage.getItem(RET)).toBeNull();
+    } finally { await r.window.happyDOM.close(); }
+  }
+  const r = await openWithReturn(null);
+  try {
+    await new Promise((x) => setTimeout(x, 200));
+    r.window.sessionStorage.setItem(RET, JSON.stringify({ project: "fixture", topic: "sq", wt: "wt-b", label: "x" }));
+    const ev: any = new r.window.Event("pageshow"); ev.persisted = true;
+    r.window.dispatchEvent(ev);
+    await new Promise((x) => setTimeout(x, 100));
+    expect(r.window.sessionStorage.getItem(RET)).toBeNull();
+    expect(r.window.document.querySelector(".chat-modal")).toBeNull();
+  } finally { await r.window.happyDOM.close(); }
+}, 30000);

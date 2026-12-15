@@ -29,6 +29,7 @@ import alertsReconciler, { dropAlerts } from "../../bin/loop/reconcilers/alerts.
 import { worker as accountOfWorker, makeLimits, pickLoop, type Pick, type PickArgs } from "../../bin/loop/reconcilers/limits.ts";
 import record from "../../bin/loop/reconcilers/record.ts";
 import { decide } from "../../bin/loop/core/decide.ts";
+import { TELL } from "../../bin/loop/squad/handoff.ts";
 import { cleanupGlobs, limit, limitInt, limitLine } from "../../bin/loop/settings/limits.ts";
 import { clearCredits, creditsHold } from "../../bin/loop/capacity/credits.ts";
 import { setAccountEnabled } from "../../bin/loop/capacity/accounts.ts";
@@ -268,14 +269,14 @@ describe("Muse account exhaustion", () => {
     const d = stops(decided(s)).filter((x) => x.member === BUILDER);
     expect(d).toHaveLength(1);
     expect(d[0]).toMatchObject({ payload: { stop: true, why: "limit" } });
-    // Both families capped: one tell, no stop — it waits rather than flapping back to Muse.
+    // Both families capped: no stop and no tell while the limit holds (limit-chat U1) — it waits rather than flapping back to Muse.
     usage(s, "100", "100");
     usage(s, "100", "100", "acct-a");
     usage(s, "100", "100", "acct-b");
     s.upsert("observed_accounts", { agent: "muse", account: "default" }, { session_pct: "100", session_reset: String(T + 7200), weekly_pct: "100", weekly_reset: String(T + 86400), observed_at: T });
     const a = decided(s, T + 60);
     expect(stops(a).filter((x) => x.member === BUILDER)).toEqual([]);
-    expect(tells(a)).toHaveLength(1);
+    expect(tells(a)).toEqual([]);
   });
 });
 
@@ -577,7 +578,7 @@ describe("limits reconciler (the removed sweep tests step 3)", () => {
     expect(member(s, LEAD).limited_until).toBeNull();
   });
 
-  test("no account room: one tell, no stop, no poke storm, no park", async () => {
+  test("no account room: no tell while it holds, no stop, no park", async () => {
     const s = imported(), p = picker({ wait: T + 7200 });
     usage(s, "100", "100");
     usage(s, "100", "100", "acct-b");
@@ -588,12 +589,10 @@ describe("limits reconciler (the removed sweep tests step 3)", () => {
     expect(episode(s, "demo.lead", "park")).toBeNull();
     expect(listed(s)[0].wait_until).toBeUndefined();
     expect(member(s, LEAD).limited_until).toBeGreaterThan(T);
-    // U154: nowhere to go tells once ("carry on") instead of poking on a cap.
+    // limit-chat U1: nowhere to go types nothing while the limit holds (a "carry on" now would fail on it).
     const a = decided(s);
     expect(stops(a)).toEqual([]);
-    const t = tells(a);
-    expect(t).toHaveLength(1);
-    expect(String((t[0].payload as Row).text)).toContain("carry on");
+    expect(tells(a)).toEqual([]);
     expect(tells(decided(s, T + 60))).toEqual([]);
   });
 
@@ -610,7 +609,7 @@ describe("limits reconciler (the removed sweep tests step 3)", () => {
     expect(episode(s, "demo.builder-u1-spike-loop-as-coordinator", "park")).toBeNull();
     const a0 = decided(s);
     expect(stops(a0)).toEqual([]);
-    expect(tells(a0)).toHaveLength(1);
+    expect(tells(a0)).toEqual([]);
     // Room appears: the decider stops it; while the stop is in flight the board shows switching.
     usage(s, "10", "10", "acct-b");
     const d = stops(decided(s, T + 60));
@@ -669,7 +668,7 @@ describe("sweep parity", () => {
     expect(member(s, LEAD).limited_until).toBe(T + 7400 + 3600);
   });
 
-  test("limit tells: one carry-on per limit episode, never a poke storm", async () => {
+  test("limit tells: one carry-on per limit episode, once it ended, never a poke storm", async () => {
     const s = imported();
     usage(s, "100", "100");
     usage(s, "100", "100", "acct-a");
@@ -677,13 +676,17 @@ describe("sweep parity", () => {
     worker(s, LEAD, "idle", { tail: screen("weekly-notice.txt") });
     live(s, LEAD, "idle");
     expect(await reconcile(s, picker(SAME))).toEqual([]);
-    // Nowhere to go: one tell, no stop, no poke storm.
+    // Nowhere to go: no stop, and nothing typed while the limit holds (limit-chat U1).
     const a = decided(s);
     expect(stops(a)).toEqual([]);
-    expect(tells(a)).toHaveLength(1);
-    expect(String((tells(a)[0].payload as Row).text)).toContain("carry on");
-    // Later ticks in the same episode: nothing more.
+    expect(tells(a)).toEqual([]);
     expect(tells(decided(s, T + 300))).toEqual([]);
+    // The limit ends: one carry-on, then nothing more.
+    usage(s, "10", "10");
+    worker(s, LEAD, "idle");
+    await reconcile(s, picker(SAME), T + 600);
+    const told = tells(decided(s, T + 600));
+    expect(told.map((x) => (x.payload as Row).text)).toEqual([TELL]);
     expect(tells(decided(s, T + 960))).toEqual([]);
   });
 
@@ -696,8 +699,12 @@ describe("sweep parity", () => {
     worker(s, LEAD, "idle", { tail: screen("weekly-notice.txt") });
     live(s, LEAD, "idle");
     expect(await reconcile(s, picker(SAME))).toEqual([]);
-    // The loop's tell is keyed on its own wake rows: the legacy poke row is ignored, told once.
-    expect(tells(decided(s))).toHaveLength(1);
+    // The loop's tell is keyed on its own wake rows: the legacy poke row is ignored, told once when the limit ends.
+    expect(tells(decided(s))).toEqual([]);
+    usage(s, "10", "10");
+    worker(s, LEAD, "idle");
+    await reconcile(s, picker(SAME), T + 60);
+    expect(tells(decided(s, T + 60))).toHaveLength(1);
     expect(tells(decided(s, T + 841))).toEqual([]);
   });
 
@@ -783,6 +790,65 @@ describe("usage below the limit", () => {
       expect(await reconcile(s, p)).toEqual([]);
       for (const wt of [LEAD, THINKER, BUILDER]) expect(member(s, wt).limited_until).toBeNull();
     }
+  });
+});
+
+describe("an account shown to work again ends its probe-read limits early", () => {
+  const A = { project: "", subject: `limit|claude/${ACCT}`, kind: "account" };
+  const both = async (s: Store) => {
+    usage(s, "100", "40");
+    for (const wt of [LEAD, THINKER]) { worker(s, wt, "idle"); live(s, wt); }
+    await reconcile(s, picker(SAME));
+    expect(episode(s, LEAD, "limited")!.state).toBe("usage");
+    expect(episode(s, THINKER, "limited")!.state).toBe("usage");
+    expect(s.get("episodes", A)).not.toBeNull();
+  };
+  test("another member's turn without a limit line closes both, and a stale probe does not reopen them", async () => {
+    const s = imported();
+    await both(s);
+    // The Thinker answers after the episodes started; the Lead stays idle and quiet.
+    worker(s, THINKER, "idle", { out: T + 30 });
+    await reconcile(s, picker(SAME), T + 60);
+    for (const wt of [LEAD, THINKER]) { expect(episode(s, wt, "limited")!.state).toBe("closed"); expect(member(s, wt).limited_until).toBeNull(); }
+    expect(s.get("episodes", A)).toBeNull();
+    expect(listed(s)).toEqual([]);
+    await reconcile(s, picker(SAME), T + 120);
+    for (const wt of [LEAD, THINKER]) { expect(episode(s, wt, "limited")!.state).toBe("closed"); expect(member(s, wt).limited_until).toBeNull(); }
+    expect(s.get("episodes", A)).toBeNull();
+    expect(accountBlock(s, "claude", ACCT, T + 120)).toBeFalsy();
+  });
+  test("the probe dropping below the limit closes them, with the hold", async () => {
+    const s = imported();
+    await both(s);
+    usage(s, "90", "40");
+    await reconcile(s, picker(SAME), T + 60);
+    for (const wt of [LEAD, THINKER]) expect(episode(s, wt, "limited")!.state).toBe("closed");
+    expect(s.get("episodes", A)).toBeNull();
+  });
+  test("a member whose own screen shows the limit notice stays limited, and produces no evidence", async () => {
+    const s = imported();
+    await both(s);
+    worker(s, THINKER, "idle", { out: T + 30, tail: screen("session-notice.txt") });
+    await reconcile(s, picker(SAME), T + 60);
+    expect(episode(s, LEAD, "limited")!.state).toBe("usage");
+    expect(episode(s, THINKER, "limited")!.state).not.toBe("closed");
+    expect(s.get("episodes", A)).not.toBeNull();
+  });
+  test("output from before the episode started is no evidence", async () => {
+    const s = imported();
+    await both(s);
+    worker(s, THINKER, "idle", { out: T - 30 });
+    await reconcile(s, picker(SAME), T + 60);
+    expect(episode(s, LEAD, "limited")!.state).toBe("usage");
+  });
+  test("a later reset in the probe's reading limits the account again", async () => {
+    const s = imported();
+    await both(s);
+    worker(s, THINKER, "idle", { out: T + 30 });
+    await reconcile(s, picker(SAME), T + 60);
+    s.upsert("observed_accounts", { agent: "claude", account: ACCT }, { session_pct: "100", session_reset: String(T + 20000), observed_at: T + 90 });
+    await reconcile(s, picker(SAME), T + 120);
+    expect(episode(s, LEAD, "limited")!.state).toBe("usage");
   });
 });
 
@@ -1163,7 +1229,7 @@ describe("U40: stuck members move on their own", () => {
     expect(member(s, BUILDER).limited_until).toBeGreaterThan(T);
   });
 
-  test("a removed account with no room: its members get tells, never stops, and nothing is parked", async () => {
+  test("a removed account with no room: its members get no tells and no stops, and nothing is parked", async () => {
     const s = imported();
     for (const wt of [LEAD, BUILDER]) on(s, wt, "acct-gone");
     worker(s, LEAD, "idle");
@@ -1176,7 +1242,8 @@ describe("U40: stuck members move on their own", () => {
     expect(await reconcile(s, picker(SAME))).toEqual([]);
     const a = decided(s);
     expect(stops(a)).toEqual([]);
-    expect(tells(a)).toHaveLength(2);
+    // limit-chat U1: a `gone` account is no screen limit; nothing is typed while it holds.
+    expect(tells(a)).toEqual([]);
     expect(listed(s).map((e: Row) => e.wait_until)).toEqual([undefined, undefined]);
   });
 
@@ -1620,6 +1687,148 @@ describe("limited members share the one free account", () => {
       }
     }
     expect(stopped.size).toBe(12);
+  });
+});
+
+
+describe("limit-chat U1: carry on when a usage limit ends, not when it starts", () => {
+  // Nowhere to move: every account at 100 %, the pick keeps it where it is.
+  const full = (s: Store) => { for (const a of [ACCT, "acct-a", "acct-b"]) usage(s, "100", "100", a); };
+  // The limit ends: the account has room again and the notice is off the screen.
+  const ends = async (s: Store, wt: string, at: number, o: { out?: number } = {}) => {
+    usage(s, "10", "10");
+    worker(s, wt, "idle", o);
+    await reconcile(s, picker(SAME), at);
+  };
+  const told = (s: Store, wt: string, at: number) => tells(decided(s, at)).filter((x) => x.member === wt);
+
+  test("a member cut off mid-work: nothing while the limit holds, one carry-on after limit_cleared, none on the next tick", async () => {
+    const s = imported();
+    full(s);
+    worker(s, LEAD, "idle", { tail: screen("weekly-notice.txt") });
+    live(s, LEAD, "idle");
+    await reconcile(s, picker(SAME));
+    expect(episode(s, LEAD, "limited")!.state).toBe("weekly");
+    expect(Number(episode(s, LEAD, "limited")!.ended_at)).toBeGreaterThan(T + 600);
+    for (const at of [T, T + 60, T + 300]) expect(told(s, LEAD, at)).toEqual([]);
+    await ends(s, LEAD, T + 600);
+    expect(episode(s, LEAD, "limited")!.state).toBe("closed");
+    const a = told(s, LEAD, T + 600);
+    expect(a.map((x) => (x.payload as Row).text)).toEqual(["dev-studio loop: your usage limit has reset — carry on where you left off."]);
+    expect(a[0]).toMatchObject({ payload: { reason: "limit" } });
+    expect(told(s, LEAD, T + 660)).toEqual([]);
+    expect(told(s, LEAD, T + 1800)).toEqual([]);
+  });
+
+  test("a probe-only usage limit of an idle member gets no tell at either end", async () => {
+    const s = imported();
+    full(s);
+    worker(s, LEAD, "idle");
+    live(s, LEAD, "idle");
+    await reconcile(s, picker(SAME));
+    expect(episode(s, LEAD, "limited")!.state).toBe("usage");
+    expect(told(s, LEAD, T)).toEqual([]);
+    await ends(s, LEAD, T + 600);
+    expect(episode(s, LEAD, "limited")!.state).toBe("closed");
+    expect(told(s, LEAD, T + 600)).toEqual([]);
+    expect(told(s, LEAD, T + 660)).toEqual([]);
+  });
+
+  test("a short wait (U63) gets only endWait's poke, not a second carry-on", async () => {
+    const s = imported();
+    full(s);
+    worker(s, LEAD, "idle", { tail: "  ⎿  5-hour limit reached ∙ resets 12:20pm (Europe/Berlin)\n❯" });
+    live(s, LEAD, "idle");
+    await reconcile(s, picker(SAME));
+    expect(episode(s, LEAD, "limited")!.state).toBe("notice");
+    expect(episode(s, LEAD, "limit-wait")!.state).toBe("waiting");
+    expect(told(s, LEAD, T)).toEqual([]);
+    usage(s, "10", "10");
+    worker(s, LEAD, "idle");
+    const a = await reconcile(s, picker(SAME), T + 1201);
+    expect(a.filter((x) => x.kind === "poke").map((x) => (x.payload as Row).reason)).toEqual(["limit-wait"]);
+    expect(episode(s, LEAD, "limited")!.state).toBe("closed");
+    expect(told(s, LEAD, T + 1201)).toEqual([]);
+    expect(told(s, LEAD, T + 1300)).toEqual([]);
+  });
+
+  test("a member restarted after the limit started gets no carry-on: its new session had the handoff", async () => {
+    const s = imported();
+    full(s);
+    worker(s, LEAD, "idle", { tail: screen("weekly-notice.txt") });
+    live(s, LEAD, "idle");
+    await reconcile(s, picker(SAME));
+    s.upsert("observed_workers", { project: "fx", wt: LEAD }, { started_at: T + 120, observed_at: T + 120 });
+    await ends(s, LEAD, T + 600);
+    expect(episode(s, LEAD, "limited")!.state).toBe("closed");
+    expect(told(s, LEAD, T + 600)).toEqual([]);
+  });
+
+  test("a member already working again gets no carry-on, then or once it is idle", async () => {
+    const s = imported();
+    full(s);
+    worker(s, LEAD, "idle", { tail: screen("weekly-notice.txt") });
+    live(s, LEAD, "idle");
+    await reconcile(s, picker(SAME));
+    await ends(s, LEAD, T + 600);
+    worker(s, LEAD, "working", { out: T + 620 });
+    expect(told(s, LEAD, T + 620)).toEqual([]);
+    worker(s, LEAD, "idle", { out: T + 640 });
+    expect(told(s, LEAD, T + 660)).toEqual([]);
+  });
+
+  test("an expired dialog that leaves the screen counts as ended: one carry-on without a limit_cleared", async () => {
+    const s = imported(), tail = "  ⎿  Claude usage limit reached. Try again later.\nWhat do you want to do?\n1. Stop and wait\n2. Wait here";
+    full(s);
+    worker(s, LEAD, "working", { tail, out: T - 60 });
+    live(s, LEAD, "working");
+    await reconcile(s, picker(SAME));
+    expect(episode(s, LEAD, "limited")!.state).toBe("dialog");
+    worker(s, LEAD, "working", { tail, out: T - 60 });
+    await reconcile(s, picker(SAME), T + 3600);
+    expect(episode(s, LEAD, "limited")!.state).toBe("expired");
+    expect(told(s, LEAD, T + 3600)).toEqual([]);
+    await ends(s, LEAD, T + 3700, { out: T - 60 });
+    expect(episode(s, LEAD, "limited")!.state).toBe("closed");
+    expect(s.db.query("SELECT 1 FROM events WHERE kind = 'limit_cleared'").all()).toEqual([]);
+    expect(told(s, LEAD, T + 3700)).toHaveLength(1);
+    expect(told(s, LEAD, T + 3760)).toEqual([]);
+  });
+
+  test("an expired dialog dismissed after its old reset still gets its carry-on; a turn after the close does not", async () => {
+    const s = imported(), tail = "  ⎿  Claude usage limit reached. Try again later.\nWhat do you want to do?\n1. Stop and wait\n2. Wait here";
+    full(s);
+    worker(s, LEAD, "working", { tail, out: T - 60 });
+    live(s, LEAD, "working");
+    await reconcile(s, picker(SAME));
+    worker(s, LEAD, "working", { tail, out: T - 60 });
+    await reconcile(s, picker(SAME), T + 3600);
+    expect(episode(s, LEAD, "limited")!.state).toBe("expired");
+    // The dialog is dismissed at T+3650 (its transcript line), and the loop sees it gone at T+3700.
+    await ends(s, LEAD, T + 3700, { out: T + 3650 });
+    expect(episode(s, LEAD, "limited")!.state).toBe("closed");
+    expect(Number(episode(s, LEAD, "limited")!.ended_at)).toBeLessThan(T + 3650);
+    expect(told(s, LEAD, T + 3700)).toHaveLength(1);
+    const t = imported();
+    full(t);
+    worker(t, LEAD, "working", { tail, out: T - 60 });
+    live(t, LEAD, "working");
+    await reconcile(t, picker(SAME));
+    worker(t, LEAD, "working", { tail, out: T - 60 });
+    await reconcile(t, picker(SAME), T + 3600);
+    await ends(t, LEAD, T + 3700, { out: T + 3650 });
+    worker(t, LEAD, "idle", { out: T + 3720 });
+    expect(told(t, LEAD, T + 3730)).toEqual([]);
+  });
+
+  test("a limit that ended over an hour ago gets no carry-on", async () => {
+    const s = imported();
+    full(s);
+    worker(s, LEAD, "idle", { tail: screen("weekly-notice.txt") });
+    live(s, LEAD, "idle");
+    await reconcile(s, picker(SAME));
+    await ends(s, LEAD, T + 600);
+    expect(told(s, LEAD, T + 600 + 3601)).toEqual([]);
   });
 });
 

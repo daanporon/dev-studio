@@ -68,7 +68,7 @@ export type Facts = {
   stopWhy?: string;
   idleOK?: boolean;        // idle, nothing undelivered, no live sub-agents
   switchStop?: Switch | null;  // U154: a switch owed on a live agent (limit, fallback, phase, pin)
-  tellLimit?: string | null;   // U154: the tell key when it is limited with nowhere to go
+  tellLimit?: string | null;   // limit-chat U1: the "carry on" key once a limit that cut it off mid-work ended
   tellOk?: string | null;      // U3: the "works again" key once its credits hold was cleared (`login-ok|…`: its login hold)
   switchStuck?: boolean;       // U154: a working member stuck on its limit switches like an idle one
   hasWorktree?: boolean;       // U155: a worktree to remove once its agent is gone
@@ -117,7 +117,8 @@ export function compare(f: Facts): Act {
       return f.checkpoint && f.checkpoint === f.stopWhy ? { act: "checkpoint", why: f.checkpoint } : { act: "stop", why: f.stopWhy ?? "restart" };
     if (f.switchStop && (f.idleOK || f.switchStuck) && f.room)
       return f.checkpoint && f.checkpoint === f.switchStop.why ? { act: "checkpoint", why: f.checkpoint } : { act: "stop", why: f.switchStop.why };
-    if (f.tellLimit && !f.room) return { act: "tell", why: "limit" };
+    // limit-chat U1: told once its limit ended, never while it holds; a tell needs no room.
+    if (f.tellLimit) return { act: "tell", why: "limit" };
     if (f.tellOk) return { act: "tell", why: f.tellOk.startsWith("login-ok|") ? "login-ok" : "credits-ok" };
     // Lifecycle acts win over the confirmation messages below: a fresh session from a start
     // satisfies a pending reload or clear by itself, and an unconfirmed message must never
