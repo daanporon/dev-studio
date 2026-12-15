@@ -622,10 +622,10 @@ button.fchip,button.gtog{display:inline-flex;align-items:center;justify-content:
 </head>
 <body>
 <div id="root"></div>
-<script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js" crossorigin></script>
-<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js" crossorigin></script>
-<script src="https://unpkg.com/htm@3.1.1/dist/htm.umd.js" crossorigin></script>
-<script src="https://unpkg.com/markdown-it@15.0.3/dist/browser/markdown-it.umd.min.js" crossorigin></script>
+<script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js" integrity="sha384-DGyLxAyjq0f9SPpVevD6IgztCFlnMF6oW/XQGmfe+IsZ8TqEiDrcHkMLKI6fiB/Z" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js" integrity="sha384-gTGxhz21lVGYNMcdJOyq01Edg0jhn/c22nsx0kyqP0TxaV5WVdsSH1fSDUf5YJj1" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/htm@3.1.1/dist/htm.umd.js" integrity="sha384-toVdrLSMaw7Y55MowcKqkmFL/Ek6Sky62NOk0b5sDDZBu2wcoPyyQUt9unDVjXhL" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/markdown-it@15.0.3/dist/browser/markdown-it.umd.min.js" integrity="sha384-ARStLecQmtLYjBgfD3+w+irhiSoLTnFk/ne6c0gRWQKQtC9791ZLMQ9D3OaBISt3" crossorigin="anonymous"></script>
 <script>
 // The dev-studio board: renders /board.json (board.sh --json) and re-polls it every 5s in place,
 // so expanded rows, scroll and an open plan survive a refresh. Read-only: actions copy a command.
@@ -2649,8 +2649,16 @@ function Graph({ text, id }) {
   const ref = useRef(null);
   useEffect(() => {
     let live = true;
-    mermaidP = mermaidP || import("https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs").then((m) => {
-      m.default.initialize({ startOnLoad: false, theme: "dark", flowchart: { curve: "basis" } }); return m.default; });
+    mermaidP = mermaidP || new Promise((ok, fail) => {
+      // One self-contained file that sets window.mermaid; the hash makes the browser refuse any other content.
+      const el = document.createElement("script");
+      el.src = "https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js";
+      el.integrity = "sha384-rbtjAdnIQE/aQJGEgXrVUlMibdfTSa4PQju4HDhN3sR2PmaKFzhEafuePsl9H/9I";
+      el.crossOrigin = "anonymous";
+      el.onload = () => ok(window.mermaid);
+      el.onerror = () => { mermaidP = null; fail(new Error("mermaid did not load")); };
+      document.head.appendChild(el);
+    }).then((m) => { m.initialize({ startOnLoad: false, theme: "dark", flowchart: { curve: "basis" } }); return m; });
     mermaidP.then((m) => m.render("g-" + id.replace(/[^A-Za-z0-9]/g, "_") + "-" + Date.now(), text))
       .then(({ svg }) => { if (live && ref.current) ref.current.innerHTML = svg; })
       .catch(() => { if (live && ref.current) { ref.current.innerHTML = ""; const p = document.createElement("pre"); p.textContent = text; ref.current.appendChild(p); } });
