@@ -64,6 +64,7 @@ import { envInt } from "../core/tick.ts";
 import { accountDisabled, DISABLED } from "./accounts.ts";
 import { creditsHolds, OUT_OF_CREDITS } from "./credits.ts";
 import { LOGIN_ENDED, loginHolds } from "./login.ts";
+import { okMark } from "./account-lift.ts";
 import { newBuilderStart, slot, type Asker } from "./slot.ts";
 import { memo } from "./walk-memo.ts";
 import { hostCrit, hostCritHit, sampleState, type CritHit, type SampleState } from "./machine-level.ts";
@@ -356,15 +357,18 @@ function accounts(store: Store, agent: string, now: number, limited: string[]): 
   }
   return rows.map((r) => {
     const sp = n(r.session_pct), sr = n(r.session_reset), wp = n(r.weekly_pct), wr = n(r.weekly_reset);
+    // A window shown to work again (limits.ts accountsWork) reads 0 % until the probe's reset moves.
+    const ok = (sp !== null && sp > 0) || (wp !== null && wp > 0) ? okMark(store, agent, String(r.account)) : null;
+    const okS = !!ok && ok[0] === String(r.session_reset ?? "-"), okW = !!ok && ok[1] === String(r.weekly_reset ?? "-");
     // No 5-hour window: no session pct or reset but a weekly reading. All four empty is a failed
     // usage fetch (accounts-refresh writes `-` for each): usage unknown, room check still applies.
     const fetched = sp !== null || sr !== null || wp !== null || wr !== null;
     const noWindow = !r.unknown && fetched && sp === null && sr === null;
-    const over = sr !== null && sr <= now;   // a reset in the past: that window is over, 0 %
+    const over = (sr !== null && sr <= now) || okS;   // a reset in the past: that window is over, 0 %
     const same = table.same(String(r.account)), held = login.get(String(r.account)) ?? 0;
     return {
       same,
-      plan: (r.plan as string | null) || null, account: String(r.account), pct: over ? 0 : sp ?? 0, reset: sr !== null && sr > now ? sr : null, weekly: wr !== null && wr <= now ? 0 : wp ?? 0,
+      plan: (r.plan as string | null) || null, account: String(r.account), pct: over ? 0 : sp ?? 0, reset: sr !== null && sr > now ? sr : null, weekly: (wr !== null && wr <= now) || okW ? 0 : wp ?? 0,
       wreset: wr !== null && wr > now ? wr : null, noWindow, unknown: !!r.unknown || !fetched, until: Math.max(held > now ? held : 0, alone.get(String(r.account)) ?? 0, ...same.map((id) => until.get(id) ?? 0)), draining: r.state === "draining", disabled: r.state === DISABLED,
       ...(same.some((id) => credits.has(id)) ? { credits: true } : {}),
       ...(login.has(String(r.account)) ? { login: true } : {}),
