@@ -22,7 +22,7 @@
 import { dlopen, FFIType } from "bun:ffi";
 import { randomUUID } from "node:crypto";
 import { appendFileSync, chmodSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync } from "node:fs";
-import { userInfo } from "node:os";
+import { constants, userInfo } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { ServerWebSocket, Subprocess } from "bun";
 import { type FromHolder, parseToHolder, PROTOCOL_VERSION } from "./protocol.ts";
@@ -249,7 +249,7 @@ async function main(argv: string[]) {
     releaseSocket();
     const p = shellProc;
     if (!p) { finish(0); return; }
-    const groups = [p.pid, foregroundGroup(p.pid)];
+    const groups = [...new Set([p.pid, foregroundGroup(p.pid)])];
     for (const g of groups) signalGroup(g, "SIGHUP");
     try { p.terminal?.close(); } catch { /* closed */ }
     const started = Date.now();
@@ -297,10 +297,10 @@ async function main(argv: string[]) {
   process.on("uncaughtException", (e) => { log(`error: ${e.message}`); endSession("error"); });
 }
 
-const SIGNO: Record<string, number> = { SIGHUP: 1, SIGINT: 2, SIGQUIT: 3, SIGKILL: 9, SIGTERM: 15 };
+/** The shell's exit code; a shell killed by a signal gets 128 plus the signal's number, as a shell reports it. */
 function exitCode(p: Subprocess): number {
   if (p.exitCode !== null) return p.exitCode;
-  return 128 + (SIGNO[p.signalCode ?? ""] ?? 0);
+  return 128 + (p.signalCode ? constants.signals[p.signalCode] ?? 0 : 0);
 }
 
 if (import.meta.main) await main(process.argv.slice(2));
