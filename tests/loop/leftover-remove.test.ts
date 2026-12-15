@@ -18,7 +18,7 @@ import { alertGone } from "../../bin/loop/reconcilers/alerts.ts";
 
 const REPO = join(import.meta.dir, "..", "..");
 const T = 1_800_000_000;
-const ENV = ["DS_CLOSE_ROLE", "BACKEND", "FAKE_LOG"];
+const ENV = ["DS_CLOSE_ROLE", "BACKEND", "FAKE_LOG", "DS_LOOP_LIFECYCLE_RETRY_S"];
 const temps: string[] = [], stores: Store[] = [];
 const saved = new Map(ENV.map((k) => [k, process.env[k]]));
 afterEach(() => {
@@ -359,6 +359,25 @@ describe("archived squads' leftovers (archive-leftovers U2)", () => {
     expect(leftovers(r.s)).toEqual([]);
   });
 
+  // U7: the row keeps a gone folder's record until the state file lost it, so a dropped removal is sent again.
+  test("a dropped gone removal is sent again on a later retry, and the file then loses the record", async () => {
+    process.env.DS_LOOP_LIFECYCLE_RETRY_S = "1";
+    const g = repos(), r = rig("wtx", join(g.wt, "..", "nowhere"), { closed: true, lifecycle: true });
+    const worktree = fulfillers.find((f) => f.kinds?.includes("worktree.remove"))!, real = worktree.exec!;
+    let calls = 0;
+    worktree.exec = (a, x) => (calls++ === 0 ? { done: true, result: "dropped by the test" } : real.call(worktree, a, x));
+    try {
+      await r.tick();
+      expect(calls).toBe(1);
+      expect(inFile(r.archived)).toHaveLength(1);
+      expect(leftovers(r.s)).toHaveLength(1); // the row still names it
+      await r.tick();
+      await r.tick();
+    } finally { worktree.exec = real; }
+    expect(calls).toBeGreaterThan(1);
+    expect(inFile(r.archived)).toEqual([]);
+    expect(leftovers(r.s)).toEqual([]);
+  });
   test("a gone folder's record is dropped for a live squad, row and file", async () => {
     const g = repos(), r = rig("wtx", join(g.wt, "..", "nowhere"), { lifecycle: true });
     expect(inFile(r.live)).toHaveLength(1);
