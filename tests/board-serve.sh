@@ -1672,19 +1672,28 @@ HID=$(jq -r '.id' "$TMP/up.out")
 eq "text-file: an image with a name keeps its plain name" "$(curl -s -o "$TMP/up.out" -w '%{http_code}' -X POST -H "$O" -H 'Content-Type: image/png' --data-binary "@$TMP/c.png" "$F?project=$LBL&topic=ans&wt=wTh&name=c.md")$(jq -r '.id' "$TMP/up.out")" "200$(h16 c.png).png"
 N5=$(nfiles)
 printf '# caf\xe9\n' > "$TMP/latin1.md"; printf 'a\0b\n' > "$TMP/nul.txt"; printf 'not a pdf' > "$TMP/fake.pdf"
-head -c $((2 * 1024 * 1024)) /dev/zero | tr '\0' a > "$TMP/big.txt"
+head -c $((11 * 1024 * 1024)) /dev/zero | tr '\0' a > "$TMP/big.txt"
 head -c $((11 * 1024 * 1024)) /dev/zero | cat "$TMP/r.pdf" - > "$TMP/big11.pdf"
 eq "text-file: a .md not UTF-8 is 415" "$(upn latin1.md text/plain latin1.md)$(jq -r '.error' "$TMP/up.out")" "415latin1.md: not a text file (not UTF-8)"
 eq "text-file: a .txt with a NUL is 415" "$(upn nul.txt text/plain nul.txt)$(jq -r '.error' "$TMP/up.out")" "415nul.txt: not a text file (it holds a NUL byte)"
 eq "text-file: a .pdf without %PDF- is 415" "$(upn fake.pdf application/pdf fake.pdf)" "415"
-eq "text-file: an SVG named as text is 415" "$(upn s.svg text/plain s.svg)" "415"
-eq "text-file: a 2 MiB text is 413" "$(upn big.txt text/plain big.txt)$(jq -r '.error' "$TMP/up.out")" "413a text file is at most 1 MiB"
+eq "text-file: an 11 MiB text is 413" "$(upn big.txt text/plain big.txt)" "413"
 eq "text-file: an 11 MiB PDF is 413" "$(upn big11.pdf application/pdf big11.pdf)" "413"
 eq "text-file: a .md sent as a PDF is 415" "$(upn spec.md application/pdf spec.md)" "415"
-eq "text-file: a .pdf sent as text is 415" "$(upn r.pdf text/plain r.pdf)" "415"
-eq "text-file: a name with no extension is 415" "$(upn spec.md text/plain README)" "415"
 eq "text-file: an application/pdf with no name is 400" "$(up r.pdf application/pdf)" "400"
 eq "text-file: no refused upload wrote a file" "$(nfiles)" "$N5"
+# Any name: a text file without a listed extension is stored as `<name>.txt` and served as text only (pasted-large-logs U1).
+head -c $((2 * 1024 * 1024)) /dev/zero | tr '\0' a > "$TMP/mid.txt"
+eq "text-file: a 2 MiB text is 200" "$(upn mid.txt text/plain mid.txt)" "200"
+eq "text-file: a name with no extension is stored as .txt" "$(upn spec.md text/plain build.out)$(jq -r '.id' "$TMP/up.out")" "200$(h16 spec.md)-build.out.txt"
+BID=$(jq -r '.id' "$TMP/up.out")
+eq "text-file: build.out is served as text/plain" "$(curl -s -o /dev/null -w '%{http_code} %{content_type}' "$F?project=$LBL&topic=ans&name=$BID")" "200 text/plain; charset=utf-8"
+eq "text-file: a bare name and a dot name" "$(upn spec.md text/plain stderr)$(jq -r '.id' "$TMP/up.out") $(upn spec.md text/plain .env)$(jq -r '.id' "$TMP/up.out")" "200$(h16 spec.md)-stderr.txt 200$(h16 spec.md)-env.txt"
+eq "text-file: an SVG sent as text is stored as .svg.txt" "$(upn s.svg text/plain s.svg)$(jq -r '.id' "$TMP/up.out")" "200$(h16 s.svg)-s.svg.txt"
+SID=$(jq -r '.id' "$TMP/up.out")
+eq "text-file: and served as sandboxed text/plain" "$(curl -s -D "$TMP/fh.txt" -o /dev/null -w '%{content_type}' "$F?project=$LBL&topic=ans&name=$SID")|$(fh content-security-policy)" "text/plain; charset=utf-8|default-src 'none'; sandbox"
+eq "text-file: a .pdf name sent as text is stored as .pdf.txt" "$(upn r.pdf text/plain r.pdf)$(jq -r '.id' "$TMP/up.out")" "200$(h16 r.pdf)-r.pdf.txt"
+eq "text-file: a binary under any name is 415" "$(upn nul.txt text/plain a.zip)$(jq -r '.error' "$TMP/up.out")" "415a.zip.txt: not a text file (it holds a NUL byte)"
 # Serving per kind: text inline as text/plain, a PDF as a download, both sandboxed.
 eq "text-file: GET a .md is 200" "$(curl -s -D "$TMP/fh.txt" -o "$TMP/served.md" -w '%{http_code}' "$F?project=$LBL&topic=ans&name=$MID")" "200"
 cmp -s "$TMP/spec.md" "$TMP/served.md"; eq "text-file: the same bytes" "$?" "0"

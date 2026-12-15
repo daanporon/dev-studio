@@ -35,7 +35,9 @@ test("storedChatName cleans the stem and never builds a name the rule refuses", 
   const h = "0123456789abcdef";
   const cases: [string, string, string][] = [
     ["md", "My Spec (v2).md", `${h}-My-Spec-v2.md`], ["md", "_notes.md", `${h}-notes.md`], ["md", "v1.2-spec.md", `${h}-v1.2-spec.md`],
-    ["md", ".md", `${h}.md`], ["pdf", "%%%.pdf", `${h}.pdf`], ["md", "README", `${h}.md`], ["md", "éé--x--.md", `${h}-x.md`],
+    ["md", ".md", `${h}.md`], ["pdf", "%%%.pdf", `${h}.pdf`], ["md", "README", `${h}.md`],
+    ["txt", "build.out.txt", `${h}-build.out.txt`], ["txt", "app.log.1.txt", `${h}-app.log.1.txt`], ["txt", "stderr.txt", `${h}-stderr.txt`], ["txt", ".env.txt", `${h}-env.txt`],
+    ["txt", `${"x".repeat(60)}.out.txt`, `${h}-${"x".repeat(48)}.txt`], ["md", "éé--x--.md", `${h}-x.md`],
     ["md", `${"a".repeat(47)} b.md`, `${h}-${"a".repeat(47)}.md`], ["png", "photo.png", `${h}.png`], ["json", "a/../b.json", `${h}-a-..-b.json`],
   ];
   for (const [ext, orig, want] of cases) {

@@ -3424,15 +3424,14 @@ async function shrinkImage(file) {
 // A text file or a PDF goes up as it is, under its own name. The extension decides (a browser's File.type is often empty for
 // these), with the tables of bin/loop/chat/files.ts (tests/loop/board-chat-images.test.ts holds the two lists equal).
 const TEXT_FILE_EXTS = "md markdown txt log csv tsv json jsonl yaml yml toml ini conf xml html htm css js mjs cjs ts tsx jsx py rb go rs java kt c h cpp hpp sh bash zsh sql diff patch".split(" ");
-const FILE_ACCEPT = ["image/*", ...TEXT_FILE_EXTS.map((e) => "." + e), ".pdf"].join(",");
 const docKind = (name) => { const m = /\.([^.]+)$/.exec(String(name || "")), e = m ? m[1].toLowerCase() : ""; return e === "pdf" ? "pdf" : TEXT_FILE_EXTS.includes(e) ? "text" : null; };
 // The largest text file and PDF, as KIND_MAX in files.ts (the same test holds them equal). A picture has none here: it is shrunk first.
-const FILE_MAX = { text: 1024 * 1024, pdf: 10 * 1024 * 1024 };
+const FILE_MAX = { text: 10 * 1024 * 1024, pdf: 10 * 1024 * 1024 };
 const limitNote = (kind) => (FILE_MAX[kind] ? (kind === "pdf" ? "a PDF" : "a text file") + " is at most " + FILE_MAX[kind] / 1048576 + " MiB" : "");
 // Picked, dropped or pasted files by what the board does with each: `ok` is [{f, kind}], `big` those over their kind's cap, `bad` the rest.
 function sortFiles(list) {
   const all = Array.from(list || []).filter(Boolean), pics = imageFiles(all), ok = [], big = [], bad = [];
-  for (const f of all) { const kind = pics.includes(f) ? "image" : docKind(f.name); if (!kind) bad.push(f); else (f.size > FILE_MAX[kind] ? big : ok).push({ f, kind }); }
+  for (const f of all) { const kind = pics.includes(f) ? "image" : docKind(f.name) || "text"; (f.size > FILE_MAX[kind] ? big : ok).push({ f, kind }); }
   return { ok, big, bad };
 }
 const refusedNotes = (bad, big) => [...(bad.length ? [bad.map((f) => f.name || "this file").join(", ") + ": only pictures, text files and PDFs"] : []), ...big.map(({ f, kind }) => f.name + ": " + limitNote(kind))];
@@ -3449,10 +3448,24 @@ const fileShown = (name) => { const m = /^[0-9a-f]{16}-(.+)$/.exec(name); return
 // The sizes of the files uploaded or restored in this tab, by url: a fallback when the board data gives none (a send's `bytes`, a turn's `file_bytes`).
 const fileSizes = new Map();
 const fileSize = (n) => (n < 1024 ? n + " B" : n < 1024 * 1024 ? Math.round(n / 102.4) / 10 + " KB" : Math.round(n / 104857.6) / 10 + " MB");
+// A text paste that would take a box over its limit (`over(textAfter)`) goes as a file: {file, name} named for the local time, or null.
+function pastedBig(e, over) {
+  const t = e.clipboardData && e.clipboardData.getData ? e.clipboardData.getData("text/plain") : "", el = e.target;
+  if (!t || !el) return null;
+  const v = String(el.value || ""), a = el.selectionStart == null ? v.length : el.selectionStart, b = el.selectionEnd == null ? a : el.selectionEnd;
+  if (!over(v.slice(0, a) + t + v.slice(b))) return null;
+  const d = new Date(), two = (n) => String(n).padStart(2, "0"), name = "pasted-" + two(d.getHours()) + two(d.getMinutes()) + ".txt";
+  return { file: new File([t], name, { type: "text/plain" }), name };
+}
+// Only a picture, a PDF or a listed text file stops the browser's own paste; any other file attaches beside the pasted text.
+const stopsPaste = ({ f, kind }) => kind !== "text" || !!docKind(f.name);
+const pastedInfo = (name) => "Pasted text is too long for the box, so it goes as a file: " + name;
 // Uploads one sorted file and resolves its attached entry {id, url, name}, plus `bytes` for a text file or a PDF.
 async function uploadAttachment({ f, kind }, url) {
   if (kind === "image") { const r = await uploadImage(await shrinkImage(f), url); return { id: r.id, url: r.url, name: f.name || "image" }; }
-  const r = await uploadImage(f, url + "&name=" + encodeURIComponent(f.name), kind === "pdf" ? "application/pdf" : "text/plain", kind);
+  let r;
+  try { r = await uploadImage(f, url + "&name=" + encodeURIComponent(f.name), kind === "pdf" ? "application/pdf" : "text/plain", kind); }
+  catch (e) { if (e.status == null) throw new Error((f.name || "this file") + ": did not upload"); if (e.status === 413) e.message = f.name + ": " + e.message; throw e; }
   fileSizes.set(r.url, r.bytes);
   return { id: r.id, url: r.url, name: fileShown(r.id), bytes: r.bytes };
 }
@@ -4036,7 +4049,7 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   const uploading = ups.some((u) => u.wt === shown.wt && u.state === "up");
   // Attach files for the member shown now: each is uploaded at once (a picture shrunk if needed); a fifth is refused, and
   // so is any other kind, by name.
-  const attach = (list) => {
+  const attach = (list, info = "") => {
     const at = shown.wt, { ok, big, bad } = sortFiles(list), upUrl = "api/chat-file?project=" + encodeURIComponent(project) + "&topic=" + encodeURIComponent(topic) + "&wt=" + encodeURIComponent(at);
     if (!ok.length && !big.length && !bad.length) return;
     const notes = refusedNotes(bad, big);
@@ -4050,18 +4063,18 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
           const got = await uploadAttachment(item, upUrl);
           if (!heldOf(at).some((x) => x.id === got.id)) putHeld(at, [...heldOf(at), got]);
           setUps((u) => u.filter((x) => x.k !== k));
-        } catch (e) { setUps((u) => u.map((x) => (x.k === k ? { ...x, state: "bad", msg: String(e.message || e) } : x))); }
+        } catch (e) { setUps((u) => u.map((x) => (x.k === k ? { ...x, state: "bad", msg: String(e.message || e) } : x))); if (info) setNote((n) => (n === info ? "" : n)); }
         finally { slots.current[at]--; }
       })();
     }
-    setNote(notes.join(" · "));
+    setNote(notes.length ? notes.join(" · ") : info);
   };
   const dropFile = (id) => { putHeld(shown.wt, heldOf(shown.wt).filter((x) => x.id !== id)); setNote(""); };
   const onPaste = (e) => {
     const got = pastedFiles(e.clipboardData);
-    const s = sortFiles(got);
-    if (s.ok.length || s.big.length) e.preventDefault();   // a text paste is left alone, also one that carries a refused file
-    attach(got);
+    const s = sortFiles(got), whole = pastedBig(e, (after) => chatCount(after) > CHAT_MAX);
+    if (whole || s.ok.some(stopsPaste) || s.big.some(stopsPaste)) e.preventDefault();   // a text paste is left alone unless it goes as a file
+    attach(whole ? [...got, whole.file] : got, whole ? pastedInfo(whole.name) : "");
   };
   const dragHas = (e) => Array.from((e.dataTransfer && e.dataTransfer.types) || []).includes("Files");
   const send = async () => {
@@ -4361,14 +4374,14 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
           onInput=${(e) => { setText(e.target.value); grow(e.target); chatDraftSet(project, topic, shown.wt, e.target.value); }}
           onKeyDown=${(e) => { if (e.key === "Enter" && !e.isComposing && !e.shiftKey && !chatTouch()) { e.preventDefault(); if (!unitOn.current && !inboxOn.current) send(); } }} onPaste=${onPaste}></textarea>
           <div class="chat-row">
-          <input type="file" accept=${FILE_ACCEPT} multiple hidden ref=${pick} onChange=${(e) => { const got = Array.from(e.target.files || []); e.target.value = ""; attach(got); }} />
+          <input type="file" multiple hidden ref=${pick} onChange=${(e) => { const got = Array.from(e.target.files || []); e.target.value = ""; attach(got); }} />
             <button type="button" class="btn chat-round chat-attach" title="Attach pictures, text files or PDFs (up to 4) — sent as they are, not checked for secrets" aria-label="Attach files" onClick=${() => pick.current && pick.current.click()}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9"/></svg></button>${scr && html`<button type="button" class="btn chat-round chat-scrtog" aria-label=${showScreen ? "Back to the chat" : "Show the live screen"} title=${showScreen ? "Back to the chat" : "Show the live screen"} onClick=${() => setScreenOn(!showScreen)}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${showScreen ? "M21 11.5a8.4 8.4 0 0 1-12.2 7.5L3 21l2-5.8A8.4 8.4 0 1 1 21 11.5z" : "M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM12 17v4M8 21h8"}/></svg></button>`}<span class="sp"></span>
             <span class=${"chat-left" + (left < 100 ? " low" : "")}>${left < 0 ? `${-left} over` : `${left} left`}</span>
             ${data && data.working && html`<button type="button" class="btn chat-round chat-stop" title="Press Esc: stops a working agent, closes a menu" aria-label="Stop" disabled=${pressing === shown.wt} onClick=${() => press(["Escape"], "Esc")}>■</button>`}
             <button class="btn pri chat-round chat-send" aria-label="Send" title=${busy === shown.wt ? "Sending…" : uploading ? "Uploading…" : "Send"} disabled=${busy === shown.wt || uploading || (!chatText(text) && !files.length)} onClick=${() => send()}>${busy === shown.wt || uploading ? "…" : "↑"}</button>
           </div>
         </div>
-        ${err && html`<span class="err">${err}</span>`}${note && html`<span class="info">${note}</span>`}
+        ${err && html`<span class="err">${err}</span>`}<span role="status">${note && html`<span class="info">${note}</span>`}</span>
       </div>`}
       ${panel && html`<${ChatSquadPanel} key=${project + "/" + topic} s=${squad} shownWt=${shown.wt} prerequisites=${board.prerequisites} members=${members} loaded=${!!data} onUnit=${openUnit} onInbox=${openInbox} onBoard=${() => onBoard(project, topic)} onPlan=${onPlan} toast=${toast} />`}
       ${view && html`<${ChatStatus} board=${board} toast=${toast} onLeave=${onClose} />`}
@@ -4756,11 +4769,11 @@ function StartSquad({ project, projects, initial, toast, onClose, lift }) {
   const [err, setErr] = useState(null), [sending, setSending] = useState(false), [discard, setDiscard] = useState(false);
   const busy = useRef(false), refs = { text: useRef(null), slug: useRef(null) };
   // Attachments (chat-image-upload U5): uploaded at once to topic _start of the dialog's project (a picture shrunk first); only the names ride with Start.
-  const [files, setFiles] = useState([]), [ups, setUps] = useState([]), [note, setNote] = useState(""), [drag, setDrag] = useState(false);
+  const [files, setFiles] = useState([]), [ups, setUps] = useState([]), [note, setNote] = useState(""), [info, setInfo] = useState(""), [drag, setDrag] = useState(false);
   const pick = useRef(null), seq = useRef(0), held = useRef([]), slots = useRef(0), gen = useRef(0);
   const uploading = ups.some((u) => u.state === "up");
   const putHeld = (arr) => { held.current = arr; setFiles(arr); };
-  const attach = (list) => {
+  const attach = (list, said = "") => {
     const { ok, big, bad } = sortFiles(list), g = gen.current, upUrl = "api/chat-file?project=" + encodeURIComponent(proj) + "&topic=_start";
     if (!ok.length && !big.length && !bad.length) return;
     const notes = refusedNotes(bad, big);
@@ -4776,11 +4789,11 @@ function StartSquad({ project, projects, initial, toast, onClose, lift }) {
             if (!held.current.some((x) => x.id === got.id)) putHeld([...held.current, got]);
             setUps((u) => u.filter((x) => x.k !== k));
           }
-        } catch (e) { if (g === gen.current) setUps((u) => u.map((x) => (x.k === k ? { ...x, state: "bad", msg: String(e.message || e) } : x))); }
+        } catch (e) { if (g === gen.current) { setUps((u) => u.map((x) => (x.k === k ? { ...x, state: "bad", msg: String(e.message || e) } : x))); if (said) setInfo((n) => (n === said ? "" : n)); } }
         finally { if (g === gen.current) slots.current--; }
       })();
     }
-    setNote(notes.join(" · "));
+    setNote(notes.join(" · ")); setInfo(notes.length ? "" : said);
   };
   const changeProject = (l) => {
     if (l !== proj && (held.current.length || ups.length)) { gen.current++; slots.current = 0; putHeld([]); setUps([]); setNote("attachments belong to one project — attach them again"); }
@@ -4789,9 +4802,9 @@ function StartSquad({ project, projects, initial, toast, onClose, lift }) {
   const dropFile = (id) => { putHeld(held.current.filter((x) => x.id !== id)); setNote(""); };
   const onPaste = (e) => {
     const got = pastedFiles(e.clipboardData);
-    const s = sortFiles(got);
-    if (s.ok.length || s.big.length) e.preventDefault();   // a text paste is left alone, also one that carries a refused file
-    attach(got);
+    const s = sortFiles(got), whole = pastedBig(e, (after) => new TextEncoder().encode(after.replace(/\r\n?/g, "\n")).length > BRIEF_MAX);
+    if (whole || s.ok.some(stopsPaste) || s.big.some(stopsPaste)) e.preventDefault();   // a text paste is left alone unless it goes as a file
+    attach(whole ? [...got, whole.file] : got, whole ? pastedInfo(whole.name) : "");
   };
   const dragHas = (e) => Array.from((e.dataTransfer && e.dataTransfer.types) || []).includes("Files");
   const backendOf = (l) => ((projects || []).find((p) => p.label === l) || {}).studio_backend || "orca";
@@ -4837,9 +4850,9 @@ function StartSquad({ project, projects, initial, toast, onClose, lift }) {
         <label><b>What should the squad do?</b> <span class="mut">(paste the whole brief; Ctrl/Cmd+Enter sends)</span></label>
         <textarea class="start-text" ref=${refs.text} rows="16" style=${{ width: "100%", resize: "vertical", fontFamily: "inherit" }} value=${text} onInput=${(e) => { setText(e.target.value); setErr(null); setDiscard(false); }} onPaste=${onPaste}></textarea>
         <div class="start-imgs">
-          <input type="file" accept=${FILE_ACCEPT} multiple hidden ref=${pick} onChange=${(e) => { const got = Array.from(e.target.files || []); e.target.value = ""; attach(got); }} />
+          <input type="file" multiple hidden ref=${pick} onChange=${(e) => { const got = Array.from(e.target.files || []); e.target.value = ""; attach(got); }} />
           <button type="button" class="btn sm chat-attach start-attach" title="Attach pictures, text files or PDFs (up to 8) — sent as they are, not checked for secrets" aria-label="Attach files" onClick=${() => pick.current && pick.current.click()}>📎</button>
-          ${note && html`<span class="err start-imgnote">${note}</span>`}
+          <span role="status">${note && html`<span class="err start-imgnote">${note}</span>`}${info && html`<span class="mut start-imgnote">${info}</span>`}</span>
           ${(files.length > 0 || ups.length > 0) && html`<div class="chat-strip">${files.map((f) => html`<${AttachChip} key=${f.id} f=${f} onRemove=${() => dropFile(f.id)} />`)}
             ${ups.map((u) => html`<div key=${"u" + u.k} class=${"chat-th" + (u.state === "bad" ? " bad" : "")} title=${u.msg || "uploading"}>${u.state === "bad"
               ? html`<span>${u.msg.length > 40 ? u.msg.slice(0, 39) + "…" : u.msg}</span><button type="button" class="chat-rm" aria-label="Dismiss" onClick=${() => setUps((l) => l.filter((x) => x.k !== u.k))}>✕</button>`

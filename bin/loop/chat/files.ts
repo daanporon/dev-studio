@@ -16,7 +16,7 @@ export const TEXT_EXTS = ["md", "markdown", "txt", "log", "csv", "tsv", "json", 
 export const PDF_EXTS = ["pdf"] as const;
 export const KIND_EXTS: Record<ChatFileKind, readonly string[]> = { image: IMAGE_EXTS, text: TEXT_EXTS, pdf: PDF_EXTS };
 // The largest stored file of each kind, in bytes.
-export const KIND_MAX: Record<ChatFileKind, number> = { image: 5 * 1024 * 1024, text: 1024 * 1024, pdf: 10 * 1024 * 1024 };
+export const KIND_MAX: Record<ChatFileKind, number> = { image: 5 * 1024 * 1024, text: 10 * 1024 * 1024, pdf: 10 * 1024 * 1024 };
 export const CHAT_FILE_MAX_ANY = Math.max(...Object.values(KIND_MAX));
 
 // The first 16 hex characters of the file's sha256, then the extension: an image's of its sniffed type (JPEG:
