@@ -177,6 +177,17 @@ async function dropRecord(x: Exec, project: string, topic: string, wt: string): 
   if (state) await spawn([join(ROOT, "bin", "role", "squad-state.sh"), state, "drop-leftover", wt], { DS_STATE_ROOT: x.store.root }, 30_000);
 }
 
+// The squad's row keeps a gone folder's record until the state file lost it (lifecycle.ts leftoverStep); then it goes too.
+function dropRowRecord(store: Store, project: string, topic: string, wt: string): void {
+  const row = store.get("squads", { project, topic });
+  if (!row?.doc) return;
+  try {
+    const doc = JSON.parse(String(row.doc)) as Row;
+    if (!Array.isArray(doc.leftovers) || !doc.leftovers.some((l: Row) => l?.wt === wt)) return;
+    store.db.run("UPDATE squads SET doc = ? WHERE id = ?", [JSON.stringify({ ...doc, leftovers: doc.leftovers.filter((l: Row) => l?.wt !== wt) }), row.id]);
+  } catch { /* an unreadable doc is the reconciler's */ }
+}
+
 // The gate's pass: the check it removed on (null when the rule needs none), how it passed, and whether the squad is
 // archived (then a failed or capped rescue does not keep the tree).
 export type Pass = { check: LeftoverCheck | null; how?: string; archived?: boolean };
@@ -242,6 +253,7 @@ async function remove(a: Action, x: Exec, p: P): Promise<Result> {
   if (p.gone && !existsSync(path)) {
     forget(x, a.project!, wt);
     await dropRecord(x, a.project, p.topic!, wt);
+    dropRowRecord(x.store, a.project!, p.topic!, wt);
     return { done: true, result: "dropped: folder gone" };
   }
   // The live rule compares with the default branch; an archived squad's tree needs no fetch.
