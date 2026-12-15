@@ -3,7 +3,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { mount } from "./board-mount";
+import { mount, until as pollUntil } from "./board-mount";
 import { KIND_MAX, TEXT_EXTS } from "../../bin/loop/chat/files.ts";
 
 const root = join(import.meta.dir, "../..");
@@ -39,6 +39,7 @@ async function open(opts: { agent?: string; source?: string; turns?: any[]; send
   let n = 0, refuse: string | null = null, gone: string | null = null;
   const dims: Record<string, [number, number]> = {};
   const base = w.fetch;
+  let answered = 0;   // the reads of the member's chat that the page has been answered
   w.fetch = async (url: string, init?: any) => {
     const body = (b: any, status = 200) => ({ ok: status < 400, status, json: async () => b, text: async () => JSON.stringify(b) });
     if (String(url).startsWith("api/chat-file") && init?.method === "POST") {
@@ -53,7 +54,9 @@ async function open(opts: { agent?: string; source?: string; turns?: any[]; send
       if (gone) return body({ error: `${gone.endsWith(".png") ? "image" : "file"} ${gone} is gone — attach it again` }, 409);
       return body({ ok: true, id: 7 }, 202);
     }
-    return base(url, init);
+    const res = await base(url, init);
+    if (String(url).startsWith(chatKey("wt-b"))) answered++;
+    return res;
   };
   w.createImageBitmap = async (f: any) => { const d = dims[f.name] ?? [100, 100]; return { width: d[0], height: d[1], close() {} }; };
   const mk = doc.createElement.bind(doc);
@@ -65,11 +68,13 @@ async function open(opts: { agent?: string; source?: string; turns?: any[]; send
   };
   const file = (name: string, type = "image/png", size = 10) => new w.File([new Uint8Array(size)], name, { type });
   const click = async (el: any) => { el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); await wait(40); };
-  const until = async (f: () => any) => { for (let i = 0; i < 200 && !f(); i++) await wait(25); if (!f()) throw new Error("page never showed it"); return f(); };
+  const until = pollUntil;
   (await until(() => doc.getElementById("flow"))).open = true;
   await click(await until(() => [...doc.querySelectorAll(".fcard")].find((c: any) => c.querySelector(".t").textContent.trim() === "u6")));
   await click(await until(() => doc.querySelector(".ud-chat")));
   await until(() => doc.querySelector(".chat-in"));
+  await until(() => answered > 0);
+  await new Promise((r) => setTimeout(r, 0));   // one turn of the event loop: the page draws what the read brought
   const pick = async (...fs: any[]) => {
     const inp = doc.querySelector('.chat-modal input[type="file"]');
     Object.defineProperty(inp, "files", { value: fs, configurable: true });
@@ -286,12 +291,11 @@ test("an old bubble whose file was pruned says image removed; a native attachmen
   const name = HEX(9) + ".png";
   const t = await open({ turns: [{ role: "user", from: "operator", text: "look", at: now - 5, images: [name, null] }] });
   try {
-    const imgs = [...t.doc.querySelectorAll(".chat-turn.op .chat-img")];
+    const imgs = await t.until(() => { const l = [...t.doc.querySelectorAll(".chat-turn.op .chat-img")]; return l.length && l; }) as any[];
     expect(imgs.map((i: any) => i.getAttribute("src"))).toEqual(["api/chat-file?project=fixture&topic=sq&name=" + name]);
     expect(t.doc.querySelector(".chat-turn.op .chat-imgchip").textContent).toBe("image");
     imgs[0].dispatchEvent(new t.w.Event("error"));
-    await t.wait(40);
-    expect(t.doc.querySelector(".chat-turn.op").textContent).toContain("image removed");
+    await t.until(() => t.doc.querySelector(".chat-turn.op")?.textContent.includes("image removed"));
     expect(t.doc.querySelector(".chat-turn.op a")).toBeNull();
   } finally { t.close(); }
 });
@@ -300,7 +304,7 @@ test("a click on a bubble image opens the full file in a new tab", async () => {
   const name = HEX(9) + ".png";
   const t = await open({ turns: [{ role: "user", from: "operator", text: "look", at: now - 5, images: [name] }] });
   try {
-    const a = t.doc.querySelector(".chat-turn.op a");
+    const a = await t.until(() => t.doc.querySelector(".chat-turn.op a"));
     expect(a.getAttribute("target")).toBe("_blank");
     expect(a.getAttribute("rel")).toContain("noopener");
     expect(a.getAttribute("href")).toBe("api/chat-file?project=fixture&topic=sq&name=" + name);
@@ -366,9 +370,9 @@ test("a 409 for a gone file drops its chip and keeps the rest", async () => {
     await t.pick(t.file("x.md", ""), t.file("a.png"));
     t.gone(JSON.parse(t.w.sessionStorage.getItem("b:chat-draft:fixture/sq/wt-b")).files.find((f: any) => f.name === "x.md").id);
     await t.click(t.doc.querySelector(".chat-send"));
+    await t.until(() => t.doc.querySelector(".qfoot").textContent.includes("is gone"));
     expect(t.thumbs().length).toBe(1);
     expect(t.doc.querySelector(".chat-strip .chat-doc")).toBeNull();
-    expect(t.doc.querySelector(".qfoot").textContent).toContain("is gone");
   } finally { t.close(); }
 });
 

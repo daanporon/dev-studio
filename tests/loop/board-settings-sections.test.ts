@@ -3,7 +3,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { mount } from "./board-mount";
+import { mount, until } from "./board-mount";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const tick = (ms = 40) => new Promise((r) => setTimeout(r, ms));
@@ -39,17 +39,19 @@ async function start({ hash = "", refuse = [] as string[], api = API as any } = 
   w.confirm = (m: string) => { asked.push(m); return answer.ok; };
   const $ = (sel: string) => doc.querySelector(sel) as any;
   const all = (sel: string) => [...doc.querySelectorAll(sel)] as any[];
-  const click = async (el: any) => { el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); await tick(); };
+  // A function waits for the element it finds (the page shows its groups once its reads answer); an element is clicked at once.
+  const click = async (el: any) => { el = typeof el === "function" ? await until(el) : el; el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); await tick(); };
   const item = (name: string) => all("#settings .set-tab").find((b) => b.textContent === name);
-  const open = () => click($(".set-open"));
+  const open = async () => { await click(() => $(".set-open")); await until(() => item("Review")); };   // the groups come with the limits read
   const type = async (el: any, value: string) => {
+    el = typeof el === "function" ? await until(el) : el;
     Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype, "value")!.set!.call(el, value);
     el.dispatchEvent(new w.Event("input", { bubbles: true })); await tick();
   };
   const input = () => $("#settings table.lim input");
   const title = () => $("#settings .set-title").textContent;
   const count = () => $("#settings .set-bar-n")?.textContent ?? null;
-  const edit = async (page: string, value: string) => { await click(item(page)); await type(input(), value); };
+  const edit = async (page: string, value: string) => { await click(() => item(page)); await type(() => input(), value); };
   // A typed address or a link, as a browser does it: a new entry with no state (happy-dom's hash setter keeps the old one).
   const go = async (h: string) => { w.history.pushState(null, "", h); w.dispatchEvent(new w.PopStateEvent("popstate")); w.dispatchEvent(new w.HashChangeEvent("hashchange")); await tick(80); };
   const back = async () => { from = w.location.href; w.history.back(); await tick(80); from = ""; };
@@ -66,7 +68,7 @@ const run = (name: string, body: (p: Page) => Promise<void>, opts: Parameters<ty
 run("each group has its own page, with its address, title and counts", async (p) => {
   await p.open();
   for (const [name, slug, count] of [["PRs & merging", "prs", "2 settings · 1 overridden"], ["Review", "review", "1 setting"], ["Self-review", "self-review", "1 setting"]]) {
-    await p.click(p.item(name));
+    await p.click(() => p.item(name));
     expect([p.w.location.hash, p.title(), p.$("#settings .set-count").textContent]).toEqual(["#settings/" + slug, name, count]);
   }
   await p.go("#settings/prs");
@@ -74,16 +76,18 @@ run("each group has its own page, with its address, title and counts", async (p)
 });
 
 run("a cold #settings/prs opens PRs & merging once the groups load", async (p) => {
+  await until(() => p.item("PRs & merging"));
   expect(p.title()).toBe("PRs & merging");
   expect(p.item("PRs & merging").getAttribute("aria-current")).toBe("page");
 }, { hash: "#settings/prs" });
 
 run("#settings/limits lands on General, with a link to every group on a narrow window", async (p) => {
   p.w.happyDOM.setViewport({ width: 375, height: 800 }); await p.go("#settings/limits");
+  await until(() => p.all("#settings .set-groups a").length === 3);
   expect(p.title()).toBe("General");
   expect(p.all("#settings .set-groups a").map((a) => [a.getAttribute("href"), a.textContent])).toEqual([
     ["#settings/prs", "PRs & merging 2 settings · 1 overridden›"], ["#settings/review", "Review 1 setting›"], ["#settings/self-review", "Self-review 1 setting›"]]);
-  await p.click(p.$("#settings .set-groups a"));
+  await p.click(() => p.$("#settings .set-groups a"));
   expect(p.title()).toBe("PRs & merging");
 }, { hash: "#settings/limits" });
 
@@ -94,9 +98,9 @@ run("drafts survive a section switch, the bar counts them all, and one Save writ
   await p.edit("Review", "5");
   expect(p.count()).toBe("2 unsaved changes");
   expect(p.item("PRs & merging").querySelector(".set-edit")).not.toBeNull();
-  await p.click(p.item("PRs & merging"));
+  await p.click(() => p.item("PRs & merging"));
   expect([p.input().type, p.input().value]).toEqual(["text", "squash"]);
-  await p.click(p.$("#settings .set-save"));
+  await p.click(() => p.$("#settings .set-save"));
   expect(p.posts.map((b) => [b.key, b.value])).toEqual([["auto_merge", "squash"], ["review_rounds", "5"]]);
   expect(p.count()).toBeNull();
 });
@@ -104,11 +108,11 @@ run("drafts survive a section switch, the bar counts them all, and one Save writ
 run("a refused row keeps its message, and the bar links its page", async (p) => {
   await p.open();
   await p.edit("Review", "99");
-  await p.click(p.item("Roles"));
-  await p.click(p.$("#settings .set-save"));
+  await p.click(() => p.item("Roles"));
+  await p.click(() => p.$("#settings .set-save"));
   expect(p.$("#settings .set-bar-bad a").getAttribute("href")).toBe("#settings/review");
   expect(p.item("Review").querySelector(".set-edit.bad")).not.toBeNull();
-  await p.click(p.$("#settings .set-bar-bad a"));
+  await p.click(() => p.$("#settings .set-bar-bad a"));
   expect(p.$("#settings table.lim .err").textContent).toBe("bad value");
 }, { refuse: ["review_rounds"] });
 
@@ -116,23 +120,23 @@ run("Discard clears every draft", async (p) => {
   await p.open();
   await p.edit("PRs & merging", "squash");
   await p.edit("Review", "5");
-  await p.click(p.$("#settings .set-discard"));
+  await p.click(() => p.$("#settings .set-discard"));
   expect(p.count()).toBeNull();
   expect(p.input().value).toBe("3");
-  await p.click(p.item("PRs & merging"));
+  await p.click(() => p.item("PRs & merging"));
   expect(p.input().value).toBe("off");
 });
 
 run("without edits, leaving asks nothing", async (p) => {
   await p.open();
-  await p.click(p.item("Review"));
+  await p.click(() => p.item("Review"));
   await p.back();
   expect(p.$("#settings")).toBeNull();
   expect(p.asked).toEqual([]);
 });
 
 for (const [way, leave] of [
-  ["the header ✕", (p: Page) => p.click(p.$("#settings .set-close"))],
+  ["the header ✕", (p: Page) => p.click(() => p.$("#settings .set-close"))],
   ["Esc", (p: Page) => p.esc()],
   ["the browser's back button", (p: Page) => p.back()],
   ["a link out of Settings", (p: Page) => p.go("#questions")],
@@ -148,6 +152,7 @@ for (const [way, leave] of [
     expect(p.asked.length).toBe(2);
     expect(p.$("#settings")).toBeNull();
     await p.go("#settings/review");
+    await until(() => p.input());
     expect([p.input().value, p.count()]).toEqual(["3", null]);
   });
 }
@@ -166,17 +171,17 @@ run("Save and Discard wait while a save is in flight", async (p) => {
   await p.open();
   await p.edit("Review", "5");
   p.w.fetch = () => new Promise(() => {});
-  await p.click(p.$("#settings .set-save"));
+  await p.click(() => p.$("#settings .set-save"));
   expect([p.$("#settings .set-save").disabled, p.$("#settings .set-discard").disabled]).toEqual([true, true]);
 });
 
 run("leaving a page loaded on a Settings address leaves a marked board entry", async (p) => {
-  await p.click(p.$("#settings .mclose"));
+  await p.click(() => p.$("#settings .mclose"));
   expect(p.w.history.state).toEqual({ dsUnder: true });
 }, { hash: "#settings/prs" });
 
 run("a default row says nothing of its source; an override says so", async (p) => {
-  await p.open(); await p.click(p.item("PRs & merging"));
+  await p.open(); await p.click(() => p.item("PRs & merging"));
   expect(p.all("#settings table.lim td.src").map((c) => c.textContent)).toEqual(["", "override"]);
   expect(p.all("#settings table.lim tbody tr").some((r) => /default/.test(r.textContent))).toBe(false);
   expect(p.$("#settings .set-hostnote")).toBeNull();
@@ -185,7 +190,7 @@ run("a default row says nothing of its source; an override says so", async (p) =
 
 const HOST = { limits: [row("Review", "restart_rss_gb", "4", { host: true, source: "host" })], groups: ["Review"], group_slugs: { Review: "review" } };
 run("a per-host row has a tag, and the command is in its title and once above the table", async (p) => {
-  await p.open(); await p.click(p.item("Review"));
+  await p.open(); await p.click(() => p.item("Review"));
   const tag = p.$("#settings table.lim .set-perhost");
   expect([tag.textContent, tag.title]).toEqual(["per host", "ds host set local restart_rss_gb <value>"]);
   expect(p.$("#settings table.lim").textContent).not.toContain("ds host set");
@@ -195,9 +200,9 @@ run("a per-host row has a tag, and the command is in its title and once above th
 }, { api: HOST });
 
 const editRole = async (p: Page) => {
-  await p.open(); await p.click(p.item("Roles"));
+  await p.open(); await p.click(() => p.item("Roles"));
   expect(p.$("#settings .rt-save")).toBeNull();
-  const spawn = p.$("#settings .role-head select");
+  const spawn = await until(() => p.$("#settings .role-head select"));
   spawn.value = "ondemand"; spawn.dispatchEvent(new p.w.Event("change", { bubbles: true })); await tick();
   expect(p.$("#settings .rt-save button").textContent).toBe("Save 1 change");
 };
@@ -205,42 +210,42 @@ const ASK = "Discard 1 unsaved change?";
 
 run("an edited role asks before ✕, Esc, a section switch, the browser's back and a link", async (p) => {
   await editRole(p);
-  for (const [i, leave] of [() => p.click(p.$("#settings .set-close")), p.esc, () => p.click(p.item("Pins")), p.back, () => p.go("#settings/pins")].entries()) {
+  for (const [i, leave] of [() => p.click(() => p.$("#settings .set-close")), p.esc, () => p.click(() => p.item("Pins")), p.back, () => p.go("#settings/pins")].entries()) {
     await leave();
     expect([i, p.asked.pop(), p.title(), p.w.location.hash, !!p.$("#settings .rt-save")]).toEqual([i, ASK, "Roles", "#settings/roles", true]);
   }
   expect(p.asked).toEqual([]);
   p.answer.ok = true;
-  await p.click(p.item("Pins"));
+  await p.click(() => p.item("Pins"));
   expect([p.asked.pop(), p.title()]).toEqual([ASK, "Pins"]);
-  await p.click(p.$("#settings .set-close"));   // discarded: nothing left to ask about
+  await p.click(() => p.$("#settings .set-close"));   // discarded: nothing left to ask about
   expect([p.asked, p.$("#settings")]).toEqual([[], null]);
 });
 
 run("✕ counts the edited role and the edited setting together", async (p) => {
   await p.open(); await p.edit("Review", "5");
-  await p.click(p.item("Roles"));
-  const spawn = p.$("#settings .role-head select");
+  await p.click(() => p.item("Roles"));
+  const spawn = await until(() => p.$("#settings .role-head select"));
   spawn.value = "ondemand"; spawn.dispatchEvent(new p.w.Event("change", { bubbles: true })); await tick();
-  await p.click(p.$("#settings .set-close"));
+  await p.click(() => p.$("#settings .set-close"));
   expect(p.asked).toEqual(["Discard 2 unsaved changes?"]);
 });
 
 run("a role being saved is not offered for discard", async (p) => {
   await editRole(p);
   p.w.fetch = () => new Promise(() => {});   // the loop has not answered yet
-  await p.click(p.$("#settings .rt-save button"));
-  await p.click(p.$("#settings .set-close"));
+  await p.click(() => p.$("#settings .rt-save button"));
+  await p.click(() => p.$("#settings .set-close"));
   expect([p.asked, p.$("#settings")]).toEqual([[], null]);
 });
 
 run("an edit made while a role saves still asks", async (p) => {
   await editRole(p);
   p.w.fetch = () => new Promise(() => {});
-  await p.click(p.$("#settings .rt-save button"));
-  const spawn = p.$("#settings .role-head select");
+  await p.click(() => p.$("#settings .rt-save button"));
+  const spawn = await until(() => p.$("#settings .role-head select"));
   spawn.value = "elevate"; spawn.dispatchEvent(new p.w.Event("change", { bubbles: true })); await tick();
-  await p.click(p.$("#settings .set-close"));
+  await p.click(() => p.$("#settings .set-close"));
   expect([p.asked, !!p.$("#settings")]).toEqual([[ASK], true]);
 });
 
@@ -250,8 +255,8 @@ const level = async (p: Page, name: string, value: string) => {
   el.value = value; el.dispatchEvent(new p.w.Event("change", { bubbles: true })); await tick();
 };
 const editSkill = async (p: Page) => {
-  await p.open(); await p.click(p.item("Skills"));
-  await p.click(p.$("#settings .role-name"));
+  await p.open(); await p.click(() => p.item("Skills"));
+  await p.click(() => p.$("#settings .role-name"));
   await level(p, "alpha", "off");
 };
 // Holds the save's POST until the test answers it.
@@ -259,13 +264,13 @@ const holdSave = async (p: Page) => {
   const base = p.w.fetch;
   let answer = (_: any) => {};
   p.w.fetch = (url: string, init?: any) => (init?.method === "POST" ? new Promise((r) => { answer = r; }) : base(url, init));
-  await p.click(p.$("#settings .rt-save button"));
+  await p.click(() => p.$("#settings .rt-save button"));
   return async (error = "") => { answer({ ok: !error, status: error ? 400 : 200, json: async () => (error ? { error } : { ok: true }) }); await tick(80); };
 };
 
 run("an edited skill level asks before ✕, Esc, a section switch, the browser's back and a link", async (p) => {
   await editSkill(p);
-  for (const [i, leave] of [() => p.click(p.$("#settings .set-close")), p.esc, () => p.click(p.item("Roles")), p.back, () => p.go("#settings/pins")].entries()) {
+  for (const [i, leave] of [() => p.click(() => p.$("#settings .set-close")), p.esc, () => p.click(() => p.item("Roles")), p.back, () => p.go("#settings/pins")].entries()) {
     await leave();
     expect([i, p.asked.pop(), p.title(), p.w.location.hash]).toEqual([i, ASK, "Skills", "#settings/skills"]);
   }
@@ -273,8 +278,8 @@ run("an edited skill level asks before ✕, Esc, a section switch, the browser's
   p.w.dispatchEvent(unload);
   expect([p.asked, unload.defaultPrevented]).toEqual([[], true]);
   p.answer.ok = true;
-  await p.click(p.item("Pins"));
-  await p.click(p.$("#settings .set-close"));
+  await p.click(() => p.item("Pins"));
+  await p.click(() => p.$("#settings .set-close"));
   expect([p.asked, p.$("#settings")]).toEqual([[ASK], null]);
 });
 
@@ -282,7 +287,7 @@ run("a saved skill level asks nothing", async (p) => {
   await editSkill(p);
   const done = await holdSave(p);
   await done();
-  await p.click(p.$("#settings .set-close"));
+  await p.click(() => p.$("#settings .set-close"));
   expect([p.asked, p.$("#settings")]).toEqual([[], null]);
 });
 
@@ -291,9 +296,9 @@ for (const [what, name, value] of [["another skill", "beta", "off"], ["the same 
     await editSkill(p);
     const done = await holdSave(p);
     await level(p, name, value);
-    await p.click(p.$("#settings .set-close"));
+    await p.click(() => p.$("#settings .set-close"));
     await done();
-    await p.click(p.$("#settings .set-close"));
+    await p.click(() => p.$("#settings .set-close"));
     expect([p.asked, p.$("#settings .rt-save button").textContent]).toEqual([[ASK, ASK], "Save 1 change"]);
   });
 }
@@ -303,7 +308,7 @@ run("a refused save drops a level already changed back", async (p) => {
   const done = await holdSave(p);
   await level(p, "alpha", "on");
   await done("no such skill");
-  await p.click(p.$("#settings .set-close"));
+  await p.click(() => p.$("#settings .set-close"));
   expect([p.asked, p.$("#settings")]).toEqual([[], null]);
 });
 
@@ -317,9 +322,9 @@ const choose = async (p: Page, sel: string, value: string) => {
 run("a role changed and changed back asks nothing and offers no Save", async (p) => {
   const base = p.w.fetch;
   p.w.fetch = async (url: string, init?: any) => (String(url).startsWith("api/roles") ? { ok: true, status: 200, json: async () => CHANGE } : base(url, init));
-  await p.open(); await p.click(p.item("Roles"));
-  await p.click(p.$("#settings .role-name"));
-  const box = () => p.click(p.$("#settings .back-up-box input"));
+  await p.open(); await p.click(() => p.item("Roles"));
+  await p.click(() => p.$("#settings .role-name"));
+  const box = () => p.click(() => p.$("#settings .back-up-box input"));
   const steps: [string, () => Promise<unknown>, () => Promise<unknown>][] = [
     ["spawn", () => choose(p, ".role-head select", "ondemand"), () => choose(p, ".role-head select", "always")],
     ["elevate", () => choose(p, ".role-head select", "elevate"), () => choose(p, ".role-head select", "always")],
@@ -333,7 +338,7 @@ run("a role changed and changed back asks nothing and offers no Save", async (p)
     await back();
     expect([what, !!p.$("#settings .rt-save"), !!p.$("#settings .steps")]).toEqual([what, false, true]);
   }
-  await p.click(p.$("#settings .set-close"));
+  await p.click(() => p.$("#settings .set-close"));
   expect([p.asked, !!p.$("#settings")]).toEqual([[], false]);
 });
 
@@ -341,18 +346,18 @@ run("a role changed back while it saves still asks; a refusal then drops it", as
   await editRole(p);
   const done = await holdSave(p);
   await choose(p, ".role-head select", "always");
-  await p.click(p.$("#settings .set-close"));
+  await p.click(() => p.$("#settings .set-close"));
   await done("no");
-  await p.click(p.$("#settings .set-close"));
+  await p.click(() => p.$("#settings .set-close"));
   expect([p.asked, !!p.$("#settings")]).toEqual([[ASK], false]);
 });
 
 run("elevate sends no move-back-up value, and clears a row's own", async (p) => {
   const base = p.w.fetch, own = { roles: [{ ...CHANGE.roles[0], return: "stay", back_up: false }, { ...CHANGE.roles[0], role: "thinker" }], catalog: CHANGE.catalog, plans: {} };
   p.w.fetch = async (url: string, init?: any) => (!init?.method && String(url).startsWith("api/roles") ? { ok: true, status: 200, json: async () => own } : base(url, init));
-  await p.open(); await p.click(p.item("Roles"));
+  await p.open(); await p.click(() => p.item("Roles"));
   for (const el of p.all("#settings .role-head select")) { el.value = "elevate"; el.dispatchEvent(new p.w.Event("change", { bubbles: true })); await tick(); }
-  await p.click(p.$("#settings .rt-save button")); await tick(80);
+  await p.click(() => p.$("#settings .rt-save button")); await tick(80);
   expect(Object.fromEntries(p.posts.map((b) => [b.role, b.return]))).toEqual({ builder: "", thinker: undefined });
 });
 
@@ -372,35 +377,35 @@ run("a role changed back while its save succeeds stays edited", async (p) => {
 
 run("a saved row is compared with what was saved while another row still saves", async (p) => {
   serve(p, { ...CHANGE, roles: [CHANGE.roles[0], { ...CHANGE.roles[0], role: "thinker" }] });
-  await p.open(); await p.click(p.item("Roles"));
+  await p.open(); await p.click(() => p.item("Roles"));
   const set = async (i: number, value: string) => { const el = p.all("#settings .role-head select")[i]; el.value = value; el.dispatchEvent(new p.w.Event("change", { bubbles: true })); await tick(); };
   await set(0, "ondemand"); await set(1, "ondemand");
   const base = p.w.fetch;   // builder's save answers, thinker's is still on its way
   p.w.fetch = (url: string, init?: any) => (init?.method === "POST" && JSON.parse(init.body).role === "thinker" ? new Promise(() => {}) : base(url, init));
-  await p.click(p.$("#settings .rt-save button")); await tick(80);
+  await p.click(() => p.$("#settings .rt-save button")); await tick(80);
   await set(0, "always");
-  await p.click(p.$("#settings .set-close"));
+  await p.click(() => p.$("#settings .set-close"));
   expect(p.asked).toEqual([ASK]);
 });
 
 for (const saved of ["always", "elevate"]) {
   run(`a ticked move-back-up box is not sent with elevate, on a row saved as ${saved}`, async (p) => {
     serve(p, { ...CHANGE, roles: [{ ...CHANGE.roles[0], spawn: saved, back_up: false }] });
-    await p.open(); await p.click(p.item("Roles"));
+    await p.open(); await p.click(() => p.item("Roles"));
     if (saved === "elevate") await choose(p, ".role-head select", "always");
-    else await p.click(p.$("#settings .role-name"));
-    await p.click(p.$("#settings .back-up-box input"));
+    else await p.click(() => p.$("#settings .role-name"));
+    await p.click(() => p.$("#settings .back-up-box input"));
     await choose(p, ".role-head select", "elevate");
     if (saved === "elevate") { expect(!!p.$("#settings .rt-save")).toBe(false); return; }
-    await p.click(p.$("#settings .rt-save button")); await tick(80);
+    await p.click(() => p.$("#settings .rt-save button")); await tick(80);
     expect(p.posts.map((b) => ["return" in b, b.spawn])).toEqual([[false, "elevate"]]);
   });
 }
 
 run("a refused Back between two Settings sections still closes to the board", async (p) => {
-  await p.open(); await p.click(p.item("Roles"));
+  await p.open(); await p.click(() => p.item("Roles"));
   await p.go("#settings/skills");
-  await p.click(p.$("#settings .role-name"));
+  await p.click(() => p.$("#settings .role-name"));
   await level(p, "alpha", "off");
   await p.back();
   expect([p.asked, p.title()]).toEqual([[ASK], "Skills"]);
@@ -410,7 +415,7 @@ run("a refused Back between two Settings sections still closes to the board", as
 // U7: a cancelled hop leaves two history entries of one address; ✕ must still land on the board after Back between them.
 const landsOnBoard = async (p: Page) => {
   p.answer.ok = true;
-  await p.click(p.$("#settings .set-close")); await tick(80);
+  await p.click(() => p.$("#settings .set-close")); await tick(80);
   expect([!!p.$("#settings"), p.w.location.hash, p.w.history.state]).toEqual([false, "", { dsUnder: true }]);
 };
 for (const [what, edit, to] of [
