@@ -5690,6 +5690,8 @@ const pickedOption = (choices, answer) => {
 // A past answer in full, read-only (past-answers): the question, its options, the answer, the PR and the plan it asked about.
 function PastAnswer({ s, q, onPlan, onClose }) {
   const choices = q.choices || [], at = pickedOption(choices, q.answer);
+  // A dialog added after load does not take `autofocus` in every browser: put focus on the ✕ ourselves.
+  useEffect(() => { const b = document.querySelector("#past-answer .mclose"); if (b) b.focus(); }, []);
   const when = (t) => (t ? new Date(t * 1000).toLocaleString() : null);
   const meta = [q.asker && "asked by " + q.asker, when(q.asked_at) && "asked " + when(q.asked_at),
     when(q.answered_at) && "answered " + when(q.answered_at) + (q.via ? " via " + q.via : "")].filter(Boolean).join(" · ");
