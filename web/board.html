@@ -210,7 +210,7 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 .sk-table .nm{padding-left:6px;font-family:ui-monospace,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .sk-table .ds{color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sk-table .lock{color:var(--mut);font-size:11px} .sk-table .new{color:var(--amber,#b7791f);font-size:11px;margin-left:4px} .sk-table .ed{box-shadow:inset 3px 0 var(--amber,#b7791f)}
 .sk-top{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:2px 0 6px 18px;font-size:12px;color:var(--mut)}
-@media (max-width:600px){.sk-table{grid-template-columns:minmax(0,1fr) 120px} .sk-table .ds{display:none}}
+@media (max-width:600px){.sk-table{grid-template-columns:minmax(0,1fr) 120px} .sk-table .ds{display:none} .sk-table .nm{white-space:normal;overflow-wrap:anywhere}}
 .rt-save{position:sticky;bottom:calc(-1 * max(16px,env(safe-area-inset-bottom)));display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:12px -16px 0;padding:10px 16px;background:var(--panel2);border-top:1px solid var(--line);font-size:13px;z-index:2} .rt-save .btn{margin-left:auto;min-height:36px}
 @media (max-width:600px){.role-head{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"n a" "s s" "p p"} .role-head>.role-name{grid-area:n} .role-head>.role-act{grid-area:a} .role-head>.sp{grid-area:s} .role-head>.role-sum{grid-area:p;white-space:normal}
  .steps{grid-template-columns:20px minmax(0,1fr) minmax(0,1fr);padding-left:0} .steps .hd{display:none} .step{display:grid;grid-column:1/-1;grid-template-columns:20px minmax(0,1fr) minmax(0,1fr);gap:4px 8px;padding:4px 0} .step .n{grid-column:1;grid-row:1/4} .step .pick>select:first-child,.step .model-free{grid-column:2/4} .step select[title=effort]{grid-column:2} .step select[title="account plan"]{grid-column:3} .steps .acts{grid-column:2/4;justify-content:flex-start}}
@@ -5863,7 +5863,7 @@ function PinsTab({ project, toast }) {
   if (!rows.length) return html`${head}<${PaneEmpty} what="No project or role pins." how="A pin holds a role, or the whole project, to a model or account until you clear it. To add one, press pin on a squad member and set For to every member of its role or the whole project." />`;
   return html`${head}<ul class="pins">${rows.map((o) => html`<li class="pin-row" key=${o.id}><span class="pin-what">${ovWhat(o)}</span>
     <span class="pin-val">${[[o.model, o.effort].filter(Boolean).join(" "), o.account ? "@" + acctEmail(o.account) : o.plan].filter(Boolean).join(" · ")}</span>
-    <button class="btn sm ovr-clear" onClick=${() => clear(o)}>Clear</button></li>`)}</ul>`;
+    <button class="btn sm ovr-clear" aria-label=${"Clear pin: " + ovWhat(o)} onClick=${() => clear(o)}>Clear</button></li>`)}</ul>`;
 }
 // U258: where an override came from, from config_history (board.json-free: api/limits and api/roles carry `changed`).
 // "imported <date>" for the migration, else "<who> <when>"; Undo files config-undo through the same route.
