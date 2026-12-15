@@ -1703,7 +1703,26 @@ eq "text-file: an SVG sent as text is stored as .svg.txt" "$(upn s.svg text/plai
 SID=$(jq -r '.id' "$TMP/up.out")
 eq "text-file: and served as sandboxed text/plain" "$(curl -s -D "$TMP/fh.txt" -o /dev/null -w '%{content_type}' "$F?project=$LBL&topic=ans&name=$SID")|$(fh content-security-policy)" "text/plain; charset=utf-8|default-src 'none'; sandbox"
 eq "text-file: a .pdf name sent as text is stored as .pdf.txt" "$(upn r.pdf text/plain r.pdf)$(jq -r '.id' "$TMP/up.out")" "200$(h16 r.pdf)-r.pdf.txt"
-eq "text-file: a binary under any name is 415" "$(upn nul.txt text/plain a.zip)$(jq -r '.error' "$TMP/up.out")" "415a.zip.txt: not a text file (it holds a NUL byte)"
+eq "text-file: a binary under any name is 415, named as attached" "$(upn nul.txt text/plain a.zip)$(jq -r '.error' "$TMP/up.out")" "415a.zip: not a text file (it holds a NUL byte)"
+eq "text-file: a binary named blob.bin is 415 under its own name" "$(upn nul.txt text/plain blob.bin)$(jq -r '.error' "$TMP/up.out")" "415blob.bin: not a text file (it holds a NUL byte)"
+# Archives: gzip, tar and zip bodies are stored as they are and served as downloads; the first bytes must fit the extension.
+OCT=application/octet-stream
+echo "log line" > "$TMP/arc.log"; gzip -c "$TMP/arc.log" > "$TMP/logs.tar.gz"; tar -cf "$TMP/x.tar" -C "$TMP" arc.log
+( cd "$TMP" && python3 -m zipfile -c a.zip arc.log )
+for pair in "logs.tar.gz:logs.tar.gz" "x.tar:x.tar" "a.zip:a.zip"; do
+  f=${pair%%:*}; n=${pair##*:}
+  eq "archive: $f is 200 as $(h16 "$f")-$n" "$(upn "$f" $OCT "$n")$(jq -r '.id' "$TMP/up.out")" "200$(h16 "$f")-$n"
+  AID2=$(jq -r '.id' "$TMP/up.out")
+  eq "archive: GET $f is a sandboxed download" "$(curl -s -D "$TMP/fh.txt" -o "$TMP/served.arc" -w '%{http_code}' "$F?project=$LBL&topic=ans&name=$AID2")|$(fh content-type)|$(fh content-disposition)|$(fh content-security-policy)|$(fh x-content-type-options)" \
+    "200|application/octet-stream|attachment; filename=\"$n\"|default-src 'none'; sandbox|nosniff"
+  cmp -s "$TMP/$f" "$TMP/served.arc"; eq "archive: $f is served byte for byte" "$?" "0"
+done
+eq "archive: a text body named fake.tar.gz is 415 with its name" "$(upn arc.log $OCT fake.tar.gz)$(jq -r '.error' "$TMP/up.out")" "415fake.tar.gz: not an archive (no gzip header)"
+eq "archive: gzip bytes named a.zip are 415" "$(upn logs.tar.gz $OCT a.zip)$(jq -r '.error' "$TMP/up.out")" "415a.zip: not an archive (no zip header)"
+eq "archive: gzip bytes named x.tar are 415" "$(upn logs.tar.gz $OCT x.tar)$(jq -r '.error' "$TMP/up.out")" "415x.tar: not an archive (no tar header)"
+eq "archive: an archive sent under a .docx name is 415" "$(upn logs.tar.gz $OCT a.docx)$(jq -r '.error' "$TMP/up.out")" "415a.docx is not an archive: want .gz, .tgz, .tar, .zip"
+{ printf '\x1f\x8b'; head -c $((10 * 1024 * 1024 - 1)) /dev/zero; } > "$TMP/big11b.tar.gz"
+eq "archive: 10 MiB + 1 byte is the handler's own 413" "$(upn big11b.tar.gz $OCT big11.tar.gz)$(jq -r '.error' "$TMP/up.out")" "413an archive is at most 10 MiB"
 # Serving per kind: text inline as text/plain, a PDF as a download, both sandboxed.
 eq "text-file: GET a .md is 200" "$(curl -s -D "$TMP/fh.txt" -o "$TMP/served.md" -w '%{http_code}' "$F?project=$LBL&topic=ans&name=$MID")" "200"
 cmp -s "$TMP/spec.md" "$TMP/served.md"; eq "text-file: the same bytes" "$?" "0"

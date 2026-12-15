@@ -581,11 +581,17 @@ const CHAT_TYPES: Record<string, "png" | "jpg" | "webp" | "gif"> = { "image/png"
 const CHAT_EXT_TYPE: Record<string, string> = { png: "image/png", jpg: "image/jpeg", webp: "image/webp", gif: "image/gif" };
 // The Content-Type the board sends for a text file or a PDF; the file's own name (`&name=`) must then carry an
 // extension of that kind.
-const CHAT_NAMED_TYPES: Record<string, ChatFileKind> = { "text/plain": "text", "application/pdf": "pdf" };
-const KIND_WORD: Record<ChatFileKind, string> = { image: "an image", text: "a text file", pdf: "a PDF" };
+const CHAT_NAMED_TYPES: Record<string, ChatFileKind> = { "text/plain": "text", "application/pdf": "pdf", "application/octet-stream": "archive" };
+const KIND_WORD: Record<ChatFileKind, string> = { image: "an image", text: "a text file", pdf: "a PDF", archive: "an archive" };
 
-// Why the bytes are not a text file (UTF-8, no NUL) or a PDF (`%PDF-` first), or null when they are one.
-function checkNamed(kind: ChatFileKind, b: Uint8Array): string | null {
+// Why the bytes are not a text file (UTF-8, no NUL), a PDF (`%PDF-` first) or an archive (gzip, zip or tar header), or null when they are one.
+function checkNamed(kind: ChatFileKind, b: Uint8Array, ext = ""): string | null {
+  if (kind === "archive") {
+    const at = (i: number, s: number[]) => s.every((v, k) => b[i + k] === v);
+    if (ext === "zip") return at(0, [0x50, 0x4b, 0x03, 0x04]) || at(0, [0x50, 0x4b, 0x05, 0x06]) ? null : "not an archive (no zip header)";
+    if (ext === "tar") return at(257, [0x75, 0x73, 0x74, 0x61, 0x72]) ? null : "not an archive (no tar header)";
+    return at(0, [0x1f, 0x8b]) ? null : "not an archive (no gzip header)";
+  }
   if (kind === "pdf") return [0x25, 0x50, 0x44, 0x46, 0x2d].every((v, i) => b[i] === v) ? null : "not a PDF (no %PDF- at the start)";
   if (b.includes(0)) return "not a text file (it holds a NUL byte)";
   try { new TextDecoder("utf-8", { fatal: true }).decode(b); return null; } catch { return "not a text file (not UTF-8)"; }
@@ -682,17 +688,18 @@ async function chatFilePost(req: Request, url: URL) {
   if (!sameOrigin(req)) return text(403, "forbidden origin\n");
   const q = url.searchParams, ctype = (req.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
   const kind: ChatFileKind | undefined = CHAT_TYPES[ctype] ? "image" : CHAT_NAMED_TYPES[ctype];
-  if (!kind) return json(415, { error: "want image/png, image/jpeg, image/webp or image/gif, text/plain or application/pdf" });
-  let ext: string = CHAT_TYPES[ctype] ?? "", original = "";
+  if (!kind) return json(415, { error: "want image/png, image/jpeg, image/webp or image/gif, text/plain, application/pdf or application/octet-stream" });
+  let ext: string = CHAT_TYPES[ctype] ?? "", original = "", shown = "";
   if (kind !== "image") {
     original = q.get("name") ?? "";
     if (!original || original.length > 255) return json(400, { error: `name: ${KIND_WORD[kind]} needs its own file name (at most 255 characters)` });
+    shown = original;
     const dot = original.lastIndexOf(".");
     ext = dot >= 0 ? original.slice(dot + 1).toLowerCase() : "";
     // A text file may carry any name: one without a listed text extension is stored as `<name>.txt`, so it is served as
     // text only (an SVG sent as text is `x.svg.txt` and never runs). `checkNamed` still decides whether it is text.
     if (kind === "text" && !KIND_EXTS.text.includes(ext)) { original += ".txt"; ext = "txt"; }
-    if (!KIND_EXTS[kind].includes(ext)) return json(415, { error: `${original} is not ${KIND_WORD[kind]}: want .pdf` });
+    if (!KIND_EXTS[kind].includes(ext)) return json(415, { error: `${shown} is not ${KIND_WORD[kind]}: want .${KIND_EXTS[kind].join(", .")}` });
   }
   const start = q.get("topic") === START_TOPIC;
   const st = start ? startTarget(q.get("project"), q.has("wt")) : null;
@@ -707,8 +714,8 @@ async function chatFilePost(req: Request, url: URL) {
   if (bytes.length > max) return json(413, tooBig);
   if (!bytes.length) return json(400, { error: `empty body: send the ${kind === "image" ? "image" : "file"}'s bytes` });
   if (kind === "image" && sniffImage(bytes) !== ext) return json(415, { error: "not a png/jpeg/webp/gif" });
-  const bad = kind === "image" ? null : checkNamed(kind, bytes);
-  if (bad) return json(415, { error: `${original}: ${bad}` });
+  const bad = kind === "image" ? null : checkNamed(kind, bytes, ext);
+  if (bad) return json(415, { error: `${shown}: ${bad}` });
   if (!existsSync(dbPath())) return json(503, NO_DB);
   // A chat's image needs its live member; a start's (no squad yet) a project the loop knows, as the start itself.
   let live = false;
@@ -756,7 +763,7 @@ function chatFileGet(url: URL) {
     ? { "Content-Type": CHAT_EXT_TYPE[ext], "Content-Disposition": "inline", "Content-Security-Policy": "default-src 'none'; img-src 'self'" }
     : kind === "text"
       ? { "Content-Type": "text/plain; charset=utf-8", "Content-Disposition": "inline", "Content-Security-Policy": "default-src 'none'; sandbox" }
-      : { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${chatFileShown(name)}"`,
+      : { "Content-Type": kind === "archive" ? "application/octet-stream" : "application/pdf", "Content-Disposition": `attachment; filename="${chatFileShown(name)}"`,
         "Content-Security-Policy": "default-src 'none'; sandbox" };
   let fd = -1;
   try {
