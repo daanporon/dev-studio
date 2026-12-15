@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { importConfig } from "../../bin/loop/db/import-config.ts";
 import { open } from "../../bin/loop/core/store.ts";
 import { buildBoard, hostsJson } from "../../bin/board/board-data.ts";
-import { mount } from "./board-mount.ts";
+import { mount, until } from "./board-mount.ts";
 
 const REPO = join(import.meta.dir, "..", "..");
 const NOW = Math.floor(Date.now() / 1000);
@@ -110,30 +110,35 @@ test("the Hosts row: Drain posts a drain, Undrain shows the running count and Mo
     };
     w.confirm = () => true;
     const tick = () => new Promise((res) => setTimeout(res, 40));
-    const click = async (el: any) => { expect(el).toBeTruthy(); el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); await tick(); };
+    // A function waits for the element it finds, an element is clicked at once.
+    const click = async (el: any) => { el = typeof el === "function" ? await until(el) : el; el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); await tick(); };
     const button = (text: string) => [...doc.querySelectorAll("button")].find((b: any) => b.textContent.trim() === text);
-    await click([...doc.querySelectorAll("button")].find((b: any) => b.textContent.includes("Settings")));
-    await click(button("Hosts"));
+    await click(() => [...doc.querySelectorAll("button")].find((b: any) => b.textContent.includes("Settings")));
+    await click(() => button("Hosts"));
     const row = (name: string) => doc.querySelector(`[data-host="${name}"]`) as any;
+    await until(() => row("box-a")?.querySelector(".host-drain"));
     expect(row("box-a").textContent).toContain("Drain: no new work starts here; what runs here carries on.");
     expect(row("box-a").querySelector(".host-drain").textContent).toBe("Drain");
     expect(row("box-a").querySelector(".host-move-all")).toBeNull();
     expect(row("local").querySelector(".host-drain")).toBeNull();
     await click(row("box-a").querySelector(".host-drain"));
+    await until(() => posts.length === 1);
     expect(posts).toEqual([{ url: "api/host", body: { host: "box-a", action: "drain" } }]);
 
     // Draining with two running: Undrain, the count, and Move all.
     f.s.upsert("hosts", { name: "box-a" }, { drain: 1 });
     fixtures["api/hosts"] = hostsJson("p", f.root);
-    await click(button("Hosts"));
-    await click(button("Hosts"));
-    await new Promise((res) => setTimeout(res, 60));
+    await click(() => button("Hosts"));
+    await click(() => button("Hosts"));
     const draining = () => row("box-a");
-    if (!draining().querySelector(".host-move-all")) { await click(button("General")); await click(button("Hosts")); }
+    // The page reads the hosts again when the tab opens; if the first read still showed the old row, leave the tab and come back.
+    try { await until(() => draining()?.querySelector(".host-move-all"), 1000); } catch { await click(() => button("General")); await click(() => button("Hosts")); }
+    await until(() => draining()?.querySelector(".host-move-all"));
     expect(draining().querySelector(".host-drain").textContent).toBe("Undrain");
     expect(draining().querySelector(".host-running").textContent).toBe("2 running");
     answer = { ok: true, status: 202, json: async () => ({ filed: ["one/builder-u1"], refused: [] }) };
     await click(draining().querySelector(".host-move-all"));
+    await until(() => posts.length === 2);
     expect(posts[1]).toEqual({ url: "api/host-move-all", body: { host: "box-a" } });
     expect(page.errors).toEqual([]);
   } finally { await page.window.happyDOM.close(); }
@@ -147,10 +152,10 @@ test("a draining host with nothing running says it is safe to switch off", async
   const page = await mount(buildBoard("p", "", f.root), false, fixtures);
   try {
     const doc = page.window.document, tick = () => new Promise((res) => setTimeout(res, 40));
-    const click = async (el: any) => { el.dispatchEvent(new page.window.MouseEvent("click", { bubbles: true })); await tick(); };
-    await click([...doc.querySelectorAll("button")].find((b: any) => b.textContent.includes("Settings")));
-    await click([...doc.querySelectorAll("button")].find((b: any) => b.textContent.trim() === "Hosts"));
-    const row = doc.querySelector('[data-host="box-b"]') as any;
+    const click = async (find: () => any) => { (await until(find)).dispatchEvent(new page.window.MouseEvent("click", { bubbles: true })); await tick(); };
+    await click(() => [...doc.querySelectorAll("button")].find((b: any) => b.textContent.includes("Settings")));
+    await click(() => [...doc.querySelectorAll("button")].find((b: any) => b.textContent.trim() === "Hosts"));
+    const row = await until(() => { const r = doc.querySelector('[data-host="box-b"]') as any; return r?.querySelector(".host-running") && r; });
     expect(row.querySelector(".host-running").textContent).toBe("0 running: safe to switch off");
     expect(row.querySelector(".host-move-all")).toBeNull();
     expect(row.textContent).toContain("draining");
@@ -176,11 +181,11 @@ test("a unit window of a side Builder shows Move to main; a main Builder's does 
       const page = await mount(buildBoard("p", "", f.root), false);
       pages.push(page);
       const w = page.window, doc = w.document;
-      const card = [...doc.querySelectorAll(".fcard")].find((e: any) => e.textContent.includes(slug)) as any;
+      const card = await until(() => [...doc.querySelectorAll(".fcard")].find((e: any) => e.textContent.includes(slug))) as any;
       card.dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
-      await new Promise((res) => setTimeout(res, 40));
+      const runs = await until(() => doc.querySelector(".ud-runs, .fcd-runs")) as any;
       expect(page.errors).toEqual([]);
-      return doc.querySelector(".ud-runs, .fcd-runs") as any;
+      return runs;
     };
     const side = await open("u1");
     expect(side.textContent).toContain("on box-a");

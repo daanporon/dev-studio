@@ -2,7 +2,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { mount } from "./board-mount";
+import { mount, until } from "./board-mount";
 
 const root = join(import.meta.dir, "../..");
 const now = Math.floor(Date.now() / 1000);
@@ -40,7 +40,6 @@ async function open(opts: { phone?: boolean; crew?: any[]; fixtures?: Record<str
   let wide = !opts.phone;
   w.matchMedia = (q: string) => ({ get matches() { return /max-width:600px/.test(q) ? !wide : false; }, addEventListener: (_: string, f: any) => listeners.push(f), removeEventListener: () => {} });
   const click = async (el: any) => { el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); await wait(40); };
-  const until = async (f: () => any) => { for (let i = 0; i < 200 && !f(); i++) await wait(25); if (!f()) throw new Error("page never showed it"); return f(); };
   (await until(() => doc.getElementById("flow"))).open = true;
   await click(await until(() => [...doc.querySelectorAll(".fcard")].find((c: any) => c.querySelector(".t").textContent.trim() === "u6")));
   await click(await until(() => doc.querySelector(".ud-chat")));
@@ -89,6 +88,7 @@ test("a draft is kept per member across a switch and across close and reopen; En
     await t.click(await t.until(() => t.doc.querySelector(".ud-chat")));
     await t.until(() => t.doc.querySelector(".chat-in"));
     expect(t.doc.querySelector(".chat-in").value).toBe("for the builder");
+    await t.until(() => tabsOf(t.doc).length === 3);   // the strip comes with the chat's first read
     await t.click(tabsOf(t.doc)[1]);
     expect(t.doc.querySelector(".chat-in").value).toBe("for the thinker");
     // roving tabindex: only the shown tab is in the tab order; ArrowRight moves focus without switching

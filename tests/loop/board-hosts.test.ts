@@ -17,7 +17,7 @@ import { codeRev, hostEnv } from "../../bin/link/client.ts";
 import { LINK_VERSION } from "../../bin/link/protocol.ts";
 import { UP_MIGRATION } from "../../bin/link/replica.ts";
 import { generateKeyPairSync } from "node:crypto";
-import { mount } from "./board-mount.ts";
+import { mount, until } from "./board-mount.ts";
 
 const REPO = join(import.meta.dir, "..", "..");
 const NOW = Math.floor(Date.now() / 1000);
@@ -134,7 +134,8 @@ async function page(board: any, hosts: () => any) {
     return { ok: true, status: 200, json: async () => ({}) };   // no id: the page waits for no request to finish
   };
   const tick = () => new Promise((res) => setTimeout(res, 40));
-  const click = async (el: any) => { expect(el).toBeTruthy(); el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); await tick(); };
+  // A function waits for the element it finds, an element is clicked at once.
+  const click = async (el: any) => { el = typeof el === "function" ? await until(el) : el; expect(el).toBeTruthy(); el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); await tick(); };
   const button = (text: string, within: any = doc) => [...within.querySelectorAll("button")].find((b: any) => b.textContent.trim() === text);
   return { r, w, doc, posts, click, button, tick };
 }
@@ -145,17 +146,19 @@ test("Settings → Hosts: rows, a row's keys with their source, an edit, a reset
   f.side("box-a", 3, { env: JSON.stringify({ host_tidy: "apply" }), code_rev: "000000000000" });
   const p = await page(f.board(), f.rows);
   try {
-    await p.click([...p.doc.querySelectorAll("button")].find((b: any) => b.textContent.includes("Settings")));
-    await p.click(p.button("Hosts"));
-    const row = p.doc.querySelector('[data-host="box-a"]') as any;
+    await p.click(() => [...p.doc.querySelectorAll("button")].find((b: any) => b.textContent.includes("Settings")));
+    await p.click(() => p.button("Hosts"));
+    const row = await until(() => p.doc.querySelector('[data-host="box-a"]')) as any;
+    await until(() => p.doc.querySelectorAll("[data-host]").length === 2);
     expect([...p.doc.querySelectorAll("[data-host]")].map((e: any) => e.getAttribute("data-host"))).toEqual(["local", "box-a"]);
     for (const t of ["online", "seats 0 used, 3 free of 3", "load 1 (13% of 8 cores)", "last seen", "brake on"]) expect(row.textContent).toContain(t);
     if (codeRev()) expect(row.textContent).toContain("behind");
     expect(p.doc.querySelector(".join-cmd")!.textContent).toBe("ds join main.example.test:7790");
     expect(p.doc.querySelector('[data-host="local"] .host-remove')).toBeNull();
 
-    await p.click(row.querySelector(".host-open"));
+    await p.click(() => row.querySelector(".host-open"));
     const line = (k: string) => [...row.querySelectorAll(".host-key")].find((e: any) => e.querySelector(".t").textContent === k) as any;
+    await until(() => line("seats")?.textContent.includes("override"));
     expect(line("seats").textContent).toContain("override");
     expect(line("machine_mem_warn_pct").textContent).toContain("default");
     expect(line("host_tidy").textContent).toContain("env on that host (DS_LIMIT_HOST_TIDY)");
@@ -167,10 +170,11 @@ test("Settings → Hosts: rows, a row's keys with their source, an edit, a reset
     Object.getOwnPropertyDescriptor(p.w.HTMLInputElement.prototype, "value")!.set!.call(input, "6");
     input.dispatchEvent(new p.w.Event("input", { bubbles: true }));
     await p.tick();
-    await p.click(line("seats").querySelector(".host-save"));
-    await p.click(line("seats").querySelector(".host-reset"));
+    await p.click(() => line("seats").querySelector(".host-save"));
+    await p.click(() => line("seats").querySelector(".host-reset"));
     p.w.confirm = () => true;
-    await p.click(row.querySelector(".host-remove"));
+    await p.click(() => row.querySelector(".host-remove"));
+    await until(() => p.posts.length === 3);
     expect(p.r.errors).toEqual([]);
     expect(p.posts.map((x) => x.url)).toEqual(["api/host", "api/host", "api/host"]);
     expect(p.posts[0].body).toEqual({ host: "box-a", key: "seats", action: "set", value: "6" });
@@ -208,11 +212,11 @@ test("a pending join is a Needs-you card with its fingerprint; Accept sends it, 
 
   const p = await page(board, f.rows);
   try {
-    const title = [...p.doc.querySelectorAll("#root *")].find((e: any) => !e.children.length && e.textContent.includes("box-c asks to join")) as any;
-    await p.click(title);
-    expect(p.button("Reject")).toBeTruthy();
+    await p.click(() => [...p.doc.querySelectorAll("#root *")].find((e: any) => !e.children.length && e.textContent.includes("box-c asks to join")));
+    await until(() => p.button("Reject"));
     expect(p.button("Dismiss")).toBeFalsy();
-    await p.click(p.button("Accept"));
+    await p.click(() => p.button("Accept"));
+    await until(() => p.posts.length === 1);
     expect(p.r.errors).toEqual([]);
     expect(p.posts).toEqual([{ url: "api/host", body: { host: "box-c", action: "accept", fingerprint: join_.fingerprint } }]);
 

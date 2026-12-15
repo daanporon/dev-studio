@@ -3,7 +3,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { mount } from "./board-mount";
+import { mount, until } from "./board-mount";
 
 const page = readFileSync(join(import.meta.dir, "..", "..", "web", "board.html"), "utf8");
 const i = page.indexOf("function evFolded("), evFolded: (evs: any[]) => any[] = new Function(`${page.slice(i, page.indexOf("\n}\n", i) + 2)} return evFolded;`)();
@@ -107,35 +107,41 @@ const fixtures = () => {
 };
 const board = { ...JSON.parse(readFileSync(join(import.meta.dir, "../fixtures/board-empty.json"), "utf8")), project: "fixture", page_version: "v1",
   squads: [{ label: "fixture", topic: "alpha", status: "running", members: [], display_status: "running", type: "feature", autonomy: "checkpoint", ship_mode: "ce-pipeline", units: [] }] };
-const settle = () => new Promise((r) => setTimeout(r, 60));
 
 test("the mounted log: grouped squad picker, crew, a Yesterday line, Events link and Clear filters", async () => {
   const r = await mount(board, true, fixtures()); // opens every details, the log's too
   try {
     const doc = r.window.document, ev = doc.getElementById("events");
-    await settle();
-    const groups = [...ev.querySelectorAll('select[aria-label="squad"] optgroup')].map((g: any) => g.label);
-    expect(groups).toEqual(["Live squads", "Studio and project-wide", "Closed squads"]);
-    expect([...ev.querySelectorAll(".evday")].map((x: any) => x.textContent)).toEqual(["Today", "Yesterday"]);
+    await until(() => {
+      const groups = [...ev.querySelectorAll('select[aria-label="squad"] optgroup')].map((g: any) => g.label);
+      expect(groups).toEqual(["Live squads", "Studio and project-wide", "Closed squads"]);
+      expect([...ev.querySelectorAll(".evday")].map((x: any) => x.textContent)).toEqual(["Today", "Yesterday"]);
+      return true;
+    });
     // The squad's Events button opens the log on that squad; the next request carries it.
-    doc.querySelector(".row.squad").dispatchEvent(new r.window.MouseEvent("click", { bubbles: true })); await settle();
-    const squad = doc.querySelector('[data-ev="squad-events"]');
-    expect(squad).not.toBeNull();
+    doc.querySelector(".row.squad").dispatchEvent(new r.window.MouseEvent("click", { bubbles: true }));
+    const squad = await until(() => doc.querySelector('[data-ev="squad-events"]'));
     {
-      r.urls.length = 0; squad.dispatchEvent(new r.window.MouseEvent("click", { bubbles: true })); await settle();
-      expect(r.urls.some((u: string) => u.startsWith("api/events?") && u.includes("squad=alpha"))).toBe(true);
-      expect([...ev.querySelectorAll('select[aria-label="crew"] option')].map((o: any) => o.textContent)).toEqual(["whole squad", "lead", "builder-u1"]);
-      const gone = ev.querySelector('select[aria-label="crew"] optgroup');
-      expect(gone.label).toBe("Gone");
-      expect([...gone.querySelectorAll("option")].map((o: any) => o.textContent)).toEqual(["builder-u1"]);
+      r.urls.length = 0; squad.dispatchEvent(new r.window.MouseEvent("click", { bubbles: true }));
+      await until(() => {
+        expect(r.urls.some((u: string) => u.startsWith("api/events?") && u.includes("squad=alpha"))).toBe(true);
+        expect([...ev.querySelectorAll('select[aria-label="crew"] option')].map((o: any) => o.textContent)).toEqual(["whole squad", "lead", "builder-u1"]);
+        const gone = ev.querySelector('select[aria-label="crew"] optgroup');
+        expect(gone.label).toBe("Gone");
+        expect([...gone.querySelectorAll("option")].map((o: any) => o.textContent)).toEqual(["builder-u1"]);
+        return true;
+      });
     }
     r.urls.length = 0;
     const clear = ev.querySelector('[data-ev="clear"]');
     expect(clear.disabled).toBe(false);
-    clear.dispatchEvent(new r.window.MouseEvent("click", { bubbles: true })); await settle();
-    const last = r.urls.filter((u: string) => u.startsWith("api/events?")).pop()!;
-    expect(last).not.toContain("squad=");
-    expect(last).toContain("noise=hide");
+    clear.dispatchEvent(new r.window.MouseEvent("click", { bubbles: true }));
+    await until(() => {
+      const last = r.urls.filter((u: string) => u.startsWith("api/events?")).pop()!;
+      expect(last).not.toContain("squad=");
+      expect(last).toContain("noise=hide");
+      return true;
+    });
     expect(r.errors).toEqual([]);
   } finally { await r.window.happyDOM.close(); }
 });
