@@ -110,6 +110,32 @@ run("the arrow keys, Home and End switch the tabs, and focus follows", "#setting
   await press("Home", "#settings/agents", "pane-tab-project");
 });
 
+// React runs a new tab list's effect in a later task when the commit outlasts its 5 ms slice, as on a loaded host, and a
+// key can come first. Here the insert that shows the tabs takes 10 ms and queues the key.
+run("a key pressed as soon as the tabs appear still moves the focus", "#settings/board", async (p) => {
+  await until(() => p.$("#settings .host-group"));
+  let pressed = false;
+  const press = () => {
+    const tab = p.$("#pane-tab-project");
+    tab.focus();
+    tab.dispatchEvent(new p.w.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+  };
+  for (const name of ["appendChild", "insertBefore"]) {
+    const insert = p.w.Node.prototype[name];
+    p.w.Node.prototype[name] = function (this: any, ...args: any[]) {
+      const out = insert.apply(this, args);
+      if (!pressed && p.$("#pane-tab-project")) {
+        pressed = true; queueMicrotask(press);
+        for (const end = Date.now() + 10; Date.now() < end;);
+      }
+      return out;
+    };
+  }
+  p.w.location.hash = "#settings/agents";
+  await until(() => p.w.location.hash === "#settings/host-agents");
+  await until(() => p.doc.activeElement?.id === "pane-tab-host");
+});
+
 run("with a side host, the picker switches hosts and keeps the choice on the next Host tab", "#settings/host-agents", async (p) => {
   await until(() => p.picker());
   expect([...p.picker().options].map((o: any) => o.textContent)).toEqual(["main", "box-a"]);

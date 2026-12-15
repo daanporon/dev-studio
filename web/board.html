@@ -6019,13 +6019,15 @@ const PaneEmpty = ({ what, how }) => html`<div class="pane-empty"><p class="pane
 // A category's Project and Host tabs. The address holds the open one (`#settings/<slug>`, `#settings/host-<slug>`); the
 // arrow keys, Home and End switch, and focus follows to the tab now open. `dot` marks the Project tab's unsaved edits.
 function ScopeTabs({ onHost, counts, dot, slug, go }) {
-  const list = useRef(null), moved = useRef(false);
-  useEffect(() => { if (moved.current) { moved.current = false; list.current?.querySelector('[aria-selected="true"]')?.focus(); } }, [onHost]);
+  // The tab a key asked for, not a yes/no: a key can arrive before the mount's own effect has run.
+  const list = useRef(null), moved = useRef(null);
+  useEffect(() => { if (moved.current === onHost) { moved.current = null; list.current?.querySelector('[aria-selected="true"]')?.focus(); } }, [onHost]);
   const to = (host) => { if (host !== onHost) go(host ? "host-" + slug : slug); };
   const key = (e) => {
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
-    e.preventDefault(); moved.current = true;
-    to(e.key === "Home" ? false : e.key === "End" ? true : !onHost);
+    e.preventDefault();
+    const host = e.key === "Home" ? false : e.key === "End" ? true : !onHost;
+    if (host !== onHost) { moved.current = host; to(host); }
   };
   return html`<div class="pane-tabs" role="tablist" aria-label="Scope" ref=${list} onKeyDown=${key}>${[[false, "Project", counts[0]], [true, "Host", counts[1]]].map(([h, label, n]) =>
     html`<button key=${label} type="button" role="tab" id=${"pane-tab-" + label.toLowerCase()} class=${"pane-tab" + (h === onHost ? " on" : "")} aria-selected=${h === onHost ? "true" : "false"} aria-controls="pane-panel" tabIndex=${h === onHost ? 0 : -1} onClick=${() => to(h)}>${label} <span class="pane-n">${n}</span>${!h && onHost && dot}</button>`)}</div>`;
