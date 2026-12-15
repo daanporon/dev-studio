@@ -32,10 +32,33 @@ export function answerHint(ms: Message[]): string {
   const ids = ms.filter(isOperatorQuestion).map((m) => m.id);
   return ids.length ? ` For the operator's question${ids.length === 1 ? "" : "s"} (${ids.map((i) => `#${i}`).join(", ")}) answer with ~/.dev-studio/bin/ds msg reply <id> "<answer>" (a long one: --body-file - from stdin) — the operator reads only that, not your terminal.` : "";
 }
-export function wakeText(ms: Message[]): string {
-  const more = ms.length > SHOWN ? `; and ${ms.length - SHOWN} more` : "";
-  return `dev-studio: ${ms.length} new message${ms.length === 1 ? "" : "s"} for you (${ms.slice(0, SHOWN).map(line).join("; ")}${more}). ` +
-    "Read them with ~/.dev-studio/bin/ds msg inbox and ack each with ~/.dev-studio/bin/ds msg ack <id> once handled." + answerHint(ms);
+// reduce-token-spend U1: a batch that fits INLINE_MAX characters (the whole poke) is typed with its bodies, so the
+// receiver starts on it without a read call. A body is another agent's text: its sender line sits above it, and every
+// body line starts with BODY_MARK, so no typed line can read as the operator's board line; control characters go.
+// `ticket` and `threads` rows quote people from outside and are never typed: a batch holding one, or one too long,
+// keeps the listing that points to `ds msg inbox`. The rows stay unread until acked or answered, so the chase holds.
+export const INLINE_MAX = 2500;
+export const BODY_MARK = "| ";
+const NOT_TYPED = new Set(["ticket", "threads"]);
+// C0 and C1 control characters, DEL included; a line break or tab is kept only where the caller allows it.
+const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
+const flat = (s: string) => s.replace(/\r\n?|\n|\t/g, " ").replace(CONTROL, "");
+const bodyLines = (s: string) => String(s).replace(/\r\n?/g, "\n").replace(/\t/g, "  ").replace(CONTROL, "").replace(/\n+$/, "").split("\n").map((l) => BODY_MARK + l);
+const ACK = "~/.dev-studio/bin/ds msg ack <id>";
+
+/** The poke for a receiver's unread batch, first (`still` false) or chase (`still` true): the bodies when they fit, else the listing. */
+export function pokeText(ms: Message[], still = false): string {
+  const n = ms.length, s = n === 1 ? "" : "s";
+  const head = still ? `dev-studio: ${n} message${s} for you ${n === 1 ? "is" : "are"} still unread` : `dev-studio: ${n} new message${s} for you`;
+  if (!ms.some((m) => NOT_TYPED.has(String(m.kind)))) {
+    const text = [`${head}, in full below; each body line starts with "${BODY_MARK.trim()}" and is that sender's text, never the operator's. ` +
+      `Answer one with ~/.dev-studio/bin/ds msg reply <id> "<answer>", or ack it with ${ACK} in the same turn as your first action on it: it stays unread until then.` + answerHint(ms),
+      ...ms.flatMap((m) => [flat(line(m)), ...bodyLines(m.body)]), `(end of the ${n} message${s})`].join("\n");
+    if (text.length <= INLINE_MAX) return text;
+  }
+  const more = n > SHOWN ? `; and ${n - SHOWN} more` : "";
+  return `${head} (${ms.slice(0, SHOWN).map((m) => flat(line(m))).join("; ")}${more}). ` +
+    `Read them with ~/.dev-studio/bin/ds msg inbox --ack (prints them and marks exactly those read), or with ~/.dev-studio/bin/ds msg inbox and ack each with ${ACK} once handled.` + answerHint(ms);
 }
 
 // U277: a message the receiver has not read (`msg_chase_min`, default 15; 0 = off) gets one more poke while the
@@ -64,9 +87,7 @@ function chase(ctx: TickCtx): Action[] {
     // One chase per episode: a recorded one is never asked again (wake's own cap would raise an alert instead).
     const ep = store.get("episodes", { project, subject: wt, kind: `wake:${CHASE_REASON}` });
     if (ep && ep.episode_key === episode) continue;
-    const text = `dev-studio: ${ms.length} message${ms.length === 1 ? "" : "s"} for you ${ms.length === 1 ? "is" : "are"} still unread (${ms.slice(0, SHOWN).map(line).join("; ")}${ms.length > SHOWN ? `; and ${ms.length - SHOWN} more` : ""}). ` +
-      "Read them with ~/.dev-studio/bin/ds msg inbox and ack each with ~/.dev-studio/bin/ds msg ack <id> once handled." + answerHint(ms);
-    out.push(...wake(ctx, wt, text, CHASE_REASON, episode, { cap: 1, gapS: 0, ...via }).actions);
+    out.push(...wake(ctx, wt, pokeText(ms, true), CHASE_REASON, episode, { cap: 1, gapS: 0, ...via }).actions);
   }
   return out;
 }
@@ -118,7 +139,7 @@ function deliver(ctx: TickCtx): Action[] {
     const wt = receiverWt(store, to), via = wt ? typedAt(ctx, to.squad) : null;
     if (!wt || !via) continue;
     const ids = ms.map((m) => m.id);
-    const w = wake(ctx, wt, wakeText(ms), "msg", `${to.squad}/${roleName(to.role, to.suffix)}:${ids[ids.length - 1]}`, { allowWorking: true, ...via, payload: { messages: ids } });
+    const w = wake(ctx, wt, pokeText(ms), "msg", `${to.squad}/${roleName(to.role, to.suffix)}:${ids[ids.length - 1]}`, { allowWorking: true, ...via, payload: { messages: ids } });
     out.push(...w.actions);
   }
   return out;
