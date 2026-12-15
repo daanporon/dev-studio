@@ -374,13 +374,14 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
     if (!(await openSection("Accounts")(p))) return false;
     if (base) return true;   // the base page breaks them: only this page is held to it
     await p.waitForTimeout(500);
-    return await p.evaluate(() => {
+    const { n, broken } = await p.evaluate(() => {
       const els = [...document.querySelectorAll("#settings .acct-tbl .rs>span, #settings .acct-tbl .frs>span, #settings .acct-tbl .frs .rs, #settings .acct-tbl .bdg.where")];
       const lines = (e: Element) => { const g = document.createRange(); g.selectNodeContents(e); return new Set([...g.getClientRects()].map((x) => Math.round(x.top / 6))).size; };
       const broken = els.filter((e) => lines(e) > 1).map((e) => e.textContent);
-      if (broken.length) console.error("accounts: broken over lines: " + broken.join(" | "));
-      return els.length >= 6 && !broken.length;
+      return { n: els.length, broken };
     });
+    if (broken.length) console.log("accounts: broken over lines: " + broken.join(" | "));
+    return n >= 6 && !broken.length;
   } },
   // Hosts.
   { name: "settings-hosts", strict: true, open: openSection("Hosts") },
