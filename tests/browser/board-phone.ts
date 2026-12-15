@@ -99,6 +99,17 @@ const click = async (p: any, sel: string, text?: RegExp) => { const l = text ? p
 const openSettings: Open = async (p) => { await p.evaluate(() => { location.hash = "#settings"; }); await p.waitForTimeout(800); return (await p.locator("#settings").count()) > 0; };
 // A section, picked in the menu: under 900px a plain #settings opens on the drawer, and the pick closes it.
 const openSection = (name: string): Open => async (p) => (await openSettings(p)) && (await click(p, "#settings .set-nav .set-tab", new RegExp("^" + name + "$")));
+// Seven day chips inside `box`, at least two on one line, each at least 44px tall on a phone.
+const chipsFit = async (p: any, box: string): Promise<boolean> => {
+  await p.waitForSelector(box + " .set-chips .chip", { timeout: 5000 }).catch(() => {});
+  return p.evaluate((sel: string) => {
+    const f = document.querySelector(sel) as HTMLElement | null, days = [...(f?.querySelectorAll(".set-chips .chip") ?? [])].map((c) => c.getBoundingClientRect());
+    if (!f || days.length !== 7) return false;
+    const r = f.getBoundingClientRect();
+    return days.every((d) => d.width > 0 && d.left >= r.left - 1 && d.right <= r.right + 1 && d.right <= innerWidth + 1 && (innerWidth >= 900 || d.height >= 44))
+      && new Set(days.map((d) => Math.round(d.top))).size < 7;
+  }, box);
+};
 // An item of the first squad's ⋯ menu, and of its first crew member's ⋯ menu.
 const squadMenu = (item: RegExp): Open => async (p) => (await click(p, ".row.squad")) && (await click(p, ".row.squad .squad-menu")) && (await click(p, "button", item));
 const crewItem = (item: RegExp): Open => async (p) => (await click(p, ".row.squad")) && (await click(p, ".detail button", /^⋯$/)) && (await click(p, ".detail button:not([disabled])", item));
@@ -394,17 +405,17 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
       const f = document.querySelector("#settings .afk-hours") as HTMLElement | null;
       if (!f) return false;
       f.scrollIntoView();
-      const r = f.getBoundingClientRect(), days = [...f.querySelectorAll(".afk-hours-day")] as HTMLElement[];
+      const r = f.getBoundingClientRect(), days = [...f.querySelectorAll(".set-chips .chip")] as HTMLElement[];
       const inside = (e: Element) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.left >= r.left - 1 && b.right <= r.right + 1 && b.right <= innerWidth + 1; };
       const times = [...f.querySelectorAll("input[type=time]")] as HTMLInputElement[];
-      return days.length === 7 && days.every(inside) && !!f.querySelector(".afk-hours-save") && inside(f.querySelector(".afk-hours-save")!)
+      return days.length === 7 && days.every(inside) && (innerWidth >= 900 || days.every((d) => d.getBoundingClientRect().height >= 44)) && !!f.querySelector(".afk-hours-save") && inside(f.querySelector(".afk-hours-save")!)
         && times.length === 2 && times.every((t) => inside(t) && t.scrollWidth <= t.clientWidth + 1 && t.getBoundingClientRect().width >= 120)
         && (innerWidth < 900 || r.width >= 500);
     });
   } },
   { name: "settings-group-machine", strict: true, open: openSection("Board & machine") },
-  // The weekday checkboxes of briefing_days.
-  { name: "settings-group-brief", strict: true, open: openSection("Morning brief") },
+  // The weekday chips of briefing_days: seven, inside their row, wrapping rather than one per line.
+  { name: "settings-group-brief", strict: true, open: async (p) => (await openSection("Morning brief")(p)) && chipsFit(p, '#settings .srow[data-key="briefing_days"]') },
   { name: "settings-search", strict: true, open: async (p) => {
     if (!(await openSection("General")(p))) return false;
     await p.locator('#settings input[aria-label="Search settings"]').fill("auto_merge");
@@ -414,16 +425,11 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
     await p.waitForTimeout(300);
     return (await p.locator("#settings .set-bar").count()) > 0;
   } },
-  // The Self-review row with its switch on: the review_days checkboxes inside the row, each box beside its day.
-  { name: "settings-self-review", strict: true, open: async (p) => {
+  // The Self-review block: as the fixture has it, then switched on with the weekly keys, the day chips and the next card.
+  { name: "settings-self-review", strict: true, open: async (p) => (await openSection("Self-review")(p)) && (await p.waitForSelector('#settings .srow.block[data-key="self_review"] .self-review', { timeout: 5000 }).then(() => true, () => false)) },
+  { name: "settings-self-review-on", strict: true, open: async (p) => {
     await p.route("**/api/limits?*", async (r: any) => { const res = await r.fetch(), j = await res.json(); j.self_review = { ...j.self_review, on: true }; await r.fulfill({ response: res, json: j }); });
-    if (!(await openSection("Self-review")(p))) return false;
-    const box = p.locator('#settings .sr-field input[type="checkbox"]').first();
-    return (await box.count()) > 0 && (await box.evaluate((e: Element) => {
-      const text = document.createRange(); text.selectNodeContents(e.parentElement!.lastChild!);
-      const mid = (r: DOMRect) => r.top + r.height / 2;
-      return Math.abs(mid(text.getBoundingClientRect()) - mid(e.getBoundingClientRect())) < 8;
-    }));
+    return (await openSection("Self-review")(p)) && chipsFit(p, "#settings .self-review") && (await p.locator("#settings .self-review .sr-next").count()) > 0;
   } },
   { name: "settings-drawer", strict: true, open: async (p) => (await openSection("Roles")(p)) && ((await p.evaluate(() => innerWidth)) >= 900 || (await click(p, "#settings .set-burger"))) },
   { name: "settings-drawer-shut", strict: true, open: async (p) => { if (!(await openSettings(p))) return false; if ((await p.evaluate(() => innerWidth)) < 900) { await p.mouse.click((await p.evaluate(() => innerWidth)) - 10, 400); await p.waitForTimeout(500); } return true; } },
@@ -478,7 +484,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
     });
     await p.reload();
     await p.waitForSelector(".afk-btn", { timeout: 5000 }).catch(() => {});
-    return (await click(p, ".afk-btn")) && (await p.locator("#afk .afk-hours").count()) > 0;
+    return (await click(p, ".afk-btn")) && (await p.locator("#afk .afk-hours .scope-warn").count()) === 1 && chipsFit(p, "#afk .afk-hours");
   } },
   { name: "afk-date", strict: true, open: async (p) => (await click(p, ".afk-btn")) && (await click(p, "#afk .afk-spans label", /date/)) },
   { name: "remove-project", strict: true, open: async (p) => (await openSection("Danger zone")(p)) && (await click(p, "#settings button", /^Remove project…$/)) },

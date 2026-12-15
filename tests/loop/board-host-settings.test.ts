@@ -155,7 +155,7 @@ run("with main only, no picker: the line names main", "#settings/host-agents", a
 
 run("main's working hours are a full row of its Host tab and save there; the Project tab has none", "#settings/host-agents", async (p) => {
   const hours = await until(() => p.$('#settings .host-group .srow.block[data-key="afk_working_hours"] .afk-hours'));
-  hours.querySelector(".afk-hours-day:nth-child(6)").dispatchEvent(new p.w.MouseEvent("click", { bubbles: true })); await tick();
+  hours.querySelector(".afk-hours-days .chip:nth-child(6)").dispatchEvent(new p.w.MouseEvent("click", { bubbles: true })); await tick();
   hours.querySelector(".afk-hours-save").dispatchEvent(new p.w.MouseEvent("click", { bubbles: true }));
   await until(() => p.posts.length);
   expect(p.posts[0]).toEqual({ url: "api/host", body: { host: "local", key: "afk_working_hours", action: "set", value: "mon,tue,wed,thu,fri,sat@09:00-18:00" } });
