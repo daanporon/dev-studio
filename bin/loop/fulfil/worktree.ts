@@ -184,7 +184,7 @@ function dropRowRecord(store: Store, project: string, topic: string, wt: string)
   try {
     const doc = JSON.parse(String(row.doc)) as Row;
     if (!Array.isArray(doc.leftovers) || !doc.leftovers.some((l: Row) => l?.wt === wt)) return;
-    store.db.run("UPDATE squads SET doc = ? WHERE id = ?", [JSON.stringify({ ...doc, leftovers: doc.leftovers.filter((l: Row) => l?.wt !== wt) }), row.id]);
+    store.db.run("UPDATE squads SET doc = ? WHERE id = ?", [JSON.stringify({ ...doc, leftovers: doc.leftovers.filter((l: Row) => l?.wt !== wt) }), Number(row.id)]);
   } catch { /* an unreadable doc is the reconciler's */ }
 }
 

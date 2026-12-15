@@ -302,7 +302,7 @@ jt "try it: an archived squad carries its page" "$TMP/big.json" '.archived[] | s
 jt "try it: a squad without a page has null"   "$TMP/big.json" '[.squads[] | select(.topic!="big") | .try_it] | all(. == null)'
 # archive-leftovers U2: an archived squad's kept worktree stays in sight: `archived[].leftovers` and the text board's line.
 mkdir -p "$TMP/wt-arch"
-printf '{"topic":"big","closed_at":"2026-10-01T00:00:00Z","units":[],"leftovers":[{"wt":"wt-arch","path":"'"$TMP"'/wt-arch","branch":"br-arch","n_files":1,"unpushed":2,"reason":"kept: 1 uncommitted, 2 unpushed","unit":"u1"}]}' > "$DS_STATE_ROOT/$LBL/archive/big-1.json"
+printf '{"topic":"big","closed_at":"2026-10-01T00:00:00Z","units":[],"leftovers":[{"wt":"wt-arch","path":"%s/wt-arch","branch":"br-arch","n_files":1,"unpushed":2,"reason":"kept: 1 uncommitted, 2 unpushed","unit":"u1"}]}' "$TMP" > "$DS_STATE_ROOT/$LBL/archive/big-1.json"
 board "$LBL" > "$TMP/big.json" 2>"$TMP/big.err" || true
 jt "archived leftovers: board.json carries the record" "$TMP/big.json" '.archived[] | select(.topic=="big") | .leftovers | length == 1 and (.[0].path|endswith("/wt-arch")) and .[0].branch=="br-arch" and .[0].unpushed==2'
 jt "archived leftovers: a squad with none has []"      "$TMP/big.json" '[.archived[] | select(.topic!="big") | .leftovers] | all(. == [])'
@@ -310,7 +310,7 @@ BIGT="$(tb "$LBL" 2>/dev/null)"
 eq "archived leftovers: text board names the squad"   "$(printf '%s' "$BIGT" | grep -cF -- 'ARCHIVED big')" "1"
 eq "archived leftovers: text board line"              "$(printf '%s' "$BIGT" | grep -cF -- "⚑ $TMP/wt-arch  (br-arch) — not checked yet")" "1"
 # leftover rows of closed squads U7: a record whose folder is gone is not listed (the loop's `gone` removal writes it out of the file).
-printf '{"topic":"bye","closed_at":"2026-10-02T00:00:00Z","units":[],"leftovers":[{"wt":"wt-bye","path":"'"$TMP"'/no-such-folder","branch":"br-bye","unit":"u1"}]}' > "$DS_STATE_ROOT/$LBL/archive/bye-1.json"
+printf '{"topic":"bye","closed_at":"2026-10-02T00:00:00Z","units":[],"leftovers":[{"wt":"wt-bye","path":"%s/no-such-folder","branch":"br-bye","unit":"u1"}]}' "$TMP" > "$DS_STATE_ROOT/$LBL/archive/bye-1.json"
 board "$LBL" > "$TMP/bye.json" 2>"$TMP/bye.err" || true
 jt "archived leftovers: a gone folder is not listed" "$TMP/bye.json" '.archived[] | select(.topic=="bye") | .leftovers | length == 0'
 BYET="$(tb "$LBL" 2>/dev/null)"
