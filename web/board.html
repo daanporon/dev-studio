@@ -250,15 +250,15 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 /* Hosts: Settings → Hosts' cards, and the host keys in each category's Host tab. */
 .host-chip{margin-left:6px;font-size:10px;padding:1px 5px;border-radius:4px;background:var(--blue-bg);color:var(--blue)}
 .hosts-pane{display:flex;flex-direction:column;gap:12px} .hosts-pane p,.hosts-pane ul{margin:0} .hosts-pane ul{padding-left:18px}
-.hosts-pane>.host,.host-join{display:flex;flex-direction:column;gap:10px;padding:14px 16px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
-.host-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px} .host-name,.host-join h3{margin:0;font-size:15px;font-weight:600;overflow-wrap:anywhere}
+.hosts-pane>.host,.hosts-pane>.host-join{display:flex;flex-direction:column;gap:10px;padding:14px 16px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+.host-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px} .host-name,.hosts-pane .host-join h3{margin:0;font-size:15px;font-weight:600;overflow-wrap:anywhere}
 .host-state{font-size:11px;padding:1px 6px;border-radius:4px;background:var(--panel2);color:var(--mut)} .host-state.main{background:var(--blue-bg);color:var(--blue)} .host-state.on{background:var(--green-bg);color:var(--green)} .host-state.off{background:var(--red-bg);color:var(--red)} .host-state.warn{background:var(--amber-bg);color:var(--amber)}
 .host-facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,130px),1fr));gap:10px 24px;margin:0} .host-facts>div{min-width:0}
 .host-facts dt{font-size:11px;color:var(--mut)} .host-facts dd{margin:2px 0 0;font:12px var(--mono);overflow-wrap:anywhere} .host-facts dd>span{display:block}
 .host-acts{display:flex;flex-wrap:wrap;gap:8px;padding-top:10px;border-top:1px solid var(--line)} .host-acts .host-remove{margin-left:auto}
 .host-pending{padding:8px 12px;border:1px solid var(--line);border-radius:6px;font-size:13px;overflow-wrap:anywhere}
 .hosts-pane .awarn,.host-group .awarn{color:var(--amber);overflow-wrap:anywhere} .host-keys input,.host-keys select{max-width:220px;min-width:0}
-.host-group .scope-warn select{font-weight:600;cursor:pointer} .join-cmd{display:block;padding:8px 12px;background:var(--bg);border:1px solid var(--line);border-radius:6px;user-select:all;overflow-wrap:anywhere}
+.host-group .scope-warn select{font-weight:600;cursor:pointer} .join-cmd{user-select:all;overflow-wrap:anywhere} .host-join{border-top:1px solid var(--line);margin-top:8px} .hosts-pane .join-cmd{display:block;padding:8px 12px;background:var(--bg);border:1px solid var(--line);border-radius:6px}
 /* MCP: Settings → MCP's client rows. */
 :where(.mcp-pane) .mrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line);font:12px var(--mono);color:var(--mut)} :where(.mcp-pane) .mrow:first-child{border-top:0} :where(.mcp-pane) .mrow .al{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--fg);min-width:0} :where(.mcp-pane) .mrow .al .t{overflow-wrap:anywhere} :where(.mcp-pane) .mrow .mark{flex:none;font-size:10px;padding:1px 5px;border-radius:4px;background:var(--blue-bg);color:var(--blue)} :where(.mcp-pane) .mrow .bdg{flex:none;font-size:10px;padding:1px 6px;border-radius:4px;background:#23272f;color:var(--mut)} :where(.mcp-pane) .mrow .lu.awarn{color:var(--amber);white-space:normal;overflow-wrap:anywhere} :where(.mcp-pane) .mrow .mbtns{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
 .crew .m>.nm,.adetail .m>.role{white-space:normal;overflow-wrap:anywhere}
@@ -6199,9 +6199,9 @@ const hostLogins = (h) => {
   const what = (e) => e.agent + " " + (e.state === "account" ? e.account : e.state === "unlisted" ? "login not on the list" : "not logged in");
   return [...h.logins.entries.map(what), ...(h.online ? [] : ["last scan " + hostAge(h.logins.scan_age_s)])];
 };
-// A host card's labelled facts, each [label, value]; a behind host names main's commit on its own line.
+// A host card's labelled facts, each [label, value]; main's commit is left out when the behind line already names it.
 const hostFacts = (h) => [
-  h.commit && ["Commit", h.commit + (h.main || h.behind || !h.main_commit ? "" : " (main " + h.main_commit + ")")],
+  h.commit && ["Commit", h.commit + (h.main || !h.main_commit || h.behind?.includes(h.main_commit) ? "" : " (main " + h.main_commit + ")")],
   ["Seats", h.seats.used + " used, " + (h.seats.total == null ? "no limit" : h.seats.free + " free of " + h.seats.total)],
   ["Load", h.load ? h.load.load1 + (h.load.pct == null ? "" : " (" + h.load.pct + "% of " + h.load.cores + " cores)") + (h.load.state === "stale" ? ", stale" : "") : "unknown"],
   !h.main && ["Last seen", hostAge(h.last_seen_s)],

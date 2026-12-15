@@ -105,6 +105,23 @@ test("a side's hello carries only the host keys its environment sets", () => {
   expect(hostEnv()).toEqual({ seats: "4" });
 });
 
+test("a host behind on its link version or tables keeps main's commit on its card", async () => {
+  const f = setup();
+  f.side("box-a", 2);
+  const rows = () => {
+    const d = f.rows();
+    for (const h of d.hosts) if (h.name === "box-a") Object.assign(h, { behind: "its link version or tables differ from main's", commit: "111111111111", main_commit: "222222222222" });
+    return d;
+  };
+  const p = await page(f.board(), rows, limitsJson("p", f.root));
+  try {
+    await p.click(() => [...p.doc.querySelectorAll("button")].find((b: any) => b.textContent.includes("Settings")));
+    await p.click(() => p.button("Hosts"));
+    const commit = await until(() => p.doc.querySelector('[data-host="box-a"] [data-fact="Commit"] dd')) as any;
+    expect(commit.textContent).toBe("111111111111 (main 222222222222)");
+  } finally { await p.w.happyDOM.close(); }
+});
+
 test("a member off main carries a host chip; one on main none", async () => {
   const f = setup();
   f.side("box-a", 2);
