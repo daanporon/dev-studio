@@ -63,7 +63,7 @@ import { effective, memberKey, paused, projection } from "../loop/pause/pause.ts
 import { laneNow, placeOf, queue, seatable, seats, unblockFirst, unlocksOf, type Unlocks } from "../loop/capacity/slot.ts";
 import { brakeView } from "../loop/capacity/pick.ts";
 import { focusSquad, focusValue, NO_FOCUS } from "../loop/squad/focus.ts";
-import { afkOthers, afkSpell } from "../loop/squad/afk.ts";
+import { afkOthers, afkSpell, SCHEDULE } from "../loop/squad/afk.ts";
 import { awayViews } from "./away-view.ts";
 import { threadCard } from "../loop/squad/pr-ready.ts";
 import { flowLine, flowOf, type FlowEvent, type FlowPick, type FlowReview, type FlowUnit } from "./flow.ts";
@@ -2914,11 +2914,12 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
 
 // A project board's AFK switch (afk-switch): none on the all-projects board, or on a loop.db an older loop has not migrated.
 // `others`: how many other projects are AFK, so I'm back asks This project / All projects only then (afk-all-projects).
-function afkView(db: Db | null, label: string): { on: boolean; since: number | null; until: number | null; note: string; others: number } | null {
+// `schedule`: the working hours opened this spell (automatic-afk-working-hours), so the line says "outside working hours".
+function afkView(db: Db | null, label: string): { on: boolean; since: number | null; until: number | null; note: string; others: number; schedule: boolean } | null {
   if (!db || !label) return null;
   try {
     const at = NOW(), sp = afkSpell(db.s, label, at);
-    return { on: !!sp, since: sp?.started_at ?? null, until: sp?.until_at ?? null, note: sp?.note ?? "", others: afkOthers(db.s, label, at) };
+    return { on: !!sp, since: sp?.started_at ?? null, until: sp?.until_at ?? null, note: sp?.note ?? "", others: afkOthers(db.s, label, at), schedule: sp?.started_by === SCHEDULE };
   } catch { return null; }
 }
 
@@ -3328,7 +3329,7 @@ function withDb<T>(fn: (db: Db) => T, root = stateRoot()): T | null {
 export const LIMIT_GROUPS: { name: string; slug: string; keys?: string[]; prefixes?: string[] }[] = [
   { name: "Context & compaction", slug: "context", keys: ["studio_move"], prefixes: ["context_", "compact_", "auto_compact_"] },
   { name: "Accounts & model picking", slug: "models", keys: ["limit_pct", "limit_wait_max", "credits_hold_h", "reset_auto_use_h", "reset_heads_up_h", "fallback_return_min"], prefixes: ["pick_"] },
-  { name: "Agents & nudges", slug: "agents", keys: ["quiet_nudge_min", "empty_turn_min", "long_step_min", "max_builders", "max_light_builders", "light_lane_cpu_h", "focus_squad", "afk_hours", "unblock_first", "seats", "builder_host_brake", "worktree_provider", "restart_rss_gb", "crash_window_min", "unit_token_x", "unit_spend_max", "unit_spend_stop_x", "stale_min", "prompt_wait_min", "rest_min", "gone_min", "stale_lead_min", "stale_alert_min", "chat_quiet_s", "chat_queue_min", "chat_files_keep_d", "msg_chase_min", "msg_reply_alert_min", "debrief", "archive_debrief_min", "reopen_idle_min", "notes_cap"] },
+  { name: "Agents & nudges", slug: "agents", keys: ["quiet_nudge_min", "empty_turn_min", "long_step_min", "max_builders", "max_light_builders", "light_lane_cpu_h", "focus_squad", "afk_hours", "afk_working_hours", "unblock_first", "seats", "builder_host_brake", "worktree_provider", "restart_rss_gb", "crash_window_min", "unit_token_x", "unit_spend_max", "unit_spend_stop_x", "stale_min", "prompt_wait_min", "rest_min", "gone_min", "stale_lead_min", "stale_alert_min", "chat_quiet_s", "chat_queue_min", "chat_files_keep_d", "msg_chase_min", "msg_reply_alert_min", "debrief", "archive_debrief_min", "reopen_idle_min", "notes_cap"] },
   { name: "PRs & merging", slug: "prs", keys: ["expected_checks", "auto_merge", "base_update", "github_budget_share", "pr_stale_min", "stale_repoke_min", "required_wait_min", "red_repoke_min", "merge_ready_repoke_min", "thinker_threads", "thinker_rule_min"] },
   { name: "Review", slug: "review", prefixes: ["review_"] },
   { name: "Board & machine", slug: "board", keys: ["link_listen", "board_https", "web_terminal", "host_grace_min", "ticket_url", "ticket_required", "tracker", "tracker_assignee", "ticket_watch", "ticket_watch_events", "update_run_max_min", "board_stale_ticks", "flow_stuck_floor_min", "flow_quiet_min", "needs_grace_min", "refusal_needs_min", "loop_stall_banner_n", "loop_stall_banner_min", "tick_alarm_ms", "tick_alarm_windows", "expose_down_min", "expose_stop_s", "expose_warn_min"], prefixes: ["machine_", "link_"] },
@@ -3398,7 +3399,7 @@ export function limitsJson(project: string, root = stateRoot()) {
         : process.env[env] ? [process.env[env]!, "env"]
         : first(own?.value) ? [first(own?.value), "override"] : first(d.value) ? [first(d.value), "default"] : ["", "unset"];
       const nowPerHost = host && first(own?.value) ? first(own?.value) : null;
-      const hint = key === "feedback_repo" ? `in use: ${feedbackRepo(db.s) ?? (feedbackOn(db.s, project) ? "none (the checkout's origin is not a GitHub repo)" : "none (Feedback is off)")}` : key === "ticket_url" ? "https://tracker.example/issue/{id}, or -" : key === "ticket_watch" ? WATCH_HINT : key === "briefing_time" || key === "review_time" ? "off or HH:MM (24h), e.g. 08:30" : key === "briefing_days" || key === "review_days" ? "daily, mon-fri, or mon,wed,fri" : null;
+      const hint = key === "feedback_repo" ? `in use: ${feedbackRepo(db.s) ?? (feedbackOn(db.s, project) ? "none (the checkout's origin is not a GitHub repo)" : "none (Feedback is off)")}` : key === "ticket_url" ? "https://tracker.example/issue/{id}, or -" : key === "ticket_watch" ? WATCH_HINT : key === "briefing_time" || key === "review_time" ? "off or HH:MM (24h), e.g. 08:30" : key === "briefing_days" || key === "review_days" ? "daily, mon-fri, or mon,wed,fri" : key === "afk_working_hours" ? "off, or days@HH:MM-HH:MM, e.g. mon-fri@09:00-18:00" : null;
       const changed = source === "override" ? lastChange(db, project, "limits.conf", key) : source === "host" ? hostLastChange(db, SELF, key) : null;
       return { key, value, source, env, changed, hint, comment: String(d.comment ?? ""), allowed: allowedValues(key), ...multiChoice(key, value), fileOnly, host, nowPerHost, list: key === "expected_checks" || key === "review_risk_paths" || key === "review_skip_lenses", group: limitGroup(key) };
     });
@@ -3424,7 +3425,7 @@ function hostKeyRows(db: Db, host: string, reported: Record<string, string>) {
     const value = own === undefined ? here : first(own);
     const source = own !== undefined ? "env" : !value ? "unset" : line.source === "host" ? "override" : line.source ?? "default";
     return { key, value, source, env, override: hostOverride(db.s.db, host, key), main_reads: own !== undefined && here !== value ? here || "-" : null,
-      comment: comments.get(key) ?? "", allowed: allowedValues(key), fileOnly, hint: key === "web_terminal" ? `on only from a shell (the board can turn it off): ds host set ${host} web_terminal tailscale` : null };
+      comment: comments.get(key) ?? "", allowed: allowedValues(key), fileOnly, hint: key === "web_terminal" ? `on only from a shell (the board can turn it off): ds host set ${host} web_terminal tailscale` : key === "afk_working_hours" ? "off, or days@HH:MM-HH:MM, e.g. mon-fri@09:00-18:00" : null };
   });
 }
 

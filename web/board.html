@@ -755,7 +755,7 @@ function AfkDialog({ project, afk, saving, onSwitch, onClose }) {
 }
 // The line above the tiles while AFK is on.
 function AfkLine({ project, afk, saving, onSwitch, onList, held }) {
-  return html`<div class="banner info afk-line" role="status"><div class="t"><b>You are AFK ${afk.until == null ? "since " + afkWhen(afk.since) + ", until you are back" : "until " + afkWhen(afk.until)}.</b>${afk.note && html` <span class="afk-said">${afk.note}</span>`}${held > 0 && onList && html` <a href="#" class="afk-held" onClick=${(e) => { e.preventDefault(); onList(); }}>${mergesWait(held)}</a>`}</div>
+  return html`<div class="banner info afk-line" role="status"><div class="t"><b>You are AFK ${afk.schedule ? "outside working hours, " : ""}${afk.until == null ? "since " + afkWhen(afk.since) + ", until you are back" : "until " + afkWhen(afk.until)}.</b>${afk.note && html` <span class="afk-said">${afk.note}</span>`}${held > 0 && onList && html` <a href="#" class="afk-held" onClick=${(e) => { e.preventDefault(); onList(); }}>${mergesWait(held)}</a>`}</div>
     ${onList && html`<button class="btn sm afk-list" onClick=${onList}>What happened</button>`}
     <${AfkBack} afk=${afk} busy=${saving} cls="btn sm afk-back" onBack=${(every) => onSwitch({ project, on: false, ...afkScope(every) })} /></div>`;
 }
@@ -5942,7 +5942,7 @@ function HostKeyRow({ host, main, k, toast, reload }) {
       ${k.fileOnly && html`<div class="lu">set with: ds host set ${host} ${k.key} "…"</div>`}${k.hint && html`<div class="lu host-hint">${k.hint}</div>`}</div>
     <div class="mbtns">${k.fileOnly ? html`<span class="mono">${k.value || "-"}</span>`
       : k.allowed ? html`<select aria-label=${id} disabled=${fixed || busy} value=${value} onChange=${(e) => setDraft(e.target.value)}>${(k.allowed.includes(value) ? k.allowed : [value, ...k.allowed]).map((v) => html`<option key=${v} value=${v}>${v || "unset"}</option>`)}</select>`
-      : html`<input aria-label=${id} size="10" disabled=${fixed || busy} value=${value} onInput=${(e) => setDraft(e.target.value)} />`}
+      : html`<input aria-label=${id} size=${Math.max(10, String(value ?? "").length + 1)} disabled=${fixed || busy} value=${value} onInput=${(e) => setDraft(e.target.value)} />`}
       ${draft != null && html`<button class="abtn host-save" disabled=${busy || !draft.trim()} onClick=${() => send({ action: "set", value: draft }, k.key + " set for " + host)}>Save</button>`}
       ${k.override != null && html`<button class="abtn host-reset" disabled=${busy} title="drop this host's override" onClick=${() => send({ action: "reset" }, k.key + " of " + host + " back to the default")}>Reset</button>`}</div></div>`;
 }

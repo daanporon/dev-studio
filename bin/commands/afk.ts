@@ -1,5 +1,6 @@
 // ds afk — the operator's AFK switch for a project (bin/loop/squad/afk.ts):
-//   ds afk <project>                  on or off, until when, and the note
+//   ds afk <project>                  on or off, until when, and the note; with working hours set (afk_working_hours,
+//                                     bin/loop/squad/afk-hours.ts) also the hours and when AFK next comes on
 //   ds afk <project> on [--for 8h|3d | --until 08:00|2026-12-14|2026-12-14T09:00|tomorrow|back] [--note "<text>"]   (tomorrow: 09:00)
 //   ds afk <project> off
 //   ds afk all [on …|off]               the same on every project (one line each); a project added later is not covered
@@ -15,6 +16,7 @@ import { now, open, type Store } from "../loop/core/store.ts";
 import { parseMember, whoAmI } from "../loop/core/whoami.ts";
 import { senderAt } from "../loop/messages/messages.ts";
 import { toplevel } from "../loop/squad/exposed.ts";
+import { hoursLine } from "../loop/squad/afk-hours.ts";
 import { ALL, AfkError, afkChange, afkKeep, afkLine, afkOff, afkOffAll, afkOn, afkOnAll, afkProjects, afkSettled, afkUntil, decisionOf, heldUnits, knownProject } from "../loop/squad/afk.ts";
 
 export const help = "<project>|all [on [--for 8h|3d | --until HH:MM|YYYY-MM-DD[THH:MM]|tomorrow|back] [--note <text>] | off] — the operator's AFK switch (`all`: every project, one line each); no `on`/`off` shows it, and the units whose merge waits on a decision. "
@@ -59,11 +61,15 @@ export async function run(args: string[]): Promise<number> {
     if (all) {
       const ps = afkProjects(s);
       for (const p of ps) process.stdout.write(`${p}: ${afkLine(s, p, at) || "AFK: off"}\n`);
+      const hours = hoursLine(s, "", at);
+      if (hours) process.stdout.write(`${hours}\n`);
       for (const p of ps) held(p, `${p}/`);
       if (!ps.length) process.stdout.write("no projects\n");
       return 0;
     }
     process.stdout.write(`${afkLine(s, project, at) || "AFK: off"}\n`);
+    const hours = hoursLine(s, project, at);
+    if (hours) process.stdout.write(`${hours}\n`);
     held(project, "");
     return 0;
   } catch (e) {

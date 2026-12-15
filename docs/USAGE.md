@@ -1060,6 +1060,8 @@ bin/ds afk your-app off
 bin/ds afk all on --for 3d --note "on holiday"   # every project: the same end and note
 bin/ds afk all                              # one line per project, then the held merges
 bin/ds afk all off
+bin/ds host set local afk_working_hours mon-fri@09:00-18:00   # AFK by itself outside these hours, every project
+bin/ds host rm local afk_working_hours                         # back to off
 ```
 
 On a project's board it is the **🌙 AFK** button in the header (on a phone the icon alone, first of the buttons beside the project name). Pick 8 hours, until
@@ -1071,6 +1073,23 @@ all projects get the end and note you picked, and keeping the current end is for
 project is AFK too, **I'm back** asks the same: this project or all of them.
 After a switch the AFK button and **I'm back** read **Saving…** until it is done and the board has read the new state.
 The all-projects board has no switch. `afk_hours` is in Settings → Agents & nudges.
+
+**Working hours.** With `afk_working_hours` set (`off` or `<days>@HH:MM-HH:MM`, days as for `briefing_days`, no
+spaces), every project goes AFK by itself at the end of working time and comes back at the next start, on main's
+clock: with `mon-fri@09:00-18:00`, from Tuesday 18:00 until Wednesday 09:00, and from Friday 18:00 until Monday 09:00.
+It is one value for every project, set from a shell or in Settings → Hosts (Settings → Agents & nudges shows it).
+`ds afk <project>`, the `AFK:` line of a tick and the board's AFK line say "outside working hours" for such a spell,
+and `ds afk <project>` adds the hours and when AFK next comes on. What you switch yourself wins:
+
+- **I'm back** outside working hours holds until the next end of working time (back on Tuesday 20:00: on again
+  Wednesday 18:00; back on Saturday: on again Monday 18:00).
+- A spell you set runs to its own end; when that is outside working hours a new spell follows until the next start
+  (**Go AFK** for 8 hours on Tuesday 15:00: to 23:00, then until Wednesday 09:00). Until you're back is never ended
+  by the hours.
+- **Go AFK** while the hours' spell is on makes it yours, with your end time and note.
+- Hours set or changed outside working hours count from the next end; an open spell keeps its end.
+
+A bad value is refused with the reason. Only you and the Studio can set or remove it: a squad role is refused.
 
 **All projects** is the same switch on each project there is now, in one go: each project gets its own spell (one
 already on keeps its spell with the new end), so the `AFK:` line, the merge holds and the away list stay per project.
