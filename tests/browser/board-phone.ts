@@ -360,7 +360,12 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
     if (!(await openSection("Skills")(p)) || !(await click(p, "#settings .role-name"))) return false;
     await p.locator("#settings .sk-top select").first().selectOption("off");
     await p.waitForTimeout(200);
-    return (await p.locator("#settings .rt-save").count()) > 0;
+    // The Save bar meets the bottom of the pane (no content under it), and a phone shows each skill name whole.
+    return p.evaluate(() => {
+      const bar = document.querySelector("#settings .rt-save"), body = document.querySelector("#settings .set-body");
+      if (!bar || !body || Math.abs(body.getBoundingClientRect().bottom - bar.getBoundingClientRect().bottom) > 1) return false;
+      return innerWidth > 600 || [...body.querySelectorAll(".sk-table .nm")].every((n) => n.scrollWidth <= n.clientWidth + 1);
+    });
   } },
   // Pins.
   { name: "settings-pins", strict: true, open: openSection("Pins") },
