@@ -11,12 +11,12 @@
 </head>
 <body>
 <header class="thdr">
-  <a class="tbtn" id="board-link" href="./">← Board</a>
-  <span class="ttitle">Terminal</span>
+  <span class="ttitle" id="title">Terminal</span>
   <span class="tstate" id="state" role="status" aria-live="polite"></span>
   <span class="tsp"></span>
   <button class="tbtn" id="copy" type="button" title="Copy the selection (Cmd-C or Ctrl-Shift-C)">Copy</button>
   <button class="tbtn tend" id="end" type="button" title="End the session: the shell and what runs in its foreground stop">End</button>
+  <button class="tbtn tx" id="board-link" type="button" aria-label="Close" title="Back to the board">×</button>
 </header>
 <!-- "From the board" (plan KTD15): a code block's text handed over by the board's Terminal button, shown whole before it
      goes in. At a prompt that takes a bracketed paste it goes in by itself, never run; otherwise one line per tap. -->

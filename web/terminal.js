@@ -353,6 +353,15 @@ if (typeof module === "object" && module && module.exports) module.exports = dsT
   document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") wake(); });
   window.addEventListener("pageshow", wake);
   window.addEventListener("online", wake);
+  // The header reads "Terminal · <host>" like the chat's; the × goes back to the board (the page it came from when that is on
+  // this origin, else the board's own address), where a chat that sent the tab here reopens (web/board.html, ds-term-return).
+  var title = "Terminal · " + (location.hostname || "dev-studio");
+  $("title").textContent = title; document.title = title;
+  $("board-link").addEventListener("click", function () {
+    var same = false;
+    try { same = !!document.referrer && new URL(document.referrer).origin === location.origin && history.length > 1; } catch (e) { /* no referrer */ }
+    if (same) history.back(); else location.assign("./");
+  });
   $("copy").addEventListener("click", copySelection);
   $("end").addEventListener("click", end);
 
