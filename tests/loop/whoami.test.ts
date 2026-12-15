@@ -65,6 +65,9 @@ describe("whoAmI", () => {
     expect(filerIdentity({ ORCA_TERMINAL_HANDLE: "term_1" })).toEqual({});
     expect(identityEnv({ member: M, gen: "g1", wt: "/wt/b" })).toEqual({ DS_MEMBER: M, DS_GEN: "g1", DS_WT: "/wt/b" });
     expect(identityEnv({ member: "junk" })).toEqual({});
+    // review-and-clean-feedback U5: a generation checked when the request was written comes back as DS_GEN_CHECKED, only for that gen.
+    expect(identityEnv({ member: M, gen: "g1", gen_checked: "g1" })).toEqual({ DS_MEMBER: M, DS_GEN: "g1", DS_GEN_CHECKED: "g1" });
+    expect(identityEnv({ member: M, gen: "g2", gen_checked: "g1" })).toEqual({ DS_MEMBER: M, DS_GEN: "g2" });
     process.env.DS_MEMBER = M; process.env.DS_GEN = "g1"; process.env.DS_WT = "/wt/b";
     const env = childEnv();
     for (const k of ["DS_MEMBER", "DS_GEN", "DS_WT", "DS_START_MEMBER", "DS_START_GEN"]) expect(env[k]).toBeUndefined();

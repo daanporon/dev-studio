@@ -29,7 +29,9 @@ import { actionBlock } from "../pause/pause.ts";
 import { SLOT_WAIT } from "../capacity/slot.ts";
 
 // member, gen and wt: who filed it (whoami.ts filerIdentity), set back as DS_MEMBER, DS_GEN and DS_WT (U4).
-export type Replay = { kind?: string; key?: string; argv: string[]; cwd?: string; from?: string; member?: string; gen?: string; wt?: string };
+// gen_checked: the gen finish-unit.sh found current when it wrote the request (review-and-clean-feedback U5,
+// KTD6), set back as DS_GEN_CHECKED so the replay records the finish after the loop restarted the member.
+export type Replay = { kind?: string; key?: string; argv: string[]; cwd?: string; from?: string; member?: string; gen?: string; wt?: string; gen_checked?: string };
 
 export function replayOf(raw: unknown): Replay | null {
   let p = raw;

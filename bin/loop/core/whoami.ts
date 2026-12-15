@@ -52,10 +52,12 @@ export function filerIdentity(env: Record<string, string | undefined> = process.
 }
 
 /** The environment a replay of a filed request runs with: the filer's identity back. */
-export function identityEnv(r: { member?: string | null; gen?: string | null; wt?: string | null }): Record<string, string> {
+export function identityEnv(r: { member?: string | null; gen?: string | null; wt?: string | null; gen_checked?: string | null }): Record<string, string> {
   const env: Record<string, string> = {};
   if (r.member && parseMember(r.member)) env.DS_MEMBER = r.member;
   if (r.gen) env.DS_GEN = r.gen;
+  // review-and-clean-feedback U5 (KTD6): the filer's generation was current when it wrote the request.
+  if (r.gen && r.gen_checked === r.gen) env.DS_GEN_CHECKED = r.gen;
   if (r.wt) env.DS_WT = r.wt;
   return env;
 }

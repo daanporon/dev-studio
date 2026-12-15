@@ -13,7 +13,9 @@ export type Outcome = (typeof OUTCOMES)[number];
 export const isOutcome = (v: string): v is Outcome => (OUTCOMES as readonly string[]).includes(v);
 
 export type Member = { project: string; squad: string; role: string; suffix: string };
-export type Finish = { member: Member; unit: string | null; outcome: Outcome; body: string; gen?: string | null; wt?: string | null; key?: string };
+// genChecked (review-and-clean-feedback U5, KTD6): `gen` was the member's current generation when the finish's
+// request was written (finish-unit.sh checks it there), so a replay after the loop restarted the member records it.
+export type Finish = { member: Member; unit: string | null; outcome: Outcome; body: string; gen?: string | null; wt?: string | null; key?: string; genChecked?: boolean };
 
 /** `<project>/<squad>/<role[-suffix]>` (the DS_MEMBER shape) → its parts; null when it is not one. */
 export function parseMember(m: string): Member | null {
@@ -40,12 +42,17 @@ export function staleGen(s: Store, f: Finish): string | null {
   return m?.gen && String(m.gen) !== f.gen ? String(m.gen) : null;
 }
 
+/** The refusal for a finish whose generation is not its member's current one. */
+export const replacedError = (f: Finish): string =>
+  `you were replaced (generation ${f.gen} is not ${memberName(f.member)}'s current one)`;
+
 /** Write one finish row (and a `finish_recorded` event); the same key again returns the row it wrote, created false.
- *  A finish from a replaced generation throws ("you were replaced") and writes nothing. */
+ *  A finish from a replaced generation throws ("you were replaced") and writes nothing, unless its generation
+ *  was checked when its request was written (genChecked). */
 export function recordFinish(s: Store, f: Finish, at = now()): { created: boolean; row: Row } {
   if (!isOutcome(f.outcome)) throw new Error(`finish: outcome is one of ${OUTCOMES.join(", ")}, not '${f.outcome}'`);
   if (!f.body.trim()) throw new Error("finish: the body is empty");
-  if (staleGen(s, f)) throw new Error(`finish: you were replaced (generation ${f.gen} is not ${memberName(f.member)}'s current one); no finish recorded`);
+  if (!f.genChecked && staleGen(s, f)) throw new Error(`finish: ${replacedError(f)}; no finish recorded`);
   const key = f.key ?? finishKey(f);
   const had = s.get("finishes", { key });
   if (had) return { created: false, row: had };

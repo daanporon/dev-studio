@@ -6,7 +6,7 @@ import { prHealthLine, repoSlug } from "../lib/lib";
 import { shipMode } from "../lib/operator";
 import { open } from "../loop/core/store";
 import { toplevel } from "../loop/squad/exposed";
-import { parseMember, recordFinish, type Member, type Outcome } from "../loop/squad/finish";
+import { parseMember, recordFinish, replacedError, staleGen, type Member, type Outcome } from "../loop/squad/finish";
 import { workMark } from "../loop/squad/finish-gate";
 import { SECTION_RE } from "../lib/weakened";
 import { factsOf, finishFacts, type FinishFacts } from "../link/split";
@@ -169,6 +169,8 @@ export async function run(raw: string[]): Promise<number> {
   // ds-feedback-triage-plan U5: the newest message the Builder had been sent when it finished (squad/finish-gate.ts):
   // in the keys, so finishing again after new work writes a new finish row, and the merge gate sees what it covered.
   const who = process.env.DS_MEMBER ? parseMember(process.env.DS_MEMBER) : null;
+  const member: Member | null = label ? who ?? { project: label, squad: topic, role: "builder", suffix: UNIT } : null;
+  const gen = process.env.DS_GEN || null;
   let mark = 0;
   if (label && !NO_PR) {
     try { const s = open(); try { mark = workMark(s, label, topic, who?.suffix || UNIT); } finally { s.close(); } } catch { /* no loop.db: no mark */ }
@@ -176,7 +178,17 @@ export async function run(raw: string[]): Promise<number> {
   const tag = mark ? `:m${mark}` : "";
   // A forwarded call runs here, inline: the loop's replay would run without the side host's facts.
   if (dsLoopOn() && !forwarded) {
-    return dsLoopFront({ label, kind: "finish-unit", subject: topic, id: "", key: `finish-unit:${label || "?"}/${topic}/${UNIT}@${head}${FAILED ? ":failed" : ""}${tag}`, script, argv, wait: la.wait });
+    // review-and-clean-feedback U5 (KTD6): the generation is judged now, when the request is written. A
+    // replaced one is refused here; a current one is marked on the request, so its replay still records the
+    // finish after the loop restarted this member (a phase move). No loop.db: no mark, the replay judges it.
+    let genChecked: string | undefined;
+    if (member && gen) {
+      let stale: string | null = null, read = false;
+      try { const s = open(); try { stale = staleGen(s, { member, unit: UNIT, outcome: "ok", body: "-", gen }); read = true; } finally { s.close(); } } catch { /* no loop.db */ }
+      if (stale) { writeErr(`finish-unit: ${replacedError({ member, unit: UNIT, outcome: "ok", body: "-", gen })}; nothing was filed or sent — stop at your prompt\n`); return 1; }
+      if (read) genChecked = gen;
+    }
+    return dsLoopFront({ label, kind: "finish-unit", subject: topic, id: "", key: `finish-unit:${label || "?"}/${topic}/${UNIT}@${head}${FAILED ? ":failed" : ""}${tag}`, script, argv, wait: la.wait, genChecked });
   }
 
   if (!NO_PR) {
@@ -206,14 +218,15 @@ export async function run(raw: string[]): Promise<number> {
   // Run: the finish row is its whole finish, and no worker_done is sent.
   // A member on a side host is never on an Orca Run (side-loop-host U8): its finish row is its finish too.
   let squadOn = process.env.DS_BACKEND || "";
-  if (label) {
-    const member: Member = who ?? { project: label, squad: topic, role: "builder", suffix: UNIT };
+  if (member) {
     const outcome: Outcome = FAILED ? "failed" : NO_PR ? "no-pr" : "ok";
     try {
       const s = open();
       try {
-        recordFinish(s, { member, unit: UNIT, outcome, body, gen: process.env.DS_GEN || null, wt: toplevel(),
-          key: `finish-unit:${label}/${topic}/${UNIT}@${head}:${outcome}${tag}` });
+        // A replay of a request whose generation was current when it was written (DS_GEN_CHECKED, set from it).
+        const genChecked = !!gen && !!process.env.DS_LOOP_CHILD && process.env.DS_GEN_CHECKED === gen;
+        recordFinish(s, { member, unit: UNIT, outcome, body, gen, wt: toplevel(),
+          key: `finish-unit:${label}/${topic}/${UNIT}@${head}:${outcome}${tag}`, genChecked });
         squadOn ||= String(s.get("squads", { project: label, topic })?.backend ?? "");
         if (forwarded) squadOn = "a side host";
       } finally { s.close(); }

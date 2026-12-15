@@ -175,11 +175,15 @@ export async function dsLoopCheck(usage: () => number, directory: string, checkA
   return usage();
 }
 
-/** ds_loop_front: write this script's request through `ds nudge` and return its exit code. `script` is the .sh path as called. */
-export async function dsLoopFront(o: { label: string; kind: string; subject: string; id: string; key: string; script: string; argv: string[]; wait: string }): Promise<number> {
+/** ds_loop_front: write this script's request through `ds nudge` and return its exit code. `script` is the .sh path as called.
+ *  `genChecked`: the caller found the filer's generation current (review-and-clean-feedback U5, KTD6); the request
+ *  carries it as `gen_checked` when it is the generation the request is filed with. */
+export async function dsLoopFront(o: { label: string; kind: string; subject: string; id: string; key: string; script: string; argv: string[]; wait: string; genChecked?: string }): Promise<number> {
   const self = join(ROOT, "bin", basename(dirname(o.script)), basename(o.script));
   const from = whoAmI().handle ?? "";
-  const replay = JSON.stringify({ kind: o.kind, key: o.key, argv: [self, ...o.argv], cwd: process.env.PWD || process.cwd(), ...(from === "" ? {} : { from }), ...filerIdentity() });
+  const who = filerIdentity();
+  const checked = o.genChecked && o.genChecked === who.gen ? { gen_checked: o.genChecked } : {};
+  const replay = JSON.stringify({ kind: o.kind, key: o.key, argv: [self, ...o.argv], cwd: process.env.PWD || process.cwd(), ...(from === "" ? {} : { from }), ...who, ...checked });
   const about: string[] = [];
   if (o.label) about.push("--project", o.label);
   if (o.subject) about.push("--squad", o.subject);
