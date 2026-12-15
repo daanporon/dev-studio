@@ -67,13 +67,14 @@
     stopPing();
     pinger = setInterval(ping, PING_MS);
   }
-  // No pong within 10 s: the socket is dead even if the browser has not noticed; closing it reconnects.
+  // No pong within 10 s: the socket is dead even if the browser has not noticed. Drop it and reconnect at once: a dead
+  // connection's close event can take the browser tens of seconds, and keys typed meanwhile would go nowhere.
   function ping() {
     if (!isOpen(ws)) return;
     ws.send(JSON.stringify({ t: "ping" }));
     clearTimeout(pongWait);
     var w = ws;
-    pongWait = setTimeout(function () { try { w.close(); } catch (e) { /* gone */ } }, PONG_MS);
+    pongWait = setTimeout(function () { if (w !== ws) return; drop(); if (!final) later(); }, PONG_MS);
   }
 
   function drop() {
@@ -172,13 +173,19 @@
   function refused(reason) { drop(); panel(REASONS[reason] || "This device may not open the terminal (" + reason + ").", "Try again", function () { connect(false); }); }
   function older() { attached = false; stopPing(); panel("The running session is from another version of dev-studio than this page. End it to start a new one.", null); }
 
-  // End (any connection may send it): over the open socket, else over a short one that only says end.
+  // End (any connection may send it): over the open socket, else over a short one that only says end. That one's
+  // close says whether the session ended (1000, 1001 while it ends, 4404 none left); any other close (refused, the
+  // board restarting, no network) leaves the session running, and the page says so.
   function end() {
     if (!confirm("End the session? The shell and what runs in its foreground stop; jobs started with nohup keep running.")) return;
     if (isOpen(ws)) { ws.send(JSON.stringify({ t: "end" })); return; }
     var w = new WebSocket(wsUrl(false));
     w.onopen = function () { w.send(JSON.stringify({ t: "end" })); };
-    w.onclose = function () { if (final !== "Start") ended(""); };
+    w.onclose = function (e) {
+      if (final === "Start") return;
+      if (e.code === 1000 || e.code === 1001 || e.code === 4404) ended("");
+      else say("End did not reach the session; it is still running. Try again.");
+    };
   }
 
   function copyText(text) {
