@@ -77,7 +77,7 @@ export type HostJob =
   | { job: "account.folder"; agent: string; name: string; request: number }
   | { job: "account.check"; agent: string; folder: string; after?: boolean }
   | { job: "update"; commit: string; run: string }
-  | { job: "doctor"; main_email?: string }
+  | { job: "doctor"; main_email?: string; repos?: string[] }
   | { job: "expose.stop"; project: string; squad: string; cmd: string; cwd?: string; low: number; timeout_s: number };
 export type JobName = HostJob["job"];
 
@@ -224,7 +224,9 @@ export function checkJob(v: unknown): HostJob {
       const e = v.main_email;
       if (e === undefined) return { job: "doctor" };
       if (typeof e !== "string" || e.length > 200 || /[\r\n]/.test(e)) bad("main_email is one line of at most 200 characters");
-      return e ? { job: "doctor", main_email: e as string } : { job: "doctor" };
+      const rp = v.repos;
+      if (rp !== undefined && (!Array.isArray(rp) || rp.length > 50 || rp.some((x) => typeof x !== "string" || x.length > 300 || /[\r\n]/.test(x)))) bad("repos is at most 50 one-line strings");
+      return { job: "doctor", ...(e ? { main_email: e as string } : {}), ...(Array.isArray(rp) ? { repos: rp as string[] } : {}) };
     }
     case "expose.stop": {
       // The command is the one `ds expose --stop` stored (squad/exposed.ts badStop): one line of at most STOP_MAX.
@@ -381,7 +383,7 @@ export async function runHere(job: unknown, ctx: { root: string; store?: Store; 
     case "doctor": {
       const store = ctx.store ?? storeAt(ctx.root);
       if (!store) bad("doctor needs this host's store");
-      return { checks: await sideChecks(store!, readSideStatus(ctx.root), { ...ctx.doctor, ...(j.main_email ? { mainEmail: j.main_email } : {}) }), commit: codeRev() };
+      return { checks: await sideChecks(store!, readSideStatus(ctx.root), { ...ctx.doctor, ...(j.main_email ? { mainEmail: j.main_email } : {}), ...(j.repos ? { repos: j.repos } : {}) }), commit: codeRev() };
     }
     case "expose.stop": return stopHere(ctx.root, j);
   }
@@ -428,8 +430,8 @@ export type DoctorAnswer = { checks: Check[]; commit: string };
 const STATUSES = ["pass", "warn", "fail"];
 
 /** Side host `host`'s doctor checks, run in its own loop (ds-doctor U3). An older host throws "unknown job". */
-export async function doctorOn(host: string, o: JobOpts = {}, mainEmail = ""): Promise<DoctorAnswer> {
-  const a = await sendJob(host, mainEmail ? { job: "doctor", main_email: mainEmail } : { job: "doctor" }, o);
+export async function doctorOn(host: string, o: JobOpts = {}, mainEmail = "", repos: string[] = []): Promise<DoctorAnswer> {
+  const a = await sendJob(host, { job: "doctor", ...(mainEmail ? { main_email: mainEmail } : {}), ...(repos.length ? { repos } : {}) }, o);
   const ok = isObj(a) && Array.isArray(a.checks) && typeof a.commit === "string" && a.checks.length <= 100
     && a.checks.every((c) => isObj(c) && typeof c.check === "string" && STATUSES.includes(String(c.status)) && typeof c.detail === "string" && typeof c.fix === "string");
   if (!ok) return wrong(host, "doctor", "not {checks: [{check, status, detail, fix}], commit}");
