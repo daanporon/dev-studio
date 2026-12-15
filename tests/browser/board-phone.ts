@@ -114,6 +114,18 @@ const openCardLow: Open = async (p, base) => {
   await dock.click({ position: { x: b.width / 2, y: b.height - 4 } }); await p.waitForTimeout(500);
   return (await p.locator(".chat-dock.open").count()) > 0;
 };
+// usage-limit bar: the Thinker (the chat's first tab) reads as stopped at a usage limit that ends in 2 h 37 m.
+const openLimited: Open = async (p) => {
+  await p.route("**/board.json*", async (r: any) => {
+    const res = await r.fetch(), j = await res.json(), until = Math.floor(Date.now() / 1000) + 2 * 3600 + 37 * 60;
+    for (const s of j.squads ?? []) for (const m of s.members ?? []) m.limited = { line: "work@example.com at 100% of its 5-hour limit", since: until - 3600, switching: false, wait_until: until, wait_label: "resets", usage: true };
+    await r.fulfill({ response: res, json: j });
+  });
+  await p.reload(); await p.waitForTimeout(1500);
+  if (!(await openChat(p))) return false;
+  await p.waitForTimeout(800);
+  return (await p.locator(".chat .chat-limit").count()) > 0;
+};
 const openChatOf = (label: string): Open => async (p) => {
   if (!(await openChat(p))) return false;
   return click(p, `.chat-tab[title="${label}"]`);   // the title carries the full label; the shown one is cut at 14
@@ -196,7 +208,7 @@ const CHAT_CHECK = (want: string) => `((want) => { const q = (s) => document.que
   const card = q(".chat-card"), vis = (e) => e && e.getBoundingClientRect().width > 0;
   if (!card) bad.push("no .chat-card"); else {
     const kids = [...card.querySelectorAll("button:not(.chat-scrtog)")].map((b) => b.className.replace(/btn |chat-round /g, "").trim());
-    const okKids = want === "long" || want === "long-menu" || want === "working" || want === "menu" || want === "screen" || want === "question" || want === "send-now" ? ["chat-attach", "chat-stop", "chat-send pri"] : ["chat-attach", "chat-send pri"];
+    const okKids = want === "long" || want === "long-menu" || want === "working" || want === "limited" || want === "menu" || want === "screen" || want === "question" || want === "send-now" ? ["chat-attach", "chat-stop", "chat-send pri"] : ["chat-attach", "chat-send pri"];
     if (JSON.stringify(kids.map((k) => k.replace("pri chat-send", "chat-send pri"))) !== JSON.stringify(okKids)) bad.push("card buttons " + kids);
     const r = card.getBoundingClientRect(); if (r.height > 200) bad.push("card is " + Math.round(r.height) + " px tall");
     if (parseFloat(getComputedStyle(card).borderTopLeftRadius) < 16) bad.push("card radius");
@@ -206,6 +218,8 @@ const CHAT_CHECK = (want: string) => `((want) => { const q = (s) => document.que
   if (want === "screen") { const n = keys ? keys.querySelectorAll("button").length : 0; if (n !== 8) bad.push("Screen shows " + n + " keys, not Esc ↑ ↓ ⏎ ⇥ 1 2 3"); if (keys && card && keys.getBoundingClientRect().bottom > card.getBoundingClientRect().top + 1) bad.push("keys not above the card"); }
   else if (keys) bad.push("Chat shows a key row");
   if (want === "idle") { if (q(".chat-stop")) bad.push("idle shows ■"); if (q(".chat-dock")) bad.push("idle shows a question card"); }
+  if (want === "limited") { const b = q(".chat-limit"), r = b && b.getBoundingClientRect(), btn = b && b.querySelector("button"), x = btn && btn.getBoundingClientRect();
+    if (!b) bad.push("no usage-limit bar"); else { if (r.left < 0 || r.right > innerWidth + 0.5) bad.push("the limit bar sticks out: " + Math.round(r.left) + "→" + Math.round(r.right)); if (!/Usage limit/.test(b.textContent)) bad.push("the bar has no text"); if (!x || x.width < 32 || x.right > innerWidth) bad.push("Restart is not on screen"); if (card && r.bottom > card.getBoundingClientRect().top + 1) bad.push("the bar is not above the composer"); } }
   if (want === "working" && !(q(".chat-stop") && q(".chat-stop").closest(".chat-card"))) bad.push("working has no ■ in the card");
   if (want === "question") { const qv = q(".chat-q"); if (!qv) bad.push("no Question view"); else { for (const b of qv.querySelectorAll(".chat-qopt")) { const x = b.getBoundingClientRect(); if (x.height < 44) bad.push("choice " + Math.round(x.height) + " px tall"); } if (!qv.querySelector(".chat-qopt")) bad.push("no choices"); } if (!q(".chat-dock.open")) bad.push("the card is not open"); if (!(q(".chat-wrap") && q(".chat-wrap").getBoundingClientRect().height >= 100)) bad.push("no chat above the card"); if (keys) bad.push("Question shows a key row"); }
   if (want === "menu") { const b = q(".chat-dock.folded .chat-dline"); if (!b || !/▴/.test(b.textContent)) bad.push("no folded menu line"); else if (b.getBoundingClientRect().height > 70) bad.push("the folded line is " + Math.round(b.getBoundingClientRect().height) + " px tall"); }
@@ -224,7 +238,7 @@ const CHAT_CHECK = (want: string) => `((want) => { const q = (s) => document.que
     if (!send || send.getAttribute("aria-label") !== "Send" || send.textContent !== "↑") bad.push("the Send button does not read Send");
   }
   // chat-view-switcher U1: Screen sits in .chat-row, never in the header and never as a row of its own.
-  if (want !== "working" && want !== "send-now" && !scr) bad.push("Screen toggle is not in .chat-row");
+  if (want !== "working" && want !== "limited" && want !== "send-now" && !scr) bad.push("Screen toggle is not in .chat-row");
   if (q(".mhd .chat-scrtog, .mhd .chat-scr, .mhd .chat-seg")) bad.push("a view switch is in the header");
   if (scr) { const a = q(".chat-row .chat-attach").getBoundingClientRect(), t = scr.getBoundingClientRect(); if (Math.abs((a.top + a.bottom) - (t.top + t.bottom)) > 4) bad.push("Screen toggle is on a row of its own"); }
   // mobile-chat-close-hidden U1: on a phone the header is one row with ✕ on screen and never overflows.
@@ -317,6 +331,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   { name: "chat-keyboard", strict: true, open: keyboardView(false) },
   { name: "chat-keyboard-scrolled-up", strict: true, open: keyboardView(true) },
   { name: "chat-send-now", strict: true, chat: "send-now", open: openSendNow },
+  { name: "chat-limited", strict: true, chat: "limited", open: openLimited },
   { name: "chat-idle", strict: true, chat: "idle", open: openChatOf("tester") },
   // On this page the card must already be folded; a base page that opened it is folded for the 1280 comparison.
   { name: "chat-menu", strict: true, chat: "menu", open: async (p, base) => { if (!(await openChatOf("builder-platform")(p))) return false; if (base) await click(p, ".chat-dfold"); return true; } },
