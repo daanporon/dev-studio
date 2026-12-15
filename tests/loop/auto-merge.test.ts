@@ -16,7 +16,8 @@ import { FakeBackend } from "../../bin/loop/fakes/orca.ts";
 import { since } from "../../bin/loop/core/events.ts";
 import { alertGone } from "../../bin/loop/reconcilers/alerts.ts";
 import lifecycle from "../../bin/loop/reconcilers/lifecycle.ts";
-import merge, { forgetAutoMerge } from "../../bin/loop/fulfil/merge.ts";
+import merge, { forgetAutoMerge, setBranchRuns } from "../../bin/loop/fulfil/merge.ts";
+import type { BranchRun } from "../../bin/loop/observers/github.ts";
 import { sendMessage } from "../../bin/loop/messages/messages.ts";
 import { finishGate, finishKeyParts, workMark } from "../../bin/loop/squad/finish-gate.ts";
 
@@ -759,5 +760,69 @@ describe("U5: the merge waits for the Builder's finish of the head", () => {
     expect(merges(got)).toEqual([]);
     expect(leadPokes(got)).toHaveLength(1);
     expect(text(leadPokes(got)[0])).toContain("holds the merge");
+  });
+});
+
+// feedback-fixes-plan U2: a run on the branch that the PR's checks do not list, started after the merge action was
+// emitted, is read again right before `gh pr merge`: merge.ts drops the action, and the lifecycle sends the merge as
+// the next round once the PR is read after the drop.
+describe("a run started after the merge action", () => {
+  afterEach(() => setBranchRuns(null));
+  const run = (status: string, conclusion: string | null = null): BranchRun => ({ id: 200, name: "Verify", event: "workflow_dispatch", status, conclusion, head: "aaa", workflow: 9, attempt: 1 });
+  function rig() {
+    const { s, root } = squad([{ slug: "u1", pr: "7" }]);
+    mkdirSync(join(root, "fx"), { recursive: true });
+    s.upsert("config", { project: "fx", file: "limits.conf", key: "auto_merge" }, { value: "squash", observed_at: T });
+    worker(s, LEAD, "idle");
+    pr(s, 7, { base: "main", mergeable: "MERGEABLE", verdict: "ready", since: T, doc: JSON.stringify({ headRefOid: "aaa", headRefName: "feat-u1" }) });
+    const f = join(root, "gh.sh");
+    writeFileSync(f, `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> "${join(root, "gh.log")}"\n[ "$1" = api ] && { echo true; exit 0; }\necho "Enabled auto-merge"\n`);
+    chmodSync(f, 0o755);
+    process.env.DS_GH = f;
+    const act = { seat: () => ({}), driver: () => ({ poke: async () => "started" }) };
+    const exec = (a: Action, at: number) => (merge.exec as unknown as (a: Action, x: unknown) => Promise<Row>)(a, { store: s, now: at, act });
+    const ghLog = () => existsSync(join(root, "gh.log")) ? readFileSync(join(root, "gh.log"), "utf8") : "";
+    return { s, exec, ghLog };
+  }
+
+  test("merge.ts drops it while the run goes; the merge goes out as the next round once the run ended green", async () => {
+    const { s, exec, ghLog } = rig(), l = loop(s);
+    const [a] = merges(await l.tick(T));
+    expect(a.episode).toBe(`merge-ready:${NWO}#7|aaa#auto`);
+    const asked: string[] = [];
+    setBranchRuns(async (nwo, branch) => { asked.push(`${nwo} ${branch}`); return [run("in_progress")]; });
+    const r = await exec(a, T + 1);
+    expect(r).toEqual({ dropped: "stale: run hold: Verify (in_progress)" });
+    expect(asked).toEqual([`${NWO} feat-u1`]);
+    expect(ghLog()).not.toContain("pr merge");
+    s.upsert("episodes", { project: "fx", subject: `${NWO}#7`, kind: "action:merge" },
+      { squad: "lc", episode_key: a.episode, state: "dropped", result: r.dropped, source: "loop", started_at: T, observed_at: T + 1, ended_at: T + 1 });
+    // not read again since the drop: the run may still go, so nothing is sent
+    expect(merges(await l.tick(T + 30))).toEqual([]);
+    // read again (the run ended green: the observer reads the PR ready): the next round
+    pr(s, 7, { observed_at: T + 60 });
+    expect(merges(await l.tick(T + 61)).map((x) => x.episode)).toEqual([`${a.episode}#r2`]);
+    setBranchRuns(async () => [run("completed", "success")]);
+    expect(await exec({ ...a, episode: `${a.episode}#r2` }, T + 62)).toMatchObject({ done: true });
+    expect(ghLog()).toContain("pr merge 7 --repo o/r --auto --squash --match-head-commit aaa");
+  });
+
+  test("a cancelled run, a run the checks list, and an unreadable list do not hold the merge", async () => {
+    for (const runs of [[run("completed", "cancelled")], [{ ...run("in_progress"), id: 1 }], null]) {
+      const { s, exec, ghLog } = rig();
+      s.upsert("observed_prs", { project: "fx", ref: `${NWO}#7` }, { doc: JSON.stringify({ headRefOid: "aaa", headRefName: "feat-u1",
+        commits: { nodes: [{ commit: { oid: "aaa", statusCheckRollup: { contexts: { nodes: [{ __typename: "CheckRun", name: "tests", databaseId: 5, status: "IN_PROGRESS", checkSuite: { workflowRun: { databaseId: 1 } } }] } } } }] } }) });
+      const [a] = merges(await loop(s).tick(T));
+      setBranchRuns(async () => runs);
+      expect(await exec(a, T + 1)).toMatchObject({ done: true });
+      expect(ghLog()).toContain("pr merge 7");
+    }
+  });
+
+  test("a failed workflow_dispatch run on the head holds it too", async () => {
+    const { s, exec } = rig();
+    const [a] = merges(await loop(s).tick(T));
+    setBranchRuns(async () => [run("completed", "failure")]);
+    expect(await exec(a, T + 1)).toEqual({ dropped: "stale: run hold: Verify (failure)" });
   });
 });

@@ -19,7 +19,7 @@ import { readyLine } from "../../bin/loop/reconcilers/ready.ts";
 import lifecycle from "../../bin/loop/reconcilers/lifecycle.ts";
 import { run as retestCmd } from "../../bin/commands/retest.ts";
 import { fakeGithub, fromFixture } from "../../bin/loop/fakes/github.ts";
-import { githubObserver } from "../../bin/loop/observers/github.ts";
+import { githubObserver, type BranchRun } from "../../bin/loop/observers/github.ts";
 
 const FIXTURE = join(import.meta.dir, "..", "fixtures", "loop", "state");
 const T = 1_800_000_000;
@@ -1918,5 +1918,107 @@ describe("stall-checks U1: a squad at rest", () => {
     let n = 0;
     for (let i = 0; i < pokeCap() + 3; i++) { const a = await l.tick(T + n); got.push(...a.filter((x) => x.kind === "alert").map((x) => String((x.payload as Row).title))); n += pokeGap() * 2 ** i + 1; }
     expect(got).toEqual(["Squad at rest: Lead did not answer"]);
+  });
+});
+
+// feedback-fixes-plan U2: a run on the branch the PR's checks do not list holds merge-ready (observer + lifecycle).
+describe("a run on the branch holds merge-ready", () => {
+  const HEAD = "aaa";
+  const wr = (id: number, status: string, conclusion: string | null = null, head = HEAD, event = "workflow_dispatch"): BranchRun =>
+    ({ id, name: "Verify", event, status, conclusion, head, workflow: 9, attempt: 1 });
+  function observed(s: Store, method = "squash") {
+    s.upsert("config", { project: "fx", file: "limits.conf", key: "auto_merge" }, { value: method, observed_at: T });
+    const prs = new Map<number, any>();
+    let runs: BranchRun[] = [];
+    const read = (o: { head?: string; runs?: BranchRun[]; lanes?: Record<string, string>; armed?: boolean } = {}) => {
+      const n = fromFixture("ready", { number: 7, head: "feat-u1", base: "main", nwo: NWO });
+      n.headRefOid = o.head ?? HEAD;
+      n.commits.nodes[0].commit.oid = n.headRefOid;
+      n.commits.nodes[0].commit.statusCheckRollup.contexts.nodes = [
+        { __typename: "CheckRun", name: "tests", databaseId: 100, isRequired: true, status: "COMPLETED", conclusion: "SUCCESS", checkSuite: { workflowRun: { databaseId: 1 } } },
+        ...Object.entries(o.lanes ?? {}).map(([name, c], i) => ({ __typename: "CheckRun", name, databaseId: 500 + i, isRequired: false, status: "COMPLETED", conclusion: c })),
+      ];
+      if (o.armed) n.autoMergeRequest = { enabledAt: "2026-12-01T00:00:00Z" };
+      prs.set(7, n);
+      runs = o.runs ?? [];
+    };
+    const gh = fakeGithub(new Map([[NWO, { defaultBranch: "main", prs }]]));
+    const observer = githubObserver({ gh: gh.run, resolve: () => ({ owner: "o", name: "r" }), budgetMs: 1000, runs: async () => runs });
+    const act: Actuator = { act() {} };
+    const l = new Loop(s, { observers: [observer], reconcilers: [lifecycle] }, act, { projects: () => ["fx"] });
+    l.boot(T);
+    return { read, tick: async (at: number) => (await l.tick(at)).acted };
+  }
+  const row = (s: Store) => s.get("observed_prs", { project: "fx", ref: `${NWO}#7` }) as Row;
+  const merges = (a: Action[]) => a.filter((x) => x.kind === "merge");
+  const readyPokes = (a: Action[]) => a.filter((x) => x.kind === "poke" && String((x.payload as Row).text ?? "").includes("is merge-ready"));
+
+  test("a running dispatched run keeps the PR out of merge-ready; once it ends green the loop arms the merge", async () => {
+    const { s } = squad([{ slug: "u1", pr: "7" }]), o = observed(s);
+    worker(s, LEAD, "idle"); finish(s, "u1", HEAD);
+    o.read({ runs: [wr(200, "in_progress")] });
+    let got = [...await o.tick(T), ...await o.tick(T + 1)];
+    expect(row(s)).toMatchObject({ verdict: "waiting", ci: "pending" });
+    expect(merges(got)).toEqual([]);
+    expect(readyPokes(got)).toEqual([]);
+    o.read({ runs: [wr(200, "completed", "success")] });
+    got = [...await o.tick(T + 60), ...await o.tick(T + 61)];
+    expect(row(s).verdict).toBe("ready");
+    expect(merges(got).map((a) => a.episode)).toEqual([`merge-ready:${NWO}#7|${HEAD}#auto`]);
+  });
+
+  test("a dispatched run still going on the old head keeps a new head (a base merge) waiting", async () => {
+    const { s } = squad([{ slug: "u1", pr: "7" }]), o = observed(s);
+    worker(s, LEAD, "idle"); finish(s, "u1", "bbb");
+    o.read({ head: "bbb", runs: [wr(200, "in_progress", null, HEAD)] });
+    expect(merges([...await o.tick(T), ...await o.tick(T + 1)])).toEqual([]);
+    expect(row(s).verdict).toBe("waiting");
+  });
+
+  test("a run dispatched while the finish gate holds keeps the PR waiting once the Builder finishes", async () => {
+    const { s } = squad([{ slug: "u1", pr: "7" }]), o = observed(s);
+    worker(s, LEAD, "idle");
+    o.read();
+    expect(merges([...await o.tick(T), ...await o.tick(T + 1)])).toEqual([]);   // not finished: the gate holds it
+    o.read({ runs: [wr(200, "queued")] });
+    finish(s, "u1", HEAD);
+    expect(merges([...await o.tick(T + 60), ...await o.tick(T + 61)])).toEqual([]);
+    expect(row(s).verdict).toBe("waiting");
+    o.read({ runs: [wr(200, "completed", "success")] });
+    expect(merges([...await o.tick(T + 120), ...await o.tick(T + 121)])).toHaveLength(1);
+  });
+
+  test("a failed dispatched run on the head blocks the PR, and the Builder's poke names the run", async () => {
+    const { s } = squad([{ slug: "u1", pr: "7" }]), o = observed(s);
+    worker(s, LEAD, "idle"); finish(s, "u1", HEAD);
+    o.read({ runs: [wr(200, "completed", "failure")] });
+    const got = [...await o.tick(T), ...await o.tick(T + 1)];
+    expect(row(s)).toMatchObject({ verdict: "blocked", ci: "red" });
+    expect(merges(got)).toEqual([]);
+    const text = got.filter((a) => a.member === B && a.kind === "poke").map((a) => String((a.payload as Row).text)).join("\n");
+    expect(text).toContain("is not merge-ready (checks-failing,run-failed:Verify)");
+    // a re-run that went green (the same run id, its latest attempt) makes it ready, and the merge goes out
+    o.read({ runs: [{ ...wr(200, "completed", "success"), attempt: 2 }] });
+    expect(merges([...await o.tick(T + 60), ...await o.tick(T + 61)])).toHaveLength(1);
+  });
+
+  test("a run going on a PR GitHub reads armed turns its auto-merge off", async () => {
+    const { s } = squad([{ slug: "u1", pr: "7" }]), o = observed(s);
+    worker(s, LEAD, "idle"); finish(s, "u1", HEAD);
+    o.read({ runs: [wr(200, "in_progress")], armed: true });
+    const got = [...await o.tick(T), ...await o.tick(T + 1)];
+    expect(got.filter((a) => a.kind === "merge-disarm").map((a) => a.episode)).toEqual([`merge-disarm:${NWO}#7|${HEAD}`]);
+  });
+
+  test("the ready pokes say required checks green and name a failed check that is not required", async () => {
+    const { s } = squad([{ slug: "u1", pr: "7" }]), o = observed(s, "off");
+    worker(s, LEAD, "idle"); finish(s, "u1", HEAD);
+    o.read({ lanes: { Lint: "FAILURE" }, runs: [wr(201, "completed", "failure", HEAD, "push")] });
+    const texts = readyPokes([...await o.tick(T), ...await o.tick(T + 1)]).map((a) => String((a.payload as Row).text));
+    expect(texts.length).toBeGreaterThan(0);
+    for (const t of texts) {
+      expect(t).toContain("required checks green; not required and failed: Lint, Verify (push run)");
+      expect(t).not.toContain("(checks green");
+    }
   });
 });

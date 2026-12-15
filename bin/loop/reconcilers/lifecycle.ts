@@ -95,7 +95,7 @@ import { cancellationActions } from "../squad/cancel.ts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { expectedChecks, failedChecks, failedLanes, requiredOnly } from "../observers/github.ts";
+import { expectedChecks, failedChecks, failedLanes, failedLogs, requiredOnly, RUN_HOLD, runHeld, runWaits } from "../observers/github.ts";
 import { budgetOf, hasBudget, isRateLimit } from "../io/github-budget.ts";
 import { answeredGate, answeredOf, answeredText, askState, checksOf, DONE_GATES, DONE_THREADS, expectedChecks as prExpectedChecks, headOf, humanCheckNames, isDoneAnswer, isHumanGate, latestReview, prQuestionKey, rowNotReady, threadGatesFor, threadOrigin } from "../squad/pr-ready.ts";
 import { threadSteps } from "../squad/thread-route.ts";
@@ -174,7 +174,14 @@ const stateFile = (store: Store, project: string, topic: string) => join(store.r
 
 const docOf = (pr: Row): Row => { try { return JSON.parse(String(pr.doc ?? "{}")) as Row; } catch { return {}; } };
 const blockingOf = (pr: Row): string[] => (pr.reasons ? String(JSON.parse(String(pr.reasons))) : "").split(",")
-  .filter((r) => r && r !== "mergeable-unknown" && r !== "checks-running" && !r.startsWith("required:"));
+  .filter((r) => r && r !== "mergeable-unknown" && r !== "checks-running" && !r.startsWith("required:") && !runWaits(r));
+const reasonsOf = (pr: Row): string[] => { try { return String(JSON.parse(String(pr.reasons ?? '""'))).split(",").filter(Boolean); } catch { return []; } };
+// feedback-fixes-plan U2: what a merge-ready poke says of the checks: the required ones are green, and a check
+// that is not required but failed is named (never news by itself, U214).
+export function greenText(store: Store, project: string, pr: Row): string {
+  const lanes = failedLanes(docOf(pr), expectedChecks(store, project));
+  return `required checks green${lanes.length ? `; not required and failed: ${lanes.map((c) => c.name).join(", ")}` : ""}`;
+}
 
 // U178: what a red stretch (one `since`) has told its Builder, kept as JSON in the lifecycle:news
 // episode's `result`: the head it last heard about, the blocking reasons it was sent (a failed check
@@ -295,12 +302,12 @@ function prNews(store: Store, project: string, pr: Row, u: Row, applies: boolean
   if (pr.verdict === "ready") {
     // U1: a unit marked for a person's approval merges only once a person approved this head.
     const person = approval ? ", but the unit needs a person's approval of this head before it merges: the PR waits on a person (the operator's Approve on the board, or an approval on GitHub from a person with write access), not on you" : "";
-    return { key, text: `${head} is merge-ready (checks green, no open review threads, mergeable)${person}. Run: ~/.dev-studio/bin/role/finish-unit.sh ${sf} ${slug} — then stop at your prompt.${approval ? " A new push asks the person again." : ""}` };
+    return { key, text: `${head} is merge-ready (${greenText(store, project, pr)}, no open review threads, mergeable)${person}. Run: ~/.dev-studio/bin/role/finish-unit.sh ${sf} ${slug} — then stop at your prompt.${approval ? " A new push asks the person again." : ""}` };
   }
   const to: string[] = [];
   if (list.includes("checks-failing")) {
     const f = failed, lanes = failedLanes(doc, expectedChecks(store, project));
-    to.push(`checks failed: ${f.map((c) => c.name).join(", ") || "see gh pr checks"}${lanes.length ? ` (lanes failed: ${lanes.map((c) => c.name).join(", ")})` : ""}. Read why: ${[...f, ...lanes].filter((c) => c.id !== null).map((c) => `gh run view --job ${c.id} --log-failed`).join("; ") || `gh pr checks ${pr.pr}`}; fix, push.`);
+    to.push(`checks failed: ${f.map((c) => c.name).join(", ") || "see gh pr checks"}${lanes.length ? ` (lanes failed: ${lanes.map((c) => c.name).join(", ")})` : ""}. Read why: ${failedLogs([...f, ...lanes]).join("; ") || `gh pr checks ${pr.pr}`}; fix, push.`);
   }
   if (list.some((r) => r.startsWith("threads:"))) to.push(`${list.find((r) => r.startsWith("threads:"))!.slice(8)} unanswered review thread(s): read them, fix or reply, push.${threadList(pr)}`);
   if (list.includes("changes-requested")) to.push("changes were requested: address the review, push.");
@@ -486,8 +493,9 @@ export function run(ctx: TickCtx): Action[] {
       // feedback-fixes-plan U1: a PR that a unit marked for a person's approval records (squad/approval.ts) waits on a
       // release of its head, whichever unit reaches it. Until then an auto-merge armed on it (before the mark, or by
       // hand) is turned off, whatever else holds it.
+      // feedback-fixes-plan U2: so is one GitHub would merge while a run on its branch the checks do not list goes on.
       const approval = approvalHolds(store, project, pr, t, { topic, slug }).length > 0;
-      if (approval && autoOn(pr) && nwo) out.push(...disarm(store, project, topic, slug, pr, nwo, lead ?? null));
+      if ((approval || runHeld(reasonsOf(pr)).length > 0) && autoOn(pr) && nwo) out.push(...disarm(store, project, topic, slug, pr, nwo, lead ?? null));
       if (waitingForRuling(u)) {
         end(row); end(mr); end(slr); end(nr); end(rwr); end(hr);
         continue;
@@ -674,8 +682,13 @@ export function run(ctx: TickCtx): Action[] {
             payload: { n: pr.pr, repo: nwo, method, unit: slug, topic, base: dflt, ref, head, ep: key } });
           // afk-merge-hold: an action fulfil/merge.ts dropped for a hold that landed after the emit is never acted
           // again under its own key, so the merge after Keep (or U1: after the approval) goes out as the next round.
-          const afkDropped = !!mine && mine.state === "dropped" && [AFK_HOLD, APPROVAL_HOLD].some((h) => String(mine.result ?? "").startsWith(`stale: ${h}`));
-          if (!claimed) {
+          // U2: one it dropped for a run on the branch goes out again once the PR was read after the drop (the run
+          // ended: the verdict stayed ready), so a run still going is not asked about every tick.
+          const why = String(mine?.result ?? ""), runDropped = why.startsWith(`stale: ${RUN_HOLD}`);
+          const afkDropped = !!mine && mine.state === "dropped" && ([AFK_HOLD, APPROVAL_HOLD].some((h) => why.startsWith(`stale: ${h}`))
+            || (runDropped && Number(pr.observed_at ?? 0) > Number(mine.observed_at ?? 0)));
+          const runWait = !!mine && mine.state === "dropped" && runDropped && !afkDropped;
+          if (!claimed && !runWait) {
             send(afkDropped ? `${base}#r${round + 1}` : base);
             if (!mr || mr.episode_key !== key) store.upsert("episodes", mk, { squad: topic, episode_key: key, count: 0, state: "merge-unclaimed", next_at: t + 2 * gap, source: "loop", started_at: t, observed_at: t, ended_at: null });
             else if (n === 0 && mr.state === "merge-unclaimed" && t >= Number(mr.next_at ?? 0)) {
@@ -716,7 +729,7 @@ export function run(ctx: TickCtx): Action[] {
           // held for a check of its own is not left waiting.
           const repoke = envOr(store, project, "DS_LOOP_MERGE_READY_REPOKE_MIN", "merge_ready_repoke_min", 60) * 60;
           const again = n >= 3 && repoke > 0 && t >= Number(mr!.next_at ?? 0);
-          const text = `dev-studio loop: PR #${pr.pr} for unit ${slug} is ${again ? "still " : ""}merge-ready into ${dflt} (checks green, no open review threads, mergeable). Merge it (KTD17): confirm its base is ${dflt}, merge it, then dispatch what the merge unblocked.`
+          const text = `dev-studio loop: PR #${pr.pr} for unit ${slug} is ${again ? "still " : ""}merge-ready into ${dflt} (${greenText(store, project, pr)}, no open review threads, mergeable). Merge it (KTD17): confirm its base is ${dflt}, merge it, then dispatch what the merge unblocked.`
             + (again ? " It waits on you. If you are holding it for a check of your own, look at that check now." : "");
           if (again) {
             const w = wake(ctx, lead, text, "merge-ready", `${ref}#${n + 1}`);
