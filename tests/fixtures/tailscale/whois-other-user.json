@@ -1,0 +1,15 @@
+{
+  "Node": {
+    "ID": 1003,
+    "StableID": "nOtherExample3",
+    "Name": "other-laptop.tail1234.ts.net.",
+    "User": 27182818284,
+    "Addresses": ["203.0.113.30/32", "2001:db8:5e::30/128"],
+    "Hostinfo": { "OS": "macOS", "Hostname": "other-laptop" },
+    "Online": true,
+    "ComputedName": "other-laptop",
+    "ComputedNameWithHost": "other-laptop"
+  },
+  "UserProfile": { "ID": 27182818284, "LoginName": "other@example.com", "DisplayName": "Other Example" },
+  "CapMap": null
+}
