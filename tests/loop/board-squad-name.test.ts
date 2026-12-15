@@ -4,7 +4,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { mount } from "./board-mount";
+import { mount, until } from "./board-mount";
 
 const root = join(import.meta.dir, "../..");
 const empty = JSON.parse(readFileSync(join(root, "tests/fixtures/board-empty.json"), "utf8"));
@@ -29,7 +29,6 @@ async function open(named = true, reply: (url: string, init: any) => any = () =>
     return base(url, init);
   };
   const click = async (el: any) => { el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); await wait(40); };
-  const until = async (f: () => any) => { for (let i = 0; i < 200 && !f(); i++) await wait(25); if (!f()) throw new Error("page never showed it"); return f(); };
   const sec = await until(() => doc.getElementById("squads"));
   if (!sec.open) { sec.open = true; sec.dispatchEvent(new w.Event("toggle")); await wait(40); }
   const rowOf = (slug: string) => [...doc.querySelectorAll(".row.squad")].find((e: any) => e.querySelector(".topic")?.textContent.includes(slug)) as any;
@@ -142,6 +141,7 @@ test("the Archive confirm names the squad the way the card does: name with the s
       const arch = [...row.querySelectorAll("button")].find((b: any) => b.textContent.trim() === "Archive squad");
       await t.click(arch);
     }
+    await t.until(() => asks.length === 2);
     expect(asks[0].startsWith("Archive Squad rename (named)? ")).toBe(true);
     expect(asks[1].startsWith("Archive plain? ")).toBe(true);
   } finally { t.close(); }
