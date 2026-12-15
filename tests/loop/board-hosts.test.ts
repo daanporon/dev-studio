@@ -1,15 +1,15 @@
 // board-hosts.test.ts — side-loop-host U17 (issue #127): the board shows hosts. A member off main carries a host
-// chip; Settings → Hosts has a row per host (online, seats, load, last seen, behind, brake) and the join command,
-// a row opens that host's keys with each value's source, and its edits and Remove file host-wide requests; a
-// pending join is a Needs-you card with its fingerprint and Accept and Reject. The board is built from a small
-// loop.db and mounted, and the posted requests run through the real route and fulfiller.
+// chip; Settings → Hosts has a row per host (online, seats, load, last seen, behind, brake) and the join command;
+// a row's Settings opens that host's keys in each category's Host tab with each value's source, and its edits and
+// Remove file host-wide requests; a pending join is a Needs-you card with its fingerprint and Accept and Reject. The
+// board is built from a small loop.db and mounted, and the posted requests run through the real route and fulfiller.
 import { afterEach, expect, test } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { importConfig } from "../../bin/loop/db/import-config.ts";
 import { open, type Row } from "../../bin/loop/core/store.ts";
-import { buildBoard, hostsJson } from "../../bin/board/board-data.ts";
+import { buildBoard, hostsJson, limitsJson } from "../../bin/board/board-data.ts";
 import fulfiller from "../../bin/loop/fulfil/host.ts";
 import { accept, ensureMainKey, requestJoin } from "../../bin/link/host-keys.ts";
 import { setHostKey } from "../../bin/loop/settings/host-settings.ts";
@@ -124,8 +124,8 @@ test("a member off main carries a host chip; one on main none", async () => {
 });
 
 // The mounted page with its POSTs kept, and the helpers to press what it shows.
-async function page(board: any, hosts: () => any) {
-  const fixtures: Record<string, any> = { "api/limits": { limits: [], groups: [] }, "api/hosts": hosts() };
+async function page(board: any, hosts: () => any, limits: any = { limits: [], groups: [] }) {
+  const fixtures: Record<string, any> = { "api/limits": limits, "api/hosts": hosts() };
   const r = await mount(board, false, fixtures);
   const w = r.window, doc = w.document, posts: { url: string; body: any }[] = [], get = w.fetch;
   w.fetch = async (url: string, o: any) => {
@@ -140,11 +140,11 @@ async function page(board: any, hosts: () => any) {
   return { r, w, doc, posts, click, button, tick };
 }
 
-test("Settings → Hosts: rows, a row's keys with their source, an edit, a reset and Remove file requests", async () => {
+test("Settings → Hosts: rows; a row's Settings opens its keys in the Host tabs with their source; an edit, a reset and Remove file requests", async () => {
   const f = setup();
   f.sample("box-a", 1);
   f.side("box-a", 3, { env: JSON.stringify({ host_tidy: "apply" }), code_rev: "000000000000" });
-  const p = await page(f.board(), f.rows);
+  const p = await page(f.board(), f.rows, limitsJson("p", f.root));
   try {
     await p.click(() => [...p.doc.querySelectorAll("button")].find((b: any) => b.textContent.includes("Settings")));
     await p.click(() => p.button("Hosts"));
@@ -156,13 +156,20 @@ test("Settings → Hosts: rows, a row's keys with their source, an edit, a reset
     expect(p.doc.querySelector(".join-cmd")!.textContent).toBe("ds join main.example.test:7790");
     expect(p.doc.querySelector('[data-host="local"] .host-remove')).toBeNull();
 
-    await p.click(() => row.querySelector(".host-open"));
-    const line = (k: string) => [...row.querySelectorAll(".host-key")].find((e: any) => e.querySelector(".t").textContent === k) as any;
+    // A host's Settings opens the Host tab of Agents & nudges with that host picked; its other keys are in their own categories.
+    await p.click(() => row.querySelector(".host-settings"));
+    expect(p.w.location.hash).toBe("#settings/host-agents");
+    const line = (k: string) => p.doc.querySelector(`#settings .host-group[data-host="box-a"] [data-key="${k}"]`) as any;
     await until(() => line("seats")?.textContent.includes("override"));
-    expect(line("seats").textContent).toContain("override");
+    expect(p.doc.querySelector("#settings .scope-host").value).toBe("box-a");
+    expect(line("machine_mem_warn_pct")).toBeNull();
+    const open = async (slug: string, key: string) => { p.w.location.hash = "#settings/host-" + slug; await until(() => line(key)); };
+    await open("board", "machine_mem_warn_pct");
     expect(line("machine_mem_warn_pct").textContent).toContain("default");
+    await open("tidy", "host_tidy");
     expect(line("host_tidy").textContent).toContain("env on that host (DS_LIMIT_HOST_TIDY)");
     expect(line("cleanup_tmp_globs").querySelector("input")).toBeNull();
+    await open("agents", "seats");
 
     const input = line("seats").querySelector("input") as any;
     expect(input.value).toBe("3");
@@ -173,7 +180,8 @@ test("Settings → Hosts: rows, a row's keys with their source, an edit, a reset
     await p.click(() => line("seats").querySelector(".host-save"));
     await p.click(() => line("seats").querySelector(".host-reset"));
     p.w.confirm = () => true;
-    await p.click(() => row.querySelector(".host-remove"));
+    await p.click(() => p.button("Hosts"));
+    await p.click(() => p.doc.querySelector('[data-host="box-a"] .host-remove'));
     await until(() => p.posts.length === 3);
     expect(p.r.errors).toEqual([]);
     expect(p.posts.map((x) => x.url)).toEqual(["api/host", "api/host", "api/host"]);

@@ -1,0 +1,425 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-15T19:45:00Z",
+  "title": "Design System: dev-studio board",
+  "extensions": {
+    "colorMeta": {
+      "bg": {
+        "role": "neutral",
+        "displayName": "Night",
+        "canonical": "#0f1115",
+        "oklch": "oklch(17.7% 0.009 264)",
+        "purpose": "Page and input backgrounds.",
+        "tonalRamp": [
+          "oklch(15% 0.004 264)",
+          "oklch(26% 0.009 264)",
+          "oklch(38% 0.009 264)",
+          "oklch(49% 0.009 264)",
+          "oklch(61% 0.009 264)",
+          "oklch(72% 0.009 264)",
+          "oklch(84% 0.009 264)",
+          "oklch(95% 0.004 264)"
+        ]
+      },
+      "panel": {
+        "role": "neutral",
+        "displayName": "Panel",
+        "canonical": "#151920",
+        "oklch": "oklch(21.2% 0.015 262)",
+        "purpose": "Cards and chips.",
+        "tonalRamp": [
+          "oklch(15% 0.007 262)",
+          "oklch(26% 0.015 262)",
+          "oklch(38% 0.015 262)",
+          "oklch(49% 0.015 262)",
+          "oklch(61% 0.015 262)",
+          "oklch(72% 0.015 262)",
+          "oklch(84% 0.015 262)",
+          "oklch(95% 0.007 262)"
+        ]
+      },
+      "panel2": {
+        "role": "neutral",
+        "displayName": "Raised Panel",
+        "canonical": "#1a1f27",
+        "oklch": "oklch(23.8% 0.017 260)",
+        "purpose": "Buttons, the Settings bar, the current menu item.",
+        "tonalRamp": [
+          "oklch(15% 0.008 260)",
+          "oklch(26% 0.017 260)",
+          "oklch(38% 0.017 260)",
+          "oklch(49% 0.017 260)",
+          "oklch(61% 0.017 260)",
+          "oklch(72% 0.017 260)",
+          "oklch(84% 0.017 260)",
+          "oklch(95% 0.008 260)"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Rule",
+        "canonical": "#262c36",
+        "oklch": "oklch(29.2% 0.020 261)",
+        "purpose": "Every border and divider.",
+        "tonalRamp": [
+          "oklch(15% 0.009 261)",
+          "oklch(26% 0.020 261)",
+          "oklch(38% 0.020 261)",
+          "oklch(49% 0.020 261)",
+          "oklch(61% 0.020 261)",
+          "oklch(72% 0.020 261)",
+          "oklch(84% 0.020 261)",
+          "oklch(95% 0.009 261)"
+        ]
+      },
+      "fg": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#e7e9ee",
+        "oklch": "oklch(93.4% 0.007 269)",
+        "purpose": "Body text.",
+        "tonalRamp": [
+          "oklch(15% 0.003 269)",
+          "oklch(26% 0.007 269)",
+          "oklch(38% 0.007 269)",
+          "oklch(49% 0.007 269)",
+          "oklch(61% 0.007 269)",
+          "oklch(72% 0.007 269)",
+          "oklch(84% 0.007 269)",
+          "oklch(95% 0.003 269)"
+        ]
+      },
+      "mut": {
+        "role": "neutral",
+        "displayName": "Muted",
+        "canonical": "#8b93a1",
+        "oklch": "oklch(66.1% 0.023 262)",
+        "purpose": "Secondary text, meanings, status lines.",
+        "tonalRamp": [
+          "oklch(15% 0.010 262)",
+          "oklch(26% 0.023 262)",
+          "oklch(38% 0.023 262)",
+          "oklch(49% 0.023 262)",
+          "oklch(61% 0.023 262)",
+          "oklch(72% 0.023 262)",
+          "oklch(84% 0.023 262)",
+          "oklch(95% 0.010 262)"
+        ]
+      },
+      "dim": {
+        "role": "neutral",
+        "displayName": "Dim",
+        "canonical": "#5d6573",
+        "oklch": "oklch(50.5% 0.024 262)",
+        "purpose": "Setting keys, tab counts.",
+        "tonalRamp": [
+          "oklch(15% 0.011 262)",
+          "oklch(26% 0.024 262)",
+          "oklch(38% 0.024 262)",
+          "oklch(49% 0.024 262)",
+          "oklch(61% 0.024 262)",
+          "oklch(72% 0.024 262)",
+          "oklch(84% 0.024 262)",
+          "oklch(95% 0.011 262)"
+        ]
+      },
+      "amber": {
+        "role": "primary",
+        "displayName": "Signal Amber",
+        "canonical": "#f2b53d",
+        "oklch": "oklch(81.0% 0.148 80)",
+        "purpose": "Primary button, an override, a warning that a change reaches further.",
+        "tonalRamp": [
+          "oklch(15% 0.066 80)",
+          "oklch(26% 0.148 80)",
+          "oklch(38% 0.148 80)",
+          "oklch(49% 0.148 80)",
+          "oklch(61% 0.148 80)",
+          "oklch(72% 0.148 80)",
+          "oklch(84% 0.148 80)",
+          "oklch(95% 0.066 80)"
+        ]
+      },
+      "amber-bg": {
+        "role": "primary",
+        "displayName": "Amber Wash",
+        "canonical": "#2a2112",
+        "oklch": "oklch(25.4% 0.029 80)",
+        "purpose": "Behind an amber warning.",
+        "tonalRamp": [
+          "oklch(15% 0.013 80)",
+          "oklch(26% 0.029 80)",
+          "oklch(38% 0.029 80)",
+          "oklch(49% 0.029 80)",
+          "oklch(61% 0.029 80)",
+          "oklch(72% 0.029 80)",
+          "oklch(84% 0.029 80)",
+          "oklch(95% 0.013 80)"
+        ]
+      },
+      "red": {
+        "role": "signal",
+        "displayName": "Alarm Red",
+        "canonical": "#f0675b",
+        "oklch": "oklch(68.2% 0.172 28)",
+        "purpose": "Failure, a bad value, the Danger zone.",
+        "tonalRamp": [
+          "oklch(15% 0.077 28)",
+          "oklch(26% 0.172 28)",
+          "oklch(38% 0.172 28)",
+          "oklch(49% 0.172 28)",
+          "oklch(61% 0.172 28)",
+          "oklch(72% 0.172 28)",
+          "oklch(84% 0.172 28)",
+          "oklch(95% 0.077 28)"
+        ]
+      },
+      "red-bg": {
+        "role": "signal",
+        "displayName": "Red Wash",
+        "canonical": "#2b1716",
+        "oklch": "oklch(23.2% 0.033 23)",
+        "purpose": "Behind a red badge.",
+        "tonalRamp": [
+          "oklch(15% 0.015 23)",
+          "oklch(26% 0.033 23)",
+          "oklch(38% 0.033 23)",
+          "oklch(49% 0.033 23)",
+          "oklch(61% 0.033 23)",
+          "oklch(72% 0.033 23)",
+          "oklch(84% 0.033 23)",
+          "oklch(95% 0.015 23)"
+        ]
+      },
+      "blue": {
+        "role": "signal",
+        "displayName": "Link Blue",
+        "canonical": "#6ea8fe",
+        "oklch": "oklch(72.9% 0.140 258)",
+        "purpose": "Links, focus rings, the current tab.",
+        "tonalRamp": [
+          "oklch(15% 0.063 258)",
+          "oklch(26% 0.140 258)",
+          "oklch(38% 0.140 258)",
+          "oklch(49% 0.140 258)",
+          "oklch(61% 0.140 258)",
+          "oklch(72% 0.140 258)",
+          "oklch(84% 0.140 258)",
+          "oklch(95% 0.063 258)"
+        ]
+      },
+      "blue-bg": {
+        "role": "signal",
+        "displayName": "Blue Wash",
+        "canonical": "#14223a",
+        "oklch": "oklch(25.3% 0.050 261)",
+        "purpose": "Behind a blue badge.",
+        "tonalRamp": [
+          "oklch(15% 0.022 261)",
+          "oklch(26% 0.050 261)",
+          "oklch(38% 0.050 261)",
+          "oklch(49% 0.050 261)",
+          "oklch(61% 0.050 261)",
+          "oklch(72% 0.050 261)",
+          "oklch(84% 0.050 261)",
+          "oklch(95% 0.022 261)"
+        ]
+      },
+      "green": {
+        "role": "signal",
+        "displayName": "Healthy Green",
+        "canonical": "#4cc38a",
+        "oklch": "oklch(73.5% 0.136 159)",
+        "purpose": "A passing check, a saved value.",
+        "tonalRamp": [
+          "oklch(15% 0.061 159)",
+          "oklch(26% 0.136 159)",
+          "oklch(38% 0.136 159)",
+          "oklch(49% 0.136 159)",
+          "oklch(61% 0.136 159)",
+          "oklch(72% 0.136 159)",
+          "oklch(84% 0.136 159)",
+          "oklch(95% 0.061 159)"
+        ]
+      },
+      "green-bg": {
+        "role": "signal",
+        "displayName": "Green Wash",
+        "canonical": "#122a1f",
+        "oklch": "oklch(26.2% 0.037 163)",
+        "purpose": "Behind a green badge.",
+        "tonalRamp": [
+          "oklch(15% 0.017 163)",
+          "oklch(26% 0.037 163)",
+          "oklch(38% 0.037 163)",
+          "oklch(49% 0.037 163)",
+          "oklch(61% 0.037 163)",
+          "oklch(72% 0.037 163)",
+          "oklch(84% 0.037 163)",
+          "oklch(95% 0.017 163)"
+        ]
+      },
+      "purple": {
+        "role": "signal",
+        "displayName": "Lavender",
+        "canonical": "#b99cff",
+        "oklch": "oklch(75.7% 0.141 296)",
+        "purpose": "Merged.",
+        "tonalRamp": [
+          "oklch(15% 0.064 296)",
+          "oklch(26% 0.141 296)",
+          "oklch(38% 0.141 296)",
+          "oklch(49% 0.141 296)",
+          "oklch(61% 0.141 296)",
+          "oklch(72% 0.141 296)",
+          "oklch(84% 0.141 296)",
+          "oklch(95% 0.064 296)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "body": {
+        "displayName": "Body",
+        "purpose": "The page default; a setting's title at 600."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Page, pane and section titles."
+      },
+      "small": {
+        "displayName": "Small",
+        "purpose": "Menu items, tabs, notes, the scope warning."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Status lines, menu headings, counts."
+      },
+      "micro": {
+        "displayName": "Micro",
+        "purpose": "Tab counts, badges, the scope pill."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "Keys, ids, counts and commands."
+      }
+    },
+    "shadows": [],
+    "motion": [
+      {
+        "name": "drawer",
+        "value": "transform .2s",
+        "purpose": "The Settings menu drawer below 900px."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "phone",
+        "value": "600px"
+      },
+      {
+        "name": "drawer",
+        "value": "899px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Button",
+      "kind": "button",
+      "refersTo": "button",
+      "description": "The quiet default action.",
+      "html": "<button class=\"ds-btn\">Reset</button>",
+      "css": ":host{--bg:#0f1115;--panel:#151920;--panel2:#1a1f27;--line:#262c36;--fg:#e7e9ee;--mut:#8b93a1;--dim:#5d6573;--amber:#f2b53d;--amber-bg:#2a2112;--red:#f0675b;--blue:#6ea8fe;font:14px/1.45 'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif;color:var(--fg)} .ds-btn{border:1px solid var(--line);background:var(--panel2);color:var(--fg);border-radius:6px;padding:6px 12px;font:inherit;cursor:pointer} .ds-btn:hover{border-color:#3a4458} .ds-btn:focus-visible{outline:2px solid var(--blue);outline-offset:-2px} .ds-btn:active{background:var(--panel)}"
+    },
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one action that commits, such as Save.",
+      "html": "<button class=\"ds-btn-pri\">Save</button>",
+      "css": ":host{--bg:#0f1115;--panel:#151920;--panel2:#1a1f27;--line:#262c36;--fg:#e7e9ee;--mut:#8b93a1;--dim:#5d6573;--amber:#f2b53d;--amber-bg:#2a2112;--red:#f0675b;--blue:#6ea8fe;font:14px/1.45 'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif;color:var(--fg)} .ds-btn-pri{border:1px solid var(--amber);background:var(--amber);color:#1a1405;font:inherit;font-weight:600;border-radius:6px;padding:6px 12px;cursor:pointer} .ds-btn-pri:hover{filter:brightness(1.08)} .ds-btn-pri:focus-visible{outline:2px solid var(--blue);outline-offset:2px} .ds-btn-pri:active{filter:brightness(.95)}"
+    },
+    {
+      "name": "Chip",
+      "kind": "chip",
+      "refersTo": "chip",
+      "description": "A filter or small toggle.",
+      "html": "<button class=\"ds-chip\">waiting</button> <button class=\"ds-chip on\">all</button>",
+      "css": ":host{--bg:#0f1115;--panel:#151920;--panel2:#1a1f27;--line:#262c36;--fg:#e7e9ee;--mut:#8b93a1;--dim:#5d6573;--amber:#f2b53d;--amber-bg:#2a2112;--red:#f0675b;--blue:#6ea8fe;font:14px/1.45 'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif;color:var(--fg)} .ds-chip{border:1px solid var(--line);background:var(--panel);color:var(--fg);border-radius:999px;padding:3px 10px;font:inherit;font-size:12px;cursor:pointer} .ds-chip.on{background:#283040;border-color:#3a4458} .ds-chip:hover{border-color:#3a4458} .ds-chip:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}"
+    },
+    {
+      "name": "Input",
+      "kind": "input",
+      "description": "A setting's text or number control.",
+      "html": "<input class=\"ds-input\" value=\"30\">",
+      "css": ":host{--bg:#0f1115;--panel:#151920;--panel2:#1a1f27;--line:#262c36;--fg:#e7e9ee;--mut:#8b93a1;--dim:#5d6573;--amber:#f2b53d;--amber-bg:#2a2112;--red:#f0675b;--blue:#6ea8fe;font:14px/1.45 'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif;color:var(--fg)} .ds-input{width:12em;font:inherit;padding:4px 8px;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:6px} .ds-input:hover{border-color:#3a4458} .ds-input:focus-visible{outline:2px solid var(--blue);outline-offset:-2px} .ds-input:active{border-color:var(--blue)}"
+    },
+    {
+      "name": "Settings menu",
+      "kind": "nav",
+      "description": "The Settings menu with its headings.",
+      "html": "<nav class=\"ds-nav\"><div class=\"ds-head\">Settings</div><button class=\"ds-item on\" aria-current=\"page\">Review</button><button class=\"ds-item\">Board &amp; machine</button><div class=\"ds-head\">System</div><button class=\"ds-item\">Hosts</button></nav>",
+      "css": ":host{--bg:#0f1115;--panel:#151920;--panel2:#1a1f27;--line:#262c36;--fg:#e7e9ee;--mut:#8b93a1;--dim:#5d6573;--amber:#f2b53d;--amber-bg:#2a2112;--red:#f0675b;--blue:#6ea8fe;font:14px/1.45 'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif;color:var(--fg)} .ds-nav{width:232px;display:flex;flex-direction:column;gap:2px;padding:12px 10px;background:var(--bg);border-right:1px solid var(--line)} .ds-head{font-size:12px;color:var(--mut);padding:12px 10px 4px} .ds-item{display:flex;align-items:center;min-height:34px;border:0;border-radius:6px;padding:6px 10px;text-align:left;background:none;color:var(--mut);font:400 13px 'IBM Plex Sans',sans-serif;cursor:pointer} .ds-item:hover{background:var(--panel2)} .ds-item.on{background:var(--panel2);color:var(--fg);font-weight:500} .ds-item:focus-visible{outline:2px solid var(--blue);outline-offset:-2px} .ds-item:active{background:var(--panel)}"
+    },
+    {
+      "name": "Pane tabs",
+      "kind": "nav",
+      "refersTo": "pane-tab",
+      "description": "Project and Host tabs of a category with both kinds of key.",
+      "html": "<div class=\"ds-tabs\" role=\"tablist\"><button class=\"ds-tab on\" role=\"tab\" aria-selected=\"true\">Project <span class=\"ds-n\">4</span></button><button class=\"ds-tab\" role=\"tab\" aria-selected=\"false\">Host <span class=\"ds-n\">3</span></button></div>",
+      "css": ":host{--bg:#0f1115;--panel:#151920;--panel2:#1a1f27;--line:#262c36;--fg:#e7e9ee;--mut:#8b93a1;--dim:#5d6573;--amber:#f2b53d;--amber-bg:#2a2112;--red:#f0675b;--blue:#6ea8fe;font:14px/1.45 'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif;color:var(--fg)} .ds-tabs{display:flex;gap:4px;border-bottom:1px solid var(--line)} .ds-tab{display:inline-flex;align-items:center;gap:6px;margin-bottom:-1px;padding:6px 12px;background:none;border:0;border-bottom:2px solid transparent;color:var(--mut);font:inherit;font-size:13px;cursor:pointer} .ds-tab:hover{color:var(--fg)} .ds-tab.on{color:var(--fg);border-bottom-color:var(--blue)} .ds-tab:focus-visible{outline:2px solid var(--blue);outline-offset:-2px;border-radius:4px} .ds-tab:active{color:var(--fg)} .ds-n{font-size:11px;color:var(--dim)}"
+    },
+    {
+      "name": "Setting row",
+      "kind": "custom",
+      "refersTo": "setting-row",
+      "description": "The one way a setting is shown: title, key, meaning, control, status line.",
+      "html": "<div class=\"ds-row\"><div><div class=\"ds-title\">PR stale (min)</div><code class=\"ds-key\">pr_stale_min</code><div class=\"ds-mean\">minutes before an idle PR counts as stale</div></div><div class=\"ds-side\"><input class=\"ds-in\" type=\"number\" value=\"45\"><div class=\"ds-status\"><b>override</b> · changed by board Dec 15 <button class=\"ds-lnk\">Undo</button> <button class=\"ds-lnk\">Reset</button></div></div></div>",
+      "css": ":host{--bg:#0f1115;--panel:#151920;--panel2:#1a1f27;--line:#262c36;--fg:#e7e9ee;--mut:#8b93a1;--dim:#5d6573;--amber:#f2b53d;--amber-bg:#2a2112;--red:#f0675b;--blue:#6ea8fe;font:14px/1.45 'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif;color:var(--fg)} .ds-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,40%);gap:6px 28px;padding:12px 0;border-top:1px solid var(--line)} .ds-title{font-weight:600} .ds-key{display:block;font:11.5px 'IBM Plex Mono',ui-monospace,monospace;color:var(--dim)} .ds-mean{max-width:70ch;margin-top:4px;font-size:12.5px;color:var(--mut)} .ds-side{display:flex;flex-direction:column;align-items:flex-start;gap:6px} .ds-in{width:8em;font:inherit;padding:4px 8px;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:6px} .ds-in:focus-visible{outline:2px solid var(--blue);outline-offset:-2px} .ds-status{font-size:12px;color:var(--mut)} .ds-status b{color:var(--amber)} .ds-lnk{background:none;border:0;padding:0;color:var(--blue);font:inherit;cursor:pointer} .ds-lnk:hover{text-decoration:underline} .ds-lnk:focus-visible{outline:2px solid var(--blue);outline-offset:2px} .ds-lnk:active{color:var(--fg)}"
+    },
+    {
+      "name": "Scope warning",
+      "kind": "custom",
+      "refersTo": "scope-warn",
+      "description": "Directly above controls that change every project on a host.",
+      "html": "<p class=\"ds-warn\">A change here applies to every project on <select class=\"ds-sel\"><option>main</option><option>box-a</option></select></p>",
+      "css": ":host{--bg:#0f1115;--panel:#151920;--panel2:#1a1f27;--line:#262c36;--fg:#e7e9ee;--mut:#8b93a1;--dim:#5d6573;--amber:#f2b53d;--amber-bg:#2a2112;--red:#f0675b;--blue:#6ea8fe;font:14px/1.45 'IBM Plex Sans',ui-sans-serif,system-ui,sans-serif;color:var(--fg)} .ds-warn{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0;padding:8px 12px;background:var(--amber-bg);border:1px solid #f2b53d55;border-radius:6px;font-size:13px} .ds-sel{font:inherit;padding:2px 6px;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:6px} .ds-sel:hover{border-color:#3a4458} .ds-sel:focus-visible{outline:2px solid var(--blue);outline-offset:-2px} .ds-sel:active{border-color:var(--blue)}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Control Room",
+    "overview": "The board sits open for hours beside terminals, so it is dark, dense and calm. Nothing on it is decoration: a\ncolor means a state, a line separates two things, and a value says where it came from. The operator scans it,\nacts and goes back to work, so familiar controls in their familiar places beat novelty.\n\nIt is not a marketing page and not a dashboard of charts. There are no hero areas, gradients, shadows-as-style or\nillustrations.",
+    "keyCharacteristics": [
+      "Dark neutral surfaces in three close steps, separated by 1px lines rather than shadows.",
+      "Color is reserved for state: amber for \"needs you\" or \"changed\", red for failure, green for healthy, lavender for merged, blue for links, focus and the current tab.",
+      "Plex Sans for words, Plex Mono for keys, ids, counts and commands.",
+      "Small, even type (12–15px); weight and color carry the hierarchy, not size."
+    ],
+    "rules": [
+      {
+        "name": "The Color Means State Rule",
+        "body": "A color is never used for emphasis alone. If the thing is not in that state, it is Ink, Muted or Dim.",
+        "section": "colors"
+      },
+      {
+        "name": "The Scope Warning Rule",
+        "body": "A control that changes every project on a host has one `.scope-warn` line directly above it: \"A change here applies to every project on <host>\". On a Host tab with more than one host, <host> is the host picker, so the choice and its reach read as one sentence. The page header never repeats it.",
+        "section": "layout"
+      }
+    ],
+    "dos": [
+      "Do show every setting as a Setting row, with its readable title, key, meaning, control and one status line.",
+      "Do put every Settings pane in the 1000px `.set-col` frame with a pane head that names its scope.",
+      "Do use the scope words \"This project: <name>\" and \"This host: every project\".",
+      "Do keep touch targets at least 44px and inputs 16px at phone width.",
+      "Do keep a visible 2px Link Blue focus ring on every control.",
+      "Do use made-up names in fixtures and screenshots (the repo is public)."
+    ],
+    "donts": [
+      "Don't show project and host keys on the same page; a category with both gets Project and Host tabs.",
+      "Don't add a wide or table variant to the Settings frame.",
+      "Don't use color for emphasis alone, or add shadows, gradients or decorative imagery.",
+      "Don't repeat the scope warning in the header, or show it anywhere but directly above the controls it guards."
+    ]
+  }
+}

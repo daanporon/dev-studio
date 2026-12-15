@@ -51,3 +51,8 @@ node_modules/
 *.sqlite3
 # `ds account add`'s login folders (~/.dev-studio/accounts, KTD7)
 /accounts/
+
+# impeccable design snapshots (critique and audit runs): local only. PRODUCT.md, DESIGN.md and .impeccable/*.json are tracked.
+.impeccable/critique/
+.impeccable/audit/
+.impeccable/config.local.json

@@ -32,6 +32,9 @@ updates the matching doc in the same PR. `AGENTS.md`, "Verify", says which doc c
 the PR body says `Docs: none — <why>`. `tests/docs-rules.sh` fails when a `.claude/commands/ds-*.md` command is not
 named in `docs/USAGE.md`.
 
+A PR that changes the board's look (`web/board.html`) follows `PRODUCT.md` (who the board is for) and `DESIGN.md` (its
+colours, type, the Settings frame, setting rows and scope words) at the repo root.
+
 ## Leak hooks
 
 Every commit and push runs `tests/leak-guard.sh`, which keeps private words, personal addresses, host names and

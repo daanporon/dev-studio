@@ -64,7 +64,7 @@ const MEASURE = `(() => {
   const out = [...root.querySelectorAll("*")].filter((e) => vis(e) && e.getBoundingClientRect().right > vw + 1 && !scrolls(e)).slice(0, 5).map((e) => e.tagName.toLowerCase() + "." + String(e.className).slice(0, 30));
   // The Settings page: with its drawer shut (under 900px) the control on screen is ☰.
   const nav = box && box.querySelector(".set-nav"), burger = box && box.querySelector(".set-burger"), shut = !!nav && !vis(nav);
-  const settings = nav ? { total: nav.querySelectorAll(".set-tab,.set-link").length, drawer: !shut, burger: vis(burger) ? r(burger) : null, nav: shut ? null : r(nav), items: shut ? [] : [...nav.querySelectorAll(".set-tab,.set-link")].filter(vis).map(r), body: r(box.querySelector(".set-body")), col: r(box.querySelector(".set-col")), wide: !!box.querySelector(".set-col.wide"), tables: !!box.querySelector(".set-col.tables"), x: r(box.querySelector(".set-top .set-close")), drawerX: r([...box.querySelectorAll(".set-drawer-close")].filter(vis)[0]) } : null;
+  const settings = nav ? { total: nav.querySelectorAll(".set-tab,.set-link").length, drawer: !shut, burger: vis(burger) ? r(burger) : null, nav: shut ? null : r(nav), items: shut ? [] : [...nav.querySelectorAll(".set-tab,.set-link")].filter(vis).map(r), body: r(box.querySelector(".set-body")), col: r(box.querySelector(".set-col")), x: r(box.querySelector(".set-top .set-close")), drawerX: r([...box.querySelectorAll(".set-drawer-close")].filter(vis)[0]) } : null;
   const close = box && ((shut ? burger : box.querySelector(".mclose")) || [...box.querySelectorAll("button")].find((b) => b.textContent.trim() === "✕"));
   const foot = box && [...box.children].filter((c) => /qfoot|mhd/.test(c.className)).pop();
   const prim = box && [...box.querySelectorAll(".qfoot .btn.pri, .mhd .btn.pri")].filter(vis).pop();
@@ -333,12 +333,43 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   { name: "evlog", strict: true, kind: "page", open: async (p) => { const d = p.locator("details#events"); if (!(await d.count())) return false; await d.locator("summary").first().click(); await p.waitForTimeout(800); return (await p.locator(".ev").count()) > 0; } },
   { name: "menu", strict: true, kind: "page", open: (p) => click(p, ".row.squad .squad-menu") },   // the row's first .acts-btn is its chat button (#412)
   { name: "settings", strict: true, open: openSettings },
-  ...["General", "Roles", "Skills", "Pins", "Accounts", "Hosts", "Doctor", "MCP", "Import", "Danger zone"].map((t) => ({ name: `settings-${t.toLowerCase().replace(" zone", "")}`, strict: true, open: openSection(t) })),
+  // One entry per pane, each under its own line: a unit that changes a pane adds its views under that pane's entry.
+  // General: the backend line and the list of categories.
+  { name: "settings-general", strict: true, open: openSection("General") },
+  // Roles.
+  { name: "settings-roles", strict: true, open: openSection("Roles") },
+  // Skills.
+  { name: "settings-skills", strict: true, open: openSection("Skills") },
+  // Pins.
+  { name: "settings-pins", strict: true, open: openSection("Pins") },
+  // Accounts.
+  { name: "settings-accounts", strict: true, open: openSection("Accounts") },
+  // Hosts.
+  { name: "settings-hosts", strict: true, open: openSection("Hosts") },
+  // Doctor, with Show screen figures.
+  { name: "settings-doctor", strict: true, open: openSection("Doctor") },
+  // MCP.
+  { name: "settings-mcp", strict: true, open: openSection("MCP") },
+  // Import.
+  { name: "settings-import", strict: true, open: openSection("Import") },
+  // Danger zone.
+  { name: "settings-danger", strict: true, open: openSection("Danger zone") },
   // ☰ on an open section: the drawer over the page; and the dim closes it again.
   // One group's page, and a search with an edited value (settings-screen-layout-redesign U2): the Save bar is up.
   { name: "settings-group", strict: true, open: openSection("PRs & merging") },
-  // The longest titles with a count, and the per-host rows (U5).
+  // The longest titles, with the Project and Host tabs.
   { name: "settings-group-agents", strict: true, open: openSection("Agents & nudges") },
+  // The Host tab of Agents & nudges: the line that names main, and main's working hours as a full-width row.
+  { name: "settings-host-agents", strict: true, open: async (p) => (await openSection("Agents & nudges")(p)) && (await click(p, "#settings .pane-tab", /^Host/)) },
+  // An overridden row: its status line (override, who changed it, undo and reset) under the field, at every width.
+  { name: "settings-row-override", strict: true, open: async (p) => {
+    await p.route("**/api/limits?*", async (r: any) => {
+      const res = await r.fetch(), j = await res.json(), l = j.limits.find((x: any) => x.group === "Review" && !x.host && x.source === "default");
+      if (l) Object.assign(l, { source: "override", changed: { id: 1, by: "board", at: 1765800000, from: l.value, undo: true } });
+      await r.fulfill({ response: res, json: j });
+    });
+    return (await openSection("Review")(p)) && (await p.waitForSelector("#settings .srow.over .srow-undo", { timeout: 5000 }).then(() => true, () => false));
+  } },
   // The afk_working_hours row of Agents & nudges: the form has the row's width (all seven day buttons, From/To and Save hours
   // inside it, on screen) and each time input shows its whole text (no clipped AM/PM), at desktop and phone width.
   { name: "settings-hours-row", strict: true, open: async (p) => {
@@ -607,7 +638,8 @@ for (const { size, v } of RUNS) {
     }
   }
   // The chat views changed on purpose at every width (chat-key-buttons U1); long-name-chat too: its header lost the Screen button (chat-view-switcher U1).
-  // The Settings page (settings-screen-layout-redesign U1) is measured against its own desktop layout: the window filled, the menu on the left, the section's column centred beside it.
+  // The Settings page (settings-screen-layout-redesign U1) is measured against its own desktop layout: the window filled, the menu on the left, the
+  // section's column centred beside it, no wider than the 1000px frame every pane shares (DESIGN.md, "Settings frame").
   if (!size.phone && /^settings/.test(v.name) && m) {
     const need = (ok: boolean, why: string) => { if (!ok) breaks.push(`${key}: ${why}`); };
     const s = m.settings, pp = m.popup;
@@ -615,7 +647,7 @@ for (const { size, v } of RUNS) {
     need(!!s && s.drawer && !s.burger && s.nav.x === 0 && s.nav.h === m.vh && s.total > 11 && s.items.length === s.total, `the menu is not on the left: ${JSON.stringify(s && { nav: s.nav, burger: s.burger, items: s.items.length })}`);
     need(!!s && s.items.every((b: any) => b.x >= 0 && b.x + b.w <= s.nav.w), "a menu item sticks out of the menu");   // the menu scrolls
     need(!!s && s.body.x === s.nav.w && s.body.x + s.body.w === m.vw && m.out.length === 0, `the section is not beside the menu: ${JSON.stringify(s && s.body)} ${m.out}`);
-    need(!!s && (s.wide || s.col.w <= (s.tables ? 1100 : 860)) && Math.abs((s.col.x - s.body.x) - (s.body.x + s.body.w - s.col.x - s.col.w)) <= 16, `the column is not centred: ${JSON.stringify(s && { col: s.col, body: s.body })}`);
+    need(!!s && s.col.w <= 1000 && Math.abs((s.col.x - s.body.x) - (s.body.x + s.body.w - s.col.x - s.col.w)) <= 16, `the column is not centred: ${JSON.stringify(s && { col: s.col, body: s.body })}`);
   }
   if (!size.phone && !/^(chat|settings)/.test(v.name) && v.name !== "long-name-chat") {
     const b = await shoot(size, v.name, true); report[`${key}@base`] = b;
@@ -951,7 +983,7 @@ for (const standalone of [true, false]) {
   }
 }
 
-// U26, the readout, from /?viewport and from Settings' Show screen figures (the app has no address bar): it shows the display
+// U26, the readout, from /?viewport and from Settings → Doctor's Show screen figures (the app has no address bar): it shows the display
 // mode and the heights, saves nothing and closes with ✕.
 for (const from of ["address", "settings"]) {
   const key = `402/viewport-readout-${from}`;
@@ -961,7 +993,7 @@ for (const from of ["address", "settings"]) {
   await (await ctx.newCDPSession(p)).send("Emulation.setSafeAreaInsetsOverride", { insets: { bottom: 34 } });
   await p.route("**/api/**", (r: any) => (r.request().method() === "GET" ? r.continue() : r.abort()));
   await p.goto(url! + (from === "address" ? "?viewport" : ""), { waitUntil: "networkidle" }); await p.waitForTimeout(1200);
-  if (from === "settings" && (await openSection("General")(p))) { await click(p, "#settings .set-figures"); await click(p, "#settings .set-figures"); }
+  if (from === "settings" && (await openSection("Doctor")(p))) { await click(p, "#settings .set-figures"); await click(p, "#settings .set-figures"); }
   const box = p.locator(".vp-readout");
   const text: string = (await box.count()) ? await box.innerText() : "";
   const shown = await box.count();   // a second click opens no second box

@@ -3,40 +3,11 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { mount, until } from "./board-mount";
+import { until } from "./board-mount";
+import { control, keys, LIMITS, ROOT, settingsPage as start, tick } from "./board-settings-dom";
 
-const ROOT = join(import.meta.dir, "..", "..");
-const tick = (ms = 40) => new Promise((r) => setTimeout(r, ms));
-const LIMITS = [{ group: "Review", key: "review_rounds", comment: "how many rounds", value: "3", source: "default", env: "" }];
 const SECTIONS = [["general", "General"], ["roles", "Roles"], ["skills", "Skills"], ["pins", "Pins"], ["accounts", "Accounts"], ["hosts", "Hosts"], ["doctor", "Doctor"], ["mcp", "MCP"], ["import", "Import"], ["danger", "Danger zone"]];
 
-async function start({ width = 1280, hash = "", extra = {} }: { width?: number; hash?: string; extra?: any } = {}) {
-  const board = { ...JSON.parse(readFileSync(join(ROOT, "tests/fixtures/board-empty.json"), "utf8")), project: "p", page_version: "v1", ...extra };
-  const r = await mount(board, false, { "api/limits": { limits: LIMITS, groups: ["Review"] } }, (w) => {
-    w.happyDOM.setViewport({ width, height: 800 });
-    if (hash) w.location.hash = hash;
-    // The other sections' reads never answer, so each stays on its loading line.
-    const f = w.fetch;
-    w.fetch = (url: string, init?: any) => (String(url).startsWith("api/") && !/^api\/(limits|messages)/.test(String(url)) ? new Promise(() => {}) : f(url, init));
-  });
-  const w = r.window, doc = w.document;
-  const $ = (sel: string) => doc.querySelector(sel) as any;
-  // A function waits for the element it finds (the page shows rows only once its reads answer); an element is clicked at once.
-  const click = async (el: any) => { el = typeof el === "function" ? await until(el) : el; el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); await tick(); };
-  const esc = async (el: any = doc.body) => { el.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await tick(); };
-  const item = (name: string) => [...doc.querySelectorAll("#settings .set-tab")].find((b: any) => b.textContent === name) as any;
-  const current = () => [...doc.querySelectorAll('#settings [aria-current="page"]')].map((b: any) => b.textContent);
-  const gear = () => $(".set-open");
-  const type = async (el: any, value: string) => {
-    el = typeof el === "function" ? await until(el) : el;
-    Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype, "value")!.set!.call(el, value);
-    el.dispatchEvent(new w.Event("input", { bubbles: true })); await tick();
-  };
-  // Counts the calls that move through history, and runs them.
-  const calls: string[] = [];
-  for (const k of ["pushState", "back", "go"]) { const f = w.history[k].bind(w.history); w.history[k] = (...a: any[]) => { calls.push(k === "go" ? "go " + a[0] : k); return f(...a); }; }
-  return { r, w, doc, $, click, esc, item, current, gear, type, calls };
-}
 const run = (name: string, opts: Parameters<typeof start>[0], body: (p: Awaited<ReturnType<typeof start>>) => Promise<void>) =>
   test(name, async () => {
     const p = await start(opts);
@@ -59,8 +30,11 @@ run("the menu has the three headings and every section", { extra: { project: "de
   await p.click(() => p.gear());
   const nav = p.$("#settings nav");
   await until(() => p.item("Review"));   // the groups come with the limits read
-  expect([...nav.querySelectorAll(".set-head")].map((e: any) => e.textContent)).toEqual(["demo", "Squads", "This machine"]);
   expect([...nav.querySelectorAll(".set-tab")].map((e: any) => e.textContent)).toEqual(["General", "Review", ...SECTIONS.slice(1).map(([, l]) => l)]);
+  // Each heading, then the entries under it up to the next heading or the foot (Export, Import, Danger zone).
+  const under: [string, string[]][] = [];
+  for (const e of nav.children as any) if (e.matches(".set-head")) under.push([e.textContent, []]); else if (e.matches(".set-tab") && under.length) under.at(-1)![1].push(e.textContent);
+  expect(under).toEqual([["Settings", ["General", "Review"]], ["Squads", ["Roles", "Skills", "Pins"]], ["System", ["Accounts", "Hosts", "Doctor", "MCP"]]]);
   expect(p.$("#settings-export").getAttribute("href")).toBe("api/settings-export?project=demo");
   expect(p.$("#settings-export").className).toBe("set-link");
   expect(p.item("Review").className).toBe("set-tab");   // a group is an entry like any other
@@ -120,23 +94,23 @@ run("a page loaded on a Settings address is left by clearing the hash", { hash: 
 run("a group page's draft survives a section switch", {}, async (p) => {
   await p.click(() => p.gear());
   await p.click(() => p.item("Review"));
-  await p.type(() => p.$("#settings table.lim input"), "7");
+  await p.type(() => p.$("#settings .srow-ctl input"), "7");
   await p.click(() => p.item("Roles"));
-  expect(p.$("#settings table.lim")).toBeNull();
+  expect(p.$("#settings .srows")).toBeNull();
   await p.click(() => p.item("Review"));
-  await until(() => p.$("#settings table.lim input")?.value === "7");
+  await until(() => p.$("#settings .srow-ctl input")?.value === "7");
 });
 
 run("going back to a group page reads its rows again and keeps the unsaved edit", {}, async (p) => {
   await p.click(() => p.gear());
   await p.click(() => p.item("Review"));
-  await p.type(() => p.$("#settings table.lim input"), "7");
+  await p.type(() => p.$("#settings .srow-ctl input"), "7");
   await p.click(() => p.item("Roles"));
   const base = p.w.fetch;
   p.w.fetch = (url: string, init?: any) => (String(url).startsWith("api/limits") ? Promise.resolve({ ok: true, status: 200, json: async () => ({ limits: [...LIMITS, { ...LIMITS[0], key: "added_since" }], groups: ["Review"] }) }) : base(url, init));
   await p.click(() => p.item("Review"));
-  await until(() => p.$("#settings table.lim")?.textContent.includes("added_since"));
-  expect(p.$("#settings table.lim input").value).toBe("7");
+  await until(() => keys(p.doc).includes("added_since"));
+  expect(control(p.doc, "review_rounds").value).toBe("7");
 });
 
 run("Esc with another dialog over Settings leaves Settings open", {}, async (p) => {
@@ -232,19 +206,6 @@ run("opening the drawer focuses the current section, else the menu's first entry
   expect(p.doc.activeElement).toBe(p.item("General"));
 });
 
-run("phone tidy-ups: dark number fields, General's groups as › rows, Doctor's all-checks a text link", {}, async (p) => {
-  const css = readFileSync(join(ROOT, "web/board.html"), "utf8");
-  expect(css).toContain(".lim input,.lim select{width:110px;font:inherit;padding:2px 6px;background:var(--bg);color:inherit;border:1px solid var(--line);border-radius:6px}");
-  expect(css).toContain(".set-top .set-search{flex:1 1 100%;min-width:0;margin-left:0}");
-  expect(css).toContain(".set-top .set-close{flex:none;margin-left:auto;min-width:36px}");
-  expect(css).toMatch(/\.mbox \.doc-h button\.lnk\{background:none;border:0;line-height:normal;[^}]*padding:14px 2px;margin:-14px 0/);
-  expect(css).not.toMatch(/\.set-groups a\{[^}]*font-weight/);
-  p.w.happyDOM.setViewport({ width: 375, height: 800 });
-  p.w.location.hash = "#settings/general"; await tick(80);
-  const a = await until(() => p.$("#settings .set-groups a"));
-  expect([...a.children].map((e: any) => [e.className, e.textContent])).toEqual([["set-gname", "Review"], ["set-gn", " 1 setting"], ["set-go", "›"]]);
-});
-
 // settings-screen-layout-redesign U4: ⚙ opens General whatever Doctor says; the dot is on the Doctor entry.
 const DOCTOR = { open: null, stuck: null, hosts: [{ host: "main", age_s: 5, request: 1, failed: null, checks: [{ check: "tmux", status: "warn", detail: "", fix: "" }] }] };
 run("⚙ with a doctor dot opens General, and the Doctor entry has the dot", { extra: { doctor: DOCTOR } }, async (p) => {
@@ -254,13 +215,6 @@ run("⚙ with a doctor dot opens General, and the Doctor entry has the dot", { e
   const dots = [...p.doc.querySelectorAll("#settings nav .set-dot")] as any[];
   expect(dots.map((d) => [d.parentElement.textContent, d.className, d.title])).toEqual([["Doctor", "set-dot warn", "Doctor: main tmux warning"]]);
 });
-
-for (const [width, lists] of [[1280, 0], [375, 1]]) {
-  run(`at ${width}px General ${lists ? "lists" : "does not repeat"} the groups`, { width, hash: "#settings/general" }, async (p) => {
-    await until(() => p.item("Review"));
-    expect(p.doc.querySelectorAll("#settings .set-general .set-groups").length).toBe(lists);
-  });
-}
 
 run("the drawer's ✕ leaves Settings; the dim only closes the drawer", { width: 390 }, async (p) => {
   await p.click(() => p.gear());
@@ -276,71 +230,4 @@ run("the drawer's ✕ leaves Settings; the dim only closes the drawer", { width:
 run("a wide window has no drawer top row", {}, async (p) => {
   await p.click(() => p.gear());
   expect(p.$("#settings .set-drawer-top")).toBeNull();
-});
-
-// ticket_watch_events is one checkbox per value; a change saves the comma list in canonical order.
-const EVENTS = { group: "Review", key: "ticket_watch_events", comment: "what the watch hands on", value: "mentions", source: "default", env: "", multi: ["assigned", "comments", "mentions"], ticked: ["mentions"] };
-
-test("a multi-choice setting draws checkboxes and saves the ticked values in canonical order", async () => {
-  const p = await start({ extra: {} });
-  const posts: any[] = [];
-  const f = p.w.fetch;
-  p.w.fetch = (url: string, init?: any) => {
-    if (init?.method === "POST" && String(url) === "api/limits") posts.push(JSON.parse(init.body));
-    return String(url).startsWith("api/limits?") ? Promise.resolve({ ok: true, status: 200, json: async () => ({ limits: [EVENTS], groups: ["Review"] }) }) : f(url, init);
-  };
-  try {
-    await p.click(() => p.gear());
-    await p.click(() => p.item("Review"));
-    const boxes = () => [...p.doc.querySelectorAll('#settings [aria-label="ticket_watch_events"] input[type=checkbox]')] as any[];
-    expect(boxes().map((b) => [b.parentElement.textContent.trim(), b.checked])).toEqual([["assigned", false], ["comments", false], ["mentions", true]]);
-    await p.click(boxes()[0]);
-    expect(boxes().map((b) => b.checked)).toEqual([true, false, true]);
-    const save = [...p.doc.querySelectorAll("#settings button")].find((b: any) => /^Save/.test(b.textContent)) as any;
-    await p.click(save);
-    expect(posts.map((b) => [b.key, b.value])).toEqual([["ticket_watch_events", "assigned,mentions"]]);
-    expect(p.r.errors).toEqual([]);
-  } finally { await p.w.happyDOM.close(); }
-});
-
-// The day keys are weekday checkboxes: any saved spelling shows as boxes, a change saves the canonical form.
-const WEEK = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
-const DAYS = { group: "Review", key: "briefing_days", comment: "days the brief is sent", value: "mon-wed,fri", source: "default", env: "", multi: WEEK, week: true, ticked: ["mon", "tue", "wed", "fri"] };
-
-test("a day setting shows its range as ticked days and saves daily, mon-fri or a list", async () => {
-  const p = await start({ extra: {} });
-  const posts: any[] = [];
-  const f = p.w.fetch;
-  p.w.fetch = (url: string, init?: any) => {
-    if (init?.method === "POST" && String(url) === "api/limits") {
-      const body = JSON.parse(init.body);
-      posts.push(body);
-      if (body.value === "") return Promise.resolve({ ok: false, status: 400, json: async () => ({ error: "briefing_days must be daily, or days" }) });
-      return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
-    }
-    return String(url).startsWith("api/limits?") ? Promise.resolve({ ok: true, status: 200, json: async () => ({ limits: [DAYS], groups: ["Review"] }) }) : f(url, init);
-  };
-  try {
-    await p.click(() => p.gear());
-    await p.click(() => p.item("Review"));
-    const boxes = () => [...p.doc.querySelectorAll('#settings [aria-label="briefing_days"] input[type=checkbox]')] as any[];
-    const ticked = () => boxes().filter((b) => b.checked).map((b) => b.parentElement.textContent.trim());
-    const toggle = async (...days: string[]) => { for (const d of days) await p.click(boxes()[WEEK.indexOf(d)]); };
-    const save = () => [...p.doc.querySelectorAll("#settings button")].find((b: any) => /^Save/.test(b.textContent)) as any;
-    const saved = async () => { await p.click(save()); return posts.at(-1).value; };
-    expect(ticked()).toEqual(["mon", "tue", "wed", "fri"]);
-    await toggle("sat"); await toggle("sat");
-    expect(save()).toBeFalsy();   // back to what is saved: nothing to save
-    await toggle("thu", "sat", "sun");
-    expect(await saved()).toBe("daily");
-    await toggle("sat");   // the saved mock row is unchanged, so each case starts from it
-    await toggle("sat", "thu");
-    expect(await saved()).toBe("mon-fri");
-    await toggle("sun");
-    expect(await saved()).toBe("mon,tue,wed,fri,sun");
-    await toggle("mon", "tue", "wed", "fri");
-    expect(ticked()).toEqual([]);
-    expect(await saved()).toBe("");
-    expect(p.$("#settings .lim .err").textContent).toContain("briefing_days must be daily");
-  } finally { await p.w.happyDOM.close(); }
 });

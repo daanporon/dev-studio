@@ -72,7 +72,7 @@ a.btn{text-decoration:none;color:inherit} .btn{border:1px solid var(--line);back
 .afk-btn.on{background:var(--blue-bg);border-color:var(--blue);color:var(--blue)} .afk-line .t{overflow-wrap:anywhere}
 .aw-squad>h3{margin:4px 0 0;font-size:15px} .aw-sec{margin-top:8px} .aw-sec h4{margin:0 0 4px;font:11px var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--mut)} .aw-item{padding:8px 0;border-top:1px solid var(--line);font-size:13px;line-height:1.5;overflow-wrap:anywhere} .aw-title{font-weight:600} .aw-ask{display:block;width:100%;text-align:left;background:transparent;border-width:1px 0 0;border-radius:0;color:var(--fg);cursor:pointer} .aw-risk{font:11px var(--mono);border:1px solid var(--line);border-radius:4px;padding:0 5px;color:var(--mut)} .aw-risk.medium{color:var(--amber);border-color:var(--amber)} .aw-held{color:var(--amber)} .aw-done{color:var(--mut);font-style:italic} .aw-acts,.aw-change{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px} .aw-change input{flex:1 1 200px;min-width:0;font:inherit;color:var(--fg);background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:6px 8px} @media (max-width:600px){.aw-acts .btn,.aw-change .btn,.aw-change input{min-height:44px} .aw-ask{min-height:44px}}
 .afk-spans,.afk-field{display:flex;flex-direction:column;gap:4px} .afk-spans label{display:flex;align-items:center;gap:8px;min-height:32px;cursor:pointer} .afk-spans.afk-scope{flex-direction:row;flex-wrap:wrap;column-gap:16px;margin-bottom:8px;padding-bottom:8px;border-bottom:1px solid var(--line)} .afk-ask{display:inline-flex;align-items:center;flex-wrap:wrap;gap:6px} .afk-field{margin-top:12px} .afk-when{display:flex;gap:8px} .afk-when .afk-field{flex:1;min-width:0} .afk-past{color:var(--red);margin-top:6px} .afk-field input,.afk-field textarea{width:100%;box-sizing:border-box;font:inherit;color:var(--fg);background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
-.afk-hours{margin:14px 0 0;padding:8px 10px 10px;border:1px solid var(--line);border-radius:6px;min-width:0} .afk-hours legend{padding:0 6px;font-weight:600} .afk-hours-on{display:flex;align-items:center;gap:8px;min-height:32px} .afk-hours-times{display:flex;flex-wrap:wrap;gap:8px} .afk-hours-times .afk-field{flex:1 1 9.5em;min-width:0;margin-top:8px} .afk-hours .afk-field input[type=time]{width:100%;min-width:8.5em;box-sizing:border-box;padding:6px 8px} .afk-hours input[type=checkbox]{width:auto;margin:0} .lim tr.lim-hours>td{border-top:0;padding-top:0} .lim tr.lim-hours .afk-hours{margin:0} .afk-hours-days{display:flex;gap:4px;margin-top:10px} .afk-hours-day{flex:1;min-width:0;padding-left:0;padding-right:0;text-align:center} .afk-hours-day.on{background:var(--blue-bg);border-color:var(--blue);color:var(--blue)} .afk-hours-say{margin-top:8px;color:var(--mut)} .afk-hours-foot{display:flex;align-items:center;gap:10px;margin-top:10px} .afk-hours-saved{color:var(--green)} .afk-hours input:disabled,.afk-hours-day:disabled{opacity:.5} @media (max-width:600px){.afk-hours-on{min-height:44px} .afk-hours-day{min-height:44px}} @media (max-width:600px){.afk-spans label{min-height:44px} .afk-field input{min-height:44px}}
+.afk-hours{margin:14px 0 0;padding:8px 10px 10px;border:1px solid var(--line);border-radius:6px;min-width:0} .afk-hours legend{padding:0 6px;font-weight:600} .afk-hours-on{display:flex;align-items:center;gap:8px;min-height:32px} .afk-hours-times{display:flex;flex-wrap:wrap;gap:8px} .afk-hours-times .afk-field{flex:1 1 9.5em;min-width:0;margin-top:8px} .afk-hours .afk-field input[type=time]{width:100%;min-width:8.5em;box-sizing:border-box;padding:6px 8px} .afk-hours input[type=checkbox]{width:auto;margin:0} .afk-hours-days{display:flex;gap:4px;margin-top:10px} .afk-hours-day{flex:1;min-width:0;padding-left:0;padding-right:0;text-align:center} .afk-hours-day.on{background:var(--blue-bg);border-color:var(--blue);color:var(--blue)} .afk-hours-say{margin-top:8px;color:var(--mut)} .afk-hours-foot{display:flex;align-items:center;gap:10px;margin-top:10px} .afk-hours-saved{color:var(--green)} .afk-hours input:disabled,.afk-hours-day:disabled{opacity:.5} @media (max-width:600px){.afk-hours-on{min-height:44px} .afk-hours-day{min-height:44px}} @media (max-width:600px){.afk-spans label{min-height:44px} .afk-field input{min-height:44px}}
 h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px}
 .kind{font:600 11px var(--mono);letter-spacing:.06em;padding:2px 7px;border-radius:4px;text-transform:uppercase}
 .kind.blocking{background:var(--red-bg);color:var(--red)} .kind.approval{background:var(--amber-bg);color:var(--amber)} .kind.question{background:#23272f;color:var(--fg)} .kind.studio{background:var(--blue-bg,#1d2b3f);color:var(--blue)}
@@ -170,8 +170,25 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 .set-groups{list-style:none;margin:0 0 14px;padding:0} .set-groups li{border-top:1px solid var(--line,#8883)} .set-groups a{display:flex;align-items:center;gap:8px;min-height:44px;font-size:13px;color:inherit;text-decoration:none} .set-gn{color:var(--mut);font-size:12px} .set-go{margin-left:auto;color:var(--mut);font-size:16px}
 .set-bar{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 16px max(10px,env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--panel2);font-size:13px} .set-bar-bad{color:var(--red)} .set-bar-bad a{color:inherit;text-decoration:underline} .set-bar .btn{min-height:36px}
 .set-tabs{display:flex;gap:4px;padding:8px 16px 0;border-bottom:1px solid var(--line)} .set-tab{background:none;border:0;border-bottom:2px solid transparent;color:var(--mut);font:600 13px var(--mono);padding:6px 10px;cursor:pointer} .set-tab.on{color:inherit;border-bottom-color:var(--blue)}
-.lim{width:100%;border-collapse:collapse;font-size:13px} .lim th{text-align:left;font-weight:500;color:var(--mut);font-size:11px;padding:4px 8px} .lim td{padding:5px 8px;border-top:1px solid var(--line,#8883);vertical-align:middle}
-.lim{table-layout:fixed} .lim th:nth-child(1){width:26%} .lim th:nth-child(2){width:150px} .lim th:nth-child(3){width:110px} .lim input,.lim select{width:110px;font:inherit;padding:2px 6px;background:var(--bg);color:inherit;border:1px solid var(--line);border-radius:6px} .lim .src{color:var(--mut);font-size:12px;overflow-wrap:anywhere} .set-perhost{display:inline-block;padding:0 6px;border:1px solid var(--line);border-radius:10px;font-size:11px;color:var(--mut);white-space:nowrap} .lim .src.override{color:var(--amber,#b7791f);font-weight:600} .lim .mean{color:var(--mut);font-size:12px} .set-h{font-size:13px;margin:18px 0 8px} .set-h small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px} .roles-tab .mean{margin-bottom:8px} .lim .err{color:#d33;font-size:12px} .sr-field{margin-top:6px} .sr-field code{display:block} .sr-field input:not([type=checkbox]){display:block;width:100%;box-sizing:border-box} .lim-multi{display:inline-flex;flex-direction:column;gap:4px;vertical-align:top;margin-right:6px} .lim .lim-multi input{width:auto;margin:0 4px 0 0;vertical-align:middle}
+/* Setting rows (DESIGN.md, "Setting row"): title, key and meaning on the left; control, one status line and a refusal on the right. */
+.srows{display:flex;flex-direction:column}
+.srow{display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,40%);gap:6px 28px;padding:12px 0;border-top:1px solid var(--line)} .srow:first-child{border-top:0}
+.srow.block{grid-template-columns:minmax(0,1fr)}
+.srow-info,.srow-side{min-width:0} .srow-title{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;font-weight:600;font-size:14px}
+.srow-key{display:block;margin-top:1px;font-size:11.5px;color:var(--dim);overflow-wrap:anywhere} .srow-mean{max-width:70ch;margin-top:4px;font-size:12.5px;color:var(--mut)}
+.srow-side{display:flex;flex-direction:column;align-items:flex-start;gap:6px} .srow-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:8px;max-width:100%}
+.srow-ctl>:is(input,select){width:12em;max-width:100%;box-sizing:border-box;font:inherit;padding:4px 8px;background:var(--bg);color:inherit;border:1px solid var(--line);border-radius:6px}
+.srow-ctl>input[type=number]{width:8em} .srow-ctl>input[type=checkbox]{width:auto} .srow-ctl code{overflow-wrap:anywhere}
+.srow-status{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:12px;color:var(--mut)} .srow-src{overflow-wrap:anywhere} .srow-acts{display:inline-flex;gap:8px} .srow.over .srow-src{color:var(--amber);font-weight:600}
+.srow .err{color:var(--red);font-size:12px} .srow.bad .srow-ctl :is(input,select){border-color:var(--red)}
+.srow-scope{padding:0 7px;border:1px solid var(--line);border-radius:999px;font-size:11px;font-weight:500;color:var(--mut);white-space:nowrap}
+.lim-multi{display:inline-flex;flex-direction:column;gap:4px;vertical-align:top;margin-right:6px} .srow-ctl .lim-multi input{width:auto;margin:0 4px 0 0;vertical-align:middle}
+.sr-field{margin-top:6px} .sr-field code{display:block} .sr-field input:not([type=checkbox]){display:block;width:100%;box-sizing:border-box}
+.set-h{font-size:13px;margin:18px 0 8px} .set-h small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px}
+/* Pins */
+.pins{width:100%;border-collapse:collapse;font-size:13px} .pins td{padding:6px 8px;border-top:1px solid var(--line);vertical-align:middle}
+/* Roles and Skills: Settings → Roles and Settings → Skills. */
+.roles-tab .mean{margin-bottom:8px}
 .roles-tab{max-width:100%} .roles-tab select{max-width:100%;font:inherit;padding:2px 6px} .roles-tab .err{color:#d33;font-size:12px} .roles-tab .pick{display:contents}
 .roles-tab .rt-help{margin:0 0 10px;font-size:12px;color:var(--mut)} .roles-tab .rt-help summary{cursor:pointer} .roles-tab .rt-help ul{margin:6px 0 0;padding-left:18px}
 .roles-tab .rt-grp{font-size:12px;font-weight:600;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;margin:14px 0 4px}
@@ -191,26 +208,26 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 .sk-table .nm{padding-left:6px;font-family:ui-monospace,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .sk-table .ds{color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sk-table .lock{color:var(--mut);font-size:11px} .sk-table .new{color:var(--amber,#b7791f);font-size:11px;margin-left:4px} .sk-table .ed{box-shadow:inset 3px 0 var(--amber,#b7791f)}
 .sk-top{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:2px 0 6px 18px;font-size:12px;color:var(--mut)}
-.acct-tbl .trow{grid-template-columns:minmax(52px,.6fr) minmax(100px,2fr) minmax(52px,.6fr) minmax(104px,1.2fr) minmax(104px,1.2fr) minmax(64px,.9fr) minmax(64px,.9fr) minmax(104px,1.4fr) 132px;gap:8px;padding:8px 0}.acct-folders .trow{grid-template-columns:minmax(56px,.6fr) minmax(200px,3fr) minmax(80px,1fr) auto}
-.acct-tbl .thead{font:500 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--dim);border-top:0}.acct-tbl .unk{color:var(--dim)}.acct-tbl .trow>*{min-width:0}.acct-tbl .trow.dis>:not(.mbtns){opacity:.5}.acct-tbl .usage-none{grid-column:span 2}.acct-tbl:not(.acct-folders){overflow-x:auto}.acct-tbl:not(.acct-folders) .trow{min-width:830px}.acct-tbl [data-l=State]{display:flex;flex-wrap:wrap;gap:4px;align-items:flex-start}.acct-tbl .lr{display:flex;justify-content:space-between}.acct-tbl .track{height:6px;border-radius:3px;background:#23272f;margin:3px 0;overflow:hidden}.acct-tbl .track .fill{height:100%}.acct-tbl .rs,.acct-tbl .frs{font-size:11px;color:var(--dim)}.acct-tbl .bdg.limited{background:#3a2220;color:var(--red)}.bdg.where.side{background:var(--amber-bg);color:var(--amber)}.bdg.where+.bdg.where{margin-left:4px}.acct-h{margin:16px 0 4px;font:500 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
 @media (max-width:600px){.sk-table{grid-template-columns:minmax(0,1fr) 120px} .sk-table .ds{display:none}}
 .rt-save{position:sticky;bottom:-16px;display:flex;align-items:center;gap:10px;padding:8px 0;margin-top:12px;background:var(--bg,Canvas);border-top:1px solid var(--line,#8883);z-index:2}
 @media (max-width:600px){.role-head{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"n a" "s s" "p p"} .role-head>.role-name{grid-area:n} .role-head>.role-act{grid-area:a} .role-head>.sp{grid-area:s} .role-head>.role-sum{grid-area:p;white-space:normal}
  .steps{grid-template-columns:20px minmax(0,1fr) minmax(0,1fr);padding-left:0} .steps .hd{display:none} .step{display:grid;grid-column:1/-1;grid-template-columns:20px minmax(0,1fr) minmax(0,1fr);gap:4px 8px;padding:4px 0} .step .n{grid-column:1;grid-row:1/4} .step .pick>select:first-child,.step .model-free{grid-column:2/4} .step select[title=effort]{grid-column:2} .step select[title="account plan"]{grid-column:3} .steps .acts{grid-column:2/4;justify-content:flex-start}}
-.acct-tbl{margin-bottom:14px}
+/* Accounts: Settings → Accounts' tables and the pending-login blocks (also on the board's own Add flow). Each pane's
+   .mrow copy sits in :where() so it weighs what the one shared .mrow rule weighed. */
 .arow{display:grid;grid-template-columns:28px minmax(200px,2fr) minmax(150px,1.4fr) minmax(150px,1.4fr) minmax(110px,1fr) minmax(120px,1fr);align-items:center;gap:12px;padding:10px 16px;border-top:1px solid var(--line);border-left:3px solid transparent;font:12px var(--mono);color:var(--mut)}
 .arow.head{border-top:0;font:500 11px var(--mono);letter-spacing:.06em;text-transform:uppercase}
 .arow.users{cursor:pointer} .arow.users:hover{background:#181d25} .arow.open{border-left-color:var(--blue);background:#171c25} .arow.limited{border-left-color:#5a2a26}
 .arow>*{min-width:0} .arow .al{display:flex;align-items:center;gap:6px;color:var(--fg);min-width:0} .arow .al .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:0 1 auto}
 .arow.off>*{opacity:.5} .arow .bdg.off{background:#2a2d33;color:var(--fg);opacity:1}
-.arow .lu.awarn,.mrow .lu.awarn{color:var(--amber);white-space:normal;overflow-wrap:anywhere} .arow .al{flex-wrap:wrap} .arow .al .t{max-width:100%} .afacts{margin:-4px 0 10px;font-size:11px;color:var(--dim);overflow-wrap:anywhere}
 .acc-sec .acc-head{justify-content:flex-end;margin:0 0 8px}
-.mrow .mbtns{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end} .acct-ctl{margin-bottom:8px}
-.host-chip{margin-left:6px;font-size:10px;padding:1px 5px;border-radius:4px;background:var(--blue-bg);color:var(--blue)} .host .al .bdg{font-size:10px;padding:1px 5px;border-radius:4px;background:var(--blue-bg);color:var(--blue)}
-.hosts-pane .awarn{color:var(--amber)} .hosts-pane .mrow .lu{white-space:normal;overflow-wrap:anywhere} .host-keys{margin-left:16px} .host-keys input,.host-keys select{max-width:220px;min-width:0} .host-join{border-top:1px solid var(--line);margin-top:8px} .join-cmd{user-select:all;overflow-wrap:anywhere}
+.acct-tbl .trow{grid-template-columns:minmax(52px,.6fr) minmax(100px,2fr) minmax(52px,.6fr) minmax(104px,1.2fr) minmax(104px,1.2fr) minmax(64px,.9fr) minmax(64px,.9fr) minmax(104px,1.4fr) 132px;gap:8px;padding:8px 0}.acct-folders .trow{grid-template-columns:minmax(56px,.6fr) minmax(200px,3fr) minmax(80px,1fr) auto}
+.acct-tbl .thead{font:500 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--dim);border-top:0}.acct-tbl .unk{color:var(--dim)}.acct-tbl .trow>*{min-width:0}.acct-tbl .trow.dis>:not(.mbtns){opacity:.5}.acct-tbl .usage-none{grid-column:span 2}.acct-tbl:not(.acct-folders){overflow-x:auto}.acct-tbl:not(.acct-folders) .trow{min-width:830px}.acct-tbl [data-l=State]{display:flex;flex-wrap:wrap;gap:4px;align-items:flex-start}.acct-tbl .lr{display:flex;justify-content:space-between}.acct-tbl .track{height:6px;border-radius:3px;background:#23272f;margin:3px 0;overflow:hidden}.acct-tbl .track .fill{height:100%}.acct-tbl .rs,.acct-tbl .frs{font-size:11px;color:var(--dim)}.acct-tbl .bdg.limited{background:#3a2220;color:var(--red)}.bdg.where.side{background:var(--amber-bg);color:var(--amber)}.bdg.where+.bdg.where{margin-left:4px}.acct-h{margin:16px 0 4px;font:500 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
+.acct-tbl{margin-bottom:14px}
+.arow .lu.awarn{color:var(--amber);white-space:normal;overflow-wrap:anywhere} .arow .al{flex-wrap:wrap} .arow .al .t{max-width:100%} .afacts{margin:-4px 0 10px;font-size:11px;color:var(--dim);overflow-wrap:anywhere}
+.acct-ctl{margin-bottom:8px}
 .acct-pending{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin-bottom:8px;font:12px var(--mono);color:var(--mut);overflow-wrap:anywhere} .acct-pending .al{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--fg)} .acct-pending .lu{margin-top:4px} .acct-pending .awarn,.acct-form .awarn{color:var(--amber)} .acct-pending .dcode{font-size:15px;color:var(--fg);user-select:all}
 .acct-paste{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:6px} .acct-paste input{flex:1 1 200px;min-width:0} .acct-form label{display:flex;flex-direction:column;gap:4px;margin-bottom:10px}
-.mrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line);font:12px var(--mono);color:var(--mut)} .mrow:first-child{border-top:0} .mrow .al{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--fg);min-width:0} .mrow .al .t{overflow-wrap:anywhere} .mrow .mark,.acct-pending .mark{flex:none;font-size:10px;padding:1px 5px;border-radius:4px;background:var(--blue-bg);color:var(--blue)} .mrow .bdg,.acct-pending .bdg{flex:none;font-size:10px;padding:1px 6px;border-radius:4px;background:#23272f;color:var(--mut)}
+:where(.acct-pane) .mrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line);font:12px var(--mono);color:var(--mut)} :where(.acct-pane) .mrow:first-child{border-top:0} :where(.acct-pane) .mrow .al{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--fg);min-width:0} :where(.acct-pane) .mrow .al .t{overflow-wrap:anywhere} :where(.acct-pane) .mrow .mark,.acct-pending .mark{flex:none;font-size:10px;padding:1px 5px;border-radius:4px;background:var(--blue-bg);color:var(--blue)} :where(.acct-pane) .mrow .bdg,.acct-pending .bdg{flex:none;font-size:10px;padding:1px 6px;border-radius:4px;background:#23272f;color:var(--mut)} :where(.acct-pane) .mrow .lu.awarn{color:var(--amber);white-space:normal;overflow-wrap:anywhere} :where(.acct-pane) .mrow .mbtns{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
 .arow .mark{flex:none;font-size:10px;padding:1px 5px;border-radius:4px;background:var(--blue-bg);color:var(--blue)}
 .arow .bdg{flex:none;font-size:10px;padding:1px 6px;border-radius:4px;background:#23272f;color:var(--mut)} .arow .bdg.plan{margin-left:6px} .arow .bdg.limited{background:var(--red-bg);color:var(--red)}
 .arow .lr{display:flex;justify-content:space-between} .arow .track{height:6px;border-radius:3px;background:#23272f;margin:3px 0;overflow:hidden} .arow .fill{height:100%;border-radius:3px}
@@ -230,6 +247,12 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
   .arow{grid-template-columns:20px minmax(0,1fr);gap:8px 10px}.arow>:nth-child(n+2),.arow .unk.wide{grid-column:2}.arow.head{display:none}.adetail{padding-left:33px}
   .crew .m,.crew.pinned .m{grid-template-columns:14px minmax(0,1fr) 54px 72px;gap:6px}.crew .m>:nth-child(5),.crew .m>:nth-child(8){display:none}.crew .m>:nth-child(6),.crew .m>:nth-child(7){grid-column:2/4}.crew .m>.ovr{grid-column:4}.crew.pinned .m>.ovr{grid-column:2/-1}
   .adetail .m{grid-template-columns:14px minmax(0,1fr) minmax(0,1fr) 54px minmax(0,1.4fr);gap:6px}.adetail .m>:nth-child(5),.adetail .m>:nth-child(6){display:none}}
+/* Hosts: Settings → Hosts' rows, and the host keys in each category's Host tab. */
+:where(.hosts-pane,.host-group) .mrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line);font:12px var(--mono);color:var(--mut)} :where(.hosts-pane,.host-group) .mrow:first-child{border-top:0} :where(.hosts-pane,.host-group) .mrow .al{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--fg);min-width:0} :where(.hosts-pane,.host-group) .mrow .al .t{overflow-wrap:anywhere} :where(.hosts-pane,.host-group) .mrow .mark{flex:none;font-size:10px;padding:1px 5px;border-radius:4px;background:var(--blue-bg);color:var(--blue)} :where(.hosts-pane,.host-group) .mrow .bdg{flex:none;font-size:10px;padding:1px 6px;border-radius:4px;background:#23272f;color:var(--mut)} :where(.hosts-pane,.host-group) .mrow .lu.awarn{color:var(--amber);white-space:normal;overflow-wrap:anywhere} :where(.hosts-pane,.host-group) .mrow .mbtns{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+.host-chip{margin-left:6px;font-size:10px;padding:1px 5px;border-radius:4px;background:var(--blue-bg);color:var(--blue)} .host .al .bdg{font-size:10px;padding:1px 5px;border-radius:4px;background:var(--blue-bg);color:var(--blue)}
+.hosts-pane .awarn,.host-group .awarn{color:var(--amber)} :is(.hosts-pane,.host-group) .mrow .lu{white-space:normal;overflow-wrap:anywhere} .host-keys input,.host-keys select{max-width:220px;min-width:0} .host-join{border-top:1px solid var(--line);margin-top:8px} .join-cmd{user-select:all;overflow-wrap:anywhere}
+/* MCP: Settings → MCP's client rows. */
+:where(.mcp-pane) .mrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line);font:12px var(--mono);color:var(--mut)} :where(.mcp-pane) .mrow:first-child{border-top:0} :where(.mcp-pane) .mrow .al{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--fg);min-width:0} :where(.mcp-pane) .mrow .al .t{overflow-wrap:anywhere} :where(.mcp-pane) .mrow .mark{flex:none;font-size:10px;padding:1px 5px;border-radius:4px;background:var(--blue-bg);color:var(--blue)} :where(.mcp-pane) .mrow .bdg{flex:none;font-size:10px;padding:1px 6px;border-radius:4px;background:#23272f;color:var(--mut)} :where(.mcp-pane) .mrow .lu.awarn{color:var(--amber);white-space:normal;overflow-wrap:anywhere} :where(.mcp-pane) .mrow .mbtns{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
 .crew .m>.nm,.adetail .m>.role{white-space:normal;overflow-wrap:anywhere}
 .crew .m>.acct{white-space:normal;overflow:visible;overflow-wrap:anywhere}
 .crew .m .badge{margin-left:6px;flex:none;font:10px var(--mono);padding:0 5px;border-radius:4px;background:#232833;color:var(--dim)}
@@ -269,7 +292,15 @@ html{scrollbar-gutter:stable} html:has(.modal){overflow:hidden;overscroll-behavi
 .set-top{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;min-height:58px;padding:max(10px,env(safe-area-inset-top)) 16px 10px;border-bottom:1px solid var(--line)}
 .set-heading{flex:1 1 0;min-width:0;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px} .set-title{margin:0;font-size:15px;min-width:0;overflow-wrap:anywhere} .set-top .set-close{flex:none;margin-left:auto;min-width:36px}   /* the chat's ✕, at the right end on every width */ .set-top .set-search{flex:0 1 320px;min-width:180px;margin-left:auto}
 .set-main>.set-body{flex:1 1 0;min-height:0;overscroll-behavior:contain;padding-bottom:max(16px,env(safe-area-inset-bottom))}
-.set-col{max-width:860px;margin:0 auto} .set-col.wide{width:fit-content;min-width:min(860px,100%);max-width:100%} .set-col.tables{max-width:1100px}
+.set-col{max-width:1000px;margin:0 auto}
+/* The pane frame (DESIGN.md, "Settings frame"): every pane's header names its scope, under the Project and Host tabs. */
+.pane-head{margin:0 0 14px} .pane-scope{margin:0;font-size:12px;color:var(--mut)} .pane-intro{margin:4px 0 0;font-size:12px;color:var(--mut)}
+.pane-tabs{display:flex;gap:4px;margin:0 0 10px;border-bottom:1px solid var(--line)}
+.pane-tab{display:inline-flex;align-items:center;gap:6px;margin-bottom:-1px;padding:6px 12px;background:none;border:0;border-bottom:2px solid transparent;color:var(--mut);font:inherit;font-size:13px;cursor:pointer}
+.pane-tab:hover{color:var(--fg)} .pane-tab.on{color:var(--fg);border-bottom-color:var(--blue)} .pane-tab:focus-visible{outline:2px solid var(--blue);outline-offset:-2px;border-radius:4px} .pane-n{font-size:11px;color:var(--dim)}
+.scope-warn{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 12px;padding:8px 12px;background:var(--amber-bg);border:1px solid #f2b53d55;border-radius:6px;font-size:13px}
+.scope-warn select{font:inherit;padding:2px 6px;background:var(--bg);color:inherit;border:1px solid var(--line);border-radius:6px}
+.pane-empty{padding:20px 0;font-size:13px;color:var(--mut)} .pane-empty p{margin:0 0 4px} .pane-empty-what{color:var(--fg)}
 .set-burger,.set-dim{display:none}
 @media (max-width:899px){
 .set-burger{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;font-size:18px}
@@ -504,18 +535,15 @@ html:has(.modal) .modal,html:has(.modal) .toast{visibility:visible}
 .kb-open .mbox.chat .chat-dline .chat-dtext{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .kb-open .mbox.chat .chat-left:not(.low){display:none}
 }
-/* Phone, inside the sheets: Settings tabs scroll in one row, the General table stacks, footers wrap, every tap target is 44px. */
+/* Phone, inside the sheets: Settings tabs scroll in one row, setting rows stack, footers wrap, every tap target is 44px. */
 @media (max-width:600px){
 .set-tabs{flex:none;overflow-x:auto;flex-wrap:nowrap;padding:0 12px;gap:2px;-webkit-overflow-scrolling:touch} .set-tab{flex:none;min-height:44px;white-space:nowrap}
 .set-body{padding:10px 12px 0} .set-box .mhd{flex-wrap:wrap}
 .set-search input{min-height:44px;font-size:16px}
-.lim,.lim tbody{display:block;width:100%} .lim thead{display:none} .lim tr{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;padding:8px 0;border-top:1px solid var(--line,#8883)} .lim td{display:block;border:0;padding:0;min-width:0;overflow-wrap:anywhere}
-.lim td:nth-child(3){order:2} .lim td:nth-child(4){order:1} .lim td:nth-child(2){order:3;display:flex;flex-wrap:wrap;gap:8px;align-items:center} .lim td:nth-child(2)>input,.lim td:nth-child(2)>select{flex:1 1 140px;width:auto;min-height:44px;min-width:0}
-.lim td:nth-child(2)>.err,.lim td:nth-child(2)>.set-note{flex:1 1 100%} .lim td.src:empty,.lim tr.lim-hours-head td:nth-child(2){display:none} .lim tr.lim-hours-head,.lim tr.lim-hours{padding:4px 0}
-.lim td:nth-child(2)>.lim-multi{flex:1 1 100%} .lim-multi label{display:flex;align-items:center;gap:6px;min-height:44px}
-.lim tr:has(>td>input[type=number]){grid-template-columns:minmax(0,1fr) auto} .lim tr:has(>td>input[type=number])>td{grid-column:1/-1}
-.lim tr:has(>td>input[type=number])>td:first-child{grid-area:1/1;align-self:center} .lim tr:has(>td>input[type=number])>td:nth-child(2){display:contents}
-.lim td:nth-child(2)>input[type=number]{grid-area:1/2;width:8em;flex:none;box-sizing:border-box} .lim tr:has(>td>input[type=number])>td:nth-child(2)>:not(input){order:3;grid-column:1/-1;justify-self:start}
+.srow{grid-template-columns:minmax(0,1fr);gap:8px} .srow-side,.srow-ctl{width:100%}
+.srow-ctl>:is(input,select){flex:1 1 140px;width:auto;min-height:44px} .srow-ctl>input[type=number]{flex:0 0 8em} .srow-ctl>input[type=checkbox]{flex:none;min-height:0}
+.srow-ctl>.lim-multi,.srow-ctl>.set-note{flex:1 1 100%} .lim-multi label{display:flex;align-items:center;gap:6px;min-height:44px}
+.pane-tab{min-height:44px} .scope-warn select{min-height:44px}
 .roles-tab select,.steps select,.model-free input,.sk-table select{min-height:44px}
 .rt-save{bottom:0;margin:12px -12px 0;padding:10px 12px max(10px,env(safe-area-inset-bottom));flex-wrap:wrap}
 .mbox .btn,.mbox button:not(.mclose),.mbox .opt,.mbox a.btn,.set-tab,.role-name{min-height:44px;min-width:44px}
@@ -1720,7 +1748,7 @@ function BrakeBanner({ br }) {
     : br.holding ? "Host brake holding " + br.held + " start" + (br.held === 1 ? "" : "s") + ": " + brakeLine(br) + " · " + br.setting
     : "Host brake armed: " + brakeLine(br) + " · " + (br.free > 0 ? "no unit waits for a seat" : "no free seat now");
   return html`<div class=${"fbrake" + (br.holding ? " holding" : br.on ? " armed" : " off")} id="flow-brake" role="status"><span>${(br.holding ? "⛔ " : "") + text}</span>
-    <button class="btn sm" onClick=${() => { location.hash = "#settings/agents"; }} title=${"Open Settings: " + br.setting}>Settings</button></div>`;
+    <button class="btn sm" onClick=${() => { location.hash = "#settings/host-agents"; }} title=${"Open Settings: " + br.setting}>Settings</button></div>`;
 }
 // ⚡ on an urgent unit and ★ on a queued unit of the focus squad (muted when the squad holds its share): the same marks the loop ranks by.
 function UnitMarks({ u }) {
@@ -1844,7 +1872,10 @@ function doctorDot(D) {
   const names = all.filter((c) => c.status === (n.fail ? "fail" : "warn")), shown = names.slice(0, 3).map((c) => c.host + " " + c.check).join(", ") + (names.length > 3 ? " …" : "");
   return { level: n.fail ? "crit" : "warn", title: "Doctor: " + (n.fail ? shown + " failing" : n.warn ? shown + " warning" : "result older than a day") };
 }
-const DoctorPane = ({ D, toast }) => D ? html`<${DoctorResult} D=${D} toast=${toast} />` : html`<div class="set-note">No doctor result here: run <code>ds doctor</code>.</div>`;
+// Settings → Doctor: the host's last `ds doctor` result, and the screen figures to send with a layout bug.
+const DoctorPane = ({ D, toast }) => html`<${PaneHead} scope=${SCOPE_HOST} />
+  ${D ? html`<${DoctorResult} D=${D} toast=${toast} />` : html`<${PaneEmpty} what="No doctor result here." how=${html`Run <code>ds doctor</code> on this host.`} />`}
+  <div class="set-note set-figures-line">Phone layout looks wrong? <button type="button" class="btn sm set-figures" onClick=${() => viewportReadout(window)}>Show screen figures</button></div>`;
 function DoctorResult({ D, toast }) {
   const [busy, setBusy] = useState(false);
   const [more, setMore] = useState(() => lstore.get("b:doctor-all", {}));
@@ -2198,8 +2229,7 @@ function AccountsTable({ rows, accounts, adds, kinds, project, toast, label }) {
 function AccountsPane({ accounts, folderOnly, adds, kinds, hosts, project, toast }) {
   const [adding, setAdding] = useState(null);   // the Add dialog's start values {agent, dir}
   const addable = (agent) => kinds.some((k) => k.agent === agent);
-  return html`<div class="acct-pane" data-adds>
-    <p class="set-note acct-shared">Shared by all projects on this host — not part of this project's Export/Import.</p>
+  return html`<${PaneHead} scope=${SCOPE_HOST} intro="Not part of this project's Export/Import." /><div class="acct-pane" data-adds>
     <div class="sqctl acct-ctl"><button class="btn sm acct-add" disabled=${!kinds.length} onClick=${() => setAdding({})}>Add account</button></div>
     ${adds.map((a) => html`<${AccountAdd} key=${a.id} a=${a} toast=${toast} />`)}
     ${accounts.length + folderOnly.length === 0 && html`<div class="mut">no accounts yet</div>`}
@@ -5687,9 +5717,10 @@ function PinsTab({ project, toast }) {
     try { await post("api/override", { project, scope: o.scope, clear: true, ...(o.scope === "role" ? { role: o.target.split("/")[1] } : {}) }); toast("clear requested"); setTimeout(load, 1500); }
     catch (e) { toast("not sent: " + (e.message || e)); }
   };
-  if (!rows) return html`<div class="mut">loading…</div>`;
-  if (!rows.length) return html`<div class="mut">No project or role pins. Pin from a member's menu with “For: every role / the whole project”.</div>`;
-  return html`<table class="lim pins"><tbody>${rows.map((o) => html`<tr key=${o.id}><td>${ovWhat(o)}</td>
+  const head = html`<${PaneHead} scope=${scopeProject(project)} />`;
+  if (!rows) return html`${head}<div class="mut">loading…</div>`;
+  if (!rows.length) return html`${head}<${PaneEmpty} what="No project or role pins." how="Pin from a member's menu with “For: every role / the whole project”." />`;
+  return html`${head}<table class="pins"><tbody>${rows.map((o) => html`<tr key=${o.id}><td>${ovWhat(o)}</td>
     <td>${[[o.model, o.effort].filter(Boolean).join(" "), o.account ? "@" + acctEmail(o.account) : o.plan].filter(Boolean).join(" · ")}</td>
     <td><button class="btn sm ovr-clear" onClick=${() => clear(o)}>Clear</button></td></tr>`)}</tbody></table>`;
 }
@@ -5787,8 +5818,9 @@ function FeedbackPanel({ summary, project, toast, onClose }) {
 // Settings: the project's limits (GET/POST api/limits -> limits.sh). Changes apply on the next
 // sweep minute / board refresh; auto_compact_* apply when an agent is next (re)started.
 const SETTINGS_TABS = [["general", "General"], ["roles", "Roles"], ["skills", "Skills"], ["pins", "Pins"], ["accounts", "Accounts"], ["hosts", "Hosts"], ["doctor", "Doctor"], ["mcp", "MCP"], ["danger", "Danger zone"]];
-// The menu's headings and the tabs under them; General sits under the project's name, Export, Import and Danger zone at the bottom.
-const SETTINGS_MENU = [["", ["general"]], ["Squads", ["roles", "skills", "pins"]], ["This machine", ["accounts", "hosts", "doctor", "mcp"]]];
+// The menu's headings and the tabs under them; General and its categories sit under Settings, Export, Import and
+// Danger zone at the bottom.
+const SETTINGS_MENU = [["Settings", ["general"]], ["Squads", ["roles", "skills", "pins"]], ["System", ["accounts", "hosts", "doctor", "mcp"]]];
 // The menu's line icons by section key and General group slug (a new group gets `other`). Paths from Lucide (https://lucide.dev):
 /* ISC License. Copyright (c) 2026 Lucide Icons and Contributors. Permission to use, copy, modify, and/or distribute this
    software for any purpose with or without fee is hereby granted, provided that the above copyright notice and this
@@ -5817,6 +5849,7 @@ const SET_ICONS = {
   board: '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>',
   brief: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
   tidy: '<rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4"/>',
+  notifications: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
   feedback: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
   "self-review": '<path d="M3 12a9 9 0 0 1 15.74-6.26L21 8M21 3v5h-5M21 12a9 9 0 0 1-15.74 6.26L3 16M8 16H3v5"/>',
   other: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
@@ -5837,6 +5870,27 @@ const settingsLabel = (k) => (SETTINGS_TABS.find((t) => t[0] === k) || [k, "Impo
 const groupSlug = (slugs, g) => slugs[g] || g.toLowerCase().replace(/[^a-z]+/g, "-").replace(/^-|-$/g, "");
 // A link to another section inside Settings: no new history entry, unsaved edits stay.
 const SetLink = ({ to, go, children }) => html`<a href=${"#settings/" + to} onClick=${(e) => { e.preventDefault(); go(to); }}>${children}</a>`;
+// Every pane's header (DESIGN.md, "Settings frame"): the Project and Host tabs when its category has both kinds of key,
+// then the scope line, then an optional intro. Each pane draws its own, so a pane's unit changes only its own text.
+const SCOPE_HOST = "This host: every project";
+const scopeProject = (project) => "This project: " + project;
+const PaneHead = ({ scope, intro, tabs }) => html`<div class="pane-head">${tabs}<p class="pane-scope">${scope}</p>${intro && html`<p class="pane-intro">${intro}</p>`}</div>`;
+// A pane with nothing to show: what it is for, and how its first item gets there.
+const PaneEmpty = ({ what, how }) => html`<div class="pane-empty"><p class="pane-empty-what">${what}</p>${how && html`<p class="pane-empty-how">${how}</p>`}</div>`;
+// A category's Project and Host tabs. The address holds the open one (`#settings/<slug>`, `#settings/host-<slug>`); the
+// arrow keys, Home and End switch, and focus follows to the tab now open. `dot` marks the Project tab's unsaved edits.
+function ScopeTabs({ onHost, counts, dot, slug, go }) {
+  const list = useRef(null), moved = useRef(false);
+  useEffect(() => { if (moved.current) { moved.current = false; list.current?.querySelector('[aria-selected="true"]')?.focus(); } }, [onHost]);
+  const to = (host) => { if (host !== onHost) go(host ? "host-" + slug : slug); };
+  const key = (e) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+    e.preventDefault(); moved.current = true;
+    to(e.key === "Home" ? false : e.key === "End" ? true : !onHost);
+  };
+  return html`<div class="pane-tabs" role="tablist" aria-label="Scope" ref=${list} onKeyDown=${key}>${[[false, "Project", counts[0]], [true, "Host", counts[1]]].map(([h, label, n]) =>
+    html`<button key=${label} type="button" role="tab" id=${"pane-tab-" + label.toLowerCase()} class=${"pane-tab" + (h === onHost ? " on" : "")} aria-selected=${h === onHost ? "true" : "false"} aria-controls="pane-panel" tabIndex=${h === onHost ? 0 : -1} onClick=${() => to(h)}>${label} <span class="pane-n">${n}</span>${!h && onHost && dot}</button>`)}</div>`;
+}
 function groupCounts(rows) {
   const n = rows.length, k = rows.filter((l) => l.source === "override" || l.source === "host").length;
   return n + " setting" + (n === 1 ? "" : "s") + (k ? " · " + k + " overridden" : "");
@@ -5859,18 +5913,25 @@ function Settings({ notify, project, projects, accounts, folderOnly, adds, kinds
   const [narrow, setNarrow] = useState(() => !!media()?.matches);
   const [drawer, setDrawer] = useState(() => narrow && !at);   // a plain `#settings` on a narrow window opens on the menu
   const open = narrow && drawer;
-  // The address is a fixed section, a General group's slug, or (an unknown name, an old `#settings/limits`) General.
-  // A name that is not fixed waits for the groups before it falls back.
+  // The address is a fixed section, a General group's slug (its Project tab), `host-` and a slug (its Host tab), or
+  // (an unknown name, an old `#settings/limits`) General. A name that is not fixed waits for the groups before it falls back.
   const fixed = at === "import" || SETTINGS_TABS.some(([k]) => k === at);
   const [shown, setShown] = useState(true);   // rows on screen (below); true at first, for the menu's groups
+  const [pickHost, setPickHost] = useState(null);   // the Host tabs' host, kept from tab to tab; none is main
   const L = useLimits(project, toast, rev, shown);
-  const group = !fixed && at ? L.groups.find((g) => groupSlug(L.slugs, g) === at) : undefined;
+  const slugOf = (g) => groupSlug(L.slugs, g);
+  const bySlug = (x) => L.groups.find((g) => slugOf(g) === x);
+  const named = !fixed && at ? bySlug(at) : undefined;
+  const group = named ?? (!fixed && at?.startsWith("host-") ? bySlug(at.slice(5)) : undefined);
+  const inGroup = (L.rows || []).filter((l) => l.group === group);
+  const nP = inGroup.filter((l) => !l.host).length, nH = inGroup.length - nP;
+  // The Host tab when asked for and there are host keys, or when the category has only host keys.
+  const onHost = !!group && L.rows !== null && (nP === 0 || (!named && nH > 0));
   const waiting = !fixed && !!at && !group && !L.loaded;
-  const tab = fixed || group ? at : waiting ? "" : SETTINGS_TABS[0][0];
+  const tab = fixed ? at : group ? slugOf(group) : waiting ? "" : SETTINGS_TABS[0][0];
   const general = tab === "general";
   const showsLimits = searching || general || !!group || waiting;
   useEffect(() => { setShown(showsLimits); }, [showsLimits]);
-  const slugOf = (g) => groupSlug(L.slugs, g);
   const dirty = new Set(L.dirtyKeys.map((l) => l.key));
   const failed = (L.rows || []).filter((l) => L.msg[l.key]);
   const failedGroups = L.groups.filter((g) => failed.some((l) => l.group === g));
@@ -5920,7 +5981,7 @@ function Settings({ notify, project, projects, accounts, folderOnly, adds, kinds
       <nav class=${"set-nav" + (open ? " open" : "")} id="set-nav" ref=${nav} aria-label="Settings sections">
         ${narrow && html`<div class="set-drawer-top"><b>Settings</b><button class="btn sm set-drawer-close" aria-label="Close settings" title="Close settings" onClick=${onClose}>✕</button></div>`}
         ${!narrow && search}
-        ${SETTINGS_MENU.map(([head, keys]) => html`<${React.Fragment} key=${head}><div class="set-head">${head || project}</div>${keys.map((k) => item(k))}${!head && L.groups.map((g) => item(slugOf(g), {}, g, mark(g)))}<//>`)}
+        ${SETTINGS_MENU.map(([head, keys], i) => html`<${React.Fragment} key=${head}><div class="set-head">${head}</div>${keys.map((k) => item(k))}${i === 0 && L.groups.map((g) => item(slugOf(g), {}, g, mark(g)))}<//>`)}
         <div class="set-foot">
           <a class="set-link" id="settings-export" href=${"api/settings-export?project=" + encodeURIComponent(project)} download=${project + "-settings.txt"} title="Download this project's settings as a text file another project (or host) can import">${setIcon("export")}Export</a>
           ${item("import", { id: "settings-import", title: "Copy settings in from a file or another project, choosing row by row" })}
@@ -5930,21 +5991,17 @@ function Settings({ notify, project, projects, accounts, folderOnly, adds, kinds
       <div class="set-main" inert=${open ? "" : undefined}>
         <header class="set-top"><button class="btn set-burger" ref=${burger} aria-label="Settings menu" aria-controls="set-nav" aria-expanded=${open} onClick=${() => setDrawer(true)}>☰</button>
           <div class="set-heading"><h2 class="set-title">${title}</h2>
-          ${!searching && group && L.rows && html`<span class="set-count">${groupCounts(L.rows.filter((l) => l.group === group))}</span>`}</div>
+          ${!searching && group && L.rows && !(nP && nH) && html`<span class="set-count">${groupCounts(inGroup)}</span>`}</div>
           <button class="btn sm mclose set-close" aria-label="Close settings" title="Close (Esc)" onClick=${onClose}>✕</button>
           ${narrow && search}</header>
-        <div class="set-body" ref=${body}><div class=${"set-col" + (searching || group ? " tables" : tab === "roles" || tab === "accounts" || tab === "hosts" ? " wide" : "")}>
+        <div class="set-body" ref=${body}><div class="set-col">
           ${showsLimits && L.msg._ && html`<div class="err">${L.msg._}</div>`}
           ${searching && html`<${SettingsResults} L=${L} query=${query} project=${project} onShow=${onShow} onSection=${go} />`}
           ${!searching && waiting && html`<div class="set-note">loading…</div>`}
-          ${!searching && general && html`<div class="set-general"><div class="set-note set-backend">Backend: <b class="mono">${backend}</b> — the Studio's; new squads start on it. To change it run <code>ds up ${project} --backend ${"<name>"}</code>; squads already running keep theirs.</div>
-            <p class="set-note">General settings for ${project} · applies on the next sweep minute</p>
-            ${narrow && html`<ul class="set-groups">${L.groups.map((g) => html`<li key=${g}><${SetLink} to=${slugOf(g)} go=${go}><span class="set-gname">${g}</span><span class="set-gn"> ${limitGroupSummary(g, (L.rows || []).filter((l) => l.group === g), L.draft, L.msg).slice(g.length + 3)}</span><span class="set-go" aria-hidden="true">›</span><//></li>`)}</ul>`}
-            <div class="set-note">Phone layout looks wrong? <button type="button" class="btn sm set-figures" onClick=${() => viewportReadout(window)}>Show screen figures</button></div></div>`}
-          ${!searching && group === "Notifications" && html`<${NotifyRow} notify=${notify} /><${OrcaSoundLine} backend=${backend} />`}
-          ${!searching && group && L.rows && html`<${LimitsTable} key=${group} L=${L} rows=${L.rows.filter((l) => l.group === group)} project=${project} onShow=${onShow} />`}
+          ${!searching && general && html`<${GeneralLanding} L=${L} project=${project} backend=${backend} go=${go} />`}
+          ${!searching && group && L.rows && html`<${GroupPane} key=${group} L=${L} group=${group} rows=${inGroup} onHost=${onHost} counts=${[nP, nH]} dot=${mark(group)} project=${project} notify=${notify} backend=${backend} onShow=${onShow} go=${go} toast=${toast} pickHost=${pickHost} setPickHost=${setPickHost} />`}
           <div hidden=${searching}>
-          ${tab === "import" && html`<${ImportPane} project=${project} toast=${toast} onBack=${() => onSection("general")} onApplied=${() => setRev((n) => n + 1)} />`}${tab === "roles" && html`<${RolesTab} project=${project} toast=${toast} dirtyRef=${tabRef} />`}${tab === "pins" && html`<${PinsTab} project=${project} toast=${toast} />`}${tab === "hosts" && html`<${HostsPane} project=${project} toast=${toast} />`}${tab === "doctor" && html`<${DoctorPane} D=${doctor} toast=${toast} />`}${tab === "mcp" && html`<${McpPane} toast=${toast} />`}${tab === "skills" && html`<${SkillsTab} project=${project} toast=${toast} dirtyRef=${tabRef} />`}${tab === "accounts" && html`<${AccountsPane} accounts=${accounts} folderOnly=${folderOnly} adds=${adds} kinds=${kinds} hosts=${hosts} project=${project} toast=${toast} />`}${tab === "danger" && html`<${DangerPane} project=${project} canRemove=${canRemove} removing=${removing} onRemove=${onRemove} />`}
+          ${tab === "import" && html`<${ImportPane} project=${project} toast=${toast} onBack=${() => onSection("general")} onApplied=${() => setRev((n) => n + 1)} />`}${tab === "roles" && html`<${RolesTab} project=${project} toast=${toast} dirtyRef=${tabRef} />`}${tab === "pins" && html`<${PinsTab} project=${project} toast=${toast} />`}${tab === "hosts" && html`<${HostsPane} project=${project} toast=${toast} onHost=${(name) => { setPickHost(name); go("host-" + slugOf("Agents & nudges")); }} />`}${tab === "doctor" && html`<${DoctorPane} D=${doctor} toast=${toast} />`}${tab === "mcp" && html`<${McpPane} toast=${toast} />`}${tab === "skills" && html`<${SkillsTab} project=${project} toast=${toast} dirtyRef=${tabRef} />`}${tab === "accounts" && html`<${AccountsPane} accounts=${accounts} folderOnly=${folderOnly} adds=${adds} kinds=${kinds} hosts=${hosts} project=${project} toast=${toast} />`}${tab === "danger" && html`<${DangerPane} project=${project} canRemove=${canRemove} removing=${removing} onRemove=${onRemove} />`}
           </div>
         </div></div>
         ${(dirty.size > 0 || failed.length > 0) && html`<div class="set-bar" role="region" aria-label="Unsaved changes">
@@ -5955,16 +6012,36 @@ function Settings({ notify, project, projects, accounts, folderOnly, adds, kinds
           <button class="btn pri set-save" disabled=${!dirty.size || L.saving} onClick=${L.saveAll}>${L.saving ? "Saving…" : "Save"}</button></div>`}
       </div></div></div>`;
 }
+// Settings → General: the project's backend, and every category with its count of this project's settings.
+function GeneralLanding({ L, project, backend, go }) {
+  return html`<${PaneHead} scope=${scopeProject(project)} intro="A change applies on the next sweep minute." /><div class="set-general">
+    <div class="set-note set-backend">Backend: <b class="mono">${backend}</b> — the Studio's; new squads start on it. To change it run <code>ds up ${project} --backend ${"<name>"}</code>; squads already running keep theirs.</div>
+    <ul class="set-groups">${L.groups.map((g) => {
+      const all = (L.rows || []).filter((l) => l.group === g), own = all.filter((l) => !l.host);
+      return html`<li key=${g}><${SetLink} to=${groupSlug(L.slugs, g)} go=${go}><span class="set-gname">${g}</span><span class="set-gn"> ${limitGroupSummary(g, own.length ? own : all, L.draft, L.msg).slice(g.length + 3)}</span><span class="set-go" aria-hidden="true">›</span><//></li>`;
+    })}</ul></div>`;
+}
+// One category's page: its header with the Project and Host tabs when it has both kinds of key, then this project's
+// rows, or in the Host tab the chosen host's keys.
+function GroupPane({ L, group, rows, onHost, counts, dot, project, notify, backend, onShow, go, toast, pickHost, setPickHost }) {
+  const slug = groupSlug(L.slugs, group), both = counts[0] > 0 && counts[1] > 0;
+  const tabs = both && html`<${ScopeTabs} onHost=${onHost} counts=${counts} dot=${dot} slug=${slug} go=${go} />`;
+  return html`<${PaneHead} scope=${onHost ? SCOPE_HOST : scopeProject(project)} tabs=${tabs} />
+    <div id="pane-panel" role=${both ? "tabpanel" : undefined} aria-labelledby=${both ? (onHost ? "pane-tab-host" : "pane-tab-project") : undefined}>
+    ${onHost ? html`<${HostGroupPane} project=${project} toast=${toast} group=${group} rows=${L.rows} pick=${pickHost} setPick=${setPickHost} load=${L.load} />`
+      : html`${group === "Notifications" && html`<${NotifyRow} notify=${notify} /><${OrcaSoundLine} backend=${backend} />`}
+        <${SettingRows} L=${L} rows=${rows.filter((l) => !l.host)} project=${project} onShow=${onShow} onSection=${go} />`}</div>`;
+}
 // Settings → Danger zone: one section per project action.
 function DangerPane({ project, canRemove, removing, onRemove }) {
-  return html`<section class="danger-act"><h3>Remove project</h3>
+  return html`<${PaneHead} scope=${scopeProject(project)} /><section class="danger-act"><h3>Remove project</h3>
     ${canRemove ? html`<p class="set-note">Stops ${project} and archives it under <code>state/.removed/</code> (<code>docs/USAGE.md</code>, "Remove a project").</p>
       <div><button class="btn red rm-project" disabled=${removing} onClick=${onRemove}>Remove project…</button></div>`
       : html`<p class="set-note">Remove project is not available on this board.</p>`}</section>`;
 }
 
-// side-loop-host U17: Settings → Hosts. A row per host with its state; the row opens that host's machine keys (U25),
-// each with where its value comes from. Writes go as `requests` rows (POST api/host).
+// side-loop-host U17: Settings → Hosts, a row per host with its state, and each category's Host tab with that host's
+// keys (U25), each with where its value comes from. Writes go as `requests` rows (POST api/host).
 const hostAge = (s) => s == null ? "never" : (s < 60 ? s + "s" : fmtAge(Math.floor(s / 60))) + " ago";
 // U35: a host's Logins line: one entry per agent scanned there; a down link shows the last scan's age.
 const hostLogins = (h) => {
@@ -5997,7 +6074,7 @@ function HostKeyRow({ host, main, k, toast, reload }) {
   const fixed = k.fileOnly || (main && k.source === "env");
   const value = draft ?? (k.main_reads != null ? k.override ?? k.main_reads : k.value);
   const source = k.source === "env" ? "env on that host (" + k.env + ")" : k.source;
-  return html`<div class="mrow host-key"><div><div class="al"><span class="t" title=${k.comment}>${k.key}</span><span class="bdg where">${source}</span></div>
+  return html`<div class="mrow host-key" data-key=${k.key}><div><div class="al"><span class="t" title=${k.comment}>${k.key}</span><span class="bdg where">${source}</span></div>
       <div class="lu">${k.comment}</div>
       ${k.main_reads != null && html`<div class="lu awarn">that host uses ${k.value}; main places by ${k.main_reads}</div>`}
       ${k.fileOnly && html`<div class="lu">set with: ds host set ${host} ${k.key} "…"</div>`}${k.hint && html`<div class="lu host-hint">${k.hint}</div>`}</div>
@@ -6007,8 +6084,9 @@ function HostKeyRow({ host, main, k, toast, reload }) {
       ${draft != null && html`<button class="abtn host-save" disabled=${busy || !draft.trim()} onClick=${() => send({ action: "set", value: draft }, k.key + " set for " + host)}>Save</button>`}
       ${k.override != null && html`<button class="abtn host-reset" disabled=${busy} title="drop this host's override" onClick=${() => send({ action: "reset" }, k.key + " of " + host + " back to the default")}>Reset</button>`}</div></div>`;
 }
-function HostsPane({ project, toast }) {
-  const [data, setData] = useState(null), [error, setError] = useState(null), [open, setOpen] = useState(null);
+// Every host with its keys, read again every 10s; `load` reads at once (after a write).
+function useHostsData(project) {
+  const [data, setData] = useState(null), [error, setError] = useState(null);
   const load = async () => {
     try {
       const r = await fetch("api/hosts?project=" + encodeURIComponent(project), { cache: "no-store" }), b = await r.json();
@@ -6017,6 +6095,11 @@ function HostsPane({ project, toast }) {
     } catch (e) { setError(String(e.message || e)); }
   };
   useEffect(() => { load(); const t = setInterval(load, 10000); return () => clearInterval(t); }, [project]);
+  return { data, error, load };
+}
+// Settings → Hosts: one row per host with its state and its actions. Its keys are in each category's Host tab.
+function HostsPane({ project, toast, onHost }) {
+  const { data, error, load } = useHostsData(project);
   const say = sayFor(toast);
   const remove = async (name) => {
     if (!confirm("Remove host " + name + "? Its key is deleted: it takes no more work, and it must join again to come back.")) return;
@@ -6036,23 +6119,44 @@ function HostsPane({ project, toast }) {
     } catch (e) { say("not sent: " + (e.message || e)); }
     load();
   };
-  if (!data) return html`<div class="mut">${error ? "hosts unavailable: " + error : "loading…"}</div>`;
-  return html`<div class="hosts-pane">
-    <p class="set-note">Hosts are main's, one list for all its projects; Export/Import leaves them out. A [host] key reads that host's env, then its override, then the default.</p>
+  const head = html`<${PaneHead} scope=${SCOPE_HOST} intro="Hosts are main's, one list for all its projects; Export/Import leaves them out. A host's settings are in each category's Host tab." />`;
+  if (!data) return html`${head}<div class="mut">${error ? "hosts unavailable: " + error : "loading…"}</div>`;
+  return html`${head}<div class="hosts-pane">
     ${error && html`<p class="set-note awarn">not updated: ${error}</p>`}
     ${data.hosts.map((h) => html`<div key=${h.name} class="host" data-host=${h.name}>
-      <div class="mrow"><div><div class="al"><button class="abtn host-open" aria-expanded=${open === h.name} onClick=${() => setOpen(open === h.name ? null : h.name)}>${open === h.name ? "▾" : "▸"} ${h.name}</button>
+      <div class="mrow"><div><div class="al"><span class="t host-name">${h.name}</span>
           ${h.behind && html`<span class="bdg where" title=${h.behind}>behind</span>`}${h.drain && html`<span class="bdg where">draining</span>`}${h.fenced && html`<span class="bdg where">fenced</span>`}</div>
           <div class="lu">${hostFacts(h)}</div><div class="lu host-logins">${hostLogins(h)}</div>
           ${!h.main && html`<div class="lu host-drain-note">Drain: no new work starts here; what runs here carries on.${h.drain && html` <b class="host-running">${h.seats.used === 0 ? "0 running: safe to switch off" : h.seats.used + " running"}</b>`}</div>`}
           ${!h.main && h.moves.length > 0 && html`<ul class="lu host-moves">${h.moves.map((m) => html`<li key=${m.member}>${m.member}: ${m.state === "waiting" ? "waiting for idle" : m.state === "moved" ? "moved" : "refused: " + m.why}</li>`)}</ul>`}${h.behind && html`<div class="lu awarn">${h.behind}</div>`}</div>
-        <div class="mbtns">${!h.main && html`<button class="abtn host-drain" onClick=${() => drain(h)}>${h.drain ? "Undrain" : "Drain"}</button>`}${!h.main && h.drain && h.movable > 0 && html`<button class="abtn host-move-all" onClick=${() => moveAll(h)}>Move all to main</button>`}${!h.main && html`<button class="abtn host-remove" onClick=${() => remove(h.name)}>Remove</button>`}</div></div>
-      ${open === h.name && html`<div class="host-keys">${h.main && html`<p class="set-note">Main's seats are each project's max_builders, in Settings → Agents & nudges.</p>`}
-        ${h.keys.map((k) => html`<${HostKeyRow} key=${k.key} host=${h.name} main=${h.main} k=${k} toast=${toast} reload=${load} />`)}</div>`}
+        <div class="mbtns"><button class="abtn host-settings" title=${"This host's settings, in each category's Host tab"} onClick=${() => onHost(h.name)}>Settings</button>${!h.main && html`<button class="abtn host-drain" onClick=${() => drain(h)}>${h.drain ? "Undrain" : "Drain"}</button>`}${!h.main && h.drain && h.movable > 0 && html`<button class="abtn host-move-all" onClick=${() => moveAll(h)}>Move all to main</button>`}${!h.main && html`<button class="abtn host-remove" onClick=${() => remove(h.name)}>Remove</button>`}</div></div>
     </div>`)}
     ${data.pending.length > 0 && html`<p class="set-note">Waiting to join: ${data.pending.join(", ")} — Accept or Reject on its Needs-you card.</p>`}
     <div class="host-join"><p class="set-note">To add a side host, run this on it:</p><code class="mono join-cmd">${data.join.command}</code>
       ${data.join.note && html`<p class="set-note">${data.join.note}</p>`}${data.join.hint && html`<p class="set-note awarn join-hint">${data.join.hint}</p>`}</div>
+  </div>`;
+}
+// A category's Host tab: the chosen host's keys of that category, with the line that says they reach every project
+// there, and a picker when there is more than one host (main first). A key with no category is under Other.
+function HostGroupPane({ project, toast, group, rows, pick, setPick, load }) {
+  const H = useHostsData(project), { data, error } = H;
+  if (!data) return html`<div class="mut">${error ? "hosts unavailable: " + error : "loading…"}</div>`;
+  const hosts = [...data.hosts].sort((a, b) => (b.main ? 1 : 0) - (a.main ? 1 : 0));
+  const h = hosts.find((x) => x.name === pick) || hosts[0];
+  if (!h) return html`<${PaneEmpty} what="No host here yet." />`;
+  const groupOf = (key) => (rows.find((l) => l.key === key) || {}).group || "Other";
+  const keys = h.keys.filter((k) => groupOf(k.key) === group);
+  const name = (x) => x.main ? "main" : x.name;
+  return html`<div class="host-group" data-host=${h.name}>
+    <p class="scope-warn">A change here applies to every project on ${hosts.length > 1
+      ? html`<select class="scope-host" aria-label="Host" value=${h.name} onChange=${(e) => setPick(e.target.value)}>${hosts.map((x) => html`<option key=${x.name} value=${x.name}>${name(x)}</option>`)}</select>`
+      : html`<b>${name(h)}</b>`}</p>
+    ${h.main && group === "Agents & nudges" && html`<p class="set-note host-seats">Main's seats are each project's max_builders, in this page's Project tab.</p>`}
+    ${!keys.length ? html`<${PaneEmpty} what=${"No " + group + " setting on " + name(h) + "."} how="Pick another host above." />`
+      : html`<div class="host-keys">${keys.map((k) => h.main && k.key === "afk_working_hours"
+        ? html`<${SettingRow} key=${k.key} l=${{ ...k, host: true }} block ctl=${html`<${AfkHours} value=${k.value} env=${k.source === "env" ? k.env : null} onSaved=${() => { H.load(); load(); }} />`}
+            status=${(k.source === "env" || k.source === "override") && html`<div class="srow-status"><span class="srow-src">${k.source === "env" ? "env — set by env var " + k.env : "override"}</span></div>`} />`
+        : html`<${HostKeyRow} key=${k.key} host=${h.name} main=${h.main} k=${k} toast=${toast} reload=${H.load} />`)}</div>`}
   </div>`;
 }
 
@@ -6077,9 +6181,10 @@ function McpPane({ toast }) {
     } catch (e) { say("not removed: " + (e.message || e)); }
     load();
   };
-  if (!data) return html`<div class="mut">${error ? "MCP clients unavailable: " + error : "loading…"}</div>`;
+  const head = html`<${PaneHead} scope=${SCOPE_HOST} />`;
+  if (!data) return html`${head}<div class="mut">${error ? "MCP clients unavailable: " + error : "loading…"}</div>`;
   const used = (c) => c.last_used_at == null ? "never used" : "last used " + new Date(c.last_used_at * 1000).toLocaleString();
-  return html`<div class="mcp-pane">
+  return html`${head}<div class="mcp-pane">
     <p class="set-note">Clients that may call this board's MCP server. A full client acts as you: it answers questions and chats with agents.</p>
     ${error && html`<p class="set-note awarn">not updated: ${error}</p>`}
     ${data.clients.length === 0 && html`<p class="set-note">No client yet.</p>`}
@@ -6139,7 +6244,7 @@ function ImportPane({ project, toast, onBack, onApplied }) {
     setBusy(false);
   };
   const ticked = plan ? importPicks(plan, pick).length : 0;
-  return html`<div class="imp" role="region" aria-label="Import settings">
+  return html`<${PaneHead} scope=${scopeProject(project)} /><div class="imp" role="region" aria-label="Import settings">
     <div class="set-note"><button class="btn sm" onClick=${onBack}>← Settings</button> Copy settings into <b>${project}</b>. Nothing is written until you press Apply; project-specific rows start unticked.</div>
     <div class="imp-src">
       <label>From another project <select id="imp-from" value=${from} onChange=${(e) => { setFrom(e.target.value); setText(""); setName(""); setPlan(null); setRes(null); }}>
@@ -6272,61 +6377,93 @@ function useLimits(project, toast, rev, shown) {
     const value = l.week && want.length === 7 ? "daily" : l.week && list === "mon,tue,wed,thu,fri" ? "mon-fri" : list;
     return { ...d, [l.key]: value };
   });
-  // One key's value, its reset, last change and refusal: a table cell, or a line of the Self-review row.
-  const cell = (l) => {
-    const env = l.source === "env";
+  // One key's control: its value, read-only for an env value, a host key (edited in its Host tab) and a file-only key.
+  const control = (l) => {
     const cur = draft[l.key] ?? l.value;
-    return html`${l.key === "afk_working_hours" ? html`<${AfkHours} value=${l.value} env=${env ? l.env : null} onSaved=${load} />`
-        : env ? l.value
+    return l.source === "env" ? html`<code>${l.value}</code>`
         : l.host
-          ? html`<code>${l.value || "-"}</code> <span class="set-perhost" title=${"ds host set local " + l.key + " <value>"}>per host</span>${l.nowPerHost && html`<div class="set-note">this project's ${l.nowPerHost} is now per host, unread</div>`}`
+          ? html`<code>${l.value || "-"}</code>${l.nowPerHost && html`<div class="set-note">this project's ${l.nowPerHost} is now per host, unread</div>`}`
         : l.fileOnly
           ? html`<code>${l.value || "-"}</code><div class="set-note">${l.key === "feedback_repo" ? html`${l.hint}; an override, set with <code>ds config set</code> or the env` : "set with ds config export / import --project " + project}</div>`
         : l.multi
           ? html`<span class="lim-multi" role="group" aria-label=${l.key}>${l.multi.map((a) => html`<label key=${a}><input type="checkbox" checked=${ticks(l, cur).includes(a)} onChange=${(e) => tick(l, a, e.target.checked)} /> ${a}</label>`)}</span>`
         : l.allowed
           ? html`<select aria-label=${l.key} value=${cur} onChange=${(e) => setDraft((d) => ({ ...d, [l.key]: e.target.value }))}>${l.allowed.map((a) => html`<option key=${a}>${a}</option>`)}</select>`
-          : html`<input aria-label=${l.key} type=${!l.list && !l.hint && /^-?\d+(\.\d+)?$/.test(l.value) ? "number" : "text"} placeholder=${l.hint || ""} min="0" step="1" value=${cur} onInput=${(e) => setDraft((d) => ({ ...d, [l.key]: e.target.value }))} onKeyDown=${(e) => { if (e.key === "Enter") save(l.key, e.target.value); }} />`}
-      ${!env && l.source === "override" && html` <button class="btn sm" onClick=${() => save(l.key, null)}>reset</button>`}
-      <${ChangeNote} c=${l.changed} onUndo=${() => undo(l.key, l.changed.id)} />
-      ${msg[l.key] && html`<div class="err">${msg[l.key]}</div>`}`;
+          : html`<input aria-label=${l.key} type=${!l.list && !l.hint && /^-?\d+(\.\d+)?$/.test(l.value) ? "number" : "text"} placeholder=${l.hint || ""} min="0" step="1" value=${cur} onInput=${(e) => setDraft((d) => ({ ...d, [l.key]: e.target.value }))} onKeyDown=${(e) => { if (e.key === "Enter") save(l.key, e.target.value); }} />`;
   };
-  return { rows, review, groups, slugs, draft, msg, loaded: rows !== null || !!msg._, dirtyKeys, saving, saveAll, discard, load, say, cell };
+  // One key's status line: where the value comes from, the last change with its undo, and reset. None for a default.
+  const status = (l) => {
+    const src = limitSource(l), reset = l.source === "override";
+    if (!src && !l.changed) return null;
+    return html`<div class="srow-status">${src && html`<span class="srow-src">${src}</span>`}${l.changed && html`<span class="srow-chg">${changeText(l.changed)}</span>`}${(l.changed?.undo || reset) && html`<span class="srow-acts">${l.changed?.undo && html`<button class="btn sm srow-undo" title=${l.changed.from == null ? "drop this override" : "put back: " + l.changed.from} onClick=${() => undo(l.key, l.changed.id)}>undo</button>`}${reset && html`<button class="btn sm srow-reset" onClick=${() => save(l.key, null)}>reset</button>`}</span>`}</div>`;
+  };
+  const error = (l) => msg[l.key] && html`<div class="err" role="alert">${msg[l.key]}</div>`;
+  // All three in one place: a line of the Self-review row.
+  const cell = (l) => html`${control(l)}${status(l)}${error(l)}`;
+  return { rows, review, groups, slugs, draft, msg, loaded: rows !== null || !!msg._, dirtyKeys, saving, saveAll, discard, load, say, control, status, error, cell };
 }
 
 // What a row says about where its value comes from: an override or the env var that wins; nothing for a default.
 const limitSource = (l) => l.source === "env" ? "env — set by env var " + l.env : l.source === "override" || l.source === "host" ? "override" : null;
 
-// One group's rows, or a search's hits in one group.
-function LimitsTable({ L, rows, project, onShow }) {
-  const { review, cell, load, say } = L;
+// A setting's readable title from its key: `max_builders` reads "Max builders", `pr_stale_min` "PR stale (min)".
+const TITLE_WORDS = { pr: "PR", prs: "PRs", afk: "AFK", cpu: "CPU", rss: "RSS", mcp: "MCP", url: "URL", https: "HTTPS", ci: "CI", github: "GitHub", gb: "GB", ms: "ms" };
+const TITLE_UNITS = { min: "min", h: "hours", s: "seconds", ms: "ms", d: "days", pct: "%", gb: "GB" };
+function settingTitle(key) {
+  const w = key.split("_"), unit = w.length > 1 && TITLE_UNITS[w[w.length - 1]];
+  const words = (unit ? w.slice(0, -1) : w).map((x) => TITLE_WORDS[x] || x);
+  const text = words.join(" ");
+  return (text.charAt(0).toUpperCase() + text.slice(1)) + (unit ? " (" + unit + ")" : "");
+}
+// A setting's meaning as shown: without the leading `[host]` (the page says the scope) and without the plan and unit
+// names in brackets, which mean nothing to the reader. A bracket keeps what else it says. Search reads the full text.
+const UNIT_REF = /^(?:[a-z0-9-]+(?: plan)? )?(?:U\d+[a-z]?|KTD\d+)(?:,\s*(?:U\d+[a-z]?|KTD\d+))*(?::\s*|$)/;
+function settingMean(text) {
+  return String(text ?? "").replace(/^\s*\[host\]\s*/, "").replace(/\s*\(([^()]*)\)/g, (all, inside) => {
+    const kept = inside.split(/;\s*/).map((p) => p.replace(UNIT_REF, "")).filter((p) => p.trim());
+    return kept.length ? " (" + kept.join("; ") + ")" : "";
+  });
+}
+
+// One setting: on the left its title, key and meaning; on the right its control, one status line and a refusal.
+// `block` puts the side under the info across the full width (a compound setting); `scope` is the host badge.
+function SettingRow({ l, ctl, status, err, block, scope, children }) {
+  const mean = settingMean(l.comment) + (l.key.startsWith("auto_compact_") ? " (applies at the agent's next restart)" : "");
+  const cls = "srow" + (l.source === "override" || l.source === "host" ? " over" : "") + (err ? " bad" : "") + (l.host ? " host" : "") + (block ? " block" : "");
+  return html`<div role="listitem" class=${cls} data-key=${l.key} data-scope=${l.host ? "host" : "project"}>
+    <div class="srow-info"><div class="srow-title">${settingTitle(l.key)}${scope}</div><code class="srow-key">${l.key}</code>${mean && html`<div class="srow-mean">${mean}</div>`}</div>
+    <div class="srow-side"><div class="srow-ctl">${ctl}</div>${status}${err}${children}</div></div>`;
+}
+
+// A page's or a search's rows. A host key here is read-only, with its badge and a link to the tab that edits it.
+function SettingRows({ L, rows, project, onShow, onSection }) {
+  const { review, control, status, error, cell, load, say } = L;
   // The weekly card's two keys sit in the Self-review row whenever that row is shown (off: not at all);
   // a search that hits only them keeps them as rows of their own.
   const weekly = (L.rows || []).filter((l) => l.key === "review_time" || l.key === "review_days");
   const own = review && rows.some((l) => l.key === "self_review") ? rows.filter((l) => !weekly.some((w) => w.key === l.key)) : rows;
-  return html`${own.some((l) => l.host) && html`<p class="set-note set-hostnote">A <b>per host</b> setting is set on main with <code>${"ds host set local <key> <value>"}</code>.</p>`}<table class="lim"><thead><tr><th>Key</th><th>Value</th><th>Source</th><th>Meaning</th></tr></thead><tbody>
-    ${own.map((l) => l.key === "afk_working_hours" ? html`<${React.Fragment} key=${l.key}>
-      <tr class="lim-hours-head"><td><code>${l.key}</code></td><td></td>
-        <td class=${"src " + (l.source === "host" ? "override" : l.source)}>${limitSource(l)}</td>
-        <td class="mean">${l.comment}</td></tr>
-      <tr class="lim-hours"><td colspan="4">${cell(l)}</td></tr></${React.Fragment}>` : html`<tr key=${l.key}>
-        <td><code>${l.key}</code></td>
-        <td>${cell(l)}
-          ${l.key === "self_review" && review && html`<${SelfReview} key=${project} project=${project} sr=${review} fields=${weekly} cell=${cell} load=${load} say=${say} onShow=${onShow} />`}</td>
-        <td class=${"src " + (l.source === "host" ? "override" : l.source)}>${limitSource(l)}</td>
-        <td class="mean">${l.comment}${l.key.startsWith("auto_compact_") ? " (applies at the agent's next restart)" : ""}</td></tr>`)}
-    </tbody></table>`;
+  return html`<div class="srows" role="list">${own.map((l) => l.host
+    ? html`<${SettingRow} key=${l.key} l=${l} status=${status(l)} scope=${html` <span class="srow-scope" title="A change applies to every project on this host">Host · every project</span>`}
+        ctl=${html`${control(l)} <${SetLink} to=${hostAddress(L, l.group)} go=${onSection}>Change in ${l.group} › Host<//>`} />`
+    : html`<${SettingRow} key=${l.key} l=${l} ctl=${control(l)} status=${status(l)} err=${error(l)} block=${l.key === "self_review" && review}>
+        ${l.key === "self_review" && review && html`<${SelfReview} key=${project} project=${project} sr=${review} fields=${weekly} cell=${cell} load=${load} say=${say} onShow=${onShow} />`}<//>`)}</div>`;
 }
+// The address of the page that edits a category's host keys: its Host tab, or its own page when it has no project keys.
+const hostAddress = (L, g) => (L.rows || []).some((l) => l.group === g && !l.host) ? "host-" + groupSlug(L.slugs, g) : groupSlug(L.slugs, g);
 
-// The search's page: the sections whose name matches, then every matching row under its group, editable in place.
+// The search's page: the sections whose name matches, then every matching project row under its group, editable in
+// place, then the host keys that match, read-only, under their own heading.
 function SettingsResults({ L, query, project, onShow, onSection }) {
   const sections = [...SETTINGS_TABS, ["import", "Import"], ...L.groups.map((g) => [groupSlug(L.slugs, g), g])].filter(([, name]) => settingMatch(query, name));
-  const hits = L.groups.map((g) => { const all = (L.rows || []).filter((l) => l.group === g); return { g, all, hit: all.filter((l) => settingMatch(query, l.key, l.comment, l.group, l.value, l.env)) }; })
+  const match = (l) => settingMatch(query, l.key, l.comment, l.group, l.value, l.env);
+  const hits = L.groups.map((g) => { const all = (L.rows || []).filter((l) => l.group === g && !l.host); return { g, all, hit: all.filter(match) }; })
     .filter((x) => x.hit.length);
+  const host = (L.rows || []).filter((l) => l.host && match(l));
   return html`<div class="set-results">
     ${sections.length > 0 && html`<ul class="set-groups set-names">${sections.map(([k, name]) => html`<li key=${k}><${SetLink} to=${k} go=${onSection}>${name} ›<//></li>`)}</ul>`}
-    <div role="status">${L.loaded && !hits.length && !sections.length ? html`<p class="set-note">No setting matches “${query}”</p>` : null}</div>
-    ${hits.map(({ g, all, hit }) => html`<section key=${g}><h3 class="set-h">${limitGroupSummary(g, all, L.draft, L.msg, hit.length)}</h3><${LimitsTable} L=${L} rows=${hit} project=${project} onShow=${onShow} /></section>`)}
+    <div role="status">${L.loaded && !hits.length && !host.length && !sections.length ? html`<p class="set-note">No setting matches “${query}”</p>` : null}</div>
+    ${hits.map(({ g, all, hit }) => html`<section key=${g}><h3 class="set-h">${limitGroupSummary(g, all, L.draft, L.msg, hit.length)}</h3><${SettingRows} L=${L} rows=${hit} project=${project} onShow=${onShow} onSection=${onSection} /></section>`)}
+    ${host.length > 0 && html`<section class="set-hosthits"><h3 class="set-h">Host (every project) · ${host.length} match${host.length === 1 ? "" : "es"}</h3><${SettingRows} L=${L} rows=${host} project=${project} onShow=${onShow} onSection=${onSection} /></section>`}
   </div>`;
 }
 
@@ -6564,7 +6701,7 @@ function RolesTab({ project, toast, dirtyRef }) {
     if (rest.length) out.push(html`<div class="rt-grp" key="other">Other</div>`, ...rest.map((x) => roleBlock(x, action(x))));
     return out;
   };
-  return html`<div class="roles-tab">
+  return html`<${PaneHead} scope=${scopeProject(project)} /><div class="roles-tab">
     <details class="rt-help"><summary>How this works</summary><ul>
       <li>A change applies to the <b>next start</b> of that role; running agents keep their model until restarted.</li>
       <li>Each role tries its steps in order: step 1 is its own model, the rest are fallbacks.</li>
@@ -6707,7 +6844,7 @@ function SkillsTab({ project, toast, dirtyRef }) {
       ${msg[x.role] && html`<div class="err">${msg[x.role]}</div>`}</div>`;
   };
   const grouped = () => listed.flatMap((g) => g.roles.length ? [html`<div class="rt-grp" key=${g.title}>${g.title}</div>`, ...g.roles.map(roleBlock)] : []);
-  return html`<div class="roles-tab">
+  return html`<${PaneHead} scope=${scopeProject(project)} /><div class="roles-tab">
     <details class="rt-help"><summary>How this works</summary><ul>
       <li>A change applies to the <b>next start</b> of that role; a running agent keeps the skills it started with until restarted.</li>
       <li><b>on</b> lists the skill with its description; <b>name-only</b> lists only its name (the agent can still use it); <b>off</b> hides it.</li>

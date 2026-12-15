@@ -16,6 +16,7 @@ const LIMITS = [
   row("Review", "review_model", "who reviews", "opus"),
   row("Review", "review_rounds", "how many rounds", "3"),
   row("Machine", "restart_rss_gb", "memory before a restart", "4", { source: "env", env: "DS_RESTART_RSS" }),
+  row("Machine", "builder_host_brake", "[host] hold new builders when the machine is loaded", "off", { host: true, env: "DS_LIMIT_BUILDER_HOST_BRAKE" }),
 ];
 const GROUPS = ["Context & compaction", "Review", "Machine"];
 
@@ -44,7 +45,7 @@ async function start(extra: any = {}, width = 1280) {
   // A key pressed where focus is.
   const key = async (el: any, k: string) => { el.focus?.(); el.dispatchEvent(new w.KeyboardEvent("keydown", { key: k, bubbles: true })); await tick(); };
   const view = () => [...doc.querySelectorAll("#settings .set-results section")].map((d: any) => ({
-    head: d.querySelector(".set-h").textContent, keys: [...d.querySelectorAll("tbody tr code:first-child")].map((c: any) => c.textContent),
+    head: d.querySelector(".set-h").textContent, keys: [...d.querySelectorAll(".srow")].map((r: any) => r.getAttribute("data-key")),
   }));
   const links = () => [...doc.querySelectorAll("#settings .set-names a")].map((a: any) => a.getAttribute("href"));
   const tab = (name: string) => click(() => [...doc.querySelectorAll(".set-tab")].find((b: any) => b.textContent === name));
@@ -77,10 +78,21 @@ run("a key typed on another section shows its row there; it is edited and saved 
   await p.tab("Context & compaction");
   await p.type("review_rounds");
   expect(p.view()).toEqual([{ head: "Review · 1 of 2 match", keys: ["review_rounds"] }]);
-  await p.setValue(p.doc.querySelector("#settings .set-results tbody input"), "5");
+  await p.setValue(p.doc.querySelector("#settings .set-results .srow-ctl input"), "5");
   expect(p.doc.querySelector("#settings .set-bar-n")!.textContent).toBe("1 unsaved change");
   await p.click(p.doc.querySelector("#settings .set-save"));
   expect(p.posts).toEqual([{ url: "api/limits", body: { project: "p", key: "review_rounds", value: "5" } }]);
+});
+
+// A host key is found too, last, read-only, with its badge and a link to the Host tab that edits it.
+run("a host key comes after the project rows, read-only, and links to its Host tab", async (p) => {
+  await p.type("machine");
+  expect(p.view()).toEqual([{ head: "Machine · 1 of 1 match", keys: ["restart_rss_gb"] }, { head: "Host (every project) · 1 match", keys: ["builder_host_brake"] }]);
+  const host = p.doc.querySelector('#settings .set-hosthits .srow[data-key="builder_host_brake"]') as any;
+  expect([host.dataset.scope, host.querySelector(".srow-scope").textContent, host.querySelector("input, select")]).toEqual(["host", "Host · every project", null]);
+  expect(host.querySelector(".srow-mean").textContent).toBe("hold new builders when the machine is loaded");
+  const link = host.querySelector(".srow-ctl a");
+  expect([link.getAttribute("href"), link.textContent]).toEqual(["#settings/host-machine", "Change in Machine › Host"]);
 });
 
 run("a section's name links to it, and picking one clears the word", async (p) => {
@@ -107,7 +119,7 @@ run("no match says so, and ✕ clears and focuses the box", async (p) => {
 
 run("/ focuses the box, except from a field", async (p) => {
   await p.tab("Review");
-  const field = p.doc.querySelector("#settings table.lim input") as any;
+  const field = p.doc.querySelector("#settings .srow-ctl input") as any;
   await p.key(field, "/");
   await tick();
   expect(p.doc.activeElement).toBe(field);
