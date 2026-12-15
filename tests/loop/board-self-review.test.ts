@@ -60,8 +60,10 @@ test("starting, then an open round: the button is disabled and names it, with a 
   expect(o.r.errors).toEqual([]);
 });
 
-const weekly = [["review_time", "off", "off or HH:MM (24h), e.g. 08:30"], ["review_days", "mon", "daily, mon-fri, or mon,wed,fri"]]
-  .map(([key, value, hint]) => ({ group: "Self-review", key, value, hint, comment: "", allowed: null, source: "default", env: "" }));
+const WEEK = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+const weekly: Record<string, unknown>[] = [["review_time", "off", "off or HH:MM (24h), e.g. 08:30"], ["review_days", "mon", "daily, mon-fri, or mon,wed,fri"]]
+  .map(([key, value, hint]) => ({ group: "Self-review", key, value, hint, comment: "", allowed: null, source: "default", env: "",
+    ...(key === "review_days" ? { multi: WEEK, week: true, ticked: ["mon"] } : {}) }));
 
 test("on: the weekly card's time and days are edited in the row and saved; off: not shown", async () => {
   const off = await settings({ kind: "project", on: false }, undefined, weekly);
@@ -71,15 +73,29 @@ test("on: the weekly card's time and days are edited in the row and saved; off: 
   expect(keys(p.doc)).toEqual(["self_review"]);
   expect(p.el('.srow.block[data-key="self_review"] .self-review')).not.toBeNull();   // the card spans the row's width
   expect(p.el(".self-review .sr-next").textContent).toBe("no weekly card");
-  for (const [key, value] of [["review_time", "08:30"], ["review_days", "mon,thu"], ["review_days", "mon"]]) {
-    const input = p.el(`.self-review input[aria-label="${key}"]`);
-    expect(input.type).toBe("text");
-    input.value = value; input.dispatchEvent(new p.w.Event("input", { bubbles: true })); await tick();
-    input.dispatchEvent(new p.w.KeyboardEvent("keydown", { key: "Enter", bubbles: true })); await tick();
-  }
-  expect(p.posts.map((x) => x.body)).toEqual([{ project: "p", key: "review_time", value: "08:30" }, { project: "p", key: "review_days", value: "mon,thu" }, { project: "p", key: "review_days", value: "mon" }]);
+  const input = p.el(`.self-review input[aria-label="review_time"]`);
+  expect(input.type).toBe("text");
+  input.value = "08:30"; input.dispatchEvent(new p.w.Event("input", { bubbles: true })); await tick();
+  input.dispatchEvent(new p.w.KeyboardEvent("keydown", { key: "Enter", bubbles: true })); await tick();
+  // The days are the shared chips; the Save bar saves them.
+  const days = () => [...p.doc.querySelectorAll('#settings .self-review .set-chips[aria-label="review_days"] .chip')] as any[];
+  expect(days().map((d) => d.getAttribute("aria-pressed"))).toEqual(["true", "false", "false", "false", "false", "false", "false"]);
+  await p.click(days()[3]);
+  await p.click([...p.doc.querySelectorAll("#settings button")].find((b: any) => /^Save/.test(b.textContent)));
+  expect(p.posts.map((x) => x.body)).toEqual([{ project: "p", key: "review_time", value: "08:30" }, { project: "p", key: "review_days", value: "mon,thu" }]);
   const next = await settings({ kind: "project", on: true, next: Math.floor(Date.now() / 1000) + 86_400 }, undefined, weekly);
   expect(next.el(".self-review .sr-next").textContent).toStartWith("next weekly card ");
+  expect(p.r.errors).toEqual([]);
+});
+
+test("on: each weekly key has its own place and one status line", async () => {
+  const over = weekly.map((l) => (l.key === "review_time" ? { ...l, value: "08:30", source: "override" } : l));
+  const p = await settings({ kind: "project", on: true }, undefined, over);
+  const keys_ = [...p.doc.querySelectorAll("#settings .self-review .sr-key")] as any[];
+  expect(keys_.map((k) => k.querySelector(".srow-key").textContent)).toEqual(["review_time", "review_days"]);
+  expect(keys_.map((k) => k.querySelectorAll(".srow-status").length)).toEqual([1, 0]);
+  expect(keys_[0].classList.contains("over")).toBe(true);
+  expect(keys_[0].textContent.split("override").length - 1).toBe(1);   // said once, not again beside the status line
   expect(p.r.errors).toEqual([]);
 });
 
