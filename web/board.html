@@ -2336,7 +2336,8 @@ document.addEventListener("click", (e) => {
 // sessionStorage and the tab opens the terminal page, which reads and deletes it and puts it at the prompt without
 // running it (web/terminal-handoff.js). The text never travels in an address or a request. Over 8 KB: nothing is
 // stored and the button says to use Copy (the terminal page checks again).
-const TERM_LABEL = "Put in the terminal (not run)", TERM_KEY = "ds-term-handoff", TERM_MAX = 8192;
+const TERM_LABEL = "Put in the terminal (not run)", TERM_KEY = "ds-term-handoff", TERM_MAX = 8192, TERM_RETURN = "ds-term-return";
+let chatNow = null;   // the board's open chat ({project, topic, wt, label}), kept by the App for the Terminal button's return
 document.addEventListener("click", (e) => {
   const b = e.target && e.target.closest && e.target.closest(".md-code-term");
   if (!b) return;
@@ -2351,6 +2352,8 @@ document.addEventListener("click", (e) => {
   };
   if (new Blob([text]).size > TERM_MAX) return refuse("Too long for Terminal — use Copy");
   try { sessionStorage.setItem(TERM_KEY, text); } catch (err) { return refuse("Terminal can't take it here — use Copy"); }
+  // From inside the chat: the terminal page's × returns here and the board reopens this chat (TERM_RETURN, App).
+  try { if (b.closest(".chat-modal") && chatNow) sessionStorage.setItem(TERM_RETURN, JSON.stringify(chatNow)); else sessionStorage.removeItem(TERM_RETURN); } catch (err) { /* storage blocked: no return */ }
   location.assign("terminal");
 }, true);
 // Markdown for plans, questions and the chat's member replies: markdown-it (mdEngine). The source is raw and may
@@ -6975,6 +6978,19 @@ function App() {
   const startLifted = lifted.proposed || lifted.ask;   // a proposal's Start dialog opened from a lifted answer overlay lies over the chat too
   const openChat = (c) => { chatN.current += 1; setLifted({}); setChat({ ...c, n: chatN.current }); };
   const closeChat = () => { setChat(null); bumpSeen((n) => n + 1); };
+  // The terminal page's × comes back here: a chat that sent the tab there (TERM_RETURN) reopens once. The key is deleted on
+  // read, and on a page restored from the back/forward cache (pageshow persisted: the chat is still as it was).
+  chatNow = chat ? { project: chat.project, topic: chat.topic, wt: chat.wt, label: chat.label } : null;
+  useEffect(() => {
+    const drop = () => { try { sessionStorage.removeItem(TERM_RETURN); } catch (e) {} };
+    let back = null;
+    try { back = JSON.parse(sessionStorage.getItem(TERM_RETURN) || "null"); } catch (e) {}
+    drop();
+    if (back && typeof back.project === "string" && typeof back.topic === "string" && typeof back.wt === "string") openChat({ project: back.project, topic: back.topic, wt: back.wt, label: typeof back.label === "string" ? back.label : "" });
+    const show = (e) => { if (e.persisted) drop(); };
+    addEventListener("pageshow", show);
+    return () => removeEventListener("pageshow", show);
+  }, []);
   // Opened from a squad row's 💬 (`focus`): the keyboard goes to the panel's input, not behind the modal.
   useEffect(() => { const el = chat && chat.focus && document.querySelector(".chat-modal .chat-in"); if (el) el.focus(); }, [chat]);
   // agent-question-inbox U2: `#questions[?state=&project=&squad=]` is the overview; the chip counts answers not seen yet.
