@@ -6,9 +6,9 @@ import { open, type Row, type Store } from "../loop/core/store.ts";
 import { parse, print } from "../loop/core/cli.ts";
 import { dsLabel } from "../lib/shared";
 import { toplevel } from "../loop/squad/exposed.ts";
-import { ack, inbox, line, receiverWt, reply, roleName, senderAt, sendMessage, splitRole, waitingFor, waitingLines, type Addr, type Message, type Sender } from "../loop/messages/messages.ts";
+import { ack, inbox, line, readAndAck, receiverWt, reply, roleName, senderAt, sendMessage, splitRole, waitingFor, waitingLines, type Addr, type Message, type Sender } from "../loop/messages/messages.ts";
 
-export const help = "send <squad> <role[-suffix]> <subject> <body> [--needs-reply] | inbox [--all] | ack <id>…|--all | reply <id> <body|--body-file <path|->> | show <id> [--json] [--project <label>] [--as <squad>/<role>] — role-to-role messages kept in loop.db";
+export const help = "send <squad> <role[-suffix]> <subject> <body> [--needs-reply] | inbox [--all] [--ack] | ack <id>…|--all | reply <id> <body|--body-file <path|->> | show <id> [--json] [--project <label>] [--as <squad>/<role>] — role-to-role messages kept in loop.db";
 
 const USAGE = `usage: ds msg ${help}`;
 
@@ -48,7 +48,7 @@ export async function run(args: string[]): Promise<number> {
   const usage = (why: string) => { console.error(`ds msg: ${why}\n${USAGE}`); return 2; };
   const [sub, ...rest] = args;
   let p: ReturnType<typeof parse>;
-  try { p = parse(rest, ["project", "as", "key", "body-file"], ["all", "json", "needs-reply"]); } catch (e) { return usage((e as Error).message); }
+  try { p = parse(rest, ["project", "as", "key", "body-file"], ["all", "json", "needs-reply", "ack"]); } catch (e) { return usage((e as Error).message); }
   const { pos, opt, flag } = p;
   const s = open();
   try {
@@ -73,13 +73,22 @@ export async function run(args: string[]): Promise<number> {
     const who = me(s, opt);
     if ("error" in who) return usage(who.error);
     if (sub === "inbox") {
-      const ms = inbox(s, who, { all: flag.has("all") });
-      const wait = waitingFor(s, who); // the questions the board counts as waiting for this member
-      if (flag.has("json")) { print(ms); return 0; }
-      if (!ms.length) console.log(`no ${flag.has("all") ? "" : "unread "}messages for ${who.squad}/${roleName(who.role, who.suffix)}`);
-      for (const m of ms) console.log(text(m));
-      if (ms.length && !flag.has("all")) console.log(`ack each once handled: ds msg ack ${ms.map((m) => m.id).join(" ")}`);
-      for (const l of waitingLines(wait)) console.log(l);
+      const all = flag.has("all"), json = flag.has("json");
+      const show = (ms: Message[]) => {
+        if (json) { print(ms); return; }
+        if (!ms.length) console.log(`no ${all ? "" : "unread "}messages for ${who.squad}/${roleName(who.role, who.suffix)}`);
+        for (const m of ms) console.log(text(m));
+      };
+      if (flag.has("ack")) {
+        // --ack marks read exactly the rows it printed; a row that lands meanwhile stays unread (readAndAck).
+        const { acked } = readAndAck(s, who, show, { all });
+        if (!json && acked.length) console.log(`marked read: ${acked.join(" ")} (ds msg reply <id> "<answer>" still answers one)`);
+      } else {
+        const ms = inbox(s, who, { all });
+        show(ms);
+        if (!json && ms.length && !all) console.log(`ack each once handled: ds msg ack ${ms.map((m) => m.id).join(" ")}`);
+      }
+      if (!json) for (const l of waitingLines(waitingFor(s, who))) console.log(l); // the questions the board counts as waiting for this member
       return 0;
     }
     if (sub === "ack") {
