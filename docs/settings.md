@@ -299,6 +299,7 @@ Review thresholds apply when a Builder runs `bin/review/review-unit.sh`:
 | `review_block_severity` | `P1` | `P0`, `P1`, `P2`, `P3`; findings at or above this severity block |
 | `review_block_severity_risky` | `P2` | Same values; threshold for a finding on a matching risky path |
 | `review_risk_paths` | `-` | Comma-separated shell globs on repo-relative file paths; `-` means none. A delta re-review touching one runs full |
+| `herdr_sound` | `on` | `on`, `off`; per project, on the Notifications page. `off` = the herdr attach command `ds up` and `ds team` print starts with `HERDR_DISABLE_SOUND=1`, so that client plays no sound; it applies the next time you attach with the printed command. The board's own desktop-notification switch (Off / Silent / On) is kept in the browser, and Orca's sound switch is in Orca → Settings → Notifications |
 | `feedback` | `off` | `off`, `on`; `on` = the Studio drafts GitHub issues from the project's ds-feedback notes; you post each draft yourself |
 | `feedback_repo` | `-` | `owner/name` of the repo the issues are filed in; `-` = the dev-studio checkout's origin. Set with `ds config` or the environment only |
 | `feedback_draft_batch` | `20` | 1-100: notes the drafter reads per pass |
@@ -585,7 +586,6 @@ The following settings belonged to the sweep removed in U19, or to the shell scr
 
 | Variable | Former behaviour | Former default |
 |---|---|---|
-| `DS_NOTIFY_CMD` | Command run with the alert text when the sweep pings you (e.g. `ntfy publish mytopic`); unset = board only | unset |
 | `DS_SWEEP_POKE_TEXT` | The wake-up text poked into a quiet agent's terminal | `dev-studio sweep: you went quiet…` (former default; current text in `bin/loop/reconcilers/liveness.ts`) |
 | `DS_SWEEP_ACCOUNTS_FG` | `1` = refresh accounts in the foreground (for debugging) | 0 |
 | `DS_SWEEP_LIMIT_POKE_MIN` | Minutes between loop pokes to an agent sitting on a usage limit | 15 |

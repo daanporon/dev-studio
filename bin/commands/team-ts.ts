@@ -4,6 +4,7 @@ import { basename, join } from "node:path";
 import { ROOT, dsLabel, chomp, readJson, globJson, backendPath, hostBackendPath, run as runCmd, stateRoot, writeOut, writeErr } from "../lib/shared";
 import { contractHere, contractStates, isLocalWt, isSideWt, projectOffOrca, sideHostNames, squadContract } from "../lib/contract-roles.ts";
 import { attachLine } from "../lib/attach-line.ts";
+import { herdrSoundOf } from "../lib/herdr-sound.ts";
 
 export const help = `<project> [--topic <slug>] [--switch <label>|--reap] — print a squad's roster, jump to a role's terminal, or reap stale terminals (team.sh)`;
 
@@ -87,7 +88,7 @@ async function main(argv: string[]): Promise<number> {
     if (isLocalWt(wid)) {
       // Off Orca: the member's own backend has no focus or terminal-switch, so print how to reach it (U58).
       const b = squadContract(stateRoot(), LABEL, topic) ?? "its backend";
-      out(`team: '${SWITCH}' runs on ${b}${tok ? "" : " (no live terminal seen)"}; reach it with:\n  ${attachLine(b, LABEL, stateRoot(), tok, wid.slice("local::".length))}\n`);
+      out(`team: '${SWITCH}' runs on ${b}${tok ? "" : " (no live terminal seen)"}; reach it with:\n  ${attachLine(b, LABEL, stateRoot(), tok, wid.slice("local::".length), herdrSoundOf(LABEL))}\n`);
       return 0;
     }
     if (!tok) {
