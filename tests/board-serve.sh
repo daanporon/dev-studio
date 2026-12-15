@@ -138,7 +138,7 @@ eq "serve: no other web/ file is served" "$(curl -s -o /dev/null -w '%{http_code
 # The web terminal's routes (plan U4), with web_terminal at its default (off): the page is served under its own policy,
 # the status says off and the socket is refused before any holder starts.
 eq "serve: the terminal page is 200 html" "$(curl -s -D "$TMP/term.hdr" -o /dev/null -w '%{http_code} %{content_type}' "http://127.0.0.1:$PORT/terminal")" "200 text/html; charset=utf-8"
-has "serve: the terminal page has frame-ancestors 'none'" "$(grep -i '^content-security-policy:' "$TMP/term.hdr")" "frame-ancestors 'none'"
+has "serve: the terminal page may be framed only by the board's origin" "$(grep -i '^content-security-policy:' "$TMP/term.hdr")" "frame-ancestors 'self'"
 has "serve: the terminal page's socket is on this Host" "$(grep -i '^content-security-policy:' "$TMP/term.hdr")" "connect-src 'self' ws://127.0.0.1:$PORT wss://127.0.0.1:$PORT"
 eq "serve: terminal.js and terminal.css are 200" "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/terminal.js") $(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/terminal.css")" "200 200"
 eq "serve: the terminal status says off" "$(curl -s "http://127.0.0.1:$PORT/api/terminal/status")" '{"on":false}'
@@ -1804,6 +1804,8 @@ eq "page: a saved page is 200"          "$(pg "$PG/$LBL/pages/pgt/rescued/b/.lav
 has "page: its body"                    "$(cat "$TMP/pg.out")" "saved"
 eq "page: its relative css is 200"      "$(pg "$PG/$LBL/pages/pgt/rescued/b/.lavish/s.css")" "200"
 H="$(curl -s -D - -o /dev/null "$PG/$LBL/pages/pgt/rescued/b/.lavish/plan.html" | tr -d '\r' | tr '[:upper:]' '[:lower:]')"
+# The sandbox also keeps an agent's page out of the board's origin, so it can neither frame the terminal nor open its
+# socket (the terminal page allows frame-ancestors 'self'): never drop it.
 has "page: sandboxed, scripts only"     "$H" "content-security-policy: sandbox allow-scripts"
 has "page: nosniff"                     "$H" "x-content-type-options: nosniff"
 has "page: html content type"           "$H" "content-type: text/html"

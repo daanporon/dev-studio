@@ -68,6 +68,15 @@ if (typeof module === "object" && module && module.exports) module.exports = dsT
   try { fit.fit(); } catch (e) { /* not laid out yet */ }
 
   var ws = null, attached = false, takeover = false, final = null, tries = 0, retry = null, pinger = null, pongWait = null;
+  var device = "", running = false, idleS = 0;   // from the status call and the attach, for the chat's panel (dsTermEmbed.state)
+
+  // Framed by a page of this origin, the full-screen chat (KTD17): the header is hidden (the chat draws its own) and the
+  // chat calls dsTermEmbed directly (KTD18), no messages. A parent of another origin throws on .location.origin: not embedded.
+  var host = null;
+  try { if (window.top !== window && window.parent.location.origin === location.origin) host = window.parent; } catch (e) { /* another origin */ }
+  if (host) document.documentElement.classList.add("embedded");
+  // Tell the chat something it shows changed (its panel, its header note).
+  function changed() { try { if (host && typeof host.dsTermChanged === "function") host.dsTermChanged(); } catch (e) { /* the chat is gone */ } }
 
   var stored = {
     get: function () { try { return sessionStorage.getItem(ATTACH_KEY); } catch (e) { return null; } },
@@ -77,11 +86,12 @@ if (typeof module === "object" && module && module.exports) module.exports = dsT
   var wsUrl = function (start) { return (location.protocol === "https:" ? "wss:" : "ws:") + "//" + location.host + "/api/terminal/ws" + (start ? "?start=1" : ""); };
   var isOpen = function (w) { return !!w && w.readyState === WebSocket.OPEN; };
 
-  function say(text) { $("state").textContent = text || ""; }
+  function say(text) { $("state").textContent = text || ""; changed(); }
   function strip(text) {
     $("strip").textContent = text || "";
     $("strip").hidden = !text;
     $("term").classList.toggle("grey", !!text);
+    changed();
   }
   // A state the page stays in until the operator acts: the text, and the button that leaves it.
   function panel(text, button, onClick, code) {
@@ -96,8 +106,9 @@ if (typeof module === "object" && module && module.exports) module.exports = dsT
     b.textContent = button || "";
     b.onclick = onClick || null;
     $("panel").hidden = false;
+    changed();
   }
-  function clearPanel() { final = null; $("panel").hidden = true; }
+  function clearPanel() { final = null; $("panel").hidden = true; changed(); }
 
   function stopPing() { clearInterval(pinger); clearTimeout(pongWait); pinger = null; pongWait = null; }
   function startPing() {
@@ -143,6 +154,8 @@ if (typeof module === "object" && module && module.exports) module.exports = dsT
       if (st && !st.on) return off();
       if (st && st.access && !st.access.ok) return refused(st.access.reason);
       if (!st) return later();
+      device = st.access && st.access.device || ""; running = !!st.session; idleS = st.idle_s || 0;
+      changed();
       if (start && !st.session) strip("Starting…");
       var w = ws = new WebSocket(wsUrl(start));
       w.binaryType = "arraybuffer";
@@ -164,7 +177,7 @@ if (typeof module === "object" && module && module.exports) module.exports = dsT
       if (m.v !== PROTOCOL) return older();
       stored.set(m.id);
       var took = takeover;
-      attached = true; takeover = false; tries = 0;
+      attached = true; running = true; takeover = false; tries = 0;
       term.reset();   // the ring follows: the whole screen is replayed
       strip(null);
       say("");
@@ -207,16 +220,17 @@ if (typeof module === "object" && module && module.exports) module.exports = dsT
   }
 
   function kicked() { drop(); panel("Opened elsewhere: another tab or device has this session now.", "Use here", function () { connect(true); }); }
-  function ended(why) { drop(); stored.drop(); panel(("Session ended. " + (why || "")).trim(), "Start", function () { connect(true); }); }
-  function off() { drop(); panel("The terminal is off. Turn it on from a shell on the server:", "Try again", function () { connect(false); }, OFF_CMD); }
+  function ended(why) { drop(); stored.drop(); running = false; panel(("Session ended. " + (why || "")).trim(), "Start", function () { connect(true); }); }
+  function off() { drop(); running = false; panel("The terminal is off. Turn it on from a shell on the server:", "Try again", function () { connect(false); }, OFF_CMD); }
   function refused(reason) { drop(); panel(REASONS[reason] || "This device may not open the terminal (" + reason + ").", "Try again", function () { connect(false); }); }
   function older() { attached = false; stopPing(); panel("The running session is from another version of dev-studio than this page. End it to start a new one.", null); }
 
   // End (any connection may send it): over the open socket, else over a short one that only says end. That one's
   // close says whether the session ended (1000, 1001 while it ends, 4404 none left); any other close (refused, the
   // board restarting, no network) leaves the session running, and the page says so.
-  function end() {
-    if (!confirm("End the session? The shell and what runs in its foreground stop; jobs started with nohup keep running.")) return;
+  var END_ASK = "End the session? The shell and what runs in its foreground stop; jobs started with nohup keep running.";
+  function end(asked) {
+    if (asked !== true && !confirm(END_ASK)) return;   // the chat asks in its own click first (KTD19)
     if (isOpen(ws)) { ws.send(JSON.stringify({ t: "end" })); return; }
     var w = new WebSocket(wsUrl(false));
     w.onopen = function () { w.send(JSON.stringify({ t: "end" })); };
@@ -363,7 +377,7 @@ if (typeof module === "object" && module && module.exports) module.exports = dsT
     if (same) history.back(); else location.assign("./");
   });
   $("copy").addEventListener("click", copySelection);
-  $("end").addEventListener("click", end);
+  $("end").addEventListener("click", function () { end(false); });
 
   // "From the board" (KTD15). The cleaned text shows whole first. While the box waits, every attach that is a take-over
   // (this page's first, Start, Use here) opens a 3 s window: once xterm has parsed the output so far (the replay
@@ -381,6 +395,7 @@ if (typeof module === "object" && module && module.exports) module.exports = dsT
   function renderHand() {
     $("hand").hidden = !hand;
     scheduleFit();
+    changed();
     if (!hand) return;
     var ins = $("hand-insert"), note = "";
     if (hand.long) {
@@ -451,6 +466,25 @@ if (typeof module === "object" && module && module.exports) module.exports = dsT
   }
   $("hand-insert").addEventListener("click", insertLine);
   $("hand-discard").addEventListener("click", closeHand);
+
+  // What the full-screen chat calls (KTD18, KTD19, KTD22). take(): a code block's Terminal button stored a block while
+  // this frame was showing; it goes through the same box and rules as on load and never sends a paste itself.
+  window.dsTermEmbed = {
+    endAsk: END_ASK,
+    selection: function () { return term.hasSelection() ? term.getSelection() : ""; },
+    end: function () { end(true); },
+    take: function () {
+      var raw = null;
+      try { if (H) raw = H.take(sessionStorage); } catch (e) { /* storage blocked */ }
+      if (raw == null || raw === "") return;
+      if (hand) closeHand();
+      showHand(raw);
+      if (attached) armAuto(); else connect(true);   // a handoff is a take-over, as on load
+    },
+    state: function () {
+      return { device: device, running: running, attached: attached, kicked: final === "Use here", hand: !!hand, idle_s: idleS, note: $("state").textContent };
+    }
+  };
 
   showHand(handed);
   viewport();
