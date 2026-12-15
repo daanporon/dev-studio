@@ -248,9 +248,10 @@ export function proofChecks(rev: Rev): boolean {
   rev.repaired = [];
   const found = rev.foundRunDir ?? "";
   const foundMeta = found ? `${found}/metadata.json` : "";
-  // U250: what review-unit already knows from the folder it found is taken from there, not demanded.
+  // U250: what review-unit already knows from the folder it found is taken from there, not demanded;
+  // a scope head_sha the reviewer wrote wrong is replaced by the folder's metadata id when that one matches HEAD.
   let scopeSha = str(rev.out, "scope", "head_sha");
-  if (!scopeSha && found) {
+  if (found && !shaMatches(rev, scopeSha)) {
     const ms = str(foundMeta, "head_sha");
     if (shaMatches(rev, ms)) { scopeSha = ms; rev.repaired.push("scope.head_sha"); }
   }
