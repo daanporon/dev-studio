@@ -87,9 +87,10 @@ function taskNotice(text: string): string {
 // (CHAT_PREFIX, stored without it) `from: "operator"`, a typed one also `via: "terminal"`.
 export function textTurn(role: Turn["role"], text: string, at: number | null): Turn | null {
   let t = text.trim();
-  // A multi-line board chat (U19) is pasted whole, so the harness may store it wrapped as a paste.
+  // A multi-line board chat (U19) or loop poke (a message poke with its text, reduce-token-spend U1) is pasted
+  // whole, so the harness may store it wrapped as a paste: unwrapped, it is the operator's board line or a machine line.
   const board = role === "user" ? PASTED.exec(t) : null;
-  if (board && board[1].trim().startsWith(CHAT_PREFIX)) t = board[1].trim();
+  if (board && (board[1].trim().startsWith(CHAT_PREFIX) || /^\s*dev-studio\b/i.test(board[1]))) t = board[1].trim();
   const src = role === "user" ? userSource(t) : null;
   let images: (string | null)[] | undefined, files: (string | null)[] | undefined;
   if (src === "operator-board") {
