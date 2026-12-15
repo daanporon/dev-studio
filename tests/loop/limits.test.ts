@@ -1736,6 +1736,32 @@ describe("limit-chat U1: carry on when a usage limit ends, not when it starts", 
     expect(told(s, LEAD, T + 3760)).toEqual([]);
   });
 
+  test("an expired dialog dismissed after its old reset still gets its carry-on; a turn after the close does not", async () => {
+    const s = imported(), tail = "  ⎿  Claude usage limit reached. Try again later.\nWhat do you want to do?\n1. Stop and wait\n2. Wait here";
+    full(s);
+    worker(s, LEAD, "working", { tail, out: T - 60 });
+    live(s, LEAD, "working");
+    await reconcile(s, picker(SAME));
+    worker(s, LEAD, "working", { tail, out: T - 60 });
+    await reconcile(s, picker(SAME), T + 3600);
+    expect(episode(s, LEAD, "limited")!.state).toBe("expired");
+    // The dialog is dismissed at T+3650 (its transcript line), and the loop sees it gone at T+3700.
+    await ends(s, LEAD, T + 3700, { out: T + 3650 });
+    expect(episode(s, LEAD, "limited")!.state).toBe("closed");
+    expect(Number(episode(s, LEAD, "limited")!.ended_at)).toBeLessThan(T + 3650);
+    expect(told(s, LEAD, T + 3700)).toHaveLength(1);
+    const t = imported();
+    full(t);
+    worker(t, LEAD, "working", { tail, out: T - 60 });
+    live(t, LEAD, "working");
+    await reconcile(t, picker(SAME));
+    worker(t, LEAD, "working", { tail, out: T - 60 });
+    await reconcile(t, picker(SAME), T + 3600);
+    await ends(t, LEAD, T + 3700, { out: T + 3650 });
+    worker(t, LEAD, "idle", { out: T + 3720 });
+    expect(told(t, LEAD, T + 3730)).toEqual([]);
+  });
+
   test("a limit that ended over an hour ago gets no carry-on", async () => {
     const s = imported();
     full(s);

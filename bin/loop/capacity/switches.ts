@@ -156,7 +156,10 @@ function carryOnKey(store: Store, m: Row, w: Worker, now: number): string | null
   if (now - Math.max(end, Number(ep.observed_at ?? 0)) > CARRY_ON_S) return null;
   if (!SCREEN_KINDS.has(episodeKind(store, project, wt, ep) ?? "")) return null;
   if (procStart(m, w) >= start) return null;
-  if (w.lastOutput !== null && w.lastOutput > end) return null;
+  // A closed episode's end is when the loop saw it go: an expired dialog keeps its old reset as
+  // ended_at, and dismissing it writes output between the two that is no new turn.
+  const seen = ep.state === "closed" ? Math.max(end, Number(ep.observed_at ?? 0)) : end;
+  if (w.lastOutput !== null && w.lastOutput > seen) return null;
   const wait = store.get("episodes", { project, subject: wt, kind: "limit-wait" });
   if (wait && String(wait.episode_key ?? "").startsWith(`${String(ep.episode_key)}|`) && Number(wait.started_at ?? 0) >= start
     && (wait.state === "waiting" || toldAlready(store, project, wt, String(wait.episode_key), "limit-wait"))) return null;
