@@ -339,6 +339,23 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   { name: "settings-group", strict: true, open: openSection("PRs & merging") },
   // The longest titles with a count, and the per-host rows (U5).
   { name: "settings-group-agents", strict: true, open: openSection("Agents & nudges") },
+  // The afk_working_hours row of Agents & nudges: the form has the row's width (all seven day buttons, From/To and Save hours
+  // inside it, on screen) and each time input shows its whole text (no clipped AM/PM), at desktop and phone width.
+  { name: "settings-hours-row", strict: true, open: async (p) => {
+    if (!(await openSection("Agents & nudges")(p))) return false;
+    await p.waitForSelector("#settings .afk-hours", { timeout: 5000 }).catch(() => {});
+    return p.evaluate(() => {
+      const f = document.querySelector("#settings .afk-hours") as HTMLElement | null;
+      if (!f) return false;
+      f.scrollIntoView();
+      const r = f.getBoundingClientRect(), days = [...f.querySelectorAll(".afk-hours-day")] as HTMLElement[];
+      const inside = (e: Element) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.left >= r.left - 1 && b.right <= r.right + 1 && b.right <= innerWidth + 1; };
+      const times = [...f.querySelectorAll("input[type=time]")] as HTMLInputElement[];
+      return days.length === 7 && days.every(inside) && !!f.querySelector(".afk-hours-save") && inside(f.querySelector(".afk-hours-save")!)
+        && times.length === 2 && times.every((t) => inside(t) && t.scrollWidth <= t.clientWidth + 1 && t.getBoundingClientRect().width >= 120)
+        && (innerWidth < 900 || r.width >= 500);
+    });
+  } },
   { name: "settings-group-machine", strict: true, open: openSection("Board & machine") },
   // The weekday checkboxes of briefing_days.
   { name: "settings-group-brief", strict: true, open: openSection("Morning brief") },
