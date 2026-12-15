@@ -97,6 +97,20 @@ run bash -c 'echo "error: huge"; for i in $(seq 1 300); do printf "%0500d\n" "$i
 has "huge: named" "error: huge"
 under "huge"
 
+# A long output before the panic: the panic is what stays.
+run bash -c 'echo "        FAIL [ 0.1s] (1/1) demo noisy"; echo "  stdout ───"; for i in $(seq 1 60); do echo "    noise $i"; done
+  echo "  stderr ───"; echo "    panicked at src/lib.rs:8:60:"; echo "      left: 4"; echo "     right: 5"
+  for i in $(seq 1 8); do echo "after $i"; done; exit 100'
+has "noisy: the test is named" "demo noisy"
+has "noisy: the panic" "panicked at src/lib.rs:8:60:"
+has "noisy: the values" "right: 5"
+has "noisy: the cut is said" "more lines in the log"
+# The same for wide lines, where bytes run out before lines do.
+run bash -c 'echo "error: wide"; for i in $(seq 1 30); do printf "%0200d\n" "$i"; done; echo "the assertion at the end"; echo; for i in $(seq 1 8); do echo "after $i"; done; exit 1'
+has "wide: named" "error: wide"
+has "wide: the end of the block" "the assertion at the end"
+under "wide"
+
 # Colour codes do not hide a failure.
 run bash -c 'printf "\033[31m  FAIL: red one\033[0m\n"; exit 1'
 has "colour" "failures (1):"

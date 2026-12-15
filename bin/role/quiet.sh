@@ -30,11 +30,19 @@ function cut(s, max) {
   return s "…"
 }
 # A block is one failure. kind: t = test failure, e = compiler or lint error, w = warning.
-function open_block(kind, key) { close_block(); cur = kind; curkey = key; body = ""; rows = 0 }
-function add(s) { if (rows < 40) body = body cut(s, 240) "\n"; rows++ }
-function close_block(   i) {
+function open_block(kind, key) { close_block(); cur = kind; curkey = key; rows = 0 }
+function add(s) { row[++rows] = cut(s, 240) }
+# The block within max bytes, cut in the middle: the first lines name the failure and the last
+# ones hold the assertion or the panic.
+function squeeze(max,   i, j, head, tail, used) {
+  used = 40   # the marker
+  for (i = 1; i <= rows && i <= 10 && used + length(row[i]) < max / 3; i++) { head = head row[i] "\n"; used += length(row[i]) + 1 }
+  for (j = rows; j >= i && rows - j < 28 && used + length(row[j]) < max; j--) { tail = row[j] "\n" tail; used += length(row[j]) + 1 }
+  return head (j >= i ? "  … " (j - i + 1) " more lines in the log\n" : "") tail
+}
+function close_block(   i, body) {
   if (cur == "") return
-  if (rows > 40) body = body "  … " (rows - 40) " more lines in the log\n"
+  body = squeeze(2200)
   # nextest names a failed test again after its summary: keep the fuller copy.
   if (curkey != "" && (curkey in seen)) { i = seen[curkey]; if (length(body) > length(text[i])) text[i] = body }
   else { n++; kinds[n] = cur; text[n] = body; if (curkey != "") seen[curkey] = n }
@@ -98,13 +106,10 @@ END {
     errors = 0; for (i = 1; i <= n; i++) if (kinds[i] != "w") errors++
     want = 0; for (i = 1; i <= n; i++) if (errors == 0 || kinds[i] != "w") pick[++want] = text[i]
     if (want > 0) {
-      room = 2400; shown = 0
+      room = 2400; shown = 0   # a single block is at most 2200, so the first one always fits
       for (i = 1; i <= want; i++) {
         b = pick[i]
-        if (length(out) + length(b) > room) {
-          if (shown > 0) continue
-          b = cut(b, room - 10) "\n"
-        }
+        if (length(out) + length(b) > room) continue
         out = out b; shown++
       }
       printf "failures (%d):\n%s", want, out
