@@ -5,7 +5,7 @@
 //   GET /terminal, /terminal.js, /terminal.css,  the page (web/terminal.*, web/terminal-handoff.js) under its own
 //       /terminal-handoff.js                     policy (KTD12); served to anyone who can open the board, it holds
 //                                                 nothing secret
-//   GET /api/terminal/status                     {on: false} or {on: true, access, session}: what the page says
+//   GET /api/terminal/status                     {on: false} or {on: true, access, session, idle_s}: what the page says
 //                                                 before it connects (why it cannot, or "Starting…")
 //   GET /api/terminal/ws[?start=1]               the socket, checked in this order after the board's Host allow-list:
 //                                                 same origin, setting, access (the peer from server.requestIP), then
@@ -21,7 +21,7 @@ import type { Server, ServerWebSocket, WebSocketHandler } from "bun";
 import { hostWord } from "../lib/host-settings.ts";
 import { openReadOnly, ROOT } from "../loop/core/store.ts";
 import { isProc, startUnit, systemdUp } from "../loop/fulfil/board.ts";
-import { answers, sessionLog, sessionSocket, termDir } from "../term/protocol.ts";
+import { answers, idleSeconds, sessionLog, sessionSocket, termDir } from "../term/protocol.ts";
 import type { TerminalAccess } from "./terminal-access.ts";
 
 export const TERMINAL_EVENTS = ["terminal_started", "terminal_opened", "terminal_closed", "terminal_ended", "terminal_refused"] as const;
@@ -56,12 +56,13 @@ export type TerminalDeps = {
 
 type Conn = { start: boolean; device: string; peer: string; up: WebSocket | null; queue: (string | Buffer)[]; opened: boolean; done: boolean };
 
-// The page's policy (KTD12): no inline script, scripts and xterm's stylesheet from unpkg only, the socket on this Host.
+// The page's policy (KTD12): no inline script, scripts and xterm's stylesheet from unpkg only, the socket on this Host;
+// framed only by a page of the board's own origin, the full-screen chat (KTD16: agent pages run sandboxed, opaque origin).
 function policy(host: string): string {
   return [
     "default-src 'none'", "script-src 'self' https://unpkg.com", "style-src 'self' 'unsafe-inline' https://unpkg.com",
     `connect-src 'self' ws://${host} wss://${host}`, "img-src 'self' data:", "font-src 'self' data:",
-    "frame-ancestors 'none'", "base-uri 'none'", "form-action 'none'",
+    "frame-ancestors 'self'", "base-uri 'none'", "form-action 'none'",
   ].join("; ");
 }
 const FILES: Record<string, [string, string]> = {
@@ -194,7 +195,7 @@ export function terminal(d: TerminalDeps) {
     if (path === "/api/terminal/status") {
       if (setting() !== "tailscale") return Response.json({ on: false }, { headers: { "Cache-Control": "no-store" } });
       const a = await d.access(server.requestIP(req)?.address ?? "");
-      return Response.json({ on: true, access: a.ok ? { ok: true, device: a.device } : { ok: false, reason: a.reason }, session: await answers(sock) }, { headers: { "Cache-Control": "no-store" } });
+      return Response.json({ on: true, access: a.ok ? { ok: true, device: a.device } : { ok: false, reason: a.reason }, session: await answers(sock), idle_s: idleSeconds() }, { headers: { "Cache-Control": "no-store" } });
     }
     if (path === "/api/terminal/ws") {
       if (!d.sameOrigin(req)) return say(403, "forbidden origin\n");

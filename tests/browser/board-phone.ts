@@ -114,6 +114,18 @@ const openCardLow: Open = async (p, base) => {
   await dock.click({ position: { x: b.width / 2, y: b.height - 4 } }); await p.waitForTimeout(500);
   return (await p.locator(".chat-dock.open").count()) > 0;
 };
+// usage-limit bar: the Thinker (the chat's first tab) reads as stopped at a usage limit that ends in 2 h 37 m.
+const openLimited: Open = async (p) => {
+  await p.route("**/board.json*", async (r: any) => {
+    const res = await r.fetch(), j = await res.json(), until = Math.floor(Date.now() / 1000) + 2 * 3600 + 37 * 60;
+    for (const s of j.squads ?? []) for (const m of s.members ?? []) m.limited = { line: "work@example.com at 100% of its 5-hour limit", since: until - 3600, switching: false, wait_until: until, wait_label: "resets", usage: true };
+    await r.fulfill({ response: res, json: j });
+  });
+  await p.reload(); await p.waitForTimeout(1500);
+  if (!(await openChat(p))) return false;
+  await p.waitForTimeout(800);
+  return (await p.locator(".chat .chat-limit").count()) > 0;
+};
 const openChatOf = (label: string): Open => async (p) => {
   if (!(await openChat(p))) return false;
   return click(p, `.chat-tab[title="${label}"]`);   // the title carries the full label; the shown one is cut at 14
@@ -196,7 +208,7 @@ const CHAT_CHECK = (want: string) => `((want) => { const q = (s) => document.que
   const card = q(".chat-card"), vis = (e) => e && e.getBoundingClientRect().width > 0;
   if (!card) bad.push("no .chat-card"); else {
     const kids = [...card.querySelectorAll("button:not(.chat-scrtog)")].map((b) => b.className.replace(/btn |chat-round /g, "").trim());
-    const okKids = want === "long" || want === "long-menu" || want === "working" || want === "menu" || want === "screen" || want === "question" || want === "send-now" ? ["chat-attach", "chat-stop", "chat-send pri"] : ["chat-attach", "chat-send pri"];
+    const okKids = want === "long" || want === "long-menu" || want === "working" || want === "limited" || want === "menu" || want === "screen" || want === "question" || want === "send-now" ? ["chat-attach", "chat-stop", "chat-send pri"] : ["chat-attach", "chat-send pri"];
     if (JSON.stringify(kids.map((k) => k.replace("pri chat-send", "chat-send pri"))) !== JSON.stringify(okKids)) bad.push("card buttons " + kids);
     const r = card.getBoundingClientRect(); if (r.height > 200) bad.push("card is " + Math.round(r.height) + " px tall");
     if (parseFloat(getComputedStyle(card).borderTopLeftRadius) < 16) bad.push("card radius");
@@ -206,6 +218,8 @@ const CHAT_CHECK = (want: string) => `((want) => { const q = (s) => document.que
   if (want === "screen") { const n = keys ? keys.querySelectorAll("button").length : 0; if (n !== 8) bad.push("Screen shows " + n + " keys, not Esc ↑ ↓ ⏎ ⇥ 1 2 3"); if (keys && card && keys.getBoundingClientRect().bottom > card.getBoundingClientRect().top + 1) bad.push("keys not above the card"); }
   else if (keys) bad.push("Chat shows a key row");
   if (want === "idle") { if (q(".chat-stop")) bad.push("idle shows ■"); if (q(".chat-dock")) bad.push("idle shows a question card"); }
+  if (want === "limited") { const b = q(".chat-limit"), r = b && b.getBoundingClientRect(), btn = b && b.querySelector("button"), x = btn && btn.getBoundingClientRect();
+    if (!b) bad.push("no usage-limit bar"); else { if (r.left < 0 || r.right > innerWidth + 0.5) bad.push("the limit bar sticks out: " + Math.round(r.left) + "→" + Math.round(r.right)); if (!/Usage limit/.test(b.textContent)) bad.push("the bar has no text"); if (!x || x.width < 32 || x.right > innerWidth) bad.push("Restart is not on screen"); if (card && r.bottom > card.getBoundingClientRect().top + 1) bad.push("the bar is not above the composer"); } }
   if (want === "working" && !(q(".chat-stop") && q(".chat-stop").closest(".chat-card"))) bad.push("working has no ■ in the card");
   if (want === "question") { const qv = q(".chat-q"); if (!qv) bad.push("no Question view"); else { for (const b of qv.querySelectorAll(".chat-qopt")) { const x = b.getBoundingClientRect(); if (x.height < 44) bad.push("choice " + Math.round(x.height) + " px tall"); } if (!qv.querySelector(".chat-qopt")) bad.push("no choices"); } if (!q(".chat-dock.open")) bad.push("the card is not open"); if (!(q(".chat-wrap") && q(".chat-wrap").getBoundingClientRect().height >= 100)) bad.push("no chat above the card"); if (keys) bad.push("Question shows a key row"); }
   if (want === "menu") { const b = q(".chat-dock.folded .chat-dline"); if (!b || !/▴/.test(b.textContent)) bad.push("no folded menu line"); else if (b.getBoundingClientRect().height > 70) bad.push("the folded line is " + Math.round(b.getBoundingClientRect().height) + " px tall"); }
@@ -224,7 +238,7 @@ const CHAT_CHECK = (want: string) => `((want) => { const q = (s) => document.que
     if (!send || send.getAttribute("aria-label") !== "Send" || send.textContent !== "↑") bad.push("the Send button does not read Send");
   }
   // chat-view-switcher U1: Screen sits in .chat-row, never in the header and never as a row of its own.
-  if (want !== "working" && want !== "send-now" && !scr) bad.push("Screen toggle is not in .chat-row");
+  if (want !== "working" && want !== "limited" && want !== "send-now" && !scr) bad.push("Screen toggle is not in .chat-row");
   if (q(".mhd .chat-scrtog, .mhd .chat-scr, .mhd .chat-seg")) bad.push("a view switch is in the header");
   if (scr) { const a = q(".chat-row .chat-attach").getBoundingClientRect(), t = scr.getBoundingClientRect(); if (Math.abs((a.top + a.bottom) - (t.top + t.bottom)) > 4) bad.push("Screen toggle is on a row of its own"); }
   // mobile-chat-close-hidden U1: on a phone the header is one row with ✕ on screen and never overflows.
@@ -317,6 +331,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   { name: "chat-keyboard", strict: true, open: keyboardView(false) },
   { name: "chat-keyboard-scrolled-up", strict: true, open: keyboardView(true) },
   { name: "chat-send-now", strict: true, chat: "send-now", open: openSendNow },
+  { name: "chat-limited", strict: true, chat: "limited", open: openLimited },
   { name: "chat-idle", strict: true, chat: "idle", open: openChatOf("tester") },
   // On this page the card must already be folded; a base page that opened it is folded for the 1280 comparison.
   { name: "chat-menu", strict: true, chat: "menu", open: async (p, base) => { if (!(await openChatOf("builder-platform")(p))) return false; if (base) await click(p, ".chat-dfold"); return true; } },
@@ -1158,6 +1173,117 @@ for (const w of [375, 1280]) {
   await ctx.close();
   if (!open1 || left !== null || open2) breaks.push(`${key}: reopened=${open1} key left=${left} reopened again=${open2}`);
   else console.log(`ok   ${key}: the chat in ds-term-return reopens once`);
+}
+// web-terminal-server-access U8: the terminal in the full-screen chat at 1280x800 with a mouse. The board is opened as laptop.test
+// (every request answered from the fixture board, with the terminal on and a code block in the chat), the frame's page gets the
+// xterm builds from node_modules and the stand-in socket of termPage. Keys typed in the frame reach the socket; Escape there, and
+// after the header's Copy, leaves the chat open; the panel names the device and the idle stop; a code block's Terminal button
+// fills the frame's box, both when it mounts the frame and when the frame already shows. A review page's file, in its sandboxed
+// frame (an opaque origin), that frames /terminal is refused by frame-ancestors 'self' and opens no socket.
+{
+  const key = "1280/terminal-chat";
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+  await ctx.addInitScript(TERM_STUB);
+  await ctx.addInitScript(`try { localStorage.setItem("chat:full", "true"); } catch {}`);
+  for (const [re, file, type] of TERM_ROUTES) await ctx.route((u: URL) => u.hostname === "unpkg.com" && re.test(u.pathname), (r: any) => r.fulfill({ status: 200, contentType: type, body: readFileSync(file) }));
+  await ctx.route((u: URL) => u.hostname === "laptop.test", async (r: any) => {
+    const req = r.request(), path = new URL(req.url()).pathname;
+    if (req.method() !== "GET" || path.endsWith("/api/stream")) return r.abort();
+    if (path.endsWith("/api/terminal/status")) return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ on: true, access: { ok: true, device: "laptop" }, session: true, idle_s: 43200 }) });
+    // A review page as /page/ serves it: the file runs in a sandboxed frame (an opaque origin) and frames the terminal.
+    if (path === "/sbx") return r.fulfill({ status: 200, contentType: "text/html", body: '<!doctype html><iframe sandbox="allow-scripts" src="http://laptop.test/sbx-file"></iframe>' });
+    if (path === "/sbx-file") return r.fulfill({ status: 200, contentType: "text/html", body: '<!doctype html><iframe src="http://laptop.test/terminal"></iframe>' });
+    const res = await r.fetch({ url: new URL(req.url().replace(/^http:\/\/laptop\.test\//, ""), url!).href });
+    if (path.endsWith("/board.json")) { const j = await res.json(); j.terminal = true; return r.fulfill({ response: res, json: j }); }
+    if (path.endsWith("/api/chat")) {
+      const j = await res.json(), last = (j.turns ?? []).at(-1);
+      j.turns = [...(j.turns ?? []), { ...(last ?? { role: "assistant" }), role: "assistant", text: "Run this first:\n\n```\ngit status\n```\n", at: (last?.at ?? 0) + 1 }];
+      return r.fulfill({ response: res, json: j });
+    }
+    return r.fulfill({ response: res });
+  });
+  const p = await ctx.newPage();
+  const why: string[] = [];
+  const need = (ok: boolean, what: string) => { if (!ok) why.push(what); };
+  const inFrame = async (fn: string) => { const f = p.frames().find((x: any) => /\/terminal$/.test(x.url())); return f ? f.evaluate(fn).catch(() => null) : null; };
+  await p.goto("http://laptop.test/", { waitUntil: "networkidle" }); await p.waitForTimeout(1200);
+  const opened = await openChat(p);
+  // The code block in the chat log mounts the frame with the block in its box.
+  await p.waitForTimeout(600);
+  const fromLog = await click(p, ".chat-modal .chat-log .md-code-term");
+  await p.waitForTimeout(4500);   // the frame loads, attaches and waits 3 s for a bracketed paste before it offers the box
+  const box1: any = await inFrame(`({ shown: !document.getElementById("hand").hidden, text: document.getElementById("hand-text").textContent })`);
+  need(fromLog && !!box1 && box1.shown && box1.text === "git status", "the code block's Terminal button did not fill a new frame's box " + JSON.stringify(box1));
+  await inFrame(`document.getElementById("hand-discard").click()`);
+  // Keys typed in the frame go to the socket; Escape there leaves the chat open.
+  await inFrame(`window.__sent.length = 0`);
+  const term = p.frameLocator("iframe.chat-term").locator("#term");
+  if (await term.count()) await term.click();
+  await p.keyboard.type("ls"); await p.keyboard.press("Escape"); await p.waitForTimeout(300);
+  const typed: any = await inFrame(`window.__sent.filter((x) => typeof x === "string").join("")`);
+  need(typeof typed === "string" && typed.startsWith("ls"), "typed keys did not reach the socket: " + JSON.stringify(typed));
+  need((await p.locator(".chat-modal iframe.chat-term").count()) === 1, "Escape in the frame closed the chat or the terminal");
+  // Copy (nothing selected) hands the keys back to the frame, so Escape still stays in the shell.
+  const copied = await click(p, ".chat-modal .chat-termcopy");
+  const note = await p.locator(".chat-modal .chat-termnote").textContent().catch(() => "");
+  await p.keyboard.press("Escape"); await p.waitForTimeout(300);
+  need(copied && note === "Select text first", "Copy with no selection said " + JSON.stringify(note));
+  need((await p.locator(".chat-modal iframe.chat-term").count()) === 1, "Escape after Copy closed the chat or the terminal");
+  const panel = (await p.locator(".chat-termpanel").textContent().catch(() => "")) ?? "";
+  need(panel.includes("laptop") && panel.includes("12 h"), "the panel does not name the device and the idle stop: " + JSON.stringify(panel));
+  await p.screenshot({ path: join(OUT, "1280-terminal-chat.png") });
+  // A code block's Terminal button while the frame already shows: the frame takes it.
+  await p.evaluate(() => {
+    const box = document.createElement("div"); box.className = "md-code";
+    box.innerHTML = '<pre><code>pwd</code></pre><button type="button" class="md-code-term"></button>';
+    document.querySelector(".chat-termpanel")!.appendChild(box); (box.querySelector(".md-code-term") as HTMLElement).click();
+  });
+  await p.waitForTimeout(3800);
+  const box2: any = await inFrame(`({ shown: !document.getElementById("hand").hidden, text: document.getElementById("hand-text").textContent })`);
+  need(!!box2 && box2.shown && box2.text === "pwd", "a showing frame did not take the code block " + JSON.stringify(box2));
+  // A sandboxed page framing /terminal: refused, no socket.
+  const q = await ctx.newPage();
+  await q.goto("http://laptop.test/sbx", { waitUntil: "networkidle" }); await q.waitForTimeout(1500);
+  let socks = 0;
+  for (const f of q.frames()) socks += Number(await f.evaluate(`(window.__socks || []).length`).catch(() => 0));
+  need(socks === 0, `a sandboxed frame of /terminal opened ${socks} socket(s)`);
+  await ctx.close();
+  if (!opened) breaks.push(`${key}: no chat to open`);
+  else if (why.length) breaks.push(`${key}: ${why.join("; ")}`);
+  else console.log(`ok   ${key}: keys reach the socket, Escape stays, panel ${JSON.stringify(panel.slice(0, 60))}, code blocks fill the box, sandboxed frame refused`);
+}
+// past-answers U1: a past answer opened from the squad page: the window fits the screen, its ✕ is a 44 px target, a long question
+// scrolls inside the body, the title row shows more than a sliver, and nothing sticks out to the right.
+for (const w of [375, 1280]) {
+  const key = `${w}/past-answer`;
+  const ctx = await browser.newContext({ viewport: { width: w, height: 812 }, deviceScaleFactor: 2, isMobile: w < 500, hasTouch: w < 500 });
+  const p = await ctx.newPage();
+  await p.route("**/api/**", (r: any) => (r.request().method() === "GET" ? r.continue() : r.abort()));
+  const long = Array.from({ length: 60 }, (_, n) => `Line ${n + 1} of a long question with a path /path/to/some/where/a-long-file-name-${n}.ts`).join("\n\n");
+  await p.route("**/api/questions?*", (r: any) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ older: null, questions: [{ seq: 1, id: "pa1", asker: "lead", title: "A fairly long title of a past question that has to stay readable", question: long, answer: "approved", via: "board",
+    asked_at: Math.floor(Date.now() / 1000) - 7200, answered_at: Math.floor(Date.now() / 1000) - 3600, pr: null, choices: [{ label: "approved", does: "go on" }, { label: "changes: …", does: null }], suggestion: "approved", why: "small", doc_path: null }] }) }));
+  await p.goto(url!, { waitUntil: "networkidle" }); await p.waitForTimeout(1200);
+  const opened = (await click(p, ".row.squad")) && (await p.locator("details.past").count()) > 0;
+  let m: any = null;
+  if (opened) {
+    await p.evaluate(() => { for (const d of document.querySelectorAll("details.past")) (d as any).open = true; });
+    await p.waitForTimeout(300);
+    const t = await p.evaluate(() => { const e = document.querySelector(".qrow.pa .t")!.getBoundingClientRect(), a = document.querySelector(".qrow.pa")!.getBoundingClientRect(); return { title: Math.round(e.width), row: Math.round(a.width) }; });
+    await click(p, ".qrow.pa");
+    m = await p.evaluate(() => { const b = document.querySelector("#past-answer .mbox") as HTMLElement | null, c = document.querySelector("#past-answer .mclose")?.getBoundingClientRect(), body = document.querySelector("#past-answer .pa-body") as HTMLElement | null;
+      if (!b || !c || !body) return null; const r = b.getBoundingClientRect();
+      return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom), vw: document.documentElement.clientWidth, vh: innerHeight, closeW: Math.round(c.width), closeH: Math.round(c.height), scrolls: body.scrollHeight > body.clientHeight, docW: document.documentElement.scrollWidth, focus: document.activeElement?.classList.contains("mclose") }; });
+    if (m) m.title = t.title, m.row = t.row;
+    await p.screenshot({ path: join(OUT, `${w}-past-answer.png`) });
+  }
+  await ctx.close();
+  if (!opened) console.log(`skip ${key}: no past answers box on the first squad`);
+  else if (!m) breaks.push(`${key}: the window did not open`);
+  else if (m.left < 0 || m.right > m.vw || m.top < 0 || m.bottom > m.vh || m.docW > m.vw) breaks.push(`${key}: the window is off screen ${JSON.stringify(m)}`);
+  else if (w < 500 && (m.closeW < 44 || m.closeH < 44)) breaks.push(`${key}: the ✕ is under 44 px ${JSON.stringify(m)}`);
+  else if (!m.scrolls || !m.focus) breaks.push(`${key}: the long question does not scroll inside the window, or focus is not on the ✕ ${JSON.stringify(m)}`);
+  else if (m.title < m.row * 0.3) breaks.push(`${key}: the row's title is only ${m.title}px of ${m.row} ${JSON.stringify(m)}`);
+  else console.log(`ok   ${key}: ${JSON.stringify(m)}`);
 }
 writeFileSync(join(OUT, "report.json"), JSON.stringify(report, null, 1));
 await browser.close(); fixture?.kill();

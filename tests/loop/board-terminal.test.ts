@@ -114,7 +114,7 @@ test("turned on, the real access check refuses 127.0.0.1 as local, logged once a
   f.setHost("tailscale");
   expect((buildBoard("p", "", f.root) as any).terminal).toBe(true);
   const b = await boardServer(f.root);
-  expect(await b.status()).toEqual({ on: true, access: { ok: false, reason: "local" }, session: false });
+  expect(await b.status()).toEqual({ on: true, access: { ok: false, reason: "local" }, session: false, idle_s: 12 * 60 * 60 });
   for (let i = 0; i < 11; i++) {
     const r = await b.ws();
     expect(r.status).toBe(403);
@@ -129,13 +129,16 @@ test("turned on, the real access check refuses 127.0.0.1 as local, logged once a
   expect(existsSync(termDir(f.root))).toBe(false);
 });
 
-test("GET /terminal: its own policy (no frames, no inline script, the socket on this Host) and no inline script in the page", async () => {
+test("GET /terminal: its own policy (framed only by the board's origin, no inline script, the socket on this Host) and no inline script in the page", async () => {
   const f = stateRoot();
   const b = await boardServer(f.root);
   const r = await fetch(b.url + "/terminal");
   expect(r.status).toBe(200);
   const csp = r.headers.get("Content-Security-Policy") ?? "";
-  expect(csp).toContain("frame-ancestors 'none'");
+  // The full-screen chat frames it (terminal in the chat U8, KTD16); other sites stay refused, and the pages that carry
+  // agent HTML run sandboxed in an opaque origin (pinned in board-review-page.test.ts and tests/board-serve.sh).
+  expect(csp).toContain("frame-ancestors 'self'");
+  expect(csp).not.toContain("frame-ancestors 'none'");
   expect(csp).toMatch(/script-src 'self' https:\/\/unpkg\.com(;|$)/);
   expect(csp).toContain(`connect-src 'self' ws://127.0.0.1:${b.port} wss://127.0.0.1:${b.port}`);
   expect(r.headers.get("Cache-Control")).toBe("no-store");
@@ -209,6 +212,20 @@ function relaySetup() {
   cleanup.push(end);
   return { ...f, events, setting, logs, home };
 }
+
+test("status carries idle_s, the same value the holder ends on: DS_TERM_IDLE_S=1 ends a detached session within seconds", async () => {
+  const r = relaySetup();
+  process.env.DS_TERM_IDLE_S = "1";
+  cleanup.push(() => { delete process.env.DS_TERM_IDLE_S; });
+  const t = relay(r.root, r.events, r.setting);
+  const status = async () => (await (await fetch(`http://127.0.0.1:${t.server.port}/api/terminal/status`)).json()) as any;
+  expect(await status()).toEqual({ on: true, access: { ok: true, device: "laptop" }, session: false, idle_s: 1 });
+  const page = t.connect();
+  await page.hello();
+  page.ws.close();
+  await until(async () => !(await answers(sessionSocket(r.root))), 8000, "the detached holder to end after 1 s");
+  expect((await status()).session).toBe(false);
+});
 
 // Every regular file under the state root (loop.db and the holder's log included), its bytes as text.
 function filesUnder(dir: string): string {

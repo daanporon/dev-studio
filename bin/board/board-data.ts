@@ -743,6 +743,28 @@ function readLimitedFor(db: Db, label: string): any[] {
     .filter((r) => NOW() - (Number(r.mtime) || 0) <= 600).map((r) => parse(r.doc)).filter(Boolean);
 }
 
+// A limited member's board facts: when its limit ends (the open `limited` episode's end, else the member's
+// limited_until, else the sweep entry's) and a readable line. A usage notice (`account <id> at 100% (session)`)
+// names the account by its label and the window ("5-hour" / "weekly"); other notices read as they are.
+const USAGE_NOTICE = /^account (\S+) at (\d+)% \((session|weekly)\)$/;
+function limitedOf(db: Db, label: string, m: Row, l: any) {
+  if (!l) return null;
+  const ep = db.one("SELECT ended_at, state FROM episodes WHERE project = ? AND subject = ? AND kind = 'limited'", label, String(m.wt));
+  const mem = db.one("SELECT limited_until FROM members WHERE project = ? AND wt = ? AND COALESCE(status, '') != 'gone' ORDER BY id DESC", label, String(m.wt));
+  const until = [ep?.ended_at, mem?.limited_until].map((v) => Number(v ?? 0)).find((v) => v > NOW()) ?? null;
+  const u = USAGE_NOTICE.exec(String(l.line ?? ""));
+  let line = l.line ?? null;
+  if (u) {
+    let name = u[1];
+    try { name = accountLabel(db.s, String(m.agent ?? db.one("SELECT agent FROM observed_accounts WHERE account = ?", u[1])?.agent ?? "claude"), u[1]); } catch { /* an older loop.db: the id */ }
+    line = `${name} at ${u[2]}% of its ${u[3] === "weekly" ? "weekly" : "5-hour"} limit`;
+  }
+  return { line, since: l.since ?? null, switching: l.switching === true, wait_until: until,
+    // The chat's bar and U3's hold cover the usage kinds only; pool, gone, disabled, credits and login are other holds.
+    usage: until != null && ["dialog", "notice", "weekly", "usage"].includes(String(ep?.state ?? "")),
+    wait_label: until ? `resets ${clock(until)}${new Date(until * 1000).toDateString() === new Date(NOW() * 1000).toDateString() ? "" : " " + new Date(until * 1000).toLocaleDateString("en-US", { weekday: "short" })}` : null };
+}
+
 // Per-unit PR verdicts ("<topic>/<slug>" -> {verdict, reasons, since}): the GitHub observer's row for
 // the unit's PR, else the sweep's pr-health.json row; a row older than 10 min proves nothing. `since`
 // is when the PR's red stretch began (observed_prs.since); a sweep row has none.
@@ -2306,8 +2328,7 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
       wish: wishOf(db, label, topic, m),
       ...sideChip(db, label, topic, m),
       state: inactive ? wst(m.wt) : memberState(db, label, topic, m, wst(m.wt) === "unknown" && m.role === "builder" && readRunning(m.wt) ? "running · state not read" : wst(m.wt)), owns: arr(m.owns).map(String).join(", "), for: m.for ?? "",
-      limited: ((l) => (l ? { line: l.line ?? null, since: l.since ?? null, switching: l.switching === true,
-        wait_until: null, wait_label: null } : null))(limited.find((l) => l?.wt === m.wt)),
+      limited: limitedOf(db, label, m, limited.find((l) => l?.wt === m.wt)),
       terminals: terms[m.wt] ?? 0,
       at_prompt: m.role === "builder" && !inactive && promptOf(db, label, topic).byWt.has(String(m.wt)) ? { since: promptOf(db, label, topic).byWt.get(String(m.wt)) } : null,
       // The worker's 7-day cache_write (the money column), joined by mangled worktree path.
@@ -3847,10 +3868,19 @@ export function questionsPage(o: { project: string; squad: string; before?: numb
     const slug = repoSlug(db, o.project, String(st?.repo ?? ""));
     const byNum = new Map(slug ? db.all("SELECT * FROM observed_prs WHERE project = ? AND repo = ? AND pr IS NOT NULL", o.project, slug).map((p) => [String(p.pr), p]) : []);
     const aqpr = (v: unknown) => qprOf(byNum, slug, v);
+    // The window a click opens (past-answers): the options as the open cards build them, the suggestion, the why and
+    // the linked document's path, from the row's columns and `doc`.
+    const textOf = (v: unknown): string | null => (v == null || v === "" ? null : String(v));
+    const choicesOf = (r: Row, d: any) => {
+      const ch = arr(parse(String(r.choices ?? "null")) ?? d?.choices), op = arr(parse(String(r.options ?? "null")) ?? d?.options), sg = textOf(r.suggestion);
+      return (ch.length ? ch : op.length ? op : sg ? [sg] : []).map((c: any) => (c && typeof c === "object"
+        ? { label: String(c.label ?? ""), does: c.does ? String(c.does) : null } : { label: String(c), does: null }));
+    };
     return {
-      questions: rows.slice(0, limit).map((r) => ({ seq: Number(r.seq), id: r.id, asker: r.asker ?? null, title: r.title ?? null, question: r.question ?? null,
+      questions: rows.slice(0, limit).map((r) => { const d = parse(String(r.doc));
+        return { seq: Number(r.seq), id: r.id, asker: r.asker ?? null, title: r.title ?? null, question: r.question ?? null,
         answer: r.answer ?? null, via: r.answered_via ?? null, asked_at: r.asked_at ?? null, answered_at: r.answered_at ?? null,
-        pr: aqpr(parse(String(r.doc))?.pr) })),
+        pr: aqpr(d?.pr), choices: choicesOf(r, d), suggestion: textOf(r.suggestion), why: textOf(r.why), doc_path: docPath(d) || null }; }),
       older: rows.length > limit ? Number(rows[limit - 1].seq) : null,
     };
   }, root);

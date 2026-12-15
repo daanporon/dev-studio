@@ -26,6 +26,10 @@ export const sessionSocket = (stateRoot: string) => join(termDir(stateRoot), "se
 export const sessionLock = (stateRoot: string) => join(termDir(stateRoot), "session.lock");
 /** The holder's own log: start, end and error lines only, never typed or printed text (KTD17). */
 export const sessionLog = (stateRoot: string) => join(termDir(stateRoot), "holder.log");
+/** How long the session lives with nobody attached: `DS_TERM_IDLE_S` seconds, else 12 h. The holder ends on it and the
+ *  board's status call reports it (`idle_s`), so both read it here and can never differ. */
+export const IDLE_DEFAULT_S = 12 * 60 * 60;
+export const idleSeconds = (env: Record<string, string | undefined> = process.env) => (Number(env.DS_TERM_IDLE_S) > 0 ? Number(env.DS_TERM_IDLE_S) : IDLE_DEFAULT_S);
 
 export type ToHolder =
   | { t: "hello"; v: number; cols: number; rows: number; resume?: string }
