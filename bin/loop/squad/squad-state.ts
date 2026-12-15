@@ -837,10 +837,10 @@ function main(argv: string[]): void {
       if (badLink) die(2, `squad-state: add-unit: ${badLink}`);
       // A plan's units go through register-plan; these nudge an ad-hoc add-unit that drops a field.
       if (tier === "") warn(`squad-state: warning: no --tier, unit '${slug}' reads as hard`);
-      if (!pos[1] && !hold) warn(`squad-state: warning: no plan for '${slug}' — plan-approved will read it as ad-hoc`);
+      const planArg = pos[1] === "-" ? "" : pos[1] ?? "";   // "-" says no plan, as in propose-squad
+      if (planArg === "" && !hold) warn(`squad-state: warning: no plan for '${slug}' — plan-approved will read it as ad-hoc`);
       // A unit's plan is stored canonical absolute (like register-plan and approve-plan), so a
       // relative plan still matches the approval whatever the caller typed.
-      const planArg = pos[1] ?? "";
       if (planArg !== "") refusePlanCopy("add-unit", cliPlanPath(planArg), 2);
       const ticketFor = links.length || slugHasTicket(slug) ? null : ticketProject(b, file, planArg === "" ? "" : cliPlanPath(planArg));
       const reopened = set((d) => {
