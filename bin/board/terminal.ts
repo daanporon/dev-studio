@@ -2,8 +2,9 @@
 // setting, the page and its routes, the relay to the session holder (bin/term/holder.ts), the holder's start and the
 // off check. The board server builds one with `terminal({...})` and hands every listener its `websocket` handlers.
 //
-//   GET /terminal, /terminal.js, /terminal.css   the page (web/terminal.*) under its own policy (KTD12); served to
-//                                                 anyone who can open the board, it holds nothing secret
+//   GET /terminal, /terminal.js, /terminal.css,  the page (web/terminal.*, web/terminal-handoff.js) under its own
+//       /terminal-handoff.js                     policy (KTD12); served to anyone who can open the board, it holds
+//                                                 nothing secret
 //   GET /api/terminal/status                     {on: false} or {on: true, access, session}: what the page says
 //                                                 before it connects (why it cannot, or "Starting…")
 //   GET /api/terminal/ws[?start=1]               the socket, checked in this order after the board's Host allow-list:
@@ -13,7 +14,7 @@
 //
 // The relay passes frames both ways untouched and reads none (KTD6), so typed text reaches no log. The board keeps no
 // session state: the holder is found by its socket path (KTD3). This file is the board's one exception to "reads
-// loop.db alone": it reads web/terminal.* and starts the holder.
+// loop.db alone": it reads web/terminal* and starts the holder.
 import { closeSync, mkdirSync, openSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Server, ServerWebSocket, WebSocketHandler } from "bun";
@@ -67,6 +68,7 @@ const FILES: Record<string, [string, string]> = {
   "/terminal": ["terminal.html", "text/html; charset=utf-8"],
   "/terminal.js": ["terminal.js", "text/javascript; charset=utf-8"],
   "/terminal.css": ["terminal.css", "text/css; charset=utf-8"],
+  "/terminal-handoff.js": ["terminal-handoff.js", "text/javascript; charset=utf-8"],
 };
 
 export function terminal(d: TerminalDeps) {

@@ -41,4 +41,13 @@ body { display: flex; flex-direction: column; }
   .tphone { display: block; }
   .ttitle { display: none; }
 }
+/* "From the board": at most 3 lines of the text (the rest scrolls inside), and only the bar while the phone keyboard is
+   open (terminal.js sets .kbd), so the terminal keeps its rows. */
+.thand { flex: none; border-bottom: 1px solid var(--line); background: #161b22; padding: 4px 8px; }
+.thand-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.thand-title { white-space: nowrap; }
+.thand-note { flex: 1 1 12em; min-width: 0; color: var(--mut); font-size: 13px; }
+.thand-text { margin: 4px 0 0; padding: 4px 6px; max-height: calc(3 * 1.35em + 8px); overflow: auto; background: #010409; border-radius: 4px;
+  white-space: pre; font: 13px/1.35 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; -webkit-user-select: text; user-select: text; }
+.kbd .thand-text, .kbd .thand-note { display: none; }
 [hidden] { display: none !important; }

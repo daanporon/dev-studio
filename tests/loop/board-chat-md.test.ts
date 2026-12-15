@@ -13,7 +13,9 @@ import { mount } from "./board-mount";
 const root = join(import.meta.dir, "../..");
 const page = readFileSync(join(root, "web/board.html"), "utf8");
 const cut = (name: string) => { const i = page.indexOf(`function ${name}(`); return page.slice(i, page.indexOf("\n}\n", i) + 2); };
-const mdToHtml: (src: string, soft?: boolean) => string = new Function("markdownit", `${cut("esc")} ${cut("codeBlock")} ${cut("mdEngine")} ${cut("mdToHtml")} return mdToHtml;`)(markdownit);
+// codeBlock reads the Terminal button label, a const of the page.
+const termLabel = page.match(/^const TERM_LABEL[^\n]*$/m)![0];
+const mdToHtml: (src: string, soft?: boolean) => string = new Function("markdownit", `${termLabel} ${cut("esc")} ${cut("codeBlock")} ${cut("mdEngine")} ${cut("mdToHtml")} return mdToHtml;`)(markdownit);
 
 const A = (href: string, text: string) => `<a href="${href}" target="_blank" rel="noopener noreferrer">${text}</a>`;
 const p = (s: string) => `<p>${s}</p>`;
@@ -52,7 +54,7 @@ const cases: [string, string, string, boolean?][] = [
     '<p>intro</p>\n<div class="md-table"><table><thead><tr><th>h</th><th>i</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr><tr><td>next line</td><td></td></tr></tbody></table></div>'],
   ["a pipe line with no separator stays a paragraph", "a | b\n| c | d |", p("a | b\n| c | d |")],
   ["a separator of two dashes makes a table (GFM)", "| a | b |\n|--|--|", '<div class="md-table"><table><thead><tr><th>a</th><th>b</th></tr></thead></table></div>'],
-  ["a table inside a fence stays code", "```\n| a | b |\n|---|---|\n| 1 | 2 |\n```", "<div class=\"md-code\"><pre><code>| a | b |\n|---|---|\n| 1 | 2 |</code></pre><button type=\"button\" class=\"md-code-copy\" title=\"Copy code\" aria-label=\"Copy code\"></button></div>"],
+  ["a table inside a fence stays code", "```\n| a | b |\n|---|---|\n| 1 | 2 |\n```", "<div class=\"md-code\"><pre><code>| a | b |\n|---|---|\n| 1 | 2 |</code></pre><button type=\"button\" class=\"md-code-copy\" title=\"Copy code\" aria-label=\"Copy code\"></button><button type=\"button\" class=\"md-code-term\" title=\"Put in the terminal (not run)\" aria-label=\"Put in the terminal (not run)\"></button></div>"],
   ["a bare URL with a trailing . and an unmatched )", "see https://example.test/a. and (https://example.test/b) ok",
     p(`see ${A("https://example.test/a", "https://example.test/a")}. and (${A("https://example.test/b", "https://example.test/b")}) ok`)],
   ["a bare URL keeps its matched parens and drops a trailing , and !", "https://example.test/w_(x), https://example.test/q!",
@@ -122,7 +124,7 @@ test("mdToHtml: with a slug a #NN links that repo's PR, never inside code or a l
 });
 
 test("mdToHtml: a GitHub ticket rule and a slug together never nest a link; no slug, no PR link", () => {
-  const both = (new Function("markdownit", `${cut("esc")} ${cut("codeBlock")} ${cut("mdEngine")} ${cut("mdToHtml")} return mdToHtml;`)(markdownit) as any);
+  const both = (new Function("markdownit", `${termLabel} ${cut("esc")} ${cut("codeBlock")} ${cut("mdEngine")} ${cut("mdToHtml")} return mdToHtml;`)(markdownit) as any);
   const gh = { kind: "github", keys: [], url: "https://github.com/acme/app/issues/{id}", repo: "acme/app" };
   const out = both("fix #12 and other/lib#7", false, "acme/app", gh) as string;
   expect(out).toBe(`<p>fix ${A("https://github.com/acme/app/pull/12", "#12")} and ${A("https://github.com/other/lib/issues/7", "other/lib#7")}</p>`);
@@ -130,7 +132,7 @@ test("mdToHtml: a GitHub ticket rule and a slug together never nest a link; no s
 });
 
 test("mdToHtml: without the library the text shows escaped, one line each", () => {
-  const bare = new Function("markdownit", `${cut("esc")} ${cut("mdToHtml")} return mdToHtml;`)(undefined);
+  const bare = new Function("markdownit", `${termLabel} ${cut("esc")} ${cut("mdToHtml")} return mdToHtml;`)(undefined);
   expect(bare("**a** <b>\n1. c")).toBe("<p>**a** &lt;b&gt;</p>\n<p>1. c</p>");
 });
 
@@ -225,7 +227,7 @@ test("the real page: a member reply's table and links in the chat panel, a plan'
 }, 30000);
 
 // ticket-links U3: a project's own ticket ids link in plain text, by its tracker's rule.
-const withRule = (src: string, tickets: unknown) => (new Function("markdownit", `${cut("esc")} ${cut("codeBlock")} ${cut("mdEngine")} ${cut("mdToHtml")} return mdToHtml;`)(markdownit) as any)(src, false, null, tickets) as string;
+const withRule = (src: string, tickets: unknown) => (new Function("markdownit", `${termLabel} ${cut("esc")} ${cut("codeBlock")} ${cut("mdEngine")} ${cut("mdToHtml")} return mdToHtml;`)(markdownit) as any)(src, false, null, tickets) as string;
 const LIN = { kind: "linear", keys: ["PRD"], url: "https://linear.app/acme/issue/{id}" };
 const GH = { kind: "github", keys: [], url: "https://github.com/acme/app/issues/{id}", repo: "acme/app" };
 const OTH = { kind: "other", keys: ["PRJ"], url: "https://acme.atlassian.net/browse/{id}" };

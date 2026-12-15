@@ -18,6 +18,17 @@
   <button class="tbtn" id="copy" type="button" title="Copy the selection (Cmd-C or Ctrl-Shift-C)">Copy</button>
   <button class="tbtn tend" id="end" type="button" title="End the session: the shell and what runs in its foreground stop">End</button>
 </header>
+<!-- "From the board" (plan KTD15): a code block's text handed over by the board's Terminal button, shown whole before it
+     goes in. At a prompt that takes a bracketed paste it goes in by itself, never run; otherwise one line per tap. -->
+<section class="thand" id="hand" aria-label="From the board" hidden>
+  <div class="thand-bar">
+    <b class="thand-title">From the board</b>
+    <span class="thand-note" id="hand-note" role="status" aria-live="polite"></span>
+    <button class="tbtn tsend" id="hand-insert" type="button" hidden></button>
+    <button class="tbtn" id="hand-discard" type="button">Discard</button>
+  </div>
+  <pre class="thand-text" id="hand-text"></pre>
+</section>
 <main class="tmain">
   <div id="term" class="tterm"></div>
   <div id="strip" class="tstrip" hidden></div>
@@ -54,6 +65,7 @@
 </div>
 <script src="https://unpkg.com/@xterm/xterm@6.0.0/lib/xterm.js" integrity="sha384-f/1U6Z9wM4D71a5eRXEZnyOTMOvjqxr2XLwh+Go1OvIl3L3tOcvUrzudnhbECwl4" crossorigin="anonymous"></script>
 <script src="https://unpkg.com/@xterm/addon-fit@0.11.0/lib/addon-fit.js" integrity="sha384-txoiwu4RR2GD3qySbaj+BbzibkLbSJRcfqGYMu6z1EqHil4A2dyBiBW5dlacG6OR" crossorigin="anonymous"></script>
+<script src="terminal-handoff.js"></script>
 <script src="terminal.js"></script>
 </body>
 </html>
