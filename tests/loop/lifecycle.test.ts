@@ -391,15 +391,15 @@ describe("1d: leftovers and into-PR", () => {
     worker(s, B, "working");
     const l = loop(s);
     const acted = await l.tick(T);
-    // The present tree gets its removal check; the gone one a `gone` removal that clears the state file (archive-leftovers U2).
+    // The present tree gets its removal check; the gone one a `gone` removal that clears the state file (archive-leftovers U2) and stays on the row until it has (U7).
     expect(eps(acted).filter((e) => e.includes("leftover:"))).toEqual([`worktree.remove leftover:wt-old::${keep}@3000000`]);
     expect(eps(acted).filter((e) => e.includes("leftover-gone:"))).toEqual(["worktree.remove leftover-gone:wt-gone::/nope@3000000"]);
     expect((acted.find((a) => a.episode.startsWith("leftover:"))!.payload as Row).merged).toBe(true);
-    expect(exported(root).leftovers.map((x: Row) => x.wt)).toEqual([`wt-old::${keep}`]);
+    expect(exported(root).leftovers.map((x: Row) => x.wt)).toEqual(["wt-gone::/nope", `wt-old::${keep}`]);
     expect(await l.tick(T + 5)).toEqual([]);
     expect(events(s, "leftover_dropped").length).toBe(1);
-    // Still there a retry period later (the probes refused it): sent again, as the sweep re-probed.
-    expect(eps(await l.tick(T + 600))).toEqual([`worktree.remove leftover:wt-old::${keep}@3000001`]);
+    // Still there a retry period later (the probes refused it, the gone removal never wrote the file): both sent again.
+    expect(eps(await l.tick(T + 600)).sort()).toEqual([`worktree.remove leftover-gone:wt-gone::/nope@3000001`, `worktree.remove leftover:wt-old::${keep}@3000001`]);
   });
 
   test("a cancelled unit superseded by a merged PR#n gets into_merged", async () => {
