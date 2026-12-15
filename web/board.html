@@ -3514,17 +3514,26 @@ async function shrinkImage(file) {
 // A text file or a PDF goes up as it is, under its own name. The extension decides (a browser's File.type is often empty for
 // these), with the tables of bin/loop/chat/files.ts (tests/loop/board-chat-images.test.ts holds the two lists equal).
 const TEXT_FILE_EXTS = "md markdown txt log csv tsv json jsonl yaml yml toml ini conf xml html htm css js mjs cjs ts tsx jsx py rb go rs java kt c h cpp hpp sh bash zsh sql diff patch".split(" ");
-const docKind = (name) => { const m = /\.([^.]+)$/.exec(String(name || "")), e = m ? m[1].toLowerCase() : ""; return e === "pdf" ? "pdf" : TEXT_FILE_EXTS.includes(e) ? "text" : null; };
+const ARCHIVE_FILE_EXTS = ["gz", "tgz", "tar", "zip"];
+// Well-known binary names that are none of the kinds: refused here by name before any upload (every other unlisted name goes up as text and the server decides).
+const REFUSED_EXTS = "7z rar bz2 xz zst tbz tbz2 txz doc docx xls xlsx ppt pptx odt ods odp exe dll so dylib dmg iso jar apk wasm".split(" ");
+const fileExt = (name) => { const m = /\.([^.]+)$/.exec(String(name || "")); return m ? m[1].toLowerCase() : ""; };
+const docKind = (name) => { const e = fileExt(name); return e === "pdf" ? "pdf" : ARCHIVE_FILE_EXTS.includes(e) ? "archive" : TEXT_FILE_EXTS.includes(e) ? "text" : null; };
 // The largest text file and PDF, as KIND_MAX in files.ts (the same test holds them equal). A picture has none here: it is shrunk first.
-const FILE_MAX = { text: 10 * 1024 * 1024, pdf: 10 * 1024 * 1024 };
-const limitNote = (kind) => (FILE_MAX[kind] ? (kind === "pdf" ? "a PDF" : "a text file") + " is at most " + FILE_MAX[kind] / 1048576 + " MiB" : "");
+const FILE_MAX = { text: 10 * 1024 * 1024, pdf: 10 * 1024 * 1024, archive: 10 * 1024 * 1024 };
+const KINDS_LIST = "only pictures, text files, PDFs and archives";
+const limitNote = (kind) => (FILE_MAX[kind] ? (kind === "pdf" ? "a PDF" : kind === "archive" ? "an archive" : "a text file") + " is at most " + FILE_MAX[kind] / 1048576 + " MiB" : "");
 // Picked, dropped or pasted files by what the board does with each: `ok` is [{f, kind}], `big` those over their kind's cap, `bad` the rest.
 function sortFiles(list) {
   const all = Array.from(list || []).filter(Boolean), pics = imageFiles(all), ok = [], big = [], bad = [];
-  for (const f of all) { const kind = pics.includes(f) ? "image" : docKind(f.name) || "text"; (f.size > FILE_MAX[kind] ? big : ok).push({ f, kind }); }
+  for (const f of all) {
+    const named = docKind(f.name), kind = pics.includes(f) ? "image" : named || "text";
+    if (kind !== "image" && REFUSED_EXTS.includes(fileExt(f.name))) { bad.push(f); continue; }
+    (f.size > FILE_MAX[kind] ? big : ok).push({ f, kind, unlisted: kind === "text" && !named });
+  }
   return { ok, big, bad };
 }
-const refusedNotes = (bad, big) => [...(bad.length ? [bad.map((f) => f.name || "this file").join(", ") + ": only pictures, text files and PDFs"] : []), ...big.map(({ f, kind }) => f.name + ": " + limitNote(kind))];
+const refusedNotes = (bad, big) => [...(bad.length ? [bad.map((f) => f.name || "this file").join(", ") + ": " + KINDS_LIST] : []), ...big.map(({ f, kind, unlisted }) => f.name + ": " + (unlisted ? KINDS_LIST + " (" + limitNote(kind) + ")" : limitNote(kind)))];
 const pastedFiles = (d) => (d && d.files && d.files.length ? Array.from(d.files) : Array.from((d && d.items) || []).filter((x) => x.kind === "file").map((x) => x.getAsFile()));
 // POST the bytes to `url`; resolves {id, url, bytes}, rejects with the server's own refusal text.
 async function uploadImage(blob, url, type = blob.type, kind = "image") {
@@ -3554,15 +3563,15 @@ const pastedInfo = (name) => "Pasted text is too long for the box, so it goes as
 async function uploadAttachment({ f, kind }, url) {
   if (kind === "image") { const r = await uploadImage(await shrinkImage(f), url); return { id: r.id, url: r.url, name: f.name || "image" }; }
   let r;
-  try { r = await uploadImage(f, url + "&name=" + encodeURIComponent(f.name), kind === "pdf" ? "application/pdf" : "text/plain", kind); }
+  try { r = await uploadImage(f, url + "&name=" + encodeURIComponent(f.name), kind === "pdf" ? "application/pdf" : kind === "archive" ? "application/octet-stream" : "text/plain", kind); }
   catch (e) { if (e.status == null) throw new Error((f.name || "this file") + ": did not upload"); if (e.status === 413) e.message = f.name + ": " + e.message; throw e; }
   fileSizes.set(r.url, r.bytes);
   return { id: r.id, url: r.url, name: fileShown(r.id), bytes: r.bytes };
 }
-// A stored text file or PDF: a click opens the text in a new tab and downloads the PDF.
+// A stored text file, PDF or archive: a click opens the text in a new tab and downloads the PDF or archive.
 function FileLink({ id, url, bytes }) {
-  const pdf = docKind(id) === "pdf", size = bytes != null ? bytes : fileSizes.get(url);
-  return html`<a class="chat-file" href=${url} rel="noopener" target=${pdf ? undefined : "_blank"} download=${pdf ? fileShown(id) : undefined}><span aria-hidden="true">${pdf ? "📕" : "📄"}</span><span class="chat-fname">${fileShown(id)}</span>${size != null && html`<span class="chat-fsize">${fileSize(size)}</span>`}</a>`;
+  const dk = docKind(id), pdf = dk === "pdf", dl = pdf || dk === "archive", size = bytes != null ? bytes : fileSizes.get(url);
+  return html`<a class="chat-file" href=${url} rel="noopener" target=${dl ? undefined : "_blank"} download=${dl ? fileShown(id) : undefined}><span aria-hidden="true">${pdf ? "📕" : dk === "archive" ? "📦" : "📄"}</span><span class="chat-fname">${fileShown(id)}</span>${size != null && html`<span class="chat-fsize">${fileSize(size)}</span>`}</a>`;
 }
 // The files of a bubble. `items`: {name, url} for a stored file, null for a path that names no stored file.
 function ChatFiles({ items }) {
@@ -4465,7 +4474,7 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
           onKeyDown=${(e) => { if (e.key === "Enter" && !e.isComposing && !e.shiftKey && !chatTouch()) { e.preventDefault(); if (!unitOn.current && !inboxOn.current) send(); } }} onPaste=${onPaste}></textarea>
           <div class="chat-row">
           <input type="file" multiple hidden ref=${pick} onChange=${(e) => { const got = Array.from(e.target.files || []); e.target.value = ""; attach(got); }} />
-            <button type="button" class="btn chat-round chat-attach" title="Attach pictures, text files or PDFs (up to 4) — sent as they are, not checked for secrets" aria-label="Attach files" onClick=${() => pick.current && pick.current.click()}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9"/></svg></button>${scr && html`<button type="button" class="btn chat-round chat-scrtog" aria-label=${showScreen ? "Back to the chat" : "Show the live screen"} title=${showScreen ? "Back to the chat" : "Show the live screen"} onClick=${() => setScreenOn(!showScreen)}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${showScreen ? "M21 11.5a8.4 8.4 0 0 1-12.2 7.5L3 21l2-5.8A8.4 8.4 0 1 1 21 11.5z" : "M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM12 17v4M8 21h8"}/></svg></button>`}<span class="sp"></span>
+            <button type="button" class="btn chat-round chat-attach" title="Attach pictures, text files, PDFs or archives (up to 4) — sent as they are, not checked for secrets" aria-label="Attach files" onClick=${() => pick.current && pick.current.click()}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9"/></svg></button>${scr && html`<button type="button" class="btn chat-round chat-scrtog" aria-label=${showScreen ? "Back to the chat" : "Show the live screen"} title=${showScreen ? "Back to the chat" : "Show the live screen"} onClick=${() => setScreenOn(!showScreen)}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${showScreen ? "M21 11.5a8.4 8.4 0 0 1-12.2 7.5L3 21l2-5.8A8.4 8.4 0 1 1 21 11.5z" : "M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM12 17v4M8 21h8"}/></svg></button>`}<span class="sp"></span>
             <span class=${"chat-left" + (left < 100 ? " low" : "")}>${left < 0 ? `${-left} over` : `${left} left`}</span>
             ${data && data.working && html`<button type="button" class="btn chat-round chat-stop" title="Press Esc: stops a working agent, closes a menu" aria-label="Stop" disabled=${pressing === shown.wt} onClick=${() => press(["Escape"], "Esc")}>■</button>`}
             <button class="btn pri chat-round chat-send" aria-label="Send" title=${busy === shown.wt ? "Sending…" : uploading ? "Uploading…" : "Send"} disabled=${busy === shown.wt || uploading || (!chatText(text) && !files.length)} onClick=${() => send()}>${busy === shown.wt || uploading ? "…" : "↑"}</button>
@@ -4941,7 +4950,7 @@ function StartSquad({ project, projects, initial, toast, onClose, lift }) {
         <textarea class="start-text" ref=${refs.text} rows="16" style=${{ width: "100%", resize: "vertical", fontFamily: "inherit" }} value=${text} onInput=${(e) => { setText(e.target.value); setErr(null); setDiscard(false); }} onPaste=${onPaste}></textarea>
         <div class="start-imgs">
           <input type="file" multiple hidden ref=${pick} onChange=${(e) => { const got = Array.from(e.target.files || []); e.target.value = ""; attach(got); }} />
-          <button type="button" class="btn sm chat-attach start-attach" title="Attach pictures, text files or PDFs (up to 8) — sent as they are, not checked for secrets" aria-label="Attach files" onClick=${() => pick.current && pick.current.click()}>📎</button>
+          <button type="button" class="btn sm chat-attach start-attach" title="Attach pictures, text files, PDFs or archives (up to 8) — sent as they are, not checked for secrets" aria-label="Attach files" onClick=${() => pick.current && pick.current.click()}>📎</button>
           <span role="status">${note && html`<span class="err start-imgnote">${note}</span>`}${info && html`<span class="mut start-imgnote">${info}</span>`}</span>
           ${(files.length > 0 || ups.length > 0) && html`<div class="chat-strip">${files.map((f) => html`<${AttachChip} key=${f.id} f=${f} onRemove=${() => dropFile(f.id)} />`)}
             ${ups.map((u) => html`<div key=${"u" + u.k} class=${"chat-th" + (u.state === "bad" ? " bad" : "")} title=${u.msg || "uploading"}>${u.state === "bad"
