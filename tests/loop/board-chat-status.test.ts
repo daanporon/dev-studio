@@ -2,9 +2,13 @@
 // mounted on the real page with a stubbed board: its chips, their warnings, the two detail panels, Esc, and the
 // parts a narrow bar drops.
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mount } from "./board-mount";
+import { buildBoard } from "../../bin/board/board-data.ts";
+import { importConfig } from "../../bin/loop/db/import-config.ts";
+import { open as openStore } from "../../bin/loop/core/store.ts";
 
 const root = join(import.meta.dir, "../..");
 const now = Math.floor(Date.now() / 1000);
@@ -61,7 +65,7 @@ async function open(over: any = {}, media: { phone?: boolean; wide?: boolean } =
   const poll = async () => { for (const s of w.__streams) s.onmessage?.({ data: "{}" }); await wait(500); };
   const text = (el: any) => el.textContent.replace(/\s+/g, " ").trim();
   const squeeze = (client: number, fold: (shown: number) => number) => { size.fold = fold; return resize(client, []); };
-  return { r, w, d, $, all, wait, click, esc, resize, squeeze, chips, chip, text, board: b, poll, close: () => w.happyDOM.close() };
+  return { r, w, d, $, all, wait, click, esc, resize, squeeze, chips, chip, text, until, board: b, poll, close: () => w.happyDOM.close() };
 }
 
 test("full screen: a chip per strip account with what is left, the board's warnings, and the machine's figures", async () => {
@@ -237,4 +241,44 @@ test("an account with no 5-hour limit shows only the 7-day slot", async () => {
     await t.resize(1200, [1300, 1100, 900, 700, 500]);
     expect(slots("ultra@")).toEqual(["7d96%"]);
   } finally { await t.close(); }
+});
+
+// A usage-limit bar above the composer: the board data of a squad whose Thinker has an open `limited` episode.
+test("a limited member: the board data has its reset and a readable line, and the chat shows the bar with Restart", async () => {
+  const saved = { ...process.env };
+  for (const k of Object.keys(process.env)) if (/^(DS_|ORCA_)/.test(k)) delete process.env[k];
+  const dir = mkdtempSync(join(tmpdir(), "zzlimitbar-")), conv = mkdtempSync(join(tmpdir(), "zzlimitbar-conv-"));
+  try {
+    cpSync(join(root, "conventions"), conv, { recursive: true });
+    mkdirSync(join(dir, "fixture", "squads"), { recursive: true });
+    const s = openStore(dir);
+    importConfig(s, dir, conv);
+    s.upsert("projects", { label: "fixture" }, { observed_at: now });
+    const wt = "local::/w/thinker", reset = now + 2 * 3600 + 37 * 60;
+    const doc = { topic: "alpha", members: [{ role: "thinker", wt, account: "acct1" }, { role: "lead", wt: "local::/w/lead" }], units: [], waiting_on_you: [] };
+    s.upsert("squads", { project: "fixture", topic: "alpha" }, { status: "running", doc, observed_at: now, updated_at: now });
+    s.upsert("members", { id: 1 }, { project: "fixture", squad: "alpha", role: "thinker", wt, want: "running", status: "running", limited_until: reset, observed_at: now, updated_at: now });
+    s.upsert("observed_accounts", { agent: "claude", account: "acct1" }, { label: "work@example.com", session_pct: "100", observed_at: now });
+    s.upsert("episodes", { project: "fixture", subject: wt, kind: "limited" }, { squad: "alpha", started_at: now - 60, ended_at: reset, state: "usage", count: 1, episode_key: "claude/acct1|x", source: "loop", observed_at: now });
+    s.upsert("observed_limited", { project: "fixture", wt }, { doc: JSON.stringify({ wt, who: "thinker", topic: "alpha", line: "account acct1 at 100% (session)", since: now - 60 }), mtime: now, observed_at: now });
+    const b = buildBoard("fixture", "", dir) as any;
+    s.close();
+    const m = b.squads.find((q: any) => q.topic === "alpha").members.find((x: any) => x.role === "thinker");
+    expect(m.limited.wait_until).toBe(reset);
+    expect(m.limited.line).toBe("work@example.com at 100% of its 5-hour limit");
+    expect(m.limited.wait_label).toMatch(/^resets \d\d:\d\d/);
+    expect(m.limited.usage).toBe(true);
+    const alpha = { ...ALPHA, members: ALPHA.members.map((x) => (x.role === "thinker" ? { ...x, limited: m.limited } : x)) };
+    const t = await open({ squads: [alpha] }, {}, false);
+    try {
+      const bar = await t.until(() => t.$(".chat-limit"), "the usage-limit bar");
+      expect(t.text(bar)).toMatch(/^⏸ Usage limit · resets \d\d:\d\d \(in 2 h 3\d m\) · messages wait until then\s?Restart$/);
+      expect(bar.querySelector("button").textContent).toBe("Restart");
+      expect(t.$(".chat-send").getAttribute("title")).toContain("waits for the usage limit");
+    } finally { t.close(); }
+  } finally {
+    for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+    Object.assign(process.env, saved);
+    rmSync(dir, { recursive: true, force: true }); rmSync(conv, { recursive: true, force: true });
+  }
 });
