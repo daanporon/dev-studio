@@ -643,6 +643,18 @@ after 12 hours without input (`DS_TERM_IDLE_S`). Turning the setting off closes 
 session within 15 s. To copy, select and press Cmd-C or Ctrl-Shift-C, or use **Copy**. The event log (Loop & host)
 shows each start, open, close, end and refusal; what you type and what the shell prints is in no log.
 
+*On a phone* (any touch screen, in either orientation) the page has a text box at the bottom with **Send** and **Type**,
+and above it a row of **Esc**, **Tab**, **Ctrl** and the four arrow keys. Write in the box, where autocorrect and
+dictation work: **Send** types the text and presses Enter, **Type** types it without Enter (for a prompt that wants one
+letter), and **Send** with an empty box is Enter alone. **Ctrl** is a latch: tap it, then type one letter in the box
+(`c` for Ctrl-C, `d` for Ctrl-D); it lets go after that one key. The arrows suit what is running (a full-screen program
+or the shell). The box and the keys stay above the keyboard, and the terminal shrinks to fit. While the page shows
+**Reconnecting…**, Send does nothing and your text stays in the box. To copy, tap **Copy** with nothing selected: a sheet
+shows the last 500 lines as plain text you can select by long-press, and **Copy all** copies the whole sheet (it works
+over plain http too). Locking the phone drops the connection; when you unlock and the page is visible again it
+reconnects to the same session by itself, no tap needed. If you opened the terminal elsewhere meanwhile, the page says
+**Opened elsewhere** and offers **Use here**.
+
 The header title reads `dev-studio / <name> ▾` and the project name in it is a menu: it lists every project on this host, each a link to that project's own board on the host name you used; a project whose board is not running is greyed and names the `bin/board/board.sh <project> --serve` that starts it. Only the GitHub logo after the title opens GitHub. On a phone (600 px wide or less) the header is two rows: the project name, the GitHub logo and icon-only Studio (💬), Feedback (✎) and Settings (⚙) buttons, then one small line that starts with `dev-studio ·`; the Feedback button is not shown there while feedback is off, and the all-projects board keeps `Studio · <name>` on its Studio buttons.
 
 ```sh

@@ -25,7 +25,33 @@
     <p id="panel-text"></p>
     <button class="tbtn" id="panel-btn" type="button" hidden></button>
   </div>
+  <div id="sheet" class="tsheet" hidden>
+    <div class="tsheet-bar">
+      <button class="tbtn" id="sheet-all" type="button">Copy all</button>
+      <span class="tsheet-note" id="sheet-note" role="status" aria-live="polite">Select text to copy part of it</span>
+      <button class="tbtn" id="sheet-close" type="button">Close</button>
+    </div>
+    <pre id="sheet-text" class="tsheet-text"></pre>
+  </div>
 </main>
+<!-- The phone input (shown on a touch screen only, terminal.css): the key row and the text box sit below the terminal,
+     inside the visible part of the page, so the keyboard never covers them. -->
+<div class="tphone" id="phone">
+  <div class="tkeys" id="keys">
+    <button class="tkey" type="button" data-key="esc">Esc</button>
+    <button class="tkey" type="button" data-key="tab">Tab</button>
+    <button class="tkey" type="button" data-key="ctrl" id="key-ctrl" aria-pressed="false">Ctrl</button>
+    <button class="tkey" type="button" data-key="left" aria-label="Left arrow">←</button>
+    <button class="tkey" type="button" data-key="up" aria-label="Up arrow">↑</button>
+    <button class="tkey" type="button" data-key="down" aria-label="Down arrow">↓</button>
+    <button class="tkey" type="button" data-key="right" aria-label="Right arrow">→</button>
+  </div>
+  <div class="tinput">
+    <textarea id="tbox" rows="1" placeholder="Type here" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Text to send to the terminal"></textarea>
+    <button class="tbtn tsend" id="tsend" type="button">Send</button>
+    <button class="tbtn" id="ttype" type="button" title="Send the text without Enter">Type</button>
+  </div>
+</div>
 <script src="https://unpkg.com/@xterm/xterm@6.0.0/lib/xterm.js" integrity="sha384-f/1U6Z9wM4D71a5eRXEZnyOTMOvjqxr2XLwh+Go1OvIl3L3tOcvUrzudnhbECwl4" crossorigin="anonymous"></script>
 <script src="https://unpkg.com/@xterm/addon-fit@0.11.0/lib/addon-fit.js" integrity="sha384-txoiwu4RR2GD3qySbaj+BbzibkLbSJRcfqGYMu6z1EqHil4A2dyBiBW5dlacG6OR" crossorigin="anonymous"></script>
 <script src="terminal.js"></script>
