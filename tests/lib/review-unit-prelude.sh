@@ -311,6 +311,7 @@ if case == "artifact-other-run":
     other = os.path.join(os.path.dirname(run), "other-run-folder"); os.makedirs(other, exist_ok=True)
     report["artifact_path"] = other
 if case == "wrong-scope-head": report["scope"]["head_sha"] = "1" * 40
+if case == "wrong-scope-head-no-meta": report["scope"]["head_sha"] = "1" * 40; metadata["head_sha"] = "2" * 40
 if case == "missing-head-no-meta": report["scope"].pop("head_sha"); metadata["head_sha"] = "2" * 40
 if case == "lite-review-orphan":
     events = [e for e in events if not (e["stage"] == "review" and e["phase"] == "start")]
