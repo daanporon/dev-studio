@@ -69,3 +69,13 @@ run("Pins are rows, and Clear files the role's clear", { hash: "#settings/pins",
   await until(() => bodies.length);
   expect(bodies).toEqual([{ project: "p", scope: "role", clear: true, role: "builder" }]);
 });
+
+run("General says error on a category with a refused value", { hash: "#settings/review" }, async (p) => {
+  const f = p.w.fetch;
+  p.w.fetch = (url: string, init?: any) => init?.method === "POST" && String(url) === "api/limits"
+    ? Promise.resolve({ ok: false, status: 400, json: async () => ({ error: "not a number" }) }) : f(url, init);
+  await p.type(() => control(p.doc, "review_rounds"), "4");
+  await p.click(p.$("#settings .set-save"));
+  p.w.location.hash = "#settings/general";
+  expect((await until(() => p.$("#settings .set-groups .set-gn-bad"))).textContent).toBe("error");
+});
