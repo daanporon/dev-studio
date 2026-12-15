@@ -18,9 +18,9 @@ const SERVER_V6 = "2001:db8:5e::10";
 const PHONE = "198.51.100.20";
 const OTHER = "203.0.113.30";
 
-type Answer = unknown | null | { raw: string };
-// A stand-in for tailscale: `status` and `whois` answer from the table (null = exit non-zero, `{raw}` = that text
-// printed as is) and every call is recorded.
+// A stand-in for tailscale: `status` and `whois` answer from the table and every call is recorded. An answer is
+// null (exit non-zero), `{raw}` (that text printed as is) or any other value (printed as JSON).
+type Answer = unknown;
 function fake(status: Answer, whois: Answer = null): { run: TailscaleRun; calls: string[][] } {
   const calls: string[][] = [];
   const out = (a: Answer): string | null =>
@@ -180,7 +180,7 @@ describe("terminalAccess: fails closed", () => {
     expect(await terminalAccess(PHONE, fake(status, whois).run)).toEqual({ ok: false, reason: "unknown" });
   });
 
-  test("every reason it returns is one of the fixed REFUSALS", () => {
+  test("the refusal reasons are the seven fixed ones the terminal page names", () => {
     expect([...REFUSALS].sort()).toEqual(["local", "no-tailscale", "other-user", "server-tagged", "shared", "tagged", "unknown"]);
   });
 });
