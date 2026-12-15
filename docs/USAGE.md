@@ -1431,7 +1431,7 @@ re-run green, the loop merges as usual (or pokes the Lead with `auto_merge` off)
 it. A failed run of another kind is named like a check that is not required. A cancelled run is ignored. The loop reads
 the runs list on each poll while the PR would otherwise be ready, and again just before it merges. A run that starts
 after the loop decided to merge makes it wait for the next round. A runs list the loop cannot read keeps the PR waiting
-(`runs-unread`). The ready pokes say "required checks green" and name a check that failed but is not required.
+(`runs-unread`); one such read on a merge-ready PR pokes no one again once the list reads. The ready pokes say "required checks green" and name a check that failed but is not required.
 
 ## Accounts
 

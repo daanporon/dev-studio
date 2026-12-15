@@ -1930,8 +1930,8 @@ describe("a run on the branch holds merge-ready", () => {
   function observed(s: Store, method = "squash") {
     s.upsert("config", { project: "fx", file: "limits.conf", key: "auto_merge" }, { value: method, observed_at: T });
     const prs = new Map<number, any>();
-    let runs: BranchRun[] = [];
-    const read = (o: { head?: string; runs?: BranchRun[]; lanes?: Record<string, string>; armed?: boolean } = {}) => {
+    let runs: BranchRun[] | null = [];
+    const read = (o: { head?: string; runs?: BranchRun[] | null; lanes?: Record<string, string>; armed?: boolean } = {}) => {
       const n = fromFixture("ready", { number: 7, head: "feat-u1", base: "main", nwo: NWO });
       n.headRefOid = o.head ?? HEAD;
       n.commits.nodes[0].commit.oid = n.headRefOid;
@@ -1941,7 +1941,7 @@ describe("a run on the branch holds merge-ready", () => {
       ];
       if (o.armed) n.autoMergeRequest = { enabledAt: "2026-12-01T00:00:00Z" };
       prs.set(7, n);
-      runs = o.runs ?? [];
+      runs = o.runs === undefined ? [] : o.runs;
     };
     const gh = fakeGithub(new Map([[NWO, { defaultBranch: "main", prs }]]));
     const observer = githubObserver({ gh: gh.run, resolve: () => ({ owner: "o", name: "r" }), budgetMs: 1000, runs: async () => runs });
@@ -2016,6 +2016,22 @@ describe("a run on the branch holds merge-ready", () => {
     await o.tick(T + 60); await o.tick(T + 61);
     expect(row(s).verdict).toBe("ready");
     expect(mergeDisarm.stale!(disarm[0], { store: s, now: T + 62 } as never)).toBe(true);
+  });
+
+  test("one poll that could not read the runs does not poke the merge-ready PR again", async () => {
+    const { s } = squad([{ slug: "u1", pr: "7" }]), o = observed(s, "off");
+    worker(s, LEAD, "idle"); finish(s, "u1", HEAD);
+    o.read({ runs: [] });
+    const first = readyPokes([...await o.tick(T), ...await o.tick(T + 1)]);
+    expect(first.length).toBeGreaterThan(0);
+    o.read({ runs: null });
+    await o.tick(T + 60); await o.tick(T + 61);
+    expect(row(s)).toMatchObject({ verdict: "waiting" });
+    expect(String(row(s).reasons)).toContain("runs-unread");
+    o.read({ runs: [] });
+    const again = [...await o.tick(T + 120), ...await o.tick(T + 121)];
+    expect(row(s).verdict).toBe("ready");
+    expect(readyPokes(again)).toEqual([]);
   });
 
   test("the ready pokes say required checks green and name a failed check that is not required", async () => {

@@ -95,7 +95,7 @@ import { cancellationActions } from "../squad/cancel.ts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { expectedChecks, failedChecks, failedLanes, failedLogs, requiredOnly, RUN_HOLD, runHeld, runWaits } from "../observers/github.ts";
+import { expectedChecks, failedChecks, failedLanes, failedLogs, requiredOnly, RUN_HOLD, RUNS_UNREAD, runHeld, runWaits } from "../observers/github.ts";
 import { budgetOf, hasBudget, isRateLimit } from "../io/github-budget.ts";
 import { answeredGate, answeredOf, answeredText, askState, checksOf, DONE_GATES, DONE_THREADS, expectedChecks as prExpectedChecks, headOf, humanCheckNames, isDoneAnswer, isHumanGate, latestReview, prQuestionKey, rowNotReady, threadGatesFor, threadOrigin } from "../squad/pr-ready.ts";
 import { threadSteps } from "../squad/thread-route.ts";
@@ -467,10 +467,11 @@ export function run(ctx: TickCtx): Action[] {
       // A PR that merged, closed or left the query clears the flags and ends both episodes.
       const open = (u.status === "dispatched" || (u.status === "done" && !!m)) && pr?.state === "OPEN" && !pr.gone_at;
       // `mergeable-unknown` is GitHub re-reading the PR, not a reason: it is left out of the flag, and
-      // a PR waiting on it keeps the flag it had. `unit_pr_blocked` is written only when the reasons
+      // a PR waiting on it keeps the flag it had. So is `runs-unread` (feedback-fixes-plan U2): one failed read of
+      // the runs on its branch keeps the episodes a ready PR had, so the next good read pokes no one again. `unit_pr_blocked` is written only when the reasons
       // change; a stale count that moves on its own updates the column quietly (U57).
       const all = open && pr!.reasons ? String(JSON.parse(String(pr!.reasons))).split(",") : [];
-      const rereading = open && pr!.verdict === "waiting" && all.includes("mergeable-unknown");
+      const rereading = open && pr!.verdict === "waiting" && (all.includes("mergeable-unknown") || all.includes(RUNS_UNREAD));
       const blocked = open && pr!.verdict === "blocked", reasons = all.filter((r) => r && r !== "mergeable-unknown").join(",");
       const want = rereading ? (u.merge_blocked ?? null) : blocked ? reasons : null;
       const stale = rereading ? (u.pr_stale ?? null) : blocked ? Number(pr!.stale ?? 0) : null;
