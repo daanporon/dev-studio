@@ -2,7 +2,7 @@
 # loop-isolate.sh — every loop test file starts clean: both `bun test` calls in tests/loop.sh (the whole suite and
 # `--shard K/N`) pass --isolate, so a file's working directory and environment never reach the next file.
 # It copies tests/loop.sh into a temp tree with two planted test files: the first moves to a directory it deletes and
-# sets a DS_ variable, the second asserts a clean start. The control run takes --isolate out of the copy and must fail,
+# sets a DS_ variable, the second asserts a clean start too (and leaks the variable), so the order they run in does not matter. The control run takes --isolate out of the copy and must fail,
 # so the plant is known to catch a leak. Nothing touches this repo's tests/loop/ or state/.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
@@ -26,6 +26,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 // padding so this file sorts first by size: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 test("leaks a directory and a variable", () => {
+  expect(process.env.DS_LOOP_ISOLATE_PLANT).toBeUndefined();
   const d = mkdtempSync(join(tmpdir(), "loop-isolate-"));
   process.chdir(d);
   rmSync(d, { recursive: true });
@@ -36,9 +37,10 @@ T
   cat > "$1/tests/loop/b-clean.test.ts" <<'T'
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-test("starts clean", () => {
+test("starts clean, then leaks too", () => {
   expect(process.env.DS_LOOP_ISOLATE_PLANT).toBeUndefined();
   expect(existsSync(process.cwd())).toBe(true);
+  process.env.DS_LOOP_ISOLATE_PLANT = "1";
 });
 T
 }
