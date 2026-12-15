@@ -6,7 +6,8 @@
 // fallback. At most one switch per member per tick; U153's own stops win over these.
 //
 //   limit     limited with another place that has room (the pick proves it, excluding the
-//             limited account) -> stop when idle. Limited with nowhere to go -> tell once.
+//             limited account) -> stop when idle. Limited with nowhere to go -> nothing while the
+//             limit holds; once it ended, one "carry on" (carryOnKey) to a member it cut off mid-work.
 //             Out of credits (episode state `credits`, provider-billing-fallback U3) with nowhere
 //             to go -> no tell: "carry on" would be false, its next call fails the same way. Once
 //             the hold is cleared (credits.ts clearCredits: the probe or the operator) while it
@@ -99,29 +100,71 @@ function flagged(m: Row): boolean {
 
 // A limited member's stop: another place with room (the pick proves it). Its episode is
 // `stop:limit:<limit episode key>@<its started_at>` (U200): a member limited again later, or caught
-// by an older key's stop that never ran, gets a fresh stop, and the fulfiller keys its calls by member. Elsewhere the tell
-// (tellKey) carries the one "carry on". A pinned member is never moved by a limit.
+// by an older key's stop that never ran, gets a fresh stop, and the fulfiller keys its calls by member.
+// Nowhere to go: no tell while the limit holds (limit-chat U1: a "carry on" typed now starts a turn
+// that fails on the same limit); carryOnKey tells it once the limit ended. A pinned member is never
+// moved by a limit.
 function limitFacts(store: Store, m: Row, w: Worker, ep: Row, now: number): Facts {
+  const none: Facts = { stop: null, tell: null, ok: null };
   const project = String(m.project);
-  // U3: an account out of credits gets no "carry on": nothing changes until its hold is cleared. Nor
-  // one whose login ended (claude-login-ended U2).
-  const tell = ep.state === "credits" || ep.state === "login" ? null : tellKey(ep);
-  if (overrideOf(store, m)) return { stop: null, tell, ok: null };
+  if (overrideOf(store, m)) return none;
   const until = Number(ep.ended_at);
   const { tier, phase } = tierPhase(store, project, m);
   const p = pick(store, { project, role: w.role, tier, phase, squad: w.squad, member: Number(m.id),
     limited: [`${w.agent}:${w.account}=${until}`] }, now);
-  if ("error" in p || "wait" in p || !liveSquad(store, m)) return { stop: null, tell, ok: null };
+  if ("error" in p || "wait" in p || !liveSquad(store, m)) return none;
   // The sameness check runs against the worker's live rung: the same agent and account with a
-  // matching model is no move, only the one tell.
+  // matching model is no move.
   const isSame = p.agent === w.agent && (p.account === w.account || p.account === "-") && (!w.model || sameModel(p.model, w.model));
-  if (isSame) return { stop: null, tell, ok: null };
+  if (isSame) return none;
   return { stop: { why: "limit", episode: `stop:limit:${String(ep.episode_key)}@${Number(ep.started_at)}` }, tell: null, ok: null };
 }
 
-// The wake episode key of the one tell for this limit episode.
-function tellKey(ep: Row): string {
-  return `tell|${String(ep.episode_key)}`;
+// limit-chat U1: the limit kinds a member's own screen shows when a limit cuts it off mid-work. The
+// probe-only `usage` kind (an idle member on a full account), a `pool` 429, a `gone` or `disabled`
+// account, and credits and login holds (their own "works again" tells, okKey) get no "carry on".
+const SCREEN_KINDS = new Set(["dialog", "notice", "weekly"]);
+// How long after its limit ended a member is still told to carry on (endWait's hour, limits.ts).
+const CARRY_ON_S = 3600;
+
+// The kind a limited episode had: its state while open (`expired` is a dialog's), else the newest
+// `limited` event of this member, when it opened this episode (its account|notice is the key).
+function episodeKind(store: Store, project: string, wt: string, ep: Row): string | null {
+  if (ep.state === "expired") return "dialog";
+  if (ep.state !== "closed") return String(ep.state ?? "") || null;
+  const ev = store.db.query(`SELECT payload FROM events WHERE kind = 'limited' AND project = ? AND member = ? ORDER BY id DESC LIMIT 1`)
+    .get(project, wt) as { payload: string | null } | null;
+  try {
+    const p = JSON.parse(String(ev?.payload ?? "{}")) as Row;
+    return `${String(p.account)}|${String(p.notice)}` === String(ep.episode_key) ? String(p.kind ?? "") || null : null;
+  } catch { return null; }
+}
+
+// limit-chat U1: the wake key of the one "your usage limit has reset — carry on" tell, owed once the
+// member's limit episode ended (closed by limit_cleared, expired, or its until passed) to a member it
+// cut off mid-work (a screen kind) that is idle at its prompt. None to a member that moved or was
+// restarted since the limit started (its new session got the handoff), one that had a turn since the
+// limit ended (already working again), one whose short wait (U63) endWait pokes instead, one already
+// told, or after CARRY_ON_S. Keyed per episode, with its start: the same notice can come back.
+function carryOnKey(store: Store, m: Row, w: Worker, now: number): string | null {
+  if (w.state !== "idle" && w.state !== "done") return null;
+  const project = String(m.project), wt = String(m.wt);
+  const ep = store.get("episodes", { project, subject: wt, kind: "limited" });
+  if (!ep || ep.source !== "loop") return null;
+  const start = Number(ep.started_at ?? 0), end = Number(ep.ended_at ?? 0);
+  if (ep.state !== "closed" && ep.state !== "expired" && end > now) return null;
+  if (now - Math.max(end, Number(ep.observed_at ?? 0)) > CARRY_ON_S) return null;
+  if (!SCREEN_KINDS.has(episodeKind(store, project, wt, ep) ?? "")) return null;
+  if (procStart(m, w) >= start) return null;
+  // A closed episode's end is when the loop saw it go: an expired dialog keeps its old reset as
+  // ended_at, and dismissing it writes output between the two that is no new turn.
+  const seen = ep.state === "closed" ? Math.max(end, Number(ep.observed_at ?? 0)) : end;
+  if (w.lastOutput !== null && w.lastOutput > seen) return null;
+  const wait = store.get("episodes", { project, subject: wt, kind: "limit-wait" });
+  if (wait && String(wait.episode_key ?? "").startsWith(`${String(ep.episode_key)}|`) && Number(wait.started_at ?? 0) >= start
+    && (wait.state === "waiting" || toldAlready(store, project, wt, String(wait.episode_key), "limit-wait"))) return null;
+  const key = `tell|${String(ep.episode_key)}@${start}`;
+  return toldAlready(store, project, wt, key) ? null : key;
 }
 
 // U3: the wake key of the one "works again" tell, when the member's credits episode was cleared
@@ -236,9 +279,9 @@ function pinStop(store: Store, m: Row, w: Worker, now: number): Switch | null {
   return { why: "pin", episode: `stop:pin:${Number(ov.id)}` };
 }
 
-// The one switch this member is owed now (limit, account, fallback, phase, pin, in that order), the tell key
-// when it is limited with nowhere to go, and the "works again" key once its credits hold was
-// cleared (U3). Unknown gives nothing.
+// The one switch this member is owed now (limit, account, fallback, phase, pin, in that order), the
+// "carry on" key once a limit that cut it off ended (limit-chat U1), and the "works again" key once its
+// credits hold was cleared (U3). Unknown gives nothing.
 type Facts = { stop: Switch | null; tell: string | null; ok: string | null };
 export function switchFacts(store: Store, m: Row, now: number): Facts {
   const none: Facts = { stop: null, tell: null, ok: null };
@@ -249,7 +292,7 @@ export function switchFacts(store: Store, m: Row, now: number): Facts {
   if (ep) return limitFacts(store, m, w, ep, now);
   return {
     stop: accountStop(store, m, w, now) ?? fallbackStop(store, m, w, now) ?? phaseStop(store, m, w, now) ?? pinStop(store, m, w, now),
-    tell: null, ok: okKey(store, m, w),
+    tell: carryOnKey(store, m, w, now), ok: okKey(store, m, w),
   };
 }
 
