@@ -1126,6 +1126,39 @@ for (const w of [375, 1280]) {
   if (!open1 || left !== null || open2) breaks.push(`${key}: reopened=${open1} key left=${left} reopened again=${open2}`);
   else console.log(`ok   ${key}: the chat in ds-term-return reopens once`);
 }
+// past-answers U1: a past answer opened from the squad page: the window fits the screen, its ✕ is a 44 px target, a long question
+// scrolls inside the body, the title row shows more than a sliver, and nothing sticks out to the right.
+for (const w of [375, 1280]) {
+  const key = `${w}/past-answer`;
+  const ctx = await browser.newContext({ viewport: { width: w, height: 812 }, deviceScaleFactor: 2, isMobile: w < 500, hasTouch: w < 500 });
+  const p = await ctx.newPage();
+  await p.route("**/api/**", (r: any) => (r.request().method() === "GET" ? r.continue() : r.abort()));
+  const long = Array.from({ length: 60 }, (_, n) => `Line ${n + 1} of a long question with a path /path/to/some/where/a-long-file-name-${n}.ts`).join("\n\n");
+  await p.route("**/api/questions?*", (r: any) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ older: null, questions: [{ seq: 1, id: "pa1", asker: "lead", title: "A fairly long title of a past question that has to stay readable", question: long, answer: "approved", via: "board",
+    asked_at: Math.floor(Date.now() / 1000) - 7200, answered_at: Math.floor(Date.now() / 1000) - 3600, pr: null, choices: [{ label: "approved", does: "go on" }, { label: "changes: …", does: null }], suggestion: "approved", why: "small", doc_path: null }] }) }));
+  await p.goto(url!, { waitUntil: "networkidle" }); await p.waitForTimeout(1200);
+  const opened = (await click(p, ".row.squad")) && (await p.locator("details.past").count()) > 0;
+  let m: any = null;
+  if (opened) {
+    await p.evaluate(() => { for (const d of document.querySelectorAll("details.past")) (d as any).open = true; });
+    await p.waitForTimeout(300);
+    const t = await p.evaluate(() => { const e = document.querySelector(".qrow.pa .t")!.getBoundingClientRect(), a = document.querySelector(".qrow.pa")!.getBoundingClientRect(); return { title: Math.round(e.width), row: Math.round(a.width) }; });
+    await click(p, ".qrow.pa");
+    m = await p.evaluate(() => { const b = document.querySelector("#past-answer .mbox") as HTMLElement | null, c = document.querySelector("#past-answer .mclose")?.getBoundingClientRect(), body = document.querySelector("#past-answer .pa-body") as HTMLElement | null;
+      if (!b || !c || !body) return null; const r = b.getBoundingClientRect();
+      return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom), vw: document.documentElement.clientWidth, vh: innerHeight, closeW: Math.round(c.width), closeH: Math.round(c.height), scrolls: body.scrollHeight > body.clientHeight, docW: document.documentElement.scrollWidth, focus: document.activeElement?.classList.contains("mclose") }; });
+    if (m) m.title = t.title, m.row = t.row;
+    await p.screenshot({ path: join(OUT, `${w}-past-answer.png`) });
+  }
+  await ctx.close();
+  if (!opened) console.log(`skip ${key}: no past answers box on the first squad`);
+  else if (!m) breaks.push(`${key}: the window did not open`);
+  else if (m.left < 0 || m.right > m.vw || m.top < 0 || m.bottom > m.vh || m.docW > m.vw) breaks.push(`${key}: the window is off screen ${JSON.stringify(m)}`);
+  else if (w < 500 && (m.closeW < 44 || m.closeH < 44)) breaks.push(`${key}: the ✕ is under 44 px ${JSON.stringify(m)}`);
+  else if (!m.scrolls || !m.focus) breaks.push(`${key}: the long question does not scroll inside the window, or focus is not on the ✕ ${JSON.stringify(m)}`);
+  else if (m.title < m.row * 0.3) breaks.push(`${key}: the row's title is only ${m.title}px of ${m.row} ${JSON.stringify(m)}`);
+  else console.log(`ok   ${key}: ${JSON.stringify(m)}`);
+}
 writeFileSync(join(OUT, "report.json"), JSON.stringify(report, null, 1));
 await browser.close(); fixture?.kill();
 for (const [k, r] of Object.entries<any>(report)) if (!k.includes("@")) console.log(`${r.opened ? "ok  " : "skip"} ${k}${r.kb ? `  keyboard: sheet=${r.kb.popup?.h} send=${r.kb.primary ? r.kb.primary.y + r.kb.primary.h : "-"} field=${r.kb.field ? r.kb.field.y + r.kb.field.h : "-"} kb-open=${r.kb.kb} · closed: sheet=${r.back.popup?.h}` : ""}${r.m ? `  popup=${r.m.popup ? r.m.popup.w + "x" + r.m.popup.h : "-"} small-inputs=${r.m.small}/${r.m.inputs} tiny-buttons=${r.m.tiny}/${r.m.btns} out=${r.m.out.length}` : ""}`);
