@@ -1,7 +1,7 @@
 // board-doctor.test.ts — ds-doctor U13: the board's `doctor` data (each host's newest stored doctor block, read only)
 // and POST api/host {action: "doctor"} (Check now: one all-hosts request, joined while it is unanswered and recent).
 import { afterEach, expect, test } from "bun:test";
-import { cpSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { generateKeyPairSync } from "node:crypto";
@@ -134,4 +134,10 @@ test("POST api/host {action: doctor}: files one request, a second press joins it
     expect(c.id).not.toBe(a.id);
     expect(rows().length).toBe(2);
   } finally { server.kill(); await server.exited; }
+});
+
+// Doctor's "all checks" toggle is a text link with a phone-size hit area (moved from board-settings-page.test.ts).
+test("Doctor's all-checks link has a 44px hit area and no button look", () => {
+  const css = readFileSync(join(REPO, "web/board.html"), "utf8");
+  expect(css).toMatch(/\.mbox \.doc-h button\.lnk\{background:none;border:0;line-height:normal;[^}]*padding:14px 2px;margin:-14px 0/);
 });

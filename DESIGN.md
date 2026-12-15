@@ -1,0 +1,238 @@
+---
+name: dev-studio board
+description: The operator's one screen over every squad, its questions and its settings.
+colors:
+  bg: "#0f1115"
+  panel: "#151920"
+  panel2: "#1a1f27"
+  line: "#262c36"
+  fg: "#e7e9ee"
+  mut: "#8b93a1"
+  dim: "#5d6573"
+  amber: "#f2b53d"
+  amber-bg: "#2a2112"
+  red: "#f0675b"
+  red-bg: "#2b1716"
+  blue: "#6ea8fe"
+  blue-bg: "#14223a"
+  green: "#4cc38a"
+  green-bg: "#122a1f"
+  purple: "#b99cff"
+typography:
+  body:
+    fontFamily: "IBM Plex Sans, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "14px"
+    lineHeight: 1.45
+  title:
+    fontFamily: "IBM Plex Sans, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "15px"
+    fontWeight: 600
+  small:
+    fontFamily: "IBM Plex Sans, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "13px"
+  label:
+    fontFamily: "IBM Plex Sans, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "12px"
+  micro:
+    fontFamily: "IBM Plex Sans, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "11px"
+  mono:
+    fontFamily: "IBM Plex Mono, ui-monospace, Menlo, Consolas, monospace"
+    fontSize: "12px"
+rounded:
+  sm: "4px"
+  md: "6px"
+  lg: "8px"
+  pill: "999px"
+spacing:
+  xs: "4px"
+  sm: "8px"
+  md: "12px"
+  lg: "16px"
+  xl: "22px"
+components:
+  button:
+    backgroundColor: "{colors.panel2}"
+    textColor: "{colors.fg}"
+    rounded: "{rounded.md}"
+    padding: "6px 12px"
+  button-primary:
+    backgroundColor: "{colors.amber}"
+    textColor: "#1a1405"
+    rounded: "{rounded.md}"
+    padding: "6px 12px"
+  chip:
+    backgroundColor: "{colors.panel}"
+    textColor: "{colors.fg}"
+    rounded: "{rounded.pill}"
+    padding: "3px 10px"
+  settings-frame:
+    width: "1000px"
+  setting-row:
+    padding: "12px 0"
+  scope-warn:
+    backgroundColor: "{colors.amber-bg}"
+    textColor: "{colors.fg}"
+    rounded: "{rounded.md}"
+    padding: "8px 12px"
+  pane-tab:
+    textColor: "{colors.mut}"
+    padding: "6px 12px"
+---
+
+# Design System: dev-studio board
+
+Written by `/impeccable document` (scan mode) as a delegated run: the tokens come from the `:root` block and the
+component CSS in `web/board.html`; the qualitative lines come from the plan brief recorded in `PRODUCT.md`, not
+from questions. Update it when the board's look changes, in the same PR.
+
+## Overview
+
+**Creative North Star: "The Control Room"**
+
+The board sits open for hours beside terminals, so it is dark, dense and calm. Nothing on it is decoration: a
+color means a state, a line separates two things, and a value says where it came from. The operator scans it,
+acts and goes back to work, so familiar controls in their familiar places beat novelty.
+
+It is not a marketing page and not a dashboard of charts. There are no hero areas, gradients, shadows-as-style or
+illustrations.
+
+**Key Characteristics:**
+- Dark neutral surfaces in three close steps, separated by 1px lines rather than shadows.
+- Color is reserved for state: amber for "needs you" or "changed", red for failure, green for healthy, lavender
+  for merged, blue for links, focus and the current tab.
+- Plex Sans for words, Plex Mono for keys, ids, counts and commands.
+- Small, even type (12–15px); weight and color carry the hierarchy, not size.
+
+## Colors
+
+A near-black neutral ramp with four signal colors, each with a dark tinted background for a filled badge or banner.
+
+### Primary
+- **Signal Amber** (#f2b53d): the one accent. A primary button, a changed or overridden value, a warning that a
+  change reaches further than it looks (`.scope-warn`, on Amber Wash #2a2112).
+
+### Neutral
+- **Night** (#0f1115): the page and input backgrounds.
+- **Panel** (#151920) and **Raised Panel** (#1a1f27): cards, the Settings bar, buttons and the current menu item.
+- **Rule** (#262c36): every border and divider.
+- **Ink** (#e7e9ee): body text. **Muted** (#8b93a1): secondary text, meanings, status lines. **Dim** (#5d6573):
+  setting keys, counts in tabs, the least important text.
+
+### Signals
+- **Alarm Red** (#f0675b on #2b1716): failure, a bad value, the Danger zone.
+- **Link Blue** (#6ea8fe on #14223a): links, focus rings, the current tab's underline.
+- **Healthy Green** (#4cc38a on #122a1f): a passing check, a saved value.
+- **Lavender** (#b99cff): merged (a merged PR's dot, chip and status).
+
+**The Color Means State Rule.** A color is never used for emphasis alone. If the thing is not in that state, it is
+Ink, Muted or Dim.
+
+## Typography
+
+**Body Font:** IBM Plex Sans (with ui-sans-serif, system-ui). **Mono Font:** IBM Plex Mono (with ui-monospace,
+Menlo, Consolas). No web fonts load at run time; the stacks fall back to the system.
+
+### Hierarchy
+- **Title** (600, 15px): a page or pane title (`.set-title`), a section `h2`, a `summary`.
+- **Body** (400, 14px, line-height 1.45): the page default; a setting's title (600).
+- **Small** (400, 13px): menu items, tabs, notes, the scope warning.
+- **Label** (400, 12px): status lines, menu headings, counts beside a title; meanings are 12.5px, at most 70ch.
+- **Micro** (11px): tab counts, badges, the scope pill.
+- **Mono** (11–12px): setting keys (11.5px), ids, counts, commands and values a terminal would show.
+
+## Layout
+
+The board's page column is at most 1440px with 24px/32px padding. Spacing steps are 4, 8, 12, 16 and 22px (22px
+between page sections).
+
+**Settings** is a full-screen layer: a 232px menu on the left, and on the right a top bar (title, count, search,
+×), the pane body, and the save bar at the bottom. Below 900px the menu becomes a drawer behind ☰. At 600px and
+below, inputs are 16px and every control and menu item is at least 44px high.
+
+### Settings frame
+
+Every pane sits in one column, `.set-col`, **at most 1000px wide and centered** in the space right of the menu.
+There is no wide or table variant: Roles and Accounts fit it beside the 232px menu at 1280px. Inside the column,
+from the top:
+
+1. **Tabs** (`.pane-tabs`), only on a category that has both project and host keys: **Project** and **Host**,
+   each with its count (`.pane-n`). The current tab is Ink with a 2px Link Blue underline.
+2. **Pane head** (`.pane-head`): the scope line (`.pane-scope`, 12px Muted), then an optional intro.
+3. On a Host tab, the **scope warning** (below), directly above the controls it guards.
+4. The pane's rows or content. An empty pane says so in `.pane-empty`: what is missing, then how to add it.
+
+**Scope words.** The scope line reads **"This project: <name>"** for a project pane and **"This host: every
+project"** for a host pane (Accounts, Hosts, MCP, a Host tab). Use those words, not "global" or "shared".
+
+**The Scope Warning Rule.** A control that changes every project on a host has one `.scope-warn` line directly
+above it: "A change here applies to every project on <host>". On a Host tab with more than one host, <host> is the
+host picker, so the choice and its reach read as one sentence. The page header never repeats it.
+
+## Elevation & Depth
+
+Flat. Depth comes from the three neutral steps (Night, Panel, Raised Panel) and 1px Rule borders. The only overlay
+treatment is the drawer's dim layer (rgba(0,0,0,.6)) below 900px.
+
+## Shapes
+
+Small, even corners: 6px on buttons, inputs, cards and banners; 8px on larger panels and popups; 4px on small badges; a full pill (999px) on chips
+and the scope badge. Borders are 1px Rule; a state border (red on a bad input, amber on an override) replaces the
+color, never the width. A 3px left border marks a card's state where a whole card needs one.
+
+## Components
+
+### Buttons
+Quiet by default. `.btn` is Raised Panel with a Rule border, 6px corners and 6px/12px padding; its hover lightens the
+border (#3a4458). `.btn.pri` is Signal Amber with dark text (#1a1405), 600 weight, for the one action that commits.
+`.btn.sm` is 3px/9px at 12px. Disabled buttons are 50% opacity.
+
+### Chips
+Pills (999px) on Panel with a Rule border, 12–13px text: filters and small toggles. A chip that is on is #283040
+with a #3a4458 border.
+
+### Inputs
+Night background, Rule border, 6px corners, inherited font; 16px and at least 44px high at phone width. A bad value
+turns its border Alarm Red with the error in 12px red text below.
+
+### Navigation
+The Settings menu (`.set-nav`): plain 13px Muted items with a 16px line icon, 34px high (44px in the drawer); the
+current one is Raised Panel and Ink at 500 weight. Menu headings (`.set-head`, 12px Muted) group it into
+**Settings**, **Squads** and **System**; the Danger zone sits at the foot in Alarm Red. Focus is a 2px Link Blue
+ring inset by 2px. Pane tabs (`.pane-tab`) are a `tablist`: arrow keys, Home and End move between them.
+
+### Setting row
+
+The one way a setting is shown (`.srow`, `SettingRow` in `web/board.html`), in a page and in search results alike.
+Rows stack in a `.srows` list, separated by 1px Rule lines with 12px padding above and below.
+
+- **Left, the info:** the title (14px, 600; the setting's readable name), the key under it (11.5px Dim mono), then
+  the meaning (12.5px Muted, at most 70ch). A host key found by search carries a scope pill (`.srow-scope`).
+- **Right, the side** (`minmax(220px, 40%)`, 28px gap): the control (`.srow-ctl`: an input 12em wide, a number
+  8em, a select, a checkbox or a set of checkboxes), then one **status line** (`.srow-status`, 12px Muted).
+- **The status line** says where the value comes from and only when it is not the default: "override" (Signal
+  Amber, 600) or "env — set by env var DS_LIMIT_…", then who changed it and when, then **Undo** and **Reset**.
+  A default row has no status line.
+- **A block row** (`.srow.block`) gives a large control the full width under the info: the working hours form,
+  the self-review picker.
+- At 600px and below the side drops under the info and controls fill the row.
+
+### Scope warning
+Amber Wash with a faint amber border (#f2b53d55), 6px corners, 8px/12px padding, 13px Ink text; a select inside
+it is a normal input. See the Scope Warning Rule.
+
+## Do's and Don'ts
+
+### Do:
+- **Do** show every setting as a Setting row, with its readable title, key, meaning, control and one status line.
+- **Do** put every Settings pane in the 1000px `.set-col` frame with a pane head that names its scope.
+- **Do** use the scope words "This project: <name>" and "This host: every project".
+- **Do** keep touch targets at least 44px and inputs 16px at phone width.
+- **Do** keep a visible 2px Link Blue focus ring on every control.
+- **Do** use made-up names in fixtures and screenshots (the repo is public).
+
+### Don't:
+- **Don't** show project and host keys on the same page; a category with both gets Project and Host tabs.
+- **Don't** add a wide or table variant to the Settings frame.
+- **Don't** use color for emphasis alone, or add shadows, gradients or decorative imagery.
+- **Don't** repeat the scope warning in the header, or show it anywhere but directly above the controls it guards.

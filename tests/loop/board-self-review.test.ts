@@ -5,6 +5,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { mount, until } from "./board-mount";
+import { keys } from "./board-settings-dom";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const tick = (ms = 40) => new Promise((r) => setTimeout(r, ms));
@@ -25,13 +26,13 @@ async function settings(self_review: Record<string, unknown>, answer: (url: stri
   await click(() => [...doc.querySelectorAll("button")].find((b: any) => b.textContent.includes("Settings")));
   await click(() => [...doc.querySelectorAll("#settings .set-tab")].find((b: any) => b.textContent === "Self-review"));
   const el = (sel: string) => doc.querySelector("#settings " + sel) as any;
-  await until(() => el("tbody select"));   // the rows come with the limits read
+  await until(() => el('.srow[data-key="self_review"] .srow-ctl select'));   // the rows come with the limits read
   return { r, w, doc, posts, click, el };
 }
 
 test("off: the switch and its kind hint, no button", async () => {
   const p = await settings({ kind: "project", on: false });
-  expect([...p.el("tbody select").options].map((o: any) => o.textContent)).toEqual(["off", "on"]);
+  expect([...p.el('.srow[data-key="self_review"] .srow-ctl select').options].map((o: any) => o.textContent)).toEqual(["off", "on"]);
   expect(p.el(".self-review").textContent).toBe("reviews this project");
   expect(p.el(".sr-start")).toBeNull();
   expect(p.r.errors).toEqual([]);
@@ -65,9 +66,10 @@ const weekly = [["review_time", "off", "off or HH:MM (24h), e.g. 08:30"], ["revi
 test("on: the weekly card's time and days are edited in the row and saved; off: not shown", async () => {
   const off = await settings({ kind: "project", on: false }, undefined, weekly);
   expect(off.el('input[aria-label="review_time"]')).toBeNull();
-  expect(off.doc.querySelectorAll("#settings table.lim tbody tr").length).toBe(1);
+  expect(keys(off.doc)).toEqual(["self_review"]);
   const p = await settings({ kind: "project", on: true, next: null }, undefined, weekly);
-  expect(p.doc.querySelectorAll("#settings table.lim tbody tr").length).toBe(1);
+  expect(keys(p.doc)).toEqual(["self_review"]);
+  expect(p.el('.srow.block[data-key="self_review"] .self-review')).not.toBeNull();   // the card spans the row's width
   expect(p.el(".self-review .sr-next").textContent).toBe("no weekly card");
   for (const [key, value] of [["review_time", "08:30"], ["review_days", "mon,thu"], ["review_days", "mon"]]) {
     const input = p.el(`.self-review input[aria-label="${key}"]`);

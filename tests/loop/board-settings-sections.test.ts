@@ -8,6 +8,7 @@ import { limitsJson } from "../../bin/board/board-data.ts";
 import { importConfig } from "../../bin/loop/db/import-config.ts";
 import { open as openStore } from "../../bin/loop/core/store.ts";
 import { mount, until } from "./board-mount";
+import { keys, status } from "./board-settings-dom";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const tick = (ms = 40) => new Promise((r) => setTimeout(r, ms));
@@ -53,7 +54,7 @@ async function start({ hash = "", refuse = [] as string[], api = API as any, bac
     Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype, "value")!.set!.call(el, value);
     el.dispatchEvent(new w.Event("input", { bubbles: true })); await tick();
   };
-  const input = () => $("#settings table.lim input");
+  const input = () => $("#settings .srow-ctl input");
   const title = () => $("#settings .set-title").textContent;
   const count = () => $("#settings .set-bar-n")?.textContent ?? null;
   const edit = async (page: string, value: string) => { await click(() => item(page)); await type(() => input(), value); };
@@ -77,7 +78,7 @@ run("each group has its own page, with its address, title and counts", async (p)
     expect([p.w.location.hash, p.title(), p.$("#settings .set-count").textContent]).toEqual(["#settings/" + slug, name, count]);
   }
   await p.go("#settings/prs");
-  expect(p.all("#settings table.lim tbody tr code:first-child").map((c) => c.textContent)).toEqual(["auto_merge", "pr_cap"]);
+  expect(keys(p.doc)).toEqual(["auto_merge", "pr_cap"]);
 });
 
 run("a cold #settings/prs opens PRs & merging once the groups load", async (p) => {
@@ -118,7 +119,7 @@ run("a refused row keeps its message, and the bar links its page", async (p) => 
   expect(p.$("#settings .set-bar-bad a").getAttribute("href")).toBe("#settings/review");
   expect(p.item("Review").querySelector(".set-edit.bad")).not.toBeNull();
   await p.click(() => p.$("#settings .set-bar-bad a"));
-  expect(p.$("#settings table.lim .err").textContent).toBe("bad value");
+  expect(p.$('#settings .srow.bad[data-key="review_rounds"] .err').textContent).toBe("bad value");
 }, { refuse: ["review_rounds"] });
 
 run("Discard clears every draft", async (p) => {
@@ -187,22 +188,9 @@ run("leaving a page loaded on a Settings address leaves a marked board entry", a
 
 run("a default row says nothing of its source; an override says so", async (p) => {
   await p.open(); await p.click(() => p.item("PRs & merging"));
-  expect(p.all("#settings table.lim td.src").map((c) => c.textContent)).toEqual(["", "override"]);
-  expect(p.all("#settings table.lim tbody tr").some((r) => /default/.test(r.textContent))).toBe(false);
-  expect(p.$("#settings .set-hostnote")).toBeNull();
-  expect(p.$("#settings .set-col").classList.contains("tables")).toBe(true);
+  expect([status(p.doc, "auto_merge"), status(p.doc, "pr_cap")]).toEqual([null, "override"]);
+  expect(p.all("#settings .srow").some((r) => /default/.test(r.textContent))).toBe(false);
 });
-
-const HOST = { limits: [row("Review", "restart_rss_gb", "4", { host: true, source: "host" })], groups: ["Review"], group_slugs: { Review: "review" } };
-run("a per-host row has a tag, and the command is in its title and once above the table", async (p) => {
-  await p.open(); await p.click(() => p.item("Review"));
-  const tag = p.$("#settings table.lim .set-perhost");
-  expect([tag.textContent, tag.title]).toEqual(["per host", "ds host set local restart_rss_gb <value>"]);
-  expect(p.$("#settings table.lim").textContent).not.toContain("ds host set");
-  expect(p.$("#settings .set-hostnote code").textContent).toBe("ds host set local <key> <value>");
-  expect(p.$("#settings table.lim td.src").textContent).toBe("override");
-  expect(p.$("#settings .set-count").textContent).toBe("1 setting · 1 overridden");
-}, { api: HOST });
 
 const editRole = async (p: Page) => {
   await p.open(); await p.click(() => p.item("Roles"));
@@ -447,9 +435,9 @@ const NOTIFY_API = { limits: [...LIMITS, row("Notifications", "herdr_sound", "on
 run("the Notifications page shows the switch, the herdr_sound row and the Orca line on an Orca project", async (p) => {
   await until(() => p.$("#set-notify"));
   expect(p.title()).toBe("Notifications");
-  await until(() => p.all("#settings table.lim tbody tr").length > 0);
+  await until(() => keys(p.doc).length > 0);
   expect(p.all("#set-notify .notify-modes button").map((b) => b.textContent)).toEqual(["Off", "Silent", "On"]);
-  expect(p.all("#settings table.lim tbody tr code:first-child").map((c) => c.textContent)).toEqual(["herdr_sound"]);
+  expect(keys(p.doc)).toEqual(["herdr_sound"]);
   expect(p.$("#set-orca-sound").textContent).toContain("Orca → Settings → Notifications");
 }, { hash: "#settings/notifications", api: NOTIFY_API, backend: "orca" });
 run("on a herdr project the Notifications page has no Orca line, and General no switch", async (p) => {
@@ -474,9 +462,9 @@ function realLimitRow(key: string) {
 const SOUND = realLimitRow("herdr_sound");
 test("limitsJson: herdr_sound offers on and off", () => expect(SOUND).toMatchObject({ value: "on", allowed: ["on", "off"] }));
 run("the Notifications page shows herdr_sound as a select with on and off", async (p) => {
-  await until(() => p.all("#settings table.lim tbody tr").length > 0);
-  expect(p.$('#settings table.lim input[aria-label="herdr_sound"]')).toBeNull();
-  const sel = p.$('#settings table.lim select[aria-label="herdr_sound"]');
+  await until(() => keys(p.doc).length > 0);
+  expect(p.$('#settings .srow input[aria-label="herdr_sound"]')).toBeNull();
+  const sel = p.$('#settings .srow select[aria-label="herdr_sound"]');
   expect([...sel.querySelectorAll("option")].map((o: any) => o.textContent)).toEqual(["on", "off"]);
   expect(sel.value).toBe("on");
 }, { hash: "#settings/notifications", api: { ...NOTIFY_API, limits: [...LIMITS, { ...SOUND, group: "Notifications" }] }, backend: "herdr" });

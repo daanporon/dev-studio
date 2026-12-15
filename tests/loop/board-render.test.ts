@@ -1078,7 +1078,7 @@ test("accounts: the strip's tags, warnings, default chip and hidden count; Manag
     expect(r.window.location.hash).toBe("#settings/accounts");
     const panel = r.root.querySelector(".acct-pane")!;
     expect(r.root.querySelector(".set-tab.on")!.textContent).toBe("Accounts");
-    expect(panel.querySelector(".acct-shared")!.textContent).toBe("Shared by all projects on this host — not part of this project's Export/Import.");
+    expect([...r.root.querySelectorAll("#settings .pane-head p")].map((e: any) => e.textContent)).toEqual(["This host: every project", "Not part of this project's Export/Import."]);
     expect(r.root.querySelectorAll(".modal")).toHaveLength(1);
     expect(texts(panel, ".trow .al .t")).toEqual(["Own", "orca@example.com", "Gone", "Idle", "Busy", "/x/lone"]);
     expect(texts(panel, ".trow .bdg.where")).toEqual(["folder only"]);

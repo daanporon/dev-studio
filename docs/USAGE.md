@@ -345,8 +345,8 @@ With no side host the panel and the tile show main alone, with no section headin
 - **Settings → Hosts** has a row for main and for each accepted side host: online state, seats used and free, load,
   last seen, the brake (with the line it hit while it holds starts) and "behind" when the host runs other code. It also
   shows the join command in full, and the `link_listen` hint while main's link server is not running.
-- **Open a row** to see that host's machine keys, each with its source: `default`, `override` or `env on that host`.
-  **Save** sets an override and **Reset** drops it, as `ds host set|rm` do (on a side host those two refuse and name the command to run on main). Main places work by its own override or
+- **Settings** on a row opens that host's keys in each category's Host tab (Agents & nudges first), each with its
+  source: `default`, `override` or `env on that host`. **Save** sets an override and **Reset** drops it, as `ds host set|rm` do (on a side host those two refuse and name the command to run on main). Main places work by its own override or
   default, so a key the side host sets in its environment shows both values. Keys that hold file paths or globs are
   set only with `ds host set`. Main's seats are each project's `max_builders`, in Settings → Agents & nudges.
 - **Remove** on a side host's row asks first, then deletes the host's key, as `ds host remove` does.
@@ -637,8 +637,8 @@ the setting is `off` again.
   covers every project; dev-studio cannot change it, and the Notifications page only says where it is.
 
 **Terminal.** A login shell on the board's machine, in a browser window on your laptop. It is off by default and only
-a shell on that machine turns it on: `bin/ds host set local web_terminal tailscale` (Settings → Hosts can turn it off,
-never on). The board's header then shows **Terminal** (⌨). Only your own devices get in: on every connect the board
+a shell on that machine turns it on: `bin/ds host set local web_terminal tailscale` (Settings → Board & machine, Host tab,
+can turn it off, never on). The board's header then shows **Terminal** (⌨). Only your own devices get in: on every connect the board
 asks Tailscale which device is calling and refuses a tagged device, a device shared in from another account, another
 user's device, and the machine itself (127.0.0.1 or its own tailnet address, so a board opened there shows no
 Terminal). The page says why it refused. One session runs per machine. It survives a reload, a dropped connection and
@@ -951,13 +951,25 @@ A squad acts on added information by itself and asks you before a comment change
 window and opens on General, also when Doctor has a warning (its dot is then on the **Doctor** menu entry). The menu on
 the left is one flat list, each entry with an icon, under these headings:
 
-- *your project*: General, then one page per settings group: Context & compaction, Accounts & model picking, Agents &
-  nudges, PRs & merging, Review, Board & machine, Morning brief, Host tidy, Feedback, Self-review (and Other, when it
-  has rows), at `#settings/context`, `models`, `agents`, `prs`, `review`, `board`, `brief`, `tidy`, `feedback`,
-  `self-review` and `other`
+- **Settings**: General, then one page per category: Context & compaction, Accounts & model picking, Agents & nudges,
+  PRs & merging, Review, Board & machine, Morning brief, Host tidy, Notifications, Feedback, Self-review (and Other,
+  when it has settings), at `#settings/context`, `models`, `agents`, `prs`, `review`, `board`, `brief`, `tidy`,
+  `notifications`, `feedback`, `self-review` and `other`
 - **Squads**: Roles, Skills, Pins
-- **This machine**: Accounts, Hosts, Doctor, MCP
+- **System**: Accounts, Hosts, Doctor, MCP
 - at the bottom: **Export**, **Import** (`#settings/import`) and **Danger zone**
+
+Every page sits in one column of the same width, and its header names its scope: **This project: <name>** for what
+applies to this project only, **This host: every project** for what applies to every project on a host (Accounts,
+Hosts, Doctor, MCP and each Host tab).
+
+**Project and Host tabs.** A category that has both project settings and host settings (Accounts & model picking,
+Agents & nudges, Board & machine, Host tidy) has two tabs, each with its count: **Project** (`#settings/agents`) and
+**Host** (`#settings/host-agents`; `host-models`, `host-board`, `host-tidy`). No page shows both kinds at once, and
+the arrow keys switch the tabs. A Host tab opens with the line "A change here applies to every project on <host>";
+with side hosts, <host> is a picker (main first), and the host you pick stays picked on the next Host tab. A Host
+tab saves each key on its own, as `ds host set <host> <key> <value>` would. A host setting with no category is under
+**Other**. Unsaved project edits put a dot on the Project tab while you look at the Host tab.
 
 The **✕** at the right end of the page's header (on every width, as in the chat), Esc and the browser's back button all
 return to the board, from any section. Esc closes an open dialog first, then the menu drawer,
@@ -972,8 +984,11 @@ Leaving Settings with unsaved edits asks first, and so does reloading or closing
 own Save; their unsaved edits also ask before you switch to another section.
 A value put back to what is saved no longer counts as an edit.
 
-**Rows.** A row says **override** when its value is not the default, or names the env var that sets it. A setting tagged
-**per host** is the machine's own: set it on main with `ds host set local <key> <value>`.
+**Rows.** Every setting is one row: its name, its key under it and what it does on the left, and on the right the
+field, then one status line when the value is not the default: **override** (set from the board or `ds limits`) or
+**env** with the variable that sets it, who changed it and when, **Undo** (put back the value before that change)
+and **Reset** (back to the default). A setting with a large control, such as working hours or the self-review
+switch, takes the row's whole width. On a phone the field goes under the text.
 
 **Search.** The box in the menu (in the page header on a window narrower than 900px; `/` focuses it) finds General
 settings from every group by key, meaning, group, value or env var name, and sections by name. You can edit and save
@@ -981,15 +996,15 @@ the rows it shows. Esc or ✕ clears it.
 
 | Tab | What you do there |
 |---|---|
-| General | The backend; under 900px also a link to every settings group |
+| General | The backend, and every category with how many of this project's settings it has and how many are overridden |
+| A category | That category's settings as rows; with host settings too, its Project and Host tabs |
 | Notifications | The board's desktop notifications switch (Off / Silent / On, kept in this browser), the project's `herdr_sound`, and on an Orca project where Orca's own sound switch is |
-| A settings group | That group's limits |
 | Roles | Each role's agent, model, effort and fallbacks ([Configure roles and models](#configure-roles-and-models)) |
 | Skills | The skills and MCP servers each role loads; a change applies at that role's next start |
 | Pins | The role and project pins in force, each with **Clear** |
 | Accounts | Add, switch off or move a login ([Accounts](#accounts)) |
-| Hosts | Side hosts and their machine keys ([Join a side host](#join-a-side-host)) |
-| Doctor | The last stored result of each host's checks |
+| Hosts | Main and each side host with its state, **Drain**, **Remove**, and **Settings**, which opens its keys in the Host tabs ([Join a side host](#join-a-side-host)) |
+| Doctor | The last stored result of each host's checks, and **Show screen figures** |
 | MCP | The MCP clients allowed in, read-only or full, when each was last used, and **Remove**. Add one from a terminal ([Connect an MCP client](#connect-an-mcp-client)) |
 | Danger zone | Remove the project ([Remove a project](#remove-a-project)) |
 
@@ -1092,7 +1107,7 @@ The all-projects board has no switch. `afk_hours` is in Settings → Agents & nu
 **Working hours.** With `afk_working_hours` set (`off` or `<days>@HH:MM-HH:MM`, days as for `briefing_days`, no
 spaces), every project goes AFK by itself at the end of working time and comes back at the next start, on main's
 clock: with `mon-fri@09:00-18:00`, from Tuesday 18:00 until Wednesday 09:00, and from Friday 18:00 until Monday 09:00.
-It is one value for every project. Set it from a shell, or on the board in two places that show the same hours: the **Go AFK outside my working hours** part of the Go AFK popup, and the `afk_working_hours` row in Settings → Agents & nudges (next to `afk_hours`; Settings → Hosts has it too). The form there is a tick box, **From** and **To** times and seven day buttons, with its own **Save hours** button: saving hours never switches AFK, and **Go AFK** never changes the hours; Enter in a time field saves the hours (or does nothing when they are not valid), it never sends Go AFK. Unticking greys the fields out and keeps their values; **Save hours** then sets `off`. No day picked, or a start at or after the end, shows the reason and disables the button; a refusal by the loop shows its reason in the same place. Hours not yet saved stay when the board refreshes and are dropped when the popup closes. The part says which hours are in use, that they are for all projects on the host's clock, and when AFK next comes on; with AFK already on it says the spell keeps its end. With the hours set by the `DS_LIMIT_AFK_WORKING_HOURS` env the form is read-only and says so.
+It is one value for every project. Set it from a shell, or on the board in two places that show the same hours: the **Go AFK outside my working hours** part of the Go AFK popup, and the `afk_working_hours` row in the Host tab of Settings → Agents & nudges (`#settings/host-agents`, with main picked). The form there is a tick box, **From** and **To** times and seven day buttons, with its own **Save hours** button: saving hours never switches AFK, and **Go AFK** never changes the hours; Enter in a time field saves the hours (or does nothing when they are not valid), it never sends Go AFK. Unticking greys the fields out and keeps their values; **Save hours** then sets `off`. No day picked, or a start at or after the end, shows the reason and disables the button; a refusal by the loop shows its reason in the same place. Hours not yet saved stay when the board refreshes and are dropped when the popup closes. The part says which hours are in use, that they are for all projects on the host's clock, and when AFK next comes on; with AFK already on it says the spell keeps its end. With the hours set by the `DS_LIMIT_AFK_WORKING_HOURS` env the form is read-only and says so.
 `ds afk <project>`, the `AFK:` line of a tick and the board's AFK line say "outside working hours" for such a spell,
 and `ds afk <project>` adds the hours and when AFK next comes on. What you switch yourself wins:
 
@@ -1257,7 +1272,7 @@ Safari's address bar or tab-group strip. Links to GitHub open in Safari. The app
 settings (full screen, drafts, hidden finished units), separate from Safari's. The clock sits on its own
 black strip. An icon added while the board still drew under a see-through clock keeps that look, so delete
 it and add it again. For a bug report about the phone layout, open `<board>/?viewport` in Safari, or in the
-app Settings → General → **Show screen figures**: a box with the heights and safe-area insets the device
+app Settings → Doctor → **Show screen figures**: a box with the heights and safe-area insets the device
 reports, closed with ✕.
 
 **Full screen is the squad view.** On a window at least 900 px wide, a left column starts with **+ Start squad** and lists
