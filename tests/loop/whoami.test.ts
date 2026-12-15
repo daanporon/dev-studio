@@ -21,7 +21,7 @@ import { dsLoopFront } from "../../bin/lib/shared.ts";
 const ROOT = join(import.meta.dir, "..", "..");
 const T = 1_800_000_000;
 const temps: string[] = [], stores: Store[] = [];
-const KEEP = ["DS_MEMBER", "DS_WT", "DS_GEN", "ORCA_TERMINAL_HANDLE", "DS_STATE_ROOT", "DS_LOOP_RETRY_S"];
+const KEEP = ["DS_MEMBER", "DS_WT", "DS_GEN", "DS_GEN_CHECKED", "ORCA_TERMINAL_HANDLE", "DS_STATE_ROOT", "DS_LOOP_RETRY_S"];
 const saved = Object.fromEntries(KEEP.map((k) => [k, process.env[k]]));
 afterEach(() => {
   for (const s of stores.splice(0)) { try { s.close(); } catch { /* closed */ } }
@@ -68,9 +68,9 @@ describe("whoAmI", () => {
     // review-and-clean-feedback U5: a generation checked when the request was written comes back as DS_GEN_CHECKED, only for that gen.
     expect(identityEnv({ member: M, gen: "g1", gen_checked: "g1" })).toEqual({ DS_MEMBER: M, DS_GEN: "g1", DS_GEN_CHECKED: "g1" });
     expect(identityEnv({ member: M, gen: "g2", gen_checked: "g1" })).toEqual({ DS_MEMBER: M, DS_GEN: "g2" });
-    process.env.DS_MEMBER = M; process.env.DS_GEN = "g1"; process.env.DS_WT = "/wt/b";
+    process.env.DS_MEMBER = M; process.env.DS_GEN = "g1"; process.env.DS_GEN_CHECKED = "g1"; process.env.DS_WT = "/wt/b";
     const env = childEnv();
-    for (const k of ["DS_MEMBER", "DS_GEN", "DS_WT", "DS_START_MEMBER", "DS_START_GEN"]) expect(env[k]).toBeUndefined();
+    for (const k of ["DS_MEMBER", "DS_GEN", "DS_GEN_CHECKED", "DS_WT", "DS_START_MEMBER", "DS_START_GEN"]) expect(env[k]).toBeUndefined();
   });
 });
 
