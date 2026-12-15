@@ -8,11 +8,13 @@ import type { Row, Store } from "../core/store.ts";
 import { limitInt } from "../settings/limits.ts";
 import { OPERATOR, sendMessage, splitRole } from "../messages/messages.ts";
 
-export type Spell = { id: number; project: string; started_at: number; until_at: number | null; note: string | null };
+export type Spell = { id: number; project: string; started_at: number; until_at: number | null; note: string | null; started_by: string };
 export type Until = number | null;   // epoch seconds; null = until the operator is back
 export class AfkError extends Error {}
 
-const SPELL = "SELECT id, project, started_at, until_at, note FROM afk_spells";
+const SPELL = "SELECT id, project, started_at, until_at, note, started_by FROM afk_spells";
+/** `started_by` of a spell the working hours opened (afk-hours.ts): it has no note, and a person's switch makes it theirs. */
+export const SCHEDULE = "schedule";
 const openSpell = (s: Store, project: string): Spell | null =>
   s.db.query(`${SPELL} WHERE project = ? AND ended_at IS NULL`).get(project) as Spell | null;
 const over = (sp: Spell, at: number): boolean => sp.until_at != null && sp.until_at <= at;
@@ -88,7 +90,7 @@ export function afkExpire(s: Store, project: string, at: number): void {
 }
 
 /** AFK on until `until`. Already on: the same spell gets the new end time, and the new note when one is
- *  given (an empty one clears it). */
+ *  given (an empty one clears it); a spell the working hours opened becomes the spell of whoever switched it. */
 export function afkOn(s: Store, project: string, o: { until: Until; note?: string; by: string }, at: number): void {
   s.tx(() => {
     knownProject(s, project);
@@ -96,7 +98,8 @@ export function afkOn(s: Store, project: string, o: { until: Until; note?: strin
     const note = o.note == null ? undefined : o.note.trim() || null;
     const sp = openSpell(s, project);
     let id = sp?.id;
-    if (sp) s.db.run("UPDATE afk_spells SET until_at = ?, note = ? WHERE id = ?", [o.until, note === undefined ? sp.note : note, sp.id]);
+    if (sp) s.db.run("UPDATE afk_spells SET until_at = ?, note = ?, started_by = ? WHERE id = ?",
+      [o.until, note === undefined ? sp.note : note, sp.started_by === SCHEDULE ? o.by : sp.started_by, sp.id]);
     else id = Number(s.db.run("INSERT INTO afk_spells (project, started_at, until_at, note, started_by) VALUES (?, ?, ?, ?, ?)",
       [project, at, o.until, note ?? null, o.by]).lastInsertRowid);
     s.event("afk_on", { project, payload: { id: id!, by: o.by, ...(o.until == null ? {} : { until: o.until }) } });
@@ -143,17 +146,19 @@ export function afkOthers(s: Store, project: string, at: number): number {
     .filter((sp) => !over(sp, at)).length;
 }
 
-const when = (sec: number): string => {
+export const when = (sec: number): string => {
   const d = new Date(sec * 1000), p = (n: number) => String(n).padStart(2, "0");
   return `${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getDay()]} ${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 };
 
-/** The one `AFK:` line of a Lead's and Thinker's tick; "" when off. The note keeps its words on one line. */
+/** The one `AFK:` line of a Lead's and Thinker's tick; "" when off. The note keeps its words on one line; a spell the
+ *  working hours opened says so. */
 export function afkLine(s: Store, project: string, at: number): string {
   const sp = afkSpell(s, project, at);
   if (!sp) return "";
   const till = sp.until_at == null ? `with no end time (since ${when(sp.started_at)})` : `until ${when(sp.until_at)}`;
-  return `AFK: the operator is away ${till}${sp.note ? ` — note: ${sp.note.replace(/\s*[\r\n]+\s*/g, " ")}` : ""}`;
+  const why = sp.started_by === SCHEDULE ? " (outside working hours)" : "";
+  return `AFK: the operator is away ${till}${why}${sp.note ? ` — note: ${sp.note.replace(/\s*[\r\n]+\s*/g, " ")}` : ""}`;
 }
 
 // ---------------------------------------------------------------- decisions (afk-decide)

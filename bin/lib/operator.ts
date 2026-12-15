@@ -120,6 +120,19 @@ function briefingDaysOk(v: string): boolean {
   return v.split(",").every((part) => re.test(part));
 }
 
+/** Why an `afk_working_hours` value is refused (automatic-afk-working-hours): `off` or `<days>@HH:MM-HH:MM`, one word
+ *  (the board keeps a setting's first word), days as briefing_days takes them, the start before the end on one day. */
+function workingHoursProblem(v: string): string {
+  if (v === "off") return "";
+  const m = /^([^@\s]+)@([^@\s-]+)-([^@\s-]+)$/.exec(v);
+  if (!m) return `afk_working_hours must be off or <days>@HH:MM-HH:MM, like mon-fri@09:00-18:00, with no spaces (got '${v}')`;
+  if (!briefingDaysOk(m[1])) return `afk_working_hours: the days must be daily, or comma-separated mon..sun days and ranges like mon-fri, mon,wed,fri (got '${m[1]}')`;
+  const t = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+  if (!t.test(m[2]) || !t.test(m[3])) return `afk_working_hours: the times must be HH:MM, 24h (00:00-23:59) (got '${m[2]}-${m[3]}')`;
+  if (m[2] >= m[3]) return `afk_working_hours: the start must be before the end, on the same day (got '${m[2]}-${m[3]}'; hours that cross midnight are not supported)`;
+  return "";
+}
+
 const posNum = (v: string): boolean => /^[0-9]+(\.[0-9]+)?$/.test(v) && Number(v) > 0;
 
 /** Why `val` is not a valid value for the limits.conf `key` (the shape checks limits.sh set makes once
@@ -142,6 +155,9 @@ export function limitValueProblem(key: string, val: string): string {
     if (why) return why;
   } else if (key === "ticket_watch_events") {
     const why = ticketWatchEventsProblem(val);
+    if (why) return why;
+  } else if (key === "afk_working_hours") {
+    const why = workingHoursProblem(val);
     if (why) return why;
   } else if (key === "tracker_assignee") {
     if (val !== "-" && !/^[A-Za-z0-9._+@-]+$/.test(val)) return `tracker_assignee must be a Linear email or display name without spaces, or - (got '${val}')`;
