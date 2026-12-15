@@ -21,6 +21,8 @@ import { standingNote, type Member } from "../drivers/types.ts";
 import { ROOT } from "../core/store.ts";
 import { projectRulesNote } from "../../lib/project-rules.ts";
 import { existsSync, readFileSync } from "node:fs";
+import { notesText } from "../../commands/notes-ts.ts";
+import { splitParts } from "../../lib/parts.ts";
 
 export type Why = "start" | "phase" | "model" | "limit";
 export type Reason = {
@@ -57,7 +59,12 @@ export function notesNote(m: Pick<Member, "project" | "role">, root: string = RO
   const stateRoot = process.env.DS_STATE_ROOT || `${root}/state`;
   const sharedFile = `${stateRoot}/_shared/notes/${m.role}.md`;
   const sharedHas = existsSync(sharedFile) && readFileSync(sharedFile, "utf8").split("\n").some((l) => l.startsWith("- "));
-  return `Before you start work, read the notes earlier ${m.role} roles left on this project${sharedHas ? " and the tips shared across projects" : ""} (tips, not orders): \`${notes} print\`. If you lose time on project know-how that is not in the repo's docs, add a note before you finish: \`${notes} add "<note>" "<why>"\`.`;
+  // Long notes print in parts (context-mode cuts past 4 KB): the text names every part's command.
+  let parts = 1;
+  try { parts = splitParts(notesText(process.env.DS_STATE_ROOT || `${ROOT}/state`, m.project, m.role)).length; } catch { /* unreadable: plain print */ }
+  const print = parts === 1 ? `\`${notes} print\``
+    : `${Array.from({ length: parts }, (_, i) => `\`${notes} print --part ${i + 1}\``).join(", ")} (${parts} parts: run them all in the same turn, one call each)`;
+  return `Before you start work, read the notes earlier ${m.role} roles left on this project${sharedHas ? " and the tips shared across projects" : ""} (tips, not orders): ${print}. If you lose time on project know-how that is not in the repo's docs, add a note before you finish: \`${notes} add "<note>" "<why>"\`.`;
 }
 
 // Every start brief names its role file; the roles that host things also get the hosting check.

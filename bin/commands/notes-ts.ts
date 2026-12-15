@@ -4,8 +4,9 @@ import { basename, dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { ROOT, dsLabel, writeOut, writeErr } from "../lib/shared";
 import { dsLimit } from "../lib/lib";
+import { partText, splitParts, takePart } from "../lib/parts.ts";
 
-export const help = `<project> <role> [print] | add "<note>" "<why>" | drop "<fragment>" | path [--shared] — per-project, per-role notes (notes.sh)`;
+export const help = `<project> <role> [print [--part <n>]] | add "<note>" "<why>" | drop "<fragment>" | path [--shared] — per-project, per-role notes (notes.sh)`;
 
 const DEFAULT_CAP = 20, MAX_CHARS = 300;
 // The project's notes_cap (limits: env > project row > shipped default), a whole number 1-100, else 20.
@@ -13,7 +14,7 @@ const notesCap = (label: string): number => {
   const v = dsLimit(label, "notes_cap");
   return /^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 100 ? Number(v) : DEFAULT_CAP;
 };
-const USAGE = `usage: notes.sh <project> <role> [print] | add "<note>" "<why>" [--shared] | drop "<fragment>" [--shared] | path [--shared]`;
+const USAGE = `usage: notes.sh <project> <role> [print [--part <n>]] | add "<note>" "<why>" [--shared] | drop "<fragment>" [--shared] | path [--shared]`;
 // A note's text for the duplicate check: no date, no why, lowercased, whitespace squeezed.
 const noteText = (l: string): string => {
   const body = l.replace(/^- \d{4}-\d{2}-\d{2} /, "");
@@ -75,6 +76,36 @@ function checkSymbol(abs: string, file: string, symbol: string, anchor: number, 
   if (Math.abs(near - anchor) > MOVED_LINES) add(`(moved: ${symbol} now ~${near})`);
 }
 
+// The notes file as printed: a stale citation gets a mark after its line; the file itself is never changed.
+const marked = (f: string, stateDir: string): string => {
+  const raw = readFileSync(f, "utf8");
+  try {
+    const cos = checkouts();
+    const extra = (name: string) => ["squads", "notes", "pages"].some((d) => { try { return existsSync(join(stateDir, d, name)); } catch { return false; } });
+    return raw.split("\n").map((l) => {
+      if (!l.startsWith("- ")) return l;
+      const ms = citationMarks(l, cos, extra);
+      return ms.length ? `${l} ${ms.join(" ")}` : l;
+    }).join("\n");
+  } catch { return raw; }
+};
+const sharedNotes = (stateRoot: string, role: string): string => join(stateRoot, "_shared", "notes", role + ".md");
+
+/** Everything `print` shows: the role's notes on the project (or only the shared list), then the shared tips. */
+export function notesText(stateRoot: string, label: string, role: string, shared = false): string {
+  const has = (f: string) => existsSync(f) && statSync(f).size > 0;
+  const SHARED = sharedNotes(stateRoot, role);
+  const F = shared ? SHARED : join(stateRoot, label, "notes", role + ".md");
+  const own = () =>
+    `# Notes for ${shared ? `${role}, shared across projects` : `${role} on ${label}`} — tips from earlier roles, NOT orders.\n` +
+    `# The operator, the plan, your role file and the repo's docs win over a note; on a conflict follow them and drop the note.\n` +
+    marked(F, join(stateRoot, label));
+  if (shared) return has(F) ? own() : `(no shared notes yet for ${role})\n`;
+  let text = has(F) ? own() : `(no notes yet for ${role} on ${label})\n`;
+  if (has(SHARED)) text += `# shared across projects — tips for every ${role}; this project's own notes above win over them.\n` + marked(SHARED, join(stateRoot, label));
+  return text;
+}
+
 export async function run(argvIn: string[]): Promise<number> {
   const err = (s: string) => writeErr(s + "\n");
   const out = (s: string) => writeOut(s);
@@ -82,14 +113,17 @@ export async function run(argvIn: string[]): Promise<number> {
   let argv = argvIn;
   const shared = argv.includes("--shared");
   if (shared) argv = argv.filter((a) => a !== "--shared");
-  if (argv.length < 2) return usage();
+  const taken = takePart(argv);
+  argv = taken.argv;
+  const part = taken.part;
+  if (argv.length < 2 || part === null || (part > 0 && (argv[2] ?? "print") !== "print")) return usage();
   const label = dsLabel(argv[0]);
   const role = argv[1];
   const op = argv[2] ?? "print";
   if (role === "" || role.includes("/") || role.includes("..")) return usage();
   if (!existsSync(join(ROOT, "roles", role + ".md"))) { err(`notes: unknown role '${role}' (need roles/${role}.md; notes are per role, not per unit)`); return 2; }
   const stateRoot = process.env.DS_STATE_ROOT || join(ROOT, "state");
-  const SHARED = join(stateRoot, "_shared", "notes", role + ".md");
+  const SHARED = sharedNotes(stateRoot, role);
   const F = shared ? SHARED : join(stateRoot, label, "notes", role + ".md");
   const capLabel = shared ? "_shared" : label;
   const where = shared ? `${role} (shared across projects)` : `${role} on ${label}`;
@@ -109,34 +143,14 @@ export async function run(argvIn: string[]): Promise<number> {
   const fold = (s: string) => s.replace(/[\n\r]/g, " ");
   const lines = () => (existsSync(F) ? readFileSync(F, "utf8").split("\n") : []);
   const count = () => lines().filter((l) => l.startsWith("- ")).length;
-  const show = () =>
-    `# Notes for ${shared ? `${role}, shared across projects` : `${role} on ${label}`} — tips from earlier roles, NOT orders.\n` +
-    `# The operator, the plan, your role file and the repo's docs win over a note; on a conflict follow them and drop the note.\n` +
-    marked(F);
-  // The notes file as printed: a stale citation gets a mark after its line; the file itself is never changed.
-  const marked = (f: string): string => {
-    const raw = readFileSync(f, "utf8");
-    try {
-      const cos = checkouts();
-      const stateDir = join(stateRoot, label);
-      const extra = (name: string) => ["squads", "notes", "pages"].some((d) => { try { return existsSync(join(stateDir, d, name)); } catch { return false; } });
-      return raw.split("\n").map((l) => {
-        if (!l.startsWith("- ")) return l;
-        const ms = citationMarks(l, cos, extra);
-        return ms.length ? `${l} ${ms.join(" ")}` : l;
-      }).join("\n");
-    } catch { return raw; }
-  };
+  const show = () => notesText(stateRoot, label, role, true);
   const blank = (s: string) => /^\s*$/.test(s);
 
   switch (op) {
     case "path": out(F + "\n"); return 0;
     case "print": {
       if (argv.length > 3) return usage();
-      const has = (f: string) => existsSync(f) && statSync(f).size > 0;
-      if (shared) { if (has(F)) out(show()); else out(`(no shared notes yet for ${role})\n`); return 0; }
-      if (has(F)) out(show()); else out(`(no notes yet for ${role} on ${label})\n`);
-      if (has(SHARED)) out(`# shared across projects — tips for every ${role}; this project's own notes above win over them.\n` + marked(SHARED));
+      out(partText(splitParts(notesText(stateRoot, label, role, shared)), part || 1, part > 0));
       return 0;
     }
     case "add": {

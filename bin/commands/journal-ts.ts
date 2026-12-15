@@ -1,12 +1,14 @@
 // ds journal-ts — a standing agent's journal (U222): what bin/role/journal.sh runs.
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { ROOT, dsLabel, writeErr, writeOut } from "../lib/shared";
 import { dbPath, openReadOnly } from "../loop/core/store.ts";
+import { bytes, headBytes, partText, PRINT_MAX, splitParts, takePart } from "../lib/parts.ts";
 
-export const help = `<project> <topic|studio> <role[-suffix]> add <decision|keep> "<text>" "<why>" | briefing | path — a standing agent's journal (journal.sh)`;
+export const help = `<project> <topic|studio> <role[-suffix]> add <decision|keep> "<text>" "<why>" | briefing | rest [--part <n>] | path — a standing agent's journal (journal.sh)`;
 
-const USAGE = `usage: journal.sh <project> <topic|studio> <role[-suffix]> add <decision|keep> "<text>" "<why>" | briefing | path`;
+const USAGE = `usage: journal.sh <project> <topic|studio> <role[-suffix]> add <decision|keep> "<text>" "<why>" | briefing | rest [--part <n>] | path`;
 
 export const journalFile = (stateRoot: string, label: string, topic: string, role: string): string =>
   join(stateRoot, label, "journals", topic === "studio" ? "studio.md" : `${topic}-${role}.md`);
@@ -51,9 +53,78 @@ export function appendJournal(file: string, kind: "decision" | "keep", text: str
   appendFileSync(file, `- ${ts} [${kind}] ${fold(text)} — ${fold(why)}\n`);
 }
 
+const size = (ls: string[]): number => ls.reduce((n, l) => n + bytes(l) + 1, 0);
+const clip = (l: string, max: number): string => (bytes(l) <= max ? l : `${headBytes(l, max - 3)}…`);
+/** The newest lines that fit in `room` bytes, in their own order. */
+const newest = (ls: string[], room: number): string[] => {
+  let i = ls.length;
+  while (i > 0 && (room -= bytes(ls[i - 1]) + 1) >= 0) i--;
+  return ls.slice(i);
+};
+const NOTICE_ROOM = 500, ANSWERED_ROOM = 1800, CHECKPOINT_ROOM = 1200;
+
+/** The journal as a command an agent can run: by the fixed path when it is this tree (a side host has that one). */
+function journalCmd(args: string[]): string {
+  const fixed = join(homedir(), ".dev-studio");
+  let here = ROOT;
+  try { if (realpathSync(fixed) === realpathSync(ROOT)) here = "~/.dev-studio"; } catch { /* no such link */ }
+  return `${here}/bin/role/journal.sh ${args.join(" ")}`;
+}
+
+/** What the briefing prints and what it left out to stay under 4,000 bytes (context-mode cuts past that).
+ *  Oldest decisions go first; keeps only once they alone are too long. The checkpoint and the answered
+ *  questions always show, shortened when they are very long. */
+export function briefing(journal: string, stateRoot: string, label: string, topic: string, role: string, cmd: string):
+  { text: string; left: string[] } {
+  const lines = existsSync(journal) ? readFileSync(journal, "utf8").split("\n") : [];
+  const keeps = lines.filter((l) => /^- [^ ]+ \[keep\] /.test(l));
+  const decisions = lines.filter((l) => /^- [^ ]+ \[decision\] /.test(l)).slice(-30);
+  // U266: the newest checkpoint (a pause's or a planned restart's) closes the briefing, however many
+  // decisions came after it. A failed one has no next step; entries after a real one are newer.
+  const at = lines.findLastIndex((l) => /^- [^ ]+ \[keep\] checkpoint (failed )?\S+: /.test(l));
+  const trailer: string[] = [];
+  if (at >= 0) {
+    const line = lines[at], after = lines.slice(at + 1).filter((l) => /^- [^ ]+ \[(keep|decision)\] /.test(l)).length;
+    trailer.push(/^- [^ ]+ \[keep\] checkpoint failed /.test(line)
+      ? `newest checkpoint failed (read the work tree and the PR before you go on): ${line.slice(2)}`
+      : `newest checkpoint (continue from its next step${after ? `; the ${after} newer entries above came after it` : ""}): ${line.slice(2)}`);
+  }
+  const done = lines.findLast((l) => /^- [^ ]+ \[keep\] checkpoint (?!failed )\S+: /.test(l));
+  const since = done ? Date.parse(done.split(" ")[1]) / 1000 : NaN;
+  let answered = answeredLines(stateRoot, label, topic, role, Number.isFinite(since) ? since : null);
+  if (!lines.length) answered = [`(journal empty: ${journal})`, ...answered];
+  const render = (ls: string[]) => ls.map((l) => l + "\n").join("");
+  const full = [...keeps, ...decisions, ...answered, ...trailer];
+  if (size(full) <= PRINT_MAX) return { text: render(full), left: [] };
+
+  if (size(answered) > ANSWERED_ROOM) {
+    const each = Math.max(80, Math.floor(ANSWERED_ROOM / answered.length) - 1);
+    answered = answered.map((l) => clip(l, each));
+  }
+  const end = trailer.map((l) => clip(l, CHECKPOINT_ROOM));
+  // The checkpoint shows whole at the end: its keep line need not show twice.
+  const pool = at >= 0 && end[0] === trailer[0] ? keeps.filter((l) => l !== lines[at]) : keeps;
+  const room = PRINT_MAX - NOTICE_ROOM - size(answered) - size(end);
+  const shownKeeps = newest(pool, room);
+  const shownDecisions = shownKeeps.length === pool.length ? newest(decisions, room - size(shownKeeps)) : [];
+  const leftKeeps = pool.slice(0, pool.length - shownKeeps.length);
+  const leftDecisions = decisions.slice(0, decisions.length - shownDecisions.length);
+  const left = [...leftKeeps, ...leftDecisions];
+  const notice: string[] = [];
+  if (left.length) {
+    const n = splitParts(render(left)).length;
+    const counts = [leftKeeps.length ? `${leftKeeps.length} keep(s)` : "", leftDecisions.length ? `${leftDecisions.length} decision(s)` : ""].filter(Boolean).join(" and ");
+    notice.push(`(left out to keep this under 4,000 bytes: the oldest ${counts}. Print them with \`${cmd}${n > 1 ? " --part 1" : ""}\`${n > 1 ? ` and so on up to --part ${n}, ${n} parts` : ""}${leftKeeps.length ? "; read the keeps before you go on" : ""}.)`);
+  }
+  return { text: render([...notice, ...shownKeeps, ...shownDecisions, ...answered, ...end]), left };
+}
+
 export async function run(argv: string[]): Promise<number> {
   const usage = (): number => { console.error(USAGE); return 2; };
-  if (argv.length < 4) return usage();
+  const taken = takePart(argv);
+  argv = taken.argv;
+  const part = taken.part;
+  if (argv.length < 4 || part === null || (part > 0 && argv[3] !== "rest")) return usage();
   const [project, topic, role, op] = argv;
   const label = dsLabel(project);
   const tr = topic + role;
@@ -71,28 +142,11 @@ export async function run(argv: string[]): Promise<number> {
       writeOut(`journal: ${kind} added to ${F}\n`);
       return 0;
     }
-    case "briefing": {
-      if (!existsSync(F)) {
-        writeOut([`(journal empty: ${F})`, ...answeredLines(stateRoot, label, topic, role, null)].map((l) => l + "\n").join(""));
-        return 0;
-      }
-      const lines = readFileSync(F, "utf8").split("\n");
-      const keeps = lines.filter((l) => /^- [^ ]+ \[keep\] /.test(l));
-      const decisions = lines.filter((l) => /^- [^ ]+ \[decision\] /.test(l)).slice(-30);
-      // U266: the newest checkpoint (a pause's or a planned restart's) closes the briefing, however many
-      // decisions came after it. A failed one has no next step; entries after a real one are newer.
-      const at = lines.findLastIndex((l) => /^- [^ ]+ \[keep\] checkpoint (failed )?\S+: /.test(l));
-      const trailer: string[] = [];
-      if (at >= 0) {
-        const line = lines[at], after = lines.slice(at + 1).filter((l) => /^- [^ ]+ \[(keep|decision)\] /.test(l)).length;
-        trailer.push(/^- [^ ]+ \[keep\] checkpoint failed /.test(line)
-          ? `newest checkpoint failed (read the work tree and the PR before you go on): ${line.slice(2)}`
-          : `newest checkpoint (continue from its next step${after ? `; the ${after} newer entries above came after it` : ""}): ${line.slice(2)}`);
-      }
-      const done = lines.findLast((l) => /^- [^ ]+ \[keep\] checkpoint (?!failed )\S+: /.test(l));
-      const since = done ? Date.parse(done.split(" ")[1]) / 1000 : NaN;
-      const answered = answeredLines(stateRoot, label, topic, role, Number.isFinite(since) ? since : null);
-      writeOut([...keeps, ...decisions, ...answered, ...trailer].map((l) => l + "\n").join(""));
+    case "briefing":
+    case "rest": {
+      const b = briefing(F, stateRoot, label, topic, role, journalCmd([project, topic, role, "rest"]));
+      if (op === "briefing") writeOut(b.text);
+      else writeOut(b.left.length ? partText(splitParts(b.left.map((l) => l + "\n").join("")), part || 1, part > 0) : "(nothing left out of the briefing)\n");
       return 0;
     }
     default: return usage();

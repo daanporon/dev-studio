@@ -53,5 +53,14 @@ hasnt "no shared mention before any shared tip" "$(ds_notes_note foo builder)" "
 "$ROOT/bin/role/notes.sh" "$LBL" builder add "a shared tip" "all projects" --shared >/dev/null
 has "spec mentions shared tips" "$(ds_notes_note foo builder)" "shared across projects"
 
+# Long notes: the start text names every part's command, and together they print every note.
+filler="$(printf 'z%.0s' $(seq 1 270))"
+for i in $(seq 1 20); do "$ROOT/bin/role/notes.sh" "$LBL" reviewer add "big-$i $filler" "why" >/dev/null; done
+note="$(ds_notes_note "$LBL" reviewer)"
+all=""; n=0
+while IFS= read -r c; do n=$((n+1)); all="$all$(bash -c "$c")"$'\n'; done < <(grep -o '`[^`]*notes.sh [^`]* print --part [0-9]*`' <<<"$note" | tr -d '`')
+eq "two part commands are named" "$n" "2"
+eq "they print all twenty notes" "$(grep -c 'big-' <<<"$all")" "20"
+
 echo "notes-start: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
