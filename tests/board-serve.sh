@@ -423,6 +423,7 @@ afkb(){ curl -s "http://127.0.0.1:$PORT/board.json" | jq -c "$1"; }
 # The server rebuilds board.json a moment after a write: wait (5 s) for the wanted value.
 afkw(){ local _; for _ in $(seq 50); do [ "$(afkb "$1")" = "$2" ] && break; sleep 0.1; done; afkb "$1"; }
 eq "afk: board.json reads off"       "$(afkb '[.afk.on, .afk.until]')" '[false,null]'
+eq "afk: board.json carries the working hours, off by default" "$(afkb '[.afk.hours.value, .afk.hours.env, .afk.hours.bad, .afk.hours.next]')" '["off",null,null,null]'
 eq "afk: a foreign Origin is 403"    "$(post -H 'Origin: http://evil.example' -H "$CT" -d "{\"project\":\"$LBL\",\"on\":true}" "$AU")" "403"
 eq "afk: a past date is 400"         "$(post -H "$O" -H "$CT" -d "{\"project\":\"$LBL\",\"on\":true,\"until\":\"2020-01-01\"}" "$AU")" "400"
 has "afk: ... and says why"          "$(cat "$TMP/post.out")" "in the past"

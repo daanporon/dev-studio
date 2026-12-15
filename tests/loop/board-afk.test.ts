@@ -222,3 +222,107 @@ test("a failed AFK request enables the buttons again and says why", async () => 
   await until(() => t.doc.body.textContent.includes("AFK not changed: no such project"));
   for (const q of [".afk-btn", ".afk-line .afk-back", "#afk .afk-off", "#afk .btn.pri"]) await until(() => t.$(q).disabled === false);
 });
+
+// ---- working hours in the popup (automatic-afk-working-hours U2) ----
+const hrs = (value: string, more: Record<string, unknown> = {}) => ({ ...off, others: 0, schedule: false, hours: { value, env: null, bad: null, next: now + 7200, ...more } });
+const typeIn = async (t: any, q: string, value: string) => { t.$(q).value = value; t.$(q).dispatchEvent(new t.w.Event("input", { bubbles: true })); await new Promise((x) => setTimeout(x, 40)); };
+const hostBody = (value: string) => ["api/host", { host: "local", key: "afk_working_hours", action: "set", value }];
+
+test("hours: the part shows the hours in use, who they are for and when AFK next comes on; Go AFK does not send them", async () => {
+  const t = await rig(hrs("mon-fri@09:00-18:00"));
+  await t.click(".afk-btn");
+  expect(t.$("#afk .afk-hours legend").textContent).toBe("Go AFK outside my working hours");
+  expect(t.$("#afk .afk-hours-tick").checked).toBe(true);
+  expect(t.$("#afk .afk-hours-from").value).toBe("09:00");
+  expect(t.$("#afk .afk-hours-to").value).toBe("18:00");
+  expect([...t.doc.querySelectorAll("#afk .afk-hours-day")].map((b: any) => b.getAttribute("aria-pressed"))).toEqual(["true", "true", "true", "true", "true", "false", "false"]);
+  const say = t.$("#afk .afk-hours-say").textContent;
+  expect(say).toContain("mon-fri@09:00-18:00");
+  expect(say).toContain("all projects");
+  expect(say).toContain("host's clock");
+  expect(say).toContain("AFK next comes on");
+  expect(t.$("#afk .afk-hours-save").disabled).toBe(true);   // nothing changed yet
+  await t.click("#afk .btn.pri");
+  expect(t.posts.map((p: any) => p[0])).toEqual(["api/afk"]);
+  expect(t.r.errors).toEqual([]);
+});
+
+test("hours: Save hours posts the key to api/host and never touches AFK; the popup stays open and says Saved", async () => {
+  const t = await rig(hrs("mon-fri@09:00-18:00"));
+  await t.click(".afk-btn");
+  await typeIn(t, "#afk .afk-hours-to", "17:30");
+  await t.click("#afk .afk-hours-day:nth-child(6)");   // Sat on
+  expect(t.$("#afk .afk-hours-day:nth-child(6)").getAttribute("aria-pressed")).toBe("true");
+  await t.click("#afk .afk-hours-save");
+  expect(t.posts).toEqual([hostBody("mon,tue,wed,thu,fri,sat@09:00-17:30")]);
+  expect(t.$("#afk")).not.toBeNull();
+  await until(() => t.$("#afk .afk-hours-saved"));
+  expect(t.$("#afk .afk-hours-saved").textContent).toBe("Saved");
+  expect(t.$("#afk .afk-hours-save").disabled).toBe(true);
+});
+
+test("hours: Enter in a time field saves the hours when valid, does nothing when not, and never sends Go AFK", async () => {
+  const t = await rig(hrs("mon-fri@09:00-18:00"));
+  await t.click(".afk-btn");
+  const enter = async () => { t.$("#afk .afk-hours-to").dispatchEvent(new t.w.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); await new Promise((x) => setTimeout(x, 60)); };
+  await typeIn(t, "#afk .afk-hours-to", "08:00");   // before the start: refused in the part
+  await enter();
+  expect(t.posts).toEqual([]);
+  expect(t.$("#afk .afk-hours-problem").textContent).toContain("start must be before the end");
+  expect(t.$("#afk .afk-hours-save").disabled).toBe(true);
+  await typeIn(t, "#afk .afk-hours-to", "19:00");
+  expect(t.$("#afk .afk-hours-problem")).toBeNull();
+  await enter();
+  expect(t.posts).toEqual([hostBody("mon-fri@09:00-19:00")]);
+  expect(t.posts.some((p: any) => p[0] === "api/afk")).toBe(false);
+});
+
+test("hours: no day picked is refused in the part; unticking greys the fields, keeps them, and saves off", async () => {
+  const t = await rig(hrs("mon-fri@09:00-18:00"));
+  await t.click(".afk-btn");
+  for (const n of [1, 2, 3, 4, 5]) await t.click(`#afk .afk-hours-day:nth-child(${n})`);
+  expect(t.$("#afk .afk-hours-problem").textContent).toContain("at least one day");
+  expect(t.$("#afk .afk-hours-save").disabled).toBe(true);
+  await t.click("#afk .afk-hours-day:nth-child(1)");
+  await t.click("#afk .afk-hours-tick");
+  expect(t.$("#afk .afk-hours-from").disabled).toBe(true);
+  expect(t.$("#afk .afk-hours-from").value).toBe("09:00");
+  await t.click("#afk .afk-hours-save");
+  expect(t.posts).toEqual([hostBody("off")]);
+});
+
+test("hours: a refusal by the loop shows its reason in the part", async () => {
+  const t = await rig(hrs("off"));
+  const read = t.w.fetch;
+  t.w.fetch = async (url: string, o?: any) => o?.method === "POST" && String(url) === "api/host" ? { ok: false, status: 409, json: async () => ({ error: "afk_working_hours: no such luck" }) } : read(url, o);
+  await t.click(".afk-btn");
+  expect(t.$("#afk .afk-hours-tick").checked).toBe(false);
+  await t.click("#afk .afk-hours-tick");
+  await t.click("#afk .afk-hours-save");
+  await until(() => t.$("#afk .afk-hours-err"));
+  expect(t.$("#afk .afk-hours-err").textContent).toContain("no such luck");
+  expect(t.$("#afk .afk-hours-saved")).toBeNull();
+});
+
+test("hours: set by env is read-only and says so; with AFK already on it says the spell keeps its end", async () => {
+  const t = await rig(hrs("mon-fri@09:00-18:00", { env: "DS_LIMIT_AFK_WORKING_HOURS" }));
+  await t.click(".afk-btn");
+  expect(t.$("#afk .afk-hours-tick").disabled).toBe(true);
+  expect(t.$("#afk .afk-hours-day").disabled).toBe(true);
+  expect(t.$("#afk .afk-hours-save").disabled).toBe(true);
+  expect(t.$("#afk .afk-hours-say").textContent).toContain("DS_LIMIT_AFK_WORKING_HOURS");
+  const on = await rig({ on: true, since: now - 60, until: now + 3600, note: "", others: 0, schedule: false, hours: { value: "mon-fri@09:00-18:00", env: null, bad: null, next: now + 3600 } });
+  await on.click(".afk-btn");
+  expect(on.$("#afk .afk-hours-say").textContent).toContain("AFK is already on and keeps its end");
+});
+
+test("hours: edits not saved survive a board refresh and are dropped when the popup closes", async () => {
+  const t = await rig(hrs("mon-fri@09:00-18:00"));
+  await t.click(".afk-btn");
+  await typeIn(t, "#afk .afk-hours-from", "08:15");
+  await t.serve(hrs("mon-fri@09:00-18:00", { next: now + 9000 }));
+  expect(t.$("#afk .afk-hours-from").value).toBe("08:15");
+  await t.click("#afk .mclose");
+  await t.click(".afk-btn");
+  expect(t.$("#afk .afk-hours-from").value).toBe("09:00");
+});

@@ -64,6 +64,7 @@ import { laneNow, placeOf, queue, seatable, seats, unblockFirst, unlocksOf, type
 import { brakeView } from "../loop/capacity/pick.ts";
 import { focusSquad, focusValue, NO_FOCUS } from "../loop/squad/focus.ts";
 import { afkOthers, afkSpell, SCHEDULE } from "../loop/squad/afk.ts";
+import { nextOn, workingHours } from "../loop/squad/afk-hours.ts";
 import { awayViews } from "./away-view.ts";
 import { threadCard } from "../loop/squad/pr-ready.ts";
 import { flowLine, flowOf, type FlowEvent, type FlowPick, type FlowReview, type FlowUnit } from "./flow.ts";
@@ -2915,11 +2916,14 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
 // A project board's AFK switch (afk-switch): none on the all-projects board, or on a loop.db an older loop has not migrated.
 // `others`: how many other projects are AFK, so I'm back asks This project / All projects only then (afk-all-projects).
 // `schedule`: the working hours opened this spell (automatic-afk-working-hours), so the line says "outside working hours".
-function afkView(db: Db | null, label: string): { on: boolean; since: number | null; until: number | null; note: string; others: number; schedule: boolean } | null {
+function afkView(db: Db | null, label: string): { on: boolean; since: number | null; until: number | null; note: string; others: number; schedule: boolean; hours: { value: string; env: string | null; bad: string | null; next: number | null } } | null {
   if (!db || !label) return null;
   try {
-    const at = NOW(), sp = afkSpell(db.s, label, at);
-    return { on: !!sp, since: sp?.started_at ?? null, until: sp?.until_at ?? null, note: sp?.note ?? "", others: afkOthers(db.s, label, at), schedule: sp?.started_by === SCHEDULE };
+    const at = NOW(), sp = afkSpell(db.s, label, at), w = workingHours(db.s);
+    // `hours`: the working hours in use, for the popup's form (afk-hours-board); `env` names the variable that sets them
+    // (then the form is read-only), `next` is when they next switch AFK on for this project (null: never, or no hours).
+    const hours = { value: w.value, env: w.env, bad: w.bad, next: w.hours ? nextOn(db.s, label, at) : null };
+    return { on: !!sp, since: sp?.started_at ?? null, until: sp?.until_at ?? null, note: sp?.note ?? "", others: afkOthers(db.s, label, at), schedule: sp?.started_by === SCHEDULE, hours };
   } catch { return null; }
 }
 
