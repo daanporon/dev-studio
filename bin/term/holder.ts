@@ -167,7 +167,7 @@ async function main(argv: string[]) {
 
   const kick = (ws: ServerWebSocket<Conn>) => { send(ws, { t: "kicked" }); try { ws.close(4001, "kicked"); } catch { /* gone */ } };
 
-  const server = Bun.serve<Conn>({
+  Bun.serve<Conn>({
     unix: sock,
     fetch(req, srv) {
       return srv.upgrade(req, { data: { hello: false } }) ? undefined : new Response("websocket only", { status: 400 });
@@ -236,8 +236,9 @@ async function main(argv: string[]) {
     releaseSocket();
     for (const ws of conns) { send(ws, { t: "exit", code }); try { ws.close(1000, "session ended"); } catch { /* gone */ } }
     log(`end: shell exited with ${code}`);
-    server.stop(true);
-    process.exit(0);
+    // Never server.stop(): Bun's stop unlinks whatever file sits at the path, which may be a new holder's socket.
+    // Exit leaves the path alone; the pause lets the exit frames and closes go out first.
+    setTimeout(() => process.exit(0), 200);
   };
 
   function endSession(reason: string) {
@@ -287,7 +288,6 @@ async function main(argv: string[]) {
   } catch (e) {
     log(`error: could not start ${shell}: ${(e as Error).message}`);
     releaseSocket();
-    server.stop(true);
     process.exit(1);
   }
   log(`start: ${shell} as pid ${shellProc.pid} on ${sock}`);

@@ -210,6 +210,24 @@ describe("the session holder", () => {
     await until(() => holder.exitCode !== null, 3000, "the holder to exit");
   });
 
+  test("an ending holder leaves the socket of the holder that followed it", async () => {
+    const s = await attached();
+    // A program that ignores the hangup keeps the first holder in its 2 s wait before the kill.
+    s.a.type("sh -c 'trap \"\" HUP; echo P=$$; exec sleep 1000'\r");
+    pids.push(Number((await s.a.waitOut(/P=(\d+)/))[1]));
+    s.a.json({ t: "end" });
+    await until(() => !existsSync(s.sock), 1000, "the first holder to let the socket go");
+    const next = s.start();
+    await until(() => existsSync(s.sock), 1000, "the next holder's socket");
+    expect(s.holder.exitCode).toBeNull();
+    await until(() => s.holder.exitCode !== null, 4000, "the first holder to exit");
+    expect(next.exitCode).toBeNull();
+    expect(existsSync(s.sock)).toBe(true);
+    const c = await Client.open(s.sock);
+    c.hello();
+    await c.waitControl("hello");
+  });
+
   test("a nohup job outlives the end", async () => {
     const { a, holder, home } = await attached();
     a.type("nohup sh -c 'echo $$ > n.pid; exec sleep 1000' >/dev/null 2>&1 & echo $((40+2))\r");
