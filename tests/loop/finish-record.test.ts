@@ -8,6 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
 import { finishKey, listFinishes, parseMember, recordFinish } from "../../bin/loop/squad/finish.ts";
+import { identityEnv } from "../../bin/loop/core/whoami.ts";
+import { replayOf } from "../../bin/loop/messages/replay.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const temps: string[] = [], stores: Store[] = [];
@@ -63,6 +65,16 @@ describe("recordFinish", () => {
     expect(() => recordFinish(s, { member, unit: null, outcome: "maybe" as never, body: "x" })).toThrow(/outcome/);
     expect(() => recordFinish(s, { member, unit: null, outcome: "ok", body: "  " })).toThrow(/empty/);
     expect(listFinishes(s)).toHaveLength(0);
+  });
+
+  test("U5 (KTD6): a finish whose generation was checked when its request was written is recorded after a restart; one not checked is refused", () => {
+    const s = store(temp("zzfin-"));
+    s.upsert("members", { id: 1 }, { project: "zzfin", squad: "sq", role: "tester", suffix: "", gen: "g2", status: "running", observed_at: 1, updated_at: 1 });
+    expect(() => recordFinish(s, { member, unit: null, outcome: "verdict", body: "pass", gen: "g1" })).toThrow(/you were replaced/);
+    expect(listFinishes(s)).toHaveLength(0);
+    const r = recordFinish(s, { member, unit: null, outcome: "verdict", body: "pass", gen: "g1", genChecked: true });
+    expect(r.created).toBe(true);
+    expect(r.row.gen).toBe("g1");
   });
 
   test("parseMember reads the DS_MEMBER shape", () => {
@@ -142,8 +154,9 @@ describe("finish-unit.sh writes the row on every path", () => {
     const ghStub = join(t, "gh"), backend = join(t, "backend"), calls = join(t, "backend-calls");
     writeFileSync(ghStub, `#!/usr/bin/env bash
 if [ "$1" = pr ] && [ "$2" = list ]; then printf '%s' '[{"number":7,"state":"OPEN"}]'; fi
-if [ "$1" = api ] && [ "$2" = graphql ]; then cat ${JSON.stringify(join(ROOT, "tests", "fixtures", "pr-health", "ready.json"))}; fi
+if [ "$1" = api ] && [ "$2" = graphql ]; then cat "${join(ROOT, "tests", "fixtures", "pr-health")}/$(cat ${JSON.stringify(join(t, "verdict"))}).json"; fi
 `);
+    writeFileSync(join(t, "verdict"), "ready");
     writeFileSync(backend, `#!/usr/bin/env bash
 printf '%s\\n' "$*" >> ${JSON.stringify(calls)}
 [ "$1" = worker-done ] && { echo "worker-done: completed task task_stub"; exit 0; }
@@ -152,7 +165,22 @@ exit 2
     chmodSync(ghStub, 0o755); chmodSync(backend, 0o755); writeFileSync(calls, "");
     const fu = (gen: string | null, ...a: string[]) =>
       sh([join(ROOT, "bin", "role", "finish-unit.sh"), state, UNIT, ...a], { cwd: wt, env: env(root, { BACKEND: backend, DS_GH: ghStub, ...(gen ? { DS_GEN: gen } : {}) }) });
-    return { root, fu, calls: () => readFileSync(calls, "utf8") };
+    // U5: the same Builder with the loop on (its request is written, not run) and the loop's replay of that request.
+    const MEMBER = `${LABEL}/${TOPIC}/builder-${UNIT}`;
+    const tools = { BACKEND: backend, DS_GH: ghStub };
+    const filed = (gen: string) => {
+      writeFileSync(join(root, ".loop-migrated"), "");
+      return sh([join(ROOT, "bin", "role", "finish-unit.sh"), state, UNIT], { cwd: wt, env: env(root, { ...tools, DS_GEN: gen, DS_MEMBER: MEMBER }) });
+    };
+    const requests = (): Row[] => store(root).db.query("SELECT * FROM requests WHERE kind = 'finish-unit' ORDER BY id").all() as Row[];
+    const replay = (payload: unknown) => {
+      const r = replayOf(payload);
+      if (!r) throw new Error("no replay in the request");
+      return sh(r.argv, { cwd: r.cwd, env: env(root, { ...tools, ...identityEnv(r), DS_LOOP_CHILD: "1" }) });
+    };
+    const genIs = (gen: string) => store(root).upsert("members", { id: 1 }, { project: LABEL, squad: TOPIC, role: "builder", suffix: UNIT, gen, status: "running", observed_at: 1, updated_at: 1 });
+    const verdict = (v: string) => writeFileSync(join(t, "verdict"), v);
+    return { root, fu, calls: () => readFileSync(calls, "utf8"), filed, requests, replay, genIs, verdict };
   }
 
   test("a merge-ready PR writes one ok row with the Builder, unit and generation; a replay writes none", () => {
@@ -194,5 +222,56 @@ exit 2
     const r = rig();
     expect(r.fu("gen-b4", "--check").rc).toBe(0);
     expect(rows(r.root)).toHaveLength(0);
+  }, 60_000);
+
+  // review-and-clean-feedback U5 (KTD6, note 112): the generation is judged when the request is written.
+  test("U5: filed at g1, the first replay stops before the finish, the loop restarts the Builder at g2, a later replay records it", () => {
+    const r = rig();
+    r.genIs("g1");
+    const f = r.filed("g1");
+    expect(f.err).not.toContain("replaced");
+    expect(f.rc).toBe(0);
+    const [req] = r.requests();
+    expect(JSON.parse(String(req.payload))).toMatchObject({ gen: "g1", gen_checked: "g1" });
+    expect(rows(r.root)).toHaveLength(0);
+    r.verdict("checks-running");
+    const first = r.replay(req.payload);
+    expect(first.rc).toBe(1);
+    expect(first.err).toContain("not merge-ready");
+    expect(rows(r.root)).toHaveLength(0);
+    r.genIs("g2");
+    r.verdict("ready");
+    const later = r.replay(req.payload);
+    expect(later.err).not.toContain("replaced");
+    expect(later.rc).toBe(0);
+    const got = rows(r.root);
+    expect(got).toHaveLength(1);
+    expect(got[0]).toMatchObject({ unit: UNIT, gen: "g1", outcome: "ok" });
+  }, 60_000);
+
+  test("U5: filed at g1 after the Builder moved to g2 is refused when written: no request, no row, no worker_done", () => {
+    const r = rig();
+    r.genIs("g2");
+    const f = r.filed("g1");
+    expect(f.rc).toBe(1);
+    expect(f.err).toContain("you were replaced (generation g1 is not");
+    expect(r.requests()).toHaveLength(0);
+    expect(rows(r.root)).toHaveLength(0);
+    expect(r.calls()).not.toContain("worker-done");
+  }, 60_000);
+
+  test("U5: a request with no write-time mark (filed before this change) is judged on replay as before", () => {
+    const r = rig();
+    r.genIs("g1");
+    expect(r.filed("g1").rc).toBe(0);
+    const { gen_checked: _, ...old } = JSON.parse(String(r.requests()[0].payload));
+    r.genIs("g2");
+    const refused = r.replay(old);
+    expect(refused.rc).toBe(1);
+    expect(refused.err).toContain("you were replaced");
+    expect(rows(r.root)).toHaveLength(0);
+    r.genIs("g1");
+    expect(r.replay(old).rc).toBe(0);
+    expect(rows(r.root)).toHaveLength(1);
   }, 60_000);
 });
