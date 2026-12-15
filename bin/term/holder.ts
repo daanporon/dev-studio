@@ -25,10 +25,9 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, openSync, readFileSyn
 import { constants, userInfo } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { ServerWebSocket, Subprocess } from "bun";
-import { answers, type FromHolder, parseToHolder, PROTOCOL_VERSION } from "./protocol.ts";
+import { answers, type FromHolder, idleSeconds, parseToHolder, PROTOCOL_VERSION } from "./protocol.ts";
 
 export const RING_BYTES = 256 * 1024;
-const IDLE_DEFAULT_S = 12 * 60 * 60;
 const HELLO_WAIT_MS = 10_000;
 const KILL_AFTER_MS = 2_000;
 const BASE_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
@@ -143,7 +142,7 @@ async function main(argv: string[]) {
   let idle: ReturnType<typeof setTimeout> | undefined;
   let shellProc: Subprocess | null = null;
   const send = (ws: ServerWebSocket<Conn>, m: FromHolder) => { try { ws.sendText(JSON.stringify(m)); } catch { /* closed */ } };
-  const idleS = Number(process.env.DS_TERM_IDLE_S) > 0 ? Number(process.env.DS_TERM_IDLE_S) : IDLE_DEFAULT_S;
+  const idleS = idleSeconds();
   const armIdle = () => { clearTimeout(idle); idle = setTimeout(() => endSession(`nobody attached for ${idleS} s`), idleS * 1000); };
 
   const resizeAndRepaint = (cols: number, rows: number) => {

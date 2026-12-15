@@ -1126,6 +1126,84 @@ for (const w of [375, 1280]) {
   if (!open1 || left !== null || open2) breaks.push(`${key}: reopened=${open1} key left=${left} reopened again=${open2}`);
   else console.log(`ok   ${key}: the chat in ds-term-return reopens once`);
 }
+// web-terminal-server-access U8: the terminal in the full-screen chat at 1280x800 with a mouse. The board is opened as laptop.test
+// (every request answered from the fixture board, with the terminal on and a code block in the chat), the frame's page gets the
+// xterm builds from node_modules and the stand-in socket of termPage. Keys typed in the frame reach the socket; Escape there, and
+// after the header's Copy, leaves the chat open; the panel names the device and the idle stop; a code block's Terminal button
+// fills the frame's box, both when it mounts the frame and when the frame already shows. A review page's file, in its sandboxed
+// frame (an opaque origin), that frames /terminal is refused by frame-ancestors 'self' and opens no socket.
+{
+  const key = "1280/terminal-chat";
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+  await ctx.addInitScript(TERM_STUB);
+  await ctx.addInitScript(`try { localStorage.setItem("chat:full", "true"); } catch {}`);
+  for (const [re, file, type] of TERM_ROUTES) await ctx.route((u: URL) => u.hostname === "unpkg.com" && re.test(u.pathname), (r: any) => r.fulfill({ status: 200, contentType: type, body: readFileSync(file) }));
+  await ctx.route((u: URL) => u.hostname === "laptop.test", async (r: any) => {
+    const req = r.request(), path = new URL(req.url()).pathname;
+    if (req.method() !== "GET" || path.endsWith("/api/stream")) return r.abort();
+    if (path.endsWith("/api/terminal/status")) return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ on: true, access: { ok: true, device: "laptop" }, session: true, idle_s: 43200 }) });
+    // A review page as /page/ serves it: the file runs in a sandboxed frame (an opaque origin) and frames the terminal.
+    if (path === "/sbx") return r.fulfill({ status: 200, contentType: "text/html", body: '<!doctype html><iframe sandbox="allow-scripts" src="http://laptop.test/sbx-file"></iframe>' });
+    if (path === "/sbx-file") return r.fulfill({ status: 200, contentType: "text/html", body: '<!doctype html><iframe src="http://laptop.test/terminal"></iframe>' });
+    const res = await r.fetch({ url: new URL(req.url().replace(/^http:\/\/laptop\.test\//, ""), url!).href });
+    if (path.endsWith("/board.json")) { const j = await res.json(); j.terminal = true; return r.fulfill({ response: res, json: j }); }
+    if (path.endsWith("/api/chat")) {
+      const j = await res.json(), last = (j.turns ?? []).at(-1);
+      j.turns = [...(j.turns ?? []), { ...(last ?? { role: "assistant" }), role: "assistant", text: "Run this first:\n\n```\ngit status\n```\n", at: (last?.at ?? 0) + 1 }];
+      return r.fulfill({ response: res, json: j });
+    }
+    return r.fulfill({ response: res });
+  });
+  const p = await ctx.newPage();
+  const why: string[] = [];
+  const need = (ok: boolean, what: string) => { if (!ok) why.push(what); };
+  const inFrame = async (fn: string) => { const f = p.frames().find((x: any) => /\/terminal$/.test(x.url())); return f ? f.evaluate(fn).catch(() => null) : null; };
+  await p.goto("http://laptop.test/", { waitUntil: "networkidle" }); await p.waitForTimeout(1200);
+  const opened = await openChat(p);
+  // The code block in the chat log mounts the frame with the block in its box.
+  await p.waitForTimeout(600);
+  const fromLog = await click(p, ".chat-modal .chat-log .md-code-term");
+  await p.waitForTimeout(4500);   // the frame loads, attaches and waits 3 s for a bracketed paste before it offers the box
+  const box1: any = await inFrame(`({ shown: !document.getElementById("hand").hidden, text: document.getElementById("hand-text").textContent })`);
+  need(fromLog && !!box1 && box1.shown && box1.text === "git status", "the code block's Terminal button did not fill a new frame's box " + JSON.stringify(box1));
+  await inFrame(`document.getElementById("hand-discard").click()`);
+  // Keys typed in the frame go to the socket; Escape there leaves the chat open.
+  await inFrame(`window.__sent.length = 0`);
+  const term = p.frameLocator("iframe.chat-term").locator("#term");
+  if (await term.count()) await term.click();
+  await p.keyboard.type("ls"); await p.keyboard.press("Escape"); await p.waitForTimeout(300);
+  const typed: any = await inFrame(`window.__sent.filter((x) => typeof x === "string").join("")`);
+  need(typeof typed === "string" && typed.startsWith("ls"), "typed keys did not reach the socket: " + JSON.stringify(typed));
+  need((await p.locator(".chat-modal iframe.chat-term").count()) === 1, "Escape in the frame closed the chat or the terminal");
+  // Copy (nothing selected) hands the keys back to the frame, so Escape still stays in the shell.
+  const copied = await click(p, ".chat-modal .chat-termcopy");
+  const note = await p.locator(".chat-modal .chat-termnote").textContent().catch(() => "");
+  await p.keyboard.press("Escape"); await p.waitForTimeout(300);
+  need(copied && note === "Select text first", "Copy with no selection said " + JSON.stringify(note));
+  need((await p.locator(".chat-modal iframe.chat-term").count()) === 1, "Escape after Copy closed the chat or the terminal");
+  const panel = (await p.locator(".chat-termpanel").textContent().catch(() => "")) ?? "";
+  need(panel.includes("laptop") && panel.includes("12 h"), "the panel does not name the device and the idle stop: " + JSON.stringify(panel));
+  await p.screenshot({ path: join(OUT, "1280-terminal-chat.png") });
+  // A code block's Terminal button while the frame already shows: the frame takes it.
+  await p.evaluate(() => {
+    const box = document.createElement("div"); box.className = "md-code";
+    box.innerHTML = '<pre><code>pwd</code></pre><button type="button" class="md-code-term"></button>';
+    document.querySelector(".chat-termpanel")!.appendChild(box); (box.querySelector(".md-code-term") as HTMLElement).click();
+  });
+  await p.waitForTimeout(3800);
+  const box2: any = await inFrame(`({ shown: !document.getElementById("hand").hidden, text: document.getElementById("hand-text").textContent })`);
+  need(!!box2 && box2.shown && box2.text === "pwd", "a showing frame did not take the code block " + JSON.stringify(box2));
+  // A sandboxed page framing /terminal: refused, no socket.
+  const q = await ctx.newPage();
+  await q.goto("http://laptop.test/sbx", { waitUntil: "networkidle" }); await q.waitForTimeout(1500);
+  let socks = 0;
+  for (const f of q.frames()) socks += Number(await f.evaluate(`(window.__socks || []).length`).catch(() => 0));
+  need(socks === 0, `a sandboxed frame of /terminal opened ${socks} socket(s)`);
+  await ctx.close();
+  if (!opened) breaks.push(`${key}: no chat to open`);
+  else if (why.length) breaks.push(`${key}: ${why.join("; ")}`);
+  else console.log(`ok   ${key}: keys reach the socket, Escape stays, panel ${JSON.stringify(panel.slice(0, 60))}, code blocks fill the box, sandboxed frame refused`);
+}
 writeFileSync(join(OUT, "report.json"), JSON.stringify(report, null, 1));
 await browser.close(); fixture?.kill();
 for (const [k, r] of Object.entries<any>(report)) if (!k.includes("@")) console.log(`${r.opened ? "ok  " : "skip"} ${k}${r.kb ? `  keyboard: sheet=${r.kb.popup?.h} send=${r.kb.primary ? r.kb.primary.y + r.kb.primary.h : "-"} field=${r.kb.field ? r.kb.field.y + r.kb.field.h : "-"} kb-open=${r.kb.kb} · closed: sheet=${r.back.popup?.h}` : ""}${r.m ? `  popup=${r.m.popup ? r.m.popup.w + "x" + r.m.popup.h : "-"} small-inputs=${r.m.small}/${r.m.inputs} tiny-buttons=${r.m.tiny}/${r.m.btns} out=${r.m.out.length}` : ""}`);

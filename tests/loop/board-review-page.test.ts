@@ -99,6 +99,9 @@ test("the wrapper shows the page's name, its state word and an iframe of the pag
   expect(body).toContain(`<title>plan.html</title>`);
   expect(body).toContain(`<span class="state">review running</span>`);
   expect(body).toContain(`<iframe src="/review/${K.plan}/file/plan.html" title="plan.html"`);
+  // The page runs in an opaque origin: the web terminal allows frame-ancestors 'self', and only this sandbox (and the file's
+  // own below) keeps a review page from framing it or opening its socket with the board's origin. Never drop it.
+  expect(body).toMatch(/<iframe [^>]*\bsandbox="allow-scripts"/);
   expect(body).toContain("text-overflow: ellipsis");
   expect(await (await get(`/review/${K.ended}`)).text()).toContain(`<span class="state">review ended</span>`);
 });
@@ -106,7 +109,7 @@ test("the wrapper shows the page's name, its state word and an iframe of the pag
 test("the page and its stylesheet are served sandboxed, read-only, never cached", async () => {
   const page = await get(`/review/${K.plan}/file/plan.html`);
   expect(page.status).toBe(200);
-  expect(page.headers.get("content-security-policy")).toBe("sandbox allow-scripts");
+  expect(page.headers.get("content-security-policy")).toBe("sandbox allow-scripts");   // an opaque origin: no terminal (see above)
   expect(page.headers.get("x-content-type-options")).toBe("nosniff");
   expect(page.headers.get("cache-control")).toBe("no-store");
   expect(await page.text()).toContain(`href="plan.css"`);

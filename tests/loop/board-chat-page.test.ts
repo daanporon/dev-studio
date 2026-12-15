@@ -985,7 +985,7 @@ test("an opened or full-size card is forgotten once nothing is asked: the next q
     if (full) pressFull(p);
     p.setData(idle);   // answered somewhere else
     p.render();
-    p.h.effects.at(-1)!();
+    p.h.effects.find((f) => String(f).includes("setQOn(null)"))!();   // the effect that forgets the card (found by its body, not its place)
     p.setData({ ...idle, questions: [bq("q2")] });
     expect(dockOf(p.render())).toBe("folded");
   }

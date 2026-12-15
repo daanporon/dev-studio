@@ -6,6 +6,8 @@
 html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
 body { display: flex; flex-direction: column; }
 .thdr { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--panel); flex: none; font: 600 13px var(--mono); }
+/* Framed by the full-screen chat (terminal.js adds .embedded): the chat draws the header, Copy and End (KTD17). */
+.embedded .thdr { display: none; }
 .ttitle { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tstate { color: var(--mut); font-size: 12px; font-weight: 400; }
 .tsp { flex: 1; }

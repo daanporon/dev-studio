@@ -10,6 +10,7 @@ import { Window } from "happy-dom";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const SCRIPT = readFileSync(join(ROOT, "web/terminal.js"), "utf8");
+const HANDOFF = readFileSync(join(ROOT, "web/terminal-handoff.js"), "utf8");
 const BODY = readFileSync(join(ROOT, "web/terminal.html"), "utf8").match(/<body[^>]*>([\s\S]*)<\/body>/)![1].replace(/<script[\s\S]*?<\/script>/g, "");
 
 class FakeSocket {
@@ -53,8 +54,19 @@ function clock() {
 
 const settle = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
 
-async function load(storedId?: string, opts: { url?: string; referrer?: string; back?: () => void; assign?: (u: string) => void; length?: number } = {}) {
+type Opts = {
+  url?: string; referrer?: string; back?: () => void; assign?: (u: string) => void; length?: number;
+  // The page framed: "same" by a page of its own origin (the full-screen chat, which counts dsTermChanged calls), "other" by another.
+  parent?: "same" | "other"; handoff?: boolean; confirm?: () => boolean; selection?: string;
+};
+async function load(storedId?: string, opts: Opts = {}) {
   const w = new Window({ url: opts.url ?? "http://laptop.tail.example:8080/terminal" });
+  const host = { changed: 0, dsTermChanged() { host.changed++; }, location: { origin: "http://laptop.tail.example:8080" } };
+  if (opts.parent === "same") Object.defineProperties(w, { top: { value: host }, parent: { value: host } });
+  if (opts.parent === "other") {
+    const other = { get location(): any { throw new Error("cross-origin"); } };
+    Object.defineProperties(w, { top: { value: other }, parent: { value: other } });
+  }
   if (opts.referrer) Object.defineProperty(w.document, "referrer", { value: opts.referrer });
   if (opts.assign) (w.location as any).assign = opts.assign;
   const history = { length: opts.length ?? 2, back: opts.back ?? (() => {}) };
@@ -67,18 +79,22 @@ async function load(storedId?: string, opts: { url?: string; referrer?: string; 
     cols = 80; rows = 24;
     loadAddon() {} open() {} reset() {} write() {} focus() {}
     onData() {} onBinary() {} onResize() {} attachCustomKeyEventHandler() {}
-    hasSelection() { return false; }
+    hasSelection() { return !!opts.selection; }
+    getSelection() { return opts.selection ?? ""; }
+    modes = { bracketedPasteMode: false };
   }
   const FitAddon = { FitAddon: class { fit() {} } };
-  const fetch = () => Promise.resolve({ ok: true, json: () => Promise.resolve({ on: true, access: { ok: true, reason: "" }, session: true }) });
+  const fetch = () => Promise.resolve({ ok: true, json: () => Promise.resolve({ on: true, access: { ok: true, device: "laptop" }, session: true, idle_s: 43200 }) });
   const run = new Function("window", "document", "location", "sessionStorage", "navigator", "fetch", "WebSocket", "Terminal", "FitAddon",
-    "confirm", "setTimeout", "clearTimeout", "setInterval", "clearInterval", "requestAnimationFrame", "cancelAnimationFrame", "history", SCRIPT);
+    "confirm", "setTimeout", "clearTimeout", "setInterval", "clearInterval", "requestAnimationFrame", "cancelAnimationFrame", "history",
+    (opts.handoff ? HANDOFF : "") + SCRIPT);
   run(w, w.document, w.location, w.sessionStorage, w.navigator, fetch, Socket, Terminal, FitAddon,
-    () => true, c.setTimeout, c.clear, c.setInterval, c.clear, () => 0, () => {}, history);
+    opts.confirm ?? (() => true), c.setTimeout, c.clear, c.setInterval, c.clear, () => 0, () => {}, history);
   await settle();
   const $ = (id: string) => w.document.getElementById(id) as any;
   const page = {
-    w, sockets, clock: c, $,
+    w, sockets, clock: c, $, host,
+    embed: () => (w as any).dsTermEmbed,
     last: () => sockets[sockets.length - 1],
     stored: () => w.sessionStorage.getItem("ds-term-attach"),
     panel: () => ($("panel").hidden ? null : $("panel-text").textContent),
@@ -222,4 +238,77 @@ test("× with a referrer from this origin goes back; with none or another origin
     p.$("board-link").click();
     expect(log).toEqual([want]);
   }
+});
+
+// web-terminal-server-access U8: framed by the full-screen chat, the page hides its header and the chat drives it through
+// window.dsTermEmbed (KTD17, KTD18); a frame of another origin is not embedded.
+test("framed by a page of its own origin: .embedded, and the chat hears each change and reads the state", async () => {
+  const p = await load(undefined, { parent: "same" });
+  expect(p.w.document.documentElement.classList.contains("embedded")).toBe(true);
+  expect(p.host.changed).toBeGreaterThan(0);                 // the status call landed
+  expect(p.embed().state()).toMatchObject({ device: "laptop", running: true, attached: false, kicked: false, hand: false, idle_s: 43200 });
+  await p.attach();
+  expect(p.embed().state().attached).toBe(true);
+  const before = p.host.changed;
+  p.last().closedBy(4001);
+  expect(p.host.changed).toBeGreaterThan(before);
+  expect(p.embed().state()).toMatchObject({ attached: false, kicked: true });
+  p.last().closedBy(1000);
+});
+
+test("not framed, or framed by another origin: no .embedded", async () => {
+  for (const parent of [undefined, "other"] as const) {
+    const p = await load(undefined, { parent });
+    expect(p.w.document.documentElement.classList.contains("embedded")).toBe(false);
+    expect(p.host.changed).toBe(0);
+  }
+});
+
+test("the chat's End ends without the page's own confirm; the page's End still asks", async () => {
+  const p = await load(undefined, { parent: "same", confirm: () => false });
+  const s = await p.attach();
+  p.$("end").click();
+  expect(s.sent.some((m: any) => m.t === "end")).toBe(false);
+  p.embed().end();
+  expect(s.sent[s.sent.length - 1]).toEqual({ t: "end" });
+  s.closedBy(1000);
+  expect(p.embed().state()).toMatchObject({ running: false, attached: false });
+});
+
+test("the chat's Copy reads the terminal's selection, empty with none", async () => {
+  expect((await load(undefined, { parent: "same", selection: "ls -la" })).embed().selection()).toBe("ls -la");
+  expect((await load(undefined, { parent: "same" })).embed().selection()).toBe("");
+});
+
+test("take() shows a block stored while the frame was showing; attached it waits for the prompt, kicked it takes over", async () => {
+  const p = await load(undefined, { parent: "same", handoff: true });
+  await p.attach();
+  p.embed().take();                                           // nothing stored: nothing happens
+  expect(p.$("hand").hidden).toBe(true);
+  p.w.sessionStorage.setItem("ds-term-handoff", "echo hi\n");
+  p.embed().take();
+  expect(p.w.sessionStorage.getItem("ds-term-handoff")).toBeNull();
+  expect(p.$("hand").hidden).toBe(false);
+  expect(p.$("hand-text").textContent).toBe("echo hi");
+  expect(p.embed().state().hand).toBe(true);
+  expect(p.sockets.length).toBe(1);                           // attached: no new socket, and nothing sent yet
+  expect(p.last().sent).toEqual([{ t: "hello", v: 1, cols: 80, rows: 24 }]);
+  p.last().closedBy(4001);                                    // opened elsewhere
+  p.w.sessionStorage.setItem("ds-term-handoff", "pwd");
+  p.embed().take();
+  await settle();
+  expect(p.$("hand-text").textContent).toBe("pwd");
+  expect(p.sockets.length).toBe(2);
+  expect(p.last().url).toBe("ws://laptop.tail.example:8080/api/terminal/ws?start=1");
+});
+
+test("take() on an attached frame whose program has no bracketed paste, given three lines: nothing sent, one line per tap", async () => {
+  const p = await load(undefined, { parent: "same", handoff: true });
+  const s = await p.attach();
+  p.w.sessionStorage.setItem("ds-term-handoff", "cd /tmp\nls\npwd");
+  p.embed().take();
+  p.clock.advance(5000);   // the 3 s window ends with no bracketed-paste prompt seen
+  expect(s.sent).toEqual([{ t: "hello", v: 1, cols: 80, rows: 24 }]);
+  expect(p.$("hand-insert").hidden).toBe(false);
+  expect(p.$("hand-insert").textContent).toBe("Insert line 1 of 3");
 });
