@@ -4,7 +4,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { mount } from "./board-mount";
+import { mount, until } from "./board-mount";
 
 const page = readFileSync(join(import.meta.dir, "..", "..", "web", "board.html"), "utf8");
 const block = page.slice(page.indexOf("function evFolded("), page.indexOf("// Ids a person cannot read"));
@@ -228,15 +228,15 @@ test("the mounted log: one orange row for a three-event message that opens its M
 
     // the "data" link: the events behind the message
     click(r, ev.querySelector('[data-ev="msg-data"]')); await settle();
-    const data = ev.querySelector('[data-ev="data"] .evdata');
+    const data = await until(() => ev.querySelector('[data-ev="data"] .evdata'));
     expect(JSON.parse(data.textContent).events.map((e: any) => e.id)).toEqual([9, 5, 4]);
     click(r, ev.querySelector('[data-ev="data"] button[title="Close"]')); await settle();
 
     // the sentence: the receiver's Messages view
     r.urls.length = 0;
     click(r, ev.querySelector('[data-ev="msg-open"]')); await settle();
-    expect(r.urls).toContain("api/messages?project=fixture&topic=alpha&wt=wt-lead");
-    expect(r.window.document.querySelector(".chat-modal .mhd").textContent).toContain("Inbox · lead in alpha");
+    await until(() => r.urls.includes("api/messages?project=fixture&topic=alpha&wt=wt-lead"));
+    await until(() => r.window.document.querySelector(".chat-modal .mhd")?.textContent.includes("Inbox · lead in alpha"));
     expect(r.errors).toEqual([]);
   } finally { await r.window.happyDOM.close(); }
 });

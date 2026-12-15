@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { open } from "../../bin/loop/core/store.ts";
 import { addClient, verifyToken } from "../../bin/mcp/clients.ts";
 import { chatJson, mcpClientsJson, questionsPage } from "../../bin/board/board-data.ts";
-import { mount } from "./board-mount";
+import { mount, until } from "./board-mount";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const now = Math.floor(Date.now() / 1000);
@@ -66,7 +66,7 @@ test("Settings → MCP shows both rows with the right flags, and Remove files th
     const button = (text: string) => [...doc.querySelectorAll("button")].find((b: any) => b.textContent.trim() === text);
     await click([...doc.querySelectorAll("button")].find((b: any) => b.textContent.includes("Settings")));
     await click(button("MCP"));
-    const rows = [...doc.querySelectorAll(".mcp-client")] as any[];
+    const rows = await until(() => { const l = [...doc.querySelectorAll(".mcp-client")] as any[]; return l.length === 2 && l; });
     expect(rows.map((e) => e.getAttribute("data-client"))).toEqual(["hermes", "viewer"]);
     expect(rows[0].textContent).toContain("full");
     expect(rows[0].textContent).toContain("last used");
@@ -121,7 +121,6 @@ test("a chat sent with via mcp:hermes reads \"via mcp:hermes\" in the chat panel
   const r = await mount(board2, false, { "api/chat": chat });
   try {
     const doc = r.window.document;
-    const until = async (f: () => any) => { for (let i = 0; i < 200 && !f(); i++) await settle(25); if (!f()) throw new Error("page never showed it"); return f(); };
     const click = async (el: any) => { el.dispatchEvent(new r.window.MouseEvent("click", { bubbles: true })); await settle(30); };
     (await until(() => doc.getElementById("flow"))).open = true;
     await click(await until(() => [...doc.querySelectorAll(".fcard")].find((c: any) => c.querySelector(".t").textContent.trim() === "u6")));

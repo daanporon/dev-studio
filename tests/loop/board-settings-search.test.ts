@@ -4,7 +4,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { mount } from "./board-mount";
+import { mount, until } from "./board-mount";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const tick = (ms = 40) => new Promise((r) => setTimeout(r, ms));
@@ -30,8 +30,10 @@ async function start(extra: any = {}, width = 1280) {
     posts.push({ url, body: JSON.parse(init.body) });
     return { ok: true, status: 200, json: async () => ({ ok: true }) };
   };
-  const click = async (el: any) => { el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); await tick(); };
-  await click([...doc.querySelectorAll("button")].find((b: any) => b.textContent.includes("Settings")));
+  // A function waits for the element it finds; an element is clicked at once.
+  const click = async (el: any) => { el = typeof el === "function" ? await until(el) : el; el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); await tick(); };
+  await click(() => [...doc.querySelectorAll("button")].find((b: any) => b.textContent.includes("Settings")));
+  await until(() => [...doc.querySelectorAll(".set-tab")].find((b: any) => b.textContent === "Review"));   // the groups come with the limits read
   const box = () => doc.querySelector('#settings input[aria-label="Search settings"]') as any;
   // React reads a typed value through the prototype setter; a plain assignment would look unchanged to it.
   const setValue = async (el: any, value: string) => {
@@ -45,7 +47,7 @@ async function start(extra: any = {}, width = 1280) {
     head: d.querySelector(".set-h").textContent, keys: [...d.querySelectorAll("tbody tr code:first-child")].map((c: any) => c.textContent),
   }));
   const links = () => [...doc.querySelectorAll("#settings .set-names a")].map((a: any) => a.getAttribute("href"));
-  const tab = (name: string) => click([...doc.querySelectorAll(".set-tab")].find((b: any) => b.textContent === name));
+  const tab = (name: string) => click(() => [...doc.querySelectorAll(".set-tab")].find((b: any) => b.textContent === name));
   const title = () => doc.querySelector("#settings .set-title")!.textContent;
   const status = () => doc.querySelector('#settings [role="status"]')!.textContent;
   return { r, w, doc, posts, click, box, type, setValue, key, view, links, tab, title, status };
