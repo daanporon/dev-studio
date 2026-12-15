@@ -17,6 +17,7 @@ import { since } from "../../bin/loop/core/events.ts";
 import { fakeGithub, fromFixture, loadPrs, type FakeGithub } from "../../bin/loop/fakes/github.ts";
 import { buildQuery, carrySince, expectedChecks, failedChecks, FULL_PER_POST, githubObserver, prHealth, problemKey, MAX_INTERVAL_S, MERGE_BACKFILL_S, poll, type Gh, storedDoc } from "../../bin/loop/observers/github.ts";
 import { prHealthLine } from "../../bin/lib/lib.ts";
+import { emptyPoll, failedLanes, failedLogs, parseRuns, readRuns, RUNS_UNREAD, type BranchRun } from "../../bin/loop/observers/github.ts";
 import type { RestLimit } from "../../bin/loop/io/github-budget.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
@@ -1224,5 +1225,98 @@ describe("feedback issues", () => {
     await obs(g.run).run(ctx(s, T));
     expect(g.queries[0]).toContain("fi41: issue(number: 41)");
     expect(draft(s, 41).state).toBe("fixed");
+  });
+});
+
+// feedback-fixes-plan U2: a workflow run on the PR's branch that its checks do not list (a Verify started by hand)
+// holds the PR out of merge-ready while it goes, and a failed one blocks it.
+describe("runs on the branch the checks do not list", () => {
+  const H1 = "h1", H2 = "h2";
+  const check = (name: string, id: number, conclusion: string | null, run: number, extra: object = {}) => ({ __typename: "CheckRun", name, databaseId: id,
+    status: conclusion ? "COMPLETED" : "IN_PROGRESS", conclusion, isRequired: false, checkSuite: { workflowRun: { databaseId: run } }, ...extra });
+  const node = (checks: object[], branchRuns?: BranchRun[] | null): any => ({ number: 7, state: "OPEN", isDraft: false, mergeable: "MERGEABLE",
+    mergeStateStatus: "CLEAN", reviewDecision: null, reviewThreads: { nodes: [] }, baseRef: null, headRefName: "feat-u1", headRefOid: H2,
+    commits: { nodes: [{ commit: { oid: H2, statusCheckRollup: { contexts: { nodes: checks } } } }] }, ...(branchRuns !== undefined ? { branchRuns } : {}) });
+  const wr = (id: number, name: string, event: string, status: string, conclusion: string | null = null, head = H2, workflow = id, attempt = 1): BranchRun =>
+    ({ id, name, event, status, conclusion, head, workflow, attempt });
+  const read = (n: any) => { const h = prHealth(n, [])!; return `${h.verdict}\t${h.reasons.join(",")}\t${h.ci}`; };
+  const green = [check("tests", 11, "SUCCESS", 100)];
+
+  test("a running workflow_dispatch run on the head keeps the verdict waiting; its success makes it ready", () => {
+    expect(read(node(green))).toBe("ready\t\tgreen");
+    expect(read(node(green, [wr(200, "Verify", "workflow_dispatch", "in_progress")]))).toBe("waiting\trun:Verify\tpending");
+    expect(read(node(green, [wr(200, "Verify", "workflow_dispatch", "queued")]))).toBe("waiting\trun:Verify\tpending");
+    expect(read(node(green, [wr(200, "Verify", "workflow_dispatch", "completed", "success")]))).toBe("ready\t\tgreen");
+    // a run the checks list is the checks' business, not a run started by hand
+    expect(read(node(green, [wr(100, "tests", "pull_request", "in_progress")]))).toBe("ready\t\tgreen");
+    // a run of another event on the head that the checks do not list waits too
+    expect(read(node(green, [wr(201, "Nightly, full", "push", "in_progress")]))).toBe("waiting\trun:Nightly; full\tpending");
+  });
+
+  test("a dispatched run still going on an earlier head keeps a new head (a base merge) waiting; another event's does not", () => {
+    expect(read(node(green, [wr(200, "Verify", "workflow_dispatch", "in_progress", null, H1)]))).toBe("waiting\trun:Verify\tpending");
+    expect(read(node(green, [wr(201, "CI", "pull_request", "in_progress", null, H1)]))).toBe("ready\t\tgreen");
+    // a failed dispatch run on an earlier head says nothing of this one
+    expect(read(node(green, [wr(200, "Verify", "workflow_dispatch", "completed", "failure", H1)]))).toBe("ready\t\tgreen");
+  });
+
+  test("a failed workflow_dispatch run on the head blocks as checks failing and is named; a re-run to success is ready", () => {
+    const failed = node(green, [wr(200, "Verify", "workflow_dispatch", "completed", "failure")]);
+    expect(read(failed)).toBe("blocked\tchecks-failing,run-failed:Verify\tred");
+    expect(failedChecks(failed)).toEqual([{ name: "Verify (workflow_dispatch run)", id: null, run: "200.1", runId: 200 }]);
+    expect(failedLogs(failedChecks(failed))).toEqual(["gh run view 200 --log-failed"]);
+    // a re-run keeps the run's id: its latest attempt is what GitHub lists
+    expect(read(node(green, [wr(200, "Verify", "workflow_dispatch", "completed", "success", H2, 200, 2)]))).toBe("ready\t\tgreen");
+    // a newer dispatch of the same workflow that went green settles it
+    expect(read(node(green, [wr(200, "Verify", "workflow_dispatch", "completed", "failure", H2, 9), wr(210, "Verify", "workflow_dispatch", "completed", "success", H2, 9)]))).toBe("ready\t\tgreen");
+    // while the re-run goes, it waits
+    expect(read(node(green, [wr(200, "Verify", "workflow_dispatch", "in_progress", null, H2, 200, 2)]))).toBe("waiting\trun:Verify\tpending");
+  });
+
+  test("a cancelled run is ignored; another failed run on the head is named like a not-required check, never a reason", () => {
+    expect(read(node(green, [wr(200, "Verify", "workflow_dispatch", "completed", "cancelled")]))).toBe("ready\t\tgreen");
+    const lane = node(green, [wr(201, "Nightly", "push", "completed", "failure")]);
+    expect(read(lane)).toBe("ready\t\tgreen");
+    expect(failedLanes(lane)).toEqual([{ name: "Nightly (push run)", id: null, run: "201.1", runId: 201 }]);
+    expect(failedChecks(lane)).toEqual([]);
+  });
+
+  test("a runs list that could not be read holds the PR waiting", () => {
+    expect(read(node(green, null))).toBe(`waiting\t${RUNS_UNREAD}\tpending`);
+    expect(parseRuns("not json")).toBeNull();
+    expect(parseRuns(JSON.stringify({ workflow_runs: [{ id: 5, name: "Verify", event: "workflow_dispatch", status: "queued", conclusion: null, head_sha: H2, workflow_id: 3, run_attempt: 1 }] })))
+      .toEqual([wr(5, "Verify", "workflow_dispatch", "queued", null, H2, 3)]);
+  });
+
+  test("the runs list is read only for a PR whose verdict would otherwise be ready", async () => {
+    const p = emptyPoll(), asked: string[] = [];
+    const ready = node(green), red = node([check("tests", 11, "FAILURE", 100)]), going = node([check("tests", 11, null, 100)]);
+    p.repos.set("acme/app", { issues: new Map(), ok: true, error: null, open: new Map(), tracked: new Map([[7, ready], [8, { ...red, number: 8 }], [9, { ...going, number: 9 }], [10, null]]), failed: new Map(), total: null, defaultBranch: null });
+    const calls = await readRuns(p, async (nwo, branch) => { asked.push(`${nwo} ${branch}`); return [wr(200, "Verify", "workflow_dispatch", "in_progress"), wr(100, "tests", "pull_request", "in_progress")]; });
+    expect([calls, asked]).toEqual([1, ["acme/app feat-u1"]]);
+    // only what is not in the checks is kept on the node
+    expect(ready.branchRuns).toEqual([wr(200, "Verify", "workflow_dispatch", "in_progress")]);
+    expect(read(ready)).toBe("waiting\trun:Verify\tpending");
+    const unread = node(green);
+    p.repos.get("acme/app")!.tracked = new Map([[7, unread]]);
+    await readRuns(p, async () => { throw new Error("HTTP 502"); });
+    expect(unread.branchRuns).toBeNull();
+  });
+
+  test("the observer stores the runs it read on the row: waiting with run:<name>, ready once it ended green", async () => {
+    const s = imported(), gh = fake(), app = gh.repos.get("acme/app")!.prs, n93 = app.get(93)!;
+    n93.reviewThreads = { nodes: [] };
+    const first = prHealth(n93, [])!;
+    expect(first.verdict).toBe("ready");
+    let runs: BranchRun[] = [wr(200, "Verify", "workflow_dispatch", "in_progress", null, String(n93.headRefOid))];
+    const asked: string[] = [];
+    const o = githubObserver({ gh: gh.run, resolve: () => APP, budgetMs: 1000, runs: async (nwo, branch) => { asked.push(`${nwo} ${branch}`); return runs; } });
+    await o.run(ctx(s, T));
+    expect(asked).toEqual([`acme/app ${n93.headRefName}`]);
+    expect(pr(s, "acme/app#93")).toMatchObject({ verdict: "waiting", ci: "pending" });
+    expect(reasons(pr(s, "acme/app#93"))).toBe("run:Verify");
+    runs = [{ ...runs[0], status: "completed", conclusion: "success" }];
+    await o.run(ctx(s, T + 30));
+    expect(pr(s, "acme/app#93")).toMatchObject({ verdict: "ready", ci: "green" });
   });
 });

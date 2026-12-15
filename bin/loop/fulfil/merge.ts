@@ -11,6 +11,8 @@
 // for an empty bucket's reset + 30 s (the observer's reset_at, else `gh api rate_limit`), else (a
 // secondary limit) DS_LOOP_MERGE_RETRY_S,
 // marks nothing failed and raises no card. A merge-failed episode keeps gh's reason in `result`.
+// feedback-fixes-plan U2: a workflow run on the branch that the PR's checks do not list, going or failed (runHold),
+// drops the action as stale before `gh pr merge`.
 import { alert, memberAt } from "../core/actuator.ts";
 import { headOf } from "../squad/pr-ready.ts";
 import { AFK_HOLD, holdWhy, mergeHolds } from "../squad/afk.ts";
@@ -21,6 +23,7 @@ import type { Action } from "../core/plugins.ts";
 import { MERGE_CARD } from "../reconcilers/alerts.ts";
 import { payloadOf, type ActionPayload } from "../core/kinds.ts";
 import { budgetOf, clearStaleGhCache, hasBudget, isRateLimit, resetWaitAt, restRateLimit } from "../io/github-budget.ts";
+import { branchRunsOf, ghRuns, RUN_HOLD, type Runs } from "../observers/github.ts";
 
 export type MergePayload = {
   n?: number; repo?: string; method?: string; unit?: string; topic?: string;
@@ -55,6 +58,24 @@ async function autoMergeAllowed(gh: string[], repo: string): Promise<boolean | u
   return v === "true";
 }
 
+// feedback-fixes-plan U2 (KTD4): a run on the PR's branch its checks do not list, started after the observer read the
+// branch (a Verify dispatched by hand), read again right before the merge: the names of the runs going or failed, or
+// null. The lifecycle sends the merge again as the next round once the PR is read after the drop. An unreadable list
+// holds nothing here: the observer read it moments ago (a PR whose runs it could not read is never ready).
+export let readBranchRuns: Runs = ghRuns();
+export const setBranchRuns = (r: Runs | null) => { readBranchRuns = r ?? ghRuns(); };   // tests
+async function runHold(x: Exec, project: string, ref: string, repo: string): Promise<string | null> {
+  const row = ref ? x.store.get("observed_prs", { project, ref }) : null, branch = String(row?.head ?? "");
+  if (!row || !branch) return null;
+  let node: any;
+  try { node = JSON.parse(String(row.doc ?? "{}")); } catch { return null; }
+  const got = await readBranchRuns(repo, branch).catch(() => null);
+  if (!got) return null;
+  const b = branchRunsOf({ ...node, branchRuns: got });
+  const names = [...b.going, ...b.failedDispatch].map((r) => `${r.name} (${r.status === "completed" ? r.conclusion : r.status})`);
+  return names.length ? names.join(", ") : null;
+}
+
 const merge: Fulfiller = {
   name: "merge",
   kinds: ["merge"],
@@ -83,6 +104,8 @@ const merge: Fulfiller = {
     if (!Number.isInteger(n) || n <= 0 || !repo.includes("/") || !METHODS.includes(method) || !lead)
       return { failed: "a merge needs a PR number, an owner/repo, a method (squash|merge|rebase) and a Lead" };
     const gh = (process.env.DS_GH ?? "gh").split(/\s+/).filter(Boolean);
+    const held = await runHold(x, a.project, String(p.ref ?? ""), repo);
+    if (held) return { dropped: `stale: ${RUN_HOLD}: ${held}` };
     // U240: a repo that refuses GitHub auto-merge gets a direct merge: the loop's own ready check stands in
     // for the queue it doesn't have. Unreadable reads as allowed, so a project keeps `--auto`.
     const direct = (await autoMergeAllowed(gh, repo)) === false;

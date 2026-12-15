@@ -67,9 +67,10 @@ export const isDoneAnswer = (ans: string): boolean => {
 // The reasons a PR is not ready for a human; empty = ready. `strict` (the ask-time check) also counts a
 // `required:<check>` that is not a human gate; the loop's close path is not strict, because a check that
 // has not reported yet right after a push also reads required:<check> (it is waiting, not wrong).
-// Answered threads (`answered:<m>`) are a human gate, let through as a human-gate required:<check> is.
+// Answered threads (`answered:<m>`) are a human gate, let through as a human-gate required:<check> is. A run on the
+// branch still going (`run:<name>`, or `runs-unread`, feedback-fixes-plan U2) is let through as checks-running is.
 export function notReady(reasons: string[], closed = false, strict = true, extra: string[] = []): string[] {
-  const out = reasons.filter((r) => r && !OK.has(r) && !r.startsWith("answered:") && !(r.startsWith("required:") && (!strict || isHumanGate(r.slice(9), extra))));
+  const out = reasons.filter((r) => r && !OK.has(r) && !r.startsWith("answered:") && !r.startsWith("run:") && r !== "runs-unread" && !(r.startsWith("required:") && (!strict || isHumanGate(r.slice(9), extra))));
   return closed ? ["closed", ...out] : out;
 }
 
@@ -258,6 +259,9 @@ export function askState(r: Row, extra: string[] = [], expected: string[] = [], 
     // human gate waiting on the human: a pending status-context gate, or a required gate.
     if (c.pending && !((c.kind === "status" || c.required) && isHumanGate(c.name, extra))) add("checks-running");
   }
+  // feedback-fixes-plan U2: a run on the branch the checks do not list holds the ask as a check does.
+  if (reasons.some((x) => x.startsWith("run-failed:"))) add("checks-failing");
+  if (reasons.some((x) => x.startsWith("run:") || x === "runs-unread")) add("checks-running");
   // With no check detail on the row, the reasons alone judge the checks.
   if (!checks.length) {
     if (reasons.includes("checks-failing")) add("checks-failing");
