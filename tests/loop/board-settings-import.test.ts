@@ -6,7 +6,7 @@ import { afterEach, expect, test } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { mount } from "./board-mount";
+import { mount, until } from "./board-mount";
 import config from "../../bin/loop/fulfil/config.ts";
 import { open, type Store } from "../../bin/loop/core/store.ts";
 import { exportTransfer, planImport } from "../../bin/loop/settings/settings.ts";
@@ -64,11 +64,11 @@ test("Settings → Import: pick a project, read the plan, tick, Apply files the 
     expect(exp.getAttribute("href")).toBe(`api/settings-export?project=${DST}`);
     expect(exp.getAttribute("download")).toBe(`${DST}-settings.txt`);
     await click(doc.getElementById("settings-import"));
-    expect([...doc.querySelectorAll("#imp-from option")].map((x: any) => x.value)).toEqual(["", SRC]);
+    await until(() => { expect([...doc.querySelectorAll("#imp-from option")].map((x: any) => x.value)).toEqual(["", SRC]); return true; });
     await change(doc.getElementById("imp-from"), SRC);
     await click(doc.getElementById("imp-preview"));
     const rows = () => Object.fromEntries([...doc.querySelectorAll(".imp-row")].map((tr: any) => [tr.dataset.key, tr]));
-    const t = rows();
+    const t = await until(() => { const x = rows(); return x.limit_pct && x; });
     // hooks_ts: unknown key, greyed and can't be ticked; auto_merge: project-specific, unticked but tickable;
     // cleanup_on_close: shell only, greyed; limit_pct: an add, ticked.
     expect(t.hooks_ts.textContent).toContain("unknown key");
@@ -85,7 +85,7 @@ test("Settings → Import: pick a project, read the plan, tick, Apply files the 
     expect(posts[0]).toEqual({ url: "api/settings-import/preview", body: { project: DST, from: SRC } });
     // Also tick auto_merge, then Apply.
     await click(t.auto_merge.querySelector("input"));
-    expect(doc.getElementById("imp-apply").textContent).toBe("Apply 2 rows");
+    await until(() => doc.getElementById("imp-apply").textContent === "Apply 2 rows");
     // Back on General before the apply answers: the applied import still makes it read its rows again.
     let answer = () => {}, reads = 0;
     const post = w.fetch;
@@ -97,10 +97,10 @@ test("Settings → Import: pick a project, read the plan, tick, Apply files the 
     await click(doc.getElementById("imp-apply"));
     await click([...doc.querySelectorAll("#settings .set-tab")].find((b: any) => b.textContent === "General"));
     const shown = reads;
-    answer(); await tick();
-    expect(reads).toBe(shown + 1);
+    answer();
+    await until(() => reads === shown + 1);
     await click(doc.getElementById("settings-import"));
-    const apply = posts.find((p) => p.url === "api/settings-import")!;
+    const apply = (await until(() => posts.find((p) => p.url === "api/settings-import")))!;
     expect(apply.body.project).toBe(DST);
     expect(apply.body.from).toBe(SRC);
     expect(apply.body.picks).toEqual([
