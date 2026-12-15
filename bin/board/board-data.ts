@@ -190,8 +190,8 @@ export function openDependents(units: any[], slug: string): string[] {
 // archive-leftovers U3: a squad's kept worktrees, each with the loop's last check of it (the `leftover-check`
 // episode fulfil/worktree.ts writes: commits and files not on main, `safe`, the fingerprint; `checked_age_s`
 // from its last probe), or `check: null` for a tree not checked yet. `waits_on` is an old record's text, kept
-// in the JSON and not shown. Live and archived squads read the same way.
-function leftoverRows(db: Db, label: string, list: unknown, units: unknown) {
+// in the JSON and not shown. Live and archived squads read the same way; `dropGone` (archived) skips a folder that is gone.
+function leftoverRows(db: Db, label: string, list: unknown, units: unknown, dropGone = false) {
   const checks = db.memo(`leftover-checks:${label}`, () => {
     const m = new Map<string, Row>();
     for (const r of db.all("SELECT subject, result, observed_at FROM episodes WHERE project = ? AND kind = 'leftover-check'", label)) {
@@ -210,7 +210,8 @@ function leftoverRows(db: Db, label: string, list: unknown, units: unknown) {
     }
     return m;
   });
-  return arr(list).map((l) => ({
+  // An archived squad's file may still name a record whose folder is gone, until the loop's `gone` removal writes it out.
+  return arr(list).filter((l) => !dropGone || (typeof l?.path === "string" && existsSync(l.path))).map((l) => ({
     wt: l?.wt ?? null, path: l?.path ?? null, branch: l?.branch ?? null,
     n_files: l?.n_files ?? 0, files: arr(l?.files).map(String), unpushed: l?.unpushed ?? 0,
     reason: l?.reason ?? null, waits_on: l?.waits_on ?? null, unit: l?.unit ?? null,
@@ -2681,7 +2682,7 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
       prs: squadPrs(db, l, st, repoSlug(db, l, String(st.repo ?? ""))), plans: plans(db, l, `${l}/archive/${t}`),
       try_it: tryIt(db, l, `${l}/archive/${t}`),
       lavish: lavish(db, null, l, t),
-      leftovers: leftoverRows(db, l, st.leftovers, st.units),
+      leftovers: leftoverRows(db, l, st.leftovers, st.units, true),
     };
   })) : [];
 
