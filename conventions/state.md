@@ -78,6 +78,11 @@ Carries only the gaps Orca leaves:
   marks them `revalidated: true` and the next `register-plan` releases them; `set-unit-hold …
   off` releases one directly (`roles/thinker.md`, "After a resume"). Each command targets one unit; a Lead loops over its own units
   to hold or release a freeze.
+- `units[].merge_approval` — `{ why, by?, at? }`: the unit's PR merges only after a person approved its head
+  (`Merge: person` on the plan line, set by `register-plan` with `by: "plan"`, or `squad-state.sh <file>
+  set-unit-approval <slug> --why "<text>"`, `by` the role that ran it). Never removed: a re-run of `register-plan`
+  without the field keeps it. The approval itself is an episode in loop.db (`lifecycle:approval`, keyed by the head),
+  not a state field (`docs/USAGE.md`, "A unit that needs your approval").
 - `units[].running_hold` — `{ why, pr? }`: a started unit waiting on something outside the squad (an
   outside ticket, an outside PR, an operator hold), set with `squad-state.sh <file> set-unit-hold <slug>
   on --why "<text>" [--pr <owner/repo#n | PR URL>]` on a dispatched unit. It is not `hold`: the unit stays
