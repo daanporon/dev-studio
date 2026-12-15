@@ -147,7 +147,7 @@ flowchart LR
     subgraph limit ["When a worker hits a limit"]
         W1["Worker stuck<br/>at a cap"] --> W2["Loop picks again<br/>its account counts as full"]
         W2 -->|something free| W3["Switch<br/>other account or model,<br/>same conversation"]
-        W2 -->|nothing free| W4["Park<br/>resumes after the reset"]
+        W2 -->|nothing free| W4["Wait<br/>told to carry on<br/>once the limit resets"]
     end
 ```
 
