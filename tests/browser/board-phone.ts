@@ -1032,6 +1032,42 @@ for (const size of [{ w: 375, h: 812 }, { w: 414, h: 896 }]) {
     if (m.phoneShown !== touch) breaks.push(`${key}: phone input shown=${m.phoneShown}, want ${touch}`); else console.log(`ok   ${key}: phone input ${touch ? "shown" : "hidden"}`);
   }
 }
+// The Terminal button beside a code block's Copy (plan U6): with the terminal on and the board opened by a name that is not the
+// machine itself (laptop.test, every request answered from the fixture board), a question card's code block has Copy and
+// Terminal, each at least 44 px; a tap leaves the block in sessionStorage and goes to /terminal.
+for (const w of [375, 414]) {
+  const key = `${w}/code-terminal`;
+  const ctx = await browser.newContext({ viewport: { width: w, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const p = await ctx.newPage();
+  await p.route((u: URL) => u.hostname === "laptop.test", async (r: any) => {
+    const req = r.request(), path = new URL(req.url()).pathname;
+    if (req.method() !== "GET" || path.endsWith("/api/stream")) return r.abort();
+    if (path.endsWith("/terminal")) return r.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>terminal</title>" });
+    const res = await r.fetch({ url: new URL(req.url().replace(/^http:\/\/laptop\.test\//, ""), url!).href });
+    if (!path.endsWith("/board.json")) return r.fulfill({ response: res });
+    const j = await res.json(); j.terminal = true;
+    if (j.needs_you && j.needs_you[0]) j.needs_you[0].text = "Run this first:\n\n```\ngit status\n```\n";
+    return r.fulfill({ response: res, json: j });
+  });
+  await p.goto("http://laptop.test/", { waitUntil: "networkidle" }); await p.waitForTimeout(1200);
+  const opened = await click(p, ".qrow, .qnote");
+  await p.waitForTimeout(400);
+  const m: any = await p.evaluate(`(() => { const r = (s) => { const e = document.querySelector(".qbody .md-code " + s); if (!e) return null; const b = e.getBoundingClientRect(); return { w: Math.round(b.width), h: Math.round(b.height), r: Math.round(b.right) }; };
+    return { copy: r(".md-code-copy"), term: r(".md-code-term"), vw: document.documentElement.clientWidth }; })()`);
+  await p.screenshot({ path: join(OUT, `${w}-code-terminal.png`) });
+  let went = "", stored: string | null = null;
+  if (m.term) {
+    await p.locator(".qbody .md-code .md-code-term").first().tap();
+    await p.waitForURL("**/terminal", { timeout: 5000 }).catch(() => {});
+    went = new URL(p.url()).pathname; stored = await p.evaluate(() => sessionStorage.getItem("ds-term-handoff"));
+  }
+  await ctx.close();
+  const big = (b: any) => !!b && b.w >= 44 && b.h >= 44 && b.r <= m.vw;
+  if (!opened) breaks.push(`${key}: no question to open`);
+  else if (!big(m.copy) || !big(m.term)) breaks.push(`${key}: Copy and Terminal are not both shown at 44 px inside the screen ${JSON.stringify(m)}`);
+  else if (went !== "/terminal" || stored !== "git status") breaks.push(`${key}: the tap went to ${went} with ${JSON.stringify(stored)} stored`);
+  else console.log(`ok   ${key}: copy ${m.copy.w}x${m.copy.h} terminal ${m.term.w}x${m.term.h}, handed over`);
+}
 writeFileSync(join(OUT, "report.json"), JSON.stringify(report, null, 1));
 await browser.close(); fixture?.kill();
 for (const [k, r] of Object.entries<any>(report)) if (!k.includes("@")) console.log(`${r.opened ? "ok  " : "skip"} ${k}${r.kb ? `  keyboard: sheet=${r.kb.popup?.h} send=${r.kb.primary ? r.kb.primary.y + r.kb.primary.h : "-"} field=${r.kb.field ? r.kb.field.y + r.kb.field.h : "-"} kb-open=${r.kb.kb} · closed: sheet=${r.back.popup?.h}` : ""}${r.m ? `  popup=${r.m.popup ? r.m.popup.w + "x" + r.m.popup.h : "-"} small-inputs=${r.m.small}/${r.m.inputs} tiny-buttons=${r.m.tiny}/${r.m.btns} out=${r.m.out.length}` : ""}`);

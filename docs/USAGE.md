@@ -661,6 +661,19 @@ over plain http too). Locking the phone drops the connection; when you unlock an
 reconnects to the same session by itself, no tap needed. If you opened the terminal elsewhere meanwhile, the page says
 **Opened elsewhere** and offers **Use here**.
 
+*From a code block.* While the Terminal shows in the header, every code block in a chat and on a question card has a
+**Terminal** button (a prompt sign) beside **Copy**. A tap opens the terminal in the same tab with the block's text
+standing at the prompt, **not run**: you check it and press Enter yourself. The text goes from the board to the
+terminal only inside that tab (its session storage, read and deleted as the terminal page opens), never over the
+network or in an address, so a reload or a link puts nothing in. A box at the top, **From the board**, shows the text
+until it is in. When the shell's prompt takes a paste safely (bracketed paste, which bash, zsh and fish turn on), the
+whole block goes in as one paste, several lines included, and the box closes. Anywhere else (a program running, a
+prompt that does not, or none within 3 s) the box waits with **Insert line 1 of N**: each tap types one line without
+Enter (a tab becomes a space), and the next line is offered after you press Enter. **Discard** drops it. Control
+characters (Esc, Ctrl-C, Ctrl-D and the like) are removed first and the box says how many; line ends stay. A block
+over 8 KB is not handed over: the button says **Too long for Terminal — use Copy**. Opening the terminal this way
+takes it over, like **Use here**.
+
 The header title reads `dev-studio / <name> ▾` and the project name in it is a menu: it lists every project on this host, each a link to that project's own board on the host name you used; a project whose board is not running is greyed and names the `bin/board/board.sh <project> --serve` that starts it. Only the GitHub logo after the title opens GitHub. On a phone (600 px wide or less) the header is two rows: the project name, the GitHub logo and icon-only Studio (💬), Feedback (✎) and Settings (⚙) buttons, then one small line that starts with `dev-studio ·`; the Feedback button is not shown there while feedback is off, and the all-projects board keeps `Studio · <name>` on its Studio buttons.
 
 ```sh
