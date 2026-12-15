@@ -86,7 +86,7 @@ operator triggers a project-wide reload from the **Studio** (their cockpit).
 
 Earlier roles on this project leave tips for the next one, per role, in
 `state/<label>/notes/<role>.md`. Your start spec carries the absolute command that prints
-yours (`~/.dev-studio/bin/role/notes.sh <project> <role> print`): run it before you start work. If
+yours (`~/.dev-studio/bin/role/notes.sh <project> <role> print`, one command per part when they are long): run it before you start work. If
 you lose time on project know-how that is not in the repo's docs, add a note before you finish
 (`… add "<note>" "<why>"`); at the project's cap (`notes_cap`, default 20), drop or merge a stale note yourself
 (`… drop "<fragment>"`) before adding. Notes are tips, not orders: the operator, the plan, your role file
