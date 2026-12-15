@@ -346,6 +346,8 @@ html{scrollbar-gutter:stable} html:has(.modal){overflow:hidden;overscroll-behavi
 .lnnote .lndet{font-size:12px;white-space:normal;overflow-wrap:anywhere;margin-top:2px}
 .sqnotes{margin-left:6px;font:11px var(--mono);color:var(--mut);border:1px solid var(--line);border-radius:9px;padding:0 6px;cursor:pointer}
 .box .qrow{grid-template-columns:96px minmax(0,1fr) 80px 48px;padding:9px 4px}
+.box .qrow.pa{grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto} .qrow.pa:focus-visible{outline:2px solid var(--amber);outline-offset:-2px}
+.pa-box{width:min(720px,100%)} .pa-title{min-width:0;overflow-wrap:anywhere} .pa-body{padding:12px 16px;overflow:auto;min-height:0} .pa-meta{overflow-wrap:anywhere;margin-bottom:8px;font-size:12px} .pa-opts{margin:8px 0;padding-left:18px} .pa-opts li{margin:4px 0} .pa-opts li.picked{border-left:3px solid var(--green);padding-left:6px;margin-left:-9px} .pa-tag{margin-left:4px} .pa-body h4{margin:12px 0 4px}
 .tabs{flex:none;display:flex;gap:4px;padding:8px 10px;border-bottom:1px solid var(--line);overflow-x:auto}
 .tab{flex:none;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:1px solid transparent;background:none;border-radius:5px;padding:4px 10px;font:12px var(--mono);color:var(--mut);cursor:pointer}
 .tab.on{background:#283040;border-color:#3a4458;color:var(--fg)} .tab.blk{color:var(--red)} .tab.done{color:var(--green)}
@@ -422,7 +424,12 @@ html{scrollbar-gutter:stable} html:has(.modal){overflow:hidden;overscroll-behavi
 .chat-side .chat-mi>.chat-swlabel{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere;line-height:1.3}
 .mbox.chat.view>.chat-sizer{grid-column:2;grid-row:2/6;justify-self:start;z-index:2;width:8px;margin-left:-4px;cursor:col-resize;touch-action:none;user-select:none} .chat-sizer:hover,.chat-sizer:focus-visible{background:var(--blue);opacity:.5;outline:0}
 .chat-panel .box{margin:0} .chat-member{display:flex;flex-direction:column;gap:3px;font:11px var(--mono);color:var(--mut);overflow-wrap:anywhere} .chat-member h3{margin:0 0 4px;align-items:center} .chat-member .dot{flex:none} .chat-member .badge{margin-right:6px;font:10px var(--mono);padding:0 5px;border-radius:4px;background:#232833;color:var(--dim)} .chat-member .badge.at-prompt{background:#3a2e12;color:#e8b04a} .chat-member .wish{color:var(--amber)} .chat-member .tok.amber{color:var(--amber)} .chat-member .tok.red{color:var(--red)} .chat-member .warn{color:var(--red);margin-right:6px} .chat-macts{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;white-space:nowrap} .chat-macts .pause-ctl{display:contents} .chat-macts .btn:disabled{opacity:.5;cursor:default} .chat-macts .pause-note{white-space:normal} .chat-unit{display:flex;align-items:center;gap:6px;min-width:0} .chat-ubtn{flex:1 1 0;display:flex;gap:6px;align-items:baseline;min-width:0;padding-left:0;padding-right:0;text-align:left;border-color:transparent;background:transparent} .chat-unum{flex:none;min-width:3.5ch;font:11px var(--mono);color:var(--dim)} .chat-utitle{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis} .chat-unit>.prchip,.chat-unit>.ust{flex:none;margin:0;white-space:nowrap} .chat-unit.fin .chat-utitle{color:var(--mut)} .chat-units h3{flex-wrap:wrap;align-items:center} .chat-otherprs .prchip{margin:0 6px 4px 0} .chat-mailrow{display:flex;align-items:center;justify-content:space-between;width:100%;border-color:transparent;background:transparent} .chat-onboard{align-self:flex-start}
-.chat-over .modal,.modal.lifted{z-index:56} .mbox.chat.view>.chat-ov{grid-row:3/6;min-height:0;overflow:auto;overscroll-behavior:contain;padding:12px 16px 20px} .chat-ov .flow-sec{margin:0 0 14px} .chat-ov .detail{border:0;padding:0;background:none} .chat-ov .needs-you h3 span{text-transform:none} .ny-member{display:flex;gap:10px;align-items:baseline;width:100%;text-align:left;font:12px var(--mono);border-color:transparent;background:transparent;padding:6px 4px} .ny-member>b{flex:none} .ny-member>span{min-width:0;color:var(--amber);overflow-wrap:anywhere} .ny-flags{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px} .chat-ov .box.past>summary>h3{display:inline-flex;margin:0} .chat-ov .box.past[open]>summary{margin-bottom:10px} .chat-over .mbox.chat>.mhd{flex-wrap:wrap} #ask-dialog{z-index:58}
+.chat-over .modal,.modal.lifted{z-index:56} .mbox.chat.view>.chat-term{grid-row:2/6;display:block;width:100%;height:100%;min-height:0;border:0;background:#0f1115}
+.chat-termtitle{font:600 13px var(--mono);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .chat-termcopy{flex:none;margin-left:10px}
+.chat-termnote{min-width:0;margin-left:8px;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chat-termrow{display:flex;justify-content:space-between;gap:8px;font-size:13px;overflow-wrap:anywhere} .chat-termidle{font-size:12px;margin-top:4px}
+.chat-termend{color:var(--red)} .chat-termpanel>.btn{align-self:flex-start}
+.mbox.chat.view>.chat-ov{grid-row:3/6;min-height:0;overflow:auto;overscroll-behavior:contain;padding:12px 16px 20px} .chat-ov .flow-sec{margin:0 0 14px} .chat-ov .detail{border:0;padding:0;background:none} .chat-ov .needs-you h3 span{text-transform:none} .ny-member{display:flex;gap:10px;align-items:baseline;width:100%;text-align:left;font:12px var(--mono);border-color:transparent;background:transparent;padding:6px 4px} .ny-member>b{flex:none} .ny-member>span{min-width:0;color:var(--amber);overflow-wrap:anywhere} .ny-flags{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px} .chat-ov .box.past>summary>h3{display:inline-flex;margin:0} .chat-ov .box.past[open]>summary{margin-bottom:10px} .chat-over .mbox.chat>.mhd{flex-wrap:wrap} #ask-dialog{z-index:58}
 /* The full-screen view's accounts and machine bar (U19): the grid's last row, its detail panel above it. */
 .mbox.chat.view>.chat-status{grid-column:1/-1;grid-row:6;position:relative;min-width:0} .chat-sbar{display:flex;align-items:center;gap:6px;height:30px;padding:0 10px;border-top:1px solid var(--line);background:var(--panel);font:12px var(--mono);color:var(--mut);white-space:nowrap;overflow:hidden} .chat-sbar>*{flex:none} .chat-sbar>.sp{flex:1 0 0} .sb-lbl,.sb-k,.sb-asof{color:var(--dim)}
 .mbox .chat-chip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 7px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--mut);font:12px var(--mono);white-space:nowrap;cursor:pointer} .mbox .chat-chip:hover,.mbox .chat-chip[aria-expanded="true"]{border-color:var(--line);background:var(--panel2)} .chat-chip.off{opacity:.55}
@@ -553,6 +560,7 @@ button.fchip,button.gtog{display:inline-flex;align-items:center;justify-content:
 }
 @media (max-width:1000px){.qrow{grid-template-columns:80px minmax(0,1fr) 48px}.qrow .sq,.qrow .fr{display:none}
   .box .qrow{grid-template-columns:72px minmax(0,1fr) 48px}.box .qrow .fr{display:none}
+  .box .qrow.pa{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
   .dgrid{grid-template-columns:1fr}
   .row{grid-template-columns:20px minmax(0,1fr) 110px 72px;}.row>.c-units,.row>.c-prs,.row>.c-open,.row>.c-spent,.unitkey{display:none}.detail{padding-left:16px}.wrap{padding:16px;padding-top:max(16px,env(safe-area-inset-top))}}
 @media (max-width:600px){
@@ -2341,6 +2349,12 @@ document.addEventListener("click", (e) => {
 // stored and the button says to use Copy (the terminal page checks again).
 const TERM_LABEL = "Put in the terminal (not run)", TERM_KEY = "ds-term-handoff", TERM_MAX = 8192, TERM_RETURN = "ds-term-return";
 let chatNow = null;   // the board's open chat ({project, topic, wt, label}), kept by the App for the Terminal button's return
+let chatTerm = null;  // set by the chat while it can frame the terminal (wide, full screen, fine pointer): a code block's button there switches to it (KTD22)
+// Open the own terminal page from the chat: its × brings the tab back to that chat (TERM_RETURN, App).
+function openTermPage(back) {
+  try { if (back) sessionStorage.setItem(TERM_RETURN, JSON.stringify(back)); else sessionStorage.removeItem(TERM_RETURN); } catch (e) { /* storage blocked: no return */ }
+  location.assign("terminal");
+}
 document.addEventListener("click", (e) => {
   const b = e.target && e.target.closest && e.target.closest(".md-code-term");
   if (!b) return;
@@ -2355,9 +2369,10 @@ document.addEventListener("click", (e) => {
   };
   if (new Blob([text]).size > TERM_MAX) return refuse("Too long for Terminal — use Copy");
   try { sessionStorage.setItem(TERM_KEY, text); } catch (err) { return refuse("Terminal can't take it here — use Copy"); }
+  // The full-screen chat shows the terminal in its own frame, which takes the text from the same key (KTD22).
+  if (chatTerm && b.closest(".chat-modal")) return chatTerm();
   // From inside the chat: the terminal page's × returns here and the board reopens this chat (TERM_RETURN, App).
-  try { if (b.closest(".chat-modal") && chatNow) sessionStorage.setItem(TERM_RETURN, JSON.stringify(chatNow)); else sessionStorage.removeItem(TERM_RETURN); } catch (err) { /* storage blocked: no return */ }
-  location.assign("terminal");
+  openTermPage(b.closest(".chat-modal") ? chatNow : null);
 }, true);
 // Markdown for plans, questions and the chat's member replies: markdown-it (mdEngine). The source is raw and may
 // come from any agent, so raw HTML stays text, there are no images and only http(s) addresses become links.
@@ -3767,6 +3782,22 @@ function ChatMember({ s, m, prerequisites, toast }) {
     <div class="chat-macts"><${RestartMember} s=${s} m=${m} toast=${toast} /><${ReloadMember} s=${s} m=${m} toast=${toast} /><${MoveToMain} s=${s} m=${m} toast=${toast} />${!suspendedLike(s) && html`<${PauseControls} target=${{ scope: "member", project: s.label, topic: s.topic, ...(m.wt ? { wt: m.wt } : { role: m.role, suffix: m.suffix }) }} pause=${m.pause} label=${"role " + m.label + " in " + s.label + "/" + s.topic} toast=${toast} />`}</div>
   </div>`;
 }
+// The panel beside the framed terminal (U8): what the page's dsTermEmbed.state() says, the idle limit from the server
+// (KTD25), End (the board asks with the page's own text, KTD19) and the own page.
+const termIdle = (s) => (s % 3600 === 0 ? s / 3600 + " h" : s % 60 === 0 ? s / 60 + " min" : s + " s");
+function ChatTermPanel({ st, onEnd, onPage }) {
+  const s = st || {};
+  const session = !st ? "Loading…" : s.kicked ? "Running, open on another device" : s.attached ? "Running, open here" : s.running ? "Running" : "Not running";
+  return html`<aside class="chat-panel chat-termpanel" aria-label="Terminal session">
+    <div class="box"><h3>Session</h3>
+      <div class="chat-termrow"><span class="mut">Device</span><span>${s.device || "—"}</span></div>
+      <div class="chat-termrow"><span class="mut">Session</span><span>${session}</span></div>
+      ${s.idle_s > 0 && html`<div class="mut chat-termidle">Stops after ${termIdle(s.idle_s)} with nobody attached; jobs started with nohup keep running.</div>`}
+    </div>
+    <button type="button" class="btn sm chat-termend" disabled=${!st} onClick=${onEnd}>End session</button>
+    <button type="button" class="btn sm chat-termpage" title="The same session in its own page; its × comes back here" onClick=${onPage}>Open as page ↗</button>
+  </aside>`;
+}
 function ChatSquadPanel({ s, shownWt, prerequisites, members, loaded, onUnit, onInbox, onBoard, onPlan, toast }) {
   const [showDone, toggle] = useUnitsDone(s);
   const units = s.units || [];
@@ -3837,7 +3868,7 @@ function ChatOverview({ s, flow, toast, onUnit, onMember, onLift, onLeave, detai
     ${flow && html`<${FlowSection} flow=${flow} lstore=${lstore} only=${s.label + "/" + s.topic} onOpen=${(c) => onUnit(c.slug, c)} now=${Date.now() / 1000} />`}
     ${s.mermaid && html`<${GraphBox} s=${s} folded=${true} />`}
     <${SquadQuestions} s=${s} />
-    <${PastAnswers} s=${s} />
+    <${PastAnswers} s=${s} onPlan=${onPlan} />
     <${Docs} s=${s} onPlan=${onPlan} toast=${toast} closed=${s.status === "done"} atArchive=${true} />
     ${(s.leftovers || []).length > 0 && html`<${LeftoversBox} s=${s} toast=${toast} />`}
     <${ProposalsBox} s=${s} studio=${studio} toast=${toast} openChat=${openChat} onStartProposal=${onStartProposal} />
@@ -4023,7 +4054,7 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
       setErr(""); setData(b);
       setCleared((v) => (v === at + "\n" + b.draft ? v : ""));
       const seenAt = topic === "_studio" ? null : chatReplyAt(b.turns);
-      if (seenAt != null && !ovOn.current) lstore.set(chatSeenKey(project, at), seenAt);   // the Overview shows no log: nothing is read there
+      if (seenAt != null && !ovOn.current && !termOn.current) lstore.set(chatSeenKey(project, at), seenAt);   // the Overview and the Terminal show no log: nothing is read there
     } catch (e) { if (cur.current === at) setErr(String(e.message || e)); }
   };
   useEffect(() => {
@@ -4093,7 +4124,7 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   // The phone layout follows the screen width live (a rotate redraws).
   useEffect(() => {
     if (typeof matchMedia !== "function") return;
-    const offs = [["(max-width:600px)", setPhone], ["(min-width:900px)", setWide]].map(([q, set]) => {
+    const offs = [["(max-width:600px)", setPhone], ["(min-width:900px)", setWide], ["(pointer: fine)", setFine]].map(([q, set]) => {
       const mq = matchMedia(q), f = (e) => set(!!e.matches);
       mq.addEventListener ? mq.addEventListener("change", f) : mq.addListener && mq.addListener(f);
       return () => { mq.removeEventListener ? mq.removeEventListener("change", f) : mq.removeListener && mq.removeListener(f); };
@@ -4125,7 +4156,7 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   // Show another member, of this squad or (a squad switch) another one: its own draft, attachments and question card.
   const moveTo = (to) => {
     if (to.reply_at != null) lstore.set(chatSeenKey(to.project, to.wt), to.reply_at);
-    cur.current = to.wt; setShown({ project: to.project, topic: to.topic, wt: to.wt, label: to.label }); setData(null); setErr(""); setPinned(true); setScreenOn(null); setQOn(null); setQAt(0); setUnitAt(""); setInbox(null); setOv(false);
+    cur.current = to.wt; setShown({ project: to.project, topic: to.topic, wt: to.wt, label: to.label }); setData(null); setErr(""); setPinned(true); setScreenOn(null); setQOn(null); setQAt(0); setUnitAt(""); setInbox(null); setOv(false); setTerm(false);
     setText(String(chatDraft(to.project, to.topic, to.wt).text || "")); setFiles(heldOf(to.wt, to.project, to.topic)); setNote("");
     if (input.current && input.current.style) setTimeout(() => grow(input.current), 0);
   };
@@ -4133,15 +4164,20 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
     setMenu(false);
     if (m.wt !== shown.wt) return moveTo({ project, topic, wt: m.wt, label: m.label, reply_at: m.reply_at });
     if (!ovPick) return;
-    setOv(false); setPinned(true);   // back from the Overview to the member it was opened on: its loaded reply counts as seen at once
+    setOv(false); backToLog();
+  };
+  // Back from the Overview or the Terminal to the member it was opened on: its loaded reply counts as seen at once.
+  const backToLog = () => {
+    setPinned(true);
     const seenAt = topic === "_studio" || !data ? null : chatReplyAt(data.turns);
     if (seenAt != null) lstore.set(chatSeenKey(project, shown.wt), seenAt);
   };
+  const leaveTerm = () => { setTerm(false); backToLog(); };
   // The squad switcher: the other squad's member with the shown member's role, else its Thinker, else its Lead (squadLanding);
   // the Studio shows the Studio chat. The tabs then load from that squad's crew, never the old one's (crew is cleared, load checks cur).
   const switchSquad = (e) => {
     setMenu(false);
-    if (e.project === project && e.topic === topic) return;
+    if (e.project === project && e.topic === topic) return termPick ? leaveTerm() : undefined;
     const mine = crew.find((m) => m.wt === shown.wt) || (((sqHere && sqHere.s && sqHere.s.members) || []).find((m) => m.wt === shown.wt)) || {};
     const m = e.topic === "_studio" ? { wt: e.wt, label: "Studio" } : squadLanding(e.s, mine.role);
     if (!m || !m.wt) return;
@@ -4311,6 +4347,14 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   const [unitCard, setUnitCard] = useState(null);   // the Flow card it was opened from
   const [ovPick, setOv] = useState(false);       // the Overview tab is picked (full-screen squad view); not kept over a squad switch or a reload
   const ovOn = useRef(false), coveredOn = useRef(false);
+  // The terminal in the chat (U8): picked in the squad column, the terminal page framed in place of the tabs, log, dock and
+  // composer, and its panel in place of the squad's. Not kept over a squad switch, a close or a reload (KTD20).
+  const [termPick, setTerm] = useState(false);
+  const [fine, setFine] = useState(typeof matchMedia === "function" && matchMedia("(pointer: fine)").matches);
+  const [termSt, setTermSt] = useState(null);      // the framed page's dsTermEmbed.state(), read on each dsTermChanged()
+  const [termMsg, setTermMsg] = useState("");      // what Copy says in the header, for a moment
+  const [termPanelOn, setTermPanelOn] = useState(lstore.get("chat:term-panel", true) !== false);   // its own fold, open the first time
+  const termOn = useRef(false), frame = useRef(null), termMsgT = useRef(null);
   coveredOn.current = !!covered;
   const openUnit = (slug, card) => { setUnitCard(card || null); setUnitAt(slug); };
   const [inbox, setInbox] = useState(null);        // {wt, label}: the member whose inbox is open over the chat
@@ -4393,7 +4437,7 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   const sqName = sqHere ? sqHere.name : topic === "_studio" ? "Studio · " + project : topic;
   const sqTip = sqHere && sqHere.tip ? sqHere.tip : sqName;
   const sqAria = (e) => e.name + (e.ask ? ", open question" : "") + (e.fresh ? ", new reply" : "");
-  const sqMarks = (e) => html`<span class="chat-swlabel">${e.name}</span>${e.ask && html`<span class="chat-ask" title="Has an open question" aria-label="open question">?</span>`}${e !== sqHere && e.fresh && html`<span class="chat-new" title="New reply" aria-hidden="true"></span>`}`;
+  const sqMarks = (e) => html`<span class="chat-swlabel">${e.name}</span>${e.ask && html`<span class="chat-ask" title="Has an open question" aria-label="open question">?</span>`}${(term || e !== sqHere) && e.fresh && html`<span class="chat-new" title="New reply" aria-hidden="true"></span>`}`;
   const proposals = board ? chatProposals(board) : [];
   const propList = (role) => proposals.length > 0 && html`<div class="chat-proph" aria-hidden="true">Proposed</div>${proposals.map((e) => html`<button key=${e.key} type="button" class="btn chat-mi chat-prop" role=${role} aria-label=${e.aria} title=${e.name}
     onClick=${() => { setMenu(false); setAsk(e.key); }}><span class="chat-swlabel">${e.name}</span>${e.starting && html`<span class="chat-propstart">starting…</span>`}</button>`)}`;
@@ -4403,8 +4447,58 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   const limitMember = squad ? (squad.members || []).find((m) => m.wt === shown.wt) : null;
   const limitBar = limitMember && limitMember.limited && limitMember.limited.usage && limitMember.limited.wait_until ? limitMember.limited : null;
   const ov = ovPick && view && !!squad;             // the Overview: the squad page in place of the log, dock and composer
-  const panel = view && panelOn && !!squad && !ov;
-  const tabbed = multi || (view && !!squad);       // the full-screen squad view always has its tabs: Overview comes first
+  const termOk = !!(board && board.terminal) && !onServer();   // the terminal is on, and this browser is not on the server itself
+  const termFits = view && fine && termOk;          // only here is it framed; narrow and touch screens get the own page (KTD23)
+  const term = termPick && termFits && !ov;
+  const panel = view && panelOn && !!squad && !ov && !term;
+  const termPanel = term && termPanelOn;
+  const chatBody = !ov && !term;                     // the log, the dock and the composer
+  const tabbed = !term && (multi || (view && !!squad));   // the full-screen squad view always has its tabs: Overview comes first
+  termOn.current = term;
+  chatTerm = termFits ? () => pickTerm(true) : null;
+  // The Terminal entry goes after the last Studio entry, else first.
+  const termAt = sqs.reduce((n, e, i) => (e.topic === "_studio" ? i + 1 : n), 0);
+  const termBack = { project, topic, wt: shown.wt, label: shown.label };   // where the own page's × returns
+  const withTerm = (list, t) => (t ? [...list.slice(0, termAt), t, ...list.slice(termAt)] : list);
+  const termSide = termFits && html`<button key="term" type="button" class="btn chat-mi chat-termi" aria-current=${term ? "true" : undefined} title="The shell on this host"
+    onClick=${() => pickTerm(false)}><span class="chat-swlabel">Terminal</span></button>`;
+  // Narrow and touch screens and the chat that is not full screen: the own page, whose × comes back to this chat (R7).
+  const termItem = termOk && !termFits && html`<button key="term" type="button" class="btn chat-mi chat-termi" role="menuitem" title="Open the Terminal page; its × comes back to this chat"
+    onClick=${() => { setMenu(false); openTermPage(termBack); }}><span class="chat-swlabel">Terminal</span></button>`;
+  const embed = () => { try { const w = frame.current && frame.current.contentWindow; return (w && w.dsTermEmbed) || null; } catch (e) { return null; } };
+  const focusFrame = () => { if (frame.current && frame.current.focus) frame.current.focus(); };   // the keys go back to the shell, not the board's Escape
+  // Picked in the column, or a code block's Terminal button (handed): a frame already showing takes the stored text now,
+  // a new one reads it on load as the own page does (KTD22). A unit or inbox drawn over the chat closes, or it would hide the frame.
+  const pickTerm = (handed) => {
+    setMenu(false); setUnitAt(""); setInbox(null);
+    if (!term) { setOv(false); setTerm(true); return; }
+    const e = handed && embed();
+    if (e) e.take();
+    focusFrame();
+  };
+  const sayTerm = (t) => { setTermMsg(t); clearTimeout(termMsgT.current); termMsgT.current = setTimeout(() => setTermMsg(""), 1500); };
+  // Copy and End run in the board's own click (KTD19): the clipboard write needs this document's gesture.
+  const termCopy = () => {
+    const e = embed(), sel = e ? e.selection() : "";
+    if (!sel) sayTerm("Select text first");
+    else copyText(sel).then(() => sayTerm("Copied"), () => sayTerm("Copy failed"));
+    focusFrame();
+  };
+  const termEnd = () => {
+    const e = embed();
+    if (e && confirm(e.endAsk)) e.end();
+    focusFrame();
+  };
+  const toggleTermPanel = () => { lstore.set("chat:term-panel", !termPanelOn); setTermPanelOn(!termPanelOn); };
+  // Back to the squad when the frame can no longer show: the setting off, full screen left, under 900 px, a touch pointer (KTD20).
+  useEffect(() => { if (termPick && !termFits) setTerm(false); }, [termPick, termFits]);
+  useEffect(() => () => { chatTerm = null; clearTimeout(termMsgT.current); }, []);
+  // The framed page calls dsTermChanged() when what the panel or the header note shows changes (KTD18).
+  useEffect(() => {
+    if (!term) return;
+    window.dsTermChanged = () => { const e = embed(), n = e && e.state(); if (n) setTermSt((o) => (JSON.stringify(o) === JSON.stringify(n) ? o : n)); };
+    return () => { window.dsTermChanged = undefined; setTermSt(null); };
+  }, [term]);
   const startIn = board ? board.project || project : "";   // Start squad's project: the board's, on the all-projects board the shown squad's
   const startBtn = (role) => startIn && html`<button type="button" class="btn chat-mi chat-start" role=${role} onClick=${() => { setMenu(false); onStartSquad(startIn); }}><span class="chat-swlabel">+ Start squad</span></button>`;
   // Ask: the Questions page on this squad, lifted over the chat, its ask box on the shown member; on the Overview on the
@@ -4423,17 +4517,19 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
     ? (qItems.length > 1 || !(qCur.prompt || []).length ? shown.label + "'s screen shows a menu" : qCur.prompt[qCur.prompt.length - 1])
     : shown.label + " asks: " + qCur.title;
   return html`<div class="modal chat-modal" onClick=${(e) => { if (backdropHit(e)) onClose(); }}>
-    <div class=${"mbox chat" + (full ? " full" : "") + (view ? " view" + (panel ? " with-panel" : "") : "") + (drag ? " drop" : "") + (dock === "full" ? " dock-full" : "")} style=${view ? { "--chat-side": sideW + "px" } : undefined} onDragOver=${(e) => { if (dragHas(e)) { e.preventDefault(); if (!drag && !ov) setDrag(true); } }}
+    <div class=${"mbox chat" + (full ? " full" : "") + (view ? " view" + (panel || termPanel ? " with-panel" : "") : "") + (term ? " term" : "") + (drag ? " drop" : "") + (dock === "full" ? " dock-full" : "")} style=${view ? { "--chat-side": sideW + "px" } : undefined} onDragOver=${(e) => { if (dragHas(e)) { e.preventDefault(); if (!drag && chatBody) setDrag(true); } }}
       onDragLeave=${(e) => { if (!(e.relatedTarget && e.currentTarget.contains(e.relatedTarget))) setDrag(false); }}
-      onDrop=${(e) => { if (dragHas(e)) { e.preventDefault(); setDrag(false); if (!ov) attach(e.dataTransfer.files); } }}>
-      <div class="mhd"><span class="chat-lead">Chat · </span>${board
+      onDrop=${(e) => { if (dragHas(e)) { e.preventDefault(); setDrag(false); if (chatBody) attach(e.dataTransfer.files); } }}>
+      <div class="mhd">${term ? html`<span class="chat-termtitle" title="The shell on this host, the same session as the Terminal page">Terminal · ${location.hostname || "dev-studio"}</span><button type="button" class="btn sm chat-termcopy"
+        title="Copy the terminal's selection" onClick=${termCopy}>Copy</button><span class="mut chat-termnote" role="status">${termMsg || (termSt && termSt.note) || ""}</span>` : html`<span class="chat-lead">Chat · </span>${board
         ? html`<span class="chat-sw"><button class="btn chat-sqbtn" ref=${swBtn} aria-haspopup="menu" aria-expanded=${menu ? "true" : "false"} title="Switch squad"
             aria-label=${"Switch squad, shown " + sqName + (sqAsk ? ", open question elsewhere" : "")}
             onClick=${() => setMenu(!menu)}><span class="chat-swlabel" title=${sqTip}>${sqName}</span> ▾${sqAsk && html`<span class="chat-ask" title="Another squad has an open question" aria-label="open question elsewhere">?</span>`}</button>
-          ${menu && html`<div class="chat-menu chat-sqmenu" role="menu" aria-label="Squads">${sqs.map((e) => html`<button key=${e.key} class="btn chat-mi" role="menuitemradio" aria-checked=${e === sqHere ? "true" : "false"}
-            aria-label=${sqAria(e)} title=${e.tip || e.name} onClick=${() => switchSquad(e)}>${sqMarks(e)}</button>`)}${propList("menuitem")}${startBtn("menuitem")}</div>`}</span>`
-        : html`<span class="chat-swlabel" title=${sqTip}>${sqName}</span>`}${topic !== "_studio" && html`<span class=${"chat-sep" + (tabbed ? " chat-who-typing" : "")}> · </span><span class=${"chat-who" + (tabbed ? " chat-who-typing" : "")}>${shown.label}</span>`}<span class="mut chat-sub">${!ov && data && data.source === "screen" ? " · screen tail" : ""}</span>${squad && (full || phone) && html`<span class="chat-acts"><button type="button" class="btn sm chat-askbtn" title="Ask this squad a question, and read the answers" onClick=${askHere}>Ask${answers > 0 && html`<span class="msg-badge" title="answers you have not seen">${answers}</span>`}</button>${full && !phone && html`<${SquadMenu} key=${project + "/" + topic} s=${squad} noAsk=${true} toast=${toast} onChat=${(c) => openChat({ ...c, focus: true })} onLeave=${onClose} />`}</span>`}<span class="sp"></span>${view && squad && !ov && html`<button type="button" class=${"btn sm chat-panelbtn" + (panelOn ? " on" : "")} aria-expanded=${panelOn ? "true" : "false"} title="Units and mail beside the chat" aria-label=${(panelOn ? "Hide" : "Show") + " units and mail beside the chat"} onClick=${togglePanel}>◨</button>`}${!phone && html`<button type="button" class="btn sm chat-fullbtn" aria-pressed=${full ? "true" : "false"} title=${full ? "Leave full screen" : "Full screen"} aria-label=${full ? "Leave full screen" : "Full screen"} onClick=${toggleFull}>${full ? "⤡" : "⛶"}</button>`}<button class="btn sm mclose" onClick=${onClose}>✕</button></div>
-      ${view && html`<nav class="chat-side" aria-label="Squads">${startBtn()}${sqs.map((e) => html`<button key=${e.key} type="button" class="btn chat-mi" aria-current=${e === sqHere ? "true" : undefined} aria-label=${sqAria(e)} title=${e.tip || e.name} onClick=${() => switchSquad(e)}>${sqMarks(e)}</button>`)}${propList()}</nav>`}
+          ${menu && html`<div class="chat-menu chat-sqmenu" role="menu" aria-label="Squads">${withTerm(sqs.map((e) => html`<button key=${e.key} class="btn chat-mi" role="menuitemradio" aria-checked=${e === sqHere ? "true" : "false"}
+            aria-label=${sqAria(e)} title=${e.tip || e.name} onClick=${() => switchSquad(e)}>${sqMarks(e)}</button>`), termItem)}${propList("menuitem")}${startBtn("menuitem")}</div>`}</span>`
+        : html`<span class="chat-swlabel" title=${sqTip}>${sqName}</span>`}${topic !== "_studio" && html`<span class=${"chat-sep" + (tabbed ? " chat-who-typing" : "")}> · </span><span class=${"chat-who" + (tabbed ? " chat-who-typing" : "")}>${shown.label}</span>`}<span class="mut chat-sub">${!ov && data && data.source === "screen" ? " · screen tail" : ""}</span>${squad && (full || phone) && html`<span class="chat-acts"><button type="button" class="btn sm chat-askbtn" title="Ask this squad a question, and read the answers" onClick=${askHere}>Ask${answers > 0 && html`<span class="msg-badge" title="answers you have not seen">${answers}</span>`}</button>${full && !phone && html`<${SquadMenu} key=${project + "/" + topic} s=${squad} noAsk=${true} toast=${toast} onChat=${(c) => openChat({ ...c, focus: true })} onLeave=${onClose} />`}</span>`}`}<span class="sp"></span>${term && html`<button type="button" class=${"btn sm chat-panelbtn" + (termPanelOn ? " on" : "")} aria-expanded=${termPanelOn ? "true" : "false"}
+        title="The session and End beside the terminal" aria-label=${(termPanelOn ? "Hide" : "Show") + " the session beside the terminal"} onClick=${toggleTermPanel}>◨</button>`}${view && squad && !ov && !term && html`<button type="button" class=${"btn sm chat-panelbtn" + (panelOn ? " on" : "")} aria-expanded=${panelOn ? "true" : "false"} title="Units and mail beside the chat" aria-label=${(panelOn ? "Hide" : "Show") + " units and mail beside the chat"} onClick=${togglePanel}>◨</button>`}${!phone && html`<button type="button" class="btn sm chat-fullbtn" aria-pressed=${full ? "true" : "false"} title=${full ? "Leave full screen" : "Full screen"} aria-label=${full ? "Leave full screen" : "Full screen"} onClick=${toggleFull}>${full ? "⤡" : "⛶"}</button>`}<button class="btn sm mclose" onClick=${onClose}>✕</button></div>
+      ${view && html`<nav class="chat-side" aria-label="Squads">${startBtn()}${withTerm(sqs.map((e) => html`<button key=${e.key} type="button" class="btn chat-mi" aria-current=${!term && e === sqHere ? "true" : undefined} aria-label=${sqAria(e)} title=${e.tip || e.name} onClick=${() => switchSquad(e)}>${sqMarks(e)}</button>`), termSide)}${propList()}</nav>`}
       ${view && html`<div class="chat-sizer" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Squad list width" aria-valuenow=${sideW} aria-valuemin="160" aria-valuemax="400" title="Drag to resize; double-click to reset"
         onPointerDown=${sideDown} onPointerMove=${sideMove} onPointerUp=${sideUp} onPointerCancel=${sideUp} onLostPointerCapture=${sideUp} onKeyDown=${sideKey} onDoubleClick=${() => resizeSide(240)}></div>`}
       ${tabbed && html`<div class="chat-tabs" role="tablist" aria-label="Members of this squad" ref=${tabs} onKeyDown=${tabKey}>${view && squad && html`<button key="ov" type="button" id="chat-tab-ov" class=${"chat-tab" + (ov ? " on" : "")} role="tab"
@@ -4442,14 +4538,15 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
         onClick=${() => switchTo(m)}><span class="chat-swlabel">${m.label.length > 14 ? m.label.slice(0, 13) + "…" : m.label}</span>${ask(m)}${!on && dot(m)}</button>`; })}</div>`}
       ${ov && html`<${ChatOverview} key=${project + "/" + topic} s=${squad} flow=${board.flow} toast=${toast} onUnit=${openUnit} onMember=${(m) => switchTo(members.find((x) => x.wt === m.wt) || { wt: m.wt, label: m.label })} onLift=${onLift} onLeave=${onClose}
         detail=${{ onStartProposal: (p) => onStartProposal(squad, p), onPlan, setAsk, askKeys, prerequisites: board.prerequisites, openChat, studio: board.studio }} />`}
-      ${!ov && html`<div class="chat-wrap" role=${tabbed ? "tabpanel" : undefined} aria-labelledby=${tabbed ? tabId(shownAt) : undefined}><div class="chat-log" ref=${log} onScroll=${onScroll} role="log" aria-live="polite">${showScreen
+      ${term && html`<iframe class="chat-term" src="terminal" title="Terminal" ref=${frame} onLoad=${() => { focusFrame(); if (window.dsTermChanged) window.dsTermChanged(); }}></iframe>`}
+      ${chatBody && html`<div class="chat-wrap" role=${tabbed ? "tabpanel" : undefined} aria-labelledby=${tabbed ? tabId(shownAt) : undefined}><div class="chat-log" ref=${log} onScroll=${onScroll} role="log" aria-live="polite">${showScreen
         ? html`<pre class="chat-screen" aria-label="Live screen">${scr.tail || "(blank screen)"}</pre><span class="chat-time chat-screen-at">${scr.age_s == null ? "not read yet" : "read " + chatAge(scr.age_s) + " ago"}</span>`
         : rows.length ? rows.map((r, i) => chatTurn(r, data.source, i, (n) => chatImgUrl(project, topic, n), { project, reload: load, edit: editSend, live_ok: !!data.live_ok, working: !!data.working }, data.file_bytes))
         : html`<div class="empty">${data ? "Nothing read from this member yet." : "Loading…"}</div>`}
         ${data && data.working && html`<div class="chat-work">Working…</div>`}</div>
         ${!pinned && html`<button class="btn chat-down" title="Jump to the newest" onClick=${toEnd}>↓</button>`}
         ${quote && html`<button type="button" class="btn chat-quote" style=${{ left: quote.x + "px", top: quote.y + "px" }} onMouseDown=${(e) => e.preventDefault()} onClick=${doQuote}>Quote</button>`}</div>`}
-      ${!ov && dock && qCur && html`<div class=${"chat-dock " + dock}>${dock === "folded"
+      ${chatBody && dock && qCur && html`<div class=${"chat-dock " + dock}>${dock === "folded"
         ? html`<button type="button" class="btn sm chat-dline" aria-expanded="false" onClick=${() => setDock("open")}><span class="chat-dtext">${qLine}</span><span aria-hidden="true">▴</span></button>`
         : html`<div class="chat-dhd"><span class="chat-dtext">${shown.label} asks</span>${qItems.length > 1 && html`<span class="chat-qnav">· ${qIdx + 1} of ${qItems.length} <button type="button" class="btn sm" aria-label="Previous question" disabled=${qIdx <= 0} onClick=${() => pageQ(Math.max(0, qIdx - 1))}>‹</button><button type="button" class="btn sm" aria-label="Next question" disabled=${qIdx >= qItems.length - 1} onClick=${() => pageQ(Math.min(qItems.length - 1, qIdx + 1))}>›</button></span>`}<span class="sp"></span>
             <button type="button" class="btn sm chat-dfull" aria-label=${dock === "full" ? "Back to card size" : "Full size"} aria-pressed=${dock === "full" ? "true" : "false"} onClick=${() => setDock(dock === "full" ? "open" : "full")}>${dock === "full" ? "⤡" : "⤢"}</button>
@@ -4465,7 +4562,7 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
                 ${qRec && !qCur.choices.some((c) => c.label === qRec) && html`<div class="sugg"><b>Suggested:</b> ${qRec}${qCur.why ? html` — ${linkedQ(qCur.why, qCur.repo_slug)}` : ""}</div>`}
                 ${qCur.choices.length === 0 && html`<textarea key=${qCur.key} class="chat-qtext" ref=${qText} placeholder="Type your answer"></textarea><button type="button" class="btn pri" onClick=${() => { const v = qText.current && qText.current.value.trim(); if (v) answerQ(qCur, v); }}>Send</button>`}`
               : html`${qCur.picker_kind !== "permission" && html`<${QOptions} n=${qCur} termOnly=${true} />`}<button type="button" class="btn chat-qopt" onClick=${() => { setScreenOn(true); setDock("open"); }}>Open Screen to answer</button>`}`}</div>`}</div>`}
-      ${!ov && html`<div class="qfoot">
+      ${chatBody && html`<div class="qfoot">
         ${showScreen && html`<div class="chat-keys" role="toolbar" aria-label=${"Keys for " + shown.label}>${CHAT_KEYS.concat(chatDigits(scr.menu)).map(([k, l, tip]) => html`<button key=${k} type="button"
           class="btn sm chat-key" title=${tip} aria-label=${tip} disabled=${pressing === shown.wt}
           onClick=${() => press([k], l)}>${l}</button>`)}</div>`}
@@ -4491,6 +4588,7 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
         </div>
         ${err && html`<span class="err">${err}</span>`}<span role="status">${note && html`<span class="info">${note}</span>`}</span>
       </div>`}
+      ${termPanel && html`<${ChatTermPanel} st=${termSt} onEnd=${termEnd} onPage=${() => openTermPage(termBack)} />`}
       ${panel && html`<${ChatSquadPanel} key=${project + "/" + topic} s=${squad} shownWt=${shown.wt} prerequisites=${board.prerequisites} members=${members} loaded=${!!data} onUnit=${openUnit} onInbox=${openInbox} onBoard=${() => onBoard(project, topic)} onPlan=${onPlan} toast=${toast} />`}
       ${view && html`<${ChatStatus} board=${board} toast=${toast} onLeave=${onClose} />`}
     </div>
@@ -5338,7 +5436,7 @@ function Detail({ s, onStartProposal, onPlan, planOpen, toast, setAsk, askKeys, 
         </div>`)}
         ${s.role_tokens && Object.values(s.role_tokens).some((v) => v) && html`<div class="tier" title="price-weighted tokens per role, 7 days">spent 7d · ${["lead", "thinker", "builders (all units)", "review", "other"].map((r) => r + " ≈" + fmtTok(s.role_tokens[r.split(" ")[0]])).join(" · ")}</div>`}</div>`}
       <${SquadQuestions} s=${s} />
-      <${PastAnswers} s=${s} />
+      <${PastAnswers} s=${s} onPlan=${onPlan} />
       <${Docs} s=${s} onPlan=${onPlan} toast=${toast} closed=${s.status === "done"} atArchive=${true} />
       ${s.mermaid && html`<${GraphBox} s=${s} />`}
       ${(s.units || []).length > 0 && html`<${UnitsBox} s=${s} flow=${flow} toast=${toast} onPlan=${onPlan} planOpen=${planOpen} openChat=${openChat} chatOpen=${chatOpen} onUnit=${onUnit} />`}
@@ -5651,7 +5749,8 @@ function AskDialog({ at, squads, toast, onClose }) {
         onSent=${(b, s2, r) => { toast("asked " + s2.topic + "/" + r + " — the answer lands on Questions"); onClose(); }} /></${Dialog}>`;
 }
 
-function PastAnswers({ s }) {
+function PastAnswers({ s, onPlan }) {
+  const [show, setShow] = useState(null), rowEl = useRef(null);
   const [rows, setRows] = useState(null);
   const [older, setOlder] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -5674,10 +5773,44 @@ function PastAnswers({ s }) {
     return () => { gen.current++; bus.removeEventListener("ev", on); };
   }, [s.label, s.topic]);
   if (!rows || !rows.length) return null;
+  // A click, Enter or Space on a row opens it in full; a link in the title (issue, PR) is followed instead.
+  const open = (e, q) => { if (e.target.closest("a")) return; if (e.type === "keydown") { if (e.key !== "Enter" && e.key !== " ") return; e.preventDefault(); } rowEl.current = e.currentTarget; setShow(q); };
+  const close = () => { setShow(null); const el = rowEl.current; if (el) setTimeout(() => el.focus(), 0); };
   return html`<details class="box past"><summary><h3>Past answers <span>${rows.length}${older != null ? "+" : ""}</span></h3></summary>
-    ${rows.map((q) => html`<div key=${q.seq} class="qrow"><span class="t" title=${mdPlain(q.question || "")}>${linkedQ(q.title || q.id, s.repo_slug)}<${QPr} pr=${q.pr} /></span>
-      <span>${q.answer}</span><span class="fr">via ${q.via}</span></div>`)}
-    ${older != null && html`<button class="btn sm" data-q="older" disabled=${busy} onClick=${() => load(older)}>older ›</button>`}</details>`;
+    ${rows.map((q) => html`<div key=${q.seq} class="qrow pa" role="button" tabIndex="0" data-q="past-row" onClick=${(e) => open(e, q)} onKeyDown=${(e) => open(e, q)}><span class="t" title=${mdPlain(q.question || "")}>${linkedQ(q.title || q.id, s.repo_slug)}<${QPr} pr=${q.pr} /></span>
+      <span>${q.answer}</span><span class="fr">via ${q.via}${q.answered_at ? " · " + new Date(q.answered_at * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : ""}</span></div>`)}
+    ${older != null && html`<button class="btn sm" data-q="older" disabled=${busy} onClick=${() => load(older)}>older ›</button>`}
+    ${show && html`<${PastAnswer} s=${s} q=${show} onPlan=${onPlan} onClose=${close} />`}</details>`;
+}
+
+// Which option an answer took: its label as typed, or a label ending in … (a `changes: …` style label) that the answer starts.
+const pickedOption = (choices, answer) => {
+  const a = String(answer == null ? "" : answer);
+  return (choices || []).findIndex((c) => c.label === a || (c.label.endsWith("…") && c.label.length > 1 && a.startsWith(c.label.slice(0, -1))));
+};
+// A past answer in full, read-only (past-answers): the question, its options, the answer, the PR and the plan it asked about.
+function PastAnswer({ s, q, onPlan, onClose }) {
+  const choices = q.choices || [], at = pickedOption(choices, q.answer);
+  // A dialog added after load does not take `autofocus` in every browser: put focus on the ✕ ourselves.
+  useEffect(() => { const b = document.querySelector("#past-answer .mclose"); if (b) b.focus(); }, []);
+  const when = (t) => (t ? new Date(t * 1000).toLocaleString() : null);
+  const meta = [q.asker && "asked by " + q.asker, when(q.asked_at) && "asked " + when(q.asked_at),
+    when(q.answered_at) && "answered " + when(q.answered_at) + (q.via ? " via " + q.via : "")].filter(Boolean).join(" · ");
+  const file = q.doc_path ? q.doc_path.split("/").pop() : "";
+  const plan = file && (s.plans || []).find((p) => p.name === file);
+  return html`<${Dialog} id="past-answer" box="pa-box" label="Past answer" title=${html`<span class="pa-title">${linkedQ(q.title || q.id, s.repo_slug)}</span>`} closeTitle="Close (Esc)" esc focusClose onClose=${onClose}>
+    <div class="pa-body">
+      ${meta && html`<div class="mut pa-meta" data-q="pa-meta">${meta}</div>`}
+      ${q.question && html`<${QMd} cls="pa-question" text=${q.question} slug=${s.repo_slug} />`}
+      ${choices.length > 0 && html`<ul class="pa-opts">${choices.map((c, i) => html`<li key=${i} class=${i === at ? "picked" : ""}><b>${c.label}</b>
+        ${i === at && html` <span class="chip pa-tag">picked</span>`}${q.suggestion != null && c.label === q.suggestion && html` <span class="chip pa-tag">recommended</span>`}
+        ${c.does && html`<div class="mut">${c.does}</div>`}</li>`)}</ul>`}
+      ${q.why && html`<div class="pa-why"><b>Why:</b> ${q.why}</div>`}
+      <h4>Answer</h4>
+      <${QMd} cls="pa-answer" text=${q.answer || ""} slug=${s.repo_slug} />
+      ${q.pr && html`<div><${QPr} pr=${q.pr} /></div>`}
+      ${file && html`<div>${plan && onPlan ? html`<button type="button" class="btn sm" data-ev="open-doc" onClick=${() => onPlan({ ...plan, project: s.label })}>${file}</button>` : html`<span class="mut">${file}</span>`}</div>`}
+    </div></${Dialog}>`;
 }
 
 // "system login (user@example.com) (default)" -> "user@example.com"; other labels pass through.

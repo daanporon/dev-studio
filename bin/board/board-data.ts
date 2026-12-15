@@ -3868,10 +3868,19 @@ export function questionsPage(o: { project: string; squad: string; before?: numb
     const slug = repoSlug(db, o.project, String(st?.repo ?? ""));
     const byNum = new Map(slug ? db.all("SELECT * FROM observed_prs WHERE project = ? AND repo = ? AND pr IS NOT NULL", o.project, slug).map((p) => [String(p.pr), p]) : []);
     const aqpr = (v: unknown) => qprOf(byNum, slug, v);
+    // The window a click opens (past-answers): the options as the open cards build them, the suggestion, the why and
+    // the linked document's path, from the row's columns and `doc`.
+    const textOf = (v: unknown): string | null => (v == null || v === "" ? null : String(v));
+    const choicesOf = (r: Row, d: any) => {
+      const ch = arr(parse(String(r.choices ?? "null")) ?? d?.choices), op = arr(parse(String(r.options ?? "null")) ?? d?.options), sg = textOf(r.suggestion);
+      return (ch.length ? ch : op.length ? op : sg ? [sg] : []).map((c: any) => (c && typeof c === "object"
+        ? { label: String(c.label ?? ""), does: c.does ? String(c.does) : null } : { label: String(c), does: null }));
+    };
     return {
-      questions: rows.slice(0, limit).map((r) => ({ seq: Number(r.seq), id: r.id, asker: r.asker ?? null, title: r.title ?? null, question: r.question ?? null,
+      questions: rows.slice(0, limit).map((r) => { const d = parse(String(r.doc));
+        return { seq: Number(r.seq), id: r.id, asker: r.asker ?? null, title: r.title ?? null, question: r.question ?? null,
         answer: r.answer ?? null, via: r.answered_via ?? null, asked_at: r.asked_at ?? null, answered_at: r.answered_at ?? null,
-        pr: aqpr(parse(String(r.doc))?.pr) })),
+        pr: aqpr(d?.pr), choices: choicesOf(r, d), suggestion: textOf(r.suggestion), why: textOf(r.why), doc_path: docPath(d) || null }; }),
       older: rows.length > limit ? Number(rows[limit - 1].seq) : null,
     };
   }, root);

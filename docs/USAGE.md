@@ -677,6 +677,18 @@ characters (Esc, Ctrl-C, Ctrl-D and the like) are removed first and the box says
 over 8 KB is not handed over: the button says **Too long for Terminal — use Copy**. Opening the terminal this way
 takes it over, like **Use here**.
 
+*In the full-screen chat.* On a laptop (a mouse, a window 900 px or wider) with the chat in full screen, the squad
+column has a **Terminal** entry right after Studio. It shows the same terminal in the chat's middle, in place of the
+tabs, the log and the composer, with **Terminal · <host>**, **Copy** and a status line in the chat's header and a panel
+on the right that names the device, says whether the session runs here or on another device, and says when it stops
+(after 12 hours with nobody attached; `nohup` jobs keep running), with **End session** and **Open as page ↗**. The
+panel button folds that panel, apart from the squad panel's fold. Picking a squad, leaving full screen, a window
+under 900 px or a touch screen puts the squad back; the next pick starts a fresh frame on the same session. A code
+block's **Terminal** button in the full-screen chat opens it there instead of the own page. On a phone, a narrow
+window or a chat that is not full screen, the chat's squad menu has **Terminal** after Studio and it opens the own
+page, whose **×** brings you back to that chat. Only the board's own address may frame the terminal page, so a review
+page cannot.
+
 The header title reads `dev-studio / <name> ▾` and the project name in it is a menu: it lists every project on this host, each a link to that project's own board on the host name you used; a project whose board is not running is greyed and names the `bin/board/board.sh <project> --serve` that starts it. Only the GitHub logo after the title opens GitHub. On a phone (600 px wide or less) the header is two rows: the project name, the GitHub logo and icon-only Studio (💬), Feedback (✎) and Settings (⚙) buttons, then one small line that starts with `dev-studio ·`; the Feedback button is not shown there while feedback is off, and the all-projects board keeps `Studio · <name>` on its Studio buttons.
 
 ```sh
@@ -706,7 +718,7 @@ still work from its chat or a terminal. Settings
 (`/api/limits`, `/api/roles`) go through `limits.sh` / `roles.sh` on the loop's side, and a
 crew row's **pin** / **auto** (`POST /api/override`) sets a member's model or account until its
 work is done, or clears it. Each squad lists its **past answers**
-(`GET /api/questions?squad=<slug>&status=answered`), and the event log shows each answered
+(`GET /api/questions?squad=<slug>&status=answered`); a click, tap or Enter on a row opens the question in full (options, the answer, the PR and the plan it asked about), read-only, and the event log shows each answered
 question as title, answer and where it was answered. If a render fails,
 the page shows **stale since …** with the error instead of freezing silently. Stop it with
 `--stop`. `board.sh --json` prints the same data the page renders.

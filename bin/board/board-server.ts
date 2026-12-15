@@ -26,7 +26,8 @@
 //   GET /api/events/lists[?project=<label>][&squad=<slug|_studio>]   the event log's pickers: squads
 //                              (live/closed), the squad's crew, categories, kinds, noise kinds
 //   GET /api/stream[?after=<id>]   the event log as server-sent events, from `after` (or now) on
-//   GET /api/questions?squad=<slug>&status=answered[&before=<seq>]&limit=50   past answers
+//   GET /api/questions?squad=<slug>&status=answered[&before=<seq>]&limit=50   past answers, each with its choices [{label, does}],
+//                              suggestion, why and doc_path, for the window a click opens
 //   GET /api/briefing?project=<label>&date=<YYYY-MM-DD>   one morning brief's markdown (404 when none)
 //   GET /api/limits?project=<label>, /api/roles?project=<label>, /api/skills?project=<label>   from the config rows
 //   GET /api/chat?project=<label>&topic=<slug|_studio>&wt=<worktree>   one live member's turns from
@@ -1596,7 +1597,7 @@ function eventsListsGet(url: URL) {
   return r ? json(200, r) : json(503, NO_DB);
 }
 
-// GET /api/questions?squad=<slug>&status=answered&before=<seq>&limit=<n>: a squad's past answers.
+// GET /api/questions?squad=<slug>&status=answered&before=<seq>&limit=<n>: a squad's past answers, with choices, suggestion, why and doc_path.
 function questionsGet(url: URL) {
   const q = url.searchParams;
   const squad = q.get("squad") ?? "", project = q.get("project") || scope.project;

@@ -58,8 +58,8 @@ jq --arg t "$T" --argjson a "$(pk qp2 toolu_1 "$T" true)" --argjson b "$(pk qp3 
   '(.waiting_on_you[] | select(.id=="qp1") | .transcript_path) = $t | .waiting_on_you += [$a,$b,$c,$d,$e,$u,$p1,$p2,$p3,
     {"id":"qc","asker":"lead","blocking":false,"question":"c?","since":"2026-10-08T09:00:00Z"},
     {"id":"qr","asker":"lead","blocking":false,"question":"r?","since":"2026-10-08T09:00:00Z"},
-    {"id":"qa1","asker":"lead","blocking":false,"title":"Pick a name","question":"name?","since":"2026-10-08T09:00:00Z"},
-    {"id":"qa2","asker":"lead","blocking":false,"title":"Ship it","question":"ship?","since":"2026-10-08T09:01:00Z"}]' "$SD/ans.json" > "$TMP/ans2" && mv "$TMP/ans2" "$SD/ans.json"
+    {"id":"qa1","asker":"lead","blocking":false,"title":"Pick a name","question":"name?","since":"2026-10-08T09:00:00Z","choices":[{"label":"Lumen","does":"the bright one"},{"label":"Pixel","does":"the small one"}],"suggestion":"Lumen","why":"it is short","doc_path":"state/ans/squads/ans-plan.md"},
+    {"id":"qa2","asker":"lead","blocking":false,"title":"Ship it","question":"ship?","since":"2026-10-08T09:01:00Z","options":["yes, ship","not yet"]}]' "$SD/ans.json" > "$TMP/ans2" && mv "$TMP/ans2" "$SD/ans.json"
 jq '.waiting_on_you = []' "$SD/ans.json" > "$SD/ans-2.json"
 printf '{"status":"running","members":[{"role":"lead","wt":"wLRestart"},{"role":"builder","suffix":"platform","wt":"wtBp"}],"units":[]}' > "$SD/board-builders.json"
 jq '.status="suspended"' "$SD/board-builders.json" > "$SD/board-builders-suspended.json"
@@ -138,7 +138,7 @@ eq "serve: no other web/ file is served" "$(curl -s -o /dev/null -w '%{http_code
 # The web terminal's routes (plan U4), with web_terminal at its default (off): the page is served under its own policy,
 # the status says off and the socket is refused before any holder starts.
 eq "serve: the terminal page is 200 html" "$(curl -s -D "$TMP/term.hdr" -o /dev/null -w '%{http_code} %{content_type}' "http://127.0.0.1:$PORT/terminal")" "200 text/html; charset=utf-8"
-has "serve: the terminal page has frame-ancestors 'none'" "$(grep -i '^content-security-policy:' "$TMP/term.hdr")" "frame-ancestors 'none'"
+has "serve: the terminal page may be framed only by the board's origin" "$(grep -i '^content-security-policy:' "$TMP/term.hdr")" "frame-ancestors 'self'"
 has "serve: the terminal page's socket is on this Host" "$(grep -i '^content-security-policy:' "$TMP/term.hdr")" "connect-src 'self' ws://127.0.0.1:$PORT wss://127.0.0.1:$PORT"
 eq "serve: terminal.js and terminal.css are 200" "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/terminal.js") $(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/terminal.css")" "200 200"
 eq "serve: the terminal status says off" "$(curl -s "http://127.0.0.1:$PORT/api/terminal/status")" '{"on":false}'
@@ -395,6 +395,9 @@ jt "terminal answer: gone from the inbox" "$TMP/qa.json" '[.needs_you[] | select
 QA="http://127.0.0.1:$PORT/api/questions"
 curl -s "$QA?squad=ans&status=answered&limit=50" > "$TMP/qa1.json"
 jt "past answers: newest first, with answer and via" "$TMP/qa1.json" '[.questions[] | select(.id=="qa1" or .id=="qa2") | [.title, .answer, .via]] == [["Ship it","yes, ship","terminal"],["Pick a name","Lumen","terminal"]]'
+jt "past answers: choices, suggestion, why and doc_path for the window" "$TMP/qa1.json" '[.questions[] | select(.id=="qa1") | [.choices, .suggestion, .why, .doc_path]] == [[[{"label":"Lumen","does":"the bright one"},{"label":"Pixel","does":"the small one"}],"Lumen","it is short","state/ans/squads/ans-plan.md"]]'
+jt "past answers: options alone become choices" "$TMP/qa1.json" '[.questions[] | select(.id=="qa2") | .choices] == [[{"label":"yes, ship","does":null},{"label":"not yet","does":null}]]'
+jt "past answers: none of them is []/null" "$TMP/qa1.json" '[.questions[] | select(.id=="qc") | [.choices, .suggestion, .why, .doc_path]] == [[[],null,null,null]]'
 jt "past answers: the board's answers too" "$TMP/qa1.json" '[.questions[] | select(.id=="qc") | .via] == ["board"]'
 curl -s "$QA?squad=ans&status=answered&limit=1" > "$TMP/qa2.json"
 jt "past answers: a page of 1 has an older cursor" "$TMP/qa2.json" '(.questions | length) == 1 and .older != null'
@@ -1801,6 +1804,8 @@ eq "page: a saved page is 200"          "$(pg "$PG/$LBL/pages/pgt/rescued/b/.lav
 has "page: its body"                    "$(cat "$TMP/pg.out")" "saved"
 eq "page: its relative css is 200"      "$(pg "$PG/$LBL/pages/pgt/rescued/b/.lavish/s.css")" "200"
 H="$(curl -s -D - -o /dev/null "$PG/$LBL/pages/pgt/rescued/b/.lavish/plan.html" | tr -d '\r' | tr '[:upper:]' '[:lower:]')"
+# The sandbox also keeps an agent's page out of the board's origin, so it can neither frame the terminal nor open its
+# socket (the terminal page allows frame-ancestors 'self'): never drop it.
 has "page: sandboxed, scripts only"     "$H" "content-security-policy: sandbox allow-scripts"
 has "page: nosniff"                     "$H" "x-content-type-options: nosniff"
 has "page: html content type"           "$H" "content-type: text/html"
