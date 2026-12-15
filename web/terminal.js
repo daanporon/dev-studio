@@ -5,8 +5,40 @@
 // resume (a reload or an automatic reconnect: the attach id this tab last held, from sessionStorage; never starts a
 // session). A kicked tab stays put and offers Use here; an ended session offers Start. While no attach holds, a strip
 // says why ("Starting…", "Connecting…", "Reconnecting…"), the old screen is greyed and typing sends nothing.
+
+// The phone's key row as bytes: a pure table, so tests/loop/terminal-keys.test.ts can run it without a page. Arrows send
+// ESC [ X in the normal cursor mode and ESC O X in application cursor mode (what a full-screen program asks for with DECCKM).
+var dsTermKeys = (function () {
+  var ARROWS = { up: "A", down: "B", right: "C", left: "D" };
+  // Ctrl plus one character: a letter is its code minus 96 (c is 0x03); the few punctuation marks the shell knows follow.
+  function ctrlByte(ch) {
+    if (typeof ch !== "string" || ch.length !== 1) return null;
+    var c = ch.charCodeAt(0);
+    if (c >= 97 && c <= 122) return String.fromCharCode(c - 96);
+    if (c >= 65 && c <= 90) return String.fromCharCode(c - 64);
+    if (ch === "@" || ch === " ") return "\x00";
+    if (ch === "[") return "\x1b";
+    if (ch === "\\") return "\x1c";
+    if (ch === "]") return "\x1d";
+    if (ch === "^") return "\x1e";
+    if (ch === "_") return "\x1f";
+    if (ch === "?") return "\x7f";
+    return null;
+  }
+  // The bytes of a named key (esc, tab, up, down, left, right), or null for any other name.
+  function keyBytes(name, appCursor) {
+    if (name === "esc") return "\x1b";
+    if (name === "tab") return "\t";
+    if (ARROWS[name]) return (appCursor ? "\x1bO" : "\x1b[") + ARROWS[name];
+    return null;
+  }
+  return { ctrlByte: ctrlByte, keyBytes: keyBytes };
+})();
+if (typeof module === "object" && module && module.exports) module.exports = dsTermKeys;
+
 (function () {
   "use strict";
+  if (typeof Terminal === "undefined") return;   // loaded by a test for dsTermKeys only
   var PROTOCOL = 1;
   var ATTACH_KEY = "ds-term-attach";
   var PING_MS = 20000, PONG_MS = 10000, BACKOFF = [0, 1000, 2000, 5000];
@@ -132,7 +164,7 @@
       say("");
       startPing();
       if (m.cols !== term.cols || m.rows !== term.rows) ws.send(JSON.stringify({ t: "resize", cols: term.cols, rows: term.rows }));
-      term.focus();
+      if (!phone()) term.focus();
     } else if (m.t === "pong") clearTimeout(pongWait);
     else if (m.t === "kicked") kicked();
     else if (m.t === "exit") ended("The shell exited" + (m.code ? " with code " + m.code : "") + ".");
@@ -206,10 +238,98 @@
   }
   function copySelection() {
     if (term.hasSelection()) copyText(term.getSelection());
+    else if (phone()) openSheet();
     else say("Select text first");
   }
 
-  term.onData(function (d) { if (attached && isOpen(ws)) ws.send(enc.encode(d)); });
+  // The phone layout is the coarse pointer (a touch screen), not the width (terminal.css).
+  var coarse = window.matchMedia ? window.matchMedia("(pointer: coarse)") : null;
+  function phone() { return !!coarse && coarse.matches; }
+
+  // Copy sheet: the last 500 lines as plain text in a selectable element, for a phone where selecting inside the terminal is hard.
+  function lastLines(n) {
+    var b = term.buffer && term.buffer.active, out = [];
+    if (!b) return "";
+    for (var i = Math.max(0, b.length - n); i < b.length; i++) {
+      var l = b.getLine(i), t = l ? l.translateToString(true) : "";
+      if (l && l.isWrapped && out.length) out[out.length - 1] += t; else out.push(t);
+    }
+    while (out.length && !out[out.length - 1].trim()) out.pop();
+    return out.join("\n");
+  }
+  function openSheet() {
+    $("sheet-text").textContent = lastLines(500) || "(nothing on the screen yet)";
+    $("sheet-note").textContent = "Select text to copy part of it";
+    $("sheet").hidden = false;
+  }
+  $("sheet-close").addEventListener("click", function () { $("sheet").hidden = true; });
+  $("sheet-all").addEventListener("click", function () { copyText($("sheet-text").textContent); });
+
+  // Phone input. Nothing is sent while no attach holds (the strip says why); the text then stays in the box.
+  function sendBytes(str) {
+    if (!(attached && isOpen(ws))) return false;
+    ws.send(enc.encode(str));
+    return true;
+  }
+  var ctrl = false;
+  function setCtrl(on) { ctrl = on; $("key-ctrl").setAttribute("aria-pressed", on ? "true" : "false"); }
+  var box = $("tbox");
+  function growBox() { box.style.height = "auto"; box.style.height = Math.min(box.scrollHeight || 44, 96) + "px"; scheduleFit(); }
+  function sendBox(enter) {
+    var text = box.value.replace(/\r?\n/g, "\r");
+    if (!text && !enter) return;
+    if (!sendBytes(text + (enter ? "\r" : ""))) return;
+    setCtrl(false);
+    box.value = "";
+    growBox();
+  }
+  $("tsend").addEventListener("click", function () { sendBox(true); });
+  $("ttype").addEventListener("click", function () { sendBox(false); });
+  box.addEventListener("input", function () {
+    // Ctrl armed: the next character typed is the control key, not text.
+    if (ctrl && box.value) {
+      var ch = box.value.slice(-1), b = dsTermKeys.ctrlByte(ch);
+      if (b !== null && sendBytes(b)) box.value = box.value.slice(0, -1);
+      setCtrl(false);
+    }
+    growBox();
+  });
+  $("keys").addEventListener("click", function (e) {
+    var k = e.target && e.target.closest && e.target.closest("[data-key]");
+    if (!k) return;
+    var name = k.getAttribute("data-key");
+    if (name === "ctrl") { setCtrl(!ctrl); return; }
+    var modes = term.modes || {};
+    var b = dsTermKeys.keyBytes(name, !!modes.applicationCursorKeysMode);
+    if (b !== null) sendBytes(b);
+    setCtrl(false);
+  });
+  // A tap on a button must not take the focus off the box: the keyboard stays up.
+  $("phone").addEventListener("mousedown", function (e) { if (e.target !== box) e.preventDefault(); });
+
+  // The page is as tall as the visible part, so the key row and the box sit above the keyboard; the terminal is refitted.
+  var sizing = 0;
+  function scheduleFit() {
+    cancelAnimationFrame(sizing);
+    sizing = requestAnimationFrame(function () { try { fit.fit(); } catch (e) { /* hidden */ } });
+  }
+  function viewport() {
+    var vv = window.visualViewport;
+    if (phone() && vv) {
+      var root = document.documentElement.style;
+      root.setProperty("--vvh", Math.round(vv.height) + "px");
+      root.setProperty("--vvt", Math.round(vv.offsetTop || 0) + "px");
+    }
+    scheduleFit();
+  }
+  if (window.visualViewport) { window.visualViewport.addEventListener("resize", viewport); window.visualViewport.addEventListener("scroll", viewport); }
+  if (phone() && term.textarea) term.textarea.setAttribute("inputmode", "none");   // a tap on the terminal does not raise the keyboard: the box does
+
+  term.onData(function (d) {
+    if (!(attached && isOpen(ws))) return;
+    if (ctrl) { var b = dsTermKeys.ctrlByte(d); setCtrl(false); if (b !== null) d = b; }
+    ws.send(enc.encode(d));
+  });
   term.onBinary(function (d) { if (attached && isOpen(ws)) ws.send(Uint8Array.from(d, function (c) { return c.charCodeAt(0); })); });
   term.onResize(function (s) { if (attached && isOpen(ws)) ws.send(JSON.stringify({ t: "resize", cols: s.cols, rows: s.rows })); });
   // Cmd-C (macOS) and Ctrl-Shift-C copy the selection; without one they go to the shell as usual.
@@ -218,16 +338,13 @@
     if ((e.metaKey && !e.ctrlKey) || (e.ctrlKey && e.shiftKey)) { copySelection(); e.preventDefault(); return false; }
     return true;
   });
-  var sizing = 0;
-  window.addEventListener("resize", function () {
-    cancelAnimationFrame(sizing);
-    sizing = requestAnimationFrame(function () { try { fit.fit(); } catch (e) { /* hidden */ } });
-  });
+  window.addEventListener("resize", viewport);
   document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") wake(); });
   window.addEventListener("pageshow", wake);
   window.addEventListener("online", wake);
   $("copy").addEventListener("click", copySelection);
   $("end").addEventListener("click", end);
 
+  viewport();
   connect(false);
 })();

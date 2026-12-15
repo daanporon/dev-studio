@@ -19,4 +19,26 @@ body { display: flex; flex-direction: column; }
   background: #0d1117e6; text-align: center; z-index: 6; }
 .tpanel p { max-width: 36em; margin: 0; }
 .tpanel code { background: var(--btn); padding: 1px 4px; border-radius: 4px; }
+.tphone { display: none; flex: none; border-top: 1px solid var(--line); background: var(--bg); padding: 4px 4px calc(4px + env(safe-area-inset-bottom, 0px)); }
+.tkeys { display: flex; gap: 4px; margin-bottom: 4px; }
+.tkey { flex: 1 1 0; min-width: 44px; min-height: 44px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--btn); color: var(--fg); font: inherit; cursor: pointer; }
+.tkey[aria-pressed="true"] { background: #1f6feb; border-color: #388bfd; }
+.tinput { display: flex; gap: 4px; align-items: flex-end; }
+#tbox { flex: 1 1 auto; min-width: 0; min-height: 44px; max-height: 96px; resize: none; padding: 10px 8px; border: 1px solid var(--line); border-radius: 6px;
+  background: #010409; color: var(--fg); font: 16px/1.3 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.tsend { background: #238636; border-color: #2ea043; }
+.tsheet { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bg); z-index: 7; }
+.tsheet-bar { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-bottom: 1px solid var(--line); flex: none; }
+.tsheet-note { flex: 1; min-width: 0; color: var(--mut); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tsheet-text { flex: 1; min-height: 0; margin: 0; padding: 8px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text;
+  font: 13px/1.35 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.tstate { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A touch screen (coarse pointer) gets the phone layout whatever its width; a mouse never does. The page is as tall as the
+   visible part (terminal.js sets --vvh and --vvt from visualViewport), so the key row and the box stay above the keyboard. */
+@media (pointer: coarse) {
+  html, body { height: var(--vvh, 100%); overflow: hidden; }
+  body { position: fixed; left: 0; right: 0; top: var(--vvt, 0px); }
+  .tphone { display: block; }
+  .ttitle { display: none; }
+}
 [hidden] { display: none !important; }

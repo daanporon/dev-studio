@@ -3,6 +3,7 @@
 //
 //   bun tests/browser/board-phone.ts [--out <dir>] [--base <git ref, default origin/main>] [--url <running board>] [--desktop-report]
 //
+// The terminal page (/terminal) is checked too: the phone input at 375 and 414 wide, the keyboard, the copy sheet.
 // Strict at 375/414: the popup box is the viewport, its close ✕ and primary button are on screen and >= 44 px, every input is
 // >= 16 px, nothing sticks out past the right edge. The keyboard views (phone only) stub window.visualViewport 300 px shorter, as an
 // iPhone keyboard leaves it, focus the question's text box / the chat input and need the sheet to fit above it with Send and the
@@ -12,7 +13,7 @@
 // a difference is a break, or with --desktop-report only printed (an intended desktop change, as on the board-phone CI check). Every non-GET /api call is aborted: nothing is sent. Needs playwright-core and a
 // Chromium (PLAYWRIGHT_CORE=<path to playwright-core/index.mjs>, else the bunx cache or node_modules). Exit 1 on a break.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -942,6 +943,94 @@ for (const from of ["address", "settings"]) {
   const missing = want.filter((w) => !text.includes(w));
   if (missing.length || shown !== 1 || left) breaks.push(`${key}: missing ${JSON.stringify(missing)}, boxes ${shown}, after ✕ ${left}: ${text}`);
   else console.log(`ok   ${key}: ${text.split("\n").slice(1, -1).join(" | ")}`);
+}
+// web-terminal-server-access U5, the terminal page at 375x812 and 414x896 (touch) against a stand-in socket: the xterm builds come
+// from node_modules (the page's CDN tags are routed there), the status call says the terminal is on, and a fake WebSocket answers
+// the hello and records every frame the page sends in window.__sent. Needs `bun install`. At 1280 with a mouse there is no phone input.
+const TERM_STUB = `(() => {
+  window.__sent = []; window.__socks = [];
+  const NativeWS = window.WebSocket;
+  window.WebSocket = class {
+    constructor(u) { this.url = u; this.readyState = 0; window.__socks.push(this); setTimeout(() => { this.readyState = 1; this.onopen && this.onopen(); }, 10); }
+    send(d) {
+      if (typeof d === "string") { const m = JSON.parse(d); window.__sent.push(m);
+        if (m.t === "hello") setTimeout(() => this.onmessage && this.onmessage({ data: JSON.stringify({ t: "hello", v: 1, id: "p1", cols: m.cols, rows: m.rows }) }), 10); }
+      else window.__sent.push(new TextDecoder().decode(d));
+    }
+    close() { this.readyState = 3; }
+  };
+  window.WebSocket.OPEN = 1;
+})()`;
+const XT = join(ROOT, "node_modules/@xterm");
+const TERM_ROUTES: [RegExp, string, string][] = [[/xterm\.css$/, join(XT, "xterm/css/xterm.css"), "text/css"], [/xterm\.js$/, join(XT, "xterm/lib/xterm.js"), "text/javascript"], [/addon-fit\.js$/, join(XT, "addon-fit/lib/addon-fit.js"), "text/javascript"]];
+const termPage = async (size: { w: number; h: number }, touch: boolean) => {
+  const ctx = await browser.newContext({ viewport: { width: size.w, height: size.h }, deviceScaleFactor: 2, isMobile: touch, hasTouch: touch });
+  await ctx.addInitScript(KB_STUB); await ctx.addInitScript(TERM_STUB);
+  const p = await ctx.newPage();
+  for (const [re, file, type] of TERM_ROUTES) await p.route((u: URL) => u.hostname === "unpkg.com" && re.test(u.pathname), (r: any) => r.fulfill({ status: 200, contentType: type, body: readFileSync(file) }));
+  await p.route("**/api/terminal/status", (r: any) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ on: true, access: { ok: true, reason: "" }, session: true }) }));
+  await p.goto(url! + "terminal", { waitUntil: "networkidle" }); await p.waitForTimeout(800);
+  return { ctx, p };
+};
+const TERM_MEASURE = `(() => {
+  const r = (e) => { if (!e) return null; const b = e.getBoundingClientRect(); return { x: Math.round(b.left), y: Math.round(b.top), w: Math.round(b.width), h: Math.round(b.height), r: Math.round(b.right), b: Math.round(b.bottom) }; };
+  const vis = (e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 && getComputedStyle(e).display !== "none"; };
+  const box = document.getElementById("tbox");
+  return { vw: innerWidth, vh: innerHeight, docW: document.documentElement.scrollWidth, docH: document.documentElement.scrollHeight, scrollY: scrollY,
+    keys: [...document.querySelectorAll("[data-key]")].map(r), send: r(document.getElementById("tsend")), type: r(document.getElementById("ttype")), box: r(box), boxFont: box ? parseFloat(getComputedStyle(box).fontSize) : 0,
+    term: r(document.getElementById("term")), hdrBtns: [...document.querySelectorAll(".thdr .tbtn")].filter(vis).map(r), phoneShown: vis(document.getElementById("phone")),
+    out: [...document.body.querySelectorAll("*")].filter((e) => vis(e) && e.getBoundingClientRect().right > innerWidth + 1 && !e.closest(".xterm")).slice(0, 5).map((e) => e.tagName.toLowerCase() + "." + String(e.className).slice(0, 20)) };
+})()`;
+for (const size of [{ w: 375, h: 812 }, { w: 414, h: 896 }]) {
+  const key = `${size.w}/terminal-phone`;
+  const { ctx, p } = await termPage(size, true);
+  const m: any = await p.evaluate(TERM_MEASURE);
+  await p.screenshot({ path: join(OUT, `${key.replace("/", "-")}.png`) });
+  const rows0: number = (await p.evaluate(() => (window as any).__sent.filter((x: any) => x && x.t === "hello").map((x: any) => x.rows)))[0];
+  // the keyboard: visualViewport 300 px shorter; the key row and the box stay in the visible part, the terminal is refitted
+  await p.evaluate(() => { (window as any).__sent.length = 0; (window as any).__kb((window as any).innerHeight - 300); }); await p.waitForTimeout(500);
+  const kb: any = await p.evaluate(TERM_MEASURE);
+  const resized: any[] = await p.evaluate(() => (window as any).__sent.filter((x: any) => x && x.t === "resize"));
+  await p.screenshot({ path: join(OUT, `${key.replace("/", "-")}-keyboard.png`) });
+  // Send, Type, Ctrl then c, and the copy sheet
+  await p.evaluate(() => { (window as any).__sent.length = 0; (window as any).__kb(null); }); await p.waitForTimeout(300);
+  await p.locator("#tbox").fill("ls"); await p.locator("#tsend").tap(); await p.waitForTimeout(150);
+  await p.locator("#tbox").fill("q"); await p.locator("#ttype").tap(); await p.waitForTimeout(150);
+  await p.locator("#key-ctrl").tap(); await p.locator("#tbox").pressSequentially("c"); await p.waitForTimeout(150);
+  await p.locator("[data-key=up]").tap(); await p.waitForTimeout(150);
+  const sent: any[] = (await p.evaluate(() => (window as any).__sent)).filter((x: any) => typeof x === "string");
+  await p.locator("#copy").tap(); await p.waitForTimeout(300);
+  const sheet: any = await p.evaluate(() => { const s = document.getElementById("sheet")!, t = document.getElementById("sheet-text")!, b = s.getBoundingClientRect(); return { shown: !s.hidden, w: Math.round(b.width), h: Math.round(b.height), select: getComputedStyle(t).userSelect, docW: document.documentElement.scrollWidth, vw: innerWidth }; });
+  await p.screenshot({ path: join(OUT, `${key.replace("/", "-")}-sheet.png`) });
+  await ctx.close();
+  const before = breaks.length;
+  const need = (ok: boolean, why: string) => { if (!ok) breaks.push(`${key}: ${why} ${JSON.stringify({ m, kb, sent, sheet })}`); };
+  need(m.phoneShown && m.keys.length === 7, "the key row is missing on a touch screen");
+  need(m.keys.every((k: any) => k.w >= 44 && k.h >= 44) && m.send.w >= 44 && m.send.h >= 44 && m.type.w >= 44 && m.type.h >= 44 && m.hdrBtns.every((k: any) => k.w >= 44 && k.h >= 44), "a key or button is under 44 px");
+  need(m.boxFont >= 16 && m.box.h >= 44, "the text box is under 16 px or 44 px high");
+  need(m.out.length === 0 && m.docW <= m.vw && m.docH <= m.vh && m.scrollY === 0, "something sticks out to the right or the page scrolls");
+  need(kb.box.b <= size.h - 300 && kb.keys.every((k: any) => k.b <= size.h - 300) && kb.send.b <= size.h - 300 && kb.docH <= kb.vh, "the keyboard covers the key row or the text box");
+  need(resized.length > 0 && resized[resized.length - 1].rows < rows0, "the terminal was not refitted to the shorter page");
+  need(JSON.stringify(sent) === JSON.stringify(["ls\r", "q", "\x03", "\x1b[A"]), "Send, Type, Ctrl-c or the up arrow sent the wrong bytes");
+  need(sheet.shown && sheet.select === "text" && sheet.docW <= sheet.vw, "the Copy sheet did not open with selectable text");
+  if (breaks.length === before) console.log(`ok   ${key}: keys ${m.keys.map((k: any) => k.w + "x" + k.h).join(" ")} box ${m.box.w}x${m.box.h}@${m.boxFont}px, keyboard: box bottom ${kb.box.b} of ${size.h - 300}, rows ${rows0} -> ${resized[resized.length - 1]?.rows}`);
+}
+{
+  const key = "1280/terminal-laptop";
+  const { ctx, p } = await termPage({ w: 1280, h: 800 }, false);
+  const m: any = await p.evaluate(TERM_MEASURE);
+  await ctx.close();
+  if (m.phoneShown) breaks.push(`${key}: the phone input shows with a mouse ${JSON.stringify(m)}`); else console.log(`ok   ${key}: no text box or key row`);
+}
+{
+  // Phone landscape (touch, 812x375) is the phone layout; a narrow window with a mouse (375 wide) is the laptop layout.
+  for (const [w, h, touch] of [[812, 375, true], [375, 812, false]] as [number, number, boolean][]) {
+    const key = `${w}x${h}/terminal-${touch ? "landscape" : "narrow-mouse"}`;
+    const { ctx, p } = await termPage({ w, h }, touch);
+    const m: any = await p.evaluate(TERM_MEASURE);
+    await ctx.close();
+    if (m.phoneShown !== touch) breaks.push(`${key}: phone input shown=${m.phoneShown}, want ${touch}`); else console.log(`ok   ${key}: phone input ${touch ? "shown" : "hidden"}`);
+  }
 }
 writeFileSync(join(OUT, "report.json"), JSON.stringify(report, null, 1));
 await browser.close(); fixture?.kill();
