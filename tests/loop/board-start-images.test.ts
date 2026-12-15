@@ -147,15 +147,15 @@ test("Start takes a text file raw, uploads an unlisted name as text, and a 409 f
   const t = await open();
   try {
     expect(t.doc.querySelector('.startsq input[type="file"]').hasAttribute("accept")).toBe(false);
-    await t.pick(t.file("a.png"), new t.w.File(["# x"], "x.md", { type: "" }), new t.w.File(["z"], "a.zip", { type: "application/zip" }));
-    expect(t.uploads.map((u) => u.type).sort()).toEqual(["image/png", "text/plain", "text/plain"]);
+    await t.pick(t.file("a.png"), new t.w.File(["# x"], "x.md", { type: "" }), new t.w.File(["z"], "blob.bin", { type: "application/zip" }), new t.w.File(["z"], "a.zip", { type: "application/zip" }));
+    expect(t.uploads.map((u) => u.type).sort()).toEqual(["application/octet-stream", "image/png", "text/plain", "text/plain"]);
     expect(t.uploads.find((u) => u.type === "text/plain").url).toBe("api/chat-file?project=fixture&topic=_start&name=x.md");
     const chip = t.doc.querySelector(".start-imgs .chat-doc");
     expect([chip.querySelector(".chat-fname").textContent, chip.querySelector(".chat-fsize").textContent]).toEqual(["x.md", "3 B"]);
     await t.set(".start-text", "build it from the spec");
     await t.click(t.doc.querySelector(".start-go"));
     const ids: string[] = t.posts[0].files;
-    expect(ids.length).toBe(3);
+    expect(ids.length).toBe(4);
   } finally { t.close(); }
   const u = await open();
   try {

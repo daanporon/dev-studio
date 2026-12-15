@@ -72,7 +72,7 @@ a.btn{text-decoration:none;color:inherit} .btn{border:1px solid var(--line);back
 .afk-btn.on{background:var(--blue-bg);border-color:var(--blue);color:var(--blue)} .afk-line .t{overflow-wrap:anywhere}
 .aw-squad>h3{margin:4px 0 0;font-size:15px} .aw-sec{margin-top:8px} .aw-sec h4{margin:0 0 4px;font:11px var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--mut)} .aw-item{padding:8px 0;border-top:1px solid var(--line);font-size:13px;line-height:1.5;overflow-wrap:anywhere} .aw-title{font-weight:600} .aw-ask{display:block;width:100%;text-align:left;background:transparent;border-width:1px 0 0;border-radius:0;color:var(--fg);cursor:pointer} .aw-risk{font:11px var(--mono);border:1px solid var(--line);border-radius:4px;padding:0 5px;color:var(--mut)} .aw-risk.medium{color:var(--amber);border-color:var(--amber)} .aw-held{color:var(--amber)} .aw-done{color:var(--mut);font-style:italic} .aw-acts,.aw-change{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px} .aw-change input{flex:1 1 200px;min-width:0;font:inherit;color:var(--fg);background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:6px 8px} @media (max-width:600px){.aw-acts .btn,.aw-change .btn,.aw-change input{min-height:44px} .aw-ask{min-height:44px}}
 .afk-spans,.afk-field{display:flex;flex-direction:column;gap:4px} .afk-spans label{display:flex;align-items:center;gap:8px;min-height:32px;cursor:pointer} .afk-spans.afk-scope{flex-direction:row;flex-wrap:wrap;column-gap:16px;margin-bottom:8px;padding-bottom:8px;border-bottom:1px solid var(--line)} .afk-ask{display:inline-flex;align-items:center;flex-wrap:wrap;gap:6px} .afk-field{margin-top:12px} .afk-when{display:flex;gap:8px} .afk-when .afk-field{flex:1;min-width:0} .afk-past{color:var(--red);margin-top:6px} .afk-field input,.afk-field textarea{width:100%;box-sizing:border-box;font:inherit;color:var(--fg);background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
-.afk-hours{margin:14px 0 0;padding:8px 10px 10px;border:1px solid var(--line);border-radius:6px;min-width:0} .afk-hours legend{padding:0 6px;font-weight:600} .afk-hours-on{display:flex;align-items:center;gap:8px;min-height:32px} .afk-hours-times{display:flex;gap:8px} .afk-hours-times .afk-field{flex:1;min-width:0;margin-top:8px} .afk-hours-days{display:flex;gap:4px;margin-top:10px} .afk-hours-day{flex:1;min-width:0;padding-left:0;padding-right:0;text-align:center} .afk-hours-day.on{background:var(--blue-bg);border-color:var(--blue);color:var(--blue)} .afk-hours-say{margin-top:8px;color:var(--mut)} .afk-hours-foot{display:flex;align-items:center;gap:10px;margin-top:10px} .afk-hours-saved{color:var(--green)} .afk-hours input:disabled,.afk-hours-day:disabled{opacity:.5} @media (max-width:600px){.afk-hours-on{min-height:44px} .afk-hours-day{min-height:44px}} @media (max-width:600px){.afk-spans label{min-height:44px} .afk-field input{min-height:44px}}
+.afk-hours{margin:14px 0 0;padding:8px 10px 10px;border:1px solid var(--line);border-radius:6px;min-width:0} .afk-hours legend{padding:0 6px;font-weight:600} .afk-hours-on{display:flex;align-items:center;gap:8px;min-height:32px} .afk-hours-times{display:flex;flex-wrap:wrap;gap:8px} .afk-hours-times .afk-field{flex:1 1 9.5em;min-width:0;margin-top:8px} .afk-hours .afk-field input[type=time]{width:100%;min-width:8.5em;box-sizing:border-box;padding:6px 8px} .afk-hours input[type=checkbox]{width:auto;margin:0} .lim tr.lim-hours>td{border-top:0;padding-top:0} .lim tr.lim-hours .afk-hours{margin:0} .afk-hours-days{display:flex;gap:4px;margin-top:10px} .afk-hours-day{flex:1;min-width:0;padding-left:0;padding-right:0;text-align:center} .afk-hours-day.on{background:var(--blue-bg);border-color:var(--blue);color:var(--blue)} .afk-hours-say{margin-top:8px;color:var(--mut)} .afk-hours-foot{display:flex;align-items:center;gap:10px;margin-top:10px} .afk-hours-saved{color:var(--green)} .afk-hours input:disabled,.afk-hours-day:disabled{opacity:.5} @media (max-width:600px){.afk-hours-on{min-height:44px} .afk-hours-day{min-height:44px}} @media (max-width:600px){.afk-spans label{min-height:44px} .afk-field input{min-height:44px}}
 h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px}
 .kind{font:600 11px var(--mono);letter-spacing:.06em;padding:2px 7px;border-radius:4px;text-transform:uppercase}
 .kind.blocking{background:var(--red-bg);color:var(--red)} .kind.approval{background:var(--amber-bg);color:var(--amber)} .kind.question{background:#23272f;color:var(--fg)} .kind.studio{background:var(--blue-bg,#1d2b3f);color:var(--blue)}
@@ -511,7 +511,7 @@ html:has(.modal) .modal,html:has(.modal) .toast{visibility:visible}
 .set-search input{min-height:44px;font-size:16px}
 .lim,.lim tbody{display:block;width:100%} .lim thead{display:none} .lim tr{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;padding:8px 0;border-top:1px solid var(--line,#8883)} .lim td{display:block;border:0;padding:0;min-width:0;overflow-wrap:anywhere}
 .lim td:nth-child(3){order:2} .lim td:nth-child(4){order:1} .lim td:nth-child(2){order:3;display:flex;flex-wrap:wrap;gap:8px;align-items:center} .lim td:nth-child(2)>input,.lim td:nth-child(2)>select{flex:1 1 140px;width:auto;min-height:44px;min-width:0}
-.lim td:nth-child(2)>.err,.lim td:nth-child(2)>.set-note{flex:1 1 100%} .lim td.src:empty{display:none}
+.lim td:nth-child(2)>.err,.lim td:nth-child(2)>.set-note{flex:1 1 100%} .lim td.src:empty,.lim tr.lim-hours-head td:nth-child(2){display:none} .lim tr.lim-hours-head,.lim tr.lim-hours{padding:4px 0}
 .lim td:nth-child(2)>.lim-multi{flex:1 1 100%} .lim-multi label{display:flex;align-items:center;gap:6px;min-height:44px}
 .lim tr:has(>td>input[type=number]){grid-template-columns:minmax(0,1fr) auto} .lim tr:has(>td>input[type=number])>td{grid-column:1/-1}
 .lim tr:has(>td>input[type=number])>td:first-child{grid-area:1/1;align-self:center} .lim tr:has(>td>input[type=number])>td:nth-child(2){display:contents}
@@ -3514,17 +3514,26 @@ async function shrinkImage(file) {
 // A text file or a PDF goes up as it is, under its own name. The extension decides (a browser's File.type is often empty for
 // these), with the tables of bin/loop/chat/files.ts (tests/loop/board-chat-images.test.ts holds the two lists equal).
 const TEXT_FILE_EXTS = "md markdown txt log csv tsv json jsonl yaml yml toml ini conf xml html htm css js mjs cjs ts tsx jsx py rb go rs java kt c h cpp hpp sh bash zsh sql diff patch".split(" ");
-const docKind = (name) => { const m = /\.([^.]+)$/.exec(String(name || "")), e = m ? m[1].toLowerCase() : ""; return e === "pdf" ? "pdf" : TEXT_FILE_EXTS.includes(e) ? "text" : null; };
+const ARCHIVE_FILE_EXTS = ["gz", "tgz", "tar", "zip"];
+// Well-known binary names that are none of the kinds: refused here by name before any upload (every other unlisted name goes up as text and the server decides).
+const REFUSED_EXTS = "7z rar bz2 xz zst tbz tbz2 txz doc docx xls xlsx ppt pptx odt ods odp exe dll so dylib dmg iso jar apk wasm".split(" ");
+const fileExt = (name) => { const m = /\.([^.]+)$/.exec(String(name || "")); return m ? m[1].toLowerCase() : ""; };
+const docKind = (name) => { const e = fileExt(name); return e === "pdf" ? "pdf" : ARCHIVE_FILE_EXTS.includes(e) ? "archive" : TEXT_FILE_EXTS.includes(e) ? "text" : null; };
 // The largest text file and PDF, as KIND_MAX in files.ts (the same test holds them equal). A picture has none here: it is shrunk first.
-const FILE_MAX = { text: 10 * 1024 * 1024, pdf: 10 * 1024 * 1024 };
-const limitNote = (kind) => (FILE_MAX[kind] ? (kind === "pdf" ? "a PDF" : "a text file") + " is at most " + FILE_MAX[kind] / 1048576 + " MiB" : "");
+const FILE_MAX = { text: 10 * 1024 * 1024, pdf: 10 * 1024 * 1024, archive: 10 * 1024 * 1024 };
+const KINDS_LIST = "only pictures, text files, PDFs and archives";
+const limitNote = (kind) => (FILE_MAX[kind] ? (kind === "pdf" ? "a PDF" : kind === "archive" ? "an archive" : "a text file") + " is at most " + FILE_MAX[kind] / 1048576 + " MiB" : "");
 // Picked, dropped or pasted files by what the board does with each: `ok` is [{f, kind}], `big` those over their kind's cap, `bad` the rest.
 function sortFiles(list) {
   const all = Array.from(list || []).filter(Boolean), pics = imageFiles(all), ok = [], big = [], bad = [];
-  for (const f of all) { const kind = pics.includes(f) ? "image" : docKind(f.name) || "text"; (f.size > FILE_MAX[kind] ? big : ok).push({ f, kind }); }
+  for (const f of all) {
+    const named = docKind(f.name), kind = pics.includes(f) ? "image" : named || "text";
+    if (kind !== "image" && REFUSED_EXTS.includes(fileExt(f.name))) { bad.push(f); continue; }
+    (f.size > FILE_MAX[kind] ? big : ok).push({ f, kind, unlisted: kind === "text" && !named });
+  }
   return { ok, big, bad };
 }
-const refusedNotes = (bad, big) => [...(bad.length ? [bad.map((f) => f.name || "this file").join(", ") + ": only pictures, text files and PDFs"] : []), ...big.map(({ f, kind }) => f.name + ": " + limitNote(kind))];
+const refusedNotes = (bad, big) => [...(bad.length ? [bad.map((f) => f.name || "this file").join(", ") + ": " + KINDS_LIST] : []), ...big.map(({ f, kind, unlisted }) => f.name + ": " + (unlisted ? KINDS_LIST + " (" + limitNote(kind) + ")" : limitNote(kind)))];
 const pastedFiles = (d) => (d && d.files && d.files.length ? Array.from(d.files) : Array.from((d && d.items) || []).filter((x) => x.kind === "file").map((x) => x.getAsFile()));
 // POST the bytes to `url`; resolves {id, url, bytes}, rejects with the server's own refusal text.
 async function uploadImage(blob, url, type = blob.type, kind = "image") {
@@ -3554,15 +3563,15 @@ const pastedInfo = (name) => "Pasted text is too long for the box, so it goes as
 async function uploadAttachment({ f, kind }, url) {
   if (kind === "image") { const r = await uploadImage(await shrinkImage(f), url); return { id: r.id, url: r.url, name: f.name || "image" }; }
   let r;
-  try { r = await uploadImage(f, url + "&name=" + encodeURIComponent(f.name), kind === "pdf" ? "application/pdf" : "text/plain", kind); }
+  try { r = await uploadImage(f, url + "&name=" + encodeURIComponent(f.name), kind === "pdf" ? "application/pdf" : kind === "archive" ? "application/octet-stream" : "text/plain", kind); }
   catch (e) { if (e.status == null) throw new Error((f.name || "this file") + ": did not upload"); if (e.status === 413) e.message = f.name + ": " + e.message; throw e; }
   fileSizes.set(r.url, r.bytes);
   return { id: r.id, url: r.url, name: fileShown(r.id), bytes: r.bytes };
 }
-// A stored text file or PDF: a click opens the text in a new tab and downloads the PDF.
+// A stored text file, PDF or archive: a click opens the text in a new tab and downloads the PDF or archive.
 function FileLink({ id, url, bytes }) {
-  const pdf = docKind(id) === "pdf", size = bytes != null ? bytes : fileSizes.get(url);
-  return html`<a class="chat-file" href=${url} rel="noopener" target=${pdf ? undefined : "_blank"} download=${pdf ? fileShown(id) : undefined}><span aria-hidden="true">${pdf ? "📕" : "📄"}</span><span class="chat-fname">${fileShown(id)}</span>${size != null && html`<span class="chat-fsize">${fileSize(size)}</span>`}</a>`;
+  const dk = docKind(id), pdf = dk === "pdf", dl = pdf || dk === "archive", size = bytes != null ? bytes : fileSizes.get(url);
+  return html`<a class="chat-file" href=${url} rel="noopener" target=${dl ? undefined : "_blank"} download=${dl ? fileShown(id) : undefined}><span aria-hidden="true">${pdf ? "📕" : dk === "archive" ? "📦" : "📄"}</span><span class="chat-fname">${fileShown(id)}</span>${size != null && html`<span class="chat-fsize">${fileSize(size)}</span>`}</a>`;
 }
 // The files of a bubble. `items`: {name, url} for a stored file, null for a path that names no stored file.
 function ChatFiles({ items }) {
@@ -4465,7 +4474,7 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
           onKeyDown=${(e) => { if (e.key === "Enter" && !e.isComposing && !e.shiftKey && !chatTouch()) { e.preventDefault(); if (!unitOn.current && !inboxOn.current) send(); } }} onPaste=${onPaste}></textarea>
           <div class="chat-row">
           <input type="file" multiple hidden ref=${pick} onChange=${(e) => { const got = Array.from(e.target.files || []); e.target.value = ""; attach(got); }} />
-            <button type="button" class="btn chat-round chat-attach" title="Attach pictures, text files or PDFs (up to 4) — sent as they are, not checked for secrets" aria-label="Attach files" onClick=${() => pick.current && pick.current.click()}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9"/></svg></button>${scr && html`<button type="button" class="btn chat-round chat-scrtog" aria-label=${showScreen ? "Back to the chat" : "Show the live screen"} title=${showScreen ? "Back to the chat" : "Show the live screen"} onClick=${() => setScreenOn(!showScreen)}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${showScreen ? "M21 11.5a8.4 8.4 0 0 1-12.2 7.5L3 21l2-5.8A8.4 8.4 0 1 1 21 11.5z" : "M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM12 17v4M8 21h8"}/></svg></button>`}<span class="sp"></span>
+            <button type="button" class="btn chat-round chat-attach" title="Attach pictures, text files, PDFs or archives (up to 4) — sent as they are, not checked for secrets" aria-label="Attach files" onClick=${() => pick.current && pick.current.click()}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9"/></svg></button>${scr && html`<button type="button" class="btn chat-round chat-scrtog" aria-label=${showScreen ? "Back to the chat" : "Show the live screen"} title=${showScreen ? "Back to the chat" : "Show the live screen"} onClick=${() => setScreenOn(!showScreen)}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${showScreen ? "M21 11.5a8.4 8.4 0 0 1-12.2 7.5L3 21l2-5.8A8.4 8.4 0 1 1 21 11.5z" : "M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM12 17v4M8 21h8"}/></svg></button>`}<span class="sp"></span>
             <span class=${"chat-left" + (left < 100 ? " low" : "")}>${left < 0 ? `${-left} over` : `${left} left`}</span>
             ${data && data.working && html`<button type="button" class="btn chat-round chat-stop" title="Press Esc: stops a working agent, closes a menu" aria-label="Stop" disabled=${pressing === shown.wt} onClick=${() => press(["Escape"], "Esc")}>■</button>`}
             <button class="btn pri chat-round chat-send" aria-label="Send" title=${busy === shown.wt ? "Sending…" : uploading ? "Uploading…" : "Send"} disabled=${busy === shown.wt || uploading || (!chatText(text) && !files.length)} onClick=${() => send()}>${busy === shown.wt || uploading ? "…" : "↑"}</button>
@@ -4941,7 +4950,7 @@ function StartSquad({ project, projects, initial, toast, onClose, lift }) {
         <textarea class="start-text" ref=${refs.text} rows="16" style=${{ width: "100%", resize: "vertical", fontFamily: "inherit" }} value=${text} onInput=${(e) => { setText(e.target.value); setErr(null); setDiscard(false); }} onPaste=${onPaste}></textarea>
         <div class="start-imgs">
           <input type="file" multiple hidden ref=${pick} onChange=${(e) => { const got = Array.from(e.target.files || []); e.target.value = ""; attach(got); }} />
-          <button type="button" class="btn sm chat-attach start-attach" title="Attach pictures, text files or PDFs (up to 8) — sent as they are, not checked for secrets" aria-label="Attach files" onClick=${() => pick.current && pick.current.click()}>📎</button>
+          <button type="button" class="btn sm chat-attach start-attach" title="Attach pictures, text files, PDFs or archives (up to 8) — sent as they are, not checked for secrets" aria-label="Attach files" onClick=${() => pick.current && pick.current.click()}>📎</button>
           <span role="status">${note && html`<span class="err start-imgnote">${note}</span>`}${info && html`<span class="mut start-imgnote">${info}</span>`}</span>
           ${(files.length > 0 || ups.length > 0) && html`<div class="chat-strip">${files.map((f) => html`<${AttachChip} key=${f.id} f=${f} onRemove=${() => dropFile(f.id)} />`)}
             ${ups.map((u) => html`<div key=${"u" + u.k} class=${"chat-th" + (u.state === "bad" ? " bad" : "")} title=${u.msg || "uploading"}>${u.state === "bad"
@@ -6293,7 +6302,11 @@ function LimitsTable({ L, rows, project, onShow }) {
   const weekly = (L.rows || []).filter((l) => l.key === "review_time" || l.key === "review_days");
   const own = review && rows.some((l) => l.key === "self_review") ? rows.filter((l) => !weekly.some((w) => w.key === l.key)) : rows;
   return html`${own.some((l) => l.host) && html`<p class="set-note set-hostnote">A <b>per host</b> setting is set on main with <code>${"ds host set local <key> <value>"}</code>.</p>`}<table class="lim"><thead><tr><th>Key</th><th>Value</th><th>Source</th><th>Meaning</th></tr></thead><tbody>
-    ${own.map((l) => html`<tr key=${l.key}>
+    ${own.map((l) => l.key === "afk_working_hours" ? html`<${React.Fragment} key=${l.key}>
+      <tr class="lim-hours-head"><td><code>${l.key}</code></td><td></td>
+        <td class=${"src " + (l.source === "host" ? "override" : l.source)}>${limitSource(l)}</td>
+        <td class="mean">${l.comment}</td></tr>
+      <tr class="lim-hours"><td colspan="4">${cell(l)}</td></tr></${React.Fragment}>` : html`<tr key=${l.key}>
         <td><code>${l.key}</code></td>
         <td>${cell(l)}
           ${l.key === "self_review" && review && html`<${SelfReview} key=${project} project=${project} sr=${review} fields=${weekly} cell=${cell} load=${load} say=${say} onShow=${onShow} />`}</td>
