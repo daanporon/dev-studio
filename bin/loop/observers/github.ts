@@ -118,9 +118,16 @@ const isBot = (a: any) => a?.__typename === "Bot" || (typeof a?.login === "strin
 const byPerson = (c: any, viewer: Viewer) => !isBot(c?.author) && !(own(c, viewer) && (tagOf(c.body) || isRuling(c)));
 // What routing a thread needs, from the stored comments only (the first and the last three). The first is
 // judged by its author alone (its body is not read; a Builder only replies).
+// The comment a thread's answer is read from: the newest, or the one before it when the newest is an untagged
+// bot's (its thanks). partiesOf's `last` and answerOf use this one rule, so a bot's thanks after the Builder's
+// tagged answer moves neither the answer nor the round's binding; a person's comment still does.
+const answerComment = (cs: any[]): any => {
+  const c = cs[cs.length - 1];
+  return c && !tagOf(c.body) && c.author?.__typename === "Bot" && tagOf(cs[cs.length - 2]?.body) ? cs[cs.length - 2] : undefined;
+};
 export function partiesOf(t: any, viewer: Viewer): { last: string | null; human: boolean } {
   const cs = lastOf(t, viewer);
-  return { last: cs[cs.length - 1]?.url ?? null, human: !isBot(t.comments?.nodes?.[0]?.author) || cs.some((c) => byPerson(c, viewer)) };
+  return { last: answerComment(cs)?.url ?? cs[cs.length - 1]?.url ?? null, human: !isBot(t.comments?.nodes?.[0]?.author) || cs.some((c) => byPerson(c, viewer)) };
 }
 export function answerOf(t: any, viewer: Viewer = null): Answer | null {
   if (t?.answer) return t.answer as Answer;

@@ -8,6 +8,7 @@ import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
 import { rounds, rule, thinkerAt, type RuleInput } from "../../bin/loop/squad/thread-rulings.ts";
 import { run as threadCli } from "../../bin/commands/thread.ts";
 import { storedDoc } from "../../bin/loop/observers/github.ts";
+import { threadGates } from "../../bin/loop/squad/pr-ready.ts";
 
 const T = 1_800_000_000;
 const WS = "0a1b2c3d-0000-4000-8000-00000000d3a0::/home/user/orca/workspaces/demo";
@@ -172,5 +173,27 @@ describe("ds thread rule", () => {
       expect(String(err.mock.calls[0][0])).toBe("ds thread: unknown option --as");
       expect(snapshot(s)).toBe(before);
     } finally { err.mockRestore(); }
+  });
+});
+
+describe("the round binding steps back over a trailing bot comment (the rule answerOf uses)", () => {
+  const gates = (extra: object) => {
+    const t = thread("T_bot");
+    t.lastComments.nodes.push(extra as never);
+    const doc = JSON.stringify(storedDoc({ reviewThreads: { nodes: [t] } }, person.login));
+    // The round was routed when the Builder's tagged answer (u/T_bot/1) was the thread's newest comment.
+    const round = { thread: "T_bot", round: 1, state: "ruled", ruling: "agree", answer_url: "u/T_bot/1", last_url: "u/T_bot/1" };
+    return threadGates({ doc }, [round], { now: T, thinker: true, on: true, ruleMin: 60 });
+  };
+  test("a bot's thanks after the answer keeps the round bound, so the agreed thread settles", () => {
+    const g = gates({ author: bot, url: "u/T_bot/2", body: "Thanks!" });
+    expect(g.settling.map((x) => x.id)).toEqual(["T_bot"]);
+    expect(g.stale).toEqual([]);
+  });
+  test("a person's comment after the answer voids the round: the thread is asked again", () => {
+    const g = gates({ author: person, url: "u/T_bot/2", body: "No." });
+    expect(g.settling).toEqual([]);
+    // No longer an answered thread at all (its newest comment is a person's): it counts as open again.
+    expect([g.settled, g.operator, g.pending, g.routed].flat()).toEqual([]);
   });
 });
