@@ -202,6 +202,7 @@ describe("the operator's answer", () => {
     const { res, poked } = await answer(s, APPROVE);
     expect(res).toMatchObject({ done: true, result: "loop" });
     expect(poked).toEqual([]);
+    expect(released(s)).toMatchObject({ episode_key: "h1", state: "released" });
     expect(JSON.parse(String(released(s)!.result))).toMatchObject({ by: "operator", how: "board" });
     expect(merged(await tick(T + 200))).toEqual(["u1"]);
   });
