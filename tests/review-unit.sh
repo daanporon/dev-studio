@@ -574,9 +574,9 @@ rm -f "$TMP/repo/uncommitted.txt"
 H="$(head_sha)"
 rm -f "$RFILE"
 out="$(STUB_OUT="{\"status\":\"complete\",\"scope\":{\"head_sha\":\"0123456789abcdef0123456789abcdef01234567\"},\"actionable_findings\":[]}" run_ru "$LBL" 2>"$TMP/err")"; rc=$?
-check "a report for another sha now exits 4 (no receipt)"     "4" "$rc"
-check "a report for another sha writes no receipt" "absent" "$([ -e "$RFILE" ] && echo present || echo absent)"
-has   "a report for another sha says so"           "$(cat "$TMP/err")" "scope.head_sha is missing or does not match HEAD $H"
+# The run folder the review made names HEAD in its metadata, so a wrong report sha is taken from there.
+check "a report for another sha is repaired from the folder's metadata (exit 0)" "0" "$rc"
+check "a report for another sha stamps HEAD's receipt" "$H" "$(cut -f1 "$RFILE" 2>/dev/null)"
 STUB_OUT="{\"status\":\"complete\",\"scope\":{\"head_sha\":\"$H\"},\"actionable_findings\":[]}" run_ru "$LBL" >/dev/null 2>&1
 check "a report for HEAD stamps the receipt" "$H" "$(cut -f1 "$RFILE" 2>/dev/null)"
 rm -f "$RFILE"
@@ -584,7 +584,7 @@ STUB_OUT="{\"status\":\"complete\",\"scope\":{\"head_sha\":\"${H:0:7}\"},\"actio
 check "an abbreviated HEAD sha stamps the receipt" "$H" "$(cut -f1 "$RFILE" 2>/dev/null)"
 rm -f "$RFILE"
 STUB_OUT="{\"status\":\"complete\",\"scope\":{\"head_sha\":\"${H:0:3}\"},\"actionable_findings\":[]}" run_ru "$LBL" >/dev/null 2>&1
-check "a too-short sha writes no receipt" "absent" "$([ -e "$RFILE" ] && echo present || echo absent)"
+check "a too-short report sha is repaired from the folder's metadata" "$H" "$(cut -f1 "$RFILE" 2>/dev/null)"
 
 
 # A full review of a unit with a Done passes a brief as the skill's plan:; nothing else changes.

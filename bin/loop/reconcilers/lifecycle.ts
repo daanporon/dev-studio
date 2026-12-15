@@ -6,7 +6,8 @@
 //   1b      a unit whose PR merged is done (done_at), even while its Builder still works
 //   1c      a done unit's Builder that is still a member and not working/waiting: its own wish is
 //           written archived (gone); the decider closes it and removes its worktree (U155)
-//   1d      leftovers: a record whose worktree is back in members or gone is dropped; any other is a
+//   1d      leftovers: a record whose worktree is back in members is dropped from the row; one whose folder is gone
+//           stays until its `gone` worktree.remove has written it out of the state file; any other is a
 //           worktree.remove action (the actuator runs the sweep's dirty/unpushed/ignored probes);
 //           a cancelled unit superseded by a merged `PR#n` gets into_merged
 //   9       a watched unit's blocked PR: merge_blocked/pr_stale facts; unless the ship mode is
@@ -341,24 +342,27 @@ const pullFirst = (store: Store, project: string, pr: Row): string => {
   return c?.state === "done" && c.result === "updated" ? " The loop merged the base into this branch on GitHub: git pull --no-rebase before you push." : "";
 };
 
-// 1d leftovers: kept worktrees of a squad (live or closed). A record whose tree is gone is dropped from the squad's row and,
-// through a `gone` removal, from its state file (live or archived); a tree still there goes through the removal check.
+// 1d leftovers: kept worktrees of a squad (live or closed). A record whose tree is back in members is dropped from the squad's row.
+// A record whose folder is gone stays on the row until its `gone` removal has written it out of the state file (live or
+// archived), so a removal that was dropped is sent again on a later retry; a tree still there goes through the removal check.
 function leftoverStep(ctx: TickCtx, s: Row, nwo: string | null, out: Action[]): void {
   const { store, project, now: t } = ctx, topic = String(s.topic);
   const retry = Math.floor(t / envInt("DS_LOOP_LIFECYCLE_RETRY_S", 600));
   const member = (wt: unknown): Row | null => (wt ? store.db.query("SELECT * FROM members WHERE project = ? AND squad = ? AND wt = ? AND COALESCE(status, '') != 'gone'").get(project, topic, String(wt)) as Row | null : null);
   const doc = JSON.parse(String(s.doc)) as Row, left = Array.isArray(doc.leftovers) ? (doc.leftovers as Row[]) : [];
-  const keep = left.filter((l) => paused(store, { project, squad: topic, member: String(l.wt) }) || !(member(l.wt) || !existsSync(String(l.path ?? ""))));
+  const keep = left.filter((l) => paused(store, { project, squad: topic, member: String(l.wt) }) || !member(l.wt));
   if (keep.length !== left.length) {
     const next = JSON.stringify({ ...doc, leftovers: keep });
     fact(store, "squads", Number(s.id), "doc", next, s.doc, "leftover_dropped", { project, squad: topic, payload: { dropped: left.filter((l) => !keep.includes(l)).map((l) => l.wt) } });
-    // The state file keeps the record until the removal's drop-leftover writes it out (the folder is gone: nothing to check).
-    for (const l of left) if (!keep.includes(l) && !member(l.wt) && !existsSync(String(l.path ?? "")))
-      out.push({ project, squad: topic, subject: String(l.wt), kind: "worktree.remove", episode: `leftover-gone:${l.wt}@${retry}`,
-        payload: { label: project, topic, wt: l.wt, path: l.path, branch: String(l.branch ?? ""), unit: l.unit ?? null, merged: false, gone: true } });
   }
   for (const l of keep) {
     if (paused(store, { project, squad: topic, member: String(l.wt) })) continue;
+    // The folder is gone: nothing to check, only the state file still names it.
+    if (!existsSync(String(l.path ?? ""))) {
+      out.push({ project, squad: topic, subject: String(l.wt), kind: "worktree.remove", episode: `leftover-gone:${l.wt}@${retry}`,
+        payload: { label: project, topic, wt: l.wt, path: l.path, branch: String(l.branch ?? ""), unit: l.unit ?? null, merged: false, gone: true } });
+      continue;
+    }
     const branch = String(l.branch ?? ""), merged = !!branch && !!nwo && !!store.db.query("SELECT 1 FROM observed_prs WHERE project = ? AND repo = ? AND head = ? AND state = 'MERGED'").get(project, nwo, branch);
     out.push({ project, squad: topic, subject: String(l.wt), kind: "worktree.remove", episode: `leftover:${l.wt}@${retry}`,
       payload: { label: project, topic, wt: l.wt, path: l.path, branch, unit: l.unit ?? null, merged } });

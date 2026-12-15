@@ -436,8 +436,8 @@ and one short model call on the Studio's own agent and account picks a 2-4 word 
 alone; when that call fails or answers something that is not a name, the brief's first words are the
 name, with `-2`, `-3` … when it is taken. While it starts the board lists "starting a squad: …" under
 Waiting, and a failed start shows its error there. A second Start with the same brief while one is
-open is refused. A start can carry up to 8 attachments (pictures: PNG, JPEG, WebP or GIF, at most
-5 MiB each; text files, at most 1 MiB each; PDFs, at most 10 MiB each; the kinds are listed under
+open is refused. A text pasted into the brief that would take it over 32 KiB goes as a `pasted-<HHMM>.txt` attachment instead, and the box keeps its text. A start can carry up to 8 attachments (pictures: PNG, JPEG, WebP or GIF, at most
+5 MiB each; text files, at most 10 MiB each; PDFs, at most 10 MiB each; the kinds are listed under
 "Attach files in the Chat panel"), uploaded while the dialog is open to `state/<project>/chat-files/_start/` (pruned after
 `chat_files_keep_d` days, like chat images). When the loop starts the squad they are copied to
 `state/<project>/framings/board-start-<request>/` and kept with the brief, never pruned, and the
@@ -1230,16 +1230,17 @@ panel) attaches up to 4 files, each uploaded at once. Three kinds are taken:
 - **Pictures**, shown as a 56 px thumbnail with ✕. One over 3.5 MiB, with a long side over 2000 px, or of
   a type the server refuses (an iPhone HEIC) is redrawn in the page as a JPEG with its long side at most
   2000 px first; a small one goes as it is. At most 5 MiB stored.
-- **Text files** (UTF-8, at most 1 MiB), by extension: `md markdown txt log csv tsv json jsonl yaml yml toml
-  ini conf xml html htm css js mjs cjs ts tsx jsx py rb go rs java kt c h cpp hpp sh bash zsh sql diff patch`.
+- **Text files** (UTF-8, at most 10 MiB), under any name: `app.log`, `build.out`, `stderr`. A name without a
+  text extension (`build.out`, `.env`, `a.svg`) is stored with `.txt` added (`build.out.txt`) and is only ever shown as text.
 - **PDFs** (at most 10 MiB).
+
+**Share a big log.** Paste it into the Chat box (a squad's or the Studio's) or the Start squad box, or attach the file with 📎. A paste that would take the box over its limit (2000 characters in Chat, 32 KiB in Start) is attached as `pasted-<HHMM>.txt` (your local time) and the box keeps what it held; the note under the box says so. Send or Start then hands the member the stored path, which it reads in parts. The file is stored on the server for 14 days from the paste, also when you remove the chip before sending, and it is not checked for secrets. Text you type past the limit is still refused at Send.
 
 A text file or PDF goes up as it is and shows as a chip with its name and size (the name cleaned to
 letters, digits, `.`, `_` and `-`). Clicking it opens a text file in a new tab and downloads a PDF; the
-same chip sits in your bubble (its size only in the browser tab that uploaded it). Any other file (an
-archive, an office file) is refused in the panel by name:
-`<name>: only pictures, text files and PDFs`. A text file or PDF over its limit is not uploaded, here or in the
-Start dialog: `<name>: a PDF is at most 10 MiB` (or `a text file is at most 1 MiB`). Send works with attachments and no text; the typed line then
+same chip sits in your bubble (its size only in the browser tab that uploaded it). A file that is not a picture or a PDF is taken as text; a binary one (an
+archive, an office file) is refused by name on its chip, for example `a.zip: not a text file (it holds a NUL byte)`. A text file or PDF over its limit is not uploaded, here or in the
+Start dialog: `<name>: a PDF is at most 10 MiB` (or `a text file is at most 10 MiB`). Send works with attachments and no text; the typed line then
 ends with the stored paths, which the member opens with its file-reading tool. Attachments are kept 14 days
 (an older picture says `image removed`; an older file's link answers that it is gone) and are not checked
 for secrets. A Codex or Muse member or a screen-only chat shows `this member may not read PDFs` on a PDF's
