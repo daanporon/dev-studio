@@ -151,6 +151,8 @@ const ONLY_ACTIONS = {
   "linear.withdraw": obj({ ticket: str, id: str }),
   // main-red-liveness-test U2: merge the base into a merge-ready unit PR that is only behind it.
   "update-branch": obj({ n: num, repo: str, ref: str, head: opt(str), unit: opt(str), topic: opt(str), base: opt(str) }),
+  // feedback-fixes-plan U1 (fulfil/merge-disarm.ts): turn off the auto-merge armed on a PR that waits on a person's approval.
+  "merge-disarm": obj({ n: num, repo: str, ref: str, unit: str, topic: str, head: opt(str) }),
   // ds-feedback-github-issues U2: one drafter pass over the `new` notes (`keys`, oldest first) for `repo`.
   "feedback.draft": obj({ repo: str, keys: arr(str) }),
   // review-thread-gate-routing U4 (fulfil/thread-resolve.ts): resolve the thread of an agreed round, with one reply.

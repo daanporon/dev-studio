@@ -53,6 +53,9 @@ export const answeredOf = (reasons: string[]): number => {
 };
 export const answeredGate = (m: number): string => `review threads answered (${m})`;
 
+// feedback-fixes-plan U1: the gate of a unit whose PR waits on a person's approval (squad/approval.ts).
+export const APPROVAL_GATE = "a person's approval";
+
 // The Done options of the loop's PR question; a bare "done" counts too.
 export const DONE_GATES = "Done — I cleared the gates";
 export const DONE_THREADS = "Done — I resolved the threads / cleared the gates";
@@ -218,8 +221,8 @@ const operatorThreads = (reasons: string[], threads?: ThreadGates): number => (t
 // The human gates still standing on a PR: required contexts and failing or pending checks whose
 // name is a human gate, in the order they were read, then the answered review threads (their count is
 // in the gate, so the ask key changes when one more is answered). With thread gates (U3) only the
-// operator's threads count.
-export function humanGates(r: Row, extra: string[] = [], expected: string[] = [], threads?: ThreadGates): string[] {
+// operator's threads count. `approval`: the unit waits on a person's approval of the head (squad/approval.ts), last.
+export function humanGates(r: Row, extra: string[] = [], expected: string[] = [], threads?: ThreadGates, approval = false): string[] {
   const out: string[] = [];
   const add = (n: string) => { if (n && !out.includes(n)) out.push(n); };
   const reasons = reasonsOf(r);
@@ -227,6 +230,7 @@ export function humanGates(r: Row, extra: string[] = [], expected: string[] = []
   for (const c of checksOf(r, expected)) if ((c.failed || c.pending) && isHumanGate(c.name, extra)) add(c.name);
   const m = operatorThreads(reasons, threads);
   if (m > 0) add(answeredGate(m));
+  if (approval) add(APPROVAL_GATE);
   return out;
 }
 
@@ -234,9 +238,9 @@ export function humanGates(r: Row, extra: string[] = [], expected: string[] = []
 // (nothing left to ask). `blockers` empty and `gates` non-empty is ready to ask. `waits` names the thread
 // groups still with the Thinker or the Builder (U3): the question waits for them too, though the Builder
 // has nothing to fix for them.
-export function askState(r: Row, extra: string[] = [], expected: string[] = [], threads?: ThreadGates): { gates: string[]; blockers: string[]; waits: string[] } | null {
+export function askState(r: Row, extra: string[] = [], expected: string[] = [], threads?: ThreadGates, approval = false): { gates: string[]; blockers: string[]; waits: string[] } | null {
   if (r.state === "MERGED" || r.state === "CLOSED" || r.gone_at != null) return null;
-  const reasons = reasonsOf(r), gates = humanGates(r, extra, expected, threads), checks = checksOf(r, expected), blockers: string[] = [];
+  const reasons = reasonsOf(r), gates = humanGates(r, extra, expected, threads, approval), checks = checksOf(r, expected), blockers: string[] = [];
   const waits = threads ? THREAD_WAITS.filter((k) => threads[k].length).map((k) => `${k}:${threads[k].length}`) : [];
   const add = (b: string) => { if (!blockers.includes(b)) blockers.push(b); };
   if (Number(r.draft ?? 0)) add("draft");
@@ -343,8 +347,8 @@ export function latestReview(r: Row): string {
 
 // The pr-question episode key for a PR row: one ask per head and gate set. The lifecycle files it and the
 // board's Done path checks it, each passing the thread gates it computed the same way (threadGatesFor).
-export const prQuestionKey = (n: number, r: Row, extra: string[] = [], expected: string[] = [], threads?: ThreadGates): string =>
-  `${n}|${headOf(r)}|${humanGates(r, extra, expected, threads).join(",")}`;
+export const prQuestionKey = (n: number, r: Row, extra: string[] = [], expected: string[] = [], threads?: ThreadGates, approval = false): string =>
+  `${n}|${headOf(r)}|${humanGates(r, extra, expected, threads, approval).join(",")}`;
 
 export function main(args: string[]): number {
   const err = (m: string) => { console.error(`pr-ready: ${m}`); return 2; };

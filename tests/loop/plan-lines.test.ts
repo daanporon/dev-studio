@@ -21,3 +21,22 @@ describe("documented lane forms", () => {
     });
   }
 });
+
+describe("Merge: person", () => {
+  const base = "U3 — Release flow — deps: none — Tier: hard";
+  test("marks the unit; a line without it does not", () => {
+    expect(parsePlanLine(1, `${base} — Merge: person`).person).toBe(true);
+    expect(parsePlanLine(1, `${base} — merge: Person`).person).toBe(true);
+    expect(parsePlanLine(1, base).person).toBe(false);
+  });
+  test("any other value, or two Merge: fields, refuses the line", () => {
+    expect(() => parsePlanLine(4, `${base} — Merge: bot`)).toThrow("line 4: U3 Merge: must be person, got: bot");
+    expect(() => parsePlanLine(4, `${base} — Merge: person — Merge: person`)).toThrow("line 4: U3 has two Merge: fields");
+  });
+  test("the documented example registers", () => {
+    const text = readFileSync(join(ROOT, "conventions/plan-shape.md"), "utf8");
+    const ex = text.match(/`- (U3 — [^`]*Merge: person)`/)?.[1];
+    expect(ex).toBeDefined();
+    expect(parsePlanLine(1, ex!).person).toBe(true);
+  });
+});
