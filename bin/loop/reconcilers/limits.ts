@@ -1,7 +1,7 @@
 // limits.ts — usage limits (U8): the removed sweep step 3 with every sweep-required limit fix, as one
 // reconciler that owns the `limited` fact the others consult (Bun). U154: it only detects and
 // records; the move is the decider's (switches.ts: another place with room stops the member when
-// idle, nowhere to go tells it once).
+// idle, nowhere to go tells it once the limit ended: switches.ts carryOnKey).
 //
 // A member is LIMITED when, for its worker (observed_workers):
 //   its screen tail shows a limit notice (limits/fingerprints.ts scan(): the dialog, a weekly or
