@@ -119,6 +119,17 @@ describe("the loop holds a marked unit's PR", () => {
     expect(String(entry(q!).question)).toContain(MARK.why);
   });
 
+  test("the Builder's ready poke says the PR waits on a person's approval; the unmarked one's does not", async () => {
+    const s = squad();
+    for (const n of [1, 2]) s.db.run("UPDATE observed_prs SET detail = 'full' WHERE pr = ?", [n + 6]);
+    const texts = (await loop(s)(T)).filter((a) => a.kind === "poke").map((a) => String((a.payload as Row).text));
+    const of = (n: number) => texts.find((x) => x.includes(`PR #${n} for your unit`)) ?? "";
+    expect(of(7)).toContain("is merge-ready");
+    expect(of(7)).toContain("the PR waits on a person");
+    expect(of(8)).toContain("is merge-ready");
+    expect(of(8)).not.toContain("waits on a person");
+  });
+
   test("a running hold set and lifted still leaves the marked PR unmerged", async () => {
     const s = squad();
     setDoc(s, (d) => ({ ...d, running_hold: { why: "an outside ticket" } }));
