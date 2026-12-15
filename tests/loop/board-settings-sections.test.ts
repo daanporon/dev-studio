@@ -474,8 +474,9 @@ function realLimitRow(key: string) {
 const SOUND = realLimitRow("herdr_sound");
 test("limitsJson: herdr_sound offers on and off", () => expect(SOUND).toMatchObject({ value: "on", allowed: ["on", "off"] }));
 run("the Notifications page shows herdr_sound as a select with on and off", async (p) => {
-  const sel = await until(() => p.$('#settings table.lim select[aria-label="herdr_sound"]'));
+  await until(() => p.all("#settings table.lim tbody tr").length > 0);
+  expect(p.$('#settings table.lim input[aria-label="herdr_sound"]')).toBeNull();
+  const sel = p.$('#settings table.lim select[aria-label="herdr_sound"]');
   expect([...sel.querySelectorAll("option")].map((o: any) => o.textContent)).toEqual(["on", "off"]);
   expect(sel.value).toBe("on");
-  expect(p.$('#settings table.lim input[aria-label="herdr_sound"]')).toBeNull();
 }, { hash: "#settings/notifications", api: { ...NOTIFY_API, limits: [...LIMITS, { ...SOUND, group: "Notifications" }] }, backend: "herdr" });
