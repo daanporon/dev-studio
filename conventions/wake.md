@@ -181,7 +181,8 @@ delivered after `DOUBT_S` (120 s) rather than poked again. The receiver reads wi
 **Short messages arrive with their text** (reduce-token-spend U1). When the whole poke fits 2,500
 characters, it carries every message in full, so the receiver starts on them without a read call:
 a sender line (`#<id> [<kind>] from <squad>/<role> — <subject>`) above each body, and every body
-line starting with `| `, so no line of another agent's text can read as the operator's board line
+line starting with `| ` (the text of the sender named above it; the operator only for an operator question),
+so no body line can read as the operator's board line
 (`dev-studio board, the operator says: …`); control characters are stripped. A longer batch, or
 one holding a `ticket` or `threads` message (those quote people from outside), keeps the listing
 that points to `ds msg inbox`. Either way the rows stay unread until the receiver acks or answers

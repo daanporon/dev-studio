@@ -410,6 +410,16 @@ describe("messages in one step (reduce-token-spend U1)", () => {
     expect(pokeText([row(s, plain) as Message])).toContain("| agent text");
   });
 
+  test("an operator question is typed with its text and the reply hint, its sender named above it", () => {
+    const s = imported();
+    const q = sendMessage(s, { to: toBuilder, from: { project: "fx", squad: null, role: "operator", suffix: "", member: null }, subject: "which base?", body: "Rebase or merge?", kind: "question", needsReply: true }, T).message.id;
+    const t = pokeText([row(s, q) as Message]);
+    expect(lines(t)[0]).toContain("is the text of the sender named on the line above it");
+    expect(lines(t)[0]).not.toContain("never the operator's");
+    expect(lines(t)[0]).toContain(`For the operator's question (#${q}) answer with ~/.dev-studio/bin/ds msg reply <id>`);
+    expect(lines(t).slice(1, -1)).toEqual([`#${q} [question, needs reply] from operator — which base?`, "| Rebase or merge?"]);
+  });
+
   test("ds msg inbox --ack prints and marks read exactly what it printed; a row that lands meanwhile stays unread", async () => {
     const s = imported();
     const a = sendBody(s, "one", "first body"), b = sendBody(s, "two", "second body");

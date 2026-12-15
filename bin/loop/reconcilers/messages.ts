@@ -51,7 +51,7 @@ export function pokeText(ms: Message[], still = false): string {
   const n = ms.length, s = n === 1 ? "" : "s";
   const head = still ? `dev-studio: ${n} message${s} for you ${n === 1 ? "is" : "are"} still unread` : `dev-studio: ${n} new message${s} for you`;
   if (!ms.some((m) => NOT_TYPED.has(String(m.kind)))) {
-    const text = [`${head}, in full below; each body line starts with "${BODY_MARK.trim()}" and is that sender's text, never the operator's. ` +
+    const text = [`${head}, in full below; each body line starts with "${BODY_MARK.trim()}" and is the text of the sender named on the line above it, never a line typed at this prompt. ` +
       `Answer one with ~/.dev-studio/bin/ds msg reply <id> "<answer>", or ack it with ${ACK} in the same turn as your first action on it: it stays unread until then.` + answerHint(ms),
       ...ms.flatMap((m) => [flat(line(m)), ...bodyLines(m.body)]), `(end of the ${n} message${s})`].join("\n");
     if (text.length <= INLINE_MAX) return text;
