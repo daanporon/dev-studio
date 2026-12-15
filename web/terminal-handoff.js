@@ -8,17 +8,7 @@ var dsTermHandoff = (function () {
   var START = "\x1b[200~", END = "\x1b[201~";    // the bracketed-paste markers (xterm's own paste sends the same)
 
   // The text's size in UTF-8 bytes, what the socket would carry.
-  function bytes(s) {
-    var n = 0;
-    for (var i = 0; i < s.length; i++) {
-      var c = s.charCodeAt(i);
-      if (c < 0x80) n += 1;
-      else if (c < 0x800) n += 2;
-      else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) { n += 4; i++; }
-      else n += 3;
-    }
-    return n;
-  }
+  function bytes(s) { return new TextEncoder().encode(s).length; }
   function tooLong(text) { return bytes(String(text)) > MAX_BYTES; }
 
   // Rule 1: every line end (CR LF, LF, CR, U+2028, U+2029) becomes CR, what a terminal sends for Enter; a tab stays;

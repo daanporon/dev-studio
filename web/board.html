@@ -4469,7 +4469,7 @@ function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen
     const onKey = (e) => {
       if (planOpen || chatOpen) return;   // the App's chat is open over this card: its keys are the chat's
       if (startOpen) return;   // and a Start squad dialog's are the dialog's
-      if (e.key === "Enter" && (e.target.tagName === "A" || (e.target.classList && (e.target.classList.contains("md-code-copy") || e.target.classList.contains("md-code-term"))))) return;   // Enter on a focused link opens it; it never sends
+      if (e.key === "Enter" && (e.target.tagName === "A" || (e.target.matches && e.target.matches(".md-code-copy, .md-code-term")))) return;   // Enter on a focused link opens it; it never sends
       if (e.key === "Escape") return onClose();
       if (!n) return;
       // At phone width Enter sends (the key reads "send", enterkeyhint; a phone has no Ctrl+Enter).
