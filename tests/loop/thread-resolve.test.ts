@@ -118,7 +118,7 @@ describe("thread-resolve", () => {
     expect(roundOf(s, r.id)).toMatchObject({ state: "resolved", reply_url: "u/r2" });
   });
 
-  test("a new answer or a new head or a new head leaves the thread open and voids the round", async () => {
+  test("a new answer or a new head leaves the thread open and voids the round", async () => {
     const cases: [string, Parameters<typeof stub>[0], string][] = [
       ["a new Builder reply", { comments: [FINDING, DISPUTE, { url: "u/2", author: ME, body: "Fixed after all.\n<!-- ds:reply fixed -->" }] }, "new answer"],
       ["a new head", { head: "def456" }, "new head"],
