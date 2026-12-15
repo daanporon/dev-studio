@@ -35,7 +35,7 @@ export function finishKey(f: Finish): string {
 
 /** side-loop-host U7 (KTD12): the member's current generation when a finish carrying `gen` is not it, else null.
  *  A member with no generation on its row (a start Orca typed itself) and a finish with none are not checked. */
-export function staleGen(s: Store, f: Finish): string | null {
+export function staleGen(s: Store, f: Pick<Finish, "member" | "gen">): string | null {
   if (!f.gen) return null;
   const m = s.db.query("SELECT gen FROM members WHERE project = ? AND squad = ? AND role = ? AND COALESCE(suffix, '') = ? AND COALESCE(status, '') != 'gone' ORDER BY id DESC")
     .get(f.member.project, f.member.squad, f.member.role, f.member.suffix) as Row | null;
@@ -43,7 +43,7 @@ export function staleGen(s: Store, f: Finish): string | null {
 }
 
 /** The refusal for a finish whose generation is not its member's current one. */
-export const replacedError = (f: Finish): string =>
+export const replacedError = (f: Pick<Finish, "member" | "gen">): string =>
   `you were replaced (generation ${f.gen} is not ${memberName(f.member)}'s current one)`;
 
 /** Write one finish row (and a `finish_recorded` event); the same key again returns the row it wrote, created false.

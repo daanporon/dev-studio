@@ -184,8 +184,8 @@ export async function run(raw: string[]): Promise<number> {
     let genChecked: string | undefined;
     if (member && gen) {
       let stale: string | null = null, read = false;
-      try { const s = open(); try { stale = staleGen(s, { member, unit: UNIT, outcome: "ok", body: "-", gen }); read = true; } finally { s.close(); } } catch { /* no loop.db */ }
-      if (stale) { writeErr(`finish-unit: ${replacedError({ member, unit: UNIT, outcome: "ok", body: "-", gen })}; nothing was filed or sent — stop at your prompt\n`); return 1; }
+      try { const s = open(); try { stale = staleGen(s, { member, gen }); read = true; } finally { s.close(); } } catch { /* no loop.db */ }
+      if (stale) { writeErr(`finish-unit: ${replacedError({ member, gen })}; nothing was filed or sent — stop at your prompt\n`); return 1; }
       if (read) genChecked = gen;
     }
     return dsLoopFront({ label, kind: "finish-unit", subject: topic, id: "", key: `finish-unit:${label || "?"}/${topic}/${UNIT}@${head}${FAILED ? ":failed" : ""}${tag}`, script, argv, wait: la.wait, genChecked });
