@@ -932,7 +932,7 @@ bin/ds config set your-app limits.conf ticket_watch_events assigned,comments,men
 
 `comments` is a comment on a ticket one of your squads works on; `mentions` is a mention of you. Leave out what
 you do not want (`assigned` is the proposals above); on the board, Settings → Board & machine shows
-`ticket_watch_events` as one checkbox per value, at least one of them ticked. Each arrives as a `ticket` message with the author, the
+`ticket_watch_events` as one chip per value, at least one of them pressed. Each arrives as a `ticket` message with the author, the
 ticket and comment links, and the title and text quoted as data:
 
 - **A squad covers the ticket** (a unit carries it, the squad's name is its id, or its framing names it): that
@@ -1110,7 +1110,7 @@ The all-projects board has no switch. `afk_hours` is in Settings → Agents & nu
 **Working hours.** With `afk_working_hours` set (`off` or `<days>@HH:MM-HH:MM`, days as for `briefing_days`, no
 spaces), every project goes AFK by itself at the end of working time and comes back at the next start, on main's
 clock: with `mon-fri@09:00-18:00`, from Tuesday 18:00 until Wednesday 09:00, and from Friday 18:00 until Monday 09:00.
-It is one value for every project. Set it from a shell, or on the board in two places that show the same hours: the **Go AFK outside my working hours** part of the Go AFK popup, and the `afk_working_hours` row in the Host tab of Settings → Agents & nudges (`#settings/host-agents`, with main picked). The form there is a tick box, **From** and **To** times and seven day buttons, with its own **Save hours** button: saving hours never switches AFK, and **Go AFK** never changes the hours; Enter in a time field saves the hours (or does nothing when they are not valid), it never sends Go AFK. Unticking greys the fields out and keeps their values; **Save hours** then sets `off`. No day picked, or a start at or after the end, shows the reason and disables the button; a refusal by the loop shows its reason in the same place. Hours not yet saved stay when the board refreshes and are dropped when the popup closes. The part says which hours are in use, that they are for all projects on the host's clock, and when AFK next comes on; with AFK already on it says the spell keeps its end. With the hours set by the `DS_LIMIT_AFK_WORKING_HOURS` env the form is read-only and says so.
+It is one value for every project. Set it from a shell, or on the board in two places that show the same hours: the **Go AFK outside my working hours** part of the Go AFK popup, and the `afk_working_hours` row in the Host tab of Settings → Agents & nudges (`#settings/host-agents`, with main picked). The form there is a tick box, **From** and **To** times and one chip per weekday (a pressed chip is a working day), with its own **Save hours** button: saving hours never switches AFK, and **Go AFK** never changes the hours; Enter in a time field saves the hours (or does nothing when they are not valid), it never sends Go AFK. Unticking greys the fields out and keeps their values; **Save hours** then sets `off`. No day picked, or a start at or after the end, shows the reason and disables the button; a refusal by the loop shows its reason in the same place. Hours not yet saved stay when the board refreshes and are dropped when the popup closes. In the popup a line above the fields says that a change applies to every project on this host; in Settings the Host tab's own line says it. The part says which hours are in use, that they are for all projects on the host's clock, and when AFK next comes on; with AFK already on it says the spell keeps its end. With the hours set by the `DS_LIMIT_AFK_WORKING_HOURS` env the form is read-only and says so.
 `ds afk <project>`, the `AFK:` line of a tick and the board's AFK line say "outside working hours" for such a spell,
 and `ds afk <project>` adds the hours and when AFK next comes on. What you switch yourself wins:
 
@@ -1426,7 +1426,7 @@ bin/ds config set your-app limits.conf briefing_time 08:30
 A **New morning brief** alert appears under Needs you (**Mark read** dismisses it). Read the brief in the
 board's **Briefs** section, above the Event log. There is one per date, kept in
 `state/<project>/briefings/`. The Studio must be running to write it. Settings (`briefing_time`,
-`briefing_days` as weekday checkboxes on the board, `briefing_merges_lag_min`): [`settings.md`](settings.md#limits-thresholds-the-board-and-loop-use).
+`briefing_days` as weekday chips on the board, `briefing_merges_lag_min`): [`settings.md`](settings.md#limits-thresholds-the-board-and-loop-use).
 
 ## Connect an MCP client
 
@@ -1979,7 +1979,8 @@ facts back up. After running them the Thinker records it with `bin/ds review aud
 ### The weekly card
 
 Set `review_time` (`HH:MM`, host clock; default `off`) and `review_days` (default `mon`) in the
-Self-review row while the switch is on (the days as one checkbox per weekday); the row shows the next slot. A time set after today's slot waits
+Self-review block while the switch is on: the time is a field (Enter saves it), the days are one chip per weekday (press
+the days you want, then **Save**). Each shows where its value comes from, and the block shows the next slot. A time set after today's slot waits
 for the next allowed day. At the slot the board's Needs-you list gets one card:
 
 - **Self-review due**, with the window, the count of new feedback notes and how many of last round's notes
