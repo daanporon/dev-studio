@@ -79,7 +79,7 @@ import { reviewOn, reviewState } from "../loop/squad/self-review.ts";
 import { SCHEDULE_EVENT as REVIEW_SCHEDULE_EVENT, settings as reviewSettings } from "../loop/reconcilers/self-review.ts";
 import { DEFAULT_BACKEND, PROVIDER_SETTINGS, defaultProvider, isBackend } from "../backend/registry.ts";
 import { studioBackend } from "../loop/squad/studio.ts";
-import { hostKeys, hostLine, hostOverride, isHostKey, SELF } from "../lib/host-settings.ts";
+import { hostKeys, hostLine, hostOverride, hostWord, isHostKey, SELF } from "../lib/host-settings.ts";
 import { hostSample as placeSample, hostSeats, seatMemberIds, seatsUsed, sideBrake, sideValue } from "../loop/capacity/place.ts";
 import { SIDE_DEFAULTS } from "../loop/settings/host-settings.ts";
 import { hostLink } from "../loop/squad/host-reach.ts";
@@ -2909,7 +2909,7 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
   out.needs_count += heldRows.length;
   const header = headerSummary(db, label, squads, out.needs_you, loop);
   const afk = afkView(db, label);
-  return { ...out, ...(afk ? { afk } : {}), ...(away.length ? { away } : {}), doctor, ...(update ? { update } : {}), ...(disk.length ? { disk } : {}), feedback: feedbackSummary(db, label), accounts_summary: accountsSummary(db, label, accts), header, flow: { ...flowFor(db, labels, squads), brake: header.brake ?? null }, ...(machine ? { machine, as_of: { ...out.as_of, machine: machine.observed_at } } : {}) };
+  return { ...out, ...(afk ? { afk } : {}), ...(away.length ? { away } : {}), doctor, ...(update ? { update } : {}), ...(disk.length ? { disk } : {}), feedback: feedbackSummary(db, label), terminal: hostWord(db?.s.db ?? null, "web_terminal") === "tailscale", accounts_summary: accountsSummary(db, label, accts), header, flow: { ...flowFor(db, labels, squads), brake: header.brake ?? null }, ...(machine ? { machine, as_of: { ...out.as_of, machine: machine.observed_at } } : {}) };
 }
 
 // A project board's AFK switch (afk-switch): none on the all-projects board, or on a loop.db an older loop has not migrated.
@@ -3331,7 +3331,7 @@ export const LIMIT_GROUPS: { name: string; slug: string; keys?: string[]; prefix
   { name: "Agents & nudges", slug: "agents", keys: ["quiet_nudge_min", "empty_turn_min", "long_step_min", "max_builders", "max_light_builders", "light_lane_cpu_h", "focus_squad", "afk_hours", "unblock_first", "seats", "builder_host_brake", "worktree_provider", "restart_rss_gb", "crash_window_min", "unit_token_x", "unit_spend_max", "unit_spend_stop_x", "stale_min", "prompt_wait_min", "rest_min", "gone_min", "stale_lead_min", "stale_alert_min", "chat_quiet_s", "chat_queue_min", "chat_files_keep_d", "msg_chase_min", "msg_reply_alert_min", "debrief", "archive_debrief_min", "reopen_idle_min", "notes_cap"] },
   { name: "PRs & merging", slug: "prs", keys: ["expected_checks", "auto_merge", "base_update", "github_budget_share", "pr_stale_min", "stale_repoke_min", "required_wait_min", "red_repoke_min", "merge_ready_repoke_min", "thinker_threads", "thinker_rule_min"] },
   { name: "Review", slug: "review", prefixes: ["review_"] },
-  { name: "Board & machine", slug: "board", keys: ["link_listen", "board_https", "host_grace_min", "ticket_url", "ticket_required", "tracker", "tracker_assignee", "ticket_watch", "ticket_watch_events", "update_run_max_min", "board_stale_ticks", "flow_stuck_floor_min", "flow_quiet_min", "needs_grace_min", "refusal_needs_min", "loop_stall_banner_n", "loop_stall_banner_min", "tick_alarm_ms", "tick_alarm_windows", "expose_down_min", "expose_stop_s", "expose_warn_min"], prefixes: ["machine_", "link_"] },
+  { name: "Board & machine", slug: "board", keys: ["link_listen", "board_https", "web_terminal", "host_grace_min", "ticket_url", "ticket_required", "tracker", "tracker_assignee", "ticket_watch", "ticket_watch_events", "update_run_max_min", "board_stale_ticks", "flow_stuck_floor_min", "flow_quiet_min", "needs_grace_min", "refusal_needs_min", "loop_stall_banner_n", "loop_stall_banner_min", "tick_alarm_ms", "tick_alarm_windows", "expose_down_min", "expose_stop_s", "expose_warn_min"], prefixes: ["machine_", "link_"] },
   { name: "Morning brief", slug: "brief", prefixes: ["briefing_"] },
   { name: "Host tidy", slug: "tidy", keys: ["host_tidy"], prefixes: ["cleanup_", "disk_"] },
   { name: "Notifications", slug: "notifications", keys: ["herdr_sound"] },
@@ -3382,7 +3382,7 @@ function multiChoice(key: string, value: string) {
 // through `ds config import` (docs/settings.md), never from a web form. `reset` of an override stays allowed.
 export const FILE_ONLY_LIMITS = new Set(["cleanup_tmp_globs", "cleanup_trim_globs", "cleanup_on_close", "disk_watch_paths", "feedback_repo"]);
 // The values a key's picker offers; null = free text.
-const allowedValues = (key: string): string[] | null => key === "review_block_severity" || key === "review_block_severity_risky" ? ["P0", "P1", "P2", "P3"] : key === "compact_mode_studio" ? ["compact", "off"] : key === "studio_move" ? ["auto", "ask", "off"] : key === "link_listen" ? ["auto", "on", "off"] : key === "board_https" ? ["off", "tailscale"] : key.startsWith("compact_mode_") ? ["compact", "clear", "off"] : key === "host_tidy" ? ["report", "apply"] : key === "builder_host_brake" || key === "feedback" || key === "self_review" || key === "ticket_required" ? ["off", "on"] : key === "unblock_first" || key === "debrief" || key === "thinker_threads" ? ["on", "off"] : key === "worktree_provider" ? [...PROVIDER_SETTINGS] : key === "tracker" ? ["none", "linear"] : null;
+const allowedValues = (key: string): string[] | null => key === "review_block_severity" || key === "review_block_severity_risky" ? ["P0", "P1", "P2", "P3"] : key === "compact_mode_studio" ? ["compact", "off"] : key === "studio_move" ? ["auto", "ask", "off"] : key === "link_listen" ? ["auto", "on", "off"] : key === "board_https" || key === "web_terminal" ? ["off", "tailscale"] : key.startsWith("compact_mode_") ? ["compact", "clear", "off"] : key === "host_tidy" ? ["report", "apply"] : key === "builder_host_brake" || key === "feedback" || key === "self_review" || key === "ticket_required" ? ["off", "on"] : key === "unblock_first" || key === "debrief" || key === "thinker_threads" ? ["on", "off"] : key === "worktree_provider" ? [...PROVIDER_SETTINGS] : key === "tracker" ? ["none", "linear"] : null;
 export function limitsJson(project: string, root = stateRoot()) {
   return withDb((db) => {
     const limits = db.all("SELECT key, value, comment FROM config WHERE project = '' AND file = 'limits.conf' ORDER BY rowid").map((d) => {
@@ -3424,7 +3424,7 @@ function hostKeyRows(db: Db, host: string, reported: Record<string, string>) {
     const value = own === undefined ? here : first(own);
     const source = own !== undefined ? "env" : !value ? "unset" : line.source === "host" ? "override" : line.source ?? "default";
     return { key, value, source, env, override: hostOverride(db.s.db, host, key), main_reads: own !== undefined && here !== value ? here || "-" : null,
-      comment: comments.get(key) ?? "", allowed: allowedValues(key), fileOnly };
+      comment: comments.get(key) ?? "", allowed: allowedValues(key), fileOnly, hint: key === "web_terminal" ? `on only from a shell (the board can turn it off): ds host set ${host} web_terminal tailscale` : null };
   });
 }
 
