@@ -3,6 +3,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { settingsPage } from "./board-settings-dom";
 import { mount, until } from "./board-mount";
 
 const empty = JSON.parse(readFileSync(join(import.meta.dir, "../fixtures/board-empty.json"), "utf8"));
@@ -235,13 +236,17 @@ test("hours: the part shows the hours in use, who they are for and when AFK next
   expect(t.$("#afk .afk-hours-tick").checked).toBe(true);
   expect(t.$("#afk .afk-hours-from").value).toBe("09:00");
   expect(t.$("#afk .afk-hours-to").value).toBe("18:00");
-  expect([...t.doc.querySelectorAll("#afk .afk-hours-day")].map((b: any) => b.getAttribute("aria-pressed"))).toEqual(["true", "true", "true", "true", "true", "false", "false"]);
+  expect([...t.doc.querySelectorAll("#afk .afk-hours-days.set-chips .chip")].map((b: any) => b.getAttribute("aria-pressed"))).toEqual(["true", "true", "true", "true", "true", "false", "false"]);
   const say = t.$("#afk .afk-hours-say").textContent;
   expect(say).toContain("mon-fri@09:00-18:00");
   expect(say).toContain("all projects");
   expect(say).toContain("host's clock");
   expect(say).toContain("AFK next comes on");
   expect(t.$("#afk .afk-hours-save").disabled).toBe(true);   // nothing changed yet
+  // One line above the form's fields says how far a change reaches.
+  const warn = [...t.doc.querySelectorAll("#afk .scope-warn")] as any[];
+  expect(warn.map((w) => w.textContent)).toEqual(["A change here applies to every project on main"]);
+  expect(warn[0].compareDocumentPosition(t.$("#afk .afk-hours-tick")) & 4).toBe(4);
   await t.click("#afk .btn.pri");
   expect(t.posts.map((p: any) => p[0])).toEqual(["api/afk"]);
   expect(t.r.errors).toEqual([]);
@@ -251,8 +256,8 @@ test("hours: Save hours posts the key to api/host and never touches AFK; the pop
   const t = await rig(hrs("mon-fri@09:00-18:00"));
   await t.click(".afk-btn");
   await typeIn(t, "#afk .afk-hours-to", "17:30");
-  await t.click("#afk .afk-hours-day:nth-child(6)");   // Sat on
-  expect(t.$("#afk .afk-hours-day:nth-child(6)").getAttribute("aria-pressed")).toBe("true");
+  await t.click("#afk .afk-hours-days .chip:nth-child(6)");   // Sat on
+  expect(t.$("#afk .afk-hours-days .chip:nth-child(6)").getAttribute("aria-pressed")).toBe("true");
   await t.click("#afk .afk-hours-save");
   expect(t.posts).toEqual([hostBody("mon,tue,wed,thu,fri,sat@09:00-17:30")]);
   expect(t.$("#afk")).not.toBeNull();
@@ -280,10 +285,10 @@ test("hours: Enter in a time field saves the hours when valid, does nothing when
 test("hours: no day picked is refused in the part; unticking greys the fields, keeps them, and saves off", async () => {
   const t = await rig(hrs("mon-fri@09:00-18:00"));
   await t.click(".afk-btn");
-  for (const n of [1, 2, 3, 4, 5]) await t.click(`#afk .afk-hours-day:nth-child(${n})`);
+  for (const n of [1, 2, 3, 4, 5]) await t.click(`#afk .afk-hours-days .chip:nth-child(${n})`);
   expect(t.$("#afk .afk-hours-problem").textContent).toContain("at least one day");
   expect(t.$("#afk .afk-hours-save").disabled).toBe(true);
-  await t.click("#afk .afk-hours-day:nth-child(1)");
+  await t.click("#afk .afk-hours-days .chip:nth-child(1)");
   await t.click("#afk .afk-hours-tick");
   expect(t.$("#afk .afk-hours-from").disabled).toBe(true);
   expect(t.$("#afk .afk-hours-from").value).toBe("09:00");
@@ -308,7 +313,7 @@ test("hours: set by env is read-only and says so; with AFK already on it says th
   const t = await rig(hrs("mon-fri@09:00-18:00", { env: "DS_LIMIT_AFK_WORKING_HOURS" }));
   await t.click(".afk-btn");
   expect(t.$("#afk .afk-hours-tick").disabled).toBe(true);
-  expect(t.$("#afk .afk-hours-day").disabled).toBe(true);
+  expect(t.$("#afk .afk-hours-days .chip").disabled).toBe(true);
   expect(t.$("#afk .afk-hours-save").disabled).toBe(true);
   expect(t.$("#afk .afk-hours-say").textContent).toContain("DS_LIMIT_AFK_WORKING_HOURS");
   const on = await rig({ on: true, since: now - 60, until: now + 3600, note: "", others: 0, schedule: false, hours: { value: "mon-fri@09:00-18:00", env: null, bad: null, next: now + 3600 } });
@@ -325,4 +330,16 @@ test("hours: edits not saved survive a board refresh and are dropped when the po
   await t.click("#afk .mclose");
   await t.click(".afk-btn");
   expect(t.$("#afk .afk-hours-from").value).toBe("09:00");
+});
+
+// ---- the same form on the Host tab of Agents & nudges ----
+test("hours: the Host tab draws the same day chips and says once, outside the form, how far a change reaches", async () => {
+  const limits = { limits: [{ group: "Agents & nudges", key: "afk_working_hours", comment: "[host] working hours", value: "off", source: "default", env: "", host: true }], groups: ["Agents & nudges"], group_slugs: { "Agents & nudges": "agents" } };
+  const hosts = { hosts: [{ name: "local", main: true, keys: [{ key: "afk_working_hours", value: "mon-fri@09:00-18:00", source: "default", env: "", override: null, comment: "working hours" }] }], pending: [], join: { command: null, note: null, hint: null } };
+  const p = await settingsPage({ hash: "#settings/host-agents", limits, fixtures: { "api/hosts": hosts } });
+  await until(() => p.$("#settings .afk-hours .set-chips .chip"));
+  expect(p.doc.querySelectorAll("#settings .afk-hours .set-chips .chip").length).toBe(7);
+  expect(p.doc.querySelectorAll("#settings .scope-warn").length).toBe(1);
+  expect(p.doc.querySelector("#settings .afk-hours .scope-warn")).toBeNull();
+  expect(p.r.errors).toEqual([]);
 });
