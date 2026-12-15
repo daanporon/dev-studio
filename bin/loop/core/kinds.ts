@@ -260,6 +260,7 @@ export const FACTS = {
   host_drain_set: obj({ name: str, drain: num, by: str }),
   host_returned: obj({ name: str, fenced_at: num }),
   host_reported_fence: obj({ name: str, fenced_at: num }),
+  host_fence_report_ignored: obj({ name: str, fenced_at: num, cleared_at: num }),
   limit_cleared: ep,
   limit_expired: ep,
   limit_wait: ep,

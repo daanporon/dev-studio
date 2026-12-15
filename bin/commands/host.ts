@@ -104,6 +104,9 @@ function hostKeysVerb(verb: "set" | "rm" | "show", pos: string[], seats: boolean
     if (verb === "show") {
       if (!knownHost(s, host)) { console.error(`ds host: no host '${host}' (main is local)`); return 1; }
       const rows = hostShow(s, host);
+      // The fence is a state of the host row, not a setting: shown as one more line (the time, `-` when not fenced).
+      const fenced = s.get("hosts", { name: host })?.fenced_at;
+      rows.push({ host, key: "fenced_at", value: fenced ? String(fenced) : null, source: null, env: "" });
       if (flag.has("json")) { print(rows); return 0; }
       for (const r of rows) console.log(`${r.key.padEnd(24)} ${(r.value ?? "-").padEnd(16)} ${r.source === "env" ? `env (${r.env})` : r.source ?? "unset"}`);
       return 0;
