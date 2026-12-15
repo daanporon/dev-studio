@@ -94,12 +94,12 @@ export async function doctorStep(say: (line: string) => void, o: { wait: number;
   try {
     s = open();
     const down = loopDown(s);
-    if (down) { say("doctor: no answer yet, run ds doctor"); return; }
+    if (down) { say("doctor: the host check has not answered yet (normal while the loop starts); run ds doctor in a minute"); return; }
     const r = await askDoctor(s, o.wait, o.host);
-    if ("error" in r) { say("doctor: no answer yet, run ds doctor"); return; }
+    if ("error" in r) { say("doctor: the host check has not answered yet (normal while the loop starts); run ds doctor in a minute"); return; }
     for (const l of render(r.hosts, { color: useColor() }).split("\n")) say(l);
     if (r.hosts.some((h) => h.checks.some((c) => c.status === "fail"))) say(o.closing);
-  } catch { say("doctor: no answer yet, run ds doctor"); } finally { try { s?.close(); } catch { /* closed */ } }
+  } catch { say("doctor: the host check has not answered yet (normal while the loop starts); run ds doctor in a minute"); } finally { try { s?.close(); } catch { /* closed */ } }
 }
 
 export async function run(args: string[]): Promise<number> {
