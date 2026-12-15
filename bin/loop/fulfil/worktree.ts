@@ -172,9 +172,10 @@ function recordFile(root: string, project: string, topic: string, wt: string): s
   return null;
 }
 
-async function dropRecord(x: Exec, project: string, topic: string, wt: string): Promise<void> {
+async function dropRecord(x: Exec, project: string, topic: string, wt: string): Promise<boolean> {
   const state = recordFile(x.store.root, project, topic, wt);
-  if (state) await spawn([join(ROOT, "bin", "role", "squad-state.sh"), state, "drop-leftover", wt], { DS_STATE_ROOT: x.store.root }, 30_000);
+  if (!state) return true;
+  return (await spawn([join(ROOT, "bin", "role", "squad-state.sh"), state, "drop-leftover", wt], { DS_STATE_ROOT: x.store.root }, 30_000)).code === 0;
 }
 
 // The squad's row keeps a gone folder's record until the state file lost it (lifecycle.ts leftoverStep); then it goes too.
@@ -252,8 +253,7 @@ async function remove(a: Action, x: Exec, p: P): Promise<Result> {
   // The reconciler saw the folder gone: only the state file still names it.
   if (p.gone && !existsSync(path)) {
     forget(x, a.project!, wt);
-    await dropRecord(x, a.project, p.topic!, wt);
-    dropRowRecord(x.store, a.project!, p.topic!, wt);
+    if (await dropRecord(x, a.project, p.topic!, wt)) dropRowRecord(x.store, a.project!, p.topic!, wt);
     return { done: true, result: "dropped: folder gone" };
   }
   // The live rule compares with the default branch; an archived squad's tree needs no fetch.
