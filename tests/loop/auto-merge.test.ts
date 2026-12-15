@@ -799,9 +799,12 @@ describe("a run started after the merge action", () => {
       { squad: "lc", episode_key: a.episode, state: "dropped", result: r.dropped, source: "loop", started_at: T, observed_at: T + 1, ended_at: T + 1 });
     // not read again since the drop: the run may still go, so nothing is sent
     expect(merges(await l.tick(T + 30))).toEqual([]);
+    // and a run that goes on past two merge_ready_nudge_min gaps is a wait, not a merge the loop never started
+    const late = T + 31 * 60;
+    expect((await l.tick(late)).filter((x) => String((x.payload as Row)?.title) === "Merge-ready PR left open")).toEqual([]);
     // read again (the run ended green: the observer reads the PR ready): the next round
-    pr(s, 7, { observed_at: T + 60 });
-    expect(merges(await l.tick(T + 61)).map((x) => x.episode)).toEqual([`${a.episode}#r2`]);
+    pr(s, 7, { observed_at: late + 60 });
+    expect(merges(await l.tick(late + 61)).map((x) => x.episode)).toEqual([`${a.episode}#r2`]);
     setBranchRuns(async () => [run("completed", "success")]);
     expect(await exec({ ...a, episode: `${a.episode}#r2` }, T + 62)).toMatchObject({ done: true });
     expect(ghLog()).toContain("pr merge 7 --repo o/r --auto --squash --match-head-commit aaa");

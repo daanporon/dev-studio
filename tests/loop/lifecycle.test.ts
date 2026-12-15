@@ -17,6 +17,7 @@ import { open as askOpen, answer } from "../../bin/loop/messages/questions.ts";
 import { queue } from "../../bin/loop/capacity/slot.ts";
 import { readyLine } from "../../bin/loop/reconcilers/ready.ts";
 import lifecycle from "../../bin/loop/reconcilers/lifecycle.ts";
+import mergeDisarm from "../../bin/loop/fulfil/merge-disarm.ts";
 import { run as retestCmd } from "../../bin/commands/retest.ts";
 import { fakeGithub, fromFixture } from "../../bin/loop/fakes/github.ts";
 import { githubObserver, type BranchRun } from "../../bin/loop/observers/github.ts";
@@ -2007,7 +2008,14 @@ describe("a run on the branch holds merge-ready", () => {
     worker(s, LEAD, "idle"); finish(s, "u1", HEAD);
     o.read({ runs: [wr(200, "in_progress")], armed: true });
     const got = [...await o.tick(T), ...await o.tick(T + 1)];
-    expect(got.filter((a) => a.kind === "merge-disarm").map((a) => a.episode)).toEqual([`merge-disarm:${NWO}#7|${HEAD}`]);
+    const disarm = got.filter((a) => a.kind === "merge-disarm");
+    expect(disarm.map((a) => a.episode)).toEqual([`merge-disarm:${NWO}#7|${HEAD}`]);
+    // the disarm holds while the run goes, with no approval behind it; once the run ended green it is stale
+    expect(mergeDisarm.stale!(disarm[0], { store: s, now: T + 2 } as never)).toBe(false);
+    o.read({ runs: [wr(200, "completed", "success")], armed: true });
+    await o.tick(T + 60); await o.tick(T + 61);
+    expect(row(s).verdict).toBe("ready");
+    expect(mergeDisarm.stale!(disarm[0], { store: s, now: T + 62 } as never)).toBe(true);
   });
 
   test("the ready pokes say required checks green and name a failed check that is not required", async () => {
