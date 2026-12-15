@@ -372,8 +372,19 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   // ☰ on an open section: the drawer over the page; and the dim closes it again.
   // One group's page, and a search with an edited value (settings-screen-layout-redesign U2): the Save bar is up.
   { name: "settings-group", strict: true, open: openSection("PRs & merging") },
-  // The longest titles, with the Project and Host tabs.
-  { name: "settings-group-agents", strict: true, open: openSection("Agents & nudges") },
+  // The longest titles and the longest category: its sub-headings stay on screen and the page scrolls to the last one.
+  { name: "settings-group-agents", strict: true, open: async (p) => (await openSection("Agents & nudges")(p)) && p.evaluate(() => {
+    const subs = [...document.querySelectorAll("#settings .srows-sub")] as HTMLElement[];
+    const fits = (e: Element) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.right <= innerWidth + 1; };
+    if (subs.length < 3 || !subs.every(fits)) return false;
+    const last = subs[subs.length - 1];
+    last.scrollIntoView();
+    const r = last.getBoundingClientRect(), ok = r.top >= 0 && r.bottom <= innerHeight;
+    subs[0].scrollIntoView({ block: "end" });
+    return ok;
+  }) },
+  // The Notifications page: the switch and herdr_sound as rows.
+  { name: "settings-notifications", strict: true, open: async (p) => (await openSection("Notifications")(p)) && (await p.waitForSelector('#settings .srow[data-key="herdr_sound"]', { timeout: 5000 }).then(() => true, () => false)) && (await p.locator("#set-notify").count()) === 1 },
   // The Host tab of Agents & nudges: the line that names main, and main's working hours as a full-width row.
   { name: "settings-host-agents", strict: true, open: async (p) => (await openSection("Agents & nudges")(p)) && (await click(p, "#settings .pane-tab", /^Host/)) },
   // An overridden row: its status line (override, who changed it, undo and reset) under the field, at every width.
@@ -413,6 +424,12 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
     else await field.fill("squash");
     await p.waitForTimeout(300);
     return (await p.locator("#settings .set-bar").count()) > 0;
+  } },
+  // A search by a setting's readable title, across sub-headings.
+  { name: "settings-search-title", strict: true, open: async (p) => {
+    if (!(await openSection("General")(p))) return false;
+    await p.locator('#settings input[aria-label="Search settings"]').fill("max builders");
+    return p.waitForSelector('#settings .set-results .srows-sub + .srows .srow[data-key="max_builders"]', { timeout: 5000 }).then(() => true, () => false);
   } },
   // The Self-review row with its switch on: the review_days checkboxes inside the row, each box beside its day.
   { name: "settings-self-review", strict: true, open: async (p) => {
