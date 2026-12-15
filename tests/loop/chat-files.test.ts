@@ -5,7 +5,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CHAT_FILE_NAME, FILES_MARK, IMAGES_MARK, TEXT_EXTS, chatFileDir, chatFileGone, chatFileKind, chatFilePath, chatFileShown, chatFileUrl, storedChatName } from "../../bin/loop/chat/files.ts";
+import { CHAT_FILE_NAME, FILES_MARK, IMAGES_MARK, KIND_MAX, TEXT_EXTS, chatFileDir, chatFileGone, chatFileKind, chatFilePath, chatFileShown, chatFileUrl, storedChatName } from "../../bin/loop/chat/files.ts";
 import { chatJson } from "../../bin/board/board-data.ts";
 import { open, type Store } from "../../bin/loop/core/store.ts";
 
@@ -16,7 +16,7 @@ afterEach(() => {
 });
 
 test("the rule is the plan's directional regex: a stem only before a text or PDF extension", () => {
-  const named = [...TEXT_EXTS, "pdf"].join("|");
+  const named = [...TEXT_EXTS, "pdf", "gz", "tgz", "tar", "zip"].join("|");
   expect(CHAT_FILE_NAME.source).toBe(`^[0-9a-f]{16}(?:-[A-Za-z0-9][A-Za-z0-9._-]{0,47}(?=\\.(?:${named})$))?\\.(png|jpg|webp|gif|${named})$`);
   expect(IMAGES_MARK).toBe("[images attached; open each with your file-reading tool: ");
   expect(FILES_MARK).toBe("[files attached; read each with your file-reading tool: ");
@@ -26,9 +26,17 @@ test("chatFileKind names each kind and refuses a stem on an image, an SVG, an em
   const h = "0123456789abcdef";
   expect([`${h}.png`, `${h}.jpg`, `${h}.md`, `${h}-spec.md`, `${h}-v1.2-spec.md`, `${h}.pdf`, `${h}-My-Spec-v2.pdf`, `${h}-x.json`].map(chatFileKind))
     .toEqual(["image", "image", "text", "text", "text", "pdf", "pdf", "text"]);
-  for (const bad of [`${h}-a.png`, `${h}.svg`, `${h}-.md`, `${h}--a.md`, `${h}-_a.md`, `${h}-a b.md`, `${h}-a/b.md`, `${h}-${"a".repeat(49)}.md`, `${h}.MD`, `${h}.docx`, `${h}.zip`])
+  for (const bad of [`${h}-a.png`, `${h}.svg`, `${h}-.md`, `${h}--a.md`, `${h}-_a.md`, `${h}-a b.md`, `${h}-a/b.md`, `${h}-${"a".repeat(49)}.md`, `${h}.MD`, `${h}.docx`])
     expect([bad, chatFileKind(bad)]).toEqual([bad, null]);
   expect(chatFileKind(`${h}-${"a".repeat(48)}.md`)).toBe("text");
+});
+
+test("an archive name passes the rule with kind archive, and its shown name keeps the whole file name", () => {
+  const h = "0123456789abcdef";
+  for (const n of [`${h}-logs.tar.gz`, `${h}-a.zip`, `${h}-x.tgz`, `${h}-x.tar`, `${h}.zip`]) expect([n, chatFileKind(n)]).toEqual([n, "archive"]);
+  expect(chatFileShown(`${h}-logs.tar.gz`)).toBe("logs.tar.gz");
+  expect(storedChatName(h, "gz", "logs.tar.gz")).toBe(`${h}-logs.tar.gz`);
+  expect(KIND_MAX.archive).toBe(10 * 1024 * 1024);
 });
 
 test("storedChatName cleans the stem and never builds a name the rule refuses", () => {

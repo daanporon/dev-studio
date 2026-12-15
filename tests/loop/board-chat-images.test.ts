@@ -140,10 +140,38 @@ test("a text paste is left alone; an unlisted file uploads as text and a server 
     await t.drop(t.file("build.out", "", 20));
     expect(t.uploads.map((u) => [u.type, u.url.split("&name=")[1]])).toEqual([["text/plain", "build.out"]]);
     expect(t.thumbs().length).toBe(1);
-    t.refuse("a.zip: not a text file (it holds a NUL byte)");
-    await t.drop(t.file("a.zip", "application/zip"));
+    t.refuse("blob.bin: not a text file (it holds a NUL byte)");
+    await t.drop(t.file("blob.bin", "application/octet-stream"));
     expect(t.uploads.length).toBe(2);
-    expect(t.doc.querySelector(".chat-th.bad").textContent).toContain("a.zip: not a text file");
+    expect(t.doc.querySelector(".chat-th.bad").textContent).toContain("blob.bin: not a text file");
+  } finally { t.close(); }
+});
+
+test("a .tar.gz uploads as an archive and its chip is a 📦 download link; a server refusal shows on the chip", async () => {
+  const t = await open();
+  try {
+    await t.pick(t.file("logs.tar.gz", "application/gzip", 20));
+    expect(t.uploads.map((u) => [u.type, u.url.split("&name=")[1]])).toEqual([["application/octet-stream", "logs.tar.gz"]]);
+    const chip = t.doc.querySelector(".chat-th .chat-file");
+    expect(chip.textContent).toContain("📦");
+    expect(chip.hasAttribute("download")).toBe(true);
+    expect(chip.getAttribute("target")).toBeNull();
+    t.refuse("fake.tgz: not an archive (no gzip header)");
+    await t.drop(t.file("fake.tgz", "application/gzip"));
+    expect(t.doc.querySelector(".chat-th.bad").textContent).toContain("fake.tgz: not an archive");
+  } finally { t.close(); }
+});
+
+test("a .docx is refused by name with no upload; a binary with an unlisted name over the text cap says what is accepted", async () => {
+  const t = await open();
+  try {
+    await t.pick(t.file("a.docx", "", 20), t.file("blob.bin", "", 11 * MIB), t.file("big.log", "", 11 * MIB), t.file("big.tar.gz", "", 11 * MIB));
+    expect(t.uploads.length).toBe(0);
+    const foot = t.doc.querySelector(".qfoot").textContent;
+    expect(foot).toContain("a.docx: only pictures, text files, PDFs and archives");
+    expect(foot).toContain("blob.bin: only pictures, text files, PDFs and archives (a text file is at most 10 MiB)");
+    expect(foot).toContain("big.log: a text file is at most 10 MiB");
+    expect(foot).toContain("big.tar.gz: an archive is at most 10 MiB");
   } finally { t.close(); }
 });
 
@@ -225,8 +253,8 @@ const MIB = 1024 * 1024;
 
 test("a text file or PDF over its cap is refused by name and limit with no upload; one at the cap goes up", async () => {
   // The page's caps are those of files.ts.
-  const caps = /const FILE_MAX = \{ text: ([\d *]+), pdf: ([\d *]+) \};/.exec(readFileSync(join(root, "web/board.html"), "utf8"))!;
-  expect(caps.slice(1).map((s) => s.split("*").reduce((a, b) => a * Number(b), 1))).toEqual([KIND_MAX.text, KIND_MAX.pdf]);
+  const caps = /const FILE_MAX = \{ text: ([\d *]+), pdf: ([\d *]+), archive: ([\d *]+) \};/.exec(readFileSync(join(root, "web/board.html"), "utf8"))!;
+  expect(caps.slice(1).map((s) => s.split("*").reduce((a, b) => a * Number(b), 1))).toEqual([KIND_MAX.text, KIND_MAX.pdf, KIND_MAX.archive]);
   const t = await open();
   try {
     await t.pick(t.file("big.pdf", "application/pdf", 11 * MIB), t.file("big.txt", "text/plain", 11 * MIB), t.file("fits.pdf", "application/pdf", 9 * MIB));
