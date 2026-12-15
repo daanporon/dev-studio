@@ -4,7 +4,9 @@ AFK means the operator is not at the keyboard and wants work to go through witho
 
 The operator switches AFK on per project (`ds afk <project> on`, `/ds-afk`, the board; `docs/USAGE.md`, "Say you are
 away"), or on every project at once (`ds afk all on`, the board's All projects), which still gives each project its own spell. While it is on, every Lead's and Thinker's `watch.sh` tick prints one line:
-`AFK: the operator is away until <when> — note: <their note>`. The note is shown word for word.
+`AFK: the operator is away until <when> — note: <their note>`. The note is shown word for word. With the host's
+working hours set (`afk_working_hours`), AFK also comes on by itself at the end of working time; that line then reads
+`AFK: the operator is away until <next start> (outside working hours)`, and the rules below are the same.
 
 While AFK is on, a squad does not stop at every question. The Thinker rates each question it would ask and decides
 the low and medium ones itself; only a high one waits for the operator. `lfg` squads already decide for themselves:

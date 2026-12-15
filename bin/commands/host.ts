@@ -14,6 +14,8 @@ import { readSideConfig } from "../lib/loop-unit.ts";
 import { liveOn } from "../loop/squad/host-requeue.ts";
 import { accept, ensureMainKey, hostLine, listHosts, reject, remove, setDrain, linkListenHint } from "../link/host-keys.ts";
 import { HostSettingsError, hostShow, knownHost, rmHostKey, setHostKey } from "../loop/settings/host-settings.ts";
+import { HOURS_KEY } from "../loop/squad/afk-hours.ts";
+import { squadRoleHere } from "./afk.ts";
 
 export const help = "list [--all] [--json] | key | accept <name> [--seats N] | reject <name> | remove <name> | drain <name> | undrain <name> | set <host> <key> <value> | rm <host> <key> | show <host> [--json] — side hosts that run worker seats (hosts rows) and each host's machine keys";
 
@@ -111,6 +113,9 @@ function hostKeysVerb(verb: "set" | "rm" | "show", pos: string[], seats: boolean
       for (const r of rows) console.log(`${r.key.padEnd(24)} ${(r.value ?? "-").padEnd(16)} ${r.source === "env" ? `env (${r.env})` : r.source ?? "unset"}`);
       return 0;
     }
+    // automatic-afk-working-hours: the working hours switch AFK, and AFK is the operator's (ds afk): a squad role may not set them.
+    const role = key === HOURS_KEY ? squadRoleHere(s) : "";
+    if (role) { console.error(`ds host: refused — ${role} is a squad role; only the operator or the Studio sets ${HOURS_KEY}`); return 2; }
     const by = process.env.DS_WHO || "ds";
     const changes = verb === "set" ? setHostKey(s, host, key, pos.slice(3).join(" "), by) : rmHostKey(s, host, key, by);
     if (!changes.length) { console.log(`${host} ${key}: no change`); return 0; }

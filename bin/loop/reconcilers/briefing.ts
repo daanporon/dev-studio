@@ -101,7 +101,7 @@ export function scheduleFrom(store: Store, label: string, now: number, { time, d
 }
 
 // Local-clock slot of the day `d` falls on, built from components so a DST change keeps the wall-clock time.
-const slotOf = (d: Date, mins: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), Math.floor(mins / 60), mins % 60).getTime() / 1000;
+export const slotOf = (d: Date, mins: number): number => new Date(d.getFullYear(), d.getMonth(), d.getDate(), Math.floor(mins / 60), mins % 60).getTime() / 1000;
 // The one send rule for a slot: it has come, and the schedule in effect took effect at or before it.
 const slotOpen = (now: number, slot: number, from: number) => now >= slot && from <= slot;
 
