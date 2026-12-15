@@ -7,7 +7,8 @@
 // refused on its next call and its read_only applies at once; no token is needed, the process runs as the operator.
 import { createInterface } from "node:readline";
 import { existsSync } from "node:fs";
-import { dbPath, now, open, stateRoot } from "../loop/core/store.ts";
+import { dbPath, now, open, stateRoot, type Store } from "../loop/core/store.ts";
+import { squadRoleHere } from "./afk.ts";
 import { parse, print } from "../loop/core/cli.ts";
 import { addClient, clientByName, listClients, nameProblem, removeClient, rotateClient, touch, type Client } from "../mcp/clients.ts";
 import { PARSE_ERROR, errorReply, handle, type Reply } from "../mcp/protocol.ts";
@@ -53,6 +54,7 @@ export async function run(args: string[]): Promise<number> {
   const name = pos[1];
   const s = open();
   try {
+    if (verb !== "remove" && refused(s, `client ${verb}`)) return 1;
     if (verb === "remove") {
       const r = removeClient(s, name, { by });
       if (!r.ok) { console.error(`ds mcp: ${r.why}`); return 1; }
@@ -70,6 +72,15 @@ export async function run(args: string[]): Promise<number> {
 
 // --- the stdio server ---------------------------------------------------------------------------------------
 /** Not on the list (or removed): the JSON-RPC error a request gets. */
+// feedback-fixes-plan U1: an MCP client answers for the operator (an Approve on the loop's PR question releases a unit
+// marked for a person's approval), so a squad role neither serves one nor adds or rotates a client's token. The
+// operator and the Studio still may (afk.ts squadRoleHere).
+function refused(s: Store, what: string): boolean {
+  const role = squadRoleHere(s);
+  if (role) console.error(`ds mcp: ${what} refused — ${role} is a squad role; an MCP client is the operator's, never a squad role's`);
+  return !!role;
+}
+
 export const NOT_LISTED = -32001;
 
 type Who = { name: string; read_only: boolean } | null;
@@ -93,6 +104,10 @@ async function serve(args: string[]): Promise<number> {
   const bad = nameProblem(name);
   if (bad) return usage(bad);
   const root = stateRoot();
+  if (existsSync(dbPath(root))) {
+    const s = open(root);
+    try { if (refused(s, "--client")) return 1; } finally { s.close(); }
+  }
   const listed = (() => { try { return lookUp(name, root); } catch (e) { console.error(`ds mcp: loop.db: ${e}`); return null; } })();
   if (!listed) {
     console.error(`ds mcp: client ${name} is not on the list (ds mcp client add ${name})`);

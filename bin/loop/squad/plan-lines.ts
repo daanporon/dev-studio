@@ -4,7 +4,7 @@
 // into its exit 1, planUnitFacts into null.
 
 export type UnitText = { about?: string; done?: string; check?: string; links?: string[] };
-export type PlanUnit = { n: number; id: string; title: string; deps: string[]; ext: string[]; tier: string; held: boolean; blocks: string[]; lane: string | null; laneRule: string | null; text: UnitText };
+export type PlanUnit = { n: number; id: string; title: string; deps: string[]; ext: string[]; tier: string; held: boolean; blocks: string[]; lane: string | null; laneRule: string | null; person: boolean; text: UnitText };
 
 export class PlanLineError extends Error {}
 function fail(msg: string): never { throw new PlanLineError(msg); }
@@ -17,7 +17,7 @@ export function parsePlanLine(n: number, line: string): PlanUnit {
   const m = line.match(/^\s*(?:[-*] )?(?<id>U[0-9]+[a-z]?) (?:—|--) (?<rest>[^\n]*)$/);
   if (!m?.groups) fail(`line ${n}: malformed unit line (want \`U<n> — <title> — deps: … — Tier: …\`): ${line}`);
   const id = m.groups.id;
-  const f = { title: [] as string[], deps: null as string | null, ext: null as string | null, tier: null as string | null, held: false, blocks: null as string | null, lane: null as string | null };
+  const f = { title: [] as string[], deps: null as string | null, ext: null as string | null, tier: null as string | null, held: false, blocks: null as string | null, lane: null as string | null, merge: null as string | null };
   for (const s of m.groups.rest.split(/ (?:—|--) /).map((x) => x.replace(/^\s+|\s+$/g, ""))) {
     if (/^deps\s*:/i.test(s)) {
       if (f.deps !== null) fail(`line ${n}: ${id} has two deps: fields`);
@@ -34,8 +34,11 @@ export function parsePlanLine(n: number, line: string): PlanUnit {
     } else if (/^lane\s*:/i.test(s)) {
       if (f.lane !== null) fail(`line ${n}: ${id} has two Lane: fields`);
       f.lane = s.replace(/^lane\s*:\s*/i, "");
+    } else if (/^merge\s*:/i.test(s)) {
+      if (f.merge !== null) fail(`line ${n}: ${id} has two Merge: fields`);
+      f.merge = s.replace(/^merge\s*:\s*/i, "");
     } else if (/^\(?held\)?$/i.test(s)) f.held = true;
-    else if (f.deps !== null || f.ext !== null || f.tier !== null || f.held || f.blocks !== null || f.lane !== null) fail(`line ${n}: ${id} has an unknown field after deps/Tier: ${s}`);
+    else if (f.deps !== null || f.ext !== null || f.tier !== null || f.held || f.blocks !== null || f.lane !== null || f.merge !== null) fail(`line ${n}: ${id} has an unknown field after deps/Tier: ${s}`);
     else f.title.push(s);
   }
   const title = f.title.join(" — ");
@@ -51,6 +54,8 @@ export function parsePlanLine(n: number, line: string): PlanUnit {
     lane = lower(lm[1]);
     laneRule = lm[2] ? lm[2] : null;
   }
+  // `Merge: person`: the unit's PR merges only after a person approved its head (squad/approval.ts).
+  if (f.merge !== null && !/^person$/i.test(f.merge)) fail(`line ${n}: ${id} Merge: must be person, got: ${f.merge}`);
   const dt = f.deps ?? "";
   if (/\bexternal\b/i.test(dt)) fail(`line ${n}: ${id} deps: names an external dep — record it with add-ext-dep, not in deps:`);
   const bad = [...dt.matchAll(/\b[A-TV-Z][0-9]+[a-z]?\b(?!-)/g)].map((x) => x[0]);
@@ -72,7 +77,7 @@ export function parsePlanLine(n: number, line: string): PlanUnit {
       if (!ext.includes(r)) ext.push(r);
     }
   }
-  return { n, id, title, deps: ids, ext, tier: tw, held: f.held || /\(held\)/i.test(f.tier), blocks: bids, lane, laneRule, text: {} };
+  return { n, id, title, deps: ids, ext, tier: tw, held: f.held || /\(held\)/i.test(f.tier), blocks: bids, lane, laneRule, person: f.merge !== null, text: {} };
 }
 
 // A unit's text is its block: the lines after the unit line up to the next unit line, a heading or `---`.

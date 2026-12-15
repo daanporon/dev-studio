@@ -74,7 +74,7 @@ hold on the next `register-plan`; adding HELD later does not re-hold:
   around the dash), or the whole plan is refused; only headings (`### U1. Title`) and
   prose (`U4 gains one item.`) are ignored. So never write a near-miss like `U4—U5 merge`
   as prose — it refuses instead of being skipped.
-- **Fields** after the title are `deps:`, `Tier:` and optionally `ext-deps:`, `blocks:` and `Lane:`, in any order, case-insensitive.
+- **Fields** after the title are `deps:`, `Tier:` and optionally `ext-deps:`, `blocks:`, `Lane:` and `Merge:`, in any order, case-insensitive.
   `Tier:` reads its first word (`standard` or `hard`) and ignores the rest, so
   `Tier: standard (HELD)` also holds the unit. `deps:` is `none`/empty, or text naming
   whole-word `U<n>` ids (`deps: U1 (stacked on U1's branch)` works); a dep on another
@@ -84,6 +84,15 @@ hold on the next `register-plan`; adding HELD later does not re-hold:
   the same squad's follow-on plan's units after the earlier plan's (U21 depending on U19), never restart
   at U1. A line missing `Tier:`, or with any other first word, **fails the handoff** —
   `register-plan` refuses the whole plan and the Lead sends it back to the Thinker.
+- **`Merge: person`** (optional) marks a unit whose PR needs a person's approval before it merges: the project's rules
+  want one for it (a change to how the project ships or merges, a role change, anything its rules name). `register-plan`
+  stores the mark on the unit (`merge_approval`). The loop then neither merges the PR nor arms auto-merge on it, and
+  turns off an auto-merge armed by hand, until a person approved the PR's current head: the operator's **Approve** on
+  the loop's PR question, or an approving GitHub review of that head from a person with write access who did not open
+  the PR. A new push by the Builder asks again; the loop's own merge of the base into the PR does not. Any other value
+  (`Merge: bot`) refuses the whole plan, naming the line. Nothing removes the mark: dropping the field and re-running
+  `register-plan` keeps it. A unit already started is marked with `squad-state.sh <state> set-unit-approval <slug> --why
+  "<text>"`. Example: `- U3 — Release flow — deps: none — Tier: hard — Merge: person`.
 - **`Lane:`** (optional, after the title like the others) is `Lane: light` or `Lane: normal`, with an optional
   `(rule: <id>)` naming the shared lane rule that justifies it: `— Lane: light (rule: contracts-only)`. A missing
   field means normal. Any other first word (`Lane: fast`) refuses the whole plan, naming the line. The lane lands

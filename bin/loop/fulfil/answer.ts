@@ -12,6 +12,7 @@ import { pickerClosed } from "../observers/state.ts";
 import type { Action } from "../core/plugins.ts";
 import { askState, expectedChecks, headOf, humanCheckNames, isDoneAnswer, prQuestionKey, threadGatesFor } from "../squad/pr-ready.ts";
 import { operatorVia, reopen } from "../messages/questions.ts";
+import { APPROVAL_GATE, APPROVE, approvalHolds, prNum, releasePr } from "../squad/approval.ts";
 import { permissionKey } from "../chat/permission.ts";
 import { toolUseInput } from "../../lib/permission-prompt.ts";
 import { memberKeys, memberScreen, memberType } from "../squad/member-send.ts";
@@ -94,27 +95,36 @@ const answer: Fulfiller = {
         const leadWt = (squadRow?.lead_wt as string) || (x.store.db.query("SELECT wt FROM members WHERE project = ? AND squad = ? AND role = 'lead' AND COALESCE(status, '') != 'gone' ORDER BY id DESC").get(a.project, a.squad) as Row | null)?.wt as string | undefined;
         const bwt = unit?.builder_wt ? String(unit.builder_wt) : "";
         const bMember = bwt ? x.store.db.query("SELECT * FROM members WHERE project = ? AND squad = ? AND wt = ? AND COALESCE(status, '') != 'gone' ORDER BY id DESC").get(a.project, a.squad, bwt) as Row | null : null;
+        const nwo = squadRow?.repo ? (x.store.get("config", { project: a.project, file: "github", key: `repo:${squadRow.repo}` })?.value as string) || "" : "";
+        const row = (nwo ? x.store.get("observed_prs", { project: a.project, ref: `${nwo}#${prN}` }) : null)
+          ?? (slug ? x.store.db.query("SELECT * FROM observed_prs WHERE project = ? AND ref = ? AND pr = ?").get(a.project, `${a.squad}/${slug}`, prN) as Row | null : null)
+          ?? x.store.db.query("SELECT * FROM observed_prs WHERE project = ? AND pr = ? AND gone_at IS NULL ORDER BY observed_at DESC").get(a.project, prN) as Row | null;
+        // feedback-fixes-plan U1: Approve on a question asked with the approval gate releases the head it was
+        // asked for (the operator's own answer: the board or an MCP client), then hands the PR back to the loop like Done.
+        // The head and the gates come from the loop's own episode (`<pr>|<head>|<gates>`) of the unit that records this
+        // PR, never from the question's doc, which a role can write; the release covers every marked unit of the PR.
+        const qe = slug ? x.store.get("episodes", { project: a.project, subject: `${a.squad}/${slug}`, kind: "lifecycle:pr-question" }) : null;
+        const [askedPr = "", askedHead = "", askedGates = ""] = String(qe?.episode_key ?? "").split("|");
+        const asked = ["asked", "reminded", "alerted"].includes(String(qe?.state ?? "")) && Number(askedPr) === prN && !!askedHead
+          && askedGates.split(",").includes(APPROVAL_GATE) && prNum(unit?.pr) === prN;
+        const approve = ans.trim() === APPROVE && asked;
+        const self = { topic: a.squad, slug };
+        if (approve && row && operatorVia(p.via)) releasePr(x.store, a.project, row, askedHead, "operator", String(p.via), x.now, self);
+        // Whether the approval gate still stands, as the lifecycle reads it, so its question key and this one cannot drift.
+        const needs = !!row && approvalHolds(x.store, a.project, row, x.now, self).length > 0;
         // Either Done option ("Done — I cleared the gates", or "Done — I resolved the threads / cleared the
-        // gates" when answered review threads are among the gates) or a bare "done".
-        if (isDoneAnswer(ans)) {
-          const nwo = squadRow?.repo ? (x.store.get("config", { project: a.project, file: "github", key: `repo:${squadRow.repo}` })?.value as string) || "" : "";
-          const row = (nwo ? x.store.get("observed_prs", { project: a.project, ref: `${nwo}#${prN}` }) : null)
-            ?? (slug ? x.store.db.query("SELECT * FROM observed_prs WHERE project = ? AND ref = ? AND pr = ?").get(a.project, `${a.squad}/${slug}`, prN) as Row | null : null)
-            ?? x.store.db.query("SELECT * FROM observed_prs WHERE project = ? AND pr = ? AND gone_at IS NULL ORDER BY observed_at DESC").get(a.project, prN) as Row | null;
+        // gates" when answered review threads are among the gates), a bare "done", or Approve.
+        if (isDoneAnswer(ans) || approve) {
           // The same thread gates the lifecycle passes (U3), so its question key and this one cannot drift.
-          const key = row ? prQuestionKey(prN, row, humanCheckNames(x.store, a.project), expectedChecks(x.store, a.project), threadGatesFor(x.store, a.project, a.squad, row, x.now)) : `${prN}||`;
+          const key = row ? prQuestionKey(prN, row, humanCheckNames(x.store, a.project), expectedChecks(x.store, a.project), threadGatesFor(x.store, a.project, a.squad, row, x.now), needs) : `${prN}||`;
           x.store.upsert("episodes", { project: a.project, subject: `${a.squad}/${slug}`, kind: "lifecycle:pr-question" },
             { squad: a.squad, episode_key: key, state: "done-wait", next_at: x.now + 86400, source: "loop", observed_at: x.now });
           finishRequest(x.store, a, { ok: true, delivered: "loop" }, x.now);
           return { done: true, result: "loop" };
         }
         // A sent-back PR follows the same quiet-day path as Done: reminder, then an alert.
-        const nwo2 = squadRow?.repo ? (x.store.get("config", { project: a.project, file: "github", key: `repo:${squadRow.repo}` })?.value as string) || "" : "";
-        const row2 = (nwo2 ? x.store.get("observed_prs", { project: a.project, ref: `${nwo2}#${prN}` }) : null)
-          ?? (slug ? x.store.db.query("SELECT * FROM observed_prs WHERE project = ? AND ref = ? AND pr = ?").get(a.project, `${a.squad}/${slug}`, prN) as Row | null : null)
-          ?? x.store.db.query("SELECT * FROM observed_prs WHERE project = ? AND pr = ? AND gone_at IS NULL ORDER BY observed_at DESC").get(a.project, prN) as Row | null;
         x.store.upsert("episodes", { project: a.project, subject: `${a.squad}/${slug}`, kind: "lifecycle:pr-question" },
-          { squad: a.squad, episode_key: `${prN}|${row2 ? headOf(row2) : ""}|${row2 ? (askState(row2, humanCheckNames(x.store, a.project), expectedChecks(x.store, a.project), threadGatesFor(x.store, a.project, a.squad, row2, x.now))?.gates ?? []).join(",") : ""}`, state: "done-wait", next_at: x.now + 86400, source: "loop", observed_at: x.now });
+          { squad: a.squad, episode_key: `${prN}|${row ? headOf(row) : ""}|${row ? (askState(row, humanCheckNames(x.store, a.project), expectedChecks(x.store, a.project), threadGatesFor(x.store, a.project, a.squad, row, x.now), needs)?.gates ?? []).join(",") : ""}`, state: "done-wait", next_at: x.now + 86400, source: "loop", observed_at: x.now });
         const target = bMember ? bwt : (leadWt ?? "");
         if (!target) return { failed: `answer ${p.id}: no Builder or Lead to send it to` };
         const text = `dev-studio loop: the operator answered the PR #${prN} question (${a.squad}/${slug}): ${ans} — act on it and stop at your prompt; the loop pokes you when the PR changes.`;
