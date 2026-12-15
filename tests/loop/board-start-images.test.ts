@@ -18,11 +18,12 @@ async function open() {
   const r = await mount(board, false);
   const w = r.window, doc = w.document, wait = (ms: number) => new Promise((x) => setTimeout(x, ms));
   const uploads: any[] = [], posts: any[] = [];
-  let n = 0, gone: string | null = null, hold: Promise<void> | null = null;
+  let n = 0, refuse: string | null = null, gone: string | null = null, hold: Promise<void> | null = null;
   w.fetch = async (url: string, init?: any) => {
     const body = (b: any, status = 200) => ({ ok: status < 400, status, json: async () => b, text: async () => JSON.stringify(b) });
     if (String(url).startsWith("api/chat-file") && init?.method === "POST") {
-      uploads.push({ url: String(url), type: init.headers["Content-Type"] });
+      uploads.push({ url: String(url), type: init.headers["Content-Type"], size: init.body.size });
+      if (refuse) return body({ error: refuse }, 415);
       if (hold) await hold;
       const name = new URL(String(url), "http://x/").searchParams.get("name");
       const id = HEX(++n) + (name ? "-" + name : ".png");
@@ -53,6 +54,13 @@ async function open() {
     Object.defineProperty(ev, "clipboardData", { value: { files: fs, items: [] } });
     doc.querySelector(".start-text").dispatchEvent(ev); await wait(80); return ev;
   };
+  const pasteText = async (text: string, sel?: [number, number], ...fs: any[]) => {
+    const box = doc.querySelector(".start-text"), v = String(box.value);
+    box.selectionStart = sel ? sel[0] : v.length; box.selectionEnd = sel ? sel[1] : v.length;
+    const ev = new w.Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(ev, "clipboardData", { value: { files: fs, items: [], getData: (t: string) => (t === "text/plain" ? text : "") } });
+    box.dispatchEvent(ev); await wait(80); return ev;
+  };
   const drop = async (...fs: any[]) => {
     const dt = { types: ["Files"], files: fs }, box = doc.querySelector('.startsq [role="dialog"]');
     for (const t of ["dragover", "drop"]) {
@@ -62,8 +70,8 @@ async function open() {
     await wait(80);
   };
   const thumbs = () => [...doc.querySelectorAll(".start-imgs .chat-th")];
-  return { r, w, doc, wait, click, until, btn, set, pick, paste, drop, thumbs, uploads, posts, file,
-    gone: (v: string | null) => { gone = v; }, hold: (p: Promise<void> | null) => { hold = p; }, close: () => w.happyDOM.close() };
+  return { r, w, doc, wait, click, until, btn, set, pick, paste, pasteText, drop, thumbs, uploads, posts, file,
+    refuse: (v: string | null) => { refuse = v; }, gone: (v: string | null) => { gone = v; }, hold: (p: Promise<void> | null) => { hold = p; }, close: () => w.happyDOM.close() };
 }
 
 test("the dialog offers 📎; picker, paste and drop give four thumbnails, Start posts their names, a ninth is refused", async () => {
@@ -135,20 +143,19 @@ test("a 409 'image … is gone' drops that thumbnail, keeps the dialog and shows
   } finally { await t.close(); }
 });
 
-test("Start takes a text file raw, refuses another kind by name, and a 409 for a gone file drops its chip and keeps the dialog", async () => {
+test("Start takes a text file raw, uploads an unlisted name as text, and a 409 for a gone file drops its chip and keeps the dialog", async () => {
   const t = await open();
   try {
-    expect(t.doc.querySelector('.startsq input[type="file"]').getAttribute("accept")).toContain(",.md,");
+    expect(t.doc.querySelector('.startsq input[type="file"]').hasAttribute("accept")).toBe(false);
     await t.pick(t.file("a.png"), new t.w.File(["# x"], "x.md", { type: "" }), new t.w.File(["z"], "a.zip", { type: "application/zip" }));
-    expect(t.uploads.map((u) => u.type).sort()).toEqual(["image/png", "text/plain"]);
+    expect(t.uploads.map((u) => u.type).sort()).toEqual(["image/png", "text/plain", "text/plain"]);
     expect(t.uploads.find((u) => u.type === "text/plain").url).toBe("api/chat-file?project=fixture&topic=_start&name=x.md");
-    expect(t.doc.querySelector(".start-imgs").textContent).toContain("a.zip: only pictures, text files and PDFs");
     const chip = t.doc.querySelector(".start-imgs .chat-doc");
     expect([chip.querySelector(".chat-fname").textContent, chip.querySelector(".chat-fsize").textContent]).toEqual(["x.md", "3 B"]);
     await t.set(".start-text", "build it from the spec");
     await t.click(t.doc.querySelector(".start-go"));
     const ids: string[] = t.posts[0].files;
-    expect(ids.length).toBe(2);
+    expect(ids.length).toBe(3);
   } finally { t.close(); }
   const u = await open();
   try {
@@ -167,11 +174,45 @@ test("Start refuses an oversize text file or PDF by name and limit with no uploa
   try {
     const sized = (name: string, size: number) => new t.w.File([new Uint8Array(size)], name, { type: "" });
     const MIB = 1024 * 1024;
-    await t.pick(sized("big.pdf", 11 * MIB), sized("big.txt", 2 * MIB), sized("fits.pdf", 9 * MIB));
+    await t.pick(sized("big.pdf", 11 * MIB), sized("big.txt", 11 * MIB), sized("fits.pdf", 9 * MIB));
     expect(t.uploads.map((u) => u.url.split("&name=")[1])).toEqual(["fits.pdf"]);
     expect(t.doc.querySelectorAll(".start-imgs .chat-doc").length).toBe(1);
     const text = t.doc.querySelector(".start-imgs").textContent;
     expect(text).toContain("big.pdf: a PDF is at most 10 MiB");
-    expect(text).toContain("big.txt: a text file is at most 1 MiB");
+    expect(text).toContain("big.txt: a text file is at most 10 MiB");
+  } finally { t.close(); }
+});
+
+test("a paste that takes the brief over 32 KiB becomes pasted-HHMM.txt, the box stays, the note is plain, and Start hands its name over", async () => {
+  const t = await open();
+  try {
+    await t.set(".start-text", "brief ");
+    expect((await t.pasteText("x".repeat(1000))).defaultPrevented).toBe(false);
+    const log = "line of a log\n".repeat(400000);
+    expect((await t.pasteText(log)).defaultPrevented).toBe(true);
+    expect(t.uploads.length).toBe(1);
+    expect(t.uploads[0].url).toMatch(/&name=pasted-\d{4}\.txt$/);
+    expect(t.uploads[0].size).toBe(log.length);
+    expect(t.doc.querySelector(".start-text").value).toBe("brief ");
+    const say = t.doc.querySelector(".start-imgs [role=status]");
+    expect(say.textContent).toMatch(/^Pasted text is too long for the box, so it goes as a file: pasted-\d{4}\.txt/);
+    expect(say.querySelector(".err")).toBeNull();
+    await t.click(t.doc.querySelector(".start-go"));
+    expect(t.posts[0].files).toEqual([HEX(1) + "-" + t.uploads[0].url.split("&name=")[1]]);
+    expect(t.posts[0].text).toBe("brief ");
+  } finally { t.close(); }
+});
+
+test("a brief paste counts UTF-8 bytes and the text it replaces; a failed upload shows the named chip and no 'goes as a file' note", async () => {
+  const t = await open();
+  try {
+    await t.set(".start-text", "a".repeat(32 * 1024 - 10));
+    expect((await t.pasteText("b".repeat(20), [0, 32 * 1024 - 10])).defaultPrevented).toBe(false);
+    expect((await t.pasteText("é".repeat(6))).defaultPrevented).toBe(true);   // 12 bytes over the 10 left
+    expect(t.uploads.length).toBe(1);
+    t.refuse("pasted.txt: not a text file (it holds a NUL byte)");
+    await t.pasteText("c".repeat(40000));
+    expect(t.doc.querySelector(".start-imgs .chat-th.bad").textContent).toContain("not a text file");
+    expect(t.doc.querySelector(".start-imgs").textContent).not.toContain("goes as a file: pasted-");
   } finally { t.close(); }
 });
