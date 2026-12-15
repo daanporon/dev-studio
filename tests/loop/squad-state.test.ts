@@ -79,6 +79,16 @@ describe("the store backend", () => {
     expect(doc(file)).toMatchObject({ debrief: "shipped #1", debrief_units: ["u-one", "u-two"] });
   });
 
+  test("add-unit takes - as no plan: stores none and warns, like a missing plan", () => {
+    const { root: r, file } = root(true);
+    const dash = ss(r, file, "add-unit", "u-dash", "-", "-", "--tier", "standard");
+    const none = ss(r, file, "add-unit", "u-none", "--tier", "standard");
+    expect(dash.code).toBe(0);
+    expect(dash.err).toContain("no plan for 'u-dash'");
+    expect(none.err).toContain("no plan for 'u-none'");
+    expect(doc(file).units.find((u: { slug: string }) => u.slug === "u-dash").plan).toBe("");
+  });
+
   test("done refuses a planned or held unit, once per hold kind, and names its command (squad-done-definition U2)", () => {
     const { root: r, file } = root(true);
     expect(ss(r, file, "set-task", "t").code).toBe(0);

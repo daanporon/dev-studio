@@ -20,6 +20,7 @@ import { accountDir, accountHome, accountLimits, accountList, accountResets, acc
 import { jsonField } from "../lib/account-kinds/claude.ts";
 import { claudeCredentials } from "../lib/account-kinds/claude.ts";
 import { findKind, KINDS, kindEnv, kindOf } from "../lib/account-kinds/index.ts";
+import { dialog } from "../loop/capacity/fingerprints.ts";
 import { darwinReader, isUnknown } from "../loop/io/proc.ts";
 import type { DarwinProc } from "../loop/io/proc-darwin.ts";
 
@@ -806,31 +807,6 @@ export function limitReset(env: Env, text: string, anchor: number, noroll: boole
   return cand;
 }
 
-/** The limit dialog: its header on its own line, then at least two numbered options in order (3 and
- *  later under any name after 1 and 2 — 3 has been "Add funds" and "Switch to usage credits"; the loop never
- *  answers it, it spends money; a narrow pane wraps an option, the rest indented deeper), and after the last
- *  option only lines that were blank before stripping or the prompt footer ("Enter to confirm · Esc to
- *  cancel", in any case); any other line kills it (a stuck dialog ends the screen; quoted/diff text is followed by prompts
- *  or output). Options match by prefix ("2. Wait here, then continue automatically at Oct 31, 9pm" embeds
- *  the reset). Leading decoration (the ❯ cursor) is stripped per line. */
-function isDialog(tail: string[]): boolean {
-  let hdr = 0, n = 0, prev = 0, last = 0, bad = false, at = 0;
-  tail.forEach((line, i) => {
-    const NR = i + 1;
-    const rawl = line.replace(/[ \t]+$/, "");
-    const ind = rawl.match(/^[ \t]*/)![0].length;
-    const l = rawl.replace(/^[ \t]*[^A-Za-z0-9]*[ \t]*/, "");
-    if (l === "What do you want to do?") { hdr = NR; n = 0; prev = 0; last = 0; bad = false; return; }
-    let num = 0;
-    if (hdr && /^1\. Stop and wait/.test(l)) num = 1;
-    else if (hdr && /^2\. Wait here/.test(l)) num = 2;
-    else if (hdr && prev >= 2 && n === prev && l.startsWith(`${prev + 1}. `)) num = prev + 1;
-    if (num > prev) { n++; prev = num; last = NR; at = ind; return; }
-    if (last && /[^ \t]/.test(rawl) && !/^(Enter to confirm|Esc to cancel)/i.test(l) && ind <= at) bad = true;
-  });
-  return !!hdr && n >= 2 && !bad;
-}
-
 /** limited: "<worktree_id>\t<reset epoch or ->\t<notice>[\tdialog]" per worker whose screen shows a usage-limit
  *  notice. An idle or done worker counts once silent for DS_SWEEP_SILENT_MIN (default 10) minutes; with no
  *  state time it uses its last output, and with neither only a recognised dialog counts, anchored at now. A
@@ -895,7 +871,7 @@ export async function limited(ctx: Ctx): Promise<Uint8Array> {
       else break;
     }
     const notice = tailw[at].replace(/^[^A-Za-z0-9]+/, "");
-    const dlg = !credits && isDialog(tailw);
+    const dlg = !credits && dialog(tailw);
     if (timeless && !dlg && !credits) continue;
     // Reset is parsed from the full line (an aggregator 429's ISO reset sits past the 160-byte display cut).
     const reset = credits ? "-" : limitReset(env, notice + wrap, anchor, dlg);
