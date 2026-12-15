@@ -38,10 +38,15 @@ if (typeof module === "object" && module && module.exports) module.exports = dsT
 
 (function () {
   "use strict";
+  // A code block the board handed over (KTD14, web/terminal-handoff.js): read and deleted before anything else, so a
+  // reload never types it again. Only this tab's sessionStorage carries it, never the address: a link cannot plant one.
+  var H = typeof dsTermHandoff === "object" && dsTermHandoff ? dsTermHandoff : null, handed = null;
+  try { if (H) handed = H.take(sessionStorage); else sessionStorage.removeItem("ds-term-handoff"); } catch (e) { /* storage blocked */ }
   if (typeof Terminal === "undefined") return;   // loaded by a test for dsTermKeys only
   var PROTOCOL = 1;
   var ATTACH_KEY = "ds-term-attach";
   var PING_MS = 20000, PONG_MS = 10000, BACKOFF = [0, 1000, 2000, 5000];
+  var AUTO_MS = 3000, SETTLE_MS = 150;   // a handed-over text waits up to 3 s for a prompt that takes a bracketed paste
   var OFF_CMD = "ds host set local web_terminal tailscale";
   // One line per refusal of the access check (bin/board/terminal-access.ts REFUSALS).
   var REASONS = {
@@ -152,12 +157,13 @@ if (typeof module === "object" && module && module.exports) module.exports = dsT
   }
 
   function message(data) {
-    if (typeof data !== "string") { if (attached) term.write(new Uint8Array(data)); return; }
+    if (typeof data !== "string") { if (attached) { term.write(new Uint8Array(data)); settleSoon(); } return; }
     var m;
     try { m = JSON.parse(data); } catch (e) { return; }
     if (m.t === "hello") {
       if (m.v !== PROTOCOL) return older();
       stored.set(m.id);
+      var took = takeover;
       attached = true; takeover = false; tries = 0;
       term.reset();   // the ring follows: the whole screen is replayed
       strip(null);
@@ -165,6 +171,7 @@ if (typeof module === "object" && module && module.exports) module.exports = dsT
       startPing();
       if (m.cols !== term.cols || m.rows !== term.rows) ws.send(JSON.stringify({ t: "resize", cols: term.cols, rows: term.rows }));
       if (!phone()) term.focus();
+      if (took) armAuto();   // the handoff's first attach, Start or Use here: look for the prompt again
     } else if (m.t === "pong") clearTimeout(pongWait);
     else if (m.t === "kicked") kicked();
     else if (m.t === "exit") ended("The shell exited" + (m.code ? " with code " + m.code : "") + ".");
@@ -269,6 +276,7 @@ if (typeof module === "object" && module && module.exports) module.exports = dsT
   function sendBytes(str) {
     if (!(attached && isOpen(ws))) return false;
     ws.send(enc.encode(str));
+    typed(str);
     return true;
   }
   var ctrl = false;
@@ -320,6 +328,8 @@ if (typeof module === "object" && module && module.exports) module.exports = dsT
       root.setProperty("--vvh", Math.round(vv.height) + "px");
       root.setProperty("--vvt", Math.round(vv.offsetTop || 0) + "px");
     }
+    // The phone keyboard is open: the "From the board" box shrinks to its bar (terminal.css).
+    document.body.classList.toggle("kbd", phone() && !!vv && (window.innerHeight || 0) - vv.height > 120);
     scheduleFit();
   }
   if (window.visualViewport) { window.visualViewport.addEventListener("resize", viewport); window.visualViewport.addEventListener("scroll", viewport); }
@@ -329,6 +339,7 @@ if (typeof module === "object" && module && module.exports) module.exports = dsT
     if (!(attached && isOpen(ws))) return;
     if (ctrl) { var b = dsTermKeys.ctrlByte(d); setCtrl(false); if (b !== null) d = b; }
     ws.send(enc.encode(d));
+    typed(d);
   });
   term.onBinary(function (d) { if (attached && isOpen(ws)) ws.send(Uint8Array.from(d, function (c) { return c.charCodeAt(0); })); });
   term.onResize(function (s) { if (attached && isOpen(ws)) ws.send(JSON.stringify({ t: "resize", cols: s.cols, rows: s.rows })); });
@@ -345,6 +356,94 @@ if (typeof module === "object" && module && module.exports) module.exports = dsT
   $("copy").addEventListener("click", copySelection);
   $("end").addEventListener("click", end);
 
+  // "From the board" (KTD15). The cleaned text shows whole first. While the box waits, every attach that is a take-over
+  // (this page's first, Start, Use here) opens a 3 s window: once xterm has parsed the output so far (the replay
+  // included) and the prompt has bracketed paste on, the text goes in as one paste and runs nothing. Otherwise nothing
+  // is sent, and the box offers one line per tap, with no line end; the next line is offered after the operator's Enter.
+  var hand = null, autoTimer = null, settleTimer = null;
+  function showHand(raw) {
+    if (raw == null || raw === "" || !H) return;
+    if (H.tooLong(raw)) { hand = { long: true }; return renderHand(); }
+    var c = H.clean(raw);
+    if (!c.text) return;
+    hand = { text: c.text, removed: c.removed, lines: H.lines(c.text), next: 0, waitEnter: false, auto: true };
+    renderHand();
+  }
+  function renderHand() {
+    $("hand").hidden = !hand;
+    scheduleFit();
+    if (!hand) return;
+    var ins = $("hand-insert"), note = "";
+    if (hand.long) {
+      $("hand-text").textContent = "";
+      $("hand-text").hidden = true;
+      ins.hidden = true;
+      $("hand-discard").textContent = "Close";
+      $("hand-note").textContent = "Too long for the terminal (over " + Math.round(H.MAX_BYTES / 1024) + " KB): go back and use Copy.";
+      return;
+    }
+    $("hand-text").hidden = false;
+    $("hand-text").textContent = hand.text.replace(/\r/g, "\n");
+    if (hand.auto) {
+      ins.hidden = true;
+      note = "Waiting for the shell's prompt…";
+    } else {
+      var n = hand.lines.length;
+      ins.hidden = false;
+      ins.textContent = n > 1 ? "Insert line " + (hand.next + 1) + " of " + n : "Insert";
+      ins.disabled = hand.waitEnter;
+      note = hand.waitEnter ? "Press Enter for line " + hand.next + " first." : "This program does not take a paste safely: one line per tap, without Enter.";
+    }
+    note += " Check the whole line before Enter.";
+    if (hand.removed) note += " " + hand.removed + (hand.removed === 1 ? " control character" : " control characters") + " removed.";
+    $("hand-note").textContent = note;
+  }
+  function closeHand() { hand = null; clearTimeout(autoTimer); clearTimeout(settleTimer); autoTimer = settleTimer = null; renderHand(); }
+  function armAuto() {
+    if (!hand || hand.long || hand.next > 0) return;   // once a line went in, the rest goes line by line
+    if (!hand.auto) { hand.auto = true; renderHand(); }
+    clearTimeout(autoTimer);
+    autoTimer = setTimeout(function () {
+      autoTimer = null;
+      if (hand && hand.auto) { hand.auto = false; renderHand(); }
+    }, AUTO_MS);
+    settleSoon();
+  }
+  // Output came: look at the mode once it has been quiet a moment (the replay arrives in one frame right after hello).
+  function settleSoon() {
+    if (!autoTimer) return;
+    clearTimeout(settleTimer);
+    settleTimer = setTimeout(checkPaste, SETTLE_MS);
+  }
+  function checkPaste() {
+    settleTimer = null;
+    var h = hand;
+    if (!h || !h.auto || !autoTimer) return;
+    // write("", done): done runs once xterm has parsed everything written before it.
+    term.write("", function () {
+      if (hand !== h || !h.auto || !autoTimer || !attached) return;
+      if (!(term.modes && term.modes.bracketedPasteMode)) return;
+      if (!sendBytes(H.paste(h.text))) return;
+      closeHand();
+      say("Inserted from the board, not run: check the whole line before Enter");
+    });
+  }
+  function insertLine() {
+    if (!hand || hand.auto || hand.long || hand.waitEnter) return;
+    if (!sendBytes(hand.lines[hand.next])) return;   // no attach: nothing sent, the box keeps its place
+    hand.next++;
+    if (hand.next >= hand.lines.length) return closeHand();
+    hand.waitEnter = true;
+    renderHand();
+  }
+  // What the operator sends: an Enter opens the next line.
+  function typed(str) {
+    if (hand && hand.waitEnter && str.indexOf("\r") >= 0) { hand.waitEnter = false; renderHand(); }
+  }
+  $("hand-insert").addEventListener("click", insertLine);
+  $("hand-discard").addEventListener("click", closeHand);
+
+  showHand(handed);
   viewport();
-  connect(false);
+  connect(!!hand);   // a handoff is a take-over (KTD9): this tab gets the session
 })();

@@ -39,7 +39,7 @@
 //   GET /api/chat-file?project=<label>&topic=<slug|_studio|_start>&name=<sha16>.<ext>   one stored chat image (and HEAD),
 //                              nosniff, a no-script CSP, cached a day (the name is a content hash); no member check
 //   GET /healthz               {ok, pid, port}: the loop's ping (the loop runs this server, U16)
-//   GET /terminal, /terminal.js, /terminal.css, /api/terminal/status, /api/terminal/ws   the web terminal (terminal.ts;
+//   GET /terminal, /terminal.js, /terminal.css, /terminal-handoff.js, /api/terminal/status, /api/terminal/ws   the web terminal (terminal.ts;
 //                              web_terminal, a [host] key the board may turn off and only a shell turns on)
 //   GET /page/<label>/pages/<topic>/<path>   one saved copy of a review page (sandboxed, read-only; saved-pages.ts)
 //   GET /review/<key>          one Lavish session's page in a plain view: its name and "review running" or
@@ -1872,7 +1872,7 @@ async function removalPost(req: Request): Promise<Response> {
 async function get(req: Request, url: URL, server: Server<any>) {
   if (url.pathname === "/api/stream") return stream(req, url);
   const path = url.pathname;
-  if (path === "/terminal" || path.startsWith("/terminal.") || path.startsWith("/api/terminal/")) {
+  if (path === "/terminal" || path.startsWith("/terminal.") || path === "/terminal-handoff.js" || path.startsWith("/api/terminal/")) {
     const t = await term.get(req, url, server);   // undefined: upgraded to the terminal's socket
     return t === null ? text(404, "not found\n") : t;
   }

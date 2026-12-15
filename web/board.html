@@ -292,7 +292,14 @@ html{scrollbar-gutter:stable} html:has(.modal){overflow:hidden;overscroll-behavi
 .md-code-copy:hover{color:var(--text,inherit)} .md-code-copy:focus-visible{outline:2px solid var(--accent,#6aa3ff);outline-offset:1px}
 .md-code-copy.copied{--ci:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 8.5l3.2 3.2L13 4.5'/%3E%3C/svg%3E")}
 .md-code-copy.failed{--ci:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 4l8 8M12 4l-8 8'/%3E%3C/svg%3E")}
-@media (max-width:600px){.md-code-copy{width:44px;height:44px;-webkit-mask-size:18px 18px;mask-size:18px 18px}}
+/* The Terminal button beside Copy (web terminal U6): always rendered, shown only while the root has .term-on (the board
+   says the web terminal is on and the page was not opened on the server itself); both then sit side by side. */
+.md-code-term{display:none;width:22px;height:22px;padding:0;border:0;border-radius:4px;cursor:pointer;color:var(--dim);background:currentColor;-webkit-mask:var(--ti) center/14px 14px no-repeat;mask:var(--ti) center/14px 14px no-repeat;--ti:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='1.5' y='2.5' width='13' height='11' rx='1.5'/%3E%3Cpath d='M4.5 6l2 2-2 2M8.5 10.5h3'/%3E%3C/svg%3E")}
+.md-code-term:hover{color:var(--text,inherit)} .md-code-term:focus-visible{outline:2px solid var(--accent,#6aa3ff);outline-offset:1px}
+.term-on .md-code{text-align:right} .term-on .md-code>pre{text-align:left}
+.term-on .md-code>.md-code-copy,.term-on .md-code>.md-code-term{display:inline-block;vertical-align:top;margin:2px 0 0 8px}
+.md-code-term.toolong{width:auto;height:auto;min-height:22px;padding:2px 6px;background:none;-webkit-mask:none;mask:none;color:var(--dim);font-size:12px;line-height:1.4;cursor:default}
+@media (max-width:600px){.md-code-copy,.md-code-term{width:44px;height:44px;-webkit-mask-size:18px 18px;mask-size:18px 18px}}
 .md-table{overflow-x:auto;max-width:100%;margin:6px 0} .md-table table{border-collapse:collapse;font-size:12px}
 .md-table th,.md-table td{border:1px solid var(--line);padding:4px 8px;text-align:left;vertical-align:top;overflow-wrap:normal;word-break:normal} .md-table th{font-weight:700;background:var(--panel2)}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#262c36;border:1px solid #3a4458;padding:8px 14px;border-radius:6px;font:12px var(--mono);z-index:60;max-width:90vw}
@@ -2325,6 +2332,27 @@ document.addEventListener("click", (e) => {
   const show = (cls, label) => { b.classList.remove("copied", "failed"); if (cls) b.classList.add(cls); b.title = label; b.setAttribute("aria-label", label); clearTimeout(b._t); if (cls) b._t = setTimeout(() => show("", "Copy code"), 1500); };
   copyText(code ? code.textContent : "").then(() => show("copied", "Copied"), () => show("failed", "Copy failed"));
 }, true);
+// The Terminal button beside each code block's Copy (web terminal U6, plan KTD14): the block's text goes to this tab's
+// sessionStorage and the tab opens the terminal page, which reads and deletes it and puts it at the prompt without
+// running it (web/terminal-handoff.js). The text never travels in an address or a request. Over 8 KB: nothing is
+// stored and the button says to use Copy (the terminal page checks again).
+const TERM_LABEL = "Put in the terminal (not run)", TERM_KEY = "ds-term-handoff", TERM_MAX = 8192;
+document.addEventListener("click", (e) => {
+  const b = e.target && e.target.closest && e.target.closest(".md-code-term");
+  if (!b) return;
+  e.stopPropagation(); e.preventDefault();
+  if (b.classList.contains("toolong")) return;
+  const code = b.parentNode && b.parentNode.querySelector("code");
+  const text = code ? code.textContent : "";
+  const refuse = (label) => {
+    b.classList.add("toolong"); b.textContent = label; b.title = label; b.setAttribute("aria-label", label);
+    clearTimeout(b._t);
+    b._t = setTimeout(() => { b.classList.remove("toolong"); b.textContent = ""; b.title = TERM_LABEL; b.setAttribute("aria-label", TERM_LABEL); }, 3000);
+  };
+  if (new Blob([text]).size > TERM_MAX) return refuse("Too long for Terminal — use Copy");
+  try { sessionStorage.setItem(TERM_KEY, text); } catch (err) { return refuse("Terminal can't take it here — use Copy"); }
+  location.assign("terminal");
+}, true);
 // Markdown for plans, questions and the chat's member replies: markdown-it (mdEngine). The source is raw and may
 // come from any agent, so raw HTML stays text, there are no images and only http(s) addresses become links.
 function esc(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
@@ -2338,7 +2366,8 @@ function urlTail(u) {
   }
 }
 function codeBlock(body) {
-  return '<div class="md-code"><pre><code>' + body + '</code></pre><button type="button" class="md-code-copy" title="Copy code" aria-label="Copy code"></button></div>';
+  return '<div class="md-code"><pre><code>' + body + '</code></pre><button type="button" class="md-code-copy" title="Copy code" aria-label="Copy code"></button>' +
+    '<button type="button" class="md-code-term" title="' + TERM_LABEL + '" aria-label="' + TERM_LABEL + '"></button></div>';
 }
 // markdown-it with the board's extras. soft (questions, the plan view): a single newline is a line break and a
 // paragraph line keeps its leading indentation. Reference definitions are off: such a line would vanish from view.
@@ -4489,7 +4518,7 @@ function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen
     const onKey = (e) => {
       if (planOpen || chatOpen) return;   // the App's chat is open over this card: its keys are the chat's
       if (startOpen) return;   // and a Start squad dialog's are the dialog's
-      if (e.key === "Enter" && (e.target.tagName === "A" || (e.target.classList && e.target.classList.contains("md-code-copy")))) return;   // Enter on a focused link opens it; it never sends
+      if (e.key === "Enter" && (e.target.tagName === "A" || (e.target.matches && e.target.matches(".md-code-copy, .md-code-term")))) return;   // Enter on a focused link opens it; it never sends
       if (e.key === "Escape") return onClose();
       if (!n) return;
       // At phone width Enter sends (the key reads "send", enterkeyhint; a phone has no Ctrl+Enter).
@@ -6942,6 +6971,8 @@ function App() {
   useEffect(() => { const h = () => setQuestionsAt(questionsHash()); addEventListener("hashchange", h); return () => removeEventListener("hashchange", h); }, []);
   useEffect(() => { const f = (e) => setAskAt(e.detail), g = (e) => setSeenN(e.detail); bus.addEventListener("ask-open", f); bus.addEventListener("asked-seen", g); return () => { bus.removeEventListener("ask-open", f); bus.removeEventListener("asked-seen", g); }; }, []);
   useEffect(() => { setSeenN(null); }, [data && data.new_answers]);   // a fresh board.json is the truth again
+  // The code blocks' Terminal button (codeBlock) shows while the web terminal is on and the page is not on the server.
+  useEffect(() => { document.documentElement.classList.toggle("term-on", !!(data && data.terminal) && !onServer()); }, [data && data.terminal]);
   const [flowUnit, setFlowUnit] = useState(null);   // { label, topic, slug, ask }
   const openFlowUnit = (c) => setFlowUnit({ label: c.project, topic: c.squad, slug: c.slug, ask: c.needs_you && c.ask ? c.ask : null, card: c });
   const showMember = (sq, m) => { show(sq.label, sq.topic); markCrewRow(sq, m); };
