@@ -351,6 +351,12 @@ With no side host the panel and the tile show main alone, with no section headin
   set only with `ds host set`. Main's seats are each project's `max_builders`, in Settings → Agents & nudges.
 - **Remove** on a side host's row asks first, then deletes the host's key, as `ds host remove` does.
 
+**Fenced hosts:** a side host cut off from main for `host_grace_min` fences itself: it stops its workers and keeps the
+time. Main fences it too, requeues the units it ran, and takes no new start there. It clears by itself once the host is
+back with nothing live on it (event `host_returned`); a fence time main has cleared is never read as a new fence, so
+the host's repeated report cannot shut it out again. `ds host list` shows `fenced <seconds>` on the host's line,
+`ds host show <host>` its `fenced_at`, and the Builders tile names it.
+
 **Drain a side host:** `bin/ds host drain <name>` stops new starts there. The members it already runs carry on, finish
 and may restart there. `bin/ds host undrain <name>` lets it take new starts again. `ds host list` shows `draining`.
 

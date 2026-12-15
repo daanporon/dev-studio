@@ -329,6 +329,7 @@ export function hostLine(r: Row, at = now()): string {
   const parts = [String(r.name).padEnd(16), String(r.status).padEnd(8)];
   if (r.fingerprint) parts.push(String(r.fingerprint));
   if (r.status === "accepted") parts.push(`seats ${r.seats}${Number(r.drain) ? ", draining" : ""}`, r.last_seen_at ? `seen ${Math.max(0, at - Number(r.last_seen_at))}s ago` : "never seen");
+  if (r.status === "accepted" && r.fenced_at) parts.push(`fenced ${Math.max(0, at - Number(r.fenced_at))}s`);
   if (r.status === "pending") parts.push(`expires in ${Math.max(0, Math.ceil((Number(r.requested_at) + PENDING_TTL_S - at) / 60))} min`);
   return parts.join("  ");
 }
