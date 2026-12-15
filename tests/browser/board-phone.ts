@@ -940,12 +940,15 @@ for (const w of [901, 1440]) {
   const m: any = opened ? await read() : null;
   if (opened) await p.screenshot({ path: join(OUT, `${w}-accounts-bar.png`), clip: { x: 0, y: 740, width: w, height: 60 } });
   const table = opened && m.more ? (await click(p, ".chat-sbar .sb-more")) && (await p.locator(".sb-accounts .arow:not(.head)").count()) : 0;
+  // The strip table shares .acct-tbl with the Settings tables: its rows stay one under the other.
+  const stacked = !table || await p.evaluate(() => [...document.querySelectorAll(".sb-accounts .arow")].map((e) => e.getBoundingClientRect()).every((r, i, all) => !i || r.top >= all[i - 1].bottom - 1));
   await ctx.close();
   if (!m) breaks.push(`${key}: no bar`);
   else {
     const before = breaks.length;
     const need = (ok: boolean, why: string) => { if (!ok) breaks.push(`${key}: ${why} ${JSON.stringify({ ...m, table })}`); };
     need(m.needs <= m.w, "the bar runs past its edge");
+    need(stacked, "the Accounts table rows sit side by side");
     need(m.crit.includes("account7"), "the crit account is not shown");
     if (w === 901) need(m.chips > 0 && m.more === `+${8 - m.chips}` && m.machine && table === 8, "no chips, +N, machine figures or Accounts table");
     else need(m.chips === 8 && m.more === null, "not all 8 chips at full width");
