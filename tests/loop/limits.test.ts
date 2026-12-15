@@ -786,6 +786,65 @@ describe("usage below the limit", () => {
   });
 });
 
+describe("an account shown to work again ends its probe-read limits early", () => {
+  const A = { project: "", subject: `limit|claude/${ACCT}`, kind: "account" };
+  const both = async (s: Store) => {
+    usage(s, "100", "40");
+    for (const wt of [LEAD, THINKER]) { worker(s, wt, "idle"); live(s, wt); }
+    await reconcile(s, picker(SAME));
+    expect(episode(s, LEAD, "limited")!.state).toBe("usage");
+    expect(episode(s, THINKER, "limited")!.state).toBe("usage");
+    expect(s.get("episodes", A)).not.toBeNull();
+  };
+  test("another member's turn without a limit line closes both, and a stale probe does not reopen them", async () => {
+    const s = imported();
+    await both(s);
+    // The Thinker answers after the episodes started; the Lead stays idle and quiet.
+    worker(s, THINKER, "idle", { out: T + 30 });
+    await reconcile(s, picker(SAME), T + 60);
+    for (const wt of [LEAD, THINKER]) { expect(episode(s, wt, "limited")!.state).toBe("closed"); expect(member(s, wt).limited_until).toBeNull(); }
+    expect(s.get("episodes", A)).toBeNull();
+    expect(listed(s)).toEqual([]);
+    await reconcile(s, picker(SAME), T + 120);
+    for (const wt of [LEAD, THINKER]) { expect(episode(s, wt, "limited")!.state).toBe("closed"); expect(member(s, wt).limited_until).toBeNull(); }
+    expect(s.get("episodes", A)).toBeNull();
+    expect(accountBlock(s, "claude", ACCT, T + 120)).toBeFalsy();
+  });
+  test("the probe dropping below the limit closes them, with the hold", async () => {
+    const s = imported();
+    await both(s);
+    usage(s, "90", "40");
+    await reconcile(s, picker(SAME), T + 60);
+    for (const wt of [LEAD, THINKER]) expect(episode(s, wt, "limited")!.state).toBe("closed");
+    expect(s.get("episodes", A)).toBeNull();
+  });
+  test("a member whose own screen shows the limit notice stays limited, and produces no evidence", async () => {
+    const s = imported();
+    await both(s);
+    worker(s, THINKER, "idle", { out: T + 30, tail: screen("session-notice.txt") });
+    await reconcile(s, picker(SAME), T + 60);
+    expect(episode(s, LEAD, "limited")!.state).toBe("usage");
+    expect(episode(s, THINKER, "limited")!.state).not.toBe("closed");
+    expect(s.get("episodes", A)).not.toBeNull();
+  });
+  test("output from before the episode started is no evidence", async () => {
+    const s = imported();
+    await both(s);
+    worker(s, THINKER, "idle", { out: T - 30 });
+    await reconcile(s, picker(SAME), T + 60);
+    expect(episode(s, LEAD, "limited")!.state).toBe("usage");
+  });
+  test("a later reset in the probe's reading limits the account again", async () => {
+    const s = imported();
+    await both(s);
+    worker(s, THINKER, "idle", { out: T + 30 });
+    await reconcile(s, picker(SAME), T + 60);
+    s.upsert("observed_accounts", { agent: "claude", account: ACCT }, { session_pct: "100", session_reset: String(T + 20000), observed_at: T + 90 });
+    await reconcile(s, picker(SAME), T + 120);
+    expect(episode(s, LEAD, "limited")!.state).toBe("usage");
+  });
+});
+
 describe("the Studio out of credits (U8, U10)", () => {
   function studioLoop(s: Store, pick: Pick) {
     const got: Action[] = [];
