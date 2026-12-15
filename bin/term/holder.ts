@@ -25,7 +25,7 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, openSync, readFileSyn
 import { constants, userInfo } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { ServerWebSocket, Subprocess } from "bun";
-import { type FromHolder, parseToHolder, PROTOCOL_VERSION } from "./protocol.ts";
+import { answers, type FromHolder, parseToHolder, PROTOCOL_VERSION } from "./protocol.ts";
 
 export const RING_BYTES = 256 * 1024;
 const IDLE_DEFAULT_S = 12 * 60 * 60;
@@ -69,18 +69,6 @@ function flock(fd: number, op: number): boolean {
     if (!flockFn) throw new Error("no libc to flock with");
   }
   return flockFn(fd, op) === 0;
-}
-
-/** Whether something answers on the unix socket at `path` (a refused or failed connect is no). */
-async function answers(path: string): Promise<boolean> {
-  try {
-    const s = await Promise.race([
-      Bun.connect({ unix: path, socket: { data() {}, error() {} } }),
-      Bun.sleep(1000).then(() => { throw new Error("timeout"); }),
-    ]);
-    s.end();
-    return true;
-  } catch { return false; }
 }
 
 /** The login shell: DS_TERM_SHELL, else the password database's, else bash, else sh. */

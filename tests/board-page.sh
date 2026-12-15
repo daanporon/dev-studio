@@ -517,6 +517,7 @@ rm -f "$SD/u17.json"
 # exceptions are the page itself, web/board.html, read by its line in the server, its app icons (iconGet), the chat images
 # (chat-image-upload U1): chatPrune lists `<label>/chat-files/*/` and chatFileGet serves one image; and
 # with board_https on (browser-action-notifications U2) tlsFiles hands Bun the certificate and key the loop names.
+# The web terminal's side (bin/board/terminal.ts, its own file) reads only web/terminal.* and starts only the holder.
 PAT='Bun\.spawn|run\(\[|readFileSync|readdirSync|Bun\.file\(|roles\.sh|limits\.sh|lavish-axi|DS_LAVISH_START'
 eq "board-data.ts: no spawn, no file read, no script" "$(grep -nE "$PAT" "$ROOT/bin/board/board-data.ts" | grep -vcE '^[0-9]+:import ' || true)" "0"
 # Each hit outside the page line must sit inside iconGet, chatPrune or chatFileGet (from its `function` line to the
@@ -531,7 +532,11 @@ echo "  (the page, web/board.html: bin/board/board-server.ts:${HITS%%:*})"
 eq "board-server.ts: the chat-image block reads files" "$(awk '/^(async )?function (chatPrune|chatFileGet)\(/ { i = 1 } i && /readdirSync|readFileSync/ { n++ } i && /^}$/ { i = 0 } END { print n + 0 }' "$ROOT/bin/board/board-server.ts")" "3"
 eq "board-server.ts: iconGet reads an icon beside the page alone" "$(awk '/^function iconGet\(/ { i = 1 } i && /readFileSync/ { n++ } i && /readFileSync\(join\(dirname\(page\), `icon-/ { m++ } i && /^}$/ { i = 0 } END { print n + 0, m + 0 }' "$ROOT/bin/board/board-server.ts")" "1 1"
 eq "board-server.ts: tlsFiles reads the certificate and key alone" "$(awk '/^function tlsFiles\(/ { i = 1 } i && /Bun\.file\(/ { n++ } i && /^}$/ { i = 0 } END { print n + 0 }' "$ROOT/bin/board/board-server.ts")" "1"
-eq "board-server.ts: every GET goes through the read block" "$(grep -cE '^  return get\(req, url\);' "$ROOT/bin/board/board-server.ts")" "1"
+eq "board-server.ts: every GET goes through the read block" "$(grep -cE '^  return get\(req, url, server\);' "$ROOT/bin/board/board-server.ts")" "1"
+TERM_HITS="$(grep -nE "$PAT" "$ROOT/bin/board/terminal.ts" | grep -vE '^[0-9]+:import ' || true)"
+eq "terminal.ts: one page read and one holder start" "$(printf '%s\n' "$TERM_HITS" | grep -c . || true)" "2"
+has "terminal.ts: the read is web/terminal.*" "$TERM_HITS" "readFileSync(join(d.web, file[0])"
+has "terminal.ts: the start is the holder" "$TERM_HITS" "Bun.spawn(argv"
 
 # Header tiles (plan U3, KTD8): /board.json `accounts_summary` and `header` are computed in board-data;
 # the page only lays them out. Fixture: three accounts (one limited until later today+, one above

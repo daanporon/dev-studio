@@ -31,6 +31,8 @@ const host: Fulfiller = {
       return { done: true };
     }
     if (!p.key) return { failed: "a host-key request needs a key" };
+    // The web terminal (KTD4): a board request may turn it off, never on (the board refuses it first; this is the second lock).
+    if (p.key === "web_terminal" && p.value != null && String(p.value).trim() !== "off") return { failed: "web_terminal is turned on from a shell on that machine: ds host set <host> web_terminal tailscale" };
     try {
       const changes = p.value == null ? rmHostKey(x.store, p.host, p.key, BOARD_ACTOR, x.now) : setHostKey(x.store, p.host, p.key, String(p.value), BOARD_ACTOR, x.now);
       finishRequest(x.store, a, { ok: true, ran: `host ${p.value == null ? "rm" : "set"} ${p.host} ${p.key}`, changed: changes.length }, x.now);

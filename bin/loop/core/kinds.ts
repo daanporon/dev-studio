@@ -207,6 +207,12 @@ export const FACTS = {
   delivery_sent: obj(delivery),
   delivery_verified: obj(delivery),
   exposed: obj({ name: str, role: opt(str), scope: opt(str), suffix: opt(str), url: opt(str), audience: opt(str), stop: opt(bool), ports: opt(arr(num)) }),
+  // The web terminal (bin/board/terminal.ts, KTD17), written by a board: never a typed or printed byte.
+  terminal_started: obj({ via: str, unit: opt(str), pid: opt(num), port: num }),
+  terminal_opened: obj({ device: str, peer: str, port: num }),
+  terminal_closed: obj({ device: str, peer: str, port: num, code: opt(num) }),
+  terminal_ended: obj({ reason: str, port: num }),
+  terminal_refused: obj({ reason: str, peer: str, port: num }),
   feedback_imported: obj({ file: str, lines: num, added: num, renamed: opt(str) }),
   feedback_noted: obj({ key: str, project: str, member: opt(str), source: str }),
   feedback_drafted: obj({ repo: str, notes: num, drafts: num, blocked: num, kept: num, model: opt(str), account: opt(str), head: opt(str) }),
