@@ -9,6 +9,7 @@ import { folderNow, herdrIdle } from "../../bin/loop/squad/contract-terminal.ts"
 import { fakeContract } from "../../bin/loop/fakes/contract.ts";
 import type { ContractSeat } from "../../bin/loop/drivers/types.ts";
 import { wake, type Wake } from "../../bin/loop/pause/wake.ts";
+import { git } from "../../bin/loop/io/worktrees.ts";
 import type { Row } from "../../bin/loop/core/store.ts";
 import type { Reconciler } from "../../bin/loop/core/plugins.ts";
 import { cleanRigs, add, creates, finish, lead, live, LONG, member, members, pathOf, rig, sends, SQ, startLead, startMember, started, T, term, unit, worker, type Rig } from "./contract-rig.ts";
@@ -149,6 +150,36 @@ describe("the contract observer reads the transcript (U43)", () => {
     await r.tick();
     expect(worker(r.s, b)).toMatchObject({ last_output_at: quiet, said: null });
     expect(worker(r.s, b)?.state).not.toBe("done");
+  }, LONG);
+});
+
+describe("the contract observer reads the branch a Builder is on", () => {
+  const tree = (r: Rig, b: Row) => r.s.get("observed_worktrees", { project: "fx", wt: String(b.wt) });
+  test("a worktree switched to a branch of its own reads that branch, and its unit's PR is found", async () => {
+    const r = await rig();
+    await startLead(r);
+    const b = await startMember(r, "builder", "u3x");
+    r.s.db.run("UPDATE worktrees SET branch = 'loop-made' WHERE host = 'local' AND path = ?", [pathOf(b)]);
+    r.s.upsert("config", { project: "fx", file: "github", key: `repo:path:${r.repo}` }, { value: "o/r", observed_at: T });
+    unit(r, b, "u3x", "dispatched");
+    r.s.upsert("observed_prs", { project: "fx", ref: "o/r#41" }, { pr: 41, repo: "o/r", head: "builder-made", state: "OPEN", observed_at: T });
+    await r.tick();
+    expect(tree(r, b)?.branch).toBe("ds-fx-builder-u3x-ontmux");   // the folder's own branch, not the row's
+    const g = await git(["-C", pathOf(b), "checkout", "-q", "-b", "builder-made"]);
+    expect(g.code).toBe(0);
+    await r.tick(2);
+    expect(tree(r, b)?.branch).toBe("builder-made");
+    expect(r.s.db.query("SELECT pr FROM units WHERE project = 'fx' AND slug = 'u3x'").get()).toMatchObject({ pr: "41" });
+  }, LONG);
+  test("a detached HEAD or a folder with no git keeps the loop's row", async () => {
+    const r = await rig();
+    await startLead(r);
+    const b = await startMember(r, "builder", "u3y");
+    r.s.db.run("UPDATE worktrees SET branch = 'loop-made' WHERE host = 'local' AND path = ?", [pathOf(b)]);
+    const g = await git(["-C", pathOf(b), "checkout", "-q", "--detach"]);
+    expect(g.code).toBe(0);
+    await r.tick();
+    expect(tree(r, b)?.branch).toBe("loop-made");
   }, LONG);
 });
 

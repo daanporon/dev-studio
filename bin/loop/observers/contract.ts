@@ -7,7 +7,7 @@
 //                       (`terminal.read`), and from the walk (orca.sh agent-accounts, at most every
 //                       DS_LOOP_LIVE_ACCOUNT_S) walk, agent, account, pid, started_at, rss_kb and presence;
 //                       a failed walk reads walk unknown, as on Orca
-//   observed_worktrees  path, branch and parent from the loop's `worktrees` row, and doc.agents (1 while the
+//   observed_worktrees  path, parent from the loop's `worktrees` row, and the branch the worktree is on now (its HEAD; the row's when unreadable), and doc.agents (1 while the
 //                       walk sees the agent process, else 0), which liveness's "exited" cause reads
 // The state: idle when the walk sees no agent process (a backend may still call a dead agent's pane
 // busy); else `agent.state` on a backend with `state: native`; on one with `state: none` (tmux), or when
@@ -28,6 +28,8 @@
 // until its status is gone: its close needs the closed terminal seen gone (decide.ts walkReality none). One
 // gone but still wanted running is read too, and a worker row is written for a member whose terminal was never
 // seen, as on Orca: a pause (fulfil/pause.ts) needs this tick's worker row to finish (U17d).
+import { readFileSync, statSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
 import type { Observer, TickCtx } from "../core/plugins.ts";
 import type { Row, Store } from "../core/store.ts";
 import { envInt } from "../core/tick.ts";
@@ -212,11 +214,27 @@ async function leftBehind(store: Store, project: string, now: number, read: Set<
   }
 }
 
+// The branch a worktree is on now (its HEAD), which is not the one the loop created when a Builder switched to a branch
+// of its own; null on a detached HEAD or a folder that is not a worktree. Read from the files: no process per member per tick.
+export function liveBranch(path: string): string | null {
+  try {
+    const dot = join(path, ".git");
+    let dir = dot;
+    if (statSync(dot).isFile()) {   // a linked worktree: `.git` names its own folder
+      const m = /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(dot, "utf8"));
+      if (!m) return null;
+      dir = isAbsolute(m[1]) ? m[1] : join(path, m[1]);
+    }
+    const head = /^ref:\s*refs\/heads\/(.+?)\s*$/m.exec(readFileSync(join(dir, "HEAD"), "utf8"));
+    return head ? head[1] : null;
+  } catch { return null; }
+}
+
 function write(store: Store, project: string, topic: string, backend: string, s: Seen, r: { out: number | null; tail: string | null; native: string | null; others: { out: number | null; state: string | null }[] } | null,
   walks: Walk2 | null, failed: boolean, now: number, quiet: number, shown?: string | null): void {
   const wt = String(s.m.wt), prev = store.get("observed_workers", { project, wt });
   const wtRow = store.db.query("SELECT branch, parent_path FROM worktrees WHERE host = 'local' AND path = ?").get(s.path) as Row | null;
-  const tree = (agents: number | null) => store.upsert("observed_worktrees", { project, wt }, { path: s.path, branch: wtRow?.branch ?? null,
+  const tree = (agents: number | null) => store.upsert("observed_worktrees", { project, wt }, { path: s.path, branch: liveBranch(s.path) ?? wtRow?.branch ?? null,
     parent: shown !== undefined ? (shown ? `local::${shown}` : null) : wtRow?.parent_path ? `local::${wtRow.parent_path}` : null, doc: { agents, backend: "contract" }, observed_at: now, gone_at: null });
   if (!s.t || !r) {
     // Its terminal is gone: the worker with it. The walk's last verdict stays for the decider. Stamped each
