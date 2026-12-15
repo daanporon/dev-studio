@@ -841,6 +841,9 @@ const fmtTok = (v) => {
 };
 const tokTip = (t, ctx) => (ctx ? "context now " + (t.ctx == null ? "?" : fmtTok(t.ctx)) + " (re-read every turn) · " : "") + "spent 7d ≈" + fmtTok(t.spent) + ": cache write " + fmtTok(t.cache_write) + " · cache read " + fmtTok(t.cache_read) + " · output " + fmtTok(t.output) + " · " + t.turns + " turns";
 const hhmmss = (d) => d.toTimeString().slice(0, 8);
+// The web terminal never opens on the server itself (its access check refuses 127.0.0.1), so a board opened there
+// shows no Terminal link.
+const onServer = () => /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|::1)$/.test(location.hostname);
 // "data as of 14:02:31" from a section's observed_at (epoch s); "" when it was never observed.
 // A unit's CPU-hours cell, as the text board prints it: "" unmeasured, one decimal, two below 0.1.
 const cpuH = (c) => (c == null ? "" : c.cpu_h > 0 && c.cpu_h < 0.1 ? c.cpu_h.toFixed(2) : c.cpu_h.toFixed(1));
@@ -5884,7 +5887,7 @@ function HostKeyRow({ host, main, k, toast, reload }) {
   return html`<div class="mrow host-key"><div><div class="al"><span class="t" title=${k.comment}>${k.key}</span><span class="bdg where">${source}</span></div>
       <div class="lu">${k.comment}</div>
       ${k.main_reads != null && html`<div class="lu awarn">that host uses ${k.value}; main places by ${k.main_reads}</div>`}
-      ${k.fileOnly && html`<div class="lu">set with: ds host set ${host} ${k.key} "…"</div>`}</div>
+      ${k.fileOnly && html`<div class="lu">set with: ds host set ${host} ${k.key} "…"</div>`}${k.hint && html`<div class="lu host-hint">${k.hint}</div>`}</div>
     <div class="mbtns">${k.fileOnly ? html`<span class="mono">${k.value || "-"}</span>`
       : k.allowed ? html`<select aria-label=${id} disabled=${fixed || busy} value=${value} onChange=${(e) => setDraft(e.target.value)}>${(k.allowed.includes(value) ? k.allowed : [value, ...k.allowed]).map((v) => html`<option key=${v} value=${v}>${v || "unset"}</option>`)}</select>`
       : html`<input aria-label=${id} size="10" disabled=${fixed || busy} value=${value} onInput=${(e) => setDraft(e.target.value)} />`}
@@ -6987,6 +6990,7 @@ function App() {
       ${studioBtns}
       ${(() => { const F = data.feedback || {}; return html`<button class=${"btn sm fb-btn ico" + (F.on ? "" : " off")} aria-label=${"Feedback" + (!F.on ? " off" : F.review > 0 ? ", " + F.review + " drafts to review" : "")} title=${F.on ? "Review the drafted GitHub issues for dev-studio (" + F.repo + ")" : "Feedback is off: turn it on in Settings → Feedback; the notes are still kept"}
         onClick=${() => setFeedbackOpen(true)}><span class="hlbl">Feedback</span>${F.on ? (F.review > 0 ? html`<span class="msg-badge" title=${F.review + " drafts to review"}>${F.review}</span>` : "") : " off"}</button>`; })()}
+      ${data.terminal && !onServer() && html`<a class="btn sm term-btn ico" href="terminal" aria-label="Terminal" title="A shell on this machine, in this browser (web_terminal)">⌨<span class="hlbl"> Terminal</span></a>`}
       ${data.project && html`<button class="btn sm set-open ico" aria-label=${"Settings" + (DD ? ", " + DD.title : "")} title=${"Limits and roles for " + data.project + (DD ? " · " + DD.title : "")} onClick=${openSettings}>⚙<span class="hlbl"> Settings</span>${DD && html`<span class=${"set-dot " + DD.level}></span>`}</button>`}
     </div>
 

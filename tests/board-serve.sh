@@ -135,6 +135,15 @@ for n in 180 192 512; do
 done
 eq "serve: an unlisted icon is 404" "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/icon-999.png")" "404"
 eq "serve: no other web/ file is served" "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/board.html")" "404"
+# The web terminal's routes (plan U4), with web_terminal at its default (off): the page is served under its own policy,
+# the status says off and the socket is refused before any holder starts.
+eq "serve: the terminal page is 200 html" "$(curl -s -D "$TMP/term.hdr" -o /dev/null -w '%{http_code} %{content_type}' "http://127.0.0.1:$PORT/terminal")" "200 text/html; charset=utf-8"
+has "serve: the terminal page has frame-ancestors 'none'" "$(grep -i '^content-security-policy:' "$TMP/term.hdr")" "frame-ancestors 'none'"
+has "serve: the terminal page's socket is on this Host" "$(grep -i '^content-security-policy:' "$TMP/term.hdr")" "connect-src 'self' ws://127.0.0.1:$PORT wss://127.0.0.1:$PORT"
+eq "serve: terminal.js and terminal.css are 200" "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/terminal.js") $(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/terminal.css")" "200 200"
+eq "serve: the terminal status says off" "$(curl -s "http://127.0.0.1:$PORT/api/terminal/status")" '{"on":false}'
+eq "serve: the terminal socket is 403 while off" "$(curl -s -o /dev/null -w '%{http_code}' -H "Origin: http://127.0.0.1:$PORT" -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' "http://127.0.0.1:$PORT/api/terminal/ws?start=1")" "403"
+eq "serve: the terminal socket is 403 from another Host" "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.example' "http://127.0.0.1:$PORT/api/terminal/ws")" "403"
 for tag in '<link rel="manifest" href="/manifest.webmanifest">' '<link rel="apple-touch-icon" href="/icon-180.png">' \
   '<meta name="theme-color" content="#151920">' '<meta name="mobile-web-app-capable" content="yes">' \
   '<meta name="apple-mobile-web-app-capable" content="yes">' '<meta name="apple-mobile-web-app-status-bar-style" content="black">' \
@@ -1861,7 +1870,7 @@ stop_own "$SPID"; SPID=""
 # re-runs itself on the new code — same pid, same pidfile, still answering.
 P5=$((PORT + 5))
 # Runs against a COPY of the server (never touch $ROOT/bin/board/board-server.ts: live boards watch it).
-mkdir -p "$TMP/srvcopy/bin/board"; cp "$ROOT"/bin/board/*.ts "$TMP/srvcopy/bin/board/"; cp -r "$ROOT/bin/loop" "$TMP/srvcopy/bin/loop"; cp -r "$ROOT/bin/lib" "$TMP/srvcopy/bin/lib"; cp -r "$ROOT/bin/backend" "$TMP/srvcopy/bin/backend"; cp -r "$ROOT/bin/link" "$TMP/srvcopy/bin/link"; cp -r "$ROOT/bin/mcp" "$TMP/srvcopy/bin/mcp"; cp -r "$ROOT/bin/tracker" "$TMP/srvcopy/bin/tracker"; cp -r "$ROOT/bin/commands" "$TMP/srvcopy/bin/commands"; mkdir -p "$TMP/srvcopy/web"; cp "$ROOT/web/board.html" "$TMP/srvcopy/web/"
+mkdir -p "$TMP/srvcopy/bin/board"; cp "$ROOT"/bin/board/*.ts "$TMP/srvcopy/bin/board/"; cp -r "$ROOT/bin/loop" "$TMP/srvcopy/bin/loop"; cp -r "$ROOT/bin/lib" "$TMP/srvcopy/bin/lib"; cp -r "$ROOT/bin/backend" "$TMP/srvcopy/bin/backend"; cp -r "$ROOT/bin/link" "$TMP/srvcopy/bin/link"; cp -r "$ROOT/bin/mcp" "$TMP/srvcopy/bin/mcp"; cp -r "$ROOT/bin/tracker" "$TMP/srvcopy/bin/tracker"; cp -r "$ROOT/bin/commands" "$TMP/srvcopy/bin/commands"; cp -r "$ROOT/bin/term" "$TMP/srvcopy/bin/term"; mkdir -p "$TMP/srvcopy/web"; cp "$ROOT/web/board.html" "$ROOT"/web/terminal.* "$TMP/srvcopy/web/"
 DS_BOARD_SERVER="$TMP/srvcopy/bin/board/board-server.ts" PATH="$TMP/tsbin:$PATH" DS_BIND=127.0.0.1 BACKEND="$TMP/fakeb" "$ROOT/bin/board/board.sh" "$LBL" --serve-fg "$P5" >"$TMP/serve5.log" 2>&1 &
 SPID=$!
 # A loaded host starts Bun (cold-loading bin/loop) slowly: wait up to 60 s, stopping as soon as the line is there.

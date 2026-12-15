@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Terminal · dev-studio</title>
+<!-- The terminal page (bin/board/terminal.ts serves it under its own policy, KTD12): pinned xterm.js builds with
+     integrity hashes (tests/loop/board-sri.test.ts checks them against node_modules), no inline script. -->
+<link rel="stylesheet" href="https://unpkg.com/@xterm/xterm@6.0.0/css/xterm.css" integrity="sha384-n2n7twoohnW+d3myBKaUgl7DSiwidw6MkQy9oesGzkPpMjejKRR3XlnD+5yCdtBD" crossorigin="anonymous">
+<link rel="stylesheet" href="terminal.css">
+</head>
+<body>
+<header class="thdr">
+  <a class="tbtn" id="board-link" href="./">← Board</a>
+  <span class="ttitle">Terminal</span>
+  <span class="tstate" id="state" role="status" aria-live="polite"></span>
+  <span class="tsp"></span>
+  <button class="tbtn" id="copy" type="button" title="Copy the selection (Cmd-C or Ctrl-Shift-C)">Copy</button>
+  <button class="tbtn tend" id="end" type="button" title="End the session: the shell and what runs in its foreground stop">End</button>
+</header>
+<main class="tmain">
+  <div id="term" class="tterm"></div>
+  <div id="strip" class="tstrip" hidden></div>
+  <div id="panel" class="tpanel" hidden>
+    <p id="panel-text"></p>
+    <button class="tbtn" id="panel-btn" type="button" hidden></button>
+  </div>
+</main>
+<script src="https://unpkg.com/@xterm/xterm@6.0.0/lib/xterm.js" integrity="sha384-f/1U6Z9wM4D71a5eRXEZnyOTMOvjqxr2XLwh+Go1OvIl3L3tOcvUrzudnhbECwl4" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@xterm/addon-fit@0.11.0/lib/addon-fit.js" integrity="sha384-txoiwu4RR2GD3qySbaj+BbzibkLbSJRcfqGYMu6z1EqHil4A2dyBiBW5dlacG6OR" crossorigin="anonymous"></script>
+<script src="terminal.js"></script>
+</body>
+</html>

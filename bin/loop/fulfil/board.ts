@@ -174,8 +174,9 @@ export function systemdUp(): boolean {
 
 // Start the server in its own user unit (`ds-board-<id>`; the link's is `ds-link-<id>`). The unit runs a small shell that starts the
 // server, writes its pid and, when it ends, its exit code (the loop is not its parent). Null when
-// systemd refuses (the unit name is taken, no bus): the caller spawns it detached instead.
-export async function startUnit(unit: string, argv: string[], env: Record<string, string>, log: string, alive: (pid: unknown) => boolean = isBoard): Promise<Handle | null> {
+// systemd refuses (the unit name is taken, no bus): the caller spawns it detached instead. `props` adds unit
+// properties (`-p KillMode=process` for the web terminal's holder, bin/board/terminal.ts).
+export async function startUnit(unit: string, argv: string[], env: Record<string, string>, log: string, alive: (pid: unknown) => boolean = isBoard, props: string[] = []): Promise<Handle | null> {
   const pidFile = `${log}.pid`, exitFile = `${log}.exit`;
   rmSync(pidFile, { force: true }); rmSync(exitFile, { force: true });
   const script = 'pf=$1; ef=$2; shift 2; "$@" & echo $! > "$pf"; wait $!; echo $? > "$ef"';
@@ -184,7 +185,7 @@ export async function startUnit(unit: string, argv: string[], env: Record<string
   try {
     r = Bun.spawnSync([Bun.which("systemd-run", { PATH: process.env.PATH ?? "" }) ?? "systemd-run", "--user", "--collect", "--quiet", "--unit", unit,
       "-p", `WorkingDirectory=${ROOT}`, "-p", `StandardOutput=append:${log}`, "-p", `StandardError=append:${log}`,
-      ...setenv, "--", "sh", "-c", script, "sh", pidFile, exitFile, ...argv], { timeout: 15_000, stdout: "ignore", stderr: "pipe" });
+      ...props.flatMap((p) => ["-p", p]), ...setenv, "--", "sh", "-c", script, "sh", pidFile, exitFile, ...argv], { timeout: 15_000, stdout: "ignore", stderr: "pipe" });
   } catch { return null; }
   if (r.exitCode !== 0) return null;
   for (let t = 0; t < 3000; t += 50) {
