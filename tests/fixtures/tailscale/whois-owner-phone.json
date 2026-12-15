@@ -1,0 +1,15 @@
+{
+  "Node": {
+    "ID": 1002,
+    "StableID": "nPhoneExample2",
+    "Name": "owner-phone.tail1234.ts.net.",
+    "User": 31415926535,
+    "Addresses": ["198.51.100.20/32", "2001:db8:5e::20/128"],
+    "Hostinfo": { "OS": "iOS", "Hostname": "owner-phone" },
+    "Online": true,
+    "ComputedName": "owner-phone",
+    "ComputedNameWithHost": "owner-phone"
+  },
+  "UserProfile": { "ID": 31415926535, "LoginName": "owner@example.com", "DisplayName": "Owner Example" },
+  "CapMap": null
+}

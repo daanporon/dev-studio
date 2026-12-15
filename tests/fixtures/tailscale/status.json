@@ -1,0 +1,20 @@
+{
+  "Version": "1.90.0",
+  "BackendState": "Running",
+  "TailscaleIPs": ["192.0.2.10", "2001:db8:5e::10"],
+  "Self": {
+    "ID": "nSrvExample1",
+    "NodeID": 1001,
+    "HostName": "devbox",
+    "DNSName": "devbox.tail1234.ts.net.",
+    "OS": "linux",
+    "UserID": 31415926535,
+    "TailscaleIPs": ["192.0.2.10", "2001:db8:5e::10"],
+    "Online": true
+  },
+  "MagicDNSSuffix": "tail1234.ts.net",
+  "User": {
+    "31415926535": { "ID": 31415926535, "LoginName": "owner@example.com", "DisplayName": "Owner Example" },
+    "27182818284": { "ID": 27182818284, "LoginName": "other@example.com", "DisplayName": "Other Example" }
+  }
+}

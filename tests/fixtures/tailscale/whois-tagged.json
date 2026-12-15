@@ -1,0 +1,16 @@
+{
+  "Node": {
+    "ID": 1004,
+    "StableID": "nCiExample4",
+    "Name": "ci-runner.tail1234.ts.net.",
+    "User": 31415926535,
+    "Tags": ["tag:ci"],
+    "Addresses": ["203.0.113.40/32"],
+    "Hostinfo": { "OS": "linux", "Hostname": "ci-runner" },
+    "Online": true,
+    "ComputedName": "ci-runner",
+    "ComputedNameWithHost": "ci-runner"
+  },
+  "UserProfile": { "ID": 31415926535, "LoginName": "tagged-devices", "DisplayName": "Tagged Devices" },
+  "CapMap": null
+}
