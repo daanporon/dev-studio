@@ -152,7 +152,103 @@ export function storedDoc(node: any, viewer: Viewer = null): any {
     return a ? { ...full, answer: a } : full;
   }) } };
 }
-const blocking = (r: string) => r !== "checks-running" && r !== "mergeable-unknown" && !r.startsWith("required:");
+const blocking = (r: string) => r !== "checks-running" && r !== "mergeable-unknown" && !r.startsWith("required:") && !runWaits(r);
+
+// --- workflow runs on the PR's branch (feedback-fixes-plan U2, KTD4) ----------------------------
+// A run someone started by hand (a `workflow_dispatch` Verify, a re-run) is not in the PR's check rollup, so
+// the rollup alone reads a PR ready while it goes. The observer reads `actions/runs?branch=<head ref>` for a
+// unit PR whose verdict would otherwise be ready and keeps what matters on the node as `branchRuns`:
+//   run:<name>         a queued or running run the PR's checks do not list, on the head, or a workflow_dispatch
+//                      run at an earlier head (a Verify started before a base merge): waiting, not blocking
+//   run-failed:<name>  the newest workflow_dispatch run of a workflow on the head failed: blocked, with
+//                      checks-failing, and the run named in the Builder's poke (failedChecks)
+//   runs-unread        the runs list could not be read: waiting (no merge on a read that saw nothing)
+// The newest run of another event that failed on the head is named like a not-required lane (failedLanes),
+// never a reason. A cancelled run is ignored; a re-run keeps its id, so its latest attempt is what is read.
+export type BranchRun = { id: number; name: string; event: string; status: string; conclusion: string | null; head: string; workflow: number | null; attempt: number };
+export type Runs = (nwo: string, branch: string) => Promise<BranchRun[] | null>;
+export const RUNS_UNREAD = "runs-unread";
+// A reason that waits on a run on the branch (a run going, or the list unread), as checks-running waits.
+export const runWaits = (r: string): boolean => r.startsWith("run:") || r === RUNS_UNREAD;
+export const RUN_HOLD = "run hold";                   // fulfil/merge.ts exec(): a run on the branch went on after the emit
+const RUN_GOING = new Set(["queued", "in_progress", "waiting", "requested", "pending"]);
+const RUN_FAILED = new Set(["failure", "timed_out", "startup_failure", "action_required"]);
+const reasonName = (s: string) => s.replace(/,/g, ";").replace(/[\t\n\r]/g, " ");
+
+// The REST runs list as BranchRun rows; null when it could not be read. DS_GH as in ghCli.
+export function parseRuns(text: string): BranchRun[] | null {
+  let body: any;
+  try { body = JSON.parse(text); } catch { return null; }
+  if (!body || typeof body !== "object" || !Array.isArray(body.workflow_runs)) return null;
+  return body.workflow_runs.filter((r: any) => r && Number.isInteger(r.id)).map((r: any) => ({
+    id: Number(r.id), name: String(r.name ?? r.display_title ?? `run ${r.id}`), event: String(r.event ?? ""), status: String(r.status ?? ""),
+    conclusion: r.conclusion == null ? null : String(r.conclusion), head: String(r.head_sha ?? ""), workflow: r.workflow_id == null ? null : Number(r.workflow_id),
+    attempt: Number(r.run_attempt) || 1,
+  }));
+}
+export const ghRuns = (timeoutMs = 30_000): Runs => async (nwo, branch) => {
+  const cmd = (process.env.DS_GH || "gh").split(/\s+/).filter(Boolean);
+  try {
+    const p = Bun.spawn([...cmd, "api", `repos/${nwo}/actions/runs?branch=${encodeURIComponent(branch)}&per_page=50`], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+    const kill = setTimeout(() => p.kill(), timeoutMs);
+    try {
+      const [out, code] = await Promise.all([new Response(p.stdout).text(), p.exited]);
+      return code === 0 ? parseRuns(out) : null;
+    } finally { clearTimeout(kill); }
+  } catch { return null; }
+};
+
+// The workflow runs a full node's check rollup lists (its check suites' runs).
+function listedRuns(node: any): Set<number> {
+  const ids = nodeCtx(node).map((c: any) => c?.checkSuite?.workflowRun?.databaseId).filter((id: unknown) => id != null);
+  return new Set(ids.map(Number));
+}
+const headOid = (node: any): string => String(node?.headRefOid ?? (node?.commits?.nodes ?? [])[0]?.commit?.oid ?? "");
+// The runs that matter to a PR: not listed by its checks, and on its head or a workflow_dispatch run.
+export function relevantRuns(node: any, runs: BranchRun[]): BranchRun[] {
+  const listed = listedRuns(node), head = headOid(node);
+  return runs.filter((r) => !listed.has(r.id) && (r.head === head || r.event === "workflow_dispatch"));
+}
+// What a node's stored runs say: the ones still going, the failed workflow_dispatch runs on the head, the
+// other failed runs on the head. Per workflow and event only the newest run on the head is judged for a failure.
+export function branchRunsOf(node: any): { going: BranchRun[]; failedDispatch: BranchRun[]; failedOther: BranchRun[]; unread: boolean } {
+  const out = { going: [] as BranchRun[], failedDispatch: [] as BranchRun[], failedOther: [] as BranchRun[], unread: node?.branchRuns === null };
+  const runs: BranchRun[] = Array.isArray(node?.branchRuns) ? relevantRuns(node, node.branchRuns) : [];
+  out.going = runs.filter((r) => RUN_GOING.has(r.status));
+  const head = headOid(node), newest = new Map<string, BranchRun>();
+  for (const r of runs) {
+    if (r.head !== head) continue;
+    const k = `${r.workflow ?? r.name}|${r.event}`, o = newest.get(k);
+    if (!o || r.id > o.id) newest.set(k, r);
+  }
+  for (const r of newest.values()) {
+    if (r.status !== "completed" || !RUN_FAILED.has(r.conclusion ?? "")) continue;
+    (r.event === "workflow_dispatch" ? out.failedDispatch : out.failedOther).push(r);
+  }
+  return out;
+}
+// The reasons a node's runs add to its verdict, in order, each once.
+function runReasons(node: any): string[] {
+  const b = branchRunsOf(node);
+  return [...new Set([...(b.unread ? [RUNS_UNREAD] : []), ...b.going.map((r) => `run:${reasonName(r.name)}`), ...b.failedDispatch.map((r) => `run-failed:${reasonName(r.name)}`)])];
+}
+// A reasons list that holds a PR on a run on its branch (fulfil/merge-disarm.ts keeps a disarm for it).
+export const runHeld = (reasons: string[]): string[] => reasons.filter((r) => runWaits(r) || r.startsWith("run-failed:"));
+const asRun = (r: BranchRun) => ({ name: `${r.name} (${r.event} run)`, id: null, run: `${r.id}.${r.attempt}`, runId: r.id });
+
+// Read the runs of every unit PR in a poll whose verdict would otherwise be ready, onto its node: `branchRuns`
+// is the relevant runs, or null when the list could not be read. Judged with no expected checks, which never
+// reads a PR less ready than the project's own list, so no PR that may be ready is skipped.
+export async function readRuns(p: Poll, runs: Runs): Promise<number> {
+  let calls = 0;
+  for (const [nwo, res] of p.repos) for (const node of res.tracked.values()) {
+    if (!node || !node.headRefName || prHealth(node, [], p.viewer)?.verdict !== "ready") continue;
+    calls++;
+    const got = await runs(nwo, String(node.headRefName)).catch(() => null);
+    node.branchRuns = got === null ? null : relevantRuns(node, got).slice(0, 20);
+  }
+  return calls;
+}
 // Every reason is required:<context>: nothing but a status nobody has posted stands between the PR
 // and ready, and that can last forever (the sweep's required_only).
 export const requiredOnly = (reasons: string[]) => reasons.length > 0 && reasons.every((r) => r.startsWith("required:"));
@@ -197,15 +293,17 @@ export function prHealth(pr: any, expected: string[] = [], viewer: Viewer = null
   if (pr.state === "MERGED") return { verdict: "merged", reasons: [], ci: "green" };
   if (pr.state === "CLOSED") return { verdict: "closed", reasons: [], ci: "green" };
   const done = answered(pr.reviewThreads, viewer), threads = unresolved(pr.reviewThreads) - done;
-  let failing: boolean, running: boolean, noResult = false, none: boolean, missing: string[] = [];
+  let failing: boolean, running: boolean, noResult = false, none: boolean, missing: string[] = [], runs: string[] = [];
   if (pr.commits !== undefined) {
     const ctx: any[] = (pr.commits?.nodes ?? [])[0]?.commit?.statusCheckRollup?.contexts?.nodes ?? [];
     const judged = judgedChecks(ctx, expected, baseRequired(pr));
     none = ctx.length === 0;
-    failing = judged.some(isFailed);
+    // U2: the runs on the branch the checks do not list (read only for a PR otherwise ready, readRuns).
+    runs = runReasons(pr);
+    failing = judged.some(isFailed) || runs.some((r) => r.startsWith("run-failed:"));
     running = judged.some((c) => c?.__typename === "CheckRun" ? (c.status ?? "") !== "COMPLETED" : ["EXPECTED", "PENDING"].includes(c?.state ?? ""));
     missing = missingRequired(pr, ctx, expected);
-    noResult = expectedMissing(ctx, expected).length > 0;
+    noResult = expectedMissing(ctx, expected).length > 0 || runs.some(runWaits);
   } else {
     const s = pr.statusCheckRollup?.state ?? "";
     failing = s === "FAILURE" || s === "ERROR";
@@ -218,6 +316,7 @@ export function prHealth(pr: any, expected: string[] = [], viewer: Viewer = null
     pr.mergeStateStatus === "BEHIND" && "behind",
     failing && "checks-failing",
     running && "checks-running",
+    ...runs,
     ...missing,
     pr.mergeable === "UNKNOWN" && "mergeable-unknown",
     threads > 0 && `threads:${threads}`,
@@ -248,17 +347,22 @@ const isFailed = (c: any): boolean => c?.__typename === "CheckRun"
 const runOf = (c: any): string => String(c?.databaseId ?? c?.createdAt ?? "");
 const nodeCtx = (node: any): any[] => (node?.commits?.nodes ?? [])[0]?.commit?.statusCheckRollup?.contexts?.nodes ?? [];
 const asFailed = (c: any) => ({ name: String(c.name ?? c.context ?? "?"), id: c.databaseId ?? null, run: runOf(c) });
-export function failedChecks(node: any, expected: string[] = []): { name: string; id: number | null; run: string }[] {
-  return judgedChecks(nodeCtx(node), expected, baseRequired(node ?? {})).filter(isFailed).map(asFailed);
+// `runId` (U2): a workflow run on the branch the checks do not list, read with `gh run view <runId> --log-failed`.
+export type Failed = { name: string; id: number | null; run: string; runId?: number };
+export function failedChecks(node: any, expected: string[] = []): Failed[] {
+  return [...judgedChecks(nodeCtx(node), expected, baseRequired(node ?? {})).filter(isFailed).map(asFailed), ...branchRunsOf(node).failedDispatch.map(asRun)];
 }
 // U214: when a required check is what the PR is judged on, the other checks of the head's latest runs
-// that failed (the lanes behind it). Shown in the poke, never news by themselves.
-export function failedLanes(node: any, expected: string[] = []): { name: string; id: number | null; run: string }[] {
-  const ctx = nodeCtx(node), live = latestRuns(ctx);
-  if (!live.some((c) => c?.isRequired === true)) return [];
+// that failed (the lanes behind it). Shown in the poke, never news by themselves. U2: so are the failed runs
+// on the head of another event than workflow_dispatch that the checks do not list.
+export function failedLanes(node: any, expected: string[] = []): Failed[] {
+  const ctx = nodeCtx(node), live = latestRuns(ctx), runs = branchRunsOf(node).failedOther.map(asRun);
+  if (!live.some((c) => c?.isRequired === true)) return runs;
   const judged = judgedChecks(ctx, expected, []);
-  return live.filter((c) => !judged.includes(c) && isFailed(c)).map(asFailed);
+  return [...live.filter((c) => !judged.includes(c) && isFailed(c)).map(asFailed), ...runs];
 }
+// How to read why each failed: a check run by its job, a workflow run by its id.
+export const failedLogs = (fs: Failed[]): string[] => fs.flatMap((c) => c.id !== null ? [`gh run view --job ${c.id} --log-failed`] : c.runId ? [`gh run view ${c.runId} --log-failed`] : []);
 
 // The sweep's problem_key: the blocking reasons, `threads:<n>` as `threads`, `answered:<m>` as `answered`.
 export function problemKey(reasons: string[]): string {
@@ -301,11 +405,12 @@ const THREAD_LIGHT = "isResolved isOutdated path line";
 const threadsSel = (first: number, node = THREAD_NODE) => `reviewThreads(first: ${first}) { totalCount pageInfo { hasNextPage endCursor } nodes { ${node} } }`;
 // A unit's PR: what pr_health asks, isRequired bound to the PR's own number; and who opened it (U1: their own
 // approval never counts), and its head commit's parents and signature (U1: a release carries across the loop's base
-// update only to GitHub's merge of the base into the approved head, squad/approval.ts baseMergeOn).
+// update only to GitHub's merge of the base into the approved head, squad/approval.ts baseMergeOn). feedback-fixes-plan U2:
+// each check run names its workflow run, so a run on the branch the checks list is not read as one started by hand.
 const full = (n: number) => `${LIGHT} author { login } files(first: 100) { nodes { path } } headRefOid mergeable mergeStateStatus autoMergeRequest { enabledAt } ${threadsSel(100)} `
   + `baseRef { rules(first: 50) { nodes { type parameters { ... on RequiredStatusChecksParameters { requiredStatusChecks { context } } } } } refUpdateRule { requiredStatusCheckContexts } } `
   + `commits(last: 1) { nodes { commit { oid parents(first: 2) { nodes { oid } } signature { wasSignedByGitHub } statusCheckRollup { contexts(first: 100) { nodes { __typename `
-  + `... on CheckRun { name databaseId status conclusion isRequired(pullRequestNumber: ${n}) } `
+  + `... on CheckRun { name databaseId status conclusion isRequired(pullRequestNumber: ${n}) checkSuite { workflowRun { databaseId } } } `
   + `... on StatusContext { context state createdAt isRequired(pullRequestNumber: ${n}) } } } } } } }`;
 const q = (s: string) => JSON.stringify(s);
 // A feedback issue this host filed (ds-feedback-github-issues U5): how it ended and the PR that closed it.
@@ -849,7 +954,7 @@ async function reportReadFailures(store: Store, t: Target, p: Poll, at: number):
 
 // --- the plugin --------------------------------------------------------------------------------
 
-type Opts = { holds?: (oids: string[]) => Promise<Set<string>>; gh?: Gh; resolve?: typeof repoOf; budgetMs?: number; rest?: Rest };
+type Opts = { holds?: (oids: string[]) => Promise<Set<string>>; gh?: Gh; resolve?: typeof repoOf; budgetMs?: number; rest?: Rest; runs?: Runs };
 
 // The schedule row (repo ''): next_at and the current interval.
 function schedule(store: Store): Row { return store.get("observed_github", { repo: "" }) ?? { next_at: 0, interval_s: baseInterval() }; }
@@ -858,6 +963,8 @@ export function githubObserver(opts: Opts = {}): Observer {
   const gh = opts.gh ?? ghCli(), budget = opts.budgetMs ?? 1500;
   // A refusal asks `gh api rate_limit` for GitHub's reset time; a test's fake gh brings its own or none.
   const rest: Rest = opts.rest ?? (opts.gh ? async () => null : restRateLimit);
+  // U2: the runs on a ready unit PR's branch (REST); a test's fake gh brings its own or reads none.
+  const runs: Runs = opts.runs ?? (opts.gh ? async () => [] : ghRuns());
   // The poll in flight: its targets, and its outcome once settled (`rest`: the REST budget after a refusal).
   type Flight = { t: Target; done: boolean; poll?: Poll; err?: unknown; rest?: RestLimit | null };
   let flight = null as Flight | null;
@@ -913,7 +1020,7 @@ export function githubObserver(opts: Opts = {}): Observer {
       const f: Flight = { t, done: false };
       flight = f;
       const p = poll(gh, [...t.repos.keys()].sort(), t.tracked, t.merges, t.issues)
-        .then((r) => { f.poll = r; }, async (e) => { f.err = e; if (e instanceof RateLimited) f.rest = await rest().catch(() => null); })
+        .then(async (r) => { await readRuns(r, runs); f.poll = r; }, async (e) => { f.err = e; if (e instanceof RateLimited) f.rest = await rest().catch(() => null); })
         .finally(() => { f.done = true; });
       await Promise.race([p, Bun.sleep(budget)]);
       if (f.done) await settle(ctx);

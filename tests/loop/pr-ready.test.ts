@@ -36,6 +36,16 @@ describe("pr-ready", () => {
     expect(askState(r)?.blockers).toEqual(["checks-running"]);
   });
 
+  // feedback-fixes-plan U2: a run on the branch the checks do not list holds the ask as a check does.
+  test("a run on the branch going holds the ask as a running check; a failed one as a failing check", () => {
+    const green = [cr("build", "COMPLETED", "SUCCESS")];
+    expect(askState(row(green, "run:Verify"))?.blockers).toEqual(["checks-running"]);
+    expect(askState(row(green, "runs-unread"))?.blockers).toEqual(["checks-running"]);
+    expect(askState(row(green, "checks-failing,run-failed:Verify"))?.blockers).toEqual(["checks-failing"]);
+    expect(notReady(["run:Verify", "runs-unread"])).toEqual([]);
+    expect(notReady(["checks-failing", "run-failed:Verify"])).toEqual(["checks-failing", "run-failed:Verify"]);
+  });
+
   // review-comment-escalation-gap U2: the `threads` column counts every unresolved thread, as the observer writes it.
   test("answered threads are a human gate, not a blocker; the unanswered rest still blocks", () => {
     const green = [cr("build", "COMPLETED", "SUCCESS")];

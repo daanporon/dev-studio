@@ -1447,6 +1447,19 @@ needs a new approval; the loop's own merge of the base into the PR (GitHub's mer
 auto-merge someone armed on such a PR is turned off until it is approved. No role can answer that question for you, and
 nothing takes the mark off a unit: a running hold is a different thing and does not stand in for it.
 
+### Runs on the branch hold merge-ready
+
+A PR is merge-ready only once no workflow run its checks do not list is still going on its branch. That covers a run
+someone started by hand, such as a `workflow_dispatch` Verify: one on the PR's head, or one dispatched at an earlier head
+before the base was merged in. While it is queued or running the PR reads waiting (`run:<name>`). The loop sends no merge
+and no ready poke, and an auto-merge armed on the PR is turned off. When the last such run ends green, or a failed one is
+re-run green, the loop merges as usual (or pokes the Lead with `auto_merge` off). Nobody needs to hold the PR. A failed
+`workflow_dispatch` run on the head blocks the PR as a failing check (`run-failed:<name>`), and the Builder's poke names
+it. A failed run of another kind is named like a check that is not required. A cancelled run is ignored. The loop reads
+the runs list on each poll while the PR would otherwise be ready, and again just before it merges. A run that starts
+after the loop decided to merge makes it wait for the next round. A runs list the loop cannot read keeps the PR waiting
+(`runs-unread`); one such read on a merge-ready PR pokes no one again once the list reads. The ready pokes say "required checks green" and name a check that failed but is not required.
+
 ## Accounts
 
 dev-studio keeps **one account list for the whole host**, for every agent, in loop.db. Every project picks
