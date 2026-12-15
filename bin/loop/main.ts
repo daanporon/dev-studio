@@ -131,6 +131,7 @@ loop.boot(undefined, bootRev ? bootRev.slice(0, 7) : null);
 if (side) link = (await import("../link/side.ts")).startSideLink(store, root);
 // Calls a crash cut short are settled with Orca before the first tick acts again.
 if (!side) await actuator.boot(store, now());
+else sideActuator.boot(store, now());
 if (process.env.DS_LOOP_HANG === "1") {
   setInterval(() => {}, 1 << 30);
 } else {
