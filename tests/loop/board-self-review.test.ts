@@ -4,7 +4,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { mount } from "./board-mount";
+import { mount, until } from "./board-mount";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const tick = (ms = 40) => new Promise((r) => setTimeout(r, ms));
@@ -20,10 +20,12 @@ async function settings(self_review: Record<string, unknown>, answer: (url: stri
     const a = answer(url);
     return { ok: a.status < 400, status: a.status, json: async () => a.body };
   };
-  const click = async (el: any) => { el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); await tick(); };
-  await click([...doc.querySelectorAll("button")].find((b: any) => b.textContent.includes("Settings")));
-  await click([...doc.querySelectorAll("#settings .set-tab")].find((b: any) => b.textContent === "Self-review"));
+  // A function waits for the element it finds, an element is clicked at once.
+  const click = async (el: any) => { el = typeof el === "function" ? await until(el) : el; el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); await tick(); };
+  await click(() => [...doc.querySelectorAll("button")].find((b: any) => b.textContent.includes("Settings")));
+  await click(() => [...doc.querySelectorAll("#settings .set-tab")].find((b: any) => b.textContent === "Self-review"));
   const el = (sel: string) => doc.querySelector("#settings " + sel) as any;
+  await until(() => el("tbody select"));   // the rows come with the limits read
   return { r, w, doc, posts, click, el };
 }
 
