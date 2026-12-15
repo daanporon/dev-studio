@@ -370,10 +370,10 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
     });
     return (await openSection("Review")(p)) && (await p.waitForSelector("#settings .srow.over .srow-undo", { timeout: 5000 }).then(() => true, () => false));
   } },
-  // The afk_working_hours row of Agents & nudges: the form has the row's width (all seven day buttons, From/To and Save hours
+  // The afk_working_hours row on the Host tab of Agents & nudges: the form has the row's width (all seven day buttons, From/To and Save hours
   // inside it, on screen) and each time input shows its whole text (no clipped AM/PM), at desktop and phone width.
   { name: "settings-hours-row", strict: true, open: async (p) => {
-    if (!(await openSection("Agents & nudges")(p))) return false;
+    if (!(await openSection("Agents & nudges")(p)) || !(await click(p, "#settings .pane-tab", /^Host/))) return false;
     await p.waitForSelector("#settings .afk-hours", { timeout: 5000 }).catch(() => {});
     return p.evaluate(() => {
       const f = document.querySelector("#settings .afk-hours") as HTMLElement | null;
