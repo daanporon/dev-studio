@@ -159,6 +159,19 @@ export function baseCommit(rev: Rev, ref0: string): string | null {
   return ok ? b : null;
 }
 
+/**
+ * The commit the unit's own work started from, after origin/main was merged into the branch: the parent, outside
+ * `expected..sha`, of a non-merge commit inside it. A base that is any other ancestor (a middle unit commit, an
+ * unrelated main commit) is not accepted, so no unit commit is lost from the scope and none is added.
+ */
+export function unitForkPoint(expected: string, sha: string, actual: string): boolean {
+  const [out, ok] = gitTry("rev-list", "--parents", `${expected}..${sha}`);
+  if (!ok || !out) return false;
+  const rows = out.split("\n").map((l) => l.trim().split(/\s+/)).filter((r) => r[0]);
+  const inRange = new Set(rows.map((r) => r[0]));
+  return rows.some((r) => r.length === 2 && r[1] === actual && !inRange.has(actual));
+}
+
 /** rev_scope_base_sha: the commit sha a review's scope.base names, else the input unchanged. */
 export function scopeBaseSha(b: string): string {
   let m = /^([0-9A-Fa-f]{7,40})\s+\([^()]*\)$/.exec(b);
@@ -266,7 +279,7 @@ export function proofChecks(rev: Rev): boolean {
     const expected = baseCommit(rev, requested);
     if (expected === null) return fail(`requested base '${requested}' base-unverifiable from local Git`);
     const [fork] = gitTry("merge-base", expected, rev.sha);
-    if (actual !== expected && (!fork || actual !== fork)) return fail(`scope.base '${scopeBase}' does not match requested base '${requested}'`);
+    if (actual !== expected && (!fork || actual !== fork) && !unitForkPoint(expected, rev.sha, actual)) return fail(`scope.base '${scopeBase}' does not match requested base '${requested}'`);
   }
   let runDir = str(rev.out, "artifact_path");
   let runId = str(rev.out, "run_id");
