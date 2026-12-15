@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# typecheck.sh — `tsc --noEmit` over bin/loop, bin/commands and bin/board (U43), as a ratchet: the errors
+# typecheck.sh — `tsc --noEmit` over bin/loop, bin/commands, bin/board and bin/term (U43), as a ratchet: the errors
 # the tree already had are listed in tests/typecheck-baseline.txt (file + message, line numbers dropped);
 # a new error fails, and so does a fixed one still listed (shrink the baseline: `typecheck.sh --update`).
 # A fixture with a deliberate wrong payload (tests/typecheck-fixture/) must fail the same check.
