@@ -12,7 +12,7 @@ import { DIRS, load, type Reconciler } from "../../bin/loop/core/plugins.ts";
 import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
 import { importJson } from "../../bin/loop/db/import-json.ts";
 import { Loop } from "../../bin/loop/core/tick.ts";
-import messages, { wakeText } from "../../bin/loop/reconcilers/messages.ts";
+import messages, { pokeText } from "../../bin/loop/reconcilers/messages.ts";
 import { run as msgCli } from "../../bin/commands/msg.ts";
 import { run as askCli } from "../../bin/commands/ask.ts";
 import { run as askedCli } from "../../bin/commands/asked.ts";
@@ -133,9 +133,9 @@ describe("ask and answer (U1)", () => {
     // The operator is never woken: only the Thinker got a poke, naming how to answer.
     const pokes = orca.of("poke");
     expect(pokes.map((p) => p.args[0])).not.toContain("operator");
-    expect(wakeText([row(s, w) as Message])).toContain(`answer with ~/.dev-studio/bin/ds msg reply <id>`);
-    expect(wakeText([row(s, w) as Message])).toContain("the operator reads only that, not your terminal");
-    expect(wakeText([row(s, id) as Message])).toContain("the operator reads only that");
+    expect(pokeText([row(s, w) as Message])).toContain(`answer with ~/.dev-studio/bin/ds msg reply <id>`);
+    expect(pokeText([row(s, w) as Message])).toContain("the operator reads only that, not your terminal");
+    expect(pokeText([row(s, id) as Message])).toContain("the operator reads only that");
     expect(row(s, (s.db.query("SELECT id FROM messages WHERE kind = 'reply'").get() as Row).id as number).delivered_at).toBeNull();
   });
 

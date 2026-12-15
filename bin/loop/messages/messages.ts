@@ -128,6 +128,14 @@ export function ack(s: Store, me: Addr, ids: number[] | "all", at = now()): numb
   return hit;
 }
 
+/** `ds msg inbox --ack`: hand the receiver's messages to `show`, then mark read exactly the unread ones it was shown
+ *  (never "all": a row that lands while they print stays unread, for the next poke and the chase). Returns those ids. */
+export function readAndAck(s: Store, me: Addr, show: (ms: Message[]) => void, o: { all?: boolean } = {}, at = now()): { shown: Message[]; acked: number[] } {
+  const shown = inbox(s, me, o);
+  show(shown);
+  return { shown, acked: ack(s, me, shown.filter((m) => m.read_at == null).map((m) => m.id), at) };
+}
+
 /** The Orca message id a relayed row carries (`relay:<msg_id>`, kind `run`, U276); null for any other row. */
 export const relayedId = (m: Row): string | null => (m.kind === "run" && String(m.key).startsWith("relay:") ? String(m.key).slice(6) : null);
 
