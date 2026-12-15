@@ -208,7 +208,7 @@ const CHAT_CHECK = (want: string) => `((want) => { const q = (s) => document.que
   const card = q(".chat-card"), vis = (e) => e && e.getBoundingClientRect().width > 0;
   if (!card) bad.push("no .chat-card"); else {
     const kids = [...card.querySelectorAll("button:not(.chat-scrtog)")].map((b) => b.className.replace(/btn |chat-round /g, "").trim());
-    const okKids = want === "long" || want === "long-menu" || want === "working" || want === "menu" || want === "screen" || want === "question" || want === "send-now" ? ["chat-attach", "chat-stop", "chat-send pri"] : ["chat-attach", "chat-send pri"];
+    const okKids = want === "long" || want === "long-menu" || want === "working" || want === "limited" || want === "menu" || want === "screen" || want === "question" || want === "send-now" ? ["chat-attach", "chat-stop", "chat-send pri"] : ["chat-attach", "chat-send pri"];
     if (JSON.stringify(kids.map((k) => k.replace("pri chat-send", "chat-send pri"))) !== JSON.stringify(okKids)) bad.push("card buttons " + kids);
     const r = card.getBoundingClientRect(); if (r.height > 200) bad.push("card is " + Math.round(r.height) + " px tall");
     if (parseFloat(getComputedStyle(card).borderTopLeftRadius) < 16) bad.push("card radius");
@@ -238,7 +238,7 @@ const CHAT_CHECK = (want: string) => `((want) => { const q = (s) => document.que
     if (!send || send.getAttribute("aria-label") !== "Send" || send.textContent !== "↑") bad.push("the Send button does not read Send");
   }
   // chat-view-switcher U1: Screen sits in .chat-row, never in the header and never as a row of its own.
-  if (want !== "working" && want !== "send-now" && !scr) bad.push("Screen toggle is not in .chat-row");
+  if (want !== "working" && want !== "limited" && want !== "send-now" && !scr) bad.push("Screen toggle is not in .chat-row");
   if (q(".mhd .chat-scrtog, .mhd .chat-scr, .mhd .chat-seg")) bad.push("a view switch is in the header");
   if (scr) { const a = q(".chat-row .chat-attach").getBoundingClientRect(), t = scr.getBoundingClientRect(); if (Math.abs((a.top + a.bottom) - (t.top + t.bottom)) > 4) bad.push("Screen toggle is on a row of its own"); }
   // mobile-chat-close-hidden U1: on a phone the header is one row with ✕ on screen and never overflows.
