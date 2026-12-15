@@ -85,6 +85,17 @@ async function open(opts: { agent?: string; source?: string; turns?: any[]; send
     Object.defineProperty(ev, "clipboardData", { value: { files: fs, items: [] } });
     doc.querySelector(".chat-in").dispatchEvent(ev); await wait(80); return ev;
   };
+  // A text paste into the box, over the selection [from, to) (the caret at the end by default); `fs` ride along as files.
+  const pasteText = async (text: string, sel?: [number, number], ...fs: any[]) => {
+    const box = doc.querySelector(".chat-in"), v = String(box.value);
+    box.selectionStart = sel ? sel[0] : v.length; box.selectionEnd = sel ? sel[1] : v.length;
+    const ev = new w.Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(ev, "clipboardData", { value: { files: fs, items: [], getData: (t: string) => (t === "text/plain" ? text : "") } });
+    box.dispatchEvent(ev); await wait(80); return ev;
+  };
+  const type = async (v: string) => {
+    const box = doc.querySelector(".chat-in"); box.value = v; box.dispatchEvent(new w.Event("input", { bubbles: true })); await wait(40);
+  };
   const drop = async (...fs: any[]) => {
     const dt = { types: ["Files"], files: fs }, mbox = doc.querySelector(".mbox.chat");
     for (const t of ["dragover", "drop"]) {
@@ -94,7 +105,7 @@ async function open(opts: { agent?: string; source?: string; turns?: any[]; send
     await wait(80);
   };
   const thumbs = () => [...doc.querySelectorAll(".chat-strip .chat-th")];
-  return { w, doc, wait, click, until, pick, paste, drop, thumbs, uploads, posts, canvases, dims, chat, file, urls: r.urls,
+  return { w, doc, wait, click, until, pick, paste, pasteText, type, drop, thumbs, uploads, posts, canvases, dims, chat, file, urls: r.urls,
     refuse: (v: string | null) => { refuse = v; }, gone: (v: string | null) => { gone = v; }, close: () => w.happyDOM.close() };
 }
 
@@ -106,7 +117,7 @@ test("the panel offers 📎, and attaching by picker, paste and drop shows four 
     expect(btn.querySelector("svg").getAttribute("aria-hidden")).toBe("true");
     expect(btn.textContent).not.toContain("📎");
     expect(btn.getAttribute("title")).toContain("not checked for secrets");
-    expect(t.doc.querySelector('.chat-modal input[type="file"]').getAttribute("accept")).toBe(["image/*", ...TEXT_EXTS.map((e) => "." + e), ".pdf"].join(","));
+    expect(t.doc.querySelector('.chat-modal input[type="file"]').hasAttribute("accept")).toBe(false);   // else the system dialog greys out `build.out`
     await t.pick(t.file("a.png"), t.file("b.png"));
     const ev = await t.paste(t.file("c.png"));
     expect(ev.defaultPrevented).toBe(true);
@@ -121,18 +132,75 @@ test("the panel offers 📎, and attaching by picker, paste and drop shows four 
   } finally { t.close(); }
 });
 
-test("a text paste is left alone; a file of another kind dropped is refused by name", async () => {
+test("a text paste is left alone; an unlisted file uploads as text and a server refusal shows on its chip with the name", async () => {
   const t = await open();
   try {
     const ev = await t.paste();
     expect(ev.defaultPrevented).toBe(false);
+    await t.drop(t.file("build.out", "", 20));
+    expect(t.uploads.map((u) => [u.type, u.url.split("&name=")[1]])).toEqual([["text/plain", "build.out"]]);
+    expect(t.thumbs().length).toBe(1);
+    t.refuse("a.zip: not a text file (it holds a NUL byte)");
     await t.drop(t.file("a.zip", "application/zip"));
+    expect(t.uploads.length).toBe(2);
+    expect(t.doc.querySelector(".chat-th.bad").textContent).toContain("a.zip: not a text file");
+  } finally { t.close(); }
+});
+
+test("a paste of text that fits stays in the box; one that takes the box over 2000 becomes one pasted-HHMM.txt upload and the box is unchanged", async () => {
+  const t = await open();
+  try {
+    await t.type("draft ");
+    const fits = await t.pasteText("x".repeat(100));
+    expect(fits.defaultPrevented).toBe(false);
     expect(t.uploads.length).toBe(0);
-    expect(t.thumbs().length).toBe(0);
-    expect(t.doc.querySelector(".qfoot").textContent).toContain("a.zip: only pictures, text files and PDFs");
-    const only = await t.paste(t.file("b.docx", ""));
-    expect(only.defaultPrevented).toBe(false);
-    expect(t.doc.querySelector(".qfoot").textContent).toContain("b.docx: only pictures, text files and PDFs");
+    const log = "line of a log\n".repeat(400000);   // about 5 MB
+    const ev = await t.pasteText(log);
+    expect(ev.defaultPrevented).toBe(true);
+    expect(t.uploads.length).toBe(1);
+    expect(t.uploads[0].type).toBe("text/plain");
+    expect(t.uploads[0].url).toMatch(/&name=pasted-\d{4}\.txt$/);
+    expect(t.uploads[0].size).toBe(log.length);
+    expect(t.doc.querySelector(".chat-in").value).toBe("draft ");
+    expect(t.thumbs().length).toBe(1);
+    expect(t.doc.querySelector(".qfoot [role=status]").textContent).toMatch(/^Pasted text is too long for the box, so it goes as a file: pasted-\d{4}\.txt/);
+  } finally { t.close(); }
+});
+
+test("a paste over a selection counts the text it replaces", async () => {
+  const t = await open();
+  try {
+    await t.type("a".repeat(1990));
+    expect((await t.pasteText("b".repeat(20), [0, 1990])).defaultPrevented).toBe(false);   // replaces the 1990, fits
+    expect(t.uploads.length).toBe(0);
+    expect((await t.pasteText("b".repeat(20))).defaultPrevented).toBe(true);   // at the end: 2010
+    expect(t.uploads.length).toBe(1);
+  } finally { t.close(); }
+});
+
+test("a paste that fails to upload shows the named chip and no 'goes as a file' note; a fifth file is refused with the plain note", async () => {
+  const t = await open();
+  try {
+    t.refuse("pasted.txt: not a text file (it holds a NUL byte)");
+    await t.pasteText("x".repeat(3000));
+    expect(t.doc.querySelector(".chat-th.bad").textContent).toContain("not a text file");
+    expect(t.doc.querySelector(".qfoot").textContent).not.toContain("goes as a file");
+    t.refuse(null);
+    await t.pick(t.file("a.png"), t.file("b.png"), t.file("c.png"), t.file("d.png"));
+    const before = t.uploads.length;
+    await t.pasteText("x".repeat(3000));
+    expect(t.uploads.length).toBe(before);
+    expect(t.doc.querySelector(".qfoot").textContent).toContain("Up to 4 files");
+    expect(t.doc.querySelector(".qfoot").textContent).not.toContain("goes as a file");
+  } finally { t.close(); }
+});
+
+test("a paste of text plus an unlisted file keeps the text in the box and attaches the file", async () => {
+  const t = await open();
+  try {
+    const ev = await t.pasteText("hello", undefined, t.file("build.out", "", 20));
+    expect(ev.defaultPrevented).toBe(false);
+    expect(t.uploads.length).toBe(1);
   } finally { t.close(); }
 });
 
@@ -161,18 +229,17 @@ test("a text file or PDF over its cap is refused by name and limit with no uploa
   expect(caps.slice(1).map((s) => s.split("*").reduce((a, b) => a * Number(b), 1))).toEqual([KIND_MAX.text, KIND_MAX.pdf]);
   const t = await open();
   try {
-    await t.pick(t.file("big.pdf", "application/pdf", 11 * MIB), t.file("big.txt", "text/plain", 2 * MIB), t.file("fits.pdf", "application/pdf", 9 * MIB));
+    await t.pick(t.file("big.pdf", "application/pdf", 11 * MIB), t.file("big.txt", "text/plain", 11 * MIB), t.file("fits.pdf", "application/pdf", 9 * MIB));
     expect(t.uploads.map((u) => u.url.split("&name=")[1])).toEqual(["fits.pdf"]);
     expect(t.thumbs().length).toBe(1);
     const foot = t.doc.querySelector(".qfoot").textContent;
     expect(foot).toContain("big.pdf: a PDF is at most 10 MiB");
-    expect(foot).toContain("big.txt: a text file is at most 1 MiB");
-    const ev = await t.paste(t.file("huge.log", "", MIB + 1));
+    expect(foot).toContain("big.txt: a text file is at most 10 MiB");
+    const ev = await t.paste(t.file("huge.log", "", 10 * MIB + 1));
     expect(ev.defaultPrevented).toBe(true);
-    expect(t.doc.querySelector(".qfoot").textContent).toContain("huge.log: a text file is at most 1 MiB");
-    await t.drop(t.file("edge.txt", "text/plain", MIB), t.file("a.zip", "application/zip"));
+    expect(t.doc.querySelector(".qfoot").textContent).toContain("huge.log: a text file is at most 10 MiB");
+    await t.drop(t.file("edge.txt", "text/plain", 10 * MIB));
     expect(t.uploads.length).toBe(2);
-    expect(t.doc.querySelector(".qfoot").textContent).toContain("a.zip: only pictures, text files and PDFs");
   } finally { t.close(); }
 });
 
