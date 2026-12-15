@@ -153,7 +153,7 @@ test("Settings → Hosts: rows; a row's Settings opens its keys in the Host tabs
     expect([...p.doc.querySelectorAll("[data-host]")].map((e: any) => e.getAttribute("data-host"))).toEqual(["local", "box-a"]);
     const card = (name: string) => p.doc.querySelector(`[data-host="${name}"]`) as any;
     const fact = (name: string, label: string) => card(name).querySelector(`.host-facts [data-fact="${label}"]`);
-    const value = (name: string, label: string) => { const f = fact(name, label); expect(f.querySelector("dt").textContent).toBe(label); return f.querySelector("dd").textContent; };
+    const value = (name: string, label: string) => { const f = fact(name, label); expect(f).not.toBeNull(); expect(f.querySelector("dt").textContent).toBe(label); return f.querySelector("dd").textContent; };
     expect(row.querySelector(".host-head .host-name").textContent).toBe("box-a");
     expect(row.querySelector(".host-state").textContent).toBe("online");
     if (codeRev()) expect([...row.querySelectorAll(".host-head .host-state")].map((e: any) => e.textContent)).toContain("behind");
