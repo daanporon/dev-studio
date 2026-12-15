@@ -402,12 +402,12 @@ that host's own loop (the `doctor` host job), plus a `version` line (warn when i
 no live link is one `WARN  link  link down since <t>` line (an offline laptop is normal; nothing new goes to it),
 an older dev-studio is one `runs an older dev-studio` line, and a silent host is `no answer in 40s`; none hangs the
 command. On a side host, `ds doctor` asks that host's own loop and
-prints its checks and a `link` check (up to main, or down since when and why).
+prints its checks and a `link` check (up to main, or down since when and why). Its `repo access` lines are the repos main's projects run on (main sends them with the check), never projects left in the side's own earlier loop.db; a side host with no agent account yet shows `agent logins` as a pass that says so.
 
 `ds doctor --host local` asks main for its own block only (no side host is asked). `ds join` and `ds up` run the doctor
 themselves as their last step, once the loop runs: `ds join` prints the side host's block, `ds up` main's (`--host local`).
 A fail prints its fix and a closing line (`joined, but work will fail here until this is fixed`, `up is done, but …`); no
-answer in 45 s (`DS_JOIN_DOCTOR_WAIT_S`, `DS_UP_DOCTOR_WAIT_S`) prints `doctor: no answer yet, run ds doctor`. The exit code
+answer in 45 s (`DS_JOIN_DOCTOR_WAIT_S`, `DS_UP_DOCTOR_WAIT_S`) prints `doctor: the host check has not answered yet (normal while the loop starts); run ds doctor in a minute`. The exit code
 does not change. `--no-doctor` skips the step.
 
 The board shows the result in **Settings › Doctor** (`#settings/doctor`): each host's `FAIL` and `WARN` lines, their fixes, and
