@@ -3,7 +3,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { mount } from "./board-mount";
+import { mount, until } from "./board-mount";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const tick = (ms = 40) => new Promise((r) => setTimeout(r, ms));
@@ -21,12 +21,14 @@ async function start({ width = 1280, hash = "", extra = {} }: { width?: number; 
   });
   const w = r.window, doc = w.document;
   const $ = (sel: string) => doc.querySelector(sel) as any;
-  const click = async (el: any) => { el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); await tick(); };
+  // A function waits for the element it finds (the page shows rows only once its reads answer); an element is clicked at once.
+  const click = async (el: any) => { el = typeof el === "function" ? await until(el) : el; el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); await tick(); };
   const esc = async (el: any = doc.body) => { el.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await tick(); };
   const item = (name: string) => [...doc.querySelectorAll("#settings .set-tab")].find((b: any) => b.textContent === name) as any;
   const current = () => [...doc.querySelectorAll('#settings [aria-current="page"]')].map((b: any) => b.textContent);
   const gear = () => $(".set-open");
   const type = async (el: any, value: string) => {
+    el = typeof el === "function" ? await until(el) : el;
     Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype, "value")!.set!.call(el, value);
     el.dispatchEvent(new w.Event("input", { bubbles: true })); await tick();
   };
@@ -42,8 +44,8 @@ const run = (name: string, opts: Parameters<typeof start>[0], body: (p: Awaited<
   });
 
 run("the page has no dimmed backdrop, no backdrop-click close, and hides the board under it", {}, async (p) => {
-  await p.click(p.gear());
-  await p.click(p.$("#settings"));
+  await p.click(() => p.gear());
+  await p.click(() => p.$("#settings"));
   expect(p.$("#settings")).not.toBeNull();
   const css = readFileSync(join(ROOT, "web/board.html"), "utf8");
   expect(css).toContain(".modal#settings{padding:0;align-items:stretch;background:var(--bg)}");
@@ -54,8 +56,9 @@ run("the page has no dimmed backdrop, no backdrop-click close, and hides the boa
 });
 
 run("the menu has the three headings and every section", { extra: { project: "demo" } }, async (p) => {
-  await p.click(p.gear());
+  await p.click(() => p.gear());
   const nav = p.$("#settings nav");
+  await until(() => p.item("Review"));   // the groups come with the limits read
   expect([...nav.querySelectorAll(".set-head")].map((e: any) => e.textContent)).toEqual(["demo", "Squads", "This machine"]);
   expect([...nav.querySelectorAll(".set-tab")].map((e: any) => e.textContent)).toEqual(["General", "Review", ...SECTIONS.slice(1).map(([, l]) => l)]);
   expect(p.$("#settings-export").getAttribute("href")).toBe("api/settings-export?project=demo");
@@ -78,12 +81,12 @@ run("each #settings/<tab> and import selects its section; an unknown name falls 
 
 run("⚙ adds one history entry, section switches none, and ✕ goes back through it", {}, async (p) => {
   const n = p.w.history.length;
-  await p.click(p.gear());
+  await p.click(() => p.gear());
   expect(p.w.history.length).toBe(n + 1);
-  for (const name of ["Roles", "Hosts", "Import", "Doctor"]) await p.click(p.item(name));
+  for (const name of ["Roles", "Hosts", "Import", "Doctor"]) await p.click(() => p.item(name));
   expect(p.w.location.hash).toBe("#settings/doctor");
   expect(p.w.history.length).toBe(n + 1);
-  await p.click(p.$("#settings .mclose"));
+  await p.click(() => p.$("#settings .mclose"));
   expect(p.calls).toEqual(["pushState", "back"]);
   expect(p.$("#settings")).toBeNull();
   expect(p.w.location.hash).toBe("");
@@ -91,8 +94,8 @@ run("⚙ adds one history entry, section switches none, and ✕ goes back throug
 });
 
 run("the browser's back button returns to the board from any section", {}, async (p) => {
-  await p.click(p.gear());
-  await p.click(p.item("Pins"));
+  await p.click(() => p.gear());
+  await p.click(() => p.item("Pins"));
   p.w.history.back(); await tick(80);
   expect(p.$("#settings")).toBeNull();
   expect(p.doc.activeElement).toBe(p.gear());
@@ -100,7 +103,7 @@ run("the browser's back button returns to the board from any section", {}, async
 
 run("a link that changed the address is left with history.back too", {}, async (p) => {
   p.w.location.hash = "#settings/accounts"; await tick();
-  await p.click(p.item("Roles"));
+  await p.click(() => p.item("Roles"));
   await p.esc();
   expect(p.calls).toEqual(["back"]);
   expect(p.$("#settings")).toBeNull();
@@ -108,36 +111,36 @@ run("a link that changed the address is left with history.back too", {}, async (
 
 run("a page loaded on a Settings address is left by clearing the hash", { hash: "#settings/hosts" }, async (p) => {
   expect(p.current()).toEqual(["Hosts"]);
-  await p.click(p.$("#settings .mclose"));
+  await p.click(() => p.$("#settings .mclose"));
   expect(p.calls).toEqual([]);
   expect(p.$("#settings")).toBeNull();
   expect(p.w.location.hash).toBe("");
 });
 
 run("a group page's draft survives a section switch", {}, async (p) => {
-  await p.click(p.gear());
-  await p.click(p.item("Review"));
-  await p.type(p.$("#settings table.lim input"), "7");
-  await p.click(p.item("Roles"));
+  await p.click(() => p.gear());
+  await p.click(() => p.item("Review"));
+  await p.type(() => p.$("#settings table.lim input"), "7");
+  await p.click(() => p.item("Roles"));
   expect(p.$("#settings table.lim")).toBeNull();
-  await p.click(p.item("Review"));
-  expect(p.$("#settings table.lim input").value).toBe("7");
+  await p.click(() => p.item("Review"));
+  await until(() => p.$("#settings table.lim input")?.value === "7");
 });
 
 run("going back to a group page reads its rows again and keeps the unsaved edit", {}, async (p) => {
-  await p.click(p.gear());
-  await p.click(p.item("Review"));
-  await p.type(p.$("#settings table.lim input"), "7");
-  await p.click(p.item("Roles"));
+  await p.click(() => p.gear());
+  await p.click(() => p.item("Review"));
+  await p.type(() => p.$("#settings table.lim input"), "7");
+  await p.click(() => p.item("Roles"));
   const base = p.w.fetch;
   p.w.fetch = (url: string, init?: any) => (String(url).startsWith("api/limits") ? Promise.resolve({ ok: true, status: 200, json: async () => ({ limits: [...LIMITS, { ...LIMITS[0], key: "added_since" }], groups: ["Review"] }) }) : base(url, init));
-  await p.click(p.item("Review"));
-  expect(p.$("#settings table.lim").textContent).toContain("added_since");
+  await p.click(() => p.item("Review"));
+  await until(() => p.$("#settings table.lim")?.textContent.includes("added_since"));
   expect(p.$("#settings table.lim input").value).toBe("7");
 });
 
 run("Esc with another dialog over Settings leaves Settings open", {}, async (p) => {
-  await p.click(p.gear());
+  await p.click(() => p.gear());
   const other = p.doc.createElement("div"); other.className = "modal"; p.doc.body.appendChild(other);
   await p.esc();
   expect(p.$("#settings")).not.toBeNull();
@@ -147,21 +150,21 @@ run("Esc with another dialog over Settings leaves Settings open", {}, async (p) 
 });
 
 run("Esc takes an open dialog first, then the drawer, then the search word, then leaves", { width: 375, extra: { account_kinds: [{ agent: "claude", label: "Claude" }] } }, async (p) => {
-  await p.click(p.gear());
-  await p.click(p.item("Accounts"));
-  await p.click(p.$("#settings button.acct-add"));
+  await p.click(() => p.gear());
+  await p.click(() => p.item("Accounts"));
+  await p.click(() => p.$("#settings button.acct-add"));
   await p.esc();
   expect(p.$("#settings .acct-dlg")).toBeNull();
   expect(p.$("#settings")).not.toBeNull();
-  await p.click(p.$("#settings .set-burger"));
-  await p.click(p.$("#settings .set-burger"));
+  await p.click(() => p.$("#settings .set-burger"));
+  await p.click(() => p.$("#settings .set-burger"));
   await p.esc();
   expect(p.$("#settings .set-burger").getAttribute("aria-expanded")).toBe("false");
   expect(p.$("#settings")).not.toBeNull();
-  await p.click(p.$("#settings .set-burger"));
-  await p.click(p.item("General"));
-  await p.type(p.$('#settings input[aria-label="Search settings"]'), "rounds");
-  await p.click(p.$("#settings .set-burger"));
+  await p.click(() => p.$("#settings .set-burger"));
+  await p.click(() => p.item("General"));
+  await p.type(() => p.$('#settings input[aria-label="Search settings"]'), "rounds");
+  await p.click(() => p.$("#settings .set-burger"));
   await p.esc();
   expect(p.$('#settings input[aria-label="Search settings"]').value).toBe("rounds");
   await p.esc();
@@ -172,18 +175,18 @@ run("Esc takes an open dialog first, then the drawer, then the search word, then
 });
 
 run("under 900px a plain #settings opens on the drawer; ☰ toggles it and a section or the dim closes it", { width: 375 }, async (p) => {
-  await p.click(p.gear());
+  await p.click(() => p.gear());
   const burger = () => p.$("#settings .set-burger"), main = () => p.$("#settings .set-main");
   const state = () => [burger().getAttribute("aria-expanded"), p.$("#settings nav").classList.contains("open"), main().hasAttribute("inert")];
   expect(state()).toEqual(["true", true, true]);
   expect(p.doc.activeElement).toBe(p.item("General"));
-  await p.click(p.item("Roles"));
+  await p.click(() => p.item("Roles"));
   expect(state()).toEqual(["false", false, false]);
   expect(p.doc.activeElement).toBe(burger());
   await p.click(burger());
   expect(state()).toEqual(["true", true, true]);
   expect(p.doc.activeElement).toBe(p.item("Roles"));
-  await p.click(p.$("#settings .set-dim"));
+  await p.click(() => p.$("#settings .set-dim"));
   expect(state()).toEqual(["false", false, false]);
   expect(p.doc.activeElement).toBe(burger());
 });
@@ -194,7 +197,7 @@ run("under 900px a section link opens the page, not the drawer", { width: 375, h
 });
 
 run("a wide window opens with no drawer", {}, async (p) => {
-  await p.click(p.gear());
+  await p.click(() => p.gear());
   expect(p.$("#settings .set-burger").getAttribute("aria-expanded")).toBe("false");
   expect(p.$("#settings .set-main").hasAttribute("inert")).toBe(false);
 });
@@ -203,16 +206,16 @@ run("a wide window opens with no drawer", {}, async (p) => {
 for (const width of [1280, 375]) {
   run(`at ${width}px the header ends in ✕, and it leaves through history`, { width, hash: "" }, async (p) => {
     const n = p.w.history.length;
-    await p.click(p.gear());
+    await p.click(() => p.gear());
     expect(p.w.history.length).toBe(n + 1);
-    if (width < 900) await p.click(p.$("#settings .set-dim"));
+    if (width < 900) await p.click(() => p.$("#settings .set-dim"));
     const x = p.$("#settings .set-top .set-close");
     expect([x.textContent, x.getAttribute("aria-label"), x.title, x.className]).toEqual(["✕", "Close settings", "Close (Esc)", "btn sm mclose set-close"]);
     // ☰, title, count, ✕ on the first row; under 900px the search follows on its own row, at 900px and up it stays in the menu.
     const kids = [...p.$("#settings .set-top").children].map((e: any) => e.className.split(" ").pop());
     expect(kids).toEqual(width < 900 ? ["set-burger", "set-heading", "set-close", "set-search"] : ["set-burger", "set-heading", "set-close"]);
     expect(p.$("#settings nav .set-search") !== null).toBe(width >= 900);
-    await p.click(p.item("Doctor"));
+    await p.click(() => p.item("Doctor"));
     await p.click(x);
     expect(p.calls).toEqual(["pushState", "back"]);
     expect(p.$("#settings")).toBeNull();
@@ -221,11 +224,11 @@ for (const width of [1280, 375]) {
 }
 
 run("opening the drawer focuses the current section, else the menu's first entry, never the header ✕", { width: 375, hash: "#settings/pins" }, async (p) => {
-  await p.click(p.$("#settings .set-burger"));
+  await p.click(() => p.$("#settings .set-burger"));
   expect(p.doc.activeElement).toBe(p.item("Pins"));
-  await p.click(p.$("#settings .set-dim"));
-  await p.type(p.$("#settings .set-top .set-search input"), "zzz");
-  await p.click(p.$("#settings .set-burger"));
+  await p.click(() => p.$("#settings .set-dim"));
+  await p.type(() => p.$("#settings .set-top .set-search input"), "zzz");
+  await p.click(() => p.$("#settings .set-burger"));
   expect(p.doc.activeElement).toBe(p.item("General"));
 });
 
@@ -238,14 +241,14 @@ run("phone tidy-ups: dark number fields, General's groups as › rows, Doctor's 
   expect(css).not.toMatch(/\.set-groups a\{[^}]*font-weight/);
   p.w.happyDOM.setViewport({ width: 375, height: 800 });
   p.w.location.hash = "#settings/general"; await tick(80);
-  const a = p.$("#settings .set-groups a");
+  const a = await until(() => p.$("#settings .set-groups a"));
   expect([...a.children].map((e: any) => [e.className, e.textContent])).toEqual([["set-gname", "Review"], ["set-gn", " 1 setting"], ["set-go", "›"]]);
 });
 
 // settings-screen-layout-redesign U4: ⚙ opens General whatever Doctor says; the dot is on the Doctor entry.
 const DOCTOR = { open: null, stuck: null, hosts: [{ host: "main", age_s: 5, request: 1, failed: null, checks: [{ check: "tmux", status: "warn", detail: "", fix: "" }] }] };
 run("⚙ with a doctor dot opens General, and the Doctor entry has the dot", { extra: { doctor: DOCTOR } }, async (p) => {
-  await p.click(p.gear());
+  await p.click(() => p.gear());
   expect(p.w.location.hash).toBe("#settings");
   expect(p.current()).toEqual(["General"]);
   const dots = [...p.doc.querySelectorAll("#settings nav .set-dot")] as any[];
@@ -254,25 +257,24 @@ run("⚙ with a doctor dot opens General, and the Doctor entry has the dot", { e
 
 for (const [width, lists] of [[1280, 0], [375, 1]]) {
   run(`at ${width}px General ${lists ? "lists" : "does not repeat"} the groups`, { width, hash: "#settings/general" }, async (p) => {
-    await tick(80);
-    expect(p.item("Review")).toBeTruthy();
+    await until(() => p.item("Review"));
     expect(p.doc.querySelectorAll("#settings .set-general .set-groups").length).toBe(lists);
   });
 }
 
 run("the drawer's ✕ leaves Settings; the dim only closes the drawer", { width: 390 }, async (p) => {
-  await p.click(p.gear());
+  await p.click(() => p.gear());
   const open = () => p.$("#settings .set-nav").classList.contains("open");
   expect([open(), p.$("#settings .set-drawer-top b").textContent]).toEqual([true, "Settings"]);
-  await p.click(p.$("#settings .set-dim"));
+  await p.click(() => p.$("#settings .set-dim"));
   expect([open(), !!p.$("#settings")]).toEqual([false, true]);
-  await p.click(p.$("#settings .set-burger"));
-  await p.click(p.$('#settings .set-drawer-close[aria-label="Close settings"]'));
+  await p.click(() => p.$("#settings .set-burger"));
+  await p.click(() => p.$('#settings .set-drawer-close[aria-label="Close settings"]'));
   expect(p.$("#settings")).toBeNull();
 });
 
 run("a wide window has no drawer top row", {}, async (p) => {
-  await p.click(p.gear());
+  await p.click(() => p.gear());
   expect(p.$("#settings .set-drawer-top")).toBeNull();
 });
 
@@ -288,8 +290,8 @@ test("a multi-choice setting draws checkboxes and saves the ticked values in can
     return String(url).startsWith("api/limits?") ? Promise.resolve({ ok: true, status: 200, json: async () => ({ limits: [EVENTS], groups: ["Review"] }) }) : f(url, init);
   };
   try {
-    await p.click(p.gear());
-    await p.click(p.item("Review"));
+    await p.click(() => p.gear());
+    await p.click(() => p.item("Review"));
     const boxes = () => [...p.doc.querySelectorAll('#settings [aria-label="ticket_watch_events"] input[type=checkbox]')] as any[];
     expect(boxes().map((b) => [b.parentElement.textContent.trim(), b.checked])).toEqual([["assigned", false], ["comments", false], ["mentions", true]]);
     await p.click(boxes()[0]);
@@ -319,8 +321,8 @@ test("a day setting shows its range as ticked days and saves daily, mon-fri or a
     return String(url).startsWith("api/limits?") ? Promise.resolve({ ok: true, status: 200, json: async () => ({ limits: [DAYS], groups: ["Review"] }) }) : f(url, init);
   };
   try {
-    await p.click(p.gear());
-    await p.click(p.item("Review"));
+    await p.click(() => p.gear());
+    await p.click(() => p.item("Review"));
     const boxes = () => [...p.doc.querySelectorAll('#settings [aria-label="briefing_days"] input[type=checkbox]')] as any[];
     const ticked = () => boxes().filter((b) => b.checked).map((b) => b.parentElement.textContent.trim());
     const toggle = async (...days: string[]) => { for (const d of days) await p.click(boxes()[WEEK.indexOf(d)]); };
