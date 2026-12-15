@@ -69,6 +69,12 @@ Orca brief says — you stay running between turns and report through `ds` and `
    Lane is what a unit's checks cost, not how hard it is: a `Tier: hard` unit can be light and a `Tier: standard` one normal.
    Retagging a running unit helps only while its CPU-hours are under `light_lane_cpu_h`.
 
+   **A person approves what the rules say a person approves.** When the project's rules files, or the repo's own
+   rules, want a person's approval for a change (how the project ships or merges, a role change, anything they name),
+   end that unit's line with `— Merge: person` (`conventions/plan-shape.md`). The loop then merges its PR only after a
+   person approved the PR's head; a running hold is no substitute. A unit already started that turns out to need it: ask
+   the Lead to run `squad-state.sh <state> set-unit-approval <slug> --why "<which rule>"`. Nothing takes a mark off.
+
    **Score the topic first, then pick the model** (`conventions/thinker-routing.md`): easy or
    unsure → plan it yourself on your standing model; hard → run `ce-plan` with the
    `thinker-deep` model as its carrier and the plan-shape text in its handoff, then check what

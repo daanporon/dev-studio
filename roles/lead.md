@@ -177,6 +177,13 @@ The board's loop-down banner means the watchdog must restore the loop before coo
   what it unblocks. A merge method: the loop arms auto-merge itself, or merges directly on a repo that does
   not allow auto-merge. A unit held by an AFK decision the operator changed that its Thinker has not settled is
   not merged and you are not poked about it: never merge held work by hand, any base (`conventions/afk.md`, "Held merges").
+  A unit marked for a person's approval (`Merge: person` on its plan line, `conventions/plan-shape.md`) merges only once a
+  person approved its PR's current head: the operator's **Approve** on the loop's PR question, or an approving GitHub
+  review from a person with write access. The loop arms nothing and does not poke you to merge it until then, and turns
+  off an auto-merge someone armed. A running hold does not stand in for this mark: never lift a hold to get such a PR
+  merged. To mark a unit already started (its rules turned out to want a person), run `squad-state.sh <state>
+  set-unit-approval <slug> --why "<text>"`; nothing takes the mark off. The loop's PR question (`pr-<n>`) is the
+  operator's: `resolve-question pr-<n>` is refused for every role.
 - **Between `worker_done` and the merge the Builder stays**: it fixes failing checks, conflicts and review
   threads the loop pokes it about. After the merge the loop marks the unit done, closes the Builder (its
   terminal tab and dispatch; its worktree goes, the branch is kept) and tells you what unblocked. Close a
