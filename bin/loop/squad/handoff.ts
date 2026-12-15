@@ -21,7 +21,7 @@ import { standingNote, type Member } from "../drivers/types.ts";
 import { ROOT } from "../core/store.ts";
 import { projectRulesNote } from "../../lib/project-rules.ts";
 import { existsSync, readFileSync } from "node:fs";
-import { notesText } from "../../commands/notes-ts.ts";
+import { notesText } from "../../lib/notes-text.ts";
 import { splitParts } from "../../lib/parts.ts";
 
 export type Why = "start" | "phase" | "model" | "limit";

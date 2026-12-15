@@ -55,11 +55,19 @@ export function appendJournal(file: string, kind: "decision" | "keep", text: str
 
 const size = (ls: string[]): number => ls.reduce((n, l) => n + bytes(l) + 1, 0);
 const clip = (l: string, max: number): string => (bytes(l) <= max ? l : `${headBytes(l, max - 3)}…`);
-/** The newest lines that fit in `room` bytes, in their own order. */
-const newest = (ls: string[], room: number): string[] => {
-  let i = ls.length;
-  while (i > 0 && (room -= bytes(ls[i - 1]) + 1) >= 0) i--;
-  return ls.slice(i);
+/** The newest lines that fit in `room` bytes, in their own order. A line too long to ever fit is passed
+ *  over, so it does not hide the others; `cut` says an older line was dropped for lack of room. */
+const newest = (ls: string[], room: number): { shown: string[]; cut: boolean } => {
+  const shown: string[] = [];
+  let free = room;
+  for (let i = ls.length - 1; i >= 0; i--) {
+    const n = bytes(ls[i]) + 1;
+    if (n > room) continue;
+    if (n > free) return { shown, cut: true };
+    free -= n;
+    shown.unshift(ls[i]);
+  }
+  return { shown, cut: false };
 };
 const NOTICE_ROOM = 500, ANSWERED_ROOM = 1800, CHECKPOINT_ROOM = 1200;
 
@@ -102,21 +110,23 @@ export function briefing(journal: string, stateRoot: string, label: string, topi
     answered = answered.map((l) => clip(l, each));
   }
   const end = trailer.map((l) => clip(l, CHECKPOINT_ROOM));
-  // The checkpoint shows whole at the end: its keep line need not show twice.
-  const pool = at >= 0 && end[0] === trailer[0] ? keeps.filter((l) => l !== lines[at]) : keeps;
+  // The checkpoint closes the briefing, so its keep line does not show twice; a shortened one prints
+  // whole with the rest.
+  const pool = at >= 0 ? keeps.filter((l) => l !== lines[at]) : keeps;
   const room = PRINT_MAX - NOTICE_ROOM - size(answered) - size(end);
-  const shownKeeps = newest(pool, room);
-  const shownDecisions = shownKeeps.length === pool.length ? newest(decisions, room - size(shownKeeps)) : [];
-  const leftKeeps = pool.slice(0, pool.length - shownKeeps.length);
-  const leftDecisions = decisions.slice(0, decisions.length - shownDecisions.length);
+  const k = newest(pool, room);
+  const d = k.cut ? [] : newest(decisions, room - size(k.shown)).shown;
+  const shortened = at >= 0 && end[0] !== trailer[0] ? [lines[at]] : [];
+  const leftKeeps = [...pool.filter((l) => !k.shown.includes(l)), ...shortened];
+  const leftDecisions = decisions.filter((l) => !d.includes(l));
   const left = [...leftKeeps, ...leftDecisions];
   const notice: string[] = [];
   if (left.length) {
     const n = splitParts(render(left)).length;
     const counts = [leftKeeps.length ? `${leftKeeps.length} keep(s)` : "", leftDecisions.length ? `${leftDecisions.length} decision(s)` : ""].filter(Boolean).join(" and ");
-    notice.push(`(left out to keep this under 4,000 bytes: the oldest ${counts}. Print them with \`${cmd}${n > 1 ? " --part 1" : ""}\`${n > 1 ? ` and so on up to --part ${n}, ${n} parts` : ""}${leftKeeps.length ? "; read the keeps before you go on" : ""}.)`);
+    notice.push(`(left out to keep this under 4,000 bytes, oldest first: ${counts}. Print them with \`${cmd}${n > 1 ? " --part 1" : ""}\`${n > 1 ? ` and so on up to --part ${n}, ${n} parts` : ""}${leftKeeps.length ? "; read the keeps before you go on" : ""}.)`);
   }
-  return { text: render([...notice, ...shownKeeps, ...shownDecisions, ...answered, ...end]), left };
+  return { text: render([...notice, ...k.shown, ...d, ...answered, ...end]), left };
 }
 
 export async function run(argv: string[]): Promise<number> {

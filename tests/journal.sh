@@ -93,7 +93,7 @@ has "the newest decision stays" "$b" "dec-130 "
 has "the checkpoint closes it" "$(tail -1 <<<"$b")" "newest checkpoint"
 eq "the oldest decision is left out" "$(grep -c 'dec-101 ' <<<"$b" || true)" "0"
 shown="$(grep -c ' dec-' <<<"$b")"
-has "it says how many it left out" "$b" "the oldest $((30 - shown)) decision(s)"
+has "it says how many it left out" "$b" "oldest first: $((30 - shown)) decision(s)"
 has "and the command" "$b" "journal.sh $LBL mt big rest"
 
 # Keeps that alone pass the limit: the newest that fit, and the command that prints every other one.
@@ -121,6 +121,36 @@ b="$("$J" "$LBL" mt long briefing)"
 eq "a huge checkpoint still fits" "$(( $(printf '%s\n' "$b" | wc -c) < 4000 ))" "1"
 has "and shows" "$(tail -1 <<<"$b")" "newest checkpoint (continue from its next step): "
 has "its full line is in the rest" "$("$J" "$LBL" mt long rest --part 1)" "checkpoint stop-2"
+
+# A long checkpoint behind short entries hides none of them.
+for i in 1 2 3 4 5; do "$J" "$LBL" mt cp add keep "short-$i" "w" >/dev/null; done
+"$J" "$LBL" mt cp add decision "short-dec" "w" >/dev/null
+"$J" "$LBL" mt cp add keep "checkpoint stop-3: $pad$pad$pad$pad$pad$pad$pad$pad$pad$pad$pad$pad" "w" >/dev/null
+b="$("$J" "$LBL" mt cp briefing)"
+eq "every short keep shows" "$(grep -c ' short-[1-5] ' <<<"$b")" "5"
+has "and the decision" "$b" "short-dec"
+# The same for one oversized keep that is no checkpoint.
+"$J" "$LBL" mt fat add keep "small-keep" "w" >/dev/null
+"$J" "$LBL" mt fat add keep "fat-keep $pad$pad$pad$pad$pad$pad$pad$pad$pad$pad$pad$pad$pad$pad$pad$pad$pad$pad$pad$pad" "w" >/dev/null
+b="$("$J" "$LBL" mt fat briefing)"
+has "the small keep shows beside a fat one" "$b" "small-keep"
+has "the fat one is with the rest" "$("$J" "$LBL" mt fat rest)" "fat-keep"
+
+# Over the limit, the answered operator questions still show, shortened when there are many.
+mkdir -p "$JD"
+DS_ROOT="$ROOT" bun -e '
+const { open } = await import(process.env.DS_ROOT + "/bin/loop/core/store.ts");
+const s = open(process.env.DS_STATE_ROOT);
+for (let i = 1; i <= 12; i++) s.db.query("INSERT INTO questions (id, project, squad, asker, title, status, answer, answered_via, answered_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+  .run(`q-${i}`, process.argv[1], "mt", "asked", "t".repeat(300), "answered", "a".repeat(300), "board", 2000000000 + i);
+s.close();
+' "$LBL"
+"$J" "$LBL" mt asked add keep "checkpoint stop-4: go" "w" >/dev/null
+sed -i 's/^- [^ ]* /- 2020-01-01T00:00:00Z /' "$JD/mt-asked.md"
+for i in $(seq 101 130); do "$J" "$LBL" mt asked add decision "ans-$i $pad" "w" >/dev/null; done
+b="$("$J" "$LBL" mt asked briefing)"
+eq "answered questions stay under 4,000 bytes" "$(( $(printf '%s\n' "$b" | wc -c) < 4000 ))" "1"
+eq "every answered question shows" "$(grep -c '^  q-[0-9]* answered' <<<"$b")" "12"
 
 echo "journal: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -186,5 +186,12 @@ eq "a plain print is part 1" "$("$N" "$LB6" reviewer print)" "$p1"
 has "a part that is not there says so" "$("$N" "$LB6" reviewer print --part 3)" "(no part 3: there are 2 parts)"
 eq "a bad part number is refused" "$(rc "$N" "$LB6" reviewer print --part x)" "2"
 
+# At the cap, add shows the list that is full: the project's, not the shared one.
+for i in $(seq 1 20); do "$N" "$LB6" researcher add "own-$i" "why" >/dev/null; done
+"$N" "$LB6" researcher add "a shared one" "why" --shared >/dev/null
+capped="$("$N" "$LB6" researcher add "one too many" "why" 2>&1 || true)"
+has "the cap message lists the project's notes" "$capped" "own-20 — why"
+eq "and not the shared list" "$(grep -c 'a shared one' <<<"$capped" || true)" "0"
+
 echo "notes: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
