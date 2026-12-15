@@ -411,7 +411,7 @@ answer in 45 s (`DS_JOIN_DOCTOR_WAIT_S`, `DS_UP_DOCTOR_WAIT_S`) prints `doctor: 
 does not change. `--no-doctor` skips the step.
 
 The board shows the result in **Settings › Doctor** (`#settings/doctor`): each host's `FAIL` and `WARN` lines, their fixes, and
-`▸ all N checks` for the passes. It shows the newest stored result per host, with its own age (`just now`, `12 min ago`, `(old)`
+a **problems only** / **all N checks** switch per host to list the passes too. It shows the newest stored result per host, with its own age (`just now`, `12 min ago`, `(old)`
 after a day); the board never runs a check when it loads or polls. While a host has a `FAIL`, the header's **⚙ Settings** button
 carries a red dot (amber for `WARN` only or a result older than a day) and its tooltip names the checks. A click opens Settings on
 General, where the **Doctor** menu entry carries the same dot. **Check now** at the top of the tab files the same request
@@ -1567,7 +1567,8 @@ bin/ds account move <account|label>               # copy a Claude account out of
 ```
 
 On the board, **Settings → Accounts** (`#settings/accounts`, or **Manage** in the Accounts section) lists the
-same accounts, with the adds in progress and each account's switch.
+same accounts, with the adds in progress and each account's switch. With more than one host, a short list above the table says
+per host which accounts it holds.
 
 **On a Mac, Claude's logins are read from the Keychain.** Claude Code keeps a login in the login Keychain, under
 a name made from the login folder's path, not in `<folder>/.credentials.json`. dev-studio reads that entry and

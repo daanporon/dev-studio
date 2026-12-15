@@ -68,6 +68,9 @@ test("Settings → MCP shows both rows with the right flags, and Remove files th
     await click(button("MCP"));
     const rows = await until(() => { const l = [...doc.querySelectorAll(".mcp-client")] as any[]; return l.length === 2 && l; });
     expect(rows.map((e) => e.getAttribute("data-client"))).toEqual(["hermes", "viewer"]);
+    expect(doc.querySelector("#settings .pane-scope")!.textContent).toBe("This host: every project");
+    expect(doc.querySelector("#settings .pane-intro")!.textContent).toContain("acts as you");
+    expect(doc.querySelector(".mcp-pane .pane-empty")).toBeNull();
     expect(rows[0].textContent).toContain("full");
     expect(rows[0].textContent).toContain("last used");
     expect(rows[1].textContent).toContain("read-only");
@@ -78,6 +81,21 @@ test("Settings → MCP shows both rows with the right flags, and Remove files th
     await click(rows[1].querySelector(".mcp-remove"));
     expect(r.errors).toEqual([]);
     expect(posts).toEqual([{ url: "api/mcp-client-remove", body: { name: "viewer" } }]);
+  } finally { await r.window.happyDOM.close(); }
+});
+
+test("Settings → MCP with no client shows an empty state that says how to add one", async () => {
+  const r = await mount({ ...empty, project: "p" }, false, { "api/limits": { limits: [], groups: [] }, "api/mcp-clients": { clients: [], add_command: "ds mcp client add <name>" } });
+  try {
+    const w = r.window, doc = w.document;
+    const click = async (el: any) => { expect(el).toBeTruthy(); el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); await settle(); };
+    await click([...doc.querySelectorAll("button")].find((b: any) => b.textContent.includes("Settings")));
+    await click([...doc.querySelectorAll("button")].find((b: any) => b.textContent.trim() === "MCP"));
+    const state = await until(() => doc.querySelector(".mcp-pane .pane-empty") as any);
+    expect(state.querySelector(".pane-empty-what")!.textContent).toBe("No MCP client yet.");
+    expect(state.querySelector(".pane-empty-how")!.textContent).toContain("act for you");
+    expect(doc.querySelector(".join-cmd")!.textContent).toBe("ds mcp client add <name>");
+    expect(r.errors).toEqual([]);
   } finally { await r.window.happyDOM.close(); }
 });
 
