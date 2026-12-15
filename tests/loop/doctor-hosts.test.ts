@@ -86,6 +86,14 @@ describe("main's block for one side host", () => {
     expect(b.checks[0].fix).toBe("if it should be online, start its side loop (ds join <main> on it)");
   });
 
+  test("the side host is sent the repos of main's projects", async () => {
+    const { store } = rig(); accept(store);
+    store.db.run("INSERT INTO projects (label, owner, name, observed_at) VALUES ('p', 'acme', 'widgets', 1)");
+    let got: string[] = [];
+    await hostBlock(store, "mac", "aaa", {}, 1000, async (_h, _o, _e, repos) => { got = repos ?? []; return { checks: [], commit: "aaa" }; });
+    expect(got).toEqual(["https://github.com/acme/widgets.git"]);
+  });
+
   test("an older dev-studio is a warn line, not an error", async () => {
     const { store } = rig(); accept(store);
     const b = await hostBlock(store, "mac", "aaa", {}, 1000, async () => { throw new Error("host mac: doctor: unknown job 'doctor'"); });
