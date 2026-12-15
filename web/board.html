@@ -173,7 +173,7 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 /* Setting rows (DESIGN.md, "Setting row"): title, key and meaning on the left; control, one status line and a refusal on the right. */
 .srows{display:flex;flex-direction:column}
 .srow{display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,40%);gap:6px 28px;padding:12px 0;border-top:1px solid var(--line)} .srow:first-child{border-top:0}
-.srow.block{grid-template-columns:minmax(0,1fr)} .srow.block>.srow-ctl>*{flex:1 1 100%;min-width:0}
+.srow.block{grid-template-columns:minmax(0,1fr)} .srow.block>.srow-side{align-items:stretch} .srow.block .srow-ctl>*{flex:1 1 100%;min-width:0}
 .srow-info,.srow-side{min-width:0} .srow-title{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;font-weight:600;font-size:14px}
 .srow-key{display:block;margin-top:1px;font-size:11.5px;color:var(--dim);overflow-wrap:anywhere} .srow-mean{max-width:70ch;margin-top:4px;font-size:12.5px;color:var(--mut)}
 .srow-side{display:flex;flex-direction:column;align-items:flex-start;gap:6px} .srow-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:8px;max-width:100%}
