@@ -462,9 +462,10 @@ Esc or ✕ clears it; nothing is written or stored, and Save still saves edits t
 
 - **Export** downloads `<project>-settings.txt` (`GET /api/settings-export?project=`): the export text with a
   first line `#! ds-settings 1 from=<label> rev=<commit> at=<time>` and the `skills.conf` rows.
-- **Import** takes a file, pasted text or another project on this host. **Preview** (`POST
+- **Import** writes to **this project**, which the pane names. It has three sources: another project on this host,
+  a file, or pasted text. **Preview** (`POST
   /api/settings-import/preview {project, text|from}`) shows one row per setting: action (`add`, `change`,
-  `same`, `skip`), file, key, now → new, and why. Each row has a tick box. Settings that fit one project only
+  `same`, `skip`), file, key, now → new, and why. Each row has a tick box, and a tap anywhere on the row ticks it. Settings that fit one project only
   (`ticket_url`, `ticket_required`, `tracker`, `tracker_assignee`, `ticket_watch`, `ticket_watch_events`, `worktree_provider`, `auto_merge`, `expected_checks`, `focus_squad`, `review_risk_paths`, ship mode) start unticked and can be
   ticked; a key this dev-studio doesn't know, a value it would refuse, and the shell-only keys
   (`cleanup_on_close`, `cleanup_tmp_globs`, `cleanup_trim_globs`, `disk_watch_paths`, shown `shell only`) are greyed and can't be ticked.
