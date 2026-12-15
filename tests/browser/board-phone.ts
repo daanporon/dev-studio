@@ -355,6 +355,13 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   { name: "settings-roles", strict: true, open: openSection("Roles") },
   // Skills.
   { name: "settings-skills", strict: true, open: openSection("Skills") },
+  // One skill level changed: the Save bar is up.
+  { name: "settings-skills-dirty", strict: true, open: async (p) => {
+    if (!(await openSection("Skills")(p)) || !(await click(p, "#settings .role-name"))) return false;
+    await p.locator("#settings .sk-top select").first().selectOption("off");
+    await p.waitForTimeout(200);
+    return (await p.locator("#settings .rt-save").count()) > 0;
+  } },
   // Pins.
   { name: "settings-pins", strict: true, open: openSection("Pins") },
   // Accounts.

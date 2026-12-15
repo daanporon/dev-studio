@@ -5,7 +5,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { until } from "./board-mount";
-import { ROOT, settingsPage as start, tick } from "./board-settings-dom";
+import { control, ROOT, settingsPage as start, tick } from "./board-settings-dom";
 
 const run = (name: string, opts: Parameters<typeof start>[0], body: (p: Awaited<ReturnType<typeof start>>) => Promise<void>) =>
   test(name, async () => {
@@ -41,4 +41,31 @@ run("General's dark fields and › rows keep their look", {}, async () => {
   expect(css).toContain(".set-top .set-search{flex:1 1 100%;min-width:0;margin-left:0}");
   expect(css).toContain(".set-top .set-close{flex:none;margin-left:auto;min-width:36px}");
   expect(css).not.toMatch(/\.set-groups a\{[^}]*font-weight/);
+});
+
+run("General counts an unsaved edit in its category", { hash: "#settings/review" }, async (p) => {
+  await p.type(() => control(p.doc, "review_rounds"), "4");
+  p.w.location.hash = "#settings/general";
+  const n = await until(() => p.$("#settings .set-groups .set-gn-edit"));
+  expect(n.textContent).toBe("1 unsaved");
+  expect(p.$("#settings .set-groups .set-gn").textContent).toBe(" 1 setting · 1 unsaved");
+});
+
+run("Pins with no pins says what a pin is and how to add one", { hash: "#settings/pins" }, async (p) => {
+  const e = await until(() => p.$("#settings .pane-empty"));
+  expect(e.textContent).toContain("No project or role pins.");
+  expect(e.textContent).toContain("press pin on a squad member");
+});
+
+const PIN = { id: 7, scope: "role", target: "p/builder", model: "opus", effort: "high" };
+run("Pins are rows, and Clear files the role's clear", { hash: "#settings/pins", extra: { overrides: [PIN] } }, async (p) => {
+  const bodies: any[] = [], f = p.w.fetch;
+  p.w.fetch = (url: string, init?: any) => { if (String(url) === "api/override") bodies.push(JSON.parse(init.body)); return f(url, init); };
+  const row = await until(() => p.$("#settings .pins .pin-row"));
+  expect(row.querySelector(".pin-what").textContent).toBe("every builder in p");
+  expect(row.querySelector(".pin-val").textContent).toBe("opus high");
+  expect(p.$("#settings table.pins")).toBeNull();
+  await p.click(row.querySelector("button.ovr-clear"));
+  await until(() => bodies.length);
+  expect(bodies).toEqual([{ project: "p", scope: "role", clear: true, role: "builder" }]);
 });
