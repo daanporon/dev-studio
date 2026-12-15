@@ -247,7 +247,7 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
   .arow{grid-template-columns:20px minmax(0,1fr);gap:8px 10px}.arow>:nth-child(n+2),.arow .unk.wide{grid-column:2}.arow.head{display:none}.adetail{padding-left:33px}
   .crew .m,.crew.pinned .m{grid-template-columns:14px minmax(0,1fr) 54px 72px;gap:6px}.crew .m>:nth-child(5),.crew .m>:nth-child(8){display:none}.crew .m>:nth-child(6),.crew .m>:nth-child(7){grid-column:2/4}.crew .m>.ovr{grid-column:4}.crew.pinned .m>.ovr{grid-column:2/-1}
   .adetail .m{grid-template-columns:14px minmax(0,1fr) minmax(0,1fr) 54px minmax(0,1.4fr);gap:6px}.adetail .m>:nth-child(5),.adetail .m>:nth-child(6){display:none}}
-/* Hosts: Settings → Hosts' rows, and the host keys in each category's Host tab. */
+/* Hosts: Settings → Hosts' cards, and the host keys in each category's Host tab. */
 .host-chip{margin-left:6px;font-size:10px;padding:1px 5px;border-radius:4px;background:var(--blue-bg);color:var(--blue)}
 .hosts-pane{display:flex;flex-direction:column;gap:12px} .hosts-pane p,.hosts-pane ul{margin:0} .hosts-pane ul{padding-left:18px}
 .hosts-pane>.host,.host-join{display:flex;flex-direction:column;gap:10px;padding:14px 16px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
@@ -6199,9 +6199,9 @@ const hostLogins = (h) => {
   const what = (e) => e.agent + " " + (e.state === "account" ? e.account : e.state === "unlisted" ? "login not on the list" : "not logged in");
   return [...h.logins.entries.map(what), ...(h.online ? [] : ["last scan " + hostAge(h.logins.scan_age_s)])];
 };
-// A host card's labelled facts, each [label, value].
+// A host card's labelled facts, each [label, value]; a behind host names main's commit on its own line.
 const hostFacts = (h) => [
-  h.commit && ["Commit", h.commit + (h.main || !h.main_commit ? "" : " (main " + h.main_commit + ")")],
+  h.commit && ["Commit", h.commit + (h.main || h.behind || !h.main_commit ? "" : " (main " + h.main_commit + ")")],
   ["Seats", h.seats.used + " used, " + (h.seats.total == null ? "no limit" : h.seats.free + " free of " + h.seats.total)],
   ["Load", h.load ? h.load.load1 + (h.load.pct == null ? "" : " (" + h.load.pct + "% of " + h.load.cores + " cores)") + (h.load.state === "stale" ? ", stale" : "") : "unknown"],
   !h.main && ["Last seen", hostAge(h.last_seen_s)],
