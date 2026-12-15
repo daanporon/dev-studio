@@ -52,7 +52,7 @@ export type HoursSetting = { value: string; hours: Hours | null; bad: string | n
  *  the env or the default holds it: rule 3 then always passes). A bad value is off, with its reason in `bad`. */
 export function workingHours(s: Store): HoursSetting {
   const env = limitEnv(HOURS_KEY), line = hostLine(s.db, SELF, HOURS_KEY, env);
-  const value = !line.value || line.value === "-" ? "off" : line.value;
+  const value = line.value || "off";
   const p = parseHours(value);
   const row = line.source === "host"
     ? s.db.query("SELECT set_at FROM host_config WHERE host = ? AND key = ?").get(SELF, HOURS_KEY) as { set_at: number | null } | null : null;

@@ -113,6 +113,13 @@ test("AFK on with an end: the button is highlighted with the time, the line has 
   expect(t.posts.pop()).toEqual(["api/afk", { project: "fixture", on: true, note: "ship the notes", until: "keep" }]);
 });
 
+test("a spell the working hours opened: the line says outside working hours; one of yours does not", async () => {
+  const t = await rig({ on: true, since: now, until: now + 3600, note: "", schedule: true });
+  expect(t.$(".afk-line").textContent).toContain("You are AFK outside working hours, until");
+  await t.serve({ on: true, since: now, until: now + 3600, note: "", schedule: false });
+  expect(t.$(".afk-line").textContent).not.toContain("working hours");
+});
+
 test("AFK on with no end: the line says since when, the button shows no time", async () => {
   const t = await rig({ on: true, since: now, until: null, note: "" });
   expect(t.$(".afk-line").textContent).toContain("since " + new Date(now * 1000).toTimeString().slice(0, 5));
