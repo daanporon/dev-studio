@@ -165,11 +165,15 @@ test("Settings → Hosts: rows; a row's Settings opens its keys in the Host tabs
     expect(line("machine_mem_warn_pct")).toBeNull();
     const open = async (slug: string, key: string) => { p.w.location.hash = "#settings/host-" + slug; await until(() => line(key)); };
     await open("board", "machine_mem_warn_pct");
-    expect(line("machine_mem_warn_pct").textContent).toContain("default");
+    // A default host key reads as a setting row with no status line, as a project row does.
+    expect(line("machine_mem_warn_pct").matches(".srow.host")).toBe(true);
+    expect(line("machine_mem_warn_pct").querySelector(".srow-title").textContent).toBe("Machine mem warn (%)");
+    expect(line("machine_mem_warn_pct").querySelector(".srow-status")).toBeNull();
     await open("tidy", "host_tidy");
     expect(line("host_tidy").textContent).toContain("env on that host (DS_LIMIT_HOST_TIDY)");
     expect(line("cleanup_tmp_globs").querySelector("input")).toBeNull();
     await open("agents", "seats");
+    expect(line("seats").querySelector(".srow-status .srow-acts .host-reset")).not.toBeNull();
 
     const input = line("seats").querySelector("input") as any;
     expect(input.value).toBe("3");

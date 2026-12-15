@@ -96,16 +96,18 @@ run("#settings/agents opens the Project tab and host-agents the Host tab, Agents
 
 run("the arrow keys, Home and End switch the tabs, and focus follows", "#settings/agents", async (p) => {
   await until(() => p.tabs().length);
-  const press = async (k: string) => { p.doc.activeElement.dispatchEvent(new p.w.KeyboardEvent("keydown", { key: k, bubbles: true })); await tick(80); };
+  const at = () => [p.w.location.hash, p.doc.activeElement?.id];
+  // Each key waits for the tab it opens to hold focus, not for a fixed time: a loaded host renders late.
+  const press = async (k: string, hash: string, id: string) => {
+    p.doc.activeElement.dispatchEvent(new p.w.KeyboardEvent("keydown", { key: k, bubbles: true }));
+    await until(() => at()[0] === hash && at()[1] === id).catch(() => {});
+    expect(at()).toEqual([hash, id]);
+  };
   p.$("#pane-tab-project").focus();
-  await press("ArrowRight");
-  expect([p.w.location.hash, p.doc.activeElement.id]).toEqual(["#settings/host-agents", "pane-tab-host"]);
-  await press("ArrowLeft");
-  expect([p.w.location.hash, p.doc.activeElement.id]).toEqual(["#settings/agents", "pane-tab-project"]);
-  await press("End");
-  expect(p.w.location.hash).toBe("#settings/host-agents");
-  await press("Home");
-  expect(p.w.location.hash).toBe("#settings/agents");
+  await press("ArrowRight", "#settings/host-agents", "pane-tab-host");
+  await press("ArrowLeft", "#settings/agents", "pane-tab-project");
+  await press("End", "#settings/host-agents", "pane-tab-host");
+  await press("Home", "#settings/agents", "pane-tab-project");
 });
 
 run("with a side host, the picker switches hosts and keeps the choice on the next Host tab", "#settings/host-agents", async (p) => {

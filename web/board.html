@@ -6074,15 +6074,15 @@ function HostKeyRow({ host, main, k, toast, reload }) {
   const fixed = k.fileOnly || (main && k.source === "env");
   const value = draft ?? (k.main_reads != null ? k.override ?? k.main_reads : k.value);
   const source = k.source === "env" ? "env on that host (" + k.env + ")" : k.source;
-  return html`<div class="mrow host-key" data-key=${k.key}><div><div class="al"><span class="t" title=${k.comment}>${k.key}</span><span class="bdg where">${source}</span></div>
-      <div class="lu">${k.comment}</div>
-      ${k.main_reads != null && html`<div class="lu awarn">that host uses ${k.value}; main places by ${k.main_reads}</div>`}
-      ${k.fileOnly && html`<div class="lu">set with: ds host set ${host} ${k.key} "…"</div>`}${k.hint && html`<div class="lu host-hint">${k.hint}</div>`}</div>
-    <div class="mbtns">${k.fileOnly ? html`<span class="mono">${k.value || "-"}</span>`
-      : k.allowed ? html`<select aria-label=${id} disabled=${fixed || busy} value=${value} onChange=${(e) => setDraft(e.target.value)}>${(k.allowed.includes(value) ? k.allowed : [value, ...k.allowed]).map((v) => html`<option key=${v} value=${v}>${v || "unset"}</option>`)}</select>`
-      : html`<input aria-label=${id} size=${Math.max(10, String(value ?? "").length + 1)} disabled=${fixed || busy} value=${value} onInput=${(e) => setDraft(e.target.value)} />`}
-      ${draft != null && html`<button class="abtn host-save" disabled=${busy || !draft.trim()} onClick=${() => send({ action: "set", value: draft }, k.key + " set for " + host)}>Save</button>`}
-      ${k.override != null && html`<button class="abtn host-reset" disabled=${busy} title="drop this host's override" onClick=${() => send({ action: "reset" }, k.key + " of " + host + " back to the default")}>Reset</button>`}</div></div>`;
+  const ctl = k.fileOnly ? html`<code>${k.value || "-"}</code>`
+    : html`${k.allowed ? html`<select aria-label=${id} disabled=${fixed || busy} value=${value} onChange=${(e) => setDraft(e.target.value)}>${(k.allowed.includes(value) ? k.allowed : [value, ...k.allowed]).map((v) => html`<option key=${v} value=${v}>${v || "unset"}</option>`)}</select>`
+      : html`<input aria-label=${id} disabled=${fixed || busy} value=${value} onInput=${(e) => setDraft(e.target.value)} />`}
+      ${draft != null && html`<button class="btn sm host-save" disabled=${busy || !draft.trim()} onClick=${() => send({ action: "set", value: draft }, k.key + " set for " + host)}>Save</button>`}`;
+  // The status line, as on a project row: none for a default.
+  const status = ((k.source && k.source !== "default") || k.override != null) && html`<div class="srow-status"><span class="srow-src">${source}</span>${k.override != null && html`<span class="srow-acts"><button class="btn sm host-reset" disabled=${busy} title="drop this host's override" onClick=${() => send({ action: "reset" }, k.key + " of " + host + " back to the default")}>reset</button></span>`}</div>`;
+  return html`<${SettingRow} l=${{ ...k, host: true }} ctl=${ctl} status=${status}>
+    ${k.main_reads != null && html`<div class="set-note awarn">that host uses ${k.value}; main places by ${k.main_reads}</div>`}
+    ${k.fileOnly && html`<div class="set-note">set with: ds host set ${host} ${k.key} "…"</div>`}${k.hint && html`<div class="set-note host-hint">${k.hint}</div>`}<//>`;
 }
 // Every host with its keys, read again every 10s; `load` reads at once (after a write).
 function useHostsData(project) {
@@ -6153,7 +6153,7 @@ function HostGroupPane({ project, toast, group, rows, pick, setPick, load }) {
       : html`<b>${name(h)}</b>`}</p>
     ${h.main && group === "Agents & nudges" && html`<p class="set-note host-seats">Main's seats are each project's max_builders, in this page's Project tab.</p>`}
     ${!keys.length ? html`<${PaneEmpty} what=${"No " + group + " setting on " + name(h) + "."} how="Pick another host above." />`
-      : html`<div class="host-keys">${keys.map((k) => h.main && k.key === "afk_working_hours"
+      : html`<div class="srows host-keys" role="list">${keys.map((k) => h.main && k.key === "afk_working_hours"
         ? html`<${SettingRow} key=${k.key} l=${{ ...k, host: true }} block ctl=${html`<${AfkHours} value=${k.value} env=${k.source === "env" ? k.env : null} onSaved=${() => { H.load(); load(); }} />`}
             status=${(k.source === "env" || k.source === "override") && html`<div class="srow-status"><span class="srow-src">${k.source === "env" ? "env — set by env var " + k.env : "override"}</span></div>`} />`
         : html`<${HostKeyRow} key=${k.key} host=${h.name} main=${h.main} k=${k} toast=${toast} reload=${H.load} />`)}</div>`}

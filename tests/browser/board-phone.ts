@@ -993,7 +993,8 @@ for (const from of ["address", "settings"]) {
   await (await ctx.newCDPSession(p)).send("Emulation.setSafeAreaInsetsOverride", { insets: { bottom: 34 } });
   await p.route("**/api/**", (r: any) => (r.request().method() === "GET" ? r.continue() : r.abort()));
   await p.goto(url! + (from === "address" ? "?viewport" : ""), { waitUntil: "networkidle" }); await p.waitForTimeout(1200);
-  if (from === "settings" && (await openSection("Doctor")(p))) { await click(p, "#settings .set-figures"); await click(p, "#settings .set-figures"); }
+  // The second click goes through the DOM: the open box covers the button on Doctor's short fixture pane.
+  if (from === "settings" && (await openSection("Doctor")(p))) { await click(p, "#settings .set-figures"); await p.evaluate(() => (document.querySelector("#settings .set-figures") as HTMLElement).click()); }
   const box = p.locator(".vp-readout");
   const text: string = (await box.count()) ? await box.innerText() : "";
   const shown = await box.count();   // a second click opens no second box
