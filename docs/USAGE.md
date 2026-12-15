@@ -603,7 +603,7 @@ board's row has registered; the port it bound becomes that board's port from the
 address stays the same between runs, and `--serve` prints it with `(8787 was taken)`. Its log is
 `state/<label>/board-serve.log`.
 
-**Tab badge and desktop notifications.** The tab title reads `(<n>) <project> — dev-studio` while `n` blocking items (questions asked as blocking, plan approvals included) sit under Needs you, and the icon carries a red dot; other Needs-you rows leave the tab quiet. On a secure page (`http://127.0.0.1:<port>/`, or HTTPS) a slim bar offers desktop notifications; with the browser's permission and the switch on (Settings → General, "Desktop notifications"), each Needs-you row that appears while the tab is hidden or unfocused shows one notification, and a click opens that item. Rows already there when the page loads never notify. A hidden tab polls every 30 s so it keeps learning. Over plain HTTP on another address Settings says HTTPS is needed (setting `board_https`).
+**Tab badge and desktop notifications.** The tab title reads `(<n>) <project> — dev-studio` while `n` blocking items (questions asked as blocking, plan approvals included) sit under Needs you, and the icon carries a red dot; other Needs-you rows leave the tab quiet. On a secure page (`http://127.0.0.1:<port>/`, or HTTPS) a slim bar offers desktop notifications; with the browser's permission and the switch on or Silent (Settings → Notifications, "Desktop notifications"), each Needs-you row that appears while the tab is hidden or unfocused shows one notification, and a click opens that item. Rows already there when the page loads never notify. A hidden tab polls every 30 s so it keeps learning. Over plain HTTP on another address Settings says HTTPS is needed (setting `board_https`).
 
 **HTTPS and notifications.** Browsers only offer notifications on a secure page, so to get them on your laptop turn on
 `bin/ds config set <project> limits.conf board_https tailscale` (off by default; any project's `tailscale` turns it on
@@ -618,6 +618,17 @@ connection but adds no login: anyone on your tailnet can still open the board (t
 check). When the certificate can't be fetched,
 the boards keep running on plain HTTP and one Studio card names both fixes; it clears once a certificate is fetched or
 the setting is `off` again.
+**Notifications and sounds.** Three things can make a sound, and each has its own switch. Settings → Notifications
+(`#settings/notifications`) holds the first two and points to the third.
+- **The board's desktop notifications** show a notification when something new needs you. The switch has three states,
+  kept in this browser: **Off**, **Silent** (the notification shows with no sound) and **On** (the operating system
+  plays its own sound with it). It is per browser, not per project.
+- **herdr** (the herdr backend) plays a sound for agent messages in the client you attach with. `herdr_sound` is a
+  per-project setting, `on` by default; `off` makes the attach command that `ds up` and `ds team` print (the local and
+  the `--remote` line) start with `HERDR_DISABLE_SOUND=1`, which keeps that client from playing sounds. It applies the next time you attach
+  with the command they print; a herdr you start another way reads your own herdr config, where sound is on by default.
+- **Orca** (the Orca and orca-lite backends) plays its own sounds. Its switch is in Orca → Settings → Notifications and
+  covers every project; dev-studio cannot change it, and the Notifications page only says where it is.
 
 **Terminal.** A login shell on the board's machine, in a browser window on your laptop. It is off by default and only
 a shell on that machine turns it on: `bin/ds host set local web_terminal tailscale` (Settings → Hosts can turn it off,
@@ -924,7 +935,8 @@ the rows it shows. Esc or ✕ clears it.
 
 | Tab | What you do there |
 |---|---|
-| General | The desktop notifications switch and the backend; under 900px also a link to every settings group |
+| General | The backend; under 900px also a link to every settings group |
+| Notifications | The board's desktop notifications switch (Off / Silent / On, kept in this browser), the project's `herdr_sound`, and on an Orca project where Orca's own sound switch is |
 | A settings group | That group's limits |
 | Roles | Each role's agent, model, effort and fallbacks ([Configure roles and models](#configure-roles-and-models)) |
 | Skills | The skills and MCP servers each role loads; a change applies at that role's next start |

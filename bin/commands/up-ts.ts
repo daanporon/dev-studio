@@ -29,7 +29,8 @@ import { BACKEND_WANTED, MOVE, openSquads, START_WANTED, STUDIO_SQUAD, studioCan
 import type { LiveTerminal } from "../loop/observers/orca.ts";
 import { parseMember, whoAmI } from "../loop/core/whoami.ts";
 import { BACKEND_NAMES, chooseSquadBackend, isBackend, type BackendName } from "../backend/registry.ts";
-import { herdrAttach } from "../lib/attach-line.ts";
+import { herdrAttach, type HerdrSound } from "../lib/attach-line.ts";
+import { herdrSoundOf } from "../lib/herdr-sound.ts";
 import { readGet, readRoster } from "../loop/settings/settings";
 import { dbPath, openReadOnly } from "../loop/core/store.ts";
 import { openRemoval } from "../loop/squad/project-removal.ts";
@@ -108,9 +109,9 @@ async function needCommit(path: string, shown: string): Promise<number> {
 }
 
 /** How to reach the Studio once it runs, by its backend. */
-export function reachLine(b: BackendName, label: string, root: string, wtName: string): string {
+export function reachLine(b: BackendName, label: string, root: string, wtName: string, sound: HerdrSound = "on"): string {
   if (b === "tmux") return `Attach to the Studio: tmux -L ds-${label.replace(/[^A-Za-z0-9_.-]/g, "-")} attach -t _studio`;
-  if (b === "herdr") return `Attach to the Studio:\n  ${herdrAttach(label, root)}\n`;
+  if (b === "herdr") return `Attach to the Studio:\n  ${herdrAttach(label, root, undefined, sound)}\n`;
   return `Open the ${wtName} worktree in the Orca UI and work there.`;
 }
 
@@ -388,7 +389,7 @@ export async function run(argv: string[]): Promise<number> {
     const rc = await inherit([DS(), "board-ts", label, "--serve"], { env: process.env });
     if (rc !== 0) writeErr("up: WARNING — the board's wish was not taken (see above); `ds board " + label + " --serve` retries it\n");
   } else writeErr(`up: the board needs the loop: once it runs, \`${DS()} board-ts ${label} --serve\`\n`);
-  writeOut(`${reachLine(b, label, root, wtName)} Re-run to reconcile.\n`);
+  writeOut(`${reachLine(b, label, root, wtName, herdrSoundOf(label))} Re-run to reconcile.\n`);
   // ds-doctor U4: main's loop checks this host (only this one: side hosts have their own join); never changes the exit code.
   if (doctor && loopUp) {
     const { doctorStep } = await import("./doctor.ts");
@@ -466,7 +467,7 @@ async function moveProject(o: { label: string; from: string; to: string; provide
     if (changeSettings("up", (st) => { set(st, label, "limits.conf", "worktree_provider", o.worktree, "ds up"); return true; }) === null) return 2;
   }
   writeOut(`up: moved '${label}' from ${from} to ${to}; the old Studio worktree is left for cleanup\n`);
-  writeOut(`${reachLine(to as BackendName, label, stateRoot(), o.wtName)}\n`);
+  writeOut(`${reachLine(to as BackendName, label, stateRoot(), o.wtName, herdrSoundOf(label))}\n`);
   return 0;
 }
 
