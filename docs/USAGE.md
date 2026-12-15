@@ -609,7 +609,7 @@ board's row has registered; the port it bound becomes that board's port from the
 address stays the same between runs, and `--serve` prints it with `(8787 was taken)`. Its log is
 `state/<label>/board-serve.log`.
 
-**Tab badge and desktop notifications.** The tab title reads `(<n>) <project> — dev-studio` while `n` blocking items (questions asked as blocking, plan approvals included) sit under Needs you, and the icon carries a red dot; other Needs-you rows leave the tab quiet. On a secure page (`http://127.0.0.1:<port>/`, or HTTPS) a slim bar offers desktop notifications; with the browser's permission and the switch on (Settings → General, "Desktop notifications"), each Needs-you row that appears while the tab is hidden or unfocused shows one notification, and a click opens that item. Rows already there when the page loads never notify. A hidden tab polls every 30 s so it keeps learning. Over plain HTTP on another address Settings says HTTPS is needed (setting `board_https`).
+**Tab badge and desktop notifications.** The tab title reads `(<n>) <project> — dev-studio` while `n` blocking items (questions asked as blocking, plan approvals included) sit under Needs you, and the icon carries a red dot; other Needs-you rows leave the tab quiet. On a secure page (`http://127.0.0.1:<port>/`, or HTTPS) a slim bar offers desktop notifications; with the browser's permission and the switch on or Silent (Settings → Notifications, "Desktop notifications"), each Needs-you row that appears while the tab is hidden or unfocused shows one notification, and a click opens that item. Rows already there when the page loads never notify. A hidden tab polls every 30 s so it keeps learning. Over plain HTTP on another address Settings says HTTPS is needed (setting `board_https`).
 
 **HTTPS and notifications.** Browsers only offer notifications on a secure page, so to get them on your laptop turn on
 `bin/ds config set <project> limits.conf board_https tailscale` (off by default; any project's `tailscale` turns it on
@@ -623,6 +623,17 @@ machine's Tailscale name in the public certificate logs (the name only; that can
 connection but adds no login: anyone on your tailnet can still open the board. When the certificate can't be fetched,
 the boards keep running on plain HTTP and one Studio card names both fixes; it clears once a certificate is fetched or
 the setting is `off` again.
+**Notifications and sounds.** Three things can make a sound, and each has its own switch. Settings → Notifications
+(`#settings/notifications`) holds the first two and points to the third.
+- **The board's desktop notifications** show a notification when something new needs you. The switch has three states,
+  kept in this browser: **Off**, **Silent** (the notification shows with no sound) and **On** (the operating system
+  plays its own sound with it). It is per browser, not per project.
+- **herdr** (the herdr backend) plays a sound for agent messages in the client you attach with. `herdr_sound` is a
+  per-project setting, `on` by default; `off` makes the attach command that `ds up` and `ds team` print (the local and
+  the `--remote` line) start with `HERDR_DISABLE_SOUND=1`, which keeps that client from playing sounds. It applies the next time you attach
+  with the command they print; a herdr you start another way reads your own herdr config, where sound is on by default.
+- **Orca** (the Orca and orca-lite backends) plays its own sounds. Its switch is in Orca → Settings → Notifications and
+  covers every project; dev-studio cannot change it, and the Notifications page only says where it is.
 
 The header title reads `dev-studio / <name> ▾` and the project name in it is a menu: it lists every project on this host, each a link to that project's own board on the host name you used; a project whose board is not running is greyed and names the `bin/board/board.sh <project> --serve` that starts it. Only the GitHub logo after the title opens GitHub. On a phone (600 px wide or less) the header is two rows: the project name, the GitHub logo and icon-only Studio (💬), Feedback (✎) and Settings (⚙) buttons, then one small line that starts with `dev-studio ·`; the Feedback button is not shown there while feedback is off, and the all-projects board keeps `Studio · <name>` on its Studio buttons.
 
@@ -916,7 +927,8 @@ the rows it shows. Esc or ✕ clears it.
 
 | Tab | What you do there |
 |---|---|
-| General | The desktop notifications switch and the backend; under 900px also a link to every settings group |
+| General | The backend; under 900px also a link to every settings group |
+| Notifications | The board's desktop notifications switch (Off / Silent / On, kept in this browser), the project's `herdr_sound`, and on an Orca project where Orca's own sound switch is |
 | A settings group | That group's limits |
 | Roles | Each role's agent, model, effort and fallbacks ([Configure roles and models](#configure-roles-and-models)) |
 | Skills | The skills and MCP servers each role loads; a change applies at that role's next start |
@@ -1426,6 +1438,19 @@ back. The approval belongs to the PR: another unit pointed at the same PR waits 
 needs a new approval; the loop's own merge of the base into the PR (GitHub's merge commit on the approved head) keeps it. An
 auto-merge someone armed on such a PR is turned off until it is approved. No role can answer that question for you, and
 nothing takes the mark off a unit: a running hold is a different thing and does not stand in for it.
+
+### Runs on the branch hold merge-ready
+
+A PR is merge-ready only once no workflow run its checks do not list is still going on its branch. That covers a run
+someone started by hand, such as a `workflow_dispatch` Verify: one on the PR's head, or one dispatched at an earlier head
+before the base was merged in. While it is queued or running the PR reads waiting (`run:<name>`). The loop sends no merge
+and no ready poke, and an auto-merge armed on the PR is turned off. When the last such run ends green, or a failed one is
+re-run green, the loop merges as usual (or pokes the Lead with `auto_merge` off). Nobody needs to hold the PR. A failed
+`workflow_dispatch` run on the head blocks the PR as a failing check (`run-failed:<name>`), and the Builder's poke names
+it. A failed run of another kind is named like a check that is not required. A cancelled run is ignored. The loop reads
+the runs list on each poll while the PR would otherwise be ready, and again just before it merges. A run that starts
+after the loop decided to merge makes it wait for the next round. A runs list the loop cannot read keeps the PR waiting
+(`runs-unread`); one such read on a merge-ready PR pokes no one again once the list reads. The ready pokes say "required checks green" and name a check that failed but is not required.
 
 ## Accounts
 

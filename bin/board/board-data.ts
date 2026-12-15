@@ -3334,6 +3334,7 @@ export const LIMIT_GROUPS: { name: string; slug: string; keys?: string[]; prefix
   { name: "Board & machine", slug: "board", keys: ["link_listen", "board_https", "host_grace_min", "ticket_url", "ticket_required", "tracker", "tracker_assignee", "ticket_watch", "ticket_watch_events", "update_run_max_min", "board_stale_ticks", "flow_stuck_floor_min", "flow_quiet_min", "needs_grace_min", "refusal_needs_min", "loop_stall_banner_n", "loop_stall_banner_min", "tick_alarm_ms", "tick_alarm_windows", "expose_down_min", "expose_stop_s", "expose_warn_min"], prefixes: ["machine_", "link_"] },
   { name: "Morning brief", slug: "brief", prefixes: ["briefing_"] },
   { name: "Host tidy", slug: "tidy", keys: ["host_tidy"], prefixes: ["cleanup_", "disk_"] },
+  { name: "Notifications", slug: "notifications", keys: ["herdr_sound"] },
   { name: "Feedback", slug: "feedback", keys: ["feedback"], prefixes: ["feedback_"] },
   { name: "Self-review", slug: "self-review", keys: ["self_review", "review_time", "review_days"] },
 ];
