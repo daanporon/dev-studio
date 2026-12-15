@@ -18,12 +18,13 @@ const SKILLS = { groups: ["g"], roles: [{ role: "builder", override: false, othe
   skills: [{ name: "alpha", group: "g", level: "on" }, { name: "beta", group: "g", level: "on" }],
   summary: { required: 0, on: 2, name_only: 0, off: 0, user_invocable_only: 0, saved_tokens: 0 } }] };
 
-async function start({ hash = "", refuse = [] as string[], api = API as any } = {}) {
-  const board = { ...JSON.parse(readFileSync(join(ROOT, "tests/fixtures/board-empty.json"), "utf8")), project: "p", page_version: "v1" };
+async function start({ hash = "", refuse = [] as string[], api = API as any, backend = "" } = {}) {
+  const board = { ...JSON.parse(readFileSync(join(ROOT, "tests/fixtures/board-empty.json"), "utf8")), project: "p", page_version: "v1", ...(backend ? { projects: [{ label: "p", studio_backend: backend }] } : {}) };
   let from = "";   // the address a Back started on: a browser fires no hashchange when it lands on the same one
   const r = await mount(board, false, { "api/limits": api, "api/roles": ROLES, "api/skills": SKILLS }, (w) => {
     w.addEventListener("hashchange", (e: any) => { if (w.location.href === from) e.stopImmediatePropagation(); });
     if (hash) w.location.hash = hash;
+    if (backend) { w.Notification = Object.assign(function () {}, { permission: "granted" }); try { w.isSecureContext = true; } catch (e) {} }   // a browser that may notify: the switch shows its three states
     const f = w.fetch;
     w.fetch = (url: string, init?: any) => (String(url).startsWith("api/") && !/^api\/(limits|roles|skills|messages)/.test(String(url)) ? new Promise(() => {}) : f(url, init));
   });
@@ -436,3 +437,21 @@ for (const [what, edit, to] of [
     await landsOnBoard(p);
   });
 }
+// sound-message-settings U1: the Notifications page holds the board switch (Off / Silent / On), the herdr_sound row
+// and, on an Orca project, the pointer to Orca's own switch; General no longer holds the switch.
+const NOTIFY_API = { limits: [...LIMITS, row("Notifications", "herdr_sound", "on")], groups: ["PRs & merging", "Notifications"], group_slugs: { "PRs & merging": "prs", Notifications: "notifications" } };
+run("the Notifications page shows the switch, the herdr_sound row and the Orca line on an Orca project", async (p) => {
+  await until(() => p.$("#set-notify"));
+  expect(p.title()).toBe("Notifications");
+  await until(() => p.all("#settings table.lim tbody tr").length > 0);
+  expect(p.all("#set-notify .notify-modes button").map((b) => b.textContent)).toEqual(["Off", "Silent", "On"]);
+  expect(p.all("#settings table.lim tbody tr code:first-child").map((c) => c.textContent)).toEqual(["herdr_sound"]);
+  expect(p.$("#set-orca-sound").textContent).toContain("Orca → Settings → Notifications");
+}, { hash: "#settings/notifications", api: NOTIFY_API, backend: "orca" });
+run("on a herdr project the Notifications page has no Orca line, and General no switch", async (p) => {
+  await until(() => p.$("#set-notify"));
+  expect(p.$("#set-orca-sound")).toBeNull();
+  await p.go("#settings/limits");
+  await until(() => p.title() === "General");
+  expect(p.$("#set-notify")).toBeNull();
+}, { hash: "#settings/notifications", api: NOTIFY_API, backend: "herdr" });

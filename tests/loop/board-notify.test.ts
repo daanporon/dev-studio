@@ -51,6 +51,9 @@ test("notification state: insecure names the setting, granted honors the off swi
   expect(notifyState(true, "default", false)).toBe("default");
   expect(notifyState(true, "granted", true)).toBe("off");
   expect(notifyState(true, "granted", false)).toBe("on");
+  expect(notifyState(true, "granted", false, true)).toBe("silent");
+  expect(notifyState(true, "granted", true, true)).toBe("off"); // off wins over a stale silent flag
+  expect(notifyState(true, "denied", false, true)).toBe("blocked");
   expect(page).toContain("board_https");
   expect(page).toContain('nstate === "default" && !notifyLater'); // the bar: secure page, not asked, not dismissed
 });
@@ -82,4 +85,18 @@ test("the hidden tab keeps polling on its own slow timer", () => {
   expect(page).toContain("HIDDEN_POLL_MS = 30000");
   expect(page).toContain("document.hidden ? HIDDEN_POLL_MS : POLL_MS");
   expect(page).toContain("if (document.hidden && own !== true) return;"); // the stream nudge must not reset the slow timer
+});
+test("only Silent asks the browser for a notification with no sound", () => {
+  const made: any[] = [];
+  class N { opts: any; constructor(_t: string, o: any) { this.opts = o; made.push(this); } close() {} }
+  notifyRow(N, row("1"), "p/s/1", "p · s", () => {});
+  notifyRow(N, row("2"), "p/s/2", "p · s", () => {}, false);
+  notifyRow(N, row("3"), "p/s/3", "p · s", () => {}, true);
+  expect(made.map((m) => m.opts)).toEqual([{ body: "p · s", tag: "p/s/1" }, { body: "p · s", tag: "p/s/2" }, { body: "p · s", tag: "p/s/3", silent: true }]);
+});
+test("the switch lives on the Notifications page with Off, Silent and On, and General no longer holds it", () => {
+  expect(page).toContain('group === "Notifications" && html`<${NotifyRow} notify=${notify} />');
+  expect(page).not.toContain('</div><${NotifyRow} notify=${notify} />');
+  expect(page).toContain('nstateRef.current === "silent"');
+  expect(page).toContain('lstore.get("b:notify-off", false)'); // an existing Off stays Off
 });

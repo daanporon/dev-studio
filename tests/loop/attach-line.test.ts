@@ -70,4 +70,18 @@ describe("attachLine", () => {
     expect(attachLine("foo", "proj", "/r", "", "/work/p")).toBe("attach to /work/p on foo");
     expect(attachLine("foo", "proj", "/r", "t2", "/work/p")).toBe("attach to /work/p (terminal t2) on foo");
   });
+  test("herdr_sound off starts the local and the remote line with HERDR_DISABLE_SOUND=1; on leaves them as they were", () => {
+    const bin = join(dir, "herdr");
+    writeFileSync(bin, "");
+    process.env.DS_HERDR_BIN = bin;
+    const on = herdrAttach("proj", "/r", "box");
+    const off = herdrAttach("proj", "/r", "box", "off");
+    expect(herdrAttach("proj", "/r", "box", "on")).toBe(on);
+    expect(on).not.toContain("HERDR_DISABLE_SOUND");
+    expect(off).toContain(`on this host:  HERDR_DISABLE_SOUND=1 ${bin} --session`);
+    expect(off).toContain("  HERDR_DISABLE_SOUND=1 HERDR_REMOTE_BINARY=");
+    expect(off.replaceAll("HERDR_DISABLE_SOUND=1 ", "")).toBe(on);
+    expect(attachLine("herdr", "proj", "/r", "t1", "/p", "off")).toContain("HERDR_DISABLE_SOUND=1");
+    expect(attachLine("tmux", "proj", "/r", "", "/p", "off")).toBe("tmux -L ds-proj attach");
+  });
 });
