@@ -1,6 +1,6 @@
 // protocol.ts — what the web terminal's page and its session holder (bin/term/holder.ts) say to each other,
 // and where the holder lives. The board relays the frames untouched and reads none (KTD6); it imports this file
-// only for the paths. Binary frames are terminal bytes both ways; text frames are the small JSON controls below.
+// only for the paths and the liveness probe. Binary frames are terminal bytes both ways; text frames are the small JSON controls below.
 //
 // page → holder  hello {v, cols, rows, resume?}  attach: a take-over, or with `resume` (the attach id the page last
 //                                                held) a resume, accepted only when no other attach came since (KTD9)
@@ -56,4 +56,16 @@ export function parseToHolder(text: string): ToHolder | null {
     case "ping": return { t: "ping" };
     default: return null;
   }
+}
+
+/** Whether something answers on the unix socket at `path` (a missing file, a refused or a failed connect is no). */
+export async function answers(path: string): Promise<boolean> {
+  try {
+    const s = await Promise.race([
+      Bun.connect({ unix: path, socket: { data() {}, error() {} } }),
+      Bun.sleep(1000).then(() => { throw new Error("timeout"); }),
+    ]);
+    s.end();
+    return true;
+  } catch { return false; }
 }

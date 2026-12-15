@@ -620,7 +620,8 @@ for every board on the host). The loop then fetches this machine's certificate w
 Tailscale first: turn on **HTTPS Certificates** on the DNS page of the admin console, and run
 `sudo tailscale set --operator=$USER` on the host so the loop may fetch the certificate. The certificate puts the
 machine's Tailscale name in the public certificate logs (the name only; that can't be undone). HTTPS encrypts the
-connection but adds no login: anyone on your tailnet can still open the board. When the certificate can't be fetched,
+connection but adds no login: anyone on your tailnet can still open the board (the terminal below has its own, stricter
+check). When the certificate can't be fetched,
 the boards keep running on plain HTTP and one Studio card names both fixes; it clears once a certificate is fetched or
 the setting is `off` again.
 **Notifications and sounds.** Three things can make a sound, and each has its own switch. Settings → Notifications
@@ -634,6 +635,19 @@ the setting is `off` again.
   with the command they print; a herdr you start another way reads your own herdr config, where sound is on by default.
 - **Orca** (the Orca and orca-lite backends) plays its own sounds. Its switch is in Orca → Settings → Notifications and
   covers every project; dev-studio cannot change it, and the Notifications page only says where it is.
+
+**Terminal.** A login shell on the board's machine, in a browser window on your laptop. It is off by default and only
+a shell on that machine turns it on: `bin/ds host set local web_terminal tailscale` (Settings → Hosts can turn it off,
+never on). The board's header then shows **Terminal** (⌨). Only your own devices get in: on every connect the board
+asks Tailscale which device is calling and refuses a tagged device, a device shared in from another account, another
+user's device, and the machine itself (127.0.0.1 or its own tailnet address, so a board opened there shows no
+Terminal). The page says why it refused. One session runs per machine. It survives a reload, a dropped connection and
+a board restart, and opening it on a second device moves it there: the first one says **Opened elsewhere** and offers
+**Use here**. While it reconnects, a strip says so, the screen is greyed and typing waits. **End** (or `exit`) stops
+the shell and what runs in its foreground; a job started with `nohup` or `setsid` keeps running. The session also ends
+after 12 hours without input (`DS_TERM_IDLE_S`). Turning the setting off closes every open terminal and ends the
+session within 15 s. To copy, select and press Cmd-C or Ctrl-Shift-C, or use **Copy**. The event log (Loop & host)
+shows each start, open, close, end and refusal; what you type and what the shell prints is in no log.
 
 The header title reads `dev-studio / <name> ▾` and the project name in it is a menu: it lists every project on this host, each a link to that project's own board on the host name you used; a project whose board is not running is greyed and names the `bin/board/board.sh <project> --serve` that starts it. Only the GitHub logo after the title opens GitHub. On a phone (600 px wide or less) the header is two rows: the project name, the GitHub logo and icon-only Studio (💬), Feedback (✎) and Settings (⚙) buttons, then one small line that starts with `dev-studio ·`; the Feedback button is not shown there while feedback is off, and the all-projects board keeps `Studio · <name>` on its Studio buttons.
 

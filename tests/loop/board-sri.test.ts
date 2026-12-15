@@ -18,6 +18,10 @@ const LOCAL: Record<string, string> = {
   "htm": "htm/dist/htm.umd.js",
   "markdown-it": "markdown-it/dist/browser/markdown-it.umd.min.js",
   "mermaid": "mermaid/dist/mermaid.min.js",
+  // A package the pages load more than one file of: keyed by package and path.
+  "@xterm/xterm/lib/xterm.js": "@xterm/xterm/lib/xterm.js",
+  "@xterm/xterm/css/xterm.css": "@xterm/xterm/css/xterm.css",
+  "@xterm/addon-fit": "@xterm/addon-fit/lib/addon-fit.js",
 };
 // The one exemption: the font service answers with CSS that depends on the browser, so no hash can fit it. A stylesheet
 // restyles the page but runs no code.
@@ -62,7 +66,7 @@ export function check(t: Pin): string[] {
   const got = /integrity="(sha384-[^"]+)"/.exec(t.tag)?.[1];
   if (!got) bad.push(`${at}: no sha384 integrity`);
   if (!/crossorigin(="anonymous")?(\s|>|$)/.test(t.tag)) bad.push(`${at}: no crossorigin`);
-  const local = LOCAL[p[1]];
+  const local = LOCAL[`${p[1]}/${p[3]}`] ?? LOCAL[p[1]];
   if (!local) bad.push(`${at}: package ${p[1]} has no node_modules file in LOCAL`);
   else if (got && got !== sri(local)) bad.push(`${at}: integrity does not match node_modules/${local}`);
   return bad;
@@ -78,12 +82,21 @@ test("every https script and stylesheet in web/*.html is pinned and matches node
     for (const t of tags) { n++; all.push(...check(t)); }
   }
   expect(all).toEqual([]);
-  expect(n).toBeGreaterThanOrEqual(6); // four scripts, mermaid, the font stylesheet
+  expect(n).toBeGreaterThanOrEqual(9); // four scripts, mermaid, the font stylesheet; the terminal's two scripts and stylesheet
+});
+
+test("the terminal page loads xterm and its fit addon pinned", () => {
+  const { tags } = pins("terminal.html", readFileSync(join(web, "terminal.html"), "utf8"));
+  expect(tags.map((t) => t.url)).toEqual([
+    "https://unpkg.com/@xterm/xterm@6.0.0/css/xterm.css",
+    "https://unpkg.com/@xterm/xterm@6.0.0/lib/xterm.js",
+    "https://unpkg.com/@xterm/addon-fit@0.11.0/lib/addon-fit.js",
+  ]);
+  for (const t of tags) expect(check(t)).toEqual([]);
 });
 
 test("the node_modules versions are the CDN versions", () => {
-  const text = readFileSync(join(web, "board.html"), "utf8");
-  const { tags } = pins("board.html", text);
+  const tags = pages.flatMap((f) => pins(f, readFileSync(join(web, f), "utf8")).tags);
   for (const t of tags) {
     const p = pkgOf(t.url);
     if (!p) continue;

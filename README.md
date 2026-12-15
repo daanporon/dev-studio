@@ -17,7 +17,9 @@ into any topic, and the calls that are yours stay yours.
 **One cockpit and one board**\
 Your Studio is one agent session per project: brainstorm there, and start,
 suspend and close squads. The web board shows each squad's units, PRs and spend,
-puts what waits on you under **Needs you**, and lets you chat with a squad member.\
+puts what waits on you under **Needs you**, and lets you chat with a squad member.
+Turned on from a shell, its **Terminal** opens a shell on the machine for your own
+tailnet devices.\
 → [Read the board](docs/USAGE.md#read-the-board)
 
 **Plans you approve before anything builds**\

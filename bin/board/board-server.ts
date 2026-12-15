@@ -6,7 +6,7 @@
 // set by board.sh); any other Host gets 403, so a web page can't read the board via DNS rebinding.
 // The server only talks to loop.db: it never runs a command and never reads a state or conf file
 // (the page file and its three app icons are the only files read, besides the TLS certificate and key the loop names when board_https is on; the one folder it writes and serves is a project's chat images,
-// `<state root>/<label>/chat-files/<topic>/`; review pages are read through saved-pages.ts). Reads open loop.db read-only per request; a write is one
+// `<state root>/<label>/chat-files/<topic>/`; review pages are read through saved-pages.ts; the web terminal's page files and its session holder are terminal.ts's). Reads open loop.db read-only per request; a write is one
 // wish or `requests` row the loop fulfils on its next tick, answered 202 with the row's id — the
 // page then learns the outcome from the event log (GET /api/stream).
 //
@@ -39,6 +39,8 @@
 //   GET /api/chat-file?project=<label>&topic=<slug|_studio|_start>&name=<sha16>.<ext>   one stored chat image (and HEAD),
 //                              nosniff, a no-script CSP, cached a day (the name is a content hash); no member check
 //   GET /healthz               {ok, pid, port}: the loop's ping (the loop runs this server, U16)
+//   GET /terminal, /terminal.js, /terminal.css, /api/terminal/status, /api/terminal/ws   the web terminal (terminal.ts;
+//                              web_terminal, a [host] key the board may turn off and only a shell turns on)
 //   GET /page/<label>/pages/<topic>/<path>   one saved copy of a review page (sandboxed, read-only; saved-pages.ts)
 //   GET /review/<key>          one Lavish session's page in a plain view: its name and "review running" or
 //                              "review ended" over an iframe of GET /review/<key>/file/<path>, which serves the
@@ -163,6 +165,9 @@ import { dbPath, now, open, openReadOnly, stateRoot, type Row, type Store } from
 import { checkExportText, exportTransfer, IMPORT_FILES, planImport, readGet, SettingsError, type ImportSource } from "../loop/settings/settings.ts";
 import { canRestartRole } from "../loop/pause/restart-roles.ts";
 import { paused, type PauseTarget, type Prerequisite } from "../loop/pause/pause.ts";
+import { terminal, type TerminalEvent } from "./terminal.ts";
+import { terminalAccess } from "./terminal-access.ts";
+import type { Server } from "bun";
 import { archiveHint, blockedText, invalidLabel, openRemoval, otherBoards, removalBlockers, removalRecordCmd, validLabel } from "../loop/squad/project-removal.ts";
 
 const CACHE_MS = 2000;
@@ -1243,6 +1248,8 @@ async function hostPost(req: Request) {
   } else if (action === "set" || action === "reset") {
     if (typeof key !== "string" || !isHostKey(key)) return json(400, { error: `unknown host key ${String(key).slice(0, 60)}` });
     if (action === "set" && FILE_ONLY_LIMITS.has(key)) return json(409, { error: `${key} is set with: ds host set ${host} ${key} <value>` });
+    // The web terminal (KTD4): a browser may turn it off, never on; switching it on is a shell command on the machine.
+    if (action === "set" && key === "web_terminal" && String(value ?? "").trim() !== "off") return json(409, { error: `${key} is turned on from a shell on that machine: ds host set ${host} ${key} tailscale` });
     if (action === "set" && (typeof value !== "string" || !value.trim() || value.length > 500)) return json(400, { error: "need value" });
     kind = "host-key"; payload = { host, key, ...(action === "set" ? { value: value.trim() } : {}) };
   } else return json(400, { error: "action is accept, reject, remove, set, reset, update, drain or undrain" });
@@ -1862,9 +1869,13 @@ async function removalPost(req: Request): Promise<Response> {
   });
 }
 
-async function get(req: Request, url: URL) {
+async function get(req: Request, url: URL, server: Server<any>) {
   if (url.pathname === "/api/stream") return stream(req, url);
   const path = url.pathname;
+  if (path === "/terminal" || path.startsWith("/terminal.") || path.startsWith("/api/terminal/")) {
+    const t = await term.get(req, url, server);   // undefined: upgraded to the terminal's socket
+    return t === null ? text(404, "not found\n") : t;
+  }
   if (path === "/api/limits") return limitsGet(url);
   if (path === "/api/hosts") return hostsGet(url);
   if (path === "/api/mcp-clients") return mcpClientsGet();
@@ -1907,7 +1918,7 @@ const POSTS: Record<string, (req: Request) => Promise<Response>> = {
   "/api/settings-import/preview": settingsImportPreview,
 };
 
-async function handle(req: Request) {
+async function handle(req: Request, server: Server<any>) {
   if (!hosts.has(hostName(req.headers.get("Host")))) return text(403, "forbidden host\n");
   const url = new URL(req.url), path = url.pathname;
   // Bun takes bodies up to the largest chat file's size (maxRequestBodySize) for the upload alone: any other request
@@ -1932,7 +1943,7 @@ async function handle(req: Request) {
   if (path === "/api/chat-live" && req.method === "POST") return chatControl(req, "chat-live");
   if (path === "/api/chat-dismiss" && req.method === "POST") return chatControl(req, "chat-dismiss");
   if (req.method !== "GET" && req.method !== "HEAD") return text(405, "GET only\n");
-  return get(req, url);
+  return get(req, url, server);
 }
 
 // board_https (browser-action-notifications U2): the loop passes the certificate's and key's paths
@@ -1945,12 +1956,21 @@ function tlsFiles(): { cert: ReturnType<typeof Bun.file>; key: ReturnType<typeof
 const tls = tlsFiles();
 const tlsBinds = new Set(tls ? (process.env.DS_BOARD_TLS_BINDS ?? "").split(/\s+/).filter(Boolean) : []);
 
+// The web terminal (bin/board/terminal.ts): its page, status and socket routes on every listener, with the real access
+// check (no switch turns it off); its five events are written here, the relay never reads a frame.
+function termEvent(kind: TerminalEvent, payload: Record<string, unknown>) {
+  if (!existsSync(dbPath())) return;
+  try { const s = open(); try { s.fact(kind, [], { payload }); } finally { s.close(); } }
+  catch (e) { console.error(`board (serve): could not write ${kind}: ${e}`); }
+}
+const term = terminal({ root: stateRoot(), port, web: dirname(page), access: terminalAccess, emit: termEvent, sameOrigin });
+
 // One listener per address (e.g. 127.0.0.1 and the tailnet IP). Retry a few seconds (30 tries,
 // DS_BOARD_BIND_TRIES): a just-replaced server may still be releasing the port.
 const bindTries = Math.max(1, Number(process.env.DS_BOARD_BIND_TRIES) || 30);
 for (const hostname of bindArg.split(/\s+/).filter(Boolean)) {
   for (let i = 0; ; i++) {
-    try { Bun.serve({ hostname, port, fetch: handle, maxRequestBodySize: CHAT_FILE_MAX_ANY + 64 * 1024, idleTimeout: 30, ...(tls && tlsBinds.has(hostname) ? { tls } : {}) }); break; }
+    try { Bun.serve({ hostname, port, fetch: handle, websocket: term.websocket, maxRequestBodySize: CHAT_FILE_MAX_ANY + 64 * 1024, idleTimeout: 30, ...(tls && tlsBinds.has(hostname) ? { tls } : {}) }); break; }
     catch (e) {
       if (i >= bindTries - 1) { console.error(`board (serve): could not bind ${hostname}:${port} — ${e}`); process.exit(1); }
       await Bun.sleep(200);
