@@ -1350,10 +1350,13 @@ typed for each member stays with it (per browser tab, kept across a switch, a cl
 
 The same robot starts each row of an opened squad's Crew list and the member's box in the full-screen chat's right panel;
 a role with no robot keeps the state dot.
-Under the newest message the member's robot stands for its state: working with **Working…** beside it, asleep when the
-member is idle (no words), looking up at its amber mark with the reason when it waits for you or is held, and crossed out with
-the reason when it is stuck or stopped unexpectedly. It hops once when the member's turn ends. A chat with no messages shows
-the same robot larger, above the empty text. Messages have no robot, and it stands still with reduced motion.
+Directly above the message box, on a line of its own that stays put while the messages scroll, the member's robot stands
+for its state (a bit smaller on a phone): working with **Working…** beside it, awake with **Reading your message…** from the
+moment your message is being typed to the member until its turn shows (its tab's robot wakes with it; a queued or failed
+message wakes nobody), asleep when the member is idle (no words), looking up at its amber mark with the reason when it waits
+for you or is held, and crossed out with the reason when it is stuck or stopped unexpectedly. It hops once when the member's
+turn ends. A chat with no messages shows the same robot larger, above the empty text. Messages have no robot, and it stands
+still with reduced motion. A message that went through raises no "done" notice: its own line says where it is.
 
 When the member's agent is gone and should not be, the same line says what the loop does about it:
 
