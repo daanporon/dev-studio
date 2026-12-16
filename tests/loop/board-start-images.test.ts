@@ -78,7 +78,8 @@ test("the dialog offers 📎; picker, paste and drop give four thumbnails, Start
   const t = await open();
   try {
     const b = t.doc.querySelector(".start-attach");
-    expect(b.textContent).toContain("📎");
+    expect(b.querySelector("svg.glyph").getAttribute("data-icon")).toBe("attach");
+    expect(b.getAttribute("aria-label")).toBe("Attach files");
     expect(b.getAttribute("title")).toContain("up to 8");
     expect(b.getAttribute("title")).toContain("not checked for secrets");
     await t.pick(t.file("a.png"), t.file("b.png"));
