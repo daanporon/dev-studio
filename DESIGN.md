@@ -259,6 +259,6 @@ it is a normal input. See the Scope Warning Rule.
 ### Don't:
 - **Don't** show project and host keys on the same page; a category with both gets Project and Host tabs.
 - **Don't** add a wide or table variant to the Settings frame.
-- **Don't** use color for emphasis alone, or add shadows, gradients or decorative imagery. One exception, chosen by the operator: a faint, slow rainbow behind the focus squad's row in the Squads table (11% opacity over the row's own background, no bright edges), and nowhere else.
+- **Don't** use color for emphasis alone, or add shadows, gradients or decorative imagery. One exception, chosen by the operator: a faint, slow rainbow behind the focus squad's row in the Squads table (11% opacity over the row's own background, no bright edges). The only other exceptions, chosen by the operator and each tied to a real event: one shimmer through a squad's progress bar when a PR of it merges, one confetti burst from a squad's row when it finishes, and a small sky (sun or moon) on the line that says nothing needs you. All stand still or stay away with reduced motion.
 - **Don't** fade text with `opacity`; use Muted or Dim.
 - **Don't** repeat the scope warning in the header, or show it anywhere but directly above the controls it guards.
