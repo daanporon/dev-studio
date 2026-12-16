@@ -9,7 +9,7 @@ const builder = { role: "builder", wt: "wt-builder", label: "builder-work", stat
 function control(accept = true, name = "RestartMember") {
   const questions: string[] = [], posts: unknown[] = [], toasts: string[] = [];
   const html = (strings: TemplateStringsArray, ...values: unknown[]) => ({ strings, values });
-  const component = new Function("useState", "html", "confirm", "post", "setTimeout", "clearTimeout", `let toastTimer; ${cut("sayFor")} ${cut(name)} return ${name};`)(
+  const component = new Function("useState", "html", "confirm", "post", "setTimeout", "clearTimeout", `let toastTimer; ${cut("sayFor")} ${cut("pauseHeld")} ${cut("pauseHides")} ${cut(name)} return ${name};`)(
     () => [false, () => {}], html, (q: string) => { questions.push(q); return accept; },
     async (...args: unknown[]) => { posts.push(args); return { id: 7 }; }, () => 0, () => {});
   const render = (m = builder, s = squad) => component({ s, m, toast: (t: string) => toasts.push(t) });
@@ -36,7 +36,9 @@ test("Restart is disabled with the reason where it cannot happen", () => {
   expect(why(builder, { ...squad, status: "on-hold" })).toBe("squad is on-hold: resume it first");
   expect(why(builder, { ...squad, status: "closed" })).toBe("squad is closed");
   expect(why(builder, { ...squad, status: "gone" })).toBe("squad is gone");
-  expect(why({ ...builder, pause: { state: "paused" } })).toBe("role is paused: use Resume role");
+  expect(c.render({ ...builder, pause: { state: "paused" } })).toBeNull();
+  expect(c.render({ ...builder, pause: { state: "pausing" } })).toBeNull();
+  expect(why({ ...builder, pause: { state: "resuming" } })).toBe("role is resuming: wait until it is up");
   expect(why({ ...builder, stop_checkpoint: { why: "restart" } })).toBe("restart already pending");
   expect(why({ ...builder, wish: { pending: [{ wish: "restart" }] } })).toBe("restart already pending");
   expect(why(builder)).toBeNull();
@@ -111,7 +113,9 @@ test("Reload is enabled on a running squad and disabled with its reason where it
   expect(why({ ...builder, wish: { pending: [{ wish: "restart" }] } })).toBeNull();
   expect(why(builder, { ...squad, status: "suspended" })).toBe("squad is suspended: resume it first");
   expect(why(builder, { ...squad, status: "closed" })).toBe("squad is closed");
-  expect(why({ ...builder, pause: { state: "paused" } })).toBe("role is paused: use Resume role");
+  expect(c.render({ ...builder, pause: { state: "paused" } })).toBeNull();
+  expect(c.render({ ...builder, pause: { state: "pausing" } })).toBeNull();
+  expect(why({ ...builder, pause: { state: "resuming" } })).toBe("role is resuming: wait until it is up");
   expect(why({ ...builder, wish: { pending: [{ wish: "reload" }] } })).toBe("reload already pending");
   expect(c.render({ ...builder, wt: "" })).toBeNull();
 });
@@ -126,4 +130,11 @@ test("confirming Reload posts the member's worktree; cancelling sends nothing", 
   const no = control(false, "ReloadMember");
   await press(no);
   expect(no.posts).toEqual([]);
+});
+
+test("Move to main is gone while a side-host member is paused and waits while it resumes", () => {
+  const c = control(true, "MoveToMain"), side = { ...builder, host: "box" };
+  expect(c.render({ ...side, pause: { state: "paused" } } as never)).toBeNull();
+  expect(titleOf(c.render({ ...side, pause: { state: "resuming" } } as never))).toBe("role is resuming: wait until it is up");
+  expect(titleOf(c.render(side as never, { ...squad, status: "suspended" }))).toBe("squad is suspended");
 });
