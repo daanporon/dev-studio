@@ -1202,6 +1202,7 @@ textarea.pf-in.start-text{line-height:1.45;resize:none;overflow-y:auto;max-heigh
 .chat-fold .chat-at{flex:none}
 .chat-fold .chat-at::before{content:"· "}
 .chat-fold .chat-ftime{flex:none;white-space:nowrap}
+.chat-team .chat-fkind{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}   /* a long receiver name gives way, so the time stays on the line */
 .chat-fold:hover .chat-fkind,.chat-fold[aria-expanded=true] .chat-fkind{color:var(--fg)}
 .chat-fold:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .chat-fbody{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;font:13px/1.55 var(--sans);color:var(--fg);background:var(--panel2);border-radius:6px;padding:8px 10px}   /* prose to read, not code: the board's sans */
