@@ -1533,9 +1533,13 @@ merged by the loop on its own, with `auto_merge` on or off. Once its PR is ready
 you** says why it needs you and offers **Approve** first: it approves the PR's current head and the loop merges it. The
 other answers stay as they were: **Done — I cleared the gates** is no approval, and **Send back to the Builder** sends it
 back. An approving GitHub review of that head counts too, from someone with write access (owner, member or
-collaborator) who did not open the PR; a bot's does not, and a later "changes requested" from the same person takes it
-back. The approval belongs to the PR: another unit pointed at the same PR waits on it too. A new push by the Builder
-needs a new approval; the loop's own merge of the base into the PR (GitHub's merge commit on the approved head) keeps it. An
+collaborator) who did not open the PR; a bot's does not, and a later "changes requested" from the same person, or a
+dismissed approval, takes it back: the PR waits again and the question comes back with **Approve** once nothing else
+holds the PR (while GitHub still shows "changes requested", that holds it). Your own **Approve** on the board stands. The
+approval belongs to the PR: another unit pointed at the same PR waits on it too. A new push by the Builder needs a new
+approval; the loop's own merge of the base into the PR (GitHub's merge commit on the approved head) keeps it, unless the
+repo dismisses stale approvals on a push: then that merge dismisses a GitHub approval too, and only yours on the board
+survives it. An
 auto-merge someone armed on such a PR is turned off until it is approved. No role can answer that question for you, and
 nothing takes the mark off a unit: a running hold is a different thing and does not stand in for it.
 

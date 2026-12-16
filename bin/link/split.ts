@@ -5,6 +5,7 @@
 // would have read itself; nothing else of the worktree reaches main.
 //   finish-unit-ts  the branch, HEAD and the review receipt's state on this branch (finishFacts)
 //   watch-ts        whether the instructions changed since this worktree last read them (watch-ts instructionsSeen)
+//                   and the REPO: line after it updated the worktree (watch-ts repoRefreshed)
 //   picker-hook-ts  (u8b) post: the answer from the hook's stdin; pre-async: the hook input file, cut to what it
 //                   uses; permission-async: the hook input and the transcript's tool call (picker-hook-ts *Facts).
 //                   The side's hook input file is read and removed here; main never sees its path.
@@ -66,7 +67,8 @@ const CHECKS: Record<string, (f: Facts) => string | null> = {
     if (!(f.weak_in_commits === undefined || typeof f.weak_in_commits === "boolean")) return "weak_in_commits is not a boolean";
     return null;
   },
-  "watch-ts": (f) => (f.instr === null || f.instr === "changed" || f.instr === "unchanged" ? null : "instr is not changed, unchanged or null"),
+  "watch-ts": (f) => (f.instr !== null && f.instr !== "changed" && f.instr !== "compacted" && f.instr !== "unchanged" ? "instr is not changed, unchanged or null"
+    : f.repo === undefined || strOrNull(f.repo, 8192) ? null : "repo is not a short string or null"),
   "picker-hook-ts": (f) => {
     const str = (k: string, max = 4096) => (typeof f[k] === "string" && (f[k] as string).length <= max ? null : `${k} is not a short string`);
     // A tool_use_id names a file in main's picker-done folder: letters, digits, _ and - only.
@@ -95,8 +97,9 @@ export const SPLIT_COMMANDS = Object.keys(CHECKS);
 export async function gather(cmd: string, argv: string[]): Promise<Facts> {
   if (cmd === "finish-unit-ts") return finishFacts();
   if (cmd === "watch-ts") {
-    const { instructionsSeen } = await import("../commands/watch-ts.ts");
-    return { instr: argv.includes("--poll") ? null : instructionsSeen() };
+    const { instructionsSeen, repoRefreshed } = await import("../commands/watch-ts.ts");
+    // The worktree is here, so its update is too (lib/repo-refresh.ts).
+    return argv.includes("--poll") ? { instr: null } : { instr: instructionsSeen(), repo: await repoRefreshed() };
   }
   if (cmd === "picker-hook-ts") {
     const h = await import("../commands/picker-hook-ts.ts");

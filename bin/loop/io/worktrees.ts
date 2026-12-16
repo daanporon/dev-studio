@@ -83,14 +83,14 @@ async function localDefault(repo: string): Promise<string | null> {
  *  a local origin/HEAD can be unset or stale) and fetched into refs/remotes/origin/. The repo's checkout, its HEAD,
  *  branch and files, is never touched. Origin unreachable: the newest copy of its default branch this host has.
  *  No origin, or no copy: HEAD, as before. Never throws: a start never fails for the fetch. */
-export async function freshBase(repo: string): Promise<Based> {
+export async function freshBase(repo: string, wait: { ls?: number; fetch?: number } = {}): Promise<Based> {
   if ((await git(["-C", repo, "remote", "get-url", "origin"], 30_000)).code !== 0) return { base: "HEAD", why: "no origin: the checkout's HEAD" };
-  const ls = await git(["-C", repo, "ls-remote", "--symref", "origin", "HEAD"], msEnv("DS_FRESH_LS_MS", 20_000));
+  const ls = await git(["-C", repo, "ls-remote", "--symref", "origin", "HEAD"], msEnv("DS_FRESH_LS_MS", wait.ls ?? 20_000));
   const branch = ls.code === 0 ? /^ref: refs\/heads\/(\S+)\s+HEAD$/m.exec(ls.out)?.[1] ?? null : null;
   let why = ls.code !== 0 ? `origin unreachable (${lastLine(ls)})` : "origin named no default branch";
   if (branch && BRANCH_OK.test(branch) && !branch.startsWith("-") && !branch.includes("..")) {
     const ref = `refs/remotes/origin/${branch}`;
-    const f = await git(["-C", repo, "fetch", "-q", "--no-tags", "origin", `+refs/heads/${branch}:${ref}`], msEnv("DS_FRESH_FETCH_MS", 90_000));
+    const f = await git(["-C", repo, "fetch", "-q", "--no-tags", "origin", `+refs/heads/${branch}:${ref}`], msEnv("DS_FRESH_FETCH_MS", wait.fetch ?? 90_000));
     if (f.code === 0) return { base: ref, why: `origin's ${branch}, fetched` };
     if (await hasRef(repo, ref)) return { base: ref, why: `fetching origin's ${branch} failed (${lastLine(f)}): this host's copy` };
     why = `fetching origin's ${branch} failed (${lastLine(f)})`;
