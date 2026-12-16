@@ -1,0 +1,2 @@
+  FAIL: sum is right — want [5] got [4]
+demo: 1 passed, 1 failed

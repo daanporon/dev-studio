@@ -57,6 +57,7 @@ function put(s: Store, table: string, ...rows: Row[]): void {
 const NOT_CALLED: Record<string, string> = {
   "squad-state.sh": "runs squad-state.ts on the state file directly; a side host's copy is the read-only mirror (U9)",
   "reassert-roles.sh": "named for the hooks it arms; the loop runs it when it starts a member, not the worker",
+  "quiet.sh": "runs the command it is given and prints only what failed; it has no ds command of its own",
 };
 // The commands the worker's own agent runs without naming them in its role file: the hooks a role worktree is armed
 // with, the contract adapter its backend calls and the start-hook gate.
