@@ -3,12 +3,18 @@
 // works) in its own transient user unit; it gets the env it was given, stops on stopServer, and a unit
 // name already taken falls back to a detached start.
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { waitFor } from "../../bin/loop/core/cli.ts";
 import { firstLine } from "./backend-conformance.ts";
 import { type ServerHandle, exitCodeOf, serverAlive, startServer, stopServer, systemdUp, unitName } from "../../bin/backend/server-unit.ts";
+
+// A memory limit on a user unit needs the memory controller delegated to the user manager.
+const uid = process.getuid?.() ?? 0;
+const memoryUp = systemdUp() && (() => {
+  try { return readFileSync(`/sys/fs/cgroup/user.slice/user-${uid}.slice/user@${uid}.service/cgroup.controllers`, "utf8").split(/\s+/).includes("memory"); } catch { return false; }
+})();
 
 const dir = mkdtempSync(join(tmpdir(), "ds-su-"));
 const started: ServerHandle[] = [];
@@ -71,6 +77,23 @@ describe("server-unit", () => {
     const active = Bun.spawnSync(["systemctl", "--user", "is-active", `${unitName(nm)}.service`]).stdout.toString().trim();
     expect(active).not.toBe("active");
   }, 30_000);
+
+  test.skipIf(!memoryUp)("systemd: the server keeps running when a child in its unit is OOM-killed", async () => {
+    const nm = name(), log = join(dir, `${nm}.log`), go = join(dir, `${nm}.go`);
+    // The hog waits for `go`, so it allocates only once the unit's own limit is on: never pressure on the host.
+    const script = 'while [ ! -f "$1" ]; do sleep 0.1; done; "$2" -e "Buffer.alloc(400 * 1024 * 1024, 1)"; echo "child=$?"; exec sleep 300';
+    const h = await startServer({ name: nm, log, argv: ["sh", "-c", script, "sh", go, process.execPath], env: { PATH: process.env.PATH ?? "" }, maxRuntimeS: 120 });
+    started.push(h);
+    expect(h.via).toBe("systemd");
+    const limited = Bun.spawnSync(["systemctl", "--user", "set-property", "--runtime", `${h.unit}.service`, "MemoryMax=100M", "MemorySwapMax=0"], { timeout: 15_000 });
+    expect(limited.exitCode).toBe(0);
+    writeFileSync(go, "");
+    await waitFor(30, () => read(log).includes("child=") || !serverAlive(h.pid));
+    // systemd acts on the OOM kill asynchronously: give a `stop` policy the time to end the unit.
+    await Bun.sleep(2000);
+    expect(serverAlive(h.pid)).toBe(true);
+    expect(read(log)).toContain("child=137");
+  }, 60_000);
 
   test.skipIf(!systemdUp())("systemd: the exit code of a server that ends is read from <log>.exit", async () => {
     const nm = name(), log = join(dir, `${nm}.log`);
