@@ -1088,7 +1088,7 @@ clears it.
 **Focus** puts one squad first. While every Builder seat is taken, the focus squad's queued units get the
 next free seat, after urgent units and units that block started work. It never gets all the seats: the last
 one still goes to the oldest unit. A project has one focus squad at most, and it must be a live feature
-squad. Its row on the board has a ★ and a faint, slow rainbow, which stands still while the squad is paused or suspended and when your device asks for reduced motion. Set it from the squad's ⋯ menu, or:
+squad. Its row on the board has a ★ and a faint, moving rainbow, which stands still while the squad is paused or suspended and when your device asks for reduced motion. Set it from the squad's ⋯ menu, or:
 
 ```sh
 bin/ds focus your-app add-login     # --clear removes it; with no squad it prints the focus
