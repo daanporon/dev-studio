@@ -391,7 +391,18 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   // Pins.
   { name: "settings-pins", strict: true, open: openSection("Pins") },
   // Accounts.
-  { name: "settings-accounts", strict: true, open: openSection("Accounts") },
+  // A stacked account row writes no label over an empty cell.
+  { name: "settings-accounts", strict: true, open: async (p) => {
+    await p.route("**/board.json*", async (r: any) => {
+      const res = await r.fetch().catch(() => null), j = res && await res.json().catch(() => null);
+      if (!j) return;
+      j.accounts = [{ agent: "claude", account: "fine", label: "fine@example.com", plan: "Max", disabled: false, session_pct: 20, weekly_pct: 2, users: [], hosts: ["main"] }];
+      await r.fulfill({ response: res, json: j }).catch(() => {});
+    });
+    await p.reload({ waitUntil: "networkidle" });
+    if (!(await openSection("Accounts")(p)) || !(await p.waitForSelector("#settings .acct-tbl .trow>[data-l]:empty", { state: "attached", timeout: 5000 }).then(() => true, () => false))) return false;
+    return p.evaluate(() => [...document.querySelectorAll("#settings .acct-tbl .trow>[data-l]:empty")].every((n) => (getComputedStyle(n).display === "none") === (innerWidth <= 600)));
+  } },
   // A long reset time and a long host name (set on board.json): no phrase and no host pill breaks over two lines.
   { name: "settings-accounts-long", strict: true, open: async (p, base) => {
     await p.route("**/board.json*", async (r: any) => {
@@ -417,7 +428,12 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
     return n >= 6 && !broken.length;
   } },
   // Hosts.
-  { name: "settings-hosts", strict: true, open: async (p) => { await withSideHost(p); return openSection("Hosts")(p); } },
+  // A host's logins take the card's whole width, so no login breaks in the middle of a word.
+  { name: "settings-hosts", strict: true, open: async (p) => {
+    await withSideHost(p);
+    if (!(await openSection("Hosts")(p)) || !(await p.waitForSelector('#settings .host-facts [data-fact="Logins"]', { timeout: 5000 }).then(() => true, () => false))) return false;
+    return p.evaluate(() => [...document.querySelectorAll('#settings .host-facts [data-fact="Logins"]')].every((n) => n.getBoundingClientRect().width >= n.parentElement!.clientWidth - 1));
+  } },
   // Doctor, with Show screen figures.
   // The fixture has no check results: set some on board.json, so the per-host switch between problems and all checks shows.
   { name: "settings-doctor", strict: true, open: async (p) => {
