@@ -1120,6 +1120,11 @@ It stops that worker and starts a fresh one in the **same** worktree; the new ag
 re-reads its role and resumes from the squad state + its inbox. Use it for the Lead
 (`role=lead`) too, and to apply a dev-studio update to an agent that isn't watching.
 
+From the board, open the member's chat: when its agent stopped unexpectedly, or its Lead is hung,
+the line under the newest message has a **Restart** button (the same one as the crew row's). On a
+member whose last start failed, or that kept stopping right after it started, Restart also asks
+the loop to try starting it again.
+
 **Member wishes (`bin/ds want member …`).** A member's row also holds what you want of
 it: a standing state (`running`, `stopped`, `archived`) and one-time wishes, each stamped
 with when and who (`--by`, `--why`). Repeating a one-time wish collapses into one.
@@ -1330,6 +1335,18 @@ Under the newest message the member's robot stands for its state: working with *
 member is idle (no words), looking up at its amber mark with the reason when it waits for you or is held, and crossed out with
 the reason when it is stuck or stopped unexpectedly. It hops once when the member's turn ends. A chat with no messages shows
 the same robot larger, above the empty text. Messages have no robot, and it stands still with reduced motion.
+
+When the member's agent is gone and should not be, the same line says what the loop does about it:
+
+- **Stopped unexpectedly. Starting again by itself…** with **Restart now**: the loop will start it again.
+- **Starting again…**: a restart is waiting or under way; there is no button.
+- **Stopped unexpectedly. Waiting for a free slot to start again.**: nothing failed; it starts when a slot is free.
+- **Stopped and could not start again.** with **Restart** and, when the loop has one, its reason: the loop gave up.
+- **The host … cannot be reached.**: the member runs on a side host that does not answer.
+
+A Lead the loop flags as hung or unreachable shows those words with **Restart**. The Studio's chat says when the Studio
+stopped, without a button. A member that finished, is paused, is held or whose state is unknown shows none of these. You can
+keep typing in all of them.
 
 **Switch squads inside the Chat panel.** The title reads `Chat · <squad> ▾` (in full screen on a wide window just
 `Chat · <squad>`, because the squad column does the switching), followed by `· <member>`
