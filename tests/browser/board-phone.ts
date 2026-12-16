@@ -1536,7 +1536,7 @@ for (const kbh of [420, 0]) {
   await p.screenshot({ path: join(OUT, `${key.replace("/", "-")}.png`), clip: { x: 0, y: 0, width: 375, height: kbh || 812 } });
   let other: any = null;
   if (!kbh) {
-    await p.locator('.chat-modal .chat-tab[aria-selected="false"]').first().click(); await p.waitForTimeout(800);
+    await p.locator('.chat-modal .chat-tab[aria-selected="false"]:not(#chat-tab-team)').first().click(); await p.waitForTimeout(800);
     other = await p.evaluate(COMPACT);
     await p.screenshot({ path: join(OUT, `${key.replace("/", "-")}-other-tab.png`), clip: { x: 0, y: 0, width: 375, height: 812 } });
   }
