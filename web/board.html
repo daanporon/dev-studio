@@ -2773,18 +2773,30 @@ const DoctorPane = ({ D, toast }) => html`<${PaneHead} scope=${SCOPE_HOST} />
   <div class="set-note set-figures-line">Phone layout looks wrong? <button type="button" class="set-figures" onClick=${() => viewportReadout(window)}>Show screen figures</button></div>`;
 function DoctorResult({ D, toast }) {
   const [busy, setBusy] = useState(false);
+  // The request Check now filed, until the board data shows it open or answered: the button stays on "checking…" over that
+  // gap. `stuck` = an older request was already stuck at the click, so that warning says nothing about this one.
+  const [asked, setAsked] = useState(null);
+  const landed = !!asked && (D.open?.id >= asked.id || D.hosts.some((h) => h.request >= asked.id) || (D.stuck != null && !asked.stuck));
+  useEffect(() => { if (landed) setAsked(null); }, [landed]);
+  const checking = !!D.open || busy || (!!asked && !landed);
   const [more, setMore] = useState(() => lstore.get("b:doctor-all", {}));
   const pick = (h, all) => { const m = { ...more, [h]: all }; setMore(m); lstore.set("b:doctor-all", m); };
   const run = async (e) => {
     e.preventDefault(); e.stopPropagation(); setBusy(true);
-    try { await post("api/host", { action: "doctor" }); } catch (x) { sayFor(toast)("check failed: " + x.message); } finally { setBusy(false); }
+    try {
+      const { id } = await post("api/host", { action: "doctor" });
+      if (id == null) return;
+      setAsked({ id, stuck: D.stuck != null });
+      // A failed run stores no host result, and no answer at all shows nothing new: both release the button here.
+      awaitDone(id, 130000).then((r) => { if (!r || r.ok === false) setAsked((a) => (a?.id === id ? null : a)); });
+    } catch (x) { sayFor(toast)("check failed: " + x.message); } finally { setBusy(false); }
   };
   const done = D.hosts.filter((h) => h.age_s != null), n = dxCount(done.flatMap((h) => h.checks));
   const oldest = done.length ? Math.max(...done.map((h) => h.age_s)) : null;
   const head = done.length ? D.hosts.length + " host" + (D.hosts.length === 1 ? "" : "s") + ": " + dxTally(n) + " · " + dxAge(oldest) + (oldest > DOC_OLD_S ? " (old)" : "") : "not checked yet";
   return html`<div class="doc-pane">
     <div class="doc-head"><span class="mut">${head}</span>
-      <button class="btn sm doc-now" disabled=${!!D.open || busy} onClick=${run} title="Ask the loop to run the doctor on every host now">${D.open || busy ? "checking…" : "Check now"}</button>
+      <button class="btn sm doc-now" disabled=${checking} onClick=${run} title="Ask the loop to run the doctor on every host now">${checking ? "checking…" : "Check now"}</button>
       ${D.stuck != null && html`<span class="doc-stuck">no answer after ${Math.max(1, Math.floor(D.stuck / 60))} min: is the loop running?</span>`}</div>
     ${D.hosts.map((h) => {
       const hn = dxCount(h.checks), shown = h.failed ? [] : h.checks.filter((c) => more[h.host] || c.status !== "pass"), nPass = h.checks.length - hn.fail - hn.warn;
@@ -2796,7 +2808,7 @@ function DoctorResult({ D, toast }) {
         ${h.failed && html`<p class="doc-failed">last check failed: ${dxLocal(h.failed)}</p>`}
         ${shown.length > 0 && html`<ul class="doc-rows">${shown.map((c) => html`<li class="doc-row" key=${c.check}>
           <div class="doc-what"><span class=${"doc-st " + c.status}>${c.status === "pass" ? "pass" : c.status === "warn" ? "WARN" : c.status === "fail" ? "FAIL" : c.status}</span> <b class="doc-nm">${c.check}</b> <span class=${"doc-dt" + (c.status === "pass" ? " mut" : "")}>${dxLocal(c.detail)}</span></div>
-          ${c.status !== "pass" && c.fix && html`<div class="doc-fix">fix: ${dxFix(c.fix).map((x, i) => x.cmd ? html`<${React.Fragment} key=${i}> <${CmdBox} cmd=${x.cmd} label=${"Copy the fix for " + c.check} /> </${React.Fragment}>`
+          ${c.status !== "pass" && c.fix && html`<div class="doc-fix">fix: ${dxFix(c.fix).map((x, i) => x.cmd ? html`<${React.Fragment} key=${i}> <${CmdBox} cmd=${x.cmd} label=${"Copy the fix for " + c.check + ": " + x.cmd} /> </${React.Fragment}>`
             : x.code ? html`<code key=${i}>${x.code}</code>` : x.text)}</div>`}
         </li>`)}</ul>`}
       </section>`;
