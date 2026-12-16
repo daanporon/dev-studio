@@ -601,6 +601,34 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   } },
   { name: "page", strict: true, kind: "page", open: async () => true },
   { name: "squad", strict: true, kind: "page", open: (p) => click(p, ".row.squad") },
+  // robots-in-crew: the opened squad with a long Builder name: the name wraps beside its robot, and the model line starts under it.
+  { name: "squad-crew-robots", strict: true, kind: "page", open: async (p, base) => {
+    await p.route("**/board.json*", async (r: any) => {
+      const res = await r.fetch(), j = await res.json();
+      for (const s of j.squads || []) for (const m of s.members || []) if (m.role === "builder") m.label = "builder-u12-a-builder-with-a-very-long-unit-name-that-must-wrap";
+      await r.fulfill({ response: res, json: j });
+    });
+    await p.reload({ waitUntil: "networkidle" });
+    if (!(await click(p, ".row.squad"))) return false;
+    if (base) return true;
+    const bad: string[] = await p.evaluate(() => {
+      document.querySelector(".box.crew")?.scrollIntoView();
+      const bad: string[] = [], rows = [...document.querySelectorAll(".crew .m:not(.head)")].filter((e) => (e as HTMLElement).offsetParent);
+      if (!rows.some((e) => e.textContent!.includes("very-long-unit-name"))) bad.push("no row with the long Builder name");
+      for (const e of rows) {
+        const bot = e.querySelector(":scope > .robot"), nm = e.querySelector(":scope > .nm") as HTMLElement, acct = e.querySelector(":scope > .acct");
+        if (!bot) { bad.push("a row has no robot: " + nm.title); continue; }
+        const b = bot.getBoundingClientRect(), n = nm.getBoundingClientRect();
+        if (Math.round(b.width) !== 22 || b.right > n.left) bad.push(`the robot (${Math.round(b.width)} px) is not left of the name: ` + nm.title);
+        if (nm.scrollWidth > nm.clientWidth + 1) bad.push("the name does not wrap: " + nm.title);
+        const a = acct && acct.getBoundingClientRect();
+        if (a && a.width && Math.abs(a.left - n.left) > 1 && matchMedia("(max-width:600px)").matches) bad.push("the model line does not start under the name: " + nm.title);
+      }
+      return bad;
+    });
+    for (const x of bad) console.log(`  squad-crew-robots: ${x}`);
+    return !bad.length;
+  } },
   // The sky line in place of an empty Needs you section (board.json emptied of everything that waits or is wrong): at most 48px high.
   { name: "nothing-needs-you", strict: true, kind: "page", open: async (p, base) => {
     await p.route("**/board.json*", async (r: any) => {

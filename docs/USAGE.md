@@ -1348,6 +1348,8 @@ something and a blue dot at its end when it wrote a reply you have not seen in t
 one click shows that member's chat without closing the panel; a phone shows the same tab row. What you
 typed for each member stays with it (per browser tab, kept across a switch, a close and a reload) until you send it.
 
+The same robot starts each row of an opened squad's Crew list and the member's box in the full-screen chat's right panel;
+a role with no robot keeps the state dot.
 Under the newest message the member's robot stands for its state: working with **Working…** beside it, asleep when the
 member is idle (no words), looking up at its amber mark with the reason when it waits for you or is held, and crossed out with
 the reason when it is stuck or stopped unexpectedly. It hops once when the member's turn ends. A chat with no messages shows
