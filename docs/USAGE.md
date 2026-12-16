@@ -415,7 +415,7 @@ does not change. `--no-doctor` skips the step.
 
 The board shows the result in **Settings › Doctor** (`#settings/doctor`): each host's `FAIL` and `WARN` lines, their fixes, and
 a **problems only** / **all N checks** switch per host to list the passes too. It shows the newest stored result per host, with its own age (`just now`, `12 min ago`, `(old)`
-after a day); the board never runs a check when it loads or polls. While a host has a `FAIL`, the header's **⚙ Settings** button
+after a day); the board never runs a check when it loads or polls. While a host has a `FAIL`, the header's **Settings** button
 carries a red dot (amber for `WARN` only or a result older than a day) and its tooltip names the checks. A click opens Settings on
 General, where the **Doctor** menu entry carries the same dot. **Check now** at the top of the tab files the same request
 as `ds doctor` and shows `checking…`
@@ -641,7 +641,7 @@ the setting is `off` again.
 
 **Terminal.** A login shell on the board's machine, in a browser window on your laptop. It is off by default and only
 a shell on that machine turns it on: `bin/ds host set local web_terminal tailscale` (Settings → Board & machine, Host tab,
-can turn it off, never on). The board's header then shows **Terminal** (⌨). Only your own devices get in: on every connect the board
+can turn it off, never on). The board's header then shows **Terminal** (a terminal icon). Only your own devices get in: on every connect the board
 asks Tailscale which device is calling and refuses a tagged device, a device shared in from another account, another
 user's device, and the machine itself (127.0.0.1 or its own tailnet address, so a board opened there shows no
 Terminal). The page says why it refused. One session runs per machine. It survives a reload, a dropped connection and
@@ -692,7 +692,7 @@ window or a chat that is not full screen, the chat's squad menu has **Terminal**
 page, whose **×** brings you back to that chat. Only the board's own address may frame the terminal page, so a review
 page cannot.
 
-The header title reads `dev-studio / <name> ▾` and the project name in it is a menu: it lists every project on this host, each a link to that project's own board on the host name you used; a project whose board is not running is greyed and names the `bin/board/board.sh <project> --serve` that starts it. Only the GitHub logo after the title opens GitHub. On a phone (600 px wide or less) the header is two rows: the project name, the GitHub logo and icon-only Studio (💬), Feedback (✎) and Settings (⚙) buttons, then one small line that starts with `dev-studio ·`; the Feedback button is not shown there while feedback is off, and the all-projects board keeps `Studio · <name>` on its Studio buttons.
+The header title reads `dev-studio / <name> ▾` and the project name in it is a menu: it lists every project on this host, each a link to that project's own board on the host name you used; a project whose board is not running is greyed and names the `bin/board/board.sh <project> --serve` that starts it. Only the GitHub logo after the title opens GitHub. On a phone (600 px wide or less) the header is two rows: the project name, the GitHub logo and icon-only Studio (a speech bubble), Feedback (✎) and Settings (a gear) buttons, then one small line that starts with `dev-studio ·`; the Feedback button is not shown there while feedback is off, and the all-projects board keeps `Studio · <name>` on its Studio buttons.
 
 ```sh
 bin/board/board.sh name:your-app --serve           # the wish; prints the 127.0.0.1 and tailnet URLs
@@ -950,7 +950,7 @@ A squad acts on added information by itself and asks you before a comment change
 
 ### Board settings tabs
 
-**⚙ Settings** in the board's header opens the Settings page (`#settings/<tab>` links to one section). It fills the
+**Settings** (the gear icon) in the board's header opens the Settings page (`#settings/<tab>` links to one section). It fills the
 window and opens on General, also when Doctor has a warning (its dot is then on the **Doctor** menu entry). The menu on
 the left is one flat list, each entry with an icon, under these headings:
 
@@ -1103,7 +1103,7 @@ bin/ds host set local afk_working_hours mon-fri@09:00-18:00   # AFK by itself ou
 bin/ds host rm local afk_working_hours                         # back to off
 ```
 
-On a project's board it is the **🌙 AFK** button in the header (on a phone the icon alone, first of the buttons beside the project name). Pick 8 hours, until
+On a project's board it is the **AFK** button in the header (a moon; on a phone the icon alone, first of the buttons beside the project name). Pick 8 hours, until
 09:00 tomorrow, a date and time (your device's time, 09:00 filled in; today works too, a moment that has passed is refused) or until you're back, add a note if you want, and press
 **Go AFK**. While it is on, the button is highlighted and shows the end time, and a line above the tiles says until
 when (or since when) with your note and **I'm back**. Press the button again to move the end or change the note (**Keep the current end** is
@@ -1203,7 +1203,7 @@ answered within `thinker_rule_min`). A PR with nothing left for you raises no th
 the unit's window shows **Settled by the Thinker (n)** under the PR line, folded, one line per thread with its
 link and why, and **Rejected by the Thinker (n)** for the threads sent back to the Builder.
 
-**Chat with a member from the board.** A squad row's **💬** button (next to its ⋯; it opens the squad's Thinker, the Lead when no Thinker runs), a crew member's **⋯ → chat** and a question card's
+**Chat with a member from the board.** A squad row's chat button (a speech bubble, next to its ⋯; it opens the squad's Thinker, the Lead when no Thinker runs), a crew member's **⋯ → chat** and a question card's
 **Chat with <asker>** open a Chat panel: that member's recent turns as the loop last read
 them (the newest 20, secrets redacted, tool calls as one muted line, a finished background task
 as `background task <status>: <summary>`; a Muse member shows
@@ -1212,7 +1212,7 @@ its screen tail) and your recent chats with where each one is: `queued` (with wh
 characters; Shift+Enter starts a new line, as Enter does on a touch screen) and Send: the loop types
 `dev-studio board, the operator says: <text>`, all its lines whole, into that member's own terminal once it sits idle at an empty prompt, never while
 it is paused. A queued chat shows **Cancel** (it asks for an OK first; a cancelled chat's **Edit**
-puts its text back). While the member you chat with sits at a usage limit, a bar above the box reads `⏸ Usage limit · resets 19:20 (in 2 h 37 m) · messages wait until then` with a **Restart** button; Send stays on, and a chat sent then stays queued (`waiting for the usage limit (resets 19:20)`) and is typed once the limit ends. The side panel and `ds board` name the account by its label and the window (5-hour or weekly), with the same reset. Chats waiting for one member are typed together, as one message, once it is free (a blank line
+puts its text back). While the member you chat with sits at a usage limit, a bar above the box reads `Usage limit · resets 19:20 (in 2 h 37 m) · messages wait until then` with a **Restart** button; Send stays on, and a chat sent then stays queued (`waiting for the usage limit (resets 19:20)`) and is typed once the limit ends. The side panel and `ds board` name the account by its label and the window (5-hour or weekly), with the same reset. Chats waiting for one member are typed together, as one message, once it is free (a blank line
 between them, up to 2000 characters and 4 files; what does not fit, or was written after an answer or other loop
 message still waiting for the member, goes next), and show as one bubble. **Send now** sits on the member's newest
 waiting chat; with more than one waiting it reads **Send all now** and takes them all. For a Claude member on Orca it
@@ -1326,7 +1326,7 @@ A member tab brings the chat back, and with the right panel open its first box s
 context, model and account, machine use, 7-day spend and any pin. Opening a chat or switching squads lands on a
 member, never on Overview. The boxed chat, the phone and the Studio have no Overview.
 
-**Attach files in the Chat panel.** The 📎 button (or a paste into the box, or a drop anywhere on the
+**Attach files in the Chat panel.** The paperclip button (or a paste into the box, or a drop anywhere on the
 panel) attaches up to 4 files, each uploaded at once. Four kinds are taken:
 
 - **Pictures**, shown as a 56 px thumbnail with ✕. One over 3.5 MiB, with a long side over 2000 px, or of
@@ -1337,7 +1337,7 @@ panel) attaches up to 4 files, each uploaded at once. Four kinds are taken:
 - **PDFs** (at most 10 MiB).
 - **Archives** (`.tar.gz`, `.tgz`, `.tar`, `.gz`, `.zip`, at most 10 MiB): checked by their first bytes (a text file renamed `fake.tar.gz` is refused as `fake.tar.gz: not an archive (no gzip header)`), kept as they are and only ever offered as a download. Nothing opens them on the server: the member unpacks one with its own shell (`tar -xzf <path>`). The chip shows 📦, the name and the size, and downloads the file.
 
-**Share a big log.** Paste it into the Chat box (a squad's or the Studio's) or the Start squad box, or attach the file with 📎. A paste that would take the box over its limit (2000 characters in Chat, 32 KiB in Start) is attached as `pasted-<HHMM>.txt` (your local time) and the box keeps what it held; the note under the box says so. Send or Start then hands the member the stored path, which it reads in parts. The file is stored on the server for 14 days from the paste, also when you remove the chip before sending, and it is not checked for secrets. Text you type past the limit is still refused at Send.
+**Share a big log.** Paste it into the Chat box (a squad's or the Studio's) or the Start squad box, or attach the file with the paperclip. A paste that would take the box over its limit (2000 characters in Chat, 32 KiB in Start) is attached as `pasted-<HHMM>.txt` (your local time) and the box keeps what it held; the note under the box says so. Send or Start then hands the member the stored path, which it reads in parts. The file is stored on the server for 14 days from the paste, also when you remove the chip before sending, and it is not checked for secrets. Text you type past the limit is still refused at Send.
 
 A text file, PDF or archive goes up as it is and shows as a chip with its name and size (the name cleaned to
 letters, digits, `.`, `_` and `-`). Clicking it opens a text file in a new tab and downloads a PDF or an archive; the
@@ -1351,7 +1351,7 @@ for secrets. A Codex or Muse member or a screen-only chat shows `this member may
 chip, and a Muse member or a screen-only chat also shows `this member may not see images`. Attachments stay
 in each member's draft across a switch.
 
-**Chat with the Studio from the board.** The board's top bar has a **💬 Studio** button (one per
+**Chat with the Studio from the board.** The board's top bar has a **Studio** button (a speech bubble) (one per
 project on a host-wide board) that opens the same Chat panel on the project's Studio, titled
 `Chat · Studio ▾` (`Studio · <project>` on a host-wide board), the squad switcher above. The loop types your line in once the Studio has been quiet for two
 minutes. The button shows the mail waiting for the Studio (the Crew box's unread + waiting-for-reply

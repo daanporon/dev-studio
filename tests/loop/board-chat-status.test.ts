@@ -83,7 +83,8 @@ test("full screen: a chip per strip account with what is left, the board's warni
     expect(t.chip("three@").querySelector(".sb-slot")).toBeNull();
     expect(t.text(t.chip("four@").querySelector(".sb-unk"))).toBe("usage unknown");
     const mach = t.$(".chat-sbar .sb-mach");
-    expect(t.text(mach)).toBe("load 0.1× · mem 29% · swap 100% ✖ · disk 24% free");
+    expect(t.text(mach)).toBe("load 0.1× · mem 29% · swap 100% · disk 24% free");
+    expect(mach.querySelector(".crit svg.glyph").getAttribute("aria-label")).toBe("critical");
     expect([...mach.querySelectorAll("span")].map((x: any) => x.className)).toEqual(["ok", "ok", "crit", "warn"]);
     expect(t.$(".chat-sbar .sb-asof").textContent).toMatch(/^\d\d:\d\d$/);
     expect(t.r.errors).toEqual([]);
@@ -175,7 +176,7 @@ test("a narrow bar drops one slot, then the ok machine figures, then the reset t
   const need = [1300, 1100, 900, 700, 500];
   const parts = () => { const c = t.chip("one@"); return [t.$(".chat-sbar").dataset.step, [...c.querySelectorAll(".sb-k")].map((x: any) => x.textContent).join(","),
     !!c.querySelector(".sb-reset"), !!c.querySelector(".sb-nm"), !!c.querySelector(".sb-bar"), t.text(t.$(".chat-sbar .sb-mach"))]; };
-  const whole = "load 0.1× · mem 29% · swap 100% ✖ · disk 24% free", bad = "swap 100% ✖ · disk 24% free";
+  const whole = "load 0.1× · mem 29% · swap 100% · disk 24% free", bad = "swap 100% · disk 24% free";
   try {
     for (const [client, want] of [[1400, ["0", "5h,7d", true, true, true, whole]], [1200, ["1", "7d", true, true, true, whole]],
       [1000, ["2", "7d", true, true, true, bad]], [800, ["3", "7d", false, true, true, bad]], [600, ["4", "7d", false, false, false, bad]],
@@ -272,8 +273,9 @@ test("a limited member: the board data has its reset and a readable line, and th
     const t = await open({ squads: [alpha] }, {}, false);
     try {
       const bar = await t.until(() => t.$(".chat-limit"), "the usage-limit bar");
-      expect(t.text(bar)).toMatch(/^⏸ Usage limit · resets \d\d:\d\d \(in 2 h 3\d m\) · messages wait until then\s?Restart$/);
+      expect(t.text(bar)).toMatch(/^Usage limit · resets \d\d:\d\d \(in 2 h 3\d m\) · messages wait until then\s?Restart$/);
       expect(bar.querySelector("button").textContent).toBe("Restart");
+      expect(bar.querySelector(".cl-txt svg.glyph").getAttribute("data-icon")).toBe("pause");
       expect(t.$(".chat-send").getAttribute("title")).toContain("waits for the usage limit");
     } finally { t.close(); }
   } finally {

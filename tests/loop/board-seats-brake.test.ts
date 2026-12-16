@@ -101,7 +101,7 @@ test("brake: a stale sample shows nothing; a project row of the brake is unread,
   expect(renderText(off.board())).toContain("BRAKE  host over crit: load 153.3% ≥ crit 150% (machine_load_crit_pct) · the brake is off here");
 });
 
-test("the mounted page: the Builders tile is red with ⛔ host brake, the queued banner names the line, and the card sits under `for the host`", async () => {
+test("the mounted page: the Builders tile is red with host brake, the queued banner names the line, and the card sits under `for the host`", async () => {
   const f = setup({ max_builders: "2" });
   f.squad("one"); f.live("one", "a1"); f.unit("one", "a2", "planned");
   f.machine(HOT); f.brake();
@@ -113,7 +113,7 @@ test("the mounted page: the Builders tile is red with ⛔ host brake, the queued
     expect(run.errors).toEqual([]);
     const tile = [...doc.querySelectorAll(".tile")].find((x: any) => x.querySelector(".tl")?.textContent === "Builders") as any;
     expect(tile.className).toContain("crit");
-    expect(tile.querySelector(".td").textContent).toContain("⛔ host brake");
+    expect(tile.querySelector(".td").textContent).toContain("host brake · ");
     const banner = doc.querySelector("#flow-brake") as any;
     expect(banner.textContent).toContain("Host brake holding 1 start: load 153.3% ≥ crit 150% (machine_load_crit_pct) · builder_host_brake");
     expect(banner.querySelector("button")).not.toBeNull();

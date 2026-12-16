@@ -602,6 +602,25 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   } },
   { name: "afk-date", strict: true, open: async (p) => (await click(p, ".afk-btn")) && (await click(p, "#afk .afk-spans label", /date/)) },
   { name: "remove-project", strict: true, open: async (p) => (await openSection("Danger zone")(p)) && (await click(p, "#settings button", /^Remove .+…$/)) },
+  // The views each part of the board's UI review adds, one group per part, empty until that part lands: a part adds its
+  // views under its own heading, so parts built side by side do not edit the same lines.
+  // == popups: one form style ==
+
+  // == alerts ==
+
+  // == tiles ==
+
+  // == squads table and opened squad ==
+
+  // == flow ==
+
+  // == machine ==
+
+  // == chat rows ==
+
+  // == chat tabs, squad list and side panel ==
+
+  // == last check ==
 ];
 
 // The keyboard stub: a visualViewport whose height __kb(h) sets (null = the window's) and announces with a resize, as iOS does.
