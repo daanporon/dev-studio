@@ -12,7 +12,7 @@ const squad = (topic: string, over: any = {}) => ({ label: "fixture", topic, sta
   members: [{ role: "lead", label: "lead", state: "done" }], units: [], lead: quiet, ...over });
 const pausedLead = [{ role: "lead", label: "lead", state: "done", pause: { state: "paused", reason: "paused by hand" } }];
 const squads = [
-  squad("healthy"),
+  squad("healthy", { exposed_summary: { open: 1, down: 0 } }),   // one page, so the Exposed column is drawn
   squad("hung", { lead: { verdict: "hung", since_s: 2040 } }),
   squad("deaf", { lead: { verdict: "unreachable", since_s: null } }),
   squad("lost", { members: [{ role: "lead", label: "lead", state: "gone" }] }),
@@ -58,7 +58,7 @@ test("Lead trouble flags under the Phase pill; there is no Lead column", async (
     arch.open = true; arch.dispatchEvent(new r.window.Event("toggle"));
     await new Promise((res) => setTimeout(res, 30));
     const [head, old] = [...arch.querySelectorAll(".row")] as any[];
-    expect([...head.children].map((c: any) => c.textContent).filter(Boolean)).toEqual(["Squad", "Phase", "Units", "PRs", "Exposed", "Spent"]);
+    expect([...head.children].map((c: any) => c.textContent).filter(Boolean)).toEqual(["Squad", "Phase", "Units", "PRs", "Spent"]);
     expect(old.children.length).toBe(head.children.length);
     expect(old.children[2].textContent).toBe("archivedclosed 2026-01-02");
     expect(r.errors).toEqual([]);

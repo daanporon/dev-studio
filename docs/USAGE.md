@@ -576,22 +576,45 @@ cannot see it: expose it by hand.
 
 ## Read the board
 
+### The tiles
+
+With nothing wrong, each tile at the top shows its normal number without colour: Builders in use, open PRs, free
+accounts, the machine's load. When Builders, PRs, Accounts or Machine has a problem, the problem is the tile's big value, in
+amber or red and named (`swap 71%`, `1 failing`, `2 stuck`, `1 login ended`), and the normal numbers move below it.
+
+| Tile | Problems it shows |
+| --- | --- |
+| Builders | the host brake holding units back (red) or on; stuck Builders |
+| PRs | failing checks (red); the GitHub API budget low, or used up (red) |
+| Accounts | no account free (red); ended logins, accounts out of credits, at their limit or near it |
+| Machine | disk, memory, swap and load over their warn or crit limits |
+
+With two or more problems in one tile the worst is big and the others sit right below it, each in its own colour; equal
+ones go in the order of the table (in Machine: disk, memory, swap, load). A machine whose numbers are old or not there
+yet says so and shows no problem. Clicking a tile opens its section.
+
 ### Squad states
 
 One name per state; the pill's hover, the expanded squad and the text board say what it means and what you can do.
 
 | State | Set by | Means | You can |
 | --- | --- | --- | --- |
-| `planning` `implementing` `testing` `fixing` `retest due` `queued` | the loop (computed) | work is in flight | nothing, unless a question is in Needs-you |
+| `planning` `implementing` `testing` `fixing` `retest due` `queued` | dev-studio | work is in flight | nothing, unless a question is in Needs-you |
 | `blocked` / `waiting-on-you` | the Lead | a question or blocker needs you | answer it in Needs-you |
-| `parked · N held` | the loop (computed) | nothing dispatched or ready; the only open work is N held units | release them, cancel them, suspend the squad, or leave it parked |
-| `at rest` card | the loop | open units that none can move while every member idles `rest_min` minutes, and the Lead ignored the poke | open the squad's Lead and give it the next step, or close the squad if it is finished; a "Squad at rest: Lead did not answer" card |
-| `wrapping up` | the loop (computed) | every unit done or cancelled, no open PR, no Tester; the Lead owes the test check and the debrief (not with `debrief off`) | nothing; a "Wrap-up stalled" card comes only if the Lead stops answering |
+| `parked · N held` | dev-studio | no unit is running or ready to start; the only open work is N held units | release them, cancel them, suspend the squad, or leave it parked |
+| `at rest` card | dev-studio | open units that none can move while every member idles `rest_min` minutes, and the Lead ignored the poke | open the squad's Lead and give it the next step, or close the squad if it is finished; a "Squad at rest: Lead did not answer" card |
+| `wrapping up` | dev-studio | every unit done or cancelled, no open PR, no Tester; the Lead owes the test check and the debrief (not with `debrief off`) | nothing; a "Wrap-up stalled" card comes only if the Lead stops answering |
 | `done` | the Lead; the debrief is written at archive | finished; waits only for you | Close squad (the debrief is written then, unless the project has `debrief off`) (a Needs-you row says so) |
 | `pausing` `paused` `resuming` | you (Pause) | agents stopped, worktrees kept | Resume |
 | `suspended` | you (Suspend) | worktrees removed, branches kept | Restore |
-| `archiving` `suspending` | you | the loop is carrying it out | wait; it reads stuck after 15 min |
-| `failed` | spawn | the squad never fully started | Close it |
+| `archiving` `suspending` | you | dev-studio is closing or suspending it | wait; it reads stuck after 15 min |
+| `failed` | the squad's start | the squad never fully started | Close it |
+
+**The Squads table.** Click a row, or Tab to its arrow and press Enter, to open the squad. **Start squad** leads
+the section; **Reload all** and **Pause all** (**Resume all** while paused) are in the ⋯ menu beside it, and a paused
+project says so next to that menu. The Exposed column shows only when a listed squad has a page. The line under a
+squad's name is its open question or its brief, without heading marks or the list of attached files. A squad names its
+backend only when that differs from the project's.
 
 The Squads table puts squads that need you first and finished ones low: needs you, starred, running,
 wrapping up, parked, paused, suspended (on hold and resuming included), done or failed, and at the very
@@ -744,7 +767,7 @@ question as title, answer and where it was answered. If a render fails,
 the page shows **stale since …** with the error instead of freezing silently. Stop it with
 `--stop`. `board.sh --json` prints the same data the page renders.
 
-The top bar puts **Pause all** beside **Reload all**, changing to **Resume all** while paused.
+The Squads section's ⋯ menu holds **Pause all** beside **Reload all**, changing to **Resume all** while paused.
 Each crew row puts **Restart** and **Pause role** beside **pin**, including Leads, Thinkers
 and suffixed Builders, Testers, Reviewers and Researchers; a pausing or paused role shows **Resume role** and hides
 Restart, Reload and Move to main (while it starts again they are disabled).

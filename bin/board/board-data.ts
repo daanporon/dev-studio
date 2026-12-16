@@ -804,20 +804,24 @@ function finishOf(db: Db, label: string, topic: string, st: any): Finish | null 
   const open = openPrUnits(db.s.db, label, topic, NOW());
   return settle({ type: st.type, units: arr(st.units).map((u: any) => ({ ...u, pr_open: open.has(String(u?.slug ?? "")) })), members: arr(st.members) });
 }
+// The line under a squad's name: the brief without heading marks and without the files a board start lists at its
+// end (loop/squad/start-framing.ts writes those headings).
+export const framingLine = (framing: unknown): string =>
+  String(framing ?? "").split(/^## Attached (?:images|files)[ \t]*$/m)[0].replace(/^[ \t]{0,3}#{1,6}(?:[ \t]+|$)/gm, "").trim();
 // squad-done-definition U4: one name per squad state, with what it means, who set it and what the operator
 // can do. Keyed by `display_key` (stable; the label may carry a count). Rendered in the pill's hover, the
 // expanded squad panel and the text board.
 export type StateExplain = { means: string; set_by: string; you_can: string };
-const WORKING: StateExplain = { means: "work is in flight", set_by: "the loop (computed)", you_can: "nothing, unless a question is in Needs-you" };
+const WORKING: StateExplain = { means: "work is in flight", set_by: "dev-studio", you_can: "nothing, unless a question is in Needs-you" };
 const EXPLAIN: Record<string, StateExplain> = {
   planning: WORKING, implementing: WORKING, testing: WORKING, fixing: WORKING, "retest due": WORKING, queued: WORKING,
   blocked: { means: "a question or blocker needs you", set_by: "the Lead", you_can: "answer it in Needs-you" },
   "waiting-on-you": { means: "a question or blocker needs you", set_by: "the Lead", you_can: "answer it in Needs-you" },
-  "held-only": { means: "nothing is dispatched or ready; the only open work is held units", set_by: "the loop (computed)",
+  "held-only": { means: "no unit is running or ready to start; the only open work is held units", set_by: "dev-studio",
     you_can: "release the held units, cancel them, suspend the squad, or leave it parked" },
   "wrapping-up": { means: "every unit is done or cancelled with no open PR and no Tester; the Lead owes the test check and the debrief",
-    set_by: "the loop (computed)", you_can: "nothing; a \"Wrap-up stalled\" card comes only if the Lead stops answering" },
-  thinking: { means: "you chatted this done squad, so it runs again; no unit is open", set_by: "the loop (your chat)",
+    set_by: "dev-studio", you_can: "nothing; a \"Wrap-up stalled\" card comes only if the Lead stops answering" },
+  thinking: { means: "you chatted this done squad, so it runs again; no unit is open", set_by: "your chat",
     you_can: "keep chatting; it reads done again once quiet" },
   done: { means: "finished; the Lead marked it done and the squad waits only for you", set_by: "the Lead", you_can: "try it out (Documents → Try it), then Close squad; the Lead writes the debrief when you close it" },
   pausing: { means: "its agents are being stopped", set_by: "you (Pause)", you_can: "Resume" },
@@ -825,9 +829,9 @@ const EXPLAIN: Record<string, StateExplain> = {
   resuming: { means: "its agents are being started again", set_by: "you (Resume)", you_can: "wait" },
   suspended: { means: "its worktrees are removed; branches and conversations are kept", set_by: "you (Suspend)", you_can: "Restore" },
   "on-hold": { means: "its worktrees are removed; branches and conversations are kept", set_by: "you (Suspend)", you_can: "Restore" },
-  archiving: { means: "the loop is closing it", set_by: "you (Close squad)", you_can: "wait; it reads stuck after 15 min" },
-  suspending: { means: "the loop is suspending it", set_by: "you (Suspend)", you_can: "wait; it reads stuck after 15 min" },
-  failed: { means: "the squad never fully started", set_by: "the spawn", you_can: "Close it" },
+  archiving: { means: "dev-studio is closing it", set_by: "you (Close squad)", you_can: "wait; it reads stuck after 15 min" },
+  suspending: { means: "dev-studio is suspending it", set_by: "you (Suspend)", you_can: "wait; it reads stuck after 15 min" },
+  failed: { means: "the squad never fully started", set_by: "the squad's start", you_can: "Close it" },
 };
 export const STATE_LEGEND = ["paused: you stopped its agents; its worktrees stay",
   "suspended: you removed its worktrees; branches stay",
@@ -2266,7 +2270,7 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
     topic, label, status, display_status: phase.status, display_key: displayKey, explain: waitingNote(explainState(String(phase.status === shown ? displayKey : phase.status), !debriefOnDb(db, label)), displayKey === "held-only" ? fin?.waiting.length ?? 0 : 0), held: heldN, phase_note: phase.note ?? displayNote, phase_stuck: phase.stuck,
     pause: { ...activity, descendants_paused: !inactive && members.some((m) => ["pausing", "paused"].includes(m.pause?.state)) },
     type: st.type ?? "feature", autonomy: st.autonomy ?? "checkpoints", ship_mode: shipMode(db, label, String(st.repo ?? "")),
-    task_id: st.task_id ?? null, run_id: st.run_id ?? null, framing: st.framing ?? null, name: displayName(st.name),
+    task_id: st.task_id ?? null, run_id: st.run_id ?? null, framing: st.framing ?? null, framing_line: framingLine(st.framing), name: displayName(st.name),
     // U9: written once at spawn. The page shows a chip only off `orca`, the tool only when not the default.
     ...squadBackend(db, label, topic),
     // The focus squad (squad-priority U2): `focus` = this squad is the one that counts now; `focus_squad` = the
@@ -2703,7 +2707,7 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
     return {
       label: l, spent_since: squadSpentFor(db, l).get(t) ?? null,
       topic: st.topic ?? "?", name: displayName(st.name), closed_at: st.closed_at ?? null, type: st.type ?? "feature",
-      framing: String(st.framing ?? "").slice(0, 160), progress: progress(arr(st.units)),
+      framing: framingLine(st.framing).slice(0, 160), progress: progress(arr(st.units)),
       debrief: typeof st.debrief === "string" && st.debrief.trim() ? st.debrief : null,
       prs: squadPrs(db, l, st, repoSlug(db, l, String(st.repo ?? ""))), plans: plans(db, l, `${l}/archive/${t}`),
       try_it: tryIt(db, l, `${l}/archive/${t}`),

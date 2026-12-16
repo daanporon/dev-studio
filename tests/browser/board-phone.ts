@@ -380,6 +380,38 @@ const keyboardView = (up: boolean): Open => async (p, base) => {
   if (!up && !(await lastShown())) { console.log("  chat-keyboard: the newest message left the view when the viewport grew back"); return false; }
   return true;
 };
+// The top tiles with the board's numbers set by the view: each named tile shows its big value, its level's colour
+// ("" = none), the lines below in order, and no cut caption.
+const tileView = (set: { header?: object; accounts?: object; machine?: Record<string, string>; stuck?: number }, want: Record<string, string[]>): Open => async (p, base) => {
+  await p.route("**/board.json*", async (r: any) => {
+    const res = await r.fetch().catch(() => null), j = res && await res.json().catch(() => null);
+    if (!j) return;
+    const lv = set.machine ?? {}, level = Object.values(lv).includes("crit") ? "crit" : Object.values(lv).includes("warn") ? "warn" : "ok";
+    Object.assign(j.header, { builders_total: 6, builders_normal: 3, builders_light: 0, builders_of: 6, builders_light_of: 0, builders_all: null, builders_hosts: [], builders_over: null, builders_seats: null, brake: null, ci_running: 0, ci_failing: 0, drafts: 0, ...set.header });
+    j.github = null;
+    j.accounts_summary = { total: 6, free: 6, limited: [], credits: [], login: [], near: [], level: "ok", ...set.accounts };
+    j.flow = { ...j.flow, counts: { queued: 0, building: 3, pr_open: 5, needs_you: 0, merging: 0, paused: 0, open_prs: 5 },
+      cards: Array.from({ length: set.stuck ?? 0 }, (_, i) => ({ project: j.project, squad: "manual-testing", unit: "stuck-" + i, slug: "stuck-" + i, stage: "building", stuck: true })) };
+    j.machine = { host: "main", cores: 8, observed_at: Math.floor(Date.now() / 1000), stale: false, cadence_s: 30, disks: [], groups: [], squads: [], level, worse: "mem", worktrees: 3, terminals: 3,
+      load: { load1: 6, load5: 6, load15: 6, pct: 75, x: 0.8, level: lv.load ?? "ok" }, mem: { pct: 40, total_kb: 64e6, avail_kb: 38e6, level: lv.mem ?? "ok" },
+      swap: { pct: 71, total_kb: 8e6, level: lv.swap ?? "ok" }, disk: { path: "/", used_pct: 92, free_pct: 8, total_kb: 5e8, level: lv.disk ?? "ok" }, psi: { cpu: 0, mem: 0, io: 0, note: null } };
+    await r.fulfill({ response: res, json: j }).catch(() => {});
+  });
+  await p.reload();
+  await p.waitForSelector(".tiles .tile", { timeout: 5000 }).catch(() => {});
+  await p.waitForTimeout(800);
+  if (base) return true;
+  const seen: Record<string, { value: string; level: string; lines: string[]; cut: boolean }> = await p.evaluate(() => Object.fromEntries([...document.querySelectorAll(".tiles .tile")].map((t) => {
+    const td = t.querySelector(".td") as HTMLElement, kids = [...td.children].filter((c) => c.tagName === "DIV");
+    return [t.querySelector(".tl")!.textContent!, { value: t.querySelector(".tv")!.textContent!, level: t.classList.contains("crit") ? "crit" : t.classList.contains("warn") ? "warn" : "",
+      lines: (kids.length ? kids : [td]).map((c) => c.textContent!.trim()), cut: td.scrollWidth > td.clientWidth + 1 }];
+  })));
+  for (const [name, [value, level, ...lines]] of Object.entries(want)) {
+    const t = seen[name];
+    if (!t || t.value !== value || t.level !== level || t.cut || lines.some((l, i) => t.lines[i] !== l)) { console.log(`  tiles: ${name} is ${JSON.stringify(t)}, not ${JSON.stringify([value, level, ...lines])}`); return false; }
+  }
+  return true;
+};
 // A made-up disk alert, first in Needs you, in the parts bin/board/alert-view.ts gives.
 const DISK_PATH = "/srv/made-up/build-caches/very-long-folder-name/layers-and-more";
 const diskAlert = async (p: any) => {
@@ -768,6 +800,24 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
     && (await click(p, ".modal details.al-more > summary")) && (await p.locator(".modal .qbody").innerText()).includes(DISK_PATH) },
 
   // == tiles ==
+  { name: "tiles-ok", strict: true, kind: "page", open: tileView({}, { Builders: ["3/6", ""], PRs: ["5", ""], Accounts: ["6/6", ""], Machine: ["0.8×", ""] }) },
+  { name: "tiles-swap", strict: true, kind: "page", open: tileView({ machine: { swap: "warn" } }, { Machine: ["swap 71%", "warn", "load 0.8× · mem 40%"] }) },
+  { name: "tiles-disk-swap", strict: true, kind: "page", open: tileView({ machine: { swap: "warn", disk: "crit" } }, { Machine: ["disk 8% free", "crit", "swap 71%", "load 0.8× · mem 40%"] }) },
+  { name: "tiles-failing-pr", strict: true, kind: "page", open: tileView({ header: { ci_failing: 1 } }, { PRs: ["1 failing", "crit", "5 open"] }) },
+  { name: "tiles-stuck", strict: true, kind: "page", open: tileView({ stuck: 2 }, { Builders: ["2 stuck", "warn", "3/6 working"] }) },
+  // Clicking a tile with a problem still opens its closed section.
+  { name: "tiles-login", strict: true, kind: "page", open: async (p, base) => {
+    const login = [{ agent: "claude", account: "work", label: "work@example.com" }];
+    if (!(await tileView({ accounts: { free: 5, login, level: "warn" }, machine: { swap: "warn" } }, { Accounts: ["1 login ended", "warn", "work@example.com", "5/6 free"] })(p, base))) return false;
+    if (base) return true;
+    for (const [tile, id] of [["Accounts", "#accounts"], ["Machine", "#machine"], ["PRs", "#flow"]]) {
+      await p.locator(".tiles button.tile", { hasText: tile }).first().click();
+      await p.waitForTimeout(400);
+      if (!(await p.locator(id).isVisible())) { console.log(`  tiles-login: the ${tile} tile did not show ${id}`); return false; }
+    }
+    await p.evaluate(() => scrollTo(0, 0));
+    return true;
+  } },
 
   // == squads table and opened squad ==
 
@@ -1623,6 +1673,44 @@ for (const w of [375, 1280]) {
   else console.log(`ok   ${key}: ${JSON.stringify(m)}`);
 }
 if (LIST) process.exit(0);
+// calmer-squads-table: on a phone only tappable things are 44 px. A label (the backend chip of a squad on another backend than its project,
+// the "Resuming" flag beside the buttons) stays small and centred; the buttons stay 44 px.
+if (PART === 1) {
+  const key = "375/labels-small";
+  const ctx = await browser.newContext({ viewport: { width: 375, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const p = await ctx.newPage();
+  await p.route("**/board.json*", async (r: any) => {
+    const res = await r.fetch(), j = await res.json(), at = Math.floor(Date.now() / 1000) - 60;
+    for (const s of j.squads ?? []) { s.backend = "herdr"; for (const m of s.members ?? []) m.pause = { state: "resuming", sources: [{ scope: "squad", project: s.label, squad: s.topic, requested_at: at }] }; }
+    for (const pr of j.projects ?? []) pr.studio_backend = "orca";
+    const first = (j.projects ?? [])[0];
+    if (first) { j.project = first.label; j.project_controls = true; first.pause = { state: "resuming", sources: [{ scope: "project", project: first.label, requested_at: at }] }; }
+    await r.fulfill({ response: res, json: j });
+  });
+  await p.goto(url!, { waitUntil: "networkidle" }); await p.waitForTimeout(1500);
+  const measure = () => p.evaluate(() => {
+    const vis = (e: Element) => !!(e as HTMLElement).offsetParent;
+    const h = (e: Element) => Math.round(e.getBoundingClientRect().height);
+    const cy = (e: Element) => { const r = e.getBoundingClientRect(); return r.top + r.height / 2; };
+    const chips = [...document.querySelectorAll(".sqbackend")].filter(vis).map(h);
+    const flagEls = [...document.querySelectorAll(".flag.sq-paused")].filter(vis);
+    const flags = flagEls.map(h);
+    // centred: the label's middle sits within 3 px of the middle of its row's buttons (or its parent when there are none)
+    const off = flagEls.map((f) => { const par = f.parentElement!, b = par.querySelector("button"); return Math.round(Math.abs(cy(f) - cy(b && vis(b) ? b : par))); });
+    const btns = [...document.querySelectorAll(".pause-ctl button, .sqctl button")].filter(vis).map(h);
+    return { chips, flags, off, btns };
+  });
+  let m: any = await measure();
+  await p.screenshot({ path: join(OUT, "375-labels-small.png") });
+  if (await click(p, ".sq-all-menu button, .sq-all-menu summary")) { await p.waitForTimeout(400); const o: any = await measure(); await p.screenshot({ path: join(OUT, "375-labels-small-menu.png") }); m = { ...m, menu: o }; }
+  await ctx.close();
+  if (!m.chips.length && !m.flags.length) console.log(`skip ${key}: no backend chip or resuming label on the first screen`);
+  else if (!m.flags.length) breaks.push(`${key}: the resuming project label is not on screen ${JSON.stringify(m)}`);
+  else if (m.off.some((x: number) => x > 4)) breaks.push(`${key}: the resuming label is not vertically centred ${JSON.stringify(m)}`);
+  else if ([...m.chips, ...m.flags].some((x) => x >= 30)) breaks.push(`${key}: a label is 30 px or taller ${JSON.stringify(m)}`);
+  else if (m.btns.some((x) => x < 44)) breaks.push(`${key}: a button is under 44 px ${JSON.stringify(m)}`);
+  else console.log(`ok   ${key}: ${JSON.stringify(m)}`);
+}
 writeFileSync(join(OUT, "report.json"), JSON.stringify(report, null, 1));
 await browser.close(); fixture?.kill();
 for (const [k, r] of Object.entries<any>(report)) if (!k.includes("@")) console.log(`${r.opened ? "ok  " : "skip"} ${k}${r.kb ? `  keyboard: sheet=${r.kb.popup?.h} send=${r.kb.primary ? r.kb.primary.y + r.kb.primary.h : "-"} field=${r.kb.field ? r.kb.field.y + r.kb.field.h : "-"} kb-open=${r.kb.kb} · closed: sheet=${r.back.popup?.h}` : ""}${r.m ? `  popup=${r.m.popup ? r.m.popup.w + "x" + r.m.popup.h : "-"} small-inputs=${r.m.small}/${r.m.inputs} tiny-buttons=${r.m.tiny}/${r.m.btns} out=${r.m.out.length}` : ""}`);

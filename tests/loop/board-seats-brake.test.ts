@@ -113,7 +113,7 @@ test("the mounted page: the Builders tile is red with host brake, the queued ban
     expect(run.errors).toEqual([]);
     const tile = [...doc.querySelectorAll(".tile")].find((x: any) => x.querySelector(".tl")?.textContent === "Builders") as any;
     expect(tile.className).toContain("crit");
-    expect(tile.querySelector(".td").textContent).toContain("host brake · ");
+    expect(tile.querySelector(".tv").textContent).toBe("host brake");
     const banner = doc.querySelector("#flow-brake") as any;
     expect(banner.textContent).toContain("Host brake holding 1 start: load 153.3% ≥ crit 150% (machine_load_crit_pct) · builder_host_brake");
     expect(banner.querySelector("button")).not.toBeNull();
