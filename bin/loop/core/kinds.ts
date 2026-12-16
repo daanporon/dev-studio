@@ -216,7 +216,7 @@ export const FACTS = {
   // A local agent's memory limit (bin/loop/observers/agent-mem.ts): a move or an in-place limit, a kill inside
   // the limit, and a systemd call that failed (not tried again for that process).
   agent_mem_scoped: obj({ pid: num, scope: str, how: lit("moved", "set"), from: opt(str), limit_gb: opt(num), pids: opt(num) }),
-  agent_mem_oom_kill: obj({ pid: num, scope: str, kills: num, total: num, limit_gb: opt(num) }),
+  agent_mem_oom_kill: obj({ pid: num, scope: str, kills: num, total: num, limit_gb: opt(num), agent_gone: opt(bool) }),
   agent_mem_failed: obj({ pid: num, action: str, error: str, limit_gb: opt(num) }),
   feedback_imported: obj({ file: str, lines: num, added: num, renamed: opt(str) }),
   feedback_noted: obj({ key: str, project: str, member: opt(str), source: str }),

@@ -49,11 +49,12 @@ function host() {
   const kills = (cgroup: string, n: number) => writeFileSync(join(cg, cgroup, "memory.events"), `low 0\nhigh 0\nmax 0\noom ${n}\noom_kill ${n}\n`);
   const units = new Map<string, string>([[ORCA.slice(ORCA.lastIndexOf("/") + 1), ORCA]]);
   const calls: unknown[][] = [];
-  const opt = { up: true, fail: null as string | null, inert: false };
+  const opt = { up: true, fail: null as string | null, inert: false, during: null as (() => void) | null };
   const sd: Systemd = {
     up: () => opt.up,
     startScope(o) {
       calls.push(["start", o.name, o.pids, o.memMax, o.swapMax, o.home]);
+      opt.during?.();
       if (opt.fail) return opt.fail;
       if (opt.inert) return null;
       const path = `${USER}/app.slice/${o.name}`;
@@ -89,7 +90,8 @@ function host() {
   };
   const events = (kind: string) => (s.db.query("SELECT member, project, squad, payload FROM events WHERE kind = ? ORDER BY id").all(kind) as { member: string; project: string; squad: string; payload: string }[])
     .map((e) => ({ ...e, payload: JSON.parse(e.payload) }));
-  return { s, ps, moveTo, limits, kills, where, calls, opt, scan, agent, events };
+  const gone = (pid: number) => { rmSync(join(proc, String(pid)), { recursive: true }); where.delete(pid); };
+  return { s, ps, gone, moveTo, limits, kills, where, calls, opt, scan, agent, events };
 }
 
 describe("agent-mem: moving agents into their own scope", () => {
@@ -208,6 +210,23 @@ describe("agent-mem: kills and failures", () => {
       .toEqual([["p", "builder-u1", 1, 1, 48], ["p", "builder-u1", 2, 3, 48]]);
   });
 
+  test("a kill of the agent process itself is still one event", async () => {
+    const h = host();
+    h.ps(50, 1, HERDR);
+    h.ps(60, 50, HERDR);
+    h.ps(61, 60, HERDR);
+    h.agent("/wt/u1", 60);
+    await h.scan();     // moved
+    await h.scan();     // its count read
+    const path = `${USER}/app.slice/${scopeName("p", "builder-u1", 60)}`;
+    h.kills(path, 1);
+    h.gone(60);         // the kernel took the agent; its child still holds the scope
+    await h.scan();
+    await h.scan();
+    expect(h.events("agent_mem_oom_kill").map((e) => [e.member, e.payload.pid, e.payload.kills, e.payload.agent_gone]))
+      .toEqual([["builder-u1", 60, 1, true]]);
+  });
+
   test("a scope found already limited only sets its count on the first read", async () => {
     const h = host();
     h.limits(ORCA, 48 * GIB, 4 * GIB);
@@ -230,6 +249,22 @@ describe("agent-mem: kills and failures", () => {
     expect((await h.scan()).length).toBe(1);
     expect(await h.scan()).toEqual([]);
     expect(h.events("agent_mem_failed").map((e) => [e.member, e.payload.action.split(":")[0], e.payload.error])).toEqual([["builder-u1", "move", "Access denied"]]);
+  });
+
+  test("a move that failed because a child exited meanwhile is asked again, with the pids left", async () => {
+    const h = host();
+    h.ps(50, 1, HERDR);
+    h.ps(60, 50, HERDR);
+    h.ps(61, 60, HERDR);   // a short tool call
+    h.agent("/wt/u1", 60);
+    h.opt.fail = "No such process";
+    h.opt.during = () => h.gone(61);
+    expect((await h.scan()).map((c) => c[2])).toEqual([[60, 61]]);
+    h.opt.fail = null;
+    h.opt.during = null;
+    expect((await h.scan()).map((c) => c[2])).toEqual([[60]]);
+    expect(h.where.get(60)).toBe(`${USER}/app.slice/${scopeName("p", "builder-u1", 60)}`);
+    expect(h.events("agent_mem_failed")).toEqual([]);
   });
 
   test("a move that did not take by the next scan is one event and is not asked again", async () => {
@@ -293,8 +328,8 @@ describe.skipIf(!realSystemd)("agent-mem: on the host's systemd", () => {
     expect(sh(["systemd-run", "--user", "--collect", "--quiet", "--unit", unit, "-p", "OOMPolicy=continue", "sh", "-c", `sh ${dir}/agent.sh & wait`]).ok).toBe(true);
     const s = open(tmp());
     stores.push(s);
+    let agent = 0;
     try {
-      let agent = 0;
       for (let i = 0; i < 50 && !agent; i++) {
         const main = Number(sh(["systemctl", "--user", "show", "-p", "MainPID", "--value", unit]).out);
         const kids = main ? (readFileSync(`/proc/${main}/task/${main}/children`, "utf8").trim().split(/\s+/).map(Number).filter(Boolean)) : [];
@@ -317,14 +352,14 @@ describe.skipIf(!realSystemd)("agent-mem: on the host's systemd", () => {
       writeFileSync(join(dir, "go"), "");
       const events = join("/sys/fs/cgroup", cg.trim().slice(3), "memory.events");
       for (let i = 0; i < 100 && !/^oom_kill [1-9]/m.test(readFileSync(events, "utf8")); i++) await Bun.sleep(100);
+      expect(existsSync(`/proc/${agent}`)).toBe(true);
       await l.tick(1060);
       expect(s.db.query("SELECT member FROM events WHERE kind = 'agent_mem_oom_kill'").all()).toEqual([{ member: "builder-u1" }]);
-      expect(existsSync(`/proc/${agent}`)).toBe(true);
       sh(["systemctl", "--user", "stop", unit]);
       for (let i = 0; i < 50 && existsSync(`/proc/${agent}`); i++) await Bun.sleep(100);
       expect(existsSync(`/proc/${agent}`)).toBe(false);
     } finally {
-      sh(["systemctl", "--user", "stop", unit]);
+      sh(["systemctl", "--user", "stop", unit, `ds-agent-zzp-builder-u1-${agent}.scope`]);
     }
   });
 });

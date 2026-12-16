@@ -27,7 +27,7 @@
 //
 // Without systemd (no busctl, systemctl or user bus), on macOS, or for a test's loop (a state root other than
 // the checkout's own `state/`) it does nothing. DS_AGENT_MEM=on|off forces it on or off.
-import { readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import type { Observer } from "../core/plugins.ts";
 import { ROOT, stateRoot } from "../core/store.ts";
@@ -144,7 +144,8 @@ export function agentMemObserver(opts: AgentMemOpts = {}): Observer {
   // agent process key (pid:start) → the action last asked of systemd for it; the same action due again means it
   // did not take, and it is not asked again (`gaveUp`) until the setting changes.
   const tried = new Map<string, string>(), gaveUp = new Map<string, string>();
-  const kills = new Map<string, number>();   // a limited scope's cgroup → the oom_kill count last read
+  // a limited scope's cgroup → the oom_kill count last read, and whose scope it is (for a kill of the agent itself)
+  const kills = new Map<string, { n: number; ctx: { project: string; squad: string | null; member: string }; pid: number }>();
   const made = new Set<string>();             // scopes this loop made: their first read counts from no kills
   const userUnit = new RegExp(`/user@${uid}\\.service/(.+/)?[^/]+\\.(service|scope)$`);
   return {
@@ -190,9 +191,11 @@ export function agentMemObserver(opts: AgentMemOpts = {}): Observer {
       };
       const ctx = (a: Agent) => ({ project: a.project, squad: a.squad, member: a.member });
       // Ask systemd once per agent process and action; a failure, or the same action due again, gives up on it.
-      const ask = (a: Agent, action: string, call: () => string | null, ok: () => void): void => {
+      // A call that failed while one of its pids exited (a short tool call) is asked again next scan, fresh.
+      const ask = (a: Agent, action: string, pids: number[], call: () => string | null, ok: () => void): void => {
         if (gaveUp.get(a.key) === sig) return;
         const error = tried.get(a.key) === `${sig}:${action}` ? "did not take by the next scan" : call();
+        if (error && pids.some((pid) => !existsSync(join(proc, String(pid))))) { tried.delete(a.key); return; }
         if (error) {
           gaveUp.set(a.key, sig); tried.delete(a.key);
           store.fact("agent_mem_failed", [], { ...ctx(a), payload: { pid: a.p.pid, action, error: error.slice(0, 300), limit_gb: gbOf(want) } });
@@ -209,7 +212,7 @@ export function agentMemObserver(opts: AgentMemOpts = {}): Observer {
           if (want !== null || ours) limited.add(a.cg);
           const mem = readMax(join(dir, "memory.max")), sw = readMax(join(dir, "memory.swap.max"));
           if (!same(mem, want) || !same(sw, swap)) {
-            ask(a, `set:${leaf}`, () => sd.setLimit(leaf, want, swap), () => {
+            ask(a, `set:${leaf}`, [], () => sd.setLimit(leaf, want, swap), () => {
               if (!ours) store.fact("agent_mem_scoped", [], { ...ctx(a), payload: { pid: a.p.pid, scope: leaf, how: "set", limit_gb: gbOf(want) } });
             });
             continue;
@@ -217,14 +220,14 @@ export function agentMemObserver(opts: AgentMemOpts = {}): Observer {
           // Stragglers: started while the agent was being moved, still in its home unit (its parent's cgroup).
           const home = ours && want !== null ? cgOf(a.p.ppid) : null;
           const left = home && home !== a.cg && userUnit.test(home) ? descendantsIn(a.p.pid, home) : [];
-          if (left.length) ask(a, `attach:${left.join(",")}`, () => sd.attach(leaf, left), () => {});
+          if (left.length) ask(a, `attach:${left.join(",")}`, left, () => sd.attach(leaf, left), () => {});
           else tried.delete(a.key);
           continue;
         }
         if (want === null || swap === null || !userUnit.test(a.cg)) continue;
         const name = scopeName(a.project, a.member, a.p.pid);
         const pids = [a.p.pid, ...descendantsIn(a.p.pid, a.cg)];
-        ask(a, `move:${name}`, () => sd.startScope({ name, pids, memMax: want, swapMax: swap, home: leaf,
+        ask(a, `move:${name}`, pids, () => sd.startScope({ name, pids, memMax: want, swapMax: swap, home: leaf,
           description: `dev-studio agent ${a.project} ${a.member} (memory limit ${gbOf(want)} GB)` }), () => {
           made.add(name);
           store.fact("agent_mem_scoped", [], { ...ctx(a), payload: { pid: a.p.pid, scope: name, from: leaf, how: "moved", limit_gb: gbOf(want), pids: pids.length } });
@@ -240,12 +243,20 @@ export function agentMemObserver(opts: AgentMemOpts = {}): Observer {
         seen.add(dir);
         const n = oomKills(join(dir, "memory.events"));
         if (n === null) continue;
-        const was = kills.get(dir) ?? (made.has(leafOf(a.cg)) ? 0 : undefined);
-        kills.set(dir, n);
+        const was = kills.get(dir)?.n ?? (made.has(leafOf(a.cg)) ? 0 : undefined);
+        kills.set(dir, { n, ctx: ctx(a), pid: a.p.pid });
         if (was !== undefined && n > was)
           store.fact("agent_mem_oom_kill", [], { ...ctx(a), payload: { pid: a.p.pid, scope: leafOf(a.cg), kills: n - was, total: n, limit_gb: gbOf(want) } });
       }
-      for (const d of [...kills.keys()]) if (!seen.has(d)) kills.delete(d);
+      // A scope whose agent is gone: the kill may have been the agent itself. Its last count is read once more
+      // (while the scope still holds a process), then it is forgotten.
+      for (const [dir, k] of [...kills]) {
+        if (seen.has(dir)) continue;
+        kills.delete(dir);
+        const n = oomKills(join(dir, "memory.events"));
+        if (n !== null && n > k.n)
+          store.fact("agent_mem_oom_kill", [], { ...k.ctx, payload: { pid: k.pid, scope: leafOf(dir), kills: n - k.n, total: n, limit_gb: gbOf(want), agent_gone: true } });
+      }
       for (const n of [...made]) if (!agents.some((a) => leafOf(a.cg) === n || n.endsWith(`-${a.p.pid}.scope`))) made.delete(n);
       for (const k of [...tried.keys()]) if (!live.has(k)) tried.delete(k);
       for (const k of [...gaveUp.keys()]) if (!live.has(k)) gaveUp.delete(k);
