@@ -206,20 +206,32 @@ h2 small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px}
 .set-dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-left:6px;vertical-align:middle}
 .set-dot.crit{background:var(--red)}
 .set-dot.warn{background:var(--amber)}
-@media (max-width:600px){.set-body .doc-grid{grid-template-columns:3.6em minmax(0,7em) minmax(0,1fr);margin-left:0}}
-.doc-host{margin:6px 0 10px}
-.doc-h .seg{display:inline-flex;margin-left:8px;vertical-align:middle}
+.doc-host{display:flex;flex-direction:column;gap:10px;margin:0 0 12px;padding:14px 16px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+.doc-h{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
+.doc-h .host-name{margin:0;font-size:15px;font-weight:600;overflow-wrap:anywhere}
+.doc-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-left:auto;font-size:12px;color:var(--mut)}
+.doc-age.old{color:var(--amber)}
+.doc-h .seg{display:inline-flex}
 .doc-h .seg button{font:inherit;font-size:12px;padding:3px 10px;border:1px solid var(--line);background:transparent;color:var(--mut);cursor:pointer}
 .doc-h .seg button:first-child{border-radius:6px 0 0 6px}
 .doc-h .seg button:last-child{border-left:0;border-radius:0 6px 6px 0}
 .doc-h .seg button[aria-pressed=true]{background:var(--line);color:var(--fg)}
 .doc-h .seg button:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
-.doc-h .crit,.doc-grid .fail{color:var(--red);font-weight:700}
-.doc-h .warn,.doc-grid .warn{color:var(--amber)}
-.doc-grid .pass{color:var(--green)}
-.doc-grid{display:grid;grid-template-columns:4em 9em minmax(0,1fr);gap:2px 10px;margin:4px 0 0 12px;font-size:12.5px}
-.doc-dt{min-width:0;overflow-wrap:anywhere}
-.doc-fix{color:var(--mut);padding-left:1.2em}
+.doc-failed{margin:0;color:var(--red);font-size:13px;overflow-wrap:anywhere}
+.doc-rows{list-style:none;margin:0;padding:0;font-size:13px}
+.doc-row{padding:8px 0;border-top:1px solid var(--line);min-width:0}
+.doc-row:last-child{padding-bottom:0}
+.doc-what,.doc-fix{overflow-wrap:anywhere}
+.doc-fix{margin-top:4px;line-height:2;color:var(--mut)}
+.doc-st.fail{color:var(--red);font-weight:700}
+.doc-st.warn{color:var(--amber);font-weight:700}
+.doc-st.pass{color:var(--green)}
+/* A command box (Doctor fixes, the MCP add command): a long command scrolls inside it. */
+.cmd-box{display:inline-flex;align-items:center;gap:4px;max-width:100%;vertical-align:middle;margin:2px 0;padding:2px 4px 2px 10px;background:var(--bg);border:1px solid var(--line);border-radius:6px;color:var(--fg)}
+.cmd-box code{min-width:0;overflow-x:auto;white-space:pre;user-select:all;font-size:12px}
+.cmd-box .chat-copy{flex:none;margin:0;padding:4px 6px}
+.set-figures{font:inherit;background:none;border:0;padding:0;color:var(--blue);text-decoration:underline;cursor:pointer}
+@media (max-width:600px){.doc-meta{flex-basis:100%;margin-left:0} .cmd-box .chat-copy{min-width:32px;min-height:32px} .set-figures{min-height:32px}}
 /* ===== Machine ===== */
 .mach-sec{margin:22px 0 0}
 .mach-sec summary{cursor:pointer;font-size:15px;font-weight:600;margin-bottom:10px}
@@ -703,8 +715,11 @@ h2 small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px}
 :where(.mcp-pane) .mrow .lu.awarn{color:var(--amber);white-space:normal;overflow-wrap:anywhere}
 :where(.mcp-pane) .mrow .mbtns{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
 .mcp-client+.mcp-client{border-top:1px solid var(--line)}
-.mcp-add{border-top:1px solid var(--line);margin-top:8px}
-.mcp-add .join-cmd{display:block}
+.mcp-add{border-top:1px solid var(--line);margin-top:8px;padding-top:10px}
+.mcp-add .set-note{margin:0 0 6px}
+.mcp-add .cmd-box+.set-note{margin:8px 0 0}
+.lu-full{display:none}
+@media (max-width:600px){.mcp-pane .mrow{grid-template-columns:minmax(0,1fr)} .mcp-pane .mrow .mbtns{justify-content:flex-start} .lu-full{display:inline}}
 /* ===== Opened squad: crew, PRs and plans ===== */
 .crew .m>.nm,.adetail .m>.role{white-space:normal;overflow-wrap:anywhere}
 .crew .m>.acct{white-space:normal;overflow:visible;overflow-wrap:anywhere}
@@ -2778,6 +2793,17 @@ const DOC_OLD_S = 86400;
 const dxAge = (s) => s == null ? "not checked yet" : s < 60 ? "just now" : s < 3600 ? Math.floor(s / 60) + " min ago" : s < 86400 ? Math.floor(s / 3600) + " h ago" : Math.floor(s / 86400) + " d ago";
 const dxCount = (checks) => ({ fail: checks.filter((c) => c.status === "fail").length, warn: checks.filter((c) => c.status === "warn").length });
 const dxTally = (n) => n.fail || n.warn ? [n.fail && n.fail + " fail", n.warn && n.warn + " warn"].filter(Boolean).join(", ") : "all pass";
+// The doctor writes times as `YYYY-MM-DD HH:MMZ`: shown in the viewer's own zone, any other text left alone.
+const dxLocal = (text) => String(text ?? "").replace(/\b(\d{4}-\d\d-\d\d) (\d\d:\d\d)Z/g, (m, d, t) => {
+  const at = new Date(d + "T" + t + "Z");
+  return isNaN(at) ? m : at.toLocaleString([], { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+});
+// A fix as parts: a command (boxed, with a copy button), other backticked text (inline code) and plain words. Without
+// backticks, a fix starting `git config ` or `bun bin/` is itself a command; the git identity fix holds two.
+function dxFix(fix) {
+  if (!fix.includes("`")) return /^(git config |bun bin\/)/.test(fix) ? fix.split(/ and (?=git config )/).map((cmd) => ({ cmd })) : [{ text: fix }];
+  return fix.split(/`([^`]+)`/).map((x, i) => (i % 2 ? (/^(ds|gh|git|claude|codex|bun)\s/.test(x) ? { cmd: x } : { code: x }) : { text: x })).filter((x) => x.text !== "");
+}
 // The dot on the header's Settings button and the menu's Doctor entry: red with any FAIL, amber with WARN only or a result older than a day; null
 // when every check passes or nothing was checked yet. `title` names the checks behind it.
 function doctorDot(D) {
@@ -2792,7 +2818,7 @@ function doctorDot(D) {
 // Settings → Doctor: the host's last `ds doctor` result, and the screen figures to send with a layout bug.
 const DoctorPane = ({ D, toast }) => html`<${PaneHead} scope=${SCOPE_HOST} />
   ${D ? html`<${DoctorResult} D=${D} toast=${toast} />` : html`<${PaneEmpty} what="No doctor result here." how=${html`Run <code>ds doctor</code> on this host.`} />`}
-  <div class="set-note set-figures-line">Phone layout looks wrong? <button type="button" class="btn sm set-figures" onClick=${() => viewportReadout(window)}>Show screen figures</button></div>`;
+  <div class="set-note set-figures-line">Phone layout looks wrong? <button type="button" class="set-figures" onClick=${() => viewportReadout(window)}>Show screen figures</button></div>`;
 function DoctorResult({ D, toast }) {
   const [busy, setBusy] = useState(false);
   const [more, setMore] = useState(() => lstore.get("b:doctor-all", {}));
@@ -2809,14 +2835,19 @@ function DoctorResult({ D, toast }) {
       <button class="btn sm doc-now" disabled=${!!D.open || busy} onClick=${run} title="Ask the loop to run the doctor on every host now">${D.open || busy ? "checking…" : "Check now"}</button>
       ${D.stuck != null && html`<span class="doc-stuck">no answer after ${Math.max(1, Math.floor(D.stuck / 60))} min: is the loop running?</span>`}</div>
     ${D.hosts.map((h) => {
-      const hn = dxCount(h.checks), shown = h.checks.filter((c) => more[h.host] || c.status !== "pass"), nPass = h.checks.length - hn.fail - hn.warn;
-      return html`<div class="doc-host" key=${h.host}>
-        <div class="doc-h"><b>${h.host}</b> <span class=${hn.fail ? "crit" : hn.warn ? "warn" : ""}>${h.failed ? "last check failed: " + h.failed : h.age_s == null ? "not checked yet" : dxTally(hn)}</span>${h.age_s != null && html` · <span class="mut">${dxAge(h.age_s)}${h.age_s > DOC_OLD_S ? " (old)" : ""}</span>`}
-          ${nPass > 0 && html` <span class="seg" role="group" aria-label=${"Checks shown for " + h.host}><button type="button" aria-pressed=${!more[h.host]} onClick=${() => pick(h.host, false)}>problems only</button><button type="button" aria-pressed=${!!more[h.host]} onClick=${() => pick(h.host, true)}>all ${h.checks.length} checks</button></span>`}</div>
-        ${shown.length > 0 && html`<div class="doc-grid">${shown.map((c) => html`<${React.Fragment} key=${c.check}>
-          <span class=${"doc-st " + c.status}>${c.status === "pass" ? "pass" : c.status === "warn" ? "WARN" : c.status === "fail" ? "FAIL" : c.status}</span><span class="doc-nm">${c.check}</span>
-          <span class=${"doc-dt" + (c.status === "pass" ? " mut" : "")}>${c.detail}${c.status !== "pass" && c.fix && html`<div class="doc-fix">fix: ${c.fix}</div>`}</span></${React.Fragment}>`)}</div>`}
-      </div>`;
+      const hn = dxCount(h.checks), shown = h.failed ? [] : h.checks.filter((c) => more[h.host] || c.status !== "pass"), nPass = h.checks.length - hn.fail - hn.warn;
+      const res = h.failed || hn.fail ? ["off", "fail"] : h.age_s == null ? ["", "not checked"] : hn.warn ? ["warn", "warn"] : ["on", "pass"];
+      return html`<section class="doc-host" key=${h.host} data-host=${h.host} aria-label=${"Host " + h.host}>
+        <div class="doc-h"><h3 class="host-name">${h.host}</h3> <span class=${"host-state doc-res " + res[0]}>${res[1]}</span>
+          <span class="doc-meta">${h.age_s != null && html`<span class=${"doc-age" + (h.age_s > DOC_OLD_S ? " old" : "")}>${dxAge(h.age_s)}${h.age_s > DOC_OLD_S ? " (old)" : ""}</span>`}
+          ${!h.failed && nPass > 0 && html`<span class="seg" role="group" aria-label=${"Checks shown for " + h.host}><button type="button" aria-pressed=${!more[h.host]} onClick=${() => pick(h.host, false)}>problems only</button><button type="button" aria-pressed=${!!more[h.host]} onClick=${() => pick(h.host, true)}>all ${h.checks.length} checks</button></span>`}</span></div>
+        ${h.failed && html`<p class="doc-failed">last check failed: ${dxLocal(h.failed)}</p>`}
+        ${shown.length > 0 && html`<ul class="doc-rows">${shown.map((c) => html`<li class="doc-row" key=${c.check}>
+          <div class="doc-what"><span class=${"doc-st " + c.status}>${c.status === "pass" ? "pass" : c.status === "warn" ? "WARN" : c.status === "fail" ? "FAIL" : c.status}</span> <b class="doc-nm">${c.check}</b> <span class=${"doc-dt" + (c.status === "pass" ? " mut" : "")}>${dxLocal(c.detail)}</span></div>
+          ${c.status !== "pass" && c.fix && html`<div class="doc-fix">fix: ${dxFix(c.fix).map((x, i) => x.cmd ? html`<${React.Fragment} key=${i}> <${CmdBox} cmd=${x.cmd} label=${"Copy the fix for " + c.check} /> </${React.Fragment}>`
+            : x.code ? html`<code key=${i}>${x.code}</code>` : x.text)}</div>`}
+        </li>`)}</ul>`}
+      </section>`;
     })}
   </div>`;
 }
@@ -4344,8 +4375,8 @@ function MessagesPanel({ project, topic, wt, label, onClose }) {
 // in the transcript sits at the bottom with where it is. It reads GET api/chat every 3 s while open and
 // stops on close; a send is one `chat` request the loop types into the member's terminal once it is ready.
 const CHAT_MAX = 2000;
-// A Copy button for one chat message: puts its raw text on the clipboard, says so for 1.5 s.
-function CopyBtn({ text }) {
+// A Copy button (one chat message, or a command box): puts its raw text on the clipboard, says so for 1.5 s.
+function CopyBtn({ text, label: what = "Copy this message" }) {
   const [state, setState] = useState("");
   const timer = useRef(null);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -4353,13 +4384,15 @@ function CopyBtn({ text }) {
     const show = (v) => { setState(v); clearTimeout(timer.current); timer.current = setTimeout(() => setState(""), 1500); };
     copyText(text).then(() => show("Copied"), () => show("Copy failed"));
   };
-  const label = state || "Copy this message";
+  const label = state || what;
   const path = state === "Copied" ? "M3 8.5l3.2 3.2L13 4.5" : state ? "M4 4l8 8M12 4l-8 8" : null;
   return html`<button type="button" class="chat-copy" title=${label} aria-label=${label} onClick=${click}>
     <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path
       ? html`<path d=${path} />`
       : html`<rect x="5.5" y="5.5" width="8" height="8" rx="1.5" /><path d="M10.5 5.5V3.5a1.5 1.5 0 0 0-1.5-1.5H3.5A1.5 1.5 0 0 0 2 3.5V9a1.5 1.5 0 0 0 1.5 1.5h2" />`}</svg></button>`;
 }
+// A command shown as a command: the code, scrolling in its own box, and its copy button.
+const CmdBox = ({ cmd, label }) => html`<span class="cmd-box"><code class="mono">${cmd}</code><${CopyBtn} text=${cmd} label=${label} /></span>`;
 function chatTone(state, failing) { return state === "turn started" || state === "sent" || state === "typing" || state === "added to turn" || state === "taken" ? "ok" : state === "queued" ? (failing ? "bad" : "wait") : state === "cancelled" ? "mut" : "bad"; }
 // A waiting send's status line (U4): how long it has waited and why; a failing one is red and says when it is tried
 // again, a Send now one says it was asked. `ctl` carries the member's `live_ok` and `working`.
@@ -7249,16 +7282,26 @@ function McpPane({ toast }) {
   };
   const head = html`<${PaneHead} scope=${SCOPE_HOST} intro="Clients that may call this board's MCP server. A full client acts as you: it answers questions and chats with agents." />`;
   if (!data) return html`${head}<div class="mut">${error ? "MCP clients unavailable: " + error : "loading…"}</div>`;
-  const used = (c) => c.last_used_at == null ? "never used" : "last used " + new Date(c.last_used_at * 1000).toLocaleString();
+  const ago = (at) => {
+    const s = Math.max(0, Date.now() / 1000 - at), [n, unit] = s < 3600 ? [Math.floor(s / 60), "minute"] : s < 86400 ? [Math.floor(s / 3600), "hour"] : [Math.floor(s / 86400), "day"];
+    return n < 1 ? "just now" : n + " " + unit + (n === 1 ? "" : "s") + " ago";
+  };
+  const used = (c) => {
+    if (c.last_used_at == null) return html`<div class="lu">never used</div>`;
+    const full = new Date(c.last_used_at * 1000).toLocaleString();
+    return html`<div class="lu" title=${full}>last used ${ago(c.last_used_at)}<span class="lu-full"> · ${full}</span></div>`;
+  };
   return html`${head}<div class="mcp-pane">
     ${error && html`<p class="set-note awarn">not updated: ${error}</p>`}
     ${data.clients.length === 0 && html`<${PaneEmpty} what="No MCP client yet." how="Add one to let an agent app such as Claude Code or Cursor read this board and act for you." />`}
     ${data.clients.map((c) => html`<div key=${c.name} class="mcp-client" data-client=${c.name}>
-      <div class="mrow"><div><div class="al"><span class="mono">${c.name}</span> <span class="bdg where">${c.read_only ? "read-only" : "full"}</span></div>
-          <div class="lu">${used(c)}</div></div>
+      <div class="mrow"><div><div class="al"><span class="mono">${c.name}</span> <span class="bdg where">${c.read_only ? "can read only" : "can read and act as you"}</span></div>
+          ${used(c)}</div>
         <div class="mbtns"><button class="abtn mcp-remove" onClick=${() => remove(c.name)}>Remove</button></div></div>
     </div>`)}
-    <div class="mcp-add"><p class="set-note">To add a client, run this in a terminal (the token is shown once, there only):</p><code class="mono join-cmd">${data.add_command}</code></div>
+    <div class="mcp-add"><p class="set-note">To add a client, run this in a terminal (the token is shown once, there only):</p>
+      <${CmdBox} cmd=${data.add_command.replace(/ *\[--read-only\]/, "")} label="Copy the add command" />
+      <p class="set-note">Replace <code>${"<name>"}</code> with a name for the client. Add <code>--read-only</code> for a client that may only read.</p></div>
   </div>`;
 }
 
