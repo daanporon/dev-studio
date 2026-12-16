@@ -1359,7 +1359,8 @@ typed for each member stays with it (per browser tab, kept across a switch, a cl
 
 The same robot starts each row of an opened squad's Crew list and the member's box in the full-screen chat's right panel;
 a role with no robot keeps the state dot.
-Directly above the message box, on a line of its own that stays put while the messages scroll, the member's robot stands
+At the bottom of the chat, above the divider over the message box, the member's robot stays in place while the messages
+scroll (the text fades out above it). It stands
 for its state (a bit smaller on a phone): working with **Working…** beside it, awake with **Reading your message…** from the
 moment your message is being typed to the member until its turn shows (its tab's robot wakes with it; a queued or failed
 message wakes nobody), asleep when the member is idle (no words), looking up at its amber mark with the reason when it waits
