@@ -196,6 +196,10 @@ you have any. A PR that fixes a ds-feedback issue named in your unit says `Fixes
   `~/.dev-studio/bin/ds msg reply <id> "<answer>"`. Do not write your own heartbeat loop.
 - **A Lead message comes before your current work.** Abort, base update or redirect: do that
   first, then resume.
+- **Run tests, builds and lint through `quiet.sh`:** `~/.dev-studio/bin/role/quiet.sh <command…>`
+  (`… quiet.sh mise exec -- cargo nextest run` works too). It prints only what failed, the summary
+  and the path of the full log, and exits with the command's code; read the log only for what it
+  left out. A pipe or `&&` chain goes inside `bash -c 'set -o pipefail; …'`.
 - **Stay silent between transitions.** No heartbeat or status messages. Message your Lead only
   when you are merge-ready, blocked or failed, or with a question or report it must act on.
 - **Stop only processes you started, and never touch a file a live board or loop watches**

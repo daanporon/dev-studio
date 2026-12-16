@@ -3,6 +3,8 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { until } from "./board-mount";
+import { settingsPage, tick } from "./board-settings-dom";
 
 const page = readFileSync(join(import.meta.dir, "../../web/board.html"), "utf8");
 const cut = (name: string) => { const i = page.indexOf(`function ${name}(`); return page.slice(i, page.indexOf("\n}\n", i) + 2); };
@@ -48,4 +50,22 @@ test("the Roles tab has a Move back up box per always/ondemand row (configurable
   expect(page).toContain('if (d.spawn === "elevate")');
   // return is no base field of a row, so an unrelated save never pins the inherited value
   expect(page.slice(page.indexOf("const rowOf = (x) => ({ agent: x.agent"), page.indexOf("const rowBad")).includes("return")).toBe(false);
+});
+
+const SKILLS = { groups: ["Flow"], roles: [{ role: "builder", override: false, other: { level: "on" }, hooks: [], mcp: [],
+  summary: { required: 0, on: 1, name_only: 0, off: 0, user_invocable_only: 0, saved_tokens: 0 }, skills: [{ name: "run", group: "Flow", level: "on", description: "run it" }] }] };
+test("the Skills Save bar shows only after a change, and goes once it is saved", async () => {
+  const p = await settingsPage({ hash: "#settings/skills", fixtures: { "api/skills": SKILLS } });
+  try {
+    const name = await until(() => p.$("#settings .role-name"));
+    expect(p.$("#settings .rt-save")).toBeNull();
+    await p.click(name);
+    const sel = p.$('#settings select[aria-label="run level"]');
+    Object.getOwnPropertyDescriptor(p.w.HTMLSelectElement.prototype, "value")!.set!.call(sel, "off");
+    sel.dispatchEvent(new p.w.Event("change", { bubbles: true })); await tick();
+    expect(p.$("#settings .rt-save button").textContent).toBe("Save 1 change");
+    await p.click(p.$("#settings .rt-save button"));
+    await until(() => p.$("#settings .rt-save") === null);
+    expect(p.r.errors).toEqual([]);
+  } finally { await p.w.happyDOM.close(); }
 });

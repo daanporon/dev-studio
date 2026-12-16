@@ -1,0 +1,42 @@
+    Checking demo v0.1.0 (/work/demo)
+error: unneeded `return` statement
+ --> src/lib.rs:7:42
+  |
+7 | pub fn len_check(v: &Vec<i32>) -> bool { return v.len() == 0; }
+  |                                          ^^^^^^^^^^^^^^^^^^^
+  |
+  = help: for further information visit https://clippy.rust-lang.org/main/index.html#needless_return
+  = note: `-D clippy::needless-return` implied by `-D warnings`
+  = help: to override `-D warnings` add `#[allow(clippy::needless_return)]`
+help: remove `return`
+  |
+7 - pub fn len_check(v: &Vec<i32>) -> bool { return v.len() == 0; }
+7 + pub fn len_check(v: &Vec<i32>) -> bool { v.len() == 0}
+  |
+
+error: writing `&Vec` instead of `&[_]` involves a new object where a slice will do
+ --> src/lib.rs:7:21
+  |
+7 | pub fn len_check(v: &Vec<i32>) -> bool { return v.len() == 0; }
+  |                     ^^^^^^^^^
+  |
+  = help: for further information visit https://clippy.rust-lang.org/main/index.html#ptr_arg
+  = note: `-D clippy::ptr-arg` implied by `-D warnings`
+  = help: to override `-D warnings` add `#[allow(clippy::ptr_arg)]`
+help: change this to
+  |
+7 - pub fn len_check(v: &Vec<i32>) -> bool { return v.len() == 0; }
+7 + pub fn len_check(v: &[i32]) -> bool { return v.len() == 0; }
+  |
+
+error: length comparison to zero
+ --> src/lib.rs:7:49
+  |
+7 | pub fn len_check(v: &Vec<i32>) -> bool { return v.len() == 0; }
+  |                                                 ^^^^^^^^^^^^ help: using `is_empty` is clearer and more explicit: `v.is_empty()`
+  |
+  = help: for further information visit https://clippy.rust-lang.org/main/index.html#len_zero
+  = note: `-D clippy::len-zero` implied by `-D warnings`
+  = help: to override `-D warnings` add `#[allow(clippy::len_zero)]`
+
+error: could not compile `demo` (lib) due to 3 previous errors

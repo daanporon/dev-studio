@@ -168,16 +168,27 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 .units .u>.dot,.crew .m>.dot,.units .u>.acts{overflow:visible}
 .num{text-align:right;font-variant-numeric:tabular-nums} .dot{width:8px;height:8px;border-radius:50%;background:var(--dim)}
 .dot.bad{background:var(--red)} .dot.warnd{background:var(--amber)} .dot.done{background:var(--green)} .dot.working,.dot.waiting,.dot.built,.dot.building,.dot.testing,.dot.babysitting{background:var(--blue)} .dot.ready{background:var(--fg)} .dot.gone{background:var(--red)} .dot.fixing,.dot.noPR{background:var(--amber)} .dot.merged{background:var(--purple)} .dot.cancelled,.dot.held{background:var(--dim)} .dot.redPR{background:var(--amber)} .dot.merge-ready{background:var(--green)}
-.imp-src{display:flex;flex-direction:column;gap:8px;align-items:flex-start;margin-bottom:12px} .imp-src textarea{width:100%;font:12px var(--mono)} .imp-tab{width:100%;border-collapse:collapse;font:12px var(--mono)} .imp-tab th,.imp-tab td{text-align:left;padding:3px 6px;border-bottom:1px solid var(--line);vertical-align:top;word-break:break-word} .imp-row.dim{color:var(--mut);opacity:.7} .imp-go{margin-top:10px} .set-note.err{color:var(--red,#e5534b)}
-.set-box{overflow:auto} .danger-act h3{margin:0 0 6px;font-size:13px} .set-body{padding:12px 16px 16px;overflow:auto} .set-note{font-size:12px;color:var(--mut);margin:0 0 10px}
+.imp-src{display:flex;flex-direction:column;align-items:flex-start;gap:14px;margin-bottom:14px}
+.imp-field{display:flex;flex-direction:column;align-items:flex-start;gap:4px;width:100%;font-size:13px;font-weight:600}
+.imp-field :is(select,textarea,input[type=file]){box-sizing:border-box;width:100%;max-width:28em;font:inherit;font-weight:400;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+.imp-field textarea{max-width:100%;font:12px var(--mono);resize:vertical} .imp-field input::file-selector-button{margin-right:10px;padding:3px 9px;font:inherit;font-size:12px;color:var(--fg);background:var(--panel2);border:1px solid var(--line);border-radius:6px;cursor:pointer}
+.imp-plan{list-style:none;margin:0;padding:0} .imp-row{border-top:1px solid var(--line)} .imp-row label{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 10px;align-items:start;min-height:44px;box-sizing:border-box;padding:10px 0;cursor:pointer;overflow-wrap:anywhere}
+.imp-row input{grid-row:span 3;margin:3px 0 0} .imp-row.dim label{cursor:default} .imp-row.dim{color:var(--mut);opacity:.7}
+.imp-what{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px} .imp-key{font:600 13px var(--mono)} .imp-file,.imp-act{font-size:11.5px;color:var(--mut)} .imp-val{font:12px var(--mono)} .imp-why{font-size:12px;color:var(--mut)} .imp-go{margin-top:10px}
+@media (max-width:600px){.imp-field :is(select,textarea,input[type=file]){min-height:44px}}
+.set-note.err{color:var(--red,#e5534b)}
+.set-box{overflow:auto} .danger-act h3{margin:0 0 6px;font-size:13px} .danger-act .set-note{max-width:70ch} .danger-act .rm-project{white-space:normal;overflow-wrap:anywhere;text-align:left} .set-body{padding:12px 16px 16px;overflow:auto} .set-note{font-size:12px;color:var(--mut);margin:0 0 10px}
 .set-search{display:flex;gap:6px} .set-search input{flex:1;min-width:0;background:var(--bg);color:inherit;border:1px solid var(--line);border-radius:6px;padding:6px 10px;font:inherit} .set-search input:disabled{opacity:.5} .set-search input::-webkit-search-cancel-button{display:none}
 .set-count{font-size:12px;color:var(--mut)} .set-nav .set-search{margin:4px 0 0} .set-nav .set-search input{padding:6px 8px}
 .set-edit{flex:none;width:7px;height:7px;border-radius:50%;margin-left:auto;background:var(--amber)} .set-edit.bad{background:var(--red)}
 .set-groups{list-style:none;margin:0 0 14px;padding:0} .set-groups li{border-top:1px solid var(--line,#8883)} .set-groups a{display:flex;align-items:center;gap:8px;min-height:44px;font-size:13px;color:inherit;text-decoration:none} .set-gn{color:var(--mut);font-size:12px} .set-go{margin-left:auto;color:var(--mut);font-size:16px}
+.set-gn-edit{color:var(--amber)} .set-gn-bad{color:var(--red)} .set-general .set-backend{margin:0;padding:10px 0;border-top:1px solid var(--line)}
+@media (min-width:900px){.set-general .set-gname{flex:0 0 16em}}   /* the counts line up as a column */
 .set-bar{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 16px max(10px,env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--panel2);font-size:13px} .set-bar-bad{color:var(--red)} .set-bar-bad a{color:inherit;text-decoration:underline} .set-bar .btn{min-height:36px}
 .set-tabs{display:flex;gap:4px;padding:8px 16px 0;border-bottom:1px solid var(--line)} .set-tab{background:none;border:0;border-bottom:2px solid transparent;color:var(--mut);font:600 13px var(--mono);padding:6px 10px;cursor:pointer} .set-tab.on{color:inherit;border-bottom-color:var(--blue)}
 /* Setting rows (DESIGN.md, "Setting row"): title, key and meaning on the left; control, one status line and a refusal on the right. */
 .srows{display:flex;flex-direction:column}
+.srows+.srows{border-top:1px solid var(--line)} .srows-sub{margin:28px 0 0;padding-bottom:6px;font-size:12px;font-weight:600;color:var(--mut);border-bottom:1px solid var(--line)}
 .srow{display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,40%);gap:6px 28px;padding:12px 0;border-top:1px solid var(--line)} .srow:first-child{border-top:0}
 .srow.block{grid-template-columns:minmax(0,1fr)} .srow.block>.srow-side{align-items:stretch} .srow.block .srow-ctl>*{flex:1 1 100%;min-width:0}
 .srow-info,.srow-side{min-width:0} .srow-title{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;font-weight:600;font-size:14px}
@@ -190,7 +201,7 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 .srow-scope{padding:0 7px;border:1px solid var(--line);border-radius:999px;font-size:11px;font-weight:500;color:var(--mut);white-space:nowrap}
 .set-h{font-size:13px;margin:18px 0 8px} .set-h small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px}
 /* Pins */
-.pins{width:100%;border-collapse:collapse;font-size:13px} .pins td{padding:6px 8px;border-top:1px solid var(--line);vertical-align:middle}
+.pins{list-style:none;margin:0;padding:0;font-size:13px} .pin-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;min-height:44px;padding:6px 0;border-top:1px solid var(--line)} .pin-what{flex:0 1 18em;min-width:0;overflow-wrap:anywhere} .pin-val{flex:1 1 10em;min-width:0;color:var(--mut);overflow-wrap:anywhere}
 /* Roles and Skills: Settings → Roles and Settings → Skills. */
 .roles-tab .mean{margin-bottom:8px}
 .roles-tab{max-width:100%} .roles-tab select{max-width:100%;font:inherit;padding:2px 6px} .roles-tab .err{color:#d33;font-size:12px} .roles-tab .pick{display:contents}
@@ -212,8 +223,8 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 .sk-table .nm{padding-left:6px;font-family:ui-monospace,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .sk-table .ds{color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sk-table .lock{color:var(--mut);font-size:11px} .sk-table .new{color:var(--amber,#b7791f);font-size:11px;margin-left:4px} .sk-table .ed{box-shadow:inset 3px 0 var(--amber,#b7791f)}
 .sk-top{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:2px 0 6px 18px;font-size:12px;color:var(--mut)}
-@media (max-width:600px){.sk-table{grid-template-columns:minmax(0,1fr) 120px} .sk-table .ds{display:none}}
-.rt-save{position:sticky;bottom:-16px;display:flex;align-items:center;gap:10px;padding:8px 0;margin-top:12px;background:var(--bg,Canvas);border-top:1px solid var(--line,#8883);z-index:2}
+@media (max-width:600px){.sk-table{grid-template-columns:minmax(0,1fr) 120px} .sk-table .ds{display:none} .sk-table .nm{white-space:normal;overflow-wrap:anywhere}}
+.rt-save{position:sticky;bottom:calc(-1 * max(16px,env(safe-area-inset-bottom)));display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:12px -16px 0;padding:10px 16px;background:var(--panel2);border-top:1px solid var(--line);font-size:13px;z-index:2} .rt-save .btn{margin-left:auto;min-height:36px}
 @media (max-width:600px){.role-head{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"n a" "s s" "p p"} .role-head>.role-name{grid-area:n} .role-head>.role-act{grid-area:a} .role-head>.sp{grid-area:s} .role-head>.role-sum{grid-area:p;white-space:normal}
  .steps{grid-template-columns:20px minmax(0,1fr) minmax(0,1fr);padding-left:0} .steps .hd{display:none} .step{display:grid;grid-column:1/-1;grid-template-columns:20px minmax(0,1fr) minmax(0,1fr);gap:4px 8px;padding:4px 0} .step .n{grid-column:1;grid-row:1/4} .step .pick>select:first-child,.step .model-free{grid-column:2/4} .step select[title=effort]{grid-column:2} .step select[title="account plan"]{grid-column:3} .steps .acts{grid-column:2/4;justify-content:flex-start}}
 /* Accounts: Settings → Accounts' tables and the pending-login blocks (also on the board's own Add flow). Each pane's
@@ -251,10 +262,18 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
   .arow{grid-template-columns:20px minmax(0,1fr);gap:8px 10px}.arow>:nth-child(n+2),.arow .unk.wide{grid-column:2}.arow.head{display:none}.adetail{padding-left:33px}
   .crew .m,.crew.pinned .m{grid-template-columns:14px minmax(0,1fr) 54px 72px;gap:6px}.crew .m>:nth-child(5),.crew .m>:nth-child(8){display:none}.crew .m>:nth-child(6),.crew .m>:nth-child(7){grid-column:2/4}.crew .m>.ovr{grid-column:4}.crew.pinned .m>.ovr{grid-column:2/-1}
   .adetail .m{grid-template-columns:14px minmax(0,1fr) minmax(0,1fr) 54px minmax(0,1.4fr);gap:6px}.adetail .m>:nth-child(5),.adetail .m>:nth-child(6){display:none}}
-/* Hosts: Settings → Hosts' rows, and the host keys in each category's Host tab. */
-:where(.hosts-pane,.host-group) .mrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line);font:12px var(--mono);color:var(--mut)} :where(.hosts-pane,.host-group) .mrow:first-child{border-top:0} :where(.hosts-pane,.host-group) .mrow .al{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--fg);min-width:0} :where(.hosts-pane,.host-group) .mrow .al .t{overflow-wrap:anywhere} :where(.hosts-pane,.host-group) .mrow .mark{flex:none;font-size:10px;padding:1px 5px;border-radius:4px;background:var(--blue-bg);color:var(--blue)} :where(.hosts-pane,.host-group) .mrow .bdg{flex:none;font-size:10px;padding:1px 6px;border-radius:4px;background:#23272f;color:var(--mut)} :where(.hosts-pane,.host-group) .mrow .lu.awarn{color:var(--amber);white-space:normal;overflow-wrap:anywhere} :where(.hosts-pane,.host-group) .mrow .mbtns{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
-.host-chip{margin-left:6px;font-size:10px;padding:1px 5px;border-radius:4px;background:var(--blue-bg);color:var(--blue)} .host .al .bdg{font-size:10px;padding:1px 5px;border-radius:4px;background:var(--blue-bg);color:var(--blue)}
-.hosts-pane .awarn,.host-group .awarn{color:var(--amber)} :is(.hosts-pane,.host-group) .mrow .lu{white-space:normal;overflow-wrap:anywhere} .host-keys input,.host-keys select{max-width:220px;min-width:0} .host-join{border-top:1px solid var(--line);margin-top:8px} .join-cmd{user-select:all;overflow-wrap:anywhere}
+/* Hosts: Settings → Hosts' cards, and the host keys in each category's Host tab. */
+.host-chip{margin-left:6px;font-size:10px;padding:1px 5px;border-radius:4px;background:var(--blue-bg);color:var(--blue)}
+.hosts-pane{display:flex;flex-direction:column;gap:12px} .hosts-pane p,.hosts-pane ul{margin:0} .hosts-pane ul{padding-left:18px}
+.hosts-pane>.host,.hosts-pane>.host-join{display:flex;flex-direction:column;gap:10px;padding:14px 16px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+.host-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px} .host-name,.hosts-pane .host-join h3{margin:0;font-size:15px;font-weight:600;overflow-wrap:anywhere}
+.host-state{font-size:11px;padding:1px 6px;border-radius:4px;background:var(--panel2);color:var(--mut)} .host-state.main{background:var(--blue-bg);color:var(--blue)} .host-state.on{background:var(--green-bg);color:var(--green)} .host-state.off{background:var(--red-bg);color:var(--red)} .host-state.warn{background:var(--amber-bg);color:var(--amber)}
+.host-facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,130px),1fr));gap:10px 24px;margin:0} .host-facts>div{min-width:0}
+.host-facts dt{font-size:11px;color:var(--mut)} .host-facts dd{margin:2px 0 0;font:12px var(--mono);overflow-wrap:anywhere} .host-facts dd>span{display:block}
+.host-acts{display:flex;flex-wrap:wrap;gap:8px;padding-top:10px;border-top:1px solid var(--line)} .host-acts .host-remove{margin-left:auto}
+.host-pending{padding:8px 12px;border:1px solid var(--line);border-radius:6px;font-size:13px;overflow-wrap:anywhere}
+.hosts-pane .awarn,.host-group .awarn{color:var(--amber);overflow-wrap:anywhere} .host-keys input,.host-keys select{max-width:220px;min-width:0}
+.host-group .scope-warn select{font-weight:600;cursor:pointer} .join-cmd{user-select:all;overflow-wrap:anywhere} .host-join{border-top:1px solid var(--line);margin-top:8px} .hosts-pane .join-cmd{display:block;padding:8px 12px;background:var(--bg);border:1px solid var(--line);border-radius:6px}
 /* MCP: Settings → MCP's client rows. */
 :where(.mcp-pane) .mrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line);font:12px var(--mono);color:var(--mut)} :where(.mcp-pane) .mrow:first-child{border-top:0} :where(.mcp-pane) .mrow .al{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--fg);min-width:0} :where(.mcp-pane) .mrow .al .t{overflow-wrap:anywhere} :where(.mcp-pane) .mrow .mark{flex:none;font-size:10px;padding:1px 5px;border-radius:4px;background:var(--blue-bg);color:var(--blue)} :where(.mcp-pane) .mrow .bdg{flex:none;font-size:10px;padding:1px 6px;border-radius:4px;background:#23272f;color:var(--mut)} :where(.mcp-pane) .mrow .lu.awarn{color:var(--amber);white-space:normal;overflow-wrap:anywhere} :where(.mcp-pane) .mrow .mbtns{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
 .crew .m>.nm,.adetail .m>.role{white-space:normal;overflow-wrap:anywhere}
@@ -557,7 +576,7 @@ html:has(.modal) .modal,html:has(.modal) .toast{visibility:visible}
 .srow-ctl>.set-chips,.srow-ctl>.set-note{flex:1 1 100%}
 .pane-tab{min-height:44px} .scope-warn select{min-height:44px}
 .roles-tab select,.steps select,.model-free input,.sk-table select{min-height:44px}
-.rt-save{bottom:0;margin:12px -12px 0;padding:10px 12px max(10px,env(safe-area-inset-bottom));flex-wrap:wrap}
+.rt-save{margin:12px -12px 0;padding:10px 12px max(10px,env(safe-area-inset-bottom));flex-wrap:wrap}
 .mbox .btn,.mbox button:not(.mclose),.mbox .opt,.mbox a.btn,.set-tab,.role-name{min-height:44px;min-width:44px}
 .chat-row{gap:10px} .chat-round{font-size:15px} .chat-round::after{inset:-5px} .chat-send{font-size:17px} :is(.chat-attach,.chat-scrtog) svg{width:18px;height:18px} .mbox .chat-card .chat-round{width:34px;height:34px;min-width:34px;min-height:34px} /* the 44px tap target is the ::after, not the drawn circle */
 .mbox .opt{width:100%} .mbox .link-chip,.mbox .chip-btn{min-height:44px;display:inline-flex;align-items:center}
@@ -1549,16 +1568,20 @@ const NOTIFY_WORDS = { unsupported: "Not supported by this browser.", insecure: 
 function NotifyRow({ notify }) {
   const { state, turnOn, turnSilent, turnOff } = notify;
   const usable = state === "on" || state === "silent" || state === "off" || state === "default";
-  return html`<div class="set-note" id="set-notify" style=${{ margin: "0 0 12px", display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}><span><b>Desktop notifications</b> (this browser) — ${NOTIFY_WORDS[state]}</span><span class="sp"></span>
-    ${usable && html`<span class="notify-modes" role="group" aria-label="Desktop notifications">
+  return html`<div class="srows" role="list"><div role="listitem" class="srow" id="set-notify">
+    <div class="srow-info"><div class="srow-title">Desktop notifications</div><div class="srow-mean">For this browser only.</div></div>
+    <div class="srow-side">${usable && html`<div class="srow-ctl notify-modes" role="group" aria-label="Desktop notifications">
       <button class="btn sm" aria-pressed=${state === "off" || state === "default"} onClick=${turnOff}>Off</button>
       <button class="btn sm" aria-pressed=${state === "silent"} onClick=${turnSilent}>Silent</button>
-      <button class="btn sm" aria-pressed=${state === "on"} onClick=${turnOn}>On</button></span>`}</div>`;
+      <button class="btn sm" aria-pressed=${state === "on"} onClick=${turnOn}>On</button></div>`}
+      <div class="srow-status">${NOTIFY_WORDS[state]}</div></div></div></div>`;
 }
 // The Notifications page's pointer to Orca's own switch: Orca plays its own sounds, and its settings cover every project.
 const ORCA_BACKENDS = ["orca", "orca-lite"];
 function OrcaSoundLine({ backend }) {
-  return ORCA_BACKENDS.includes(backend) ? html`<div class="set-note" id="set-orca-sound"><b>Orca's sounds</b> — Orca plays its own sound for agent messages. Its switch is in Orca → Settings → Notifications and covers every project; dev-studio cannot change it.</div>` : null;
+  return ORCA_BACKENDS.includes(backend) ? html`<div class="srows" role="list"><div role="listitem" class="srow" id="set-orca-sound">
+    <div class="srow-info"><div class="srow-title">Orca's sounds</div><div class="srow-mean">Orca plays its own sound for agent messages.</div></div>
+    <div class="srow-side"><div class="srow-status">Its switch is in Orca → Settings → Notifications and covers every project; dev-studio cannot change it.</div></div></div></div>` : null;
 }
 function Fig({ n, label, cls, on, pressed }) {
   const c = "f " + (n === 0 ? "z" : cls || "");
@@ -5869,10 +5892,10 @@ function PinsTab({ project, toast }) {
   };
   const head = html`<${PaneHead} scope=${scopeProject(project)} />`;
   if (!rows) return html`${head}<div class="mut">loading…</div>`;
-  if (!rows.length) return html`${head}<${PaneEmpty} what="No project or role pins." how="Pin from a member's menu with “For: every role / the whole project”." />`;
-  return html`${head}<table class="pins"><tbody>${rows.map((o) => html`<tr key=${o.id}><td>${ovWhat(o)}</td>
-    <td>${[[o.model, o.effort].filter(Boolean).join(" "), o.account ? "@" + acctEmail(o.account) : o.plan].filter(Boolean).join(" · ")}</td>
-    <td><button class="btn sm ovr-clear" onClick=${() => clear(o)}>Clear</button></td></tr>`)}</tbody></table>`;
+  if (!rows.length) return html`${head}<${PaneEmpty} what="No project or role pins." how="A pin holds a role, or the whole project, to a model or account until you clear it. To add one, press pin on a squad member and set For to every member of its role or the whole project." />`;
+  return html`${head}<ul class="pins">${rows.map((o) => html`<li class="pin-row" key=${o.id}><span class="pin-what">${ovWhat(o)}</span>
+    <span class="pin-val">${[[o.model, o.effort].filter(Boolean).join(" "), o.account ? "@" + acctEmail(o.account) : o.plan].filter(Boolean).join(" · ")}</span>
+    <button class="btn sm ovr-clear" aria-label=${"Clear pin: " + ovWhat(o)} onClick=${() => clear(o)}>Clear</button></li>`)}</ul>`;
 }
 // U258: where an override came from, from config_history (board.json-free: api/limits and api/roles carry `changed`).
 // "imported <date>" for the migration, else "<who> <when>"; Undo files config-undo through the same route.
@@ -6170,7 +6193,8 @@ function GeneralLanding({ L, project, backend, go }) {
     <div class="set-note set-backend">Backend: <b class="mono">${backend}</b> — the Studio's; new squads start on it. To change it run <code>ds up ${project} --backend ${"<name>"}</code>; squads already running keep theirs.</div>
     <ul class="set-groups">${L.groups.map((g) => {
       const all = (L.rows || []).filter((l) => l.group === g), own = all.filter((l) => !l.host);
-      return html`<li key=${g}><${SetLink} to=${groupSlug(L.slugs, g)} go=${go}><span class="set-gname">${g}</span><span class="set-gn"> ${limitGroupSummary(g, own.length ? own : all, L.draft, L.msg).slice(g.length + 3)}</span><span class="set-go" aria-hidden="true">›</span><//></li>`;
+      const counts = limitGroupSummary(g, own.length ? own : all, L.draft, L.msg).slice(g.length + 3).split(" · ");
+      return html`<li key=${g}><${SetLink} to=${groupSlug(L.slugs, g)} go=${go}><span class="set-gname">${g}</span><span class="set-gn"> ${counts.map((c, i) => html`<${React.Fragment} key=${i}>${i ? " · " : ""}<span class=${c === "error" ? "set-gn-bad" : c.endsWith(" unsaved") ? "set-gn-edit" : undefined}>${c}</span><//>`)}</span><span class="set-go" aria-hidden="true">›</span><//></li>`;
     })}</ul></div>`;
 }
 // One category's page: its header with the Project and Host tabs when it has both kinds of key, then this project's
@@ -6187,29 +6211,30 @@ function GroupPane({ L, group, rows, onHost, counts, dot, project, notify, backe
 // Settings → Danger zone: one section per project action.
 function DangerPane({ project, canRemove, removing, onRemove }) {
   return html`<${PaneHead} scope=${scopeProject(project)} /><section class="danger-act"><h3>Remove project</h3>
-    ${canRemove ? html`<p class="set-note">Stops ${project} and archives it under <code>state/.removed/</code> (<code>docs/USAGE.md</code>, "Remove a project").</p>
-      <div><button class="btn red rm-project" disabled=${removing} onClick=${onRemove}>Remove project…</button></div>`
+    ${canRemove ? html`<p class="set-note">Stops <b>${project}</b> and archives it under <code>state/.removed/</code> (<code>docs/USAGE.md</code>, "Remove a project").</p>
+      <div><button class="btn red rm-project" disabled=${removing} onClick=${onRemove}>Remove ${project}…</button></div>`
       : html`<p class="set-note">Remove project is not available on this board.</p>`}</section>`;
 }
 
 // side-loop-host U17: Settings → Hosts, a row per host with its state, and each category's Host tab with that host's
 // keys (U25), each with where its value comes from. Writes go as `requests` rows (POST api/host).
 const hostAge = (s) => s == null ? "never" : (s < 60 ? s + "s" : fmtAge(Math.floor(s / 60))) + " ago";
-// U35: a host's Logins line: one entry per agent scanned there; a down link shows the last scan's age.
+// U35: a host card's logins: one line per agent scanned there; a down link shows the last scan's age.
 const hostLogins = (h) => {
-  if (h.main) return "Logins: see Accounts";
-  if (!h.logins) return "Logins: not scanned yet";
+  if (h.main) return ["see Accounts"];
+  if (!h.logins) return ["not scanned yet"];
   const what = (e) => e.agent + " " + (e.state === "account" ? e.account : e.state === "unlisted" ? "login not on the list" : "not logged in");
-  return "Logins: " + h.logins.entries.map(what).join(" · ") + (h.online ? "" : " (last scan " + hostAge(h.logins.scan_age_s) + ")");
+  return [...h.logins.entries.map(what), ...(h.online ? [] : ["last scan " + hostAge(h.logins.scan_age_s)])];
 };
+// A host card's labelled facts, each [label, value]; main's commit is left out when the behind line already names it.
 const hostFacts = (h) => [
-  h.main ? "main" : h.online ? "online" : "offline",
-  h.commit && ("commit " + h.commit + (h.main || !h.main_commit ? "" : " (main " + h.main_commit + ")")),
-  "seats " + h.seats.used + " used, " + (h.seats.total == null ? "no limit" : h.seats.free + " free of " + h.seats.total),
-  h.load ? "load " + h.load.load1 + (h.load.pct == null ? "" : " (" + h.load.pct + "% of " + h.load.cores + " cores)") + (h.load.state === "stale" ? ", stale" : "") : "load unknown",
-  h.main ? null : "last seen " + hostAge(h.last_seen_s),
-  "brake " + (!h.brake.on ? "off" : h.brake.hit ? "holding: " + h.brake.hit : "on"),
-].filter(Boolean).join(" · ");
+  h.commit && ["Commit", h.commit + (h.main || !h.main_commit || h.behind?.includes(h.main_commit) ? "" : " (main " + h.main_commit + ")")],
+  ["Seats", h.seats.used + " used, " + (h.seats.total == null ? "no limit" : h.seats.free + " free of " + h.seats.total)],
+  ["Load", h.load ? h.load.load1 + (h.load.pct == null ? "" : " (" + h.load.pct + "% of " + h.load.cores + " cores)") + (h.load.state === "stale" ? ", stale" : "") : "unknown"],
+  !h.main && ["Last seen", hostAge(h.last_seen_s)],
+  ["Brake", !h.brake.on ? "off" : h.brake.hit ? "holding: " + h.brake.hit : "on"],
+  ["Logins", hostLogins(h).map((t) => html`<span key=${t}>${t}</span>`)],
+].filter(Boolean);
 // One filed host write: true once the loop did it.
 async function hostWrite(body, said, say) {
   try {
@@ -6229,7 +6254,7 @@ function HostKeyRow({ host, main, k, toast, reload }) {
   const ctl = k.fileOnly ? html`<code>${k.value || "-"}</code>`
     : html`${k.allowed ? html`<select aria-label=${id} disabled=${fixed || busy} value=${value} onChange=${(e) => setDraft(e.target.value)}>${(k.allowed.includes(value) ? k.allowed : [value, ...k.allowed]).map((v) => html`<option key=${v} value=${v}>${v || "unset"}</option>`)}</select>`
       : html`<input aria-label=${id} disabled=${fixed || busy} value=${value} onInput=${(e) => setDraft(e.target.value)} />`}
-      ${draft != null && html`<button class="btn sm host-save" disabled=${busy || !draft.trim()} onClick=${() => send({ action: "set", value: draft }, k.key + " set for " + host)}>Save</button>`}`;
+      ${draft != null && html`<button class="btn sm host-save" disabled=${busy || !draft.trim()} onClick=${() => send({ action: "set", value: draft }, k.key + " set for " + host)}>Save on ${main ? "main" : host}</button>`}`;
   // The status line, as on a project row: none for a default.
   const status = ((k.source && k.source !== "default") || k.override != null) && html`<div class="srow-status"><span class="srow-src">${source}</span>${k.override != null && html`<span class="srow-acts"><button class="btn sm host-reset" disabled=${busy} title="drop this host's override" onClick=${() => send({ action: "reset" }, k.key + " of " + host + " back to the default")}>reset</button></span>`}</div>`;
   return html`<${SettingRow} l=${{ ...k, host: true }} ctl=${ctl} status=${status}>
@@ -6249,7 +6274,7 @@ function useHostsData(project) {
   useEffect(() => { load(); const t = setInterval(load, 10000); return () => clearInterval(t); }, [project]);
   return { data, error, load };
 }
-// Settings → Hosts: one row per host with its state and its actions. Its keys are in each category's Host tab.
+// Settings → Hosts: one card per host: its name and state, labelled facts, then its actions. Its keys are in each category's Host tab.
 function HostsPane({ project, toast, onHost }) {
   const { data, error, load } = useHostsData(project);
   const say = sayFor(toast);
@@ -6275,17 +6300,19 @@ function HostsPane({ project, toast, onHost }) {
   if (!data) return html`${head}<div class="mut">${error ? "hosts unavailable: " + error : "loading…"}</div>`;
   return html`${head}<div class="hosts-pane">
     ${error && html`<p class="set-note awarn">not updated: ${error}</p>`}
-    ${data.hosts.map((h) => html`<div key=${h.name} class="host" data-host=${h.name}>
-      <div class="mrow"><div><div class="al"><span class="t host-name">${h.name}</span>
-          ${h.behind && html`<span class="bdg where" title=${h.behind}>behind</span>`}${h.drain && html`<span class="bdg where">draining</span>`}${h.fenced && html`<span class="bdg where">fenced</span>`}</div>
-          <div class="lu">${hostFacts(h)}</div><div class="lu host-logins">${hostLogins(h)}</div>
-          ${!h.main && html`<div class="lu host-drain-note">Drain: no new work starts here; what runs here carries on.${h.drain && html` <b class="host-running">${h.seats.used === 0 ? "0 running: safe to switch off" : h.seats.used + " running"}</b>`}</div>`}
-          ${!h.main && h.moves.length > 0 && html`<ul class="lu host-moves">${h.moves.map((m) => html`<li key=${m.member}>${m.member}: ${m.state === "waiting" ? "waiting for idle" : m.state === "moved" ? "moved" : "refused: " + m.why}</li>`)}</ul>`}${h.behind && html`<div class="lu awarn">${h.behind}</div>`}</div>
-        <div class="mbtns"><button class="abtn host-settings" title=${"This host's settings, in each category's Host tab"} onClick=${() => onHost(h.name)}>Settings</button>${!h.main && html`<button class="abtn host-drain" onClick=${() => drain(h)}>${h.drain ? "Undrain" : "Drain"}</button>`}${!h.main && h.drain && h.movable > 0 && html`<button class="abtn host-move-all" onClick=${() => moveAll(h)}>Move all to main</button>`}${!h.main && html`<button class="abtn host-remove" onClick=${() => remove(h.name)}>Remove</button>`}</div></div>
-    </div>`)}
-    ${data.pending.length > 0 && html`<p class="set-note">Waiting to join: ${data.pending.join(", ")} — Accept or Reject on its Needs-you card.</p>`}
-    <div class="host-join"><p class="set-note">To add a side host, run this on it:</p><code class="mono join-cmd">${data.join.command}</code>
-      ${data.join.note && html`<p class="set-note">${data.join.note}</p>`}${data.join.hint && html`<p class="set-note awarn join-hint">${data.join.hint}</p>`}</div>
+    ${data.hosts.map((h) => html`<section key=${h.name} class="host" data-host=${h.name} aria-label=${"Host " + h.name}>
+      <div class="host-head"><h3 class="host-name">${h.name}</h3>
+        <span class=${"host-state " + (h.main ? "main" : h.online ? "on" : "off")}>${h.main ? "main" : h.online ? "online" : "offline"}</span>
+        ${h.behind && html`<span class="host-state warn" title=${h.behind}>behind</span>`}${h.drain && html`<span class="host-state warn">draining</span>`}${h.fenced && html`<span class="host-state off">fenced</span>`}</div>
+      <dl class="host-facts">${hostFacts(h).map(([label, value]) => html`<div key=${label} data-fact=${label}><dt>${label}</dt><dd>${value}</dd></div>`)}</dl>
+      ${h.behind && html`<p class="set-note awarn">${h.behind}</p>`}
+      ${!h.main && h.moves.length > 0 && html`<ul class="set-note host-moves">${h.moves.map((m) => html`<li key=${m.member}>${m.member}: ${m.state === "waiting" ? "waiting for idle" : m.state === "moved" ? "moved" : "refused: " + m.why}</li>`)}</ul>`}
+      ${!h.main && html`<p class="set-note host-drain-note">Drain: no new work starts here; what runs here carries on.${h.drain && html` <b class="host-running">${h.seats.used === 0 ? "0 running: safe to switch off" : h.seats.used + " running"}</b>`}</p>`}
+      <div class="host-acts"><button class="btn sm host-settings" title=${"This host's settings, in each category's Host tab"} onClick=${() => onHost(h.name)}>Settings</button>${!h.main && html`<button class="btn sm host-drain" onClick=${() => drain(h)}>${h.drain ? "Undrain" : "Drain"}</button>`}${!h.main && h.drain && h.movable > 0 && html`<button class="btn sm host-move-all" onClick=${() => moveAll(h)}>Move all to main</button>`}${!h.main && html`<button class="btn sm host-remove" onClick=${() => remove(h.name)}>Remove</button>`}</div>
+    </section>`)}
+    ${data.pending.length > 0 && html`<p class="host-pending">Waiting to join: ${data.pending.join(", ")} — Accept or Reject on its Needs-you card.</p>`}
+    <section class="host-join"><h3>Add a side host</h3><p class="set-note">Run this on it:</p><code class="mono join-cmd">${data.join.command}</code>
+      ${data.join.note && html`<p class="set-note">${data.join.note}</p>`}${data.join.hint && html`<p class="set-note awarn join-hint">${data.join.hint}</p>`}</section>
   </div>`;
 }
 // A category's Host tab: the chosen host's keys of that category, with the line that says they reach every project
@@ -6350,13 +6377,13 @@ function McpPane({ toast }) {
 }
 
 // Import in Settings: a source (a file, pasted export text, or another project on this host) -> the plan
-// (POST api/settings-import/preview) as a table with a tick box per row -> Apply files one `settings-import`
+// (POST api/settings-import/preview) as a list with a tick box per row -> Apply files one `settings-import`
 // request with the ticked rows. A row that can't be ticked (unknown key, refused value, shell only, or
 // already the same) is greyed with its reason; a project-specific one is unticked but can be ticked.
 function importRowKey(r) { return r.file + "\u0000" + r.key; }
 function importPicks(rows, pick) { return rows.filter((r) => pick[importRowKey(r)]).map((r) => ({ file: r.file, key: r.key, expect: r.current })); }
 function importWhy(r) { return r.action === "skip" ? (r.why || "skipped") : r.action === "same" ? "same as now" : r.warn || ""; }
-function ImportPane({ project, toast, onBack, onApplied }) {
+function ImportPane({ project, toast, onApplied }) {
   const [others, setOthers] = useState([]);
   const [from, setFrom] = useState("");
   const [text, setText] = useState("");
@@ -6396,24 +6423,24 @@ function ImportPane({ project, toast, onBack, onApplied }) {
     setBusy(false);
   };
   const ticked = plan ? importPicks(plan, pick).length : 0;
-  return html`<${PaneHead} scope=${scopeProject(project)} /><div class="imp" role="region" aria-label="Import settings">
-    <div class="set-note"><button class="btn sm" onClick=${onBack}>← Settings</button> Copy settings into <b>${project}</b>. Nothing is written until you press Apply; project-specific rows start unticked.</div>
+  const change = (r) => r.action === "same" ? (r.current ?? "—") : (r.current ?? "—") + " → " + (r.action === "skip" ? (r.value ?? r.raw ?? "—") : (r.value ?? "(removed)"));
+  return html`<${PaneHead} scope=${scopeProject(project)} intro=${html`Copy settings into <b>${project}</b>. Nothing is written until you press Apply; project-specific rows start unticked.`} /><div class="imp" role="region" aria-label="Import settings">
     <div class="imp-src">
-      <label>From another project <select id="imp-from" value=${from} onChange=${(e) => { setFrom(e.target.value); setText(""); setName(""); setPlan(null); setRes(null); }}>
-        <option value="">—</option>${others.map((o) => html`<option key=${o} value=${o}>${o}</option>`)}</select></label>
-      <label>or a file <input type="file" id="imp-file" onChange=${chooseFile} /></label>
-      <textarea id="imp-text" rows="4" placeholder="or paste an export here" value=${text} onInput=${(e) => { setText(e.target.value); setFrom(""); setPlan(null); setRes(null); }}></textarea>
+      <label class="imp-field">From another project <select id="imp-from" value=${from} onChange=${(e) => { setFrom(e.target.value); setText(""); setName(""); setPlan(null); setRes(null); }}>
+        <option value="">Choose a project</option>${others.map((o) => html`<option key=${o} value=${o}>${o}</option>`)}</select></label>
+      <label class="imp-field">Or from a file <input type="file" id="imp-file" onChange=${chooseFile} /></label>
+      <label class="imp-field">Or from pasted text <textarea id="imp-text" rows="4" placeholder="Paste an export here" value=${text} onInput=${(e) => { setText(e.target.value); setFrom(""); setPlan(null); setRes(null); }}></textarea></label>
       <button class="btn sm" id="imp-preview" disabled=${busy || (!from && !text.trim())} onClick=${preview}>Preview</button>
     </div>
     ${err && html`<div class="set-note err" role="alert">${err}</div>`}
     ${plan && html`<div>
-      ${plan.length === 0 ? html`<div class="set-note">The source has no settings.</div>` : html`<table class="imp-tab"><thead><tr><th></th><th>action</th><th>file</th><th>key</th><th>now → new</th><th>why</th></tr></thead><tbody>
-        ${plan.map((r) => html`<tr key=${importRowKey(r)} class=${"imp-row " + r.action + (r.can_pick ? "" : " dim")} data-key=${r.key}>
-          <td><input type="checkbox" aria-label=${"import " + r.key} checked=${!!pick[importRowKey(r)]} disabled=${!r.can_pick || busy} onChange=${(e) => setPick({ ...pick, [importRowKey(r)]: e.target.checked })} /></td>
-          <td>${r.action}</td><td>${r.file}</td><td>${r.key}</td>
-          <td>${r.action === "same" ? (r.current == null ? "—" : r.current) : r.action === "skip" ? (r.current == null ? "—" : r.current) + " → " + (r.value ?? r.raw ?? "—") : (r.current == null ? "—" : r.current) + " → " + (r.value == null ? "(removed)" : r.value)}</td>
-          <td class="imp-why">${importWhy(r)}</td></tr>`)}</tbody></table>`}
-      <div class="imp-go"><button class="btn sm" id="imp-apply" disabled=${busy || !ticked} onClick=${apply}>Apply ${ticked} row${ticked === 1 ? "" : "s"}</button></div>
+      ${plan.length === 0 ? html`<${PaneEmpty} what="The source has no settings." how="Pick another source above." />` : html`<ul class="imp-plan">
+        ${plan.map((r) => html`<li key=${importRowKey(r)} class=${"imp-row " + r.action + (r.can_pick ? "" : " dim")} data-key=${r.key}><label>
+          <input type="checkbox" aria-label=${"import " + r.key} checked=${!!pick[importRowKey(r)]} disabled=${!r.can_pick || busy} onChange=${(e) => setPick({ ...pick, [importRowKey(r)]: e.target.checked })} />
+          <span class="imp-what"><span class="imp-key">${r.key}</span><span class="imp-act">${r.action}</span><span class="imp-file">${r.file}</span></span>
+          <span class="imp-val">${change(r)}</span>${importWhy(r) && html`<span class="imp-why">${importWhy(r)}</span>`}
+        </label></li>`)}</ul>`}
+      <div class="imp-go"><button class="btn sm pri" id="imp-apply" disabled=${busy || !ticked} onClick=${apply}>Apply ${ticked} row${ticked === 1 ? "" : "s"}</button></div>
     </div>`}
     ${res && html`<div class="set-note imp-res" role="status">${res.pending ? "Filed; the loop applies it on its next tick." : "Written " + (res.written || []).length + " · skipped " + (res.skipped || []).length + " · stale " + (res.stale || []).length + " (changed since the preview; preview again)."}
       ${[...(res.skipped || []), ...(res.stale || [])].map((x) => html`<div key=${x.file + x.key}>${x.key}: ${x.why || "changed since the preview"}</div>`)}</div>`}
@@ -6595,11 +6622,16 @@ function SettingRows({ L, rows, project, onShow, onSection }) {
   // a search that hits only them keeps them as rows of their own.
   const weekly = (L.rows || []).filter((l) => l.key === "review_time" || l.key === "review_days");
   const own = review && rows.some((l) => l.key === "self_review") ? rows.filter((l) => !weekly.some((w) => w.key === l.key)) : rows;
-  return html`<div class="srows" role="list">${own.map((l) => l.host
+  const draw = (l) => l.host
     ? html`<${SettingRow} key=${l.key} l=${l} status=${status(l)} scope=${html` <span class="srow-scope" title="A change applies to every project on this host">Host · every project</span>`}
         ctl=${html`${control(l)} <${SetLink} to=${hostAddress(L, l.group)} go=${onSection}>Change in ${l.group} › Host<//>`} />`
     : html`<${SettingRow} key=${l.key} l=${l} ctl=${control(l)} status=${status(l)} err=${error(l)} block=${l.key === "self_review" && review}>
-        ${l.key === "self_review" && review && html`<${SelfReview} key=${project} project=${project} sr=${review} fields=${weekly} cell=${cell} load=${load} say=${say} onShow=${onShow} />`}<//>`)}</div>`;
+        ${l.key === "self_review" && review && html`<${SelfReview} key=${project} project=${project} sr=${review} fields=${weekly} cell=${cell} load=${load} say=${say} onShow=${onShow} />`}<//>`;
+  // One list per sub-heading, the rows without one first; host rows (the search's last section) take none.
+  const subOf = (l) => (!l.host && l.sub) || "";
+  const subs = [...new Set(own.map(subOf))].sort((a, b) => !!a - !!b);
+  const list = (s) => html`<div key=${s} class="srows" role="list">${own.filter((l) => subOf(l) === s).map(draw)}</div>`;
+  return html`${subs.map((s) => s ? html`<div key=${s}><h4 class="srows-sub">${s}</h4>${list(s)}</div>` : list(s))}`;
 }
 // The address of the page that edits a category's host keys: its Host tab, or its own page when it has no project keys.
 const hostAddress = (L, g) => (L.rows || []).some((l) => l.group === g && !l.host) ? "host-" + groupSlug(L.slugs, g) : groupSlug(L.slugs, g);
@@ -6608,7 +6640,7 @@ const hostAddress = (L, g) => (L.rows || []).some((l) => l.group === g && !l.hos
 // place, then the host keys that match, read-only, under their own heading.
 function SettingsResults({ L, query, project, onShow, onSection }) {
   const sections = [...SETTINGS_TABS, ["import", "Import"], ...L.groups.map((g) => [groupSlug(L.slugs, g), g])].filter(([, name]) => settingMatch(query, name));
-  const match = (l) => settingMatch(query, l.key, l.comment, l.group, l.value, l.env);
+  const match = (l) => settingMatch(query, l.key, settingTitle(l.key), l.comment, l.group, l.value, l.env);
   const hits = L.groups.map((g) => { const all = (L.rows || []).filter((l) => l.group === g && !l.host); return { g, all, hit: all.filter(match) }; })
     .filter((x) => x.hit.length);
   const host = (L.rows || []).filter((l) => l.host && match(l));
@@ -6823,7 +6855,7 @@ function RolesTab({ project, toast, dirtyRef }) {
         <button class="role-name" aria-expanded=${isOpen} title=${x.role} onClick=${() => setOpen((o) => ({ ...o, [x.role]: !isOpen }))}>${x.role}</button>
         <select class="sp" title="spawn" value=${d.spawn} onChange=${(e) => set("spawn", e.target.value)}>${["always", "ondemand", "elevate"].map((a) => html`<option key=${a}>${a}</option>`)}</select>
         <span class="role-sum" title=${summary}>${summary}</span>
-        <span class="role-act">${canBack && backUp && html`<span class="tag back-up" title="moves back up when there is room">↑</span>`}${busy[x.role] && html`<span class="tag">saving…</span>`}${dirty && html`<span class="tag dirty">edited</span>`}${!dirty && html`<span class="tag" title=${x.source === "project" ? "this project's own row" : "follows the default row; saving an edit gives this project its own row"}>${x.source === "project" ? "custom" : "default"}</span>`}${action}</span></div>
+        <span class="role-act">${canBack && backUp && html`<span class="tag back-up" title="restarts once on its stronger model when there is room">↑ moves back up</span>`}${busy[x.role] && html`<span class="tag">saving…</span>`}${dirty && html`<span class="tag dirty">edited</span>`}${!dirty && html`<span class="tag" title=${x.source === "project" ? "this project's own row" : "follows the default row; saving an edit gives this project its own row"}>${x.source === "project" ? "custom" : "default"}</span>`}${action}</span></div>
       ${isOpen && html`<div class="steps">
         <span class="hd">#</span><span class="hd">model</span><span class="hd">effort</span><span class="hd">plan</span><span class="hd"></span>
         ${steps.map((r, i) => {
@@ -6864,8 +6896,8 @@ function RolesTab({ project, toast, dirtyRef }) {
       <li><code>builder</code> = hard units, <code>builder-standard</code> = standard units.</li></ul></details>
     ${msg._ && html`<div class="err">${msg._}</div>`}
     ${data && html`<div>${grouped(present, resetBtn)}
-    ${dirtyRoles.length > 0 && html`<div class="rt-save"><button class="btn pri" disabled=${anyBad || saving} onClick=${saveAll}>${saving ? "Saving…" : "Save " + dirtyRoles.length + " change" + (dirtyRoles.length > 1 ? "s" : "")}</button>
-    ${anyBad && html`<span class="err">a step is invalid: every model needs an agent and a model</span>`}</div>`}</div>`}</div>`;
+    ${dirtyRoles.length > 0 && html`<div class="rt-save">${anyBad && html`<span class="err">a step is invalid: every model needs an agent and a model</span>`}
+    <button class="btn pri" disabled=${anyBad || saving} onClick=${saveAll}>${saving ? "Saving…" : "Save " + dirtyRoles.length + " change" + (dirtyRoles.length > 1 ? "s" : "")}</button></div>`}</div>`}</div>`;
 }
 
 // Skills tab of Settings (GET/POST api/skills -> the `skills` request, U230). Same shape as the Roles
@@ -7006,7 +7038,7 @@ function SkillsTab({ project, toast, dirtyRef }) {
       <li>"tokens saved" is roughly the characters of descriptions not listed, compared with everything on (4 characters per token).</li></ul></details>
     ${msg._ && html`<div class="err">${msg._}</div>`}
     ${data && html`<div>${grouped()}
-    <div class="rt-save"><button class="btn pri" disabled=${dirtyRoles.length === 0 || saving} onClick=${saveAll}>${saving ? "Saving…" : dirtyRoles.length ? "Save " + dirtyRoles.length + " change" + (dirtyRoles.length > 1 ? "s" : "") : "Save"}</button></div></div>`}</div>`;
+    ${(dirtyRoles.length > 0 || saving) && html`<div class="rt-save"><button class="btn pri" disabled=${saving} onClick=${saveAll}>${saving ? "Saving…" : "Save " + dirtyRoles.length + " change" + (dirtyRoles.length > 1 ? "s" : "")}</button></div>`}</div>`}</div>`;
 }
 
 // The header's project picker: the project name with a ▾ opens the host's project boards, each a link to that

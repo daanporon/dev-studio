@@ -1,0 +1,34 @@
+   Compiling demo v0.1.0 (/work/demo)
+    Finished `test` profile [unoptimized + partial debuginfo] target(s) in 0.12s
+────────────
+ Nextest run ID 6e71bcc8-ecd9-4ce7-8f33-d60da9124727 with nextest profile: default
+    Starting 3 tests across 1 binary
+        PASS [   0.004s] (1/3) demo tests::zero
+        PASS [   0.004s] (2/3) demo tests::adds
+        FAIL [   0.004s] (3/3) demo bad::wrong
+  stdout ───
+
+    running 1 test
+    about to check
+    test bad::wrong ... FAILED
+
+    failures:
+
+    failures:
+        bad::wrong
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+  stderr ───
+
+    thread 'bad::wrong' (29997) panicked at src/lib.rs:8:60:
+    assertion `left == right` failed: sum is off
+      left: 4
+     right: 5
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+  Cancelling due to test failure
+────────────
+     Summary [   0.005s] 3 tests run: 2 passed, 1 failed, 0 skipped
+        FAIL [   0.004s] (3/3) demo bad::wrong
+error: test run failed

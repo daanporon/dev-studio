@@ -99,6 +99,16 @@ const click = async (p: any, sel: string, text?: RegExp) => { const l = text ? p
 const openSettings: Open = async (p) => { await p.evaluate(() => { location.hash = "#settings"; }); await p.waitForTimeout(800); return (await p.locator("#settings").count()) > 0; };
 // A section, picked in the menu: under 900px a plain #settings opens on the drawer, and the pick closes it.
 const openSection = (name: string): Open => async (p) => (await openSettings(p)) && (await click(p, "#settings .set-nav .set-tab", new RegExp("^" + name + "$")));
+// The fixture has main only: api/hosts gets a draining, behind side host with long values beside it.
+const withSideHost = (p: any) => p.route("**/api/hosts?*", async (r: any) => {
+  const res = await r.fetch(), j = await res.json(), main = j.hosts.find((h: any) => h.main);
+  j.hosts.push({ ...main, name: "build-box-with-a-long-name", main: false, online: true, drain: true, fenced: false, movable: 2, last_seen_s: 5,
+    commit: "0123456789ab", main_commit: "ba9876543210", behind: "it runs 0123456789ab; main runs ba9876543210 and takes no new starts there", seats: { used: 2, free: 1, total: 3 },
+    logins: { scan_age_s: 30, entries: [{ agent: "claude", state: "account", account: "system" }, { agent: "codex", state: "unlisted" }, { agent: "muse", state: "none" }] },
+    moves: [{ member: "p/a-long-squad-name/builder-a-long-unit-name", state: "waiting" }] });
+  await r.fulfill({ response: res, json: j });
+});
+
 // Seven day chips inside `box`, at least two on one line, each at least 44px tall on a phone.
 const chipsFit = async (p: any, box: string): Promise<boolean> => {
   await p.waitForSelector(box + " .set-chips .chip", { timeout: 5000 }).catch(() => {});
@@ -366,27 +376,74 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   { name: "settings-roles", strict: true, open: openSection("Roles") },
   // Skills.
   { name: "settings-skills", strict: true, open: openSection("Skills") },
+  // One skill level changed: the Save bar is up.
+  { name: "settings-skills-dirty", strict: true, open: async (p) => {
+    if (!(await openSection("Skills")(p)) || !(await click(p, "#settings .role-name"))) return false;
+    await p.locator("#settings .sk-top select").first().selectOption("off");
+    await p.waitForTimeout(200);
+    // The Save bar meets the bottom of the pane (no content under it), and a phone shows each skill name whole.
+    return p.evaluate(() => {
+      const bar = document.querySelector("#settings .rt-save"), body = document.querySelector("#settings .set-body");
+      if (!bar || !body || Math.abs(body.getBoundingClientRect().bottom - bar.getBoundingClientRect().bottom) > 1) return false;
+      return innerWidth > 600 || [...body.querySelectorAll(".sk-table .nm")].every((n) => n.scrollWidth <= n.clientWidth + 1);
+    });
+  } },
   // Pins.
   { name: "settings-pins", strict: true, open: openSection("Pins") },
   // Accounts.
   { name: "settings-accounts", strict: true, open: openSection("Accounts") },
   // Hosts.
-  { name: "settings-hosts", strict: true, open: openSection("Hosts") },
+  { name: "settings-hosts", strict: true, open: async (p) => { await withSideHost(p); return openSection("Hosts")(p); } },
   // Doctor, with Show screen figures.
   { name: "settings-doctor", strict: true, open: openSection("Doctor") },
   // MCP.
   { name: "settings-mcp", strict: true, open: openSection("MCP") },
   // Import.
   { name: "settings-import", strict: true, open: openSection("Import") },
+  // A pasted export previewed: the plan as rows; on phone the source controls are 16px and 44px, and so is each row.
+  { name: "settings-import-plan", strict: true, open: async (p) => {
+    // Every POST is aborted by this script, so the preview answers from made-up rows.
+    await p.route("**/api/settings-import/preview", (r: any) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ rows: [
+      { file: "limits.conf", key: "limit_pct", action: "change", current: "80", value: "71", can_pick: true, pick: true },
+      { file: "limits.conf", key: "expected_checks", action: "add", current: null, value: "a-made-up-check-with-a-long-name,another-made-up-check-with-a-long-name", can_pick: true, pick: false, warn: "project-specific" },
+      { file: "limits.conf", key: "unknown_example_key", action: "skip", current: null, raw: "1", can_pick: false, pick: false, why: "unknown key" },
+    ] }) }));
+    if (!(await openSection("Import")(p))) return false;
+    await p.locator("#imp-text").fill("#== limits.conf\nlimit_pct=71\n");
+    if (!(await click(p, "#imp-preview"))) return false;
+    await p.locator(".imp-row").first().waitFor({ timeout: 5000 }).catch(() => {});
+    const small: string[] = await p.evaluate(() => innerWidth > 600 ? [] : [...document.querySelectorAll("#imp-from, #imp-file, #imp-text, .imp-row label")]
+      .filter((e) => e.getBoundingClientRect().height < 44 || (e.tagName !== "LABEL" && parseFloat(getComputedStyle(e).fontSize) < 16)).map((e) => e.id || "row"));
+    if (small.length) console.log("  settings-import-plan: under 44 px or 16 px: " + small.join(", "));
+    return !small.length && (await p.locator(".imp-row").count()) === 3;
+  } },
   // Danger zone.
   { name: "settings-danger", strict: true, open: openSection("Danger zone") },
   // ☰ on an open section: the drawer over the page; and the dim closes it again.
   // One group's page, and a search with an edited value (settings-screen-layout-redesign U2): the Save bar is up.
   { name: "settings-group", strict: true, open: openSection("PRs & merging") },
-  // The longest titles, with the Project and Host tabs.
-  { name: "settings-group-agents", strict: true, open: openSection("Agents & nudges") },
+  // The longest titles and the longest category: its sub-headings stay on screen and the page scrolls to the last one.
+  { name: "settings-group-agents", strict: true, open: async (p) => (await openSection("Agents & nudges")(p)) && p.evaluate(() => {
+    const subs = [...document.querySelectorAll("#settings .srows-sub")] as HTMLElement[];
+    const fits = (e: Element) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.right <= innerWidth + 1; };
+    if (subs.length < 3 || !subs.every(fits)) return false;
+    const last = subs[subs.length - 1];
+    last.scrollIntoView();
+    const r = last.getBoundingClientRect(), ok = r.top >= 0 && r.bottom <= innerHeight;
+    subs[0].scrollIntoView({ block: "end" });
+    return ok;
+  }) },
+  // The Notifications page: the switch and herdr_sound as rows.
+  { name: "settings-notifications", strict: true, open: async (p) => (await openSection("Notifications")(p)) && (await p.waitForSelector('#settings .srow[data-key="herdr_sound"]', { timeout: 5000 }).then(() => true, () => false)) && (await p.locator("#set-notify").count()) === 1 },
   // The Host tab of Agents & nudges: the line that names main, and main's working hours as a full-width row.
   { name: "settings-host-agents", strict: true, open: async (p) => (await openSection("Agents & nudges")(p)) && (await click(p, "#settings .pane-tab", /^Host/)) },
+  // The same tab with the side host picked: the warning line's picker, and that host's keys.
+  { name: "settings-host-agents-side", strict: true, open: async (p) => {
+    await withSideHost(p);
+    if (!(await openSection("Agents & nudges")(p)) || !(await click(p, "#settings .pane-tab", /^Host/))) return false;
+    await p.selectOption("#settings .scope-host", "build-box-with-a-long-name");
+    return !!(await p.waitForSelector('#settings .host-group[data-host="build-box-with-a-long-name"] .srow'));
+  } },
   // An overridden row: its status line (override, who changed it, undo and reset) under the field, at every width.
   { name: "settings-row-override", strict: true, open: async (p) => {
     await p.route("**/api/limits?*", async (r: any) => {
@@ -424,6 +481,12 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
     else await field.fill("squash");
     await p.waitForTimeout(300);
     return (await p.locator("#settings .set-bar").count()) > 0;
+  } },
+  // A search by a setting's readable title, across sub-headings.
+  { name: "settings-search-title", strict: true, open: async (p) => {
+    if (!(await openSection("General")(p))) return false;
+    await p.locator('#settings input[aria-label="Search settings"]').fill("max builders");
+    return p.waitForSelector('#settings .set-results .srows-sub + .srows .srow[data-key="max_builders"]', { timeout: 5000 }).then(() => true, () => false);
   } },
   // The Self-review block: as the fixture has it, then switched on with the weekly keys, the day chips and the next card.
   { name: "settings-self-review", strict: true, open: async (p) => (await openSection("Self-review")(p)) && (await p.waitForSelector('#settings .srow.block[data-key="self_review"] .self-review', { timeout: 5000 }).then(() => true, () => false)) },
@@ -487,7 +550,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
     return (await click(p, ".afk-btn")) && (await p.locator("#afk .afk-hours .scope-warn").count()) === 1 && chipsFit(p, "#afk .afk-hours");
   } },
   { name: "afk-date", strict: true, open: async (p) => (await click(p, ".afk-btn")) && (await click(p, "#afk .afk-spans label", /date/)) },
-  { name: "remove-project", strict: true, open: async (p) => (await openSection("Danger zone")(p)) && (await click(p, "#settings button", /^Remove project…$/)) },
+  { name: "remove-project", strict: true, open: async (p) => (await openSection("Danger zone")(p)) && (await click(p, "#settings button", /^Remove .+…$/)) },
 ];
 
 // The keyboard stub: a visualViewport whose height __kb(h) sets (null = the window's) and announces with a resize, as iOS does.
