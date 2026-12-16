@@ -330,11 +330,11 @@ bin/ds join <main-host>[:<port>] [--name <name>] [--repo <git-url>]... [--new-ma
 - **`--name`** is the name main knows this host by (default: the machine's short name). `<port>` defaults to 7790.
 
 **On the board,** once a side host is accepted, the Machine panel has one section per host: `main` first, then the
-side hosts in name order. Each starts with the host's load and memory line and has its own breakdown and Top by
+side hosts in name order. Each is one line that opens its own utilization card, tiles and Top by
 RAM | CPU table, from the figures that host reported. A side host with no fresh sample (older than three sampling
 cadences, or none yet) shows the age of its last one and no numbers. The Machine tile shows the host with the worst
 level and names it; `main` wins a tie, and a stale side host never counts. The text board's `MACHINE` line is main's.
-With no side host the panel and the tile show main alone, with no section headings.
+With no side host the panel and the tile show main alone.
 
 **Hosts on the board.**
 
@@ -648,6 +648,10 @@ takes the next free one, up to `DS_BOARD_PORT_TRIES` (20) further, skipping port
 board's row has registered; the port it bound becomes that board's port from then on, so the
 address stays the same between runs, and `--serve` prints it with `(8787 was taken)`. Its log is
 `state/<label>/board-serve.log`.
+
+**The Machine section.** One line per host: load, memory, swap and disk, and a pressure warning when there is
+one. A number past its warn line is amber, past its crit line red. Click a line to open that host's resource
+utilization card, its tiles and what uses the machine; each host starts closed, and the browser remembers your choice. With the section closed, its title line shows the worst host's numbers.
 
 **Tab badge and desktop notifications.** The tab title reads `(<n>) <project> — dev-studio` while `n` blocking items (questions asked as blocking, plan approvals included) sit under Needs you, and the icon carries a red dot; other Needs-you rows leave the tab quiet. On a secure page (`http://127.0.0.1:<port>/`, or HTTPS) a slim bar offers desktop notifications; with the browser's permission and the switch on or Silent (Settings → Notifications, "Desktop notifications"), each Needs-you row that appears while the tab is hidden or unfocused shows one notification, and a click opens that item. Rows already there when the page loads never notify. A hidden tab polls every 30 s so it keeps learning. Over plain HTTP on another address Settings says HTTPS is needed (setting `board_https`).
 
