@@ -105,8 +105,8 @@ const dbText = (s: Store) => (s.db.query("SELECT name FROM sqlite_master WHERE t
   .map((t) => JSON.stringify(s.db.query(`SELECT * FROM "${String(t.name)}"`).all())).join("\n");
 
 // File the add, open the side's terminal, paste the code from the board and log in on the side.
-async function addOnSide(r: Rig, uuid: string) {
-  const id = file(r.s, { name: "realp" });
+async function addOnSide(r: Rig, uuid: string, payload: Record<string, unknown> = {}) {
+  const id = file(r.s, { name: "realp", ...payload });
   await r.tick(T);
   const folder = join(r.sideState, "accounts", "claude", "realp");
   expect(result(r.s, id)).toMatchObject({ done: false, state: "waiting_login", folder, url: URL });
@@ -214,6 +214,57 @@ describe("ds account add --host: a login on a side host", () => {
     const r = rig();
     await expect(runHere({ job: "account.check", agent: "claude", folder: join(r.sideEnv.HOME, ".claude") }, { root: r.sideState, env: r.sideEnv }))
       .rejects.toThrow("is not a login folder");
+  });
+});
+
+describe("a login from an account's row (payload.account)", () => {
+  function mainAccount(r: Rig, account: string, uuid: string) {
+    const folder = join(r.state, "accounts", "claude", account);
+    mkdirSync(folder, { recursive: true });
+    logIn(folder, uuid);
+    addAccount(r.s, { agent: "claude", account, folder, loginId: uuid, by: "test" }, r.env, T - 10);
+  }
+
+  test("a login as that account ends OK", async () => {
+    const r = rig();
+    mainAccount(r, "work", "uuid-work");
+    const { id } = await addOnSide(r, "uuid-work", { account: "work" });
+    expect(result(r.s, id)).toMatchObject({ done: true, ok: true, outcome: "there", account: "work", host: HOST });
+  });
+
+  test("a login as another listed account ends failed and names it", async () => {
+    const r = rig();
+    mainAccount(r, "work", "uuid-work");
+    mainAccount(r, "other", "uuid-other");
+    const { id, folder } = await addOnSide(r, "uuid-other", { account: "work" });
+    expect(result(r.s, id)).toMatchObject({ done: true, ok: false, state: "failed", error: `that was other's login, not work's; sign in as work (the login on ${HOST} stays and links to other by itself)` });
+    expect(existsSync(join(folder, ".credentials.json"))).toBe(true);
+  });
+
+  test("a login main does not know ends failed", async () => {
+    const r = rig();
+    mainAccount(r, "work", "uuid-work");
+    const { id } = await addOnSide(r, "uuid-stranger", { account: "work" });
+    expect(result(r.s, id)).toMatchObject({ done: true, ok: false, error: expect.stringContaining("that was not work's login; sign in as work") });
+  });
+
+  test("a login whose id cannot be read ends failed", async () => {
+    const r = rig();
+    mainAccount(r, "work", "uuid-work");
+    const id = file(r.s, { name: "realp", account: "work" });
+    await r.tick(T);
+    const folder = join(r.sideState, "accounts", "claude", "realp");
+    writeFileSync(join(folder, ".credentials.json"), "{}");
+    for (const at of [3, 6, 120, 240]) await r.tick(T + at);
+    expect(result(r.s, id)).toMatchObject({ done: true, ok: false, error: expect.stringContaining("cannot tell which login this is") });
+  });
+
+  test("an account with no host is refused before anything is made", async () => {
+    const r = rig();
+    const id = Number(r.s.requestAny("account-add", { agent: "claude", project: "fx", name: "realp", account: "work" }, { project: "fx", by: "cli" }).row.id);
+    await r.tick(T);
+    expect(result(r.s, id)).toMatchObject({ done: true, ok: false, error: expect.stringContaining("only for a login on a side host") });
+    expect(existsSync(join(r.state, "accounts", "claude", "realp"))).toBe(false);
   });
 });
 

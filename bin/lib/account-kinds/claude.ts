@@ -149,6 +149,7 @@ export const claude: AccountKind = {
     for (const k of keys) mine[k] = sys[k];
     writeFileSync(file, `${JSON.stringify(mine, null, 2)}\n`, { mode: 0o600 });
   },
+  side: true,
   usage: true,
   resets: true,
 };
