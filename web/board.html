@@ -245,7 +245,7 @@ h2 small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px}
 .mhost-line{overflow-wrap:anywhere}
 summary.mhost-line{cursor:pointer;padding:5px 0}
 .mfold[open]>summary{margin-bottom:8px}
-.mhost .ucard{margin:4px 0 8px}
+.mhost .ucard{margin:0 0 8px}
 @media (max-width:600px){summary.mhost-line{padding:8px 0}}
 .mhost-stale{color:var(--amber)}
 .reloadbar{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;margin-bottom:14px;box-shadow:0 2px 10px rgba(0,0,0,.4)}
@@ -2846,8 +2846,8 @@ function HostLine({ name, sub, S, detail }) {
     ? html`<span class="mhost-stale">${S.age_s == null ? "no sample yet" : "no fresh sample: last one " + flowDur(S.age_s) + " ago"}</span>`
     : html`<span>${hostFigures(S)}${!detail && P && html` · <span class=${P.level}>pressure ${P.kind} ${Math.round(P.avg10)}</span>`}</span>${detail && html` <small class="mut">${[S.load.load1, S.load.load5, S.load.load15].map((v) => (v == null ? "?" : v.toFixed(1))).join(" / ") + " on " + (S.cores ?? "?") + " · " + kbText(S.mem.avail_kb) + " free of " + kbText(S.mem.total_kb)}</small>`}`}`;
 }
-// One host in the board's Machine section: its line folds the tiles and what uses the machine, closed until opened and
-// remembered per host. The card that asks for a decision stays outside the fold.
+// One host in the board's Machine section: its line folds the utilization card, the tiles and what uses the machine, closed
+// until opened and remembered per host.
 function MachineHost({ name, sub, M, project, showProject, sortKey }) {
   const key = "b:machine-host:" + name;
   const [open, setOpen] = useState(() => lstore.get(key, false));
@@ -2855,10 +2855,10 @@ function MachineHost({ name, sub, M, project, showProject, sortKey }) {
   const line = html`<${HostLine} name=${name} sub=${sub} S=${M} />`;
   return html`<div class="mhost">
     ${hostStale(M) ? html`<div class="mhost-line">${line}</div>` : html`<details class="mfold" open=${open} onToggle=${toggle}><summary class="mhost-line">${line}</summary>
+      ${M.card && html`<${ResourceCard} M=${M} project=${project} />`}
       <${MachineTiles} M=${M} />
       ${(M.total || M.breakdown) && html`<${MachineTop} M=${M} lstore=${lstore} showProject=${showProject} sortKey=${sortKey} />`}
     </details>`}
-    ${M.card && html`<${ResourceCard} M=${M} project=${project} />`}
   </div>`;
 }
 function FlowSection({ flow, lstore, focus, onOpen, now, showProject, only }) {   // only: "<label>/<topic>", that squad's cards alone (the chat's Overview)

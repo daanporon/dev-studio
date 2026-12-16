@@ -183,19 +183,24 @@ test("one host: one line with load, memory, swap and disk, closed, and no number
   }
 });
 
-test("two hosts: opening one leaves the other closed, the choice survives a reload, and the card stays outside", async () => {
+test("two hosts: opening one leaves the other closed, the choice survives a reload, and the card is inside the fold", async () => {
   const f = setup();
   f.sample("mainbox", 5); f.host("alpha"); f.sample("alpha", 3);
   const first = await mount(f.board(), false);
   let kept: string | null = null;
   try {
     expect(sections(first.root)).toEqual(["main", "alpha"]);
-    const cards = [...first.root.querySelectorAll("#machine .ucard")];
-    expect(cards.length).toBe(2);
-    expect(cards.filter((c) => c.closest("details.mfold")).length).toBe(0);
+    const shown = () => visible(first.root.querySelector("#machine")!).split("Resource utilization").length - 1;
+    expect(folds(first.root).map((d) => d.querySelectorAll(".ucard").length)).toEqual([1, 1]);
+    expect(shown()).toBe(0);                                  // both closed: neither card shows
     (folds(first.root)[1].querySelector("summary") as HTMLElement).click();
     await until(() => first.window.localStorage.getItem("b:machine-host:alpha") === "true");
     expect(folds(first.root).map((d) => d.open)).toEqual([false, true]);
+    expect(shown()).toBe(1);
+    (folds(first.root)[0].querySelector("summary") as HTMLElement).click();
+    await until(() => shown() === 2);
+    (folds(first.root)[0].querySelector("summary") as HTMLElement).click();
+    await until(() => shown() === 1);
     kept = first.window.localStorage.getItem("b:machine-host:alpha");
   } finally {
     await first.window.happyDOM.close();

@@ -677,7 +677,7 @@ has "web page: the outside block is under the table" "$mt" 'Outside this project
 if grep -qF 'studio-moved' "$ROOT/web/board.html"; then fail=$((fail+1)); echo "  FAIL: web page: no Studio moved line" >&2; else pass=$((pass+1)); fi
 rc="$(sed -n '/^function ResourceCard/,/^}/p;/^function UtilBar/,/^}/p' "$ROOT/web/board.html")"
 has "web page: the card is titled Resource utilization with the project" "$rc" 'Resource utilization${project ? " · " + project : ""}'
-has "web page: the card sits below the host's fold, outside it" "$(printf '%s' "$host_fn" | sed -n '/<\/details>/,$p')" '<${ResourceCard} M=${M} project=${project} />'
+has "web page: the card sits inside the host's fold, above the tiles" "$(printf '%s' "$host_fn" | sed -n '/<summary/,/<${MachineTiles}/p')" '<${ResourceCard} M=${M} project=${project} />'
 has "web page: the card figures read project / in use / of" "$rc" '>in use <b>'
 has "web page: the project's stall figure sits under the bars" "$rc" 'class="ustall mut"'
 has "web page: the loop's line sits in the card's corner, outside any share" "$rc" 'not in any project'"'"'s share'
