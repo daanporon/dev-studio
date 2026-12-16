@@ -245,7 +245,7 @@ test("the row's button: one host by name, offline as text, several as a list, an
     w.location.hash = "#settings/accounts";
     for (let k = 0; k < 80 && !doc.querySelector(".acct-pane"); k++) await wait(25);
 
-    expect(row("has-both").querySelector(".acct-side")).toBeNull();
+    expect(row("has-both").querySelectorAll(".acct-side").length).toBe(0);
     const off = row("has-a").querySelector(".acct-side-login");
     expect(off.textContent).toBe("Log in on side-b");
     expect(off.disabled).toBe(true);
@@ -254,7 +254,7 @@ test("the row's button: one host by name, offline as text, several as a list, an
     const many = row("lacks").querySelector(".acct-side-login");
     expect(many.textContent).toBe("Log in on…");
     expect(row("lacks").querySelector(".acct-side .lu").textContent).toBe("side-b is offline");
-    expect(row("lacks").querySelector(".acct-side-host")).toBeNull();
+    expect(row("lacks").querySelectorAll(".acct-side-host").length).toBe(0);
     await click(many);
     const items = [...row("lacks").querySelectorAll(".acct-side-host")] as any[];
     expect(items.map((x) => [x.textContent, x.disabled])).toEqual([["side-a", false], ["side-b · offline", true]]);
