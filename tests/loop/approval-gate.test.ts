@@ -110,11 +110,13 @@ const setDoc = (s: Store, patch: (d: Row) => Row) => {
   s.db.run("UPDATE units SET doc = ? WHERE rowid = ?", [JSON.stringify(patch(JSON.parse(String(u.doc)) as Row)), Number(u.rowid ?? u.id)]);
 };
 
-// The board's answer to question pr-7, through the answer fulfiller (the board marks it answered first).
+// The board's answer to question pr-7, through the answer fulfiller (the board marks the open asking answered first
+// and files the request with its seq, as operator-writes.ts answerCore does).
 async function answer(s: Store, ans: string, via = "board") {
-  const { row } = s.request("answer", { id: "pr-7", answer: ans, via }, { project: "fx", squad: "lc", member: LEAD });
+  const seq = Number((s.db.query("SELECT seq FROM questions WHERE id = 'pr-7' AND status = 'open' ORDER BY seq DESC LIMIT 1").get() as Row | null)?.seq);
   s.db.run("UPDATE questions SET status = 'answered', answer = ?, answered_via = ? WHERE id = 'pr-7' AND status = 'open'", [ans, via]);
-  const a: Action = { project: "fx", squad: "lc", member: LEAD, subject: `req:${row.id}`, kind: "answer", episode: `req:${row.id}`, payload: { id: "pr-7", answer: ans, via, request: Number(row.id) } };
+  const { row } = s.request("answer", { id: "pr-7", answer: ans, seq, via }, { project: "fx", squad: "lc", member: LEAD });
+  const a: Action = { project: "fx", squad: "lc", member: LEAD, subject: `req:${row.id}`, kind: "answer", episode: `req:${row.id}`, payload: { id: "pr-7", answer: ans, seq, via, request: Number(row.id) } };
   const poked: string[] = [];
   const x = { store: s, project: "fx", now: T + 100, poked: new Set<string>(),
     act: { seat: () => ({ send: async () => ({ code: 0, out: "", err: "" }) }), driver: () => ({ poke: async (m: Row) => { poked.push(String(m.wt)); return "sent"; } }) } };

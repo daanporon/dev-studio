@@ -186,6 +186,8 @@ test("every live kind and every FACTS key has a category other than other", () =
   expect(LIVE_KINDS.length).toBe(131);
   const unplaced = [...LIVE_KINDS, ...Object.keys(FACTS)].filter((k) => catOf(k) === OTHER);
   expect(unplaced).toEqual([]);
+  // approval-gate-forged-answer U1: a refused answer to the loop's PR question sits with the other question events.
+  expect(catOf("answer_refused")).toBe("work");
 });
 
 test("the category table: SQL, filter and code agree; noise kinds are categorised; unknown keys refused", () => {
