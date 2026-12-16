@@ -2,6 +2,9 @@
 // tests/lib/board-setup.sh fixture board and checks the phone rules. Not part of tests/ci.sh (no browser there).
 //
 //   bun tests/browser/board-phone.ts [--out <dir>] [--base <git ref, default origin/main>] [--url <running board>] [--desktop-report]
+//                                    [--part <i>/<n>] [--list]
+// --part runs every n-th view and check, from the i-th: board-phone.yml runs four side by side. --list names them and starts
+// no browser. A new check after the RUNS loop asks mine() first (tests/board-phone-parts.sh fails on one that does not).
 //
 // The terminal page (/terminal) is checked too: the phone input at 375 and 414 wide, the keyboard, the copy sheet.
 // Strict at 375/414: the popup box is the viewport, its close ✕ and primary button are on screen and >= 44 px, every input is
@@ -24,7 +27,13 @@ const arg = (k: string, d = "") => { const i = process.argv.indexOf(k); return i
 const OUT = resolve(arg("--out", join(ROOT, ".scratch/board-phone")));
 const BASE = arg("--base", "origin/main");
 const DESKTOP_REPORT = process.argv.includes("--desktop-report");
-mkdirSync(OUT, { recursive: true });
+const LIST = process.argv.includes("--list");
+const [PART, PARTS] = arg("--part", "1/1").split("/").map(Number);
+if (!(Number.isInteger(PART) && Number.isInteger(PARTS) && PART >= 1 && PART <= PARTS)) { console.error("--part wants <i>/<n> with 1 <= i <= n"); process.exit(2); }
+let seen = 0, ran = 0;
+// Each view and each check asks once, in file order: true when this part runs it.
+const mine = (key: string) => { if (seen++ % PARTS !== PART - 1) return false; ran++; if (LIST) console.log(key); return !LIST; };
+if (!LIST) mkdirSync(OUT, { recursive: true });
 
 async function loadPlaywright() {
   const found: string[] = [];
@@ -38,18 +47,19 @@ async function loadPlaywright() {
 }
 const freePort = () => new Promise<number>((ok) => { const s = createServer().listen(0, "127.0.0.1", () => { const p = (s.address() as any).port; s.close(() => ok(p)); }); });
 
-let url = arg("--url"); let fixture: ReturnType<typeof spawn> | null = null;
+let url = arg("--url") || (LIST ? "http://list.invalid/" : ""); let fixture: ReturnType<typeof spawn> | null = null;
 if (!url) {
   const port = await freePort();
   fixture = spawn("bash", [join(ROOT, "tests/browser/fixture-board.sh"), String(port)], { stdio: "ignore" });
   url = `http://127.0.0.1:${port}/`;
   for (let i = 0; i < 100; i++) { try { if ((await fetch(url + "board.json")).ok) break; } catch {} await Bun.sleep(300); }
 }
-const baseHtml = spawnSync("git", ["-C", ROOT, "show", `${BASE}:web/board.html`], { encoding: "utf8", maxBuffer: 1 << 26 });
+const baseHtml = LIST ? { status: 0, stdout: "", stderr: "" } : spawnSync("git", ["-C", ROOT, "show", `${BASE}:web/board.html`], { encoding: "utf8", maxBuffer: 1 << 26 });
 if (baseHtml.status !== 0) { console.error(`cannot read web/board.html at ${BASE}: ${baseHtml.stderr}`); process.exit(2); }
 
-const { chromium } = await loadPlaywright();
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined });
+const browser: any = LIST
+  ? { newContext() { throw new Error("--list reached the browser: a check does not ask mine() first"); } }
+  : await (await loadPlaywright()).chromium.launch({ executablePath: process.env.CHROMIUM || undefined });
 
 // What a view measures, run in the page. `popup` is the topmost .modal .mbox.
 const MEASURE = `(() => {
@@ -854,6 +864,7 @@ const shoot = async (size: any, view: string, base: boolean) => {
 const RUNS = [...SIZES.flatMap((size) => VIEWS.map((v) => ({ size, v }))), ...["long-name-chat", "long-name-menu"].map((n) => ({ size: { w: 390, h: 844, phone: true }, v: VIEWS.find((v) => v.name === n)! }))];
 for (const { size, v } of RUNS) {
   if ((v.kind === "keyboard" || v.name === "long-name-menu") && !size.phone) continue;   // the desktop chat has tabs, no member menu
+  if (!mine(`${size.w}/${v.name}`)) continue;
   const key = `${size.w}/${v.name}`; const { opened, m, kb, back, cover, stays, hide, lock, after, y0 } = await shoot(size, v.name, false);
   report[key] = { opened, m, kb, back, cover, stays, hide, lock, after };
   if (!opened) { if (v.strict) breaks.push(`${key}: did not open`); continue; }
@@ -962,6 +973,7 @@ for (const { size, v } of RUNS) {
 
 // project-header-hierarchy-links U1: a long project name (the fixture's is short) is cut, so the title stays one line.
 for (const w of [375, 414]) {
+  if (!mine(`${w}/long-project`)) continue;
   const ctx = await browser.newContext({ viewport: { width: w, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const p = await ctx.newPage();
   await p.route("**/api/**", (r: any) => (r.request().method() === "GET" ? r.continue() : r.abort()));
@@ -989,6 +1001,7 @@ const HEADER = `(() => { const h = document.querySelector(".hdr"), q = (s) => h.
     logoRight: q(".plink").getBoundingClientRect().right,
     top: Math.round(q(".htitle").getBoundingClientRect().top), docW: document.documentElement.scrollWidth, vw: document.documentElement.clientWidth }; })()`;
 for (const w of [375, 402, 414]) for (const [name, project] of [["public", "dev-studio-public"], ["long", "a-much-longer-project-name-than-fits-a-phone"]]) for (const on of [false, true]) {
+  if (!mine(`${w}/header-${name}-feedback-${on ? "on" : "off"}`)) continue;
   const ctx = await browser.newContext({ viewport: { width: w, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const p = await ctx.newPage(), key = `${w}/header-${name}-feedback-${on ? "on" : "off"}`;
   await p.route("**/api/**", (r: any) => (r.request().method() === "GET" ? r.continue() : r.abort()));
@@ -1023,6 +1036,7 @@ const TITLE = `(() => { const lead = document.querySelector(".chat .mhd .chat-le
     seg: !!hd.querySelector(".chat-seg, .chat-scr, .chat-scrtog"), tog: !!document.querySelector(".chat .chat-row .chat-scrtog") }; })()`;
 for (const w of [390, 320]) for (const who of ["member", "studio"]) {
   const key = `${w}/chat-title-${who}`;
+  if (!mine(key)) continue;
   const ctx = await browser.newContext({ viewport: { width: w, height: 800 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const p = await ctx.newPage();
   await p.route("**/api/**", (r: any) => (r.request().method() === "GET" ? r.continue() : r.abort()));
@@ -1051,6 +1065,7 @@ const BOX = `(() => { const box = document.querySelector(".mbox.chat"), t = box.
   return { tap, lines: (t.clientHeight - 8) / lh, scrolls: t.scrollHeight > t.clientHeight, atCaret: t.scrollTop + t.clientHeight >= t.scrollHeight - lh / 2, gap: Math.round(t.scrollHeight - t.scrollTop - t.clientHeight), top: t.scrollTop, send: inside(".chat-send"), attach: inside(".chat-attach"),
     tabs: box.querySelectorAll(".chat-tab").length, folded: !!box.querySelector(".chat-dock.folded"), kb: document.documentElement.classList.contains("kb-open"), sheet: Math.round(B.height), sendBottom: Math.round(box.querySelector(".chat-send").getBoundingClientRect().bottom) }; })()`;
 for (const kbh of [420, 280, 0]) {   // 280: too small for everything, so what is above the composer gives way
+  if (!mine(`375/${kbh ? `kb-${kbh}` : "no-kb"}-12-lines`)) continue;
   const ctx = await browser.newContext({ viewport: { width: 375, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   await ctx.addInitScript(KB_STUB);
   const p = await ctx.newPage();
@@ -1089,6 +1104,7 @@ const COMPACT = `(() => { const box = document.querySelector(".mbox.chat"), hd =
     log: Math.round(box.querySelector(".chat-wrap").getBoundingClientRect().height), title: hd.textContent, kb: document.documentElement.classList.contains("kb-open"),
     send: send.height > 0 && send.top >= B.top - 1 && send.bottom <= Math.min(B.bottom, window.visualViewport ? window.visualViewport.height : innerHeight) + 1 && send.right <= innerWidth }; })()`;
 for (const kbh of [420, 0]) {
+  if (!mine(`375/compact-${kbh ? `kb-${kbh}` : "no-kb"}`)) continue;
   const ctx = await browser.newContext({ viewport: { width: 375, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   await ctx.addInitScript(KB_STUB);
   const p = await ctx.newPage();
@@ -1127,7 +1143,7 @@ for (const kbh of [420, 0]) {
 // chat-mode-squad-switching-fullscreen U24: a long squad name with the keyboard up cuts the squad, not the member's name, and
 // leaves no wide gap before ✕. The fixture's squad is renamed on board.json and its crew cut to lead, thinker and builder.
 const U24_SQUAD = "chat-mode-squad-switching-fullscreen";
-{
+if (mine("375/long-squad-kb-420")) {
   const key = "375/long-squad-kb-420";
   const ctx = await browser.newContext({ viewport: { width: 375, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   await ctx.addInitScript(KB_STUB);
@@ -1167,6 +1183,7 @@ const U24_SQUAD = "chat-mode-squad-switching-fullscreen";
 // Accounts table and keeps the crit account; at 1440 px all 8 chips show.
 for (const w of [901, 1440]) {
   const key = `${w}/accounts-bar`;
+  if (!mine(key)) continue;
   const ctx = await browser.newContext({ viewport: { width: w, height: 800 } });
   await ctx.addInitScript(() => localStorage.setItem("chat:full", "true"));
   const p = await ctx.newPage();
@@ -1210,7 +1227,7 @@ for (const w of [901, 1440]) {
 
 // The question window's tab strip at 1280 (thing-wrong U1): seven cards, the sixth a long Linear proposal, set on board.json. The
 // strip is not squeezed by the long body, the open card's tab is inside it, a proposal tab names its ticket and no "·" dangles.
-{
+if (mine("1280/question-tabs")) {
   const key = "1280/question-tabs";
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 });
   const p = await ctx.newPage();
@@ -1255,6 +1272,7 @@ const STANDALONE_STUB = `(() => { const real = window.matchMedia.bind(window);
   window.matchMedia = (q) => q === "(display-mode: standalone)" ? { matches: true, addEventListener() {}, removeEventListener() {} } : real(q); })()`;
 for (const standalone of [true, false]) {
   const key = `402/${standalone ? "home-screen" : "safari"}-sheet`;
+  if (!mine(key)) continue;
   const ctx = await browser.newContext({ viewport: { width: 402, height: 874 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   await ctx.addInitScript(KB_STUB);
   if (standalone) await ctx.addInitScript(STANDALONE_STUB);
@@ -1292,6 +1310,7 @@ for (const standalone of [true, false]) {
 // mode and the heights, saves nothing and closes with ✕.
 for (const from of ["address", "settings"]) {
   const key = `402/viewport-readout-${from}`;
+  if (!mine(key)) continue;
   const ctx = await browser.newContext({ viewport: { width: 402, height: 874 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   await ctx.addInitScript(STANDALONE_STUB);
   const p = await ctx.newPage();
@@ -1362,6 +1381,7 @@ const termHeader = (m: any, touch: boolean): string => {
 };
 for (const size of [{ w: 375, h: 812 }, { w: 414, h: 896 }]) {
   const key = `${size.w}/terminal-phone`;
+  if (!mine(key)) continue;
   const { ctx, p } = await termPage(size, true);
   const m: any = await p.evaluate(TERM_MEASURE);
   await p.screenshot({ path: join(OUT, `${key.replace("/", "-")}.png`) });
@@ -1395,7 +1415,7 @@ for (const size of [{ w: 375, h: 812 }, { w: 414, h: 896 }]) {
   need(sheet.shown && sheet.select === "text" && sheet.docW <= sheet.vw, "the Copy sheet did not open with selectable text");
   if (breaks.length === before) console.log(`ok   ${key}: keys ${m.keys.map((k: any) => k.w + "x" + k.h).join(" ")} box ${m.box.w}x${m.box.h}@${m.boxFont}px, keyboard: box bottom ${kb.box.b} of ${size.h - 300}, rows ${rows0} -> ${resized[resized.length - 1]?.rows}`);
 }
-{
+if (mine("1280/terminal-laptop")) {
   const key = "1280/terminal-laptop";
   const { ctx, p } = await termPage({ w: 1280, h: 800 }, false);
   const m: any = await p.evaluate(TERM_MEASURE);
@@ -1407,6 +1427,7 @@ for (const size of [{ w: 375, h: 812 }, { w: 414, h: 896 }]) {
   // Phone landscape (touch, 812x375) is the phone layout; a narrow window with a mouse (375 wide) is the laptop layout.
   for (const [w, h, touch] of [[812, 375, true], [375, 812, false]] as [number, number, boolean][]) {
     const key = `${w}x${h}/terminal-${touch ? "landscape" : "narrow-mouse"}`;
+    if (!mine(key)) continue;
     const { ctx, p } = await termPage({ w, h }, touch);
     const m: any = await p.evaluate(TERM_MEASURE);
     await ctx.close();
@@ -1418,6 +1439,7 @@ for (const size of [{ w: 375, h: 812 }, { w: 414, h: 896 }]) {
 // Terminal, each at least 44 px; a tap leaves the block in sessionStorage and goes to /terminal.
 for (const w of [375, 414]) {
   const key = `${w}/code-terminal`;
+  if (!mine(key)) continue;
   const ctx = await browser.newContext({ viewport: { width: w, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const p = await ctx.newPage();
   await p.route((u: URL) => u.hostname === "laptop.test", async (r: any) => {
@@ -1452,6 +1474,7 @@ for (const w of [375, 414]) {
 // web-terminal-server-access U7: the terminal page's × returns to the board, and a chat named in ds-term-return reopens once.
 for (const w of [375, 1280]) {
   const key = `${w}/terminal-return`;
+  if (!mine(key)) continue;
   const ctx = await browser.newContext({ viewport: { width: w, height: 812 }, deviceScaleFactor: 1 });
   const p = await ctx.newPage();
   await p.goto(url!, { waitUntil: "networkidle" }); await p.waitForTimeout(800);
@@ -1470,7 +1493,7 @@ for (const w of [375, 1280]) {
 // after the header's Copy, leaves the chat open; the panel names the device and the idle stop; a code block's Terminal button
 // fills the frame's box, both when it mounts the frame and when the frame already shows. A review page's file, in its sandboxed
 // frame (an opaque origin), that frames /terminal is refused by frame-ancestors 'self' and opens no socket.
-{
+if (mine("1280/terminal-chat")) {
   const key = "1280/terminal-chat";
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
   await ctx.addInitScript(TERM_STUB);
@@ -1546,6 +1569,7 @@ for (const w of [375, 1280]) {
 // scrolls inside the body, the title row shows more than a sliver, and nothing sticks out to the right.
 for (const w of [375, 1280]) {
   const key = `${w}/past-answer`;
+  if (!mine(key)) continue;
   const ctx = await browser.newContext({ viewport: { width: w, height: 812 }, deviceScaleFactor: 2, isMobile: w < 500, hasTouch: w < 500 });
   const p = await ctx.newPage();
   await p.route("**/api/**", (r: any) => (r.request().method() === "GET" ? r.continue() : r.abort()));
@@ -1575,8 +1599,10 @@ for (const w of [375, 1280]) {
   else if (m.title < m.row * 0.3) breaks.push(`${key}: the row's title is only ${m.title}px of ${m.row} ${JSON.stringify(m)}`);
   else console.log(`ok   ${key}: ${JSON.stringify(m)}`);
 }
+if (LIST) process.exit(0);
 writeFileSync(join(OUT, "report.json"), JSON.stringify(report, null, 1));
 await browser.close(); fixture?.kill();
 for (const [k, r] of Object.entries<any>(report)) if (!k.includes("@")) console.log(`${r.opened ? "ok  " : "skip"} ${k}${r.kb ? `  keyboard: sheet=${r.kb.popup?.h} send=${r.kb.primary ? r.kb.primary.y + r.kb.primary.h : "-"} field=${r.kb.field ? r.kb.field.y + r.kb.field.h : "-"} kb-open=${r.kb.kb} · closed: sheet=${r.back.popup?.h}` : ""}${r.m ? `  popup=${r.m.popup ? r.m.popup.w + "x" + r.m.popup.h : "-"} small-inputs=${r.m.small}/${r.m.inputs} tiny-buttons=${r.m.tiny}/${r.m.btns} out=${r.m.out.length}` : ""}`);
+console.log(`\nboard-phone part ${PART}/${PARTS}: ran ${ran} of ${seen} views`);
 if (breaks.length) { console.error(`\nFAIL (${breaks.length}):\n  ` + breaks.join("\n  ")); process.exit(1); }
 console.log(`\nboard-phone: pass; screenshots and report.json in ${OUT}`);
