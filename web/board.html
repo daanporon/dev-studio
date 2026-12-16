@@ -94,6 +94,9 @@ button.tile:hover{border-color:var(--dim)}
 .tile .tbar i{display:block;height:100%;background:var(--green)}
 .tile.warn .tbar i{background:var(--amber)}
 .tile.crit .tbar i{background:var(--red)}
+.tiles .tile{display:flex;flex-direction:column;justify-content:flex-start}
+.tile .tv{line-height:28px}
+.tile .tv.word{font-size:16px}
 .tiles .aflag{font-size:11px;padding:1px 7px;border-radius:4px;background:var(--red-bg);color:var(--red);align-self:center}
 /* ===== Accounts section ===== */
 .acc-sec{margin:22px 0 0}
@@ -982,7 +985,7 @@ html:has(#settings){scrollbar-gutter:auto} /* the page reaches the window's edge
 /* Phone, main page: a Needs-you row is the kind pill and meta on one line (only the squad name is cut), the title and text, then the PR chip and buttons; the tiles are three per row. */
 @media (max-width:600px){
 .tiles{grid-template-columns:repeat(3,minmax(0,1fr))} .tiles .tile:last-child:nth-child(3n+1),.tiles .aflag{grid-column:1/-1}
-.tile .tv{font-size:17px} .tile .td{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile .tv{font-size:17px;line-height:24px} .tile .tv.word{font-size:14px} .tile .td{white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .tiles:not(.mach-tiles) .tile .td{white-space:normal;overflow:visible}
 .qnote{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
 .qnote .l1{display:contents} .qnote .sp{display:none}
 .qnote>*{order:2;flex:1 1 100%;margin-top:0}
@@ -2562,16 +2565,80 @@ function githubTile(g) {
   if (!g) return none;
   const at = (t) => (t ? new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }) : "?");
   const tip = `\nGitHub API ${g.remaining ?? "?"}/${g.limit ?? "?"} left` + (g.interval_s ? " \u00b7 reads every " + g.interval_s + " s" : "") + (g.reset_at ? " \u00b7 resets " + at(g.reset_at) : "") + (g.error ? " \u00b7 " + g.error : "");
-  if (g.level === "out") return { level: "crit", tip, detail: "GitHub limit out \u2192 " + at(g.reset_at) + " \u00b7 " + (g.waiting || []).length + " waiting to merge" };
-  if (g.level === "low") return { level: "warn", tip, detail: "GitHub API " + g.pct + "% \u00b7 resets " + at(g.reset_at) };
+  const resets = "resets " + at(g.reset_at), waiting = " \u00b7 " + (g.waiting || []).length + " waiting to merge";
+  if (g.level === "out") return { level: "crit", tip, detail: "GitHub limit out \u2192 " + at(g.reset_at) + waiting, value: "GitHub out", note: resets + waiting };
+  if (g.level === "low") return { level: "warn", tip, detail: "GitHub API " + g.pct + "% \u00b7 " + resets, value: "GitHub " + g.pct + "%", note: resets };
   return { level: "", detail: "", tip };
 }
 // On a phone a tile's detail is cut to one line, so its full text is the detail's own tooltip.
 const tdTitle = (el) => { if (el && typeof matchMedia === "function" && matchMedia("(max-width:600px)").matches) el.title = el.textContent.trim(); };
-function Tile({ label, value, detail, level, on, title, bar }) {
+// A tile's big value is its worst problem. `items` are {name, value, level, note?} in their tie order (only warn and crit
+// count); `normal` is {value, detail} for a tile with nothing wrong, and `under` the normal numbers shown below a problem.
+function tileView(items, normal) {
+  const rank = { warn: 1, crit: 2 };
+  const bad = items.filter((i) => i && rank[i.level]).sort((a, b) => rank[b.level] - rank[a.level]);
+  const plain = (texts) => texts.filter(Boolean).map((text) => ({ text, level: "" }));
+  if (!bad.length) return { value: normal.value, level: "", bad: false, lines: plain([normal.detail]) };
+  const [top, ...rest] = bad;
+  return { value: top.value, level: top.level, bad: true,
+    lines: [...plain([top.note]), ...rest.map((i) => ({ text: i.note ? i.value + " \u00b7 " + i.note : i.value, level: i.level })), ...plain(normal.under || [])] };
+}
+// The props a top tile takes from its tileView: one plain line stays bare, problems get a line each.
+function tileProps(v) {
+  const one = v.lines.length === 1 && !v.lines[0].level;
+  return { value: v.value, level: v.level, word: v.bad, detail: one ? v.lines[0].text : v.lines.map((l, i) => html`<div key=${i} class=${l.level}>${l.text}</div>`) };
+}
+function buildersTile(H, FT) {
+  const stuck = FT ? FT.stuckBuilding : 0, brake = H.brake || {};
+  const value = H.builders_total != null ? buildersValue(H) : FT ? FT.builders : H.builders_working || 0;
+  const light = H.builders_total == null && H.builders_light_of > 0;
+  const base = H.builders_total != null ? [buildersDetail(H)].concat(sideParts(H)).join(" \u00b7 ")
+    : light ? "normal " + H.builders_normal + "/" + H.builders_of + " · light " + H.builders_light + "/" + H.builders_light_of
+    : FT ? "" : H.builders_of_kind === "max" ? "of " + H.builders_of + " max" : "of " + H.builders_of + " ready units";
+  return tileView([
+    brake.holding ? { name: "brake", value: "host brake", level: "crit" } : brake.on ? { name: "brake", value: "brake on", level: "warn" } : null,
+    stuck > 0 ? { name: "stuck", value: stuck + " stuck", level: "warn" } : null,
+  ], { value, detail: [base, FT ? stuck + " stuck" : ""].filter(Boolean).join(" \u00b7 "), under: [value + " working", base] });
+}
+function prsTile(H, FT, GHT) {
+  const open = FT ? FT.prs : H.prs_open || 0, ci = (H.ci_running || 0) + " CI running \u00b7 ";
+  return tileView([
+    H.ci_failing > 0 ? { name: "failing", value: H.ci_failing + " failing", level: "crit" } : null,
+    GHT.level ? { name: "github", value: GHT.value, level: GHT.level, note: GHT.note } : null,
+  ], { value: open, detail: FT ? FT.prsDetail : ci + "0 failing \u00b7 " + (H.drafts || 0) + " drafts",
+    under: [open + " open", FT ? FT.prsDetail : ci + (H.drafts || 0) + " drafts"] });
+}
+function accountsTile(AS) {
+  const some = (list, name, words, note) => (list && list.length ? { name, value: list.length + " " + words(list.length), level: "warn", note: list.map(note || ((a) => a.label)).join(" \u00b7 ") } : null);
+  const free = AS.free + "/" + AS.total;
+  return tileView([
+    AS.total > 0 && AS.free === 0 ? { name: "none", value: "0 free", level: "crit" } : null,
+    some(AS.login, "login", (n) => (n === 1 ? "login ended" : "logins ended")),
+    some(AS.credits, "credits", () => "out of credits"),
+    some(AS.limited, "limited", () => "at limit", (a) => a.label + " \u2192 " + a.reset),
+    some(AS.near, "near", () => "near limit"),
+  ], { value: free, detail: "all free", under: [free + " free"] });
+}
+// `old`: the shown host's sample is stale, so its numbers name no problem.
+function machineTile(MT, hosts, old) {
+  const x = MT.load.x, mem = MT.mem.pct, swap = MT.swap.total_kb ? MT.swap.pct : null;
+  const none = x == null && mem == null;
+  const names = { load: x != null ? "load " + x + "\u00d7" : "load \u2014", mem: "mem " + (mem ?? "?") + "%", swap: swap != null ? "swap " + swap + "%" : "no swap" };
+  const items = old || none ? [] : [
+    MT.disk && { name: "disk", value: "disk " + MT.disk.free_pct + "% free", level: MT.disk.level },
+    { name: "mem", value: names.mem, level: MT.mem.level },
+    { name: "swap", value: names.swap, level: MT.swap.level },
+    { name: "load", value: names.load, level: MT.load.level },
+  ];
+  const fine = ["load", "mem", "swap"].filter((k) => !items.some((i) => i && i.name === k && i.level !== "ok")).map((k) => names[k]).join(" \u00b7 ");
+  const state = old ? "numbers are old" : none ? "no numbers yet" : "";
+  return tileView(items, { value: state || x == null ? "\u2014" : x + "\u00d7",
+    detail: html`${hosts}${state || names.mem + " \u00b7 " + names.swap}`, under: [html`${hosts}${fine}`] });
+}
+function Tile({ label, value, detail, level, on, title, bar, word }) {
   const c = "tile" + (level === "warn" || level === "crit" ? " " + level : "");
   const tb = typeof bar === "number" && isFinite(bar) ? html`<div class="tbar"><i style=${{ width: Math.max(0, Math.min(100, bar)) + "%" }}></i></div>` : null;
-  const body = html`<div class="tl">${label}</div><div class="tv">${value}</div>${tb}<div class="td" ref=${tdTitle}>${detail || "\u00a0"}</div>`;
+  const body = html`<div class="tl">${label}</div><div class=${"tv" + (word ? " word" : "")}>${value}</div>${tb}<div class="td" ref=${tdTitle}>${detail || "\u00a0"}</div>`;
   return on ? html`<button class=${c} title=${title} onClick=${on}>${body}</button>` : html`<div class=${c} title=${title}>${body}</div>`;
 }
 // ---- Flow section (U2): the project-wide stage kanban from board.json's `flow` ----
@@ -8557,16 +8624,14 @@ function App() {
     <div class="tiles">
       <${Tile} label="Needs you" value=${H.needs || 0} level=${!H.needs ? "" : H.blocking > 0 ? "crit" : "warn"} on=${needsShown.length + awayRows.length > 0 ? () => document.getElementById("needs").scrollIntoView({ behavior: "smooth", block: "start" }) : undefined} title="Jump to the questions that need you"
         detail=${H.quiet > 0 ? html`<span class="red">${H.quiet} Leads stuck</span>` : (H.blocking > 0 ? H.blocking + " blocking" : "")} />
-      <${Tile} label="Builders" value=${H.builders_total != null ? buildersValue(H) : FT ? FT.builders : H.builders_working || 0} level=${H.brake && H.brake.holding ? "crit" : H.brake && H.brake.on ? "warn" : FT && FT.stuckBuilding > 0 ? "warn" : ""} on=${FT ? () => openFlow("building") : undefined} title=${(FT ? "Open the Flow at Building" : "Builders working") + (H.builders_total != null ? ". " + buildersTip(H, FT ? FT.builders : null) : "")}
-        detail=${H.builders_total != null ? (H.brake && H.brake.holding ? "host brake · " : "") + [buildersDetail(H)].concat(sideParts(H)).join(" · ") + (FT ? " · " + FT.stuckBuilding + " stuck" : "") : H.builders_light_of > 0 ? "normal " + H.builders_normal + "/" + H.builders_of + " · light " + H.builders_light + "/" + H.builders_light_of + (FT ? " · " + FT.stuckBuilding + " stuck" : "") : FT ? FT.stuckBuilding + " stuck" : H.builders_of_kind === "max" ? "of " + H.builders_of + " max" : "of " + H.builders_of + " ready units"} />
+      <${Tile} label="Builders" ...${tileProps(buildersTile(H, FT))} on=${FT ? () => openFlow("building") : undefined} title=${(FT ? "Open the Flow at Building" : "Builders working") + (H.builders_total != null ? ". " + buildersTip(H, FT ? FT.builders : null) : "")} />
       <${Tile} label="Units left" value=${FT ? FT.left : H.units_left || 0} on=${FT ? () => openFlow("queued") : undefined} title=${FT ? "Open the Flow at Queued: every unit not yet merged" : "Units not done or cancelled in active squads"}
         detail=${unitsLeftDetail(H.squads_active || 0, FT ? FT.groups : { working: H.units_working, parked: H.units_parked, stopped: H.units_stopped, queued: H.units_queued })} />
-      <${Tile} label="PRs" value=${FT ? FT.prs : H.prs_open || 0} level=${H.ci_failing > 0 || GHT.level === "crit" ? "crit" : GHT.level} on=${FT ? () => openFlow(FT.prsStage) : undefined} title=${(FT ? "Open the Flow at the first column with an open PR: unit PRs open now" : "Open PRs") + GHT.tip}
-        detail=${GHT.detail ? GHT.detail : FT ? FT.prsDetail : html`${H.ci_running || 0} CI running · <span class=${H.ci_failing > 0 ? "red" : ""}>${H.ci_failing || 0} failing</span> · ${H.drafts || 0} drafts`} />
-      <${Tile} label="Accounts" value=${AS.free + "/" + AS.total} level=${AS.level} on=${openAccounts} title="Open the Accounts section"
-        detail=${(AS.credits || []).length ? AS.credits.map((a) => a.label + " out of credits").join(" · ") : (AS.login || []).length ? AS.login.map((a) => a.label + " login ended").join(" · ") : AS.limited.length ? AS.limited.map((a) => a.label + " → " + a.reset).join(" · ") : AS.near.length ? AS.near.map((a) => a.label + " near limit").join(" · ") : "all free"} />
-      ${MT && html`<${Tile} label="Machine" value=${MT.load.x != null ? MT.load.x + "×" : "—"} level=${MT.level === "ok" ? "" : MT.level} on=${openMachine} title=${"Open the Machine section: load ÷ cores, memory, swap, disk" + (M.worst ? ". Shows the worst level across hosts: " + MT.host : "")}
-        detail=${html`${M.worst && html`${M.sides && M.sides.length ? "worst of " + (M.sides.length + 1) + " · " : ""}<b class="mhost-name">${MT.host}</b> · `}<span class=${MT.worse === "mem" && MT.mem.level !== "ok" ? MT.mem.level : ""}>mem ${MT.mem.pct ?? "?"}%</span> · <span class=${MT.worse === "swap" && MT.swap.level !== "ok" ? MT.swap.level : ""}>${MT.swap.total_kb ? "swap " + MT.swap.pct + "%" : "no swap"}</span>${M.worst && MT.disk && MT.disk.level !== "ok" && html` · <span class=${MT.disk.level}>disk ${MT.disk.free_pct}% free</span>`}`} />`}
+      <${Tile} label="PRs" ...${tileProps(prsTile(H, FT, GHT))} on=${FT ? () => openFlow(FT.prsStage) : undefined} title=${(FT ? "Open the Flow at the first column with an open PR: unit PRs open now" : "Open PRs") + GHT.tip} />
+      <${Tile} label="Accounts" ...${tileProps(accountsTile(AS))} on=${openAccounts} title="Open the Accounts section" />
+      ${MT && html`<${Tile} label="Machine" ...${tileProps(machineTile(MT,
+        M.worst ? html`${M.sides && M.sides.length ? "worst of " + (M.sides.length + 1) + " \u00b7 " : ""}<b class="mhost-name">${MT.host}</b> \u00b7 ` : "",
+        (!M.worst || MT.host === "main") && M.stale))} on=${openMachine} title=${"Open the Machine section: load \u00f7 cores, memory, swap, disk" + (M.worst ? ". Shows the worst level across hosts: " + MT.host : "")} />`}
       <${Tile} label="Updated" value=${lastOk ? hhmmss(lastOk) : "—"} level=${err ? "crit" : data.header && H.tick_slow ? "warn" : ""} title=${"Last successful board refresh" + (data.header && H.tick_slow && H.tick_slowest ? "; the loop's slowest steps: " + H.tick_slowest : "")}
         detail=${html`<span class=${err ? "stale-dot" : "live-dot"}>${err ? "stale" : "live"}</span>${data.header && H.tick_age_s != null ? " · tick " + H.tick_age_s + "s ago" : ""}${data.header && H.tick_ms != null ? " · ticks take " + Math.round(H.tick_ms / 1000) + "s" : ""}`} />
       ${accFlags.map((a) => html`<span key=${a.agent + "/" + a.account} class="aflag" title="Missing role skills; run bin/host/install-skills.sh">${icon("warn")} ${a.label || a.account}: skills broken</span>`)}
