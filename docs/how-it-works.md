@@ -64,6 +64,14 @@ exists with no commits of its own moves up to that base; one with its own commit
 that already exists is reused as it is. A Builder retrying a unit whose branch it pushed starts from that
 branch. The `worktree_created` event records the base each new worktree used and why.
 
+**A running Lead, Thinker or Studio stays on the current rules.** Its tick (`watch.sh`) fetches the default
+branch, at most once every ten minutes per repo, and fast-forwards the role's own worktree. When the repo's
+rules changed (an `AGENTS.md` or `CLAUDE.md`, or a file under `.claude/skills`, `.claude/rules` or
+`.agents/skills`), one `REPO:` line names the files to re-read. A worktree with its own commits, an edit or an
+untracked file in the way, a detached HEAD or another branch is not touched: the line says why and how to read
+the newer files. Builder, Tester and Researcher worktrees, the main checkout and `local-only` projects are left
+as they are.
+
 ## How a question finds its answer
 
 A stuck Builder or Tester asks the **Lead**, which decides who answers:
