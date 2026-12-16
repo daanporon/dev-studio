@@ -4279,64 +4279,62 @@ function chatQuestions(db: Db, project: string, topic: string, wt: string) {
   return chatQuestionsAll(db, project, topic).filter((q: any) => q.wt === wt).map(({ wt: _w, ...q }: any) => q);
 }
 
-// The mail between the shown member and the other agents, for the chat's bubbles: to it and from it, sent at or
-// after the oldest timed turn, the newest 40, oldest first. Mail with the operator has its place on the Questions
-// page. Read-only, as messagesJson is. `state` is the Inbox's (MSG_STATE), asked only for mail that can be held or
-// waiting. `replied_at`: when the mail's first direct reply was sent, or its replied_at; a question also counts as
-// answered by a later mail back (ANSWERED_BY), other mail never does. Subject and body are redacted before the
-// body is cut, and a subject that only repeats the start of the body comes back empty (never for the loop's mail,
-// whose folded line shows it).
-const CHAT_MAIL_MAX = 40, CHAT_MAIL_BODY = 4000;
-function chatMail(db: Db, m: Row, project: string, topic: string, turns: any[], source: unknown) {
-  const since = source === "screen" ? null : turns.find((t) => t?.at != null && t.role !== "marker")?.at;
-  if (since == null) return [];
-  const role = String(m.role ?? ""), suffix = String(m.suffix ?? "");
-  const side = (p: string, who: string) => `m.${p}project = ? AND m.${p}squad = ? AND m.${who}_role = ? AND COALESCE(m.${who}_suffix, '') = ?`;
-  const me = [project, topic, role, suffix];
-  let rows: Row[] = [];
-  const replied = new Map<number, number | null>(), state = new Map<number, string | null>();
-  const marks = (ids: unknown[]) => ids.map(() => "?").join(", ");
-  try {
-    rows = db.all(`SELECT m.* FROM messages m
-      WHERE m.id IN (SELECT m.id FROM messages m WHERE ${side("", "to")} UNION SELECT m.id FROM messages m WHERE ${side("from_", "from")})
-        AND m.sent_at >= ? AND m.to_role != 'operator' AND COALESCE(m.from_role, '') != 'operator'
-      ORDER BY m.sent_at DESC, m.id DESC LIMIT ${CHAT_MAIL_MAX}`, ...me, ...me, Number(since));
-    const ids = rows.map((r) => Number(r.id));
-    if (ids.length) {
-      for (const x of db.all(`SELECT reply_to AS id, MIN(sent_at) AS at FROM messages WHERE reply_to IN (${marks(ids)}) GROUP BY reply_to`, ...ids)) replied.set(Number(x.id), msgTime(x.at));
-      for (const r of rows) if (!replied.has(Number(r.id)) && r.replied_at != null) replied.set(Number(r.id), msgTime(r.replied_at));
-    }
-    // ANSWERED_BY is slow and the chat polls every 3 s: only for the questions no reply settled.
-    const open = rows.filter((r) => r.needs_reply && !replied.has(Number(r.id))).map((r) => Number(r.id));
-    if (open.length) for (const x of db.all(`SELECT m.id, (SELECT an.sent_at FROM messages an WHERE an.id = ${ANSWERED_BY}) AS at FROM messages m WHERE m.id IN (${marks(open)})`, ...open)) if (x.at != null) replied.set(Number(x.id), msgTime(x.at));
-    const ask = rows.filter((r) => r.read_at == null || (r.needs_reply && !replied.has(Number(r.id)))).map((r) => Number(r.id));
-    if (ask.length) for (const x of db.all(`SELECT m.id, ${MSG_STATE} AS state FROM messages m WHERE m.id IN (${marks(ask)})`, ...ask)) state.set(Number(x.id), x.state == null ? null : String(x.state));
-  } catch { return []; /* no messages table yet */ }
-  const norm = (v: string) => v.replace(/\s+/g, " ").trim();
-  return rows.reverse().map((r) => {
-    const toMe = r.project === project && r.squad === topic && String(r.to_role) === role && String(r.to_suffix ?? "") === suffix;
-    const loop = r.from_role === "loop";
-    const squad = String((toMe ? r.from_squad : r.squad) ?? "");
-    let body = redact(String(r.body ?? "")).replace(/^\[run mail ·[^\n]*(\n|$)/, "");
-    let subject = redact(String(r.subject ?? ""));
-    const head = norm(subject).replace(/(…|\.\.\.)$/, "");
-    if (!loop && head && norm(body).startsWith(head)) subject = "";
-    const cut = body.length > CHAT_MAIL_BODY;
-    if (cut) body = body.slice(0, CHAT_MAIL_BODY);
-    return {
-      id: Number(r.id), at: Number(r.sent_at), out: !toMe, loop,
-      role: String((toMe ? r.from_role : r.to_role) ?? "unknown"), suffix: String((toMe ? r.from_suffix : r.to_suffix) ?? ""),
-      squad: squad && squad !== topic ? squad : null,
-      to: msgName(r.to_role, r.to_suffix), read_at: msgTime(r.read_at), replied_at: replied.get(Number(r.id)) ?? null, state: state.get(Number(r.id)) ?? null,
-      subject, body, ...(cut ? { cut: true } : {}),
-    };
-  });
+// GET /api/team: the mail between a squad's agents for the chat's Team tab, to and from the squad, the newest 100,
+// oldest first (`more`: there is older mail). Mail with the operator has its place on the Questions page. Read-only,
+// as messagesJson is. `state` is the Inbox's (MSG_STATE), asked only for mail that can be held or waiting.
+// `replied_at`: when the mail's first direct reply was sent, or its replied_at; a question also counts as answered by
+// a later mail back (ANSWERED_BY), other mail never does. Subject and body are redacted before the body is cut, and a
+// subject that only repeats the start of the body comes back empty (never for the loop's mail, whose folded line shows it).
+const TEAM_MAIL_MAX = 100, TEAM_MAIL_BODY = 4000;
+export function teamJson(o: { project: string; topic: string }, root = stateRoot()) {
+  return withDb((db) => {
+    let rows: Row[] = [], more = false;
+    const replied = new Map<number, number | null>(), state = new Map<number, string | null>();
+    const marks = (ids: unknown[]) => ids.map(() => "?").join(", ");
+    try {
+      rows = db.all(`SELECT m.* FROM messages m
+        WHERE m.id IN (SELECT id FROM messages WHERE project = ? AND squad = ? UNION SELECT id FROM messages WHERE from_project = ? AND from_squad = ?)
+          AND m.to_role != 'operator' AND COALESCE(m.from_role, '') != 'operator'
+        ORDER BY m.sent_at DESC, m.id DESC LIMIT ${TEAM_MAIL_MAX + 1}`, o.project, o.topic, o.project, o.topic);
+      more = rows.length > TEAM_MAIL_MAX;
+      rows = rows.slice(0, TEAM_MAIL_MAX).reverse();
+      const ids = rows.map((r) => Number(r.id));
+      if (ids.length) {
+        for (const x of db.all(`SELECT reply_to AS id, MIN(sent_at) AS at FROM messages WHERE reply_to IN (${marks(ids)}) GROUP BY reply_to`, ...ids)) replied.set(Number(x.id), msgTime(x.at));
+        for (const r of rows) if (!replied.has(Number(r.id)) && r.replied_at != null) replied.set(Number(r.id), msgTime(r.replied_at));
+      }
+      const open = rows.filter((r) => r.needs_reply && !replied.has(Number(r.id))).map((r) => Number(r.id));
+      if (open.length) for (const x of db.all(`SELECT m.id, (SELECT an.sent_at FROM messages an WHERE an.id = ${ANSWERED_BY}) AS at FROM messages m WHERE m.id IN (${marks(open)})`, ...open)) if (x.at != null) replied.set(Number(x.id), msgTime(x.at));
+      const ask = rows.filter((r) => r.read_at == null || (r.needs_reply && !replied.has(Number(r.id)))).map((r) => Number(r.id));
+      if (ask.length) for (const x of db.all(`SELECT m.id, ${MSG_STATE} AS state FROM messages m WHERE m.id IN (${marks(ask)})`, ...ask)) state.set(Number(x.id), x.state == null ? null : String(x.state));
+    } catch { return { mail: [], more: false }; /* no messages table yet */ }
+    const norm = (v: string) => v.replace(/\s+/g, " ").trim();
+    const who = (role: unknown, suffix: unknown, project: unknown, squad: unknown) => ({
+      role: String(role ?? "unknown"), suffix: String(suffix ?? ""),
+      squad: squad && (squad !== o.topic || project !== o.project) ? String(squad) : null,
+    });
+    return { more, mail: rows.map((r) => {
+      const loop = r.from_role === "loop";
+      let body = redact(String(r.body ?? "")).replace(/^\[run mail ·[^\n]*(\n|$)/, "");
+      let subject = redact(String(r.subject ?? ""));
+      const head = norm(subject).replace(/(…|\.\.\.)$/, "");
+      if (!loop && head && norm(body).startsWith(head)) subject = "";
+      const cut = body.length > TEAM_MAIL_BODY;
+      if (cut) body = body.slice(0, TEAM_MAIL_BODY);
+      return {
+        id: Number(r.id), at: Number(r.sent_at), loop,
+        from: who(r.from_role, r.from_suffix, r.from_project, r.from_squad), to: who(r.to_role, r.to_suffix, r.project, r.squad),
+        read_at: msgTime(r.read_at), replied_at: replied.get(Number(r.id)) ?? null, state: state.get(Number(r.id)) ?? null,
+        subject, body, ...(cut ? { cut: true } : {}),
+      };
+    }) };
+  }, root);
 }
 
 // GET /api/chat: one member's recent turns (observed_chat, redacted and capped by the loop) and its last
 // 10 chat requests, newest last. U19: `screen` {tail, at, age_s} is the loop's newest screen read (redacted
 // by the loop): observed_workers.tail by worktree, the Studio's observed_terminals.tail by its adopted handle;
-// null when none. `mail`: what the member and the other agents wrote to each other (chatMail). Nothing else: no transcript, file or terminal is read here. null: no loop.db;
+// null when none. Nothing else: no transcript, file or terminal is read here. null: no loop.db;
 // {missing: true}: no such live member.
 export function chatJson(o: { project: string; topic: string; wt: string }, root = stateRoot()) {
   return withDb((db) => {
@@ -4373,7 +4371,7 @@ export function chatJson(o: { project: string; topic: string; wt: string }, root
       draft: draft || null,
       crew: chatCrew(db, o.project, o.topic),
       agent: (c?.agent as string | null) ?? (m.agent as string | null) ?? null, source: (c?.source as string | null) ?? null,
-      turns, mail: chatMail(db, m, o.project, o.topic, turns, c?.source), file_bytes, updated_at: c?.updated_at == null ? null : Number(c.updated_at),
+      turns, file_bytes, updated_at: c?.updated_at == null ? null : Number(c.updated_at),
       working: w?.gone_at == null && w?.state === "working",
       // Add to turn (message-delivery-status-mismatch U2): the member can take a live chat, by the loop's own rule.
       live_ok: liveRefusal(o.topic, m.agent ?? c?.agent, m.host) == null, sends, questions: chatQuestions(db, o.project, o.topic, o.wt),
