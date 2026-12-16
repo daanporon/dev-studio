@@ -1343,6 +1343,11 @@ something and a blue dot at its end when it wrote a reply you have not seen in t
 one click shows that member's chat without closing the panel; a phone shows the same tab row. What you
 typed for each member stays with it (per browser tab, kept across a switch, a close and a reload) until you send it.
 
+Under the newest message the member's robot stands for its state: working with **Working…** beside it, asleep when the
+member is idle (no words), looking up at its amber mark with the reason when it waits for you or is held, and crossed out with
+the reason when it is stuck or stopped unexpectedly. It hops once when the member's turn ends. A chat with no messages shows
+the same robot larger, above the empty text. Messages have no robot, and it stands still with reduced motion.
+
 **Switch squads inside the Chat panel.** The title reads `Chat · <squad> ▾` (in full screen on a wide window just
 `Chat · <squad>`, because the squad column does the switching), followed by `· <member>`
 only when the squad has one member and so no tab row: the squad is a

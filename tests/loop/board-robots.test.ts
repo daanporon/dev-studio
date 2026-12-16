@@ -78,3 +78,59 @@ test("an unknown role keeps today's dot", () => {
   expect(robotView(squad, { role: "constructor", state: "working" })).toBe("dot");
   expect(robotView(squad, m)).toBe("robot");
 });
+
+// robots-in-chat: the robot at the bottom of the chat: its state and words, and the one hop when a turn ends.
+const chatFrom = page.indexOf("const chatRobotFace = "), chatTo = page.indexOf("function ChatPanel(");
+const chatBot = (doc: { hidden: boolean }) => {
+  const states: any[] = [], refs: any[] = [], effects: { fn: () => any; deps: any[] }[] = [], ran: any[][] = []; let slot = 0, rslot = 0;
+  const useState = (init: any) => { const i = slot++; if (!(i in states)) states[i] = init; return [states[i], (v: any) => { states[i] = v; }]; };
+  const useRef = (init: any) => { const i = rslot++; return (refs[i] ??= { current: init }); };
+  const useEffect = (fn: () => any, deps: any[]) => { effects.push({ fn, deps }); };
+  const html = (strings: TemplateStringsArray, ...values: any[]) => ({ strings, values });
+  const { chatRobotFace, ChatRobot } = new Function("STOP_WHY", "pauseLabel", "html", "crewDotView", "useState", "useRef", "useEffect", "document",
+    `${page.slice(dotFrom, dotTo)}\n${page.slice(from, to)}\n${page.slice(chatFrom, chatTo)}\nreturn { chatRobotFace, ChatRobot };`)(
+    {}, (s: string) => (s === "paused" ? "Paused" : s), html, () => "dot", useState, useRef, useEffect,
+    { get hidden() { return doc.hidden; }, addEventListener() {}, removeEventListener() {} });
+  const render = (working: boolean) => {
+    slot = 0; rslot = 0; effects.length = 0;
+    const out = ChatRobot({ s: squad, m, working, asks: false, big: false });
+    effects.forEach((e, i) => { if (!ran[i] || e.deps.some((d, j) => d !== ran[i][j])) { ran[i] = e.deps; e.fn(); } });
+    return out;
+  };
+  return { chatRobotFace, render, hop: () => states[0] as boolean };
+};
+
+for (const [name, member, working, asks, face] of [
+  ["working", m, true, false, ["work", "Working\u2026"]],
+  ["idle", { ...m, state: "waiting" }, false, false, ["idle", ""]],
+  ["asking", { ...m, state: "waiting" }, false, true, ["need", "Waiting on you"]],
+  ["paused", { ...m, pause: { state: "paused" } }, false, false, ["need", "Paused"]],
+  ["broken", { ...m, state: "gone", broken: true }, true, false, ["broken", "Stopped unexpectedly"]],
+  ["gone", { ...m, state: "gone" }, false, false, ["stuck", "Gone: no live session"]],
+  ["unknown to the board", { role: "studio" }, false, false, ["idle", ""]],
+] as const) test(`the chat's robot for a ${name} member`, () => {
+  expect(chatBot({ hidden: false }).chatRobotFace(squad, member, working, asks)).toEqual([...face]);
+});
+
+test("the chat's robot does not hop on load", () => {
+  for (const working of [false, true]) {
+    const b = chatBot({ hidden: false });
+    b.render(working); b.render(working);
+    expect(b.hop()).toBe(false);
+  }
+});
+
+test("the chat's robot hops when a turn ends, and a new turn ends the hop", () => {
+  const b = chatBot({ hidden: false });
+  b.render(true); b.render(false);
+  expect(b.hop()).toBe(true);
+  b.render(true);
+  expect(b.hop()).toBe(false);
+});
+
+test("the chat's robot does not hop while the page is hidden", () => {
+  const doc = { hidden: false }, b = chatBot(doc);
+  b.render(true);
+  doc.hidden = true; b.render(false);
+  expect(b.hop()).toBe(false);
+});
