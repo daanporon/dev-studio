@@ -1644,6 +1644,60 @@ for (const size of [{ w: 375, h: 812 }, { w: 414, h: 896 }]) {
   need(sheet.shown && sheet.select === "text" && sheet.docW <= sheet.vw, "the Copy sheet did not open with selectable text");
   if (breaks.length === before) console.log(`ok   ${key}: keys ${m.keys.map((k: any) => k.w + "x" + k.h).join(" ")} box ${m.box.w}x${m.box.h}@${m.boxFont}px, keyboard: box bottom ${kb.box.b} of ${size.h - 300}, rows ${rows0} -> ${resized[resized.length - 1]?.rows}`);
 }
+// The terminal in the Home Screen app at 402x874, with made-up insets and visualViewport 62 px short as iOS 26.1 reports it: the box sits
+// above the home bar, the header below the status bar, at most one text row is left over, and the keyboard takes the home-bar room with it.
+if (mine("402/terminal-home-screen")) {
+  const key = "402/terminal-home-screen";
+  const ctx = await browser.newContext({ viewport: { width: 402, height: 874 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  await ctx.addInitScript(KB_STUB); await ctx.addInitScript(TERM_STUB); await ctx.addInitScript(STANDALONE_STUB);
+  const p = await ctx.newPage();
+  const cdp = await ctx.newCDPSession(p);
+  await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top: 47, bottom: 34 } });
+  for (const [re, file, type] of TERM_ROUTES) await p.route((u: URL) => u.hostname === "unpkg.com" && re.test(u.pathname), (r: any) => r.fulfill({ status: 200, contentType: type, body: readFileSync(file) }));
+  await p.route("**/api/terminal/status", (r: any) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ on: true, access: { ok: true, reason: "" }, session: true }) }));
+  await p.goto(url! + "terminal", { waitUntil: "networkidle" }); await p.waitForTimeout(800);
+  await p.evaluate(() => (window as any).__kb(innerHeight - 62));
+  const read = async () => {
+    await p.waitForTimeout(500);
+    return p.evaluate(() => {
+      const b = (s: string) => document.querySelector(s)!.getBoundingClientRect(), n = Math.round;
+      const rows = document.querySelector(".xterm-rows")!.children, row = rows[0].getBoundingClientRect().height;
+      return { w: innerWidth, h: innerHeight, title: n(b("#title").top), titleX: n(b("#title").left), closeR: n(b("#board-link").right), termX: n(b("#term").left), termR: n(b("#term").right),
+        keysX: n(b("#keys").left), box: n(b("#tbox").bottom), send: n(b("#tsend").bottom), sendR: n(b("#ttype").right),
+        gap: n(b("#phone").top - b(".xterm-screen").bottom), over: n(b(".xterm-screen").bottom - b("#phone").top), row: n(row), rows: rows.length };
+    });
+  };
+  const down: any = await read();
+  await p.screenshot({ path: join(OUT, "402-terminal-home-screen.png") });
+  await p.evaluate(() => (window as any).__kb(500));
+  const up: any = await read();
+  await p.evaluate(() => (window as any).__kb(innerHeight - 62));
+  const closed: any = await read();
+  // the room changes with no viewport event
+  await p.evaluate(() => { document.getElementById("hand")!.hidden = false; document.getElementById("hand-text")!.textContent = "one\ntwo\nthree"; });
+  const quiet: any = await read();
+  await p.evaluate(() => { document.getElementById("hand")!.hidden = true; });
+  await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { left: 47, right: 47, bottom: 21 } });
+  await p.setViewportSize({ width: 874, height: 402 });
+  await p.evaluate(() => (window as any).__kb(null));
+  const side: any = await read();
+  await p.screenshot({ path: join(OUT, "402-terminal-home-screen-landscape.png") });
+  await ctx.close();
+  const before = breaks.length;
+  const need = (ok: boolean, why: string) => { if (!ok) breaks.push(`${key}: ${why} ${JSON.stringify({ down, up, closed, quiet, side })}`); };
+  const fits = (m: any) => m.over <= 0 && m.gap <= m.row + 6;
+  need(down.title >= 47, "the header is under the status bar");
+  need(down.box <= 874 - 34 && down.send <= 874 - 34, "keyboard down, the type box or Send is under the home bar");
+  need(down.box >= 874 - 34 - 8, "keyboard down, the page stops short of the bottom");
+  need(up.box <= 500 && up.box >= 500 - 8, "keyboard up, the type box does not sit right on the keyboard");
+  need(closed.box === down.box && closed.rows === down.rows, "after the keyboard closed the page or the fit did not come back");
+  need(quiet.rows < closed.rows, "the terminal was not refitted when its room changed without a viewport event");
+  need([down, up, closed, quiet, side].every(fits), "more than one text row is left over between the terminal and the keys, or they overlap");
+  need(side.titleX >= 47 && side.termX >= 47 && side.keysX >= 47, "landscape, something is under the left inset");
+  need(side.closeR <= 874 - 47 && side.termR <= 874 - 47 && side.sendR <= 874 - 47, "landscape, something is under the right inset");
+  need(side.box <= 402 - 21, "landscape, the type box is under the home bar");
+  if (breaks.length === before) console.log(`ok   ${key}: ${JSON.stringify({ down, up, closed, quiet, side })}`);
+}
 if (mine("1280/terminal-laptop")) {
   const key = "1280/terminal-laptop";
   const { ctx, p } = await termPage({ w: 1280, h: 800 }, false);
