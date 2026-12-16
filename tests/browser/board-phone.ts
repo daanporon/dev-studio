@@ -277,6 +277,7 @@ const openTeam: Open = async (p, base) => {
   });
   for (const b of bad) console.log("  chat-team: " + b);
   return !bad.length;
+};
 // robots-in-chat: the shown member's robot, working or asleep (smaller on a phone), at the bottom of the chat area, outside the scroller
 // and above the divider: in a short chat, a long one at its end or read back, and with the keyboard open. The text ends above it, in a
 // fade the last message stays clear of. Larger and inside the talk in an empty chat; no robot beside a message.
