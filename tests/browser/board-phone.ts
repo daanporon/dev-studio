@@ -427,6 +427,39 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
     if (broken.length) console.log("accounts: broken over lines: " + broken.join(" | "));
     return n >= 6 && !broken.length;
   } },
+  // Every kind of account at once, given disabled first: one table, and on a phone one compact card each. An ordinary
+  // card is at most 180 px tall, its button is on the name's line and its two usage bars sit side by side.
+  { name: "settings-accounts-mixed", strict: true, open: async (p, base) => {
+    await p.route("**/board.json*", async (r: any) => {
+      const res = await r.fetch().catch(() => null), j = res && await res.json().catch(() => null);
+      if (!j) return;
+      const now = Math.floor(Date.now() / 1000);
+      const acct = (account: string, more: object) => ({ agent: "claude", account, label: account + "@example.com", tag: "ds only", plan: "Max", disabled: false, session_pct: 20, weekly_pct: 2,
+        session_reset: now + 3 * 3600, weekly_reset: now + 5 * 86400, users: [], hosts: ["main", "side-mac"], resets: { state: "reported", count: 1, first_use_by: now + 80 * 86400, grants: [] }, ...more });
+      j.accounts = [acct("off", { disabled: true }), acct("fine", { default: true }), acct("broke", { credits: { notice: "balance too low", link: "https://example.test/billing" } }),
+        acct("ended", { login: true }), acct("weekly", { limits: { state: "reported", limits: [] }, session_pct: null })];
+      await r.fulfill({ response: res, json: j }).catch(() => {});
+    });
+    await p.reload({ waitUntil: "networkidle" });
+    if (!(await openSection("Accounts")(p))) return false;
+    if (base) return true;   // the base page has two tables and no cards
+    await p.waitForTimeout(500);
+    const bad = await p.evaluate(() => {
+      const bad: string[] = [], lists = document.querySelectorAll("#settings .acct-list"), rows = [...document.querySelectorAll("#settings .acct-list .trow:not(.thead)")];
+      if (lists.length !== 1 || rows.length !== 5) bad.push(lists.length + " tables, " + rows.length + " rows");
+      if (innerWidth > 600) return bad;
+      for (const row of rows.filter((x) => /(fine|off|weekly)@/.test(x.textContent!))) {
+        const at = (q: string) => row.querySelector(q)!.getBoundingClientRect(), who = row.querySelector(".t")!.textContent, h = row.getBoundingClientRect().height;
+        const name = at("[data-l=Account] .t"), btn = at(".mbtns .abtn"), five = at('[data-l="5-hour"]'), seven = at('[data-l="7-day"]');
+        if (innerWidth === 375 && h > 180) bad.push(who + " is " + Math.round(h) + " px tall");
+        if (Math.abs(btn.top - name.top) > 12 || btn.left < name.left) bad.push(who + ": the button is not on the name's line");
+        if (Math.abs(five.top - seven.top) > 2 || seven.left < five.right) bad.push(who + ": the usage bars are not side by side");
+      }
+      return bad;
+    });
+    if (bad.length) console.log("accounts mixed: " + bad.join(" | "));
+    return !bad.length;
+  } },
   // Hosts.
   // A host's logins take the card's whole width, so no login breaks in the middle of a word.
   { name: "settings-hosts", strict: true, open: async (p) => {
