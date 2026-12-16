@@ -239,6 +239,41 @@ const openNoTurn: Open = async (p) => {
   });
   return openChat(p);
 };
+// robots-in-chat: the shown member's robot under the talk, working or asleep, and larger in an empty chat; no robot beside a message.
+const openBot = (kind: "work" | "idle" | "empty"): Open => async (p, base) => {
+  await p.route("**/board.json*", async (r: any) => {
+    const res = await r.fetch(), j = await res.json();
+    for (const s of j.squads || []) { if (s.lead) s.lead.verdict = null; for (const m of s.members || []) { m.state = kind === "work" ? "working" : "waiting"; m.terminals = 1; for (const k of ["broken", "limited", "pause", "stop_checkpoint"]) delete m[k]; } }
+    await r.fulfill({ response: res, json: j });
+  });
+  await p.route("**/api/chat?*", async (r: any) => {
+    const res = await r.fetch(), j = await res.json(), at = Math.floor(Date.now() / 1000);
+    Object.assign(j, { source: "transcript", working: kind === "work", sends: [], questions: [], screen: null, turns: kind === "empty" ? [] : [0, 1, 2, 3, 4].map((i) => ({ role: "assistant", text: "a reply, number " + i, at: at - 60 + i })) });
+    await r.fulfill({ response: res, json: j });
+  });
+  await p.reload({ waitUntil: "networkidle" });
+  if (!(await openChat(p))) return false;
+  if (base) return true;
+  await p.waitForTimeout(3500);
+  const bad: string[] = await p.evaluate((kind: string) => {
+    const bad: string[] = [], bots = [...document.querySelectorAll(".chat-log .chat-bot")], b = bots[0];
+    if (bots.length !== 1) return ["robots under the talk: " + bots.length];
+    if (document.querySelectorAll(".chat-log .chat-turn .robot").length) bad.push("a message has a robot");
+    const box = b.getBoundingClientRect(), bot = b.querySelector(".robot")!.getBoundingClientRect(), say = b.querySelector(".chat-botsay");
+    const want = kind === "empty" ? [72, 100] : [40, 44];
+    if (Math.round(bot.width) !== want[0]) bad.push("the robot is " + Math.round(bot.width) + " px, not " + want[0]);
+    if (Math.round(box.height) !== want[1]) bad.push("its row is " + Math.round(box.height) + " px, not " + want[1]);
+    if (b.querySelector(".robot")!.getAttribute("aria-hidden") !== "true") bad.push("the robot is not aria-hidden");
+    if (kind === "work" && (!say || say.textContent !== "Working…")) bad.push("no Working… beside the robot: " + (say && say.textContent));
+    if (kind === "idle" && say) bad.push("an idle chat says " + say.textContent);
+    if (b.getAttribute("data-state") !== (kind === "work" ? "work" : "idle")) bad.push("state " + b.getAttribute("data-state"));
+    const next = b.nextElementSibling;
+    if (kind === "empty" ? !(next && next.matches(".empty")) : !!next) bad.push(kind === "empty" ? "the robot is not above the empty text" : "the robot is not last in the talk");
+    return bad;
+  }, kind);
+  for (const x of bad) console.log(`  chat-bot-${kind}: ${x}`);
+  return !bad.length;
+};
 // The long card at its open size, then ⤢: the body scrolls on its own, ✕ and Send stay on screen, and ⤢ fills the panel.
 const LONG_CARD = `(() => { const q = (s) => document.querySelector(".chat " + s) || document.querySelector(".mbox.chat" + s), bad = [];
   const box = document.querySelector(".mbox.chat"), body = box.querySelector(".chat-dbody"), dock = box.querySelector(".chat-dock"), wrap = box.querySelector(".chat-wrap");
@@ -467,6 +502,9 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   { name: "question", strict: true, open: (p) => click(p, ".qrow, .qnote") },
   { name: "chat", strict: true, open: async (p) => (await click(p, ".qrow, .qnote")) && (await click(p, ".modal .chat-btn")) },
   { name: "chat-working", strict: true, chat: "working", open: openChat },
+  { name: "chat-bot-working", strict: true, open: openBot("work") },
+  { name: "chat-bot-idle", strict: true, open: openBot("idle") },
+  { name: "chat-bot-empty", strict: true, open: openBot("empty") },
   // The role robots: one in every member tab, and a row of them per squad in the squad menu, which is left open for the layout checks.
   { name: "chat-robots", strict: true, open: async (p, base) => {
     if (!(await openChat(p))) return false;
