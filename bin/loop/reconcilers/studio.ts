@@ -31,7 +31,7 @@ import { ROOT, type Row, type Store } from "../core/store.ts";
 import { quote } from "../pause/pause.ts";
 import { wake } from "../pause/wake.ts";
 import { BACKEND_WANTED, MOVE, RESTART_APPROVED, restartEpisode, restartTry, restartWish, START_CARD, START_CARD_TITLE, START_LATER, START_STUDIO, START_WANTED, STUDIO_SQUAD, studioFolder, studioFolderThere, studioMoving,
-  studioReady, studioView, type BackendTarget, type StartPick, type StudioView } from "../squad/studio.ts";
+  studioReady, studioUnlisted, studioView, type BackendTarget, type StartPick, type StudioView } from "../squad/studio.ts";
 import { openRemoval } from "../squad/project-removal.ts";
 import { alertAction } from "./alerts.ts";
 import { projectRulesFiles, rulesList } from "../../lib/project-rules.ts";
@@ -82,12 +82,12 @@ export function adoptCard(ctx: TickCtx): Action[] {
 export const START_WAIT_S = 120;
 const DOWN = "studio-down";
 
-function studioDown(store: Store, project: string, v: StudioView): boolean {
+function studioDown(store: Store, project: string, v: StudioView, now: number): boolean {
   if (v.candidates.length > 0) return false;
   // A live worker with terminals we cannot tell apart is adoptCard's "Studio terminal not adopted"; one with no
   // terminals at all (an Orca leftover row after a reboot) is down.
   if (v.terms.length > 0 && store.db.query("SELECT 1 FROM observed_workers WHERE project = ? AND wt = ? AND gone_at IS NULL").get(project, v.wt)) return false;
-  if (studioMoving(store, project)) return false;
+  if (studioMoving(store, project, now)) return false;
   return openRemoval(store, project) == null;
 }
 
@@ -111,7 +111,7 @@ export function startCard(ctx: TickCtx): Action[] {
   const standing = typeof sent?.episode_key === "string" && done?.episode_key !== `cleared@${sent.episode_key}`;
   const clear = (): Action[] => [{ project, squad: null, member: v?.wt ?? null, subject: START_CARD, kind: "alert-clear", episode: `cleared@${sent!.episode_key}`,
     payload: { target: "project", prefix: `sweep-${START_CARD}-` } }];
-  if (!v || !studioDown(store, project, v)) {
+  if (!v || !studioDown(store, project, v, now)) {
     if (open) store.upsert("episodes", dk, { ended_at: now, state: "up", observed_at: now });
     // Only a Studio that runs again clears the card: a start in flight leaves it to its own answer.
     return !standing || (v && v.candidates.length === 0) ? [] : clear();
@@ -227,6 +227,9 @@ export function startStudio(ctx: TickCtx): Action[] {
   if (!w || w.ended_at != null) return [];
   const claim = store.get("episodes", { project, subject: MOVE, kind: "action:studio-move" });
   if (claim && claim.ended_at == null && ["pending", "acted", "running"].includes(String(claim.state))) return [];
+  // A move's new terminal no listing has seen yet: the wish waits for that listing, which adopts it (the wish then
+  // ends as running) or releases it (the start then runs). Starting now could open a second Studio.
+  if (studioUnlisted(store, project, now)) return [];
   const v = studioView(store, project);
   if (!v) return [];
   const episode = String(w.episode_key ?? `start@${w.started_at}`);

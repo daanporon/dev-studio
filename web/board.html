@@ -6796,7 +6796,7 @@ function ActionMenu({ label, title, cls, glyph = "⋯", wrapCls, refocus = () =>
     if (r.bottom < 0 || r.top > vh) { close(false); return; }
     const right = Math.max(8, vw - r.right), h = el.offsetHeight;
     const up = r.bottom + 4 + h > vh - 8 && r.top - 4 - h >= 8;
-    const flip = r.right - 8 < el.offsetWidth, left = Math.max(8, r.left);   // no room left of the button: open rightwards
+    const flip = r.right - 8 < el.offsetWidth, left = Math.max(8, Math.min(r.left, vw - 8 - el.offsetWidth));   // no room left of the button: open rightwards, kept inside the screen (.amenu's min-width beats a smaller max-width)
     const next = { top: up ? r.top - 4 - h : Math.max(8, Math.min(r.bottom + 4, vh - 8 - h)), ...(flip ? { left, maxWidth: vw - left - 8 } : { right, maxWidth: vw - right - 8 }) };
     setPos((p) => (p && p.top === next.top && p.left === next.left && p.right === next.right && p.maxWidth === next.maxWidth ? p : next));
   };

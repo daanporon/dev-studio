@@ -80,7 +80,7 @@ import { FEEDBACK_OPEN_STATES } from "../loop/core/kinds.ts";
 import { reviewOn, reviewState } from "../loop/squad/self-review.ts";
 import { SCHEDULE_EVENT as REVIEW_SCHEDULE_EVENT, settings as reviewSettings } from "../loop/reconcilers/self-review.ts";
 import { DEFAULT_BACKEND, PROVIDER_SETTINGS, defaultProvider, isBackend } from "../backend/registry.ts";
-import { restartClaimed, restartWish, studioBackend, studioLive } from "../loop/squad/studio.ts";
+import { restartClaimed, restartWish, studioBackend, studioLive, studioUnlisted } from "../loop/squad/studio.ts";
 import { hostKeys, hostLine, hostOverride, hostWord, isHostKey, SELF } from "../lib/host-settings.ts";
 import { hostSample as placeSample, hostSeats, seatMemberIds, seatsUsed, sideBrake, sideValue } from "../loop/capacity/place.ts";
 import { SIDE_DEFAULTS } from "../loop/settings/host-settings.ts";
@@ -2132,8 +2132,16 @@ function studioOf(db: Db, label: string, accts: any[]) {
 // (Restart now, Cancel restart): `waiting` while an idle one waits with no move on it, null when none is open.
 function restartOf(db: Db, label: string) {
   const w = restartWish(db.s, label);
-  if (!w) return null;
+  if (!w) return restartUnlisted(db, label) ? { mode: "now", waiting: false } : null;
   return { mode: w.mode, waiting: w.mode === "idle" && !restartClaimed(db.s, label, w) };
+}
+
+// A restart's move ends its wish when it records the new terminal: until a listing has seen that terminal, the chat
+// keeps saying Restarting….
+function restartUnlisted(db: Db, label: string): boolean {
+  if (!studioUnlisted(db.s, label)) return false;
+  const e = db.one("SELECT payload FROM events WHERE kind = 'studio_moved' AND project = ? ORDER BY id DESC LIMIT 1", label);
+  try { return JSON.parse(String(e?.payload ?? "{}")).why === "restart"; } catch { return false; }
 }
 
 // The live roles on each account card (a real account first, else the configured one). On a
