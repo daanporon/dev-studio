@@ -678,6 +678,7 @@ describe("Studio menu U2: Restart Studio from the board, now or when idle", () =
     await r.tick(T + 60);
     expect(r.orca.of("terminal-close")).toHaveLength(0);
     expect(r.orca.of("studio-start")).toHaveLength(0);
+    expect(s.get("episodes", { project: "fx", subject: MOVE, kind: "studio:move" })).toBeNull();
     expect(approval(s)!.ended_at).toBeNull();
     prompt(s);
     await r.tick(T + 120);
