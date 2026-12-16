@@ -5535,7 +5535,7 @@ function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen
       }
       if (e.key === "ArrowRight") go(1); else if (e.key === "ArrowLeft") go(-1);
       else if (/^[1-9]$/.test(e.key) && n && !termOnly && !checking && n.choices[+e.key - 1]) set(n.choices[+e.key - 1].label);
-      else if (e.key === "Enter" && n && !termOnly && n.id && !ownActs && !sentQ.has(akey(n))) { if (studioCard && n.choices.length === 0) send(markAct ? markAct.answer : ""); else if (val.trim() || one !== null) send(); }
+      else if (e.key === "Enter" && n && !termOnly && n.id && !ownActs && !sentQ.has(akey(n))) { if (studioCard && n.choices.length === 0) { if (!acts.some((a) => a.key === "act")) send(markAct ? markAct.answer : ""); } else if (val.trim() || one !== null) send(); }
     };
     window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey);
   });

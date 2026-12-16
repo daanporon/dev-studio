@@ -91,13 +91,16 @@ test("the card shows the advice line with a closed Details, a cut path copies wh
 
 test("an alert with an action shows it first, then Show squad, then Dismiss, with one amber button in the window", async () => {
   const act = { action: "restart", label: "Restart", topic: "one" };
-  const { r, w, doc, wait, click, texts } = await rig([item({ act, card_squad: "one" })]);
+  const { r, w, doc, posts, wait, click, texts } = await rig([item({ act, card_squad: "one" })]);
   try {
     expect(texts(".qnote button.btn")).toEqual(["Restart", "Show squad", "Dismiss"]);
     click(doc.querySelector(".qnote")); await wait();
     const foot = [...doc.querySelectorAll(".modal .qfoot button")].filter((b: any) => !/[←→]/.test(b.textContent)) as any[];
     expect(foot.map((b) => b.textContent)).toEqual(["Restart", "Show squad", "Dismiss"]);
     expect(foot.filter((b) => /\bpri\b/.test(b.className)).map((b) => b.textContent)).toEqual(["Restart"]);
+    // Enter never dismisses a card whose main button is its action
+    doc.body.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Enter", bubbles: true })); await wait();
+    expect(posts).toEqual([]);
     expect(r.errors).toEqual([]);
   } finally { await w.happyDOM.close(); }
 });

@@ -1799,7 +1799,6 @@ render "$LBL" --json > "$TMP/disk.json"
 jt "disk U3: the Needs-you card carries the title"        "$TMP/disk.json" '.studio_alerts | map(select(.text | startswith("Disk / low: 150 GB free (15%)"))) | length == 1'
 jt "disk U3: the card names Docker build cache first"     "$TMP/disk.json" '.studio_alerts[] | select(.text | startswith("Disk /")) | .text | test("1\\. Docker build cache: 500 GB")'
 jt "disk alert: its Needs-you row carries the parts"   "$TMP/disk.json" '.needs_you[] | select(.id=="sweep-disk-pressure./-1") | .alert | (.items[0] | startswith("Docker build cache: 500 GB")) and (.lead | startswith("What to do:"))'
-jt "disk alert: its Needs-you row carries the parts"   "$TMP/disk.json" '.needs_you[] | select(.id=="sweep-disk-pressure./-1") | .alert | (.items[0] | startswith("Docker build cache: 500 GB")) and (.lead | startswith("What to do:"))'
 jt "disk U3: board.json lists the spell and its consumers" "$TMP/disk.json" '.disk | length == 1 and .[0].path == "/" and .[0].free_pct == 15 and (.[0].consumers[0] | startswith("Docker build cache: 500 GB"))'
 has "disk U3: the text board's DISK line" "$(render "$LBL")" "DISK  ⚠ Disk / low: 150 GB free (15%) — Docker build cache: 500 GB (480 GB reclaimable)"
 dbw "UPDATE episodes SET ended_at = $DNOW, state = 'closed' WHERE kind = 'disk-pressure'"
