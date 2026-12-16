@@ -1272,9 +1272,13 @@ function accountAdds(db: Db, now = NOW()) {
     // A relogin's `name` is the account's id: the block shows the label the operator knows it by.
     const relogin = p.relogin === true;
     let label: string | null = null;
-    try { if (relogin) label = text(res.label) ?? accountLabel(db.s, String(p.agent), String(p.name)); } catch { /* an older loop.db: the id */ }
+    const account = text(p.account);
+    try {
+      if (relogin) label = text(res.label) ?? accountLabel(db.s, String(p.agent), String(p.name));
+      else if (account) label = accountLabel(db.s, String(p.agent), account);
+    } catch { /* an older loop.db: the id */ }
     return [{
-      id: Number(q.id), agent: String(p.agent ?? ""), name: String(p.name ?? ""), relogin, label, project: text(q.project), state, queued,
+      id: Number(q.id), agent: String(p.agent ?? ""), name: String(p.name ?? ""), account, relogin, label, project: text(q.project), state, queued,
       flow: findKind(String(p.agent))?.login?.flow ?? null, host: text(p.host),
       url: open ? text(res.url) : null, device_code: open ? text(res.device_code) : null,
       why: open ? text(res.why) : null, line: open ? text(res.line) : null, text: text(res.text), error: text(res.error),
@@ -1415,7 +1419,7 @@ function hostLogins(db: Db, host: string, now: number) {
 // Which rows the strip shows, set once accountUsers has run: enabled rows of one login are one row (the
 // default, then an Orca-listed one, then the oldest; it takes the others' roles), and a disabled row stays
 // only while a role still runs on it. `merged_into` names the row an enabled twin is shown in.
-function stripRows(accts: any[]) {
+function stripMerge(accts: any[]) {
   const reps = new Map<string, any>();
   const first = [...accts].filter((a) => !a.disabled && a.login_id)
     .sort((a, b) => Number(a.folder_missing) - Number(b.folder_missing) || Number(b.is_default) - Number(a.is_default) || Number(b.orca_listed) - Number(a.orca_listed) || a.seq - b.seq);
@@ -1429,10 +1433,46 @@ function stripRows(accts: any[]) {
       a.users = []; a.users_count = 0; a.users_other = 0;
     }
   }
+}
+function stripRows(accts: any[]) {
   for (const a of accts) {
     a.strip = !a.merged_into && (!a.disabled || a.users_count + a.users_other > 0);
     delete a.login_id; delete a.seq; // the page gets the first 8 characters only (login_short)
   }
+}
+
+// The accepted side hosts each row offers `Log in on <host>` for, set on the rows as `login_hosts` before stripRows
+// takes their login ids away: a kind a side host can start and that holds several logins, a known login, a row not
+// shown inside another, and no login of it on that host (a folder linked to any row of the login, or one scanned there).
+function loginHosts(db: Db, accts: any[]) {
+  const hosts = addHosts(db);
+  if (!hosts.length) { for (const a of accts) a.login_hosts = []; return; }
+  const held = db.all("SELECT agent, account, host FROM account_folders WHERE host != 'local' AND dir IS NOT NULL") as any[];
+  const scan = sideScan(db).filter((f) => f.logged_in && f.login_id);
+  for (const a of accts) {
+    const kind = findKind(a.agent);
+    if (!kind?.multi || !kind.login || !kind.side || !a.login_id || a.merged_into) { a.login_hosts = []; continue; }
+    const same = new Set(accts.filter((b) => b.agent === a.agent && b.login_id === a.login_id).map((b) => b.account));
+    const has = new Set<string>([
+      ...held.filter((h) => h.agent === a.agent && same.has(h.account)).map((h) => String(h.host)),
+      ...scan.filter((f) => f.agent === a.agent && f.login_id === a.login_id).map((f) => f.host),
+    ]);
+    // A twin row's side folder is this login's too: the row that shows the login lists its host.
+    a.hosts = [...a.hosts, ...[...has].filter((h) => !a.hosts.includes(h) && hosts.some((x) => x.name === h)).sort()];
+    a.login_hosts = hosts.filter((h) => !has.has(h.name));
+  }
+}
+
+/** The side hosts the board offers to log `agent:account` in on: the list its row shows, for the server's check. */
+export function loginOffer(agent: string, account: string, root = stateRoot()): { name: string; online: boolean }[] {
+  const s = openReadOnly(root);
+  try {
+    const db = new Db(s), accts = accounts(db).accounts;
+    for (const a of accts) Object.assign(a, { users: [], users_count: 0, users_other: 0 });
+    stripMerge(accts);
+    loginHosts(db, accts);
+    return accts.find((a) => a.agent === agent && a.account === account)?.login_hosts ?? [];
+  } finally { s.close(); }
 }
 
 // One entry per (agent, account); [] when there are none (the board then shows no strip).
@@ -2636,6 +2676,8 @@ function fromDb(db: Db, label: string, topic: string, liveRoot = false) {
     try { return squad(db, l, t, st, live, toks, accts); } catch { return broken(l, t); }
   }).sort(compareSquads);
   accountUsers(db, accts, label, squads);
+  stripMerge(accts);
+  loginHosts(db, accts);
   stripRows(accts);
   const labels = label ? [label] : db.all("SELECT label FROM projects UNION SELECT project AS label FROM squads ORDER BY label").map((r) => String(r.label)).filter((l) => !(liveRoot && !label && isTestProject(l)));
   return { ...board(db, label, labels, squads, accts, live), account_folders: folderOnly, account_adds: accountAdds(db), account_kinds: addKinds(), account_hosts: addHosts(db), project_controls: !topic };

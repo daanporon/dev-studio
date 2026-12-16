@@ -43,7 +43,7 @@ import { finishRequest, requestActions, type Exec, type Fulfiller, type Result }
 import { payloadOf } from "../core/kinds.ts";
 import type { Action } from "../core/plugins.ts";
 import type { Row } from "../core/store.ts";
-import { addAccount, loginOwner, reloginTarget } from "../capacity/accounts.ts";
+import { loginTarget, addAccount, loginOwner, reloginTarget } from "../capacity/accounts.ts";
 import { clearLogin, loginHold } from "../capacity/login.ts";
 import { refreshAccounts } from "./account-reset.ts";
 import { onSide, sideBackend, studioContract } from "../squad/backend.ts";
@@ -184,6 +184,18 @@ export function accountAdd(opts: { terminals?: Terminals; refresh?: (root: strin
       // id gets the folder through U18's sync, and any other is named for the operator to add on main.
       const finish = async (folder: string, loginId = kind.loginId(folder, false, env)) => {
         if (host) {
+          // A login pressed from an account's row (p.account) must be that account's login. Login ids are compared,
+          // not account ids: two rows can share a login. A wrong one is not undone: the folder stays logged in there.
+          if (p.account) {
+            const t = loginTarget(x.store, kind.agent, p.account, env);
+            if (!loginId) return fail(`cannot tell which login this is, so not known to be ${t.label}'s: the folder on ${host} is logged in, and links by itself if main has that account`);
+            if (loginId !== t.loginId) {
+              const other = loginOwner(x.store, kind.agent, loginId, env);
+              return fail(other
+                ? `that was ${other}'s login, not ${t.label}'s; sign in as ${t.label} (the login on ${host} stays and links to ${other} by itself)`
+                : `that was not ${t.label}'s login; sign in as ${t.label} (the login on ${host} stays, and links by itself if main gets that account)`);
+            }
+          }
           const there = loginId ? x.store.db.query("SELECT account, label FROM accounts WHERE agent = ? AND login_id = ? AND removed_at IS NULL ORDER BY account LIMIT 1").get(kind.agent, loginId) as Row | null : null;
           const label = there ? String(there.label ?? there.account) : null;
           return end(true, there
@@ -217,6 +229,7 @@ export function accountAdd(opts: { terminals?: Terminals; refresh?: (root: strin
         : why ? `login not finished (${why}); the folder stays: ${folder}` : `${NOT_FINISHED}: ${folder}`;
       const tab = relogin ? "ds-account-login" : "ds-account-add";
 
+      if (p.account && (!p.host || relogin || p.dir)) return fail("an account is named only for a login on a side host: give host, and leave out relogin and dir");
       if (!rec.state && relogin) {
         if (p.host || p.dir) return fail("a login again is made on main, in a scratch folder: leave out --host and --dir");
         const t = reloginTarget(x.store, kind.agent, p.name, env);

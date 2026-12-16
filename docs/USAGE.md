@@ -337,6 +337,9 @@ bin/ds join <main-host>[:<port>] [--name <name>] [--repo <git-url>]... [--new-ma
   uses TLS).
 - **`--name`** is the name main knows this host by (default: the machine's short name). `<port>` defaults to 7790.
 
+**Accounts:** a side host starts work only on an account that has a login there. Log one in from its row in
+**Settings → Accounts** with **Log in on <host>** ([Accounts](#accounts)).
+
 **On the board,** once a side host is accepted, the Machine panel has one section per host: `main` first, then the
 side hosts in name order. Each is one line that opens its own utilization card, tiles and Top by
 RAM | CPU table, from the figures that host reported. A side host with no fresh sample (older than three sampling
@@ -1687,6 +1690,15 @@ used (a removed one too) are refused. An add that is not logged in within 30 min
   or `HOME` would move other tools' settings with it. Log in with Muse itself.
 
 On the board, **Add account** asks for the agent, a name and an optional existing folder.
+
+**Log an account in on a side host.** With an accepted [side host](#join-a-side-host), a Claude account that has no
+login there shows **Log in on <host>** in the **Hosts** column of **Settings → Accounts** (several such hosts:
+**Log in on…**, which lists them). Press it, open the link, sign in as that account and paste the code: there is no
+name to type. The button reads **logging in…** until it ends, then **logged in, updating…** until the host's folders
+are read again, and the row then lists the host. A host whose link is down has its button disabled and says
+`<host> is offline`. Signing in as another account ends the login as failed and names that account when main lists
+it; the login stays on the side host and links to that account's row by itself. Logins are per host and never
+copied, so each host takes its own login. A login of an account main does not know yet is made with **Add account**.
 
 **Log an account in again.** When an account's login ends, its **login ended** card points here.
 On the board, press **Log in again** on its row: in the Accounts section (the full-screen chat's account panel
