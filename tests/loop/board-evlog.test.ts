@@ -73,7 +73,7 @@ test("squad-priority U4: the squad row's ⋯ menu holds Pause, Events, Focus, th
   expect(detail).not.toContain("PauseControls");
   expect(detail).not.toContain("<${SquadMenu}");
   expect(detail).not.toContain("dbar-danger");
-  expect(page).toMatch(/\.flow-col\.empty>\*\{opacity:\.45\}/);
+  expect(page).toMatch(/\.flow-col\.empty>\*\{color:var\(--dim\)\}/);
 });
 
 const day: (at: number, now?: number) => string = new Function(`${page.slice(page.indexOf("function evDay("), page.indexOf("// `Sun 15 Nov 18:02"))} return evDay;`)();
