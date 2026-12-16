@@ -81,5 +81,84 @@ t='he said "ship it" | then '"'"'stop'"'"''
 "$J" "$LBL" mt thinker add decision "$t" 'a|b "c"' >/dev/null
 has "quotes and pipes survive" "$("$J" "$LBL" mt thinker briefing)" "[decision] $t — a|b \"c\""
 
+# A briefing over 4,000 bytes leaves out the oldest decisions first and says how to print them.
+pad="$(printf 'p%.0s' $(seq 1 200))"
+"$J" "$LBL" mt big add keep "keep-one $pad" "w" >/dev/null
+"$J" "$LBL" mt big add keep "checkpoint stop-1: next run the check" "w" >/dev/null
+for i in $(seq 101 130); do "$J" "$LBL" mt big add decision "dec-$i $pad" "w" >/dev/null; done
+b="$("$J" "$LBL" mt big briefing)"
+eq "under 4,000 bytes" "$(( $(printf '%s\n' "$b" | wc -c) < 4000 ))" "1"
+has "the keep stays" "$b" "keep-one "
+has "the newest decision stays" "$b" "dec-130 "
+has "the checkpoint closes it" "$(tail -1 <<<"$b")" "newest checkpoint"
+eq "the oldest decision is left out" "$(grep -c 'dec-101 ' <<<"$b" || true)" "0"
+shown="$(grep -c ' dec-' <<<"$b")"
+has "it says how many it left out" "$b" "oldest first: $((30 - shown)) decision(s)"
+has "and the command" "$b" "journal.sh $LBL mt big rest"
+
+# Keeps that alone pass the limit: the newest that fit, and the command that prints every other one.
+for i in $(seq 101 140); do "$J" "$LBL" mt keeps add keep "k-$i $pad" "w" >/dev/null; done
+"$J" "$LBL" mt keeps add decision "lonely decision" "w" >/dev/null
+b="$("$J" "$LBL" mt keeps briefing)"
+eq "keeps briefing under 4,000 bytes" "$(( $(printf '%s\n' "$b" | wc -c) < 4000 ))" "1"
+has "newest keep shown" "$b" "k-140 "
+eq "oldest keep left out" "$(grep -c 'k-101 ' <<<"$b" || true)" "0"
+has "it says to read them" "$b" "read the keeps before you go on"
+parts="$(grep -o 'so on up to --part [0-9]*' <<<"$b" | grep -o '[0-9]*$')"
+cmd="$(grep -o '`[^`]* rest --part 1`' <<<"$b" | tr -d '`')"
+has "the command for the rest is printed" "$cmd" "journal.sh $LBL mt keeps rest --part 1"
+rest=""
+for p in $(seq 1 "$parts"); do
+  out="$(bash -c "${cmd% 1} $p")"; eq "rest part $p under 4,000 bytes" "$(( $(printf '%s\n' "$out" | wc -c) < 4000 ))" "1"
+  rest="$rest$out"$'\n'
+done
+eq "shown and rest hold every keep once" "$(printf '%s\n%s' "$b" "$rest" | grep -o ' k-[0-9]* ' | sort | uniq -c | awk '$1==1' | wc -l | tr -d ' ')" "40"
+has "the decision is with the rest" "$rest" "lonely decision"
+
+# Answered questions and a very long checkpoint still show, shortened, under the limit.
+"$J" "$LBL" mt long add keep "checkpoint stop-2: $pad$pad$pad$pad$pad$pad$pad$pad$pad$pad$pad$pad$pad$pad$pad$pad$pad$pad$pad$pad$pad" "w" >/dev/null
+b="$("$J" "$LBL" mt long briefing)"
+eq "a huge checkpoint still fits" "$(( $(printf '%s\n' "$b" | wc -c) < 4000 ))" "1"
+has "and shows" "$(tail -1 <<<"$b")" "newest checkpoint (continue from its next step): "
+has "its full line is in the rest" "$("$J" "$LBL" mt long rest --part 1)" "checkpoint stop-2"
+
+# A long checkpoint behind short entries hides none of them.
+for i in 1 2 3 4 5; do "$J" "$LBL" mt cp add keep "short-$i" "w" >/dev/null; done
+"$J" "$LBL" mt cp add decision "short-dec" "w" >/dev/null
+"$J" "$LBL" mt cp add keep "checkpoint stop-3: $pad$pad$pad$pad$pad$pad$pad$pad$pad$pad$pad$pad" "w" >/dev/null
+b="$("$J" "$LBL" mt cp briefing)"
+eq "every short keep shows" "$(grep -c ' short-[1-5] ' <<<"$b")" "5"
+has "and the decision" "$b" "short-dec"
+# The same for one oversized keep that is no checkpoint.
+"$J" "$LBL" mt fat add keep "small-keep" "w" >/dev/null
+"$J" "$LBL" mt fat add keep "fat-keep $pad$pad$pad$pad$pad$pad$pad$pad$pad$pad$pad$pad$pad$pad$pad$pad$pad$pad$pad$pad" "w" >/dev/null
+b="$("$J" "$LBL" mt fat briefing)"
+has "the small keep shows beside a fat one" "$b" "small-keep"
+has "the fat one is with the rest" "$("$J" "$LBL" mt fat rest)" "fat-keep"
+
+# A newest decision that no longer fits beside the keeps never gives way to an older one.
+for i in $(seq 101 111); do "$J" "$LBL" mt tight add keep "t-$i $pad" "w" >/dev/null; done
+"$J" "$LBL" mt tight add decision "old-small" "w" >/dev/null
+"$J" "$LBL" mt tight add decision "new-long $pad$pad$pad$pad$pad$pad$pad$pad" "w" >/dev/null
+b="$("$J" "$LBL" mt tight briefing)"
+eq "every keep still shows" "$(grep -c ' t-1' <<<"$b")" "11"
+eq "no older decision in the newest one's place" "$(grep -c 'old-small' <<<"$b" || true)" "0"
+
+# Over the limit, the answered operator questions still show, shortened when there are many.
+mkdir -p "$JD"
+DS_ROOT="$ROOT" bun -e '
+const { open } = await import(process.env.DS_ROOT + "/bin/loop/core/store.ts");
+const s = open(process.env.DS_STATE_ROOT);
+for (let i = 1; i <= 12; i++) s.db.query("INSERT INTO questions (id, project, squad, asker, title, status, answer, answered_via, answered_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+  .run(`q-${i}`, process.argv[1], "mt", "asked", "t".repeat(300), "answered", "a".repeat(300), "board", 2000000000 + i);
+s.close();
+' "$LBL"
+"$J" "$LBL" mt asked add keep "checkpoint stop-4: go" "w" >/dev/null
+sed -i 's/^- [^ ]* /- 2020-01-01T00:00:00Z /' "$JD/mt-asked.md"
+for i in $(seq 101 130); do "$J" "$LBL" mt asked add decision "ans-$i $pad" "w" >/dev/null; done
+b="$("$J" "$LBL" mt asked briefing)"
+eq "answered questions stay under 4,000 bytes" "$(( $(printf '%s\n' "$b" | wc -c) < 4000 ))" "1"
+eq "every answered question shows" "$(grep -c '^  q-[0-9]* answered' <<<"$b")" "12"
+
 echo "journal: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

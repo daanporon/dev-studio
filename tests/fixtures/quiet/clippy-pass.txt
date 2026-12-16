@@ -1,0 +1,2 @@
+    Checking demo v0.1.0 (/work/demo)
+    Finished `dev` profile [unoptimized + partial debuginfo] target(s) in 0.15s

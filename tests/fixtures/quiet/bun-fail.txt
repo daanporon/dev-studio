@@ -1,0 +1,14 @@
+bun test v1.4.4 (38afee6c8)
+
+bad.test.ts:
+error: expect(received).toBe(expected)
+
+Expected: 5
+Received: 4
+
+(fail) sum is right [0.12ms]
+
+ 2 pass
+ 1 fail
+ 3 expect() calls
+Ran 3 tests across 2 files. [16.00ms]

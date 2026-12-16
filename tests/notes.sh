@@ -5,7 +5,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "$ROOT/tests/lib/state-root.sh"  # temp DS_STATE_ROOT: no write to the live state (U253)
 LBL="zznt_$$"; ND="$DS_STATE_ROOT/$LBL/notes"
-state_root_on_exit 'rm -rf "$DS_STATE_ROOT/$LBL"'
+state_root_on_exit 'rm -rf "$DS_STATE_ROOT/$LBL" "$DS_STATE_ROOT/${LBL}_six"'
 N="$ROOT/bin/role/notes.sh"
 
 pass=0; fail=0
@@ -170,6 +170,28 @@ out="$(cd /; "$N" "$LBL" tester print)"; has "outside a repo still prints" "$out
 
 # gitignored.
 eq "notes path is git-ignored" "$(rc git -C "$ROOT" check-ignore -q "$ROOT/state/$LBL/notes/builder.md")" "0"
+
+# Long notes print in parts that each stay under 4,000 bytes, and together hold every note.
+LB6="${LBL}_six"
+filler="$(printf 'z%.0s' $(seq 1 270))"
+for i in $(seq 1 20); do "$N" "$LB6" reviewer add "big-$i $filler" "why" >/dev/null; done
+f6="$("$N" "$LB6" reviewer path)"; eq "the notes file is over 6 KB" "$(( $(wc -c < "$f6") > 5500 ))" "1"
+p1="$("$N" "$LB6" reviewer print --part 1)"; p2="$("$N" "$LB6" reviewer print --part 2)"
+eq "part 1 is under 4,000 bytes" "$(( $(printf '%s\n' "$p1" | wc -c) < 4000 ))" "1"
+eq "part 2 is under 4,000 bytes" "$(( $(printf '%s\n' "$p2" | wc -c) < 4000 ))" "1"
+has "part 1 says another follows" "$p1" "(part 1 of 2; another part follows: run the same command with --part 2)"
+has "part 2 says none follows" "$p2" "(part 2 of 2; no part follows)"
+eq "every note is in one part, once" "$(printf '%s\n%s\n' "$p1" "$p2" | grep -o 'big-[0-9]* ' | sort -u | wc -l | tr -d ' ')/$(printf '%s\n%s\n' "$p1" "$p2" | grep -c 'big-')" "20/20"
+eq "a plain print is part 1" "$("$N" "$LB6" reviewer print)" "$p1"
+has "a part that is not there says so" "$("$N" "$LB6" reviewer print --part 3)" "(no part 3: there are 2 parts)"
+eq "a bad part number is refused" "$(rc "$N" "$LB6" reviewer print --part x)" "2"
+
+# At the cap, add shows the list that is full: the project's, not the shared one.
+for i in $(seq 1 20); do "$N" "$LB6" researcher add "own-$i" "why" >/dev/null; done
+"$N" "$LB6" researcher add "a shared one" "why" --shared >/dev/null
+capped="$("$N" "$LB6" researcher add "one too many" "why" 2>&1 || true)"
+has "the cap message lists the project's notes" "$capped" "own-20 — why"
+eq "and not the shared list" "$(grep -c 'a shared one' <<<"$capped" || true)" "0"
 
 echo "notes: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

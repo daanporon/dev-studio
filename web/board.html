@@ -183,6 +183,8 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 .set-count{font-size:12px;color:var(--mut)} .set-nav .set-search{margin:4px 0 0} .set-nav .set-search input{padding:6px 8px}
 .set-edit{flex:none;width:7px;height:7px;border-radius:50%;margin-left:auto;background:var(--amber)} .set-edit.bad{background:var(--red)}
 .set-groups{list-style:none;margin:0 0 14px;padding:0} .set-groups li{border-top:1px solid var(--line,#8883)} .set-groups a{display:flex;align-items:center;gap:8px;min-height:44px;font-size:13px;color:inherit;text-decoration:none} .set-gn{color:var(--mut);font-size:12px} .set-go{margin-left:auto;color:var(--mut);font-size:16px}
+.set-gn-edit{color:var(--amber)} .set-gn-bad{color:var(--red)} .set-general .set-backend{margin:0;padding:10px 0;border-top:1px solid var(--line)}
+@media (min-width:900px){.set-general .set-gname{flex:0 0 16em}}   /* the counts line up as a column */
 .set-bar{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 16px max(10px,env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--panel2);font-size:13px} .set-bar-bad{color:var(--red)} .set-bar-bad a{color:inherit;text-decoration:underline} .set-bar .btn{min-height:36px}
 .set-tabs{display:flex;gap:4px;padding:8px 16px 0;border-bottom:1px solid var(--line)} .set-tab{background:none;border:0;border-bottom:2px solid transparent;color:var(--mut);font:600 13px var(--mono);padding:6px 10px;cursor:pointer} .set-tab.on{color:inherit;border-bottom-color:var(--blue)}
 /* Setting rows (DESIGN.md, "Setting row"): title, key and meaning on the left; control, one status line and a refusal on the right. */
@@ -200,7 +202,7 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 .srow-scope{padding:0 7px;border:1px solid var(--line);border-radius:999px;font-size:11px;font-weight:500;color:var(--mut);white-space:nowrap}
 .set-h{font-size:13px;margin:18px 0 8px} .set-h small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px}
 /* Pins */
-.pins{width:100%;border-collapse:collapse;font-size:13px} .pins td{padding:6px 8px;border-top:1px solid var(--line);vertical-align:middle}
+.pins{list-style:none;margin:0;padding:0;font-size:13px} .pin-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;min-height:44px;padding:6px 0;border-top:1px solid var(--line)} .pin-what{flex:0 1 18em;min-width:0;overflow-wrap:anywhere} .pin-val{flex:1 1 10em;min-width:0;color:var(--mut);overflow-wrap:anywhere}
 /* Roles and Skills: Settings → Roles and Settings → Skills. */
 .roles-tab .mean{margin-bottom:8px}
 .roles-tab{max-width:100%} .roles-tab select{max-width:100%;font:inherit;padding:2px 6px} .roles-tab .err{color:#d33;font-size:12px} .roles-tab .pick{display:contents}
@@ -222,8 +224,8 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 .sk-table .nm{padding-left:6px;font-family:ui-monospace,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .sk-table .ds{color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sk-table .lock{color:var(--mut);font-size:11px} .sk-table .new{color:var(--amber,#b7791f);font-size:11px;margin-left:4px} .sk-table .ed{box-shadow:inset 3px 0 var(--amber,#b7791f)}
 .sk-top{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:2px 0 6px 18px;font-size:12px;color:var(--mut)}
-@media (max-width:600px){.sk-table{grid-template-columns:minmax(0,1fr) 120px} .sk-table .ds{display:none}}
-.rt-save{position:sticky;bottom:-16px;display:flex;align-items:center;gap:10px;padding:8px 0;margin-top:12px;background:var(--bg,Canvas);border-top:1px solid var(--line,#8883);z-index:2}
+@media (max-width:600px){.sk-table{grid-template-columns:minmax(0,1fr) 120px} .sk-table .ds{display:none} .sk-table .nm{white-space:normal;overflow-wrap:anywhere}}
+.rt-save{position:sticky;bottom:calc(-1 * max(16px,env(safe-area-inset-bottom)));display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:12px -16px 0;padding:10px 16px;background:var(--panel2);border-top:1px solid var(--line);font-size:13px;z-index:2} .rt-save .btn{margin-left:auto;min-height:36px}
 @media (max-width:600px){.role-head{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"n a" "s s" "p p"} .role-head>.role-name{grid-area:n} .role-head>.role-act{grid-area:a} .role-head>.sp{grid-area:s} .role-head>.role-sum{grid-area:p;white-space:normal}
  .steps{grid-template-columns:20px minmax(0,1fr) minmax(0,1fr);padding-left:0} .steps .hd{display:none} .step{display:grid;grid-column:1/-1;grid-template-columns:20px minmax(0,1fr) minmax(0,1fr);gap:4px 8px;padding:4px 0} .step .n{grid-column:1;grid-row:1/4} .step .pick>select:first-child,.step .model-free{grid-column:2/4} .step select[title=effort]{grid-column:2} .step select[title="account plan"]{grid-column:3} .steps .acts{grid-column:2/4;justify-content:flex-start}}
 /* Accounts: Settings → Accounts' tables and the pending-login blocks (also on the board's own Add flow). Each pane's
@@ -579,7 +581,7 @@ html:has(.modal) .modal,html:has(.modal) .toast{visibility:visible}
 .srow-ctl>.set-chips,.srow-ctl>.set-note{flex:1 1 100%}
 .pane-tab{min-height:44px} .scope-warn select{min-height:44px}
 .roles-tab select,.steps select,.model-free input,.sk-table select{min-height:44px}
-.rt-save{bottom:0;margin:12px -12px 0;padding:10px 12px max(10px,env(safe-area-inset-bottom));flex-wrap:wrap}
+.rt-save{margin:12px -12px 0;padding:10px 12px max(10px,env(safe-area-inset-bottom));flex-wrap:wrap}
 .mbox .btn,.mbox button:not(.mclose),.mbox .opt,.mbox a.btn,.set-tab,.role-name{min-height:44px;min-width:44px}
 .chat-row{gap:10px} .chat-round{font-size:15px} .chat-round::after{inset:-5px} .chat-send{font-size:17px} :is(.chat-attach,.chat-scrtog) svg{width:18px;height:18px} .mbox .chat-card .chat-round{width:34px;height:34px;min-width:34px;min-height:34px} /* the 44px tap target is the ::after, not the drawn circle */
 .mbox .opt{width:100%} .mbox .link-chip,.mbox .chip-btn{min-height:44px;display:inline-flex;align-items:center}
@@ -5895,10 +5897,10 @@ function PinsTab({ project, toast }) {
   };
   const head = html`<${PaneHead} scope=${scopeProject(project)} />`;
   if (!rows) return html`${head}<div class="mut">loading…</div>`;
-  if (!rows.length) return html`${head}<${PaneEmpty} what="No project or role pins." how="Pin from a member's menu with “For: every role / the whole project”." />`;
-  return html`${head}<table class="pins"><tbody>${rows.map((o) => html`<tr key=${o.id}><td>${ovWhat(o)}</td>
-    <td>${[[o.model, o.effort].filter(Boolean).join(" "), o.account ? "@" + acctEmail(o.account) : o.plan].filter(Boolean).join(" · ")}</td>
-    <td><button class="btn sm ovr-clear" onClick=${() => clear(o)}>Clear</button></td></tr>`)}</tbody></table>`;
+  if (!rows.length) return html`${head}<${PaneEmpty} what="No project or role pins." how="A pin holds a role, or the whole project, to a model or account until you clear it. To add one, press pin on a squad member and set For to every member of its role or the whole project." />`;
+  return html`${head}<ul class="pins">${rows.map((o) => html`<li class="pin-row" key=${o.id}><span class="pin-what">${ovWhat(o)}</span>
+    <span class="pin-val">${[[o.model, o.effort].filter(Boolean).join(" "), o.account ? "@" + acctEmail(o.account) : o.plan].filter(Boolean).join(" · ")}</span>
+    <button class="btn sm ovr-clear" aria-label=${"Clear pin: " + ovWhat(o)} onClick=${() => clear(o)}>Clear</button></li>`)}</ul>`;
 }
 // U258: where an override came from, from config_history (board.json-free: api/limits and api/roles carry `changed`).
 // "imported <date>" for the migration, else "<who> <when>"; Undo files config-undo through the same route.
@@ -6196,7 +6198,8 @@ function GeneralLanding({ L, project, backend, go }) {
     <div class="set-note set-backend">Backend: <b class="mono">${backend}</b> — the Studio's; new squads start on it. To change it run <code>ds up ${project} --backend ${"<name>"}</code>; squads already running keep theirs.</div>
     <ul class="set-groups">${L.groups.map((g) => {
       const all = (L.rows || []).filter((l) => l.group === g), own = all.filter((l) => !l.host);
-      return html`<li key=${g}><${SetLink} to=${groupSlug(L.slugs, g)} go=${go}><span class="set-gname">${g}</span><span class="set-gn"> ${limitGroupSummary(g, own.length ? own : all, L.draft, L.msg).slice(g.length + 3)}</span><span class="set-go" aria-hidden="true">›</span><//></li>`;
+      const counts = limitGroupSummary(g, own.length ? own : all, L.draft, L.msg).slice(g.length + 3).split(" · ");
+      return html`<li key=${g}><${SetLink} to=${groupSlug(L.slugs, g)} go=${go}><span class="set-gname">${g}</span><span class="set-gn"> ${counts.map((c, i) => html`<${React.Fragment} key=${i}>${i ? " · " : ""}<span class=${c === "error" ? "set-gn-bad" : c.endsWith(" unsaved") ? "set-gn-edit" : undefined}>${c}</span><//>`)}</span><span class="set-go" aria-hidden="true">›</span><//></li>`;
     })}</ul></div>`;
 }
 // One category's page: its header with the Project and Host tabs when it has both kinds of key, then this project's
@@ -6856,7 +6859,7 @@ function RolesTab({ project, toast, dirtyRef }) {
         <button class="role-name" aria-expanded=${isOpen} title=${x.role} onClick=${() => setOpen((o) => ({ ...o, [x.role]: !isOpen }))}>${x.role}</button>
         <select class="sp" title="spawn" value=${d.spawn} onChange=${(e) => set("spawn", e.target.value)}>${["always", "ondemand", "elevate"].map((a) => html`<option key=${a}>${a}</option>`)}</select>
         <span class="role-sum" title=${summary}>${summary}</span>
-        <span class="role-act">${canBack && backUp && html`<span class="tag back-up" title="moves back up when there is room">↑</span>`}${busy[x.role] && html`<span class="tag">saving…</span>`}${dirty && html`<span class="tag dirty">edited</span>`}${!dirty && html`<span class="tag" title=${x.source === "project" ? "this project's own row" : "follows the default row; saving an edit gives this project its own row"}>${x.source === "project" ? "custom" : "default"}</span>`}${action}</span></div>
+        <span class="role-act">${canBack && backUp && html`<span class="tag back-up" title="restarts once on its stronger model when there is room">↑ moves back up</span>`}${busy[x.role] && html`<span class="tag">saving…</span>`}${dirty && html`<span class="tag dirty">edited</span>`}${!dirty && html`<span class="tag" title=${x.source === "project" ? "this project's own row" : "follows the default row; saving an edit gives this project its own row"}>${x.source === "project" ? "custom" : "default"}</span>`}${action}</span></div>
       ${isOpen && html`<div class="steps">
         <span class="hd">#</span><span class="hd">model</span><span class="hd">effort</span><span class="hd">plan</span><span class="hd"></span>
         ${steps.map((r, i) => {
@@ -6897,8 +6900,8 @@ function RolesTab({ project, toast, dirtyRef }) {
       <li><code>builder</code> = hard units, <code>builder-standard</code> = standard units.</li></ul></details>
     ${msg._ && html`<div class="err">${msg._}</div>`}
     ${data && html`<div>${grouped(present, resetBtn)}
-    ${dirtyRoles.length > 0 && html`<div class="rt-save"><button class="btn pri" disabled=${anyBad || saving} onClick=${saveAll}>${saving ? "Saving…" : "Save " + dirtyRoles.length + " change" + (dirtyRoles.length > 1 ? "s" : "")}</button>
-    ${anyBad && html`<span class="err">a step is invalid: every model needs an agent and a model</span>`}</div>`}</div>`}</div>`;
+    ${dirtyRoles.length > 0 && html`<div class="rt-save">${anyBad && html`<span class="err">a step is invalid: every model needs an agent and a model</span>`}
+    <button class="btn pri" disabled=${anyBad || saving} onClick=${saveAll}>${saving ? "Saving…" : "Save " + dirtyRoles.length + " change" + (dirtyRoles.length > 1 ? "s" : "")}</button></div>`}</div>`}</div>`;
 }
 
 // Skills tab of Settings (GET/POST api/skills -> the `skills` request, U230). Same shape as the Roles
@@ -7039,7 +7042,7 @@ function SkillsTab({ project, toast, dirtyRef }) {
       <li>"tokens saved" is roughly the characters of descriptions not listed, compared with everything on (4 characters per token).</li></ul></details>
     ${msg._ && html`<div class="err">${msg._}</div>`}
     ${data && html`<div>${grouped()}
-    <div class="rt-save"><button class="btn pri" disabled=${dirtyRoles.length === 0 || saving} onClick=${saveAll}>${saving ? "Saving…" : dirtyRoles.length ? "Save " + dirtyRoles.length + " change" + (dirtyRoles.length > 1 ? "s" : "") : "Save"}</button></div></div>`}</div>`;
+    ${(dirtyRoles.length > 0 || saving) && html`<div class="rt-save"><button class="btn pri" disabled=${saving} onClick=${saveAll}>${saving ? "Saving…" : "Save " + dirtyRoles.length + " change" + (dirtyRoles.length > 1 ? "s" : "")}</button></div>`}</div>`}</div>`;
 }
 
 // The header's project picker: the project name with a ▾ opens the host's project boards, each a link to that

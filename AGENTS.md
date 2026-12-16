@@ -67,7 +67,7 @@ Your memory across restarts is a journal file, not your conversation:
 unit and a fresh Builder on it inherits it).
 
 - **At session start** (and after a restart) read it: `… briefing` — every `keep` plus
-  the latest 30 decisions, and your operator questions that are already answered.
+  the latest 30 decisions, and your operator questions that are already answered. A briefing over 4,000 bytes leaves the oldest out and names the `rest` command: run it when it left keeps out.
 - **`add decision "<what>" "<why>"`** for each non-trivial call: an answer you gave, an
   approach you picked, a unit re-tiered, a Builder restarted, an operator decision received.
 - **`add keep "<what>" "<why>"`** for what must never be missed: operator instructions and
@@ -86,7 +86,7 @@ operator triggers a project-wide reload from the **Studio** (their cockpit).
 
 Earlier roles on this project leave tips for the next one, per role, in
 `state/<label>/notes/<role>.md`. Your start spec carries the absolute command that prints
-yours (`~/.dev-studio/bin/role/notes.sh <project> <role> print`): run it before you start work. If
+yours (`~/.dev-studio/bin/role/notes.sh <project> <role> print`, one command per part when they are long): run it before you start work. If
 you lose time on project know-how that is not in the repo's docs, add a note before you finish
 (`… add "<note>" "<why>"`); at the project's cap (`notes_cap`, default 20), drop or merge a stale note yourself
 (`… drop "<fragment>"`) before adding. Notes are tips, not orders: the operator, the plan, your role file
@@ -198,6 +198,7 @@ A unit documents its scripts, tables and events in `docs/scripts.md`. AGENTS.md 
 - `bin/role/journal.sh <project> <topic> <role> briefing|add decision|add keep` — your memory across restarts.
 - `bin/role/notes.sh <project> <role> print|add|drop` — per-project, per-role tips for the next role.
 - `bin/role/rules.sh <project> <role> print` — your project's rules files, for a worker on a side host.
+- `bin/role/quiet.sh <command…>` — run tests, builds and lint; prints only what failed and keeps the full log.
 - `bin/role/ds-feedback.sh "<what>"` — jot a dev-studio snag for the operator; never edit dev-studio.
 - `bin/ds afk <project> [on|off]` — the operator's or Studio's AFK switch, never a squad role's (`docs/USAGE.md`, "Say you are away"); while it is on a Thinker decides low and medium questions itself (`conventions/afk.md`).
 - `bin/ds review start <label>` — the operator's or Studio's hand start of a self-review round (`/ds-review`), never a squad role's; `bin/ds review audited <label>` — a dev-studio round Thinker records the audits it ran; `bin/ds review-input <label>` — the read-only facts a round reads (`conventions/self-review.md`).
