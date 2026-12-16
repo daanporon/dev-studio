@@ -447,7 +447,8 @@ With explicit flags (`--repo` + `--topic`) it passes them straight through to
 The board's **Start squad** dialog starts a squad too, through the loop with no Studio turn: it files a
 `squad-start` request, and the loop writes the brief (up to 32 KiB) to
 `state/<project>/framings/board-start-<request>.md`, names the squad and writes its running wish, as
-`/ds-start-squad` would. A name you type is used as is (a taken one is refused at once). Leave it blank
+`/ds-start-squad` would. The brief box starts five lines tall, grows with its text to 16 lines or 45% of the
+screen (whichever is less), then scrolls. A name you type is used as is (a taken one is refused at once). Leave it blank
 and one short model call on the Studio's own agent and account picks a 2-4 word name from the brief
 alone; when that call fails or answers something that is not a name, the brief's first words are the
 name, with `-2`, `-3` … when it is taken. While it starts the board lists "starting a squad: …" under

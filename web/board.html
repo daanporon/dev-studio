@@ -1096,6 +1096,10 @@ button.chip-btn{cursor:pointer;font:inherit;color:inherit;border:1px solid var(-
 .start-count{font-size:12px;margin-top:2px}
 .bad{color:var(--red)}
 @media (max-width:600px){.startsq{padding:0} .startsq .mbox{width:100%!important;height:100%;max-height:none;border:0;border-radius:0}}
+/* The brief box starts at its 5 rows, grows with its text (growBox) to 16 lines or 45% of the visible screen, whichever is
+   less, then scrolls. Above a phone the popup's top stays put (where the tallest, 85vh, box is centred), so it grows down. */
+textarea.pf-in.start-text{line-height:1.45;resize:none;overflow-y:auto;max-height:min(calc(16 * 1.45em + 14px),calc(var(--vvh,100dvh) * .45))}
+@media (min-width:601px){.startsq{align-items:flex-start;padding-top:7.5vh}}
 /* ===== Chat panel ===== */
 .chat-modal{z-index:55}
 .chat-modal:has(>.mbox.chat.full){padding:0}
@@ -4428,6 +4432,14 @@ function MessagesPanel({ project, topic, wt, label, onClose }) {
 // in the transcript sits at the bottom with where it is. It reads GET api/chat every 3 s while open and
 // stops on close; a send is one `chat` request the loop types into the member's terminal once it is ready.
 const CHAT_MAX = 2000;
+// A textarea grows with its text and shrinks when text goes, up to its CSS max-height, then scrolls: the chat box (about
+// six lines) and the Start squad box. Measuring at "auto" makes the box short for a moment, so a popup body around it keeps its scroll.
+function growBox(el) {
+  if (!el || !el.style) return;
+  const body = el.closest && el.closest(".qbody"), top = body ? body.scrollTop : 0;
+  el.style.height = "auto"; el.style.height = el.scrollHeight + 2 + "px";
+  if (body) body.scrollTop = top;
+}
 // A Copy button (one chat message, or a command box): puts its raw text on the clipboard, says so for 1.5 s.
 function CopyBtn({ text, label: what = "Copy this message" }) {
   const [state, setState] = useState("");
@@ -5127,7 +5139,7 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
     setText(got.text); setErr(""); setNote(got.cut ? "Quote cut to fit the " + CHAT_MAX + " character limit" : "");
     chatDraftSet(project, topic, shown.wt, got.text);
     { const el = input.current; if (el && el.focus) el.focus(); }   // inside the tap itself: iOS raises the keyboard only for a focus made there
-    setTimeout(() => { const el = input.current; if (!el) return; grow(el); if (el.setSelectionRange) el.setSelectionRange(got.text.length, got.text.length); el.scrollTop = el.scrollHeight; }, 0);
+    setTimeout(() => { const el = input.current; if (!el) return; growBox(el); if (el.setSelectionRange) el.setSelectionRange(got.text.length, got.text.length); el.scrollTop = el.scrollHeight; }, 0);
   };
   // The phone layout follows the screen width live (a rotate redraws).
   useEffect(() => {
@@ -5158,15 +5170,13 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   }, [shown.wt, crew.length > 1]);
   const onScroll = (e) => { const el = e.currentTarget, end = el.scrollHeight - el.scrollTop - el.clientHeight < 24; pinRef.current = end; if (end !== pinned) setPinned(end); };
   const toEnd = () => { const el = log.current; if (el) el.scrollTop = el.scrollHeight; pinRef.current = true; setPinned(true); };
-  // The input grows with its text to about six lines (CSS max-height), then scrolls.
-  const grow = (el) => { if (el && el.style) { el.style.height = "auto"; el.style.height = el.scrollHeight + 2 + "px"; } };
-  const regrow = () => { if (input.current && input.current.style) setTimeout(() => grow(input.current), 0); };   // after a width change
+  const regrow = () => { if (input.current && input.current.style) setTimeout(() => growBox(input.current), 0); };   // after a width change
   // Show another member, of this squad or (a squad switch) another one: its own draft, attachments and question card.
   const moveTo = (to) => {
     if (to.reply_at != null) lstore.set(chatSeenKey(to.project, to.wt), to.reply_at);
     cur.current = to.wt; setShown({ project: to.project, topic: to.topic, wt: to.wt, label: to.label }); setData(null); setErr(""); setPinned(true); setScreenOn(null); setQOn(null); setQAt(0); setUnitAt(""); setInbox(null); setOv(false); setTerm(false);
     setText(String(chatDraft(to.project, to.topic, to.wt).text || "")); setFiles(heldOf(to.wt, to.project, to.topic)); setNote("");
-    if (input.current && input.current.style) setTimeout(() => grow(input.current), 0);
+    if (input.current && input.current.style) setTimeout(() => growBox(input.current), 0);
   };
   const switchTo = (m) => {
     setMenu(false);
@@ -5244,7 +5254,7 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
       putHeld(to, heldOf(to).filter((f) => !ids.includes(f.id)));
       if (cur.current === to) {
         setText(rest); setNote("");
-        if (input.current) { input.current.value = rest; grow(input.current); }   // setText has not rendered yet: set the box before it is measured
+        if (input.current) { input.current.value = rest; growBox(input.current); }   // setText has not rendered yet: set the box before it is measured
         setPinned(true); load();
       }
     } catch (e) {
@@ -5273,7 +5283,7 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
     if (cur.current === to) {
       const what = gone.some(docKind) ? "file" : "image";
       setText(next); setErr(""); setNote(gone.length ? (gone.length === 1 ? what + " " + gone[0] + " is gone, not restored" : gone.length + " " + what + "s are gone, not restored: " + gone.join(", ")) : "");
-      if (input.current) { input.current.value = next; grow(input.current); if (input.current.focus) input.current.focus(); }
+      if (input.current) { input.current.value = next; growBox(input.current); if (input.current.focus) input.current.focus(); }
     }
   };
   // One press of the key strip for the member shown (api/keys); a refusal shows why, nothing is retried.
@@ -5400,14 +5410,14 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
     el.addEventListener("touchmove", tmove, { passive: true });
     return () => { ro.disconnect(); if (mo) mo.disconnect(); if (vv && vv.removeEventListener) vv.removeEventListener("resize", vvFollow); el.removeEventListener("wheel", wheel); el.removeEventListener("touchstart", tstart); el.removeEventListener("touchmove", tmove); };
   }, [ovPick, !!log.current]);
-  useEffect(() => { grow(input.current); }, [ovPick, full]);   // the composer is drawn anew after the Overview: its draft needs its height back
+  useEffect(() => { growBox(input.current); }, [ovPick, full]);   // the composer is drawn anew after the Overview: its draft needs its height back
   useEffect(() => { if (data && !qItems.length) { setQOn(null); setQAt(0); } }, [!!data, qItems.length]);   // nothing left to ask, however it was answered: the next one starts folded, at the first
   const squad = board && topic !== "_studio" ? (board.squads || []).find((s) => s.label === project && s.topic === topic) : null;
   const shownMember = squad ? (squad.members || []).find((m) => m.wt === shown.wt) : null;
   // A paused role reads nothing: a bar with Resume stands where the message box was (the draft stays in `text`).
   const memberPause = shownMember && !suspendedLike(squad) ? shownMember.pause : null;
   const barred = pauseHeld(memberPause);
-  useEffect(() => { grow(input.current); }, [barred]);   // the box is drawn anew after a pause: its draft needs its height back
+  useEffect(() => { growBox(input.current); }, [barred]);   // the box is drawn anew after a pause: its draft needs its height back
   // While held there is no toggle back from the Screen, so only a member with no transcript shows it.
   const showScreen = !!scr && (barred || screenOn == null ? data.source === "screen" : screenOn);
   const unfolded = !!dock && dock !== "folded";
@@ -5590,7 +5600,7 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
         ${memberPause && html`<${PauseBar} s=${squad} m=${shownMember} prerequisites=${board.prerequisites} toast=${toast} />`}
         ${!barred && html`<div class="chat-card">
           <textarea class="chat-in" rows="1" ref=${input} enterkeyhint=${chatTouch() ? "enter" : "send"} autocomplete="off" value=${text} placeholder=${"Message " + shown.label} title=${"Typed into its terminal when it is idle; " + (chatTouch() ? "Send sends" : "Enter sends, Shift+Enter a new line")}
-          onInput=${(e) => { setText(e.target.value); grow(e.target); chatDraftSet(project, topic, shown.wt, e.target.value); }}
+          onInput=${(e) => { setText(e.target.value); growBox(e.target); chatDraftSet(project, topic, shown.wt, e.target.value); }}
           onKeyDown=${(e) => { if (e.key === "Enter" && !e.isComposing && !e.shiftKey && !chatTouch()) { e.preventDefault(); if (!unitOn.current && !inboxOn.current) send(); } }} onPaste=${onPaste}></textarea>
           <div class="chat-row">
           <input type="file" multiple hidden ref=${pick} onChange=${(e) => { const got = Array.from(e.target.files || []); e.target.value = ""; attach(got); }} />
@@ -6064,6 +6074,13 @@ function StartSquad({ project, projects, initial, toast, onClose, lift }) {
   };
   useReturnFocus();
   useEffect(() => { if (refs.text.current) refs.text.current.focus(); }, []);
+  // Every way the text changes (typed, pasted, deleted, filled from a proposal), and a width change that wraps it anew.
+  useLayoutEffect(() => { growBox(refs.text.current); }, [text]);
+  useEffect(() => {
+    const again = () => growBox(refs.text.current);
+    window.addEventListener("resize", again);
+    return () => window.removeEventListener("resize", again);
+  }, []);
   const onKey = (e) => {
     if (e.key === "Escape") { e.stopPropagation(); tryClose(); }
     else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); }
@@ -6077,7 +6094,7 @@ function StartSquad({ project, projects, initial, toast, onClose, lift }) {
       <div class="qbody">
         ${initial && html`<div class="mut start-from">From the proposal by ${proposerRole(initial.from.squad, initial.from.role)} — edit anything before you start</div>`}
         <label class="pf-field"><span>What should the squad do? <span class="mut">(paste the whole brief; Ctrl/Cmd+Enter sends)</span></span>
-        <textarea class="pf-in start-text" ref=${refs.text} rows="16" value=${text} onInput=${(e) => { setText(e.target.value); setErr(null); setDiscard(false); }} onPaste=${onPaste}></textarea></label>
+        <textarea class="pf-in start-text" ref=${refs.text} rows="5" value=${text} onInput=${(e) => { setText(e.target.value); setErr(null); setDiscard(false); }} onPaste=${onPaste}></textarea></label>
         <div class="start-imgs">
           <input type="file" class="pf-in" multiple hidden ref=${pick} onChange=${(e) => { const got = Array.from(e.target.files || []); e.target.value = ""; attach(got); }} />
           <button type="button" class="btn sm chat-attach start-attach" title="Attach pictures, text files, PDFs or archives (up to 8) — sent as they are, not checked for secrets" aria-label="Attach files" onClick=${() => pick.current && pick.current.click()}>${icon("attach")}</button>
