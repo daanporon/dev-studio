@@ -5092,8 +5092,6 @@ function ChatFold({ t, time, hold }) {
 // The Team tab: the mail between the squad's agents, each mail once, as a bubble in the sender's colour with its robot, awake and still.
 // Closed it is one button; open, only the top line is, so the body below can be selected. Mail from the loop is a folded line.
 const mailWho = (x, squad) => {
-  const u = x.role === "builder" && !x.squad && ((squad && squad.units) || []).find((v) => v.slug === x.suffix);
-  if (u) return chatTabLabel(squad, { role: "builder", label: "builder-" + x.suffix }, []);
   const n = /^u(\d+)/i.exec(x.suffix);
   return x.role.charAt(0).toUpperCase() + x.role.slice(1) + (n ? " U" + n[1] : x.suffix ? " " + x.suffix : "") + (x.squad ? " · " + x.squad : "");
 };

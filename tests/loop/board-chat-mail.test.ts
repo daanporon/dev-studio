@@ -155,7 +155,7 @@ const board = {
   squads: [{
     label: "fixture", topic: "sq", status: "running", display_status: "running", topic_plan: null, plans: [],
     members: [{ role: "builder", label: "builder-u6", wt: "wt-b", state: "working" }, { role: "lead", label: "lead", wt: "wt-l", state: "working" }],
-    units: [{ ...unit, slug: "u6", title: "Building unit", builder_wt: "wt-b" }],
+    units: [{ ...unit, slug: "u6", title: "The chat's robot stays at the bottom", builder_wt: "wt-b" }],
   }],
   flow: { ...empty.flow, cards: [{ key: "fixture/sq/u6", project: "fixture", squad: "sq", slug: "u6", stage: "building", needs_you: false, ask: null, stuck: false, slow: false, group: null }] },
 };
@@ -283,7 +283,7 @@ describe("the chat's Team tab", () => {
   ], async (t) => {
     await t.openTeam();
     const ids = [1, 2, 3, 4];
-    expect(ids.map((id) => t.bubble(id).querySelector("b").textContent)).toEqual(["Thinker → Lead", "Lead → Thinker", "Lead · other-squad → Lead", expect.stringMatching(/^Worker → .*Building/)]);
+    expect(ids.map((id) => t.bubble(id).querySelector("b").textContent)).toEqual(["Thinker → Lead", "Lead → Thinker", "Lead · other-squad → Lead", "Worker → Builder U6"]);
     expect(ids.map((id) => t.bubble(id).querySelector(".chat-mst")?.textContent ?? "")).toEqual(["no answer yet", "waits until Thinker resumes", "", ""]);
     expect(ids.map((id) => t.bubble(id).querySelector(".chat-mrep")?.textContent ?? "")).toEqual(["", "", "replied " + clock(now - 15), ""]);
     expect(t.bubble(3).querySelectorAll(".chat-mrep svg").length).toBe(1);
