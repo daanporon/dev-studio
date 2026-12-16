@@ -13,6 +13,7 @@ import { DIRS, load, type Reconciler } from "../../bin/loop/core/plugins.ts";
 import decider from "../../bin/loop/core/decide.ts";
 import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
 import { Loop } from "../../bin/loop/core/tick.ts";
+import { replayScriptsForTest } from "../../bin/loop/messages/replay.ts";
 import { filerIdentity, identityEnv, memberLabel, parseMember, whoAmI } from "../../bin/loop/core/whoami.ts";
 import { childEnv } from "../../bin/loop/io/orca.ts";
 import { senderAt } from "../../bin/loop/messages/messages.ts";
@@ -24,6 +25,7 @@ const temps: string[] = [], stores: Store[] = [];
 const KEEP = ["DS_MEMBER", "DS_WT", "DS_GEN", "DS_GEN_CHECKED", "ORCA_TERMINAL_HANDLE", "DS_STATE_ROOT", "DS_LOOP_RETRY_S"];
 const saved = Object.fromEntries(KEEP.map((k) => [k, process.env[k]]));
 afterEach(() => {
+  replayScriptsForTest(null);
   for (const s of stores.splice(0)) { try { s.close(); } catch { /* closed */ } }
   for (const t of temps.splice(0)) rmSync(t, { recursive: true, force: true });
   for (const k of KEEP) if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k];
@@ -90,6 +92,7 @@ function child(s: Store): string {
   const f = join(s.root, "child.sh");
   writeFileSync(f, `#!/usr/bin/env bash\nprintf 'member=%s gen=%s wt=%s handle=%s\\n' "\${DS_MEMBER:-}" "\${DS_GEN:-}" "\${DS_WT:-}" "\${ORCA_TERMINAL_HANDLE:-}" >> "$DS_STATE_ROOT/child.log"\necho ok\n`);
   chmodSync(f, 0o755);
+  replayScriptsForTest(f);
   return f;
 }
 const fulfillers = await load<Fulfiller & Reconciler>(DIRS.fulfil);
