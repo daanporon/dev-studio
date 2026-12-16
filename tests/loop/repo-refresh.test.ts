@@ -249,6 +249,15 @@ describe("trees the tick leaves alone, silently", () => {
     seat(wt);
     await untouched(wt);
   });
+
+  test("a squad on another repo that is local-only", async () => {
+    const f = await fixture(), wt = await f.add("ds-fx-lead-demo");
+    await f.advance();
+    f.store.db.run("INSERT INTO squads (id, project, topic, repo, status, observed_at, updated_at) VALUES (1, 'fx', 'demo', 'path:/r/offline', 'active', 1, 1)");
+    f.store.db.run("INSERT INTO config (project, file, key, value, observed_at) VALUES ('', 'projects.conf', 'offline', 'local-only', 1)");
+    seat(wt);
+    await untouched(wt);
+  });
 });
 
 describe("the tick", () => {

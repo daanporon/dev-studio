@@ -132,13 +132,13 @@ function expandWord(word: string): string[] {
   return names.length ? names.map((f) => join(dir, f)) : [word];
 }
 /** The project and role of this worktree's session (DS_MEMBER, else loop.db's member for the folder); null where unknown. */
-function mySeat(): { project: string | null; role: string | null } {
+function mySeat(): { project: string | null; role: string | null; squad?: string | null } {
   const id = parseMember(whoAmI().member);
-  if (id) return { project: id.project, role: id.role };
+  if (id) return { project: id.project, role: id.role, squad: id.squad };
   const none = { project: null, role: null };
   if (!dsLoopOn()) return none;
   let s: ReturnType<typeof openReadOnly> | null = null;
-  try { const f = senderAt((s = openReadOnly(stateRoot())), toplevel()); return { project: f.project ?? null, role: f.role && f.role !== "unknown" ? f.role : null }; }
+  try { const f = senderAt((s = openReadOnly(stateRoot())), toplevel()); return { project: f.project ?? null, role: f.role && f.role !== "unknown" ? f.role : null, squad: f.squad ?? null }; }
   catch { return none; } finally { s?.close(); }
 }
 const myRole = (): string | null => mySeat().role;
@@ -204,7 +204,7 @@ export function instructionsSeen(SR = stateRoot()): "changed" | "compacted" | "u
  *  (lib/repo-refresh.ts). Never a Builder, Tester or Researcher, whose tree is the thing being built or tested,
  *  and never in a local-only project, whose newest work is not on origin. null: nothing to say. */
 export async function repoRefreshed(SR = stateRoot()): Promise<string | null> {
-  const { project, role } = mySeat();
+  const { project, role, squad } = mySeat();
   if (!project || (role !== "lead" && role !== "thinker" && role !== "studio")) return null;
   let s: ReturnType<typeof openReadOnly> | null = null;
   try {
@@ -219,8 +219,10 @@ export async function repoRefreshed(SR = stateRoot()): Promise<string | null> {
     const names = [basename(dir), ...(row?.name ? [row.name] : [])];
     // Another role's worktree is not ours to move.
     if (names.some((n) => (roleOf(n, [project])?.role ?? role) !== role)) return null;
-    const home = s?.db.query("SELECT home_repo FROM projects WHERE label = ?").get(project) as { home_repo?: string } | null | undefined;
-    if ((s ? shipMode(s, project, home?.home_repo ?? null) : fileShipMode(project)) === "local-only") return null;
+    // The squad's own repo decides, as it does when a worktree starts; the Studio has no squad row.
+    const repo = s?.db.query("SELECT COALESCE((SELECT repo FROM squads WHERE project = ?1 AND topic = ?2), (SELECT home_repo FROM projects WHERE label = ?1)) AS repo")
+      .get(project, squad ?? "") as { repo?: string | null } | null | undefined;
+    if ((s ? shipMode(s, project, repo?.repo?.replace(/^path:/, "") ?? null) : fileShipMode(project)) === "local-only") return null;
     return await refreshRepo(dir, names);
   } catch { return null; }   // the tick goes on: this is never worth a lost inbox read
   finally { s?.close(); }
