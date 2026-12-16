@@ -330,13 +330,19 @@ if (typeof module === "object" && module && module.exports) module.exports = dsT
   $("phone").addEventListener("mousedown", function (e) { if (e.target !== box) e.preventDefault(); });
 
   // The page is as tall as the visible part, so the key row and the box sit above the keyboard; the terminal is refitted.
-  var sizing = 0;
+  // `standalone` marks the Home Screen app; `kb-open` is the visible height over 120 px under the tallest seen at this width
+  // (the board's rule, web/board.html keyboardSheets). terminal.css sizes the page and the home-bar room by the two.
+  var sizing = 0, full = 0, fullW = -1;
+  if (window.navigator.standalone || (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches)) document.documentElement.classList.add("standalone");
   function scheduleFit() {
     cancelAnimationFrame(sizing);
     sizing = requestAnimationFrame(function () { try { fit.fit(); } catch (e) { /* hidden */ } });
   }
   function viewport() {
     var vv = window.visualViewport;
+    if (window.innerWidth !== fullW) { fullW = window.innerWidth; full = 0; }
+    full = Math.max(full, window.innerHeight || 0);
+    document.documentElement.classList.toggle("kb-open", phone() && !!vv && full - vv.height > 120);
     if (phone() && vv) {
       var root = document.documentElement.style;
       root.setProperty("--vvh", Math.round(vv.height) + "px");
@@ -346,6 +352,9 @@ if (typeof module === "object" && module && module.exports) module.exports = dsT
     document.body.classList.toggle("kbd", phone() && !!vv && (window.innerHeight || 0) - vv.height > 120);
     scheduleFit();
   }
+  viewport();
+  // The terminal's room also changes with no viewport event (a late layout after the keyboard or a rotation, the "From the board" box).
+  if (window.ResizeObserver) new window.ResizeObserver(scheduleFit).observe($("term"));
   if (window.visualViewport) { window.visualViewport.addEventListener("resize", viewport); window.visualViewport.addEventListener("scroll", viewport); }
   if (phone() && term.textarea) term.textarea.setAttribute("inputmode", "none");   // a tap on the terminal does not raise the keyboard: the box does
 
@@ -364,8 +373,8 @@ if (typeof module === "object" && module && module.exports) module.exports = dsT
     return true;
   });
   window.addEventListener("resize", viewport);
-  document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") wake(); });
-  window.addEventListener("pageshow", wake);
+  document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") { viewport(); wake(); } });
+  window.addEventListener("pageshow", function () { viewport(); wake(); });
   window.addEventListener("online", wake);
   // The header reads "Terminal · <host>" like the chat's; the × goes back to the board (the page it came from when that is on
   // this origin, else the board's own address), where a chat that sent the tab here reopens (web/board.html, ds-term-return).
