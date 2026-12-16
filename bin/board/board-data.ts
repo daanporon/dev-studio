@@ -84,7 +84,7 @@ import { studioBackend, studioLive } from "../loop/squad/studio.ts";
 import { hostKeys, hostLine, hostOverride, hostWord, isHostKey, SELF } from "../lib/host-settings.ts";
 import { hostSample as placeSample, hostSeats, seatMemberIds, seatsUsed, sideBrake, sideValue } from "../loop/capacity/place.ts";
 import { SIDE_DEFAULTS } from "../loop/settings/host-settings.ts";
-import { hostLink } from "../loop/squad/host-reach.ts";
+import { hostLink, hostUnreachable } from "../loop/squad/host-reach.ts";
 import { stuckHosts } from "../loop/squad/side-update.ts";
 import { onSide } from "../loop/squad/backend.ts";
 import { liveRefusal } from "../loop/chat/live.ts";
@@ -1031,6 +1031,18 @@ function memberState(db: Db, label: string, topic: string, m: any, base: string)
   if (v === "settled") return "⚠ settled";
   if (v === "open" || v === "rebound") return "waiting";
   return base;
+}
+
+// The one rule for "this agent is broken" (the robot with X eyes in the chat tabs and the squad list): the loop wants
+// the member running and its agent is gone, or the loop gave up starting it. From the loop's own facts only, and never
+// for a finished, paused, suspended or held one, an unknown state, a usage limit or a side host out of reach.
+const SQUAD_NOT_BROKEN = ["suspended", "on-hold", "done", "failed", "closed", "gone", "archived", "cancelled"];
+function agentBroken(db: Db, project: string, squad: string, status: string, m: any, state: string, unit: any, limited: unknown): boolean {
+  if (SQUAD_NOT_BROKEN.includes(status) || limited) return false;
+  if (unit && (unit.hold || holdOf(unit) || !["planned", "dispatched"].includes(String(unit.status ?? "planned")))) return false;
+  const row = memberRow(db, project, squad, m);
+  if (!row || effective(db.s, row).state !== "running" || hostUnreachable(db.s, row.host)) return false;
+  return state === "gone" || (state === "unplaced" && String(row.want_result ?? "").startsWith("failed:"));
 }
 
 // U267: the loop filed a failed report for this unit (its Builder's own worker_done, no PR) and the
@@ -2365,7 +2377,11 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
     })).sort((a, b) => (a.blocking ? 0 : 1) - (b.blocking ? 0 : 1) || (b.age_min ?? 0) - (a.age_min ?? 0)),
     override: squadOverride(db, label, topic),
     messages: msgTotals(db, label, topic),
-    members: members.map((m) => ({
+    members: members.map((m) => {
+      const state = inactive ? wst(m.wt) : memberState(db, label, topic, m, wst(m.wt) === "unknown" && m.role === "builder" && readRunning(m.wt) ? "running · state not read" : wst(m.wt));
+      const lim = limitedOf(db, label, m, limited.find((l) => l?.wt === m.wt));
+      const unit = m.role === "builder" ? u.find((x) => builderOf(x, members) === m) : null;
+      return {
       role: m.role ?? null, suffix: m.suffix ?? "", label: (m.role ?? "") + (m.suffix ? "-" + m.suffix : ""), wt: m.wt ?? null,
       pause: inactive ? { state: "active", sources: [] } : m.pause ?? { state: "active", sources: [] },
       stop_checkpoint: inactive ? null : m.stop_checkpoint ?? null,
@@ -2380,14 +2396,15 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
       override: overrides(db).get(String(m.wt)) ?? broaderFor(db, label, topic, (m.role as string | null) ?? null),
       wish: wishOf(db, label, topic, m),
       ...sideChip(db, label, topic, m),
-      state: inactive ? wst(m.wt) : memberState(db, label, topic, m, wst(m.wt) === "unknown" && m.role === "builder" && readRunning(m.wt) ? "running · state not read" : wst(m.wt)), owns: arr(m.owns).map(String).join(", "), for: m.for ?? "",
-      limited: limitedOf(db, label, m, limited.find((l) => l?.wt === m.wt)),
+      state, owns: arr(m.owns).map(String).join(", "), for: m.for ?? "",
+      limited: lim,
+      ...(agentBroken(db, label, topic, String(status), m, state, unit, lim) ? { broken: true } : {}),
       terminals: terms[m.wt] ?? 0,
       at_prompt: m.role === "builder" && !inactive && promptOf(db, label, topic).byWt.has(String(m.wt)) ? { since: promptOf(db, label, topic).byWt.get(String(m.wt)) } : null,
       // The worker's 7-day cache_write (the money column), joined by mangled worktree path.
       tokens: toks.get(wtKey(m.wt)) ?? null,
       ctx_level: ctxLevel(db, toks.get(wtKey(m.wt))?.ctx ?? null, label),
-    })),
+    }; }),
     units: u.map((x) => {
       const us = x?.status ?? "planned";
       const slug = x?.slug ?? "?";

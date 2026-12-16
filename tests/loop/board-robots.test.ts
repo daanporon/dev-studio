@@ -1,0 +1,80 @@
+// The role robots: the drawing per role, the face and mark per crewDot state, and the fallback for a role without one.
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const page = readFileSync(join(import.meta.dir, "..", "..", "web", "board.html"), "utf8");
+const from = page.indexOf("const ROBOT = (() => {"), to = page.indexOf("const crewDotView = ");
+const dotFrom = page.indexOf("function crewDot("), dotTo = page.indexOf("\n}\n", dotFrom) + 2;
+const { ROBOT, robotState, robotSay, robotView } = new Function("STOP_WHY", "pauseLabel", "html", "crewDotView",
+  `${page.slice(dotFrom, dotTo)}\n${page.slice(from, to)}\nreturn { ROBOT, robotState, robotSay, robotView };`)(
+  {}, (s: string) => (s === "paused" ? "Paused" : s), () => "robot", () => "dot");
+
+const roles = ["studio", "lead", "thinker", "builder", "reviewer", "tester", "researcher"];
+const count = (s: string, part: string) => s.split(part).length - 1;
+const squad = { lead: { verdict: null } };
+const m = { role: "builder", state: "working" };
+
+test("each role has its own drawing", () => {
+  expect(new Set(roles.map((r) => ROBOT.svg(r, "work"))).size).toBe(roles.length);
+});
+
+test("every Builder of a squad has the same robot", () => {
+  expect(ROBOT.svg("builder", "work")).toBe(ROBOT.svg("builder", "work"));
+  expect(robotState(squad, { ...m, suffix: "a" })).toBe(robotState(squad, { ...m, suffix: "b" }));
+});
+
+for (const [name, member, state] of [
+  ["working", m, "work"], ["waiting", { ...m, state: "waiting" }, "idle"], ["done", { ...m, state: "done" }, "idle"],
+  ["paused", { ...m, pause: { state: "paused" } }, "need"], ["settled", { ...m, state: "\u26a0 settled" }, "need"],
+  ["gone", { ...m, state: "gone" }, "stuck"], ["limited", { ...m, limited: { line: "x" } }, "stuck"],
+  ["broken", { ...m, state: "gone", broken: true }, "broken"],
+] as const) test(`a ${name} member's robot is ${state}`, () => {
+  expect(robotState(squad, member)).toBe(state);
+});
+
+test("a hung Lead's robot is stuck, with the board's own words", () => {
+  const lead = { role: "lead", state: "working" }, s = { lead: { verdict: "hung" } };
+  expect(robotState(s, lead)).toBe("stuck");
+  expect(robotSay(s, lead)).toContain("Lead hung");
+});
+
+test("working moves, blinks and glances", () => {
+  const s = ROBOT.svg("builder", "work");
+  for (const c of ["rb-bob", "rb-blink", "rb-glance"]) expect(count(s, `"${c}"`)).toBe(1);
+});
+
+test("idle sleeps: it breathes, has the z, and no open eyes", () => {
+  const s = ROBOT.svg("builder", "idle");
+  expect(count(s, '"rb-breathe"')).toBe(1);
+  expect(count(s, '"rb-z"')).toBe(1);
+  expect(count(s, "rb-blink")).toBe(0);
+});
+
+test("held or paused stands still, looks up, with the amber mark", () => {
+  const s = ROBOT.svg("builder", "need");
+  expect(count(s, "#f2b53d")).toBe(1);
+  expect(count(s, "rb-bob") + count(s, "rb-glance")).toBe(0);
+  expect(count(s, '<ellipse cx="24" cy="35"')).toBe(1);
+});
+
+test("stuck has crossed eyes and the red mark", () => {
+  const s = ROBOT.svg("builder", "stuck");
+  expect(count(s, "#f0675b")).toBe(1);
+  expect(count(s, "l5.2 5.2")).toBe(2);
+});
+
+test("broken is tilted, greyish, with X eyes, no mark and no movement", () => {
+  const s = ROBOT.svg("thinker", "broken");
+  expect(count(s, "rotate(-12 24 44)")).toBe(1);
+  expect(s).toContain("color-mix(in srgb, #b99cff 45%, #6b7280)");
+  expect(count(s, "l5.2 5.2")).toBe(2);
+  expect(count(s, "rb-") + count(s, "#f0675b")).toBe(0);
+  expect(robotSay(squad, { ...m, state: "gone", broken: true })).toBe("stopped unexpectedly");
+});
+
+test("an unknown role keeps today's dot", () => {
+  expect(robotView(squad, { role: "gardener", state: "working" })).toBe("dot");
+  expect(robotView(squad, { role: "constructor", state: "working" })).toBe("dot");
+  expect(robotView(squad, m)).toBe("robot");
+});
