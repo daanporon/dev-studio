@@ -777,7 +777,7 @@ test("Settings shows the project's backend with one line on what changing it doe
   } finally { await r.window.happyDOM.close(); }
 });
 
-test("a squad off orca shows its backend chip, with the worktree tool only when it is not the backend's default", async () => {
+test("a squad off its project's backend (orca when unset) shows its backend chip, with the worktree tool only when it is not the backend's default", async () => {
   const sq = (topic: string, over: any) => ({ label: "fixture", topic, type: "feature", autonomy: "orchestration", ship_mode: "ce-pipeline", display_status: "working", display_key: "working", phase: "build", status: "active", members: [], units: [], questions: [], ...over });
   const r = await mount({ ...board, squads: [sq("plain", { backend: "orca", worktree_provider: "orca", provider_default: true }),
     sq("ontmux", { backend: "tmux", worktree_provider: "git", provider_default: true }), sq("ontree", { backend: "tmux", worktree_provider: "treehouse", provider_default: false })] }, false);
@@ -790,6 +790,20 @@ test("a squad off orca shows its backend chip, with the worktree tool only when 
     expect(rowOf("ontree").querySelector(".sqbackend").textContent).toBe("tmux · treehouse");
     expect(r.errors).toEqual([]);
   } finally { await r.window.happyDOM.close(); }
+});
+
+test("a squad row shows the backend chip only when its backend differs from the project's", async () => {
+  for (const [project, squad, chip] of [["herdr", "herdr", null], ["orca", "herdr", "herdr"], ["herdr", "orca", "orca"]] as const) {
+    const s = { label: "fixture", topic: "one", type: "feature", autonomy: "orchestration", ship_mode: "ce-pipeline", display_status: "working", display_key: "working", phase: "build", status: "active", members: [], units: [], questions: [], backend: squad, worktree_provider: squad, provider_default: true };
+    const r = await mount({ ...board, projects: [{ ...(board.projects?.[0] ?? {}), label: "fixture", studio_backend: project }], squads: [s] }, false);
+    try {
+      const doc = r.window.document;
+      for (let k = 0; k < 40 && !doc.querySelector(".row.squad"); k++) await new Promise((res) => setTimeout(res, 25));
+      expect(doc.querySelector(".row.squad")).not.toBeNull();
+      expect([project, squad, doc.querySelector(".row.squad .sqbackend")?.textContent ?? null]).toEqual([project, squad, chip]);
+      expect(r.errors).toEqual([]);
+    } finally { await r.window.happyDOM.close(); }
+  }
 });
 
 // ---- archive-leftovers U3: a leftover shows its check: look first with the commits and files, safe, or not checked.
