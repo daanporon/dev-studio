@@ -458,7 +458,8 @@ warn about it. Attachments are not checked for secrets.
 The dialog is laid out like every other popup with a form: labelled fields, **Cancel** at the bottom left and the amber
 main button (**Send**) at the bottom right. Closing a popup puts the focus back on the button that opened it. Esc closes
 a popup, except Rename squad, Cancel unit, Take back approval, Dismiss a proposal and Go AFK, which hold typed text:
-close those with ✕, the Cancel button or a click outside (in Rename, Esc inside the name field also closes it).
+close those with ✕, a click outside or their Cancel button (Go AFK has none). In Rename, Esc inside the name field
+also closes it.
 
 A squad that finds work for a new squad (feature or testing) proposes it instead of handing you a command.
 The proposal is a **Needs you** card, "Start squad <topic>?", and a row in the squad page's **Proposed squads**

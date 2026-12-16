@@ -28,6 +28,11 @@ test("a popup form has at most one amber button", () => {
   expect(many).toEqual([]);
 });
 
+test("a popup that removes, cancels, revokes or dismisses has no amber button", () => {
+  const amber = ["CancelUnit", "RevokePlan", "DismissFix", "RemoveProject"].filter((fn) => /\bbtn\b[^>"`]*\bpri\b/.test(body(fn)));
+  expect(amber).toEqual([]);
+});
+
 const empty = JSON.parse(readFileSync(join(import.meta.dir, "../fixtures/board-empty.json"), "utf8"));
 const board = {
   ...empty, project: "fixture", page_version: "v1",
@@ -74,4 +79,16 @@ test("a popup opened from a menu gives the focus back to the menu's button", asy
   expect(t.$(".rename-name")).toBeNull();
   expect(t.doc.activeElement === menu).toBe(true);
   expect(t.r.errors).toEqual([]);
+});
+
+test("a click that does not focus its button still gets the focus back there", async () => {
+  const t = await rig();
+  const open = t.btn(/Start squad/);
+  const earlier = t.doc.createElement("input");
+  t.doc.body.appendChild(earlier);
+  earlier.focus();
+  open.click(); // as in Safari: no focus on the button
+  await t.wait();
+  await t.esc();
+  expect(t.doc.activeElement === open).toBe(true);
 });

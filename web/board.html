@@ -1522,9 +1522,12 @@ addEventListener("pointerup", (e) => { press.up = e.target; }, true);
 const backdropHit = (e) => e.target === e.currentTarget && [press.down, press.up].every((el) => !el || el === e.currentTarget);
 
 // A popup gives the focus back to what opened it. The last few focused elements are kept, because a menu item that
-// opened one is gone when it closes: the menu's own button is the one before it.
+// opened one is gone when it closes: the menu's own button is the one before it. A click counts too: Safari does not
+// focus the button it clicks.
 const focusTrail = [];
-document.addEventListener("focusin", (e) => { focusTrail.push(e.target); if (focusTrail.length > 8) focusTrail.shift(); }, true);
+const trailPush = (el) => { if (!el) return; focusTrail.push(el); if (focusTrail.length > 8) focusTrail.shift(); };
+document.addEventListener("focusin", (e) => trailPush(e.target), true);
+document.addEventListener("click", (e) => trailPush(e.target.closest && e.target.closest("button")), true);
 function useReturnFocus() {
   const [trail] = useState(() => [...focusTrail]);
   useEffect(() => () => {
@@ -3962,7 +3965,7 @@ function RemoveProject({ label, onClose, onFiled }) {
         ${clear && html`<label class="pf-field"><span>Type <b>${label}</b> to confirm</span><input ref=${field} class="pf-in rm-confirm" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" value=${typed} onInput=${(e) => setTyped(e.target.value)} /></label>`}
       </div>
       <div class="qfoot"><button type="button" class="btn pf-cancel" onClick=${onClose}>Cancel</button><span class="err" role="alert">${err}</span><span class="sp"></span>
-        <button type="submit" class="btn pri rm-go" disabled=${!ok}>Remove</button></div>
+        <button type="submit" class="btn red rm-go" disabled=${!ok}>Remove</button></div>
     </${Dialog}>`;
 }
 
