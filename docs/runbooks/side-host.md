@@ -58,6 +58,11 @@ picker chose. A worker there runs on its squad's backend, or on tmux when the sq
 squad's worktree provider, or by `git` when that provider is `orca` (no Orca runs there); `treehouse` and the rest
 go unchanged, and main's own worktrees keep the squad's provider.
 
+**Keeping a project off side hosts.** `bin/ds limits set <project> side_hosts off` (or Settings → Hosts → Projects):
+that project's new Builders, Testers and Researchers start on main only, `ds request --host <side host>` is refused,
+and `ds doctor` no longer asks a side host to read its repo. It does not move or stop members that already have a
+worktree there (they may restart there) and does not delete clones or files already on the host.
+
 **Settings** for one host: `bin/ds host show <name>`, `bin/ds host set <name> <key> <value>`,
 `bin/ds host rm <name> <key>`, or the board's Settings → Hosts.
 

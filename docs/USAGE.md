@@ -353,6 +353,11 @@ With no side host the panel and the tile show main alone, with no section headin
   default, so a key the side host sets in its environment shows both values. Keys that hold file paths or globs are
   set only with `ds host set`. Main's seats are each project's `max_builders`, in Settings → Agents & nudges.
 - **Remove** on a side host's card asks first, then deletes the host's key, as `ds host remove` does.
+- **Projects**, below the cards, lists every project main's loop runs with its own **side hosts** switch (on by default),
+  saved from any project's board. The same as `ds limits set <project> side_hosts off`. With it off, that project's new
+  Builders, Testers and Researchers start on main only, so it waits longer when main is full. It does not move or stop
+  what already runs on a side host (that carries on, and may restart there; **Move to main** brings it back), and it does
+  not remove files already copied there. It covers all side hosts at once.
 
 **Fenced hosts:** a side host cut off from main for `host_grace_min` fences itself: it stops its workers and keeps the
 time. Main fences it too, requeues the units it ran, and takes no new start there. It clears by itself once the host is

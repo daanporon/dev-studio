@@ -161,6 +161,13 @@ on main. A Lead, Thinker or Studio never leaves main, a shell start (`ds pick`,
 `ds request --host`, stays where it is. Asking again with `ds request` after a failed
 start drops a host that placement chose, so it is chosen again.
 
+A project with `side_hosts off` is not placed: no host is walked, a held Builder keeps
+main's wait (with `side hosts: off for this project` on the line once a host is
+accepted), a Tester or Researcher starts on main, and `ds request --host <side host>`
+is refused. A member placed or forced there with no worktree yet does not begin there.
+One that already has its worktree there carries on and may restart there; **Move to
+main** brings it back. Nothing is moved, stopped or removed when the setting changes.
+
 Migration 0064 set
 main's brake `on` when any project had it on, `host_tidy apply` when any project had
 it, each cleanup glob key to the union of the projects' lists, and
@@ -229,6 +236,7 @@ Two keys KTD16 named stay per project, because they are bound to a project:
 | `msg_chase_min` | Minutes a `ds msg` message may stay unread after its poke before the loop pokes the receiver once more, while it is idle (U277); `0` = never | 15 | non-negative integer | `DS_LIMIT_MSG_CHASE_MIN` |
 | `notes_cap` | Most notes a role keeps per project in `notes.sh`; every role prints all its notes at start, so a higher cap costs context in every session of that role. Lowering it deletes nothing: a role over the cap just cannot add until it drops one | 20 | whole number 1-100 | `DS_LIMIT_NOTES_CAP` |
 | `msg_reply_alert_min` | Minutes a needs-reply message may get no reply before one Studio alert names sender, receiver and subject; the reply clears it (U277); `0` = never | 60 | non-negative integer | `DS_LIMIT_MSG_REPLY_ALERT_MIN` |
+| `side_hosts` | Per-project switch for side hosts. With `on` (default) the loop may start this project's Builders, Testers and Researchers on an accepted side host (see Placement above). With `off` its new ones start on main only, and it covers every side host at once. It does not move or stop what already runs there, and files already copied to a host stay. `on\|off` only; set it with `ds limits set <project> side_hosts off` or on the board under Settings → Hosts → Projects. |
 | `debrief` | Per-project switch for the squad debrief. With `on` (default) closing a squad runs the archive step: the Lead is asked for the final debrief and a `Debrief: <topic>` card follows. With `off` the archive closes the Lead at once with no message and no hold, raises no `Debrief:` card and writes no `No debrief was written` line; a step open when it flips settles skipped with no card; a hand-written debrief (`set-debrief`) is archived as written; the board's done card and status meanings, the Lead's wrap-up text and the morning brief name no debrief. Squads closed while it was off keep none | on | `on` or `off` | `DS_LIMIT_DEBRIEF` |
 | `reopen_idle_min` | A `done` squad whose Lead or Thinker you chat (board or MCP) is `running` again; the loop sets it `done` once no unit or question is open, no Tester is up, nothing waits for the Lead or a Thinker and they have all been idle this many minutes. A new unit or plan ends this: the Lead closes the squad as usual | 60 | non-negative integer | `DS_LIMIT_REOPEN_IDLE_MIN` |
 | `archive_debrief_min` | Minutes an archive (`ds want squad … gone`, `/ds-close-squad`, the board's Archive) keeps a live Lead to write the final debrief before the squad closes with the done-time debrief and a line naming the units added after it (debrief-on-archive U1); `0` = no wait | 10 | non-negative integer | `DS_LIMIT_ARCHIVE_DEBRIEF_MIN` |
