@@ -692,6 +692,26 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   // == squads table and opened squad ==
 
   // == flow ==
+  // Cards in three stages only: the other three are strips, one opens on a tap, and nothing sticks out either way.
+  { name: "flow-strips", strict: true, kind: "page", open: async (p) => {
+    await p.route("**/board.json*", async (route) => {
+      const res = await route.fetch().catch(() => null), data = res && await res.json().catch(() => null);
+      if (!data) return;
+      const kept = ["queued", "building", "merging"], card = data.flow.cards[0];
+      data.flow.cards = kept.map((stage) => ({ ...card, stage, group: null, paused: false, needs_you: false, key: card.key + "-" + stage, slug: "a-long-unit-name-that-takes-two-lines-" + stage }));
+      data.flow.merged = []; data.flow.brake = null;
+      await route.fulfill({ response: res!, json: data }).catch(() => {});
+    });
+    await p.reload();
+    await p.locator("#flow").scrollIntoViewIfNeeded();
+    const strips = p.locator("#flow .flow-col.fthin");
+    await strips.nth(2).waitFor({ timeout: 5000 }).catch(() => {});
+    if ((await strips.count()) !== 3) return false;
+    // Each strip holds its whole button: stacked on a phone, a fixed column height would let it spill onto the next one.
+    if (!await strips.evaluateAll((cs) => cs.every((c) => c.getBoundingClientRect().height >= c.querySelector("button")!.getBoundingClientRect().height))) return false;
+    await click(p, "#flow-col-pr_open h4 button");
+    return (await strips.count()) === 2;
+  } },
 
   // == machine ==
 
