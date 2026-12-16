@@ -282,3 +282,26 @@ test("a limited member: the board data has its reset and a readable line, and th
     rmSync(dir, { recursive: true, force: true }); rmSync(conv, { recursive: true, force: true });
   }
 });
+
+test("a paused role's chat has a Resume bar in place of the box, and the typed text is back after it", async () => {
+  const alpha = structuredClone(ALPHA) as any;
+  const t = await open({ squads: [alpha] }, {}, false);
+  try {
+    const box = await t.until(() => t.$(".chat-in"), "the message box");
+    box.value = "can you listen again?";
+    box.dispatchEvent(new t.w.Event("input", { bubbles: true }));
+    await t.wait();
+    const thinker = t.board.squads[0].members.find((m: any) => m.role === "thinker");
+    thinker.pause = { state: "paused", sources: [{ scope: "squad", squad: "alpha", project: "fixture", requested_at: now }] };
+    await t.poll();
+    const bar = await t.until(() => t.$(".chat-pause"), "the pause bar");
+    expect(t.text(bar)).toContain("· the whole squad is paused · it reads nothing until you resume");
+    expect(bar.querySelector("button").textContent).toBe("Resume squad");
+    expect(t.$(".chat-in")).toBeNull();
+    thinker.pause = { state: "active" };
+    await t.poll();
+    await t.until(() => t.$(".chat-in")?.value === "can you listen again?", "the draft back in the box");
+    expect(t.$(".chat-pause")).toBeNull();
+    expect(t.r.errors).toEqual([]);
+  } finally { t.close(); }
+});
