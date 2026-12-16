@@ -1274,8 +1274,12 @@ link and why, and **Rejected by the Thinker (n)** for the threads sent back to t
 
 **Chat with a member from the board.** A squad row's chat button (a speech bubble, next to its ⋯; it opens the squad's Thinker, the Lead when no Thinker runs), a crew member's **⋯ → chat** and a question card's
 **Chat with <asker>** open a Chat panel: that member's recent turns as the loop last read
-them (the newest 20, secrets redacted, tool calls as one muted line, a finished background task
-as `background task <status>: <summary>`; a Muse member shows
+them (the newest 20, secrets redacted, tool calls as one muted line; the brief the member started with is one line,
+**Started with a brief**, never shown as something you said, and each loop message, reminder or finished background
+task is one line with an icon, its name, the start of its text and its time: click it, or press Enter on it, to open
+the text below it, which says so when the board kept only its first 4,000 characters. Replies in a row show their time
+once, under the last; with a mouse a message's time and Copy show when you point at it or Tab to it, and on a touch
+screen Copy stays on every message. A Muse member shows
 its screen tail) and your recent chats with where each one is: `queued` (with why, e.g.
 `working`), `typing…` (the loop is typing it now; it shows once, with no Cancel), `sent`, `turn started`, `not taken` or `failed`. Type your message (at most 2000
 characters; Shift+Enter starts a new line, as Enter does on a touch screen) and Send: the loop types
@@ -1345,7 +1349,8 @@ badge on the button counts the squad's answers you have not seen. Escape returns
 
 **Full-screen chat.** On a computer, the full-screen button next to ✕ (four corners) makes the Chat panel fill the board's
 window (not the browser's own full screen); pressed again, it brings back the box. The board remembers the choice in
-this browser, so the next chat and a reload open the same way. On a phone the panel already fills the
+this browser, so the next chat and a reload open the same way. In full screen the talk runs at most about 80
+characters wide; a table, code block or image uses the full width. On a phone the panel already fills the
 screen, so there is no button. While the chat or another popup is open on a phone, the board behind it
 does not scroll; closing it puts you back at the same place.
 With the keyboard up on a phone, the message box stops at about a fifth of the visible screen (2 to 6

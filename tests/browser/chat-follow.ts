@@ -1,6 +1,6 @@
 // chat-follow.ts — chat-log-follows-growth proof: on the tests/lib/board-setup.sh fixture board, a chat's log at the bottom keeps its
 // newest row in view when that row grows after the render (an image loads, a row expands); after a scroll up, growth leaves the view
-// alone and ↓ still jumps to the newest. Not part of tests/ci.sh (no browser there).
+// alone and ↓ still jumps to the newest; opening a folded line (board-chat U8) keeps the reader's place. Not part of tests/ci.sh (no browser there).
 //
 //   bun tests/browser/chat-follow.ts [--url <running board>]
 //
@@ -44,7 +44,8 @@ await p.route("**/api/**", (r: any) => (r.request().method() === "GET" ? r.conti
 // A conversation long enough to scroll.
 await p.route("**/api/chat?*", async (r: any) => {
   const res = await r.fetch(), j = await res.json();
-  j.turns = Array.from({ length: 40 }, (_, i) => ({ role: i % 2 ? "user" : "assistant", text: `turn ${i + 1}`, at: 1700000000 + i }));
+  j.turns = Array.from({ length: 40 }, (_, i) => ({ role: i % 2 ? "user" : "assistant", text: `turn ${i + 1}`, at: 1700000000 + i, ...(i % 2 ? { label: "Loop message" } : {}) }));
+  j.turns[37].text = "turn 38 " + "a long loop message ".repeat(400);   // a folded line whose text is taller than the log
   await r.fulfill({ response: res, json: j });
 });
 await p.goto(url!, { waitUntil: "networkidle" }); await p.waitForTimeout(1200);
@@ -77,6 +78,31 @@ await click(".chat-down");
 need((await gap()) < 24, "↓ jumps to the newest");
 await grow(400); await p.waitForTimeout(300);
 need((await gap()) < 24, "following again after ↓");
+
+// A folded line (board-chat U8): Enter opens it where it is. A short text that still ends on screen keeps the log following; a long
+// one leaves the line where the reader is, shows ↓, and ↓ follows again with the line still open.
+const foldY = (n: number) => p.evaluate((k: number) => { const b = [...document.querySelectorAll(".chat-fold")].at(k) as any; return Math.round(b.getBoundingClientRect().top); }, n);
+const openFold = async (n: number) => { await p.locator(".chat-fold").nth(n).focus(); await p.keyboard.press("Enter"); await p.waitForTimeout(400); };
+const expanded = (n: number) => p.locator(".chat-fold").nth(n).getAttribute("aria-expanded");
+await p.evaluate(() => { for (const k of (document.querySelector(".chat-log") as any).children) k.style.minHeight = ""; });   // undo the growth above
+await click(".chat-down");
+const y0 = await foldY(-1);
+await openFold(-1);
+need((await expanded(-1)) === "true", "Enter opens a folded line");
+need((await gap()) < 24 && (await foldY(-1)) < y0, `a short open line goes on to the newest (gap ${await gap()})`);
+await grow(400); await p.waitForTimeout(300);
+need((await gap()) < 24, `with a folded line open, growth is still followed (gap ${await gap()})`);
+await p.evaluate(() => { for (const k of (document.querySelector(".chat-log") as any).children) k.style.minHeight = ""; });
+await click(".chat-down");
+const y1 = await foldY(-2);
+await p.locator(".chat-fold").nth(-2).click(); await p.waitForTimeout(400);
+need((await expanded(-2)) === "true", "a click opens a folded line");
+need(Math.abs((await foldY(-2)) - y1) <= 1, `opening a long line leaves it where it was (${y1} -> ${await foldY(-2)})`);
+need((await p.locator(".chat-down").count()) === 1, "↓ is shown once the open text runs past the end");
+await click(".chat-down");
+need((await gap()) < 24, "↓ jumps to the newest with the line open");
+await grow(400); await p.waitForTimeout(300);
+need((await gap()) < 24, "following again after ↓ with the line open");
 
 await browser.close(); fixture?.kill();
 if (breaks.length) { console.error(`${breaks.length} break(s)`); process.exit(1); }
