@@ -915,7 +915,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
     if (base) return true;
     const r = await p.evaluate(() => {
       const panel = document.querySelector(".chat-panel"), row = panel?.querySelector(".docs .plan:has(.plan-menu-btn)");
-      if (!panel || !row) return { why: "no panel or no approved plan row" };
+      if (!panel || !row || !row.querySelector(".pn")) return { why: "no panel, no approved plan row or no name line in it" };
       const box = (sel: string) => row.querySelector(sel)!.getBoundingClientRect(), name = box(".pn"), out = panel.getBoundingClientRect();
       const line = parseFloat(getComputedStyle(row.querySelector(".pn")!).lineHeight) || 18;
       const why = [
