@@ -166,3 +166,61 @@ test("Settings → Doctor opens and closes one host's checks with a segmented co
     expect(r.errors).toEqual([]);
   } finally { await r.window.happyDOM.close(); }
 });
+
+// The doctor's cards: the viewer's time zone, a box with a copy button for each command in a fix, and the card states.
+test("Settings → Doctor shows one card per host: local times, command boxes, and the card states", async () => {
+  const tz = process.env.TZ;
+  process.env.TZ = "Asia/Tokyo";
+  const ck = (check: string, fix: string, detail = check + " warn") => ({ check, status: "warn", detail, fix });
+  const host = (name: string, over: object) => ({ host: name, age_s: 5, request: 1, failed: null, checks: [], ...over });
+  const doctor = { open: null, stuck: null, hosts: [
+    host("main", { checks: [
+      ck("link", "", "link down since 2026-01-02 03:04Z"),
+      ck("github login", "run `gh auth login` (and `gh auth setup-git` for https remotes)"),
+      ck("git signing", "unlock the agent, or set `commit.gpgsign false` on this host"),
+      ck("git identity", 'git config --global user.name "<name>" and git config --global user.email "<email>"'),
+      ck("backend", "bun bin/backend/herdr.ts install"),
+      ck("disk", "free space: <img src=x> remove old worktrees"),
+    ] }),
+    host("broken", { failed: "no link since 2026-01-02 03:04Z", checks: [ck("tmux", "install tmux")] }),
+    host("fresh", { age_s: null }),
+    host("stale", { age_s: 200000, checks: [{ check: "git", status: "pass", detail: "git pass", fix: "" }] }),
+  ] };
+  const local = new Date("2026-01-02T03:04:00Z").toLocaleString([], { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  const r = await mount({ ...empty, project: "p", doctor }, false, { "api/limits": { limits: [], groups: [] } });
+  try {
+    const w = r.window, doc = w.document;
+    const click = async (el: any) => { expect(el).toBeTruthy(); el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); await Bun.sleep(30); };
+    await click([...doc.querySelectorAll("button")].find((b: any) => b.textContent.includes("Settings")));
+    await click([...doc.querySelectorAll("button")].find((b: any) => b.textContent.trim() === "Doctor"));
+    await until(() => doc.querySelector("#settings .doc-pane") as any);
+    const card = (name: string) => doc.querySelector(`#settings .doc-host[data-host="${name}"]`) as any;
+    const row = (check: string) => [...card("main").querySelectorAll(".doc-row")].find((x: any) => x.querySelector(".doc-nm").textContent === check) as any;
+    const boxes = (check: string) => [...row(check).querySelectorAll(".cmd-box code")].map((c: any) => c.textContent);
+
+    expect(row("link").querySelector(".doc-dt").textContent).toBe("link down since " + local);
+    expect(row("disk").querySelector(".doc-dt").textContent).toBe("disk warn");
+    expect(boxes("github login")).toEqual(["gh auth login", "gh auth setup-git"]);
+    expect(row("github login").querySelector(".cmd-box button").getAttribute("aria-label")).toBe("Copy the fix for github login");
+    expect(boxes("git signing")).toEqual([]);
+    expect(row("git signing").querySelector(".doc-fix code").textContent).toBe("commit.gpgsign false");
+    expect(boxes("git identity")).toEqual(['git config --global user.name "<name>"', 'git config --global user.email "<email>"']);
+    expect(boxes("backend")).toEqual(["bun bin/backend/herdr.ts install"]);
+    expect(boxes("disk")).toEqual([]);
+    expect(row("disk").querySelector(".doc-fix").textContent).toBe("fix: free space: <img src=x> remove old worktrees");
+    expect(row("disk").querySelector("img")).toBeNull();
+
+    expect(card("main").querySelector(".doc-res").textContent).toBe("warn");
+    expect(card("broken").querySelector(".doc-res").textContent).toBe("fail");
+    expect(card("broken").querySelector(".doc-failed").textContent).toBe("last check failed: no link since " + local);
+    expect(card("broken").querySelector(".doc-row")).toBeNull();
+    expect(card("fresh").querySelector(".doc-res").textContent).toBe("not checked");
+    expect(card("fresh").querySelector(".doc-age")).toBeNull();
+    expect(card("stale").querySelector(".doc-res").textContent).toBe("pass");
+    expect(card("stale").querySelector(".doc-age.old").textContent).toBe("2 d ago (old)");
+    expect(r.errors).toEqual([]);
+  } finally {
+    await r.window.happyDOM.close();
+    if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz;
+  }
+});
