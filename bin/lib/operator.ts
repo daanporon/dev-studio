@@ -233,7 +233,8 @@ export function limitValueProblem(key: string, val: string): string {
       if (!posNum(val) || Number(val) > 1) return `github_budget_share must be a number above 0 and at most 1 (got '${val}')`;
       break;
     case "restart_rss_gb":
-      if (val !== "-" && !posNum(val)) return `restart_rss_gb must be a positive number of GB, or - for off (got '${val}')`;
+    case "agent_mem_max_gb":
+      if (val !== "-" && !posNum(val)) return `${key} must be a positive number of GB, or - for off (got '${val}')`;
       break;
   }
   return "";
