@@ -227,7 +227,7 @@ test("the mounted page: the Builders tile reads seats in use over the total, wit
   };
   const t1 = await tileOf(null, mk(5, 2));
   expect(t1.v).toBe("7/8");
-  expect(t1.d).toContain("normal 7/6 (⚡2, 7 working) · light 0/1 (2)");
+  expect(t1.d).toContain("normal 7/6 (2 urgent, 7 working) · light 0/1 (2)");
   expect(t1.d).not.toContain("of 8");
   expect((await tileOf(null, mk(5, 0, 1))).v).toBe("6/8");
   const f = fixture({ a: { live: [{ slug: "a0" }] }, b: {}, limits: { max_builders: "6" } });

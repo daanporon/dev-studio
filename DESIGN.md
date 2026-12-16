@@ -7,8 +7,8 @@ colors:
   panel2: "#1a1f27"
   line: "#262c36"
   fg: "#e7e9ee"
-  mut: "#8b93a1"
-  dim: "#5d6573"
+  mut: "#9aa2b0"
+  dim: "#818998"
   amber: "#f2b53d"
   amber-bg: "#2a2112"
   red: "#f0675b"
@@ -116,8 +116,12 @@ A near-black neutral ramp with four signal colors, each with a dark tinted backg
 - **Night** (#0f1115): the page and input backgrounds.
 - **Panel** (#151920) and **Raised Panel** (#1a1f27): cards, the Settings bar, buttons and the current menu item.
 - **Rule** (#262c36): every border and divider.
-- **Ink** (#e7e9ee): body text. **Muted** (#8b93a1): secondary text, meanings, status lines. **Dim** (#5d6573):
-  the least important text on the board. It is 3:1 on Night, so nothing a reader needs in Settings uses it.
+- **Ink** (#e7e9ee): body text. **Muted** (#9aa2b0): secondary text, meanings, status lines. **Dim** (#818998):
+  the least important text on the board, the chat and Settings. Both pass 4.5:1 on Night, Panel and Raised Panel
+  (Dim 5.4, 5.0 and 4.7; Muted 7.4, 6.9 and 6.4). On Rule (#262c36) Dim is only 4.0:1, so text on a Rule-coloured
+  badge or bar is Muted or Ink.
+- **No fading text.** Text is never dimmed with `opacity`: a quieter state (a held row, an ended message, an empty
+  Flow column) takes Muted or Dim. Only disabled controls fade.
 
 ### Signals
 - **Alarm Red** (#f0675b on #2b1716): failure, a bad value, the Danger zone.
@@ -138,7 +142,8 @@ Menlo, Consolas). No web fonts load at run time; the stacks fall back to the sys
 - **Body** (400, 14px, line-height 1.45): the page default; a setting's title (600).
 - **Small** (400, 13px): menu items, tabs, notes, the scope warning.
 - **Label** (400, 12px): status lines, menu headings, counts beside a title; meanings are 12.5px, at most 70ch.
-- **Micro** (11px): tab counts, badges, the scope pill.
+- **Micro** (11px): tab counts, badges, the scope pill, column heads. **11px is the floor:** no text is smaller,
+  in the stylesheet or in an inline style. A hint or note that reads as a sentence is at least 12px.
 - **Mono** (11–12px): setting keys (11.5px Muted), ids, counts, commands and values a terminal would show.
 
 ## Layout
@@ -195,6 +200,15 @@ with a #3a4458 border.
 Night background, Rule border, 6px corners, inherited font; 16px and at least 44px high at phone width. A bad value
 turns its border Alarm Red with the error in 12px red text below.
 
+### Icons
+One set of line icons, from Lucide (ISC; a few derived from Feather, MIT), drawn as 24px SVG paths with a 2px round
+stroke in the text's own colour: `ICONS` in `web/board.html`. `icon(key)` draws one at 1em beside its text;
+`setIcon(key)` draws the 16px Settings menu icons from the same map. Interface icons are never emoji. Plain
+characters stay as they are: ✕, ✓, ›, ★, ⋯, ▾ and the arrows. An icon is hidden from screen readers when text beside
+it says the same thing; an icon-only button carries an `aria-label`, and an icon that alone says a state (a squad
+that tests, a critical swap) gets a label of its own. A new icon is added to `ICONS` from the same set, with its
+licence note kept above the map.
+
 ### Navigation
 The Settings menu (`.set-nav`): plain 13px Muted items with a 16px line icon, 34px high (44px in the drawer); the
 current one is Raised Panel and Ink at 500 weight. Menu headings (`.set-head`, 12px Muted) group it into
@@ -232,7 +246,9 @@ it is a normal input. See the Scope Warning Rule.
 - **Do** use the scope words "This project: <name>" and "This host: every project".
 - **Do** keep touch targets at least 44px and inputs 16px at phone width.
 - **Do** keep a visible 2px Link Blue focus ring on every control.
-- **Do** keep Settings text a reader needs at Muted or brighter and at least 11px, badges included.
+- **Do** keep text a reader needs at Muted or brighter and at least 11px, badges included, on the board, in the
+  chat and in Settings.
+- **Do** draw an interface icon with `icon()` from `ICONS`; never type an emoji for one.
 - **Do** style every select and input; a browser-default control does not belong on Night.
 - **Do** use made-up names in fixtures and screenshots (the repo is public).
 
@@ -240,4 +256,5 @@ it is a normal input. See the Scope Warning Rule.
 - **Don't** show project and host keys on the same page; a category with both gets Project and Host tabs.
 - **Don't** add a wide or table variant to the Settings frame.
 - **Don't** use color for emphasis alone, or add shadows, gradients or decorative imagery.
+- **Don't** fade text with `opacity`; use Muted or Dim.
 - **Don't** repeat the scope warning in the header, or show it anywhere but directly above the controls it guards.

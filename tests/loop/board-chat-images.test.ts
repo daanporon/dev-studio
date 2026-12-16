@@ -147,13 +147,13 @@ test("a text paste is left alone; an unlisted file uploads as text and a server 
   } finally { t.close(); }
 });
 
-test("a .tar.gz uploads as an archive and its chip is a 📦 download link; a server refusal shows on the chip", async () => {
+test("a .tar.gz uploads as an archive and its chip is an archive download link; a server refusal shows on the chip", async () => {
   const t = await open();
   try {
     await t.pick(t.file("logs.tar.gz", "application/gzip", 20));
     expect(t.uploads.map((u) => [u.type, u.url.split("&name=")[1]])).toEqual([["application/octet-stream", "logs.tar.gz"]]);
     const chip = t.doc.querySelector(".chat-th .chat-file");
-    expect(chip.textContent).toContain("📦");
+    expect(chip.querySelector("svg.glyph").getAttribute("data-icon")).toBe("archive");
     expect(chip.hasAttribute("download")).toBe(true);
     expect(chip.getAttribute("target")).toBeNull();
     t.refuse("fake.tgz: not an archive (no gzip header)");
