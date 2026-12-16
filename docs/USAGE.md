@@ -455,6 +455,11 @@ the text files, PDFs and archives, each listing absolute paths, so every role th
 A file is never pasted into the brief. Some roles (Codex, Muse) may not read PDFs; the dialog does not
 warn about it. Attachments are not checked for secrets.
 
+The dialog is laid out like every other popup with a form: labelled fields, **Cancel** at the bottom left and the amber
+main button (**Send**) at the bottom right. Closing a popup puts the focus back on the button that opened it. Esc closes
+a popup, except Rename squad, Cancel unit, Take back approval, Dismiss a proposal and Go AFK, which hold typed text:
+close those with ✕, the Cancel button or a click outside (in Rename, Esc inside the name field also closes it).
+
 A squad that finds work for a new squad (feature or testing) proposes it instead of handing you a command.
 The proposal is a **Needs you** card, "Start squad <topic>?", and a row in the squad page's **Proposed squads**
 box, with who proposed it, the briefing and the type, start and autonomy it asks for. A suspended or on-hold
@@ -1394,7 +1399,7 @@ The Questions page lists the questions **you** asked agents. Questions that squa
   has "ask…" (in the chat, use the title's **Ask** button instead). A small box opens; type, send, and walk away. The question is at most 4000 characters.
 - **Questions:** the Questions button in the Squads row (`#questions`) lists every question you asked, across squads,
   latest activity first, 50 a page (`older ›` loads more), with its answer under it as markdown. Filter by state
-  (waiting, new, answered), project and squad. Its top box asks too: pick the squad and member (the Thinker by default).
+  (waiting, new, answered), project and squad. Its top box asks too: pick the squad and member (the Thinker by default); **Ask** is the one amber button on the page.
 - **New answers:** the "N new" chip counts answers you have not seen. It opens Questions on `new`; once the list has
   loaded the chip drops, and those rows keep their "new" mark until you close it.
 - **Fold:** each question's header is a button (Enter or Space too) that shows or hides its answers; the question text
