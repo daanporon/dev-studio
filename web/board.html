@@ -430,8 +430,8 @@ button.caret>i{display:inline-block;font-style:normal;transition:transform .15s}
 .graph pre{color:var(--mut);font:12px var(--mono);white-space:pre-wrap;margin:0}
 .units .u,.crew .m{display:grid;gap:10px;align-items:center;padding:7px 4px;border-top:1px solid var(--line);font:13px var(--mono);min-width:0}
 .units .u{grid-template-columns:14px minmax(0,1.4fr) 100px 72px 52px minmax(0,1fr) 150px 32px}
-.crew .m{grid-template-columns:14px minmax(0,1.2fr) 64px 72px 80px minmax(0,1.6fr) minmax(0,1fr) 72px 32px}
-.crew.pinned .m{grid-template-columns:14px minmax(0,1.2fr) 64px 72px 80px minmax(0,1.6fr) minmax(0,1fr) 72px minmax(0,220px)}
+.crew .m{grid-template-columns:22px minmax(0,1.2fr) 64px 72px 80px minmax(0,1.6fr) minmax(0,1fr) 72px 32px}
+.crew.pinned .m{grid-template-columns:22px minmax(0,1.2fr) 64px 72px 80px minmax(0,1.6fr) minmax(0,1fr) 72px minmax(0,220px)}
 .crew .m .mach{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
 .crew .m .activity{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap;grid-column:2/-1;white-space:normal;overflow:visible;color:var(--mut);font:12px var(--sans);line-height:1.6}.pause-ctl{display:inline-flex;gap:4px;flex-wrap:wrap}.pause-note{white-space:normal;overflow-wrap:anywhere}.wait-option{display:flex;gap:10px;padding:8px 0;overflow-wrap:anywhere}.pill.pausing,.pill.paused,.pill.resuming{color:var(--amber);background:var(--amber-bg)}
 .crew .m.hl{background:var(--amber-bg);outline:2px solid var(--amber);outline-offset:-2px;transition:background .3s}
@@ -477,7 +477,7 @@ button.caret>i{display:inline-block;font-style:normal;transition:transform .15s}
 .gtog{cursor:pointer;background:none;border:0;color:var(--blue);font:inherit;padding:0}
 .units .head,.crew .head{font:500 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--dim);padding-top:0;border-top:0}
 .units .u>*,.crew .m>*{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.units .u>.dot,.crew .m>.dot,.units .u>.acts{overflow:visible}
+.units .u>.dot,.crew .m>.dot,.crew .m>.robot,.units .u>.acts{overflow:visible}
 .num{text-align:right;font-variant-numeric:tabular-nums}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--dim)}
 .dot.bad{background:var(--red)}
@@ -714,7 +714,7 @@ button.caret>i{display:inline-block;font-style:normal;transition:transform .15s}
 @media (max-width:600px){
   .acct-tbl,.acct-folders{grid-template-columns:minmax(0,1fr)}.acct-tbl .trow{grid-template-columns:minmax(0,1fr)}.acct-tbl .thead{display:none}.acct-tbl .usage-none{grid-column:auto}.acct-tbl .trow>[data-l]:not([data-l="Account"]):not([data-l="Agent"]):not([data-l="Folder"])::before{content:attr(data-l) ": ";color:var(--dim);font-size:11px}.acct-tbl .mbtns{justify-content:flex-start}
   .arow{grid-template-columns:20px minmax(0,1fr);gap:8px 10px}.arow>:nth-child(n+2),.arow .unk.wide{grid-column:2}.arow.head{display:none}.adetail{padding-left:33px}
-  .crew .m,.crew.pinned .m{grid-template-columns:14px minmax(0,1fr) 54px 72px;gap:6px}.crew .m>:nth-child(5),.crew .m>:nth-child(8){display:none}.crew .m>:nth-child(6),.crew .m>:nth-child(7){grid-column:2/4}.crew .m>.ovr{grid-column:4}.crew.pinned .m>.ovr{grid-column:2/-1}
+  .crew .m,.crew.pinned .m{grid-template-columns:22px minmax(0,1fr) 54px 72px;gap:6px}.crew .m>:nth-child(5),.crew .m>:nth-child(8){display:none}.crew .m>:nth-child(6),.crew .m>:nth-child(7){grid-column:2/4}.crew .m>.ovr{grid-column:4}.crew.pinned .m>.ovr{grid-column:2/-1}
   .adetail .m{grid-template-columns:14px minmax(0,1fr) minmax(0,1fr) 54px minmax(0,1.4fr);gap:6px}.adetail .m>:nth-child(5),.adetail .m>:nth-child(6){display:none}}
 /* Hosts: Settings → Hosts' cards, and the host keys in each category's Host tab. */
 .host-chip{margin-left:6px;font-size:11px;padding:1px 5px;border-radius:4px;background:var(--blue-bg);color:var(--blue)}
@@ -5300,7 +5300,7 @@ const LEAD_TAGS = /^(\[(?:[A-Za-z][A-Za-z0-9_]*-[0-9]+|#?[0-9]+)\]\s*)+/;
 // the chat's tabs (the crew); the Mail box names those with open mail, with no number. First comes the shown member's
 // box, with its Crew row's facts (none for a member that is not of this squad).
 function ChatMember({ s, m, prerequisites, toast }) {
-  return html`<div class="box chat-member"><h3 title=${m.label}>${crewDotView(s, m)}<span>${m.label}</span>${m.host && html`<span class="bdg where host-chip" title=${"runs on side host " + m.host}>${m.host}</span>`}</h3>
+  return html`<div class="box chat-member"><h3 title=${m.label}>${robotView(s, m)}<span>${m.label}</span>${m.host && html`<span class="bdg where host-chip" title=${"runs on side host " + m.host}>${m.host}</span>`}</h3>
     <div><${CrewState} m=${m} />${m.phase && html`<span class="mut"> · ${m.phase}</span>`}</div>
     ${m.tokens && html`<div title=${tokTip(m.tokens, true) + " · " + m.tokens.model}>context <span class=${"tok ctx " + (m.ctx_level || "")}>${m.tokens.ctx == null ? "?" : fmtTok(m.tokens.ctx)}</span></div>`}
     <div><${CrewModel} m=${m} /></div>
@@ -7111,7 +7111,8 @@ function OtherPrsBox({ s }) {
   return otherPrs.length > 0 && html`<div class="box"><h3>Other pull requests <span>not on a work unit</span></h3>${otherPrs.map((p) => html`<${PrChip} key=${p.num} pr=${p} />`)}</div>`;
 }
 // One crew member's facts, as a Crew row's cells and as the chat's member box.
-// A small robot per role, in place of the crew dot in the chat tabs and the chat's squad list (the operator's drawings).
+// A small robot per role, in place of the crew dot in the chat tabs, the chat's squad list, an opened squad's Crew rows and the
+// chat's member box (the operator's drawings).
 // Its state is crewDot's; only `broken` (the board's own rule, agentBroken in board-data.ts) adds one of its own.
 const ROBOT = (() => {
   const C = { studio: "#c3cbd8", lead: "#6ea8fe", thinker: "#b99cff", builder: "#e59a6c", reviewer: "#5cc8c2", tester: "#a3cf6b", researcher: "#e58fc3" }, K = "#12151b";
@@ -7208,7 +7209,7 @@ function Detail({ s, onStartProposal, onPlan, planOpen, toast, setAsk, askKeys, 
       ${(s.members || []).length > 0 && html`<div class=${"box crew" + (s.members.some((m) => m.override) ? " pinned" : "")}><h3 title=${s.limits ? "context amber from " + fmtTok(s.limits.context_warn) + ", red from " + fmtTok(s.limits.context_compact) + " (/ds-limits)" : ""}>Crew <span>context now</span></h3>
         <div class="m head"><span></span><span>Role</span><span>Phase</span><span class="num">Context</span><span>State</span><span>Model · Effort @ Account</span><span>Machine</span><span class="num">Spent 7d</span><span></span></div>
         ${s.members.map((m) => html`<div key=${m.wt || m.label} class="m" id=${m.wt ? crewRowId(s, m) : null}>
-          ${crewDotView(s, m)}<span class="nm" title=${m.label}>${m.label}${m.host && html`<span class="bdg where host-chip" title=${"runs on side host " + m.host}>${m.host}</span>`}${m.unread + m.reply_due > 0 && html`<span class="msg-badge" title=${m.unread + " unread · " + m.reply_due + " waiting for a reply"}>${m.unread + m.reply_due}</span>`}${(() => { const n = memberLinks(s, m).length; return n > 0 && html`<span class="link-chip" title=${n + " page" + (n === 1 ? "" : "s") + " this member shares: open them from its ⋯ menu"}>${icon("link")} ${n}</span>`; })()}</span>
+          ${robotView(s, m)}<span class="nm" title=${m.label}>${m.label}${m.host && html`<span class="bdg where host-chip" title=${"runs on side host " + m.host}>${m.host}</span>`}${m.unread + m.reply_due > 0 && html`<span class="msg-badge" title=${m.unread + " unread · " + m.reply_due + " waiting for a reply"}>${m.unread + m.reply_due}</span>`}${(() => { const n = memberLinks(s, m).length; return n > 0 && html`<span class="link-chip" title=${n + " page" + (n === 1 ? "" : "s") + " this member shares: open them from its ⋯ menu"}>${icon("link")} ${n}</span>`; })()}</span>
           <span class="st" title="the loop's phase for this Builder">${m.phase || ""}</span>
           <span class=${"num tok ctx " + (m.ctx_level || "")} title=${m.tokens ? tokTip(m.tokens, true) + " · " + m.tokens.model : ""}>${m.tokens ? (m.tokens.ctx == null ? "?" : fmtTok(m.tokens.ctx)) : ""}</span>
           <${CrewState} m=${m} />

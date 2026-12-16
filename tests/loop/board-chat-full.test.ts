@@ -96,3 +96,17 @@ test("full screen: the open member's box ends with its actions; Overview has non
     expect(box()).toBeNull();
   } finally { await t.close(); }
 });
+
+test("full screen: the member's box shows the member's robot, and a role without one keeps the dot", async () => {
+  const data = { ...crew, squads: [{ ...crew.squads[0], members: [crew.squads[0].members[0], { ...crew.squads[0].members[1], role: "other" }] }] };
+  const t = await open({ stored: true, wide: true, data });
+  try {
+    const count = (sel: string) => t.doc.querySelectorAll(".chat-panel .chat-member h3 " + sel).length;
+    const tab = (name: string) => [...t.doc.querySelectorAll(".chat-modal [role=tab]")].find((b: any) => b.textContent.includes(name)) as any;
+    await t.until(() => count(".dot") === 1);
+    expect(count(".robot")).toBe(0);
+    await t.click(tab("lead"));
+    expect(count('.robot[data-role="lead"] svg')).toBe(1);
+    expect(count(".dot")).toBe(0);
+  } finally { await t.close(); }
+});
