@@ -17,7 +17,7 @@ import { makeLimits, type Pick, type PickArgs } from "../../bin/loop/reconcilers
 import { importConfig } from "../../bin/loop/db/import-config.ts";
 import studio, { claudePrompt } from "../../bin/loop/fulfil/studio.ts";
 import { fakeContract, type FakeContract } from "../../bin/loop/fakes/contract.ts";
-import { BACKEND_WANTED, boardRestart, boardStart, cancelRestart, MOVE, RESTART_APPROVED, restartWish, START_WANTED, studioLive, studioReady, wantStudioBackend, wantStudioStart } from "../../bin/loop/squad/studio.ts";
+import { adoptStudio, BACKEND_WANTED, UNLISTED_S, boardRestart, boardStart, cancelRestart, MOVE, RESTART_APPROVED, restartWish, START_WANTED, studioLive, studioReady, wantStudioBackend, wantStudioStart } from "../../bin/loop/squad/studio.ts";
 import studioRec from "../../bin/loop/reconcilers/studio.ts";
 import { setAccountEnabled } from "../../bin/loop/capacity/accounts.ts";
 
@@ -1218,6 +1218,60 @@ describe("post-reboot-system-check U3: the Studio not running card and its Start
     await r.tick(T + 200);
     await r.tick(T + 900);
     expect(cards(r.s).map((x) => x.id)).toEqual([c[0]!.id]);
+  });
+
+  describe("the gap after a move, before a listing has seen the new terminal", () => {
+    // A restart that finished at T+10: the old tab's row is gone, the member holds a handle no listing has seen.
+    function moved() {
+      const r = down();
+      r.s.db.run("UPDATE members SET handle = 'term_new', status = NULL, updated_at = ? WHERE project = 'fx' AND squad = '_studio'", [T + 10]);
+      return r;
+    }
+    const listed = (s: Store, at: number) => adoptStudio(s, "fx", at);
+    test("after a finished restart: starting, Start Studio answers already, Restart is busy, no Studio not running card", async () => {
+      const r = moved();
+      expect(studioLive(r.s, "fx", T + 20).state).toBe("starting");
+      expect(boardStart(r.s, "fx", T + 20, { source: "header" })).toBe("already");
+      expect(boardRestart(r.s, "fx", T + 20, "now")).toBe("busy");
+      expect(wish(r.s)).toBeNull();
+      for (const at of [T + 20, T + 150, T + 300]) await r.tick(at);
+      expect(cards(r.s).length).toBe(0);
+    });
+    test("a start wish already open files nothing while the handle is unlisted, and ends as running once it is listed", async () => {
+      const r = moved();
+      wantStudioStart(r.s, "fx", {}, T + 15, "board");
+      await r.tick(T + 20);
+      expect(r.orca.of("studio-start").length).toBe(0);
+      expect(wish(r.s)?.ended_at).toBeNull();
+      seen(r.s, r.wt, "term_new");
+      await r.tick(T + 40);
+      expect(r.orca.of("studio-start").length).toBe(0);
+      expect(wish(r.s)).toMatchObject({ state: "running", ended_at: T + 40 });
+    });
+    test("after the listing: running", () => {
+      const r = moved();
+      seen(r.s, r.wt, "term_new");
+      listed(r.s, T + 40);
+      expect(studioLive(r.s, "fx", T + 40).state).toBe("running");
+    });
+    test("a listing without the new tab releases the handle: down, and Start Studio works again", () => {
+      const r = moved();
+      listed(r.s, T + 40);
+      expect(studioMember(r.s).handle).toBeNull();
+      expect(studioLive(r.s, "fx", T + 40).state).toBe("down");
+      expect(boardStart(r.s, "fx", T + 40, { source: "header" })).toBe("wanted");
+    });
+    test("a Studio that died (its row stamped gone_at) is down at once", () => {
+      const r = moved();
+      r.s.upsert("observed_terminals", { project: "fx", handle: "term_new" }, { wt: r.wt, gone_at: T + 15, observed_at: T + 15 });
+      expect(studioLive(r.s, "fx", T + 20).state).toBe("down");
+      expect(boardStart(r.s, "fx", T + 20, { source: "header" })).toBe("wanted");
+    });
+    test("no listing ever comes: the gap ends after UNLISTED_S", () => {
+      const r = moved();
+      expect(studioLive(r.s, "fx", T + 10 + UNLISTED_S - 1).state).toBe("starting");
+      expect(studioLive(r.s, "fx", T + 10 + UNLISTED_S).state).toBe("down");
+    });
   });
 
   describe("Start Studio outside the card (header, chat, Doctor)", () => {
