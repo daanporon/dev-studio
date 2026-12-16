@@ -234,7 +234,7 @@ ua_fn=$(sed -n '/^function UnitActions(/,/^}/p' "$ROOT/web/board.html")
 eq "unit menu: finished units get no menu, the rest the ⋯ trigger" "$(printf '%s' "$ua_fn" | grep -cF 'u.state === "done" || u.state === "cancelled") return html`<span></span>`')$(printf '%s' "$ua_fn" | grep -cF 'aria-label=${label}')" "12"
 eq "unit menu: Release only for a held unit, Cancel always" "$(printf '%s' "$ua_fn" | grep -cF '${u.held && html`<button class="btn sm unit-release"')$(printf '%s' "$ua_fn" | grep -cF 'class="btn sm unit-cancel"')" "11"
 cu_fn=$(sed -n '/^function CancelUnit(/,/^}/p' "$ROOT/web/board.html")
-eq "unit menu: the cancel confirm asks a reason, lists the dependents and needs the reason" "$(printf '%s' "$cu_fn" | grep -cF 'class="cancel-why"')$(printf '%s' "$cu_fn" | grep -cF 'will be cancelled too')$(printf '%s' "$cu_fn" | grep -cF 'disabled=${!why.trim()}')" "111"
+eq "unit menu: the cancel confirm asks a reason, lists the dependents and needs the reason" "$(printf '%s' "$cu_fn" | grep -cF 'class="pf-in cancel-why"')$(printf '%s' "$cu_fn" | grep -cF 'will be cancelled too')$(printf '%s' "$cu_fn" | grep -cF 'disabled=${!why.trim()}')" "111"
 eq "unit menu: both post api/unit" "$(grep -cF 'post("api/unit"' "$ROOT/web/board.html")" "1"
 rm -rf "$DS_STATE_ROOT/zzunit_$$"
 
@@ -803,7 +803,7 @@ jt "U10 data: a studio alert from the sweep carries no asker" "$TMP/u7.json" '[.
 rm -f "$DS_STATE_ROOT/$LBL/alerts.json"
 # U24: the pin dialog's "for" choice (this member, this squad, every <role> in the project, the whole project) posts the scope.
 pin_fn=$(sed -n '/^function PinForm(/,/^}/p' "$ROOT/web/board.html")
-eq "U24 page: the pin dialog has a For choice with the four scopes" "$(for s in 'class="pin-for"' 'value="member"' 'value="squad"' 'value="role">every ${m.role} in the project' 'value="project"'; do printf '%s' "$pin_fn" | grep -cF "$s"; done | tr -d '\n')" "11111"
+eq "U24 page: the pin dialog has a For choice with the four scopes" "$(for s in 'class="pf-in pin-for"' 'value="member"' 'value="squad"' 'value="role">every ${m.role} in the project' 'value="project"'; do printf '%s' "$pin_fn" | grep -cF "$s"; done | tr -d '\n')" "11111"
 eq "U24 page: the pin posts the chosen scope (and the role)" "$(printf '%s' "$pin_fn" | grep -cF 'scope: forWho, ...(forWho === "role" ? { role: m.role } : {})')" "1"
 eq "U24 page: a broader pin has no change/auto of its own in the menu" "$(grep -cF 'm.override && (m.override.scope || "member") === "member"' "$ROOT/web/board.html")" "1"
 

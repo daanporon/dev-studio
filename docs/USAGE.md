@@ -353,6 +353,11 @@ With no side host the panel and the tile show main alone, with no section headin
   default, so a key the side host sets in its environment shows both values. Keys that hold file paths or globs are
   set only with `ds host set`. Main's seats are each project's `max_builders`, in Settings → Agents & nudges.
 - **Remove** on a side host's card asks first, then deletes the host's key, as `ds host remove` does.
+- **Projects**, below the cards, lists every project main's loop runs with its own **side hosts** switch (on by default),
+  saved from any project's board. The same as `ds limits set <project> side_hosts off`. With it off, that project's new
+  Builders, Testers and Researchers start on main only, so it waits longer when main is full. It does not move or stop
+  what already runs on a side host (that carries on, and may restart there; **Move to main** brings it back), and it does
+  not remove files already copied there. It covers all side hosts at once.
 
 **Fenced hosts:** a side host cut off from main for `host_grace_min` fences itself: it stops its workers and keeps the
 time. Main fences it too, requeues the units it ran, and takes no new start there. It clears by itself once the host is
@@ -456,6 +461,12 @@ brief ends with an `## Attached images` section for the pictures and an `## Atta
 the text files, PDFs and archives, each listing absolute paths, so every role that reads the brief can open them.
 A file is never pasted into the brief. Some roles (Codex, Muse) may not read PDFs; the dialog does not
 warn about it. Attachments are not checked for secrets.
+
+The dialog is laid out like every other popup with a form: labelled fields, **Cancel** at the bottom left and the amber
+main button (**Send**) at the bottom right. Closing a popup puts the focus back on the button that opened it. Esc closes
+a popup, except Rename squad, Cancel unit, Take back approval, Dismiss a proposal and Go AFK, which hold typed text:
+close those with ✕, a click outside or their Cancel button (Go AFK has none). In Rename, Esc inside the name field
+also closes it.
 
 A squad that finds work for a new squad (feature or testing) proposes it instead of handing you a command.
 The proposal is a **Needs you** card, "Start squad <topic>?", and a row in the squad page's **Proposed squads**
@@ -1430,7 +1441,7 @@ The Questions page lists the questions **you** asked agents. Questions that squa
   has "ask…" (in the chat, use the title's **Ask** button instead). A small box opens; type, send, and walk away. The question is at most 4000 characters.
 - **Questions:** the Questions button in the Squads row (`#questions`) lists every question you asked, across squads,
   latest activity first, 50 a page (`older ›` loads more), with its answer under it as markdown. Filter by state
-  (waiting, new, answered), project and squad. Its top box asks too: pick the squad and member (the Thinker by default).
+  (waiting, new, answered), project and squad. Its top box asks too: pick the squad and member (the Thinker by default); **Ask** is the one amber button on the page.
 - **New answers:** the "N new" chip counts answers you have not seen. It opens Questions on `new`; once the list has
   loaded the chip drops, and those rows keep their "new" mark until you close it.
 - **Fold:** each question's header is a button (Enter or Space too) that shows or hides its answers; the question text

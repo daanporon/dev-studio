@@ -713,6 +713,18 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   // The views each part of the board's UI review adds, one group per part, empty until that part lands: a part adds its
   // views under its own heading, so parts built side by side do not edit the same lines.
   // == popups: one form style ==
+  { name: "rename-squad", strict: true, open: squadMenu(/^Rename…$/) },
+  // The fixture has no approved plan, so board.json gets one.
+  { name: "revoke-plan", strict: true, open: async (p) => {
+    await p.route("**/board.json*", async (route) => {
+      const res = await route.fetch().catch(() => null), data = res && await res.json().catch(() => null);
+      if (!data) return;
+      for (const q of data.squads ?? []) q.plans = [{ name: "a-plan.md", markdown: "# A plan", approved: true }];
+      await route.fulfill({ response: res!, json: data }).catch(() => {});
+    });
+    await p.reload(); await p.waitForTimeout(1500);
+    return (await click(p, ".row.squad")) && (await click(p, ".plan-menu-btn")) && (await click(p, ".plan-revoke"));
+  } },
 
   // == alerts ==
   { name: "alert-card", strict: true, kind: "page", open: async (p) => (await diskAlert(p)) && (await click(p, ".qnote details.al-more > summary")) && (await p.locator('.qnote .al-item-cut button[aria-label="Copy the full path"]').first().isVisible()) },
