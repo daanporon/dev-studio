@@ -4984,8 +4984,9 @@ function chatTurn(r, source, i, imgUrl, ctl, fileBytes) {
     return html`<div key=${i} class="chat-turn op" data-cont=${cont}><div class="bubble">${text}${imgs.length ? html`<${ChatImages} items=${imgs} />` : null}${docs.length ? html`<${ChatFiles} items=${docs} />` : null}</div><span class="chat-time"><span class="chat-at">${time}</span>${t.via === "terminal" && html`<span class="chat-via">${sep}in the terminal</span>`}${r.via && html`<span class="chat-via">${sep}via ${r.via}</span>`}${text && html`<${CopyBtn} key=${text} text=${text} />`}</span></div>`;
   }
   if (t.role === "user" && t.from === "interrupted") return html`<div key=${i} class="chat-turn in"><span>${icon("stop")} Interrupted${time ? " · " + time : ""}</span></div>`;
-  // A start brief or any other user line that is not the operator's (a loop poke, a reminder): one line that opens.
-  if (t.role === "user") return html`<div key=${i} class=${t.start ? "chat-turn in start" : "chat-turn in"}><${ChatFold} key=${(t.at ?? "") + ":" + text.length} t=${t} time=${time} hold=${ctl && ctl.hold} /></div>`;
+  // A start brief or any other user line that is not the operator's (a loop poke, a reminder): one line that opens. Keyed
+  // by the turn, not the row, so an open line stays open when the read window slides on a poll.
+  if (t.role === "user") return html`<div key=${"in:" + (t.at ?? i) + ":" + text.length} class=${t.start ? "chat-turn in start" : "chat-turn in"}><${ChatFold} t=${t} time=${time} hold=${ctl && ctl.hold} /></div>`;
   return html`<div key=${i} class="chat-turn agent" data-cont=${cont}><div class="md" dangerouslySetInnerHTML=${{ __html: mdToHtml(text, false, slugFor(ctl && ctl.project), ticketsFor(ctl && ctl.project)) }}></div><span class="chat-time"><span class="chat-at">${time}</span><${CopyBtn} key=${text} text=${text} /></span></div>`;
 }
 // The seen mark of a chat (local storage, per browser): the `at` of the newest assistant text turn the operator has had open.

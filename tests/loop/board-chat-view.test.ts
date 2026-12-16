@@ -138,7 +138,8 @@ const turns: Turn[] = [
 const five: Turn[] = [0, 1, 2, 3, 4].map((k) => ({ role: "assistant", text: "step " + k, at: now - 300 + k * 10 }));
 
 async function openChat(list: Turn[], rows: number) {
-  const r = await mount(board, false, { "api/chat": served(list) });
+  const routes: Record<string, any> = { "api/chat": served(list) };
+  const r = await mount(board, false, routes);
   const w = r.window, doc = w.document, wait = (ms: number) => new Promise((x) => setTimeout(x, ms));
   const click = async (el: any) => { el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); await wait(30); };
   const until = async (f: () => any) => { for (let i = 0; i < 200 && !f(); i++) await wait(25); if (!f()) throw new Error("page never showed it"); return f(); };
@@ -146,7 +147,7 @@ async function openChat(list: Turn[], rows: number) {
   await click(await until(() => [...doc.querySelectorAll(".fcard")].find((c: any) => c.querySelector(".t").textContent.trim() === "u6")));
   await click(await until(() => doc.querySelector(".ud-chat")));
   await until(() => doc.querySelectorAll(".chat-log .chat-turn").length >= rows);
-  return { r, doc, click };
+  return { r, doc, click, routes };
 }
 
 test("a start prompt, three loop messages and a reply: two kinds of one-line rows and one reply", async () => {
@@ -190,6 +191,21 @@ test("a folded line opens on a click, its text selectable, aria-expanded followi
     expect(bodyOf(brief).hidden).toBe(true);
     // Selectable: the open text is plain text in the page, not a button's label.
     expect(bodyOf(long).closest("button")).toBeNull();
+  } finally { await t.r.window.happyDOM.close(); }
+});
+
+test("an open line stays open when the read window slides on the next poll", async () => {
+  const t = await openChat(turns, 5);
+  try {
+    const loop = () => [...t.doc.querySelectorAll(".chat-fold")].find((b: any) => b.textContent.includes("2 new messages")) as any;
+    await t.click(loop());
+    expect(loop().getAttribute("aria-expanded")).toBe("true");
+    // The oldest turn leaves the window and a new reply arrives: every row moves up one place.
+    t.routes["api/chat"] = served([...turns.slice(1), { role: "assistant", text: "Next step.", at: now - 560 }]);
+    for (let i = 0; i < 200 && !t.doc.querySelector(".chat-log").textContent.includes("Next step."); i++) await new Promise((x) => setTimeout(x, 25));
+    expect(t.doc.querySelector(".chat-log").textContent).toContain("Next step.");
+    expect(loop().getAttribute("aria-expanded")).toBe("true");
+    expect(t.doc.getElementById(loop().getAttribute("aria-controls")).hidden).toBe(false);
   } finally { await t.r.window.happyDOM.close(); }
 });
 
