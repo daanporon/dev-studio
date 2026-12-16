@@ -1462,6 +1462,8 @@ textarea.pf-in.start-text{line-height:1.45;resize:none;overflow-y:auto;max-heigh
 @keyframes rb-hop{0%,100%{transform:translateY(0)}40%{transform:translateY(-9px)}70%{transform:translateY(0)}84%{transform:translateY(-2px)}}
 .chat-bot[data-still]>.robot,.chat-bot[data-still]>.robot *{animation:none}
 @media (prefers-reduced-motion:reduce){.chat-bot.hop>.robot{animation:none}}
+.qfoot>.chat-bot,.qfoot>.chat-work{flex:0 0 100%;margin:-6px 0 -4px}
+@media (max-width:600px){.chat-bot:not(.big){height:32px} .chat-bot:not(.big)>.robot{width:28px;height:28px} .chat-bot.down:not(.big){height:auto;min-height:32px}}
 .chat-tab:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
 .chat-swlabel{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chat-new{display:inline-block;flex:none;width:8px;height:8px;margin-left:6px;border-radius:50%;background:var(--blue)}
@@ -2052,7 +2054,7 @@ function toastOf(e) {
     if (r.ok === false) return "request #" + p.id + " (" + p.kind + ") failed: " + (r.error || "no reason given");
     if ((p.kind === "account-add" || p.kind === "account-move") && r.text && mine.has(p.id)) return r.text;   // "already there as …", a move's plugin paths
     if (p.kind === "run-switch" && mine.has(p.id)) return r.result || "Restarted";
-    return mine.has(p.id) ? "done: " + p.kind + " (request #" + p.id + ")" : null;
+    return mine.has(p.id) && p.kind !== "chat" ? "done: " + p.kind + " (request #" + p.id + ")" : null;   // a chat send's own row says its state
   }
   if (e.kind === "action_done" && p.kind === "member") return "started " + (where || "a member");
   if (e.kind === "action_done" && p.kind === "alert") return "Studio alert raised" + (where ? ": " + where : "");
@@ -5533,14 +5535,26 @@ function ChatStatus({ board, toast, onLeave }) {
 // The shown member's robot at the bottom of the talk (`big`: above the text of an empty chat), with its state in words beside it.
 // The robot is aria-hidden and the words carry the state; asleep needs none. It hops once when a turn ends: the parent keys it by
 // member, so a load or a switch mounts it with nothing to compare. A role without a drawing keeps the plain Working… line.
-const chatRobotFace = (s, m, working, asks) => {
+const chatRobotFace = (s, m, working, asks, reading) => {
   const st = robotState(s, m), cap = (w) => w.charAt(0).toUpperCase() + w.slice(1);
   const d = chatDown(m);
   if (d) return [d.state, d.say];
   if (st === "broken" || st === "stuck") return [st, cap(robotSay(s, m))];
   if (working) return ["work", "Working…"];
+  if (reading) return ["work", "Reading your message…"];
   if (asks) return ["need", "Waiting on you"];
   return st === "need" ? ["need", cap(robotSay(s, m))] : ["idle", ""];
+};
+// Is a message on its way to the shown member: its newest send is being typed, or was typed less than two minutes ago and
+// nothing came of it yet. `ran` holds the sends a turn was seen running for: once that turn ends they wake nobody.
+const chatReading = (turns, sends, working, now, ran) => {
+  const x = sends[sends.length - 1];
+  if (!x) return false;
+  if (working) { if (x.state !== "typing" && x.state !== "queued") ran.add(x.id); return false; }
+  if (x.state === "typing") return true;
+  if ((x.state !== "sent" && x.state !== "turn started") || ran.has(x.id)) return false;
+  const t = x.done_at ?? x.at;
+  return t != null && now - t <= 120 && !turns.some((r) => r.role === "assistant" && r.at != null && r.at > t);
 };
 // What the line says, and which Restart it offers, for an agent that is not there: by the board's `down` fact, never guessed here.
 // A Lead the board flags as hung or unreachable keeps its stuck robot and words, and gets a plain Restart.
@@ -5553,7 +5567,7 @@ const chatDown = (m) => ({
   host: { state: "need", say: "The host " + (m.down && m.down.why) + " cannot be reached." },
 }[m.down && m.down.kind] || null);
 const chatRestart = (s, m) => chatDown(m) || (m.role === "lead" && !m.limited && s.lead && ["hung", "unreachable"].includes(s.lead.verdict) ? { btn: "Restart" } : null);
-function ChatRobot({ s, m, working, asks, big, toast }) {
+function ChatRobot({ s, m, working, asks, reading, big, toast }) {
   const [hop, setHop] = useState(false), [hidden, setHidden] = useState(!!document.hidden), was = useRef(working);
   useEffect(() => {
     const see = () => { setHidden(!!document.hidden); if (document.hidden) setHop(false); };
@@ -5566,13 +5580,13 @@ function ChatRobot({ s, m, working, asks, big, toast }) {
     if (working) setHop(false);
     else if (ended && !document.hidden) setHop(true);
   }, [working]);
-  if (!ROBOT.has(m.role)) return working && html`<div class="chat-work">Working…</div>`;
-  const [st, say] = chatRobotFace(s, m, working, asks);
+  if (!ROBOT.has(m.role)) return html`${working && html`<div class="chat-work">Working…</div>`}${!big && html`<span class="chat-botlive" role="status">${working ? "Working…" : ""}</span>`}`;
+  const [st, say] = chatRobotFace(s, m, working, asks, reading);
   const act = chatRestart(s, m), why = m.down && m.down.kind === "failed" && m.down.why;
   return html`<div class=${"chat-bot" + (big ? " big" : "") + (hop ? " hop" : "") + (act || m.down ? " down" : "")} data-state=${st} data-still=${hidden ? "" : undefined}>
     <span class="robot" aria-hidden="true" data-role=${m.role} onAnimationEnd=${(e) => { if (e.animationName === "rb-hop") setHop(false); }} dangerouslySetInnerHTML=${{ __html: ROBOT.svg(m.role, st) }}></span>
     ${say && html`<span class="chat-bottext"><span class="chat-botsay" title=${say}>${say}</span>${why && html`<span class="chat-botwhy" title=${why}>${why}</span>`}</span>`}
-    <span class="chat-botlive" role="status">${act || m.down ? say + (why ? " " + why : "") : ""}</span>
+    <span class="chat-botlive" role="status">${!big || act || m.down ? say + (why ? " " + why : "") : ""}</span>
     ${act && act.btn && html`<${RestartMember} s=${s} m=${m} toast=${toast} label=${act.btn} pri=${act.pri} />`}</div>`;
 }
 function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onClose, onSeen, onPlan, planOpen, board, toast, openChat, onBoard, onShowMember, setAsk, askKeys, onStartProposal, onLift, onAsk, onStartSquad, covered }) {   // board: the board's data, from the App's chat host; covered: a window the Overview opened lies over the chat
@@ -6008,7 +6022,8 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   const pressOpt = (i) => pressMenu([String(i + 1)], String(i + 1));
   const turns = (data && data.turns) || [], sends = (data && data.sends) || [], rows = chatRows(turns, sends);
   const left = CHAT_MAX - chatCount(text);
-  const robot = (big) => html`<${ChatRobot} key=${"bot:" + project + "/" + shown.wt} big=${big} s=${squad || {}} working=${!!data.working} asks=${qItems.length > 0} toast=${toast}
+  const ran = useRef(new Set()), reading = !!data && chatReading(turns, sends, !!data.working, Date.now() / 1000, ran.current);
+  const robot = (big) => html`<${ChatRobot} key=${"bot:" + project + "/" + shown.wt} big=${big} s=${squad || {}} working=${!!data.working} asks=${qItems.length > 0} reading=${reading} toast=${toast}
     m=${topic === "_studio" ? { role: "studio", down: studioSt && studioSt.down } : shownMember || { role: (crew.find((m) => m.wt === shown.wt) || {}).role }} />`;
   // The members to show: the live crew in the Crew box's order; the shown member always has a tab (first when it is not in `crew`).
   const members = topic === "_studio" ? [] : crew.some((m) => m.wt === shown.wt) ? crew : [{ wt: shown.wt, label: shown.label, role: null, unread: 0, reply_due: 0, reply_at: null }, ...crew];
@@ -6132,7 +6147,7 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
       ${tabbed && html`<div class="chat-tabs" role="tablist" aria-label="Members of this squad" ref=${tabs} onKeyDown=${tabKey}>${view && squad && html`<button key="ov" type="button" id="chat-tab-ov" class=${"chat-tab" + (ov ? " on" : "")} role="tab"
         aria-selected=${ov ? "true" : "false"} tabindex=${ov ? 0 : -1} title="Overview" onClick=${() => { setMenu(false); setTeam(false); setOv(true); }}><span class="chat-swlabel">Overview</span></button>`}${members.map((m, i) => { const on = !ov && !team && m.wt === shown.wt; return html`<button key=${m.wt} id=${tabId(i)} class=${"chat-tab" + (on ? " on" : "")} role="tab"
         aria-selected=${on ? "true" : "false"} tabindex=${on ? 0 : -1} title=${m.label} aria-label=${chatTabAria(squad, m, members, !on && chatNewReply(project, m))}
-        onClick=${() => switchTo(m)}>${chatTabMember(squad, m) && robotView(squad, chatTabMember(squad, m))}<span class="chat-swlabel">${chatTabLabel(squad, m, members)}</span>${ask(m)}${!on && dot(m)}</button>`; })}${teamTab && html`<button key="team" type="button" id="chat-tab-team" class=${"chat-tab" + (team ? " on" : "")} role="tab"
+        onClick=${() => switchTo(m)}>${chatTabMember(squad, m) && robotView(squad, chatTabMember(squad, m), on && reading)}<span class="chat-swlabel">${chatTabLabel(squad, m, members)}</span>${ask(m)}${!on && dot(m)}</button>`; })}${teamTab && html`<button key="team" type="button" id="chat-tab-team" class=${"chat-tab" + (team ? " on" : "")} role="tab"
         aria-selected=${team ? "true" : "false"} tabindex=${team ? 0 : -1} title="Mail between the agents" onClick=${() => { setMenu(false); setOv(false); setTeam(true); }}><span class="chat-swlabel">Team</span></button>`}</div>`}
       ${team && html`<${ChatTeam} key=${project + "/" + topic} project=${project} topic=${topic} squad=${squad} />`}
       ${ov && html`<${ChatOverview} key=${project + "/" + topic} s=${squad} flow=${board.flow} projects=${board.projects} toast=${toast} onUnit=${openUnit} onMember=${(m) => switchTo(members.find((x) => x.wt === m.wt) || { wt: m.wt, label: m.label })} onLift=${onLift} onLeave=${onClose}
@@ -6142,7 +6157,7 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
         ? html`<pre class="chat-screen" aria-label="Live screen">${scr.tail || "(blank screen)"}</pre><span class="chat-time chat-screen-at">${scr.age_s == null ? "not read yet" : "read " + chatAge(scr.age_s) + " ago"}</span>`
         : rows.length ? rows.map((r, i) => chatTurn(r, data.source, i, (n) => chatImgUrl(project, topic, n), { project, reload: load, edit: editSend, hold, live_ok: !!data.live_ok, working: !!data.working }, data.file_bytes))
         : html`${data && robot(true)}<div class="empty">${data ? "Nothing read from this member yet." : "Loading…"}</div>`}
-        ${data && (showScreen ? data.working && html`<div class="chat-work">Working…</div>` : rows.length > 0 && robot(false))}</div>
+        ${data && showScreen && data.working && html`<div class="chat-work">Working…</div>`}</div>
         ${!pinned && html`<button class="btn chat-down" title="Jump to the newest" onClick=${toEnd}>↓</button>`}
         ${quote && html`<button type="button" class="btn chat-quote" style=${{ left: quote.x + "px", top: quote.y + "px" }} onMouseDown=${(e) => e.preventDefault()} onClick=${doQuote}>Quote</button>`}</div>`}
       ${chatBody && dock && qCur && html`<div class=${"chat-dock " + dock}>${dock === "folded"
@@ -6162,6 +6177,7 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
                 ${qCur.choices.length === 0 && html`<textarea key=${qCur.key} class="chat-qtext" ref=${qText} placeholder="Type your answer"></textarea><button type="button" class="btn pri" onClick=${() => { const v = qText.current && qText.current.value.trim(); if (v) answerQ(qCur, v); }}>Send</button>`}`
               : html`${qCur.picker_kind !== "permission" && html`<${QOptions} n=${qCur} termOnly=${true} />`}<button type="button" class="btn chat-qopt" onClick=${() => { setScreenOn(true); setDock("open"); }}>Open Screen to answer</button>`}`}</div>`}</div>`}
       ${chatBody && html`<div class="qfoot">
+        ${data && !showScreen && rows.length > 0 && robot(false)}
         ${showScreen && !barred && html`<div class="chat-keys" role="toolbar" aria-label=${"Keys for " + shown.label}>${CHAT_KEYS.concat(chatDigits(scr.menu)).map(([k, l, tip]) => html`<button key=${k} type="button"
           class="btn sm chat-key" title=${tip} aria-label=${tip} disabled=${pressing === shown.wt}
           onClick=${() => press([k], l)}>${l}</button>`)}</div>`}
@@ -7136,9 +7152,10 @@ const robotState = (s, m) => {
   return cls === "bad" ? "stuck" : cls === "warnd" ? "need" : cls === "working spin" ? "work" : "idle";
 };
 const robotSay = (s, m) => m.broken ? "stopped unexpectedly" : crewDot(s, m).why || m.state || "idle";
-const robotView = (s, m) => {
+const robotView = (s, m, reading) => {
   if (!ROBOT.has(m.role)) return crewDotView(s, m);
-  const st = robotState(s, m), say = robotSay(s, m);
+  let st = robotState(s, m), say = robotSay(s, m);
+  if (reading && !m.down && (st === "idle" || st === "need")) { st = "work"; say = "reading your message"; }
   return html`<span key=${m.wt || m.label} class="robot" data-role=${m.role} data-state=${st} role="img" title=${say} aria-label=${say}
     dangerouslySetInnerHTML=${{ __html: ROBOT.svg(m.role, st) }}></span>`;
 };
