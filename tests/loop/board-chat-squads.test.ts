@@ -239,6 +239,22 @@ test("with no open proposal the switcher has no Proposed part", async () => {
   } finally { await t.close(); }
 });
 
+test("the picker's border is amber only by the ask class, and a squad's dot is its crew's worst one", () => {
+  const page = require("node:fs").readFileSync(require("node:path").join(import.meta.dir, "../../web/board.html"), "utf8") as string;
+  expect(page).toContain('class=${"btn chat-sqbtn" + (sqAsk ? " ask" : "")}');
+  expect(page).toContain(".mbox .chat-sqbtn.ask{border-color:var(--amber)}");
+  expect(page.match(/\.chat-sqbtn\{[^}]*border-color:var\(--amber\)/g)?.length ?? 0).toBe(0);
+  const cut = (from: string, to: string) => page.slice(page.indexOf(from), page.indexOf(to));
+  const worst = new Function(`const pauseLabel = (x) => x, STOP_WHY = {};
+    ${cut("function crewDot(s, m)", "function RestartMember")}
+    ${cut("const CHAT_DOT_RANK", "const chatMemberAria")}
+    return (members) => { const w = chatSquadWorst({ members }); return w ? crewDot({}, w).cls : null; };`)() as (m: any[]) => string | null;
+  expect(worst([{ state: "done" }, { state: "working" }, { state: "waiting" }])).toBe("working spin");
+  expect(worst([{ state: "working" }, { state: "unplaced" }])).toBe("warnd");
+  expect(worst([{ state: "unplaced" }, { state: "gone" }, { state: "working" }])).toBe("bad");
+  expect(worst([])).toBe(null);
+});
+
 const downStudio = (over: any = {}) => ({ label: "fixture", wt: "wt-s", adopted: false, state: "down", others: [], unread: 0, reply_due: 0, reply_at: null, ...over });
 
 test("the switcher keeps a Studio that is down, marked down, and its chat shows Start Studio and no message box", async () => {

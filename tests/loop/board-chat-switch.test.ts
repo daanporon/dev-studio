@@ -136,3 +136,46 @@ test("a phone shows the role tabs under the title, not a member dropdown: a tab 
     expect(title(t.doc)).not.toContain("Chat · thinker");
   } finally { await t.close(); }
 });
+
+// Tabs you can tell apart: a Builder's tab names its unit, and each tab carries the crew list's dot for its member.
+const unitOf = (slug: string, num: string, title: string, wt: string) => ({ ...board.squads[0].units[0], slug, plan_unit: num, title, builder_wt: wt });
+const tabBoard = (members: any[], units: any[]) => ({ ...board, squads: [{ ...board.squads[0], members, units: [...board.squads[0].units, ...units] }] });
+async function openTabs(members: any[], crew: any[], units: any[]) {
+  const fixtures = { [key("wt-b")]: chatOf("b", [reply("builder says hi", now - 5)], crew) };
+  const r = await mount(tabBoard(members, units), false, fixtures);
+  const w = r.window, doc = w.document;
+  w.matchMedia = () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} });
+  const click = async (el: any) => { el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); await new Promise((x) => setTimeout(x, 40)); };
+  (await until(() => doc.getElementById("flow"))).open = true;
+  await click(await until(() => [...doc.querySelectorAll(".fcard")].find((c: any) => c.querySelector(".t").textContent.trim() === "u6")));
+  await click(await until(() => doc.querySelector(".ud-chat")));
+  await until(() => tabsOf(doc).length === crew.length);
+  return { tabs: tabsOf(doc), close: () => w.happyDOM.close() };
+}
+const crewOf = (wt: string, label: string, role: string) => ({ wt, label, role, unread: 0, reply_due: 0, reply_at: null });
+
+test("a Lead and two Builders give three tabs: the role, and each unit's number with its first words, with three different dots", async () => {
+  const crew = [crewOf("wt-lead", "lead-main", "lead"), crewOf("wt-b", "builder-u1-carry-on", "builder"), crewOf("wt-b2", "builder-u2-carry-on", "builder")];
+  const members = [{ ...crew[0], state: "gone" }, { ...crew[1], state: "working" }, { ...crew[2], state: "waiting", terminals: 2 }];
+  const t = await openTabs(members, crew, [unitOf("u1-carry-on", "U1", "carry on after a restart", "wt-b"), unitOf("u2-carry-on", "U2", "U2 carry on after a crash", "wt-b2")]);
+  try {
+    expect(t.tabs.map((x: any) => x.querySelector(".chat-swlabel").textContent)).toEqual(["lead", "U1 carry on", "U2 carry on"]);
+    expect(t.tabs.map((x: any) => x.getAttribute("title"))).toEqual(["lead-main", "builder-u1-carry-on", "builder-u2-carry-on"]);
+    expect(t.tabs.map((x: any) => x.querySelector(".dot")?.getAttribute("class"))).toEqual(["dot bad", "dot working spin", "dot warnd"]);
+  } finally { await t.close(); }
+});
+
+for (const [name, patch, cls, say] of [
+  ["working", { state: "working" }, "dot working spin", "working"],
+  ["waiting", { state: "waiting" }, "dot waiting", "waiting"],
+  ["limited", { state: "working", limited: { line: "resets at noon" } }, "dot bad", "usage limit: resets at noon"],
+  ["gone", { state: "gone" }, "dot bad", "gone: no live session"],
+] as const) test(`a ${name} member's tab has the crew list's dot, and its reason is in the accessible name`, async () => {
+  const crew = [crewOf("wt-b", "builder-u1-carry-on", "builder"), crewOf("wt-t", "thinker", "thinker")];
+  const t = await openTabs([{ ...crew[0], ...patch }], crew, [unitOf("u1-carry-on", "U1", "carry on after a restart", "wt-b")]);
+  try {
+    expect(t.tabs[0].querySelector(".dot")?.getAttribute("class")).toBe(cls);
+    expect(t.tabs[0].getAttribute("aria-label")).toBe("U1 carry on, builder-u1-carry-on, " + say);
+    expect(t.tabs[1].querySelectorAll(".dot").length).toBe(0);
+  } finally { await t.close(); }
+});
