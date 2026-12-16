@@ -20,8 +20,8 @@ const titleOf = (r: any) => r.values.find((v: unknown) => typeof v === "string" 
 
 test("Restart is offered on every crew row and enabled on running and done squads", () => {
   const c = control();
-  expect(c.render().strings.join("")).toContain(">Restart</button>");
-  for (const role of ["lead", "thinker", "tester", "reviewer", "researcher"]) expect(c.render({ ...builder, role }).strings.join("")).toContain(">Restart</button>");
+  expect(c.render().values).toContain("Restart");
+  for (const role of ["lead", "thinker", "tester", "reviewer", "researcher"]) expect(c.render({ ...builder, role }).values).toContain("Restart");
   for (const status of ["running", "done", "failed", "waiting-on-you"]) {
     const r = c.render(builder, { ...squad, status });
     expect(r.values).toContain(false); // disabled=${busy || !!why}
@@ -42,6 +42,9 @@ test("Restart is disabled with the reason where it cannot happen", () => {
   expect(why({ ...builder, stop_checkpoint: { why: "restart" } })).toBe("restart already pending");
   expect(why({ ...builder, wish: { pending: [{ wish: "restart" }] } })).toBe("restart already pending");
   expect(why(builder)).toBeNull();
+  // A failed start is retried by the server, so a restart left pending by the failed try does not disable it.
+  expect(why({ ...builder, down: { kind: "failed" }, wish: { pending: [{ wish: "restart" }] } } as never)).toBeNull();
+  expect(why({ ...builder, down: { kind: "retry" }, wish: { pending: [{ wish: "restart" }] } } as never)).toBe("restart already pending");
 });
 
 test("confirming a working Builder's restart explains the wait and posts its worktree", async () => {
