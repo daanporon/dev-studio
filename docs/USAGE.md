@@ -736,10 +736,11 @@ the page shows **stale since …** with the error instead of freezing silently. 
 
 The top bar puts **Pause all** beside **Reload all**, changing to **Resume all** while paused.
 Each crew row puts **Restart** and **Pause role** beside **pin**, including Leads, Thinkers
-and suffixed Builders, Testers, Reviewers and Researchers; a paused role shows **Resume role** and hides Restart.
+and suffixed Builders, Testers, Reviewers and Researchers; a pausing or paused role shows **Resume role** and hides
+Restart, Reload and Move to main (while it starts again they are disabled).
 **Reload** sits after Restart: the member re-reads its instructions at its next idle moment, without a restart
 (`POST /api/member-reload` with `{project, topic, wt}`). It asks to confirm, and stays disabled while a reload is
-pending or the role or squad is paused or parked.
+pending, while the role is starting again, or while the role or squad is parked.
 Pause and Resume are also available at squad scope. Project checkpoint details appear
 while pausing, paused or resuming. These controls use `POST /api/pause` and `/api/resume` with
 `{scope, project, topic?, wt?}`; member scope uses the exact registered worktree, or `role` + `suffix` for an unplaced role. They
@@ -753,8 +754,10 @@ with no agent and no worktree goes straight to Paused and says so, with nothing 
 **Resuming** waits for fresh placement; the crew row shows account/slot waits, missing
 checkpoint notices and closure failures. Resume squad clears every individual role pause;
 Resume project clears its paused squads and roles while leaving suspended and archived
-work alone. A role cannot resume through a parent pause: its row names the parent to
-resume first. Poke and Restart controls respect pause. These sit in the ⋯ menu at the end of each squad row (Pause squad, Events, Focus squad, Restart Lead, Restart squad, Suspend squad, then Archive squad in red). **Suspend squad** removes worktrees,
+work alone. A role cannot resume on its own through a parent pause: its button reads **Resume squad** or
+**Resume project** instead, and the confirm says it clears all role pauses in that squad or project. The role's
+details lead with its state and cause; the reason and checkpoint path are under **Details**.
+Poke and Restart controls respect pause. These sit in the ⋯ menu at the end of each squad row (Pause squad, Events, Focus squad, Restart Lead, Restart squad, Suspend squad, then Archive squad in red). **Suspend squad** removes worktrees,
 **Resume squad** (on a suspended squad) recreates them, and **Archive squad** remains permanent.
 
 A crew row's **Wait for dependencies** selects tracked unit or PR prerequisites and uses
@@ -1195,6 +1198,11 @@ in its terminal — your reply is a normal turn, no wake needed — and the Lead
 answer down to the asker (`orchestration reply`). Only a genuinely cross-squad question
 lands in the Studio's own inbox. See `conventions/escalation.md`.
 
+**An alert's card.** An alert from dev-studio itself (a full disk, say) shows its title, then one line that says
+what to do. Its parts are folded under **Details**, one per line, and its window shows the same. The card cuts a
+long path in the middle and puts a copy button beside it; the window shows the path whole. When the alert has an
+action, that button comes first, before **Show squad** and **Dismiss**.
+
 **A Claude dialog.** The loop types nothing into an agent while Claude shows a dialog. When an idle Lead
 with unread mail has sat on one for 10 minutes, a **Claude dialog open** card appears under **Needs you**:
 answer the dialog in that Lead's terminal. The card goes once the dialog is closed.
@@ -1219,7 +1227,10 @@ its screen tail) and your recent chats with where each one is: `queued` (with wh
 `working`), `typing…` (the loop is typing it now; it shows once, with no Cancel), `sent`, `turn started`, `not taken` or `failed`. Type your message (at most 2000
 characters; Shift+Enter starts a new line, as Enter does on a touch screen) and Send: the loop types
 `dev-studio board, the operator says: <text>`, all its lines whole, into that member's own terminal once it sits idle at an empty prompt, never while
-it is paused. A queued chat shows **Cancel** (it asks for an OK first; a cancelled chat's **Edit**
+it is paused. While it is pausing or paused, a bar takes the place of the message box and says since when and by
+what (`Paused since 14:05 · the whole squad is paused · it reads nothing until you resume`, or what it waits
+for), with the same Resume button; text typed before is back in the box after it. While it starts again the box
+is back, and a message goes in once the member is up. A queued chat shows **Cancel** (it asks for an OK first; a cancelled chat's **Edit**
 puts its text back). While the member you chat with sits at a usage limit, a bar above the box reads `Usage limit · resets 19:20 (in 2 h 37 m) · messages wait until then` with a **Restart** button; Send stays on, and a chat sent then stays queued (`waiting for the usage limit (resets 19:20)`) and is typed once the limit ends. The side panel and `ds board` name the account by its label and the window (5-hour or weekly), with the same reset. Chats waiting for one member are typed together, as one message, once it is free (a blank line
 between them, up to 2000 characters and 4 files; what does not fit, or was written after an answer or other loop
 message still waiting for the member, goes next), and show as one bubble. **Send now** sits on the member's newest

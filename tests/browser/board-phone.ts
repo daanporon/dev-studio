@@ -17,6 +17,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { alertView } from "../../bin/board/alert-view";
 
 const ROOT = resolve(import.meta.dir, "../..");
 const arg = (k: string, d = "") => { const i = process.argv.indexOf(k); return i >= 0 ? process.argv[i + 1] : d; };
@@ -147,6 +148,18 @@ const openLimited: Open = async (p) => {
   await p.waitForTimeout(800);
   return (await p.locator(".chat .chat-limit").count()) > 0;
 };
+// A role its squad paused: the Thinker (the chat's first tab) has a pause bar with Resume where the box was.
+const openPaused: Open = async (p) => {
+  await p.route("**/board.json*", async (r: any) => {
+    const res = await r.fetch(), j = await res.json(), at = Math.floor(Date.now() / 1000) - 3600;
+    for (const s of j.squads ?? []) for (const m of s.members ?? []) m.pause = { state: "paused", sources: [{ scope: "squad", project: s.label, squad: s.topic, requested_at: at }] };
+    await r.fulfill({ response: res, json: j });
+  });
+  await p.reload(); await p.waitForTimeout(1500);
+  if (!(await openChat(p))) return false;
+  await p.waitForTimeout(800);
+  return (await p.locator(".chat .chat-pause").count()) > 0;
+};
 const openChatOf = (label: string): Open => async (p) => {
   if (!(await openChat(p))) return false;
   return click(p, `.chat-tab[title="${label}"]`);   // the title carries the full label; the shown one is cut at 14
@@ -227,6 +240,10 @@ const SQUEEZE = `(() => { const box = document.querySelector(".mbox.chat"), dock
 // chat-key-buttons U1: what each chat view must show, run in the page; returns the list of problems.
 const CHAT_CHECK = (want: string) => `((want) => { const q = (s) => document.querySelector(".chat " + s), all = (s) => [...document.querySelectorAll(".chat " + s)], bad = [];
   const card = q(".chat-card"), vis = (e) => e && e.getBoundingClientRect().width > 0;
+  if (want === "paused") { const b = q(".chat-pause"), r = b && b.getBoundingClientRect(), btn = b && b.querySelector("button"), x = btn && btn.getBoundingClientRect();
+    if (q(".chat-in")) bad.push("a paused role still has a message box");
+    if (!b) bad.push("no pause bar"); else { if (r.left < 0 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5) bad.push("the pause bar leaves the screen: " + Math.round(r.left) + "→" + Math.round(r.right) + " bottom " + Math.round(r.bottom)); if (!/Paused since/.test(b.textContent)) bad.push("the bar does not say since when"); if (!btn || btn.textContent !== "Resume squad" || x.right > innerWidth) bad.push("Resume squad is not on screen"); else if (innerWidth <= 600 && x.height < 44) bad.push("Resume is " + Math.round(x.height) + " px tall"); }
+    return bad; }
   if (!card) bad.push("no .chat-card"); else {
     const kids = [...card.querySelectorAll("button:not(.chat-scrtog)")].map((b) => b.className.replace(/btn |chat-round /g, "").trim());
     const okKids = want === "long" || want === "long-menu" || want === "working" || want === "limited" || want === "menu" || want === "screen" || want === "question" || want === "send-now" ? ["chat-attach", "chat-stop", "chat-send pri"] : ["chat-attach", "chat-send pri"];
@@ -343,6 +360,20 @@ const keyboardView = (up: boolean): Open => async (p, base) => {
   if (!up && !(await lastShown())) { console.log("  chat-keyboard: the newest message left the view when the viewport grew back"); return false; }
   return true;
 };
+// A made-up disk alert, first in Needs you, in the parts bin/board/alert-view.ts gives.
+const DISK_PATH = "/srv/made-up/build-caches/very-long-folder-name/layers-and-more";
+const diskAlert = async (p: any) => {
+  const title = "Disk / low: 40.0 GB free (8%)";
+  const text = `${title}. Biggest consumers: 1. Docker build cache: 500 GB (480 GB reclaimable); 2. Host tidy ${DISK_PATH} (fixture): 12.0 GB (not judged); 3. /srv/cache: 4.0 GB. What to do: \`docker builder prune\` for the build cache, the Host tidy card for old worktrees and caches, and cleanup_tmp_globs / cleanup_trim_globs to let the loop clear a cache folder. Nothing is deleted for you; the card clears once free space is back above 18%.`;
+  await p.route("**/board.json*", async (route: any) => {
+    const res = await route.fetch().catch(() => null), data = res && await res.json().catch(() => null);
+    if (!data) return;
+    data.needs_you.unshift({ squad: "_studio", label: data.project, kind: "studio", id: "disk-1", card_squad: null, title, titled: true, text, alert: alertView(text, title), choices: [], options: [], act: null, age_min: 3, about: null, from: null, why: "free 8% < 15% (disk_card_free_pct); the card clears above 18%" });
+    await route.fulfill({ response: res, json: data }).catch(() => {});
+  });
+  await p.reload();
+  return p.waitForSelector(".qnote .al-lead", { timeout: 5000 }).then(() => true, () => false);
+};
 const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; chat?: string; paste?: boolean; open: Open }[] = [
   { name: "question", strict: true, open: (p) => click(p, ".qrow, .qnote") },
   { name: "chat", strict: true, open: async (p) => (await click(p, ".qrow, .qnote")) && (await click(p, ".modal .chat-btn")) },
@@ -353,6 +384,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   { name: "chat-keyboard-scrolled-up", strict: true, open: keyboardView(true) },
   { name: "chat-send-now", strict: true, chat: "send-now", open: openSendNow },
   { name: "chat-limited", strict: true, chat: "limited", open: openLimited },
+  { name: "chat-paused", strict: true, chat: "paused", open: openPaused },
   { name: "chat-idle", strict: true, chat: "idle", open: openChatOf("tester") },
   // On this page the card must already be folded; a base page that opened it is folded for the 1280 comparison.
   { name: "chat-menu", strict: true, chat: "menu", open: async (p, base) => { if (!(await openChatOf("builder-platform")(p))) return false; if (base) await click(p, ".chat-dfold"); return true; } },
@@ -663,6 +695,9 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   } },
 
   // == alerts ==
+  { name: "alert-card", strict: true, kind: "page", open: async (p) => (await diskAlert(p)) && (await click(p, ".qnote details.al-more > summary")) && (await p.locator('.qnote .al-item-cut button[aria-label="Copy the full path"]').first().isVisible()) },
+  { name: "alert", strict: true, open: async (p) => (await diskAlert(p)) && (await click(p, ".qnote .al-lead")) && (await p.locator(".modal details.al-more:not([open])").count()) === 1
+    && (await click(p, ".modal details.al-more > summary")) && (await p.locator(".modal .qbody").innerText()).includes(DISK_PATH) },
 
   // == tiles ==
 

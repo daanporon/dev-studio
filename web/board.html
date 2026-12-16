@@ -947,6 +947,17 @@ html:has(#settings){scrollbar-gutter:auto} /* the page reaches the window's edge
 .lnrow:hover{background:var(--panel2)}
 .lnrow .sp{flex:1}
 .lnrow .hint{color:var(--mut);font-size:12px}
+/* ===== Alerts: system alerts ===== */
+.al{min-width:0;overflow-wrap:anywhere}
+.al-lead{font-size:13px;margin-top:3px}
+.al-more{margin-top:2px;font-size:12px;color:var(--mut)}
+.al-more>summary{cursor:pointer;width:max-content;padding:4px 0}
+.al-more ul{margin:2px 0;padding-left:18px}
+.al-more li{margin:2px 0}
+.al-rest{margin-top:4px;white-space:pre-line}
+.al .chat-copy{display:inline-block;padding:2px 6px}
+.al .chat-copy svg{display:inline;vertical-align:middle}
+@media (max-width:600px){.al-more>summary,.al .chat-copy{min-height:44px;min-width:44px} .al-more>summary{line-height:36px} .al .chat-copy{margin:-13px 0}}
 /* ===== Alerts and tiles on a phone ===== */
 /* Phone, main page: a Needs-you row is the kind pill and meta on one line (only the squad name is cut), the title and text, then the PR chip and buttons; the tiles are three per row. */
 @media (max-width:600px){
@@ -1013,7 +1024,7 @@ html:has(#settings){scrollbar-gutter:auto} /* the page reaches the window's edge
 .opt .rec{font:600 11px var(--mono);color:var(--amber);letter-spacing:.06em;text-transform:uppercase;margin-left:8px}
 .opt .n{flex:none}
 .opt .n+*{min-width:0}
-.qbody textarea:not(.pf-in){width:100%;min-height:60px;resize:vertical;background:#0f1218;border:1px solid var(--line);border-radius:6px;color:var(--fg);padding:8px 10px;font:13px var(--sans)}
+.qbody textarea:not(.pf-in){box-sizing:border-box;width:100%;min-height:60px;resize:vertical;background:var(--panel2);border:1px solid var(--line);border-radius:6px;color:var(--fg);padding:6px 8px;font:inherit}
 .qfoot{display:flex;align-items:center;gap:8px;padding:12px 16px;border-top:1px solid var(--line);flex-wrap:wrap}
 .qfoot .sp{flex:1}
 /* ===== Chips, Studio button, ask and messages ===== */
@@ -1263,8 +1274,9 @@ button.chip-btn{cursor:pointer;font:inherit;color:inherit;border:1px solid var(-
 .chat-ask{color:var(--amber);font-weight:700;margin-left:4px}
 .chat-screen{margin:0;padding:8px;font:11px/1.35 var(--mono);white-space:pre;overflow-x:auto;background:var(--bg);border:1px solid var(--line);border-radius:6px}
 .chat-screen-at{display:block;margin-top:4px}
-.chat-limit{flex:1 1 100%;display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;padding:5px 8px;border-radius:6px;background:var(--amber-bg);color:var(--amber);font-size:12px}
-.chat-limit .cl-txt{flex:1 1 12em;min-width:0;overflow-wrap:anywhere}
+.chat-limit,.chat-pause{flex:1 1 100%;display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;padding:5px 8px;border-radius:6px;background:var(--amber-bg);color:var(--amber);font-size:12px}
+.chat-limit .cl-txt,.chat-pause .cl-txt{flex:1 1 12em;min-width:0;overflow-wrap:anywhere}
+@media (max-width:600px){.chat-pause .btn{min-height:44px}}
 .chat-note{flex:1 1 100%;font:12px var(--mono);color:var(--dim)}
 .chat-draft{flex:1 1 100%;display:flex;align-items:center;gap:8px;min-width:0;font-size:12px;color:var(--amber)}
 .chat-draft span{flex:1;min-width:0;overflow-wrap:anywhere}
@@ -4144,8 +4156,8 @@ function cardActions(n, data) {
     ...((n.options || []).includes("Start review") ? [{ key: "start-review", label: "Start review", cls: "btn sm pri", answer: "Start review" }] : []),
     { key: "skip-review", label: "Skip this week", cls: "btn sm", answer: "Skip" }];
   if (n.squad === "_studio") {
-    if (n.card_squad) out.push({ key: "show", label: "Show squad", cls: "btn sm" });
     if (n.act) out.push({ key: "act", label: n.act.label, cls: "btn" + (n.act.action === "close" ? " red" : ""), act: n.act });
+    if (n.card_squad) out.push({ key: "show", label: "Show squad", cls: "btn sm" });
     out.push({ key: "dismiss", label: "Dismiss", cls: "btn sm" });
     return out;
   }
@@ -4154,6 +4166,29 @@ function cardActions(n, data) {
   out.push({ key: "show", label: "Show squad", cls: "btn qsec", card: false });
   if (n.act) out.push({ key: "act", label: n.act.label, cls: "btn" + (n.act.action === "close" ? " red" : ""), act: n.act, card: false });
   return out;
+}
+// A system alert: a Studio card that only reports (board data `alert`, bin/board/alert-view.ts). A debrief, the brief,
+// a card with its own decision buttons and one whose answer acts keep their whole text.
+const isSysAlert = (n) => n.squad === "_studio" && !!n.alert && !n.debrief && !n.proposal && !(n.choices || []).length
+  && !/^brief-/.test(n.id || "") && !/^(host-|self-review)/.test(n.card || "");
+// A long path cut in the middle, for the card; the window shows it whole.
+const cutPath = (p) => p.length > 36 ? p.slice(0, 14) + "…" + p.slice(-20) : p;
+// One line of Details. On the card a long path is cut and gets its own copy button.
+function AlertItem({ text, cut }) {
+  const parts = cut ? String(text).split(/((?:~|(?<![\w.]))\/[^\s();,]+)/) : [text];
+  return html`<li class=${cut ? "al-item-cut" : null}>${parts.map((x, i) => i % 2 && cutPath(x) !== x ? html`<span key=${i} title=${x}>${cutPath(x)}<span onClick=${(e) => e.stopPropagation()}><${CopyBtn} text=${x} label="Copy the full path" /></span></span>` : x)}</li>`;
+}
+// The one view of a system alert's text, on the card and in its window: the advice line, then the rest folded.
+function AlertBody({ n, cut }) {
+  const a = n.alert, more = a.items.length > 0 || !!n.why || (!!a.rest && a.rest !== a.lead);
+  return html`<div class="al">
+    ${a.lead && html`<div class="al-lead">${linkedQ(mdPlain(a.lead), n.repo_slug)}</div>`}
+    ${more && html`<details class="al-more" onClick=${(e) => e.stopPropagation()}><summary>Details</summary>
+      ${a.items.length > 0 && html`<ul>${a.items.map((x, i) => html`<${AlertItem} key=${i} text=${x} cut=${cut} />`)}</ul>`}
+      ${a.rest && a.rest !== a.lead && html`<div class="al-rest">${linkedQ(mdPlain(a.rest), n.repo_slug)}</div>`}
+      ${n.why && html`<div class="al-rest">Why: ${linkedQ(mdPlain(n.why), n.repo_slug)}</div>`}
+    </details>`}
+  </div>`;
 }
 // POST /api/answer: the question is answered at once and the loop types it into the asking agent's
 // terminal; records it in sentQ.
@@ -4186,9 +4221,9 @@ const textInTitle = (n) => {
 };
 const noteRole = (n) => noteSplit(n).role || n.unit || "";
 // U2: a Studio card's one action button: the same Studio request as the squad card's buttons; it does not dismiss the card.
-function ActBtn({ n, toast }) {
+function ActBtn({ n, toast, pri }) {
   const a = n.act, ask = a.action === "close" || a.action === "suspend" ? a.label + " (" + a.topic + ")?" : null;
-  return html`<button class=${"btn" + (a.action === "close" ? " red" : "")} onClick=${(e) => { e.stopPropagation(); studio({ project: n.label || n.project, action: a.action, topic: a.topic }, toast, ask); }}>${a.label}</button>`;
+  return html`<button class=${"btn" + (a.action === "close" ? " red" : pri ? " pri" : "")} onClick=${(e) => { e.stopPropagation(); studio({ project: n.label || n.project, action: a.action, topic: a.topic }, toast, ask); }}>${a.label}</button>`;
 }
 // U7: a morning-brief card waits on the operator to read it: open the Briefs section (kept open
 // in b:briefs), scroll to it, and dismiss the card through the same _studio answer path as Dismiss.
@@ -5304,7 +5339,14 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   }, [ovPick, !!log.current]);
   useEffect(() => { grow(input.current); }, [ovPick, full]);   // the composer is drawn anew after the Overview: its draft needs its height back
   useEffect(() => { if (data && !qItems.length) { setQOn(null); setQAt(0); } }, [!!data, qItems.length]);   // nothing left to ask, however it was answered: the next one starts folded, at the first
-  const showScreen = !!scr && (screenOn == null ? data.source === "screen" : screenOn);
+  const squad = board && topic !== "_studio" ? (board.squads || []).find((s) => s.label === project && s.topic === topic) : null;
+  const shownMember = squad ? (squad.members || []).find((m) => m.wt === shown.wt) : null;
+  // A paused role reads nothing: a bar with Resume stands where the message box was (the draft stays in `text`).
+  const memberPause = shownMember && !suspendedLike(squad) ? shownMember.pause : null;
+  const barred = pauseHeld(memberPause);
+  useEffect(() => { grow(input.current); }, [barred]);   // the box is drawn anew after a pause: its draft needs its height back
+  // While held there is no toggle back from the Screen, so only a member with no transcript shows it.
+  const showScreen = !!scr && (barred || screenOn == null ? data.source === "screen" : screenOn);
   const unfolded = !!dock && dock !== "folded";
   const heldAt = unfolded ? qItems.findIndex((x) => x.key === shownKey.current) : -1;   // -1: nothing held, or the held item is gone
   const qIdx = heldAt >= 0 ? heldAt : typeof qAt === "string" ? Math.max(qNamed, 0) : Math.min(qAt, qItems.length - 1);
@@ -5353,9 +5395,7 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
     onClick=${() => { setMenu(false); setAsk(e.key); }}><span class="chat-swlabel">${e.name}</span>${e.starting && html`<span class="chat-propstart">starting…</span>`}</button>`)}`;
   // The squad column shows with the Studio too; the panel, the ⋯ menu and what opens over the chat are the shown squad's.
   const view = full && wide && !!board;
-  const squad = board && topic !== "_studio" ? (board.squads || []).find((s) => s.label === project && s.topic === topic) : null;
-  const limitMember = squad ? (squad.members || []).find((m) => m.wt === shown.wt) : null;
-  const limitBar = limitMember && limitMember.limited && limitMember.limited.usage && limitMember.limited.wait_until ? limitMember.limited : null;
+  const limitBar = !barred && shownMember && shownMember.limited && shownMember.limited.usage && shownMember.limited.wait_until ? shownMember.limited : null;
   const ov = ovPick && view && !!squad;             // the Overview: the squad page in place of the log, dock and composer
   const termOk = !!(board && board.terminal) && !onServer();   // the terminal is on, and this browser is not on the server itself
   const termFits = view && fine && termOk;          // only here is it framed; narrow and touch screens get the own page (KTD23)
@@ -5473,7 +5513,7 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
                 ${qCur.choices.length === 0 && html`<textarea key=${qCur.key} class="chat-qtext" ref=${qText} placeholder="Type your answer"></textarea><button type="button" class="btn pri" onClick=${() => { const v = qText.current && qText.current.value.trim(); if (v) answerQ(qCur, v); }}>Send</button>`}`
               : html`${qCur.picker_kind !== "permission" && html`<${QOptions} n=${qCur} termOnly=${true} />`}<button type="button" class="btn chat-qopt" onClick=${() => { setScreenOn(true); setDock("open"); }}>Open Screen to answer</button>`}`}</div>`}</div>`}
       ${chatBody && html`<div class="qfoot">
-        ${showScreen && html`<div class="chat-keys" role="toolbar" aria-label=${"Keys for " + shown.label}>${CHAT_KEYS.concat(chatDigits(scr.menu)).map(([k, l, tip]) => html`<button key=${k} type="button"
+        ${showScreen && !barred && html`<div class="chat-keys" role="toolbar" aria-label=${"Keys for " + shown.label}>${CHAT_KEYS.concat(chatDigits(scr.menu)).map(([k, l, tip]) => html`<button key=${k} type="button"
           class="btn sm chat-key" title=${tip} aria-label=${tip} disabled=${pressing === shown.wt}
           onClick=${() => press([k], l)}>${l}</button>`)}</div>`}
         ${data && (data.agent === "muse" || data.source === "screen") && html`<span class="chat-note">this member may not see images</span>`}
@@ -5483,8 +5523,9 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
             : html`<span class="dot spin" role="status" aria-label="Uploading"></span>`}</div>`)}</div>`}
         ${data && data.draft && cleared !== shown.wt + "\n" + data.draft && html`<div class="chat-draft" role="alert"><span>Text left at ${shown.label}'s prompt holds your message: <code>${data.draft}</code></span><button type="button"
           class="btn sm chat-clear" title="Press Ctrl-C there to empty the box; the text is not sent" disabled=${pressing === shown.wt} onClick=${() => clearPrompt(data.draft)}>Clear</button></div>`}
-        ${limitBar && html`<div class="chat-limit" role="status" data-ev="limit-bar"><span class="cl-txt">${icon("pause")} Usage limit · resets ${clockOf(limitBar.wait_until)} (${limitWords(limitBar.wait_until)}) · messages wait until then</span><${RestartMember} s=${squad} m=${limitMember} toast=${toast} /></div>`}
-        <div class="chat-card">
+        ${limitBar && html`<div class="chat-limit" role="status" data-ev="limit-bar"><span class="cl-txt">${icon("pause")} Usage limit · resets ${clockOf(limitBar.wait_until)} (${limitWords(limitBar.wait_until)}) · messages wait until then</span><${RestartMember} s=${squad} m=${shownMember} toast=${toast} /></div>`}
+        ${memberPause && html`<${PauseBar} s=${squad} m=${shownMember} prerequisites=${board.prerequisites} toast=${toast} />`}
+        ${!barred && html`<div class="chat-card">
           <textarea class="chat-in" rows="1" ref=${input} enterkeyhint=${chatTouch() ? "enter" : "send"} autocomplete="off" value=${text} placeholder=${"Message " + shown.label} title=${"Typed into its terminal when it is idle; " + (chatTouch() ? "Send sends" : "Enter sends, Shift+Enter a new line")}
           onInput=${(e) => { setText(e.target.value); grow(e.target); chatDraftSet(project, topic, shown.wt, e.target.value); }}
           onKeyDown=${(e) => { if (e.key === "Enter" && !e.isComposing && !e.shiftKey && !chatTouch()) { e.preventDefault(); if (!unitOn.current && !inboxOn.current) send(); } }} onPaste=${onPaste}></textarea>
@@ -5495,7 +5536,7 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
             ${data && data.working && html`<button type="button" class="btn chat-round chat-stop" title="Press Esc: stops a working agent, closes a menu" aria-label="Stop" disabled=${pressing === shown.wt} onClick=${() => press(["Escape"], "Esc")}>■</button>`}
             <button class="btn pri chat-round chat-send" aria-label="Send" title=${busy === shown.wt ? "Sending…" : uploading ? "Uploading…" : limitBar ? "Send: the message waits for the usage limit to end" : "Send"} disabled=${busy === shown.wt || uploading || (!chatText(text) && !files.length)} onClick=${() => send()}>${busy === shown.wt || uploading ? "…" : "↑"}</button>
           </div>
-        </div>
+        </div>`}
         ${err && html`<span class="err">${err}</span>`}<span role="status">${note && html`<span class="info">${note}</span>`}</span>
       </div>`}
       ${termPanel && html`<${ChatTermPanel} st=${termSt} onEnd=${termEnd} onPage=${() => openTermPage(termBack)} />`}
@@ -5545,6 +5586,7 @@ function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen
       if (planOpen || chatOpen) return;   // the App's chat is open over this card: its keys are the chat's
       if (startOpen) return;   // and a Start squad dialog's are the dialog's
       if (e.key === "Enter" && (e.target.tagName === "A" || (e.target.matches && e.target.matches(".md-code-copy, .md-code-term")))) return;   // Enter on a focused link opens it; it never sends
+      if (e.key === "Enter" && e.target.matches && e.target.matches(".al summary, .al button")) return;   // Enter opens Details or copies; it never sends
       if (e.key === "Escape") return onClose();
       if (!n) return;
       // At phone width Enter sends (the key reads "send", enterkeyhint; a phone has no Ctrl+Enter).
@@ -5555,7 +5597,7 @@ function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen
       }
       if (e.key === "ArrowRight") go(1); else if (e.key === "ArrowLeft") go(-1);
       else if (/^[1-9]$/.test(e.key) && n && !termOnly && !checking && n.choices[+e.key - 1]) set(n.choices[+e.key - 1].label);
-      else if (e.key === "Enter" && n && !termOnly && n.id && !ownActs && !sentQ.has(akey(n))) { if (studioCard && n.choices.length === 0) send(markAct ? markAct.answer : ""); else if (val.trim() || one !== null) send(); }
+      else if (e.key === "Enter" && n && !termOnly && n.id && !ownActs && !sentQ.has(akey(n))) { if (studioCard && n.choices.length === 0) { if (!acts.some((a) => a.key === "act")) send(markAct ? markAct.answer : ""); } else if (val.trim() || one !== null) send(); }
     };
     window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey);
   });
@@ -5573,6 +5615,7 @@ function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen
   const sent = n.id && sentQ.get(akey(n));
   const isChoice = n.choices.some((c) => c.label === val);
   const rec = isPicker ? null : n.suggestion; // a picker's option 1 is only first, not recommended
+  const sysAlert = !!n.alert && isSysAlert(n), hasAct = acts.some((a) => a.key === "act");
   return html`<div class=${"modal" + (lift ? " lifted" : "")} onClick=${(e) => { if (backdropHit(e)) onClose(); }}>
     <div class="mbox">
       <div class="tabs" ref=${tabs}>${items.map((m, j) => html`<button key=${nkey(m)} title=${mdPlain(m.title)}
@@ -5595,7 +5638,8 @@ function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen
         ${n.plain && !n.revision && html`<ul class="qplain">${n.plain.map((l) => html`<li key=${l.label}><b>${l.label}</b>${l.text}</li>`)}</ul>`}
         ${n.shown ? html`<${ShownText} n=${n} />` : null}
         ${n.proposal && html`<${ProposalBody} p=${n.proposal} squad=${n.squad} slug=${n.repo_slug} />`}
-          ${!n.plain && n.text !== n.title && !n.shown && !n.proposal && html`<${QMd} cls="qtxt" text=${n.text} slug=${n.repo_slug} />`}
+          ${sysAlert && html`<${AlertBody} key=${nkey(n)} n=${n} />`}
+          ${!n.plain && n.text !== n.title && !n.shown && !n.proposal && !sysAlert && html`<${QMd} cls="qtxt" text=${n.text} slug=${n.repo_slug} />`}
         ${n.thread && n.thread.length > 0 && html`<${QThread} key=${nkey(n)} q=${n} slug=${n.repo_slug} />`}
         ${n.discussed_at && html`<${QDiscussed} q=${n} />`}
         ${n.id && isPicker && !termOnly && html`<div class="pnote">${n.picker_kind === "permission" ? html`Yes or No is pressed in ${n.from}'s terminal only while its screen still shows this command; otherwise nothing is typed and you answer it there.` : html`This mirrors the live picker in ${n.from}'s terminal: your pick is pressed there as its option, and the entry clears once the picker records it.`}</div>`}
@@ -5615,9 +5659,10 @@ function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen
           ${n.why && html`<div class="qtxt">Why: ${linkedQ(n.why, n.repo_slug)}</div>`}</details>`}
       </div>
       <div class="qfoot">
+        ${studioCard && hasAct && html`<${ActBtn} n=${n} toast=${toast} pri=${n.choices.length === 0} />`}
         ${acts.some((a) => a.key === "show") && html`<button class="btn qsec" onClick=${() => { onClose(); onShow(n.label, n.card_squad || n.squad); }}>Show squad</button>`}
         ${openAct && html`<button class="btn qsec" data-ev="open-debrief" onClick=${() => onDebrief(n)}>Open debrief</button>`}
-        ${acts.some((a) => a.key === "act") && html`<${ActBtn} n=${n} toast=${toast} />`}
+        ${!studioCard && hasAct && html`<${ActBtn} n=${n} toast=${toast} />`}
         ${(n.squad !== "_studio" && n.chat_wt || n.card_squad && n.chat_wt) && html`<button class="btn chat-btn" title="Read this member's recent turns and type it one line"
           onClick=${() => openChat({ project: n.label, topic: n.card_squad || n.squad, wt: n.chat_wt, label: n.chat_label || "the Lead", qid: n.id })}>Chat with ${n.chat_label || "the Lead"}</button>`}
         <span class="sp"></span>
@@ -5629,6 +5674,7 @@ function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen
             : studioCard && n.choices.length > 0
               ? html`<button class="btn" disabled=${st.busy || !!sent} onClick=${() => send("")}>Dismiss</button>
                 <button class="btn pri" disabled=${(one === null && !val.trim()) || st.busy || !!sent} onClick=${() => send()}>${st.busy ? "Sending…" : one !== null ? one : "Send"}</button>`
+              : studioCard && !markAct && hasAct ? html`<button class="btn" disabled=${st.busy || !!sent} onClick=${() => send("")}>${st.busy ? "Sending…" : "Dismiss"}</button>`
               : html`<button class="btn pri" disabled=${(!studioCard && !val.trim()) || st.busy || !!sent || checking} onClick=${() => send(markAct ? markAct.answer : studioCard ? "" : val)}>${st.busy ? "Sending…" : markAct ? "Mark read" : studioCard ? "Dismiss" : "Send"}</button>`)
           : n.proposal && html`<button class="btn prop-dismiss" onClick=${() => setDismissing(true)}>Dismiss</button>
               <${DiscussButton} project=${n.label} topic=${n.squad} p=${n.proposal} studio=${data.studio} toast=${toast} openChat=${openChat} cls="btn" />
@@ -5662,9 +5708,10 @@ function RestartMember({ s, m, toast }) {
   const [busy, setBusy] = useState(false);
   if (!["lead", "thinker", "builder", "tester", "reviewer", "researcher"].includes(m.role) || !m.wt) return null;
   // A done or failed squad is still in use until archived, so it restarts too (the server refuses the same list).
+  if (pauseHides(s, m)) return null;
   const why = ["suspended", "on-hold"].includes(s.status) ? "squad is " + s.status + ": resume it first"
     : ["closed", "gone"].includes(s.status) ? "squad is " + s.status
-    : m.pause && m.pause.state !== "active" ? "role is " + m.pause.state + ": use Resume role"
+    : m.pause && m.pause.state === "resuming" ? "role is resuming: wait until it is up"
     : m.stop_checkpoint || ((m.wish && m.wish.pending) || []).some((p) => p.wish === "restart") ? "restart already pending" : "";
   const restart = async () => {
     const ask = "Restart " + m.label + "?" + (m.state === "working" ? " The start waits for its turn to end." : "");
@@ -5684,9 +5731,10 @@ function RestartMember({ s, m, toast }) {
 function ReloadMember({ s, m, toast }) {
   const [busy, setBusy] = useState(false);
   if (!["lead", "thinker", "builder", "tester", "reviewer", "researcher"].includes(m.role) || !m.wt) return null;
+  if (pauseHides(s, m)) return null;
   const why = ["suspended", "on-hold"].includes(s.status) ? "squad is " + s.status + ": resume it first"
     : ["closed", "gone"].includes(s.status) ? "squad is " + s.status
-    : m.pause && m.pause.state !== "active" ? "role is " + m.pause.state + ": use Resume role"
+    : m.pause && m.pause.state === "resuming" ? "role is resuming: wait until it is up"
     : ((m.wish && m.wish.pending) || []).some((p) => p.wish === "reload") ? "reload already pending" : "";
   const reload = async () => {
     if (!confirm("Reload " + m.label + "? It re-reads its instructions at its next idle moment; no restart.")) return;
@@ -5705,8 +5753,9 @@ function ReloadMember({ s, m, toast }) {
 function MoveToMain({ s, m, toast }) {
   const [busy, setBusy] = useState(false);
   if (!m.host || !m.wt) return null;
+  if (pauseHides(s, m)) return null;
   const why = ["suspended", "on-hold", "closed", "gone"].includes(s.status) ? "squad is " + s.status
-    : m.pause && m.pause.state !== "active" ? "role is " + m.pause.state + ": use Resume role"
+    : m.pause && m.pause.state === "resuming" ? "role is resuming: wait until it is up"
     : m.move && m.move.pending ? "move already pending" : "";
   const move = async () => {
     if (!confirm("Move " + m.label + " from " + m.host + " to main? Once it is idle it writes a journal checkpoint, its commits are pushed, its session there closes and it starts again on main.")) return;
@@ -6080,41 +6129,81 @@ function pauseParent(target, pause) {
   return sources.find((s) => s.scope === "project" && target.scope !== "project")
     || sources.find((s) => s.scope === "squad" && target.scope === "member") || null;
 }
-function PauseControls({ target, pause, label, toast, wait, all = false }) {
+// A pause that stops the role from reading anything: its chat box and its Restart/Reload/Move go.
+function pauseHeld(pause) {
+  return !!pause && (pause.state === "pausing" || pause.state === "paused");
+}
+// Resume is the one way on for a paused role; a parked squad keeps its buttons, disabled with why.
+function pauseHides(s, m) {
+  return pauseHeld(m.pause) && !["suspended", "on-hold", "closed", "gone"].includes(s.status);
+}
+// The source that holds the pause, the widest first (as pauseParent orders a project over a squad).
+function pauseHeldBy(pause) {
+  const sources = (pause && pause.sources) || [];
+  return sources.find((s) => s.scope === "project") || sources.find((s) => s.scope === "squad")
+    || sources.find((s) => s.source !== "dependency") || sources[0] || null;
+}
+function waitNames(sources, prerequisites) {
+  return sources.flatMap((s) => s.prerequisites || []).map((p, i) => {
+    const r = (prerequisites || []).find((r) => r.kind === p.kind && r.project === p.project && (p.kind === "unit" ? r.squad === p.squad && r.slug === p.slug : r.ref === p.ref));
+    const name = p.kind === "unit" ? p.project + "/" + p.squad + "/" + p.slug : p.kind === "plan" ? "plan approval: " + String(p.plan || "").split("/").pop() : p.ref;
+    return html`${i ? ", " : ""}${r && r.url ? html`<a href=${r.url}>${name}</a>` : name}`;
+  });
+}
+function pauseCause(pause, prerequisites) {
+  const by = pauseHeldBy(pause);
+  if (!by) return null;
+  if (by.source === "dependency") return html`waits for ${waitNames([by], prerequisites)}`;
+  return by.scope === "project" ? "the whole project is paused" : by.scope === "squad" ? "the whole squad is paused" : "this role is paused";
+}
+// `bar`: only Resume, as the chat bar's main button.
+function PauseControls({ target, pause, label, toast, wait, all = false, bar = false }) {
   const [busy, setBusy] = useState(false);
   const state = (pause && pause.state) || "active", parent = pauseParent(target, pause);
-  const blocked = parent ? "Resume " + parent.scope + " " + (parent.squad || parent.project) + " first" : "";
+  // A parent holding the pause is what Resume has to lift: the server refuses the child until then.
+  const to = !parent ? target : parent.scope === "squad" ? { scope: "squad", project: parent.project, topic: parent.squad } : { scope: "project", project: parent.project };
+  const toLabel = !parent ? label : parent.scope + " " + parent.project + (parent.scope === "squad" ? "/" + parent.squad : "");
   const canResume = state === "pausing" || state === "paused" || (pause && pause.descendants_paused) || !!(pause && pause.retryable);
   const retry = state === "resuming" && !!(pause && pause.retryable);
   const act = async (resume) => {
-    const explanation = resume ? (target.scope === "member" ? "The loop starts eligible work fresh from its journal." : "This clears all role pauses in this scope; the loop starts eligible work fresh from journals.")
+    const waits = to.scope === "member" && ((pause && pause.sources) || []).some((s) => s.source === "dependency");
+    const explanation = resume ? (to.scope === "member" ? (waits ? "It stops waiting for its prerequisites. " : "") + "The loop starts eligible work fresh from its journal." : "This clears all role pauses in this scope; the loop starts eligible work fresh from journals.")
       : "Roles finish their current step and journal a checkpoint before agent terminals close. Worktrees and unfinished files stay.";
-    if (!confirm((resume ? "Resume " : "Pause ") + label + "? " + explanation)) return;
+    const name = resume ? toLabel : label;
+    if (!confirm((resume ? "Resume " : "Pause ") + name + "? " + explanation)) return;
     setBusy(true);
     try {
-      const b = await post(resume ? "api/resume" : "api/pause", target);
-      sayFor(toast)(pauseLabel(b.pause.state) + ": " + label + (b.pause.reason ? " · " + b.pause.reason : ""));
+      const b = await post(resume ? "api/resume" : "api/pause", resume ? to : target);
+      sayFor(toast)(pauseLabel(b.pause.state) + ": " + name + (b.pause.reason ? " · " + b.pause.reason : ""));
     } catch (e) { sayFor(toast)("not sent: " + (e.message || e)); }
     finally { setBusy(false); }
   };
   return html`<span class="pause-ctl">
-    ${(state === "active" || state === "resuming") && html`<button class="btn sm" disabled=${busy} title=${"Pause " + label + "; retain worktrees"} onClick=${() => act(false)}>Pause ${all ? "all" : target.scope === "member" ? "role" : target.scope}</button>`}
-    ${canResume && html`<button class="btn sm" disabled=${busy || !!parent} title=${blocked || (retry ? "The fresh start failed; Resume tries it again" : "Resume " + label + " fresh from journals")} onClick=${() => act(true)}>Resume ${all ? "all" : target.scope === "member" ? "role" : target.scope}${retry ? " (retry)" : ""}</button>`}
-    ${state === "resuming" && html`<span class="flag soft">Resuming</span>`}
+    ${!bar && (state === "active" || state === "resuming") && html`<button class="btn sm" disabled=${busy} title=${"Pause " + label + "; retain worktrees"} onClick=${() => act(false)}>Pause ${all ? "all" : target.scope === "member" ? "role" : target.scope}</button>`}
+    ${canResume && html`<button class=${"btn sm" + (bar ? " pri" : "")} disabled=${busy} title=${retry ? "The fresh start failed; Resume tries it again" : "Resume " + toLabel + " fresh from journals"} onClick=${() => act(true)}>Resume ${all ? "all" : to.scope === "member" ? "role" : to.scope}${retry ? " (retry)" : ""}</button>`}
+    ${!bar && state === "resuming" && html`<span class="flag soft">Resuming</span>`}
     ${wait && state === "active" && html`<button class="btn sm" disabled=${busy} title=${"Record tracked prerequisites for " + label} onClick=${wait}>Wait for dependencies</button>`}
-    ${blocked && html`<span class="pause-note dim">${blocked}</span>`}
   </span>`;
+}
+// The chat's bar for a paused role, where its message box is; while it starts again, a line above the box.
+function PauseBar({ s, m, prerequisites, toast }) {
+  const pause = m.pause, state = pause && pause.state;
+  if (!pauseHeld(pause) && state !== "resuming") return null;
+  const by = pauseHeldBy(pause), cause = pauseCause(pause, prerequisites);
+  const since = by && by.requested_at ? " since " + afkWhen(by.requested_at) : "";
+  const text = state === "resuming" ? (pause.retryable ? "The start failed · your message waits until it is up" : "Starting again · your message goes in once it is up")
+    : state === "pausing" ? html`${icon("pause")} Pausing · it finishes its current step first${cause && html` · ${cause}`}`
+    : html`${icon("pause")} Paused${since}${cause && html` · ${cause}`} · ${by && by.source === "dependency" ? "it starts again by itself after that" : "it reads nothing until you resume"}`;
+  return html`<div class="chat-pause" role="status" data-ev="pause-bar"><span class="cl-txt">${text}</span>${(state !== "resuming" || pause.retryable) && html`<${PauseControls} target=${{ scope: "member", project: s.label, topic: s.topic, wt: m.wt }} pause=${pause} label=${"role " + m.label + " in " + s.label + "/" + s.topic} toast=${toast} bar=${true} />`}</div>`;
 }
 function PauseInfo({ pause, prerequisites }) {
   if (!pauseShows(pause)) return null;
-  const refs = prerequisites || [];
-  return html`<div class="pause-note"><b>${pauseLabel(pause.state)}</b>${pause.reason ? " · " + pause.reason : ""}
-    ${pause.checkpoint && html`<div>Checkpoint: <span class="mono">${pause.checkpoint}</span></div>`}
-    ${(pause.sources || []).map((s) => html`<div>${s.source === "dependency" ? "Dependency wait" : "Manual " + s.scope + " pause"}
-      ${(s.prerequisites || []).map((p) => { const r = refs.find((r) => r.kind === p.kind && r.project === p.project && (p.kind === "unit" ? r.squad === p.squad && r.slug === p.slug : r.ref === p.ref));
-        const name = p.kind === "unit" ? p.project + "/" + p.squad + "/" + p.slug : p.kind === "plan" ? "plan approval: " + String(p.plan || "").split("/").pop() : p.ref;
-        return html`<span> · ${r && r.url ? html`<a href=${r.url}>${name}</a>` : name}</span>`; })}
-      ${(s.remaining || []).map((r) => html`<div class="warn">${r}</div>`)}</div>`)}
+  const by = pauseHeldBy(pause), cause = pauseCause(pause, prerequisites), sources = pause.sources || [];
+  const also = sources.filter((s) => s.source === "dependency" && s !== by);
+  return html`<div class="pause-note"><b>${pauseLabel(pause.state)}</b>${cause && html` · ${cause}`}
+    ${also.length > 0 && html`<div>Also waits for ${waitNames(also, prerequisites)}</div>`}
+    ${sources.flatMap((s) => s.remaining || []).map((r) => html`<div class="warn">${r}</div>`)}
+    ${(pause.reason || pause.checkpoint) && html`<details><summary>Details</summary>${pause.reason && html`<div>${pause.reason}</div>`}${pause.checkpoint && html`<div>Checkpoint: <span class="mono">${pause.checkpoint}</span></div>`}</details>`}
   </div>`;
 }
 // U266: a planned restart waiting on its journal checkpoint, shown like a pausing member.
@@ -8376,7 +8465,7 @@ function App() {
 
     ${data.live_waiting.length > 0 && html`<div class="live-list">Waiting for input, not yet enqueued (poke the Lead): ${data.live_waiting.join(", ")}</div>`}
 
-    ${(needsShown.length + awayRows.length > 0 || (data.loop_notes || []).length > 0) && html`<h2 id="needs" style=${{ marginTop: 0 }}>Needs you<small>${needsShown.length + awayRows.length > 0 ? "blocking first, then oldest — click one to answer" : "nothing needs you"}</small></h2>`}
+    ${(needsShown.length + awayRows.length > 0 || (data.loop_notes || []).length > 0) && html`<h2 id="needs" style=${{ marginTop: 0 }}>Needs you<small>${needsShown.length + awayRows.length > 0 ? "blocking first, then oldest" + (needsShown.some((n) => n.proposal || (n.choices || []).length || (n.squad !== "_studio" && n.kind !== "done" && n.kind !== "held")) ? " — click one to answer" : "") : "nothing needs you"}</small></h2>`}
     ${needsShown.length + awayRows.length > 0 && html`<div class="qlist">${awayRows.map((a) => html`<div key=${"away/" + a.project} class="qnote aw-row" onClick=${() => setAwayAt(a.project)}>
         <div class="l1"><span class="sq">${a.project}</span><span class="sp"></span><button class="btn sm" onClick=${(e) => { e.stopPropagation(); setAwayAt(a.project); }}>Open</button></div>
         <div class="l2">While you were away</div>
@@ -8398,11 +8487,12 @@ function App() {
         ${n.proposal && html`<${ProposalBody} p=${n.proposal} squad=${n.squad} slug=${n.repo_slug} />`}
         ${n.thread && n.thread.length > 0 && html`<${QContinues} q=${n} slug=${n.repo_slug} />`}
         ${n.discussed_at && html`<${QDiscussed} q=${n} />`}
-        ${debrief ? (n.text && n.text !== n.title && html`<div class="lndet dbr">${linkedQ(n.text, n.repo_slug)}</div>`)
+        ${isSysAlert(n) ? html`<${AlertBody} n=${n} cut=${true} />`
+          : debrief ? (n.text && n.text !== n.title && html`<div class="lndet dbr">${linkedQ(n.text, n.repo_slug)}</div>`)
           : n.plain_from === "section" && (n.plain || []).find((l) => l.label === "What you get") ? html`<div class="lndet">${n.plain.find((l) => l.label === "What you get").text}</div>`
           : n.shown ? html`<${ShownText} n=${n} />${permOnly(n) ? html`<${PermWhy} n=${n} who=${n.from} cls="lndet" />` : permChecking(n) && html`<${CheckingLine} who=${n.from} />`}`
           : !n.proposal && n.text && !textInTitle(n) && html`<div class="lndet">${linkedQ(mdPlain(n.text), n.repo_slug)}</div>`}
-        ${n.why && html`<div class="lndet">Why: ${linkedQ(mdPlain(n.why), n.repo_slug)}</div>`}</div>`;
+        ${n.why && !isSysAlert(n) && html`<div class="lndet">Why: ${linkedQ(mdPlain(n.why), n.repo_slug)}</div>`}</div>`;
     })}</div>`}
     <${LoopNotes} notes=${data.loop_notes || []} open=${notesOpen} setOpen=${(o) => { setNotesOpen(o); lstore.set("b:notes", o); }} sq=${notesSq} setSq=${(v) => { setNotesSq(v); lstore.set("b:notes-sq", v); }} toast=${setToast} onShow=${show} />
     ${startOpen && (data.project || typeof startOpen === "string") && html`<${StartSquad} project=${data.project || startOpen} projects=${data.projects} lift=${lifted.start} toast=${setToast} onClose=${() => setStartOpen(false)} />`}
