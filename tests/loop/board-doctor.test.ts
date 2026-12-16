@@ -10,6 +10,8 @@ import { open } from "../../bin/loop/core/store.ts";
 import { buildBoard } from "../../bin/board/board-data.ts";
 import { accept, requestJoin } from "../../bin/link/host-keys.ts";
 
+import { mount, until } from "./board-mount";
+const empty = JSON.parse(readFileSync(join(import.meta.dir, "..", "fixtures/board-empty.json"), "utf8"));
 const REPO = join(import.meta.dir, "..", "..");
 const NOW = Math.floor(Date.now() / 1000);
 const roots: string[] = [];
@@ -136,8 +138,31 @@ test("POST api/host {action: doctor}: files one request, a second press joins it
   } finally { server.kill(); await server.exited; }
 });
 
-// Doctor's "all checks" toggle is a text link with a phone-size hit area (moved from board-settings-page.test.ts).
-test("Doctor's all-checks link has a 44px hit area and no button look", () => {
-  const css = readFileSync(join(REPO, "web/board.html"), "utf8");
-  expect(css).toMatch(/\.mbox \.doc-h button\.lnk\{background:none;border:0;line-height:normal;[^}]*padding:14px 2px;margin:-14px 0/);
+// Doctor's "all checks" toggle is a segmented control: both states shown, the open one pressed, one host at a time.
+test("Settings → Doctor opens and closes one host's checks with a segmented control", async () => {
+  const ck = (check: string, status: string) => ({ check, status, detail: check + " " + status, fix: "" });
+  const doctor = { open: null, stuck: null, hosts: [
+    { host: "main", age_s: 5, request: 1, failed: null, checks: [ck("git", "pass"), ck("tmux", "warn")] },
+    { host: "mac", age_s: 5, request: 1, failed: null, checks: [ck("disk", "pass")] },
+  ] };
+  const r = await mount({ ...empty, project: "p", doctor }, false, { "api/limits": { limits: [], groups: [] } });
+  try {
+    const w = r.window, doc = w.document;
+    const click = async (el: any) => { expect(el).toBeTruthy(); el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); await Bun.sleep(30); };
+    await click([...doc.querySelectorAll("button")].find((b: any) => b.textContent.includes("Settings")));
+    await click([...doc.querySelectorAll("button")].find((b: any) => b.textContent.trim() === "Doctor"));
+    const pane = await until(() => doc.querySelector("#settings .doc-pane") as any);
+    expect(doc.querySelector("#settings .pane-scope")!.textContent).toBe("This host: every project");
+    const host = (i: number) => pane.querySelectorAll(".doc-host")[i] as any;
+    const seg = (i: number) => [...host(i).querySelectorAll(".seg button")] as any[];
+    expect(seg(0).map((b) => [b.textContent, b.getAttribute("aria-pressed")])).toEqual([["problems only", "true"], ["all 2 checks", "false"]]);
+    expect(host(0).textContent).not.toContain("git pass");
+    await click(seg(0)[1]);
+    expect(host(0).textContent).toContain("git pass");
+    expect(seg(0)[1].getAttribute("aria-pressed")).toBe("true");
+    expect(host(1).textContent).not.toContain("disk pass");
+    await click(seg(0)[0]);
+    expect(host(0).textContent).not.toContain("git pass");
+    expect(r.errors).toEqual([]);
+  } finally { await r.window.happyDOM.close(); }
 });

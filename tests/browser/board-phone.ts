@@ -392,10 +392,45 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   { name: "settings-pins", strict: true, open: openSection("Pins") },
   // Accounts.
   { name: "settings-accounts", strict: true, open: openSection("Accounts") },
+  // A long reset time and a long host name (set on board.json): no phrase and no host pill breaks over two lines.
+  { name: "settings-accounts-long", strict: true, open: async (p, base) => {
+    await p.route("**/board.json*", async (r: any) => {
+      const res = await r.fetch().catch(() => null), j = res && await res.json().catch(() => null);
+      if (!j) return;
+      const now = Math.floor(Date.now() / 1000);
+      j.accounts = [{ agent: "claude", account: "long", label: "a-very-long-account-name@example.com", tag: "ds only", plan: "Max", disabled: false, session_pct: 20, weekly_pct: 2,
+        session_reset: now + 3 * 3600, weekly_reset: now + 24 * 86400, users: [], hosts: ["main", "a-rather-long-side-host-name"],
+        resets: { state: "reported", count: 1, first_use_by: now + 80 * 86400, grants: [{ id: "g", label: "weekly", auto: "planned", auto_at: now + 79 * 86400 }] } }];
+      await r.fulfill({ response: res, json: j }).catch(() => {});
+    });
+    await p.reload({ waitUntil: "networkidle" });
+    if (!(await openSection("Accounts")(p))) return false;
+    if (base) return true;   // the base page breaks them: only this page is held to it
+    await p.waitForTimeout(500);
+    const { n, broken } = await p.evaluate(() => {
+      const els = [...document.querySelectorAll("#settings .acct-tbl .rs>span, #settings .acct-tbl .frs>span, #settings .acct-tbl .frs .rs, #settings .acct-tbl .bdg.where")];
+      const lines = (e: Element) => { const g = document.createRange(); g.selectNodeContents(e); return new Set([...g.getClientRects()].map((x) => Math.round(x.top / 6))).size; };
+      const broken = els.filter((e) => lines(e) > 1).map((e) => e.textContent);
+      return { n: els.length, broken };
+    });
+    if (broken.length) console.log("accounts: broken over lines: " + broken.join(" | "));
+    return n >= 6 && !broken.length;
+  } },
   // Hosts.
   { name: "settings-hosts", strict: true, open: async (p) => { await withSideHost(p); return openSection("Hosts")(p); } },
   // Doctor, with Show screen figures.
-  { name: "settings-doctor", strict: true, open: openSection("Doctor") },
+  // The fixture has no check results: set some on board.json, so the per-host switch between problems and all checks shows.
+  { name: "settings-doctor", strict: true, open: async (p) => {
+    await p.route("**/board.json*", async (r: any) => {
+      const res = await r.fetch().catch(() => null), j = res && await res.json().catch(() => null);
+      if (!j) return;
+      const ck = (check: string, status: string, fix = "") => ({ check, status, detail: check + " " + status, fix });
+      j.doctor = { open: null, stuck: null, hosts: [{ host: "main", age_s: 60, request: 1, failed: null, checks: [ck("git", "pass"), ck("disk", "warn", "free space: remove old worktrees")] }] };
+      await r.fulfill({ response: res, json: j }).catch(() => {});
+    });
+    await p.reload({ waitUntil: "networkidle" });
+    return (await openSection("Doctor")(p)) && (await click(p, "#settings .doc-pane .seg button", /^all /));
+  } },
   // MCP.
   { name: "settings-mcp", strict: true, open: openSection("MCP") },
   // Import.
@@ -974,12 +1009,15 @@ for (const w of [901, 1440]) {
   const m: any = opened ? await read() : null;
   if (opened) await p.screenshot({ path: join(OUT, `${w}-accounts-bar.png`), clip: { x: 0, y: 740, width: w, height: 60 } });
   const table = opened && m.more ? (await click(p, ".chat-sbar .sb-more")) && (await p.locator(".sb-accounts .arow:not(.head)").count()) : 0;
+  // The strip table shares .acct-tbl with the Settings tables: its rows stay one under the other.
+  const stacked = !table || await p.evaluate(() => [...document.querySelectorAll(".sb-accounts .arow")].map((e) => e.getBoundingClientRect()).every((r, i, all) => !i || r.top >= all[i - 1].bottom - 1));
   await ctx.close();
   if (!m) breaks.push(`${key}: no bar`);
   else {
     const before = breaks.length;
     const need = (ok: boolean, why: string) => { if (!ok) breaks.push(`${key}: ${why} ${JSON.stringify({ ...m, table })}`); };
     need(m.needs <= m.w, "the bar runs past its edge");
+    need(stacked, "the Accounts table rows sit side by side");
     need(m.crit.includes("account7"), "the crit account is not shown");
     if (w === 901) need(m.chips > 0 && m.more === `+${8 - m.chips}` && m.machine && table === 8, "no chips, +N, machine figures or Accounts table");
     else need(m.chips === 8 && m.more === null, "not all 8 chips at full width");

@@ -90,8 +90,9 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 .ans .err{font-size:12px;color:var(--red)} .ans .ok{font-size:12px;color:var(--green)}
 .doc-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-bottom:10px;font-size:13px} .doc-head .mut{color:var(--mut)}
 .doc-stuck{font-size:12px;color:var(--amber)} .set-dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-left:6px;vertical-align:middle} .set-dot.crit{background:var(--red)} .set-dot.warn{background:var(--amber)}
-@media (max-width:600px){.set-body .doc-grid{grid-template-columns:3.6em minmax(0,7em) minmax(0,1fr);margin-left:0} .mbox .doc-h button.lnk{background:none;border:0;line-height:normal;min-height:0;min-width:0;padding:14px 2px;margin:-14px 0;color:var(--blue)}}   /* a text disclosure with a 44px tap area, not a pill */
-.doc-host{margin:6px 0 10px} .doc-h .crit,.doc-grid .fail{color:var(--red);font-weight:700} .doc-h .warn,.doc-grid .warn{color:var(--amber)} .doc-grid .pass{color:var(--green)}
+@media (max-width:600px){.set-body .doc-grid{grid-template-columns:3.6em minmax(0,7em) minmax(0,1fr);margin-left:0}}
+.doc-host{margin:6px 0 10px} .doc-h .seg{display:inline-flex;margin-left:8px;vertical-align:middle} .doc-h .seg button{font:inherit;font-size:12px;padding:3px 10px;border:1px solid var(--line);background:transparent;color:var(--mut);cursor:pointer} .doc-h .seg button:first-child{border-radius:6px 0 0 6px} .doc-h .seg button:last-child{border-left:0;border-radius:0 6px 6px 0} .doc-h .seg button[aria-pressed=true]{background:var(--line);color:var(--fg)} .doc-h .seg button:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.doc-h .crit,.doc-grid .fail{color:var(--red);font-weight:700} .doc-h .warn,.doc-grid .warn{color:var(--amber)} .doc-grid .pass{color:var(--green)}
 .doc-grid{display:grid;grid-template-columns:4em 9em minmax(0,1fr);gap:2px 10px;margin:4px 0 0 12px;font-size:12.5px} .doc-dt{min-width:0;overflow-wrap:anywhere} .doc-fix{color:var(--mut);padding-left:1.2em}
 .mach-sec{margin:22px 0 0} .mach-sec summary{cursor:pointer;font-size:15px;font-weight:600;margin-bottom:10px} .mach-sec summary small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px}
 .mach-sec .warn{color:var(--amber)} .mach-sec .crit{color:var(--red)} .tile .td .warn{color:var(--amber)} .tile .td .crit{color:var(--red)}
@@ -235,11 +236,14 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 .arow>*{min-width:0} .arow .al{display:flex;align-items:center;gap:6px;color:var(--fg);min-width:0} .arow .al .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:0 1 auto}
 .arow.off>*{opacity:.5} .arow .bdg.off{background:#2a2d33;color:var(--fg);opacity:1}
 .acc-sec .acc-head{justify-content:flex-end;margin:0 0 8px}
-.acct-tbl .trow{grid-template-columns:minmax(52px,.6fr) minmax(100px,2fr) minmax(52px,.6fr) minmax(104px,1.2fr) minmax(104px,1.2fr) minmax(64px,.9fr) minmax(64px,.9fr) minmax(104px,1.4fr) 132px;gap:8px;padding:8px 0}.acct-folders .trow{grid-template-columns:minmax(56px,.6fr) minmax(200px,3fr) minmax(80px,1fr) auto}
-.acct-tbl .thead{font:500 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--dim);border-top:0}.acct-tbl .unk{color:var(--dim)}.acct-tbl .trow>*{min-width:0}.acct-tbl .trow.dis>:not(.mbtns){opacity:.5}.acct-tbl .usage-none{grid-column:span 2}.acct-tbl:not(.acct-folders){overflow-x:auto}.acct-tbl:not(.acct-folders) .trow{min-width:830px}.acct-tbl [data-l=State]{display:flex;flex-wrap:wrap;gap:4px;align-items:flex-start}.acct-tbl .lr{display:flex;justify-content:space-between}.acct-tbl .track{height:6px;border-radius:3px;background:#23272f;margin:3px 0;overflow:hidden}.acct-tbl .track .fill{height:100%}.acct-tbl .rs,.acct-tbl .frs{font-size:11px;color:var(--dim)}.acct-tbl .bdg.limited{background:#3a2220;color:var(--red)}.bdg.where.side{background:var(--amber-bg);color:var(--amber)}.bdg.where+.bdg.where{margin-left:4px}.acct-h{margin:16px 0 4px;font:500 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
+/* One grid per table, rows on its columns (subgrid): a column is as wide as its longest unbroken phrase, in every row. */
+.acct-tbl{overflow-x:auto}.acct-tbl:where(:not(.tbl)){display:grid;grid-template-columns:auto minmax(170px,1.4fr) auto minmax(min-content,1.5fr) minmax(min-content,1.5fr) minmax(min-content,1fr) minmax(min-content,.7fr) minmax(min-content,1.2fr) auto;column-gap:8px;align-content:start}.acct-folders{grid-template-columns:auto minmax(0,1fr) auto auto}
+.acct-tbl .trow{grid-column:1/-1;grid-template-columns:subgrid;column-gap:8px;padding:8px 0}
+.acct-tbl .thead{font:500 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--dim);border-top:0}.acct-tbl .unk{color:var(--dim)}.acct-tbl .trow>*{min-width:0}.acct-tbl .trow.dis>:not(.mbtns){opacity:.5}.acct-tbl .usage-none{grid-column:span 2}.acct-tbl [data-l=State]{display:flex;flex-wrap:wrap;gap:4px;align-items:flex-start}.acct-tbl .lr{display:flex;justify-content:space-between}.acct-tbl .track{height:6px;border-radius:3px;background:#23272f;margin:3px 0;overflow:hidden}.acct-tbl .track .fill{height:100%}.acct-tbl .rs,.acct-tbl .frs{font-size:11px;color:var(--dim)}.acct-tbl .bdg.limited{background:#3a2220;color:var(--red)}.bdg.where.side{background:var(--amber-bg);color:var(--amber)}.bdg.where+.bdg.where{margin-left:4px}.acct-tbl .trow [data-l=Hosts]{display:flex;flex-wrap:wrap;gap:4px;align-items:center;align-content:center}.acct-tbl .trow [data-l=Hosts] .bdg.where{margin:0}.acct-tbl .trow .bdg{white-space:nowrap}.acct-tbl .trow .rs>span,.acct-tbl .trow .frs>span,.acct-tbl .trow .frs .rs,.acct-tbl .trow [data-l] .unk:not(.usage-none){white-space:nowrap}.acct-h{margin:16px 0 4px;font:500 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
 .acct-tbl{margin-bottom:14px}
 .arow .lu.awarn{color:var(--amber);white-space:normal;overflow-wrap:anywhere} .arow .al{flex-wrap:wrap} .arow .al .t{max-width:100%} .afacts{margin:-4px 0 10px;font-size:11px;color:var(--dim);overflow-wrap:anywhere}
 .acct-ctl{margin-bottom:8px}
+.acct-hosts{list-style:none;margin:0 0 14px;padding:0;font-size:12px;color:var(--mut)} .acct-hosts li{padding:2px 0;overflow-wrap:anywhere} .acct-hosts b{color:var(--fg);font-weight:600}
 .acct-pending{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin-bottom:8px;font:12px var(--mono);color:var(--mut);overflow-wrap:anywhere} .acct-pending .al{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--fg)} .acct-pending .lu{margin-top:4px} .acct-pending .awarn,.acct-form .awarn{color:var(--amber)} .acct-pending .dcode{font-size:15px;color:var(--fg);user-select:all}
 .acct-paste{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:6px} .acct-paste input{flex:1 1 200px;min-width:0} .acct-form label{display:flex;flex-direction:column;gap:4px;margin-bottom:10px}
 :where(.acct-pane) .mrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line);font:12px var(--mono);color:var(--mut)} :where(.acct-pane) .mrow:first-child{border-top:0} :where(.acct-pane) .mrow .al{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--fg);min-width:0} :where(.acct-pane) .mrow .al .t{overflow-wrap:anywhere} :where(.acct-pane) .mrow .mark,.acct-pending .mark{flex:none;font-size:10px;padding:1px 5px;border-radius:4px;background:var(--blue-bg);color:var(--blue)} :where(.acct-pane) .mrow .bdg,.acct-pending .bdg{flex:none;font-size:10px;padding:1px 6px;border-radius:4px;background:#23272f;color:var(--mut)} :where(.acct-pane) .mrow .lu.awarn{color:var(--amber);white-space:normal;overflow-wrap:anywhere} :where(.acct-pane) .mrow .mbtns{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
@@ -258,7 +262,7 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 .adetail .m .sq{color:var(--fg)} .adetail .m .st{font-size:11px} .adetail .m .tok{color:var(--dim);font-size:11px} .adetail .m .tok.amber{color:var(--amber,#e5a23c)} .adetail .m .tok.red{color:var(--red)}
 .adetail .m>.mdl{white-space:normal;overflow:visible;overflow-wrap:anywhere} .elsewhere{color:var(--dim);margin-left:6px}
 @media (max-width:600px){
-  .acct-tbl .trow,.acct-folders .trow{grid-template-columns:minmax(0,1fr);min-width:0!important}.acct-tbl .thead{display:none}.acct-tbl .usage-none{grid-column:auto}.acct-tbl .trow>[data-l]:not([data-l="Account"]):not([data-l="Agent"]):not([data-l="Folder"])::before{content:attr(data-l) ": ";color:var(--dim);font-size:11px}.acct-tbl .mbtns{justify-content:flex-start}
+  .acct-tbl,.acct-folders{grid-template-columns:minmax(0,1fr)}.acct-tbl .trow{grid-template-columns:minmax(0,1fr)}.acct-tbl .thead{display:none}.acct-tbl .usage-none{grid-column:auto}.acct-tbl .trow>[data-l]:not([data-l="Account"]):not([data-l="Agent"]):not([data-l="Folder"])::before{content:attr(data-l) ": ";color:var(--dim);font-size:11px}.acct-tbl .mbtns{justify-content:flex-start}
   .arow{grid-template-columns:20px minmax(0,1fr);gap:8px 10px}.arow>:nth-child(n+2),.arow .unk.wide{grid-column:2}.arow.head{display:none}.adetail{padding-left:33px}
   .crew .m,.crew.pinned .m{grid-template-columns:14px minmax(0,1fr) 54px 72px;gap:6px}.crew .m>:nth-child(5),.crew .m>:nth-child(8){display:none}.crew .m>:nth-child(6),.crew .m>:nth-child(7){grid-column:2/4}.crew .m>.ovr{grid-column:4}.crew.pinned .m>.ovr{grid-column:2/-1}
   .adetail .m{grid-template-columns:14px minmax(0,1fr) minmax(0,1fr) 54px minmax(0,1.4fr);gap:6px}.adetail .m>:nth-child(5),.adetail .m>:nth-child(6){display:none}}
@@ -276,6 +280,7 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 .host-group .scope-warn select{font-weight:600;cursor:pointer} .join-cmd{user-select:all;overflow-wrap:anywhere} .host-join{border-top:1px solid var(--line);margin-top:8px} .hosts-pane .join-cmd{display:block;padding:8px 12px;background:var(--bg);border:1px solid var(--line);border-radius:6px}
 /* MCP: Settings → MCP's client rows. */
 :where(.mcp-pane) .mrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line);font:12px var(--mono);color:var(--mut)} :where(.mcp-pane) .mrow:first-child{border-top:0} :where(.mcp-pane) .mrow .al{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--fg);min-width:0} :where(.mcp-pane) .mrow .al .t{overflow-wrap:anywhere} :where(.mcp-pane) .mrow .mark{flex:none;font-size:10px;padding:1px 5px;border-radius:4px;background:var(--blue-bg);color:var(--blue)} :where(.mcp-pane) .mrow .bdg{flex:none;font-size:10px;padding:1px 6px;border-radius:4px;background:#23272f;color:var(--mut)} :where(.mcp-pane) .mrow .lu.awarn{color:var(--amber);white-space:normal;overflow-wrap:anywhere} :where(.mcp-pane) .mrow .mbtns{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+.mcp-client+.mcp-client{border-top:1px solid var(--line)} .mcp-add{border-top:1px solid var(--line);margin-top:8px} .mcp-add .join-cmd{display:block}
 .crew .m>.nm,.adetail .m>.role{white-space:normal;overflow-wrap:anywhere}
 .crew .m>.acct{white-space:normal;overflow:visible;overflow-wrap:anywhere}
 .crew .m .badge{margin-left:6px;flex:none;font:10px var(--mono);padding:0 5px;border-radius:4px;background:#232833;color:var(--dim)}
@@ -1924,7 +1929,7 @@ const DoctorPane = ({ D, toast }) => html`<${PaneHead} scope=${SCOPE_HOST} />
 function DoctorResult({ D, toast }) {
   const [busy, setBusy] = useState(false);
   const [more, setMore] = useState(() => lstore.get("b:doctor-all", {}));
-  const toggle = (h) => { const m = { ...more, [h]: !more[h] }; setMore(m); lstore.set("b:doctor-all", m); };
+  const pick = (h, all) => { const m = { ...more, [h]: all }; setMore(m); lstore.set("b:doctor-all", m); };
   const run = async (e) => {
     e.preventDefault(); e.stopPropagation(); setBusy(true);
     try { await post("api/host", { action: "doctor" }); } catch (x) { sayFor(toast)("check failed: " + x.message); } finally { setBusy(false); }
@@ -1940,7 +1945,7 @@ function DoctorResult({ D, toast }) {
       const hn = dxCount(h.checks), shown = h.checks.filter((c) => more[h.host] || c.status !== "pass"), nPass = h.checks.length - hn.fail - hn.warn;
       return html`<div class="doc-host" key=${h.host}>
         <div class="doc-h"><b>${h.host}</b> <span class=${hn.fail ? "crit" : hn.warn ? "warn" : ""}>${h.failed ? "last check failed: " + h.failed : h.age_s == null ? "not checked yet" : dxTally(hn)}</span>${h.age_s != null && html` · <span class="mut">${dxAge(h.age_s)}${h.age_s > DOC_OLD_S ? " (old)" : ""}</span>`}
-          ${nPass > 0 && html` <button class="lnk" onClick=${() => toggle(h.host)}>${more[h.host] ? "▾" : "▸"} all ${h.checks.length} checks</button>`}</div>
+          ${nPass > 0 && html` <span class="seg" role="group" aria-label=${"Checks shown for " + h.host}><button type="button" aria-pressed=${!more[h.host]} onClick=${() => pick(h.host, false)}>problems only</button><button type="button" aria-pressed=${!!more[h.host]} onClick=${() => pick(h.host, true)}>all ${h.checks.length} checks</button></span>`}</div>
         ${shown.length > 0 && html`<div class="doc-grid">${shown.map((c) => html`<${React.Fragment} key=${c.check}>
           <span class=${"doc-st " + c.status}>${c.status === "pass" ? "pass" : c.status === "warn" ? "WARN" : c.status === "fail" ? "FAIL" : c.status}</span><span class="doc-nm">${c.check}</span>
           <span class=${"doc-dt" + (c.status === "pass" ? " mut" : "")}>${c.detail}${c.status !== "pass" && c.fix && html`<div class="doc-fix">fix: ${c.fix}</div>`}</span></${React.Fragment}>`)}</div>`}
@@ -2160,7 +2165,7 @@ function UsageCell({ pct, reset, none }) {
   const col = left > 40 ? "var(--green)" : left > 15 ? "var(--amber)" : "var(--red)";
   return html`<div><div class="lr"><span>${left}% left</span></div>
     <div class="track"><div class="fill" style=${{ width: left + "%", background: col }}></div></div>
-    ${reset != null && reset > Date.now() / 1000 && html`<div class="rs">resets ${clockOf(reset)} · ${inWords(reset)}</div>`}</div>`;
+    ${reset != null && reset > Date.now() / 1000 && html`<div class="rs"><span>resets ${clockOf(reset)}</span> · <span>${inWords(reset)}</span></div>`}</div>`;
 }
 // plan "disable" U3: switch one account off/on for every pick (POST /api/account). Disabling an agent's
 // last enabled account asks first: nothing new can start on that agent until one is enabled.
@@ -2245,9 +2250,9 @@ function hostSummary(accounts, folderOnly) {
     const held = accounts.filter((a) => (a.hosts || []).includes(h)).map((a) => a.tag === "system" ? a.agent + " system login" : a.agent + " " + (a.label || a.account));
     const lone = folderOnly.filter((f) => (f.host || "main") === h);
     const loneText = lone.length ? lone.length + " " + (new Set(lone.map((f) => f.agent)).size === 1 ? lone[0].agent + " " : "") + "login" + (lone.length > 1 ? "s" : "") + " not on the list" : "";
-    return h + ": " + [held.join(", "), loneText].filter(Boolean).join(" · ");
+    return { h, facts: [held.join(", "), loneText].filter(Boolean).join(" · ") };
   });
-  return html`<p class="set-note acct-hosts">${parts.join(" — ")}</p>`;
+  return html`<ul class="acct-hosts">${parts.map((p) => html`<li key=${p.h}><b>${p.h}</b>: ${p.facts}</li>`)}</ul>`;
 }
 function AccountsTable({ rows, accounts, adds, kinds, project, toast, label }) {
   return html`<div class="acct-tbl" role="table" aria-label=${label}>
@@ -6360,19 +6365,18 @@ function McpPane({ toast }) {
     } catch (e) { say("not removed: " + (e.message || e)); }
     load();
   };
-  const head = html`<${PaneHead} scope=${SCOPE_HOST} />`;
+  const head = html`<${PaneHead} scope=${SCOPE_HOST} intro="Clients that may call this board's MCP server. A full client acts as you: it answers questions and chats with agents." />`;
   if (!data) return html`${head}<div class="mut">${error ? "MCP clients unavailable: " + error : "loading…"}</div>`;
   const used = (c) => c.last_used_at == null ? "never used" : "last used " + new Date(c.last_used_at * 1000).toLocaleString();
   return html`${head}<div class="mcp-pane">
-    <p class="set-note">Clients that may call this board's MCP server. A full client acts as you: it answers questions and chats with agents.</p>
     ${error && html`<p class="set-note awarn">not updated: ${error}</p>`}
-    ${data.clients.length === 0 && html`<p class="set-note">No client yet.</p>`}
-    ${data.clients.map((c) => html`<div key=${c.name} class="host mcp-client" data-client=${c.name}>
+    ${data.clients.length === 0 && html`<${PaneEmpty} what="No MCP client yet." how="Add one to let an agent app such as Claude Code or Cursor read this board and act for you." />`}
+    ${data.clients.map((c) => html`<div key=${c.name} class="mcp-client" data-client=${c.name}>
       <div class="mrow"><div><div class="al"><span class="mono">${c.name}</span> <span class="bdg where">${c.read_only ? "read-only" : "full"}</span></div>
           <div class="lu">${used(c)}</div></div>
         <div class="mbtns"><button class="abtn mcp-remove" onClick=${() => remove(c.name)}>Remove</button></div></div>
     </div>`)}
-    <div class="host-join"><p class="set-note">To add a client, run this in a terminal (the token is shown once, there only):</p><code class="mono join-cmd">${data.add_command}</code></div>
+    <div class="mcp-add"><p class="set-note">To add a client, run this in a terminal (the token is shown once, there only):</p><code class="mono join-cmd">${data.add_command}</code></div>
   </div>`;
 }
 

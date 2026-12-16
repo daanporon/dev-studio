@@ -1167,7 +1167,8 @@ test("accounts: Settings splits disabled accounts out and shows one badge per ho
     expect(texts(sys, ".bdg.where")).toEqual(["main", "macbook-pro"]);
     expect((sys.querySelectorAll(".bdg.where")[1] as any).getAttribute("title")).toBe("/Users/me/.claude");
     expect(pane.textContent).not.toContain("· main");
-    expect(pane.querySelector(".acct-hosts")!.textContent).toContain("macbook-pro: claude system login · 1 codex login not on the list");
+    expect(texts(pane, ".acct-hosts li")).toHaveLength(2);
+    expect(texts(pane, ".acct-hosts li")[1]).toBe("macbook-pro: claude system login · 1 codex login not on the list");
     expect(offRows[0].querySelector(".usage-none")!.textContent).toBe("out of credits");
     expect(lone.textContent).not.toContain("a login folder no account uses");
     expect(r.errors).toEqual([]);
