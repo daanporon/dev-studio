@@ -1573,18 +1573,30 @@ if (PART === 1) {
     const res = await r.fetch(), j = await res.json(), at = Math.floor(Date.now() / 1000) - 60;
     for (const s of j.squads ?? []) { s.backend = "herdr"; for (const m of s.members ?? []) m.pause = { state: "resuming", sources: [{ scope: "squad", project: s.label, squad: s.topic, requested_at: at }] }; }
     for (const pr of j.projects ?? []) pr.studio_backend = "orca";
+    const first = (j.projects ?? [])[0];
+    if (first) { j.project = first.label; j.project_controls = true; first.pause = { state: "resuming", sources: [{ scope: "project", project: first.label, requested_at: at }] }; }
     await r.fulfill({ response: res, json: j });
   });
   await p.goto(url!, { waitUntil: "networkidle" }); await p.waitForTimeout(1500);
-  const m = await p.evaluate(() => {
+  const measure = () => p.evaluate(() => {
+    const vis = (e: Element) => !!(e as HTMLElement).offsetParent;
     const h = (e: Element) => Math.round(e.getBoundingClientRect().height);
-    const chips = [...document.querySelectorAll(".sqbackend")].filter((e) => (e as HTMLElement).offsetParent).map(h);
-    const flags = [...document.querySelectorAll(".pause-ctl .flag.soft, .sq-paused")].filter((e) => (e as HTMLElement).offsetParent).map(h);
-    const btns = [...document.querySelectorAll(".pause-ctl button")].filter((e) => (e as HTMLElement).offsetParent).map(h);
-    return { chips, flags, btns };
+    const cy = (e: Element) => { const r = e.getBoundingClientRect(); return r.top + r.height / 2; };
+    const chips = [...document.querySelectorAll(".sqbackend")].filter(vis).map(h);
+    const flagEls = [...document.querySelectorAll(".flag.sq-paused")].filter(vis);
+    const flags = flagEls.map(h);
+    // centred: the label's middle sits within 3 px of the middle of its row's buttons (or its parent when there are none)
+    const off = flagEls.map((f) => { const par = f.parentElement!, b = par.querySelector("button"); return Math.round(Math.abs(cy(f) - cy(b && vis(b) ? b : par))); });
+    const btns = [...document.querySelectorAll(".pause-ctl button, .sqctl button")].filter(vis).map(h);
+    return { chips, flags, off, btns };
   });
+  let m: any = await measure();
+  await p.screenshot({ path: join(OUT, "375-labels-small.png") });
+  if (await click(p, ".sq-all-menu button, .sq-all-menu summary")) { await p.waitForTimeout(400); const o: any = await measure(); await p.screenshot({ path: join(OUT, "375-labels-small-menu.png") }); m = { ...m, menu: o }; }
   await ctx.close();
   if (!m.chips.length && !m.flags.length) console.log(`skip ${key}: no backend chip or resuming label on the first screen`);
+  else if (!m.flags.length) breaks.push(`${key}: the resuming project label is not on screen ${JSON.stringify(m)}`);
+  else if (m.off.some((x: number) => x > 4)) breaks.push(`${key}: the resuming label is not vertically centred ${JSON.stringify(m)}`);
   else if ([...m.chips, ...m.flags].some((x) => x >= 30)) breaks.push(`${key}: a label is 30 px or taller ${JSON.stringify(m)}`);
   else if (m.btns.some((x) => x < 44)) breaks.push(`${key}: a button is under 44 px ${JSON.stringify(m)}`);
   else console.log(`ok   ${key}: ${JSON.stringify(m)}`);
