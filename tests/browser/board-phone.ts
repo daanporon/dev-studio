@@ -680,9 +680,10 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   { name: "tiles-failing-pr", strict: true, kind: "page", open: tileView({ header: { ci_failing: 1 } }, { PRs: ["1 failing", "crit", "5 open"] }) },
   { name: "tiles-stuck", strict: true, kind: "page", open: tileView({ stuck: 2 }, { Builders: ["2 stuck", "warn", "3/6 working"] }) },
   // Clicking a tile with a problem still opens its closed section.
-  { name: "tiles-login", strict: true, kind: "page", open: async (p) => {
+  { name: "tiles-login", strict: true, kind: "page", open: async (p, base) => {
     const login = [{ agent: "claude", account: "work", label: "work@example.com" }];
-    if (!(await tileView({ accounts: { free: 5, login, level: "warn" }, machine: { swap: "warn" } }, { Accounts: ["1 login ended", "warn", "work@example.com", "5/6 free"] })(p, false))) return false;
+    if (!(await tileView({ accounts: { free: 5, login, level: "warn" }, machine: { swap: "warn" } }, { Accounts: ["1 login ended", "warn", "work@example.com", "5/6 free"] })(p, base))) return false;
+    if (base) return true;
     for (const [tile, id] of [["Accounts", "#accounts"], ["Machine", "#machine"], ["PRs", "#flow"]]) {
       await p.locator(".tiles button.tile", { hasText: tile }).first().click();
       await p.waitForTimeout(400);
