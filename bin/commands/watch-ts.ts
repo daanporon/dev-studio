@@ -20,6 +20,7 @@ import { projectRulesFiles, rulesList } from "../lib/project-rules.ts";
 import { factsOf } from "../link/split.ts";
 import { isPlanApproval } from "../board/needs-rules.ts";
 import { refreshRepo } from "../lib/repo-refresh.ts";
+import { wtPath } from "../link/forward-table.ts";
 import { roleOf } from "../loop/settings/skills.ts";
 import { shipMode } from "../loop/settings/ship-mode.ts";
 import { shipMode as fileShipMode } from "../lib/operator.ts";
@@ -212,7 +213,7 @@ export async function repoRefreshed(SR = stateRoot()): Promise<string | null> {
     // The member's own worktree, wherever the tick was run from.
     const own = process.env.DS_WT || (s ? senderAt(s, top).member : null) || top;
     if (!own) return null;
-    const dir = canon(own.slice(own.indexOf("::") < 0 ? 0 : own.indexOf("::") + 2));
+    const dir = canon(wtPath(own));
     // A pooled slot's folder is named after the repo: its worktree name is on the row.
     const row = s?.db.query("SELECT name FROM worktrees WHERE path = ? AND gone_at IS NULL").get(dir) as { name?: string } | null | undefined;
     const names = [basename(dir), ...(row?.name ? [row.name] : [])];

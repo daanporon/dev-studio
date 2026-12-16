@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { freshBase, git } from "../loop/io/worktrees.ts";
 
 /** Fetch a repo at most once in this long; its worktrees share refs, so the stamp is in the common git dir. */
-export const FETCH_EVERY_S = 600;
+const FETCH_EVERY_S = 600;
 export const FETCH_STAMP = "ds-refresh-fetch";
 // Per worktree: the last set of newer rules a tree that stays was told about.
 const TOLD = "ds-repo-told";
@@ -48,7 +48,7 @@ export async function refreshRepo(dir: string, names: string[]): Promise<string 
   });
   const before = (await g("rev-parse", "--short", "HEAD")).out.trim();
   const target = ref.slice("refs/remotes/".length);
-  const stays = await refusal(dir, ref, target, names);
+  const stays = await fastForward(dir, ref, target, names);
   if (!files.length) return null;
   const list = (more: string) => files.slice(0, SHOWN).join(", ") + (files.length > SHOWN ? ` and ${files.length - SHOWN} more (\`${more}\`)` : "");
   if (stays === null) {
@@ -61,8 +61,8 @@ export async function refreshRepo(dir: string, names: string[]): Promise<string 
   return `REPO: this worktree stays at ${before} (${stays}); ${target} has newer rules: ${list(`git diff --name-only HEAD...${target}`)} — read each with \`git show ${target}:<file>\``;
 }
 
-/** Why the worktree does not move, or null after it did. */
-async function refusal(dir: string, ref: string, target: string, names: string[]): Promise<string | null> {
+/** Move the worktree: null when it did, else why it stays. */
+async function fastForward(dir: string, ref: string, target: string, names: string[]): Promise<string | null> {
   const g = (...args: string[]) => git(["-C", dir, ...args], 30_000);
   const branch = (await g("symbolic-ref", "-q", "--short", "HEAD")).out.trim();
   if (!branch) return "a detached HEAD";
