@@ -3,10 +3,11 @@
 // arguments as before, write one request (`ds nudge`) whose payload is the script's replay, and
 // return (the old shell lib ds_loop_front):
 //   { kind, key, argv: [<script>, <args>…], cwd, from }
-// The fulfillers built here (fulfil/role.ts, message.ts, finish.ts) run argv again as a
+// The fulfillers built here (fulfil/role.ts, message.ts, finish.ts) run the script again as a
 // child with DS_LOOP_CHILD=1, in cwd and as the terminal `from` that asked, so the script does
-// today's Orca mechanics as it did when it ran them. Member and squad wishes are plain wishes
-// the decider acts on in Bun; no script writes an argv payload anymore.
+// today's Orca mechanics as it did when it ran them. Which script runs is the loop's own choice
+// (SCRIPTS below, by the request's kind); argv[0] in the payload is never run. Member and squad
+// wishes are plain wishes the decider acts on in Bun; no script writes an argv payload anymore.
 //
 // Exit 0 is done: the request's row is done, with the stdout tail as the result. Non-zero is
 // retried (the actuator's DS_LOOP_SEND_TRIES), the stderr tail in the request's result as
@@ -17,14 +18,14 @@
 // first failure is final. A run a loop restart cut short is given up rather than run again (it
 // may have run). Given up: the request fails and one Studio alert (a message that ends failed
 // is told back to its sender instead, fulfil/message.ts).
-import { existsSync, readdirSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { existsSync } from "node:fs";
+import { basename, join } from "node:path";
 import { alert, failRequest, finishRequest, requestActions, type Exec, type Fulfiller, type Result } from "../core/actuator.ts";
 import { gone } from "./coordinator.ts";
 import { spawn } from "../io/orca.ts";
 import { identityEnv } from "../core/whoami.ts";
 import type { Action } from "../core/plugins.ts";
-import { now, type Row, type Store } from "../core/store.ts";
+import { now, ROOT, type Row, type Store } from "../core/store.ts";
 import { actionBlock } from "../pause/pause.ts";
 import { SLOT_WAIT } from "../capacity/slot.ts";
 
@@ -48,23 +49,35 @@ const REPLAY = "COALESCE(CASE WHEN json_valid(want_payload) THEN json_type(want_
 const WISH_OPEN = "COALESCE(want_result, '') NOT LIKE 'done%' AND COALESCE(want_result, '') NOT LIKE 'failed%' AND COALESCE(want_result, '') NOT LIKE 'dropped%'";
 
 const tail = (s: string, n = 400) => { const t = s.trim(); return t.length > n ? `…${t.slice(-n)}` : t; };
-const script = (r: Replay) => r.argv[0].split("/").pop() ?? r.argv[0];
 const ONCE = new Set(["notify-squads"]);
 const NOT_AFTER_RESTART = new Set([...ONCE]);
 
-// U208: a request written before a bin move names `<root>/bin/<name>`. When argv[0] is gone, the one
-// file of that name in <root>/bin/*/ (the loop root argv[0] names) is run instead.
-export function movedScript(argv0: string): { path: string } | { error: string } | null {
-  if (existsSync(argv0)) return null;
-  const name = basename(argv0), bin = dirname(argv0);
-  let dirs: string[] = []; try { dirs = readdirSync(bin); } catch { /* no bin */ }
-  const found = dirs.map((d) => join(bin, d, name)).filter((p) => existsSync(p));
-  if (found.length === 1) return { path: found[0] };
-  return { error: `script ${name} not found under bin/` };
+const OWN: Record<string, string> = {
+  "send-peer": "bin/role/send-peer.sh",
+  "send-role": "bin/role/send-role.sh",
+  "notify-squads": "bin/commands/notify-squads.sh",
+  "finish-unit": "bin/role/finish-unit.sh",
+  "reassert-roles": "bin/hooks/reassert-roles.sh",
+};
+const own = (): Record<string, string> => Object.fromEntries(Object.entries(OWN).map(([k, p]) => [k, join(ROOT, p)]));
+let SCRIPTS = own();
+
+/** Tests only (KTD7): run `t` in place of the loop's own scripts — one path for every kind, or a table
+ *  that replaces SCRIPTS whole (a kind left out has no script); null restores the loop's own. No request
+ *  field and no environment variable reaches it. */
+export function replayScriptsForTest(t: string | Record<string, string> | null): void {
+  SCRIPTS = t === null ? own() : typeof t === "string" ? Object.fromEntries(Object.keys(OWN).map((k) => [k, t])) : { ...t };
 }
 
-function rerun(store: Store, r: Replay, from = r.from, env: Record<string, string | undefined> = {}) {
-  return spawn(r.argv, { DS_STATE_ROOT: store.root, ORCA_TERMINAL_HANDLE: from, ...identityEnv(r), ...env }, 600_000, r.cwd && existsSync(r.cwd) ? r.cwd : undefined);
+const replayScript = (kind: string): string | null => (Object.hasOwn(SCRIPTS, kind) ? SCRIPTS[kind] : null);
+const script = (kind: string) => basename(replayScript(kind) ?? kind);
+
+// Every bun under the child (bin/ds and the ones its scripts start) reads BUN_OPTIONS, so none loads a
+// bunfig.toml or .env from the payload's cwd; bin/ds's own flags alone stop only the first.
+const NO_CWD_CONFIG = "--config=/dev/null --no-env-file";
+
+function rerun(store: Store, path: string, r: Replay, from = r.from, env: Record<string, string | undefined> = {}) {
+  return spawn([path, ...r.argv.slice(1)], { DS_STATE_ROOT: store.root, ORCA_TERMINAL_HANDLE: from, ...identityEnv(r), ...env, BUN_OPTIONS: NO_CWD_CONFIG }, 600_000, r.cwd && existsSync(r.cwd) ? r.cwd : undefined);
 }
 
 // Request replays run as the terminal that asked (ORCA_TERMINAL_HANDLE says who sent it).
@@ -74,8 +87,8 @@ function rerun(store: Store, r: Replay, from = r.from, env: Record<string, strin
 // own Run (dispatch_run_mismatch): from its own terminal it can't reach a peer's Run. The script still
 // runs as the asker (ORCA_TERMINAL_HANDLE says who sent it); only --from (DS_ORCA_FROM) moves. An
 // asker in no squad, or a squad with no sender yet, sends as itself, as before.
-async function peerFrom(x: Exec, r: Replay): Promise<Record<string, string>> {
-  if (r.kind !== "send-peer" || !r.from) return {};
+async function peerFrom(x: Exec, a: Action, r: Replay): Promise<Record<string, string>> {
+  if (a.kind !== "send-peer" || !r.from) return {};
   const m = x.store.db.query(`SELECT m.project, m.squad FROM observed_terminals t JOIN members m ON m.project = t.project AND m.wt = t.wt
     WHERE t.handle = ? AND COALESCE(m.status, '') != 'gone' ORDER BY m.id DESC`).get(r.from) as Row | null;
   if (!m) return {};
@@ -134,29 +147,20 @@ function started(x: Exec, a: Action, mark = true): boolean {
   return false;
 }
 
-async function background(x: Exec, a: Action, r0: Replay, ok: (out: string) => void, fail: (why: string) => void): Promise<Result> {
-  let r = r0;
+async function background(x: Exec, a: Action, path: string, r: Replay, ok: (out: string) => void, fail: (why: string) => void): Promise<Result> {
   const block = actionBlock(x.store, a);
   if (block) return block === "paused" ? { wait: block } : { dropped: block };
-  const once = NOT_AFTER_RESTART.has(r.kind ?? "");
-  if (once && started(x, a, false)) return { failed: `${script(r)} was running when the loop restarted and may have run: check, then ask again` };
+  const once = NOT_AFTER_RESTART.has(a.kind);
+  if (once && started(x, a, false)) return { failed: `${script(a.kind)} was running when the loop restarted and may have run: check, then ask again` };
   if (once) started(x, a);
   return {
     background: (async (): Promise<Result> => {
-      const moved = movedScript(r.argv[0]);
-      if (moved && "error" in moved) { const why = moved.error; fail(why); return { failed: why }; }
-      if (moved) {
-        const id = (a.payload as { request?: number } | null)?.request ?? null;
-        const seen = x.store.db.query("SELECT 1 FROM events WHERE kind = 'replay_path_moved' AND payload LIKE ?").get(`%"request":${id},%`);
-        if (!seen) x.store.event("replay_path_moved", { project: a.project || null, squad: a.squad ?? null, payload: { request: id, old: r.argv[0], new: moved.path } });
-        r = { ...r, argv: [moved.path, ...r.argv.slice(1)] };
-      }
-      const peer = await peerFrom(x, r);
+      const peer = await peerFrom(x, a, r);
       if (actionBlock(x.store, a)) return { wait: "activity changed before replay" };
-      let o = await rerun(x.store, r, r.from, { ...x.act.childActivity(x.store, a), ...peer });
-      if (o.code !== 0 && r.kind === "send-peer" && CROSS_RUN.test(o.err + o.out)) {
+      let o = await rerun(x.store, path, r, r.from, { ...x.act.childActivity(x.store, a), ...peer });
+      if (o.code !== 0 && a.kind === "send-peer" && CROSS_RUN.test(o.err + o.out)) {
         const pane = targetPane(x, a, r);
-        if (pane && !actionBlock(x.store, a)) o = await rerun(x.store, r, r.from, { ...x.act.childActivity(x.store, a), DS_ORCA_FROM: pane });
+        if (pane && !actionBlock(x.store, a)) o = await rerun(x.store, path, r, r.from, { ...x.act.childActivity(x.store, a), DS_ORCA_FROM: pane });
       }
       if (o.code === 0) {
         // The script ran: a bookkeeping error after it is not a reason to run it again.
@@ -166,11 +170,11 @@ async function background(x: Exec, a: Action, r0: Replay, ok: (out: string) => v
       const until = o.code === 3 ? Number(/^WAIT (\d+)/m.exec(o.out)?.[1]) : NaN;
       if (o.code !== 0 && actionBlock(x.store, a)) return { wait: "activity changed during replay" };
       if (until || (o.code === 3 && SLOT_WAIT.test(o.out))) return { idle: true };
-      const why = `${script(r)} exit ${o.code}: ${tail(o.err || o.out)}`;
+      const why = `${script(a.kind)} exit ${o.code}: ${tail(o.err || o.out)}`;
       fail(why);
       // The cross-run pin is no transient failure (and the pane retry above has already been tried).
-      const pinned = r.kind === "send-peer" && CROSS_RUN.test(o.err + o.out);
-      return o.code === 2 || o.code === 3 || pinned || ONCE.has(r.kind ?? "") ? { failed: why } : { retry: why };
+      const pinned = a.kind === "send-peer" && CROSS_RUN.test(o.err + o.out);
+      return o.code === 2 || o.code === 3 || pinned || ONCE.has(a.kind) ? { failed: why } : { retry: why };
     })(),
   };
 }
@@ -252,9 +256,11 @@ export function requests(name: string, kinds: string[]): Fulfiller & { scope: "h
     exec(a, x) {
       const r = replayOf(a.payload);
       if (!r) return { failed: "the request carries no replay" };
+      const path = replayScript(a.kind);
+      if (!path) return { failed: `no script runs a ${a.kind} replay: the loop runs only its own script for a request kind` };
       const id = (a.payload as { request: number }).request;
-      if (r.kind === "finish-unit" && alreadyFinished(x, a, r)) { finishRequest(x.store, a, { ok: true, skipped: "already finished" }, x.now); return { done: true, result: "skipped: already finished" }; }
-      return background(x, a, r, (out) => finishRequest(x.store, a, { ok: true, out }, x.now), (why) => {
+      if (a.kind === "finish-unit" && alreadyFinished(x, a, r)) { finishRequest(x.store, a, { ok: true, skipped: "already finished" }, x.now); return { done: true, result: "skipped: already finished" }; }
+      return background(x, a, path, r, (out) => finishRequest(x.store, a, { ok: true, out }, x.now), (why) => {
         const cur = x.store.db.query("SELECT result FROM requests WHERE id = ?").get(id) as Row | null;
         let same = false;
         try { const p = cur?.result ? JSON.parse(String(cur.result)) as { error?: unknown; retrying?: unknown } : null; same = !!p?.retrying && p?.error === why; } catch { same = false; }
