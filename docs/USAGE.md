@@ -250,6 +250,23 @@ The card comes once per loss: dismissed, it stays away until the Studio has run 
 that fails shows "Studio start failed" with the command to start it by hand; a hung Studio that still has its
 terminal is the other card, "Studio not responding" (Restart Studio).
 
+**The Studio menu.** While the Studio runs, the header's Studio button has a ▾ beside it, and the full-screen Studio
+chat has a ⋯ in its header (the small chat panel has none). The menu holds:
+
+- **Open chat** (the header only) — the same as pressing the Studio button.
+- **Reload instructions** — the Studio re-reads `AGENTS.md` and `studio/studio.md` (the loop types it in once the
+  Studio is idle); no squad is touched. `/ds-reload` in the Studio still reloads every squad too.
+- **Restart Studio…** — asks first: the Studio's conversation ends and a new one starts from its journal, on the same
+  account and model. An idle Studio offers **Restart**. A working one offers **Restart when idle** (the loop waits
+  until it sits idle at an empty prompt, then restarts it; a Studio that starts working again right before the close
+  keeps going and the restart waits for the next idle moment) and **Restart now** (it stops mid-turn).
+
+While a restart waits for idle the button carries a **restart waiting** tag (a dot on a phone), the text board's Studio
+line says `restart waiting for idle`, and the menu offers **Restart now** and **Cancel restart** in place of Restart
+Studio…. Once the loop is on it, the tag reads **restarting** and Cancel is gone. The chat stays open through a
+restart and shows the new conversation once the Studio is up. Answering a "Studio not responding" card with Restart
+Studio while one waits restarts it at once.
+
 The project's name is the repo's, or `--label <name>`; a second project from the same repo takes its own
 label (its own clone in `repos/<label>/`, state and Studio). A label already up with another repo is refused.
 `--backend <orca|orca-lite|tmux|herdr>` picks where the project runs, checked as a squad's backend is: on

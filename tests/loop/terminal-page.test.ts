@@ -312,3 +312,20 @@ test("take() on an attached frame whose program has no bracketed paste, given th
   expect(p.$("hand-insert").hidden).toBe(false);
   expect(p.$("hand-insert").textContent).toBe("Insert line 1 of 3");
 });
+
+// The phone's safe areas (the Home Screen app). The layout itself is measured in tests/browser/board-phone.ts, terminal-home-screen.
+const HTML = readFileSync(join(ROOT, "web/terminal.html"), "utf8");
+const CSS = readFileSync(join(ROOT, "web/terminal.css"), "utf8");
+
+test("the viewport line covers the safe areas, or every env(safe-area-inset-*) is 0 on an iPhone", () => {
+  expect(HTML.match(/<meta name="viewport" content="([^"]*)"/)![1].split(/,\s*/)).toContain("viewport-fit=cover");
+});
+
+test("the header takes the top inset; header, key area and terminal take the side insets; the key area the bottom one", () => {
+  for (const side of ["top", "right", "bottom", "left"]) expect(CSS).toContain(`--sa${side[0]}: env(safe-area-inset-${side}, 0px)`);
+  expect(CSS).toContain(".thdr { padding: calc(4px + var(--sat)) calc(8px + var(--sar)) 4px calc(8px + var(--sal)); }");
+  expect(CSS).toContain("padding: 4px calc(4px + var(--sar)) calc(4px + var(--sab)) calc(4px + var(--sal));");
+  expect(CSS).toContain("margin: 0 var(--sar) 0 var(--sal);");
+  expect(CSS).toContain(".kb-open .tphone { padding-bottom: 4px; }");
+  expect(CSS).toContain(":root.embedded { --sat: 0px; --sar: 0px; --sab: 0px; --sal: 0px; }");
+});

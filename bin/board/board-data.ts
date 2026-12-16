@@ -81,7 +81,7 @@ import { FEEDBACK_OPEN_STATES } from "../loop/core/kinds.ts";
 import { reviewOn, reviewState } from "../loop/squad/self-review.ts";
 import { SCHEDULE_EVENT as REVIEW_SCHEDULE_EVENT, settings as reviewSettings } from "../loop/reconcilers/self-review.ts";
 import { DEFAULT_BACKEND, PROVIDER_SETTINGS, defaultProvider, isBackend } from "../backend/registry.ts";
-import { studioBackend, studioLive } from "../loop/squad/studio.ts";
+import { restartClaimed, restartWish, studioBackend, studioLive } from "../loop/squad/studio.ts";
 import { hostKeys, hostLine, hostOverride, hostWord, isHostKey, SELF } from "../lib/host-settings.ts";
 import { hostSample as placeSample, hostSeats, seatMemberIds, seatsUsed, sideBrake, sideValue } from "../loop/capacity/place.ts";
 import { SIDE_DEFAULTS } from "../loop/settings/host-settings.ts";
@@ -2159,7 +2159,15 @@ function studioOf(db: Db, label: string, accts: any[]) {
   const live = studioLive(db.s, label);
   return { label, wt, handle, adopted: !!handle, ...live, ...studioDown(db, label, live.state), ...(studioWts(db).has(label) ? {} : { off: true }), unread: mc?.unread ?? 0, reply_due: mc?.reply_due ?? 0,
     working: w?.state === "working", reply_at: Number.isFinite(replyAt as number) ? replyAt : null, agent, walk: (w?.walk as string | null) ?? null, model_label: f.model_label,
-    account: f.account_real ?? f.account_cfg, account_label: f.account_real_label ?? f.account_cfg_label, ctx, ctx_level: ctxLevel(db, ctx, label) };
+    account: f.account_real ?? f.account_cfg, account_label: f.account_real_label ?? f.account_cfg_label, ctx, ctx_level: ctxLevel(db, ctx, label), restart: restartOf(db, label) };
+}
+
+// Studio menu U2: the operator's open restart wish, for the Studio button's "restart waiting" tag and its menu
+// (Restart now, Cancel restart): `waiting` while an idle one waits with no move on it, null when none is open.
+function restartOf(db: Db, label: string) {
+  const w = restartWish(db.s, label);
+  if (!w) return null;
+  return { mode: w.mode, waiting: w.mode === "idle" && !restartClaimed(db.s, label, w) };
 }
 
 // The live roles on each account card (a real account first, else the configured one). On a
@@ -3341,7 +3349,8 @@ export function renderText(b: Board): string {
   for (const st of b.studio) {
     o.push(`studio ${st.label}: ` + (st.adopted
       ? [`${st.agent}${st.model_label ? " " + st.model_label : ""}`, st.account_label ? `@${st.account_label}` : null, st.ctx == null ? null : `ctx ${compact(st.ctx)}`, st.handle].filter(Boolean).join(" · ")
-      : st.state === "down" ? `not running — press Start Studio on the board, or run ds up ${st.label}` : st.state === "starting" ? "starting" : st.state === "no-folder" ? `not running — its worktree is gone: run ds up ${st.label}` : st.state === "unclear" ? "several terminals could be it — close the extra one" : "no Studio terminal adopted yet") + (st.adopted && st.unread + st.reply_due > 0 ? ` · mail:${st.unread + st.reply_due}` : ""));
+      : st.state === "down" ? `not running — press Start Studio on the board, or run ds up ${st.label}` : st.state === "starting" ? "starting" : st.state === "no-folder" ? `not running — its worktree is gone: run ds up ${st.label}` : st.state === "unclear" ? "several terminals could be it — close the extra one" : "no Studio terminal adopted yet") + (st.adopted && st.unread + st.reply_due > 0 ? ` · mail:${st.unread + st.reply_due}` : "")
+      + (st.restart ? (st.restart.waiting ? " · restart waiting for idle" : " · restarting") : ""));
   }
   if (b.studio.length) o.push(RULE);
   if (b.project_proposals.length) o.push(...b.project_proposals.map(projectProposalLine), RULE);

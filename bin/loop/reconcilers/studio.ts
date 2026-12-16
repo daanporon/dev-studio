@@ -23,11 +23,14 @@
 // skips studioReady() (fulfil/studio.ts move). The move ends the approval whatever comes of it; one that no
 // longer fits (no adopted handle, or not the terminal the card named) is ended with no move. The loop files
 // this move only on that answer, never on its own.
+// Studio menu U2: the board's Restart Studio (squad/studio.ts boardRestart) files the same wish with a mode. `now`
+// is the card's restart; `idle` files a move only while studioReady() holds, one try per idle moment, and a try
+// move() finds busy again right before the close keeps the wish for the next one.
 import type { Action, Reconciler, TickCtx } from "../core/plugins.ts";
 import { ROOT, type Row, type Store } from "../core/store.ts";
 import { quote } from "../pause/pause.ts";
 import { wake } from "../pause/wake.ts";
-import { BACKEND_WANTED, MOVE, RESTART_APPROVED, START_CARD, START_CARD_TITLE, START_LATER, START_STUDIO, START_WANTED, STUDIO_SQUAD, studioFolder, studioFolderThere, studioMoving,
+import { BACKEND_WANTED, MOVE, RESTART_APPROVED, restartEpisode, restartTry, restartWish, START_CARD, START_CARD_TITLE, START_LATER, START_STUDIO, START_WANTED, STUDIO_SQUAD, studioFolder, studioFolderThere, studioMoving,
   studioReady, studioView, type BackendTarget, type StartPick, type StudioView } from "../squad/studio.ts";
 import { openRemoval } from "../squad/project-removal.ts";
 import { alertAction } from "./alerts.ts";
@@ -189,23 +192,28 @@ export function reloadStudioSkills(ctx: TickCtx): Action[] {
 
 export function restartStudio(ctx: TickCtx): Action[] {
   const { store, project, now } = ctx;
-  const key = { project, subject: MOVE, kind: RESTART_APPROVED };
-  const ok = store.get("episodes", key);
-  if (!ok || ok.ended_at != null) return [];
+  const w = restartWish(store, project);
+  if (!w) return [];
   // A move already claimed (a limit move, or this restart) settles first.
   const claim = store.get("episodes", { project, subject: MOVE, kind: "action:studio-move" });
   if (claim && claim.ended_at == null && ["pending", "acted", "running"].includes(String(claim.state))) return [];
   const v = studioView(store, project), m = v?.member as Row | null | undefined, handle = (m?.handle as string | null) || null;
-  const named = (ok.result as string | null) || null, episode = `restart|${handle}@${ok.started_at}`;
-  // This restart's own claim already ended (a move the actuator gave up on ends without move()'s own end): try once.
-  const tried = claim?.episode_key === episode && claim.ended_at != null;
-  if (tried || !v || !m || m.status === "gone" || !handle || (named && named !== handle)) {
-    store.upsert("episodes", key, { ended_at: now, state: "ended", observed_at: now });
-    return [];
+  const base = restartEpisode(handle, w), last = String(claim?.episode_key ?? "");
+  const end = () => store.upsert("episodes", { project, subject: MOVE, kind: RESTART_APPROVED }, { ended_at: now, state: "ended", observed_at: now });
+  if (!v || !m || m.status === "gone" || !handle || (w.handle && w.handle !== handle)) { end(); return []; }
+  // This wish's own claim already ended (a move the actuator gave up on ends without move()'s own end): try once.
+  // Studio menu U2: only a try that waited for idle and found the Studio busy right before the close keeps the wish
+  // (move()'s step "not moved", result busy), for the next idle moment.
+  if (claim?.ended_at != null && restartTry(last, base)) {
+    const step = store.get("episodes", { project, subject: MOVE, kind: "studio:move" });
+    if (last === base || step?.episode_key !== last || step.state !== "not moved" || step.result !== "busy") { end(); return []; }
   }
+  if (w.mode === "idle" && !studioReady(store, project, now).ready) return [];
+  // Each idle try has its own key (its time), so a busy try is not the end of the wish; a restart now has one.
+  const episode = w.mode === "idle" ? `${base}|${now}` : base;
   const agent = String(m.agent || v.agent), account = String(m.account || "-");
   return [{ project, squad: null, member: v.wt, subject: MOVE, kind: "studio-move", episode,
-    payload: { handle, agent, account, model: String(m.model || "-"), effort: String(m.effort || "-"), from: `${agent}:${account}`, why: "restart" } }];
+    payload: { handle, agent, account, model: String(m.model || "-"), effort: String(m.effort || "-"), from: `${agent}:${account}`, why: "restart", by: w.source, mode: w.mode } }];
 }
 
 // U53 (project-start): `ds up`'s first start of the Studio (START_WANTED, squad/studio.ts wantStudioStart) becomes
