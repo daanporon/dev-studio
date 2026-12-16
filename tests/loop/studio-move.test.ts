@@ -17,7 +17,7 @@ import { makeLimits, type Pick, type PickArgs } from "../../bin/loop/reconcilers
 import { importConfig } from "../../bin/loop/db/import-config.ts";
 import studio, { claudePrompt } from "../../bin/loop/fulfil/studio.ts";
 import { fakeContract, type FakeContract } from "../../bin/loop/fakes/contract.ts";
-import { BACKEND_WANTED, MOVE, RESTART_APPROVED, START_WANTED, studioReady, wantStudioBackend, wantStudioStart } from "../../bin/loop/squad/studio.ts";
+import { BACKEND_WANTED, boardStart, MOVE, RESTART_APPROVED, START_WANTED, studioLive, studioReady, wantStudioBackend, wantStudioStart } from "../../bin/loop/squad/studio.ts";
 import studioRec from "../../bin/loop/reconcilers/studio.ts";
 import { setAccountEnabled } from "../../bin/loop/capacity/accounts.ts";
 
@@ -1088,6 +1088,89 @@ describe("post-reboot-system-check U3: the Studio not running card and its Start
     expect(cards(r.s).map((x) => x.id)).toEqual([c[0]!.id]);
   });
 
+  describe("Start Studio outside the card (header, chat, Doctor)", () => {
+    const press2 = (s: Store, source: "header" | "doctor" = "header") => boardStart(s, "fx", T + 200, { source });
+    test("a down Studio gets one board start on the roster's pick and one studio-move why start; a second press files nothing", async () => {
+      const r = down();
+      expect(studioLive(r.s, "fx")).toEqual({ state: "down", others: [] });
+      expect(press2(r.s, "doctor")).toBe("wanted");
+      expect(payloads(r.s, "studio_start_wanted")).toEqual([{ source: "doctor", episode: `start@${T + 200}`, wt: r.wt }]);
+      expect(studioLive(r.s, "fx").state).toBe("starting");
+      expect(press2(r.s)).toBe("already");
+      await r.tick(T + 210);
+      expect(r.orca.of("studio-start")).toHaveLength(1);
+      expect(payloads(r.s, "studio_moved")).toMatchObject([{ why: "start" }]);
+    });
+    test("a running Studio refuses", () => {
+      const r = down();
+      seen(r.s, r.wt, "term_up");
+      r.s.db.run("UPDATE members SET handle = 'term_up', status = NULL WHERE project = 'fx' AND squad = '_studio'");
+      expect(studioLive(r.s, "fx").state).toBe("running");
+      expect(press2(r.s)).toBe("already");
+      expect(wish(r.s)).toBeNull();
+    });
+    test("an open restart or backend wish refuses", () => {
+      for (const kind of [RESTART_APPROVED, BACKEND_WANTED]) {
+        const r = down();
+        r.s.upsert("episodes", { project: "fx", subject: MOVE, kind }, { source: "test", state: "wanted", started_at: T, ended_at: null, observed_at: T });
+        expect(press2(r.s)).toBe("already");
+        expect(wish(r.s)).toBeNull();
+        expect(studioLive(r.s, "fx").state).toBe("starting");
+      }
+    });
+    test("a studio-move claim in flight (a limit move) refuses", () => {
+      const r = down();
+      r.s.upsert("episodes", { project: "fx", subject: MOVE, kind: "action:studio-move" }, { source: "loop", state: "running", episode_key: "limit@1", started_at: T, ended_at: null, observed_at: T });
+      expect(press2(r.s)).toBe("already");
+      expect(wish(r.s)).toBeNull();
+    });
+    test("a missing folder refuses and says so; a project under removal files nothing", () => {
+      const r = down({ folder: false });
+      expect(studioLive(r.s, "fx").state).toBe("no-folder");
+      expect(press2(r.s)).toBe("no worktree");
+      expect(wish(r.s)).toBeNull();
+      const q = down();
+      q.s.db.run("INSERT INTO requests (key, kind, payload, created_at) VALUES ('rm-fx', 'remove-project', ?, ?)", [JSON.stringify({ label: "fx" }), T]);
+      expect(press2(q.s)).toBe("removing");
+      expect(wish(q.s)).toBeNull();
+    });
+    const adopt = (s: Store): Card[] => {
+      const f = join(s.root, "fx", "alerts.json");
+      return existsSync(f) ? (JSON.parse(readFileSync(f, "utf8")).alerts as Card[]).filter((a) => a.id.startsWith("sweep-studio.adopt-")) : [];
+    };
+    // A live worker row in the Studio worktree and only the ds-loop pane open there: nothing to adopt.
+    function unadopted(o: { folder?: boolean } = {}) {
+      const r = down(o);
+      r.s.upsert("observed_workers", { project: "fx", wt: r.wt }, { state: "idle", gone_at: null, observed_at: T });
+      r.s.upsert("observed_terminals", { project: "fx", handle: "term_loop" }, { wt: r.wt, title: "ds-loop briefing", doc: "{}", gone_at: null, observed_at: T });
+      return r;
+    }
+    test("no candidate and the folder there: the not-adopted card offers Start Studio, and the press is taken", async () => {
+      const r = unadopted();
+      expect(studioLive(r.s, "fx")).toEqual({ state: "down", others: ["ds-loop briefing"] });
+      for (const at of [T, T + 130, T + 260]) await r.tick(at);
+      const c = adopt(r.s);
+      expect(c).toHaveLength(1);
+      expect(c[0]).toMatchObject({ kind: "studio_start", start: true, options: ["Start Studio", "Not now"] });
+      expect(await press(r.s, c[0]!, "Start Studio")).toMatchObject({ done: true });
+      expect(wish(r.s)).toMatchObject({ state: "wanted", source: "board" });
+    });
+    test("no folder: the not-adopted card has no button", async () => {
+      const r = unadopted({ folder: false });
+      for (const at of [T, T + 130, T + 260]) await r.tick(at);
+      for (const c of adopt(r.s)) expect(c.start).toBeUndefined();
+    });
+    test("a standing card of the old form is cleared and raised again with the button", async () => {
+      const r = unadopted();
+      for (const at of [T, T + 130, T + 260]) await r.tick(at);
+      r.s.db.run("UPDATE episodes SET episode_key = ? WHERE project = 'fx' AND subject = 'studio.adopt'", [`adopt|${r.wt}`]);
+      expect(adopt(r.s)).toHaveLength(1);
+      for (const at of [T + 400, T + 530, T + 660]) await r.tick(at);
+      expect(adopt(r.s)).toMatchObject([{ start: true }]);
+      expect(r.s.get("episodes", { project: "fx", subject: "studio.adopt" })!.episode_key).toStartWith(`adopt|start|${r.wt}|`);
+    });
+  });
+
   test("(b)+(d) Start Studio files one board start and one studio-move why start in its worktree; the adopted Studio clears the card", async () => {
     const r = down();
     await r.tick(T);
@@ -1095,7 +1178,7 @@ describe("post-reboot-system-check U3: the Studio not running card and its Start
     const [c] = cards(r.s);
     expect(await press(r.s, c!, "Start Studio")).toMatchObject({ done: true });
     expect(wish(r.s)).toMatchObject({ state: "wanted", ended_at: null, source: "board", result: JSON.stringify({ model: "opus", effort: "high" }) });
-    expect(payloads(r.s, "studio_start_wanted")).toEqual([{ alert: c!.id, episode: `start@${T + 200}`, wt: r.wt }]);
+    expect(payloads(r.s, "studio_start_wanted")).toEqual([{ source: "alert", alert: c!.id, episode: `start@${T + 200}`, wt: r.wt }]);
     // A second press (the card is already resolved) files nothing more.
     await press(r.s, c!, "Start Studio");
     expect(r.s.db.query("SELECT COUNT(*) AS n FROM episodes WHERE project = 'fx' AND subject = ? AND kind = ?").get(MOVE, START_WANTED)).toEqual({ n: 1 });

@@ -238,6 +238,14 @@ saying when the loop last saw it:
   `bin/ds up <project>`, which makes the worktree and starts the Studio. The worktree is checked again when you press
   Start Studio: if it went in between, nothing starts and the card comes back in this form.
 
+You need not wait for the card. While a project's Studio is down, the header's Studio button reads **Start Studio** and
+one press starts it the same way (it reads **Starting…** until the Studio runs); the Studio also stays in the
+full-screen chat's switcher, marked `down`, and its chat shows the same button with the message box off; and
+Settings › Doctor has a Start Studio button on each `studio` warn line, for any project on the host. When other
+terminals are open in the Studio's folder, the press asks first and names them. A press while the Studio already runs
+or is starting says so and starts nothing. The **"Studio terminal not adopted"** card offers Start Studio too, when the
+worktree is on disk and holds no terminal that could be the Studio.
+
 The card comes once per loss: dismissed, it stays away until the Studio has run again and been lost again, or until its worktree appears or goes (the card then changes to the other text). A start
 that fails shows "Studio start failed" with the command to start it by hand; a hung Studio that still has its
 terminal is the other card, "Studio not responding" (Restart Studio).
@@ -404,7 +412,7 @@ host, and a host that already runs a main loop's project cannot join.
 another version only warns; with no project yet, Orca only when it is installed), a project's herdr server of
 another release,
 and free disk. Main's own block adds one `WARN  studio  no Studio running for <label> since <time>` line for each project whose Studio is
-not adopted (fix: press Start Studio on the board's Needs you card, or run `ds up <label>`); a project whose Studio runs has no line,
+not adopted (fix: press Start Studio on the board (the header or Settings › Doctor), or run `ds up <label>`; only `ds up <label>` when the worktree is gone, and close the extra terminal when several could be the Studio); a project whose Studio runs has no line,
 and test-named projects are left out. Each line is `pass|WARN|FAIL  <check>  <detail>` in aligned columns (coloured on a terminal, plain when piped or `NO_COLOR` is set), under a host header with its counts, and a warn or fail adds a `fix:` line; with more than one host a summary line closes the output. The checks run
 inside the loop, so a tool that is on your shell's PATH but not the loop's shows as a fail. It exits 1 on any fail,
 and also when no loop runs (start it with `ds loop start`); it never checks from your shell. A second `ds doctor`

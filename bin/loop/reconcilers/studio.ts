@@ -27,7 +27,7 @@ import type { Action, Reconciler, TickCtx } from "../core/plugins.ts";
 import { ROOT, type Row, type Store } from "../core/store.ts";
 import { quote } from "../pause/pause.ts";
 import { wake } from "../pause/wake.ts";
-import { BACKEND_WANTED, MOVE, RESTART_APPROVED, START_CARD, START_CARD_TITLE, START_LATER, START_STUDIO, START_WANTED, STUDIO_SQUAD, studioFolder, studioFolderThere,
+import { BACKEND_WANTED, MOVE, RESTART_APPROVED, START_CARD, START_CARD_TITLE, START_LATER, START_STUDIO, START_WANTED, STUDIO_SQUAD, studioFolder, studioFolderThere, studioMoving,
   studioReady, studioView, type BackendTarget, type StartPick, type StudioView } from "../squad/studio.ts";
 import { openRemoval } from "../squad/project-removal.ts";
 import { alertAction } from "./alerts.ts";
@@ -49,15 +49,22 @@ export function adoptCard(ctx: TickCtx): Action[] {
     return [{ project, squad: null, member: v?.wt ?? null, subject: KEY, kind: "alert-clear", episode: `cleared@${sent!.episode_key}`,
       payload: { target: "project", prefix: `sweep-${KEY}-` } }];
   }
-  if (standing) return [];
+  // With no terminal that could be the Studio, the card offers Start Studio, as startCard's does; with some, it does not.
+  // The episode names that form, so a card of the other form (or one raised before there were two) is cleared and raised
+  // again on the next tick.
+  const start = v.candidates.length === 0 && studioFolderThere(v.wt);
+  const form = `adopt|${start ? "start" : "plain"}|${v.wt}|`;
+  if (standing) return String(sent!.episode_key).startsWith(form) ? [] : [{ project, squad: null, member: v.wt, subject: KEY, kind: "alert-clear", episode: `cleared@${sent!.episode_key}`,
+    payload: { target: "project", prefix: `sweep-${KEY}-` } }];
   // A cleared episode is over: losing the Studio again is a new one.
-  const episode = done ? `adopt|${v.wt}|${done.started_at}` : `adopt|${v.wt}`;
+  const episode = `${form}${done?.started_at ?? 0}`;
   const name = (t: { handle: string; title: string | null; identity: string | null }) => `${t.handle} (${t.title ?? "untitled"}${t.identity ? `, ${t.identity}` : ""})`;
   const text = v.candidates.length > 1
     ? `The Studio worktree runs ${v.candidates.length} ${v.agent} terminals: ${v.candidates.map(name).join(", ")} — the loop adopts none of them and types into none; close the extra one`
-    : `No ${v.agent} terminal outside a ds-loop pane in the Studio worktree${v.terms.length ? ` (terminals: ${v.terms.map(name).join(", ")})` : " (no terminals)"} — the loop has no Studio terminal to track; start the Studio there`;
+    : `No ${v.agent} terminal outside a ds-loop pane in the Studio worktree${v.terms.length ? ` (terminals: ${v.terms.map(name).join(", ")})` : " (no terminals)"} — the loop has no Studio terminal to track; ${start ? "Start Studio has the loop start one there" : "start the Studio there"}`;
   return alertAction(store, { project, squad: null, key: KEY, episode, title: "Studio terminal not adopted", text,
-    option: "done — one Studio terminal runs", why: "the loop only tracks the one Studio terminal it can tell apart" });
+    option: start ? "" : "done — one Studio terminal runs", why: "the loop only tracks the one Studio terminal it can tell apart",
+    ...(start ? { card: "studio_start", fields: { start: true, wt: v.wt, options: [START_STUDIO, START_LATER] } } : {}) });
 }
 
 // post-reboot-system-check U3: a project whose Studio is not running gets one "Studio not running" card (START_CARD)
@@ -77,12 +84,7 @@ function studioDown(store: Store, project: string, v: StudioView): boolean {
   // A live worker with terminals we cannot tell apart is adoptCard's "Studio terminal not adopted"; one with no
   // terminals at all (an Orca leftover row after a reboot) is down.
   if (v.terms.length > 0 && store.db.query("SELECT 1 FROM observed_workers WHERE project = ? AND wt = ? AND gone_at IS NULL").get(project, v.wt)) return false;
-  for (const kind of [START_WANTED, RESTART_APPROVED, BACKEND_WANTED]) {
-    const w = store.get("episodes", { project, subject: MOVE, kind });
-    if (w && w.ended_at == null) return false;
-  }
-  const claim = store.get("episodes", { project, subject: MOVE, kind: "action:studio-move" });
-  if (claim && claim.ended_at == null && ["pending", "acted", "running"].includes(String(claim.state))) return false;
+  if (studioMoving(store, project)) return false;
   return openRemoval(store, project) == null;
 }
 

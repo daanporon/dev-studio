@@ -21,6 +21,7 @@ import { backendInDoc } from "../../backend/registry.ts";
 import { projectRulesNote } from "../../lib/project-rules.ts";
 import { startsFresh } from "../settings/ship-mode.ts";
 import type { Spec } from "../io/worktrees.ts";
+import { openRemoval } from "./project-removal.ts";
 
 export const STUDIO_SQUAD = "_studio";
 
@@ -58,6 +59,55 @@ export const START_CARD = "studio.start";
 export const START_CARD_TITLE = "Studio not running";
 export const START_STUDIO = "Start Studio";
 export const START_LATER = "Not now";
+
+/** Is a start or a move of the project's Studio under way: a start, restart or backend wish open, or a studio-move
+ *  claimed? In the middle of a move no Studio terminal is listed, so "no candidate" alone does not mean it is down. */
+export function studioMoving(store: Store, project: string): boolean {
+  for (const kind of [START_WANTED, RESTART_APPROVED, BACKEND_WANTED]) {
+    const w = store.get("episodes", { project, subject: MOVE, kind });
+    if (w && w.ended_at == null) return true;
+  }
+  const claim = store.get("episodes", { project, subject: MOVE, kind: "action:studio-move" });
+  return !!claim && claim.ended_at == null && ["pending", "acted", "running"].includes(String(claim.state));
+}
+
+export type StartOutcome = "wanted" | "already" | "no worktree" | "moved" | "removing";
+/** Where a Start Studio was pressed: a Needs you card, the board's header or full-screen chat, or Settings › Doctor. */
+export type StartSource = "alert" | "header" | "doctor";
+
+/** Start Studio, from a card's answer (fulfil/studio.ts dismiss, `wt` the card's worktree) or the board (`studio-start`):
+ *  files the start `ds up` would (START_WANTED, source `board`, the studio roster row's model and effort; the account is
+ *  the loop's pick), and startStudio runs it. The worktree is checked here: one gone files nothing and records
+ *  studio_start_refused (startCard then raises the card again, without its button). A start or move under way, a Studio
+ *  running, or a project being removed files nothing either. */
+export function boardStart(store: Store, project: string, at: number, from: { source: StartSource; alert?: string; wt?: string }): StartOutcome {
+  if (openRemoval(store, project) != null) return "removing";
+  const v = studioView(store, project);
+  if (!v || (from.wt !== undefined && v.wt !== from.wt)) return "moved";
+  if (!studioFolderThere(v.wt)) {
+    store.fact("studio_start_refused", [], { project, squad: STUDIO_SQUAD, member: v.wt, payload: { why: "the Studio worktree is gone", path: studioFolder(v.wt) } });
+    return "no worktree";
+  }
+  if (studioMoving(store, project) || v.candidates.length > 0) return "already";
+  const episode = wantStudioStart(store, project, studioRosterPick(store, project, v.agent), at, "board");
+  store.fact("studio_start_wanted", [], { project, squad: STUDIO_SQUAD, member: v.wt,
+    payload: { source: from.source, ...(from.alert ? { alert: from.alert } : {}), episode, wt: v.wt } });
+  return "wanted";
+}
+
+/** A Studio as the board shows it. `running`: a terminal the loop can tell is the Studio. `starting`: none yet, and a
+ *  start or move is under way. `down`: none, and one can be started. `no-folder`: none, and its worktree is gone or was
+ *  never made. `unclear`: several terminals could be it. `others`: the terminals open in a down Studio's folder, named,
+ *  for the question Start Studio asks first (one could be a Studio the loop does not recognise). */
+export type StudioLive = { state: "running" | "starting" | "down" | "no-folder" | "unclear"; others: string[] };
+export function studioLive(store: Store, project: string): StudioLive {
+  const v = studioView(store, project);
+  if (v && pickHandle(v)) return { state: "running", others: [] };
+  if (studioMoving(store, project)) return { state: "starting", others: [] };
+  if (v?.candidates.length) return { state: "unclear", others: [] };
+  if (!v || !studioFolderThere(v.wt)) return { state: "no-folder", others: [] };
+  return { state: "down", others: v.terms.map((t) => t.title || t.identity || t.handle) };
+}
 
 /** The Studio worktree's folder on this host (`<uuid>::<path>`, `local::<path>`), or null when the id names none. */
 export function studioFolder(wt: string): string | null {

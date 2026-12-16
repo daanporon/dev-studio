@@ -1525,6 +1525,21 @@ jt "studio: a seeded studio_moved event adds no moved field" "$TMP/studio-moved.
 st="$(DS_STATE_ROOT="$SR" PATH="$NP" "$ROOT/bin/board/board.sh" "$SL" 2>&1)"
 case "$st" in *"Studio moved"*) fail=$((fail+1)); echo "  FAIL: studio: the text board has no Studio moved line" >&2;; *) pass=$((pass+1));; esac
 
+# A project whose Studio is down (its worktree is on disk, no terminal in it): the data says down, and the page drawn
+# from it has one enabled Start Studio button in the header.
+DL="zzdown_$$"; DR="$TMP/down-root"; mkdir -p "$DR/$DL" "$TMP/down-wt"
+printf '{"studio_wt":"repo::%s","agent":"claude"}\n' "$TMP/down-wt" > "$DR/$DL/dispatcher.json"
+DS_STATE_ROOT="$DR" "$ROOT/bin/ds" import >/dev/null
+DS_STATE_ROOT="$DR" PATH="$NP" "$ROOT/bin/board/board.sh" "$DL" --json > "$TMP/down.json"
+jt "studio down: its entry reads down, not adopted" "$TMP/down.json" '.studio | length == 1 and .[0].state == "down" and (.[0].adopted | not)' '.studio'
+down_btn="$(bun -e 'import {readFileSync} from "node:fs";
+  const {mount, until} = await import(process.argv[1] + "/tests/loop/board-mount.ts");
+  const r = await mount(JSON.parse(readFileSync(process.argv[2], "utf8")), false);
+  const b: any = await until(() => r.root.querySelector(".hdr .studio-btn"));
+  console.log((b.disabled ? "disabled" : "enabled") + ": " + b.textContent.trim());
+  process.exit(0);' "$ROOT" "$TMP/down.json" 2>&1 || true)"
+eq "studio down: the header's Start Studio button is enabled" "$down_btn" "enabled: Start Studio"
+
 # U266: a member whose planned restart waits on its journal checkpoint shows it, like a pausing one.
 mq sc-sq running ',{"role":"builder","suffix":"u1","wt":"wsc"}' '[{"slug":"u1","status":"dispatched"}]'
 board "$LBL" > /dev/null
