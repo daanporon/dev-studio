@@ -6,8 +6,8 @@
 // The fulfillers built here (fulfil/role.ts, message.ts, finish.ts) run the script again as a
 // child with DS_LOOP_CHILD=1, in cwd and as the terminal `from` that asked, so the script does
 // today's Orca mechanics as it did when it ran them. Which script runs is the loop's own choice
-// (SCRIPTS below, by the request's kind); argv[0] in the payload is never run. Member and squad wishes are plain wishes
-// the decider acts on in Bun; no script writes an argv payload anymore.
+// (SCRIPTS below, by the request's kind); argv[0] in the payload is never run. Member and squad
+// wishes are plain wishes the decider acts on in Bun; no script writes an argv payload anymore.
 //
 // Exit 0 is done: the request's row is done, with the stdout tail as the result. Non-zero is
 // retried (the actuator's DS_LOOP_SEND_TRIES), the stderr tail in the request's result as
