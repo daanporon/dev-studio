@@ -2694,7 +2694,8 @@ export function briefingJson(project: string, date: string, root = stateRoot()) 
 
 function board(db: Db | null, label: string, labels: string[], squads: any[], accts: any[], live: Live) {
   const loop = loopStatus(db, label);
-  // Closed squads (documents rows of archive/*.json) with progress, PRs and plans.
+  // Closed squads (documents rows of archive/*.json) with progress, PRs and plans, latest closed first
+  // (ties in topic order, no closed_at last).
   const archived = db ? labels.flatMap((l) => archivedDocs(db, l).filter((a) => a.st && typeof a.st === "object").map((a) => {
     const st = a.st, t = String(st.topic ?? "?");
     return {
@@ -2707,7 +2708,7 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
       lavish: lavish(db, null, l, t),
       leftovers: leftoverRows(db, l, st.leftovers, st.units, true),
     };
-  })) : [];
+  })).sort((a, b) => String(b.closed_at ?? "").localeCompare(String(a.closed_at ?? "")) || String(a.topic).localeCompare(String(b.topic))) : [];
 
   // Requests waiting for the Studio (the sweep's restart requests and the board's own), oldest
   // first: requests rows filed under requests/_studio/, gone once the Studio has done them, and the
