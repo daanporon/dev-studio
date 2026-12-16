@@ -2,7 +2,7 @@
 // person's approval (feedback-fixes-plan U1, squad/approval.ts), or whose branch has a run going the PR's checks do not
 // list (U2, observers/github.ts). The lifecycle reconciler emits one per PR head
 // while the observer still reads the PR armed (an auto-merge armed before the mark, or by hand), and another round
-// when GitHub still shows it armed after this one settled. `gh pr merge <n> -R <repo> --disable-auto` turns it off;
+// when GitHub still shows it armed after this one settled (after the third, one each merge_ready_nudge_min). `gh pr merge <n> -R <repo> --disable-auto` turns it off;
 // a refusal for GitHub's rate limit waits for the reset, any other refusal is recorded and left to the next round.
 import { errOf, spawn } from "../io/orca.ts";
 import type { Exec, Fulfiller } from "../core/actuator.ts";
