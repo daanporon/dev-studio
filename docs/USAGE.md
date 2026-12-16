@@ -789,6 +789,12 @@ step open, and its last turn neither ended nor stopped with Esc) and `⚠LEAD-UN
 same words in a red flag (`Lead hung 34m`); it also flags a Lead that is gone (red) or paused while its squad
 is not (amber). A Lead that is idle with nothing waiting shows nothing however long it has been idle.
 
+**Flow columns.** A stage with nothing in it is a narrow strip with its name and 0 (on a phone, one short line). Click the strip to
+open the column and its name to fold it again; your browser remembers the ones you opened. A stage that gets a card opens by itself
+and folds back when it empties, unless you had opened it. The squad filter and the Merged window count too: a stage they empty is a
+strip. While the host brake is hit, Queued stays open so its banner shows. The free slots (`normal 3/4`) stand once under the Queued
+heading, not on each card, and a unit's name takes up to two lines.
+
 **Flow cards.** The web board's Flow draws one card per open unit. A red card counts in the header's **stuck** number and means
 nobody is moving the unit; an amber one counts as **slow**. A card well past the typical time for its stage is stuck when its
 Builder has shown no sign of work for `flow_quiet_min` (20 minutes), else slow; a ready PR still waiting for `finish-unit.sh`, or on the Lead to merge it (`auto_merge` off), past

@@ -1407,9 +1407,12 @@ html:has(.modal) .modal,html:has(.modal) .toast{visibility:visible}
 /* ===== Phone page: flow, units, events and machine ===== */
 /* Phone page: the Flow stacks top to bottom, a unit row is two lines, an event is two lines, the machine table truncates its first column, and every button and menu item can be tapped (44px). */
 @media (max-width:600px){
-.flow-sec .flow-cols{grid-auto-flow:row;grid-auto-columns:auto;grid-template-columns:minmax(0,1fr);overflow-x:visible}
-.flow-sec .flow-col{min-height:0}
-.flow-sec .flow-col.empty{padding:6px 8px} .flow-sec .flow-col.empty>h4{margin:0}
+.flow-sec .flow-cols{flex-direction:column;overflow-x:visible}
+.flow-sec .flow-col{flex:none;min-height:0}
+.flow-sec .flow-col.empty>h4{margin:0}
+.flow-sec .flow-col.empty{padding:0 8px} .flow-sec .flow-col.empty>h4 button{min-height:44px;align-items:center}
+.flow-sec .flow-col.fthin{flex:none}
+.flow-sec .flow-col.fthin>h4 button{writing-mode:horizontal-tb;justify-content:space-between;padding:0}
 .units .u.head{display:none}
 .units .u{display:flex;flex-wrap:wrap;align-items:center;gap:0 10px;padding:4px}
 .units .u>.dot{order:1;flex:none} .units .u>.un{order:2;flex:1 1 0;min-width:0} .units .u>.acts{order:3;margin-left:auto}
@@ -1481,12 +1484,18 @@ button.fchip,button.gtog{display:inline-flex;align-items:center;justify-content:
 .flow-bars .fbar.today .m{opacity:1}
 .flow-barl{display:flex;gap:4px;font:11px var(--mono);color:var(--dim);margin-bottom:10px}
 .flow-barl span{flex:1;min-width:0;text-align:center;overflow:hidden;white-space:nowrap}
-.flow-cols{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(190px,1fr);gap:8px;overflow-x:auto;max-width:100%;padding-bottom:4px}
+.flow-cols{display:flex;gap:8px;overflow-x:auto;max-width:100%;padding-bottom:4px}
 .dbar-danger{display:flex;gap:16px;flex-wrap:wrap;margin-left:auto;padding-left:12px;border-left:1px solid var(--line)}
 .flow-col.empty>*{color:var(--dim)}
-.flow-col{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px;min-height:90px;min-width:0}
+.flow-col{flex:1 0 190px;box-sizing:border-box;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px;min-height:90px;min-width:0}
 .flow-col>h4{margin:0 0 6px;font:500 11px var(--mono);letter-spacing:.05em;text-transform:uppercase;color:var(--mut);display:flex;justify-content:space-between}
 .flow-col>h4 span{color:var(--dim)}
+.flow-col>h4 button{display:flex;justify-content:space-between;gap:8px;width:100%;padding:0;border:0;background:none;color:inherit;font:inherit;letter-spacing:inherit;text-transform:inherit;cursor:pointer}
+.flow-col.fthin{flex:0 0 36px;padding:0}
+.flow-col.fthin>h4{display:flex;height:100%;margin:0}
+.flow-col.fthin>h4 button{justify-content:flex-start;align-items:center;writing-mode:vertical-rl;padding:8px 0;border-radius:8px}
+.flow-col.fthin>h4 button:hover{background:var(--panel2);color:var(--fg)}
+.flow-col .fslot{font:11px var(--mono);color:var(--mut);margin:-2px 0 6px;overflow-wrap:anywhere}
 .fgrp{font:500 11px var(--mono);letter-spacing:.05em;text-transform:uppercase;color:var(--dim);margin:8px 0 4px;display:flex;justify-content:space-between;text-align:left;border-top:1px dashed var(--line);padding-top:4px;cursor:pointer;width:100%;background:none;border-left:0;border-right:0;border-bottom:0}
 .fgrp>.fgl{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
 .fgrp>span{flex:none;margin-left:6px}
@@ -1501,6 +1510,7 @@ button.fchip,button.gtog{display:inline-flex;align-items:center;justify-content:
 .fgrp.static{cursor:default}
 .fcard{background:var(--panel2);border:1px solid var(--line);border-left:3px solid var(--blue);border-radius:6px;padding:6px 8px;margin-bottom:6px;font:12px var(--mono);min-width:0}
 .fcard .t{color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.flow-col .fcard .t .tn{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
 .fcard .m{color:var(--mut);display:flex;gap:6px;flex-wrap:wrap;margin-top:2px;font-size:11px}
 .fcard.queued{border-left-color:var(--dim)}
 .fcard.merging{border-left-color:var(--green)}
@@ -2656,15 +2666,17 @@ const runsOn = (u) => {
   return html`${out.join(" · ")}${marks.map(([k, m]) => html`<br key=${m} /><span class="ud-marks">${k && html`${icon(k)} `}${m}</span>`)}`;
 };
 // One squad's Flow (inSquad) says neither its name on a card nor the host's slot counts a queued card carries as its note.
-const SLOT_LINE = /^(normal \d+\/\d+|at max_builders )/;
+const SLOT_LINE = /^(normal \d+\/\d+(, light \d+\/\d+)?|at max_builders \d+)/;
+// The slot counts are the Queued heading's; a card keeps only what the note says about its own unit.
+const ownNote = (note) => (SLOT_LINE.test(note || "") ? note.replace(SLOT_LINE, "").trim().replace(/^\((.*)\)$/, "$1") || null : note);
 function FlowCard({ card, typicalS, moved, onOpen, showProject, pos, now, inSquad }) {
   const cls = "fcard " + card.stage + (card.stuck ? " stuck" : "") + (card.slow ? " slow" : "") + (card.needs_you ? " you" : "") + (card.paused ? " paused" : "") + (moved ? " moved" : "");
-  const meta = card.merged ? [flowDur(now - card.at) + " ago", "took " + flowDur(card.took_s)] : flowMeta(inSquad && SLOT_LINE.test(card.note || "") ? { ...card, note: null } : card, typicalS);
+  const meta = card.merged ? [flowDur(now - card.at) + " ago", "took " + flowDur(card.took_s)] : flowMeta({ ...card, note: inSquad && SLOT_LINE.test(card.note || "") ? null : ownNote(card.note) }, typicalS);
   const pr = card.merged ? (card.pr != null ? { num: card.pr, url: card.pr_url } : null) : card.pr;
   const act = () => onOpen(card);
   return html`<div class=${cls} data-key=${card.key} role="button" tabIndex=${0} aria-haspopup="dialog" onClick=${act}
     onKeyDown=${(e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); act(); } }} title=${card.key}>
-    <div class="t">${pos != null && html`<b class="fpos">${ordinal(pos)}</b> `}<${UnitMarks} u=${card} /><span class="tn">${card.slug}</span>${card.host && html`<span class="bdg where host-chip" title=${"its Builder runs on side host " + card.host}>on ${card.host}</span>`}</div>
+    <div class="t">${pos != null && html`<b class="fpos">${ordinal(pos)}</b> `}<${UnitMarks} u=${card} /><span class="tn" title=${card.slug}>${card.slug}</span>${card.host && html`<span class="bdg where host-chip" title=${"its Builder runs on side host " + card.host}>on ${card.host}</span>`}</div>
     <div class="m">${!inSquad && html`<span>${(showProject ? card.project + "/" : "") + card.squad}</span>`}${pr && (pr.url ? html`<a href=${pr.url} target="_blank" rel="noopener" onClick=${(e) => e.stopPropagation()}>#${pr.num}</a>` : html`<span>#${pr.num}</span>`)}
       ${meta.map((m, i) => html`<span key=${i} class=${!card.merged && (card.stuck || card.slow) && i === meta.length - 1 ? "why" : ""}>${m}</span>`)}</div></div>`;
 }
@@ -2686,8 +2698,12 @@ function FlowCardDetails({ card, now, onAsk, onClose }) {
         <button class="btn sm pri fcd-answer" title="Open the question this unit is waiting on" onClick=${() => { onClose(); onAsk(ask); }}>Answer</button></div>`}
     </${Dialog}>`;
 }
-function FlowColumn({ stage, title, count, paused, children }) {
-  return html`<div class=${"flow-col" + (count === 0 && !paused ? " empty" : "")} id=${"flow-col-" + stage}><h4>${title}<span>${count}${paused ? " · " + paused + " paused" : ""}</span></h4>${children}</div>`;
+// An empty column is a narrow strip until `open`; the same button closes it, so the focus stays on it.
+function FlowColumn({ stage, title, count, paused, pinned, open, onToggle, note, children }) {
+  const empty = count === 0 && !paused && !pinned;
+  const n = html`<span>${count}${paused ? " · " + paused + " paused" : ""}</span>`;
+  return html`<div class=${"flow-col" + (empty ? " empty" + (open ? "" : " fthin") : "")} id=${"flow-col-" + stage}><h4>${empty
+    ? html`<button type="button" aria-expanded=${open} onClick=${onToggle}>${title} ${n}</button>` : html`${title}${n}`}</h4>${note && html`<div class="fslot">${note}</div>`}${(!empty || open) && children}</div>`;
 }
 function MergedChart({ flow, days, onDays, sel, onSel }) {
   const bars = dayBars(flow.per_day, days, flow.counts.open_prs);
@@ -2892,10 +2908,14 @@ function FlowSection({ flow, lstore, focus, onOpen, now, showProject, only }) { 
   const typicalS = flow.typical_s || {};
   const inSquad = !!only;
   const cardView = (c) => FlowCard({ card: c, typicalS, moved: moved.has(c.key), onOpen, showProject, inSquad });
+  // Empty columns the operator opened by hand; a column with a card is open whatever this says.
+  const emptyKey = (stage) => "b:flow:empty:" + stage;
+  const emptyCol = (stage) => { const o = lstore.get(emptyKey(stage), false);
+    return { open: o, onToggle: () => { lstore.set(emptyKey(stage), !o); bump((n) => n + 1); } }; };
   const column = (stage, title) => {
     const cs = cards.filter((c) => c.stage === stage && mine(c));
     if (only && !(stage === "merged" ? mergedAll : cs).length) return null;   // one squad's Flow: only the lanes with a card
-    if (stage === "merged") return FlowColumn({ stage, title, count: mergedAll.length, children: html`
+    if (stage === "merged") return FlowColumn({ stage, title, count: mergedAll.length, ...emptyCol(stage), children: html`
       ${["24h", "7d"].map((w) => html`<button key=${w} class=${"fchip" + (win === w ? " on" : "")} onClick=${() => { setWin(w); lstore.set("b:flow:merged", w); }}>${w}</button>`)}
       <div style=${{ height: "6px" }}></div>
       ${mergedShown.map((m) => FlowCard({ card: { ...m, stage: "merged", merged: true }, typicalS, onOpen, showProject, now, inSquad }))}
@@ -2909,7 +2929,10 @@ function FlowSection({ flow, lstore, focus, onOpen, now, showProject, only }) { 
       const nextShown = allNext ? next : next.slice(0, 3);
       const sum = [next.length + hostHeld.length ? next.length + hostHeld.length + " next up" : "", not.length ? not.length + " not ready" : ""].filter(Boolean).join(" · ");
       const nextCard = (c) => FlowCard({ card: c, typicalS, moved: moved.has(c.key), onOpen, showProject, pos: c.queue_pos, inSquad });
-      return FlowColumn({ stage, title, count: cs.length, children: html`
+      // The host's free slots, said once here and not on every card. One squad's Flow says nothing of them.
+      const slots = new Map(inSquad ? [] : inLine.flatMap((c) => { const m = SLOT_LINE.exec(c.note || ""); return m ? [[c.project, m[0]]] : []; }));
+      const slotLine = [...slots].map(([p, l]) => (slots.size > 1 ? p + ": " : "") + l).join(" · ");
+      return FlowColumn({ stage, title, count: cs.length, pinned: !!(flow.brake && flow.brake.hit), ...emptyCol(stage), note: slotLine, children: html`
         <${BrakeBanner} br=${flow.brake} />
         ${sum && html`<div class="fsub">${sum}</div>`}
         ${hostHeld.length > 0 && html`<div data-group="waiting for the host"><div class="fgrp static"><span class="fgl" title="waiting for the host">${flowGroupLabel("waiting for the host")}</span><span>${hostHeld.length}</span></div>${hostHeld.map(nextCard)}</div>`}
@@ -2925,7 +2948,7 @@ function FlowSection({ flow, lstore, focus, onOpen, now, showProject, only }) { 
         ${visibleCards(g.cards, f).map(cardView)}</div>`; };
     const grouped = FLOW_GROUPS[stage] ? flowGroups(live, stage) : null;
     const pausedView = idle.length > 0 && groupView({ group: "paused", cards: idle });
-    return FlowColumn({ stage, title, count: live.length, paused: idle.length, children: html`${grouped ? grouped.map(groupView) : live.map(cardView)}${pausedView}` });
+    return FlowColumn({ stage, title, count: live.length, paused: idle.length, ...emptyCol(stage), children: html`${grouped ? grouped.map(groupView) : live.map(cardView)}${pausedView}` });
   };
   return html`<details class="flow-sec" id=${only ? undefined : "flow"} open=${open} onToggle=${(e) => { const o = e.currentTarget.open; if (o !== open) { setOpen(o); lstore.set(openKey, o); } }}>
     <summary>Flow<small>${only ? cards.length + " in flight · " + mergedAll.length + " merged in " + win : flowSummary(flow.counts)}</small></summary>
