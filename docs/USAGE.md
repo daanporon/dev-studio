@@ -1582,8 +1582,9 @@ bin/ds account move <account|label>               # copy a Claude account out of
 ```
 
 On the board, **Settings → Accounts** (`#settings/accounts`, or **Manage** in the Accounts section) lists the
-same accounts, with the adds in progress and each account's switch. With more than one host, a short list above the table says
-per host which accounts it holds.
+same accounts, with the adds in progress and each account's switch. It is one table: the enabled accounts first,
+the disabled ones below them with a `disabled` badge under **State**. The **Hosts** column names the hosts that hold
+each account. On a phone (600 px and narrower) each account is one card.
 
 **On a Mac, Claude's logins are read from the Keychain.** Claude Code keeps a login in the login Keychain, under
 a name made from the login folder's path, not in `<folder>/.credentials.json`. dev-studio reads that entry and
