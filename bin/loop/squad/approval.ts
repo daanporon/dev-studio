@@ -5,7 +5,9 @@
 // `Merge: person` (register-plan) or by `squad-state.sh set-unit-approval <slug> --why <text>`. No role command
 // removes it, and a register-plan re-run never clears it. The release, for one head of the PR:
 //   github  a reviewer's latest review is APPROVED, its author is a person (`__typename` User), not the PR's author,
-//           with write access (authorAssociation OWNER, MEMBER or COLLABORATOR), given on the PR's current head
+//           with write access (authorAssociation OWNER, MEMBER or COLLABORATOR), given on the PR's current head; it is
+//           withdrawn (state `withdrawn`, event `merge_approval_withdrawn`) once that reviewer's latest verdict is
+//           CHANGES_REQUESTED or DISMISSED
 //   board   the operator's Approve on the loop's PR question (fulfil/answer.ts; a board or MCP answer only)
 // It is kept in episode `lifecycle:approval` (subject `<topic>/<slug>`, key the head, result `{by, how, at}`), and
 // carries to a new head only across the loop's own base update (`pr_branch_updated`, the way finish-gate.ts carries
@@ -80,7 +82,34 @@ export function recordRelease(store: Store, project: string, topic: string, slug
   store.event("merge_approved", { project, squad: topic, unit: slug, payload: { head, by, how } });
 }
 
-/** The release that covers the PR's current head, or null. A GitHub approval seen on the head is recorded. */
+/** The verdict that takes back a GitHub release by `by`: that reviewer's latest verdict among the stored reviews (node
+ *  order, any commit) is CHANGES_REQUESTED or DISMISSED. Null while the release stands, also when the doc has no
+ *  reviews array (a tick that could not read them) or no review by `by` (it may be past the stored reviews). */
+function withdrawal(pr: Row, by: string): string | null {
+  let doc: Row;
+  try { doc = JSON.parse(String(pr.doc ?? "{}")) as Row; } catch { return null; }
+  const nodes = (doc.reviews as Row | undefined)?.nodes;
+  if (!Array.isArray(nodes)) return null;
+  let last = "";
+  for (const r of nodes as Row[]) {
+    if (String((r?.author as Row | undefined)?.login ?? "") === by && VERDICTS.has(String(r.state))) last = String(r.state);
+  }
+  return last === "CHANGES_REQUESTED" || last === "DISMISSED" ? last : null;
+}
+
+/** Take back the release of `was` (state `withdrawn`, read as no release), once. A PR question the operator answered
+ *  without approving waits a day before it is asked again (`done-wait`): it is withdrawn, so the next tick asks anew. */
+function withdraw(store: Store, project: string, topic: string, slug: string, pr: Row, was: string, by: string, verdict: string, at: number): void {
+  store.upsert("episodes", { project, subject: `${topic}/${slug}`, kind: APPROVAL_EP },
+    { squad: topic, episode_key: was, state: "withdrawn", result: "{}", source: "loop", observed_at: at, ended_at: at });
+  store.event("merge_approval_withdrawn", { project, squad: topic, unit: slug, payload: { pr: Number(pr.pr), head: was, by, verdict } });
+  const qk = { project, subject: `${topic}/${slug}`, kind: "lifecycle:pr-question" };
+  if (store.get("episodes", qk)?.state === "done-wait") store.upsert("episodes", qk, { squad: topic, state: "withdrawn", next_at: null, observed_at: at });
+}
+
+/** The release that covers the PR's current head, or null. A GitHub approval seen on the head is recorded. A GitHub
+ *  release is judged again on every read: once its reviewer requests changes or the review is dismissed it is withdrawn
+ *  (another approver on the head releases instead). A board or MCP release is never judged again. */
 export function releaseOf(store: Store, project: string, topic: string, slug: string, pr: Row, at: number): Release | null {
   const head = headOf(pr);
   if (!head) return null;
@@ -88,15 +117,19 @@ export function releaseOf(store: Store, project: string, topic: string, slug: st
   const was = String(ep?.episode_key ?? "");
   let rec: { by?: unknown; how?: unknown; at?: unknown } = {};
   try { rec = JSON.parse(String(ep?.result ?? "{}")) ?? {}; } catch { /* a torn result is no release */ }
-  const of = (): Release | null => (rec.by && rec.how ? { head, by: String(rec.by), how: String(rec.how), at: Number(rec.at ?? 0) } : null);
-  if (ep && was === head) return of();
+  // A withdrawn release is none: only a fresh approval (or the operator's Approve) releases again.
+  const kept = !!ep && ep.state !== "withdrawn" && !!rec.by && !!rec.how;
+  const of = (): Release => ({ head, by: String(rec.by), how: String(rec.how), at: Number(rec.at ?? 0) });
+  const taken = kept && rec.how === "github" ? withdrawal(pr, String(rec.by)) : null;
+  if (kept && was === head && !taken) return of();
   const gh = githubApprover(pr);
   if (gh) { recordRelease(store, project, topic, slug, head, gh, "github", at); return { head, by: gh, how: "github", at }; }
-  if (ep && was && pr.pr != null && of() && baseUpdated(store, project, Number(pr.pr), was) && baseMergeOn(pr, was)) {
-    store.upsert("episodes", k, { episode_key: head, observed_at: at });
-    return of();
-  }
-  return null;
+  if (!kept) return null;
+  // The record covers this head itself, or carries to it across the loop's base update; a withdrawn one is not carried.
+  if (was !== head && !(was && pr.pr != null && baseUpdated(store, project, Number(pr.pr), was) && baseMergeOn(pr, was))) return null;
+  if (taken) { withdraw(store, project, topic, slug, pr, was, String(rec.by), taken, at); return null; }
+  store.upsert("episodes", k, { episode_key: head, observed_at: at });
+  return of();
 }
 
 export type Hold = { topic: string; slug: string; mark: Mark };

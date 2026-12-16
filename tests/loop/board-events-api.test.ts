@@ -172,7 +172,7 @@ claude_tmp_removed cleanup_removed cleanup_stopped cleared coordinator coordinat
 dependency_wait_released duplicate_agent_closed exposed github_error github_rate_limited host_migrated leftover_dropped leftover_procs_stopped
 leftover_recorded limit_cleared limit_wait limited loop_exit loop_restart member_account member_avoid member_closed member_drift_cleared
 member_phase member_placed member_rebound member_rebound_settled member_record member_requested member_start_failed member_started
-member_stopped member_suspended member_unbound member_waiting message_delivered message_read message_replied message_sent orca_call_settled
+member_stopped member_suspended member_unbound member_waiting merge_approval_withdrawn message_delivered message_read message_replied message_sent orca_call_settled
 override_cleared override_set owner_dependency_resolved parked pause_checkpoint pause_cleared pause_closed pause_requested
 pause_resume_finished pause_resumed pick plugin_error pr_question_asked question_answered question_reopened question_replied
 question_reply_refused question_unit_linked queued_given_up ready_deferred ready_unapproved refusal reload_ack replay_path_moved request
@@ -183,7 +183,7 @@ unit_builder_moved unit_dispatched unit_done unit_into_merged unit_pr unit_pr_bl
 verification_wait want wish wish_done wish_dropped wish_failed wish_given_up wish_reopened wish_seeded worker_stopped wt_parent_set`.split(/\s+/);
 
 test("every live kind and every FACTS key has a category other than other", () => {
-  expect(LIVE_KINDS.length).toBe(131);
+  expect(LIVE_KINDS.length).toBe(132);
   const unplaced = [...LIVE_KINDS, ...Object.keys(FACTS)].filter((k) => catOf(k) === OTHER);
   expect(unplaced).toEqual([]);
 });
