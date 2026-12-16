@@ -13,7 +13,7 @@
 // terminal in that worktree, and never by worktree id (agent_terminal would pick any of them).
 // studioReady() is the guard every typing path into the Studio must pass first.
 import { memberReady, type Ready } from "./member-ready.ts";
-import type { Row, Store } from "../core/store.ts";
+import { now as clock, type Row, type Store } from "../core/store.ts";
 import { existsSync } from "node:fs";
 import { dirname } from "node:path";
 import { effectiveRoster } from "../settings/roster.ts";
@@ -60,9 +60,24 @@ export const START_CARD_TITLE = "Studio not running";
 export const START_STUDIO = "Start Studio";
 export const START_LATER = "Not now";
 
-/** Is a start or a move of the project's Studio under way: a start, restart or backend wish open, or a studio-move
- *  claimed? In the middle of a move no Studio terminal is listed, so "no candidate" alone does not mean it is down. */
-export function studioMoving(store: Store, project: string): boolean {
+// How long a handle no listing has seen yet still counts as moving. The next successful listing adopts or releases it
+// (adoptStudio), within a tick; this bounds the case where none comes (listings that keep failing).
+export const UNLISTED_S = 600;
+
+/** Has a move recorded the Studio's new terminal that no listing has seen yet: the member holds a handle with no
+ *  observed_terminals row at all? A handle whose row is stamped gone_at is not this: that Studio is gone. */
+export function studioUnlisted(store: Store, project: string, at: number = clock()): boolean {
+  const proj = store.get("projects", { label: project }), wt = (proj?.studio_wt as string | null) || "";
+  const m = wt ? studioMember(store, project, wt) : null, handle = (m?.handle as string | null) || null;
+  if (!m || !handle || at - Number(m.updated_at ?? 0) >= UNLISTED_S) return false;
+  return !store.get("observed_terminals", { project, handle });
+}
+
+/** Is a start or a move of the project's Studio under way: a start, restart or backend wish open, a studio-move
+ *  claimed, or a move's new terminal not listed yet (studioUnlisted)? In the middle of a move no Studio terminal is
+ *  listed, so "no candidate" alone does not mean it is down. */
+export function studioMoving(store: Store, project: string, at: number = clock()): boolean {
+  if (studioUnlisted(store, project, at)) return true;
   for (const kind of [START_WANTED, RESTART_APPROVED, BACKEND_WANTED]) {
     const w = store.get("episodes", { project, subject: MOVE, kind });
     if (w && w.ended_at == null) return true;
@@ -88,7 +103,7 @@ export function boardStart(store: Store, project: string, at: number, from: { so
     store.fact("studio_start_refused", [], { project, squad: STUDIO_SQUAD, member: v.wt, payload: { why: "the Studio worktree is gone", path: studioFolder(v.wt) } });
     return "no worktree";
   }
-  if (studioMoving(store, project) || v.candidates.length > 0) return "already";
+  if (studioMoving(store, project, at) || v.candidates.length > 0) return "already";
   const episode = wantStudioStart(store, project, studioRosterPick(store, project, v.agent), at, "board");
   store.fact("studio_start_wanted", [], { project, squad: STUDIO_SQUAD, member: v.wt,
     payload: { source: from.source, ...(from.alert ? { alert: from.alert } : {}), episode, wt: v.wt } });
@@ -138,8 +153,9 @@ export function boardRestart(store: Store, project: string, at: number, mode: Re
     { project, squad: STUDIO_SQUAD, member: v?.wt ?? null, payload: { handle: w.handle, source } });
     return "upgraded";
   }
+  if (studioUnlisted(store, project, at)) return "busy";
   if (!v || !handle || v.member?.handle !== handle) return "not running";
-  if (studioMoving(store, project)) return "busy";
+  if (studioMoving(store, project, at)) return "busy";
   store.fact("studio_move_approved", [{ table: "episodes", key: { project, subject: MOVE, kind: RESTART_APPROVED },
     set: { episode_key: `board@${at}`, state: "approved", started_at: at, ended_at: null, result: JSON.stringify({ handle, mode, source }), source: "board", observed_at: at } }],
   { project, squad: STUDIO_SQUAD, member: v.wt, payload: { why: "restart", handle, mode, source } });
@@ -162,10 +178,10 @@ export function cancelRestart(store: Store, project: string, at: number): "cance
  *  never made. `unclear`: several terminals could be it. `others`: the terminals open in a down Studio's folder, named,
  *  for the question Start Studio asks first (one could be a Studio the loop does not recognise). */
 export type StudioLive = { state: "running" | "starting" | "down" | "no-folder" | "unclear"; others: string[] };
-export function studioLive(store: Store, project: string): StudioLive {
+export function studioLive(store: Store, project: string, at: number = clock()): StudioLive {
   const v = studioView(store, project);
   if (v && pickHandle(v)) return { state: "running", others: [] };
-  if (studioMoving(store, project)) return { state: "starting", others: [] };
+  if (studioMoving(store, project, at)) return { state: "starting", others: [] };
   if (v?.candidates.length) return { state: "unclear", others: [] };
   if (!v || !studioFolderThere(v.wt)) return { state: "no-folder", others: [] };
   return { state: "down", others: v.terms.map((t) => t.title || t.identity || t.handle) };
