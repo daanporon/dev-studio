@@ -808,8 +808,8 @@ export class LoopActuator implements Actuator {
 
   // side-loop-host U10: a member's worktree on side host `host`. The host clones the project first when it has no
   // clone (a host job: an existing clone of the same origin is adopted), then its provider makes the worktree from
-  // that clone's HEAD; main records `worktrees (host, <side path>)` (link/host-jobs.ts addWorktreeOn). Nothing nests
-  // it under a parent: the Lead's and Studio's folders are main's paths.
+  // origin's default branch as that host fetches it (a fresh start, startSpec); main records `worktrees (host, <side
+  // path>)` (link/host-jobs.ts addWorktreeOn). Nothing nests it under a parent: the Lead's and Studio's folders are main's paths.
   private async sideWorktree(store: Store, host: string, provider: string, repo: string, m: Member, project: string, squad: string, at: number): Promise<{ ok: true; path: string } | { ok: false; error: string }> {
     const o = await git(["-C", repo, "remote", "get-url", "origin"]);
     const url = o.code === 0 ? o.out.trim() : "";

@@ -53,6 +53,17 @@ flowchart LR
 
 Each role runs on its own configurable model — see [Models and accounts](#models-and-accounts).
 
+**Where a role's worktree starts.** Off Orca (tmux, herdr, orca-lite), each role gets a new worktree from
+the project's repo: Lead, Thinker, Builder, Tester, and the Studio's worktree from `ds up`. It starts at
+the newest commit of origin's default branch. The loop asks origin for the branch name, fetches that branch,
+and makes the worktree from it. A side host does the same in its own clone. The main checkout is never
+moved: its HEAD, branch and files stay as they are, and only its copy of the origin branch is updated. If
+origin cannot be reached, the worktree starts at the newest copy of the default branch the host already has.
+With no origin, or in a `local-only` project, it starts at the main checkout's HEAD. A branch that already
+exists with no commits of its own moves up to that base; one with its own commits stays as it is. A worktree
+that already exists is reused as it is. A Builder retrying a unit whose branch it pushed starts from that
+branch. The `worktree_created` event records the base each new worktree used and why.
+
 ## How a question finds its answer
 
 A stuck Builder or Tester asks the **Lead**, which decides who answers:

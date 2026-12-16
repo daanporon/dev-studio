@@ -19,8 +19,16 @@ import { dirname } from "node:path";
 import { effectiveRoster } from "../settings/roster.ts";
 import { backendInDoc } from "../../backend/registry.ts";
 import { projectRulesNote } from "../../lib/project-rules.ts";
+import { startsFresh } from "../settings/ship-mode.ts";
+import type { Spec } from "../io/worktrees.ts";
 
 export const STUDIO_SQUAD = "_studio";
+
+/** The worktree `ds up` makes for a project's Studio off Orca: like a squad role's, a fresh start at origin's default
+ *  branch (squad/host-requeue.ts startSpec), the checkout's HEAD for a local-only project. */
+export const studioSpec = (store: Store, project: string, repo: string, name: string): Spec =>
+  ({ repo, name, branch: name, base: "HEAD", ...(startsFresh(store, project, repo) ? { fresh: true } : {}), parent: null, project, squad: STUDIO_SQUAD, role: "studio" });
+
 // U264: the subject of a Studio move's episodes and cards (reconcilers/limits.ts, fulfil/studio.ts).
 export const MOVE = "studio.move";
 // studio-hung-agent-broken U2: the broken Studio's card (reconcilers/liveness.ts) and its answers. "Restart Studio"

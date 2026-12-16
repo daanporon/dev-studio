@@ -12,12 +12,13 @@
 //   lookups(store, members)        each Builder's old branch and its last pushed commit (ls-remote origin), read
 //                                  before anything is written; throws when origin cannot be read
 //   requeue(store, host, m, l, at) end one member, move its unit to the next attempt, wish its slot again
-//   startSpec(store, m)            the worktree name, branch and base a start uses (attempt 1: the plain name, HEAD)
+//   startSpec(store, m)            the worktree name, branch and base a start uses (attempt 1: the plain name, fresh)
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { Row, Store } from "../core/store.ts";
 import { wtName, type Member } from "../drivers/types.ts";
 import { git } from "../io/worktrees.ts";
+import { startsFresh } from "../settings/ship-mode.ts";
 import { journalPath } from "../pause/pause.ts";
 
 export type Lookup = { branch: string | null; sha: string | null };
@@ -121,17 +122,21 @@ function pick(o: Record<string, unknown>, keys: string[]): Record<string, unknow
   return Object.fromEntries(keys.filter((k) => o[k] != null).map((k) => [k, o[k]]));
 }
 
-export type StartSpec = { name: string; branch: string; base: string; fetch?: string };
+export type StartSpec = { name: string; branch: string; base: string; fetch?: string; fresh?: boolean };
 
 /** The worktree a member's start makes: a Builder whose unit is past attempt 1 gets `<name>-r<attempt>`, from the
- *  old branch as on origin (fetched first) when it was pushed, else from HEAD. Everyone else: the plain name, HEAD. */
+ *  old branch as on origin (fetched first) when it was pushed. Every other start is `fresh` (settings/ship-mode.ts
+ *  startsFresh): it starts at origin's default branch, read where the repo is (io/worktrees.ts freshBase), never at
+ *  the main checkout's HEAD, which nobody moves. */
 export function startSpec(store: Store, m: Member): StartSpec {
-  const name = wtName(m), plain = { name, branch: name, base: "HEAD" };
-  if (m.role !== "builder") return plain;
+  const name = wtName(m);
+  const fresh = (n: string): StartSpec =>
+    ({ name: n, branch: n, base: "HEAD", ...(startsFresh(store, m.project, repoOf(store, m.project, m.squad) || null) ? { fresh: true } : {}) });
+  if (m.role !== "builder") return fresh(name);
   const row = store.get("members", { id: m.id });
   const u = row ? unitOf(store, row) : null;
   const n = Number(u?.attempt ?? 1);
-  if (!u || !(n > 1)) return plain;
+  if (!u || !(n > 1)) return fresh(name);
   const next = `${name}-r${n}`, from = u.retry_from ? String(u.retry_from) : null;
-  return from ? { name: next, branch: next, base: `refs/remotes/origin/${from}`, fetch: from } : { name: next, branch: next, base: "HEAD" };
+  return from ? { name: next, branch: next, base: `refs/remotes/origin/${from}`, fetch: from } : fresh(next);
 }

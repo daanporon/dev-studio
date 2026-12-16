@@ -30,6 +30,7 @@ export type Spec = {
   path?: string | null;    // where it goes; else the provider's pathFor()
   host?: string;
   fetch?: string | null;   // side-loop-host U15: a branch fetched from origin into refs/remotes/origin/ before it is made
+  fresh?: boolean;         // a role's start: origin's default branch, read and fetched where the repo is (freshBase), replaces `base`
 };
 /** What the provider made, or found already made at the path (`adopted`). */
 export type Made = { path: string; branch: string; adopted: boolean; lease?: string | null; orca_id?: string | null };
@@ -62,6 +63,55 @@ export async function fetchBranch(repo: string, branch: string): Promise<void> {
   // fetched for the first start is still here, and that start's worktree already exists.
   if ((await git(["-C", repo, "rev-parse", "--verify", "-q", `refs/remotes/origin/${branch}`])).code === 0) return;
   throw new WorktreeError(`worktrees: fetching ${branch} from origin failed: ${(g.err || g.out).trim().slice(0, 300)}`);
+}
+
+/** The base a fresh start used, and why that one (recorded on its `worktree_created` event). */
+export type Based = { base: string; why: string };
+const BRANCH_OK = /^[A-Za-z0-9._/-]+$/;
+const msEnv = (k: string, d: number) => { const v = Number(process.env[k]); return Number.isFinite(v) && v > 0 ? v : d; };
+const hasRef = async (repo: string, ref: string) => (await git(["-C", repo, "rev-parse", "--verify", "-q", `${ref}^{commit}`], 30_000)).code === 0;
+
+async function localDefault(repo: string): Promise<string | null> {
+  const sym = await git(["-C", repo, "symbolic-ref", "-q", "refs/remotes/origin/HEAD"], 30_000);
+  const up = await git(["-C", repo, "rev-parse", "-q", "--symbolic-full-name", "HEAD@{upstream}"], 30_000);
+  const refs = [sym.code === 0 ? sym.out.trim() : "", up.code === 0 ? up.out.trim() : "", "refs/remotes/origin/main", "refs/remotes/origin/master"];
+  for (const ref of refs) if (ref.startsWith("refs/remotes/origin/") && ref !== "refs/remotes/origin/HEAD" && await hasRef(repo, ref)) return ref;
+  return null;
+}
+
+/** The base of a role's new worktree in `repo`: origin's default branch, named by origin itself (`ls-remote --symref`;
+ *  a local origin/HEAD can be unset or stale) and fetched into refs/remotes/origin/. The repo's checkout, its HEAD,
+ *  branch and files, is never touched. Origin unreachable: the newest copy of its default branch this host has.
+ *  No origin, or no copy: HEAD, as before. Never throws: a start never fails for the fetch. */
+export async function freshBase(repo: string): Promise<Based> {
+  if ((await git(["-C", repo, "remote", "get-url", "origin"], 30_000)).code !== 0) return { base: "HEAD", why: "no origin: the checkout's HEAD" };
+  const ls = await git(["-C", repo, "ls-remote", "--symref", "origin", "HEAD"], msEnv("DS_FRESH_LS_MS", 20_000));
+  const branch = ls.code === 0 ? /^ref: refs\/heads\/(\S+)\s+HEAD$/m.exec(ls.out)?.[1] ?? null : null;
+  let why = ls.code !== 0 ? `origin unreachable (${lastLine(ls)})` : "origin named no default branch";
+  if (branch && BRANCH_OK.test(branch) && !branch.startsWith("-") && !branch.includes("..")) {
+    const ref = `refs/remotes/origin/${branch}`;
+    const f = await git(["-C", repo, "fetch", "-q", "--no-tags", "origin", `+refs/heads/${branch}:${ref}`], msEnv("DS_FRESH_FETCH_MS", 90_000));
+    if (f.code === 0) return { base: ref, why: `origin's ${branch}, fetched` };
+    if (await hasRef(repo, ref)) return { base: ref, why: `fetching origin's ${branch} failed (${lastLine(f)}): this host's copy` };
+    why = `fetching origin's ${branch} failed (${lastLine(f)})`;
+  }
+  const have = await localDefault(repo);
+  return have ? { base: have, why: `${why}: this host's copy, ${have.slice(5)}` } : { base: "HEAD", why: `${why}, and this host has no copy of its default branch: the checkout's HEAD` };
+}
+
+/** The spec a start makes: a fresh one gets its base from freshBase (`based`), any other keeps its own. */
+export async function resolveSpec(spec: Spec): Promise<{ spec: Spec; based: Based | null }> {
+  if (!spec.fresh) return { spec, based: null };
+  const based = await freshBase(spec.repo);
+  return { spec: { ...spec, base: based.base }, based };
+}
+
+/** After a fresh start made a worktree anew (not adopted): fast-forward it to the fetched base, so a kept branch with
+ *  no commits of its own, or a pooled slot cut from an old local branch, starts at the base too. A refusal (its own
+ *  commits, a conflict) leaves it as made. The repo's hooks do not run: a post-merge hook often installs packages. */
+export async function catchUp(path: string, based: Based | null): Promise<void> {
+  if (!based || based.base === "HEAD") return;
+  await git(["-C", path, "-c", "core.hooksPath=/dev/null", "merge", "--ff-only", "-q", based.base], 120_000);
 }
 
 const HOST = "local";
@@ -125,8 +175,11 @@ export async function createWorktree(s: Store, providerName: string, spec: Spec,
   spec = { ...spec, repo };
   if (spec.fetch) await fetchBranch(repo, spec.fetch);
   const fixed = p.pathFor(spec);
-  if (fixed == null) return createPicked(s, p, spec, at);
-  const path = canon(spec.path || fixed);
+  const path = fixed == null ? null : canon(spec.path || fixed);
+  const standing = path != null && liveRow(rowAt(s, path)) != null && existsSync(path);
+  let based: Based | null = null;
+  if (!standing) ({ spec, based } = await resolveSpec(spec));
+  if (path == null) return createPicked(s, p, spec, at, based);
   const had = rowAt(s, path);
   if (had && had.gone_at == null) {
     if (had.provider !== p.name) throw new WorktreeError(`worktrees: ${path} is recorded for provider '${had.provider}', not '${p.name}'`);
@@ -145,10 +198,13 @@ export async function createWorktree(s: Store, providerName: string, spec: Spec,
     }
     throw e;
   }
-  return recordMade(s, p, path, fields, live, made, at);
+  if (!made.adopted) await catchUp(path, based);
+  return recordMade(s, p, path, fields, live, made, at, based);
 }
 
 const liveRow = (r: Row | null): Row | null => (r && r.gone_at == null ? r : null);
+/** The base a fresh start of a new worktree used, for its `worktree_created` event (none on an adopt). */
+export const basedFields = (made: { adopted: boolean }, based: Based | null) => (based && !made.adopted ? { base: based.base, base_why: based.why } : {});
 
 // The row's fields for a spec; a field the spec leaves out keeps what the live row already records.
 function fieldsFor(spec: Spec, p: Provider, live: Row | null) {
@@ -158,25 +214,26 @@ function fieldsFor(spec: Spec, p: Provider, live: Row | null) {
 }
 
 // What the provider made, on the row at `path` (one `worktree_created` unless an adopt changed nothing).
-function recordMade(s: Store, p: Provider, path: string, fields: ReturnType<typeof fieldsFor>, live: Row | null, made: Made, at: number): { row: Row; adopted: boolean } {
+function recordMade(s: Store, p: Provider, path: string, fields: ReturnType<typeof fieldsFor>, live: Row | null, made: Made, at: number, based: Based | null): { row: Row; adopted: boolean } {
   const set = { ...fields, branch: made.branch, lease: made.lease ?? null, orca_id: made.orca_id ?? null };
   const changed = !live || !made.adopted || Object.entries(set).some(([k, v]) => (live[k] ?? null) !== v);
   if (changed) {
     s.fact("worktree_created", [{ table: "worktrees", key: { host: HOST, path }, set: live ? set : { ...set, created_at: at } }],
-      { ...ctx(fields), payload: { path, provider: p.name, branch: made.branch, adopted: made.adopted, ...(fields.parent_path ? { parent: fields.parent_path } : {}) } });
+      { ...ctx(fields), payload: { path, provider: p.name, branch: made.branch, adopted: made.adopted, ...(fields.parent_path ? { parent: fields.parent_path } : {}), ...basedFields(made, based) } });
   }
   return { row: rowAt(s, path) as Row, adopted: made.adopted };
 }
 
 // A provider that picks the folder (see the header): it runs first, and the row is written at the path it
 // gave. A live row of the same name and repo on another branch is refused before it runs.
-async function createPicked(s: Store, p: Provider, spec: Spec, at: number): Promise<{ row: Row; adopted: boolean }> {
+async function createPicked(s: Store, p: Provider, spec: Spec, at: number, based: Based | null): Promise<{ row: Row; adopted: boolean }> {
   const same = s.db.query("SELECT * FROM worktrees WHERE host = ? AND provider = ? AND repo = ? AND name = ? AND gone_at IS NULL ORDER BY created_at DESC")
     .all(HOST, p.name, spec.repo, spec.name) as Row[];
   const other = same.find((r) => r.branch && r.branch !== spec.branch);
   if (other) throw new WorktreeError(`worktrees: '${spec.name}' is recorded at ${other.path} on branch '${other.branch}', not '${spec.branch}'`);
   const made = await p.create(spec, null);
   const path = canon(made.path);
+  if (!made.adopted) await catchUp(path, based);
   let live = liveRow(rowAt(s, path));
   if (live && live.provider !== p.name) throw new WorktreeError(`worktrees: ${p.name} gave ${path}, which is recorded for provider '${live.provider}'`);
   // A reused folder whose row still names another worktree (a lease returned outside the loop, no list
@@ -191,7 +248,7 @@ async function createPicked(s: Store, p: Provider, spec: Spec, at: number): Prom
     s.fact("worktree_gone", [{ table: "worktrees", key: { host: HOST, path: r.path }, set: { gone_at: at } }],
       { ...ctx(r), payload: { path: String(r.path), provider: p.name, why: `'${spec.name}' is now at ${path}` } });
   }
-  return recordMade(s, p, path, fieldsFor(spec, p, live), live, made, at);
+  return recordMade(s, p, path, fieldsFor(spec, p, live), live, made, at, based);
 }
 
 /** Remove the worktree at `path` through the provider that made it; its branch is kept unless
