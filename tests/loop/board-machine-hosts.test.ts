@@ -192,7 +192,7 @@ test("two hosts: opening one leaves the other closed, the choice survives a relo
     expect(sections(first.root)).toEqual(["main", "alpha"]);
     const cards = [...first.root.querySelectorAll("#machine .ucard")];
     expect(cards.length).toBe(2);
-    expect(cards.filter((c) => c.closest("details.mfold"))).toEqual([]);
+    expect(cards.filter((c) => c.closest("details.mfold")).length).toBe(0);
     (folds(first.root)[1].querySelector("summary") as HTMLElement).click();
     await until(() => first.window.localStorage.getItem("b:machine-host:alpha") === "true");
     expect(folds(first.root).map((d) => d.open)).toEqual([false, true]);
