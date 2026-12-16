@@ -71,11 +71,18 @@ test("Settings → MCP shows both rows with the right flags, and Remove files th
     expect(doc.querySelector("#settings .pane-scope")!.textContent).toBe("This host: every project");
     expect(doc.querySelector("#settings .pane-intro")!.textContent).toContain("acts as you");
     expect(doc.querySelector(".mcp-pane .pane-empty")).toBeNull();
-    expect(rows[0].textContent).toContain("full");
-    expect(rows[0].textContent).toContain("last used");
-    expect(rows[1].textContent).toContain("read-only");
+    expect(rows[0].querySelector(".bdg").textContent).toBe("can read and act as you");
+    expect(rows[0].textContent).toContain("last used 2 minutes ago");
+    expect(rows[0].querySelector(".lu").getAttribute("title")).toBe(new Date((now - 120) * 1000).toLocaleString());
+    expect(rows[0].querySelector(".lu-full").textContent).toContain(new Date((now - 120) * 1000).toLocaleString());
+    expect(rows[1].querySelector(".bdg").textContent).toBe("can read only");
     expect(rows[1].textContent).toContain("never used");
-    expect(doc.querySelector(".join-cmd")!.textContent).toContain("ds mcp client add");
+    const cmd = doc.querySelector(".mcp-add .cmd-box code")!.textContent!;
+    expect(cmd).toContain("ds mcp client add");
+    expect(cmd).not.toContain("--read-only");
+    expect(doc.querySelector(".mcp-add .cmd-box button")!.getAttribute("aria-label")).toBe("Copy the add command");
+    expect(doc.querySelector(".mcp-add")!.textContent).toContain("Replace <name>");
+    expect(doc.querySelector(".mcp-add")!.textContent).toContain("Add --read-only");
     expect(button("Add")).toBeUndefined();
     w.confirm = () => true;
     await click(rows[1].querySelector(".mcp-remove"));
@@ -94,7 +101,7 @@ test("Settings → MCP with no client shows an empty state that says how to add 
     const state = await until(() => doc.querySelector(".mcp-pane .pane-empty") as any);
     expect(state.querySelector(".pane-empty-what")!.textContent).toBe("No MCP client yet.");
     expect(state.querySelector(".pane-empty-how")!.textContent).toContain("act for you");
-    expect(doc.querySelector(".join-cmd")!.textContent).toBe("ds mcp client add <name>");
+    expect(doc.querySelector(".mcp-add .cmd-box code")!.textContent).toBe("ds mcp client add <name>");
     expect(r.errors).toEqual([]);
   } finally { await r.window.happyDOM.close(); }
 });

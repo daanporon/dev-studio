@@ -413,8 +413,10 @@ A fail prints its fix and a closing line (`joined, but work will fail here until
 answer in 45 s (`DS_JOIN_DOCTOR_WAIT_S`, `DS_UP_DOCTOR_WAIT_S`) prints `doctor: the host check has not answered yet (normal while the loop starts); run ds doctor in a minute`. The exit code
 does not change. `--no-doctor` skips the step.
 
-The board shows the result in **Settings › Doctor** (`#settings/doctor`): each host's `FAIL` and `WARN` lines, their fixes, and
-a **problems only** / **all N checks** switch per host to list the passes too. It shows the newest stored result per host, with its own age (`just now`, `12 min ago`, `(old)`
+The board shows the result in **Settings › Doctor** (`#settings/doctor`), one card per host: its result (pass, warn or fail) and
+age at the top, then each `FAIL` and `WARN` line with its fix under it, and a **problems only** / **all N checks** switch to list the
+passes too. A fix's command sits in a box with a copy button, and times show in your own time zone (the terminal's `ds doctor` prints
+UTC). It shows the newest stored result per host, with its own age (`just now`, `12 min ago`, `(old)`
 after a day); the board never runs a check when it loads or polls. While a host has a `FAIL`, the header's **Settings** button
 carries a red dot (amber for `WARN` only or a result older than a day) and its tooltip names the checks. A click opens Settings on
 General, where the **Doctor** menu entry carries the same dot. **Check now** at the top of the tab files the same request
@@ -1013,8 +1015,8 @@ clears it.
 | Pins | The role and project pins in force, each with **Clear** |
 | Accounts | Add, switch off or move a login ([Accounts](#accounts)) |
 | Hosts | Main and each side host with its state, **Drain**, **Remove**, and **Settings**, which opens its keys in the Host tabs ([Join a side host](#join-a-side-host)) |
-| Doctor | The last stored result of each host's checks, and **Show screen figures** |
-| MCP | The MCP clients allowed in, read-only or full, when each was last used, and **Remove**. Add one from a terminal ([Connect an MCP client](#connect-an-mcp-client)) |
+| Doctor | A card per host with the last stored result of its checks, and a **Show screen figures** link at the bottom |
+| MCP | The MCP clients allowed in, what each may do, how long ago it was used, and **Remove**. The add command has a copy button; run it in a terminal ([Connect an MCP client](#connect-an-mcp-client)) |
 | Danger zone | Remove the project ([Remove a project](#remove-a-project)) |
 
 **Export** and **Import** in the menu copy settings between projects. Every setting is described in
