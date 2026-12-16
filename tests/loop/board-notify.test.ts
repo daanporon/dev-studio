@@ -96,6 +96,7 @@ test("only Silent asks the browser for a notification with no sound", () => {
 });
 test("the switch lives on the Notifications page with Off, Silent and On, and General no longer holds it", () => {
   expect(page).toContain('group === "Notifications" && html`<${NotifyRow} notify=${notify} />');
+  for (const [name, id] of [["NotifyRow", "set-notify"], ["OrcaSoundLine", "set-orca-sound"]]) expect(fn(name)).toContain(`class="srow" id="${id}"`);
   expect(page).not.toContain('</div><${NotifyRow} notify=${notify} />');
   expect(page).toContain('nstateRef.current === "silent"');
   expect(page).toContain('lstore.get("b:notify-off", false)'); // an existing Off stays Off
