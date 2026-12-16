@@ -1655,8 +1655,8 @@ if (mine("402/terminal-home-screen")) {
   await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top: 47, bottom: 34 } });
   for (const [re, file, type] of TERM_ROUTES) await p.route((u: URL) => u.hostname === "unpkg.com" && re.test(u.pathname), (r: any) => r.fulfill({ status: 200, contentType: type, body: readFileSync(file) }));
   await p.route("**/api/terminal/status", (r: any) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ on: true, access: { ok: true, reason: "" }, session: true }) }));
-  await p.addInitScript(() => { (window as any).__kb(innerHeight - 62); });
   await p.goto(url! + "terminal", { waitUntil: "networkidle" }); await p.waitForTimeout(800);
+  await p.evaluate(() => (window as any).__kb(innerHeight - 62));
   const read = async () => {
     await p.waitForTimeout(500);
     return p.evaluate(() => {
