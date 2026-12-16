@@ -1,5 +1,5 @@
-// chat-view.ts — how the board's chat shows a member's turns (board-chat U8, KTD5). The loop's turns
-// (bin/loop/chat/turns.ts) stay as they are; GET /api/chat passes them through chatView, which only adds marks:
+// chat-view.ts — marks a member's chat turns for the board: a start brief, a machine line's name, a cut (board-chat U8).
+// The loop's turns (bin/loop/chat/turns.ts) stay as they are (KTD5); GET /api/chat passes them through chatView:
 //   start  a user turn that opens with a role's start brief (Orca's dispatch, or a brief dev-studio types): the
 //          chat folds it to one line, "Started with a brief", and never shows it as something the operator said
 //   label  a machine line (a loop poke, a reminder, a background task): the short name of its one-line row
