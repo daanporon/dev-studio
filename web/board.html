@@ -1201,6 +1201,8 @@ textarea.pf-in.start-text{line-height:1.45;resize:none;overflow-y:auto;max-heigh
 .chat-peek{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chat-fold .chat-at{flex:none}
 .chat-fold .chat-at::before{content:"· "}
+.chat-fold .chat-ftime{flex:none;white-space:nowrap}
+.chat-team .chat-fkind{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}   /* a long receiver name gives way, so the time stays on the line */
 .chat-fold:hover .chat-fkind,.chat-fold[aria-expanded=true] .chat-fkind{color:var(--fg)}
 .chat-fold:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .chat-fbody{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;font:13px/1.55 var(--sans);color:var(--fg);background:var(--panel2);border-radius:6px;padding:8px 10px}   /* prose to read, not code: the board's sans */
@@ -5090,8 +5092,6 @@ function ChatFold({ t, time, hold }) {
 // The Team tab: the mail between the squad's agents, each mail once, as a bubble in the sender's colour with its robot, awake and still.
 // Closed it is one button; open, only the top line is, so the body below can be selected. Mail from the loop is a folded line.
 const mailWho = (x, squad) => {
-  const u = x.role === "builder" && !x.squad && ((squad && squad.units) || []).find((v) => v.slug === x.suffix);
-  if (u) return chatTabLabel(squad, { role: "builder", label: "builder-" + x.suffix }, []);
   const n = /^u(\d+)/i.exec(x.suffix);
   return x.role.charAt(0).toUpperCase() + x.role.slice(1) + (n ? " U" + n[1] : x.suffix ? " " + x.suffix : "") + (x.squad ? " · " + x.squad : "");
 };
@@ -5213,7 +5213,10 @@ const chatTabLabel = (s, m, members) => {
     const num = unitNum(u);
     let t = unitTitle(u).replace(LEAD_TAGS, "");
     if (num && t.toLowerCase().startsWith(num.toLowerCase())) t = t.slice(num.length).replace(/^[\s:.·—–-]+/, "");
-    return [num, ...t.split(/\s+/).filter(Boolean).slice(0, 2)].filter(Boolean).join(" ");
+    const own = "`" + u.slug + "`";
+    if (t.startsWith(own)) t = t.slice(own.length).replace(/^[\s:.·—–-]+/, "");
+    const words = t.replace(/`/g, "").split(/\s+/).filter(Boolean).slice(0, 2);
+    return [num, ...words].filter(Boolean).join(" ") || u.slug;
   }
   if (["lead", "thinker", "tester"].includes(m.role) && members.filter((x) => x.role === m.role).length === 1) return m.role;
   return m.label.length > 14 ? m.label.slice(0, 13) + "…" : m.label;
@@ -6064,7 +6067,7 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   const term = termPick && termFits && !ov;
   const panel = view && panelOn && !!squad && !ov && !term;
   const termPanel = term && termPanelOn;
-  const tabbed = !term && (multi || (view && !!squad));   // the full-screen squad view always has its tabs: Overview comes first
+  const tabbed = !term && (multi || (view && !!squad) || (teamPick && topic !== "_studio"));   // the full-screen squad view always has its tabs: Overview comes first; an open Team keeps them when the crew drops to one
   const teamTab = tabbed && topic !== "_studio", team = teamPick && teamTab && !ov;
   const chatBody = !ov && !term && !team;            // the log, the dock and the composer
   termOn.current = term;
@@ -6147,12 +6150,12 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
       ${view && html`<div class="chat-sizer" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Squad list width" aria-valuenow=${sideW} aria-valuemin="160" aria-valuemax="400" title="Drag to resize; double-click to reset"
         onPointerDown=${sideDown} onPointerMove=${sideMove} onPointerUp=${sideUp} onPointerCancel=${sideUp} onLostPointerCapture=${sideUp} onKeyDown=${sideKey} onDoubleClick=${() => resizeSide(240)}></div>`}
       ${tabbed && html`<div class="chat-tabs" role="tablist" aria-label="Members of this squad" ref=${tabs} onKeyDown=${tabKey}>${view && squad && html`<button key="ov" type="button" id="chat-tab-ov" class=${"chat-tab" + (ov ? " on" : "")} role="tab"
-        aria-selected=${ov ? "true" : "false"} tabindex=${ov ? 0 : -1} title="Overview" onClick=${() => { setMenu(false); setTeam(false); setOv(true); }}><span class="chat-swlabel">Overview</span></button>`}${members.map((m, i) => { const on = !ov && !team && m.wt === shown.wt; return html`<button key=${m.wt} id=${tabId(i)} class=${"chat-tab" + (on ? " on" : "")} role="tab"
+        aria-selected=${ov ? "true" : "false"} tabindex=${ov ? 0 : -1} title="Overview" onClick=${() => { setMenu(false); setTeam(false); setOv(true); }}><span class="chat-swlabel">Overview</span></button>`}${teamTab && html`<button key="team" type="button" id="chat-tab-team" class=${"chat-tab" + (team ? " on" : "")} role="tab"
+        aria-selected=${team ? "true" : "false"} tabindex=${team ? 0 : -1} title="Mail between the agents" onClick=${() => { setMenu(false); setOv(false); setTeam(true); }}><span class="chat-swlabel">Team</span></button>`}${members.map((m, i) => { const on = !ov && !team && m.wt === shown.wt; return html`<button key=${m.wt} id=${tabId(i)} class=${"chat-tab" + (on ? " on" : "")} role="tab"
         aria-selected=${on ? "true" : "false"} tabindex=${on ? 0 : -1} title=${m.label} aria-label=${chatTabAria(squad, m, members, !on && chatNewReply(project, m))}
-        onClick=${() => switchTo(m)}>${chatTabMember(squad, m) && robotView(squad, chatTabMember(squad, m), on && reading)}<span class="chat-swlabel">${chatTabLabel(squad, m, members)}</span>${ask(m)}${!on && dot(m)}</button>`; })}${teamTab && html`<button key="team" type="button" id="chat-tab-team" class=${"chat-tab" + (team ? " on" : "")} role="tab"
-        aria-selected=${team ? "true" : "false"} tabindex=${team ? 0 : -1} title="Mail between the agents" onClick=${() => { setMenu(false); setOv(false); setTeam(true); }}><span class="chat-swlabel">Team</span></button>`}</div>`}
-      ${team && html`<${ChatTeam} key=${project + "/" + topic} project=${project} topic=${topic} squad=${squad} />`}
-      ${ov && html`<${ChatOverview} key=${project + "/" + topic} s=${squad} flow=${board.flow} projects=${board.projects} toast=${toast} onUnit=${openUnit} onMember=${(m) => switchTo(members.find((x) => x.wt === m.wt) || { wt: m.wt, label: m.label })} onLift=${onLift} onLeave=${onClose}
+        onClick=${() => switchTo(m)}>${chatTabMember(squad, m) && robotView(squad, chatTabMember(squad, m), on && reading)}<span class="chat-swlabel">${chatTabLabel(squad, m, members)}</span>${ask(m)}${!on && dot(m)}</button>`; })}</div>`}
+      ${team && html`<${ChatTeam} key=${"team:" + project + "/" + topic} project=${project} topic=${topic} squad=${squad} />`}
+      ${ov && html`<${ChatOverview} key=${"ov:" + project + "/" + topic} s=${squad} flow=${board.flow} projects=${board.projects} toast=${toast} onUnit=${openUnit} onMember=${(m) => switchTo(members.find((x) => x.wt === m.wt) || { wt: m.wt, label: m.label })} onLift=${onLift} onLeave=${onClose}
         detail=${{ onStartProposal: (p) => onStartProposal(squad, p), onPlan, setAsk, askKeys, prerequisites: board.prerequisites, openChat, studio: board.studio }} />`}
       ${term && html`<iframe class="chat-term" src="terminal" title="Terminal" ref=${frame} onLoad=${() => { focusFrame(); if (window.dsTermChanged) window.dsTermChanged(); }}></iframe>`}
       ${chatBody && html`<div class="chat-wrap" role=${tabbed ? "tabpanel" : undefined} aria-labelledby=${tabbed ? tabId(shownAt) : undefined}><div class="chat-log" ref=${log} onScroll=${onScroll} role="log" aria-live="polite">${showScreen
