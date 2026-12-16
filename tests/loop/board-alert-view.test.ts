@@ -31,6 +31,7 @@ test("a text with no list leads with its first sentence and keeps the whole text
   const text = "Orca 1.2.3 stopped answering at 10:00. Restart it on the host.";
   expect(alertView(text, "Orca is down")).toEqual({ lead: "Orca 1.2.3 stopped answering at 10:00.", items: [], rest: text });
   expect(alertView("Needs you: 1 removable.\nPress Remove", "Host tidy: fixture").lead).toBe("Needs you: 1 removable.");
+  expect(alertView("Biggest consumers: 1. Docker build cache: 500 GB.", "Disk low").lead).toBe("Biggest consumers: 1. Docker build cache: 500 GB.");
   expect(alertView("Orca is down", "Orca is down")).toEqual({ lead: "", items: [], rest: "" });
 });
 

@@ -3,8 +3,8 @@
 export type AlertView = { lead: string; items: string[]; rest: string };
 
 const ADVICE = " What to do: ";
-// A sentence ends at . ! ? before a new one, or at a line end.
-const FIRST_SENTENCE = /^[\s\S]*?(?:[.!?](?=\s+["'`(]?[A-Z0-9]|\s*$)|(?=\n)|$)/;
+// A sentence ends at . ! ? before a new one, or at a line end. A list number ("things: 1. x") ends none.
+const FIRST_SENTENCE = /^[\s\S]*?(?:(?<!(?:^|[:;] )\d{1,2})[.!?](?=\s+["'`(]?[A-Z0-9]|\s*$)|(?=\n)|$)/;
 const firstSentence = (s: string) => (s.match(FIRST_SENTENCE)?.[0] ?? s).trim();
 
 // "1. a; 2. b" → ["a", "b"]. Split only at the next number in order, so a "; " inside a name stays.
