@@ -126,6 +126,14 @@ describe("a GitHub release is judged again", () => {
     expect(withdrawals(s)).toEqual([{ pr: 7, head: "h1", by: "alice", verdict: "CHANGES_REQUESTED" }]);
   });
 
+  test("a COMMENTED review after the changes request (a thread reply) leaves it withdrawn", async () => {
+    const { s, tick } = await approvedBy();
+    pr(s, "h1", [ok("alice"), changes("alice"), { state: "COMMENTED", login: "alice", oid: "h1" }], T + 60);
+    expect(mergesU1(await tick(T + 60))).toEqual([]);
+    expect(release(s)?.state).toBe("withdrawn");
+    expect(withdrawals(s)).toEqual([{ pr: 7, head: "h1", by: "alice", verdict: "CHANGES_REQUESTED" }]);
+  });
+
   test("a dismissed approval withdraws it, and two more ticks write no second event", async () => {
     const { s, tick } = await approvedBy();
     pr(s, "h1", [dismissed("alice")], T + 60);
@@ -158,7 +166,8 @@ describe("a GitHub release is judged again", () => {
   test("a board release is never judged again: a reviewer's changes request leaves it standing", () => {
     const s = squad();
     recordRelease(s, "fx", "lc", "u1", "h1", "operator", "board", T);
-    pr(s, "h1", [ok("alice"), changes("alice")], T + 60);
+    // A review under the release's own name, so only the board/github distinction keeps it.
+    pr(s, "h1", [changes("operator")], T + 60);
     expect(releaseOf(s, "fx", "lc", "u1", prRow(s), T + 60)).toMatchObject({ head: "h1", by: "operator", how: "board" });
     expect(release(s)?.state).toBe("released");
     expect(withdrawals(s)).toEqual([]);
