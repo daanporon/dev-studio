@@ -32,7 +32,7 @@ import { onSide } from "../squad/backend.ts";
 import { openMove } from "../squad/move.ts";
 import { existsSync } from "node:fs";
 import { reconcile } from "../capacity/picks.ts";
-import { crashCapped, lastStart, lock, startEpisode, view, type View } from "../squad/member-state.ts";
+import { rebroke, crashCapped, lastStart, lock, startEpisode, view, type View } from "../squad/member-state.ts";
 import { effective, memberKey, intents, quote, type Target } from "../pause/pause.ts";
 import { resumeGate } from "../reconcilers/pause-resume.ts";
 import { knob, limit, operatorWait, quietSince, stepOpen, turnEnded } from "../reconcilers/liveness.ts";
@@ -45,7 +45,6 @@ import { driftCleared, removeRetry, stopRetry, type RemoveRetry } from "../squad
 import { wake } from "../pause/wake.ts";
 import { ask as askCheckpoint, owed, pendingWhy, sweep as sweepCheckpoints } from "../pause/stop-checkpoint.ts";
 import { seed } from "../db/seed.ts";
-import { STANDING } from "../drivers/types.ts";
 import { onContract } from "../squad/backend.ts";
 import { hostUnreachable } from "../squad/host-reach.ts";
 
@@ -139,25 +138,6 @@ const ACTED = ["start", undefined];
 // A wish not acted yet that names another agent or model than the member runs on: written while its
 // start was out (that call keeps what it first asked for), it is owed once the start settles.
 const pinsOther = (m: Row, w: Row) => (!!w.model && w.model !== m.model) || (!!w.agent && w.agent !== m.agent);
-
-// A restart of this member (not its first start) the loop made, within REBREAK_MIN, and it is gone
-// again: the old liveness rule "broke again within REBREAK_MIN of a restart; auto-restart stopped".
-// A wish or a --restart written since lifts it, and so does a stop the loop itself made since the restart
-// (U288: phase switch, hung, rss, model switch; its `member_stopped` event): a planned stop is followed
-// by a planned start, not read as a crash.
-function loopStopped(store: Store, m: Row, since: number): boolean {
-  return !!store.db.query(`SELECT 1 FROM events WHERE kind = 'member_stopped' AND project = ? AND at >= ?
-    AND json_extract(payload, '$.id') = ? LIMIT 1`).get(String(m.project), since, Number(m.id));
-}
-
-export function rebroke(store: Store, m: Row, now: number): boolean {
-  if (STANDING.has(String(m.role))) return false;
-  const r = store.get("episodes", { project: m.project, subject: `member:${m.id}`, kind: "restarted" });
-  const at = Number(r?.started_at ?? 0);
-  if (at && loopStopped(store, m, at)) return false;
-  return !!at && now - at < knob(store, String(m.project), "REBREAK_MIN", 30) * 60
-    && !(Number(m.restart_at ?? 0) > at) && !(Number(m.want_at ?? 0) > at && m.want_by !== "seed");
-}
 
 // How long this member's reality has read unknown: the `presence_unknown` episode, opened and
 // closed here.
