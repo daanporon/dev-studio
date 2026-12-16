@@ -12,6 +12,9 @@ setDefaultTimeout(30_000);
 const ownToken = !process.env.DS_TOKEN_DIR;
 if (ownToken) process.env.DS_TOKEN_DIR = join(tmpdir(), `ds-token-dir-${process.pid}`);
 const tokenDir = process.env.DS_TOKEN_DIR as string;
+// A test's loop never moves a real process into a memory scope (bin/loop/observers/agent-mem.ts): a test that
+// marks its own pid as an agent would otherwise be moved. Its own test passes `enabled` and a fake systemd.
+process.env.DS_AGENT_MEM ??= "off";
 // U284: every test file's temp dirs (tests/loop/temp-roots.ts) are removed after each test, whichever file made them.
 import { installTempRootsHook } from "./temp-roots.ts";
 installTempRootsHook();

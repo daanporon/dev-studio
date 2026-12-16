@@ -121,6 +121,23 @@ starts one the way `bin/loop/fulfil/board.ts` starts the board:
 - The unit does not inherit the caller's environment: `env` is the server's whole environment. The
   default is the caller's, without `ORCA_*`.
 
+### Each agent has a memory limit of its own
+
+An agent does not stay in its server's unit. On a Linux host with systemd the loop's `agent-mem`
+observer (`bin/loop/observers/agent-mem.ts`) puts each local agent, within two machine scans of its
+start, in a systemd scope of its own with `MemoryMax` from the host setting `agent_mem_max_gb`
+(default 48 GB, `docs/settings.md`). When a test or build in one agent runs away, the kernel kills
+inside that scope, usually the biggest process, and the agent, the other agents and the server live on.
+
+- An agent alone in an Orca terminal's scope (`orca_pty_*.scope`) keeps that scope; the limit is
+  set on it in place.
+- An agent in a server's unit (herdr, tmux, an Orca scope it shares with another agent) moves with its
+  descendants to `ds-agent-<project>-<member>-<pid>.scope`, with `BindsTo=` and `After=` the unit it
+  left: stopping or restarting the server still stops its agents, and none is left behind.
+- A scope holding more than one agent never gets a limit. A backend that starts agents must not
+  rely on an agent's process staying in the server's cgroup.
+- Without systemd, and on macOS, agents stay where they start and nothing errors.
+
 ### Conformance
 
 `tests/loop/backend-conformance.ts` is the suite every v2 backend must pass. An adapter's test registers

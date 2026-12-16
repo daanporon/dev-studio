@@ -149,6 +149,18 @@ done
 H set local restart_rss_gb - >/dev/null
 eq "restart_rss_gb back to off" "$(ds_limit proj restart_rss_gb)" -
 H rm local restart_rss_gb >/dev/null
+# --- agent memory limit: agent_mem_max_gb, 48 by default, a positive number of GB or - (off); a host key ------------
+eq "agent_mem_max_gb default" "$(ds_limit proj agent_mem_max_gb)" 48
+if "$L" set proj agent_mem_max_gb 6 >/dev/null 2>&1; then fail=$((fail+1)); echo "  FAIL: limits set took agent_mem_max_gb" >&2; else pass=$((pass+1)); fi
+H set local agent_mem_max_gb 1.5 >/dev/null
+eq "agent_mem_max_gb host override" "$(ds_limit other agent_mem_max_gb)" 1.5
+for bad in 0 -1 lots 1.2.3; do
+  if H set local agent_mem_max_gb "$bad" >/dev/null 2>&1; then fail=$((fail+1)); echo "  FAIL: agent_mem_max_gb '$bad' accepted" >&2; else pass=$((pass+1)); fi
+done
+H set local agent_mem_max_gb - >/dev/null
+eq "agent_mem_max_gb off" "$(ds_limit proj agent_mem_max_gb)" -
+H rm local agent_mem_max_gb >/dev/null
+eq "agent_mem_max_gb back to the default" "$(ds_limit proj agent_mem_max_gb)" 48
 "$L" rm proj max_builders >/dev/null
 eq "skip lenses default" "$(ds_limit proj review_skip_lenses)" -
 "$L" set proj review_skip_lenses security,learnings,performance >/dev/null
