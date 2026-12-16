@@ -5,6 +5,7 @@ import { afterAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { FX_NOW, flowFixture } from "./flow-fixture.ts";
+import { mount, until } from "./board-mount";
 
 const page = readFileSync(join(import.meta.dir, "../../web/board.html"), "utf8");
 const a = page.indexOf("// ---- Flow section (U2)"), b = page.indexOf("// The users of one account", a);
@@ -431,7 +432,7 @@ test("U6-6. not ready is closed by default, opens into two labelled groups, writ
 
 test("U6-7. header count is the total; the line under it reads next up and not ready, leaving out a 0", () => {
   const { view } = rq(mixed());
-  expect(nodes(view).find((n) => String(n.values[0]).startsWith("flow-col") && n.values.includes("flow-col-queued")).values.includes(8)).toBe(true);
+  expect(text(col(view, "queued"))).toMatch(/Queued\s*(<span>)?8</);
   expect(text(col(view, "queued"))).toContain("5 next up · 3 not ready");
   const none = rq(qcards(5, true));
   expect(text(col(none.view, "queued"))).toContain("5 next up"); expect(text(col(none.view, "queued"))).not.toContain("not ready");
@@ -541,4 +542,98 @@ test("chart tap: a past bar sets the header, a second tap restores today, the 8/
   expect(head(draw())).toBe(today);
   expect(selected(draw())).toBe(0);
   expect(store.writes).toEqual([["b:flow:days", 30]]);
+});
+
+// ---- Empty columns are strips, on the real page.
+const fc = (slug: string, stage: string, over: any = {}) => ({ project: "fixture", squad: "alpha", slug, key: "fixture/alpha/" + slug, stage, group: null,
+  note: null, queue_pos: null, pr: null, in_stage_s: 60, stuck: false, slow: false, needs_you: false, ...over });
+const EMPTY_STAGES = ["pr_open", "needs_you", "merged"];
+// Three filled stages and three empty ones; `beta` has only a Building card, so its filter empties Queued.
+const stripBoard = () => ({ ...JSON.parse(readFileSync(join(import.meta.dir, "../fixtures/board-empty.json"), "utf8")), flow: {
+  cards: [fc("q1", "queued", { queue_pos: 1, group: "waiting for a slot", note: "normal 4/4, light 2/2" }),
+    fc("q2", "queued", { queue_pos: 2, group: "waiting for a slot", note: "normal 4/4, light 2/2 (next: unlocks 3)" }),
+    fc("b1", "building", { squad: "beta", key: "fixture/beta/b1" }), fc("m1", "merging")],
+  merged: [], brake: null, typical_s: {}, per_day: [], squads: {},
+  counts: { queued: 2, building: 1, pr_open: 0, merging: 1, stuck: 0, needs_you: 0, merged_today: 0, open_prs: 0 } } });
+async function strips(b: any = stripBoard(), stored: Record<string, string> = {}) {
+  const r = await mount(b, false, {}, (w) => Object.entries(stored).forEach(([k, v]) => w.localStorage.setItem(k, v)));
+  const w = r.window, d = w.document;
+  await until(() => d.querySelector("#flow-col-queued"));
+  const column = (stage: string) => d.getElementById("flow-col-" + stage) as any;
+  const thin = () => [...d.querySelectorAll("#flow .flow-col.fthin")].map((c: any) => c.id.slice("flow-col-".length));
+  const heading = (stage: string) => column(stage).querySelector("h4 button") as any;
+  const click = (el: any) => el.dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
+  const kept = () => Object.fromEntries(Object.keys(w.localStorage).map((k) => [k, w.localStorage.getItem(k)!]));
+  const push = async (flow: any) => { b.flow = { ...b.flow, ...flow }; w.__streams[0].onmessage({ data: "{}" }); };
+  return { r, w, d, column, thin, heading, click, kept, push, close: () => w.happyDOM.close() };
+}
+
+test("an empty stage is a strip with its name and 0; the free-slot note is in the Queued heading only", async () => {
+  const t = await strips();
+  try {
+    expect(t.thin()).toEqual(EMPTY_STAGES);
+    for (const s of EMPTY_STAGES) {
+      expect(t.heading(s).getAttribute("aria-expanded")).toBe("false");
+      expect(t.column(s).textContent).toMatch(/^(PR open|Needs you|Merged) 0$/);
+    }
+    expect(t.column("queued").querySelector(".fslot").textContent).toBe("normal 4/4, light 2/2");
+    expect(t.column("queued").textContent.split("normal 4/4").length).toBe(2);
+    expect([...t.column("queued").querySelectorAll(".fcard .m")].map((m: any) => m.textContent).join("|")).toContain("next: unlocks 3");
+    expect(t.column("queued").querySelector(".tn").getAttribute("title")).toBe("q1");
+  } finally { await t.close(); }
+});
+
+test("a strip opens on a click and stays open after a reload; its heading closes it for good", async () => {
+  let t = await strips(), stored: Record<string, string>;
+  try {
+    const btn = t.heading("pr_open");
+    btn.focus();
+    t.click(btn);
+    await until(() => t.heading("pr_open").getAttribute("aria-expanded") === "true");
+    expect(t.thin()).toEqual(["needs_you", "merged"]);
+    expect(t.heading("pr_open")).toBe(btn);   // the same button, so the focus stays on it
+    expect(t.d.activeElement).toBe(btn);
+    stored = t.kept();
+  } finally { await t.close(); }
+  t = await strips(stripBoard(), stored);
+  try {
+    expect(t.thin()).toEqual(["needs_you", "merged"]);
+    t.click(t.heading("pr_open"));
+    await until(() => t.thin().length === 3);
+    stored = t.kept();
+  } finally { await t.close(); }
+  t = await strips(stripBoard(), stored);
+  try { expect(t.thin()).toEqual(EMPTY_STAGES); } finally { await t.close(); }
+});
+
+test("a card opens its stage without a click; the stage folds again unless it was opened by hand", async () => {
+  const b = stripBoard(), base = b.flow.cards, t = await strips(b);
+  try {
+    t.click(t.heading("needs_you"));
+    await until(() => t.thin().length === 2);
+    await t.push({ cards: [...base, fc("n1", "needs_you", { needs_you: true }), fc("p1", "pr_open")] });
+    await until(() => t.column("pr_open").querySelector(".fcard") && t.column("needs_you").querySelector(".fcard"));
+    expect(t.thin()).toEqual(["merged"]);
+    await t.push({ cards: base });
+    await until(() => !t.column("pr_open").querySelector(".fcard"));
+    expect(t.thin()).toEqual(["pr_open", "merged"]);
+  } finally { await t.close(); }
+});
+
+test("a squad filter that empties a stage leaves a strip; a brake that is hit keeps Queued and its banner", async () => {
+  let t = await strips();
+  try {
+    t.click([...t.d.querySelectorAll("#flow .fchip")].find((c: any) => c.textContent === "beta"));
+    await until(() => t.column("queued").classList.contains("fthin"));
+    expect(t.thin()).toEqual(["queued", ...EMPTY_STAGES.slice(0, 2), "merging", "merged"]);
+    expect(t.column("queued").textContent).toBe("Queued 0");
+  } finally { await t.close(); }
+  const b: any = stripBoard();
+  b.flow.cards = b.flow.cards.filter((c: any) => c.stage !== "queued");
+  b.flow.brake = { hit: true, on: true, holding: false, free: 0, held: 0, projects: [], setting: "host_brake", why: [] };
+  t = await strips(b);
+  try {
+    expect(t.thin()).toEqual(EMPTY_STAGES);
+    expect(t.column("queued").querySelector("#flow-brake")).not.toBeNull();
+  } finally { await t.close(); }
 });
