@@ -239,6 +239,45 @@ const openNoTurn: Open = async (p) => {
   });
   return openChat(p);
 };
+// The chat's Team tab: a loop mail, a waiting one to a member of another squad with a long name, and one with a code block that is
+// opened. Every bubble stays inside the tab, a closed one is at most 88% of it, the open one shows its body and when it was read,
+// and no message box is under it.
+const openTeam: Open = async (p, base) => {
+  await p.route("**/api/chat?*", async (r: any) => {
+    const res = await r.fetch(), j = await res.json(), crew = j.crew || [];
+    while (crew.length < 2) crew.push({ wt: "wt-made-up-" + crew.length, label: "thinker", role: "thinker", unread: 0, reply_due: 0, reply_at: null });
+    await r.fulfill({ response: res, json: { ...j, crew } });
+  });
+  await p.route("**/api/team?*", async (r: any) => {
+    const at = Math.floor(Date.now() / 1000), who = (role: string, suffix = "", squad: string | null = null) => ({ role, suffix, squad });
+    const m = (id: number, ago: number, more: object) => ({ id, at: at - ago, loop: false, from: who("thinker"), to: who("lead"), read_at: null, replied_at: null, state: "unread", subject: "Review of the plan", body: "Two things before the builder starts, both small.", ...more });
+    await r.fulfill({ json: { more: true, mail: [m(1, 90, { loop: true, from: who("loop"), subject: "review threads on #7" }),
+      m(2, 60, { from: who("lead"), to: who("builder", "u51-compliance-manager-scope", "a-made-up-squad-with-a-long-name"), state: "waiting", subject: "A subject that is long enough to need more than one line on a phone", body: "see /a/made/up/path/that/does/not/break/anywhere/and/is/wider/than/a/phone/screen.md" }),
+      m(3, 30, { read_at: at - 10, replied_at: at - 5, state: null, body: "A body with a code block:\n\n```\na line of code that is much wider than the bubble it sits in on a phone screen\n```" })] } });
+  });
+  if (!(await openChat(p))) return false;
+  if (base) return true;
+  await p.waitForTimeout(3500);
+  if (!(await click(p, "#chat-tab-team"))) { console.log("  chat-team: no Team tab"); return false; }
+  await p.waitForTimeout(800);
+  if (!(await click(p, '.chat-team [data-mail="3"] button'))) { console.log("  chat-team: no bubble to open"); return false; }
+  const bad: string[] = await p.evaluate(() => {
+    const bad: string[] = [], log = document.querySelector(".chat-team")!.getBoundingClientRect();
+    for (const id of [1, 2, 3]) {
+      const row = document.querySelector(`.chat-team [data-mail="${id}"]`);
+      if (!row) { bad.push("no row for mail " + id); continue; }
+      const b = (row.querySelector(".chat-mb") || row).getBoundingClientRect();
+      if (b.left < log.left || b.right > log.right + 1) bad.push("mail " + id + " sticks out of the tab");
+      if (id === 2 && b.width > log.width * 0.88 + 1) bad.push("a closed bubble is wider than 88% of the tab");
+    }
+    if (document.querySelectorAll('.chat-team [data-mail="3"] .chat-mbody pre').length !== 1) bad.push("the open bubble has no body");
+    if (!/^Read \d/.test(document.querySelector('.chat-team [data-mail="3"] .chat-mread')?.textContent || "")) bad.push("the open bubble does not say when it was read");
+    if (document.querySelectorAll(".chat-modal textarea").length) bad.push("the message box shows under the Team tab");
+    return bad;
+  });
+  for (const b of bad) console.log("  chat-team: " + b);
+  return !bad.length;
+};
 // robots-in-chat: the shown member's robot, working or asleep, on its own line directly above the message box (smaller on a phone),
 // also over a long talk read back and with the keyboard open; larger and inside the talk in an empty chat; no robot beside a message.
 const openBot = (kind: "work" | "idle" | "empty" | "long" | "keyboard"): Open => async (p, base) => {
@@ -578,6 +617,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
     const tabs = await p.locator(".chat-tabs .chat-tab .robot svg").count();
     return tabs > 0 && (await click(p, ".chat-sqbtn")) && (await p.locator(".chat-sqmenu .chat-mi .chat-robots .robot svg").count()) > 0;
   } },
+  { name: "chat-team", strict: true, open: openTeam },
   { name: "chat-quote", strict: true, open: quoteView(false) },
   { name: "chat-quote-filled", strict: true, open: quoteView(true) },
   { name: "chat-keyboard", strict: true, open: keyboardView(false) },
@@ -1486,7 +1526,7 @@ if (mine("375/long-squad-kb-420")) {
     const hd = document.querySelector(".mbox.chat .mhd")!, who = hd.querySelector(".chat-who.chat-who-typing")!, squad = hd.querySelector(".chat-sqbtn .chat-swlabel")!, close = hd.querySelector(".mclose")!;
     const before = [...hd.querySelectorAll(":scope > *")].filter((e) => e !== close && e.getBoundingClientRect().width > 0).map((e) => e.getBoundingClientRect().right);
     return { squad: squad.textContent, squadCut: squad.scrollWidth > squad.clientWidth, who: who.textContent, whoW: who.clientWidth, whoNeeds: who.scrollWidth,
-      tabs: document.querySelectorAll(".mbox.chat .chat-tab").length, gap: Math.round(close.getBoundingClientRect().left - Math.max(...before)), closeRight: Math.round(close.getBoundingClientRect().right) };
+      tabs: document.querySelectorAll(".mbox.chat .chat-tab:not(#chat-tab-team)").length, gap: Math.round(close.getBoundingClientRect().left - Math.max(...before)), closeRight: Math.round(close.getBoundingClientRect().right) };
   }) : null;
   if (opened) await p.screenshot({ path: join(OUT, "375-long-squad-kb-420.png"), clip: { x: 0, y: 0, width: 375, height: 420 } });
   await ctx.close();

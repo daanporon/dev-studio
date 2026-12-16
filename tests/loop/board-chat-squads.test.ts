@@ -43,7 +43,7 @@ async function open(b: any, fixtures: Record<string, any>, phone = false) {
   };
   const said = () => d.querySelector(".chat-modal .chat-log")?.textContent || "";
   const shows = (text: string) => until(() => said().includes(text), text);
-  const tabs = () => [...d.querySelectorAll('.chat-modal .chat-tabs [role="tab"]')] as any[];
+  const tabs = () => [...d.querySelectorAll('.chat-modal .chat-tabs [role="tab"]:not(#chat-tab-team)')] as any[];
   const rows = () => [...d.querySelectorAll('.chat-sqmenu [role="menuitemradio"]')] as any[];
   const menu = async () => { await click(await until(() => d.querySelector(".chat-modal .chat-sqbtn"), "the squad switcher")); return rows(); };
   const pick = async (name: string) => { await menu(); await click(rows().find((x) => x.querySelector(".chat-swlabel").textContent === name)); };
