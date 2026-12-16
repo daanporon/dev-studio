@@ -490,6 +490,22 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   } },
   { name: "page", strict: true, kind: "page", open: async () => true },
   { name: "squad", strict: true, kind: "page", open: (p) => click(p, ".row.squad") },
+  // The focus squad's row (set on board.json): it alone has the rainbow, moving, and the rainbow takes no clicks.
+  { name: "focus-row", strict: true, kind: "page", open: async (p, base) => {
+    await p.route("**/board.json*", async (r: any) => {
+      const res = await r.fetch().catch(() => null), j = res && await res.json().catch(() => null);
+      if (!j) return;
+      j.squads.forEach((s: any, i: number) => { s.focus = i === 0; });
+      await r.fulfill({ response: res, json: j }).catch(() => {});
+    });
+    await p.reload({ waitUntil: "networkidle" });
+    if (!(await p.waitForSelector("#squads .row.squad .sqfocus", { timeout: 5000 }).then(() => true, () => false))) return false;
+    await p.locator("#squads").scrollIntoViewIfNeeded();
+    if (base) return true;   // the base page has no rainbow
+    const rows = await p.evaluate(() => [...document.querySelectorAll("#squads .row.squad")].map((e) => { const c = getComputedStyle(e, "::before"); return [c.animationName, c.pointerEvents].join(" "); }));
+    await p.addStyleTag({ content: "*,*::before,*::after{animation:none!important}" });
+    return rows.length > 1 && rows[0] === "rainbow none" && rows.slice(1).every((x) => !x.startsWith("rainbow"));
+  } },
   { name: "flow", strict: true, kind: "page", open: async (p) => { await p.locator("#flow").scrollIntoViewIfNeeded(); await p.waitForTimeout(300); return (await p.locator(".flow-col").count()) > 1; } },
   { name: "evlog", strict: true, kind: "page", open: async (p) => { const d = p.locator("details#events"); if (!(await d.count())) return false; await d.locator("summary").first().click(); await p.waitForTimeout(800); return (await p.locator(".ev").count()) > 0; } },
   { name: "menu", strict: true, kind: "page", open: (p) => click(p, ".row.squad .squad-menu") },   // the row's first .acts-btn is its chat button (#412)
