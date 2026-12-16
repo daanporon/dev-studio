@@ -1381,6 +1381,8 @@ dbw "INSERT INTO observed_chat (project, wt, agent, source, path, read_to, size,
 dbw "INSERT INTO members (project, squad, role, wt, status, observed_at, updated_at) VALUES ('$LBL', '_studio', 'studio', 'wStudio', 'running', 1, 1)"
 eq "chat: GET a known member is 200"   "$(cq ans wTh)" "200"
 jt "chat: its turns, agent and source" "$TMP/chat.out" '.agent == "claude" and .source == "transcript" and (.turns | length) == 3 and .turns[2].tool == "Read" and .sends == []'
+# board-chat U8: the turns go through chatView, so a user line that is not the operator's is named for its one-line row.
+jt "chat: a machine line is named for its row" "$TMP/chat.out" '.turns[0].label == "Message" and (.turns[1] | has("label") | not)'
 eq "chat: a muse member's screen tail" "$(cq ans wTester)$(jq -c '[.source, .turns[0].role]' "$TMP/chat.out")" '200["screen","screen"]'
 # crew-terminal-access U5: `working` is the member's observed state, for the panel's "Working…" line.
 dbw "INSERT INTO observed_workers (project, wt, state, observed_at) VALUES ('$LBL', 'wTh', 'idle', 1) ON CONFLICT(project, wt) DO UPDATE SET state = 'idle', gone_at = NULL"

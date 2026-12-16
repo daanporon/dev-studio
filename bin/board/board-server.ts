@@ -31,7 +31,8 @@
 //   GET /api/briefing?project=<label>&date=<YYYY-MM-DD>   one morning brief's markdown (404 when none)
 //   GET /api/limits?project=<label>, /api/roles?project=<label>, /api/skills?project=<label>   from the config rows
 //   GET /api/chat?project=<label>&topic=<slug|_studio>&wt=<worktree>   one live member's turns from
-//                              observed_chat and its last 10 chats with their state (404: no such member)
+//                              observed_chat (a start brief marked `start`, a machine line `label`: chat-view.ts) and its
+//                              last 10 chats with their state (404: no such member)
 //   GET /api/asked?project=&squad=&state=&before=<activity>:<id>&limit=50   the operator's questions with their answers, latest activity first; a read
 //   /api/ask      {project, squad, role?, text}  one question to a running member, kept as a message row; 202 {ok, id}
 //   /api/asked-seen {project?, ids}  the answers to these questions are seen; 200 {seen, new_answers}
@@ -153,6 +154,7 @@ import { newestPerRole, reloadTargets } from "../loop/squad/reload-targets.ts";
 import { squadDoc } from "../loop/db/export-json.ts";
 import { archiveWarnings } from "../loop/squad/archive-warns.ts";
 import { skillsJson } from "./skills-data.ts";
+import { chatView } from "./chat-view.ts";
 import { ALL, AfkError, afkUntil, decisionOf, knownProject } from "../loop/squad/afk.ts";
 import { findKind } from "../lib/account-kinds/index.ts";
 import { accountLabel, moveProblem, reloginTarget } from "../loop/capacity/accounts.ts";
@@ -513,13 +515,14 @@ function chatTarget(project: unknown, topic: unknown, wt: unknown): ChatTarget |
   return t;
 }
 
-// GET /api/chat?project=&topic=&wt=: the member's recent turns (observed_chat) and its last 10 chats.
+// GET /api/chat?project=&topic=&wt=: the member's recent turns (observed_chat) and its last 10 chats. The turns go
+// through chatView (board-chat U8): a start brief is marked `start`, a machine line gets its row's `label`.
 function chatGet(url: URL) {
   const q = url.searchParams, t = chatTarget(q.get("project"), q.get("topic"), q.get("wt"));
   if ("error" in t) return json(t.status, { error: t.error });
   const r = chatJson(t);
   if (!r) return json(503, NO_DB);
-  return "missing" in r ? json(404, { error: noMember(t) }) : json(200, r);
+  return "missing" in r ? json(404, { error: noMember(t) }) : json(200, { ...r, turns: chatView(r.turns) });
 }
 
 // POST /api/chat {project, topic, wt, text, files?, live?}: one `chat` request (`live: true`: Add to turn); the loop types

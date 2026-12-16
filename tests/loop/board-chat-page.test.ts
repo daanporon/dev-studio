@@ -85,7 +85,8 @@ test("crew-terminal-access U5: an operator row, a markdown reply, a tool line an
   expect(textOf(rows[2])).toContain("Ran 3 commands, read 1 file, edited 1 file");
   expect(rows[2].values[1]).toBe("Bash ls\nRead a.ts\nBash git status\nBash git rebase\nEdit a.ts");
   expect(textOf(rows[3])).toContain("Lead: main moved, merge it");
-  expect(textOf(rows[3])).toContain(" · " + hhmm(T + 180));
+  // board-chat U8: a line that is not the operator's is one folded line (ChatFold) with its time.
+  expect(textOf(rows[3])).toContain(JSON.stringify(hhmm(T + 180)));
   for (const [i, at] of [[0, T], [1, T + 60], [2, T + 120]] as const) expect(textOf(rows[i])).toContain(hhmm(at));
   // A Lead line is never in the operator's box.
   expect(rows.filter((r) => cls(r) === "chat-turn op")).toHaveLength(1);
