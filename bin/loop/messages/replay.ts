@@ -72,8 +72,12 @@ export function replayScriptsForTest(t: string | Record<string, string> | null):
 const replayScript = (kind: string): string | null => (Object.hasOwn(SCRIPTS, kind) ? SCRIPTS[kind] : null);
 const script = (kind: string) => basename(replayScript(kind) ?? kind);
 
+// Every bun under the child (bin/ds and the ones its scripts start) reads BUN_OPTIONS, so none loads a
+// bunfig.toml or .env from the payload's cwd; bin/ds's own flags alone stop only the first.
+const NO_CWD_CONFIG = "--config=/dev/null --no-env-file";
+
 function rerun(store: Store, path: string, r: Replay, from = r.from, env: Record<string, string | undefined> = {}) {
-  return spawn([path, ...r.argv.slice(1)], { DS_STATE_ROOT: store.root, ORCA_TERMINAL_HANDLE: from, ...identityEnv(r), ...env }, 600_000, r.cwd && existsSync(r.cwd) ? r.cwd : undefined);
+  return spawn([path, ...r.argv.slice(1)], { DS_STATE_ROOT: store.root, ORCA_TERMINAL_HANDLE: from, ...identityEnv(r), ...env, BUN_OPTIONS: NO_CWD_CONFIG }, 600_000, r.cwd && existsSync(r.cwd) ? r.cwd : undefined);
 }
 
 // Request replays run as the terminal that asked (ORCA_TERMINAL_HANDLE says who sent it).

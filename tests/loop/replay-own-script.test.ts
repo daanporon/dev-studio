@@ -132,6 +132,26 @@ describe("the program a replay runs is the loop's own", () => {
     expect(String(result(s, id)?.error)).not.toContain("DS_MAIN_URL");
   });
 
+  test("a bun the replayed script starts itself loads no bunfig.toml or .env from the payload's cwd either", async () => {
+    const s = imported(), tick = rig(s);
+    const cwd = join(s.root, "planted");
+    mkdirSync(cwd);
+    const preloaded = join(s.root, "preload.marker"), seen = join(s.root, "seen");
+    writeFileSync(join(cwd, "pre.ts"), `require("node:fs").writeFileSync(${JSON.stringify(preloaded)}, "ran");\n`);
+    writeFileSync(join(cwd, "bunfig.toml"), `preload = ["./pre.ts"]\n`);
+    writeFileSync(join(cwd, ".env"), "DS_PLANTED=yes\n");
+    const child = join(s.root, "nested.sh");
+    writeFileSync(child, `#!/usr/bin/env bash\nexec "${process.execPath}" -e 'require("node:fs").writeFileSync(${JSON.stringify(seen)}, String(process.env.DS_PLANTED))'\n`);
+    chmodSync(child, 0o755);
+    replay.replayScriptsForTest?.(child);
+    const key = "send-role:fx:k";
+    const id = Number(s.request("send-role", { kind: "send-role", key, argv: [child, "demo", "lead", "s", "b"], cwd, from: "term_asker" }, { key, project: "fx", squad: "demo" }).row.id);
+    await tick(T);
+    expect(result(s, id)).toMatchObject({ ok: true });
+    expect(existsSync(preloaded)).toBe(false);
+    expect(readFileSync(seen, "utf8")).toBe("undefined");
+  });
+
   test("the payload still brings the child its folder, terminal and filer", async () => {
     const s = imported(), tick = rig(s);
     replay.replayScriptsForTest?.(logger(s, "child"));
