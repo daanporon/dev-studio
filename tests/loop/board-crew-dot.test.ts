@@ -57,3 +57,16 @@ test("a pausing and a paused member get the same dot and reason on the chat tab 
     expect(chatTabAria(s, { label: "builder-u1", wt: "wt-1" }, [m], false)).toBe(`builder-u1, ${row.why}`);
   }
 });
+
+test("a pausing and a paused member give the squad list the same dot and reason as in the crew list", () => {
+  const from = page.indexOf("const CHAT_DOT_RANK"), to = page.indexOf("const chatMemberAria");
+  const worst = new Function("crewDot", `${page.slice(from, to)} return chatSquadWorst;`)(crewDot) as (s: any) => any;
+  for (const state of ["pausing", "paused"]) {
+    const m = { ...member, pause: { state, reason: "operator" } };
+    for (const members of [[m, member], [member, m], [{ ...member, state: "done" }, m]]) {
+      const s = { ...squad, members };
+      expect(crewDot(s, worst(s))).toEqual(crewDot(s, m));
+      expect(crewDot(s, worst(s)).why).toBe(`${pauseLabel(state)}: operator`);
+    }
+  }
+});
