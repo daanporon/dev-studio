@@ -107,6 +107,16 @@ const MEASURE = `(() => {
 
 type Open = (p: any, base?: boolean) => Promise<boolean>;
 const click = async (p: any, sel: string, text?: RegExp) => { const l = text ? p.locator(sel).filter({ hasText: text }).first() : p.locator(sel).first(); if (!(await l.count())) return false; await l.click(); await p.waitForTimeout(500); return true; };
+const LONG_BRIEF = Array.from({ length: 60 }, (_, i) => "Line " + (i + 1) + " of a long brief for the squad.").join("\n");
+// The Start squad brief box: its height, the whole lines it shows, whether it sits at its maximum and scrolls, and the popup's top.
+const startBox = (p: any): Promise<{ h: number; rows: number; atMax: boolean; scrolls: boolean; atEnd: boolean; buttons: boolean; top: number; width: number }> => p.evaluate(() => {
+  const el = document.querySelector(".start-text") as HTMLTextAreaElement, cs = getComputedStyle(el), line = parseFloat(cs.lineHeight), h = el.getBoundingClientRect().height;
+  const edge = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + 2;
+  const seen = (sel: string) => { const b = document.querySelector(sel)!.getBoundingClientRect(); return b.height > 0 && b.top >= 0 && b.bottom <= innerHeight + 1; };
+  return { h: Math.round(h), rows: Math.round((h - edge) / line), atMax: Math.abs(h - Math.min(16 * line + edge, innerHeight * 0.45)) <= 2,
+    scrolls: el.scrollHeight > el.clientHeight + 1, atEnd: el.scrollHeight - el.scrollTop - el.clientHeight < line,
+    buttons: seen(".startsq .pf-cancel") && seen(".startsq .start-go"), top: Math.round(document.querySelector(".startsq .mbox")!.getBoundingClientRect().top), width: innerWidth };
+});
 const openSettings: Open = async (p) => { await p.evaluate(() => { location.hash = "#settings"; }); await p.waitForTimeout(800); return (await p.locator("#settings").count()) > 0; };
 // A section, picked in the menu: under 900px a plain #settings opens on the drawer, and the pick closes it.
 const openSection = (name: string): Open => async (p) => (await openSettings(p)) && (await click(p, "#settings .set-nav .set-tab", new RegExp("^" + name + "$")));
@@ -404,7 +414,27 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   { name: "chat-long-log-question", strict: true, chat: "squeeze", open: longQuestion(false, 90) },
   { name: "long-name-chat", strict: true, chat: "long", open: openLongName },
   { name: "long-name-menu", strict: true, chat: "long-menu", open: openLongMenu },
-  { name: "start-squad", strict: true, open: (p) => click(p, "button", /Start squad/) },
+  { name: "start-squad", strict: true, open: async (p, base) => (await click(p, "button", /Start squad/)) && (base || (await startBox(p)).rows === 5) },
+  // A long brief: the box stops at 16 lines or 45% of the screen and scrolls, typing keeps the cursor in view, deleting
+  // shrinks it again, and above a phone the popup's top stays where it was.
+  { name: "start-squad-long", strict: true, open: async (p, base) => {
+    if (!(await click(p, "button", /Start squad/))) return false;
+    if (base) { await p.locator(".start-text").fill(LONG_BRIEF); return true; }
+    const empty = await startBox(p);
+    await p.locator(".start-text").fill(LONG_BRIEF);
+    await p.locator(".start-text").press("Control+End");
+    await p.locator(".start-text").pressSequentially("\nthe last line");
+    await p.waitForTimeout(200);
+    const full = await startBox(p);
+    await p.locator(".start-text").fill("short again");
+    await p.waitForTimeout(200);
+    const short = await startBox(p);
+    await p.locator(".start-text").fill(LONG_BRIEF);
+    await p.waitForTimeout(200);
+    const ok = empty.rows === 5 && full.atMax && full.scrolls && full.atEnd && full.buttons && short.h === empty.h && (full.width <= 600 || full.top === empty.top);
+    if (!ok) console.log("start-squad-long", JSON.stringify({ empty, full, short }));
+    return ok;
+  } },
   { name: "page", strict: true, kind: "page", open: async () => true },
   { name: "squad", strict: true, kind: "page", open: (p) => click(p, ".row.squad") },
   { name: "flow", strict: true, kind: "page", open: async (p) => { await p.locator("#flow").scrollIntoViewIfNeeded(); await p.waitForTimeout(300); return (await p.locator(".flow-col").count()) > 1; } },
@@ -637,6 +667,13 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   { name: "unit-details", strict: true, open: async (p) => (await click(p, ".row.squad")) && (await click(p, ".units .u.openable")) && (await p.locator(".mbox.ud").count()) > 0 },
   { name: "plan-viewer", strict: true, open: async (p) => (await click(p, ".row.squad")) && (await click(p, '.docbox .plan, .docbox button, [data-ev="open-doc"]')) },
   { name: "kb-question", strict: true, kind: "keyboard", field: ".modal .qbody textarea", open: (p) => click(p, ".qrow, .qnote") },
+  { name: "kb-start-squad", strict: true, kind: "keyboard", field: ".startsq .start-text", open: async (p) => {
+    // A script click: Playwright's would scroll the page to the button, and the sheet's close check wants the page where it was.
+    await p.evaluate(() => ([...document.querySelectorAll("button")].find((x) => x.textContent!.trim() === "Start squad") as HTMLElement).click());
+    await p.waitForTimeout(500);
+    await p.locator(".start-text").fill(LONG_BRIEF);
+    return true;
+  } },
   { name: "kb-chat", strict: true, kind: "keyboard", field: ".chat-modal .chat-in", open: async (p) => (await click(p, ".qrow, .qnote")) && (await click(p, ".modal .chat-btn")) },
   { name: "kb-chat-question", strict: true, kind: "keyboard", field: ".chat-modal .chat-dock .chat-qtext", open: longQuestion(false) },
   { name: "kb-chat-idle", strict: true, kind: "keyboard", field: ".chat-modal .chat-in", chat: "idle", open: openChatOf("tester") },
