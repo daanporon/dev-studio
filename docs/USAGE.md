@@ -1548,6 +1548,12 @@ survives it. An
 auto-merge someone armed on such a PR is turned off until it is approved. No role can answer that question for you, and
 nothing takes the mark off a unit: a running hold is a different thing and does not stand in for it.
 
+If GitHub still shows auto-merge on after three tries to turn it off, an **Auto-merge still on for a held PR** card
+appears under **Needs you** (after the `needs_grace_min` wait), with the command to turn it off by hand. The loop keeps
+trying, once every `merge_ready_nudge_min`. The card clears by itself once auto-merge is off, the PR is approved (or no
+longer held by a run on its branch) with nothing else waiting on it, it merges or closes, or it gets a newer head. The same applies to a PR held by a
+run on its branch (next section).
+
 ### Runs on the branch hold merge-ready
 
 A PR is merge-ready only once no workflow run its checks do not list is still going on its branch. That covers a run
@@ -1757,7 +1763,8 @@ Builders — tracked in the state file, so a sibling topic with a shared name pr
 never touched) and **archives** its state + plans to
 `state/<project>/archive/`. So the squad leaves the *live* board but stays viewable in
 the **Archived** section at the bottom of the board, under the Event log, closed until you
-open it (its units, PRs and plan are still there).
+open it (its units, PRs and plan are still there). The squad closed last is at the top, also on
+a board that shows several projects.
 Removing a worktree stops its worker. Branches and PRs are kept, and a worktree that is
 dirty or unpushed is recorded as a leftover at first. `--force`, `--keep-state` and `--purge` are
 still accepted and ignored. The squad's lightweight Run is left as-is.
