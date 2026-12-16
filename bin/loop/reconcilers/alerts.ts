@@ -82,6 +82,7 @@ import { pause, paused } from "../pause/pause.ts";
 import { sendMessage } from "../messages/messages.ts";
 import { headOf } from "../squad/pr-ready.ts";
 import { approvalHolds } from "../squad/approval.ts";
+import { autoOn, reasonsOf } from "./lifecycle.ts";
 import { runHeld } from "../observers/github.ts";
 import { envInt } from "../core/tick.ts";
 import { allDone } from "../pause/wake.ts";
@@ -659,12 +660,6 @@ function prRowOf(store: Store, project: string, a: Row, text: string): Row | nul
   return rows.find((r) => r.state === "OPEN") ?? rows[0] ?? null;
 }
 // An "Auto-merge still on" card (lifecycle.ts, `disarm` set) also goes once its PR is no longer armed or no longer held.
-const armed = (row: Row): boolean => { try { return (JSON.parse(String(row.doc)) as Row).autoMergeRequest != null; } catch { return true; } };
-const held = (store: Store, project: string, row: Row, now: number): boolean => {
-  let reasons: string[] = [];
-  try { reasons = String(JSON.parse(String(row.reasons ?? '""'))).split(","); } catch { /* none */ }
-  return approvalHolds(store, project, row, now).length > 0 || runHeld(reasons).length > 0;
-};
 function mergeCardGone(store: Store, project: string, a: Row, text: string, now: number): string | false | null {
   const row = prRowOf(store, project, a, text);
   if (!row) return null;
@@ -673,8 +668,8 @@ function mergeCardGone(store: Store, project: string, a: Row, text: string, now:
   const head = headOf(row);
   if (typeof a.head === "string" && a.head && head && head !== a.head) return "the PR has a newer head";
   if (a.disarm !== true) return false;
-  if (!armed(row)) return "auto-merge is off";
-  return held(store, project, row, now) ? false : "the PR is no longer held";
+  if (!autoOn(row)) return "auto-merge is off";
+  return approvalHolds(store, project, row, now).length || runHeld(reasonsOf(row)).length ? false : "the PR is no longer held";
 }
 
 // U4: a "Red PR still blocked" card (lifecycle.ts) goes when its PR merged, closed or is gone, is no

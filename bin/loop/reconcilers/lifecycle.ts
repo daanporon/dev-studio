@@ -122,7 +122,7 @@ import { APPROVAL_GATE, APPROVAL_HOLD, APPROVE, approvalHolds } from "../squad/a
 const MERGE_TRIES = 3;
 const DISARM_CARD = "merge-disarm-card:";
 // U249: GitHub's own word on the PR: the observer's autoMergeRequest is null (key present, value null).
-const autoOn = (pr: Row): boolean => { try { return (JSON.parse(String(pr.doc ?? "{}")) as Row).autoMergeRequest != null; } catch { return false; } };
+export const autoOn = (pr: Row): boolean => { try { return (JSON.parse(String(pr.doc ?? "{}")) as Row).autoMergeRequest != null; } catch { return false; } };
 const noAuto = (pr: Row): boolean => { try { const d = JSON.parse(String(pr.doc ?? "{}")) as Row; return "autoMergeRequest" in d && d.autoMergeRequest == null; } catch { return false; } };
 
 // The gates a loop PR question was asked with (its entry's `gates`, U1); none on one asked before them.
@@ -177,7 +177,7 @@ const stateFile = (store: Store, project: string, topic: string) => join(store.r
 const docOf = (pr: Row): Row => { try { return JSON.parse(String(pr.doc ?? "{}")) as Row; } catch { return {}; } };
 const blockingOf = (pr: Row): string[] => (pr.reasons ? String(JSON.parse(String(pr.reasons))) : "").split(",")
   .filter((r) => r && r !== "mergeable-unknown" && r !== "checks-running" && !r.startsWith("required:") && !runWaits(r));
-const reasonsOf = (pr: Row): string[] => { try { return String(JSON.parse(String(pr.reasons ?? '""'))).split(",").filter(Boolean); } catch { return []; } };
+export const reasonsOf = (pr: Row): string[] => { try { return String(JSON.parse(String(pr.reasons ?? '""'))).split(",").filter(Boolean); } catch { return []; } };
 // feedback-fixes-plan U2: what a merge-ready poke says of the checks: the required ones are green, and a check
 // that is not required but failed is named (never news by itself, U214).
 export function greenText(store: Store, project: string, pr: Row): string {
