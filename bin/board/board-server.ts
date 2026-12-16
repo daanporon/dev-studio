@@ -378,9 +378,9 @@ async function restart(req: Request) {
     // U153: the Restart button writes restart_at (mode now, by the board); a pending one reads back.
     // A start the loop gave up on, or a crash-capped member, is retried only by a new start wish: restart_at alone
     // does nothing there, and one left over from the failed try would refuse every later press.
-    const stuck = m.want === "running" && (String(m.want_result ?? "").startsWith("failed") || crashCapped(s, m));
+    const stuck = m!.want === "running" && (String(m!.want_result ?? "").startsWith("failed") || crashCapped(s, m!));
     if (!stuck && Number(m.restart_at ?? 0) > Number(m.placed_at ?? 0)) no(409, "already requested — waiting for the loop");
-    if (stuck) s.want("member", String(m.id), "running", { by: "board", why: "board restart", rearm: true });
+    if (stuck) s.want("member", String(m!.id), "running", { by: "board", why: "board restart", rearm: true });
     const w = s.wishOnce(String(m.id), "restart", { by: "board", mode: "now", why: "board restart" });
     return { id: w.row.id } as Row;
   });

@@ -1039,8 +1039,7 @@ function memberState(db: Db, label: string, topic: string, m: any, base: string)
 // the member running and its agent is gone, or the loop gave up starting it. From the loop's own facts only, and never
 // for a finished, paused, suspended or held one, an unknown state, a usage limit or a side host out of reach.
 const SQUAD_NOT_BROKEN = ["suspended", "on-hold", "done", "failed", "closed", "gone", "archived", "cancelled"];
-function agentBroken(db: Db, project: string, squad: string, status: string, m: any, state: string, unit: any, limited: unknown): boolean {
-  const row = expectedRow(db, project, squad, status, m, unit, limited);
+function agentBroken(db: Db, row: Row | null, state: string): boolean {
   if (!row || hostUnreachable(db.s, row.host)) return false;
   return state === "gone" || (state === "unplaced" && String(row.want_result ?? "").startsWith("failed:"));
 }
@@ -1172,8 +1171,8 @@ function wishOf(db: Db, project: string, squad: string, m: any): { state: string
 }
 
 // The Studio's chat says it stopped too (with no Restart: that is Start Studio's), only while the loop wants it running.
-function studioDown(db: Db, label: string): { down: Down } | null {
-  if (studioLive(db.s, label).state !== "down") return null;
+function studioDown(db: Db, label: string, state: string): { down: Down } | null {
+  if (state !== "down") return null;
   const row = db.one("SELECT want, want_result FROM members WHERE project = ? AND role = 'studio' ORDER BY id DESC LIMIT 1", label);
   if (!row || row.want !== "running") return null;
   return { down: { kind: String(row.want_result ?? "").startsWith("failed") ? "failed" : "stopped" } };
@@ -2159,7 +2158,8 @@ function studioOf(db: Db, label: string, accts: any[]) {
       }
     }
   } catch { /* loop.db before migration 0044, or unreadable turns: no reply time */ }
-  return { label, wt, handle, adopted: !!handle, ...studioLive(db.s, label), ...studioDown(db, label), ...(studioWts(db).has(label) ? {} : { off: true }), unread: mc?.unread ?? 0, reply_due: mc?.reply_due ?? 0,
+  const live = studioLive(db.s, label);
+  return { label, wt, handle, adopted: !!handle, ...live, ...studioDown(db, label, live.state), ...(studioWts(db).has(label) ? {} : { off: true }), unread: mc?.unread ?? 0, reply_due: mc?.reply_due ?? 0,
     working: w?.state === "working", reply_at: Number.isFinite(replyAt as number) ? replyAt : null, agent, walk: (w?.walk as string | null) ?? null, model_label: f.model_label,
     account: f.account_real ?? f.account_cfg, account_label: f.account_real_label ?? f.account_cfg_label, ctx, ctx_level: ctxLevel(db, ctx, label) };
 }
@@ -2417,8 +2417,9 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
       const state = inactive ? wst(m.wt) : memberState(db, label, topic, m, wst(m.wt) === "unknown" && m.role === "builder" && readRunning(m.wt) ? "running · state not read" : wst(m.wt));
       const lim = limitedOf(db, label, m, limited.find((l) => l?.wt === m.wt));
       const unit = m.role === "builder" ? u.find((x) => builderOf(x, members) === m) : null;
-      const broken = agentBroken(db, label, topic, String(status), m, state, unit, lim);
-      const down = downOf(db, expectedRow(db, label, topic, String(status), m, unit, lim), broken);
+      const expected = expectedRow(db, label, topic, String(status), m, unit, lim);
+      const broken = agentBroken(db, expected, state);
+      const down = downOf(db, expected, broken);
       return {
       role: m.role ?? null, suffix: m.suffix ?? "", label: (m.role ?? "") + (m.suffix ? "-" + m.suffix : ""), wt: m.wt ?? null,
       pause: inactive ? { state: "active", sources: [] } : m.pause ?? { state: "active", sources: [] },
