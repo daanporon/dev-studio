@@ -62,6 +62,10 @@ export function spendCard(doc: unknown): SpendCard | null {
 const acting = (c: SpendCard, said: string): "resume" | "pause" | null =>
   c.kind === RUNAWAY_PAUSE_KIND && said === RESUME.toLowerCase() ? "resume" : c.kind === RUNAWAY_KIND && said === PAUSE_IT.toLowerCase() ? "pause" : null;
 
+// Paused by a pause of its own: a squad or project pause, a wait and a resume under way end without the operator.
+const ownPause = (store: Store, project: string, squad: string, suffix: string) => !!store.db.query(
+  "SELECT 1 FROM pause_intents WHERE project = ? AND scope = 'member' AND squad = ? AND role = 'builder' AND suffix = ? AND source = 'manual' AND cleared_at IS NULL").get(project, squad, suffix);
+
 // The Builder an answer acts on: the pause card names it, the spend card names its unit.
 function targetSuffix(store: Store, project: string, c: SpendCard): string | null {
   if (c.kind === RUNAWAY_KIND) {
@@ -81,7 +85,7 @@ export function spendRefused(store: Store, project: string, c: SpendCard, answer
   if (suffix === null) return "the Builder is gone";
   const t = builderTarget(project, c.squad, suffix);
   if (act === "pause") {
-    if (paused(store, t)) return null;
+    if (ownPause(store, project, c.squad, suffix)) return null;
     const sq = store.get("squads", { project, topic: c.squad });
     return !sq || ["suspended", "closed", "gone", "archived"].includes(String(sq.status)) || sq.want === "suspended" || sq.want === "gone" ? "the squad is not running" : null;
   }
@@ -98,7 +102,7 @@ export function answerSpend(store: Store, project: string, c: SpendCard, answer:
   if (why) return { refused: why };
   const suffix = targetSuffix(store, project, c)!, t = builderTarget(project, c.squad, suffix);
   // Answered too late: the Builder is already where the answer would put it.
-  if (paused(store, t) === (act === "pause")) return {};
+  if (act === "pause" ? ownPause(store, project, c.squad, suffix) : !paused(store, t)) return {};
   try {
     return store.tx(() => {
       if (act === "resume") { resume(store, t, now); return { spend_resumed: c.unit }; }

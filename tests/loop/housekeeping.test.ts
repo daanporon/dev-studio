@@ -591,6 +591,16 @@ describe("step 5: runaway unit", () => {
       expect(t.up()).toBe(1);
     });
 
+    test.each(["a paused squad", "a resume under way"])("Pause it under %s still places the Builder's own pause", async (under) => {
+      const t = up(docs.spending);
+      if (under === "a paused squad") pause(t.s, { scope: "squad", project: L, squad: "auth" }, {}, T);
+      else { pause(t.s, target, {}, T); t.s.db.run("UPDATE pause_intents SET cleared_at = ?", [T]); t.s.upsert("pause_members", { project: L, squad: "auth", role: "builder", suffix: "u2" }, { state: "resuming" }); }
+      expect(paused(t.s, target)).toBe(true);
+      expect(await t.answer("Pause it")).toMatchObject({ dismissed: "c1", spend_paused: "u2" });
+      expect(t.s.db.query("SELECT COUNT(*) AS n FROM pause_intents WHERE scope = 'member' AND cleared_at IS NULL").get()).toEqual({ n: 1 });
+      expect(t.mail().map((m) => m.to_role)).toEqual(["lead", "thinker"]);
+    });
+
     test.each([["Resume", docs.paused], ["Pause it", docs.spending]])("%s on a Builder that is gone keeps the card and says why", async (said, doc) => {
       const t = up(doc);
       t.s.db.run("UPDATE members SET want = 'gone' WHERE role = 'builder' AND suffix = 'u2'");
