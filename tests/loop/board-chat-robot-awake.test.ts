@@ -93,6 +93,14 @@ test("the text fades out above the robot line, only while there is one, and ends
   expect(page).toContain(".chat-wrap:has(>.chat-foot>:is(.chat-bot,.chat-work))>.chat-log{padding-bottom:16px;");
   expect(page).toContain("mask-image:linear-gradient(#000 calc(100% - 14px),transparent)}");
 });
-test("the jump-to-newest button sits above the robot line", () => {
+test("jump-to-newest sits at the right end of the robot line, on its middle, in room that is always kept", () => {
+  expect(page).toContain(".chat-foot>.chat-bot:not(.big){margin-right:58px}");
+  expect(page).toContain(".chat-foot:has(>.chat-bot:not(.big))>.chat-down{top:calc(50% - 1px);bottom:auto;transform:translateY(-50%)}");
+});
+test("without a robot line, jump-to-newest floats over the chat's bottom right", () => {
   expect(page).toContain(".chat-down{position:absolute;right:18px;bottom:calc(100% + 10px);");
+});
+test("on a phone jump-to-newest is drawn 32 px with a 44 px tap area that ends at the line's bottom", () => {
+  expect(page).toContain(".btn.chat-down{min-height:32px;min-width:32px}");
+  expect(page).toContain('>.chat-down::after{content:"";position:absolute;left:-7px;right:-7px;top:-11px;bottom:-3px}');
 });

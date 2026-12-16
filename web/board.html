@@ -1464,6 +1464,11 @@ textarea.pf-in.start-text{line-height:1.45;resize:none;overflow-y:auto;max-heigh
 @media (prefers-reduced-motion:reduce){.chat-bot.hop>.robot{animation:none}}
 .chat-foot{flex:none;position:relative;display:flex;flex-direction:column}
 .chat-foot>.chat-bot,.chat-foot>.chat-work{margin:0 16px 2px}
+/* With a robot line, jump-to-newest sits at its right end, on the robot's middle. Its room is always kept, so showing it moves nothing. */
+.chat-foot>.chat-bot:not(.big){margin-right:58px}
+.chat-foot:has(>.chat-bot:not(.big))>.chat-down{top:calc(50% - 1px);bottom:auto;transform:translateY(-50%)}
+@media (max-width:720px){.mbox .chat-foot:has(>.chat-bot:not(.big))>.btn.chat-down{min-height:32px;min-width:32px}
+  .chat-foot:has(>.chat-bot:not(.big))>.chat-down::after{content:"";position:absolute;left:-7px;right:-7px;top:-11px;bottom:-3px}}
 .chat-wrap:has(>.chat-foot>:is(.chat-bot,.chat-work))>.chat-log{padding-bottom:16px;-webkit-mask-image:linear-gradient(#000 calc(100% - 14px),transparent);mask-image:linear-gradient(#000 calc(100% - 14px),transparent)}
 @media (max-width:600px){.chat-bot:not(.big){height:32px} .chat-bot:not(.big)>.robot{width:28px;height:28px} .chat-bot.down:not(.big){height:auto;min-height:32px}}
 .chat-tab:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}

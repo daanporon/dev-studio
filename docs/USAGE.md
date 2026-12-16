@@ -1364,7 +1364,8 @@ moment your message is being typed to the member until its turn shows (its tab's
 message wakes nobody), asleep when the member is idle (no words), looking up at its amber mark with the reason when it waits
 for you or is held, and crossed out with the reason when it is stuck or stopped unexpectedly. It hops once when the member's
 turn ends. A chat with no messages shows the same robot larger, above the empty text. Messages have no robot, and it stands
-still with reduced motion. A message that went through raises no "done" notice: its own line says where it is.
+still with reduced motion. While you read back, a **↓** at the right end of the robot's line jumps to the newest message
+(a chat with no such line keeps it over the chat's bottom right). A message that went through raises no "done" notice: its own line says where it is.
 
 When the member's agent is gone and should not be, the same line says what the loop does about it:
 
