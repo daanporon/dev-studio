@@ -173,7 +173,7 @@ async function openChat(mail: any[], more = false) {
   };
   const r = await mount(board, false, routes, (w) => {
     const si = w.setInterval.bind(w);
-    w.setInterval = (f: any, ms: number) => si(f, ms === 5000 ? 100 : ms);
+    w.setInterval = (f: any, ms: number) => si(f, ms === 5000 || ms === 3000 ? 100 : ms);   // the Team poll and the chat poll
   });
   const w = r.window, doc = w.document;
   const wait = (ms: number) => new Promise((x) => setTimeout(x, ms));
@@ -215,6 +215,26 @@ describe("the chat's Team tab", () => {
     await t.click(tabs.find((e) => e.getAttribute("title") === "builder-u6"));
     await t.until(() => t.doc.querySelector(".chat-modal textarea"));
     expect([t.doc.querySelectorAll(".chat-team").length, (t.doc.querySelector(".chat-modal textarea") as any).value]).toEqual([0, "half a sentence"]);
+  });
+
+  page("the tab row stays under an open Team when the crew drops to one; the member's tab then ends Team for good", [m(1, now - 50)], async (t) => {
+    const box = () => t.doc.querySelector(".chat-modal textarea") as any;
+    const tabs = () => [...t.doc.querySelectorAll('.chat-tabs [role="tab"]')] as any[];
+    box().value = "half a sentence";
+    box().dispatchEvent(new t.w.Event("input", { bubbles: true }));
+    await t.wait(400);
+    await t.openTeam();
+    const chat = t.routes["api/chat"];
+    t.routes["api/chat"] = { ...chat, crew: [crew[1]] };
+    await t.until(() => tabs().filter((e) => e.getAttribute("title") === "lead").length === 0);
+    expect(tabs().map((e) => [e.getAttribute("title"), e.getAttribute("aria-selected")])).toEqual([["builder-u6", "false"], ["Mail between the agents", "true"]]);
+    expect(t.doc.querySelectorAll(".chat-team").length).toBe(1);
+    await t.click(tabs()[0]);
+    await t.until(() => box());
+    expect([tabs().length, t.doc.querySelectorAll(".chat-team").length, box().value]).toEqual([0, 0, "half a sentence"]);
+    t.routes["api/chat"] = chat;
+    await t.until(() => tabs().length === 3);
+    expect([tabs().find((e) => e.getAttribute("aria-selected") === "true").getAttribute("title"), t.doc.querySelectorAll(".chat-team").length, box().value]).toEqual(["builder-u6", 0, "half a sentence"]);
   });
 
   page("the arrow keys reach it", [], async (t) => {
