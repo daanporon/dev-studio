@@ -64,6 +64,8 @@ test("Settings → Import: pick a project, read the plan, tick, Apply files the 
     expect(exp.getAttribute("href")).toBe(`api/settings-export?project=${DST}`);
     expect(exp.getAttribute("download")).toBe(`${DST}-settings.txt`);
     await click(doc.getElementById("settings-import"));
+    expect(doc.querySelector("#settings .pane-scope").textContent).toBe(`This project: ${DST}`);
+    expect([...doc.querySelectorAll("#settings button")].filter((b: any) => b.textContent.includes("← Settings")).length).toBe(0);
     await until(() => { expect([...doc.querySelectorAll("#imp-from option")].map((x: any) => x.value)).toEqual(["", SRC]); return true; });
     await change(doc.getElementById("imp-from"), SRC);
     await click(doc.getElementById("imp-preview"));
@@ -122,6 +124,53 @@ test("Settings → Import: pick a project, read the plan, tick, Apply files the 
     expect(val(s, DST, "limits.conf", "cleanup_on_close")).toBeNull();
     const hist = s.db.query("SELECT actor FROM config_history WHERE project = ? ORDER BY id").all(DST) as { actor: string }[];
     expect(hist.map((h) => h.actor)).toEqual(["board", "board"]);
+  } finally { await w.happyDOM.close(); }
+});
+
+test("Settings → Import: a file or pasted text is previewed from its text, a row's label ticks it, a bad file shows its reason", async () => {
+  const { s, o } = fixture();
+  const board = { ...JSON.parse(readFileSync(join(ROOT, "tests/fixtures/board-empty.json"), "utf8")), project: DST, page_version: "v1" };
+  const r = await mount(board, false, { "api/limits": { limits: [], groups: [] }, "api/roles": { roles: [] }, "api/skills": { roles: [] }, "api/settings-import?": { projects: [SRC] } });
+  const w = r.window, doc = w.document;
+  const posts: any[] = [];
+  const base = w.fetch;
+  w.fetch = async (url: string, init?: any) => {
+    if (url !== "api/settings-import/preview") return base(url, init);
+    const body = JSON.parse(init.body);
+    posts.push(body);
+    if (body.text === "bad") return { ok: false, status: 400, json: async () => ({ error: "not a settings export" }), text: async () => JSON.stringify({ error: "not a settings export" }) };
+    return { ok: true, status: 200, json: async () => ({ rows: planImport(s, DST, { text: body.text }, o) }) };
+  };
+  const click = async (el: any) => { el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); await tick(); };
+  const paste = async (value: string) => { const el = doc.getElementById("imp-text"); el.value = value; el.dispatchEvent(new w.Event("input", { bubbles: true })); await tick(); };
+  const file = async (name: string, text: string) => {
+    const el = doc.getElementById("imp-file");
+    Object.defineProperty(el, "files", { configurable: true, value: [{ name, text: async () => text }] });
+    el.dispatchEvent(new w.Event("change", { bubbles: true })); await tick();
+  };
+  const row = (key: string) => doc.querySelector(`.imp-row[data-key="${key}"]`);
+  try {
+    w.location.hash = "#settings/import"; w.dispatchEvent(new w.Event("hashchange"));
+    await until(() => doc.getElementById("imp-text"));
+    const exported = exportTransfer(s, SRC, o);
+    await paste(exported);
+    await click(doc.getElementById("imp-preview"));
+    await until(() => row("auto_merge"));
+    expect(posts.at(-1)).toEqual({ project: DST, text: exported });
+    expect(row("auto_merge").querySelector("input").checked).toBe(false);
+    await click(row("auto_merge").querySelector("label .imp-key"));
+    expect(row("auto_merge").querySelector("input").checked).toBe(true);
+    await file("team.txt", exported);
+    expect(doc.querySelector(".imp-row")).toBeNull();
+    await click(doc.getElementById("imp-preview"));
+    await until(() => row("limit_pct"));
+    expect(posts.at(-1)).toEqual({ project: DST, text: exported, name: "team" });
+    await file("broken.txt", "bad");
+    await click(doc.getElementById("imp-preview"));
+    await until(() => doc.querySelector(".imp [role=alert]"));
+    expect(doc.querySelector(".imp [role=alert]").textContent).toContain("not a settings export");
+    expect(doc.querySelector(".imp-row")).toBeNull();
+    expect(r.errors).toEqual([]);
   } finally { await w.happyDOM.close(); }
 });
 

@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { until } from "./board-mount";
+import { settingsPage } from "./board-settings-dom";
 
 const page = readFileSync(join(import.meta.dir, "../../web/board.html"), "utf8");
 const cut = (name: string) => { const i = page.indexOf(`function ${name}(`); return page.slice(i, page.indexOf("\n}\n", i) + 2); };
@@ -101,4 +103,14 @@ test("the crew row shows a member's own wish and every pending wish with age and
     { wish: "restart", mode: "idle", age_s: 300, by: "op" }, { wish: "reload", age_s: 20, by: null }, { wish: "clear", age_s: 4 * 3600, by: "lead" }] }))
     .toBe("wants stopped · restart idle 5m by op · reload <1m by someone · clear 4h by lead");
   expect(page).toContain("wishText(m.wish)");
+});
+
+test("a role that moves back up says so beside its arrow", async () => {
+  const row = { role: "builder", agent: "claude", model: "opus", effort: "", spawn: "always", fallbacks: "", plan: "", source: "default", back_up: true };
+  const p = await settingsPage({ hash: "#settings/roles", fixtures: { "api/roles": { roles: [row], catalog: [] } } });
+  try {
+    const tag = await until(() => p.$("#settings .role-head .back-up"));
+    expect(tag.textContent).toBe("↑ moves back up");
+    expect(p.r.errors).toEqual([]);
+  } finally { await p.w.happyDOM.close(); }
 });
