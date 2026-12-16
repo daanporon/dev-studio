@@ -50,10 +50,12 @@ export async function weakenedFacts(base: string | null, cwd?: string): Promise<
   if (!base) return { hits: null, in_commits: false };
   const o = cwd ? { cwd } : undefined;
   const range = `${base}...HEAD`;
+  // A loop replay runs this in the folder its request names (approval-gate U2): no program from that
+  // repo's config (diff.external, a textconv driver, gpg.program for a signature) may run.
   const [ns, un, log] = await Promise.all([
-    runCmd(["git", "diff", "-M", "--name-status", range], o),
-    runCmd(["git", "diff", "-M", "-U0", "--no-color", range], o),
-    runCmd(["git", "log", "--format=%B", `${base}..HEAD`], o),
+    runCmd(["git", "diff", "--no-ext-diff", "--no-textconv", "-M", "--name-status", range], o),
+    runCmd(["git", "diff", "--no-ext-diff", "--no-textconv", "-M", "-U0", "--no-color", range], o),
+    runCmd(["git", "log", "--no-show-signature", "--format=%B", `${base}..HEAD`], o),
   ]);
   if (ns.rc !== 0 || un.rc !== 0) return { hits: null, in_commits: false };
   return { hits: scanDiff(ns.out, un.out), in_commits: log.rc === 0 && SECTION_RE.test(log.out) };
