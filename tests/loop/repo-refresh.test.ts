@@ -252,10 +252,10 @@ describe("trees the tick leaves alone, silently", () => {
 });
 
 describe("the tick", () => {
-  async function tick(f: Fx, wt: string, ...args: string[]) {
+  async function tick(f: Fx, wt: string, args: string[] = [], extra: Record<string, string> = {}) {
     const env: Record<string, string> = {};
     for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !/^(DS_|ORCA_)/.test(k) && k !== "CLAUDE_PROJECT_DIR") env[k] = v;
-    Object.assign(env, { DS_STATE_ROOT: f.root, DS_MEMBER: "fx/demo/lead", DS_WT: wt, DS_INSTR_SEEN: process.env.DS_INSTR_SEEN! });
+    Object.assign(env, { DS_STATE_ROOT: f.root, DS_MEMBER: "fx/demo/lead", DS_WT: wt, DS_INSTR_SEEN: process.env.DS_INSTR_SEEN!, ...extra });
     const p = Bun.spawn([join(import.meta.dir, "..", "..", "bin", "lib", "watch.sh"), "--worktree", "1", ...args], { cwd: wt, env, stdout: "pipe", stderr: "pipe" });
     const [out, code] = await Promise.all([new Response(p.stdout).text(), p.exited]);
     return { out, code };
@@ -276,7 +276,7 @@ describe("the tick", () => {
   test("watch.sh prints the REPO: line with the messages; a --poll peek moves nothing", async () => {
     const f = await fixture(), wt = await f.add("ds-fx-lead-demo"), old = await head(wt), tip = await f.advance();
     lead(f, wt);
-    expect((await tick(f, wt, "--poll")).code).toBe(0);
+    expect((await tick(f, wt, ["--poll"])).code).toBe(0);
     expect(await head(wt)).toBe(old);
     const r = await tick(f, wt);
     expect(r.out).toContain("REPO: this worktree moved to origin/trunk");
@@ -292,6 +292,16 @@ describe("the tick", () => {
     expect(r.code).toBe(0);
     expect(r.out).toContain("plan is ready");
     expect(r.out).not.toContain("REPO:");
+    expect(await head(wt)).toBe(old);
+  }, 30_000);
+
+  test("on main a side member's call prints the line its side gathered, and moves nothing here", async () => {
+    const f = await fixture(), wt = await f.add("ds-fx-lead-demo"), old = await head(wt);
+    await f.advance();
+    lead(f, wt);
+    const facts = JSON.stringify({ instr: "unchanged", repo: "REPO: from the side" });
+    const r = await tick(f, wt, [], { DS_LINK_FORWARDED: "1", DS_LINK_WT: `local::${wt}`, DS_LINK_FACTS: facts });
+    expect(r.out).toContain("REPO: from the side");
     expect(await head(wt)).toBe(old);
   }, 30_000);
 
