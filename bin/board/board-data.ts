@@ -3538,10 +3538,10 @@ export function hostsJson(project: string, root = stateRoot()) {
     });
     const pending = hasHosts(db) ? listHosts(db.s, {}, now).filter((h) => h.status === "pending").map((h) => String(h.name)) : [];
     // Every project main's loop runs, each with its `side_hosts` value (read as limitsJson reads it).
-    const env = limitEnv("side_hosts"), word = (p: string) => String(db.one("SELECT value FROM config WHERE project = ? AND file = 'limits.conf' AND key = 'side_hosts'", p)?.value ?? "").trim().split(/\s+/)[0];
+    const env = limitEnv("side_hosts");
     const projects = loopProjects(root).map((p) => {
-      const ev = process.env[env], own = word(p);
-      return { project: p, value: ev || own || word("") || "on", source: ev ? "env" : own ? "override" : "default", env };
+      const source = process.env[env] ? "env" : db.one("SELECT 1 FROM config WHERE project = ? AND file = 'limits.conf' AND key = 'side_hosts'", p) ? "override" : "default";
+      return { project: p, value: limit(db.s, p, "side_hosts"), source, env };
     });
     return { project, join: joinInfo(db, now), hosts: [main, ...sides], pending, projects };
   }, root);
