@@ -8,8 +8,9 @@ import { join } from "node:path";
 const page = readFileSync(join(import.meta.dir, "../../web/board.html"), "utf8");
 const cut = (name: string) => { const i = page.indexOf(`function ${name}(`); return page.slice(i, page.indexOf("\n}\n", i) + 2); };
 const lineOf = (start: string) => { const i = page.indexOf(start); return page.slice(i, page.indexOf("\n", i) + 1); };
-// CHAT_MAX, chatTone, chatTurn and ChatPanel sit together, from the panel's comment to ChatPanel's closing brace.
-const chatSrc = (() => { const i = page.indexOf("const CHAT_MAX = "); const j = page.indexOf("function ChatPanel("); return page.slice(i, page.indexOf("\n}\n", j) + 2); })();
+// CHAT_MAX, chatTone, chatTurn and ChatPanel sit together, from the panel's comment to ChatPanel's closing brace; the page's
+// icon helper comes first, with no paths.
+const chatSrc = "const ICONS = {}; " + lineOf("const icon = ") + (() => { const i = page.indexOf("const CHAT_MAX = "); const j = page.indexOf("function ChatPanel("); return page.slice(i, page.indexOf("\n}\n", j) + 2); })();
 const html = (strings: TemplateStringsArray, ...values: any[]) => ({ strings: strings.join("\u0000"), values });
 const nodes = (v: any): any[] => Array.isArray(v) ? v.flatMap(nodes) : v?.strings !== undefined ? [v, ...v.values.flatMap(nodes)] : [];
 const fnIn = (n: any) => n.values.find((v: any) => typeof v === "function");
@@ -114,7 +115,8 @@ test("crew-terminal-access U5: <script> and <img onerror> in agent text render a
   p.setData({ agent: "claude", source: "transcript", sends: [], turns: [
     { role: "assistant", text: "look <script>alert(1)</script> and <img src=x onerror=alert(2)> [x](javascript:alert(3))", at: T }] });
   const all = nodes(p.render());
-  const md = all.flatMap((n) => n.values).find((v: any) => v && typeof v === "object" && "__html" in v).__html;
+  // The rendered markdown: the panel's drawn icons carry an `__html` too, empty under this file's ICONS stub.
+  const md = all.flatMap((n) => n.values).find((v: any) => v && typeof v === "object" && typeof v.__html === "string").__html;
   expect(md).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
   expect(md).toContain("&lt;img src=x onerror=alert(2)&gt;");
   expect(md).not.toMatch(/<script|<img|href="javascript/);

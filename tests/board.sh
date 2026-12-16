@@ -785,6 +785,21 @@ rm -f "$SD/dd-sq.json"
 eq "U5: page shows the Debrief group in Docs and the muted label" "$(grep -cF 'const DebriefChip' "$ROOT/web/board.html")$(grep -cF 'id: "debrief", label: "Debrief"' "$ROOT/web/board.html")$(grep -cF 'class="mut nodebrief">${i.name}<' "$ROOT/web/board.html")$(grep -cF '<${Docs} s=${a} onPlan=${setPlan} closed=${true}' "$ROOT/web/board.html")$(grep -cF 'closed=${s.status === "done"}' "$ROOT/web/board.html")" "01113"
 rm -rf "$AD"
 
+# Archived squads list the latest closed first, across projects: ties in topic order, no closed_at last.
+# File-name order differs from close order, and the tied pair's file order from its topic order.
+mkdir -p "$AD"
+arch(){ printf '{"topic":"%s"%s,"units":[]}' "$2" "${3:+,\"closed_at\":\"$3\"}" > "$1.json"; }
+arch "$AD/a-noclose" noclose ""
+arch "$AD/b-oldest" oldest "2026-10-01T10:00:00Z"
+arch "$AD/c-tie" tie-b "2026-10-05T10:00:00Z"
+arch "$AD/d-tie" tie-a "2026-10-05T10:00:00Z"
+arch "$AD/e-newest" newest "2026-10-09T10:00:00Z"
+LBLO="zzorder_$$"; mkdir -p "$DS_STATE_ROOT/$LBLO/archive" "$DS_STATE_ROOT/$LBLO/squads"
+arch "$DS_STATE_ROOT/$LBLO/archive/other" other-project "2026-10-07T10:00:00Z"
+mkdb "$LBL" "$LBLO"; render --json > "$TMP/order.json"
+jt "archived: latest closed first across projects" "$TMP/order.json" '[.archived[].topic] == ["newest","other-project","tie-a","tie-b","oldest","noclose"]' '[.archived[].topic]'
+rm -rf "$AD" "${DS_STATE_ROOT:?}/$LBLO"
+
 # U5: briefs. No files -> empty list; ten files over two weeks -> newest first, only the first has markdown.
 board "$LBL" > "$TMP/b0.json"
 jt "U5: no briefs -> briefings is empty" "$TMP/b0.json" '.briefings == []'
@@ -1377,7 +1392,7 @@ eq "web board: no event id on rows or in the pager" "$(grep -cE '#\$\{e\.id\}|"#
 eq "web board: units footer" "$(grep -cF 'unit_tokens.units} units' "$ROOT/web/board.html")" "1"
 eq "web board: crew footer names builders (all units)" "$(grep -cF 'builders (all units)' "$ROOT/web/board.html")" "1"
 # Settings is a full-window page (B6b; settings-screen-layout-redesign U1): header button, #settings opens it, a left menu, no inline section.
-eq "web board: settings button in the header" "$(grep -cF '⚙<span class="hlbl"> Settings</span>' "$ROOT/web/board.html")" "1"
+eq "web board: settings button in the header" "$(grep -cF '${icon("settings")}<span class="hlbl"> Settings</span>' "$ROOT/web/board.html")" "1"
 eq "web board: #settings and #settings/<tab> open the page" "$(grep -cF '/^#settings(?:\/([a-z-]+))?$/.exec(location.hash)' "$ROOT/web/board.html")" "1"
 eq "web board: settings Esc closes the drawer, then the search, then the page" "$(grep -cF 'if (open) setDrawer(false); else if (query) clearSearch(); else onClose();' "$ROOT/web/board.html")" "1"
 eq "web board: the settings page has no backdrop-click close" "$(grep -cF '<div class="modal" id="settings">' "$ROOT/web/board.html")" "1"

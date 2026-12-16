@@ -70,14 +70,14 @@ test("a squad with paused descendants offers Resume", async () => {
 const flat = (v: any): string => Array.isArray(v) ? v.map(flat).join("") : v?.strings ? v.strings.raw.reduce((out: string, s: string, i: number) => out + s + (i < v.values.length ? flat(v.values[i]) : ""), "") : v == null || v === false || typeof v === "function" || typeof v === "object" ? "" : String(v);
 const barText = (pause: any) => {
   const html = (strings: TemplateStringsArray, ...values: any[]) => ({ strings, values });
-  const lib = new Function("html", "PauseControls", "afkWhen", `${cut("pauseHeld")} ${cut("pauseHeldBy")} ${cut("waitNames")} ${cut("pauseCause")} ${cut("PauseBar")} return PauseBar;`)(html, "PauseControls", () => "14:05");
+  const lib = new Function("html", "PauseControls", "afkWhen", "icon", `${cut("pauseHeld")} ${cut("pauseHeldBy")} ${cut("waitNames")} ${cut("pauseCause")} ${cut("PauseBar")} return PauseBar;`)(html, "PauseControls", () => "14:05", () => "");
   return flat(lib({ s: { label: "p", topic: "one" }, m: { wt: "wt", label: "builder", pause }, toast: () => {} }));
 };
 test("the chat's pause bar says since when and by what", () => {
-  expect(barText({ state: "paused", sources: [{ ...bySquad, requested_at: 1 }] })).toContain("⏸ Paused since 14:05 · the whole squad is paused · it reads nothing until you resume");
+  expect(barText({ state: "paused", sources: [{ ...bySquad, requested_at: 1 }] })).toContain(" Paused since 14:05 · the whole squad is paused · it reads nothing until you resume");
   expect(barText({ state: "paused", sources: [{ scope: "member", source: "dependency", requested_at: 1, prerequisites: [{ kind: "pr", project: "p", ref: "o/r#1" }] }] }))
-    .toContain("⏸ Paused since 14:05 · waits for o/r#1 · it starts again by itself after that");
-  expect(barText({ state: "pausing", sources: [{ scope: "project", project: "p" }] })).toContain("⏸ Pausing · it finishes its current step first · the whole project is paused");
+    .toContain(" Paused since 14:05 · waits for o/r#1 · it starts again by itself after that");
+  expect(barText({ state: "pausing", sources: [{ scope: "project", project: "p" }] })).toContain(" Pausing · it finishes its current step first · the whole project is paused");
   expect(barText({ state: "resuming" })).toContain("Starting again · your message goes in once it is up");
   expect(barText({ state: "resuming", retryable: true })).toContain("The start failed");
   expect(barText({ state: "active" })).toBe("");
