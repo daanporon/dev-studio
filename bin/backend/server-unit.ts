@@ -13,7 +13,8 @@
 // In a unit the server runs under a small shell that writes its pid to `<log>.pid` and, when it ends,
 // its exit code to `<log>.exit` (`exitCodeOf`), since the caller is not its parent. Its stdout and
 // stderr append to `log`. The unit does not inherit the caller's environment: `env` is the whole
-// environment the server gets (default: the caller's, without ORCA_*).
+// environment the server gets (default: the caller's, without ORCA_*). The unit has OOMPolicy=continue:
+// systemd's default (stop) ends the server, and every agent on it, when any one process in it is OOM-killed.
 import { closeSync, mkdirSync, openSync, readFileSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
 
@@ -64,7 +65,7 @@ async function viaUnit(spec: ServerSpec, env: Record<string, string>): Promise<S
   const setenv = Object.entries(env).filter(([k, v]) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(k) && !/[\n\0]/.test(v)).flatMap(([k, v]) => ["-E", `${k}=${v}`]);
   let r: Bun.SyncSubprocess;
   try {
-    r = Bun.spawnSync([which("systemd-run") ?? "systemd-run", "--user", "--collect", "--quiet", "--unit", unit,
+    r = Bun.spawnSync([which("systemd-run") ?? "systemd-run", "--user", "--collect", "--quiet", "--unit", unit, "-p", "OOMPolicy=continue",
       ...(spec.cwd ? ["-p", `WorkingDirectory=${spec.cwd}`] : []),
       ...(spec.maxRuntimeS && spec.maxRuntimeS > 0 ? ["-p", `RuntimeMaxSec=${Math.ceil(spec.maxRuntimeS)}`] : []), "-p", `StandardOutput=append:${spec.log}`, "-p", `StandardError=append:${spec.log}`,
       ...setenv, "--", "sh", "-c", script, "sh", pidFile, exitFile, ...spec.argv], { timeout: 15_000, stdout: "ignore", stderr: "ignore" });
