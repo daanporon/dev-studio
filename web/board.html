@@ -1400,6 +1400,23 @@ textarea.pf-in.start-text{line-height:1.45;resize:none;overflow-y:auto;max-heigh
 .chat-tab{flex:none;display:inline-flex;align-items:center;gap:6px;max-width:200px;padding:5px 10px;border:1px solid transparent;border-bottom:0;border-radius:6px 6px 0 0;background:transparent;color:var(--mut);font:600 12px var(--mono);cursor:pointer}
 .chat-tab.on{background:var(--panel2);color:var(--fg);border-color:var(--line)}
 .chat-tab>.dot{flex:none;box-sizing:border-box}
+.robot{display:inline-block;flex:none;width:22px;height:22px;line-height:0}
+.robot svg{display:block;width:100%;height:100%;overflow:visible}
+.chat-mi:has(>.chat-robots){flex-wrap:wrap;row-gap:2px}
+.chat-mi:has(>.chat-robots)>.chat-swlabel{flex:1 1 auto;max-width:100%}
+.chat-robots{display:flex;flex-wrap:wrap;gap:3px;order:1;margin-left:auto;padding-left:6px;min-width:0}
+.chat-robots>.dot{align-self:center}
+.rb-bob{animation:rb-bob 1.1s ease-in-out infinite;transform-origin:24px 44px}
+.rb-breathe{animation:rb-breathe 3.6s ease-in-out infinite;transform-origin:24px 44px}
+.rb-blink{animation:rb-blink 4s infinite;transform-box:fill-box;transform-origin:center}
+.rb-glance{animation:rb-glance 5s ease-in-out infinite}
+.rb-z{animation:rb-z 3.6s ease-in infinite;transform-box:fill-box;transform-origin:center}
+@keyframes rb-bob{0%,100%{transform:translateY(0) rotate(-2deg)}50%{transform:translateY(-2.5px) rotate(2deg)}}
+@keyframes rb-breathe{0%,100%{transform:scaleY(1)}50%{transform:scaleY(.96)}}
+@keyframes rb-blink{0%,93%,100%{transform:scaleY(1)}96%{transform:scaleY(.1)}}
+@keyframes rb-glance{0%,30%,100%{transform:translateX(0)}38%,55%{transform:translateX(-1.2px)}63%,85%{transform:translateX(1px)}}
+@keyframes rb-z{0%{transform:translate(0,4px) scale(0)}40%{transform:translate(1px,0) scale(1)}100%{transform:translate(3px,-5px) scale(0)}}
+@media (prefers-reduced-motion:reduce){.rb-bob,.rb-breathe,.rb-blink,.rb-glance,.rb-z{animation:none}}
 .chat-tab:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
 .chat-swlabel{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chat-new{display:inline-block;flex:none;width:8px;height:8px;margin-left:6px;border-radius:50%;background:var(--blue)}
@@ -5086,10 +5103,11 @@ const chatTabLabel = (s, m, members) => {
 };
 // A tab's member as the board knows it (the chat's own crew has no state): the crew list's row for the same worktree.
 const chatTabMember = (s, m) => ((s && s.members) || []).find((x) => x.wt && x.wt === m.wt) || null;
-const chatDotSay = (s, m) => crewDot(s, m).why || m.state || "";
-// The squad list's dot is its crew's worst one: the member whose crewDot is red, else amber, else working, waiting, done.
+const chatDotSay = (s, m) => m.broken ? "stopped unexpectedly" : crewDot(s, m).why || m.state || "";
+// The squad list draws a robot per member and says its crew's worst state: a broken member, else the one whose crewDot is
+// red, else amber, else working, waiting, done.
 const CHAT_DOT_RANK = ["", "done", "waiting", "working spin", "warnd", "bad"];
-const chatSquadWorst = (s) => ((s && s.members) || []).reduce((w, m) => (!w || CHAT_DOT_RANK.indexOf(crewDot(s, m).cls) > CHAT_DOT_RANK.indexOf(crewDot(s, w).cls) ? m : w), null);
+const chatSquadWorst = (s) => ((s && s.members) || []).reduce((w, m) => (!w || (!w.broken && (m.broken || CHAT_DOT_RANK.indexOf(crewDot(s, m).cls) > CHAT_DOT_RANK.indexOf(crewDot(s, w).cls))) ? m : w), null);
 const chatMemberAria = (m, fresh) => m.label + (fresh ? ", new reply" : "");
 const chatTabAria = (s, m, members, fresh) => {
   const short = chatTabLabel(s, m, members), known = chatTabMember(s, m), say = known ? chatDotSay(s, known) : "";
@@ -5850,10 +5868,11 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   const sqOthers = sqs.filter((e) => e !== sqHere), sqAsk = sqOthers.some((e) => e.ask);
   const sqName = sqHere ? sqHere.name : topic === "_studio" ? "Studio · " + project : topic;
   const sqTip = sqHere && sqHere.tip ? sqHere.tip : sqName;
-  const sqSay = (e) => { const w = e.s && chatSquadWorst(e.s), say = w ? crewDot(e.s, w).why : ""; return say ? ", " + say : ""; };
+  const sqSay = (e) => { const w = e.s && chatSquadWorst(e.s), say = w ? (w.broken ? "an agent stopped unexpectedly" : crewDot(e.s, w).why) : ""; return say ? ", " + say : ""; };
   const sqAria = (e) => e.name + (e.mark ? ", " + e.mark : "") + sqSay(e) + (e.ask ? ", open question" : "") + (e.fresh ? ", new reply" : "");
-  const sqDot = (e) => { if (!e.s) return null; const w = chatSquadWorst(e.s); return w ? crewDotView(e.s, w) : html`<span class="dot"></span>`; };
-  const sqMarks = (e) => html`${sqDot(e)}<span class="chat-swlabel">${e.name}</span>${e.mark && html`<span class="mut chat-swmark"> ${e.mark}</span>`}${e.ask && html`<span class="chat-ask" title="Has an open question" aria-label="open question">?</span>`}${(term || e !== sqHere) && e.fresh && html`<span class="chat-new" title="New reply" aria-hidden="true"></span>`}`;
+  const sqCrew = (e) => (e.s && e.s.members) || [];
+  const sqDot = (e) => (e.s && !sqCrew(e).length ? html`<span class="dot"></span>` : null);
+  const sqMarks = (e) => html`${sqDot(e)}<span class="chat-swlabel">${e.name}</span>${sqCrew(e).length > 0 && html`<span class="chat-robots">${sqCrew(e).map((m) => robotView(e.s, m))}</span>`}${e.mark && html`<span class="mut chat-swmark"> ${e.mark}</span>`}${e.ask && html`<span class="chat-ask" title="Has an open question" aria-label="open question">?</span>`}${(term || e !== sqHere) && e.fresh && html`<span class="chat-new" title="New reply" aria-hidden="true"></span>`}`;
   const proposals = board ? chatProposals(board) : [];
   const propList = (role) => proposals.length > 0 && html`<div class="chat-proph" aria-hidden="true">Proposed</div>${proposals.map((e) => html`<button key=${e.key} type="button" class="btn chat-mi chat-prop" role=${role} aria-label=${e.aria} title=${e.name}
     onClick=${() => { setMenu(false); setAsk(e.key); }}><span class="chat-swlabel">${e.name}</span>${e.starting && html`<span class="chat-propstart">starting…</span>`}</button>`)}`;
@@ -5951,7 +5970,7 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
       ${tabbed && html`<div class="chat-tabs" role="tablist" aria-label="Members of this squad" ref=${tabs} onKeyDown=${tabKey}>${view && squad && html`<button key="ov" type="button" id="chat-tab-ov" class=${"chat-tab" + (ov ? " on" : "")} role="tab"
         aria-selected=${ov ? "true" : "false"} tabindex=${ov ? 0 : -1} title="Overview" onClick=${() => { setMenu(false); setOv(true); }}><span class="chat-swlabel">Overview</span></button>`}${members.map((m, i) => { const on = !ov && m.wt === shown.wt; return html`<button key=${m.wt} id=${tabId(i)} class=${"chat-tab" + (on ? " on" : "")} role="tab"
         aria-selected=${on ? "true" : "false"} tabindex=${on ? 0 : -1} title=${m.label} aria-label=${chatTabAria(squad, m, members, !on && chatNewReply(project, m))}
-        onClick=${() => switchTo(m)}>${chatTabMember(squad, m) && crewDotView(squad, chatTabMember(squad, m))}<span class="chat-swlabel">${chatTabLabel(squad, m, members)}</span>${ask(m)}${!on && dot(m)}</button>`; })}</div>`}
+        onClick=${() => switchTo(m)}>${chatTabMember(squad, m) && robotView(squad, chatTabMember(squad, m))}<span class="chat-swlabel">${chatTabLabel(squad, m, members)}</span>${ask(m)}${!on && dot(m)}</button>`; })}</div>`}
       ${ov && html`<${ChatOverview} key=${project + "/" + topic} s=${squad} flow=${board.flow} projects=${board.projects} toast=${toast} onUnit=${openUnit} onMember=${(m) => switchTo(members.find((x) => x.wt === m.wt) || { wt: m.wt, label: m.label })} onLift=${onLift} onLeave=${onClose}
         detail=${{ onStartProposal: (p) => onStartProposal(squad, p), onPlan, setAsk, askKeys, prerequisites: board.prerequisites, openChat, studio: board.studio }} />`}
       ${term && html`<iframe class="chat-term" src="terminal" title="Terminal" ref=${frame} onLoad=${() => { focusFrame(); if (window.dsTermChanged) window.dsTermChanged(); }}></iframe>`}
@@ -6906,6 +6925,58 @@ function OtherPrsBox({ s }) {
   return otherPrs.length > 0 && html`<div class="box"><h3>Other pull requests <span>not on a work unit</span></h3>${otherPrs.map((p) => html`<${PrChip} key=${p.num} pr=${p} />`)}</div>`;
 }
 // One crew member's facts, as a Crew row's cells and as the chat's member box.
+// A small robot per role, in place of the crew dot in the chat tabs and the chat's squad list (the operator's drawings).
+// Its state is crewDot's; only `broken` (the board's own rule, agentBroken in board-data.ts) adds one of its own.
+const ROBOT = (() => {
+  const C = { studio: "#c3cbd8", lead: "#6ea8fe", thinker: "#b99cff", builder: "#e59a6c", reviewer: "#5cc8c2", tester: "#a3cf6b", researcher: "#e58fc3" }, K = "#12151b";
+  const p = (d, f) => `<path d="${d}" fill="${f}"/>`, c = (x, y, r, f) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${f}"/>`;
+  const e = (x, y, a, b, f) => `<ellipse cx="${x}" cy="${y}" rx="${a}" ry="${b}" fill="${f}"/>`;
+  const r = (x, y, w, h, q, f) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${q}" fill="${f}"/>`;
+  const l = (d, s, w) => `<path d="${d}" fill="none" stroke="${s}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  const hat = {
+    studio: (k) => l("M8 26V21a16 14 0 0 1 32 0v5", k, 3) + r(3, 22, 7, 13, 3.5, k) + r(38, 22, 7, 13, 3.5, k),
+    lead: (k) => l("M24 14V2", k, 2.4) + p("M25 2h13l-4 4 4 4H25z", k),
+    thinker: (k) => c(24, 6, 5.5, "#ffe9a8") + r(21.5, 10.5, 5, 4, 1, k),
+    builder: () => p("M10 15a14 12 0 0 1 28 0z", "#ffd45e") + r(6, 13, 36, 3.6, 1.8, "#ffd45e") + r(22, 3, 4, 10, 2, "#d9a93a"),
+    reviewer: (k) => l("M24 14V8", k, 2.4) + c(24, 6, 3, k),
+    tester: (k) => p("M20 1h8v5l5 8H15l5-8z", "#dff3ff") + p("M18 10h12l3 4H15z", k) + r(18.5, 0, 11, 2.4, 1.2, "#dff3ff"),
+    researcher: () => p("M14 13c0-9 4-9 7-8 2 1 4 1 6 0 3-1 7-1 7 8z", "#c9a26b") + r(5, 12, 38, 3.6, 1.8, "#c9a26b") + r(14, 9.6, 20, 2.6, 0, "#7d5f38"),
+  };
+  const eyes = (s, a, b, y) => s === "idle" ? l(`M${a - 3.2} ${y}q3.2 3.5 6.4 0M${b - 3.2} ${y}q3.2 3.5 6.4 0`, "#fff", 2.2)
+    : [a, b].map((x) => l(`M${x - 2.6} ${y - 2.6}l5.2 5.2M${x + 2.6} ${y - 2.6}l-5.2 5.2`, "#fff", 2.2)).join("");
+  const look = (s, a, b, y, big) => {
+    if (s === "idle" || s === "stuck" || s === "broken") return eyes(s, a, b, y);
+    const up = s === "need" ? -1.3 : 0, x = 0.4 - up * 0.5, t = y + 0.6 + up * 1.2, g = y - 0.5 + up * 1.2;
+    return `<g class="rb-blink">${e(a, y, 3.9, 4.8, "#fff")}${e(b, y, big ? 5 : 3.9, big ? 5.6 : 4.8, "#fff")}<g class="${s === "work" ? "rb-glance" : ""}">${c(a + x, t, 2.3, K)}${c(b + x, t, big ? 2.9 : 2.3, K)}${c(a + x + 0.8, g, 0.8, "#fff")}${c(b + x + 0.8, g, 0.9, "#fff")}</g></g>`;
+  };
+  const mouth = (s, k) => s === "idle" ? l("M22.5 35h3", k, 1.8) : s === "stuck" ? l("M21.5 35.5q2.5-2.3 5 0", k, 1.8)
+    : s === "broken" ? l("M21 35.5h6", "#fff", 1.8) : s === "need" ? e(24, 35, 1.5, 1.7, k) : l("M21 34q3 3 6 0", k, 1.9);
+  const badge = (s) => s === "need" ? c(40, 8, 7, "#f2b53d") + r(38.8, 3.8, 2.4, 5.2, 1.2, K) + c(40, 11.2, 1.4, K)
+    : s === "stuck" ? c(40, 8, 7, "#f0675b") + l("M37.5 5.5l5 5M42.5 5.5l-5 5", K, 2)
+    : s === "idle" ? `<g class="rb-z">${l("M37 3h6l-6 7h6", "#c9d1dc", 2.2)}</g>`
+    : s === "broken" ? c(41, 9, 2.6, "#818998") + c(45, 4.5, 1.8, "#818998") : "";
+  const svg = (role, s) => {
+    const k = s === "broken" ? `color-mix(in srgb, ${C[role]} 45%, #6b7280)` : C[role], big = role === "reviewer";
+    const body = hat[role](k) + r(7, 14.5, 34, 28, 10, k) + r(10.5, 18.5, 27, 20, 8, K) + look(s, 18, 30, 26, big) + mouth(s, k)
+      + (big && s !== "broken" ? l("M36.3 26a6.3 6.3 0 1 1-12.6 0a6.3 6.3 0 1 1 12.6 0M34.6 30.6l4.6 5", "#ffe9a8", 2) : "") + r(14.5, 42, 6.5, 4, 2, k) + r(27, 42, 6.5, 4, 2, k);
+    const g = s === "broken" ? `<g transform="rotate(-12 24 44)">${body}</g>`
+      : `<g class="${s === "work" ? "rb-bob" : s === "idle" ? "rb-breathe" : ""}"${s === "idle" ? ' opacity=".72"' : ""}>${body}</g>`;
+    return `<svg viewBox="0 0 48 48" aria-hidden="true">${g}${badge(s)}</svg>`;
+  };
+  return { has: (role) => Object.prototype.hasOwnProperty.call(C, role), svg };
+})();
+const robotState = (s, m) => {
+  if (m.broken) return "broken";
+  const cls = crewDot(s, m).cls;
+  return cls === "bad" ? "stuck" : cls === "warnd" ? "need" : cls === "working spin" ? "work" : "idle";
+};
+const robotSay = (s, m) => m.broken ? "stopped unexpectedly" : crewDot(s, m).why || m.state || "idle";
+const robotView = (s, m) => {
+  if (!ROBOT.has(m.role)) return crewDotView(s, m);
+  const st = robotState(s, m), say = robotSay(s, m);
+  return html`<span key=${m.wt || m.label} class="robot" data-role=${m.role} data-state=${st} role="img" title=${say} aria-label=${say}
+    dangerouslySetInnerHTML=${{ __html: ROBOT.svg(m.role, st) }}></span>`;
+};
 const crewDotView = (s, m) => { const d = crewDot(s, m); return html`<span class=${"dot " + d.cls} title=${d.why || undefined} aria-label=${d.why || undefined}></span>`; };
 function CrewState({ m }) {
   return html`<span class="st" title=${[m.pause && m.pause.reason, wishText(m.wish)].filter(Boolean).join(" · ")}>${m.pause && m.pause.state !== "active" ? pauseLabel(m.pause.state) : m.state}${wishText(m.wish) ? html`<span class="wish"> · ${wishText(m.wish)}</span>` : ""}</span>`;

@@ -1336,7 +1336,9 @@ selection is cut to fit, and a full box takes none.
 **Switch members inside the Chat panel.** With two or more live members in the squad, the panel
 shows a tab per member under its title in the Crew box's order: `lead`, `thinker` and `tester` by role, a
 Builder by its unit's number and the first words of its title (`U1 carry on`), with the member's full name in the
-tooltip. A tab starts with the state dot the Crew box shows for that member, and has a `?` when the member asks you
+tooltip. A tab starts with the member's robot (each role its own colour and hat), which shows the Crew box's state: it moves
+while the agent works, sleeps when idle, has an amber mark when held or paused, a red mark when stuck, and X eyes when the agent
+stopped unexpectedly (the tooltip says it in words). The tab has a `?` when the member asks you
 something and a blue dot at its end when it wrote a reply you have not seen in this browser;
 one click shows that member's chat without closing the panel; a phone shows the same tab row. What you
 typed for each member stays with it (per browser tab, kept across a switch, a close and a reload) until you send it.
@@ -1345,8 +1347,7 @@ typed for each member stays with it (per browser tab, kept across a switch, a cl
 `Chat · <squad>`, because the squad column does the switching), followed by `· <member>`
 only when the squad has one member and so no tab row: the squad is a
 button that lists the project's Studio (each project's on a host-wide board) and every squad with a
-running Thinker or Lead (a suspended squad is left out), each with a state dot (the worst of its crew's dots: red,
-then amber, then working) and a `?` for an open question; the button's border turns amber, with a `?`, when another
+running Thinker or Lead (a suspended squad is left out), each with its crew's robots, one per member, and a `?` for an open question; the button's border turns amber, with a `?`, when another
 squad has an open question. Picking a squad shows the same
 role there (from a Thinker you land on its Thinker, from a Lead on its Lead), else its Thinker, else its
 Lead, with that squad's own member tabs. After the squads, a **Proposed** part lists each proposed squad you have
