@@ -17,8 +17,8 @@ export const status = (doc: any, key: string) => {
 };
 // The status line's buttons (undo, reset), by their text.
 export const actions = (doc: any, key: string) => [...(row(doc, key)?.querySelectorAll(".srow-status button") ?? [])].map((b: any) => b.textContent);
-// The keys of every setting row shown, in page order.
-export const keys = (doc: any) => [...doc.querySelectorAll(ROW)].map((r: any) => r.getAttribute("data-key"));
+// The keys of every setting row shown, in page order (the Notifications switch and sound note are rows without one).
+export const keys = (doc: any) => [...doc.querySelectorAll(ROW + "[data-key]")].map((r: any) => r.getAttribute("data-key"));
 // The keys a category's Host tab shows for its chosen host, in page order: the rows of a host's keys and the block
 // rows (main's working hours) alike.
 export const hostKeys = (doc: any) => [...doc.querySelectorAll("#settings .host-group [data-key]")].map((e: any) => e.getAttribute("data-key"));
