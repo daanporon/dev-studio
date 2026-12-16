@@ -18,7 +18,7 @@ test("Skills is the third tab, grouped by the same kind of role groups, one coll
   expect(page).toContain('["skills", "Skills"]');
   expect(page).toContain("SKILL_ROLE_GROUPS");
   expect(page).toContain('aria-expanded=${isOpen}');
-  for (const t of ["How this works", "name-only", "applies at the next start", "🔒", ">new<", "Restart ${running} running"]) expect(page).toContain(t);
+  for (const t of ["How this works", "name-only", "applies at the next start", 'icon("lock")', ">new<", "Restart ${running} running"]) expect(page).toContain(t);
 });
 test("an edit marks the role, a required skill has no picker, and the page posts to api/skills", () => {
   expect(page).toContain('post("api/skills", { project, role, ...body })');

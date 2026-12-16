@@ -40,12 +40,12 @@ test("the toggle fills the window, is kept across close and reopen, and leaves f
   const t = await open();
   try {
     expect(full(t.doc)).toBeNull();
-    expect(toggle(t.doc).textContent).toBe("⛶");
+    expect(toggle(t.doc).querySelector("svg.glyph").getAttribute("data-icon")).toBe("maximize");
     expect(toggle(t.doc).getAttribute("aria-pressed")).toBe("false");
     await t.click(toggle(t.doc));
     expect(full(t.doc)).not.toBeNull();
     expect(t.w.localStorage.getItem("chat:full")).toBe("true");
-    expect(toggle(t.doc).textContent).toBe("⤡");
+    expect(toggle(t.doc).querySelector("svg.glyph").getAttribute("data-icon")).toBe("minimize");
     expect(toggle(t.doc).getAttribute("title")).toBe("Leave full screen");
     expect(toggle(t.doc).getAttribute("aria-pressed")).toBe("true");
     await t.click(t.doc.querySelector(".chat-modal .mclose"));

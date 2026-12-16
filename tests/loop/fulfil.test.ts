@@ -11,7 +11,7 @@ import { LoopActuator, type Fulfiller } from "../../bin/loop/core/actuator.ts";
 import { FakeBackend as FakeOrca } from "../../bin/loop/fakes/orca.ts";
 import { importJson } from "../../bin/loop/db/import-json.ts";
 import { DIRS, load, type Reconciler } from "../../bin/loop/core/plugins.ts";
-import { giveUpQueued } from "../../bin/loop/messages/replay.ts";
+import { giveUpQueued, replayScriptsForTest } from "../../bin/loop/messages/replay.ts";
 import { now, open, type Row, type Store } from "../../bin/loop/core/store.ts";
 import { Loop } from "../../bin/loop/core/tick.ts";
 
@@ -27,6 +27,7 @@ const T = 1_800_000_000;
 const temps: string[] = [], stores: Store[] = [];
 let tries: string | undefined;
 afterEach(() => {
+  replayScriptsForTest(null);
   for (const s of stores.splice(0)) { try { s.close(); } catch { /* closed */ } }
   for (const t of temps.splice(0)) rmSync(t, { recursive: true, force: true });
   if (tries === undefined) delete process.env.DS_LOOP_SEND_TRIES; else process.env.DS_LOOP_SEND_TRIES = tries;
@@ -56,6 +57,7 @@ case "$1" in
 esac
 `);
   chmodSync(f, 0o755);
+  replayScriptsForTest(f);
   return f;
 }
 const runs = (s: Store) => (existsSync(join(s.root, "child.log")) ? readFileSync(join(s.root, "child.log"), "utf8").trim().split("\n") : []);

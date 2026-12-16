@@ -566,7 +566,7 @@ test("Documents: a squad without a Try it page has no Try it group", async () =>
   } finally { await r.window.happyDOM.close(); }
 });
 
-test("the dim ★ on a Merged card reads at opacity .7, dimmer than the bright ★ (U6)", async () => {
+test("the dim ★ on a Merged card is grey at full opacity, not the bright ★'s colour (U6)", async () => {
   const bright = { ...flowBoard.flow.cards[0], focus: "on", key: "fixture/gone/bright", slug: "bright" };
   const r = await mount({ ...flowBoard, flow: { ...flowBoard.flow, cards: [bright, ...flowBoard.flow.cards] } }, false);
   const doc = r.window.document;
@@ -578,9 +578,9 @@ test("the dim ★ on a Merged card reads at opacity .7, dimmer than the bright �
   expect(dim).not.toBeNull();
   expect(dim.getAttribute("title")).toBe("focus squad");
   expect(doc.querySelector('.fcard[data-key="fixture/gone/m1"] .umark')).toBeNull();
-  const op = (el: any) => Number(r.window.getComputedStyle(el).opacity || 1);
-  expect(op(dim)).toBeGreaterThanOrEqual(0.6);
-  expect(op(dim)).toBeLessThan(op(doc.querySelector(".fcard .umark.focus:not(.held)")));
+  const color = (el: any) => r.window.getComputedStyle(el).color;
+  expect(Number(r.window.getComputedStyle(dim).opacity || 1)).toBe(1);
+  expect(color(dim)).not.toBe(color(doc.querySelector(".fcard .umark.focus:not(.held)")));
 });
 
 test("the board's top bar keeps clear of the phone's status bar (the Home Screen app runs under the clock)", () => {
@@ -742,7 +742,8 @@ test("chat-with-studio U1: a non-adopted Studio's button is disabled with its re
   } finally { await r.window.happyDOM.close(); }
   const r2 = await mountPage({ ...board, project: "", studio: [studio({ label: "a", wt: "/w/a" }), studio({ label: "b", wt: "/w/b" })] }, false);
   try {
-    expect(btns(r2).map((x) => x.textContent.trim().replace(/\s+/g, " "))).toEqual(["💬 Studio · a", "💬 Studio · b"]);
+    expect(btns(r2).map((x) => x.textContent.trim().replace(/\s+/g, " "))).toEqual(["Studio · a", "Studio · b"]);
+    expect(btns(r2).every((x) => x.querySelector("svg.glyph[aria-hidden=true]"))).toBe(true);
   } finally { await r2.window.happyDOM.close(); }
 });
 

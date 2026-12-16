@@ -1,5 +1,6 @@
-// replay-path.test.ts — U208: a request whose script path is gone (a bin move) runs the one script of that
-// name under <root>/bin/*/; a name found nowhere fails once, not retried. paths-check counts such requests.
+// replay-path.test.ts — U208, then approval-gate U2: a request written before a bin move names an old
+// top-level path; the loop runs its own script for the request's kind whatever argv[0] names, so the old path
+// changes nothing and no replay_path_moved is written. paths-check still counts such requests.
 import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -10,12 +11,14 @@ import { importJson } from "../../bin/loop/db/import-json.ts";
 import { DIRS, load, type Reconciler } from "../../bin/loop/core/plugins.ts";
 import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
 import { Loop } from "../../bin/loop/core/tick.ts";
+import { replayScriptsForTest } from "../../bin/loop/messages/replay.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const T = 1_800_000_000;
 const temps: string[] = [], stores: Store[] = [];
 let tries: string | undefined;
 afterEach(() => {
+  replayScriptsForTest(null);
   for (const s of stores.splice(0)) { try { s.close(); } catch { /* closed */ } }
   for (const t of temps.splice(0)) rmSync(t, { recursive: true, force: true });
   if (tries === undefined) delete process.env.DS_LOOP_SEND_TRIES; else process.env.DS_LOOP_SEND_TRIES = tries;
@@ -85,38 +88,27 @@ function hostRoot(s: Store, folders: string[], name = "send-role.sh"): string {
 }
 const old = (root: string, name = "send-role.sh") => ({ kind: "send-role", key: "send-role:fx:k", argv: [join(root, "bin", name), "x", "lead", "s", "b"], cwd: tmpdir(), from: "term_asker" });
 
-describe("a moved script is found in its folder", () => {
-  test("argv[0] at the old top-level path runs the file in bin/role and logs replay_path_moved once", async () => {
+describe("an old path in argv[0] changes nothing", () => {
+  test("argv[0] at the old top-level path still runs the loop's script for the kind, with no replay_path_moved", async () => {
     const s = imported(), a = rig(s); observe(s);
     const root = hostRoot(s, ["role"]);
+    replayScriptsForTest({ "send-role": join(root, "bin", "role", "send-role.sh") });
     const id = Number(s.request("send-role", old(root), { key: "send-role:fx:k", project: "fx", squad: "x" }).row.id);
     await a.tick(T);
     expect(get(s, id).done_at).toBe(T);
     expect(JSON.parse(String(get(s, id).result)).ok).toBe(true);
     expect(runs(s)).toEqual(["ran role x lead s b"]);
-    const ev = s.db.query("SELECT payload FROM events WHERE kind = 'replay_path_moved'").all() as Row[];
-    expect(ev).toHaveLength(1);
-    expect(JSON.parse(String(ev[0].payload))).toMatchObject({ old: join(root, "bin", "send-role.sh"), new: join(root, "bin", "role", "send-role.sh") });
+    expect(s.db.query("SELECT 1 FROM events WHERE kind = 'replay_path_moved'").all()).toEqual([]);
   });
 
-  test("a name found in no folder fails once with the message and is not retried", async () => {
-    const s = imported(), a = rig(s); observe(s);
-    const root = hostRoot(s, ["role"], "other.sh");
-    const id = Number(s.request("send-role", old(root), { key: "send-role:fx:k", project: "fx", squad: "x" }).row.id);
-    await a.tick(T); await a.tick(T + 1); await a.tick(T + 60);
-    const r = get(s, id);
-    expect(r.done_at).not.toBeNull();
-    expect(JSON.parse(String(r.result))).toMatchObject({ ok: false, error: "script send-role.sh not found under bin/" });
-    expect(runs(s)).toEqual([]);
-  });
-
-  test("a name in two folders fails and is not guessed", async () => {
+  test("argv[0] naming another script that exists runs the kind's script, not that one", async () => {
     const s = imported(), a = rig(s); observe(s);
     const root = hostRoot(s, ["role", "commands"]);
-    const id = Number(s.request("send-role", old(root), { key: "send-role:fx:k", project: "fx", squad: "x" }).row.id);
+    replayScriptsForTest({ "send-role": join(root, "bin", "role", "send-role.sh") });
+    const id = Number(s.request("send-role", { ...old(root), argv: [join(root, "bin", "commands", "send-role.sh"), "x", "lead", "s", "b"] }, { key: "send-role:fx:k", project: "fx", squad: "x" }).row.id);
     await a.tick(T);
-    expect(JSON.parse(String(get(s, id).result)).ok).toBe(false);
-    expect(runs(s)).toEqual([]);
+    expect(JSON.parse(String(get(s, id).result)).ok).toBe(true);
+    expect(runs(s)).toEqual(["ran role x lead s b"]);
   });
 });
 

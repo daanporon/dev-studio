@@ -11,4 +11,6 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 bun="$(command -v bun 2>/dev/null || true)"
 [ -n "$bun" ] || [ ! -x "$HOME/.bun/bin/bun" ] || bun="$HOME/.bun/bin/bun"
 [ -n "$bun" ] || { echo "ds needs bun — install it once: curl -fsSL https://bun.sh/install | bash" >&2; exit 1; }
-exec "$bun" "$ROOT/bin/ds.ts" "$@"
+# No bunfig.toml or .env from the caller's folder (approval-gate U2): bun reads both from its cwd, and a
+# loop replay runs in the folder its request names. /dev/null, not $ROOT/bunfig.toml: a missing file stops bun.
+exec "$bun" --config=/dev/null --no-env-file "$ROOT/bin/ds.ts" "$@"

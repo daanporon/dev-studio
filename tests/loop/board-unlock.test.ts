@@ -89,13 +89,16 @@ test("the mounted page: ⬆3 on the root's Flow card and row, none on the leaf, 
   try {
     expect(run.errors).toEqual([]);
     const card = (key: string) => doc.querySelector(`.fcard[data-key="${key}"]`) as any;
-    expect(card("p/b/root").querySelector(".umark.unlock:not(.held)").textContent).toBe("⬆3");
+    const mark = card("p/b/root").querySelector(".umark.unlock:not(.held)");
+    expect(mark.textContent).toBe("3");
+    expect(mark.querySelector("svg.glyph").getAttribute("data-icon")).toBe("unlock");
     expect(card("p/b/leaf").querySelector(".umark.unlock")).toBeNull();
     card("p/b/root").dispatchEvent(new W.MouseEvent("click", { bubbles: true })); await settle();
-    expect((doc.querySelector(".ud-runs") as any).textContent).toContain("⬆ unlocks 3: goes first inside the limit");
+    expect((doc.querySelector(".ud-runs") as any).textContent).toContain("unlocks 3: goes first inside the limit");
+    expect(doc.querySelector('.ud-runs svg[data-icon="unlock"]')).not.toBeNull();
     doc.querySelector(".ud-close")!.dispatchEvent(new W.MouseEvent("click", { bubbles: true })); await settle();
     card("p/b/leaf").dispatchEvent(new W.MouseEvent("click", { bubbles: true })); await settle();
-    expect((doc.querySelector(".ud-runs") as any).textContent).not.toContain("⬆");
+    expect(doc.querySelector('.ud-runs svg[data-icon="unlock"]')).toBeNull();
   } finally {
     await run.window.happyDOM.close();
   }
@@ -104,7 +107,7 @@ test("the mounted page: ⬆3 on the root's Flow card and row, none on the leaf, 
 test("the mounted page with the key off: the mark is dim", async () => {
   const run = await mount(chain({ unblock_first: "off" }).board()), doc = run.window.document;
   try {
-    expect(doc.querySelector('.fcard[data-key="p/b/root"] .umark.unlock.held')!.textContent).toBe("⬆3");
+    expect(doc.querySelector('.fcard[data-key="p/b/root"] .umark.unlock.held')!.textContent).toBe("3");
   } finally {
     await run.window.happyDOM.close();
   }
