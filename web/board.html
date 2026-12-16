@@ -5426,7 +5426,7 @@ function ChatStatus({ board, toast, onLeave }) {
 // The robot is aria-hidden and the words carry the state; asleep needs none. It hops once when a turn ends: the parent keys it by
 // member, so a load or a switch mounts it with nothing to compare. A role without a drawing keeps the plain Working… line.
 const chatRobotFace = (s, m, working, asks) => {
-  const st = m.state || m.pause || m.broken ? robotState(s, m) : "idle", cap = (w) => w.charAt(0).toUpperCase() + w.slice(1);
+  const st = robotState(s, m), cap = (w) => w.charAt(0).toUpperCase() + w.slice(1);
   if (st === "broken" || st === "stuck") return [st, cap(robotSay(s, m))];
   if (working) return ["work", "Working…"];
   if (asks) return ["need", "Waiting on you"];
