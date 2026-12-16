@@ -4937,10 +4937,10 @@ function ChatStatus({ board, toast, onLeave }) {
       <${StripTable} rows=${rows} all=${board.accounts} adds=${board.account_adds || []} kinds=${board.account_kinds || []} project=${board.project} toast=${toast} open=${rowsOpen} onToggle=${toggleRow} /></div>`}
     ${open === "machine" && M && html`<div class="chat-spop sb-machine" role="dialog" aria-label="Machine">
       <div class="sb-hd"><b>Machine</b><span class="asof">${asOf(asof)}</span></div>
-      ${M.sides && html`<div class="mhost-line"><${HostLine} name="main" sub=${M.host} S=${M} detail=${true} /></div>`}
+      ${M.sides && html`<div class="mhost-line"><${HostLine} name="main" sub=${M.host} S=${M} detail /></div>`}
       <${MachineTiles} M=${M} />
       ${(M.total || M.breakdown) && html`<${MachineTop} M=${M} lstore=${lstore} showProject=${!board.project} />`}
-      ${(M.sides || []).map((S) => html`<div class="mhost" key=${S.host}><div class="mhost-line"><${HostLine} name=${S.host} S=${S} detail=${true} /></div>${S.load && html`<${MachineTiles} M=${S} />`}</div>`)}</div>`}
+      ${(M.sides || []).map((S) => html`<div class="mhost" key=${S.host}><div class="mhost-line"><${HostLine} name=${S.host} S=${S} detail /></div>${S.load && html`<${MachineTiles} M=${S} />`}</div>`)}</div>`}
     <div class="chat-sbar" ref=${bar} data-step=${Math.min(step, SB_STEPS + 1)}>
       ${chips.length > 0 && html`<span class="sb-lbl">Left</span>`}
       ${chips.filter((c) => !folded.has(c.key)).map((c) => html`<button key=${c.key} type="button" class=${"chat-chip sb-acc" + (c.level ? " " + c.level : "") + (c.off ? " off" : "")} title=${c.title} aria-haspopup="dialog" aria-expanded=${open === c.key ? "true" : "false"} onClick=${() => click(c.key)}>
