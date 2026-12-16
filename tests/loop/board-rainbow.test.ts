@@ -49,18 +49,27 @@ test("only transform is animated, on a pseudo-element that takes no clicks", () 
   expect(rule).not.toContain("filter");
 });
 
-test("every text colour keeps 4.5:1 on every colour of the veiled rainbow", () => {
+test("the rainbow is faint and slow, with no veil and no bright edges", () => {
+  const rule = page.match(/\n\.row\.focusrow::before\{([^}]*)\}/)![1];
+  expect(rule).toContain("opacity:.11;background:linear-gradient(90deg,#ff3b5c,");
+  expect(rule.match(/gradient/g)!.length).toBe(1);
+  expect(rule).toContain("animation:rainbow 28s linear infinite");
+  expect(page).not.toContain("rb-veil");
+});
+
+test("every text colour keeps 4.5:1 on every colour of the rainbow, at rest, hovered and opened", () => {
   const hex = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
   const lum = (c: number[]) => c.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)).reduce((n, v, i) => n + v * [0.2126, 0.7152, 0.0722][i], 0);
   const stops = page.match(/linear-gradient\(90deg,(#ff3b5c[^)]*)\) 0 0\/50% 100%/)![1].split(",");
-  const veils = [...page.matchAll(/--rb-veil:rgba\((\d+),(\d+),(\d+),(\.\d+)\)/g)].map((m) => m.slice(1).map(Number));
-  expect(veils.length).toBe(2);
+  const a = Number(page.match(/\n\.row\.focusrow::before\{[^}]*opacity:(\.\d+)/)![1]);
   const root = page.match(/\n:root\{([^}]*)\}/)![1];
+  const own = page.match(/\n\.row\.focusrow\{([^}]*)\}/)![1];
+  const colour = (name: string) => (own.match(new RegExp(`--${name}:(#[0-9a-f]{6})`)) ?? root.match(new RegExp(`--${name}:(#[0-9a-f]{6})`)))![1];
+  const rows = [colour("panel"), page.match(/\n\.row\.squad:hover\{background:(#[0-9a-f]{6})/)![1], page.match(/\n\.row\.open\{[^}]*background:(#[0-9a-f]{6})/)![1]];
   expect(page).toMatch(/\.row\.focusrow\{[^}]*--dim:var\(--mut\)/);
   // Luminance is convex in sRGB, so no point between two stops is lighter than the lighter stop.
-  const worst = Math.max(...veils.flatMap(([r, g, b, a]) => stops.map((s) => lum(hex(s).map((v, i) => [r, g, b][i] * a + v * (1 - a))))));
+  const worst = Math.max(...rows.flatMap((bg) => stops.map((s) => lum(hex(s).map((v, i) => hex(bg)[i] * (1 - a) + v * a)))));
   for (const name of ["fg", "mut", "amber", "red", "blue", "green", "purple"]) {
-    const l = lum(hex(root.match(new RegExp(`--${name}:(#[0-9a-f]{6})`))![1]));
-    expect([name, (l + 0.05) / (worst + 0.05) >= 4.5]).toEqual([name, true]);
+    expect([name, (lum(hex(colour(name))) + 0.05) / (worst + 0.05) >= 4.5]).toEqual([name, true]);
   }
 });
