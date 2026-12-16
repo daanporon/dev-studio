@@ -82,8 +82,7 @@ import { pause, paused } from "../pause/pause.ts";
 import { sendMessage } from "../messages/messages.ts";
 import { headOf } from "../squad/pr-ready.ts";
 import { approvalHolds } from "../squad/approval.ts";
-import { autoOn, reasonsOf, runsUnknown } from "./lifecycle.ts";
-import { runHeld } from "../observers/github.ts";
+import { autoOn, reasonsOf } from "./lifecycle.ts";
 import { envInt } from "../core/tick.ts";
 import { allDone } from "../pause/wake.ts";
 import { retestDue } from "../squad/retest.ts";
@@ -669,8 +668,7 @@ function mergeCardGone(store: Store, project: string, a: Row, text: string, now:
   if (typeof a.head === "string" && a.head && head && head !== a.head) return "the PR has a newer head";
   if (a.disarm !== true) return false;
   if (!autoOn(row)) return "auto-merge is off";
-  if (approvalHolds(store, project, row, now).length || runHeld(reasonsOf(row)).length) return false;
-  return a.run === true && runsUnknown(row) ? false : "the PR is no longer held";
+  return approvalHolds(store, project, row, now).length || reasonsOf(row).length ? false : "the PR is no longer held";
 }
 
 // U4: a "Red PR still blocked" card (lifecycle.ts) goes when its PR merged, closed or is gone, is no

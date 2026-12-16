@@ -1542,7 +1542,7 @@ nothing takes the mark off a unit: a running hold is a different thing and does 
 If GitHub still shows auto-merge on after three tries to turn it off, an **Auto-merge still on for a held PR** card
 appears under **Needs you** (after the `needs_grace_min` wait), with the command to turn it off by hand. The loop keeps
 trying, once every `merge_ready_nudge_min`. The card clears by itself once auto-merge is off, the PR is approved (or no
-longer held by a run on its branch), it merges or closes, or it gets a newer head. The same applies to a PR held by a
+longer held by a run on its branch) with nothing else waiting on it, it merges or closes, or it gets a newer head. The same applies to a PR held by a
 run on its branch (next section).
 
 ### Runs on the branch hold merge-ready

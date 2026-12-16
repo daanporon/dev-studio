@@ -193,7 +193,7 @@ describe("auto-merge still on for a held PR", () => {
     s.upsert("episodes", { project: "fx", subject: REF, kind: "action:alert" },
       { squad: "lc", episode_key: card.episode, state: "done", source: "loop", started_at: at, observed_at: at, ended_at: at });
     expect(await reconcile(r, at)).toBeNull();
-    for (const [i, reasons] of ["mergeable-unknown", "checks-running"].entries()) {
+    for (const [i, reasons] of ["mergeable-unknown", "checks-running", "behind", "threads:1"].entries()) {
       const now = at + 60 * (i + 1);
       pr(s, now, { reasons });
       await tick(now);

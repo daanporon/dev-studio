@@ -288,7 +288,7 @@ function disarm(store: Store, project: string, topic: string, slug: string, pr: 
   const out: Action[] = [], who = { project, squad: topic, ...(lead ? { member: lead } : {}), subject: ref };
   if (round > MERGE_TRIES || (settled && round === MERGE_TRIES))
     out.push({ ...who, kind: "alert", episode: `${DISARM_CARD}${ref}|${head}`,
-      payload: { title: "Auto-merge still on for a held PR", card: "merge_card", unit: slug, fields: { ref, head, disarm: true, run: runHeld(reasonsOf(pr)).length > 0 },
+      payload: { title: "Auto-merge still on for a held PR", card: "merge_card", unit: slug, fields: { ref, head, disarm: true },
         text: `PR #${pr.pr}${pr.url ? ` ${pr.url}` : ""} (${topic}/${slug}) still shows GitHub's auto-merge on after ${MERGE_TRIES} tries to switch it off, and it is held because ${why}. Switch it off by hand: \`gh pr merge ${pr.pr} -R ${nwo} --disable-auto\`. The loop keeps trying; this card goes once auto-merge is off or the PR is no longer held.` } });
   const due = settled && (round < MERGE_TRIES || t >= Number(claim!.ended_at ?? claim!.observed_at ?? 0) + gap);
   if (round === 0 || due)
@@ -296,8 +296,6 @@ function disarm(store: Store, project: string, topic: string, slug: string, pr: 
       payload: { n: Number(pr.pr), repo: nwo, ref, unit: slug, topic, head } });
   return out;
 }
-// The observer reads a branch's runs only for an otherwise-ready PR: on these a missing run reason says nothing.
-export const runsUnknown = (pr: Row): boolean => reasonsOf(pr).some((r) => r === "mergeable-unknown" || r === "checks-running");
 // The card's claim goes once the PR is no longer armed and held, so a later stretch on the same head raises it again.
 function endDisarmCard(store: Store, project: string, ref: string): void {
   const key = { project, subject: ref, kind: "action:alert" };
@@ -521,7 +519,8 @@ export function run(ctx: TickCtx): Action[] {
         const why = approval ? "it waits on a person's approval" : "a workflow run on its branch is going or failed";
         const gap = envOr(store, project, "DS_LOOP_MERGE_READY_NUDGE_MIN", "merge_ready_nudge_min", 15) * 60;
         if (nwo) out.push(...disarm(store, project, topic, slug, pr, nwo, lead ?? null, why, t, gap));
-      } else if (!autoOn(pr) || !runsUnknown(pr)) endDisarmCard(store, project, String(pr.ref));
+        // The observer reads a branch's runs only on an otherwise-ready PR: any waiting reason may hide a run hold.
+      } else if (!autoOn(pr) || !reasonsOf(pr).length) endDisarmCard(store, project, String(pr.ref));
       if (waitingForRuling(u)) {
         end(row); end(mr); end(slr); end(nr); end(rwr); end(hr);
         continue;
