@@ -104,7 +104,8 @@ const answer: Fulfiller = {
       if (q && entry.asker === "loop" && typeof entry.pr === "number") {
         const why = prAnswerProblem(q, entry, p);
         if (why) {
-          const by = p.request != null ? (x.store.get("requests", { id: p.request })?.requested_by ?? null) : null;
+          const req = (a.payload as { request?: number } | undefined)?.request;
+          const by = req != null ? (x.store.get("requests", { id: req })?.requested_by ?? null) : null;
           const error = `not acted on: ${why}`;
           x.store.event("answer_refused", { project: a.project, squad: a.squad, payload: { id: p.id, by, why } });
           finishRequest(x.store, a, { ok: false, error, why }, x.now);
