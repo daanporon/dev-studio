@@ -95,6 +95,68 @@ export function boardStart(store: Store, project: string, at: number, from: { so
   return "wanted";
 }
 
+/** The operator's restart wish (RESTART_APPROVED) as read back. Its `result` is a plain handle, or null, when the
+ *  "Studio not responding" card filed it (a restart now, source `alert`); the board's Studio menu files JSON
+ *  ({handle, mode, source}). `mode` `idle` waits for studioReady(), `now` does not. */
+export type RestartMode = "idle" | "now";
+export type RestartWish = { handle: string | null; mode: RestartMode; source: string; key: string; at: number };
+export function restartWish(store: Store, project: string): RestartWish | null {
+  const w = store.get("episodes", { project, subject: MOVE, kind: RESTART_APPROVED });
+  if (!w || w.ended_at != null) return null;
+  const raw = (w.result as string | null) ?? null, o = raw && raw.startsWith("{") ? parse(raw) : null;
+  const handle = o ? (typeof o.handle === "string" && o.handle ? o.handle : null) : raw || null;
+  return { handle, mode: o?.mode === "idle" ? "idle" : "now", source: String(o?.source ?? "alert"), key: String(w.episode_key ?? ""), at: Number(w.started_at ?? 0) };
+}
+
+/** A restart wish's studio-move episode on `handle`: `restart|<handle>@<wish start>`, plus `|<try time>` for each
+ *  try of an idle one (restartTry tells a try of it). */
+export const restartEpisode = (handle: string | null, w: RestartWish): string => `restart|${handle}@${w.at}`;
+export const restartTry = (episode: string, base: string): boolean => episode === base || episode.startsWith(`${base}|`);
+
+/** The claim of a studio-move this restart wish filed, while it is pending, acted or running. */
+export function restartClaimed(store: Store, project: string, w: RestartWish): boolean {
+  const claim = store.get("episodes", { project, subject: MOVE, kind: "action:studio-move" });
+  const ep = String(claim?.episode_key ?? ""), at = `@${w.at}`;
+  return !!claim && claim.ended_at == null && ["pending", "acted", "running"].includes(String(claim.state))
+    && ep.startsWith("restart|") && (ep.endsWith(at) || ep.includes(`${at}|`));
+}
+
+export type RestartOutcome = "wanted" | "upgraded" | "waiting" | "restarting" | "not running" | "busy" | "removing";
+/** Restart Studio from the board's Studio menu (the header or the full-screen chat): the restart the "Studio not
+ *  responding" card approves, on the adopted handle, with its `mode`. A second press while one is open: `now`
+ *  upgrades a waiting `idle` one (`upgraded`); else `waiting` (idle) or `restarting` (now, or a move claimed). A
+ *  Studio with no adopted terminal is `not running`; a start or another move under way is `busy`. */
+export function boardRestart(store: Store, project: string, at: number, mode: RestartMode, source = "header"): RestartOutcome {
+  if (openRemoval(store, project) != null) return "removing";
+  const v = studioView(store, project), handle = v ? pickHandle(v) : null;
+  const w = restartWish(store, project);
+  if (w) {
+    if (restartClaimed(store, project, w) || w.mode === "now") return "restarting";
+    if (mode === "idle") return "waiting";
+    store.fact("studio_restart_upgraded", [{ table: "episodes", key: { project, subject: MOVE, kind: RESTART_APPROVED },
+      set: { result: JSON.stringify({ handle: w.handle, mode: "now", source }), observed_at: at } }],
+    { project, squad: STUDIO_SQUAD, member: v?.wt ?? null, payload: { handle: w.handle, source } });
+    return "upgraded";
+  }
+  if (!v || !handle || v.member?.handle !== handle) return "not running";
+  if (studioMoving(store, project)) return "busy";
+  store.fact("studio_move_approved", [{ table: "episodes", key: { project, subject: MOVE, kind: RESTART_APPROVED },
+    set: { episode_key: `board@${at}`, state: "approved", started_at: at, ended_at: null, result: JSON.stringify({ handle, mode, source }), source: "board", observed_at: at } }],
+  { project, squad: STUDIO_SQUAD, member: v.wt, payload: { why: "restart", handle, mode, source } });
+  return "wanted";
+}
+
+/** Cancel restart: ends a waiting `idle` wish no move has claimed. `none`: nothing waits; `claimed`: a move is on it
+ *  (or the wish is a restart now), so it runs. */
+export function cancelRestart(store: Store, project: string, at: number): "cancelled" | "none" | "claimed" {
+  const w = restartWish(store, project);
+  if (!w) return "none";
+  if (w.mode !== "idle" || restartClaimed(store, project, w)) return "claimed";
+  store.fact("studio_restart_cancelled", [{ table: "episodes", key: { project, subject: MOVE, kind: RESTART_APPROVED },
+    set: { ended_at: at, state: "cancelled", observed_at: at } }], { project, squad: STUDIO_SQUAD, payload: { handle: w.handle, episode: w.key } });
+  return "cancelled";
+}
+
 /** A Studio as the board shows it. `running`: a terminal the loop can tell is the Studio. `starting`: none yet, and a
  *  start or move is under way. `down`: none, and one can be started. `no-folder`: none, and its worktree is gone or was
  *  never made. `unclear`: several terminals could be it. `others`: the terminals open in a down Studio's folder, named,

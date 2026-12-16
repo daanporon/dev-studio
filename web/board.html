@@ -54,7 +54,9 @@ button{font:inherit;color:inherit}
 .hdr .mcrumb{display:none}
 @media (max-width:600px){.bhdr{column-gap:4px;row-gap:2px} .bhdr .crumb,.bhdr>.sp,.bhdr>.ico .hlbl{display:none} .bhdr>.htitle{flex:1 1 auto} .bhdr.one>.htitle{flex:1 1 0} .bhdr .plink{margin:-10px -4px -10px -10px} .bhdr>.meta{order:1;flex:0 0 100%} .bhdr .mcrumb{display:inline}
 .bhdr>.btn.sm.ico{position:relative;display:inline-flex;flex:none;align-items:center;justify-content:center;width:44px;height:44px;padding:0;font-size:16px} .bhdr>.fb-btn::before{content:"✎"} .bhdr>.btn.sm.ico.off{display:none} .bhdr>.btn.sm.ico.afk-btn:disabled{width:auto;padding:0 8px;font-size:12px}
-.bhdr>.ico .studio-dot,.bhdr>.ico .set-dot,.bhdr>.ico .msg-badge{position:absolute;top:2px;right:2px;margin:0} .bhdr>.ico .studio-work{position:absolute;right:4px;bottom:4px;width:7px;height:7px;overflow:hidden;border-radius:50%;background:var(--blue);font-size:0}}
+.bhdr>.ico .studio-dot,.bhdr>.ico .set-dot,.bhdr>.ico .msg-badge{position:absolute;top:2px;right:2px;margin:0} .bhdr>.ico .studio-work{position:absolute;right:4px;bottom:4px;width:7px;height:7px;overflow:hidden;border-radius:50%;background:var(--blue);font-size:0}
+.bhdr>.ico .studio-wait{position:absolute;left:4px;bottom:4px;width:7px;height:7px;overflow:hidden;border-radius:50%;background:var(--amber);font-size:0}
+.bhdr>.studio-split+.studio-acts{margin-left:-5px} .bhdr>.studio-acts>.acts-btn{width:44px;height:44px;padding:0;font-size:16px}}
 /* ===== Squads summary and filters ===== */
 .sq-sec{margin:22px 0 0}
 .sq-sec>summary{cursor:pointer;font-size:15px;font-weight:600;margin-bottom:10px}
@@ -1076,7 +1078,11 @@ html:has(#settings){scrollbar-gutter:auto} /* the page reaches the window's edge
 /* ===== Chips, Studio button, ask and messages ===== */
 .link-chip{display:inline-block;margin-left:6px;font:600 11px var(--mono)}
 .studio-dot{display:inline-block;width:8px;height:8px;margin-left:6px;border-radius:50%;background:var(--amber)}
-.studio-btn .studio-work{font-size:11px}
+.studio-btn .studio-work,.studio-btn .studio-wait{font-size:11px}
+.studio-btn .studio-wait{color:var(--amber)}
+.hdr>.studio-split{border-top-right-radius:0;border-bottom-right-radius:0}
+.hdr>.studio-split+.studio-acts{margin-left:-15px}   /* the ▾ joins the Studio button across the header's gap */
+.studio-acts>.studio-caret{border-top-left-radius:0;border-bottom-left-radius:0;padding:1px 6px}
 .studio-start .glyph{margin-right:4px}
 .studio-start-err{color:var(--red);font-size:12px}
 .chat-studiodown{padding:10px 12px;color:var(--mut);font-size:13px}
@@ -5822,7 +5828,7 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
             onClick=${() => setMenu(!menu)}><span class="chat-swlabel" title=${sqTip}>${sqName}</span> ▾${sqAsk && html`<span class="chat-ask" title="Another squad has an open question" aria-label="open question elsewhere">?</span>`}</button>
           ${menu && html`<div class="chat-menu chat-sqmenu" role="menu" aria-label="Squads">${withTerm(sqs.map((e) => html`<button key=${e.key} class="btn chat-mi" role="menuitemradio" aria-checked=${e === sqHere ? "true" : "false"}
             aria-label=${sqAria(e)} title=${e.tip || e.name} onClick=${() => switchSquad(e)}>${sqMarks(e)}</button>`), termItem)}${propList("menuitem")}${startBtn("menuitem")}</div>`}</span>`
-        : html`<span class="chat-swlabel" title=${sqTip}>${sqName}</span>`}${topic !== "_studio" && html`<span class=${"chat-sep" + (tabbed ? " chat-who-typing" : "")}> · </span><span class=${"chat-who" + (tabbed ? " chat-who-typing" : "")}>${shown.label}</span>`}<span class="mut chat-sub">${!ov && data && data.source === "screen" ? " · screen tail" : ""}</span>${!term && studioOff && studioSt.state !== "no-folder" && html`<${StartStudio} project=${project} st=${studioSt} source="header" />`}${squad && (full || phone) && html`<span class="chat-acts"><button type="button" class="btn sm chat-askbtn" title="Ask this squad a question, and read the answers" onClick=${askHere}>Ask${answers > 0 && html`<span class="msg-badge" title="answers you have not seen">${answers}</span>`}</button>${full && !phone && html`<${SquadMenu} key=${project + "/" + topic} s=${squad} noAsk=${true} toast=${toast} onChat=${(c) => openChat({ ...c, focus: true })} onLeave=${onClose} />`}</span>`}`}<span class="sp"></span>${term && html`<button type="button" class=${"btn sm chat-panelbtn" + (termPanelOn ? " on" : "")} aria-expanded=${termPanelOn ? "true" : "false"}
+        : html`<span class="chat-swlabel" title=${sqTip}>${sqName}</span>`}${topic !== "_studio" && html`<span class=${"chat-sep" + (tabbed ? " chat-who-typing" : "")}> · </span><span class=${"chat-who" + (tabbed ? " chat-who-typing" : "")}>${shown.label}</span>`}<span class="mut chat-sub">${!ov && data && data.source === "screen" ? " · screen tail" : ""}</span>${!term && studioOff && studioSt.state !== "no-folder" && !studioSt.restart && html`<${StartStudio} project=${project} st=${studioSt} source="header" />`}${!term && studioSt && studioSt.adopted && studioSt.state === "running" && (full || phone) && html`<span class="chat-acts"><${StudioMenu} st=${studioSt} source="chat" toast=${toast} /></span>`}${squad && (full || phone) && html`<span class="chat-acts"><button type="button" class="btn sm chat-askbtn" title="Ask this squad a question, and read the answers" onClick=${askHere}>Ask${answers > 0 && html`<span class="msg-badge" title="answers you have not seen">${answers}</span>`}</button>${full && !phone && html`<${SquadMenu} key=${project + "/" + topic} s=${squad} noAsk=${true} toast=${toast} onChat=${(c) => openChat({ ...c, focus: true })} onLeave=${onClose} />`}</span>`}`}<span class="sp"></span>${term && html`<button type="button" class=${"btn sm chat-panelbtn" + (termPanelOn ? " on" : "")} aria-expanded=${termPanelOn ? "true" : "false"}
         title="The session and End beside the terminal" aria-label=${(termPanelOn ? "Hide" : "Show") + " the session beside the terminal"} onClick=${toggleTermPanel}>◨</button>`}${view && squad && !ov && !term && html`<button type="button" class=${"btn sm chat-panelbtn" + (panelOn ? " on" : "")} aria-expanded=${panelOn ? "true" : "false"} title="Units and mail beside the chat" aria-label=${(panelOn ? "Hide" : "Show") + " units and mail beside the chat"} onClick=${togglePanel}>◨</button>`}${!phone && html`<button type="button" class="btn sm chat-fullbtn" aria-pressed=${full ? "true" : "false"} title=${full ? "Leave full screen" : "Full screen"} aria-label=${full ? "Leave full screen" : "Full screen"} onClick=${toggleFull}>${icon(full ? "minimize" : "maximize")}</button>`}<button class="btn sm mclose" onClick=${onClose}>✕</button></div>
       ${view && html`<nav class="chat-side" aria-label="Squads">${startBtn()}${withTerm(sqs.map((e) => html`<button key=${e.key} type="button" class="btn chat-mi" aria-current=${!term && e === sqHere ? "true" : undefined} aria-label=${sqAria(e)} title=${e.tip || e.name} onClick=${() => switchSquad(e)}>${sqMarks(e)}</button>`), termSide)}${propList()}</nav>`}
       ${view && html`<div class="chat-sizer" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Squad list width" aria-valuenow=${sideW} aria-valuemin="160" aria-valuemax="400" title="Drag to resize; double-click to reset"
@@ -5870,7 +5876,7 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
           class="btn sm chat-clear" title="Press Ctrl-C there to empty the box; the text is not sent" disabled=${pressing === shown.wt} onClick=${() => clearPrompt(data.draft)}>Clear</button></div>`}
         ${limitBar && html`<div class="chat-limit" role="status" data-ev="limit-bar"><span class="cl-txt">${icon("pause")} Usage limit · resets ${clockOf(limitBar.wait_until)} (${limitWords(limitBar.wait_until)}) · messages wait until then</span><${RestartMember} s=${squad} m=${shownMember} toast=${toast} /></div>`}
         ${memberPause && html`<${PauseBar} s=${squad} m=${shownMember} prerequisites=${board.prerequisites} toast=${toast} />`}
-        ${studioOff && html`<div class="chat-studiodown">${studioSt.state === "starting" ? "The Studio is starting. You can message it once it runs." : studioSt.state === "no-folder" ? "The Studio is not running and its worktree is gone. Run ds up " + project + " on the host." : "The Studio is not running. Start it to send a message."}</div>`}
+        ${studioOff && html`<div class="chat-studiodown">${studioSt.state === "starting" ? (studioSt.restart ? "Restarting… The new conversation shows here once the Studio is up." : "The Studio is starting. You can message it once it runs.") : studioSt.state === "no-folder" ? "The Studio is not running and its worktree is gone. Run ds up " + project + " on the host." : "The Studio is not running. Start it to send a message."}</div>`}
         ${!barred && !studioOff && html`<div class="chat-card">
           <textarea class="chat-in" rows="1" ref=${input} enterkeyhint=${chatTouch() ? "enter" : "send"} autocomplete="off" value=${text} placeholder=${"Message " + shown.label} title=${"Typed into its terminal when it is idle; " + (chatTouch() ? "Send sends" : "Enter sends, Shift+Enter a new line")}
           onInput=${(e) => { setText(e.target.value); growBox(e.target); chatDraftSet(project, topic, shown.wt, e.target.value); }}
@@ -6601,8 +6607,9 @@ function SquadChat({ s, onChat }) {
 // The squad row's ⋯ menu (squad-priority U2, U4): ask, pause/resume, events, focus, the restarts, suspend, then archive in red after a divider. Built like the unit menu
 // above (position:fixed, closes after a choice, on a click outside and on Escape); it sits inside the squad's box, so a click never toggles the squad.
 // A ⋯ button and its popover, placed inside the window. `refocus(button)`: whether a pick hands focus back to ⋯.
-// `after` stays inside the wrapper, so its clicks never reach a row underneath.
-function ActionMenu({ label, title, cls, refocus = () => true, after, children }) {
+// `after` stays inside the wrapper, so its clicks never reach a row underneath. `glyph` is the button's face (⋯, or the
+// Studio menu's ▾ joined to the header's Studio button), `wrapCls` a class on the wrapper.
+function ActionMenu({ label, title, cls, glyph = "⋯", wrapCls, refocus = () => true, after, children }) {
   const [open, setOpen] = useState(false), [pos, setPos] = useState(null);
   const wrap = useRef(null), trigger = useRef(null), menu = useRef(null);
   const close = (refocus) => { setOpen(false); setPos(null); if (refocus && trigger.current) trigger.current.focus(); };
@@ -6627,13 +6634,54 @@ function ActionMenu({ label, title, cls, refocus = () => true, after, children }
     window.addEventListener("resize", place); window.addEventListener("scroll", place, true);
     return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", key); window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); };
   }, [open]);
-  return html`<span class="acts" ref=${wrap} onClick=${(e) => e.stopPropagation()} onBlur=${(e) => { if (open && e.relatedTarget && !wrap.current.contains(e.relatedTarget)) close(false); }}>
-    <button ref=${trigger} class=${"btn sm acts-btn " + cls} aria-haspopup="menu" aria-expanded=${open ? "true" : "false"} aria-label=${label} title=${title} onClick=${() => (open ? close(false) : setOpen(true))}>⋯</button>
+  return html`<span class=${"acts" + (wrapCls ? " " + wrapCls : "")} ref=${wrap} onClick=${(e) => e.stopPropagation()} onBlur=${(e) => { if (open && e.relatedTarget && !wrap.current.contains(e.relatedTarget)) close(false); }}>
+    <button ref=${trigger} class=${"btn sm acts-btn " + cls} aria-haspopup="menu" aria-expanded=${open ? "true" : "false"} aria-label=${label} title=${title} onClick=${() => (open ? close(false) : setOpen(true))}>${glyph}</button>
     <div ref=${menu} class="amenu" role="menu" aria-label=${label} hidden=${!open}
       style=${pos ? { top: pos.top + "px", ...(pos.left === undefined ? { right: pos.right + "px" } : { left: pos.left + "px" }), maxWidth: pos.maxWidth + "px" } : undefined}
       onClick=${(e) => { const b = e.target.closest("button"); if (b) close(refocus(b)); }}>
       ${children}
     </div>${after}</span>`;
+}
+// The Studio menu (Studio menu U2): ▾ joined to the header's Studio button (Open chat first), ⋯ in the full-screen Studio
+// chat. Reload instructions is a reload wish on the Studio alone; Restart Studio… asks first (RestartStudioDialog), and a
+// restart that waits for the Studio to be idle offers Restart now and Cancel restart instead.
+function StudioMenu({ st, source, toast, onChat }) {
+  const say = sayFor(toast), [ask, setAsk] = useState(false), [busy, setBusy] = useState(false);
+  const R = st.restart, chat = source === "chat";
+  const send = async (body, done) => {
+    try {
+      const why = await refusal(await post("api/request", { project: st.label, ...body }));
+      say(why ? "not sent: " + why : done);
+      return !why;
+    } catch (e) { say("not sent: " + (e.message || e)); return false; }
+  };
+  const restart = async (mode) => {
+    setBusy(true);
+    await send({ action: "studio-restart", mode, source }, mode === "now" ? "asked the loop: restart the Studio now" : "asked the loop: restart the Studio once it is idle");
+    setBusy(false); setAsk(false);
+  };
+  return html`<${ActionMenu} label="Studio actions" title="More Studio actions" glyph=${chat ? "⋯" : "▾"} cls=${"studio-menu" + (chat ? "" : " studio-caret")} wrapCls="studio-acts"
+    after=${ask && html`<${RestartStudioDialog} st=${st} busy=${busy} onPick=${restart} onClose=${() => setAsk(false)} />`}>
+      ${!chat && html`<button class="btn sm studio-open" onClick=${onChat}>Open chat</button>`}
+      <button class="btn sm studio-reload" title="The Studio re-reads AGENTS.md and studio/studio.md when it is idle; the squads are left alone"
+        onClick=${() => send({ action: "studio-reload" }, "asked the loop: the Studio re-reads its instructions when it is idle")}>Reload instructions</button>
+      ${R && R.waiting ? html`<span class="mutedline">A restart waits for the Studio to be idle</span>
+        <button class="btn sm studio-restart-now" title="Close the Studio's tab now and start a new conversation from its journal" onClick=${() => restart("now")}>Restart now</button>
+        <button class="btn sm studio-restart-cancel" title="Keep this Studio; nothing is restarted" onClick=${() => send({ action: "studio-restart-cancel" }, "restart cancelled")}>Cancel restart</button>`
+      : R ? html`<button class="btn sm" disabled>Restarting…</button>`
+      : html`<button class="btn sm studio-restart" onClick=${() => setAsk(true)}>Restart Studio…</button>`}
+  </${ActionMenu}>`;
+}
+// Restart Studio's question: the conversation ends and a new one starts from the journal. A working Studio is restarted
+// when idle or now; an idle one has a plain Restart (now).
+function RestartStudioDialog({ st, busy, onPick, onClose }) {
+  return html`<${Dialog} id="studio-restart" label="Restart Studio" width=${420} modal=${true} esc=${true} busy=${busy} closeTitle="Close" title=${html`<span>Restart the Studio?</span>`} onClose=${onClose}>
+    <div class="qbody"><p>The Studio's conversation ends and a new one starts from its journal.${st.working ? " It is working now: restart it once it is idle, or stop its turn and restart now." : ""}</p></div>
+    <div class="qfoot"><span class="sp"></span><button type="button" class="btn" disabled=${busy} onClick=${onClose}>Cancel</button>
+      ${st.working
+        ? html`<button type="button" class="btn studio-rs-now" disabled=${busy} onClick=${() => onPick("now")}>Restart now</button><button type="button" class="btn pri studio-rs-idle" disabled=${busy} onClick=${() => onPick("idle")}>Restart when idle</button>`
+        : html`<button type="button" class="btn pri studio-rs-now" disabled=${busy} onClick=${() => onPick("now")}>Restart</button>`}</div>
+  </${Dialog}>`;
 }
 function SquadMenu({ s, toast, onChat, onLeave, noAsk }) {
   const say = sayFor(toast);
@@ -8776,9 +8824,12 @@ function App() {
     const name = data.project ? "Studio" : "Studio · " + st.label;
     if (st.state === "down" || st.state === "starting") return html`<${StartStudio} key=${"studio-" + st.label} project=${st.label} st=${st} source="header" cls="studio-btn" named=${!data.project} toast=${setToast} />`;
     const why = st.state === "no-folder" ? "This project's Studio is not running and its worktree is gone: run ds up " + st.label + " on the host" : st.state === "unclear" ? "Several terminals could be this project's Studio: close the extra one" : STUDIO_NOT_ADOPTED;
-    return html`<button key=${"studio-" + st.label} class=${"btn sm studio-btn" + (data.project ? " ico" : "")} aria-label=${name + (dot ? ", new reply" : "") + (st.working ? ", working" : "")} disabled=${!st.adopted}
-      title=${st.adopted ? "Chat with this project's Studio" : why}
-      onClick=${() => openChat({ project: st.label, topic: "_studio", wt: st.wt, label: "Studio" })}>${icon("chat")}${data.project ? html`<span class="hlbl"> Studio</span>` : " " + name}${dot && html`<span class="studio-dot" title="new reply" aria-label="new reply"></span>`}${st.working && html`<span class="mut studio-work"> working</span>`}</button>`;
+    // Studio menu U2: a running Studio's button has the ▾ menu joined to it, and a restart waiting for idle as a tag.
+    const menu = st.adopted && st.state === "running", R = st.restart, chat = () => openChat({ project: st.label, topic: "_studio", wt: st.wt, label: "Studio" });
+    const tag = R ? (R.waiting ? "restart waiting" : "restarting") : null;
+    return html`<${React.Fragment} key=${"studio-" + st.label}><button class=${"btn sm studio-btn" + (data.project ? " ico" : "") + (menu ? " studio-split" : "")} aria-label=${name + (dot ? ", new reply" : "") + (st.working ? ", working" : "") + (tag ? ", " + tag : "")} disabled=${!st.adopted}
+      title=${st.adopted ? "Chat with this project's Studio" + (R ? (R.waiting ? " — a restart waits for it to be idle" : " — it is restarting") : "") : why}
+      onClick=${chat}>${icon("chat")}${data.project ? html`<span class="hlbl"> Studio</span>` : " " + name}${dot && html`<span class="studio-dot" title="new reply" aria-label="new reply"></span>`}${st.working && html`<span class="mut studio-work"> working</span>`}${tag && html`<span class="mut studio-wait"> ${tag}</span>`}</button>${menu && html`<${StudioMenu} st=${st} source="header" toast=${setToast} onChat=${chat} />`}</${React.Fragment}>`;
   });
   const openMachine = () => { setMachOpen(true); lstore.set("b:machine", true); scrollSoon("machine"); };
   const DD = doctorDot(data.doctor);

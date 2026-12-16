@@ -259,6 +259,18 @@ test("the switcher keeps a Studio that is down, marked down, and its chat shows 
   } finally { await t.close(); }
 });
 
+test("Studio menu U2: a Studio between its restart's close and its new start keeps its chat open, saying it restarts, with no Start Studio", async () => {
+  const t = await open(board({ studio: [downStudio({ state: "starting", restart: { mode: "now", waiting: false } })] }), pFix());
+  try {
+    await t.squadChat("alpha");
+    await t.shows("alpha thinker says hi");
+    await t.click((await t.menu())[0]);
+    await t.shows("studio says hi");
+    expect(t.d.querySelector(".chat-modal .chat-studiodown").textContent).toContain("Restarting… The new conversation shows here once the Studio is up.");
+    expect(t.d.querySelectorAll(".chat-modal .mhd .studio-start").length).toBe(0);
+  } finally { await t.close(); }
+});
+
 test("on the all-projects board the switcher keeps another project's down Studio, and marks a starting one", async () => {
   const t = await open(board({ project: "", studio: [downStudio({ label: "other", wt: "wt-o" }), downStudio({ state: "starting" })] }), pFix());
   try {

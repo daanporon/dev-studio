@@ -344,6 +344,8 @@ export const FACTS = {
   studio_move_approved: obj({ alert: opt(any) }),
   studio_moved: anyOf,
   studio_released: obj({ candidates: opt(arr(any)), previous: opt(any) }),
+  studio_restart_cancelled: obj({ handle: opt(any), episode: opt(str) }),
+  studio_restart_upgraded: obj({ handle: opt(any), source: opt(str) }),
   studio_start_refused: obj({ episode: opt(str), why: str, path: opt(any) }),
   studio_start_wanted: obj({ alert: opt(any), episode: opt(str), wt: opt(str) }),
   unit_builder_moved: anyOf,

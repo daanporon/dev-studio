@@ -17,7 +17,7 @@ import { makeLimits, type Pick, type PickArgs } from "../../bin/loop/reconcilers
 import { importConfig } from "../../bin/loop/db/import-config.ts";
 import studio, { claudePrompt } from "../../bin/loop/fulfil/studio.ts";
 import { fakeContract, type FakeContract } from "../../bin/loop/fakes/contract.ts";
-import { BACKEND_WANTED, boardStart, MOVE, RESTART_APPROVED, START_WANTED, studioLive, studioReady, wantStudioBackend, wantStudioStart } from "../../bin/loop/squad/studio.ts";
+import { BACKEND_WANTED, boardRestart, boardStart, cancelRestart, MOVE, RESTART_APPROVED, restartWish, START_WANTED, studioLive, studioReady, wantStudioBackend, wantStudioStart } from "../../bin/loop/squad/studio.ts";
 import studioRec from "../../bin/loop/reconcilers/studio.ts";
 import { setAccountEnabled } from "../../bin/loop/capacity/accounts.ts";
 
@@ -551,23 +551,23 @@ describe("configurable-role-elevation U3: the Studio moves back up", () => {
   });
 });
 
+// The broken Studio's card as liveness.ts files it, stood in observed_alerts the way the observer keeps it.
+const card = (s: Store, handle = "term_s") => s.upsert("observed_alerts", { project: "fx", id: "loop-_studio-x" },
+  { doc: JSON.stringify({ id: "loop-_studio-x", title: "Studio not responding", kind: "agent_broken", restart: true, handle, options: ["Restart Studio", "It's fine"] }), observed_at: T });
+// The Studio reconciler with the real actuator and fulfillers over a fake Orca.
+function restarter(s: Store) {
+  const orca = new FakeBackend();
+  orca.agents = [{ wt: STUDIO, handle: "term_s", title: "claude" }, { wt: STUDIO, handle: "term_l", title: "ds-loop briefing" }];
+  const act = new LoopActuator({ orca });
+  const loop = new Loop(s, { observers: [], reconcilers: [studioRec] }, act, { projects: () => ["fx"] });
+  return { orca, tick: async (at: number) => { await loop.tick(at); await act.drain(); } };
+}
+const approval = (s: Store) => s.get("episodes", { project: "fx", subject: MOVE, kind: RESTART_APPROVED });
+
 describe("studio-hung-agent-broken U2: the operator's Restart Studio", () => {
-  // The broken Studio's card as liveness.ts files it, stood in observed_alerts the way the observer keeps it.
-  const card = (s: Store, handle = "term_s") => s.upsert("observed_alerts", { project: "fx", id: "loop-_studio-x" },
-    { doc: JSON.stringify({ id: "loop-_studio-x", title: "Studio not responding", kind: "agent_broken", restart: true, handle, options: ["Restart Studio", "It's fine"] }), observed_at: T });
   const x = (s: Store, act = new LoopActuator({ orca: new FakeBackend() })) => ({ store: s, project: "fx", tick: 1, now: T, fired: [], poked: new Set<string>(), act });
   const answer = (s: Store, said?: string) => studio.exec({ project: "fx", squad: null, member: null, subject: "req:1", kind: "dismiss", episode: "req:1",
     payload: { id: "loop-_studio-x", ...(said === undefined ? {} : { answer: said }) } }, x(s));
-  // The Studio reconciler with the real actuator and fulfillers over a fake Orca.
-  function restarter(s: Store) {
-    const orca = new FakeBackend();
-    orca.agents = [{ wt: STUDIO, handle: "term_s", title: "claude" }, { wt: STUDIO, handle: "term_l", title: "ds-loop briefing" }];
-    const act = new LoopActuator({ orca });
-    const loop = new Loop(s, { observers: [], reconcilers: [studioRec] }, act, { projects: () => ["fx"] });
-    return { orca, tick: async (at: number) => { await loop.tick(at); await act.drain(); } };
-  }
-  const approval = (s: Store) => s.get("episodes", { project: "fx", subject: MOVE, kind: RESTART_APPROVED });
-
   test("answered Restart Studio while it is not ready: one restart on its own account and model, its tab closed once, the approval ended", async () => {
     const s = rig({ draft: "half a thought" }), r = restarter(s);
     expect(studioReady(s, "fx", T).ready).toBe(false);
@@ -658,6 +658,137 @@ describe("studio-hung-agent-broken U2: the operator's Restart Studio", () => {
     u.upsert("episodes", { project: "fx", subject: MOVE, kind: "studio:approved" }, { episode_key: "x", state: "approved", started_at: T - 5, ended_at: null, source: "board", observed_at: T - 5 });
     await ru.tick(T + 10);
     expect(ru.orca.of("terminal-close")).toEqual([]);
+  });
+});
+
+describe("Studio menu U2: Restart Studio from the board, now or when idle", () => {
+  const prompt = (s: Store, draft = "") => s.upsert("observed_terminals", { project: "fx", handle: "term_s" }, { tail: `│ ❯ ${draft} │\n` });
+  const x = (s: Store, orca = new FakeBackend()) => ({ store: s, project: "fx", tick: 1, now: T, fired: [], poked: new Set<string>(), act: new LoopActuator({ orca }) });
+  const run = (s: Store, at: number) => studioRec.run({ store: s, project: "fx", tick: 1, now: at, fired: [], poked: new Set() } as never).filter((y) => y.kind === "studio-move");
+  const claim = (s: Store, episode: string, state: string, ended: number | null) =>
+    s.upsert("episodes", { project: "fx", subject: MOVE, kind: "action:studio-move" }, { episode_key: episode, state, started_at: T, ended_at: ended, source: "loop", observed_at: T });
+
+  test("an idle restart on a working Studio files no move; the first idle moment restarts it once, on its own account and model", async () => {
+    const s = rig({ draft: "half a thought" }), r = restarter(s);
+    expect(boardRestart(s, "fx", T, "idle")).toBe("wanted");
+    expect(approval(s)).toMatchObject({ state: "approved", ended_at: null, source: "board", episode_key: `board@${T}` });
+    expect(restartWish(s, "fx")).toMatchObject({ handle: "term_s", mode: "idle", source: "header", at: T });
+    expect(payloads(s, "studio_move_approved")).toEqual([{ why: "restart", handle: "term_s", mode: "idle", source: "header" }]);
+    await r.tick(T + 10);
+    await r.tick(T + 60);
+    expect(r.orca.of("terminal-close")).toHaveLength(0);
+    expect(r.orca.of("studio-start")).toHaveLength(0);
+    expect(approval(s)!.ended_at).toBeNull();
+    prompt(s);
+    await r.tick(T + 120);
+    expect(r.orca.of("terminal-close").map((c) => c.args)).toEqual([["term_s"]]);
+    const start = r.orca.of("studio-start");
+    expect(start).toHaveLength(1);
+    expect(start[0]!.args.slice(0, 4)).toEqual([STUDIO, "acct-a", "opus", "-"]);
+    expect(start[0]!.args[5]).toContain("the operator restarted it from the board, on claude:acct-a");
+    expect(start[0]!.args[5]).not.toContain("not responding");
+    expect(approval(s)).toMatchObject({ state: "ended", ended_at: T + 120 });
+    await r.tick(T + 400);
+    expect(r.orca.of("terminal-close")).toHaveLength(1);
+    expect(r.orca.of("studio-start")).toHaveLength(1);
+  });
+
+  test("an idle try that finds the Studio busy again before the close keeps the tab and the wish; the next idle moment restarts it", async () => {
+    const s = rig();
+    boardRestart(s, "fx", T, "idle");
+    const [a] = run(s, T + 5);
+    expect(a!.episode).toBe(`restart|term_s@${T}|${T + 5}`);
+    expect(a!.payload).toMatchObject({ handle: "term_s", why: "restart", by: "header", mode: "idle" });
+    prompt(s, "typing again");
+    const orca = new FakeBackend();
+    expect(await studio.exec(a!, x(s, orca))).toMatchObject({ done: true, result: expect.stringContaining("not moved") });
+    expect(orca.of("terminal-close")).toHaveLength(0);
+    expect(s.get("episodes", { project: "fx", subject: MOVE, kind: "studio:move" })).toMatchObject({ state: "not moved", result: "busy" });
+    claim(s, a!.episode, "done", T + 6);
+    expect(run(s, T + 10)).toHaveLength(0);
+    expect(approval(s)!.ended_at).toBeNull();
+    prompt(s);
+    const r = restarter(s);
+    await r.tick(T + 300);
+    expect(r.orca.of("terminal-close").map((c) => c.args)).toEqual([["term_s"]]);
+    expect(r.orca.of("studio-start")).toHaveLength(1);
+    expect(approval(s)).toMatchObject({ state: "ended", ended_at: T + 300 });
+  });
+
+  test("Restart now upgrades a waiting idle restart: the busy Studio is restarted at once, on the same wish", async () => {
+    const s = rig({ draft: "half a thought" }), r = restarter(s);
+    expect(boardRestart(s, "fx", T, "idle")).toBe("wanted");
+    expect(boardRestart(s, "fx", T + 1, "idle")).toBe("waiting");
+    expect(boardRestart(s, "fx", T + 2, "now")).toBe("upgraded");
+    expect(restartWish(s, "fx")).toMatchObject({ handle: "term_s", mode: "now", at: T, key: `board@${T}` });
+    expect(payloads(s, "studio_restart_upgraded")).toEqual([{ handle: "term_s", source: "header" }]);
+    expect(boardRestart(s, "fx", T + 3, "now")).toBe("restarting");
+    expect(boardRestart(s, "fx", T + 3, "idle")).toBe("restarting");
+    await r.tick(T + 10);
+    expect(r.orca.of("terminal-close").map((c) => c.args)).toEqual([["term_s"]]);
+    expect(r.orca.of("studio-start")).toHaveLength(1);
+    expect(approval(s)).toMatchObject({ state: "ended" });
+  });
+
+  test("the card's Restart Studio upgrades a waiting idle restart too, and its restart says the Studio was not responding", async () => {
+    const s = rig({ draft: "half a thought" }), r = restarter(s);
+    boardRestart(s, "fx", T, "idle");
+    card(s);
+    await studio.exec({ project: "fx", squad: null, member: null, subject: "req:1", kind: "dismiss", episode: "req:1", payload: { id: "loop-_studio-x", answer: "Restart Studio" } }, x(s));
+    expect(approval(s)).toMatchObject({ episode_key: `board@${T}`, started_at: T, result: "term_s", ended_at: null });
+    expect(restartWish(s, "fx")).toMatchObject({ mode: "now", source: "alert" });
+    await r.tick(T + 10);
+    expect(r.orca.of("terminal-close")).toHaveLength(1);
+    expect(r.orca.of("studio-start")[0]!.args[5]).toContain("the operator restarted it from the board (it was not responding)");
+  });
+
+  test("Cancel restart before any move ends the wish and nothing restarts; with nothing waiting it is refused", async () => {
+    const s = rig({ draft: "half a thought" }), r = restarter(s);
+    boardRestart(s, "fx", T, "idle");
+    expect(cancelRestart(s, "fx", T + 5)).toBe("cancelled");
+    expect(approval(s)).toMatchObject({ state: "cancelled", ended_at: T + 5 });
+    expect(payloads(s, "studio_restart_cancelled")).toEqual([{ handle: "term_s", episode: `board@${T}` }]);
+    expect(cancelRestart(s, "fx", T + 6)).toBe("none");
+    prompt(s);
+    await r.tick(T + 200);
+    expect(r.orca.of("terminal-close")).toHaveLength(0);
+    expect(r.orca.of("studio-start")).toHaveLength(0);
+  });
+
+  test("Cancel restart after a move was filed but before its claim: the move closes nothing; after the claim Cancel is refused", async () => {
+    const s = rig();
+    boardRestart(s, "fx", T, "idle");
+    const [a] = run(s, T + 5);
+    expect(cancelRestart(s, "fx", T + 6)).toBe("cancelled");
+    const orca = new FakeBackend();
+    expect(await studio.exec(a!, x(s, orca))).toMatchObject({ done: true, result: "not moved: the restart was cancelled" });
+    expect(orca.of("terminal-close")).toHaveLength(0);
+    expect(orca.of("studio-start")).toHaveLength(0);
+    const u = rig();
+    boardRestart(u, "fx", T, "idle");
+    const [b] = run(u, T + 5);
+    claim(u, b!.episode, "running", null);
+    expect(cancelRestart(u, "fx", T + 6)).toBe("claimed");
+    expect(boardRestart(u, "fx", T + 6, "now")).toBe("restarting");
+    expect(approval(u)!.ended_at).toBeNull();
+    const n = rig();
+    boardRestart(n, "fx", T, "now");
+    expect(cancelRestart(n, "fx", T + 1)).toBe("claimed");
+  });
+
+  test("a Studio gone while its restart waits ends the wish; one with no terminal or already moving files none", () => {
+    const s = rig({ draft: "half a thought" });
+    boardRestart(s, "fx", T, "idle");
+    s.db.run("UPDATE members SET status = 'gone', handle = NULL WHERE project = 'fx' AND squad = '_studio'");
+    expect(run(s, T + 10)).toHaveLength(0);
+    expect(approval(s)).toMatchObject({ state: "ended", ended_at: T + 10 });
+    const none = rig({ handle: null });
+    expect(boardRestart(none, "fx", T, "now")).toBe("not running");
+    expect(approval(none)).toBeNull();
+    const busy = rig();
+    wantStudioStart(busy, "fx", { agent: "claude", account: "acct-a", model: "opus", effort: "-" } as never, T - 1);
+    expect(boardRestart(busy, "fx", T, "now")).toBe("busy");
+    expect(approval(busy)).toBeNull();
   });
 });
 
