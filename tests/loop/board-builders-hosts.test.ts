@@ -84,3 +84,16 @@ test("a draining host with no builder adds none of its free seats", () => {
   expect(h.builders_hosts[0]).toMatchObject({ used: 0, seats: 2, total: 0, state: "draining" });
   expect(h.builders_all).toEqual({ used: 0, total: 2 });
 });
+
+test("a project with side_hosts off: the hosts' free seats leave the total, seats in use still count", () => {
+  const f = setup();
+  f.side("box-a", 2);
+  f.place("box-a");
+  f.s.upsert("config", { project: "p", file: "limits.conf", key: "side_hosts" }, { value: "off", observed_at: 1 });
+  const h = f.header();
+  expect(h.builders_hosts[0]).toMatchObject({ used: 1, total: 1, state: "off for this project" });
+  expect(h.builders_all).toEqual({ used: 1, total: 3 });
+  // The host's own trouble is still named: members there carry on after the switch.
+  f.s.upsert("hosts", { name: "box-a" }, { unreachable_since: NOW - 60 });
+  expect(f.header().builders_hosts[0]).toMatchObject({ used: 1, total: 1, state: "offline" });
+});

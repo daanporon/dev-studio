@@ -41,6 +41,9 @@ export function limit(store: Store, project: string, key: string): string | null
   return null;
 }
 
+/** May the project's new Builders, Testers and Researchers start on a side host? Only `side_hosts off` stops it. */
+export const sideAllowed = (store: Store, project: string): boolean => limit(store, project, "side_hosts") !== "off";
+
 // Every project's own value of a key (its first word), by project: a host-level key that any project can turn on
 // (link_listen, board_https) reads them all.
 export function projectLimitValues(store: Store, key: string): string[] {

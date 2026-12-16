@@ -307,3 +307,42 @@ test("the server: GET api/hosts reads; POST api/host files one host-wide request
       .toEqual([{ kind: "host-key", project: null, by_: "board", value: "4" }]);
   } finally { server.kill(); await server.exited; }
 });
+
+test("Settings → Hosts lists main's projects; turning one off saves that project's key and changes only its row", async () => {
+  const f = setup();
+  mkdirSync(join(f.root, "other", "squads"), { recursive: true });
+  f.side("box-a", 2);
+  const posts: { project: string; key: string; value: string }[] = [];
+  const hosts = () => {
+    for (const x of posts) f.s.upsert("config", { project: x.project, file: "limits.conf", key: x.key }, { value: x.value, observed_at: NOW });
+    return f.rows();
+  };
+  const p = await page(f.board(), hosts, limitsJson("p", f.root));
+  try {
+    await p.click(() => [...p.doc.querySelectorAll("button")].find((b: any) => b.textContent.includes("Settings")));
+    await p.click(() => p.button("Hosts"));
+    const select = (name: string) => p.doc.querySelector(`.host-project[data-project="${name}"] select`) as any;
+    await until(() => select("other"));
+    expect([...p.doc.querySelectorAll(".host-project")].map((e: any) => e.getAttribute("data-project"))).toEqual(["other", "p"]);
+    expect([select("other").value, select("p").value]).toEqual(["on", "on"]);
+    // The fake server saves what was posted and answers the reload with the new rows.
+    const send = p.w.fetch;
+    p.w.fetch = async (url: any, o: any = {}) => {
+      if (o.method === "POST") posts.push(JSON.parse(o.body));
+      return o.method !== "POST" && String(url).includes("api/hosts") ? { ok: true, status: 200, json: async () => hosts() } : send(url, o);
+    };
+    select("other").value = "off";
+    select("other").dispatchEvent(new p.w.Event("change", { bubbles: true }));
+    await until(() => select("other").value === "off" && posts.length === 1);
+    expect(posts).toEqual([{ project: "other", key: "side_hosts", value: "off" }]);
+    expect([select("other").value, select("p").value]).toEqual(["off", "on"]);
+    // No category page lists the key; a search leads to this page.
+    expect((limitsJson("p", f.root) as any).limits.find((r: any) => r.key === "side_hosts")).toMatchObject({ group: "Hosts" });
+    const search = p.doc.querySelector('#settings input[type="search"]') as any;
+    Object.getOwnPropertyDescriptor(p.w.HTMLInputElement.prototype, "value")!.set!.call(search, "side_hosts");
+    search.dispatchEvent(new p.w.Event("input", { bubbles: true }));
+    const found = await until(() => p.doc.querySelector(".set-sidehosts")) as any;
+    expect(found.textContent).toContain("Change per project in Settings › Hosts");
+    expect(p.doc.querySelector('#settings [data-key="side_hosts"]')).toBeNull();
+  } finally { await p.w.happyDOM.close(); }
+});

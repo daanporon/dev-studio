@@ -55,7 +55,7 @@ test("Post, Dismiss on a draft, Add to and Edit post the right body", async () =
   const reply = { review: [draft()], filed: [], notes: [] };
   const p = panel(reply); p.render(); p.setData(reply);
   let r = p.render();
-  await click(r, 'class="btn sm pri fb-post"');
+  await click(r, 'class="btn sm fb-post"');
   await click(r, 'class="btn sm fb-dismiss-draft"');
   expect(p.posts.map((x) => x[1])).toEqual([{ project: "p", action: "post", draft: 3 }, { project: "p", action: "dismiss", draft: 3 }]);
   p.h.states[4] = { 3: "#42" };   // target
@@ -69,12 +69,12 @@ test("Post, Dismiss on a draft, Add to and Edit post the right body", async () =
 test("a blocked draft's Post is disabled, and so is Post while posting is off", () => {
   const p = panel({}); p.render(); p.setData({ review: [draft({ leak: "blocked", leak_why: "word" })], filed: [], notes: [] });
   const r = p.render();
-  expect(attr(r, 'class="btn sm pri fb-post"', "disabled")).toBe(true);
+  expect(attr(r, 'class="btn sm fb-post"', "disabled")).toBe(true);
   expect(JSON.stringify(r)).toContain("leak check: blocked (word)");
   const q = panel({}, { on: false, repo: null }); q.render(); q.h.states[0] = "review"; q.setData({ review: [draft()], filed: [], notes: [] });
-  expect(attr(q.render(), 'class="btn sm pri fb-post"', "disabled")).toBe(true);
+  expect(attr(q.render(), 'class="btn sm fb-post"', "disabled")).toBe(true);
   const ok = panel({}); ok.render(); ok.setData({ review: [draft()], filed: [], notes: [] });
-  expect(attr(ok.render(), 'class="btn sm pri fb-post"', "disabled")).toBe(false);
+  expect(attr(ok.render(), 'class="btn sm fb-post"', "disabled")).toBe(false);
 });
 
 test("Dismiss on a single note carries the reason; a dismissed note offers Restore", async () => {

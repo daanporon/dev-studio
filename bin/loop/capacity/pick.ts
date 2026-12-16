@@ -75,6 +75,7 @@ import { loopProjects } from "../settings/projects.ts";
 import { effectiveRoster } from "../settings/roster.ts";
 import { hostLine, isHostKey, SELF } from "../../lib/host-settings.ts";
 import { movable, pinnedSide, placeSide, sideBrake } from "./place.ts";
+import { sideAllowed } from "../settings/limits.ts";
 import { onSide } from "../squad/backend.ts";
 import { shipMode } from "../settings/ship-mode.ts";
 export { shipMode };
@@ -152,6 +153,7 @@ export function hostBrake(store: Store, project: string, who: Asker, now: number
   const side = pinnedSide(store, who.member ?? null);
   if (side) {
     // U16: a draining host takes no new member, of any role; one that already has its worktree there carries on.
+    if (!who.member?.wt && !sideAllowed(store, project)) return `${side}: side hosts are off for this project`;
     if (!who.member?.wt && Number(store.get("hosts", { name: side })?.drain ?? 0)) return `${side} is draining`;
     return newBuilderStart(store, project, who, now, role) ? sideBrake(store, side, now) : null;
   }
@@ -483,12 +485,15 @@ export function pick(store: Store, req: PickReq, now: number): PickResult {
   const why = held ? held.reason.replace(/^WAIT /, "") : mainCrit ? `host: ${mainCrit}` : null;
   // U19: a side host takes the start only when this pick gives it an account with a usable login there.
   const there = new Map<string, PickResult>();
-  const side = why ? placeSide(store, role, now, m ? Number(m.id) : null, (h) => {
+  // `side_hosts off`: the project's new starts stay on main; no host is walked.
+  const allowed = sideAllowed(store, req.project);
+  const side = why && allowed ? placeSide(store, role, now, m ? Number(m.id) : null, (h) => {
     const r = choose(store, req, m, squad, now, h);
     there.set(h, r);
     return "agent" in r ? null : `no usable login: ${"wait" in r ? r.reason.replace(/; wait until .*$/, "") : r.error}`;
   }) : null;
-  if (held && !side?.host) return side?.skipped.length ? { ...held, reason: `${held.reason}; side hosts: ${side.skipped.join(", ")}` } : held;
+  const note = allowed ? side?.skipped.join(", ") : store.db.query("SELECT 1 FROM hosts WHERE status = 'accepted'").get() ? "off for this project" : "";
+  if (held && !side?.host) return note ? { ...held, reason: `${held.reason}; side hosts: ${note}` } : held;
   const r = side?.host ? there.get(side.host)! : choose(store, req, m, squad, now, null);
   if (!("agent" in r)) return r;
   return side?.host ? { ...r, host: side.host, reason: `${r.reason}; on side host ${side.host} (main ${why})` } : { ...r, host: null };
