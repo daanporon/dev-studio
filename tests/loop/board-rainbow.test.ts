@@ -49,11 +49,11 @@ test("only transform is animated, on a pseudo-element that takes no clicks", () 
   expect(rule).not.toContain("filter");
 });
 
-test("the rainbow is faint and slow, with no veil and no bright edges", () => {
+test("the rainbow is faint, loops in 10 s, with no veil and no bright edges", () => {
   const rule = page.match(/\n\.row\.focusrow::before\{([^}]*)\}/)![1];
   expect(rule).toContain("background:linear-gradient(90deg,#ff3b5c1c,#ff8a1f1c,#f5c5181c,#2fc7741c,#1fa8f01c,#7a5cff1c,#d04cff1c,#ff3b5c1c) 0 0/50% 100%");
   expect(rule.match(/gradient/g)!.length).toBe(1);
-  expect(rule).toContain("animation:rainbow 28s linear infinite");
+  expect(rule).toContain("animation:rainbow 10s linear infinite");
   expect(page).not.toContain("rb-veil");
 });
 
