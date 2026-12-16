@@ -330,7 +330,7 @@ describe("the chat's Team tab", () => {
   page("a mail from the loop is one folded line with its receiver and subject, and opens", [m(1, now - 50, { loop: true, from: who("loop"), to: who("lead"), subject: "Review threads on #7", body: "Two threads wait." })], async (t) => {
     await t.openTeam();
     expect(t.bubble(1).classList.contains("mail")).toBe(false);
-    expect([t.top(1).querySelector(".chat-fkind").textContent, t.top(1).querySelector(".chat-peek").textContent]).toEqual(["Loop message → Lead", "Review threads on #7"]);
+    expect([t.top(1).querySelector(".chat-fkind").textContent, t.top(1).querySelector(".chat-peek").textContent]).toEqual(["Loop → Lead", "Review threads on #7"]);
     await t.click(t.top(1));
     expect(t.bubble(1).querySelector(".chat-fbody").textContent).toBe("Two threads wait.");
   });

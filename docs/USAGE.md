@@ -1346,7 +1346,7 @@ wrote to each other and to or from other squads: every mail once, the newest 100
 sender's robot and `Lead → Thinker`, the time, the subject and two lines of the body; a click on the top opens the whole mail
 (up to 4,000 characters; the receiver's Inbox has the rest). One tick means the mail is not read yet and two that it is (point
 at them or open the mail for the time), an arrow gives the time it was replied to, and a mail that waits says so. Mail from
-the loop is one folded line. Mail with you is not there: that is on the Questions page. The tab is for reading only: it has no
+the loop is one folded line, `Loop → Builder U4` and its subject; the subject shortens before the receiver does. Mail with you is not there: that is on the Questions page. The tab is for reading only: it has no
 message box, marks nothing read, and raises no count, dot or notification. The members' chats and Inboxes stay as they are.
 The Studio's chat has no Team tab.
 
