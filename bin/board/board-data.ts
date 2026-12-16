@@ -3351,13 +3351,36 @@ function withDb<T>(fn: (db: Db) => T, root = stateRoot()): T | null {
 
 // The General tab's categories, in display order, each with the `slug` of its page (`#settings/<slug>`): `keys` are listed by name (checked first, across every group),
 // `prefixes` claim the rest. A key nobody placed is "Other" (tests/loop/board-limits-groups.test.ts fails on one).
-export const LIMIT_GROUPS: { name: string; slug: string; keys?: string[]; prefixes?: string[] }[] = [
-  { name: "Context & compaction", slug: "context", keys: ["studio_move"], prefixes: ["context_", "compact_", "auto_compact_"] },
-  { name: "Accounts & model picking", slug: "models", keys: ["limit_pct", "limit_wait_max", "credits_hold_h", "reset_auto_use_h", "reset_heads_up_h", "fallback_return_min"], prefixes: ["pick_"] },
-  { name: "Agents & nudges", slug: "agents", keys: ["quiet_nudge_min", "empty_turn_min", "long_step_min", "max_builders", "max_light_builders", "light_lane_cpu_h", "focus_squad", "afk_hours", "afk_working_hours", "unblock_first", "seats", "builder_host_brake", "worktree_provider", "restart_rss_gb", "crash_window_min", "unit_token_x", "unit_spend_max", "unit_spend_stop_x", "stale_min", "prompt_wait_min", "rest_min", "gone_min", "stale_lead_min", "stale_alert_min", "chat_quiet_s", "chat_queue_min", "chat_files_keep_d", "msg_chase_min", "msg_reply_alert_min", "debrief", "archive_debrief_min", "reopen_idle_min", "notes_cap"] },
+// `subs` splits a long category under sub-headings, in this order; every key of such a category is in exactly one
+// (tests/loop/board-settings-subs.test.ts names a key that is not).
+type LimitMatch = { name: string; keys?: string[]; prefixes?: string[] };
+export const LIMIT_GROUPS: (LimitMatch & { slug: string; subs?: LimitMatch[] })[] = [
+  { name: "Context & compaction", slug: "context", keys: ["studio_move"], prefixes: ["context_", "compact_", "auto_compact_"], subs: [
+    { name: "Context limits", prefixes: ["context_"] },
+    { name: "Idle compaction", keys: ["studio_move"], prefixes: ["compact_"] },
+    { name: "Auto-compact window", prefixes: ["auto_compact_"] },
+  ] },
+  { name: "Accounts & model picking", slug: "models", keys: ["limit_pct", "limit_wait_max", "credits_hold_h", "reset_auto_use_h", "reset_heads_up_h", "fallback_return_min"], prefixes: ["pick_"], subs: [
+    { name: "Usage limits", keys: ["limit_pct", "limit_wait_max", "credits_hold_h", "reset_auto_use_h", "reset_heads_up_h", "fallback_return_min"] },
+    { name: "Picking an account", keys: ["pick_session_max", "pick_weekly_max", "pick_room_pct", "pick_ttl_s", "pick_floor_builder"] },
+    { name: "Expected load per member", prefixes: ["pick_load_"] },
+  ] },
+  { name: "Agents & nudges", slug: "agents", keys: ["quiet_nudge_min", "empty_turn_min", "long_step_min", "max_builders", "max_light_builders", "light_lane_cpu_h", "focus_squad", "afk_hours", "afk_working_hours", "unblock_first", "seats", "builder_host_brake", "worktree_provider", "restart_rss_gb", "crash_window_min", "unit_token_x", "unit_spend_max", "unit_spend_stop_x", "stale_min", "prompt_wait_min", "rest_min", "gone_min", "stale_lead_min", "stale_alert_min", "chat_quiet_s", "chat_queue_min", "chat_files_keep_d", "msg_chase_min", "msg_reply_alert_min", "debrief", "archive_debrief_min", "reopen_idle_min", "notes_cap"], subs: [
+    { name: "Seats & working hours", keys: ["max_builders", "max_light_builders", "light_lane_cpu_h", "focus_squad", "unblock_first", "seats", "builder_host_brake", "worktree_provider", "afk_hours", "afk_working_hours"] },
+    { name: "Idle & stuck agents", keys: ["quiet_nudge_min", "long_step_min", "empty_turn_min", "prompt_wait_min", "stale_min", "stale_lead_min", "stale_alert_min", "rest_min", "gone_min", "crash_window_min", "restart_rss_gb"] },
+    { name: "Unit spend", prefixes: ["unit_"] },
+    { name: "Messages & chat", prefixes: ["msg_", "chat_"] },
+    { name: "Squad wrap-up & notes", keys: ["debrief", "archive_debrief_min", "reopen_idle_min", "notes_cap"] },
+  ] },
   { name: "PRs & merging", slug: "prs", keys: ["expected_checks", "auto_merge", "base_update", "github_budget_share", "pr_stale_min", "stale_repoke_min", "required_wait_min", "red_repoke_min", "merge_ready_repoke_min", "thinker_threads", "thinker_rule_min"] },
   { name: "Review", slug: "review", prefixes: ["review_"] },
-  { name: "Board & machine", slug: "board", keys: ["link_listen", "board_https", "web_terminal", "host_grace_min", "ticket_url", "ticket_required", "tracker", "tracker_assignee", "ticket_watch", "ticket_watch_events", "update_run_max_min", "board_stale_ticks", "flow_stuck_floor_min", "flow_quiet_min", "needs_grace_min", "refusal_needs_min", "loop_stall_banner_n", "loop_stall_banner_min", "tick_alarm_ms", "tick_alarm_windows", "expose_down_min", "expose_stop_s", "expose_warn_min"], prefixes: ["machine_", "link_"] },
+  { name: "Board & machine", slug: "board", keys: ["link_listen", "board_https", "web_terminal", "host_grace_min", "ticket_url", "ticket_required", "tracker", "tracker_assignee", "ticket_watch", "ticket_watch_events", "update_run_max_min", "board_stale_ticks", "flow_stuck_floor_min", "flow_quiet_min", "needs_grace_min", "refusal_needs_min", "loop_stall_banner_n", "loop_stall_banner_min", "tick_alarm_ms", "tick_alarm_windows", "expose_down_min", "expose_stop_s", "expose_warn_min"], prefixes: ["machine_", "link_"], subs: [
+    { name: "Tickets", prefixes: ["ticket_", "tracker"] },
+    { name: "Board warnings", keys: ["board_stale_ticks", "refusal_needs_min", "needs_grace_min"], prefixes: ["flow_", "loop_stall_", "tick_alarm_"] },
+    { name: "Machine thresholds", prefixes: ["machine_"] },
+    { name: "Exposed links & updates", keys: ["update_run_max_min"], prefixes: ["expose_"] },
+    { name: "Remote access & side hosts", keys: ["board_https", "web_terminal", "host_grace_min"], prefixes: ["link_"] },
+  ] },
   { name: "Morning brief", slug: "brief", prefixes: ["briefing_"] },
   { name: "Host tidy", slug: "tidy", keys: ["host_tidy"], prefixes: ["cleanup_", "disk_"] },
   { name: "Notifications", slug: "notifications", keys: ["herdr_sound"] },
@@ -3367,6 +3390,9 @@ export const LIMIT_GROUPS: { name: string; slug: string; keys?: string[]; prefix
 export function limitGroup(key: string): string {
   return (LIMIT_GROUPS.find((g) => g.keys?.includes(key)) ?? LIMIT_GROUPS.find((g) => g.prefixes?.some((p) => key.startsWith(p))))?.name ?? "Other";
 }
+
+const limitSubs = (key: string): LimitMatch[] => LIMIT_GROUPS.find((g) => g.name === limitGroup(key))?.subs ?? [];
+const subIndex = (key: string): number => limitSubs(key).findIndex((s) => s.keys?.includes(key) || s.prefixes?.some((p) => key.startsWith(p)));
 
 // U258: the last change of one config row, from config_history: who (board, ds, migration), when, the
 // value it replaced and whether Undo is offered (not for the import: there is nothing before it to go
@@ -3426,8 +3452,8 @@ export function limitsJson(project: string, root = stateRoot()) {
       const nowPerHost = host && first(own?.value) ? first(own?.value) : null;
       const hint = key === "feedback_repo" ? `in use: ${feedbackRepo(db.s) ?? (feedbackOn(db.s, project) ? "none (the checkout's origin is not a GitHub repo)" : "none (Feedback is off)")}` : key === "ticket_url" ? "https://tracker.example/issue/{id}, or -" : key === "ticket_watch" ? WATCH_HINT : key === "briefing_time" || key === "review_time" ? "off or HH:MM (24h), e.g. 08:30" : key === "briefing_days" || key === "review_days" ? "daily, mon-fri, or mon,wed,fri" : key === "afk_working_hours" ? "off, or days@HH:MM-HH:MM, e.g. mon-fri@09:00-18:00" : null;
       const changed = source === "override" ? lastChange(db, project, "limits.conf", key) : source === "host" ? hostLastChange(db, SELF, key) : null;
-      return { key, value, source, env, changed, hint, comment: String(d.comment ?? ""), allowed: allowedValues(key), ...multiChoice(key, value), fileOnly, host, nowPerHost, list: key === "expected_checks" || key === "review_risk_paths" || key === "review_skip_lenses", group: limitGroup(key) };
-    });
+      return { key, value, source, env, changed, hint, comment: String(d.comment ?? ""), allowed: allowedValues(key), ...multiChoice(key, value), fileOnly, host, nowPerHost, list: key === "expected_checks" || key === "review_risk_paths" || key === "review_skip_lenses", group: limitGroup(key), sub: limitSubs(key)[subIndex(key)]?.name };
+    }).sort((a, b) => subIndex(a.key) - subIndex(b.key));   // the page draws sub-headings in this order
     const used = new Set(limits.map((l) => l.group));
     const shown = [...LIMIT_GROUPS, { name: "Other", slug: "other" }].filter((g) => used.has(g.name));
     return { project, groups: shown.map((g) => g.name), group_slugs: Object.fromEntries(shown.map((g) => [g.name, g.slug])), limits,

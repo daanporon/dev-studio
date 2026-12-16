@@ -58,7 +58,8 @@ describe("the page", () => {
     const tabs = [...t.doc.querySelectorAll("#settings .set-tab")] as any[];
     expect(tabs.at(-1).textContent).toBe("Danger zone");
     expect(t.$("#settings .set-tab.on").textContent).toBe("Danger zone");
-    expect(t.$(".rm-project").textContent).toBe("Remove project…");
+    expect(t.$(".rm-project").textContent).toBe("Remove acme…");
+    expect(t.$("#settings .pane-scope").textContent).toBe("This project: acme");
     expect(t.$(".rm-project").parentElement.children.length).toBe(1);
     await t.click(t.$(".rm-project"));
     expect(t.$("#settings")).toBeNull();

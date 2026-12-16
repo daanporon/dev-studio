@@ -342,14 +342,17 @@ With no side host the panel and the tile show main alone, with no section headin
   Check both match what `ds join` printed on that host, then press **Accept** (2 seats) or **Reject**. If the host asks again with another key before
   you answer, the answer is refused.
 - **A member on a side host** carries a chip with the host's name in its squad's crew list. One on main has none.
-- **Settings → Hosts** has a row for main and for each accepted side host: online state, seats used and free, load,
-  last seen, the brake (with the line it hit while it holds starts) and "behind" when the host runs other code. It also
-  shows the join command in full, and the `link_listen` hint while main's link server is not running.
-- **Settings** on a row opens that host's keys in each category's Host tab (Agents & nudges first), each with its
-  source: `default`, `override` or `env on that host`. **Save** sets an override and **Reset** drops it, as `ds host set|rm` do (on a side host those two refuse and name the command to run on main). Main places work by its own override or
+- **Settings → Hosts** has a card for main and for each accepted side host. The card's head has the name and its state
+  (main, online or offline, and behind, draining or fenced when they apply). Below are labelled facts: commit, seats used
+  and free, load, last seen, the brake (with the line it hit while it holds starts) and the logins found there (main:
+  see Accounts). The buttons are at the foot of the card. Under the cards is the join command in full, and the
+  `link_listen` hint while main's link server is not running.
+- **Settings** on a card opens Agents & nudges → **Host** with that host chosen (the other categories' Host tabs keep
+  the choice). One line above the keys says that a change applies to every project on that host. Each key shows its
+  source: `default`, `override` or `env on that host`. **Save on <host>** sets an override and **Reset** drops it, as `ds host set|rm` do (on a side host those two refuse and name the command to run on main). Main places work by its own override or
   default, so a key the side host sets in its environment shows both values. Keys that hold file paths or globs are
   set only with `ds host set`. Main's seats are each project's `max_builders`, in Settings → Agents & nudges.
-- **Remove** on a side host's row asks first, then deletes the host's key, as `ds host remove` does.
+- **Remove** on a side host's card asks first, then deletes the host's key, as `ds host remove` does.
 
 **Fenced hosts:** a side host cut off from main for `host_grace_min` fences itself: it stops its workers and keeps the
 time. Main fences it too, requeues the units it ran, and takes no new start there. It clears by itself once the host is
@@ -360,10 +363,10 @@ the host's repeated report cannot shut it out again. `ds host list` shows `fence
 **Drain a side host:** `bin/ds host drain <name>` stops new starts there. The members it already runs carry on, finish
 and may restart there. `bin/ds host undrain <name>` lets it take new starts again. `ds host list` shows `draining`.
 
-**Drain from the board:** Settings → Hosts has **Drain** (then **Undrain**) on each side host's row, the same write as
-`ds host drain` (event `host_drain_set`, `by: board`); main's row has none. While it drains the row shows how many members
+**Drain from the board:** Settings → Hosts has **Drain** (then **Undrain**) on each side host's card, the same write as
+`ds host drain` (event `host_drain_set`, `by: board`); main's card has none. While it drains the card shows how many members
 still run there ("0 running: safe to switch off"). **Move all to main** (shown while draining with members running) files one
-move per member, as **Move to main** on each does; the row lists each one: waiting for idle, moved, or refused with the reason.
+move per member, as **Move to main** on each does; the card lists each one: waiting for idle, moved, or refused with the reason.
 A side Builder's unit window has **Move to main** next to `on <host>`, and says `moving to main` while a move is open.
 
 **Move one member to main:** open the member's ⋯ menu in the squad's crew list and press **Move to main**. Once the
@@ -991,8 +994,11 @@ and **Reset** (back to the default). A setting with a large control, such as wor
 switch, takes the row's whole width. On a phone the field goes under the text.
 
 **Search.** The box in the menu (in the page header on a window narrower than 900px; `/` focuses it) finds General
-settings from every group by key, meaning, group, value or env var name, and sections by name. You can edit and save
-the rows it shows. Esc or ✕ clears it.
+settings from every group by title (`max_builders` is "Max builders"), key, meaning, group, value or env var name, and
+sections by name. Results keep the sub-headings that split the long categories (Context & compaction, Accounts & model
+picking, Agents & nudges, Board & machine) on their own pages. You can edit and save this project's rows there. Host
+settings come last, under "Host (every project)", read-only with a link to the Host tab that edits them. Esc or ✕
+clears it.
 
 | Tab | What you do there |
 |---|---|
@@ -1779,7 +1785,7 @@ bin/ds remove-project your-app --no-wait    # file the request and return
 A Treehouse slot the project already returned is the pool's folder, not a blocker; a slot it still leases blocks with `ds worktree rm <path>` (never `git worktree remove`). When the project leased any slot, the dry run and the finished removal name an optional `treehouse destroy <pool> --all` (a dry run; `--yes` removes) for the pool. It is never run for you, and the repo clone stays.
 
 The command takes the project's label and asks for no second confirmation, so run `--dry-run` first. On the
-project's board, **Remove project…** is in **Settings → Danger zone**. It lists what blocks the removal; with
+project's board, **Settings → Danger zone** has the button, which names the project (**Remove `<project>`…**). It lists what blocks the removal; with
 nothing in the way, **Remove** is enabled once you type the label exactly.
 
 The running loop does the work. With the loop down, the command refuses and changes nothing. While a removal
