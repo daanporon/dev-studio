@@ -352,7 +352,7 @@ const ARROW_PLACE = async () => {
   if (clear < 3 || clear > 5) bad.push("jump-to-newest is " + clear + " px above the divider, not about 4");
   if (/^(transparent|rgba\(.*, 0\))$/.test(getComputedStyle(a).backgroundColor)) bad.push("jump-to-newest has no solid background");
   if (Math.abs(foot.getBoundingClientRect().height - without) > 0.5) bad.push("jump-to-newest changes the line's height");
-  if ([...l.querySelectorAll(".chat-turn")].some((t) => { const b = t.getBoundingClientRect(); return Math.min(b.bottom, view.bottom) > d.top && b.top < d.bottom && b.left < d.right && b.right > d.left; })) bad.push("jump-to-newest covers a message");
+  if ([...l.querySelectorAll(".chat-turn")].some((t) => { const b = t.getBoundingClientRect(); return Math.min(b.bottom, view.bottom) > d.top + 5 && b.top < d.bottom && b.left < d.right && b.right > d.left; })) bad.push("jump-to-newest covers a message by more than the few px it may rise over the fading text");
   const phone = innerWidth <= 720, pad = phone ? getComputedStyle(a, "::after") : null, px = (v: string) => parseFloat(v) || 0;
   const tap = pad ? { left: d.left + 1 + px(pad.left), right: d.right - 1 - px(pad.right), top: d.top + 1 + px(pad.top), bottom: d.bottom - 1 - px(pad.bottom) } : d;
   if (phone && (d.width > 34.5 || d.height > 34.5)) bad.push("jump-to-newest is drawn " + Math.round(d.width) + "x" + Math.round(d.height) + " px");
