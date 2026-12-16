@@ -64,6 +64,14 @@ function loop(s: Store) {
 }
 const openQs = (s: Store) => s.db.query("SELECT * FROM questions WHERE project = 'fx' AND squad = 'lc' AND status = 'open'").all() as Row[];
 const entry = (q: Row) => JSON.parse(String(q.doc)) as Row;
+// The board's answer to pr-7 as operator-writes.ts answerCore gives it: the open asking marked answered first, then
+// the request with that asking's seq (fulfil/answer.ts acts only on an answer the question records).
+function boardAnswer(s: Store, ans: string): Action {
+  const seq = Number((s.db.query("SELECT seq FROM questions WHERE id = 'pr-7' AND status = 'open' ORDER BY seq DESC LIMIT 1").get() as Row | null)?.seq);
+  s.db.run("UPDATE questions SET status = 'answered', answer = ?, answered_via = 'board' WHERE id = 'pr-7' AND status = 'open'", [ans]);
+  const { row } = s.request("answer", { id: "pr-7", answer: ans, seq, via: "board" }, { project: "fx", squad: "lc", member: LEAD });
+  return { project: "fx", squad: "lc", member: LEAD, subject: `req:${row.id}`, kind: "answer", episode: `req:${row.id}`, payload: { id: "pr-7", answer: ans, seq, via: "board", request: Number(row.id) } };
+}
 const pokesTo = (a: Action[], wt: string) => a.filter((x) => x.kind === "poke" && x.member === wt);
 
 describe("the loop asks the PR questions", () => {
@@ -171,10 +179,8 @@ describe("the loop asks the PR questions", () => {
     expect(openQs(s).length).toBe(1);
     const poked: { wt: string; text: string }[] = [];
     const exec = async (ans: string) => {
-      const { row } = s.request("answer", { id: "pr-7", answer: ans, via: "board" }, { project: "fx", squad: "lc", member: LEAD });
       // The board marks the question answered before the loop routes it.
-      s.db.run("UPDATE questions SET status = 'answered', answer = ?, answered_via = 'board' WHERE id = 'pr-7' AND status = 'open'", [ans]);
-      const a: Action = { project: "fx", squad: "lc", member: LEAD, subject: `req:${row.id}`, kind: "answer", episode: `req:${row.id}`, payload: { id: "pr-7", answer: ans, via: "board", request: Number(row.id) } };
+      const a = boardAnswer(s, ans);
       const x = { store: s, project: "fx", now: T + 100, poked: new Set<string>(),
         act: { seat: () => ({ send: async () => ({ code: 0, out: "", err: "" }) }),
           driver: () => ({ poke: async (m: Row, text: string) => { poked.push({ wt: String(m.wt), text }); return "sent"; } }) } };
@@ -259,9 +265,7 @@ describe("the loop asks the PR questions", () => {
     await loop(s).tick(T);
     s.db.run("UPDATE members SET status = 'gone' WHERE wt = ?", [B]);
     const poked: { wt: string; text: string }[] = [];
-    const { row } = s.request("answer", { id: "pr-7", answer: "Send back: fix the typo", via: "board" }, { project: "fx", squad: "lc", member: LEAD });
-    s.db.run("UPDATE questions SET status = 'answered', answer = 'x', answered_via = 'board' WHERE id = 'pr-7' AND status = 'open'");
-    const a: Action = { project: "fx", squad: "lc", member: LEAD, subject: `req:${row.id}`, kind: "answer", episode: `req:${row.id}`, payload: { id: "pr-7", answer: "Send back: fix the typo", via: "board", request: Number(row.id) } };
+    const a = boardAnswer(s, "Send back: fix the typo");
     const x = { store: s, project: "fx", now: T + 100, poked: new Set<string>(),
       act: { seat: () => ({ send: async () => ({ code: 0, out: "", err: "" }) }),
         driver: () => ({ poke: async (m: Row, text: string) => { poked.push({ wt: String(m.wt), text }); return "sent"; } }) } };
@@ -378,9 +382,7 @@ describe("answered review threads (review-comment-escalation-gap U2)", () => {
   });
 
   function exec(s: Store, ans: string, poked: { wt: string; text: string }[]) {
-    const { row } = s.request("answer", { id: "pr-7", answer: ans, via: "board" }, { project: "fx", squad: "lc", member: LEAD });
-    s.db.run("UPDATE questions SET status = 'answered', answer = ?, answered_via = 'board' WHERE id = 'pr-7' AND status = 'open'", [ans]);
-    const a: Action = { project: "fx", squad: "lc", member: LEAD, subject: `req:${row.id}`, kind: "answer", episode: `req:${row.id}`, payload: { id: "pr-7", answer: ans, via: "board", request: Number(row.id) } };
+    const a = boardAnswer(s, ans);
     const x = { store: s, project: "fx", now: T + 100, poked: new Set<string>(),
       act: { seat: () => ({ send: async () => ({ code: 0, out: "", err: "" }) }),
         driver: () => ({ poke: async (m: Row, text: string) => { poked.push({ wt: String(m.wt), text }); return "sent"; } }) } };
@@ -521,11 +523,14 @@ describe("the Thinker rules on answered bot threads (review-thread-gate-routing 
       .toEqual({ pending: [fresh.id], routed: [routed.id], settling: [agreed.id], returned: [rejected.id], operator: [HUMAN.id] });
     const lifecycleKey = `7|aaa|${askState(prRowOf(s), [], [], groups)!.gates.join(",")}`;
     expect(lifecycleKey).toBe("7|aaa|review threads answered (1)");
-    askOpen(s, "fx", "lc", { id: "pr-7", asker: "loop", blocking: false, unit: "u1", pr: 7, question: "PR #7 waits on: review threads answered (1)" });
+    const ask = () => askOpen(s, "fx", "lc", { id: "pr-7", asker: "loop", blocking: false, unit: "u1", pr: 7, question: "PR #7 waits on: review threads answered (1)" });
+    ask();
     const pq = () => s.get("episodes", { project: "fx", subject: "lc/u1", kind: "lifecycle:pr-question" }) as Row;
     expect(await exec(s, DONE_THREADS)).toMatchObject({ done: true });
     expect(pq().episode_key).toBe(lifecycleKey);
     s.db.run("DELETE FROM episodes WHERE kind = 'lifecycle:pr-question'");
+    // The board answers an open asking only: the loop asks again before the second answer.
+    ask();
     expect(await exec(s, "Send back to the Builder: look again")).toMatchObject({ done: true });
     expect(pq().episode_key).toBe(lifecycleKey);
   });
@@ -637,9 +642,7 @@ describe("the Thinker rules on answered bot threads (review-thread-gate-routing 
   });
 
   function exec(s: Store, ans: string) {
-    const { row } = s.request("answer", { id: "pr-7", answer: ans, via: "board" }, { project: "fx", squad: "lc", member: LEAD });
-    s.db.run("UPDATE questions SET status = 'answered', answer = ?, answered_via = 'board' WHERE id = 'pr-7' AND status = 'open'", [ans]);
-    const a: Action = { project: "fx", squad: "lc", member: LEAD, subject: `req:${row.id}`, kind: "answer", episode: `req:${row.id}`, payload: { id: "pr-7", answer: ans, via: "board", request: Number(row.id) } };
+    const a = boardAnswer(s, ans);
     const x = { store: s, project: "fx", now: T + 100, poked: new Set<string>(),
       act: { seat: () => ({ send: async () => ({ code: 0, out: "", err: "" }) }), driver: () => ({ poke: async () => "sent" }) } };
     return answerFulfiller.exec(a, x as never);

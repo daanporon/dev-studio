@@ -1369,6 +1369,9 @@ function main(argv: string[]): void {
           via = v as questions.Via;
         }
       }
+      // forged PR answer guard: `--via board` on the loop's PR question would look like the operator's answer
+      // (fulfil/answer.ts acts on it), and only the board writes that: refused for every caller, a replayed child included.
+      if (/^pr-\d+$/.test(id) && via === "board") die(1, `squad-state: resolve-question: '${id}' is the loop's PR question — only the board records the operator's answer to it, so --via board is refused.`);
       if (id.startsWith("plan-")) refusePlanResolve(file, id, b);
       refusePrResolve(file, id, b);
       // The last answer also ends waiting-on-you (set by ask-operator.sh).
