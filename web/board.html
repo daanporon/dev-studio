@@ -332,7 +332,7 @@ html{scrollbar-gutter:stable} html:has(.modal){overflow:hidden;overscroll-behavi
 /* Inside Settings, text a reader needs is at least Muted and 11px: Dim on Night is 3:1, too faint for it. */
 .set-body .acct-tbl :is(.thead,.unk,.rs,.frs),.set-body .acct-tbl .trow>[data-l]::before,.set-body .afacts{color:var(--mut)}
 .set-body .acct-tbl .trow.dis>:not(.mbtns){opacity:1} /* the Disabled heading says the state */
-.set-body .acct-tbl .trow>[data-l]:empty{display:none} /* a stacked row writes no label without a value */
+@media (max-width:600px){.set-body .acct-tbl .trow>[data-l]:empty{display:none}} /* a stacked row writes no label without a value; the desktop columns need the cell */
 .set-body :is(.bdg,.mark){font-size:11px}
 .pane-empty{padding:20px 0;font-size:13px;color:var(--mut)} .pane-empty p{margin:0 0 4px} .pane-empty-what{color:var(--fg)}
 .set-burger,.set-dim{display:none}

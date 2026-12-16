@@ -401,7 +401,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
     });
     await p.reload({ waitUntil: "networkidle" });
     if (!(await openSection("Accounts")(p)) || !(await p.waitForSelector("#settings .acct-tbl .trow>[data-l]:empty", { state: "attached", timeout: 5000 }).then(() => true, () => false))) return false;
-    return p.evaluate(() => innerWidth > 700 || [...document.querySelectorAll("#settings .acct-tbl .trow>[data-l]:empty")].every((n) => getComputedStyle(n).display === "none"));
+    return p.evaluate(() => [...document.querySelectorAll("#settings .acct-tbl .trow>[data-l]:empty")].every((n) => (getComputedStyle(n).display === "none") === (innerWidth <= 600)));
   } },
   // A long reset time and a long host name (set on board.json): no phrase and no host pill breaks over two lines.
   { name: "settings-accounts-long", strict: true, open: async (p, base) => {
