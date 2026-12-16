@@ -251,10 +251,16 @@ test("narrow, touch and not full screen: the switcher's Terminal item, after Stu
     const t = await open(o);
     try {
       expect(t.side()).not.toContain("Terminal");
-      await t.click(t.$(".chat-modal .chat-sqbtn"));
-      const items = t.all(".chat-sqmenu .chat-mi").map((x) => x.textContent.trim());
-      expect(items.slice(0, 4)).toEqual(["Studio", "Terminal", "alpha", "beta"]);
-      await t.click(t.$(".chat-sqmenu .chat-termi"));
+      if (o.fine === false) {
+        // Full screen on a wide touch screen has no picker in the title: the same button is in the header.
+        expect(t.all(".chat-modal .chat-sqbtn").length).toBe(0);
+        await t.click(t.$(".chat-modal .mhd > .chat-termlink"));
+      } else {
+        await t.click(t.$(".chat-modal .chat-sqbtn"));
+        const items = t.all(".chat-sqmenu .chat-mi").map((x) => x.textContent.trim());
+        expect(items.slice(0, 4)).toEqual(["Studio", "Terminal", "alpha", "beta"]);
+        await t.click(t.$(".chat-sqmenu .chat-termi"));
+      }
       expect(t.went).toEqual(["terminal"]);
       expect(JSON.parse(t.w.sessionStorage.getItem("ds-term-return"))).toEqual({ project: "fixture", topic: "alpha", wt: "wt-at", label: "thinker" });
       // The code block's button there still opens the own page.

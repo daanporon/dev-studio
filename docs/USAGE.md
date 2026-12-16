@@ -1302,16 +1302,20 @@ what you had already typed and clears the selection. The quote counts toward the
 selection is cut to fit, and a full box takes none.
 
 **Switch members inside the Chat panel.** With two or more live members in the squad, the panel
-shows a tab per member under its title (lead, thinker, each builder, …) in the Crew box's order, each
-with the box's mail count and a dot when that member wrote a reply you have not seen in this browser;
+shows a tab per member under its title in the Crew box's order: `lead`, `thinker` and `tester` by role, a
+Builder by its unit's number and the first words of its title (`U1 carry on`), with the member's full name in the
+tooltip. A tab starts with the state dot the Crew box shows for that member, and has a `?` when the member asks you
+something and a blue dot at its end when it wrote a reply you have not seen in this browser;
 one click shows that member's chat without closing the panel; a phone shows the same tab row. What you
 typed for each member stays with it (per browser tab, kept across a switch, a close and a reload) until you send it.
 
-**Switch squads inside the Chat panel.** The title reads `Chat · <squad> ▾`, followed by `· <member>`
+**Switch squads inside the Chat panel.** The title reads `Chat · <squad> ▾` (in full screen on a wide window just
+`Chat · <squad>`, because the squad column does the switching), followed by `· <member>`
 only when the squad has one member and so no tab row: the squad is a
 button that lists the project's Studio (each project's on a host-wide board) and every squad with a
-running Thinker or Lead (a suspended squad is left out), each with its members' mail count and a `?`
-for an open question; the button itself carries the other squads' total. Picking a squad shows the same
+running Thinker or Lead (a suspended squad is left out), each with a state dot (the worst of its crew's dots: red,
+then amber, then working) and a `?` for an open question; the button's border turns amber, with a `?`, when another
+squad has an open question. Picking a squad shows the same
 role there (from a Thinker you land on its Thinker, from a Lead on its Lead), else its Thinker, else its
 Lead, with that squad's own member tabs. After the squads, a **Proposed** part lists each proposed squad you have
 not started or dismissed (a Thinker's, another project's, an MCP client's or the Linear watch's), marked
@@ -1348,11 +1352,13 @@ app Settings → Doctor → **Show screen figures**: a box with the heights and 
 reports, closed with ✕.
 
 **Full screen is the squad view.** On a window at least 900 px wide, a left column starts with **+ Start squad** and lists
-the same entries as the squad switcher, one click to switch; it ends with the same **Proposed** squads, where a click
+the same entries as the squad switcher, with the same state dots, one click to switch (on a touch screen the
+switcher's **Terminal** entry is a button in the title); it ends with the same **Proposed** squads, where a click
 opens the proposal's card over the chat. A long squad name wraps to two lines (hover for the full
 name). Drag the column's right edge to make it wider or narrower (160–400 px; ← and → move a focused edge
 by 16 px), double-click it to go back to 240 px; this browser remembers the width. For a squad (not the Studio) a right panel shows its other
-open PRs, the members with open mail, its documents and its units, and ends with **Open on board ↗**. On a member's
+open PRs, the members with open mail, its documents (a name on its own line, up to two lines, with its age, badge
+and menu below) and its units, and ends with **Open on board ↗**. On a member's
 tab it starts with that member's box (state, context, model, machine), which ends with **Restart**, **Reload** and
 **Pause role** (and **Move to main** for a member on a side host);
 **◨** in the title shows or hides it (lit while it shows), and the board remembers that. The units are the open ones, in number

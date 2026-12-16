@@ -625,6 +625,8 @@ test("+ Start squad opens the Start squad dialog over the chat, from the squad c
     await full.squadChat("alpha");
     expect(full.$(".chat-side").firstElementChild.textContent).toBe("+ Start squad");
     await dialog(full, () => full.$(".chat-side .chat-start"));
+    expect(full.all(".chat-modal .chat-sqbtn").length).toBe(0);   // full screen: a plain title, the column switches
+    await full.click(full.$(".chat-fullbtn"));
     await full.click(full.$(".chat-sqbtn"));
     expect(full.$(".chat-sqmenu").lastElementChild.textContent).toBe("+ Start squad");
     await dialog(full, () => full.$(".chat-sqmenu .chat-start"));
@@ -767,6 +769,7 @@ test("the column and the ▾ menu list a proposed squad; a click opens its card 
     expect(t.column().map((x) => x.getAttribute("aria-current"))).toEqual([null, "true", null, null]);
     await t.key("Escape");
     expect(card()).toBeNull();
+    await t.click(t.$(".chat-fullbtn"));   // the picker is in the boxed chat's title only
     await t.click(t.$(".chat-sqbtn"));
     const items = t.all(".chat-sqmenu > button");
     expect(items.map((x) => x.querySelector(".chat-swlabel").textContent)).toEqual(["Studio", "alpha", "beta", "epsilon", "+ Start squad"]);
