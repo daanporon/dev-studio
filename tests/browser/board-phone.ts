@@ -343,6 +343,38 @@ const keyboardView = (up: boolean): Open => async (p, base) => {
   if (!up && !(await lastShown())) { console.log("  chat-keyboard: the newest message left the view when the viewport grew back"); return false; }
   return true;
 };
+// The top tiles with the board's numbers set by the view: each named tile shows its big value, its level's colour
+// ("" = none), the lines below in order, and no cut caption.
+const tileView = (set: { header?: object; accounts?: object; machine?: Record<string, string>; stuck?: number }, want: Record<string, string[]>): Open => async (p, base) => {
+  await p.route("**/board.json*", async (r: any) => {
+    const res = await r.fetch().catch(() => null), j = res && await res.json().catch(() => null);
+    if (!j) return;
+    const lv = set.machine ?? {}, level = Object.values(lv).includes("crit") ? "crit" : Object.values(lv).includes("warn") ? "warn" : "ok";
+    Object.assign(j.header, { builders_total: 6, builders_normal: 3, builders_light: 0, builders_of: 6, builders_light_of: 0, builders_all: null, builders_hosts: [], builders_over: null, builders_seats: null, brake: null, ci_running: 0, ci_failing: 0, drafts: 0, ...set.header });
+    j.github = null;
+    j.accounts_summary = { total: 6, free: 6, limited: [], credits: [], login: [], near: [], level: "ok", ...set.accounts };
+    j.flow = { ...j.flow, counts: { queued: 0, building: 3, pr_open: 5, needs_you: 0, merging: 0, paused: 0, open_prs: 5 },
+      cards: Array.from({ length: set.stuck ?? 0 }, (_, i) => ({ project: j.project, squad: "manual-testing", unit: "stuck-" + i, slug: "stuck-" + i, stage: "building", stuck: true })) };
+    j.machine = { host: "main", cores: 8, observed_at: Math.floor(Date.now() / 1000), stale: false, cadence_s: 30, disks: [], groups: [], squads: [], level, worse: "mem", worktrees: 3, terminals: 3,
+      load: { load1: 6, load5: 6, load15: 6, pct: 75, x: 0.8, level: lv.load ?? "ok" }, mem: { pct: 40, total_kb: 64e6, avail_kb: 38e6, level: lv.mem ?? "ok" },
+      swap: { pct: 71, total_kb: 8e6, level: lv.swap ?? "ok" }, disk: { path: "/", used_pct: 92, free_pct: 8, total_kb: 5e8, level: lv.disk ?? "ok" }, psi: { cpu: 0, mem: 0, io: 0, note: null } };
+    await r.fulfill({ response: res, json: j }).catch(() => {});
+  });
+  await p.reload();
+  await p.waitForSelector(".tiles .tile", { timeout: 5000 }).catch(() => {});
+  await p.waitForTimeout(800);
+  if (base) return true;
+  const seen: Record<string, { value: string; level: string; lines: string[]; cut: boolean }> = await p.evaluate(() => Object.fromEntries([...document.querySelectorAll(".tiles .tile")].map((t) => {
+    const td = t.querySelector(".td") as HTMLElement, kids = [...td.children].filter((c) => c.tagName === "DIV");
+    return [t.querySelector(".tl")!.textContent!, { value: t.querySelector(".tv")!.textContent!, level: t.classList.contains("crit") ? "crit" : t.classList.contains("warn") ? "warn" : "",
+      lines: (kids.length ? kids : [td]).map((c) => c.textContent!.trim()), cut: td.scrollWidth > td.clientWidth + 1 }];
+  })));
+  for (const [name, [value, level, ...lines]] of Object.entries(want)) {
+    const t = seen[name];
+    if (!t || t.value !== value || t.level !== level || t.cut || lines.some((l, i) => t.lines[i] !== l)) { console.log(`  tiles: ${name} is ${JSON.stringify(t)}, not ${JSON.stringify([value, level, ...lines])}`); return false; }
+  }
+  return true;
+};
 const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; chat?: string; paste?: boolean; open: Open }[] = [
   { name: "question", strict: true, open: (p) => click(p, ".qrow, .qnote") },
   { name: "chat", strict: true, open: async (p) => (await click(p, ".qrow, .qnote")) && (await click(p, ".modal .chat-btn")) },
@@ -642,6 +674,23 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   // == alerts ==
 
   // == tiles ==
+  { name: "tiles-ok", strict: true, kind: "page", open: tileView({}, { Builders: ["3/6", ""], PRs: ["5", ""], Accounts: ["6/6", ""], Machine: ["0.8×", ""] }) },
+  { name: "tiles-swap", strict: true, kind: "page", open: tileView({ machine: { swap: "warn" } }, { Machine: ["swap 71%", "warn", "load 0.8× · mem 40%"] }) },
+  { name: "tiles-disk-swap", strict: true, kind: "page", open: tileView({ machine: { swap: "warn", disk: "crit" } }, { Machine: ["disk 8% free", "crit", "swap 71%", "load 0.8× · mem 40%"] }) },
+  { name: "tiles-failing-pr", strict: true, kind: "page", open: tileView({ header: { ci_failing: 1 } }, { PRs: ["1 failing", "crit", "5 open"] }) },
+  { name: "tiles-stuck", strict: true, kind: "page", open: tileView({ stuck: 2 }, { Builders: ["2 stuck", "warn", "3/6 working"] }) },
+  // Clicking a tile with a problem still opens its closed section.
+  { name: "tiles-login", strict: true, kind: "page", open: async (p) => {
+    const login = [{ agent: "claude", account: "work", label: "work@example.com" }];
+    if (!(await tileView({ accounts: { free: 5, login, level: "warn" }, machine: { swap: "warn" } }, { Accounts: ["1 login ended", "warn", "work@example.com", "5/6 free"] })(p, false))) return false;
+    for (const [tile, id] of [["Accounts", "#accounts"], ["Machine", "#machine"], ["PRs", "#flow"]]) {
+      await p.locator(".tiles button.tile", { hasText: tile }).first().click();
+      await p.waitForTimeout(400);
+      if (!(await p.locator(id).isVisible())) { console.log(`  tiles-login: the ${tile} tile did not show ${id}`); return false; }
+    }
+    await p.evaluate(() => scrollTo(0, 0));
+    return true;
+  } },
 
   // == squads table and opened squad ==
 
