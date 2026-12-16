@@ -1364,9 +1364,7 @@ tab it starts with that member's box (state, context, model, machine), which end
 **◨** in the title shows or hides it (lit while it shows), and the board remembers that. The units are the open ones, in number
 order (a click opens the unit over the chat; a leading ticket tag such as `[ABC-123]` or `[#12]` is left to the
 tooltip); **show N finished** adds the rest, and the board's Work units box shares that choice at once. The squad's ⋯ menu sits in the title too, after **Ask** (full screen above 600 px); the title's right
-end keeps the view buttons: **◨**, full screen and ✕. A member's mail count on a
-tab, in the box, full screen or on a phone, opens that member's inbox over the chat. Escape closes only
-the topmost layer.
+end keeps the view buttons: **◨**, full screen and ✕. Escape closes only the topmost layer.
 
 **Accounts and machine bar.** The full-screen squad view has a thin bar along its bottom, with the same
 numbers and warnings as the board's Accounts and Machine sections. On the left is one chip per account the
