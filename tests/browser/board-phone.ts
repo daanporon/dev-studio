@@ -469,6 +469,22 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   } },
   { name: "page", strict: true, kind: "page", open: async () => true },
   { name: "squad", strict: true, kind: "page", open: (p) => click(p, ".row.squad") },
+  // The sky line in place of an empty Needs you section (board.json emptied of everything that waits or is wrong): at most 48px high.
+  { name: "nothing-needs-you", strict: true, kind: "page", open: async (p, base) => {
+    await p.route("**/board.json*", async (r: any) => {
+      const res = await r.fetch().catch(() => null), j = res && await res.json().catch(() => null);
+      if (!j) return;
+      Object.assign(j, { needs_you: [], away: [], live_waiting: [], loop_notes: [], loop: {}, stall: null, orca_warning: false, removal: null, update: null });
+      j.header = { ...j.header, needs: 0, blocking: 0, quiet: 0 };
+      for (const s of j.squads ?? []) s.lead = null;
+      if (j.machine) { j.machine.card = null; for (const h of j.machine.sides ?? []) h.card = null; }
+      await r.fulfill({ response: res, json: j }).catch(() => {});
+    });
+    await p.reload({ waitUntil: "networkidle" });
+    if (base) return true;   // the base page has no sky line
+    if (!(await p.waitForSelector("#sky svg", { timeout: 5000 }).then(() => true, () => false))) return false;
+    return (await p.locator("#sky").boundingBox()).height <= 48;
+  } },
   // The focus squad's row (set on board.json): it alone has the rainbow, moving, and the rainbow takes no clicks.
   { name: "focus-row", strict: true, kind: "page", open: async (p, base) => {
     await p.route("**/board.json*", async (r: any) => {

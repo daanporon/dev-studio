@@ -576,6 +576,9 @@ cannot see it: expose it by hand.
 
 ## Read the board
 
+With nothing waiting for you and nothing wrong, a small sky says so where Needs you would be; while the board is open, a
+merged PR shimmers through its squad's progress bar and a finished squad gets a short burst of confetti.
+
 ### The tiles
 
 With nothing wrong, each tile at the top shows its normal number without colour: Builders in use, open PRs, free
