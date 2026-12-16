@@ -57,6 +57,10 @@ Each wake is one tick: read, handle, reconcile, ack, then **stop**. The next mes
      the operator says: …` in that member's own terminal, logged in `state/<label>/crew-chat.md`; no mail
      is sent). The member acts on it. You keep the squad in line with it: when a line changes a unit's
      scope or order, update the plan or state as for an operator answer, and journal it.
+   - `REPO:` your own worktree follows origin's default branch, and the repo's rules there changed. `moved`:
+     re-read the files it names now. `stays` (your tree has its own commits, or an edit, a detached HEAD or
+     another branch is in the way): read each with the `git show` it gives; never reset or stash to force it.
+     It is said once per change.
    - `❓ unasked <role> <wt> <last said>`: a role stopped on a question that never reached the board. Read
      it; if it is for the operator, raise it for them (§ Raising to the operator).
 5. **Re-arm with the ack:** `~/.dev-studio/bin/lib/watch.sh <project> <topic> 4000 --ack <ACK-ID>`.

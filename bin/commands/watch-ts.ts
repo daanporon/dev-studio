@@ -19,6 +19,12 @@ import { instructionFilesFor } from "../lib/update-classes";
 import { projectRulesFiles, rulesList } from "../lib/project-rules.ts";
 import { factsOf } from "../link/split.ts";
 import { isPlanApproval } from "../board/needs-rules.ts";
+import { refreshRepo } from "../lib/repo-refresh.ts";
+import { wtPath } from "../link/forward-table.ts";
+import { roleOf } from "../loop/settings/skills.ts";
+import { shipMode } from "../loop/settings/ship-mode.ts";
+import { shipMode as fileShipMode } from "../lib/operator.ts";
+import { canon } from "../loop/io/worktrees.ts";
 
 /** U276: whose message rows this tick reads on a loop root — `me`, else this worktree's member; null when
  *  loop.db can't tell (no db, no member: the Orca read stays). */
@@ -126,13 +132,13 @@ function expandWord(word: string): string[] {
   return names.length ? names.map((f) => join(dir, f)) : [word];
 }
 /** The project and role of this worktree's session (DS_MEMBER, else loop.db's member for the folder); null where unknown. */
-function mySeat(): { project: string | null; role: string | null } {
+function mySeat(): { project: string | null; role: string | null; squad?: string | null } {
   const id = parseMember(whoAmI().member);
-  if (id) return { project: id.project, role: id.role };
+  if (id) return { project: id.project, role: id.role, squad: id.squad };
   const none = { project: null, role: null };
   if (!dsLoopOn()) return none;
   let s: ReturnType<typeof openReadOnly> | null = null;
-  try { const f = senderAt((s = openReadOnly(stateRoot())), toplevel()); return { project: f.project ?? null, role: f.role && f.role !== "unknown" ? f.role : null }; }
+  try { const f = senderAt((s = openReadOnly(stateRoot())), toplevel()); return { project: f.project ?? null, role: f.role && f.role !== "unknown" ? f.role : null, squad: f.squad ?? null }; }
   catch { return none; } finally { s?.close(); }
 }
 const myRole = (): string | null => mySeat().role;
@@ -192,6 +198,34 @@ export function instructionsSeen(SR = stateRoot()): "changed" | "compacted" | "u
   }
   try { mkdirSync(dirname(iseen), { recursive: true }); writeFileSync(iseen, `${ihash}\n`); } catch { /* best effort */ }
   return compacted ? "compacted" : "changed";
+}
+
+/** The `REPO:` line of this tick: a Lead, Thinker or Studio brings its own worktree up to origin's default branch
+ *  (lib/repo-refresh.ts). Never a Builder, Tester or Researcher, whose tree is the thing being built or tested,
+ *  and never in a local-only project, whose newest work is not on origin. null: nothing to say. */
+export async function repoRefreshed(SR = stateRoot()): Promise<string | null> {
+  const { project, role, squad } = mySeat();
+  if (!project || (role !== "lead" && role !== "thinker" && role !== "studio")) return null;
+  let s: ReturnType<typeof openReadOnly> | null = null;
+  try {
+    try { s = openReadOnly(SR); } catch { /* no loop.db */ }
+    const top = toplevel();
+    // The member's own worktree, wherever the tick was run from.
+    const own = process.env.DS_WT || (s ? senderAt(s, top).member : null) || top;
+    if (!own) return null;
+    const dir = canon(wtPath(own));
+    // A pooled slot's folder is named after the repo: its worktree name is on the row.
+    const row = s?.db.query("SELECT name FROM worktrees WHERE path = ? AND gone_at IS NULL").get(dir) as { name?: string } | null | undefined;
+    const names = [basename(dir), ...(row?.name ? [row.name] : [])];
+    // Another role's worktree is not ours to move.
+    if (names.some((n) => (roleOf(n, [project])?.role ?? role) !== role)) return null;
+    // The squad's own repo decides, as it does when a worktree starts; the Studio has no squad row.
+    const repo = s?.db.query("SELECT COALESCE((SELECT repo FROM squads WHERE project = ?1 AND topic = ?2), (SELECT home_repo FROM projects WHERE label = ?1)) AS repo")
+      .get(project, squad ?? "") as { repo?: string | null } | null | undefined;
+    if ((s ? shipMode(s, project, repo?.repo?.replace(/^path:/, "") ?? null) : fileShipMode(project)) === "local-only") return null;
+    return await refreshRepo(dir, names);
+  } catch { return null; }   // the tick goes on: this is never worth a lost inbox read
+  finally { s?.close(); }
 }
 
 /** The `AFK:` line of this seat's project; "" when off, for any other role, or with no loop.db. */
@@ -322,11 +356,14 @@ export async function run(argv: string[]): Promise<number> {
     // never shown to the agent, so it marks nothing seen.
     // On a side host the worktree and its instruction files are there: bin/ds read them before forwarding (link/split.ts).
     if (!POLL) {
-      const side = factsOf<{ instr: string | null }>()?.instr;
+      const facts = factsOf<{ instr: string | null; repo?: string | null }>();
+      const side = facts?.instr;
       const seen = side ?? instructionsSeen(SR);
       const rules = side || seen === "unchanged" ? [] : myRules(SR); // a side host cannot read main's rules files
       writeOut(seen === "unchanged" ? "INSTRUCTIONS: unchanged since your last read — no need to re-read them\n"
         : `INSTRUCTIONS: changed${seen === "compacted" ? " (context compacted)" : " (or first tick here)"} — re-read ~/.dev-studio/AGENTS.md + your role file${rules.length ? ` + your project's rules (${rulesList(rules)})` : ""} now\n`);
+      const repo = facts ? facts.repo : await repoRefreshed(SR);
+      if (repo) writeOut(`${repo}\n`);
       // afk-switch: a Lead and a Thinker hear on every tick that the operator is away; nothing when off.
       const away = afkSeen(SR);
       if (away) writeOut(`${away}\n`);
