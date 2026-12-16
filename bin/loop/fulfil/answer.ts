@@ -71,7 +71,7 @@ async function permission(a: Action, x: Parameters<Fulfiller["exec"]>[1], p: P, 
   return { done: true, result: k.digit };
 }
 
-// approval-gate-forged-answer U1: an `answer` request is a row anyone on the host can file, so the loop acts on one
+// forged PR answer guard: an `answer` request is a row anyone on the host can file, so the loop acts on one
 // for its own PR question only when the question's newest row already records that same operator answer: the board
 // and MCP mark the row answered (operator-writes.ts answerCore) before they file the request with its `seq`. The
 // reason it does not, or null.

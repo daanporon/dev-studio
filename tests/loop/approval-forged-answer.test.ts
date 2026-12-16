@@ -1,4 +1,4 @@
-// approval-forged-answer.test.ts — approval-gate-forged-answer U1: the loop acts on an `answer` request for its own PR
+// approval-forged-answer.test.ts — forged PR answer guard: the loop acts on an `answer` request for its own PR
 // question (fulfil/answer.ts) only when the question's newest row already records that same operator answer: status
 // `answered`, `answered_via` board or mcp:<client>, the same answer and the same seq, under the id `pr-<n>` of the row's
 // own PR and without `choices`. Any other request (one a role filed itself) ends `ok: false` with one `answer_refused`
