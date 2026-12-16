@@ -150,7 +150,7 @@ async function openTabs(members: any[], crew: any[], units: any[]) {
   await click(await until(() => [...doc.querySelectorAll(".fcard")].find((c: any) => c.querySelector(".t").textContent.trim() === "u6")));
   await click(await until(() => doc.querySelector(".ud-chat")));
   await until(() => tabsOf(doc).length === crew.length);
-  return { tabs: tabsOf(doc), close: () => w.happyDOM.close() };
+  return { tabs: tabsOf(doc), doc, click, close: () => w.happyDOM.close() };
 }
 const crewOf = (wt: string, label: string, role: string) => ({ wt, label, role, unread: 0, reply_due: 0, reply_at: null });
 
@@ -179,5 +179,17 @@ for (const [name, patch, state, say] of [
     expect(t.tabs[0].querySelector(".robot")?.getAttribute("data-state")).toBe(state);
     expect(t.tabs[0].getAttribute("aria-label")).toBe("U1 carry on, builder-u1-carry-on, " + say);
     expect(t.tabs[1].querySelectorAll(".dot, .robot").length).toBe(0);
+  } finally { await t.close(); }
+});
+
+test("the squad menu draws one robot per member beside the squad's name and says a broken one in words", async () => {
+  const crew = [crewOf("wt-lead", "lead", "lead"), crewOf("wt-b", "builder-u1-carry-on", "builder")];
+  const t = await openTabs([{ ...crew[0], state: "working" }, { ...crew[1], state: "gone", broken: true }], crew, []);
+  try {
+    await t.click(t.doc.querySelector(".chat-sqbtn"));
+    const row = (await until(() => t.doc.querySelector(".chat-sqmenu .chat-mi"))) as any;
+    expect(row.querySelector(".chat-swlabel").textContent).toBe("sq");
+    expect([...row.querySelectorAll(".chat-robots .robot")].map((x: any) => x.getAttribute("data-role") + ":" + x.getAttribute("data-state"))).toEqual(["lead:work", "builder:broken"]);
+    expect(row.getAttribute("aria-label")).toContain("an agent stopped unexpectedly");
   } finally { await t.close(); }
 });
