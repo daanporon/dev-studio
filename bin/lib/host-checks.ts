@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Store } from "../loop/core/store.ts";
 import { disks as readDisks } from "../loop/observers/machine.ts";
-import { limitInt } from "../loop/settings/limits.ts";
+import { limitInt, sideAllowed } from "../loop/settings/limits.ts";
 import { accountsRoot } from "./account-dirs.ts";
 import { findKind, KINDS } from "./account-kinds/index.ts";
 import { folderCheck } from "./account-folder.ts";
@@ -185,10 +185,10 @@ export async function herdrServerChecks(d: Deps, root: string, labels: string[])
 
 /** One host's run is capped here, below the CLI's 60 s wait, so the answer is always written before the CLI gives up. */
 export const HOST_CAP_MS = 40_000;
-/** The repo URLs of the projects main runs: what main asks a side host to read. */
+/** The repo URLs of the projects main runs: what main asks a side host to read. A project with `side_hosts off` is left out. */
 export function mainRepos(store: Store): string[] {
-  const rows = store.db.query("SELECT owner, name FROM projects").all() as { owner: string | null; name: string | null }[];
-  return [...new Set(rows.filter((p) => p.owner && p.name).map((p) => `https://github.com/${p.owner}/${p.name}.git`))];
+  const rows = store.db.query("SELECT label, owner, name FROM projects").all() as { label: string; owner: string | null; name: string | null }[];
+  return [...new Set(rows.filter((p) => p.owner && p.name && sideAllowed(store, p.label)).map((p) => `https://github.com/${p.owner}/${p.name}.git`))];
 }
 export type Opts = { side: boolean; deps?: Deps; repos?: string[]; roots?: string[]; capMs?: number; mainEmail?: string };
 

@@ -25,7 +25,7 @@ import { accountLabel, moveProblem, ROTATION } from "../loop/capacity/accounts.t
 import { ticketLink, unitLinks } from "./unit-links.ts";
 import { ticketRule } from "./ticket-rule.ts";
 import { archiveHint, otherBoards, removalRecordCmd } from "../loop/squad/project-removal.ts";
-import { isTestProject } from "../loop/settings/projects.ts";
+import { isTestProject, loopProjects } from "../loop/settings/projects.ts";
 import { debriefTopic } from "./card-place.ts";
 import { openProposal, sameRepo, placeAlert, questionsCount, proposalsListed, shownStatus, doneWaits, shortTitle, isPlanApproval, prNumber } from "./needs-rules.ts";
 import { startingProposal } from "../loop/squad/proposals.ts";
@@ -49,7 +49,7 @@ import { planUnitFacts } from "../loop/squad/plan-lines.ts";
 import { blockingForUnit, discussedAt, entryOf, list, pressing, pressRefused, questionUnit, waiting as waitingQuestions } from "../loop/messages/questions.ts";
 import { promptTitle } from "../lib/permission-prompt.ts";
 import { DEFAULTS as BRIEFING_DEFAULTS, gaveUp as briefingGaveUp, localDate, nextSlot, parseDays, parseTime, scheduleSince } from "../loop/reconcilers/briefing.ts";
-import { limit, limitEnv, limitLine } from "../loop/settings/limits.ts";
+import { limit, limitEnv, limitLine, sideAllowed } from "../loop/settings/limits.ts";
 import { ANSWERED, ANSWERED_BY, ENDED, HELD, RECEIVER_PAUSED, RECEIVER_RUNNING, UNREAD, WAITING } from "../loop/messages/messages.ts";
 import { autoUseAt, autoUseH, skipped } from "../loop/capacity/reset-expiry.ts";
 import { askedList, newAnswerCount, type AskState } from "../loop/messages/asked.ts";
@@ -1803,16 +1803,18 @@ const activeSquads = (squads: any[]) => squads.filter((s) => s.status !== "done"
 
 // side-loop-host U36: each accepted side host's seats for the Builders tile: used over `seats`, its state
 // (draining, offline, braked, fenced) and its holders. A host that takes no new start (offline, draining, fenced) adds
-// its used seats but not its free ones to the total. No side host (or an older loop.db): [].
-function sideSeats(db: Db | null) {
+// its used seats but not its free ones to the total; so does every host for a project with `side_hosts off`. No side host (or an older loop.db): [].
+function sideSeats(db: Db | null, label: string) {
   if (!db || !hasHosts(db)) return [];
   const now = NOW();
   try {
+    const off = !sideAllowed(db.s, label);
     return db.all("SELECT * FROM hosts WHERE status = 'accepted' ORDER BY name").map((h) => {
       const name = String(h.name), used = seatsUsed(db.s, name), seats = hostSeats(db.s, name);
-      const state = hostLink(db.s, name).state !== "online" ? "offline" : Number(h.drain ?? 0) ? "draining" : h.fenced_at != null ? "fenced"
-        : sideBrake(db.s, name, now) ? "braked" : null;
-      const closed = state === "offline" || state === "draining" || state === "fenced";
+      // A host's own trouble is said first: the project's members there carry on after `side_hosts off`.
+      const down = hostLink(db.s, name).state !== "online" ? "offline" : Number(h.drain ?? 0) ? "draining" : h.fenced_at != null ? "fenced" : null;
+      const state = down ?? (off ? "off for this project" : sideBrake(db.s, name, now) ? "braked" : null);
+      const closed = off || down !== null;
       const holders = db.all(`SELECT squad, suffix FROM members WHERE host = ?1 AND role IN ('builder', 'tester', 'researcher')
           AND id IN (SELECT MAX(id) FROM members WHERE host = ?1 GROUP BY project, squad, role, suffix)
           AND COALESCE(status, '') != 'gone' AND COALESCE(want, '') != 'gone' AND (want = 'running' OR status = 'running') ORDER BY squad, suffix`, name)
@@ -1880,7 +1882,7 @@ export function headerSummary(db: Db | null, label: string, squads: any[], needs
   })();
   const laneNums = seat ? { builders_normal: seat.used.normal, builders_light: seat.used.light, ...(lightOf ? { builders_light_of: lightOf } : {}) }
     : lightOf ? { builders_normal: working - lightWorking, builders_light: lightWorking, builders_light_of: lightOf } : {};
-  const sides = sideSeats(db);
+  const sides = sideSeats(db, label);
   const sideTiles = sides.length ? { builders_hosts: sides,
     builders_all: { used: (seat ? seat.used.normal + seat.used.light : working) + sides.reduce((n, h) => n + h.used, 0),
       total: (lane.builders_total ?? 0) + sides.reduce((n, h) => n + h.total, 0) } } : {};
@@ -3390,6 +3392,7 @@ export const LIMIT_GROUPS: (LimitMatch & { slug: string; subs?: LimitMatch[] })[
   { name: "Self-review", slug: "self-review", keys: ["self_review", "review_time", "review_days"] },
 ];
 export function limitGroup(key: string): string {
+  if (key === "side_hosts") return "Hosts";   // edited per project in Settings → Hosts only, so no category page lists it
   return (LIMIT_GROUPS.find((g) => g.keys?.includes(key)) ?? LIMIT_GROUPS.find((g) => g.prefixes?.some((p) => key.startsWith(p))))?.name ?? "Other";
 }
 
@@ -3436,7 +3439,7 @@ function multiChoice(key: string, value: string) {
 // through `ds config import` (docs/settings.md), never from a web form. `reset` of an override stays allowed.
 export const FILE_ONLY_LIMITS = new Set(["cleanup_tmp_globs", "cleanup_trim_globs", "cleanup_on_close", "disk_watch_paths", "feedback_repo"]);
 // The values a key's picker offers; null = free text.
-const allowedValues = (key: string): string[] | null => key === "review_block_severity" || key === "review_block_severity_risky" ? ["P0", "P1", "P2", "P3"] : key === "compact_mode_studio" ? ["compact", "off"] : key === "studio_move" ? ["auto", "ask", "off"] : key === "link_listen" ? ["auto", "on", "off"] : key === "board_https" || key === "web_terminal" ? ["off", "tailscale"] : key.startsWith("compact_mode_") ? ["compact", "clear", "off"] : key === "host_tidy" ? ["report", "apply"] : key === "builder_host_brake" || key === "feedback" || key === "self_review" || key === "ticket_required" ? ["off", "on"] : key === "unblock_first" || key === "debrief" || key === "thinker_threads" || key === "herdr_sound" ? ["on", "off"] : key === "worktree_provider" ? [...PROVIDER_SETTINGS] : key === "tracker" ? ["none", "linear"] : null;
+const allowedValues = (key: string): string[] | null => key === "review_block_severity" || key === "review_block_severity_risky" ? ["P0", "P1", "P2", "P3"] : key === "compact_mode_studio" ? ["compact", "off"] : key === "studio_move" ? ["auto", "ask", "off"] : key === "link_listen" ? ["auto", "on", "off"] : key === "board_https" || key === "web_terminal" ? ["off", "tailscale"] : key.startsWith("compact_mode_") ? ["compact", "clear", "off"] : key === "host_tidy" ? ["report", "apply"] : key === "builder_host_brake" || key === "feedback" || key === "self_review" || key === "ticket_required" ? ["off", "on"] : key === "unblock_first" || key === "debrief" || key === "thinker_threads" || key === "herdr_sound" || key === "side_hosts" ? ["on", "off"] : key === "worktree_provider" ? [...PROVIDER_SETTINGS] : key === "tracker" ? ["none", "linear"] : null;
 export function limitsJson(project: string, root = stateRoot()) {
   return withDb((db) => {
     const limits = db.all("SELECT key, value, comment FROM config WHERE project = '' AND file = 'limits.conf' ORDER BY rowid").map((d) => {
@@ -3535,7 +3538,13 @@ export function hostsJson(project: string, root = stateRoot()) {
         moves: hostMoves(db, name), movable: seatMemberIds(db.s, name).size };
     });
     const pending = hasHosts(db) ? listHosts(db.s, {}, now).filter((h) => h.status === "pending").map((h) => String(h.name)) : [];
-    return { project, join: joinInfo(db, now), hosts: [main, ...sides], pending };
+    // Every project main's loop runs, each with its `side_hosts` value (read as limitsJson reads it).
+    const env = limitEnv("side_hosts");
+    const projects = loopProjects(root).map((p) => {
+      const source = process.env[env] ? "env" : db.one("SELECT 1 FROM config WHERE project = ? AND file = 'limits.conf' AND key = 'side_hosts'", p) ? "override" : "default";
+      return { project: p, value: limit(db.s, p, "side_hosts"), source, env };
+    });
+    return { project, join: joinInfo(db, now), hosts: [main, ...sides], pending, projects };
   }, root);
 }
 

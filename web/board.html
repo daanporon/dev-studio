@@ -676,9 +676,12 @@ h2 small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px}
 .hosts-pane{display:flex;flex-direction:column;gap:12px}
 .hosts-pane p,.hosts-pane ul{margin:0}
 .hosts-pane ul{padding-left:18px}
-.hosts-pane>.host,.hosts-pane>.host-join{display:flex;flex-direction:column;gap:10px;padding:14px 16px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+.hosts-pane>.host,.hosts-pane>.host-join,.hosts-pane>.host-projects{display:flex;flex-direction:column;gap:10px;padding:14px 16px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
 .host-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
-.host-name,.hosts-pane .host-join h3{margin:0;font-size:15px;font-weight:600;overflow-wrap:anywhere}
+.host-project{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.host-pname{overflow-wrap:anywhere;min-width:0}
+.host-project select{flex:none;width:7em;font:inherit;padding:4px 8px;background:var(--bg);color:inherit;border:1px solid var(--line);border-radius:6px}
+.host-name,.hosts-pane .host-projects h3,.hosts-pane .host-join h3{margin:0;font-size:15px;font-weight:600;overflow-wrap:anywhere}
 .host-state{font-size:11px;padding:1px 6px;border-radius:4px;background:var(--panel2);color:var(--mut)}
 .host-state.main{background:var(--blue-bg);color:var(--blue)}
 .host-state.on{background:var(--green-bg);color:var(--green)}
@@ -1394,7 +1397,7 @@ html:has(.modal) .modal,html:has(.modal) .toast{visibility:visible}
 .srow-ctl>:is(input,select){flex:1 1 140px;width:auto;min-height:44px} .srow-ctl>input[type=number]{flex:0 0 8em} .srow-ctl>input[type=checkbox]{flex:none;min-height:0}
 .srow-ctl>.set-chips,.srow-ctl>.set-note{flex:1 1 100%}
 .pane-tab{min-height:44px} .scope-warn select{min-height:44px}
-.roles-tab select,.steps select,.model-free input,.sk-table select{min-height:44px}
+.roles-tab select,.steps select,.model-free input,.sk-table select,.host-project select{min-height:44px}
 .roles-tab .rt-help summary{padding:14px 0}
 .rt-save{margin:12px -12px 0;padding:10px 12px max(10px,env(safe-area-inset-bottom));flex-wrap:wrap}
 .mbox .btn,.mbox button:not(.mclose),.mbox .opt,.mbox a.btn,.set-tab,.role-name{min-height:44px;min-width:44px}
@@ -7297,7 +7300,17 @@ function HostsPane({ project, toast, onHost }) {
     } catch (e) { say("not sent: " + (e.message || e)); }
     load();
   };
-  const head = html`<${PaneHead} scope=${SCOPE_HOST} intro="Hosts are main's, one list for all its projects; Export/Import leaves them out. A host's settings are in each category's Host tab." />`;
+  const [busy, setBusy] = useState(null);   // the project whose switch is being saved
+  const setSides = async (p, value) => {
+    setBusy(p);
+    try {
+      const why = await refusal(await post("api/limits", { project: p, key: "side_hosts", value }));
+      say(why ? "not changed: " + why : p + ": side hosts " + value);
+    } catch (e) { say("not changed: " + (e.message || e)); }
+    await load();
+    setBusy(null);
+  };
+  const head = html`<${PaneHead} scope=${SCOPE_HOST} intro="Hosts are main's, one list for all its projects; Export/Import leaves the hosts out. A host's settings are in each category's Host tab. The switches under Projects are project settings, which Export/Import keeps." />`;
   if (!data) return html`${head}<div class="mut">${error ? "hosts unavailable: " + error : "loading…"}</div>`;
   return html`${head}<div class="hosts-pane">
     ${error && html`<p class="set-note awarn">not updated: ${error}</p>`}
@@ -7312,6 +7325,12 @@ function HostsPane({ project, toast, onHost }) {
       <div class="host-acts"><button class="btn sm host-settings" title=${"This host's settings, in each category's Host tab"} onClick=${() => onHost(h.name)}>Settings</button>${!h.main && html`<button class="btn sm host-drain" onClick=${() => drain(h)}>${h.drain ? "Undrain" : "Drain"}</button>`}${!h.main && h.drain && h.movable > 0 && html`<button class="btn sm host-move-all" onClick=${() => moveAll(h)}>Move all to main</button>`}${!h.main && html`<button class="btn sm host-remove" onClick=${() => remove(h.name)}>Remove</button>`}</div>
     </section>`)}
     ${data.pending.length > 0 && html`<p class="host-pending">Waiting to join: ${data.pending.join(", ")} — Accept or Reject on its Needs-you card.</p>`}
+    ${data.projects?.length > 0 && html`<section class="host-projects" aria-label="Projects"><h3>Projects</h3>
+      <p class="set-note">Side hosts off: the project's new Builders, Testers and Researchers start on main only. What already runs on a side host carries on there, and files copied there stay.${data.hosts.length < 2 ? " No side host is accepted yet: the switches take effect once one joins." : ""}</p>
+      ${data.projects.map((p) => html`<div key=${p.project} class="host-project" data-project=${p.project}><span class="host-pname">${p.project}</span>
+        ${p.source === "env" ? html`<span class="set-note">${p.value} — set by env var ${p.env}</span>`
+          : html`<select aria-label=${"Side hosts for " + p.project} value=${p.value} disabled=${busy === p.project} onChange=${(e) => setSides(p.project, e.target.value)}><option value="on">on</option><option value="off">off</option></select>`}</div>`)}
+    </section>`}
     <section class="host-join"><h3>Add a side host</h3><p class="set-note">Run this on it:</p><code class="mono join-cmd">${data.join.command}</code>
       ${data.join.note && html`<p class="set-note">${data.join.note}</p>`}${data.join.hint && html`<p class="set-note awarn join-hint">${data.join.hint}</p>`}</section>
   </div>`;
@@ -7654,9 +7673,11 @@ function SettingsResults({ L, query, project, onShow, onSection }) {
   const hits = L.groups.map((g) => { const all = (L.rows || []).filter((l) => l.group === g && !l.host); return { g, all, hit: all.filter(match) }; })
     .filter((x) => x.hit.length);
   const host = (L.rows || []).filter((l) => l.host && match(l));
+  const sideHosts = (L.rows || []).find((l) => l.group === "Hosts" && match(l));   // edited per project on Settings → Hosts
   return html`<div class="set-results">
     ${sections.length > 0 && html`<ul class="set-groups set-names">${sections.map(([k, name]) => html`<li key=${k}><${SetLink} to=${k} go=${onSection}>${name} ›<//></li>`)}</ul>`}
-    <div role="status">${L.loaded && !hits.length && !host.length && !sections.length ? html`<p class="set-note">No setting matches “${query}”</p>` : null}</div>
+    <div role="status">${L.loaded && !hits.length && !host.length && !sections.length && !sideHosts ? html`<p class="set-note">No setting matches “${query}”</p>` : null}</div>
+    ${sideHosts && html`<p class="set-note set-sidehosts"><code>${sideHosts.key}</code>: ${settingMean(sideHosts.comment)} <${SetLink} to="hosts" go=${onSection}>Change per project in Settings › Hosts<//></p>`}
     ${hits.map(({ g, all, hit }) => html`<section key=${g}><h3 class="set-h">${limitGroupSummary(g, all, L.draft, L.msg, hit.length)}</h3><${SettingRows} L=${L} rows=${hit} project=${project} onShow=${onShow} onSection=${onSection} /></section>`)}
     ${host.length > 0 && html`<section class="set-hosthits"><h3 class="set-h">Host (every project) · ${host.length} match${host.length === 1 ? "" : "es"}</h3><${SettingRows} L=${L} rows=${host} project=${project} onShow=${onShow} onSection=${onSection} /></section>`}
   </div>`;
