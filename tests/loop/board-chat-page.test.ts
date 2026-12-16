@@ -115,7 +115,8 @@ test("crew-terminal-access U5: <script> and <img onerror> in agent text render a
   p.setData({ agent: "claude", source: "transcript", sends: [], turns: [
     { role: "assistant", text: "look <script>alert(1)</script> and <img src=x onerror=alert(2)> [x](javascript:alert(3))", at: T }] });
   const all = nodes(p.render());
-  const md = all.flatMap((n) => n.values).find((v: any) => v && typeof v === "object" && "__html" in v).__html;
+  // The rendered markdown: the panel's drawn icons carry an `__html` too, empty under this file's ICONS stub.
+  const md = all.flatMap((n) => n.values).find((v: any) => v && typeof v === "object" && typeof v.__html === "string").__html;
   expect(md).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
   expect(md).toContain("&lt;img src=x onerror=alert(2)&gt;");
   expect(md).not.toMatch(/<script|<img|href="javascript/);

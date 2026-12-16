@@ -1265,8 +1265,8 @@ for that squad in front of the chat, with the ask box on top set to the member y
 Overview tab it is set to the Thinker, or to the Lead when the squad has no Thinker. A
 badge on the button counts the squad's answers you have not seen. Escape returns to the chat.
 
-**Full-screen chat.** On a computer, the ⛶ button next to ✕ makes the Chat panel fill the board's
-window (not the browser's own full screen); ⤡ brings back the box. The board remembers the choice in
+**Full-screen chat.** On a computer, the full-screen button next to ✕ (four corners) makes the Chat panel fill the board's
+window (not the browser's own full screen); pressed again, it brings back the box. The board remembers the choice in
 this browser, so the next chat and a reload open the same way. On a phone the panel already fills the
 screen, so there is no button. While the chat or another popup is open on a phone, the board behind it
 does not scroll; closing it puts you back at the same place.
@@ -1295,7 +1295,7 @@ tab it starts with that member's box (state, context, model, machine), which end
 **◨** in the title shows or hides it (lit while it shows), and the board remembers that. The units are the open ones, in number
 order (a click opens the unit over the chat; a leading ticket tag such as `[ABC-123]` or `[#12]` is left to the
 tooltip); **show N finished** adds the rest, and the board's Work units box shares that choice at once. The squad's ⋯ menu sits in the title too, after **Ask** (full screen above 600 px); the title's right
-end keeps the view buttons: **◨**, ⛶/⤡ and ✕. A member's mail count on a
+end keeps the view buttons: **◨**, full screen and ✕. A member's mail count on a
 tab, in the box, full screen or on a phone, opens that member's inbox over the chat. Escape closes only
 the topmost layer.
 
