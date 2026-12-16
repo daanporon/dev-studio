@@ -29,7 +29,11 @@ const fixtures = () => ({ ...Object.fromEntries([ALPHA, BETA].flatMap((s) => s.m
 
 async function open(media: { phone?: boolean; wide?: boolean } = {}, stored: Record<string, any> = {}, over: any = {}) {
   const b = { ...board(), ...over };
-  const r = await mount(b, false, { "board.json": b, ...fixtures() }, (w) => { for (const [k, v] of Object.entries(stored)) w.localStorage.setItem(k, JSON.stringify(v)); });
+  const r = await mount(b, false, { "board.json": b, "api/team": { mail: [], more: false }, ...fixtures() }, (w) => {
+    for (const [k, v] of Object.entries(stored)) w.localStorage.setItem(k, JSON.stringify(v));
+    const si = w.setInterval.bind(w);
+    w.setInterval = (f: any, ms: number) => si(f, ms === 5000 ? 100 : ms);   // the Team tab's poll
+  });
   const w = r.window, d = w.document, wait = (ms = 40) => new Promise((x) => setTimeout(x, ms));
   const { phone = false, wide = true } = media;
   w.matchMedia = (q: string) => ({ matches: /max-width:600px/.test(q) ? phone : /min-width:900px/.test(q) ? wide : false, addEventListener: () => {}, removeEventListener: () => {} });
@@ -84,6 +88,60 @@ test("full screen shows the squad column and the panel: units with PR links, oth
     expect(t.$(".chat-modal")).not.toBeNull();
   } finally { await t.close(); }
 });
+
+// ChatTeam and ChatSquadPanel are siblings: with one key for both, React left a Team panel behind on every visit.
+test("full screen with the side panel: leaving Team leaves nothing of it drawn or polling, also after a squad switch", async () => {
+  const t = await open();
+  try {
+    await t.squadChat("alpha");
+    await t.click(t.$(".chat-fullbtn"));
+    const asked = () => t.r.urls.filter((u) => u.includes("api/team")).length;
+    const count = (sel: string) => t.all(sel).length;
+    const visit = async () => {
+      const n = asked();
+      await t.click(t.$("#chat-tab-team"));
+      await t.until(() => asked() > n, "the Team poll");
+      expect([count(".chat-team"), count(".chat-panel")]).toEqual([1, 1]);
+    };
+    const gone = async () => {
+      expect([count(".chat-team"), count(".chat-panel")]).toEqual([0, 1]);
+      await t.wait(150);
+      const n = asked();
+      await t.wait(450);
+      expect(asked()).toBe(n);
+    };
+    for (let k = 0; k < 3; k++) {
+      await visit();
+      await t.click(t.tabs().find((x) => x.getAttribute("title") === "thinker"));
+      await gone();
+    }
+    await visit();
+    await t.toColumn("beta");
+    await t.shows("beta");
+    await gone();
+  } finally { await t.close(); }
+}, 30_000);
+
+test("a Builder's tab drops the unit's own slug and every backtick from its title", async () => {
+  const slug = "u4-gateway-approval-mode-section";
+  const cases: [any, string][] = [
+    [{ slug, title: "[PRD-1] `" + slug + "` gateway uses the shared section" }, "U4 gateway uses"],
+    [{ slug, title: "U4: `" + slug + "`" }, "U4"],
+    [{ slug: "carry-on", title: "`carry-on`" }, "carry-on"],
+    [{ slug, title: "`board.json` keeps its shape" }, "U4 board.json keeps"],
+  ];
+  for (const [u, label] of cases) {
+    const builder = member("builder", "wt-ab", { label: "builder-" + u.slug });
+    const s = squad("alpha", [ALPHA.members[0], ALPHA.members[1], builder], { units: [{ ...u, state: "dispatched", deps: [], builder_wt: "wt-ab" }] });
+    const t = await open({}, {}, { squads: [s, BETA] });
+    try {
+      await t.squadChat("alpha");
+      await t.click(t.$(".chat-fullbtn"));
+      const tab = await t.until(() => t.tabs().find((x) => x.getAttribute("title") === "builder-u1"), "the Builder's tab");
+      expect(tab.querySelector(".chat-swlabel").textContent).toBe(label);
+    } finally { await t.close(); }
+  }
+}, 40_000);
 
 test("the title keeps the squad's actions by its name and the view buttons after the spacer", async () => {
   const t = await open();
@@ -315,7 +373,7 @@ test("full screen, a squad's first tab is Overview: its Flow and squad page in p
   const titles = () => t.tabs().map((x) => x.getAttribute("title"));
   try {
     await t.squadChat("alpha");
-    expect(titles()).toEqual(["Overview", "lead", "thinker", "builder-u1", "Mail between the agents"]);
+    expect(titles()).toEqual(["Overview", "Mail between the agents", "lead", "thinker", "builder-u1"]);
     expect(t.shownTab()).toBe("thinker");
     await t.click(t.tabs()[0]);
     expect(t.shownTab()).toBe("Overview");
@@ -335,18 +393,19 @@ test("full screen, a squad's first tab is Overview: its Flow and squad page in p
     await t.key("Escape");
     expect(t.$(".chat-over")).toBeNull();
     expect(t.$(".chat-modal")).not.toBeNull();
-    await t.click(t.tabs()[2]);   // the member the Overview was opened on
+    await t.click(t.tabs()[3]);   // the member the Overview was opened on
     await t.shows("alpha thinker says hi");
     expect(t.shownTab()).toBe("thinker");
     expect(t.$(".chat-panel")).not.toBeNull();
     expect(t.$(".chat-panelbtn")).not.toBeNull();
     expect(t.$(".chat-ov")).toBeNull();
+    await t.key("ArrowLeft", t.tabs()[3]);
     await t.key("ArrowLeft", t.tabs()[2]);
     await t.key("ArrowLeft", t.tabs()[1]);
     expect(t.d.activeElement).toBe(t.tabs()[0]);   // the arrow keys reach it; Enter or a click selects, as for a member
     await t.click(t.tabs()[0]);
     expect(t.shownTab()).toBe("Overview");
-    await t.click(t.tabs()[1]);   // the lead
+    await t.click(t.tabs()[2]);   // the lead
     await t.shows("alpha lead says hi");
     await t.click(t.tabs()[0]);
     await t.toColumn("beta");   // from the Overview: lands on the member as a switch does from the chat (here the lead)
@@ -376,7 +435,7 @@ test("a one-member squad has the Overview tab full screen; the windowed chat has
   const one = await open({}, { "chat:full": true });
   try {
     await one.squadChat("beta");
-    expect(one.tabs().map((x) => x.getAttribute("title"))).toEqual(["Overview", "thinker", "Mail between the agents"]);
+    expect(one.tabs().map((x) => x.getAttribute("title"))).toEqual(["Overview", "Mail between the agents", "thinker"]);
   } finally { BETA.members = kept; await one.close(); }
 });
 
@@ -464,7 +523,7 @@ test("a reply is not marked seen on the Overview, and is at once on the way back
     t.w.localStorage.clear();
     await t.wait(3300);   // one poll, which only sets the crew's starting marks
     expect(seen()).toBe("0");
-    await t.click(t.tabs()[2]);
+    await t.click(t.tabs()[3]);
     expect(Number(seen())).toBe(now - 5);
     expect(t.$(".chat-in").style.height).not.toBe("");
   } finally { await t.close(); }
@@ -555,7 +614,7 @@ test("the Overview adds its listeners once; All on Questions lifts the page afte
     };
     await t.click(t.tabs()[0]);
     await redraw();
-    await t.click(t.tabs()[1]);
+    await t.click(t.tabs()[2]);
     await t.click(t.tabs()[0]);
     added.length = 0;
     await redraw();
@@ -653,7 +712,7 @@ test("Ask opens Questions for the shown squad over the chat with the shown membe
       sent.push(JSON.parse(o.body));
       return { ok: true, status: 202, json: async () => ({ id: 7 }) };
     };
-    await t.click(t.tabs()[3]);   // the builder
+    await t.click(t.tabs()[4]);   // the builder
     await t.shows("alpha builder-u1 says hi");
     await t.click(t.$(".chat-askbtn"));
     const q = await t.until(() => t.$("#questions"), "the Questions page");
