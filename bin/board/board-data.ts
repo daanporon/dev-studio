@@ -1811,9 +1811,10 @@ function sideSeats(db: Db | null, label: string) {
     const off = !sideAllowed(db.s, label);
     return db.all("SELECT * FROM hosts WHERE status = 'accepted' ORDER BY name").map((h) => {
       const name = String(h.name), used = seatsUsed(db.s, name), seats = hostSeats(db.s, name);
-      const state = off ? "off for this project" : hostLink(db.s, name).state !== "online" ? "offline" : Number(h.drain ?? 0) ? "draining" : h.fenced_at != null ? "fenced"
-        : sideBrake(db.s, name, now) ? "braked" : null;
-      const closed = off || state === "offline" || state === "draining" || state === "fenced";
+      // A host's own trouble is said first: the project's members there carry on after `side_hosts off`.
+      const down = hostLink(db.s, name).state !== "online" ? "offline" : Number(h.drain ?? 0) ? "draining" : h.fenced_at != null ? "fenced" : null;
+      const state = down ?? (off ? "off for this project" : sideBrake(db.s, name, now) ? "braked" : null);
+      const closed = off || down !== null;
       const holders = db.all(`SELECT squad, suffix FROM members WHERE host = ?1 AND role IN ('builder', 'tester', 'researcher')
           AND id IN (SELECT MAX(id) FROM members WHERE host = ?1 GROUP BY project, squad, role, suffix)
           AND COALESCE(status, '') != 'gone' AND COALESCE(want, '') != 'gone' AND (want = 'running' OR status = 'running') ORDER BY squad, suffix`, name)
