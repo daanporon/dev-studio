@@ -1758,7 +1758,8 @@ Builders — tracked in the state file, so a sibling topic with a shared name pr
 never touched) and **archives** its state + plans to
 `state/<project>/archive/`. So the squad leaves the *live* board but stays viewable in
 the **Archived** section at the bottom of the board, under the Event log, closed until you
-open it (its units, PRs and plan are still there).
+open it (its units, PRs and plan are still there). The squad closed last is at the top, also on
+a board that shows several projects.
 Removing a worktree stops its worker. Branches and PRs are kept, and a worktree that is
 dirty or unpushed is recorded as a leftover at first. `--force`, `--keep-state` and `--purge` are
 still accepted and ignored. The squad's lightweight Run is left as-is.
