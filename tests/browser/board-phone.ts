@@ -17,6 +17,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { alertView } from "../../bin/board/alert-view";
 
 const ROOT = resolve(import.meta.dir, "../..");
 const arg = (k: string, d = "") => { const i = process.argv.indexOf(k); return i >= 0 ? process.argv[i + 1] : d; };
@@ -391,6 +392,20 @@ const tileView = (set: { header?: object; accounts?: object; machine?: Record<st
   }
   return true;
 };
+// A made-up disk alert, first in Needs you, in the parts bin/board/alert-view.ts gives.
+const DISK_PATH = "/srv/made-up/build-caches/very-long-folder-name/layers-and-more";
+const diskAlert = async (p: any) => {
+  const title = "Disk / low: 40.0 GB free (8%)";
+  const text = `${title}. Biggest consumers: 1. Docker build cache: 500 GB (480 GB reclaimable); 2. Host tidy ${DISK_PATH} (fixture): 12.0 GB (not judged); 3. /srv/cache: 4.0 GB. What to do: \`docker builder prune\` for the build cache, the Host tidy card for old worktrees and caches, and cleanup_tmp_globs / cleanup_trim_globs to let the loop clear a cache folder. Nothing is deleted for you; the card clears once free space is back above 18%.`;
+  await p.route("**/board.json*", async (route: any) => {
+    const res = await route.fetch().catch(() => null), data = res && await res.json().catch(() => null);
+    if (!data) return;
+    data.needs_you.unshift({ squad: "_studio", label: data.project, kind: "studio", id: "disk-1", card_squad: null, title, titled: true, text, alert: alertView(text, title), choices: [], options: [], act: null, age_min: 3, about: null, from: null, why: "free 8% < 15% (disk_card_free_pct); the card clears above 18%" });
+    await route.fulfill({ response: res, json: data }).catch(() => {});
+  });
+  await p.reload();
+  return p.waitForSelector(".qnote .al-lead", { timeout: 5000 }).then(() => true, () => false);
+};
 const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; chat?: string; paste?: boolean; open: Open }[] = [
   { name: "question", strict: true, open: (p) => click(p, ".qrow, .qnote") },
   { name: "chat", strict: true, open: async (p) => (await click(p, ".qrow, .qnote")) && (await click(p, ".modal .chat-btn")) },
@@ -700,6 +715,9 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   // == popups: one form style ==
 
   // == alerts ==
+  { name: "alert-card", strict: true, kind: "page", open: async (p) => (await diskAlert(p)) && (await click(p, ".qnote details.al-more > summary")) && (await p.locator('.qnote .al-item-cut button[aria-label="Copy the full path"]').first().isVisible()) },
+  { name: "alert", strict: true, open: async (p) => (await diskAlert(p)) && (await click(p, ".qnote .al-lead")) && (await p.locator(".modal details.al-more:not([open])").count()) === 1
+    && (await click(p, ".modal details.al-more > summary")) && (await p.locator(".modal .qbody").innerText()).includes(DISK_PATH) },
 
   // == tiles ==
   { name: "tiles-ok", strict: true, kind: "page", open: tileView({}, { Builders: ["3/6", ""], PRs: ["5", ""], Accounts: ["6/6", ""], Machine: ["0.8×", ""] }) },
