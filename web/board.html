@@ -232,15 +232,22 @@ h2 small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px}
 @media (max-width:600px){.doc-meta{flex-basis:100%;margin-left:0} .cmd-box .chat-copy{min-width:32px;min-height:32px} .set-figures{min-height:32px}}
 /* ===== Machine ===== */
 .mach-sec{margin:22px 0 0}
-.mach-sec summary{cursor:pointer;font-size:15px;font-weight:600;margin-bottom:10px}
-.mach-sec summary small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px}
+.mach-sec>summary{cursor:pointer;font-size:15px;font-weight:600;margin-bottom:10px}
+.mach-sec>summary small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px}
 .mach-sec .warn{color:var(--amber)}
 .mach-sec .crit{color:var(--red)}
 .tile .td .warn{color:var(--amber)}
 .tile .td .crit{color:var(--red)}
 .mach-tiles{margin:0 0 10px}
-.mhost{margin-top:16px;padding-top:10px;border-top:1px solid var(--line)}
-.mhost-line{margin:0 0 8px;overflow-wrap:anywhere}
+.mach-sec .mhost{margin-top:4px;padding-top:4px;border-top:1px solid var(--line)}
+.mach-sec .mhost:first-of-type{margin-top:0;border-top:0}
+.sb-machine .mhost{margin-top:16px;padding-top:10px;border-top:1px solid var(--line)}
+.sb-machine .mhost-line{margin:0 0 8px}
+.mhost-line{overflow-wrap:anywhere}
+summary.mhost-line{cursor:pointer;padding:5px 0}
+.mfold[open]>summary{margin-bottom:8px}
+.mhost .ucard{margin:0 0 8px}
+@media (max-width:600px){summary.mhost-line{padding:8px 0}}
 .mhost-stale{color:var(--amber)}
 .reloadbar{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;margin-bottom:14px;box-shadow:0 2px 10px rgba(0,0,0,.4)}
 .ucard{font:12px var(--mono);margin-top:8px;background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--line);border-radius:6px;padding:8px 10px;width:100%;box-sizing:border-box}
@@ -260,6 +267,7 @@ h2 small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px}
 .mtop .seg{margin-left:auto;display:inline-flex}
 .mtop .seg button{font:inherit;padding:1px 8px;border:1px solid var(--line);background:transparent;color:var(--mut);cursor:pointer}
 .mtop .seg button[aria-pressed=true]{color:var(--fg,inherit);background:var(--line)}
+@media (max-width:600px){.mtop .seg button{min-width:44px;min-height:44px}}
 .mtop .mtip{cursor:help;color:var(--mut)}
 .mtop .mbreak{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:8px;padding-top:6px;border-top:1px solid var(--line)}
 .mtop .mout{margin-top:8px;padding-top:6px;border-top:1px solid var(--line)}
@@ -2969,13 +2977,30 @@ const figureList = (S, unit = "× cores") => [[S.load.level, html`<span class=${
   ...(S.disk ? [[S.disk.level, html`<span class=${S.disk.level}>disk ${S.disk.free_pct}% free</span>`]] : [])];
 const joined = (list) => list.map(([, node], n) => html`<${React.Fragment} key=${n}>${n > 0 && " · "}${node}</${React.Fragment}>`);
 const hostFigures = (S) => joined(figureList(S));
-// With side hosts, each host's section starts with its name and its load and memory line (side-loop-host U26).
-// A side host with no fresh sample shows the age of its last one and no numbers.
-function HostLine({ name, sub, S }) {
-  const stale = S.stale && S.load == null;
-  return html`<div class="mhost-line"><b>${name}</b>${sub && html` <small class="mut">${sub}</small>`} ${stale
+// One host's line: its name, then load, memory, swap and disk (and a pressure warning when there is one).
+// A side host with no fresh sample shows the age of its last one and no numbers. `detail` adds the load averages and free memory
+// (the chat's status bar popup, whose tiles are not folded).
+const hostStale = (S) => S.stale && S.load == null;
+function HostLine({ name, sub, S, detail }) {
+  const P = S.psi && S.psi.note;
+  return html`<b>${name}</b>${sub && html` <small class="mut">${sub}</small>`} ${hostStale(S)
     ? html`<span class="mhost-stale">${S.age_s == null ? "no sample yet" : "no fresh sample: last one " + flowDur(S.age_s) + " ago"}</span>`
-    : html`<span>${hostFigures(S)}</span> <small class="mut">${[S.load.load1, S.load.load5, S.load.load15].map((v) => (v == null ? "?" : v.toFixed(1))).join(" / ") + " on " + (S.cores ?? "?") + " · " + kbText(S.mem.avail_kb) + " free of " + kbText(S.mem.total_kb)}</small>`}</div>`;
+    : html`<span>${hostFigures(S)}${!detail && P && html` · <span class=${P.level}>pressure ${P.kind} ${Math.round(P.avg10)}</span>`}</span>${detail && html` <small class="mut">${[S.load.load1, S.load.load5, S.load.load15].map((v) => (v == null ? "?" : v.toFixed(1))).join(" / ") + " on " + (S.cores ?? "?") + " · " + kbText(S.mem.avail_kb) + " free of " + kbText(S.mem.total_kb)}</small>`}`}`;
+}
+// One host in the board's Machine section: its line folds the utilization card, the tiles and what uses the machine, closed
+// until opened and remembered per host.
+function MachineHost({ name, sub, M, project, showProject, sortKey }) {
+  const key = "b:machine-host:" + name;
+  const [open, setOpen] = useState(() => lstore.get(key, false));
+  const toggle = (e) => { const o = e.currentTarget.open; if (o !== open) { setOpen(o); lstore.set(key, o); } };
+  const line = html`<${HostLine} name=${name} sub=${sub} S=${M} />`;
+  return html`<div class="mhost">
+    ${hostStale(M) ? html`<div class="mhost-line">${line}</div>` : html`<details class="mfold" open=${open} onToggle=${toggle}><summary class="mhost-line">${line}</summary>
+      ${M.card && html`<${ResourceCard} M=${M} project=${project} />`}
+      <${MachineTiles} M=${M} />
+      ${(M.total || M.breakdown) && html`<${MachineTop} M=${M} lstore=${lstore} showProject=${showProject} sortKey=${sortKey} />`}
+    </details>`}
+  </div>`;
 }
 function FlowSection({ flow, lstore, focus, onOpen, now, showProject, only }) {   // only: "<label>/<topic>", that squad's cards alone (the chat's Overview)
   const openKey = only ? "b:flow:squad" : "b:flow";   // folding the Overview's Flow leaves the board's alone
@@ -5079,10 +5104,10 @@ function ChatStatus({ board, toast, onLeave }) {
       <${StripTable} rows=${rows} all=${board.accounts} adds=${board.account_adds || []} kinds=${board.account_kinds || []} project=${board.project} toast=${toast} open=${rowsOpen} onToggle=${toggleRow} /></div>`}
     ${open === "machine" && M && html`<div class="chat-spop sb-machine" role="dialog" aria-label="Machine">
       <div class="sb-hd"><b>Machine</b><span class="asof">${asOf(asof)}</span></div>
-      ${M.sides && html`<${HostLine} name="main" sub=${M.host} S=${M} />`}
+      ${M.sides && html`<div class="mhost-line"><${HostLine} name="main" sub=${M.host} S=${M} detail /></div>`}
       <${MachineTiles} M=${M} />
       ${(M.total || M.breakdown) && html`<${MachineTop} M=${M} lstore=${lstore} showProject=${!board.project} />`}
-      ${(M.sides || []).map((S) => html`<div class="mhost" key=${S.host}><${HostLine} name=${S.host} S=${S} />${S.load && html`<${MachineTiles} M=${S} />`}</div>`)}</div>`}
+      ${(M.sides || []).map((S) => html`<div class="mhost" key=${S.host}><div class="mhost-line"><${HostLine} name=${S.host} S=${S} detail /></div>${S.load && html`<${MachineTiles} M=${S} />`}</div>`)}</div>`}
     <div class="chat-sbar" ref=${bar} data-step=${Math.min(step, SB_STEPS + 1)}>
       ${chips.length > 0 && html`<span class="sb-lbl">Left</span>`}
       ${chips.filter((c) => !folded.has(c.key)).map((c) => html`<button key=${c.key} type="button" class=${"chat-chip sb-acc" + (c.level ? " " + c.level : "") + (c.off ? " off" : "")} title=${c.title} aria-haspopup="dialog" aria-expanded=${open === c.key ? "true" : "false"} onClick=${() => click(c.key)}>
@@ -8726,16 +8751,9 @@ function App() {
       ${rows.length > 0 && html`<${StripTable} rows=${rows} all=${data.accounts} adds=${adds} kinds=${data.account_kinds || []} project=${data.project} toast=${setToast} open=${acctOpen} onToggle=${toggleAcct} />`}</details>`; })()}
 
     ${M && html`<details class="mach-sec" id="machine" open=${machOpen} onToggle=${(e) => { const o = e.currentTarget.open; if (o !== machOpen) { setMachOpen(o); lstore.set("b:machine", o); } }}>
-      <summary>Machine<small>${M.worst && html`${MT.host} · `}${hostFigures(MT)}</small><span class="asof" style=${M.stale ? { color: "var(--amber)" } : {}} title=${M.stale ? "older than 3 × the sampling cadence" : ""}>${asOf(data.as_of && data.as_of.machine)}</span></summary>
-      ${M.sides && html`<${HostLine} name="main" sub=${M.host} S=${M} />`}
-      <${MachineTiles} M=${M} />
-      ${M.card && html`<${ResourceCard} M=${M} project=${data.project} />`}
-      ${(M.total || M.breakdown) && html`<${MachineTop} M=${M} lstore=${lstore} showProject=${!data.project} />`}
-      ${(M.sides || []).map((S) => html`<div class="mhost" key=${S.host}>
-        <${HostLine} name=${S.host} S=${S} />
-        ${S.card && html`<${ResourceCard} M=${S} project=${data.project} />`}
-        ${(S.total || S.breakdown) && html`<${MachineTop} M=${S} lstore=${lstore} showProject=${!data.project} sortKey=${"b:machine-sort:" + S.host} />`}
-      </div>`)}
+      <summary>Machine<small>${!machOpen && html`${M.worst && html`${MT.host} · `}${hostFigures(MT)}`}</small><span class="asof" style=${M.stale ? { color: "var(--amber)" } : {}} title=${M.stale ? "older than 3 × the sampling cadence" : ""}>${asOf(data.as_of && data.as_of.machine)}</span></summary>
+      <${MachineHost} name="main" sub=${M.host} M=${M} project=${data.project} showProject=${!data.project} />
+      ${(M.sides || []).map((S) => html`<${MachineHost} key=${S.host} name=${S.host} M=${S} project=${data.project} showProject=${!data.project} sortKey=${"b:machine-sort:" + S.host} />`)}
     </details>`}
 
     <${Briefs} list=${data.briefings || []} schedule=${data.briefing_schedule} project=${data.project || (data.squads[0] && data.squads[0].label) || ""} />
