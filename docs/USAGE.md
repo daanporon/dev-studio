@@ -238,6 +238,14 @@ saying when the loop last saw it:
   `bin/ds up <project>`, which makes the worktree and starts the Studio. The worktree is checked again when you press
   Start Studio: if it went in between, nothing starts and the card comes back in this form.
 
+You need not wait for the card. While a project's Studio is down, the header's Studio button reads **Start Studio** and
+one press starts it the same way (it reads **Starting…** until the Studio runs); the Studio also stays in the
+full-screen chat's switcher, marked `down`, and its chat shows the same button with the message box off; and
+Settings › Doctor has a Start Studio button on each `studio` warn line, for any project on the host. When other
+terminals are open in the Studio's folder, the press asks first and names them. A press while the Studio already runs
+or is starting says so and starts nothing. The **"Studio terminal not adopted"** card offers Start Studio too, when the
+worktree is on disk and holds no terminal that could be the Studio.
+
 The card comes once per loss: dismissed, it stays away until the Studio has run again and been lost again, or until its worktree appears or goes (the card then changes to the other text). A start
 that fails shows "Studio start failed" with the command to start it by hand; a hung Studio that still has its
 terminal is the other card, "Studio not responding" (Restart Studio).
@@ -329,6 +337,9 @@ bin/ds join <main-host>[:<port>] [--name <name>] [--repo <git-url>]... [--new-ma
   uses TLS).
 - **`--name`** is the name main knows this host by (default: the machine's short name). `<port>` defaults to 7790.
 
+**Accounts:** a side host starts work only on an account that has a login there. Log one in from its row in
+**Settings → Accounts** with **Log in on <host>** ([Accounts](#accounts)).
+
 **On the board,** once a side host is accepted, the Machine panel has one section per host: `main` first, then the
 side hosts in name order. Each is one line that opens its own utilization card, tiles and Top by
 RAM | CPU table, from the figures that host reported. A side host with no fresh sample (older than three sampling
@@ -401,7 +412,7 @@ host, and a host that already runs a main loop's project cannot join.
 another version only warns; with no project yet, Orca only when it is installed), a project's herdr server of
 another release,
 and free disk. Main's own block adds one `WARN  studio  no Studio running for <label> since <time>` line for each project whose Studio is
-not adopted (fix: press Start Studio on the board's Needs you card, or run `ds up <label>`); a project whose Studio runs has no line,
+not adopted (fix: press Start Studio on the board (the header or Settings › Doctor), or run `ds up <label>`; only `ds up <label>` when the worktree is gone, and close the extra terminal when several could be the Studio); a project whose Studio runs has no line,
 and test-named projects are left out. Each line is `pass|WARN|FAIL  <check>  <detail>` in aligned columns (coloured on a terminal, plain when piped or `NO_COLOR` is set), under a host header with its counts, and a warn or fail adds a `fix:` line; with more than one host a summary line closes the output. The checks run
 inside the loop, so a tool that is on your shell's PATH but not the loop's shows as a fail. It exits 1 on any fail,
 and also when no loop runs (start it with `ds loop start`); it never checks from your shell. A second `ds doctor`
@@ -1306,16 +1317,20 @@ what you had already typed and clears the selection. The quote counts toward the
 selection is cut to fit, and a full box takes none.
 
 **Switch members inside the Chat panel.** With two or more live members in the squad, the panel
-shows a tab per member under its title (lead, thinker, each builder, …) in the Crew box's order, each
-with the box's mail count and a dot when that member wrote a reply you have not seen in this browser;
+shows a tab per member under its title in the Crew box's order: `lead`, `thinker` and `tester` by role, a
+Builder by its unit's number and the first words of its title (`U1 carry on`), with the member's full name in the
+tooltip. A tab starts with the state dot the Crew box shows for that member, and has a `?` when the member asks you
+something and a blue dot at its end when it wrote a reply you have not seen in this browser;
 one click shows that member's chat without closing the panel; a phone shows the same tab row. What you
 typed for each member stays with it (per browser tab, kept across a switch, a close and a reload) until you send it.
 
-**Switch squads inside the Chat panel.** The title reads `Chat · <squad> ▾`, followed by `· <member>`
+**Switch squads inside the Chat panel.** The title reads `Chat · <squad> ▾` (in full screen on a wide window just
+`Chat · <squad>`, because the squad column does the switching), followed by `· <member>`
 only when the squad has one member and so no tab row: the squad is a
 button that lists the project's Studio (each project's on a host-wide board) and every squad with a
-running Thinker or Lead (a suspended squad is left out), each with its members' mail count and a `?`
-for an open question; the button itself carries the other squads' total. Picking a squad shows the same
+running Thinker or Lead (a suspended squad is left out), each with a state dot (the worst of its crew's dots: red,
+then amber, then working) and a `?` for an open question; the button's border turns amber, with a `?`, when another
+squad has an open question. Picking a squad shows the same
 role there (from a Thinker you land on its Thinker, from a Lead on its Lead), else its Thinker, else its
 Lead, with that squad's own member tabs. After the squads, a **Proposed** part lists each proposed squad you have
 not started or dismissed (a Thinker's, another project's, an MCP client's or the Linear watch's), marked
@@ -1353,19 +1368,19 @@ app Settings → Doctor → **Show screen figures**: a box with the heights and 
 reports, closed with ✕.
 
 **Full screen is the squad view.** On a window at least 900 px wide, a left column starts with **+ Start squad** and lists
-the same entries as the squad switcher, one click to switch; it ends with the same **Proposed** squads, where a click
+the same entries as the squad switcher, with the same state dots, one click to switch (on a touch screen the
+switcher's **Terminal** entry is a button in the title); it ends with the same **Proposed** squads, where a click
 opens the proposal's card over the chat. A long squad name wraps to two lines (hover for the full
 name). Drag the column's right edge to make it wider or narrower (160–400 px; ← and → move a focused edge
 by 16 px), double-click it to go back to 240 px; this browser remembers the width. For a squad (not the Studio) a right panel shows its other
-open PRs, the members with open mail, its documents and its units, and ends with **Open on board ↗**. On a member's
+open PRs, the members with open mail, its documents (a name on its own line, up to two lines, with its age, badge
+and menu below) and its units, and ends with **Open on board ↗**. On a member's
 tab it starts with that member's box (state, context, model, machine), which ends with **Restart**, **Reload** and
 **Pause role** (and **Move to main** for a member on a side host);
 **◨** in the title shows or hides it (lit while it shows), and the board remembers that. The units are the open ones, in number
 order (a click opens the unit over the chat; a leading ticket tag such as `[ABC-123]` or `[#12]` is left to the
 tooltip); **show N finished** adds the rest, and the board's Work units box shares that choice at once. The squad's ⋯ menu sits in the title too, after **Ask** (full screen above 600 px); the title's right
-end keeps the view buttons: **◨**, full screen and ✕. A member's mail count on a
-tab, in the box, full screen or on a phone, opens that member's inbox over the chat. Escape closes only
-the topmost layer.
+end keeps the view buttons: **◨**, full screen and ✕. Escape closes only the topmost layer.
 
 **Accounts and machine bar.** The full-screen squad view has a thin bar along its bottom, with the same
 numbers and warnings as the board's Accounts and Machine sections. On the left is one chip per account the
@@ -1684,6 +1699,15 @@ used (a removed one too) are refused. An add that is not logged in within 30 min
   or `HOME` would move other tools' settings with it. Log in with Muse itself.
 
 On the board, **Add account** asks for the agent, a name and an optional existing folder.
+
+**Log an account in on a side host.** With an accepted [side host](#join-a-side-host), a Claude account that has no
+login there shows **Log in on <host>** in the **Hosts** column of **Settings → Accounts** (several such hosts:
+**Log in on…**, which lists them). Press it, open the link, sign in as that account and paste the code: there is no
+name to type. The button reads **logging in…** until it ends, then **logged in, updating…** until the host's folders
+are read again, and the row then lists the host. A host whose link is down has its button disabled and says
+`<host> is offline`. Signing in as another account ends the login as failed and names that account when main lists
+it; the login stays on the side host and links to that account's row by itself. Logins are per host and never
+copied, so each host takes its own login. A login of an account main does not know yet is made with **Add account**.
 
 **Log an account in again.** When an account's login ends, its **login ended** card points here.
 On the board, press **Log in again** on its row: in the Accounts section (the full-screen chat's account panel

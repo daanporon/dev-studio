@@ -238,3 +238,50 @@ test("with no open proposal the switcher has no Proposed part", async () => {
     expect(entries(t)).toEqual([]);
   } finally { await t.close(); }
 });
+
+test("the picker's border is amber only by the ask class, and a squad's dot is its crew's worst one", () => {
+  const page = require("node:fs").readFileSync(require("node:path").join(import.meta.dir, "../../web/board.html"), "utf8") as string;
+  expect(page).toContain('class=${"btn chat-sqbtn" + (sqAsk ? " ask" : "")}');
+  expect(page).toContain(".mbox .chat-sqbtn.ask{border-color:var(--amber)}");
+  expect(page.match(/\.chat-sqbtn\{[^}]*border-color:var\(--amber\)/g)?.length ?? 0).toBe(0);
+  const cut = (from: string, to: string) => page.slice(page.indexOf(from), page.indexOf(to));
+  const worst = new Function(`const pauseLabel = (x) => x, STOP_WHY = {};
+    ${cut("function crewDot(s, m)", "function RestartMember")}
+    ${cut("const CHAT_DOT_RANK", "const chatMemberAria")}
+    return (members) => { const w = chatSquadWorst({ members }); return w ? crewDot({}, w).cls : null; };`)() as (m: any[]) => string | null;
+  expect(worst([{ state: "done" }, { state: "working" }, { state: "waiting" }])).toBe("working spin");
+  expect(worst([{ state: "working" }, { state: "unplaced" }])).toBe("warnd");
+  expect(worst([{ state: "unplaced" }, { state: "gone" }, { state: "working" }])).toBe("bad");
+  expect(worst([])).toBe(null);
+});
+
+const downStudio = (over: any = {}) => ({ label: "fixture", wt: "wt-s", adopted: false, state: "down", others: [], unread: 0, reply_due: 0, reply_at: null, ...over });
+
+test("the switcher keeps a Studio that is down, marked down, and its chat shows Start Studio and no message box", async () => {
+  const t = await open(board({ studio: [downStudio()] }), pFix());
+  try {
+    await t.squadChat("alpha");
+    await t.shows("alpha thinker says hi");
+    const rows = await t.menu();
+    expect(rows.map((x) => x.querySelector(".chat-swlabel").textContent)).toEqual(["Studio", "alpha", "beta"]);
+    expect(rows[0].getAttribute("aria-label")).toBe("Studio, down");
+    expect(rows[0].querySelector(".chat-swmark").textContent.trim()).toBe("down");
+    await t.click(rows[0]);
+    await t.shows("studio says hi");   // its last log stays readable
+    const btn = await t.until(() => t.d.querySelector(".chat-modal .mhd .studio-start"), "Start Studio in the chat");
+    expect(btn.textContent.trim()).toBe("Start Studio");
+    expect(t.d.querySelector(".chat-modal .chat-studiodown").textContent).toContain("The Studio is not running");
+    expect(t.d.querySelector(".chat-modal .chat-in")).toBeNull();
+  } finally { await t.close(); }
+});
+
+test("on the all-projects board the switcher keeps another project's down Studio, and marks a starting one", async () => {
+  const t = await open(board({ project: "", studio: [downStudio({ label: "other", wt: "wt-o" }), downStudio({ state: "starting" })] }), pFix());
+  try {
+    await t.squadChat("alpha");
+    await t.shows("alpha thinker says hi");
+    const labels = (await t.menu()).map((x) => x.getAttribute("aria-label"));
+    expect(labels).toContain("Studio · other, down");
+    expect(labels).toContain("Studio · fixture, starting");
+  } finally { await t.close(); }
+});

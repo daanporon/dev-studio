@@ -80,7 +80,7 @@ describe("adopting the Studio", () => {
     expect(member(s)).toEqual([]);
     const a = adoptCard(ctxOf(s));
     expect(a.length).toBe(1);
-    expect(a[0]).toMatchObject({ subject: "studio.adopt", kind: "alert", episode: `adopt|${STUDIO}` });
+    expect(a[0]).toMatchObject({ subject: "studio.adopt", kind: "alert", episode: `adopt|plain|${STUDIO}|0` });
     const text = String((a[0]!.payload as Row).text);
     expect(text).toContain("term_s1");
     expect(text).toContain("term_s4");
@@ -94,7 +94,7 @@ describe("adopting the Studio", () => {
     await l.tick(T + 60);
     expect(member(s)[0]?.handle).toBe("term_s4");
     expect(adoptCard(ctxOf(s, T + 60))).toEqual([{ project: "fx", squad: null, member: STUDIO, subject: "studio.adopt", kind: "alert-clear",
-      episode: `cleared@adopt|${STUDIO}`, payload: { target: "project", prefix: "sweep-studio.adopt-" } }]);
+      episode: `cleared@adopt|plain|${STUDIO}|0`, payload: { target: "project", prefix: "sweep-studio.adopt-" } }]);
   });
 
   test("no Studio terminal: the card lists the worktree's terminals", async () => {

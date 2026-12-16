@@ -634,6 +634,36 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
     if (bad.length) console.log("accounts mixed: " + bad.join(" | "));
     return !bad.length;
   } },
+  // Log in on <host>: one online host by name, one offline host with its reason as text, and two hosts as an open list.
+  { name: "settings-accounts-side-login", strict: true, open: async (p, base) => {
+    await p.route("**/board.json*", async (r: any) => {
+      const res = await r.fetch().catch(() => null), j = res && await res.json().catch(() => null);
+      if (!j) return;
+      const on = { name: "side-mac", online: true }, off = { name: "side-mini", online: false };
+      const acct = (account: string, login_hosts: object[]) => ({ agent: "claude", account, label: account + "@example.com", tag: "ds only", plan: "Max", disabled: false, session_pct: 20, weekly_pct: 2, users: [], hosts: ["main"], login_hosts });
+      j.project ||= "fixture";
+      j.accounts = [acct("one", [on]), acct("away", [off]), acct("two", [on, off])];
+      await r.fulfill({ response: res, json: j }).catch(() => {});
+    });
+    await p.reload({ waitUntil: "networkidle" });
+    if (!(await openSection("Accounts")(p))) return false;
+    if (base) return true;   // the base page has no such button
+    await p.waitForTimeout(500);
+    await p.evaluate(() => ([...document.querySelectorAll("#settings .acct-side-login")].find((b) => b.textContent === "Log in on…") as HTMLElement | undefined)?.click());
+    await p.waitForTimeout(300);
+    const bad = await p.evaluate(() => {
+      const bad: string[] = [], texts = [...document.querySelectorAll("#settings .acct-side button, #settings .acct-side .lu")].map((e) => e.textContent!.trim());
+      const want = ["Log in on side-mac", "Log in on side-mini", "side-mini is offline", "Log in on…", "side-mac", "side-mini · offline", "side-mini is offline"];
+      if (texts.join("|") !== want.join("|")) bad.push("shows " + texts.join("|"));
+      for (const e of document.querySelectorAll("#settings .acct-side button")) {
+        const b = e.getBoundingClientRect(), row = e.closest(".trow")!.getBoundingClientRect();
+        if (b.left < row.left - 1 || b.right > row.right + 1) bad.push(e.textContent + " sticks out of its row");
+      }
+      return bad;
+    });
+    if (bad.length) console.log("accounts side login: " + bad.join(" | "));
+    return !bad.length;
+  } },
   // Hosts.
   // A host's logins take the card's whole width, so no login breaks in the middle of a word.
   { name: "settings-hosts", strict: true, open: async (p) => {
@@ -899,6 +929,37 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   // == chat rows ==
 
   // == chat tabs, squad list and side panel ==
+  // Full screen with a 60-character plan name: the name takes its own line in the 280px panel, at most two lines, with its
+  // age, badge and menu below it, and nothing sticks out. The title is plain text: the squad column is the switcher.
+  { name: "chat-panel", strict: true, open: async (p, base) => {
+    await p.route("**/board.json*", async (route) => {
+      const res = await route.fetch().catch(() => null), data = res && await res.json().catch(() => null);
+      if (!data) return;
+      for (const q of data.squads ?? []) q.plans = [{ name: "a-made-up-plan-with-a-name-that-runs-to-sixty-characters.md", markdown: "# A plan", approved: true, mtime: 1 }];
+      await route.fulfill({ response: res!, json: data }).catch(() => {});
+    });
+    await p.evaluate(() => localStorage.setItem("chat:full", "true"));
+    await p.reload(); await p.waitForTimeout(1500);
+    if (!(await openChat(p))) return false;
+    await p.waitForTimeout(800);
+    if (base) return true;
+    const r = await p.evaluate(() => {
+      const panel = document.querySelector(".chat-panel"), row = panel?.querySelector(".docs .plan:has(.plan-menu-btn)");
+      if (!panel || !row || !row.querySelector(".pn")) return { why: "no panel, no approved plan row or no name line in it" };
+      const box = (sel: string) => row.querySelector(sel)!.getBoundingClientRect(), name = box(".pn"), out = panel.getBoundingClientRect();
+      const line = parseFloat(getComputedStyle(row.querySelector(".pn")!).lineHeight) || 18;
+      const why = [
+        document.querySelector(".chat-modal .chat-sqbtn") && "the full-screen title is still a picker",
+        name.height > 2.5 * line && "the name takes more than two lines",
+        name.width < 160 && "the name is squeezed",
+        (box(".plan-menu-btn").top < name.bottom - 1 || box(".plan-approved").top < name.bottom - 1) && "the badge or menu is not below the name",
+        [name, box(".plan-menu-btn"), box(".plan-approved")].some((b) => b.left < out.left || b.right > out.right + 1) && "something sticks out of the panel",
+      ].filter(Boolean);
+      return { why: why.join("; ") };
+    });
+    if (r.why) console.log("  chat-panel: " + r.why);
+    return !r.why;
+  } },
 
   // == last check ==
 ];
@@ -986,6 +1047,7 @@ const shoot = async (size: any, view: string, base: boolean) => {
 const RUNS = [...SIZES.flatMap((size) => VIEWS.map((v) => ({ size, v }))), ...["long-name-chat", "long-name-menu"].map((n) => ({ size: { w: 390, h: 844, phone: true }, v: VIEWS.find((v) => v.name === n)! }))];
 for (const { size, v } of RUNS) {
   if ((v.kind === "keyboard" || v.name === "long-name-menu") && !size.phone) continue;   // the desktop chat has tabs, no member menu
+  if (v.name === "chat-panel" && size.phone) continue;   // the side panel is part of the full-screen squad view
   if (!mine(`${size.w}/${v.name}`)) continue;
   const key = `${size.w}/${v.name}`; const { opened, m, kb, back, cover, stays, hide, lock, after, y0 } = await shoot(size, v.name, false);
   report[key] = { opened, m, kb, back, cover, stays, hide, lock, after };

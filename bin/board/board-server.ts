@@ -134,7 +134,7 @@ import { createHash } from "node:crypto";
 import { closeSync, constants as fsc, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { nameProblem as clientNameProblem, removeClient } from "../mcp/clients.ts";
-import { briefingJson, buildBoard, chatJson, feedbackJson, chatMember, messagesJson, askedJson, dsLabel, eventsAfter, eventsLists, eventsPage, lavishUrl, reviewTarget, doctorCutoff, FILE_ONLY_LIMITS, hostsJson, mcpClientsJson, limitsJson, questionsPage, rolesJson } from "./board-data.ts";
+import { briefingJson, buildBoard, loginOffer, chatJson, feedbackJson, chatMember, messagesJson, askedJson, dsLabel, eventsAfter, eventsLists, eventsPage, lavishUrl, reviewTarget, doctorCutoff, FILE_ONLY_LIMITS, hostsJson, mcpClientsJson, limitsJson, questionsPage, rolesJson } from "./board-data.ts";
 import { isHostKey } from "../lib/host-settings.ts";
 import { knownHost } from "../loop/settings/host-settings.ts";
 import { isTestProject } from "../loop/settings/projects.ts";
@@ -156,7 +156,7 @@ import { skillsJson } from "./skills-data.ts";
 import { chatView } from "./chat-view.ts";
 import { ALL, AfkError, afkUntil, decisionOf, knownProject } from "../loop/squad/afk.ts";
 import { findKind } from "../lib/account-kinds/index.ts";
-import { moveProblem, reloginTarget } from "../loop/capacity/accounts.ts";
+import { accountLabel, moveProblem, reloginTarget } from "../loop/capacity/accounts.ts";
 import { reportedGrants } from "../loop/capacity/reset-expiry.ts";
 import { nameProblem } from "../lib/account-folder.ts";
 import { dropLoginCode, loginCodeProblem } from "../lib/account-login-code.ts";
@@ -171,6 +171,7 @@ import { paused, type PauseTarget, type Prerequisite } from "../loop/pause/pause
 import { terminal, type TerminalEvent } from "./terminal.ts";
 import { terminalAccess } from "./terminal-access.ts";
 import type { Server } from "bun";
+import { boardStart, studioLive } from "../loop/squad/studio.ts";
 import { archiveHint, blockedText, invalidLabel, openRemoval, otherBoards, removalBlockers, removalRecordCmd, validLabel } from "../loop/squad/project-removal.ts";
 
 const CACHE_MS = 2000;
@@ -314,10 +315,31 @@ function wishAction(s: Store, project: string, action: string, topic: string, ro
   return ok(1);
 }
 
+// Start Studio (the header, the full-screen chat, Settings › Doctor): the start the "Studio not running" card files, with
+// no request row of its own. Any project on the host, even on a one-project board, because Doctor covers the whole
+// host (as Check now does); a board limited to one topic refuses it.
+function studioStart(b: any): Response {
+  const project = b.project, source = b.source === "doctor" ? "doctor" as const : "header" as const;
+  if (scope.topic) return json(403, { error: "target is outside this board's scope" });
+  if (typeof project !== "string" || !NAME.test(project)) return json(400, { error: "need a project" });
+  return write((s) => {
+    if (!s.get("projects", { label: project })) no(404, `no project ${project} on this host`);
+    const live = studioLive(s, project).state;
+    const got = boardStart(s, project, Math.floor(Date.now() / 1000), { source });
+    if (got === "wanted") { cache.at = 0; return json(202, { ok: true }); }
+    const error = got === "removing" ? `${project} is being removed`
+      : got === "already" ? (live === "starting" ? "this Studio is already starting" : live === "unclear" ? "several terminals could be this Studio — close the extra one" : "this Studio is already running")
+      : `the Studio's worktree is not there — run \`ds up ${project}\` on the host`;
+    // Returned, not thrown: a missing worktree's studio_start_refused event has to commit.
+    return json(409, { error });
+  });
+}
+
 async function request(req: Request) {
   const pr = await readPost(req);
   if ("r" in pr) return pr.r;
   const { project, action, topic = "", role = "" } = pr.b;
+  if (action === "studio-start") return studioStart(pr.b);
   const a = Object.hasOwn(ACTIONS, action) ? ACTIONS[action] : Object.hasOwn(WISH_ACTIONS, action) ? WISH_ACTIONS[action] : undefined; // not "constructor" etc.
   if (!a) return json(400, { error: `unknown action ${action}` });
   if (a.topic ? !NAME.test(topic) : topic !== "") return json(400, { error: a.topic ? "need a topic" : "no topic for this action" });
@@ -1178,13 +1200,16 @@ async function accountResetSkipPost(req: Request) {
 async function accountAddPost(req: Request) {
   const pr = await readPost(req);
   if ("r" in pr) return pr.r;
-  const { project, name } = pr.b, relogin = pr.b.relogin === true;
+  const { project, account } = pr.b, relogin = pr.b.relogin === true;
+  let name = pr.b.name;
   const agent = pr.b.agent ?? "claude", kind = typeof agent === "string" ? findKind(agent) : null;
-  if (!NAME.test(project ?? "") || typeof name !== "string") return json(400, { error: "need project and name" });
+  if (account != null && typeof account !== "string") return json(400, { error: "account must be an account id" });
+  if (!NAME.test(project ?? "") || (account == null && typeof name !== "string")) return json(400, { error: "need project and name" });
   if (!kind) return json(400, { error: "no such agent" });
   if (!kind.multi) return json(400, { error: kind.why ?? `${agent} keeps one login` });
   const host = pr.b.host == null || pr.b.host === LOCAL_HOST ? null : pr.b.host;
   if (host !== null && (typeof host !== "string" || !NAME.test(host))) return json(400, { error: "host must be a host name" });
+  if (account != null && (!host || relogin || pr.b.dir)) return json(400, { error: "an account is named only for a login on a side host: give host, and leave out relogin and dir" });
   if (host && pr.b.dir) return json(400, { error: `the folder is a folder on main: leave it out to log in on ${host}` });
   let dir = pr.b.dir ?? "";
   if (relogin && (host || dir)) return json(400, { error: "a login again is made on main, in a scratch folder: leave out host and dir" });
@@ -1200,6 +1225,17 @@ async function accountAddPost(req: Request) {
   } else if (!kind.login) return json(400, { error: `${agent} has no login command` });
   return write((s) => {
     if (!one(s, "SELECT 1 FROM projects WHERE label = ?", project)) no(409, `no project ${project}`);
+    if (account != null) {
+      // A login from an account's row: only what that row offers, one at a time per host, under a name made here.
+      // The name is new on every press: an abandoned login leaves its folder on the side host.
+      const off = addHostProblem(s, host!);
+      if (off) no(409, off);
+      if (!loginOffer(agent, account).some((h) => h.name === host)) no(409, `${agent}:${account} cannot be logged in on ${host}: it has a login there already, or its row does not offer it`);
+      const running = one(s, "SELECT id FROM requests WHERE kind = 'account-add' AND done_at IS NULL AND json_extract(payload, '$.agent') = ? AND json_extract(payload, '$.account') = ? AND json_extract(payload, '$.host') = ?", agent, account, host);
+      if (running) no(409, `a login of ${agent}:${account} on ${host} is already in progress (request #${running.id})`);
+      const stem = accountLabel(s, agent, account).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^[^a-z]+/, "").slice(0, 22).replace(/-+$/, "") || "login";
+      name = `${stem}-${crypto.randomUUID().slice(0, 8)}`;
+    }
     // A relogin names an account that is there already (reloginTarget says why it cannot), so no taken-name test.
     const target = relogin ? reloginTarget(s, agent, name) : null;
     const bad = target ? ("error" in target ? target.error : null)
@@ -1209,7 +1245,7 @@ async function accountAddPost(req: Request) {
     if (open) no(409, `an add or login of ${agent}:${name} is already in progress (request #${open.id})`);
     const off = host ? addHostProblem(s, host) : null;
     if (off) no(409, off);
-    const row = board(s, "account-add", { agent, name, project, ...(dir ? { dir } : {}), ...(host ? { host } : {}), ...(relogin ? { relogin: true } : {}), by: "board" }, { project });
+    const row = board(s, "account-add", { agent, name, project, ...(dir ? { dir } : {}), ...(host ? { host } : {}), ...(account != null ? { account } : {}), ...(relogin ? { relogin: true } : {}), by: "board" }, { project });
     cache.at = 0; // the open add shows on the next board read, not ~2s later
     return paused(s, { project }) ? json(202, { ok: true, id: Number(row.id), queued: true }) : row;
   });

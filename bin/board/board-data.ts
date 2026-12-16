@@ -80,7 +80,7 @@ import { FEEDBACK_OPEN_STATES } from "../loop/core/kinds.ts";
 import { reviewOn, reviewState } from "../loop/squad/self-review.ts";
 import { SCHEDULE_EVENT as REVIEW_SCHEDULE_EVENT, settings as reviewSettings } from "../loop/reconcilers/self-review.ts";
 import { DEFAULT_BACKEND, PROVIDER_SETTINGS, defaultProvider, isBackend } from "../backend/registry.ts";
-import { studioBackend } from "../loop/squad/studio.ts";
+import { studioBackend, studioLive } from "../loop/squad/studio.ts";
 import { hostKeys, hostLine, hostOverride, hostWord, isHostKey, SELF } from "../lib/host-settings.ts";
 import { hostSample as placeSample, hostSeats, seatMemberIds, seatsUsed, sideBrake, sideValue } from "../loop/capacity/place.ts";
 import { SIDE_DEFAULTS } from "../loop/settings/host-settings.ts";
@@ -727,7 +727,7 @@ function exposedSummary(list: { state: string }[]) {
   return { open: n("open"), down: n("down"), host_only: n("host-only"), checking: n("checking") };
 }
 // Each project's Studio worktree (U261): the adopted `_studio` member's, else the project's studio_wt
-// while the loop sees a worker there, else the `ds-<label>-studio` worker the loop has seen.
+// while the loop sees a worker there, else the `ds-<label>-studio` worker the loop has seen. A message only goes to one of these.
 const studioWts = (db: Db): Map<string, string> => db.memo("studio_wts", () => {
   const out = new Map<string, string>();
   const put = (rows: Row[]) => { for (const r of rows) if (r.wt && !out.has(String(r.project))) out.set(String(r.project), String(r.wt)); };
@@ -737,6 +737,10 @@ const studioWts = (db: Db): Map<string, string> => db.memo("studio_wts", () => {
   put(db.all("SELECT project, wt FROM observed_workers WHERE name = 'ds-' || project || '-studio' AND gone_at IS NULL ORDER BY rowid DESC"));
   return out;
 });
+// The worktree the board shows a project's Studio in: a Studio that is down keeps its entry and its readable chat
+// (so the board can start it), but is no member a message can go to.
+const studioShownWt = (db: Db, label: string): string | undefined =>
+  studioWts(db).get(label) ?? (String(db.one("SELECT studio_wt AS wt FROM projects WHERE label = ?", label)?.wt ?? "") || undefined);
 // The project's agents stuck on a usage limit (observed_limited, from the sweep's limited.json), or
 // [] when that file is older than 10 min — a sweep that stopped running proves nothing.
 const limitedFor = (db: Db, label: string): any[] => db.memo(`limited:${label}`, () => readLimitedFor(db, label));
@@ -1268,9 +1272,13 @@ function accountAdds(db: Db, now = NOW()) {
     // A relogin's `name` is the account's id: the block shows the label the operator knows it by.
     const relogin = p.relogin === true;
     let label: string | null = null;
-    try { if (relogin) label = text(res.label) ?? accountLabel(db.s, String(p.agent), String(p.name)); } catch { /* an older loop.db: the id */ }
+    const account = text(p.account);
+    try {
+      if (relogin) label = text(res.label) ?? accountLabel(db.s, String(p.agent), String(p.name));
+      else if (account) label = accountLabel(db.s, String(p.agent), account);
+    } catch { /* an older loop.db: the id */ }
     return [{
-      id: Number(q.id), agent: String(p.agent ?? ""), name: String(p.name ?? ""), relogin, label, project: text(q.project), state, queued,
+      id: Number(q.id), agent: String(p.agent ?? ""), name: String(p.name ?? ""), account, relogin, label, project: text(q.project), state, queued,
       flow: findKind(String(p.agent))?.login?.flow ?? null, host: text(p.host),
       url: open ? text(res.url) : null, device_code: open ? text(res.device_code) : null,
       why: open ? text(res.why) : null, line: open ? text(res.line) : null, text: text(res.text), error: text(res.error),
@@ -1411,7 +1419,7 @@ function hostLogins(db: Db, host: string, now: number) {
 // Which rows the strip shows, set once accountUsers has run: enabled rows of one login are one row (the
 // default, then an Orca-listed one, then the oldest; it takes the others' roles), and a disabled row stays
 // only while a role still runs on it. `merged_into` names the row an enabled twin is shown in.
-function stripRows(accts: any[]) {
+function stripMerge(accts: any[]) {
   const reps = new Map<string, any>();
   const first = [...accts].filter((a) => !a.disabled && a.login_id)
     .sort((a, b) => Number(a.folder_missing) - Number(b.folder_missing) || Number(b.is_default) - Number(a.is_default) || Number(b.orca_listed) - Number(a.orca_listed) || a.seq - b.seq);
@@ -1425,10 +1433,46 @@ function stripRows(accts: any[]) {
       a.users = []; a.users_count = 0; a.users_other = 0;
     }
   }
+}
+function stripRows(accts: any[]) {
   for (const a of accts) {
     a.strip = !a.merged_into && (!a.disabled || a.users_count + a.users_other > 0);
     delete a.login_id; delete a.seq; // the page gets the first 8 characters only (login_short)
   }
+}
+
+// The accepted side hosts each row offers `Log in on <host>` for, set on the rows as `login_hosts` before stripRows
+// takes their login ids away: a kind a side host can start and that holds several logins, a known login, a row not
+// shown inside another, and no login of it on that host (a folder linked to any row of the login, or one scanned there).
+function loginHosts(db: Db, accts: any[]) {
+  const hosts = addHosts(db);
+  if (!hosts.length) { for (const a of accts) a.login_hosts = []; return; }
+  const held = db.all("SELECT agent, account, host FROM account_folders WHERE host != 'local' AND dir IS NOT NULL") as any[];
+  const scan = sideScan(db).filter((f) => f.logged_in && f.login_id);
+  for (const a of accts) {
+    const kind = findKind(a.agent);
+    if (!kind?.multi || !kind.login || !kind.side || !a.login_id || a.merged_into) { a.login_hosts = []; continue; }
+    const same = new Set(accts.filter((b) => b.agent === a.agent && b.login_id === a.login_id).map((b) => b.account));
+    const has = new Set<string>([
+      ...held.filter((h) => h.agent === a.agent && same.has(h.account)).map((h) => String(h.host)),
+      ...scan.filter((f) => f.agent === a.agent && f.login_id === a.login_id).map((f) => f.host),
+    ]);
+    // A twin row's side folder is this login's too: the row that shows the login lists its host.
+    a.hosts = [...a.hosts, ...[...has].filter((h) => !a.hosts.includes(h) && hosts.some((x) => x.name === h)).sort()];
+    a.login_hosts = hosts.filter((h) => !has.has(h.name));
+  }
+}
+
+/** The side hosts the board offers to log `agent:account` in on: the list its row shows, for the server's check. */
+export function loginOffer(agent: string, account: string, root = stateRoot()): { name: string; online: boolean }[] {
+  const s = openReadOnly(root);
+  try {
+    const db = new Db(s), accts = accounts(db).accounts;
+    for (const a of accts) Object.assign(a, { users: [], users_count: 0, users_other: 0 });
+    stripMerge(accts);
+    loginHosts(db, accts);
+    return accts.find((a) => a.agent === agent && a.account === account)?.login_hosts ?? [];
+  } finally { s.close(); }
 }
 
 // One entry per (agent, account); [] when there are none (the board then shows no strip).
@@ -1533,7 +1577,7 @@ function doctorSummary(db: Db | null, now = NOW()) {
         const all = parse(r.payload)?.host == null;
         if (first && all) { first = false; if (!hosts) failed = { error: String(res?.error ?? "no result"), at: Number(r.done_at) }; }
         for (const h of hosts ?? []) if (names.includes(String(h.host)) && !found.has(String(h.host)))
-          found.set(String(h.host), { checks: arr(h.checks).map((c) => ({ check: String(c.check), status: String(c.status), detail: String(c.detail ?? ""), fix: c.fix ? String(c.fix) : "" })), at: Number(r.done_at), request: Number(r.id) });
+          found.set(String(h.host), { checks: arr(h.checks).map((c) => ({ check: String(c.check), status: String(c.status), detail: String(c.detail ?? ""), fix: c.fix ? String(c.fix) : "", ...(c.project ? { project: String(c.project) } : {}) })), at: Number(r.done_at), request: Number(r.id) });
         before = Number(r.id);
       }
       if (page.length < 20 || names.every((n) => found.has(n))) break;
@@ -1541,7 +1585,8 @@ function doctorSummary(db: Db | null, now = NOW()) {
     const open = db.one("SELECT id, created_at FROM requests WHERE project IS NULL AND squad IS NULL AND kind = 'doctor' AND done_at IS NULL AND json_extract(payload, '$.host') IS NULL ORDER BY id DESC LIMIT 1");
     const age = open ? Math.max(0, now - Number(open.created_at)) : null;
     return {
-      hosts: names.map((n) => { const f = found.get(n); return { host: n === "local" ? "main" : n, checks: f?.checks ?? [], age_s: f ? Math.max(0, now - f.at) : null, request: f?.request ?? null, failed: failed ? failed.error : null }; }),
+      // A stored result can be a day old, so a `studio` line's button follows the Studio's state now, not the line.
+      hosts: names.map((n) => { const f = found.get(n); return { host: n === "local" ? "main" : n, checks: (f?.checks ?? []).map((c) => (n === "local" && c.check === "studio" && c.project ? { ...c, studio: studioLive(db.s, c.project) } : c)), age_s: f ? Math.max(0, now - f.at) : null, request: f?.request ?? null, failed: failed ? failed.error : null }; }),
       open: open && age! <= DOCTOR_OPEN_S ? { id: Number(open.id), age_s: age } : null,
       stuck: open && age! > DOCTOR_OPEN_S ? age : null,
     };
@@ -2045,7 +2090,7 @@ function crewFacts(db: Db, project: string, m: any, accts: any[]) {
 // reads `unread` / `reply_due` (the Crew box's counts for role studio), `working` (mid-turn) and `reply_at`
 // (the newest assistant text turn's time, null when none, gone or a screen tail).
 function studioOf(db: Db, label: string, accts: any[]) {
-  const wt = studioWts(db).get(label);
+  const wt = studioShownWt(db, label);
   if (!wt) return null;
   const m = db.one("SELECT * FROM members WHERE project = ? AND squad = '_studio' AND wt = ? ORDER BY id DESC", label, wt);
   const w = db.one("SELECT * FROM observed_workers WHERE project = ? AND wt = ? AND gone_at IS NULL", label, wt);
@@ -2066,7 +2111,7 @@ function studioOf(db: Db, label: string, accts: any[]) {
       }
     }
   } catch { /* loop.db before migration 0044, or unreadable turns: no reply time */ }
-  return { label, wt, handle, adopted: !!handle, unread: mc?.unread ?? 0, reply_due: mc?.reply_due ?? 0,
+  return { label, wt, handle, adopted: !!handle, ...studioLive(db.s, label), ...(studioWts(db).has(label) ? {} : { off: true }), unread: mc?.unread ?? 0, reply_due: mc?.reply_due ?? 0,
     working: w?.state === "working", reply_at: Number.isFinite(replyAt as number) ? replyAt : null, agent, walk: (w?.walk as string | null) ?? null, model_label: f.model_label,
     account: f.account_real ?? f.account_cfg, account_label: f.account_real_label ?? f.account_cfg_label, ctx, ctx_level: ctxLevel(db, ctx, label) };
 }
@@ -2631,6 +2676,8 @@ function fromDb(db: Db, label: string, topic: string, liveRoot = false) {
     try { return squad(db, l, t, st, live, toks, accts); } catch { return broken(l, t); }
   }).sort(compareSquads);
   accountUsers(db, accts, label, squads);
+  stripMerge(accts);
+  loginHosts(db, accts);
   stripRows(accts);
   const labels = label ? [label] : db.all("SELECT label FROM projects UNION SELECT project AS label FROM squads ORDER BY label").map((r) => String(r.label)).filter((l) => !(liveRoot && !label && isTestProject(l)));
   return { ...board(db, label, labels, squads, accts, live), account_folders: folderOnly, account_adds: accountAdds(db), account_kinds: addKinds(), account_hosts: addHosts(db), project_controls: !topic };
@@ -3239,7 +3286,7 @@ export function renderText(b: Board): string {
   for (const st of b.studio) {
     o.push(`studio ${st.label}: ` + (st.adopted
       ? [`${st.agent}${st.model_label ? " " + st.model_label : ""}`, st.account_label ? `@${st.account_label}` : null, st.ctx == null ? null : `ctx ${compact(st.ctx)}`, st.handle].filter(Boolean).join(" · ")
-      : "no Studio terminal adopted — see the studio.adopt card") + (st.adopted && st.unread + st.reply_due > 0 ? ` · mail:${st.unread + st.reply_due}` : ""));
+      : st.state === "down" ? `not running — press Start Studio on the board, or run ds up ${st.label}` : st.state === "starting" ? "starting" : st.state === "no-folder" ? `not running — its worktree is gone: run ds up ${st.label}` : st.state === "unclear" ? "several terminals could be it — close the extra one" : "no Studio terminal adopted yet") + (st.adopted && st.unread + st.reply_due > 0 ? ` · mail:${st.unread + st.reply_due}` : ""));
   }
   if (b.studio.length) o.push(RULE);
   if (b.project_proposals.length) o.push(...b.project_proposals.map(projectProposalLine), RULE);
@@ -3977,7 +4024,7 @@ function msgView(r: Row) {
 export function messagesJson(o: { project: string; topic: string; wt?: string; open?: boolean }, root = stateRoot()) {
   return withDb((db) => {
     let who: Row | null = null;
-    if (o.wt) { who = chatMember(db, o.project, o.topic, o.wt); if (!who) return { missing: true as const }; }
+    if (o.wt) { who = chatMember(db, o.project, o.topic, o.wt, true); if (!who) return { missing: true as const }; }
     const scope = who ? " AND m.to_role = ? AND m.to_suffix = ?" : "", args = who ? [String(who.role ?? ""), String(who.suffix ?? "")] : [];
     const state = `CASE WHEN ${HELD} THEN 'held' WHEN ${UNREAD} THEN 'unread' WHEN ${WAITING} THEN 'waiting' WHEN ${ENDED} THEN 'ended' WHEN m.needs_reply = 1 AND ${ANSWERED} THEN 'answered' END`;
     let rows: Row[] = [], c: Row = {};
@@ -4007,9 +4054,10 @@ function safeCount(fn: () => number): number { try { return fn(); } catch { retu
 
 // The chat panel's member (crew-terminal-access U3): a live member of the squad, or for squad `_studio`
 // the project's Studio worktree. null when there is none (the routes answer 404).
-export function chatMember(store: Store | Db, project: string, topic: string, wt: string): Row | null {
+// `read`: the caller only reads the chat, so a Studio that is down counts.
+export function chatMember(store: Store | Db, project: string, topic: string, wt: string, read = false): Row | null {
   const db = store instanceof Db ? store : new Db(store);
-  if (topic === "_studio") return studioWts(db).get(project) === wt ? { project, squad: topic, wt, role: "studio" } : null;
+  if (topic === "_studio") return (read ? studioShownWt(db, project) : studioWts(db).get(project)) === wt ? { project, squad: topic, wt, role: "studio" } : null;
   return db.one(`SELECT * FROM members WHERE project = ? AND squad = ? AND wt = ? AND COALESCE(want, '') != 'gone'
     AND COALESCE(status, '') != 'gone' ORDER BY id DESC`, project, topic, wt) ?? null;
 }
@@ -4174,7 +4222,7 @@ function chatQuestions(db: Db, project: string, topic: string, wt: string) {
 // {missing: true}: no such live member.
 export function chatJson(o: { project: string; topic: string; wt: string }, root = stateRoot()) {
   return withDb((db) => {
-    const m = chatMember(db, o.project, o.topic, o.wt);
+    const m = chatMember(db, o.project, o.topic, o.wt, true);
     if (!m) return { missing: true as const };
     let c: Row | null = null;
     try { c = db.one("SELECT agent, source, turns, updated_at, gone_at FROM observed_chat WHERE project = ? AND wt = ?", o.project, o.wt) ?? null; }
