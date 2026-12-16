@@ -2499,7 +2499,7 @@ function buildersTile(H, FT) {
   const value = H.builders_total != null ? buildersValue(H) : FT ? FT.builders : H.builders_working || 0;
   const light = H.builders_total == null && H.builders_light_of > 0;
   const base = H.builders_total != null ? [buildersDetail(H)].concat(sideParts(H)).join(" \u00b7 ")
-    : light ? "normal " + H.builders_normal + "/" + H.builders_of + " \u00b7 light " + H.builders_light + "/" + H.builders_light_of
+    : light ? "normal " + H.builders_normal + "/" + H.builders_of + " · light " + H.builders_light + "/" + H.builders_light_of
     : FT ? "" : H.builders_of_kind === "max" ? "of " + H.builders_of + " max" : "of " + H.builders_of + " ready units";
   return tileView([
     brake.holding ? { name: "brake", value: "host brake", level: "crit" } : brake.on ? { name: "brake", value: "brake on", level: "warn" } : null,
