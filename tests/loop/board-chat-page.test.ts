@@ -124,7 +124,7 @@ test("crew-terminal-access U5: <script> and <img onerror> in agent text render a
   expect(all.some((n) => n.strings.includes("<script") || n.strings.includes("<img"))).toBe(false);
 });
 
-test("crew-terminal-access U5: tool verbs, a date line when the day changes, Working… while mid-turn, a screen tail", () => {
+test("crew-terminal-access U5: tool verbs, a date line when the day changes, the robot gets the working flag mid-turn, a screen tail", () => {
   const p = panel();
   expect(p.mod.chatTools({ tool: "Bash", text: "Bash ls" })).toBe("Ran 1 command");
   expect(p.mod.chatTools({ tool: "4 tools", counts: { Grep: 1, Glob: 1, Task: 1, Write: 1 } })).toBe("Searched 2 patterns, used Task, edited 1 file");
@@ -134,9 +134,9 @@ test("crew-terminal-access U5: tool verbs, a date line when the day changes, Wor
     { role: "assistant", text: "late", at: T }, { role: "assistant", text: "next morning", at: T + 86400 }] });
   const all = p.render(), rows = rowsOf(all);
   expect(rows.map(cls)).toEqual(["chat-turn agent", "chat-day", "chat-turn agent"]);
-  expect(nodes(all).some((n) => n.strings.includes('class="chat-work">Working…'))).toBe(true);
+  expect(robotsOf(all)).toEqual([{ big: false, working: true }]);
   p.setData({ agent: "claude", source: "transcript", sends: [], working: false, turns: [] });
-  expect(nodes(p.render()).some((n) => n.strings.includes("Working…"))).toBe(false);
+  expect(robotsOf(p.render())).toEqual([{ big: true, working: false }]);
   const muse = panel(); muse.render();
   muse.setData({ agent: "muse", source: "screen", sends: [], turns: [{ role: "screen", text: "$ make test\nok", at: null }] });
   const screen = nodes(muse.render());
@@ -1444,4 +1444,26 @@ describe("Send now puts a waiting chat into the running turn; Send is always Sen
     expect(textOf(rows[1])).toContain("added to turn");
     expect(textOf(rows[2])).toContain("taken");
   });
+});
+
+// The robots a render draws: ChatRobot's big and working props.
+function robotsOf(root: any) {
+  return nodes(root).filter((n) => n.values.some((v: any) => typeof v === "function" && v.name === "ChatRobot")).map((n) => {
+    const seg = n.strings.split("\u0000"), at = (k: string) => n.values[seg.findIndex((x: string) => x.trimEnd().endsWith(k + "="))];
+    return { big: at("big"), working: at("working") };
+  });
+}
+
+test("robots-in-chat: one robot under the talk and none beside the messages; a larger one in an empty chat; none while loading", () => {
+  const p = panel();
+  expect(robotsOf(p.render())).toEqual([]);
+  const turns = [0, 1, 2, 3, 4].map((i) => ({ role: "assistant", text: "reply " + i, at: T + i }));
+  p.setData({ agent: "claude", source: "transcript", sends: [], working: false, turns });
+  const all = p.render(), rows = rowsOf(all);
+  expect(rows.length).toBe(5);
+  expect(robotsOf(rows)).toEqual([]);
+  expect(textOf(rows).includes("robot")).toBe(false);
+  expect(robotsOf(all)).toEqual([{ big: false, working: false }]);
+  p.setData({ agent: "claude", source: "transcript", sends: [], working: false, turns: [] });
+  expect(robotsOf(p.render())).toEqual([{ big: true, working: false }]);
 });

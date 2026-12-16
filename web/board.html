@@ -1411,6 +1411,17 @@ textarea.pf-in.start-text{line-height:1.45;resize:none;overflow-y:auto;max-heigh
 @keyframes rb-glance{0%,30%,100%{transform:translateX(0)}38%,55%{transform:translateX(-1.2px)}63%,85%{transform:translateX(1px)}}
 @keyframes rb-z{0%{transform:translate(0,4px) scale(0)}40%{transform:translate(1px,0) scale(1)}100%{transform:translate(3px,-5px) scale(0)}}
 @media (prefers-reduced-motion:reduce){.rb-bob,.rb-breathe,.rb-blink,.rb-glance,.rb-z{animation:none}}
+.chat-bot{flex:none;display:flex;align-items:center;gap:10px;height:44px;min-width:0}
+.chat-bot>.robot{width:40px;height:40px;transform-origin:50% 100%}
+.chat-bot.big{flex-direction:column;justify-content:flex-end;gap:6px;height:100px}
+.chat-bot.big>.robot{width:72px;height:72px}
+.chat-botsay{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:12px var(--mono);color:var(--dim)}
+.chat-bot[data-state=need]>.chat-botsay{color:var(--amber)}
+.chat-bot[data-state=stuck]>.chat-botsay,.chat-bot[data-state=broken]>.chat-botsay{color:var(--red)}
+.chat-bot.hop>.robot{animation:rb-hop .5s ease-out}
+@keyframes rb-hop{0%,100%{transform:translateY(0)}40%{transform:translateY(-9px)}70%{transform:translateY(0)}84%{transform:translateY(-2px)}}
+.chat-bot[data-still]>.robot,.chat-bot[data-still]>.robot *{animation:none}
+@media (prefers-reduced-motion:reduce){.chat-bot.hop>.robot{animation:none}}
 .chat-tab:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
 .chat-swlabel{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chat-new{display:inline-block;flex:none;width:8px;height:8px;margin-left:6px;border-radius:50%;background:var(--blue)}
@@ -5411,6 +5422,35 @@ function ChatStatus({ board, toast, onLeave }) {
     </div>
   </div>`;
 }
+// The shown member's robot at the bottom of the talk (`big`: above the text of an empty chat), with its state in words beside it.
+// The robot is aria-hidden and the words carry the state; asleep needs none. It hops once when a turn ends: the parent keys it by
+// member, so a load or a switch mounts it with nothing to compare. A role without a drawing keeps the plain Working… line.
+const chatRobotFace = (s, m, working, asks) => {
+  const st = m.state || m.pause || m.broken ? robotState(s, m) : "idle", cap = (w) => w.charAt(0).toUpperCase() + w.slice(1);
+  if (st === "broken" || st === "stuck") return [st, cap(robotSay(s, m))];
+  if (working) return ["work", "Working…"];
+  if (asks) return ["need", "Waiting on you"];
+  return st === "need" ? ["need", cap(robotSay(s, m))] : ["idle", ""];
+};
+function ChatRobot({ s, m, working, asks, big }) {
+  const [hop, setHop] = useState(false), [hidden, setHidden] = useState(!!document.hidden), was = useRef(working);
+  useEffect(() => {
+    const see = () => { setHidden(!!document.hidden); if (document.hidden) setHop(false); };
+    document.addEventListener("visibilitychange", see);
+    return () => document.removeEventListener("visibilitychange", see);
+  }, []);
+  useEffect(() => {
+    const ended = was.current && !working;
+    was.current = working;
+    if (working) setHop(false);
+    else if (ended && !document.hidden) setHop(true);
+  }, [working]);
+  if (!ROBOT.has(m.role)) return working && html`<div class="chat-work">Working…</div>`;
+  const [st, say] = chatRobotFace(s, m, working, asks);
+  return html`<div class=${"chat-bot" + (big ? " big" : "") + (hop ? " hop" : "")} data-state=${st} data-still=${hidden ? "" : undefined}>
+    <span class="robot" aria-hidden="true" data-role=${m.role} onAnimationEnd=${(e) => { if (e.animationName === "rb-hop") setHop(false); }} dangerouslySetInnerHTML=${{ __html: ROBOT.svg(m.role, st) }}></span>
+    ${say && html`<span class="chat-botsay" title=${say}>${say}</span>`}</div>`;
+}
 function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onClose, onSeen, onPlan, planOpen, board, toast, openChat, onBoard, onShowMember, setAsk, askKeys, onStartProposal, onLift, onAsk, onStartSquad, covered }) {   // board: the board's data, from the App's chat host; covered: a window the Overview opened lies over the chat
   const [data, setData] = useState(null);
   const [err, setErr] = useState("");
@@ -5843,6 +5883,8 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   const pressOpt = (i) => pressMenu([String(i + 1)], String(i + 1));
   const turns = (data && data.turns) || [], sends = (data && data.sends) || [], rows = chatRows(turns, sends);
   const left = CHAT_MAX - chatCount(text);
+  const robot = (big) => html`<${ChatRobot} key=${"bot:" + project + "/" + shown.wt} big=${big} s=${squad || {}} working=${!!data.working} asks=${qItems.length > 0}
+    m=${topic === "_studio" ? { role: "studio" } : shownMember || { role: (crew.find((m) => m.wt === shown.wt) || {}).role }} />`;
   // The members to show: the live crew in the Crew box's order; the shown member always has a tab (first when it is not in `crew`).
   const members = topic === "_studio" ? [] : crew.some((m) => m.wt === shown.wt) ? crew : [{ wt: shown.wt, label: shown.label, role: null, unread: 0, reply_due: 0, reply_at: null }, ...crew];
   const multi = members.length >= 2;
@@ -5971,8 +6013,8 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
       ${chatBody && html`<div class="chat-wrap" role=${tabbed ? "tabpanel" : undefined} aria-labelledby=${tabbed ? tabId(shownAt) : undefined}><div class="chat-log" ref=${log} onScroll=${onScroll} role="log" aria-live="polite">${showScreen
         ? html`<pre class="chat-screen" aria-label="Live screen">${scr.tail || "(blank screen)"}</pre><span class="chat-time chat-screen-at">${scr.age_s == null ? "not read yet" : "read " + chatAge(scr.age_s) + " ago"}</span>`
         : rows.length ? rows.map((r, i) => chatTurn(r, data.source, i, (n) => chatImgUrl(project, topic, n), { project, reload: load, edit: editSend, hold, live_ok: !!data.live_ok, working: !!data.working }, data.file_bytes))
-        : html`<div class="empty">${data ? "Nothing read from this member yet." : "Loading…"}</div>`}
-        ${data && data.working && html`<div class="chat-work">Working…</div>`}</div>
+        : html`${data && robot(true)}<div class="empty">${data ? "Nothing read from this member yet." : "Loading…"}</div>`}
+        ${data && (showScreen ? data.working && html`<div class="chat-work">Working…</div>` : rows.length > 0 && robot(false))}</div>
         ${!pinned && html`<button class="btn chat-down" title="Jump to the newest" onClick=${toEnd}>↓</button>`}
         ${quote && html`<button type="button" class="btn chat-quote" style=${{ left: quote.x + "px", top: quote.y + "px" }} onMouseDown=${(e) => e.preventDefault()} onClick=${doQuote}>Quote</button>`}</div>`}
       ${chatBody && dock && qCur && html`<div class=${"chat-dock " + dock}>${dock === "folded"
