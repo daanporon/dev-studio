@@ -485,20 +485,31 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
     return p.evaluate(() => [...document.querySelectorAll('#settings .host-facts [data-fact="Logins"]')].every((n) => n.getBoundingClientRect().width >= n.parentElement!.clientWidth - 1));
   } },
   // Doctor, with Show screen figures.
-  // The fixture has no check results: set some on board.json, so the per-host switch between problems and all checks shows.
+  // The fixture has no check results: set some on board.json, so a failing, a warning and an all-pass host card show.
   { name: "settings-doctor", strict: true, open: async (p) => {
     await p.route("**/board.json*", async (r: any) => {
       const res = await r.fetch().catch(() => null), j = res && await res.json().catch(() => null);
       if (!j) return;
       const ck = (check: string, status: string, fix = "") => ({ check, status, detail: check + " " + status, fix });
-      j.doctor = { open: null, stuck: null, hosts: [{ host: "main", age_s: 60, request: 1, failed: null, checks: [ck("git", "pass"), ck("disk", "warn", "free space: remove old worktrees")] }] };
+      const host = (name: string, checks: object[]) => ({ host: name, age_s: 60, request: 1, failed: null, checks });
+      j.doctor = { open: null, stuck: null, hosts: [
+        host("main", [ck("git", "pass"), ck("github login", "fail", "run `gh auth login` (and `gh auth setup-git` for https remotes)")]),
+        host("side-host-with-a-long-name", [ck("git identity", "warn", 'git config --global user.name "<name>" and git config --global user.email "<email>"'), ck("disk", "warn", "free space: remove old worktrees")]),
+        host("spare", [ck("git", "pass")]),
+      ] };
       await r.fulfill({ response: res, json: j }).catch(() => {});
     });
     await p.reload({ waitUntil: "networkidle" });
     return (await openSection("Doctor")(p)) && (await click(p, "#settings .doc-pane .seg button", /^all /));
   } },
-  // MCP.
-  { name: "settings-mcp", strict: true, open: openSection("MCP") },
+  // MCP, with a read-only client that was used and a full one that never was.
+  { name: "settings-mcp", strict: true, open: async (p) => {
+    await p.route("**/api/mcp-clients*", (r: any) => r.fulfill({ json: { add_command: "ds mcp client add <name> [--read-only]", clients: [
+      { name: "viewer", read_only: true, last_used_at: Math.floor(Date.now() / 1000) - 5 * 86400 },
+      { name: "assistant-with-a-long-client-name", read_only: false, last_used_at: null },
+    ] } }).catch(() => {}));
+    return (await openSection("MCP")(p)) && (await p.waitForSelector("#settings .mcp-client", { timeout: 5000 }).then(() => true, () => false));
+  } },
   // Import.
   { name: "settings-import", strict: true, open: openSection("Import") },
   // A pasted export previewed: the plan as rows; on phone the source controls are 16px and 44px, and so is each row.
