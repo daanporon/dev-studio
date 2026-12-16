@@ -324,6 +324,15 @@ h2 small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px}
 .row.need{border-left-color:var(--amber)}
 .row.open{border-left-color:var(--blue);background:#171c25}
 .row.held{color:var(--mut)}
+/* The focus squad's row, the board's one decoration (DESIGN.md): a rainbow that slides under a veil, vivid only in the top and bottom padding. The veil keeps every text colour in the row at 4.5:1 (tests/loop/board-rainbow.test.ts). */
+.row.focusrow{position:relative;overflow:hidden;--dim:var(--mut);--rb-veil:rgba(21,25,32,.9)}
+.row.focusrow:hover,.row.focusrow.open{--rb-veil:rgba(15,17,21,.9)}
+.row.focusrow::before{content:"";position:absolute;top:0;bottom:0;left:0;width:200%;pointer-events:none;background:linear-gradient(180deg,transparent,var(--rb-veil) 7px,var(--rb-veil) calc(100% - 7px),transparent),linear-gradient(90deg,#ff3b5c,#ff8a1f,#f5c518,#2fc774,#1fa8f0,#7a5cff,#d04cff,#ff3b5c) 0 0/50% 100%;animation:rainbow 14s linear infinite}
+.row.focusrow>*,.row.focusrow .topic,.row.focusrow .sub{position:relative}
+.row.focusrow :focus-visible{outline-offset:-2px}
+.row.focusrow.still::before{animation:none}
+@keyframes rainbow{from{transform:translateX(-50%)}to{transform:none}}
+@media (prefers-reduced-motion:reduce){.row.focusrow::before{animation:none}}
 .topic{font:600 14px var(--mono)}
 .sub{font-size:12px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .caret{color:var(--mut);transition:transform .15s}
@@ -1126,6 +1135,7 @@ textarea.pf-in.start-text{line-height:1.45;resize:none;overflow-y:auto;max-heigh
 .chat-cbtn:hover{color:var(--text,inherit)}
 .chat-cbtn:disabled{opacity:.5;cursor:default}
 .chat-giveup{margin-top:0}
+.chat-turn.op.wait .chat-noturn{margin-top:0;font-family:var(--sans)}
 .chat-turn.op .chat-time{text-align:right;overflow-wrap:anywhere}
 .chat-turn.op.mut .chat-time{color:var(--dim)}
 .chat-turn.op.wait .chat-time{color:var(--amber)}
@@ -3827,6 +3837,7 @@ function Graph({ text, id }) {
 
 // Suspended (or a legacy on-hold park): dimmed, sorted low, its questions not counted.
 const suspendedLike = (s) => s.status === "suspended" || s.status === "on-hold";
+const focusRowClass = (s) => (!s.focus ? "" : suspendedLike(s) || [s.display_status, s.pause && s.pause.state].some((x) => x === "pausing" || x === "paused") ? " focusrow still" : " focusrow");
 // One plain-words line per squad state: what it means, who set it, what you can do (board-data.ts EXPLAIN).
 const explainText = (s) => s.explain ? s.explain.means + " (set by " + s.explain.set_by + "). You can: " + s.explain.you_can + "." : "";
 // The Close squad confirm warns when units are still open: they are archived with the squad (branches are kept).
@@ -4765,7 +4776,7 @@ function chatTurn(r, source, i, imgUrl, ctl, fileBytes) {
     const x = r.send;
     const pics = (x.files || []).filter((f) => !docKind(f.name)), docs = (x.files || []).filter((f) => docKind(f.name));
     return html`<div key=${"s" + x.id} class=${"chat-turn op " + chatTone(x.state, x.failing)}><div class="bubble">${x.text}${pics.length ? html`<${ChatImages} items=${pics} />` : null}${docs.length ? html`<${ChatFiles} items=${docs} />` : null}</div>
-      <span class="chat-time">${chatSendLine(x, ctl)}</span>${x.state === "queued" && x.gives_up_at != null ? html`<span class="chat-time chat-giveup">gives up at ${chatTime(x.gives_up_at)}</span>` : null}${x.state === "queued" && ctl ? html`<${ChatCtl} key=${[x.id, !!x.now, !!x.last, !!x.live, !!x.failing, x.retry_at].join(":")} x=${x} project=${ctl.project} reload=${ctl.reload} live_ok=${ctl.live_ok} working=${ctl.working} />` : null}${(x.state === "failed" || x.state === "cancelled") && ctl && ctl.edit ? html`<${ChatFailCtl} key=${"f" + x.id} x=${x} project=${ctl.project} reload=${ctl.reload} edit=${ctl.edit} />` : null}</div>`;
+      <span class="chat-time">${chatSendLine(x, ctl)}</span>${x.state === "queued" && x.last && !x.failing && ctl && ctl.working && !ctl.live_ok ? html`<span class="chat-time chat-noturn">This agent can't take messages mid-turn. Stop sends it sooner.</span>` : null}${x.state === "queued" && x.gives_up_at != null ? html`<span class="chat-time chat-giveup">gives up at ${chatTime(x.gives_up_at)}</span>` : null}${x.state === "queued" && ctl ? html`<${ChatCtl} key=${[x.id, !!x.now, !!x.last, !!x.live, !!x.failing, x.retry_at].join(":")} x=${x} project=${ctl.project} reload=${ctl.reload} live_ok=${ctl.live_ok} working=${ctl.working} />` : null}${(x.state === "failed" || x.state === "cancelled") && ctl && ctl.edit ? html`<${ChatFailCtl} key=${"f" + x.id} x=${x} project=${ctl.project} reload=${ctl.reload} edit=${ctl.edit} />` : null}</div>`;
   }
   const t = r.turn, text = String(t.text ?? ""), time = chatTime(t.at);
   if (t.role === "marker") return html`<div key=${i} class="chat-day chat-marker">${text}${time ? " · " + time : ""}</div>`;
@@ -8686,7 +8697,7 @@ function App() {
       ${squads.map((s) => { const k = key(s), x = st.get(k), isOpen = open.has(k);
         const sub = (s.questions && s.questions[0] && (s.questions[0].title || s.questions[0].question)) || (s.framing_line ?? s.framing) || "";
         return html`<${React.Fragment} key=${k}>
-          <div id=${"sq-" + k} class=${"row squad" + (x.needs ? " need" : "") + (isOpen ? " open" : "") + (suspendedLike(s) ? " held" : "")} onClick=${() => toggle(k)}>
+          <div id=${"sq-" + k} class=${"row squad" + (x.needs ? " need" : "") + (isOpen ? " open" : "") + (suspendedLike(s) ? " held" : "") + focusRowClass(s)} onClick=${() => toggle(k)}>
             <${RowArrow} id=${"sqd-" + k} name=${squadName(s)} open=${isOpen} onToggle=${() => toggle(k)} />
             <div style=${{ minWidth: 0 }}><div class="topic">${s.live && s.live.working > 0 && !suspendedLike(s) ? html`<span class="dot spin" title=${s.live.working + " agent(s) working"}></span>` : ""}${s.focus && html`<span class="umark focus sqfocus" title="Focus squad: its queued Builders take the next free seat, after urgent and unblocking work">★ </span>`}${s.type === "testing" && html`${icon("test", "testing squad")} `}${squadName(s)}<${SlugTag} s=${s} />${backendChip(s, data.projects) && html` ${backendChip(s, data.projects)}`}${(s.notes || []).length > 0 && html`<span class="sqnotes" title="loop notes on this squad — open them" onClick=${(e) => { e.stopPropagation(); setNotesSq(s.topic); lstore.set("b:notes-sq", s.topic); setNotesOpen(true); lstore.set("b:notes", true); }}>${s.notes.length}</span>`}${!data.project ? html` <span class="dim" style=${{ fontWeight: 400 }}>${s.label}</span>` : ""}</div><div class="sub" title=${sub.length > 240 ? sub.slice(0, 240) + "…" : sub}>${sub}</div></div>
             <span><span class=${"pill " + (s.display_key || s.display_status) + (s.phase_stuck ? " stuck" : "")} title=${[explainText(s), s.phase_note].filter(Boolean).join(" ")}>${["pausing", "paused", "resuming"].includes(s.display_status) ? pauseLabel(s.display_status) : s.display_status.replace(/-/g, " ")}</span>${s.held > 0 && s.display_key !== "held-only" && html`<span class="ust held" title=${s.held + " held unit(s): click to expand the squad"} style=${{ marginLeft: "6px" }}>${s.held} held</span>`}${(s.limited || []).length > 0 && html`<div style=${{ marginTop: "4px" }}><span class="flag" style=${{ whiteSpace: "nowrap" }} title=${s.limited.join(", ")}>usage limit</span></div>`}<${LeadFlag} s=${s} /></span>

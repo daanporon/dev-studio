@@ -86,6 +86,10 @@ never a plan unit number.
   tests, never the full suite; take out several behaviours at once only when each test still fails
   for its own reason. List them under **Proof tests** in the PR body, one line per behaviour; one
   you cannot run here is "not proven" and why. No new behaviour (docs, pure refactor): `Proof tests: none — <why>`.
+- **Assert on a count or text, never on a page (DOM) element** (`expect(all.length).toBe(0)`, not
+  `expect(el).toBeNull()`). When such a check fails, the test runner prints the whole page object: the
+  same failing check took 70 MB on a count and over 4 GB on an element, enough to run the host out of
+  memory. A proof test fails on purpose, so this is where it happens.
 - **Update the docs before the PR.** When your change alters what a user sees or does (a
   command, a flag, a page, a setting, a default, a flow), update the project's docs that
   describe it in the same PR. When no doc applies, write

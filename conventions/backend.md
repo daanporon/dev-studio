@@ -117,6 +117,10 @@ starts one the way `bin/loop/fulfil/board.ts` starts the board:
   `DS_SERVER_SYSTEMD=0`) it starts the server detached, in its own session.
 - The handle is `{pid, via: "systemd" | "detached", unit, log}`. The server's output appends to `log`.
   In a unit, its pid is kept in `<log>.pid` and its exit code in `<log>.exit` (`exitCodeOf`).
+- The unit runs with `OOMPolicy=continue`: when a process in it is OOM-killed (an agent's runaway test),
+  only that process dies and the server keeps running. systemd's default, `stop`, would end the server
+  and every agent on it. The policy is set when the unit is created, so a server that is already
+  running gets it at its next restart.
 - `serverAlive(pid)` and `stopServer(handle)` check and stop it.
 - The unit does not inherit the caller's environment: `env` is the server's whole environment. The
   default is the caller's, without `ORCA_*`.

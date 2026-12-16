@@ -1420,6 +1420,19 @@ describe("Send now puts a waiting chat into the running turn; Send is always Sen
     expect(textOf(rowsOf(p.render())[0])).toContain("sends when the turn ends · busy: working");
   });
 
+  test("a working member that cannot take it mid-turn says so once, under the newest waiting chat, and that Stop sends it sooner", () => {
+    const hint = "This agent can't take messages mid-turn. Stop sends it sooner.";
+    const p = panel();
+    p.render();
+    p.setData(view({ live_ok: false }, [q(1), q(2, { last: true, all: true })]));
+    expect(rowsOf(p.render()).map((r: any) => textOf(r).includes(hint))).toEqual([false, true]);
+    // Not for a member that takes it, an idle one, or a send that is failing.
+    for (const [extra, more] of [[{ live_ok: true }, {}], [{ live_ok: false, working: false }, {}], [{ live_ok: false }, { failing: true }]] as const) {
+      p.setData(view(extra, [q(2, { last: true, ...more })]));
+      expect(rowsOf(p.render()).some((r: any) => textOf(r).includes(hint))).toBe(false);
+    }
+  });
+
   test("a waiting live chat reads not typed yet; added to turn and taken are delivered and ok", () => {
     const p = panel();
     p.render();

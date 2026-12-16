@@ -229,6 +229,16 @@ const openSendNow: Open = async (p) => {
   });
   return openChat(p);
 };
+// A working member that cannot take a message mid-turn, two chats waiting: one line under the newest says so.
+const openNoTurn: Open = async (p) => {
+  await p.route("**/api/chat?*", async (r: any) => {
+    const res = await r.fetch(), j = await res.json();
+    const send = (id: number, more: object) => ({ id, text: "a message still waiting", at: Math.floor(Date.now() / 1000), state: "queued", why: "busy: working", failing: false, now: false, live: false, last: false, all: false, age_s: 20, gives_up_at: null, ...more });
+    Object.assign(j, { working: true, live_ok: false, sends: [send(900001, {}), send(900002, { last: true, all: true })] });
+    await r.fulfill({ response: res, json: j });
+  });
+  return openChat(p);
+};
 // The long card at its open size, then ⤢: the body scrolls on its own, ✕ and Send stay on screen, and ⤢ fills the panel.
 const LONG_CARD = `(() => { const q = (s) => document.querySelector(".chat " + s) || document.querySelector(".mbox.chat" + s), bad = [];
   const box = document.querySelector(".mbox.chat"), body = box.querySelector(".chat-dbody"), dock = box.querySelector(".chat-dock"), wrap = box.querySelector(".chat-wrap");
@@ -266,7 +276,7 @@ const CHAT_CHECK = (want: string) => `((want) => { const q = (s) => document.que
     return bad; }
   if (!card) bad.push("no .chat-card"); else {
     const kids = [...card.querySelectorAll("button:not(.chat-scrtog)")].map((b) => b.className.replace(/btn |chat-round /g, "").trim());
-    const okKids = want === "long" || want === "long-menu" || want === "working" || want === "limited" || want === "menu" || want === "screen" || want === "question" || want === "send-now" ? ["chat-attach", "chat-stop", "chat-send pri"] : ["chat-attach", "chat-send pri"];
+    const okKids = want === "long" || want === "long-menu" || want === "working" || want === "limited" || want === "menu" || want === "screen" || want === "question" || want === "send-now" || want === "no-turn" ? ["chat-attach", "chat-stop", "chat-send pri"] : ["chat-attach", "chat-send pri"];
     if (JSON.stringify(kids.map((k) => k.replace("pri chat-send", "chat-send pri"))) !== JSON.stringify(okKids)) bad.push("card buttons " + kids);
     const r = card.getBoundingClientRect(); if (r.height > 200) bad.push("card is " + Math.round(r.height) + " px tall");
     if (parseFloat(getComputedStyle(card).borderTopLeftRadius) < 16) bad.push("card radius");
@@ -295,8 +305,14 @@ const CHAT_CHECK = (want: string) => `((want) => { const q = (s) => document.que
     if (!vis(now) || now.textContent !== "Send now") bad.push("no Send now under the waiting chat");
     if (!send || send.getAttribute("aria-label") !== "Send" || send.textContent !== "↑") bad.push("the Send button does not read Send");
   }
+  if (want === "no-turn") {
+    const lines = all(".chat-noturn"), l = lines[0], r = l && l.getBoundingClientRect();
+    if (lines.length !== 1 || !vis(l) || l !== all(".chat-turn.op").at(-1).querySelector(".chat-noturn")) bad.push("not one mid-turn line under the newest waiting chat: " + lines.length);
+    else { if (r.left < 0 || r.right > innerWidth + 0.5) bad.push("the mid-turn line leaves the screen: " + Math.round(r.left) + "→" + Math.round(r.right)); if (innerWidth >= 375 && r.height > 22) bad.push("the mid-turn line wraps: " + Math.round(r.height) + " px"); }
+    if (q(".chat-now")) bad.push("Send now shows for a member that cannot take it");
+  }
   // chat-view-switcher U1: Screen sits in .chat-row, never in the header and never as a row of its own.
-  if (want !== "working" && want !== "limited" && want !== "send-now" && !scr) bad.push("Screen toggle is not in .chat-row");
+  if (want !== "working" && want !== "limited" && want !== "send-now" && want !== "no-turn" && !scr) bad.push("Screen toggle is not in .chat-row");
   if (q(".mhd .chat-scrtog, .mhd .chat-scr, .mhd .chat-seg")) bad.push("a view switch is in the header");
   if (scr) { const a = q(".chat-row .chat-attach").getBoundingClientRect(), t = scr.getBoundingClientRect(); if (Math.abs((a.top + a.bottom) - (t.top + t.bottom)) > 4) bad.push("Screen toggle is on a row of its own"); }
   // mobile-chat-close-hidden U1: on a phone the header is one row with ✕ on screen and never overflows.
@@ -435,6 +451,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   { name: "chat-keyboard", strict: true, open: keyboardView(false) },
   { name: "chat-keyboard-scrolled-up", strict: true, open: keyboardView(true) },
   { name: "chat-send-now", strict: true, chat: "send-now", open: openSendNow },
+  { name: "chat-no-mid-turn", strict: true, chat: "no-turn", open: openNoTurn },
   { name: "chat-limited", strict: true, chat: "limited", open: openLimited },
   { name: "chat-paused", strict: true, chat: "paused", open: openPaused },
   { name: "chat-idle", strict: true, chat: "idle", open: openChatOf("tester") },
@@ -469,6 +486,22 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   } },
   { name: "page", strict: true, kind: "page", open: async () => true },
   { name: "squad", strict: true, kind: "page", open: (p) => click(p, ".row.squad") },
+  // The focus squad's row (set on board.json): it alone has the rainbow, moving, and the rainbow takes no clicks.
+  { name: "focus-row", strict: true, kind: "page", open: async (p, base) => {
+    await p.route("**/board.json*", async (r: any) => {
+      const res = await r.fetch().catch(() => null), j = res && await res.json().catch(() => null);
+      if (!j) return;
+      j.squads.forEach((s: any, i: number) => { s.focus = i === 0; });
+      await r.fulfill({ response: res, json: j }).catch(() => {});
+    });
+    await p.reload({ waitUntil: "networkidle" });
+    if (!(await p.waitForSelector("#squads .row.squad .sqfocus", { timeout: 5000 }).then(() => true, () => false))) return false;
+    await p.locator("#squads").scrollIntoViewIfNeeded();
+    if (base) return true;   // the base page has no rainbow
+    const rows = await p.evaluate(() => [...document.querySelectorAll("#squads .row.squad")].map((e) => { const c = getComputedStyle(e, "::before"); return [c.animationName, c.pointerEvents].join(" "); }));
+    await p.addStyleTag({ content: "*,*::before,*::after{animation:none!important}" });
+    return rows.length > 1 && rows[0] === "rainbow none" && rows.slice(1).every((x) => !x.startsWith("rainbow"));
+  } },
   { name: "flow", strict: true, kind: "page", open: async (p) => { await p.locator("#flow").scrollIntoViewIfNeeded(); await p.waitForTimeout(300); return (await p.locator(".flow-col").count()) > 1; } },
   { name: "evlog", strict: true, kind: "page", open: async (p) => { const d = p.locator("details#events"); if (!(await d.count())) return false; await d.locator("summary").first().click(); await p.waitForTimeout(800); return (await p.locator(".ev").count()) > 0; } },
   { name: "menu", strict: true, kind: "page", open: (p) => click(p, ".row.squad .squad-menu") },   // the row's first .acts-btn is its chat button (#412)
