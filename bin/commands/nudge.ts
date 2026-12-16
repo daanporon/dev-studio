@@ -18,6 +18,8 @@ export async function run(args: string[]): Promise<number> {
     if (pos[0] === "afk" && squadRoleHere(s)) { console.error("ds nudge: refused — a squad role cannot switch AFK"); return 2; }
     // … nor set or drop the working hours that switch it (automatic-afk-working-hours).
     if (pos[0] === "host-key" && payload?.key === HOURS_KEY && squadRoleHere(s)) { console.error(`ds nudge: refused — a squad role cannot set ${HOURS_KEY}`); return 2; }
+    // … nor answer a question in the operator's name: the board and MCP file that answer (forged PR answer guard).
+    if (pos[0] === "answer" && squadRoleHere(s)) { console.error("ds nudge: refused — a squad role cannot file the operator's answer"); return 2; }
     const { row, created } = s.requestAny(pos[0], payload, { key: opt.key ?? null, project: opt.project ?? null, squad: opt.squad ?? null,
       member: opt.member ?? null, tier: opt.tier ?? null, by: opt.by ?? process.env.DS_WHO ?? "ds" });
     if (wait === null) { print({ ...shape(row), created }); return 0; }
