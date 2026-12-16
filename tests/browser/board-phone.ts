@@ -442,6 +442,27 @@ const diskAlert = async (p: any) => {
   await p.reload();
   return p.waitForSelector(".qnote .al-lead", { timeout: 5000 }).then(() => true, () => false);
 };
+// The Machine section with a main and a side host: two lines and no boxes; opened, the main host shows its tiles and top list.
+const machineView = (opened: boolean): Open => async (p) => {
+  await p.route("**/board.json*", async (r: any) => {
+    const res = await r.fetch(), j = await res.json();
+    const host = { cores: 8, stale: false, load: { load1: 12, load5: 11, load15: 9, pct: 100, x: 1.5, level: "warn" }, mem: { pct: 62, total_kb: 64e6, avail_kb: 24e6, level: "ok" },
+      swap: { pct: 71, total_kb: 8e6, level: "warn" }, disk: { free_pct: 8, used_pct: 92, level: "warn", path: "/srv/a-long-folder-name/worktrees", total_kb: 900e6 } };
+    const bar = (cap: number, used: number) => ({ cap, used, segments: [{ project: "p", value: used / 2 }], other: used / 2, parts: [], free: cap - used });
+    Object.assign(host, { total: {}, card: { cpu: bar(8, 6), ram: bar(64e6, 40e6) } });
+    j.machine = { ...host, host: "box", level: "warn", consumers: [{ project: "p", label: "a-long-squad-name-builder-a-long-unit-name", ram_kb: 3e6, rss_kb: 3e6, cpu_pct: 40, procs: 9 }],
+      sides: [{ ...host, host: "build-box-with-a-long-name" }] };
+    await r.fulfill({ response: res, json: j });
+  });
+  await p.reload({ waitUntil: "networkidle" }); await p.waitForTimeout(1200);
+  if ((await p.locator("#machine .mhost-line").count()) !== 2 || (await p.locator("#machine .mach-tiles:visible").count())) return false;
+  if (opened && !(await click(p, "#machine summary.mhost-line"))) return false;
+  await p.locator("#machine").scrollIntoViewIfNeeded(); await p.waitForTimeout(300);
+  const seen = (sel: string) => p.locator("#machine " + sel + ":visible").count();
+  for (const sel of [".mach-tiles", ".ucard", ".mtop"]) if ((await seen(sel)) !== (opened ? 1 : 0)) return false;
+  return true;
+};
+
 const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; chat?: string; paste?: boolean; open: Open }[] = [
   { name: "question", strict: true, open: (p) => click(p, ".qrow, .qnote") },
   { name: "chat", strict: true, open: async (p) => (await click(p, ".qrow, .qnote")) && (await click(p, ".modal .chat-btn")) },
@@ -486,6 +507,22 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   } },
   { name: "page", strict: true, kind: "page", open: async () => true },
   { name: "squad", strict: true, kind: "page", open: (p) => click(p, ".row.squad") },
+  // The sky line in place of an empty Needs you section (board.json emptied of everything that waits or is wrong): at most 48px high.
+  { name: "nothing-needs-you", strict: true, kind: "page", open: async (p, base) => {
+    await p.route("**/board.json*", async (r: any) => {
+      const res = await r.fetch().catch(() => null), j = res && await res.json().catch(() => null);
+      if (!j) return;
+      Object.assign(j, { needs_you: [], away: [], live_waiting: [], loop_notes: [], loop: {}, stall: null, orca_warning: false, removal: null, update: null });
+      j.header = { ...j.header, needs: 0, blocking: 0, quiet: 0 };
+      for (const s of j.squads ?? []) s.lead = null;
+      if (j.machine) { j.machine.card = null; for (const h of j.machine.sides ?? []) h.card = null; }
+      await r.fulfill({ response: res, json: j }).catch(() => {});
+    });
+    await p.reload({ waitUntil: "networkidle" });
+    if (base) return true;   // the base page has no sky line
+    if (!(await p.waitForSelector("#sky svg", { timeout: 5000 }).then(() => true, () => false))) return false;
+    return (await p.locator("#sky").boundingBox()).height <= 48;
+  } },
   // The focus squad's row (set on board.json): it alone has the rainbow, moving, and the rainbow takes no clicks.
   { name: "focus-row", strict: true, kind: "page", open: async (p, base) => {
     await p.route("**/board.json*", async (r: any) => {
@@ -856,6 +893,8 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   } },
 
   // == machine ==
+  { name: "machine", strict: true, kind: "page", open: machineView(false) },
+  { name: "machine-open", strict: true, kind: "page", open: machineView(true) },
 
   // == chat rows ==
 

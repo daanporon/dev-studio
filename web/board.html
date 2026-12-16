@@ -232,15 +232,22 @@ h2 small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px}
 @media (max-width:600px){.doc-meta{flex-basis:100%;margin-left:0} .cmd-box .chat-copy{min-width:32px;min-height:32px} .set-figures{min-height:32px}}
 /* ===== Machine ===== */
 .mach-sec{margin:22px 0 0}
-.mach-sec summary{cursor:pointer;font-size:15px;font-weight:600;margin-bottom:10px}
-.mach-sec summary small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px}
+.mach-sec>summary{cursor:pointer;font-size:15px;font-weight:600;margin-bottom:10px}
+.mach-sec>summary small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px}
 .mach-sec .warn{color:var(--amber)}
 .mach-sec .crit{color:var(--red)}
 .tile .td .warn{color:var(--amber)}
 .tile .td .crit{color:var(--red)}
 .mach-tiles{margin:0 0 10px}
-.mhost{margin-top:16px;padding-top:10px;border-top:1px solid var(--line)}
-.mhost-line{margin:0 0 8px;overflow-wrap:anywhere}
+.mach-sec .mhost{margin-top:4px;padding-top:4px;border-top:1px solid var(--line)}
+.mach-sec .mhost:first-of-type{margin-top:0;border-top:0}
+.sb-machine .mhost{margin-top:16px;padding-top:10px;border-top:1px solid var(--line)}
+.sb-machine .mhost-line{margin:0 0 8px}
+.mhost-line{overflow-wrap:anywhere}
+summary.mhost-line{cursor:pointer;padding:5px 0}
+.mfold[open]>summary{margin-bottom:8px}
+.mhost .ucard{margin:0 0 8px}
+@media (max-width:600px){summary.mhost-line{padding:8px 0}}
 .mhost-stale{color:var(--amber)}
 .reloadbar{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;margin-bottom:14px;box-shadow:0 2px 10px rgba(0,0,0,.4)}
 .ucard{font:12px var(--mono);margin-top:8px;background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--line);border-radius:6px;padding:8px 10px;width:100%;box-sizing:border-box}
@@ -260,6 +267,7 @@ h2 small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px}
 .mtop .seg{margin-left:auto;display:inline-flex}
 .mtop .seg button{font:inherit;padding:1px 8px;border:1px solid var(--line);background:transparent;color:var(--mut);cursor:pointer}
 .mtop .seg button[aria-pressed=true]{color:var(--fg,inherit);background:var(--line)}
+@media (max-width:600px){.mtop .seg button{min-width:44px;min-height:44px}}
 .mtop .mtip{cursor:help;color:var(--mut)}
 .mtop .mbreak{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:8px;padding-top:6px;border-top:1px solid var(--line)}
 .mtop .mout{margin-top:8px;padding-top:6px;border-top:1px solid var(--line)}
@@ -363,6 +371,21 @@ button.caret>i{display:inline-block;font-style:normal;transition:transform .15s}
 .pill.broken{background:var(--red-bg);color:var(--red)}
 .bar{display:flex;height:7px;border-radius:4px;overflow:hidden;background:#2a303b}
 .bar i{display:block}
+/* The three small fun moments (DESIGN.md): only transform moves (no fading: board-readable.test.ts), none takes a click. */
+.c-units.shining .bar{position:relative}
+.c-units.shining .bar::after{content:"";position:absolute;inset:0;pointer-events:none;background:rgba(255,255,255,.55);clip-path:polygon(35% 0,75% 0,65% 100%,25% 100%);animation:bar-shine 1.5s ease-in-out both}
+@keyframes bar-shine{from{transform:translateX(-80%)}to{transform:translateX(80%)}}
+.confetti{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:40}
+.confetti i{position:absolute;width:7px;height:10px;border-radius:2px;animation:confetti 2s cubic-bezier(.2,.6,.35,1) both}
+@keyframes confetti{from{transform:none}40%{transform:translate(calc(var(--dx)*.7),var(--up)) rotate(calc(var(--rot)*.5))}80%{transform:translate(var(--dx),calc(var(--down)*.7)) rotate(calc(var(--rot)*.85)) scale(.8)}to{transform:translate(var(--dx),var(--down)) rotate(var(--rot)) scale(0)}}
+.skyline{display:flex;align-items:center;gap:12px;height:44px;margin:0 0 12px;color:var(--mut);font-size:13px}
+.skyline svg{flex:none}
+.skyline .drift{animation:sky-drift 14s ease-in-out infinite alternate}
+.skyline .twinkle{transform-box:fill-box;transform-origin:center;animation:sky-twinkle 4s ease-in-out infinite alternate}
+.skyline .twinkle.late{animation-delay:-2s}
+@keyframes sky-drift{to{transform:translateX(9px)}}
+@keyframes sky-twinkle{to{transform:scale(.55)}}
+@media (prefers-reduced-motion:reduce){.c-units.shining .bar::after,.confetti{display:none}.skyline .drift,.skyline .twinkle{animation:none}}
 .bar .d,.sw.d{background:var(--green)}
 .bar .w,.sw.w{background:var(--blue)}
 .bar .s,.sw.s{background:var(--red,#e5534b)}
@@ -2976,13 +2999,30 @@ const figureList = (S, unit = "× cores") => [[S.load.level, html`<span class=${
   ...(S.disk ? [[S.disk.level, html`<span class=${S.disk.level}>disk ${S.disk.free_pct}% free</span>`]] : [])];
 const joined = (list) => list.map(([, node], n) => html`<${React.Fragment} key=${n}>${n > 0 && " · "}${node}</${React.Fragment}>`);
 const hostFigures = (S) => joined(figureList(S));
-// With side hosts, each host's section starts with its name and its load and memory line (side-loop-host U26).
-// A side host with no fresh sample shows the age of its last one and no numbers.
-function HostLine({ name, sub, S }) {
-  const stale = S.stale && S.load == null;
-  return html`<div class="mhost-line"><b>${name}</b>${sub && html` <small class="mut">${sub}</small>`} ${stale
+// One host's line: its name, then load, memory, swap and disk (and a pressure warning when there is one).
+// A side host with no fresh sample shows the age of its last one and no numbers. `detail` adds the load averages and free memory
+// (the chat's status bar popup, whose tiles are not folded).
+const hostStale = (S) => S.stale && S.load == null;
+function HostLine({ name, sub, S, detail }) {
+  const P = S.psi && S.psi.note;
+  return html`<b>${name}</b>${sub && html` <small class="mut">${sub}</small>`} ${hostStale(S)
     ? html`<span class="mhost-stale">${S.age_s == null ? "no sample yet" : "no fresh sample: last one " + flowDur(S.age_s) + " ago"}</span>`
-    : html`<span>${hostFigures(S)}</span> <small class="mut">${[S.load.load1, S.load.load5, S.load.load15].map((v) => (v == null ? "?" : v.toFixed(1))).join(" / ") + " on " + (S.cores ?? "?") + " · " + kbText(S.mem.avail_kb) + " free of " + kbText(S.mem.total_kb)}</small>`}</div>`;
+    : html`<span>${hostFigures(S)}${!detail && P && html` · <span class=${P.level}>pressure ${P.kind} ${Math.round(P.avg10)}</span>`}</span>${detail && html` <small class="mut">${[S.load.load1, S.load.load5, S.load.load15].map((v) => (v == null ? "?" : v.toFixed(1))).join(" / ") + " on " + (S.cores ?? "?") + " · " + kbText(S.mem.avail_kb) + " free of " + kbText(S.mem.total_kb)}</small>`}`}`;
+}
+// One host in the board's Machine section: its line folds the utilization card, the tiles and what uses the machine, closed
+// until opened and remembered per host.
+function MachineHost({ name, sub, M, project, showProject, sortKey }) {
+  const key = "b:machine-host:" + name;
+  const [open, setOpen] = useState(() => lstore.get(key, false));
+  const toggle = (e) => { const o = e.currentTarget.open; if (o !== open) { setOpen(o); lstore.set(key, o); } };
+  const line = html`<${HostLine} name=${name} sub=${sub} S=${M} />`;
+  return html`<div class="mhost">
+    ${hostStale(M) ? html`<div class="mhost-line">${line}</div>` : html`<details class="mfold" open=${open} onToggle=${toggle}><summary class="mhost-line">${line}</summary>
+      ${M.card && html`<${ResourceCard} M=${M} project=${project} />`}
+      <${MachineTiles} M=${M} />
+      ${(M.total || M.breakdown) && html`<${MachineTop} M=${M} lstore=${lstore} showProject=${showProject} sortKey=${sortKey} />`}
+    </details>`}
+  </div>`;
 }
 function FlowSection({ flow, lstore, focus, onOpen, now, showProject, only }) {   // only: "<label>/<topic>", that squad's cards alone (the chat's Overview)
   const openKey = only ? "b:flow:squad" : "b:flow";   // folding the Overview's Flow leaves the board's alone
@@ -3929,6 +3969,98 @@ function LeadFlag({ s }) {
   // A healthy Lead is idle between wake-ups ("done") on every squad, so only trouble is shown.
   if (lead && lead.state === "gone") return flag("", "gone");
   return null;
+}
+
+// The small fun moments: what changed between two board payloads that the page saw arrive one after the other.
+// A snapshot is { project, at (ms), down, squads: { key: { merged, done } }, archived: { key: finished } }.
+const MOMENT_GAP_MS = 20000;
+function momentSnap(data, st, at) {
+  const squads = {}, archived = {};
+  for (const s of data.squads || []) { const k = s.label + "/" + s.topic; squads[k] = { merged: (st.get(k) || {}).merged || 0, done: s.status === "done" }; }
+  for (const a of data.archived || []) { const p = a.progress || {}; archived[a.label + "/" + a.topic] = p.total > 0 && p.done >= p.total; }
+  return { project: data.project || "", at, down: !!(data.loop && data.loop.down), squads, archived };
+}
+function whatJustHappened(prev, now) {
+  const out = { merged: [], done: [] };
+  if (!prev || prev.project !== now.project || prev.down || now.down || now.at - prev.at > MOMENT_GAP_MS) return out;
+  for (const [k, was] of Object.entries(prev.squads)) {
+    const is = now.squads[k];
+    if (is) {
+      if (is.merged > was.merged) out.merged.push(k);
+      if (is.done && !was.done) out.done.push(k);
+    } else if (!was.done && now.archived[k] && !(k in prev.archived)) out.done.push(k);
+  }
+  return out;
+}
+function confettiAt(rect) {
+  const box = document.createElement("div");
+  box.className = "confetti"; box.setAttribute("aria-hidden", "true");
+  const colors = ["var(--green)", "var(--blue)", "var(--amber)", "var(--purple)", "var(--red)"];
+  for (let i = 0; i < 36; i++) {
+    const p = document.createElement("i"), r = Math.random;
+    p.style.cssText = `left:${rect.left + r() * Math.min(rect.width, 420)}px;top:${rect.top + rect.height / 2}px;background:${colors[i % colors.length]};`
+      + `--dx:${Math.round(r() * 220 - 110)}px;--up:${-Math.round(40 + r() * 110)}px;--down:${Math.round(50 + r() * 130)}px;--rot:${Math.round(r() * 900 - 450)}deg`;
+    box.appendChild(p);
+  }
+  document.body.appendChild(box);
+  setTimeout(() => box.remove(), 2100);
+}
+// Watches the payloads for App: returns the keys of the rows whose bar shimmers now, and bursts the confetti itself.
+function useMoments(data, st, err) {
+  const prev = useRef(null), rects = useRef({}), timers = useRef([]);
+  const [shine, setShine] = useState(() => new Set());
+  useEffect(() => {
+    const reset = () => { prev.current = null; };
+    document.addEventListener("visibilitychange", reset);
+    return () => { document.removeEventListener("visibilitychange", reset); timers.current.forEach(clearTimeout); };
+  }, []);
+  useEffect(() => { if (err) prev.current = null; }, [err]);
+  useEffect(() => {
+    if (!data) return;
+    const now = momentSnap(data, st, Date.now()), got = whatJustHappened(prev.current, now);
+    prev.current = document.hidden ? null : now;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    for (const k of got.done) {
+      const el = document.getElementById("sq-" + k);
+      let r = el && el.getBoundingClientRect();
+      if (!el && rects.current[k]) { const o = rects.current[k]; r = { left: o.left - scrollX, top: o.top - scrollY, width: o.width, height: o.height }; }
+      if (r && r.width > 0) confettiAt(r);
+    }
+    if (got.merged.length) {
+      setShine((o) => new Set([...o, ...got.merged]));
+      timers.current.push(setTimeout(() => setShine((o) => new Set([...o].filter((k) => !got.merged.includes(k)))), 1600));
+    }
+  }, [data]);
+  // Where each row is, for a squad whose row leaves the list in the payload that finishes it.
+  useLayoutEffect(() => {
+    for (const el of document.querySelectorAll("#squads .row.squad[id^='sq-']")) {
+      const r = el.getBoundingClientRect();
+      if (r.width > 0) rects.current[el.id.slice(3)] = { left: r.left + scrollX, top: r.top + scrollY, width: r.width, height: r.height };
+    }
+  });
+  return shine;
+}
+// The line in place of an empty Needs you section. Not while something is wrong or the data cannot be trusted.
+function skyShown(data, err, waiting) {
+  const H = data.header || {}, M = data.machine;
+  if (waiting > 0 || H.needs > 0 || err) return false;
+  if (data.loop && (data.loop.down || data.loop.stalling)) return false;
+  if (data.stall || (data.orca_warning ?? data.backend_ok === false) || (data.live_waiting || []).length) return false;
+  if ((data.squads || []).some((s) => s.lead && s.lead.verdict)) return false;
+  if ((data.removal && data.removal.state === "failed") || (data.update && data.update.run && data.update.run.state === "failed")) return false;
+  return !(M && (M.card || (M.sides || []).some((S) => S.card)));
+}
+function SkyLine({ hour }) {
+  const day = hour >= 7 && hour < 19;
+  return html`<div class="skyline" id="sky"><svg width="84" height="32" viewBox="0 0 84 32" aria-hidden="true" data-sky=${day ? "day" : "night"}>
+    ${day ? html`<circle cx="26" cy="15" r="9" fill="var(--amber)" />
+      <g class="drift"><path d="M34 27h26a7 7 0 0 0 1-13.9A11 11 0 0 0 40 14a6.5 6.5 0 0 0-6 13z" fill="var(--mut)" /></g>`
+    : html`<path d="M31 5a11 11 0 1 0 11 17A10 10 0 0 1 31 5z" fill="var(--fg)" />
+      <circle class="twinkle" cx="52" cy="9" r="1.8" fill="var(--amber)" />
+      <circle class="twinkle late" cx="66" cy="19" r="1.5" fill="var(--amber)" />
+      <circle class="twinkle" cx="76" cy="6" r="1.2" fill="var(--amber)" />
+      <circle class="twinkle late" cx="11" cy="24" r="1.3" fill="var(--amber)" />`}
+  </svg><span>Nothing needs you right now.</span></div>`;
 }
 
 function UnitsCell({ st }) {
@@ -5107,10 +5239,10 @@ function ChatStatus({ board, toast, onLeave }) {
       <${StripTable} rows=${rows} all=${board.accounts} adds=${board.account_adds || []} kinds=${board.account_kinds || []} project=${board.project} toast=${toast} open=${rowsOpen} onToggle=${toggleRow} /></div>`}
     ${open === "machine" && M && html`<div class="chat-spop sb-machine" role="dialog" aria-label="Machine">
       <div class="sb-hd"><b>Machine</b><span class="asof">${asOf(asof)}</span></div>
-      ${M.sides && html`<${HostLine} name="main" sub=${M.host} S=${M} />`}
+      ${M.sides && html`<div class="mhost-line"><${HostLine} name="main" sub=${M.host} S=${M} detail /></div>`}
       <${MachineTiles} M=${M} />
       ${(M.total || M.breakdown) && html`<${MachineTop} M=${M} lstore=${lstore} showProject=${!board.project} />`}
-      ${(M.sides || []).map((S) => html`<div class="mhost" key=${S.host}><${HostLine} name=${S.host} S=${S} />${S.load && html`<${MachineTiles} M=${S} />`}</div>`)}</div>`}
+      ${(M.sides || []).map((S) => html`<div class="mhost" key=${S.host}><div class="mhost-line"><${HostLine} name=${S.host} S=${S} detail /></div>${S.load && html`<${MachineTiles} M=${S} />`}</div>`)}</div>`}
     <div class="chat-sbar" ref=${bar} data-step=${Math.min(step, SB_STEPS + 1)}>
       ${chips.length > 0 && html`<span class="sb-lbl">Left</span>`}
       ${chips.filter((c) => !folded.has(c.key)).map((c) => html`<button key=${c.key} type="button" class=${"chat-chip sb-acc" + (c.level ? " " + c.level : "") + (c.off ? " off" : "")} title=${c.title} aria-haspopup="dialog" aria-expanded=${open === c.key ? "true" : "false"} onClick=${() => click(c.key)}>
@@ -8450,6 +8582,7 @@ function App() {
   const [notesSq, setNotesSq] = useState(() => { const v = lstore.get("b:notes-sq", "all"); return typeof v === "string" ? v : "all"; });
   const squads = (data && data.squads) || [];
   const st = useMemo(() => new Map(squads.map((s) => [s.label + "/" + s.topic, stats(s, data.flow)])), [data]);
+  const shine = useMoments(data, st, err);
   const key = (s) => s.label + "/" + s.topic;
   const askKeys = useMemo(() => new Set(((data && data.needs_you) || []).map(nkey)), [data]);
   useMemo(() => { if (data) pruneSent(data); }, [data]); // a mark goes once its asking left the board
@@ -8587,6 +8720,7 @@ function App() {
   const active = squads.filter((s) => s.status !== "done" && s.status !== "failed" && !suspendedLike(s) && (!s.pause || (s.pause.state !== "pausing" && s.pause.state !== "paused")));  // a member resuming makes the squad read `resuming`: not a pause of the squad
   const quiet = squads.filter((s) => s.lead && s.lead.verdict);
   const accFlags = (data.accounts || []).filter((a) => /^broken/.test(a.skills || "") && !a.disabled);
+  const sky = skyShown(data, err, needsShown.length + awayRows.length);
   const H = data.header || {}, AS = data.accounts_summary || { total: 0, free: 0, limited: [], near: [], level: "ok" };
   const M = data.machine;
   const MT = M && (M.worst || M);   // the host the Machine tile and summary show: the worst one when there are side hosts
@@ -8677,7 +8811,8 @@ function App() {
 
     ${data.live_waiting.length > 0 && html`<div class="live-list">Waiting for input, not yet enqueued (poke the Lead): ${data.live_waiting.join(", ")}</div>`}
 
-    ${(needsShown.length + awayRows.length > 0 || (data.loop_notes || []).length > 0) && html`<h2 id="needs" style=${{ marginTop: 0 }}>Needs you<small>${needsShown.length + awayRows.length > 0 ? "blocking first, then oldest" + (needsShown.some((n) => n.proposal || (n.choices || []).length || (n.squad !== "_studio" && n.kind !== "done" && n.kind !== "held")) ? " — click one to answer" : "") : "nothing needs you"}</small></h2>`}
+    ${sky && html`<${SkyLine} hour=${new Date().getHours()} />`}
+    ${(needsShown.length + awayRows.length > 0 || ((data.loop_notes || []).length > 0 && !sky)) && html`<h2 id="needs" style=${{ marginTop: 0 }}>Needs you<small>${needsShown.length + awayRows.length > 0 ? "blocking first, then oldest" + (needsShown.some((n) => n.proposal || (n.choices || []).length || (n.squad !== "_studio" && n.kind !== "done" && n.kind !== "held")) ? " — click one to answer" : "") : "nothing needs you"}</small></h2>`}
     ${needsShown.length + awayRows.length > 0 && html`<div class="qlist">${awayRows.map((a) => html`<div key=${"away/" + a.project} class="qnote aw-row" onClick=${() => setAwayAt(a.project)}>
         <div class="l1"><span class="sq">${a.project}</span><span class="sp"></span><button class="btn sm" onClick=${(e) => { e.stopPropagation(); setAwayAt(a.project); }}>Open</button></div>
         <div class="l2">While you were away</div>
@@ -8735,7 +8870,7 @@ function App() {
             <${RowArrow} id=${"sqd-" + k} name=${squadName(s)} open=${isOpen} onToggle=${() => toggle(k)} />
             <div style=${{ minWidth: 0 }}><div class="topic">${s.live && s.live.working > 0 && !suspendedLike(s) ? html`<span class="dot spin" title=${s.live.working + " agent(s) working"}></span>` : ""}${s.focus && html`<span class="umark focus sqfocus" title="Focus squad: its queued Builders take the next free seat, after urgent and unblocking work">★ </span>`}${s.type === "testing" && html`${icon("test", "testing squad")} `}${squadName(s)}<${SlugTag} s=${s} />${backendChip(s, data.projects) && html` ${backendChip(s, data.projects)}`}${(s.notes || []).length > 0 && html`<span class="sqnotes" title="loop notes on this squad — open them" onClick=${(e) => { e.stopPropagation(); setNotesSq(s.topic); lstore.set("b:notes-sq", s.topic); setNotesOpen(true); lstore.set("b:notes", true); }}>${s.notes.length}</span>`}${!data.project ? html` <span class="dim" style=${{ fontWeight: 400 }}>${s.label}</span>` : ""}</div><div class="sub" title=${sub.length > 240 ? sub.slice(0, 240) + "…" : sub}>${sub}</div></div>
             <span><span class=${"pill " + (s.display_key || s.display_status) + (s.phase_stuck ? " stuck" : "")} title=${[explainText(s), s.phase_note].filter(Boolean).join(" ")}>${["pausing", "paused", "resuming"].includes(s.display_status) ? pauseLabel(s.display_status) : s.display_status.replace(/-/g, " ")}</span>${s.held > 0 && s.display_key !== "held-only" && html`<span class="ust held" title=${s.held + " held unit(s): click to expand the squad"} style=${{ marginLeft: "6px" }}>${s.held} held</span>`}${(s.limited || []).length > 0 && html`<div style=${{ marginTop: "4px" }}><span class="flag" style=${{ whiteSpace: "nowrap" }} title=${s.limited.join(", ")}>usage limit</span></div>`}<${LeadFlag} s=${s} /></span>
-            <span class="c-units"><${UnitsCell} st=${x} /></span>
+            <span class=${"c-units" + (shine.has(k) ? " shining" : "")}><${UnitsCell} st=${x} /></span>
             <span class="c-prs"><${PrsCell} s=${s} st=${x} /></span>
             ${hasPages && html`<${OpenCell} s=${s} onGo=${() => { if (!isOpen) toggle(k); scrollSoon("sqx-" + k, { block: "nearest", behavior: null, ms: 60 }); }} />`}
             <${SpentCell} r=${s.spent_since} />
@@ -8761,16 +8896,9 @@ function App() {
       ${rows.length > 0 && html`<${StripTable} rows=${rows} all=${data.accounts} adds=${adds} kinds=${data.account_kinds || []} project=${data.project} toast=${setToast} open=${acctOpen} onToggle=${toggleAcct} />`}</details>`; })()}
 
     ${M && html`<details class="mach-sec" id="machine" open=${machOpen} onToggle=${(e) => { const o = e.currentTarget.open; if (o !== machOpen) { setMachOpen(o); lstore.set("b:machine", o); } }}>
-      <summary>Machine<small>${M.worst && html`${MT.host} · `}${hostFigures(MT)}</small><span class="asof" style=${M.stale ? { color: "var(--amber)" } : {}} title=${M.stale ? "older than 3 × the sampling cadence" : ""}>${asOf(data.as_of && data.as_of.machine)}</span></summary>
-      ${M.sides && html`<${HostLine} name="main" sub=${M.host} S=${M} />`}
-      <${MachineTiles} M=${M} />
-      ${M.card && html`<${ResourceCard} M=${M} project=${data.project} />`}
-      ${(M.total || M.breakdown) && html`<${MachineTop} M=${M} lstore=${lstore} showProject=${!data.project} />`}
-      ${(M.sides || []).map((S) => html`<div class="mhost" key=${S.host}>
-        <${HostLine} name=${S.host} S=${S} />
-        ${S.card && html`<${ResourceCard} M=${S} project=${data.project} />`}
-        ${(S.total || S.breakdown) && html`<${MachineTop} M=${S} lstore=${lstore} showProject=${!data.project} sortKey=${"b:machine-sort:" + S.host} />`}
-      </div>`)}
+      <summary>Machine<small>${!machOpen && html`${M.worst && html`${MT.host} · `}${hostFigures(MT)}`}</small><span class="asof" style=${M.stale ? { color: "var(--amber)" } : {}} title=${M.stale ? "older than 3 × the sampling cadence" : ""}>${asOf(data.as_of && data.as_of.machine)}</span></summary>
+      <${MachineHost} name="main" sub=${M.host} M=${M} project=${data.project} showProject=${!data.project} />
+      ${(M.sides || []).map((S) => html`<${MachineHost} key=${S.host} name=${S.host} M=${S} project=${data.project} showProject=${!data.project} sortKey=${"b:machine-sort:" + S.host} />`)}
     </details>`}
 
     <${Briefs} list=${data.briefings || []} schedule=${data.briefing_schedule} project=${data.project || (data.squads[0] && data.squads[0].label) || ""} />
