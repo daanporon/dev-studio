@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LoopActuator, type Fulfiller, type Picker } from "../../bin/loop/core/actuator.ts";
 import { FakeBackend as FakeOrca } from "../../bin/loop/fakes/orca.ts";
+import { fakeContract } from "../../bin/loop/fakes/contract.ts";
 import { DIRS, load, type Reconciler } from "../../bin/loop/core/plugins.ts";
 import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
 import { importJson } from "../../bin/loop/db/import-json.ts";
@@ -17,6 +18,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { alertGone } from "../../bin/loop/reconcilers/alerts.ts";
 import { pause, resume } from "../../bin/loop/pause/pause.ts";
 import { chatJson } from "../../bin/board/board-data.ts";
+import { deliver } from "../../bin/loop/fulfil/poke.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const FIXTURE = join(ROOT, "tests", "fixtures", "loop", "state");
@@ -980,7 +982,7 @@ describe("Add to turn", () => {
     expect(typed(orca)).toEqual([]);
   });
 
-  test("a Codex member, or a Claude member on tmux, waits like a plain chat and says why", async () => {
+  test("a Codex member waits like a plain chat and says why", async () => {
     const s = imported(), { orca, tick } = rig(s);
     midTurn(s, T);
     s.db.run("UPDATE members SET agent = 'codex' WHERE project = 'fx' AND wt = ?", [B]);
@@ -991,16 +993,99 @@ describe("Add to turn", () => {
     s.upsert("observed_workers", { project: "fx", wt: B }, { state: "idle", last_output_at: T - 5, tail: "│ ❯ │\n", tail_at: T - 2 });
     await tick(T + 1);
     expect(result(s, id).why).toBe("busy: terminal output · add to turn reaches only a Claude member, not codex");
-    s.db.run("UPDATE members SET agent = 'claude' WHERE project = 'fx' AND wt = ?", [B]);
+    expect(typed(orca)).toEqual([]);
+  });
+
+  test("a Claude member on a side host waits like a plain chat and says why, and its chat has no live_ok", async () => {
+    const s = imported(), { orca, tick } = rig(s);
+    midTurn(s, T);
+    s.db.run("UPDATE members SET host = 'box' WHERE project = 'fx' AND wt = ?", [B]);
+    const id = liveChat(s, "far away");
+    await tick(T);
+    expect(result(s, id)).toMatchObject({ state: "queued", why: "busy: working · add to turn does not reach a member on a side host" });
+    expect(typed(orca)).toEqual([]);
+    expect((chatJson({ project: "fx", topic: "demo", wt: B }, s.root) as any).live_ok).toBe(false);
+  });
+
+  // A Claude member of the demo squad, moved to `backend`: a local worktree whose terminal is on a fake contract backend.
+  async function offOrcaMember(backend: string) {
+    const s = imported();
     // A started squad's backend is written once (migration 0054): close it to move it, as a respawn would.
     const status = (s.db.query("SELECT status FROM squads WHERE project = 'fx' AND topic = 'demo'").get() as Row).status;
     s.db.run("UPDATE squads SET status = 'closed' WHERE project = 'fx' AND topic = 'demo'");
-    s.db.run("UPDATE squads SET backend = 'tmux' WHERE project = 'fx' AND topic = 'demo'");
+    s.db.run("UPDATE squads SET backend = ? WHERE project = 'fx' AND topic = 'demo'", [backend]);
     s.db.run("UPDATE squads SET status = ? WHERE project = 'fx' AND topic = 'demo'", [status]);
-    midTurn(s, T + 2);
-    await tick(T + 2);
-    expect(result(s, id).why).toBe("busy: working · add to turn reaches only a member on Orca");
-    expect(typed(orca)).toEqual([]);
+    const path = join(s.root, "member-wt"), wt = `local::${path}`;
+    mkdirSync(path);
+    // turn_confirm none: what herdr and tmux answer, and Orca's receipt for text typed into a turn already running.
+    const fake = fakeContract({ turn_confirm: "none" }, { name: backend, now: () => T });
+    const made = await fake.call("terminal.create", { cwd: path, env: { DS_GEN: "g0" }, label: "builder" });
+    if (!made.ok) throw new Error("fake create");
+    s.upsert("members", { project: "fx", squad: "demo", wt }, { role: "builder", suffix: "off", agent: "claude", model: "opus", account: "acct-a", handle: made.terminal.id, gen: "g0", status: "running", observed_at: T, updated_at: T });
+    const orca = new FakeOrca();
+    const act = new LoopActuator({ orca, pick: picked, fulfillers: fulfillers.filter((f) => f.kinds), backends: () => ({ backend: fake, caps: fake.caps }) });
+    const loop = new Loop(s, { observers: [], reconcilers }, act, { projects: () => ["fx"] });
+    loop.boot(T);
+    const tick = async (at: number) => { await loop.tick(at); await act.drain(); };
+    const screen = (at: number, tail = WORKING) => {
+      s.upsert("observed_workers", { project: "fx", wt }, { state: "working", last_output_at: at - 1, tail, tail_at: at - 2, unread: 0, gone_at: null, suspect: 0, observed_at: at });
+      s.upsert("observed_terminals", { project: "fx", handle: made.terminal.id }, { wt, title: "demo/builder", tail, tail_at: at - 2,
+        doc: JSON.stringify({ identity: "claude", agent: true, gen: "g0", last_output_at: at - 1, unread: 0 }), gone_at: null, observed_at: at });
+    };
+    const file = (text: string, live: boolean, at = T) => {
+      const id = Number(s.request("chat", { text, via: "board", ...(live ? { live: true } : {}) }, { project: "fx", squad: "demo", member: wt }).row.id);
+      s.db.run("UPDATE requests SET created_at = ? WHERE id = ?", [at, id]);
+      return id;
+    };
+    const sent = () => fake.calls.filter((c) => c.op === "terminal.send").map((c) => (c.req as Row).text);
+    return { s, wt, orca, tick, screen, file, sent };
+  }
+
+  for (const backend of ["herdr", "tmux", "orca-lite"]) {
+    test(`a live chat to a working Claude member on ${backend} is typed, reads added to turn, then taken within seconds`, async () => {
+      const r = await offOrcaMember(backend);
+      r.screen(T);
+      const id = r.file("also check the docs", true);
+      await r.tick(T);
+      expect(r.sent()).toEqual([`${SAYS}also check the docs`]);
+      expect(r.orca.of("poke").length).toBe(0);
+      expect(result(r.s, id)).toMatchObject({ ok: true, state: "added to turn", live: true });
+      const f = join(r.s.root, "off.jsonl");
+      writeFileSync(f, JSON.stringify({ type: "attachment", attachment: { type: "queued_command", prompt: `${SAYS}also check the docs`, commandMode: "prompt" }, timestamp: iso(T + 1) }) + "\n");
+      r.s.upsert("observed_transcripts", { path: f }, { project: "fx", wt: r.wt, mtime: T + 1, observed_at: T + 1 });
+      r.screen(T + 3);
+      await r.tick(T + 3);
+      expect(delivery(r.s)).toEqual({ kind: "chat-live", state: "verified" });
+      expect(result(r.s, id)).toMatchObject({ state: "taken", live: true });
+    });
+  }
+
+  test("a menu or text at the prompt on a herdr member's screen still holds a live chat", async () => {
+    const r = await offOrcaMember("herdr");
+    r.screen(T, WORKING.replace(/^❯ *$/m, "❯ half typed"));
+    const id = r.file("later", true);
+    await r.tick(T);
+    expect(result(r.s, id)).toMatchObject({ state: "queued", why: "text at the prompt" });
+    r.screen(T + 2, "What do you want to do?\n  1. Stop and wait for limit to reset\n│ ❯ │\n");
+    await r.tick(T + 2);
+    expect(result(r.s, id).state).toBe("queued");
+    expect(result(r.s, id).why).toBe("a menu is open");
+    expect(r.sent()).toEqual([]);
+  });
+
+  test("a plain chat's delivery off Orca gets its first look after 1 s, another poke's keeps 30 s", async () => {
+    const r = await offOrcaMember("herdr");
+    for (const kind of ["chat", "chat-live", "poke"]) deliver(r.s, { project: "fx", squad: "demo", member: r.wt, kind, text: "x" }, T);
+    expect(r.s.db.query("SELECT kind, verify_at - at AS wait FROM deliveries ORDER BY id").all()).toEqual([{ kind: "chat", wait: 1 }, { kind: "chat-live", wait: 1 }, { kind: "poke", wait: 30 }]);
+  });
+
+  test("live_ok: a local Claude member on herdr, tmux or orca-lite has it, a Codex member has not", async () => {
+    for (const backend of ["herdr", "tmux", "orca-lite"]) {
+      const r = await offOrcaMember(backend);
+      expect([backend, (chatJson({ project: "fx", topic: "demo", wt: r.wt }, r.s.root) as any).live_ok]).toEqual([backend, true]);
+      r.s.db.run("UPDATE members SET agent = 'codex' WHERE project = 'fx' AND wt = ?", [r.wt]);
+      expect((chatJson({ project: "fx", topic: "demo", wt: r.wt }, r.s.root) as any).live_ok).toBe(false);
+    }
   });
 
   test("a live chat to the Studio waits like a plain one and says why", async () => {
