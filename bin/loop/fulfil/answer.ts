@@ -71,6 +71,20 @@ async function permission(a: Action, x: Parameters<Fulfiller["exec"]>[1], p: P, 
   return { done: true, result: k.digit };
 }
 
+// forged PR answer guard: an `answer` request is a row anyone on the host can file, so the loop acts on one
+// for its own PR question only when the question's newest row already records that same operator answer: the board
+// and MCP mark the row answered (operator-writes.ts answerCore) before they file the request with its `seq`. The
+// reason it does not, or null.
+function prAnswerProblem(q: Row, entry: Row, p: P): string | null {
+  if (p.id !== `pr-${entry.pr}`) return `question ${p.id} is not the loop's PR question pr-${entry.pr}`;
+  if (p.choices !== undefined) return "the loop's PR question is not a picker";
+  if (q.status !== "answered") return `question ${p.id} is ${String(q.status ?? "unknown")}, not answered`;
+  if (!operatorVia(q.answered_via)) return `question ${p.id} was answered via ${String(q.answered_via ?? "nothing")}, not the board or MCP`;
+  if (q.answer !== p.answer) return `question ${p.id} records another answer`;
+  if (typeof p.seq !== "number" || Number(q.seq) !== p.seq) return `the request's seq ${String(p.seq ?? "(none)")} is not the answered asking ${String(q.seq)}`;
+  return null;
+}
+
 const answer: Fulfiller = {
   name: "answer",
   scope: "host",
@@ -79,15 +93,26 @@ const answer: Fulfiller = {
   async exec(a, x) {
     const p = payloadOf<"answer">(a);
     const wt = a.member, ans = p.answer ?? "";
-    if (!wt || !p.id || !ans) return { failed: "an answer needs a member, a question id and the answer" };
-    const seat = x.act.seat(x.store, a.project, a.squad ?? null, `${a.subject}:${a.episode}`, wt, x.now);
     // The loop's own PR question: "Done" hands the PR back to the loop (no poke; the lifecycle
     // reconciler reads the PR again), "Send back" and free text go to the unit's Builder with the
     // operator's words (the Lead gets a one-line copy; a gone Builder's share goes to the Lead).
-    if (!Array.isArray(p.choices) && a.squad) {
+    // Read before any other check, so that a refused request ends `ok: false` and never reaches giveUp, which
+    // would reopen a question the operator really answered.
+    if (a.squad && p.id) {
       const q = x.store.db.query("SELECT * FROM questions WHERE project = ? AND squad = ? AND id = ? ORDER BY seq DESC LIMIT 1").get(a.project, a.squad, p.id) as Row | null;
       let entry: Row = {}; try { entry = JSON.parse(String(q?.doc ?? "{}")) as Row; } catch { /* not loop's */ }
-      if (entry.asker === "loop" && typeof entry.pr === "number") {
+      if (q && entry.asker === "loop" && typeof entry.pr === "number") {
+        const why = prAnswerProblem(q, entry, p);
+        if (why) {
+          const req = (a.payload as { request?: number } | undefined)?.request;
+          const by = req != null ? (x.store.get("requests", { id: req })?.requested_by ?? null) : null;
+          const error = `not acted on: ${why}`;
+          x.store.event("answer_refused", { project: a.project, squad: a.squad, payload: { id: p.id, by, why } });
+          finishRequest(x.store, a, { ok: false, error, why }, x.now);
+          return { done: true, result: error };
+        }
+        // The board files the request for the card's member; this branch needs it only to clear that card's note.
+        const seat = wt ? x.act.seat(x.store, a.project, a.squad ?? null, `${a.subject}:${a.episode}`, wt, x.now) : null;
         const prN = entry.pr as number, slug = String(entry.unit ?? "");
         const unit = slug ? x.store.get("units", { project: a.project, squad: a.squad, slug }) as Row | null
           : x.store.db.query("SELECT * FROM units WHERE project = ? AND squad = ? AND CAST(pr AS INTEGER) = ?").get(a.project, a.squad, prN) as Row | null;
@@ -109,7 +134,8 @@ const answer: Fulfiller = {
           && askedGates.split(",").includes(APPROVAL_GATE) && prNum(unit?.pr) === prN;
         const approve = ans.trim() === APPROVE && asked;
         const self = { topic: a.squad, slug };
-        if (approve && row && operatorVia(p.via)) releasePr(x.store, a.project, row, askedHead, "operator", String(p.via), x.now, self);
+        // `how` is the row's own `answered_via`: the request's fields are the part a role can write.
+        if (approve && row) releasePr(x.store, a.project, row, askedHead, "operator", String(q.answered_via), x.now, self);
         // Whether the approval gate still stands, as the lifecycle reads it, so its question key and this one cannot drift.
         const needs = !!row && approvalHolds(x.store, a.project, row, x.now, self).length > 0;
         // Either Done option ("Done — I cleared the gates", or "Done — I resolved the threads / cleared the
@@ -137,11 +163,13 @@ const answer: Fulfiller = {
           const seat3 = x.act.seat(x.store, a.project, a.squad ?? null, `${a.subject}:${a.episode}`, leadWt, x.now);
           await x.act.driver(seat3, lm.agent).poke(lm, `dev-studio loop: the operator sent PR #${prN} (${a.squad}/${slug}) back to its Builder: ${ans}`);
         }
-        if (cardFree(x.store, a, p.card_wt)) await seat.send("ping", [p.card_wt, ""]);
+        if (seat && cardFree(x.store, a, p.card_wt)) await seat.send("ping", [p.card_wt, ""]);
         finishRequest(x.store, a, { ok: true, delivered: r }, x.now);
         return { done: true, result: r };
       }
     }
+    if (!wt || !p.id || !ans) return { failed: "an answer needs a member, a question id and the answer" };
+    const seat = x.act.seat(x.store, a.project, a.squad ?? null, `${a.subject}:${a.episode}`, wt, x.now);
     if (!Array.isArray(p.choices)) {
       const m = memberAt(x.store, a, wt);
       const r = await x.act.driver(seat, m.agent).poke(m, message(p.id, ans));
