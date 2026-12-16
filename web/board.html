@@ -1202,7 +1202,7 @@ textarea.pf-in.start-text{line-height:1.45;resize:none;overflow-y:auto;max-heigh
 .chat-fold .chat-at{flex:none}
 .chat-fold .chat-at::before{content:"· "}
 .chat-fold .chat-ftime{flex:none;white-space:nowrap}
-.chat-team .chat-fkind{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}   /* a long receiver name gives way, so the time stays on the line */
+.chat-team .chat-fkind{flex:none;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}   /* the subject shortens first; a very long receiver stops at 60%, so the time stays on the line */
 .chat-fold:hover .chat-fkind,.chat-fold[aria-expanded=true] .chat-fkind{color:var(--fg)}
 .chat-fold:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .chat-fbody{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;font:13px/1.55 var(--sans);color:var(--fg);background:var(--panel2);border-radius:6px;padding:8px 10px}   /* prose to read, not code: the board's sans */
@@ -5105,7 +5105,7 @@ function TeamMail({ x, squad, hold, project }) {
   const id = "chat-mail-" + x.id, time = chatTime(x.at), body = String(x.body ?? "");
   const toggle = () => { if (!open) hold(); setOpen(!open); };
   const cut = x.cut && html`<span class="chat-cut">The board shows the first 4,000 characters; the receiver's Inbox has all of it.</span>`;
-  if (x.loop) return html`<div class="chat-turn in" data-mail=${x.id}><button type="button" class="chat-fold" aria-expanded=${open ? "true" : "false"} aria-controls=${id} onClick=${toggle}>${icon("mail")}<span class="chat-fkind">Loop message → ${mailWho(x.to, squad)}</span><span class="chat-peek">${x.subject}</span>${time && html`<span class="chat-ftime"> · ${time}</span>`}</button>
+  if (x.loop) return html`<div class="chat-turn in" data-mail=${x.id}><button type="button" class="chat-fold" aria-expanded=${open ? "true" : "false"} aria-controls=${id} onClick=${toggle}>${icon("mail")}<span class="chat-fkind">Loop → ${mailWho(x.to, squad)}</span><span class="chat-peek">${x.subject}</span>${time && html`<span class="chat-ftime"> · ${time}</span>`}</button>
     <div id=${id} class="chat-fbody" hidden=${!open}>${open ? body : null}${open && cut}</div></div>`;
   const state = x.state === "held" ? "waits until " + mailWho(x.to, squad) + " resumes" : x.state === "waiting" ? "no answer yet" : "";
   const read = x.read_at == null ? "Not read yet" : "Read " + chatTime(x.read_at);
