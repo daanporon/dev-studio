@@ -28,5 +28,18 @@ test("one warn for the project with a gone Studio, none for a live one or a test
   expect(out.length).toBe(1);
   expect(out[0]).toMatchObject({ check: "studio", status: "warn" });
   expect(out[0]!.detail).toContain("no Studio running for gone-proj since ");
-  expect(out[0]!.fix).toBe("press Start Studio on the board's Needs you card, or run `ds up gone-proj`");
+  expect(out[0]).toMatchObject({ project: "gone-proj", fix: "run `ds up gone-proj`" });
+});
+
+test("each studio line names its project, and its fix offers Start Studio only when the folder is there", () => {
+  const root = mkdtempSync(join(tmpdir(), "zzdoctorstudio-")); temps.push(root);
+  const store = open(root); stores.push(store);
+  const now = 1_700_000_000, there = `repo::${root}`;
+  store.upsert("projects", { label: "down-proj" }, { studio_wt: there, doc: "{}", observed_at: now });
+  store.upsert("projects", { label: "lost-proj" }, { studio_wt: `repo::${join(root, "nope")}`, doc: "{}", observed_at: now });
+  const out = studioChecks(store).sort((a, b) => (a.project! < b.project! ? -1 : 1));
+  expect(out.map((c) => [c.project, c.fix])).toEqual([
+    ["down-proj", "press Start Studio on the board (the header or Settings › Doctor), or run `ds up down-proj`"],
+    ["lost-proj", "run `ds up lost-proj`"],
+  ]);
 });
