@@ -388,6 +388,23 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   { name: "settings-mcp", strict: true, open: openSection("MCP") },
   // Import.
   { name: "settings-import", strict: true, open: openSection("Import") },
+  // A pasted export previewed: the plan as rows; on phone the source controls are 16px and 44px, and so is each row.
+  { name: "settings-import-plan", strict: true, open: async (p) => {
+    // Every POST is aborted by this script, so the preview answers from made-up rows.
+    await p.route("**/api/settings-import/preview", (r: any) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ rows: [
+      { file: "limits.conf", key: "limit_pct", action: "change", current: "80", value: "71", can_pick: true, pick: true },
+      { file: "limits.conf", key: "expected_checks", action: "add", current: null, value: "a-made-up-check-with-a-long-name,another-made-up-check-with-a-long-name", can_pick: true, pick: false, warn: "project-specific" },
+      { file: "limits.conf", key: "unknown_example_key", action: "skip", current: null, raw: "1", can_pick: false, pick: false, why: "unknown key" },
+    ] }) }));
+    if (!(await openSection("Import")(p))) return false;
+    await p.locator("#imp-text").fill("#== limits.conf\nlimit_pct=71\n");
+    if (!(await click(p, "#imp-preview"))) return false;
+    await p.locator(".imp-row").first().waitFor({ timeout: 5000 }).catch(() => {});
+    const small: string[] = await p.evaluate(() => innerWidth > 600 ? [] : [...document.querySelectorAll("#imp-from, #imp-file, #imp-text, .imp-row label")]
+      .filter((e) => e.getBoundingClientRect().height < 44 || (e.tagName !== "LABEL" && parseFloat(getComputedStyle(e).fontSize) < 16)).map((e) => e.id || "row"));
+    if (small.length) console.log("  settings-import-plan: under 44 px or 16 px: " + small.join(", "));
+    return !small.length && (await p.locator(".imp-row").count()) === 3;
+  } },
   // Danger zone.
   { name: "settings-danger", strict: true, open: openSection("Danger zone") },
   // ☰ on an open section: the drawer over the page; and the dim closes it again.
@@ -521,7 +538,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
     return (await click(p, ".afk-btn")) && (await p.locator("#afk .afk-hours .scope-warn").count()) === 1 && chipsFit(p, "#afk .afk-hours");
   } },
   { name: "afk-date", strict: true, open: async (p) => (await click(p, ".afk-btn")) && (await click(p, "#afk .afk-spans label", /date/)) },
-  { name: "remove-project", strict: true, open: async (p) => (await openSection("Danger zone")(p)) && (await click(p, "#settings button", /^Remove project…$/)) },
+  { name: "remove-project", strict: true, open: async (p) => (await openSection("Danger zone")(p)) && (await click(p, "#settings button", /^Remove .+…$/)) },
 ];
 
 // The keyboard stub: a visualViewport whose height __kb(h) sets (null = the window's) and announces with a resize, as iOS does.

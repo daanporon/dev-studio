@@ -168,8 +168,16 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 .units .u>.dot,.crew .m>.dot,.units .u>.acts{overflow:visible}
 .num{text-align:right;font-variant-numeric:tabular-nums} .dot{width:8px;height:8px;border-radius:50%;background:var(--dim)}
 .dot.bad{background:var(--red)} .dot.warnd{background:var(--amber)} .dot.done{background:var(--green)} .dot.working,.dot.waiting,.dot.built,.dot.building,.dot.testing,.dot.babysitting{background:var(--blue)} .dot.ready{background:var(--fg)} .dot.gone{background:var(--red)} .dot.fixing,.dot.noPR{background:var(--amber)} .dot.merged{background:var(--purple)} .dot.cancelled,.dot.held{background:var(--dim)} .dot.redPR{background:var(--amber)} .dot.merge-ready{background:var(--green)}
-.imp-src{display:flex;flex-direction:column;gap:8px;align-items:flex-start;margin-bottom:12px} .imp-src textarea{width:100%;font:12px var(--mono)} .imp-tab{width:100%;border-collapse:collapse;font:12px var(--mono)} .imp-tab th,.imp-tab td{text-align:left;padding:3px 6px;border-bottom:1px solid var(--line);vertical-align:top;word-break:break-word} .imp-row.dim{color:var(--mut);opacity:.7} .imp-go{margin-top:10px} .set-note.err{color:var(--red,#e5534b)}
-.set-box{overflow:auto} .danger-act h3{margin:0 0 6px;font-size:13px} .set-body{padding:12px 16px 16px;overflow:auto} .set-note{font-size:12px;color:var(--mut);margin:0 0 10px}
+.imp-src{display:flex;flex-direction:column;align-items:flex-start;gap:14px;margin-bottom:14px}
+.imp-field{display:flex;flex-direction:column;align-items:flex-start;gap:4px;width:100%;font-size:13px;font-weight:600}
+.imp-field :is(select,textarea,input[type=file]){box-sizing:border-box;width:100%;max-width:28em;font:inherit;font-weight:400;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+.imp-field textarea{max-width:100%;font:12px var(--mono);resize:vertical} .imp-field input::file-selector-button{margin-right:10px;padding:3px 9px;font:inherit;font-size:12px;color:var(--fg);background:var(--panel2);border:1px solid var(--line);border-radius:6px;cursor:pointer}
+.imp-plan{list-style:none;margin:0;padding:0} .imp-row{border-top:1px solid var(--line)} .imp-row label{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 10px;align-items:start;min-height:44px;box-sizing:border-box;padding:10px 0;cursor:pointer;overflow-wrap:anywhere}
+.imp-row input{grid-row:span 3;margin:3px 0 0} .imp-row.dim label{cursor:default} .imp-row.dim{color:var(--mut);opacity:.7}
+.imp-what{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px} .imp-key{font:600 13px var(--mono)} .imp-file,.imp-act{font-size:11.5px;color:var(--mut)} .imp-val{font:12px var(--mono)} .imp-why{font-size:12px;color:var(--mut)} .imp-go{margin-top:10px}
+@media (max-width:600px){.imp-field :is(select,textarea,input[type=file]){min-height:44px}}
+.set-note.err{color:var(--red,#e5534b)}
+.set-box{overflow:auto} .danger-act h3{margin:0 0 6px;font-size:13px} .danger-act .set-note{max-width:70ch} .danger-act .rm-project{white-space:normal;overflow-wrap:anywhere;text-align:left} .set-body{padding:12px 16px 16px;overflow:auto} .set-note{font-size:12px;color:var(--mut);margin:0 0 10px}
 .set-search{display:flex;gap:6px} .set-search input{flex:1;min-width:0;background:var(--bg);color:inherit;border:1px solid var(--line);border-radius:6px;padding:6px 10px;font:inherit} .set-search input:disabled{opacity:.5} .set-search input::-webkit-search-cancel-button{display:none}
 .set-count{font-size:12px;color:var(--mut)} .set-nav .set-search{margin:4px 0 0} .set-nav .set-search input{padding:6px 8px}
 .set-edit{flex:none;width:7px;height:7px;border-radius:50%;margin-left:auto;background:var(--amber)} .set-edit.bad{background:var(--red)}
@@ -6200,8 +6208,8 @@ function GroupPane({ L, group, rows, onHost, counts, dot, project, notify, backe
 // Settings → Danger zone: one section per project action.
 function DangerPane({ project, canRemove, removing, onRemove }) {
   return html`<${PaneHead} scope=${scopeProject(project)} /><section class="danger-act"><h3>Remove project</h3>
-    ${canRemove ? html`<p class="set-note">Stops ${project} and archives it under <code>state/.removed/</code> (<code>docs/USAGE.md</code>, "Remove a project").</p>
-      <div><button class="btn red rm-project" disabled=${removing} onClick=${onRemove}>Remove project…</button></div>`
+    ${canRemove ? html`<p class="set-note">Stops <b>${project}</b> and archives it under <code>state/.removed/</code> (<code>docs/USAGE.md</code>, "Remove a project").</p>
+      <div><button class="btn red rm-project" disabled=${removing} onClick=${onRemove}>Remove ${project}…</button></div>`
       : html`<p class="set-note">Remove project is not available on this board.</p>`}</section>`;
 }
 
@@ -6366,13 +6374,13 @@ function McpPane({ toast }) {
 }
 
 // Import in Settings: a source (a file, pasted export text, or another project on this host) -> the plan
-// (POST api/settings-import/preview) as a table with a tick box per row -> Apply files one `settings-import`
+// (POST api/settings-import/preview) as a list with a tick box per row -> Apply files one `settings-import`
 // request with the ticked rows. A row that can't be ticked (unknown key, refused value, shell only, or
 // already the same) is greyed with its reason; a project-specific one is unticked but can be ticked.
 function importRowKey(r) { return r.file + "\u0000" + r.key; }
 function importPicks(rows, pick) { return rows.filter((r) => pick[importRowKey(r)]).map((r) => ({ file: r.file, key: r.key, expect: r.current })); }
 function importWhy(r) { return r.action === "skip" ? (r.why || "skipped") : r.action === "same" ? "same as now" : r.warn || ""; }
-function ImportPane({ project, toast, onBack, onApplied }) {
+function ImportPane({ project, toast, onApplied }) {
   const [others, setOthers] = useState([]);
   const [from, setFrom] = useState("");
   const [text, setText] = useState("");
@@ -6412,24 +6420,24 @@ function ImportPane({ project, toast, onBack, onApplied }) {
     setBusy(false);
   };
   const ticked = plan ? importPicks(plan, pick).length : 0;
-  return html`<${PaneHead} scope=${scopeProject(project)} /><div class="imp" role="region" aria-label="Import settings">
-    <div class="set-note"><button class="btn sm" onClick=${onBack}>← Settings</button> Copy settings into <b>${project}</b>. Nothing is written until you press Apply; project-specific rows start unticked.</div>
+  const change = (r) => r.action === "same" ? (r.current ?? "—") : (r.current ?? "—") + " → " + (r.action === "skip" ? (r.value ?? r.raw ?? "—") : (r.value ?? "(removed)"));
+  return html`<${PaneHead} scope=${scopeProject(project)} intro=${html`Copy settings into <b>${project}</b>. Nothing is written until you press Apply; project-specific rows start unticked.`} /><div class="imp" role="region" aria-label="Import settings">
     <div class="imp-src">
-      <label>From another project <select id="imp-from" value=${from} onChange=${(e) => { setFrom(e.target.value); setText(""); setName(""); setPlan(null); setRes(null); }}>
-        <option value="">—</option>${others.map((o) => html`<option key=${o} value=${o}>${o}</option>`)}</select></label>
-      <label>or a file <input type="file" id="imp-file" onChange=${chooseFile} /></label>
-      <textarea id="imp-text" rows="4" placeholder="or paste an export here" value=${text} onInput=${(e) => { setText(e.target.value); setFrom(""); setPlan(null); setRes(null); }}></textarea>
+      <label class="imp-field">From another project <select id="imp-from" value=${from} onChange=${(e) => { setFrom(e.target.value); setText(""); setName(""); setPlan(null); setRes(null); }}>
+        <option value="">Choose a project</option>${others.map((o) => html`<option key=${o} value=${o}>${o}</option>`)}</select></label>
+      <label class="imp-field">Or from a file <input type="file" id="imp-file" onChange=${chooseFile} /></label>
+      <label class="imp-field">Or from pasted text <textarea id="imp-text" rows="4" placeholder="Paste an export here" value=${text} onInput=${(e) => { setText(e.target.value); setFrom(""); setPlan(null); setRes(null); }}></textarea></label>
       <button class="btn sm" id="imp-preview" disabled=${busy || (!from && !text.trim())} onClick=${preview}>Preview</button>
     </div>
     ${err && html`<div class="set-note err" role="alert">${err}</div>`}
     ${plan && html`<div>
-      ${plan.length === 0 ? html`<div class="set-note">The source has no settings.</div>` : html`<table class="imp-tab"><thead><tr><th></th><th>action</th><th>file</th><th>key</th><th>now → new</th><th>why</th></tr></thead><tbody>
-        ${plan.map((r) => html`<tr key=${importRowKey(r)} class=${"imp-row " + r.action + (r.can_pick ? "" : " dim")} data-key=${r.key}>
-          <td><input type="checkbox" aria-label=${"import " + r.key} checked=${!!pick[importRowKey(r)]} disabled=${!r.can_pick || busy} onChange=${(e) => setPick({ ...pick, [importRowKey(r)]: e.target.checked })} /></td>
-          <td>${r.action}</td><td>${r.file}</td><td>${r.key}</td>
-          <td>${r.action === "same" ? (r.current == null ? "—" : r.current) : r.action === "skip" ? (r.current == null ? "—" : r.current) + " → " + (r.value ?? r.raw ?? "—") : (r.current == null ? "—" : r.current) + " → " + (r.value == null ? "(removed)" : r.value)}</td>
-          <td class="imp-why">${importWhy(r)}</td></tr>`)}</tbody></table>`}
-      <div class="imp-go"><button class="btn sm" id="imp-apply" disabled=${busy || !ticked} onClick=${apply}>Apply ${ticked} row${ticked === 1 ? "" : "s"}</button></div>
+      ${plan.length === 0 ? html`<${PaneEmpty} what="The source has no settings." how="Pick another source above." />` : html`<ul class="imp-plan">
+        ${plan.map((r) => html`<li key=${importRowKey(r)} class=${"imp-row " + r.action + (r.can_pick ? "" : " dim")} data-key=${r.key}><label>
+          <input type="checkbox" aria-label=${"import " + r.key} checked=${!!pick[importRowKey(r)]} disabled=${!r.can_pick || busy} onChange=${(e) => setPick({ ...pick, [importRowKey(r)]: e.target.checked })} />
+          <span class="imp-what"><span class="imp-key">${r.key}</span><span class="imp-act">${r.action}</span><span class="imp-file">${r.file}</span></span>
+          <span class="imp-val">${change(r)}</span>${importWhy(r) && html`<span class="imp-why">${importWhy(r)}</span>`}
+        </label></li>`)}</ul>`}
+      <div class="imp-go"><button class="btn sm pri" id="imp-apply" disabled=${busy || !ticked} onClick=${apply}>Apply ${ticked} row${ticked === 1 ? "" : "s"}</button></div>
     </div>`}
     ${res && html`<div class="set-note imp-res" role="status">${res.pending ? "Filed; the loop applies it on its next tick." : "Written " + (res.written || []).length + " · skipped " + (res.skipped || []).length + " · stale " + (res.stale || []).length + " (changed since the preview; preview again)."}
       ${[...(res.skipped || []), ...(res.stale || [])].map((x) => html`<div key=${x.file + x.key}>${x.key}: ${x.why || "changed since the preview"}</div>`)}</div>`}
