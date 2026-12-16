@@ -984,7 +984,9 @@ The drawer's top row has its own **✕**, which leaves Settings in one tap.
 **Save**; one Save writes the edits of every page. Edits stay while you look at another section, and a dot marks the
 menu entries that have them (red for a refused value, which also keeps its message and is linked from the bar).
 Leaving Settings with unsaved edits asks first, and so does reloading or closing the tab. **Roles** and **Skills** each have their
-own Save; their unsaved edits also ask before you switch to another section.
+own Save, in a bar of the same kind that shows only once you change something; their unsaved edits also ask before you switch
+to another section. **General** lists every category with how many settings it has and how many are overridden or unsaved,
+and says **error** when a value was refused.
 A value put back to what is saved no longer counts as an edit.
 
 **Rows.** Every setting is one row: its name, its key under it and what it does on the left, and on the right the
