@@ -1332,7 +1332,7 @@ squad's `crew-chat.md`, so its Lead sees it on its next tick. The panel reads
 `GET /api/chat` every 3 s while open; `board.json` carries no turns.
 A member's restart or new session shows as a "new session" line; earlier messages stay.
 
-**Mail between agents: the Team tab.** A squad's chat has a last tab after its members, **Team**, with the mail the agents
+**Mail between agents: the Team tab.** A squad's chat has a tab in front of its members, **Team**, with the mail the agents
 wrote to each other and to or from other squads: every mail once, the newest 100, oldest first. Each is a bubble with the
 sender's robot and `Lead → Thinker`, the time, the subject and two lines of the body; a click on the top opens the whole mail
 (up to 4,000 characters; the receiver's Inbox has the rest). One tick means the mail is not read yet and two that it is (point

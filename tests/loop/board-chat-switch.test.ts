@@ -47,7 +47,7 @@ async function open(opts: { phone?: boolean; crew?: any[]; fixtures?: Record<str
   return { r, w, doc, click, wait, until, urls: r.urls, setWide: (v: boolean) => { wide = v; for (const f of listeners) f({ matches: !wide }); },
     close: () => w.happyDOM.close() };
 }
-const tabsOf = (doc: any) => [...doc.querySelectorAll('.chat-tabs [role="tab"]:not(#chat-tab-team)')];   // the members' tabs; Team comes after them
+const tabsOf = (doc: any) => [...doc.querySelectorAll('.chat-tabs [role="tab"]:not(#chat-tab-team)')];   // the members' tabs; Team comes before them
 const title = (doc: any) => doc.querySelector(".chat-modal .mhd").textContent;
 
 test("a computer shows one tab per member in order, no mail badge where mail is waiting, and the shown tab selected", async () => {

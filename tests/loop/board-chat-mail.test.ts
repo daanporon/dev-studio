@@ -195,14 +195,15 @@ const page = (name: string, mail: any[], f: (t: Awaited<ReturnType<typeof openCh
 }, 20_000);
 
 describe("the chat's Team tab", () => {
-  page("it is the last tab; open, the message box and the member's log are gone and the header says Team; a member's tab brings the chat and its draft back", [m(1, now - 50)], async (t) => {
+  page("it is the first tab, before the members; open, the message box and the member's log are gone and the header says Team; a member's tab brings the chat and its draft back", [m(1, now - 50)], async (t) => {
+    expect([...t.doc.querySelectorAll(".chat-tabs [role=tab]")][0].id).toBe("chat-tab-team");
     const box = t.doc.querySelector(".chat-modal textarea") as any;
     box.value = "half a sentence";
     box.dispatchEvent(new t.w.Event("input", { bubbles: true }));
     await t.wait(400);
     const tabs = [...t.doc.querySelectorAll('.chat-tabs [role="tab"]')] as any[];
     expect(tabs.length).toBe(3);
-    expect(tabs.at(-1).id).toBe("chat-tab-team");
+    expect(tabs[0].id).toBe("chat-tab-team");
     await t.openTeam();
     expect([t.tab().getAttribute("aria-selected"), t.doc.querySelectorAll('.chat-tabs [aria-selected="true"]').length]).toEqual(["true", 1]);
     expect([t.doc.querySelectorAll(".chat-modal textarea").length, t.doc.querySelectorAll(".chat-modal .chat-dock").length, t.doc.querySelectorAll('.chat-log[role="log"]').length]).toEqual([0, 0, 0]);
@@ -227,9 +228,9 @@ describe("the chat's Team tab", () => {
     const chat = t.routes["api/chat"];
     t.routes["api/chat"] = { ...chat, crew: [crew[1]] };
     await t.until(() => tabs().filter((e) => e.getAttribute("title") === "lead").length === 0);
-    expect(tabs().map((e) => [e.getAttribute("title"), e.getAttribute("aria-selected")])).toEqual([["builder-u6", "false"], ["Mail between the agents", "true"]]);
+    expect(tabs().map((e) => [e.getAttribute("title"), e.getAttribute("aria-selected")])).toEqual([["Mail between the agents", "true"], ["builder-u6", "false"]]);
     expect(t.doc.querySelectorAll(".chat-team").length).toBe(1);
-    await t.click(tabs()[0]);
+    await t.click(tabs()[1]);
     await t.until(() => box());
     expect([tabs().length, t.doc.querySelectorAll(".chat-team").length, box().value]).toEqual([0, 0, "half a sentence"]);
     t.routes["api/chat"] = chat;
@@ -239,7 +240,7 @@ describe("the chat's Team tab", () => {
 
   page("the arrow keys reach it", [], async (t) => {
     const tabs = [...t.doc.querySelectorAll('.chat-tabs [role="tab"]')] as any[];
-    tabs[0].dispatchEvent(new t.w.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
+    tabs.at(-1).dispatchEvent(new t.w.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
     expect(t.doc.activeElement === t.tab()).toBe(true);
   });
 
@@ -250,7 +251,7 @@ describe("the chat's Team tab", () => {
     await t.openTeam();
     await t.until(() => asked() >= 3);
     expect(t.r.urls.find((u) => u.includes("api/team"))).toBe("api/team?project=fixture&topic=sq");
-    await t.click(t.doc.querySelector('.chat-tabs [role="tab"]'));
+    await t.click(t.doc.querySelectorAll('.chat-tabs [role="tab"]')[1]);
     await t.wait(250);
     const n = asked();
     await t.wait(700);
