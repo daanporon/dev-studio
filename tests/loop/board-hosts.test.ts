@@ -105,6 +105,23 @@ test("a side's hello carries only the host keys its environment sets", () => {
   expect(hostEnv()).toEqual({ seats: "4" });
 });
 
+test("a host behind on its link version or tables keeps main's commit on its card", async () => {
+  const f = setup();
+  f.side("box-a", 2);
+  const rows = () => {
+    const d = f.rows();
+    for (const h of d.hosts) if (h.name === "box-a") Object.assign(h, { behind: "its link version or tables differ from main's", commit: "111111111111", main_commit: "222222222222" });
+    return d;
+  };
+  const p = await page(f.board(), rows, limitsJson("p", f.root));
+  try {
+    await p.click(() => [...p.doc.querySelectorAll("button")].find((b: any) => b.textContent.includes("Settings")));
+    await p.click(() => p.button("Hosts"));
+    const commit = await until(() => p.doc.querySelector('[data-host="box-a"] [data-fact="Commit"] dd')) as any;
+    expect(commit.textContent).toBe("111111111111 (main 222222222222)");
+  } finally { await p.w.happyDOM.close(); }
+});
+
 test("a member off main carries a host chip; one on main none", async () => {
   const f = setup();
   f.side("box-a", 2);
@@ -151,8 +168,24 @@ test("Settings → Hosts: rows; a row's Settings opens its keys in the Host tabs
     const row = await until(() => p.doc.querySelector('[data-host="box-a"]')) as any;
     await until(() => p.doc.querySelectorAll("[data-host]").length === 2);
     expect([...p.doc.querySelectorAll("[data-host]")].map((e: any) => e.getAttribute("data-host"))).toEqual(["local", "box-a"]);
-    for (const t of ["online", "seats 0 used, 3 free of 3", "load 1 (13% of 8 cores)", "last seen", "brake on"]) expect(row.textContent).toContain(t);
-    if (codeRev()) expect(row.textContent).toContain("behind");
+    const card = (name: string) => p.doc.querySelector(`[data-host="${name}"]`) as any;
+    const fact = (name: string, label: string) => card(name).querySelector(`.host-facts [data-fact="${label}"]`);
+    const value = (name: string, label: string) => { const f = fact(name, label); expect(f).not.toBeNull(); expect(f.querySelector("dt").textContent).toBe(label); return f.querySelector("dd").textContent; };
+    expect(row.querySelector(".host-head .host-name").textContent).toBe("box-a");
+    expect(row.querySelector(".host-state").textContent).toBe("online");
+    if (codeRev()) expect([...row.querySelectorAll(".host-head .host-state")].map((e: any) => e.textContent)).toContain("behind");
+    expect(value("box-a", "Commit")).toContain("000000000000");
+    if (codeRev()) expect(value("box-a", "Commit")).not.toContain("(main");
+    expect(value("box-a", "Seats")).toBe("0 used, 3 free of 3");
+    expect(value("box-a", "Load")).toBe("1 (13% of 8 cores)");
+    expect(value("box-a", "Last seen")).toEndWith("ago");
+    expect(value("box-a", "Brake")).toBe("on");
+    expect(value("box-a", "Logins")).toBe("not scanned yet");
+    expect(value("local", "Logins")).toBe("see Accounts");
+    expect(fact("local", "Last seen")).toBeNull();
+    // Actions sit in the card's action row.
+    expect([...row.querySelectorAll(".host-acts button")].map((b: any) => b.textContent)).toEqual(["Settings", "Drain", "Remove"]);
+    expect([...card("local").querySelectorAll(".host-acts button")].map((b: any) => b.textContent)).toEqual(["Settings"]);
     expect(p.doc.querySelector(".join-cmd")!.textContent).toBe("ds join main.example.test:7790");
     expect(p.doc.querySelector('[data-host="local"] .host-remove')).toBeNull();
 
@@ -163,6 +196,10 @@ test("Settings → Hosts: rows; a row's Settings opens its keys in the Host tabs
     await until(() => line("seats")?.textContent.includes("override"));
     expect(p.doc.querySelector("#settings .scope-host").value).toBe("box-a");
     expect(line("machine_mem_warn_pct")).toBeNull();
+    // The reach is said once, above the first key.
+    const warns = p.doc.querySelectorAll("#settings .scope-warn");
+    expect(warns).toHaveLength(1);
+    expect(warns[0].compareDocumentPosition(p.doc.querySelector("#settings .host-group [data-key]")) & p.w.Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const open = async (slug: string, key: string) => { p.w.location.hash = "#settings/host-" + slug; await until(() => line(key)); };
     await open("board", "machine_mem_warn_pct");
     // A default host key reads as a setting row with no status line, as a project row does.
@@ -181,6 +218,7 @@ test("Settings → Hosts: rows; a row's Settings opens its keys in the Host tabs
     Object.getOwnPropertyDescriptor(p.w.HTMLInputElement.prototype, "value")!.set!.call(input, "6");
     input.dispatchEvent(new p.w.Event("input", { bubbles: true }));
     await p.tick();
+    expect((await until(() => line("seats").querySelector(".host-save")) as any).textContent).toBe("Save on box-a");
     await p.click(() => line("seats").querySelector(".host-save"));
     await p.click(() => line("seats").querySelector(".host-reset"));
     p.w.confirm = () => true;
