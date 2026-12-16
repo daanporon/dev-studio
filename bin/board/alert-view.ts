@@ -1,5 +1,5 @@
-// alert-view.ts — a system alert's text in the parts the board shows: `lead` (the one line in sight), `items` (one per
-// line, under Details) and `rest` (what else goes under Details). Pure; the loop's texts stay as they are.
+// alert-view.ts — a system alert's text as the board shows it: a lead line, then items and the rest under Details.
+// `lead` is the one line in sight, `items` go one per line, `rest` is what else is folded. Pure; loop texts stay.
 export type AlertView = { lead: string; items: string[]; rest: string };
 
 const ADVICE = " What to do: ";
