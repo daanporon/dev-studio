@@ -993,8 +993,11 @@ and **Reset** (back to the default). A setting with a large control, such as wor
 switch, takes the row's whole width. On a phone the field goes under the text.
 
 **Search.** The box in the menu (in the page header on a window narrower than 900px; `/` focuses it) finds General
-settings from every group by key, meaning, group, value or env var name, and sections by name. You can edit and save
-the rows it shows. Esc or ✕ clears it.
+settings from every group by title (`max_builders` is "Max builders"), key, meaning, group, value or env var name, and
+sections by name. Results keep the sub-headings that split the long categories (Context & compaction, Accounts & model
+picking, Agents & nudges, Board & machine) on their own pages. You can edit and save this project's rows there. Host
+settings come last, under "Host (every project)", read-only with a link to the Host tab that edits them. Esc or ✕
+clears it.
 
 | Tab | What you do there |
 |---|---|
