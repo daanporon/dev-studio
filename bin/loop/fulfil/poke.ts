@@ -44,10 +44,12 @@ const verifyTries = () => envInt("DS_LOOP_VERIFY_TRIES", 2);
 export const CHAT_TAKE_S = 60;
 // U20b: a send that is only `accepted` on a backend off Orca (tmux, herdr: no `turn_started`) gets this long
 // to be taken before it is resent; the contract observer reads the member `working` a few seconds later.
-// Orca's sends keep their 1 s.
+// Orca's sends keep their 1 s, and so does a board chat on any backend: it is never resent, and memberReady holds
+// the operator's next live chat until this one is proven taken.
 const takeS = () => envInt("DS_LOOP_DELIVERY_TAKE_S", 30);
-function verifyAfter(store: Store, project: string, member: string, at: number): number {
-  return at + (offOrca(store, project).wts.has(member) ? takeS() : 1);
+function verifyAfter(store: Store, project: string, member: string, at: number, kind: string): number {
+  const chat = kind === "chat" || kind === "chat-live";
+  return at + (!chat && offOrca(store, project).wts.has(member) ? takeS() : 1);
 }
 type P = ActionPayload<"poke">;
 
@@ -78,7 +80,7 @@ function stillInTurn(store: Store, d: Row): boolean {
 
 export function deliver(store: Store, d: { project: string; squad: string | null; member: string; kind: string; text: string; request?: number | null }, at: number): number {
   const r = store.db.run("INSERT INTO deliveries (project, squad, member, kind, text, request, tries, state, at, verify_at) VALUES (?, ?, ?, ?, ?, ?, 1, 'accepted', ?, ?)",
-    [d.project, d.squad, d.member, d.kind, d.text, d.request ?? null, at, verifyAfter(store, d.project, d.member, at)]);
+    [d.project, d.squad, d.member, d.kind, d.text, d.request ?? null, at, verifyAfter(store, d.project, d.member, at, d.kind)]);
   return Number(r.lastInsertRowid);
 }
 
@@ -203,7 +205,7 @@ const poke: Fulfiller = {
     if (r === "failed") { clearSending(store, sending); return { retry: `poke ${wt}: not sent${drv.pokeError ? `: ${drv.pokeError}` : ""}` }; }
     if (p.delivery != null) {
       const d = store.get("deliveries", { id: p.delivery })!;
-      setDelivery(store, p.delivery, r === "started" ? { state: "verified", tries: Number(d.tries) + 1, at, settled_at: at } : { tries: Number(d.tries) + 1, at, verify_at: verifyAfter(store, a.project, wt, at) }, "delivery_sent", d);
+      setDelivery(store, p.delivery, r === "started" ? { state: "verified", tries: Number(d.tries) + 1, at, settled_at: at } : { tries: Number(d.tries) + 1, at, verify_at: verifyAfter(store, a.project, wt, at, String(d.kind)) }, "delivery_sent", d);
       return { done: true, result: r };
     }
     // U45: a message wake that went out (started or accepted) delivered its rows.

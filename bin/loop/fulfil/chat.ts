@@ -44,8 +44,9 @@
 // chat, or a `chat-live` control on a waiting one) goes into a working Claude member's running turn, as text typed
 // into Claude Code while it works: Claude reads it between two of its steps. memberReady's `live` lets the member's
 // working, output, transcript and unread mail through, but not a menu, a dialog, a draft or a stale screen (it keeps
-// trying each tick, and goes at the turn's end at the latest). Only a Claude member on Orca: a Codex or Muse
-// member, the Studio or a member on tmux or herdr waits for the turn as a plain chat, and its why says so. A live
+// trying each tick, and goes at the turn's end at the latest). Only a Claude member on this host, on any backend
+// (chat/live.ts): a Codex or Muse member, the Studio or a member on a side host waits for the turn as a plain chat,
+// and its why says so. A live
 // chat also skips the quiet window, as Send now does. Its earlier open chats are flagged live at the next run(),
 // so they go first in the same line, oldest first (a live chat never jumps them). Typed while the member worked,
 // its result is `added to turn` with a `chat-live` delivery, whatever the poke answered (a turn that ended just
@@ -69,7 +70,7 @@ import { CHAT_FILES_MAX, FILES_MARK, IMAGES_MARK, chatFileKind, chatFilePath } f
 import { redact } from "../chat/redact.ts";
 import { CHAT_MAX, chatProblem } from "../chat/limits.ts";
 import { classify } from "../io/refusals.ts";
-import { offOrca } from "../squad/backend.ts";
+import { liveRefusal } from "../chat/live.ts";
 
 export { CHAT_MAX };
 // A chat is a message the operator watches, so a failed send is not left to the background retry clock (retryGap).
@@ -267,10 +268,9 @@ const chat: Fulfiller = {
     }
     // Screen noise alone never holds a chat to a Claude member (memberReady's screenNoise); other agents keep the quiet window.
     // Send now (U4): the operator asked to skip the quiet windows only; the screen read, the prompt, picker and earlier-request checks stay.
-    // Add to turn: only a Claude member on Orca; anyone else waits as for a plain chat, and the why says so.
-    const offLive = row.live !== true ? null : studio ? "add to turn does not reach the Studio"
-      : (m!.agent || "claude") !== "claude" ? `add to turn reaches only a Claude member, not ${m!.agent}`
-      : offOrca(store, a.project).wts.has(wt) ? "add to turn reaches only a member on Orca" : null;
+    // Add to turn: only a Claude member on this host (chat/live.ts); anyone else waits as for a plain chat, and the why says so.
+    const offLive = row.live !== true ? null
+      : liveRefusal(a.squad ?? null, m?.agent, (store.db.query("SELECT host FROM members WHERE project = ? AND wt = ? ORDER BY id DESC").get(a.project, wt) as Row | null)?.host);
     const live = row.live === true && offLive == null;
     const quietS = row.now === true || live ? 0 : limitInt(store, a.project, "chat_quiet_s", 10);
     const ready = studio ? studioReady(store, a.project, now, quietS, id, "ignore", true)

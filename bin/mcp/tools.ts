@@ -107,7 +107,7 @@ export const TOOLS: Tool[] = [
     inputSchema: obj({
       project: PROJECT, squad: str("the squad's topic, or _studio for the Studio"),
       role: str("studio (with squad _studio), lead or thinker", { enum: ["studio", "lead", "thinker"] }), text: str("the operator's message"),
-      live: { type: "boolean", description: "true: add it to the agent's running turn (a Claude Lead or Thinker on Orca reads it between two steps); "
+      live: { type: "boolean", description: "true: add it to the agent's running turn (a Claude Lead or Thinker on this host reads it between two steps); "
         + "otherwise, and for the Studio, it waits until the agent's turn ends" },
     }, ["project", "squad", "role", "text"]),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },

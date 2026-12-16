@@ -1273,12 +1273,14 @@ is back, and a message goes in once the member is up. A queued chat shows **Canc
 puts its text back). While the member you chat with sits at a usage limit, a bar above the box reads `Usage limit · resets 19:20 (in 2 h 37 m) · messages wait until then` with a **Restart** button; Send stays on, and a chat sent then stays queued (`waiting for the usage limit (resets 19:20)`) and is typed once the limit ends. The side panel and `ds board` name the account by its label and the window (5-hour or weekly), with the same reset. Chats waiting for one member are typed together, as one message, once it is free (a blank line
 between them, up to 2000 characters and 4 files; what does not fit, or was written after an answer or other loop
 message still waiting for the member, goes next), and show as one bubble. **Send now** sits on the member's newest
-waiting chat; with more than one waiting it reads **Send all now** and takes them all. For a Claude member on Orca it
-puts them into the running turn, which the agent reads between two steps and is not stopped (an idle member gets them
-at once). A chat added that way reads `added to turn`, then `taken` once the agent's transcript shows it (or
-`not taken`); one the loop could not type yet reads `not typed yet: <why> · goes in as soon as it can`. The Studio, a
-Codex or Muse member and one off Orca or on a side host cannot take a message mid-turn: their chat reads
-`sends when the turn ends`, and **Send now** shows only once they stop working, to skip the wait after the turn. To
+waiting chat; with more than one waiting it reads **Send all now** and takes them all. For a Claude member on this host,
+whatever its backend (Orca, orca-lite, tmux or herdr), it puts them into the running turn, which the agent reads between
+two steps and is not stopped (an idle member gets them at once). A chat added that way reads `added to turn`, then
+`taken` once the agent's transcript shows it (or `not taken`); one the loop could not type yet reads
+`not typed yet: <why> · goes in as soon as it can`. The Studio, a Codex or Muse member and one on a side host cannot take
+a message mid-turn: their chat reads `sends when the turn ends`, the newest waiting one adds
+`This agent can't take messages mid-turn. Stop sends it sooner.`, and **Send now** shows only once they stop working, to
+skip the wait after the turn. To
 send something new into a running turn, press Send, then Send now. **■** stops the turn. A send that fails turns
 red, says why and when it is tried again (about every 30 seconds); **Send now** tries it at once. One still failing
 `chat_queue_min` (30 minutes) after its first failure is marked failed with the reason, and your later chats go on
