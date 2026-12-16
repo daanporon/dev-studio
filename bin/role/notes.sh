@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # notes.sh — per-project, per-role notes: tips a later role on the same project should know.
 #
-#   notes.sh <project> <role> [print]            print the notes (or "no notes yet")
+#   notes.sh <project> <role> [print]            print the notes (or "no notes yet"); long ones: part 1
+#   notes.sh <project> <role> print --part <n>   one part, each under 4,000 bytes
 #   notes.sh <project> <role> add "<note>" "<why>"
 #   notes.sh <project> <role> drop "<fragment>"  remove the ONE note containing the fixed string
 #   notes.sh <project> <role> path
