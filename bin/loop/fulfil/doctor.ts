@@ -16,7 +16,7 @@ import { doctorOn, type DoctorAnswer, type JobOpts } from "../../link/host-jobs.
 import { readSideStatus } from "../../link/side.ts";
 import { hostLink } from "../squad/host-reach.ts";
 import { isTestProject } from "../settings/projects.ts";
-import { studioView, pickHandle, STUDIO_SQUAD } from "../squad/studio.ts";
+import { studioFolderThere, studioView, pickHandle, STUDIO_SQUAD } from "../squad/studio.ts";
 
 type Block = { host: string; checks: Check[] };
 const line = (check: string, status: Check["status"], detail: string, fix: string): Check => ({ check, status, detail, fix });
@@ -32,7 +32,10 @@ export function studioChecks(store: Store): Check[] {
     if (v && pickHandle(v)) return [];
     const ev = store.db.query("SELECT MAX(at) AS at FROM events WHERE kind = 'studio_released' AND project = ? AND squad = ?").get(label, STUDIO_SQUAD) as { at: number | null } | null;
     const since = ev?.at ?? (v?.member?.updated_at as number | null | undefined) ?? null;
-    return [line("studio", "warn", `no Studio running for ${label} since ${when(since ? Number(since) : null)}`, `press Start Studio on the board's Needs you card, or run \`ds up ${label}\``)];
+    const up = `run \`ds up ${label}\``;
+    const fix = v && v.candidates.length > 1 ? "close the extra one" : v && studioFolderThere(v.wt) ? `press Start Studio on the board (the header or Settings › Doctor), or ${up}` : up;
+    // `project` is what puts the board's Start Studio button on this line.
+    return [{ ...line("studio", "warn", `no Studio running for ${label} since ${when(since ? Number(since) : null)}`, fix), project: label }];
   });
 }
 

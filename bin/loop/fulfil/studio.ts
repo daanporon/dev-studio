@@ -48,30 +48,12 @@ import { FIXED, SWITCH_OFF } from "../capacity/credits-card.ts";
 import { LOGGED_IN } from "../capacity/login-card.ts";
 import { answerReset, cardGrant, unreadable, USE_NOW, type CardGrant } from "../capacity/reset-card.ts";
 import { clearLogin } from "../capacity/login.ts";
-import { BACKEND_WANTED, MOVE, openSquads, RESTART_APPROVED, RESTART_STUDIO, START_STUDIO, START_WANTED, STUDIO_SQUAD, studioBackend, studioFolder, studioFolderThere, studioRosterPick, wantStudioStart, studioCandidates, studioMember, studioPrompt, studioReady, studioTerms,
+import { BACKEND_WANTED, boardStart, MOVE, openSquads, RESTART_APPROVED, RESTART_STUDIO, START_STUDIO, START_WANTED, STUDIO_SQUAD, studioBackend, studioFolder, studioFolderThere, studioCandidates, studioMember, studioPrompt, studioReady, studioTerms,
   studioRestartCmd, studioView } from "../squad/studio.ts";
 import { defaultProvider, isBackend } from "../../backend/registry.ts";
 import { localPath } from "../drivers/contract.ts";
 import type { ContractSeat, Member, Seat } from "../drivers/types.ts";
 import { memberLabel, startIdentity } from "../core/whoami.ts";
-
-// post-reboot-system-check U3: Start Studio files the start `ds up` would (START_WANTED, source `board`, the studio roster
-// row's model and effort; the account is the loop's pick), and startStudio runs it. The worktree is checked again
-// here: one gone since the card was raised files nothing and records studio_start_refused (startCard then raises the
-// card again, without its button). A start already wished, or a Studio running meanwhile, files nothing either.
-function boardStart(store: Store, project: string, alertId: string, wt: string, at: number): string {
-  const v = studioView(store, project);
-  if (!v || v.wt !== wt) return "moved";
-  if (!studioFolderThere(wt)) {
-    store.fact("studio_start_refused", [], { project, squad: STUDIO_SQUAD, member: wt, payload: { why: "the Studio worktree is gone", path: studioFolder(wt) } });
-    return "no worktree";
-  }
-  const w = store.get("episodes", { project, subject: MOVE, kind: START_WANTED });
-  if ((w && w.ended_at == null) || v.candidates.length > 0) return "already";
-  const episode = wantStudioStart(store, project, studioRosterPick(store, project, v.agent), at, "board");
-  store.fact("studio_start_wanted", [], { project, squad: STUDIO_SQUAD, member: wt, payload: { alert: alertId, episode, wt } });
-  return "wanted";
-}
 
 type P = { action?: string; topic?: string; line?: string; framing?: string; files?: string[]; id?: string; answer?: string; request?: number };
 
@@ -447,7 +429,7 @@ const studio: Fulfiller = {
       // U3: the move-up card (fields.move_up, limits.ts backUp) records its own approval, so neither path clears the other's.
       if (askMove) store.fact("studio_move_approved", [{ table: "episodes", key: { project: a.project, subject: MOVE, kind: moveUp ? "studio:up-approved" : "studio:approved" },
         set: { episode_key: p.id, state: "approved", started_at: at, ended_at: null, source: "board", observed_at: at } }], { project: a.project, squad: "_studio", payload: { alert: p.id, ...(moveUp ? { why: "back-up" } : {}) } });
-      const started = start !== null ? boardStart(store, a.project, p.id, start, at) : null;
+      const started = start !== null ? boardStart(store, a.project, at, { source: "alert", alert: p.id, wt: start }) : null;
       if (restart !== null) store.fact("studio_move_approved", [{ table: "episodes", key: { project: a.project, subject: MOVE, kind: RESTART_APPROVED },
         set: { episode_key: p.id, state: "approved", started_at: at, ended_at: null, result: restart || null, source: "board", observed_at: at } }],
         { project: a.project, squad: "_studio", payload: { alert: p.id, why: "restart", ...(restart ? { handle: restart } : {}) } });

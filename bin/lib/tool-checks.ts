@@ -5,7 +5,8 @@ import { HERDR_VERSION, herdrPinnedBin } from "../backend/herdr-bin.ts";
 import type { Deps } from "./host-checks.ts";
 
 export type Status = "pass" | "warn" | "fail";
-export type Check = { check: string; status: Status; detail: string; fix: string };
+/** `project`: main's `studio` lines name the project they are about (fulfil/doctor.ts studioChecks); no other line has one. */
+export type Check = { check: string; status: Status; detail: string; fix: string; project?: string };
 
 export const row = (check: string, status: Status, detail: string, fix = ""): Check => ({ check, status, detail, fix });
 

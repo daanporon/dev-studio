@@ -169,6 +169,7 @@ import { paused, type PauseTarget, type Prerequisite } from "../loop/pause/pause
 import { terminal, type TerminalEvent } from "./terminal.ts";
 import { terminalAccess } from "./terminal-access.ts";
 import type { Server } from "bun";
+import { boardStart, studioLive } from "../loop/squad/studio.ts";
 import { archiveHint, blockedText, invalidLabel, openRemoval, otherBoards, removalBlockers, removalRecordCmd, validLabel } from "../loop/squad/project-removal.ts";
 
 const CACHE_MS = 2000;
@@ -312,10 +313,31 @@ function wishAction(s: Store, project: string, action: string, topic: string, ro
   return ok(1);
 }
 
+// Start Studio (the header, the full-screen chat, Settings › Doctor): the start the "Studio not running" card files, with
+// no request row of its own. Any project on the host, even on a one-project board, because Doctor covers the whole
+// host (as Check now does); a board limited to one topic refuses it.
+function studioStart(b: any): Response {
+  const project = b.project, source = b.source === "doctor" ? "doctor" as const : "header" as const;
+  if (scope.topic) return json(403, { error: "target is outside this board's scope" });
+  if (typeof project !== "string" || !NAME.test(project)) return json(400, { error: "need a project" });
+  return write((s) => {
+    if (!s.get("projects", { label: project })) no(404, `no project ${project} on this host`);
+    const live = studioLive(s, project).state;
+    const got = boardStart(s, project, Math.floor(Date.now() / 1000), { source });
+    if (got === "wanted") { cache.at = 0; return json(202, { ok: true }); }
+    const error = got === "removing" ? `${project} is being removed`
+      : got === "already" ? (live === "starting" ? "this Studio is already starting" : live === "unclear" ? "several terminals could be this Studio — close the extra one" : "this Studio is already running")
+      : `the Studio's worktree is not there — run \`ds up ${project}\` on the host`;
+    // Returned, not thrown: a missing worktree's studio_start_refused event has to commit.
+    return json(409, { error });
+  });
+}
+
 async function request(req: Request) {
   const pr = await readPost(req);
   if ("r" in pr) return pr.r;
   const { project, action, topic = "", role = "" } = pr.b;
+  if (action === "studio-start") return studioStart(pr.b);
   const a = Object.hasOwn(ACTIONS, action) ? ACTIONS[action] : Object.hasOwn(WISH_ACTIONS, action) ? WISH_ACTIONS[action] : undefined; // not "constructor" etc.
   if (!a) return json(400, { error: `unknown action ${action}` });
   if (a.topic ? !NAME.test(topic) : topic !== "") return json(400, { error: a.topic ? "need a topic" : "no topic for this action" });
