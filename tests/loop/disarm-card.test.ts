@@ -37,14 +37,14 @@ afterEach(() => {
 });
 
 // PR 7, merge-ready on `head`, auto-merge armed unless `armed` is false.
-function pr(s: Store, at: number, { head = "h1", armed = true, state = "OPEN" } = {}) {
-  s.upsert("observed_prs", { project: "fx", ref: REF }, { pr: 7, repo: NWO, head: "feat-u1", state, verdict: "ready",
-    base: "main", mergeable: "MERGEABLE", since: T, reasons: JSON.stringify(""), url: `https://github.com/${NWO}/pull/7`,
+function pr(s: Store, at: number, { head = "h1", armed = true, state = "OPEN", reasons = "" } = {}) {
+  s.upsert("observed_prs", { project: "fx", ref: REF }, { pr: 7, repo: NWO, head: "feat-u1", state, verdict: reasons ? "waiting" : "ready",
+    base: "main", mergeable: "MERGEABLE", since: T, reasons: JSON.stringify(reasons), url: `https://github.com/${NWO}/pull/7`,
     doc: JSON.stringify({ headRefOid: head, author: { login: "op" }, autoMergeRequest: armed ? { enabledAt: "2027-01-15T00:00:00Z" } : null, reviews: { nodes: [] } }),
     observed_at: at });
 }
 
-function squad() {
+function squad(marked = true) {
   delete process.env.DS_LOOP_AUTO_MERGE;
   delete process.env.DS_LOOP_MERGE_READY_NUDGE_MIN;
   const root = mkdtempSync(join(tmpdir(), "zzdisarm-")); temps.push(root);
@@ -53,7 +53,8 @@ function squad() {
   rmSync(join(root, "fx", "sweep", "pr-health.json"));
   const doc = { type: "feature", status: "running", repo: "path:/x/repo", lead_wt: LEAD,
     members: [{ role: "lead", suffix: "", wt: LEAD }, { role: "builder", suffix: "u1", wt: B1 }],
-    units: [{ slug: "u1", pr: "7", status: "dispatched", builder_wt: B1, deps: [], hold: false, merge_approval: { why: "a release change", by: "plan" } }],
+    units: [{ slug: "u1", pr: "7", status: "dispatched", builder_wt: B1, deps: [], hold: false,
+      ...(marked ? { merge_approval: { why: "a release change", by: "plan" } } : {}) }],
     leftovers: [] };
   writeFileSync(join(root, "fx", "squads", "lc.json"), JSON.stringify(doc, null, 2) + "\n");
   const s = open(root); stores.push(s);
@@ -66,7 +67,7 @@ function squad() {
   s.upsert("observed_worktrees", { project: "fx", wt: B1 }, { path: "/ws/ds-builder-u1-lc", branch: "feat-u1", observed_at: T });
   s.db.query("INSERT INTO finishes (key, project, squad, member, unit, gen, outcome, body, at) VALUES (?, 'fx', 'lc', 'fx/lc/builder-u1', 'u1', NULL, 'ok', 'PR', ?)")
     .run("finish-unit:fx/lc/u1@h1:ok", T);
-  pr(s, T);
+  pr(s, T, { reasons: marked ? "" : "run:Verify" });
   const l = new Loop(s, { observers: [], reconcilers: [lifecycle] }, { act() { /* record only */ } } as Actuator, { projects: () => ["fx"] });
   l.boot(T);
   return { root, s, tick: async (at: number) => (await l.tick(at)).actions };
@@ -81,13 +82,13 @@ const settle = (s: Store, episode: string, at: number) =>
     { squad: "lc", episode_key: episode, state: "done", source: "loop", started_at: at, observed_at: at, ended_at: at });
 
 // Rounds 1 to 3 go out and settle, GitHub still armed after each. Returns the tick that saw round 3 settled and its actions.
-async function threeRounds({ s, tick }: Rig) {
+async function threeRounds({ s, tick }: Rig, reasons = "") {
   expect(disarms(await tick(T))).toEqual([BASE]);
   let at = T, actions: Action[] = [];
   for (const [done, next] of [[BASE, `${BASE}#r2`], [`${BASE}#r2`, `${BASE}#r3`], [`${BASE}#r3`, null]] as const) {
     settle(s, done, at + 1);
     at += 60;
-    pr(s, at);
+    pr(s, at, { reasons });
     actions = await tick(at);
     expect(disarms(actions)).toEqual(next ? [next] : []);
     expect(cards(actions)).toHaveLength(next ? 0 : 1);
@@ -181,6 +182,28 @@ describe("auto-merge still on for a held PR", () => {
     change(r.s, at + 60);
     expect(await reconcile(r, at + 60)).toBe(why);
     expect(filed(r)).toEqual([]);
+  });
+
+  test("a run-held PR's card stays through a poll that did not read its runs, and goes once they read clean", async () => {
+    const r = squad(false), { s, tick } = r;
+    const { at, actions } = await threeRounds(r, "run:Verify");
+    const card = cards(actions)[0];
+    expect(String((card.payload as Row).text)).toContain("a workflow run on its branch");
+    await file(r, card, 30);
+    s.upsert("episodes", { project: "fx", subject: REF, kind: "action:alert" },
+      { squad: "lc", episode_key: card.episode, state: "done", source: "loop", started_at: at, observed_at: at, ended_at: at });
+    expect(await reconcile(r, at)).toBeNull();
+    for (const [i, reasons] of ["mergeable-unknown", "checks-running"].entries()) {
+      const now = at + 60 * (i + 1);
+      pr(s, now, { reasons });
+      await tick(now);
+      expect(await reconcile(r, now)).toBeNull();
+      expect(s.get("episodes", { project: "fx", subject: REF, kind: "action:alert" })).toBeTruthy();
+    }
+    pr(s, at + 180);
+    await tick(at + 180);
+    expect(await reconcile(r, at + 180)).toBe("the PR is no longer held");
+    expect(s.get("episodes", { project: "fx", subject: REF, kind: "action:alert" })).toBeFalsy();
   });
 
   test("auto-merge armed again on the same head raises the card again", async () => {
