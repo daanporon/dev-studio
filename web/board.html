@@ -639,6 +639,7 @@ button.caret>i{display:inline-block;font-style:normal;transition:transform .15s}
 .acct-tbl .trow{grid-column:1/-1;grid-template-columns:subgrid;column-gap:8px;padding:8px 0}
 .acct-tbl .thead{font:500 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--dim);border-top:0}.acct-tbl .unk{color:var(--dim)}.acct-tbl .trow>*{min-width:0}.acct-tbl .trow.dis>:not(.mbtns){color:var(--mut)}.acct-tbl .usage-none{grid-column:span 2}.acct-tbl [data-l=State]{display:flex;flex-wrap:wrap;gap:4px;align-items:flex-start}.acct-tbl .lr{display:flex;justify-content:space-between}.acct-tbl .track{height:6px;border-radius:3px;background:#23272f;margin:3px 0;overflow:hidden}.acct-tbl .track .fill{height:100%}.acct-tbl .rs,.acct-tbl .frs{font-size:11px;color:var(--dim)}.acct-tbl .bdg.limited{background:#3a2220;color:var(--red)}.bdg.where.side{background:var(--amber-bg);color:var(--amber)}.bdg.where+.bdg.where{margin-left:4px}.acct-tbl .trow [data-l=Hosts]{display:flex;flex-wrap:wrap;gap:4px;align-items:center;align-content:center}.acct-tbl .trow [data-l=Hosts] .bdg.where{margin:0}.acct-tbl .trow .bdg{white-space:nowrap}.acct-tbl .trow .rs>span,.acct-tbl .trow .frs>span,.acct-tbl .trow .frs .rs,.acct-tbl .trow [data-l] .unk:not(.usage-none){white-space:nowrap}.acct-h{margin:16px 0 4px;font:500 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--mut)}
 .acct-tbl{margin-bottom:14px}
+.acct-side{display:flex;flex-direction:column;align-items:flex-start;gap:4px;margin-top:4px}.acct-side .abtn{white-space:normal;text-align:left}.acct-side .lu{color:var(--mut)} .acct-side .abtn:disabled{opacity:.55;cursor:default}
 .arow .lu.awarn{color:var(--amber);white-space:normal;overflow-wrap:anywhere}
 .arow .al{flex-wrap:wrap}
 .arow .al .t{max-width:100%}
@@ -3250,6 +3251,45 @@ function LoginAgain({ a, adds, project, toast }) {
   };
   return html`<button ref=${btn} class="abtn acct-relogin" disabled=${busy} title="Log this account in again: open the link, paste the code" onClick=${go} onKeyDown=${(e) => { if (e.key !== "Escape") e.stopPropagation(); }}>${open ? "logging in…" : "Log in again"}</button>`;
 }
+// A login for this account on a side host that has none (a.login_hosts, the server's offer): one button per row, which
+// names the host or, with several, lists them. A press files the login and scrolls to its progress block, as LoginAgain
+// does. An offline host's reason is text on the row: a disabled button shows no title on a phone or by keyboard.
+function SideLogin({ a, adds, project, toast }) {
+  const [busy, setBusy] = useState(false);
+  const [list, setList] = useState(false);
+  const root = useRef(null), want = useRef(null);
+  const hosts = a.login_hosts || [];
+  const show = (id) => {
+    const box = root.current && root.current.closest("[data-adds]"), el = box && box.querySelector('.acct-pending[data-request="' + id + '"]');
+    if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    return !!el;
+  };
+  useEffect(() => { if (want.current != null && show(want.current)) want.current = null; });
+  if (!project || !hosts.length) return null;
+  const mine = (h) => adds.filter((x) => x.agent === a.agent && x.account === a.account && x.host === h.name);
+  const openOn = (h) => mine(h).find((x) => x.state !== "done" && x.state !== "failed");
+  const updating = (h) => !openOn(h) && mine(h)[0] && mine(h)[0].state === "done";   // newest first
+  const go = async (h) => {
+    const open = openOn(h);
+    if (open) { show(open.id); return; }
+    if (busy) return;
+    setBusy(true);
+    try {
+      const b = await post("api/account-add", { project, agent: a.agent, account: a.account, host: h.name });
+      want.current = b.id;
+      setList(false);
+      sayFor(toast)(b.queued ? "queued: runs when the project resumes (#" + b.id + ")" : "login requested (#" + b.id + ")");
+    } catch (x) { sayFor(toast)("not sent: " + (x.message || x)); }
+    setBusy(false);
+  };
+  const words = (h, idle) => openOn(h) ? "logging in…" : updating(h) ? "logged in, updating…" : idle;
+  const off = (h) => !openOn(h) && (!h.online || updating(h));
+  if (hosts.length === 1) {
+    const h = hosts[0];
+    return html`<span class="acct-side" ref=${root}><button class="abtn acct-side-login" disabled=${busy || off(h)} onClick=${() => go(h)}>${words(h, "Log in on " + h.name)}</button>${!h.online && !openOn(h) && html`<span class="lu">${h.name} is offline</span>`}</span>`;
+  }
+  return html`<span class="acct-side" ref=${root}><button class="abtn acct-side-login" aria-expanded=${list} disabled=${busy} onClick=${() => setList(!list)}>Log in on…</button>${list && hosts.map((h) => html`<button key=${h.name} class="abtn acct-side-host" data-host=${h.name} disabled=${busy || off(h)} onClick=${() => go(h)}>${h.name}${words(h, h.online ? "" : "offline") && " · " + words(h, h.online ? "" : "offline")}</button>`)}</span>`;
+}
 // The provider reported its limits and none is a 5-hour window.
 const noSessionLimit = (a) => !!(a.limits && a.limits.state === "reported" && Array.isArray(a.limits.limits) && !a.limits.limits.some((l) => l.window === "session"));
 function AccountRow({ a, all, isDefault, project, open, onToggle, toast, adds, kinds }) {
@@ -3302,7 +3342,7 @@ function AccountsTable({ accounts, adds, kinds, project, toast }) {
           ${!a.login && !a.credits && (known || a.limited) ? html`<div data-l="5-hour"><${UsageCell} pct=${a.session_pct} reset=${a.session_reset} none=${noSessionLimit(a) ? "no 5-hour limit" : null} /></div><div data-l="7-day"><${UsageCell} pct=${a.weekly_pct} reset=${a.weekly_reset} /></div>`
             : html`<div class="unk usage-none" data-l="Usage">${none}${a.credits && html`<${CreditsNote} c=${a.credits} />`}</div>`}
           <div data-l="Free resets"><${ResetsCell} a=${a} /></div>
-          <span data-l="Hosts">${hs.map((h) => html`<span key=${h} class=${"bdg where" + (h === "main" ? "" : " side")} title=${hf[h] || undefined}>${h}</span>`)}</span>
+          <span data-l="Hosts">${hs.map((h) => html`<span key=${h} class=${"bdg where" + (h === "main" ? "" : " side")} title=${hf[h] || undefined}>${h}</span>`)}<${SideLogin} a=${a} adds=${adds} project=${project} toast=${toast} /></span>
           <span data-l="State">${a.disabled && html`<span class="bdg acct-off" title="no pick uses this account; running roles keep going until their next restart">disabled</span>`}${a.default && html`<span class="bdg">default</span>`}${state && html`<span class="bdg limited">${state}</span>`}${canRelogin(a, kinds, project) && html` <${LoginAgain} a=${a} adds=${adds} project=${project} toast=${toast} />`}</span>
           <div class="mbtns">${a.move && html`<${MoveButton} a=${a} toast=${toast} />`}${accountSwitch(a, accounts, project, toast)}</div></div>`;
       })}</div>`;
@@ -3373,11 +3413,11 @@ function AddAccountDialog({ start, kinds, hosts, project, toast, onClose }) {
 // box) until it ends, then what came of it for a while (account_adds, board-data.ts).
 function AccountAdd({ a, toast }) {
   const open = a.state !== "done" && a.state !== "failed";
-  const status = a.state === "done" ? (a.relogin ? "logged in again" : "added") : a.state === "failed" ? "failed" : a.queued ? "queued"
+  const status = a.state === "done" ? (a.relogin ? "logged in again" : a.account ? "logged in" : "added") : a.state === "failed" ? "failed" : a.queued ? "queued"
     : a.relogin ? "logging in again" : a.state === "code_typed" || a.state === "logged_in" ? "logging in" : "waiting for login";
   const url = open && /^https?:\/\//i.test(a.url || "") ? a.url : null;
   return html`<div class="acct-pending" data-state=${a.state} data-request=${a.id}>
-    <div class="al"><span class="mark">${a.agent}</span><span class="t">${(a.relogin && a.label) || a.name}</span>${a.host && html`<span class="bdg where">on ${a.host}</span>`}<span class="bdg">${status}</span></div>
+    <div class="al"><span class="mark">${a.agent}</span><span class="t">${((a.relogin || a.account) && a.label) || a.name}</span>${a.host && html`<span class="bdg where">on ${a.host}</span>`}<span class="bdg">${status}</span></div>
     ${a.queued ? html`<div class="lu">runs when project ${a.project} resumes</div>`
       : a.state === "done" ? html`<div class="lu">${a.text}</div>`
       : a.state === "failed" ? html`<div class="lu awarn">${a.error || a.text}</div>`

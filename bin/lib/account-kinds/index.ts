@@ -56,6 +56,8 @@ export type AccountKind = {
   afterLogin?(folder: string, env: Env): void;
   /** API key variables that can win over a folder's login: `ds account add` warns when one is set. */
   keyEnv?: string[];
+  /** Whether a side host can start the agent, so the board offers to log an account in there. */
+  side?: boolean;
   /** Whether usage figures and free resets can be read for an account. */
   usage: boolean;
   resets: boolean;
