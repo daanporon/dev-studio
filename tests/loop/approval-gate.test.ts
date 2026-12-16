@@ -343,7 +343,7 @@ describe("a merge or auto-merge from before the mark", () => {
     expect(await run(T + 2)).toMatchObject({ wait: expect.stringContaining("rate limit") });
   });
 
-  test("a PR still armed after a settled disarm gets the next round, up to three", async () => {
+  test("a PR still armed after a settled disarm gets the next round, up to three back to back, then one a gap", async () => {
     const s = squad();
     pr(s, 1, "h1", [], true);
     const tick = loop(s);
@@ -357,6 +357,8 @@ describe("a merge or auto-merge from before the mark", () => {
       pr(s, 1, "h1", [], true, at);
       expect(disarms(await tick(at)).map((a) => a.episode)).toEqual(next ? [next] : []);
     }
+    pr(s, 1, "h1", [], true, at + 15 * 60);
+    expect(disarms(await tick(at + 15 * 60)).map((a) => a.episode)).toEqual([`${base}#r4`]);
   });
 
   test("stale() drops a merge emitted before the mark; once approved on the same head it goes out next round", async () => {

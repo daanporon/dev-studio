@@ -120,6 +120,7 @@ import { AFK_HOLD, mergeHolds } from "../squad/afk.ts";
 import { APPROVAL_GATE, APPROVAL_HOLD, APPROVE, approvalHolds } from "../squad/approval.ts";
 
 const MERGE_TRIES = 3;
+const DISARM_CARD = "merge-disarm-card:";
 // U249: GitHub's own word on the PR: the observer's autoMergeRequest is null (key present, value null).
 const autoOn = (pr: Row): boolean => { try { return (JSON.parse(String(pr.doc ?? "{}")) as Row).autoMergeRequest != null; } catch { return false; } };
 const noAuto = (pr: Row): boolean => { try { const d = JSON.parse(String(pr.doc ?? "{}")) as Row; return "autoMergeRequest" in d && d.autoMergeRequest == null; } catch { return false; } };
@@ -277,15 +278,29 @@ function holdMerge(ctx: TickCtx, h: Hold): Action[] {
 
 // feedback-fixes-plan U1: turn off the auto-merge armed on a PR whose unit waits on a person's approval
 // (fulfil/merge-disarm.ts). One action per head; one GitHub still shows armed when it read the PR after the action
-// settled goes out again as the next round, up to MERGE_TRIES rounds.
-function disarm(store: Store, project: string, topic: string, slug: string, pr: Row, nwo: string, lead: string | null): Action[] {
+// settled goes out again as the next round: back to back up to MERGE_TRIES rounds, then one each `gap` seconds after
+// the last one settled, with one card per head.
+function disarm(store: Store, project: string, topic: string, slug: string, pr: Row, nwo: string, lead: string | null, why: string, t: number, gap: number): Action[] {
   const ref = String(pr.ref), head = headOf(pr), base = `merge-disarm:${ref}|${head}`;
   const claim = store.get("episodes", { project, subject: ref, kind: "action:merge-disarm" });
   const ck = String(claim?.episode_key ?? ""), round = ck === base ? 1 : ck.startsWith(`${base}#r`) ? Number(ck.slice(base.length + 2)) || 0 : 0;
   const settled = round > 0 && ["done", "dropped"].includes(String(claim!.state)) && Number(pr.observed_at ?? 0) > Number(claim!.observed_at ?? 0);
-  if (round > 0 && !(settled && round < MERGE_TRIES)) return [];
-  return [{ project, squad: topic, ...(lead ? { member: lead } : {}), subject: ref, kind: "merge-disarm", episode: round ? `${base}#r${round + 1}` : base,
-    payload: { n: Number(pr.pr), repo: nwo, ref, unit: slug, topic, head } }];
+  const out: Action[] = [], who = { project, squad: topic, ...(lead ? { member: lead } : {}), subject: ref };
+  if (round > MERGE_TRIES || (settled && round === MERGE_TRIES))
+    out.push({ ...who, kind: "alert", episode: `${DISARM_CARD}${ref}|${head}`,
+      payload: { title: "Auto-merge still on for a held PR", card: "merge_card", unit: slug, fields: { ref, head, disarm: true },
+        text: `PR #${pr.pr}${pr.url ? ` ${pr.url}` : ""} (${topic}/${slug}) still shows GitHub's auto-merge on after ${MERGE_TRIES} tries to switch it off, and it is held because ${why}. Switch it off by hand: \`gh pr merge ${pr.pr} -R ${nwo} --disable-auto\`. The loop keeps trying; this card goes once auto-merge is off or the PR is no longer held.` } });
+  const due = settled && (round < MERGE_TRIES || t >= Number(claim!.ended_at ?? claim!.observed_at ?? 0) + gap);
+  if (round === 0 || due)
+    out.push({ ...who, kind: "merge-disarm", episode: round ? `${base}#r${round + 1}` : base,
+      payload: { n: Number(pr.pr), repo: nwo, ref, unit: slug, topic, head } });
+  return out;
+}
+// The card's claim goes once the PR is no longer armed and held, so a later stretch on the same head raises it again.
+function endDisarmCard(store: Store, project: string, ref: string): void {
+  const key = { project, subject: ref, kind: "action:alert" };
+  if (String(store.get("episodes", key)?.episode_key ?? "").startsWith(DISARM_CARD))
+    store.db.run("DELETE FROM episodes WHERE project = ? AND subject = ? AND kind = ?", [project, ref, key.kind]);
 }
 
 // U77: what a watched PR's Builder should hear. Null while nothing is news: a local-only squad, a PR
@@ -500,7 +515,11 @@ export function run(ctx: TickCtx): Action[] {
       // hand) is turned off, whatever else holds it.
       // feedback-fixes-plan U2: so is one GitHub would merge while a run on its branch the checks do not list goes on.
       const approval = approvalHolds(store, project, pr, t, { topic, slug }).length > 0;
-      if ((approval || runHeld(reasonsOf(pr)).length > 0) && autoOn(pr) && nwo) out.push(...disarm(store, project, topic, slug, pr, nwo, lead ?? null));
+      if ((approval || runHeld(reasonsOf(pr)).length > 0) && autoOn(pr)) {
+        const why = approval ? "it waits on a person's approval" : "a workflow run on its branch is going or failed";
+        const gap = envOr(store, project, "DS_LOOP_MERGE_READY_NUDGE_MIN", "merge_ready_nudge_min", 15) * 60;
+        if (nwo) out.push(...disarm(store, project, topic, slug, pr, nwo, lead ?? null, why, t, gap));
+      } else endDisarmCard(store, project, String(pr.ref));
       if (waitingForRuling(u)) {
         end(row); end(mr); end(slr); end(nr); end(rwr); end(hr);
         continue;
