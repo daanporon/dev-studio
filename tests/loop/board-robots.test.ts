@@ -134,3 +134,45 @@ test("the chat's robot does not hop while the page is hidden", () => {
   doc.hidden = true; b.render(false);
   expect(b.hop()).toBe(false);
 });
+
+// What the line says and offers for an agent that is not there.
+const chatLine = (s: any, member: any) => {
+  const html = (strings: TemplateStringsArray, ...values: any[]) => ({ strings, values });
+  const RestartMember = () => null;
+  const { ChatRobot, chatRobotFace } = new Function("STOP_WHY", "pauseLabel", "html", "crewDotView", "useState", "useRef", "useEffect", "document", "RestartMember",
+    `${page.slice(dotFrom, dotTo)}\n${page.slice(from, to)}\n${page.slice(chatFrom, chatTo)}\nreturn { ChatRobot, chatRobotFace };`)(
+    {}, (x: string) => x, html, () => "dot", (v: any) => [v, () => {}], (v: any) => ({ current: v }), () => {}, { hidden: false }, RestartMember);
+  const buttons: { label: string; pri: boolean }[] = [], texts: string[] = [];
+  const walk = (n: any) => {
+    if (Array.isArray(n)) return n.forEach(walk);
+    if (typeof n === "string") return void texts.push(n);
+    if (!n || !n.values) return;
+    const i = n.values.indexOf(RestartMember);
+    if (i >= 0) buttons.push({ label: n.values[i + 4], pri: !!n.values[i + 5] });
+    n.values.forEach(walk);
+  };
+  walk(ChatRobot({ s, m: member, working: false, asks: false, big: false }));
+  return { face: chatRobotFace(s, member, false, false), buttons, texts };
+};
+const gone = { ...m, state: "gone", broken: true };
+for (const [name, s, member, face, buttons] of [
+  ["the loop starts it again", squad, { ...gone, down: { kind: "retry" } }, ["broken", "Stopped unexpectedly. Starting again by itself\u2026"], [{ label: "Restart now", pri: false }]],
+  ["a restart is under way", squad, { ...gone, down: { kind: "starting" } }, ["broken", "Starting again\u2026"], []],
+  ["waiting for a slot", squad, { ...gone, down: { kind: "slot" } }, ["broken", "Stopped unexpectedly. Waiting for a free slot to start again."], []],
+  ["the loop gave up", squad, { ...gone, down: { kind: "failed", why: "no such account" } }, ["broken", "Stopped and could not start again."], [{ label: "Restart", pri: true }]],
+  ["host out of reach", squad, { ...m, state: "unknown", down: { kind: "host", why: "side-1" } }, ["need", "The host side-1 cannot be reached."], []],
+  ["a Studio that stopped", {}, { role: "studio", down: { kind: "stopped" } }, ["broken", "Stopped unexpectedly."], []],
+  ["a hung Lead", { lead: { verdict: "hung" } }, { role: "lead", state: "working" }, ["stuck", "Lead hung: working with no output past the hung limit"], [{ label: "Restart", pri: false }]],
+  ["an unreachable Lead", { lead: { verdict: "unreachable" } }, { role: "lead", state: "waiting" }, ["stuck", "Lead unreachable: the loop cannot deliver Run mail; it needs a restart"], [{ label: "Restart", pri: false }]],
+  ["a Builder of a squad whose Lead is hung", { lead: { verdict: "hung" } }, m, ["idle", ""], []],
+  ["a finished Builder", squad, { ...m, state: "done" }, ["idle", ""], []],
+  ["a paused Builder", squad, { ...m, pause: { state: "paused" } }, ["need", "Paused"], []],
+] as [string, any, any, string[], unknown[]][]) test(`the chat's robot line: ${name}`, () => {
+  const got = chatLine(s, member);
+  expect(got.face).toEqual(face);
+  expect(got.buttons).toEqual(buttons as any);
+});
+
+test("the chat's robot line gives the loop's reason when it gave up", () => {
+  expect(chatLine(squad, { ...gone, down: { kind: "failed", why: "no such account" } }).texts).toContain("no such account");
+});

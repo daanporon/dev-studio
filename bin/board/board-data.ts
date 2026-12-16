@@ -1055,7 +1055,7 @@ function expectedRow(db: Db, project: string, squad: string, status: string, m: 
 // What the chat's robot line says about an agent that is not there: a broken one by what the loop does about it
 // (`retry` it starts it by itself, `starting` a start is asked for or under way, `slot` it waits for a seat or the
 // host brake, `failed` it gave up, with its reason), or `host`: its side host cannot be reached, so nothing is known.
-type Down = { kind: "retry" | "starting" | "slot" | "failed" | "host"; why?: string };
+type Down = { kind: "retry" | "starting" | "slot" | "stopped" | "failed" | "host"; why?: string };
 function downOf(db: Db, row: Row | null, broken: boolean): Down | null {
   if (!row) return null;
   if (hostUnreachable(db.s, row.host)) return { kind: "host", why: String(row.host) };
@@ -1169,6 +1169,14 @@ function wishOf(db: Db, project: string, squad: string, m: any): { state: string
   if (!r) return null;
   const e = effective(db.s, r);
   return { state: e.state, own: e.own, pending: pendingWishes(r, clockNow()) };
+}
+
+// The Studio's chat says it stopped too (with no Restart: that is Start Studio's), only while the loop wants it running.
+function studioDown(db: Db, label: string): { down: Down } | null {
+  if (studioLive(db.s, label).state !== "down") return null;
+  const row = db.one("SELECT want, want_result FROM members WHERE project = ? AND role = 'studio' ORDER BY id DESC LIMIT 1", label);
+  if (!row || row.want !== "running") return null;
+  return { down: { kind: String(row.want_result ?? "").startsWith("failed") ? "failed" : "stopped" } };
 }
 
 // --- accounts (observed_accounts, from the sweep's accounts.tsv) -----------------------------------
@@ -2151,7 +2159,7 @@ function studioOf(db: Db, label: string, accts: any[]) {
       }
     }
   } catch { /* loop.db before migration 0044, or unreadable turns: no reply time */ }
-  return { label, wt, handle, adopted: !!handle, ...studioLive(db.s, label), ...(studioWts(db).has(label) ? {} : { off: true }), unread: mc?.unread ?? 0, reply_due: mc?.reply_due ?? 0,
+  return { label, wt, handle, adopted: !!handle, ...studioLive(db.s, label), ...studioDown(db, label), ...(studioWts(db).has(label) ? {} : { off: true }), unread: mc?.unread ?? 0, reply_due: mc?.reply_due ?? 0,
     working: w?.state === "working", reply_at: Number.isFinite(replyAt as number) ? replyAt : null, agent, walk: (w?.walk as string | null) ?? null, model_label: f.model_label,
     account: f.account_real ?? f.account_cfg, account_label: f.account_real_label ?? f.account_cfg_label, ctx, ctx_level: ctxLevel(db, ctx, label) };
 }
