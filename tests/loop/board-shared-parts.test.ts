@@ -60,7 +60,7 @@ test("scrollSoon finds the element after the delay, opens it when asked, scrolls
 
 // The windows still built by hand: the chat pop-ups, the question window, Settings, Start squad and the plan viewer each
 // keep their own Escape; RevokePlan and UpdateCommits are ones the phone check's fixture cannot open. Only ever shorten it.
-const HAND_BUILT = ["App", "AskOverlay", "ChatPanel", "MessagesPanel", "RevokePlan", "Settings", "StartSquad", "UpdateCommits"];
+const HAND_BUILT = ["App", "AskOverlay", "ChatPanel", "MessagesPanel", "Settings", "StartSquad", "UpdateCommits"];
 
 test("a dialog is drawn with the shared Dialog part, not a hand-built .modal", () => {
   const lines = page.split("\n");
