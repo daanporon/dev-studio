@@ -1428,8 +1428,9 @@ html:has(.modal) .modal,html:has(.modal) .toast{visibility:visible}
 .mtop .mg{grid-template-columns:minmax(0,1fr) 70px 50px 40px;gap:6px}
 .mtop .mg>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .mtop .mg>span:first-child:focus{white-space:normal;overflow-wrap:anywhere;outline:0}
 .amenu{max-width:calc(100vw - 16px);min-width:min(220px,calc(100vw - 16px))} .amenu .btn{min-height:44px}
-.btn,.chip,button.chip,.seg button{min-height:44px}
-.chip{display:inline-flex;align-items:center}
+.btn,button.chip,a.chip,.seg button{min-height:44px}
+button.chip,a.chip,.chip{display:inline-flex;align-items:center}
+.flag.sq-paused,.flag.soft,.amenu .flag{min-height:0;display:inline-flex;align-items:center;align-self:center;line-height:1.2}
 button.fchip,button.fgrp,button.gtog{min-height:44px;min-width:44px}
 button.fchip,button.gtog{display:inline-flex;align-items:center;justify-content:center}
 }

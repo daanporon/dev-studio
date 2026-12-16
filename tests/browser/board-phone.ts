@@ -1526,6 +1526,32 @@ for (const w of [375, 1280]) {
   else if (m.title < m.row * 0.3) breaks.push(`${key}: the row's title is only ${m.title}px of ${m.row} ${JSON.stringify(m)}`);
   else console.log(`ok   ${key}: ${JSON.stringify(m)}`);
 }
+// calmer-squads-table: on a phone only tappable things are 44 px. A label (the backend chip of a squad on another backend than its project,
+// the "Resuming" flag beside the buttons) stays small and centred; the buttons stay 44 px.
+{
+  const key = "375/labels-small";
+  const ctx = await browser.newContext({ viewport: { width: 375, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const p = await ctx.newPage();
+  await p.route("**/board.json*", async (r: any) => {
+    const res = await r.fetch(), j = await res.json(), at = Math.floor(Date.now() / 1000) - 60;
+    for (const s of j.squads ?? []) { s.backend = "herdr"; for (const m of s.members ?? []) m.pause = { state: "resuming", sources: [{ scope: "squad", project: s.label, squad: s.topic, requested_at: at }] }; }
+    for (const pr of j.projects ?? []) pr.studio_backend = "orca";
+    await r.fulfill({ response: res, json: j });
+  });
+  await p.goto(url!, { waitUntil: "networkidle" }); await p.waitForTimeout(1500);
+  const m = await p.evaluate(() => {
+    const h = (e: Element) => Math.round(e.getBoundingClientRect().height);
+    const chips = [...document.querySelectorAll(".sqbackend")].filter((e) => (e as HTMLElement).offsetParent).map(h);
+    const flags = [...document.querySelectorAll(".pause-ctl .flag.soft, .sq-paused")].filter((e) => (e as HTMLElement).offsetParent).map(h);
+    const btns = [...document.querySelectorAll(".pause-ctl button")].filter((e) => (e as HTMLElement).offsetParent).map(h);
+    return { chips, flags, btns };
+  });
+  await ctx.close();
+  if (!m.chips.length && !m.flags.length) console.log(`skip ${key}: no backend chip or resuming label on the first screen`);
+  else if ([...m.chips, ...m.flags].some((x) => x >= 30)) breaks.push(`${key}: a label is 30 px or taller ${JSON.stringify(m)}`);
+  else if (m.btns.some((x) => x < 44)) breaks.push(`${key}: a button is under 44 px ${JSON.stringify(m)}`);
+  else console.log(`ok   ${key}: ${JSON.stringify(m)}`);
+}
 writeFileSync(join(OUT, "report.json"), JSON.stringify(report, null, 1));
 await browser.close(); fixture?.kill();
 for (const [k, r] of Object.entries<any>(report)) if (!k.includes("@")) console.log(`${r.opened ? "ok  " : "skip"} ${k}${r.kb ? `  keyboard: sheet=${r.kb.popup?.h} send=${r.kb.primary ? r.kb.primary.y + r.kb.primary.h : "-"} field=${r.kb.field ? r.kb.field.y + r.kb.field.h : "-"} kb-open=${r.kb.kb} · closed: sheet=${r.back.popup?.h}` : ""}${r.m ? `  popup=${r.m.popup ? r.m.popup.w + "x" + r.m.popup.h : "-"} small-inputs=${r.m.small}/${r.m.inputs} tiny-buttons=${r.m.tiny}/${r.m.btns} out=${r.m.out.length}` : ""}`);
