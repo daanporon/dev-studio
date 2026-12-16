@@ -2,6 +2,9 @@
 // (studio_move auto|ask|off, the studioReady guard, the hold, one move at a time) and the
 // `studio-move` fulfiller (fulfil/studio.ts: only the Studio's own tab closed, studio-start on the
 // pick, the new handle recorded, a failed start carded), on a temp copy of tests/fixtures/loop/state.
+import { FakeOrca } from "../../bin/loop/fakes/orca.ts";
+import { contractObserver } from "../../bin/loop/observers/contract.ts";
+import { orcaObserver } from "../../bin/loop/observers/orca.ts";
 import { afterEach, describe, expect, test } from "bun:test";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -25,6 +28,7 @@ const ROOT = join(import.meta.dir, "..", "..");
 const FIXTURE = join(ROOT, "tests", "fixtures", "loop", "state");
 const SCREENS = join(ROOT, "tests", "fixtures", "loop", "screens");
 const T = 1_792_144_800;
+const ORCA_RECORDED = join(ROOT, "tests", "fixtures", "loop", "orca");
 const STUDIO = "0a1b2c3d-0000-4000-8000-00000000d3a0::/home/user/orca/workspaces/demo/ds-fx-studio";
 const OTHER: Pick = { agent: "claude", model: "sonnet", effort: "-", account: "acct-b", fallback: false };
 const SAME: Pick = { agent: "claude", model: "sonnet", effort: "-", account: "acct-a", fallback: false };
@@ -1271,6 +1275,110 @@ describe("post-reboot-system-check U3: the Studio not running card and its Start
       const r = moved();
       expect(studioLive(r.s, "fx", T + 10 + UNLISTED_S - 1).state).toBe("starting");
       expect(studioLive(r.s, "fx", T + 10 + UNLISTED_S).state).toBe("down");
+    });
+  });
+
+  describe("a terminal listing from before the move", () => {
+    // The real observer on a Studio that held term_old. `list(during)` runs one tick of it: the listing is answered
+    // with the tabs as they are, and `during` runs before the answer reaches the observer.
+    type Rig = { s: Store; list: (at: number, during?: () => void, tick?: number) => Promise<void>; tabs: (...handles: string[]) => void; fresh: string; old: string };
+    async function onOrca(): Promise<Rig> {
+      const r = down(), o = FakeOrca.recorded(ORCA_RECORDED);
+      r.s.db.run("UPDATE members SET handle = 'term_old', status = 'running' WHERE project = 'fx' AND squad = '_studio'");
+      o.worktrees.push({ ...structuredClone(o.worktrees[0]!), worktreeId: r.wt, path: r.path, isArchived: false });
+      const tabs = (...handles: string[]) => { o.tabs = handles.map((handle) => ({ handle, worktreeId: r.wt, title: "claude", agentIdentity: "claude", connected: true, writable: true })); };
+      let hook: (() => void) | undefined;
+      const real = o.terminals.bind(o);
+      o.terminals = async () => { const l = await real(); hook?.(); return l; };
+      const obs = orcaObserver(o);
+      const list = async (at: number, during?: () => void, tick = at) => {
+        hook = during;
+        await obs.run({ store: r.s, project: "fx", tick, now: at, fired: [], poked: new Set() });
+      };
+      return { s: r.s, list, tabs, fresh: "term_new", old: "term_old" };
+    }
+    async function onContract(): Promise<Rig> {
+      const r = down(), wt = `local::${r.path}`;
+      const fake = fakeContract({ state: "none" }, { name: "tmux", now: () => T });
+      const ids: Record<string, string> = {};
+      for (const [name, gen] of [["term_old", "g1"], ["term_new", "g2"]] as const) {
+        const c = await fake.call("terminal.create", { cwd: r.path, label: "studio", env: { DS_GEN: gen } });
+        if (!c.ok) throw new Error(c.error.message);
+        ids[name] = c.terminal.id;
+      }
+      const all = new Map(fake.terms);
+      const tabs = (...handles: string[]) => { fake.terms.clear(); for (const h of handles) fake.terms.set(h, all.get(h)!); };
+      const doc = JSON.parse(String(r.s.get("projects", { label: "fx" })?.doc ?? "{}"));
+      r.s.upsert("projects", { label: "fx" }, { studio_wt: wt, doc: JSON.stringify({ ...doc, studio_backend: "tmux" }), observed_at: T });
+      r.s.db.run("UPDATE members SET wt = ?, handle = ?, gen = 'g1', status = 'running' WHERE project = 'fx' AND squad = '_studio'", [wt, ids.term_old!]);
+      let hook: (() => void) | undefined;
+      const backend = { ...fake, call: (async (op, req) => { const a = await fake.call(op, req); if (op === "terminal.list") hook?.(); return a; }) as typeof fake.call };
+      const obs = contractObserver({ backends: () => ({ backend, caps: fake.caps }), walk: async () => [] });
+      const list = async (at: number, during?: () => void, tick = at) => {
+        hook = during;
+        await obs.run({ store: r.s, project: "fx", tick, now: at, fired: [], poked: new Set() });
+      };
+      return { s: r.s, list, tabs, fresh: ids.term_new!, old: ids.term_old! };
+    }
+    const record = (x: Rig, handle: string | null) => () => {
+      x.s.db.run("UPDATE members SET handle = ?, status = NULL, updated_at = ? WHERE project = 'fx' AND squad = '_studio'", [handle, T + 10]);
+    };
+
+    for (const [name, make] of [["Orca", onOrca], ["a contract backend", onContract]] as const) {
+      describe(name, () => {
+        // The listing is under way, without the new tab, when the move records it.
+        async function raced() {
+          const x = await make();
+          x.tabs();
+          await x.list(T + 20, record(x, x.fresh));
+          return x;
+        }
+        test("keeps the handle the move recorded during it: starting, Start Studio answers already", async () => {
+          const x = await raced();
+          expect(studioMember(x.s).handle).toBe(x.fresh);
+          expect(payloads(x.s, "studio_released").length).toBe(0);
+          expect(studioLive(x.s, "fx", T + 20).state).toBe("starting");
+          expect(boardStart(x.s, "fx", T + 20, { source: "header" })).toBe("already");
+        });
+        test("the next listing with the new tab: running", async () => {
+          const x = await raced();
+          x.tabs(x.fresh);
+          await x.list(T + 40);
+          expect(studioMember(x.s).handle).toBe(x.fresh);
+          expect(studioLive(x.s, "fx", T + 40).state).toBe("running");
+        });
+        test("the next listing without it: released, down", async () => {
+          const x = await raced();
+          await x.list(T + 40);
+          expect(studioMember(x.s).handle).toBeNull();
+          expect(payloads(x.s, "studio_released")).toMatchObject([{ previous: x.fresh }]);
+          expect(studioLive(x.s, "fx", T + 40).state).toBe("down");
+        });
+        test("a listing that still shows the closed tab does not adopt it back", async () => {
+          const x = await make();
+          x.tabs(x.old);
+          await x.list(T + 20, record(x, null));
+          expect(studioMember(x.s).handle).toBeNull();
+          expect(payloads(x.s, "studio_adopted").length).toBe(0);
+        });
+        test("a Studio that really quit is released at the first listing that misses it", async () => {
+          const x = await make();
+          x.tabs();
+          await x.list(T + 20);
+          expect(studioMember(x.s).handle).toBeNull();
+          expect(payloads(x.s, "studio_released")).toMatchObject([{ previous: x.old }]);
+        });
+      });
+    }
+
+    test("Orca: the listing is shared per tick, so a move recorded before this project reads it is kept too", async () => {
+      const x = await onOrca();
+      x.tabs(x.old);
+      await x.list(T + 20, undefined, 7);
+      expect(studioMember(x.s).handle).toBe("term_old");
+      record(x, "term_new")();
+      await x.list(T + 25, undefined, 7);
+      expect(studioMember(x.s).handle).toBe("term_new");
     });
   });
 

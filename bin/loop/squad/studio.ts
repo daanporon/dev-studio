@@ -293,13 +293,25 @@ export function pickHandle(v: StudioView): string | null {
   return v.candidates.length === 1 ? v.candidates[0]!.handle : null;
 }
 
+/** The handle the project's Studio member holds. An observer reads it before it awaits its terminal listing and
+ *  hands it to adoptStudio as `listedFor`. */
+export function studioHeld(store: Store, project: string): string | null {
+  const wt = (store.get("projects", { label: project })?.studio_wt as string | null) || "";
+  return ((wt ? studioMember(store, project, wt)?.handle : null) as string | null) || null;
+}
+
 // Adopt (or re-adopt, or release) the project's Studio from this tick's terminal rows. The observer
 // calls it only after a terminal listing that succeeded. No member row is made until a handle is
 // found; once made the row stays (handle NULL while none is held), so its account history and
 // limited stamp survive a restart of the Studio. Returns the handle held, or null.
-export function adoptStudio(store: Store, project: string, now: number): string | null {
+// `listedFor` is studioHeld() from before the listing was asked for. A studio-move runs in the background and may
+// have changed the handle since: the listing says nothing about that one, so it is kept as it is (nothing released,
+// and no older tab adopted over it) and the next listing decides.
+export function adoptStudio(store: Store, project: string, now: number, listedFor?: string | null): string | null {
   const v = studioView(store, project);
   if (!v) return null;
+  const held = (v.member?.handle as string | null) || null;
+  if (listedFor !== undefined && held !== listedFor) return held;
   const handle = pickHandle(v), m = v.member;
   if (!m && !handle) return null;
   const ow = store.db.query("SELECT gone_at, walk, agent, account, live_model FROM observed_workers WHERE project = ? AND wt = ?").get(project, v.wt) as Row | null;

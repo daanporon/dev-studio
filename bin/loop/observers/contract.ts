@@ -43,7 +43,7 @@ import { promptDraft, workingOnScreen } from "../squad/member-ready.ts";
 import { limitInt } from "../settings/limits.ts";
 import { mainAgents, subAgents, liveModel, mangle, shellAdapter, type LiveAccount, type SubAgent, type Walk } from "./orca.ts";
 import { sideBackend, studioContract } from "../squad/backend.ts";
-import { adoptStudio, contractCandidates, STUDIO_SQUAD, studioAgent, studioMember } from "../squad/studio.ts";
+import { adoptStudio, contractCandidates, STUDIO_SQUAD, studioAgent, studioHeld, studioMember } from "../squad/studio.ts";
 
 export type ContractObserverOpts = {
   backends?: MakeContract;                 // a test's fake; the shared resolver by default
@@ -133,6 +133,7 @@ export function contractObserver(opts: ContractObserverOpts = {}): Observer {
           store.event("plugin_error", { project, squad: topic, payload: { plugin: "observer:contract", error: (e as Error).message } });
           continue;
         }
+        const listedFor = g.studio ? studioHeld(store, project) : null;
         const l = await c.backend.call("terminal.list", {});
         if (!l.ok) continue; // no evidence: nothing written, nothing marked gone
         const seen: Seen[] = members.map((m) => {
@@ -174,7 +175,7 @@ export function contractObserver(opts: ContractObserverOpts = {}): Observer {
         store.tx(() => {
           seen.forEach((s, i) => write(store, project, topic, g.backend, s, reads[i], walks, procs === "failed", now, quiet, trees[i]));
           // U51: after a list that succeeded, as the Orca observer adopts an Orca Studio (observers/orca.ts).
-          if (g.studio) adoptStudio(store, project, now);
+          if (g.studio) adoptStudio(store, project, now, listedFor);
         });
       }
     },
