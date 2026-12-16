@@ -1976,7 +1976,7 @@ function DoctorResult({ D, toast }) {
         ${shown.length > 0 && html`<ul class="doc-rows">${shown.map((c) => html`<li class="doc-row" key=${c.check}>
           <div class="doc-what"><span class=${"doc-st " + c.status}>${c.status === "pass" ? "pass" : c.status === "warn" ? "WARN" : c.status === "fail" ? "FAIL" : c.status}</span> <b class="doc-nm">${c.check}</b> <span class=${"doc-dt" + (c.status === "pass" ? " mut" : "")}>${dxLocal(c.detail)}</span></div>
           ${c.status !== "pass" && c.fix && html`<div class="doc-fix">fix: ${dxFix(c.fix).map((x, i) => x.cmd ? html`<${React.Fragment} key=${i}> <${CmdBox} cmd=${x.cmd} label=${"Copy the fix for " + c.check} /> </${React.Fragment}>`
-            : x.code ? html`<code key=${i}>${x.code}</code>` : html`<${React.Fragment} key=${i}>${x.text}</${React.Fragment}>`)}</div>`}
+            : x.code ? html`<code key=${i}>${x.code}</code>` : x.text)}</div>`}
         </li>`)}</ul>`}
       </section>`;
     })}
