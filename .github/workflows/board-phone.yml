@@ -17,10 +17,15 @@ permissions:
   contents: read
 
 jobs:
-  board-phone:
-    name: board-phone
+  # One run of every view takes about 20 minutes, so four parts run side by side (tests/browser/board-phone.ts --part).
+  part:
+    name: board-phone part ${{ matrix.part }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     steps:
       # The checkout is the PR merged into its base, so HEAD^1 is the base: depth 2 is all the history needed.
       - uses: actions/checkout@v4
@@ -48,11 +53,27 @@ jobs:
       - name: Check the phone rules
         if: steps.changed.outputs.board == 'true'
         timeout-minutes: 20
-        run: bun tests/browser/board-phone.ts --base HEAD^1 --desktop-report --out "$RUNNER_TEMP/board-phone"
+        run: bun tests/browser/board-phone.ts --base HEAD^1 --desktop-report --part "${{ matrix.part }}/4" --out "$RUNNER_TEMP/board-phone"
       - name: Upload the screenshots
         if: failure() && steps.changed.outputs.board == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: board-phone
+          name: board-phone-${{ matrix.part }}
           path: ${{ runner.temp }}/board-phone
           if-no-files-found: ignore
+
+  # The check's name: green only when every part passed (a part that changes no board file passes at once); a failed,
+  # cancelled or timed-out part makes it red.
+  board-phone:
+    name: board-phone
+    needs: part
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every part passed
+        env:
+          PARTS: ${{ needs.part.result }}
+        run: |
+          echo "parts: $PARTS"
+          [ "$PARTS" = success ]

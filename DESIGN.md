@@ -191,14 +191,18 @@ color, never the width. A 3px left border marks a card's state where a whole car
 Quiet by default. `.btn` is Raised Panel with a Rule border, 6px corners and 6px/12px padding; its hover lightens the
 border (#3a4458). `.btn.pri` is Signal Amber with dark text (#1a1405), 600 weight, for the one action that commits.
 `.btn.sm` is 3px/9px at 12px. Disabled buttons are 50% opacity.
+A popup has at most one `.btn.pri`. In its footer (`.qfoot`) Cancel is `.pf-cancel` (no fill, Muted text) on the left and
+the main button is on the right; a popup that removes, cancels, revokes or dismisses keeps a plain or red main button.
 
 ### Chips
 Pills (999px) on Panel with a Rule border, 12–13px text: filters and small toggles. A chip that is on is #283040
 with a #3a4458 border.
 
 ### Inputs
-Night background, Rule border, 6px corners, inherited font; 16px and at least 44px high at phone width. A bad value
-turns its border Alarm Red with the error in 12px red text below.
+Raised Panel background, Rule border, 6px corners, inherited font, a Link Blue focus outline; 16px and at least 44px
+high at phone width. Every popup with a form uses one style, taken from Go AFK: a label is `.pf-field` (text above its
+control) and every text box, select, radio and checkbox is `.pf-in`. A bad value turns its border Alarm Red with the
+error in 12px red text below.
 
 ### Icons
 One set of line icons, from Lucide (ISC; a few derived from Feather, MIT), drawn as 24px SVG paths with a 2px round

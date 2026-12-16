@@ -14,6 +14,7 @@ import { unknownRole } from "../loop/reconcilers/requests.ts";
 import { movable } from "../loop/capacity/place.ts";
 import { onSide } from "../loop/squad/backend.ts";
 import { holdTester } from "../loop/squad/held-tester.ts";
+import { sideAllowed } from "../loop/settings/limits.ts";
 
 export const help = `<role> [--unit <slug>] [--suffix <s>] [--tier standard|hard] [--spec <text>] [--squad <project>/<topic>] [--by <who>] [--wait <s>] [--hold] — start a role in the squad: a builder takes --unit (its suffix), other roles --suffix; the squad defaults to the one this worktree belongs to; --host <name> starts it on that side host; --hold (a tester) keeps it up after its pass, until the operator closes it`;
 
@@ -79,6 +80,10 @@ export async function run(args: string[]): Promise<number> {
     // already in hand. One whose start failed (or ended otherwise) is wished again, as a new episode.
     const live = s.db.query("SELECT * FROM members WHERE project = ? AND squad = ? AND role = ? AND suffix = ? AND COALESCE(status, '') != 'gone' ORDER BY id DESC")
       .get(sq.project, sq.topic, role, suffix) as Row | null;
+    // `side_hosts off` refuses a forced side host; a member with its worktree there may still restart there.
+    if (host !== null && !sideAllowed(s, sq.project) && !(live?.wt && live.host === host)) {
+      console.error(`ds request: side hosts are off for project ${sq.project} (side_hosts off); --host ${host} is refused`); return 1;
+    }
     let row: Row, changed = false;
     if (live && (live.status === "running" || (live.want === "running" && live.want_result == null))) {
       row = live;

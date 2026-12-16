@@ -16,6 +16,8 @@ import { placeSide, refusal } from "../../bin/loop/capacity/place.ts";
 import { run as request } from "../../bin/commands/request.ts";
 import { LINK_VERSION } from "../../bin/link/protocol.ts";
 import { UP_MIGRATION } from "../../bin/link/replica.ts";
+import { mainRepos } from "../../bin/lib/host-checks.ts";
+import { limitValueProblem } from "../../bin/lib/operator.ts";
 import type { TickCtx } from "../../bin/loop/core/plugins.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
@@ -301,5 +303,113 @@ describe("U11: placement picks a side host", () => {
     side(s, "alpha");
     live(s);
     expect(waits(pick(s, req("builder", { member: asks(s), place: false }), T)).why).toBe("slot");
+  });
+});
+
+describe("side_hosts off: a project's new starts stay on main", () => {
+  const sides = (s: Store, project: string, value: "on" | "off") =>
+    s.upsert("config", { project, file: "limits.conf", key: "side_hosts" }, { value, observed_at: T });
+  // A second project with its own squad and, on main, its one Builder running.
+  function otherProject(s: Store): number {
+    s.upsert("squads", { project: "gy", topic: "demo" }, { status: "running", observed_at: T, updated_at: T });
+    s.upsert("observed_workers", { project: "gy", wt: "local::/wt/gy" }, { state: "working", presence: "running", observed_at: T });
+    member(s, { project: "gy", status: "running", want: "running", wt: "local::/wt/gy", tier: "hard" });
+    return asks(s, { project: "gy" });
+  }
+  const reason = (s: Store, id: number) => String(s.get("picks", { member: id })!.reason);
+
+  test("the off project waits on main and says why; a project left on takes the host in the same walk; on places it", () => {
+    const s = fixture();
+    sample(s, "local");
+    side(s, "alpha");
+    live(s);
+    const id = asks(s), other = otherProject(s);
+    sides(s, "fx", "off");
+    const go = reconcile(ctx(s));
+    expect([go.has(id), go.has(other)]).toEqual([false, true]);
+    expect(hostCol(s, id)).toBeNull();
+    expect(reason(s, id)).toMatch(/^WAIT slot: .*; side hosts: off for this project$/s);
+    expect(hostCol(s, other)).toBe("alpha");
+    sides(s, "fx", "on");
+    expect(reconcile(ctx(s)).has(id)).toBe(true);
+    expect(hostCol(s, id)).toBe("alpha");
+  });
+
+  test("off with no accepted side host: main's wait is said as before", () => {
+    const s = fixture();
+    live(s);
+    const id = asks(s);
+    sides(s, "fx", "off");
+    reconcile(ctx(s));
+    expect(reason(s, id)).not.toContain("side hosts");
+  });
+
+  test("a start placed but not begun goes back to main", () => {
+    const s = fixture();
+    sample(s, "local");
+    side(s, "alpha");
+    const first = live(s);
+    const id = asks(s);
+    reconcile(ctx(s));
+    expect(hostCol(s, id)).toBe("alpha");
+    sides(s, "fx", "off");
+    expect(reconcile(ctx(s)).has(id)).toBe(false);
+    s.db.run("UPDATE members SET want = 'gone', status = 'gone' WHERE id = ?", [first]);
+    s.db.run("DELETE FROM observed_workers WHERE project = 'fx'");
+    expect(reconcile(ctx(s)).has(id)).toBe(true);
+    expect(hostCol(s, id)).toBeNull();
+  });
+
+  test("a forced host is refused by ds request, and a member already forced there does not begin", async () => {
+    const s = fixture();
+    sample(s, "local");
+    side(s, "alpha");
+    const id = asks(s, { host: "alpha" });
+    sides(s, "fx", "off");
+    expect(waits(pick(s, req("builder", { member: id }), T)).reason).toBe("WAIT host: alpha: side hosts are off for this project");
+    s.upsert("units", { project: "fx", squad: "demo", slug: "new" }, { status: "planned", observed_at: T, updated_at: T });
+    process.env.DS_STATE_ROOT = s.root;
+    const said: string[] = [], err = console.error;
+    console.error = (m: string) => { said.push(m); };
+    try { expect(await request(["builder", "--unit", "new", "--squad", "fx/demo", "--host", "alpha"])).toBe(1); } finally { console.error = err; }
+    expect(said).toEqual(["ds request: side hosts are off for project fx (side_hosts off); --host alpha is refused"]);
+    expect(s.db.query("SELECT 1 FROM members WHERE suffix = 'new'").get()).toBeNull();
+  });
+
+  test("a member with its worktree on a side host carries on and may restart there", async () => {
+    const s = fixture();
+    sample(s, "local");
+    side(s, "alpha");
+    const id = live(s, "alpha");
+    const suffix = String(s.get("members", { id })!.suffix);
+    s.upsert("units", { project: "fx", squad: "demo", slug: suffix }, { status: "planned", observed_at: T, updated_at: T });
+    sides(s, "fx", "off");
+    expect(starts(pick(s, req("builder", { member: id }), T))).toBeTruthy();
+    process.env.DS_STATE_ROOT = s.root;
+    const log = console.log;
+    console.log = () => {};
+    try { expect(await request(["builder", "--unit", suffix, "--squad", "fx/demo", "--host", "alpha"])).toBe(0); } finally { console.log = log; }
+    expect(hostCol(s, id)).toBe("alpha");
+  });
+
+  test("a Tester or Researcher starts on main while main is critical", () => {
+    const s = fixture();
+    side(s, "alpha");
+    sample(s, "local", { mem_avail_kb: 1_000_000 });
+    sides(s, "fx", "off");
+    for (const role of ["tester", "researcher"]) expect(starts(pick(s, req(role), T)).host).toBeNull();
+  });
+
+  test("a side host is not asked to read an off project's repo", () => {
+    const s = fixture();
+    s.upsert("projects", { label: "fx" }, { owner: "acme", name: "fx", observed_at: T });
+    s.upsert("projects", { label: "gy" }, { owner: "acme", name: "gy", observed_at: T });
+    sides(s, "fx", "off");
+    expect(mainRepos(s)).toEqual(["https://github.com/acme/gy.git"]);
+  });
+
+  test("the key takes on or off only", () => {
+    expect(limitValueProblem("side_hosts", "maybe")).toBe("side_hosts must be on or off (got 'maybe')");
+    expect(limitValueProblem("side_hosts", "off")).toBeFalsy();
   });
 });
