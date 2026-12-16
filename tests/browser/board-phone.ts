@@ -248,7 +248,7 @@ const openMail: Open = async (p, base) => {
     Object.assign(j, { source: "transcript", working: false, sends: [], questions: [], screen: null, turns: [{ role: "assistant", text: "a reply before the mail", at: at - 120 }],
       mail: [m(1, 90, { loop: true, role: "loop", subject: "review threads on #7" }),
         m(2, 60, { out: true, role: "builder", suffix: "u51-compliance-manager-scope", squad: "a-made-up-squad-with-a-long-name", state: "waiting", subject: "A subject that is long enough to need more than one line on a phone", body: "see /a/made/up/path/that/does/not/break/anywhere/and/is/wider/than/a/phone/screen.md" }),
-        m(3, 30, { read_at: at - 10, state: "answered", body: "A body with a code block:\n\n```\na line of code that is much wider than the bubble it sits in on a phone screen\n```" })] });
+        m(3, 30, { read_at: at - 10, replied_at: at - 5, state: null, body: "A body with a code block:\n\n```\na line of code that is much wider than the bubble it sits in on a phone screen\n```" })] });
     await r.fulfill({ response: res, json: j });
   });
   if (!(await openChat(p))) return false;

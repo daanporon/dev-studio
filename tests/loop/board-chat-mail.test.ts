@@ -101,6 +101,22 @@ describe("GET api/chat mail", () => {
     expect(out).not.toContain("ghp_Ab1Ab1");
   });
 
+  test("replied: a direct reply's time in both chats, replied_at without a row, a later mail back for a question only", () => {
+    const { mail, chat } = seed();
+    const a = mail("thinker", "lead", T0 + 1);
+    const r = mail("lead", "thinker", T0 + 20, { reply_to: a });
+    const b = mail("thinker", "lead", T0 + 30, { replied_at: T0 + 35 });
+    const at = (wt: string) => chat(wt).map((x) => [x.id, x.replied_at]);
+    expect(at(LEAD)).toEqual([[a, T0 + 20], [r, null], [b, T0 + 35]]);
+    expect(at(THINKER)).toEqual(at(LEAD));
+    const plain = mail("builder-u1-a", "lead", T0 + 40);
+    mail("lead", "builder-u1-a", T0 + 45);
+    const q = mail("builder-u2-b", "lead", T0 + 50, { needs_reply: 1 });
+    mail("lead", "builder-u2-b", T0 + 57);
+    const got = new Map(chat().map((x) => [x.id, x.replied_at]));
+    expect([got.get(plain), got.get(q)]).toEqual([null, T0 + 57]);
+  });
+
   test("the state is the Inbox's, and read_at comes along", () => {
     const { d, s, mail, chat } = seed();
     mail("lead", "thinker", T0 + 4); // first by id: a later-id mail back would answer the question below
@@ -108,8 +124,8 @@ describe("GET api/chat mail", () => {
     mail("thinker", "lead", T0 + 2, { read_at: T0 + 9, needs_reply: 1 });
     mail("thinker", "lead", T0 + 3, { read_at: T0 + 9, needs_reply: 1, replied_at: T0 + 10 });
     const inbox = (messagesJson({ project: "demo", topic: "sq", wt: LEAD }, d) as any).messages.map((x: any) => [x.id, x.state]).reverse();
-    expect(chat().filter((x) => !x.out).map((x) => [x.id, x.state])).toEqual(inbox);
-    expect(chat().map((x) => [x.state, x.read_at])).toEqual([["unread", null], ["waiting", T0 + 9], ["answered", T0 + 9], ["unread", null]]);
+    expect(chat().filter((x) => !x.out).map((x) => [x.id, x.state])).toEqual(inbox.map(([id, st]: any[]) => [id, st === "answered" ? null : st]));
+    expect(chat().map((x) => [x.state, x.read_at])).toEqual([["unread", null], ["waiting", T0 + 9], [null, T0 + 9], ["unread", null]]);
     s.db.run("INSERT INTO pause_members (project, squad, role, suffix, generation, state, requested_at) VALUES ('demo', 'sq', 'thinker', '', 'g1', 'paused', 1)");
     expect(chat().at(-1)).toMatchObject({ state: "held", to: "thinker" });
   });
@@ -146,7 +162,7 @@ const board = {
 };
 const served = (turns: any[], mail: any[]) => ({ agent: "claude", source: "transcript", working: false, updated_at: 1, sends: [], crew: [], turns, mail });
 const m = (id: number, at: number, over: Record<string, any> = {}) => ({ id, at, out: false, loop: false, role: "lead", suffix: "", squad: null, to: "builder-u6",
-  read_at: null, state: "unread", subject: "Subject " + id, body: "Body " + id, ...over });
+  read_at: null, replied_at: null, state: "unread", subject: "Subject " + id, body: "Body " + id, ...over });
 const wait = (ms: number) => new Promise((x) => setTimeout(x, ms));
 
 async function openChat(turns: any[], mail: any[]) {
@@ -186,12 +202,15 @@ describe("the chat's mail bubbles", () => {
   test("in and out, names, the robot or the mail icon, and the state words", async () => {
     const t = await openChat([{ role: "assistant", text: "one", at: now - 100 }], [
       m(1, now - 50, { role: "thinker", state: "waiting", read_at: now - 20 }), m(2, now - 40, { out: true, state: "held", to: "lead" }),
-      m(3, now - 30, { squad: "other-squad", state: "answered", read_at: now - 20 }), m(4, now - 20, { role: "worker", state: null }),
+      m(3, now - 30, { squad: "other-squad", state: null, read_at: now - 20, replied_at: now - 15 }), m(4, now - 20, { role: "worker", state: null }),
     ]);
     try {
       expect([1, 2, 3, 4].map((id) => t.bubble(id).querySelector("b").textContent)).toEqual(["Thinker", "to Lead", "Lead · other-squad", "Worker"]);
       expect([1, 2, 3, 4].map((id) => t.bubble(id).classList.contains("out"))).toEqual([false, true, false, false]);
-      expect([1, 2, 3, 4].map((id) => t.bubble(id).querySelector(".chat-mst")?.textContent ?? "")).toEqual(["no answer yet", "waits until Lead resumes", "answered", ""]);
+      expect([1, 2, 3, 4].map((id) => t.bubble(id).querySelector(".chat-mst")?.textContent ?? "")).toEqual(["no answer yet", "waits until Lead resumes", "", ""]);
+      const at = new Date((now - 15) * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+      expect([1, 2, 3, 4].map((id) => t.bubble(id).querySelector(".chat-mrep")?.textContent ?? "")).toEqual(["", "", "replied " + at, ""]);
+      expect(t.bubble(3).querySelectorAll(".chat-mrep svg").length).toBe(1);
       expect([1, 2, 3, 4].map((id) => t.bubble(id).querySelectorAll(".robot:not(.chat-mic) svg").length)).toEqual([1, 1, 1, 0]);
       expect(t.bubble(4).querySelectorAll(".chat-mic").length).toBe(1);
     } finally { await t.r.window.happyDOM.close(); }

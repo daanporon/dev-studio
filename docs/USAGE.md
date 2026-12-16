@@ -1331,8 +1331,8 @@ A member's restart or new session shows as a "new session" line; earlier message
 the time it was sent: mail that came in is filled, in the sender's colour and with the sender's robot, and mail that went out
 is dashed and reads `to Lead` (mail with another squad names that squad). A bubble shows the subject and two lines; click it,
 or press Enter on it, to read the rest (the first 4,000 characters; the Inbox has all of a longer one). After the time, one tick
-means sent and not read yet and two ticks mean read: point at it, or open the mail, to see when. A bubble also says `no answer yet`,
-`answered`, or `waits until <role> resumes`. A message from the loop is one folded line. The chat shows the newest 40 since its
+means sent and not read yet and two ticks mean read: point at it, or open the mail, to see when. A mail that got a reply shows an arrow and `replied 14:26`; a bubble can also say
+`no answer yet` or `waits until <role> resumes`. A message from the loop is one folded line. The chat shows the newest 40 since its
 oldest message, none in the live-screen view and none of your own messages. It is only for reading: opening a mail marks
 nothing read and mail adds no count or dot.
 
