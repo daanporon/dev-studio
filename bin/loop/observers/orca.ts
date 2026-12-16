@@ -26,7 +26,7 @@ import { lastStart, stopOpen } from "../squad/member-state.ts";
 import { HEADLESS } from "./codex.ts";
 import { backendOp, backendPath, inProcess } from "../io/orca.ts";
 import { redact } from "../core/redact.ts";
-import { adoptStudio, STUDIO_SQUAD, studioAgent } from "../squad/studio.ts";
+import { adoptStudio, STUDIO_SQUAD, studioAgent, studioHeld } from "../squad/studio.ts";
 import { loopProjects } from "../settings/projects.ts";
 import { offOrca, projectOnOrca, studioContract, wtHost } from "../squad/backend.ts";
 import { KEYS_STALE_S } from "../chat/keys.ts";
@@ -344,17 +344,19 @@ async function pool<T>(items: T[], n: number, fn: (t: T) => Promise<void>): Prom
 export function orcaObserver(adapter: OrcaAdapter = shellAdapter()): Observer {
   // ps and the inbox are host-wide: read once per tick, whichever project asks first.
   let shared: { tick: number; ps: Promise<PsWorktree[]>; unread: Promise<Unread[]>; accounts: Promise<LiveAccount[] | "failed" | null>;
-    terminals: Promise<LiveTerminal[] | null>; dispatches: Map<string, Promise<RunDispatch[] | null>> } | null = null;
+    terminals: Promise<LiveTerminal[] | null>; studios: Map<string, string | null>; dispatches: Map<string, Promise<RunDispatch[] | null>> } | null = null;
   // The process walk costs a /proc scan: read at most every DS_LOOP_LIVE_ACCOUNT_S (30 s); a tick in
   // between leaves the main-agent columns as they are, and a failed read too but for `walk`, which
   // reads unknown (account_at says how old the kept values are).
   let accountsAt = -Infinity;
-  const host = (tick: number, now: number) => {
+  const host = (store: Store, tick: number, now: number) => {
     if (shared?.tick !== tick) {
+      // Each project's Studio handle as it was before the shared listing is asked for (adoptStudio's `listedFor`).
+      const studios = new Map((store.db.query("SELECT label FROM projects").all() as { label: string }[]).map((r) => [r.label, studioHeld(store, r.label)]));
       const due = !!adapter.agentAccounts && now - accountsAt >= envInt("DS_LOOP_LIVE_ACCOUNT_S", 30);
       if (due) accountsAt = now;
       shared = { tick, ps: adapter.ps(), unread: adapter.unread(), accounts: due ? adapter.agentAccounts!().catch(() => "failed" as const) : Promise.resolve(null),
-        terminals: adapter.terminals ? adapter.terminals().catch(() => null) : Promise.resolve(null), dispatches: new Map() };
+        terminals: adapter.terminals ? adapter.terminals().catch(() => null) : Promise.resolve(null), studios, dispatches: new Map() };
       shared.ps.catch(() => {}); shared.unread.catch(() => {}); // awaited per project; no unhandled rejection
       shared.terminals.catch(() => {});
     }
@@ -366,7 +368,7 @@ export function orcaObserver(adapter: OrcaAdapter = shellAdapter()): Observer {
     async run(ctx: TickCtx) {
       const { store, project, now } = ctx;
       if (!projectOnOrca(store, project)) return; // nothing of it is on Orca: no call, no write, nothing marked gone
-      const h = host(ctx.tick, now);
+      const h = host(store, ctx.tick, now);
       const [dir, ps, unread, procs, terminals] = await Promise.all([adapter.directory(project, store.root), h.ps, h.unread, h.accounts, h.terminals]);
       if (ctx.facts) {
         ctx.facts.unreadRuns = coordinatorMail(store, unread);
@@ -484,7 +486,7 @@ export function orcaObserver(adapter: OrcaAdapter = shellAdapter()): Observer {
             AND wt NOT LIKE 'local::%' AND wt NOT IN (SELECT value FROM json_each(?)) AND host = 'local'`,
           [now, project, JSON.stringify([...ids]), theirs]);
         // U261: only a listing that succeeded can adopt, keep or release the Studio's terminal.
-        if (terminals && !studioOff) adoptStudio(store, project, now);
+        if (terminals && !studioOff) adoptStudio(store, project, now, h.studios.get(project) ?? null);
       });
 
       // A standing member's dispatch status and when it was seen to change (U64). worker-list has no
@@ -537,8 +539,9 @@ export function orcaObserver(adapter: OrcaAdapter = shellAdapter()): Observer {
       // pick whichever agent terminal there printed last); not adopted, it is not read. The handle is
       // read again once its output moved past the last read and then stayed quiet STUDIO_SETTLE_S, so
       // studioReady sees the prompt row as it rests, without a read per tick while the Studio prints.
+      // A handle a move recorded that no listing has seen yet has no terminal row: it is read after one has.
       const reads: { wt: string; handle?: string }[] = tails.filter((wt) => wt !== studioWt).map((wt) => ({ wt }));
-      const held = studioWt ? (store.db.query("SELECT m.handle, t.tail_at, t.doc FROM members m LEFT JOIN observed_terminals t ON t.project = m.project AND t.handle = m.handle AND t.gone_at IS NULL WHERE m.project = ? AND m.squad = ? AND m.wt = ? AND m.handle IS NOT NULL ORDER BY m.id DESC")
+      const held = studioWt ? (store.db.query("SELECT m.handle, t.tail_at, t.doc FROM members m JOIN observed_terminals t ON t.project = m.project AND t.handle = m.handle AND t.gone_at IS NULL WHERE m.project = ? AND m.squad = ? AND m.wt = ? AND m.handle IS NOT NULL ORDER BY m.id DESC")
         .get(project, STUDIO_SQUAD, studioWt) as Row | null) : null;
       if (held) {
         let out = 0; try { out = Number(JSON.parse(String(held.doc ?? "{}")).last_output_at ?? 0); } catch { /* no doc */ }
