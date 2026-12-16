@@ -342,13 +342,20 @@ const ARROW_PLACE = async () => {
   await wait();
   const a = document.querySelector(".chat-down"), bot = foot.querySelector(".chat-bot > .robot");
   if (!a || !bot) return ["scrolled up there is no jump-to-newest or no robot"];
-  const bad: string[] = [], d = a.getBoundingClientRect(), r = bot.getBoundingClientRect(), view = l.getBoundingClientRect();
-  if (Math.abs((d.top + d.bottom) / 2 - (r.top + r.bottom) / 2) > 2) bad.push("jump-to-newest is not on the robot's middle");
+  const bad: string[] = [], d = a.getBoundingClientRect(), view = l.getBoundingClientRect();
+  const send = document.querySelector(".chat-send")?.getBoundingClientRect();
+  if (send && send.width) {
+    if (Math.abs(d.width - send.width) > 1 || Math.abs(d.height - send.height) > 1) bad.push(`jump-to-newest is ${d.width}x${d.height} px, the send button ${send.width}x${send.height}`);
+    if (Math.abs((d.left + d.right) / 2 - (send.left + send.right) / 2) > 1) bad.push("jump-to-newest is not on the send button's middle line");
+  }
+  const clear = foot.getBoundingClientRect().bottom - d.bottom;
+  if (clear < 3 || clear > 5) bad.push("jump-to-newest is " + clear + " px above the divider, not about 4");
+  if (/^(transparent|rgba\(.*, 0\))$/.test(getComputedStyle(a).backgroundColor)) bad.push("jump-to-newest has no solid background");
   if (Math.abs(foot.getBoundingClientRect().height - without) > 0.5) bad.push("jump-to-newest changes the line's height");
   if ([...l.querySelectorAll(".chat-turn")].some((t) => { const b = t.getBoundingClientRect(); return Math.min(b.bottom, view.bottom) > d.top && b.top < d.bottom && b.left < d.right && b.right > d.left; })) bad.push("jump-to-newest covers a message");
   const phone = innerWidth <= 720, pad = phone ? getComputedStyle(a, "::after") : null, px = (v: string) => parseFloat(v) || 0;
   const tap = pad ? { left: d.left + 1 + px(pad.left), right: d.right - 1 - px(pad.right), top: d.top + 1 + px(pad.top), bottom: d.bottom - 1 - px(pad.bottom) } : d;
-  if (phone && (d.width > 32.5 || d.height > 32.5)) bad.push("jump-to-newest is drawn " + Math.round(d.width) + "x" + Math.round(d.height) + " px");
+  if (phone && (d.width > 34.5 || d.height > 34.5)) bad.push("jump-to-newest is drawn " + Math.round(d.width) + "x" + Math.round(d.height) + " px");
   if (phone && (tap.right - tap.left < 43.5 || tap.bottom - tap.top < 43.5)) bad.push("the tap area of jump-to-newest is under 44 px");
   if (tap.bottom > document.querySelector(".qfoot")!.getBoundingClientRect().top + 0.5) bad.push("the tap area of jump-to-newest reaches the message box area");
   const btn = foot.querySelector(".chat-bot > .btn");

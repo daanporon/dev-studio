@@ -26,9 +26,15 @@ test("every Builder of a squad has the same robot", () => {
 
 for (const [name, member, state] of [
   ["working", m, "work"], ["waiting", { ...m, state: "waiting" }, "idle"], ["done", { ...m, state: "done" }, "idle"],
-  ["paused", { ...m, pause: { state: "paused" } }, "need"], ["settled", { ...m, state: "\u26a0 settled" }, "need"],
+  ["paused", { ...m, pause: { state: "paused" } }, "pause"], ["settled", { ...m, state: "\u26a0 settled" }, "need"],
   ["gone", { ...m, state: "gone" }, "stuck"], ["limited", { ...m, limited: { line: "x" } }, "stuck"],
   ["broken", { ...m, state: "gone", broken: true }, "broken"],
+  ["pausing and still working", { ...m, state: "pausing", working: true, pause: { state: "pausing" } }, "work"],
+  ["pausing and no longer working", { ...m, state: "pausing", pause: { state: "pausing" } }, "pause"],
+  ["resuming", { ...m, state: "resuming", pause: { state: "resuming" } }, "pause"],
+  ["paused and limited", { ...m, state: "paused", limited: { line: "x" }, pause: { state: "paused" } }, "stuck"],
+  ["paused and moving off a limit", { ...m, state: "paused", limited: { line: "x", switching: true }, pause: { state: "paused" } }, "need"],
+  ["paused and broken", { ...m, state: "gone", broken: true, pause: { state: "paused" } }, "broken"],
 ] as const) test(`a ${name} member's robot is ${state}`, () => {
   expect(robotState(squad, member)).toBe(state);
 });
@@ -51,7 +57,29 @@ test("idle sleeps: it breathes, has the z, and no open eyes", () => {
   expect(count(s, "rb-blink")).toBe(0);
 });
 
-test("held or paused stands still, looks up, with the amber mark", () => {
+test("paused stands still, with flat eyes, a straight mouth and the grey two-bar mark, in the role's own colour", () => {
+  const s = ROBOT.svg("builder", "pause");
+  expect(count(s, "M15 26h6M27 26h6")).toBe(1);
+  expect(count(s, "M21.5 35h5")).toBe(1);
+  expect(count(s, "#aeb6c4")).toBe(1);
+  expect(count(s, 'width="2.3" height="6.8"')).toBe(2);
+  expect(count(s, "#e59a6c") > 0).toBe(true);
+  expect(count(s, "rb-") + count(s, "#f2b53d")).toBe(0);
+});
+
+test("a message on its way does not wake a paused member's robot", () => {
+  const seen: string[] = [];
+  const view = new Function("STOP_WHY", "pauseLabel", "html", "crewDotView",
+    `${page.slice(dotFrom, dotTo)}\n${page.slice(from, to).replace("ROBOT.svg(m.role, st)", "(seen(st), '')")}\nreturn robotView;`
+      .replace('"use strict";', ""));
+  (globalThis as any).seen = (st: string) => seen.push(st);
+  try {
+    view({}, () => "Paused", () => "robot", () => "dot")(squad, { ...m, state: "paused", pause: { state: "paused" } }, true);
+  } finally { delete (globalThis as any).seen; }
+  expect(seen).toEqual(["pause"]);
+});
+
+test("held stands still, looks up, with the amber mark", () => {
   const s = ROBOT.svg("builder", "need");
   expect(count(s, "#f2b53d")).toBe(1);
   expect(count(s, "rb-bob") + count(s, "rb-glance")).toBe(0);
@@ -104,12 +132,21 @@ for (const [name, member, working, asks, face] of [
   ["working", m, true, false, ["work", "Working\u2026"]],
   ["idle", { ...m, state: "waiting" }, false, false, ["idle", ""]],
   ["asking", { ...m, state: "waiting" }, false, true, ["need", "Waiting on you"]],
-  ["paused", { ...m, pause: { state: "paused" } }, false, false, ["need", "Paused"]],
+  ["paused", { ...m, pause: { state: "paused" } }, false, false, ["pause", "Paused"]],
+  ["paused with a reason", { ...m, pause: { state: "paused", reason: "by you" } }, false, false, ["pause", "Paused: by you"]],
+  ["paused with a stale turn", { ...m, pause: { state: "paused" } }, true, false, ["pause", "Paused"]],
+  ["paused with an open question", { ...m, pause: { state: "paused" } }, false, true, ["need", "Waiting on you"]],
+  ["paused at a usage limit", { ...m, limited: { line: "x" }, pause: { state: "paused" } }, false, false, ["stuck", "Usage limit: x"]],
+  ["pausing in a turn", { ...m, state: "pausing", pause: { state: "pausing" } }, true, false, ["work", "Working\u2026"]],
+  ["pausing and at rest", { ...m, state: "pausing", pause: { state: "pausing" } }, false, false, ["pause", "Pausing"]],
   ["broken", { ...m, state: "gone", broken: true }, true, false, ["broken", "Stopped unexpectedly"]],
   ["gone", { ...m, state: "gone" }, false, false, ["stuck", "Gone: no live session"]],
   ["unknown to the board", { role: "studio" }, false, false, ["idle", ""]],
 ] as const) test(`the chat's robot for a ${name} member`, () => {
   expect(chatBot({ hidden: false }).chatRobotFace(squad, member, working, asks)).toEqual([...face]);
+});
+test("the chat's robot for a paused member stays paused while a message is on its way", () => {
+  expect(chatBot({ hidden: false }).chatRobotFace(squad, { ...m, pause: { state: "paused" } }, false, false, true)).toEqual(["pause", "Paused"]);
 });
 
 test("the chat's robot does not hop on load", () => {
@@ -166,7 +203,7 @@ for (const [name, s, member, face, buttons] of [
   ["an unreachable Lead", { lead: { verdict: "unreachable" } }, { role: "lead", state: "waiting" }, ["stuck", "Lead unreachable: the loop cannot deliver Run mail; it needs a restart"], [{ label: "Restart", pri: false }]],
   ["a Builder of a squad whose Lead is hung", { lead: { verdict: "hung" } }, m, ["idle", ""], []],
   ["a finished Builder", squad, { ...m, state: "done" }, ["idle", ""], []],
-  ["a paused Builder", squad, { ...m, pause: { state: "paused" } }, ["need", "Paused"], []],
+  ["a paused Builder", squad, { ...m, pause: { state: "paused" } }, ["pause", "Paused"], []],
 ] as [string, any, any, string[], unknown[]][]) test(`the chat's robot line: ${name}`, () => {
   const got = chatLine(s, member);
   expect(got.face).toEqual(face);

@@ -28,7 +28,10 @@ for (const [name, member, state, say] of [
   ["working", { state: "working" }, "work", "working"],
   ["idle", { state: "idle" }, "idle", "idle"],
   ["needs you", { state: "working", terminals: 2 }, "need", "2 live sessions in one worktree"],
-  ["paused", { state: "working", pause: { state: "paused" } }, "need", "Paused"],
+  ["paused", { state: "paused", pause: { state: "paused" } }, "pause", "Paused"],
+  ["pausing and still working", { state: "pausing", working: true, pause: { state: "pausing" } }, "work", "Pausing"],
+  ["pausing and at rest", { state: "pausing", pause: { state: "pausing" } }, "pause", "Pausing"],
+  ["resuming", { state: "resuming", pause: { state: "resuming" } }, "pause", "Resuming"],
   ["broken", { state: "gone", broken: true }, "broken", "stopped unexpectedly"],
 ] as [string, any, string, string][]) test(`a ${name} member's Crew row starts with its robot`, async () => {
   expect(await firstCell(member)).toEqual({ cls: "robot", state, say, tip: say });

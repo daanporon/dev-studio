@@ -2452,6 +2452,8 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
       state, owns: arr(m.owns).map(String).join(", "), for: m.for ?? "",
       limited: lim,
       ...(broken ? { broken: true } : {}),
+      // A pause replaces `state`, so the robot needs to be told when the agent is still on its last step.
+      ...(state === "pausing" && wst(m.wt) === "working" ? { working: true } : {}),
       ...(down ? { down } : {}),
       terminals: terms[m.wt] ?? 0,
       at_prompt: m.role === "builder" && !inactive && promptOf(db, label, topic).byWt.has(String(m.wt)) ? { since: promptOf(db, label, topic).byWt.get(String(m.wt)) } : null,
