@@ -10,6 +10,7 @@ import { importJson } from "../../bin/loop/db/import-json.ts";
 import { DIRS, load, type Reconciler } from "../../bin/loop/core/plugins.ts";
 import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
 import { Loop } from "../../bin/loop/core/tick.ts";
+import { replayScriptsForTest } from "../../bin/loop/messages/replay.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const FIXTURE = join(ROOT, "tests", "fixtures", "loop", "state");
@@ -17,6 +18,7 @@ const T = 1_800_000_000;
 
 const temps: string[] = [], stores: Store[] = [];
 afterEach(() => {
+  replayScriptsForTest(null);
   for (const s of stores.splice(0)) { try { s.close(); } catch { /* closed */ } }
   for (const t of temps.splice(0)) rmSync(t, { recursive: true, force: true });
 });
@@ -46,6 +48,7 @@ case "$1" in
 esac
 `);
   chmodSync(f, 0o755);
+  replayScriptsForTest(f);   // the loop runs this in place of its own script for every replay kind
   return f;
 }
 const runs = (s: Store) => (existsSync(join(s.root, "child.log")) ? readFileSync(join(s.root, "child.log"), "utf8").trim().split("\n") : []);
