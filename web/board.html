@@ -243,7 +243,6 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 .acct-tbl{margin-bottom:14px}
 .arow .lu.awarn{color:var(--amber);white-space:normal;overflow-wrap:anywhere} .arow .al{flex-wrap:wrap} .arow .al .t{max-width:100%} .afacts{margin:-4px 0 10px;font-size:11px;color:var(--dim);overflow-wrap:anywhere}
 .acct-ctl{margin-bottom:8px}
-.acct-hosts{list-style:none;margin:0 0 14px;padding:0;font-size:12px;color:var(--mut)} .acct-hosts li{padding:2px 0;overflow-wrap:anywhere} .acct-hosts b{color:var(--fg);font-weight:600}
 .acct-pending{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin-bottom:8px;font:12px var(--mono);color:var(--mut);overflow-wrap:anywhere} .acct-pending .al{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--fg)} .acct-pending .lu{margin-top:4px} .acct-pending .awarn,.acct-form .awarn{color:var(--amber)} .acct-pending .dcode{font-size:15px;color:var(--fg);user-select:all}
 .acct-paste{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:6px} .acct-paste input{flex:1 1 200px;min-width:0} .acct-form label{display:flex;flex-direction:column;gap:4px;margin-bottom:10px}
 :where(.acct-pane) .mrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line);font:12px var(--mono);color:var(--mut)} :where(.acct-pane) .mrow:first-child{border-top:0} :where(.acct-pane) .mrow .al{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--fg);min-width:0} :where(.acct-pane) .mrow .al .t{overflow-wrap:anywhere} :where(.acct-pane) .mrow .mark,.acct-pending .mark{flex:none;font-size:10px;padding:1px 5px;border-radius:4px;background:var(--blue-bg);color:var(--blue)} :where(.acct-pane) .mrow .bdg,.acct-pending .bdg{flex:none;font-size:10px;padding:1px 6px;border-radius:4px;background:#23272f;color:var(--mut)} :where(.acct-pane) .mrow .lu.awarn{color:var(--amber);white-space:normal;overflow-wrap:anywhere} :where(.acct-pane) .mrow .mbtns{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
@@ -331,7 +330,22 @@ html{scrollbar-gutter:stable} html:has(.modal){overflow:hidden;overscroll-behavi
 .srow-ctl>.set-note{flex:1 1 100%;margin:0}
 /* Inside Settings, text a reader needs is at least Muted and 11px: Dim on Night is 3:1, too faint for it. */
 .set-body .acct-tbl :is(.thead,.unk,.rs,.frs),.set-body .acct-tbl .trow>[data-l]::before,.set-body .afacts{color:var(--mut)}
-.set-body .acct-tbl .trow.dis>:not(.mbtns){opacity:1} /* the Disabled heading says the state */
+.set-body .acct-tbl .trow.dis>:not(.mbtns){opacity:1} /* the disabled badge says the state */
+/* Settings → Accounts only (the strip and the chat share .acct-tbl): words in the page's font, monospace for paths and commands. */
+.acct-pane .acct-tbl .trow{font-family:var(--sans)} .acct-pane .path,.acct-pane code,.acct-pane .acct-folders .al .t{font-family:var(--mono)} .acct-pane .acct-off{color:var(--fg)}
+/* A phone: one compact card per account. The two ::before/::after boxes break its flex lines. */
+@media (max-width:600px){
+  .acct-pane .acct-list .trow:not(.thead){display:flex;flex-wrap:wrap;align-items:flex-start;gap:4px 8px}
+  .acct-pane .acct-list .trow::before,.acct-pane .acct-list .trow::after{content:"";flex-basis:100%;order:2}
+  .acct-pane .acct-list .trow::before{order:4}
+  .acct-pane .acct-list .trow>[data-l=Account]{flex:1 1 0} .acct-pane .acct-list .trow>.mbtns{order:1;justify-content:flex-end;max-width:45%}
+  .acct-pane .acct-list .trow>:is([data-l="5-hour"],[data-l="7-day"]){order:3;flex:1 1 0}
+  .acct-pane .acct-list .trow>.usage-none{order:3;flex-basis:100%}
+  .acct-pane .acct-list .trow>:is([data-l="Free resets"],[data-l=Hosts],[data-l=State]){order:5}
+  .acct-pane .acct-list .trow>[data-l="Free resets"]>.frs{display:inline} /* the label and its count on one line */
+  #settings .acct-list .trow>:is([data-l=Plan],[data-l=Hosts],[data-l=State],.usage-none)::before{content:none}
+  #settings .acct-list .trow>:is([data-l="5-hour"],[data-l="7-day"])::before{content:attr(data-l);display:block}
+}
 @media (max-width:600px){.set-body .acct-tbl .trow>[data-l]:empty{display:none}} /* a stacked row writes no label without a value; the desktop columns need the cell */
 .set-body :is(.bdg,.mark){font-size:11px}
 .pane-empty{padding:20px 0;font-size:13px;color:var(--mut)} .pane-empty p{margin:0 0 4px} .pane-empty-what{color:var(--fg)}
@@ -2128,7 +2142,7 @@ function accountSwitch(a, all, project, toast) {
   return html`<button class="abtn" title=${a.disabled ? "Let picks use this account again" : "No pick uses this account until it is enabled again"} onClick=${(e) => { e.stopPropagation(); switchAccount(a, all, project, toast); }} onKeyDown=${(e) => { if (e.key !== "Escape") e.stopPropagation(); }}>${a.disabled ? "Enable" : "Disable"}</button>`;
 }
 function acctWarnings(a) {
-  return html`${a.dup_folders && html`<div class="lu awarn">same login in two or more folders: ${a.dup_folders.join(" and ")}${a.source === "ds" ? ` · dev-studio uses its own copy (${a.folder}); the first copy to refresh the token logs the other out · remove the account in Orca to end this` : ""}</div>`}${a.folder_missing && html`<div class="lu awarn">folder missing: ${a.folder} · picks skip this account</div>`}`;
+  return html`${a.dup_folders && html`<div class="lu awarn">same login in two or more folders: ${a.dup_folders.map((d, i) => html`${i > 0 && " and "}<span class="path">${d}</span>`)}${a.source === "ds" ? html` · dev-studio uses its own copy (<span class="path">${a.folder}</span>); the first copy to refresh the token logs the other out · remove the account in Orca to end this` : ""}</div>`}${a.folder_missing && html`<div class="lu awarn">folder missing: <span class="path">${a.folder}</span> · picks skip this account</div>`}`;
 }
 function AccountDetail({ a, all, project, toast, isDefault }) {
   const r = a.resets, grants = r && r.state === "reported" ? (r.grants || []) : [], last = a.reset_last, g = groupUsers(a.users, project);
@@ -2246,23 +2260,11 @@ function AccountRow({ a, all, isDefault, project, open, onToggle, toast, adds, k
 // issue #125 U9: Settings' Accounts tab. The list is the host's, not the project's: every account (the disabled
 // and folder-only ones the strip hides included), the adds in progress, and Add. A folder-only login is not an
 // account, so it has no switch; its Add opens the dialog on its folder.
-// Settings › Accounts: the kind of login in plain words, and one line naming what each host holds.
+// Settings › Accounts: the kind of login in plain words.
 const kindWords = (a) => ({ "Orca + ds": "Orca profile, used by dev-studio", "ds only": "dev-studio login folder", system: "system login" })[a.tag] || null;
-function hostSummary(accounts, folderOnly) {
-  const names = new Set();
-  accounts.forEach((a) => (a.hosts || []).forEach((h) => names.add(h)));
-  folderOnly.forEach((f) => names.add(f.host || "main"));
-  if (names.size < 2) return null;
-  const parts = [...names].sort((x, y) => Number(y === "main") - Number(x === "main") || x.localeCompare(y)).map((h) => {
-    const held = accounts.filter((a) => (a.hosts || []).includes(h)).map((a) => a.tag === "system" ? a.agent + " system login" : a.agent + " " + (a.label || a.account));
-    const lone = folderOnly.filter((f) => (f.host || "main") === h);
-    const loneText = lone.length ? lone.length + " " + (new Set(lone.map((f) => f.agent)).size === 1 ? lone[0].agent + " " : "") + "login" + (lone.length > 1 ? "s" : "") + " not on the list" : "";
-    return { h, facts: [held.join(", "), loneText].filter(Boolean).join(" · ") };
-  });
-  return html`<ul class="acct-hosts">${parts.map((p) => html`<li key=${p.h}><b>${p.h}</b>: ${p.facts}</li>`)}</ul>`;
-}
-function AccountsTable({ rows, accounts, adds, kinds, project, toast, label }) {
-  return html`<div class="acct-tbl" role="table" aria-label=${label}>
+function AccountsTable({ accounts, adds, kinds, project, toast }) {
+  const rows = [...accounts].sort((x, y) => Number(!!x.disabled) - Number(!!y.disabled));   // stable: each group keeps its order
+  return html`<div class="acct-tbl acct-list" role="table" aria-label="Accounts">
       <div class="mrow trow thead" role="row">${["Agent", "Account", "Plan", "5-hour", "7-day", "Free resets", "Hosts", "State"].map((h) => html`<span key=${h} role="columnheader">${h}</span>`)}<span></span></div>
       ${rows.map((a) => {
         const known = a.session_pct != null || a.weekly_pct != null;
@@ -2279,7 +2281,7 @@ function AccountsTable({ rows, accounts, adds, kinds, project, toast, label }) {
             : html`<div class="unk usage-none" data-l="Usage">${none}${a.credits && html`<${CreditsNote} c=${a.credits} />`}</div>`}
           <div data-l="Free resets"><${ResetsCell} a=${a} /></div>
           <span data-l="Hosts">${hs.map((h) => html`<span key=${h} class=${"bdg where" + (h === "main" ? "" : " side")} title=${hf[h] || undefined}>${h}</span>`)}</span>
-          <span data-l="State">${a.default && html`<span class="bdg">default</span>`}${state && html`<span class="bdg limited">${state}</span>`}${canRelogin(a, kinds, project) && html` <${LoginAgain} a=${a} adds=${adds} project=${project} toast=${toast} />`}</span>
+          <span data-l="State">${a.disabled && html`<span class="bdg acct-off" title="no pick uses this account; running roles keep going until their next restart">disabled</span>`}${a.default && html`<span class="bdg">default</span>`}${state && html`<span class="bdg limited">${state}</span>`}${canRelogin(a, kinds, project) && html` <${LoginAgain} a=${a} adds=${adds} project=${project} toast=${toast} />`}</span>
           <div class="mbtns">${a.move && html`<${MoveButton} a=${a} toast=${toast} />`}${accountSwitch(a, accounts, project, toast)}</div></div>`;
       })}</div>`;
 }
@@ -2290,14 +2292,12 @@ function AccountsPane({ accounts, folderOnly, adds, kinds, hosts, project, toast
     <div class="sqctl acct-ctl"><button class="btn sm acct-add" disabled=${!kinds.length} onClick=${() => setAdding({})}>Add account</button></div>
     ${adds.map((a) => html`<${AccountAdd} key=${a.id} a=${a} toast=${toast} />`)}
     ${accounts.length + folderOnly.length === 0 && html`<div class="mut">no accounts yet</div>`}
-    ${hostSummary(accounts, folderOnly)}
-    ${accounts.some((a) => !a.disabled) && html`<${AccountsTable} rows=${accounts.filter((a) => !a.disabled)} accounts=${accounts} adds=${adds} kinds=${kinds} project=${project} toast=${toast} label="Accounts" />`}
-    ${accounts.some((a) => a.disabled) && html`<h4 class="acct-h">Disabled</h4><${AccountsTable} rows=${accounts.filter((a) => a.disabled)} accounts=${accounts} adds=${adds} kinds=${kinds} project=${project} toast=${toast} label="Disabled accounts" />`}
+    ${accounts.length > 0 && html`<${AccountsTable} accounts=${accounts} adds=${adds} kinds=${kinds} project=${project} toast=${toast} />`}
     ${folderOnly.length > 0 && html`<h4 class="acct-h">Login folders no account uses</h4><div class="acct-tbl acct-folders" role="table" aria-label="Login folders no account uses">
       <div class="mrow trow thead" role="row">${["Agent", "Folder", "Where"].map((h) => html`<span key=${h} role="columnheader">${h}</span>`)}<span></span></div>
       ${folderOnly.map((f) => html`<div class="mrow trow" key=${(f.host || "") + f.agent + "/" + f.folder} role="row"><span data-l="Agent"><span class="mark">${f.agent}</span></span>
         <div data-l="Folder"><div class="al"><span class="t" title=${f.folder}>${f.folder}</span></div>
-          <div class="lu">${[f.login_short ? "login " + f.login_short : "", f.host ? "log in there with Add account → Host, or run `ds account add` on main" : ""].filter(Boolean).join(" · ")}</div>${acctWarnings(f)}</div>
+          <div class="lu">${f.login_short && "login " + f.login_short}${f.login_short && f.host && " · "}${f.host && html`log in there with Add account → Host, or run <code>ds account add</code> on main`}</div>${acctWarnings(f)}</div>
         <span data-l="Where"><span class="bdg where">${f.tag}</span></span>
         <div class="mbtns">${!f.host && addable(f.agent) && html`<button class="abtn acct-add-folder" onClick=${() => setAdding({ agent: f.agent, dir: f.folder })}>Add</button>`}</div></div>`)}</div>`}
     ${adding && html`<${AddAccountDialog} start=${adding} kinds=${kinds} hosts=${hosts || []} project=${project} toast=${toast} onClose=${() => setAdding(null)} />`}
