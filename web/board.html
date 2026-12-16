@@ -2471,9 +2471,9 @@ function githubTile(g) {
   if (!g) return none;
   const at = (t) => (t ? new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }) : "?");
   const tip = `\nGitHub API ${g.remaining ?? "?"}/${g.limit ?? "?"} left` + (g.interval_s ? " \u00b7 reads every " + g.interval_s + " s" : "") + (g.reset_at ? " \u00b7 resets " + at(g.reset_at) : "") + (g.error ? " \u00b7 " + g.error : "");
-  if (g.level === "out") return { level: "crit", tip, detail: "GitHub limit out \u2192 " + at(g.reset_at) + " \u00b7 " + (g.waiting || []).length + " waiting to merge",
-    value: "GitHub out", note: "resets " + at(g.reset_at) + " \u00b7 " + (g.waiting || []).length + " waiting to merge" };
-  if (g.level === "low") return { level: "warn", tip, detail: "GitHub API " + g.pct + "% \u00b7 resets " + at(g.reset_at), value: "GitHub " + g.pct + "%", note: "resets " + at(g.reset_at) };
+  const resets = "resets " + at(g.reset_at), waiting = " \u00b7 " + (g.waiting || []).length + " waiting to merge";
+  if (g.level === "out") return { level: "crit", tip, detail: "GitHub limit out \u2192 " + at(g.reset_at) + waiting, value: "GitHub out", note: resets + waiting };
+  if (g.level === "low") return { level: "warn", tip, detail: "GitHub API " + g.pct + "% \u00b7 " + resets, value: "GitHub " + g.pct + "%", note: resets };
   return { level: "", detail: "", tip };
 }
 // On a phone a tile's detail is cut to one line, so its full text is the detail's own tooltip.
@@ -2530,9 +2530,8 @@ function machineTile(MT, hosts, old) {
   const x = MT.load.x, mem = MT.mem.pct, swap = MT.swap.total_kb ? MT.swap.pct : null;
   const none = x == null && mem == null;
   const names = { load: x != null ? "load " + x + "\u00d7" : "load \u2014", mem: "mem " + (mem ?? "?") + "%", swap: swap != null ? "swap " + swap + "%" : "no swap" };
-  const disk = MT.disk && "disk " + MT.disk.free_pct + "% free";
   const items = old || none ? [] : [
-    MT.disk && { name: "disk", value: disk, level: MT.disk.level },
+    MT.disk && { name: "disk", value: "disk " + MT.disk.free_pct + "% free", level: MT.disk.level },
     { name: "mem", value: names.mem, level: MT.mem.level },
     { name: "swap", value: names.swap, level: MT.swap.level },
     { name: "load", value: names.load, level: MT.load.level },
