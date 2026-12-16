@@ -260,10 +260,18 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
   .arow{grid-template-columns:20px minmax(0,1fr);gap:8px 10px}.arow>:nth-child(n+2),.arow .unk.wide{grid-column:2}.arow.head{display:none}.adetail{padding-left:33px}
   .crew .m,.crew.pinned .m{grid-template-columns:14px minmax(0,1fr) 54px 72px;gap:6px}.crew .m>:nth-child(5),.crew .m>:nth-child(8){display:none}.crew .m>:nth-child(6),.crew .m>:nth-child(7){grid-column:2/4}.crew .m>.ovr{grid-column:4}.crew.pinned .m>.ovr{grid-column:2/-1}
   .adetail .m{grid-template-columns:14px minmax(0,1fr) minmax(0,1fr) 54px minmax(0,1.4fr);gap:6px}.adetail .m>:nth-child(5),.adetail .m>:nth-child(6){display:none}}
-/* Hosts: Settings → Hosts' rows, and the host keys in each category's Host tab. */
-:where(.hosts-pane,.host-group) .mrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line);font:12px var(--mono);color:var(--mut)} :where(.hosts-pane,.host-group) .mrow:first-child{border-top:0} :where(.hosts-pane,.host-group) .mrow .al{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--fg);min-width:0} :where(.hosts-pane,.host-group) .mrow .al .t{overflow-wrap:anywhere} :where(.hosts-pane,.host-group) .mrow .mark{flex:none;font-size:10px;padding:1px 5px;border-radius:4px;background:var(--blue-bg);color:var(--blue)} :where(.hosts-pane,.host-group) .mrow .bdg{flex:none;font-size:10px;padding:1px 6px;border-radius:4px;background:#23272f;color:var(--mut)} :where(.hosts-pane,.host-group) .mrow .lu.awarn{color:var(--amber);white-space:normal;overflow-wrap:anywhere} :where(.hosts-pane,.host-group) .mrow .mbtns{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
-.host-chip{margin-left:6px;font-size:10px;padding:1px 5px;border-radius:4px;background:var(--blue-bg);color:var(--blue)} .host .al .bdg{font-size:10px;padding:1px 5px;border-radius:4px;background:var(--blue-bg);color:var(--blue)}
-.hosts-pane .awarn,.host-group .awarn{color:var(--amber)} :is(.hosts-pane,.host-group) .mrow .lu{white-space:normal;overflow-wrap:anywhere} .host-keys input,.host-keys select{max-width:220px;min-width:0} .host-join{border-top:1px solid var(--line);margin-top:8px} .join-cmd{user-select:all;overflow-wrap:anywhere}
+/* Hosts: Settings → Hosts' cards, and the host keys in each category's Host tab. */
+.host-chip{margin-left:6px;font-size:10px;padding:1px 5px;border-radius:4px;background:var(--blue-bg);color:var(--blue)}
+.hosts-pane{display:flex;flex-direction:column;gap:12px} .hosts-pane p,.hosts-pane ul{margin:0} .hosts-pane ul{padding-left:18px}
+.hosts-pane>.host,.hosts-pane>.host-join{display:flex;flex-direction:column;gap:10px;padding:14px 16px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+.host-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px} .host-name,.hosts-pane .host-join h3{margin:0;font-size:15px;font-weight:600;overflow-wrap:anywhere}
+.host-state{font-size:11px;padding:1px 6px;border-radius:4px;background:var(--panel2);color:var(--mut)} .host-state.main{background:var(--blue-bg);color:var(--blue)} .host-state.on{background:var(--green-bg);color:var(--green)} .host-state.off{background:var(--red-bg);color:var(--red)} .host-state.warn{background:var(--amber-bg);color:var(--amber)}
+.host-facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,130px),1fr));gap:10px 24px;margin:0} .host-facts>div{min-width:0}
+.host-facts dt{font-size:11px;color:var(--mut)} .host-facts dd{margin:2px 0 0;font:12px var(--mono);overflow-wrap:anywhere} .host-facts dd>span{display:block}
+.host-acts{display:flex;flex-wrap:wrap;gap:8px;padding-top:10px;border-top:1px solid var(--line)} .host-acts .host-remove{margin-left:auto}
+.host-pending{padding:8px 12px;border:1px solid var(--line);border-radius:6px;font-size:13px;overflow-wrap:anywhere}
+.hosts-pane .awarn,.host-group .awarn{color:var(--amber);overflow-wrap:anywhere} .host-keys input,.host-keys select{max-width:220px;min-width:0}
+.host-group .scope-warn select{font-weight:600;cursor:pointer} .join-cmd{user-select:all;overflow-wrap:anywhere} .host-join{border-top:1px solid var(--line);margin-top:8px} .hosts-pane .join-cmd{display:block;padding:8px 12px;background:var(--bg);border:1px solid var(--line);border-radius:6px}
 /* MCP: Settings → MCP's client rows. */
 :where(.mcp-pane) .mrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line);font:12px var(--mono);color:var(--mut)} :where(.mcp-pane) .mrow:first-child{border-top:0} :where(.mcp-pane) .mrow .al{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--fg);min-width:0} :where(.mcp-pane) .mrow .al .t{overflow-wrap:anywhere} :where(.mcp-pane) .mrow .mark{flex:none;font-size:10px;padding:1px 5px;border-radius:4px;background:var(--blue-bg);color:var(--blue)} :where(.mcp-pane) .mrow .bdg{flex:none;font-size:10px;padding:1px 6px;border-radius:4px;background:#23272f;color:var(--mut)} :where(.mcp-pane) .mrow .lu.awarn{color:var(--amber);white-space:normal;overflow-wrap:anywhere} :where(.mcp-pane) .mrow .mbtns{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
 .crew .m>.nm,.adetail .m>.role{white-space:normal;overflow-wrap:anywhere}
@@ -6208,21 +6216,22 @@ function DangerPane({ project, canRemove, removing, onRemove }) {
 // side-loop-host U17: Settings → Hosts, a row per host with its state, and each category's Host tab with that host's
 // keys (U25), each with where its value comes from. Writes go as `requests` rows (POST api/host).
 const hostAge = (s) => s == null ? "never" : (s < 60 ? s + "s" : fmtAge(Math.floor(s / 60))) + " ago";
-// U35: a host's Logins line: one entry per agent scanned there; a down link shows the last scan's age.
+// U35: a host card's logins: one line per agent scanned there; a down link shows the last scan's age.
 const hostLogins = (h) => {
-  if (h.main) return "Logins: see Accounts";
-  if (!h.logins) return "Logins: not scanned yet";
+  if (h.main) return ["see Accounts"];
+  if (!h.logins) return ["not scanned yet"];
   const what = (e) => e.agent + " " + (e.state === "account" ? e.account : e.state === "unlisted" ? "login not on the list" : "not logged in");
-  return "Logins: " + h.logins.entries.map(what).join(" · ") + (h.online ? "" : " (last scan " + hostAge(h.logins.scan_age_s) + ")");
+  return [...h.logins.entries.map(what), ...(h.online ? [] : ["last scan " + hostAge(h.logins.scan_age_s)])];
 };
+// A host card's labelled facts, each [label, value]; main's commit is left out when the behind line already names it.
 const hostFacts = (h) => [
-  h.main ? "main" : h.online ? "online" : "offline",
-  h.commit && ("commit " + h.commit + (h.main || !h.main_commit ? "" : " (main " + h.main_commit + ")")),
-  "seats " + h.seats.used + " used, " + (h.seats.total == null ? "no limit" : h.seats.free + " free of " + h.seats.total),
-  h.load ? "load " + h.load.load1 + (h.load.pct == null ? "" : " (" + h.load.pct + "% of " + h.load.cores + " cores)") + (h.load.state === "stale" ? ", stale" : "") : "load unknown",
-  h.main ? null : "last seen " + hostAge(h.last_seen_s),
-  "brake " + (!h.brake.on ? "off" : h.brake.hit ? "holding: " + h.brake.hit : "on"),
-].filter(Boolean).join(" · ");
+  h.commit && ["Commit", h.commit + (h.main || !h.main_commit || h.behind?.includes(h.main_commit) ? "" : " (main " + h.main_commit + ")")],
+  ["Seats", h.seats.used + " used, " + (h.seats.total == null ? "no limit" : h.seats.free + " free of " + h.seats.total)],
+  ["Load", h.load ? h.load.load1 + (h.load.pct == null ? "" : " (" + h.load.pct + "% of " + h.load.cores + " cores)") + (h.load.state === "stale" ? ", stale" : "") : "unknown"],
+  !h.main && ["Last seen", hostAge(h.last_seen_s)],
+  ["Brake", !h.brake.on ? "off" : h.brake.hit ? "holding: " + h.brake.hit : "on"],
+  ["Logins", hostLogins(h).map((t) => html`<span key=${t}>${t}</span>`)],
+].filter(Boolean);
 // One filed host write: true once the loop did it.
 async function hostWrite(body, said, say) {
   try {
@@ -6242,7 +6251,7 @@ function HostKeyRow({ host, main, k, toast, reload }) {
   const ctl = k.fileOnly ? html`<code>${k.value || "-"}</code>`
     : html`${k.allowed ? html`<select aria-label=${id} disabled=${fixed || busy} value=${value} onChange=${(e) => setDraft(e.target.value)}>${(k.allowed.includes(value) ? k.allowed : [value, ...k.allowed]).map((v) => html`<option key=${v} value=${v}>${v || "unset"}</option>`)}</select>`
       : html`<input aria-label=${id} disabled=${fixed || busy} value=${value} onInput=${(e) => setDraft(e.target.value)} />`}
-      ${draft != null && html`<button class="btn sm host-save" disabled=${busy || !draft.trim()} onClick=${() => send({ action: "set", value: draft }, k.key + " set for " + host)}>Save</button>`}`;
+      ${draft != null && html`<button class="btn sm host-save" disabled=${busy || !draft.trim()} onClick=${() => send({ action: "set", value: draft }, k.key + " set for " + host)}>Save on ${main ? "main" : host}</button>`}`;
   // The status line, as on a project row: none for a default.
   const status = ((k.source && k.source !== "default") || k.override != null) && html`<div class="srow-status"><span class="srow-src">${source}</span>${k.override != null && html`<span class="srow-acts"><button class="btn sm host-reset" disabled=${busy} title="drop this host's override" onClick=${() => send({ action: "reset" }, k.key + " of " + host + " back to the default")}>reset</button></span>`}</div>`;
   return html`<${SettingRow} l=${{ ...k, host: true }} ctl=${ctl} status=${status}>
@@ -6262,7 +6271,7 @@ function useHostsData(project) {
   useEffect(() => { load(); const t = setInterval(load, 10000); return () => clearInterval(t); }, [project]);
   return { data, error, load };
 }
-// Settings → Hosts: one row per host with its state and its actions. Its keys are in each category's Host tab.
+// Settings → Hosts: one card per host: its name and state, labelled facts, then its actions. Its keys are in each category's Host tab.
 function HostsPane({ project, toast, onHost }) {
   const { data, error, load } = useHostsData(project);
   const say = sayFor(toast);
@@ -6288,17 +6297,19 @@ function HostsPane({ project, toast, onHost }) {
   if (!data) return html`${head}<div class="mut">${error ? "hosts unavailable: " + error : "loading…"}</div>`;
   return html`${head}<div class="hosts-pane">
     ${error && html`<p class="set-note awarn">not updated: ${error}</p>`}
-    ${data.hosts.map((h) => html`<div key=${h.name} class="host" data-host=${h.name}>
-      <div class="mrow"><div><div class="al"><span class="t host-name">${h.name}</span>
-          ${h.behind && html`<span class="bdg where" title=${h.behind}>behind</span>`}${h.drain && html`<span class="bdg where">draining</span>`}${h.fenced && html`<span class="bdg where">fenced</span>`}</div>
-          <div class="lu">${hostFacts(h)}</div><div class="lu host-logins">${hostLogins(h)}</div>
-          ${!h.main && html`<div class="lu host-drain-note">Drain: no new work starts here; what runs here carries on.${h.drain && html` <b class="host-running">${h.seats.used === 0 ? "0 running: safe to switch off" : h.seats.used + " running"}</b>`}</div>`}
-          ${!h.main && h.moves.length > 0 && html`<ul class="lu host-moves">${h.moves.map((m) => html`<li key=${m.member}>${m.member}: ${m.state === "waiting" ? "waiting for idle" : m.state === "moved" ? "moved" : "refused: " + m.why}</li>`)}</ul>`}${h.behind && html`<div class="lu awarn">${h.behind}</div>`}</div>
-        <div class="mbtns"><button class="abtn host-settings" title=${"This host's settings, in each category's Host tab"} onClick=${() => onHost(h.name)}>Settings</button>${!h.main && html`<button class="abtn host-drain" onClick=${() => drain(h)}>${h.drain ? "Undrain" : "Drain"}</button>`}${!h.main && h.drain && h.movable > 0 && html`<button class="abtn host-move-all" onClick=${() => moveAll(h)}>Move all to main</button>`}${!h.main && html`<button class="abtn host-remove" onClick=${() => remove(h.name)}>Remove</button>`}</div></div>
-    </div>`)}
-    ${data.pending.length > 0 && html`<p class="set-note">Waiting to join: ${data.pending.join(", ")} — Accept or Reject on its Needs-you card.</p>`}
-    <div class="host-join"><p class="set-note">To add a side host, run this on it:</p><code class="mono join-cmd">${data.join.command}</code>
-      ${data.join.note && html`<p class="set-note">${data.join.note}</p>`}${data.join.hint && html`<p class="set-note awarn join-hint">${data.join.hint}</p>`}</div>
+    ${data.hosts.map((h) => html`<section key=${h.name} class="host" data-host=${h.name} aria-label=${"Host " + h.name}>
+      <div class="host-head"><h3 class="host-name">${h.name}</h3>
+        <span class=${"host-state " + (h.main ? "main" : h.online ? "on" : "off")}>${h.main ? "main" : h.online ? "online" : "offline"}</span>
+        ${h.behind && html`<span class="host-state warn" title=${h.behind}>behind</span>`}${h.drain && html`<span class="host-state warn">draining</span>`}${h.fenced && html`<span class="host-state off">fenced</span>`}</div>
+      <dl class="host-facts">${hostFacts(h).map(([label, value]) => html`<div key=${label} data-fact=${label}><dt>${label}</dt><dd>${value}</dd></div>`)}</dl>
+      ${h.behind && html`<p class="set-note awarn">${h.behind}</p>`}
+      ${!h.main && h.moves.length > 0 && html`<ul class="set-note host-moves">${h.moves.map((m) => html`<li key=${m.member}>${m.member}: ${m.state === "waiting" ? "waiting for idle" : m.state === "moved" ? "moved" : "refused: " + m.why}</li>`)}</ul>`}
+      ${!h.main && html`<p class="set-note host-drain-note">Drain: no new work starts here; what runs here carries on.${h.drain && html` <b class="host-running">${h.seats.used === 0 ? "0 running: safe to switch off" : h.seats.used + " running"}</b>`}</p>`}
+      <div class="host-acts"><button class="btn sm host-settings" title=${"This host's settings, in each category's Host tab"} onClick=${() => onHost(h.name)}>Settings</button>${!h.main && html`<button class="btn sm host-drain" onClick=${() => drain(h)}>${h.drain ? "Undrain" : "Drain"}</button>`}${!h.main && h.drain && h.movable > 0 && html`<button class="btn sm host-move-all" onClick=${() => moveAll(h)}>Move all to main</button>`}${!h.main && html`<button class="btn sm host-remove" onClick=${() => remove(h.name)}>Remove</button>`}</div>
+    </section>`)}
+    ${data.pending.length > 0 && html`<p class="host-pending">Waiting to join: ${data.pending.join(", ")} — Accept or Reject on its Needs-you card.</p>`}
+    <section class="host-join"><h3>Add a side host</h3><p class="set-note">Run this on it:</p><code class="mono join-cmd">${data.join.command}</code>
+      ${data.join.note && html`<p class="set-note">${data.join.note}</p>`}${data.join.hint && html`<p class="set-note awarn join-hint">${data.join.hint}</p>`}</section>
   </div>`;
 }
 // A category's Host tab: the chosen host's keys of that category, with the line that says they reach every project
