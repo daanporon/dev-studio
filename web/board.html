@@ -324,9 +324,9 @@ h2 small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px}
 .row.need{border-left-color:var(--amber)}
 .row.open{border-left-color:var(--blue);background:#171c25}
 .row.held{color:var(--mut)}
-/* The focus squad's row, the board's one decoration (DESIGN.md): a faint rainbow that slides slowly over the row's own background, with no bright edges. Its opacity keeps every text colour in the row at 4.5:1 (tests/loop/board-rainbow.test.ts). */
+/* The focus squad's row, the board's one decoration (DESIGN.md): a faint rainbow that slides slowly over the row's own background, with no bright edges. The stops' 11% alpha (1c) keeps every text colour in the row at 4.5:1 (tests/loop/board-rainbow.test.ts). */
 .row.focusrow{position:relative;overflow:hidden;--dim:var(--mut);--red:#f27469}
-.row.focusrow::before{content:"";position:absolute;top:0;bottom:0;left:0;width:200%;pointer-events:none;opacity:.11;background:linear-gradient(90deg,#ff3b5c,#ff8a1f,#f5c518,#2fc774,#1fa8f0,#7a5cff,#d04cff,#ff3b5c) 0 0/50% 100%;animation:rainbow 28s linear infinite}
+.row.focusrow::before{content:"";position:absolute;top:0;bottom:0;left:0;width:200%;pointer-events:none;background:linear-gradient(90deg,#ff3b5c1c,#ff8a1f1c,#f5c5181c,#2fc7741c,#1fa8f01c,#7a5cff1c,#d04cff1c,#ff3b5c1c) 0 0/50% 100%;animation:rainbow 28s linear infinite}
 .row.focusrow>*,.row.focusrow .topic,.row.focusrow .sub{position:relative}
 .row.focusrow :focus-visible{outline-offset:-2px}
 .row.focusrow.still::before{animation:none}

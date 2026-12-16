@@ -51,7 +51,7 @@ test("only transform is animated, on a pseudo-element that takes no clicks", () 
 
 test("the rainbow is faint and slow, with no veil and no bright edges", () => {
   const rule = page.match(/\n\.row\.focusrow::before\{([^}]*)\}/)![1];
-  expect(rule).toContain("opacity:.11;background:linear-gradient(90deg,#ff3b5c,");
+  expect(rule).toContain("background:linear-gradient(90deg,#ff3b5c1c,#ff8a1f1c,#f5c5181c,#2fc7741c,#1fa8f01c,#7a5cff1c,#d04cff1c,#ff3b5c1c) 0 0/50% 100%");
   expect(rule.match(/gradient/g)!.length).toBe(1);
   expect(rule).toContain("animation:rainbow 28s linear infinite");
   expect(page).not.toContain("rb-veil");
@@ -60,8 +60,9 @@ test("the rainbow is faint and slow, with no veil and no bright edges", () => {
 test("every text colour keeps 4.5:1 on every colour of the rainbow, at rest, hovered and opened", () => {
   const hex = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
   const lum = (c: number[]) => c.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)).reduce((n, v, i) => n + v * [0.2126, 0.7152, 0.0722][i], 0);
-  const stops = page.match(/linear-gradient\(90deg,(#ff3b5c[^)]*)\) 0 0\/50% 100%/)![1].split(",");
-  const a = Number(page.match(/\n\.row\.focusrow::before\{[^}]*opacity:(\.\d+)/)![1]);
+  const stops = page.match(/linear-gradient\(90deg,(#ff3b5c1c[^)]*)\) 0 0\/50% 100%/)![1].split(",");
+  const a = 0x1c / 255;
+  expect(stops.every((s) => /^#[0-9a-f]{6}1c$/.test(s))).toBe(true);
   const root = page.match(/\n:root\{([^}]*)\}/)![1];
   const own = page.match(/\n\.row\.focusrow\{([^}]*)\}/)![1];
   const colour = (name: string) => (own.match(new RegExp(`--${name}:(#[0-9a-f]{6})`)) ?? root.match(new RegExp(`--${name}:(#[0-9a-f]{6})`)))![1];
