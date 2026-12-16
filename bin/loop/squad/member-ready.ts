@@ -12,7 +12,7 @@
 // shows an empty prompt with no working marker is not working (stoppedAtPrompt, U4).
 // With `endedTurn` (board chat only) such a Claude member's transcript is quiet from the record that ended its
 // turn, not from the file's mtime: Claude Code goes on writing bookkeeping lines there while its subagents run.
-// A board chat sent with Add to turn passes `live` (fulfil/chat.ts, a Claude member on Orca only): a working
+// A board chat sent with Add to turn passes `live` (fulfil/chat.ts, a Claude member on this host only): a working
 // member is ready too, as long as a screen read within LIVE_SCREEN_S shows no menu, dialog or draft.
 //
 // A member is read by worktree (observed_workers: the worktree's agent terminal, the one the backend's
@@ -47,7 +47,7 @@ export type ReadyOpts = {
   // output" the newest screen read must be at most LIVE_SCREEN_S old (the Orca observer re-reads a member with
   // an open live chat every SCREEN_EVERY_S); an idle member also keeps the since-its-output rule. No live
   // terminal, a menu, a dialog, a picker, no prompt row, text at the prompt, an earlier request and a delivery not
-  // yet taken still refuse. The caller checks the member is on Orca; any other agent keeps every rule.
+  // yet taken still refuse. The caller checks the member is on this host (chat/live.ts); any other agent keeps every rule.
   live?: boolean;
   // Board chat only (fulfil/chat.ts): after an ended turn the transcript wait counts from that turn's end, though
   // subagents still run. Moves, reloads and compaction leave it off: they close or rewrite the session under them.
