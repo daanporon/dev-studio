@@ -218,6 +218,7 @@ test("Settings → Doctor shows one card per host: local times, command boxes, a
     expect(card("fresh").querySelector(".doc-age")).toBeNull();
     expect(card("stale").querySelector(".doc-res").textContent).toBe("pass");
     expect(card("stale").querySelector(".doc-age.old").textContent).toBe("2 d ago (old)");
+    expect(doc.querySelector("#settings .set-figures")!.classList.contains("btn")).toBe(false);
     expect(r.errors).toEqual([]);
   } finally {
     await r.window.happyDOM.close();
