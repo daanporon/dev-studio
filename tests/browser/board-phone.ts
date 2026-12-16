@@ -1072,6 +1072,34 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
     return !r.why;
   } },
 
+  // The full-screen Studio chat's ⋯, with a restart waiting: the menu is too wide to open leftwards, and opens rightwards from
+  // a button less than the menu's 170px min-width from the right edge: the menu stays
+  // 8px inside the screen. Phones only (375 and 414 from SIZES, 390 from RUNS).
+  { name: "studio-chat-menu", strict: true, open: async (p, base) => {
+    await p.route("**/board.json*", async (route) => {
+      const res = await route.fetch().catch(() => null), data = res && await res.json().catch(() => null);
+      if (!data) return;
+      data.studio = [{ label: data.project || "fixture", wt: "wt-studio", handle: "term_s", adopted: true, state: "running", others: [], unread: 0, reply_due: 0, working: false, reply_at: null, restart: { mode: "idle", waiting: true } }];
+      await route.fulfill({ response: res!, json: data }).catch(() => {});
+    });
+    await p.route("**/api/chat?*", (r: any) => r.fulfill({ json: { agent: "claude", source: "transcript", working: false, updated_at: 1, turns: [{ role: "assistant", text: "hi", at: 1 }], sends: [], crew: [] } }));
+    await p.evaluate(() => localStorage.setItem("chat:full", "true"));
+    await p.reload(); await p.waitForTimeout(1500);
+    if (!(await click(p, "button.studio-btn:not(.studio-caret)"))) { console.log("  studio-chat-menu: no Studio button"); return false; }
+    await p.waitForTimeout(800);
+    if (!(await click(p, ".chat .studio-menu"))) { console.log("  studio-chat-menu: no menu button in the chat"); return false; }
+    await p.waitForTimeout(400);
+    if (base) return true;
+    const r = await p.evaluate(() => {
+      const m = [...document.querySelectorAll(".amenu")].find((e) => e.getBoundingClientRect().width > 0);
+      if (!m) return "the menu did not open";
+      const b = m.getBoundingClientRect(), vw = document.documentElement.clientWidth;
+      return b.left < 7.5 || b.right > vw - 7.5 ? `the menu spans ${Math.round(b.left)}-${Math.round(b.right)} on a ${vw}px screen` : "";
+    });
+    if (r) console.log("  studio-chat-menu: " + r);
+    return !r;
+  } },
+
   // == last check ==
 ];
 
@@ -1155,9 +1183,9 @@ const shoot = async (size: any, view: string, base: boolean) => {
 };
 
 // The long name and its menu are also measured at 390 px (the middle phone width).
-const RUNS = [...SIZES.flatMap((size) => VIEWS.map((v) => ({ size, v }))), ...["long-name-chat", "long-name-menu", "chat-bot-working", "chat-bot-long", "chat-bot-keyboard"].map((n) => ({ size: { w: 390, h: 844, phone: true }, v: VIEWS.find((v) => v.name === n)! }))];
+const RUNS = [...SIZES.flatMap((size) => VIEWS.map((v) => ({ size, v }))), ...["long-name-chat", "long-name-menu", "chat-bot-working", "chat-bot-long", "chat-bot-keyboard", "studio-chat-menu"].map((n) => ({ size: { w: 390, h: 844, phone: true }, v: VIEWS.find((v) => v.name === n)! }))];
 for (const { size, v } of RUNS) {
-  if ((v.kind === "keyboard" || v.name === "long-name-menu") && !size.phone) continue;   // the desktop chat has tabs, no member menu
+  if ((v.kind === "keyboard" || v.name === "long-name-menu" || v.name === "studio-chat-menu") && !size.phone) continue;   // the desktop chat has tabs, no member menu
   if (v.name === "chat-panel" && size.phone) continue;   // the side panel is part of the full-screen squad view
   if (!mine(`${size.w}/${v.name}`)) continue;
   const key = `${size.w}/${v.name}`; const { opened, m, kb, back, cover, stays, hide, lock, after, y0 } = await shoot(size, v.name, false);

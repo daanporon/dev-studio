@@ -93,6 +93,20 @@ test("studio-restart-cancel: ends a waiting restart; with none waiting it is ref
   });
 });
 
+test("after a restart's move the Studio stays starting and restarting until a listing has seen its new terminal; after a first start it is only starting", () => {
+  const f = setup();
+  const wt = f.project("p", false);
+  f.s.upsert("members", { project: "p", squad: "_studio", wt }, { role: "studio", suffix: "", handle: "term_new", agent: "claude", observed_at: NOW, updated_at: NOW });
+  const studio = () => { const e = (buildBoard("p", "", f.root) as any).studio[0]; return { state: e.state, restart: e.restart }; };
+  f.s.event("studio_moved", { project: "p", squad: "_studio", member: wt, payload: { handle: "term_new", why: "restart" } });
+  expect(studio()).toEqual({ state: "starting", restart: { mode: "now", waiting: false } });
+  f.s.event("studio_moved", { project: "p", squad: "_studio", member: wt, payload: { handle: "term_new", why: "start" } });
+  expect(studio()).toEqual({ state: "starting", restart: null });
+  f.s.event("studio_moved", { project: "p", squad: "_studio", member: wt, payload: { handle: "term_new", why: "restart" } });
+  f.s.upsert("observed_terminals", { project: "p", handle: "term_new" }, { wt, title: "claude", doc: JSON.stringify({ identity: "claude" }), gone_at: null, observed_at: NOW });
+  expect(studio()).toEqual({ state: "running", restart: null });
+});
+
 test("studio-reload: one reload wish on the Studio alone, none on its squads; a second press waits on the loop", async () => {
   const f = setup();
   f.project("p");
