@@ -147,6 +147,18 @@ const openLimited: Open = async (p) => {
   await p.waitForTimeout(800);
   return (await p.locator(".chat .chat-limit").count()) > 0;
 };
+// A role its squad paused: the Thinker (the chat's first tab) has a pause bar with Resume where the box was.
+const openPaused: Open = async (p) => {
+  await p.route("**/board.json*", async (r: any) => {
+    const res = await r.fetch(), j = await res.json(), at = Math.floor(Date.now() / 1000) - 3600;
+    for (const s of j.squads ?? []) for (const m of s.members ?? []) m.pause = { state: "paused", sources: [{ scope: "squad", project: s.label, squad: s.topic, requested_at: at }] };
+    await r.fulfill({ response: res, json: j });
+  });
+  await p.reload(); await p.waitForTimeout(1500);
+  if (!(await openChat(p))) return false;
+  await p.waitForTimeout(800);
+  return (await p.locator(".chat .chat-pause").count()) > 0;
+};
 const openChatOf = (label: string): Open => async (p) => {
   if (!(await openChat(p))) return false;
   return click(p, `.chat-tab[title="${label}"]`);   // the title carries the full label; the shown one is cut at 14
@@ -227,6 +239,10 @@ const SQUEEZE = `(() => { const box = document.querySelector(".mbox.chat"), dock
 // chat-key-buttons U1: what each chat view must show, run in the page; returns the list of problems.
 const CHAT_CHECK = (want: string) => `((want) => { const q = (s) => document.querySelector(".chat " + s), all = (s) => [...document.querySelectorAll(".chat " + s)], bad = [];
   const card = q(".chat-card"), vis = (e) => e && e.getBoundingClientRect().width > 0;
+  if (want === "paused") { const b = q(".chat-pause"), r = b && b.getBoundingClientRect(), btn = b && b.querySelector("button"), x = btn && btn.getBoundingClientRect();
+    if (q(".chat-in")) bad.push("a paused role still has a message box");
+    if (!b) bad.push("no pause bar"); else { if (r.left < 0 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5) bad.push("the pause bar leaves the screen: " + Math.round(r.left) + "→" + Math.round(r.right) + " bottom " + Math.round(r.bottom)); if (!/Paused since/.test(b.textContent)) bad.push("the bar does not say since when"); if (!btn || btn.textContent !== "Resume squad" || x.right > innerWidth) bad.push("Resume squad is not on screen"); else if (innerWidth <= 600 && x.height < 44) bad.push("Resume is " + Math.round(x.height) + " px tall"); }
+    return bad; }
   if (!card) bad.push("no .chat-card"); else {
     const kids = [...card.querySelectorAll("button:not(.chat-scrtog)")].map((b) => b.className.replace(/btn |chat-round /g, "").trim());
     const okKids = want === "long" || want === "long-menu" || want === "working" || want === "limited" || want === "menu" || want === "screen" || want === "question" || want === "send-now" ? ["chat-attach", "chat-stop", "chat-send pri"] : ["chat-attach", "chat-send pri"];
@@ -353,6 +369,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   { name: "chat-keyboard-scrolled-up", strict: true, open: keyboardView(true) },
   { name: "chat-send-now", strict: true, chat: "send-now", open: openSendNow },
   { name: "chat-limited", strict: true, chat: "limited", open: openLimited },
+  { name: "chat-paused", strict: true, chat: "paused", open: openPaused },
   { name: "chat-idle", strict: true, chat: "idle", open: openChatOf("tester") },
   // On this page the card must already be folded; a base page that opened it is folded for the 1280 comparison.
   { name: "chat-menu", strict: true, chat: "menu", open: async (p, base) => { if (!(await openChatOf("builder-platform")(p))) return false; if (base) await click(p, ".chat-dfold"); return true; } },

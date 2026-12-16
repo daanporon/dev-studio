@@ -27,17 +27,60 @@ test("project, squad and every role get scoped pause confirmations and identity-
     expect(c.posts).toEqual([["api/pause", target]]);
   }
 });
-test("Resume is offered for individual pauses and descendants, and parent pause disables it", async () => {
-  const target = { scope: "member", project: "p", topic: "one", wt: "wt" };
-  const c = controls(target, { state: "paused", sources: [{ scope: "squad", squad: "one" }] });
-  expect(c.buttons[0].strings).toContain("Resume");
-  expect(c.buttons[0].values).toContain(true);
-  expect(c.buttons[0].values).toContain("Resume squad one first");
+const press = (c: ReturnType<typeof controls>, i = 0) => c.buttons[i].values.findLast((v: any) => typeof v === "function")();
+const member = { scope: "member", project: "p", topic: "one", wt: "wt", role: "builder" };
+const bySquad = { scope: "squad", project: "p", squad: "one" };
+
+test("a role paused by its squad gets one enabled Resume squad that posts the squad's target", async () => {
+  const c = controls(member, { state: "paused", sources: [bySquad] });
+  expect(c.buttons).toHaveLength(1);
+  expect(c.buttons[0].values).toContain("squad");
+  expect(c.buttons[0].values).not.toContain(true);
+  expect(c.view.values.join(" ")).not.toContain("first");
+  await press(c);
+  expect(c.questions).toEqual(["Resume squad p/one? This clears all role pauses in this scope; the loop starts eligible work fresh from journals."]);
+  expect(c.posts).toEqual([["api/resume", { scope: "squad", project: "p", topic: "one" }]]);
+  const no = controls(member, { state: "paused", sources: [bySquad] }, false);
+  await press(no);
+  expect(no.posts).toEqual([]);
+});
+test("a project pause wins over a squad pause", async () => {
+  const c = controls(member, { state: "paused", sources: [bySquad, { scope: "project", project: "p" }] });
+  expect(c.buttons[0].values).toContain("project");
+  await press(c);
+  expect(c.posts).toEqual([["api/resume", { scope: "project", project: "p" }]]);
+});
+test("a role paused on its own resumes itself, and a dependency wait says that it stops waiting", async () => {
+  const own = controls(member, { state: "paused", sources: [{ scope: "member", source: "manual" }] });
+  await press(own);
+  expect(own.posts).toEqual([["api/resume", member]]);
+  expect(own.questions[0]).not.toContain("stops waiting");
+  const waits = controls(member, { state: "paused", sources: [{ scope: "member", source: "dependency" }] });
+  await press(waits);
+  expect(waits.questions[0]).toContain("It stops waiting for its prerequisites.");
+});
+test("a squad with paused descendants offers Resume", async () => {
   const squad = controls({ scope: "squad", project: "p", topic: "one" }, { state: "active", descendants_paused: true });
   expect(squad.buttons).toHaveLength(3);
-  await squad.buttons[1].values.find((v: any) => typeof v === "function")();
+  await press(squad, 1);
   expect(squad.posts[0][0]).toBe("api/resume");
   expect(squad.questions[0]).toContain("clears all role pauses");
+});
+
+const flat = (v: any): string => Array.isArray(v) ? v.map(flat).join("") : v?.strings ? v.strings.raw.reduce((out: string, s: string, i: number) => out + s + (i < v.values.length ? flat(v.values[i]) : ""), "") : v == null || v === false || typeof v === "function" || typeof v === "object" ? "" : String(v);
+const barText = (pause: any) => {
+  const html = (strings: TemplateStringsArray, ...values: any[]) => ({ strings, values });
+  const lib = new Function("html", "PauseControls", "afkWhen", "icon", `${cut("pauseHeld")} ${cut("pauseHeldBy")} ${cut("waitNames")} ${cut("pauseCause")} ${cut("PauseBar")} return PauseBar;`)(html, "PauseControls", () => "14:05", () => "");
+  return flat(lib({ s: { label: "p", topic: "one" }, m: { wt: "wt", label: "builder", pause }, toast: () => {} }));
+};
+test("the chat's pause bar says since when and by what", () => {
+  expect(barText({ state: "paused", sources: [{ ...bySquad, requested_at: 1 }] })).toContain(" Paused since 14:05 · the whole squad is paused · it reads nothing until you resume");
+  expect(barText({ state: "paused", sources: [{ scope: "member", source: "dependency", requested_at: 1, prerequisites: [{ kind: "pr", project: "p", ref: "o/r#1" }] }] }))
+    .toContain(" Paused since 14:05 · waits for o/r#1 · it starts again by itself after that");
+  expect(barText({ state: "pausing", sources: [{ scope: "project", project: "p" }] })).toContain(" Pausing · it finishes its current step first · the whole project is paused");
+  expect(barText({ state: "resuming" })).toContain("Starting again · your message goes in once it is up");
+  expect(barText({ state: "resuming", retryable: true })).toContain("The start failed");
+  expect(barText({ state: "active" })).toBe("");
 });
 test("cancelling a scope confirmation does not write, and pending placement can be paused again", async () => {
   const c = controls({ scope: "project", project: "p" }, undefined, false);
