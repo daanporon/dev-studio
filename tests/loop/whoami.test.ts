@@ -92,7 +92,7 @@ function child(s: Store): string {
   const f = join(s.root, "child.sh");
   writeFileSync(f, `#!/usr/bin/env bash\nprintf 'member=%s gen=%s wt=%s handle=%s\\n' "\${DS_MEMBER:-}" "\${DS_GEN:-}" "\${DS_WT:-}" "\${ORCA_TERMINAL_HANDLE:-}" >> "$DS_STATE_ROOT/child.log"\necho ok\n`);
   chmodSync(f, 0o755);
-  replayScriptsForTest(f);   // the loop runs this in place of its own script for every replay kind
+  replayScriptsForTest(f);
   return f;
 }
 const fulfillers = await load<Fulfiller & Reconciler>(DIRS.fulfil);

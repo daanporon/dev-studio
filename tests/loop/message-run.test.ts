@@ -50,7 +50,7 @@ case "$(cat "$DS_STATE_ROOT/mode" 2>/dev/null)" in
 esac
 `);
   chmodSync(f, 0o755);
-  replayScriptsForTest(f);   // the loop runs this in place of its own script for every replay kind
+  replayScriptsForTest(f);
   return f;
 }
 const runs = (s: Store) => (existsSync(join(s.root, "child.log")) ? readFileSync(join(s.root, "child.log"), "utf8").trim().split("\n") : []);

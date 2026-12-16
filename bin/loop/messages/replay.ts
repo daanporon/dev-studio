@@ -52,9 +52,6 @@ const tail = (s: string, n = 400) => { const t = s.trim(); return t.length > n ?
 const ONCE = new Set(["notify-squads"]);
 const NOT_AFTER_RESTART = new Set([...ONCE]);
 
-// approval-gate U2 (R5): a replay runs the loop checkout's own script for its request kind. Only the
-// request's kind (the row's `kind`, never the payload's) picks it, and argv[0] is never read, so no
-// payload names the program a loop child runs. A kind with no entry fails its request unrun.
 const OWN: Record<string, string> = {
   "send-peer": "bin/role/send-peer.sh",
   "send-role": "bin/role/send-role.sh",
@@ -72,12 +69,9 @@ export function replayScriptsForTest(t: string | Record<string, string> | null):
   SCRIPTS = t === null ? own() : typeof t === "string" ? Object.fromEntries(Object.keys(OWN).map((k) => [k, t])) : { ...t };
 }
 
-/** The script a replay of this request kind runs, or null when the kind has none. */
-export const replayScript = (kind: string): string | null => (Object.hasOwn(SCRIPTS, kind) ? SCRIPTS[kind] : null);
+const replayScript = (kind: string): string | null => (Object.hasOwn(SCRIPTS, kind) ? SCRIPTS[kind] : null);
 const script = (kind: string) => basename(replayScript(kind) ?? kind);
 
-// The payload still brings the child its arguments (argv[1..]), its folder (cwd, when it exists), its
-// terminal (`from`) and the filer's identity (whoami.ts identityEnv): claims of the requester, none a program.
 function rerun(store: Store, path: string, r: Replay, from = r.from, env: Record<string, string | undefined> = {}) {
   return spawn([path, ...r.argv.slice(1)], { DS_STATE_ROOT: store.root, ORCA_TERMINAL_HANDLE: from, ...identityEnv(r), ...env }, 600_000, r.cwd && existsSync(r.cwd) ? r.cwd : undefined);
 }
