@@ -467,6 +467,13 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   { name: "question", strict: true, open: (p) => click(p, ".qrow, .qnote") },
   { name: "chat", strict: true, open: async (p) => (await click(p, ".qrow, .qnote")) && (await click(p, ".modal .chat-btn")) },
   { name: "chat-working", strict: true, chat: "working", open: openChat },
+  // The role robots: one in every member tab, and a row of them per squad in the squad menu, which is left open for the layout checks.
+  { name: "chat-robots", strict: true, open: async (p, base) => {
+    if (!(await openChat(p))) return false;
+    if (base) return click(p, ".chat-sqbtn");
+    const tabs = await p.locator(".chat-tabs .chat-tab .robot svg").count();
+    return tabs > 0 && (await click(p, ".chat-sqbtn")) && (await p.locator(".chat-sqmenu .chat-mi .chat-robots .robot svg").count()) > 0;
+  } },
   { name: "chat-quote", strict: true, open: quoteView(false) },
   { name: "chat-quote-filled", strict: true, open: quoteView(true) },
   { name: "chat-keyboard", strict: true, open: keyboardView(false) },
