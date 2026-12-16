@@ -4153,7 +4153,7 @@ const cutPath = (p) => p.length > 36 ? p.slice(0, 14) + "…" + p.slice(-20) : p
 // One line of Details. On the card a long path is cut and gets its own copy button.
 function AlertItem({ text, cut }) {
   const parts = cut ? String(text).split(/((?:~|(?<![\w.]))\/[^\s();,]+)/) : [text];
-  return html`<li class=${cut ? "al-item-cut" : null}>${parts.map((x, i) => i % 2 && cutPath(x) !== x ? html`<span key=${i} title=${x}>${cutPath(x)}<span onClick=${(e) => e.stopPropagation()}><${CopyBtn} text=${x} what="Copy the full path" /></span></span>` : x)}</li>`;
+  return html`<li class=${cut ? "al-item-cut" : null}>${parts.map((x, i) => i % 2 && cutPath(x) !== x ? html`<span key=${i} title=${x}>${cutPath(x)}<span onClick=${(e) => e.stopPropagation()}><${CopyBtn} text=${x} label="Copy the full path" /></span></span>` : x)}</li>`;
 }
 // The one view of a system alert's text, on the card and in its window: the advice line, then the rest folded.
 function AlertBody({ n, cut }) {
