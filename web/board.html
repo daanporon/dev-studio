@@ -1152,6 +1152,17 @@ textarea.pf-in.start-text{line-height:1.45;resize:none;overflow-y:auto;max-heigh
 .chat-copy{font:11px var(--mono);color:var(--dim);background:none;border:0;padding:0 4px;margin-left:6px;cursor:pointer;vertical-align:middle;line-height:1}
 .chat-copy svg{display:block}
 .chat-copy:hover{color:var(--text,inherit)}
+/* A message's time shows once per group from one side (chatRows `cont`, board-chat U8 R25); copy stays on every message.
+   On a mouse, copy shows on hover or focus, and a grouped message's time and copy float at its top right. */
+.chat-turn[data-cont] .chat-at{display:none}
+@media (hover:hover) and (pointer:fine){
+  .chat-turn:is(.op,.agent) .chat-copy{clip-path:inset(50%)}   /* hidden, not faded, and still reached with Tab */
+  .chat-turn:is(.op,.agent):is(:hover,:focus-within) .chat-copy{clip-path:none}
+  .chat-turn[data-cont]{position:relative}
+  .chat-turn[data-cont] .chat-time{position:absolute;z-index:1;top:-10px;right:0;margin:0;padding:1px 2px 1px 8px;background:var(--panel);border:1px solid var(--line);border-radius:6px;clip-path:inset(50%);pointer-events:none}
+  .chat-turn[data-cont]:is(:hover,:focus-within) .chat-time{clip-path:none;pointer-events:auto}
+  .chat-turn[data-cont] .chat-at{display:inline;margin-right:4px}
+}
 .chat-ctl{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap;margin-top:2px}
 .chat-cbtn{font:11px var(--mono);color:var(--dim);background:none;border:1px solid var(--line);border-radius:6px;padding:2px 8px;cursor:pointer}
 .chat-cbtn:hover{color:var(--text,inherit)}
@@ -1169,7 +1180,24 @@ textarea.pf-in.start-text{line-height:1.45;resize:none;overflow-y:auto;max-heigh
 .chat-turn.agent .md>:last-child{margin-bottom:0}
 .chat-turn.agent .md ul,.chat-turn.agent .md ol{margin:4px 0;padding-left:20px}
 .chat-turn.tool,.chat-turn.in,.chat-work{font:12px var(--mono);color:var(--dim);flex-direction:row;gap:6px;align-items:baseline}
-.chat-turn.in .txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+/* A start brief or a machine line (board-chat U8, R22/R23): one line, icon, name, a muted peek and the time, a button that
+   opens its text below it. */
+.chat-turn.in{flex-direction:column;align-items:stretch;gap:4px}
+.mbox .chat-fold{display:flex;align-items:center;gap:6px;align-self:flex-start;max-width:100%;min-width:0;padding:0;background:none;border:0;border-radius:4px;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.chat-fold .glyph{flex:none;width:13px;height:13px}
+.chat-fkind{flex:none;color:var(--mut)}
+.chat-peek{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chat-fold .chat-at{flex:none}
+.chat-fold .chat-at::before{content:"· "}
+.chat-fold:hover .chat-fkind,.chat-fold[aria-expanded=true] .chat-fkind{color:var(--fg)}
+.chat-fold:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.chat-fbody{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;font:13px/1.55 var(--sans);color:var(--fg);background:var(--panel2);border-radius:6px;padding:8px 10px}   /* prose to read, not code: the board's sans */
+.chat-fbody[hidden]{display:none}
+@media (max-width:600px){.chat-turn.in+.chat-turn.in{margin-top:-10px}}   /* each line is a 44px tap target already */
+.chat-cut{display:block;margin-top:8px;color:var(--amber)}
+/* In full screen the talk is at most about 80 characters wide (R24); a table, code block or image keeps the full width. */
+.mbox.chat.full .chat-turn.op .bubble{max-width:min(80%,80ch)}
+.mbox.chat.full .chat-turn.agent .md>:is(p,ul,ol,blockquote,h1,h2,h3,h4,h5,h6,dl):not(:has(img)),.mbox.chat.full .chat-turn.in{max-width:80ch}
 .chat-turn.screen .txt{font:12px var(--mono);background:#0f1218;border:1px solid var(--line);border-radius:6px;padding:8px 10px;white-space:pre-wrap;overflow-wrap:anywhere}
 .chat-day{align-self:center;font:11px var(--mono);color:var(--dim);padding:2px 10px;border:1px solid var(--line);border-radius:10px}
 .chat-quote{position:fixed;z-index:80;min-height:44px;min-width:44px;padding:0 14px;box-shadow:0 2px 8px rgba(0,0,0,.3)}
@@ -4899,7 +4927,39 @@ function chatRows(turns, sends) {
   }
   for (const x of placed) rows.push({ send: x });
   for (const x of rest) rows.push({ send: x });
+  // A reply, or an operator line, with the next one from the same side close after it is `cont` (board-chat U8, R25): the
+  // group shows its time once, on its last message. A tool line between them is no break; anything else is, and so is a
+  // gap over five minutes. An operator line's side includes where it came from, so a group's last one names it.
+  const side = (r) => {
+    const t = r.turn;
+    if (!t || t.tool) return null;
+    if (t.role === "assistant") return "agent";
+    if (t.role === "user" && t.from === "operator") return "op " + (t.via || "") + " " + (r.via || "");
+    return null;
+  };
+  let next = null;
+  for (let k = rows.length - 1; k >= 0; k--) {
+    const r = rows[k], s = side(r);
+    if (r.turn && r.turn.tool) continue;
+    if (s && next && next.s === s && (next.at == null || r.turn.at == null || next.at - r.turn.at <= 300)) r.cont = true;
+    next = s ? { s, at: r.turn.at } : null;
+  }
   return rows;
+}
+// A folded user line (board-chat U8): a start brief (chat-view.ts `start`) or a machine line (`label`). The line is a button
+// that opens the text below it, selectable, with a note when the loop cut it; `hold` keeps the log where the reader is.
+const CHAT_FOLD_ICON = { "Started with a brief": "brief", Pause: "pause", Reminder: "notifications", "Stop hook": "stop", Hook: "link", Command: "terminal",
+  "Command output": "terminal", Skill: "skills", "Background task": "tool", Instructions: "doc" };
+let chatFoldSeq = 0;
+function ChatFold({ t, time, hold }) {
+  const [open, setOpen] = useState(false);
+  const id = useRef(null);
+  if (!id.current) id.current = "chat-fold-" + ++chatFoldSeq;
+  const text = String(t.text ?? ""), name = t.start ? "Started with a brief" : t.label || "Message";
+  const peek = t.start ? "" : text.slice(0, 300).replace(/<[^>]*>/g, " ").replace(/^\s*dev-studio [\w-]+(?: [\w-]+)?:/i, "").replace(/\s+/g, " ").trim();
+  const toggle = (e) => { if (!open && hold) hold(e.currentTarget); setOpen(!open); };
+  return html`<button type="button" class="chat-fold" aria-expanded=${open ? "true" : "false"} aria-controls=${id.current} onClick=${toggle}>${icon(CHAT_FOLD_ICON[name] || "mail")}<span class="chat-fkind">${name}</span>${peek && html`<span class="chat-peek">${peek}</span>`}${time && html`<span class="chat-at">${time}</span>`}</button>
+    <div id=${id.current} class="chat-fbody" hidden=${!open}>${open ? text : null}${open && t.cut ? html`<span class="chat-cut">The board keeps the first ${Number(t.cut).toLocaleString("en-US")} characters of this text; the terminal has all of it.</span>` : null}</div>`;
 }
 function chatTurn(r, source, i, imgUrl, ctl, fileBytes) {
   if (r.day) return html`<div key=${"d" + i} class="chat-day">${r.day}</div>`;
@@ -4916,14 +4976,17 @@ function chatTurn(r, source, i, imgUrl, ctl, fileBytes) {
     const more = (t.counts ? Object.values(t.counts).reduce((a, b) => a + b, 0) : 1) - (t.tools || [text]).length;
     return html`<div key=${i} class="chat-turn tool" title=${(t.tools || [text]).join("\n") + (more > 0 ? "\n…and " + more + " before" : "")}><span>${icon("tool")}</span><span>${chatTools(t)}</span>${time && html`<span>· ${time}</span>`}</div>`;
   }
+  // A grouped message (`cont`) hides its time (.chat-at) on touch and shows it on hover with a mouse, so no " · " before a via.
+  const sep = time && !r.cont ? " · " : "", cont = r.cont || undefined;
   if (t.role === "user" && t.from === "operator") {
     const own = r.files || [], urlOf = (n) => (own.find((f) => f.name === n) || {}).url || imgUrl(n);
     const imgs = (t.images || []).map((n) => n == null ? null : { url: urlOf(n) }), docs = (t.files || []).map((n) => n == null ? null : { name: n, url: urlOf(n), bytes: (fileBytes || {})[n] });
-    return html`<div key=${i} class="chat-turn op"><div class="bubble">${text}${imgs.length ? html`<${ChatImages} items=${imgs} />` : null}${docs.length ? html`<${ChatFiles} items=${docs} />` : null}</div><span class="chat-time">${time}${t.via === "terminal" && html`<span class="chat-via">${time ? " · " : ""}in the terminal</span>`}${r.via && html`<span class="chat-via">${time ? " · " : ""}via ${r.via}</span>`}${text && html`<${CopyBtn} key=${text} text=${text} />`}</span></div>`;
+    return html`<div key=${i} class="chat-turn op" data-cont=${cont}><div class="bubble">${text}${imgs.length ? html`<${ChatImages} items=${imgs} />` : null}${docs.length ? html`<${ChatFiles} items=${docs} />` : null}</div><span class="chat-time"><span class="chat-at">${time}</span>${t.via === "terminal" && html`<span class="chat-via">${sep}in the terminal</span>`}${r.via && html`<span class="chat-via">${sep}via ${r.via}</span>`}${text && html`<${CopyBtn} key=${text} text=${text} />`}</span></div>`;
   }
   if (t.role === "user" && t.from === "interrupted") return html`<div key=${i} class="chat-turn in"><span>${icon("stop")} Interrupted${time ? " · " + time : ""}</span></div>`;
-  if (t.role === "user") return html`<div key=${i} class="chat-turn in" title=${text}><span>in${time ? " · " + time : ""}</span><span class="txt">${text}</span></div>`;
-  return html`<div key=${i} class="chat-turn agent"><div class="md" dangerouslySetInnerHTML=${{ __html: mdToHtml(text, false, slugFor(ctl && ctl.project), ticketsFor(ctl && ctl.project)) }}></div><span class="chat-time">${time}<${CopyBtn} key=${text} text=${text} /></span></div>`;
+  // A start brief or any other user line that is not the operator's (a loop poke, a reminder): one line that opens.
+  if (t.role === "user") return html`<div key=${i} class=${t.start ? "chat-turn in start" : "chat-turn in"}><${ChatFold} key=${(t.at ?? "") + ":" + text.length} t=${t} time=${time} hold=${ctl && ctl.hold} /></div>`;
+  return html`<div key=${i} class="chat-turn agent" data-cont=${cont}><div class="md" dangerouslySetInnerHTML=${{ __html: mdToHtml(text, false, slugFor(ctl && ctl.project), ticketsFor(ctl && ctl.project)) }}></div><span class="chat-time"><span class="chat-at">${time}</span><${CopyBtn} key=${text} text=${text} /></span></div>`;
 }
 // The seen mark of a chat (local storage, per browser): the `at` of the newest assistant text turn the operator has had open.
 // One key and one meaning for every feature that shows a "new reply" dot.
@@ -5371,6 +5434,21 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   }, [shown.wt, crew.length > 1]);
   const onScroll = (e) => { const el = e.currentTarget, end = el.scrollHeight - el.scrollTop - el.clientHeight < 24; pinRef.current = end; if (end !== pinned) setPinned(end); };
   const toEnd = () => { const el = log.current; if (el) el.scrollTop = el.scrollHeight; pinRef.current = true; setPinned(true); };
+  // Opening a folded line (board-chat U8) keeps the log where the reader is. Scrolled up, nothing moves. At the newest, the
+  // log stops following while the text opens, then goes on to the end only when the line itself stays on screen; a text
+  // too tall for that leaves the line where it was and shows ↓, as after a scroll up.
+  const hold = (line) => {
+    const el = log.current;
+    if (!el || !pinRef.current) return;
+    pinRef.current = false;
+    const after = () => {
+      const past = el.scrollHeight - el.scrollTop - el.clientHeight;
+      const end = past < 24 || line.getBoundingClientRect().top - past >= el.getBoundingClientRect().top;
+      if (end) el.scrollTop = el.scrollHeight;
+      pinRef.current = end; setPinned(end);
+    };
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(after); else setTimeout(after, 0);
+  };
   const regrow = () => { if (input.current && input.current.style) setTimeout(() => growBox(input.current), 0); };   // after a width change
   // Show another member, of this squad or (a squad switch) another one: its own draft, attachments and question card.
   const moveTo = (to) => {
@@ -5765,7 +5843,7 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
       ${term && html`<iframe class="chat-term" src="terminal" title="Terminal" ref=${frame} onLoad=${() => { focusFrame(); if (window.dsTermChanged) window.dsTermChanged(); }}></iframe>`}
       ${chatBody && html`<div class="chat-wrap" role=${tabbed ? "tabpanel" : undefined} aria-labelledby=${tabbed ? tabId(shownAt) : undefined}><div class="chat-log" ref=${log} onScroll=${onScroll} role="log" aria-live="polite">${showScreen
         ? html`<pre class="chat-screen" aria-label="Live screen">${scr.tail || "(blank screen)"}</pre><span class="chat-time chat-screen-at">${scr.age_s == null ? "not read yet" : "read " + chatAge(scr.age_s) + " ago"}</span>`
-        : rows.length ? rows.map((r, i) => chatTurn(r, data.source, i, (n) => chatImgUrl(project, topic, n), { project, reload: load, edit: editSend, live_ok: !!data.live_ok, working: !!data.working }, data.file_bytes))
+        : rows.length ? rows.map((r, i) => chatTurn(r, data.source, i, (n) => chatImgUrl(project, topic, n), { project, reload: load, edit: editSend, hold, live_ok: !!data.live_ok, working: !!data.working }, data.file_bytes))
         : html`<div class="empty">${data ? "Nothing read from this member yet." : "Loading…"}</div>`}
         ${data && data.working && html`<div class="chat-work">Working…</div>`}</div>
         ${!pinned && html`<button class="btn chat-down" title="Jump to the newest" onClick=${toEnd}>↓</button>`}

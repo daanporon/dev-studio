@@ -106,3 +106,117 @@ test("chatView keeps the order and passes odd rows through", () => {
   expect(out.map((t: any) => t?.start ?? t?.role ?? null)).toEqual([true, "marker", null, "assistant"]);
   expect(chatView(undefined)).toEqual([]);
 });
+
+// ---- The page (web/board.html) mounted in happy-dom: the folded lines and the grouped times.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { mount } from "./board-mount";
+
+const root = join(import.meta.dir, "../..");
+const empty = JSON.parse(readFileSync(join(root, "tests/fixtures/board-empty.json"), "utf8"));
+const now = Math.floor(Date.now() / 1000);
+const board = {
+  ...empty, project: "fixture", page_version: "v1", as_of: { accounts: now },
+  squads: [{
+    label: "fixture", topic: "sq", status: "running", display_status: "running", topic_plan: null, plans: [],
+    members: [{ role: "builder", label: "builder-u6", wt: "wt-b", state: "working" }],
+    units: [{ slug: "u6", state: "working", title: "Building unit", about: null, done_text: null, check_text: null, plan: null, plan_unit: null, deps: [], dependents: [], ext_deps: [],
+      builder_wt: "wt-b", builder: { model_label: "m" }, tier: "std", pr: null, held: false }],
+  }],
+  flow: { ...empty.flow, cards: [{ key: "fixture/sq/u6", project: "fixture", squad: "sq", slug: "u6", stage: "building", needs_you: false, ask: null, stuck: false, slow: false, group: null }] },
+};
+const LONG = "dev-studio loop: " + "a".repeat(MAX_TEXT - 18) + "…";
+const served = (turns: Turn[]) => ({ agent: "claude", source: "transcript", working: false, updated_at: 1, sends: [], crew: [], turns: chatView(turns) });
+// A start prompt, three loop messages (one cut), a reply; then five replies in a row and a reply after a break.
+const turns: Turn[] = [
+  user(ORCA),
+  { role: "user", text: "dev-studio loop: 2 new messages for you", at: now - 600 },
+  { role: "user", text: LONG, at: now - 590 },
+  { role: "user", text: "<system-reminder>keep going</system-reminder>", at: now - 580 },
+  { role: "assistant", text: "Reading the plan.", at: now - 570 },
+];
+const five: Turn[] = [0, 1, 2, 3, 4].map((k) => ({ role: "assistant", text: "step " + k, at: now - 300 + k * 10 }));
+
+async function openChat(list: Turn[], rows: number) {
+  const r = await mount(board, false, { "api/chat": served(list) });
+  const w = r.window, doc = w.document, wait = (ms: number) => new Promise((x) => setTimeout(x, ms));
+  const click = async (el: any) => { el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); await wait(30); };
+  const until = async (f: () => any) => { for (let i = 0; i < 200 && !f(); i++) await wait(25); if (!f()) throw new Error("page never showed it"); return f(); };
+  (await until(() => doc.getElementById("flow"))).open = true;
+  await click(await until(() => [...doc.querySelectorAll(".fcard")].find((c: any) => c.querySelector(".t").textContent.trim() === "u6")));
+  await click(await until(() => doc.querySelector(".ud-chat")));
+  await until(() => doc.querySelectorAll(".chat-log .chat-turn").length >= rows);
+  return { r, doc, click };
+}
+
+test("a start prompt, three loop messages and a reply: two kinds of one-line rows and one reply", async () => {
+  const t = await openChat(turns, 5);
+  try {
+    const rows = [...t.doc.querySelectorAll(".chat-log .chat-turn")].map((e: any) => e.className);
+    expect(rows).toEqual(["chat-turn in start", "chat-turn in", "chat-turn in", "chat-turn in", "chat-turn agent"]);
+    const names = [...t.doc.querySelectorAll(".chat-fold .chat-fkind")].map((e: any) => e.textContent);
+    expect(names).toEqual(["Started with a brief", "Loop message", "Loop message", "Reminder"]);
+    // Not something the operator said: no bubble, no copy, and the brief's own text stays folded away.
+    expect(t.doc.querySelectorAll(".chat-turn.op").length).toBe(0);
+    expect(t.doc.querySelector(".chat-turn.start .chat-peek")).toBeNull();
+    expect(t.doc.querySelector(".chat-turn.start").textContent).not.toContain("Orca coordinator");
+    // A loop line's peek drops its "dev-studio loop:" opening.
+    expect(t.doc.querySelectorAll(".chat-peek")[0].textContent).toBe("2 new messages for you");
+  } finally { await t.r.window.happyDOM.close(); }
+});
+
+test("a folded line opens on a click, its text selectable, aria-expanded following; a cut text says so, a short one does not", async () => {
+  const t = await openChat(turns, 5);
+  try {
+    const btns = [...t.doc.querySelectorAll(".chat-fold")] as any[];
+    for (const b of btns) {
+      expect(b.tagName).toBe("BUTTON");
+      expect(b.getAttribute("aria-expanded")).toBe("false");
+      const body = t.doc.getElementById(b.getAttribute("aria-controls"));
+      expect(body.hidden).toBe(true);
+    }
+    const [brief, short, long] = btns, bodyOf = (b: any) => t.doc.getElementById(b.getAttribute("aria-controls"));
+    await t.click(brief);
+    expect(brief.getAttribute("aria-expanded")).toBe("true");
+    expect(bodyOf(brief).hidden).toBe(false);
+    expect(bodyOf(brief).textContent).toContain("Please carry out this task from my Orca coordinator");
+    await t.click(short);
+    expect(bodyOf(short).textContent).toBe("dev-studio loop: 2 new messages for you");
+    expect(bodyOf(short).querySelector(".chat-cut")).toBeNull();
+    await t.click(long);
+    expect(bodyOf(long).querySelector(".chat-cut").textContent).toContain("first 4,000 characters");
+    await t.click(brief);
+    expect(brief.getAttribute("aria-expanded")).toBe("false");
+    expect(bodyOf(brief).hidden).toBe(true);
+    // Selectable: the open text is plain text in the page, not a button's label.
+    expect(bodyOf(long).closest("button")).toBeNull();
+  } finally { await t.r.window.happyDOM.close(); }
+});
+
+test("five replies in a row show one time, and every copy button is a focusable button", async () => {
+  const t = await openChat([...five, { role: "user", text: "dev-studio loop: next", at: now - 200 }, { role: "assistant", text: "after", at: now - 190 }], 7);
+  try {
+    const agent = [...t.doc.querySelectorAll(".chat-turn.agent")] as any[];
+    expect(agent.map((e) => e.hasAttribute("data-cont"))).toEqual([true, true, true, true, false, false]);
+    expect(agent.map((e) => e.querySelector(".chat-at").textContent !== "")).toEqual([true, true, true, true, true, true]);
+    const copies = [...t.doc.querySelectorAll(".chat-copy")] as any[];
+    expect(copies.length).toBe(6);
+    for (const c of copies) { expect(c.tagName).toBe("BUTTON"); expect(c.tabIndex).toBe(0); expect(c.disabled).toBe(false); expect(c.closest("[hidden]")).toBeNull(); }
+  } finally { await t.r.window.happyDOM.close(); }
+});
+
+test("a screen-sourced chat looks as it did: every line a screen row, nothing folded", async () => {
+  const list: Turn[] = [{ role: "screen", text: "$ ls\nREADME.md", at: now - 60 }, { role: "user", text: "dev-studio loop: 1 new message for you", at: now - 30 }];
+  const r = await mount(board, false, { "api/chat": { ...served(list), source: "screen" } });
+  const doc = r.window.document, wait = (ms: number) => new Promise((x) => setTimeout(x, ms));
+  try {
+    const click = async (el: any) => { el.dispatchEvent(new r.window.MouseEvent("click", { bubbles: true })); await wait(30); };
+    const until = async (f: () => any) => { for (let i = 0; i < 200 && !f(); i++) await wait(25); if (!f()) throw new Error("page never showed it"); return f(); };
+    (await until(() => doc.getElementById("flow"))).open = true;
+    await click(await until(() => [...doc.querySelectorAll(".fcard")].find((c: any) => c.querySelector(".t").textContent.trim() === "u6")));
+    await click(await until(() => doc.querySelector(".ud-chat")));
+    await until(() => doc.querySelectorAll(".chat-log .chat-turn").length >= 2);
+    expect([...doc.querySelectorAll(".chat-log .chat-turn")].map((e: any) => e.className)).toEqual(["chat-turn screen", "chat-turn screen"]);
+    expect(doc.querySelectorAll(".chat-fold").length).toBe(0);
+  } finally { await r.window.happyDOM.close(); }
+});
