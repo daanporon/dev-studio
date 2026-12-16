@@ -239,6 +239,38 @@ const openNoTurn: Open = async (p) => {
   });
   return openChat(p);
 };
+// Agents' mail in the chat: one in, one out, a loop one and a long one that is opened. Every bubble stays inside the log,
+// a closed one is at most 88% of it, and the open one shows its body and when it was read.
+const openMail: Open = async (p, base) => {
+  await p.route("**/api/chat?*", async (r: any) => {
+    const res = await r.fetch(), j = await res.json(), at = Math.floor(Date.now() / 1000);
+    const m = (id: number, ago: number, more: object) => ({ id, at: at - ago, out: false, loop: false, role: "thinker", suffix: "", squad: null, to: "lead", read_at: null, state: "unread", subject: "Review of the plan", body: "Two things before the builder starts, both small.", ...more });
+    Object.assign(j, { source: "transcript", working: false, sends: [], questions: [], screen: null, turns: [{ role: "assistant", text: "a reply before the mail", at: at - 120 }],
+      mail: [m(1, 90, { loop: true, role: "loop", subject: "review threads on #7" }),
+        m(2, 60, { out: true, role: "builder", suffix: "u51-compliance-manager-scope", squad: "a-made-up-squad-with-a-long-name", state: "waiting", subject: "A subject that is long enough to need more than one line on a phone", body: "see /a/made/up/path/that/does/not/break/anywhere/and/is/wider/than/a/phone/screen.md" }),
+        m(3, 30, { read_at: at - 10, state: "answered", body: "A body with a code block:\n\n```\na line of code that is much wider than the bubble it sits in on a phone screen\n```" })] });
+    await r.fulfill({ response: res, json: j });
+  });
+  if (!(await openChat(p))) return false;
+  if (base) return true;
+  await p.waitForTimeout(3500);
+  if (!(await click(p, '.chat-log [data-mail="3"] button'))) { console.log("  chat-mail: no bubble to open"); return false; }
+  const bad: string[] = await p.evaluate(() => {
+    const bad: string[] = [], log = document.querySelector(".chat-log")!.getBoundingClientRect();
+    for (const id of [1, 2, 3]) {
+      const row = document.querySelector(`.chat-log [data-mail="${id}"]`);
+      if (!row) { bad.push("no row for mail " + id); continue; }
+      const b = (row.querySelector(".chat-mb") || row).getBoundingClientRect();
+      if (b.left < log.left || b.right > log.right + 1) bad.push("mail " + id + " sticks out of the log");
+      if (id === 2 && b.width > log.width * 0.88 + 1) bad.push("a closed bubble is wider than 88% of the log");
+    }
+    if (document.querySelectorAll('.chat-log [data-mail="3"] .chat-mbody pre').length !== 1) bad.push("the open bubble has no body");
+    if (!/^Read \d/.test(document.querySelector('.chat-log [data-mail="3"] .chat-mread')?.textContent || "")) bad.push("the open bubble does not say when it was read");
+    return bad;
+  });
+  for (const b of bad) console.log("  chat-mail: " + b);
+  return !bad.length;
+};
 // robots-in-chat: the shown member's robot under the talk, working or asleep, and larger in an empty chat; no robot beside a message.
 const openBot = (kind: "work" | "idle" | "empty"): Open => async (p, base) => {
   await p.route("**/board.json*", async (r: any) => {
@@ -512,6 +544,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
     const tabs = await p.locator(".chat-tabs .chat-tab .robot svg").count();
     return tabs > 0 && (await click(p, ".chat-sqbtn")) && (await p.locator(".chat-sqmenu .chat-mi .chat-robots .robot svg").count()) > 0;
   } },
+  { name: "chat-mail", strict: true, open: openMail },
   { name: "chat-quote", strict: true, open: quoteView(false) },
   { name: "chat-quote-filled", strict: true, open: quoteView(true) },
   { name: "chat-keyboard", strict: true, open: keyboardView(false) },

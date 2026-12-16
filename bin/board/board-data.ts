@@ -4047,16 +4047,16 @@ function msgView(r: Row) {
 // (`unread`, `reply_due`, `held`, `ended`) cover all of the receiver's or squad's rows by SQL, never the 200-row page;
 // each row has a `state` (held, unread, waiting, ended, answered or null); `open: true` returns only the unread, waiting
 // and held rows (at most 500). Read-only: a select, never read_at, delivered_at or an ack. {missing: true} when the member is not live.
+const MSG_STATE = `CASE WHEN ${HELD} THEN 'held' WHEN ${UNREAD} THEN 'unread' WHEN ${WAITING} THEN 'waiting' WHEN ${ENDED} THEN 'ended' WHEN m.needs_reply = 1 AND ${ANSWERED} THEN 'answered' END`;
 export function messagesJson(o: { project: string; topic: string; wt?: string; open?: boolean }, root = stateRoot()) {
   return withDb((db) => {
     let who: Row | null = null;
     if (o.wt) { who = chatMember(db, o.project, o.topic, o.wt, true); if (!who) return { missing: true as const }; }
     const scope = who ? " AND m.to_role = ? AND m.to_suffix = ?" : "", args = who ? [String(who.role ?? ""), String(who.suffix ?? "")] : [];
-    const state = `CASE WHEN ${HELD} THEN 'held' WHEN ${UNREAD} THEN 'unread' WHEN ${WAITING} THEN 'waiting' WHEN ${ENDED} THEN 'ended' WHEN m.needs_reply = 1 AND ${ANSWERED} THEN 'answered' END`;
     let rows: Row[] = [], c: Row = {};
     try {
       c = db.one(`SELECT ${MSG_SUMS} FROM messages m WHERE m.project = ? AND m.squad = ?${scope}`, o.project, o.topic, ...args) ?? {};
-      rows = db.all(`SELECT * FROM (SELECT m.*, ${state} AS state, ${ANSWERED_BY} AS answered_by, CASE WHEN ${RECEIVER_RUNNING} THEN 'asker ended' ELSE 'to an ended member' END AS ended_why FROM messages m WHERE m.project = ? AND m.squad = ?${scope}) WHERE ${o.open ? "state IN ('unread', 'waiting', 'held')" : "1"}
+      rows = db.all(`SELECT * FROM (SELECT m.*, ${MSG_STATE} AS state, ${ANSWERED_BY} AS answered_by, CASE WHEN ${RECEIVER_RUNNING} THEN 'asker ended' ELSE 'to an ended member' END AS ended_why FROM messages m WHERE m.project = ? AND m.squad = ?${scope}) WHERE ${o.open ? "state IN ('unread', 'waiting', 'held')" : "1"}
         ORDER BY sent_at DESC, id DESC LIMIT ${o.open ? 500 : 200}`, o.project, o.topic, ...args);
     } catch { /* no messages table yet */ }
     return {
@@ -4241,10 +4241,50 @@ function chatQuestions(db: Db, project: string, topic: string, wt: string) {
   return chatQuestionsAll(db, project, topic).filter((q: any) => q.wt === wt).map(({ wt: _w, ...q }: any) => q);
 }
 
+// The mail between the shown member and the other agents, for the chat's bubbles: to it and from it, sent at or
+// after the oldest timed turn, the newest 40, oldest first. Mail with the operator has its place on the Questions
+// page. Read-only, as messagesJson is. `state` is the Inbox's (MSG_STATE); subject and body are redacted before the
+// body is cut, and a subject that only repeats the start of the body comes back empty (never for the loop's mail,
+// whose folded line shows it).
+const CHAT_MAIL_MAX = 40, CHAT_MAIL_BODY = 4000;
+function chatMail(db: Db, m: Row, project: string, topic: string, turns: any[], source: unknown) {
+  const since = source === "screen" ? null : turns.find((t) => t?.at != null && t.role !== "marker")?.at;
+  if (since == null) return [];
+  const role = String(m.role ?? ""), suffix = String(m.suffix ?? "");
+  const side = (p: string, who: string) => `m.${p}project = ? AND m.${p}squad = ? AND m.${who}_role = ? AND COALESCE(m.${who}_suffix, '') = ?`;
+  const me = [project, topic, role, suffix];
+  let rows: Row[] = [];
+  try {
+    rows = db.all(`SELECT m.*, ${MSG_STATE} AS state FROM messages m
+      WHERE m.id IN (SELECT m.id FROM messages m WHERE ${side("", "to")} UNION SELECT m.id FROM messages m WHERE ${side("from_", "from")})
+        AND m.sent_at >= ? AND m.to_role != 'operator' AND COALESCE(m.from_role, '') != 'operator'
+      ORDER BY m.sent_at DESC, m.id DESC LIMIT ${CHAT_MAIL_MAX}`, ...me, ...me, Number(since));
+  } catch { return []; /* no messages table yet */ }
+  const norm = (v: string) => v.replace(/\s+/g, " ").trim();
+  return rows.reverse().map((r) => {
+    const toMe = r.project === project && r.squad === topic && String(r.to_role) === role && String(r.to_suffix ?? "") === suffix;
+    const loop = r.from_role === "loop";
+    const squad = String((toMe ? r.from_squad : r.squad) ?? "");
+    let body = redact(String(r.body ?? "")).replace(/^\[run mail ·[^\n]*(\n|$)/, "");
+    let subject = redact(String(r.subject ?? ""));
+    const head = norm(subject).replace(/(…|\.\.\.)$/, "");
+    if (!loop && head && norm(body).startsWith(head)) subject = "";
+    const cut = body.length > CHAT_MAIL_BODY;
+    if (cut) body = body.slice(0, CHAT_MAIL_BODY);
+    return {
+      id: Number(r.id), at: Number(r.sent_at), out: !toMe, loop,
+      role: String((toMe ? r.from_role : r.to_role) ?? "unknown"), suffix: String((toMe ? r.from_suffix : r.to_suffix) ?? ""),
+      squad: squad && squad !== topic ? squad : null,
+      to: msgName(r.to_role, r.to_suffix), read_at: msgTime(r.read_at), state: r.state == null ? null : String(r.state),
+      subject, body, ...(cut ? { cut: true } : {}),
+    };
+  });
+}
+
 // GET /api/chat: one member's recent turns (observed_chat, redacted and capped by the loop) and its last
 // 10 chat requests, newest last. U19: `screen` {tail, at, age_s} is the loop's newest screen read (redacted
 // by the loop): observed_workers.tail by worktree, the Studio's observed_terminals.tail by its adopted handle;
-// null when none. Nothing else: no transcript, file or terminal is read here. null: no loop.db;
+// null when none. `mail`: what the member and the other agents wrote to each other (chatMail). Nothing else: no transcript, file or terminal is read here. null: no loop.db;
 // {missing: true}: no such live member.
 export function chatJson(o: { project: string; topic: string; wt: string }, root = stateRoot()) {
   return withDb((db) => {
@@ -4281,7 +4321,7 @@ export function chatJson(o: { project: string; topic: string; wt: string }, root
       draft: draft || null,
       crew: chatCrew(db, o.project, o.topic),
       agent: (c?.agent as string | null) ?? (m.agent as string | null) ?? null, source: (c?.source as string | null) ?? null,
-      turns, file_bytes, updated_at: c?.updated_at == null ? null : Number(c.updated_at),
+      turns, mail: chatMail(db, m, o.project, o.topic, turns, c?.source), file_bytes, updated_at: c?.updated_at == null ? null : Number(c.updated_at),
       working: w?.gone_at == null && w?.state === "working",
       // Add to turn (message-delivery-status-mismatch U2): the member can take a live chat, by the loop's own rule.
       live_ok: liveRefusal(o.topic, m.agent ?? c?.agent, m.host) == null, sends, questions: chatQuestions(db, o.project, o.topic, o.wt),

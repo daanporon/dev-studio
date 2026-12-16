@@ -1206,6 +1206,28 @@ textarea.pf-in.start-text{line-height:1.45;resize:none;overflow-y:auto;max-heigh
 .chat-fbody{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;font:13px/1.55 var(--sans);color:var(--fg);background:var(--panel2);border-radius:6px;padding:8px 10px}   /* prose to read, not code: the board's sans */
 .chat-fbody[hidden]{display:none}
 @media (max-width:600px){.chat-turn.in+.chat-turn.in{margin-top:-10px}}   /* each line is a 44px tap target already */
+.chat-turn.mail{flex-direction:row;gap:10px;align-items:flex-start;align-self:flex-start;box-sizing:border-box;width:fit-content;max-width:min(88%,70ch);--rc:var(--mut)}
+.chat-turn.mail[data-role=studio]{--rc:#c3cbd8}.chat-turn.mail[data-role=lead]{--rc:#6ea8fe}.chat-turn.mail[data-role=thinker]{--rc:#b99cff}.chat-turn.mail[data-role=builder]{--rc:#e59a6c}.chat-turn.mail[data-role=reviewer]{--rc:#5cc8c2}.chat-turn.mail[data-role=tester]{--rc:#a3cf6b}.chat-turn.mail[data-role=researcher]{--rc:#e58fc3}
+.chat-turn.mail.out{padding-left:28px}
+.chat-turn.mail>.robot{width:30px;height:30px}
+.chat-turn.mail>.robot *{animation:none}
+.chat-turn.mail>.chat-mic{display:flex;align-items:center;justify-content:center;color:var(--mut)}
+.chat-mic .glyph{width:18px;height:18px}
+.chat-mb{min-width:0;border:1px solid color-mix(in srgb,var(--rc) 45%,var(--line));background:color-mix(in srgb,var(--rc) 10%,var(--panel));border-radius:4px 12px 12px 12px}
+.chat-turn.mail.out .chat-mb{background:none;border-style:dashed}
+.mbox .chat-mtop{display:flex;flex-direction:column;justify-content:center;align-items:stretch;gap:2px;width:100%;min-width:0;padding:7px 12px 8px;background:none;border:0;border-radius:inherit;color:inherit;font:inherit;text-align:left;cursor:pointer;overflow-wrap:anywhere}
+.mbox .chat-mb.open .chat-mtop{padding-bottom:4px}
+.chat-mtop:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.chat-mh{display:flex;flex-wrap:wrap;gap:0 8px;font:11px var(--mono);color:var(--mut)}
+.chat-mh b{color:var(--rc);font-weight:600}
+.chat-tick{display:inline-flex;align-items:center;margin-left:-4px}
+.chat-tick .glyph{width:13px;height:13px}
+.chat-ms{font-weight:600}
+.chat-mt{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:var(--mut)}
+.chat-mbody{padding:0 12px 8px;user-select:text;overflow-wrap:anywhere}
+.chat-mbody .md{padding:0;overflow:visible}
+.chat-mbody .md>:first-child{margin-top:0}
+.chat-mbody .md>:last-child{margin-bottom:0}
 .chat-cut{display:block;margin-top:8px;color:var(--amber)}
 /* In full screen the talk is at most about 80 characters wide (R24); a table, code block or image keeps the full width. */
 .mbox.chat.full .chat-turn.op .bubble{max-width:min(80%,80ch)}
@@ -4975,7 +4997,7 @@ function chatTools(t) {
 // after the newest turn, sit at the bottom. A batch (queued chats typed together) is one turn: its leader
 // (`batch`: the ids) is matched by the joined texts and takes all their files, and the others (`with`) then
 // have no row; a leader that matches no turn leaves each of the batch its own row.
-function chatRows(turns, sends) {
+function chatRows(turns, sends, mail) {
   const norm = (s) => String(s ?? "").replace(/\s+/g, " ").trim(), used = new Set(), rows = [];
   // Newest send first, each taking the newest unclaimed operator turn with its text since then, so a
   // turn is claimed once and, when only the later of two identical sends is still in the window, it is
@@ -5001,19 +5023,21 @@ function chatRows(turns, sends) {
   const pending = sends.filter((x) => left.has(x)).filter((x) => x.state === "queued" || oldest == null || typedAt(x) == null || typedAt(x) >= oldest);
   // A delivered send (sent, turn started, not taken) with no operator turn goes in at the time the loop typed it
   // (done_at), before the first turn whose time is later; queued, failed and cancelled ones, and any with no such time, stay at the bottom.
-  const placed = pending.filter((x) => delivered(x) && x.done_at != null)
-    .sort((p, q) => p.done_at - q.done_at);
-  const rest = pending.filter((x) => !placed.includes(x));
+  const typed = pending.filter((x) => delivered(x) && x.done_at != null);
+  const rest = pending.filter((x) => !typed.includes(x));
+  // Mail between the agents sits at the time it was sent, placed as a delivered send is.
+  const placed = [...typed.map((x) => ({ at: x.done_at, row: { send: x } })), ...(mail || []).map((x) => ({ at: x.at, row: { mail: x } }))]
+    .sort((p, q) => p.at - q.at);
   let day = "";
   const dayLine = (at) => { if (chatDay(at) !== day) { if (day) rows.push({ day: chatDay(at) }); day = chatDay(at); } };
   for (const [k, t] of turns.entries()) {
     if (t.at != null) {
-      while (placed.length && placed[0].done_at < t.at) { const x = placed.shift(); dayLine(x.done_at); rows.push({ send: x }); }
+      while (placed.length && placed[0].at < t.at) { const x = placed.shift(); dayLine(x.at); rows.push(x.row); }
       dayLine(t.at);
     }
     rows.push(pair.has(k) ? { turn: t, files: pair.get(k).files, via: pair.get(k).via } : { turn: t });
   }
-  for (const x of placed) rows.push({ send: x });
+  for (const x of placed) { if (x.row.mail) dayLine(x.at); rows.push(x.row); }
   for (const x of rest) rows.push({ send: x });
   // A reply, or an operator line, with the next one from the same side close after it is `cont` (board-chat U8, R25): the
   // group shows its time once, on its last message. A tool line between them is no break; anything else is, and so is a
@@ -5049,8 +5073,39 @@ function ChatFold({ t, time, hold }) {
   return html`<button type="button" class="chat-fold" aria-expanded=${open ? "true" : "false"} aria-controls=${id.current} onClick=${toggle}>${icon(CHAT_FOLD_ICON[name] || "mail")}<span class="chat-fkind">${name}</span>${peek && html`<span class="chat-peek">${peek}</span>`}${time && html`<span class="chat-at">${time}</span>`}</button>
     <div id=${id.current} class="chat-fbody" hidden=${!open}>${open ? text : null}${open && t.cut ? html`<span class="chat-cut">The board keeps the first ${Number(t.cut).toLocaleString("en-US")} characters of this text; the terminal has all of it.</span>` : null}</div>`;
 }
+// Mail between the shown member and another agent: a bubble in the other role's colour with its robot, awake and still.
+// Filled came in, dashed went out. Closed it is one button; open, only the top line is, so the body below can be selected.
+// Mail from the loop is no talk between agents: a folded line as ChatFold draws one.
+const mailWho = (role, suffix) => {
+  const u = /^u(\d+)/i.exec(suffix || "");
+  return role.charAt(0).toUpperCase() + role.slice(1) + (u ? " U" + u[1] : suffix ? " " + suffix : "");
+};
+const mailState = (x) => {
+  if (x.state === "held") { const [, role, suffix] = /^([^-]*)-?(.*)$/.exec(x.to); return "waits until " + mailWho(role, suffix) + " resumes"; }
+  return { waiting: "no answer yet", answered: "answered" }[x.state] || "";
+};
+function ChatMail({ x, hold, project }) {
+  const [open, setOpen] = useState(false);
+  const id = "chat-mail-" + x.id, time = chatTime(x.at), body = String(x.body ?? "");
+  const toggle = (e) => { if (!open && hold) hold(e.currentTarget); setOpen(!open); };
+  const cut = x.cut && html`<span class="chat-cut">The chat shows the first 4,000 characters; the Inbox has all of it.</span>`;
+  if (x.loop) return html`<div class="chat-turn in" data-mail=${x.id}><button type="button" class="chat-fold" aria-expanded=${open ? "true" : "false"} aria-controls=${id} onClick=${toggle}>${icon("mail")}<span class="chat-fkind">Loop message</span><span class="chat-peek">${x.subject || body.slice(0, 300)}</span>${time && html`<span class="chat-at">${time}</span>`}</button>
+    <div id=${id} class="chat-fbody" hidden=${!open}>${open ? body : null}${open && cut}</div></div>`;
+  const name = (x.out ? "to " : "") + mailWho(x.role, x.suffix) + (x.squad ? " · " + x.squad : ""), state = mailState(x);
+  const read = x.read_at == null ? "Not read yet" : "Read " + chatTime(x.read_at);
+  const tick = html`<span class="chat-tick" role="img" title=${read} aria-label=${read} data-read=${x.read_at == null ? "no" : "yes"}>${icon(x.read_at == null ? "tick" : "ticks")}</span>`;
+  const top = html`<span class="chat-mh"><b>${name}</b>${time && html`<span>${time}</span>`}${tick}${open && html`<span class="chat-mread">${read}</span>`}${state && html`<span class="chat-mst">${state}</span>`}</span>${x.subject && html`<span class="chat-ms">${x.subject}</span>`}`;
+  return html`<div class=${"chat-turn mail " + (x.out ? "out" : "in-mail")} data-mail=${x.id} data-role=${x.role}>
+    ${ROBOT.has(x.role) ? html`<span class="robot" aria-hidden="true" dangerouslySetInnerHTML=${{ __html: ROBOT.svg(x.role, "awake") }}></span>` : html`<span class="robot chat-mic" aria-hidden="true">${icon("mail")}</span>`}
+    <div class=${"chat-mb" + (open ? " open" : "")}>${open
+      ? html`<button type="button" class="chat-mtop" aria-expanded="true" aria-controls=${id} onClick=${toggle}>${top}</button>
+        <div id=${id} class="chat-mbody"><div class="md" dangerouslySetInnerHTML=${{ __html: mdToHtml(body, true, slugFor(project), ticketsFor(project)) }}></div>${cut}</div>`
+      : html`<button type="button" class="chat-mtop" aria-expanded="false" onClick=${toggle}>${top}${body && html`<span class="chat-mt">${body.slice(0, 400)}</span>`}</button>`}</div>
+  </div>`;
+}
 function chatTurn(r, source, i, imgUrl, ctl, fileBytes) {
   if (r.day) return html`<div key=${"d" + i} class="chat-day">${r.day}</div>`;
+  if (r.mail) return html`<${ChatMail} key=${"m" + r.mail.id} x=${r.mail} hold=${ctl && ctl.hold} project=${ctl && ctl.project} />`;
   if (r.send) {
     const x = r.send;
     const pics = (x.files || []).filter((f) => !docKind(f.name)), docs = (x.files || []).filter((f) => docKind(f.name));
@@ -5887,7 +5942,7 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   const menuAsks = () => ((data && data.questions) || []).filter((q) => q.id && q.source === "picker" && q.picker_kind === "permission").map(askOf);
   const pressMenu = async (keys, name) => { await press(keys, name, menuAsks()); foldQ(); };
   const pressOpt = (i) => pressMenu([String(i + 1)], String(i + 1));
-  const turns = (data && data.turns) || [], sends = (data && data.sends) || [], rows = chatRows(turns, sends);
+  const turns = (data && data.turns) || [], sends = (data && data.sends) || [], rows = chatRows(turns, sends, data && data.mail);
   const left = CHAT_MAX - chatCount(text);
   const robot = (big) => html`<${ChatRobot} key=${"bot:" + project + "/" + shown.wt} big=${big} s=${squad || {}} working=${!!data.working} asks=${qItems.length > 0}
     m=${topic === "_studio" ? { role: "studio" } : shownMember || { role: (crew.find((m) => m.wt === shown.wt) || {}).role }} />`;
@@ -7631,6 +7686,8 @@ const ICONS = {
   pause: '<rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/>',
   link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
   attach: '<path d="m16 6-8.41 8.59a2 2 0 0 0 2.83 2.83l8.41-8.59a4 4 0 1 0-5.66-5.66l-8.38 8.55a6 6 0 1 0 8.49 8.49l8.38-8.55"/>',
+  tick: '<path d="M20 6 9 17l-5-5"/>',
+  ticks: '<path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/>',
   mail: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
   flag: '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1zM4 22v-7"/>',
   lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',

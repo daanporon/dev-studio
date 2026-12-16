@@ -1327,6 +1327,15 @@ squad's `crew-chat.md`, so its Lead sees it on its next tick. The panel reads
 `GET /api/chat` every 3 s while open; `board.json` carries no turns.
 A member's restart or new session shows as a "new session" line; earlier messages stay.
 
+**Mail between agents, in the chat.** A member's chat also shows the mail it got and the mail it sent, each as a bubble at
+the time it was sent: mail that came in is filled, in the sender's colour and with the sender's robot, and mail that went out
+is dashed and reads `to Lead` (mail with another squad names that squad). A bubble shows the subject and two lines; click it,
+or press Enter on it, to read the rest (the first 4,000 characters; the Inbox has all of a longer one). After the time, one tick
+means sent and not read yet and two ticks mean read: point at it, or open the mail, to see when. A bubble also says `no answer yet`,
+`answered`, or `waits until <role> resumes`. A message from the loop is one folded line. The chat shows the newest 40 since its
+oldest message, none in the live-screen view and none of your own messages. It is only for reading: opening a mail marks
+nothing read and mail adds no count or dot.
+
 **Quote a line in the reply.** Select text inside one of a member's replies in the chat log (not across two replies, and not in the
 box) and a small **Quote** button shows next to the selection (on a touch screen, docked at the bottom of the chat log once the selection settles, so the phone's own selection menu never covers it). Quote adds
 the selected text to the shown member's box as markdown quote lines, `> ` on each, followed by a blank line, puts the cursor after it, keeps
