@@ -1192,6 +1192,11 @@ in its terminal — your reply is a normal turn, no wake needed — and the Lead
 answer down to the asker (`orchestration reply`). Only a genuinely cross-squad question
 lands in the Studio's own inbox. See `conventions/escalation.md`.
 
+**An alert's card.** An alert from dev-studio itself (a full disk, say) shows its title, then one line that says
+what to do. Its parts are folded under **Details**, one per line, and its window shows the same. The card cuts a
+long path in the middle and puts a copy button beside it; the window shows the path whole. When the alert has an
+action, that button comes first, before **Show squad** and **Dismiss**.
+
 **A Claude dialog.** The loop types nothing into an agent while Claude shows a dialog. When an idle Lead
 with unread mail has sat on one for 10 minutes, a **Claude dialog open** card appears under **Needs you**:
 answer the dialog in that Lead's terminal. The card goes once the dialog is closed.
