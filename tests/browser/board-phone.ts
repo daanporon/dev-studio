@@ -1498,7 +1498,7 @@ if (mine("375/long-squad-kb-420")) {
     const hd = document.querySelector(".mbox.chat .mhd")!, who = hd.querySelector(".chat-who.chat-who-typing")!, squad = hd.querySelector(".chat-sqbtn .chat-swlabel")!, close = hd.querySelector(".mclose")!;
     const before = [...hd.querySelectorAll(":scope > *")].filter((e) => e !== close && e.getBoundingClientRect().width > 0).map((e) => e.getBoundingClientRect().right);
     return { squad: squad.textContent, squadCut: squad.scrollWidth > squad.clientWidth, who: who.textContent, whoW: who.clientWidth, whoNeeds: who.scrollWidth,
-      tabs: document.querySelectorAll(".mbox.chat .chat-tab").length, gap: Math.round(close.getBoundingClientRect().left - Math.max(...before)), closeRight: Math.round(close.getBoundingClientRect().right) };
+      tabs: document.querySelectorAll(".mbox.chat .chat-tab:not(#chat-tab-team)").length, gap: Math.round(close.getBoundingClientRect().left - Math.max(...before)), closeRight: Math.round(close.getBoundingClientRect().right) };
   }) : null;
   if (opened) await p.screenshot({ path: join(OUT, "375-long-squad-kb-420.png"), clip: { x: 0, y: 0, width: 375, height: 420 } });
   await ctx.close();
