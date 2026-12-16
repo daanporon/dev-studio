@@ -37,6 +37,7 @@
 //   /api/ask      {project, squad, role?, text}  one question to a running member, kept as a message row; 202 {ok, id}
 //   /api/asked-seen {project?, ids}  the answers to these questions are seen; 200 {seen, new_answers}
 //   /api/asked-clear {project?, squad?, ids?|answered?, keep?, restore?}  clear (or restore) question cards; 200 {cleared|restored, new_answers}
+//   GET /api/team?project=<label>&topic=<slug>   the squad's newest 100 mails between agents, for the chat's Team tab; a read, never an ack
 //   GET /api/messages?project=<label>&topic=<slug>[&wt=<worktree>]   that member's (or the squad's) message rows, newest first; a read, never an ack
 //   GET /api/chat-file?project=<label>&topic=<slug|_studio|_start>&name=<sha16>.<ext>   one stored chat image (and HEAD),
 //                              nosniff, a no-script CSP, cached a day (the name is a content hash); no member check
@@ -136,7 +137,7 @@ import { createHash } from "node:crypto";
 import { closeSync, constants as fsc, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { nameProblem as clientNameProblem, removeClient } from "../mcp/clients.ts";
-import { briefingJson, buildBoard, loginOffer, chatJson, feedbackJson, chatMember, messagesJson, askedJson, dsLabel, eventsAfter, eventsLists, eventsPage, lavishUrl, reviewTarget, doctorCutoff, FILE_ONLY_LIMITS, hostsJson, mcpClientsJson, limitsJson, questionsPage, rolesJson } from "./board-data.ts";
+import { briefingJson, buildBoard, loginOffer, chatJson, teamJson, feedbackJson, chatMember, messagesJson, askedJson, dsLabel, eventsAfter, eventsLists, eventsPage, lavishUrl, reviewTarget, doctorCutoff, FILE_ONLY_LIMITS, hostsJson, mcpClientsJson, limitsJson, questionsPage, rolesJson } from "./board-data.ts";
 import { isHostKey } from "../lib/host-settings.ts";
 import { knownHost } from "../loop/settings/host-settings.ts";
 import { isTestProject } from "../loop/settings/projects.ts";
@@ -861,6 +862,15 @@ function messagesGet(url: URL) {
   return "missing" in r ? json(404, { error: `no live member ${wt} in ${project}/${topic}` }) : json(200, r);
 }
 
+// GET /api/team?project=&topic=: the squad's mail for the chat's Team tab. A select only, as messagesGet is.
+function teamGet(url: URL) {
+  const q = url.searchParams, project = q.get("project"), topic = q.get("topic");
+  if (typeof project !== "string" || !NAME.test(project) || typeof topic !== "string" || !SQUAD.test(topic))
+    return json(400, { error: "need project and topic" });
+  if ((scope.project && scope.project !== project) || (scope.topic && scope.topic !== topic)) return json(403, { error: "target is outside this board's scope" });
+  const r = teamJson({ project, topic });
+  return r ? json(200, r) : json(503, NO_DB);
+}
 // Both interfaces use the lifecycle store: no Studio turn, picker or imperative restart here.
 async function activity(req: Request, resume: boolean) {
   const pr = await readPost(req);
@@ -1986,6 +1996,7 @@ async function get(req: Request, url: URL, server: Server<any>) {
   if (path === "/api/feedback") return feedbackGet();
   if (path === "/api/chat-file") return chatFileGet(url);
   if (path === "/api/messages") return messagesGet(url);
+  if (path === "/api/team") return teamGet(url);
   if (path === "/api/questions") return questionsGet(url);
   if (path === "/api/asked") return askedGet(url);
   if (path === "/") {
