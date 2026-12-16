@@ -939,6 +939,17 @@ html:has(#settings){scrollbar-gutter:auto} /* the page reaches the window's edge
 .lnrow:hover{background:var(--panel2)}
 .lnrow .sp{flex:1}
 .lnrow .hint{color:var(--mut);font-size:12px}
+/* ===== Alerts: system alerts ===== */
+.al{min-width:0;overflow-wrap:anywhere}
+.al-lead{font-size:13px;margin-top:3px}
+.al-more{margin-top:2px;font-size:12px;color:var(--mut)}
+.al-more>summary{cursor:pointer;width:max-content;padding:4px 0}
+.al-more ul{margin:2px 0;padding-left:18px}
+.al-more li{margin:2px 0}
+.al-rest{margin-top:4px;white-space:pre-line}
+.al .chat-copy{display:inline-block;padding:2px 6px}
+.al .chat-copy svg{display:inline;vertical-align:middle}
+@media (max-width:600px){.al-more>summary,.al .chat-copy{min-height:44px;min-width:44px} .al-more>summary{line-height:36px} .al .chat-copy{margin:-13px 0}}
 /* ===== Alerts and tiles on a phone ===== */
 /* Phone, main page: a Needs-you row is the kind pill and meta on one line (only the squad name is cut), the title and text, then the PR chip and buttons; the tiles are three per row. */
 @media (max-width:600px){
@@ -1005,7 +1016,7 @@ html:has(#settings){scrollbar-gutter:auto} /* the page reaches the window's edge
 .opt .rec{font:600 11px var(--mono);color:var(--amber);letter-spacing:.06em;text-transform:uppercase;margin-left:8px}
 .opt .n{flex:none}
 .opt .n+*{min-width:0}
-.qbody textarea{width:100%;min-height:60px;resize:vertical;background:#0f1218;border:1px solid var(--line);border-radius:6px;color:var(--fg);padding:8px 10px;font:13px var(--sans)}
+.qbody textarea{box-sizing:border-box;width:100%;min-height:60px;resize:vertical;background:var(--panel2);border:1px solid var(--line);border-radius:6px;color:var(--fg);padding:6px 8px;font:inherit}
 .qfoot{display:flex;align-items:center;gap:8px;padding:12px 16px;border-top:1px solid var(--line);flex-wrap:wrap}
 .qfoot .sp{flex:1}
 /* ===== Chips, Studio button, ask and messages ===== */
@@ -4123,8 +4134,8 @@ function cardActions(n, data) {
     ...((n.options || []).includes("Start review") ? [{ key: "start-review", label: "Start review", cls: "btn sm pri", answer: "Start review" }] : []),
     { key: "skip-review", label: "Skip this week", cls: "btn sm", answer: "Skip" }];
   if (n.squad === "_studio") {
-    if (n.card_squad) out.push({ key: "show", label: "Show squad", cls: "btn sm" });
     if (n.act) out.push({ key: "act", label: n.act.label, cls: "btn" + (n.act.action === "close" ? " red" : ""), act: n.act });
+    if (n.card_squad) out.push({ key: "show", label: "Show squad", cls: "btn sm" });
     out.push({ key: "dismiss", label: "Dismiss", cls: "btn sm" });
     return out;
   }
@@ -4133,6 +4144,29 @@ function cardActions(n, data) {
   out.push({ key: "show", label: "Show squad", cls: "btn qsec", card: false });
   if (n.act) out.push({ key: "act", label: n.act.label, cls: "btn" + (n.act.action === "close" ? " red" : ""), act: n.act, card: false });
   return out;
+}
+// A system alert: a Studio card that only reports (board data `alert`, bin/board/alert-view.ts). A debrief, the brief,
+// a card with its own decision buttons and one whose answer acts keep their whole text.
+const isSysAlert = (n) => n.squad === "_studio" && !!n.alert && !n.debrief && !n.proposal && !(n.choices || []).length
+  && !/^brief-/.test(n.id || "") && !/^(host-|self-review)/.test(n.card || "");
+// A long path cut in the middle, for the card; the window shows it whole.
+const cutPath = (p) => p.length > 36 ? p.slice(0, 14) + "…" + p.slice(-20) : p;
+// One line of Details. On the card a long path is cut and gets its own copy button.
+function AlertItem({ text, cut }) {
+  const parts = cut ? String(text).split(/((?:~|(?<![\w.]))\/[^\s();,]+)/) : [text];
+  return html`<li class=${cut ? "al-item-cut" : null}>${parts.map((x, i) => i % 2 && cutPath(x) !== x ? html`<span key=${i} title=${x}>${cutPath(x)}<span onClick=${(e) => e.stopPropagation()}><${CopyBtn} text=${x} label="Copy the full path" /></span></span>` : x)}</li>`;
+}
+// The one view of a system alert's text, on the card and in its window: the advice line, then the rest folded.
+function AlertBody({ n, cut }) {
+  const a = n.alert, more = a.items.length > 0 || !!n.why || (!!a.rest && a.rest !== a.lead);
+  return html`<div class="al">
+    ${a.lead && html`<div class="al-lead">${linkedQ(mdPlain(a.lead), n.repo_slug)}</div>`}
+    ${more && html`<details class="al-more" onClick=${(e) => e.stopPropagation()}><summary>Details</summary>
+      ${a.items.length > 0 && html`<ul>${a.items.map((x, i) => html`<${AlertItem} key=${i} text=${x} cut=${cut} />`)}</ul>`}
+      ${a.rest && a.rest !== a.lead && html`<div class="al-rest">${linkedQ(mdPlain(a.rest), n.repo_slug)}</div>`}
+      ${n.why && html`<div class="al-rest">Why: ${linkedQ(mdPlain(n.why), n.repo_slug)}</div>`}
+    </details>`}
+  </div>`;
 }
 // POST /api/answer: the question is answered at once and the loop types it into the asking agent's
 // terminal; records it in sentQ.
@@ -4165,9 +4199,9 @@ const textInTitle = (n) => {
 };
 const noteRole = (n) => noteSplit(n).role || n.unit || "";
 // U2: a Studio card's one action button: the same Studio request as the squad card's buttons; it does not dismiss the card.
-function ActBtn({ n, toast }) {
+function ActBtn({ n, toast, pri }) {
   const a = n.act, ask = a.action === "close" || a.action === "suspend" ? a.label + " (" + a.topic + ")?" : null;
-  return html`<button class=${"btn" + (a.action === "close" ? " red" : "")} onClick=${(e) => { e.stopPropagation(); studio({ project: n.label || n.project, action: a.action, topic: a.topic }, toast, ask); }}>${a.label}</button>`;
+  return html`<button class=${"btn" + (a.action === "close" ? " red" : pri ? " pri" : "")} onClick=${(e) => { e.stopPropagation(); studio({ project: n.label || n.project, action: a.action, topic: a.topic }, toast, ask); }}>${a.label}</button>`;
 }
 // U7: a morning-brief card waits on the operator to read it: open the Briefs section (kept open
 // in b:briefs), scroll to it, and dismiss the card through the same _studio answer path as Dismiss.
@@ -5530,6 +5564,7 @@ function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen
       if (planOpen || chatOpen) return;   // the App's chat is open over this card: its keys are the chat's
       if (startOpen) return;   // and a Start squad dialog's are the dialog's
       if (e.key === "Enter" && (e.target.tagName === "A" || (e.target.matches && e.target.matches(".md-code-copy, .md-code-term")))) return;   // Enter on a focused link opens it; it never sends
+      if (e.key === "Enter" && e.target.matches && e.target.matches(".al summary, .al button")) return;   // Enter opens Details or copies; it never sends
       if (e.key === "Escape") return onClose();
       if (!n) return;
       // At phone width Enter sends (the key reads "send", enterkeyhint; a phone has no Ctrl+Enter).
@@ -5540,7 +5575,7 @@ function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen
       }
       if (e.key === "ArrowRight") go(1); else if (e.key === "ArrowLeft") go(-1);
       else if (/^[1-9]$/.test(e.key) && n && !termOnly && !checking && n.choices[+e.key - 1]) set(n.choices[+e.key - 1].label);
-      else if (e.key === "Enter" && n && !termOnly && n.id && !ownActs && !sentQ.has(akey(n))) { if (studioCard && n.choices.length === 0) send(markAct ? markAct.answer : ""); else if (val.trim() || one !== null) send(); }
+      else if (e.key === "Enter" && n && !termOnly && n.id && !ownActs && !sentQ.has(akey(n))) { if (studioCard && n.choices.length === 0) { if (!acts.some((a) => a.key === "act")) send(markAct ? markAct.answer : ""); } else if (val.trim() || one !== null) send(); }
     };
     window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey);
   });
@@ -5558,6 +5593,7 @@ function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen
   const sent = n.id && sentQ.get(akey(n));
   const isChoice = n.choices.some((c) => c.label === val);
   const rec = isPicker ? null : n.suggestion; // a picker's option 1 is only first, not recommended
+  const sysAlert = !!n.alert && isSysAlert(n), hasAct = acts.some((a) => a.key === "act");
   return html`<div class=${"modal" + (lift ? " lifted" : "")} onClick=${(e) => { if (backdropHit(e)) onClose(); }}>
     <div class="mbox">
       <div class="tabs" ref=${tabs}>${items.map((m, j) => html`<button key=${nkey(m)} title=${mdPlain(m.title)}
@@ -5580,7 +5616,8 @@ function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen
         ${n.plain && !n.revision && html`<ul class="qplain">${n.plain.map((l) => html`<li key=${l.label}><b>${l.label}</b>${l.text}</li>`)}</ul>`}
         ${n.shown ? html`<${ShownText} n=${n} />` : null}
         ${n.proposal && html`<${ProposalBody} p=${n.proposal} squad=${n.squad} slug=${n.repo_slug} />`}
-          ${!n.plain && n.text !== n.title && !n.shown && !n.proposal && html`<${QMd} cls="qtxt" text=${n.text} slug=${n.repo_slug} />`}
+          ${sysAlert && html`<${AlertBody} key=${nkey(n)} n=${n} />`}
+          ${!n.plain && n.text !== n.title && !n.shown && !n.proposal && !sysAlert && html`<${QMd} cls="qtxt" text=${n.text} slug=${n.repo_slug} />`}
         ${n.thread && n.thread.length > 0 && html`<${QThread} key=${nkey(n)} q=${n} slug=${n.repo_slug} />`}
         ${n.discussed_at && html`<${QDiscussed} q=${n} />`}
         ${n.id && isPicker && !termOnly && html`<div class="pnote">${n.picker_kind === "permission" ? html`Yes or No is pressed in ${n.from}'s terminal only while its screen still shows this command; otherwise nothing is typed and you answer it there.` : html`This mirrors the live picker in ${n.from}'s terminal: your pick is pressed there as its option, and the entry clears once the picker records it.`}</div>`}
@@ -5600,9 +5637,10 @@ function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen
           ${n.why && html`<div class="qtxt">Why: ${linkedQ(n.why, n.repo_slug)}</div>`}</details>`}
       </div>
       <div class="qfoot">
+        ${studioCard && hasAct && html`<${ActBtn} n=${n} toast=${toast} pri=${n.choices.length === 0} />`}
         ${acts.some((a) => a.key === "show") && html`<button class="btn qsec" onClick=${() => { onClose(); onShow(n.label, n.card_squad || n.squad); }}>Show squad</button>`}
         ${openAct && html`<button class="btn qsec" data-ev="open-debrief" onClick=${() => onDebrief(n)}>Open debrief</button>`}
-        ${acts.some((a) => a.key === "act") && html`<${ActBtn} n=${n} toast=${toast} />`}
+        ${!studioCard && hasAct && html`<${ActBtn} n=${n} toast=${toast} />`}
         ${(n.squad !== "_studio" && n.chat_wt || n.card_squad && n.chat_wt) && html`<button class="btn chat-btn" title="Read this member's recent turns and type it one line"
           onClick=${() => openChat({ project: n.label, topic: n.card_squad || n.squad, wt: n.chat_wt, label: n.chat_label || "the Lead", qid: n.id })}>Chat with ${n.chat_label || "the Lead"}</button>`}
         <span class="sp"></span>
@@ -5614,6 +5652,7 @@ function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen
             : studioCard && n.choices.length > 0
               ? html`<button class="btn" disabled=${st.busy || !!sent} onClick=${() => send("")}>Dismiss</button>
                 <button class="btn pri" disabled=${(one === null && !val.trim()) || st.busy || !!sent} onClick=${() => send()}>${st.busy ? "Sending…" : one !== null ? one : "Send"}</button>`
+              : studioCard && !markAct && hasAct ? html`<button class="btn" disabled=${st.busy || !!sent} onClick=${() => send("")}>${st.busy ? "Sending…" : "Dismiss"}</button>`
               : html`<button class="btn pri" disabled=${(!studioCard && !val.trim()) || st.busy || !!sent || checking} onClick=${() => send(markAct ? markAct.answer : studioCard ? "" : val)}>${st.busy ? "Sending…" : markAct ? "Mark read" : studioCard ? "Dismiss" : "Send"}</button>`)
           : n.proposal && html`<button class="btn prop-dismiss" onClick=${() => setDismissing(true)}>Dismiss</button>
               <${DiscussButton} project=${n.label} topic=${n.squad} p=${n.proposal} studio=${data.studio} toast=${toast} openChat=${openChat} cls="btn" />
@@ -8402,7 +8441,7 @@ function App() {
 
     ${data.live_waiting.length > 0 && html`<div class="live-list">Waiting for input, not yet enqueued (poke the Lead): ${data.live_waiting.join(", ")}</div>`}
 
-    ${(needsShown.length + awayRows.length > 0 || (data.loop_notes || []).length > 0) && html`<h2 id="needs" style=${{ marginTop: 0 }}>Needs you<small>${needsShown.length + awayRows.length > 0 ? "blocking first, then oldest — click one to answer" : "nothing needs you"}</small></h2>`}
+    ${(needsShown.length + awayRows.length > 0 || (data.loop_notes || []).length > 0) && html`<h2 id="needs" style=${{ marginTop: 0 }}>Needs you<small>${needsShown.length + awayRows.length > 0 ? "blocking first, then oldest" + (needsShown.some((n) => n.proposal || (n.choices || []).length || (n.squad !== "_studio" && n.kind !== "done" && n.kind !== "held")) ? " — click one to answer" : "") : "nothing needs you"}</small></h2>`}
     ${needsShown.length + awayRows.length > 0 && html`<div class="qlist">${awayRows.map((a) => html`<div key=${"away/" + a.project} class="qnote aw-row" onClick=${() => setAwayAt(a.project)}>
         <div class="l1"><span class="sq">${a.project}</span><span class="sp"></span><button class="btn sm" onClick=${(e) => { e.stopPropagation(); setAwayAt(a.project); }}>Open</button></div>
         <div class="l2">While you were away</div>
@@ -8424,11 +8463,12 @@ function App() {
         ${n.proposal && html`<${ProposalBody} p=${n.proposal} squad=${n.squad} slug=${n.repo_slug} />`}
         ${n.thread && n.thread.length > 0 && html`<${QContinues} q=${n} slug=${n.repo_slug} />`}
         ${n.discussed_at && html`<${QDiscussed} q=${n} />`}
-        ${debrief ? (n.text && n.text !== n.title && html`<div class="lndet dbr">${linkedQ(n.text, n.repo_slug)}</div>`)
+        ${isSysAlert(n) ? html`<${AlertBody} n=${n} cut=${true} />`
+          : debrief ? (n.text && n.text !== n.title && html`<div class="lndet dbr">${linkedQ(n.text, n.repo_slug)}</div>`)
           : n.plain_from === "section" && (n.plain || []).find((l) => l.label === "What you get") ? html`<div class="lndet">${n.plain.find((l) => l.label === "What you get").text}</div>`
           : n.shown ? html`<${ShownText} n=${n} />${permOnly(n) ? html`<${PermWhy} n=${n} who=${n.from} cls="lndet" />` : permChecking(n) && html`<${CheckingLine} who=${n.from} />`}`
           : !n.proposal && n.text && !textInTitle(n) && html`<div class="lndet">${linkedQ(mdPlain(n.text), n.repo_slug)}</div>`}
-        ${n.why && html`<div class="lndet">Why: ${linkedQ(mdPlain(n.why), n.repo_slug)}</div>`}</div>`;
+        ${n.why && !isSysAlert(n) && html`<div class="lndet">Why: ${linkedQ(mdPlain(n.why), n.repo_slug)}</div>`}</div>`;
     })}</div>`}
     <${LoopNotes} notes=${data.loop_notes || []} open=${notesOpen} setOpen=${(o) => { setNotesOpen(o); lstore.set("b:notes", o); }} sq=${notesSq} setSq=${(v) => { setNotesSq(v); lstore.set("b:notes-sq", v); }} toast=${setToast} onShow=${show} />
     ${startOpen && (data.project || typeof startOpen === "string") && html`<${StartSquad} project=${data.project || startOpen} projects=${data.projects} lift=${lifted.start} toast=${setToast} onClose=${() => setStartOpen(false)} />`}
