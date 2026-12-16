@@ -1422,9 +1422,19 @@ textarea.pf-in.start-text{line-height:1.45;resize:none;overflow-y:auto;max-heigh
 .chat-bot.big{flex-direction:column;justify-content:flex-end;gap:6px;height:100px}
 .chat-bot.big>.robot{width:72px;height:72px}
 .chat-botsay{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:12px var(--mono);color:var(--dim)}
-.chat-bot[data-state=need]>.chat-botsay{color:var(--amber)}
-.chat-bot[data-state=stuck]>.chat-botsay,.chat-bot[data-state=broken]>.chat-botsay{color:var(--red)}
 .chat-bot.hop>.robot{animation:rb-hop .5s ease-out}
+.chat-bottext{min-width:0;max-width:100%;display:flex;flex-direction:column}
+.chat-bot.down{height:auto;min-height:44px}
+.chat-bot.big.down{min-height:100px}
+.chat-bot.down>.chat-bottext{flex:1 1 auto}
+.chat-bot.big.down>.chat-bottext{flex:none;text-align:center}
+.chat-bot.down .chat-botsay{white-space:normal}
+.chat-botwhy{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:12px var(--mono);color:var(--dim)}
+.chat-bot[data-state=need] .chat-botsay{color:var(--amber)}
+.chat-bot[data-state=stuck] .chat-botsay,.chat-bot[data-state=broken] .chat-botsay{color:var(--red)}
+.chat-botlive{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.chat-bot>.btn{flex:none}
+@media (max-width:720px){.chat-bot>.btn{min-height:44px}}
 @keyframes rb-hop{0%,100%{transform:translateY(0)}40%{transform:translateY(-9px)}70%{transform:translateY(0)}84%{transform:translateY(-2px)}}
 .chat-bot[data-still]>.robot,.chat-bot[data-still]>.robot *{animation:none}
 @media (prefers-reduced-motion:reduce){.chat-bot.hop>.robot{animation:none}}
@@ -5433,12 +5443,25 @@ function ChatStatus({ board, toast, onLeave }) {
 // member, so a load or a switch mounts it with nothing to compare. A role without a drawing keeps the plain Working… line.
 const chatRobotFace = (s, m, working, asks) => {
   const st = robotState(s, m), cap = (w) => w.charAt(0).toUpperCase() + w.slice(1);
+  const d = chatDown(m);
+  if (d) return [d.state, d.say];
   if (st === "broken" || st === "stuck") return [st, cap(robotSay(s, m))];
   if (working) return ["work", "Working…"];
   if (asks) return ["need", "Waiting on you"];
   return st === "need" ? ["need", cap(robotSay(s, m))] : ["idle", ""];
 };
-function ChatRobot({ s, m, working, asks, big }) {
+// What the line says, and which Restart it offers, for an agent that is not there: by the board's `down` fact, never guessed here.
+// A Lead the board flags as hung or unreachable keeps its stuck robot and words, and gets a plain Restart.
+const chatDown = (m) => ({
+  retry: { state: "broken", say: "Stopped unexpectedly. Starting again by itself\u2026", btn: "Restart now" },
+  starting: { state: "broken", say: "Starting again\u2026" },
+  slot: { state: "broken", say: "Stopped unexpectedly. Waiting for a free slot to start again." },
+  stopped: { state: "broken", say: "Stopped unexpectedly." },
+  failed: { state: "broken", say: "Stopped and could not start again.", btn: "Restart", pri: true },
+  host: { state: "need", say: "The host " + (m.down && m.down.why) + " cannot be reached." },
+}[m.down && m.down.kind] || null);
+const chatRestart = (s, m) => chatDown(m) || (m.role === "lead" && !m.limited && s.lead && ["hung", "unreachable"].includes(s.lead.verdict) ? { btn: "Restart" } : null);
+function ChatRobot({ s, m, working, asks, big, toast }) {
   const [hop, setHop] = useState(false), [hidden, setHidden] = useState(!!document.hidden), was = useRef(working);
   useEffect(() => {
     const see = () => { setHidden(!!document.hidden); if (document.hidden) setHop(false); };
@@ -5453,9 +5476,12 @@ function ChatRobot({ s, m, working, asks, big }) {
   }, [working]);
   if (!ROBOT.has(m.role)) return working && html`<div class="chat-work">Working…</div>`;
   const [st, say] = chatRobotFace(s, m, working, asks);
-  return html`<div class=${"chat-bot" + (big ? " big" : "") + (hop ? " hop" : "")} data-state=${st} data-still=${hidden ? "" : undefined}>
+  const act = chatRestart(s, m), why = m.down && m.down.kind === "failed" && m.down.why;
+  return html`<div class=${"chat-bot" + (big ? " big" : "") + (hop ? " hop" : "") + (act || m.down ? " down" : "")} data-state=${st} data-still=${hidden ? "" : undefined}>
     <span class="robot" aria-hidden="true" data-role=${m.role} onAnimationEnd=${(e) => { if (e.animationName === "rb-hop") setHop(false); }} dangerouslySetInnerHTML=${{ __html: ROBOT.svg(m.role, st) }}></span>
-    ${say && html`<span class="chat-botsay" title=${say}>${say}</span>`}</div>`;
+    ${say && html`<span class="chat-bottext"><span class="chat-botsay" title=${say}>${say}</span>${why && html`<span class="chat-botwhy" title=${why}>${why}</span>`}</span>`}
+    <span class="chat-botlive" role="status">${act || m.down ? say + (why ? " " + why : "") : ""}</span>
+    ${act && act.btn && html`<${RestartMember} s=${s} m=${m} toast=${toast} label=${act.btn} pri=${act.pri} />`}</div>`;
 }
 function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onClose, onSeen, onPlan, planOpen, board, toast, openChat, onBoard, onShowMember, setAsk, askKeys, onStartProposal, onLift, onAsk, onStartSquad, covered }) {   // board: the board's data, from the App's chat host; covered: a window the Overview opened lies over the chat
   const [data, setData] = useState(null);
@@ -5889,8 +5915,8 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   const pressOpt = (i) => pressMenu([String(i + 1)], String(i + 1));
   const turns = (data && data.turns) || [], sends = (data && data.sends) || [], rows = chatRows(turns, sends);
   const left = CHAT_MAX - chatCount(text);
-  const robot = (big) => html`<${ChatRobot} key=${"bot:" + project + "/" + shown.wt} big=${big} s=${squad || {}} working=${!!data.working} asks=${qItems.length > 0}
-    m=${topic === "_studio" ? { role: "studio" } : shownMember || { role: (crew.find((m) => m.wt === shown.wt) || {}).role }} />`;
+  const robot = (big) => html`<${ChatRobot} key=${"bot:" + project + "/" + shown.wt} big=${big} s=${squad || {}} working=${!!data.working} asks=${qItems.length > 0} toast=${toast}
+    m=${topic === "_studio" ? { role: "studio", down: studioSt && studioSt.down } : shownMember || { role: (crew.find((m) => m.wt === shown.wt) || {}).role }} />`;
   // The members to show: the live crew in the Crew box's order; the shown member always has a tab (first when it is not in `crew`).
   const members = topic === "_studio" ? [] : crew.some((m) => m.wt === shown.wt) ? crew : [{ wt: shown.wt, label: shown.label, role: null, unread: 0, reply_due: 0, reply_at: null }, ...crew];
   const multi = members.length >= 2;
@@ -6232,7 +6258,7 @@ function crewDot(s, m) {
   return { cls: ({ working: "working spin", waiting: "waiting", done: "done" }[m.state] || ""), why: "" };
 }
 
-function RestartMember({ s, m, toast }) {
+function RestartMember({ s, m, toast, label = "Restart", pri }) {
   const [busy, setBusy] = useState(false);
   if (!["lead", "thinker", "builder", "tester", "reviewer", "researcher"].includes(m.role) || !m.wt) return null;
   // A done or failed squad is still in use until archived, so it restarts too (the server refuses the same list).
@@ -6240,6 +6266,7 @@ function RestartMember({ s, m, toast }) {
   const why = ["suspended", "on-hold"].includes(s.status) ? "squad is " + s.status + ": resume it first"
     : ["closed", "gone"].includes(s.status) ? "squad is " + s.status
     : m.pause && m.pause.state === "resuming" ? "role is resuming: wait until it is up"
+    : m.down && m.down.kind === "failed" ? ""   // the server re-arms a failed start, whatever an earlier press left pending
     : m.stop_checkpoint || ((m.wish && m.wish.pending) || []).some((p) => p.wish === "restart") ? "restart already pending" : "";
   const restart = async () => {
     const ask = "Restart " + m.label + "?" + (m.state === "working" ? " The start waits for its turn to end." : "");
@@ -6252,7 +6279,7 @@ function RestartMember({ s, m, toast }) {
     } catch (e) { say("not sent: " + (e.message || e)); }
     finally { setBusy(false); }
   };
-  return html`<button class="btn sm" disabled=${busy || !!why} title=${why || "Restart this member: the loop stops it and starts it fresh"} onClick=${restart}>Restart</button>`;
+  return html`<button disabled=${busy || !!why} title=${why || "Restart this member: the loop stops it and starts it fresh"} class=${"btn sm" + (pri ? " pri" : "")} onClick=${restart}>${label}</button>`;
 }
 
 // One member re-reads its instructions at its next idle moment, without a restart.

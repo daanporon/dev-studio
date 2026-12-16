@@ -61,6 +61,7 @@ import { unitWishes } from "../loop/squad/queued-builder.ts";
 import { holdOf } from "../loop/squad/running-hold.ts";
 import { now as clockNow, openReadOnly, pendingWishes, stateRoot, type Pending, type Row, type Store } from "../loop/core/store.ts";
 import { effective, memberKey, paused, projection } from "../loop/pause/pause.ts";
+import { crashCapped, lastStart, startInFlight } from "../loop/squad/member-state.ts";
 import { laneNow, placeOf, queue, seatable, seats, unblockFirst, unlocksOf, type Unlocks } from "../loop/capacity/slot.ts";
 import { brakeView } from "../loop/capacity/pick.ts";
 import { focusSquad, focusValue, NO_FOCUS } from "../loop/squad/focus.ts";
@@ -1037,12 +1038,36 @@ function memberState(db: Db, label: string, topic: string, m: any, base: string)
 // the member running and its agent is gone, or the loop gave up starting it. From the loop's own facts only, and never
 // for a finished, paused, suspended or held one, an unknown state, a usage limit or a side host out of reach.
 const SQUAD_NOT_BROKEN = ["suspended", "on-hold", "done", "failed", "closed", "gone", "archived", "cancelled"];
-function agentBroken(db: Db, project: string, squad: string, status: string, m: any, state: string, unit: any, limited: unknown): boolean {
-  if (SQUAD_NOT_BROKEN.includes(status) || limited) return false;
-  if (unit && (unit.hold || holdOf(unit) || !["planned", "dispatched"].includes(String(unit.status ?? "planned")))) return false;
-  const row = memberRow(db, project, squad, m);
-  if (!row || effective(db.s, row).state !== "running" || hostUnreachable(db.s, row.host)) return false;
+function agentBroken(db: Db, row: Row | null, state: string): boolean {
+  if (!row || hostUnreachable(db.s, row.host)) return false;
   return state === "gone" || (state === "unplaced" && String(row.want_result ?? "").startsWith("failed:"));
+}
+/** The member's row when the loop wants its agent running now, else null. */
+function expectedRow(db: Db, project: string, squad: string, status: string, m: any, unit: any, limited: unknown): Row | null {
+  if (SQUAD_NOT_BROKEN.includes(status) || limited) return null;
+  if (unit && (unit.hold || holdOf(unit) || !["planned", "dispatched"].includes(String(unit.status ?? "planned")))) return null;
+  const row = memberRow(db, project, squad, m);
+  return row && effective(db.s, row).state === "running" ? row : null;
+}
+
+// What the chat's robot line says about an agent that is not there: a broken one by what the loop does about it
+// (`retry` it starts it by itself, `starting` a start is asked for or under way, `slot` it waits for a seat or the
+// host brake, `failed` it gave up, with its reason), or `host`: its side host cannot be reached, so nothing is known.
+type Down = { kind: "retry" | "starting" | "slot" | "stopped" | "failed" | "host"; why?: string };
+function downOf(db: Db, row: Row | null, broken: boolean): Down | null {
+  if (!row) return null;
+  if (hostUnreachable(db.s, row.host)) return { kind: "host", why: String(row.host) };
+  if (!broken) return null;
+  const result = String(row.want_result ?? "");
+  if (result.startsWith("failed")) {
+    const why = redact(result.replace(/^failed:?\s*/, "").split("\n")[0]!.trim()).slice(0, 200);
+    return { kind: "failed", ...(why ? { why } : {}) };
+  }
+  if (crashCapped(db.s, row)) return { kind: "failed", why: "it stopped three times in a row right after starting" };
+  if (db.one("SELECT 1 FROM picks WHERE member = ? AND (reason LIKE 'WAIT slot%' OR reason LIKE 'WAIT host%')", Number(row.id))) return { kind: "slot" };
+  const placed = lastStart(row);
+  if (Number(row.restart_at ?? 0) > placed || (row.want_by === "board" && Number(row.want_at ?? 0) > placed) || startInFlight(db.s, row)) return { kind: "starting" };
+  return { kind: "retry" };
 }
 
 // U267: the loop filed a failed report for this unit (its Builder's own worker_done, no PR) and the
@@ -1141,6 +1166,14 @@ function wishOf(db: Db, project: string, squad: string, m: any): { state: string
   if (!r) return null;
   const e = effective(db.s, r);
   return { state: e.state, own: e.own, pending: pendingWishes(r, clockNow()) };
+}
+
+// The Studio's chat says it stopped too (with no Restart: that is Start Studio's), only while the loop wants it running.
+function studioDown(db: Db, label: string, state: string): { down: Down } | null {
+  if (state !== "down") return null;
+  const row = db.one("SELECT want, want_result FROM members WHERE project = ? AND role = 'studio' ORDER BY id DESC LIMIT 1", label);
+  if (!row || row.want !== "running") return null;
+  return { down: { kind: String(row.want_result ?? "").startsWith("failed") ? "failed" : "stopped" } };
 }
 
 // --- accounts (observed_accounts, from the sweep's accounts.tsv) -----------------------------------
@@ -2123,7 +2156,8 @@ function studioOf(db: Db, label: string, accts: any[]) {
       }
     }
   } catch { /* loop.db before migration 0044, or unreadable turns: no reply time */ }
-  return { label, wt, handle, adopted: !!handle, ...studioLive(db.s, label), ...(studioWts(db).has(label) ? {} : { off: true }), unread: mc?.unread ?? 0, reply_due: mc?.reply_due ?? 0,
+  const live = studioLive(db.s, label);
+  return { label, wt, handle, adopted: !!handle, ...live, ...studioDown(db, label, live.state), ...(studioWts(db).has(label) ? {} : { off: true }), unread: mc?.unread ?? 0, reply_due: mc?.reply_due ?? 0,
     working: w?.state === "working", reply_at: Number.isFinite(replyAt as number) ? replyAt : null, agent, walk: (w?.walk as string | null) ?? null, model_label: f.model_label,
     account: f.account_real ?? f.account_cfg, account_label: f.account_real_label ?? f.account_cfg_label, ctx, ctx_level: ctxLevel(db, ctx, label), restart: restartOf(db, label) };
 }
@@ -2397,6 +2431,9 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
       const state = inactive ? wst(m.wt) : memberState(db, label, topic, m, wst(m.wt) === "unknown" && m.role === "builder" && readRunning(m.wt) ? "running · state not read" : wst(m.wt));
       const lim = limitedOf(db, label, m, limited.find((l) => l?.wt === m.wt));
       const unit = m.role === "builder" ? u.find((x) => builderOf(x, members) === m) : null;
+      const expected = expectedRow(db, label, topic, String(status), m, unit, lim);
+      const broken = agentBroken(db, expected, state);
+      const down = downOf(db, expected, broken);
       return {
       role: m.role ?? null, suffix: m.suffix ?? "", label: (m.role ?? "") + (m.suffix ? "-" + m.suffix : ""), wt: m.wt ?? null,
       pause: inactive ? { state: "active", sources: [] } : m.pause ?? { state: "active", sources: [] },
@@ -2414,7 +2451,8 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
       ...sideChip(db, label, topic, m),
       state, owns: arr(m.owns).map(String).join(", "), for: m.for ?? "",
       limited: lim,
-      ...(agentBroken(db, label, topic, String(status), m, state, unit, lim) ? { broken: true } : {}),
+      ...(broken ? { broken: true } : {}),
+      ...(down ? { down } : {}),
       terminals: terms[m.wt] ?? 0,
       at_prompt: m.role === "builder" && !inactive && promptOf(db, label, topic).byWt.has(String(m.wt)) ? { since: promptOf(db, label, topic).byWt.get(String(m.wt)) } : null,
       // The worker's 7-day cache_write (the money column), joined by mangled worktree path.
