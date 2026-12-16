@@ -10,7 +10,7 @@ import { open } from "../../bin/loop/core/store.ts";
 import { buildBoard } from "../../bin/board/board-data.ts";
 import { accept, requestJoin } from "../../bin/link/host-keys.ts";
 
-import { mount, until } from "./board-mount";
+import { mount, PAGE_LAG, until } from "./board-mount";
 const empty = JSON.parse(readFileSync(join(import.meta.dir, "..", "fixtures/board-empty.json"), "utf8"));
 const REPO = join(import.meta.dir, "..", "..");
 const NOW = Math.floor(Date.now() / 1000);
@@ -201,7 +201,9 @@ test("Settings → Doctor shows one card per host: local times, command boxes, a
     expect(row("link").querySelector(".doc-dt").textContent).toBe("link down since " + local);
     expect(row("disk").querySelector(".doc-dt").textContent).toBe("disk warn");
     expect(boxes("github login")).toEqual(["gh auth login", "gh auth setup-git"]);
-    expect(row("github login").querySelector(".cmd-box button").getAttribute("aria-label")).toBe("Copy the fix for github login");
+    const labels = (check: string) => [...row(check).querySelectorAll(".cmd-box button")].map((b: any) => b.getAttribute("aria-label"));
+    expect(labels("github login")).toEqual(["Copy the fix for github login: gh auth login", "Copy the fix for github login: gh auth setup-git"]);
+    expect(labels("git identity")).toEqual(['Copy the fix for git identity: git config --global user.name "<name>"', 'Copy the fix for git identity: git config --global user.email "<email>"']);
     expect(boxes("git signing")).toEqual([]);
     expect(row("git signing").querySelector(".doc-fix code").textContent).toBe("commit.gpgsign false");
     expect(boxes("git identity")).toEqual(['git config --global user.name "<name>"', 'git config --global user.email "<email>"']);
@@ -224,4 +226,107 @@ test("Settings → Doctor shows one card per host: local times, command boxes, a
     await r.window.happyDOM.close();
     if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz;
   }
+});
+
+// Check now: the button reads "checking…" from the click until the result is on the card.
+async function checkNow(post: { id?: number; fail?: boolean }, was: object = {}) {
+  const data = (over: object = {}, host: object = {}) => ({ ...empty, project: "p", doctor: { open: null, stuck: null, ...was, ...over,
+    hosts: [{ host: "main", age_s: 7200, request: 1, failed: null, checks: [], ...host }] } });
+  const fixtures: Record<string, any> = { "board.json": data(), "api/limits": { limits: [], groups: [] }, "api/host": { ok: true, id: post.id } };
+  const r = await mount(data(), false, fixtures, post.fail ? (w) => {
+    const fetch = w.fetch;
+    w.fetch = async (url: string) => String(url) === "api/host" ? { ok: false, status: 500, json: async () => ({ error: "database is locked" }) } : fetch(url);
+  } : undefined);
+  const w = r.window, doc = w.document;
+  const click = async (el: any) => { expect(el).toBeTruthy(); el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); await Bun.sleep(30); };
+  await click([...doc.querySelectorAll("button")].find((b: any) => b.textContent.includes("Settings")));
+  await click([...doc.querySelectorAll("button")].find((b: any) => b.textContent.trim() === "Doctor"));
+  const button = await until(() => doc.querySelector("#settings .doc-now") as any);
+  const seen: string[] = [];
+  let timer: any;
+  const press = async () => {
+    button.dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
+    await until(() => button.textContent === "checking…");
+    timer = setInterval(() => seen.push(button.textContent), 5);
+  };
+  // An event, as the loop sends it: the page polls board.json again.
+  const event = (e: object) => w.__streams[0].onmessage({ data: JSON.stringify(e) });
+  // New board data, and time enough for the page to have fetched and shown it.
+  const poll = async (next: object) => {
+    fixtures["board.json"] = next;
+    const n = r.urls.filter((u) => u.startsWith("board.json")).length;
+    event({ kind: "tick" });
+    await until(() => r.urls.filter((u) => u.startsWith("board.json")).length > n);
+    await Bun.sleep(PAGE_LAG + 60);
+  };
+  const age = () => doc.querySelector("#settings .doc-age").textContent;
+  const close = async () => { clearInterval(timer); await w.happyDOM.close(); };
+  return { r, data, button, seen, press, event, poll, age, close };
+}
+
+test("Check now stays on checking… until the result is in, then the card shows its age", async () => {
+  const t = await checkNow({ id: 7 });
+  try {
+    await t.press();
+    await Bun.sleep(PAGE_LAG + 100);                                  // the POST has returned
+    await t.poll(t.data());                                           // data from before the request
+    await t.poll(t.data({ open: { id: 7, age_s: 1 } }));
+    expect(new Set(t.seen)).toEqual(new Set(["checking…"]));
+    expect(t.button.disabled).toBe(true);
+    await t.poll(t.data({}, { age_s: 3, request: 7 }));
+    await until(() => t.button.textContent === "Check now");
+    expect(t.age()).toBe("just now");
+    expect(t.button.disabled).toBe(false);
+    expect(t.r.errors).toEqual([]);
+  } finally { await t.close(); }
+});
+
+test("Check now: a result the page never saw open releases the button", async () => {
+  const t = await checkNow({ id: 7 });
+  try {
+    await t.press();
+    await Bun.sleep(PAGE_LAG + 100);
+    expect(t.button.textContent).toBe("checking…");
+    await t.poll(t.data({}, { age_s: 3, request: 8 }));               // a newer request's result
+    await until(() => t.button.textContent === "Check now");
+    expect(t.age()).toBe("just now");
+  } finally { await t.close(); }
+});
+
+test("Check now: a failed POST releases the button", async () => {
+  const t = await checkNow({ fail: true });
+  try {
+    await t.press();
+    await until(() => t.button.textContent === "Check now");
+    expect(t.button.disabled).toBe(false);
+    expect(t.r.window.document.body.textContent).toContain("check failed: database is locked");
+  } finally { await t.close(); }
+});
+
+test("Check now: a failed run releases the button", async () => {
+  const t = await checkNow({ id: 7 });
+  try {
+    await t.press();
+    await Bun.sleep(PAGE_LAG + 100);
+    expect(t.button.textContent).toBe("checking…");
+    t.event({ kind: "request_done", payload: { id: 7, kind: "doctor", result: { ok: false, error: "doctor broke" } } });
+    await until(() => t.button.textContent === "Check now");
+  } finally { await t.close(); }
+});
+
+test("Check now: no answer releases the button, and an older stuck request does not", async () => {
+  const t = await checkNow({ id: 7 });
+  try {
+    await t.press();
+    await Bun.sleep(PAGE_LAG + 100);
+    await t.poll(t.data({ stuck: 200 }));
+    await until(() => t.button.textContent === "Check now");
+  } finally { await t.close(); }
+  const old = await checkNow({ id: 7 }, { stuck: 200 });
+  try {
+    await old.press();
+    await Bun.sleep(PAGE_LAG + 100);
+    await old.poll(old.data({ stuck: 205 }));                          // still the older one
+    expect(new Set(old.seen)).toEqual(new Set(["checking…"]));
+  } finally { await old.close(); }
 });
