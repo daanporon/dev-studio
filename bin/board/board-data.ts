@@ -61,7 +61,7 @@ import { unitWishes } from "../loop/squad/queued-builder.ts";
 import { holdOf } from "../loop/squad/running-hold.ts";
 import { now as clockNow, openReadOnly, pendingWishes, stateRoot, type Pending, type Row, type Store } from "../loop/core/store.ts";
 import { effective, memberKey, paused, projection } from "../loop/pause/pause.ts";
-import { crashCapped, lastStart, rebroke, startInFlight } from "../loop/squad/member-state.ts";
+import { crashCapped, lastStart, startInFlight } from "../loop/squad/member-state.ts";
 import { laneNow, placeOf, queue, seatable, seats, unblockFirst, unlocksOf, type Unlocks } from "../loop/capacity/slot.ts";
 import { brakeView } from "../loop/capacity/pick.ts";
 import { focusSquad, focusValue, NO_FOCUS } from "../loop/squad/focus.ts";
@@ -1064,7 +1064,6 @@ function downOf(db: Db, row: Row | null, broken: boolean): Down | null {
     return { kind: "failed", ...(why ? { why } : {}) };
   }
   if (crashCapped(db.s, row)) return { kind: "failed", why: "it stopped three times in a row right after starting" };
-  if (rebroke(db.s, row, clockNow())) return { kind: "failed", why: "it stopped again soon after a restart" };
   if (db.one("SELECT 1 FROM picks WHERE member = ? AND (reason LIKE 'WAIT slot%' OR reason LIKE 'WAIT host%')", Number(row.id))) return { kind: "slot" };
   const placed = lastStart(row);
   if (Number(row.restart_at ?? 0) > placed || (row.want_by === "board" && Number(row.want_at ?? 0) > placed) || startInFlight(db.s, row)) return { kind: "starting" };

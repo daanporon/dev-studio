@@ -1311,6 +1311,14 @@ eq "restart: a member whose start failed is accepted" "$(br "{\"project\":\"$LBL
 eq "restart: a failed start gets a new start wish" "$(dbq "SELECT want || '/' || want_by || '/' || COALESCE(want_result, 'open') AS v FROM members WHERE wt='wtBp' AND squad='board-builders' ORDER BY id DESC LIMIT 1" | jq -r '.[0].v')" "running/board/open"
 eq "restart: the press after it is refused while pending" "$(br "{\"project\":\"$LBL\",\"topic\":\"board-builders\",\"wt\":\"wtBp\"}")" "409"
 DS_STATE_ROOT="$DBR" bun -e 'import {open} from "'"$ROOT"'/bin/loop/core/store.ts"; const s=open(); s.db.run("UPDATE members SET restart_at=NULL, placed_at=NULL"); s.close();'
+# A crash-capped member's wish was already acted on: the retry must not replay its old start prompt.
+DS_STATE_ROOT="$DBR" bun -e 'import {open} from "'"$ROOT"'/bin/loop/core/store.ts"; const s=open();
+  const m=s.db.query("SELECT * FROM members WHERE wt=\x27wtBp\x27 AND squad=\x27board-builders\x27 ORDER BY id DESC").get();
+  s.db.run("UPDATE members SET want=\x27running\x27, want_by=\x27seed\x27, want_result=\x27fresh\x27, want_payload=? WHERE id=?", [JSON.stringify({why:"start",prompt:"the first prompt"}), m.id]);
+  s.upsert("episodes",{project:m.project,subject:`board-builders.${m.role}${m.suffix?"-"+m.suffix:""}`,kind:"crash"},{squad:"board-builders",count:3,started_at:1,source:"loop",observed_at:1}); s.close();'
+eq "restart: a crash-capped member is accepted" "$(br "{\"project\":\"$LBL\",\"topic\":\"board-builders\",\"wt\":\"wtBp\"}")" "202"
+eq "restart: a crash-capped member's new start wish drops the old prompt" "$(dbq "SELECT COALESCE(want_result, 'open') || '/' || COALESCE(json_extract(want_payload, '$.prompt'), 'no prompt') AS v FROM members WHERE wt='wtBp' AND squad='board-builders' ORDER BY id DESC LIMIT 1" | jq -r '.[0].v')" "open/no prompt"
+DS_STATE_ROOT="$DBR" bun -e 'import {open} from "'"$ROOT"'/bin/loop/core/store.ts"; const s=open(); s.db.run("DELETE FROM episodes WHERE kind=\x27crash\x27"); s.db.run("UPDATE members SET restart_at=NULL, placed_at=NULL"); s.close();'
 # This route test leaves the actual restart to the fulfiller tests.
 
 # Reload of one member: the wish only, refused where Restart is.

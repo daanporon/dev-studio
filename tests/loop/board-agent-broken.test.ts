@@ -17,7 +17,7 @@ afterEach(() => {
   for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true });
 });
 
-type Case = { pick?: string; member?: Record<string, unknown>; crashes?: number; squad?: string; want?: string; result?: string; unit?: Record<string, unknown>; worker?: Record<string, unknown> | null; host?: Record<string, unknown>; unplaced?: boolean };
+type Case = { pick?: string; member?: Record<string, unknown>; crashes?: number; restarted?: boolean; squad?: string; want?: string; result?: string; unit?: Record<string, unknown>; worker?: Record<string, unknown> | null; host?: Record<string, unknown>; unplaced?: boolean };
 const broken = (c: Case): boolean => member(c)?.broken === true;
 function member(c: Case): any {
   for (const k of Object.keys(process.env)) if (/^(DS_|ORCA_)/.test(k)) delete process.env[k];
@@ -37,6 +37,7 @@ function member(c: Case): any {
   if (c.member) s.upsert("members", { id: 1 }, c.member);
   if (c.pick) s.db.run("INSERT INTO picks (project, member, role, reason, wait_until, picked_at) VALUES ('p', 1, 'builder', ?, ?, ?)", [c.pick, NOW, NOW]);
   if (c.crashes) s.upsert("episodes", { project: "p", subject: "one.builder-u1", kind: "crash" }, { squad: "one", count: c.crashes, started_at: NOW - 60, source: "loop", observed_at: NOW });
+  if (c.restarted) s.upsert("episodes", { project: "p", subject: "member:1", kind: "restarted" }, { squad: "one", started_at: NOW - 60, source: "loop", observed_at: NOW });
   s.upsert("units", { project: "p", squad: "one", slug: "u1" }, { status: String(unit.status), hold: c.unit?.hold ? 1 : 0, builder_wt: wt, doc: unit, tier: "standard", ord: 1, observed_at: NOW, updated_at: NOW });
   const worker = c.worker === undefined ? { state: "idle", gone_at: NOW - 30 } : c.worker;
   if (worker && wt) s.upsert("observed_workers", { project: "p", wt }, { observed_at: NOW, ...worker });
@@ -81,6 +82,7 @@ for (const [name, c, down] of [
   ["the loop gave up", { result: "failed: no such account\nmore" }, { kind: "failed", why: "no such account" }],
   ["gave up with a restart still pending", { result: "failed: no such account", member: { placed_at: NOW - 600, restart_at: NOW - 5 } }, { kind: "failed", why: "no such account" }],
   ["crash-capped", { crashes: 3 }, { kind: "failed", why: "it stopped three times in a row right after starting" }],
+  ["gone again soon after a restart: the loop tries again later, it has not given up", { restarted: true }, { kind: "retry" }],
   ["side host out of reach", { host: { unreachable_since: NOW - 120 } }, { kind: "host", why: "side-1" }],
   ["working", { worker: { state: "working" } }, undefined],
   ["finished", { want: "gone" }, undefined],

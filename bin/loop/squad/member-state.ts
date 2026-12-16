@@ -19,7 +19,6 @@ import { STANDING } from "../drivers/types.ts";
 import { onContract } from "./backend.ts";
 import { finishOf } from "./finish-read.ts";
 import type { Row, Store } from "../core/store.ts";
-import { knob } from "../reconcilers/liveness.ts";
 
 export const LOCK_KINDS = ["member", "member.close", "role", "request-restart", "request-switch",
   "pause-control", "cancel.stop", "rebind", "unbind", "duplicate"].map((k) => `action:${k}`);
@@ -118,23 +117,4 @@ export function startInFlight(store: Store, m: Row): boolean {
 export function crashCapped(store: Store, m: Row): boolean {
   const c = store.get("episodes", { project: m.project, subject: `${m.squad}.${who(m)}`, kind: "crash" });
   return !!c && Number(c.count ?? 0) > 2 && !(Number(m.want_at ?? 0) > Number(c.observed_at ?? 0) && m.want_by !== "seed");
-}
-
-// A restart of this member (not its first start) the loop made, within REBREAK_MIN, and it is gone
-// again: the old liveness rule "broke again within REBREAK_MIN of a restart; auto-restart stopped".
-// A wish or a --restart written since lifts it, and so does a stop the loop itself made since the restart
-// (U288: phase switch, hung, rss, model switch; its `member_stopped` event): a planned stop is followed
-// by a planned start, not read as a crash.
-function loopStopped(store: Store, m: Row, since: number): boolean {
-  return !!store.db.query(`SELECT 1 FROM events WHERE kind = 'member_stopped' AND project = ? AND at >= ?
-    AND json_extract(payload, '$.id') = ? LIMIT 1`).get(String(m.project), since, Number(m.id));
-}
-
-export function rebroke(store: Store, m: Row, now: number): boolean {
-  if (STANDING.has(String(m.role))) return false;
-  const r = store.get("episodes", { project: m.project, subject: `member:${m.id}`, kind: "restarted" });
-  const at = Number(r?.started_at ?? 0);
-  if (at && loopStopped(store, m, at)) return false;
-  return !!at && now - at < knob(store, String(m.project), "REBREAK_MIN", 30) * 60
-    && !(Number(m.restart_at ?? 0) > at) && !(Number(m.want_at ?? 0) > at && m.want_by !== "seed");
 }
