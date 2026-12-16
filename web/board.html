@@ -1402,8 +1402,9 @@ html:has(.modal) .modal,html:has(.modal) .toast{visibility:visible}
 @media (max-width:600px){
 .flow-sec .flow-cols{flex-direction:column;overflow-x:visible}
 .flow-sec .flow-col{flex:none;min-height:0}
-.flow-sec .flow-col.empty{padding:6px 8px} .flow-sec .flow-col.empty>h4{margin:0}
-.flow-sec .flow-col.fthin{padding:0 8px} .flow-sec .flow-col.fthin>h4 button{writing-mode:horizontal-tb;justify-content:space-between;padding:0}
+.flow-sec .flow-col.empty>h4{margin:0}
+.flow-sec .flow-col.empty{padding:0 8px} .flow-sec .flow-col.empty>h4 button{min-height:44px;align-items:center}
+.flow-sec .flow-col.fthin>h4 button{writing-mode:horizontal-tb;justify-content:space-between;padding:0}
 .units .u.head{display:none}
 .units .u{display:flex;flex-wrap:wrap;align-items:center;gap:0 10px;padding:4px}
 .units .u>.dot{order:1;flex:none} .units .u>.un{order:2;flex:1 1 0;min-width:0} .units .u>.acts{order:3;margin-left:auto}
