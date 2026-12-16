@@ -83,8 +83,16 @@ test("a chat send that failed still says so", () => {
   expect(done("chat", { ok: false, error: "no such member" })).toBe("request #5 (chat) failed: no such member");
 });
 
-test("the robot line is outside the scrolling log, first in the message box area", () => {
-  const log = cut('<div class="chat-log" ref=${log}', "${!pinned");
+test("the robot line is at the bottom of the chat area: outside the scrolling log and its live region, not in the message box area", () => {
+  const log = cut('<div class="chat-log" ref=${log}', '<div class="chat-foot">');
   expect(log.split("robot(false)").length).toBe(1);
-  expect(/<div class="qfoot">\s*\$\{data && !showScreen && rows.length > 0 && robot\(false\)\}/.test(page)).toBe(true);
+  expect(cut('<div class="chat-foot">', "${quote &&")).toContain("rows.length > 0 && robot(false)}</div>");
+  expect(page.split("robot(false)").length).toBe(2);
+});
+test("the text fades out above the robot line, only while there is one, and ends clear of the fade", () => {
+  expect(page).toContain(".chat-wrap:has(>.chat-foot>:is(.chat-bot,.chat-work))>.chat-log{padding-bottom:16px;");
+  expect(page).toContain("mask-image:linear-gradient(#000 calc(100% - 14px),transparent)}");
+});
+test("the jump-to-newest button sits above the robot line", () => {
+  expect(page).toContain(".chat-down{position:absolute;right:18px;bottom:calc(100% + 10px);");
 });

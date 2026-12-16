@@ -278,8 +278,9 @@ const openTeam: Open = async (p, base) => {
   for (const b of bad) console.log("  chat-team: " + b);
   return !bad.length;
 };
-// robots-in-chat: the shown member's robot, working or asleep, on its own line directly above the message box (smaller on a phone),
-// also over a long talk read back and with the keyboard open; larger and inside the talk in an empty chat; no robot beside a message.
+// robots-in-chat: the shown member's robot, working or asleep (smaller on a phone), at the bottom of the chat area, outside the scroller
+// and above the divider: in a short chat, a long one at its end or read back, and with the keyboard open. The text ends above it, in a
+// fade the last message stays clear of. Larger and inside the talk in an empty chat; no robot beside a message.
 const openBot = (kind: "work" | "idle" | "empty" | "long" | "keyboard"): Open => async (p, base) => {
   await p.route("**/board.json*", async (r: any) => {
     const res = await r.fetch(), j = await res.json();
@@ -288,7 +289,7 @@ const openBot = (kind: "work" | "idle" | "empty" | "long" | "keyboard"): Open =>
   });
   await p.route("**/api/chat?*", async (r: any) => {
     const res = await r.fetch(), j = await res.json(), at = Math.floor(Date.now() / 1000);
-    Object.assign(j, { source: "transcript", working: kind !== "idle" && kind !== "empty", sends: [], questions: [], screen: null, turns: kind === "empty" ? [] : [...Array(kind === "long" ? 60 : kind === "work" ? 2 : 5).keys()].map((i) => ({ role: "assistant", text: "a reply, number " + i, at: at - 90 + i })) });
+    Object.assign(j, { source: "transcript", working: kind !== "idle" && kind !== "empty", sends: [], questions: [], screen: null, turns: kind === "empty" ? [] : [...Array(kind === "long" || kind === "keyboard" ? 60 : kind === "work" ? 2 : 5).keys()].map((i) => ({ role: "assistant", text: "a reply, number " + i, at: at - 90 + i })) });
     await r.fulfill({ response: res, json: j });
   });
   await p.reload({ waitUntil: "networkidle" });
@@ -296,7 +297,6 @@ const openBot = (kind: "work" | "idle" | "empty" | "long" | "keyboard"): Open =>
   if (base) return true;
   await p.waitForTimeout(3500);
   const vp = p.viewportSize()!;
-  if (kind === "long") { await p.evaluate(() => { document.querySelector(".chat-log")!.scrollTop = 0; }); await p.waitForTimeout(400); }
   if (kind === "keyboard") { await p.locator(".chat-in").focus(); await p.setViewportSize({ width: vp.width, height: vp.height - 300 }); await p.waitForTimeout(700); }
   let bad: string[] = await p.evaluate((kind: string) => {
     const bad: string[] = [], bots = [...document.querySelectorAll(".chat-bot")], b = bots[0];
@@ -304,17 +304,11 @@ const openBot = (kind: "work" | "idle" | "empty" | "long" | "keyboard"): Open =>
     if (document.querySelectorAll(".chat-log .chat-turn .robot").length) bad.push("a message has a robot");
     const box = b.getBoundingClientRect(), bot = b.querySelector(".robot")!.getBoundingClientRect(), say = b.querySelector(".chat-botsay");
     const want = kind === "empty" ? [72, 100] : innerWidth <= 600 ? [28, 32] : [40, 44];
-    if (kind === "empty" ? !b.closest(".chat-log") : !!b.closest(".chat-log") || !b.parentElement!.matches(".qfoot")) bad.push("the robot is in the wrong place");
+    if (!b.parentElement!.matches(kind === "empty" ? ".chat-log" : ".chat-foot")) bad.push("the robot is in the wrong place");
     if (kind !== "empty") {
-      const foot = b.parentElement!.getBoundingClientRect(), log = document.querySelector(".chat-log")!.getBoundingClientRect(), next = b.nextElementSibling;
-      if (box.top - foot.top > 8 || foot.top < log.bottom - 1) bad.push("the line is not between the talk and the box: " + [log.bottom, foot.top, box.top].map(Math.round));
-      let below = next; while (below && !below.getBoundingClientRect().height) below = below.nextElementSibling;
-      const gap = below ? below.getBoundingClientRect().top - box.bottom : 999;
-      if (gap < -1 || gap > 8) bad.push("the line is " + Math.round(gap) + " px above the message box area");
       const input = document.querySelector(".chat-in")!.getBoundingClientRect();
       if (box.top < 0 || input.bottom > innerHeight + 1) bad.push("the robot or the box is off screen");
     }
-    if (kind === "long") { const l = document.querySelector(".chat-log")!; if (l.scrollTop > 40 || l.scrollHeight < l.clientHeight + 200) bad.push("the long chat is not scrolled up"); }
     if (Math.round(bot.width) !== want[0]) bad.push("the robot is " + Math.round(bot.width) + " px, not " + want[0]);
     if (Math.round(box.height) !== want[1]) bad.push("its row is " + Math.round(box.height) + " px, not " + want[1]);
     if (b.querySelector(".robot")!.getAttribute("aria-hidden") !== "true") bad.push("the robot is not aria-hidden");
@@ -324,9 +318,36 @@ const openBot = (kind: "work" | "idle" | "empty" | "long" | "keyboard"): Open =>
     if (kind === "empty" && !b.nextElementSibling?.matches(".empty")) bad.push("the robot is not above the empty text");
     return bad;
   }, kind);
+  if (kind !== "empty") bad = bad.concat(await p.evaluate(BOT_PLACE, true));
+  if (kind === "long") {   // read back: the robot stays, the text still ends above it
+    await p.evaluate(() => { const l = document.querySelector(".chat-log")!; l.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 })); l.scrollTop = 0; });
+    await p.waitForTimeout(400);
+    bad = bad.concat(await p.evaluate(BOT_PLACE, false));
+  }
   if (kind === "keyboard") { await p.setViewportSize(vp); await p.waitForTimeout(400); }
   for (const x of bad) console.log(`  chat-bot-${kind}: ${x}`);
   return !bad.length;
+};
+// What is wrong with the robot line's place, as the chat stands now. `end`: the chat must be at its end.
+const BOT_PLACE = (end: boolean) => {
+  const b = document.querySelector(".chat-wrap > .chat-foot > .chat-bot");
+  if (!b) return ["no robot line at the bottom of the chat area"];
+  const bad: string[] = [], l = document.querySelector(".chat-log")!, box = b.getBoundingClientRect(), view = l.getBoundingClientRect();
+  const line = document.querySelector(".qfoot")!.getBoundingClientRect().top;
+  if (box.top < 0 || line - box.bottom < -1 || line - box.bottom > 8) bad.push("the robot is " + Math.round(line - box.bottom) + " px above the divider");
+  if (view.bottom > box.top + 1) bad.push("the talk reaches " + Math.round(view.bottom - box.top) + " px behind the robot");
+  if (!getComputedStyle(l).maskImage.includes("linear-gradient")) bad.push("the text has no fade");
+  if (getComputedStyle(b).backgroundColor !== "rgba(0, 0, 0, 0)" || parseFloat(getComputedStyle(b).borderTopWidth)) bad.push("the line has a background or border");
+  const turns = [...l.querySelectorAll(".chat-turn")], last = turns[turns.length - 1];
+  if (end) {
+    if (l.scrollHeight - l.scrollTop - l.clientHeight > 2) bad.push("the chat is not at its end");
+    if (!last || last.getBoundingClientRect().bottom > view.bottom - 14 + 1) bad.push("the last message is in the fade");
+  } else {
+    if (l.scrollTop > 40) bad.push("the long chat is not scrolled up");
+    const d = document.querySelector(".chat-down")?.getBoundingClientRect();
+    if (!d || d.bottom > box.top) bad.push("no jump-to-newest clear of the robot");
+  }
+  return bad;
 };
 // broken-agent-in-chat: the robot line of an agent that is not there, with its words and its Restart (44 px on a phone).
 const DOWN_VIEWS = {
@@ -350,15 +371,15 @@ const openDown = (kind: keyof typeof DOWN_VIEWS): Open => async (p, base) => {
   });
   await p.route("**/api/chat?*", async (r: any) => {
     const res = await r.fetch(), j = await res.json(), at = Math.floor(Date.now() / 1000);
-    Object.assign(j, { source: "transcript", working: false, sends: [], questions: [], screen: null, turns: [0, 1, 2].map((i) => ({ role: "assistant", text: "a reply, number " + i, at: at - 60 + i })) });
+    Object.assign(j, { source: "transcript", working: false, sends: [], questions: [], screen: null, turns: [...Array(kind === "gone" ? 60 : 3).keys()].map((i) => ({ role: "assistant", text: "a reply, number " + i, at: at - 90 + i })) });
     await r.fulfill({ response: res, json: j });
   });
   await p.reload({ waitUntil: "networkidle" });
   if (!(await openChat(p))) return false;
   if (base) return true;
   await p.waitForTimeout(3500);
-  const bad: string[] = await p.evaluate((v: any) => {
-    const b = document.querySelector(".qfoot > .chat-bot");
+  let bad: string[] = await p.evaluate((v: any) => {
+    const b = document.querySelector(".chat-foot > .chat-bot");
     if (!b) return ["no robot line"];
     const bad: string[] = [], say = b.querySelector(".chat-botsay"), btn = b.querySelector("button");
     if (!say || say.textContent !== v.say) bad.push("says " + (say && say.textContent));
@@ -371,6 +392,7 @@ const openDown = (kind: keyof typeof DOWN_VIEWS): Open => async (p, base) => {
     if (b.querySelectorAll('[role="status"]').length !== 1) bad.push("not one status region");
     return bad;
   }, v);
+  bad = bad.concat(await p.evaluate(BOT_PLACE, true));
   for (const x of bad) console.log(`  chat-bot-${kind}: ${x}`);
   return !bad.length;
 };
@@ -1223,7 +1245,7 @@ const shoot = async (size: any, view: string, base: boolean) => {
 };
 
 // The long name and its menu are also measured at 390 px (the middle phone width).
-const RUNS = [...SIZES.flatMap((size) => VIEWS.map((v) => ({ size, v }))), ...["long-name-chat", "long-name-menu", "chat-bot-working", "chat-bot-long", "chat-bot-keyboard", "studio-chat-menu"].map((n) => ({ size: { w: 390, h: 844, phone: true }, v: VIEWS.find((v) => v.name === n)! }))];
+const RUNS = [...SIZES.flatMap((size) => VIEWS.map((v) => ({ size, v }))), ...["long-name-chat", "long-name-menu", "chat-bot-working", "chat-bot-idle", "chat-bot-long", "chat-bot-keyboard", "chat-bot-gone", "studio-chat-menu"].map((n) => ({ size: { w: 390, h: 844, phone: true }, v: VIEWS.find((v) => v.name === n)! }))];
 for (const { size, v } of RUNS) {
   if ((v.kind === "keyboard" || v.name === "long-name-menu" || v.name === "studio-chat-menu") && !size.phone) continue;   // the desktop chat has tabs, no member menu
   if (v.name === "chat-panel" && size.phone) continue;   // the side panel is part of the full-screen squad view
