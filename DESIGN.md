@@ -117,7 +117,7 @@ A near-black neutral ramp with four signal colors, each with a dark tinted backg
 - **Panel** (#151920) and **Raised Panel** (#1a1f27): cards, the Settings bar, buttons and the current menu item.
 - **Rule** (#262c36): every border and divider.
 - **Ink** (#e7e9ee): body text. **Muted** (#8b93a1): secondary text, meanings, status lines. **Dim** (#5d6573):
-  setting keys, counts in tabs, the least important text.
+  the least important text on the board. It is 3:1 on Night, so nothing a reader needs in Settings uses it.
 
 ### Signals
 - **Alarm Red** (#f0675b on #2b1716): failure, a bad value, the Danger zone.
@@ -139,7 +139,7 @@ Menlo, Consolas). No web fonts load at run time; the stacks fall back to the sys
 - **Small** (400, 13px): menu items, tabs, notes, the scope warning.
 - **Label** (400, 12px): status lines, menu headings, counts beside a title; meanings are 12.5px, at most 70ch.
 - **Micro** (11px): tab counts, badges, the scope pill.
-- **Mono** (11–12px): setting keys (11.5px), ids, counts, commands and values a terminal would show.
+- **Mono** (11–12px): setting keys (11.5px Muted), ids, counts, commands and values a terminal would show.
 
 ## Layout
 
@@ -206,13 +206,16 @@ ring inset by 2px. Pane tabs (`.pane-tab`) are a `tablist`: arrow keys, Home and
 The one way a setting is shown (`.srow`, `SettingRow` in `web/board.html`), in a page and in search results alike.
 Rows stack in a `.srows` list, separated by 1px Rule lines with 12px padding above and below.
 
-- **Left, the info:** the title (14px, 600; the setting's readable name), the key under it (11.5px Dim mono), then
+- **Left, the info:** the title (14px, 600; the setting's readable name), the key under it (11.5px Muted mono, regular weight), then
   the meaning (12.5px Muted, at most 70ch). A host key found by search carries a scope pill (`.srow-scope`).
 - **Right, the side** (`minmax(220px, 40%)`, 28px gap): the control (`.srow-ctl`: an input 12em wide, a number
   8em, a select, a checkbox or a set of checkboxes), then one **status line** (`.srow-status`, 12px Muted).
 - **The status line** says where the value comes from and only when it is not the default: "override" (Signal
   Amber, 600) or "env — set by env var DS_LIMIT_…", then who changed it and when, then **Undo** and **Reset**.
   A default row has no status line.
+- **A read-only value** shows the value, and under it, on its own line, the command that sets it.
+- **A title** is the key in words, with acronyms in capitals (RAM, PSI, TTL, PR, CI) and `_n` as "count".
+- **A long group** is split under sub-headings (`.srows-sub`); search results show the same ones.
 - **A block row** (`.srow.block`) gives a large control the full width under the info: the working hours form,
   the self-review picker.
 - At 600px and below the side drops under the info and controls fill the row.
@@ -229,6 +232,8 @@ it is a normal input. See the Scope Warning Rule.
 - **Do** use the scope words "This project: <name>" and "This host: every project".
 - **Do** keep touch targets at least 44px and inputs 16px at phone width.
 - **Do** keep a visible 2px Link Blue focus ring on every control.
+- **Do** keep Settings text a reader needs at Muted or brighter and at least 11px, badges included.
+- **Do** style every select and input; a browser-default control does not belong on Night.
 - **Do** use made-up names in fixtures and screenshots (the repo is public).
 
 ### Don't:

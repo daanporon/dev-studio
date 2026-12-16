@@ -77,7 +77,7 @@ a.btn{text-decoration:none;color:inherit} .btn{border:1px solid var(--line);back
 .srow .afk-hours{margin:0;padding:0;border:0} .srow .afk-hours legend{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)} .srow .afk-hours-times .afk-field{flex:0 1 12em}
 .set-chips{display:flex;flex-wrap:wrap;gap:6px;max-width:100%} .set-chips .chip{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:32px;padding:4px 12px;font-size:12px;border:1px solid var(--line);border-radius:999px;background:var(--panel2);color:var(--fg);cursor:pointer} .set-chips .chip.on{background:var(--blue-bg);border-color:var(--blue);color:var(--blue)} .set-chips .chip:disabled{opacity:.5;cursor:default}
 .self-review{display:flex;flex-direction:column;gap:12px;min-width:0} .sr-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px} .sr-head .set-note,.sr-next.set-note{margin:0} .srow.block[data-key="self_review"] .srow-ctl>select{flex:0 0 12em}
-.sr-keys{display:flex;flex-wrap:wrap;align-items:flex-start;gap:12px 28px} .sr-key{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0;max-width:100%} .sr-name{font-weight:600;font-size:13px} .sr-key>input{width:12em;max-width:100%;box-sizing:border-box;font:inherit;padding:4px 8px;background:var(--bg);color:inherit;border:1px solid var(--line);border-radius:6px} .sr-key:has(.err)>input{border-color:var(--red)} .sr-key.over .srow-src{color:var(--amber);font-weight:600}
+.sr-keys{display:flex;flex-wrap:wrap;align-items:flex-start;gap:12px 28px} .sr-key{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0;max-width:100%} .sr-name{font-weight:600;font-size:13px} .sr-name .srow-key{font-weight:400} .sr-key>input{width:12em;max-width:100%;box-sizing:border-box;font:inherit;padding:4px 8px;background:var(--bg);color:inherit;border:1px solid var(--line);border-radius:6px} .sr-key:has(.err)>input{border-color:var(--red)} .sr-key.over .srow-src{color:var(--amber);font-weight:600}
 @media (max-width:600px){#afk .set-chips{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))} .set-chips .chip{min-height:44px} .sr-key{width:100%} .sr-key>input{width:100%;min-height:44px} .srow.block[data-key="self_review"] .srow-ctl>select{flex:1 1 100%} .srow .afk-hours-times .afk-field{flex:1 1 9.5em}}
 h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px}
 .kind{font:600 11px var(--mono);letter-spacing:.06em;padding:2px 7px;border-radius:4px;text-transform:uppercase}
@@ -193,7 +193,7 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 .srow{display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,40%);gap:6px 28px;padding:12px 0;border-top:1px solid var(--line)} .srow:first-child{border-top:0}
 .srow.block{grid-template-columns:minmax(0,1fr)} .srow.block>.srow-side{align-items:stretch} .srow.block .srow-ctl>*{flex:1 1 100%;min-width:0}
 .srow-info,.srow-side{min-width:0} .srow-title{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;font-weight:600;font-size:14px}
-.srow-key{display:block;margin-top:1px;font-size:11.5px;color:var(--dim);overflow-wrap:anywhere} .srow-mean{max-width:70ch;margin-top:4px;font-size:12.5px;color:var(--mut)}
+.srow-key{display:block;margin-top:1px;font-size:11.5px;color:var(--mut);overflow-wrap:anywhere} .srow-mean{max-width:70ch;margin-top:4px;font-size:12.5px;color:var(--mut)}
 .srow-side{display:flex;flex-direction:column;align-items:flex-start;gap:6px} .srow-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:8px;max-width:100%}
 .srow-ctl>:is(input,select){width:12em;max-width:100%;box-sizing:border-box;font:inherit;padding:4px 8px;background:var(--bg);color:inherit;border:1px solid var(--line);border-radius:6px}
 .srow-ctl>input[type=number]{width:8em} .srow-ctl>input[type=checkbox]{width:auto} .srow-ctl code{overflow-wrap:anywhere}
@@ -205,7 +205,7 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 .pins{list-style:none;margin:0;padding:0;font-size:13px} .pin-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;min-height:44px;padding:6px 0;border-top:1px solid var(--line)} .pin-what{flex:0 1 18em;min-width:0;overflow-wrap:anywhere} .pin-val{flex:1 1 10em;min-width:0;color:var(--mut);overflow-wrap:anywhere}
 /* Roles and Skills: Settings → Roles and Settings → Skills. */
 .roles-tab .mean{margin-bottom:8px}
-.roles-tab{max-width:100%} .roles-tab select{max-width:100%;font:inherit;padding:2px 6px} .roles-tab .err{color:#d33;font-size:12px} .roles-tab .pick{display:contents}
+.roles-tab{max-width:100%} .roles-tab select{max-width:100%;font:inherit;padding:2px 6px;background:var(--bg);color:inherit;border:1px solid var(--line);border-radius:6px} .roles-tab .err{color:#d33;font-size:12px} .roles-tab .pick{display:contents}
 .roles-tab .rt-help{margin:0 0 10px;font-size:12px;color:var(--mut)} .roles-tab .rt-help summary{cursor:pointer} .roles-tab .rt-help ul{margin:6px 0 0;padding-left:18px}
 .roles-tab .rt-grp{font-size:12px;font-weight:600;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;margin:14px 0 4px}
 .role-block{border-top:1px solid var(--line,#8883);padding-left:8px} .role-block.dirty{box-shadow:inset 3px 0 var(--amber,#b7791f)}
@@ -239,7 +239,7 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 /* One grid per table, rows on its columns (subgrid): a column is as wide as its longest unbroken phrase, in every row. */
 .acct-tbl{overflow-x:auto}.acct-tbl:where(:not(.tbl)){display:grid;grid-template-columns:auto minmax(170px,1.4fr) auto minmax(min-content,1.5fr) minmax(min-content,1.5fr) minmax(min-content,1fr) minmax(min-content,.7fr) minmax(min-content,1.2fr) auto;column-gap:8px;align-content:start}.acct-folders{grid-template-columns:auto minmax(0,1fr) auto auto}
 .acct-tbl .trow{grid-column:1/-1;grid-template-columns:subgrid;column-gap:8px;padding:8px 0}
-.acct-tbl .thead{font:500 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--dim);border-top:0}.acct-tbl .unk{color:var(--dim)}.acct-tbl .trow>*{min-width:0}.acct-tbl .trow.dis>:not(.mbtns){opacity:.5}.acct-tbl .usage-none{grid-column:span 2}.acct-tbl [data-l=State]{display:flex;flex-wrap:wrap;gap:4px;align-items:flex-start}.acct-tbl .lr{display:flex;justify-content:space-between}.acct-tbl .track{height:6px;border-radius:3px;background:#23272f;margin:3px 0;overflow:hidden}.acct-tbl .track .fill{height:100%}.acct-tbl .rs,.acct-tbl .frs{font-size:11px;color:var(--dim)}.acct-tbl .bdg.limited{background:#3a2220;color:var(--red)}.bdg.where.side{background:var(--amber-bg);color:var(--amber)}.bdg.where+.bdg.where{margin-left:4px}.acct-tbl .trow [data-l=Hosts]{display:flex;flex-wrap:wrap;gap:4px;align-items:center;align-content:center}.acct-tbl .trow [data-l=Hosts] .bdg.where{margin:0}.acct-tbl .trow .bdg{white-space:nowrap}.acct-tbl .trow .rs>span,.acct-tbl .trow .frs>span,.acct-tbl .trow .frs .rs,.acct-tbl .trow [data-l] .unk:not(.usage-none){white-space:nowrap}.acct-h{margin:16px 0 4px;font:500 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
+.acct-tbl .thead{font:500 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--dim);border-top:0}.acct-tbl .unk{color:var(--dim)}.acct-tbl .trow>*{min-width:0}.acct-tbl .trow.dis>:not(.mbtns){opacity:.5}.acct-tbl .usage-none{grid-column:span 2}.acct-tbl [data-l=State]{display:flex;flex-wrap:wrap;gap:4px;align-items:flex-start}.acct-tbl .lr{display:flex;justify-content:space-between}.acct-tbl .track{height:6px;border-radius:3px;background:#23272f;margin:3px 0;overflow:hidden}.acct-tbl .track .fill{height:100%}.acct-tbl .rs,.acct-tbl .frs{font-size:11px;color:var(--dim)}.acct-tbl .bdg.limited{background:#3a2220;color:var(--red)}.bdg.where.side{background:var(--amber-bg);color:var(--amber)}.bdg.where+.bdg.where{margin-left:4px}.acct-tbl .trow [data-l=Hosts]{display:flex;flex-wrap:wrap;gap:4px;align-items:center;align-content:center}.acct-tbl .trow [data-l=Hosts] .bdg.where{margin:0}.acct-tbl .trow .bdg{white-space:nowrap}.acct-tbl .trow .rs>span,.acct-tbl .trow .frs>span,.acct-tbl .trow .frs .rs,.acct-tbl .trow [data-l] .unk:not(.usage-none){white-space:nowrap}.acct-h{margin:16px 0 4px;font:500 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--mut)}
 .acct-tbl{margin-bottom:14px}
 .arow .lu.awarn{color:var(--amber);white-space:normal;overflow-wrap:anywhere} .arow .al{flex-wrap:wrap} .arow .al .t{max-width:100%} .afacts{margin:-4px 0 10px;font-size:11px;color:var(--dim);overflow-wrap:anywhere}
 .acct-ctl{margin-bottom:8px}
@@ -272,7 +272,7 @@ h2{font-size:15px;margin:22px 0 10px} h2 small{font-weight:400;font-size:12px;co
 .hosts-pane>.host,.hosts-pane>.host-join{display:flex;flex-direction:column;gap:10px;padding:14px 16px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
 .host-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px} .host-name,.hosts-pane .host-join h3{margin:0;font-size:15px;font-weight:600;overflow-wrap:anywhere}
 .host-state{font-size:11px;padding:1px 6px;border-radius:4px;background:var(--panel2);color:var(--mut)} .host-state.main{background:var(--blue-bg);color:var(--blue)} .host-state.on{background:var(--green-bg);color:var(--green)} .host-state.off{background:var(--red-bg);color:var(--red)} .host-state.warn{background:var(--amber-bg);color:var(--amber)}
-.host-facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,130px),1fr));gap:10px 24px;margin:0} .host-facts>div{min-width:0}
+.host-facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,130px),1fr));gap:10px 24px;margin:0} .host-facts>div{min-width:0} .host-facts>[data-fact="Logins"]{grid-column:1/-1}
 .host-facts dt{font-size:11px;color:var(--mut)} .host-facts dd{margin:2px 0 0;font:12px var(--mono);overflow-wrap:anywhere} .host-facts dd>span{display:block}
 .host-acts{display:flex;flex-wrap:wrap;gap:8px;padding-top:10px;border-top:1px solid var(--line)} .host-acts .host-remove{margin-left:auto}
 .host-pending{padding:8px 12px;border:1px solid var(--line);border-radius:6px;font-size:13px;overflow-wrap:anywhere}
@@ -325,9 +325,15 @@ html{scrollbar-gutter:stable} html:has(.modal){overflow:hidden;overscroll-behavi
 .pane-head{margin:0 0 14px} .pane-scope{margin:0;font-size:12px;color:var(--mut)} .pane-intro{margin:4px 0 0;font-size:12px;color:var(--mut)}
 .pane-tabs{display:flex;gap:4px;margin:0 0 10px;border-bottom:1px solid var(--line)}
 .pane-tab{display:inline-flex;align-items:center;gap:6px;margin-bottom:-1px;padding:6px 12px;background:none;border:0;border-bottom:2px solid transparent;color:var(--mut);font:inherit;font-size:13px;cursor:pointer}
-.pane-tab:hover{color:var(--fg)} .pane-tab.on{color:var(--fg);border-bottom-color:var(--blue)} .pane-tab:focus-visible{outline:2px solid var(--blue);outline-offset:-2px;border-radius:4px} .pane-n{font-size:11px;color:var(--dim)}
+.pane-tab:hover{color:var(--fg)} .pane-tab.on{color:var(--fg);border-bottom-color:var(--blue)} .pane-tab:focus-visible{outline:2px solid var(--blue);outline-offset:-2px;border-radius:4px} .pane-n{font-size:11px;color:var(--mut)}
 .scope-warn{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 12px;padding:8px 12px;background:var(--amber-bg);border:1px solid #f2b53d55;border-radius:6px;font-size:13px}
 .scope-warn select{font:inherit;padding:2px 6px;background:var(--bg);color:inherit;border:1px solid var(--line);border-radius:6px}
+.srow-ctl>.set-note{flex:1 1 100%;margin:0}
+/* Inside Settings, text a reader needs is at least Muted and 11px: Dim on Night is 3:1, too faint for it. */
+.set-body .acct-tbl :is(.thead,.unk,.rs,.frs),.set-body .acct-tbl .trow>[data-l]::before,.set-body .afacts{color:var(--mut)}
+.set-body .acct-tbl .trow.dis>:not(.mbtns){opacity:1} /* the Disabled heading says the state */
+.set-body .acct-tbl .trow>[data-l]:empty{display:none} /* a stacked row writes no label without a value */
+.set-body :is(.bdg,.mark){font-size:11px}
 .pane-empty{padding:20px 0;font-size:13px;color:var(--mut)} .pane-empty p{margin:0 0 4px} .pane-empty-what{color:var(--fg)}
 .set-burger,.set-dim{display:none}
 @media (max-width:899px){
@@ -581,6 +587,7 @@ html:has(.modal) .modal,html:has(.modal) .toast{visibility:visible}
 .srow-ctl>.set-chips,.srow-ctl>.set-note{flex:1 1 100%}
 .pane-tab{min-height:44px} .scope-warn select{min-height:44px}
 .roles-tab select,.steps select,.model-free input,.sk-table select{min-height:44px}
+.roles-tab .rt-help summary{padding:14px 0}
 .rt-save{margin:12px -12px 0;padding:10px 12px max(10px,env(safe-area-inset-bottom));flex-wrap:wrap}
 .mbox .btn,.mbox button:not(.mclose),.mbox .opt,.mbox a.btn,.set-tab,.role-name{min-height:44px;min-width:44px}
 .chat-row{gap:10px} .chat-round{font-size:15px} .chat-round::after{inset:-5px} .chat-send{font-size:17px} :is(.chat-attach,.chat-scrtog) svg{width:18px;height:18px} .mbox .chat-card .chat-round{width:34px;height:34px;min-width:34px;min-height:34px} /* the 44px tap target is the ::after, not the drawn circle */
@@ -6181,7 +6188,7 @@ function Settings({ notify, project, projects, accounts, folderOnly, adds, kinds
           ${!searching && general && html`<${GeneralLanding} L=${L} project=${project} backend=${backend} go=${go} />`}
           ${!searching && group && L.rows && html`<${GroupPane} key=${group} L=${L} group=${group} rows=${inGroup} onHost=${onHost} counts=${[nP, nH]} dot=${mark(group)} project=${project} notify=${notify} backend=${backend} onShow=${onShow} go=${go} toast=${toast} pickHost=${pickHost} setPickHost=${setPickHost} />`}
           <div hidden=${searching}>
-          ${tab === "import" && html`<${ImportPane} project=${project} toast=${toast} onBack=${() => onSection("general")} onApplied=${() => setRev((n) => n + 1)} />`}${tab === "roles" && html`<${RolesTab} project=${project} toast=${toast} dirtyRef=${tabRef} />`}${tab === "pins" && html`<${PinsTab} project=${project} toast=${toast} />`}${tab === "hosts" && html`<${HostsPane} project=${project} toast=${toast} onHost=${(name) => { setPickHost(name); go("host-" + slugOf("Agents & nudges")); }} />`}${tab === "doctor" && html`<${DoctorPane} D=${doctor} toast=${toast} />`}${tab === "mcp" && html`<${McpPane} toast=${toast} />`}${tab === "skills" && html`<${SkillsTab} project=${project} toast=${toast} dirtyRef=${tabRef} />`}${tab === "accounts" && html`<${AccountsPane} accounts=${accounts} folderOnly=${folderOnly} adds=${adds} kinds=${kinds} hosts=${hosts} project=${project} toast=${toast} />`}${tab === "danger" && html`<${DangerPane} project=${project} canRemove=${canRemove} removing=${removing} onRemove=${onRemove} />`}
+          ${tab === "import" && html`<${ImportPane} project=${project} toast=${toast} onApplied=${() => setRev((n) => n + 1)} />`}${tab === "roles" && html`<${RolesTab} project=${project} toast=${toast} dirtyRef=${tabRef} />`}${tab === "pins" && html`<${PinsTab} project=${project} toast=${toast} />`}${tab === "hosts" && html`<${HostsPane} project=${project} toast=${toast} onHost=${(name) => { setPickHost(name); go("host-" + slugOf("Agents & nudges")); }} />`}${tab === "doctor" && html`<${DoctorPane} D=${doctor} toast=${toast} />`}${tab === "mcp" && html`<${McpPane} toast=${toast} />`}${tab === "skills" && html`<${SkillsTab} project=${project} toast=${toast} dirtyRef=${tabRef} />`}${tab === "accounts" && html`<${AccountsPane} accounts=${accounts} folderOnly=${folderOnly} adds=${adds} kinds=${kinds} hosts=${hosts} project=${project} toast=${toast} />`}${tab === "danger" && html`<${DangerPane} project=${project} canRemove=${canRemove} removing=${removing} onRemove=${onRemove} />`}
           </div>
         </div></div>
         ${(dirty.size > 0 || failed.length > 0) && html`<div class="set-bar" role="region" aria-label="Unsaved changes">
@@ -6235,7 +6242,7 @@ const hostLogins = (h) => {
 const hostFacts = (h) => [
   h.commit && ["Commit", h.commit + (h.main || !h.main_commit || h.behind?.includes(h.main_commit) ? "" : " (main " + h.main_commit + ")")],
   ["Seats", h.seats.used + " used, " + (h.seats.total == null ? "no limit" : h.seats.free + " free of " + h.seats.total)],
-  ["Load", h.load ? h.load.load1 + (h.load.pct == null ? "" : " (" + h.load.pct + "% of " + h.load.cores + " cores)") + (h.load.state === "stale" ? ", stale" : "") : "unknown"],
+  ["Load", h.load ? Math.round(h.load.load1 * 100) / 100 + (h.load.pct == null ? "" : " (" + h.load.pct + "% of " + h.load.cores + " cores)") + (h.load.state === "stale" ? ", stale" : "") : "unknown"],
   !h.main && ["Last seen", hostAge(h.last_seen_s)],
   ["Brake", !h.brake.on ? "off" : h.brake.hit ? "holding: " + h.brake.hit : "on"],
   ["Logins", hostLogins(h).map((t) => html`<span key=${t}>${t}</span>`)],
@@ -6591,7 +6598,7 @@ function useLimits(project, toast, rev, shown) {
 const limitSource = (l) => l.source === "env" ? "env — set by env var " + l.env : l.source === "override" || l.source === "host" ? "override" : null;
 
 // A setting's readable title from its key: `max_builders` reads "Max builders", `pr_stale_min` "PR stale (min)".
-const TITLE_WORDS = { pr: "PR", prs: "PRs", afk: "AFK", cpu: "CPU", rss: "RSS", mcp: "MCP", url: "URL", https: "HTTPS", ci: "CI", github: "GitHub", gb: "GB", ms: "ms" };
+const TITLE_WORDS = { pr: "PR", prs: "PRs", afk: "AFK", cpu: "CPU", rss: "RSS", mcp: "MCP", url: "URL", https: "HTTPS", ci: "CI", github: "GitHub", gb: "GB", ms: "ms", ram: "RAM", psi: "PSI", ttl: "TTL", n: "count" };
 const TITLE_UNITS = { min: "min", h: "hours", s: "seconds", ms: "ms", d: "days", pct: "%", gb: "GB" };
 function settingTitle(key) {
   const w = key.split("_"), unit = w.length > 1 && TITLE_UNITS[w[w.length - 1]];

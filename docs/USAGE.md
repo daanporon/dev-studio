@@ -993,7 +993,8 @@ A value put back to what is saved no longer counts as an edit.
 field, then one status line when the value is not the default: **override** (set from the board or `ds limits`) or
 **env** with the variable that sets it, who changed it and when, **Undo** (put back the value before that change)
 and **Reset** (back to the default). A setting with a large control, such as working hours or the self-review
-switch, takes the row's whole width. On a phone the field goes under the text.
+switch, takes the row's whole width. A value the page cannot edit shows as text, with the command that sets it on the
+line under it. On a phone the field goes under the text.
 
 **Search.** The box in the menu (in the page header on a window narrower than 900px; `/` focuses it) finds General
 settings from every group by title (`max_builders` is "Max builders"), key, meaning, group, value or env var name, and
