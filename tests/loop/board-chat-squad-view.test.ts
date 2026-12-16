@@ -315,7 +315,7 @@ test("full screen, a squad's first tab is Overview: its Flow and squad page in p
   const titles = () => t.tabs().map((x) => x.getAttribute("title"));
   try {
     await t.squadChat("alpha");
-    expect(titles()).toEqual(["Overview", "lead", "thinker", "builder-u1"]);
+    expect(titles()).toEqual(["Overview", "lead", "thinker", "builder-u1", "Mail between the agents"]);
     expect(t.shownTab()).toBe("thinker");
     await t.click(t.tabs()[0]);
     expect(t.shownTab()).toBe("Overview");
@@ -376,7 +376,7 @@ test("a one-member squad has the Overview tab full screen; the windowed chat has
   const one = await open({}, { "chat:full": true });
   try {
     await one.squadChat("beta");
-    expect(one.tabs().map((x) => x.getAttribute("title"))).toEqual(["Overview", "thinker"]);
+    expect(one.tabs().map((x) => x.getAttribute("title"))).toEqual(["Overview", "thinker", "Mail between the agents"]);
   } finally { BETA.members = kept; await one.close(); }
 });
 
