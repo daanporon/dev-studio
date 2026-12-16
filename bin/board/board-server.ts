@@ -58,7 +58,8 @@
 //   /api/request  {project, action, topic?, role?, text?}  close, restart, suspend, resume and reload
 //                 write the loop's wishes; update and start file the loop's own requests (nothing goes
 //                 to the Studio); a start may add `files`, up to 8 images uploaded to topic `_start`
-//                 (a gone one is 409)
+//                 (a gone one is 409); studio-restart {mode: idle|now, source?: header|chat}, studio-restart-cancel
+//                 and studio-reload are the Studio menu's (Studio menu U2, studioAction): no request row
 //   /api/answer   {project, topic, id, answer, since?}  the questions row answered via `board` and an
 //                 `answer` row: the loop types it into the asker's terminal (the card's worktree,
 //                 else the Lead; a picker by keystroke). A Studio alert (topic _studio): `dismiss`,
@@ -171,7 +172,7 @@ import { paused, type PauseTarget, type Prerequisite } from "../loop/pause/pause
 import { terminal, type TerminalEvent } from "./terminal.ts";
 import { terminalAccess } from "./terminal-access.ts";
 import type { Server } from "bun";
-import { boardStart, studioLive } from "../loop/squad/studio.ts";
+import { boardRestart, boardStart, cancelRestart, studioLive } from "../loop/squad/studio.ts";
 import { archiveHint, blockedText, invalidLabel, openRemoval, otherBoards, removalBlockers, removalRecordCmd, validLabel } from "../loop/squad/project-removal.ts";
 
 const CACHE_MS = 2000;
@@ -335,11 +336,51 @@ function studioStart(b: any): Response {
   });
 }
 
+// Studio menu U2: the Studio menu's Restart Studio (mode idle | now), Cancel restart and Reload instructions. A restart
+// is the wish the "Studio not responding" card files (squad/studio.ts boardRestart), on the adopted handle; a reload
+// is the reload wish on the Studio's member alone (the plain `reload` action reloads every squad too).
+const RESTART_REFUSED: Record<string, string> = {
+  waiting: "a restart is already waiting for the Studio to be idle", restarting: "the Studio is already restarting",
+  "not running": "the Studio is not running", busy: "the Studio is starting or moving — try again once it is up",
+};
+function studioAction(b: any, action: string): Response {
+  const project = b.project, mode = b.mode, source = b.source === "chat" ? "chat" : "header";
+  if (scope.topic || (scope.project && scope.project !== project)) return json(403, { error: "target is outside this board's scope" });
+  if (typeof project !== "string" || !NAME.test(project)) return json(400, { error: "need a project" });
+  if (action === "studio-restart" && mode !== "idle" && mode !== "now") return json(400, { error: "need mode idle or now" });
+  return write((s) => {
+    if (!s.get("projects", { label: project })) no(404, `no project ${project} on this host`);
+    const at = Math.floor(Date.now() / 1000);
+    if (action === "studio-restart") {
+      const got = boardRestart(s, project, at, mode, source);
+      if (got === "removing") no(409, `${project} is being removed`);
+      if (got !== "wanted" && got !== "upgraded") no(409, RESTART_REFUSED[got]!);
+      cache.at = 0;
+      return json(202, { ok: true, restart: got, mode });
+    }
+    if (action === "studio-restart-cancel") {
+      const got = cancelRestart(s, project, at);
+      if (got === "none") no(409, "no restart is waiting");
+      if (got === "claimed") no(409, "the restart is already under way");
+      cache.at = 0;
+      return json(202, { ok: true });
+    }
+    if (studioLive(s, project).state !== "running") no(409, "the Studio is not running");
+    const m = one(s, "SELECT * FROM members WHERE project = ? AND squad = '_studio' AND role = 'studio' AND suffix = '' AND COALESCE(want,'') != 'gone' AND COALESCE(status,'') != 'gone' ORDER BY id DESC LIMIT 1", project);
+    if (!m) no(409, "the Studio is not running");
+    if (pendingMember(m!, "reload")) no(409, LOOP_WAIT);
+    s.wishOnce(String(m!.id), "reload", { by: "board", why: "board studio-reload" });
+    cache.at = 0;
+    return json(202, { ok: true, wishes: 1 });
+  });
+}
+
 async function request(req: Request) {
   const pr = await readPost(req);
   if ("r" in pr) return pr.r;
   const { project, action, topic = "", role = "" } = pr.b;
   if (action === "studio-start") return studioStart(pr.b);
+  if (action === "studio-restart" || action === "studio-restart-cancel" || action === "studio-reload") return studioAction(pr.b, action);
   const a = Object.hasOwn(ACTIONS, action) ? ACTIONS[action] : Object.hasOwn(WISH_ACTIONS, action) ? WISH_ACTIONS[action] : undefined; // not "constructor" etc.
   if (!a) return json(400, { error: `unknown action ${action}` });
   if (a.topic ? !NAME.test(topic) : topic !== "") return json(400, { error: a.topic ? "need a topic" : "no topic for this action" });

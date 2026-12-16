@@ -35,4 +35,9 @@ if (process.argv.includes("--chatty")) {
   s.db.run("INSERT INTO observed_chat (project, wt, agent, source, path, read_to, size, turns, updated_at) VALUES (?, ?, 'claude', 'transcript', '/x.jsonl', 1, 1, ?, ?)", [label, wt, turns, now]);
   s.db.run("UPDATE observed_workers SET state = 'working' WHERE project = ? AND wt = ?", [label, wt]);
 }
+// Studio menu U2: `--restart idle|now` adds the operator's open restart wish, as the Studio menu files it.
+const ri = process.argv.indexOf("--restart");
+if (ri > 0)
+  s.upsert("episodes", { project: label, subject: "studio.move", kind: "studio:restart-approved" }, { episode_key: `board@${now}`, state: "approved", started_at: now, ended_at: null,
+    result: JSON.stringify({ handle: "term_studio", mode: process.argv[ri + 1], source: "header" }), source: "board", observed_at: now });
 s.close();

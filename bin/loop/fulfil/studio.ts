@@ -48,7 +48,7 @@ import { FIXED, SWITCH_OFF } from "../capacity/credits-card.ts";
 import { LOGGED_IN } from "../capacity/login-card.ts";
 import { answerReset, cardGrant, unreadable, USE_NOW, type CardGrant } from "../capacity/reset-card.ts";
 import { clearLogin } from "../capacity/login.ts";
-import { BACKEND_WANTED, boardStart, MOVE, openSquads, RESTART_APPROVED, RESTART_STUDIO, START_STUDIO, START_WANTED, STUDIO_SQUAD, studioBackend, studioFolder, studioFolderThere, studioCandidates, studioMember, studioPrompt, studioReady, studioTerms,
+import { BACKEND_WANTED, boardStart, MOVE, openSquads, RESTART_APPROVED, RESTART_STUDIO, restartEpisode, restartTry, restartWish, START_STUDIO, START_WANTED, STUDIO_SQUAD, studioBackend, studioFolder, studioFolderThere, studioCandidates, studioMember, studioPrompt, studioReady, studioTerms,
   studioRestartCmd, studioView } from "../squad/studio.ts";
 import { defaultProvider, isBackend } from "../../backend/registry.ts";
 import { localPath } from "../drivers/contract.ts";
@@ -57,7 +57,7 @@ import { memberLabel, startIdentity } from "../core/whoami.ts";
 
 type P = { action?: string; topic?: string; line?: string; framing?: string; files?: string[]; id?: string; answer?: string; request?: number };
 
-type Move = { handle?: string; agent?: string; account?: string; model?: string; effort?: string; from?: string; why?: string; backend?: string; provider?: string; wt?: string; by?: string };
+type Move = { handle?: string; agent?: string; account?: string; model?: string; effort?: string; from?: string; why?: string; backend?: string; provider?: string; wt?: string; by?: string; mode?: string };
 
 // How long a replay that finds the "starting" step waits for that start's terminal before starting again:
 // above the background timeout and studio-start's own wait for the new tab to settle.
@@ -135,11 +135,18 @@ async function move(a: Action, x: Exec): Promise<Result> {
   const closedBefore = was === "closing" && !v.terms.some((t) => t.handle === p.handle);
   // U53: a first start (why "start") has no tab to close and no guard: it goes straight to the start.
   if (!start && was !== "closed" && was !== "starting" && !closedBefore) {
-    const ready = restart ? null : studioReady(store, P, at);
-    const why = v.member?.handle !== p.handle ? `${p.handle} is no longer the Studio's terminal` : ready && !ready.ready ? ready.why : null;
+    // Studio menu U2: a try of a restart that waits for idle (payload mode `idle`) closes nothing once its wish is
+    // gone (a late Cancel restart, or a wish since filed anew), and checks studioReady() again here unless the wish
+    // was upgraded to now: busy keeps the tab and the wish open, so the next idle moment files another try
+    // (reconcilers/studio.ts restartStudio).
+    const idle = restart && p.mode === "idle", w = idle ? restartWish(store, P) : null;
+    const gone = idle && (!w || !restartTry(a.episode, restartEpisode(p.handle ?? null, w)));
+    const ready = restart && (!idle || gone || w!.mode === "now") ? null : studioReady(store, P, at);
+    const why = v.member?.handle !== p.handle ? `${p.handle} is no longer the Studio's terminal` : gone ? "the restart was cancelled" : ready && !ready.ready ? ready.why : null;
     if (why) {
-      store.upsert("episodes", key, { episode_key: a.episode, state: "not moved", started_at: at, ended_at: at, source: "loop", observed_at: at });
-      endRestart();
+      const busy = idle && !gone && v.member?.handle === p.handle;
+      store.upsert("episodes", key, { episode_key: a.episode, state: "not moved", started_at: at, ended_at: at, source: "loop", observed_at: at, result: busy ? "busy" : null });
+      if (!busy && !gone) endRestart();
       return { done: true, result: `not moved: ${why}` };
     }
     step("closing");
@@ -179,7 +186,7 @@ async function move(a: Action, x: Exec): Promise<Result> {
   if (!handle) {
     store.upsert("episodes", key, { episode_key: a.episode, state: "starting", source: "loop", observed_at: at, result: gen });
     const proj = store.get("projects", { label: P });
-    const reason = start ? (p.by === "board" ? `the operator started it from the board (it was not running), on ${to}` : `the operator started the project with \`ds up\`, on ${to}`) : restart ? `the operator restarted it from the board (it was not responding), on ${to}` : up ? `moved back up from ${p.from ?? "a fallback"} to ${to}` : `${p.from ?? "its account"} hit its limit, now on ${to}`;
+    const reason = start ? (p.by === "board" ? `the operator started it from the board (it was not running), on ${to}` : `the operator started the project with \`ds up\`, on ${to}`) : restart ? (p.by && p.by !== "alert" ? `the operator restarted it from the board, on ${to}` : `the operator restarted it from the board (it was not responding), on ${to}`) : up ? `moved back up from ${p.from ?? "a fallback"} to ${to}` : `${p.from ?? "its account"} hit its limit, now on ${to}`;
     const prompt = studioPrompt(ROOT, P, String(proj?.home_repo ?? ""), join(store.root, P), reason);
     s = seat.contract ? await startOff(x, seat, v.wt, p, prompt)
       : await seat.send("studio-start", [v.wt, p.account, p.model || "-", p.effort || "-", seat.window("studio") || "-", prompt],
@@ -430,8 +437,12 @@ const studio: Fulfiller = {
       if (askMove) store.fact("studio_move_approved", [{ table: "episodes", key: { project: a.project, subject: MOVE, kind: moveUp ? "studio:up-approved" : "studio:approved" },
         set: { episode_key: p.id, state: "approved", started_at: at, ended_at: null, source: "board", observed_at: at } }], { project: a.project, squad: "_studio", payload: { alert: p.id, ...(moveUp ? { why: "back-up" } : {}) } });
       const started = start !== null ? boardStart(store, a.project, at, { source: "alert", alert: p.id, wt: start }) : null;
+      // Studio menu U2: a restart already waiting for idle is upgraded to a restart now, its wish (and any try under
+      // way) kept; the plain handle in `result` is a restart now from this card.
+      const waiting = restart !== null ? restartWish(store, a.project) : null;
       if (restart !== null) store.fact("studio_move_approved", [{ table: "episodes", key: { project: a.project, subject: MOVE, kind: RESTART_APPROVED },
-        set: { episode_key: p.id, state: "approved", started_at: at, ended_at: null, result: restart || null, source: "board", observed_at: at } }],
+        set: waiting ? { result: restart || waiting.handle, observed_at: at }
+          : { episode_key: p.id, state: "approved", started_at: at, ended_at: null, result: restart || null, source: "board", observed_at: at } }],
         { project: a.project, squad: "_studio", payload: { alert: p.id, why: "restart", ...(restart ? { handle: restart } : {}) } });
       finishRequest(store, a, { ok: true, dismissed: p.id, ...resetDone, ...(askMove ? { move: "approved" } : {}), ...(restart !== null ? { restart: "approved" } : {}),
         ...(started ? { start: started } : {}),

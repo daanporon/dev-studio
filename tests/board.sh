@@ -1524,6 +1524,23 @@ DS_STATE_ROOT="$SR" PATH="$NP" "$ROOT/bin/board/board.sh" "$SL" --json > "$TMP/s
 jt "studio: a seeded studio_moved event adds no moved field" "$TMP/studio-moved.json" '.studio[0] | has("moved") | not'
 st="$(DS_STATE_ROOT="$SR" PATH="$NP" "$ROOT/bin/board/board.sh" "$SL" 2>&1)"
 case "$st" in *"Studio moved"*) fail=$((fail+1)); echo "  FAIL: studio: the text board has no Studio moved line" >&2;; *) pass=$((pass+1));; esac
+# Studio menu U2: the running Studio's ▾ menu, its Restart question (a plain Restart when idle, Restart now or when idle
+# while working) and a restart waiting for idle: a tag on the button, Restart now and Cancel restart in the menu.
+sm(){ bun "$ROOT/tests/board-studio-menu.ts" "$@" 2>&1 || true; }
+jt "studio menu: no restart open, no restart field" "$TMP/studio.json" '.studio[0].restart == null'
+m_idle="$(sm "$TMP/studio.json" --restart)"
+has "studio menu: an idle Studio's menu" "$m_idle" "menu: Open chat|Reload instructions|Restart Studio…"
+line(){ printf '%s\n' "$1" | grep "^$2: " || true; }
+eq "studio menu: an idle Studio's question is Cancel or Restart" "$(line "$m_idle" ask)" "ask: Cancel|Restart"
+eq "studio menu: a quiet Studio's button has no tag" "$(line "$m_idle" button)" "button: Studio | Chat with this project's Studio"
+has "studio menu: a working Studio's question offers now or when idle" "$(sm "$TMP/studio-chatty.json" --restart)" "ask: Cancel|Restart now|Restart when idle"
+DS_STATE_ROOT="$SR" bun "$ROOT/tests/board-studio-db.ts" "$SL" --restart idle
+DS_STATE_ROOT="$SR" PATH="$NP" "$ROOT/bin/board/board.sh" "$SL" --json > "$TMP/studio-wait.json"
+jt "studio menu: a restart waiting for idle is on the entry" "$TMP/studio-wait.json" '.studio[0].restart == {"mode":"idle","waiting":true}'
+has "studio menu: the text line says the restart waits" "$(DS_STATE_ROOT="$SR" PATH="$NP" "$ROOT/bin/board/board.sh" "$SL" 2>&1)" "restart waiting for idle"
+m_wait="$(sm "$TMP/studio-wait.json")"
+has "studio menu: the button carries the restart waiting tag and says so" "$m_wait" "button: Studio restart waiting | Chat with this project's Studio — a restart waits for it to be idle"
+has "studio menu: a waiting restart offers Restart now and Cancel restart" "$m_wait" "menu: Open chat|Reload instructions|A restart waits for the Studio to be idle|Restart now|Cancel restart"
 
 # A project whose Studio is down (its worktree is on disk, no terminal in it): the data says down, and the page drawn
 # from it has one enabled Start Studio button in the header.
