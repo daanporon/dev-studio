@@ -130,35 +130,33 @@ a.btn{text-decoration:none;color:inherit}
 .aw-held{color:var(--amber)}
 .aw-done{color:var(--mut);font-style:italic}
 .aw-acts,.aw-change{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
-.aw-change input{flex:1 1 200px;min-width:0;font:inherit;color:var(--fg);background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
-@media (max-width:600px){.aw-acts .btn,.aw-change .btn,.aw-change input{min-height:44px} .aw-ask{min-height:44px}}
-.afk-spans,.afk-field{display:flex;flex-direction:column;gap:4px}
+.aw-change .pf-in{flex:1 1 100%}
+.aw-change .sp{flex:1}
+@media (max-width:600px){.aw-acts .btn,.aw-change .btn{min-height:44px} .aw-ask{min-height:44px}}
+.afk-spans{display:flex;flex-direction:column;gap:4px}
 .afk-spans label{display:flex;align-items:center;gap:8px;min-height:32px;cursor:pointer}
 .afk-spans.afk-scope{flex-direction:row;flex-wrap:wrap;column-gap:16px;margin-bottom:8px;padding-bottom:8px;border-bottom:1px solid var(--line)}
 .afk-ask{display:inline-flex;align-items:center;flex-wrap:wrap;gap:6px}
-.afk-field{margin-top:12px}
 .afk-when{display:flex;gap:8px}
-.afk-when .afk-field{flex:1;min-width:0}
+.afk-when .pf-field{flex:1}
 .afk-past{color:var(--red);margin-top:6px}
-.afk-field input,.afk-field textarea{width:100%;box-sizing:border-box;font:inherit;color:var(--fg);background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
 .afk-hours{margin:14px 0 0;padding:8px 10px 10px;border:1px solid var(--line);border-radius:6px;min-width:0}
 .afk-hours legend{padding:0 6px;font-weight:600}
 .afk-hours-on{display:flex;align-items:center;gap:8px;min-height:32px}
 .afk-hours-times{display:flex;flex-wrap:wrap;gap:8px}
-.afk-hours-times .afk-field{flex:1 1 9.5em;min-width:0;margin-top:8px}
-.afk-hours .afk-field input[type=time]{width:100%;min-width:8.5em;box-sizing:border-box;padding:6px 8px}
-.afk-hours input[type=checkbox]{width:auto;margin:0}
+.afk-hours-times .pf-field{flex:1 1 9.5em;margin-top:8px}
+.afk-hours input[type=time]{min-width:8.5em}
 .afk-hours-days{margin-top:10px}
 .afk-hours-say{margin-top:8px;color:var(--mut)}
 .afk-hours-foot{display:flex;align-items:center;gap:10px;margin-top:10px}
 .afk-hours-saved{color:var(--green)}
 .afk-hours input:disabled{opacity:.5}
 @media (max-width:600px){.afk-hours-on{min-height:44px}}
-@media (max-width:600px){.afk-spans label{min-height:44px} .afk-field input{min-height:44px}}
+@media (max-width:600px){.afk-spans label{min-height:44px}}
 .afk-hours>.scope-warn{margin:4px 0 8px}
 .srow .afk-hours{margin:0;padding:0;border:0}
 .srow .afk-hours legend{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-.srow .afk-hours-times .afk-field{flex:0 1 12em}
+.srow .afk-hours-times .pf-field{flex:0 1 12em}
 .set-chips{display:flex;flex-wrap:wrap;gap:6px;max-width:100%}
 .set-chips .chip{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:32px;padding:4px 12px;font-size:12px;border:1px solid var(--line);border-radius:999px;background:var(--panel2);color:var(--fg);cursor:pointer}
 .set-chips .chip.on{background:var(--blue-bg);border-color:var(--blue);color:var(--blue)}
@@ -610,7 +608,6 @@ h2 small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px}
 .acct-pending .dcode{font-size:15px;color:var(--fg);user-select:all}
 .acct-paste{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:6px}
 .acct-paste input{flex:1 1 200px;min-width:0}
-.acct-form label{display:flex;flex-direction:column;gap:4px;margin-bottom:10px}
 :where(.acct-pane) .mrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line);font:12px var(--mono);color:var(--mut)}
 :where(.acct-pane) .mrow:first-child{border-top:0}
 :where(.acct-pane) .mrow .al{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--fg);min-width:0}
@@ -771,7 +768,7 @@ h2 small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px}
 .qnote .md.prop-brief{max-height:7.5em;overflow:hidden}
 .prop-starting,.prop-other{font-size:12px;margin-top:4px}
 .detail .item{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;padding:6px 0;font:12px var(--mono)}
-.fb-draft{border:1px solid var(--line);border-radius:6px;padding:10px;margin-bottom:10px}.fb-body{white-space:pre-wrap;margin:6px 0}.fb-note,.fb-note-row{margin:4px 0}.fb-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px}.fb-edit input,.fb-edit textarea{width:100%;box-sizing:border-box}.fb-leak.bad{color:var(--bad,#e5534b)}.fb-filters{display:flex;gap:6px;margin-bottom:8px}
+.fb-draft{border:1px solid var(--line);border-radius:6px;padding:10px;margin-bottom:10px}.fb-body{white-space:pre-wrap;margin:6px 0}.fb-note,.fb-note-row{margin:4px 0}.fb-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px}.fb-actions .sp{flex:1}.fb-actions .pf-in{width:auto}.fb-actions .fb-why{flex:1 1 12em}.fb-filter.on{background:var(--blue);color:#111}.fb-leak.bad{color:var(--bad,#e5534b)}.fb-filters{display:flex;gap:6px;margin-bottom:8px}
 /* ===== Popups ===== */
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:24px;z-index:50}
 /* a fixed overlay chains the scroll it does not use to the page: :has() freezes the page while any popup (stacked or not) is open, the gutter keeps the width, contain keeps each popup's scroll to itself */
@@ -781,6 +778,21 @@ html:has(.modal){overflow:hidden;overscroll-behavior:none}
 .mbox{background:var(--panel);border:1px solid var(--line);border-radius:10px;width:min(900px,100%);max-height:85vh;display:flex;flex-direction:column}
 .mhd{display:flex;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line);font:600 13px var(--mono)}
 .mhd .sp{flex:1}
+/* Popup form: the one style for every popup with a form, taken from Go AFK. A label is .pf-field, every text box, select
+   and tick is .pf-in, the footer is .qfoot with Cancel (.pf-cancel) on the left and the main button after the spacer. */
+.pf-field{display:flex;flex-direction:column;gap:4px;min-width:0}
+.pf-in{box-sizing:border-box;width:100%;max-width:100%;font:inherit;color:var(--fg);background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+textarea.pf-in{resize:vertical}
+input.pf-in:is([type=checkbox],[type=radio]){width:auto;margin:0;padding:0}
+.pf-in:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+.pf-check{display:flex;align-items:center;gap:8px;min-height:32px;cursor:pointer}
+.pf-row{display:flex;flex-wrap:wrap;gap:10px}
+.pf-row>.pf-field{flex:1 1 140px}
+.pf-acts{display:flex;align-items:center;gap:8px;margin-top:8px}
+.pf-acts .sp{flex:1}
+.pf-cancel{background:transparent;color:var(--mut)}
+.qfoot .btn:disabled,.pf-acts .btn:disabled,.fb-actions .btn:disabled,.aw-change .btn:disabled{opacity:.5;cursor:default}
+@media (max-width:600px){.pf-in:not([type=checkbox],[type=radio]){min-height:44px} .pf-check{min-height:44px}}
 /* ===== Settings page ===== */
 /* Settings is a full-window page in a .modal: the menu on the left (a drawer under 900px), the section on the right. The board stays mounted under it, hidden, so Back is instant. */
 .wrap.set-on>:not(#settings):not(.modal):not(.toast){visibility:hidden}
@@ -856,10 +868,6 @@ html:has(#settings){scrollbar-gutter:auto} /* the page reaches the window's edge
 }
 /* ===== Markdown ===== */
 .md{padding:16px 20px;overflow:auto}
-.renameform{text-align:left}
-.renameform label{display:block;text-align:left;margin-bottom:6px}
-.renameform .rename-name{box-sizing:border-box;width:100%;font:inherit;padding:6px 8px;background:var(--bg);color:inherit;border:1px solid var(--line);border-radius:6px;text-align:left}
-.renameform .rename-name:focus{outline:2px solid var(--accent,#6aa3ff);outline-offset:1px}
 .md h3,.md h4,.md h5,.md h6{margin:14px 0 6px}
 .md p{margin:6px 0}
 .md code{background:#0f1218;padding:1px 5px;border-radius:4px;font:12px var(--mono)}
@@ -1019,7 +1027,7 @@ html:has(#settings){scrollbar-gutter:auto} /* the page reaches the window's edge
 .opt .rec{font:600 11px var(--mono);color:var(--amber);letter-spacing:.06em;text-transform:uppercase;margin-left:8px}
 .opt .n{flex:none}
 .opt .n+*{min-width:0}
-.qbody textarea{box-sizing:border-box;width:100%;min-height:60px;resize:vertical;background:var(--panel2);border:1px solid var(--line);border-radius:6px;color:var(--fg);padding:6px 8px;font:inherit}
+.qbody textarea:not(.pf-in){box-sizing:border-box;width:100%;min-height:60px;resize:vertical;background:var(--panel2);border:1px solid var(--line);border-radius:6px;color:var(--fg);padding:6px 8px;font:inherit}
 .qfoot{display:flex;align-items:center;gap:8px;padding:12px 16px;border-top:1px solid var(--line);flex-wrap:wrap}
 .qfoot .sp{flex:1}
 /* ===== Chips, Studio button, ask and messages ===== */
@@ -1029,11 +1037,11 @@ html:has(#settings){scrollbar-gutter:auto} /* the page reaches the window's edge
 .q-chip{margin-left:6px}
 .qlist{padding:8px 14px}
 .askbox{border:1px solid var(--line);border-radius:8px;padding:8px;margin:0 0 10px;background:var(--panel2)}
-.askbox .ask-in{width:100%;box-sizing:border-box;resize:vertical;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:6px;font:inherit}
 .ask-bar{display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap}
 .ask-left{font:12px var(--mono);color:var(--mut)}
 .ask-left.over{color:var(--red)}
 .ask-bar .sp{flex:1}
+.ask-bar .pf-in,.q-filters .pf-in{width:auto}
 .q-box{width:min(820px,100%)}
 .q-filters{display:flex;gap:6px;align-items:center;padding:8px 14px;flex-wrap:wrap;border-bottom:1px solid var(--line)}
 .q-filters .qf.on{background:var(--blue);color:#111}
@@ -1553,6 +1561,22 @@ addEventListener("pointerdown", (e) => { press.down = e.target; press.up = null;
 addEventListener("pointerup", (e) => { press.up = e.target; }, true);
 const backdropHit = (e) => e.target === e.currentTarget && [press.down, press.up].every((el) => !el || el === e.currentTarget);
 
+// A popup gives the focus back to what opened it. The last few focused elements are kept, because a menu item that
+// opened one is gone when it closes: the menu's own button is the one before it. A click counts too: Safari does not
+// focus the button it clicks.
+const focusTrail = [];
+const trailPush = (el) => { if (!el) return; focusTrail.push(el); if (focusTrail.length > 8) focusTrail.shift(); };
+document.addEventListener("focusin", (e) => trailPush(e.target), true);
+document.addEventListener("click", (e) => trailPush(e.target.closest && e.target.closest("button")), true);
+function useReturnFocus() {
+  const [trail] = useState(() => [...focusTrail]);
+  useEffect(() => () => {
+    const at = document.activeElement;
+    if (at && at !== document.body && at.isConnected) return;
+    const back = [...trail].reverse().find((el) => el.isConnected && el !== document.body && el.focus);
+    if (back) back.focus();
+  }, []);
+}
 // The shared dialog: the backdrop, the box, the title row with its close button, and Escape. `esc` is off for a dialog
 // that holds typed text; `busy` refuses Escape and the backdrop and disables the close button. Escape goes to the top
 // window only: the listener below closes a Dialog on top, and leaves a hand-built window on top (the chat, the question
@@ -1579,6 +1603,7 @@ document.addEventListener("keydown", (e) => {
 // (a dialog opened over this one); `onSubmit` makes the box a form.
 function Dialog({ id, cls, box, width, label, modal, title, tools, esc, busy, onClose, onSubmit, closeText, closeClass, closeTitle, focusClose, after, ev, children }) {
   const ref = useRef(null);
+  useReturnFocus();
   useLayoutEffect(() => { ref.current.dsDialog = { esc, busy, onClose }; });
   const Box = onSubmit ? "form" : "div";
   return html`<div class=${"modal" + (cls ? " " + cls : "")} id=${id} data-ev=${ev} ref=${ref} onClick=${(e) => { if (!busy && backdropHit(e)) onClose(); }}>
@@ -1661,9 +1686,9 @@ function AfkHours({ value, env, bad, next, afkOn, warn, onSaved }) {
   return html`<fieldset class="afk-hours" onKeyDown=${(e) => { if (e.key === "Enter" && e.target.tagName === "INPUT") { e.preventDefault(); save(); } }}>
     <legend>Go AFK outside my working hours</legend>
     ${warn && html`<p class="scope-warn">A change here applies to every project on <b>main</b></p>`}
-    <label class="afk-hours-on"><input type="checkbox" class="afk-hours-tick" checked=${f.on} disabled=${locked} onChange=${(e) => edit({ on: e.target.checked })} /> Switch AFK on by itself outside these hours</label>
-    <div class="afk-hours-times"><label class="afk-field">From<input type="time" class="afk-hours-from" value=${f.start} disabled=${locked || !f.on} onInput=${(e) => edit({ start: e.target.value })} /></label>
-      <label class="afk-field">To<input type="time" class="afk-hours-to" value=${f.end} disabled=${locked || !f.on} onInput=${(e) => edit({ end: e.target.value })} /></label></div>
+    <label class="afk-hours-on"><input type="checkbox" class="pf-in afk-hours-tick" checked=${f.on} disabled=${locked} onChange=${(e) => edit({ on: e.target.checked })} /> Switch AFK on by itself outside these hours</label>
+    <div class="afk-hours-times"><label class="pf-field">From<input type="time" class="pf-in afk-hours-from" value=${f.start} disabled=${locked || !f.on} onInput=${(e) => edit({ start: e.target.value })} /></label>
+      <label class="pf-field">To<input type="time" class="pf-in afk-hours-to" value=${f.end} disabled=${locked || !f.on} onInput=${(e) => edit({ end: e.target.value })} /></label></div>
     <${ChipSet} label="Working days" cls="afk-hours-days" options=${HOUR_DAYS} text=${dayName} disabled=${locked || !f.on} on=${f.days.map((d) => HOUR_DAYS[d])}
       onToggle=${(a, on) => edit({ days: HOUR_DAYS.map((_, i) => i).filter((i) => (HOUR_DAYS[i] === a ? on : f.days.includes(i))) })} />
     <div class="afk-hours-say" role="status">${inUse}${next != null && !bad ? " AFK next comes on " + afkWhen(next) + "." : next == null && base.on && !bad && afkOn ? " This spell has no end time, so the hours never end it." : ""}${afkOn && !bad ? " AFK is already on and keeps its end." : ""}${env ? " Set by " + env + " in the loop's environment: change it there." : ""}</div>
@@ -1698,14 +1723,14 @@ function AfkDialog({ project, afk, saving, onSwitch, onClose, onHours }) {
   };
   return html`<${Dialog} id="afk" label="AFK" width="420px" title=${html`<span>${afk.on ? "You are AFK" : "Go AFK"} · ${all ? "all projects" : project}</span>`} closeTitle="Close" busy=${saving} onClose=${onClose} onSubmit=${submit}>
     <div class="qbody">
-      <div class="afk-spans afk-scope" role="radiogroup" aria-label="Which projects">${AFK_SCOPES.map(([v, text]) => html`<label key=${v}><input type="radio" name="afk-scope" value=${v} checked=${scope === v} onChange=${() => setScope(v)} /> ${text}</label>`)}</div>
-      <div class="afk-spans" role="radiogroup" aria-label="For how long">${(afk.on && !all ? [["keep", "Keep the current end"], ...AFK_SPANS] : AFK_SPANS).map(([v, text]) => html`<label key=${v}><input type="radio" name="afk-span" value=${v} checked=${picked === v} onChange=${() => { setSpan(v); setPast(false); }} /> ${text}</label>`)}</div>
+      <div class="afk-spans afk-scope" role="radiogroup" aria-label="Which projects">${AFK_SCOPES.map(([v, text]) => html`<label key=${v}><input type="radio" class="pf-in" name="afk-scope" value=${v} checked=${scope === v} onChange=${() => setScope(v)} /> ${text}</label>`)}</div>
+      <div class="afk-spans" role="radiogroup" aria-label="For how long">${(afk.on && !all ? [["keep", "Keep the current end"], ...AFK_SPANS] : AFK_SPANS).map(([v, text]) => html`<label key=${v}><input type="radio" class="pf-in" name="afk-span" value=${v} checked=${picked === v} onChange=${() => { setSpan(v); setPast(false); }} /> ${text}</label>`)}</div>
       ${picked === "date" && html`<div class="afk-when">
-        <label class="afk-field">Date<input type="date" class="afk-date" required min=${min} value=${date} onInput=${(e) => { setDate(e.currentTarget.value); setPast(false); }} /></label>
-        <label class="afk-field">Time<input type="time" class="afk-time" required value=${time} onInput=${(e) => { setTime(e.currentTarget.value); setPast(false); }} /></label>
+        <label class="pf-field">Date<input type="date" class="pf-in afk-date" required min=${min} value=${date} onInput=${(e) => { setDate(e.currentTarget.value); setPast(false); }} /></label>
+        <label class="pf-field">Time<input type="time" class="pf-in afk-time" required value=${time} onInput=${(e) => { setTime(e.currentTarget.value); setPast(false); }} /></label>
       </div>`}
       ${picked === "date" && past && html`<div class="afk-past" role="alert">That time has already passed. Pick a later one.</div>`}
-      <label class="afk-field">Note for the squads (optional)<textarea class="afk-note" rows="3" maxLength="500" value=${note} onInput=${(e) => setNote(e.currentTarget.value)}></textarea></label>
+      <label class="pf-field">Note for the squads (optional)<textarea class="pf-in afk-note" rows="3" maxLength="500" value=${note} onInput=${(e) => setNote(e.currentTarget.value)}></textarea></label>
       ${afk.hours && html`<${AfkHours} value=${afk.hours.value} env=${afk.hours.env} bad=${afk.hours.bad} next=${afk.hours.next} afkOn=${afk.on} warn onSaved=${onHours} />`}
     </div>
     <div class="qfoot"><span class="sp"></span>
@@ -1769,9 +1794,9 @@ function AwayDialog({ project, away: now, waiting, squadName, slugFor, toast, on
     ${d.verdict === "keep" ? html`<div class="aw-done">Kept</div>`
       : d.verdict === "change" ? html`<div class="aw-done">Changed: ${d.verdict_text}${d.settled ? " (reworked)" : ""}</div>`
       : changing === key(d) ? html`<form class="aw-change" onSubmit=${(e) => { e.preventDefault(); run(d, text.trim()); }}>
-          <input type="text" required maxLength="2000" aria-label="What to do instead" placeholder="What to do instead" value=${text} onInput=${(e) => setText(e.currentTarget.value)} />
-          <button type="submit" class="btn sm pri" disabled=${busy || !text.trim()}>Send</button>
-          <button type="button" class="btn sm" onClick=${() => setChanging("")}>Cancel</button></form>`
+          <input type="text" class="pf-in" required maxLength="2000" aria-label="What to do instead" placeholder="What to do instead" value=${text} onInput=${(e) => setText(e.currentTarget.value)} />
+          <button type="button" class="btn sm pf-cancel" onClick=${() => setChanging("")}>Cancel</button><span class="sp"></span>
+          <button type="submit" class="btn sm pri" disabled=${busy || !text.trim()}>Send</button></form>`
       : html`<div class="aw-acts"><button class="btn sm aw-edit" disabled=${busy} onClick=${() => { setChanging(key(d)); setText(""); }}>Change</button></div>`}
   </div>`;
   const askSquad = (n) => n["card_squad"] || n.squad;   // a Studio card names the squad it is about
@@ -1792,7 +1817,7 @@ function AwayDialog({ project, away: now, waiting, squadName, slugFor, toast, on
       ${away.error ? html`<p class="aw-held" role="alert">${awayLine(away)}</p>` : empty && html`<p class="mut">Nothing yet.</p>`}
       ${squads.map((sq) => (sq == null ? html`<div key="all">${group(null)}</div>` : html`<div key=${sq} class="aw-squad"><h3>${squadName(sq)}</h3>${group(sq)}</div>`))}
     </div>
-    ${!away.on && away.unseen > 0 && html`<div class="qfoot"><span class="sp"></span><button class="btn pri aw-seen" disabled=${busy} onClick=${seen}>Seen</button></div>`}
+    ${!away.on && away.unseen > 0 && html`<div class="qfoot"><span class="sp"></span><button class=${"btn aw-seen" + (changing ? "" : " pri")} disabled=${busy} onClick=${seen}>Seen</button></div>`}
   </${Dialog}>`;
 }
 
@@ -3198,14 +3223,14 @@ function AddAccountDialog({ start, kinds, hosts, project, toast, onClose }) {
   };
   // Escape closes this dialog and not Settings under it: it is the top window.
   return html`<${Dialog} cls="acct-dlg" width=${480} modal label="Add account" title="Add account" esc onClose=${onClose} onSubmit=${send}>
-      <div class="md acct-form">
-        <label>Agent<select class="add-agent" value=${agent} onChange=${(e) => setAgent(e.target.value)}>${kinds.map((k) => html`<option key=${k.agent} value=${k.agent}>${k.agent}</option>`)}</select></label>
-        <label>Name<input class="add-name" type="text" value=${name} onInput=${(e) => setName(e.target.value)} autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a lowercase letter, then a-z, 0-9 and -" /></label>
-        ${hosts.length > 0 && !start.dir && html`<label>Host<select class="add-host" value=${host} onChange=${(e) => setHost(e.target.value)}><option value="">main</option>${hosts.map((h) => html`<option key=${h.name} value=${h.name} disabled=${!h.online}>${h.name}${h.online ? "" : " (offline)"}</option>`)}</select></label>`}
-        ${!host && html`<label>Existing folder (optional)<input class="add-dir" type="text" value=${dir} onInput=${(e) => setDir(e.target.value)} autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a folder already logged in; empty opens a new login" /></label>`}
+      <div class="qbody acct-form">
+        <label class="pf-field">Agent<select class="pf-in add-agent" value=${agent} onChange=${(e) => setAgent(e.target.value)}>${kinds.map((k) => html`<option key=${k.agent} value=${k.agent}>${k.agent}</option>`)}</select></label>
+        <label class="pf-field">Name<input class="pf-in add-name" type="text" value=${name} onInput=${(e) => setName(e.target.value)} autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a lowercase letter, then a-z, 0-9 and -" /></label>
+        ${hosts.length > 0 && !start.dir && html`<label class="pf-field">Host<select class="pf-in add-host" value=${host} onChange=${(e) => setHost(e.target.value)}><option value="">main</option>${hosts.map((h) => html`<option key=${h.name} value=${h.name} disabled=${!h.online}>${h.name}${h.online ? "" : " (offline)"}</option>`)}</select></label>`}
+        ${!host && html`<label class="pf-field">Existing folder (optional)<input class="pf-in add-dir" type="text" value=${dir} onInput=${(e) => setDir(e.target.value)} autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a folder already logged in; empty opens a new login" /></label>`}
         ${err && html`<div class="lu awarn" role="alert">${err}</div>`}
-        <div><button type="submit" class="btn sm pri" disabled=${busy || !agent || !name.trim()}>Add</button></div>
-      </div></${Dialog}>`;
+      </div>
+      <div class="qfoot"><span class="sp"></span><button type="submit" class="btn pri" disabled=${busy || !agent || !name.trim()}>Add</button></div></${Dialog}>`;
 }
 // One add from its request's progress: waiting for login (the link, and a device flow's code or a paste flow's
 // box) until it ends, then what came of it for a while (account_adds, board-data.ts).
@@ -3242,7 +3267,7 @@ function PasteCode({ id }) {
     catch (x) { setMsg("not sent: " + (x.message || x)); }
   };
   return html`<form class="acct-paste" onSubmit=${send}>
-    <input ref=${box} type="text" aria-label="login code" placeholder="paste the code from that page" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
+    <input ref=${box} class="pf-in" type="text" aria-label="login code" placeholder="paste the code from that page" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
     <button type="submit" class="btn sm">Send code</button>${msg && html`<span class="lu" role="status">${msg}</span>`}</form>`;
 }
 // The warning badge for a role whose real model/account differs from its configured one.
@@ -3591,18 +3616,16 @@ function RevokePlan({ s, p, toast, onClose }) {
     try { const b = await post("api/plan", { project: s.label, topic: s.topic, plan: p.name, why: why.trim(), ...(keep ? { keep_started: true } : {}) }); say("take back " + p.name + " requested (#" + b.id + ")"); onClose(); }
     catch (e) { say("not sent: " + (e.message || e)); setSending(false); }
   };
-  return html`<div class="modal" onClick=${(e) => { if (backdropHit(e)) onClose(); }}>
-    <div class="mbox" style=${{ width: "min(520px,100%)" }} role="dialog" aria-label=${"Take back approval of " + p.name}>
-      <div class="mhd">Take back approval<span class="sp"></span><button class="btn sm mclose" onClick=${onClose}>✕</button></div>
-      <div class="md revokeform">
+  return html`<${Dialog} width=${520} label=${"Take back approval of " + p.name} title="Take back approval" onClose=${onClose}>
+      <div class="qbody">
         <p class="revoke-what"><b>${p.name}</b> goes back to unapproved. ${q} queued Builder${q === 1 ? " is" : "s are"} dropped${keep ? "" : ", " + st + " started Builder" + (st === 1 ? " is" : "s are") + " paused until you approve it again"}. The Lead is told.</p>
-        <div><label><b>Why</b> <span class="mut">(the Lead is told this)</span></label><br/>
-          <input class="revoke-why" type="text" style=${{ width: "100%" }} value=${why} maxlength="500" autofocus onInput=${(e) => setWhy(e.target.value)} /></div>
-        ${st > 0 && html`<label style=${{ display: "block", marginTop: "10px" }}><input class="revoke-keep" type="checkbox" checked=${keep} onChange=${(e) => setKeep(e.target.checked)} /> Leave the ${st} started Builder${st === 1 ? "" : "s"} running</label>`}
+        <label class="pf-field"><span>Why <span class="mut">(the Lead is told this)</span></span>
+          <input class="pf-in revoke-why" type="text" value=${why} maxlength="500" autofocus onInput=${(e) => setWhy(e.target.value)} /></label>
+        ${st > 0 && html`<label class="pf-check"><input class="pf-in revoke-keep" type="checkbox" checked=${keep} onChange=${(e) => setKeep(e.target.checked)} /> Leave the ${st} started Builder${st === 1 ? "" : "s"} running</label>`}
       </div>
-      <div class="mhd" style=${{ borderTop: "1px solid var(--line)", borderBottom: 0 }}><span class="sp"></span>
-        <button class="btn sm" onClick=${onClose}>Keep it approved</button> <button class="btn sm revoke-go" disabled=${!why.trim() || sending} onClick=${go}>Take back approval</button></div>
-    </div></div>`;
+      <div class="qfoot"><button type="button" class="btn pf-cancel" onClick=${onClose}>Keep it approved</button><span class="sp"></span>
+        <button type="button" class="btn revoke-go" disabled=${!why.trim() || sending} onClick=${go}>Take back approval</button></div>
+    </${Dialog}>`;
 }
 
 // Who a proposal is from: the proposing squad, or, for the project's own (squad "", U12), another project's squad
@@ -3682,13 +3705,13 @@ function DismissFix({ project, topic, id, name, client, toast, onClose }) {
     catch (e) { say("not sent: " + (e.message || e)); setSending(false); }
   };
   return html`<${Dialog} width=${520} label=${"Dismiss proposed squad " + name} title="Dismiss proposed squad" onClose=${onClose}>
-      <div class="md revokeform">
+      <div class="qbody">
         <p class="revoke-what"><b>${name}</b> leaves the board. ${topic ? "The squad that proposed it is told not to propose it again. You can still approve it later." : tells ? "The Lead of the squad that proposed it is told not to propose it again." : linear ? "The loop does not propose this Linear ticket again." : by + " sees that you dismissed it."}</p>
-        <div><label><b>Why</b> <span class="mut">(optional, ${tells ? "the Lead is told this" : linear ? "kept with the proposal" : by + " can read this"})</span></label><br/>
-          <input class="dismiss-why" type="text" placeholder="not now" style=${{ width: "100%" }} value=${why} maxlength="500" autofocus onInput=${(e) => setWhy(e.target.value)} /></div>
+        <label class="pf-field"><span>Why <span class="mut">(optional, ${tells ? "the Lead is told this" : linear ? "kept with the proposal" : by + " can read this"})</span></span>
+          <input class="pf-in dismiss-why" type="text" placeholder="not now" value=${why} maxlength="500" autofocus onInput=${(e) => setWhy(e.target.value)} /></label>
       </div>
-      <div class="mhd" style=${{ borderTop: "1px solid var(--line)", borderBottom: 0 }}><span class="sp"></span>
-        <button class="btn sm" onClick=${onClose}>Keep it</button> <button class="btn sm dismiss-go" disabled=${sending} onClick=${go}>Dismiss</button></div>
+      <div class="qfoot"><button type="button" class="btn pf-cancel" onClick=${onClose}>Keep it</button><span class="sp"></span>
+        <button type="button" class="btn dismiss-go" disabled=${sending} onClick=${go}>Dismiss</button></div>
     </${Dialog}>`;
 }
 
@@ -4020,11 +4043,10 @@ function RemoveProject({ label, onClose, onFiled }) {
         ${info && info.removing != null && html`<p class="rm-already">It is already being removed (request ${info.removing}).</p>`}
         ${blockers.length > 0 && html`<p><b>It cannot be removed yet:</b></p>
           <ul class="rm-blockers">${blockers.map((b, i) => html`<li key=${i}>${b.text}${b.clear && html`<div>clear: <code>${b.clear}</code></div>`}</li>`)}</ul>`}
-        ${clear && html`<label>Type <b>${label}</b> to confirm<br/><input ref=${field} class="rm-confirm" type="text" style=${{ width: "100%" }} autocomplete="off" autocapitalize="off" spellcheck="false" value=${typed} onInput=${(e) => setTyped(e.target.value)} /></label>`}
+        ${clear && html`<label class="pf-field"><span>Type <b>${label}</b> to confirm</span><input ref=${field} class="pf-in rm-confirm" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" value=${typed} onInput=${(e) => setTyped(e.target.value)} /></label>`}
       </div>
-      <div class="qfoot"><span class="err" role="alert">${err}</span><span class="sp"></span>
-        <button type="button" class="btn sm" onClick=${onClose}>Cancel</button>
-        <button type="submit" class="btn sm pri rm-go" disabled=${!ok}>Remove</button></div>
+      <div class="qfoot"><button type="button" class="btn pf-cancel" onClick=${onClose}>Cancel</button><span class="err" role="alert">${err}</span><span class="sp"></span>
+        <button type="submit" class="btn red rm-go" disabled=${!ok}>Remove</button></div>
     </${Dialog}>`;
 }
 
@@ -6015,6 +6037,7 @@ function StartSquad({ project, projects, initial, toast, onClose, lift }) {
       say("not sent: " + (e.status === 413 ? "the request is too large" : e.status == null ? "could not reach the board" : e.message || e));
     }
   };
+  useReturnFocus();
   useEffect(() => { if (refs.text.current) refs.text.current.focus(); }, []);
   const onKey = (e) => {
     if (e.key === "Escape") { e.stopPropagation(); tryClose(); }
@@ -6026,12 +6049,12 @@ function StartSquad({ project, projects, initial, toast, onClose, lift }) {
       onDragLeave=${(e) => { if (!(e.relatedTarget && e.currentTarget.contains(e.relatedTarget))) setDrag(false); }}
       onDrop=${(e) => { if (dragHas(e)) { e.preventDefault(); setDrag(false); attach(e.dataTransfer.files); } }}>
       <div class="mhd">Start squad<span class="sp"></span><button class="btn sm mclose" onClick=${tryClose}>✕</button></div>
-      <div class="md cancelform" style=${{ overflowY: "auto" }}>
+      <div class="qbody">
         ${initial && html`<div class="mut start-from">From the proposal by ${proposerRole(initial.from.squad, initial.from.role)} — edit anything before you start</div>`}
-        <label><b>What should the squad do?</b> <span class="mut">(paste the whole brief; Ctrl/Cmd+Enter sends)</span></label>
-        <textarea class="start-text" ref=${refs.text} rows="16" style=${{ width: "100%", resize: "vertical", fontFamily: "inherit" }} value=${text} onInput=${(e) => { setText(e.target.value); setErr(null); setDiscard(false); }} onPaste=${onPaste}></textarea>
+        <label class="pf-field"><span>What should the squad do? <span class="mut">(paste the whole brief; Ctrl/Cmd+Enter sends)</span></span>
+        <textarea class="pf-in start-text" ref=${refs.text} rows="16" value=${text} onInput=${(e) => { setText(e.target.value); setErr(null); setDiscard(false); }} onPaste=${onPaste}></textarea></label>
         <div class="start-imgs">
-          <input type="file" multiple hidden ref=${pick} onChange=${(e) => { const got = Array.from(e.target.files || []); e.target.value = ""; attach(got); }} />
+          <input type="file" class="pf-in" multiple hidden ref=${pick} onChange=${(e) => { const got = Array.from(e.target.files || []); e.target.value = ""; attach(got); }} />
           <button type="button" class="btn sm chat-attach start-attach" title="Attach pictures, text files, PDFs or archives (up to 8) — sent as they are, not checked for secrets" aria-label="Attach files" onClick=${() => pick.current && pick.current.click()}>${icon("attach")}</button>
           <span role="status">${note && html`<span class="err start-imgnote">${note}</span>`}${info && html`<span class="mut start-imgnote">${info}</span>`}</span>
           ${(files.length > 0 || ups.length > 0) && html`<div class="chat-strip">${files.map((f) => html`<${AttachChip} key=${f.id} f=${f} onRemove=${() => dropFile(f.id)} />`)}
@@ -6041,19 +6064,19 @@ function StartSquad({ project, projects, initial, toast, onClose, lift }) {
         </div>
         <div class=${"start-count" + (bytes > BRIEF_MAX ? " bad" : " mut")}>${lines} line${lines === 1 ? "" : "s"} · ${(bytes / 1024).toFixed(1)} KiB of 32 KiB</div>
         ${err && err.field === "text" && html`<div class="start-err bad">${err.msg}</div>`}
-        <div style=${{ display: "flex", flexWrap: "wrap", gap: "10px", marginTop: "10px" }}>
-          <label>Topic slug<br/><input class="start-slug" ref=${refs.slug} type="text" value=${slug} placeholder="blank: a name is picked from the brief" onInput=${(e) => { setSlug(e.target.value); setErr(null); }} />
+        <div class="pf-row">
+          <label class="pf-field">Topic slug<input class="pf-in start-slug" ref=${refs.slug} type="text" value=${slug} placeholder="blank: a name is picked from the brief" onInput=${(e) => { setSlug(e.target.value); setErr(null); }} />
             ${err && err.field === "slug" && html`<div class="start-err bad">${err.msg}</div>`}</label>
-          <label>Project<br/>${!initial && labels.length > 1 ? html`<select class="start-project" value=${proj} onChange=${(e) => changeProject(e.target.value)}>${labels.map((l) => html`<option key=${l} value=${l}>${l}</option>`)}</select>` : html`<span class="mono start-proj">${proj}</span>`}</label>
-          <label>Type<br/><select class="start-type" value=${type} onChange=${(e) => { setType(e.target.value); if (e.target.value === "testing") setStart("auto"); }}><option value="feature">feature</option><option value="testing">testing</option></select></label>
-          <label>Autonomy<br/><select class="start-autonomy" value=${autonomy} onChange=${(e) => setAutonomy(e.target.value)}><option value="checkpoints">checkpoints</option><option value="lfg">lfg</option></select></label>
-          <label>Start<br/><select class="start-start" value=${start} disabled=${type === "testing"} onChange=${(e) => setStart(e.target.value)}>${["auto", "plan", "brainstorm", "ask", "investigate", "fix"].map((v) => html`<option key=${v} value=${v}>${v}</option>`)}</select></label>
-          <label title=${"The Studio's backend: its squads start on " + backend + " and keep it for life. Move the project with: ds up " + project + " --backend <name>"}>Backend<br/><span class="mono start-backend">${backend} (the Studio's)</span></label>
+          <label class="pf-field">Project${!initial && labels.length > 1 ? html`<select class="pf-in start-project" value=${proj} onChange=${(e) => changeProject(e.target.value)}>${labels.map((l) => html`<option key=${l} value=${l}>${l}</option>`)}</select>` : html`<span class="mono start-proj">${proj}</span>`}</label>
+          <label class="pf-field">Type<select class="pf-in start-type" value=${type} onChange=${(e) => { setType(e.target.value); if (e.target.value === "testing") setStart("auto"); }}><option value="feature">feature</option><option value="testing">testing</option></select></label>
+          <label class="pf-field">Autonomy<select class="pf-in start-autonomy" value=${autonomy} onChange=${(e) => setAutonomy(e.target.value)}><option value="checkpoints">checkpoints</option><option value="lfg">lfg</option></select></label>
+          <label class="pf-field">Start<select class="pf-in start-start" value=${start} disabled=${type === "testing"} onChange=${(e) => setStart(e.target.value)}>${["auto", "plan", "brainstorm", "ask", "investigate", "fix"].map((v) => html`<option key=${v} value=${v}>${v}</option>`)}</select></label>
+          <label class="pf-field" title=${"The Studio's backend: its squads start on " + backend + " and keep it for life. Move the project with: ds up " + project + " --backend <name>"}>Backend<span class="mono start-backend">${backend} (the Studio's)</span></label>
         </div>
-        ${discard && html`<div class="start-discard bad" style=${{ marginTop: "10px" }}>Discard this brief? <button class="btn sm start-discard-yes" onClick=${onClose}>Discard</button> <button class="btn sm" onClick=${() => setDiscard(false)}>Keep editing</button></div>`}
+        ${discard && html`<div class="start-discard bad">Discard this brief? <button class="btn sm start-discard-yes" onClick=${onClose}>Discard</button> <button class="btn sm" onClick=${() => setDiscard(false)}>Keep editing</button></div>`}
       </div>
-      <div class="mhd" style=${{ borderTop: "1px solid var(--line)", borderBottom: 0 }}><span class="sp"></span>
-        <button class="btn sm" onClick=${tryClose}>Cancel</button> <button class="btn sm start-go" disabled=${sending || uploading} onClick=${send}>${sending ? "Sending…" : uploading ? "Uploading…" : "Send"}</button></div>
+      <div class="qfoot"><button type="button" class="btn pf-cancel" onClick=${tryClose}>Cancel</button><span class="sp"></span>
+        <button type="button" class="btn pri start-go" disabled=${sending || uploading} onClick=${send}>${sending ? "Sending…" : uploading ? "Uploading…" : "Send"}</button></div>
     </div></div>`;
 }
 function CancelUnit({ s, u, toast, onClose }) {
@@ -6061,14 +6084,14 @@ function CancelUnit({ s, u, toast, onClose }) {
   const deps = u.dependents || [];
   const go = () => { onClose(); unitAction(s, u, "cancel", why.trim(), toast); };
   return html`<${Dialog} width=${520} label=${"Cancel " + u.slug} title=${"Cancel " + u.slug} onClose=${onClose}>
-      <div class="md cancelform">
-        <div><label><b>Why</b> <span class="mut">(the Lead is told this)</span></label><br/>
-          <input class="cancel-why" type="text" style=${{ width: "100%" }} value=${why} maxlength="500" autofocus onInput=${(e) => setWhy(e.target.value)} /></div>
-        ${deps.length > 0 && html`<div class="cancel-deps" style=${{ marginTop: "12px" }}><b>These open units depend on it and will be cancelled too:</b>
+      <div class="qbody">
+        <label class="pf-field"><span>Why <span class="mut">(the Lead is told this)</span></span>
+          <input class="pf-in cancel-why" type="text" value=${why} maxlength="500" autofocus onInput=${(e) => setWhy(e.target.value)} /></label>
+        ${deps.length > 0 && html`<div class="cancel-deps"><b>These open units depend on it and will be cancelled too:</b>
           <ul>${deps.map((d) => html`<li key=${d}>${d}</li>`)}</ul></div>`}
       </div>
-      <div class="mhd" style=${{ borderTop: "1px solid var(--line)", borderBottom: 0 }}><span class="sp"></span>
-        <button class="btn sm" onClick=${onClose}>Keep it</button> <button class="btn sm cancel-go" disabled=${!why.trim()} onClick=${go}>Cancel ${deps.length ? (deps.length + 1) + " units" : "unit"}</button></div>
+      <div class="qfoot"><button type="button" class="btn pf-cancel" onClick=${onClose}>Keep it</button><span class="sp"></span>
+        <button type="button" class="btn cancel-go" disabled=${!why.trim()} onClick=${go}>Cancel ${deps.length ? (deps.length + 1) + " units" : "unit"}</button></div>
     </${Dialog}>`;
 }
 async function unitAction(s, u, action, why, toast) {
@@ -6333,13 +6356,13 @@ function RenameSquad({ s, toast, onClose }) {
     catch (e) { say("not sent: " + (e.message || e)); setSending(false); }
   };
   return html`<${Dialog} width=${420} label=${"Rename squad " + s.topic} title="Rename squad" onClose=${onClose}>
-      <div class="md renameform">
-        <label><b>Name</b> <span class="mut">(empty goes back to ${s.topic})</span></label>
-        <input ref=${field} class="rename-name" type="text" style=${{ width: "100%" }} value=${name} maxlength="60" placeholder=${s.topic}
-          onInput=${(e) => setName(e.target.value)} onKeyDown=${(e) => { if (e.key === "Enter") { e.preventDefault(); go(); } else if (e.key === "Escape") onClose(); }} />
+      <div class="qbody">
+        <label class="pf-field"><span>Name <span class="mut">(empty goes back to ${s.topic})</span></span>
+        <input ref=${field} class="pf-in rename-name" type="text" value=${name} maxlength="60" placeholder=${s.topic}
+          onInput=${(e) => setName(e.target.value)} onKeyDown=${(e) => { if (e.key === "Enter") { e.preventDefault(); go(); } else if (e.key === "Escape") onClose(); }} /></label>
       </div>
-      <div class="mhd" style=${{ borderTop: "1px solid var(--line)", borderBottom: 0 }}><span class="sp"></span>
-        <button class="btn sm" onClick=${onClose}>Cancel</button> <button class="btn sm rename-go" disabled=${sending} onClick=${go}>Save</button></div>
+      <div class="qfoot"><button type="button" class="btn pf-cancel" onClick=${onClose}>Cancel</button><span class="sp"></span>
+        <button type="button" class="btn pri rename-go" disabled=${sending} onClick=${go}>Save</button></div>
     </${Dialog}>`;
 }
 // Pieces of the squad page that the full-screen chat's Overview and its member box share with Detail.
@@ -6507,28 +6530,28 @@ function PinForm({ s, m, toast, onClose }) {
     if (acct.startsWith("plan:")) body.plan = acct.slice(5); else if (acct.startsWith("acct:")) body.account = acct.slice(5);
     onClose(); override(s, m, body, toast);
   };
-  return html`<${Dialog} width=${520} label=${"Pin " + m.label} title=${"Pin " + m.label + " until its work is done"} onClose=${onClose}>
-      <div class="md pinform">
+  return html`<${Dialog} width=${520} label=${"Pin " + m.label} title=${"Pin " + m.label + " until its work is done"} esc onClose=${onClose}>
+      <div class="qbody">
         ${!data ? html`<div class="mut">loading…</div>` : html`
-          <div style=${{ marginBottom: "12px" }}><label><b>For</b></label><br/>
-            <select class="pin-for" value=${forWho} onChange=${(e) => setForWho(e.target.value)}>
+          <label class="pf-field">For
+            <select class="pf-in pin-for" value=${forWho} onChange=${(e) => setForWho(e.target.value)}>
               <option value="member">this member (until its work is done)</option>
               <option value="squad">this squad (until cleared or the squad closes)</option>
               <option value="role">every ${m.role} in the project (until cleared)</option>
-              <option value="project">the whole project (until cleared)</option></select></div>
-          <div><label><b>Model and effort</b></label><br/>
-            <select class="pin-keep" value=${keep ? "keep" : "pick"} onChange=${(e) => setKeep(e.target.value === "keep")}>
+              <option value="project">the whole project (until cleared)</option></select></label>
+          <div class="pf-field">Model and effort
+            <select aria-label="Model and effort" class="pf-in pin-keep" value=${keep ? "keep" : "pick"} onChange=${(e) => setKeep(e.target.value === "keep")}>
               <option value="keep">keep the picked one</option><option value="pick">pin a model…</option></select>
-            ${!keep && cur && html`<${ModelPick} catalog=${catalog} agent=${cur.agent} model=${cur.model} effort=${cur.effort} onChange=${change} />`}</div>
-          <div style=${{ marginTop: "12px" }}><label><b>Account</b> <span class="mut">(optional)</span></label><br/>
-            <select class="pin-acct" value=${acct} onChange=${(e) => setAcct(e.target.value)}>
+            ${!keep && cur && html`<${ModelPick} catalog=${catalog} agent=${cur.agent} model=${cur.model} effort=${cur.effort} cls="pf-in" onChange=${change} />`}</div>
+          <label class="pf-field"><span>Account <span class="mut">(optional)</span></span>
+            <select class="pf-in pin-acct" value=${acct} onChange=${(e) => setAcct(e.target.value)}>
               <option value="">any account</option>
               ${plans.map((p) => html`<option key=${"p" + p} value=${"plan:" + p}>plan ${p}</option>`)}
-              ${accts.map((a) => html`<option key=${"a" + a.account} value=${"acct:" + a.account} disabled=${a.disabled || a.limited}>${a.label}${a.plan ? " (" + a.plan + ")" : ""}${a.disabled ? " — disabled" : a.limited ? " — limited" : ""}</option>`)}</select></div>
-          ${!ok && html`<div class="mut" style=${{ marginTop: "8px" }}>pick a model or an account</div>`}`}
+              ${accts.map((a) => html`<option key=${"a" + a.account} value=${"acct:" + a.account} disabled=${a.disabled || a.limited}>${a.label}${a.plan ? " (" + a.plan + ")" : ""}${a.disabled ? " — disabled" : a.limited ? " — limited" : ""}</option>`)}</select></label>
+          ${!ok && html`<div class="mut">pick a model or an account</div>`}`}
       </div>
-      <div class="mhd" style=${{ borderTop: "1px solid var(--line)", borderBottom: 0 }}><span class="sp"></span>
-        <button class="btn sm" onClick=${onClose}>Cancel</button> <button class="btn sm pin-go" disabled=${!data || !ok} onClick=${go}>Pin</button></div>
+      <div class="qfoot"><button type="button" class="btn pf-cancel" onClick=${onClose}>Cancel</button><span class="sp"></span>
+        <button type="button" class="btn pri pin-go" disabled=${!data || !ok} onClick=${go}>Pin</button></div>
     </${Dialog}>`;
 }
 // Past answers (GET api/questions): a squad's answered questions, newest first, 50 a page.
@@ -6578,16 +6601,17 @@ function AskBox({ squads, squad, role, text: text0, dialog, onSent, onCancel }) 
     setBusy(false);
   };
   if (!sq) return html`<div class="askbox mut" data-q="ask-none">No squad with a running member to ask.</div>`;
+  const ask = html`<button type="button" class="btn sm pri ask-send" disabled=${busy || !text.trim() || !cur} onClick=${send}>${busy ? "Asking…" : "Ask"}</button>`;
   return html`<div class=${"askbox" + (dialog ? " dlg" : "")}>
-    <textarea ref=${inRef} class="ask-in" rows=${dialog ? 5 : 2} placeholder=${"Ask " + sq.topic + "/" + (cur || "…") + " a question — the answer lands on Questions"} value=${text}
+    <textarea ref=${inRef} class="pf-in ask-in" rows=${dialog ? 5 : 2} placeholder=${"Ask " + sq.topic + "/" + (cur || "…") + " a question — the answer lands on Questions"} value=${text}
       onInput=${(e) => { setText(e.target.value); setErr(""); }}
       onKeyDown=${(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } }}></textarea>
     <div class="ask-bar">
-      ${squad ? html`<span class="mono mut ask-fixed">${sq.topic}</span>` : html`<select class="ask-squad" value=${key} onChange=${(e) => { setKey(e.target.value); setPick(null); }}>${list.map((x) => html`<option key=${x.label + "/" + x.topic} value=${x.label + "/" + x.topic}>${(list.some((y) => y.topic === x.topic && y.label !== x.label) ? x.label + "/" : "") + x.topic}</option>`)}</select>`}
-      <select class="ask-member" value=${cur} onChange=${(e) => setPick(e.target.value)}>${members.map((m) => html`<option key=${askRole(m)} value=${askRole(m)}>${askRole(m)}</option>`)}</select>
+      ${squad ? html`<span class="mono mut ask-fixed">${sq.topic}</span>` : html`<select class="pf-in ask-squad" value=${key} onChange=${(e) => { setKey(e.target.value); setPick(null); }}>${list.map((x) => html`<option key=${x.label + "/" + x.topic} value=${x.label + "/" + x.topic}>${(list.some((y) => y.topic === x.topic && y.label !== x.label) ? x.label + "/" : "") + x.topic}</option>`)}</select>`}
+      <select class="pf-in ask-member" value=${cur} onChange=${(e) => setPick(e.target.value)}>${members.map((m) => html`<option key=${askRole(m)} value=${askRole(m)}>${askRole(m)}</option>`)}</select>
       <span class=${"ask-left" + (left < 0 ? " over" : "")}>${left} left</span><span class="sp"></span>
-      ${onCancel && html`<button class="btn sm ask-cancel" onClick=${onCancel}>Cancel</button>`}
-      <button class="btn sm pri ask-send" disabled=${busy || !text.trim() || !cur} onClick=${send}>${busy ? "Asking…" : "Ask"}</button></div>
+      ${!onCancel && ask}</div>
+    ${onCancel && html`<div class="pf-acts"><button type="button" class="btn sm pf-cancel ask-cancel" onClick=${onCancel}>Cancel</button><span class="sp"></span>${ask}</div>`}
     ${err && html`<div class="qline warn ask-err" data-q="ask-err">${err}</div>`}</div>`;
 }
 // One answer: today's markdown with the left border, its time, and `new` while unseen.
@@ -6606,11 +6630,11 @@ function FollowUpBox({ q, answer, onSent }) {
     catch (e) { setErr("not sent: " + (e.message || e)); setBusy(false); }
   };
   return html`<div class="askbox qa-fubox" data-q="fu-box">
-    <textarea class="ask-in" data-q="fu-in" rows="2" placeholder=${"Follow up with " + q.to + " — it gets this question and answer too"} value=${text}
+    <textarea class="pf-in ask-in" data-q="fu-in" rows="2" placeholder=${"Follow up with " + q.to + " — it gets this question and answer too"} value=${text}
       onInput=${(e) => { setText(e.target.value); setErr(""); }}
       onKeyDown=${(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } }}></textarea>
     <div class="ask-bar"><span class=${"ask-left" + (left < 0 ? " over" : "")} data-q="fu-left">${left} left</span><span class="sp"></span>
-      <button class="btn sm pri" data-q="fu-send" disabled=${busy || !text.trim() || left < 0} onClick=${send}>${busy ? "Sending…" : "Follow up"}</button></div>
+      <button class="btn sm" data-q="fu-send" disabled=${busy || !text.trim() || left < 0} onClick=${send}>${busy ? "Sending…" : "Follow up"}</button></div>
     ${err && html`<div class="qline warn ask-err" data-q="fu-err">${err}</div>`}</div>`;
 }
 // One card: a question with its answers under it as markdown, then each follow-up (the operator's text, its time) with
@@ -6750,8 +6774,8 @@ function QuestionsOverlay({ at, squads, projects, onClose, onFilter, lift }) {
   return html`<${Dialog} id="questions" cls=${lift ? "lifted" : ""} box="q-box" label="Questions" title=${html`<span>Questions you asked</span>`} closeTitle="Close (Esc)" esc onClose=${onClose}>
       <div class="q-filters">
         ${QFILTERS.map(([k, l]) => html`<button key=${k} class=${"btn sm qf" + (state === k ? " on" : "")} data-q=${"state-" + k} onClick=${() => onFilter({ ...at, state: k === "all" ? "" : k })}>${l}</button>`)}
-        ${(projects || []).length > 1 && html`<select class="qf-project" value=${project} onChange=${(e) => onFilter({ ...at, project: e.target.value, squad: "", role: "" })}><option value="">all projects</option>${projects.map((p) => html`<option key=${p.label} value=${p.label}>${p.label}</option>`)}</select>`}
-        <select class="qf-squad" value=${squad} onChange=${(e) => onFilter({ ...at, squad: e.target.value, role: "" })}><option value="">every squad</option>${names.map((n) => html`<option key=${n} value=${n}>${optText(n)}</option>`)}</select>
+        ${(projects || []).length > 1 && html`<select class="pf-in qf-project" value=${project} onChange=${(e) => onFilter({ ...at, project: e.target.value, squad: "", role: "" })}><option value="">all projects</option>${projects.map((p) => html`<option key=${p.label} value=${p.label}>${p.label}</option>`)}</select>`}
+        <select class="pf-in qf-squad" value=${squad} onChange=${(e) => onFilter({ ...at, squad: e.target.value, role: "" })}><option value="">every squad</option>${names.map((n) => html`<option key=${n} value=${n}>${optText(n)}</option>`)}</select>
         ${(squad || project || state !== "all") && html`<button class="btn sm" data-q="clear" onClick=${() => onFilter({})}>clear filters</button>`}</div>
       <div class="q-body"><${QuestionList} key=${state + "|" + project + "|" + squad + "|" + role} project=${project} squad=${squad} role=${role} state=${state} squads=${squads} /></div></${Dialog}>`;
 }
@@ -6894,21 +6918,21 @@ function FeedbackPanel({ summary, project, toast, onClose }) {
   const draftCard = (d, filed) => html`<div class="fb-draft" key=${d.id}>
     <div class="fb-title"><b>${d.kind === "add-to" ? "Comment on #" + d.target : d.title}</b> <span class="mut">${d.area ? d.area + " · " : ""}${d.label || ""}</span></div>
     ${edit && edit.id === d.id ? html`<div class="fb-edit">
-      ${d.kind === "issue" && html`<input class="fb-edit-title" value=${edit.title} onInput=${(e) => setEdit({ ...edit, title: e.target.value })} />`}
-      <textarea class="fb-edit-body" rows="10" value=${edit.body} onInput=${(e) => setEdit({ ...edit, body: e.target.value })}></textarea>
-      <div class="fb-actions"><button class="btn sm pri fb-save" disabled=${!!busy} onClick=${saveEdit}>Save</button><button class="btn sm fb-cancel" onClick=${() => setEdit(null)}>Cancel</button></div></div>`
+      ${d.kind === "issue" && html`<input class="pf-in fb-edit-title" value=${edit.title} onInput=${(e) => setEdit({ ...edit, title: e.target.value })} />`}
+      <textarea class="pf-in fb-edit-body" rows="10" value=${edit.body} onInput=${(e) => setEdit({ ...edit, body: e.target.value })}></textarea>
+      <div class="fb-actions"><button class="btn sm pf-cancel fb-cancel" onClick=${() => setEdit(null)}>Cancel</button><span class="sp"></span><button class="btn sm pri fb-save" disabled=${!!busy} onClick=${saveEdit}>Save</button></div></div>`
       : html`<div class="fb-body">${d.body}</div>`}
     ${d.evidence && html`<div class="fb-evidence mut">Drafter's evidence: ${d.evidence}${d.checked_at ? " (main at " + String(d.checked_at).slice(0, 8) + ")" : ""}</div>`}
     <div class=${"fb-leak" + (d.leak === "blocked" ? " bad" : " mut")}>${fbLeak(d)}</div>
     <div class="fb-notes">${d.notes.map((n) => html`<div class="fb-note" key=${n.id}><span class="mut">note #${n.id} · ${n.project} · </span>${n.text} <span class="mut">(local text, not sent)</span></div>`)}</div>
     ${filed ? html`<div class="fb-filed">${d.url ? html`<a href=${d.url} target="_blank" rel="noopener">#${d.issue}</a>` : d.issue != null ? "#" + d.issue : d.state} <span class="mut">${d.state}${d.fix_pr != null ? " · fixed in #" + d.fix_pr : ""}</span></div>`
       : html`<div class="fb-actions">
-        <button class="btn sm pri fb-post" disabled=${!!busy || !on || d.leak === "blocked" || d.state === "posting"}
+        <button class="btn sm fb-post" disabled=${!!busy || !on || d.leak === "blocked" || d.state === "posting"}
           title=${!on ? "Feedback is off: turn it on in Settings → Feedback first" : d.leak === "blocked" ? "the leak check blocked this draft: edit it first" : "Send this to " + summary.repo}
           onClick=${() => act("post" + d.id, { action: "post", draft: d.id }, "posting draft " + d.id)}>Post</button>
         <button class="btn sm fb-edit-btn" disabled=${!!busy} onClick=${() => setEdit({ id: d.id, ...(d.kind === "issue" ? { title: d.title || "" } : {}), body: d.body })}>Edit</button>
         <button class="btn sm fb-dismiss-draft" disabled=${!!busy} onClick=${() => act("dismiss" + d.id, { action: "dismiss", draft: d.id }, "dismissed draft " + d.id)}>Dismiss</button>
-        <input class="fb-target" placeholder="#N" size="5" value=${target[d.id] || ""} onInput=${(e) => setTarget({ ...target, [d.id]: e.target.value })} />
+        <input class="pf-in fb-target" placeholder="#N" size="5" value=${target[d.id] || ""} onInput=${(e) => setTarget({ ...target, [d.id]: e.target.value })} />
         <button class="btn sm fb-addto" disabled=${!!busy || !on || !/^#?\d+$/.test(target[d.id] || "")} title="Post this as a comment on that open issue instead"
           onClick=${() => act("add" + d.id, { action: "add-to", draft: d.id, target: Number(String(target[d.id]).replace("#", "")) }, "adding draft " + d.id + " to #" + String(target[d.id]).replace("#", ""))}>Add to #N</button></div>`}
   </div>`;
@@ -6917,7 +6941,7 @@ function FeedbackPanel({ summary, project, toast, onClose }) {
     <span class="fb-state mut">${fbNoteState(n)}</span> <span class="mut">#${n.id} · ${n.project}</span> <span class="fb-note-text">${n.text}</span>
     ${n.state === "dismissed" ? html`<span class="fb-actions"><button class="btn sm fb-restore" disabled=${!!busy} onClick=${() => act("restore" + n.id, { action: "restore", note: n.id }, "restoring note " + n.id)}>Restore</button></span>`
       : !["filed", "fixed", "closed"].includes(n.state) && html`<span class="fb-actions">
-        <input class="fb-why" placeholder="reason (optional)" value=${why[n.id] || ""} onInput=${(e) => setWhy({ ...why, [n.id]: e.target.value })} />
+        <input class="pf-in fb-why" placeholder="reason (optional)" value=${why[n.id] || ""} onInput=${(e) => setWhy({ ...why, [n.id]: e.target.value })} />
         <button class="btn sm fb-dismiss-note" disabled=${!!busy} onClick=${() => act("dismissn" + n.id, { action: "dismiss", note: n.id, ...(why[n.id] && why[n.id].trim() ? { why: why[n.id].trim() } : {}) }, "dismissed note " + n.id)}>Dismiss</button></span>`}
     ${n.reason && html`<div class="mut fb-reason">${n.reason}</div>`}
   </div>`;
@@ -6934,7 +6958,7 @@ function FeedbackPanel({ summary, project, toast, onClose }) {
         ${!data && !err && html`<div class="mut">loading…</div>`}
         ${data && tab === "review" && (data.review.length ? data.review.map((d) => draftCard(d, false)) : html`<div class="mut fb-none">no drafts to review</div>`)}
         ${data && tab === "filed" && (data.filed.length ? data.filed.map((d) => draftCard(d, true)) : html`<div class="mut fb-none">nothing filed yet</div>`)}
-        ${data && tab === "notes" && html`<div class="fb-filters">${FB_FILTERS.map(([k, l]) => html`<button key=${k} class=${"btn sm fb-filter" + (filter === k ? " pri" : "")} onClick=${() => setFilter(k)}>${l}</button>`)}</div>`}
+        ${data && tab === "notes" && html`<div class="fb-filters">${FB_FILTERS.map(([k, l]) => html`<button key=${k} class=${"btn sm fb-filter" + (filter === k ? " on" : "")} onClick=${() => setFilter(k)}>${l}</button>`)}</div>`}
         ${data && tab === "notes" && (notes.length ? notes.map(noteRow) : html`<div class="mut fb-none">no notes here</div>`)}
       </div></${Dialog}>`;
 }
@@ -7664,7 +7688,7 @@ function SettingsResults({ L, query, project, onShow, onSection }) {
 // to the NEXT start of that role; running agents keep their model until restarted.
 // ModelPick: agent + model as ONE select of catalog labels (so a mismatched pair can't be picked), with
 // its own effort select offering only the efforts that model supports. "custom…" is a free agent:model.
-function ModelPick({ catalog, agent, model, effort, onChange }) {
+function ModelPick({ catalog, agent, model, effort, cls, onChange }) {
   const [free, setFree] = useState(false);
   const hit = catalog.find((c) => c.agent === agent && c.model === model);
   const efforts = ["default", ...new Set([...(hit ? hit.efforts : []), ...(effort && effort !== "default" ? [effort] : [])])];
@@ -7676,14 +7700,14 @@ function ModelPick({ catalog, agent, model, effort, onChange }) {
   const word = (v) => v.replace(/[^A-Za-z0-9._-]/g, "");
   return html`<span class="pick">
     ${free || (!hit && agent)
-      ? html`<span class="model-free"><input style=${{ width: "70px" }} placeholder="agent" value=${agent} onInput=${(e) => onChange({ agent: word(e.target.value), model, effort })} />
-          <input style=${{ width: "120px" }} placeholder="model" value=${model} onInput=${(e) => onChange({ agent, model: word(e.target.value), effort })} />
+      ? html`<span class="model-free"><input class=${cls} style=${{ width: "70px" }} placeholder="agent" value=${agent} onInput=${(e) => onChange({ agent: word(e.target.value), model, effort })} />
+          <input class=${cls} style=${{ width: "120px" }} placeholder="model" value=${model} onInput=${(e) => onChange({ agent, model: word(e.target.value), effort })} />
           <button class="btn sm" title="back to the catalog" onClick=${() => { setFree(false); const c = catalog[0]; onChange({ agent: c.agent, model: c.model, effort: "default" }); }}>✕</button></span>`
-      : html`<select value=${agent + "|" + model} onChange=${(e) => pick(e.target.value)}>
+      : html`<select class=${cls} value=${agent + "|" + model} onChange=${(e) => pick(e.target.value)}>
           ${!agent && html`<option value="|">choose…</option>`}
           ${catalog.map((c) => html`<option key=${c.agent + "|" + c.model} value=${c.agent + "|" + c.model}>${c.label}</option>`)}
           <option value="__custom">custom…</option></select>`}
-    <select title="effort" value=${effort || "default"} onChange=${(e) => onChange({ agent, model, effort: e.target.value })}>${efforts.map((a) => html`<option key=${a}>${a}</option>`)}</select></span>`;
+    <select class=${cls} title="effort" value=${effort || "default"} onChange=${(e) => onChange({ agent, model, effort: e.target.value })}>${efforts.map((a) => html`<option key=${a}>${a}</option>`)}</select></span>`;
 }
 
 // A role's pipeline = its own model/effort/plan first, then the serialized fallbacks.
