@@ -707,6 +707,8 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
     const strips = p.locator("#flow .flow-col.fthin");
     await strips.nth(2).waitFor({ timeout: 5000 }).catch(() => {});
     if ((await strips.count()) !== 3) return false;
+    // Each strip holds its whole button: stacked on a phone, a fixed column height would let it spill onto the next one.
+    if (!await strips.evaluateAll((cs) => cs.every((c) => c.getBoundingClientRect().height >= c.querySelector("button")!.getBoundingClientRect().height))) return false;
     await click(p, "#flow-col-pr_open h4 button");
     return (await strips.count()) === 2;
   } },
