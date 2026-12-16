@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { importConfig } from "../../bin/loop/db/import-config.ts";
 import { open, type Row } from "../../bin/loop/core/store.ts";
 import { buildBoard, renderText } from "../../bin/board/board-data.ts";
-import { mount } from "./board-mount.ts";
+import { mount, until } from "./board-mount.ts";
 
 const REPO = join(import.meta.dir, "..", "..");
 const NOW = Math.floor(Date.now() / 1000);
@@ -41,7 +41,7 @@ function setup() {
 const labels = (m: any) => m.consumers.map((c: any) => c.label);
 const sections = (root: HTMLElement) => [...root.querySelectorAll("#machine .mhost-line b")].map((e) => e.textContent);
 
-test("no side host: no sides or worst, no section headings, a pending host changes nothing", async () => {
+test("no side host: no sides or worst, one line for main, a pending host changes nothing", async () => {
   const f = setup();
   f.sample("mainbox", 5);
   const before = f.board().machine;
@@ -56,7 +56,7 @@ test("no side host: no sides or worst, no section headings, a pending host chang
   try {
     expect(r.errors).toEqual([]);
     expect(r.root.querySelector("#machine")).not.toBeNull();
-    expect(r.root.querySelectorAll("#machine .mhost, #machine .mhost-line").length).toBe(0);
+    expect(sections(r.root)).toEqual(["main"]);
     expect(r.root.querySelectorAll(".mhost-name").length).toBe(0);
     expect(r.root.querySelectorAll("#machine .mtop").length).toBe(1);
   } finally {
@@ -96,7 +96,7 @@ test("side hosts: main first then by name, each from its own rows, newer side ro
     expect(sections(r.root)).toEqual(["main", "alpha", "zed"]);
     expect(r.root.querySelectorAll("#machine .mtop").length).toBe(3);
     expect(r.root.querySelectorAll("#machine .ucard").length).toBe(3);
-    const alpha = r.root.querySelector("#machine .mhost")!;
+    const alpha = r.root.querySelectorAll("#machine .mhost")[1];
     expect(alpha.querySelector(".mhost-line")!.textContent).toContain("load 0.3× cores");
     expect(alpha.querySelector(".mhost-line")!.textContent).toContain("mem 25%");
     expect(alpha.querySelector(".mtop")!.textContent).toContain("left over · alpha");
@@ -128,8 +128,11 @@ test("the tile and summary name the worst host; a stale side host shows its age 
     const t = name.closest(".tile")!.textContent!;
     expect(t).toContain("Machine");
     expect(t).toContain("1.6×");
-    expect(r.root.querySelector("#machine > summary")!.textContent).toContain("alpha · load 1.6× cores");
-    const hosts = [...r.root.querySelectorAll("#machine .mhost")];
+    const head = () => r.root.querySelector("#machine > summary")!.textContent!;
+    expect(head()).not.toContain("load");                  // open: each number is in its host's line only
+    (r.root.querySelector("#machine > summary") as HTMLElement).click();
+    await until(() => head().includes("alpha · load 1.6× cores"));
+    const hosts = [...r.root.querySelectorAll("#machine .mhost")].slice(1);
     expect(hosts.map((h) => h.querySelector("b")!.textContent)).toEqual(["alpha", "beta", "newbie"]);
     expect(hosts[1].textContent).toBe("beta no fresh sample: last one 10m ago");
     expect(hosts[2].textContent).toBe("newbie no sample yet");
@@ -154,4 +157,67 @@ test("each section is levelled by its own host's lines, never main's (U25's per-
   m = f.board().machine;
   expect([m.load.level, m.sides[0].load.level]).toEqual(["crit", "warn"]);
   expect(m.worst).toMatchObject({ host: "main", level: "crit" });
+});
+
+// What a person reads: the text outside closed <details> (their summary stays).
+const visible = (el: Element): string => [...el.childNodes].map((n: any) => n.nodeType === 3 ? n.textContent
+  : n.tagName === "DETAILS" && !n.open ? visible(n.querySelector(":scope > summary")!) : visible(n)).join("");
+const folds = (root: HTMLElement) => [...root.querySelectorAll("#machine details.mfold")] as any[];
+
+test("one host: one line with load, memory, swap and disk, closed, and no number twice", async () => {
+  const f = setup();
+  f.sample("mainbox", 12);
+  f.s.db.query(`UPDATE observed_machine SET disks = '[{"path":"/srv","total_kb":1000000,"free_kb":70000}]'`).run();
+  const r = await mount(f.board(), false);
+  try {
+    expect(r.errors).toEqual([]);
+    expect(sections(r.root)).toEqual(["main"]);
+    expect(folds(r.root).map((d) => d.open)).toEqual([false]);
+    const line = r.root.querySelector("#machine .mhost-line")!;
+    expect(line.textContent).toContain("load 1.2× cores · mem 25% · no swap · disk 7% free");
+    expect(line.querySelector(".warn")!.textContent).toBe("load 1.2× cores");
+    const text = visible(r.root.querySelector("#machine")!).replace(/data as of [\d:]+/, "");
+    for (const n of ["1.2×", "25%", "7% free"]) expect(text.split(n).length - 1).toBe(1);
+  } finally {
+    await r.window.happyDOM.close();
+  }
+});
+
+test("two hosts: opening one leaves the other closed, the choice survives a reload, and the card stays outside", async () => {
+  const f = setup();
+  f.sample("mainbox", 5); f.host("alpha"); f.sample("alpha", 3);
+  const first = await mount(f.board(), false);
+  let kept: string | null = null;
+  try {
+    expect(sections(first.root)).toEqual(["main", "alpha"]);
+    const cards = [...first.root.querySelectorAll("#machine .ucard")];
+    expect(cards.length).toBe(2);
+    expect(cards.filter((c) => c.closest("details.mfold"))).toEqual([]);
+    (folds(first.root)[1].querySelector("summary") as HTMLElement).click();
+    await until(() => first.window.localStorage.getItem("b:machine-host:alpha") === "true");
+    expect(folds(first.root).map((d) => d.open)).toEqual([false, true]);
+    kept = first.window.localStorage.getItem("b:machine-host:alpha");
+  } finally {
+    await first.window.happyDOM.close();
+  }
+  const again = await mount(f.board(), false, {}, (w) => w.localStorage.setItem("b:machine-host:alpha", kept!));
+  try {
+    expect(again.errors).toEqual([]);
+    expect(folds(again.root).map((d) => d.open)).toEqual([false, true]);
+  } finally {
+    await again.window.happyDOM.close();
+  }
+});
+
+test("stale numbers keep their age in amber; a pressure warning shows in the folded line", async () => {
+  const f = setup();
+  f.sample("mainbox", 5, { at: NOW - 600 });
+  f.s.db.query("UPDATE observed_machine SET psi_mem_some = 90").run();
+  const r = await mount(f.board());
+  try {
+    expect((r.root.querySelector("#machine > summary .asof") as HTMLElement).style.color).toBe("var(--amber)");
+    expect(r.root.querySelector("#machine .mhost-line")!.textContent).toContain("pressure mem 90");
+  } finally {
+    await r.window.happyDOM.close();
+  }
 });

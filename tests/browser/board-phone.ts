@@ -374,6 +374,23 @@ const diskAlert = async (p: any) => {
   await p.reload();
   return p.waitForSelector(".qnote .al-lead", { timeout: 5000 }).then(() => true, () => false);
 };
+// The Machine section with a main and a side host: two lines and no boxes; opened, the main host shows its tiles and top list.
+const machineView = (opened: boolean): Open => async (p) => {
+  await p.route("**/board.json*", async (r: any) => {
+    const res = await r.fetch(), j = await res.json(), lv = (v: any) => ({ ...v, level: "warn" });
+    const host = { cores: 8, stale: false, load: { load1: 12, load5: 11, load15: 9, pct: 100, x: 1.5, level: "warn" }, mem: { pct: 62, total_kb: 64e6, avail_kb: 24e6, level: "ok" },
+      swap: { pct: 71, total_kb: 8e6, level: "warn" }, disk: lv({ free_pct: 8, used_pct: 92, path: "/srv/a-long-folder-name/worktrees", total_kb: 900e6 }) };
+    j.machine = { ...host, host: "box", level: "warn", consumers: [{ project: "p", label: "a-long-squad-name-builder-a-long-unit-name", ram_kb: 3e6, rss_kb: 3e6, cpu_pct: 40, procs: 9 }],
+      sides: [{ ...host, host: "build-box-with-a-long-name" }] };
+    await r.fulfill({ response: res, json: j });
+  });
+  await p.reload({ waitUntil: "networkidle" }); await p.waitForTimeout(1200);
+  if ((await p.locator("#machine .mhost-line").count()) !== 2 || (await p.locator("#machine .mach-tiles:visible").count())) return false;
+  if (opened && !(await click(p, "#machine summary.mhost-line"))) return false;
+  await p.locator("#machine").scrollIntoViewIfNeeded(); await p.waitForTimeout(300);
+  return (await p.locator("#machine .mach-tiles:visible").count()) === (opened ? 1 : 0);
+};
+
 const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; chat?: string; paste?: boolean; open: Open }[] = [
   { name: "question", strict: true, open: (p) => click(p, ".qrow, .qnote") },
   { name: "chat", strict: true, open: async (p) => (await click(p, ".qrow, .qnote")) && (await click(p, ".modal .chat-btn")) },
@@ -694,6 +711,8 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   // == flow ==
 
   // == machine ==
+  { name: "machine", strict: true, open: machineView(false) },
+  { name: "machine-open", strict: true, open: machineView(true) },
 
   // == chat rows ==
 
