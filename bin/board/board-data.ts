@@ -1433,8 +1433,6 @@ function stripMerge(accts: any[]) {
 function stripRows(accts: any[]) {
   for (const a of accts) {
     a.strip = !a.merged_into && (!a.disabled || a.users_count + a.users_other > 0);
-  }
-  for (const a of accts) {
     delete a.login_id; delete a.seq; // the page gets the first 8 characters only (login_short)
   }
 }

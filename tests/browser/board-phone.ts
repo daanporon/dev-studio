@@ -653,7 +653,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
     await p.waitForTimeout(300);
     const bad = await p.evaluate(() => {
       const bad: string[] = [], texts = [...document.querySelectorAll("#settings .acct-side button, #settings .acct-side .lu")].map((e) => e.textContent!.trim());
-      const want = ["Log in on side-mac", "Log in on side-mini", "side-mini is offline", "Log in on…", "side-mac", "side-mini · offline"];
+      const want = ["Log in on side-mac", "Log in on side-mini", "side-mini is offline", "Log in on…", "side-mac", "side-mini · offline", "side-mini is offline"];
       if (texts.join("|") !== want.join("|")) bad.push("shows " + texts.join("|"));
       for (const e of document.querySelectorAll("#settings .acct-side button")) {
         const b = e.getBoundingClientRect(), row = e.closest(".trow")!.getBoundingClientRect();

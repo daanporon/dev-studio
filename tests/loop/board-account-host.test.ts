@@ -253,6 +253,7 @@ test("the row's button: one host by name, offline as text, several as a list, an
 
     const many = row("lacks").querySelector(".acct-side-login");
     expect(many.textContent).toBe("Log in on…");
+    expect(row("lacks").querySelector(".acct-side .lu").textContent).toBe("side-b is offline");
     expect(row("lacks").querySelector(".acct-side-host")).toBeNull();
     await click(many);
     const items = [...row("lacks").querySelectorAll(".acct-side-host")] as any[];
@@ -262,8 +263,6 @@ test("the row's button: one host by name, offline as text, several as a list, an
     expect(r.errors).toEqual([]);
   } finally { await w.happyDOM.close(); }
 
-  // One online host to offer: the button names it; an open login reads logging in…, a done one waits for the scan.
-  s.db.run("DELETE FROM hosts WHERE name = 'side-b'");
   const id = Number(s.requestAny("account-add", { agent: "claude", name: "lacks-1", project: "fx", account: "lacks", host: "side-a" }, { project: "fx", by: "board" }).row.id);
   const render = async () => {
     const nb = buildBoard("fx", "", root) as any;
@@ -277,6 +276,9 @@ test("the row's button: one host by name, offline as text, several as a list, an
     await m.window.happyDOM.close();
     return out;
   };
+  // Several hosts: the closed button says a login is open. Then one online host, named by the button itself.
+  expect(await render()).toMatchObject({ text: "logging in…", disabled: false });
+  s.db.run("DELETE FROM hosts WHERE name = 'side-b'");
   expect(await render()).toMatchObject({ text: "logging in…", disabled: false, block: expect.stringContaining("lacks") });
   s.db.run("UPDATE requests SET done_at = ?, result = ? WHERE id = ?", [T, JSON.stringify({ ok: true, state: "done" }), id]);
   expect(await render()).toMatchObject({ text: "logged in, updating…", disabled: true });

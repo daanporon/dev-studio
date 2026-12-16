@@ -3287,7 +3287,8 @@ function SideLogin({ a, adds, project, toast }) {
     const h = hosts[0];
     return html`<span class="acct-side" ref=${root}><button class="abtn acct-side-login" disabled=${busy || off(h)} onClick=${() => go(h)}>${words(h, "Log in on " + h.name)}</button>${!h.online && !openOn(h) && html`<span class="lu">${h.name} is offline</span>`}</span>`;
   }
-  return html`<span class="acct-side" ref=${root}><button class="abtn acct-side-login" aria-expanded=${list} disabled=${busy} onClick=${() => setList(!list)}>Log in on…</button>${list && hosts.map((h) => html`<button key=${h.name} class="abtn acct-side-host" data-host=${h.name} disabled=${busy || off(h)} onClick=${() => go(h)}>${h.name}${words(h, h.online ? "" : "offline") && " · " + words(h, h.online ? "" : "offline")}</button>`)}</span>`;
+  const top = hosts.some(openOn) ? "logging in…" : hosts.some(updating) ? "logged in, updating…" : "Log in on…";
+  return html`<span class="acct-side" ref=${root}><button class="abtn acct-side-login" aria-expanded=${list} disabled=${busy || hosts.every(off)} onClick=${() => setList(!list)}>${top}</button>${list && hosts.map((h) => html`<button key=${h.name} class="abtn acct-side-host" data-host=${h.name} disabled=${busy || off(h)} onClick=${() => go(h)}>${[h.name, words(h, h.online ? "" : "offline")].filter(Boolean).join(" · ")}</button>`)}${hosts.filter((h) => !h.online && !openOn(h)).map((h) => html`<span key=${"off:" + h.name} class="lu">${h.name} is offline</span>`)}</span>`;
 }
 // The provider reported its limits and none is a 5-hour window.
 const noSessionLimit = (a) => !!(a.limits && a.limits.state === "reported" && Array.isArray(a.limits.limits) && !a.limits.limits.some((l) => l.window === "session"));
