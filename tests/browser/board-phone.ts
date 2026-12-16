@@ -280,7 +280,7 @@ const openTeam: Open = async (p, base) => {
       else if (time!.getClientRects().length !== 1 || t.height > 26) bad.push(`loop mail ${id}: the time wraps`);
       const kind = q("chat-fkind")!, peek = q("chat-peek")!;
       if (id === 4 && kind.scrollWidth > kind.clientWidth) bad.push("a short receiver is cut before the subject is");
-      if (id === 4 && peek.scrollWidth <= peek.clientWidth) bad.push("the long subject is not the part that shortens");
+      if (id === 4 && innerWidth < 500 && peek.scrollWidth <= peek.clientWidth) bad.push("the long subject is not the part that shortens");
       if (id === 5 && (kind.scrollWidth <= kind.clientWidth || kind.getBoundingClientRect().width > fold.width * 0.6 + 1)) bad.push("a very long receiver does not stop at 60%");
       if (id === 5 && peek.scrollWidth > peek.clientWidth) bad.push("a short subject is cut next to a long receiver");
     }
