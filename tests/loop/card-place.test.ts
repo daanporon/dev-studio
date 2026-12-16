@@ -22,6 +22,8 @@ describe("cardPlace", () => {
     ["brief waits on the operator", { id: "brief-2026-11-16", title: "New morning brief" }],
     ["finished squad waits on Close squad", { kind: "poke_unanswered", reason: "all-done", id: "x", title: "Wrap-up stalled: Lead did not answer" }],
     ["a kept card with no since", { kind: "agent_broken", id: "x", title: "t" }],
+    ["Unit spending a lot", { kind: "runaway_unit", id: "x", title: "Unit spending a lot" }],
+    ["Builder paused for spend", { kind: "runaway_pause", id: "x", title: "Builder paused for spend" }],
   ])("needs: %s", (_n, a) => expect(cardPlace(a, NOW)).toBe("needs"));
 
   test.each([
@@ -29,7 +31,6 @@ describe("cardPlace", () => {
     ["Poke unanswered, other reason", { kind: "poke_unanswered", reason: "compact", id: "x", title: "sq · lead: Poke unanswered" }],
     ["Poke unanswered, no reason", { kind: "poke_unanswered", id: "x", title: "sq · lead: Poke unanswered" }],
     ["Merge card from a rate limit", { kind: "merge_card", id: "x", title: "Auto-merge not armed", text: "GraphQL: API rate limit already exceeded" }],
-    ["Unit spending a lot", { kind: "runaway_unit", id: "x", title: "Unit spending a lot" }],
     ["Host tidy", { kind: "host_tidy", id: "loop-cleanup_p-1", title: "Host tidy: p" }],
     ["Loop stalled", { id: "loop-stall-1", title: "Loop stalled" }],
   ])("note: %s", (_n, a) => expect(cardPlace(a, NOW)).toBe("note"));
