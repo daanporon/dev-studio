@@ -42,6 +42,7 @@ import { compareSquads } from "./squad-order.ts";
 import { archiveDebriefStep, type Step } from "../loop/squad/archive-debrief.ts";
 import { removeWaitS } from "../loop/squad/close-drift.ts";
 import { redact, redactDeep } from "../loop/chat/redact.ts";
+import { alertView } from "./alert-view.ts";
 import { shownDraft } from "../loop/squad/member-ready.ts";
 import { isHidden } from "../loop/chat/permission.ts";
 import { planUnitFacts } from "../loop/squad/plan-lines.ts";
@@ -2878,7 +2879,7 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
     // listed squad: blocking first, then approvals, then questions, oldest first; each carries the command to copy.
     needs_you: [...studioAlerts.map((a) => ({
       squad: "_studio", label: a.project, kind: "studio", card_squad: a.squad, repo_slug: a.repo_slug, pr: a.pr, act: a.act, card: a.card, reason: a.reason, debrief: a.debrief ?? null, about: a.squad ? [a.squad, a.unit].filter(Boolean).join(" ") : null, ...(a.card === "host-join" || a.card === "host-update" ? { host: (a as any).host, fingerprint: (a as any).fingerprint, ...(a.card === "host-join" ? { main_fingerprint: (a as any).main_fingerprint } : {}) } : {}), id: a.id, from: a.from, text: a.text, title: a.title, titled: true, chat_wt: a.chat_wt, chat_label: a.chat_label,
-      choices: a.choices, when: a.when, acts_on_answer: a.acts_on_answer, suggestion: a.suggestion, why: a.why, options: a.options, age_min: a.age_min, command: null,
+      choices: a.choices, when: a.when, acts_on_answer: a.acts_on_answer, suggestion: a.suggestion, why: a.why, options: a.options, age_min: a.age_min, command: null, alert: alertView(a.text, a.title),
     })), ...[...active.flatMap((s) =>
       s.questions.map((q: any) => ({
         squad: s.topic, label: s.label, kind: q.blocking ? "blocking" : "question", id: q.id, since: q.since ?? null, from: q.asker, chat_wt: q.chat_wt ?? null, chat_label: q.chat_label ?? null,
