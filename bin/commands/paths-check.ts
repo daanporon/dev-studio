@@ -70,8 +70,8 @@ export function scan(roots: string[], workspaces: string, home: string): { file:
   return hits;
 }
 
-// U208: open requests in loop.db whose argv[0] is an old top-level path. The loop runs a moved
-// script from its folder (replay.ts), so these are a count, not a failure.
+// U208: open requests in loop.db whose argv[0] is an old top-level path. The loop runs its own script
+// for a request's kind and never argv[0] (replay.ts, approval-gate U2), so these are a count, not a failure.
 export function openRequestsOnOldPaths(roots: string[], root = stateRoot()): number {
   if (!existsSync(join(root, "loop.db"))) return 0;
   const re = oldPathPattern(roots);
@@ -94,6 +94,6 @@ export async function run(args: string[]): Promise<number> {
   for (const h of hits) console.log(`${h.file}: ${h.path}`);
   if (hits.length) console.error(`paths-check: ${hits.length} old bin/ path(s) still named`);
   const open = openRequestsOnOldPaths(roots);
-  if (open) console.error(`paths-check: ${open} open request(s) in loop.db name an old top-level bin/ path (the loop runs them from their folder)`);
+  if (open) console.error(`paths-check: ${open} open request(s) in loop.db name an old top-level bin/ path (the loop runs its own script for each)`);
   return hits.length ? 1 : 0;
 }
