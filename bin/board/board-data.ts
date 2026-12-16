@@ -87,6 +87,7 @@ import { SIDE_DEFAULTS } from "../loop/settings/host-settings.ts";
 import { hostLink } from "../loop/squad/host-reach.ts";
 import { stuckHosts } from "../loop/squad/side-update.ts";
 import { onSide } from "../loop/squad/backend.ts";
+import { liveRefusal } from "../loop/chat/live.ts";
 import { linkWish } from "../loop/fulfil/link.ts";
 import { tailnetIp } from "../loop/io/tailnet.ts";
 import { codeRev } from "../link/client.ts";
@@ -4211,8 +4212,8 @@ export function chatJson(o: { project: string; topic: string; wt: string }, root
       agent: (c?.agent as string | null) ?? (m.agent as string | null) ?? null, source: (c?.source as string | null) ?? null,
       turns, file_bytes, updated_at: c?.updated_at == null ? null : Number(c.updated_at),
       working: w?.gone_at == null && w?.state === "working",
-      // Add to turn (message-delivery-status-mismatch U2): the member can take a live chat, a Claude agent on Orca (not the Studio, not a side host).
-      live_ok: o.topic !== "_studio" && String(m.agent ?? c?.agent ?? "claude") === "claude" && squadBackend(db, o.project, o.topic).backend === "orca" && ["", "local"].includes(String(m.host ?? "local")), sends, questions: chatQuestions(db, o.project, o.topic, o.wt),
+      // Add to turn (message-delivery-status-mismatch U2): the member can take a live chat, by the loop's own rule.
+      live_ok: liveRefusal(o.topic, m.agent ?? c?.agent, m.host) == null, sends, questions: chatQuestions(db, o.project, o.topic, o.wt),
       screen: t && t.tail != null ? { tail: String(t.tail), ...((x) => ({ menu: x.count, prompt: x.prompt, options: x.options }))(menuText(String(t.tail))), at: tailAt, age_s: tailAt == null ? null : Math.max(0, now - tailAt) } : null,
     };
   }, root);
