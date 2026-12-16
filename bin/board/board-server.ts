@@ -126,6 +126,7 @@
 //                 (project NULL, by board) when `confirm` is the label (409: it is not, a removal is already
 //                 open, or something blocks it). A board of one project takes only its own, a topic board none (403)
 // Everything else is 404, so no state file is ever reachable.
+import { crashCapped } from "../loop/squad/member-state.ts";
 import { openMove, unmovable } from "../loop/squad/move.ts";
 import { seatMemberIds } from "../loop/capacity/place.ts";
 import { setDrain } from "../link/host-keys.ts";
@@ -375,7 +376,11 @@ async function restart(req: Request) {
     if (!m || !canRestartRole(m.role) || (role != null && role !== m.role)) no(409, "this member cannot be restarted here");
     if (paused(s, m as { project: string })) no(409, "this member is paused or resuming; use Resume before restarting");
     // U153: the Restart button writes restart_at (mode now, by the board); a pending one reads back.
-    if (Number(m.restart_at ?? 0) > Number(m.placed_at ?? 0)) no(409, "already requested — waiting for the loop");
+    // A start the loop gave up on, or a crash-capped member, is retried only by a new start wish: restart_at alone
+    // does nothing there, and one left over from the failed try would refuse every later press.
+    const stuck = m.want === "running" && (String(m.want_result ?? "").startsWith("failed") || crashCapped(s, m));
+    if (!stuck && Number(m.restart_at ?? 0) > Number(m.placed_at ?? 0)) no(409, "already requested — waiting for the loop");
+    if (stuck) s.want("member", String(m.id), "running", { by: "board", why: "board restart", rearm: true });
     const w = s.wishOnce(String(m.id), "restart", { by: "board", mode: "now", why: "board restart" });
     return { id: w.row.id } as Row;
   });

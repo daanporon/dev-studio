@@ -17,8 +17,9 @@ afterEach(() => {
   for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true });
 });
 
-type Case = { squad?: string; want?: string; result?: string; unit?: Record<string, unknown>; worker?: Record<string, unknown> | null; host?: Record<string, unknown>; unplaced?: boolean };
-function broken(c: Case): boolean {
+type Case = { pick?: string; member?: Record<string, unknown>; crashes?: number; squad?: string; want?: string; result?: string; unit?: Record<string, unknown>; worker?: Record<string, unknown> | null; host?: Record<string, unknown>; unplaced?: boolean };
+const broken = (c: Case): boolean => member(c)?.broken === true;
+function member(c: Case): any {
   for (const k of Object.keys(process.env)) if (/^(DS_|ORCA_)/.test(k)) delete process.env[k];
   const root = mkdtempSync(join(tmpdir(), "agent-broken-")); roots.push(root);
   const conv = mkdtempSync(join(tmpdir(), "agent-broken-conv-")); roots.push(conv);
@@ -33,15 +34,18 @@ function broken(c: Case): boolean {
   const doc = { topic: "one", members: [{ role: "builder", suffix: "u1", wt }], units: [unit], waiting_on_you: [] };
   s.upsert("squads", { project: "p", topic: "one" }, { status: c.squad ?? "running", doc, observed_at: NOW, updated_at: NOW });
   s.upsert("members", { id: 1 }, { project: "p", squad: "one", role: "builder", suffix: "u1", wt, ...(c.host ? { host: "side-1" } : {}), want: c.want ?? "running", want_result: c.result ?? null, doc: { role: "builder", suffix: "u1" }, status: "running", observed_at: NOW, updated_at: NOW });
+  if (c.member) s.upsert("members", { id: 1 }, c.member);
+  if (c.pick) s.db.run("INSERT INTO picks (project, member, role, reason, wait_until, picked_at) VALUES ('p', 1, 'builder', ?, ?, ?)", [c.pick, NOW, NOW]);
+  if (c.crashes) s.upsert("episodes", { project: "p", subject: "one.builder-u1", kind: "crash" }, { squad: "one", count: c.crashes, started_at: NOW - 60, source: "loop", observed_at: NOW });
   s.upsert("units", { project: "p", squad: "one", slug: "u1" }, { status: String(unit.status), hold: c.unit?.hold ? 1 : 0, builder_wt: wt, doc: unit, tier: "standard", ord: 1, observed_at: NOW, updated_at: NOW });
   const worker = c.worker === undefined ? { state: "idle", gone_at: NOW - 30 } : c.worker;
   if (worker && wt) s.upsert("observed_workers", { project: "p", wt }, { observed_at: NOW, ...worker });
   const b = buildBoard("p", "", root) as any;
   const squad = b.squads.find((q: any) => q.topic === "one");
-  if (!squad) return false;   // a closed squad is not on the board at all
+  if (!squad) return null;   // a closed squad is not on the board at all
   const m = squad.members.find((m: any) => m.role === "builder");
   if (!m) throw new Error("no builder on the board: " + JSON.stringify(squad.members));
-  return m.broken === true;
+  return m;
 }
 
 for (const [name, c] of [
@@ -66,3 +70,22 @@ for (const [name, c] of [
   ["state unknown", { worker: null }],
   ["side host out of reach", { host: { unreachable_since: NOW - 120 } }],
 ] as [string, Case][]) test(`not broken: ${name}`, () => expect(broken(c)).toBe(false));
+
+// The chat's robot line: what the loop does about the agent that is gone.
+for (const [name, c, down] of [
+  ["gone, the loop starts it again", {}, { kind: "retry" }],
+  ["gone, a restart is pending", { member: { placed_at: NOW - 600, restart_at: NOW - 5 } }, { kind: "starting" }],
+  ["gone, the board asked for a start", { member: { placed_at: NOW - 600, want_at: NOW - 5, want_by: "board" } }, { kind: "starting" }],
+  ["gone, waiting for a seat", { pick: "WAIT slot: 4 of 4 Builders" }, { kind: "slot" }],
+  ["gone, waiting on the host brake", { pick: "WAIT host: load is high" }, { kind: "slot" }],
+  ["the loop gave up", { result: "failed: no such account\nmore" }, { kind: "failed", why: "no such account" }],
+  ["gave up with a restart still pending", { result: "failed: no such account", member: { placed_at: NOW - 600, restart_at: NOW - 5 } }, { kind: "failed", why: "no such account" }],
+  ["crash-capped", { crashes: 3 }, { kind: "failed", why: "it stopped three times in a row right after starting" }],
+  ["side host out of reach", { host: { unreachable_since: NOW - 120 } }, { kind: "host", why: "side-1" }],
+  ["working", { worker: { state: "working" } }, undefined],
+  ["finished", { want: "gone" }, undefined],
+  ["held", { unit: { hold: true } }, undefined],
+  ["suspended", { squad: "suspended" }, undefined],
+  ["out of reach but suspended", { squad: "suspended", host: { unreachable_since: NOW - 120 } }, undefined],
+  ["state unknown", { worker: null }, undefined],
+] as [string, Case, unknown][]) test(`down: ${name}`, () => expect(member(c)?.down).toEqual(down as any));

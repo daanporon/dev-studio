@@ -150,7 +150,7 @@ function loopStopped(store: Store, m: Row, since: number): boolean {
     AND json_extract(payload, '$.id') = ? LIMIT 1`).get(String(m.project), since, Number(m.id));
 }
 
-function rebroke(store: Store, m: Row, now: number): boolean {
+export function rebroke(store: Store, m: Row, now: number): boolean {
   if (STANDING.has(String(m.role))) return false;
   const r = store.get("episodes", { project: m.project, subject: `member:${m.id}`, kind: "restarted" });
   const at = Number(r?.started_at ?? 0);

@@ -1304,6 +1304,13 @@ eq "restart: a closed squad is refused" "$(br "{\"project\":\"$LBL\",\"topic\":\
 has "restart: a closed squad says why" "$(cat "$TMP/post.out")" "this squad is closed"
 eq "restart: a done squad's member is accepted" "$(br "{\"project\":\"$LBL\",\"topic\":\"board-builders-done\",\"wt\":\"wtBp\"}")" "202"
 eq "restart: a done squad writes the restart wish" "$(dbq "SELECT restart_by AS v FROM members WHERE wt='wtBp' AND squad='board-builders-done' ORDER BY id DESC LIMIT 1" | jq -r '.[0].v')" "board"
+# A start the loop gave up on: restart_at alone does nothing there, so the press re-arms the start wish, even with an
+# earlier press's restart_at still newer than the last placing.
+DS_STATE_ROOT="$DBR" bun -e 'import {open} from "'"$ROOT"'/bin/loop/core/store.ts"; const s=open(); s.db.run("UPDATE members SET want=\x27running\x27, want_result=\x27failed: no such account\x27, placed_at=1, restart_at=2 WHERE wt=\x27wtBp\x27 AND squad=\x27board-builders\x27"); s.close();'
+eq "restart: a member whose start failed is accepted" "$(br "{\"project\":\"$LBL\",\"topic\":\"board-builders\",\"wt\":\"wtBp\"}")" "202"
+eq "restart: a failed start gets a new start wish" "$(dbq "SELECT want || '/' || want_by || '/' || COALESCE(want_result, 'open') AS v FROM members WHERE wt='wtBp' AND squad='board-builders' ORDER BY id DESC LIMIT 1" | jq -r '.[0].v')" "running/board/open"
+eq "restart: the press after it is refused while pending" "$(br "{\"project\":\"$LBL\",\"topic\":\"board-builders\",\"wt\":\"wtBp\"}")" "409"
+DS_STATE_ROOT="$DBR" bun -e 'import {open} from "'"$ROOT"'/bin/loop/core/store.ts"; const s=open(); s.db.run("UPDATE members SET restart_at=NULL, placed_at=NULL"); s.close();'
 # This route test leaves the actual restart to the fulfiller tests.
 
 # Reload of one member: the wish only, refused where Restart is.
