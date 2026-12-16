@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { importConfig } from "../../bin/loop/db/import-config.ts";
 import { open } from "../../bin/loop/core/store.ts";
-import { buildBoard } from "../../bin/board/board-data.ts";
+import { buildBoard, chatJson, chatMember } from "../../bin/board/board-data.ts";
 import { mount, until } from "./board-mount";
 
 const REPO = join(import.meta.dir, "..", "..");
@@ -52,6 +52,17 @@ test("a Studio whose member is gone, with no worker row, keeps its entry and rea
   expect((buildBoard("p", "", f.root) as any).studio).toMatchObject([{ label: "p", state: "running" }]);
   f.project("lost", false);
   expect((buildBoard("lost", "", f.root) as any).studio).toMatchObject([{ label: "lost", state: "no-folder" }]);
+});
+
+test("a down Studio's chat can be read, and no message can be addressed to it", () => {
+  const f = setup();
+  const wt = f.project("p");
+  process.env.DS_STATE_ROOT = f.root;
+  expect((chatJson({ project: "p", topic: "_studio", wt }, f.root) as any).missing).toBeUndefined();
+  expect(chatMember(f.s, "p", "_studio", wt)).toBeNull();
+  expect((buildBoard("p", "", f.root) as any).studio).toMatchObject([{ wt, off: true }]);
+  f.running("p", wt);
+  expect(chatMember(f.s, "p", "_studio", wt)).toMatchObject({ role: "studio" });
 });
 
 test("a stored Doctor studio line carries its project and that Studio's state now, for any project on the host", () => {

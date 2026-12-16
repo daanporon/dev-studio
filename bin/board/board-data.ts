@@ -727,8 +727,7 @@ function exposedSummary(list: { state: string }[]) {
   return { open: n("open"), down: n("down"), host_only: n("host-only"), checking: n("checking") };
 }
 // Each project's Studio worktree (U261): the adopted `_studio` member's, else the project's studio_wt
-// while the loop sees a worker there, else the `ds-<label>-studio` worker the loop has seen, else the
-// project's studio_wt: a Studio that is down keeps its entry (and its chat), so the board can start it.
+// while the loop sees a worker there, else the `ds-<label>-studio` worker the loop has seen. A message only goes to one of these.
 const studioWts = (db: Db): Map<string, string> => db.memo("studio_wts", () => {
   const out = new Map<string, string>();
   const put = (rows: Row[]) => { for (const r of rows) if (r.wt && !out.has(String(r.project))) out.set(String(r.project), String(r.wt)); };
@@ -736,9 +735,12 @@ const studioWts = (db: Db): Map<string, string> => db.memo("studio_wts", () => {
   put(db.all(`SELECT p.label AS project, p.studio_wt AS wt FROM projects p WHERE p.studio_wt IS NOT NULL
     AND EXISTS (SELECT 1 FROM observed_workers w WHERE w.project = p.label AND w.wt = p.studio_wt AND w.gone_at IS NULL)`));
   put(db.all("SELECT project, wt FROM observed_workers WHERE name = 'ds-' || project || '-studio' AND gone_at IS NULL ORDER BY rowid DESC"));
-  put(db.all("SELECT label AS project, studio_wt AS wt FROM projects WHERE COALESCE(studio_wt, '') != ''"));
   return out;
 });
+// The worktree the board shows a project's Studio in: a Studio that is down keeps its entry and its readable chat
+// (so the board can start it), but is no member a message can go to.
+const studioShownWt = (db: Db, label: string): string | undefined =>
+  studioWts(db).get(label) ?? (String(db.one("SELECT studio_wt AS wt FROM projects WHERE label = ?", label)?.wt ?? "") || undefined);
 // The project's agents stuck on a usage limit (observed_limited, from the sweep's limited.json), or
 // [] when that file is older than 10 min — a sweep that stopped running proves nothing.
 const limitedFor = (db: Db, label: string): any[] => db.memo(`limited:${label}`, () => readLimitedFor(db, label));
@@ -2048,7 +2050,7 @@ function crewFacts(db: Db, project: string, m: any, accts: any[]) {
 // reads `unread` / `reply_due` (the Crew box's counts for role studio), `working` (mid-turn) and `reply_at`
 // (the newest assistant text turn's time, null when none, gone or a screen tail).
 function studioOf(db: Db, label: string, accts: any[]) {
-  const wt = studioWts(db).get(label);
+  const wt = studioShownWt(db, label);
   if (!wt) return null;
   const m = db.one("SELECT * FROM members WHERE project = ? AND squad = '_studio' AND wt = ? ORDER BY id DESC", label, wt);
   const w = db.one("SELECT * FROM observed_workers WHERE project = ? AND wt = ? AND gone_at IS NULL", label, wt);
@@ -2069,7 +2071,7 @@ function studioOf(db: Db, label: string, accts: any[]) {
       }
     }
   } catch { /* loop.db before migration 0044, or unreadable turns: no reply time */ }
-  return { label, wt, handle, adopted: !!handle, ...studioLive(db.s, label), unread: mc?.unread ?? 0, reply_due: mc?.reply_due ?? 0,
+  return { label, wt, handle, adopted: !!handle, ...studioLive(db.s, label), ...(studioWts(db).has(label) ? {} : { off: true }), unread: mc?.unread ?? 0, reply_due: mc?.reply_due ?? 0,
     working: w?.state === "working", reply_at: Number.isFinite(replyAt as number) ? replyAt : null, agent, walk: (w?.walk as string | null) ?? null, model_label: f.model_label,
     account: f.account_real ?? f.account_cfg, account_label: f.account_real_label ?? f.account_cfg_label, ctx, ctx_level: ctxLevel(db, ctx, label) };
 }
@@ -3980,7 +3982,7 @@ function msgView(r: Row) {
 export function messagesJson(o: { project: string; topic: string; wt?: string; open?: boolean }, root = stateRoot()) {
   return withDb((db) => {
     let who: Row | null = null;
-    if (o.wt) { who = chatMember(db, o.project, o.topic, o.wt); if (!who) return { missing: true as const }; }
+    if (o.wt) { who = chatMember(db, o.project, o.topic, o.wt, true); if (!who) return { missing: true as const }; }
     const scope = who ? " AND m.to_role = ? AND m.to_suffix = ?" : "", args = who ? [String(who.role ?? ""), String(who.suffix ?? "")] : [];
     const state = `CASE WHEN ${HELD} THEN 'held' WHEN ${UNREAD} THEN 'unread' WHEN ${WAITING} THEN 'waiting' WHEN ${ENDED} THEN 'ended' WHEN m.needs_reply = 1 AND ${ANSWERED} THEN 'answered' END`;
     let rows: Row[] = [], c: Row = {};
@@ -4010,9 +4012,10 @@ function safeCount(fn: () => number): number { try { return fn(); } catch { retu
 
 // The chat panel's member (crew-terminal-access U3): a live member of the squad, or for squad `_studio`
 // the project's Studio worktree. null when there is none (the routes answer 404).
-export function chatMember(store: Store | Db, project: string, topic: string, wt: string): Row | null {
+// `read`: the caller only reads the chat, so a Studio that is down counts.
+export function chatMember(store: Store | Db, project: string, topic: string, wt: string, read = false): Row | null {
   const db = store instanceof Db ? store : new Db(store);
-  if (topic === "_studio") return studioWts(db).get(project) === wt ? { project, squad: topic, wt, role: "studio" } : null;
+  if (topic === "_studio") return (read ? studioShownWt(db, project) : studioWts(db).get(project)) === wt ? { project, squad: topic, wt, role: "studio" } : null;
   return db.one(`SELECT * FROM members WHERE project = ? AND squad = ? AND wt = ? AND COALESCE(want, '') != 'gone'
     AND COALESCE(status, '') != 'gone' ORDER BY id DESC`, project, topic, wt) ?? null;
 }
@@ -4177,7 +4180,7 @@ function chatQuestions(db: Db, project: string, topic: string, wt: string) {
 // {missing: true}: no such live member.
 export function chatJson(o: { project: string; topic: string; wt: string }, root = stateRoot()) {
   return withDb((db) => {
-    const m = chatMember(db, o.project, o.topic, o.wt);
+    const m = chatMember(db, o.project, o.topic, o.wt, true);
     if (!m) return { missing: true as const };
     let c: Row | null = null;
     try { c = db.one("SELECT agent, source, turns, updated_at, gone_at FROM observed_chat WHERE project = ? AND wt = ?", o.project, o.wt) ?? null; }

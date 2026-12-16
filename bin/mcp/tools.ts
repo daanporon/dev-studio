@@ -323,7 +323,7 @@ function chatWt(project: string, topic: string, role: string, root: string): str
   if (topic === "_studio") {
     if (role !== "studio") no("squad _studio takes role studio");
     const st = (board(root, project).studio ?? []).find((x: any) => x?.label === project);
-    return (typeof st?.wt === "string" && st.wt) || no(`no Studio running for ${project}`);
+    return (!st?.off && typeof st?.wt === "string" && st.wt) || no(`no Studio running for ${project}`);
   }
   if (role !== "lead" && role !== "thinker") no("role is lead or thinker (studio with squad _studio)");
   return read(root, (s) => {
