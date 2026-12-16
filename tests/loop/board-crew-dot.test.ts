@@ -43,3 +43,30 @@ test("precedence: a limit beats a pause; red never spins", () => {
   expect(d.cls).toBe("bad");
   expect(d.cls).not.toContain("spin");
 });
+
+test("a pausing and a paused member get the same dot and reason on the chat tab as in the crew list", () => {
+  const from = page.indexOf("const chatTabMember"), to = page.indexOf("// The member a chat lands on");
+  const body = page.slice(from, to).replace(/const CHAT_DOT_RANK[^\n]*\n/, "").replace(/const chatSquadWorst[^\n]*\n/, "");
+  const chatTabAria = new Function("crewDot", "chatTabLabel", `${body} return chatTabAria;`)(crewDot, (_s: any, m: any) => m.label) as (s: any, m: any, ms: any[], fresh: boolean) => string;
+  for (const state of ["pausing", "paused"]) {
+    const m = { ...member, label: "builder-u1", wt: "wt-1", pause: { state, reason: "operator" } };
+    const s = { ...squad, members: [m] };
+    const row = crewDot(s, m);
+    expect(row.cls).toBe("warnd");
+    expect(row.why).toBe(`${state === "paused" ? "Paused" : "Pausing"}: operator`);
+    expect(chatTabAria(s, { label: "builder-u1", wt: "wt-1" }, [m], false)).toBe(`builder-u1, ${row.why}`);
+  }
+});
+
+test("a pausing and a paused member give the squad list the same dot and reason as in the crew list", () => {
+  const from = page.indexOf("const CHAT_DOT_RANK"), to = page.indexOf("const chatMemberAria");
+  const worst = new Function("crewDot", `${page.slice(from, to)} return chatSquadWorst;`)(crewDot) as (s: any) => any;
+  for (const state of ["pausing", "paused"]) {
+    const m = { ...member, pause: { state, reason: "operator" } };
+    for (const members of [[m, member], [member, m], [{ ...member, state: "done" }, m]]) {
+      const s = { ...squad, members };
+      expect(crewDot(s, worst(s))).toEqual(crewDot(s, m));
+      expect(crewDot(s, worst(s)).why).toBe(`${pauseLabel(state)}: operator`);
+    }
+  }
+});
