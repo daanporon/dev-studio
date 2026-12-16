@@ -25,7 +25,7 @@ import { HERDR_VERSION, herdrBin, herdrPinnedBin } from "../backend/herdr-bin.ts
 import { herdrPlace, herdrStray, stopHerdr } from "../backend/herdr.ts";
 import { readSideConfig } from "../lib/loop-unit.ts";
 import { compactWindowOf, roleRow, writeRoleFile } from "../lib/lib";
-import { BACKEND_WANTED, MOVE, openSquads, START_WANTED, STUDIO_SQUAD, studioCandidates, studioMember, studioPrompt, wantStudioBackend, wantStudioStart } from "../loop/squad/studio.ts";
+import { BACKEND_WANTED, MOVE, openSquads, START_WANTED, STUDIO_SQUAD, studioCandidates, studioMember, studioPrompt, studioSpec, wantStudioBackend, wantStudioStart } from "../loop/squad/studio.ts";
 import type { LiveTerminal } from "../loop/observers/orca.ts";
 import { parseMember, whoAmI } from "../loop/core/whoami.ts";
 import { BACKEND_NAMES, chooseSquadBackend, isBackend, type BackendName } from "../backend/registry.ts";
@@ -295,7 +295,7 @@ export async function run(argv: string[]): Promise<number> {
     const { createWorktree } = await import("../loop/io/worktrees.ts");
     const s = open();
     try {
-      const { row } = await createWorktree(s, chosen.provider, { repo: repoPath, name: wtName, branch: wtName, base: "HEAD", parent: null, project: label, squad: STUDIO_SQUAD, role: "studio" });
+      const { row } = await createWorktree(s, chosen.provider, studioSpec(s, label, repoPath, wtName));
       studioWt = `local::${row.path}`;
     } catch (e) {
       writeErr(`up: could not make the Studio worktree through ${chosen.provider}: ${(e as Error).message}\n`);
@@ -429,7 +429,7 @@ async function moveProject(o: { label: string; from: string; to: string; provide
     } else {
       const { createWorktree } = await import("../loop/io/worktrees.ts");
       try {
-        const { row } = await createWorktree(s, chosen.provider, { repo: repoPath, name: o.wtName, branch: o.wtName, base: "HEAD", parent: null, project: label, squad: STUDIO_SQUAD, role: "studio" });
+        const { row } = await createWorktree(s, chosen.provider, studioSpec(s, label, repoPath, o.wtName));
         wt = `local::${row.path}`;
       } catch (e) {
         writeErr(`up: could not make the Studio worktree through ${chosen.provider}: ${(e as Error).message}. Nothing changed.\n`);

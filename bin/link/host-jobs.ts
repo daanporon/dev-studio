@@ -47,7 +47,9 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { now as nowS, open, stateRoot, type Row, type Store } from "../loop/core/store.ts";
 import { spawn, type Out } from "../loop/io/orca.ts";
 import { wtProbe, type ProbeOpts } from "../loop/io/wt-probe.ts";
-import { canon, createWorktree, fetchBranch, git, lastLine, provider, removeWorktree, WorktreeError, type Gone, type Made, type RemoveOpts, type Spec } from "../loop/io/worktrees.ts";
+import {
+  basedFields, canon, catchUp, createWorktree, fetchBranch, git, lastLine, provider, removeWorktree, resolveSpec, WorktreeError, type Based, type Gone, type Made, type RemoveOpts, type Spec,
+} from "../loop/io/worktrees.ts";
 import { placeBody, planRescue, rescueDest, rescuePages, securable, sessionFiles, type Rescued } from "../loop/io/rescue.ts";
 import { writeLaunch } from "../loop/squad/launch-file.ts";
 import { STOP_S_MAX, stopHere, type StopRun } from "../loop/io/stop-run.ts";
@@ -150,6 +152,7 @@ function checkSpec(v: unknown): Spec {
     parent: s.parent == null ? null : absPath(s.parent, "the parent"), path: s.path == null ? null : absPath(s.path, "the path"),
     project: optStr(s.project, "the project") ?? null, squad: optStr(s.squad, "the squad") ?? null, role: optStr(s.role, "the role") ?? null,
     ...(s.fetch == null ? {} : { fetch: branchName(s.fetch, "the fetched branch") }),
+    ...(s.fresh == null ? {} : { fresh: s.fresh === true ? true : bad(`fresh is true, not ${JSON.stringify(s.fresh)}`) }),
   };
 }
 function checkOpts(v: unknown): RemoveOpts {
@@ -253,11 +256,13 @@ function clonedOf(v: unknown, host: string): Cloned {
   if (!isObj(v) || typeof v.path !== "string" || !isAbsolute(v.path) || typeof v.cloned !== "boolean") return wrong(host, "clone", "not {path, cloned}");
   return { path: v.path as string, cloned: v.cloned as boolean };
 }
-function madeOf(v: unknown, host: string): Made & { repo: string } {
+type SideMade = Made & { repo: string; base?: string; base_why?: string };
+function madeOf(v: unknown, host: string): SideMade {
   if (!isObj(v) || typeof v.path !== "string" || !isAbsolute(v.path) || typeof v.repo !== "string" || !isAbsolute(v.repo)
     || typeof v.branch !== "string" || typeof v.adopted !== "boolean") return wrong(host, "worktree.add", "not {path, repo, branch, adopted}");
   const s = (k: string) => (typeof v[k] === "string" ? v[k] as string : null);
-  return { path: v.path as string, repo: v.repo as string, branch: v.branch as string, adopted: v.adopted as boolean, lease: s("lease"), orca_id: s("orca_id") };
+  return { path: v.path as string, repo: v.repo as string, branch: v.branch as string, adopted: v.adopted as boolean, lease: s("lease"), orca_id: s("orca_id"),
+    ...(s("base") ? { base: s("base")!, base_why: s("base_why") ?? "" } : {}) };
 }
 function goneOf(v: unknown, host: string): Gone {
   if (!isObj(v) || typeof v.removed !== "boolean" || typeof v.already !== "boolean" || !["kept", "deleted", "none"].includes(String(v.branch))) {
@@ -303,13 +308,17 @@ async function cloneHere(j: Extract<HostJob, { job: "clone" }>): Promise<Cloned>
   return { path: canon(dest), cloned: true };
 }
 
-async function addHere(j: Extract<HostJob, { job: "worktree.add" }>): Promise<Made & { repo: string }> {
+async function addHere(j: Extract<HostJob, { job: "worktree.add" }>): Promise<SideMade> {
   const p = await provider(j.provider);
-  const spec = { ...j.spec, repo: canon(j.spec.repo) };
+  let spec: Spec = { ...j.spec, repo: canon(j.spec.repo) };
   if (spec.fetch) await fetchBranch(spec.repo, spec.fetch);
-  const fixed = p.pathFor(spec);
-  const made = await p.create(spec, fixed == null ? null : canon(spec.path || fixed));
-  return { ...made, path: canon(made.path), repo: spec.repo };
+  const fixed = p.pathFor(spec), at = fixed == null ? null : canon(spec.path || fixed);
+  let based: Based | null = null;
+  if (!(at && existsSync(at))) ({ spec, based } = await resolveSpec(spec));
+  const made = await p.create(spec, at);
+  const path = canon(made.path);
+  if (!made.adopted) await catchUp(path, based);
+  return { ...made, path, repo: spec.repo, ...basedFields(made, based) };
 }
 
 const stores = new Map<string, Store>();
@@ -457,7 +466,7 @@ export async function cloneOn(host: string, job: { project: string; url: string;
 export async function addWorktreeOn(store: Store, host: string, providerName: string, spec: Spec, o: JobOpts = {}, at = nowS()): Promise<{ row: Row; adopted: boolean }> {
   if (host === LOCAL_HOST) return createWorktree(store, providerName, spec, at);
   const { host: _h, ...rest } = spec;
-  let made: Made & { repo: string };
+  let made: SideMade;
   try { made = madeOf(await sendJob(host, { job: "worktree.add", provider: providerName, spec: rest }, { root: store.root, ...o }), host); }
   catch (e) { throw new WorktreeError((e as Error).message); }
   const key = { host, path: made.path };
@@ -465,7 +474,7 @@ export async function addWorktreeOn(store: Store, host: string, providerName: st
   const set = { project: spec.project ?? null, name: spec.name, parent_path: spec.parent ?? null, branch: made.branch, squad: spec.squad ?? null,
     role: spec.role ?? null, provider: providerName, repo: made.repo, gone_at: null, lease: made.lease ?? null, orca_id: made.orca_id ?? null };
   store.fact("worktree_created", [{ table: "worktrees", key, set: live ? set : { ...set, created_at: at } }],
-    { project: spec.project ?? undefined, squad: spec.squad ?? undefined, payload: { path: made.path, provider: providerName, branch: made.branch, adopted: made.adopted, host } });
+    { project: spec.project ?? undefined, squad: spec.squad ?? undefined, payload: { path: made.path, provider: providerName, branch: made.branch, adopted: made.adopted, host, ...(made.base ? { base: made.base, base_why: made.base_why } : {}) } });
   return { row: store.get("worktrees", key) as Row, adopted: made.adopted };
 }
 

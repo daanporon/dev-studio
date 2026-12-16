@@ -76,6 +76,8 @@ import { effectiveRoster } from "../settings/roster.ts";
 import { hostLine, isHostKey, SELF } from "../../lib/host-settings.ts";
 import { movable, pinnedSide, placeSide, sideBrake } from "./place.ts";
 import { onSide } from "../squad/backend.ts";
+import { shipMode } from "../settings/ship-mode.ts";
+export { shipMode };
 
 export type PickReq = {
   project: string; role: string; tier?: string | null; phase?: string | null; squad?: string | null;
@@ -172,19 +174,6 @@ export function brakeView(store: Store, now: number, project = "", projects = lo
   const s = sampleState(r, now);
   return { setting: "builder_host_brake", sample: s.state, age_s: s.age_s, hit: hostCritHit(r, (k) => wholeLimit(store, project, k), now),
     projects: projects.map((p) => ({ project: p, on: limit(store, p, "builder_host_brake") === "on" })) };
-}
-
-// ds_ship_mode: the project's ship-mode, else the first projects.conf selector that is the label or
-// part of the repo, else ce-pipeline.
-export function shipMode(store: Store, project: string, repo: string | null): string {
-  const own = store.get("config", { project, file: "ship-mode", key: "mode" })?.value;
-  if (own) return String(own).trim();
-  const rows = store.db.query("SELECT key, value FROM config WHERE project = '' AND file = 'projects.conf' ORDER BY rowid").all() as { key: string; value: string }[];
-  for (const r of rows) {
-    const mode = String(r.value ?? "").split(/\s+/)[0];
-    if (mode && (r.key === project || (repo && repo.includes(r.key)))) return mode;
-  }
-  return "ce-pipeline";
 }
 
 // The ladder's rungs and the row they came from.
