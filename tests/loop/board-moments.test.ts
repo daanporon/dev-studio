@@ -44,25 +44,24 @@ async function after(first: any, second: any, check: (doc: any) => unknown, befo
   const b = board({ squads: [first] });
   const fx: any = { "board.json": b };
   const r = await mount(b, false, fx, before);
-  const doc = r.window.document;
+  const doc = r.window.document, proto = r.window.Element.prototype, rect = proto.getBoundingClientRect;
   try {
     await until(() => doc.querySelector("#squads .row.squad"));
-    expect(doc.querySelector(".shine, .confetti")).toBeNull();   // never on page load
-    // happy-dom lays nothing out: give the row a size.
-    r.window.Element.prototype.getBoundingClientRect = () => ({ left: 10, top: 100, width: 800, height: 48 });
+    expect(doc.querySelector(".shining, .confetti")).toBeNull();   // never on page load
+    // happy-dom lays nothing out: give the row a size. Its windows share this prototype, so it is put back below.
+    proto.getBoundingClientRect = () => ({ left: 10, top: 100, width: 800, height: 48 });
     fx["board.json"] = { ...b, squads: [second] };
     const n = r.urls.length;
     r.window.__streams[0].onmessage({ data: "{}" });
     await until(() => r.urls.slice(n).some((u) => u.startsWith("board.json")));
     await check(doc);
     expect(r.errors).toEqual([]);
-  } finally { r.window.happyDOM.close(); }
+  } finally { proto.getBoundingClientRect = rect; r.window.happyDOM.close(); }
 }
 
 test("page: a merge shimmers through that squad's bar", async () => {
   await after(squad(["done", "dispatched"]), squad(["done", "done"]), async (doc) => {
-    const el: any = await until(() => doc.querySelector("#squads .c-units .bar .shine"));
-    expect(el.getAttribute("aria-hidden")).toBe("true");
+    await until(() => doc.querySelector("#squads .c-units.shining .bar"));
   });
 });
 
@@ -80,7 +79,7 @@ const reduced = (w: any) => { w.matchMedia = () => ({ matches: true, addEventLis
 test("page: reduced motion gets no shimmer and no confetti", async () => {
   await after(squad(["done", "dispatched"]), squad(["done", "done"], { status: "done" }), async (doc) => {
     await new Promise((r) => setTimeout(r, 600));
-    expect(doc.querySelector(".shine, .confetti")).toBeNull();
+    expect(doc.querySelector(".shining, .confetti")).toBeNull();
   }, reduced);
 });
 
@@ -114,13 +113,13 @@ test("the sky line stays away while the data is stale or a machine alert is open
   expect(f({ machine: { sides: [{ card: {} }] } }, null, 0)).toBe(false);
 });
 
-test("only transform and opacity move, nothing takes a click, and reduced motion stops all of it", () => {
+test("only transform moves, nothing takes a click, and reduced motion stops all of it", () => {
   for (const name of ["bar-shine", "confetti", "sky-drift", "sky-twinkle"]) {
     const frames = page.match(new RegExp(`@keyframes ${name}\\{((?:[^{}]*\\{[^}]*\\})*)\\}`))![1];
     const props = [...frames.matchAll(/[{;]([a-z-]+):/g)].map((m) => m[1]);
-    expect([name, props.filter((p) => p !== "transform" && p !== "opacity")]).toEqual([name, []]);
+    expect([name, props.filter((p) => p !== "transform")]).toEqual([name, []]);
   }
-  expect(page.match(/\n\.bar \.shine\{([^}]*)\}/)![1]).toContain("pointer-events:none");
+  expect(page.match(/\n\.c-units\.shining \.bar::after\{([^}]*)\}/)![1]).toContain("pointer-events:none");
   expect(page.match(/\n\.confetti\{([^}]*)\}/)![1]).toContain("pointer-events:none");
-  expect(page).toContain("@media (prefers-reduced-motion:reduce){.bar .shine,.confetti{display:none}.skyline .drift,.skyline .twinkle{animation:none}}");
+  expect(page).toContain("@media (prefers-reduced-motion:reduce){.c-units.shining .bar::after,.confetti{display:none}.skyline .drift,.skyline .twinkle{animation:none}}");
 });

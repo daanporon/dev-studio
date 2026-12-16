@@ -363,21 +363,21 @@ button.caret>i{display:inline-block;font-style:normal;transition:transform .15s}
 .pill.broken{background:var(--red-bg);color:var(--red)}
 .bar{display:flex;height:7px;border-radius:4px;overflow:hidden;background:#2a303b}
 .bar i{display:block}
-/* The three small fun moments (DESIGN.md): transform and opacity only, none takes a click. */
-.bar.shining{position:relative}
-.bar .shine{position:absolute;inset:0;pointer-events:none;background:rgba(255,255,255,.55);clip-path:polygon(35% 0,75% 0,65% 100%,25% 100%);animation:bar-shine 1.5s ease-in-out both}
-@keyframes bar-shine{from{transform:translateX(-80%);opacity:0}25%,75%{opacity:1}to{transform:translateX(80%);opacity:0}}
+/* The three small fun moments (DESIGN.md): only transform moves (no fading: board-readable.test.ts), none takes a click. */
+.c-units.shining .bar{position:relative}
+.c-units.shining .bar::after{content:"";position:absolute;inset:0;pointer-events:none;background:rgba(255,255,255,.55);clip-path:polygon(35% 0,75% 0,65% 100%,25% 100%);animation:bar-shine 1.5s ease-in-out both}
+@keyframes bar-shine{from{transform:translateX(-80%)}to{transform:translateX(80%)}}
 .confetti{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:40}
 .confetti i{position:absolute;width:7px;height:10px;border-radius:2px;animation:confetti 2s cubic-bezier(.2,.6,.35,1) both}
-@keyframes confetti{from{transform:none;opacity:1}40%{transform:translate(calc(var(--dx)*.7),var(--up)) rotate(calc(var(--rot)*.5));opacity:1}to{transform:translate(var(--dx),var(--down)) rotate(var(--rot));opacity:0}}
+@keyframes confetti{from{transform:none}40%{transform:translate(calc(var(--dx)*.7),var(--up)) rotate(calc(var(--rot)*.5))}80%{transform:translate(var(--dx),calc(var(--down)*.7)) rotate(calc(var(--rot)*.85)) scale(.8)}to{transform:translate(var(--dx),var(--down)) rotate(var(--rot)) scale(0)}}
 .skyline{display:flex;align-items:center;gap:12px;height:44px;margin:0 0 12px;color:var(--mut);font-size:13px}
 .skyline svg{flex:none}
 .skyline .drift{animation:sky-drift 14s ease-in-out infinite alternate}
-.skyline .twinkle{animation:sky-twinkle 4s ease-in-out infinite alternate}
+.skyline .twinkle{transform-box:fill-box;transform-origin:center;animation:sky-twinkle 4s ease-in-out infinite alternate}
 .skyline .twinkle.late{animation-delay:-2s}
 @keyframes sky-drift{to{transform:translateX(9px)}}
-@keyframes sky-twinkle{to{opacity:.35}}
-@media (prefers-reduced-motion:reduce){.bar .shine,.confetti{display:none}.skyline .drift,.skyline .twinkle{animation:none}}
+@keyframes sky-twinkle{to{transform:scale(.55)}}
+@media (prefers-reduced-motion:reduce){.c-units.shining .bar::after,.confetti{display:none}.skyline .drift,.skyline .twinkle{animation:none}}
 .bar .d,.sw.d{background:var(--green)}
 .bar .w,.sw.w{background:var(--blue)}
 .bar .s,.sw.s{background:var(--red,#e5534b)}
@@ -4031,7 +4031,7 @@ function SkyLine({ hour }) {
   </svg><span>Nothing needs you right now.</span></div>`;
 }
 
-function UnitsCell({ st, shine }) {
+function UnitsCell({ st }) {
   if (!st.total) return html`<div><div class="bar"></div><div class="ucount">no units yet</div></div>`;
   const pct = (x) => (100 * x / st.total) + "%";
   // An archived row has no segments, only its merged count.
@@ -4053,7 +4053,7 @@ function UnitsCell({ st, shine }) {
   }
   if (n("queued")) bits.push(bit("q", n("queued") + " queued"));
   if (st.lastMergeAt) bits.push("last merge " + fmtSpan(Math.max(0, Date.now() / 1000 - st.lastMergeAt)) + " ago");
-  return html`<div><div class=${"bar" + (shine ? " shining" : "")}>${shine && html`<b class="shine" aria-hidden="true"></b>`}<i class="d" style=${{ width: pct(n("merged")) }}></i><i class="w" style=${{ width: pct(n("working")) }}></i><i class="s" style=${{ width: pct(n("stuck")) }}></i><i class="n" style=${{ width: pct(n("needs")) }}></i><i class="x" style=${{ width: pct(n("stopped")) }}></i><i class="p" style=${{ width: pct(n("parked")) }}></i><i class="q" style=${{ width: pct(n("queued")) }}></i></div>
+  return html`<div><div class="bar"><i class="d" style=${{ width: pct(n("merged")) }}></i><i class="w" style=${{ width: pct(n("working")) }}></i><i class="s" style=${{ width: pct(n("stuck")) }}></i><i class="n" style=${{ width: pct(n("needs")) }}></i><i class="x" style=${{ width: pct(n("stopped")) }}></i><i class="p" style=${{ width: pct(n("parked")) }}></i><i class="q" style=${{ width: pct(n("queued")) }}></i></div>
     <div class="ucount">${bits.map((b, i) => html`<span key=${i}>${i ? " · " : ""}${b}</span>`)}</div></div>`;
 }
 
@@ -8810,7 +8810,7 @@ function App() {
             <${RowArrow} id=${"sqd-" + k} name=${squadName(s)} open=${isOpen} onToggle=${() => toggle(k)} />
             <div style=${{ minWidth: 0 }}><div class="topic">${s.live && s.live.working > 0 && !suspendedLike(s) ? html`<span class="dot spin" title=${s.live.working + " agent(s) working"}></span>` : ""}${s.focus && html`<span class="umark focus sqfocus" title="Focus squad: its queued Builders take the next free seat, after urgent and unblocking work">★ </span>`}${s.type === "testing" && html`${icon("test", "testing squad")} `}${squadName(s)}<${SlugTag} s=${s} />${backendChip(s, data.projects) && html` ${backendChip(s, data.projects)}`}${(s.notes || []).length > 0 && html`<span class="sqnotes" title="loop notes on this squad — open them" onClick=${(e) => { e.stopPropagation(); setNotesSq(s.topic); lstore.set("b:notes-sq", s.topic); setNotesOpen(true); lstore.set("b:notes", true); }}>${s.notes.length}</span>`}${!data.project ? html` <span class="dim" style=${{ fontWeight: 400 }}>${s.label}</span>` : ""}</div><div class="sub" title=${sub.length > 240 ? sub.slice(0, 240) + "…" : sub}>${sub}</div></div>
             <span><span class=${"pill " + (s.display_key || s.display_status) + (s.phase_stuck ? " stuck" : "")} title=${[explainText(s), s.phase_note].filter(Boolean).join(" ")}>${["pausing", "paused", "resuming"].includes(s.display_status) ? pauseLabel(s.display_status) : s.display_status.replace(/-/g, " ")}</span>${s.held > 0 && s.display_key !== "held-only" && html`<span class="ust held" title=${s.held + " held unit(s): click to expand the squad"} style=${{ marginLeft: "6px" }}>${s.held} held</span>`}${(s.limited || []).length > 0 && html`<div style=${{ marginTop: "4px" }}><span class="flag" style=${{ whiteSpace: "nowrap" }} title=${s.limited.join(", ")}>usage limit</span></div>`}<${LeadFlag} s=${s} /></span>
-            <span class="c-units"><${UnitsCell} st=${x} shine=${shine.has(k)} /></span>
+            <span class=${"c-units" + (shine.has(k) ? " shining" : "")}><${UnitsCell} st=${x} /></span>
             <span class="c-prs"><${PrsCell} s=${s} st=${x} /></span>
             ${hasPages && html`<${OpenCell} s=${s} onGo=${() => { if (!isOpen) toggle(k); scrollSoon("sqx-" + k, { block: "nearest", behavior: null, ms: 60 }); }} />`}
             <${SpentCell} r=${s.spent_since} />
