@@ -185,6 +185,10 @@ Orca brief says — you stay running between turns and report through `ds` and `
    links to the forward — or `send-role.sh <topic> lead answer "msg=<the question's id> <your answer>"`;
    then re-arm/ack with `watch.sh --worktree 4000 --ack <ACK-ID>` — without the ack the same batch
    replays.
+   A `REPO:` line in the tick means the repo's rules changed on origin's default branch: re-read the files
+   it names (moved), or read each with the `git show` it gives (your tree stays; never reset or stash to force
+   it). Run one tick at session start, and again before you plan, rule on a question or start a squad from
+   the repo's rules.
    Most questions die here. All backend access is through `orch.sh` (no raw `orca`).
    Inbox ticks, status updates and routed questions run on your standing model — never
    elevate them (`conventions/thinker-routing.md`).

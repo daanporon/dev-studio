@@ -48,6 +48,11 @@ orchestration lesson worth keeping, capture it here with `ce-compound`.
    journal, so whatever is not in it is lost. A move never touches the operator's half-typed
    line: a draft at your prompt keeps you where you are and the board shows a card instead.
 
+   **The repo's rules.** A tick (`watch.sh --worktree --requests <label> 4000`) keeps your worktree on
+   origin's default branch and prints a `REPO:` line when the repo's rules changed there: re-read the files
+   it names, or read each with the `git show` it gives (never reset or stash to force it). Run one tick at
+   session start, and again before you plan, rule on a question or start a squad from the repo's rules.
+
 4. **Restart requests.** The loop restores wanted roles and handles usage limits
    (`conventions/models.md`). A `↻ request` line is a pending operator command or a
    historical request file: look at the target before acting, journal the decision,
