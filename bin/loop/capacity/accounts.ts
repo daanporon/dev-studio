@@ -355,6 +355,16 @@ export function loginOwner(store: Store, agent: string, loginId: string, env: Re
   return kind && kind.loginId(kind.systemDir(env), true, env) === loginId ? accountLabel(store, agent, kind.systemId) : null;
 }
 
+/** The label and login id (its row's, else its folder's; null when unknown) of `agent:account`, for a login made
+ *  for that account on a side host. A removed or unknown account has no login id. */
+export function loginTarget(store: Store, agent: string, account: string, env: Record<string, string | undefined> = process.env): { label: string; loginId: string | null } {
+  const kind = findKind(agent), row = store.get("accounts", { agent, account }), system = kind?.systemId === account;
+  const label = accountLabel(store, agent, account);
+  if (!kind || row?.removed_at != null || (!system && !row?.source)) return { label, loginId: null };
+  if (row?.login_id) return { label, loginId: String(row.login_id) };
+  return { label, loginId: kind.loginId(accountFolder((row ?? { agent, account, config_dir: null, source: "system" }) as AccountRow, env), system, env) };
+}
+
 /** What a relogin of `agent:account` logs in again, or why it cannot (way-relogin-board U1): an account in the list
  *  (the agent's own login included), not removed, of a kind with a login command, whose login id is known (its row's,
  *  else its folder's), so the new login can be checked to be the same one. */

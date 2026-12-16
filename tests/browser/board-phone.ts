@@ -634,6 +634,36 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
     if (bad.length) console.log("accounts mixed: " + bad.join(" | "));
     return !bad.length;
   } },
+  // Log in on <host>: one online host by name, one offline host with its reason as text, and two hosts as an open list.
+  { name: "settings-accounts-side-login", strict: true, open: async (p, base) => {
+    await p.route("**/board.json*", async (r: any) => {
+      const res = await r.fetch().catch(() => null), j = res && await res.json().catch(() => null);
+      if (!j) return;
+      const on = { name: "side-mac", online: true }, off = { name: "side-mini", online: false };
+      const acct = (account: string, login_hosts: object[]) => ({ agent: "claude", account, label: account + "@example.com", tag: "ds only", plan: "Max", disabled: false, session_pct: 20, weekly_pct: 2, users: [], hosts: ["main"], login_hosts });
+      j.project ||= "fixture";
+      j.accounts = [acct("one", [on]), acct("away", [off]), acct("two", [on, off])];
+      await r.fulfill({ response: res, json: j }).catch(() => {});
+    });
+    await p.reload({ waitUntil: "networkidle" });
+    if (!(await openSection("Accounts")(p))) return false;
+    if (base) return true;   // the base page has no such button
+    await p.waitForTimeout(500);
+    await p.evaluate(() => ([...document.querySelectorAll("#settings .acct-side-login")].find((b) => b.textContent === "Log in on…") as HTMLElement | undefined)?.click());
+    await p.waitForTimeout(300);
+    const bad = await p.evaluate(() => {
+      const bad: string[] = [], texts = [...document.querySelectorAll("#settings .acct-side button, #settings .acct-side .lu")].map((e) => e.textContent!.trim());
+      const want = ["Log in on side-mac", "Log in on side-mini", "side-mini is offline", "Log in on…", "side-mac", "side-mini · offline", "side-mini is offline"];
+      if (texts.join("|") !== want.join("|")) bad.push("shows " + texts.join("|"));
+      for (const e of document.querySelectorAll("#settings .acct-side button")) {
+        const b = e.getBoundingClientRect(), row = e.closest(".trow")!.getBoundingClientRect();
+        if (b.left < row.left - 1 || b.right > row.right + 1) bad.push(e.textContent + " sticks out of its row");
+      }
+      return bad;
+    });
+    if (bad.length) console.log("accounts side login: " + bad.join(" | "));
+    return !bad.length;
+  } },
   // Hosts.
   // A host's logins take the card's whole width, so no login breaks in the middle of a word.
   { name: "settings-hosts", strict: true, open: async (p) => {
