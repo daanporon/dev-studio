@@ -1006,13 +1006,14 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
     return !r.why;
   } },
 
-  // The full-screen Studio chat's ⋯ sits too close to the right edge for a 170px menu opening rightwards: the menu stays
+  // The full-screen Studio chat's ⋯, with a restart waiting: the menu is too wide to open leftwards, and opens rightwards from
+  // a button less than the menu's 170px min-width from the right edge: the menu stays
   // 8px inside the screen. Phones only (375 and 414 from SIZES, 390 from RUNS).
   { name: "studio-chat-menu", strict: true, open: async (p, base) => {
     await p.route("**/board.json*", async (route) => {
       const res = await route.fetch().catch(() => null), data = res && await res.json().catch(() => null);
       if (!data) return;
-      data.studio = [{ label: data.project || "fixture", wt: "wt-studio", handle: "term_s", adopted: true, state: "running", others: [], unread: 0, reply_due: 0, working: false, reply_at: null, restart: null }];
+      data.studio = [{ label: data.project || "fixture", wt: "wt-studio", handle: "term_s", adopted: true, state: "running", others: [], unread: 0, reply_due: 0, working: false, reply_at: null, restart: { mode: "idle", waiting: true } }];
       await route.fulfill({ response: res!, json: data }).catch(() => {});
     });
     await p.route("**/api/chat?*", (r: any) => r.fulfill({ json: { agent: "claude", source: "transcript", working: false, updated_at: 1, turns: [{ role: "assistant", text: "hi", at: 1 }], sends: [], crew: [] } }));
