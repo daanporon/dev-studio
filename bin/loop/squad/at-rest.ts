@@ -8,6 +8,7 @@
 //   restKey     the episode key: the squad plus each open unit's slug, status and Builder head.
 //   answered    the Lead turned working after the poke went out, so the same stop is not poked again.
 import type { Row, Store } from "../core/store.ts";
+import { parseExtRef, prRefState } from "./ext-ref.ts";
 import { approvedPlans } from "./plan-approved.ts";
 
 export const AT_REST = "lifecycle:at-rest";
@@ -28,10 +29,18 @@ function waitsOn(store: Store, s: Row, u: Row, units: Row[], t: number, live: bo
   }
   let design = false;
   for (const r of list(u.ext_deps)) {
-    const [sq, ...rest] = r.split("/"), slug = rest.join("/");
-    const row = sq && slug ? store.get("units", { project: String(u.project), squad: sq, slug }) : null;
+    const x = parseExtRef(r);
+    if (x?.kind === "pr") {
+      // An open PR, or one the loop has not read yet, is a wait by design; a closed or missing one has its card (ready.ts).
+      const st = prRefState(store, String(u.project), x.ref);
+      if (st === "merged") continue;
+      if (st === "open" || st === "not read yet") design = true;
+      why.push(`ext dep ${r} (PR ${st === "closed" ? "closed without merging" : st === "missing" ? "not found" : st})`);
+      continue;
+    }
+    const row = x ? store.get("units", { project: String(u.project), squad: x.squad, slug: x.slug }) : null;
     if (row?.status === "done") continue;
-    const other = sq ? store.get("squads", { project: String(u.project), topic: sq }) : null;
+    const other = x ? store.get("squads", { project: String(u.project), topic: x.squad }) : null;
     const running = !!other && !["done", "closed", "suspended"].includes(String(other.status ?? "")) && row?.status !== "cancelled";
     if (running) design = true;
     why.push(`ext dep ${r} (${row ? String(row.status) : "not found"}${running ? ", its squad still runs" : ""})`);

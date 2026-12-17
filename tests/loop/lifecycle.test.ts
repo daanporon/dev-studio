@@ -1914,6 +1914,19 @@ describe("stall-checks U1: a squad at rest", () => {
     const h = rest(); worker(h.s, LEAD, "idle", null, T - 600); expect(at(await loop(h.s).tick(T))).toEqual([]); // idle for less than rest_min
   });
 
+  test("a squad waiting only on an open or unread PR is not at rest; a merged one is ready work; a closed or missing one is named", async () => {
+    const on = (row?: Row) => {
+      const r = rest({}, { deps: [], ext_deps: ["acme/app#12"] });
+      if (row) r.s.upsert("observed_prs", { project: "fx", ref: "acme/app#12" }, { pr: 12, repo: "acme/app", observed_at: T, ...row });
+      return loop(r.s).tick(T).then((a) => at(a).map((x) => String((x.payload as Row).text)));
+    };
+    expect(await on()).toEqual([]);
+    expect(await on({ state: "OPEN" })).toEqual([]);
+    expect(await on({ state: "MERGED" })).toEqual([]);
+    expect(await on({ state: "CLOSED" })).toEqual([expect.stringContaining("u2 (planned): ext dep acme/app#12 (PR closed without merging)")]);
+    expect(await on({ state: null, detail: "missing" })).toEqual([expect.stringContaining("u2 (planned): ext dep acme/app#12 (PR not found)")]);
+  });
+
   test("an unanswered stop caps into the Squad at rest card", async () => {
     const { s } = rest(), l = loop(s), got: string[] = [];
     let n = 0;

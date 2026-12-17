@@ -60,6 +60,12 @@ describe("planUnitFacts", () => {
     const md = unit("U1", "none", "standard") + unit("U2", "U1", "hard") + unit("U3", "none", "standard", " — HELD") + unit("U4", "none", "hard");
     expect(planUnitFacts(md)).toEqual({ steps: 4, hard: 2, start_now: 2 });
   });
+  test("a unit with an unfinished ext dep does not start now, and does once every ext dep is done", () => {
+    const md = unit("U1", "none", "standard", " — ext-deps: https://github.com/acme/app/pull/12, other/u1-x") + unit("U2", "none", "standard");
+    expect(planUnitFacts(md)?.start_now).toBe(1);                                    // nothing known: not done
+    expect(planUnitFacts(md, (r) => r === "acme/app#12")?.start_now).toBe(1);        // one of two
+    expect(planUnitFacts(md, (r) => ["acme/app#12", "other/u1-x"].includes(r))?.start_now).toBe(2);
+  });
   test("a malformed unit line or no unit line is null, not a throw", () => {
     expect(planUnitFacts("U1 — no tier — deps: none\n")).toBeNull();
     expect(planUnitFacts("# nothing\n")).toBeNull();
