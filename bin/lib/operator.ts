@@ -179,6 +179,7 @@ export function limitValueProblem(key: string, val: string): string {
   if (key === "herdr_sound" && !["on", "off"].includes(val)) return `${key} must be on or off (got '${val}')`;
   if (key === "side_hosts" && !["on", "off"].includes(val)) return `${key} must be on or off (got '${val}')`;
   if (key === "debrief" && !["on", "off"].includes(val)) return `${key} must be on or off (got '${val}')`;
+  if (key === "thinker_spend" && !["on", "off"].includes(val)) return `${key} must be on or off (got '${val}')`;
   if (key === "thinker_threads" && !["on", "off"].includes(val)) return `${key} must be on or off (got '${val}')`;
   if (key === "afk_hours" && !/^[1-9][0-9]{0,4}$/.test(val)) return `${key} must be whole hours, 1 or more (got '${val}')`;
   if (key === "thinker_rule_min" && !/^[0-9]+$/.test(val)) return `${key} must be whole minutes (got '${val}')`;

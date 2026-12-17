@@ -15,7 +15,8 @@ import { Loop } from "../../bin/loop/core/tick.ts";
 import { mangle } from "../../bin/loop/observers/orca.ts";
 import { stateObserver } from "../../bin/loop/observers/state.ts";
 import compaction from "../../bin/loop/reconcilers/compaction.ts";
-import alerts, { alertGone, cksum, unitSpend } from "../../bin/loop/reconcilers/alerts.ts";
+import alerts, { alertGone, cksum } from "../../bin/loop/reconcilers/alerts.ts";
+import { unitSpend } from "../../bin/loop/squad/unit-spend.ts";
 import { cardTitle } from "../../bin/loop/messages/cards.ts";
 import { wake } from "../../bin/loop/pause/wake.ts";
 import { pause, paused, resume } from "../../bin/loop/pause/pause.ts";
@@ -380,7 +381,7 @@ describe("step 5: runaway unit", () => {
     s.upsert("observed_tokens", { worker: "-w-u2", model: "m" }, { input: 9_000_000, observed_at: T });
     await tick(T + 60);
     const mk = s.get("episodes", { project: L, subject: "unit-tokens.auth.u2", kind: "runaway-w" });
-    expect(JSON.parse(String(mk?.state))).toEqual({ raised: 7_000_000, now: 9_000_000 });
+    expect(JSON.parse(String(mk?.state))).toEqual({ state: "card", raised: 7_000_000, now: 9_000_000 });
   });
 
   describe("U2: an unanswered card on a unit that keeps spending pauses its Builder", () => {
@@ -416,11 +417,11 @@ describe("step 5: runaway unit", () => {
       expect(mail().length).toBe(1);
     });
 
-    test("a card answered before 2x never pauses; the @2x card still comes", async () => {
+    test("a card answered before 2x never pauses; the next card still comes at 2x", async () => {
       const { s, tick, spend, stops } = await carded();
       s.db.run("DELETE FROM observed_alerts");
       spend(60_000_000);
-      expect(alertsOf(await tick(T + 60)).map((a) => a.episode)).toEqual(["unit-spent@2x"]);
+      expect(alertsOf(await tick(T + 60)).map((a) => a.episode)).toEqual(["unit-spent@60000000"]);
       expect(stops()).toEqual([]);
     });
 
@@ -491,7 +492,7 @@ describe("step 5: runaway unit", () => {
         expect(stops()).toEqual([]);
         spend(2 * base);
         const again = await step();
-        expect(again.map((a) => [a.episode, (a.payload as Row).card]), `round ${round}: the card`).toEqual([[`unit-spent@2x@${base}`, "runaway_unit"]]);
+        expect(again.map((a) => [a.episode, (a.payload as Row).card]), `round ${round}: the card`).toEqual([[`unit-spent@${2 * base}`, "runaway_unit"]]);
         oldSpend = 2 * base;
         s.upsert("observed_alerts", { project: L, id: "c1" }, { doc: JSON.stringify({ kind: "runaway_unit", squad: "auth", unit: "u2", spend: oldSpend }), observed_at: T });
         spend(4 * base - 1);
@@ -551,7 +552,7 @@ describe("step 5: runaway unit", () => {
       const t = up(docs.spending);
       expect(await t.answer(said)).toMatchObject({ dismissed: "c1" });
       expect(paused(t.s, target)).toBe(false);
-      expect(t.mark()).toEqual({ raised: 7_000_000, now: 7_000_000 });
+      expect(t.mark()).toEqual({ state: "held", raised: 7_000_000, now: 7_000_000 });
       expect(t.mail()).toEqual([]);
       expect(t.up()).toBe(0);
     });
@@ -560,7 +561,7 @@ describe("step 5: runaway unit", () => {
       const t = up(docs.spending);
       expect(await t.answer("Pause it")).toMatchObject({ dismissed: "c1", spend_paused: "u2" });
       expect(t.s.db.query("SELECT scope, role, suffix, source, requested_by FROM pause_intents WHERE cleared_at IS NULL").all()).toEqual([{ scope: "member", role: "builder", suffix: "u2", source: "manual", requested_by: "runaway" }]);
-      expect(t.mark()).toEqual({ raised: 7_000_000, now: 7_000_000, paused: true });
+      expect(t.mark()).toEqual({ state: "paused", raised: 7_000_000, now: 7_000_000 });
       expect(t.mail().map((m) => m.to_role)).toEqual(["lead", "thinker"]);
       expect(String(t.mail()[0].body)).toContain("the operator paused it. Do not restart or replace it");
       expect(t.up()).toBe(0);
@@ -568,7 +569,7 @@ describe("step 5: runaway unit", () => {
       expect(alertsOf(await loopOf(t.s, alerts).tick(T + 60)).length).toBe(0);
       resume(t.s, target, T + 90);
       await loopOf(t.s, alerts).tick(T + 120);
-      expect(t.mark(), "the restart rule applies to it too").toEqual({ raised: 7_000_000, now: 7_000_000, from: 7_000_000 });
+      expect(t.mark(), "the restart rule applies to it too").toEqual({ state: "held", raised: 7_000_000, now: 7_000_000, from: 7_000_000 });
     });
 
     test("Resume on a Builder that already runs, and Pause it on one already paused, just close the card", async () => {
@@ -1329,7 +1330,7 @@ describe("U232: cards say whose they are and clear themselves", () => {
     expect(alertsOf(await tick(T)).length).toBe(0);
   });
 
-  test("an answered runaway card returns once at 2x the spend and not before", async () => {
+  test("an answered runaway card returns at every doubling of the spend and not before", async () => {
     const s = team();
     for (const slug of ["d1", "d2", "d3"]) {
       unit(s, "sweep-run-loop", slug, "done", "standard", `id::/w/${slug}`);
@@ -1349,10 +1350,12 @@ describe("U232: cards say whose they are and clear themselves", () => {
     expect(alertsOf(await tick(T + 60)).length, "under 2x of where it stood").toBe(0);
     spend(14_000_000);
     const again = alertsOf(await tick(T + 120));
-    expect(again.length, "2x: back once").toBe(1);
-    expect(again[0].episode).toBe("unit-spent@2x");
+    expect(again.length, "2x: back").toBe(1);
+    expect(again[0].episode).toBe("unit-spent@14000000");
+    spend(27_000_000);
+    expect(alertsOf(await tick(T + 180)).length, "under 2x of the second card").toBe(0);
     spend(40_000_000);
-    expect(alertsOf(await tick(T + 180)).length, "and only once").toBe(0);
+    expect(alertsOf(await tick(T + 240)).map((a) => a.episode), "2x again: back again").toEqual(["unit-spent@40000000"]);
   });
 });
 describe("U1: the default token scan never reads the real session logs from a test", () => {
