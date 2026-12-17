@@ -85,15 +85,15 @@ describe("extDepCards", () => {
 });
 
 // GitHub as the observer sees it: `pr` is acme/app#12's state, null when there is no such PR, "no repo" when
-// there is no such repo; `unread` fails the call.
-type World = { pr: "OPEN" | "MERGED" | "CLOSED" | null | "no repo" | "unread" };
+// there is no such repo, "no access" when this host may not read it; `unread` fails the call.
+type World = { pr: "OPEN" | "MERGED" | "CLOSED" | null | "no repo" | "no access" | "unread" };
 function prSetup(status = "planned") {
   const s = setup(), world: World = { pr: "OPEN" };
   s.db.run("UPDATE units SET ext_deps = ?, status = ? WHERE slug = 'u11-card'", [JSON.stringify(["acme/app#12"]), status]);
   const key = alias("acme/app");
   const gh: Gh = async (query) => {
     if (world.pr === "unread") return { code: 1, stdout: "", stderr: "connect: timed out" };
-    if (world.pr === "no repo") return { code: 1, stderr: "", stdout: JSON.stringify({ data: { [key]: null }, errors: [{ type: "NOT_FOUND", path: [key], message: "Could not resolve to a Repository" }] }) };
+    if (world.pr === "no repo" || world.pr === "no access") return { code: 1, stderr: "", stdout: JSON.stringify({ data: { [key]: null }, errors: [{ type: world.pr === "no repo" ? "NOT_FOUND" : "FORBIDDEN", path: [key], message: "Could not resolve to a Repository" }] }) };
     const node = world.pr === null ? null : { number: 12, state: world.pr, isDraft: false, mergedAt: world.pr === "MERGED" ? "2026-11-06T00:00:00Z" : null };
     const looked = query.includes("pr12:");
     return { code: 0, stderr: "", stdout: JSON.stringify({
@@ -151,7 +151,16 @@ describe("a unit that waits on a GitHub PR", () => {
     expect([t.done(), extDepCards(t.s, "fx")]).toEqual([true, []]);
   });
 
-  test.each([[null, "no such PR"], ["no repo", "no such repo"]] as const)("missing (%p, %s) raises one card and stays asked about; once it shows up the card goes", async (pr) => {
+  test("a repo that turns unreadable keeps the PR's last reading", async () => {
+    const t = prSetup();
+    await t.until();
+    const state = () => t.s.get("observed_prs", { project: "fx", ref: "acme/app#12" })?.state;
+    expect(state()).toBe("OPEN");
+    t.world.pr = "no access"; await t.until();
+    expect([state(), t.problem(), extDepCards(t.s, "fx")]).toEqual(["OPEN", null, []]);
+  });
+
+  test.each([[null, "no such PR"], ["no repo", "no such repo"], ["no access", "a repo this host may not read"]] as const)("missing (%p, %s) raises one card and stays asked about; once it shows up the card goes", async (pr) => {
     const t = prSetup();
     t.world.pr = pr; await t.until();
     expect([t.done(), t.problem()]).toEqual([false, "missing"]);

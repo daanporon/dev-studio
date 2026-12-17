@@ -1671,7 +1671,7 @@ if [ -z "${SQUAD_STATE_MARKED:-}" ]; then
   "$SS" "$E" wait-off go --ext-dep 'acme/app#12' >/dev/null 2>&1
   sqlw "UPDATE observed_prs SET state = NULL, detail = 'missing' WHERE ref = 'acme/app#12'"
   check "marked: a missing PR -> not ready"       "missing" "$(prs)"
-  check "marked: wait-on refuses a PR GitHub does not find" "1 1" "$(err="$("$SS" "$E" wait-on go --ext-dep 'acme/app#12' --why x 2>&1 >/dev/null)"; echo "$? $(grep -c "GitHub does not find PR 'acme/app#12'" <<<"$err")")"
+  check "marked: wait-on refuses a PR GitHub does not find" "1 1" "$(err="$("$SS" "$E" wait-on go --ext-dep 'acme/app#12' --why x 2>&1 >/dev/null)"; echo "$? $(grep -c "GitHub does not find PR 'acme/app#12'.*add-ext-dep takes it" <<<"$err")")"
   printf 'U1 — Needs the API — deps: none — ext-deps: https://github.com/acme/app/pull/12 — Tier: standard\n' > "$MK/pr-plan.md"
   check "marked: register-plan reports a missing PR, and registers" "1" "$("$SS" "$E" register-plan "$MK/pr-plan.md" 2>&1 >/dev/null | grep -c "GitHub does not find")"
   check "marked: the plan's URL is stored short"  '["acme/app#12"]' "$("$SS" "$E" get | jq -c '.units[]|select(.plan_unit=="U1").ext_deps')"

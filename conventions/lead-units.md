@@ -23,7 +23,7 @@ loop dispatches nothing for it. Holding a unit (`set-unit-hold <slug> on --why �
 withdraws a Builder queued for it that has not started yet, even one you asked for; a started Builder
 keeps running. Release the hold and the loop queues a fresh Builder.
 
-## A started unit that has to wait for another unit
+## A started unit that has to wait for another unit or a PR
 
 For example a fix-first ruling, or a red PR blocked by another bug. Run
 `bin/role/squad-state.sh <state> wait-on <slug> <dep-slug> --why "<reason>"`
@@ -34,7 +34,9 @@ say `— blocks: <units>`, and then `register-plan` runs `wait-on` for you.
 
 ## A started unit that waits on something outside the squad
 
-An outside ticket, an outside PR, an operator who said hold it. Run
+An outside ticket, an operator who said hold it. For a GitHub PR use `wait-on --ext-dep` (above): it frees the
+slot and restarts the Builder on the merge. Use `--pr` here only when the Builder has to stay up until that PR
+merges. Run
 `bin/role/squad-state.sh <state> set-unit-hold <slug> on --why "<reason>" [--pr <owner/repo#n>]`
 and tell its Builder to wait. The loop then sends that unit no pokes (no "unit still open" nudge, no PR
 stale or merge-ready poke, no auto-merge) and the board shows `Lead hold · <reason>`. Release it with

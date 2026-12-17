@@ -900,7 +900,7 @@ function main(argv: string[]): void {
       for (const x of refs) {
         const isPr = parseExtRef(x)?.kind === "pr";
         if ((isPr && cmd === "wait-off") || extStatus(file, b, x) !== "missing") continue;
-        die(1, isPr ? `squad-state: wait-on: GitHub does not find PR '${x}'` : `squad-state: wait-on: no unit '${x}' in another squad`);
+        die(1, isPr ? `squad-state: wait-on: GitHub does not find PR '${x}' (the loop's last reading; if it is there now, add-ext-dep takes it and the loop looks again)` : `squad-state: wait-on: no unit '${x}' in another squad`);
       }
       return set((d) => {
         let us = unitsOf(d), changed = false;

@@ -571,7 +571,7 @@ export async function poll(gh: Gh, repos: Nwo[], tracked: Map<Nwo, number[]>, me
       if (!d) {
         const err = errOf([alias(a.nwo)]);
         res.ok = false;
-        res.notFound = err?.type === "NOT_FOUND" && err.path.length === 1;
+        res.notFound = ["NOT_FOUND", "FORBIDDEN"].includes(err?.type) && err.path.length === 1;
         res.error = err?.message ?? "no data for this repo";
         continue;
       }
