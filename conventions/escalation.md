@@ -196,7 +196,8 @@ unit passes its limit below `unit_spend_max`, the loop asks the squad's live Thi
 `ds spend rule <unit> keep|pause|operator "<why>" [--recommend keep|pause]`. The operator's card goes up instead when the
 spend is at or over `unit_spend_max`, the squad has no live Thinker, the ruling is late (`thinker_rule_min`, or
 `unit_spend_stop_x` times the figure asked at), or the Thinker ruled `operator`. Only an unanswered operator card pauses a
-Builder on its own; an unanswered Thinker message never does.
+Builder on its own; an unanswered Thinker message never does. The Thinker resumes a Builder the loop or the Thinker
+paused for spend with `ds spend resume <unit> "<why>"`; a pause the operator decided (Pause it, Keep paused) is theirs to end.
 
 ## Already answered is not a question
 

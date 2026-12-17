@@ -4,16 +4,17 @@
 //   Resume    resumes the paused Builder, as the board's Resume on it does
 //   Pause it  pauses the Builder as the loop's own stop does, and tells the same roles
 // Keep going, Dismiss and any other text on the first card close the question until the spend doubles; on the second
-// they only clear it.
+// they clear it and leave the Builder paused. Pause it and that answer on the second are the operator's decision: the
+// mark keeps it for that pause, and `ds spend resume` (spend-rulings.ts) refuses while it stands.
 //
 // The `runaway-w` mark of a unit says where its spend question stands. Only the loop raises and clears cards; the
 // squad's Thinker (`ds spend rule`, spend-rulings.ts) and the operator's answers write the mark:
 //   asked   the Thinker was asked (`raised`: the spend then); no card is up
 //   card    the operator's card is up (`raised`: the spend when it went up)
 //   held    answered: the Builder goes on (`raised`: the spend at the answer, `from` too after a spend pause)
-//   paused  the Builder is paused for spend (`raised` as it was)
+//   paused  the Builder is paused for spend (`raised` as it was; `operator`: the pause the operator decided)
 import { sendMessage } from "../messages/messages.ts";
-import { pause, paused, resume, type PauseTarget } from "../pause/pause.ts";
+import { intents, pause, paused, resume, type PauseTarget } from "../pause/pause.ts";
 import type { Row, Store } from "../core/store.ts";
 
 export const RUNAWAY_KIND = "runaway_unit";
@@ -28,7 +29,7 @@ export type SpendState = "asked" | "card" | "held" | "paused";
 export type SpendRuling = { what: "keep" | "pause" | "operator"; why: string; recommend?: "keep" | "pause"; who: string; spent: number };
 /** `now`: the spend last seen while the question was open; `from`: the spend the Builder ran again from after a spend
  *  pause. A mark from before the states has `paused` and no `state`: read it through `stateOf`. */
-export type RunawayMark = { state?: SpendState; raised: number; now: number; asked_at?: number; ruling?: SpendRuling; paused?: boolean; from?: number };
+export type RunawayMark = { state?: SpendState; raised: number; now: number; asked_at?: number; ruling?: SpendRuling; paused?: boolean; from?: number; operator?: string };
 export const markKey = (project: string, squad: string, slug: string) => ({ project, subject: `unit-tokens.${squad}.${slug}`, kind: "runaway-w" });
 export function runawayMark(r: Row | null): RunawayMark | null {
   if (!r) return null;
@@ -64,10 +65,23 @@ export function builderOf(store: Store, project: string, squad: string, wt: stri
   return m ? String(m.suffix ?? "") : null;
 }
 
-const builderTarget = (project: string, squad: string, suffix: string) => ({ scope: "member", project, squad, role: "builder", suffix }) satisfies PauseTarget;
+export const builderTarget = (project: string, squad: string, suffix: string) => ({ scope: "member", project, squad, role: "builder", suffix }) satisfies PauseTarget;
 
-/** Pauses the Builder for spend and tells the squad's Lead and each of its Thinkers. Throws when it cannot be paused. */
-export function pauseForSpend(store: Store, a: { project: string; squad: string; slug: string; suffix: string; raised: number; reason: string }, now: number): void {
+/** The open spend pause of a Builder (its own pause intent, asked for by `runaway`), or null. */
+export function spendPause(store: Store, project: string, squad: string, suffix: string): Row | null {
+  return intents(store, builderTarget(project, squad, suffix)).find((r) => r.scope === "member" && r.source === "manual" && r.requested_by === "runaway") ?? null;
+}
+
+// How a paused Builder starts again, as each role is told.
+function resumedBy(role: string, slug: string, operator: boolean): string {
+  if (operator) return "the operator resumes it from the board";
+  if (role === "lead") return "its Thinker or the operator resumes it";
+  return `once it should go on, resume it with ~/.dev-studio/bin/ds spend resume ${slug} "<why>" (at or over unit_spend_max only the operator does)`;
+}
+
+/** Pauses the Builder for spend and tells the squad's Lead and each of its Thinkers (`operator`: the operator asked
+ *  for it, so only they resume it). Throws when it cannot be paused. */
+export function pauseForSpend(store: Store, a: { project: string; squad: string; slug: string; suffix: string; raised: number; reason: string; operator?: boolean }, now: number): void {
   const { project, squad, slug, suffix } = a, who = suffix ? `builder-${suffix}` : "builder";
   store.tx(() => {
     pause(store, builderTarget(project, squad, suffix), { source: "manual", by: "runaway" }, now);
@@ -78,7 +92,7 @@ export function pauseForSpend(store: Store, a: { project: string; squad: string;
     const to = [{ role: "lead", suffix: "" }, ...thinkers.map((t) => ({ role: "thinker", suffix: t.suffix }))];
     for (const t of to) sendMessage(store, { to: { project, squad, ...t }, from: { project, squad, role: "loop", suffix: "", member: null },
       subject: `Builder paused for spend: ${slug}`,
-      body: `The loop paused ${who} (unit ${slug}): ${a.reason}. Do not restart or replace it; the operator resumes it from the board.`,
+      body: `The loop paused ${who} (unit ${slug}): ${a.reason}. Do not restart or replace it; ${resumedBy(t.role, slug, a.operator === true)}.`,
       key: `unit-stop:${squad}/${slug}:${a.raised}${t.role === "lead" ? "" : `:thinker:${t.suffix}`}` }, now);
   });
 }
@@ -127,25 +141,39 @@ export function spendRefused(store: Store, project: string, c: SpendCard, answer
   return paused(store, { project, squad: c.squad }) ? "resume the paused squad first" : null;
 }
 
+// Writes on the mark that the operator decided the Builder's open spend pause.
+function operatorDecided(store: Store, project: string, c: SpendCard, suffix: string, now: number): void {
+  const p = spendPause(store, project, c.squad, suffix);
+  if (!p) return;
+  const seen = runawayMark(store.get("episodes", markKey(project, c.squad, c.unit)));
+  saveMark(store, project, c.squad, c.unit, { raised: c.spend, now: c.spend, ...seen, state: "paused", operator: String(p.generation) }, now);
+}
+
 /** Carries out a spend card's answer. `refused` = nothing was done and the card stays up. */
 export function answerSpend(store: Store, project: string, c: SpendCard, answer: string, now: number): { refused: string } | Record<string, unknown> {
   const act = acting(c, answer.trim().toLowerCase()), seen = runawayMark(store.get("episodes", markKey(project, c.squad, c.unit)));
   if (!act) {
     if (c.kind === RUNAWAY_KIND && seen && stateOf(seen, true) === "card" && !beforePause(c.spend, seen))
       saveMark(store, project, c.squad, c.unit, { ...seen, state: "held", raised: seen.now, ruling: undefined }, now);
+    // Keep paused, Dismiss or other text on the pause card; a card from before the last spend pause says nothing about this one.
+    if (c.kind === RUNAWAY_PAUSE_KIND && !beforePause(c.spend, seen)) operatorDecided(store, project, c, c.suffix, now);
     return {};
   }
   const why = spendRefused(store, project, c, answer);
   if (why) return { refused: why };
   const suffix = targetSuffix(store, project, c)!, t = builderTarget(project, c.squad, suffix);
   // Answered too late: the Builder is already where the answer would put it.
-  if (act === "pause" ? ownPause(store, project, c.squad, suffix) : !paused(store, t)) return {};
+  if (act === "pause" ? ownPause(store, project, c.squad, suffix) : !paused(store, t)) {
+    if (act === "pause" && !beforePause(c.spend, seen)) operatorDecided(store, project, c, suffix, now);
+    return {};
+  }
   try {
     return store.tx(() => {
       if (act === "resume") { resume(store, t, now); return { spend_resumed: c.unit }; }
       const raised = seen && stateOf(seen, true) !== "paused" ? seen.raised : c.spend;
-      pauseForSpend(store, { project, squad: c.squad, slug: c.unit, suffix, raised, reason: "the operator paused it" }, now);
+      pauseForSpend(store, { project, squad: c.squad, slug: c.unit, suffix, raised, reason: "the operator paused it", operator: true }, now);
       saveMark(store, project, c.squad, c.unit, { now: c.spend, ...seen, state: "paused", raised, ruling: undefined }, now);
+      operatorDecided(store, project, c, suffix, now);
       return { spend_paused: c.unit };
     });
   } catch (e) {
