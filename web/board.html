@@ -2060,6 +2060,9 @@ function toastOf(e) {
     // A card the loop kept up is no longer "sent": show it again with its buttons.
     if (p.kind === "dismiss" && r.kept) for (const k of [...sentQ.keys()]) if (k.startsWith(e.project + "/_studio/" + r.kept)) sentQ.delete(k);
     if (p.kind === "dismiss" && mine.has(p.id) && r.reset_refused) return "free reset not used: " + r.reset_refused;
+    if (p.kind === "dismiss" && mine.has(p.id) && r.spend_refused) return "the card stays up: " + r.spend_refused;
+    if (p.kind === "dismiss" && mine.has(p.id) && r.spend_resumed) return "Builder of " + r.spend_resumed + " resumed";
+    if (p.kind === "dismiss" && mine.has(p.id) && r.spend_paused) return "Builder of " + r.spend_paused + " paused";
     if (p.kind === "dismiss" && mine.has(p.id) && r.reset_skipped) return "free reset skipped: the loop will not use it";
     if (p.kind === "account-reset-skip" && r.ok !== false && mine.has(p.id)) return r.skip ? "free reset skipped: the loop leaves it" : "free reset: auto-use on again";
     if (p.kind === "doctor" && mine.has(p.id)) return r.ok === false ? "check failed: " + (r.error || "no reason given") : "checked";

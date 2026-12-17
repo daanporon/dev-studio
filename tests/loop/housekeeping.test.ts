@@ -18,7 +18,9 @@ import compaction from "../../bin/loop/reconcilers/compaction.ts";
 import alerts, { alertGone, cksum, unitSpend } from "../../bin/loop/reconcilers/alerts.ts";
 import { cardTitle } from "../../bin/loop/messages/cards.ts";
 import { wake } from "../../bin/loop/pause/wake.ts";
-import { pause, resume } from "../../bin/loop/pause/pause.ts";
+import { pause, paused, resume } from "../../bin/loop/pause/pause.ts";
+import studioFulfiller from "../../bin/loop/fulfil/studio.ts";
+import { answerCore } from "../../bin/board/operator-writes.ts";
 import { LoopActuator } from "../../bin/loop/core/actuator.ts";
 import { FakeBackend as FakeOrca } from "../../bin/loop/fakes/orca.ts";
 import pokeFulfiller from "../../bin/loop/fulfil/poke.ts";
@@ -293,7 +295,7 @@ describe("step 5: runaway unit", () => {
     expect(p.text, "  names the unit, tokens and the median").toContain("u2 in auth has spent 7.0M weighted tokens");
     expect(p.text, "  and the median").toContain("median 2.0M of 3 done standard units");
     expect(a[0]).toMatchObject({ squad: "auth", subject: "unit-tokens.auth.u2", episode: "unit-spent" });
-    expect(p, "unit-tokens alert: its own option").toMatchObject({ target: "squad", option: "looked at it", title: "Unit spending a lot", unit: "u2", id: `sweep-unit-tokens.auth.u2-${cksum("unit-spent")}` });
+    expect(p, "unit-tokens alert: its two answers").toMatchObject({ target: "squad", option: "", fields: { options: ["Keep going", "Pause it"] }, title: "Unit spending a lot", unit: "u2", id: `sweep-unit-tokens.auth.u2-${cksum("unit-spent")}` });
     expect(alertsOf(await tick(T + 60)).length, "  rerun: no second alert").toBe(0);
   });
 
@@ -402,9 +404,9 @@ describe("step 5: runaway unit", () => {
       const a = alertsOf(await tick(T + 120));
       expect(stops()).toEqual([{ scope: "member", squad: "auth", role: "builder", suffix: "u2", source: "manual", requested_by: "runaway" }]);
       expect(a.length).toBe(1);
-      expect(a[0].payload as Row).toMatchObject({ title: "Builder paused for spend", unit: "u2", card: "runaway_pause", fields: { suffix: "u2" } });
+      expect(a[0].payload as Row).toMatchObject({ title: "Builder paused for spend", unit: "u2", card: "runaway_pause", fields: { suffix: "u2", options: ["Resume", "Keep paused"] } });
       expect((a[0].payload as Row).text).toContain("60.0M weighted tokens, 2x or more of the 30.0M");
-      expect((a[0].payload as Row).text).toContain("press Resume");
+      expect((a[0].payload as Row).text).toContain("answer Resume, or Keep paused");
       expect(mail().length).toBe(1);
       expect(mail()[0]).toMatchObject({ to_role: "lead", subject: "Builder paused for spend: u2" });
       expect(mail()[0].body).toContain("Do not restart");
@@ -439,25 +441,188 @@ describe("step 5: runaway unit", () => {
       expect(mail()).toEqual([]);
     });
 
-    test("after a resume the next pause needs 2x the spend at resume", async () => {
-      const { s, tick, spend, stops, mail } = await carded();
+    test.each([["2", " If nobody answers, the loop pauses the Builder at 14.0M."], ["3", " If nobody answers, the loop pauses the Builder at 21.0M."], ["0", null]])("the card's warning with unit_spend_stop_x %s", async (x, warning) => {
+      const s = runaway(7_000_000);
+      limitRow(s, "unit_spend_stop_x", String(x));
+      const text = String((alertsOf(await loopOf(s, alerts).tick(T))[0].payload as Row).text);
+      if (warning) expect(text.endsWith(warning)).toBe(true);
+      else expect(text).not.toContain("If nobody answers");
+    });
+
+    test("the Lead and every Thinker that is not gone are told once each", async () => {
+      const { s, tick, spend, mail } = await carded();
+      member(s, "auth", "thinker", "id::/w/t1");
+      member(s, "auth", "thinker", "id::/w/t2", "b");
+      s.upsert("members", { project: L, squad: "auth", wt: "id::/w/t3" }, { role: "thinker", suffix: "c", status: "gone", want: "gone", observed_at: T, updated_at: T });
       spend(60_000_000);
       await tick(T + 60);
+      await tick(T + 120);
+      expect((s.db.query("SELECT to_role || ':' || to_suffix AS r FROM messages ORDER BY r").all() as Row[]).map((r) => r.r)).toEqual(["lead:", "thinker:", "thinker:b"]);
+      expect(new Set(mail().map((m) => m.body)).size).toBe(1);
+    });
+
+    test("the spend card clears once the Builder is paused for spend", async () => {
+      const { s, tick, spend } = await carded();
+      const card = { kind: "runaway_unit", squad: "auth", unit: "u2", spend: 30_000_000 } as Row;
+      expect(alertGone(s, L, card, T + 1)).toBe(false);
+      spend(60_000_000);
+      await tick(T + 60);
+      expect(alertGone(s, L, card, T + 61)).toBe("the Builder was paused");
+    });
+
+    test("a resumed Builder gets a card at twice the spend at resume and a pause at twice that; the same after a second resume", async () => {
+      const { s, tick, spend, stops } = await carded();
       const target = { scope: "member" as const, project: L, squad: "auth", role: "builder", suffix: "u2" };
       const card = { kind: "runaway_pause", squad: "auth", unit: "u2", suffix: "u2" } as Row;
+      spend(60_000_000);
+      await tick(T + 60);
       expect(alertGone(s, L, card, T + 61)).toBe(false);
-      resume(s, target, T + 90);
-      expect(alertGone(s, L, card, T + 91)).toBe("the Builder was resumed");
-      spend(65_000_000);
-      await tick(T + 120);
-      expect(stops()).toEqual([]);
-      spend(129_000_000);
-      await tick(T + 180);
-      expect(stops()).toEqual([]);
-      spend(130_000_000);
-      expect(alertsOf(await tick(T + 240)).length).toBe(1);
-      expect(stops().length).toBe(1);
-      expect(mail().length).toBe(2);
+      let at = T + 120, base = 65_000_000, oldSpend = 30_000_000;
+      const step = async () => alertsOf(await tick(at += 60));
+      for (const round of [1, 2]) {
+        resume(s, target, at);
+        expect(alertGone(s, L, card, at)).toBe("the Builder was resumed");
+        spend(base);
+        // The card from before the pause is still up here: it is not this round's card, and it clears.
+        expect(await step()).toEqual([]);
+        expect(alertGone(s, L, { kind: "runaway_unit", squad: "auth", unit: "u2", spend: oldSpend }, at)).toBe("the Builder was paused");
+        spend(2 * base - 1);
+        expect(await step()).toEqual([]);
+        expect(stops()).toEqual([]);
+        spend(2 * base);
+        const again = await step();
+        expect(again.map((a) => [a.episode, (a.payload as Row).card]), `round ${round}: the card`).toEqual([[`unit-spent@2x@${base}`, "runaway_unit"]]);
+        oldSpend = 2 * base;
+        s.upsert("observed_alerts", { project: L, id: "c1" }, { doc: JSON.stringify({ kind: "runaway_unit", squad: "auth", unit: "u2", spend: oldSpend }), observed_at: T });
+        spend(4 * base - 1);
+        expect(await step()).toEqual([]);
+        expect(stops()).toEqual([]);
+        spend(4 * base);
+        expect((await step()).map((a) => (a.payload as Row).card), `round ${round}: the pause`).toEqual(["runaway_pause"]);
+        expect(stops().length).toBe(1);
+        base = 4 * base + 5_000_000;
+      }
+    });
+  });
+
+  describe("the spend cards' answers", () => {
+    const target = { scope: "member" as const, project: L, squad: "auth", role: "builder", suffix: "u2" };
+    const docs = {
+      spending: { kind: "runaway_unit", squad: "auth", unit: "u2", spend: 7_000_000, options: ["Keep going", "Pause it"] },
+      paused: { kind: "runaway_pause", squad: "auth", unit: "u2", suffix: "u2", spend: 14_000_000, options: ["Resume", "Keep paused"] },
+    };
+    function up(doc: Row) {
+      const s = runaway(7_000_000), file = join(s.root, L, "alerts.json");
+      member(s, "auth", "thinker", "id::/w/t1");
+      s.upsert("episodes", { project: L, subject: "unit-tokens.auth.u2", kind: "runaway-w" }, { squad: "auth", episode_key: "unit-spent", count: 1, state: JSON.stringify({ raised: 7_000_000, now: 7_000_000 }), source: "loop", observed_at: T });
+      const add = Bun.spawnSync(["bash", join(import.meta.dir, "..", "..", "bin", "lib", "alerts.sh"), file, "add", "c1", "t", "text", "", "", JSON.stringify(doc)]);
+      expect(add.exitCode).toBe(0);
+      s.upsert("observed_alerts", { project: L, id: "c1" }, { doc: JSON.stringify(doc), observed_at: T });
+      const answer = async (said: string | null) => {
+        const { row } = s.requestAny("dismiss", { id: "c1", ...(said === null ? {} : { answer: said }) }, { project: L, by: "board" });
+        const payload = { id: "c1", request: Number(row.id), ...(said === null ? {} : { answer: said }) };
+        const out = await studioFulfiller.exec!({ project: L, squad: null, subject: `req:${row.id}`, kind: "dismiss", episode: `req:${row.id}`, payload } as Action, { store: s, now: T + 10 } as never);
+        expect(out).toEqual({ done: true });
+        return JSON.parse(String(s.get("requests", { id: Number(row.id) })?.result)) as Row;
+      };
+      const up = () => (JSON.parse(readFileSync(file, "utf8")).alerts as Row[]).length;
+      const mark = () => JSON.parse(String(s.get("episodes", { project: L, subject: "unit-tokens.auth.u2", kind: "runaway-w" })?.state)) as Row;
+      const mail = () => s.db.query("SELECT to_role, body FROM messages ORDER BY to_role").all() as Row[];
+      return { s, answer, up, mark, mail };
+    }
+
+    test("Resume resumes the Builder and closes the card", async () => {
+      const t = up(docs.paused);
+      pause(t.s, target, { by: "runaway" }, T);
+      expect(await t.answer("Resume")).toMatchObject({ dismissed: "c1", spend_resumed: "u2" });
+      expect(paused(t.s, target)).toBe(false);
+      expect(t.up()).toBe(0);
+    });
+
+    test.each([["Keep paused"], [null]])("%p closes the pause card and the Builder stays paused", async (said) => {
+      const t = up(docs.paused);
+      pause(t.s, target, { by: "runaway" }, T);
+      expect(await t.answer(said)).toMatchObject({ dismissed: "c1" });
+      expect(paused(t.s, target)).toBe(true);
+      expect(t.up()).toBe(0);
+    });
+
+    test.each([["Keep going"], [null]])("%p closes the spend card and pauses nothing", async (said) => {
+      const t = up(docs.spending);
+      expect(await t.answer(said)).toMatchObject({ dismissed: "c1" });
+      expect(paused(t.s, target)).toBe(false);
+      expect(t.mark()).toEqual({ raised: 7_000_000, now: 7_000_000 });
+      expect(t.mail()).toEqual([]);
+      expect(t.up()).toBe(0);
+    });
+
+    test("Pause it pauses the Builder, tells the Lead and the Thinker, marks the unit and raises no card", async () => {
+      const t = up(docs.spending);
+      expect(await t.answer("Pause it")).toMatchObject({ dismissed: "c1", spend_paused: "u2" });
+      expect(t.s.db.query("SELECT scope, role, suffix, source, requested_by FROM pause_intents WHERE cleared_at IS NULL").all()).toEqual([{ scope: "member", role: "builder", suffix: "u2", source: "manual", requested_by: "runaway" }]);
+      expect(t.mark()).toEqual({ raised: 7_000_000, now: 7_000_000, paused: true });
+      expect(t.mail().map((m) => m.to_role)).toEqual(["lead", "thinker"]);
+      expect(String(t.mail()[0].body)).toContain("the operator paused it. Do not restart or replace it");
+      expect(t.up()).toBe(0);
+      t.s.db.run("DELETE FROM observed_alerts");
+      expect(alertsOf(await loopOf(t.s, alerts).tick(T + 60)).length).toBe(0);
+      resume(t.s, target, T + 90);
+      await loopOf(t.s, alerts).tick(T + 120);
+      expect(t.mark(), "the restart rule applies to it too").toEqual({ raised: 7_000_000, now: 7_000_000, from: 7_000_000 });
+    });
+
+    test("Resume on a Builder that already runs, and Pause it on one already paused, just close the card", async () => {
+      const running = up(docs.paused);
+      expect(await running.answer("Resume")).toMatchObject({ dismissed: "c1" });
+      expect(running.up()).toBe(0);
+      const stopped = up(docs.spending);
+      pause(stopped.s, target, {}, T);
+      expect(await stopped.answer("Pause it")).toMatchObject({ dismissed: "c1" });
+      expect(stopped.mail()).toEqual([]);
+      expect(stopped.up()).toBe(0);
+    });
+
+    test("Resume under a paused squad keeps the card and says why", async () => {
+      const t = up(docs.paused);
+      pause(t.s, target, { by: "runaway" }, T);
+      pause(t.s, { scope: "squad", project: L, squad: "auth" }, {}, T);
+      expect(await t.answer("Resume")).toEqual({ ok: true, spend_refused: "resume the paused squad first", kept: "c1" });
+      expect(paused(t.s, target)).toBe(true);
+      expect(t.up()).toBe(1);
+    });
+
+    test.each(["a paused squad", "a resume under way"])("Pause it under %s still places the Builder's own pause", async (under) => {
+      const t = up(docs.spending);
+      if (under === "a paused squad") pause(t.s, { scope: "squad", project: L, squad: "auth" }, {}, T);
+      else { pause(t.s, target, {}, T); t.s.db.run("UPDATE pause_intents SET cleared_at = ?", [T]); t.s.upsert("pause_members", { project: L, squad: "auth", role: "builder", suffix: "u2" }, { state: "resuming" }); }
+      expect(paused(t.s, target)).toBe(true);
+      expect(await t.answer("Pause it")).toMatchObject({ dismissed: "c1", spend_paused: "u2" });
+      expect(t.s.db.query("SELECT COUNT(*) AS n FROM pause_intents WHERE scope = 'member' AND cleared_at IS NULL").get()).toEqual({ n: 1 });
+      expect(t.mail().map((m) => m.to_role)).toEqual(["lead", "thinker"]);
+    });
+
+    test.each([["Resume", docs.paused], ["Pause it", docs.spending]])("%s on a Builder that is gone keeps the card and says why", async (said, doc) => {
+      const t = up(doc);
+      t.s.db.run("UPDATE members SET want = 'gone' WHERE role = 'builder' AND suffix = 'u2'");
+      expect(await t.answer(said)).toEqual({ ok: true, spend_refused: "the Builder is gone", kept: "c1" });
+      expect(t.up()).toBe(1);
+    });
+
+    test("an MCP answer that cannot run is refused with the reason and files nothing", () => {
+      const t = up(docs.paused);
+      pause(t.s, target, { by: "runaway" }, T);
+      pause(t.s, { scope: "squad", project: L, squad: "auth" }, {}, T);
+      let why = "";
+      try { answerCore(t.s, { project: L, topic: "_studio", id: "c1", answer: "Resume" }, "mcp:test"); } catch (e) { why = JSON.stringify(e) + String((e as Error).message ?? ""); }
+      expect(why).toContain("the card stays up: resume the paused squad first");
+      expect(t.s.db.query("SELECT COUNT(*) AS n FROM requests WHERE kind = 'dismiss'").get()).toEqual({ n: 0 });
+    });
+
+    test.each([["spending", { kind: "runaway_unit", squad: "auth", unit: "u2", suggestion: "looked at it", options: ["looked at it"] }], ["paused", { kind: "runaway_pause", squad: "auth", unit: "u2", suffix: "u2", suggestion: "got it", options: ["got it"] }]])("an old one-option %s card still dismisses and acts on nothing", async (_n, doc) => {
+      const t = up(doc);
+      expect(await t.answer(null)).toMatchObject({ dismissed: "c1" });
+      expect(t.mail()).toEqual([]);
+      expect(t.up()).toBe(0);
     });
   });
 
