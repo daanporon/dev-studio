@@ -124,7 +124,14 @@ describe("fingerprints (tests/orca-adapter.sh limited)", () => {
     ["U40: the real screen wrapped in a narrow pane -> the same reset", screen("dialog-weekly-credits-wrapped.txt"), timeless, { reset: SIX, dialog: true }],
     ["U40: the real screen, working with recent output -> dialog row", CREDITS, working(60), { reset: SIX, dialog: true }],
     ["U40: no state time, last output long ago -> dialog row", CREDITS, { ...timeless, lastOutput: T - 900 }, { reset: SIX, dialog: true }],
-    ["U40: no state time, last output just now -> nothing yet", CREDITS, { ...timeless, lastOutput: T - 60 }, null],
+    ["U40: no state time, last output just now -> dialog row at once", CREDITS, { ...timeless, lastOutput: T - 60 }, { reset: SIX, dialog: true }],
+    ["menu: idle for one minute -> dialog row", CREDITS, { ...idle, since: T - 60 }, { reset: SIX, dialog: true }],
+    ["menu: done for one minute -> dialog row", CREDITS, { ...idle, state: "done", since: T - 60 }, { reset: SIX, dialog: true }],
+    ["menu: waiting for one minute -> dialog row", CREDITS, { ...idle, state: "waiting", since: T - 60 }, { reset: SIX, dialog: true }],
+    ["menu: waiting with no state time and no output time -> dialog row", CREDITS, { ...timeless, state: "waiting" }, { reset: SIX, dialog: true }],
+    ["menu: a notice without the menu, idle for one minute -> still waits", screen("weekly-notice.txt"), { ...idle, since: T - 60 }, null],
+    ["menu: a notice without the menu, waiting for long -> nothing", screen("weekly-notice.txt"), { ...idle, state: "waiting" }, null],
+    ["menu: waiting on another prompt under a notice -> nothing", `  ⎿  ${WEEKLY}\nDo you want to proceed?\n❯ 1. Yes\n  2. No\n\n  Esc to cancel`, { ...idle, state: "waiting" }, null],
     ["U40: the old wording, no state time -> dialog row", DLG, timeless, { notice: WEEKLY, reset: wk, dialog: true }],
     ["U40: a notice with no dialog and no time at all -> nothing", screen("weekly-notice.txt"), timeless, null],
     ["U40: near-miss, no time -> nothing", screen("dialog-near-miss.txt"), timeless, null],
@@ -438,6 +445,45 @@ describe("limits reconciler (the removed sweep tests step 3)", () => {
     expect(d[0]).toMatchObject({ payload: { stop: true, why: "limit" } });
     // The fulfiller's re-read of the same facts keeps it: the stop is not dropped as stale.
     expect(await memberFulfiller.stale(d[0] as never, { store: s, now: T } as never)).toBe(false);
+  });
+
+  // No usage reading here: only the menu on screen can make these limited.
+  for (const state of ["idle", "done", "waiting"]) {
+    test(`a Builder ${state} with the limit menu on screen for one minute is limited and stopped to move`, async () => {
+      const s = imported();
+      for (const a of ["acct-a", "acct-b"]) usage(s, "10", "10", a);
+      worker(s, BUILDER, state, { tail: screen("dialog-weekly-credits.txt"), since: T - 60, out: T - 60 });
+      live(s, BUILDER, state);
+      expect(await reconcile(s, picker(OTHER))).toEqual([]);
+      expect(String(s.get("observed_workers", { project: "fx", wt: BUILDER })!.limited ?? "").endsWith("\tdialog")).toBe(true);
+      expect(listed(s)).toHaveLength(1);
+      const d = stops(decided(s)).filter((x) => x.member === BUILDER);
+      expect(d).toHaveLength(1);
+      expect(d[0]).toMatchObject({ payload: { stop: true, why: "limit" } });
+      expect(await memberFulfiller.stale(d[0] as never, { store: s, now: T } as never)).toBe(false);
+    });
+
+    test(`a Builder ${state} on the limit menu with no room stays put and keeps its limit bar`, async () => {
+      const s = imported();
+      usage(s, "10", "10");
+      for (const a of ["acct-a", "acct-b"]) usage(s, "100", "100", a);
+      worker(s, BUILDER, state, { tail: screen("dialog-weekly-credits.txt"), since: T - 60, out: T - 60 });
+      live(s, BUILDER, state);
+      expect(await reconcile(s, picker(SAME))).toEqual([]);
+      expect(stops(decided(s)).filter((x) => x.member === BUILDER)).toEqual([]);
+      expect(listed(s)).toHaveLength(1);
+      expect(member(s, BUILDER).limited_until).toBeGreaterThan(T);
+    });
+  }
+
+  test("a waiting member on another prompt under a limit notice, with no full account, is not limited", async () => {
+    const s = imported();
+    usage(s, "10", "10");
+    worker(s, BUILDER, "waiting", { tail: `  ⎿  ${WEEKLY}\nDo you want to proceed?\n❯ 1. Yes\n  2. No\n\n  Esc to cancel` });
+    live(s, BUILDER, "waiting");
+    expect(await reconcile(s, picker(OTHER))).toEqual([]);
+    expect(s.get("observed_workers", { project: "fx", wt: BUILDER })!.limited ?? "none").toBe("none");
+    expect(stops(decided(s))).toEqual([]);
   });
 
   test("a waiting member on another prompt, or on the menu with no limit row, is left alone", async () => {
@@ -916,11 +962,14 @@ describe("only the usage reading ends an account's probe-read limits early", () 
   test("a live role that just got the limit menu leaves the account blocked", async () => {
     const s = imported();
     await both(s);
-    // scan() does not read the menu of a role that stopped under 10 minutes ago, so it looks like plain output.
+    // The menu is read at once, so the account is now held until the reset the menu names, past the reading's.
     worker(s, THINKER, "idle", { since: T + 30, out: T + 30, tail: screen("dialog-weekly-u22.txt") });
     await reconcile(s, picker(SAME), T + 60);
     expect(episode(s, LEAD, "limited")!.state).toBe("usage");
-    heldAt(s, T + 60);
+    expect(episode(s, THINKER, "limited")!.state).toBe("dialog");
+    expect(s.get("episodes", A)?.ended_at ?? null).toBe(Date.UTC(2026, 9, 31, 20) / 1000);
+    expect(accountBlock(s, "claude", ACCT, T + 60)).toBe("limited");
+    expect(lifts(s)).toEqual([]);
   });
   test("the probe dropping below the limit closes them, with the hold, and logs one lift", async () => {
     const s = imported();
