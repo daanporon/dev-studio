@@ -1457,6 +1457,11 @@ for that squad in front of the chat, with the ask box on top set to the member y
 Overview tab it is set to the Thinker, or to the Lead when the squad has no Thinker. A
 badge on the button counts the squad's answers you have not seen. Escape returns to the chat.
 
+**The shown role's controls from the Chat panel.** On a phone, and in any chat that is not the full-screen view with its
+side panel, the title has a **⋯** button before ✕. It opens the menu of the member you are chatting with, the same one as
+on its Crew row without **chat**: Restart, Reload, Move to main, pause and pin among them. It is not shown on the Team tab,
+in the terminal or for the Studio.
+
 **Full-screen chat.** On a computer, the full-screen button next to ✕ (four corners) makes the Chat panel fill the board's
 window (not the browser's own full screen); pressed again, it brings back the box. The board remembers the choice in
 this browser, so the next chat and a reload open the same way. In full screen the talk runs at most about 80
