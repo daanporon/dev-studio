@@ -7603,7 +7603,10 @@ function StudioCorner({ studios, project, newAnswers, toast, openChat, onQuestio
     if (hopFor.current === undefined) { hopFor.current = shown; return; }
     if (shown == null || shown === hopFor.current) return;
     hopFor.current = shown;
-    if (!document.hidden && !(window.matchMedia && window.matchMedia("(prefers-reduced-motion:reduce)").matches)) setHop(true);
+    if (document.hidden || (window.matchMedia && window.matchMedia("(prefers-reduced-motion:reduce)").matches)) return;
+    setHop(true);
+    const t = setTimeout(() => setHop(false), 900);   // in case animationend never comes (the robot was redrawn mid-hop)
+    return () => { clearTimeout(t); setHop(false); };
   }, [loaded, shown]);
   if (!studios.length) return null;
   const many = studios.length > 1;
