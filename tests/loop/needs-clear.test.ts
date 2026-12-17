@@ -72,6 +72,23 @@ describe("Agent broke again", () => {
   });
 });
 
+describe("Agent presence unknown", () => {
+  const card = (over: Row = {}): Row => ({ asker: "sweep", id: "loop-u-1", title: "Agent presence unknown", kind: "agent_unknown", member: B, since,
+    question: `The loop cannot tell whether the builder u1 of lc runs (${B}): the process walk has read unknown for 5 min.`, ...over });
+  test("stays while the loop cannot tell, goes once it can or the member is gone; a card from before it had a kind too", () => {
+    const s = fx();
+    s.upsert("observed_workers", { project: "fx", wt: B }, { presence: "unknown", walk: "split", gone_at: null, account_at: T, observed_at: T });
+    s.db.run("UPDATE members SET placed_at = ? WHERE wt = ?", [T - 3600, B]);
+    for (const kind of ["agent_unknown", undefined]) {
+      s.upsert("observed_workers", { project: "fx", wt: B }, { presence: "unknown", walk: "split" });
+      expect(gone(s, card({ kind }))).toBe(false);
+      s.upsert("observed_workers", { project: "fx", wt: B }, { presence: "none", walk: "none" });
+      expect(gone(s, card({ kind }))).toBe("the loop can tell again whether it runs");
+    }
+    expect(gone(s, card({ member: "wt-none::/ws/none" }))).toBe("its member no longer exists");
+  });
+});
+
 describe("old Loop-stalled cards", () => {
   test("loop-stall-<pid> cards go", () => {
     expect(gone(fx(), { asker: "sweep", id: "loop-stall-1234", title: "Loop stalled", question: "the loop stalled", since })).toBe("loop stalls are shown on the board's loop line now");

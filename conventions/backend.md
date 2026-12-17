@@ -490,7 +490,12 @@ contract backend (U11, "Started" below).
     idle when the walk finds no agent process, else the native answer; on `state: none`, working while
     the transcript or output moved within `chat_quiet_s` (or `esc to interrupt` shows), idle at an empty
     prompt with the agent alive, else unknown. A terminal no longer listed marks the worker gone; a
-    failed list marks nothing. The decider reads the walk alone (`walkReality`), and the finish row
+    failed list marks nothing. A start no walk has read is `starting` for the spawn grace. After it the
+    member is gone once a list that succeeded shows no terminal of its own and that tick's walk finds no agent in
+    its folder (`doc.no_agent_at`); until then it is `unknown` and nothing starts.
+    A standing role proven gone within `CRASH_WINDOW_MIN` of its start counts as a crash right away, with no Studio
+    too; the third in a row parks it until a new wish.
+    The decider reads the walk alone (`walkReality`), and the finish row
     (`ds finish`, of the member's generation) stands in for Orca's dispatch: it ends a one-shot role,
     retires a Tester, lets a done Builder retire and carries the Lead's failed / no-PR report.
   - **Pause, Lead health, guards (U12b).** A pause snapshots the member from its member row and the

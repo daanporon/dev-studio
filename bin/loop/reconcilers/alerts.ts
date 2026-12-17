@@ -94,6 +94,7 @@ import { cancellationReality, cancellationRepository, sharedBuilder, sharedPr, p
 import { reviewOn } from "../squad/self-review.ts";
 import { dialogOpen } from "../squad/member-ready.ts";
 import { DIALOG_KIND } from "./liveness.ts";
+import { reality, UNKNOWN_KIND } from "../core/reality.ts";
 import { builderOf, KEEP_GOING, KEEP_PAUSED, markKey, PAUSE_IT, pauseForSpend, RESUME, RUNAWAY_KIND, RUNAWAY_PAUSE_KIND, runawayMark, type RunawayMark } from "../squad/spend-card.ts";
 
 const PICKER_STALE_S = 120;
@@ -537,6 +538,12 @@ export function alertGone(store: Store, project: string, a: Row, now = Math.floo
     const m = store.db.query("SELECT * FROM members WHERE project = ? AND wt = ? ORDER BY id DESC").get(project, String(a.member ?? "")) as Row | null;
     if (!m || ["gone", "closed"].includes(String(m.status ?? "")) || m.want === "gone") return "its member no longer exists";
     return recovered(store, project, String(a.member), "exited", since) ? "its member runs again" : false;
+  }
+  // Agent presence unknown clears on the first tick the loop can tell again (running, starting or gone).
+  if (a.kind === UNKNOWN_KIND || (!a.kind && /Agent presence unknown$/.test(String(a.title ?? "")))) {
+    const m = store.db.query("SELECT * FROM members WHERE project = ? AND wt = ? ORDER BY id DESC").get(project, String(a.member ?? "")) as Row | null;
+    if (!m || ["gone", "closed"].includes(String(m.status ?? "")) || m.want === "gone") return "its member no longer exists";
+    return reality(store, m, now) === "unknown" ? false : "the loop can tell again whether it runs";
   }
   // archive-stuck-worktrees U1: Archive slow clears once the member's worktree is removed or its squad is no longer closing.
   if (a.kind === "archive_slow") {

@@ -78,11 +78,12 @@ export async function rig(caps: Partial<Capabilities> = {}, o: { extra?: Reconci
     return l.includes("claude --") || (!!f && existsSync(f) && readFileSync(f, "utf8").includes("claude --"));
   };
   let walkFails = false;   // U31: the walk's verb exits non-zero (a Mac's ps did not answer)
-  const agents = (): LiveAccount[] => [...fake.terms.values()].filter((x) => !killed.has(x.t.id) && x.lines.some(ranClaude))
+  const loose: string[] = [];   // folders where an agent process runs with no terminal
+  const agents = (): LiveAccount[] => [...loose.map((cwd, i) => ({ cwd, agent: "claude", account: "system", kind: "main" as const, model: "opus", pid: 9000 + i, start: T })), ...[...fake.terms.values()].filter((x) => !killed.has(x.t.id) && x.lines.some(ranClaude))
     .map((x) => {
       if (!pids.has(x.t.id)) pids.set(x.t.id, 4000 + pids.size);
       return { cwd: x.t.cwd, agent: "claude", account: "system", kind: "main", model: "opus", pid: pids.get(x.t.id), start: x.t.created_at };
-    });
+    })];
   const walk = async (): Promise<LiveAccount[]> => {
     walks++;
     if (walkFails) throw new Error("agent-accounts: exit 1: orca adapter: agent-accounts: ps did not answer");
@@ -104,7 +105,7 @@ export async function rig(caps: Partial<Capabilities> = {}, o: { extra?: Reconci
   studioOn(s, "fx", on, T);   // U54: one backend per project
   s.want("squad", `fx/${SQ}`, "running", { payload: { repo: `path:${repo}`, type: "feature" },
     fill: { repo: `path:${repo}`, type: "feature", backend: on, worktree_provider: "git" }, by: "test" });
-  return { s, orca, fake, act, loop, tick, now: () => at, d, repo, killed, acted, walks: () => walks, orcaReads: () => reads,
+  return { s, orca, fake, act, loop, tick, now: () => at, d, repo, killed, loose, acted, walks: () => walks, orcaReads: () => reads,
     failWalk: (on: boolean) => { walkFails = on; } };
 }
 

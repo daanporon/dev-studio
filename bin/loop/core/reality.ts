@@ -9,6 +9,8 @@ import { hostUnreachable } from "../squad/host-reach.ts";
 import { finishOf } from "../squad/finish-read.ts";
 import type { Row, Store } from "./store.ts";
 
+/** The card kind of "Agent presence unknown" (core/decide.ts raises it, reconcilers/alerts.ts clears it). */
+export const UNKNOWN_KIND = "agent_unknown";
 export type Reality = "none" | "starting" | "running" | "unknown";
 // Reality as the decider reads it: running, none or unknown from presence (U149). A member the loop
 // placed that no walk has read since (no worker row yet, or one older than the start) is "starting"
@@ -68,13 +70,22 @@ export function staleWorkingAt(store: Store, m: Row): number | null {
 
 // Reality from the process walk alone (U10's new input, U12's for a squad off Orca): an agent process
 // in the member's worktree is running, none is none, a failed or split walk unknown; a start no walk
-// has read since is starting for the spawn grace, then unknown. A shell left open is no agent.
+// has read since is starting for the spawn grace, then none once goneSinceGrace proves it, else unknown.
+// A shell left open is no agent.
 export function walkReality(store: Store, m: Row, now: number): Reality {
   const w = m.wt ? store.get("observed_workers", { project: m.project, wt: m.wt }) : null, placed = lastStart(m);
   const unread = !w || w.gone_at != null || Number(w.account_at ?? 0) <= placed;
   if (w && w.gone_at == null && w.walk === "running") return "running";
   if (w && w.gone_at != null && Number(w.gone_at) > placed) return "none";
-  if (placed && unread) return now - placed < graceS() ? "starting" : "unknown";
+  if (placed && unread) return now - placed < graceS() ? "starting" : goneSinceGrace(w, placed) ? "none" : "unknown";
   if (!w || w.gone_at != null || w.walk === "none") return "none";
   return "unknown";
+}
+// An agent that stopped within seconds of a restart, before any walk read it: gone_at still holds the death before
+// that start. It is gone once, past the start's spawn grace, one tick listed no terminal of its own and its process
+// walk found no agent in the folder (doc.no_agent_at, observers/contract.ts). A list or a walk that failed since then
+// proves nothing. Orca's rows carry no no_agent_at, so a squad on Orca never reads it.
+function goneSinceGrace(w: Row | null, placed: number): boolean {
+  if (w?.gone_at == null) return false;
+  try { return Number(JSON.parse(String(w.doc ?? "{}"))?.no_agent_at ?? 0) >= placed + graceS(); } catch { return false; }
 }

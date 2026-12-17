@@ -25,7 +25,7 @@ import type { Action } from "../core/plugins.ts";
 import { now, type Row, type Store } from "../core/store.ts";
 import { deliver } from "./poke.ts";
 import { actionBlock, ensureTransition, memberKey, startBlock, type Target } from "../pause/pause.ts";
-import { lastStart, lock, startEpisode, stopCallKey, view, walkedGone } from "../squad/member-state.ts";
+import { crashCapped, lastStart, lock, startEpisode, stopCallKey, view, walkedGone } from "../squad/member-state.ts";
 import { queuedWhy, withdraw } from "../squad/queued-builder.ts";
 import { limitStuck, switchFacts, SWITCH_WHYS } from "../capacity/switches.ts";
 import { limitNum, overrideOf, RESERVE, reservationOf, sameModel } from "../capacity/pick.ts";
@@ -275,6 +275,8 @@ const member: Fulfiller = {
     if (!sent) {
       const fresh = current(store, a);
       if (!fresh) return { dropped: "no longer this member's start" };
+      // The decider runs before liveness counts this tick's crash: the third one caps the member, so its start goes no further.
+      if (onContract(store, m.project, m.squad, m.host) && crashCapped(store, fresh)) return { dropped: "it crashed three times in a row" };
       const refused = queuedWhy(store, fresh, false, at);
       if (refused) { withdraw(store, fresh, refused, "loop", undefined, at); return { dropped: `queued Builder withdrawn: ${refused}` }; }
     }
