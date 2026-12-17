@@ -586,7 +586,7 @@ const CHAT_CHECK = (want: string) => `((want) => { const q = (s) => document.que
   const lab = q('.chat-tab[title="tester"] .chat-swlabel'); if (lab && lab.textContent === "tester" && lab.scrollWidth > lab.clientWidth) bad.push("the short label tester is cut");
   return bad; })(${JSON.stringify(want)})`;
 // chat quote: select the first line of the newest reply in the chat log (a real range on its text), so the Quote button shows;
-// `press` also taps it and needs the box to hold `> <line>` and a blank line. The base page has no button: it only opens the chat.
+// `press` also taps it and needs the line in the card above the box, the box empty, and a ✕ that is 44 px on a touch screen. The base page has no button: it only opens the chat.
 const quoteView = (press: boolean): Open => async (p, base) => {
   await p.route("**/api/chat?*", async (r: any) => {
     const res = await r.fetch(), j = await res.json();
@@ -624,11 +624,37 @@ const quoteView = (press: boolean): Open => async (p, base) => {
   }
   if (!press) return true;
   await b.click(); await p.waitForTimeout(300);
-  const got = await p.locator(".chat-in").first().inputValue();
-  if (got !== "> " + picked + "\n\n") { console.log(`  chat-quote: the box holds ${JSON.stringify(got)}, not the quoted line`); return false; }
+  const got = await p.locator(".chat-in").first().inputValue(), card = (await p.locator(".chat-qtxt").count()) ? await p.locator(".chat-qtxt").textContent() : null;
+  if (got !== "" || card !== picked) { console.log(`  chat-quote: the box holds ${JSON.stringify(got)} and the card ${JSON.stringify(card)}, not the quoted line in the card`); return false; }
+  const rm = await p.locator('.chat-qrm[aria-label="Remove the quote"]').boundingBox();
+  if (!rm || (touch && (rm.width < 44 || rm.height < 44))) { console.log(`  chat-quote: the ✕ is missing or under 44 px (${JSON.stringify(rm)})`); return false; }
   const f = await p.evaluate(() => { const e = document.activeElement as HTMLTextAreaElement | null; return { box: !!e && e.classList.contains("chat-in"), end: !!e && e.selectionStart === e.value.length }; });
   if (!f.box || !f.end) { console.log(`  chat-quote: after the tap the compose box is not focused with the cursor at the end (${JSON.stringify(f)})`); return false; }
   return (await p.locator(".chat-quote").count()) === 0;
+};
+// a sent message with quotes: the tall one is cut with a 44 px "Show all" that opens it, the short one has no button, and the quote's text keeps 4.5:1.
+const quoteSentView: Open = async (p, base) => {
+  await p.route("**/api/chat?*", async (r: any) => {
+    const res = await r.fetch(), j = await res.json();
+    j.turns = [...(j.turns ?? []), { role: "user", from: "operator", text: "> A long quoted reply with a list:\n>\n> - the first point of it\n> - the second point of it\n> - the third point of it\n> - the fourth point of it\n> - the fifth point of it\n\nDo the second one.\n\n> A short quote.\n\nAnd this is fine.", at: Math.floor(Date.now() / 1000) }];
+    await r.fulfill({ response: res, json: j });
+  });
+  if (!(await openChat(p))) return false;
+  await p.waitForTimeout(800);
+  if (base) return true;
+  const got = await p.evaluate(() => {
+    const rgb = (s: string) => (s.match(/[\d.]+/g) || []).slice(0, 3).map(Number);
+    const lum = (s: string) => rgb(s).map((v) => (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const qs = [...document.querySelectorAll(".chat-turn.op .chat-qb")], q = qs[0], b = q?.querySelector(".chat-qmore") as HTMLElement | null;
+    const [hi, lo] = q ? [lum(getComputedStyle(q).color), lum(getComputedStyle(q.closest(".bubble")!).backgroundColor)].sort((x, y) => y - x) : [0, 0];
+    b?.scrollIntoView({ block: "center" });
+    return { n: qs.length, buttons: document.querySelectorAll(".chat-qmore").length, h: b ? b.getBoundingClientRect().height : 0, contrast: (hi + 0.05) / (lo + 0.05), touch: matchMedia("(pointer:coarse)").matches, cut: q?.querySelector(".chat-qbody")?.getBoundingClientRect().height || 0 };
+  });
+  if (got.n !== 2 || got.buttons !== 1 || (got.touch && got.h < 44) || got.contrast < 4.5 || got.cut > 90) { console.log(`  chat-quote-sent: ${JSON.stringify(got)}`); return false; }
+  await p.locator(".chat-qmore").click(); await p.waitForTimeout(200);
+  const open = await p.evaluate(() => ({ exp: document.querySelector(".chat-qmore")?.getAttribute("aria-expanded"), h: document.querySelector(".chat-qb .chat-qbody")!.getBoundingClientRect().height }));
+  if (open.exp !== "true" || open.h <= got.cut) { console.log(`  chat-quote-sent: Show all did not open the quote (${JSON.stringify(open)})`); return false; }
+  return true;
 };
 // chat follows the keyboard: a log pinned to the newest message stays there when the viewport shrinks by ~300 px (keyboard up) and
 // grows back; a log scrolled up stays where it is. The base page only opens the chat.
@@ -767,6 +793,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   { name: "chat-team-replies", strict: true, open: openTeamReplies },
   { name: "chat-quote", strict: true, open: quoteView(false) },
   { name: "chat-quote-filled", strict: true, open: quoteView(true) },
+  { name: "chat-quote-sent", strict: true, open: quoteSentView },
   { name: "chat-keyboard", strict: true, open: keyboardView(false) },
   { name: "chat-keyboard-scrolled-up", strict: true, open: keyboardView(true) },
   { name: "chat-send-now", strict: true, chat: "send-now", open: openSendNow },
