@@ -7,6 +7,7 @@
 import { randomUUID } from "node:crypto";
 import { now, type Row, type Store } from "../core/store.ts";
 import { askProblem } from "../chat/limits.ts";
+import { STUDIO_SQUAD, studioView } from "../squad/studio.ts";
 import { OPERATOR, RECEIVER_RUNNING, receiverWt, roleName, sendMessage, splitRole, type Addr, type Message } from "./messages.ts";
 
 export const PAGE = 50;
@@ -21,9 +22,22 @@ export function askText(raw: unknown): { text: string } | { error: string } {
   return t ? { text: t } : { error: "ask something: the text is empty" };
 }
 
+/** The project's Studio as a receiver (`_studio` / `studio`): the loop must hold its terminal (the only one it types
+ *  a poke into) and the adopted member must run; anything else is refused, so no question waits for nobody. */
+function studioTarget(s: Store, project: string, want: string): { to: Addr } | { error: string; status: number } {
+  if (want !== "studio") return { status: 400, error: `the Studio is asked as role 'studio', not '${want}'` };
+  const v = studioView(s, project);
+  if (!v) return { status: 404, error: `project '${project}' has no Studio` };
+  const to: Addr = { project, squad: STUDIO_SQUAD, role: "studio", suffix: "" };
+  if (!v.member?.handle && v.candidates.length) return { status: 409, error: `the Studio of '${project}' is running but the loop has not adopted its terminal: see its card under Needs you, or ask again in a minute` };
+  if (!v.member?.handle || receiverWt(s, to) !== v.wt) return { status: 409, error: `the Studio of '${project}' is not running: start it, then ask again` };
+  return { to };
+}
+
 /** `thinker` / `builder-u1-x` → the member address in this squad; the refusal when the squad is closed or no such
  *  member runs (an ended member would never answer: the question would sit as `ended` from the start). */
 export function askTarget(s: Store, project: string, squad: string, want: string): { to: Addr } | { error: string; status: number } {
+  if (squad === STUDIO_SQUAD) return studioTarget(s, project, want);
   const sq = s.get("squads", { project, topic: squad });
   if (!sq) return { status: 404, error: `no squad '${squad}' in '${project}'` };
   if (["gone", "closed", "archived"].includes(String(sq.status ?? ""))) return { status: 409, error: `squad '${squad}' is ${sq.status}` };

@@ -7,7 +7,9 @@ import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, wri
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LoopActuator, type Fulfiller, type Picker } from "../../bin/loop/core/actuator.ts";
-import { FakeBackend as FakeOrca } from "../../bin/loop/fakes/orca.ts";
+import { FakeBackend as FakeOrca, FakeOrca as FakeObserved } from "../../bin/loop/fakes/orca.ts";
+import pokeFulfiller from "../../bin/loop/fulfil/poke.ts";
+import { orcaObserver } from "../../bin/loop/observers/orca.ts";
 import { DIRS, load, type Reconciler } from "../../bin/loop/core/plugins.ts";
 import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
 import { importJson } from "../../bin/loop/db/import-json.ts";
@@ -568,5 +570,106 @@ describe("the commands", () => {
     expect(r.exitCode).toBe(0);
     expect(r.stdout.toString()).toContain(`#${id} [`);
     expect(readdirSync(cwd)).toEqual([]);
+  });
+});
+
+describe("Ask the Studio (ask-the-studio)", () => {
+  const SWT = `${WS}/ds-fx-studio`;
+  const studio = { project: "fx", squad: "_studio", role: "studio", suffix: "", member: SWT };
+  async function adopted(): Promise<Store> {
+    const s = imported();
+    const seen = FakeObserved.recorded(join(ROOT, "tests", "fixtures", "loop", "orca"));
+    seen.tabs = [{ handle: "term_s1", worktreeId: SWT, title: "claude", agentIdentity: "claude", connected: true, writable: true, lastOutputAt: (T - 600) * 1000 }];
+    seen.screens.set("term_s1", "│ ❯ │\n");
+    const loop = new Loop(s, { observers: [orcaObserver(seen)], reconcilers: [] }, { act() {} }, { projects: () => ["fx"] });
+    loop.boot(T);
+    await loop.tick(T);
+    await loop.tick(T + 30);
+    s.db.run("UPDATE requests SET done_at = ? WHERE project = 'fx' AND (kind = 'studio' OR key LIKE 'file:fx/_studio/%')", [T]);
+    return s;
+  }
+  const askStudio = (s: Store, text = "what is next?", o: object = {}) => Number(askCore(s, { project: "fx", squad: "_studio", text, ...o }, "board").id);
+
+  test("the running, adopted Studio takes a question; role defaults to studio", async () => {
+    const s = await adopted();
+    expect(row(s, askStudio(s))).toMatchObject({ kind: "question", from_role: "operator", project: "fx", squad: "_studio", to_role: "studio", to_suffix: "", needs_reply: 1 });
+    expect(refusal(() => askStudio(s, "q", { role: "thinker" }))).toEqual({ status: 400, message: "the Studio is asked as role 'studio', not 'thinker'" });
+    expect(refusal(() => askStudio(s, "q", { project: "nope" }))).toEqual({ status: 404, message: "project 'nope' has no Studio" });
+    expect(refusal(() => ask(s, "q", "studio"))).toMatchObject({ status: 400 });
+  });
+
+  test("a Studio that does not run, or runs without an adopted terminal, is refused and no row is kept", async () => {
+    const s = await adopted();
+    const rows = () => (s.db.query("SELECT COUNT(*) AS n FROM messages").get() as Row).n, before = rows();
+    s.db.run("UPDATE members SET handle = NULL WHERE squad = '_studio'");
+    expect(refusal(() => askStudio(s))).toEqual({ status: 409, message: "the Studio of 'fx' is running but the loop has not adopted its terminal: see its card under Needs you, or ask again in a minute" });
+    s.db.run("DELETE FROM observed_terminals WHERE wt = ?", [SWT]);
+    expect(refusal(() => askStudio(s))).toEqual({ status: 409, message: "the Studio of 'fx' is not running: start it, then ask again" });
+    s.db.run("UPDATE members SET handle = 'term_s1', status = 'gone' WHERE squad = '_studio'");
+    expect(refusal(() => askStudio(s))).toMatchObject({ status: 409 });
+    expect(rows()).toBe(before);
+  });
+
+  test("the Studio is poked while idle and not while it works; its reply answers that question; counts, follow-up, filter and clear", async () => {
+    const s = await adopted();
+    const id = askStudio(s, "what is next?");
+    const other = ask(s, "why X?");
+    s.db.run("UPDATE messages SET read_at = ?, delivered_at = ? WHERE id = ?", [T, T, other]);
+    const orca = new FakeOrca();
+    const act = new LoopActuator({ orca, fulfillers: [pokeFulfiller] });
+    const loop = new Loop(s, { observers: [], reconcilers: [messages] }, act, { projects: () => ["fx"] });
+    loop.boot(T + 40);
+    const screen = (tail: string) => s.db.run("UPDATE observed_terminals SET tail = ? WHERE handle = 'term_s1'", [tail]);
+    const tick = async (at: number) => { process.env.DS_NOW = String(at); try { await loop.tick(at); await act.drain(); } finally { delete process.env.DS_NOW; } };
+    screen("│ ❯ │\n");
+    s.db.run("UPDATE observed_terminals SET tail_at = ?, doc = json_set(doc, '$.last_output_at', ?) WHERE handle = 'term_s1'", [T + 190, T + 190]);
+    await tick(T + 200);
+    expect(orca.of("poke-terminal")).toEqual([]);
+    expect(row(s, id).delivered_at).toBeNull();
+    await tick(T + 400);
+    expect(orca.of("poke-terminal").map((c) => c.args[0])).toEqual(["term_s1"]);
+    expect(String(orca.of("poke-terminal")[0].args[1])).toContain(`#${id} [question, needs reply] from operator — what is next?`);
+
+    let answered = -1;
+    const was = { root: process.env.DS_STATE_ROOT, dir: process.env.CLAUDE_PROJECT_DIR, member: process.env.DS_MEMBER, log: console.log };
+    process.env.DS_STATE_ROOT = s.root; process.env.CLAUDE_PROJECT_DIR = SWT.split("::")[1]; delete process.env.DS_MEMBER;
+    console.log = () => {};
+    try { answered = await msgCli(["reply", String(id), "the release"]); }
+    finally {
+      console.log = was.log;
+      for (const [k, v] of [["DS_STATE_ROOT", was.root], ["CLAUDE_PROJECT_DIR", was.dir], ["DS_MEMBER", was.member]] as const) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+    expect(answered).toBe(0);
+    const list = (o: object = {}) => (askedList(s, o) as { asked: any[] }).asked;
+    expect(list({ squad: "_studio" })).toMatchObject([{ id, state: "new", to: "studio", answers: [{ body: "the release" }] }]);
+    expect(list({ project: "fx", state: "new" }).map((q) => q.id)).toEqual([id]);
+    expect(list({ project: "other" })).toEqual([]);
+    expect(list({ state: "waiting" }).map((q) => q.id)).toEqual([other]);
+    expect(newAnswerCount(s)).toBe(1);
+
+    const answer = Number(list({ squad: "_studio" })[0].answers[0].id);
+    const fu = Number(askCore(s, { follow_up: answer, text: "and after that?" }, "board").id);
+    expect(row(s, fu)).toMatchObject({ squad: "_studio", to_role: "studio" });
+    reply(s, studio, fu, "docs");
+    expect(seenCore(s, { ids: [id] }, "board").new_answers).toBe(0);
+    expect(clearCore(s, { squad: "_studio", answered: true }, "board")).toMatchObject({ cleared: [id] });
+    expect(list({ squad: "_studio" })).toEqual([]);
+  });
+
+  test("ds ask _studio finds the project; ds asked calls it Studio", async () => {
+    const s = await adopted();
+    const was = { root: process.env.DS_STATE_ROOT, dir: process.env.CLAUDE_PROJECT_DIR, member: process.env.DS_MEMBER, log: console.log }, out: string[] = [];
+    s.db.run("UPDATE projects SET studio_wt = NULL WHERE label != 'fx'");
+    process.env.DS_STATE_ROOT = s.root; process.env.CLAUDE_PROJECT_DIR = SWT.split("::")[1]; delete process.env.DS_MEMBER;
+    console.log = (...a: unknown[]) => { out.push(a.join(" ")); };
+    try {
+      expect(await askCli(["_studio", "studio", "what is next?"])).toBe(0);
+      expect(await askedCli([])).toBe(0);
+    } finally {
+      console.log = was.log;
+      for (const [k, v] of [["DS_STATE_ROOT", was.root], ["CLAUDE_PROJECT_DIR", was.dir], ["DS_MEMBER", was.member]] as const) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+    expect(out.join("\n")).toContain("fx/Studio — what is next?");
+    expect(out.filter((l) => l.startsWith("#")).join()).not.toContain("_studio");
   });
 });
