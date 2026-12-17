@@ -881,7 +881,7 @@ for (const [name, studio, needs, state] of [
       await t.click(await t.until(() => t.$(".chat-sqbtn"), "the switcher"));
       const bot = await t.until(() => t.$(".chat-sqmenu .chat-top .robot"), "the Studio's robot");
       expect(bot.getAttribute("data-state")).toBe(state);
-      expect(bot.innerHTML.split("#a0643c").length).toBe(2);   // the sheriff hat
+      expect(bot.innerHTML.split('<circle cx="24" cy="23" r="17"').length).toBe(2);   // the centre's round core
     } finally { await t.close(); }
   });
 }
