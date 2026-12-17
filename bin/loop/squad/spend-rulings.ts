@@ -9,7 +9,7 @@ import { memberLabel } from "../core/whoami.ts";
 import { roleName, sendMessage } from "../messages/messages.ts";
 import { appendJournal, journalFile } from "../../commands/journal-ts.ts";
 import { paused } from "../pause/pause.ts";
-import { limitInt } from "../settings/limits.ts";
+import { limit, limitInt } from "../settings/limits.ts";
 import { prNumber } from "./cancel.ts";
 import { builderOf, markKey, markRow, pauseForSpend, rulingText, runawayCard, runawayMark, stateOf, type RunawayMark, type SpendRuling } from "./spend-card.ts";
 import { prRow, thinkerAt } from "./thread-rulings.ts";
@@ -22,6 +22,8 @@ export type RuleInput = { unit: string; ruling: Ruling; why: string; recommend?:
 export type Ruled = { ok: true; unit: string; ruling: SpendRuling; journaled: boolean } | { ok: false; why: string };
 
 export const spendMax = (store: Store, project: string) => limitInt(store, project, "unit_spend_max", 60_000_000);
+/** Does the squad's Thinker rule on spend in this project? Off: the operator alone decides. */
+export const thinkerSpend = (store: Store, project: string) => (limit(store, project, "thinker_spend") ?? "on") !== "off";
 export const capText = (max: number) => `the ${Math.floor(max / 1_000_000)}M cap`;
 
 const RULE_OF_THUMB = "Rule of thumb: keep when its journal, commits or PR moved since the last question; pause when the same step repeats or it only polls. "
@@ -84,6 +86,7 @@ export function rule(s: Store, top: string | null, input: RuleInput, env: Record
   try {
     // One immediate transaction, so neither the loop nor the operator's answer moves the question in between.
     done = s.tx((): Ruled => {
+      if (!thinkerSpend(s, project)) return no("thinker_spend is off in this project: the operator decides");
       const u = s.get("units", { project, squad, slug });
       if (!u) return no(`squad ${squad} has no unit '${slug}'`);
       const wt = String(u.builder_wt ?? ""), suffix = wt ? builderOf(s, project, squad, wt) : null;

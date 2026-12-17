@@ -74,7 +74,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import type { Action, Reconciler, TickCtx } from "../core/plugins.ts";
 import type { Row, Store } from "../core/store.ts";
-import { limit, limitInt } from "../settings/limits.ts";
+import { limitInt } from "../settings/limits.ts";
 import { accountList } from "../capacity/pick.ts";
 import { cardGone, cardGrant, RESET_KIND } from "../capacity/reset-card.ts";
 import { answer } from "../messages/questions.ts";
@@ -99,7 +99,7 @@ import { dialogOpen } from "../squad/member-ready.ts";
 import { DIALOG_KIND } from "./liveness.ts";
 import { reality, UNKNOWN_KIND } from "../core/reality.ts";
 import { beforePause, builderOf, KEEP_GOING, KEEP_PAUSED, markKey, PAUSE_IT, pauseForSpend, RESUME, RUNAWAY_KIND, RUNAWAY_PAUSE_KIND, runawayCard, runawayMark, saveMark, stateOf, type SpendState } from "../squad/spend-card.ts";
-import { askThinker, capText, spendMax } from "../squad/spend-rulings.ts";
+import { askThinker, capText, spendMax, thinkerSpend } from "../squad/spend-rulings.ts";
 import { builderStart, mega, span, unitSpend, weightedSpend } from "../squad/unit-spend.ts";
 
 const PICKER_STALE_S = 120;
@@ -163,7 +163,7 @@ export function runawayUnits(ctx: TickCtx): Action[] {
   const { store, project, now } = ctx, out: Action[] = [];
   const x = limitInt(store, project, "unit_token_x", 3), max = spendMax(store, project);
   const stopX = limitInt(store, project, "unit_spend_stop_x", 2), ruleMin = limitInt(store, project, "thinker_rule_min", 60);
-  const ruled = (limit(store, project, "thinker_spend") ?? "on") !== "off";
+  const ruled = thinkerSpend(store, project);
   // Live squads only, as the sweep reads squads/*.json and never the archive.
   const units = store.db.query(`SELECT u.squad, u.slug, COALESCE(u.tier, 'hard') AS tier, u.builder_wt, u.status, u.pr, u.plan, u.plan_unit FROM units u
     JOIN squads s ON s.project = u.project AND s.topic = u.squad
@@ -177,10 +177,15 @@ export function runawayUnits(ctx: TickCtx): Action[] {
     const mark = markKey(project, squad, slug), key = mark.subject;
     const mk = store.get("episodes", mark);
     let seen = runawayMark(mk);
+    // `ds spend rule` and the board's answer write this mark from other processes: when it moved since it was read
+    // above, write nothing and decide from the new mark on the next tick.
+    const decide = (f: () => void) => store.tx(() => { if (store.get("episodes", mark)?.state === mk?.state) f(); });
     if (paused(store, { project, squad, member: wt })) {
       // `ds spend rule … pause` paused it: the card is the loop's to raise. The claim keeps it to one per pause.
       const suffix = seen?.state === "paused" && seen.ruling?.what === "pause" ? builderOf(store, project, squad, wt) : null;
       if (seen && suffix !== null) out.push(...pauseCard(ctx, u, suffix, seen.raised, seen.now, `it has spent ${mega(seen.now)} weighted tokens, and the squad's Thinker ruled pause`));
+      // No ruling is accepted while the Builder is paused: the Thinker's time starts again when it runs.
+      if (seen?.state === "asked") { const s = seen; decide(() => saveMark(store, project, squad, slug, { ...s, state: "asked", asked_at: now }, now)); }
       continue;
     }
     const spent = unitSpend(store, project, u, now, true, spends) ?? spends(wt);
@@ -195,12 +200,13 @@ export function runawayUnits(ctx: TickCtx): Action[] {
     }
     const open = runawayCard(store, project, squad, slug, seen);
     if (open) seen ??= { raised: spent, now: spent };  // a card whose mark is lost counts from now
-    let state = seen && stateOf(seen, open);
+    const state = seen && stateOf(seen, open);
     // The Builder runs again after a spend pause, however it was resumed: the mark restarts from the spend now.
     if (seen && state === "paused") {
       seen = { state: "held", raised: spent, now: spent, from: spent };
-      state = "held";
-      saveMark(store, project, squad, slug, { ...seen, state }, now);
+      const held = seen;
+      decide(() => saveMark(store, project, squad, slug, { ...held, state: "held" }, now));
+      continue;                                     // nothing to ask before it doubles from here
     }
     const raiseCard = (reason: string): Action[] => {
       const start = builderStart(store, project, wt);
@@ -223,7 +229,7 @@ export function runawayUnits(ctx: TickCtx): Action[] {
         : now - asked_at >= ruleMin * 60 ? `The squad's Thinker was asked at ${mega(raised)} and did not rule within ${ruleMin} minutes.`
         : stopX > 0 && spent >= stopX * raised ? `The squad's Thinker was asked at ${mega(raised)} and has not ruled.`
         : null;
-      store.tx(() => {
+      decide(() => {
         saveMark(store, project, squad, slug, { ...seen!, now: spent, state: reason === null ? "asked" : "card", raised: reason === null ? raised : spent }, now);
         if (reason !== null) out.push(...raiseCard(reason));
       });
@@ -231,7 +237,7 @@ export function runawayUnits(ctx: TickCtx): Action[] {
     }
     if (seen && state === "card" && open) {         // the card is up: remember the spend it was last seen at
       const { raised } = seen;
-      store.tx(() => {
+      decide(() => {
         const acts = stopX > 0 && spent >= stopX * raised ? stopRunaway(ctx, u, raised, spent, stopX) : null;
         saveMark(store, project, squad, slug, { ...seen!, now: spent, state: acts ? "paused" : "card" }, now);
         out.push(...(acts ?? []));
@@ -244,7 +250,7 @@ export function runawayUnits(ctx: TickCtx): Action[] {
       const base = (seen.state === "held" ? seen.raised : seen.now || seen.raised) || spent;
       if (spent < 2 * base && !(seen.ruling?.what === "keep" && spent >= max)) continue;
     } else if (spent <= lim || sweepAlerted(store, project, key, "unit-spent")) continue;
-    store.tx(() => {
+    decide(() => {
       if (thinker) askThinker(store, { project, squad, u, suffix: String(thinker.suffix ?? ""), spent, basis, last: seen }, now);
       const next: SpendState = thinker && spent < max ? "asked" : "card";
       saveMark(store, project, squad, slug, { state: next, raised: spent, now: spent, ...(thinker ? { asked_at: now } : {}), ...(seen?.from != null ? { from: seen.from } : {}) }, now,

@@ -156,6 +156,16 @@ describe("the operator's card goes up instead", () => {
     expect(r.stopped()).toBe(true);
   });
 
+  test("time the Builder is paused does not count against the Thinker", async () => {
+    const r = rig();
+    await r.at(10 * M);
+    pause(r.s, target, { by: "operator" }, r.now());
+    await r.at(10 * M, 600);
+    resume(r.s, target, r.now());
+    expect(await r.at(11 * M)).toEqual([]);
+    expect(r.ask({ ruling: "keep" }).ok).toBe(true);
+  });
+
   test("when the spend reaches unit_spend_stop_x times the figure asked at: a card, never a pause", async () => {
     const r = rig();
     await r.at(10 * M);
@@ -229,6 +239,23 @@ describe("ds spend rule", () => {
     expect(await r.at(11 * M)).toEqual([]);
   });
 
+  test("a ruling that lands while the loop is deciding is kept", async () => {
+    const r = rig(), tx = r.s.tx;
+    await r.at(10 * M);
+    const landed: boolean[] = [];
+    // The loop has read the mark and opens the transaction to write it: the Thinker's ruling commits just before.
+    r.s.tx = function <U>(this: Store, f: () => U): U {
+      if (!String(new Error().stack).includes("runawayUnits")) return tx.call(this, f) as U;
+      r.s.tx = tx;
+      landed.push(r.ask({ ruling: "keep" }).ok);
+      return tx.call(this, f) as U;
+    } as Store["tx"];
+    expect(await r.at(11 * M, 60)).toEqual([]);
+    expect(landed).toEqual([true]);
+    expect(r.mark()).toMatchObject({ state: "held", ruling: { what: "keep" } });
+    expect(await r.at(12 * M)).toEqual([]);
+  });
+
   async function refused(r: Rig, why: RegExp, over: Partial<RuleInput> = {}, env?: Record<string, string>) {
     const all = () => JSON.stringify([r.mark(), r.s.db.query("SELECT kind FROM events").all(), r.s.db.query("SELECT * FROM pause_intents").all()]);
     const before = all(), hadJournal = existsSync(journal(r.d)), out = r.ask(over, env);
@@ -273,6 +300,16 @@ describe("ds spend rule", () => {
     await refused(r, /the operator decides: give your advice/, { ruling: "pause" });
     expect(r.ask({ ruling: "operator", recommend: "keep", why: "almost done" }).ok).toBe(true);
     expect(r.mark()).toMatchObject({ state: "card", ruling: { recommend: "keep" } });
+  });
+
+  test("refuses every ruling with thinker_spend off, also when it was asked before", async () => {
+    const r = rig();
+    await r.at(10 * M);
+    r.limit("thinker_spend", "off");
+    const advice = { ruling: "operator", recommend: "keep" } as const;
+    for (const over of [{ ruling: "keep" }, { ruling: "pause" }, advice] as const) await refused(r, /thinker_spend is off/, over);
+    expect((await r.at(11 * M)).map((p) => p.title)).toEqual(["Unit spending a lot"]);
+    await refused(r, /thinker_spend is off/);
   });
 
   test("the command: usage errors, and a refusal outside a Thinker session", async () => {
