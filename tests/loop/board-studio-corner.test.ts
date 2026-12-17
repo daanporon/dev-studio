@@ -1,0 +1,116 @@
+// studio-robot-corner: the Studio's robot in the board's corner, on the real page: asking from its bubble (fire and
+// forget), a refused question, unsent text, Esc, and reading a new answer.
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { mount, until } from "./board-mount.ts";
+
+const empty = JSON.parse(readFileSync(join(import.meta.dir, "../fixtures/board-empty.json"), "utf8"));
+const entry = { label: "fixture", wt: "wt-s", handle: "term_s", adopted: true, state: "running", others: [], unread: 0, reply_due: 0, working: false, reply_at: null, restart: null };
+const answer = (id: number, text: string, body: string) => ({ id, project: "fixture", squad: "_studio", to: "studio", text, state: "new",
+  answers: [{ id: id + 100, project: "fixture", body, answered_at: id, seen: false }], follow_ups: [] });
+
+async function page(asked: any[] = [], askStatus = 202) {
+  const posted: [string, any][] = [];
+  const r = await mount({ ...empty, project: "fixture", studio: [entry] }, false, { "api/asked?squad=_studio&state=new&limit=50&project=fixture": { asked, older: null } });
+  const w = r.window, doc = w.document, inner = w.fetch;
+  w.fetch = async (url: any, o?: any) => {
+    const u = String(url);
+    if (u === "api/ask") { posted.push([u, JSON.parse(o.body)]); return { ok: askStatus < 300, status: askStatus, json: async () => (askStatus < 300 ? { id: 7 } : { error: "the Studio is not running" }) }; }
+    if (u === "api/asked-seen") { posted.push([u, JSON.parse(o.body)]); return { ok: true, status: 200, json: async () => ({ seen: 1, new_answers: 0 }) }; }
+    return inner(url);
+  };
+  const $ = (s: string) => doc.querySelector(s) as any, n = (s: string) => doc.querySelectorAll(s).length;
+  const click = async (s: string) => { (await until(() => $(s))).click(); await Bun.sleep(40); };
+  const type = async (v: string) => { const t = $(".studio-in"); t.value = v; t.dispatchEvent(new w.Event("input", { bubbles: true })); await Bun.sleep(40); };
+  return { r, w, doc, posted, $, n, click, type };
+}
+
+test("the bubble opens with the text box focused; Ask posts to the Studio, closes the bubble at once and says I am on it", async () => {
+  const t = await page();
+  try {
+    expect(t.n(".studio-bub")).toBe(0);
+    await t.click(".studio-bot");
+    expect(t.$(".studio-bh b").textContent).toBe("What do you want to know?");
+    await until(() => t.doc.activeElement === t.$(".studio-in"));
+    expect(t.$(".studio-ask").disabled).toBe(true);
+    await t.type("how are the squads?");
+    await t.click(".studio-ask");
+    expect(t.posted).toEqual([["api/ask", { project: "fixture", squad: "_studio", role: "studio", text: "how are the squads?" }]]);
+    expect(t.n(".studio-bub")).toBe(0);
+    expect(t.$(".studio-say").textContent).toBe("I am on it");
+    await Bun.sleep(2700);
+    expect(t.n(".studio-say")).toBe(0);
+    await t.click(".studio-bot");
+    expect(t.$(".studio-in").value).toBe("");
+  } finally { await t.w.happyDOM.close(); }
+}, 15000);
+
+test("a refused question keeps the bubble, its text and the reason", async () => {
+  const t = await page([], 409);
+  try {
+    await t.click(".studio-bot");
+    await t.type("still there?");
+    await t.click(".studio-ask");
+    expect(t.n(".studio-bub")).toBe(1);
+    expect(t.$(".studio-in").value).toBe("still there?");
+    expect(t.$(".studio-err").textContent).toBe("not sent: the Studio is not running");
+    expect(t.n(".studio-say")).toBe(0);
+  } finally { await t.w.happyDOM.close(); }
+});
+
+test("Esc closes the bubble and hands focus back to the robot; unsent text is there on the next open", async () => {
+  const t = await page();
+  try {
+    await t.click(".studio-bot");
+    await t.type("half a ques");
+    t.doc.dispatchEvent(new t.w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await until(() => t.n(".studio-bub") === 0);
+    expect(t.doc.activeElement === t.$(".studio-bot")).toBe(true);
+    await t.click(".studio-bot");
+    expect(t.$(".studio-in").value).toBe("half a ques");
+    await t.click(".studio-x");
+    expect(t.n(".studio-bub")).toBe(0);
+  } finally { await t.w.happyDOM.close(); }
+});
+
+test("a new answer wakes the robot with a dot and a notice; opening it shows question and answer and marks only it seen", async () => {
+  const t = await page([answer(2, "what is next?", "**Two** units are left."), answer(1, "older one", "older answer")]);
+  try {
+    await until(() => t.n(".studio-new-dot") === 1);
+    expect(t.$(".studio-bot").dataset.state).toBe("awake");
+    expect(t.$(".studio-bot").getAttribute("aria-label")).toBe("Studio, awake, new answer");
+    expect(t.$(".studio-say-open").textContent).toBe("I have an answer for you");
+    expect(t.posted).toEqual([]);
+    await t.click(".studio-say-open");
+    expect(t.$(".studio-q").textContent).toBe("You asked: what is next?");
+    expect(t.$(".studio-ans .md strong").textContent).toBe("Two");
+    expect(t.posted).toEqual([["api/asked-seen", { project: "fixture", ids: [2] }]]);
+    expect(t.$(".studio-link").textContent).toBe("2 new answers — open Questions");
+    expect(t.$(".studio-chat").textContent).toBe("Discuss in chat");
+    expect(t.n(".studio-bub textarea")).toBe(0);
+    await t.click(".studio-new");
+    expect(t.n(".studio-bub textarea")).toBe(1);
+  } finally { await t.w.happyDOM.close(); }
+});
+
+test("the answer's link opens Questions on the Studio's cards", async () => {
+  const t = await page([answer(2, "what is next?", "Nothing.")]);
+  try {
+    await t.click(".studio-say-open");
+    expect(t.$(".studio-link").textContent).toBe("Open on Questions");
+    await t.click(".studio-link");
+    expect(t.w.location.hash).toBe("#questions?squad=_studio&project=fixture");
+    expect(t.n(".studio-bub")).toBe(0);
+  } finally { await t.w.happyDOM.close(); }
+});
+
+test("the notice can be closed; the dot stays", async () => {
+  const t = await page([answer(2, "what is next?", "Nothing.")]);
+  try {
+    await t.click(".studio-say-x");
+    expect(t.n(".studio-say")).toBe(0);
+    expect(t.n(".studio-new-dot")).toBe(1);
+    expect(t.posted).toEqual([]);
+  } finally { await t.w.happyDOM.close(); }
+});

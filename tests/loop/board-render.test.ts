@@ -715,22 +715,26 @@ test("an old-id and a new-id Debrief card both show in Needs you, with linked PR
   } finally { await w.happyDOM.close(); }
 });
 
-// chat-with-studio U1: the header's Studio button(s), the badge, the new-reply dot and the opener, on the real page.
+// chat-with-studio U1, studio-robot-corner: the Studio's robot, its new-reply dot and the way into the chat, on the real page.
 const studio = (over: any = {}) => ({ label: "fixture", wt: "/w/st", handle: "term_s", adopted: true, unread: 0, reply_due: 0, working: false, reply_at: null,
   agent: "claude", walk: null, model_label: null, account: null, account_label: null, ctx: null, ctx_level: null, ...over });
-const btns = (r: Run) => [...r.root.querySelectorAll(".hdr .studio-btn")] as any[];
+const bots = (r: Run) => [...r.root.querySelectorAll(".studio-bot")] as any[];
 const wait = (ms = 60) => new Promise((x) => setTimeout(x, ms));
+const openBubble = async (r: Run) => { bots(r)[0].click(); await wait(); };
+const openStudioChat = async (r: Run) => { await openBubble(r); (r.root.querySelector(".studio-bub .studio-chat") as any).click(); await wait(); };
 
-test("chat-with-studio U1: an adopted Studio's button opens the chat on _studio; no badge or dot while quiet", async () => {
+test("chat-with-studio U1: an adopted Studio's robot sleeps without a dot, and Open chat in its bubble opens the chat on _studio", async () => {
   const r = await mountPage({ ...board, studio: [studio()] }, false, { "api/chat": { agent: "claude", source: "transcript", turns: [], sends: [] } });
   try {
-    expect(btns(r)).toHaveLength(1);
-    expect(btns(r)[0].disabled).toBe(false);
-    expect(btns(r)[0].querySelector(".msg-badge")).toBeNull();
-    expect(btns(r)[0].querySelector(".studio-dot")).toBeNull();
-    btns(r)[0].click(); await wait();
+    expect(bots(r).length).toBe(1);
+    expect(r.root.querySelectorAll(".hdr .studio-bot, .hdr .studio-acts").length).toBe(0);
+    expect(bots(r)[0].getAttribute("aria-label")).toBe("Studio, resting");
+    expect(bots(r)[0].dataset.state).toBe("idle");
+    expect(r.root.querySelectorAll(".studio-new-dot").length).toBe(0);
+    await openStudioChat(r);
     expect(r.urls).toContain("api/chat?project=fixture&topic=_studio&wt=%2Fw%2Fst");
     expect(r.root.querySelector(".chat .mhd")!.textContent).toContain("Chat · Studio ▾");
+    expect(r.root.querySelectorAll(".studio-bub").length).toBe(0);
     expect(r.errors).toEqual([]);
   } finally { await r.window.happyDOM.close(); }
 });
@@ -742,33 +746,40 @@ test("chat-with-studio U1: unread mail gives no badge, a reply newer than the se
   const r = await mountPage(b, false, { "api/chat": { agent: "claude", source: "transcript", turns, sends: [] } });
   try {
     // first visit: no mark, so reply_at becomes the mark and there is no dot
-    expect(btns(r)[0].querySelector(".msg-badge")).toBeNull();
-    expect(btns(r)[0].querySelector(".studio-dot")).toBeNull();
-    expect(btns(r)[0].textContent).toContain("working");
+    expect(r.root.querySelectorAll(".studio-bot .msg-badge, .studio-new-dot").length).toBe(0);
+    expect(bots(r)[0].getAttribute("aria-label")).toBe("Studio, working");
+    expect(bots(r)[0].dataset.state).toBe("work");
   } finally { await r.window.happyDOM.close(); }
   const r2 = await mountPage({ ...b, studio: [studio({ reply_at: at + 100 })] }, false, { "api/chat": { agent: "claude", source: "transcript", turns: [{ role: "assistant", text: "newer", at: at + 100 }], sends: [] } });
   try {
     r2.window.localStorage.setItem("b:chat-seen:fixture//w/st", JSON.stringify(at));
-    btns(r2)[0].click(); await wait();   // opening re-renders; the panel loads and marks the newer reply seen
+    await openStudioChat(r2);   // opening re-renders; the panel loads and marks the newer reply seen
     const seen = () => r2.window.localStorage.getItem("b:chat-seen:fixture//w/st");
     for (let k = 0; k < 80 && seen() !== JSON.stringify(at + 100); k++) await wait(25);   // a loaded host can take past one wait
     expect(seen()).toBe(JSON.stringify(at + 100));
     (r2.root.querySelector(".chat .mhd .mclose") as any).click(); await wait();
-    expect(r2.root.querySelector(".chat")).toBeNull();
-    expect(btns(r2)[0].querySelector(".studio-dot")).toBeNull();
+    expect(r2.root.querySelectorAll(".chat").length).toBe(0);
+    expect(r2.root.querySelectorAll(".studio-new-dot").length).toBe(0);
   } finally { await r2.window.happyDOM.close(); }
 });
 
-test("chat-with-studio U1: a non-adopted Studio's button is disabled with its reason; a host-wide board has one labelled button each", async () => {
+test("chat-with-studio U1: a non-adopted Studio's robot says why on a click; a host-wide board has one robot that lists the Studios by project", async () => {
   const r = await mountPage({ ...board, studio: [studio({ adopted: false, handle: null })] }, false);
   try {
-    expect(btns(r)[0].disabled).toBe(true);
-    expect(btns(r)[0].title).toContain("has not adopted");
+    expect(bots(r)[0].classList.contains("off")).toBe(true);
+    expect(bots(r)[0].getAttribute("aria-label")).toBe("Studio, not available");
+    await openBubble(r);
+    expect(r.root.querySelector(".studio-bub .studio-why")!.textContent).toContain("has not adopted");
+    expect(r.root.querySelectorAll(".studio-bub textarea").length).toBe(0);
   } finally { await r.window.happyDOM.close(); }
   const r2 = await mountPage({ ...board, project: "", studio: [studio({ label: "a", wt: "/w/a" }), studio({ label: "b", wt: "/w/b" })] }, false);
   try {
-    expect(btns(r2).map((x) => x.textContent.trim().replace(/\s+/g, " "))).toEqual(["Studio · a", "Studio · b"]);
-    expect(btns(r2).every((x) => x.querySelector("svg.glyph[aria-hidden=true]"))).toBe(true);
+    expect(bots(r2).length).toBe(1);
+    await openBubble(r2);
+    expect([...r2.root.querySelectorAll(".studio-pick b")].map((x: any) => x.textContent)).toEqual(["a", "b"]);
+    expect(r2.root.querySelectorAll(".studio-bub textarea").length).toBe(0);
+    (r2.root.querySelectorAll(".studio-pick")[1] as any).click(); await wait();
+    expect(r2.root.querySelectorAll(".studio-bub textarea").length).toBe(1);
   } finally { await r2.window.happyDOM.close(); }
 });
 
