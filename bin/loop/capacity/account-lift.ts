@@ -11,17 +11,6 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Store } from "../core/store.ts";
 
-// "This account works again", per account (host-wide episode `account-ok`, `ok|<agent>/<account>`): the
-// probe reading it was recorded against (`<session reset>|<weekly reset>`, `-` = none). usageFor ignores
-// that reading while its resets stay the same, so a probe that has not updated cannot reopen the limit.
-export const okKey = (agent: string, account: string) => ({ project: "", subject: `ok|${agent}/${account}`, kind: "account-ok" });
-export function okMark(store: Store, agent: string, account: string): [string, string] | null {
-  const k = store.get("episodes", okKey(agent, account))?.episode_key;
-  const [a, b] = typeof k === "string" ? k.split("|") : [];
-  return a !== undefined && b !== undefined ? [a, b] : null;
-}
-export const resetsOf = (a: Record<string, unknown>) => `${a.session_reset ?? "-"}|${a.weekly_reset ?? "-"}`;
-
 export type Lifted = { agent: string; account: string; episodes: number; observed: number; members: number; files: number };
 
 // A tab-separated state file with the lines `edit` refuses removed, or rewritten; written only when

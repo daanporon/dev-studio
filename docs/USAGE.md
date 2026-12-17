@@ -1943,7 +1943,9 @@ bin/ds limit-lift claude acct-a    # [--wait <s>] until the loop has done it
 
 The loop clears the account's host-wide limit episodes, `limited_until` in the board's account rows
 and `accounts.tsv` (so `accounts-refresh.sh` does not restore it) and on its members, and logs one
-`account_limit_lifted` event. A new real notice blocks the account again as before; so does the same notice while it is still on
+`account_limit_lifted` event. The loop does the same by itself, with the usage reading in the event, when an
+account it stopped for its usage reads below `limit_pct` again; what a role on the account prints never lifts it.
+A new real notice blocks the account again as before; so does the same notice while it is still on
 screen, so lift after it has gone.
 
 ## Rename a squad
