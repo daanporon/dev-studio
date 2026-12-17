@@ -90,11 +90,12 @@ export function startEpisode(store: Store, m: Row): string {
 // The orca_calls key of one op of a member stop (fulfil/member.ts), per member id and action episode.
 export const stopCallKey = (id: number, episode: string, op: string) => `stop:${id}:${episode}:${op}`;
 
-// A stop of this member by the loop on a contract backend went out after `since`. Its call says so on the tick
-// it is sent; the `member_stopped` event comes a tick later, and never when the next start replaces the stop first.
+// The loop closed this member's terminal on a contract backend after `since` (a stop, or a close's stop). The call
+// says so on the tick it is sent; the `member_stopped` event comes a tick later, and never when the next start
+// replaces the stop first.
 export function stopCalledSince(store: Store, m: Row, since: number): boolean {
-  return !!store.db.query(`SELECT 1 FROM orca_calls WHERE project = ? AND member = ? AND key LIKE ? AND op = 'terminal.close'
-    AND state != 'failed' AND at > ? LIMIT 1`).get(String(m.project), String(m.wt ?? ""), `stop:${m.id}:%`, since);
+  return !!store.db.query(`SELECT 1 FROM orca_calls WHERE project = ? AND member = ? AND op = 'terminal.close'
+    AND state != 'failed' AND at > ? LIMIT 1`).get(String(m.project), String(m.wt ?? ""), since);
 }
 
 // A stop of this member waits on reality: its member action's episode has not ended and that

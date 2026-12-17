@@ -511,6 +511,16 @@ describe("an agent that stops again right after a restart, before a walk read it
     expect(r.s.get("episodes", { project: "fx", subject: "ontmux.lead", kind: "crash" })?.count ?? 0).toBe(0);
   }, LONG);
 
+  test("a Lead stopped by a stop wish is no crash", async () => {
+    const r = await rig();
+    const l = await startLead(r);
+    r.s.want("member", String(l.id), "stopped", { by: "board" });
+    await r.tick(6);
+    expect(live(r.fake, pathOf(l))).toHaveLength(0);
+    await r.tick(4, 60);
+    expect(r.s.get("episodes", { project: "fx", subject: "ontmux.lead", kind: "crash" })?.count ?? 0).toBe(0);
+  }, LONG);
+
   test("a Lead given up on and started again by hand is no longer given up on once it keeps running", async () => {
     const r = await rig();
     const l = await startLead(r);
