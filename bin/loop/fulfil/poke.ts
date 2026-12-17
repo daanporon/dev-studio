@@ -164,7 +164,7 @@ const poke: Fulfiller = {
     const p = payloadOf<"poke">(a), wt = a.member ?? p.wt ?? null, { store, now: at } = x;
     if (!wt || !p.text) return { failed: "a poke needs a member and text" };
     if (p.handle) {
-      const v = studioView(store, a.project), ready = studioReady(store, a.project, at, p.quietS ?? 120);
+      const v = studioView(store, a.project), ready = studioReady(store, a.project, at, p.quietS ?? 120, null, undefined, undefined, !!p.messages?.length);
       const why = v?.member?.handle !== p.handle ? `${p.handle} is no longer the Studio's terminal` : ready.ready ? null : ready.why;
       if (why) {
         if (p.reason) store.db.run("UPDATE episodes SET state = 'unsent', ended_at = ?, observed_at = ? WHERE project = ? AND subject = ? AND kind = ?", [at, at, a.project, wt, `wake:${p.reason}`]);

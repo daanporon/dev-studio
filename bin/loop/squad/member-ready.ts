@@ -52,6 +52,9 @@ export type ReadyOpts = {
   // Board chat only (fulfil/chat.ts): after an ended turn the transcript wait counts from that turn's end, though
   // subagents still run. Moves, reloads and compaction leave it off: they close or rewrite the session under them.
   endedTurn?: boolean;
+  // A poke that carries mail (reconcilers/messages.ts): Orca's unread count on the terminal is that mail or a stale
+  // one, and only this poke clears it, so waiting for it to reach zero would hold the poke for ever.
+  mailOk?: boolean;
 };
 // How old the screen read may be for a live chat: SCREEN_EVERY_S (observers/orca.ts, 3 s) plus one 5 s tick.
 export const LIVE_SCREEN_S = 8;
@@ -163,7 +166,7 @@ export function memberReady(store: Store, project: string, wt: string, now: numb
   const draft = promptDraft(tail);
   if (draft === null) return no("no prompt on screen");
   if (draft) return no("text at the prompt");
-  if (unread > 0 && !live) return no("unread mail");
+  if (unread > 0 && !live && !o.mailOk) return no("unread mail");
   const asker = [wt, ...(o.handle ? [o.handle] : [])];
   const picker = store.db.query(`SELECT 1 FROM questions q WHERE q.project = ? AND q.status = 'open' AND json_extract(q.doc, '$.tool_use_id') IS NOT NULL
       AND (q.asker IN (${asker.map(() => "?").join(", ")}) OR q.card_wt = ?)

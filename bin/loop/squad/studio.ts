@@ -369,13 +369,13 @@ export { promptDraft } from "./member-ready.ts";
 // no request filed for the Studio (requests/_studio/ or a queued board `studio` row) and no open
 // question it asked. `screenNoise` and `endedTurn` are memberReady's (board chat only). Orca's worker state is not
 // consulted: the worktree also holds ds-loop panes and shells.
-export function studioReady(store: Store, project: string, now: number, quietS = 120, before: number | null = null, screenNoise?: "ignore", endedTurn?: boolean): Ready {
+export function studioReady(store: Store, project: string, now: number, quietS = 120, before: number | null = null, screenNoise?: "ignore", endedTurn?: boolean, mailOk?: boolean): Ready {
   const no = (why: string) => ({ ready: false, why });
   const v = studioView(store, project);
   if (!v) return no("no Studio worktree");
   const h = v.member?.handle as string | null;
   if (!h) return no("no Studio terminal adopted");
-  const r = memberReady(store, project, v.wt, now, { quietS, handle: h, agent: v.agent, before, screenNoise, endedTurn });
+  const r = memberReady(store, project, v.wt, now, { quietS, handle: h, agent: v.agent, before, screenNoise, endedTurn, mailOk });
   if (!r.ready) return r;
   const req = `file:${project}/_studio/`;
   if (store.db.query("SELECT 1 FROM requests WHERE project = ? AND done_at IS NULL AND (substr(key, 1, ?) = ? OR kind = 'studio') LIMIT 1").get(project, req.length, req)) return no("a request waits for the Studio");
