@@ -11,7 +11,7 @@ model's default). The accounts are dev-studio's own host-wide list (`bin/ds acco
 | Lead | claude | sonnet | — | Coordinates: registers the plan's units (the loop dispatches the Builders), follows up. A cheaper *supervision* tier than the work (cf. firstmate's supervision branch) — enough judgment to orchestrate reliably, not opus |
 | Thinker | claude | opus | — | Standing desk: scores each topic, plans easy ones, inbox and test triage (`conventions/thinker-routing.md`) |
 | Thinker-deep | claude | fable | — | **Never a terminal** (`elevate`): the model the Thinker passes to `ce-plan` for one hard planning step. Its effort column is ignored |
-| Studio | claude | sonnet | — | The operator's cockpit. `spawn-squad` never starts it; the loop adopts, launches and moves it |
+| Studio | claude | opus (medium effort) | claude:opus:medium, claude:sonnet:medium | The operator's cockpit. `spawn-squad` never starts it; the loop adopts, launches and moves it |
 | Builder | claude | opus | claude:sonnet, muse:muse-spark-1.3 | Implementation (`ce-work`). **On-demand** — the loop starts one per ready unit of the approved plan (or on the Lead's request), never at squad creation |
 | Builder-standard | claude | sonnet | claude:opus | **Never started by name**: the model a Builder gets when the Thinker tiered its unit `standard` (`conventions/plan-shape.md` step d), in the `ce-pipeline` ship mode only. Hard, untagged and other-mode units use the Builder row |
 | Builder-standard-babysit, Builder-hard-babysit | claude | sonnet | claude:opus | **Never started by name**: once a unit's PR is open and its Builder sits idle, the loop restarts it fresh on this row to take the PR to merge-ready (`bin/loop/reconcilers/phases.ts`) |

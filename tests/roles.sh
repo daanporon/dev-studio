@@ -111,9 +111,9 @@ eq "a role in no roster is refused (U256)" "$rc" "2"
 
 # U260: the Studio has its own roster row (the default shows it; a project override wins)
 SP="zzroles-studio-$$"; state_root_on_exit 'rm -rf "$TMP" "$DS_STATE_ROOT/$RP" "$DS_STATE_ROOT/$SP"'
-eq "studio row in the default roster (U267: claude sonnet)" "$("$ROOT/bin/commands/roles.sh" list "$SP" | awk '$1=="studio"{print $2,$3}')" "claude sonnet"
-"$ROOT/bin/commands/roles.sh" set "$SP" studio claude opus >/dev/null
-eq "a project override of the studio row wins" "$("$ROOT/bin/commands/roles.sh" list "$SP" | awk '$1=="studio"{print $2,$3}')" "claude opus"
+eq "studio row in the default roster (claude opus)" "$("$ROOT/bin/commands/roles.sh" list "$SP" | awk '$1=="studio"{print $2,$3}')" "claude opus"
+"$ROOT/bin/commands/roles.sh" set "$SP" studio claude sonnet >/dev/null
+eq "a project override of the studio row wins" "$("$ROOT/bin/commands/roles.sh" list "$SP" | awk '$1=="studio"{print $2,$3}')" "claude sonnet"
 
 # U267: a project roster overrides per role; the default fills every role it lacks.
 OP="zzroles-one-$$"; state_root_on_exit 'rm -rf "$TMP" "$DS_STATE_ROOT/$RP" "$DS_STATE_ROOT/$SP" "$DS_STATE_ROOT/$OP"'
@@ -122,7 +122,7 @@ eq "set on a project with no roster writes one row" "$(own "$OP" | awk '{print $
 eq "...whose omitted spawn is the default row's" "$(own "$OP" | awk '$1=="tester"{print $4}')" "ondemand"
 eq "...and no roles.conf file" "$(test -e "$DS_STATE_ROOT/$OP/roles.conf" && echo file || echo none)" "none"
 eq "list shows every default role, the set one overridden" "$("$ROOT/bin/commands/roles.sh" list "$OP" | awk 'NR>3{print $1}' | tr '\n' ,)" "$(awk '!/^[[:space:]]*(#|$)/{print $1}' "$ROOT/conventions/roles.conf" | tr '\n' ,)"
-eq "a role the project lacks shows the default row" "$("$ROOT/bin/commands/roles.sh" list "$OP" | awk '$1=="studio"{print $2,$3}')" "claude sonnet"
+eq "a role the project lacks shows the default row" "$("$ROOT/bin/commands/roles.sh" list "$OP" | awk '$1=="studio"{print $2,$3}')" "claude opus"
 eq "--json: the set role is an override, the rest default" "$("$ROOT/bin/commands/roles.sh" list --json "$OP" | jq -r '[.roles[]|select(.source=="override")|.role]|join(",")')" "tester"
 "$ROOT/bin/commands/roles.sh" reset "$OP" tester >/dev/null
 eq "reset drops the project's row" "$(own "$OP" | grep -c '^tester' || true)" "0"
@@ -132,7 +132,7 @@ eq "...and the role runs the default again" "$("$ROOT/bin/commands/roles.sh" lis
 UP="zzroles-up-$$"; state_root_on_exit 'rm -rf "$TMP" "$DS_STATE_ROOT/$RP" "$DS_STATE_ROOT/$SP" "$DS_STATE_ROOT/$OP" "$DS_STATE_ROOT/$UP"'
 bu() { "$ROOT/bin/commands/roles.sh" list "$UP" | awk -v r="$1" '$1==r{print $8, $9}' | sed 's/ $//'; }
 eq "the default: thinker up (from its default row), lead stay" "$(bu thinker)|$(bu lead)" "up (default)|stay (default)"
-eq "elevate rows show no back up; studio stays by default" "$(bu builder-review)|$(bu thinker-deep)|$(bu studio)" "-|-|stay (default)"
+eq "elevate rows show no back up; studio goes back up by default" "$(bu builder-review)|$(bu thinker-deep)|$(bu studio)" "-|-|up (default)"
 out="$("$ROOT/bin/commands/roles.sh" set "$UP" lead claude sonnet always "" "" "" up)"
 eq "set takes up as the 9th argument" "$(own "$UP" | awk '$1=="lead"')" "lead claude sonnet always - - - up"
 eq "...says so" "$(printf '%s' "$out" | grep -o 'back up=[a-z]*')" "back up=up"
@@ -149,7 +149,7 @@ eq "a project row that differs only in column 8 reads override" "$("$ROOT/bin/co
 rc=0; err="$("$ROOT/bin/commands/roles.sh" set "$UP" builder-review claude opus elevate "" "" "" up 2>&1 >/dev/null)" || rc=$?
 eq "up on an elevate row is refused, naming the row" "$rc:$(printf '%s' "$err" | grep -c "builder-review")" "2:1"
 "$ROOT/bin/commands/roles.sh" set "$UP" studio claude sonnet ondemand "" "" "" up >/dev/null
-eq "configurable-role-elevation U3: up on studio is taken (studio_move moves it back up)" "$(own "$UP" | awk '$1=="studio"')|$(bu studio)" "studio claude sonnet ondemand - - - up|up"
+eq "configurable-role-elevation U3: up on studio is taken (studio_move moves it back up)" "$(own "$UP" | awk '$1=="studio"')|$(bu studio)" "studio claude sonnet ondemand - claude:opus:medium,claude:sonnet:medium - up|up"
 
 echo "roles: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
