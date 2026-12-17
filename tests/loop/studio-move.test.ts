@@ -19,6 +19,7 @@ import { since } from "../../bin/loop/core/events.ts";
 import { makeLimits, type Pick, type PickArgs } from "../../bin/loop/reconcilers/limits.ts";
 import { importConfig } from "../../bin/loop/db/import-config.ts";
 import studio, { claudePrompt } from "../../bin/loop/fulfil/studio.ts";
+import pending from "../../bin/loop/fulfil/pending.ts";
 import { fakeContract, type FakeContract } from "../../bin/loop/fakes/contract.ts";
 import { adoptStudio, BACKEND_WANTED, UNLISTED_S, boardRestart, boardStart, cancelRestart, MOVE, RESTART_APPROVED, restartWish, START_WANTED, studioLive, studioReady, wantStudioBackend, wantStudioStart } from "../../bin/loop/squad/studio.ts";
 import studioRec from "../../bin/loop/reconcilers/studio.ts";
@@ -800,7 +801,7 @@ describe("Studio menu U2: Restart Studio from the board, now or when idle", () =
 // U52a (project-start): a Studio off Orca (dispatcher.json studio_backend tmux, a `local::` studio_wt) is closed
 // by its own terminal id and started through the contract driver on the fake tmux; a shell beside it stays.
 describe("U52a: start and restart a Studio off Orca", () => {
-  const env = ["DS_ORCA_DATA", "DS_CLAUDE_SYSTEM_JSON_DIR", "DS_LOOP_STUDIO_PROMPT_S", "DS_STATE_ROOT"] as const;
+  const env = ["DS_ORCA_DATA", "DS_CLAUDE_SYSTEM_JSON_DIR", "DS_LOOP_STUDIO_PROMPT_S", "DS_STATE_ROOT", "DS_LOOP_BG_TIMEOUT_S", "DS_LOOP_SEND_TRIES", "DS_LOOP_RETRY_S"] as const;
   const saved = Object.fromEntries(env.map((k) => [k, process.env[k]]));
   afterEach(() => { for (const k of env) if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; });
 
@@ -952,6 +953,46 @@ describe("U52a: start and restart a Studio off Orca", () => {
     expect([...r.fake.terms.keys()].sort()).toEqual([r.shell, other.terminal.id, handle].sort());
     expect(ops(r.fake, "agent.state")).toEqual([]);
   });
+
+  // A Studio that is down on tmux, its Start Studio pressed on the board, the loop ticking on the fake tmux. Its last
+  // terminal's row is gone.
+  async function pressed(prompt: boolean) {
+    const r = await offRig(prompt);
+    await r.fake.call("terminal.close", { cwd: r.path, id: r.old });
+    r.s.db.run("UPDATE members SET handle = NULL, status = 'gone' WHERE project = 'fx' AND squad = '_studio'");
+    r.s.db.run("UPDATE observed_terminals SET gone_at = ? WHERE project = 'fx' AND handle = ?", [T, r.old]);
+    expect(studioLive(r.s, "fx", T + 5).state).toBe("down");
+    expect(boardStart(r.s, "fx", T + 5, { source: "header" })).toBe("wanted");
+    const state = (at: number) => studioLive(r.s, "fx", at).state;
+    const loopOn = (act: LoopActuator) => new Loop(r.s, { observers: [], reconcilers: [studioRec, pending] }, act, { projects: () => ["fx"] });
+    return { ...r, state, loopOn };
+  }
+
+  test("a start from the board that fails: starting while it runs, then down with Start Studio working again", async () => {
+    process.env.DS_LOOP_STUDIO_PROMPT_S = "1";
+    const r = await pressed(false), act = new LoopActuator({ orca: new FakeBackend(), backends: () => ({ backend: r.fake, caps: r.fake.caps }) });
+    expect(r.state(T + 5)).toBe("starting");
+    await r.loopOn(act).tick(T + 10);
+    expect(r.state(T + 11)).toBe("starting");
+    await act.drain();
+    expect(payloads(r.s, "studio_move_failed")).toHaveLength(1);
+    expect(r.state(T + 12)).toBe("down");
+    expect(boardStart(r.s, "fx", T + 12, { source: "header" })).toBe("wanted");
+  });
+
+  test("a start that never answers is given up: down, not starting for ever", async () => {
+    Object.assign(process.env, { DS_LOOP_BG_TIMEOUT_S: "1", DS_LOOP_SEND_TRIES: "2", DS_LOOP_RETRY_S: "60" });
+    const r = await pressed(true);
+    const hung = { caps: r.fake.caps, call: (async (op: string, req: unknown) => op === "terminal.create" ? new Promise(() => {}) : r.fake.call(op as never, req as never)) as FakeContract["call"] };
+    const act = new LoopActuator({ orca: new FakeBackend(), backends: () => ({ backend: hung, caps: r.fake.caps }) }), loop = r.loopOn(act);
+    const seen: string[] = [];
+    for (let at = T + 10; at < T + 1000 && seen.at(-1) !== "down"; at += 61) {
+      await loop.tick(at); await act.drain();
+      seen.push(r.state(at + 1));
+    }
+    expect(seen[0]).toBe("starting");
+    expect(seen.at(-1)).toBe("down");
+  }, 20_000);
 
   test("claudePrompt: Claude's input row, boxed or not; a shell's `> ` continuation is not one", () => {
     expect(claudePrompt("╭──╮\n│ ❯ │\n╰──╯")).toBe(true);
@@ -1268,6 +1309,41 @@ describe("post-reboot-system-check U3: the Studio not running card and its Start
     test("a Studio that died (its row stamped gone_at) is down at once", () => {
       const r = moved();
       r.s.upsert("observed_terminals", { project: "fx", handle: "term_new" }, { wt: r.wt, gone_at: T + 15, observed_at: T + 15 });
+      expect(studioLive(r.s, "fx", T + 20).state).toBe("down");
+      expect(boardStart(r.s, "fx", T + 20, { source: "header" })).toBe("wanted");
+    });
+    // tmux counts its pane ids from %0 again once its server restarts, so the id a move records may still name an
+    // earlier terminal's row.
+    function reused(row: { gen?: string; gone: number | null }, gen: string | null = "g-new") {
+      const r = moved();
+      r.s.db.run("UPDATE members SET gen = ? WHERE project = 'fx' AND squad = '_studio'", [gen]);
+      r.s.upsert("observed_terminals", { project: "fx", handle: "term_new" },
+        { wt: r.wt, title: "_studio/studio", doc: JSON.stringify({ identity: null, gen: row.gen ?? null }), gone_at: row.gone, observed_at: T - 900 });
+      return r;
+    }
+    for (const [name, row, gen] of [
+      ["a gone row of another generation", { gen: "g-old", gone: T - 900 }, "g-new"],
+      ["a row of another generation that went gone while the move ran", { gen: "g-old", gone: T + 12 }, "g-new"],
+      ["a gone row with no generation, gone before the move", { gone: T - 900 }, "g-new"],
+      ["a gone row, no generation on either, gone the second the move recorded the handle", { gone: T + 10 }, null],
+    ] as const) {
+      test(`the new terminal's id is a reused one (${name}): still starting, no second start`, async () => {
+        const r = reused(row, gen);
+        expect(studioLive(r.s, "fx", T + 20).state).toBe("starting");
+        expect(boardStart(r.s, "fx", T + 20, { source: "header" })).toBe("already");
+        expect(boardRestart(r.s, "fx", T + 20, "now")).toBe("busy");
+        wantStudioStart(r.s, "fx", {}, T + 15, "up");
+        await r.tick(T + 20);
+        expect(r.orca.of("studio-start").length).toBe(0);
+        expect(studioLive(r.s, "fx", T + 10 + UNLISTED_S - 1).state).toBe("starting");
+      });
+    }
+    test("a reused id no listing ever sees: the gap ends after UNLISTED_S", () => {
+      const r = reused({ gen: "g-old", gone: T - 900 });
+      expect(studioLive(r.s, "fx", T + 10 + UNLISTED_S).state).toBe("down");
+    });
+    test("a Studio that died (its own generation's row stamped gone_at) is down at once", () => {
+      const r = reused({ gen: "g-new", gone: T + 10 });
       expect(studioLive(r.s, "fx", T + 20).state).toBe("down");
       expect(boardStart(r.s, "fx", T + 20, { source: "header" })).toBe("wanted");
     });

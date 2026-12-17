@@ -65,12 +65,19 @@ export const START_LATER = "Not now";
 export const UNLISTED_S = 600;
 
 /** Has a move recorded the Studio's new terminal that no listing has seen yet: the member holds a handle with no
- *  observed_terminals row at all? A handle whose row is stamped gone_at is not this: that Studio is gone. */
+ *  observed_terminals row, or only the row of an earlier terminal (tmux counts its pane ids from %0 again once its
+ *  server restarts)? The row is an earlier one's when it names another generation than the member's, or, where either
+ *  names none, when it went gone before the move recorded the handle. The Studio's own row stamped gone_at is not this:
+ *  that Studio is gone. */
 export function studioUnlisted(store: Store, project: string, at: number = clock()): boolean {
   const proj = store.get("projects", { label: project }), wt = (proj?.studio_wt as string | null) || "";
   const m = wt ? studioMember(store, project, wt) : null, handle = (m?.handle as string | null) || null;
   if (!m || !handle || at - Number(m.updated_at ?? 0) >= UNLISTED_S) return false;
-  return !store.get("observed_terminals", { project, handle });
+  const seen = store.get("observed_terminals", { project, handle });
+  if (!seen) return true;
+  const gen = parse(seen.doc).gen;
+  if (gen && m.gen) return gen !== m.gen;
+  return seen.gone_at != null && Number(seen.gone_at) <= Number(m.updated_at ?? 0);
 }
 
 /** Is a start or a move of the project's Studio under way: a start, restart or backend wish open, a studio-move
