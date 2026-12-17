@@ -801,7 +801,7 @@ describe("Studio menu U2: Restart Studio from the board, now or when idle", () =
 // U52a (project-start): a Studio off Orca (dispatcher.json studio_backend tmux, a `local::` studio_wt) is closed
 // by its own terminal id and started through the contract driver on the fake tmux; a shell beside it stays.
 describe("U52a: start and restart a Studio off Orca", () => {
-  const env = ["DS_ORCA_DATA", "DS_CLAUDE_SYSTEM_JSON_DIR", "DS_LOOP_STUDIO_PROMPT_S", "DS_STATE_ROOT"] as const;
+  const env = ["DS_ORCA_DATA", "DS_CLAUDE_SYSTEM_JSON_DIR", "DS_LOOP_STUDIO_PROMPT_S", "DS_STATE_ROOT", "DS_LOOP_BG_TIMEOUT_S", "DS_LOOP_SEND_TRIES", "DS_LOOP_RETRY_S"] as const;
   const saved = Object.fromEntries(env.map((k) => [k, process.env[k]]));
   afterEach(() => { for (const k of env) if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; });
 
@@ -963,7 +963,7 @@ describe("U52a: start and restart a Studio off Orca", () => {
     r.s.db.run("UPDATE observed_terminals SET gone_at = ? WHERE project = 'fx' AND handle = ?", [T, r.old]);
     expect(studioLive(r.s, "fx", T + 5).state).toBe("down");
     expect(boardStart(r.s, "fx", T + 5, { source: "header" })).toBe("wanted");
-    const state = (at: number) => studioLive(r.s, "fx", at);
+    const state = (at: number) => studioLive(r.s, "fx", at).state;
     const loopOn = (act: LoopActuator) => new Loop(r.s, { observers: [], reconcilers: [studioRec, pending] }, act, { projects: () => ["fx"] });
     return { ...r, state, loopOn };
   }
@@ -971,30 +971,27 @@ describe("U52a: start and restart a Studio off Orca", () => {
   test("a start from the board that fails: starting while it runs, then down with Start Studio working again", async () => {
     process.env.DS_LOOP_STUDIO_PROMPT_S = "1";
     const r = await pressed(false), act = new LoopActuator({ orca: new FakeBackend(), backends: () => ({ backend: r.fake, caps: r.fake.caps }) });
-    expect(r.state(T + 5).state).toBe("starting");
+    expect(r.state(T + 5)).toBe("starting");
     await r.loopOn(act).tick(T + 10);
-    expect(r.state(T + 11).state).toBe("starting");
+    expect(r.state(T + 11)).toBe("starting");
     await act.drain();
     expect(payloads(r.s, "studio_move_failed")).toHaveLength(1);
-    expect(r.state(T + 12)).toEqual({ state: "down", others: [] });
+    expect(r.state(T + 12)).toBe("down");
     expect(boardStart(r.s, "fx", T + 12, { source: "header" })).toBe("wanted");
   });
 
   test("a start that never answers is given up: down, not starting for ever", async () => {
-    const set = { DS_LOOP_BG_TIMEOUT_S: "1", DS_LOOP_SEND_TRIES: "2", DS_LOOP_RETRY_S: "60" }, was = Object.fromEntries(Object.keys(set).map((k) => [k, process.env[k]]));
-    Object.assign(process.env, set);
-    try {
-      const r = await pressed(true);
-      const hung = { caps: r.fake.caps, call: (async (op: string, req: unknown) => op === "terminal.create" ? new Promise(() => {}) : r.fake.call(op as never, req as never)) as FakeContract["call"] };
-      const act = new LoopActuator({ orca: new FakeBackend(), backends: () => ({ backend: hung, caps: r.fake.caps }) }), loop = r.loopOn(act);
-      const seen: string[] = [];
-      for (let at = T + 10; at < T + 1000 && seen.at(-1) !== "down"; at += 61) {
-        await loop.tick(at); await act.drain();
-        seen.push(r.state(at + 1).state);
-      }
-      expect(seen[0]).toBe("starting");
-      expect(seen.at(-1)).toBe("down");
-    } finally { for (const [k, v] of Object.entries(was)) if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    Object.assign(process.env, { DS_LOOP_BG_TIMEOUT_S: "1", DS_LOOP_SEND_TRIES: "2", DS_LOOP_RETRY_S: "60" });
+    const r = await pressed(true);
+    const hung = { caps: r.fake.caps, call: (async (op: string, req: unknown) => op === "terminal.create" ? new Promise(() => {}) : r.fake.call(op as never, req as never)) as FakeContract["call"] };
+    const act = new LoopActuator({ orca: new FakeBackend(), backends: () => ({ backend: hung, caps: r.fake.caps }) }), loop = r.loopOn(act);
+    const seen: string[] = [];
+    for (let at = T + 10; at < T + 1000 && seen.at(-1) !== "down"; at += 61) {
+      await loop.tick(at); await act.drain();
+      seen.push(r.state(at + 1));
+    }
+    expect(seen[0]).toBe("starting");
+    expect(seen.at(-1)).toBe("down");
   }, 20_000);
 
   test("claudePrompt: Claude's input row, boxed or not; a shell's `> ` continuation is not one", () => {
