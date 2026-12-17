@@ -1234,6 +1234,15 @@ textarea.pf-in.start-text{line-height:1.45;resize:none;overflow-y:auto;max-heigh
 .chat-turn{display:flex;flex-direction:column;font-size:13px;line-height:1.5;min-width:0}
 .chat-time{font:11px var(--mono);color:var(--dim);margin-top:3px}
 .chat-turn.op{align-items:flex-end}
+.chat-qb{margin:2px 0 6px;padding-left:10px;border-left:3px solid var(--line);color:var(--mut);white-space:normal}
+.chat-qb:last-child{margin-bottom:2px}
+.chat-qbody{line-height:1.45;overflow:hidden;max-height:calc(4 * 1.45em)}
+.chat-qb.open .chat-qbody{max-height:none}
+.chat-qb.cut .chat-qbody{-webkit-mask-image:linear-gradient(#000 55%,transparent);mask-image:linear-gradient(#000 55%,transparent)}
+.chat-qbody .md{padding:0;overflow:visible;color:inherit;font-size:inherit;line-height:inherit}
+.chat-qbody .md>:first-child{margin-top:0} .chat-qbody .md>:last-child{margin-bottom:0}
+.chat-qmore{display:flex;align-items:center;min-height:28px;padding:0;border:0;background:none;color:var(--fg);font:inherit;font-size:12px;text-decoration:underline;cursor:pointer}
+@media (max-width:600px),(pointer:coarse){.chat-qmore{min-height:44px;min-width:44px}}
 .chat-turn.op .bubble{max-width:80%;background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:8px 12px;white-space:pre-wrap;overflow-wrap:anywhere}
 .chat-via{color:var(--dim)}
 .chat-copy{font:11px var(--mono);color:var(--dim);background:none;border:0;padding:0 4px;margin-left:6px;cursor:pointer;vertical-align:middle;line-height:1}
@@ -1338,6 +1347,11 @@ textarea.pf-in.start-text{line-height:1.45;resize:none;overflow-y:auto;max-heigh
 .chat-quote{position:fixed;z-index:80;min-height:44px;min-width:44px;padding:0 14px;box-shadow:0 2px 8px rgba(0,0,0,.3)}
 .chat-down{position:absolute;right:18px;bottom:calc(100% + 10px);border-radius:50%;width:32px;height:32px;padding:0}
 .chat-card{flex:1 1 100%;min-width:0;display:flex;flex-direction:column;gap:6px;padding:6px 8px 6px 14px;background:var(--panel2);border:1px solid var(--line);border-radius:18px}
+.chat-qcard{display:flex;align-items:center;gap:4px;min-width:0;margin-top:2px}
+.chat-qtxt{flex:1;min-width:0;padding-left:10px;border-left:3px solid var(--line);color:var(--mut);font:12px/1.4 var(--sans);white-space:pre-line;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.chat-qrm{flex:none;width:28px;height:28px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--mut);font-size:13px;cursor:pointer}
+.chat-qrm:hover{color:var(--fg)}
+@media (max-width:600px),(pointer:coarse){.chat-qrm{width:44px;height:44px}}
 .chat-in{flex:none;width:100%;box-sizing:border-box;min-width:0;resize:none;font:13px/1.45 var(--sans);padding:4px 0;background:transparent;color:var(--fg);border:0;outline:0;max-height:calc(6 * 1.45em + 16px);overflow-y:auto}
 .chat-row{display:flex;align-items:center;gap:8px}
 .chat-row .sp{flex:1}
@@ -5168,6 +5182,67 @@ function chatQuote(box, sel, max) {
   for (let over = chatCount(build(q)) - max; over > 0 && q; over = chatCount(build(q)) - max) { q = Array.from(q).slice(0, Math.max(0, Array.from(q).length - over)).join("").trimEnd(); cut = true; }
   return q ? { text: build(q), cut } : null;
 }
+// The message as it is sent: the quote card's `> ` lines, a blank line, then the operator's words.
+const chatWithQuote = (card, text) => (card ? card + "\n\n" + text : text);
+// A message as runs of quote lines ({q}: their text without the `>`) and runs of the operator's own lines ({t}), in order.
+function chatParts(text) {
+  const out = [];
+  for (const line of String(text ?? "").split("\n")) {
+    const k = /^>(?: |$)/.test(line) ? "q" : "t", last = out[out.length - 1], v = k === "q" ? line.replace(/^> ?/, "") : line;
+    if (last && k in last) last[k] += "\n" + v; else out.push({ [k]: v });
+  }
+  return out.map((p) => ("q" in p ? p : { t: p.t.replace(/^(?:[ \t]*\n)+/, "").replace(/\s+$/, "") })).filter((p) => "q" in p || p.t);
+}
+// A message's leading quote lines and what follows them: [card, rest], card "" when it does not start with a quote.
+function chatLeadQuote(text) {
+  const m = /^>(?: [^\n]*)?(?=\n|$)(?:\n>(?: [^\n]*)?(?=\n|$))*/.exec(String(text ?? ""));
+  return m ? [m[0], text.slice(m[0].length).replace(/^(?:[ \t]*\n)+/, "")] : ["", text];
+}
+// The text a Quote takes from a selection in a reply. The selection's own string has no bullets or numbers, so one that
+// touches list items is read from the reply: each item gets `- ` or `1. `. Words from inside one item stay just those words.
+function chatSelText(sel, root) {
+  const range = sel.getRangeAt(0), plain = sel.toString();
+  const items = Array.from(root.querySelectorAll ? root.querySelectorAll("li") : []).filter((li) => range.intersectsNode(li));
+  if (!items.length) return plain;
+  const clip = (n) => { const v = n.nodeValue || ""; return v.slice(n === range.startContainer ? range.startOffset : 0, n === range.endContainer ? range.endOffset : v.length); };
+  let out = "", seen = 0, whole = false;
+  const gap = (s) => { if (out) out = out.replace(/\s+$/, "") + s; };
+  const walk = (n, depth) => {
+    if (n.nodeType === 3) {
+      if (!range.intersectsNode(n)) return;
+      const v = clip(n);
+      if (v.trim() || (out && !/\s$/.test(out))) out += v;
+      return;
+    }
+    if (n.nodeType !== 1 || !range.intersectsNode(n)) return;
+    const tag = n.tagName.toLowerCase();
+    if (tag === "br") { out += "\n"; return; }
+    if (tag === "button") return;
+    if (tag === "li") {
+      let body = "", all = "";
+      const own = document.createTreeWalker(n, 4);
+      for (let t = own.nextNode(); t; t = own.nextNode()) { if (t.parentElement.closest("li") !== n) continue; all += t.nodeValue; if (range.intersectsNode(t)) body += clip(t); }
+      if (body.trim()) {
+        const list = n.parentElement, ol = list && list.tagName === "OL";
+        const no = ol ? (parseInt(list.getAttribute("start") || "1", 10) || 1) + Array.from(list.children).indexOf(n) : 0;
+        gap("\n"); out += "   ".repeat(depth) + (ol ? no + ". " : "- ");
+        seen++; whole = body.trim() === all.trim();
+      }
+      for (const c of n.childNodes) walk(c, depth + 1);
+      return;
+    }
+    const block = /^(p|pre|blockquote|h[1-6]|ul|ol|table|tr|div|hr)$/.test(tag), nested = /^(ul|ol)$/.test(tag) && depth > 0;
+    // Not right after an item's marker: an item of a loose list starts with a <p>.
+    if (block && !(depth > 0 && /(?:^|\n) *(?:-|\d+\.) $/.test(out))) gap(nested || tag === "tr" || (depth > 0 && tag === "p") ? "\n" : "\n\n");
+    for (const c of n.childNodes) walk(c, depth);
+    if (block) gap(nested || tag === "tr" || depth > 0 ? "\n" : "\n\n");
+  };
+  walk(root, 0);
+  out = out.trim();
+  if (!seen) return plain;
+  if (seen === 1 && !whole && /^\s*(?:-|\d+\.) [^\n]*$/.test(out)) return plain;
+  return out;
+}
 // On a touch screen Enter is a new line and Send sends; with a keyboard Enter sends and Shift+Enter is a new line.
 const chatAge = (s) => (s < 60 ? Math.max(0, Math.round(s)) + " s" : s < 3600 ? Math.round(s / 60) + " min" : Math.round(s / 3600) + " h");
 const chatTouch = () => typeof matchMedia === "function" && matchMedia("(pointer:coarse)").matches;
@@ -5507,12 +5582,46 @@ function ChatTeam({ project, topic, squad }) {
   return html`<div class="chat-wrap" role="tabpanel" aria-labelledby="chat-tab-team"><div class="chat-log chat-team" ref=${box} onScroll=${onScroll}>
     ${err && html`<div class="empty">${err}</div>`}${data && data.more && html`<div class="chat-older">Older mail is in each member's Inbox</div>`}${rows.length ? rows : !err && html`<div class="empty">${data ? "No mail between the agents yet." : "Loading…"}</div>`}</div></div>`;
 }
+// A quote in a sent message: cut to four lines with Show all when it is taller. An opened one is remembered by message, so a
+// refresh of the chat (which may draw it in another row) keeps it open.
+const chatQuoteOpen = new Set();
+function ChatQuoteBlock({ text, id, project }) {
+  const body = useRef(null);
+  const [open, setOpen] = useState(chatQuoteOpen.has(id));
+  const [tall, setTall] = useState(false);
+  useLayoutEffect(() => {
+    const el = body.current;
+    if (!el) return;
+    const measure = () => {
+      const lh = parseFloat(getComputedStyle(el).lineHeight) || 19;
+      setTall(el.scrollHeight > lh * 4 + 6);
+    };
+    measure();
+    if (typeof ResizeObserver !== "function") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el.firstElementChild || el);
+    return () => ro.disconnect();
+  }, [text]);
+  const toggle = () => { if (open) chatQuoteOpen.delete(id); else chatQuoteOpen.add(id); setOpen(!open); };
+  return html`<div class=${"chat-qb" + (open ? " open" : tall ? " cut" : "")}>
+    <div class="chat-qbody" ref=${body}><div class="md" dangerouslySetInnerHTML=${{ __html: mdToHtml(text, false, slugFor(project), ticketsFor(project)) }}></div></div>
+    ${(tall || open) && html`<button type="button" class="chat-qmore" aria-expanded=${open ? "true" : "false"} onClick=${toggle}>${open ? "Show less" : "Show all"}</button>`}</div>`;
+}
+function chatOpBody(text, id, project) {
+  const parts = chatParts(text);
+  if (!parts.some((p) => "q" in p)) return text;
+  return parts.map((p, n) => {
+    if (!("q" in p)) return html`<div key=${"t" + n} class="chat-own">${p.t}</div>`;
+    const qid = id + ":" + n + ":" + p.q;
+    return html`<${ChatQuoteBlock} key=${qid} id=${qid} text=${p.q} project=${project} />`;
+  });
+}
 function chatTurn(r, source, i, imgUrl, ctl, fileBytes) {
   if (r.day) return html`<div key=${"d" + i} class="chat-day">${r.day}</div>`;
   if (r.send) {
     const x = r.send;
     const pics = (x.files || []).filter((f) => !docKind(f.name)), docs = (x.files || []).filter((f) => docKind(f.name));
-    return html`<div key=${"s" + x.id} class=${"chat-turn op " + chatTone(x.state, x.failing)}><div class="bubble">${x.text}${pics.length ? html`<${ChatImages} items=${pics} />` : null}${docs.length ? html`<${ChatFiles} items=${docs} />` : null}</div>
+    return html`<div key=${"s" + x.id} class=${"chat-turn op " + chatTone(x.state, x.failing)}><div class="bubble">${chatOpBody(x.text, "s" + x.id, ctl && ctl.project)}${pics.length ? html`<${ChatImages} items=${pics} />` : null}${docs.length ? html`<${ChatFiles} items=${docs} />` : null}</div>
       <span class="chat-time">${chatSendLine(x, ctl)}</span>${x.state === "queued" && x.last && !x.failing && ctl && ctl.working && !ctl.live_ok ? html`<span class="chat-time chat-noturn">This agent can't take messages mid-turn. Stop sends it sooner.</span>` : null}${x.state === "queued" && x.gives_up_at != null ? html`<span class="chat-time chat-giveup">gives up at ${chatTime(x.gives_up_at)}</span>` : null}${x.state === "queued" && ctl ? html`<${ChatCtl} key=${[x.id, !!x.now, !!x.last, !!x.live, !!x.failing, x.retry_at].join(":")} x=${x} project=${ctl.project} reload=${ctl.reload} live_ok=${ctl.live_ok} working=${ctl.working} />` : null}${(x.state === "failed" || x.state === "cancelled") && ctl && ctl.edit ? html`<${ChatFailCtl} key=${"f" + x.id} x=${x} project=${ctl.project} reload=${ctl.reload} edit=${ctl.edit} />` : null}</div>`;
   }
   const t = r.turn, text = String(t.text ?? ""), time = chatTime(t.at);
@@ -5527,7 +5636,7 @@ function chatTurn(r, source, i, imgUrl, ctl, fileBytes) {
   if (t.role === "user" && t.from === "operator") {
     const own = r.files || [], urlOf = (n) => (own.find((f) => f.name === n) || {}).url || imgUrl(n);
     const imgs = (t.images || []).map((n) => n == null ? null : { url: urlOf(n) }), docs = (t.files || []).map((n) => n == null ? null : { name: n, url: urlOf(n), bytes: (fileBytes || {})[n] });
-    return html`<div key=${i} class="chat-turn op" data-cont=${cont}><div class="bubble">${text}${imgs.length ? html`<${ChatImages} items=${imgs} />` : null}${docs.length ? html`<${ChatFiles} items=${docs} />` : null}</div><span class="chat-time"><span class="chat-at">${time}</span>${t.via === "terminal" && html`<span class="chat-via">${sep}in the terminal</span>`}${r.via && html`<span class="chat-via">${sep}via ${r.via}</span>`}${text && html`<${CopyBtn} key=${text} text=${text} />`}</span></div>`;
+    return html`<div key=${i} class="chat-turn op" data-cont=${cont}><div class="bubble">${chatOpBody(text, "t" + t.at, ctl && ctl.project)}${imgs.length ? html`<${ChatImages} items=${imgs} />` : null}${docs.length ? html`<${ChatFiles} items=${docs} />` : null}</div><span class="chat-time"><span class="chat-at">${time}</span>${t.via === "terminal" && html`<span class="chat-via">${sep}in the terminal</span>`}${r.via && html`<span class="chat-via">${sep}via ${r.via}</span>`}${text && html`<${CopyBtn} key=${text} text=${text} />`}</span></div>`;
   }
   if (t.role === "user" && t.from === "interrupted") return html`<div key=${i} class="chat-turn in"><span>${icon("stop")} Interrupted${time ? " · " + time : ""}</span></div>`;
   // A start brief or any other user line that is not the operator's (a loop poke, a reminder): one line that opens. Keyed
@@ -5974,6 +6083,7 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   const [cleared, setCleared] = useState("");      // worktree + text a Clear pressed: hidden until a read says otherwise
   const [qOn, setQOn] = useState(null);             // the operator's pick for the docked question card: {wt, dock: folded|open|full}; null is folded. It holds for the shown member until they change it, answer or switch
   const [quote, setQuote] = useState(null);   // the Quote button over a selection inside one reply: {text, x, y}
+  const [qcard, setQcard] = useState(String(chatDraft(openProject, openTopic, wt).quote || ""));   // the quote card above the box: the shown member's `> ` lines
   const [qAt, setQAt] = useState(qid || 0);         // which open question the card shows: an index, or the id it was opened for
   const [, bump] = useState(0);
   const log = useRef(null), input = useRef(null), cur = useRef(wt), tabs = useRef(null), menuOn = useRef(false), swBtn = useRef(null), pinRef = useRef(true);
@@ -6041,7 +6151,8 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
       const bubble = (n) => { const e = n && (n.nodeType === 1 ? n : n.parentElement); return e && e.closest ? e.closest(".chat-turn.agent") : null; };
       const b = bubble(sel.anchorNode);
       if (!b || b !== bubble(sel.focusNode) || !el.contains(b)) return hide();
-      const text = sel.toString().trim();
+      if (!sel.toString().trim()) return hide();
+      const text = chatSelText(sel, b.querySelector(".md") || b).trim();
       if (!text) return hide();
       const r = sel.getRangeAt(0).getBoundingClientRect(), touch = chatTouch(), w = window.innerWidth || 360, h = window.innerHeight || 640;
       // Touch: docked at the log's bottom-left (clear of the ↓ button at its right), where the phone's own selection menu never reaches.
@@ -6054,17 +6165,26 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
     document.addEventListener("selectionchange", on);
     return () => { clearTimeout(t); document.removeEventListener("selectionchange", on); };
   }, []);
-  // Quote: the text goes into the shown member's box after what is typed, the cursor after it, the selection cleared.
+  // Quote: the text goes into the card above the box, or, when there is a card already, into the box after what is typed. The box
+  // gets the focus with the cursor at its end, the selection is cleared.
   const doQuote = () => {
     if (!quote) return;
-    const got = chatQuote(text, quote.text, CHAT_MAX), sel = document.getSelection && document.getSelection();
+    const words = chatCount(text);
+    const got = qcard ? chatQuote(text, quote.text, CHAT_MAX - chatCount(qcard) - 2) : chatQuote("", quote.text, CHAT_MAX - (words ? words + 2 : 0));
+    const sel = document.getSelection && document.getSelection();
     setQuote(null);
     if (sel && sel.removeAllRanges) sel.removeAllRanges();
     if (!got) { setNote(""); setErr("not quoted: the box has no room left under the " + CHAT_MAX + " character limit"); return; }
-    setText(got.text); setErr(""); setNote(got.cut ? "Quote cut to fit the " + CHAT_MAX + " character limit" : "");
-    chatDraftSet(project, topic, shown.wt, got.text);
+    setErr(""); setNote(got.cut ? "Quote cut to fit the " + CHAT_MAX + " character limit" : "");
+    let box = text;
+    if (qcard) { box = got.text; setText(box); chatDraftSet(project, topic, shown.wt, box); }
+    else { const c = got.text.replace(/\n+$/, ""); setQcard(c); chatDraftPatch(project, topic, shown.wt, { quote: c }); }
     { const el = input.current; if (el && el.focus) el.focus(); }   // inside the tap itself: iOS raises the keyboard only for a focus made there
-    setTimeout(() => { const el = input.current; if (!el) return; growBox(el); if (el.setSelectionRange) el.setSelectionRange(got.text.length, got.text.length); el.scrollTop = el.scrollHeight; }, 0);
+    setTimeout(() => { const el = input.current; if (!el) return; growBox(el); if (el.setSelectionRange) el.setSelectionRange(box.length, box.length); el.scrollTop = el.scrollHeight; }, 0);
+  };
+  const dropQuote = () => {
+    setQcard(""); setNote(""); chatDraftPatch(project, topic, shown.wt, { quote: "" });
+    if (input.current && input.current.focus) input.current.focus();
   };
   // The phone layout follows the screen width live (a rotate redraws).
   useEffect(() => {
@@ -6115,7 +6235,7 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   const moveTo = (to) => {
     if (to.reply_at != null) lstore.set(chatSeenKey(to.project, to.wt), to.reply_at);
     cur.current = to.wt; setShown({ project: to.project, topic: to.topic, wt: to.wt, label: to.label }); setData(null); setErr(""); setPinned(true); setScreenOn(null); setQOn(null); setQAt(0); setUnitAt(""); setInbox(null); setOv(false); setTeam(false); setTerm(false);
-    setText(String(chatDraft(to.project, to.topic, to.wt).text || "")); setFiles(heldOf(to.wt, to.project, to.topic)); setNote("");
+    setText(String(chatDraft(to.project, to.topic, to.wt).text || "")); setQcard(String(chatDraft(to.project, to.topic, to.wt).quote || "")); setFiles(heldOf(to.wt, to.project, to.topic)); setNote("");
     if (input.current && input.current.style) setTimeout(() => growBox(input.current), 0);
   };
   const switchTo = (m) => {
@@ -6171,17 +6291,17 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   const dropFile = (id) => { putHeld(shown.wt, heldOf(shown.wt).filter((x) => x.id !== id)); setNote(""); };
   const onPaste = (e) => {
     const got = pastedFiles(e.clipboardData);
-    const s = sortFiles(got), whole = pastedBig(e, (after) => chatCount(after) > CHAT_MAX);
+    const s = sortFiles(got), whole = pastedBig(e, (after) => chatCount(chatWithQuote(qcard, after)) > CHAT_MAX);
     if (whole || s.ok.some(stopsPaste) || s.big.some(stopsPaste)) e.preventDefault();   // a text paste is left alone unless it goes as a file
     attach(whole ? [...got, whole.file] : got, whole ? pastedInfo(whole.name) : "");
   };
   const dragHas = (e) => Array.from((e.dataTransfer && e.dataTransfer.types) || []).includes("Files");
   const send = async () => {
-    const t = chatText(text);
+    const t = chatText(chatWithQuote(qcard, text)), sentCard = qcard;
     const wt = shown.wt, to = wt;   // the member this line is for (shadows the opening member)
     const ids = heldOf(to).map((f) => f.id);
     if ((!t && !ids.length) || busy === to || uploading) return;
-    const n = chatCount(text);
+    const n = chatCount(t);
     if (n > CHAT_MAX) { setErr("not sent: " + n + " characters, the limit is " + CHAT_MAX); return; }   // the text stays in the box
     const raw = text;   // the box as it was sent
     setBusy(to); setErr("");
@@ -6191,8 +6311,11 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
       const now = cur.current === to && input.current ? String(input.current.value) : String(chatDraft(project, topic, to).text || "");
       const rest = now.startsWith(raw) ? now.slice(raw.length) : now;
       chatDraftSet(project, topic, to, rest);
+      const cardSent = sentCard && now.startsWith(raw) && chatDraft(project, topic, to).quote === sentCard;
+      if (cardSent) chatDraftPatch(project, topic, to, { quote: "" });
       putHeld(to, heldOf(to).filter((f) => !ids.includes(f.id)));
       if (cur.current === to) {
+        if (cardSent) setQcard("");
         setText(rest); setNote("");
         if (input.current) { input.current.value = rest; growBox(input.current); }   // setText has not rendered yet: set the box before it is measured
         setPinned(true); load();
@@ -6216,7 +6339,9 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
       if (ok) back.push({ id: f.name, url: f.url, name: fileShown(f.name), ...(bytes != null ? { bytes } : {}) }); else gone.push(f.name);
     }
     const draft = String(chatDraft(project, topic, to).text || (cur.current === to ? text : ""));
-    const next = draft.trim() ? draft.replace(/\s+$/, "") + "\n\n" + x.text : x.text;
+    const [lead, words] = chatDraft(project, topic, to).quote ? ["", x.text] : chatLeadQuote(x.text);
+    if (lead) { chatDraftPatch(project, topic, to, { quote: lead }); if (cur.current === to) setQcard(lead); }
+    const next = !draft.trim() ? words : words ? draft.replace(/\s+$/, "") + "\n\n" + words : draft;
     chatDraftSet(project, topic, to, next);
     const have = heldOf(to), add = back.filter((f) => !have.some((h) => h.id === f.id));
     if (add.length) putHeld(to, [...have, ...add].slice(0, CHAT_IMAGES));
@@ -6385,7 +6510,7 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   const pressMenu = async (keys, name) => { await press(keys, name, menuAsks()); foldQ(); };
   const pressOpt = (i) => pressMenu([String(i + 1)], String(i + 1));
   const turns = (data && data.turns) || [], sends = (data && data.sends) || [], rows = chatRows(turns, sends);
-  const left = CHAT_MAX - chatCount(text);
+  const left = CHAT_MAX - chatCount(chatWithQuote(qcard, text));
   const ran = useRef(new Set()), reading = !!data && chatReading(turns, sends, !!data.working, Date.now() / 1000, ran.current);
   const robot = (big) => html`<${ChatRobot} key=${"bot:" + project + "/" + shown.wt} big=${big} s=${squad || {}} working=${!!data.working} asks=${qItems.length > 0} reading=${reading} toast=${toast}
     m=${topic === "_studio" ? { role: "studio", down: studioSt && studioSt.down } : shownMember || { role: (crew.find((m) => m.wt === shown.wt) || {}).role }} />`;
@@ -6576,6 +6701,7 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
         ${memberPause && html`<${PauseBar} s=${squad} m=${shownMember} prerequisites=${board.prerequisites} toast=${toast} />`}
         ${studioOff && html`<div class="chat-studiodown">${studioSt.state === "starting" ? (studioSt.restart ? "Restarting… The new conversation shows here once the Studio is up." : "The Studio is starting. You can message it once it runs.") : studioSt.state === "no-folder" ? "The Studio is not running and its worktree is gone. Run ds up " + project + " on the host." : "The Studio is not running. Start it to send a message."}</div>`}
         ${!barred && !studioOff && html`<div class="chat-card">
+          ${qcard && html`<div class="chat-qcard"><div class="chat-qtxt">${chatParts(qcard).map((p) => p.q).join("\n").replace(/\n{2,}/g, "\n")}</div><button type="button" class="chat-qrm" aria-label="Remove the quote" title="Remove the quote" onClick=${dropQuote}>✕</button></div>`}
           <textarea class="chat-in" rows="1" ref=${input} enterkeyhint=${chatTouch() ? "enter" : "send"} autocomplete="off" value=${text} placeholder=${"Message " + shown.label} title=${"Typed into its terminal when it is idle; " + (chatTouch() ? "Send sends" : "Enter sends, Shift+Enter a new line")}
           onInput=${(e) => { setText(e.target.value); growBox(e.target); chatDraftSet(project, topic, shown.wt, e.target.value); }}
           onKeyDown=${(e) => { if (e.key === "Enter" && !e.isComposing && !e.shiftKey && !chatTouch()) { e.preventDefault(); if (!unitOn.current && !inboxOn.current) send(); } }} onPaste=${onPaste}></textarea>
@@ -6584,7 +6710,7 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
             <button type="button" class="btn chat-round chat-attach" title="Attach pictures, text files, PDFs or archives (up to 4) — sent as they are, not checked for secrets" aria-label="Attach files" onClick=${() => pick.current && pick.current.click()}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9"/></svg></button>${scr && html`<button type="button" class="btn chat-round chat-scrtog" aria-label=${showScreen ? "Back to the chat" : "Show the live screen"} title=${showScreen ? "Back to the chat" : "Show the live screen"} onClick=${() => setScreenOn(!showScreen)}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${showScreen ? "M21 11.5a8.4 8.4 0 0 1-12.2 7.5L3 21l2-5.8A8.4 8.4 0 1 1 21 11.5z" : "M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM12 17v4M8 21h8"}/></svg></button>`}<span class="sp"></span>
             <span class=${"chat-left" + (left < 100 ? " low" : "")}>${left < 0 ? `${-left} over` : `${left} left`}</span>
             ${data && data.working && html`<button type="button" class="btn chat-round chat-stop" title="Press Esc: stops a working agent, closes a menu" aria-label="Stop" disabled=${pressing === shown.wt} onClick=${() => press(["Escape"], "Esc")}>■</button>`}
-            <button class="btn pri chat-round chat-send" aria-label="Send" title=${busy === shown.wt ? "Sending…" : uploading ? "Uploading…" : limitBar ? "Send: the message waits for the usage limit to end" : "Send"} disabled=${busy === shown.wt || uploading || (!chatText(text) && !files.length)} onClick=${() => send()}>${busy === shown.wt || uploading ? "…" : "↑"}</button>
+            <button class="btn pri chat-round chat-send" aria-label="Send" title=${busy === shown.wt ? "Sending…" : uploading ? "Uploading…" : limitBar ? "Send: the message waits for the usage limit to end" : "Send"} disabled=${busy === shown.wt || uploading || (!chatText(text) && !qcard && !files.length)} onClick=${() => send()}>${busy === shown.wt || uploading ? "…" : "↑"}</button>
           </div>
         </div>`}
         ${err && html`<span class="err">${err}</span>`}<span role="status">${note && html`<span class="info">${note}</span>`}</span>
