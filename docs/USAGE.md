@@ -1298,19 +1298,28 @@ action, that button comes first, before **Show squad** and **Dismiss**.
 with unread mail has sat on one for 10 minutes, a **Claude dialog open** card appears under **Needs you**:
 answer the dialog in that Lead's terminal. The card goes once the dialog is closed.
 
-**A unit spending a lot.** When a unit's Builder has spent much more than done units of its tier, a **Unit spending
-a lot** card appears under **Needs you** with **Keep going** and **Pause it**, and names the spend at which the loop
-pauses the Builder if nobody answers. **Keep going** (or Dismiss) closes the card; it comes back once, at twice the
-spend. **Pause it** pauses that Builder. When the loop paused it because the card was not answered, a **Builder paused
-for spend** card offers **Resume** and **Keep paused** (Dismiss is Keep paused). The Lead and the squad's Thinkers are
-told of either pause. When an answer cannot run (the squad is paused, the Builder is gone) the card stays and says why.
-A Builder that runs again after such a pause, however it was resumed, gets the next card at twice the spend it had then.
-Both cards show how far the unit is (its stage, how long its Builder has run, its spend now and the spend the card was
-raised at), its PR with the checks' state or "no PR yet", and the Builder's last journal step with its age; a long step is
-whole under **Details**. The text board and the MCP `questions` tool show the same lines. While the Builder is paused for
-spend, its unit reads **paused for spend** and the squad's line names the unit and says what you can do, unless the squad
-is itself paused or suspended or has an open question.
-The two settings are in [`settings.md`](settings.md): `unit_token_x` and `unit_spend_stop_x`.
+**A unit spending a lot.** When a unit's Builder has spent much more than done units of its tier, the squad's Thinker
+rules first: the loop sends it the figures, the PR, the Builder's last journal step and the plan, and it says
+**keep**, **pause** or **operator**. While it has the question no card goes up and nothing is paused. A **Unit
+spending a lot** card appears under **Needs you** when the spend is at or over `unit_spend_max` (there the Thinker
+only advises), when the squad has no live Thinker or `thinker_spend` is off, when the Thinker has not ruled within
+`thinker_rule_min` minutes or before the spend reached `unit_spend_stop_x` times the figure it was asked at, and when
+it ruled **operator**. The card says which, offers **Keep going** and **Pause it**, and names the spend at which the
+loop pauses the Builder if nobody answers. The question comes back each time the spend doubles from the last answer,
+yours or the Thinker's; after a Thinker's keep also when it passes `unit_spend_max`. **Keep going** (or Dismiss)
+closes the card. **Pause it** pauses that Builder. When the loop paused it because the card was not answered, or the
+Thinker ruled pause, a **Builder paused for spend** card offers **Resume** and **Keep paused** (Dismiss is Keep
+paused). The Lead and the squad's Thinkers are told of either pause. When an answer cannot run (the squad is paused,
+the Builder is gone) the card stays and says why. A Builder that runs again after such a pause, however it was
+resumed, gets the next question at twice the spend it had then. Both cards show how far the unit is (its stage, how
+long its Builder has run, its spend now and the spend the card was raised at), its PR with the checks' state or "no PR
+yet", and the Builder's last journal step with its age; a long step is whole under **Details**. A ruling or advice
+from the Thinker is the last line, with its why. The text board and the MCP `questions` tool show the same lines.
+While the Builder is paused for spend, its unit reads **paused for spend** and the squad's line names the unit and
+says what you can do, unless the squad is itself paused or suspended or has an open question. The settings are in
+[`settings.md`](settings.md): `unit_token_x`, `unit_spend_max`, `unit_spend_stop_x`, `thinker_spend` and
+`thinker_rule_min`. While fewer than 3 done units of a tier have a figure the limit is `unit_spend_max` itself, so
+those units go straight to you.
 
 **Answered review threads.** When a Builder has answered a review bot's thread on a unit PR (fixed, or
 disputed) and nothing else on the PR is left for it, the squad's Thinker rules first (`thinker_threads`, on by
@@ -1617,7 +1626,9 @@ bin/ds config set your-app limits.conf briefing_time 08:30
 ```
 
 A **New morning brief** alert appears under Needs you (**Mark read** dismisses it). Read the brief in the
-board's **Briefs** section, above the Event log. There is one per date, kept in
+board's **Briefs** section, above the Event log. It shows the newest brief. For an older one, use the
+row on top of it: **‹** and **›** go to the brief before or after, the date opens a calendar of the days
+that have a brief, and **Latest** goes back to the newest. There is one per date, kept in
 `state/<project>/briefings/`. The Studio must be running to write it. Settings (`briefing_time`,
 `briefing_days` as weekday chips on the board, `briefing_merges_lag_min`): [`settings.md`](settings.md#limits-thresholds-the-board-and-loop-use).
 
