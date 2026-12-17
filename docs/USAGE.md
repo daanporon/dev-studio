@@ -1379,10 +1379,15 @@ longer in the list is text only.
 The Studio's chat has no Team tab.
 
 **Quote a line in the reply.** Select text inside one of a member's replies in the chat log (not across two replies, and not in the
-box) and a small **Quote** button shows next to the selection (on a touch screen, docked at the bottom of the chat log once the selection settles, so the phone's own selection menu never covers it). Quote adds
-the selected text to the shown member's box as markdown quote lines, `> ` on each, followed by a blank line, puts the cursor after it, keeps
-what you had already typed and clears the selection. The quote counts toward the box's 2000-character send limit: a longer
-selection is cut to fit, and a full box takes none.
+box) and a small **Quote** button shows next to the selection (on a touch screen, docked at the bottom of the chat log once the selection settles, so the phone's own selection menu never covers it). Quote puts
+the selected text (a list keeps its bullets and numbers) in a small card above the box, with **✕** to remove it, puts the cursor in the box,
+keeps what you had already typed and clears the selection. With a card already there, the next quote goes into the box itself as markdown
+quote lines, `> ` on each, so you can quote, answer, quote and answer in one message. The card is part of the member's draft. The member
+gets the quote's `> ` lines, a blank line and then your words; a quote can also be sent on its own. The quote counts toward the
+2000-character send limit: a longer selection is cut to fit, and a full box takes none.
+
+In the chat log, the `> ` lines of a message you sent show as a quote; a quote taller than four lines is cut and has **Show all** and
+**Show less**. **Edit** on a failed send puts its leading quote back in the card.
 
 **Switch members inside the Chat panel.** With two or more live members in the squad, the panel
 shows a tab per member under its title in the Crew box's order: `lead`, `thinker` and `tester` by role, a
