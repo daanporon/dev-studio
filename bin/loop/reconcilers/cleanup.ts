@@ -25,26 +25,27 @@ import { CLEANUP_ACT } from "../fulfil/cleanup-act.ts";
 export const CLEANUP_REPORT = "cleanup.report";
 export const cleanupSubject = (project: string) => `cleanup:${project}`;
 export const PROC_FLOOR_S = 600, ORPHAN_FLOOR_S = 24 * 3600;
-export const VERDICTS = ["removable", "in use by pid N", "dirty", "unpushed", "detached", "locked", "too new", "live member", "not ours", "report only"] as const;
+export const VERDICTS = ["removable", "in use by pid N", "dirty", "unpushed", "detached", "locked", "too new", "live member", "leftover", "not ours", "report only"] as const;
 
-export type KeepSet = { has(x: string | null | undefined): boolean; why(x: string | null | undefined): string | null; count(project: string): number };
+export type KeepSet = { has(x: string | null | undefined): boolean; why(x: string | null | undefined): string | null; squad(x: string | null | undefined): string | null; count(project: string): number };
 
 // KTD8 over every project's rows: a worktree any of them names is kept, by id and by path.
 export function keepSet(store: Store): KeepSet {
-  const why = new Map<string, string>(), per = new Map<string, number>();
-  const add = (project: unknown, x: unknown, reason: string) => {
+  const why = new Map<string, string>(), per = new Map<string, number>(), squadOf = new Map<string, string>();
+  const add = (project: unknown, x: unknown, reason: string, squad?: string) => {
     if (typeof x !== "string" || !x) return;
-    for (const k of [x, wtPath(x)]) if (k && !why.has(k)) why.set(k, reason);
+    // A leftover is the weakest reason: a live member, lead, Studio or worker naming the same tree wins.
+    for (const k of [x, wtPath(x)]) if (k && (!why.has(k) || (why.get(k) === "leftover" && reason !== "leftover"))) { why.set(k, reason); if (squad) squadOf.set(k, squad); else squadOf.delete(k); }
     const p = String(project ?? "");
     per.set(p, (per.get(p) ?? 0) + 1);
   };
   const q = (sql: string) => store.db.query(sql).all() as Record<string, unknown>[];
   for (const r of q("SELECT project, wt FROM members WHERE wt IS NOT NULL AND NOT (COALESCE(status, '') = 'gone' AND COALESCE(want, 'gone') = 'gone')")) add(r.project, r.wt, "member");
-  for (const r of q("SELECT project, lead_wt, doc FROM squads")) {
+  for (const r of q("SELECT project, topic, lead_wt, doc FROM squads")) {
     add(r.project, r.lead_wt, "lead");
     let doc: { leftovers?: { wt?: string; path?: string }[] } = {};
     try { doc = JSON.parse(String(r.doc ?? "{}")) ?? {}; } catch { /* not JSON: no leftovers */ }
-    for (const l of Array.isArray(doc.leftovers) ? doc.leftovers : []) { add(r.project, l?.wt, "leftover"); add(r.project, l?.path, "leftover"); }
+    for (const l of Array.isArray(doc.leftovers) ? doc.leftovers : []) { add(r.project, l?.wt, "leftover", String(r.topic)); add(r.project, l?.path, "leftover", String(r.topic)); }
   }
   for (const r of q("SELECT label AS project, studio_wt FROM projects")) add(r.project, r.studio_wt, "studio");
   for (const r of q("SELECT project, wt FROM coordinators")) add(r.project, r.wt, "coordinator");
@@ -59,7 +60,7 @@ export function keepSet(store: Store): KeepSet {
     };
     try { walk(JSON.parse(String(r.action ?? "null"))); } catch { /* unreadable: names nothing */ }
   }
-  return { has: (x) => !!x && why.has(x), why: (x) => (x ? why.get(x) ?? null : null), count: (p) => per.get(p) ?? 0 };
+  return { has: (x) => !!x && why.has(x), why: (x) => (x ? why.get(x) ?? null : null), squad: (x) => (x ? squadOf.get(x) ?? null : null), count: (p) => per.get(p) ?? 0 };
 }
 
 export type CleanupRow = { project: string; class: string; key: string; path: string | null; pid: number | null; size_kb: number | null;
@@ -75,7 +76,9 @@ export type Judge = { keep: KeepSet; now: number; refused: string | null; psErro
 export function judge(r: CleanupRow, f: Facts, j: Judge): { verdict: string; orphaned_since: number | null } {
   const keepOf = r.class === "b" ? (f.session ? [] : [f.slug_wt]) : r.class === "e" || r.class === "f" ? [] : [f.wt_id, f.wt, f.entity, r.path];
   if (!r.project || j.refused || ((r.class === "c" || r.class === "d") && j.psError)) return { verdict: "report only", orphaned_since: r.orphaned_since };
-  if (keepOf.some((x) => j.keep.has(x))) return { verdict: "live member", orphaned_since: null };
+  // A tree only a squad's leftover names is `leftover` (sized, never acted on); any other reason is `live member`.
+  const named = keepOf.map((x) => j.keep.why(x)).filter((x): x is string => !!x);
+  if (named.length) return { verdict: named.every((x) => x === "leftover") ? "leftover" : "live member", orphaned_since: null };
   const orphaned = r.orphaned_since ?? (r.verdict === null ? r.first_seen : j.now);
   const v = (verdict: string) => ({ verdict, orphaned_since: orphaned });
   const old = (since: number | null | undefined, floor: number) => since !== null && since !== undefined && j.now - since >= floor;
