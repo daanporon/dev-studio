@@ -396,7 +396,7 @@ const BOT_PLACE = (end: boolean) => {
 // broken-agent-in-chat: the robot line of an agent that is not there, with its words and its Restart (44 px on a phone).
 const DOWN_VIEWS = {
   gone: { down: { kind: "retry" }, say: "Stopped unexpectedly. Starting again by itself…", btn: "Restart now" },
-  "gave-up": { down: { kind: "failed", why: "no account has a working login" }, say: "Stopped and could not start again.", btn: "Restart" },
+  "gave-up": { down: { kind: "failed", why: "it stopped three times in a row right after starting" }, say: "Stopped and could not start again.", btn: "Restart" },
   "lead-hung": { down: null, say: "Lead hung: working with no output past the hung limit", btn: "Restart" },
 };
 const openDown = (kind: keyof typeof DOWN_VIEWS): Open => async (p, base) => {
@@ -434,6 +434,19 @@ const openDown = (kind: keyof typeof DOWN_VIEWS): Open => async (p, base) => {
       if (r.right > innerWidth) bad.push("the button is off screen");
     }
     if (b.querySelectorAll('[role="status"]').length !== 1) bad.push("not one status region");
+    // A phone has no tooltip: the reason wraps and is readable in full, and a longer one is cut after 3 lines.
+    if (innerWidth === 390 && v.down?.why) {
+      const why = b.querySelector<HTMLElement>(".chat-botwhy");
+      if (!why || why.textContent !== v.down.why) bad.push("the reason says " + (why && why.textContent));
+      else {
+        if (why.scrollWidth > why.clientWidth + 1 || why.scrollHeight > why.clientHeight + 1) bad.push("the reason is cut");
+        const text = why.firstChild!, old = text.nodeValue!;
+        text.nodeValue = (old + " ").repeat(6);
+        const line = parseFloat(getComputedStyle(why).lineHeight) || 15, lines = Math.round(why.clientHeight / line);
+        if (lines !== 3 || why.scrollHeight <= why.clientHeight + 1) bad.push("a long reason shows " + lines + " lines, not 3 and a cut");
+        text.nodeValue = old;
+      }
+    }
     return bad;
   }, v);
   bad = bad.concat(await p.evaluate(BOT_PLACE, true));
@@ -1337,7 +1350,7 @@ const shoot = async (size: any, view: string, base: boolean) => {
 };
 
 // The long name and its menu are also measured at 390 px (the middle phone width).
-const RUNS = [...SIZES.flatMap((size) => VIEWS.map((v) => ({ size, v }))), ...["long-name-chat", "long-name-menu", "chat-bot-working", "chat-bot-idle", "chat-bot-long", "chat-bot-keyboard", "chat-bot-gone", "studio-chat-menu"].map((n) => ({ size: { w: 390, h: 844, phone: true }, v: VIEWS.find((v) => v.name === n)! }))];
+const RUNS = [...SIZES.flatMap((size) => VIEWS.map((v) => ({ size, v }))), ...["long-name-chat", "long-name-menu", "chat-bot-working", "chat-bot-idle", "chat-bot-long", "chat-bot-keyboard", "chat-bot-gone", "chat-bot-gave-up", "studio-chat-menu"].map((n) => ({ size: { w: 390, h: 844, phone: true }, v: VIEWS.find((v) => v.name === n)! }))];
 for (const { size, v } of RUNS) {
   if ((v.kind === "keyboard" || v.name === "long-name-menu" || v.name === "studio-chat-menu") && !size.phone) continue;   // the desktop chat has tabs, no member menu
   if (v.name === "chat-panel" && size.phone) continue;   // the side panel is part of the full-screen squad view
