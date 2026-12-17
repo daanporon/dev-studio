@@ -65,8 +65,8 @@ test("the Studio is the centre: a white core with a dark screen, no feet or hat,
     expect(count(s, '<g class="rb-hover"')).toBe(1);
     expect(count(s, '<circle class="rb-halo" cx="24" cy="23" r="19" fill="#eef1f6" filter="url(#rb-glow)"/>')).toBe(1);
     // six dots, one per crew colour, each circling in two moves
-    expect(count(s, 'class="rb-ox"')).toBe(6);
-    expect(count(s, 'class="rb-oy"')).toBe(6);
+    expect(count(s, 'class="rb-ox rb-o')).toBe(6);
+    expect(count(s, 'class="rb-oy rb-o')).toBe(6);
     for (const role of crew) expect(count(s, `fill="${colour[role]}"`)).toBe(1);
     // no feet, no hat, no body of a crew robot
     expect(count(s, '<rect x="14.5" y="42"') + count(s, '<rect x="7" y="14.5"') + count(s, "rb-w")).toBe(0);
@@ -82,12 +82,12 @@ test("the Studio's halo breathes and his dots circle him slowly, a quarter turn 
   expect(count(styles, ".rb-ox{animation:rb-ox 4.5s cubic-bezier(.37,0,.63,1) infinite alternate}")).toBe(1);
   expect(count(styles, ".rb-oy{animation:rb-oy 4.5s cubic-bezier(.37,0,.63,1) infinite alternate}")).toBe(1);
   const s = ROBOT.svg("studio", "awake");
-  const x = [...s.matchAll(/class="rb-ox"[^>]*animation-delay:-([\d.]+)s/g)].map((m) => Number(m[1]));
-  const y = [...s.matchAll(/class="rb-oy"[^>]*animation-delay:-([\d.]+)s/g)].map((m) => Number(m[1]));
+  const x = [0, 1, 2, 3, 4, 5].map((i) => Number(styles.match(new RegExp(`\\.rb-ox\\.rb-o${i}\\{animation-delay:-([\\d.]+)s`))![1]));
+  const y = [0, 1, 2, 3, 4, 5].map((i) => Number(styles.match(new RegExp(`\\.rb-oy\\.rb-o${i}\\{animation-delay:-([\\d.]+)s`))![1]));
   expect(x).toEqual([0, 1.5, 3, 4.5, 6, 7.5]);
   expect(y).toEqual(x.map((d) => d + 2.25));
   // held still (a hold rule or reduced motion), each dot stands where its own transforms put it: on the ring, all six apart
-  const at = [...s.matchAll(/class="rb-ox" transform="translate\(([-\d.]+) 0\)"[^>]*><circle class="rb-oy" cx="24" cy="41"[^>]*transform="translate\(0 ([-\d.]+)\)"/g)]
+  const at = [...s.matchAll(/class="rb-ox rb-o\d" transform="translate\(([-\d.]+) 0\)"[^>]*><circle class="rb-oy rb-o\d" cx="24" cy="41"[^>]*transform="translate\(0 ([-\d.]+)\)"/g)]
     .map((m) => [24 + Number(m[1]), 41 + Number(m[2])]);
   expect(at.length).toBe(6);
   for (const [px, py] of at) expect(Math.abs(((px - 24) / 21) ** 2 + ((py - 41) / 4.6) ** 2 - 1) < 0.08).toBe(true);
