@@ -121,6 +121,25 @@ describe("GET api/team", () => {
     expect(team()[0].state).toBe("held");
   });
 
+  test("reply_to is the answered mail's id or null; an answered mail among the rows brings no quote", () => {
+    const { mail, team } = seed();
+    const q = mail("lead", "thinker", T0 + 1), r = mail("thinker", "lead", T0 + 2, { reply_to: q });
+    expect(team().map((x) => [x.id, x.reply_to, x.quote ?? null])).toEqual([[q, null, null], [r, q, null]]);
+  });
+  test("an answered mail outside the 100 comes as a quote: its sender and redacted subject, or the start of its redacted body", () => {
+    const { mail, team } = seed();
+    const token = "ghp_" + "a1B2".repeat(9);
+    const a = mail("thinker", "lead", T0 - 3, { subject: `the key ${token}` });
+    const b = mail("builder-u5", "lead", T0 - 2, { subject: "", body: "no subject here,\nonly a body" });
+    for (let k = 0; k < 98; k++) mail("thinker", "lead", T0 + k);
+    mail("lead", "thinker", T0 + 200, { reply_to: a });
+    mail("lead", "builder-u5", T0 + 201, { reply_to: b });
+    const rows = team(), [x, y] = rows.slice(-2);
+    expect(rows.some((r) => r.id === a || r.id === b)).toBe(false);
+    expect([x.reply_to, x.quote.from, y.reply_to, y.quote]).toEqual([a, { role: "thinker", suffix: "", squad: null },
+      b, { from: { role: "builder", suffix: "u5", squad: null }, subject: "no subject here, only a body" }]);
+    expect([x.quote.subject.includes(token), x.quote.subject.startsWith("the key ")]).toEqual([false, true]);
+  });
   test("reading the tab leaves read_at and delivered_at as they were", () => {
     const { s, mail, team } = seed();
     mail("thinker", "lead", T0 + 1);
@@ -333,5 +352,113 @@ describe("the chat's Team tab", () => {
     expect([t.top(1).querySelector(".chat-fkind").textContent, t.top(1).querySelector(".chat-peek").textContent]).toEqual(["Loop → Lead", "Review threads on #7"]);
     await t.click(t.top(1));
     expect(t.bubble(1).querySelector(".chat-fbody").textContent).toBe("Two threads wait.");
+  });
+});
+
+describe("the Team tab's answers", () => {
+  const noon = Math.floor(new Date().setHours(12, 0, 0, 0) / 1000);
+  const n = (id: number, over: Record<string, any> = {}) => m(id, noon + id * 60, over);
+  const re = (id: number, to: number, over: Record<string, any> = {}) => n(id, { reply_to: to, subject: "re: Subject " + to, from: who("thinker"), to: who("lead"), ...over });
+  const replied = (id: number, by: number, over: Record<string, any> = {}) => n(id, { replied_at: noon + by * 60, ...over });
+  const order = (t: any) => [...t.doc.querySelectorAll(".chat-team [data-mail]")].map((e: any) => e.getAttribute("data-mail") + (e.classList.contains("kid") ? "+" : ""));
+  const count = (t: any, id: number, sel: string) => t.bubble(id).querySelectorAll(sel).length;
+
+  page("an answer right after its mail sits under it, without the re: title, a quote or a replied line", [replied(1, 2), re(2, 1)], async (t) => {
+    await t.openTeam();
+    expect(order(t)).toEqual(["1", "2+"]);
+    expect([count(t, 2, ".chat-ms"), count(t, 2, ".chat-mq"), count(t, 1, ".chat-mgo"), count(t, 1, ".chat-mrep")]).toEqual([0, 0, 0, 0]);
+  });
+  page("an answer under its mail keeps a subject of its own", [n(1), re(2, 1, { subject: "New plan" })], async (t) => {
+    await t.openTeam();
+    expect(t.bubble(2).querySelector(".chat-ms").textContent).toBe("New plan");
+  });
+  page("two mails in between: the answer still sits under its mail, above them", [n(1), n(2), n(3), re(4, 1)], async (t) => {
+    await t.openTeam();
+    expect(order(t)).toEqual(["1", "4+", "2", "3"]);
+  });
+  page("three mails in between: the answer keeps its place and shows a quote with the sender and the title", [n(1), n(2), n(3), n(4), re(5, 1)], async (t) => {
+    await t.openTeam();
+    expect(order(t)).toEqual(["1", "2", "3", "4", "5"]);
+    expect(t.bubble(5).querySelector("button.chat-mq").textContent.trim()).toBe("Lead Subject 1");
+    expect([count(t, 5, ".chat-ms"), count(t, 5, "button button")]).toEqual([0, 0]);
+  });
+  page("two answers to one mail sit under it in time order", [n(1), re(2, 1), n(3), re(4, 1)], async (t) => {
+    await t.openTeam();
+    expect(order(t)).toEqual(["1", "2+", "4+", "3"]);
+  });
+  page("an answer to an answer joins the same group", [n(1), re(2, 1), n(3), re(4, 2)], async (t) => {
+    await t.openTeam();
+    expect(order(t)).toEqual(["1", "2+", "4+", "3"]);
+  });
+  page("an answer to an answer with three mails in between is a late answer, though the first mail has a group", [n(1), re(2, 1), n(3), n(4), n(5), re(6, 2)], async (t) => {
+    await t.openTeam();
+    expect(order(t)).toEqual(["1", "2+", "3", "4", "5", "6"]);
+    expect(count(t, 6, "button.chat-mq")).toBe(1);
+  });
+  page("an answer to a mail of another day is a late answer", [m(1, noon - 2 * 86400), re(2, 1)], async (t) => {
+    await t.openTeam();
+    expect(order(t)).toEqual(["1", "2"]);
+    expect(count(t, 2, "button.chat-mq")).toBe(1);
+  });
+  page("lines from the loop do not count as mails in between", [n(1), n(2, { loop: true }), n(3, { loop: true }), n(4, { loop: true }), n(5), n(6), re(7, 1)], async (t) => {
+    await t.openTeam();
+    expect(order(t)).toEqual(["1", "7+", "2", "3", "4", "5", "6"]);
+  });
+  page("an answer to the loop is a late answer, also right after it", [n(1, { loop: true }), re(2, 1)], async (t) => {
+    await t.openTeam();
+    expect(order(t)).toEqual(["1", "2"]);
+    expect(count(t, 2, "button.chat-mq")).toBe(1);
+  });
+  page("an answered mail that is not in the list gives a quote as text", [re(2, 1, { quote: { from: who("builder", "u5"), subject: "re: Old news" } })], async (t) => {
+    await t.openTeam();
+    expect(t.bubble(2).querySelector("div.chat-mq").textContent.trim()).toBe("Builder U5 Old news");
+    expect(count(t, 2, "button.chat-mq")).toBe(0);
+  });
+  page("later mail does not move an answer that is shown", [n(1), n(2), n(3), re(4, 1)], async (t) => {
+    await t.openTeam();
+    t.routes["api/team"] = served([n(1), n(2), n(3), re(4, 1), n(5), n(6)]);
+    await t.until(() => t.bubble(6));
+    expect(order(t)).toEqual(["1", "4+", "2", "3", "5", "6"]);
+  });
+  page("a late answer still opens and closes on its top line, with the whole mail below the quote", [n(1), n(2), n(3), n(4), re(5, 1)], async (t) => {
+    await t.openTeam();
+    await t.click(t.top(5));
+    expect([t.top(5).getAttribute("aria-expanded"), count(t, 5, ".chat-mbody"), count(t, 5, "button.chat-mq")]).toEqual(["true", 1, 1]);
+    await t.click(t.top(5));
+    expect([t.top(5).getAttribute("aria-expanded"), count(t, 5, ".chat-mbody")]).toEqual(["false", 0]);
+  });
+  page("the quote jumps to the answered mail: it is outlined and takes the focus, and the mail does not open", [replied(1, 5), n(2), n(3), n(4), re(5, 1)], async (t) => {
+    await t.openTeam();
+    await t.click(t.bubble(5).querySelector("button.chat-mq"));
+    expect([t.bubble(1).hasAttribute("data-flash"), t.doc.activeElement === t.top(1), t.top(1).getAttribute("aria-expanded"), t.top(5).getAttribute("aria-expanded")]).toEqual([true, true, "false", "false"]);
+  });
+  page("replied jumps to the answer, from a button next to the open/close button", [replied(1, 5), n(2), n(3), n(4), re(5, 1)], async (t) => {
+    await t.openTeam();
+    const go = t.bubble(1).querySelector("button.chat-mgo");
+    expect([go.textContent.trim(), count(t, 1, ".chat-mtop .chat-mgo"), count(t, 1, ".chat-mrep")]).toEqual(["replied " + clock(noon + 300), 0, 0]);
+    await t.click(go);
+    expect([t.bubble(5).hasAttribute("data-flash"), t.doc.activeElement === t.top(5), t.top(1).getAttribute("aria-expanded")]).toEqual([true, true, "false"]);
+  });
+  page("replied is left out only when its answer is the next row: an answer further down its group is linked", [replied(1, 2), re(2, 1, { replied_at: noon + 240 }), re(3, 1), re(4, 2)], async (t) => {
+    await t.openTeam();
+    expect([count(t, 1, ".chat-mgo"), count(t, 2, "button.chat-mgo")]).toEqual([0, 1]);
+  });
+  page("replied stays text when the answer is not a mail that answers it", [replied(1, 2), n(2)], async (t) => {
+    await t.openTeam();
+    expect([count(t, 1, ".chat-mrep"), count(t, 1, ".chat-mgo")]).toEqual([1, 0]);
+  });
+  page("a jump lets go of the bottom: the next poll does not scroll back down", [replied(1, 5), n(2), n(3), n(4), re(5, 1)], async (t) => {
+    await t.openTeam();
+    const log = t.doc.querySelector(".chat-team") as any;
+    let top = 900;
+    Object.defineProperty(log, "scrollHeight", { configurable: true, get: () => 1000 });
+    Object.defineProperty(log, "scrollTop", { configurable: true, get: () => top, set: (v: number) => { top = v; } });
+    log.scrollTo = () => { top = 977; log.dispatchEvent(new t.w.Event("scroll")); };
+    await t.click(t.bubble(5).querySelector("button.chat-mq"));
+    top = 500;
+    t.routes["api/team"] = served([replied(1, 5), n(2), n(3), n(4), re(5, 1), n(6)]);
+    await t.until(() => t.bubble(6));
+    await t.wait(150);
+    expect(top === 1000).toBe(false);
   });
 });
