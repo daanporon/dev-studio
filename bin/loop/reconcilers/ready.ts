@@ -184,6 +184,18 @@ function extSays(store: Store, ref: string, kind: string, why: string): string {
   if (why === "unreadable") { const i = ticketInfo(ticketRow(store, ref)); return `${ref}, which the loop could not read ${i.fails} times in a row: ${i.error}`; }
   return `${ref}, which is not found (it does not exist, or this host's key cannot see it)`;
 }
+// What the operator can do about them: only a closed PR or a cancelled ticket can be reopened.
+function extFix(bad: { kind: string; why: string }[]): string {
+  const outside = bad.filter((b) => b.kind !== "unit");
+  if (!outside.length) return "Fix the ref";
+  if (outside.some((b) => b.why === "no key" || b.why === "unreadable")) return "Make the ticket readable from this host, name another one";
+  const lost = outside.filter((b) => b.why === "missing");
+  const of = (bs: typeof outside, pr: string, ticket: string, both: string) =>
+    bs.every((b) => b.kind === "pr") ? pr : bs.every((b) => b.kind === "ticket") ? ticket : both;
+  if (lost.length === outside.length) return of(lost, "Name the right PR", "Name the right ticket", "Name the right refs");
+  if (lost.length) return "Reopen and finish what was closed or cancelled, name the right ref for what is not found";
+  return of(outside, "Reopen and merge the PR, name the right one", "Reopen and complete the ticket, name the right one", "Reopen and finish them, name the right ones");
+}
 function extWhat(kind: string, why: string): string {
   if (kind === "pr") return why === "closed" ? "a PR that was closed without merging" : "a PR that GitHub does not find";
   return why === "cancelled" ? "a ticket that was cancelled" : why === "missing" ? "a ticket that is not found" : "a ticket the loop cannot read";
@@ -206,9 +218,7 @@ export function extDepCards(store: Store, project: string, now = 0): Action[] {
     const outside = bad.filter((b) => b.kind !== "unit"), refs = bad.filter((b) => b.kind === "unit").map((b) => b.ref);
     const says = [...(refs.length ? [`${refs.join(", ")}, which no squad has`] : []), ...outside.map((b) => extSays(store, b.ref, b.kind, b.why))];
     const what = !outside.length ? "a unit that does not exist" : bad.length > 1 ? "work that will not finish" : extWhat(outside[0].kind, outside[0].why);
-    const fix = outside.some((b) => b.why === "no key" || b.why === "unreadable") ? "Make the ticket readable from this host, name another one"
-      : !outside.length ? "Fix the ref" : outside.every((b) => b.kind === "pr") ? "Reopen and merge the PR, name the right one"
-      : outside.every((b) => b.kind === "ticket") ? "Reopen and complete the ticket, name the right one" : "Reopen and finish them, name the right ones";
+    const fix = extFix(bad);
     want.set(`${EXT_CARD}${u.squad}/${u.slug}`, { squad: String(u.squad), key: bad.map((b) => (b.kind !== "unit" ? `${b.ref}:${b.why}` : b.ref)).join(","), payload: {
       title: `${u.squad}/${u.slug} waits on ${what}`, unit: u.slug,
       text: `${u.slug} (${u.squad}) waits on ${says.join("; and on ")}. ${fix} (squad-state add-ext-dep) or drop it (drop-ext-dep ${u.slug} <ref>); the unit ${status === "planned" ? "starts" : "goes on"} once its refs are done.`, card: "ext_dep_missing" } });

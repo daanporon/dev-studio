@@ -871,8 +871,8 @@ whatever `tracker` and `ticket_watch` say, and needs the Linear key on the host 
 its card sits in **Queued**, under **not ready** → **on other work**, and says `waits on acme/app#12` or `waits on linear:ABC-12`.
 Click it: **Needs** links the PR or ticket with its state, and shows ✓ once it is done. A PR that was closed without merging, a ticket
 that was cancelled, or one of either that is not found, gives one card under **Needs you** with the unit, the ref and the reason; so
-does a ticket the host has no key for, or one the loop failed to read three times in a row. The card goes away when the PR or ticket
-is reopened or done, when it can be read again, or when the wait is dropped.
+does a ticket the host has no key for, or one the loop failed to read three times in a row. The card stays, however old, and goes away
+when the PR or ticket is reopened or done, when it can be read again, or when the wait is dropped.
 
 **Flow cards.** The web board's Flow draws one card per open unit. A red card counts in the header's **stuck** number and means
 nobody is moving the unit; an amber one counts as **slow**. A card well past the typical time for its stage is stuck when its

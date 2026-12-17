@@ -41,7 +41,8 @@
 //            `alert-clear` of its exact id: the Studio runs again, its context is under context_compact,
 //            the member it names is gone or recovered, a refusal card's row (U150) no longer stands.
 //            A kind this cannot judge goes once it is over a day old without a repeat (alerts.sh add
-//            of the same id restamps `since`).
+//            of the same id restamps `since`). `ext_dep_missing` and `plan_unapproved` never go this
+//            way: reconcilers/ready.ts raises each once and clears it itself.
 //   Archive                a card naming a squad (`squad`) whose newest row reads `closed` (or wants `gone` with a
 //            `done…` result) is gone, "its squad was archived"; not the `sweep-debrief-<topic>-…` card, a
 //            `questions_dropped` card or a `Stop command failed` card.
@@ -505,6 +506,8 @@ function archivedCard(store: Store, project: string, a: Row): boolean {
 }
 export function alertGone(store: Store, project: string, a: Row, now = Math.floor(Date.now() / 1000)): string | false | null {
   if (archivedCard(store, project, a)) return "its squad was archived";
+  // ready.ts raises these once per episode and clears them itself: one dropped here would never come back.
+  if (a.kind === "ext_dep_missing" || a.kind === "plan_unapproved") return false;
   // Self-review U4: the weekly card waits for its answer or the next slot; only the switch going off ends it.
   if (a.kind === "self-review") return reviewOn(store, project) ? false : "self-review is switched off";
   // expiring-reset-auto-use U2: a reset card stays, however old, until its grant is no longer worth asking about.
