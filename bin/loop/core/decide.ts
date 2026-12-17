@@ -54,7 +54,7 @@ import { ROOT, type Row, type Store } from "./store.ts";
 import { withDecideMemo } from "../capacity/walk-memo.ts";
 import { projectRulesFiles, rulesList } from "../../lib/project-rules.ts";
 
-import { reality, type Reality } from "./reality.ts";
+import { reality, UNKNOWN_KIND, type Reality } from "./reality.ts";
 export { goneMinS, noAgentSince, reality, staleWorkingAt, walkReality, type Reality } from "./reality.ts";
 export type Facts = {
   view: View; lock: boolean; reality: Reality;
@@ -358,7 +358,7 @@ function card(m: Row, why: "unknown" | "rebroke", f: Omit<Facts, "room">, store:
     ? `The loop cannot tell whether the ${who(m)} runs (${m.wt}): the process walk has read unknown for ${Math.round(f.unknownS / 60)} min. It starts nothing until it can tell.`
     : `The ${who(m)} (${m.wt}) is gone again within ${mins} min of a restart (${run!.tries} ${run!.tries === 1 ? "try" : "tries"} so far). The loop tries again every ${mins} min and keeps this one card until a start lasts.`;
   return { project: String(m.project), squad: String(m.squad), member: (m.wt as string | null) ?? null, subject: `member:${m.id}`, kind: "alert",
-    episode: `${why}:${run ? run.first : (since ?? 0)}`, payload: { title: why === "unknown" ? "Agent presence unknown" : "Agent broke again", ...(why === "rebroke" ? { card: "agent_rebroke" } : {}), text,
+    episode: `${why}:${run ? run.first : (since ?? 0)}`, payload: { title: why === "unknown" ? "Agent presence unknown" : "Agent broke again", card: why === "unknown" ? UNKNOWN_KIND : "agent_rebroke", text,
       option: why === "unknown" ? "look at the worktree's processes (orca.sh agent-accounts)" : "look at it, then restart it by hand (ds want member <id> --restart)",
       why: why === "unknown" ? "a start beside a live agent would make a second session" : "a start that breaks again within the window is retried, not forgotten" } };
 }

@@ -231,6 +231,8 @@ export function liveBranch(path: string): string | null {
   } catch { return null; }
 }
 
+const docOf = (w: Row | null): Row => { try { return JSON.parse(String(w?.doc ?? "{}")) ?? {}; } catch { return {}; } };
+
 function write(store: Store, project: string, topic: string, backend: string, s: Seen, r: { out: number | null; tail: string | null; native: string | null; others: { out: number | null; state: string | null }[] } | null,
   walks: Walk2 | null, failed: boolean, now: number, quiet: number, shown?: string | null): void {
   const wt = String(s.m.wt), prev = store.get("observed_workers", { project, wt });
@@ -241,8 +243,12 @@ function write(store: Store, project: string, topic: string, backend: string, s:
     // Its terminal is gone: the worker with it. The walk's last verdict stays for the decider. Stamped each
     // tick, as on Orca, with no terminal seen this tick, so a pause (fulfil/pause.ts) can finish after its close,
     // or for a member whose terminal was never seen (U17d: its pause found no worker row and waited forever).
+    // gone_at is the first tick it was gone, never moved: a terminal still opening would else read as a new death.
+    // no_agent_at is the last tick with no terminal here whose walk found no agent in the folder either (one that
+    // found an agent clears it, a failed or skipped walk keeps it): it proves a restart that died unseen (core/reality.ts).
+    const none = walks ? ((walks.main.get(wt)?.walk ?? "none") === "none" ? now : null) : docOf(prev).no_agent_at ?? null;
     store.upsert("observed_workers", { project, wt }, { gone_at: prev?.gone_at ?? now, observed_at: now, presence: "none",
-      doc: { squad: topic, role: s.m.role, suffix: s.m.suffix ?? "", backend: "contract", terminal: null, agent_states: [], terminals_seen_at: now } });
+      doc: { squad: topic, role: s.m.role, suffix: s.m.suffix ?? "", backend: "contract", terminal: null, agent_states: [], terminals_seen_at: now, no_agent_at: none } });
     store.db.run("UPDATE observed_terminals SET gone_at = ? WHERE project = ? AND wt = ? AND gone_at IS NULL", [now, project, wt]);
     tree(0);
     return;

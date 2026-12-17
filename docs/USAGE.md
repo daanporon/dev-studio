@@ -1392,6 +1392,7 @@ When the member's agent is gone and should not be, the same line says what the l
 - **Starting again…**: a restart is waiting or under way; there is no button.
 - **Stopped unexpectedly. Waiting for a free slot to start again.**: nothing failed; it starts when a slot is free.
 - **Stopped and could not start again.** with **Restart** and, when the loop has one, its reason: the loop gave up.
+  A Lead or Thinker that stops right after three starts in a row ends here.
 - **The host … cannot be reached.**: the member runs on a side host that does not answer.
 
 A Lead the loop flags as hung or unreachable shows those words with **Restart**. The Studio's chat says when the Studio

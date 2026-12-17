@@ -108,6 +108,8 @@ import { settledDispatch } from "./members.ts";
 import { dialogOpen } from "../squad/member-ready.ts";
 import { RESTART_STUDIO, STUDIO_CARD_TITLE, STUDIO_FINE, studioBackend, studioView } from "../squad/studio.ts";
 import { memo } from "../capacity/walk-memo.ts";
+import { walkReality } from "../core/reality.ts";
+import { lastStart, lastStopSent } from "../squad/member-state.ts";
 import { onContract, wtHost } from "../squad/backend.ts";
 import { hostUnreachable } from "../squad/host-reach.ts";
 import { finishOf } from "../squad/finish-read.ts";
@@ -715,12 +717,17 @@ class Pass {
   // (a third crash stays parked) until a new start. Any other start past the window ends the
   // streak.
   crash(squad: string, key: string, above: string, member: string, wt: string): boolean {
-    const m = this.store.db.query("SELECT id, role, tier, phase, agent, model, account, started, since, placed_at, restart_at FROM members WHERE project = ? AND wt = ? AND COALESCE(status, '') != 'gone' ORDER BY id DESC")
+    const m = this.store.db.query("SELECT * FROM members WHERE project = ? AND wt = ? AND COALESCE(status, '') != 'gone' ORDER BY id DESC")
       .get(this.project, wt) as Row | null;
     // The crash window reads the observed process start (U149) when a walk has read one, else
-    // the member's recorded start (started, else since).
+    // the member's recorded start (started, else since). Off Orca it is the loop's own start (placed_at): that is
+    // the start the decider repeats, and neither started nor since moves with it.
     const proc = this.store.db.query("SELECT started_at FROM observed_workers WHERE project = ? AND wt = ? AND gone_at IS NULL").get(this.project, wt) as { started_at: number | null } | null;
-    const start = proc?.started_at ?? ((m?.started || m?.since) ? Math.floor(Date.parse(String(m!.started || m!.since)) / 1000) : NaN);
+    const contract = !!m && onContract(this.store, this.project, squad, m.host);
+    // With no Studio to restart it, a squad on Orca takes the generic break path. Off Orca the decider still starts
+    // the member again, so its crashes count all the same.
+    if (above === "_operator" && !contract) return false;
+    const start = contract ? lastStart(m!) : proc?.started_at ?? ((m?.started || m?.since) ? Math.floor(Date.parse(String(m!.started || m!.since)) / 1000) : NaN);
     if (!m || !Number.isFinite(start) || !start) return false;
     // U153: the loop's own restart stop is no crash: a restart wish newer than this start stands
     // the rule down only inside the crash window, so a satisfied wish never silences later crashes.
@@ -738,9 +745,14 @@ class Pass {
     }
     // U100: the settle cause is the loop's own verdict — a rebound-settled dispatch is the bind
     // taking, not this start crashing. dispatch_at still dates the settle to this start (U64).
-    const cause = w && dispatchVerdict(this.store, this.project, squad, wt, this.now) === "settled"
+    // Off Orca the decider starts a member again on the tick that proves it gone, inside the spawn grace too, so the
+    // crash counts on that same proof (a stop the loop sent since the start is none); else it would restart for ever.
+    // A missing worker row alone is no proof there: the new terminal may still be opening.
+    const exited = ((w ? this.agents(wt) === 0 : !contract) && !this.inGrace(wt))
+      || (contract && walkReality(this.store, m, this.now) === "none" && lastStopSent(this.store, m) <= start);
+    const cause = above !== "_operator" && w && dispatchVerdict(this.store, this.project, squad, wt, this.now) === "settled"
       && w.dispatch_at != null && Number(w.dispatch_at) >= start ? "settled"
-      : (!w || this.agents(wt) === 0) && !this.inGrace(wt) ? "exited" : null;
+      : exited ? "exited" : null;
     if (!cause) return false;
     if (Number(row?.started_at) === start) return true;   // this start's crash is already handled
     const n = (row?.episode_key === rung ? Number(row.count ?? 0) : 0) + 1, ep = `crash|${wt}|${start}`;
@@ -795,7 +807,7 @@ class Pass {
     const w = this.worker(wt);
     if (!w || this.limited(wt, w)) this.endHold(wt);
     if (this.limited(wt, w)) return { cannot: true, parked: true };
-    if (standing && above !== "_operator" && this.crash(squad, key, above, member, wt)) { this.endHold(wt); return { cannot: true, parked: false }; }
+    if (standing && this.crash(squad, key, above, member, wt)) { this.endHold(wt); return { cannot: true, parked: false }; }
     const b = this.broken(wt, run, true);
     this.dialogAlert(squad, key, member, wt);
     if (!b) {

@@ -12,6 +12,7 @@ import { wake, type Wake } from "../../bin/loop/pause/wake.ts";
 import { git } from "../../bin/loop/io/worktrees.ts";
 import type { Row } from "../../bin/loop/core/store.ts";
 import type { Reconciler } from "../../bin/loop/core/plugins.ts";
+import { crashCapped } from "../../bin/loop/squad/member-state.ts";
 import { cleanRigs, add, creates, finish, lead, live, LONG, member, members, pathOf, rig, sends, SQ, startLead, startMember, started, T, term, unit, worker, type Rig } from "./contract-rig.ts";
 
 afterEach(cleanRigs);
@@ -375,6 +376,155 @@ describe("a window back at its shell is an agent gone (U32)", () => {
     await r.tick(8);
     expect(worker(r.s, l)).toMatchObject({ walk: "running", presence: "running" });
     expect(creates(r.fake, lp)).toHaveLength(1);
+  }, LONG);
+});
+
+describe("an agent that stops again right after a restart, before a walk read it", () => {
+  const GRACE = 5 * 60;
+  const real = (r: Rig, m: Row) => walkReality(r.s, member(r.s, Number(m.id)), r.now());
+  // Ticks until the loop made terminal number `n` in the member's folder.
+  const until = async (r: Rig, m: Row, n: number, ticks = 8) => {
+    for (let i = 0; i < ticks && creates(r.fake, pathOf(m)).length < n; i++) await r.tick();
+    expect(creates(r.fake, pathOf(m))).toHaveLength(n);
+  };
+  const crash = (r: Rig, m: Row) => { for (const t of live(r.fake, pathOf(m))) r.fake.exit(t.t.id); };
+  // Its terminal is seen gone, the loop starts it again, and that agent is gone too before the next tick.
+  const twice = async (r: Rig, m: Row) => {
+    crash(r, m);
+    await until(r, m, 2);
+    crash(r, m);
+    await r.tick();
+  };
+
+  test("it is starting for the spawn grace, then gone, and gets a new start", async () => {
+    const r = await rig();
+    const l = await startLead(r);
+    await twice(r, l);
+    const placed = Number(member(r.s, Number(l.id)).placed_at);
+    expect(Number(worker(r.s, l)?.gone_at)).toBeLessThanOrEqual(placed);   // the first death's time, kept
+    expect(real(r, l)).toBe("starting");
+    await r.tick(1, GRACE - 10 - (r.now() - placed));
+    expect(real(r, l)).toBe("starting");
+    expect(creates(r.fake, pathOf(l))).toHaveLength(2);
+    await until(r, l, 3);
+    expect(r.now() - placed).toBeGreaterThanOrEqual(GRACE);
+    await r.tick(3);
+    expect(real(r, l)).toBe("running");
+    expect(live(r.fake, pathOf(l))).toHaveLength(1);
+  }, LONG);
+
+  test("with a list that fails since the grace it stays unknown and is not started", async () => {
+    const r = await rig();
+    const l = await startLead(r);
+    await twice(r, l);
+    const list = r.fake.call.bind(r.fake);
+    r.fake.call = ((op: string, req: never) => (op === "terminal.list" ? Promise.resolve({ ok: false, error: { code: "failed", message: "no server" } }) : list(op as never, req))) as typeof r.fake.call;
+    await r.tick(1, GRACE);
+    await r.tick(5);
+    expect(real(r, l)).toBe("unknown");
+    expect(creates(r.fake, pathOf(l))).toHaveLength(2);
+    r.fake.call = list;
+    await until(r, l, 3);
+  }, LONG);
+
+  test("with a walk that fails since the grace it stays unknown and is not started", async () => {
+    const r = await rig();
+    const l = await startLead(r);
+    await twice(r, l);
+    r.failWalk(true);
+    await r.tick(1, GRACE);
+    await r.tick(5);
+    expect(real(r, l)).toBe("unknown");
+    expect(creates(r.fake, pathOf(l))).toHaveLength(2);
+    r.failWalk(false);
+    await until(r, l, 3);
+  }, LONG);
+
+  test("an agent process still in its folder with no terminal is never gone", async () => {
+    const r = await rig();
+    const l = await startLead(r);
+    await twice(r, l);
+    r.loose.push(pathOf(l));
+    await r.tick(1, GRACE);
+    await r.tick(5);
+    expect(real(r, l)).toBe("unknown");
+    expect(creates(r.fake, pathOf(l))).toHaveLength(2);
+    r.loose.length = 0;
+    await until(r, l, 3);
+  }, LONG);
+
+  test("a terminal that shows up late but inside the grace gets no second start", async () => {
+    const r = await rig();
+    const l = await startLead(r);
+    crash(r, l);
+    await until(r, l, 2);
+    const slow = live(r.fake, pathOf(l))[0]!;
+    r.fake.terms.delete(slow.t.id);               // not listed yet
+    const counted = 1;   // the first agent's exit
+    await r.tick(1, GRACE - 30);
+    expect(real(r, l)).toBe("starting");
+    expect(r.s.get("episodes", { project: "fx", subject: "ontmux.lead", kind: "crash" })?.count).toBe(counted);   // not a crash of the new start
+    r.fake.terms.set(slow.t.id, slow);
+    await r.tick(1, 10);
+    await r.tick(1, GRACE);
+    await r.tick(3);
+    expect(real(r, l)).toBe("running");
+    expect(creates(r.fake, pathOf(l))).toHaveLength(2);
+  }, LONG);
+
+  // Every agent the loop starts for this member stops before the next tick.
+  const crashing = async (r: Rig, m: Row, ticks: number, step: number) => {
+    for (let i = 0; i < ticks; i++) { crash(r, m); await r.tick(1, step); }
+  };
+
+  test("a Lead that stops right after every start is given up on after three, and a Restart starts it again", async () => {
+    const r = await rig();
+    const l = await startLead(r);
+    const row = () => member(r.s, Number(l.id));
+    await crashing(r, l, 60, 30);
+    expect(crashCapped(r.s, row())).toBe(true);
+    expect(creates(r.fake, pathOf(l))).toHaveLength(3);
+    const said = r.acted.filter((a) => a.kind === "alert" && a.subject === "ontmux.lead").map((a) => String(a.payload?.text));
+    expect(said.at(-1)).toContain("crash 3 in a row");
+    // What the board's Restart writes for a member the loop gave up on (board-server.ts, restart).
+    r.s.want("member", String(l.id), "running", { by: "board", why: "board restart", rearm: true, payload: { why: "start" } });
+    r.s.db.run("UPDATE members SET want_at = ? WHERE id = ?", [r.now(), l.id!]);   // the rig's clock, not the host's
+    r.s.wishOnce(String(l.id), "restart", { at: r.now(), by: "board", mode: "now", why: "board restart" });
+    await until(r, l, 4);
+    await r.tick(3);
+    expect(real(r, l)).toBe("running");
+    expect(crashCapped(r.s, row())).toBe(false);
+    expect(creates(r.fake, pathOf(l))).toHaveLength(4);
+  }, LONG);
+
+  test("an agent the loop stopped itself is no crash", async () => {
+    const r = await rig();
+    const l = await startLead(r);
+    r.s.event("member_stopped", { project: "fx", squad: "ontmux", member: String(l.wt), payload: { id: l.id, why: "rss", sent_at: r.now() } });
+    crash(r, l);
+    await until(r, l, 2);
+    expect(r.s.get("episodes", { project: "fx", subject: "ontmux.lead", kind: "crash" })).toBeNull();
+  }, LONG);
+
+  test("the Agent presence unknown card closes once the loop can tell again", async () => {
+    const r = await rig();
+    const l = await startLead(r);
+    await twice(r, l);
+    r.failWalk(true);
+    await r.tick(1, GRACE);
+    await r.tick(3, GRACE);
+    const raised = r.acted.filter((a) => a.kind === "alert" && a.payload?.title === "Agent presence unknown");
+    expect(raised).toHaveLength(1);
+    // The card as fulfil/alert.ts writes it: the rig runs no operator queue.
+    const p = raised[0]!.payload as Row, doc = { asker: "sweep", title: p.title, kind: p.card, member: raised[0]!.member, since: new Date(r.now() * 1000).toISOString() };
+    r.s.upsert("observed_alerts", { project: "fx", id: "unknown-1" }, { doc: JSON.stringify(doc), observed_at: r.now() });
+    const cleared = () => r.acted.filter((a) => a.kind === "alert-clear" && a.payload?.id === "unknown-1").map((a) => a.payload?.why);
+    await r.tick();
+    expect(cleared()).toEqual([]);
+    r.failWalk(false);
+    await r.tick(3);
+    expect(cleared()[0]).toBe("the loop can tell again whether it runs");
+    expect(real(r, l)).toBe("running");
   }, LONG);
 });
 
