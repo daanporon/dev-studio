@@ -623,6 +623,26 @@ eq "a closed PR says so on the card"     "$(xc closed)"  "queued | waiting on ot
 eq "a merged PR is not on the card"      "$(xc merged | grep -c 'other work\|acme')" "0"
 rm -f "$SD/ext-sq.json" "$SD/ext-one.json" "$SD/ext-peer.json"
 
+# The same three places for a ticket (ext_deps `linear:<ID>`), with the state and link as the loop read them.
+printf '{"status":"running","type":"feature","members":[],"units":[{"slug":"open","status":"planned","ext_deps":["linear:ABC-12"]},{"slug":"finished","status":"planned","ext_deps":["linear:ABC-13"]},{"slug":"cancelled","status":"planned","ext_deps":["linear:ABC-14"]},{"slug":"unread","status":"planned","ext_deps":["linear:ABC-15"]}]}' > "$SD/tix-sq.json"
+jq '.tickets = [{"ref":"linear:ABC-12","state":"open","url":"https://linear.app/example/issue/ABC-12"},{"ref":"linear:ABC-13","state":"completed","url":"https://linear.app/example/issue/ABC-13"},{"ref":"linear:ABC-14","state":"cancelled","url":"https://linear.app/example/issue/ABC-14"}]' "$SEED" > "$TMP/seed-tix.json"
+SEED="$TMP/seed-tix.json" board "$LBL" > "$TMP/t.json"
+T='.squads[] | select(.topic=="tix-sq")'
+tu() { jq -r "$T | .units[] | select(.slug==\"$1\") | .state + \" \" + ([.ext_deps[] | .ref + \"=\" + .status] | join(\",\"))" "$TMP/t.json"; }
+eq "an open ticket blocks the unit"           "$(tu open)"      "blocked linear:ABC-12=open"
+eq "a completed ticket does not"              "$(tu finished)"      "ready linear:ABC-13=completed"
+eq "a cancelled ticket blocks"                "$(tu cancelled)" "blocked linear:ABC-14=cancelled"
+eq "a ticket the loop has not read blocks"    "$(tu unread)"    "blocked linear:ABC-15=not read yet"
+eq "the waiting unit carries the ticket's link" "$(jq -c "$T | .units[] | select(.slug==\"open\") | [.ext_deps[].url]" "$TMP/t.json")" '["https://linear.app/example/issue/ABC-12"]'
+jq -r "$T | .mermaid" "$TMP/t.json" > "$TMP/t.mmd"
+eq "the ticket is a graph node with its state" "$(grep -cF '["linear:ABC-12 · open"]' "$TMP/t.mmd")" "1"
+eq "with an arrow to the unit"                "$(grep -cE '^  next_linear_ABC_12 --> nopen$' "$TMP/t.mmd")" "1"
+tc() { jq -r ".flow.cards[] | select(.squad==\"tix-sq\" and .slug==\"$1\") | .stage + \" | \" + (.group // \"-\") + \" | \" + (.note // \"-\")" "$TMP/t.json"; }
+eq "the Flow card names the ticket"           "$(tc open)"      "queued | waiting on other work | waits on linear:ABC-12"
+eq "a cancelled ticket says so on the card"   "$(tc cancelled)" "queued | waiting on other work | waits on linear:ABC-14 (cancelled)"
+eq "a ticket not read yet says so"            "$(tc unread)"    "queued | waiting on other work | waits on linear:ABC-15 (not read yet)"
+rm -f "$SD/tix-sq.json"
+
 # One malformed squad must not blank the board: it shows as broken, the others still render.
 printf '{"status":"running","members":[],"units":[{"slug":"u1","status":"done"}]}' > "$SD/aaa-fine.json"
 printf '{"status":"running","members":[],"units":[{"slug":"u3","status":"planned","deps":[3]},{"slug":"u2","deps":"u1"}]}' > "$SD/zzz-broken.json"

@@ -22,6 +22,7 @@
 //   terminals  [[handle, wt, squad, agent?]]              observed_terminals (live)
 //   worktrees  [[wt, branch|null, gone?]]         observed_worktrees (gone = gone_at set)
 //   prs        [{repo, pr, url?, state, draft?, ci?, review?, head?, unit?, verdict?, reasons?, stale?, gone?, detail?}]  observed_prs (GitHub rows)
+//   tickets    [{ref, state, url?}]  how the tickets units wait on stand (the loop's ticket-state episodes)
 //   repos      {selector: "owner/name"}           config rows file github, key repo:<selector>
 //   docs       {topic: "raw doc"}                 a squads row whose doc won't parse (a broken squad)
 //   events     n | [{at?, ago?, squad?, unit?, member?, kind?, payload?}]  n fixture events, or these (ago: seconds before now)
@@ -98,6 +99,7 @@ s.tx(() => {
         wait_until: p.wait_in == null ? null : at + p.wait_in, wait_known: p.wait_known ?? null, slot: p.slot ?? 0, picked_at: at });
     }
   }
+  for (const t of seed.tickets ?? []) s.upsert("episodes", { project: "", subject: t.ref, kind: "ticket-state" }, { count: 0, result: JSON.stringify({ state: t.state, url: t.url ?? null }), source: "loop", observed_at: at });
   if (seed.machine === false) s.db.run("DROP TABLE IF EXISTS observed_machine");
   else if (seed.machine) {
     const { age, ...m } = seed.machine;

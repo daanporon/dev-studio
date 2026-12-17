@@ -899,7 +899,7 @@ check "ext-deps-status: a PR nobody read"     "$NRY" "$("$SS" "$A" ext-deps-stat
 check "a unit behind a PR nobody read is not ready" "0" "$("$SS" "$A" ready-units | grep -c '^pr1$')"
 "$SS" "$A" add-ext-dep pr1 "$PRR" >/dev/null
 check "add-ext-dep of the same PR adds nothing" '["acme/app#12"]' "$(ext pr1)"
-check "add-ext-dep: a bad ref names both forms" "1" "$("$SS" "$A" add-ext-dep pr1 'app#12' 2>&1 | grep -c "invalid ext dep 'app#12' (want <squad>/<slug>, or a GitHub PR as <owner>/<repo>#<n> or its URL)")"
+check "add-ext-dep: a bad ref names both forms" "1" "$("$SS" "$A" add-ext-dep pr1 'app#12' 2>&1 | grep -c "invalid ext dep 'app#12' (want <squad>/<slug>, a GitHub PR as <owner>/<repo>#<n> or its URL, or a ticket as <ID> (like ABC-12) or its URL)")"
 "$SS" "$A" drop-ext-dep pr1 "$PRU" >/dev/null
 check "drop-ext-dep by URL drops the short form" "null" "$(ext pr1)"
 check "dropped -> ready"                       "1" "$("$SS" "$A" ready-units | grep -c '^pr1$')"
@@ -908,6 +908,21 @@ check "wait-on --ext-dep accepts a PR nobody read" "0" "$("$SS" "$A" wait-on pr1
 check "wait-on stores the ref and the reason"  '[["acme/app#12"],{"acme/app#12":"needs the api"}]' "$("$SS" "$A" get | jq -c '.units[]|select(.slug=="pr1")|[.ext_deps,.wait_on]')"
 "$SS" "$A" wait-off pr1 --ext-dep "$PRR" >/dev/null 2>&1
 check "wait-off removes both"                  "false false" "$("$SS" "$A" get | jq -r '.units[]|select(.slug=="pr1")|"\(has("ext_deps")) \(has("wait_on"))"')"
+# A ticket: a bare id and its URL are one ref, stored with its service; a host without the key says so at once.
+TKU=https://linear.app/example/issue/ABC-12/fix-the-export
+"$SS" "$A" add-unit tk1 --ext-dep "$TKU" --tier standard >/dev/null 2>&1
+check "add-unit --ext-dep takes a ticket's URL, stored as <service>:<id>" '["linear:ABC-12"]' "$(ext tk1)"
+"$SS" "$A" add-ext-dep tk1 ABC-12 >/dev/null 2>&1
+check "add-ext-dep of the same ticket by its id adds nothing" '["linear:ABC-12"]' "$(ext tk1)"
+check "ext-deps-status: a ticket nobody read" "$(printf 'linear:ABC-12\tnot read yet')" "$("$SS" "$A" ext-deps-status tk1)"
+"$SS" "$A" drop-ext-dep tk1 "$TKU" >/dev/null
+check "drop-ext-dep by URL drops the ticket" "null" "$(ext tk1)"
+check "add-ext-dep without a key says so" "1" "$(DS_LINEAR_KEY_FILE="$A.no-key" "$SS" "$A" add-ext-dep tk1 ABC-12 2>&1 >/dev/null | grep -c "tk1 waits on linear:ABC-12, and this host cannot read it: no Linear API key file at $A.no-key")"
+"$SS" "$A" drop-ext-dep tk1 ABC-12 >/dev/null
+check "wait-on --ext-dep accepts a ticket nobody read" "0" "$("$SS" "$A" wait-on tk1 --ext-dep ABC-12 --why 'needs the export' >/dev/null 2>&1; echo $?)"
+check "wait-on stores the ticket and the reason" '[["linear:ABC-12"],{"linear:ABC-12":"needs the export"}]' "$("$SS" "$A" get | jq -c '.units[]|select(.slug=="tk1")|[.ext_deps,.wait_on]')"
+"$SS" "$A" wait-off tk1 --ext-dep "$TKU" >/dev/null 2>&1
+check "wait-off removes the ticket wait" "false false" "$("$SS" "$A" get | jq -r '.units[]|select(.slug=="tk1")|"\(has("ext_deps")) \(has("wait_on"))"')"
 
 # Every state shape the script writes validates against state/SCHEMA.json (additionalProperties:false
 # is strict, so a key the schema misses breaks readers that validate). A small jq validator for the
@@ -1704,6 +1719,12 @@ check "peer done -> the good-ref unit is ready"  "u1-good-ref u3-plain" "$("$SS"
 check "re-registering keeps the ext dep"         '["b/peer"]' "$("$SS" "$PA" get | jq -c '.units[]|select(.plan_unit=="U1").ext_deps')"
 "$SS" "$PA" drop-ext-dep u2-typo-ref b/pere >/dev/null; "$SS" "$PA" drop-ext-dep u2-typo-ref zz/none >/dev/null
 check "drop-ext-dep still works on a plan ref"   "false" "$("$SS" "$PA" get | jq '.units[]|select(.plan_unit=="U2")|has("ext_deps")')"
+printf 'U1 — Ticket — deps: none — ext-deps: ABC-12 — Tier: standard\n' > "$PP"
+PT="$(dirname "$PA")/pt.json"
+out="$(DS_LINEAR_KEY_FILE="$PP.no-key" "$SS" "$PT" register-plan "$PP" 2>&1)"
+check "plan ext-deps take a ticket" '["linear:ABC-12"]' "$("$SS" "$PT" get | jq -c '.units[0].ext_deps')"
+check "register-plan without a Linear key says so" "1" "$(grep -c "waits on linear:ABC-12, and this host cannot read it: no Linear API key file at $PP.no-key" <<<"$out")"
+rm -f "$PT"
 printf 'U1 — Bad — deps: none — ext-deps: a/b/c — Tier: standard\n' > "$PP"
 check "a ref with two slashes refuses the plan"  "1" "$("$SS" "$PA" register-plan "$PP" >/dev/null 2>&1; echo $?)"
 # A GitHub PR on the plan line, short and as its URL, next to another squad's unit.

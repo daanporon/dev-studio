@@ -8,7 +8,7 @@
 //   restKey     the episode key: the squad plus each open unit's slug, status and Builder head.
 //   answered    the Lead turned working after the poke went out, so the same stop is not poked again.
 import type { Row, Store } from "../core/store.ts";
-import { parseExtRef, prRefState } from "./ext-ref.ts";
+import { parseExtRef, prRefState, ticketPending, ticketStatus } from "./ext-ref.ts";
 import { approvedPlans } from "./plan-approved.ts";
 
 export const AT_REST = "lifecycle:at-rest";
@@ -36,6 +36,14 @@ function waitsOn(store: Store, s: Row, u: Row, units: Row[], t: number, live: bo
       if (st === "merged") continue;
       if (st === "open" || st === "not read yet") design = true;
       why.push(`ext dep ${r} (PR ${st === "closed" ? "closed without merging" : st === "missing" ? "not found" : st})`);
+      continue;
+    }
+    if (x?.kind === "ticket") {
+      // As with a PR: an open ticket, or one whose first answer is on its way, is a wait by design; the rest has its card.
+      const st = ticketStatus(store, x.text);
+      if (st === "completed") continue;
+      if (st === "open" || ticketPending(store, x.text)) design = true;
+      why.push(`ext dep ${r} (ticket ${st === "missing" ? "not found" : st})`);
       continue;
     }
     const row = x ? store.get("units", { project: String(u.project), squad: x.squad, slug: x.slug }) : null;
