@@ -356,10 +356,11 @@ bin/ds join <main-host>[:<port>] [--name <name>] [--repo <git-url>]... [--new-ma
 **Accounts:** a side host starts work only on an account that has a login there. Log one in from its row in
 **Settings → Accounts** with **Log in on <host>** ([Accounts](#accounts)).
 
-**On the board,** once a side host is accepted, the Machine panel has one section per host: `main` first, then the
-side hosts in name order. Each is one line that opens its own utilization card, tiles and Top by
-RAM | CPU table, from the figures that host reported. A side host with no fresh sample (older than three sampling
-cadences, or none yet) shows the age of its last one and no numbers. The Machine tile shows the host with the worst
+**On the board,** once a side host is accepted, the Machine section has a button per host: `main` first, then the
+side hosts in name order. It shows one host at a time: its four numbers, utilization card and Top by
+RAM | CPU table, from the figures that host reported. A button names its host's worst problem (`swap high`,
+`disk critical`), so you see a problem on a host that is not shown. A side host with no fresh sample (older than three
+sampling cadences, or none yet) reads `no numbers` and shows how long it has been silent. The Machine tile shows the host with the worst
 level and names it; `main` wins a tie, and a stale side host never counts. The text board's `MACHINE` line is main's.
 With no side host the panel and the tile show main alone.
 
@@ -679,9 +680,12 @@ board's row has registered; the port it bound becomes that board's port from the
 address stays the same between runs, and `--serve` prints it with `(8787 was taken)`. Its log is
 `state/<label>/board-serve.log`.
 
-**The Machine section.** One line per host: load, memory, swap and disk, and a pressure warning when there is
-one. A number past its warn line is amber, past its crit line red. Click a line to open that host's resource
-utilization card, its tiles and what uses the machine; each host starts closed, and the browser remembers your choice. With the section closed, its title line shows the worst host's numbers.
+**The Machine section.** Four columns: Load (the 1-minute load as a percentage of the cores, so it can pass 100%),
+Memory and Swap (in use) and Disk (how full the fullest disk is), each with a bar and a detail line. A number past its
+warn line is amber and says `high`, past its crit line red and says `critical`. Below them are the resource utilization
+card, a pressure warning when there is one, and what uses the machine. With side hosts there is a button per machine;
+the section starts on main, the browser remembers the one you pick, and the Machine tile opens the worst one. With the
+section closed, its title line shows the worst host's numbers.
 
 **Tab badge and desktop notifications.** The tab title reads `(<n>) <project> — dev-studio` while `n` blocking items (questions asked as blocking, plan approvals included) sit under Needs you, and the icon carries a red dot; other Needs-you rows leave the tab quiet. On a secure page (`http://127.0.0.1:<port>/`, or HTTPS) a slim bar offers desktop notifications; with the browser's permission and the switch on or Silent (Settings → Notifications, "Desktop notifications"), each Needs-you row that appears while the tab is hidden or unfocused shows one notification, and a click opens that item. Rows already there when the page loads never notify. A hidden tab polls every 30 s so it keeps learning. Over plain HTTP on another address Settings says HTTPS is needed (setting `board_https`).
 
@@ -1477,7 +1481,7 @@ limit slot, then the machine figures that are fine ("machine ok" when none is le
 then the small bars and names. If it still does not fit, the account chips without room fold into one **+N**
 chip (ok accounts before amber or red ones; the machine never folds); a click on it opens the Accounts table.
 A click on an account opens the Accounts table above the bar with that row
-open; **Manage** goes to Settings → Accounts. A click on the machine opens its tiles and top consumers.
+open; **Manage** goes to Settings → Accounts. A click on the machine opens its four numbers and top consumers.
 Escape, a click outside or a second click closes the panel and keeps the chat. The boxed chat and the phone
 have no bar.
 
