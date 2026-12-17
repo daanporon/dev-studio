@@ -5565,7 +5565,11 @@ function ChatQuoteBlock({ text, id, project }) {
 function chatOpBody(text, id, project) {
   const parts = chatParts(text);
   if (!parts.some((p) => "q" in p)) return text;
-  return parts.map((p, n) => ("q" in p ? html`<${ChatQuoteBlock} key=${id + ":" + n + ":" + p.q} id=${id + ":" + n + ":" + p.q} text=${p.q} project=${project} />` : html`<div key=${"t" + n} class="chat-own">${p.t}</div>`));
+  return parts.map((p, n) => {
+    if (!("q" in p)) return html`<div key=${"t" + n} class="chat-own">${p.t}</div>`;
+    const qid = id + ":" + n + ":" + p.q;
+    return html`<${ChatQuoteBlock} key=${qid} id=${qid} text=${p.q} project=${project} />`;
+  });
 }
 function chatTurn(r, source, i, imgUrl, ctl, fileBytes) {
   if (r.day) return html`<div key=${"d" + i} class="chat-day">${r.day}</div>`;
