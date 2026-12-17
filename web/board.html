@@ -240,14 +240,36 @@ h2 small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px}
 .mach-sec .crit{color:var(--red)}
 .tile .td .warn{color:var(--amber)}
 .tile .td .crit{color:var(--red)}
-.mach-tiles{margin:0 0 10px}
-.mach-sec .mhost{margin-top:4px;padding-top:4px;border-top:1px solid var(--line)}
-.mach-sec .mhost:first-of-type{margin-top:0;border-top:0}
 .sb-machine .mhost{margin-top:16px;padding-top:10px;border-top:1px solid var(--line)}
 .sb-machine .mhost-line{margin:0 0 8px}
+.sb-machine .warn,.mmore .warn{color:var(--amber)} .sb-machine .crit,.mmore .crit{color:var(--red)}
 .mhost-line{overflow-wrap:anywhere}
-summary.mhost-line{cursor:pointer;padding:5px 0}
-.mfold[open]>summary{margin-bottom:8px}
+.mhosts{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
+.mhosts button{font:inherit;font-size:13px;color:var(--mut);background:none;border:1px solid var(--line);border-radius:8px;min-height:34px;min-width:0;max-width:100%;padding:4px 12px;display:inline-flex;flex-wrap:wrap;align-items:center;gap:2px 8px;cursor:pointer;text-align:left}
+.mhosts button:hover{color:var(--fg)}
+.mhosts button[aria-pressed=true]{background:var(--panel);color:var(--fg);border-color:var(--mut);font-weight:600}
+.mhosts button:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.mhosts .nm{min-width:0;overflow-wrap:anywhere}
+.mhosts i{font-style:normal;font-weight:400;font-size:12px;color:var(--mut)}
+.mhosts i.warn{color:var(--amber);font-weight:600} .mhosts i.crit{color:var(--red);font-weight:600}
+.mgone{color:var(--mut);margin:0;padding:4px 0 8px}
+.mcols{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;margin:0 0 12px}
+.mcol{min-width:0}
+.mcol .l,.mcol .d{display:block;font-size:12px;color:var(--mut);overflow-wrap:anywhere}
+.mcol .v{display:block;font-size:17px;font-weight:600;line-height:24px;font-variant-numeric:tabular-nums}
+.mcol .v i{font-style:normal;font-size:12px;margin-left:2px}
+.mcol .bar{display:block;height:4px;border-radius:2px;background:var(--line);margin-top:4px;overflow:hidden}
+.mcol .bar b{display:block;height:100%;background:var(--mut)}
+.mcol .d{margin-top:6px}
+.mcol.warn .v{color:var(--amber)} .mcol.warn .bar b{background:var(--amber)}
+.mcol.crit .v{color:var(--red)} .mcol.crit .bar b{background:var(--red)}
+.mmore{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:var(--mut);margin:0 0 10px}
+.sb-machine .mcols{gap:12px}
+.sb-machine .mcol .v{font-size:15px}
+.sb-machine .mcol .v i{display:block;margin:0;line-height:14px}
+@media (max-width:700px){.mcols{gap:10px} .mcol .v{font-size:15px} .mcol .v i{display:block;margin:0;line-height:14px} .mhosts button{min-height:44px}}
+/* a section title's focus frame stands clear of its arrow */
+:is(.sq-sec,.acc-sec,.mach-sec,.flow-sec,.arch-sec,.evlog)>summary:focus-visible{outline:2px solid var(--blue);outline-offset:3px;border-radius:2px}
 .mhost .ucard{margin:0 0 8px}
 @media (max-width:600px){summary.mhost-line{padding:8px 0}}
 .mhost-stale{color:var(--amber)}
@@ -1013,7 +1035,7 @@ html:has(#settings){scrollbar-gutter:auto} /* the page reaches the window's edge
 /* Phone, main page: a Needs-you row is the kind pill and meta on one line (only the squad name is cut), the title and text, then the PR chip and buttons; the tiles are three per row. */
 @media (max-width:600px){
 .tiles{grid-template-columns:repeat(3,minmax(0,1fr))} .tiles .tile:last-child:nth-child(3n+1),.tiles .aflag{grid-column:1/-1}
-.tile .tv{font-size:17px;line-height:24px} .tile .tv.word{font-size:14px} .tile .td{white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .tiles:not(.mach-tiles) .tile .td{white-space:normal;overflow:visible}
+.tile .tv{font-size:17px;line-height:24px} .tile .tv.word{font-size:14px} .tile .td{white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .tiles .tile .td{white-space:normal;overflow:visible}
 .qnote{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
 .qnote .l1{display:contents} .qnote .sp{display:none}
 .qnote>*{order:2;flex:1 1 100%;margin-top:0}
@@ -1411,7 +1433,7 @@ textarea.pf-in.start-text{line-height:1.45;resize:none;overflow-y:auto;max-heigh
 .sb-hd small{color:var(--mut)}
 .sb-hd .sp{flex:1}
 .chat-spop .acct-tbl{margin:0}
-.chat-spop .mach-tiles{margin:0}
+.chat-spop .mcols{margin:0 0 8px}
 /* ===== Chat input and attachments ===== */
 .chat-q{display:flex;flex-direction:column;gap:8px;padding:4px 0}
 .chat-q h3{margin:0;font-size:15px}
@@ -3149,37 +3171,61 @@ function MachineTop({ M, lstore, showProject, sortKey = "b:machine-sort" }) {
     ${O.length > 0 && html`<div class="mout"><b>Outside this project</b>${O.map((o) => html`<div class="mg" key=${o.label}><span tabindex="0" title=${o.label}>${o.label}</span><span class=${o.ram_hit ? "warn" : ""} title=${once ? "RSS " + kbText(o.rss_kb) : null}>${kbText(o.ram_kb)}</span><span class=${o.cpu_hit ? "warn" : ""}>${cpuText(o.cpu_pct)}</span><span></span></div>`)}</div>`}
   </div>`;
 }
-// A host's swap and disk words, coloured by level (the Machine summary and each host's line).
+// The chat status bar's figures, short, coloured by level.
 const swapWord = (S) => S.swap.total_kb ? html`<span class=${S.swap.level}>swap ${S.swap.pct}%${S.swap.level === "crit" ? html` ${icon("crit", "critical")}` : S.swap.level === "warn" ? html` ${icon("warn", "high")}` : ""}</span>` : "no swap";
-const figureList = (S, unit = "× cores") => [[S.load.level, html`<span class=${S.load.level}>load ${S.load.x != null ? S.load.x + unit : "?"}</span>`],
+const figureList = (S) => [[S.load.level, html`<span class=${S.load.level}>load ${S.load.x != null ? S.load.x + "×" : "?"}</span>`],
   [S.mem.level, html`<span class=${S.mem.level}>mem ${S.mem.pct ?? "?"}%</span>`], [S.swap.level, swapWord(S)],
   ...(S.disk ? [[S.disk.level, html`<span class=${S.disk.level}>disk ${S.disk.free_pct}% free</span>`]] : [])];
 const joined = (list) => list.map(([, node], n) => html`<${React.Fragment} key=${n}>${n > 0 && " · "}${node}</${React.Fragment}>`);
-const hostFigures = (S) => joined(figureList(S));
-// One host's line: its name, then load, memory, swap and disk (and a pressure warning when there is one).
-// A side host with no fresh sample shows the age of its last one and no numbers. `detail` adds the load averages and free memory
-// (the chat's status bar popup, whose tiles are not folded).
-const hostStale = (S) => S.stale && S.load == null;
-function HostLine({ name, sub, S, detail }) {
-  const P = S.psi && S.psi.note;
-  return html`<b>${name}</b>${sub && html` <small class="mut">${sub}</small>`} ${hostStale(S)
-    ? html`<span class="mhost-stale">${S.age_s == null ? "no sample yet" : "no fresh sample: last one " + flowDur(S.age_s) + " ago"}</span>`
-    : html`<span>${hostFigures(S)}${!detail && P && html` · <span class=${P.level}>pressure ${P.kind} ${Math.round(P.avg10)}</span>`}</span>${detail && html` <small class="mut">${[S.load.load1, S.load.load5, S.load.load15].map((v) => (v == null ? "?" : v.toFixed(1))).join(" / ") + " on " + (S.cores ?? "?") + " · " + kbText(S.mem.avail_kb) + " free of " + kbText(S.mem.total_kb)}</small>`}`}`;
+// One host's four numbers, as the Machine section's columns, its title line and its buttons all say them.
+const levelWord = (l) => (l === "crit" ? "critical" : l === "warn" ? "high" : "");
+const gbText = (kb) => kbText(kb).replace(/([GM])$/, " $1B");
+function machineCols(S) {
+  const L = S.load, W = S.swap, D = S.disk, pct = (v) => (v == null ? "—" : v + "%");
+  const x = L.x == null ? null : Math.round(L.x * 100), swap = W.total_kb ? W.pct : null;
+  return [
+    { name: "Load", value: pct(x), bar: x, level: L.level, detail: L.load1 != null && S.cores ? L.load1.toFixed(1) + " on " + S.cores + " cores" : "",
+      title: "1, 5 and 15 minutes: " + [L.load1, L.load5, L.load15].map((v) => (v == null ? "?" : v.toFixed(1))).join(" / ") },
+    { name: "Memory", value: pct(S.mem.pct), bar: S.mem.pct, level: S.mem.level, title: "memory in use",
+      detail: S.mem.avail_kb != null && S.mem.total_kb != null ? gbText(S.mem.avail_kb) + " free of " + gbText(S.mem.total_kb) : "" },
+    { name: "Swap", value: W.total_kb === 0 ? "none" : pct(swap), bar: swap, level: W.level, title: "swap in use",
+      detail: swap != null ? gbText(W.total_kb * swap / 100) + " of " + gbText(W.total_kb) : "" },
+    { name: "Disk", value: pct(D ? D.used_pct : null), bar: D ? D.used_pct : null, level: D ? D.level : "", title: D ? "the fullest disk: " + D.path : "",
+      detail: D ? gbText(D.total_kb * D.free_pct / 100) + " free of " + gbText(D.total_kb) : "" },
+  ];
 }
-// One host in the board's Machine section: its line folds the utilization card, the tiles and what uses the machine, closed
-// until opened and remembered per host.
-function MachineHost({ name, sub, M, project, showProject, sortKey }) {
-  const key = "b:machine-host:" + name;
-  const [open, setOpen] = useState(() => lstore.get(key, false));
-  const toggle = (e) => { const o = e.currentTarget.open; if (o !== open) { setOpen(o); lstore.set(key, o); } };
-  const line = html`<${HostLine} name=${name} sub=${sub} S=${M} />`;
-  return html`<div class="mhost">
-    ${hostStale(M) ? html`<div class="mhost-line">${line}</div>` : html`<details class="mfold" open=${open} onToggle=${toggle}><summary class="mhost-line">${line}</summary>
-      ${M.card && html`<${ResourceCard} M=${M} project=${project} />`}
-      <${MachineTiles} M=${M} />
-      ${(M.total || M.breakdown) && html`<${MachineTop} M=${M} lstore=${lstore} showProject=${showProject} sortKey=${sortKey} />`}
-    </details>`}
-  </div>`;
+const hostFigures = (S) => joined(machineCols(S).map((c) => [c.level, html`<span class=${c.level}>${c.name.toLowerCase()} ${c.value}${levelWord(c.level) && " " + levelWord(c.level)}</span>`]));
+// The worst problem a host's button names, or null: critical before high, then disk, memory, swap, load, pressure.
+function hostProblem(S) {
+  if (!S.load) return null;
+  const P = S.psi && S.psi.note, c = machineCols(S);
+  const all = [c[3], c[1], c[2], c[0], ...(P ? [{ name: "Pressure", level: P.level }] : [])];
+  const hit = all.find((i) => i.level === "crit") || all.find((i) => i.level === "warn");
+  return hit ? { text: hit.name.toLowerCase() + " " + levelWord(hit.level), level: hit.level } : null;
+}
+// A side host with no fresh sample shows how long it has been silent and no numbers.
+const hostStale = (S) => S.stale && S.load == null;
+const staleText = (S) => (S.age_s == null ? "No numbers yet." : "No numbers for " + flowDur(S.age_s) + ". It may be off or asleep.");
+// One host's line in the chat's status bar popup: its name, then its numbers or why there are none.
+function HostLine({ name, sub, S }) {
+  return html`<b>${name}</b>${sub && html` <small class="mut">${sub}</small>`} ${hostStale(S)
+    ? html`<span class="mhost-stale">${staleText(S)}</span>` : html`<span>${hostFigures(S)}</span>`}`;
+}
+// The board's Machine section: one host at a time, with a button per host when there are side hosts. `pick` is the host the
+// browser remembers; a host that is gone shows main.
+function MachineHosts({ M, pick, onPick, project, showProject }) {
+  const hosts = [{ name: "main", S: M }, ...(M.sides || []).map((S) => ({ name: S.host, S }))];
+  const { name, S } = hosts.find((h) => h.name === pick) || hosts[0];
+  return html`${hosts.length > 1 && html`<div class="mhosts" role="group" aria-label="Machine shown">${hosts.map((h) => {
+      const gone = hostStale(h.S), p = hostProblem(h.S);
+      return html`<button type="button" key=${h.name} data-host=${h.name} aria-pressed=${h.name === name} title=${h.name === "main" ? M.host : null} onClick=${() => onPick(h.name)}><span class="nm">${h.name}</span>${gone ? html` <i>no numbers</i>` : p && html` <i class=${p.level}>${p.text}</i>`}</button>`;
+    })}</div>`}
+    ${hostStale(S) ? html`<p class="mgone">${staleText(S)}</p>` : html`<div class="mhost" key=${name} data-host=${name}>
+      <${MachineCols} M=${S} />
+      ${S.card && html`<${ResourceCard} M=${S} project=${project} />`}
+      <${MachineMore} M=${S} />
+      ${(S.total || S.breakdown) && html`<${MachineTop} M=${S} lstore=${lstore} showProject=${showProject} sortKey=${name === "main" ? "b:machine-sort" : "b:machine-sort:" + name} />`}
+    </div>`}`;
 }
 function FlowSection({ flow, lstore, focus, onOpen, now, showProject, only }) {   // only: "<label>/<topic>", that squad's cards alone (the chat's Overview)
   const openKey = only ? "b:flow:squad" : "b:flow";   // folding the Overview's Flow leaves the board's alone
@@ -5539,16 +5585,19 @@ function useAskedNew(project, squad) {
   }, [project, squad]);
   return n;
 }
-// A host's Machine tiles (the board's Machine section and the chat's status bar).
-function MachineTiles({ M }) {
-  return html`<div class="tiles mach-tiles">
-    <${Tile} label="Load" value=${M.load.x != null ? M.load.x + "×" : "—"} level=${M.load.level} bar=${M.load.pct} title="load ÷ cores" detail=${[M.load.load1, M.load.load5, M.load.load15].map((v) => (v == null ? "?" : v.toFixed(1))).join(" / ") + " on " + (M.cores ?? "?")} />
-    <${Tile} label="Memory" value=${(M.mem.pct ?? "?") + "%"} level=${M.mem.level} bar=${M.mem.pct} title="memory in use" detail=${"of " + kbText(M.mem.total_kb) + " · " + kbText(M.mem.avail_kb) + " free"} />
-    <${Tile} label="Swap" value=${M.swap.total_kb ? M.swap.pct + "%" : "none"} level=${M.swap.level} bar=${M.swap.total_kb ? M.swap.pct : null} title="swap in use" detail=${M.swap.total_kb ? "of " + kbText(M.swap.total_kb) : "none configured"} />
-    ${M.disk && html`<${Tile} label="Disk" value=${M.disk.free_pct + "% free"} level=${M.disk.level} bar=${M.disk.used_pct} title="the fullest disk" detail=${M.disk.path + " · " + kbText(M.disk.total_kb)} />`}
-    ${M.worktrees !== undefined && html`<${Tile} label="Orca" value=${M.worktrees ?? "?"} title="worktrees and terminals" detail=${(M.terminals ?? "?") + " terminals"} />`}
-    ${M.psi && M.psi.note && html`<${Tile} label="Pressure" value=${M.psi.note.kind + " " + Math.round(M.psi.note.avg10)} level=${M.psi.note.level} title="stalling on this resource (PSI avg10)" detail=${"stalling on " + (M.psi.note.kind === "mem" ? "memory" : M.psi.note.kind)} />`}
-  </div>`;
+// A host's four Machine columns, and the small text under them (the board's Machine section and the chat's status bar).
+function MachineCols({ M }) {
+  return html`<div class="mcols">${machineCols(M).map((c) => html`<div key=${c.name} class=${"mcol" + (levelWord(c.level) ? " " + c.level : "")} title=${c.title || null}>
+    <span class="l">${c.name}</span>
+    <span class="v">${c.value}${levelWord(c.level) && html` <i>${levelWord(c.level)}</i>`}</span>
+    ${c.bar != null && html`<span class="bar"><b style=${{ width: Math.max(0, Math.min(100, c.bar)) + "%" }}></b></span>`}
+    ${c.detail && html`<span class="d">${c.detail}</span>`}
+  </div>`)}</div>`;
+}
+function MachineMore({ M }) {
+  const P = M.psi && M.psi.note;
+  if (!P && M.worktrees === undefined) return null;
+  return html`<div class="mmore">${P && html`<span class=${P.level} title="stalling on this resource (PSI avg10)">Pressure: ${P.kind === "mem" ? "memory" : P.kind} ${Math.round(P.avg10)} ${levelWord(P.level)}</span>`}${M.worktrees !== undefined && html`<span>Orca: ${M.worktrees ?? "?"} worktrees · ${M.terminals ?? "?"} terminals</span>`}</div>`;
 }
 // [why, title] of an account's top-strip flag, or null: a usage limit first, then broken role skills.
 const accFlag = (a) => a.disabled ? null : a.credits ? ["out of credits", "Billing problem; open the Accounts section below"] : a.login ? ["login ended", "Log in again from its row in the Accounts section below"] : a.limited ? ["limited", "Usage limit; open the Accounts section below"]
@@ -5627,7 +5676,7 @@ function ChatStatus({ board, toast, onLeave }) {
   const click = (k) => { if (open !== k && k !== "machine") setRowsOpen(new Set(k === "more" ? [] : [k])); setOpen(open === k ? null : k); };
   const toggleRow = (k) => setRowsOpen((o) => { const n = new Set(o); n.has(k) ? n.delete(k) : n.add(k); return n; });
   const slot = (c, x) => html`<span key=${x.short} class="sb-slot"><span class="sb-k">${x.short}</span>${step < 4 && html`<span class="sb-bar"><i class=${x.left == null ? "" : x.left <= 10 ? "crit" : x.left <= 25 ? "warn" : ""} style=${{ width: (x.left ?? 0) + "%" }}></i></span>`}<span class="sb-v">${x.left == null ? "—" : x.left + "%"}</span></span>`;
-  const figures = MT ? figureList(MT, "×") : [];
+  const figures = MT ? figureList(MT) : [];
   const said = step >= 2 ? figures.filter(([level]) => level === "warn" || level === "crit") : figures;
   return html`<div class="chat-status" ref=${root}>
     ${open && open !== "machine" && html`<div class="chat-spop sb-accounts" role="dialog" aria-label="Accounts" data-adds>
@@ -5637,10 +5686,11 @@ function ChatStatus({ board, toast, onLeave }) {
       <${StripTable} rows=${rows} all=${board.accounts} adds=${board.account_adds || []} kinds=${board.account_kinds || []} project=${board.project} toast=${toast} open=${rowsOpen} onToggle=${toggleRow} /></div>`}
     ${open === "machine" && M && html`<div class="chat-spop sb-machine" role="dialog" aria-label="Machine">
       <div class="sb-hd"><b>Machine</b><span class="asof">${asOf(asof)}</span></div>
-      ${M.sides && html`<div class="mhost-line"><${HostLine} name="main" sub=${M.host} S=${M} detail /></div>`}
-      <${MachineTiles} M=${M} />
+      ${M.sides && html`<div class="mhost-line"><${HostLine} name="main" sub=${M.host} S=${M} /></div>`}
+      <${MachineCols} M=${M} />
+      <${MachineMore} M=${M} />
       ${(M.total || M.breakdown) && html`<${MachineTop} M=${M} lstore=${lstore} showProject=${!board.project} />`}
-      ${(M.sides || []).map((S) => html`<div class="mhost" key=${S.host}><div class="mhost-line"><${HostLine} name=${S.host} S=${S} detail /></div>${S.load && html`<${MachineTiles} M=${S} />`}</div>`)}</div>`}
+      ${(M.sides || []).map((S) => html`<div class="mhost" key=${S.host}><div class="mhost-line"><${HostLine} name=${S.host} S=${S} /></div>${S.load && html`<${MachineCols} M=${S} /><${MachineMore} M=${S} />`}</div>`)}</div>`}
     <div class="chat-sbar" ref=${bar} data-step=${Math.min(step, SB_STEPS + 1)}>
       ${chips.length > 0 && html`<span class="sb-lbl">Left</span>`}
       ${chips.filter((c) => !folded.has(c.key)).map((c) => html`<button key=${c.key} type="button" class=${"chat-chip sb-acc" + (c.level ? " " + c.level : "") + (c.off ? " off" : "")} title=${c.title} aria-haspopup="dialog" aria-expanded=${open === c.key ? "true" : "false"} onClick=${() => click(c.key)}>
@@ -9029,6 +9079,8 @@ function App() {
   const toggleAcct = (k) => setAcctOpen((o) => { const n = new Set(o); n.has(k) ? n.delete(k) : n.add(k); store.set("b:acctOpen", [...n]); return n; });
   const [accOpen, setAccOpen] = useState(() => lstore.get("b:accts", true));
   const [machOpen, setMachOpen] = useState(() => lstore.get("b:machine", true));
+  const [machHost, setMachHost] = useState(() => lstore.get("b:machine-on", "main"));
+  const pickMachine = (h) => { setMachHost(h); lstore.set("b:machine-on", h); };
   const [sqOpen, setSqOpen] = useState(() => lstore.get("b:squads", true));
   const [flowFocus, setFlowFocus] = useState(null);   // { stage, n }: a tile asks the Flow to open at that column
   const [plan, setPlan] = useState(null);
@@ -9365,7 +9417,7 @@ function App() {
       title=${st.adopted ? "Chat with this project's Studio" + (R ? (R.waiting ? " — a restart waits for it to be idle" : " — it is restarting") : "") : why}
       onClick=${chat}>${icon("chat")}${data.project ? html`<span class="hlbl"> Studio</span>` : " " + name}${dot && html`<span class="studio-dot" title="new reply" aria-label="new reply"></span>`}${st.working && html`<span class="mut studio-work"> working</span>`}${tag && html`<span class="mut studio-wait"> ${tag}</span>`}</button>${menu && html`<${StudioMenu} st=${st} source="header" toast=${setToast} onChat=${chat} />`}</${React.Fragment}>`;
   });
-  const openMachine = () => { setMachOpen(true); lstore.set("b:machine", true); scrollSoon("machine"); };
+  const openMachine = () => { setMachOpen(true); lstore.set("b:machine", true); if (M.worst) pickMachine(MT.host); scrollSoon("machine"); };
   const DD = doctorDot(data.doctor);
   // The title reads "dev-studio / <project>"; a phone hides that crumb and starts the meta line with "dev-studio" instead.
   const crumbed = !!(data.project || (data.boards || []).some((b) => !b.current));
@@ -9524,8 +9576,7 @@ function App() {
 
     ${M && html`<details class="mach-sec" id="machine" open=${machOpen} onToggle=${(e) => { const o = e.currentTarget.open; if (o !== machOpen) { setMachOpen(o); lstore.set("b:machine", o); } }}>
       <summary>Machine<small>${!machOpen && html`${M.worst && html`${MT.host} · `}${hostFigures(MT)}`}</small><span class="asof" style=${M.stale ? { color: "var(--amber)" } : {}} title=${M.stale ? "older than 3 × the sampling cadence" : ""}>${asOf(data.as_of && data.as_of.machine)}</span></summary>
-      <${MachineHost} name="main" sub=${M.host} M=${M} project=${data.project} showProject=${!data.project} />
-      ${(M.sides || []).map((S) => html`<${MachineHost} key=${S.host} name=${S.host} M=${S} project=${data.project} showProject=${!data.project} sortKey=${"b:machine-sort:" + S.host} />`)}
+      <${MachineHosts} M=${M} pick=${machHost} onPick=${pickMachine} project=${data.project} showProject=${!data.project} />
     </details>`}
 
     <${Briefs} list=${data.briefings || []} schedule=${data.briefing_schedule} project=${data.project || (data.squads[0] && data.squads[0].label) || ""} />
