@@ -177,11 +177,11 @@ describe("pick", () => {
     for (const backend of ["orca", null, undefined, ""]) expect(canLaunch(backend, "gemini")).toBe(true);   // Orca starts any agent
   });
 
-  test("U267: a project roster that lacks a role runs the default row for it (studio: claude sonnet)", () => {
+  test("U267: a project roster that lacks a role runs the default row for it (studio: claude opus medium)", () => {
     const s = fixture();
     s.upsert("config", { project: "fx", file: "roles.conf", key: "builder" }, { value: "claude haiku ondemand", observed_at: T });
     expect(s.db.query("SELECT count(*) AS n FROM config WHERE project = 'fx' AND file = 'roles.conf' AND key = 'studio'").get()).toEqual({ n: 0 });
-    expect(ok(pick(s, { project: "fx", role: "studio" }, T))).toMatchObject({ agent: "claude", model: "sonnet" });
+    expect(ok(pick(s, { project: "fx", role: "studio" }, T))).toMatchObject({ agent: "claude", model: "opus", effort: "medium" });
     expect(ok(builder(s))).toMatchObject({ agent: "claude", model: "haiku" });   // the project's own row still wins
     expect(pick(s, { project: "fx", role: "nope" }, T)).toEqual({ error: "pick: no roles.conf row for role 'nope'" });
   });
