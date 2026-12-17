@@ -74,7 +74,7 @@ async function open(o: Opts = {}) {
 test("the Terminal entry comes right after Studio, and only when the terminal is on, off the server, wide and with a mouse", async () => {
   const t = await open();
   try {
-    expect(t.side()).toEqual(["+ Start squad", "Studio", "Terminal", "alpha", "beta"]);
+    expect(t.side()).toEqual(["Studio", "Terminal", "+ Start squad", "alpha", "beta"]);
   } finally { await t.close(); }
   for (const o of [{ terminal: false }, { url: "http://localhost:8080/" }, { url: "http://127.0.0.1:8080/" }, { fine: false }] as Opts[]) {
     const u = await open(o);

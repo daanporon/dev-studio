@@ -1406,8 +1406,10 @@ keep typing in all of them.
 **Switch squads inside the Chat panel.** The title reads `Chat · <squad> ▾` (in full screen on a wide window just
 `Chat · <squad>`, because the squad column does the switching), followed by `· <member>`
 only when the squad has one member and so no tab row: the squad is a
-button that lists the project's Studio (each project's on a host-wide board) and every squad with a
-running Thinker or Lead (a suspended squad is left out), each with its crew's robots, one per member, and a `?` for an open question; the button's border turns amber, with a `?`, when another
+button that lists the project's Studio (each project's on a host-wide board) with its own robot (a sheriff: idle,
+working, needs you or stopped) and a dot for a new reply, then, under a **Squads** heading, every squad with a
+running Thinker or Lead (a suspended squad is left out). A squad's row is two lines: its name, and below it its crew's
+robots, one per member, with a `?` for an open question at the right end; the button's border turns amber, with a `?`, when another
 squad has an open question. Picking a squad shows the same
 role there (from a Thinker you land on its Thinker, from a Lead on its Lead), else its Thinker, else its
 Lead, with that squad's own member tabs. After the squads, a **Proposed** part lists each proposed squad you have
@@ -1445,8 +1447,8 @@ it and add it again. For a bug report about the phone layout, open `<board>/?vie
 app Settings → Doctor → **Show screen figures**: a box with the heights and safe-area insets the device
 reports, closed with ✕.
 
-**Full screen is the squad view.** On a window at least 900 px wide, a left column starts with **+ Start squad** and lists
-the same entries as the squad switcher, with the same state dots, one click to switch (on a touch screen the
+**Full screen is the squad view.** On a window at least 900 px wide, a left column lists the same rows as the squad switcher: the Studio, **Terminal**, then a **Squads** heading with
+**+ Start squad** at its right end and the squads below it, one click to switch (on a touch screen the
 switcher's **Terminal** entry is a button in the title); it ends with the same **Proposed** squads, where a click
 opens the proposal's card over the chat. A long squad name wraps to two lines (hover for the full
 name). Drag the column's right edge to make it wider or narrower (160–400 px; ← and → move a focused edge

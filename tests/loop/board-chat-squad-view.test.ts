@@ -682,7 +682,8 @@ test("+ Start squad opens the Start squad dialog over the chat, from the squad c
   const full = await open({}, { "chat:full": true });
   try {
     await full.squadChat("alpha");
-    expect(full.$(".chat-side").firstElementChild.textContent).toBe("+ Start squad");
+    expect(full.$(".chat-side .chat-sqhd").textContent).toBe("Squads+ Start squad");
+    expect(full.all(".chat-side .chat-sqhd button.chat-start").length).toBe(1);
     await dialog(full, () => full.$(".chat-side .chat-start"));
     expect(full.all(".chat-modal .chat-sqbtn").length).toBe(0);   // full screen: a plain title, the column switches
     await full.click(full.$(".chat-fullbtn"));
@@ -839,3 +840,54 @@ test("the column and the ▾ menu list a proposed squad; a click opens its card 
     expect(t.$(".chat-modal")).not.toBeNull();
   } finally { await t.close(); }
 });
+
+// The squad list's rows: the Studio and the Terminal above a Squads heading, then two-line squad rows.
+test("a squad row is its name over its robots, with the mark and the ? at the end of the second line; a squad with no members has its dot there", async () => {
+  const t = await open({}, { "chat:full": true }, { squads: [ALPHA, { ...BETA, questions: [{ id: "q1" }] }] });
+  try {
+    await t.squadChat("alpha");
+    expect(t.all(".chat-side .chat-sq").map((x) => [...x.children].map((c: any) => c.className))).toEqual([["chat-swlabel", "chat-robots", "chat-sqend"], ["chat-swlabel", "chat-robots", "chat-sqend"]]);
+    expect(t.all(".chat-side .chat-sq").map((x) => x.querySelectorAll(".chat-robots .robot").length)).toEqual([ALPHA.members.length, 2]);
+    expect(t.all(".chat-side .chat-sq").map((x) => x.querySelectorAll(".chat-sqend > .chat-ask:last-child").length)).toEqual([0, 1]);
+  } finally { await t.close(); }
+  const none = await open({}, { "chat:full": true }, { squads: [{ ...ALPHA, members: [] }, BETA] });
+  try {
+    const sec = await none.until(() => none.d.getElementById("squads") as any, "the Squads section");
+    if (!sec.open) { sec.open = true; sec.dispatchEvent(new none.w.Event("toggle")); await none.wait(); }
+    await none.squadChat("beta");
+    expect(none.all(".chat-side .chat-sq").map((x) => x.querySelector(".chat-swlabel").textContent)).toEqual(["beta"]);
+  } finally { await none.close(); }
+});
+
+test("the list starts with the Studio and its robot, then the Squads heading; the switch menu has the same rows", async () => {
+  const t = await open({}, { "chat:full": true });
+  try {
+    await t.squadChat("alpha");
+    const kids = t.all(".chat-side > *");
+    expect(kids.map((x) => x.classList.contains("chat-sqhd") ? "heading" : x.querySelector(".chat-swlabel").textContent)).toEqual(["Studio", "heading", "alpha", "beta"]);
+    expect(t.all(".chat-side .chat-top").map((x) => x.firstElementChild.getAttribute("data-role"))).toEqual(["studio"]);
+    await t.click(t.$(".chat-fullbtn"));
+    await t.click(await t.until(() => t.$(".chat-sqbtn"), "the switcher"));
+    expect(t.all(".chat-sqmenu > *").map((x) => x.classList.contains("chat-sqhd") ? "heading" : x.querySelector(".chat-swlabel").textContent)).toEqual(["Studio", "heading", "alpha", "beta", "+ Start squad"]);
+    expect(t.all(".chat-sqmenu .chat-sq .chat-robots").length).toBe(2);
+  } finally { await t.close(); }
+});
+
+for (const [name, studio, needs, state] of [
+  ["idle", {}, [], "idle"],
+  ["working", { working: true }, [], "work"],
+  ["a card for the operator", {}, [{ squad: "_studio", label: "fixture", kind: "studio", choices: ["yes"] }], "need"],
+  ["another project's card", {}, [{ squad: "_studio", label: "other", kind: "studio", choices: ["yes"] }], "idle"],
+  ["gave up", { state: "down", down: { kind: "failed" } }, [], "broken"],
+  ["down", { state: "down" }, [], "broken"],
+] as const) {
+  test("the Studio row's robot shows its state: " + name, async () => {
+    const t = await open({}, {}, { studio: [{ ...board().studio[0], ...studio }], needs_you: needs });
+    try {
+      await t.squadChat("alpha");
+      await t.click(await t.until(() => t.$(".chat-sqbtn"), "the switcher"));
+      const bot = await t.until(() => t.$(".chat-sqmenu .chat-top .robot"), "the Studio's robot");
+      expect(bot.getAttribute("data-state")).toBe(state);
+    } finally { await t.close(); }
+  });
+}
