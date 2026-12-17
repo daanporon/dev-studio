@@ -205,6 +205,15 @@ describe("mcp tools", () => {
     expect(call(root, "overview", {}, true).isError).toBeUndefined();
   });
 
+  test("ask and asked take the running, adopted Studio as squad _studio", () => {
+    const { s, root } = fx();
+    s.upsert("projects", { label: "demo" }, { studio_wt: STUDIO, observed_at: 1 });
+    s.db.run("UPDATE members SET handle = 'term_studio', status = 'running' WHERE squad = '_studio'");
+    const a = call(root, "ask", { project: "demo", squad: "_studio", text: "what is next?" }).structuredContent;
+    expect(a).toMatchObject({ ok: true, to: "_studio/studio" });
+    expect(call(root, "asked", { squad: "_studio" }).structuredContent).toMatchObject({ asked: [{ id: a.id, squad: "_studio", to: "studio", state: "waiting" }] });
+  });
+
   test("ask and asked: a question to the Thinker by mcp:hermes, its answer read later and marked seen", () => {
     const { root, s } = fx();
     const th = { project: "demo", squad: "sq", role: "thinker", suffix: "", member: THINKER };

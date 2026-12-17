@@ -7,6 +7,7 @@
 // The front keeps its own transport rules: the board's same-origin POST (readPost) and its scope, the MCP server's
 // client list. An `mcp:*` via is refused what only the board may do: a safety-check (permission) prompt, an
 // `lfg` start, attached files and a backend choice.
+import { STUDIO_SQUAD } from "../loop/squad/studio.ts";
 import type { Row, Store } from "../loop/core/store.ts";
 import { cardGrant, useRefused, USE_NOW } from "../loop/capacity/reset-card.ts";
 import { spendCard, spendRefused } from "../loop/squad/spend-card.ts";
@@ -34,6 +35,8 @@ const no = (status: number, error: string): never => { throw new OperatorRefusal
 export const MAX_BODY = 128 * 1024; // a 32 KiB brief doubles at worst under JSON escaping
 export const ANSWER_MAX = 4000;
 export const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/; // a project label / squad topic: no path separators
+/** The `squad` of a question the operator asks: a squad name, or the project's Studio (`_studio`). */
+export const isAskSquad = (v: unknown): boolean => typeof v === "string" && (v === STUDIO_SQUAD || NAME.test(v));
 
 export const isMcp = (via: string) => via.startsWith("mcp:");
 // A file the board uploaded to `chat-files/<topic>/` is still there (only the board passes one: files are board-only).
@@ -195,9 +198,9 @@ export function askFields(b: any, via: string): AskInput {
   const fu = b?.follow_up ?? null;
   if (fu !== null && !(Number.isInteger(fu) && fu > 0)) no(400, "follow_up is the id of the answer you follow up on");
   // A follow-up takes its member from the thread: nothing defaults, and only what is given is checked.
-  const project = b?.project ?? null, squad = b?.squad ?? b?.topic ?? null, role = b?.role ?? (fu ? null : "thinker");
-  const bad = (v: unknown) => !NAME.test(typeof v === "string" ? v : "");
-  if (fu ? (project !== null && bad(project)) || (squad !== null && bad(squad)) : bad(project) || bad(squad)) no(400, "need project and squad");
+  const project = b?.project ?? null, squad = b?.squad ?? b?.topic ?? null, role = b?.role ?? (fu ? null : squad === STUDIO_SQUAD ? "studio" : "thinker");
+  const bad = (v: unknown) => !NAME.test(typeof v === "string" ? v : ""), badSquad = (v: unknown) => !isAskSquad(v);
+  if (fu ? (project !== null && bad(project)) || (squad !== null && badSquad(squad)) : bad(project) || badSquad(squad)) no(400, "need project and squad");
   if (role !== null && (typeof role !== "string" || !/^[a-z]+(-[A-Za-z0-9._-]+)?$/.test(role) || role.length > 80)) no(400, "role is a squad member's role, e.g. thinker or builder-<unit>");
   const t = askText(b?.text);
   if ("error" in t) no(400, t.error);
@@ -250,7 +253,7 @@ export function clearFields(b: any, via: string): ClearFields {
   if (keep != null && !answered) no(400, "keep goes with answered: true");
   if (keep != null && (!Array.isArray(keep) || !keep.every(isId))) no(400, "keep: question ids");
   if (b.project != null && !NAME.test(b.project)) no(400, "bad project");
-  if (b.squad != null && !NAME.test(b.squad)) no(400, "bad squad");
+  if (b.squad != null && !isAskSquad(b.squad)) no(400, "bad squad");
   return { ...(ids != null ? { ids } : { answered: true }), ...(restore ? { restore } : {}), ...(keep != null ? { keep } : {}),
     ...(b.project ? { project: b.project } : {}), ...(b.squad ? { squad: b.squad } : {}) };
 }
