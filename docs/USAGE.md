@@ -1629,7 +1629,9 @@ bin/ds config set your-app limits.conf briefing_time 08:30
 ```
 
 A **New morning brief** alert appears under Needs you (**Mark read** dismisses it). Read the brief in the
-board's **Briefs** section, above the Event log. There is one per date, kept in
+board's **Briefs** section, above the Event log. It shows the newest brief. For an older one, use the
+row on top of it: **‹** and **›** go to the brief before or after, the date opens a calendar of the days
+that have a brief, and **Latest** goes back to the newest. There is one per date, kept in
 `state/<project>/briefings/`. The Studio must be running to write it. Settings (`briefing_time`,
 `briefing_days` as weekday chips on the board, `briefing_merges_lag_min`): [`settings.md`](settings.md#limits-thresholds-the-board-and-loop-use).
 
