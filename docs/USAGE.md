@@ -1559,8 +1559,10 @@ in each member's draft across a switch.
 
 **The Studio's robot.** A robot with a sheriff hat sits in the board's bottom-right corner, on every page and on a
 phone too (there the robot slides half off the edge while you scroll). The robot shows the Studio's state: asleep when
-idle, at work during a turn (bobbing softly, hat on), switched off (grey, with a pause sign for a face) when paused,
-awake with an amber dot when an answer or a chat reply is new, broken when the Studio stopped. Click the robot for a speech bubble:
+idle, at work during a turn (bobbing softly, hat on), grey (with a pause sign for a face) when the Studio is not
+available (not adopted, or its folder is gone), awake with an amber dot when an answer or a chat reply is new, broken
+when the Studio stopped. Pausing a project or a squad does not pause the Studio. A chat reply is what the Studio writes
+after a line of yours; what it writes in a turn the loop started (such as after it answered your question) lights no dot. Click the robot for a speech bubble:
 
 - **Ask** sends your question to the Studio and closes the bubble; you do not wait for it. When the answer lands the
   robot says `I have an answer for you`: click it to read the question and the answer (which marks it seen), open it on
