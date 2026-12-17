@@ -54,9 +54,7 @@ button{font:inherit;color:inherit}
 .hdr .mcrumb{display:none}
 @media (max-width:600px){.bhdr{column-gap:4px;row-gap:2px} .bhdr .crumb,.bhdr>.sp,.bhdr>.ico .hlbl{display:none} .bhdr>.htitle{flex:1 1 auto} .bhdr.one>.htitle{flex:1 1 0} .bhdr .plink{margin:-10px -4px -10px -10px} .bhdr>.meta{order:1;flex:0 0 100%} .bhdr .mcrumb{display:inline}
 .bhdr>.btn.sm.ico{position:relative;display:inline-flex;flex:none;align-items:center;justify-content:center;width:44px;height:44px;padding:0;font-size:16px} .bhdr>.fb-btn::before{content:"✎"} .bhdr>.btn.sm.ico.off{display:none} .bhdr>.btn.sm.ico.afk-btn:disabled{width:auto;padding:0 8px;font-size:12px}
-.bhdr>.ico .studio-dot,.bhdr>.ico .set-dot,.bhdr>.ico .msg-badge{position:absolute;top:2px;right:2px;margin:0} .bhdr>.ico .studio-work{position:absolute;right:4px;bottom:4px;width:7px;height:7px;overflow:hidden;border-radius:50%;background:var(--blue);font-size:0}
-.bhdr>.ico .studio-wait{position:absolute;left:4px;bottom:4px;width:7px;height:7px;overflow:hidden;border-radius:50%;background:var(--amber);font-size:0}
-.bhdr>.studio-split+.studio-acts{margin-left:-5px} .bhdr>.studio-acts>.acts-btn{width:44px;height:44px;padding:0;font-size:16px}}
+.bhdr>.ico .set-dot,.bhdr>.ico .msg-badge{position:absolute;top:2px;right:2px;margin:0}}
 /* ===== Squads summary and filters ===== */
 .sq-sec{margin:22px 0 0}
 .sq-sec>summary{cursor:pointer;font-size:15px;font-weight:600;margin-bottom:10px}
@@ -1112,14 +1110,54 @@ html:has(#settings){scrollbar-gutter:auto} /* the page reaches the window's edge
 .qbody textarea:not(.pf-in){box-sizing:border-box;width:100%;min-height:60px;resize:vertical;background:var(--panel2);border:1px solid var(--line);border-radius:6px;color:var(--fg);padding:6px 8px;font:inherit}
 .qfoot{display:flex;align-items:center;gap:8px;padding:12px 16px;border-top:1px solid var(--line);flex-wrap:wrap}
 .qfoot .sp{flex:1}
-/* ===== Chips, Studio button, ask and messages ===== */
+/* ===== Chips, Studio robot, ask and messages ===== */
 .link-chip{display:inline-block;margin-left:6px;font:600 11px var(--mono)}
 .studio-dot{display:inline-block;width:8px;height:8px;margin-left:6px;border-radius:50%;background:var(--amber)}
-.studio-btn .studio-work,.studio-btn .studio-wait{font-size:11px}
-.studio-btn .studio-wait{color:var(--amber)}
-.hdr>.studio-split{border-top-right-radius:0;border-bottom-right-radius:0}
-.hdr>.studio-split+.studio-acts{margin-left:-15px}   /* the ▾ joins the Studio button across the header's gap */
-.studio-acts>.studio-caret{border-top-left-radius:0;border-bottom-left-radius:0;padding:1px 6px}
+/* The Studio's robot in the corner, and its speech bubble. Below the dialogs (50) and the chat (55), which cover him. */
+.wrap:has(.studio-bot){padding-bottom:calc(108px + env(safe-area-inset-bottom,0px))}
+.wrap:has(.studio-bot) .toast{bottom:calc(96px + env(safe-area-inset-bottom,0px))}
+.studio-bot{position:fixed;z-index:45;right:calc(18px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));width:68px;height:68px;padding:10px 11px 12px;border:1px solid #465165;border-radius:50%;background:var(--panel2);box-shadow:0 6px 20px rgba(0,0,0,.55);cursor:pointer;transition:transform .25s ease-out}
+.studio-bot:hover{border-color:var(--mut)}
+.studio-bot .robot{display:block;width:100%;height:100%}
+.studio-bot.off{filter:grayscale(1) brightness(.65)}
+.studio-new-dot{position:absolute;right:1px;top:1px;width:13px;height:13px;border-radius:50%;background:var(--amber);border:2px solid var(--bg)}
+.studio-bub{position:fixed;z-index:46;right:calc(18px + env(safe-area-inset-right,0px));bottom:calc(98px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;box-sizing:border-box;width:min(340px,calc(100vw - 28px));max-height:calc(100dvh - 116px);overflow-y:auto;padding:12px;background:var(--panel2);border:1px solid #465165;border-radius:14px;box-shadow:0 12px 34px rgba(0,0,0,.6);text-align:left}
+.studio-bub.answer{width:min(480px,calc(100vw - 28px));max-height:60dvh;overflow:hidden}
+.studio-bh{display:flex;align-items:center;gap:2px;margin-bottom:8px;flex:none}
+.studio-bh b{margin-right:auto;font-size:14px}
+.studio-x,.studio-bh .studio-menu{display:inline-flex;align-items:center;justify-content:center;min-width:36px;height:36px;border:0;border-radius:8px;background:none;color:var(--mut);cursor:pointer}
+.studio-x:hover,.studio-bh .studio-menu:hover{background:#28303d;color:var(--fg)}
+.studio-in{display:block;box-sizing:border-box;width:100%;height:72px;flex:none;resize:none;font:inherit;font-size:16px;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:8px 10px}
+.studio-bf{display:flex;align-items:center;gap:8px;margin-top:10px;flex:none;flex-wrap:wrap}
+.studio-bf .btn{min-height:36px}
+.studio-bf .sp{flex:1}
+.studio-chat.fresh{border-color:var(--amber)}
+.studio-dot{display:inline-block;width:8px;height:8px;margin-left:6px;border-radius:50%;background:var(--amber)}
+.studio-why{margin:0;font-size:13px;color:var(--mut);overflow-wrap:anywhere}
+.studio-err{margin-top:6px;color:var(--red);font-size:12px;overflow-wrap:anywhere}
+.studio-ans .md{padding:0}
+.studio-ans{flex:0 1 auto;min-height:40px;overflow-y:auto;overflow-wrap:anywhere;font-size:14px}
+.studio-q{margin:0 0 8px;font-size:13px;color:var(--mut);white-space:pre-wrap}
+.studio-ql{flex:none;margin-top:8px}
+.studio-link{min-height:32px;padding:0;border:0;background:none;color:var(--blue);font:inherit;font-size:13px;text-align:left;cursor:pointer}
+.studio-list{display:flex;flex-direction:column;gap:6px}
+.studio-pick{display:flex;align-items:center;gap:10px;min-height:48px;text-align:left}
+.studio-pick .robot{flex:none;width:32px;height:32px}
+.studio-pn{display:flex;flex-direction:column;min-width:0}
+.studio-pn small{color:var(--mut)}
+.studio-say{position:fixed;z-index:45;right:calc(94px + env(safe-area-inset-right,0px));bottom:calc(44px + env(safe-area-inset-bottom,0px));display:flex;align-items:center;max-width:calc(100vw - 108px);background:var(--panel2);border:1px solid #3a4454;border-radius:12px 12px 3px 12px;box-shadow:0 6px 20px rgba(0,0,0,.45);font-size:13px}
+.studio-say span{padding:10px 13px}
+.studio-say button{border:0;background:none;color:inherit;font:inherit;cursor:pointer;min-height:40px}
+.studio-say-open{padding:9px 4px 9px 13px;text-align:left}
+.studio-say-x{flex:none;min-width:40px;color:var(--mut)!important}
+@media (max-width:600px){
+  .studio-bot{right:calc(10px + env(safe-area-inset-right,0px));width:60px;height:60px;padding:8px 9px 10px}
+  .studio-bot.away{transform:translateX(calc(40px + env(safe-area-inset-right,0px)))}
+  .studio-bub{right:14px;bottom:calc(88px + env(safe-area-inset-bottom,0px))}
+  .studio-bub.answer{width:calc(100vw - 28px)}
+  .studio-say{right:calc(78px + env(safe-area-inset-right,0px));bottom:calc(30px + env(safe-area-inset-bottom,0px));max-width:calc(100vw - 92px)}
+}
+@media (prefers-reduced-motion:reduce){.studio-bot{transition:none}}
 .studio-start .glyph{margin-right:4px}
 .studio-start-err{color:var(--red);font-size:12px}
 .chat-studiodown{padding:10px 12px;color:var(--mut);font-size:13px}
@@ -5554,9 +5592,9 @@ const landingName = (m) => (m && m.role === "lead" ? "Lead" : "Thinker");
 // on the all-projects board), then each squad of the board, in its order, that is not suspended or on hold and has a live Thinker
 // or Lead. The shown squad is always listed. ask = an open question; fresh (the Studio only) = a reply newer than this
 // browser's seen mark.
-// Start Studio, the one button the header, the full-screen Studio chat and Settings › Doctor share. `st` is the Studio's
+// Start Studio, the one button the Studio robot's bubble, the full-screen Studio chat and Settings › Doctor share. `st` is the Studio's
 // live state ({state, others}); after a press it reads Starting… until the board data says something else than down.
-function StartStudio({ project, st, source, cls, named, toast }) {
+function StartStudio({ project, st, source, cls, named, toast, text }) {
   const [asked, setAsked] = useState(false);
   const [err, setErr] = useState("");
   useEffect(() => { if (st.state !== "down") setAsked(false); }, [st.state]);
@@ -5572,7 +5610,7 @@ function StartStudio({ project, st, source, cls, named, toast }) {
     catch (x) { setAsked(false); const m = "not started: " + String((x && x.message) || x); if (toast) toast(m); else setErr(m); }
   };
   return html`<button type="button" class=${"btn sm studio-start" + (cls ? " " + cls : "")} disabled=${busy} data-studio=${project}
-      title=${busy ? "The loop is starting this Studio" : "This project's Studio is not running: start it"} onClick=${press}>${busy ? "Starting…" + tail : html`${icon("play")}Start Studio${tail}`}</button>${err && html`<span class="studio-start-err" role="alert">${err}</span>`}`;
+      title=${busy ? "The loop is starting this Studio" : "This project's Studio is not running: start it"} onClick=${press}>${busy ? "Starting…" + tail : html`${icon("play")}${text || "Start Studio"}${tail}`}</button>${err && html`<span class="studio-start-err" role="alert">${err}</span>`}`;
 }
 const chatSquads = (board, project, topic) => {
   const multi = !board.project, here = (p, t) => p === project && t === topic;
@@ -5980,7 +6018,7 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   // After each render: follow the newest row while pinned; once scrolled up, stay put.
   pinRef.current = pinned;
   useEffect(() => { const el = log.current; if (el && pinned) el.scrollTop = el.scrollHeight; });
-  // The Studio chat (header button): while open, its newest reply counts as read (the shared seen mark, chatSeenKey).
+  // The Studio chat: while open, its newest reply counts as read (the shared seen mark, chatSeenKey).
   useEffect(() => {
     if (topic !== "_studio" || !data) return;
     const at = chatReplyAt(data.turns);
@@ -7263,8 +7301,7 @@ function SquadChat({ s, onChat }) {
 // The squad row's ⋯ menu (squad-priority U2, U4): ask, pause/resume, events, focus, the restarts, suspend, then archive in red after a divider. Built like the unit menu
 // above (position:fixed, closes after a choice, on a click outside and on Escape); it sits inside the squad's box, so a click never toggles the squad.
 // A ⋯ button and its popover, placed inside the window. `refocus(button)`: whether a pick hands focus back to ⋯.
-// `after` stays inside the wrapper, so its clicks never reach a row underneath. `glyph` is the button's face (⋯, or the
-// Studio menu's ▾ joined to the header's Studio button), `wrapCls` a class on the wrapper.
+// `after` stays inside the wrapper, so its clicks never reach a row underneath. `glyph` is the button's face, `wrapCls` a class on the wrapper.
 function ActionMenu({ label, title, cls, glyph = "⋯", wrapCls, refocus = () => true, after, children }) {
   const [open, setOpen] = useState(false), [pos, setPos] = useState(null);
   const wrap = useRef(null), trigger = useRef(null), menu = useRef(null);
@@ -7298,12 +7335,11 @@ function ActionMenu({ label, title, cls, glyph = "⋯", wrapCls, refocus = () =>
       ${children}
     </div>${after}</span>`;
 }
-// The Studio menu (Studio menu U2): ▾ joined to the header's Studio button (Open chat first), ⋯ in the full-screen Studio
-// chat. Reload instructions is a reload wish on the Studio alone; Restart Studio… asks first (RestartStudioDialog), and a
+// The Studio menu (Studio menu U2): ⋯ in the Studio robot's bubble and in the full-screen Studio chat. Reload instructions is a reload wish on the Studio alone; Restart Studio… asks first (RestartStudioDialog), and a
 // restart that waits for the Studio to be idle offers Restart now and Cancel restart instead.
-function StudioMenu({ st, source, toast, onChat }) {
+function StudioMenu({ st, source, toast }) {
   const say = sayFor(toast), [ask, setAsk] = useState(false), [busy, setBusy] = useState(false);
-  const R = st.restart, chat = source === "chat";
+  const R = st.restart;
   const send = async (body, done) => {
     try {
       const why = await refusal(await post("api/request", { project: st.label, ...body }));
@@ -7316,9 +7352,8 @@ function StudioMenu({ st, source, toast, onChat }) {
     await send({ action: "studio-restart", mode, source }, mode === "now" ? "asked the loop: restart the Studio now" : "asked the loop: restart the Studio once it is idle");
     setBusy(false); setAsk(false);
   };
-  return html`<${ActionMenu} label="Studio actions" title="More Studio actions" glyph=${chat ? "⋯" : "▾"} cls=${"studio-menu" + (chat ? "" : " studio-caret")} wrapCls="studio-acts"
+  return html`<${ActionMenu} label="Studio actions" title="More Studio actions" cls="studio-menu" wrapCls="studio-acts"
     after=${ask && html`<${RestartStudioDialog} st=${st} busy=${busy} onPick=${restart} onClose=${() => setAsk(false)} />`}>
-      ${!chat && html`<button class="btn sm studio-open" onClick=${onChat}>Open chat</button>`}
       <button class="btn sm studio-reload" title="The Studio re-reads AGENTS.md and studio/studio.md when it is idle; the squads are left alone"
         onClick=${() => send({ action: "studio-reload" }, "asked the loop: the Studio re-reads its instructions when it is idle")}>Reload instructions</button>
       ${R && R.waiting ? html`<span class="mutedline">A restart waits for the Studio to be idle</span>
@@ -7327,6 +7362,151 @@ function StudioMenu({ st, source, toast, onChat }) {
       : R ? html`<button class="btn sm" disabled>Restarting…</button>`
       : html`<button class="btn sm studio-restart" onClick=${() => setAsk(true)}>Restart Studio…</button>`}
   </${ActionMenu}>`;
+}
+// The Studio's robot, bottom right of the board (studio-robot-corner): the board's one way to its Studio(s). A click opens
+// a speech bubble to ask it something (fire and forget), read its answer, or open the regular chat. The bubble never shows
+// a conversation. A host-wide board has one robot; its bubble lists the Studios by project first.
+const studioDot = (st) => {
+  const k = chatSeenKey(st.label, st.wt);
+  let seen = lstore.get(k, null);
+  if (seen == null && st.reply_at != null) { lstore.set(k, st.reply_at); seen = st.reply_at; }
+  return st.reply_at != null && seen != null && st.reply_at > seen;
+};
+const studioOffWhy = (st) => st.state === "no-folder" ? "This project's Studio is not running and its worktree is gone: run ds up " + st.label + " on the host" : st.state === "unclear" ? "Several terminals could be this project's Studio: close the extra one" : STUDIO_NOT_ADOPTED;
+// { kind: down|starting|off|on, robot: a ROBOT state, say: the state in words }
+function studioFace(st, fresh) {
+  const R = st.restart;
+  if (st.state === "starting") return { kind: "starting", robot: "work", say: R ? "restarting" : "starting" };
+  if (st.state === "down") return { kind: "down", robot: "broken", say: "stopped" };
+  if (!st.adopted || st.state === "no-folder" || st.state === "unclear") return { kind: "off", robot: "pause", say: "not available" };
+  if (R && !R.waiting) return { kind: "on", robot: "work", say: "restarting" };
+  const tail = R ? ", restart waiting" : "";
+  return st.working ? { kind: "on", robot: "work", say: "working" + tail }
+    : fresh ? { kind: "on", robot: "awake", say: "awake" + tail } : { kind: "on", robot: "idle", say: "resting" + tail };
+}
+// The newest unseen answer of a question card, with the question or follow-up it answers.
+function studioAnswerOf(q) {
+  let best = null;
+  for (const t of [q].concat(q.follow_ups || [])) for (const a of t.answers || []) if (!a.seen && (!best || a.answered_at >= best.a.answered_at)) best = { id: q.id, project: q.project, text: t.text, a };
+  return best;
+}
+function StudioCorner({ studios, project, newAnswers, toast, openChat, onQuestions }) {
+  const [open, setOpen] = useState(null);   // null | { list: true } | { label, answer?, count? }
+  const [texts, setTexts] = useState({});   // unsent text per project: closing the bubble keeps it
+  const [busy, setBusy] = useState(false), [err, setErr] = useState(""), [onIt, setOnIt] = useState(false);
+  const [rows, setRows] = useState([]), [shut, setShut] = useState(() => lstore.get("b:studio-answer-shut", null));
+  const [away, setAway] = useState(false), [kb, setKb] = useState(null);
+  const bot = useRef(null), bub = useRef(null), input = useRef(null), gen = useRef(0), onItT = useRef(null);
+  const has = studios.length > 0;
+  const load = () => {
+    if (!has) return;
+    const g = ++gen.current, q = new URLSearchParams({ squad: "_studio", state: "new", limit: "50" });
+    if (project) q.set("project", project);
+    fetch("api/asked?" + q, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null))
+      .then((b) => { if (b && Array.isArray(b.asked) && g === gen.current) setRows(b.asked.map(studioAnswerOf).filter(Boolean)); }, () => {});
+  };
+  useEffect(load, [project, has, newAnswers]);
+  useEffect(() => {
+    const on = (e) => { if (e.detail && e.detail.kind === "message_sent") load(); };
+    bus.addEventListener("ev", on);
+    return () => { bus.removeEventListener("ev", on); clearTimeout(onItT.current); };
+  }, [project, has]);
+  const close = (refocus) => { setOpen(null); setErr(""); if (refocus && bot.current) bot.current.focus(); };
+  const show = (label) => {
+    const mine = rows.filter((r) => r.project === label), first = mine[0];
+    setErr(""); setOnIt(false);
+    setOpen(first ? { label, answer: first, count: mine.length } : { label });
+    if (!first) return;
+    setRows((r0) => r0.filter((r) => r.id !== first.id));
+    fetch("api/asked-seen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ project: label, ids: [first.id] }) })
+      .then((r) => r.json()).then((s) => { if (s && s.new_answers != null) qSeen(s.new_answers); }, () => {});
+  };
+  const isOpen = !!open, asking = !!open && !open.list && !open.answer;
+  useEffect(() => { if (asking && input.current) input.current.focus({ preventScroll: true }); }, [asking, open && open.label]);
+  useEffect(() => {
+    if (!isOpen) { setKb(null); return; }
+    const key = (e) => { if (e.key === "Escape" && !document.querySelector(".modal") && !(bub.current && bub.current.querySelector(".amenu:not([hidden])"))) close(true); };
+    const out = (e) => { if (document.querySelector(".modal") || (bub.current && bub.current.contains(e.target)) || (bot.current && bot.current.contains(e.target))) return; close(false); };
+    document.addEventListener("keydown", key, true); document.addEventListener("pointerdown", out);
+    // The bubble stays above a phone's keyboard: what the visual viewport leaves uncovered at the bottom.
+    const vv = window.visualViewport;
+    const fit = () => { const under = window.innerHeight - vv.height - vv.offsetTop; setKb(under > 60 ? { bottom: under + 8, maxHeight: vv.height - 16 } : null); };
+    if (vv && vv.addEventListener) { vv.addEventListener("resize", fit); vv.addEventListener("scroll", fit); fit(); }
+    return () => { document.removeEventListener("keydown", key, true); document.removeEventListener("pointerdown", out); if (vv && vv.removeEventListener) { vv.removeEventListener("resize", fit); vv.removeEventListener("scroll", fit); } };
+  }, [isOpen]);
+  // On a phone he slides half off the edge while the page scrolls.
+  useEffect(() => {
+    if (isOpen) { setAway(false); return; }
+    let t = null;
+    const on = () => {
+      if (!window.matchMedia || !window.matchMedia("(max-width:600px)").matches || window.matchMedia("(prefers-reduced-motion:reduce)").matches) return;
+      setAway(true); clearTimeout(t); t = setTimeout(() => setAway(false), 700);
+    };
+    window.addEventListener("scroll", on, { passive: true });
+    return () => { window.removeEventListener("scroll", on); clearTimeout(t); };
+  }, [isOpen]);
+  if (!studios.length) return null;
+  const many = studios.length > 1;
+  const freshOf = (st) => ({ reply: studioDot(st), answer: rows.some((r) => r.project === st.label) });
+  const seen = studios.map((st) => { const f = freshOf(st); return { st, ...f, face: studioFace(st, f.reply || f.answer) }; });
+  const RANK = { work: 3, awake: 2, idle: 1 };
+  const lead = many ? seen.slice().sort((a, b) => (RANK[b.face.robot] || 0) - (RANK[a.face.robot] || 0))[0] : seen[0];
+  const dot = seen.some((x) => x.reply || x.answer);
+  const news = (x) => (x.answer ? ", new answer" : "") + (x.reply ? ", new reply" : "");
+  const name = many ? "Studios" + seen.map((x) => "; " + x.st.label + ": " + x.face.say + news(x)).join("")
+    : (project ? "Studio" : "Studio · " + lead.st.label) + ", " + lead.face.say + news(lead);
+  const cur = open && !open.list && seen.find((x) => x.st.label === open.label);
+  const chat = (st) => { close(false); openChat({ project: st.label, topic: "_studio", wt: st.wt, label: "Studio" }); };
+  const questions = () => { const label = open.label; close(false); onQuestions({ squad: "_studio", project: label }); };
+  const text = cur ? texts[cur.st.label] || "" : "";
+  const send = async () => {
+    if (!cur || busy || !text.trim() || chatCount(text) > ASK_MAX) return;
+    const label = cur.st.label;
+    setBusy(true); setErr("");
+    try {
+      await askSend({ project: label, squad: "_studio", role: "studio", text });
+      setTexts((t) => ({ ...t, [label]: "" }));
+      close(true);
+      setOnIt(true); clearTimeout(onItT.current); onItT.current = setTimeout(() => setOnIt(false), 2500);
+    } catch (e) { setErr("not sent: " + (e.message || e)); }
+    setBusy(false);
+  };
+  const newest = rows.find((r) => studios.some((st) => st.label === r.project));
+  const notice = !isOpen && !onIt && newest && newest.a.id !== shut;
+  const chatBtn = (x, label) => x.st.wt && html`<button type="button" class=${"btn sm studio-chat" + (x.reply ? " fresh" : "")} disabled=${x.face.kind === "off"} onClick=${() => chat(x.st)}>${label}${x.reply && html`<span class="studio-dot" title="new reply" aria-label="new reply"></span>`}</button>`;
+  const head = (title, x) => html`<div class="studio-bh"><b>${title}</b>
+    ${x && x.st.adopted && x.st.state === "running" && html`<${StudioMenu} key=${x.st.label} st=${x.st} source="header" toast=${toast} />`}
+    <button type="button" class="studio-x" aria-label="Close" title="Close (Esc)" onClick=${() => close(true)}>✕</button></div>`;
+  let body = null;
+  if (open && open.list) body = html`${head("Which Studio?", null)}
+    <div class="studio-list">${seen.map((x) => html`<button type="button" key=${x.st.label} class="btn studio-pick" data-studio-pick=${x.st.label} onClick=${() => show(x.st.label)}>
+      <span class="robot" aria-hidden="true" dangerouslySetInnerHTML=${{ __html: ROBOT.svg("studio", x.face.robot) }}></span>
+      <span class="studio-pn"><b>${x.st.label}</b><small>${x.face.say + news(x)}</small></span></button>`)}</div>`;
+  else if (cur && open.answer) body = html`${head("Here is your answer", cur)}
+    <div class="studio-ans"><p class="studio-q">You asked: ${open.answer.text}</p>
+      <div class="md" dangerouslySetInnerHTML=${{ __html: mdToHtml(open.answer.a.body, true, slugFor(open.label), ticketsFor(open.label)) }}></div></div>
+    <div class="studio-ql"><button type="button" class="studio-link" onClick=${questions}>${open.count > 1 ? open.count + " new answers — open Questions" : "Open on Questions"}</button></div>
+    <div class="studio-bf">${chatBtn(cur, "Discuss in chat")}<span class="sp"></span><button type="button" class="btn sm studio-new" onClick=${() => setOpen({ label: open.label })}>New question</button></div>`;
+  else if (cur && cur.face.kind === "down") body = html`${head("I stopped.", cur)}
+    <div class="studio-bf"><${StartStudio} key=${cur.st.label} project=${cur.st.label} st=${cur.st} source="header" text="Start me again" />${chatBtn(cur, "Open chat")}</div>`;
+  else if (cur && cur.face.kind !== "on") body = html`${head(cur.face.kind === "starting" ? (cur.st.restart ? "I am restarting…" : "I am starting…") : "I cannot take questions now", cur)}
+    <p class="studio-why">${cur.face.kind === "starting" ? "Ask me again once I am up." : studioOffWhy(cur.st)}</p>`;
+  else if (cur) body = html`${head("What do you want to know?", cur)}
+    <textarea ref=${input} class="studio-in" aria-label="Your question for the Studio" placeholder="Ask me something…" value=${text}
+      onInput=${(e) => { const v = e.target.value; setTexts((t) => ({ ...t, [cur.st.label]: v })); setErr(""); }}
+      onKeyDown=${(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } }}></textarea>
+    ${chatCount(text) > ASK_MAX && html`<div class="studio-err">${chatCount(text) - ASK_MAX} characters too long</div>`}
+    ${err && html`<div class="studio-err" role="alert">${err}</div>`}
+    <div class="studio-bf">${chatBtn(cur, "Open chat")}<span class="sp"></span><button type="button" class="btn sm pri studio-ask" disabled=${busy || !text.trim() || chatCount(text) > ASK_MAX} onClick=${send}>${busy ? "Asking…" : "Ask"}</button></div>`;
+  return html`<div class="studio-corner">
+    <button ref=${bot} type="button" class=${"studio-bot" + (lead.face.kind === "off" ? " off" : "") + (away ? " away" : "")} data-state=${lead.face.robot} aria-haspopup="dialog" aria-expanded=${isOpen ? "true" : "false"} aria-label=${name} title=${name}
+      onClick=${() => (isOpen ? close(false) : many ? setOpen({ list: true }) : show(lead.st.label))}>
+      <span class="robot" aria-hidden="true" data-role="studio" dangerouslySetInnerHTML=${{ __html: ROBOT.svg("studio", lead.face.robot) }}></span>
+      ${dot && html`<i class="studio-new-dot" aria-hidden="true"></i>`}</button>
+    ${onIt && !isOpen && html`<div class="studio-say" role="status"><span>I am on it</span></div>`}
+    ${notice && html`<div class="studio-say" role="status"><button type="button" class="studio-say-open" onClick=${() => show(newest.project)}>I have an answer for you</button><button type="button" class="studio-say-x" aria-label="Close" onClick=${() => { lstore.set("b:studio-answer-shut", newest.a.id); setShut(newest.a.id); }}>✕</button></div>`}
+    ${isOpen && body && html`<div ref=${bub} class=${"studio-bub" + (open.answer ? " answer" : "")} role="dialog" aria-label=${open.answer ? "The Studio's answer" : "Ask the Studio"} style=${kb ? { bottom: kb.bottom + "px", maxHeight: kb.maxHeight + "px" } : undefined}>${body}</div>`}
+  </div>`;
 }
 // Restart Studio's question: the conversation ends and a new one starts from the journal. A working Studio is restarted
 // when idle or now; an idle one has a plain Restart (now).
@@ -9430,7 +9610,7 @@ function App() {
   const [awayAt, setAwayAt] = useState("");       // the project whose "While you were away" list is open
   // The board's one chat ({project, topic, wt, label, qid?}): every "Chat with…" opens it through openChat, so it outlives
   // the card, unit view or squad row that opened it; opening another replaces it. `n` goes up on every open, so the
-  // panel's key always changes and it remounts on the new member. bumpSeen re-renders the header Studio button's dot.
+  // panel's key always changes and it remounts on the new member. bumpSeen re-renders the Studio robot's dot.
   const [chat, setChat] = useState(null), [, bumpSeen] = useState(0), chatN = useRef(0);
   // The windows the chat's Overview opened, by name: those lie over the chat and take the keys, any other stays under it.
   const [lifted, setLifted] = useState({});
@@ -9544,25 +9724,6 @@ function App() {
   const H = data.header || {}, AS = data.accounts_summary || { total: 0, free: 0, limited: [], near: [], level: "ok" };
   const M = data.machine;
   const MT = M && (M.worst || M);   // the host the Machine tile and summary show: the worst one when there are side hosts
-  // Header Studio button(s) (chat-with-studio U1): one per `studio` entry of board.json, opening ChatPanel on topic _studio.
-  // The dot = a reply newer than this browser's seen mark (b:chat-seen:<project>/<wt>);
-  // a first visit with no mark takes reply_at as the mark, so only a later reply raises it. Settings is not rendered host-wide,
-  // so there the buttons end the header.
-  const studioBtns = (data.studio || []).map((st) => {
-    const k = chatSeenKey(st.label, st.wt);
-    let seen = lstore.get(k, null);
-    if (seen == null && st.reply_at != null) { lstore.set(k, st.reply_at); seen = st.reply_at; }
-    const dot = st.reply_at != null && seen != null && st.reply_at > seen;
-    const name = data.project ? "Studio" : "Studio · " + st.label;
-    if (st.state === "down" || st.state === "starting") return html`<${StartStudio} key=${"studio-" + st.label} project=${st.label} st=${st} source="header" cls="studio-btn" named=${!data.project} toast=${setToast} />`;
-    const why = st.state === "no-folder" ? "This project's Studio is not running and its worktree is gone: run ds up " + st.label + " on the host" : st.state === "unclear" ? "Several terminals could be this project's Studio: close the extra one" : STUDIO_NOT_ADOPTED;
-    // Studio menu U2: a running Studio's button has the ▾ menu joined to it, and a restart waiting for idle as a tag.
-    const menu = st.adopted && st.state === "running", R = st.restart, chat = () => openChat({ project: st.label, topic: "_studio", wt: st.wt, label: "Studio" });
-    const tag = R ? (R.waiting ? "restart waiting" : "restarting") : null;
-    return html`<${React.Fragment} key=${"studio-" + st.label}><button class=${"btn sm studio-btn" + (data.project ? " ico" : "") + (menu ? " studio-split" : "")} aria-label=${name + (dot ? ", new reply" : "") + (st.working ? ", working" : "") + (tag ? ", " + tag : "")} disabled=${!st.adopted}
-      title=${st.adopted ? "Chat with this project's Studio" + (R ? (R.waiting ? " — a restart waits for it to be idle" : " — it is restarting") : "") : why}
-      onClick=${chat}>${icon("chat")}${data.project ? html`<span class="hlbl"> Studio</span>` : " " + name}${dot && html`<span class="studio-dot" title="new reply" aria-label="new reply"></span>`}${st.working && html`<span class="mut studio-work"> working</span>`}${tag && html`<span class="mut studio-wait"> ${tag}</span>`}</button>${menu && html`<${StudioMenu} st=${st} source="header" toast=${setToast} onChat=${chat} />`}</${React.Fragment}>`;
-  });
   const openMachine = () => { setMachOpen(true); lstore.set("b:machine", true); if (M.worst) pickMachine(MT.host); scrollSoon("machine"); };
   const DD = doctorDot(data.doctor);
   // The title reads "dev-studio / <project>"; a phone hides that crumb and starts the meta line with "dev-studio" instead.
@@ -9592,7 +9753,6 @@ function App() {
       <span class="sp"></span>
       ${data.afk && html`<button class=${"btn sm afk-btn ico" + (data.afk.on ? " on" : "")} aria-label=${data.afk.on ? "AFK is on" + (data.afk.until == null ? "" : " until " + afkWhen(data.afk.until)) : "AFK"} aria-pressed=${data.afk.on ? "true" : "false"}
         title=${data.afk.on ? "You are AFK: change the end time or the note, or come back" : "Say you are away"} disabled=${afkSaving} onClick=${() => setAfkOpen(true)}>${afkSaving ? "Saving…" : html`${icon("away")}<span class="hlbl"> AFK${data.afk.on && data.afk.until != null ? " until " + afkWhen(data.afk.until) : ""}</span>`}</button>`}
-      ${studioBtns}
       ${(() => { const F = data.feedback || {}; return html`<button class=${"btn sm fb-btn ico" + (F.on ? "" : " off")} aria-label=${"Feedback" + (!F.on ? " off" : F.review > 0 ? ", " + F.review + " drafts to review" : "")} title=${F.on ? "Review the drafted GitHub issues for dev-studio (" + F.repo + ")" : "Feedback is off: turn it on in Settings → Feedback; the notes are still kept"}
         onClick=${() => setFeedbackOpen(true)}><span class="hlbl">Feedback</span>${F.on ? (F.review > 0 ? html`<span class="msg-badge" title=${F.review + " drafts to review"}>${F.review}</span>` : "") : " off"}</button>`; })()}
       ${data.terminal && !onServer() && html`<a class="btn sm term-btn ico" href="terminal" aria-label="Terminal" title="A shell on this machine, in this browser (web_terminal)">${icon("terminal")}<span class="hlbl"> Terminal</span></a>`}
@@ -9771,6 +9931,7 @@ function App() {
           : html`<div class="md" dangerouslySetInnerHTML=${{ __html: mdToHtml(plan.markdown, true, slugFor(plan.project || (plan.card && (plan.card.project || plan.card.label))), ticketsFor(plan.project || (plan.card && (plan.card.project || plan.card.label)))) }}></div>`}
         ${planCard && windowActions(planCard, data).length > 0 && html`<div class="qfoot" data-ev="plan-foot"><span class="sp"></span>${windowActions(planCard, data).map((a) => html`<button key=${a.key} class=${a.cls.replace(" sm", "") + (a.key === "mark-read" ? " pri" : "")} data-ev=${a.key} onClick=${() => runCardAction(planCard, a)}>${a.label}</button>`)}</div>`}</div></div>`}
     ${proposed && html`<${StartSquad} key=${proposed.project + "/" + proposed.proposal.topic + "/" + proposed.proposal.id} project=${proposed.project} projects=${data.projects} initial=${proposed} lift=${startLifted} toast=${setToast} onClose=${() => setProposed(null)} />`}
+    <${StudioCorner} studios=${data.studio || []} project=${data.project} newAnswers=${newAnswers} toast=${setToast} openChat=${openChat} onQuestions=${setQuestions} />
     ${toastMsg && html`<div class="toast">${toastMsg}</div>`}
   </div>`;
 }
