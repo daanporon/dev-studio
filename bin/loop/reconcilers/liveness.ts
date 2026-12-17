@@ -109,7 +109,7 @@ import { dialogOpen } from "../squad/member-ready.ts";
 import { RESTART_STUDIO, STUDIO_CARD_TITLE, STUDIO_FINE, studioBackend, studioView } from "../squad/studio.ts";
 import { memo } from "../capacity/walk-memo.ts";
 import { walkReality } from "../core/reality.ts";
-import { lastStart, lastStopSent } from "../squad/member-state.ts";
+import { lastStart, stopCalledSince } from "../squad/member-state.ts";
 import { onContract, wtHost } from "../squad/backend.ts";
 import { hostUnreachable } from "../squad/host-reach.ts";
 import { finishOf } from "../squad/finish-read.ts";
@@ -721,13 +721,14 @@ class Pass {
       .get(this.project, wt) as Row | null;
     // The crash window reads the observed process start (U149) when a walk has read one, else
     // the member's recorded start (started, else since). Off Orca it is the loop's own start (placed_at): that is
-    // the start the decider repeats, and neither started nor since moves with it.
-    const proc = this.store.db.query("SELECT started_at FROM observed_workers WHERE project = ? AND wt = ? AND gone_at IS NULL").get(this.project, wt) as { started_at: number | null } | null;
+    // the start the decider repeats, and neither started nor since moves with it. An agent started by hand
+    // since then counts from its own process start, so one that keeps running ends the streak.
+    const proc = this.store.db.query("SELECT started_at, walk FROM observed_workers WHERE project = ? AND wt = ? AND gone_at IS NULL").get(this.project, wt) as { started_at: number | null; walk: string | null } | null;
     const contract = !!m && onContract(this.store, this.project, squad, m.host);
     // With no Studio to restart it, a squad on Orca takes the generic break path. Off Orca the decider still starts
     // the member again, so its crashes count all the same.
     if (above === "_operator" && !contract) return false;
-    const start = contract ? lastStart(m!) : proc?.started_at ?? ((m?.started || m?.since) ? Math.floor(Date.parse(String(m!.started || m!.since)) / 1000) : NaN);
+    const start = contract ? Math.max(lastStart(m!), proc?.walk === "running" ? Number(proc.started_at ?? 0) : 0) : proc?.started_at ?? ((m?.started || m?.since) ? Math.floor(Date.parse(String(m!.started || m!.since)) / 1000) : NaN);
     if (!m || !Number.isFinite(start) || !start) return false;
     // U153: the loop's own restart stop is no crash: a restart wish newer than this start stands
     // the rule down only inside the crash window, so a satisfied wish never silences later crashes.
@@ -748,8 +749,9 @@ class Pass {
     // Off Orca the decider starts a member again on the tick that proves it gone, inside the spawn grace too, so the
     // crash counts on that same proof (a stop the loop sent since the start is none); else it would restart for ever.
     // A missing worker row alone is no proof there: the new terminal may still be opening.
-    const exited = ((w ? this.agents(wt) === 0 : !contract) && !this.inGrace(wt))
-      || (contract && walkReality(this.store, m, this.now) === "none" && lastStopSent(this.store, m) <= start);
+    const exited = !(contract && stopCalledSince(this.store, m, start))
+      && (((w ? this.agents(wt) === 0 : !contract) && !this.inGrace(wt))
+        || (contract && walkReality(this.store, m, this.now) === "none"));
     const cause = above !== "_operator" && w && dispatchVerdict(this.store, this.project, squad, wt, this.now) === "settled"
       && w.dispatch_at != null && Number(w.dispatch_at) >= start ? "settled"
       : exited ? "exited" : null;

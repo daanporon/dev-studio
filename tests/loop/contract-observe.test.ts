@@ -11,7 +11,7 @@ import type { ContractSeat } from "../../bin/loop/drivers/types.ts";
 import { wake, type Wake } from "../../bin/loop/pause/wake.ts";
 import { git } from "../../bin/loop/io/worktrees.ts";
 import type { Row } from "../../bin/loop/core/store.ts";
-import type { Reconciler } from "../../bin/loop/core/plugins.ts";
+import type { Action, Reconciler } from "../../bin/loop/core/plugins.ts";
 import { crashCapped } from "../../bin/loop/squad/member-state.ts";
 import { cleanRigs, add, creates, finish, lead, live, LONG, member, members, pathOf, rig, sends, SQ, startLead, startMember, started, T, term, unit, worker, type Rig } from "./contract-rig.ts";
 
@@ -498,12 +498,37 @@ describe("an agent that stops again right after a restart, before a walk read it
   }, LONG);
 
   test("an agent the loop stopped itself is no crash", async () => {
+    const asked: Action[] = [];
+    const r = await rig({}, { extra: [{ name: "stopper", scope: "host", run: () => asked.splice(0) }] });
+    const l = await startLead(r);
+    for (let k = 1; k <= 3; k++) {
+      asked.push({ project: "fx", squad: "ontmux", member: String(l.wt), subject: `member:${l.id}`, kind: "member",
+        episode: `stop:rss:${k}`, payload: { id: Number(l.id), stop: true, why: "rss" } });
+      await until(r, l, k + 1);
+      await r.tick(4, k === 1 ? 5 : 90);          // the next stop: inside the spawn grace, then past it
+      expect(real(r, l)).toBe("running");
+    }
+    expect(r.s.get("episodes", { project: "fx", subject: "ontmux.lead", kind: "crash" })?.count ?? 0).toBe(0);
+  }, LONG);
+
+  test("a Lead given up on and started again by hand is no longer given up on once it keeps running", async () => {
     const r = await rig();
     const l = await startLead(r);
-    r.s.event("member_stopped", { project: "fx", squad: "ontmux", member: String(l.wt), payload: { id: l.id, why: "rss", sent_at: r.now() } });
-    crash(r, l);
-    await until(r, l, 2);
-    expect(r.s.get("episodes", { project: "fx", subject: "ontmux.lead", kind: "crash" })).toBeNull();
+    const capped = () => crashCapped(r.s, member(r.s, Number(l.id)));
+    // The agent exits and its terminal stays open on a shell.
+    for (let i = 0; i < 60 && !capped(); i++) { for (const t of live(r.fake, pathOf(l))) r.killed.add(t.t.id); await r.tick(1, 30); }
+    expect(capped()).toBe(true);
+    const t = live(r.fake, pathOf(l))[0]!;
+    r.killed.delete(t.t.id);
+    t.t.created_at = r.now();
+    await r.tick(3, 30);
+    expect(real(r, l)).toBe("running");
+    expect(capped()).toBe(true);                  // not before it has run past the crash window
+    await r.tick(25, 30);
+    expect(capped()).toBe(false);
+    const n = creates(r.fake, pathOf(l)).length;
+    r.killed.add(t.t.id);
+    await until(r, l, n + 1, 20);
   }, LONG);
 
   test("the Agent presence unknown card closes once the loop can tell again", async () => {
