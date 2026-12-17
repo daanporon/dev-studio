@@ -780,7 +780,7 @@ eq "U1: the FLOW line has flow.counts' numbers" "$(grep '^FLOW ' "$TMP/flow.txt"
 
 
 # U7: Needs-you holds the cards only the operator can clear: the morning brief (Read) and a finished squad (Show squad, Close squad, Dismiss).
-eq "U7 page: brief and finished rows are non-blocking qnote rows" "$(grep -cF 'class="qnote" onClick=' "$ROOT/web/board.html")" "1"
+eq "U7 page: brief and finished rows are non-blocking qnote rows" "$(grep -cF 'class="qnote" role=' "$ROOT/web/board.html")" "1"
 eq "U7 page: Read opens Briefs and answers Mark read" "$(grep -cF 'k === "read" ? "Mark read" : a.answer' "$ROOT/web/board.html")" "1"
 eq "U7 page: Read keeps the b:briefs store open" "$(grep -cF 'lstore.set("b:briefs", true)' "$ROOT/web/board.html")" "1"
 eq "U7 page: a Studio card has its act button and Dismiss" "$(grep -cF 'if (n.act) out.push({ key: "act", label: n.act.label' "$ROOT/web/board.html")$(grep -cF 'out.push({ key: "dismiss", label: "Dismiss"' "$ROOT/web/board.html")" "31"

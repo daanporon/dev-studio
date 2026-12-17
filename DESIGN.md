@@ -254,6 +254,7 @@ it is a normal input. See the Scope Warning Rule.
   chat and in Settings.
 - **Do** draw an interface icon with `icon()` from `ICONS`; never type an emoji for one.
 - **Do** style every select and input; a browser-default control does not belong on Night.
+- **Do** make a row that opens something on a click reachable with Tab and operable with Enter and Space (`rowKey` in `web/board.html`); a key pressed on a control inside the row stays with that control.
 - **Do** use made-up names in fixtures and screenshots (the repo is public).
 
 ### Don't:

@@ -245,7 +245,9 @@ const openNoTurn: Open = async (p) => {
 // and no message box is under it.
 const openTeam: Open = async (p, base) => {
   await p.route("**/api/chat?*", async (r: any) => {
-    const res = await r.fetch(), j = await res.json(), crew = j.crew || [];
+    const res = await r.fetch().catch(() => null), j = res && await res.json().catch(() => null);
+    if (!j) return;
+    const crew = j.crew || [];
     while (crew.length < 2) crew.push({ wt: "wt-made-up-" + crew.length, label: "thinker", role: "thinker", unread: 0, reply_due: 0, reply_at: null });
     await r.fulfill({ response: res, json: { ...j, crew } });
   });

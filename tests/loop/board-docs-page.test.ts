@@ -6,7 +6,7 @@ const page = readFileSync(join(import.meta.dir, "../../web/board.html"), "utf8")
 const cut = (name: string) => { const i = page.indexOf(`function ${name}(`); return page.slice(i, page.indexOf("\n}\n", i) + 2); };
 const arrow = (name: string) => `const ${name} = ${page.match(new RegExp(`const ${name} = ([^\\n]+);`))![1]};`;
 const html = (strings: TemplateStringsArray, ...values: any[]) => ({ str: strings.join("\u0000"), values });
-const Docs = new Function("useState", "html", "RevokePlan", `const ICONS = {}; ${arrow("icon")} ${arrow("docAge")} ${arrow("docWhen")} ${cut("Docs")} return Docs;`)(() => [{}, () => {}], html, () => null);
+const Docs = new Function("useState", "html", "RevokePlan", `const ICONS = {}; ${cut("rowKey")} ${arrow("icon")} ${arrow("docAge")} ${arrow("docWhen")} ${cut("Docs")} return Docs;`)(() => [{}, () => {}], html, () => null);
 
 // Every template node under a view, depth first.
 const nodes = (v: any): any[] => Array.isArray(v) ? v.flatMap(nodes) : v && typeof v === "object" && "str" in v ? [v, ...v.values.flatMap(nodes)] : [];
@@ -19,7 +19,7 @@ test("done squad: Debrief group before Plans, and the debrief row opens the plan
   const view = render({ topic: "t", debrief: "# done", plans }, true, (p) => opened.push(p));
   expect(groups(view)).toEqual(["debrief", "plans"]);
   const row = nodes(view).find((n) => n.str.includes(" debrief</div>"));
-  row.values.find((v: any) => typeof v === "function")();
+  row.values.filter((v: any) => typeof v === "function").pop()();
   expect(opened).toEqual([{ name: "t — debrief", markdown: "# done" }]);
 });
 test("done squad with nothing else still shows the box with 'no debrief'", () => {

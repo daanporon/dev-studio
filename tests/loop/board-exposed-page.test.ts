@@ -10,7 +10,7 @@ const a = page.indexOf("// ---- Exposed (U3) ----"), b = page.indexOf("// ---- e
 const src = page.slice(a, b);
 const html = (strings: TemplateStringsArray, ...values: any[]) => ({ str: strings.join("\u0000"), values });
 const fmtAge = (m: number) => m + "m";
-const mk = (host: string): any => new Function("html", "fmtAge", "location", "React", `${src} return { exposedView, ExposedList, OpenCell, exposedMuted, memberLinks, memberLinkHref };`)(html, fmtAge, { hostname: host }, { useState: (v: any) => [v, () => {}] });
+const mk = (host: string): any => new Function("html", "fmtAge", "location", "React", `${page.slice(page.indexOf("function rowKey("), page.indexOf("\n}\n", page.indexOf("function rowKey(")) + 2)} ${src} return { exposedView, ExposedList, OpenCell, exposedMuted, memberLinks, memberLinkHref };`)(html, fmtAge, { hostname: host }, { useState: (v: any) => [v, () => {}] });
 const text = (v: any): string => Array.isArray(v) ? v.map(text).join("") : v && typeof v === "object" && "str" in v
   ? v.str.split("\u0000").map((s: string, i: number) => s + (i < v.values.length ? text(v.values[i]) : "")).join("") : typeof v === "string" || typeof v === "number" ? String(v) : "";
 const nodes = (v: any): any[] => Array.isArray(v) ? v.flatMap(nodes) : v && typeof v === "object" && "str" in v ? [v, ...v.values.flatMap(nodes)] : [];
@@ -84,7 +84,7 @@ test("the Open cell: count, muted extras, extras alone, empty", () => {
   expect(cell({ open: 1, down: 1 })).toMatch(/1.*· 1 down/);
   expect(cell({ open: 1, down: 1 })).not.toContain("not exposed");
   const only = cell({ open: 0, down: 1 });
-  expect(only).toContain("· 1 down"); expect(only).not.toContain("0");
+  expect(only).toContain("· 1 down"); expect(only).not.toMatch(/<b>0/);
   expect(cell({ open: 0, down: 0 }).replace(/<[^>]*>/g, "").trim()).toBe("");
   expect(cell({ open: 2, down: 0 })).toContain("2");
 });

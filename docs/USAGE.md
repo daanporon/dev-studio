@@ -877,7 +877,8 @@ each unit's live status and PR chip); with the light lane on (`max_light_builder
 drawn with Mermaid — an add-on that needs internet to render; offline it degrades to the
 graph's text, the work-units list is unaffected). Archived squads are in the **Archived**
 section at the bottom of the board, under the Event log, closed until you open it, so a
-finished squad's units/PRs/plan stay viewable without cluttering the live board.
+finished squad's units/PRs/plan stay viewable without cluttering the live board. The browser
+remembers whether you left **Archived** and the **Event log** open.
 
 A unit with links (`links` on the unit doc, from its plan) shows the first one as a chip beside its name in the **work units**
 list, with `+N` when there are more (the badge's tooltip names them). The chip opens that page in a new tab; a click anywhere
@@ -1922,7 +1923,7 @@ Builders — tracked in the state file, so a sibling topic with a shared name pr
 never touched) and **archives** its state + plans to
 `state/<project>/archive/`. So the squad leaves the *live* board but stays viewable in
 the **Archived** section at the bottom of the board, under the Event log, closed until you
-open it (its units, PRs and plan are still there). The squad closed last is at the top, also on
+open it and then as you left it (its units, PRs and plan are still there). The squad closed last is at the top, also on
 a board that shows several projects.
 Removing a worktree stops its worker. Branches and PRs are kept, and a worktree that is
 dirty or unpushed is recorded as a leftover at first. `--force`, `--keep-state` and `--purge` are
