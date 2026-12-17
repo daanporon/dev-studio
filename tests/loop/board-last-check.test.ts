@@ -137,20 +137,47 @@ test("an older brief opens from the keyboard", async () => {
   } finally { t.close(); }
 });
 
+const proposalNeed = (over: any) => ({ label: "fixture", squad: "alpha", kind: "approval", id: null, proposal_id: "c1", title: "Start squad made-up?", titled: true, text: "Proposed squad: made-up", choices: [], options: [], command: over.command,
+  proposal: { id: "c1", proposal_id: "c1", topic: "made-up", framing: "Made up.", from: "thinker", type: "feature", start: null, ...over } });
 for (const [what, need] of [
   ["a held row", { id: "h1", label: "fixture", squad: "alpha", kind: "held", title: "2 held while you were away" }],
   ["a Studio question's row", { id: "s1", label: "fixture", squad: "_studio", kind: "question", title: "Which colour?", text: "Which colour?", choices: [], options: [] }],
-] as const) {
-  test(`${what} in Needs you opens from the keyboard`, async () => {
+  ["a proposal's row", proposalNeed({ repo_ok: true })],
+  ["the row of a proposal that is starting", proposalNeed({ repo_ok: true, starting: true })],
+  ["the row of another repo's proposal", proposalNeed({ repo_ok: false, command: "approve-fix.sh fixture alpha c1" })],
+] as const) for (const k of ["Enter", " "]) {
+  test(`${what} in Needs you opens from the keyboard with ${k === " " ? "Space" : k}`, async () => {
     const t = await open(board({}, { needs_you: [need] }));
     try {
       const row = await until(() => t.q('.qnote[role="button"][tabindex="0"]'));
       const before = t.qa(".modal, .overlay, [role=dialog]").length;
-      t.key(row, "Enter");
+      t.key(row, k);
       await until(() => t.qa(".modal, .overlay, [role=dialog]").length > before);
     } finally { t.close(); }
   });
 }
+test("a key on a button inside a proposal's row does not open the row", async () => {
+  const t = await open(board({}, { needs_you: [proposalNeed({ repo_ok: true })] }));
+  try {
+    const btn = await until(() => t.q(".qnote button"));
+    const before = t.qa(".modal, .overlay, [role=dialog]").length;
+    t.key(btn, "Enter");
+    await new Promise((r) => setTimeout(r, 100));
+    expect(t.qa(".modal, .overlay, [role=dialog]").length).toBe(before);
+  } finally { t.close(); }
+});
+test("the testing squad chip does not show a pointer cursor", async () => {
+  const t = await open(board({ type: "testing" }));
+  try {
+    await t.openSquad();
+    await until(() => t.qa('.dbar .chip[title="A testing squad"]').length === 1);
+    // The mounted page has no stylesheet: put the page's own chip rules in, and let the cascade decide.
+    const css = readFileSync(join(ROOT, "web/board.html"), "utf8").split("\n").filter((l) => /^(\.chip|\.dbar (span)?\.chip)\{/.test(l)).join("\n");
+    const style = t.w.document.createElement("style");
+    style.textContent = css; t.w.document.head.appendChild(style);
+    expect(t.w.getComputedStyle(t.q('.dbar .chip[title="A testing squad"]')).cursor).toBe("default");
+  } finally { t.close(); }
+});
 
 test("a picked tab of a blocking question reads at 4.5:1 or more", () => {
   const page = readFileSync(join(ROOT, "web/board.html"), "utf8");
