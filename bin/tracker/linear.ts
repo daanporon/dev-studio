@@ -10,7 +10,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { AssignedTicket, ReadArgs, ReadResult, TicketEvent, TicketSource, Who } from "./source.ts";
+import type { AssignedTicket, ReadArgs, ReadResult, StatesRead, TicketEvent, TicketFact, TicketService, TicketSource, TicketState, Who } from "./source.ts";
 import type { Tracker, TrackerResult } from "./tracker.ts";
 
 const API = "https://api.linear.app/graphql";
@@ -61,7 +61,35 @@ export type WatchedIssue = AssignedTicket;
  *  largest query complexity Linear reported for one page (its x-complexity header), when it did. */
 export type AssignedRead = { ok: true; viewer: { id: string; name: string }; issues: WatchedIssue[]; pages: number; complexity: number | null }
   | { ok: false; error: string };
-export type LinearTracker = Tracker & TicketSource & { assigned(teams: string[]): Promise<AssignedRead> };
+export type LinearTracker = Tracker & TicketSource & { assigned(teams: string[]): Promise<AssignedRead>; states(ids: string[]): Promise<StatesRead> };
+
+/** Linear as a service a unit's ticket wait reads (source.ts TicketService). */
+export function linearTickets(opts: LinearOpts = {}): TicketService {
+  return {
+    idFromUrl: (url) => {
+      let u: URL;
+      try { u = new URL(url); } catch { return null; }
+      if (u.protocol !== "https:" || u.hostname !== "linear.app") return null;
+      return /^\/[^/]+\/issue\/([A-Za-z][A-Za-z0-9_]*-[0-9]+)(?:\/|$)/.exec(u.pathname)?.[1]?.toUpperCase() ?? null;
+    },
+    keyProblem: () => { try { readKey(opts.keyFile ?? keyFile()); return null; } catch (e) { return (e as Error).message; } },
+    states: (ids) => linear(opts).states(ids),
+  };
+}
+
+// A ticket's state for a unit that waits on it. Linear's workflow state types: completed is done, canceled and
+// duplicate will not be done, and every other one (triage, backlog, unstarted, started) is still open.
+const STATE_FIELDS = "url state { type }";
+type StateNode = { url: string | null; state: { type: string } | null } | null;
+const statesBatch = (n: number) =>
+  `query(${Array.from({ length: n }, (_, i) => `$i${i}: String!`).join(", ")}) { ${Array.from({ length: n }, (_, i) => `t${i}: issue(id: $i${i}) { ${STATE_FIELDS} }`).join(" ")} }`;
+const STATE_ONE = `query($id: String!) { issue(id: $id) { ${STATE_FIELDS} } }`;
+function fact(t: StateNode): TicketFact {
+  if (!t) return { state: "missing", url: null };
+  if (!t.state?.type) throw new Error("Linear answered a ticket without its state");
+  const state: TicketState = t.state.type === "completed" ? "completed" : ["canceled", "duplicate"].includes(t.state.type) ? "cancelled" : "open";
+  return { state, url: t.url ?? null };
+}
 
 // The event reads. Comments: the asked tickets in aliased batches of 20, each ticket's comments after the cursor
 // 50 a page (a ticket with more is read on alone, page by page). Mentions: the viewer's issueMention and
@@ -177,7 +205,31 @@ export function linear(opts: LinearOpts = {}): LinearTracker {
         return { ok: true, ...await readAll(args), calls, complexity };
       } catch (e) { return { ok: false, error: (e as Error).message.slice(0, 300) }; }
     },
+    states: async (ids) => {
+      try {
+        const tickets: Record<string, TicketFact> = {};
+        for (let i = 0; i < ids.length; i += BATCH) Object.assign(tickets, await stateBatch(ids.slice(i, i + BATCH)));
+        return { ok: true, tickets };
+      } catch (e) { return { ok: false, error: (e as Error).message.slice(0, 300) }; }
+    },
   };
+
+  // One batch of tickets' states. As in commentBatch, a batch Linear refuses is read again one ticket at a time; a
+  // ticket it answers as not found or not accessible is missing, and any other failure fails the read.
+  async function stateBatch(ids: string[]): Promise<Record<string, TicketFact>> {
+    const out: Record<string, TicketFact> = {};
+    try {
+      const data = await gql<Record<string, StateNode>>(statesBatch(ids.length), Object.fromEntries(ids.map((id, i) => [`i${i}`, id])));
+      ids.forEach((id, i) => { out[id] = fact(data[`t${i}`] ?? null); });
+    } catch (e) {
+      if (!(e instanceof LinearError)) throw e;
+      for (const id of ids) {
+        try { out[id] = fact((await gql<{ issue: StateNode }>(STATE_ONE, { id })).issue); }
+        catch (one) { if (!notFound(one)) throw one; out[id] = fact(null); }
+      }
+    }
+    return out;
+  }
 
   // The open tickets assigned to the viewer in `teams`, every page to the end.
   async function assignedHalf(teams: string[]): Promise<{ viewer: { id: string; name: string }; issues: WatchedIssue[]; pages: number }> {

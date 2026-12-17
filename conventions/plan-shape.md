@@ -110,13 +110,15 @@ hold on the next `register-plan`; adding HELD later does not re-hold:
   **Re-tagging open units:** edit the unit's plan line, then ask the Lead to re-run `register-plan` (the lane lands
   as `updated`; a dispatched unit counts the new lane from the next slot check). Retagging a dispatched unit helps only while its
   CPU-hours (`ds lanes`, the board's CPU-h column) are under `light_lane_cpu_h`; past it the unit counts as normal anyway.
-- **`ext-deps:`** (optional, U46) names another squad's unit **in the same project**, or a GitHub PR:
-  `— ext-deps: other-squad/u7-slug[, acme/app#12]`; the PR's URL (`https://github.com/acme/app/pull/12`)
-  works too. `register-plan` records each ref as the unit's
-  `ext_deps`, so no Lead adds it by hand; the unit waits until the peer unit is `done` or the PR is merged. A ref to a
-  squad, unit or PR that does not exist is reported by `register-plan` (stderr; a PR only once the loop has
-  looked it up), the rest of the plan still registers, and the loop raises one Studio card naming the unit, the
-  ref and the reason until it resolves or is dropped (`drop-ext-dep`). A PR closed without merging raises the same
+- **`ext-deps:`** (optional, U46) names another squad's unit **in the same project**, a GitHub PR, or a ticket:
+  `— ext-deps: other-squad/u7-slug[, acme/app#12, ABC-12]`; the PR's URL (`https://github.com/acme/app/pull/12`)
+  and the ticket's URL work too. A bare `ABC-12` is a ticket of the project's `tracker` (Linear when that is `none`),
+  and is stored as `linear:ABC-12`. `register-plan` records each ref as the unit's
+  `ext_deps`, so no Lead adds it by hand; the unit waits until the peer unit is `done`, the PR is merged or the ticket is
+  completed. A ref to a squad, unit, PR or ticket that does not exist is reported by `register-plan` (stderr; a PR or
+  ticket only once the loop has looked it up), as is a ticket this host has no key to read; the rest of the plan still
+  registers, and the loop raises one Studio card naming the unit, the ref and the reason until it resolves or is dropped
+  (`drop-ext-dep`). A PR closed without merging, a cancelled ticket and a ticket the loop cannot read raise the same
   card. A ref to another project's unit is not supported. Re-registering
   never removes an ext dep (use `drop-ext-dep`); `add-ext-dep` and `drop-ext-dep` keep working.
 - **`blocks:`** (optional, after the title like the others) names the started units that wait on

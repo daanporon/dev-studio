@@ -59,7 +59,8 @@ import { approvedPlans, readyLine } from "../loop/reconcilers/ready.ts";
 import { canonPath } from "../loop/squad/plan-approved.ts";
 import { unitWishes } from "../loop/squad/queued-builder.ts";
 import { holdOf } from "../loop/squad/running-hold.ts";
-import { extStatusDone, parseExtRef, prRefUrl, prState } from "../loop/squad/ext-ref.ts";
+import { extStatusDone, parseExtRef, prRefUrl, prState, TICKET_KIND, ticketInfo } from "../loop/squad/ext-ref.ts";
+import { defaultTicketService } from "../tracker/source.ts";
 import { now as clockNow, openReadOnly, pendingWishes, stateRoot, type Pending, type Row, type Store } from "../loop/core/store.ts";
 import { effective, memberKey, paused, projection } from "../loop/pause/pause.ts";
 import { crashCapped, lastStart, startInFlight } from "../loop/squad/member-state.ts";
@@ -622,7 +623,7 @@ function questionDoc(db: Db, label: string, x: any, units: any[] = []) {
     if (!doc) return none;
     if (!none.plan_approval) return { ...none, doc };
     const markdown = doc.markdown;
-    return { ...none, doc, ...planPlain(markdown), facts: planUnitFacts(markdown, (ref) => !extOpenOf(extDepList(db, label, { ext_deps: [ref] })).length), ...revisionOf(db, label, docPath(x), markdown, units) };
+    return { ...none, doc, ...planPlain(markdown), facts: planUnitFacts(markdown, (ref) => !extOpenOf(extDepList(db, label, { ext_deps: [ref] })).length, defaultTicketService(db.s, label)), ...revisionOf(db, label, docPath(x), markdown, units) };
   } catch { return none; }
 }
 
@@ -975,12 +976,16 @@ const nid = (s: unknown) => "n" + String(s).replace(/[^A-Za-z0-9]/g, "_");
 // ext_deps (loop/squad/ext-ref.ts): a GitHub PR with its state as the loop read it and its page, or another squad's
 // unit resolved against the sibling squads' rows, then the closed squads (documents rows of
 // archive/<squad>-*.json). Fail-closed: absent -> "missing".
-type ExtDep = { ref: string; status: string; url?: string };
+type ExtDep = { ref: string; status: string; url?: string; ticket?: true };
 function extDepList(db: Db, label: string, u: any): ExtDep[] {
   const raw = Array.isArray(u?.ext_deps) ? u.ext_deps : [];
   return raw.map(String).map((ref: string): ExtDep => {
     const x = parseExtRef(ref);
     if (x?.kind === "pr") return { ref, status: prState(db.one("SELECT state, detail FROM observed_prs WHERE project = ? AND ref = ?", label, x.ref)), url: prRefUrl(x.ref) };
+    if (x?.kind === "ticket") {
+      const t = ticketInfo(db.one("SELECT count, result FROM episodes WHERE project = '' AND subject = ? AND kind = ?", x.text, TICKET_KIND));
+      return { ref, status: t.state ?? "not read yet", ticket: true, ...(t.url?.startsWith("https://") ? { url: t.url } : {}) };
+    }
     const [sq, un] = ref.split("/");
     let status: string | null = null;
     if (sq && un) {
@@ -998,10 +1003,10 @@ function extDepList(db: Db, label: string, u: any): ExtDep[] {
   });
 }
 // The graph's colours know a unit's status: a merged PR is done, an open one runs, one that will not finish reads as cancelled.
-const extNodeState = (status: string) => (extStatusDone(status) ? "done" : status === "open" ? "dispatched" : ["closed", "missing"].includes(status) ? "cancelled" : status);
+const extNodeState = (status: string) => (extStatusDone(status) ? "done" : status === "open" ? "dispatched" : ["closed", "cancelled", "missing"].includes(status) ? "cancelled" : status);
 const extOpenOf = (deps: ExtDep[]) => deps.filter((d) => !extStatusDone(d.status));
-// What a waiting unit's Flow card names: a PR that is not simply open says how it stands.
-const extNote = (d: ExtDep) => (d.url && d.status !== "open" ? `${d.ref} (${d.status})` : d.ref);
+// What a waiting unit's Flow card names: a PR or ticket that is not simply open says how it stands.
+const extNote = (d: ExtDep) => ((d.url || d.ticket) && d.status !== "open" ? `${d.ref} (${d.status})` : d.ref);
 
 // The closed squads of a project: documents rows of archive/*.json, parsed (st null when it won't).
 const archivedDocs = (db: Db, label: string) => db.memo(`archived:${label}`, () => readArchivedDocs(db, label));

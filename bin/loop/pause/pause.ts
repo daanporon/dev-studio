@@ -1,5 +1,6 @@
 import { CANCEL_KINDS, stopping } from "../squad/cancel.ts";
 import { debriefHold } from "../squad/archive-debrief.ts";
+import { ticketRow } from "../squad/ext-ref.ts";
 // Shared activity overlay and guard. Public checkpoint/close/start controls live in the lifecycle fulfiller.
 import type { Action } from "../core/plugins.ts";
 import type { Row, Store } from "../core/store.ts";
@@ -14,6 +15,7 @@ export type Target = { project: string; squad?: string | null; role?: string | n
 // A `plan` prerequisite (hold-cancels-queue-undo-approval U2) is placed only by squad-state's revoke-plan:
 // unresolved while the plan is not in its squad's approved_plans, so approving it again releases the wait.
 export type Prerequisite = { kind: "unit"; project: string; squad: string; slug: string } | { kind: "pr"; project: string; ref: string }
+  | { kind: "ticket"; project: string; ref: string }
   | { kind: "plan"; project: string; squad: string; plan: string };
 export type PauseOptions = { source?: "manual" | "dependency"; prerequisites?: Prerequisite[]; by?: string };
 const keys = ["scope", "project", "squad", "role", "suffix"] as const;
@@ -110,6 +112,7 @@ export function pause(store: Store, t: PauseTarget, opts: PauseOptions, at: numb
       for (const p of opts.prerequisites) {
         const hit = p.kind === "unit" ? store.get("units", { project: p.project, squad: p.squad, slug: p.slug })
           : p.kind === "pr" ? store.get("observed_prs", { project: p.project, ref: p.ref })
+          : p.kind === "ticket" ? ticketRow(store, p.ref)
           : p.kind === "plan" ? store.get("squads", { project: p.project, topic: p.squad }) : null;
         if (!hit) throw new Error("pause: prerequisite is not tracked");
       }

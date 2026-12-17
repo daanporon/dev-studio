@@ -2,6 +2,7 @@
 // conventions/limits.conf; a project's overrides are its limits.conf rows in loop.db, changed through
 // bin/loop/settings/settings.ts (U256), which checks the key and value and rewrites state/<label>/settings.export.
 import { existsSync, readFileSync } from "node:fs";
+import { TRACKERS } from "../tracker/tracker.ts";
 import { join } from "node:path";
 import { ROOT, dsLabel, writeErr, writeOut } from "../lib/shared";
 import { confLines, limitEnvName, limitSrc, readFields } from "../lib/operator";
@@ -27,7 +28,7 @@ function allowedFor(key: string): string[] | null {
   if (key === "side_hosts" || key === "thinker_spend" || key === "unblock_first" || key === "debrief" || key === "thinker_threads") return ["on", "off"];
   if (key === "worktree_provider") return [...PROVIDER_SETTINGS];
   if (key === "base_update") return ["merge", "rebase"];
-  if (key === "tracker") return ["none", "linear"];
+  if (key === "tracker") return [...TRACKERS];
   return null;
 }
 
