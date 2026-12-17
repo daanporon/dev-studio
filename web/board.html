@@ -7662,7 +7662,7 @@ const ROBOT = (() => {
   const svg = (role, s) => {
     const k = s === "broken" ? `color-mix(in srgb, ${C[role]} 45%, #6b7280)` : C[role], big = role === "reviewer";
     // Paused is switched off: the shell goes grey and dim, and two upright lines on the dark screen take the face's place.
-    if (s === "pause") return `<svg viewBox="0 0 48 48" aria-hidden="true"><g style="filter:grayscale(1);opacity:.6">${hat[role](k, s)}${r(7, 14.5, 34, 28, 10, k)}${r(14.5, 42, 6.5, 4, 2, k)}${r(27, 42, 6.5, 4, 2, k)}</g>${r(10.5, 18.5, 27, 20, 8, K)}${r(17.6, 22.2, 4.6, 12.6, 1.6, "#969daa")}${r(25.8, 22.2, 4.6, 12.6, 1.6, "#969daa")}</svg>`;
+    if (s === "pause") return `<svg viewBox="0 0 48 48" aria-hidden="true"><g filter="grayscale(1)" opacity=".6">${hat[role](k, s)}${r(7, 14.5, 34, 28, 10, k)}${r(14.5, 42, 6.5, 4, 2, k)}${r(27, 42, 6.5, 4, 2, k)}</g>${r(10.5, 18.5, 27, 20, 8, K)}${r(17.6, 22.2, 4.6, 12.6, 1.6, "#969daa")}${r(25.8, 22.2, 4.6, 12.6, 1.6, "#969daa")}</svg>`;
     const body = hat[role](k, s) + r(7, 14.5, 34, 28, 10, k) + r(10.5, 18.5, 27, 20, 8, K) + look(s, 18, 30, 26, big) + mouth(s, k)
       + (big && s !== "broken" ? grp(s, "rb-glass", l("M36.3 26a6.3 6.3 0 1 1-12.6 0a6.3 6.3 0 1 1 12.6 0M34.6 30.6l4.6 5", "#ffe9a8", 2)) : "") + grp(s, "rb-fl", r(14.5, 42, 6.5, 4, 2, k)) + grp(s, "rb-fr", r(27, 42, 6.5, 4, 2, k));
     const g = s === "broken" ? `<g transform="rotate(-12 24 44)">${body}</g>`

@@ -106,7 +106,7 @@ test("idle sleeps: it breathes, has the z, and no open eyes", () => {
 
 for (const role of roles) test(`a paused ${role} is switched off: a grey shell, a dark screen with two upright lines, nothing else`, () => {
   const s = ROBOT.svg(role, "pause");
-  const grey = '<g style="filter:grayscale(1);opacity:.6">';
+  const grey = '<g filter="grayscale(1)" opacity=".6">';
   expect(count(s, grey)).toBe(1);
   // after the grey group: only the screen and the two lines, so no face, glass or badge
   const rest = s.slice(s.lastIndexOf("</g>") + 4);
