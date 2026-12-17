@@ -52,10 +52,18 @@ test("working moves, blinks and glances", () => {
 
 const own: Record<string, string[]> = {
   lead: ["rb-fl", "rb-fr", "rb-flag"], thinker: ["rb-bulb", "rb-rays"], builder: ["rb-helmet", "rb-ham", "rb-spark"],
-  reviewer: ["rb-glass", "rb-el", "rb-er"], tester: ["rb-flask", "rb-bub"], researcher: ["rb-body", "rb-look"], studio: ["rb-hat"],
+  reviewer: ["rb-glass", "rb-el", "rb-er"], tester: ["rb-flask", "rb-bub"], researcher: ["rb-body", "rb-look"],
 };
 const styles = page.slice(page.indexOf("<style"), page.indexOf("</style>"));
-for (const role of roles) test(`a working ${role} has its own class, and its parts are animated for that role only`, () => {
+test("a working Studio bobs whole, hat on, blinking and glancing", () => {
+  const s = ROBOT.svg("studio", "work");
+  for (const c of ["rb-bob", "rb-blink", "rb-look"]) expect(count(s, `"${c}"`)).toBe(1);
+  expect(s.indexOf('"rb-bob"') < s.indexOf("#a0643c")).toBe(true);
+  expect(count(s, "rb-hat") + count(s, "rb-body")).toBe(0);
+  expect(count(styles, ".rb-bob{animation:rb-bob 1.1s ease-in-out infinite;transform-origin:24px 44px}")).toBe(1);
+  expect(count(styles, "rb-w-studio") + count(styles, "rb-tip")).toBe(0);
+});
+for (const role of roles.filter((r) => r !== "studio")) test(`a working ${role} has its own class, and its parts are animated for that role only`, () => {
   const s = ROBOT.svg(role, "work");
   expect(count(s, `class="rb-w rb-w-${role}"`)).toBe(1);
   for (const part of own[role]) {
@@ -65,7 +73,7 @@ for (const role of roles) test(`a working ${role} has its own class, and its par
 });
 
 for (const state of ["awake", "idle", "need", "pause", "stuck", "broken"]) test(`no robot that is ${state} carries a part of the working animations`, () => {
-  const parts = ["rb-w", "rb-body", "rb-look", "rb-fl", "rb-fr", "rb-flag", "rb-bulb", "rb-rays", "rb-helmet", "rb-ham", "rb-spark", "rb-glass", "rb-el", "rb-er", "rb-flask", "rb-bub", "rb-hat", "#8b94a5", "#b9784a"];
+  const parts = ["rb-w", "rb-body", "rb-look", "rb-fl", "rb-fr", "rb-flag", "rb-bulb", "rb-rays", "rb-helmet", "rb-ham", "rb-spark", "rb-glass", "rb-el", "rb-er", "rb-flask", "rb-bub", "rb-bob", "#8b94a5", "#b9784a"];
   for (const role of roles) expect(parts.filter((x) => ROBOT.svg(role, state).includes(x))).toEqual([]);
 });
 
@@ -81,7 +89,7 @@ test("a working robot that is held still shows no rays, spark or bubbles, and th
 });
 
 test("the working animations move with transform and opacity only", () => {
-  const names = ["march", "foot", "flag", "hmm", "up", "bulb", "rays", "ham", "spark", "helmet", "glass", "scan", "el", "er", "flask", "bub", "lean", "far", "tip"];
+  const names = ["march", "foot", "flag", "hmm", "up", "bulb", "rays", "ham", "spark", "helmet", "glass", "scan", "el", "er", "flask", "bub", "lean", "far", "bob"];
   for (const n of names) {
     const frames = styles.match(new RegExp(`@keyframes rb-${n}\\{((?:[^{}]*\\{[^}]*\\})*)\\}`))![1];
     const props = [...frames.matchAll(/\{([^}]*)\}/g)].flatMap((b) => b[1].split(";").map((d) => d.split(":")[0]));
@@ -96,14 +104,23 @@ test("idle sleeps: it breathes, has the z, and no open eyes", () => {
   expect(count(s, "rb-blink")).toBe(0);
 });
 
-test("paused stands still, with flat eyes, a straight mouth and the grey two-bar mark, in the role's own colour", () => {
-  const s = ROBOT.svg("builder", "pause");
-  expect(count(s, "M15 26h6M27 26h6")).toBe(1);
-  expect(count(s, "M21.5 35h5")).toBe(1);
-  expect(count(s, "#aeb6c4")).toBe(1);
-  expect(count(s, 'width="2.3" height="6.8"')).toBe(2);
-  expect(count(s, "#e59a6c") > 0).toBe(true);
-  expect(count(s, "rb-") + count(s, "#f2b53d")).toBe(0);
+for (const role of roles) test(`a paused ${role} is switched off: a grey shell, a dark screen with two upright lines, nothing else`, () => {
+  const s = ROBOT.svg(role, "pause");
+  const grey = '<g style="filter:grayscale(1);opacity:.6">';
+  expect(count(s, grey)).toBe(1);
+  // after the grey group: only the screen and the two lines, so no face, glass or badge
+  const rest = s.slice(s.lastIndexOf("</g>") + 4);
+  const rect = (x: number, y: number, w: number, h: number, q: number, f: string) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${q}" fill="${f}"/>`;
+  expect(rest).toBe(rect(10.5, 18.5, 27, 20, 8, "#12151b") + rect(17.6, 22.2, 4.6, 12.6, 1.6, "#969daa") + rect(25.8, 22.2, 4.6, 12.6, 1.6, "#969daa") + "</svg>");
+  const shell = s.slice(s.indexOf(grey), s.lastIndexOf("</g>"));
+  expect(count(shell, '<rect x="7" y="14.5"')).toBe(1);
+  expect(count(shell, '<rect x="14.5" y="42"') + count(shell, '<rect x="27" y="42"')).toBe(2);
+  expect(count(s, "rb-") + count(s, "<ellipse") + count(s, "#aeb6c4") + count(s, "M34.6 30.6")).toBe(0);
+});
+test("the Studio's colour is cream, in the robot and in both message rules", () => {
+  expect(count(ROBOT.svg("studio", "awake"), "#f3e6c6") > 0).toBe(true);
+  for (const rule of [".chat-turn.mail[data-role=studio]{--rc:#f3e6c6}", ".chat-mq[data-role=studio]{--rc:#f3e6c6}"]) expect(count(styles, rule)).toBe(1);
+  expect(count(page.toLowerCase(), "#c3cbd8")).toBe(0);
 });
 
 test("a message on its way does not wake a paused member's robot", () => {
