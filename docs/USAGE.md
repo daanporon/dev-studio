@@ -1360,7 +1360,8 @@ selection is cut to fit, and a full box takes none.
 shows a tab per member under its title in the Crew box's order: `lead`, `thinker` and `tester` by role, a
 Builder by its unit's number and the first words of its title (`U1 carry on`), with the member's full name in the
 tooltip. A tab starts with the member's robot (each role its own colour and hat), which shows the Crew box's state: it moves
-while the agent works, sleeps when idle, has an amber mark when held or paused, a red mark when stuck, and X eyes when the agent
+while the agent works, sleeps when idle, has an amber mark when held, a grey pause mark when paused or resuming (while
+pausing it keeps working until the agent stops), a red mark when stuck, and X eyes when the agent
 stopped unexpectedly (the tooltip says it in words). The tab has a `?` when the member asks you
 something and a blue dot at its end when it wrote a reply you have not seen in this browser;
 one click shows that member's chat without closing the panel; a phone shows the same tab row. What you
@@ -1373,9 +1374,10 @@ scroll (the text fades out above it). It stands
 for its state (a bit smaller on a phone): working with **Working…** beside it, awake with **Reading your message…** from the
 moment your message is being typed to the member until its turn shows (its tab's robot wakes with it; a queued or failed
 message wakes nobody), asleep when the member is idle (no words), looking up at its amber mark with the reason when it waits
-for you or is held, and crossed out with the reason when it is stuck or stopped unexpectedly. It hops once when the member's
+for you or is held, with flat eyes and **Paused** plus the reason in grey when it is paused (a message to it does not wake
+it), and crossed out with the reason when it is stuck or stopped unexpectedly. It hops once when the member's
 turn ends. A chat with no messages shows the same robot larger, above the empty text. Messages have no robot, and it stands
-still with reduced motion. While you read back, a **↓** at the right end of the robot's line jumps to the newest message
+still with reduced motion. While you read back, a **↓** as big as the send button, right above it, jumps to the newest message
 (a chat with no such line keeps it over the chat's bottom right). A message that went through raises no "done" notice: its own line says where it is.
 
 When the member's agent is gone and should not be, the same line says what the loop does about it:

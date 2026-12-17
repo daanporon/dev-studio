@@ -30,7 +30,7 @@ test("red: usage limit, a stuck Lead and a gone member name their reason", () =>
 
 test("amber: switching accounts, pause, restart pending, settled, duplicate sessions, unplaced", () => {
   expect(crewDot(squad, { ...member, limited: { line: "x", switching: true } })).toEqual({ cls: "warnd", why: "usage limit: moving to another account" });
-  expect(crewDot(squad, { ...member, pause: { state: "paused", reason: "operator" } })).toEqual({ cls: "warnd", why: "Paused: operator" });
+  expect(crewDot(squad, { ...member, pause: { state: "paused", reason: "operator" } })).toEqual({ cls: "warnd", why: "Paused: operator", pause: "paused" });
   expect(crewDot(squad, { ...member, stop_checkpoint: { why: "restart" } }).why).toBe("restart pending: restart asked for");
   expect(crewDot(squad, { ...member, state: "⚠ settled" }).why).toBe("dispatch settled: waiting on the Lead");
   expect(crewDot(squad, { ...member, terminals: 2 }).why).toBe("2 live sessions in one worktree");
