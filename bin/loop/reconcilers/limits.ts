@@ -63,7 +63,7 @@ import { heldNotice, holdLogin, isLoginKey, loginHold, LOGIN_HOLD_S, loginTold, 
 import { creditsCards } from "../capacity/credits-card.ts";
 import { loginCards } from "../capacity/login-card.ts";
 import { accountDisabled } from "../capacity/accounts.ts";
-import { liftAccount } from "../capacity/account-lift.ts";
+import { type Lifted, liftAccount } from "../capacity/account-lift.ts";
 
 export type Place = { plan?: string | null; agent: string; model: string; effort: string; account: string; fallback: boolean; rung?: number; reason?: string; why?: string };
 export type Pick = Place | { wait: number } | null;
@@ -211,15 +211,26 @@ export function usageFor(store: Store, w: Worker, max: number, t: number, silent
     ? { reset: Number(ep.ended_at), notice: String(ep.episode_key).slice(on.length), dialog: false, kind: "usage" } : null;
 }
 
-// An open `usage` episode (the probe's reading, no line on a screen) ends before its reset once the
-// account's reading is known and no window is full, and on nothing else: output of a role on the account
-// is no evidence (it can be the limit menu itself). Only records of members still here count; one whose
-// member is gone is closed without a word. The account's hold is lifted with them (liftAccount, as
-// `ds limit-lift`) and logged as one `account_limit_lifted` event by `loop` with the reading. The records
-// are closed here, not left to member(): a paused member gets no pass there, and its open record would
-// lift the account again every tick.
+// A limit read off the usage reading (no line on a screen) ends before its reset once the account's reading
+// is known and no window is full, and on nothing else: output of a role on the account is no evidence (it
+// can be the limit menu itself). Two things hold such a limit:
+// - the open `usage` episodes of members still here. The account is lifted with them (liftAccount, as
+//   `ds limit-lift`), and they are closed here, not left to member(): a paused member gets no pass there,
+//   and its open record would lift the account again every tick. A gone member's is closed without a word.
+// - the account's hold, when it carries the mark open() puts on one the reading set. No record may be left
+//   by then (the roles went back to work, moved or are gone), so only that row goes: a credits hold or a
+//   screen's notice on the account stays. It is compared with the limit_pct it was set at, so a project
+//   with a higher one does not lift it.
+// Either way one `account_limit_lifted` event by `loop` carries the reading.
 function accountsBelow(ctx: TickCtx, max: number, members: Row[], studioWt: string): void {
   const { store, project: P, now: t } = ctx;
+  const below = (agent: string, account: string, pctMax: number): Row | null => {
+    const a = store.get("observed_accounts", { agent, account }), full = a && fullWindows(a, agent, pctMax, t);
+    return full && full.known && !full.session && !full.weekly ? a : null;
+  };
+  const log = (a: Row, lifted: Lifted) => store.event("account_limit_lifted", { project: P, payload: { ...lifted, by: "loop",
+    session_pct: a.session_pct ?? null, session_reset: a.session_reset ?? null, weekly_pct: a.weekly_pct ?? null, weekly_reset: a.weekly_reset ?? null } });
+  const split = (ref: string) => { const i = ref.indexOf("/"); return { agent: ref.slice(0, Math.max(i, 0)), account: ref.slice(i + 1) }; };
   const here = new Set([...members.map((m) => String(m.wt)), studioWt]), accounts = new Map<string, Row[]>();
   for (const e of store.db.query("SELECT subject, squad, episode_key FROM episodes WHERE project = ? AND kind = 'limited' AND state = 'usage' AND source = 'loop'").all(P) as Row[]) {
     if (!here.has(String(e.subject))) {
@@ -230,19 +241,27 @@ function accountsBelow(ctx: TickCtx, max: number, members: Row[], studioWt: stri
     accounts.set(ref, [...(accounts.get(ref) ?? []), e]);
   }
   for (const [ref, open] of accounts) {
-    const i = ref.indexOf("/"), agent = ref.slice(0, i), account = ref.slice(i + 1);
-    const a = i < 0 ? null : store.get("observed_accounts", { agent, account });
+    const { agent, account } = split(ref), a = below(agent, account, max);
     if (!a) continue;
-    const full = fullWindows(a, agent, max, t);
-    if (!full.known || full.session || full.weekly) continue;
     const lifted = liftAccount(store, agent, account, t);
-    // Nothing left to lift: another project's pass did it on the same reading.
-    if (lifted.episodes + lifted.observed + lifted.members + lifted.files > 0) {
-      store.event("account_limit_lifted", { project: P, payload: { ...lifted, by: "loop",
-        session_pct: a.session_pct ?? null, session_reset: a.session_reset ?? null, weekly_pct: a.weekly_pct ?? null, weekly_reset: a.weekly_reset ?? null } });
-    }
+    // Only member stamps left: another project's pass lifted the account on the same reading, and logged it.
+    if (lifted.episodes + lifted.observed + lifted.files > 0) log(a, lifted);
     for (const e of open) endLimited(ctx, String(e.subject), (e.squad as string) || null, e.episode_key);
   }
+  for (const h of store.db.query("SELECT rowid AS r, state, episode_key FROM episodes WHERE project = '' AND kind = 'account' AND substr(subject, 1, 6) = 'limit|' AND ended_at > ?").all(t) as Row[]) {
+    const at = readingPct(h), { agent, account } = split(String(h.state ?? "")), a = at === null ? null : below(agent, account, at);
+    if (!a) continue;
+    store.db.run("DELETE FROM episodes WHERE rowid = ?", [Number(h.r)]);
+    log(a, { agent, account, episodes: 1, observed: 0, members: 0, files: 0 });
+  }
+}
+
+// The mark on an account's hold that only the usage reading set: the limit_pct it was read at. Null for a
+// hold a notice or menu on a screen set or confirmed, and for one from before the mark.
+const readingMark = (at: number | null) => (at === null ? null : `reading@${at}`);
+function readingPct(hold: Row | null): number | null {
+  const m = /^reading@([0-9.]+)$/.exec(String(hold?.episode_key ?? ""));
+  return m ? Number(m[1]) : null;
 }
 
 // A member's limited episode ends: closed now, with its `limit_cleared` event.
@@ -354,7 +373,7 @@ const accountLimitKey = (agent: string, account: string) => ({ project: "", subj
 // claude-login-ended U2: an ended login (kind login) holds the account through login.ts, renewed while its
 // line stays on screen (a limit read off the hold, `probe`, renews nothing); the episode's until is the
 // hold's end. Its line and the hold's notice on the same account are one episode, as for credits.
-function open(ctx: TickCtx, w: Worker, lim: Limit, S: { limitS: number; creditsS: number }): { until: number; first: number } {
+function open(ctx: TickCtx, w: Worker, lim: Limit, S: { limitPct: number; limitS: number; creditsS: number }): { until: number; first: number } {
   const { store, project: P, now: t } = ctx;
   const key = { project: P, subject: w.wt, kind: "limited" }, ek = `${w.agent}/${w.account}|${lim.notice}`;
   const ep = store.get("episodes", key);
@@ -382,10 +401,13 @@ function open(ctx: TickCtx, w: Worker, lim: Limit, S: { limitS: number; creditsS
     holdCredits(store, { agent: w.agent, account: w.account, until: stamp, from: "screen", project: P, notice: lim.notice, link: lim.link }, t);
   } else if (!login && stamp && stamp > t && lim.kind !== "pool" && w.account && w.account !== "-") {
     const acctKey = accountLimitKey(w.agent, w.account);
-    const prev = store.get("episodes", acctKey);
-    if (!prev || stamp > Number(prev.ended_at ?? 0)) {
-      store.upsert("episodes", acctKey, { state: `${w.agent}/${w.account}`, ended_at: stamp,
-        started_at: Number(prev?.ended_at ?? 0) > t ? prev!.started_at : t, source: "loop", observed_at: t });
+    const prev = store.get("episodes", acctKey), end = Number(prev?.ended_at ?? 0), live = end > t, was = live ? readingPct(prev) : null;
+    // A screen's limit takes the reading's mark off, also when both share one reset; a reading never marks
+    // a live hold a screen set. Two projects' readings keep the lower limit_pct.
+    const mark = lim.kind !== "usage" || (live && was === null) ? null : Math.min(was ?? S.limitPct, S.limitPct);
+    if (!prev || stamp > end || mark !== was) {
+      store.upsert("episodes", acctKey, { state: `${w.agent}/${w.account}`, ended_at: Math.max(stamp, end), episode_key: readingMark(mark),
+        started_at: live ? prev!.started_at : t, source: "loop", observed_at: t });
     }
   }
   if (w.m && Number(w.m.limited_until ?? 0) !== (stamp ?? 0)) store.setIf("members", Number(w.m.id), "limited_until", stamp, w.m.limited_until ?? null);

@@ -830,13 +830,85 @@ describe("only the usage reading ends an account's probe-read limits early", () 
     expect(episode(s, LEAD, "limited")!.state).toBe("closed");
     expect(since(s, 0, { kinds: ["limit_cleared"] }).length).toBe(0);
   });
-  test("a gone member's record alone lifts nothing, even with the reading below the limit", async () => {
+  const gone = (s: Store, ...wts: string[]) => { for (const wt of wts) s.db.run("UPDATE members SET status = 'gone' WHERE wt = ?", [wt]); };
+  const freed = (s: Store, t: number) => {
+    expect(s.get("episodes", A)).toBeNull();
+    expect(accountBlock(s, "claude", ACCT, t)).toBeNull();
+    expect(lifts(s).length).toBe(1);
+    expect(lifts(s)[0]).toMatchObject({ agent: "claude", account: ACCT, by: "loop", session_pct: "5" });
+  };
+  for (const [name, leave] of [
+    ["every limited role is gone", (s: Store) => gone(s, LEAD, THINKER)],
+    ["every limited role went back to work", (s: Store) => { for (const wt of [LEAD, THINKER]) worker(s, wt, "working", { out: T + 60 }); }],
+  ] as [string, (s: Store) => void][]) {
+    test(`no record left (${name}): only a known reading below the limit frees the account, once`, async () => {
+      const s = imported();
+      await both(s);
+      leave(s);
+      await reconcile(s, picker(SAME), T + 60);
+      for (const wt of [LEAD, THINKER]) expect(episode(s, wt, "limited")!.state).toBe("closed");
+      heldAt(s, T + 60);
+      usage(s, null, null);
+      await reconcile(s, picker(SAME), T + 120);
+      heldAt(s, T + 120);
+      usage(s, "5", "40");
+      for (const at of [T + 180, T + 240]) await reconcile(s, picker(SAME), at);
+      freed(s, T + 240);
+    });
+  }
+  test("a menu with the same reset takes the reading's mark off the hold: no record left, and it stays", async () => {
+    const s = imported();
+    const menu = screen("dialog-weekly-u22.txt"), reset = scan(menu, { agent: "claude", state: "idle", since: T - 900, lastOutput: T - 900, now: T, silentMin: 10 })!.reset!;
+    const full = (weekly: string) => s.upsert("observed_accounts", { agent: "claude", account: ACCT }, { session_pct: "5", session_reset: null, weekly_pct: weekly, weekly_reset: String(reset), observed_at: T });
+    full("100");
+    for (const wt of [LEAD, THINKER]) { worker(s, wt, "idle"); live(s, wt); }
+    await reconcile(s, picker(SAME));
+    expect(s.get("episodes", A)).toMatchObject({ ended_at: reset, episode_key: "reading@100" });
+    worker(s, THINKER, "idle", { tail: menu });
+    // The Lead still reads the full window in the second pass: a reading does not mark a screen's hold.
+    for (const at of [T + 60, T + 120]) await reconcile(s, picker(SAME), at);
+    expect(s.get("episodes", A)!.ended_at).toBe(reset);
+    gone(s, LEAD, THINKER);
+    full("5");
+    await reconcile(s, picker(SAME), T + 180);
+    expect(s.get("episodes", A)?.ended_at ?? null).toBe(reset);
+    expect(lifts(s)).toEqual([]);
+  });
+  test("a credits hold next to the reading's hold stays when that one is lifted without a record", async () => {
     const s = imported();
     await both(s);
-    for (const wt of [LEAD, THINKER]) s.db.run("UPDATE members SET status = 'gone' WHERE wt = ?", [wt]);
-    usage(s, "90", "40");
+    gone(s, LEAD, THINKER);
+    const credits = { project: "", subject: `credits|claude/${ACCT}`, kind: "account" };
+    s.upsert("episodes", credits, { state: `claude/${ACCT}`, started_at: T, ended_at: T + 9000, source: "loop", observed_at: T });
+    usage(s, "5", "40");
     await reconcile(s, picker(SAME), T + 60);
-    for (const wt of [LEAD, THINKER]) expect(episode(s, wt, "limited")!.state).toBe("closed");
+    expect(s.get("episodes", A)).toBeNull();
+    expect(s.get("episodes", credits)?.ended_at ?? null).toBe(T + 9000);
+  });
+  for (const first of ["90", "100"]) {
+    test(`a hold read at limit_pct ${first}, then 90, is not lifted on 95% by a project at 100`, async () => {
+      const s = imported();
+      conf(s, "limit_pct", first);
+      await both(s);
+      conf(s, "limit_pct", "90");
+      await reconcile(s, picker(SAME), T + 30);
+      gone(s, LEAD, THINKER);
+      usage(s, "95", "40");
+      const other = (at: number) => makeLimits({ pick: () => null }).run({ ...ctx(s, at), project: "fy" });
+      await other(T + 60);
+      heldAt(s, T + 60);
+      usage(s, "5", "40");
+      await other(T + 120);
+      freed(s, T + 120);
+    });
+  }
+  test("a hold without a mark, from before it existed, stays until its reset", async () => {
+    const s = imported();
+    await both(s);
+    gone(s, LEAD, THINKER);
+    s.upsert("episodes", A, { episode_key: null });
+    usage(s, "5", "40");
+    await reconcile(s, picker(SAME), T + 60);
     heldAt(s, T + 60);
   });
   test("a live role that just got the limit menu leaves the account blocked", async () => {
