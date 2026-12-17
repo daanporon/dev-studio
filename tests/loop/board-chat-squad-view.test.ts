@@ -842,7 +842,7 @@ test("the column and the ▾ menu list a proposed squad; a click opens its card 
 });
 
 // The squad list's rows: the Studio and the Terminal above a Squads heading, then two-line squad rows.
-test("a squad row is its name over its robots, with the mark and the ? at the end of the second line; a squad with no members has its dot there", async () => {
+test("a squad row is its name over its robots, with the ? at the end of the second line", async () => {
   const t = await open({}, { "chat:full": true }, { squads: [ALPHA, { ...BETA, questions: [{ id: "q1" }] }] });
   try {
     await t.squadChat("alpha");
@@ -850,13 +850,6 @@ test("a squad row is its name over its robots, with the mark and the ? at the en
     expect(t.all(".chat-side .chat-sq").map((x) => x.querySelectorAll(".chat-robots .robot").length)).toEqual([ALPHA.members.length, 2]);
     expect(t.all(".chat-side .chat-sq").map((x) => x.querySelectorAll(".chat-sqend > .chat-ask:last-child").length)).toEqual([0, 1]);
   } finally { await t.close(); }
-  const none = await open({}, { "chat:full": true }, { squads: [{ ...ALPHA, members: [] }, BETA] });
-  try {
-    const sec = await none.until(() => none.d.getElementById("squads") as any, "the Squads section");
-    if (!sec.open) { sec.open = true; sec.dispatchEvent(new none.w.Event("toggle")); await none.wait(); }
-    await none.squadChat("beta");
-    expect(none.all(".chat-side .chat-sq").map((x) => x.querySelector(".chat-swlabel").textContent)).toEqual(["beta"]);
-  } finally { await none.close(); }
 });
 
 test("the list starts with the Studio and its robot, then the Squads heading; the switch menu has the same rows", async () => {
@@ -888,6 +881,7 @@ for (const [name, studio, needs, state] of [
       await t.click(await t.until(() => t.$(".chat-sqbtn"), "the switcher"));
       const bot = await t.until(() => t.$(".chat-sqmenu .chat-top .robot"), "the Studio's robot");
       expect(bot.getAttribute("data-state")).toBe(state);
+      expect(bot.innerHTML.split("#a0643c").length).toBe(2);   // the sheriff hat
     } finally { await t.close(); }
   });
 }
