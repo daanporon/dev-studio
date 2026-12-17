@@ -560,6 +560,10 @@ test("the Studio reads as Studio: its card, the squad filter, the ask box pick, 
     await t.until(() => t.rows().length === 1);
     expect(t.rows()).toEqual([String(q.id)]);
     expect(t.gets.at(-1)).toContain("squad=_studio");
+    const confirms: string[] = [];
+    t.w.confirm = (m: string) => { confirms.push(m); return false; };
+    await t.click(t.q('#questions [data-q="clear-answered"]'));
+    expect(confirms).toEqual([expect.stringContaining("Clear every answered card of Studio?")]);
     expect(t.q("#questions textarea").placeholder).toContain("Ask the Studio a question");
     expect(t.qa("#questions .ask-member")).toHaveLength(0);
     await t.type(t.q("#questions textarea"), "and then?");
