@@ -97,6 +97,32 @@ test("a paused project says so while the menu is closed", async () => {
   } finally { t.close(); }
 });
 
+test("a paused squad's pill is grey like a suspended one, not the amber of waiting on you", async () => {
+  const of = (state: string) => squad(state, { display_status: state, display_key: state });
+  const t = await open(board(["paused", "suspended", "waiting-on-you", "pausing", "resuming"].map(of)));
+  try {
+    const style = t.w.document.createElement("style");   // mount() leaves the page's stylesheet out
+    style.textContent = [...page.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]).join("\n");
+    t.w.document.head.appendChild(style);
+    const look = (state: string) => {
+      const css = t.w.getComputedStyle(t.q('[id="sq-fixture/' + state + '"] .pill'));
+      return css.color + " on " + css.backgroundColor;
+    };
+    expect(t.q('[id="sq-fixture/paused"] .pill').textContent).toBe("Paused");
+    expect(look("paused")).toBe(look("suspended"));
+    expect(look("paused")).not.toBe(look("waiting-on-you"));
+    expect(look("pausing")).toBe(look("waiting-on-you"));
+    expect(look("resuming")).toBe(look("waiting-on-you"));
+    // the board is dark only, so this is the one pair to read
+    const hex = (re: RegExp) => page.match(re)![1];
+    const lum = (h: string) => [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255)
+      .map((c) => c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
+      .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+    const [lo, hi] = [lum(hex(/\.pill\{[^}]*background:#([0-9a-f]{6})/)), lum(hex(/--mut:#([0-9a-f]{6})/))].sort((p, q) => p - q);
+    expect((hi + 0.05) / (lo + 0.05)).toBeGreaterThanOrEqual(4.5);
+  } finally { t.close(); }
+});
+
 test("no state explanation says (computed) or names the loop", () => {
   for (const key of ["planning", "queued", "held-only", "wrapping-up", "thinking", "archiving", "suspending", "failed"]) {
     const e = explainState(key)!;
