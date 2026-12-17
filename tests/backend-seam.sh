@@ -151,7 +151,7 @@ check "up ensures the studio worktree" "1" "$(grep -c '^worktree-ensure' "$ulog"
 check "up records studio_wt" "wt_stub" "$(jq -r '.studio_wt' "$updisp" 2>/dev/null)"
 check "up records the project label" "testhome" "$(jq -r '.label' "$updisp" 2>/dev/null)"
 check "up records studio_agent (U8)" "claude" "$(jq -r '.studio_agent' "$updisp" 2>/dev/null)"
-check "up records studio_model from the studio row (U262; U267: claude sonnet)" "sonnet" "$(jq -r '.studio_model' "$updisp" 2>/dev/null)"
+check "up records studio_model from the studio row (U262; U267: claude opus)" "opus" "$(jq -r '.studio_model' "$updisp" 2>/dev/null)"
 check "up makes no orchestration run-create" "0" "$(grep -c '^run-create' "$ulog")"
 # a prior field in the instance state must survive an up re-run (merge, not clobber)
 printf '%s' "$(jq '. + {kept:"yes"}' "$updisp")" > "$updisp"
@@ -162,7 +162,7 @@ check "up with a name: selector does not repo-ensure" "0" "$(grep -c '^repo-ensu
 printf 'lead codex gpt-6.1-sol always low\n' > "$DS_STATE_ROOT/testhome/roles.conf"
 observe_config
 : > "$ulog"; STUB_LOG="$ulog" BACKEND="$stub" "$ROOT/bin/host/up.sh" name:testhome >/dev/null 2>&1
-check "an override without a studio row: the default's studio row" "sonnet" "$(jq -r '.studio_model' "$updisp")"
+check "an override without a studio row: the default's studio row" "opus" "$(jq -r '.studio_model' "$updisp")"
 printf 'lead codex gpt-6.1-sol always low\nstudio claude sonnet ondemand high\n' > "$DS_STATE_ROOT/testhome/roles.conf"
 observe_config
 : > "$ulog"; STUB_LOG="$ulog" BACKEND="$stub" "$ROOT/bin/host/up.sh" name:testhome >/dev/null 2>&1
@@ -182,13 +182,13 @@ observe_config
 : > "$ulog"; STUB_LOG="$ulog" BACKEND="$stub" "$ROOT/bin/host/up.sh" name:testhome >/dev/null 2>&1
 check "up: the worktree comes with no agent" "1" "$(grep -c '^worktree-ensure name:testhome ds-testhome-studio  $' "$ulog")"
 check "up: worktree-ensure, then studio-start" "worktree-ensure studio-start" "$(grep -oE '^(worktree-ensure|studio-start)' "$ulog" | tr '\n' ' ' | sed 's/ $//')"
-check "up: studio-start on the default login with the studio window" "1" "$(grep -c '^studio-start wt_stub - sonnet - 200000 You are the Studio for project .testhome.' "$ulog")"
+check "up: studio-start on the default login with the studio window" "1" "$(grep -c '^studio-start wt_stub - opus medium 200000 You are the Studio for project .testhome.' "$ulog")"
 check "up records studio_handle" "term_studio" "$(jq -r '.studio_handle' "$updisp")"
 check "up starts no worker" "0" "$(grep -cE '^(worker-start|role-start|lead-start)' "$ulog")"
 printf 'auto_compact_studio 180000\n' > "$DS_STATE_ROOT/testhome/limits.conf"
 observe_config
 : > "$ulog"; STUB_LOG="$ulog" BACKEND="$stub" "$ROOT/bin/host/up.sh" name:testhome --account acctB >/dev/null 2>&1
-check "up --account: studio-start on that account with the project's window" "1" "$(grep -c '^studio-start wt_stub acctB sonnet - 180000 ' "$ulog")"
+check "up --account: studio-start on that account with the project's window" "1" "$(grep -c '^studio-start wt_stub acctB opus medium 180000 ' "$ulog")"
 rm -f "$DS_STATE_ROOT/testhome/limits.conf"
 observe_config
 # A live Studio (claude in the worktree, beside a ds-loop pane running codex and a shell): no launch.
