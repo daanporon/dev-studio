@@ -1619,6 +1619,47 @@ jt "spend cards: Builder paused for spend is Needs-you with Resume and Keep paus
 jt "spend cards: neither is a loop note" "$TMP/sp.json" '[.loop_notes[] | select(.id | startswith("sweep-unit-"))] | length == 0'
 "$ROOT/bin/lib/alerts.sh" "$CRA" resolve sweep-unit-tokens.sq.u1-1 >/dev/null
 "$ROOT/bin/lib/alerts.sh" "$CRA" resolve sweep-unit-stop.sq.u2-1 >/dev/null
+# Both cards say where their unit stands, and a squad with a Builder paused for spend says so on its line.
+printf '{"status":"running","members":[{"role":"lead","wt":"wl"},{"role":"builder","wt":"wtSa","suffix":"u1"},{"role":"builder","wt":"wtSb","suffix":"u2"}],"units":[{"slug":"u1","status":"dispatched","builder_wt":"wtSa","pr":"https://github.com/o/r/pull/41"},{"slug":"u2","status":"dispatched","builder_wt":"wtSb"}]}' > "$SD/spq.json"
+jq '.workers += [["wtSa","working","ds-spq",null,60,null,"completed",null],["wtSb","working","ds-spq",null,60,null,"completed",null]]' "$SEED" > "$TMP/seed-sp.json"
+"$ROOT/bin/lib/alerts.sh" "$CRA" add sweep-unit-tokens.spq.u1-1 "spq: Unit spending a lot" "u1 in spq has spent 7.0M weighted tokens." \
+  "" "" '{"kind":"runaway_unit","squad":"spq","unit":"u1","spend":7000000,"options":["Keep going","Pause it"]}' >/dev/null
+spq_card(){ "$ROOT/bin/lib/alerts.sh" "$CRA" add sweep-unit-stop.spq.u2-1 "spq: Builder paused for spend" "The loop paused builder-u2 of spq." \
+  "" "" '{"kind":"runaway_pause","squad":"spq","unit":"u2","suffix":"u2","spend":14200000,"options":["Resume","Keep paused"]}' >/dev/null; }
+spq(){ # [who asked for the pause] [render args...]
+  local by="$1"; shift
+  SEED="$TMP/seed-sp.json" mkdb "$LBL"
+  dbw "INSERT INTO pause_intents (scope, project, squad, role, suffix, source, generation, requested_by, requested_at) VALUES ('member', '$LBL', 'spq', 'builder', 'u2', 'manual', 'g1', '$by', $(( $(date +%s) - 3600 )))"
+  dbw "INSERT INTO pause_members (project, squad, role, suffix, generation, state, reason, requested_at) VALUES ('$LBL', 'spq', 'builder', 'u2', 'g1', 'paused', 'paused', $(( $(date +%s) - 3600 )))"
+  dbw "UPDATE members SET since = '$(date -u -d '-5 hours' +%Y-%m-%dT%H:%M:%SZ)' WHERE project = '$LBL' AND wt = 'wtSb'"
+  render "$LBL" "$@"; }
+spq_card
+mkdir -p "$DBR/$LBL/journals"
+SPL="$(printf 'x%.0s' {1..230})"
+printf -- '- 2026-01-01T10:00:00Z [decision] an older step — why\n- %s [keep] checkpoint stop-abc123: wrote the parser %s\n' "$(date -u -d '-3 hours' +%Y-%m-%dT%H:%M:%SZ)" "$SPL" > "$DBR/$LBL/journals/spq-builder-u2.md"
+spq runaway --json > "$TMP/spq.json"
+SPF='[.needs_you[] | select(.id=="sweep-unit-stop.spq.u2-1")][0].spend_facts'
+jt "spend facts: how far has the stage" "$TMP/spq.json" "$SPF"' | .lines[0] | startswith("How far: building · Builder has run 5.0h · spent 14.2M")'
+jt "spend facts: no PR yet" "$TMP/spq.json" "$SPF"' | .lines[1] == "PR: no PR yet" and .pr_url == null'
+jt "spend facts: the last step without its checkpoint id, cut, with its age" "$TMP/spq.json" "$SPF"' | .lines[2] | test("^Last step: wrote the parser x+… \\(3\\.0h ago\\)$") and length < 240'
+jt "spend facts: the step whole for Details" "$TMP/spq.json" "$SPF"' | .step | test("^wrote the parser x{230}$")'
+jt "spend facts: the other card links its PR and has no step" "$TMP/spq.json" '[.needs_you[] | select(.id=="sweep-unit-tokens.spq.u1-1")][0].spend_facts | (.lines[1] | startswith("PR: #41")) and .pr_url == "https://github.com/o/r/pull/41" and .lines[2] == "Last step: no step noted yet" and (.lines[0] | contains("card raised at 7.0M"))'
+jt "spend facts: both cards count in Needs you, once each" "$TMP/spq.json" '[.needs_you[] | select(.card_squad=="spq")] | length == 2'
+jt "spend pause: the squad line names the unit and both ways on" "$TMP/spq.json" '.squads[] | select(.topic=="spq") | .explain == {"means":"u2 paused for spend","set_by":"dev-studio","you_can":"answer its card in Needs you, or press Resume on its Builder"} and .spend_paused == ["u2"]'
+jt "spend pause: the unit says paused for spend" "$TMP/spq.json" '([.flow.cards[] | select(.squad=="spq" and .slug=="u2")][0].note == "paused for spend") and ([.squads[] | select(.topic=="spq") | .units[] | select(.slug=="u2")][0].wait_label == "paused for spend")'
+spq runaway > "$TMP/spq.txt"
+grep -qF "   PR: no PR yet" "$TMP/spq.txt" && grep -qF "   Last step: wrote the parser" "$TMP/spq.txt" && pass=$((pass+1)) || { fail=$((fail+1)); echo "  FAIL: text board prints a spend card's facts" >&2; }
+grep -qF "u2 paused for spend" "$TMP/spq.txt" && pass=$((pass+1)) || { fail=$((fail+1)); echo "  FAIL: text board's squad line names the spend pause" >&2; }
+spq you --json > "$TMP/spy.json"
+jt "spend pause: the operator's own pause stays paused by you" "$TMP/spy.json" '([.flow.cards[] | select(.squad=="spq" and .slug=="u2")][0].note == "paused by you") and ([.squads[] | select(.topic=="spq")][0] | .spend_paused == [] and (.explain.means | contains("for spend") | not))'
+"$ROOT/bin/lib/alerts.sh" "$CRA" resolve sweep-unit-stop.spq.u2-1 >/dev/null
+spq runaway --json > "$TMP/spk.json"
+jt "spend pause: after Keep paused only Resume is left" "$TMP/spk.json" '[.squads[] | select(.topic=="spq")][0].explain.you_can == "press Resume on its Builder"'
+jq '.waiting_on_you = [{"id":"q1","question":"Which way?"}]' "$SD/spq.json" > "$TMP/spq-q.json" && cp "$TMP/spq-q.json" "$SD/spq.json"
+spq runaway --json > "$TMP/spw.json"
+jt "spend pause: a squad with an open question keeps its own line" "$TMP/spw.json" '[.squads[] | select(.topic=="spq")][0] | .spend_paused == [] and (.explain.means | contains("for spend") | not)'
+"$ROOT/bin/lib/alerts.sh" "$CRA" resolve sweep-unit-tokens.spq.u1-1 >/dev/null
+rm -f "$SD/spq.json"
 # claude-login-ended U3: a login-ended card (login-card.ts files it) is Needs-you at once, with its two
 # answers; resolving it takes it away.
 "$ROOT/bin/lib/alerts.sh" "$CRA" add loop-login.card_claude_work-x "work: login ended" \

@@ -635,6 +635,24 @@ const diskAlert = async (p: any) => {
   await p.reload();
   return p.waitForSelector(".qnote .al-lead", { timeout: 5000 }).then(() => true, () => false);
 };
+// A made-up spend card, first in Needs you, with the facts bin/board/spend-facts.ts gives. Details opened, the whole step
+// is on the card and nothing is wider than the page.
+const spendCard = async (p: any) => {
+  const title = "Builder paused for spend";
+  const step = "wrote the importer for /srv/made-up/a-very-long-folder-name/with-a-file-name-that-does-not-break.ts" + " and then checked one more row".repeat(8);
+  await p.route("**/board.json*", async (route: any) => {
+    const res = await route.fetch().catch(() => null), data = res && await res.json().catch(() => null);
+    if (!data) return;
+    data.needs_you.unshift({ squad: "_studio", label: data.project, kind: "studio", id: "spend-1", card_squad: "a-squad", card: "runaway_pause", title, titled: true, text: "The loop paused the Builder of a-long-unit-name.", choices: [{ label: "Resume" }, { label: "Keep paused" }], options: ["Resume", "Keep paused"], act: null, age_min: 3, about: null, from: null, why: null,
+      spend_facts: { lines: ["How far: PR open · Builder has run 5.0h · spent 14.2M (card raised at 7.0M)", "PR: #4321 · checks failing", `Last step: ${step.slice(0, 200)}… (3.0h ago)`], pr_url: "https://github.com/example/repo/pull/4321", step } });
+    await route.fulfill({ response: res, json: data }).catch(() => {});
+  });
+  await p.reload();
+  if (!(await p.waitForSelector(".qnote .spend-facts", { timeout: 5000 }).then(() => true, () => false))) return false;
+  if (!(await click(p, ".qnote .spend-facts summary"))) return false;
+  return p.evaluate(() => { const e = document.querySelector(".qnote .spend-facts")!, d = e.querySelector("details[open] > div");
+    return !!d && d.getBoundingClientRect().height > 0 && e.scrollWidth <= e.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1; });
+};
 // The Machine section with a main and a side host: two lines and no boxes; opened, the main host shows its tiles and top list.
 const machineView = (opened: boolean): Open => async (p) => {
   await p.route("**/board.json*", async (r: any) => {
@@ -1114,6 +1132,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   { name: "alert-card", strict: true, kind: "page", open: async (p) => (await diskAlert(p)) && (await click(p, ".qnote details.al-more > summary")) && (await p.locator('.qnote .al-item-cut button[aria-label="Copy the full path"]').first().isVisible()) },
   { name: "alert", strict: true, open: async (p) => (await diskAlert(p)) && (await click(p, ".qnote .al-lead")) && (await p.locator(".modal details.al-more:not([open])").count()) === 1
     && (await click(p, ".modal details.al-more > summary")) && (await p.locator(".modal .qbody").innerText()).includes(DISK_PATH) },
+  { name: "spend-card", strict: true, kind: "page", open: spendCard },
 
   // == tiles ==
   { name: "tiles-ok", strict: true, kind: "page", open: tileView({}, { Builders: ["3/6", ""], PRs: ["5", ""], Accounts: ["6/6", ""], Machine: ["0.8×", ""] }) },

@@ -644,6 +644,8 @@ button.caret>i{display:inline-block;font-style:normal;transition:transform .15s}
 .arow .lu.awarn{color:var(--amber);white-space:normal;overflow-wrap:anywhere}
 .arow .al{flex-wrap:wrap}
 .arow .al .t{max-width:100%}
+.spend-facts{margin-top:6px;font-size:12px;color:var(--mut);display:grid;gap:2px;min-width:0;overflow-wrap:anywhere}
+.spend-facts summary{cursor:pointer}
 .afacts{margin:-4px 0 10px;font-size:11px;color:var(--dim);overflow-wrap:anywhere}
 .acct-ctl{margin-bottom:8px}
 .acct-pending{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin-bottom:8px;font:12px var(--mono);color:var(--mut);overflow-wrap:anywhere}
@@ -4610,6 +4612,13 @@ function AlertItem({ text, cut }) {
   const parts = cut ? String(text).split(/((?:~|(?<![\w.]))\/[^\s();,]+)/) : [text];
   return html`<li class=${cut ? "al-item-cut" : null}>${parts.map((x, i) => i % 2 && cutPath(x) !== x ? html`<span key=${i} title=${x}>${cutPath(x)}<span onClick=${(e) => e.stopPropagation()}><${CopyBtn} text=${x} label="Copy the full path" /></span></span>` : x)}</li>`;
 }
+// A spend card's live facts (board data `spend_facts`, bin/board/spend-facts.ts), on the card and in its window.
+function SpendFacts({ n }) {
+  const f = n.spend_facts;
+  if (!f) return null;
+  return html`<div class="spend-facts">${f.lines.map((l, i) => html`<div key=${i}>${i === 1 && f.pr_url ? html`<a href=${f.pr_url} target="_blank" rel="noopener" onClick=${(e) => e.stopPropagation()}>${l}</a>` : l}</div>`)}
+    ${f.step && html`<details onClick=${(e) => e.stopPropagation()}><summary>Details</summary><div>${f.step}</div></details>`}</div>`;
+}
 // The one view of a system alert's text, on the card and in its window: the advice line, then the rest folded.
 function AlertBody({ n, cut }) {
   const a = n.alert, more = a.items.length > 0 || !!n.why || (!!a.rest && a.rest !== a.lead);
@@ -6319,6 +6328,7 @@ function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen
         ${n.proposal && html`<${ProposalBody} p=${n.proposal} squad=${n.squad} slug=${n.repo_slug} />`}
           ${sysAlert && html`<${AlertBody} key=${nkey(n)} n=${n} />`}
           ${!n.plain && n.text !== n.title && !n.shown && !n.proposal && !sysAlert && html`<${QMd} cls="qtxt" text=${n.text} slug=${n.repo_slug} />`}
+        ${n.spend_facts && html`<${SpendFacts} n=${n} />`}
         ${n.thread && n.thread.length > 0 && html`<${QThread} key=${nkey(n)} q=${n} slug=${n.repo_slug} />`}
         ${n.discussed_at && html`<${QDiscussed} q=${n} />`}
         ${n.id && isPicker && !termOnly && html`<div class="pnote">${n.picker_kind === "permission" ? html`Yes or No is pressed in ${n.from}'s terminal only while its screen still shows this command; otherwise nothing is typed and you answer it there.` : html`This mirrors the live picker in ${n.from}'s terminal: your pick is pressed there as its option, and the entry clears once the picker records it.`}</div>`}
@@ -9315,6 +9325,7 @@ function App() {
           : n.plain_from === "section" && (n.plain || []).find((l) => l.label === "What you get") ? html`<div class="lndet">${n.plain.find((l) => l.label === "What you get").text}</div>`
           : n.shown ? html`<${ShownText} n=${n} />${permOnly(n) ? html`<${PermWhy} n=${n} who=${n.from} cls="lndet" />` : permChecking(n) && html`<${CheckingLine} who=${n.from} />`}`
           : !n.proposal && n.text && !textInTitle(n) && html`<div class="lndet">${linkedQ(mdPlain(n.text), n.repo_slug)}</div>`}
+        ${n.spend_facts && html`<${SpendFacts} n=${n} />`}
         ${n.why && !isSysAlert(n) && html`<div class="lndet">Why: ${linkedQ(mdPlain(n.why), n.repo_slug)}</div>`}</div>`;
     })}</div>`}
     <${LoopNotes} notes=${data.loop_notes || []} open=${notesOpen} setOpen=${(o) => { setNotesOpen(o); lstore.set("b:notes", o); }} sq=${notesSq} setSq=${(v) => { setNotesSq(v); lstore.set("b:notes-sq", v); }} toast=${setToast} onShow=${show} />
@@ -9345,7 +9356,7 @@ function App() {
           <div id=${"sq-" + k} class=${"row squad" + (x.needs ? " need" : "") + (isOpen ? " open" : "") + (suspendedLike(s) ? " held" : "") + focusRowClass(s)} onClick=${() => toggle(k)}>
             <${RowArrow} id=${"sqd-" + k} name=${squadName(s)} open=${isOpen} onToggle=${() => toggle(k)} />
             <div style=${{ minWidth: 0 }}><div class="topic">${s.live && s.live.working > 0 && !suspendedLike(s) ? html`<span class="dot spin" title=${s.live.working + " agent(s) working"}></span>` : ""}${s.focus && html`<span class="umark focus sqfocus" title="Focus squad: its queued Builders take the next free seat, after urgent and unblocking work">★ </span>`}${s.type === "testing" && html`${icon("test", "testing squad")} `}${squadName(s)}<${SlugTag} s=${s} />${backendChip(s, data.projects) && html` ${backendChip(s, data.projects)}`}${(s.notes || []).length > 0 && html`<span class="sqnotes" title="loop notes on this squad — open them" onClick=${(e) => { e.stopPropagation(); setNotesSq(s.topic); lstore.set("b:notes-sq", s.topic); setNotesOpen(true); lstore.set("b:notes", true); }}>${s.notes.length}</span>`}${!data.project ? html` <span class="dim" style=${{ fontWeight: 400 }}>${s.label}</span>` : ""}</div><div class="sub" title=${sub.length > 240 ? sub.slice(0, 240) + "…" : sub}>${sub}</div></div>
-            <span><span class=${"pill " + (s.display_key || s.display_status) + (s.phase_stuck ? " stuck" : "")} title=${[explainText(s), s.phase_note].filter(Boolean).join(" ")}>${["pausing", "paused", "resuming"].includes(s.display_status) ? pauseLabel(s.display_status) : s.display_status.replace(/-/g, " ")}</span>${s.held > 0 && s.display_key !== "held-only" && html`<span class="ust held" title=${s.held + " held unit(s): click to expand the squad"} style=${{ marginLeft: "6px" }}>${s.held} held</span>`}${(s.limited || []).length > 0 && html`<div style=${{ marginTop: "4px" }}><span class="flag" style=${{ whiteSpace: "nowrap" }} title=${s.limited.join(", ")}>usage limit</span></div>`}<${LeadFlag} s=${s} /></span>
+            <span><span class=${"pill " + (s.display_key || s.display_status) + (s.phase_stuck ? " stuck" : "")} title=${[explainText(s), s.phase_note].filter(Boolean).join(" ")}>${["pausing", "paused", "resuming"].includes(s.display_status) ? pauseLabel(s.display_status) : s.display_status.replace(/-/g, " ")}</span>${s.held > 0 && s.display_key !== "held-only" && html`<span class="ust held" title=${s.held + " held unit(s): click to expand the squad"} style=${{ marginLeft: "6px" }}>${s.held} held</span>`}${(s.limited || []).length > 0 && html`<div style=${{ marginTop: "4px" }}><span class="flag" style=${{ whiteSpace: "nowrap" }} title=${s.limited.join(", ")}>usage limit</span></div>`}${(s.spend_paused || []).length > 0 && html`<div style=${{ marginTop: "4px" }}><span class="flag" title=${explainText(s)}>paused for spend</span></div>`}<${LeadFlag} s=${s} /></span>
             <span class=${"c-units" + (shine.has(k) ? " shining" : "")}><${UnitsCell} st=${x} /></span>
             <span class="c-prs"><${PrsCell} s=${s} st=${x} /></span>
             ${hasPages && html`<${OpenCell} s=${s} onGo=${() => { if (!isOpen) toggle(k); scrollSoon("sqx-" + k, { block: "nearest", behavior: null, ms: 60 }); }} />`}
