@@ -191,6 +191,13 @@ its worktree under 5% CPU, no check running. Pokes about open review threads nam
 Builder's second poke, the Lead gets one request naming the PR, its reasons and the Builder's
 state, and decides: look, re-dispatch or ask.
 
+**The squad Thinker rules first on a unit's spend** (builder-spend-pausing U1; `thinker_spend`, default on). When a
+unit passes its limit below `unit_spend_max`, the loop asks the squad's live Thinker (kind `spend`), and it rules with
+`ds spend rule <unit> keep|pause|operator "<why>" [--recommend keep|pause]`. The operator's card goes up instead when the
+spend is at or over `unit_spend_max`, the squad has no live Thinker, the ruling is late (`thinker_rule_min`, or
+`unit_spend_stop_x` times the figure asked at), or the Thinker ruled `operator`. Only an unanswered operator card pauses a
+Builder on its own; an unanswered Thinker message never does.
+
 ## Already answered is not a question
 
 Every role, AFK or not. When the approved plan or the operator's earlier answers in the same squad settle what you

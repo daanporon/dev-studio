@@ -1634,7 +1634,10 @@ spq(){ # [who asked for the pause] [render args...]
   dbw "INSERT INTO pause_intents (scope, project, squad, role, suffix, source, generation, requested_by, requested_at) VALUES ('member', '$LBL', 'spq', 'builder', 'u2', 'manual', 'g1', '$by', $(( $(date +%s) - 3600 )))"
   dbw "INSERT INTO pause_members (project, squad, role, suffix, generation, state, reason, requested_at) VALUES ('$LBL', 'spq', 'builder', 'u2', 'g1', 'paused', 'paused', $(( $(date +%s) - 3600 )))"
   dbw "UPDATE members SET since = '$(date -u -d '-5 hours' +%Y-%m-%dT%H:%M:%SZ)' WHERE project = '$LBL' AND wt = 'wtSb'"
+  spq_mark u1 '{"state":"card","raised":7000000,"now":7000000,"ruling":{"what":"operator","recommend":"keep","why":"the parser is nearly done","who":"spq thinker","spent":7000000}}'
+  spq_mark u2 '{"state":"paused","raised":14200000,"now":14200000,"ruling":{"what":"pause","why":"the same test keeps failing","who":"spq thinker","spent":14200000}}'
   render "$LBL" "$@"; }
+spq_mark(){ dbw "INSERT INTO episodes (project, squad, subject, kind, episode_key, count, state, source, observed_at) VALUES ('$LBL', 'spq', 'unit-tokens.spq.$1', 'runaway-w', 'unit-spent', 1, '$2', 'loop', $(date +%s))"; }
 spq_card
 mkdir -p "$DBR/$LBL/journals"
 SPL="$(printf 'x%.0s' {1..230})"
@@ -1646,11 +1649,13 @@ jt "spend facts: no PR yet" "$TMP/spq.json" "$SPF"' | .lines[1] == "PR: no PR ye
 jt "spend facts: the last step without its checkpoint id, cut, with its age" "$TMP/spq.json" "$SPF"' | .lines[2] | test("^Last step: wrote the parser x+… \\(3\\.0h ago\\)$") and length < 240'
 jt "spend facts: the step whole for Details" "$TMP/spq.json" "$SPF"' | .step | test("^wrote the parser x{230}$")'
 jt "spend facts: the other card links its PR and has no step" "$TMP/spq.json" '[.needs_you[] | select(.id=="sweep-unit-tokens.spq.u1-1")][0].spend_facts | (.lines[1] | startswith("PR: #41")) and .pr_url == "https://github.com/o/r/pull/41" and .lines[2] == "Last step: no step noted yet" and (.lines[0] | contains("card raised at 7.0M"))'
+jt "spend facts: the pause card has the Thinker's why" "$TMP/spq.json" "$SPF"' | .lines[3] == "Thinker: ruled pause — the same test keeps failing"'
+jt "spend facts: the spend card has the Thinker's advice and why" "$TMP/spq.json" '[.needs_you[] | select(.id=="sweep-unit-tokens.spq.u1-1")][0].spend_facts.lines[3] == "Thinker: recommends keep — the parser is nearly done"'
 jt "spend facts: both cards count in Needs you, once each" "$TMP/spq.json" '[.needs_you[] | select(.card_squad=="spq")] | length == 2'
 jt "spend pause: the squad line names the unit and both ways on" "$TMP/spq.json" '.squads[] | select(.topic=="spq") | .explain == {"means":"u2 paused for spend","set_by":"dev-studio","you_can":"answer its card in Needs you, or press Resume on its Builder"} and .spend_paused == ["u2"]'
 jt "spend pause: the unit says paused for spend" "$TMP/spq.json" '([.flow.cards[] | select(.squad=="spq" and .slug=="u2")][0].note == "paused for spend") and ([.squads[] | select(.topic=="spq") | .units[] | select(.slug=="u2")][0].wait_label == "paused for spend")'
 spq runaway > "$TMP/spq.txt"
-grep -qF "   PR: no PR yet" "$TMP/spq.txt" && grep -qF "   Last step: wrote the parser" "$TMP/spq.txt" && pass=$((pass+1)) || { fail=$((fail+1)); echo "  FAIL: text board prints a spend card's facts" >&2; }
+grep -qF "   PR: no PR yet" "$TMP/spq.txt" && grep -qF "   Last step: wrote the parser" "$TMP/spq.txt" && grep -qF "   Thinker: ruled pause — the same test keeps failing" "$TMP/spq.txt" && pass=$((pass+1)) || { fail=$((fail+1)); echo "  FAIL: text board prints a spend card's facts" >&2; }
 grep -qF "u2 paused for spend" "$TMP/spq.txt" && pass=$((pass+1)) || { fail=$((fail+1)); echo "  FAIL: text board's squad line names the spend pause" >&2; }
 spq you --json > "$TMP/spy.json"
 jt "spend pause: the operator's own pause stays paused by you" "$TMP/spy.json" '([.flow.cards[] | select(.squad=="spq" and .slug=="u2")][0].note == "paused by you") and ([.squads[] | select(.topic=="spq")][0] | .spend_paused == [] and (.explain.means | contains("for spend") | not))'

@@ -11,7 +11,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { now, openReadOnly, type Row, type Store } from "../loop/core/store.ts";
 import { parse } from "../loop/core/cli.ts";
-import { unitSpend, weightedSpend } from "../loop/reconcilers/alerts.ts";
+import { unitSpend, weightedSpend } from "../loop/squad/unit-spend.ts";
 import { KINDS, previousRound, roundKind, windowStart, type RoundKind } from "../loop/squad/review-window.ts";
 import { mask, tokens } from "./briefing-input.ts";
 import { isPlanApproval } from "../board/needs-rules.ts";
