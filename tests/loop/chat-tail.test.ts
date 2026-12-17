@@ -7,7 +7,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { appendFileSync, chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { capTurns, chatLine, MAX_BYTES, MAX_RUN_LIST, remark, textTurn, toolTurn, type Turn } from "../../bin/loop/chat/turns.ts";
+import { capTurns, chatLine, MAX_BYTES, MAX_RUN_LIST, remark, replyAt, textTurn, toolTurn, userSource, type Turn } from "../../bin/loop/chat/turns.ts";
 import { redact } from "../../bin/loop/chat/redact.ts";
 import { screenTurns } from "../../bin/loop/chat/screen.ts";
 import { parse as claudeParse } from "../../bin/loop/chat/claude.ts";
@@ -185,6 +185,46 @@ test("U19: a multi-line board chat is the operator's line with its breaks, also 
   const poke = "dev-studio: 1 new message for you, in full below\n#3 [msg] from demo/lead — x\n| body\n(end of the 1 message)";
   expect(textTurn("user", poke, 4)).toEqual({ role: "user", text: poke, at: 4 });
   expect(textTurn("user", `<pasted_content id="a">\n${poke}\n</pasted_content id="a">`, 5)).toEqual({ role: "user", text: poke, at: 5 });
+});
+
+test("a board chat that opens with a quote starts on its own line, and is still the operator's line", () => {
+  const text = "> Plan for the harbour\n> two boats\n\nyes, do that";
+  const line = chatLine(text);
+  expect(line).toBe(`dev-studio board, the operator says: \n${text}`);
+  expect(chatLine("is 3 > 2?")).toBe("dev-studio board, the operator says: is 3 > 2?");
+  for (const stored of [line, line.replace("says: \n", "says:\n"), line.replace("says: \n", "says:\r\n")]) {
+    expect(userSource(stored)).toBe("operator-board");
+    expect(textTurn("user", stored, 1)).toEqual({ role: "user", text, at: 1, from: "operator" });
+    expect(textTurn("user", `<pasted_content id="a">\n${stored}\n</pasted_content id="a">`, 2)).toEqual({ role: "user", text, at: 2, from: "operator" });
+  }
+});
+
+describe("the Studio's chat reply time", () => {
+  const say = (text: string, at: number) => textTurn("assistant", text, at)!;
+  const user = (text: string, at: number) => textTurn("user", text, at)!;
+  const asked = user(chatLine("how far are we?"), 1);
+  const poke = user("dev-studio: 1 new message for you", 10);
+  const rewake = user('<task-notification>\n<summary>Stop hook feedback</summary>\n</task-notification>\n<system-reminder>\nStop hook blocking error from command "Stop": dev-studio rewake\n</system-reminder>', 10);
+
+  test("a reply to a board line or a terminal line counts, through its tool calls", () => {
+    expect(replyAt([asked, toolTurn("Bash", { command: "ds board" }, 2), say("halfway", 3)])).toBe(3);
+    expect(replyAt([user("how far?", 1), say("halfway", 3)])).toBe(3);
+  });
+  test("an answer's closing words, in a turn a loop line started, do not count", () => {
+    for (const start of [poke, rewake]) {
+      expect(replyAt([start, toolTurn("Bash", { command: "ds msg reply 7 done" }, 11), say("Answered.", 12)])).toBeNull();
+      expect(replyAt([asked, say("halfway", 3), start, say("Answered.", 12)])).toBe(3);
+      expect(replyAt([asked, say("halfway", 3), start, say("Answered.", 12), user(chatLine("and now?"), 20), say("done", 21)])).toBe(21);
+    }
+  });
+  test("a background task's notice inside the operator's turn does not end it", () => {
+    const notice = user("<task-notification>\n<status>completed</status>\n<summary>tests</summary>\n</task-notification>", 5);
+    expect(notice.notice).toBe(true);
+    expect(replyAt([asked, notice, say("all green", 6)])).toBe(6);
+  });
+  test("a new session ends it", () => {
+    expect(replyAt([asked, { role: "marker", text: "new session", at: 4 }, say("hello", 5)])).toBeNull();
+  });
 });
 
 describe("crew-terminal-access U5: a conversation, not a tool log", () => {

@@ -1562,7 +1562,7 @@ DS_STATE_ROOT="$SR" bun "$ROOT/tests/board-studio-db.ts" "$SL" --chatty
 DS_STATE_ROOT="$SR" PATH="$NP" "$ROOT/bin/board/board.sh" "$SL" --json > "$TMP/studio-chatty.json"
 jt "studio: mail sent to _studio/studio counts as unread" "$TMP/studio-chatty.json" '.studio[0] | .unread == 1 and .reply_due == 0'
 jt "studio: working from observed_workers" "$TMP/studio-chatty.json" '.studio[0].working == true'
-jt "studio: reply_at is the newest assistant text turn" "$TMP/studio-chatty.json" '.studio[0].reply_at != null and (now - .studio[0].reply_at) > 50 and (now - .studio[0].reply_at) < 120'
+jt "studio: reply_at is the newest assistant text after the operator's line" "$TMP/studio-chatty.json" '.studio[0].reply_at != null and (now - .studio[0].reply_at) > 50 and (now - .studio[0].reply_at) < 120'
 st="$(DS_STATE_ROOT="$SR" PATH="$NP" "$ROOT/bin/board/board.sh" "$SL" 2>&1)"
 has "studio: the text line shows the mail count" "$st" "mail:1"
 # U5: after a Studio move the board shows no Studio moved line (the event stays in the Event log).
