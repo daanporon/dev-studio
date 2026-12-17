@@ -521,6 +521,17 @@ describe("an agent that stops again right after a restart, before a walk read it
     expect(r.s.get("episodes", { project: "fx", subject: "ontmux.lead", kind: "crash" })?.count ?? 0).toBe(0);
   }, LONG);
 
+  test("a crash still counts when the loop closed another terminal in the folder", async () => {
+    const r = await rig();
+    const l = await startLead(r);
+    for (const kind of ["stray", "duplicate"])
+      r.s.db.run("INSERT INTO orca_calls (retry_id, key, op, project, squad, member, at, state, settled_at) VALUES (?, ?, 'terminal.close', 'fx', 'ontmux', ?, ?, 'completed', ?)",
+        [`t-${kind}`, `${kind}-close:t9`, String(l.wt), r.now(), r.now()]);
+    crash(r, l);
+    await until(r, l, 2);
+    expect(r.s.get("episodes", { project: "fx", subject: "ontmux.lead", kind: "crash" })?.count ?? 0).toBe(1);
+  }, LONG);
+
   test("a Lead given up on and started again by hand is no longer given up on once it keeps running", async () => {
     const r = await rig();
     const l = await startLead(r);
