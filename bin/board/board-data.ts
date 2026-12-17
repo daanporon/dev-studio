@@ -92,6 +92,7 @@ import { hostLink, hostUnreachable } from "../loop/squad/host-reach.ts";
 import { stuckHosts } from "../loop/squad/side-update.ts";
 import { onSide } from "../loop/squad/backend.ts";
 import { liveRefusal } from "../loop/chat/live.ts";
+import { remark, replyAt as chatReplyAt } from "../loop/chat/turns.ts";
 import { linkWish } from "../loop/fulfil/link.ts";
 import { tailnetIp } from "../loop/io/tailnet.ts";
 import { codeRev } from "../link/client.ts";
@@ -2153,7 +2154,7 @@ function crewFacts(db: Db, project: string, m: any, accts: any[]) {
 // Studio really runs (its walk is the Studio's agent only, so a ds-loop pane beside it never reads
 // as it). null when the project has no Studio worktree. The header's Studio button (chat-with-studio U1)
 // reads `unread` / `reply_due` (the Crew box's counts for role studio), `working` (mid-turn) and `reply_at`
-// (the newest assistant text turn's time, null when none, gone or a screen tail).
+// (the time of its newest answer to an operator line, replyAt in chat/turns.ts; null when none, gone or a screen tail).
 function studioOf(db: Db, label: string, accts: any[]) {
   const wt = studioShownWt(db, label);
   if (!wt) return null;
@@ -2169,11 +2170,7 @@ function studioOf(db: Db, label: string, accts: any[]) {
   try {
     const oc = db.one("SELECT source, turns, gone_at FROM observed_chat WHERE project = ? AND wt = ?", label, wt);
     if (oc && oc.gone_at == null && oc.source !== "screen") {
-      const turns = JSON.parse(String(oc.turns ?? "[]"));
-      for (let i = turns.length - 1; i >= 0; i--) {
-        const t = turns[i];
-        if (t && t.role === "assistant" && !t.tool && t.at != null) { replyAt = Number(t.at); break; }
-      }
+      replyAt = chatReplyAt(remark(JSON.parse(String(oc.turns ?? "[]"))));
     }
   } catch { /* loop.db before migration 0044, or unreadable turns: no reply time */ }
   const live = studioLive(db.s, label);

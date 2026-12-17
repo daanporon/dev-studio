@@ -30,7 +30,7 @@ if (process.argv.includes("--moved"))
 if (process.argv.includes("--chatty")) {
   sendMessage(s, { to: { project: label, squad: "_studio", role: "studio", suffix: "" }, from: { project: label, squad: "sq", role: "lead", suffix: "", member: null },
     subject: "need a call", body: "which way?" }, now);
-  const turns = JSON.stringify([{ role: "assistant", text: "older", at: now - 90 }, { role: "assistant", text: "latest reply", at: now - 60 },
+  const turns = JSON.stringify([{ role: "user", text: "how is it going?", from: "operator", at: now - 100 }, { role: "assistant", text: "older", at: now - 90 }, { role: "assistant", text: "latest reply", at: now - 60 },
     { role: "assistant", tool: "2 tools", text: "2 tools", at: now - 30 }, { role: "user", text: "q", at: now - 10 }]);
   s.db.run("INSERT INTO observed_chat (project, wt, agent, source, path, read_to, size, turns, updated_at) VALUES (?, ?, 'claude', 'transcript', '/x.jsonl', 1, 1, ?, ?)", [label, wt, turns, now]);
   s.db.run("UPDATE observed_workers SET state = 'working' WHERE project = ? AND wt = ?", [label, wt]);

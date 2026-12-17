@@ -29,7 +29,10 @@ export const MAX_RUN_LIST = 10;    // the calls a folded run lists
 
 // The line the loop types for a board chat (fulfil/chat.ts), and the prefix that marks it in a transcript.
 export const CHAT_PREFIX = "dev-studio board, the operator says: ";
-export const chatLine = (text: string) => `${CHAT_PREFIX}${text}`;
+// A text that opens with a quote goes on the next line, so its `> ` starts one. The harness may drop the space
+// before that break, so a transcript's line is matched by CHAT_LEAD.
+export const chatLine = (text: string) => `${CHAT_PREFIX}${text.startsWith(">") ? "\n" : ""}${text}`;
+const CHAT_LEAD = /^dev-studio board, the operator says:(?: |(?=\r?\n))/;
 
 // Who a user turn is from (U7): one decision, made here by the loop, never by the board.
 // `machine` lines are what the loop or the harness typed, not the operator. A new line the loop types must
@@ -42,7 +45,7 @@ const PASTED = /^\s*<pasted_content\b[^>]*>([\s\S]*?)<\/pasted_content[^>]*>\s*$
 
 export function userSource(text: string): UserSource {
   const t = text.trim();
-  if (t.startsWith(CHAT_PREFIX)) return "operator-board";
+  if (CHAT_LEAD.test(t)) return "operator-board";
   if (INTERRUPTED.test(t)) return "interrupted";
   if (MACHINE_LINE.test(t) || harnessText(t)) return "machine";
   return "operator-terminal";
@@ -58,6 +61,24 @@ export function remark(turns: Turn[]): Turn[] {
     if (src === "interrupted") return { ...t, from: "interrupted" };
     return t;
   });
+}
+
+// A line the loop started a turn with, as textTurn stores it: a poke it typed, or the Studio's rewake Stop hook
+// (a task notification, so it is stored as a notice). Any other notice or harness wrapper can land inside a turn.
+const loopLine = (t: Turn) => t.role === "user" && !t.from
+  && (t.notice ? t.text.includes("Stop hook feedback") : /^\s*(?:dev-studio\b|Stop hook feedback)/i.test(t.text));
+
+// When an agent last answered the operator: the newest assistant text that follows an operator line with no loop
+// line between them. Its words in a turn the loop started (say after `ds msg reply`) are not a chat reply.
+export function replyAt(turns: Turn[]): number | null {
+  let at: number | null = null, asked = false;
+  for (const t of turns) {
+    if (!t) continue;
+    if (t.role === "marker" || loopLine(t)) asked = false;
+    else if (t.from === "operator") asked = true;
+    else if (asked && t.role === "assistant" && !t.tool && t.at != null) at = Number(t.at);
+  }
+  return at;
 }
 
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
@@ -90,11 +111,11 @@ export function textTurn(role: Turn["role"], text: string, at: number | null): T
   // A multi-line board chat (U19) or loop poke (a message poke with its text, reduce-token-spend U1) is pasted
   // whole, so the harness may store it wrapped as a paste: unwrapped, it is the operator's board line or a machine line.
   const board = role === "user" ? PASTED.exec(t) : null;
-  if (board && (board[1].trim().startsWith(CHAT_PREFIX) || /^\s*dev-studio\b/i.test(board[1]))) t = board[1].trim();
+  if (board && (CHAT_LEAD.test(board[1].trim()) || /^\s*dev-studio\b/i.test(board[1]))) t = board[1].trim();
   const src = role === "user" ? userSource(t) : null;
   let images: (string | null)[] | undefined, files: (string | null)[] | undefined;
   if (src === "operator-board") {
-    t = t.slice(CHAT_PREFIX.length).trim();
+    t = t.replace(CHAT_LEAD, "").trim();
     // The suffixes the loop typed for attached files, then images (fulfil/chat.ts), are cut off before
     // redaction and the text cut: each path becomes its file name, `[Image #N]` (the TUI made an attachment
     // of it) or anything else becomes null.

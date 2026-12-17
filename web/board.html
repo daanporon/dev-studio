@@ -7500,7 +7500,8 @@ function StudioMenu({ st, source, toast }) {
 const studioDot = (st) => {
   const k = chatSeenKey(st.label, st.wt);
   let seen = lstore.get(k, null);
-  if (seen == null && st.reply_at != null) { lstore.set(k, st.reply_at); seen = st.reply_at; }
+  // The first visit marks what is there as seen; with no reply yet that is 0, so the first one to come is new.
+  if (seen == null) { seen = st.reply_at ?? 0; lstore.set(k, seen); }
   return st.reply_at != null && seen != null && st.reply_at > seen;
 };
 const studioOffWhy = (st) => st.state === "no-folder" ? "This project's Studio is not running and its worktree is gone: run ds up " + st.label + " on the host" : st.state === "unclear" ? "Several terminals could be this project's Studio: close the extra one" : STUDIO_NOT_ADOPTED;

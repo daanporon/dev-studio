@@ -138,3 +138,18 @@ test("a refused answers list has its body read, and the robot shows no answer an
     expect(n(".studio-err")).toBe(0);
   } finally { await r.window.happyDOM.close(); }
 });
+
+test("a first visit with no chat reply yet marks nothing seen, so the first reply to come lights the dot", async () => {
+  const k = "b:chat-seen:fixture/wt-s";
+  const r = await mount({ ...empty, project: "fixture", studio: [entry] });
+  let mark: string | null = null;
+  try {
+    mark = await until(() => r.window.localStorage.getItem(k));
+  } finally { await r.window.happyDOM.close(); }
+  expect(mark).toBe("0");
+  const r2 = await mount({ ...empty, project: "fixture", studio: [{ ...entry, reply_at: 100 }] }, false, {}, (w: any) => w.localStorage.setItem(k, mark!));
+  try {
+    await until(() => r2.window.document.querySelectorAll(".studio-new-dot").length === 1);
+    expect(r2.window.document.querySelector(".studio-bot")!.getAttribute("aria-label")).toBe("Studio, awake, new reply");
+  } finally { await r2.window.happyDOM.close(); }
+});
