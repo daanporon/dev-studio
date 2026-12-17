@@ -807,7 +807,7 @@ briefs_fixture
 board "$LBL" > "$TMP/b1.json"
 jt "U5: ten briefs listed newest first" "$TMP/b1.json" '(.briefings | length) == 10 and .briefings[0].date=="2026-11-13" and .briefings[9].date=="2026-11-02"'
 jt "U5: only the latest carries markdown" "$TMP/b1.json" '(.briefings[0].markdown | startswith("# Brief 2026-11-13")) and ([.briefings[1:][] | has("markdown")] | any | not)'
-eq "U5: page groups briefs by week and loads on click" "$(grep -cF 'Briefs — none yet' "$ROOT/web/board.html")$(grep -cF 'const weekOf' "$ROOT/web/board.html")$(grep -cF 'fetch("api/briefing?project="' "$ROOT/web/board.html")$(grep -cF 'lstore.set("b:briefs"' "$ROOT/web/board.html")" "1112"
+eq "U5: page shows one brief under a day row and loads an older day" "$(grep -cF 'Briefs — none yet' "$ROOT/web/board.html")$(grep -cF 'function BriefCal' "$ROOT/web/board.html")$(grep -cF 'fetch("api/briefing?project="' "$ROOT/web/board.html")$(grep -cF 'lstore.set("b:briefs"' "$ROOT/web/board.html")" "1112"
 
 # U1: the latest brief's `prs` map comes from observed_prs: a known #n has its url, an unknown one
 # is absent, and a number two repos share (two urls) is left out too.

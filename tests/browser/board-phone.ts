@@ -866,6 +866,35 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
     return rows.length > 1 && rows[0] === "rainbow none" && rows.slice(1).every((x) => !x.startsWith("rainbow"));
   } },
   { name: "flow", strict: true, kind: "page", open: async (p) => { await p.locator("#flow").scrollIntoViewIfNeeded(); await p.waitForTimeout(300); return (await p.locator(".flow-col").count()) > 1; } },
+  // The Briefs section with its month calendar open: the row's buttons and the calendar's days are tall enough to tap on a phone, and the calendar stays inside the screen.
+  { name: "briefs-calendar", strict: true, kind: "page", open: async (p, base) => {
+    await p.route("**/board.json*", async (r: any) => {
+      const res = await r.fetch().catch(() => null), j = res && await res.json().catch(() => null);
+      if (!j) return;
+      j.briefing_schedule = null;
+      j.briefings = [{ date: "2026-01-13", markdown: "# Tue 13 Jan\n\nA made-up brief." }, { date: "2026-01-12" }, { date: "2026-01-09" }];
+      await r.fulfill({ response: res, json: j }).catch(() => {});
+    });
+    await p.reload({ waitUntil: "networkidle" });
+    const d = p.locator("details#briefs");
+    if (!(await d.count())) return false;
+    if (!(await d.evaluate((e: any) => e.open))) await d.locator("summary").first().click();
+    await d.evaluate((e: any) => e.scrollIntoView());
+    if (base) return true;   // the base page has no calendar
+    if (!(await click(p, '#briefs [data-brief="date"]'))) return false;
+    await p.waitForTimeout(300);
+    const bad = await p.evaluate(() => {
+      const out: string[] = [], cal = document.querySelector("#briefs .brief-cal");
+      if (!cal) return ["no calendar"];
+      const c = cal.getBoundingClientRect();
+      if (c.left < 0 || c.right > document.documentElement.clientWidth) out.push(`the calendar spans ${Math.round(c.left)}-${Math.round(c.right)} px`);
+      if (matchMedia("(max-width:600px)").matches)
+        for (const b of document.querySelectorAll("#briefs .brief-nav button")) if (b.getBoundingClientRect().height < 43.5) out.push(`a ${Math.round(b.getBoundingClientRect().height)} px button: ` + (b.getAttribute("aria-label") || b.textContent));
+      return out;
+    });
+    for (const x of bad) console.log(`  briefs-calendar: ${x}`);
+    return !bad.length;
+  } },
   { name: "evlog", strict: true, kind: "page", open: async (p) => { const d = p.locator("details#events"); if (!(await d.count())) return false; await d.locator("summary").first().click(); await p.waitForTimeout(800); return (await p.locator(".ev").count()) > 0; } },
   { name: "menu", strict: true, kind: "page", open: (p) => click(p, ".row.squad .squad-menu") },   // the row's first .acts-btn is its chat button (#412)
   { name: "settings", strict: true, open: openSettings },
