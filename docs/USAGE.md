@@ -864,6 +864,13 @@ and folds back when it empties, unless you had opened it. The squad filter and t
 strip. While the host brake is hit, Queued stays open so its banner shows. The free slots (`normal 3/4`) stand once under the Queued
 heading, not on each card, and a unit's name takes up to two lines.
 
+**Units that wait on other work.** A unit can wait for another unit, another squad's unit or a GitHub PR
+(`ext-deps: acme/app#12` in the plan; ask the squad's Lead to add or drop one later). It starts by itself on the tick after the
+loop sees the PR merged. Until then its card sits in **Queued**, under **not ready** → **on other work**, and says
+`waits on acme/app#12`. Click it: **Needs** links the PR with its state, and shows ✓ once it merged. A PR that was closed without
+merging, or that GitHub does not find, gives one card under **Needs you** with the unit, the PR and the reason; it goes away when
+the PR is reopened or merged, or when the wait is dropped.
+
 **Flow cards.** The web board's Flow draws one card per open unit. A red card counts in the header's **stuck** number and means
 nobody is moving the unit; an amber one counts as **slow**. A card well past the typical time for its stage is stuck when its
 Builder has shown no sign of work for `flow_quiet_min` (20 minutes), else slow; a ready PR still waiting for `finish-unit.sh`, or on the Lead to merge it (`auto_merge` off), past
@@ -876,8 +883,8 @@ when the PR opened and leaves `red <age>` out. The unit rows and the text board 
 the board shows and counts, not the loop's pokes (`pr_stale_min`).
 
 On the web board each squad has two dropdowns: **work units** (the list above, with
-each unit's live status and PR chip); with the light lane on (`max_light_builders` > 0) a light unit also carries a `light` chip next to its Tier (`light→normal` once its CPU passed `light_lane_cpu_h`; the tooltip names the rule and CPU-hours), and the Builders tile reads `normal x/max_builders · light y/max_light_builders` and **pipeline graph** (the unit dependency graph,
-drawn with Mermaid — an add-on that needs internet to render; offline it degrades to the
+each unit's live status and PR chip); with the light lane on (`max_light_builders` > 0) a light unit also carries a `light` chip next to its Tier (`light→normal` once its CPU passed `light_lane_cpu_h`; the tooltip names the rule and CPU-hours), and the Builders tile reads `normal x/max_builders · light y/max_light_builders` and **pipeline graph** (the unit dependency graph, with a node of its own, and its state, for each
+PR or other squad's unit a unit waits on; drawn with Mermaid — an add-on that needs internet to render; offline it degrades to the
 graph's text, the work-units list is unaffected). Archived squads are in the **Archived**
 section at the bottom of the board, under the Event log, closed until you open it, so a
 finished squad's units/PRs/plan stay viewable without cluttering the live board. The browser

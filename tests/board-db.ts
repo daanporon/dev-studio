@@ -21,7 +21,7 @@
 //                                                path names a real file, e.g. a tests/fixtures/liveness/ transcript)
 //   terminals  [[handle, wt, squad, agent?]]              observed_terminals (live)
 //   worktrees  [[wt, branch|null, gone?]]         observed_worktrees (gone = gone_at set)
-//   prs        [{repo, pr, url?, state, draft?, ci?, review?, head?, unit?, verdict?, reasons?, stale?, gone?}]  observed_prs (GitHub rows)
+//   prs        [{repo, pr, url?, state, draft?, ci?, review?, head?, unit?, verdict?, reasons?, stale?, gone?, detail?}]  observed_prs (GitHub rows)
 //   repos      {selector: "owner/name"}           config rows file github, key repo:<selector>
 //   docs       {topic: "raw doc"}                 a squads row whose doc won't parse (a broken squad)
 //   events     n | [{at?, ago?, squad?, unit?, member?, kind?, payload?}]  n fixture events, or these (ago: seconds before now)
@@ -84,7 +84,7 @@ s.tx(() => {
     for (const [wt, branch, gone] of seed.worktrees ?? []) s.upsert("observed_worktrees", { project, wt }, { path: wt, branch: branch ?? null, observed_at: orcaAt, gone_at: gone ? orcaAt : null });
     for (const p of seed.prs ?? []) {
       s.upsert("observed_prs", { project, ref: `${p.repo}#${p.pr}` }, { repo: p.repo, pr: p.pr, url: p.url ?? null, state: p.state ?? "OPEN", draft: p.draft ? 1 : 0, ci: p.ci ?? "green",
-        review: p.review ?? "none", head: p.head ?? null, unit: p.unit ?? null, verdict: p.verdict ?? null, reasons: p.reasons == null ? null : JSON.stringify(p.reasons), stale: p.stale ?? 0, detail: "full", observed_at: at, gone_at: p.gone ? at : null });
+        review: p.review ?? "none", head: p.head ?? null, unit: p.unit ?? null, verdict: p.verdict ?? null, reasons: p.reasons == null ? null : JSON.stringify(p.reasons), stale: p.stale ?? 0, detail: p.detail ?? "full", observed_at: at, gone_at: p.gone ? at : null });
     }
     for (const [sel, nwo] of Object.entries(seed.repos ?? {})) s.upsert("config", { project, file: "github", key: `repo:${sel}` }, { value: nwo, observed_at: at });
     for (const [topic, doc] of Object.entries(seed.docs ?? {})) s.upsert("squads", { project, topic }, { status: "running", doc, updated_at: at, observed_at: at });

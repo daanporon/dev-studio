@@ -15,7 +15,7 @@ describe("the fixture board", () => {
   afterAll(() => f.cleanup());
 
   test("Queued: each group with its note, and the time since its deps finished", () => {
-    expect(card("u1-dep-wait")).toMatchObject({ stage: "queued", group: "waiting on another unit", note: "waits on u2-building" });
+    expect(card("u1-dep-wait")).toMatchObject({ stage: "queued", group: "waiting on other work", note: "waits on u2-building" });
     expect(card("u3-held")).toMatchObject({ stage: "queued", group: "held", note: "after the demo" });
     expect(card("u4-plan")).toMatchObject({ stage: "queued", group: "held", note: "plan not approved" });
     expect(card("u5-slot")).toMatchObject({ group: "waiting for a slot", note: "at max_builders 6", since: null, in_stage_s: null });
@@ -122,7 +122,7 @@ const one = (u: FlowUnit, events: FlowEvent[] = [], floor = 10) => flow([u], eve
 describe("flow.ts", () => {
   test("parked and stopped ride on the card, only when set", () => {
     expect(one(unit("u1", { status: "planned", hold: true, parked: "held" }))).toMatchObject({ stage: "queued", parked: "held" });
-    expect(one(unit("u2", { status: "planned", blocked_by: ["u1"], parked: "behind" }))).toMatchObject({ group: "waiting on another unit", parked: "behind" });
+    expect(one(unit("u2", { status: "planned", blocked_by: ["u1"], parked: "behind" }))).toMatchObject({ group: "waiting on other work", parked: "behind" });
     expect(one(unit("u3", { status: "planned", parked: null, stopped: false }))).not.toHaveProperty("parked");
     expect(one(unit("u4", { stopped: true }))).toMatchObject({ stopped: true });
   });
@@ -153,7 +153,7 @@ describe("flow.ts", () => {
     expect(h({}, []).note).toBe("held");
     const st = (o: object) => unitStage(unit("u", { status: "planned", ...o }), undefined, 500);
     expect(st({ hold: true })).toMatchObject({ group: "held", since: null });
-    expect(st({ blocked_by: ["x"] })).toMatchObject({ group: "waiting on another unit", since: null });
+    expect(st({ blocked_by: ["x"] })).toMatchObject({ group: "waiting on other work", since: null });
     expect(st({})).toMatchObject({ group: "waiting for a slot", since: 500 });
   });
 

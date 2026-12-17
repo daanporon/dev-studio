@@ -368,8 +368,8 @@ test("U5-5. merged cards: pr_url renders a link, null pr_url plain #N, no pr nei
 
 test("U5-6. group headers: short labels, full name in the tooltip", () => {
   const { flowGroupLabel } = L();
-  expect(["waiting for a slot", "waiting for an account", "waiting on another unit", "held", "coding"].map(flowGroupLabel))
-    .toEqual(["for a slot", "for an account", "on another unit", "held", "coding"]);
+  expect(["waiting for a slot", "waiting for an account", "waiting on other work", "held", "coding"].map(flowGroupLabel))
+    .toEqual(["for a slot", "for an account", "on other work", "held", "coding"]);
   const q = col(render({}, lstoreOf({ "b:flow:notready": true })).view, "queued"), hdr = nodes(q).find((n) => n.str.includes('class="fgrp static"'));
   expect(hdr).toBeTruthy(); expect(hdr.values[0]).toMatch(/^waiting |^held/);   // title = the full group name
 });
@@ -387,7 +387,7 @@ const qcards = (n: number, pos: boolean, group = "waiting for a slot", from = 0)
 const withQ = (cards: any[], counts = {}) => ({ ...flow, cards, merged: [], counts: { ...flow.counts, queued: cards.length, ...counts } });
 const rq = (cards: any[], store = lstoreOf(), o: any = {}) => { const l = L(); return { l, store, view: l.FlowSection({ flow: withQ(cards), lstore: store, focus: null, onAsk: () => {}, now: FX_NOW, showProject: false, ...o }) }; };
 const cardsIn = (view: any) => nodes(col(view, "queued")).filter((n) => n.values.some((x: any) => typeof x === "string" && x.startsWith("fcard ")));
-const mixed = () => [...qcards(5, true), ...qcards(2, false, "waiting on another unit"), ...qcards(1, false, "held")];
+const mixed = () => [...qcards(5, true), ...qcards(2, false, "waiting on other work"), ...qcards(1, false, "held")];
 
 test("U6-5. next up shows the first 3 numbered cards, show all 5 shows five, a second click shows 3 again", () => {
   const { view } = rq(mixed());
@@ -417,16 +417,16 @@ test("U6-5b. show all renders all five and the toggle reads show first 3", () =>
 });
 
 test("U6-6. not ready is closed by default, opens into two labelled groups, writes b:flow:notready and stays open", () => {
-  const cards = [...qcards(5, true), ...qcards(2, false, "waiting on another unit"), ...qcards(1, false, "held")];
+  const cards = [...qcards(5, true), ...qcards(2, false, "waiting on other work"), ...qcards(1, false, "held")];
   const { view, store } = rq(cards);
   const q = text(col(view, "queued"));
-  expect(q).toContain("▸ not ready"); expect(q).not.toContain("on another unit");
+  expect(q).toContain("▸ not ready"); expect(q).not.toContain("on other work");
   click(nodes(col(view, "queued")).find((n) => n.str.includes('class="fgrp"') && text(n).includes("not ready")));
   expect(store.writes).toContainEqual(["b:flow:notready", true]);
   const open = text(col(rq(cards, store).view, "queued"));
-  expect(open).toContain("▾ not ready"); expect(open).toContain("on another unit"); expect(open).toContain("held");
+  expect(open).toContain("▾ not ready"); expect(open).toContain("on other work"); expect(open).toContain("held");
   const v2 = col(rq(cards, store).view, "queued");
-  expect(nodes(v2).filter((n) => n.str.includes('data-group=')).map((n) => n.values[0])).toEqual(["waiting on another unit", "held"]);
+  expect(nodes(v2).filter((n) => n.str.includes('data-group=')).map((n) => n.values[0])).toEqual(["waiting on other work", "held"]);
   expect(cardsIn(rq(cards, store).view)).toHaveLength(3 + 3);
 });
 

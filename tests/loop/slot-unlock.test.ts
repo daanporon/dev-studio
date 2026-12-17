@@ -232,6 +232,22 @@ describe("the next free seat", () => {
   });
 });
 
+describe("a unit that waits on a GitHub PR", () => {
+  test("takes no seat until the PR merges, and counts for what its own squad's units unlock", () => {
+    const f = setup(1);
+    const pr = (row: Record<string, unknown>) => f.store.upsert("observed_prs", { project: "p", ref: "acme/app#12" }, { pr: 12, repo: "acme/app", observed_at: T, ...row });
+    f.unit("one", "ext", "planned", { ext: ["acme/app#12"] });   // the older one
+    f.unit("one", "next", "planned");
+    expect(order(f)).toEqual(["one/next"]);                      // not read yet
+    for (const row of [{ state: "OPEN" }, { state: "CLOSED" }, { state: null, detail: "missing" }]) { pr(row); expect(order(f)).toEqual(["one/next"]); }
+    pr({ state: "MERGED", detail: null });
+    expect(order(f)).toEqual(["one/ext", "one/next"]);
+    expect(slotted(f.store, "p", T)).toEqual(new Set(["one\0ext"]));   // one seat: the older unit's
+    f.unit("one", "both", "planned", { deps: ["next"], ext: ["acme/app#13"] });
+    expect(count(f, "one", "next")).toBe(1);                     // a PR in ext_deps is no unit of the chain
+  });
+});
+
 describe("(8) unblock_first off gives today's line", () => {
   test("every fixture, by urgent, blocks, focus, dispatched, then age", () => {
     const r = fixtures.root(true);

@@ -3,14 +3,17 @@
 `roles/lead.md` sends you here when a unit must wait, be held or be cancelled, when it depends on another
 squad's unit, when the board releases or cancels a unit, and when a plan's approval is taken back.
 
-## A unit that waits on another squad's unit
+## A unit that waits on another squad's unit or a GitHub PR
 
-It carries the peer unit as an ext dep, stored as `ext_deps`. A plan line's `— ext-deps: <squad>/<slug>`
-is recorded by `register-plan`; otherwise record it with `add-ext-dep <slug> <squad>/<slug>` (repeatable)
+It carries the peer unit or the PR as an ext dep, stored as `ext_deps`. A plan line's
+`— ext-deps: <squad>/<slug>` or `— ext-deps: <owner>/<repo>#<n>` (or the PR's URL) is recorded by
+`register-plan`; otherwise record it with `add-ext-dep <slug> <ref>` (repeatable)
 and drop it with `drop-ext-dep`. `ready-units` holds the unit until the peer unit is `done` (live squad
-state or its archive). A missing squad or unit blocks it too: check `ext-deps-status <slug>`, and
-`drop-ext-dep` the ref if the peer unit will never exist, rather than letting the unit sit. The board
-shows the wait (`waits on <squad>/<unit> (<status>)`).
+state or its archive) or the PR is merged. A missing squad, unit or PR blocks it too, and so does a PR closed
+without merging: check `ext-deps-status <slug>`, and
+`drop-ext-dep` the ref if it will never get done, rather than letting the unit sit. The board
+shows the wait (`waits on <squad>/<unit> (<status>)`, `waits on <owner>/<repo>#<n>`). Do not hold such a unit
+by hand: the loop starts it on the tick after it sees the PR merged.
 
 ## Hold a unit that has not started
 
@@ -20,18 +23,20 @@ loop dispatches nothing for it. Holding a unit (`set-unit-hold <slug> on --why �
 withdraws a Builder queued for it that has not started yet, even one you asked for; a started Builder
 keeps running. Release the hold and the loop queues a fresh Builder.
 
-## A started unit that has to wait for another unit
+## A started unit that has to wait for another unit or a PR
 
 For example a fix-first ruling, or a red PR blocked by another bug. Run
 `bin/role/squad-state.sh <state> wait-on <slug> <dep-slug> --why "<reason>"`
-(`--ext-dep <squad>/<slug>` for another squad's unit). Do **not** tell its Builder to hold in chat: it
+(`--ext-dep <squad>/<slug>` for another squad's unit, `--ext-dep <owner>/<repo>#<n>` for a GitHub PR). Do **not** tell its Builder to hold in chat: it
 would sit idle on a Builder slot. The loop pauses that Builder (its slot frees, `waiting on <dep>`) and
 restarts it from its journal when the dep merges. `wait-off` undoes it. A fix-first unit's plan line may
 say `— blocks: <units>`, and then `register-plan` runs `wait-on` for you.
 
 ## A started unit that waits on something outside the squad
 
-An outside ticket, an outside PR, an operator who said hold it. Run
+An outside ticket, an operator who said hold it. For a GitHub PR use `wait-on --ext-dep` (above): it frees the
+slot and restarts the Builder on the merge. Use `--pr` here only when the Builder has to stay up until that PR
+merges. Run
 `bin/role/squad-state.sh <state> set-unit-hold <slug> on --why "<reason>" [--pr <owner/repo#n>]`
 and tell its Builder to wait. The loop then sends that unit no pokes (no "unit still open" nudge, no PR
 stale or merge-ready poke, no auto-merge) and the board shows `Lead hold · <reason>`. Release it with

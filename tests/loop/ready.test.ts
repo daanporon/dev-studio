@@ -110,6 +110,36 @@ describe("ready-units", () => {
     check(false);
   });
 
+  test("every readiness path waits for a GitHub PR to merge, and the Builder is wished on the tick after that is seen", async () => {
+    const t = setup(), slug = "u3-loop-daemon-skeleton-health";
+    for (const u of ["u6-takes-u5", "u9-ext-archived"]) t.unit(u, "hold", 1);
+    t.unit(slug, "ext_deps", JSON.stringify(["acme/app#12"]));
+    writeFileSync(join(t.s.root, ".loop-migrated"), "test\n");
+    const pr = (row: Row) => t.s.upsert("observed_prs", { project: "fx", ref: "acme/app#12" }, { pr: 12, repo: "acme/app", observed_at: T, gone_at: null, ...row });
+    const check = (status: string, isReady: boolean) => {
+      exportJson(t.s);
+      const state = join(t.s.root, "fx", "squads", "demo.json"), env = { ...process.env, DS_STATE_ROOT: t.s.root };
+      const ss = (...a: string[]) => Bun.spawnSync([join(ROOT, "bin", "role", "squad-state.sh"), state, ...a], { env }).stdout.toString();
+      expect(ss("ext-deps-status", slug)).toBe(`acme/app#12\t${status}\n`);
+      expect([status, ss("ready-units").split("\n").includes(slug)]).toEqual([status, isReady]);
+      const cli = Bun.spawnSync([DS, "--state", t.s.root, "units", "fx", "demo", "--ready"]);
+      expect([status, JSON.parse(cli.stdout.toString()).includes(slug)]).toEqual([status, isReady]);
+    };
+    let at = T;
+    const step = async (status: string, row?: Row) => {
+      if (row) pr(row);
+      check(status, status === "merged");
+      await t.tick(at += MIN);
+      expect([status, t.wish(slug)?.want ?? null]).toEqual([status, status === "merged" ? "running" : null]);
+    };
+    await step("not read yet");
+    await step("open", { state: "OPEN" });
+    await step("closed", { state: "CLOSED" });
+    await step("missing", { state: null, detail: "missing" });
+    await step("open", { state: "OPEN", detail: null });   // reopened
+    await step("merged", { state: "MERGED" });
+  }, 30_000);
+
   test("the loop's ready set is squad-state.sh ready-units on the fixture", () => {
     const t = setup();
     const units = t.s.db.query("SELECT * FROM units WHERE project = 'fx' AND squad = 'demo'").all() as never[];
