@@ -808,8 +808,9 @@ export function limitReset(env: Env, text: string, anchor: number, noroll: boole
 }
 
 /** limited: "<worktree_id>\t<reset epoch or ->\t<notice>[\tdialog]" per worker whose screen shows a usage-limit
- *  notice. An idle or done worker counts once silent for DS_SWEEP_SILENT_MIN (default 10) minutes; with no
- *  state time it uses its last output, and with neither only a recognised dialog counts, anchored at now. A
+ *  notice. With a recognised dialog on screen an idle, done or waiting worker counts at once. Without it an
+ *  idle or done worker counts once silent for DS_SWEEP_SILENT_MIN (default 10) minutes (with no state time,
+ *  since its last output; with neither, not at all) and a waiting one never does. A
  *  `working` worker counts only when its terminal has been silent that long (the limit dialog: Claude Code
  *  sits on "What do you want to do?" while worker-states still reads working) or the dialog shows (the
  *  silence wait waived, the row's 4th field `dialog`). The notice is printed cut to 160 bytes; the reset is
@@ -843,6 +844,9 @@ export async function limited(ctx: Ctx): Promise<Uint8Array> {
         recent = !(now - Math.floor(Number(since) / 1000) >= silent * 60);
         anchor = Math.floor(Number(since) / 1000);
       }
+    } else if (st === "waiting") {
+      if (!isNum(since)) since = awkField2(actRows, wt);
+      anchor = isNum(since) ? Math.floor(Number(since) / 1000) : now;
     } else if (st === "working") {
       const act = awkField2(actRows, wt);
       if (!isNum(act)) continue;
@@ -861,7 +865,9 @@ export async function limited(ctx: Ctx): Promise<Uint8Array> {
     if (tailw.slice(at + 1).some((l) => ENTRY_RE.test(l) || (wagent === "muse" && MUSE_ENTRY_RE.test(l)))) continue;
     const login = gre.test(tailw[at]);
     const credits = cre.test(tailw[at]) || login;
-    if (recent && !credits) continue;
+    const dlg = !credits && dialog(tailw);
+    if (st === "waiting" && !dlg) continue;
+    if (recent && !credits && !dlg) continue;
     // A narrow pane wraps the notice ("resets Nov 2,\n     6pm (Europe/Berlin)"): the reset is read across
     // the lines indented under it; the notice stays its first line.
     const d = tailw[at].match(/^[ \t]*/)![0].length;
@@ -871,7 +877,6 @@ export async function limited(ctx: Ctx): Promise<Uint8Array> {
       else break;
     }
     const notice = tailw[at].replace(/^[^A-Za-z0-9]+/, "");
-    const dlg = !credits && dialog(tailw);
     if (timeless && !dlg && !credits) continue;
     // Reset is parsed from the full line (an aggregator 429's ISO reset sits past the 160-byte display cut).
     const reset = credits ? "-" : limitReset(env, notice + wrap, anchor, dlg);

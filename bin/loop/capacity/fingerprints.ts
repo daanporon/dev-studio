@@ -140,10 +140,11 @@ export type LimitRow = { reset: number | null; notice: string; dialog: boolean; 
 const cut = (s: string, n = NOTICE_MAX) => new TextDecoder().decode(new TextEncoder().encode(s).subarray(0, n));
 const bytes = (s: string) => new TextEncoder().encode(s).length;
 
-// limited_scan for one worker. idle/done count once silent SILENT_MIN since `since`, or since their
-// last output when Orca reports no state time; with neither, only a recognised dialog counts,
-// anchored at now. working is anchored at its last output and counts only with the dialog on screen
-// or SILENT_MIN of silence. A billing error (kind "credits") on an idle or done worker counts at once:
+// limited_scan for one worker. With the dialog on screen idle, done and waiting count at once. Without
+// it idle/done count once silent SILENT_MIN since `since`, or since their last output when Orca reports
+// no state time (with neither, not at all), and waiting never counts: it sits on another prompt.
+// working is anchored at its last output and counts only with the dialog on screen or SILENT_MIN of
+// silence.A billing error (kind "credits") on an idle or done worker counts at once:
 // the agent stopped on it, so there is nothing to wait out; a working one keeps the silence rule. An
 // ended login (kind "login", claude-login-ended U2) is read the same way; its notice always keeps the
 // `· Please run /login` tail (a long line is cut in its middle), which names it a login one.
@@ -154,6 +155,8 @@ export function scan(tail: string, g: Gate): LimitRow | null {
     recent = at !== null && g.now - at < g.silentMin * 60;
     timeless = at === null;
     anchor = at ?? g.now;
+  } else if (g.state === "waiting") {
+    anchor = g.since ?? g.lastOutput ?? g.now;
   } else if (g.state === "working") {
     if (g.lastOutput === null) return null;
     anchor = g.lastOutput;
@@ -173,8 +176,9 @@ export function scan(tail: string, g: Gate): LimitRow | null {
   for (let i = lines.length - 1; i >= 0; i--) if (LIMIT_RE.test(lines[i]) || isCredits(lines[i]) || isLogin(i) || (g.agent === "muse" && MUSE_LIMIT_RE.test(lines[i])) || (g.agent === "codex" && CODEX_LIMIT_RE.test(lines[i]))) { at = i; break; }
   if (at < 0 || lines.slice(at + 1).some((l) => ENTRY_RE.test(l) || (g.agent === "muse" && MUSE_ENTRY_RE.test(l)))) return null;
   const login = isCredits(lines[at]) ? null : loginText(at), credits = isCredits(lines[at]) || login !== null;
-  if (recent && !credits) return null;
   const full = lines[at].replace(/^[^A-Za-z0-9]+/, ""), dlg = !credits && dialog(lines);
+  if (g.state === "waiting" && !dlg) return null;
+  if (recent && !credits && !dlg) return null;
   if (timeless && !dlg && !credits) return null;
   if (g.state === "working" && !dlg && g.now - anchor < g.silentMin * 60) return null;
   // A narrow pane wraps the notice ("resets Nov 2,\n     6pm (Europe/Berlin)"): the reset is read

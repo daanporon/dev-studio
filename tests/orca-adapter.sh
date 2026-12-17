@@ -1333,7 +1333,16 @@ ORCA_TERM_PANES="$(no_act)" ; export ORCA_TERM_PANES
 eq  "limited: U40 real screen, no state time -> dialog row with the 6pm reset" "$(lim idle null)" "$(printf 'repo1::/p/lead\t%s\t%s\tdialog' "$want_six" "$SIX")"
 unset ORCA_TERM_PANES
 eq  "limited: U40 real screen, working with recent output -> dialog row" "$(lim working $since)" "$(printf 'repo1::/p/lead\t%s\t%s\tdialog' "$want_six" "$SIX")"
-eq  "limited: U40 no state time, last output just now -> nothing yet" "$(lim idle null)" ""
+eq  "limited: U40 no state time, last output just now -> dialog row at once" "$(lim idle null)" "$(printf 'repo1::/p/lead\t%s\t%s\tdialog' "$want_six" "$SIX")"
+min_ago=$(( (LN - 60) * 1000 ))
+for menu_st in idle "done" waiting; do
+  eq  "limited: the menu on a $menu_st worker for one minute -> dialog row" "$(lim "$menu_st" "$min_ago")" "$(printf 'repo1::/p/lead\t%s\t%s\tdialog' "$want_six" "$SIX")"
+done
+ORCA_SCREEN="$(printf "  ⎿  %s\nDo you want to proceed?\n❯ 1. Yes\n  2. No\n\n  Esc to cancel" "$SIX")" ; export ORCA_SCREEN
+eq  "limited: a waiting worker on another prompt under a notice -> nothing" "$(lim waiting "$min_ago")" ""
+ORCA_SCREEN="$(printf "  ⎿  %s\n❯" "$SIX")" ; export ORCA_SCREEN
+eq  "limited: a notice without the menu, idle for one minute -> still waits" "$(lim idle "$min_ago")" ""
+ORCA_SCREEN="$(cat "$CREDITS")" ; export ORCA_SCREEN
 ORCA_ACT_MS=$(( (LN - 900) * 1000 )) ; export ORCA_ACT_MS
 eq  "limited: U40 no state time, last output long ago -> dialog row" "$(lim idle null)" "$(printf 'repo1::/p/lead\t%s\t%s\tdialog' "$want_six" "$SIX")"
 ORCA_ACT_MS=$(( (LN - 60) * 1000 )) ; export ORCA_ACT_MS
