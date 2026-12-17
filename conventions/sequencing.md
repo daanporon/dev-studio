@@ -17,9 +17,9 @@ the Builders from it:
   `set-unit-hold <slug> on --why "<why>"`.
 - **The Lead follows up** on every dispatched Builder until the plan is done.
 
-A unit that waits on **another squad's** unit or on a **GitHub PR** carries it as an ext dep (a plan line's
-`— ext-deps: <squad>/<slug>` or `— ext-deps: <owner>/<repo>#<n>`, or `add-ext-dep`); `ready-units` holds it
-until that unit is done or that PR is merged.
+A unit that waits on **another squad's** unit, on a **GitHub PR** or on a **ticket** carries it as an ext dep (a plan line's
+`— ext-deps: <squad>/<slug>`, `— ext-deps: <owner>/<repo>#<n>` or `— ext-deps: ABC-12`, or `add-ext-dep`); `ready-units` holds it
+until that unit is done, that PR is merged or that ticket is completed.
 dev-studio has no Dispatcher, so ordering whole topics against each other stays the operator's: if one
 topic genuinely must land before another, spawn the second squad after the first has merged — the
 operator sequences that from the Studio.

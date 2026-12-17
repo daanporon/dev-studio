@@ -4028,9 +4028,9 @@ function mdToHtml(src, soft, slug, tickets) {
 }
 
 let mermaidP;
-// What a unit waits on outside its squad (ext_deps): another squad's unit, or a GitHub PR (it has a `url`).
-const extDone = (status) => status === "done" || status === "closed-done" || status === "merged";
-const extStuck = (u) => (u.ext_deps || []).find((d) => d.status === "missing" || (d.url && d.status === "closed"));
+// What a unit waits on outside its squad (ext_deps): another squad's unit, a GitHub PR (it has a `url`) or a ticket.
+const extDone = (status) => status === "done" || status === "closed-done" || status === "merged" || status === "completed";
+const extStuck = (u) => (u.ext_deps || []).find((d) => d.status === "missing" || (d.url && d.status === "closed") || (d.ticket && d.status === "cancelled"));
 function GraphBox({ s, folded }) {   // folded: starts folded and remembers it apart from the board's (the chat's Overview)
   const key = (folded ? "chatgraph:" : "graph:") + s.label + "/" + s.topic;
   const units = s.units || [];

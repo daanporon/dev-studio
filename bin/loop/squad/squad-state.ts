@@ -35,7 +35,8 @@ import { fileProjectProposal, proposalTarget } from "./project-proposals.ts";
 import { PlanLineError, UNIT_LINE, leadingTicket, linksProblem, parsePlanLine, slugHasTicket, unitParts, type PlanUnit, type UnitText } from "./plan-lines.ts";
 import { limit } from "../settings/limits.ts";
 import { holdOf, prRef } from "./running-hold.ts";
-import { EXT_REF_FORMS, extStatusDone, parseExtRef, prRefState, prState } from "./ext-ref.ts";
+import { EXT_REF_FORMS, extStatusDone, parseExtRef, prRefState, prState, ticketStatus } from "./ext-ref.ts";
+import { defaultTicketService, ticketService } from "../../tracker/source.ts";
 import { approvalOf } from "./approval.ts";
 import { type MemberId, parseMember, whoAmI } from "../core/whoami.ts";
 import { RISKS, afkSpell, recordDecision } from "./afk.ts";
@@ -231,12 +232,13 @@ function cliPlanPath(p: string): string {
   return canonPath(p);
 }
 
-// ext_deps are refs to another squad's unit in the same label dir, or to a GitHub PR (ext-ref.ts); returns the
-// ref as it is stored, so a PR's URL and its short form are one.
-function needExtRef(r: string): string {
-  const x = parseExtRef(r);
+// ext_deps are refs to another squad's unit in the same label dir, to a GitHub PR or to a ticket (ext-ref.ts); returns
+// the ref as it is stored, so a PR's or ticket's URL and its short form are one. `service`: whose ticket a bare id is.
+function needExtRef(r: string, service: string): string {
+  const x = parseExtRef(r, service);
   return x ? x.text : die(2, `squad-state: invalid ext dep '${r}' (want ${EXT_REF_FORMS})`);
 }
+const NOT_FOUND_BY = { pr: "GitHub does not find", ticket: "its ticket service does not find", unit: "is not a known squad unit" };
 const EXT_DEP_VALUE = `squad-state: --ext-dep needs a value (${EXT_REF_FORMS})`;
 
 // --- backends --------------------------------------------------------------------------------------
@@ -439,6 +441,19 @@ function projectOf(path: string): string | null {
   return basename(squads) === "squads" && dirname(project) === canonPath(resolve(stateRoot())) ? basename(project) : null;
 }
 // The project's name when its `ticket_required` setting is on, else null.
+// Whose ticket a bare `ABC-12` is for this state: its project's `tracker`, or Linear.
+function bareTicketService(b: Backend, ...paths: string[]): string {
+  const project = b instanceof StoreBackend ? b.project : paths.filter(Boolean).map(projectOf).find((p) => p !== null);
+  if (!project) return "linear";
+  return defaultTicketService(b instanceof StoreBackend ? b.store : existsSync(dbPath()) ? open() : null, project);
+}
+// A wait on a ticket this host has no key for is taken, and said at once: nothing would release it.
+function warnTicketKeys(waits: { slug: string; ref: string }[]): void {
+  for (const w of waits) {
+    const x = parseExtRef(w.ref), problem = x?.kind === "ticket" ? ticketService(x.service)?.keyProblem() : null;
+    if (problem) warn(`squad-state: note: ${interp(w.slug)} waits on ${interp(w.ref)}, and this host cannot read it: ${problem}`);
+  }
+}
 function ticketProject(b: Backend, ...paths: string[]): string | null {
   const project = b instanceof StoreBackend ? b.project : paths.filter(Boolean).map(projectOf).find((p) => p !== null);
   if (!project) return null;
@@ -465,8 +480,8 @@ function unitText(lines: string[], at: number): UnitText {
 const pfx = (id: string) => lower(id) + "-";
 function planError(msg: string): never { return die(1, `squad-state: register-plan: ${msg}`); }
 // parseLine lives in the pure plan-lines.ts (KTD3); a bad line there is a PlanLineError, here a register-plan exit 1.
-function parseLine(n: number, line: string): PlanUnit {
-  try { return parsePlanLine(n, line); } catch (e) { if (e instanceof PlanLineError) planError(e.message); throw e; }
+function parseLine(n: number, line: string, service: string): PlanUnit {
+  try { return parsePlanLine(n, line, service); } catch (e) { if (e instanceof PlanLineError) planError(e.message); throw e; }
 }
 
 function autoslug(id: string, title: string): string {
@@ -485,9 +500,9 @@ const textFields = (p: PlanUnit) => ({ title: p.title, ...p.text });
 function withoutText(u: J): J { const { title: _t, about: _a, done: _d, check: _c, links: _l, ...rest } = u; return rest; }
 
 // Upsert one unit per unit line of the plan; returns the printed rows and the notes for stderr.
-function registerPlan(st: Doc, planText: string, P: string, ticketFor: string | null): { rows: string[]; notes: string[]; ext: { slug: string; ref: string }[] } {
+function registerPlan(st: Doc, planText: string, P: string, ticketFor: string | null, service: string): { rows: string[]; notes: string[]; ext: { slug: string; ref: string }[] } {
   const U = unitsOf(st);
-  const L = planText.split("\n").flatMap((line, i) => (UNIT_LINE.test(line) ? [{ ...parseLine(i + 1, line), text: unitText(planText.split("\n"), i) }] : []));
+  const L = planText.split("\n").flatMap((line, i) => (UNIT_LINE.test(line) ? [{ ...parseLine(i + 1, line, service), text: unitText(planText.split("\n"), i) }] : []));
   if (!L.length) planError(`no unit lines in ${P} (want \`U<n> — <title> — deps: … — Tier: …\`, conventions/plan-shape.md step d)`);
   const dup = unique(L.map((p) => p.id).filter((id, i, all) => all.indexOf(id) !== i));
   if (dup.length) planError(`unit id ${dup.join(", ")} appears more than once in ${P}`);
@@ -583,6 +598,7 @@ function registerPlan(st: Doc, planText: string, P: string, ticketFor: string | 
 function extStatus(file: string, b: Backend, ref: string): string {
   const x = parseExtRef(ref);
   if (x?.kind === "pr") return b instanceof StoreBackend ? prRefState(b.store, b.project, x.ref) : prState(null);
+  if (x?.kind === "ticket") return b instanceof StoreBackend ? ticketStatus(b.store, x.text) : "not read yet";
   const squad = ref.slice(0, ref.indexOf("/")), slug = ref.slice(ref.indexOf("/") + 1);
   const sdir = dirname(file), ldir = basename(sdir) === "squads" ? dirname(sdir) : sdir;
   const live = b.sibling(squad);
@@ -832,7 +848,7 @@ function main(argv: string[]): void {
         else if (a[i] === "--tier") tier = value(i++, "squad-state: --tier needs a value (standard|hard)");
         else if (a[i] === "--about") about = squash(value(i++, "squad-state: --about needs a value (what the unit does)"), 1200);
         else if (a[i] === "--link") { const x = value(i++, "squad-state: --link needs a value (an http(s) URL)"); if (!links.includes(x)) links.push(x); }
-        else if (a[i] === "--ext-dep") { const x = needExtRef(value(i++, EXT_DEP_VALUE)); ext = unique([...ext, x]); }
+        else if (a[i] === "--ext-dep") { const x = needExtRef(value(i++, EXT_DEP_VALUE), bareTicketService(b, file)); ext = unique([...ext, x]); }
         else if (slug === "") slug = a[i];
         else pos.push(a[i]);
       }
@@ -858,6 +874,7 @@ function main(argv: string[]): void {
           deps: (pos[2] ?? "").split(",").filter((x) => x !== ""), hold, ...(tier === "" ? {} : { tier }), ...(about === "" ? {} : { about }), ...(links.length ? { links } : {}), ...(ext.length ? { ext_deps: ext } : {}) }];
         return reopenDone(d);
       });
+      warnTicketKeys(ext.map((ref: string) => ({ slug, ref })));
       return reopenNote(reopened);
     }
     case "register-plan": {
@@ -874,11 +891,12 @@ function main(argv: string[]): void {
       try { if (!statSync(planPath).isFile()) throw new Error(); planText = readFileSync(planPath, "utf8"); } catch { return die(1, `squad-state: register-plan: cannot read plan '${a[0]}'`); }
       let reopened: Reopen = { kind: "none" };
       const ticketFor = ticketProject(b, file, planPath);
-      const res = set((d) => { const r = registerPlan(d, planText, planPath, ticketFor); reopened = reopenDone(d); return r; });
+      const res = set((d) => { const r = registerPlan(d, planText, planPath, ticketFor, bareTicketService(b, file, planPath)); reopened = reopenDone(d); return r; });
       for (const n of res.notes) warn(`squad-state: ${n}`);
       reopenNote(reopened);
       // U46: a ref to a squad or unit that does not exist is reported, not refused; the unit waits and the loop raises one card.
-      for (const x of res.ext) if (extStatus(file, b, x.ref) === "missing") warn(`squad-state: note: ${interp(x.slug)} waits on ${interp(x.ref)}, which ${parseExtRef(x.ref)?.kind === "pr" ? "GitHub does not find" : "is not a known squad unit"} — fix it with drop-ext-dep / add-ext-dep`);
+      for (const x of res.ext) if (extStatus(file, b, x.ref) === "missing") warn(`squad-state: note: ${interp(x.slug)} waits on ${interp(x.ref)}, which ${NOT_FOUND_BY[parseExtRef(x.ref)?.kind ?? "unit"]} — fix it with drop-ext-dep / add-ext-dep`);
+      warnTicketKeys(res.ext);
       for (const r of res.rows) say(r);
       return;
     }
@@ -888,20 +906,21 @@ function main(argv: string[]): void {
       const refs: string[] = [], pos: string[] = [];
       let why = "";
       for (let i = 1; i < a.length; i++) {
-        if (a[i] === "--ext-dep") refs.push(needExtRef(value(i++, EXT_DEP_VALUE)));
+        if (a[i] === "--ext-dep") refs.push(needExtRef(value(i++, EXT_DEP_VALUE), bareTicketService(b, file)));
         else if (a[i] === "--why" && cmd === "wait-on") why = value(i++, `squad-state: ${cmd}: --why needs text`);
         else pos.push(a[i]);
       }
       if (pos.length > 1) usage();
-      const deps = unique([...pos.map((p) => parseExtRef(p)?.text ?? p), ...refs]);
+      const deps = unique([...pos.map((p) => parseExtRef(p, bareTicketService(b, file))?.text ?? p), ...refs]);
       if (!deps.length) usage();
       if (cmd === "wait-on" && !why.trim()) die(2, "squad-state: wait-on requires --why <text>");
-      // A PR the loop has not read yet is taken; one GitHub does not find can still be dropped.
+      // A PR or ticket the loop has not read yet is taken; one that is not found can still be dropped.
       for (const x of refs) {
-        const isPr = parseExtRef(x)?.kind === "pr";
-        if ((isPr && cmd === "wait-off") || extStatus(file, b, x) !== "missing") continue;
-        die(1, isPr ? `squad-state: wait-on: GitHub does not find PR '${x}' (the loop's last reading; if it is there now, add-ext-dep takes it and the loop looks again)` : `squad-state: wait-on: no unit '${x}' in another squad`);
+        const kind = parseExtRef(x)?.kind ?? "unit";
+        if ((kind !== "unit" && cmd === "wait-off") || extStatus(file, b, x) !== "missing") continue;
+        die(1, kind === "unit" ? `squad-state: wait-on: no unit '${x}' in another squad` : `squad-state: wait-on: ${kind === "pr" ? `GitHub does not find PR '${x}'` : `ticket '${x}' is not found`} (the loop's last reading; if it is there now, add-ext-dep takes it and the loop looks again)`);
       }
+      if (cmd === "wait-on") warnTicketKeys(deps.map((ref) => ({ slug: a[0], ref })));
       return set((d) => {
         let us = unitsOf(d), changed = false;
         if (!firstUnit(us, a[0])) die(1, `squad-state: ${cmd}: no unit '${a[0]}'`);
@@ -919,7 +938,8 @@ function main(argv: string[]): void {
     case "drop-ext-dep":
       // Edit a unit's ext_deps after add-unit; drop-ext-dep is how the Lead unblocks a unit whose peer is missing.
       need(2);
-      a[1] = needExtRef(a[1]);
+      a[1] = needExtRef(a[1], bareTicketService(b, file));
+      if (cmd === "add-ext-dep") warnTicketKeys([{ slug: a[0], ref: a[1] }]);
       return set((d) => {
         if (!unitsOf(d).some((u) => u?.slug === a[0])) die(1, `squad-state: ${cmd}: no unit '${a[0]}'`);
         units(d, (u) => {
