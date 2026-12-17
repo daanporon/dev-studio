@@ -42,6 +42,11 @@ test("board Pause checkpoints a dirty Builder; Resume only clears state until th
   expect(duplicate.body.pause).toMatchObject({ generation: first.body.pause.generation, changed: false });
   expect(f.board().squads[0].members[0]).toMatchObject({ suffix: "task", state: "pausing", pause: { reason: "awaiting journal checkpoint" } });
   expect(f.board().squads[0].live.working).toBe(0);
+  // The pause takes the place of `state`, so `working` tells the robot that the agent is still on its last step.
+  expect(f.board().squads[0].members[0].working).toBe(true);
+  f.store.upsert("observed_workers", { project: "p", wt: f.wt }, { state: "idle" });
+  expect(f.board().squads[0].members[0].working).toBeUndefined();
+  f.store.upsert("observed_workers", { project: "p", wt: f.wt }, { state: "working" });
   await f.tick(); f.checkpoint(); await f.tick();
   expect(f.board().squads[0].members[0].pause).toMatchObject({ state: "paused", checkpoint: expect.any(String) });
   expect(readFileSync(join(f.path, "unfinished"), "utf8")).toBe("local changes");

@@ -1606,6 +1606,19 @@ HOSTST="$TMP/stcr" mkdb "$LBL"; render "$LBL" --json > "$TMP/rs.json"
 jt "reset U2: one Needs-you card at once"             "$TMP/rs.json" '[.needs_you[] | select(.id=="loop-reset.card_claude_work-x")] | length == 1 and (.[0].title == "work: free reset expires Thu 10 Dec 23:00")'
 jt "reset U2: the card offers Use now and Skip"       "$TMP/rs.json" '[.needs_you[] | select(.id=="loop-reset.card_claude_work-x")][0] | [.choices[].label] == ["Use now","Skip"]'
 "$ROOT/bin/lib/alerts.sh" "$CRA" resolve loop-reset.card_claude_work-x >/dev/null
+# The two spend cards (reconcilers/alerts.ts files them) are Needs-you at once, each with its two answers.
+"$ROOT/bin/lib/alerts.sh" "$CRA" add sweep-unit-tokens.sq.u1-1 "sq: Unit spending a lot" \
+  "u1 in sq has spent 7.0M weighted tokens. If nobody answers, the loop pauses the Builder at 14.0M." \
+  "" "" '{"kind":"runaway_unit","unit":"u1","spend":7000000,"options":["Keep going","Pause it"]}' >/dev/null
+"$ROOT/bin/lib/alerts.sh" "$CRA" add sweep-unit-stop.sq.u2-1 "sq: Builder paused for spend" \
+  "The loop paused builder-u2 of sq." \
+  "" "" '{"kind":"runaway_pause","unit":"u2","suffix":"u2","options":["Resume","Keep paused"]}' >/dev/null
+HOSTST="$TMP/stcr" mkdb "$LBL"; render "$LBL" --json > "$TMP/sp.json"
+jt "spend cards: Unit spending a lot is Needs-you with Keep going and Pause it" "$TMP/sp.json" '[.needs_you[] | select(.id=="sweep-unit-tokens.sq.u1-1")] | length == 1 and ([.[0].choices[].label] == ["Keep going","Pause it"])'
+jt "spend cards: Builder paused for spend is Needs-you with Resume and Keep paused" "$TMP/sp.json" '[.needs_you[] | select(.id=="sweep-unit-stop.sq.u2-1")] | length == 1 and ([.[0].choices[].label] == ["Resume","Keep paused"])'
+jt "spend cards: neither is a loop note" "$TMP/sp.json" '[.loop_notes[] | select(.id | startswith("sweep-unit-"))] | length == 0'
+"$ROOT/bin/lib/alerts.sh" "$CRA" resolve sweep-unit-tokens.sq.u1-1 >/dev/null
+"$ROOT/bin/lib/alerts.sh" "$CRA" resolve sweep-unit-stop.sq.u2-1 >/dev/null
 # claude-login-ended U3: a login-ended card (login-card.ts files it) is Needs-you at once, with its two
 # answers; resolving it takes it away.
 "$ROOT/bin/lib/alerts.sh" "$CRA" add loop-login.card_claude_work-x "work: login ended" \

@@ -239,7 +239,8 @@ const openNoTurn: Open = async (p) => {
   });
   return openChat(p);
 };
-// The chat's Team tab: a loop mail to a long name (its time stays whole, on one line, inside the fold), a waiting one to a member of another squad with a long name, and one with a code block that is
+// The chat's Team tab: a loop mail to a long name (its time stays whole, on one line, inside the fold), one to a short receiver with a long subject (the whole receiver shows), one to a long receiver
+// with a short subject (the receiver is cut, the subject is whole), a waiting one to a member of another squad with a long name, and one with a code block that is
 // opened. Every bubble stays inside the tab, a closed one is at most 88% of it, the open one shows its body and when it was read,
 // and no message box is under it.
 const openTeam: Open = async (p, base) => {
@@ -253,6 +254,8 @@ const openTeam: Open = async (p, base) => {
     const m = (id: number, ago: number, more: object) => ({ id, at: at - ago, loop: false, from: who("thinker"), to: who("lead"), read_at: null, replied_at: null, state: "unread", subject: "Review of the plan", body: "Two things before the builder starts, both small.", ...more });
     await r.fulfill({ json: { more: true, mail: [m(1, 90, { loop: true, from: who("loop"), to: who("builder", "u51-compliance-manager-scope", "a-made-up-squad-with-a-long-name"), subject: "review threads on #7" }),
       m(2, 60, { from: who("lead"), to: who("builder", "u51-compliance-manager-scope", "a-made-up-squad-with-a-long-name"), state: "waiting", subject: "A subject that is long enough to need more than one line on a phone", body: "see /a/made/up/path/that/does/not/break/anywhere/and/is/wider/than/a/phone/screen.md" }),
+      m(4, 50, { loop: true, from: who("loop"), to: who("builder", "u4"), subject: "review threads on #7 wait for an answer from you" }),
+      m(5, 40, { loop: true, from: who("loop"), to: who("builder", "chat-robot-above-line"), subject: "Nudge" }),
       m(3, 30, { read_at: at - 10, replied_at: at - 5, state: null, body: "A body with a code block:\n\n```\na line of code that is much wider than the bubble it sits in on a phone screen\n```" })] } });
   });
   if (!(await openChat(p))) return false;
@@ -263,17 +266,24 @@ const openTeam: Open = async (p, base) => {
   if (!(await click(p, '.chat-team [data-mail="3"] button'))) { console.log("  chat-team: no bubble to open"); return false; }
   const bad: string[] = await p.evaluate(() => {
     const bad: string[] = [], log = document.querySelector(".chat-team")!.getBoundingClientRect();
-    for (const id of [1, 2, 3]) {
+    for (const id of [1, 2, 3, 4, 5]) {
       const row = document.querySelector(`.chat-team [data-mail="${id}"]`);
       if (!row) { bad.push("no row for mail " + id); continue; }
       const b = (row.querySelector(".chat-mb") || row).getBoundingClientRect();
       if (b.left < log.left || b.right > log.right + 1) bad.push("mail " + id + " sticks out of the tab");
       if (id === 2 && b.width > log.width * 0.88 + 1) bad.push("a closed bubble is wider than 88% of the tab");
     }
-    const fold = document.querySelector('.chat-team [data-mail="1"] .chat-fold')!.getBoundingClientRect(), time = document.querySelector('.chat-team [data-mail="1"] .chat-ftime');
-    const t = time?.getBoundingClientRect();
-    if (!t || !t.width || t.right > fold.right + 1 || t.right > log.right + 1) bad.push("the loop mail's time is pushed out of its line");
-    else if (time!.getClientRects().length !== 1 || t.height > 26) bad.push("the loop mail's time wraps");
+    for (const id of [1, 4, 5]) {
+      const q = (c: string) => document.querySelector<HTMLElement>(`.chat-team [data-mail="${id}"] .${c}`);
+      const fold = q("chat-fold")!.getBoundingClientRect(), time = q("chat-ftime"), t = time?.getBoundingClientRect();
+      if (!t || !t.width || t.right > fold.right + 1 || t.right > log.right + 1) bad.push(`loop mail ${id}: the time is pushed out of its line`);
+      else if (time!.getClientRects().length !== 1 || t.height > 26) bad.push(`loop mail ${id}: the time wraps`);
+      const kind = q("chat-fkind")!, peek = q("chat-peek")!;
+      if (id === 4 && kind.scrollWidth > kind.clientWidth) bad.push("a short receiver is cut before the subject is");
+      if (id === 4 && innerWidth < 500 && peek.scrollWidth <= peek.clientWidth) bad.push("the long subject is not the part that shortens");
+      if (id === 5 && (kind.scrollWidth <= kind.clientWidth || kind.getBoundingClientRect().width > fold.width * 0.6 + 1)) bad.push("a very long receiver does not stop at 60%");
+      if (id === 5 && peek.scrollWidth > peek.clientWidth) bad.push("a short subject is cut next to a long receiver");
+    }
     if (document.querySelectorAll('.chat-team [data-mail="3"] .chat-mbody pre').length !== 1) bad.push("the open bubble has no body");
     if (!/^Read \d/.test(document.querySelector('.chat-team [data-mail="3"] .chat-mread')?.textContent || "")) bad.push("the open bubble does not say when it was read");
     if (document.querySelectorAll(".chat-modal textarea").length) bad.push("the message box shows under the Team tab");
@@ -342,13 +352,20 @@ const ARROW_PLACE = async () => {
   await wait();
   const a = document.querySelector(".chat-down"), bot = foot.querySelector(".chat-bot > .robot");
   if (!a || !bot) return ["scrolled up there is no jump-to-newest or no robot"];
-  const bad: string[] = [], d = a.getBoundingClientRect(), r = bot.getBoundingClientRect(), view = l.getBoundingClientRect();
-  if (Math.abs((d.top + d.bottom) / 2 - (r.top + r.bottom) / 2) > 2) bad.push("jump-to-newest is not on the robot's middle");
+  const bad: string[] = [], d = a.getBoundingClientRect(), view = l.getBoundingClientRect();
+  const send = document.querySelector(".chat-send")?.getBoundingClientRect();
+  if (send && send.width) {
+    if (Math.abs(d.width - send.width) > 1 || Math.abs(d.height - send.height) > 1) bad.push(`jump-to-newest is ${d.width}x${d.height} px, the send button ${send.width}x${send.height}`);
+    if (Math.abs((d.left + d.right) / 2 - (send.left + send.right) / 2) > 1) bad.push("jump-to-newest is not on the send button's middle line");
+  }
+  const clear = foot.getBoundingClientRect().bottom - d.bottom;
+  if (clear < 3 || clear > 5) bad.push("jump-to-newest is " + clear + " px above the divider, not about 4");
+  if (/^(transparent|rgba\(.*, 0\))$/.test(getComputedStyle(a).backgroundColor)) bad.push("jump-to-newest has no solid background");
   if (Math.abs(foot.getBoundingClientRect().height - without) > 0.5) bad.push("jump-to-newest changes the line's height");
-  if ([...l.querySelectorAll(".chat-turn")].some((t) => { const b = t.getBoundingClientRect(); return Math.min(b.bottom, view.bottom) > d.top && b.top < d.bottom && b.left < d.right && b.right > d.left; })) bad.push("jump-to-newest covers a message");
+  if ([...l.querySelectorAll(".chat-turn")].some((t) => { const b = t.getBoundingClientRect(); return Math.min(b.bottom, view.bottom) > d.top + 5 && b.top < d.bottom && b.left < d.right && b.right > d.left; })) bad.push("jump-to-newest covers a message by more than the few px it may rise over the fading text");
   const phone = innerWidth <= 720, pad = phone ? getComputedStyle(a, "::after") : null, px = (v: string) => parseFloat(v) || 0;
   const tap = pad ? { left: d.left + 1 + px(pad.left), right: d.right - 1 - px(pad.right), top: d.top + 1 + px(pad.top), bottom: d.bottom - 1 - px(pad.bottom) } : d;
-  if (phone && (d.width > 32.5 || d.height > 32.5)) bad.push("jump-to-newest is drawn " + Math.round(d.width) + "x" + Math.round(d.height) + " px");
+  if (phone && (d.width > 34.5 || d.height > 34.5)) bad.push("jump-to-newest is drawn " + Math.round(d.width) + "x" + Math.round(d.height) + " px");
   if (phone && (tap.right - tap.left < 43.5 || tap.bottom - tap.top < 43.5)) bad.push("the tap area of jump-to-newest is under 44 px");
   if (tap.bottom > document.querySelector(".qfoot")!.getBoundingClientRect().top + 0.5) bad.push("the tap area of jump-to-newest reaches the message box area");
   const btn = foot.querySelector(".chat-bot > .btn");

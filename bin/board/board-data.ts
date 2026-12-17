@@ -2452,6 +2452,8 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
       state, owns: arr(m.owns).map(String).join(", "), for: m.for ?? "",
       limited: lim,
       ...(broken ? { broken: true } : {}),
+      // A pause replaces `state`, so the robot needs to be told when the agent is still on its last step.
+      ...(state === "pausing" && wst(m.wt) === "working" ? { working: true } : {}),
       ...(down ? { down } : {}),
       terminals: terms[m.wt] ?? 0,
       at_prompt: m.role === "builder" && !inactive && promptOf(db, label, topic).byWt.has(String(m.wt)) ? { since: promptOf(db, label, topic).byWt.get(String(m.wt)) } : null,
@@ -3351,7 +3353,7 @@ export function renderText(b: Board): string {
   for (const n of b.needs_you as any[]) if (n.kind === "held") o.push(`HELD  ${n.label}: ${n.title} — ds afk ${n.label}`, RULE);
   for (const a of b.studio_alerts) {
     const ag = a.age_min == null || a.age_min < 0 ? "?" : a.age_min >= 60 ? `${Math.floor(a.age_min / 60)}h` : `${a.age_min}m`;
-    o.push(`studio: ${(a.debrief ? a.text.split("\n")[0] : a.text).replace(/[\t\n]/g, " ")} (${ag}) — then ${a.card === "host-join" ? "accept or reject it" : a.card === "host-update" ? "press Update" : a.card === "self-review" ? `answer it ${(a.options ?? []).join(" or ")}` : "dismiss it"} on the web board${a.suggestion ? ` ("${a.suggestion}")` : ""}`);
+    o.push(`studio: ${(a.debrief ? a.text.split("\n")[0] : a.text).replace(/[\t\n]/g, " ")} (${ag}) — then ${a.card === "host-join" ? "accept or reject it" : a.card === "host-update" ? "press Update" : ["self-review", "runaway_unit", "runaway_pause"].includes(a.card) && (a.options ?? []).length >= 2 ? `answer it ${(a.options ?? []).join(" or ")}` : "dismiss it"} on the web board${a.suggestion ? ` ("${a.suggestion}")` : ""}`);
   }
   if (b.studio_alerts.length) o.push(RULE);
   for (const st of b.studio) {
