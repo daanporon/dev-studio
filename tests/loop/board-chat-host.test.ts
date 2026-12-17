@@ -123,7 +123,8 @@ test("a second open while a chat is open replaces it with the new member", async
   try {
     await openUnitChat(t);
     await t.until(() => t.said().includes("builder says hi"), "the Builder's turn");
-    await t.click(t.d.querySelector(".studio-btn"));
+    await t.click(t.d.querySelector(".studio-bot"));
+    await t.click(t.d.querySelector(".studio-chat"));
     await t.until(() => t.said().includes("studio says hi"), "the Studio's turn");
     expect(t.d.querySelectorAll(".chat-modal").length).toBe(1);
     expect(t.title()).toContain("Chat · Studio ▾");

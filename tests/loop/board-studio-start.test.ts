@@ -132,17 +132,18 @@ const pressOf = async (b: any, confirmed: boolean | null = null) => {
   // mount() delays fetch by wrapping it with the URL only; the post's body needs both arguments.
   const delayed = r.window.fetch;
   r.window.fetch = async (url: any, o?: any) => (String(url) === "api/request" ? (posted.push(JSON.parse(o.body)), { ok: true, status: 202, json: async () => ({ ok: true }) }) : delayed(url));
-  return { r, posted, asked, $: () => [...r.root.querySelectorAll(".hdr .studio-btn")] as any[] };
+  (await until(() => r.root.querySelector(".studio-bot") as any)).click();
+  await until(() => r.root.querySelector(".studio-bub"));
+  return { r, posted, asked, $: () => [...r.root.querySelectorAll(".studio-bub .studio-start")] as any[] };
 };
 
-test("header: a down Studio's button reads Start Studio, posts on one press and then reads Starting…", async () => {
+test("corner: a down Studio's bubble has Start me again, posts on one press and then reads Starting…", async () => {
   const t = await pressOf(board());
   try {
     const b = await until(() => t.$()[0]);
     expect(t.$()).toHaveLength(1);
     expect(b.disabled).toBe(false);
-    expect(b.textContent.trim()).toBe("Start Studio");
-    expect(b.classList.contains("ico")).toBe(false);   // the phone header hides .ico labels
+    expect(b.textContent.trim()).toBe("Start me again");
     b.click();
     await until(() => t.$()[0].textContent.trim() === "Starting…");
     expect(t.$()[0].disabled).toBe(true);
@@ -151,7 +152,7 @@ test("header: a down Studio's button reads Start Studio, posts on one press and 
   } finally { await t.r.window.happyDOM.close(); }
 });
 
-test("header: with other terminals open in the folder the press asks first, naming them, and no means nothing is sent", async () => {
+test("corner: with other terminals open in the folder the press asks first, naming them, and no means nothing is sent", async () => {
   const t = await pressOf(board({ studio: [studio({ others: ["ds-loop briefing"] })] }), false);
   try {
     (await until(() => t.$()[0])).click();
@@ -159,22 +160,21 @@ test("header: with other terminals open in the folder the press asks first, nami
     expect(t.asked).toHaveLength(1);
     expect(t.asked[0]).toContain("ds-loop briefing");
     expect(t.posted).toEqual([]);
-    expect(t.$()[0].textContent.trim()).toBe("Start Studio");
+    expect(t.$()[0].textContent.trim()).toBe("Start me again");
   } finally { await t.r.window.happyDOM.close(); }
 });
 
-test("header: starting, a gone worktree and several terminals are disabled with what to do", async () => {
-  for (const [state, title] of [["starting", "starting"], ["no-folder", "ds up fixture"], ["unclear", "close the extra one"]]) {
+test("corner: starting, a gone worktree and several terminals have no start button and say what to do", async () => {
+  for (const [state, why] of [["starting", "once I am up"], ["no-folder", "ds up fixture"], ["unclear", "close the extra one"]]) {
     const t = await pressOf(board({ studio: [studio({ state })] }));
     try {
-      const b = await until(() => t.$()[0]);
-      expect(b.disabled).toBe(true);
-      expect(b.title).toContain(title);
+      expect(t.$().length).toBe(0);
+      expect(t.r.root.querySelector(".studio-bub .studio-why")!.textContent).toContain(why);
     } finally { await t.r.window.happyDOM.close(); }
   }
 });
 
-test("Settings → Doctor: each studio line is its own row with its own button, a running one has none, and the header keeps one button", async () => {
+test("Settings → Doctor: each studio line is its own row with its own button, a running one has none, and the robot's bubble keeps one button", async () => {
   const line = (project: string, state: string) => ({ check: "studio", status: "warn", detail: `no Studio running for ${project}`, fix: "", project, studio: { state, others: [] } });
   const doctor = { open: null, stuck: null, hosts: [{ host: "main", age_s: 5, request: 1, failed: null,
     checks: [line("one", "down"), line("two", "down"), line("three", "running"), { check: "studio", status: "warn", detail: "an older line", fix: "" }] }] };

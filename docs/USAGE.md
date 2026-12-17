@@ -238,8 +238,8 @@ saying when the loop last saw it:
   `bin/ds up <project>`, which makes the worktree and starts the Studio. The worktree is checked again when you press
   Start Studio: if it went in between, nothing starts and the card comes back in this form.
 
-You need not wait for the card. While a project's Studio is down, the header's Studio button reads **Start Studio** and
-one press starts it the same way (it reads **Starting…** until the Studio runs); the Studio also stays in the
+You need not wait for the card. While a project's Studio is down, the Studio's robot in the board's bottom-right corner
+is broken: click the robot and **I stopped. Start me again** starts it the same way; the Studio also stays in the
 full-screen chat's switcher, marked `down`, and its chat shows the same button with the message box off; and
 Settings › Doctor has a Start Studio button on each `studio` warn line, for any project on the host. When other
 terminals are open in the Studio's folder, the press asks first and names them. A press while the Studio already runs
@@ -250,10 +250,9 @@ The card comes once per loss: dismissed, it stays away until the Studio has run 
 that fails shows "Studio start failed" with the command to start it by hand; a hung Studio that still has its
 terminal is the other card, "Studio not responding" (Restart Studio).
 
-**The Studio menu.** While the Studio runs, the header's Studio button has a ▾ beside it, and the full-screen Studio
-chat has a ⋯ in its header (the small chat panel has none). The menu holds:
+**The Studio menu.** While the Studio runs, the bubble that opens from the Studio's robot has a ⋯ menu, and so does the
+full-screen Studio chat's header (the small chat panel has none). The menu holds:
 
-- **Open chat** (the header only) — the same as pressing the Studio button.
 - **Reload instructions** — the Studio re-reads `AGENTS.md` and `studio/studio.md` (the loop types it in once the
   Studio is idle); no squad is touched. `/ds-reload` in the Studio still reloads every squad too.
 - **Restart Studio…** — asks first: the Studio's conversation ends and a new one starts from its journal, on the same
@@ -261,7 +260,7 @@ chat has a ⋯ in its header (the small chat panel has none). The menu holds:
   until it sits idle at an empty prompt, then restarts it; a Studio that starts working again right before the close
   keeps going and the restart waits for the next idle moment) and **Restart now** (it stops mid-turn).
 
-While a restart waits for idle the button carries a **restart waiting** tag (a dot on a phone), the text board's Studio
+While a restart waits for idle the robot's name (its tooltip, and what a screen reader says) ends in **restart waiting**, the text board's Studio
 line says `restart waiting for idle`, and the menu offers **Restart now** and **Cancel restart** in place of Restart
 Studio…. Once the loop is on it, the tag reads **restarting** and Cancel is gone. The chat stays open through a
 restart and shows the new conversation once the Studio is up. Answering a "Studio not responding" card with Restart
@@ -429,7 +428,7 @@ host, and a host that already runs a main loop's project cannot join.
 another version only warns; with no project yet, Orca only when it is installed), a project's herdr server of
 another release,
 and free disk. Main's own block adds one `WARN  studio  no Studio running for <label> since <time>` line for each project whose Studio is
-not adopted (fix: press Start Studio on the board (the header or Settings › Doctor), or run `ds up <label>`; only `ds up <label>` when the worktree is gone, and close the extra terminal when several could be the Studio); a project whose Studio runs has no line,
+not adopted (fix: press Start Studio on the board (the Studio's robot or Settings › Doctor), or run `ds up <label>`; only `ds up <label>` when the worktree is gone, and close the extra terminal when several could be the Studio); a project whose Studio runs has no line,
 and test-named projects are left out. Each line is `pass|WARN|FAIL  <check>  <detail>` in aligned columns (coloured on a terminal, plain when piped or `NO_COLOR` is set), under a host header with its counts, and a warn or fail adds a `fix:` line; with more than one host a summary line closes the output. The checks run
 inside the loop, so a tool that is on your shell's PATH but not the loop's shows as a fail. It exits 1 on any fail,
 and also when no loop runs (start it with `ds loop start`); it never checks from your shell. A second `ds doctor`
@@ -764,7 +763,7 @@ window or a chat that is not full screen, the chat's squad menu has **Terminal**
 page, whose **×** brings you back to that chat. Only the board's own address may frame the terminal page, so a review
 page cannot.
 
-The header title reads `dev-studio / <name> ▾` and the project name in it is a menu: it lists every project on this host, each a link to that project's own board on the host name you used; a project whose board is not running is greyed and names the `bin/board/board.sh <project> --serve` that starts it. Only the GitHub logo after the title opens GitHub. On a phone (600 px wide or less) the header is two rows: the project name, the GitHub logo and icon-only Studio (a speech bubble), Feedback (✎) and Settings (a gear) buttons, then one small line that starts with `dev-studio ·`; the Feedback button is not shown there while feedback is off, and the all-projects board keeps `Studio · <name>` on its Studio buttons.
+The header title reads `dev-studio / <name> ▾` and the project name in it is a menu: it lists every project on this host, each a link to that project's own board on the host name you used; a project whose board is not running is greyed and names the `bin/board/board.sh <project> --serve` that starts it. Only the GitHub logo after the title opens GitHub. On a phone (600 px wide or less) the header is two rows: the project name, the GitHub logo and icon-only Feedback (✎) and Settings (a gear) buttons, then one small line that starts with `dev-studio ·`; the Feedback button is not shown there while feedback is off.
 
 ```sh
 bin/board/board.sh name:your-app --serve           # the wish; prints the 127.0.0.1 and tailnet URLs
@@ -1519,12 +1518,23 @@ for secrets. A Codex or Muse member or a screen-only chat shows `this member may
 chip, and a Muse member or a screen-only chat also shows `this member may not see images`. Attachments stay
 in each member's draft across a switch.
 
-**Chat with the Studio from the board.** The board's top bar has a **Studio** button (a speech bubble) (one per
-project on a host-wide board) that opens the same Chat panel on the project's Studio, titled
-`Chat · Studio ▾` (`Studio · <project>` on a host-wide board), the squad switcher above. The loop types your line in once the Studio has been quiet for two
-minutes. The button shows the mail waiting for the Studio (the Crew box's unread + waiting-for-reply
-count), a dot when the Studio wrote a reply you have not seen in this browser, and `working` while it
-is mid-turn. Until the loop has adopted the Studio's terminal the button is greyed out and says so.
+**The Studio's robot.** A robot with a sheriff hat sits in the board's bottom-right corner, on every page and on a
+phone too (there the robot slides half off the edge while you scroll). The robot shows the Studio's state: asleep when
+idle, at work during a turn, awake with an amber dot when an answer or a chat reply is new, broken when the Studio
+stopped. Click the robot for a speech bubble:
+
+- **Ask** sends your question to the Studio and closes the bubble; you do not wait for it. When the answer lands the
+  robot says `I have an answer for you`: click it to read the question and the answer (which marks it seen), open it on
+  the Questions page, **Discuss in chat**, or ask a **New question**. With several new answers the newest shows first,
+  with a count that opens Questions. A refused question stays in the box with the reason, and text you did not send
+  stays there when you close the bubble (Esc or ✕).
+- **Open chat** opens the Chat panel on the project's Studio, titled `Chat · Studio ▾` (`Studio · <project>` on a
+  host-wide board), the squad switcher above. The loop types your line in once the Studio has been quiet for two
+  minutes. The button is marked when the Studio wrote a reply you have not seen in this browser.
+- **⋯** is the Studio menu (above).
+
+A host-wide board has one robot; a click lists the Studios by project first. Until the loop has adopted the Studio's
+terminal the robot is greyed out, and a click says why.
 
 **Take back a plan approval.** Approved the wrong plan, or changed your mind? Run
 `bin/role/squad-state.sh <state> revoke-plan <plan> --why "<why>"` (or tell the Thinker to).

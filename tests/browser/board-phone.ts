@@ -1298,7 +1298,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
     await p.route("**/api/chat?*", (r: any) => r.fulfill({ json: { agent: "claude", source: "transcript", working: false, updated_at: 1, turns: [{ role: "assistant", text: "hi", at: 1 }], sends: [], crew: [] } }));
     await p.evaluate(() => localStorage.setItem("chat:full", "true"));
     await p.reload(); await p.waitForTimeout(1500);
-    if (!(await click(p, "button.studio-btn:not(.studio-caret)"))) { console.log("  studio-chat-menu: no Studio button"); return false; }
+    if (!(await click(p, "button.studio-bot")) || !(await click(p, "button.studio-chat"))) { console.log("  studio-chat-menu: no Studio robot or Open chat"); return false; }
     await p.waitForTimeout(800);
     if (!(await click(p, ".chat .studio-menu"))) { console.log("  studio-chat-menu: no menu button in the chat"); return false; }
     await p.waitForTimeout(400);
@@ -1312,6 +1312,38 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
     if (r) console.log("  studio-chat-menu: " + r);
     return !r;
   } },
+
+  // studio-robot-corner: the Studio's robot in the corner, resting, with its ask bubble open and with a new answer open:
+  // each stays inside the screen, the robot is a touch-size target and an answer's link to Questions is in view.
+  ...(["resting", "bubble", "answer"] as const).map((kind) => ({ name: `studio-robot-${kind}`, strict: false, open: async (p: any, base: boolean) => {
+    if (base) return true;   // the base board has no robot
+    await p.route("**/board.json*", async (route) => {
+      const res = await route.fetch().catch(() => null), data = res && await res.json().catch(() => null);
+      if (!data) return;
+      data.studio = [{ label: data.project || "fixture", wt: "wt-studio", handle: "term_s", adopted: true, state: "running", others: [], unread: 0, reply_due: 0, working: false, reply_at: null, restart: null }];
+      await route.fulfill({ response: res!, json: data }).catch(() => {});
+    });
+    const body = Array.from({ length: 40 }, (_, i) => `Line ${i + 1} of a long answer from the Studio.`).join("\n\n");
+    const asked = (project: string) => kind !== "answer" ? [] : [{ id: 1, project, squad: "_studio", to: "studio", text: "How far are the squads?", state: "new", answers: [{ id: 2, project, body, answered_at: 1, seen: false }], follow_ups: [] }];
+    await p.route("**/api/asked?*squad=_studio*", (r: any) => r.fulfill({ json: { asked: asked(new URL(r.request().url()).searchParams.get("project") || "fixture"), older: null } }));
+    await p.reload(); await p.waitForTimeout(1500);
+    if (kind === "bubble" && !(await click(p, "button.studio-bot"))) { console.log("  studio-robot: no robot"); return false; }
+    if (kind === "answer" && !(await click(p, "button.studio-say-open"))) { console.log("  studio-robot: no answer notice"); return false; }
+    await p.waitForTimeout(400);
+    await p.screenshot({ path: join(OUT, `studio-robot-${kind}-${p.viewportSize().width}.png`) });
+    const why = await p.evaluate((kind: string) => {
+      const vw = document.documentElement.clientWidth, vh = innerHeight, out: string[] = [];
+      const inside = (sel: string) => { const e = document.querySelector(sel); if (!e) { out.push(sel + " is missing"); return; } const b = e.getBoundingClientRect(); if (b.width <= 0 || b.left < -0.5 || b.right > vw + 0.5 || b.top < -0.5 || b.bottom > vh + 0.5) out.push(`${sel} spans ${Math.round(b.left)},${Math.round(b.top)}-${Math.round(b.right)},${Math.round(b.bottom)} on ${vw}x${vh}`); };
+      inside(".studio-bot");
+      const bot = document.querySelector(".studio-bot"); if (bot && bot.getBoundingClientRect().width < 44) out.push("the robot is smaller than 44px");
+      if (document.querySelector(".hdr .studio-btn")) out.push("the header still has a Studio button");
+      if (kind === "bubble") { inside(".studio-bub"); inside(".studio-ask"); inside(".studio-bub .studio-chat"); inside(".studio-x"); if (vw < 500 && parseFloat(getComputedStyle(document.querySelector(".studio-in")!).fontSize) < 16) out.push("the text box is under 16px"); }
+      if (kind === "answer") { inside(".studio-bub"); inside(".studio-link"); inside(".studio-x"); const b = document.querySelector(".studio-bub")?.getBoundingClientRect(); if (b && b.height > vh * 0.6 + 2) out.push(`the answer bubble is ${Math.round(b.height)}px of ${vh}`); }
+      return out.join("; ");
+    }, kind);
+    if (why) console.log(`  studio-robot-${kind}: ` + why);
+    return !why;
+  } })),
 
   // == last check ==
 ];

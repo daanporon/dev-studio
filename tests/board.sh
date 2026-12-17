@@ -1524,26 +1524,26 @@ DS_STATE_ROOT="$SR" PATH="$NP" "$ROOT/bin/board/board.sh" "$SL" --json > "$TMP/s
 jt "studio: a seeded studio_moved event adds no moved field" "$TMP/studio-moved.json" '.studio[0] | has("moved") | not'
 st="$(DS_STATE_ROOT="$SR" PATH="$NP" "$ROOT/bin/board/board.sh" "$SL" 2>&1)"
 case "$st" in *"Studio moved"*) fail=$((fail+1)); echo "  FAIL: studio: the text board has no Studio moved line" >&2;; *) pass=$((pass+1));; esac
-# Studio menu U2: the running Studio's ▾ menu, its Restart question (a plain Restart when idle, Restart now or when idle
-# while working) and a restart waiting for idle: a tag on the button, Restart now and Cancel restart in the menu.
+# Studio menu U2: the ⋯ menu in the running Studio's bubble, its Restart question (a plain Restart when idle, Restart now or
+# when idle while working) and a restart waiting for idle: in the robot's name, Restart now and Cancel restart in the menu.
 sm(){ bun "$ROOT/tests/board-studio-menu.ts" "$@" 2>&1 || true; }
 jt "studio menu: no restart open, no restart field" "$TMP/studio.json" '.studio[0].restart == null'
 m_idle="$(sm "$TMP/studio.json" --restart)"
-has "studio menu: an idle Studio's menu" "$m_idle" "menu: Open chat|Reload instructions|Restart Studio…"
+has "studio menu: an idle Studio's menu" "$m_idle" "menu: Reload instructions|Restart Studio…"
 line(){ printf '%s\n' "$1" | grep "^$2: " || true; }
 eq "studio menu: an idle Studio's question is Cancel or Restart" "$(line "$m_idle" ask)" "ask: Cancel|Restart"
-eq "studio menu: a quiet Studio's button has no tag" "$(line "$m_idle" button)" "button: Studio | Chat with this project's Studio"
+eq "studio menu: a quiet Studio's robot is resting" "$(line "$m_idle" robot)" "robot: Studio, resting"
 has "studio menu: a working Studio's question offers now or when idle" "$(sm "$TMP/studio-chatty.json" --restart)" "ask: Cancel|Restart now|Restart when idle"
 DS_STATE_ROOT="$SR" bun "$ROOT/tests/board-studio-db.ts" "$SL" --restart idle
 DS_STATE_ROOT="$SR" PATH="$NP" "$ROOT/bin/board/board.sh" "$SL" --json > "$TMP/studio-wait.json"
 jt "studio menu: a restart waiting for idle is on the entry" "$TMP/studio-wait.json" '.studio[0].restart == {"mode":"idle","waiting":true}'
 has "studio menu: the text line says the restart waits" "$(DS_STATE_ROOT="$SR" PATH="$NP" "$ROOT/bin/board/board.sh" "$SL" 2>&1)" "restart waiting for idle"
 m_wait="$(sm "$TMP/studio-wait.json")"
-has "studio menu: the button carries the restart waiting tag and says so" "$m_wait" "button: Studio restart waiting | Chat with this project's Studio — a restart waits for it to be idle"
-has "studio menu: a waiting restart offers Restart now and Cancel restart" "$m_wait" "menu: Open chat|Reload instructions|A restart waits for the Studio to be idle|Restart now|Cancel restart"
+has "studio menu: the robot's name says the restart waits" "$m_wait" "robot: Studio, resting, restart waiting"
+has "studio menu: a waiting restart offers Restart now and Cancel restart" "$m_wait" "menu: Reload instructions|A restart waits for the Studio to be idle|Restart now|Cancel restart"
 
 # A project whose Studio is down (its worktree is on disk, no terminal in it): the data says down, and the page drawn
-# from it has one enabled Start Studio button in the header.
+# from it has one enabled Start me again button in the robot's bubble.
 DL="zzdown_$$"; DR="$TMP/down-root"; mkdir -p "$DR/$DL" "$TMP/down-wt"
 printf '{"studio_wt":"repo::%s","agent":"claude"}\n' "$TMP/down-wt" > "$DR/$DL/dispatcher.json"
 DS_STATE_ROOT="$DR" "$ROOT/bin/ds" import >/dev/null
@@ -1552,10 +1552,11 @@ jt "studio down: its entry reads down, not adopted" "$TMP/down.json" '.studio | 
 down_btn="$(bun -e 'import {readFileSync} from "node:fs";
   const {mount, until} = await import(process.argv[1] + "/tests/loop/board-mount.ts");
   const r = await mount(JSON.parse(readFileSync(process.argv[2], "utf8")), false);
-  const b: any = await until(() => r.root.querySelector(".hdr .studio-btn"));
+  (await until(() => r.root.querySelector(".studio-bot") as any)).click();
+  const b: any = await until(() => r.root.querySelector(".studio-bub .studio-start"));
   console.log((b.disabled ? "disabled" : "enabled") + ": " + b.textContent.trim());
   process.exit(0);' "$ROOT" "$TMP/down.json" 2>&1 || true)"
-eq "studio down: the header's Start Studio button is enabled" "$down_btn" "enabled: Start Studio"
+eq "studio down: the bubble's Start me again button is enabled" "$down_btn" "enabled: Start me again"
 
 # U266: a member whose planned restart waits on its journal checkpoint shows it, like a pausing one.
 mq sc-sq running ',{"role":"builder","suffix":"u1","wt":"wsc"}' '[{"slug":"u1","status":"dispatched"}]'
