@@ -4326,11 +4326,14 @@ function chatQuestions(db: Db, project: string, topic: string, wt: string) {
 // `replied_at`: when the mail's first direct reply was sent, or its replied_at; a question also counts as answered by
 // a later mail back (ANSWERED_BY), other mail never does. Subject and body are redacted before the body is cut, and a
 // subject that only repeats the start of the body comes back empty (never for the loop's mail, whose folded line shows it).
+// `reply_to`: the id of the mail this one answers; when that mail is not among the rows, `quote` has its sender and its
+// redacted subject (the start of its redacted body when it has none).
 const TEAM_MAIL_MAX = 100, TEAM_MAIL_BODY = 4000;
 export function teamJson(o: { project: string; topic: string }, root = stateRoot()) {
   return withDb((db) => {
     let rows: Row[] = [], more = false;
     const replied = new Map<number, number | null>(), state = new Map<number, string | null>();
+    let outside: Row[] = [];
     const marks = (ids: unknown[]) => ids.map(() => "?").join(", ");
     try {
       rows = db.all(`SELECT m.* FROM messages m
@@ -4344,6 +4347,8 @@ export function teamJson(o: { project: string; topic: string }, root = stateRoot
         for (const x of db.all(`SELECT reply_to AS id, MIN(sent_at) AS at FROM messages WHERE reply_to IN (${marks(ids)}) GROUP BY reply_to`, ...ids)) replied.set(Number(x.id), msgTime(x.at));
         for (const r of rows) if (!replied.has(Number(r.id)) && r.replied_at != null) replied.set(Number(r.id), msgTime(r.replied_at));
       }
+      const out = [...new Set(rows.filter((r) => r.reply_to != null).map((r) => Number(r.reply_to)))].filter((id) => !ids.includes(id));
+      if (out.length) outside = db.all(`SELECT id, project, squad, from_project, from_squad, from_role, from_suffix, subject, body FROM messages WHERE id IN (${marks(out)})`, ...out);
       const open = rows.filter((r) => r.needs_reply && !replied.has(Number(r.id))).map((r) => Number(r.id));
       if (open.length) for (const x of db.all(`SELECT m.id, (SELECT an.sent_at FROM messages an WHERE an.id = ${ANSWERED_BY}) AS at FROM messages m WHERE m.id IN (${marks(open)})`, ...open)) if (x.at != null) replied.set(Number(x.id), msgTime(x.at));
       const ask = rows.filter((r) => r.read_at == null || (r.needs_reply && !replied.has(Number(r.id)))).map((r) => Number(r.id));
@@ -4354,7 +4359,12 @@ export function teamJson(o: { project: string; topic: string }, root = stateRoot
       role: String(role ?? "unknown"), suffix: String(suffix ?? ""),
       squad: squad && (squad !== o.topic || project !== o.project) ? String(squad) : null,
     });
+    const quotes = new Map(outside.map((q) => [Number(q.id), {
+      from: who(q.from_role, q.from_suffix, q.from_project, q.from_squad),
+      subject: norm(redact(String(q.subject ?? ""))) || norm(redact(String(q.body ?? "")).replace(/^\[run mail ·[^\n]*(\n|$)/, "")).slice(0, 160),
+    }]));
     return { more, mail: rows.map((r) => {
+      const to = r.reply_to == null ? null : Number(r.reply_to), quote = to == null ? undefined : quotes.get(to);
       const loop = r.from_role === "loop";
       let body = redact(String(r.body ?? "")).replace(/^\[run mail ·[^\n]*(\n|$)/, "");
       let subject = redact(String(r.subject ?? ""));
@@ -4366,7 +4376,7 @@ export function teamJson(o: { project: string; topic: string }, root = stateRoot
         id: Number(r.id), at: Number(r.sent_at), loop,
         from: who(r.from_role, r.from_suffix, r.from_project, r.from_squad), to: who(r.to_role, r.to_suffix, r.project, r.squad),
         read_at: msgTime(r.read_at), replied_at: replied.get(Number(r.id)) ?? null, state: state.get(Number(r.id)) ?? null,
-        subject, body, ...(cut ? { cut: true } : {}),
+        subject, body, ...(cut ? { cut: true } : {}), reply_to: to, ...(quote ? { quote } : {}),
       };
     }) };
   }, root);

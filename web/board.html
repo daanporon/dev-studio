@@ -1216,6 +1216,9 @@ textarea.pf-in.start-text{line-height:1.45;resize:none;overflow-y:auto;max-heigh
 .chat-turn.mail{flex-direction:row;gap:10px;align-items:flex-start;align-self:flex-start;box-sizing:border-box;width:fit-content;max-width:min(88%,70ch);--rc:var(--mut)}
 .chat-turn.mail[data-role=studio]{--rc:#c3cbd8}.chat-turn.mail[data-role=lead]{--rc:#6ea8fe}.chat-turn.mail[data-role=thinker]{--rc:#b99cff}.chat-turn.mail[data-role=builder]{--rc:#e59a6c}.chat-turn.mail[data-role=reviewer]{--rc:#5cc8c2}.chat-turn.mail[data-role=tester]{--rc:#a3cf6b}.chat-turn.mail[data-role=researcher]{--rc:#e58fc3}
 .chat-turn.mail>.robot{width:30px;height:30px}
+.chat-turn.mail.kid{position:relative;margin-left:40px;max-width:min(calc(100% - 40px),70ch)}
+.chat-turn.mail.kid::before{content:"";position:absolute;left:-25px;top:-10px;width:17px;height:23px;border:solid var(--line);border-width:0 0 2px 2px;border-bottom-left-radius:9px;pointer-events:none}
+.chat-turn.mail.kid>.robot{width:24px;height:24px}
 .chat-turn.mail>.robot *{animation:none}
 .chat-turn.mail>.chat-mic{display:flex;align-items:center;justify-content:center;color:var(--mut)}
 .chat-mic .glyph{width:18px;height:18px}
@@ -1230,6 +1233,25 @@ textarea.pf-in.start-text{line-height:1.45;resize:none;overflow-y:auto;max-heigh
 .chat-mrep{display:inline-flex;align-items:center;gap:4px}
 .chat-mrep .glyph{width:13px;height:13px}
 .chat-team{position:relative}
+.chat-mq{--rc:var(--mut);box-sizing:border-box;display:flex;align-items:center;gap:8px;width:calc(100% - 16px);min-width:0;margin:0 8px 6px;padding:5px 9px 5px 7px;border:0;border-radius:6px;background:color-mix(in srgb,var(--rc) 13%,var(--bg));color:var(--fg);font:inherit;text-align:left}
+.chat-mq[data-role=studio]{--rc:#c3cbd8}.chat-mq[data-role=lead]{--rc:#6ea8fe}.chat-mq[data-role=thinker]{--rc:#b99cff}.chat-mq[data-role=builder]{--rc:#e59a6c}.chat-mq[data-role=reviewer]{--rc:#5cc8c2}.chat-mq[data-role=tester]{--rc:#a3cf6b}.chat-mq[data-role=researcher]{--rc:#e58fc3}
+.mbox button.chat-mq{cursor:pointer}
+.mbox button.chat-mq:hover{background:color-mix(in srgb,var(--rc) 22%,var(--bg))}
+.chat-mq .robot{flex:none;width:20px;height:20px}
+.chat-mq .robot *{animation:none}
+.chat-mq>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chat-mq b{color:var(--rc);font-weight:600}
+.chat-mrest{display:flex;flex-direction:column;gap:2px;padding:0 12px 8px;overflow-wrap:anywhere}
+.chat-mb.late:not(.open)>.chat-mrest{cursor:pointer}
+.mbox .chat-mb.late>.chat-mtop{padding-bottom:4px}
+.mbox .chat-mgo{display:flex;align-items:center;gap:4px;width:fit-content;padding:0 12px 7px;background:none;border:0;border-radius:6px;color:var(--mut);font:11px var(--mono);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line);cursor:pointer}
+.mbox .chat-mgo:hover{color:var(--fg)}
+.chat-mgo .glyph{width:13px;height:13px}
+.mbox .chat-mq:focus-visible,.mbox .chat-mgo:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.chat-team [data-flash]>.chat-mb,.chat-team [data-flash]>.chat-fold{outline:2px solid var(--rc,var(--mut));outline-offset:2px}
+@media (prefers-reduced-motion:no-preference){.chat-team .chat-mb,.chat-team .chat-fold{transition:outline-color .3s ease-out}}
+@media (max-width:600px){.mbox .chat-mb.late>.chat-mtop,.mbox button.chat-mq,.mbox .chat-mgo{min-height:44px}
+.mbox .chat-mgo{padding:0 12px}}
 .chat-older{align-self:center;color:var(--mut);font-size:12px}
 .chat-ms{font-weight:600}
 .chat-mt{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:var(--mut)}
@@ -5125,7 +5147,29 @@ const mailWho = (x, squad) => {
   const n = /^u(\d+)/i.exec(x.suffix);
   return x.role.charAt(0).toUpperCase() + x.role.slice(1) + (n ? " U" + n[1] : x.suffix ? " " + x.suffix : "") + (x.squad ? " · " + x.squad : "");
 };
-function TeamMail({ x, squad, hold, project }) {
+// Which mail is shown under which (team-mail-replies). An answer with at most two other agent mails between it and the mail
+// it answers, on the same day, sits under that mail's group; `under` maps its id to the group's first mail. Only what was
+// sent before the answer counts, so later mail never changes the choice.
+const teamGroups = (mail) => {
+  const at = new Map(mail.map((x, i) => [x.id, i])), under = new Map(), kids = new Map();
+  mail.forEach((x, i) => {
+    const j = x.loop || x.reply_to == null ? null : at.get(x.reply_to);
+    if (j == null || j >= i) return;
+    const o = mail[j];
+    if (o.loop || chatDay(o.at) !== chatDay(x.at) || mail.slice(j + 1, i).filter((y) => !y.loop).length > 2) return;
+    const head = under.has(o.id) ? under.get(o.id) : o.id;
+    under.set(x.id, head);
+    kids.set(head, [...(kids.get(head) || []), x]);
+  });
+  const rows = [];
+  for (const x of mail) if (!under.has(x.id)) rows.push(x, ...(kids.get(x.id) || []));
+  return { rows, under };
+};
+const mailTitle = (x) => (String(x.subject || "") || String(x.body || "").slice(0, 160)).replace(/^(\s*re:\s*)+/i, "").replace(/\s+/g, " ").trim();
+const mailBot = (role) => ROBOT.has(role) ? html`<span class="robot" aria-hidden="true" dangerouslySetInnerHTML=${{ __html: ROBOT.svg(role, "awake") }}></span>` : html`<span class="robot chat-mic" aria-hidden="true">${icon("mail")}</span>`;
+// `kid`: shown under the mail it answers. `quote`: {id, from, title} of the answered mail for a late answer (id null: not in
+// the list). `answer`: the id of this mail's answer when it is in the list, `under`: that answer is the next row.
+function TeamMail({ x, squad, hold, project, kid, quote, answer, under, go }) {
   const [open, setOpen] = useState(false);
   const id = "chat-mail-" + x.id, time = chatTime(x.at), body = String(x.body ?? "");
   const toggle = () => { if (!open) hold(); setOpen(!open); };
@@ -5135,20 +5179,31 @@ function TeamMail({ x, squad, hold, project }) {
   const state = x.state === "held" ? "waits until " + mailWho(x.to, squad) + " resumes" : x.state === "waiting" ? "no answer yet" : "";
   const read = x.read_at == null ? "Not read yet" : "Read " + chatTime(x.read_at);
   const tick = html`<span class="chat-tick" role="img" title=${read} aria-label=${read} data-read=${x.read_at == null ? "no" : "yes"}>${icon(x.read_at == null ? "tick" : "ticks")}</span>`;
-  const top = html`<span class="chat-mh"><b>${mailWho(x.from, squad) + " → " + mailWho(x.to, squad)}</b>${time && html`<span>${time}</span>`}${tick}${open && html`<span class="chat-mread">${read}</span>`}${x.replied_at != null && html`<span class="chat-mrep">${icon("reply")}replied ${chatTime(x.replied_at)}</span>`}${state && html`<span class="chat-mst">${state}</span>`}</span>${x.subject && html`<span class="chat-ms">${x.subject}</span>`}`;
-  return html`<div class="chat-turn mail" data-mail=${x.id} data-role=${x.from.role}>
-    ${ROBOT.has(x.from.role) ? html`<span class="robot" aria-hidden="true" dangerouslySetInnerHTML=${{ __html: ROBOT.svg(x.from.role, "awake") }}></span>` : html`<span class="robot chat-mic" aria-hidden="true">${icon("mail")}</span>`}
-    <div class=${"chat-mb" + (open ? " open" : "")}>${open
-      ? html`<button type="button" class="chat-mtop" aria-expanded="true" aria-controls=${id} onClick=${toggle}>${top}</button>
-        <div id=${id} class="chat-mbody"><div class="md" dangerouslySetInnerHTML=${{ __html: mdToHtml(body, true, slugFor(project), ticketsFor(project)) }}></div>${cut}</div>`
-      : html`<button type="button" class="chat-mtop" aria-expanded="false" onClick=${toggle}>${top}${body && html`<span class="chat-mt">${body.slice(0, 400)}</span>`}</button>`}</div>
+  const replied = x.replied_at != null && !under && html`${icon("reply")}replied ${chatTime(x.replied_at)}`;
+  const head = html`<span class="chat-mh"><b>${mailWho(x.from, squad) + " → " + mailWho(x.to, squad)}</b>${time && html`<span>${time}</span>`}${tick}${open && html`<span class="chat-mread">${read}</span>`}${replied && answer == null && html`<span class="chat-mrep">${replied}</span>`}${state && html`<span class="chat-mst">${state}</span>`}</span>`;
+  const subject = x.subject && !((kid || quote) && /^\s*re:/i.test(x.subject)) && html`<span class="chat-ms">${x.subject}</span>`;
+  const full = html`<div id=${id} class="chat-mbody"><div class="md" dangerouslySetInnerHTML=${{ __html: mdToHtml(body, true, slugFor(project), ticketsFor(project)) }}></div>${cut}</div>`;
+  const preview = body && html`<span class="chat-mt">${body.slice(0, 400)}</span>`;
+  const q = quote && html`${mailBot(quote.from.role)}<span><b>${mailWho(quote.from, squad)}</b> ${quote.title}</span>`;
+  // With a quote the open/close button is the top line only: the quote is a control of its own and cannot sit inside it.
+  return html`<div class=${"chat-turn mail" + (kid ? " kid" : "")} data-mail=${x.id} data-role=${x.from.role}>
+    ${mailBot(x.from.role)}
+    <div class=${"chat-mb" + (open ? " open" : "") + (quote ? " late" : "")}>
+      <button type="button" class="chat-mtop" aria-expanded=${open ? "true" : "false"} aria-controls=${open ? id : undefined} onClick=${toggle}>${head}${!quote && subject}${!quote && !open && preview}</button>
+      ${quote && (quote.id != null
+        ? html`<button type="button" class="chat-mq" data-role=${quote.from.role} title="Go to the message this answers" onClick=${() => go(quote.id)}>${q}</button>`
+        : html`<div class="chat-mq" data-role=${quote.from.role}>${q}</div>`)}
+      ${open ? html`${quote && subject && html`<div class="chat-mrest">${subject}</div>`}${full}` : quote && (subject || preview) && html`<div class="chat-mrest" onClick=${toggle}>${subject}${preview}</div>`}
+      ${replied && answer != null && html`<button type="button" class="chat-mgo" title="Go to the answer" onClick=${() => go(answer)}>${replied}</button>`}
+    </div>
   </div>`;
 }
 // Mounted only while the tab is open, so its poll stops when the tab is left. At the bottom it follows new mail; scrolled up
 // (or after opening a bubble) the first bubble in view keeps its place, also when the oldest ones drop off the list.
 function ChatTeam({ project, topic, squad }) {
   const [data, setData] = useState(null), [err, setErr] = useState("");
-  const box = useRef(null), pin = useRef(true), keep = useRef(null);
+  const box = useRef(null), pin = useRef(true), keep = useRef(null), jump = useRef(0), flash = useRef(null);
+  useEffect(() => () => clearTimeout(flash.current), []);
   useEffect(() => {
     let live = true;
     const load = async () => {
@@ -5173,15 +5228,39 @@ function ChatTeam({ project, topic, squad }) {
     const row = keep.current && el.querySelector('[data-mail="' + keep.current.id + '"]');
     if (row) el.scrollTop = row.offsetTop - keep.current.at;
   }, [data]);
-  const onScroll = () => { const el = box.current; pin.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; mark(); };
+  // A jump lets go of the bottom, also while its own scroll passes or ends there.
+  const onScroll = () => { const el = box.current; pin.current = Date.now() > jump.current && el.scrollHeight - el.scrollTop - el.clientHeight < 40; mark(); };
   const hold = () => { pin.current = false; mark(); };
+  const go = (id) => {
+    const el = box.current, row = el && el.querySelector('[data-mail="' + id + '"]');
+    if (!row) return;
+    pin.current = false;
+    jump.current = Date.now() + 1000;
+    const still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el.scrollTo({ top: Math.max(0, row.offsetTop - Math.max(8, (el.clientHeight - row.offsetHeight) / 2)), behavior: still ? "auto" : "smooth" });
+    mark();
+    clearTimeout(flash.current);
+    el.querySelectorAll("[data-flash]").forEach((e) => e.removeAttribute("data-flash"));
+    row.setAttribute("data-flash", "");
+    flash.current = setTimeout(() => row.removeAttribute("data-flash"), 1700);
+    const to = row.querySelector("button");
+    if (to) to.focus({ preventScroll: true });
+  };
   const rows = [];
   let day = "";
-  for (const x of (data && data.mail) || []) {
+  const mail = (data && data.mail) || [], grouped = teamGroups(mail);
+  grouped.rows.forEach((x, k) => {
     const d = chatDay(x.at);
     if (d && d !== day) { if (day || d !== chatDay(Date.now() / 1000)) rows.push(html`<div key=${"d" + x.id} class="chat-day">${d}</div>`); day = d; }
-    rows.push(html`<${TeamMail} key=${"m" + x.id} x=${x} squad=${squad} hold=${hold} project=${project} />`);
-  }
+    const kid = grouped.under.has(x.id);
+    const o = !kid && !x.loop && x.reply_to != null ? mail.find((y) => y.id === x.reply_to) : null;
+    const quote = o ? { id: o.id, from: o.from, title: mailTitle(o) } : !kid && !x.loop && x.quote ? { id: null, from: x.quote.from, title: mailTitle(x.quote) } : null;
+    // Only the mail's first direct answer is the one "replied" names; a time from anywhere else stays plain text.
+    const a = mail.find((y) => y.reply_to === x.id), next = grouped.rows[k + 1];
+    const answer = a && a.at === x.replied_at ? a.id : null;
+    const under = answer != null && !!next && next.id === answer && grouped.under.has(answer);
+    rows.push(html`<${TeamMail} key=${"m" + x.id} x=${x} squad=${squad} hold=${hold} project=${project} kid=${kid} quote=${quote} answer=${answer} under=${under} go=${go} />`);
+  });
   return html`<div class="chat-wrap" role="tabpanel" aria-labelledby="chat-tab-team"><div class="chat-log chat-team" ref=${box} onScroll=${onScroll}>
     ${err && html`<div class="empty">${err}</div>`}${data && data.more && html`<div class="chat-older">Older mail is in each member's Inbox</div>`}${rows.length ? rows : !err && html`<div class="empty">${data ? "No mail between the agents yet." : "Loading…"}</div>`}</div></div>`;
 }
