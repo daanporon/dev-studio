@@ -1046,6 +1046,7 @@ html:has(#settings){scrollbar-gutter:auto} /* the page reaches the window's edge
 .tab{flex:none;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:1px solid transparent;background:none;border-radius:5px;padding:4px 10px;font:12px var(--mono);color:var(--mut);cursor:pointer}
 .tab.on{background:#283040;border-color:#3a4458;color:var(--fg)}
 .tab.blk{color:var(--red)}
+.tab.on.blk{color:#ff7b72}
 .tab.done{color:var(--green)}
 .qbody{padding:16px 20px;overflow:auto;display:flex;flex-direction:column;gap:12px}
 .qbody .top{display:flex;align-items:center;gap:8px;font:12px var(--mono);color:var(--mut)}
@@ -2471,7 +2472,7 @@ function EventLog({ tick, toast }) {
   const [type, setType] = useState("");          // "" all, sev:<bad|wait|ok>, cat:<key>, or "exact" (then `kind`)
   const [kind, setKind] = useState("");
   const [noise, setNoise] = useState(false);     // show the routine noise kinds (hidden by default)
-  const [logOpen, setLogOpen] = useState(false);
+  const [logOpen, setLogOpen] = useState(() => lstore.get("b:events", false));
   const [cur, setCur] = useState({});            // {before} / {after}: the page shown; {} = newest; {before, back} in a search: back = earlier cursors (null = the first slice)
   const [qIn, setQIn] = useState("");            // the search box as typed; `qs` is what the page searches (after a 300 ms pause)
   const [qs, setQs] = useState("");
@@ -2536,7 +2537,7 @@ function EventLog({ tick, toast }) {
   const all = groups.flatMap((g) => g.items), shown = evShown((page && page.events) || [], !hideNoise), evs = exact ? shown : evFolded(shown);
   const range = evRange(evs, Date.now() / 1000);
   const empty = html`<div class="evempty">${dirty ? html`No events match these filters. <button class="btn sm" data-ev="clear-empty" onClick=${clear}>Clear filters</button>` : "No events"}</div>`;
-  return html`<details class="evlog" id="events" open=${logOpen} onToggle=${(e) => { const o = e.currentTarget.open; if (o !== logOpen) setLogOpen(o); }}><summary>Event log<small>what happened, newest first</small></summary>
+  return html`<details class="evlog" id="events" open=${logOpen} onToggle=${(e) => { const o = e.currentTarget.open; if (o !== logOpen) { setLogOpen(o); lstore.set("b:events", o); } }}><summary>Event log<small>what happened, newest first</small></summary>
     <div class="evctl">
       <select aria-label="squad" value=${sq} onChange=${(e) => { setSq(e.currentTarget.value); setMember(""); top(); }}>
         <option value="">all squads</option>${sq && sq !== "nosquad" && !all.some((x) => x.value === sq) && html`<option value=${sq}>${picked.squad}</option>`}
@@ -2698,7 +2699,7 @@ function RowArrow({ id, name, open, onToggle }) {
 function OpenCell({ s, onGo }) {
   const x = s.exposed_summary || {}, extra = [x.down > 0 && "· " + x.down + " down"].filter(Boolean).join(" ");
   if (!x.open && !extra) return html`<span class="c-open num"></span>`;
-  return html`<span class="c-open num" role="button" title="open the squad's Exposed box" onClick=${(e) => { e.stopPropagation(); onGo(); }}>${x.open > 0 && html`<b>${x.open}</b>`}${extra && html`<span class="mut">${x.open > 0 ? " " : ""}${extra}</span>`}</span>`;
+  return html`<span class="c-open num" role="button" tabIndex="0" onKeyDown=${rowKey} title="open the squad's Exposed box" onClick=${(e) => { e.stopPropagation(); onGo(); }}>${x.open > 0 && html`<b>${x.open}</b>`}${extra && html`<span class="mut">${x.open > 0 ? " " : ""}${extra}</span>`}</span>`;
 }
 // ---- end Exposed ----
 
@@ -3868,6 +3869,12 @@ function LeftoversBox({ s, toast }) {
 const docAge = (t) => { if (!t) return ""; const m = Math.max(0, Math.floor((Date.now() / 1000 - t) / 60)); return m < 60 ? m + "m" : m < 48 * 60 ? Math.floor(m / 60) + "h" : Math.floor(m / 1440) + "d"; };
 const docWhen = (t) => t ? new Date(t * 1000).toLocaleString() : "";
 
+// A row that opens something by click: Enter and Space press it too. A link or button inside the row keeps its own keys.
+function rowKey(e) {
+  if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+  e.preventDefault();
+  e.currentTarget.click();
+}
 function Docs({ s, onPlan, closed, toast, atArchive, panel }) {
   const [all, setAll] = useState({});
   const [menu, setMenu] = useState(null), [revoking, setRevoking] = useState(null);
@@ -3888,12 +3895,12 @@ function Docs({ s, onPlan, closed, toast, atArchive, panel }) {
       return html`<div key=${g.id} class="docs" data-docs=${g.id}><span class="dl">${g.label}</span>
         ${shown.map((i, n) => { const label = (count[i.name] > 1 && i.dir ? i.dir + "/" : "") + i.name;
           if (i.kind === "none") return html`<span key="d0" class="mut nodebrief">${i.name}</span>`;
-          if (i.kind === "debrief") return html`<div key="d1" class="plan" title="the squad's debrief" onClick=${() => onPlan({ project: s.label, name: s.topic + " — debrief", markdown: s.debrief })}>${icon("debrief")} debrief</div>`;
-          if (i.kind === "tryit") return html`<div key="t1" class="plan" title=${"steps to test it by hand" + (i.mtime ? " · " + docWhen(i.mtime) : "")} onClick=${() => onPlan({ project: s.label, name: s.topic + " — try it", markdown: s.try_it.markdown })}>${icon("test")} try it ${html`<span class="mut dage">${docAge(i.mtime)}</span>`}</div>`;
+          if (i.kind === "debrief") return html`<div key="d1" class="plan" role="button" tabIndex="0" onKeyDown=${rowKey} title="the squad's debrief" onClick=${() => onPlan({ project: s.label, name: s.topic + " — debrief", markdown: s.debrief })}>${icon("debrief")} debrief</div>`;
+          if (i.kind === "tryit") return html`<div key="t1" class="plan" role="button" tabIndex="0" onKeyDown=${rowKey} title=${"steps to test it by hand" + (i.mtime ? " · " + docWhen(i.mtime) : "")} onClick=${() => onPlan({ project: s.label, name: s.topic + " — try it", markdown: s.try_it.markdown })}>${icon("test")} try it ${html`<span class="mut dage">${docAge(i.mtime)}</span>`}</div>`;
           const age = html`<span class="mut dage">${docAge(i.mtime)}</span>`;
           const tip = (i.kind === "plan" ? i.name : i.l.url || i.name) + (i.mtime ? " · " + docWhen(i.mtime) : "");
           return i.kind === "plan"
-            ? html`<div key=${"p" + n} class="plan" title=${tip} onClick=${() => onPlan({ ...i.p, project: s.label })}>${panel ? html`<span class="pl" key="nm">${icon("doc")}<span class="pn">${label}</span></span>` : html`<span class="pl">${icon("doc")} ${label}</span>`} ${age}${i.p.approved === true && html` <span class="chip plan-approved" title="You approved this plan">approved</span>`}${i.p.approved === false && i.p.revoked_at && html` <span class="mut plan-revoked" title=${"approval taken back " + i.p.revoked_at}>approval taken back</span>`}
+            ? html`<div key=${"p" + n} class="plan" role="button" tabIndex="0" onKeyDown=${rowKey} title=${tip} onClick=${() => onPlan({ ...i.p, project: s.label })}>${panel ? html`<span class="pl" key="nm">${icon("doc")}<span class="pn">${label}</span></span>` : html`<span class="pl">${icon("doc")} ${label}</span>`} ${age}${i.p.approved === true && html` <span class="chip plan-approved" title="You approved this plan">approved</span>`}${i.p.approved === false && i.p.revoked_at && html` <span class="mut plan-revoked" title=${"approval taken back " + i.p.revoked_at}>approval taken back</span>`}
               ${i.p.approved === true && toast && html`<span class="acts plan-acts" onClick=${(e) => e.stopPropagation()}>
                 <button class="btn sm acts-btn plan-menu-btn" aria-haspopup="menu" aria-expanded=${menu === i.p.name ? "true" : "false"} aria-label=${"Actions for " + i.p.name} title="Actions" onClick=${() => setMenu(menu === i.p.name ? null : i.p.name)}>⋯</button>
                 ${menu === i.p.name && html`<div class="amenu plan-amenu" role="menu" style=${{ position: "absolute", marginTop: "24px" }}><button class="btn sm plan-revoke" role="menuitem" title="Undo the approval: queued Builders are dropped, started ones paused" onClick=${() => { setMenu(null); setRevoking(i.p); }}>Take back approval…</button></div>`}</span>`}</div>`
@@ -4681,7 +4688,7 @@ function LoopNotes({ notes, open, setOpen, sq, setSq, toast, onShow }) {
     } finally { setBusy(false); }
   };
   return html`<div class="lnbox">
-    <div class="lnrow" onClick=${() => setOpen(!open)}><span>${open ? "▾" : "▸"} ${notes.length} loop note${notes.length === 1 ? "" : "s"}</span>
+    <div class="lnrow" role="button" tabIndex="0" aria-expanded=${open} onKeyDown=${rowKey} onClick=${() => setOpen(!open)}><span>${open ? "▾" : "▸"} ${notes.length} loop note${notes.length === 1 ? "" : "s"}</span>
       <span class="hint">things the loop is watching; most clear themselves, the rest after a day</span><span class="sp"></span>
       ${open && squads.length > 1 && html`<select class="sm" value=${sq} onClick=${(e) => e.stopPropagation()} onChange=${(e) => setSq(e.target.value)}>
         <option value="all">all squads</option>${squads.map((s) => html`<option key=${s} value=${s}>${s}</option>`)}</select>`}
@@ -7093,7 +7100,7 @@ function QuestionRows({ s, setAsk, askKeys }) {
     const openable = k && askKeys.has(k);
     const ak = askingKey(k, q.since);
     const title = html`<span class="t" style=${{ display: "block" }} title=${mdPlain(q.question)}>${linkedQ(q.title, s.repo_slug)}<${QPr} pr=${q.pr} /></span>`;
-    return html`<div key=${q.id || q.question} class=${"qrow" + (ak && sentQ.has(ak) ? " sent" : "")} onClick=${openable ? () => setAsk(k) : undefined}>
+    return html`<div key=${q.id || q.question} class=${"qrow" + (ak && sentQ.has(ak) ? " sent" : "")} role=${openable ? "button" : null} tabIndex=${openable ? "0" : null} onKeyDown=${openable ? rowKey : null} onClick=${openable ? () => setAsk(k) : undefined}>
       <span><span class=${"kind " + (q.blocking ? "blocking" : "question")}>${q.blocking ? "blocking" : "question"}</span></span>
       ${(q.thread && q.thread.length > 0) || q.discussed_at ? html`<span>${title}<${QContinues} q=${q} slug=${s.repo_slug} /><${QDiscussed} q=${q} /></span>` : title}
       <span class="fr">${ak && sentQ.has(ak) ? html`<span class="ok">✓ sent</span>` : "from " + q.asker}</span>
@@ -8872,7 +8879,7 @@ function App() {
   const [stale, setStale] = useState(false);        // the server's page code changed since this tab loaded
   const [lastOk, setLastOk] = useState(null);
   const [open, setOpen] = useState(() => new Set(store.get("b:open", [])));
-  const [archOpen, setArchOpen] = useState(false);
+  const [archOpen, setArchOpen] = useState(() => lstore.get("b:archived", false));
   const [acctOpen, setAcctOpen] = useState(() => new Set(store.get("b:acctOpen", [])));
   const toggleAcct = (k) => setAcctOpen((o) => { const n = new Set(o); n.has(k) ? n.delete(k) : n.add(k); store.set("b:acctOpen", [...n]); return n; });
   const [accOpen, setAccOpen] = useState(() => lstore.get("b:accts", true));
@@ -9341,7 +9348,7 @@ function App() {
         return html`<${React.Fragment} key=${k}>
           <div id=${"sq-" + k} class=${"row squad" + (x.needs ? " need" : "") + (isOpen ? " open" : "") + (suspendedLike(s) ? " held" : "") + focusRowClass(s)} onClick=${() => toggle(k)}>
             <${RowArrow} id=${"sqd-" + k} name=${squadName(s)} open=${isOpen} onToggle=${() => toggle(k)} />
-            <div style=${{ minWidth: 0 }}><div class="topic">${s.live && s.live.working > 0 && !suspendedLike(s) ? html`<span class="dot spin" title=${s.live.working + " agent(s) working"}></span>` : ""}${s.focus && html`<span class="umark focus sqfocus" title="Focus squad: its queued Builders take the next free seat, after urgent and unblocking work">★ </span>`}${s.type === "testing" && html`${icon("test", "testing squad")} `}${squadName(s)}<${SlugTag} s=${s} />${backendChip(s, data.projects) && html` ${backendChip(s, data.projects)}`}${(s.notes || []).length > 0 && html`<span class="sqnotes" title="loop notes on this squad — open them" onClick=${(e) => { e.stopPropagation(); setNotesSq(s.topic); lstore.set("b:notes-sq", s.topic); setNotesOpen(true); lstore.set("b:notes", true); }}>${s.notes.length}</span>`}${!data.project ? html` <span class="dim" style=${{ fontWeight: 400 }}>${s.label}</span>` : ""}</div><div class="sub" title=${sub.length > 240 ? sub.slice(0, 240) + "…" : sub}>${sub}</div></div>
+            <div style=${{ minWidth: 0 }}><div class="topic">${s.live && s.live.working > 0 && !suspendedLike(s) ? html`<span class="dot spin" title=${s.live.working + " agent(s) working"}></span>` : ""}${s.focus && html`<span class="umark focus sqfocus" title="Focus squad: its queued Builders take the next free seat, after urgent and unblocking work">★ </span>`}${s.type === "testing" && html`${icon("test", "testing squad")} `}${squadName(s)}<${SlugTag} s=${s} />${backendChip(s, data.projects) && html` ${backendChip(s, data.projects)}`}${(s.notes || []).length > 0 && html`<span class="sqnotes" role="button" tabIndex="0" onKeyDown=${rowKey} title="loop notes on this squad — open them" onClick=${(e) => { e.stopPropagation(); setNotesSq(s.topic); lstore.set("b:notes-sq", s.topic); setNotesOpen(true); lstore.set("b:notes", true); }}>${s.notes.length}</span>`}${!data.project ? html` <span class="dim" style=${{ fontWeight: 400 }}>${s.label}</span>` : ""}</div><div class="sub" title=${sub.length > 240 ? sub.slice(0, 240) + "…" : sub}>${sub}</div></div>
             <span><span class=${"pill " + (s.display_key || s.display_status) + (s.phase_stuck ? " stuck" : "")} title=${[explainText(s), s.phase_note].filter(Boolean).join(" ")}>${["pausing", "paused", "resuming"].includes(s.display_status) ? pauseLabel(s.display_status) : s.display_status.replace(/-/g, " ")}</span>${s.held > 0 && s.display_key !== "held-only" && html`<span class="ust held" title=${s.held + " held unit(s): click to expand the squad"} style=${{ marginLeft: "6px" }}>${s.held} held</span>`}${(s.limited || []).length > 0 && html`<div style=${{ marginTop: "4px" }}><span class="flag" style=${{ whiteSpace: "nowrap" }} title=${s.limited.join(", ")}>usage limit</span></div>`}<${LeadFlag} s=${s} /></span>
             <span class=${"c-units" + (shine.has(k) ? " shining" : "")}><${UnitsCell} st=${x} /></span>
             <span class="c-prs"><${PrsCell} s=${s} st=${x} /></span>
@@ -9377,7 +9384,7 @@ function App() {
     <${Briefs} list=${data.briefings || []} schedule=${data.briefing_schedule} project=${data.project || (data.squads[0] && data.squads[0].label) || ""} />
     <${EventLog} tick=${data.generated_at} toast=${setToast} />
 
-    ${data.archived.length > 0 && html`<details class="arch-sec" id="archived" open=${archOpen} onToggle=${(e) => { const o = e.currentTarget.open; if (o !== archOpen) setArchOpen(o); }}>
+    ${data.archived.length > 0 && html`<details class="arch-sec" id="archived" open=${archOpen} onToggle=${(e) => { const o = e.currentTarget.open; if (o !== archOpen) { setArchOpen(o); lstore.set("b:archived", o); } }}>
       <summary>Archived<small>${data.archived.length} squad${data.archived.length === 1 ? "" : "s"} · closed for good; click one for its documents and PRs</small></summary>
       <div class="tbl noexp">
         <div class="row head"><span></span><span>Squad</span><span>Phase</span><span class="c-units">Units</span><span class="c-prs">PRs</span><span class="c-spent num" title="spent since the squad started (price-weighted tokens)">Spent</span><span class="c-menu"></span></div>
