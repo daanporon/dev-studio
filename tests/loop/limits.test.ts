@@ -865,10 +865,12 @@ describe("only the usage reading ends an account's probe-read limits early", () 
     await reconcile(s, picker(SAME));
     expect(s.get("episodes", A)).toMatchObject({ ended_at: reset, episode_key: "reading@100" });
     worker(s, THINKER, "idle", { tail: menu });
-    // The Lead still reads the full window in the second pass: a reading does not mark a screen's hold.
-    for (const at of [T + 60, T + 120]) await reconcile(s, picker(SAME), at);
-    expect(s.get("episodes", A)!.ended_at).toBe(reset);
-    gone(s, LEAD, THINKER);
+    await reconcile(s, picker(SAME), T + 60);
+    // The menu's member is gone and the Lead still reads the full window: that does not mark the hold again.
+    gone(s, THINKER);
+    await reconcile(s, picker(SAME), T + 120);
+    expect(episode(s, LEAD, "limited")!.state).toBe("usage");
+    gone(s, LEAD);
     full("5");
     await reconcile(s, picker(SAME), T + 180);
     expect(s.get("episodes", A)?.ended_at ?? null).toBe(reset);
