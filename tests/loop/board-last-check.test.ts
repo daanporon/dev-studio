@@ -128,6 +128,30 @@ test("the Exposed count opens its squad from the keyboard", async () => {
   } finally { t.close(); }
 });
 
+test("an older brief opens from the keyboard", async () => {
+  const t = await open(board({}, { briefing_schedule: null, briefings: [{ date: "2026-01-09", markdown: "Made up" }, { date: "2026-01-08" }] }), { "b:briefs": true });
+  try {
+    const row = await until(() => t.q(".brief-day"));
+    t.key(row, "Enter");
+    await until(() => t.q(".brief-day.on"));
+  } finally { t.close(); }
+});
+
+for (const [what, need] of [
+  ["a held row", { id: "h1", label: "fixture", squad: "alpha", kind: "held", title: "2 held while you were away" }],
+  ["a Studio question's row", { id: "s1", label: "fixture", squad: "_studio", kind: "question", title: "Which colour?", text: "Which colour?", choices: [], options: [] }],
+] as const) {
+  test(`${what} in Needs you opens from the keyboard`, async () => {
+    const t = await open(board({}, { needs_you: [need] }));
+    try {
+      const row = await until(() => t.q('.qnote[role="button"][tabindex="0"]'));
+      const before = t.qa(".modal, .overlay, [role=dialog]").length;
+      t.key(row, "Enter");
+      await until(() => t.qa(".modal, .overlay, [role=dialog]").length > before);
+    } finally { t.close(); }
+  });
+}
+
 test("a picked tab of a blocking question reads at 4.5:1 or more", () => {
   const page = readFileSync(join(ROOT, "web/board.html"), "utf8");
   const vars = (name: string) => page.match(new RegExp(`--${name}:\\s*(#[0-9a-fA-F]{6})`))![1];
