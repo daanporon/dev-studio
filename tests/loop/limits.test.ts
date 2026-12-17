@@ -793,59 +793,114 @@ describe("usage below the limit", () => {
   });
 });
 
-describe("an account shown to work again ends its probe-read limits early", () => {
+describe("only the usage reading ends an account's probe-read limits early", () => {
   const A = { project: "", subject: `limit|claude/${ACCT}`, kind: "account" };
   const both = async (s: Store) => {
     usage(s, "100", "40");
     for (const wt of [LEAD, THINKER]) { worker(s, wt, "idle"); live(s, wt); }
     await reconcile(s, picker(SAME));
-    expect(episode(s, LEAD, "limited")!.state).toBe("usage");
-    expect(episode(s, THINKER, "limited")!.state).toBe("usage");
+    for (const wt of [LEAD, THINKER]) expect(episode(s, wt, "limited")!.state).toBe("usage");
     expect(s.get("episodes", A)).not.toBeNull();
   };
-  test("another member's turn without a limit line closes both, and a stale probe does not reopen them", async () => {
+  const lifts = (s: Store) => since(s, 0, { kinds: ["account_limit_lifted"] }).map((e) => JSON.parse(String(e.payload)) as Row);
+  const heldAt = (s: Store, t: number) => {
+    expect(s.get("episodes", A)?.ended_at ?? null).toBe(T + 7200);
+    expect(accountBlock(s, "claude", ACCT, t)).toBe("limited");
+    expect(lifts(s)).toEqual([]);
+  };
+  test("another member's turn without a limit line closes neither: the reading is still 100%", async () => {
     const s = imported();
     await both(s);
     // The Thinker answers after the episodes started; the Lead stays idle and quiet.
     worker(s, THINKER, "idle", { out: T + 30 });
-    await reconcile(s, picker(SAME), T + 60);
-    for (const wt of [LEAD, THINKER]) { expect(episode(s, wt, "limited")!.state).toBe("closed"); expect(member(s, wt).limited_until).toBeNull(); }
-    expect(s.get("episodes", A)).toBeNull();
-    expect(listed(s)).toEqual([]);
-    await reconcile(s, picker(SAME), T + 120);
-    for (const wt of [LEAD, THINKER]) { expect(episode(s, wt, "limited")!.state).toBe("closed"); expect(member(s, wt).limited_until).toBeNull(); }
-    expect(s.get("episodes", A)).toBeNull();
-    expect(accountBlock(s, "claude", ACCT, T + 120)).toBeFalsy();
+    for (const at of [T + 60, T + 120]) {
+      await reconcile(s, picker(SAME), at);
+      for (const wt of [LEAD, THINKER]) { expect(episode(s, wt, "limited")!.state).toBe("usage"); expect(member(s, wt).limited_until).toBe(T + 7200); }
+      heldAt(s, at);
+    }
   });
-  test("the probe dropping below the limit closes them, with the hold", async () => {
+  test("a gone member's old record and a live role's later output leave the account blocked", async () => {
     const s = imported();
     await both(s);
+    s.db.run("UPDATE members SET status = 'gone' WHERE wt = ?", [LEAD]);
+    worker(s, THINKER, "idle", { out: T + 30 });
+    await reconcile(s, picker(SAME), T + 60);
+    heldAt(s, T + 60);
+    // The gone member's record is closed, and the limit is not announced as cleared.
+    expect(episode(s, LEAD, "limited")!.state).toBe("closed");
+    expect(since(s, 0, { kinds: ["limit_cleared"] }).length).toBe(0);
+  });
+  test("a gone member's record alone lifts nothing, even with the reading below the limit", async () => {
+    const s = imported();
+    await both(s);
+    for (const wt of [LEAD, THINKER]) s.db.run("UPDATE members SET status = 'gone' WHERE wt = ?", [wt]);
     usage(s, "90", "40");
     await reconcile(s, picker(SAME), T + 60);
     for (const wt of [LEAD, THINKER]) expect(episode(s, wt, "limited")!.state).toBe("closed");
-    expect(s.get("episodes", A)).toBeNull();
+    heldAt(s, T + 60);
   });
-  test("a member whose own screen shows the limit notice stays limited, and produces no evidence", async () => {
+  test("a live role that just got the limit menu leaves the account blocked", async () => {
+    const s = imported();
+    await both(s);
+    // scan() does not read the menu of a role that stopped under 10 minutes ago, so it looks like plain output.
+    worker(s, THINKER, "idle", { since: T + 30, out: T + 30, tail: screen("dialog-weekly-u22.txt") });
+    await reconcile(s, picker(SAME), T + 60);
+    expect(episode(s, LEAD, "limited")!.state).toBe("usage");
+    heldAt(s, T + 60);
+  });
+  test("the probe dropping below the limit closes them, with the hold, and logs one lift", async () => {
+    const s = imported();
+    await both(s);
+    usage(s, "90", "40");
+    for (const at of [T + 60, T + 120]) await reconcile(s, picker(SAME), at);
+    for (const wt of [LEAD, THINKER]) { expect(episode(s, wt, "limited")!.state).toBe("closed"); expect(member(s, wt).limited_until).toBeNull(); }
+    expect(s.get("episodes", A)).toBeNull();
+    expect(accountBlock(s, "claude", ACCT, T + 120)).toBeNull();
+    expect(listed(s)).toEqual([]);
+    expect(lifts(s).length).toBe(1);
+    expect(lifts(s)[0]).toMatchObject({ agent: "claude", account: ACCT, by: "loop", session_pct: "90", session_reset: String(T + 7200), weekly_pct: "40" });
+    expect(since(s, 0, { kinds: ["limit_cleared"] }).length).toBe(2);
+  });
+  test("a failed usage fetch lifts nothing, and the reading that comes back below the limit does", async () => {
+    const s = imported();
+    await both(s);
+    usage(s, null, null);
+    await reconcile(s, picker(SAME), T + 60);
+    for (const wt of [LEAD, THINKER]) expect(episode(s, wt, "limited")!.state).toBe("usage");
+    heldAt(s, T + 60);
+    usage(s, "10", "40");
+    await reconcile(s, picker(SAME), T + 120);
+    for (const wt of [LEAD, THINKER]) expect(episode(s, wt, "limited")!.state).toBe("closed");
+    expect(accountBlock(s, "claude", ACCT, T + 120)).toBeNull();
+    expect(lifts(s).length).toBe(1);
+  });
+  test("an `account-ok` mark an older loop wrote is not read: the window still counts", async () => {
+    const s = imported();
+    await both(s);
+    const a = s.get("observed_accounts", { agent: "claude", account: ACCT })!;
+    s.upsert("episodes", { project: "", subject: `ok|claude/${ACCT}`, kind: "account-ok" }, { state: `claude/${ACCT}`, episode_key: `${a.session_reset}|${a.weekly_reset}`, started_at: T, source: "loop", observed_at: T });
+    s.db.run("DELETE FROM episodes WHERE kind = 'account'");
+    s.db.run("UPDATE members SET limited_until = NULL");
+    expect(accountBlock(s, "claude", ACCT, T + 30)).toBe("session");
+    await reconcile(s, picker(SAME), T + 60);
+    expect(accountBlock(s, "claude", ACCT, T + 60)).toBe("limited");
+  });
+  test("a member whose own screen shows the limit notice stays limited when the reading drops", async () => {
     const s = imported();
     await both(s);
     worker(s, THINKER, "idle", { out: T + 30, tail: screen("session-notice.txt") });
+    usage(s, "90", "40");
     await reconcile(s, picker(SAME), T + 60);
-    expect(episode(s, LEAD, "limited")!.state).toBe("usage");
-    expect(episode(s, THINKER, "limited")!.state).not.toBe("closed");
+    expect(episode(s, LEAD, "limited")!.state).toBe("closed");
+    expect(["closed", "usage"]).not.toContain(episode(s, THINKER, "limited")!.state);
     expect(s.get("episodes", A)).not.toBeNull();
   });
-  test("output from before the episode started is no evidence", async () => {
+  test("a later reading at the limit limits the account again", async () => {
     const s = imported();
     await both(s);
-    worker(s, THINKER, "idle", { out: T - 30 });
+    usage(s, "0", "40");
     await reconcile(s, picker(SAME), T + 60);
-    expect(episode(s, LEAD, "limited")!.state).toBe("usage");
-  });
-  test("a later reset in the probe's reading limits the account again", async () => {
-    const s = imported();
-    await both(s);
-    worker(s, THINKER, "idle", { out: T + 30 });
-    await reconcile(s, picker(SAME), T + 60);
+    expect(episode(s, LEAD, "limited")!.state).toBe("closed");
     s.upsert("observed_accounts", { agent: "claude", account: ACCT }, { session_pct: "100", session_reset: String(T + 20000), observed_at: T + 90 });
     await reconcile(s, picker(SAME), T + 120);
     expect(episode(s, LEAD, "limited")!.state).toBe("usage");

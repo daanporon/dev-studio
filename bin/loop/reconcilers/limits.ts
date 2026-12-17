@@ -63,7 +63,7 @@ import { heldNotice, holdLogin, isLoginKey, loginHold, LOGIN_HOLD_S, loginTold, 
 import { creditsCards } from "../capacity/credits-card.ts";
 import { loginCards } from "../capacity/login-card.ts";
 import { accountDisabled } from "../capacity/accounts.ts";
-import { liftAccount, okKey, okMark, resetsOf } from "../capacity/account-lift.ts";
+import { liftAccount } from "../capacity/account-lift.ts";
 
 export type Place = { plan?: string | null; agent: string; model: string; effort: string; account: string; fallback: boolean; rung?: number; reason?: string; why?: string };
 export type Pick = Place | { wait: number } | null;
@@ -117,8 +117,8 @@ function run(ctx: TickCtx, pick: Picker): Action[] {
   const studioWt = (proj?.studio_wt as string) || "";
   const members = store.db.query(`SELECT * FROM members WHERE project = ? AND wt IS NOT NULL AND wt != '' AND COALESCE(status, '') != 'gone'
     ORDER BY squad, role != 'lead', role != 'thinker', id`).all(P) as Row[];
-  // An account shown to work again ends its probe-read limits before any member is read (accountsWork).
-  try { accountsWork(ctx, S.limitPct, S.silentMin, members, studioWt); } catch (e) { store.event("plugin_error", { project: P, payload: { plugin: "limits", at: "account-works", error: (e as Error)?.message ?? String(e) } }); }
+  // An account whose reading is below the limit again ends its probe-read limits before any member is read.
+  try { accountsBelow(ctx, S.limitPct, members, studioWt); } catch (e) { store.event("plugin_error", { project: P, payload: { plugin: "limits", at: "account-below", error: (e as Error)?.message ?? String(e) } }); }
   // A throw is logged and costs only its own member: the state the others' actions rest on (a poke
   // counted, a request withdrawn) is already written, so their actions must still go out.
   const guarded = (what: string, fn: () => void) => {
@@ -185,68 +185,71 @@ function defaultAccount(store: Store, agent: string): string {
 
 const silent = (w: Worker, t: number, min: number) => w.state === "working" && w.lastOutput !== null && t - w.lastOutput >= min * 60;
 
-// usage_for: the account at `max` — session (when it has a 5-hour window), or weekly on Claude or Muse.
-// A working worker counts only when silent (stuck on the dialog, not busy).
+// The account's windows that are at `max` and have not reset: the session one, and the weekly one on
+// Claude or Muse. `known` is false when the last usage fetch failed (it leaves both readings empty).
+function fullWindows(a: Row, agent: string, max: number, t: number): { known: boolean; session: boolean; weekly: boolean } {
+  const s = pct(a.session_pct), wk = pct(a.weekly_pct), sr = epoch(a.session_reset), wr = epoch(a.weekly_reset);
+  return { known: s !== null || wk !== null, session: s !== null && s >= max && (sr === null || sr > t),
+    weekly: ["claude", "muse"].includes(agent) && wk !== null && wk >= max && (wr === null || wr > t) };
+}
+
+// usage_for: the account at `max` in a window. A working worker counts only when silent (stuck on the
+// dialog, not busy). While the reading is unknown, the worker's open `usage` episode stands until its own
+// end, so the reading that comes back can still lift the account (accountsBelow).
 export function usageFor(store: Store, w: Worker, max: number, t: number, silentMin: number): Limit | null {
   if (!["idle", "done", "waiting", "working"].includes(w.state) || (w.state === "working" && !silent(w, t, silentMin))) return null;
   const a = store.get("observed_accounts", { agent: w.agent, account: w.account });
   if (!a) return null;
-  const s = pct(a.session_pct), wk = pct(a.weekly_pct);
+  const { known, session, weekly } = fullWindows(a, w.agent, max, t);
   const sr = epoch(a.session_reset), wr = epoch(a.weekly_reset);
-  // The window the account was shown to work in (accountsWork) is not read again until its reset moves.
-  const mark = (s !== null && s >= max) || (wk !== null && wk >= max) ? okMark(store, w.agent, w.account) : null;
-  const session = s !== null && s >= max && (sr === null || sr > t) && !(mark && mark[0] === String(a.session_reset ?? "-"));
-  const weekly = ["claude", "muse"].includes(w.agent) && wk !== null && wk >= max && (wr === null || wr > t) && !(mark && mark[1] === String(a.weekly_reset ?? "-"));
   // Both windows can block the account: the earlier reset cannot make it usable.
   if (weekly && (!session || (wr ?? 0) >= (sr ?? 0))) return { reset: wr, notice: `account ${w.account} at ${a.weekly_pct}% (weekly)`, dialog: false, kind: "usage" };
   if (session) return { reset: sr, notice: `account ${w.account} at ${a.session_pct}% (session)`, dialog: false, kind: "usage" };
-  return null;
+  if (known) return null;
+  const ep = store.get("episodes", { project: w.ow.project, subject: w.wt, kind: "limited" }), on = `${w.agent}/${w.account}|`;
+  return ep?.source === "loop" && ep.state === "usage" && Number(ep.ended_at ?? 0) > t && String(ep.episode_key ?? "").startsWith(on)
+    ? { reset: Number(ep.ended_at), notice: String(ep.episode_key).slice(on.length), dialog: false, kind: "usage" } : null;
 }
 
-// The usage reading of an account that is at `max` in a window that has not reset (what usageFor reads).
-function cappedWindow(a: Row, agent: string, max: number, t: number): boolean {
-  const s = pct(a.session_pct), wk = pct(a.weekly_pct), sr = epoch(a.session_reset), wr = epoch(a.weekly_reset);
-  return (s !== null && s >= max && (sr === null || sr > t)) || (["claude", "muse"].includes(agent) && wk !== null && wk >= max && (wr === null || wr > t));
-}
-
-// An open `usage` episode (the probe's reading, no line on a screen: an idle member never gets a new
-// one, so close() would wait for the old reset) ends early once its account is shown to work: the probe
-// reads it below limit_pct, or a member on it that has no limit line on its screen produced output after
-// the episode started. The account's hold is lifted with it (liftAccount, as `ds limit-lift`) and the
-// reading is marked, so the same stale 100 % does not reopen it; the members' own episodes then close in
-// member(). A limit dialog or notice on a member's own screen is its own limit and stays.
-function accountsWork(ctx: TickCtx, max: number, silentMin: number, members: Row[], studioWt: string): void {
+// An open `usage` episode (the probe's reading, no line on a screen) ends before its reset once the
+// account's reading is known and no window is full, and on nothing else: output of a role on the account
+// is no evidence (it can be the limit menu itself). Only records of members still here count; one whose
+// member is gone is closed without a word. The account's hold is lifted with them (liftAccount, as
+// `ds limit-lift`) and logged as one `account_limit_lifted` event by `loop` with the reading. The records
+// are closed here, not left to member(): a paused member gets no pass there, and its open record would
+// lift the account again every tick.
+function accountsBelow(ctx: TickCtx, max: number, members: Row[], studioWt: string): void {
   const { store, project: P, now: t } = ctx;
-  for (const mk of store.db.query("SELECT subject, episode_key FROM episodes WHERE project = '' AND kind = 'account-ok'").all() as Row[]) {
-    const ref = String(mk.subject).slice(3), i = ref.indexOf("/");
-    const a = i < 0 ? null : store.get("observed_accounts", { agent: ref.slice(0, i), account: ref.slice(i + 1) });
-    // Forgotten once the probe reads the account below the limit or on a later reset.
-    if (!a || resetsOf(a) !== mk.episode_key || !cappedWindow(a, ref.slice(0, i), max, t)) store.db.run("DELETE FROM episodes WHERE project = '' AND kind = 'account-ok' AND subject = ?", [String(mk.subject)]);
-  }
-  const open = store.db.query("SELECT episode_key, started_at FROM episodes WHERE project = ? AND kind = 'limited' AND state = 'usage' AND source = 'loop'").all(P) as Row[];
-  if (!open.length) return;
-  const accounts = new Map<string, { agent: string; account: string; start: number }>();
-  for (const e of open) {
-    const ek = String(e.episode_key ?? ""), ref = ek.split("|")[0], i = ref.indexOf("/");
-    if (i < 0) continue;
-    const g = accounts.get(ref), start = Number(e.started_at ?? 0);
-    if (!g) accounts.set(ref, { agent: ref.slice(0, i), account: ref.slice(i + 1), start });
-    else if (start > g.start) g.start = start;
-  }
-  let workers: Worker[] | null = null;
-  for (const g of accounts.values()) {
-    const a = store.get("observed_accounts", { agent: g.agent, account: g.account });
-    if (!a) continue;
-    let works = !cappedWindow(a, g.agent, max, t);
-    if (!works) {
-      workers ??= members.filter((m) => m.wt !== studioWt).map((m) => worker(store, P, m, String(m.wt), null, t)).filter((w): w is Worker => !!w);
-      works = workers.some((w) => w.agent === g.agent && w.account === g.account && ["idle", "done", "waiting", "working"].includes(w.state)
-        && w.lastOutput !== null && w.lastOutput > g.start && !scan(w.tail, { agent: w.agent, state: w.state, since: w.since, lastOutput: w.lastOutput, now: t, silentMin }));
+  const here = new Set([...members.map((m) => String(m.wt)), studioWt]), accounts = new Map<string, Row[]>();
+  for (const e of store.db.query("SELECT subject, squad, episode_key FROM episodes WHERE project = ? AND kind = 'limited' AND state = 'usage' AND source = 'loop'").all(P) as Row[]) {
+    if (!here.has(String(e.subject))) {
+      store.upsert("episodes", { project: P, subject: e.subject, kind: "limited" }, { state: "closed", ended_at: t, observed_at: t });
+      continue;
     }
-    if (!works) continue;
-    if (cappedWindow(a, g.agent, max, t)) store.upsert("episodes", okKey(g.agent, g.account), { state: "ok", episode_key: resetsOf(a), started_at: t, ended_at: null, source: "loop", observed_at: t });
-    liftAccount(store, g.agent, g.account, t);
+    const ref = String(e.episode_key ?? "").split("|")[0];
+    accounts.set(ref, [...(accounts.get(ref) ?? []), e]);
   }
+  for (const [ref, open] of accounts) {
+    const i = ref.indexOf("/"), agent = ref.slice(0, i), account = ref.slice(i + 1);
+    const a = i < 0 ? null : store.get("observed_accounts", { agent, account });
+    if (!a) continue;
+    const full = fullWindows(a, agent, max, t);
+    if (!full.known || full.session || full.weekly) continue;
+    const lifted = liftAccount(store, agent, account, t);
+    // Nothing left to lift: another project's pass did it on the same reading.
+    if (lifted.episodes + lifted.observed + lifted.members + lifted.files > 0) {
+      store.event("account_limit_lifted", { project: P, payload: { ...lifted, by: "loop",
+        session_pct: a.session_pct ?? null, session_reset: a.session_reset ?? null, weekly_pct: a.weekly_pct ?? null, weekly_reset: a.weekly_reset ?? null } });
+    }
+    for (const e of open) endLimited(ctx, String(e.subject), (e.squad as string) || null, e.episode_key);
+  }
+}
+
+// A member's limited episode ends: closed now, with its `limit_cleared` event.
+function endLimited(ctx: TickCtx, wt: string, squad: string | null, episode: unknown): void {
+  const { store, project: P, now: t } = ctx;
+  store.fact("limit_cleared", [{ table: "episodes", key: { project: P, subject: wt, kind: "limited" }, set: { state: "closed", ended_at: t, observed_at: t } }],
+    { project: P, squad, member: wt, payload: { episode } });
 }
 
 function kindOf(r: LimitRow): string {
@@ -406,8 +409,7 @@ function close(ctx: TickCtx, w: Worker): boolean {
   // An expired dialog keeps its episode until the dialog is gone (limitOf); so does a cleared billing error (U2).
   if (ep.state === "expired") { if (!w.expired) store.upsert("episodes", key, { state: "closed", observed_at: t }); return false; }
   if (ep.state === "cleared") { if (!w.cleared) store.upsert("episodes", key, { state: "closed", observed_at: t }); return false; }
-  store.fact("limit_cleared", [{ table: "episodes", key, set: { state: "closed", ended_at: t, observed_at: t } }],
-    { project: P, squad: w.squad || null, member: w.wt, payload: { episode: ep.episode_key } });
+  endLimited(ctx, w.wt, w.squad || null, ep.episode_key);
   return true;
 }
 
