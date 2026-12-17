@@ -7548,7 +7548,7 @@ function StudioCorner({ studios, project, newAnswers, toast, openChat, onQuestio
   const [open, setOpen] = useState(null);   // null | { list: true } | { label, answer?, count? }
   const [texts, setTexts] = useState({});   // unsent text per project: closing the bubble keeps it
   const [busy, setBusy] = useState(false), [err, setErr] = useState(""), [onIt, setOnIt] = useState(false);
-  const [rows, setRows] = useState([]), [shut, setShut] = useState(() => lstore.get("b:studio-answer-shut", null));
+  const [rows, setRows] = useState([]), [asked, setAsked] = useState({}), [shut, setShut] = useState(() => lstore.get("b:studio-answer-shut", null));
   const [away, setAway] = useState(false), [kb, setKb] = useState(null), [loaded, setLoaded] = useState(false), [hop, setHop] = useState(false);
   const bot = useRef(null), bub = useRef(null), input = useRef(null), gen = useRef(0), onItT = useRef(null), hopFor = useRef(undefined);
   const has = studios.length > 0;
@@ -7560,6 +7560,15 @@ function StudioCorner({ studios, project, newAnswers, toast, openChat, onQuestio
     fetch("api/asked?" + q, { cache: "no-store" }).then((r) => r.json().then((j) => (r.ok ? j : null)))
       .then((b) => { if (g !== gen.current) return; if (b && Array.isArray(b.asked)) setRows(b.asked.map(studioAnswerOf).filter(Boolean)); setLoaded(true); },
         () => { if (g === gen.current) setLoaded(true); });
+    // Every question the operator asked the Studio (waiting, answered or new): the "Your questions" link counts them.
+    const all = new URLSearchParams({ squad: "_studio", limit: "50" });
+    if (project) all.set("project", project);
+    fetch("api/asked?" + all, { cache: "no-store" }).then((r) => r.json().then((j) => (r.ok ? j : null)))
+      .then((b) => {
+        if (!b || !Array.isArray(b.asked) || g !== gen.current) return;
+        const n = {}; for (const a of b.asked) if (a && a.project) n[a.project] = (n[a.project] || 0) + 1;
+        setAsked(n);
+      }, () => {});
   };
   useEffect(load, [project, has, newAnswers]);
   useEffect(() => {
@@ -7665,6 +7674,7 @@ function StudioCorner({ studios, project, newAnswers, toast, openChat, onQuestio
       onKeyDown=${(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } }}></textarea>
     ${chatCount(text) > ASK_MAX && html`<div class="studio-err">${chatCount(text) - ASK_MAX} characters too long</div>`}
     ${err && html`<div class="studio-err" role="alert">${err}</div>`}
+    ${asked[cur.st.label] > 0 && html`<div class="studio-ql"><button type="button" class="studio-link" data-studio-history onClick=${questions}>${asked[cur.st.label] >= 50 ? "Your questions" : "Your questions (" + asked[cur.st.label] + ")"}</button></div>`}
     <div class="studio-bf">${chatBtn(cur, "Open chat")}<span class="sp"></span><button type="button" class="btn sm pri studio-ask" disabled=${busy || !text.trim() || chatCount(text) > ASK_MAX} onClick=${send}>${busy ? "Asking…" : "Ask"}</button></div>`;
   return html`<div class="studio-corner">
     <button ref=${bot} type="button" class=${"studio-bot" + (lead.face.kind === "off" ? " off" : "") + (away ? " away" : "") + (hop ? " hop" : "")} data-state=${lead.face.robot} aria-haspopup="dialog" aria-expanded=${isOpen ? "true" : "false"} aria-label=${name} title=${name}

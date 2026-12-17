@@ -10,9 +10,9 @@ const entry = { label: "fixture", wt: "wt-s", handle: "term_s", adopted: true, s
 const answer = (id: number, text: string, body: string) => ({ id, project: "fixture", squad: "_studio", to: "studio", text, state: "new",
   answers: [{ id: id + 100, project: "fixture", body, answered_at: id, seen: false }], follow_ups: [] });
 
-async function page(asked: any[] = [], askStatus = 202) {
+async function page(asked: any[] = [], askStatus = 202, every: any[] = asked) {
   const posted: [string, any][] = [];
-  const r = await mount({ ...empty, project: "fixture", studio: [entry] }, false, { "api/asked?squad=_studio&state=new&limit=50&project=fixture": { asked, older: null } });
+  const r = await mount({ ...empty, project: "fixture", studio: [entry] }, false, { "api/asked?squad=_studio&state=new&limit=50&project=fixture": { asked, older: null }, "api/asked?squad=_studio&limit=50&project=fixture": { asked: every, older: null } });
   const w = r.window, doc = w.document, inner = w.fetch;
   w.fetch = async (url: any, o?: any) => {
     const u = String(url);
@@ -109,6 +109,28 @@ test("the answer's link opens Questions on the Studio's cards", async () => {
     await t.click(".studio-link");
     expect(t.w.location.hash).toBe("#questions?squad=_studio&project=fixture");
     expect(t.n(".studio-bub")).toBe(0);
+  } finally { await t.w.happyDOM.close(); }
+});
+
+test("the ask bubble links to your earlier Studio questions, with their count, and opens Questions on the Studio", async () => {
+  const waiting = { id: 5, project: "fixture", squad: "_studio", to: "studio", text: "still open?", state: "waiting", answers: [], follow_ups: [] };
+  const t = await page([], 202, [waiting, answer(2, "what is next?", "Nothing.")]);
+  try {
+    await t.click(".studio-bot");
+    await until(() => t.$("[data-studio-history]"));
+    expect(t.$("[data-studio-history]").textContent).toBe("Your questions (2)");
+    await t.click("[data-studio-history]");
+    expect(t.w.location.hash).toBe("#questions?squad=_studio&project=fixture");
+    expect(t.n(".studio-bub")).toBe(0);
+  } finally { await t.w.happyDOM.close(); }
+});
+
+test("the ask bubble shows no history link while the project has no Studio question", async () => {
+  const t = await page();
+  try {
+    await t.click(".studio-bot");
+    await Bun.sleep(80);
+    expect(t.n("[data-studio-history]")).toBe(0);
   } finally { await t.w.happyDOM.close(); }
 });
 

@@ -1570,7 +1570,10 @@ after a line of yours; what it writes in a turn the loop started (such as after 
   `I have an answer for you`: click it to read the question and the answer (which marks it seen), open it on
   the Questions page, **Discuss in chat**, or ask a **New question**. With several new answers the newest shows first,
   with a count that opens Questions. A refused question stays in the box with the reason, and text you did not send
-  stays there when you close the bubble (Esc or ✕).
+  stays there when you close the bubble (Esc or ✕). Under the box, **Your questions (N)** opens the Questions page on
+  the Studio, so your earlier questions and their answers are always there, waiting ones too; it shows once the
+  project has at least one Studio question. A question reaches the Studio even when its terminal still shows unread
+  mail: the loop types it in as soon as the Studio is idle.
 - **Open chat** opens the Chat panel on the project's Studio, titled `Chat · Studio ▾` (`Studio · <project>` on a
   host-wide board), the squad switcher above. The loop types your line in once the Studio has been quiet for two
   minutes. The button is marked when the Studio wrote a reply you have not seen in this browser.
