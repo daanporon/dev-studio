@@ -565,7 +565,7 @@ test("the Studio reads as Studio: its card, the squad filter, the ask box pick, 
     await t.click(t.q('#questions [data-q="clear-answered"]'));
     expect(confirms).toEqual([expect.stringContaining("Clear every answered card of Studio?")]);
     expect(t.q("#questions textarea").placeholder).toContain("Ask the Studio a question");
-    expect(t.qa("#questions .ask-member")).toHaveLength(0);
+    expect(t.qa("#questions .ask-member").length).toBe(0);
     await t.type(t.q("#questions textarea"), "and then?");
     await t.click(t.q("#questions .ask-send"));
     await t.until(() => t.q("#questions").textContent.includes("the Studio of 'fx'") || t.q("#questions").textContent.includes("has no Studio"));
